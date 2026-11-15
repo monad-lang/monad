@@ -50,6 +50,9 @@ use lib::model {Document, EditorState, EditorMsg, Command,
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
 use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
+use lib::lsp_client {LspSession, LspFeature, LspOutcome, LspJump,
+    lsp_not_started_reason}
+use toolkit::docstore {docstore_uri_of_path}
 use std::path {Path}
 use std::stream {StreamError}
 use lib::keymap {KeyResult.as_pair, Keymap.resolve, Keymap.mode_table}
@@ -167,8 +170,22 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
         EditorMsg.picker_files dir files => Pair.pair (fold_picker_files st dir files) Cmd.none,
         // The open's fold, likewise.
         EditorMsg.file_opened path text => Pair.pair (fold_file_opened st path text) Cmd.none,
-        EditorMsg.lsp_frame _ =>
-            Pair.pair (EditorState.with_status st "lsp frame (client lands in Phase 6)") Cmd.none
+        // THE READER'S FOLD. `lsp_frame` carries one whole frame BODY: the IO
+        // side owns the bytes and the framing (`LspSession.feed` drains whole
+        // frames out of a chunk), and this pure step is what turns a body into
+        // session state -- which is why the message has to exist at all.
+        //
+        // A FRAME WITH NO SESSION IS DROPPED WITH A REPORT rather than
+        // creating one: a session is created by the attach path, and inventing
+        // a half-initialized one on a stray frame would let the editor send a
+        // request to a server it never handshook with.
+        EditorMsg.lsp_frame body =>
+            match EditorState.lsp_session_of st {
+                Option.none =>
+                    Pair.pair (EditorState.with_status st "no LSP session attached") Cmd.none,
+                Option.some session =>
+                    Pair.pair (lsp_fold_frame st session body) Cmd.none
+            }
     }
 
 /// The key half, split out so `st` is read once per def.
@@ -1518,16 +1535,181 @@ def cmd_goto_end (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.none => Pair.pair st Cmd.none
     }
 
-// ── Phase 4/5/6 stubs: the names are bound, the bodies report ───────────────
+// ── LSP navigation: gd / gr / K (Phase 6, pure half) ───────────────────────
 
+/// `gd`: ask the server where the identifier under the caret is defined.
+///
+/// ONE SHAPE FOR ALL THREE (gd/gr/K), because they differ only in the feature
+/// they name: the session answers "send this" or "here is why not", and the
+/// status line reports either. A session that cannot send names the GATE
+/// (`lsp_unavailable`), which is the difference between a feature that is
+/// unavailable and a key that silently does nothing.
+///
+/// THE SEND IS `Cmd.perform`, NOT `Cmd.none`. A ready session has a whole
+/// framed request in hand, and this tree has no pipe to write it to yet, so
+/// the honest command is one that RUNS and reports the transport gate --
+/// returning `Cmd.none` while the status line said "asked the server" would
+/// be the exact silent failure the session contract exists to prevent (a
+/// keystroke that looks like it worked and did nothing). When the wiring
+/// lands, the action becomes `Proc.write child body >|> read-next-frame` and
+/// nothing about the state machine changes.
 def cmd_goto_definition (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    Pair.pair (EditorState.with_status st "goto_definition needs the LSP client (Phase 6)") Cmd.none
+    lsp_navigation st LspFeature.definition
 
 def cmd_goto_references (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    Pair.pair (EditorState.with_status st "goto_references needs the LSP client (Phase 6)") Cmd.none
+    lsp_navigation st LspFeature.references
 
+/// `K`: ask the server what the identifier under the caret is.
 def cmd_hover (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    Pair.pair (EditorState.with_status st "hover needs the LSP client (Phase 6)") Cmd.none
+    lsp_navigation st LspFeature.hover
+
+/// The shared body of gd/gr/K: ask the session for `f` at the caret.
+///
+/// THE CARET'S OFFSET AND THE DOCUMENT'S URI are what a request needs, and
+/// both come from the state -- so a state with no buffer, or a buffer with no
+/// path, reports rather than asking about nothing.
+def lsp_navigation (st : EditorState) (f : LspFeature) : Pair EditorState (Cmd EditorMsg) :=
+    let shared : Shared LspFeature := Shared.of f in
+    match EditorState.lsp_session_of st {
+        Option.none =>
+            Pair.pair (EditorState.with_status st lsp_not_started_reason) Cmd.none,
+        Option.some session =>
+            match (lsp_target st) {
+                Option.none =>
+                    Pair.pair (EditorState.with_status st lsp_no_document_reason) Cmd.none,
+                Option.some target =>
+                    match target {
+                        Pair.pair uri offset =>
+                            lsp_issue st session (Shared.get shared) uri offset
+                    }
+            }
+    }
+
+/// Ask `session` for `f` and turn the answer into a status line and a command.
+///
+/// THE REQUEST IS RECORDED BEFORE IT IS SENT, so the id the server will answer
+/// under is already in flight when the response arrives -- a response to an
+/// unrecorded id is reported as a protocol error by `receive`.
+def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : String)
+    (offset : I64) : Pair EditorState (Cmd EditorMsg) :=
+    let shared : Shared LspFeature := Shared.of f in
+    match (LspSession.request session (Shared.get shared) uri offset) {
+        LspOutcome.not_ready reason =>
+            Pair.pair (EditorState.with_status st reason) Cmd.none,
+        LspOutcome.send method body =>
+            let recorded : LspSession :=
+                LspSession.record_request session (LspSession.next_id session)
+                    (Shared.get shared) in
+            let named : String := LspFeature.name_of (Shared.get shared) in
+            Pair.pair
+                (EditorState.with_status
+                    (EditorState.with_lsp_session st recorded)
+                    (String.concat named
+                        (String.concat ": built the " (String.concat method " request"))))
+                (Cmd.perform (fn (_ : Unit) => lsp_transport_gate named body)),
+        LspOutcome.answered _ => Pair.pair st Cmd.none,
+        LspOutcome.unmatched _ => Pair.pair st Cmd.none,
+        LspOutcome.diagnostics _ => Pair.pair st Cmd.none,
+        LspOutcome.jumped _ => Pair.pair st Cmd.none,
+        LspOutcome.hovered _ => Pair.pair st Cmd.none
+    }
+
+/// The transport half of a navigation request: there is no pipe yet.
+///
+/// IT REPORTS THE GATE AND CARRIES THE FRAMED REQUEST, and both halves matter.
+/// The report keeps the feature from looking broken -- `gd` says why the jump
+/// did not happen instead of leaving a stale status line -- and returning the
+/// body means the request the session just built is what a live transport
+/// will write, so the byte-level contract (`lsp_encode_frame` over
+/// `rpc_encode_request`) is exercised by the same tests that exercise the
+/// state machine. When io-streams Phase 5's byte-count pipe read lands, this
+/// def is where `Proc.write child body` goes and nothing else moves.
+///
+/// THE REPORT IS A PURE DEF (`lsp_transport_report`) and the IO action only
+/// wraps it, so the sentence is testable without running an action and the
+/// request's size is measured from the body actually built.
+def lsp_transport_gate (feature : String) (body : String) : IO EditorMsg := do {
+    IO.pure (EditorMsg.lsp_frame (lsp_transport_report feature body))
+}
+
+/// The transport gate's sentence, with the framed request's byte count: proof
+/// that a WHOLE request was built and is what the pipe will carry.
+def lsp_transport_report (feature : String) (body : String) : String :=
+    String.concat feature
+        (String.concat ": no transport yet (the request is built; io-streams Phase 5 "
+            (String.concat "adds the byte-count pipe read) -- "
+                (String.concat (I64.to_string (String.length body)) " bytes ready")))
+
+/// Fold one frame body into the state's session, reporting what it carried.
+///
+/// A DIAGNOSTIC FRAME AND A NAVIGATION ANSWER ARE BOTH REPORTS, and they report
+/// differently: diagnostics go to the status line as a count (they are also
+/// underline spans, which is the view's job), and a jump or hover replaces the
+/// line entirely.
+def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
+    : EditorState :=
+    let after : LspSession := LspSession.receive session body in
+    let attached : EditorState := EditorState.with_lsp_session st after in
+    let shared : Shared LspSession := Shared.of after in
+    match LspSession.jump_of (Shared.get shared) {
+        Option.some j => EditorState.with_status attached (lsp_jump_report j),
+        Option.none => lsp_frame_fallback attached shared
+    }
+
+/// The status line for a frame that carried no jump: a hover's text, a
+/// diagnostic count, or the session's own problem report.
+def lsp_frame_fallback (st : EditorState) (session : Shared LspSession) : EditorState :=
+    match LspSession.hover_of (Shared.get session) {
+        Option.some text => EditorState.with_status st text,
+        Option.none => lsp_frame_count_report st session
+    }
+
+/// The diagnostic count, or the problem, when no hover arrived either.
+def lsp_frame_count_report (st : EditorState) (session : Shared LspSession) : EditorState :=
+    let count : I64 := List.length (LspSession.diagnostics_of (Shared.get session)) in
+    if I64.beq count 0
+    then EditorState.with_status st (LspSession.problem_of (Shared.get session))
+    else EditorState.with_status st
+        (String.concat (I64.to_string count)
+            (if I64.beq count 1 then " diagnostic" else " diagnostics"))
+
+/// The status line for a landed jump: the file and the source line.
+def lsp_jump_report (j : LspJump) : String :=
+    let shared : Shared LspJump := Shared.of j in
+    String.concat "definition: "
+        (String.concat (LspSession.jump_uri (Shared.get shared))
+            (String.concat ":" (I64.to_string (LspSession.jump_line (Shared.get shared)))))
+
+/// The reason a navigation command has nothing to ask about.
+pub def lsp_no_document_reason : String :=
+    "LSP: no document to ask about (the buffer has no path)"
+
+/// The (uri, caret offset) a navigation request names: the active buffer's URI
+/// from its path, and the primary head's byte offset.
+def lsp_target (st : EditorState) : Option (Pair String I64) :=
+    match EditorState.active_doc st {
+        Option.none => Option.none,
+        Option.some doc =>
+            match Document.path_of doc {
+                Option.none => Option.none,
+                Option.some path =>
+                    Option.some
+                        (Pair.pair (docstore_uri_of_path path) (lsp_caret st))
+            }
+    }
+
+/// The primary head's byte offset, or 0 -- the same reading `primary_head`
+/// gives, restated here because that def is `commands.mo`-private and this one
+/// is the LSP path's.
+def lsp_caret (st : EditorState) : I64 :=
+    match EditorState.active_doc st {
+        Option.none => 0,
+        Option.some doc =>
+            match Selections.primary_sel (doc_selections doc) {
+                Option.some s => s.head,
+                Option.none => 0
+            }
+    }
 
 // ── writing and quitting (Phase 4) ─────────────────────────────────────────
 //

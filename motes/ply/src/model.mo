@@ -15,6 +15,7 @@
 use init::shared {Shared}
 use init::copy {Copy}
 use lib::types {Rope, Selections, History, Mode}
+use lib::lsp_client {LspSession}
 use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
@@ -348,7 +349,17 @@ pub struct EditorState {
     /// Which way the last search ran, so `n` repeats it and `N` reverses it.
     /// `true` is forward (towards the buffer's end), the default a fresh `/`
     /// sets -- the same `n`/`N` rule every modal editor keeps.
-    search_forward : Bool
+    search_forward : Bool,
+    /// The LSP session, or `none` when no server is attached. Phase 6's client
+    /// is pure (`lsp_client.mo`), and its session is the whole of its state:
+    /// the handshake status, the negotiated encoding, the ids in flight and the
+    /// last answers. It lives here because the session OUTLIVES one keystroke,
+    /// and because `EditorMsg.lsp_frame` has to have somewhere to fold into.
+    ///
+    /// THE PROCESS WIRING IS GATED (io-streams Phase 5: the child pipes are
+    /// newline-oriented, and Content-Length framing needs a byte count), so
+    /// nothing constructs one yet -- `ply_lsp_attach` is where that lands.
+    lsp : Option LspSession
 }
 
 /// The one `EditorState` constructor (the plan's two-host struct-literal
@@ -371,7 +382,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         picker_files := List.empty,
         picker_dir := "",
         search_query := "",
-        search_forward := true }
+        search_forward := true,
+        lsp := Option.none }
 
 /// The active document, or none when the state holds no buffer (the
 /// editor always has one; the `Option` keeps the accessor total).
@@ -581,6 +593,29 @@ pub def EditorState.bindings_of (st : EditorState) : List Binding :=
 pub def EditorState.with_bindings (st : EditorState) (bs : List Binding) : EditorState :=
     { st with bindings := bs }
 
+/// The LSP session, or `none` when no server is attached.
+pub def EditorState.lsp_session_of (st : EditorState) : Option LspSession :=
+    match st { { lsp, .. } => lsp }
+
+/// The state with an LSP session -- what the attach path sets once the
+/// handshake's `initialize` response has arrived.
+pub def EditorState.with_lsp_session (st : EditorState) (session : LspSession) : EditorState :=
+    { st with lsp := Option.some session }
+
+/// The state with its LSP session FOLDED: `f` runs over the current session
+/// (or a fresh one, when `none`), so `lsp_frame`'s fold cannot forget to write
+/// the result back.
+pub def EditorState.with_lsp_update (st : EditorState) (f : LspSession -> LspSession)
+    : EditorState :=
+    match st {
+        { lsp, .. } =>
+            match lsp {
+                Option.none => st,
+                Option.some session =>
+                    { st with lsp := Option.some (f session) }
+            }
+    }
+
 /// The yank registers, read once.
 pub def EditorState.registers_of (st : EditorState) : List String :=
     match st { { registers, .. } => registers }
@@ -650,21 +685,21 @@ pub instance Copy EditorState {
     def copy (st : EditorState) : Pair EditorState EditorState :=
         match st {
             { docs, active, mode, pending, bindings, status, scroll, hscroll, rows, cols, registers,
-                picker_files, picker_dir, search_query, search_forward } =>
+                picker_files, picker_dir, search_query, search_forward, lsp } =>
                 let one : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
                         status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward } in
+                        search_forward := search_forward, lsp := lsp } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
                         status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward } in
+                        search_forward := search_forward, lsp := lsp } in
                 Pair.pair one two
         }
 }

@@ -44,6 +44,12 @@ path = "../toolkit"
 [dependencies.toml]
 path = "../toml"
 
+# The JSON value the LSP wire is made of. `toolkit` decodes frames into a
+# `Json` node and ply's client folds those, so the type has to be nameable
+# here; `toolkit::jsonrpc` reaches it as `json::json`.
+[dependencies.json]
+path = "../json"
+
 # `llvm` and `runtime` are declared because `toolkit` depends on `lang`,
 # and `lang::module` -- where the checker's `Diagnostic` lives -- is not
 # self-contained the way `lang::json` is: the compiler's own modules reach

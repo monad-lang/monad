@@ -22,7 +22,8 @@ pub use lib::model {Document, Document.of_text, Document.with_language,
     EditorState.picker_query_of, EditorState.picker_files_of,
     EditorState.search_query_of, EditorState.search_forward_of,
     EditorState.doc_count, EditorState.with_active, EditorState.with_bindings,
-    EditorMsg, Command, on_event}
+    EditorState.with_lsp_session, EditorState.lsp_session_of,
+    EditorState.with_lsp_update, EditorMsg, Command, on_event}
 pub use lib::keymap {KeyResult, Binding, Keymap.resolve, Keymap.default_bindings}
 pub use lib::commands {update, parse_command, parse_open, Registry.default,
     Registry.lookup}
@@ -30,6 +31,9 @@ pub use lib::config {Config, Config.empty, Config.parse, Config.merge,
     Config.bindings_of_all, Config.problems_of_all, Config.parse_key_spec}
 pub use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of}
+pub use lib::lsp_client {LspSession, LspStatus, LspOutcome, LspFeature, LspDiagnostic,
+    LspJump, lsp_encode_frame, lsp_frame_count, lsp_body_of, lsp_unavailable,
+    lsp_not_started_reason, lsp_initializing_reason}
 pub use lib::picker {Picker.rank, Picker.score, Picker.tier_name_prefix,
     Picker.tier_path_prefix, Picker.tier_contains, Picker.tier_subsequence,
     Picker.window_offset, Picker.clamp_selected, Picker.take_from, Picker.nth,
