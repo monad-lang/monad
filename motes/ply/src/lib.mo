@@ -34,6 +34,9 @@ pub use lib::search {Search.find_from, Search.last_before, Search.next_match,
 pub use lib::lsp_client {LspSession, LspStatus, LspOutcome, LspFeature, LspDiagnostic,
     LspJump, lsp_encode_frame, lsp_frame_count, lsp_body_of, lsp_unavailable,
     lsp_not_started_reason, lsp_initializing_reason}
+pub use lib::lsp_transport {LspTransport.start, LspTransport.send,
+    LspTransport.receive, LspTransport.handshake, LspTransport.close,
+    LspTransport.dispose, LspTransport.chunk, LspTransport.handshake_reads}
 pub use lib::picker {Picker.rank, Picker.score, Picker.tier_name_prefix,
     Picker.tier_path_prefix, Picker.tier_contains, Picker.tier_subsequence,
     Picker.window_offset, Picker.clamp_selected, Picker.take_from, Picker.nth,

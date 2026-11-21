@@ -27,6 +27,9 @@ use lib::model {Document, Document.of_text, Document.of_file,
     EditorState.with_status, EditorMsg, on_event}
 use lib::commands {update}
 use lib::view {View.view}
+use lib::lsp_client {LspSession, LspSession.new}
+use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport.dispose}
+use std::process {Child}
 use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindings_of_all,
     Config.problems_of_all}
 use std::path {Path}
@@ -261,10 +264,80 @@ def report_config (st : EditorState) (problems : List String) : EditorState :=
 /// the batch it already read (`tui.mo`'s `final_frame`) -- which is what
 /// makes a scripted `Space w` really write before the process exits.
 def run_editor (st : EditorState) : IO I64 := do {
-    let app : App EditorState EditorMsg := ply_app st;
+    let attached <- lsp_attach st;
+    let app : App EditorState EditorMsg := ply_app attached;
     let _ <- run_app app;
     return 0
 }
+
+// ── Attaching the LSP server (Phase 6) ───────────────────────────────────
+//
+// THE SERVER IS OPTIONAL AND NAMED BY THE ENVIRONMENT, because the editor must
+// run where no server exists: `PLY_LSP_SERVER` is a command to spawn, and an
+// unset variable simply means no LSP (every LSP key then reports the gate, the
+// pre-Phase-6 behaviour). The same variable the transport tests use, so one
+// name covers both.
+//
+// A FAILED ATTACH IS A STATUS LINE, NOT AN EXIT. A missing or unhappy server
+// must not stop the editor: the user asked to edit a file, and losing the LSP
+// is a downgrade rather than a failure. The sentence is the transport's own, so
+// it says "No such file" rather than a kind code.
+//
+// THE HANDSHAKE HAPPENS BEFORE `run_app` and the handle lands in the state, so
+// the pure update can capture it per request (`lsp_issue_cmd`). Keeping the
+// spawn here -- the IO half -- is what lets `EditorState` stay a `Copy` value:
+// only the `Shared Child` HANDLE goes into the record.
+
+/// The server command's variable.
+pub def lsp_server_var : String := "PLY_LSP_SERVER"
+
+/// Attach a server when the environment names one; otherwise return `st`.
+def lsp_attach (st : EditorState) : IO EditorState := do {
+    let cmd <- IO.get_env lsp_server_var;
+    match cmd {
+        Option.none => return st,
+        Option.some command => lsp_attach_command st command
+    }
+}
+
+/// Spawn `command lsp`, handshake, and attach the handle. Every failure is a
+/// status line with the editor otherwise untouched.
+def lsp_attach_command (st : EditorState) (command : String) : IO EditorState := do {
+    let spawned <- LspTransport.start command ["lsp"];
+    match spawned {
+        Result.err e => return (EditorState.with_status st (lsp_attach_failed e)),
+        Result.ok t => lsp_attach_handshake st t
+    }
+}
+
+/// The handshake, once a process exists.
+def lsp_attach_handshake (st : EditorState) (t : Shared Child) : IO EditorState := do {
+    let root : String := "file:///";
+    let got <- LspTransport.handshake t (LspSession.new (EditorState.rows_of st) (EditorState.cols_of st)) root;
+    lsp_attach_result st t got
+}
+
+/// The handshake's outcome: attach on success, report and dispose otherwise.
+def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String LspSession)
+    : IO EditorState := do {
+    match got {
+        Result.err e => do {
+            // NOTHING TO KEEP: a session that could not handshake has no
+            // recoverable state, so its process is torn down rather than left
+            // holding a pipe nobody reads.
+            let _ <- LspTransport.dispose t;
+            return (EditorState.with_status st (lsp_attach_failed e))
+        },
+        Result.ok session => do {
+            let with_transport : EditorState := EditorState.with_transport st t;
+            return (EditorState.with_lsp_session with_transport session)
+        }
+    }
+}
+
+/// The attach failure's status line.
+def lsp_attach_failed (e : String) : String :=
+    String.concat "LSP: could not attach: " e
 
 def ply_app (st : EditorState) : App EditorState EditorMsg :=
     App.app st on_event update View.view ply_no_ticks

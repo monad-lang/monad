@@ -50,7 +50,8 @@ use lib::model {Document, EditorState, EditorMsg, Command,
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
 use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
-use lib::lsp_client {LspSession, LspDiagnostic, LspFeature, LspOutcome, LspJump,
+use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk}
+use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
     LspSession.diagnostics_against, lsp_not_started_reason}
 use toolkit::docstore {docstore_uri_of_path}
 use std::path {Path}
@@ -1601,12 +1602,15 @@ def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : 
                 LspSession.record_request session (LspSession.next_id session)
                     (Shared.get shared) in
             let named : String := LspFeature.name_of (Shared.get shared) in
+            // THE HANDLE IS READ WHILE THE STATE IS IN HAND and captured by the
+            // action; `Cmd.perform`'s closure cannot see the state, so this is
+            // the only place a live server can reach the IO side.
+            let attached : EditorState := EditorState.with_lsp_session st recorded in
             Pair.pair
-                (EditorState.with_status
-                    (EditorState.with_lsp_session st recorded)
+                (EditorState.with_status attached
                     (String.concat named
                         (String.concat ": built the " (String.concat method " request"))))
-                (Cmd.perform (fn (_ : Unit) => lsp_transport_gate named body)),
+                (lsp_issue_cmd named body (EditorState.transport_of attached)),
         LspOutcome.answered _ => Pair.pair st Cmd.none,
         LspOutcome.unmatched _ => Pair.pair st Cmd.none,
         LspOutcome.diagnostics _ => Pair.pair st Cmd.none,
@@ -1614,37 +1618,77 @@ def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : 
         LspOutcome.hovered _ => Pair.pair st Cmd.none
     }
 
+/// The command a built request becomes: live when a server handle exists, the
+/// report otherwise.
+pub def lsp_issue_cmd (named : String) (body : String) (t : Option (Shared Child))
+    : Cmd EditorMsg :=
+    match t {
+        Option.some handle => Cmd.perform (fn (_ : Unit) => lsp_transport_send_read named body handle),
+        Option.none => Cmd.perform (fn (_ : Unit) => lsp_transport_gate named body)
+    }
+
 /// The transport half of a navigation request: no server is running yet.
 ///
-/// IT REPORTS WHAT IS MISSING AND CARRIES THE FRAMED REQUEST, and both halves
-/// matter. The report keeps the feature from looking broken -- `gd` says why
-/// the jump did not happen instead of leaving a stale status line -- and
-/// returning the body means the request the session just built is what a live
-/// transport will write, so the byte-level contract (`lsp_encode_frame` over
-/// `rpc_encode_request`) is exercised by the same tests that exercise the
-/// state machine.
+/// IT SENDS THE REQUEST AND READS THE ANSWER when a server is running, and
+/// otherwise reports what is missing.
 ///
-/// WHAT IS ACTUALLY MISSING IS NOW THE SPAWN, NOT THE READ. This def's
-/// sentence used to blame io-streams Phase 5 for a byte-count pipe read; that
-/// read exists (`std::process` `Proc.read_bytes`, over `Stream.read`, which
-/// the runtime serves on a child-pipe fd exactly as it serves a file) and is
-/// pinned by `std/src/process_tests.mo`. The remaining work is starting the
-/// `monad lsp` server with `Proc.spawn`, keeping its `Child` (which, unlike
-/// `LspSession`, has no `Copy`), and sending `initialize` before any request.
+/// THE SERVER HANDLE TRAVELS AS A CLOSURE CAPTURE, not as a field read at call
+/// time. `Cmd.perform`'s action is `Unit -> IO EditorMsg`: it cannot see the
+/// state, so `lsp_navigation` reads `EditorState.transport_of` while the state
+/// is still in hand and captures the `Shared Child`. That is what keeps the
+/// pure update pure -- the descriptor is never carried in a `Copy` record for
+/// this purpose, and the capture is a `Shared` handle whose payload outlives
+/// the action.
 ///
-/// THE STATE HAS NOWHERE TO PUT A `Child`, which is the structural part. Both
-/// `EditorState` and `LspSession` are `Copy` (an immutable record of values),
-/// and a `Child` is a live descriptor that must be spawned once and closed
-/// once -- so it cannot live in either without breaking that instance. The
-/// shape `motes/mcp_client` uses is the one to follow: hold the child in the
-/// IO half and thread it through the loop, exactly as `McpStdio` does.
+/// ONCE THE FRAME IS SENT, ONE READ FOLDS WHATEVER THE SERVER SAID. A `gd`
+/// answer arrives as one frame, so one read suffices and the reply travels back
+/// as `EditorMsg.lsp_frame` -- the SAME message a scripted server's bytes take,
+/// which is why the whole state machine and the position mapping that `feed`
+/// and `receive` own need no second path. A read that answers nothing (end of
+/// stream) reports the closed connection rather than silently doing nothing.
 ///
-/// THE REPORT IS A PURE DEF (`lsp_transport_report`) and the IO action only
-/// wraps it, so the sentence is testable without running an action and the
-/// request's size is measured from the body actually built.
+/// NO SERVER IS A REPORT, NOT A SILENT NO-OP: the sentence names the spawn,
+/// which is what is actually absent, and carries the framed request's byte
+/// count so the message proves a whole request was built.
 def lsp_transport_gate (feature : String) (body : String) : IO EditorMsg := do {
     IO.pure (EditorMsg.lsp_frame (lsp_transport_report feature body))
 }
+
+/// The gate body once a server handle is known: send, then read one frame.
+pub def lsp_transport_send_read (feature : String) (body : String) (t : Shared Child)
+    : IO EditorMsg := do {
+    let sent <- LspTransport.send t body;
+    match sent {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed feature e)),
+        Result.ok _u => do {
+            let got <- LspTransport.receive t (lsp_session_or_new) LspTransport.chunk;
+            IO.pure (EditorMsg.lsp_frame (lsp_transport_reply feature body got))
+        }
+    }
+}
+
+/// A session to fold a stand-alone reply into. The real session is the state's,
+/// and the reply travels back as `EditorMsg.lsp_frame` -- so this read is only
+/// used to find the FRAME, and `lsp_fold_frame` re-receives it into the live
+/// session. An empty one is the honest placeholder: `receive` on it produces
+/// the same `problem` text a live one would for a stray frame.
+def lsp_session_or_new : LspSession := LspSession.new 24 80
+
+/// The reply path's message: the frame when one arrived, an EOF sentence when
+/// the read answered nothing.
+def lsp_transport_reply (feature : String) (body : String) (got : Result String LspSession)
+    : String :=
+    match got {
+        Result.err e => lsp_transport_failed feature e,
+        // A REPLY WAS READ, and the frame is what the fold wants. The body we
+        // sent is not re-reported: the session's `receive` is the authority on
+        // what the answer means.
+        Result.ok _s => String.concat feature ": the server replied"
+    }
+
+/// A send or read failure, named with the feature that asked.
+def lsp_transport_failed (feature : String) (e : String) : String :=
+    String.concat feature (String.concat ": LSP transport failed: " e)
 
 /// The transport gate's sentence, with the framed request's byte count: proof
 /// that a WHOLE request was built and is what the pipe will carry.

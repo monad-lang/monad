@@ -12,8 +12,9 @@
 // bump lives in `transaction.mo`'s apply, not in any caller -- a caller
 // that could forget it is a caller that would.
 
-use init::shared {Shared}
 use init::copy {Copy}
+use init::shared {Shared}
+use std::process {Child}
 use lib::types {Rope, Selections, History, Mode}
 use lib::lsp_client {LspDiagnostic, LspSession}
 use lib::rope {Rope.of_string, Rope.to_string}
@@ -394,9 +395,20 @@ pub struct EditorState {
     /// last answers. It lives here because the session OUTLIVES one keystroke,
     /// and because `EditorMsg.lsp_frame` has to have somewhere to fold into.
     ///
-    /// THE PROCESS WIRING IS GATED (io-streams Phase 5: the child pipes are
-    /// newline-oriented, and Content-Length framing needs a byte count), so
-    /// nothing constructs one yet -- `ply_lsp_attach` is where that lands.
+    /// THE TRANSPORT IS A SEPARATE FIELD, and it has to be.
+    /// `lsp_transport.mo` holds the running server's `Child`, which cannot
+    /// live inside `LspSession`: that record is `Copy` (a field-wise duplicate
+    /// is sound because every field is an immutable value), while a `Child` is
+    /// a live descriptor that must be spawned once and torn down once. Here it
+    /// is an `Option`, because a session exists before a server does -- a
+    /// buffer with no path, or an LSP-less run, has `none`.
+    ///
+    /// A `Ref` WOULD BE THE ALTERNATIVE, and it is deliberately not taken:
+    /// `Ref (Option Child)` would make `EditorState.init` an `IO` action and
+    /// pull IO into the pure update, which is the split this whole mote is
+    /// built on. `Copy` handles the duplicate instead, and `Shared`'s own
+    /// lifetime rule is why the runtime value stays behind the handle.
+    transport : Option (Shared Child),
     lsp : Option LspSession
 }
 
@@ -421,6 +433,7 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         picker_dir := "",
         search_query := "",
         search_forward := true,
+        transport := Option.none,
         lsp := Option.none }
 
 /// The active document, or none when the state holds no buffer (the
@@ -640,6 +653,16 @@ pub def EditorState.lsp_session_of (st : EditorState) : Option LspSession :=
 pub def EditorState.with_lsp_session (st : EditorState) (session : LspSession) : EditorState :=
     { st with lsp := Option.some session }
 
+/// The LSP transport, or `none` when no server was spawned -- what
+/// `lsp_transport_gate` checks before it can send anything.
+pub def EditorState.transport_of (st : EditorState) : Option (Shared Child) :=
+    match st { { transport, .. } => transport }
+
+/// The state with a running server's handle. Called once, by the IO half, right
+/// after `LspTransport.start` succeeds and the handshake answers `ready`.
+pub def EditorState.with_transport (st : EditorState) (t : Shared Child) : EditorState :=
+    { st with transport := Option.some t }
+
 /// The state with its LSP session FOLDED: `f` runs over the current session
 /// (or a fresh one, when `none`), so `lsp_frame`'s fold cannot forget to write
 /// the result back.
@@ -723,21 +746,23 @@ pub instance Copy EditorState {
     def copy (st : EditorState) : Pair EditorState EditorState :=
         match st {
             { docs, active, mode, pending, bindings, status, scroll, hscroll, rows, cols, registers,
-                picker_files, picker_dir, search_query, search_forward, lsp } =>
+                picker_files, picker_dir, search_query, search_forward, transport, lsp } =>
                 let one : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
                         status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward, lsp := lsp } in
+                        search_forward := search_forward, transport := transport,
+                        lsp := lsp } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
                         status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
-                        search_forward := search_forward, lsp := lsp } in
+                        search_forward := search_forward, transport := transport,
+                        lsp := lsp } in
                 Pair.pair one two
         }
 }
