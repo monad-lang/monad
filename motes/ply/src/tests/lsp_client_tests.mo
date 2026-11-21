@@ -577,8 +577,8 @@ def test_commands_without_a_session_report : Bool :=
     match cmd_goto_definition st {
         Pair.pair after _ =>
             let shared : Shared EditorState := Shared.of after in
-            String.contains (EditorState.status_of (Shared.get shared)) "requires the LSP client"
-                && String.contains (EditorState.status_of (Shared.get shared)) "io-streams"
+            String.contains (EditorState.status_of (Shared.get shared)) "requires an LSP server"
+                && String.contains (EditorState.status_of (Shared.get shared)) "spawns yet"
     }
 
 /// The same for hover and references -- all three go through one check.
@@ -589,8 +589,8 @@ def test_hover_and_references_report_too : Bool :=
         Pair.pair a _ =>
             match cmd_goto_references st {
                 Pair.pair b _ =>
-                    String.contains (EditorState.status_of a) "requires the LSP client"
-                        && String.contains (EditorState.status_of b) "requires the LSP client"
+                    String.contains (EditorState.status_of a) "requires an LSP server"
+                        && String.contains (EditorState.status_of b) "requires an LSP server"
             }
     }
 
@@ -627,12 +627,21 @@ def test_goto_definition_with_a_session_sends : Bool :=
 
 /// The transport gate's own message: `gd` on a ready session must SAY why the
 /// jump did not happen rather than leave the status line as it was.
+///
+/// THE SENTENCE NAMES THE SPAWN, NOT THE READ. It once blamed io-streams
+/// Phase 5 for a byte-count pipe read; that read exists now
+/// (`Proc.read_bytes`), so continuing to blame it would send the next reader
+/// after a thing that is already built.
 #[test]
 def test_transport_gate_reports_the_missing_pipe : Bool :=
     let msg : String := lsp_transport_report "definition" "Content-Length: 2\r\n\r\n{}" in
     let shared : Shared String := Shared.of msg in
-    String.contains (Shared.get shared) "no transport yet"
-        && String.contains (Shared.get shared) "io-streams"
+    String.contains (Shared.get shared) "no LSP server is running"
+        && String.contains (Shared.get shared) "spawn"
+        // THE BODY'S OWN BYTE COUNT, not the `Content-Length` header's: the
+        // sentence measures the frame actually built, so this pins that the
+        // number comes from the body rather than from anything parsed out of it.
+        && String.contains (Shared.get shared) "23 bytes ready"
 
 /// `cmd` is `none` (the inverse of the check above, spelled once).
 def is_cmd_none (cmd : Cmd EditorMsg) : Bool :=

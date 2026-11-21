@@ -9,6 +9,7 @@
 /// reachable here -- no API had to be widened to test it.
 
 use std::stream {StreamError, StreamErrorKind}
+use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
 
 // ─── Tests: shell_quote ───
 
@@ -395,3 +396,160 @@ def test_quiet_terminal_reports_an_unopenable_path : IO Bool := do {
     let reset <- Process.quiet_terminal "";
     return (I64.lt rc 0 && reset == 0)
 }
+
+// ─── Tests: byte-count reads (`Proc.read_bytes`) ───
+//
+// THE PROPERTY THAT MATTERS IS BYTES EXACTLY AS SENT. A newline-framed
+// reader is happy with anything that keeps its lines intact, so these
+// fixtures deliberately contain the two things a line reader would wreck:
+// MANY newlines inside one payload, and a body whose end is NOT a newline.
+// Every expected value is derived from the bytes the child was told to
+// write, never by re-running a reader.
+
+/// The concatenation of the chunks a byte loop drained, plus how many it
+/// took -- so a test can pin both the bytes and that the loop terminated.
+#[terminating]
+def pr_drain (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+    : IO (Result String (Pair String I64)) := do {
+    // THE CHILD IS READ THROUGH ONE HANDLE, never moved: `Child` has no
+    // `Copy`, so a def that both read from it and recursed with it would
+    // use its binder twice -- the affine rule's own complaint. `Shared.of`
+    // is the documented remedy, and the caller keeps ownership so its
+    // later `Proc.wait c` is the single move.
+    let r <- Proc.read_bytes (Shared.get c) chunk;
+    match r {
+        Result.err e => return (Result.err e.message),
+        Result.ok buf => do {
+            // THE BUFFER IS SHARED TOO: its length, its text and its free
+            // are three reads of one affine binder, and `ByteBuf` has no
+            // `Copy` either (it is mutable memory).
+            let sh := Shared.of buf;
+            let len := ByteBuf.length (Shared.get sh);
+            if I64.beq len 0
+            then do {
+                let _ <- ByteBuf.free buf;
+                return (Result.ok (Pair.pair acc n))
+            }
+            else do {
+                let piece <- ByteBuf.to_string (Shared.get sh) len;
+                let _ <- ByteBuf.free buf;
+                pr_drain c chunk (String.concat acc piece) (n + 1)
+            }
+        }
+    }
+}
+
+/// Whether the drain answered exactly `want`, having taken at least
+/// `min_chunks` reads.
+def pr_drained (got : Result String (Pair String I64)) (want : String) (min_chunks : I64) : Bool :=
+    match got {
+        Result.err _ => false,
+        Result.ok p =>
+            match p {
+                Pair.pair text n => String.beq text want && Bool.not (I64.lt n min_chunks)
+            }
+    }
+
+/// THE WHOLE POINT: a payload with embedded newlines comes back byte-exact,
+/// and its END IS NOT A NEWLINE, so nothing was appended to terminate it.
+///
+/// `printf` rather than `echo` because `echo` appends a newline, which is
+/// exactly the byte this test is about not inventing.
+#[test]
+def test_read_bytes_roundtrips_embedded_newlines_exactly : IO Bool := do {
+    let r <- Proc.spawn "printf" ["a\\nb\\nc"];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            let sh := Shared.of c;
+            let got <- pr_drain sh 4096 "" 0;
+            let _ <- Proc.wait c;
+            return (pr_drained got "a\nb\nc" 1)
+        }
+    }
+}
+
+/// A frame split across reads still arrives whole: with a one-byte chunk a
+/// six-byte body takes six reads, and the concatenation is the same text a
+/// single large read gives. This is the case Content-Length framing lives
+/// or dies on.
+#[test]
+def test_read_bytes_survives_a_one_byte_chunk : IO Bool := do {
+    let r <- Proc.spawn "printf" ["abcdef"];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            let sh := Shared.of c;
+            let got <- pr_drain sh 1 "" 0;
+            let _ <- Proc.wait c;
+            return (pr_drained got "abcdef" 6)
+        }
+    }
+}
+
+/// An exact byte count is honoured: a chunk of 2 over a five-byte body is
+/// three reads (2, 2, 1), never one over-long read. A reader that ignored
+/// `max_bytes` would still be correct for the text, so the CHUNK COUNT is
+/// what pins the bound.
+#[test]
+def test_read_bytes_honours_the_chunk_bound : IO Bool := do {
+    let r <- Proc.spawn "printf" ["abcde"];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            let sh := Shared.of c;
+            let got <- pr_drain sh 2 "" 0;
+            let _ <- Proc.wait c;
+            return (pr_drained got "abcde" 3)
+        }
+    }
+}
+
+/// END OF STREAM IS A ZERO-LENGTH BUFFER, NOT AN ERROR: `true` writes
+/// nothing, so the very first read must answer `ok` with 0 bytes. A reader
+/// that reported EOF as `Result.err` would make every clean shutdown look
+/// like a transport failure.
+#[test]
+def test_read_bytes_at_eof_is_empty_not_an_error : IO Bool := do {
+    let r <- Proc.spawn "true" [];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            let sh := Shared.of c;
+            let got <- Proc.read_bytes (Shared.get sh) 64;
+            let code <- Proc.wait c;
+            return (pr_read_bytes_is_empty got && I64.beq code 0)
+        }
+    }
+}
+
+/// Whether a byte read answered `ok` with a zero-length buffer.
+def pr_read_bytes_is_empty (r : Result StreamError ByteBuf) : Bool :=
+    match r {
+        Result.err _ => false,
+        Result.ok buf => I64.beq (ByteBuf.length buf) 0
+    }
+
+/// A BYTE COUNT RATHER THAN A TEXT LENGTH: a multi-byte glyph is three
+/// bytes of UTF-8 and one rendered character, so a `length` that counted
+/// characters would answer 2 here and split the glyph on the next read.
+#[test]
+def test_read_bytes_counts_bytes_not_characters : IO Bool := do {
+    let r <- Proc.spawn "printf" ["\u{e9}x"];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            let sh := Shared.of c;
+            let got <- Proc.read_bytes (Shared.get sh) 1;
+            let code <- Proc.wait c;
+            return (pr_read_bytes_len_is got 1 && I64.beq code 0)
+        }
+    }
+}
+
+/// Whether a byte read answered a buffer of exactly `n` bytes.
+def pr_read_bytes_len_is (r : Result StreamError ByteBuf) (n : I64) : Bool :=
+    match r {
+        Result.err _ => false,
+        Result.ok buf => I64.beq (ByteBuf.length buf) n
+    }

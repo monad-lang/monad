@@ -1,21 +1,23 @@
 // Ply's LSP client (code-editor.md Phase 6).
 //
 // THE PURE HALF, AND THAT IS THE PLAN'S SHAPE RATHER THAN A PLACEHOLDER.
-// Phase 6 is gated on io-streams Phase 5, and the plan says exactly what that
-// leaves buildable: "the framing, session state machine and position mapping
-// can all be built and tested against byte strings. Only the process wiring
-// waits." So this module takes BYTES and answers VALUES -- a frame body in, a
-// session out -- and the tests drive it with a scripted server's output.
+// This module takes BYTES and answers VALUES -- a frame body in, a session
+// out -- and the tests drive it with a scripted server's output. That split is
+// what lets the whole state machine, the position mapping and the codecs be
+// pinned without a server process anywhere in sight.
 //
-// WHAT WAITS, AND WHY IT IS NOT THIS FILE'S FAULT. The reader needs to read an
-// EXACT byte count: `framing_needed` computes how many bytes a frame still
-// wants. `std`'s child pipes offer only `Proc.read_line`, which is
-// newline-oriented, and `proc_stream_fd` derives a FRESH `FdStream` view per
-// call (`std/src/process.mo`), so bytes read past a terminator are gone: a
-// second call cannot see them. Content-Length framing is not
-// newline-delimited, so the wiring is genuinely blocked on a byte-count pipe
-// read in `std`. Until then the three commands report that, by name
-// (`lsp_unavailable`), instead of silently doing nothing.
+// WHAT STILL WAITS IS THE SPAWN, AND NOT THE READ. This header used to say the
+// wiring was blocked on a byte-count pipe read in `std`, on the theory that
+// `Proc.read_line` is newline-oriented and a fresh `FdStream` view per call
+// would lose bytes past a terminator. The second half of that is wrong: the
+// view names the same fd, and the runtime's carry table is keyed by FD, so
+// nothing is lost between calls (`runtime/src/platform_posix.c`). The read
+// exists now as `Proc.read_bytes`, which is `Stream.read` over the child's
+// stdout. What is left is starting the server with `Proc.spawn` and holding
+// its `Child` -- a value with no `Copy`, so it cannot live in this record
+// (`motes/mcp_client/src/stdio.mo` keeps its child in the IO half instead).
+// Until then the three commands report the gate by name (`lsp_unavailable`)
+// rather than silently doing nothing.
 //
 // THE ID RULE IS `toolkit::jsonrpc`'s, NOT A SECOND ONE. The client is the
 // opposite end of the server `motes/lsp` implements, so it reads RESPONSES
@@ -422,8 +424,12 @@ pub def LspSession.request (s : LspSession) (f : LspFeature) (uri : String) (off
     }
 
 /// The reason a `not_started` session cannot answer: the gate, named.
+///
+/// IT NAMES THE SPAWN, which is what is genuinely missing. The byte-count read
+/// this sentence used to name exists (`Proc.read_bytes`), so pointing a reader
+/// there would send them after finished work.
 pub def lsp_unavailable : String :=
-    "requires the LSP client, which waits on io-streams Phase 5 (a byte-count pipe read)"
+    "requires an LSP server, which nothing spawns yet (the framing and reads are built)"
 
 /// The `not_started` reason, which is the gate's own sentence.
 pub def lsp_not_started_reason : String := lsp_unavailable

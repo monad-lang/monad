@@ -1614,16 +1614,30 @@ def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : 
         LspOutcome.hovered _ => Pair.pair st Cmd.none
     }
 
-/// The transport half of a navigation request: there is no pipe yet.
+/// The transport half of a navigation request: no server is running yet.
 ///
-/// IT REPORTS THE GATE AND CARRIES THE FRAMED REQUEST, and both halves matter.
-/// The report keeps the feature from looking broken -- `gd` says why the jump
-/// did not happen instead of leaving a stale status line -- and returning the
-/// body means the request the session just built is what a live transport
-/// will write, so the byte-level contract (`lsp_encode_frame` over
+/// IT REPORTS WHAT IS MISSING AND CARRIES THE FRAMED REQUEST, and both halves
+/// matter. The report keeps the feature from looking broken -- `gd` says why
+/// the jump did not happen instead of leaving a stale status line -- and
+/// returning the body means the request the session just built is what a live
+/// transport will write, so the byte-level contract (`lsp_encode_frame` over
 /// `rpc_encode_request`) is exercised by the same tests that exercise the
-/// state machine. When io-streams Phase 5's byte-count pipe read lands, this
-/// def is where `Proc.write child body` goes and nothing else moves.
+/// state machine.
+///
+/// WHAT IS ACTUALLY MISSING IS NOW THE SPAWN, NOT THE READ. This def's
+/// sentence used to blame io-streams Phase 5 for a byte-count pipe read; that
+/// read exists (`std::process` `Proc.read_bytes`, over `Stream.read`, which
+/// the runtime serves on a child-pipe fd exactly as it serves a file) and is
+/// pinned by `std/src/process_tests.mo`. The remaining work is starting the
+/// `monad lsp` server with `Proc.spawn`, keeping its `Child` (which, unlike
+/// `LspSession`, has no `Copy`), and sending `initialize` before any request.
+///
+/// THE STATE HAS NOWHERE TO PUT A `Child`, which is the structural part. Both
+/// `EditorState` and `LspSession` are `Copy` (an immutable record of values),
+/// and a `Child` is a live descriptor that must be spawned once and closed
+/// once -- so it cannot live in either without breaking that instance. The
+/// shape `motes/mcp_client` uses is the one to follow: hold the child in the
+/// IO half and thread it through the loop, exactly as `McpStdio` does.
 ///
 /// THE REPORT IS A PURE DEF (`lsp_transport_report`) and the IO action only
 /// wraps it, so the sentence is testable without running an action and the
@@ -1636,8 +1650,8 @@ def lsp_transport_gate (feature : String) (body : String) : IO EditorMsg := do {
 /// that a WHOLE request was built and is what the pipe will carry.
 def lsp_transport_report (feature : String) (body : String) : String :=
     String.concat feature
-        (String.concat ": no transport yet (the request is built; io-streams Phase 5 "
-            (String.concat "adds the byte-count pipe read) -- "
+        (String.concat ": no LSP server is running (the request is built and the "
+            (String.concat "byte-count read exists; the spawn is what is missing) -- "
                 (String.concat (I64.to_string (String.length body)) " bytes ready")))
 
 /// Fold one frame body into the state's session, reporting what it carried.

@@ -5,7 +5,7 @@ use lib::stream {
     FdStream, FdStream.read_line_bounded, PartialLinePolicy, Stream, StreamError,
     StreamError.is_not_found, stream_result,
 }
-use lib::bytebuf {ByteBuf.free, ByteBuf.of_string}
+use lib::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.of_string}
 open IO {current_time_nano, read_file}
 
 /// Run `cmd args` with all three standard streams INHERITED -- what a
@@ -195,6 +195,51 @@ pub def Proc.read_line (c : Child) : IO (Result StreamError (Option String)) := 
 pub def Proc.read_stderr_line (c : Child) : IO (Result StreamError (Option String)) := do {
     let view : FdStream <- IO.mk (proc_stream_fd c Proc.stderr_flag);
     FdStream.read_line_bounded view Proc.max_line PartialLinePolicy.discard
+}
+
+// ── Byte-count reads (Content-Length framing) ──────────────────────────
+//
+// `read_line` is right for a NEWLINE-delimited protocol and wrong for one
+// framed by a byte count: a frame is delimited by a length, so a reader
+// that stops at a newline either truncates a body containing one or reads
+// past the frame's end into the next. MCP's stdio mode is newline-framed
+// and uses `read_line`; LSP is not, and uses these.
+
+/// Up to `max_bytes` of the child's stdout, EXACTLY as it arrived -- no
+/// newline is looked for and none is invented. `Stream.read`'s own
+/// contract holds: a ZERO-LENGTH buffer is END OF STREAM, never an error,
+/// so a caller loops until `ByteBuf.length` answers 0.
+///
+/// NOTHING IS LOST BETWEEN CALLS, which is the property that once made
+/// this look blocked on new native surface. `proc_stream_fd` does derive a
+/// FRESH view per call, but the view names the SAME fd, and the runtime's
+/// carry table is keyed by FD rather than by view: bytes a line read
+/// carried past its terminator are handed to the next read of either kind
+/// ("a caller that mixes line reads with byte reads loses nothing",
+/// `runtime/src/platform_posix.c`). A caller may therefore alternate, and
+/// a frame arriving split across two reads simply completes on the second.
+///
+/// `max_bytes` is the CALLER'S CHUNK SIZE, not a frame size: a frame
+/// larger than one chunk arrives over several reads, and the caller's
+/// framer decides when it is whole -- `toolkit::framing` owns "where does
+/// a message end", so this def does not re-implement it.
+pub def Proc.read_bytes (c : Child) (max_bytes : I64)
+    : IO (Result StreamError ByteBuf) := do {
+    // Annotated for the same reason `Proc.write` is: the self-hosted
+    // checker does not infer `FdStream` through `IO.mk` here, so the
+    // `Stream FdStream` instance would not be found.
+    let view : FdStream <- IO.mk (proc_stream_fd c Proc.stdout_flag);
+    Stream.read view max_bytes
+}
+
+/// `Proc.read_bytes` over the child's stderr. stderr is a SEPARATE pipe end
+/// to end, so draining a server's log stream never consumes a protocol
+/// byte -- `std/src/process.mo`'s own stated reason the piped natives keep
+/// the two apart.
+pub def Proc.read_stderr_bytes (c : Child) (max_bytes : I64)
+    : IO (Result StreamError ByteBuf) := do {
+    let view : FdStream <- IO.mk (proc_stream_fd c Proc.stderr_flag);
+    Stream.read view max_bytes
 }
 
 /// Close the pipes, reap the child, and return its exit status -- or
