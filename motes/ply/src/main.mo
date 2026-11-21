@@ -23,16 +23,19 @@
 // into an empty buffer whose save then creates the file.
 
 use lib::model {Document, Document.of_text, Document.of_file,
-    Document.language_for_path, EditorState, EditorState.init, EditorState.with_bindings,
+    Document.language_for_path, Document.language_of, Document.text_of,
+    Document.path_of, EditorState, EditorState.init, EditorState.with_bindings,
     EditorState.with_status, EditorMsg, on_event}
 use lib::commands {update}
 use lib::view {View.view}
 use lib::lsp_client {LspSession, LspSession.new}
-use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport.dispose}
+use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport.dispose,
+    LspTransport.did_open, LspTransport.close}
 use std::process {Child}
 use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindings_of_all,
     Config.problems_of_all}
 use std::path {Path}
+use toolkit::docstore {docstore_uri_of_path}
 use lib::keymap {Binding, Keymap.default_bindings}
 use tui::tui {App, run_app}
 use tui::terminal {Terminal.size}
@@ -267,8 +270,22 @@ def run_editor (st : EditorState) : IO I64 := do {
     let attached <- lsp_attach st;
     let app : App EditorState EditorMsg := ply_app attached;
     let _ <- run_app app;
+    // THE SERVER IS CLOSED BEFORE THIS PROCESS EXITS, not left to reap itself.
+    // A spawned child outliving the loop means its pipe and any thread the
+    // runtime gave it are torn down by process exit rather than by us, which
+    // races the collector during teardown (the crash this def exists to stop).
+    // Closing here is one call and makes the ordering ours.
+    let _ <- lsp_close attached;
     return 0
 }
+
+/// Close the attached server, if any. `Proc.wait` reaps it; a scratch run with
+/// no server is `none` and costs one `match`.
+def lsp_close (st : EditorState) : IO I64 :=
+    match EditorState.transport_of st {
+        Option.none => IO.pure 0,
+        Option.some t => LspTransport.close t
+    }
 
 // ── Attaching the LSP server (Phase 6) ───────────────────────────────────
 //
@@ -330,7 +347,59 @@ def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String
         },
         Result.ok session => do {
             let with_transport : EditorState := EditorState.with_transport st t;
-            return (EditorState.with_lsp_session with_transport session)
+            let attached : EditorState := EditorState.with_lsp_session with_transport session;
+            // THE SESSION GOES TO BOTH the state and the buffer notice, so one
+            // `Shared` handle serves the two reads (`LspSession` is `Copy`, but
+            // the payload's type is not inferred from a match pattern here).
+            let sh := Shared.of session;
+            lsp_open_buffers attached t (Shared.get sh)
+        }
+    }
+}
+
+/// TELL THE SERVER ABOUT THE BUFFER, or it has nothing to have an opinion
+/// about. A handshake only establishes who is talking; `didOpen` is what makes
+/// the file exist on the server's side, and every diagnostic and answer is keyed
+/// on a document it was told about.
+///
+/// A FAILURE IS A STATUS LINE AND A DISPOSE: a server that will not accept a
+/// buffer is not worth keeping attached, and leaving it half-attached would make
+/// each later `gd` fail slowly instead of saying why once.
+///
+/// A SCRATCH BUFFER (no path) IS NOT OPENED -- an untitled buffer has no URI a
+/// server could key on, and inventing one would make the server's answers refer
+/// to a file that does not exist.
+def lsp_open_buffers (st : EditorState) (t : Shared Child) (session : LspSession)
+    : IO EditorState := do {
+    match EditorState.active_doc st {
+        Option.none => return st,
+        Option.some doc => do {
+            // ONE SHARED HANDLE: a `Document` is not `Copy`, and this def reads
+            // three of its fields (the path, the language, the text), so three
+            // reads of one binder is exactly what the affine rule refuses.
+            let sh := Shared.of doc;
+            match Document.path_of (Shared.get sh) {
+                Option.none => return st,
+                Option.some path => do {
+                    let uri : String := docstore_uri_of_path path;
+                    let language : String := Document.language_of (Shared.get sh);
+                    let text : String := Document.text_of (Shared.get sh);
+                    let opened <- LspTransport.did_open t session uri language text;
+                    lsp_opened_result st t opened
+                }
+            }
+        }
+    }
+}
+
+/// The `didOpen` outcome: keep the attachment, or report and dispose.
+def lsp_opened_result (st : EditorState) (t : Shared Child) (r : Result String Unit)
+    : IO EditorState := do {
+    match r {
+        Result.ok _u => return st,
+        Result.err e => do {
+            let _ <- LspTransport.dispose t;
+            return (EditorState.with_status st (lsp_attach_failed e))
         }
     }
 }
@@ -340,11 +409,21 @@ def lsp_attach_failed (e : String) : String :=
     String.concat "LSP: could not attach: " e
 
 def ply_app (st : EditorState) : App EditorState EditorMsg :=
-    App.app st on_event update View.view ply_no_ticks
+    App.app st on_event update View.view ply_tick_ms
 
-/// `App.tick_ms`: no frame clock. A negative timeout blocks until input
-/// (poll(2)'s own convention), which is exactly what an editor wants.
-def ply_no_ticks : I64 := 0 - 1
+/// `App.tick_ms`: A FRAME CLOCK IS NEEDED ONCE A SERVER IS ATTACHED.
+///
+/// With no server, a negative timeout is what an editor wants: block until the
+/// user types, allocate nothing. With one, the loop is also the thing that reads
+/// the server's stdout, and a blocked loop never would -- so a server that
+/// published diagnostics while the user sat still would have them sit unread in
+/// the pipe forever.
+///
+/// `ply_tick_ms` is therefore a real (if slow) clock, and `EditorMsg.tick`'s arm
+/// does the read with a ZERO-timeout poll first, so an idle frame costs one poll
+/// and never blocks the screen. 250 ms is well under a user's patience for a
+/// squiggle and far above a keystroke's.
+def ply_tick_ms : I64 := 250
 
 // ── Tests ────────────────────────────────────────────────────────────────
 //

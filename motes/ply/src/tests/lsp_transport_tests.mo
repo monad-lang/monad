@@ -21,7 +21,8 @@ use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
 use lib::lsp_client {LspSession, LspSession.new, LspStatus, LspSession.status_of,
     LspSession.problem_of, LspSession.inflight_of, LspSession.start,
     LspSession.next_id, LspStatus.is_ready, lsp_encode_frame}
-use lib::commands {lsp_issue_cmd}
+use lib::commands {lsp_issue_cmd, update}
+use lib::model {Document, Document.of_text, EditorState, EditorState.init, EditorMsg}
 use tui::tui {Cmd}
 use lib::model {EditorMsg}
 use lib::lsp_transport {LspTransport.start, LspTransport.send, LspTransport.receive,
@@ -248,5 +249,37 @@ def test_gate_command_follows_the_handle : IO Bool := do {
 def lt_is_perform (cmd : Cmd EditorMsg) : Bool :=
     match cmd {
         Cmd.perform _ => true,
+        _ => false
+    }
+
+// ── The frame loop's one hazard: a tick must not feed itself ──────────────
+
+/// THE TICK ARM ANSWERS `Cmd.none`, and that is load-bearing, not tidiness.
+///
+/// `motes/tui/src/tui.mo`'s `step_cmd` folds a `Cmd.perform`'s result message
+/// through `step_batch` INSIDE the same frame. A tick arm that returned another
+/// pump command would therefore re-enter the fold with a fresh tick, forever,
+/// within one frame -- which is a stack overflow rather than a slow frame. The
+/// editor crashed on exit with a SIGSEGV in the collector's thread teardown
+/// until this was fixed, and the bisect that found it was: ticks on with the
+/// pump returning `Cmd.none` was clean, the same pump returning a `perform`
+/// crashed.
+///
+/// So the invariant to pin is the shape: folding a tick yields `Cmd.none`.
+#[test]
+def test_a_tick_yields_no_further_command : Bool :=
+    let st : EditorState := lt_editor_state
+    in match (update st EditorMsg.tick) {
+        Pair.pair _ cmd => lt_is_none cmd
+    }
+
+/// An editor with one buffer and no server: the ordinary idle state.
+def lt_editor_state : EditorState :=
+    EditorState.init (Document.of_text "def main : I64 := 1\n") 24 80
+
+/// Whether a command is `none`.
+def lt_is_none (cmd : Cmd EditorMsg) : Bool :=
+    match cmd {
+        Cmd.none => true,
         _ => false
     }

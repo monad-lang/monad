@@ -31,11 +31,13 @@
 /// rather than a hang.
 use init::shared {Shared}
 use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
-use std::process {Child, Proc.kill, Proc.read_bytes, Proc.spawn, Proc.wait, Proc.write}
+use std::process {Child, Proc.kill, Proc.read_bytes, Proc.read_ready, Proc.spawn,
+    Proc.wait, Proc.write}
 use std::stream {StreamError}
 use lib::lsp_client {LspSession, LspStatus, LspStatus.is_ready, LspSession.feed,
     LspSession.receive, LspSession.start, LspSession.status_of,
-    LspSession.next_id, LspSession.initialize_params, lsp_encode_frame}
+    LspSession.next_id, LspSession.initialize_params, LspSession.did_open_params,
+    LspSession.did_change_params, lsp_encode_frame}
 use toolkit::jsonrpc {rpc_encode_request, rpc_encode_notification}
 use json::json {Json}
 
@@ -148,6 +150,62 @@ def lsp_fold_bodies (s : LspSession) (bodies : List String) : LspSession :=
         List.cons one rest => lsp_fold_bodies (LspSession.receive s one) rest
     }
 
+/// ONE RAW CHUNK of the child's stdout, as text -- no framing applied.
+///
+/// THIS IS THE EDITOR'S READ. `receive` folds bytes into a session it was
+/// handed, which is right for a caller that OWNS the session (the handshake) and
+/// wrong for a frame loop, where the live session is in the pure state and the
+/// IO half must not hold a second copy of it. Returning the text lets the pure
+/// side fold it with `LspSession.feed`, which splits however many frames arrived
+/// -- one, several, or half of one, and the remainder is kept in the session.
+///
+/// A ZERO-LENGTH CHUNK IS END OF STREAM (`Stream.read`'s contract), reported as
+/// `ok ""` so a caller can tell "the server exited" from "a read failed".
+pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
+    : IO (Result String String) := do {
+    let r <- Proc.read_bytes (Shared.get t) max_bytes;
+    match r {
+        Result.err e => return (Result.err e.message),
+        Result.ok buf => do {
+            let sh := Shared.of buf;
+            let len := ByteBuf.length (Shared.get sh);
+            if I64.beq len 0
+            then do {
+                let _ <- ByteBuf.free buf;
+                return (Result.ok "")
+            }
+            else do {
+                let text <- ByteBuf.to_string (Shared.get sh) len;
+                let _ <- ByteBuf.free buf;
+                return (Result.ok text)
+            }
+        }
+    }
+}
+
+/// Is there bytes to read RIGHT NOW? `ok true` ready, `ok false` nothing yet.
+///
+/// THIS IS WHY THE READ IS NOT A HANG. `LspTransport.receive` uses
+/// `Proc.read_bytes`, which BLOCKS until a byte or EOF arrives -- correct for
+/// the handshake (a reply is owed) and wrong for the editor's frame loop, where a
+/// server that has nothing to say must not stop the screen from repainting. So
+/// the loop asks this first, with a zero timeout, and only reads when the answer
+/// is yes.
+///
+/// It borrows the child's stdout view for ONE poll, which is the same
+/// derive-a-view-per-call rule every `Proc` wrapper follows.
+pub def LspTransport.ready (t : Shared Child) : IO (Result String Bool) := do {
+    let r <- Proc.read_ready (Shared.get t) lsp_poll_now;
+    match r {
+        Result.err e => return (Result.err e.message),
+        Result.ok b => return (Result.ok b)
+    }
+}
+
+/// `FdStream.poll`'s timeout for "do not wait": the loop is asking a question,
+/// not waiting for an answer.
+def lsp_poll_now : I64 := 0
+
 // ── The handshake ────────────────────────────────────────────────────────
 
 /// Start the conversation: send `initialize` and read until the session is
@@ -211,6 +269,40 @@ def lsp_await_ready (t : Shared Child) (s : LspSession) (budget : I64)
         }
     }
 }
+
+/// Tell the server a buffer exists (`textDocument/didOpen`).
+///
+/// WITHOUT THIS A HANDSHAKEN SERVER HAS NO BUFFER, and so reports nothing:
+/// every server's diagnostics, definition and hover answers are keyed on a
+/// document it was TOLD about, and the protocol has no "read the file
+/// yourself" path. That is why the painting path being finished was not the
+/// same as a squiggle appearing -- there was nothing for the server to have an
+/// opinion about.
+///
+/// IT IS A NOTIFICATION, so there is no reply to wait for: the answer arrives
+/// later as a `publishDiagnostics` notification on the same stream, which
+/// `LspTransport.receive` will fold when the editor next reads.
+pub def LspTransport.did_open (t : Shared Child) (s : LspSession) (uri : String)
+    (language_id : String) (text : String) : IO (Result String Unit) := do {
+    let params : Json := LspSession.did_open_params s uri language_id text;
+    LspTransport.notify t "textDocument/didOpen" params
+}
+
+/// Tell the server a buffer CHANGED (`textDocument/didChange`), full sync.
+///
+/// NO SESSION PARAMETER, because `did_change_params` reads none: the params are
+/// a pure function of the uri, the text and the version. Taking one anyway would
+/// compile and imply the session mattered.
+pub def LspTransport.did_change (t : Shared Child) (uri : String)
+    (text : String) (version : I64) : IO (Result String Unit) := do {
+    let params : Json := LspSession.did_change_params (LspSession.new 24 80) uri text version;
+    LspTransport.notify t "textDocument/didChange" params
+}
+
+/// One framed notification out: no id, so no reply is expected.
+pub def LspTransport.notify (t : Shared Child) (method : String) (params : Json)
+    : IO (Result String Unit) :=
+    LspTransport.send t (lsp_encode_frame (rpc_encode_notification method params))
 
 /// The `initialized` notification, once the session is `ready`.
 def lsp_send_initialized (t : Shared Child) (s : LspSession)

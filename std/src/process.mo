@@ -2,7 +2,7 @@
 
 use lib::io {}
 use lib::stream {
-    FdStream, FdStream.read_line_bounded, PartialLinePolicy, Stream, StreamError,
+    FdStream, FdStream.poll, FdStream.poll_read, FdStream.read_line_bounded, PartialLinePolicy, Stream, StreamError,
     StreamError.is_not_found, stream_result,
 }
 use lib::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.of_string}
@@ -230,6 +230,24 @@ pub def Proc.read_bytes (c : Child) (max_bytes : I64)
     // `Stream FdStream` instance would not be found.
     let view : FdStream <- IO.mk (proc_stream_fd c Proc.stdout_flag);
     Stream.read view max_bytes
+}
+
+/// IS THERE STDOUT TO READ RIGHT NOW? `ok true` ready, `ok false` nothing yet,
+/// `Result.err` when the poll itself failed.
+///
+/// THE NON-BLOCKING COMPANION TO `Proc.read_bytes`. That read waits for a byte,
+/// which is right when a reply is OWED (a handshake) and wrong when a caller
+/// wants to keep painting while a peer has nothing to say -- a frame loop, above
+/// all. Asking first, with a zero timeout, is what turns "the server is silent"
+/// from a hang into an ordinary frame.
+///
+/// `timeout_ms` is the caller's: 0 to ask, a positive number to wait that long.
+/// The runtime's poll is one wait, not a loop, so a caller that wants to wait
+/// past one deadline loops itself.
+pub def Proc.read_ready (c : Child) (timeout_ms : I64)
+    : IO (Result StreamError Bool) := do {
+    let view : FdStream <- IO.mk (proc_stream_fd c Proc.stdout_flag);
+    FdStream.poll view FdStream.poll_read timeout_ms
 }
 
 /// `Proc.read_bytes` over the child's stderr. stderr is a SEPARATE pipe end

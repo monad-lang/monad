@@ -156,6 +156,17 @@ pub def Document.with_diagnostics (doc : Document) (ds : List LspDiagnostic) : D
 pub def Document.text_of (doc : Document) : String :=
     match doc { { rope, .. } => Rope.to_string rope }
 
+/// The document's language, for the LSP `didOpen` notification's
+/// `languageId`. Read once, like the other accessors.
+pub def Document.language_of (doc : Document) : String :=
+    match doc { { language, .. } => language }
+
+/// The document's version, for the LSP `didChange` notification. `transaction.mo`
+/// bumps this once per applied edit, which is why it is the honest value to send
+/// -- a server keyed on versions must see it move.
+pub def Document.version_of (doc : Document) : I64 :=
+    match doc { { version, .. } => version }
+
 /// The language name a path's extension names: `monad` for `.mo`, `text` (the
 /// no-highlight default) for everything else. Phase 3's `Highlight.config_for`
 /// takes the same names, and "text" is its fallback too -- an editor must open
@@ -285,6 +296,12 @@ pub type EditorMsg {
     resize (rows : I64) (cols : I64),
     tick,
     lsp_frame (body : String),
+    /// A RAW CHUNK of the server's stdout, to be fed to the live session
+    /// (`LspSession.feed` splits it into however many frames arrived). Distinct
+    /// from `lsp_frame`, which carries ONE already-split body: the reader cannot
+    /// know how many frames a chunk holds, and the session is the only thing
+    /// that can, so the split belongs where the session lives.
+    lsp_chunk (text : String),
     /// A write finished: `ok` says the file was written, `msg` is the
     /// status line's report (the path on success, the OS message on
     /// failure). THE IO CANNOT TOUCH THE STATE -- `Cmd.perform`'s action

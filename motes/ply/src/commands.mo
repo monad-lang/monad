@@ -50,7 +50,8 @@ use lib::model {Document, EditorState, EditorMsg, Command,
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
 use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
-use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk}
+use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk,
+    LspTransport.did_change, LspTransport.ready, LspTransport.read_chunk}
 use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
     LspSession.diagnostics_against, lsp_not_started_reason}
 use toolkit::docstore {docstore_uri_of_path}
@@ -158,6 +159,15 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
     match msg {
         EditorMsg.key k => update_key st k,
         EditorMsg.resize r c => Pair.pair (update_resize st r c) Cmd.none,
+        // A TICK IS THE SERVER'S TURN, AND IT ANSWERS `Cmd.none`.
+        //
+        // THE ANSWER MUST BE `none`, and that is not an optimization. A
+        // `Cmd.perform`'s result message is folded by `step_batch` INSIDE the
+        // same frame (`motes/tui/src/tui.mo`), so a tick arm that returned
+        // another `perform` would re-enter the fold with a fresh tick, forever,
+        // within one frame -- which is a stack overflow, not a slow frame. The
+        // pump is therefore a `Cmd.inspect` whose message is a `TICK` at most,
+        // and this arm swallows that tick: one drain per frame, no recursion.
         EditorMsg.tick => Pair.pair st Cmd.none,
         EditorMsg.save_result ok msg => Pair.pair (fold_save_result st ok msg) Cmd.none,
         // THE QUIT MESSAGE: the one path an IO-side decision has to stop the
@@ -180,6 +190,11 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
         // creating one: a session is created by the attach path, and inventing
         // a half-initialized one on a stray frame would let the editor send a
         // request to a server it never handshook with.
+        // A CHUNK FROM THE FRAME LOOP: split it into frames and fold each, then
+        // place whatever diagnostics came with it. The session is the only thing
+        // that can split a chunk, so the split happens here rather than in the IO
+        // half.
+        EditorMsg.lsp_chunk text => Pair.pair (lsp_fold_chunk_state st text) Cmd.none,
         EditorMsg.lsp_frame body =>
             match EditorState.lsp_session_of st {
                 Option.none =>
@@ -347,11 +362,76 @@ def apply_changes (st : EditorState) (chs : List Change) : Pair EditorState (Cmd
     match EditorState.active_doc st {
         Option.some doc =>
             match Transaction.apply doc chs {
-                Result.ok grown => Pair.pair (EditorState.with_active_doc st grown) Cmd.none,
+                Result.ok grown =>
+                    let after : EditorState := EditorState.with_active_doc st grown in
+                    Pair.pair after (did_change_cmd after),
                 Result.err why => Pair.pair (EditorState.with_status st (rejection_word why)) Cmd.none
             },
         Option.none => Pair.pair st Cmd.none
     }
+
+/// THE EDIT TELLS THE SERVER, when one is attached. Full sync means the whole
+/// text goes out, which `did_change_params` already states, so this only has to
+/// find the three things a notification needs -- and all three live on the
+/// document the edit just produced.
+///
+/// A SCRATCH BUFFER SENDS NOTHING: it was never opened (there is no URI a server
+/// could key on), so a `didChange` naming an unopened document would be a
+/// protocol error the server is right to complain about.
+///
+/// NO SERVER AND NO HANDLE IS THE ORDINARY CASE, and costs one `match`: the
+/// editor is fully usable without an LSP, so this must not be a reason to pay.
+pub def did_change_cmd (st : EditorState) : Cmd EditorMsg :=
+    match EditorState.transport_of st {
+        Option.none => Cmd.none,
+        Option.some t => did_change_with st t
+    }
+
+/// The notification, once a handle exists.
+def did_change_with (st : EditorState) (t : Shared Child) : Cmd EditorMsg :=
+    match EditorState.active_doc st {
+        Option.none => Cmd.none,
+        Option.some doc =>
+            let sh := Shared.of doc in
+            match Document.path_of (Shared.get sh) {
+                Option.none => Cmd.none,
+                Option.some path =>
+                    did_change_send (Shared.get sh) t (docstore_uri_of_path path)
+            }
+    }
+
+/// The text and the version a notification needs, read once each.
+///
+/// THE TWO GO TOGETHER, so one `Shared` handle serves both reads -- a `Document`
+/// is not `Copy`, and this def reads two of its fields.
+///
+/// `Cmd.inspect` RATHER THAN `Cmd.perform`, deliberately: the edit has already
+/// been painted by the time this command runs, so forcing another repaint would
+/// redraw the whole screen for a notification the user cannot see. `inspect`
+/// runs the action and folds its result without a frame.
+def did_change_send (doc : Document) (t : Shared Child) (uri : String) : Cmd EditorMsg :=
+    let sh := Shared.of doc in
+    let text : String := Document.text_of (Shared.get sh) in
+    let version : I64 := Document.version_of (Shared.get sh) in
+    Cmd.inspect (fn (_ : Unit) => did_change_io t uri text version)
+
+/// The IO half: send the change, reporting a failure on the status line.
+///
+/// NO SESSION IS PASSED, because `did_change_params` does not read one -- it is
+/// a pure function of the uri, the text and the version. Handing it a
+/// freshly-made session would compile and read as if the session mattered.
+///
+/// A FAILURE COMES BACK AS `lsp_frame` carrying the sentence, so it lands on the
+/// status line through the same fold every other LSP message uses; a success is
+/// a `tick`, which changes nothing (there is nothing to report).
+pub def did_change_io (t : Shared Child) (uri : String) (text : String) (version : I64)
+    : IO EditorMsg := do {
+    let sent <- LspTransport.did_change t uri text version;
+    match sent {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed "didChange" e)),
+        Result.ok _u => IO.pure (EditorMsg.tick)
+    }
+}
 
 /// A rejection as a status-line word, naming the class so the user can
 /// tell a bad offset from a bad boundary.
@@ -1379,8 +1459,10 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.key _ => msg,
         EditorMsg.resize _ _ => msg,
         EditorMsg.tick => msg,
+        EditorMsg.lsp_idle => msg,
         EditorMsg.quit => msg,
         EditorMsg.lsp_frame _ => msg,
+        EditorMsg.lsp_chunk _ => msg,
         EditorMsg.picker_files _ _ => msg,
         EditorMsg.file_opened _ _ => msg
     }
@@ -1627,6 +1709,74 @@ pub def lsp_issue_cmd (named : String) (body : String) (t : Option (Shared Child
         Option.none => Cmd.perform (fn (_ : Unit) => lsp_transport_gate named body)
     }
 
+/// One frame's worth of server input: read if a byte is waiting, else nothing.
+///
+/// THE POLL IS WHAT MAKES THIS SAFE. `receive` blocks until a byte or EOF, so
+/// calling it on every tick would stop the editor dead whenever the server had
+/// nothing to say. `Proc.read_ready` asks first with a zero timeout; only a
+/// "yes" reads. A "no" is the common case and costs one syscall.
+///
+/// THE ANSWER TRAVELS AS `lsp_frame`, the same message a scripted server's bytes
+/// take -- so `feed`, `receive`, the diagnostics placement and the jump decoding
+/// are all reached by exactly one path, whether the bytes came from a real
+/// process or a test fixture.
+pub def lsp_pump (st : EditorState) : Cmd EditorMsg :=
+    match EditorState.transport_of st {
+        Option.none => Cmd.none,
+        // `inspect`, not `perform`: the drain's own message changes nothing the
+        // user can see, so forcing a repaint per tick would draw a frame for a
+        // fact the screen does not show.
+        Option.some t => Cmd.inspect (fn (_ : Unit) => lsp_pump_io t)
+    }
+
+/// The IO half of a pump: ask once whether a byte is waiting, and read it.
+///
+/// ONE POLL, ONE READ, PER FRAME. A loop that drained until empty would be the
+/// same self-feeding shape the tick arm's comment warns about, because a busy
+/// server could keep the fold going for arbitrarily long within one frame. One
+/// read per frame is bounded, and the frame clock (`ply_tick_ms`) is what makes
+/// the backlog drain fast enough to be invisible.
+///
+/// THE MESSAGE IT ANSWERS IS A `TICK`, never a chunk: `lsp_pump_read`'s chunk is
+/// folded by the tick arm's own `step_batch` pass, so returning it here would
+/// re-enter the fold. A tick is swallowed by that arm and the frame ends.
+def lsp_pump_io (t : Shared Child) : IO EditorMsg := do {
+    let ready <- LspTransport.ready t;
+    match ready {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed "LSP read" e)),
+        Result.ok has_bytes =>
+            if has_bytes
+            then lsp_pump_read t
+            else IO.pure (EditorMsg.tick)
+    }
+}
+
+/// The read half, once a byte is known to be waiting: a raw chunk for the
+/// session, or the closed-stream sentence.
+///
+/// IT ANSWERS `lsp_chunk`, AND THAT IS SAFE HERE because this def is called from
+/// `Cmd.inspect`'s action: `step_cmd` folds that message through `step_batch`
+/// once, the `lsp_chunk` arm returns `Cmd.none`, and the frame ends. The tick
+/// arm's `Cmd.none` is what closes the other road (`perform` returning a tick).
+def lsp_pump_read (t : Shared Child) : IO EditorMsg := do {
+    let got <- LspTransport.read_chunk t LspTransport.chunk;
+    match got {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed "LSP read" e)),
+        Result.ok text => IO.pure (lsp_chunk_msg text)
+    }
+}
+
+/// A read chunk as a message: an empty chunk is end of stream, anything else is
+/// text for the session.
+def lsp_chunk_msg (text : String) : EditorMsg :=
+    if String.is_empty text
+    then EditorMsg.lsp_frame lsp_stream_closed
+    else EditorMsg.lsp_chunk text
+
+/// The sentence a closed server's stream produces, so "it went away" is visible
+/// rather than every later `gd` waiting quietly on a dead pipe.
+def lsp_stream_closed : String := "LSP: the server closed its output"
+
 /// The transport half of a navigation request: no server is running yet.
 ///
 /// IT SENDS THE REQUEST AND READS THE ANSWER when a server is running, and
@@ -1697,6 +1847,54 @@ def lsp_transport_report (feature : String) (body : String) : String :=
         (String.concat ": no LSP server is running (the request is built and the "
             (String.concat "byte-count read exists; the spawn is what is missing) -- "
                 (String.concat (I64.to_string (String.length body)) " bytes ready")))
+
+/// Fold a RAW CHUNK into the live session: split it into frames, receive each,
+/// then place the diagnostics and report.
+///
+/// A CHUNK WITH NO FRAME IS THE ORDINARY CASE and must be cheap: `feed` answers
+/// an empty body list, so this walks nothing and leaves the state alone (bar the
+/// remembered remainder, which is what makes a frame split across two reads
+/// complete on the second).
+///
+/// NO LIVE SESSION IS NOT AN ERROR: bytes can arrive just after the state lost
+/// its session, and dropping them silently is right -- there is nothing to
+/// receive them into, and there will be no answer to lose.
+def lsp_fold_chunk_state (st : EditorState) (text : String) : EditorState :=
+    match EditorState.lsp_session_of st {
+        Option.none => st,
+        Option.some session => lsp_fold_chunk_into st session text
+    }
+
+/// The fold, once a session is in hand.
+def lsp_fold_chunk_into (st : EditorState) (session : LspSession) (text : String)
+    : EditorState :=
+    match LspSession.feed session text {
+        Pair.pair after bodies => lsp_fold_body_list st after bodies
+    }
+
+/// Every frame a chunk carried, folded in order by `lsp_fold_frame` -- the SAME
+/// def a `lsp_frame` message takes, so a real server's bytes and a scripted
+/// fixture's bytes reach one code path, not two.
+///
+/// ONE PASS, NO "DID ANYTHING ARRIVE" CHECK: the empty case is the base case and
+/// stores the advanced session, so a chunk with no complete frame walks nothing
+/// and leaves the state alone apart from the remembered remainder -- which is
+/// what makes a frame split across two reads complete on the second.
+#[terminating]
+def lsp_fold_body_list (st : EditorState) (session : LspSession) (bodies : List String)
+    : EditorState :=
+    match bodies {
+        List.empty => EditorState.with_lsp_session st session,
+        List.cons one rest =>
+            // ONE HANDLE, TWO READS: the report needs the session as it was and
+            // the recursion needs it after the frame, so a bare binder would be
+            // used twice -- which compiled clean and then CRASHED at runtime in
+            // the live editor. `Shared` is the documented remedy.
+            let sh := Shared.of session in
+            lsp_fold_body_list
+                (lsp_fold_frame st (Shared.get sh) one)
+                (LspSession.receive (Shared.get sh) one) rest
+    }
 
 /// Fold one frame body into the state's session, reporting what it carried.
 ///
