@@ -15,7 +15,7 @@
 use init::shared {Shared}
 use init::copy {Copy}
 use lib::types {Rope, Selections, History, Mode}
-use lib::lsp_client {LspSession}
+use lib::lsp_client {LspDiagnostic, LspSession}
 use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
@@ -45,7 +45,30 @@ pub struct Document {
     /// Bumped once per applied transaction by `transaction.mo`, never by
     /// a caller, never by undo/redo (those move `History.current`, and the
     /// buffer's on-disk identity did not change).
-    version : I64
+    version : I64,
+    /// The diagnostics the server last published FOR THIS DOCUMENT, already
+    /// placed on its byte offsets (Phase 6's `publishDiagnostics`).
+    ///
+    /// PLACED ONCE, AT THE FOLD -- NOT PER FRAME, AND NOT AT RENDER TIME.
+    /// A wire diagnostic carries a 0-based `line`/`character` pair, and turning
+    /// that into a byte offset needs a `LineIndex` over the document's WHOLE
+    /// text (`LspSession.diagnostics_against` builds one with `Rope.to_string`,
+    /// which is O(n)). Paying that once per arriving frame is right; paying it
+    /// once per repaint would be O(n) per keystroke on a 10k-line buffer. So the
+    /// fold computes and stores, and `view.mo` only paints.
+    ///
+    /// IT LIVES ON THE DOCUMENT RATHER THAN THE SESSION, which is where it was
+    /// first put. The session is one per editor while documents are many, and a
+    /// placed offset is only meaningful against the text it was placed in: a
+    /// session-held list would paint one file's squiggles over another's bytes
+    /// after `:e`, and they would survive an edit that moved the text under
+    /// them. A document's own list is emptied by the edit path (`transaction.mo`
+    /// rebuilds this record without it), which is the honest behaviour -- a
+    /// stale offset is worse than no underline.
+    ///
+    /// `List.empty` is the ordinary state: no server attached, or one that has
+    /// published nothing for this buffer.
+    diagnostics : List LspDiagnostic
 }
 
 /// A document over `text` with a bare cursor at 0: the state Phase 4
@@ -81,7 +104,8 @@ pub def Document.of_text (text : String) : Document :=
                 selections := Selections.cursor 0,
                 history := History.mark_saved seeded,
                 language := "text",
-                version := 0 }
+                version := 0,
+                diagnostics := List.empty }
     }
 
 /// The document with its edit language set: the highlighter's table
@@ -110,6 +134,20 @@ pub def Document.with_path (doc : Document) (p : String) : Document :=
 /// its own binder. `commands.mo`'s `doc_history` is the read.
 pub def Document.with_history (doc : Document) (h : History) : Document :=
     { doc with history := h }
+
+/// The document's placed diagnostics, or `List.empty` when the server has
+/// published none for it. `view.mo` reads this once per row widget.
+pub def Document.diagnostics_of (doc : Document) : List LspDiagnostic :=
+    match doc { { diagnostics, .. } => diagnostics }
+
+/// The document with its diagnostics replaced -- what the LSP fold writes once
+/// a `publishDiagnostics` frame has arrived and been placed on this document's
+/// byte offsets. The list travels as an ARGUMENT rather than being read from
+/// the document here, for the same reason `with_history` takes its history: a
+/// `Document` is not `Copy`, so a def that read a field and updated the record
+/// would use its binder twice.
+pub def Document.with_diagnostics (doc : Document) (ds : List LspDiagnostic) : Document :=
+    { doc with diagnostics := ds }
 
 /// The document's whole text, for the writer. O(n) over the leaves --
 /// the right price at save time and the wrong one per keystroke, so

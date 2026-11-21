@@ -113,7 +113,7 @@ def Transaction.bounded (rope : Rope) (ch : Change) : Bool :=
 /// commits exactly one revision, bumps the version exactly once.
 def Transaction.apply_validated (doc : Document) (changes : List Change) : Document :=
     match doc {
-        { path, rope, selections, history, language, version } =>
+        { path, rope, selections, history, language, version, .. } =>
             Transaction.apply_fields path rope selections history language version changes
     }
 
@@ -126,7 +126,8 @@ def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : 
     let new_rope : Rope := Transaction.apply_changes rope (Shared.get shared_changes) in
     let new_selections : Selections :=
         Selections.map_through_changes selections (Shared.get shared_changes) in
-    Transaction.apply_commit path language version new_rope new_selections history (Shared.get shared_changes)
+    Transaction.apply_commit path language version new_rope new_selections history
+        (Shared.get shared_changes)
 
 /// The commit step, split out so `new_selections` is bound once by the
 /// caller's `let` and read once here.
@@ -137,12 +138,19 @@ def Transaction.apply_commit (path : Option String) (language : String) (version
         // The new document OWNS the selections; `Shared.get shared_sel`
         // would store a view of them (`borrowed_value_escapes`).
         Pair.pair grown _ =>
+            // AN EDIT DROPS THE DIAGNOSTICS. A diagnostic's byte offsets were
+            // placed against the text as it was, and an edit moves the text
+            // under them -- so carrying the list through would paint an
+            // underline at an offset that no longer means what the server
+            // said. Nothing republishes until the next `didChange`'s answer
+            // arrives, which is exactly the window this empties for.
             { path := path,
                 rope := rope,
                 selections := selections,
                 history := grown,
                 language := language,
-                version := version + 1 }
+                version := version + 1,
+                diagnostics := List.empty }
     }
 
 /// Apply every change to the rope, highest-offset change first.

@@ -36,7 +36,8 @@ use lib::lsp_client {LspSession, LspSession.new, LspSession.feed, LspSession.sta
     lsp_encode_frame, lsp_frame_count, lsp_body_of}
 use lib::types {Rope}
 use lib::rope {Rope.of_string, Rope.bytes}
-use lib::model {Document, Document.of_text, Document.with_path, EditorState, EditorState.init,
+use lib::model {Document, Document.of_text, Document.with_path,
+    Document.diagnostics_of, EditorState, EditorState.init, EditorState.active_doc,
     EditorState.with_lsp_session, EditorState.lsp_session_of, EditorState.status_of,
     EditorMsg}
 use lib::commands {update, cmd_goto_definition, cmd_hover, cmd_goto_references,
@@ -60,6 +61,13 @@ use std::list {}
 /// 0-based wire line disagree, which is the off-by-one worth pinning.
 def lsp_diag_body : String :=
     "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///t.mo\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":7}},\"severity\":1,\"message\":\"unknown variable 'x'\"}]}}"
+
+/// The same document, with NO diagnostics -- how a server retracts a squiggle
+/// after the code is fixed. An empty array is a real notification, not silence.
+def lsp_diag_cleared_body : String :=
+    String.concat
+        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\","
+        "\"params\":{\"uri\":\"file:///t.mo\",\"diagnostics\":[]}}"
 
 /// The body of a successful `initialize` response carrying id 1, offering
 /// `utf-16` -- the default, so the client must CONVERT rather than pass
@@ -677,6 +685,60 @@ def lsp_one_diagnostic (session : Option LspSession) : Bool :=
     match session {
         Option.none => false,
         Option.some s => I64.beq (List.length (LspSession.diagnostics_of s)) 1
+    }
+
+/// THE FOLD ALSO PAINTS: a `publishDiagnostics` frame folded through `update`
+/// leaves the diagnostics ON THE ACTIVE DOCUMENT, placed on its byte offsets.
+///
+/// THE SESSION ALREADY HELD THEM (the test above pins that) -- what this one
+/// pins is the second half `view.mo` reads: `Document.diagnostics_of`. Without
+/// it the underline layer would be dead code, painting an always-empty list.
+///
+/// THE TEXT PUTS LINE 3 AT BYTE 8 ("aaa\nbbb\ncccccccc\n"), so the fixture's
+/// wire characters 4..7 become document bytes 12..15. A fold that copied the
+/// wire numbers (4..7) instead of placing them would agree with neither.
+#[test]
+def test_lsp_frame_places_diagnostics_on_the_document : Bool :=
+    let st : EditorState := lsp_ready_state "aaa\nbbb\ncccccccc\n" in
+    match (update st (EditorMsg.lsp_frame lsp_diag_body)) {
+        Pair.pair after _ => lsp_doc_span_is (EditorState.active_doc after) 12 15
+    }
+
+/// The active document carries exactly one diagnostic on the byte span
+/// `[lo, hi)`.
+def lsp_doc_span_is (doc : Option Document) (lo : I64) (hi : I64) : Bool :=
+    match doc {
+        Option.none => false,
+        Option.some d =>
+            match Document.diagnostics_of d {
+                List.cons one rest =>
+                    List.length rest == 0
+                        && I64.beq (LspDiagnostic.start_of one) lo
+                        && I64.beq (LspDiagnostic.stop_of one) hi,
+                List.empty => false
+            }
+    }
+
+/// A SECOND `publishDiagnostics` CLEARS the first: an empty `diagnostics`
+/// array is how a server retracts a squiggle once the code is fixed, so the
+/// fold must REPLACE the document's list rather than add to it. A fold that
+/// only ever appended would leave a stale underline on fixed code forever --
+/// the most visible way to get this wrong.
+#[test]
+def test_empty_diagnostics_clear_the_previous_ones : Bool :=
+    let st : EditorState := lsp_ready_state "aaa\nbbb\ncccccccc\n" in
+    match (update st (EditorMsg.lsp_frame lsp_diag_body)) {
+        Pair.pair marked _ =>
+            match (update marked (EditorMsg.lsp_frame lsp_diag_cleared_body)) {
+                Pair.pair after _ => lsp_doc_has_no_diagnostics (EditorState.active_doc after)
+            }
+    }
+
+/// Whether the active document carries no diagnostics at all.
+def lsp_doc_has_no_diagnostics (doc : Option Document) : Bool :=
+    match doc {
+        Option.none => false,
+        Option.some d => List.length (Document.diagnostics_of d) == 0
     }
 
 /// A frame arriving for a state with NO session must not crash or silently

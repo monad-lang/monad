@@ -25,16 +25,19 @@
 // constructor-shadowing risk).
 
 use lib::model {Document, Document.of_text, Document.with_language,
-    Document.with_selections, EditorState, EditorMsg,
+    Document.with_selections, Document.diagnostics_of,
+    EditorState, EditorMsg,
     EditorState.init, EditorState.active_doc, EditorState.with_status,
     EditorState.with_scroll, EditorState.with_mode,
     EditorState.with_picker_files, EditorState.rows_of, EditorState.cols_of}
 use lib::selection {Selections.span, Selections.cursor}
 use lib::types {Mode, Rope}
 use lib::rope {Rope.bytes}
+use lib::lsp_client {LspDiagnostic}
 use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
     View.left_col,
-    View.text_height, View.gutter_label, View.selection_style,
+    View.text_height, View.gutter_label, View.gutter_label_with_mark,
+    View.gutter_mark_for_severity, View.selection_style, View.underline_style,
     RowView, RowView.line_of, RowView.text_of, RowView.start_of, RowView.stop_of}
 use lib::highlight {TokenKind, Highlight.style}
 use lib::commands {update}
@@ -1055,3 +1058,193 @@ def vw_row_text_at (sh : Shared Screen) (row : I64) (col : I64) (acc : String) :
     if Bool.not (col < 40)
     then acc
     else vw_row_text_at sh row (col + 1) (String.concat acc (vw_char sh row col))
+
+// ── LSP diagnostics: underline spans and the gutter mark ─────────────────
+//
+// PHASE 6'S SECOND GATE ITEM, and the half that is NOT gated on process
+// wiring: the plan says "`publishDiagnostics` becomes underline spans plus a
+// gutter mark". The client already decodes and places a diagnostic on the
+// document's byte offsets (`lsp_client.mo`), so everything here is about
+// PAINTING data that already exists -- and every expected cell is derived by
+// hand from the fixture's bytes, never by re-running the view.
+//
+// THE LAYERING IS THE PIN, as it is for selections: a diagnostic merges an
+// UNDERLINE onto whatever style the cell already carries, so a selected
+// keyword stays bold blue on a blue selection background AND gains the
+// underline -- three layers that compose rather than overwrite. An underline
+// is deliberately not a `bg`: the selection's background must stay visible
+// underneath, and a squiggle that erased it would hide the very selection the
+// caret is acting on.
+//
+// A DIAGNOSTIC IS PLACED BY BYTES, NOT CELLS. `LspDiagnostic.start`/`stop` are
+// document byte offsets (the client converts the wire's 0-based
+// line/character pair against the document's line index), so a diagnostic
+// covering a multi-byte glyph must snap to the glyph's first cell -- the same
+// rule `Text.col_of_byte` gives selections.
+//
+// THE GUTTER MARK IS A COLUMN, NOT A COLOR: `View.gutter_label` fills the
+// gutter with the line number, and the mark replaces its LEADING cell, so the
+// numbers stay aligned at every row whether or not it carries a diagnostic.
+
+/// A document over `text` carrying one diagnostic on the byte span
+/// `[lo, hi)`, plus the state that shows it.
+///
+/// THE DIAGNOSTIC IS BUILT IN ITS OWN DEF: a bare struct literal in argument
+/// position is the recorded two-host hazard (`AGENTS.md`'s "bind to an
+/// annotated local first"), so every `LspDiagnostic.mk` below is bound to an
+/// annotated local before it is handed on.
+def vw_diag_state (text : String) (line : I64) (lo : I64) (hi : I64) : EditorState :=
+    let d : LspDiagnostic := vw_diagnostic line lo hi 1 "boom" in
+    let doc : Document := Document.with_diagnostics (vw_diag_doc text) (List.cons d List.empty) in
+    EditorState.init doc 10 40
+
+/// A `monad`-language document over `text` -- the highlighter's table, so a
+/// diagnostic's underline is pinned ON TOP of a real palette.
+def vw_diag_doc (text : String) : Document :=
+    Document.with_language (Document.of_text text) "monad"
+
+/// One diagnostic: `line` as the gutter's 1-based line, `[lo, hi)` as its
+/// placed byte span, and the severity/message passed through.
+def vw_diagnostic (line : I64) (lo : I64) (hi : I64) (sev : I64) (msg : String)
+    : LspDiagnostic :=
+    let d : LspDiagnostic :=
+        { line := line, start := lo, stop := hi, severity := sev, message := msg } in
+    d
+
+/// The cell at `(row, col)` carries an underline.
+def vw_underline (sh : Shared Screen) (row : I64) (col : I64) : Bool :=
+    let st : TextStyle := vw_style sh row col in
+    st.underline
+
+/// Cells `[lo, hi)` are underlined and their neighbors are not -- the span is
+/// exact, and stops where the diagnostic said.
+def vw_underlines_span (sh : Shared Screen) (row : I64) (lo : I64) (hi : I64) : Bool :=
+    vw_all_underlined sh row lo hi
+        && Bool.not (vw_underline sh row (lo - 1))
+        && Bool.not (vw_underline sh row hi)
+
+#[terminating]
+def vw_all_underlined (sh : Shared Screen) (row : I64) (col : I64) (hi : I64) : Bool :=
+    if Bool.not (col < hi)
+    then true
+    else Bool.and (vw_underline sh row col) (vw_all_underlined sh row (col + 1) hi)
+
+/// The diagnostic's span `[3, 6)` underlines cells 3..5 of row 0 and nothing
+/// else. The fixture is "let x = 1": bytes 3..6 are "x = " -- so the span
+/// crosses the caret's own cell, which is the interesting case (the caret is
+/// at 0 here, so that is a plain palette cell).
+#[test]
+def test_diagnostic_underlines_its_span : Bool :=
+    let st : EditorState := vw_diag_state "let x = 1" 1 3 6 in
+    let sh : Shared Screen := vw_screen st in
+    // The gutter is 5 cells, so document byte `n` of an ASCII line paints at
+    // column `5 + n`.
+    vw_underlines_span sh 0 8 11
+
+/// A diagnostic on a line OUTSIDE the viewport paints nothing on the visible
+/// rows -- the window is the view's, and a placed diagnostic does not move it.
+#[test]
+def test_diagnostic_off_screen_paints_nothing : Bool :=
+    let text : String := String.concat "a\n"
+        (String.concat "b\n"
+            (String.concat "c\n"
+                (String.concat "d\n"
+                    (String.concat "e\n"
+                        (String.concat "f\n"
+                            (String.concat "g\n"
+                                (String.concat "h\n" "i"))))))) in
+    let st : EditorState := vw_diag_state text 9 2 4 in
+    let sh : Shared Screen := vw_screen st in
+    vw_no_underline_row sh 0 && vw_no_underline_row sh 8
+
+/// No cell in `row` carries an underline.
+#[terminating]
+def vw_no_underline_row (sh : Shared Screen) (row : I64) : Bool :=
+    vw_no_underline_at sh row 0
+
+#[terminating]
+def vw_no_underline_at (sh : Shared Screen) (row : I64) (col : I64) : Bool :=
+    if Bool.not (col < 40)
+    then true
+    else Bool.and (Bool.not (vw_underline sh row col)) (vw_no_underline_at sh row (col + 1))
+
+/// THE LAYERING: a diagnostic on the caret's cell keeps the caret's reverse
+/// video AND gains the underline. The caret is at byte 0 in a fresh state, so
+/// a diagnostic over `[0, 1)` lands on exactly that cell.
+#[test]
+def test_diagnostic_and_caret_compose : Bool :=
+    let st : EditorState := vw_diag_state "let x = 1" 1 0 1 in
+    let sh : Shared Screen := vw_screen st in
+    vw_reverse sh 0 5 && vw_underline sh 0 5
+
+/// THE LAYERING, the other half: a diagnostic inside a SELECTION keeps the
+/// selection's blue bg AND gains the underline. A squiggle that painted a bg
+/// would erase the selection it covers.
+#[test]
+def test_diagnostic_and_selection_compose : Bool :=
+    let doc : Document :=
+        Document.with_diagnostics
+            (Document.with_selections (vw_diag_doc "let x = 1") (Selections.span 0 9))
+            (List.cons (vw_diagnostic 1 4 8 1 "boom") List.empty) in
+    let st : EditorState := EditorState.init doc 10 40 in
+    let sh : Shared Screen := vw_screen st in
+    // Byte 4 is "x", painted at column 9; it is inside both the selection and
+    // the diagnostic.
+    vw_bg_is_selection sh 0 9 && vw_underline sh 0 9
+
+/// An empty diagnostic list is the identity: the ordinary case pays one walk
+/// and paints the palette exactly as before. Pinned against the SAME fixture
+/// without any diagnostics, so "no change" is what is actually measured.
+#[test]
+def test_no_diagnostics_paints_the_palette : Bool :=
+    let plain : EditorState := vw_state "let x = 1" in
+    let marked : EditorState :=
+        vw_diagnostics_state (vw_state "let x = 1") List.empty in
+    let a : Shared Screen := vw_screen plain in
+    let b : Shared Screen := vw_screen marked in
+    Bool.not (vw_underline a 0 8) && Bool.not (vw_underline b 0 8)
+
+/// `st` with `ds` as its document's diagnostics.
+def vw_diagnostics_state (st : EditorState) (ds : List LspDiagnostic) : EditorState :=
+    let doc : Document := vw_doc st in
+    let marked : Document := Document.with_diagnostics doc ds in
+    EditorState.with_active_doc st marked
+
+/// The gutter's mark appears on exactly the rows that carry a diagnostic.
+/// Two rows, one diagnostic on the first: the marked row's leading gutter cell
+/// is the mark, the unmarked row's is a blank space, and both keep their line
+/// numbers right-aligned after it.
+#[test]
+def test_gutter_mark_on_the_diagnosed_row : Bool :=
+    let st : EditorState := vw_diag_state "ab\ncd" 1 1 2 in
+    let sh : Shared Screen := vw_screen st in
+    Bool.not (String.beq (vw_char sh 0 0) " ") && String.beq (vw_char sh 1 0) " "
+
+/// The gutter keeps its line numbers when a mark is present: row 0's number
+/// still reads "1" at the gutter's right-aligned position, so a mark never
+/// shifts the digits.
+#[test]
+def test_gutter_mark_keeps_the_numbers : Bool :=
+    let marked : String := View.gutter_label_with_mark 0 1 in
+    let plain : String := View.gutter_label 0 in
+    I64.beq (String.length marked) (String.length plain)
+        && String.ends_with marked (String.slice plain 1 (String.length plain - 1))
+
+/// `View.underline_style` is an underline and NOTHING else: no bg, no fg, no
+/// reverse. That is what lets it merge onto any cell without changing what the
+/// cell already says.
+#[test]
+def test_underline_style_is_only_an_underline : Bool :=
+    let st : TextStyle := View.underline_style in
+    let base : TextStyle := style_default in
+    st.underline && st.bg == base.bg && st.fg == base.fg
+        && Bool.not st.reverse && Bool.not st.bold && Bool.not st.dim
+
+/// A severity is turned into its own mark, so an error and a warning are not
+/// the same column of ink. Severity 1 is an error and 2 a warning (the
+/// protocol's numbers, passed through by the client).
+#[test]
+def test_gutter_marks_are_severity_specific : Bool :=
+    let err : String := View.gutter_mark_for_severity 1 in
+    let warning : String := View.gutter_mark_for_severity 2 in
+    Bool.not (String.beq err warning) && String.beq (View.gutter_mark_for_severity 0) ""

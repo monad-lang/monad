@@ -38,7 +38,7 @@ use lib::types {Rope, Selection, Selections, Mode}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.end_offset, Rope.newlines, Rope.slice}
 use lib::selection {Selection.start, Selection.stop, Selections.primary_sel}
-use lib::model {Document, EditorState,
+use lib::model {Document, Document.diagnostics_of, EditorState,
     EditorState.active_doc, EditorState.scroll_of, EditorState.rows_of,
     EditorState.cols_of, EditorState.status_of, EditorState.mode_of,
     EditorState.pending_of, EditorState.hscroll_of, EditorState.picker_files_of,
@@ -46,6 +46,8 @@ use lib::model {Document, EditorState,
 use lib::picker {Picker.rank, Picker.window_offset, Picker.clamp_selected,
     Picker.take_from}
 use lib::keymap {Keymap.mode_table}
+use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_of,
+    LspDiagnostic.stop_of, LspDiagnostic.severity_of}
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
@@ -310,7 +312,128 @@ pub def View.row_segments (doc : Document) (row : RowView) : List TextSegment :=
             (Highlight.lex (Highlight.config_for (ply_doc_lang (Shared.get shared))) row.text) in
     let selected : List TextSegment :=
         ply_merge_selections (ply_doc_sel (Shared.get shared)) row base in
-    ply_reverse_primary_head (ply_doc_sel (Shared.get shared)) row selected
+    // THE DIAGNOSTICS RUN BETWEEN THE SELECTIONS AND THE CARET. A squiggle
+    // annotates the text; the caret is the thing the next keystroke acts on, so
+    // it must not be hidden under one -- and a selection's background has to stay
+    // visible for the same reason. Three layers, each composing onto the one
+    // before it: palette, then backgrounds, then underlines, then the caret.
+    let under : List TextSegment :=
+        ply_merge_diagnostics (Document.diagnostics_of (Shared.get shared)) row selected in
+    ply_reverse_primary_head (ply_doc_sel (Shared.get shared)) row under
+
+/// The worst severity among the diagnostics placed on this row, or 0 for a
+/// row with none -- what the gutter mark shows.
+///
+/// THE WORST, NOT THE FIRST: a row with a warning and an error must mark as an
+/// error, or the gutter would understate the file. LSP numbers run 1 (error) to
+/// 4 (hint), so "worst" is the SMALLEST non-zero number, and an unknown severity
+/// (0) never wins over a known one.
+///
+/// A ROW IS CHOSEN BY BYTES, not by the diagnostic's own `line` field: an
+/// unplaceable diagnostic keeps its line but gets a zero span (the client's
+/// documented behaviour), and that line is still the row worth marking.
+#[terminating]
+def ply_row_severity (ds : List LspDiagnostic) (row : RowView) : I64 :=
+    match ds {
+        List.empty => 0,
+        List.cons one rest =>
+            let shared : Shared LspDiagnostic := Shared.of one in
+            let here : I64 :=
+                if ply_on_row (Shared.get shared) row
+                then LspDiagnostic.severity_of (Shared.get shared)
+                else 0 in
+            let worst : I64 := ply_row_severity rest row in
+            ply_worse_severity here worst
+    }
+
+/// Whether `d` names `row`: its line is the row's 1-based number, or its placed
+/// span intersects the row's bytes. Both tests are needed -- a diagnostic the
+/// client could not place has a zero span and only its line to go on.
+def ply_on_row (d : LspDiagnostic) (row : RowView) : Bool :=
+    let shared : Shared LspDiagnostic := Shared.of d in
+    let line : I64 := LspDiagnostic.line_of (Shared.get shared) in
+    let lo : I64 := LspDiagnostic.start_of (Shared.get shared) in
+    let hi : I64 := LspDiagnostic.stop_of (Shared.get shared) in
+    if I64.beq line (row.line + 1)
+    then true
+    else Bool.and (lo < row.stop + 1) (Bool.not (hi < row.start))
+
+/// The worse of two severities, treating 0 as "none" (never worse than a real
+/// one). Lower is worse in LSP's numbering.
+def ply_worse_severity (a : I64) (b : I64) : I64 :=
+    if I64.beq a 0 then b
+    else if I64.beq b 0 then a
+    else if I64.lt a b then a
+    else b
+
+/// Merge every diagnostic's underline onto the row's segments. Runs BETWEEN the
+/// selections and the caret, so the caret stays topmost -- the layering this
+/// file's header states for selections, extended by one layer.
+///
+/// AN EMPTY LIST IS THE IDENTITY, which is the common case: `Document` starts
+/// with no diagnostics and a buffer the server has not spoken about keeps none,
+/// so the ordinary repaint pays one `match` and nothing else.
+#[terminating]
+def ply_merge_diagnostics (ds : List LspDiagnostic) (row : RowView) (segs : List TextSegment)
+    : List TextSegment :=
+    match ds {
+        List.empty => segs,
+        List.cons one rest =>
+            let shared : Shared (List TextSegment) := Shared.of segs in
+            let next : List TextSegment := ply_merge_underline (Shared.get shared) one row in
+            ply_merge_diagnostics rest row next
+    }
+
+/// One diagnostic's underline, cut and merged onto the row. A diagnostic that
+/// does not touch this row is the identity on the segments.
+def ply_merge_underline (segs : List TextSegment) (d : LspDiagnostic) (row : RowView)
+    : List TextSegment :=
+    let shared_d : Shared LspDiagnostic := Shared.of d in
+    let lo : I64 := LspDiagnostic.start_of (Shared.get shared_d) in
+    let hi : I64 := LspDiagnostic.stop_of (Shared.get shared_d) in
+    if Bool.not (ply_span_hits lo hi row)
+    then segs
+    else
+        let total : I64 := Text.width row.text in
+        let c0 : I64 := clamp (Text.col_of_byte row.text (lo - row.start)) 0 total in
+        let c1 : I64 := clamp (Text.col_of_byte row.text (hi - row.start)) 0 total in
+        // A ZERO-WIDTH SPAN UNDERLINES ONE CELL rather than nothing: an
+        // unplaceable diagnostic keeps a zero span (the client's rule), and a
+        // squiggle that paints no cell is invisible. This is the same widening
+        // `toolkit::position` applies to a zero-width wire range.
+        let wide : I64 := if I64.lt c0 c1 then c1 else c0 + 1 in
+        if Bool.not (c0 < wide)
+        then segs
+        else
+            let shared : Shared (List TextSegment) := Shared.of segs in
+            let head : List TextSegment := Text.slice_spans (Shared.get shared) 0 c0 in
+            let mid : List TextSegment := ply_map_underline (Text.slice_spans (Shared.get shared) c0 wide) in
+            let tail : List TextSegment :=
+                Text.slice_spans (Shared.get shared) wide (Text.width_spans (Shared.get shared)) in
+            ply_join3 head mid tail
+
+/// Whether a diagnostic's byte span `[lo, hi)` intersects the row's
+/// `[start, stop)` -- the same overlap test `ply_merge_one` applies to a
+/// selection, so one rule decides "does this layer touch this row" for both.
+///
+/// A ZERO-WIDTH SPAN STILL NAMES ITS STARTING ROW rather than none: an
+/// unplaceable diagnostic keeps a zero span (the client's rule), and a row that
+/// carries an error should be marked even when the server's range did not map.
+def ply_span_hits (lo : I64) (hi : I64) (row : RowView) : Bool :=
+    if I64.beq lo hi
+    then Bool.and (row.start < lo + 1) (Bool.not (row.stop < lo))
+    else Bool.and (lo < row.stop) (row.start < hi)
+
+/// Merge the underline onto a covered segment, keeping everything the cell
+/// already carries.
+#[partial]
+def ply_map_underline (segs : List TextSegment) : List TextSegment :=
+    match segs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            List.cons (mk_text_segment one.text (style_merge View.underline_style one.style))
+                (ply_map_underline rest)
+    }
 
 /// Merge every selection's background onto the row's segments. A
 /// selection may cover any part of any row; the ones that touch THIS
@@ -378,6 +501,62 @@ def ply_merge_hit (lo : I64) (hi : I64) (row : RowView) (segs : List TextSegment
 /// foreground legible and reads on both light and dark terminals.
 pub def View.selection_style : TextStyle :=
     { style_default with bg := Option.some Color.blue }
+
+// ── LSP diagnostics: the underline layer and the gutter mark ──────────────
+//
+// A DIAGNOSTIC IS AN UNDERLINE, NOT A BACKGROUND, and that is a layering
+// decision rather than a cosmetic one. Selections are backgrounds (this file's
+// header), so a diagnostic painting a `bg` of its own would ERASE the selection
+// it covers -- and the squiggle's job is to annotate the text the caret is
+// acting on, not to hide it. An underline composes with a fg, with bold, with a
+// selection's bg and with the caret's reverse, because `style_merge` ORs the
+// attributes instead of replacing them.
+//
+// SO THE MERGE IS INVERTED RELATIVE TO THE OTHER LAYERS. `ply_map_bg` merges
+// the selection style as `style_merge seg.style View.selection_style`; that
+// works because the selection style carries a `bg` and `style_merge` takes the
+// TOP's set fields. Here the underline is a single attribute, so the merge is
+// written as `style_merge View.underline_style seg.style` -- the cell's own
+// style on top, which keeps every field it already had and ORs the underline in.
+
+/// The diagnostics layer's style: an underline and nothing else.
+///
+/// NO `bg`, NO `fg`, NO `reverse` -- deliberately. `style_merge` ORs the booleans
+/// and takes the top's set colors, so a style that sets nothing but the
+/// underline can be merged over ANY cell without changing what the cell already
+/// says. That is what makes this one style serve every severity without a
+/// per-severity table.
+pub def View.underline_style : TextStyle :=
+    { style_default with underline := true }
+
+/// The gutter mark for an LSP severity: 1 = error, 2 = warning, 3 =
+/// information, 4 = hint (the protocol's own numbers, passed through by the
+/// client rather than re-encoded). Anything else -- including 0, which is not a
+/// protocol severity -- answers `""`, so an unrecognized severity marks nothing
+/// rather than inventing a symbol.
+///
+/// ONE CELL EACH, because the mark replaces a single gutter cell (see
+/// `View.gutter_label_with_mark`); a two-cell mark would shift the line numbers.
+pub def View.gutter_mark_for_severity (severity : I64) : String :=
+    if I64.beq severity 1 then "E"
+    else if I64.beq severity 2 then "W"
+    else if I64.beq severity 3 then "I"
+    else if I64.beq severity 4 then "H"
+    else ""
+
+/// The gutter's label with a diagnostic mark in its LEADING cell: the mark
+/// character when the row carries a diagnostic, a space otherwise.
+///
+/// THE NUMBERS DO NOT MOVE. `View.gutter_label` right-aligns the digits in the
+/// `View.gutter_width - 1` cells after the leading one, so overwriting that
+/// leading cell with a mark leaves every line number exactly where it was --
+/// which is what makes a gutter with marks still readable as a column of
+/// numbers rather than a ragged one.
+pub def View.gutter_label_with_mark (line : I64) (severity : I64) : String :=
+    let plain : String := View.gutter_label line in
+    let mark : String := View.gutter_mark_for_severity severity in
+    let first : String := if String.beq mark "" then " " else mark in
+    String.concat first (String.slice plain 1 (String.length plain - 1))
 
 /// Merge the selection background onto a covered segment.
 #[partial]
@@ -782,11 +961,21 @@ def ply_row_widgets_go (doc : Shared Document) (rows : List RowView) (left : I64
 /// styling is what keeps the caret correct for free: no hardware cursor
 /// has to be moved, because the caret is a reversed cell inside this grid.
 def ply_row_widget (doc : Document) (row : RowView) (left : I64) (width : I64) : SizedWidget :=
+    // TWO READS OF THE DOCUMENT (the text segments and the row's diagnostics),
+    // and a `Document` is not `Copy`, so one handle serves both -- the same
+    // remedy `rows` and `row_segments` take for the same reason.
+    let shared : Shared Document := Shared.of doc in
+    // THE GUTTER MARK IS PER ROW, so it is computed here rather than in
+    // `View.gutter_label` (which stays a pure line-number formatter, and whose
+    // tests pin it).
+    let mark : I64 := ply_row_severity (Document.diagnostics_of (Shared.get shared)) row in
     let gutter : SizedWidget :=
         sized (LayoutSize.fixed View.gutter_width)
-            (with_style View.gutter_style (label (View.gutter_label row.line))) in
+            (with_style View.gutter_style
+                (label (View.gutter_label_with_mark row.line mark))) in
     let text : SizedWidget :=
-        sized (LayoutSize.fill 1) (spans (ply_windowed_segments doc row left width)) in
+        sized (LayoutSize.fill 1)
+            (spans (ply_windowed_segments (Shared.get shared) row left width)) in
     sized (LayoutSize.fixed 1) (Widget.row (List.cons gutter (List.cons text List.empty)))
 
 /// The row's segments cut to the horizontal window. A `left` of 0 with a

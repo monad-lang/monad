@@ -41,4 +41,6 @@ pub use lib::picker {Picker.rank, Picker.score, Picker.tier_name_prefix,
 pub use lib::highlight {LanguageConfig, Token, TokenKind, Highlight.lex,
     Highlight.style, Highlight.segments, Highlight.config_for}
 pub use lib::view {RowView, View.view, View.rows, View.row_segments, View.left_col,
-    View.status_segments, View.first_visible}
+    View.status_segments, View.first_visible, View.gutter_label,
+    View.gutter_label_with_mark, View.gutter_mark_for_severity,
+    View.underline_style, View.selection_style}

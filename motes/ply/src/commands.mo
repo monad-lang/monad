@@ -46,12 +46,12 @@ use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.doc_count, EditorState.with_active, EditorState.with_doc_added,
     EditorState.index_of_path, EditorState.rows_of,
     Document.mark_saved, Document.dirty, Document.of_file, Document.text_of,
-    Document.path_of}
+    Document.path_of, Document.with_diagnostics}
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
 use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
-use lib::lsp_client {LspSession, LspFeature, LspOutcome, LspJump,
-    lsp_not_started_reason}
+use lib::lsp_client {LspSession, LspDiagnostic, LspFeature, LspOutcome, LspJump,
+    LspSession.diagnostics_against, lsp_not_started_reason}
 use toolkit::docstore {docstore_uri_of_path}
 use std::path {Path}
 use std::stream {StreamError}
@@ -1650,10 +1650,52 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     : EditorState :=
     let after : LspSession := LspSession.receive session body in
     let attached : EditorState := EditorState.with_lsp_session st after in
+    let placed : EditorState := lsp_place_diagnostics attached after in
     let shared : Shared LspSession := Shared.of after in
     match LspSession.jump_of (Shared.get shared) {
-        Option.some j => EditorState.with_status attached (lsp_jump_report j),
-        Option.none => lsp_frame_fallback attached shared
+        Option.some j => EditorState.with_status placed (lsp_jump_report j),
+        Option.none => lsp_frame_fallback placed shared
+    }
+
+/// The state with the session's diagnostics PLACED ON THE ACTIVE DOCUMENT.
+///
+/// THE PLACEMENT HAPPENS HERE, ONCE PER ARRIVING FRAME, and never at render
+/// time. `LspSession.diagnostics_against` builds a `LineIndex` over the
+/// document's whole text (`Rope.to_string`, so O(n)); paying that once per
+/// `publishDiagnostics` batch is right, and paying it once per repaint would be
+/// O(n) per keystroke on a large buffer. `view.mo` therefore only paints what
+/// this def stored.
+///
+/// IT WRITES TO THE DOCUMENT, NOT THE SESSION -- see `Document.diagnostics`'s
+/// own comment for why: placed offsets are only meaningful against the text they
+/// were placed in, so they belong to the buffer that produced them.
+///
+/// NO ACTIVE DOCUMENT IS A NO-OP, not an error: a diagnostics notification can
+/// arrive while the last buffer is closed (the quit path is still folding
+/// frames), and there is nothing to place against.
+///
+/// AN EMPTY LIST IS STILL WRITTEN THROUGH, and that is not an optimization this
+/// def may make: an empty `diagnostics` array is how a server RETRACTS a
+/// squiggle once the code is fixed. Short-circuiting the empty case would leave
+/// the previous frame's underlines on fixed code forever -- the most visible way
+/// to get this wrong. So the length is never consulted here; `diagnostics_against`
+/// over an empty list is an empty list, and it replaces what the document held.
+def lsp_place_diagnostics (st : EditorState) (session : LspSession) : EditorState :=
+    match EditorState.active_doc st {
+        Option.none => st,
+        Option.some doc =>
+            let shared_doc : Shared Document := Shared.of doc in
+            let rope : Rope := doc_rope (Shared.get shared_doc) in
+            // THE PLACEMENT ANSWERS WITH A PLACED LIST, and `diagnostics_against`
+            // is the only thing that may: it is where the wire's 0-based
+            // line/character pair becomes a byte offset. An earlier draft read
+            // `LspSession.diagnostics_of` into a local, passed it down under a
+            // `ds` parameter and then never used it -- so a reader would
+            // reasonably have believed that local was what got placed, and the
+            // frame paid for a `Shared` nobody read.
+            let placed : List LspDiagnostic := LspSession.diagnostics_against session rope in
+            EditorState.with_active_doc st
+                (Document.with_diagnostics (Shared.get shared_doc) placed)
     }
 
 /// The status line for a frame that carried no jump: a hover's text, a
