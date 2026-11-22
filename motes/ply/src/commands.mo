@@ -1158,17 +1158,15 @@ pub def ply_walk (root : String) (abs : String) (depth : I64) (budget : I64) : I
     then return List.empty
     else do {
         let entries <- IO.list_dir (Path.path abs);
-        ply_walk_entries root abs depth budget entries
+        ply_walk_entries_go root abs depth budget entries
     }
 }
 
 /// One directory's entries, threading the remaining budget so a wide tree
 /// cannot exceed it.
 #[terminating]
-def ply_walk_entries (root : String) (abs : String) (depth : I64) (budget : I64) (entries : List Path) : IO (List String) := ply_walk_entries_go root abs depth budget entries
-
-#[terminating]
-def ply_walk_entries_go (root : String) (abs : String) (depth : I64) (budget : I64) (entries : List Path) : IO (List String) := do {
+def ply_walk_entries_go (root : String) (abs : String) (depth : I64)
+    (budget : I64) (entries : List Path) : IO (List String) := do {
     match entries {
         List.empty => return List.empty,
         List.cons entry rest => do {
@@ -1193,7 +1191,8 @@ def ply_walk_entries_go (root : String) (abs : String) (depth : I64) (budget : I
 /// `I64` the checker cannot see shrink. The bound is enforced by `ply_walk`'s
 /// own `depth < 0` guard.
 #[terminating]
-def ply_walk_one (root : String) (abs : String) (child : String) (depth : I64) (name : String) (budget : I64) : IO (List String) := do {
+def ply_walk_one (root : String) (abs : String) (child : String) (depth : I64)
+    (name : String) (budget : I64) : IO (List String) := do {
     if ply_walk_skip name
     then return List.empty
     else do {

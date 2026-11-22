@@ -108,7 +108,7 @@ def test_the_dialog_is_a_bordered_box : Bool :=
     // for the border glyphs, so this test fails if the box is misplaced or
     // clipped rather than merely if it moved.
     match dialog_bounds shared 24 80 {
-        dialog_bounds_at top bottom left right =>
+        { top, bottom, left, right } =>
             Bool.and (cell_is shared top left "╭")
                 (Bool.and (cell_is shared bottom left "╰")
                     (cell_is shared bottom right "╯"))
@@ -147,7 +147,7 @@ def test_the_dialog_is_centered : Bool :=
     let screen : Screen := render_picker 24 80 in
     let shared : Shared Screen := Shared.of screen in
     match dialog_bounds shared 24 80 {
-        dialog_bounds_at _top _bottom left right =>
+        { left, right, .. } =>
             // `left` and `right` are COLUMNS; the margins are what is left
             // over on each side. Integer halving puts the odd cell on one, so
             // the two differ by at most one.
@@ -185,7 +185,11 @@ def picker_state : EditorState :=
 /// Twenty numbered lines, so the buffer's rows are recognisable under the
 /// dialog (`1`, `2`, ... in the gutter).
 def picker_body : String :=
-    "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\nthirteen\nfourteen\nfifteen\nsixteen\nseventeen\neighteen\nnineteen\ntwenty\n"
+    String.concat_all [
+        "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n",
+        "eleven\ntwelve\nthirteen\nfourteen\nfifteen\nsixteen\n",
+        "seventeen\neighteen\nnineteen\ntwenty\n"
+    ]
 
 /// The picker rendered at `rows`x`cols`.
 def render_picker (rows : I64) (cols : I64) : Screen :=
@@ -214,10 +218,12 @@ def cell_is (screen : Shared Screen) (row : I64) (col : I64) (ch : String) : Boo
     cell_char screen row col == ch
 
 /// The dialog's four edges: the top row and its left/right columns, and the
-/// bottom row. A single-constructor `type`, not a struct: a struct constructor
-/// bound by a `let` inside a `match` arm emitted an undefined symbol at codegen.
-pub type DialogBounds {
-    dialog_bounds_at (top : I64) (bottom : I64) (left : I64) (right : I64)
+/// bottom row.
+pub struct DialogBounds {
+    top : I64,
+    bottom : I64,
+    left : I64,
+    right : I64
 }
 
 /// The column of the first `ch` at or after `from` on `row`, or -1.
@@ -253,5 +259,7 @@ def find_bottom (screen : Shared Screen) (row : I64) (cols : I64) : I64 :=
 def dialog_bounds (screen : Shared Screen) (rows : I64) (cols : I64) : DialogBounds :=
     let top : I64 := find_top screen 0 rows cols in
     let left : I64 := first_of screen top 0 cols "\u{256d}" in
-    dialog_bounds_at top (find_bottom screen (rows - 1) cols) left
-        (first_of screen top 0 cols "\u{256e}")
+    let bottom : I64 := find_bottom screen (rows - 1) cols in
+    let right : I64 := first_of screen top 0 cols "\u{256e}" in
+    let bounds : DialogBounds := { top := top, bottom := bottom, left := left, right := right } in
+    bounds

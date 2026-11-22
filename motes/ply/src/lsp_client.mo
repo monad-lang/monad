@@ -495,11 +495,13 @@ pub def LspSession.receive (s : LspSession) (body : String) : LspSession :=
             then lsp_note_diagnostics s body
             else { s with problem := String.concat "unhandled notification: " method },
         RpcMessage.request id method _ =>
-            { s with problem := String.concat "unexpected request: " (String.concat method (String.concat " id " (Json.to_string id))) },
+            { s with problem :=
+                String.concat_all ["unexpected request: ", method, " id ", Json.to_string id] },
         RpcMessage.response id result =>
             lsp_fold_response s id (Option.some result),
         RpcMessage.failure id code message =>
-            { s with problem := String.concat "LSP error " (String.concat (I64.to_string code) (String.concat ": " message)) }
+            { s with problem :=
+                String.concat_all ["LSP error ", I64.to_string code, ": ", message] }
     }
 
 /// Consume the transient `answered` status, leaving the session `ready`.
@@ -623,7 +625,9 @@ pub def LspSession.initialize_params (s : LspSession) (root_uri : String) : Json
                 (Json.make_object_pairs
                     [Pair.pair "general"
                         (Json.make_object_pairs
-                            [Pair.pair "positionEncodings" (Json.make_array [Json.make_str "utf-8", Json.make_str "utf-16"])])])]
+                            [Pair.pair "positionEncodings"
+                                (Json.make_array
+                                    [Json.make_str "utf-8", Json.make_str "utf-16"])])])]
 
 /// The `textDocument/didOpen` params: the URI, the language id and the FULL
 /// text, which is what full sync obliges a client to send.
@@ -644,8 +648,12 @@ pub def LspSession.did_change_params (s : LspSession) (uri : String) (text : Str
     Json.make_object_pairs
         [Pair.pair "textDocument"
             (Json.make_object_pairs
-                [Pair.pair "uri" (Json.make_str uri), Pair.pair "version" (Json.make_num_int version)]),
-            Pair.pair "contentChanges" (Json.make_array [Json.make_object_pairs [Pair.pair "text" (Json.make_str text)]])]
+                [Pair.pair "uri" (Json.make_str uri),
+                    Pair.pair "version" (Json.make_num_int version)]),
+            Pair.pair "contentChanges"
+                (Json.make_array
+                    [Json.make_object_pairs
+                        [Pair.pair "text" (Json.make_str text)]])]
 
 // ── Decoding a definition ────────────────────────────────────────────────
 

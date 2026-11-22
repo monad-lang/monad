@@ -61,7 +61,10 @@ use std::list {}
 /// line 3 (wire line 2), characters 4..7 -- so a 1-based source line and a
 /// 0-based wire line disagree, which is the off-by-one worth pinning.
 def lsp_diag_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///t.mo\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":7}},\"severity\":1,\"message\":\"unknown variable 'x'\"}]}}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\"file:///t.",
+        "mo\",\"diagnostics\":[{\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"chara",
+        "cter\":7}},\"severity\":1,\"message\":\"unknown variable 'x'\"}]}}"]
 
 /// The same document, with NO diagnostics -- how a server retracts a squiggle
 /// after the code is fixed. An empty array is a real notification, not silence.
@@ -74,17 +77,23 @@ def lsp_diag_cleared_body : String :=
 /// `utf-16` -- the default, so the client must CONVERT rather than pass
 /// offsets through.
 def lsp_init_utf16_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"hoverProvider\":true,\"definitionProvider\":true}}}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"hoverP",
+        "rovider\":true,\"definitionProvider\":true}}}"]
 
 /// The same response offering `utf-8`, which the client prefers because it
 /// needs no conversion at all.
 def lsp_init_utf8_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-8\",\"definitionProvider\":true}}}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-8\",\"definit",
+        "ionProvider\":true}}}"]
 
 /// The body of a `definition` response (id 2) answering ONE location in
 /// another file, at wire line 4 characters 2..6 (source line 5).
 def lsp_def_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"uri\":\"file:///other.mo\",\"range\":{\"start\":{\"line\":4,\"character\":2},\"end\":{\"line\":4,\"character\":6}}}]}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"uri\":\"file:///other.mo\",\"range\":{\"start\":{\"line",
+        "\":4,\"character\":2},\"end\":{\"line\":4,\"character\":6}}}]}"]
 
 /// A `definition` response with an EMPTY array -- "I know nothing", which is
 /// not the same as an error and must not move the caret.
@@ -93,7 +102,9 @@ def lsp_def_empty_body : String :=
 
 /// The body of a `hover` answer: one MarkupContent whose value is the type.
 def lsp_hover_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"def x : I64\"},\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":5}}}}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"def x : I",
+        "64\"},\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":5}}}}"]
 
 /// `body` framed the way a server writes it: the header, then the bytes.
 def framed (body : String) : String := lsp_encode_frame body
@@ -771,7 +782,11 @@ def test_lsp_frame_without_a_session_is_dropped : Bool :=
 
 /// A `references` answer naming three locations, two of them in one file.
 def lsp_refs_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"uri\":\"file:///a/one.mo\",\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":8}}},{\"uri\":\"file:///a/one.mo\",\"range\":{\"start\":{\"line\":9,\"character\":0},\"end\":{\"line\":9,\"character\":3}}},{\"uri\":\"file:///b/two.mo\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}}]}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"uri\":\"file:///a/one.mo\",\"range\":{\"start\":{\"line",
+        "\":2,\"character\":4},\"end\":{\"line\":2,\"character\":8}}},{\"uri\":\"file:///a/one.mo\",\"range\"",
+        ":{\"start\":{\"line\":9,\"character\":0},\"end\":{\"line\":9,\"character\":3}}},{\"uri\":\"file:///b",
+        "/two.mo\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}}]}"]
 
 /// An empty `references` answer: a real answer (declared but never used).
 def lsp_refs_empty_body : String :=
@@ -779,7 +794,9 @@ def lsp_refs_empty_body : String :=
 
 /// A MULTI-LINE hover body: the shape whose answer a status line truncated.
 def lsp_hover_multiline_body : String :=
-    "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"the type of x\\nis I64\"}}}"
+    String.concat_all [
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"the type o",
+        "f x\\nis I64\"}}}"]
 
 /// A session with a `references` request (id 2) in flight, so the answers below
 /// are MATCHED to a request rather than reported as a protocol error.
