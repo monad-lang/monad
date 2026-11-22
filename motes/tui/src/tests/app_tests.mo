@@ -6,13 +6,16 @@
 // IO halves (produce, draw, restore) are exercised end-to-end by
 // examples/tui_counter.mo.
 
-use lib::types {Event, Key}
-use lib::core {mk_screen}
-use lib::tui {App, App.draw_plan, App.stale_screen, Cmd, PendingTurn, poll_turns, step_batch, frame_plan}
+use init::shared {Shared}
+use lib::types {CellDelta, Event, Key, Screen}
+use lib::core {mk_screen, mk_rect}
+use lib::tui {App, App.draw_plan, App.stale_screen, Cmd, PendingTurn, poll_turns, step_batch, frame_plan, repaint}
 use std::concurrent::combine {sleepIO}
 use std::concurrent::fiber {Fiber, FiberError, await_fiber, cancel_fiber, forkIO}
 use std::ref {Ref, Ref.get, Ref.new, Ref.set}
 use std::list {}
+use lib::render {apply_deltas, render}
+use lib::widget {label}
 
 def cmds_be {M : Type} (a : Cmd M) (b : Cmd M) : Bool :=
     match a {
@@ -332,6 +335,41 @@ def test_frame_plan_forced_same_size_does_not_clear : Bool :=
     match frame_plan (mk_screen 1 2) (mk_screen 1 2) true {
         Pair.pair clear _ => clear == false,
     }
+
+/// A FORCED FRAME REPAINTS EVERY CELL, including the blank ones.
+///
+/// This is the picker's leftover-text bug in its smallest form. `prev` says the
+/// terminal holds "xy"; the new frame is blank. A forced frame used to diff
+/// against a BLANK baseline, so the blank cell equaled the baseline and no delta
+/// was emitted -- and "xy" stayed on the terminal. The deltas must instead
+/// repaint that cell, which `apply_one` turns into a space.
+#[test]
+def test_a_forced_frame_blanks_cells_the_new_frame_empties : Bool :=
+    let prev : Screen := render (label "xy") (mk_rect 0 0 2 1) (mk_screen 1 2) in
+    let blank : Screen := mk_screen 1 2 in
+    match frame_plan prev blank true {
+        Pair.pair clear deltas =>
+            // THREE READS OF THE DELTAS, so one `Shared` handle serves them.
+            let shared : Shared (List CellDelta) := Shared.of deltas in
+            clear == false && List.length (Shared.get shared) == 2
+                && String.is_empty (apply_deltas (Shared.get shared)) == false,
+    }
+
+/// The unforced counterpart, for contrast: diffing `prev` already emits the two
+/// deltas, which is why only the FORCED path needed fixing.
+#[test]
+def test_an_unforced_frame_blanks_cells_the_new_frame_empties : Bool :=
+    let prev : Screen := render (label "xy") (mk_rect 0 0 2 1) (mk_screen 1 2) in
+    match frame_plan prev (mk_screen 1 2) false {
+        Pair.pair _ deltas => List.length deltas == 2,
+    }
+
+/// A forced repaint covers the whole screen, not just the cells that differ from
+/// something: every cell gets a delta, so nothing underneath can survive.
+#[test]
+def test_a_forced_repaint_covers_every_cell : Bool :=
+    let screen : Screen := render (label "ab") (mk_rect 0 0 4 2) (mk_screen 2 4) in
+    List.length (repaint screen) == 8
 
 // ── fiber result delivery (regression) ───────────────────────────────
 // The compiled backend once answered a COMPLETED fiber with a garbage

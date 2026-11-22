@@ -1094,33 +1094,144 @@ def cmd_file_picker (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
             (Mode.picker "" 0) in
     Pair.pair entered (Cmd.perform (fn (_ : Unit) => ply_list_dir ""))
 
-/// The listing, run inside the frame: one level of `dir`, its entries as the
-/// relative paths the filter ranks. `dir` of `""` is the process's cwd.
+/// The listing, run inside the frame: EVERY FILE UNDER `dir`, at any depth, as
+/// the relative paths the filter ranks. `dir` of `""` is the process's cwd.
 ///
-/// A DIRECTORY'S OWN ENTRIES ARE ALL CANDIDATES, files and directories alike:
-/// the picker has no notion of a file type, and hiding directories would hide
-/// the `..` a user needs to walk out. `IO.list_dir` already sorts.
-def ply_list_dir (dir : String) : IO EditorMsg := do {
-    let path : Path := if String.is_empty dir then Path.path "." else Path.path dir;
-    let entries <- IO.list_dir path;
-    return (picker_files_msg dir (paths_of_entries dir entries))
+/// IT WALKS, because a picker that lists one level cannot reach a file that is
+/// not at the top of the tree -- which is most of them. Typing `main` should
+/// find `motes/ply/src/main.mo` from the repository root, and with a one-level
+/// listing it could not, however good the ranking was.
+///
+/// ONLY FILES ARE CANDIDATES. The one-level version offered directories too,
+/// on the theory that a user needed them to walk down; a recursive listing has
+/// already walked, so a directory row would be a row that opens nothing. A
+/// directory IS what a `..` used to be, and there is no `..` now: the walk
+/// starts at the cwd and every candidate is a file.
+///
+/// The walk is depth- and count-bounded (`ply_walk_max_depth`,
+/// `ply_walk_max_files`) and skips version-control and build output, so a
+/// picker over an unfamiliar directory cannot spend a minute or list a
+/// dependency tree's half-million files.
+pub def ply_list_dir (dir : String) : IO EditorMsg := do {
+    let root : String := if String.is_empty dir then "." else dir;
+    let files <- ply_walk root root ply_walk_max_depth ply_walk_max_files;
+    return (picker_files_msg dir files)
 }
 
-/// The entries as display paths: the bare name when `dir` is the cwd (so the
-/// listing reads like `ls`), the `dir`-joined spelling otherwise. A
-/// `Path.file_name` round-trip keeps the `dir` out of the filter's view for
-/// the common case, which is what makes typing `ma` find `main.mo`.
+/// How deep the walk goes. Deep enough for any sane tree (`src/a/b/c/d/file`
+/// is depth 5), shallow enough that a vendored dependency cannot explode it.
+pub def ply_walk_max_depth : I64 := 8
+
+/// How many files the walk collects before it stops. The picker ranks a
+/// `List`, so this is also the bound on the ordering's cost.
+pub def ply_walk_max_files : I64 := 20000
+
+/// Directories the walk never descends into: version control's own storage and
+/// the toolchains' output. None of them holds a file a user opens in an editor,
+/// and all of them are large.
 #[terminating]
-def paths_of_entries (dir : String) (entries : List Path) : List String :=
-    match entries {
-        List.empty => List.empty,
-        List.cons one rest =>
-            List.cons (entry_name dir one) (paths_of_entries dir rest)
+pub def ply_walk_skip (name : String) : Bool :=
+    ply_skip_in name [".git", ".hg", ".svn", "target", "target-monad",
+        "target-rust", "node_modules", ".devenv", ".direnv", "result", ".cargo"]
+
+/// Whether `name` is one of `names`.
+#[terminating]
+def ply_skip_in (name : String) (names : List String) : Bool :=
+    match names {
+        List.empty => false,
+        List.cons one rest => if one == name then true else ply_skip_in name rest
     }
 
-/// One entry's display path.
-def entry_name (dir : String) (p : Path) : String :=
-    if String.is_empty dir then Path.file_name p else Path.to_string p
+/// The files under `abs`, spelled relative to `root`. Depth-limited and
+/// count-limited; an unreadable directory contributes nothing.
+///
+/// `#[terminating]`: the recursion is on the depth, which is an `I64` the
+/// checker cannot see shrink. The guard is real -- every recursive call passes
+/// `depth - 1` and the base case is `depth < 0` -- so the annotation states a
+/// fact rather than suppressing one.
+#[terminating]
+pub def ply_walk (root : String) (abs : String) (depth : I64) (budget : I64) : IO (List String) := do {
+    if depth < 0 || budget < 1
+    then return List.empty
+    else do {
+        let entries <- IO.list_dir (Path.path abs);
+        ply_walk_entries root abs depth budget entries
+    }
+}
+
+/// One directory's entries, threading the remaining budget so a wide tree
+/// cannot exceed it.
+#[terminating]
+def ply_walk_entries (root : String) (abs : String) (depth : I64) (budget : I64) (entries : List Path) : IO (List String) := ply_walk_entries_go root abs depth budget entries
+
+#[terminating]
+def ply_walk_entries_go (root : String) (abs : String) (depth : I64) (budget : I64) (entries : List Path) : IO (List String) := do {
+    match entries {
+        List.empty => return List.empty,
+        List.cons entry rest => do {
+            if Bool.not (budget > 0)
+            then return List.empty
+            else do {
+                let found <- ply_walk_one root abs (Path.to_string entry) depth (Path.file_name entry) budget;
+                let fsh := Shared.of found;
+                let used : I64 := List.length (Shared.get fsh);
+                let tail <- ply_walk_entries_go root abs depth (budget - used) rest;
+                let acc : List String := List.append (Shared.get fsh) tail;
+                return acc
+            }
+        }
+    }
+}
+
+/// One entry: a file is a candidate, a directory is descended into. A name on
+/// the skip list is neither.
+///
+/// `#[terminating]`: the recursion goes through `ply_walk` on `depth - 1`, an
+/// `I64` the checker cannot see shrink. The bound is enforced by `ply_walk`'s
+/// own `depth < 0` guard.
+#[terminating]
+def ply_walk_one (root : String) (abs : String) (child : String) (depth : I64) (name : String) (budget : I64) : IO (List String) := do {
+    if ply_walk_skip name
+    then return List.empty
+    else do {
+        let is_dir <- IO.is_dir (Path.path child);
+        if is_dir
+        // THE CALLER'S REMAINING BUDGET PASSES DOWN. Handing the recursive
+        // walk a FRESH `ply_walk_max_files` made the bound apply per directory
+        // rather than per listing, so asking for one file could still answer
+        // thousands -- and every directory paid the full walk again.
+        then ply_walk root child (depth - 1) budget
+        else IO.pure (List.cons (ply_relative root child) List.empty)
+    }
+}
+
+/// `child` spelled relative to `root`, so a candidate is a path a user can
+/// open and the filter can match on its tail.
+///
+/// `root` of `.` is dropped rather than stripped: `./src/main.mo` would make
+/// every candidate start with the same two bytes and read worse than
+/// `src/main.mo`.
+pub def ply_relative (root : String) (child : String) : String :=
+    if String.is_empty root || root == "."
+    then ply_strip_dot child
+    else ply_strip_prefix root child
+
+/// `./x` as `x`. `IO.list_dir "."` answers its entries as `./x` (it joins the
+/// path it was given), so the walk root `.` has to be stripped too -- otherwise
+/// every candidate starts with `./`, which the filter would have to match and
+/// the user would see.
+pub def ply_strip_dot (child : String) : String :=
+    if String.starts_with "./" child
+    then String.slice child 2 (String.length child)
+    else child
+
+/// `child` without its leading `root/`, when it has one; otherwise `child`.
+def ply_strip_prefix (root : String) (child : String) : String :=
+    let n : I64 := String.length root in
+    let prefix : String := String.concat root "/" in
+    if String.length child > n && String.starts_with prefix child
+    then String.slice child (n + 1) (String.length child)
+    else child
 
 /// The `picker_files` message, built in its own def so the constructor is
 /// never spelled inline in an `IO` body (the constructor-shadowing risk).
@@ -1131,7 +1242,15 @@ def picker_files_msg (dir : String) (files : List String) : EditorMsg :=
 /// they are relative to. The mode is untouched -- a listing that arrives
 /// after the user pressed Escape must not re-open the picker.
 def fold_picker_files (st : EditorState) (dir : String) (files : List String) : EditorState :=
-    EditorState.with_picker_files st dir files
+    // THE PROGRESS WORD IS CLEARED HERE, and only when it is still the word
+    // this listing set. Leaving "listing files..." after the files arrived made
+    // the status line report work that had finished -- and a status line that
+    // lies about being busy is worse than one that says nothing.
+    let cleared : EditorState :=
+        if EditorState.status_of st == ply_listing_status
+        then EditorState.with_status st ""
+        else st in
+    EditorState.with_picker_files cleared dir files
 
 /// A character typed in the picker: it filters. The selection RESETS to the
 /// top, because the list under it just changed -- keeping row 7 selected

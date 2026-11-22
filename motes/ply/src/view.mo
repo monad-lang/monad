@@ -51,7 +51,8 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
-use tui::widget {Widget, SizedWidget, label, spans, sized, with_style}
+use tui::widget {Widget, SizedWidget, BorderStyle, label, spans, sized, with_style,
+    padding, border_titled}
 use tui::text {Text.width, Text.col_of_byte, Text.slice_spans, Text.width_spans,
     Text.snap_span}
 use std::ansi {Color}
@@ -690,9 +691,87 @@ pub def View.status_segments (st : EditorState) : List TextSegment :=
     match EditorState.mode_of st {
         Mode.command line => ply_command_line ":" line,
         Mode.search query => ply_command_line "/" query,
-        Mode.picker query _ => ply_picker_line st query,
+        // THE DIALOG OWNS THE FILTER, so the status line says what it says in
+        // every other mode: the current message, else the position. A second
+        // copy of the filter here was a second truth about the query, and it
+        // disagreed with the dialog as soon as the dialog had its own row.
+        Mode.picker _ _ => ply_status_or_message st,
         _ => ply_status_or_message st
     }
+
+/// The status row when the editor is not on a command line: the message if
+/// one was printed, the position otherwise.
+def ply_status_or_message (st : EditorState) : List TextSegment :=
+    let msg : String := EditorState.status_of st in
+    if Bool.not (String.is_empty msg)
+    then List.cons (mk_text_segment msg style_default) List.empty
+    else ply_status_full st
+
+/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
+/// typed so far, then the caret's reversed space. Both styles are the
+/// default; the line is not a report, so nothing about it is emphasised.
+///
+/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
+/// different sigil, and a second def would be a second place for the caret
+/// rule to drift -- a user typing blind on one of them is the bug the whole
+/// row exists to prevent.
+def ply_command_line (prompt : String) (line : String) : List TextSegment :=
+    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
+    let caret : TextSegment := mk_text_segment " " View.caret_style in
+    List.cons typed (List.cons caret List.empty)
+
+/// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`),
+/// so there is no status-line version of it: a second copy would be a second
+/// truth about the query.
+
+/// The status row when the editor is not on a command line: the message if
+/// one was printed, the position otherwise.
+def ply_status_or_message (st : EditorState) : List TextSegment :=
+    let msg : String := EditorState.status_of st in
+    if Bool.not (String.is_empty msg)
+    then List.cons (mk_text_segment msg style_default) List.empty
+    else ply_status_full st
+
+/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
+/// typed so far, then the caret's reversed space. Both styles are the
+/// default; the line is not a report, so nothing about it is emphasised.
+///
+/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
+/// different sigil, and a second def would be a second place for the caret
+/// rule to drift -- a user typing blind on one of them is the bug the whole
+/// row exists to prevent.
+def ply_command_line (prompt : String) (line : String) : List TextSegment :=
+    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
+    let caret : TextSegment := mk_text_segment " " View.caret_style in
+    List.cons typed (List.cons caret List.empty)
+
+/// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`):
+/// a status-line copy would be a second truth about the query.
+
+/// The status row when the editor is not on a command line: the message if
+/// one was printed, the position otherwise.
+def ply_status_or_message (st : EditorState) : List TextSegment :=
+    let msg : String := EditorState.status_of st in
+    if Bool.not (String.is_empty msg)
+    then List.cons (mk_text_segment msg style_default) List.empty
+    else ply_status_full st
+
+/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
+/// typed so far, then the caret's reversed space. Both styles are the
+/// default; the line is not a report, so nothing about it is emphasised.
+///
+/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
+/// different sigil, and a second def would be a second place for the caret
+/// rule to drift -- a user typing blind on one of them is the bug the whole
+/// row exists to prevent.
+def ply_command_line (prompt : String) (line : String) : List TextSegment :=
+    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
+    let caret : TextSegment := mk_text_segment " " View.caret_style in
+    List.cons typed (List.cons caret List.empty)
+
+/// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`),
+/// so there is no status-line version of it: a second copy would be a second
+/// truth about the query.
 
 /// The status row when the editor is not on a command line: the message if
 /// one was printed, the position otherwise.
@@ -839,22 +918,33 @@ pub def View.view (st : EditorState) : Widget :=
 /// The column's children: the text area fills, the status line is one
 /// row. Built as a def so the list literal is never in an argument
 /// position (the two-host inference gotcha).
+///
+/// THE PICKER IS A DIALOG OVER THE BUFFER, not a replacement for it. While it
+/// is open the buffer is still painted underneath (so the frame shows where you
+/// are and what the list is about), and the picker is stacked in a centered
+/// bordered box on top. `tui` has no modal leaf, so this is `Widget.stack` plus
+/// `center_rect_in`'s padding: the box's own children are painted over the
+/// buffer's cells, and the rows the box does not cover keep the buffer.
 def ply_view_children (st : EditorState) : List SizedWidget :=
-    // THE PICKER TAKES THE AREA: while it is open the body is its list, not
-    // the buffer. A modal overlay would be the richer design, but `tui` has
-    // no overlay leaf and a picker you can see the buffer around does not
-    // open any file the list did not name.
     match EditorState.mode_of st {
-        Mode.picker _ _ =>
-            List.cons (ply_picker_area st) (List.cons (ply_status_row st) List.empty),
+        Mode.picker _ _ => ply_picker_dialog_children st,
         _ => ply_buffer_children st
     }
 
 /// The buffer's area and the status line -- the ordinary frame.
 def ply_buffer_children (st : EditorState) : List SizedWidget :=
+    List.cons (ply_body_area st (ply_body_widget st)) (List.cons (ply_status_row st) List.empty)
+
+/// The body's area sized to fill, around `inner` -- the one place the text
+/// area's layout size is stated, so the picker's dialog and the plain buffer
+/// cannot disagree about it.
+def ply_body_area (st : EditorState) (inner : Widget) : SizedWidget :=
+    sized (LayoutSize.fill 1) inner
+
+/// The buffer's rows as a column, or an empty column when there is no document.
+def ply_body_widget (st : EditorState) : Widget :=
     match EditorState.active_doc st {
-        Option.none =>
-            List.cons (ply_status_row st) List.empty,
+        Option.none => Widget.column List.empty,
         Option.some doc =>
             // The document is read three times (the window, the rows,
             // the row widgets) and holds a history, so one handle
@@ -865,45 +955,144 @@ def ply_buffer_children (st : EditorState) : List SizedWidget :=
             let first : I64 := ply_first_visible st (Shared.get shared) in
             let left : I64 := ply_left_col st (Shared.get shared) in
             let rows : List RowView := View.rows (Shared.get shared) first height in
-            let text_area : SizedWidget :=
-                sized (LayoutSize.fill 1)
-                    (Widget.column (ply_row_widgets (Shared.get shared) rows left width)) in
-            List.cons text_area (List.cons (ply_status_row st) List.empty)
+            Widget.column (ply_row_widgets (Shared.get shared) rows left width)
     }
 
-/// The picker's body: a header row naming the directory, then the ranked
-/// candidates with the highlighted one reversed, filling the text area.
+/// The picker frame: the buffer's own children, plus the dialog stacked over
+/// them.
 ///
-/// THE WINDOW IS DERIVED, NOT STORED: `Picker.window_offset` computes the
-/// first visible row from the highlight and the height, so a resize or a
-/// filter that shrank the list cannot strand the highlight off-screen (the
-/// same rule `View.first_visible` applies to the caret's line).
-def ply_picker_area (st : EditorState) : SizedWidget :=
-    let height : I64 := View.text_height (EditorState.rows_of st) in
-    // The list gets the height less its one header row, and never less than
-    // one row: a one-row terminal still shows a candidate.
-    let list_height : I64 := if height < 2 then 1 else height - 1 in
-    // The ranked list is read three times (its length, the window, the
-    // rows), and a `List` is deliberately not `Copy`, so one `Shared` handle
-    // serves all three.
+/// ONE STACK CHILD, NOT ONE PER PADDING REGION: `Widget.stack` renders every
+/// child into the SAME area, so the dialog has to carry its own centering. A
+/// stacked `padding` around the box would put the box's origin at the padding
+/// offset with the full terminal as its width, which is how a dialog ends up
+/// off-center on a wide terminal.
+///
+/// THE BUFFER STAYS UNDERNEATH. That is the whole difference from the old
+/// full-body picker: the frame still shows where you are, and the dialog's
+/// border makes clear that the keys go to it.
+def ply_picker_dialog_children (st : EditorState) : List SizedWidget :=
+    // THE DIALOG IS STACKED INSIDE THE BODY'S AREA, not appended as another
+    // column row: a column child would sit BELOW the status line, off the
+    // bottom of the frame. Stacking it over the body keeps the status line
+    // last and the dialog over the text.
+    let stacked : Widget :=
+        Widget.stack (List.cons (ply_body_widget st) (List.cons (ply_picker_dialog st) List.empty)) in
+    List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+
+/// The picker as a centered, bordered box, as one widget.
+///
+/// THE SIZE IS COMPUTED FROM THE TERMINAL, because a `Widget` fills the rect it
+/// is given and `render` cannot be told "this box wants 60 columns". So the
+/// dialog chooses its own width and height here (a share of the screen,
+/// clamped), centers itself with `center_rect_in`'s rule restated as padding,
+/// and gives its children the box's interior.
+def ply_picker_dialog (st : EditorState) : Widget :=
+    // THE AVAILABLE HEIGHT IS THE BODY AREA'S, NOT THE TERMINAL'S. The dialog is
+    // stacked inside the body child of the view's column, and that child is one
+    // status row shorter than the terminal. Sizing against the terminal put the
+    // box's last row one row too low, where the column had already ended -- so
+    // the bottom edge was clipped and the buffer showed through under it.
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    let w : I64 := ply_dialog_width cols in
+    let h : I64 := ply_dialog_height rows in
+    let left : I64 := I64.div (cols - w) 2 in
+    let top : I64 := I64.div (rows - h) 2 in
+    let inner_w : I64 := if w < 3 then 1 else w - 2 in
+    let inner_h : I64 := if h < 3 then 1 else h - 2 in
+    // The odd cell of an integer halving goes to the RIGHT and the BOTTOM, so
+    // the insets are stated from the four sides rather than assumed symmetric.
+    let right : I64 := cols - w - left in
+    let bottom : I64 := rows - h - top in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded " files "
+            (Widget.column (ply_picker_box_children st inner_w inner_h)))
+
+/// The dialog's width: a readable majority of the terminal.
+///
+/// A cap keeps a line of prose from stretching across a 4K terminal, the floor
+/// keeps a path legible, and the final clamp keeps the whole thing inside a
+/// narrow window (a dialog wider than the screen would be clipped on both
+/// sides, which is worse than a full-width one).
+def ply_dialog_width (cols : I64) : I64 :=
+    let want : I64 := I64.div (I64.mul cols 4) 5 in
+    let capped : I64 := if want > ply_dialog_max_width then ply_dialog_max_width else want in
+    let floored : I64 := if capped < ply_dialog_min_width then ply_dialog_min_width else capped in
+    if floored > cols then cols else floored
+
+/// The dialog's height, likewise: most of the screen, at least a few rows,
+/// never more than the terminal.
+def ply_dialog_height (rows : I64) : I64 :=
+    let want : I64 := I64.div (I64.mul rows 3) 4 in
+    let capped : I64 := if want > ply_dialog_max_height then ply_dialog_max_height else want in
+    let floored : I64 := if capped < ply_dialog_min_height then ply_dialog_min_height else capped in
+    if floored > rows then rows else floored
+
+def ply_dialog_max_width : I64 := 100
+def ply_dialog_min_width : I64 := 20
+def ply_dialog_max_height : I64 := 24
+def ply_dialog_min_height : I64 := 5
+
+/// The dialog's interior: the filter line, then the ranked candidates.
+///
+/// THE FILTER IS ITS OWN ROW. The old overlay put the filter on the status row
+/// and the list in the body, so what you had typed and what it matched were
+/// never on screen together in one place. A dialog has room for both, and the
+/// query directly above its results is the layout every fuzzy finder uses.
+def ply_picker_box_children (st : EditorState) (inner_w : I64) (inner_h : I64) : List SizedWidget :=
+    let list_height : I64 := if inner_h < 2 then 1 else inner_h - 1 in
     let ranked : Shared (List String) :=
         Shared.of (Picker.rank (EditorState.picker_files_of st) (EditorState.picker_query_of st)) in
     let count : I64 := List.length (Shared.get ranked) in
     let selected : I64 := Picker.clamp_selected (EditorState.picker_selected_of st) count in
     let first : I64 := Picker.window_offset selected list_height count in
-    let rows : List String := Picker.take_from first list_height (Shared.get ranked) in
-    let header : SizedWidget :=
-        sized (LayoutSize.fixed 1) (with_style View.gutter_style (label (ply_picker_header st count))) in
-    sized (LayoutSize.fill 1)
-        (Widget.column (List.cons header (ply_picker_rows rows first selected List.empty)))
+    let shown_rows : Shared (List String) :=
+        Shared.of (Picker.take_from first list_height (Shared.get ranked)) in
+    let shown : I64 := List.length (Shared.get shown_rows) in
+    let filter_row : SizedWidget :=
+        sized (LayoutSize.fixed 1) (label (ply_pad_to (ply_picker_filter_text st count) inner_w)) in
+    let candidate_rows : List SizedWidget :=
+        ply_picker_rows inner_w (Shared.get shown_rows) first selected List.empty in
+    // THE REST OF THE INTERIOR IS PAINTED BLANK, which is what makes the
+    // dialog opaque. A `Widget.column` paints only the children it has, so
+    // without these filler rows the stack's lower layer -- the buffer -- showed
+    // through the box's empty half.
+    let filler : List SizedWidget := ply_dialog_filler inner_w (inner_h - 1 - shown) List.empty in
+    List.append (List.cons filter_row candidate_rows) filler
 
-/// The picker's header row: its title and the row counter, so a long listing
-/// says where in it the user is.
-def ply_picker_header (st : EditorState) (count : I64) : String :=
-    let dir : String := EditorState.picker_dir_of st in
-    let where_ : String := if String.is_empty dir then "." else dir in
-    String.concat "pick a file in " (String.concat where_
-        (String.concat "   " (String.concat (I64.to_string count) " matches")))
+/// `n` rows of `width` spaces: the dialog's own background.
+#[terminating]
+def ply_dialog_filler (width : I64) (n : I64) (acc : List SizedWidget) : List SizedWidget :=
+    if n < 1
+    then acc
+    else ply_dialog_filler width (n - 1)
+        (List.cons (sized (LayoutSize.fixed 1) (label (ply_spaces width))) acc)
+
+/// A run of `n` spaces. `String.repeat` does not exist in the prelude, and a
+/// dialog row is short, so this folds.
+#[terminating]
+def ply_spaces (n : I64) : String := ply_spaces_go n ""
+
+#[terminating]
+def ply_spaces_go (n : I64) (acc : String) : String :=
+    if n < 1 then acc else ply_spaces_go (n - 1) (String.concat acc " ")
+
+/// `s` padded with spaces to `width` COLUMNS (not bytes), so a row that fills
+/// the dialog's width also erases what the layer underneath had there.
+def ply_pad_to (s : String) (width : I64) : String :=
+    let used : I64 := Text.width s in
+    if used >= width then s else String.concat s (ply_spaces (width - used))
+
+/// The filter line's text: a prompt, what has been typed, and the match count.
+///
+/// ONE `label` RATHER THAN THREE SEGMENTS, because the row is padded to the
+/// box's width to keep the dialog opaque; building segments and then padding
+/// would need a width-aware segment walk for no gain. The caret is a literal
+/// space -- there is no cell to reverse in a padded label, and the dialog's own
+/// border already shows where the keys go.
+def ply_picker_filter_text (st : EditorState) (count : I64) : String :=
+    String.concat "> " (String.concat (EditorState.picker_query_of st)
+        (String.concat "    " (String.concat (I64.to_string count) " matches")))
 
 /// The candidate rows, one `Widget.row` each with the highlighted one
 /// reversed.
@@ -913,21 +1102,27 @@ def ply_picker_header (st : EditorState) (count : I64) : String :=
 /// the window-relative index would reverse the wrong row whenever the window
 /// has scrolled. Each step consumes one row, so `at` advances with it.
 #[partial]
-def ply_picker_rows (rows : List String) (at : I64) (selected : I64)
+def ply_picker_rows (width : I64) (rows : List String) (at : I64) (selected : I64)
     (acc : List SizedWidget) : List SizedWidget :=
     match rows {
         List.empty => List.reverse acc,
         List.cons one rest =>
-            ply_picker_rows rest (at + 1) selected
-                (List.cons (ply_picker_row one at selected) acc)
+            ply_picker_rows width rest (at + 1) selected
+                (List.cons (ply_picker_row width one at selected) acc)
     }
 
-/// One candidate row: a marker for the highlighted one, then the path.
-def ply_picker_row (path : String) (index : I64) (selected : I64) : SizedWidget :=
+/// One candidate row: a marker for the highlighted one, then the path, PADDED
+/// to the box's width.
+///
+/// THE PADDING IS WHAT MAKES THE DIALOG OPAQUE. A row whose text stops short of
+/// the box's edge would leave the cells past it untouched, and the stack's lower
+/// layer -- the buffer -- would show through in those columns.
+def ply_picker_row (width : I64) (path : String) (index : I64) (selected : I64) : SizedWidget :=
     let here : Bool := I64.beq index selected in
     let marker : String := if here then "> " else "  " in
     let style : TextStyle := if here then View.caret_style else style_default in
-    sized (LayoutSize.fixed 1) (with_style style (label (String.concat marker path)))
+    sized (LayoutSize.fixed 1)
+        (with_style style (label (ply_pad_to (String.concat marker path) width)))
 
 /// The status line's row widget: one row, the whole width, the status
 /// segments.

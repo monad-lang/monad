@@ -1012,30 +1012,83 @@ def vw_set_search (st : EditorState) (query : String) : EditorState :=
 
 // ── The picker's frame ───────────────────────────────────────────────────
 
-/// The picker's body is its list: the header names the directory, and the
-/// candidates paint below it -- the buffer's text is GONE while the picker is
-/// open, which is what makes it a picker rather than a status message.
+// The picker is a DIALOG OVER THE BUFFER. These three tests used to pin the
+// old full-body design (a header on row 0, candidates below, the filter on the
+// status line); that design is gone, so they now pin the dialog's own shape.
+//
+// THE POSITIONS ARE FOUND, NOT ASSUMED: `vw_dialog_top` searches for the box's
+// corner, so a test fails when the dialog is misplaced or clipped rather than
+// merely when it moves.
+
+/// The dialog is a BORDERED BOX with a title, over a buffer that is still
+/// visible above it: the buffer's first line survives on row 0.
 #[test]
 def test_picker_takes_the_body : Bool :=
-    let st : EditorState := vw_picker_state ["a.mo", "b.mo"] "" 0 in
-    String.contains (vw_row_joined (vw_screen st) 0) "pick a file"
-        && String.contains (vw_row_joined (vw_screen st) 1) "a.mo"
-        && String.contains (vw_row_joined (vw_screen st) 2) "b.mo"
+    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
+    let top : I64 := vw_dialog_top sh in
+    Bool.and (top > 0)
+        (Bool.and (String.contains (vw_row_joined sh 0) "abc")
+            (String.contains (vw_row_joined sh top) "files"))
+
+/// The dialog lists its candidates: the filter row, then the ranked paths.
+#[test]
+def test_picker_lists_its_candidates : Bool :=
+    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
+    let top : I64 := vw_dialog_top sh in
+    Bool.and (String.contains (vw_row_joined sh (top + 1)) "matches")
+        (Bool.and (String.contains (vw_row_joined sh (top + 2)) "a.mo")
+            (String.contains (vw_row_joined sh (top + 3)) "b.mo"))
 
 /// The highlighted candidate's row is REVERSED, and its neighbors' are not --
-/// an unhighlighted list would make Enter's choice invisible.
+/// an unhighlighted list would make Enter's choice invisible. The highlight
+/// moves with the selection: row `top + 2` is `a.mo`, `top + 3` is `b.mo`.
 #[test]
 def test_picker_highlights_one_row : Bool :=
     let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 1) in
-    vw_reverse sh 2 0 && Bool.not (vw_reverse sh 1 0)
+    let top : I64 := vw_dialog_top sh in
+    // INSIDE THE BOX, not at column 2: the dialog is centered, so its left
+    // border is several columns in and a cell outside it belongs to the buffer.
+    let inside : I64 := vw_dialog_left sh top + 3 in
+    Bool.and (vw_reverse sh (top + 3) inside) (Bool.not (vw_reverse sh (top + 2) inside))
 
-/// The picker's filter row is the status line, with the match count: a
-/// filter that hides everything says so rather than leaving an empty list to
-/// interpret.
+/// The dialog's filter row carries the match count, so a filter that hides
+/// everything says so rather than leaving an empty list to interpret.
 #[test]
 def test_picker_filter_row_counts_matches : Bool :=
-    let st : EditorState := vw_picker_state ["a.mo", "b.mo"] "a" 0 in
-    String.contains (vw_status_text (vw_screen st)) "1/2"
+    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "a" 0) in
+    let top : I64 := vw_dialog_top sh in
+    String.contains (vw_row_joined sh (top + 1)) "1 matches"
+
+/// The column of the dialog's left border on `row`, or -1.
+def vw_dialog_left (sh : Shared Screen) (row : I64) : I64 :=
+    vw_first_col sh row 0 40 "\u{256d}"
+
+#[terminating]
+def vw_first_col (sh : Shared Screen) (row : I64) (col : I64) (cols : I64) (ch : String) : I64 :=
+    if col >= cols then 0 - 1
+    else if vw_cell_char sh row col == ch then col
+    else vw_first_col sh row (col + 1) cols ch
+
+/// The char at `(row, col)`, or `"?"`.
+def vw_cell_char (sh : Shared Screen) (row : I64) (col : I64) : String :=
+    (vw_cell sh row col).char
+
+/// The row holding the dialog's top border, or -1. Scanned over the whole
+/// screen, so the box's position is not baked into the tests above.
+def vw_dialog_top (sh : Shared Screen) : I64 :=
+    vw_dialog_top_from sh 0 screen_rows
+
+/// The fixture screens are all `EditorState.init`-sized, so the scan's bound is
+/// the fixture's own height. Stated once rather than derived, because reading
+/// `Screen.rows` back out of a `Shared` handle hits the affine rule and the
+/// number is a property of the fixture either way.
+def screen_rows : I64 := 10
+
+#[terminating]
+def vw_dialog_top_from (sh : Shared Screen) (row : I64) (rows : I64) : I64 :=
+    if row >= rows then 0 - 1
+    else if String.contains (vw_row_joined sh row) "\u{256d}" then row
+    else vw_dialog_top_from sh (row + 1) rows
 
 /// A state in the picker over `files`, filtered by `query`, highlighting
 /// `sel`. The listing arrives through the state's own builder, because the

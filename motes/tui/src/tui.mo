@@ -80,7 +80,7 @@
 // need natives that do not exist yet; they stay unimplemented rather than
 // stubbed.
 
-use lib::types {CellDelta, Event, Screen}
+use lib::types {Cell, CellDelta, Event, Screen}
 use lib::core {empty_screen, mk_rect}
 use lib::render {apply_deltas, diff, render}
 use lib::widget {Widget}
@@ -571,19 +571,60 @@ def force_repaint {S : Type} {M : Type} (stepped : Pair (Pair S (Cmd M)) (Pair (
     }
 
 /// One frame's plan: whether the terminal must be cleared first, and the
-/// deltas to write after that. A size change cannot be diffed cell-by-cell
-/// (the terminal may have reflowed the old content), so it always clears;
-/// a forced repaint of an unchanged size paints from a blank screen model
-/// without clearing (the perform that forced it was responsible for its
-/// own writes).
+/// deltas to write after that.
+///
+/// THREE CASES, and the third is why `repaint` exists.
+///
+/// A size change cannot be diffed cell-by-cell (the terminal may have reflowed
+/// the old content), so it clears and repaints from a blank model. An ordinary
+/// frame diffs against `prev`, which is exact. A FORCED frame knows `prev` no
+/// longer describes the terminal -- a `perform` wrote to it directly -- so it
+/// must repaint EVERY cell.
+///
+/// Diffing against a blank screen is not that repaint, and believing it was is
+/// what left the picker's text on screen after the list went away: a cell that
+/// is blank in the new frame EQUALS the blank baseline, so it produced no
+/// delta, and the glyph underneath survived. `repaint` emits a delta for every
+/// cell instead.
 pub def frame_plan (prev : Screen) (screen : Screen) (forced : Bool) : Pair Bool (List CellDelta) :=
     let same : Bool := Bool.and (prev.rows == screen.rows) (prev.cols == screen.cols) in
     let clear : Bool := Bool.not same in
     let deltas : List CellDelta :=
-        if Bool.or clear forced
+        if clear
         then diff (empty_screen screen.rows screen.cols) screen
+        else if forced
+        then repaint screen
         else diff prev screen in
     Pair.pair clear deltas
+
+/// Every cell of `screen`, as deltas -- a repaint that assumes nothing about
+/// what is on the terminal.
+///
+/// A BLANK CELL STILL GETS A DELTA, which is the whole point: `apply_one` emits
+/// a space for it, so a region the new frame leaves empty is genuinely erased.
+/// A wide glyph's continuation cell is the exception `apply_one` already
+/// handles (its left neighbour paints both columns).
+pub def repaint (screen : Screen) : List CellDelta :=
+    repaint_rows screen.row_cells 0 List.empty
+
+/// The rows of a repaint, in order. `#[terminating]` because the recursion is
+/// on the row list, which the checker cannot see through the nested walk.
+#[terminating]
+def repaint_rows (rows : List (List Cell)) (row : I64) (acc : List CellDelta) : List CellDelta :=
+    match rows {
+        List.empty => List.reverse acc,
+        List.cons cells rest =>
+            repaint_rows rest (row + 1) (List.append (List.reverse (repaint_row cells row 0 List.empty)) acc)
+    }
+
+/// One row's cells as deltas, right to left so `acc` stays in reverse order.
+#[terminating]
+def repaint_row (cells : List Cell) (row : I64) (col : I64) (acc : List CellDelta) : List CellDelta :=
+    match cells {
+        List.empty => acc,
+        List.cons cell rest =>
+            repaint_row rest row (col + 1) (List.cons (CellDelta.set row col cell) acc)
+    }
 
 /// ESC[2J + home: a real erase before repainting at a new geometry.
 def clear_before_paint : IO Unit := do {
