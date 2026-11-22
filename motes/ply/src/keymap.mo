@@ -143,7 +143,8 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         Mode.select => Option.some "select",
         Mode.command _ => Option.some "command",
         Mode.search _ => Option.some "search",
-        Mode.picker _ _ => Option.some "picker"
+        Mode.picker _ _ => Option.some "picker",
+        Mode.hover _ => Option.some "hover"
     }
 
 // ── The default table (the plan's §4) ─────────────────────────────────────
@@ -254,7 +255,14 @@ def km_other_mode_bindings : List Binding :=
         km_bind "picker" Key.page_up "picker_page_up",
         km_bind "picker" Key.page_down "picker_page_down",
         km_bind "picker" Key.tab "picker_next",
-        km_bind "picker" Key.enter "picker_accept"]
+        km_bind "picker" Key.enter "picker_accept",
+        // A HOVER IS READ-ONLY: `escape` and Enter both dismiss it. Nothing
+        // else is bound, so a stray motion key cannot move a caret the answer
+        // was about while the answer is still on screen -- and `q` is
+        // deliberately NOT bound, because a reader reaching for `q` on a box
+        // they did not expect should not lose unsaved context to it.
+        km_bind "hover" Key.escape "normal_mode",
+        km_bind "hover" Key.enter "normal_mode"]
 
 /// The answer as `(command, is_prefix)`: `some name` with `false` for a
 /// match, `none` with `true` for a waiting chord, `none`/`false` for

@@ -53,7 +53,9 @@ use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
 use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk,
     LspTransport.did_change, LspTransport.ready, LspTransport.read_chunk}
 use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
-    LspSession.diagnostics_against, lsp_not_started_reason}
+    LspStatus, LspSession.diagnostics_against, LspFeature.is_hover,
+    LspSession.refs_of, LspSession.jump_uri, LspSession.jump_line,
+    lsp_not_started_reason}
 use toolkit::docstore {docstore_uri_of_path}
 use std::path {Path}
 use std::stream {StreamError}
@@ -114,7 +116,8 @@ pub def Registry.default : List Command :=
         cmd_of "goto_start" "put the head at the buffer's start" cmd_goto_start,
         cmd_of "goto_end" "put the head at the buffer's end" cmd_goto_end,
         cmd_of "goto_definition" "jump to the definition (needs LSP, Phase 6)" cmd_goto_definition,
-        cmd_of "goto_references" "list the references (needs LSP, Phase 6)" cmd_goto_references,
+        cmd_of "goto_references" "ask the server for the references at the head" cmd_goto_references,
+        cmd_of "list_references" "show the references the last gr answer named; Enter jumps" cmd_list_references,
         cmd_of "hover" "show the type at the head (needs LSP, Phase 6)" cmd_hover,
         cmd_of "search_next" "repeat the last search" cmd_search_next,
         cmd_of "search_prev" "repeat the last search, backwards" cmd_search_prev,
@@ -1216,13 +1219,23 @@ pub def ply_relative (root : String) (child : String) : String :=
     then ply_strip_dot child
     else ply_strip_prefix root child
 
+/// `s` from byte `start` to its end.
+///
+/// `String.slice` TAKES A LENGTH, NOT AN END OFFSET, and every hand-written
+/// `slice s start (String.length s)` in this file was wrong for that reason: it
+/// asked for `length` bytes from `start`, which reads past the end and answers
+/// overlapping fragments. This def states the subtraction once.
+pub def ply_suffix (s : String) (start : I64) : String :=
+    let len : I64 := String.length s - start in
+    if len < 1 then "" else String.slice s start len
+
 /// `./x` as `x`. `IO.list_dir "."` answers its entries as `./x` (it joins the
 /// path it was given), so the walk root `.` has to be stripped too -- otherwise
 /// every candidate starts with `./`, which the filter would have to match and
 /// the user would see.
 pub def ply_strip_dot (child : String) : String :=
     if String.starts_with "./" child
-    then String.slice child 2 (String.length child)
+    then ply_suffix child 2
     else child
 
 /// `child` without its leading `root/`, when it has one; otherwise `child`.
@@ -1230,7 +1243,7 @@ def ply_strip_prefix (root : String) (child : String) : String :=
     let n : I64 := String.length root in
     let prefix : String := String.concat root "/" in
     if String.length child > n && String.starts_with prefix child
-    then String.slice child (n + 1) (String.length child)
+    then ply_suffix child (n + 1)
     else child
 
 /// The `picker_files` message, built in its own def so the constructor is
@@ -1466,6 +1479,7 @@ pub def parse_command (line : String) : Option String :=
     else if String.beq line "bp" then Option.some "buffer_prev"
     else if String.beq line "bprevious" then Option.some "buffer_prev"
     else if String.beq line "noh" then Option.some "clear_status"
+    else if String.beq line "refs" then Option.some "list_references"
     else Option.none
 
 /// The path `:e <path>` / `:edit <path>` names, or `none` when the line is
@@ -1761,6 +1775,63 @@ def cmd_goto_definition (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def cmd_goto_references (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     lsp_navigation st LspFeature.references
 
+/// `:refs`: show the locations the last `gr` answer named, as the picker's own
+/// list -- so `Enter` opens one and the ranking is the one already tested.
+///
+/// THIS REUSES THE PICKER RATHER THAN INVENTING A SECOND LIST UI, which is the
+/// reason `references` had to decode to a LIST: a count cannot be reopened, and
+/// the picker is the editor's one "choose from a list and open it" surface.
+/// The URIs become candidates and `picker_dir` becomes `""`, because they are
+/// absolute (`file:///...`), which `Picker.resolve` leaves alone.
+///
+/// NO STORED ANSWER IS A REPORT, not an empty picker: opening a list with
+/// nothing in it reads as a bug, and the user's actual mistake was asking
+/// before `gr`.
+pub def cmd_list_references (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.lsp_session_of st {
+        Option.none => Pair.pair (EditorState.with_status st lsp_not_started_reason) Cmd.none,
+        Option.some session => lsp_list_refs st session
+    }
+
+/// The list, once a session is in hand.
+pub def lsp_list_refs (st : EditorState) (session : LspSession)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let refs : Shared (List LspJump) := Shared.of (LspSession.refs_of session) in
+    if lsp_no_refs (Shared.get refs)
+    then Pair.pair (EditorState.with_status st "no references to list (run gr first)") Cmd.none
+    else lsp_enter_refs st (lsp_ref_paths (Shared.get refs))
+
+/// Is the answer empty? Spelled as a `def` because a `List.empty` LITERAL is
+/// not a pattern the checker accepts in that position.
+def lsp_no_refs (refs : List LspJump) : Bool :=
+    match refs {
+        List.empty => true,
+        List.cons _ _ => false
+    }
+
+/// The picker, entered over the reference paths.
+def lsp_enter_refs (st : EditorState) (files : List String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let listed : EditorState :=
+        EditorState.with_picker_files (EditorState.with_status st "") "" files in
+    Pair.pair (EditorState.with_mode listed (Mode.picker "" 0)) Cmd.none
+
+/// Each reference as the picker's candidate: the path WITHOUT its `file://`
+/// scheme, so the row is a path a user reads rather than a URI.
+///
+/// THE URI IS DROPPED HERE AND THE PATH KEPT, which is the opposite of what a
+/// jump needs -- `open_path_in_picker` opens a filesystem path, and a `Uri`
+/// would not resolve. The scheme strip is the same one the status summary uses.
+#[terminating]
+def lsp_ref_paths (refs : List LspJump) : List String :=
+    match refs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            let shared : Shared LspJump := Shared.of one in
+            List.cons (ply_strip_uri_scheme (LspSession.jump_uri (Shared.get shared)))
+                (lsp_ref_paths rest)
+    }
+
 /// `K`: ask the server what the identifier under the caret is.
 def cmd_hover (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     lsp_navigation st LspFeature.hover
@@ -2023,13 +2094,19 @@ def lsp_fold_body_list (st : EditorState) (session : LspSession) (bodies : List 
 /// line entirely.
 def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     : EditorState :=
-    let after : LspSession := LspSession.receive session body in
-    let attached : EditorState := EditorState.with_lsp_session st after in
-    let placed : EditorState := lsp_place_diagnostics attached after in
-    let shared : Shared LspSession := Shared.of after in
-    match LspSession.jump_of (Shared.get shared) {
+    // THE ANSWER IS DECIDED FROM, THEN CONSUMED, AND THE CONSUMED ONE IS WHAT
+    // GETS STORED. `answered` is transient -- it says what the LAST response
+    // was -- but a notification does not touch it, so without consuming, a
+    // diagnostics frame arriving after a hover would still read
+    // `answered hover` and reopen a box the user had dismissed.
+    let received : LspSession := LspSession.receive session body in
+    let answered : Shared LspSession := Shared.of received in
+    let stored : LspSession := LspSession.consume_answer received in
+    let attached : EditorState := EditorState.with_lsp_session st stored in
+    let placed : EditorState := lsp_place_diagnostics attached stored in
+    match LspSession.jump_of (Shared.get answered) {
         Option.some j => EditorState.with_status placed (lsp_jump_report j),
-        Option.none => lsp_frame_fallback placed shared
+        Option.none => lsp_frame_fallback placed answered
     }
 
 /// The state with the session's diagnostics PLACED ON THE ACTIVE DOCUMENT.
@@ -2073,12 +2150,96 @@ def lsp_place_diagnostics (st : EditorState) (session : LspSession) : EditorStat
                 (Document.with_diagnostics (Shared.get shared_doc) placed)
     }
 
-/// The status line for a frame that carried no jump: a hover's text, a
-/// diagnostic count, or the session's own problem report.
+/// WHAT A FRAME THAT CARRIED NO JUMP DOES: a hover's text becomes a BOX, else a
+/// diagnostic count, else the session's own problem report.
+///
+/// A HOVER BECOMES A MODE, not a status line, and that is the fix this def
+/// exists for. The answer is usually a signature plus a doc comment -- several
+/// lines -- and a one-row status line truncated it to whatever fit while also
+/// fighting the report of the command that asked. `Mode.hover` gives it a box
+/// over the buffer, and `escape` a way out.
+///
+/// THE BOX IS ENTERED ONLY WHEN THE TEXT IS NEW. `hover_of` is the session's
+/// LAST answer and it never clears, so a frame that merely carried diagnostics
+/// would otherwise re-open the box on every arrive -- over and over, since a
+/// server publishes diagnostics while you type. The session's problem field is
+/// the other half of the test: a failed hover reports instead of opening a box
+/// around stale text.
 def lsp_frame_fallback (st : EditorState) (session : Shared LspSession) : EditorState :=
+    // REFERENCES FIRST: a `references` answer must report its list, and the
+    // session's `hover_of` still holds whatever hover came before -- so testing
+    // the hover first would answer the wrong question with stale text.
+    if lsp_answered_references_of (Shared.get session)
+    then lsp_references_report st (Shared.get session)
+    else lsp_hover_or_count st session
+
+/// The hover half of the fallback: a box when a hover landed, else a count.
+def lsp_hover_or_count (st : EditorState) (session : Shared LspSession) : EditorState :=
     match LspSession.hover_of (Shared.get session) {
-        Option.some text => EditorState.with_status st text,
+        Option.some text => ply_hover_enter st text (Shared.get session),
         Option.none => lsp_frame_count_report st session
+    }
+
+/// Whether the session's last response was a `references` answer.
+def lsp_answered_references_of (session : LspSession) : Bool :=
+    match LspSession.status_of session {
+        LspStatus.answered f => LspFeature.is_references f,
+        _ => false
+    }
+
+/// A `references` answer as a status line: the count, and the file:line of the
+/// first location so the answer is actionable without another command.
+///
+/// THE LIST ITSELF IS ON THE SESSION (`LspSession.refs_of`), which is what
+/// `:refs` reads. A count alone was the earlier bug: it was an answer the user
+/// could not act on, because the locations had been decoded and then thrown
+/// away.
+def lsp_references_report (st : EditorState) (session : LspSession) : EditorState :=
+    let shared : Shared (List LspJump) := Shared.of (LspSession.refs_of session) in
+    let count : I64 := List.length (Shared.get shared) in
+    if I64.beq count 0
+    then EditorState.with_status st "references: none"
+    else EditorState.with_status st
+        (String.concat "references: "
+            (String.concat (I64.to_string count)
+                (String.concat " (first at "
+                    (String.concat (lsp_ref_where (Shared.get shared)) ")"))))
+
+/// Enter the hover box for `text`, unless the frame was not a hover's answer.
+///
+/// THE ONE WAY TO TELL is the session's status, which `lsp_route_result` sets
+/// to `answered hover` exactly when this frame WAS a hover response. Reading it
+/// here is what keeps a diagnostics frame from re-opening a box the user has
+/// already dismissed.
+/// THE SESSION IS PASSED IN, not re-read from the state, and that is the whole
+/// reason this takes a third parameter: `lsp_fold_frame` STORES the session with
+/// its transient `answered` status consumed, so a re-read would see `ready` and
+/// lose the fact that this frame WAS a hover's answer.
+def ply_hover_enter (st : EditorState) (text : String) (session : LspSession)
+    : EditorState :=
+    ply_hover_or_report st text session
+
+/// The answer, once a session is in hand: a box when the frame WAS a hover's,
+/// the ordinary report otherwise.
+///
+/// A NAMED DEF RATHER THAN AN `if` IN THE ARM, because an `if` there is not a
+/// term the parser accepts as an arm body -- it reads as a new declaration and
+/// reports `expected '('` at the next one.
+def ply_hover_or_report (st : EditorState) (text : String) (session : LspSession)
+    : EditorState :=
+    if lsp_answered_hover session
+    then EditorState.with_mode (EditorState.with_status st "") (Mode.hover text)
+    else lsp_frame_count_report st (Shared.of session)
+
+/// Whether the session's last response was a HOVER's, and only a hover's.
+///
+/// `is_navigation` would be wrong here: a `definition` or `references` answer
+/// also sets `answered`, and this test decides whether to open a BOX around the
+/// session's hover text -- which for those frames is the PREVIOUS hover's text.
+def lsp_answered_hover (session : LspSession) : Bool :=
+    match LspSession.status_of session {
+        LspStatus.answered f => LspFeature.is_hover f,
+        _ => false
     }
 
 /// The diagnostic count, or the problem, when no hover arrived either.
@@ -2089,6 +2250,49 @@ def lsp_frame_count_report (st : EditorState) (session : Shared LspSession) : Ed
     else EditorState.with_status st
         (String.concat (I64.to_string count)
             (if I64.beq count 1 then " diagnostic" else " diagnostics"))
+
+/// The first location's `file:line`, for a one-row summary. `/` rather than a
+/// full path: the status line is one row and the URI is usually absolute.
+def lsp_ref_where (refs : List LspJump) : String :=
+    match refs {
+        List.empty => "nowhere",
+        List.cons one rest =>
+            let shared : Shared LspJump := Shared.of one in
+            String.concat (ply_short_uri (LspSession.jump_uri (Shared.get shared)))
+                (String.concat ":" (I64.to_string (LspSession.jump_line (Shared.get shared))))
+    }
+
+/// A `file:///a/b/c.mo` URI as the last two path segments (`a/b` is noise on
+/// one row). A URI with fewer segments is returned unchanged.
+pub def ply_short_uri (uri : String) : String :=
+    let path : String := ply_strip_uri_scheme uri in
+    ply_last_segments path 2
+
+/// A `file://` prefix removed, leaving the path.
+pub def ply_strip_uri_scheme (uri : String) : String :=
+    if String.starts_with "file://" uri
+    then ply_suffix uri 7
+    else uri
+
+/// The last `n` `/`-separated segments of `path`, or `path` when it has fewer.
+pub def ply_last_segments (path : String) (n : I64) : String :=
+    ply_last_segments_go path (String.length path - 1) 0 n
+
+/// The scan: `i` walks back over `path` counting separators; after `n` of them
+/// the rest is the answer.
+#[terminating]
+def ply_last_segments_go (path : String) (i : I64) (seen : I64) (n : I64) : String :=
+    if i < 0
+    then path
+    else if ply_is_slash_at path i
+    then (if seen + 1 >= n then ply_suffix path (i + 1)
+        else ply_last_segments_go path (i - 1) (seen + 1) n)
+    else ply_last_segments_go path (i - 1) seen n
+
+/// Is the byte at `i` a `/`? One byte, so the length is 1 -- `String.slice`
+/// takes `(start, length)`, not an end offset.
+def ply_is_slash_at (path : String) (i : I64) : Bool :=
+    String.slice path i 1 == "/"
 
 /// The status line for a landed jump: the file and the source line.
 def lsp_jump_report (j : LspJump) : String :=

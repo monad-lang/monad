@@ -86,6 +86,22 @@ pub def LspFeature.is_navigation (f : LspFeature) : Bool :=
         LspFeature.hover => true
     }
 
+/// Whether `f` is `hover`. A named test rather than `is_navigation`: the fold
+/// opens a BOX for a hover and a status line for the other two, so sharing a
+/// status value is not the same as sharing a destination.
+pub def LspFeature.is_hover (f : LspFeature) : Bool :=
+    match f {
+        LspFeature.hover => true,
+        _ => false
+    }
+
+/// Whether `f` is `references`.
+pub def LspFeature.is_references (f : LspFeature) : Bool :=
+    match f {
+        LspFeature.references => true,
+        _ => false
+    }
+
 /// Whether `m` names `f` -- the reverse lookup the response handler needs,
 /// since an in-flight request records the feature and a response arrives with
 /// only an id.
@@ -220,6 +236,10 @@ pub struct LspSession {
     buf : String,
     /// The last `definition` answer, as a jump target.
     jump : Option LspJump,
+    /// The last `references` answer: every location the server named, in the
+    /// order it named them. A LIST rather than a count, because the editor
+    /// lists them (`:refs`) and a count is an answer the user cannot act on.
+    refs : List LspJump,
     /// The last `hover` answer.
     hover : Option String,
     /// The diagnostics the server last published.
@@ -236,6 +256,7 @@ pub def LspSession.new (rows : I64) (cols : I64) : LspSession :=
         inflight := List.empty,
         buf := "",
         jump := Option.none,
+        refs := List.empty,
         hover := Option.none,
         diagnostics := List.empty,
         problem := "" }
@@ -258,12 +279,12 @@ pub instance Copy LspSession {
         let one : LspSession :=
             { status := s.status, encoding := s.encoding, next_id := s.next_id,
                 inflight := s.inflight, buf := s.buf, jump := s.jump,
-                hover := s.hover, diagnostics := s.diagnostics,
+                refs := s.refs, hover := s.hover, diagnostics := s.diagnostics,
                 problem := s.problem } in
         let two : LspSession :=
             { status := s.status, encoding := s.encoding, next_id := s.next_id,
                 inflight := s.inflight, buf := s.buf, jump := s.jump,
-                hover := s.hover, diagnostics := s.diagnostics,
+                refs := s.refs, hover := s.hover, diagnostics := s.diagnostics,
                 problem := s.problem } in
         Pair.pair one two
 }
@@ -285,6 +306,9 @@ pub def LspSession.buf_of (s : LspSession) : String := s.buf
 
 /// The last `definition` answer.
 pub def LspSession.jump_of (s : LspSession) : Option LspJump := s.jump
+
+/// The last `references` answer.
+pub def LspSession.refs_of (s : LspSession) : List LspJump := s.refs
 
 /// The last `hover` answer.
 pub def LspSession.hover_of (s : LspSession) : Option String := s.hover
@@ -317,7 +341,8 @@ pub def LspSession.feed (s : LspSession) (chunk : String) : Pair LspSession (Lis
     // completing). Naming every field is verbose and it is the shape that
     // works on both hosts.
     match s {
-        { status, encoding, next_id, inflight, buf, jump, hover, diagnostics, problem } =>
+        { status, encoding, next_id, inflight, buf, jump, refs, hover, diagnostics,
+            problem } =>
             match lsp_drain (String.concat buf chunk) List.empty {
                 Pair.pair rest bodies =>
                     // THE REBUILT SESSION IS BOUND TO AN ANNOTATED LOCAL BEFORE
@@ -330,7 +355,8 @@ pub def LspSession.feed (s : LspSession) (chunk : String) : Pair LspSession (Lis
                     let rebuilt : LspSession :=
                         { status := status, encoding := encoding, next_id := next_id,
                             inflight := inflight, buf := rest, jump := jump,
-                            hover := hover, diagnostics := diagnostics, problem := problem } in
+                            refs := refs, hover := hover, diagnostics := diagnostics,
+                            problem := problem } in
                     Pair.pair rebuilt (List.reverse bodies)
             }
     }
@@ -476,6 +502,20 @@ pub def LspSession.receive (s : LspSession) (body : String) : LspSession :=
             { s with problem := String.concat "LSP error " (String.concat (I64.to_string code) (String.concat ": " message)) }
     }
 
+/// Consume the transient `answered` status, leaving the session `ready`.
+///
+/// A NOTIFICATION DOES NOT MOVE THE STATUS, which is right -- it is not an
+/// answer to anything -- but it leaves the PREVIOUS response's `answered` in
+/// place. That is a trap for any reader that asks "was the last thing a hover?"
+/// when a diagnostics frame arrives: the hover's own status is still there, so
+/// a box already dismissed would be reopened. The fold calls this once it has
+/// READ the answer, which is what "transient" means.
+pub def LspSession.consume_answer (s : LspSession) : LspSession :=
+    match s.status {
+        LspStatus.answered _ => { s with status := LspStatus.ready },
+        _ => s
+    }
+
 /// Fold a RESPONSE whose id was `id`: find the feature it answers, and route
 /// the result.
 ///
@@ -500,7 +540,7 @@ def lsp_route_result (s : LspSession) (f : LspFeature) (result : Option Json) : 
         LspFeature.definition =>
             { (lsp_set_jump s result) with status := LspStatus.answered LspFeature.definition },
         LspFeature.references =>
-            { s with status := LspStatus.answered LspFeature.references },
+            { (lsp_set_references s result) with status := LspStatus.answered LspFeature.references },
         LspFeature.hover =>
             { (lsp_set_hover s result) with status := LspStatus.answered LspFeature.hover }
     }
@@ -613,6 +653,47 @@ pub def LspSession.did_change_params (s : LspSession) (uri : String) (text : Str
 /// -- "I know nothing", which must not move the caret.
 def lsp_set_jump (s : LspSession) (result : Option Json) : LspSession :=
     { s with jump := lsp_jump_from_result result }
+
+/// Decode a `references` result into the list of locations it names.
+///
+/// A LIST, NOT A COUNT. The count is what the status line can say in one row,
+/// but the editor also lists the locations (`:refs`), and a count cannot be
+/// turned back into them. Decoding once here keeps both readers honest: the
+/// status line reports `List.length`, and the list is what gets shown.
+///
+/// AN EMPTY ARRAY IS AN EMPTY LIST, not an error: "no references" is a real
+/// answer (the identifier is declared but never used), and it must replace a
+/// previous answer rather than leave it standing.
+def lsp_set_references (s : LspSession) (result : Option Json) : LspSession :=
+    { s with refs := lsp_locations_from_result result }
+
+/// The locations a `references` result names, in the server's order.
+pub def lsp_locations_from_result (result : Option Json) : List LspJump :=
+    match result {
+        Option.none => List.empty,
+        Option.some r =>
+            match Json.get_array r {
+                Result.err _ => List.empty,
+                Result.ok items => lsp_locations_of items
+            }
+    }
+
+/// Every item that decodes to a location, dropping any that do not.
+///
+/// A DROPPED ITEM IS NOT AN ERROR: one malformed location in a batch of fifty
+/// should not lose the other forty-nine, and the editor has no way to report a
+/// per-item problem that would help. The count it shows is the count it can
+/// jump to, which is the honest number.
+#[terminating]
+def lsp_locations_of (items : List Json) : List LspJump :=
+    match items {
+        List.empty => List.empty,
+        List.cons one rest =>
+            match lsp_location_jump one {
+                Option.none => lsp_locations_of rest,
+                Option.some j => List.cons j (lsp_locations_of rest)
+            }
+    }
 
 /// The jump a `definition` result names, if it names exactly one.
 def lsp_jump_from_result (result : Option Json) : Option LspJump :=

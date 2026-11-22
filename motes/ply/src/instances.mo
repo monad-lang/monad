@@ -46,6 +46,7 @@ pub instance Copy Mode {
             Mode.select => Pair.pair Mode.select Mode.select,
             Mode.command line => Pair.pair (Mode.command line) (Mode.command line),
             Mode.search q => Pair.pair (Mode.search q) (Mode.search q),
-            Mode.picker q sel => Pair.pair (Mode.picker q sel) (Mode.picker q sel)
+            Mode.picker q sel => Pair.pair (Mode.picker q sel) (Mode.picker q sel),
+            Mode.hover text => Pair.pair (Mode.hover text) (Mode.hover text)
         }
 }

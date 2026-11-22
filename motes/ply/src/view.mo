@@ -928,6 +928,7 @@ pub def View.view (st : EditorState) : Widget :=
 def ply_view_children (st : EditorState) : List SizedWidget :=
     match EditorState.mode_of st {
         Mode.picker _ _ => ply_picker_dialog_children st,
+        Mode.hover text => ply_hover_dialog_children st text,
         _ => ply_buffer_children st
     }
 
@@ -978,6 +979,190 @@ def ply_picker_dialog_children (st : EditorState) : List SizedWidget :=
     let stacked : Widget :=
         Widget.stack (List.cons (ply_body_widget st) (List.cons (ply_picker_dialog st) List.empty)) in
     List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+
+/// The hover frame: the buffer, with the hover's answer in a box over it.
+///
+/// THE SAME SHAPE AS THE PICKER'S DIALOG, and deliberately so: one overlay
+/// mechanism, one set of sizing rules, one place the box's borders come from.
+/// The difference is only what goes inside -- one scrollable text block rather
+/// than a filter row and a list.
+def ply_hover_dialog_children (st : EditorState) (text : String) : List SizedWidget :=
+    let stacked : Widget :=
+        Widget.stack (List.cons (ply_body_widget st) (List.cons (ply_hover_dialog st text) List.empty)) in
+    List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+
+/// The hover's box: centered, bordered, titled, and OPAQUE.
+///
+/// IT IS SHORTER THAN THE PICKER'S, because a hover is a fixed few lines: a
+/// box the height of the screen around a two-line signature would cover the
+/// code the answer is about. `ply_hover_height` grows the box to fit the text
+/// and stops at a share of the screen, which is the same clamp the picker uses
+/// with a different ceiling.
+///
+/// ONLY THE FIRST `ply_hover_max_rows` LINES ARE SHOWN. A server can return a
+/// whole doc comment; a box that grew to fit it would push its own top edge off
+/// the screen. The truncation is visible (the last row says how many lines were
+/// left out) rather than silent.
+def ply_hover_dialog (st : EditorState) (text : String) : Widget :=
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    let lines : Shared (List String) := Shared.of (ply_split_lines text) in
+    let w : I64 := ply_dialog_width cols in
+    let inner_w : I64 := if w < 3 then 1 else w - 2 in
+    let wanted : I64 := I64.add (List.length (Shared.get lines)) 2 in
+    let h : I64 := ply_hover_height wanted rows in
+    let inner_h : I64 := if h < 3 then 1 else h - 2 in
+    let left : I64 := I64.div (cols - w) 2 in
+    let top : I64 := I64.div (rows - h) 2 in
+    let right : I64 := cols - w - left in
+    let bottom : I64 := rows - h - top in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded " hover "
+            (Widget.column (ply_hover_box_children (Shared.get lines) inner_w inner_h)))
+
+/// The hover box's height: what the text needs, clamped to the screen.
+def ply_hover_height (wanted : I64) (rows : I64) : I64 :=
+    let floored : I64 := if wanted < 3 then 3 else wanted in
+    let capped : I64 := if floored > ply_hover_max_total then ply_hover_max_total else floored in
+    if capped > rows then rows else capped
+
+/// The tallest a hover box gets, in rows including its borders.
+def ply_hover_max_total : I64 := 14
+
+/// The hover box's interior: the answer's lines, padded to the box's width so
+/// the box is opaque, then blank filler to the box's height.
+def ply_hover_box_children (lines : List String) (inner_w : I64) (inner_h : I64)
+    : List SizedWidget :=
+    // ONE HANDLE FOR THE LINES: `take_from` reads them and the overflow count
+    // reads their length again, which a bare binder may not.
+    let lsh : Shared (List String) := Shared.of lines in
+    let shown : Shared (List String) :=
+        Shared.of (Picker.take_from 0 (ply_hover_text_room inner_h) (Shared.get lsh)) in
+    let used : I64 := List.length (Shared.get shown) in
+    let hidden : I64 := List.length (Shared.get lsh) - used in
+    let text_rows : List SizedWidget :=
+        ply_hover_text_rows (Shared.get shown) inner_w List.empty in
+    // THE OVERFLOW REPORT IS ONLY PAINTED WHEN SOMETHING WAS HIDDEN, and it
+    // replaces the last text row rather than following it -- the box's height
+    // is already fixed, so a report row that came after would be clipped.
+    let filled : Shared (List SizedWidget) :=
+        Shared.of (if hidden < 1
+            then text_rows
+            else ply_hover_append_report text_rows (ply_hover_report hidden) inner_w) in
+    let filler : List SizedWidget :=
+        ply_dialog_filler inner_w (inner_h - List.length (Shared.get filled)) List.empty in
+    List.append (Shared.get filled) filler
+
+/// How many text rows the box shows: its interior, less one when the text has
+/// to be cut so the report has somewhere to go.
+///
+/// THIS IS CONSERVATIVE ON PURPOSE. The count is computed from the interior
+/// height alone, before the text is known, so a box that does not need the
+/// report loses one row it could have used. Losing a row to a blank is a much
+/// smaller problem than a box whose last line is clipped, and a hover that
+/// spills is the case worth getting right.
+def ply_hover_text_room (inner_h : I64) : I64 :=
+    let n : I64 := inner_h - 1 in
+    if n < 1 then 1 else n
+
+/// The text rows, each padded to `width`.
+#[terminating]
+def ply_hover_text_rows (lines : List String) (width : I64) (acc : List SizedWidget)
+    : List SizedWidget :=
+    match lines {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            ply_hover_text_rows rest width
+                (List.cons (sized (LayoutSize.fixed 1) (label (ply_pad_to one width))) acc)
+    }
+
+/// The last text row replaced by the overflow report, so the box keeps its
+/// height. An empty list (the box is too short for even one row) is returned
+/// unchanged.
+def ply_hover_append_report (rows : List SizedWidget) (report : String) (width : I64)
+    : List SizedWidget :=
+    match List.reverse rows {
+        List.empty => List.empty,
+        List.cons _first rest =>
+            List.reverse (List.cons (sized (LayoutSize.fixed 1)
+                (with_style View.gutter_style (label (ply_pad_to report width)))) rest)
+    }
+
+/// The sentence naming how many lines the box left out.
+def ply_hover_report (hidden : I64) : String :=
+    String.concat "... " (String.concat (I64.to_string hidden)
+        (if I64.beq hidden 1 then " more line" else " more lines"))
+
+/// `text` split on newlines.
+///
+/// `String.split` RATHER THAN A BYTE WALK. The hand-rolled version was wrong
+/// twice over: `String.slice` takes a LENGTH, not an end offset, so it kept
+/// returning overlapping fragments; and the arithmetic in `slice`'s argument
+/// position has its own lowering hazard. The prelude has the operation.
+pub def ply_split_lines (text : String) : List String :=
+    String.split text "\n"
+
+def ply_hover_box_children (lines : List String) (inner_w : I64) (inner_h : I64)
+    : List SizedWidget :=
+    // ONE HANDLE FOR THE LINES: `take_from` reads them and the overflow count
+    // reads their length again, which a bare binder may not.
+    let lsh : Shared (List String) := Shared.of lines in
+    let shown : Shared (List String) :=
+        Shared.of (Picker.take_from 0 (ply_hover_text_room inner_h) (Shared.get lsh)) in
+    let used : I64 := List.length (Shared.get shown) in
+    let hidden : I64 := List.length (Shared.get lsh) - used in
+    let text_rows : List SizedWidget :=
+        ply_hover_text_rows (Shared.get shown) inner_w List.empty in
+    // THE OVERFLOW REPORT IS ONLY PAINTED WHEN SOMETHING WAS HIDDEN, and it
+    // replaces the last text row rather than following it -- the box's height
+    // is already fixed, so a report row that came after would be clipped.
+    let filled : Shared (List SizedWidget) :=
+        Shared.of (if hidden < 1
+            then text_rows
+            else ply_hover_append_report text_rows (ply_hover_report hidden) inner_w) in
+    let filler : List SizedWidget :=
+        ply_dialog_filler inner_w (inner_h - List.length (Shared.get filled)) List.empty in
+    List.append (Shared.get filled) filler
+
+/// How many text rows the box shows: its interior, less one when the text has
+/// to be cut so the report has somewhere to go.
+///
+/// THIS IS CONSERVATIVE ON PURPOSE. The count is computed from the interior
+/// height alone, before the text is known, so a box that does not need the
+/// report loses one row it could have used. Losing a row to a blank is a much
+/// smaller problem than a box whose last line is clipped, and a hover that
+/// spills is the case worth getting right.
+def ply_hover_text_room (inner_h : I64) : I64 :=
+    let n : I64 := inner_h - 1 in
+    if n < 1 then 1 else n
+
+/// The text rows, each padded to `width`.
+#[terminating]
+def ply_hover_text_rows (lines : List String) (width : I64) (acc : List SizedWidget)
+    : List SizedWidget :=
+    match lines {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            ply_hover_text_rows rest width
+                (List.cons (sized (LayoutSize.fixed 1) (label (ply_pad_to one width))) acc)
+    }
+
+/// The last text row replaced by the overflow report, so the box keeps its
+/// height. An empty list (the box is too short for even one row) is returned
+/// unchanged.
+def ply_hover_append_report (rows : List SizedWidget) (report : String) (width : I64)
+    : List SizedWidget :=
+    match List.reverse rows {
+        List.empty => List.empty,
+        List.cons _first rest =>
+            List.reverse (List.cons (sized (LayoutSize.fixed 1)
+                (with_style View.gutter_style (label (ply_pad_to report width)))) rest)
+    }
+
+/// The sentence naming how many lines the box left out.
+def ply_hover_report (hidden : I64) : String :=
+    String.concat "... " (String.concat (I64.to_string hidden)
+        (if I64.beq hidden 1 then " more line" else " more lines"))
 
 /// The picker as a centered, bordered box, as one widget.
 ///

@@ -34,14 +34,15 @@ use lib::lsp_client {LspSession, LspSession.new, LspSession.feed, LspSession.sta
     LspDiagnostic, LspDiagnostic.start_of, LspDiagnostic.stop_of,
     LspDiagnostic.severity_of, LspDiagnostic.message_of, LspDiagnostic.line_of,
     lsp_encode_frame, lsp_frame_count, lsp_body_of}
-use lib::types {Rope}
+use tui::types {Key}
+use lib::types {Rope, Mode}
 use lib::rope {Rope.of_string, Rope.bytes}
 use lib::model {Document, Document.of_text, Document.with_path,
     Document.diagnostics_of, EditorState, EditorState.init, EditorState.active_doc,
     EditorState.with_lsp_session, EditorState.lsp_session_of, EditorState.status_of,
     EditorMsg}
 use lib::commands {update, cmd_goto_definition, cmd_hover, cmd_goto_references,
-    lsp_transport_report}
+    cmd_list_references, ply_last_segments, ply_strip_uri_scheme, lsp_transport_report}
 use toolkit::framing {FramingMode, FrameRead, framing_read, frame_body, frame_rest, is_need_more}
 use toolkit::position {PositionEncoding, WirePosition, position_encoding_name,
     line_index_of_source, wire_of_location, offset_of_wire, wire_position_mk,
@@ -759,4 +760,226 @@ def test_lsp_frame_without_a_session_is_dropped : Bool :=
     match (update st (EditorMsg.lsp_frame lsp_diag_body)) {
         Pair.pair after _ =>
             String.contains (EditorState.status_of after) "no LSP session"
+    }
+
+// ── `references`: a list, not a count ───────────────────────────────────
+//
+// A COUNT WAS THE BUG. The locations were decoded and then discarded, so the
+// status line could say "3 references" and nothing could reopen them. These pin
+// the list: it is decoded, it is on the session, and `:refs` turns it into the
+// picker's candidates.
+
+/// A `references` answer naming three locations, two of them in one file.
+def lsp_refs_body : String :=
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"uri\":\"file:///a/one.mo\",\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":8}}},{\"uri\":\"file:///a/one.mo\",\"range\":{\"start\":{\"line\":9,\"character\":0},\"end\":{\"line\":9,\"character\":3}}},{\"uri\":\"file:///b/two.mo\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":1}}}]}"
+
+/// An empty `references` answer: a real answer (declared but never used).
+def lsp_refs_empty_body : String :=
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":[]}"
+
+/// A MULTI-LINE hover body: the shape whose answer a status line truncated.
+def lsp_hover_multiline_body : String :=
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"the type of x\\nis I64\"}}}"
+
+/// A session with a `references` request (id 2) in flight, so the answers below
+/// are MATCHED to a request rather than reported as a protocol error.
+///
+/// PARAMETERIZED RATHER THAN NULLARY: a nullary constructor in a `def` BODY
+/// lowers to a call to an undefined symbol and fails at llc. In a `let` inside
+/// a test body it lowers correctly, which is why the base is passed in.
+def lsp_refs_waiting_of (base : LspSession) : LspSession :=
+    LspSession.record_request base 2 LspFeature.references
+
+/// A session with a `hover` request (id 2) in flight.
+def lsp_hover_waiting_of (base : LspSession) : LspSession :=
+    LspSession.record_request base 2 LspFeature.hover
+
+/// A state whose session has a `references` request in flight.
+def lsp_refs_state (text : String) : EditorState :=
+    EditorState.with_lsp_session (lsp_state text) (lsp_refs_waiting_of lsp_ready_session)
+
+/// A state whose session has a `hover` request in flight.
+def lsp_hover_state (text : String) : EditorState :=
+    EditorState.with_lsp_session (lsp_state text) (lsp_hover_waiting_of lsp_ready_session)
+
+/// Receive every body `feed` drained, folding each into the session.
+#[terminating]
+def lsp_receive_all (session : LspSession) (bodies : List String) : LspSession :=
+    match bodies {
+        List.empty => session,
+        List.cons one rest =>
+            lsp_receive_all (LspSession.receive session one) rest
+    }
+
+/// Every location the answer named is decoded, IN ORDER and with its 1-based
+/// source line: a count could not tell a reader any of that.
+#[test]
+def test_references_decode_to_a_list : Bool :=
+    match (LspSession.feed (lsp_refs_waiting_of lsp_ready_session) (framed lsp_refs_body)) {
+        Pair.pair fed bodies =>
+            lsp_ref_order (LspSession.refs_of (lsp_receive_all fed bodies))
+    }
+
+/// The list is (a/one.mo:3, a/one.mo:10, b/two.mo:1) -- wire lines 2/9/0 plus
+/// one. `ply_last_segments` keeps TWO segments, which is what the reference
+/// picker shows; one segment would lose the directory that tells two `one.mo`s
+/// apart.
+def lsp_ref_order (refs : List LspJump) : Bool :=
+    String.beq (lsp_ref_summary refs) lsp_ref_want
+
+/// The expected summary, named so the assertion reads as a value.
+def lsp_ref_want : String := "a/one.mo#3|a/one.mo#10|b/two.mo#1"
+
+/// Each reference as `last-two-segments#line`, joined with `|`.
+///
+/// COMPARED AS ONE STRING, which avoids the deeply nested `match` the shapes
+/// would otherwise need -- and each level of that nesting reads its binder
+/// twice, which the affine rule refuses.
+#[terminating]
+def lsp_ref_summary (refs : List LspJump) : String :=
+    match refs {
+        List.empty => "",
+        List.cons one rest =>
+            let shared : Shared LspJump := Shared.of one in
+            let path : String :=
+                ply_last_segments
+                    (ply_strip_uri_scheme (LspSession.jump_uri (Shared.get shared))) 2 in
+            let head : String :=
+                String.concat path
+                    (String.concat "#" (I64.to_string (LspSession.jump_line (Shared.get shared)))) in
+            let tail : String := lsp_ref_summary rest in
+            if String.is_empty tail then head else String.concat head (String.concat "|" tail)
+    }
+
+/// An EMPTY answer clears the list rather than leaving a previous one standing:
+/// an identifier that had references and no longer does must report none.
+#[test]
+def test_an_empty_references_answer_clears_the_list : Bool :=
+    match (LspSession.feed (lsp_refs_waiting_of lsp_ready_session) (framed lsp_refs_body)) {
+        Pair.pair fed bodies =>
+            let with_refs : LspSession := lsp_receive_all fed bodies in
+            let waiting : LspSession := LspSession.record_request with_refs 3 LspFeature.references in
+            match (LspSession.feed waiting (framed lsp_refs_empty_body)) {
+                Pair.pair fed2 bodies2 =>
+                    List.length (LspSession.refs_of (lsp_receive_all fed2 bodies2)) == 0
+            }
+    }
+
+/// The status line reports the count AND the first location, so `gr` answers
+/// something the user can act on without a second command.
+#[test]
+def test_references_report_names_the_count_and_a_location : Bool :=
+    let st : EditorState := lsp_refs_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_refs_body)) {
+        Pair.pair after _ =>
+            // Two reads of the status line, so one handle serves them.
+            let line : Shared String := Shared.of (EditorState.status_of after) in
+            Bool.and (String.contains (Shared.get line) "references: 3")
+                (String.contains (Shared.get line) "one.mo")
+    }
+
+/// A reference frame must NOT be mistaken for a hover: the session's `hover_of`
+/// still holds whatever came before, and opening a box around it would answer
+/// the wrong question with stale text.
+#[test]
+def test_a_references_frame_does_not_open_a_hover_box : Bool :=
+    let st : EditorState := lsp_refs_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_refs_body)) {
+        Pair.pair after _ => lsp_mode_is_normal after
+    }
+
+// ── `:refs` reopens them ────────────────────────────────────────────────
+
+/// `:refs` turns the stored locations into the picker's candidates, WITH the
+/// `file://` scheme stripped: the picker opens filesystem paths, and a URI
+/// would not resolve.
+#[test]
+def test_list_references_enters_the_picker_with_paths : Bool :=
+    match (LspSession.feed (lsp_refs_waiting_of lsp_ready_session) (framed lsp_refs_body)) {
+        Pair.pair fed bodies =>
+            let session : LspSession := lsp_receive_all fed bodies in
+            let st : EditorState :=
+                EditorState.with_lsp_session (lsp_state "def x : I64 := 1") session in
+            lsp_refs_picker_ok (cmd_list_references st)
+    }
+
+/// The picker's candidates are the three paths, scheme-free.
+def lsp_refs_picker_ok (r : Pair EditorState (Cmd EditorMsg)) : Bool :=
+    match r {
+        Pair.pair after _ =>
+            // Three reads of the candidate list, so one handle serves them.
+            let files : Shared (List String) := Shared.of (EditorState.picker_files_of after) in
+            Bool.and (List.length (Shared.get files) == 3)
+                (Bool.and (lsp_has_path (Shared.get files) "/a/one.mo")
+                    (lsp_has_path (Shared.get files) "/b/two.mo"))
+    }
+
+/// Does the list contain `want`?
+#[terminating]
+def lsp_has_path (files : List String) (want : String) : Bool :=
+    match files {
+        List.empty => false,
+        List.cons one rest => if String.beq one want then true else lsp_has_path rest want
+    }
+
+/// `:refs` with no stored answer REPORTS rather than opening an empty list: an
+/// empty picker reads as a bug, and the real mistake was asking too early.
+#[test]
+def test_list_references_without_an_answer_reports : Bool :=
+    let st : EditorState := lsp_ready_state "def x : I64 := 1" in
+    match cmd_list_references st {
+        Pair.pair after _ =>
+            String.contains (EditorState.status_of after) "no references"
+    }
+
+// ── The hover box ───────────────────────────────────────────────────────
+
+/// A hover's answer becomes a MODE, not a status line: the text is multi-line
+/// and a one-row status line truncated it.
+#[test]
+def test_a_hover_opens_the_box : Bool :=
+    let st : EditorState := lsp_hover_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_hover_multiline_body)) {
+        Pair.pair after _ => lsp_hover_text_is after "the type"
+    }
+
+/// `escape` dismisses it, returning to normal mode.
+#[test]
+def test_escape_dismisses_the_hover : Bool :=
+    let st : EditorState := lsp_hover_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_hover_multiline_body)) {
+        Pair.pair opened _ =>
+            match (update opened (EditorMsg.key Key.escape)) {
+                Pair.pair closed _ => lsp_mode_is_normal closed
+            }
+    }
+
+/// The box shows `want` somewhere in its text.
+def lsp_hover_text_is (st : EditorState) (want : String) : Bool :=
+    match EditorState.mode_of st {
+        Mode.hover text => String.contains text want,
+        _ => false
+    }
+
+/// The state is in normal mode.
+def lsp_mode_is_normal (st : EditorState) : Bool :=
+    match EditorState.mode_of st {
+        Mode.normal => true,
+        _ => false
+    }
+
+/// A DIAGNOSTICS frame after a hover must not re-open the box: `hover_of` still
+/// holds the old text and never clears, so without consuming the answer the box
+/// would pop up on every publish -- many times a second while typing.
+#[test]
+def test_a_diagnostics_frame_does_not_reopen_a_dismissed_hover : Bool :=
+    let st : EditorState := lsp_hover_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_hover_multiline_body)) {
+        Pair.pair opened _ =>
+            match (update opened (EditorMsg.key Key.escape)) {
+                Pair.pair closed _ =>
+                    match (update closed (EditorMsg.lsp_frame lsp_diag_body)) {
+                        Pair.pair after _ => lsp_mode_is_normal after
+                    }
+            }
     }

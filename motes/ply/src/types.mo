@@ -85,5 +85,14 @@ pub type Mode {
     /// strings do not belong in one. The scroll OFFSET is not here either --
     /// the view derives it from `selected` and the window height, the way
     /// `View.first_visible` derives the text area's.
-    picker (query : String) (selected : I64)
+    picker (query : String) (selected : I64),
+    /// `K`'s answer, shown as a box over the buffer. The payload is the text
+    /// the server sent, already decoded.
+    ///
+    /// A MODE RATHER THAN A STATUS-LINE STRING, and that is the whole point:
+    /// a hover's answer is often several lines (a signature plus a doc
+    /// comment), and a status line is one row. The mode also gives the answer
+    /// a way to be DISMISSED (`escape`) and a place to be drawn that is not
+    /// competing with the report of the last command.
+    hover (text : String)
 }
