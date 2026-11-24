@@ -26,7 +26,7 @@
 //     `tui` `DialogModel` (that would alias an `InputState`; see
 //     `types.mo`'s note on the variant).
 
-use lib::types {Selection, Change, Mode}
+use lib::types {Selection, Change, Mode, Pane, SplitTree}
 
 pub instance Copy Selection {
     def copy (s : Selection) : Pair Selection Selection :=
@@ -57,3 +57,49 @@ pub instance Copy Mode {
                 Pair.pair (Mode.confirm kind selected) (Mode.confirm kind selected)
         }
 }
+
+// ── the pane tree (Phase 8) ────────────────────────────────────────────────
+//
+// COPY IS WHAT THE AFFINE RULE ASKS FOR HERE. Splitting, closing and focusing
+// each ask a `vsplit` node for its left side's `pane_count` and then recurse INTO
+// that same left side -- two uses of one value. A tree of immutable records is
+// precisely the thing a duplicate is sound for: `Pane` holds an `I64`, a
+// `Selections` and two more `I64`s, so there is no shared mutable state anywhere
+// to alias. The tree therefore gets a real deep copy rather than a byte copy,
+// because a recursive value has no primitive one to reach for.
+
+pub instance Copy Pane {
+    def copy (a : Pane) : Pair Pane Pane :=
+        match a {
+            { doc, selections, scroll, hscroll } =>
+                let one : Pane :=
+                    { doc := doc, selections := selections, scroll := scroll,
+                        hscroll := hscroll } in
+                let two : Pane :=
+                    { doc := doc, selections := selections, scroll := scroll,
+                        hscroll := hscroll } in
+                Pair.pair one two
+        }
+}
+
+pub instance Copy SplitTree {
+    def copy (a : SplitTree) : Pair SplitTree SplitTree :=
+        Pair.pair (ply_tree_copy a) (ply_tree_copy a)
+}
+
+/// The deep duplicate the instance above pairs. Recursive, so it is the tree's
+/// own copy rather than a field-wise one: `vsplit l r` duplicates `l` and `r`.
+#[terminating]
+def ply_tree_copy (a : SplitTree) : SplitTree :=
+    match a {
+        SplitTree.leaf pane => SplitTree.leaf (ply_pane_copy pane),
+        SplitTree.vsplit l r => SplitTree.vsplit (ply_tree_copy (Shared.get (Shared.of l))) (ply_tree_copy r),
+        SplitTree.hsplit l r => SplitTree.hsplit (ply_tree_copy (Shared.get (Shared.of l))) (ply_tree_copy r)
+    }
+
+/// A pane's duplicate, read once per use.
+def ply_pane_copy (pane : Pane) : Pane :=
+    match pane {
+        { doc, selections, scroll, hscroll } =>
+            { doc := doc, selections := selections, scroll := scroll, hscroll := hscroll }
+    }

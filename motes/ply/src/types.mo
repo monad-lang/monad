@@ -131,3 +131,42 @@ pub type ConfirmKind {
     /// `Space q` with unsaved changes: the buffer would be lost.
     quit
 }
+
+// ── the pane tree (Phase 8) ────────────────────────────────────────────────
+//
+// IT LIVES HERE, NOT IN `pane.mo`, for one reason: `EditorState` holds an
+// `Option SplitTree`, `model.mo` imports this module, and a type declared in
+// `pane.mo` would need `pane.mo` to import `model.mo` back. The OPERATIONS over
+// the tree stay in `pane.mo`; only the shape is here, beside `Mode`.
+
+/// One view of one buffer: which buffer, from where, and at what offset.
+///
+/// A PANE IS A VIEW, NOT A BUFFER. The rope, the history and the version belong
+/// to `EditorState.docs` and are shared by every pane showing that buffer -- so
+/// two panes on one file show one text with two carets, which is Phase 8's whole
+/// point.
+pub struct Pane {
+    /// Which buffer, as an index into `EditorState.docs`.
+    doc : I64,
+    /// This view's caret. Its own even when another pane shows the same buffer.
+    selections : Selections,
+    /// The first visible line of THIS view.
+    scroll : I64,
+    /// The first visible column of THIS view.
+    hscroll : I64
+}
+
+/// How the text area is divided.
+///
+/// A TREE RATHER THAN A PAIR: two panes is what a pair of fields expresses, but
+/// three side by side with one of them stacked is not. The constructors say how
+/// the CHILDREN sit (`vsplit` puts them left and right), not how the divider is
+/// drawn -- the confusion is a standing one in every editor's `:sp`/`:vsp`.
+pub type SplitTree {
+    /// One view of one buffer.
+    leaf (pane : Pane),
+    /// Side by side: `l` left, `r` right.
+    vsplit (l : SplitTree) (r : SplitTree),
+    /// Stacked: `l` above, `r` below.
+    hsplit (l : SplitTree) (r : SplitTree)
+}

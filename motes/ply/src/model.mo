@@ -15,7 +15,7 @@
 use init::copy {Copy}
 use init::shared {Shared}
 use std::process {Child}
-use lib::types {Rope, Selections, History, Mode}
+use lib::types {Rope, Selections, History, Mode, SplitTree}
 use lib::lsp_client {LspDiagnostic, LspSession, LspJump}
 use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
@@ -399,6 +399,18 @@ pub struct EditorState {
     /// PER BUFFER RATHER THAN ONE FOCUSED VALUE: switching buffers and back must
     /// return to the caret you left, which a single field silently loses.
     selections : List Selections,
+    /// How the text area is DIVIDED, and which view is focused in it -- Phase 8's
+    /// splits. `Option.none` is the unsplit editor, the ordinary case: an editor
+    /// that has never been split pays one `match`, not a tree walk.
+    ///
+    /// THE PANE TREE, NOT A SECOND DOCUMENT LIST. A split is a second VIEW of a
+    /// buffer, so `docs` is unchanged: two panes showing one file share its rope,
+    /// its history and its version, and differ only in caret and scroll. That is
+    /// why `:vsp` on an already-open file opens no second buffer.
+    split : Option SplitTree,
+    /// Which pane is focused, as the index `pane.mo`'s `panes_of` counts in.
+    /// Meaningless when `split` is `none`, and 0 there by convention.
+    focus : I64,
     /// The first visible row (the view scrolls it).
     scroll : I64,
     /// The first visible COLUMN of the text area -- horizontal scroll. The
@@ -483,6 +495,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         bindings := Keymap.default_bindings,
         status := "",
         selections := sels,
+        split := Option.none,
+        focus := 0,
         scroll := 0,
         hscroll := 0,
         rows := rows,
@@ -796,6 +810,28 @@ pub def EditorState.selections_of (st : EditorState) : Selections :=
     let shared : Shared EditorState := Shared.of st in
     ply_sel_at (EditorState.selections_all_of (Shared.get shared))
         (EditorState.active_of (Shared.get shared))
+
+/// The pane tree, or `none` for the unsplit editor.
+pub def EditorState.split_of (st : EditorState) : Option SplitTree :=
+    match st { { split, .. } => split }
+
+/// The state with a pane tree. The focused index is left alone: `:vsp` grows the
+/// tree and must keep the pane you were in focused.
+pub def EditorState.with_split (st : EditorState) (tree : SplitTree) : EditorState :=
+    { st with split := Option.some tree }
+
+/// The state with NO pane tree: `:only`, and the shape every unsplit frame
+/// renders as a single buffer.
+pub def EditorState.without_split (st : EditorState) : EditorState :=
+    { st with split := Option.none, focus := 0 }
+
+/// The focused pane's index.
+pub def EditorState.focus_of (st : EditorState) : I64 :=
+    match st { { focus, .. } => focus }
+
+/// The state with a different pane focused.
+pub def EditorState.with_focus (st : EditorState) (i : I64) : EditorState :=
+    { st with focus := i }
 
 /// The whole per-buffer list. Needed by the two places that carry carets across
 /// a buffer-list change: `with_active` and `with_doc_added`.
