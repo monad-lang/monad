@@ -86,13 +86,27 @@ pub type Mode {
     /// the view derives it from `selected` and the window height, the way
     /// `View.first_visible` derives the text area's.
     picker (query : String) (selected : I64),
-    /// `K`'s answer, shown as a box over the buffer. The payload is the text
-    /// the server sent, already decoded.
+    /// `K`'s answer, shown as a box over the buffer. The payload is the tui
+    /// DIALOG holding the answer, already decoded.
     ///
     /// A MODE RATHER THAN A STATUS-LINE STRING, and that is the whole point:
     /// a hover's answer is often several lines (a signature plus a doc
     /// comment), and a status line is one row. The mode also gives the answer
-    /// a way to be DISMISSED (`escape`) and a place to be drawn that is not
-    /// competing with the report of the last command.
-    hover (text : String)
+    /// a way to be DISMISSED and a place to be drawn that is not competing with
+    /// the report of the last command.
+    ///
+    /// THE PAYLOAD IS THE ANSWER PLUS ITS SCROLL OFFSET, and the second half
+    /// is what lets the box be `tui`'s dialog without the payload being one.
+    /// `view.mo` builds a `DialogModel` from these two on every frame and lays
+    /// it out with `Dialog.rows` -- so the sizing, centering, wrapping and
+    /// window arithmetic are the component's -- while the MODE stays two `Copy`
+    /// values.
+    ///
+    /// A `DialogModel` IN THE MODE WOULD BE A USE-AFTER-FREE. `Mode` has a
+    /// `Copy` instance (and `EditorState`'s depends on it), and duplicating a
+    /// `DialogModel` copies its `InputState` field twice -- two handles into one
+    /// buffer. Doing exactly that crashed the test driver with a segfault before
+    /// this comment was written. The scroll offset is the part the box needs to
+    /// remember between keystrokes, and it is an `I64`.
+    hover (text : String) (scroll : I64)
 }

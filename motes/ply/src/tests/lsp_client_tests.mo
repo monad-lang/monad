@@ -35,6 +35,7 @@ use lib::lsp_client {LspSession, LspSession.new, LspSession.feed, LspSession.sta
     LspDiagnostic.severity_of, LspDiagnostic.message_of, LspDiagnostic.line_of,
     lsp_encode_frame, lsp_frame_count, lsp_body_of}
 use tui::types {Key}
+use tui::widgets::dialog {DialogModel}
 use lib::types {Rope, Mode}
 use lib::rope {Rope.of_string, Rope.bytes}
 use lib::model {Document, Document.of_text, Document.with_path,
@@ -971,10 +972,37 @@ def test_escape_dismisses_the_hover : Bool :=
             }
     }
 
+/// THE KEYS REACH `Dialog.step`, not ply's own table: `q` is the dismiss
+/// option's own shortcut, which exists only because the dialog declares it.
+/// Binding it in the keymap would make the test pass while the component was
+/// unused; here the only path to `normal` is the dialog's.
+#[test]
+def test_the_hovers_own_shortcut_dismisses_it : Bool :=
+    let st : EditorState := lsp_hover_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_hover_multiline_body)) {
+        Pair.pair opened _ =>
+            match (update opened (EditorMsg.key (Key.char "q"))) {
+                Pair.pair closed _ => lsp_mode_is_normal closed
+            }
+    }
+
+/// PgDn is the dialog's scroll, and it does NOT dismiss: a long answer is
+/// readable, which a key table that knew only Escape and Enter could not have
+/// been.
+#[test]
+def test_paging_the_hover_keeps_it_open : Bool :=
+    let st : EditorState := lsp_hover_state "def x : I64 := 1" in
+    match (update st (EditorMsg.lsp_frame lsp_hover_multiline_body)) {
+        Pair.pair opened _ =>
+            match (update opened (EditorMsg.key Key.page_down)) {
+                Pair.pair paged _ => lsp_hover_text_is paged "the type"
+            }
+    }
+
 /// The box shows `want` somewhere in its text.
 def lsp_hover_text_is (st : EditorState) (want : String) : Bool :=
     match EditorState.mode_of st {
-        Mode.hover text => String.contains text want,
+        Mode.hover text _ => String.contains text want,
         _ => false
     }
 

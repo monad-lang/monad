@@ -70,6 +70,9 @@ use lib::transaction {Transaction.apply, Rejection}
 use tui::types {Key}
 use tui::text {Text.col_of_byte, Text.byte_at_col}
 use tui::tui {Cmd}
+use tui::widgets::dialog {DialogModel, DialogOption, DialogStep,
+    Dialog.make, Dialog.step, Dialog.with_default}
+use lib::view {ply_split_lines}
 
 // ── The registry ──────────────────────────────────────────────────────────
 
@@ -272,8 +275,59 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // default case here. Escape and Enter fall through to `resolve`.
         Mode.picker query sel =>
             picker_default st query sel (Shared.get shared),
+        // THE HOVER BOX IS A DIALOG, so every key goes to `Dialog.step` -- the
+        // same handler `tui`'s modal owns. That is the whole point of the
+        // payload change: PgUp/PgDn/Home/End scroll the answer, `q` and Enter
+        // and Escape all dismiss, and none of that is a row in ply's keymap.
+        //
+        // THE KEYMAP'S `hover` TABLE IS UNCHANGED, so a user who rebinds
+        // Escape there still gets their binding: a key `Dialog.step` calls
+        // `continue` falls through to the table, which is what `Option.none`
+        // below answers.
+        Mode.hover text scroll =>
+            hover_default st (Shared.get shared) text scroll,
         _ => Option.none
     }
+
+/// The hover's default case: fold the key through `Dialog.step`.
+///
+/// THE DIALOG IS BUILT, STEPPED, AND READ BACK. `Dialog.step` owns what a key
+/// means inside a dialog -- arrows, Enter, PgUp/PgDn, an option's own shortcut --
+/// so this def does not enumerate keys at all; it maps the ANSWER onto a mode.
+///
+/// A `DialogStep.cancel` OR `DialogStep.choose` DISMISSES -- the box has one
+/// option ("dismiss") and no other outcome, so both answers mean the same thing.
+/// `DialogStep.continue` keeps the box, carrying the dialog's SCROLL back into
+/// the mode, which is the only state a key can change while the answer is being
+/// read.
+def hover_default (st : EditorState) (k : Key) (text : String) (scroll : I64)
+    : Option (Pair EditorState (Cmd EditorMsg)) :=
+    match Dialog.step (hover_dialog text scroll) k {
+        Pair.pair next step =>
+            match step {
+                DialogStep.continue =>
+                    Option.some (Pair.pair
+                        (EditorState.with_mode st (Mode.hover text (hover_scroll_of next)))
+                        Cmd.none),
+                DialogStep.cancel => Option.some (hover_dismissed st),
+                DialogStep.choose _ => Option.some (hover_dismissed st),
+                DialogStep.choose_many _ => Option.some (hover_dismissed st),
+                DialogStep.submit _ _ =>
+                    Option.some (Pair.pair
+                        (EditorState.with_mode st (Mode.hover text (hover_scroll_of next)))
+                        Cmd.none)
+            }
+    }
+
+/// The dialog's scroll offset, read once.
+def hover_scroll_of (dialog : DialogModel) : I64 :=
+    match dialog {
+        { scroll, .. } => scroll
+    }
+
+/// The state after the box is closed: normal mode, no status line.
+def hover_dismissed (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none
 
 // ── the resolution path ───────────────────────────────────────────────────
 
@@ -2289,8 +2343,32 @@ def ply_hover_enter (st : EditorState) (text : String) (session : LspSession)
 def ply_hover_or_report (st : EditorState) (text : String) (session : LspSession)
     : EditorState :=
     if lsp_answered_hover session
-    then EditorState.with_mode (EditorState.with_status st "") (Mode.hover text)
+    then EditorState.with_mode (EditorState.with_status st "") (Mode.hover text 0)
     else lsp_frame_count_report st (Shared.of session)
+
+/// The `tui` dialog a hover's answer is laid out and stepped as: the answer as
+/// its body, one dismiss option, the stored scroll.
+///
+/// BUILT FROM THE MODE, NOT STORED IN IT -- see `Mode.hover`'s own note: the
+/// payload is the answer and its scroll because a `DialogModel` is not safe to
+/// duplicate, and this def is the one place those two become a component value
+/// again.
+///
+/// THE ANSWER IS THE BODY, NOT THE TITLE. A signature plus a doc comment is
+/// several lines and the body is the scrollable part; the title would be
+/// truncated on one row. `Dialog.body_rows` wraps it and `Dialog.rows` windows
+/// it, so an answer longer than the box scrolls with PgUp/PgDn instead of being
+/// silently cut -- which is what the hand-rolled box did before this.
+///
+/// ONE OPTION, because the only thing a hover asks is "go away": Enter and
+/// Escape both dismiss, and the option row is what makes the dialog's own
+/// footer (`Enter confirm · Esc cancel`) true rather than decorative.
+pub def hover_dialog (text : String) (scroll : I64) : DialogModel :=
+    let options : List DialogOption :=
+        List.cons (DialogOption.mk "dismiss" "" "q" Option.none) List.empty in
+    let base : DialogModel :=
+        Dialog.with_default (Dialog.make "hover" "" (ply_split_lines text) options) 0 in
+    { base with scroll := scroll }
 
 /// Whether the session's last response was a HOVER's, and only a hover's.
 ///

@@ -144,7 +144,10 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         Mode.command _ => Option.some "command",
         Mode.search _ => Option.some "search",
         Mode.picker _ _ => Option.some "picker",
-        Mode.hover _ => Option.some "hover"
+        // AN EXPLICIT TWO-FIELD PATTERN, not `Mode.hover _`: a wildcard over a
+        // multi-field constructor is what the elim desugar in this position does
+        // not cover, and codegen refuses the term rather than miscompiling it.
+        Mode.hover _ _ => Option.some "hover"
     }
 
 // ── The default table (the plan's §4) ─────────────────────────────────────

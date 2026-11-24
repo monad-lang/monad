@@ -20,7 +20,11 @@
 //   * `Mode`: an enum whose payloads are `String`s (themselves `Copy`) and
 //     `I64`s (scalars); the nullary form is a register move
 //     (`motes/http`'s `Method` instance is the same reasoning), and a
-//     payload form duplicates a pointer to immutable bytes.
+//     payload form duplicates a pointer to immutable bytes. `Mode.hover`
+//     carries a `String` and an `I64`, so it is the same story -- which is
+//     exactly why the hover's scroll offset is a number here and not a
+//     `tui` `DialogModel` (that would alias an `InputState`; see
+//     `types.mo`'s note on the variant).
 
 use lib::types {Selection, Change, Mode}
 
@@ -47,6 +51,7 @@ pub instance Copy Mode {
             Mode.command line => Pair.pair (Mode.command line) (Mode.command line),
             Mode.search q => Pair.pair (Mode.search q) (Mode.search q),
             Mode.picker q sel => Pair.pair (Mode.picker q sel) (Mode.picker q sel),
-            Mode.hover text => Pair.pair (Mode.hover text) (Mode.hover text)
+            Mode.hover text scroll =>
+                Pair.pair (Mode.hover text scroll) (Mode.hover text scroll)
         }
 }
