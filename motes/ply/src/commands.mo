@@ -28,7 +28,8 @@ use init::shared {Shared}
 use lib::types {Rope, Selection, Selections, Change, History, Mode}
 use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
-    Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string}
+    Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
+    Rope.bytes}
 use lib::selection {Selection.start, Selection.stop,
     Selections.cursor, Selections.collapse, Selections.primary_sel}
 use lib::history {History.undo, History.redo, History.current_rope, History.current_selections}
@@ -45,6 +46,9 @@ use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.search_query_of, EditorState.search_forward_of, EditorState.with_search,
     EditorState.doc_count, EditorState.with_active, EditorState.with_doc_added,
     EditorState.index_of_path, EditorState.rows_of,
+    EditorState.with_pending_jump, EditorState.pending_jump_of,
+    EditorState.without_pending_jump, EditorState.docs_of,
+    EditorState.with_docs, EditorState.with_active,
     Document.mark_saved, Document.dirty, Document.of_file, Document.text_of,
     Document.path_of, Document.with_diagnostics}
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
@@ -55,8 +59,10 @@ use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.ch
 use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
     LspStatus, LspSession.diagnostics_against, LspFeature.is_hover,
     LspSession.refs_of, LspSession.jump_uri, LspSession.jump_line,
-    lsp_not_started_reason}
-use toolkit::docstore {docstore_uri_of_path}
+    LspSession.jump_offset, lsp_not_started_reason}
+use toolkit::docstore {docstore_uri_of_path, docstore_path_of_uri}
+use toolkit::position {PositionEncoding, WirePosition,
+    line_index_of_source, offset_of_wire, wire_position_mk}
 use std::path {Path}
 use std::stream {StreamError}
 use lib::keymap {KeyResult.as_pair, Keymap.resolve, Keymap.mode_table}
@@ -1395,8 +1401,48 @@ def open_outcome (path : String) (r : Result StreamError String) : EditorMsg :=
 def fold_file_opened (st : EditorState) (path : String) (text : String) : EditorState :=
     let doc : Document := Document.of_file path text in
     let grown : EditorState := EditorState.with_doc_added st doc in
-    EditorState.with_status (EditorState.with_active grown (EditorState.doc_count grown - 1))
-        ("opened " ++ path)
+    let focused : EditorState :=
+        EditorState.with_status (EditorState.with_active grown (EditorState.doc_count grown - 1))
+            ("opened " ++ path) in
+    // A JUMP WAITING FOR THIS FILE LANDS NOW. `gd` on a definition in another
+    // file cannot place a caret before the text is read, so it remembered the
+    // target; this is the other half. The target is only consumed when its URI
+    // names THIS path -- an open for any other reason must not steal a jump
+    // meant for a file that has not arrived yet.
+    lsp_consume_pending_jump focused path
+
+/// Place a remembered jump if it names `path`; otherwise leave it WAITING.
+///
+/// THE LIFETIME IS ONE OPEN, AND ONLY THE MATCHING ONE. Keeping a non-matching
+/// jump is what lets `gd` on `b.mo` survive an unrelated `:e c.mo` in between --
+/// the read is issued once per request, so dropping the target on any other open
+/// would silently lose the jump the user asked for. The wait cannot outlive its
+/// usefulness: a failed read answers `save_result`, whose fold clears it, so a
+/// missing file cannot leave a target armed forever.
+///
+/// TWO SMALL DEFS RATHER THAN ONE NESTED MATCH. A `let` inside a match arm that
+/// itself contains a match with an `if` in one of its arms is the shape this
+/// checker reports as a parse error at the OUTER `match` -- a recovery artifact
+/// that names the wrong line entirely. The mote's own rule is the same: give
+/// each stage its own def.
+def lsp_consume_pending_jump (st : EditorState) (path : String) : EditorState :=
+    match EditorState.pending_jump_of st {
+        Option.none => st,
+        Option.some j => lsp_jump_for_path st path j
+    }
+
+/// `j` placed when it names `path`, else `st` unchanged with `j` still waiting.
+def lsp_jump_for_path (st : EditorState) (path : String) (j : LspJump) : EditorState :=
+    let shared : Shared LspJump := Shared.of j in
+    let want : Option String := docstore_path_of_uri (LspSession.jump_uri (Shared.get shared)) in
+    let same : Bool :=
+        match want {
+            Option.some w => String.beq w path,
+            Option.none => false
+        } in
+    if same
+    then lsp_place_caret (EditorState.without_pending_jump st) (Shared.get shared)
+    else st
 
 // ── the buffer list (`:bn` / `:bp`) ───────────────────────────────────────
 
@@ -2116,7 +2162,11 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     let attached : EditorState := EditorState.with_lsp_session st stored in
     let placed : EditorState := lsp_place_diagnostics attached stored in
     match LspSession.jump_of (Shared.get answered) {
-        Option.some j => EditorState.with_status placed (lsp_jump_report j),
+        // A JUMP LANDS, and landing is the point: an answer that only reached
+        // the status line left the caret where it was, so `gd` looked like it
+        // had done nothing. `lsp_land_jump` opens the target file when it is
+        // not already a buffer and remembers the target until the read returns.
+        Option.some j => lsp_land_jump placed j,
         Option.none => lsp_frame_fallback placed answered
     }
 
@@ -2305,6 +2355,116 @@ def ply_last_segments_go (path : String) (i : I64) (seen : I64) (n : I64) : Stri
 def ply_is_slash_at (path : String) (i : I64) : Bool :=
     String.slice path i 1 == "/"
 
+/// A landed jump: put the caret where the server said, opening the file
+/// first when it is not a buffer yet.
+///
+/// TWO CASES, AND THEY DIFFER ONLY IN WHEN THE CARET MOVES. The target is
+/// already open (the common case for `gd` within a file): the caret moves in
+/// this frame, because everything needed is in hand. The target is a file that
+/// is not open: its text has to be READ, which is IO, so the target is
+/// remembered (`EditorState.pending_jump`) and `fold_file_opened` places the
+/// caret when the bytes arrive. Sending a second request once the buffer opened
+/// would be asking a question already answered.
+///
+/// A URI THAT IS NOT A FILE IS NOT A JUMP: an LSP server may answer with a
+/// non-`file:` scheme (`untitled:`, a library's virtual document). Those have no
+/// path this editor can open, so the answer is reported rather than chased --
+/// reporting beats silently moving a caret to nowhere.
+pub def lsp_land_jump (st : EditorState) (j : LspJump) : EditorState :=
+    // `j` is read in both arms (the URI, then the landing or the report), so one
+    // `Shared` handle serves the whole def -- the affine rule's own remedy, and
+    // the shape `lsp_place_caret` already takes for the same reason.
+    let shared : Shared LspJump := Shared.of j in
+    let path : Option String := docstore_path_of_uri (LspSession.jump_uri (Shared.get shared)) in
+    match path {
+        Option.none => EditorState.with_status st (lsp_jump_report (Shared.get shared)),
+        Option.some p => lsp_land_at st p (Shared.get shared)
+    }
+
+/// The path's case, split out for the same reason `lsp_jump_for_path` is.
+def lsp_land_at (st : EditorState) (path : String) (j : LspJump) : EditorState :=
+    // THE LOCAL IS NOT NAMED `open`: that is a RESERVED KEYWORD, and the
+    // diagnostic it produces points at the NEXT declaration (`expected '('` at
+    // the `let`), which is the misleading cascade AGENTS.md's keyword gotcha
+    // describes.
+    let already : Option I64 := EditorState.index_of_path st path in
+    match already {
+        Option.some i => lsp_land_in_open st i j,
+        Option.none => lsp_land_in_opening st path j
+    }
+
+/// The target is already a buffer: focus it, then place the caret.
+pub def lsp_land_in_open (st : EditorState) (i : I64) (j : LspJump) : EditorState :=
+    // THE INDEX IS READ TWICE (the focus, then the placement against the
+    // focused buffer), and an `EditorState` is `Copy`, so the value is
+    // duplicated rather than shared -- the instance's own justification.
+    let focused : EditorState := EditorState.with_active st i in
+    lsp_place_caret focused j
+
+/// The target is not a buffer yet: remember the jump and start the read.
+///
+/// THE JUMP IS REMEMBERED BEFORE THE READ IS ISSUED, so a file opened for any
+/// other reason in between cannot consume a target meant for this one -- the
+/// pending value and its buffer arrive in the same frame's fold, which is what
+/// makes "remember, then read" safe.
+pub def lsp_land_in_opening (st : EditorState) (path : String) (j : LspJump)
+    : EditorState :=
+    let waiting : EditorState := EditorState.with_pending_jump st j in
+    EditorState.with_status waiting ("definition: opening " ++ path)
+
+/// Put the caret at `j`'s line and offset in the FOCUSED buffer.
+///
+/// THE OFFSET IS CONVERTED, NOT ASSUMED. `LspJump.offset` is the wire's
+/// `character` -- a count in the session's negotiated encoding -- while a caret
+/// is a byte offset in this buffer. `toolkit::position`'s `offset_of_wire` is
+/// the one conversion, and it needs the encoding, so the session's is read when
+/// there is one and `utf-16` (the protocol's default) is assumed when there is
+/// not. On ASCII text the two agree, which is what makes skipping the conversion
+/// silent until the first non-ASCII character.
+pub def lsp_place_caret (st : EditorState) (j : LspJump) : EditorState :=
+    let shared : Shared LspJump := Shared.of j in
+    let moved : EditorState := lsp_caret_at st (Shared.get shared) in
+    EditorState.with_status moved (lsp_jump_report (Shared.get shared))
+
+/// The caret move itself, once the jump is in hand.
+def lsp_caret_at (st : EditorState) (j : LspJump) : EditorState :=
+    match EditorState.active_doc st {
+        Option.none => st,
+        Option.some doc =>
+            // TWO READS OF THE DOCUMENT (the rope, then the bound against it),
+            // and a `Document` is not `Copy`, so one handle serves both.
+            let shared : Shared Document := Shared.of doc in
+            let rope : Rope := doc_rope (Shared.get shared) in
+            let off : I64 := lsp_jump_offset_in rope j in
+            move_head st (head_bound (Shared.get shared) off)
+    }
+
+/// The jump's byte offset in `rope`.
+///
+/// THE LINE IS CONVERTED FIRST, because it is the part that needs no encoding:
+/// `LspJump.line` is a 1-based SOURCE line, so its start offset is a rope
+/// question. The character then indexes within that line through the wire
+/// conversion. A line past the end clamps to the buffer's end rather than
+/// refusing: a server naming a line this buffer does not have is answering
+/// about text it has newer than ours, and landing at the end is closer than
+/// not landing at all.
+def lsp_jump_offset_in (rope : Rope) (j : LspJump) : I64 :=
+    // A `let` CHAIN OUTSIDE `do` USES `in`, NEVER `;`. A semicolon here is the
+    // `do`-block separator, so the checker answered `expected '('` and pointed
+    // at the def's own `let` -- the same misleading cascade the keyword gotcha
+    // produces. One `in`-chain, then the conversion.
+    let shared : Shared LspJump := Shared.of j in
+    let line : I64 := LspSession.jump_line (Shared.get shared) in
+    let start_off : I64 := Rope.line_start rope (line - 1) in
+    let text : String := Rope.to_string rope in
+    let ix := line_index_of_source text in
+    let pos : WirePosition :=
+        wire_position_mk (line - 1) (LspSession.jump_offset (Shared.get shared)) in
+    match offset_of_wire PositionEncoding.utf16 ix text pos {
+        Option.none => start_off,
+        Option.some off => off
+    }
+
 /// The status line for a landed jump: the file and the source line.
 def lsp_jump_report (j : LspJump) : String :=
     let shared : Shared LspJump := Shared.of j in
@@ -2415,7 +2575,12 @@ def ply_no_doc_status : String := "no buffer to write"
 /// `Space q` stops refusing.
 def fold_save_result (st : EditorState) (ok : Bool) (msg : String) : EditorState :=
     let noted : EditorState := EditorState.with_status st msg in
-    if ok then mark_active_saved noted else noted
+    if ok
+    then mark_active_saved noted
+    // A FAILURE CLEARS A WAITING JUMP: `save_result` is also what a FAILED OPEN
+    // answers with, and a jump whose file could not be read would otherwise stay
+    // armed and fire into whatever buffer opened next.
+    else EditorState.without_pending_jump noted
 
 /// The active document's current revision marked saved.
 def mark_active_saved (st : EditorState) : EditorState :=

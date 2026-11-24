@@ -16,7 +16,7 @@ use init::copy {Copy}
 use init::shared {Shared}
 use std::process {Child}
 use lib::types {Rope, Selections, History, Mode}
-use lib::lsp_client {LspDiagnostic, LspSession}
+use lib::lsp_client {LspDiagnostic, LspSession, LspJump}
 use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
@@ -436,7 +436,20 @@ pub struct EditorState {
     /// built on. `Copy` handles the duplicate instead, and `Shared`'s own
     /// lifetime rule is why the runtime value stays behind the handle.
     transport : Option (Shared Child),
-    lsp : Option LspSession
+    lsp : Option LspSession,
+    /// A `gd` answer whose file is NOT open yet: the read is a `Cmd.perform`,
+    /// so the caret cannot be placed in this frame. `fold_file_opened` consumes
+    /// it when the buffer arrives.
+    ///
+    /// THE PLACEMENT HAS TO BE REMEMBERED RATHER THAN THE ANSWER DISCARDED, and
+    /// that is the whole reason `gd` used to report without moving: a jump whose
+    /// target is another file cannot be applied until that file has been read,
+    /// and a read is IO. The alternative -- re-asking the server when the buffer
+    /// opens -- would send a second request for an answer already in hand.
+    ///
+    /// `Option.none` is the ordinary state, and it is cleared on every jump that
+    /// lands, so a stale target can never outlive the one it was set for.
+    pending_jump : Option LspJump
 }
 
 /// The one `EditorState` constructor (the plan's two-host struct-literal
@@ -461,7 +474,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         search_query := "",
         search_forward := true,
         transport := Option.none,
-        lsp := Option.none }
+        lsp := Option.none,
+        pending_jump := Option.none }
 
 /// The active document, or none when the state holds no buffer (the
 /// editor always has one; the `Option` keeps the accessor total).
@@ -704,6 +718,20 @@ pub def EditorState.with_lsp_update (st : EditorState) (f : LspSession -> LspSes
             }
     }
 
+/// The jump waiting for its file to open, or `none`.
+pub def EditorState.pending_jump_of (st : EditorState) : Option LspJump :=
+    match st { { pending_jump, .. } => pending_jump }
+
+/// The state with a jump remembered -- what `gd` sets when its target is a file
+/// that is not open yet.
+pub def EditorState.with_pending_jump (st : EditorState) (j : LspJump) : EditorState :=
+    { st with pending_jump := Option.some j }
+
+/// The state with no jump remembered. The ONE way to clear it, so a landing
+/// and a failed open both spell it the same.
+pub def EditorState.without_pending_jump (st : EditorState) : EditorState :=
+    { st with pending_jump := Option.none }
+
 /// The yank registers, read once.
 pub def EditorState.registers_of (st : EditorState) : List String :=
     match st { { registers, .. } => registers }
@@ -773,7 +801,8 @@ pub instance Copy EditorState {
     def copy (st : EditorState) : Pair EditorState EditorState :=
         match st {
             { docs, active, mode, pending, bindings, status, scroll, hscroll, rows, cols, registers,
-                picker_files, picker_dir, search_query, search_forward, transport, lsp } =>
+                picker_files, picker_dir, search_query, search_forward, transport, lsp,
+                pending_jump } =>
                 let one : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -781,7 +810,7 @@ pub instance Copy EditorState {
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
-                        lsp := lsp } in
+                        lsp := lsp, pending_jump := pending_jump } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -789,7 +818,7 @@ pub instance Copy EditorState {
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
-                        lsp := lsp } in
+                        lsp := lsp, pending_jump := pending_jump } in
                 Pair.pair one two
         }
 }
