@@ -21,8 +21,9 @@ use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
 use lib::lsp_client {LspSession, LspSession.new, LspStatus, LspSession.status_of,
     LspSession.problem_of, LspSession.inflight_of, LspSession.start,
     LspSession.next_id, LspStatus.is_ready, lsp_encode_frame}
-use lib::commands {lsp_issue_cmd, update}
-use lib::model {Document, Document.of_text, EditorState, EditorState.init, EditorMsg}
+use lib::commands {lsp_issue_cmd, lsp_pump, update}
+use lib::model {Document, Document.of_text, EditorState, EditorState.init,
+    EditorState.with_transport, EditorMsg}
 use tui::tui {Cmd}
 use lib::model {EditorMsg}
 use lib::lsp_transport {LspTransport.start, LspTransport.send, LspTransport.receive,
@@ -253,24 +254,69 @@ def lt_is_perform (cmd : Cmd EditorMsg) : Bool :=
     }
 
 // ── The frame loop's one hazard: a tick must not feed itself ──────────────
+//
+// THE SHAPE OF THE HAZARD. `motes/tui/src/tui.mo`'s `step_cmd` folds a
+// command's result message through `step_batch` INSIDE the same frame. An arm
+// that answered with the command whose result it was folding would re-enter
+// the fold forever within one frame -- a stack overflow, not a slow frame. The
+// editor crashed on exit with a SIGSEGV in the collector's thread teardown
+// when the pump answered `tick`; the bisect was: pump returning `Cmd.none` was
+// clean, the same pump returning a `perform` crashed.
+//
+// THE FIX, AND WHY THE CYCLE IS NOW BROKEN RATHER THAN AVOIDED. The tick arm
+// issues the pump (otherwise a server's diagnostics are never read), and the
+// pump answers `lsp_idle` or `lsp_chunk`. Neither of those arms issues
+// anything, so one tick drains once. The invariant is therefore a property of
+// the ANSWER: folding `lsp_idle` yields `Cmd.none`. That test comes first
+// because it is the one that keeps the loop finite.
 
-/// THE TICK ARM ANSWERS `Cmd.none`, and that is load-bearing, not tidiness.
-///
-/// `motes/tui/src/tui.mo`'s `step_cmd` folds a `Cmd.perform`'s result message
-/// through `step_batch` INSIDE the same frame. A tick arm that returned another
-/// pump command would therefore re-enter the fold with a fresh tick, forever,
-/// within one frame -- which is a stack overflow rather than a slow frame. The
-/// editor crashed on exit with a SIGSEGV in the collector's thread teardown
-/// until this was fixed, and the bisect that found it was: ticks on with the
-/// pump returning `Cmd.none` was clean, the same pump returning a `perform`
-/// crashed.
-///
-/// So the invariant to pin is the shape: folding a tick yields `Cmd.none`.
+/// FOLDING THE PUMP'S QUIET ANSWER ISSUES NOTHING. This is the invariant the
+/// tick arm's safety rests on: `tick` may pump only because nothing the pump
+/// says can pump again.
 #[test]
-def test_a_tick_yields_no_further_command : Bool :=
+def test_the_pumps_idle_answer_issues_nothing : Bool :=
+    let st : EditorState := lt_editor_state
+    in match (update st EditorMsg.lsp_idle) {
+        Pair.pair _ cmd => lt_is_none cmd
+    }
+
+/// A tick on a SERVER-LESS editor issues nothing at all -- the ordinary case,
+/// and the one a user without an LSP pays for on every frame.
+#[test]
+def test_a_tick_without_a_server_issues_nothing : Bool :=
     let st : EditorState := lt_editor_state
     in match (update st EditorMsg.tick) {
         Pair.pair _ cmd => lt_is_none cmd
+    }
+
+/// A tick WITH a server issues the pump, and as an `inspect` rather than a
+/// `perform`: the drain's own message changes nothing the user can see, so
+/// forcing a repaint per tick would draw a frame for a fact the screen does
+/// not show. `inspect` also folds without `force_repaint`, which is the half
+/// of the old crash the shape has to keep.
+#[test]
+def test_a_tick_with_a_server_issues_an_inspect : IO Bool := do {
+    let r <- LspTransport.start "cat" [];
+    match r {
+        Result.err _ => return false,
+        Result.ok c => do {
+            // THE CHILD IS READ TWICE (the state, then the teardown), so one
+            // `Shared` handle serves both -- the affine rule's own remedy, and
+            // the shape the sibling gate test below already takes.
+            let t : Shared Child := c;
+            let st : EditorState := EditorState.with_transport lt_editor_state t;
+            let cmd : Cmd EditorMsg := lsp_pump st;
+            let _ <- LspTransport.dispose t;
+            return (lt_is_inspect cmd)
+        }
+    }
+}
+
+/// Whether a command is an `inspect` -- the non-repainting shape.
+def lt_is_inspect (cmd : Cmd EditorMsg) : Bool :=
+    match cmd {
+        Cmd.inspect _ => true,
+        _ => false
     }
 
 /// An editor with one buffer and no server: the ordinary idle state.

@@ -8,9 +8,9 @@
 //
 // `Document.version` BUMPS EXACTLY ONCE PER APPLIED TRANSACTION (the plan's
 // §3 note, and the Phase 1 gate's last case). It is the number LSP
-// `didChange` (Phase 6) and MCP `buffer_apply` (Phase 7) both check, so the
-// bump lives in `transaction.mo`'s apply, not in any caller -- a caller
-// that could forget it is a caller that would.
+// `didChange` (Phase 6) checks, so the bump lives in `transaction.mo`'s
+// apply, not in any caller -- a caller that could forget it is a caller
+// that would.
 
 use init::copy {Copy}
 use init::shared {Shared}
@@ -295,6 +295,16 @@ pub type EditorMsg {
     key (k : Key),
     resize (rows : I64) (cols : I64),
     tick,
+    /// One frame's drain of the server finished with nothing to say.
+    ///
+    /// THE PUMP'S QUIET ANSWER, AND IT EXISTS SO THE TICK ARM CAN PUMP AT ALL.
+    /// `motes/tui/src/tui.mo`'s `step_cmd` folds a command's result message
+    /// INSIDE the same frame, so a pump that answered `tick` would make the tick
+    /// arm issue another pump, forever, within one frame -- a stack overflow,
+    /// not a slow frame. That hazard is why the pump sat unwired for a while:
+    /// `tick` STARTS a drain, this ENDS one, and the two arms together are what
+    /// keep the fold finite. Folded, it changes nothing the user can see.
+    lsp_idle,
     lsp_frame (body : String),
     /// A RAW CHUNK of the server's stdout, to be fed to the live session
     /// (`LspSession.feed` splits it into however many frames arrived). Distinct

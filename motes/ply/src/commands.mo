@@ -162,16 +162,24 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
     match msg {
         EditorMsg.key k => update_key st k,
         EditorMsg.resize r c => Pair.pair (update_resize st r c) Cmd.none,
-        // A TICK IS THE SERVER'S TURN, AND IT ANSWERS `Cmd.none`.
+        // A TICK IS THE SERVER'S TURN: it STARTS one drain of the pipe.
         //
-        // THE ANSWER MUST BE `none`, and that is not an optimization. A
-        // `Cmd.perform`'s result message is folded by `step_batch` INSIDE the
-        // same frame (`motes/tui/src/tui.mo`), so a tick arm that returned
-        // another `perform` would re-enter the fold with a fresh tick, forever,
-        // within one frame -- which is a stack overflow, not a slow frame. The
-        // pump is therefore a `Cmd.inspect` whose message is a `TICK` at most,
-        // and this arm swallows that tick: one drain per frame, no recursion.
-        EditorMsg.tick => Pair.pair st Cmd.none,
+        // WHY THIS IS NOT A RECURSION. A command's result message is folded by
+        // `step_batch` INSIDE the same frame (`motes/tui/src/tui.mo`), so a
+        // pump answering `tick` would re-enter the fold with a fresh tick,
+        // forever, within one frame -- a stack overflow, and exactly why this
+        // arm used to answer `Cmd.none` and the pump below had no caller.
+        // The pump answers at most `lsp_idle` (nothing was waiting) or
+        // `lsp_chunk` (bytes were), and BOTH of those arms answer `Cmd.none`,
+        // so one tick drains once and the frame ends. That is the whole reason
+        // `lsp_idle` exists as its own message rather than reusing `tick`.
+        //
+        // A SERVER-LESS RUN PAYS NOTHING: `lsp_pump` matches on the transport
+        // handle and answers `Cmd.none` when there is none.
+        EditorMsg.tick => Pair.pair st (lsp_pump st),
+        // The drain's quiet answer: a frame that found nothing waiting. Nothing
+        // moved, so nothing is repainted and nothing else is issued.
+        EditorMsg.lsp_idle => Pair.pair st Cmd.none,
         EditorMsg.save_result ok msg => Pair.pair (fold_save_result st ok msg) Cmd.none,
         // THE QUIT MESSAGE: the one path an IO-side decision has to stop the
         // editor, because a `Cmd.perform`'s action can only answer a message.
@@ -1936,9 +1944,13 @@ def lsp_pump_io (t : Shared Child) : IO EditorMsg := do {
         Result.ok has_bytes =>
             if has_bytes
             then lsp_pump_read t
-            else IO.pure (EditorMsg.tick)
+            else IO.pure ply_idle_msg
     }
 }
+
+/// The pump's quiet answer, built in its own def so the constructor is
+/// never spelled inline (the constructor-shadowing risk `model.mo` states).
+def ply_idle_msg : EditorMsg := EditorMsg.lsp_idle
 
 /// The read half, once a byte is known to be waiting: a raw chunk for the
 /// session, or the closed-stream sentence.
