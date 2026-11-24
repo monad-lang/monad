@@ -517,36 +517,42 @@ def head_bound (doc : Document) (head : I64) : I64 :=
 def doc_rope (doc : Document) : Rope :=
     match doc { { rope, .. } => rope }
 
-/// The document's selections, read once.
-def doc_selections (doc : Document) : Selections :=
-    match doc { { selections, .. } => selections }
+/// The FOCUSED view's selections -- the caret of the buffer on screen.
+///
+/// IT USED TO READ THE DOCUMENT. Phase 8 moved the caret to the `EditorState`
+/// (one per open buffer), because a buffer can be shown by two panes and each
+/// has its own; every caller that used to pass a `Document` now passes the state,
+/// which is what `select` is for when a document genuinely needs the pair.
+def doc_selections (st : EditorState) : Selections :=
+    EditorState.selections_of st
 
 /// One selection at `off`.
 def sel_at (off : I64) : Selection := { anchor := off, head := off }
 
-/// Replace the active doc's selections and return the state.
+/// Replace the focused view's selections. A thin alias kept because every
+/// motion calls it by this name; the work is `EditorState.with_selections`,
+/// which owns the per-buffer list.
 def with_selections (st : EditorState) (sel : Selections) : EditorState :=
-    match EditorState.active_doc st {
-        Option.some doc =>
-            EditorState.with_active_doc st (doc_with_selections doc sel),
-        Option.none => st
-    }
-
-/// The document with new selections.
-def doc_with_selections (doc : Document) (sel : Selections) : Document :=
-    Document.with_selections doc sel
+    EditorState.with_selections st sel
 
 /// Replace the active doc's rope, selections and history in one step
 /// (the undo path: all three move together).
-def with_revision (st : EditorState) (rope : Rope) (sel : Selections) (history : History) : EditorState :=
+def with_revision (st : EditorState) (rope : Rope) (sel : Selections) (history : History)
+    : EditorState :=
     match EditorState.active_doc st {
         Option.some doc =>
-            EditorState.with_active_doc st (doc_with_revision doc rope sel history),
+            // TWO HALVES: the document takes the rope and the history, and the
+            // STATE takes the caret -- which is the split this phase made. Undo
+            // restores both, because a revision records the selections and the
+            // rope together.
+            let redone : EditorState :=
+                EditorState.with_active_doc st (doc_with_revision doc rope history) in
+            EditorState.with_selections redone sel,
         Option.none => st
     }
 
-def doc_with_revision (doc : Document) (rope : Rope) (sel : Selections) (history : History) : Document :=
-    { doc with rope := rope, selections := sel, history := history }
+def doc_with_revision (doc : Document) (rope : Rope) (history : History) : Document :=
+    { doc with rope := rope, history := history }
 
 /// Apply a transaction to the active document and fold the result back
 /// into the state. A rejection reports itself in the status line and
@@ -554,10 +560,18 @@ def doc_with_revision (doc : Document) (rope : Rope) (sel : Selections) (history
 def apply_changes (st : EditorState) (chs : List Change) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            match Transaction.apply doc chs {
+            // THE TRANSACTION ANSWERS A PAIR: the document it grew and the
+            // selections mapped through every change. They land in the two
+            // places they belong -- the buffer list and the state's caret --
+            // which is why this is two stores and not one.
+            match Transaction.apply doc (EditorState.selections_of st) chs {
                 Result.ok grown =>
-                    let after : EditorState := EditorState.with_active_doc st grown in
-                    Pair.pair after (did_change_cmd after),
+                    match grown {
+                        Pair.pair next sel =>
+                            let moved : EditorState := EditorState.with_active_doc st next in
+                            let after : EditorState := EditorState.with_selections moved sel in
+                            Pair.pair after (did_change_cmd after)
+                    },
                 Result.err why => Pair.pair (EditorState.with_status st (rejection_word why)) Cmd.none
             },
         Option.none => Pair.pair st Cmd.none
@@ -640,12 +654,11 @@ def rejection_word (r : Rejection) : String :=
 
 /// The primary head, or 0 when there is none.
 def primary_head (st : EditorState) : I64 :=
-    match EditorState.active_doc st {
-        Option.some doc =>
-            match Selections.primary_sel (doc_selections doc) {
-                Option.some s => s.head,
-                Option.none => 0
-            },
+    // NO `active_doc` MATCH: the caret is the state's own, so a state with a
+    // short buffer list still has a head -- and `selections_of` already answers a
+    // cursor at 0 for a list that has not caught up.
+    match Selections.primary_sel (doc_selections st) {
+        Option.some s => s.head,
         Option.none => 0
     }
 
@@ -821,7 +834,7 @@ def cmd_extend_line (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.some doc =>
             let shared_doc : Shared Document := Shared.of doc in
             let rope : Rope := doc_rope (Shared.get shared_doc) in
-            let sel : Selections := doc_selections (Shared.get shared_doc) in
+            let sel : Selections := doc_selections st in
             let head : I64 := primary_head st in
             Pair.pair (with_selections st (extend_line_sel rope sel head)) Cmd.none,
         Option.none => Pair.pair st Cmd.none
@@ -878,7 +891,7 @@ def cmd_select_regex (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def cmd_collapse_selection (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            Pair.pair (with_selections st (Selections.collapse (doc_selections doc))) Cmd.none,
+            Pair.pair (with_selections st (Selections.collapse (doc_selections st))) Cmd.none,
         Option.none => Pair.pair st Cmd.none
     }
 
@@ -886,7 +899,7 @@ def cmd_collapse_selection (st : EditorState) : Pair EditorState (Cmd EditorMsg)
 def cmd_keep_primary_selection (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            match Selections.primary_sel (doc_selections doc) {
+            match Selections.primary_sel (doc_selections st) {
                 Option.some one =>
                     let kept : Selections :=
                         { ranges := List.cons one List.empty, primary := 0 } in
@@ -905,7 +918,7 @@ def cmd_keep_primary_selection (st : EditorState) : Pair EditorState (Cmd Editor
 def cmd_delete (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            let chs : List Change := changes_of_selections (doc_selections doc) in
+            let chs : List Change := changes_of_selections (doc_selections st) in
             apply_changes st chs,
         Option.none => Pair.pair st Cmd.none
     }
@@ -943,7 +956,7 @@ def cmd_yank (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
             let shared_doc : Shared Document := Shared.of doc in
             let rope : Rope := doc_rope (Shared.get shared_doc) in
             let texts : List String :=
-                texts_of_selections rope (doc_selections (Shared.get shared_doc)) in
+                texts_of_selections rope (doc_selections st) in
             let regs : List String := List.append texts (EditorState.registers_of st) in
             Pair.pair (EditorState.with_registers st regs) Cmd.none,
         Option.none => Pair.pair st Cmd.none
@@ -1206,8 +1219,8 @@ def search_next_from (st : EditorState) (query : String) (forward : Bool) : Edit
 def search_origin (st : EditorState) (forward : Bool) : I64 :=
     match EditorState.active_doc st {
         Option.none => 0,
-        Option.some doc =>
-            match Selections.primary_sel (doc_selections doc) {
+        Option.some _ =>
+            match Selections.primary_sel (doc_selections st) {
                 Option.none => 0,
                 Option.some one =>
                     if forward then Selection.stop one else Selection.start one
@@ -1239,10 +1252,11 @@ def search_at (st : EditorState) (query : String) (origin : I64) (forward : Bool
                     // `I64` is `Copy`, so a named local is the duplicate the
                     // rule wants -- the share is the value, not the binder.
                     let hit : I64 := at in
+                    // THE CARET IS THE STATE'S (Phase 8), so a search hit moves
+                    // it there rather than onto the document it was found in.
                     let selected : EditorState :=
-                        EditorState.with_active_doc st
-                            (Document.with_selections (Shared.get shared)
-                                (Search.selection_at hit (String.length query))) in
+                        EditorState.with_selections st
+                            (Search.selection_at hit (String.length query)) in
                     EditorState.with_status selected
                         ("/" ++ query ++ " at line " ++ I64.to_string (Search.line_number_of rope hit))
             }
@@ -2696,8 +2710,8 @@ def lsp_target (st : EditorState) : Option (Pair String I64) :=
 def lsp_caret (st : EditorState) : I64 :=
     match EditorState.active_doc st {
         Option.none => 0,
-        Option.some doc =>
-            match Selections.primary_sel (doc_selections doc) {
+        Option.some _ =>
+            match Selections.primary_sel (doc_selections st) {
                 Option.some s => s.head,
                 Option.none => 0
             }

@@ -1,9 +1,8 @@
 // Ply's transactions: how a `List Change` becomes a new document.
 //
 // A TRANSACTION IS THE ONE EDITING FUNNEL (the plan's §1 note): every
-// editing surface -- keystrokes, the TUI's commands, LSP edits, an agent's
-// MCP `buffer_apply` -- goes through this module, so the invariant holds
-// wherever an edit came from:
+// editing surface -- keystrokes, the TUI's commands, LSP edits -- goes
+// through this module, so the invariant holds wherever an edit came from:
 //
 //   * changes are validated BEFORE anything moves: sorted by `start`,
 //     non-overlapping, inside the text, and every offset lands on a UTF-8
@@ -29,9 +28,8 @@ use lib::model {Document}
 use lib::history {History.commit}
 use lib::instances {}
 
-/// Why a transaction was rejected -- a value, not a string, so the TUI can
-/// word it and the MCP server can encode it without parsing its own
-/// messages.
+/// Why a transaction was rejected -- a value, not a string, so a caller can
+/// word it without parsing its own messages.
 pub type Rejection {
     /// `start` outside `[0, bytes]`.
     out_of_bounds (start : I64),
@@ -45,15 +43,22 @@ pub type Rejection {
     splits_char (off : I64)
 }
 
-/// Apply a whole transaction. `Result Rejection Document`: the document
-/// out is a NEW value (rope, selections, history, version all moved), and
-/// the document in is untouched by a rejection -- the caller's `Result.err`
-/// handling is the whole story, there is no cleanup to do.
+/// Apply a whole transaction. The document out is a NEW value (rope,
+/// history, version all moved), the SELECTIONS out are the input's mapped
+/// through every change, and neither is touched by a rejection -- the
+/// caller's `Result.err` handling is the whole story, there is no cleanup.
+///
+/// SELECTIONS ARE AN ARGUMENT AND A RESULT, NOT A FIELD. They belong to a VIEW
+/// (a pane), and a document is shared by every view that shows it -- two panes
+/// on one buffer have two carets. When this function read them off the document
+/// it could only ever map whichever caret happened to be stored, which is why
+/// `Phase 8` had to move them out before splits could work.
 ///
 /// Validating FIRST and applying after is what makes "untouched on
 /// rejection" free: a half-applied edit list would need an undo to roll
 /// back, and the check costs one pass that the apply pass needs anyway.
-pub def Transaction.apply (doc : Document) (changes : List Change) : Result Rejection Document :=
+pub def Transaction.apply (doc : Document) (selections : Selections) (changes : List Change)
+    : Result Rejection (Pair Document Selections) :=
     // Both reads -- the rope the validate pass checks and the document the
     // apply pass consumes -- share one handle; the document is an immutable
     // record over persistent structures, so a borrow is the honest share.
@@ -65,7 +70,8 @@ pub def Transaction.apply (doc : Document) (changes : List Change) : Result Reje
             match Transaction.validate rope (Shared.get shared_changes) {
                 Result.err why => Result.err why,
                 Result.ok _ =>
-                    Result.ok (Transaction.apply_validated view (Shared.get shared_changes))
+                    Result.ok
+                        (Transaction.apply_validated view selections (Shared.get shared_changes))
             }
     }
 
@@ -111,15 +117,17 @@ def Transaction.bounded (rope : Rope) (ch : Change) : Bool :=
 /// The apply pass, for a list `validate` accepted. Applies right-to-left
 /// (highest offsets first), maps every selection through the whole list,
 /// commits exactly one revision, bumps the version exactly once.
-def Transaction.apply_validated (doc : Document) (changes : List Change) : Document :=
+def Transaction.apply_validated (doc : Document) (selections : Selections)
+    (changes : List Change) : Pair Document Selections :=
     match doc {
-        { path, rope, selections, history, language, version, .. } =>
+        { path, rope, history, language, version, .. } =>
             Transaction.apply_fields path rope selections history language version changes
     }
 
 /// The apply, with every field bound once by the caller's pattern.
 def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : Selections)
-    (history : History) (language : String) (version : I64) (changes : List Change) : Document :=
+    (history : History) (language : String) (version : I64) (changes : List Change)
+    : Pair Document Selections :=
     // Three reads of the change list (rope, selections, history) share one
     // handle -- the same reasoning as `Transaction.apply`'s doc share.
     let shared_changes : Shared (List Change) := Shared.of changes in
@@ -131,8 +139,14 @@ def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : 
 
 /// The commit step, split out so `new_selections` is bound once by the
 /// caller's `let` and read once here.
+///
+/// THE REVISION STILL RECORDS THE SELECTIONS, even though the document no
+/// longer holds them: that is the UNDO record, and a pane restoring a caret on
+/// `u` reads it from there. `History` is the one place selections outlive a
+/// keystroke.
 def Transaction.apply_commit (path : Option String) (language : String) (version : I64)
-    (rope : Rope) (selections : Selections) (history : History) (changes : List Change) : Document :=
+    (rope : Rope) (selections : Selections) (history : History) (changes : List Change)
+    : Pair Document Selections :=
     let shared_sel : Shared Selections := Shared.of selections in
     match History.commit history rope (Shared.get shared_sel) changes 0 {
         // The new document OWNS the selections; `Shared.get shared_sel`
@@ -144,13 +158,14 @@ def Transaction.apply_commit (path : Option String) (language : String) (version
             // underline at an offset that no longer means what the server
             // said. Nothing republishes until the next `didChange`'s answer
             // arrives, which is exactly the window this empties for.
-            { path := path,
-                rope := rope,
-                selections := selections,
-                history := grown,
-                language := language,
-                version := version + 1,
-                diagnostics := List.empty }
+            Pair.pair
+                { path := path,
+                    rope := rope,
+                    history := grown,
+                    language := language,
+                    version := version + 1,
+                    diagnostics := List.empty }
+                selections
     }
 
 /// Apply every change to the rope, highest-offset change first.

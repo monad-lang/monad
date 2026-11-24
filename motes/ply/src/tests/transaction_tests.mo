@@ -2,10 +2,8 @@
 //
 // THE VERSION PIN: `Document.version` bumps EXACTLY once per applied
 // transaction and NOT AT ALL on a rejected one -- the number LSP
-// `didChange` (Phase 6) and MCP `buffer_apply` (Phase 7) both check, so a
-// double bump or a rejection that moved the document would surface there
-// as a stale-version bug, the exact class this plan's Decision 6 exists
-// to prevent. Rejection cases assert the document is UNTOUCHED (text and
+// `didChange` (Phase 6) compares, so a double bump or a rejection that moved
+// the document would surface there as a stale-version bug. Rejection cases assert the document is UNTOUCHED (text and
 // version both), because "rejected" must mean "nothing happened", not
 /// "mostly nothing happened".
 //
@@ -13,7 +11,7 @@
 // inline, per the recorded `#[test]` + struct-field codegen hazard.
 
 use init::shared {Shared}
-use lib::types {Rope, Change}
+use lib::types {Rope, Change, Selections}
 use lib::rope {Rope.to_string}
 use lib::selection {Selections.primary_sel, Selections.cursor}
 use lib::model {Document, Document.of_text}
@@ -28,8 +26,14 @@ def tx_text (d : Document) : String := Rope.to_string d.rope
 
 def tx_version (d : Document) : I64 := d.version
 
-def tx_cursor (d : Document) : I64 :=
-    match Selections.primary_sel d.selections {
+/// The caret a transaction came back with.
+///
+/// IT USED TO READ `d.selections`. Phase 8 moved the caret onto the editor state
+/// (a document is shared by every view of it), so the transaction now TAKES the
+/// selections and HANDS THEM BACK mapped -- `tx_cursor` reads the answer's second
+/// half rather than a document field.
+def tx_cursor (sel : Selections) : I64 :=
+    match Selections.primary_sel sel {
         Option.some s => s.head,
         Option.none => 0 - 1
     }
@@ -39,10 +43,27 @@ def tx_chg (a : I64) (b : I64) (t : String) : Change := { start := a, stop := b,
 
 /// The applied document, or a marker naming the rejection -- so a failing
 /// assertion reports WHICH rejection, not just false.
+///
+/// THE CARET GOES IN AT 0 and comes back unused: these cases are about the TEXT
+/// a transaction produces, and the caret's own mapping has its own tests below.
 def tx_applied (d : Document) (chs : List Change) : String :=
-    match Transaction.apply d chs {
-        Result.ok grown => "ok:" ++ Rope.to_string grown.rope,
+    match Transaction.apply d (Selections.cursor 0) chs {
+        Result.ok grown =>
+            match grown {
+                Pair.pair next _ => "ok:" ++ Rope.to_string next.rope
+            },
         Result.err why => "rejected:" ++ tx_rejection why
+    }
+
+/// The caret a transaction left, given the one it started from -- the mapping
+/// half of the funnel, which the document can no longer carry.
+def tx_cursor_after (d : Document) (start : Selections) (chs : List Change) : I64 :=
+    match Transaction.apply d start chs {
+        Result.ok grown =>
+            match grown {
+                Pair.pair _ sel => tx_cursor sel
+            },
+        Result.err _ => 0 - 2
     }
 
 /// The rejection as a word, so the assertion output names the case.
@@ -83,8 +104,11 @@ def test_apply_multi : Bool :=
 /// expect every applied transaction to move the number.
 #[test]
 def test_apply_empty_list : Bool :=
-    match Transaction.apply (Document.of_text "abc") List.empty {
-        Result.ok d => tx_noop_check d,
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) List.empty {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ => tx_noop_check d
+            },
         Result.err _ => false
     }
 
@@ -102,8 +126,11 @@ def tx_noop_version (d : Document) : Bool := I64.beq (tx_version d) 1
 /// One transaction: version 0 -> 1. Not 2, not 0 -- the single bump.
 #[test]
 def test_version_bumps_once : Bool :=
-    match Transaction.apply (Document.of_text "abc") [tx_chg 0 0 "x"] {
-        Result.ok d => I64.beq (tx_version d) 1,
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) [tx_chg 0 0 "x"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ => I64.beq (tx_version d) 1
+            },
         Result.err _ => false
     }
 
@@ -111,11 +138,17 @@ def test_version_bumps_once : Bool :=
 /// chained from the first.
 #[test]
 def test_version_bumps_per_transaction : Bool :=
-    match Transaction.apply (Document.of_text "a") [tx_chg 1 1 "b"] {
-        Result.ok d1 =>
-            match Transaction.apply d1 [tx_chg 2 2 "c"] {
-                Result.ok d2 => I64.beq (tx_version d2) 2,
-                Result.err _ => false
+    match Transaction.apply (Document.of_text "a") (Selections.cursor 0) [tx_chg 1 1 "b"] {
+        Result.ok grown1 =>
+            match grown1 {
+                Pair.pair d1 sel1 =>
+                    match Transaction.apply d1 sel1 [tx_chg 2 2 "c"] {
+                        Result.ok grown2 =>
+                            match grown2 {
+                                Pair.pair d2 _ => I64.beq (tx_version d2) 2
+                            },
+                        Result.err _ => false
+                    }
             },
         Result.err _ => false
     }
@@ -128,9 +161,11 @@ def test_version_bumps_per_transaction : Bool :=
 #[test]
 def test_cursor_shifts : Bool :=
     let base : Document := Document.of_text "abc" in
-    let doc : Document := { base with selections := Selections.cursor 3 } in
-    match Transaction.apply doc [tx_chg 1 1 "XY"] {
-        Result.ok d => I64.beq (tx_cursor d) 5,
+    match Transaction.apply base (Selections.cursor 3) [tx_chg 1 1 "XY"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair _ sel => I64.beq (tx_cursor sel) 5
+            },
         Result.err _ => false
     }
 
@@ -138,9 +173,11 @@ def test_cursor_shifts : Bool :=
 #[test]
 def test_cursor_before_stays : Bool :=
     let base : Document := Document.of_text "abc" in
-    let doc : Document := { base with selections := Selections.cursor 0 } in
-    match Transaction.apply doc [tx_chg 1 1 "XY"] {
-        Result.ok d => I64.beq (tx_cursor d) 0,
+    match Transaction.apply base (Selections.cursor 0) [tx_chg 1 1 "XY"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair _ sel => I64.beq (tx_cursor sel) 0
+            },
         Result.err _ => false
     }
 
@@ -150,9 +187,11 @@ def test_cursor_before_stays : Bool :=
 #[test]
 def test_cursor_collapses_in_delete : Bool :=
     let base : Document := Document.of_text "abcdefgh" in
-    let doc : Document := { base with selections := Selections.cursor 4 } in
-    match Transaction.apply doc [tx_chg 2 5 ""] {
-        Result.ok d => I64.beq (tx_cursor d) 2,
+    match Transaction.apply base (Selections.cursor 4) [tx_chg 2 5 ""] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair _ sel => I64.beq (tx_cursor sel) 2
+            },
         Result.err _ => false
     }
 
@@ -162,7 +201,7 @@ def test_cursor_collapses_in_delete : Bool :=
 /// AND its version -- "nothing happened".
 #[test]
 def test_reject_out_of_bounds : Bool :=
-    match Transaction.apply (Document.of_text "abc") [tx_chg 9 12 "x"] {
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) [tx_chg 9 12 "x"] {
         Result.err _ => tx_untouched,
         Result.ok _ => false
     }
@@ -174,7 +213,7 @@ def tx_untouched : Bool := String.beq (tx_text (Document.of_text "abc")) "abc"
 #[test]
 def test_reject_negative : Bool :=
     let doc : Document := Document.of_text "abc" in
-    match Transaction.apply doc [tx_chg (0 - 1) 1 "x"] {
+    match Transaction.apply doc (Selections.cursor 0) [tx_chg (0 - 1) 1 "x"] {
         Result.err _ => true,
         Result.ok _ => false
     }
@@ -182,7 +221,7 @@ def test_reject_negative : Bool :=
 /// An inverted change (`stop < start`) is rejected by the bounds check.
 #[test]
 def test_reject_inverted : Bool :=
-    match Transaction.apply (Document.of_text "abc") [tx_chg 2 1 "x"] {
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) [tx_chg 2 1 "x"] {
         Result.err _ => true,
         Result.ok _ => false
     }
@@ -191,7 +230,7 @@ def test_reject_inverted : Bool :=
 #[test]
 def test_reject_unsorted : Bool :=
     let chs : List Change := [tx_chg 4 6 "x", tx_chg 1 2 "y"] in
-    match Transaction.apply (Document.of_text "0123456789") chs {
+    match Transaction.apply (Document.of_text "0123456789") (Selections.cursor 0) chs {
         Result.err _ => true,
         Result.ok _ => false
     }
@@ -200,7 +239,7 @@ def test_reject_unsorted : Bool :=
 #[test]
 def test_reject_overlap : Bool :=
     let chs : List Change := [tx_chg 2 6 "x", tx_chg 5 8 "y"] in
-    match Transaction.apply (Document.of_text "0123456789") chs {
+    match Transaction.apply (Document.of_text "0123456789") (Selections.cursor 0) chs {
         Result.err _ => true,
         Result.ok _ => false
     }
@@ -211,8 +250,11 @@ def test_reject_overlap : Bool :=
 #[test]
 def test_adjacent_is_legal : Bool :=
     let chs : List Change := [tx_chg 2 6 "x", tx_chg 6 8 "y"] in
-    match Transaction.apply (Document.of_text "0123456789") chs {
-        Result.ok d => String.beq (tx_text d) "01xy89",
+    match Transaction.apply (Document.of_text "0123456789") (Selections.cursor 0) chs {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ => String.beq (tx_text d) "01xy89"
+            },
         Result.err _ => false
     }
 
@@ -221,7 +263,7 @@ def test_adjacent_is_legal : Bool :=
 /// "café": the `é` is bytes [3,5), so offset 4 is a continuation byte.
 #[test]
 def test_reject_splits_char : Bool :=
-    match Transaction.apply (Document.of_text "café") [tx_chg 4 4 "x"] {
+    match Transaction.apply (Document.of_text "café") (Selections.cursor 0) [tx_chg 4 4 "x"] {
         Result.err _ => tx_untouched_cafe,
         Result.ok _ => false
     }
@@ -233,8 +275,11 @@ def tx_untouched_cafe : Bool := String.beq (tx_text (Document.of_text "café")) 
 /// after `é`, an ordinary ASCII boundary.
 #[test]
 def test_accepts_char_boundary : Bool :=
-    match Transaction.apply (Document.of_text "café") [tx_chg 5 5 "!"] {
-        Result.ok d => String.beq (tx_text d) "café!",
+    match Transaction.apply (Document.of_text "café") (Selections.cursor 0) [tx_chg 5 5 "!"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ => String.beq (tx_text d) "café!"
+            },
         Result.err _ => false
     }
 
@@ -243,7 +288,7 @@ def test_accepts_char_boundary : Bool :=
 #[test]
 def test_reject_is_whole_list : Bool :=
     let chs : List Change := [tx_chg 0 0 "good", tx_chg 99 99 "bad"] in
-    match Transaction.apply (Document.of_text "abc") chs {
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) chs {
         Result.err _ => true,
         Result.ok _ => false
     }
@@ -271,10 +316,13 @@ def test_validate_empty_list : Bool :=
 #[test]
 def test_apply_on_chunked : Bool :=
     let doc : Document := Document.of_text (tx_repeat "ab" 800) in
-    match Transaction.apply doc [tx_chg 900 1100 "XY"] {
-        Result.ok d =>
-            let want : String := tx_flat_replace (tx_repeat "ab" 800) 900 1100 "XY" in
-            String.beq (tx_text d) want,
+    match Transaction.apply doc (Selections.cursor 0) [tx_chg 900 1100 "XY"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ =>
+                    let want : String := tx_flat_replace (tx_repeat "ab" 800) 900 1100 "XY" in
+                    String.beq (tx_text d) want
+            },
         Result.err _ => false
     }
 
@@ -283,13 +331,16 @@ def test_apply_on_chunked : Bool :=
 /// works on `d.history` exactly as it does on a bare history.
 #[test]
 def test_undo_through_the_funnel : Bool :=
-    match Transaction.apply (Document.of_text "abc") [tx_chg 3 3 "def"] {
-        Result.ok d =>
-            match History.undo d.history {
-                Option.some back =>
-                    let rope : Rope := History.current_rope back in
-                    String.beq (Rope.to_string rope) "abc",
-                Option.none => false
+    match Transaction.apply (Document.of_text "abc") (Selections.cursor 0) [tx_chg 3 3 "def"] {
+        Result.ok grown =>
+            match grown {
+                Pair.pair d _ =>
+                    match History.undo d.history {
+                        Option.some back =>
+                            let rope : Rope := History.current_rope back in
+                            String.beq (Rope.to_string rope) "abc",
+                        Option.none => false
+                    }
             },
         Result.err _ => false
     }

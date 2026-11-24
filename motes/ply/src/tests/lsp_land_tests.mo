@@ -29,15 +29,10 @@ def ldjump (path : String) (line : I64) (char : I64) : LspJump :=
 
 /// The editor's primary caret offset.
 def ld_caret (st : EditorState) : I64 :=
-    match EditorState.active_doc st {
-        Option.none => 0 - 1,
-        Option.some doc =>
-            match doc { { selections, .. } =>
-                match Selections.primary_sel selections {
-                    Option.some s => s.head,
-                    Option.none => 0 - 1
-                }
-            }
+    // THE CARET IS THE STATE'S (Phase 8), so no document is involved.
+    match Selections.primary_sel (EditorState.selections_of st) {
+        Option.some s => s.head,
+        Option.none => 0 - 1
     }
 
 /// A state with ONE buffer over `text`, no path.

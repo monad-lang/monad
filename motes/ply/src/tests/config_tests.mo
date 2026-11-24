@@ -358,10 +358,7 @@ def test_config_rebinds_a_chord : Bool :=
 /// The primary selection's head as `n..n`, or `<none>` -- the one read a
 /// chord's effect needs (a collapsed cursor after `gg`/`ge`).
 def cf_span_of (st : EditorState) : String :=
-    match EditorState.active_doc st {
-        Option.none => "<none>",
-        Option.some doc => cf_head_of (cf_doc_sel doc)
-    }
+    cf_head_of (cf_doc_sel st)
 
 /// The primary selection's head, rendered.
 def cf_head_of (sel : Selections) : String :=
@@ -376,8 +373,9 @@ def cf_sel_span (s : Shared Selection) : String :=
         ++ ".." ++ I64.to_string (Selection.stop (Shared.get s))
 
 /// The document's selections.
-def cf_doc_sel (doc : Document) : Selections :=
-    match doc { { selections, .. } => selections }
+/// THE CARET IS THE STATE'S now (Phase 8): see `commands_tests`' twin.
+def cf_doc_sel (st : EditorState) : Selections :=
+    EditorState.selections_of st
 
 /// A config with a problem still binds its good rows: an unreadable ROW does
 /// not void the file. Fixture: one good row (`x`) and one bad key.

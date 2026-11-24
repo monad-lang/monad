@@ -25,9 +25,10 @@
 // constructor-shadowing risk).
 
 use lib::model {Document, Document.of_text, Document.with_language,
-    Document.with_selections, Document.diagnostics_of,
+    Document.diagnostics_of,
     EditorState, EditorMsg,
     EditorState.init, EditorState.active_doc, EditorState.with_status,
+    EditorState.with_selections,
     EditorState.with_scroll, EditorState.with_mode,
     EditorState.with_picker_files, EditorState.rows_of, EditorState.cols_of}
 use lib::selection {Selections.span, Selections.cursor}
@@ -96,11 +97,11 @@ def vw_text_state (text : String) : EditorState := vw_lang_state text "text"
 /// snap rules, where a motion's own span would not land on the exact
 /// bytes under test.
 def vw_sel_state (text : String) (lo : I64) (hi : I64) : EditorState :=
-    let doc : Document :=
-        Document.with_selections
-            (Document.with_language (Document.of_text text) "monad")
-            (Selections.span lo hi) in
-    EditorState.init doc 10 40
+    // THE CARET IS SET ON THE STATE (Phase 8 moved it off the document), so the
+    // fixture builds a document and then a state with a span -- which is what a
+    // real caller does too.
+    let doc : Document := Document.with_language (Document.of_text text) "monad" in
+    EditorState.with_selections (EditorState.init doc 10 40) (Selections.span lo hi)
 
 /// The state's active document, or a clean one for the no-doc case.
 def vw_doc (st : EditorState) : Document :=
@@ -809,9 +810,8 @@ def vw_state_at_end (text : String) : EditorState :=
     let base : Shared Document :=
         Shared.of (Document.with_language (Document.of_text text) "monad") in
     let rope : Rope := ply_rope_of (Shared.get base) in
-    let doc : Document :=
-        Document.with_selections (Shared.get base) (Selections.cursor (Rope.bytes rope)) in
-    EditorState.init doc 10 40
+    let st : EditorState := EditorState.init (Shared.get base) 10 40 in
+    EditorState.with_selections st (Selections.cursor (Rope.bytes rope))
 
 /// The document's rope, read once (the accessor `view.mo` also has, private
 /// there -- a test needs its own).
@@ -919,12 +919,17 @@ def vw_row0_is_cd (rows : List RowView) : Bool :=
 /// the first segment is the keyword's palette reversed.
 #[test]
 def test_row_segments_pipeline : Bool :=
-    let doc : Document := vw_doc (vw_state "let x = 1") in
+    // THE CARET IS AN ARGUMENT NOW (Phase 8): a document no longer carries one,
+    // so the pipeline is handed the state's selections -- here a cursor at 0,
+    // which is what `vw_state` leaves.
+    let st : EditorState := vw_state "let x = 1" in
+    let doc : Document := vw_doc st in
     let shared : Shared Document := Shared.of doc in
     match View.rows (Shared.get shared) 0 9 {
         List.cons one _ =>
             let segs : Shared (List TextSegment) :=
-                Shared.of (View.row_segments (Shared.get shared) one) in
+                Shared.of
+                    (View.row_segments (Shared.get shared) (EditorState.selections_of st) one) in
             String.beq (vw_seg_join (Shared.get segs)) "let x = 1"
                 && vw_first_seg_is_caret_keyword (Shared.get segs),
         List.empty => false
@@ -1236,10 +1241,10 @@ def test_diagnostic_and_caret_compose : Bool :=
 #[test]
 def test_diagnostic_and_selection_compose : Bool :=
     let doc : Document :=
-        Document.with_diagnostics
-            (Document.with_selections (vw_diag_doc "let x = 1") (Selections.span 0 9))
+        Document.with_diagnostics (vw_diag_doc "let x = 1")
             (List.cons (vw_diagnostic 1 4 8 1 "boom") List.empty) in
-    let st : EditorState := EditorState.init doc 10 40 in
+    let st : EditorState :=
+        EditorState.with_selections (EditorState.init doc 10 40) (Selections.span 0 9) in
     let sh : Shared Screen := vw_screen st in
     // Byte 4 is "x", painted at column 9; it is inside both the selection and
     // the diagnostic.

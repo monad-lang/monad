@@ -24,8 +24,17 @@ use lib::keymap {Binding, Keymap.default_bindings}
 use tui::types {Key, Event}
 use tui::tui {Cmd}
 
-/// One open buffer: its text as a rope, the selections a view has on it,
-/// the undo tree, and the version a transaction bumps.
+/// One open buffer: its text as a rope, its undo tree, and the version a
+/// transaction bumps.
+///
+/// IT DOES NOT HOLD SELECTIONS. A selection belongs to a VIEW: one buffer can be
+/// shown by several panes at once, each with its own caret, so a caret stored on
+/// the buffer would be shared by every one of them. Selections live on
+/// `EditorState` instead -- one per open buffer, carried across a buffer switch
+/// -- which is Phase 8's Step A, the thing `:vsp` needed before it could exist.
+///
+/// `History` still records a selection per revision: that is the UNDO record,
+/// where a caret legitimately outlives the keystroke that changed it.
 pub struct Document {
     /// The file it came from, or `none` for a scratch buffer. A path is
     /// data, not an open handle (Phase 4 reads and writes through `IO`,
@@ -34,8 +43,6 @@ pub struct Document {
     /// The whole text. Persistent: every revision points at a rope it
     /// shares with the revisions around it.
     rope : Rope,
-    /// Every selection in this view, plus the primary one.
-    selections : Selections,
     /// The undo tree. `History.current` names the revision `rope` IS --
     /// a document is a history position plus its text.
     history : History,
@@ -102,7 +109,6 @@ pub def Document.of_text (text : String) : Document :=
         Pair.pair seeded _ =>
             { path := Option.none,
                 rope := rope,
-                selections := Selections.cursor 0,
                 history := History.mark_saved seeded,
                 language := "text",
                 version := 0,
@@ -382,6 +388,17 @@ pub struct EditorState {
     bindings : List Binding,
     /// The one-line status message (what `:` commands print to).
     status : String,
+    /// One `Selections` per open buffer, PARALLEL TO `docs`: the caret each
+    /// view left in that buffer. `select_at` reads the focused entry.
+    ///
+    /// VIEW STATE, NOT BUFFER STATE. A caret stored on the `Document` would be
+    /// shared by every view of that buffer, and Phase 8's splits show one buffer
+    /// in two panes with a caret each. Keeping the list here is what lets a
+    /// buffer be shown twice without the two carets meeting.
+    ///
+    /// PER BUFFER RATHER THAN ONE FOCUSED VALUE: switching buffers and back must
+    /// return to the caret you left, which a single field silently loses.
+    selections : List Selections,
     /// The first visible row (the view scrolls it).
     scroll : I64,
     /// The first visible COLUMN of the text area -- horizontal scroll. The
@@ -458,12 +475,14 @@ pub struct EditorState {
 /// normal mode, a bare cursor, the default bindings.
 pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorState :=
     let docs : List Document := List.cons doc List.empty in
+    let sels : List Selections := List.cons (Selections.cursor 0) List.empty in
     { docs := docs,
         active := 0,
         mode := Mode.normal,
         pending := List.empty,
         bindings := Keymap.default_bindings,
         status := "",
+        selections := sels,
         scroll := 0,
         hscroll := 0,
         rows := rows,
@@ -547,6 +566,11 @@ def ply_doc_count_go (docs : List Document) : I64 :=
 pub def EditorState.with_active (st : EditorState) (i : I64) : EditorState :=
     let count : I64 := EditorState.doc_count st in
     let bounded : I64 := if i < 0 then 0 else if Bool.not (i < count) then count - 1 else i in
+    // THE CARET NEEDS NO CARRYING: it is stored per buffer (`selections`), so
+    // focusing another buffer focuses that buffer's own entry. That is the whole
+    // reason the list is parallel to `docs` rather than one focused value -- this
+    // def stays a bound and a store, and switching back returns to the caret you
+    // left with no bookkeeping at all.
     { st with active := bounded }
 
 /// The index of the buffer whose path is `path`, or `none` when no open
@@ -571,9 +595,18 @@ def ply_index_of_path (docs : List Document) (path : String) (i : I64) : Option 
 /// focused -- the caller decides, because `:e` focuses and a future split
 /// view would not.
 pub def EditorState.with_doc_added (st : EditorState) (doc : Document) : EditorState :=
+    // THE NEW BUFFER GETS ITS OWN CARET, appended so the two lists stay
+    // parallel: a state with more buffers than carets would read a cursor at 0
+    // for the new one, which is the right default but loses the invariant the
+    // pair is supposed to have.
     let shared : Shared EditorState := Shared.of st in
-    ply_state_with_docs (Shared.get shared)
-        (List.append (EditorState.docs_of (Shared.get shared)) (List.cons doc List.empty))
+    let grown : EditorState :=
+        ply_state_with_docs (Shared.get shared)
+            (List.append (EditorState.docs_of (Shared.get shared))
+                (List.cons doc List.empty)) in
+    ply_with_selections grown
+        (List.append (EditorState.selections_all_of (Shared.get shared))
+            (List.cons (Selections.cursor 0) List.empty))
 
 /// The state with its whole buffer list replaced -- the one swap, for a
 /// consumer that builds the list itself (a session restore).
@@ -740,13 +773,65 @@ pub def EditorState.registers_of (st : EditorState) : List String :=
 pub def EditorState.with_registers (st : EditorState) (regs : List String) : EditorState :=
     { st with registers := regs }
 
-/// The document with its selections replaced -- the builder a view-side
-/// caller (a test's hand-set selection, a future mouse drag) wants, and
-/// the one `commands.mo`'s private `doc_with_selections` duplicated. An
-/// edit still goes through `transaction.mo`'s apply (which commits a
+/// The state with the FOCUSED view's selections replaced -- the one way a caret
+/// moves. An edit still goes through `transaction.mo`'s apply (which commits a
 /// revision); this is the selection-only swap, so no history moves.
-pub def Document.with_selections (doc : Document) (sel : Selections) : Document :=
-    { doc with selections := sel }
+///
+/// IT REPLACES THE ACTIVE ENTRY of the per-buffer list, so the caret belongs to
+/// the buffer it was moved in and the other open buffers keep theirs.
+pub def EditorState.with_selections (st : EditorState) (sel : Selections) : EditorState :=
+    let shared : Shared EditorState := Shared.of st in
+    let sels : List Selections := EditorState.selections_all_of (Shared.get shared) in
+    let active : I64 := EditorState.active_of (Shared.get shared) in
+    ply_with_selections (Shared.get shared) (ply_replace_at sels active sel)
+
+/// The update-base bind: the record update's base is a local here, not a call
+/// expression (the same rule `ply_state_with_docs` follows).
+def ply_with_selections (st : EditorState) (sels : List Selections) : EditorState :=
+    { st with selections := sels }
+
+/// The FOCUSED view's selections: what `view.mo` merges onto rows and what every
+/// motion moves.
+pub def EditorState.selections_of (st : EditorState) : Selections :=
+    let shared : Shared EditorState := Shared.of st in
+    ply_sel_at (EditorState.selections_all_of (Shared.get shared))
+        (EditorState.active_of (Shared.get shared))
+
+/// The whole per-buffer list. Needed by the two places that carry carets across
+/// a buffer-list change: `with_active` and `with_doc_added`.
+pub def EditorState.selections_all_of (st : EditorState) : List Selections :=
+    match st { { selections, .. } => selections }
+
+/// The `i`th entry, or a cursor at 0 for a state whose list is shorter than its
+/// buffers (a hand-made test state, or one built before a buffer was added).
+pub def ply_sel_at (sels : List Selections) (i : I64) : Selections :=
+    match ply_nth_sel sels i {
+        Option.some s => s,
+        Option.none => Selections.cursor 0
+    }
+
+#[terminating]
+def ply_nth_sel (sels : List Selections) (i : I64) : Option Selections :=
+    match sels {
+        List.empty => Option.none,
+        List.cons one rest => if i < 1 then Option.some one else ply_nth_sel rest (i - 1)
+    }
+
+/// `sels` with entry `i` replaced. A SHORT LIST IS EXTENDED rather than refused:
+/// a state whose list predates a buffer must still accept a caret for it.
+#[terminating]
+def ply_replace_at (sels : List Selections) (i : I64) (sel : Selections)
+    : List Selections :=
+    match sels {
+        List.empty =>
+            if i < 1
+            then List.cons sel List.empty
+            else List.cons (Selections.cursor 0) (ply_replace_at List.empty (i - 1) sel),
+        List.cons one rest =>
+            if i < 1
+            then List.cons sel rest
+            else List.cons one (ply_replace_at rest (i - 1) sel)
+    }
 
 /// The state with the scroll set. The view CLAMPS it around the primary
 /// head's line (`View.first_visible`), so a caller can hand it anything

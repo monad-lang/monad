@@ -84,17 +84,15 @@ def cx_mode (st : EditorState) : Mode := EditorState.mode_of st
 
 /// The primary selection's span, as `lo..hi`, or `<none>`.
 def cx_span (st : EditorState) : String :=
-    match EditorState.active_doc st {
-        Option.some doc =>
-            match Selections.primary_sel (cx_doc_sel doc) {
-                Option.some s => cx_span_ends (Shared.of s),
-                Option.none => "<none>"
-            },
+    match Selections.primary_sel (cx_doc_sel st) {
+        Option.some s => cx_span_ends (Shared.of s),
         Option.none => "<none>"
     }
 
-def cx_doc_sel (doc : Document) : Selections :=
-    match doc { { selections, .. } => selections }
+/// THE CARET IS THE STATE'S now (Phase 8 moved it off the document): this
+/// accessor takes the state and reads its focused entry.
+def cx_doc_sel (st : EditorState) : Selections :=
+    EditorState.selections_of st
 
 /// One selection's ends as a display string, shared because both ends
 /// read the same bind.

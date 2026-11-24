@@ -104,7 +104,7 @@ def ply_first_visible (st : EditorState) (doc : Document) : I64 :=
     else
         let shared : Shared Document := Shared.of doc in
         let rope : Rope := ply_doc_rope (Shared.get shared) in
-        let head_line : I64 := Rope.line_of rope (ply_primary_head (Shared.get shared)) in
+        let head_line : I64 := Rope.line_of rope (ply_primary_head st) in
         let stored : I64 := EditorState.scroll_of st in
         if head_line < stored
         then head_line
@@ -145,7 +145,7 @@ def ply_left_col (st : EditorState) (doc : Document) : I64 :=
     then stored
     else
         let shared : Shared Document := Shared.of doc in
-        let caret : I64 := ply_caret_col (Shared.get shared) in
+        let caret : I64 := ply_caret_col st (Shared.get shared) in
         if caret < stored
         then caret
         else if Bool.not (caret < stored + width)
@@ -155,10 +155,10 @@ def ply_left_col (st : EditorState) (doc : Document) : I64 :=
 /// The primary head's display COLUMN on its own line -- the coordinate the
 /// horizontal clamp is stated in. Bytes become cells here, the same
 /// `Text.col_of_byte` bridge every other geometry in this file uses.
-def ply_caret_col (doc : Document) : I64 :=
+def ply_caret_col (st : EditorState) (doc : Document) : I64 :=
     let shared : Shared Document := Shared.of doc in
     let rope : Rope := ply_doc_rope (Shared.get shared) in
-    let head : I64 := ply_primary_head (Shared.get shared) in
+    let head : I64 := ply_primary_head st in
     let line : I64 := Rope.line_of rope head in
     let ls : I64 := Rope.line_start rope line in
     let text : String := Rope.slice rope ls (Rope.line_content_end rope line - ls) in
@@ -192,17 +192,16 @@ def ply_doc_rope (doc : Document) : Rope :=
     match doc { { rope, .. } => rope }
 
 /// The document's selections, read once.
-def ply_doc_sel (doc : Document) : Selections :=
-    match doc { { selections, .. } => selections }
-
 /// The document's language name, read once.
 def ply_doc_lang (doc : Document) : String :=
     match doc { { language, .. } => language }
 
 /// The primary head offset, or 0 when there is no primary selection
 /// (the editor always has one; the 0 keeps the geometry total).
-def ply_primary_head (doc : Document) : I64 :=
-    match Selections.primary_sel (ply_doc_sel doc) {
+def ply_primary_head (st : EditorState) : I64 :=
+    // THE CARET IS THE STATE'S (Phase 8): a document no longer carries one, so
+    // this takes the view state rather than the document it used to read.
+    match Selections.primary_sel (EditorState.selections_of st) {
         Option.some s => s.head,
         Option.none => 0
     }
@@ -309,13 +308,21 @@ def ply_row_of (doc : Document) (line : I64) : RowView :=
 /// keyword keeps its blue foreground under the selection bg), the
 /// primary head last (it merges onto whatever the cell already
 /// carries, palette or palette+selection).
-pub def View.row_segments (doc : Document) (row : RowView) : List TextSegment :=
+/// `doc`'s row painted with the caret a VIEW holds.
+///
+/// THE SELECTIONS ARE AN ARGUMENT, not a field: Phase 8 moved the caret onto the
+/// editor state (one per open buffer), because a document shown twice has two.
+/// Every caller here has them already -- `View.rows` is handed them by the
+/// widget layer.
+pub def View.row_segments (doc : Document) (sel : Selections) (row : RowView)
+    : List TextSegment :=
     let shared : Shared Document := Shared.of doc in
     let base : List TextSegment :=
         Highlight.segments
             (Highlight.lex (Highlight.config_for (ply_doc_lang (Shared.get shared))) row.text) in
+    let caret : Shared Selections := Shared.of sel in
     let selected : List TextSegment :=
-        ply_merge_selections (ply_doc_sel (Shared.get shared)) row base in
+        ply_merge_selections (Shared.get caret) row base in
     // THE DIAGNOSTICS RUN BETWEEN THE SELECTIONS AND THE CARET. A squiggle
     // annotates the text; the caret is the thing the next keystroke acts on, so
     // it must not be hidden under one -- and a selection's background has to stay
@@ -323,7 +330,7 @@ pub def View.row_segments (doc : Document) (row : RowView) : List TextSegment :=
     // before it: palette, then backgrounds, then underlines, then the caret.
     let under : List TextSegment :=
         ply_merge_diagnostics (Document.diagnostics_of (Shared.get shared)) row selected in
-    ply_reverse_primary_head (ply_doc_sel (Shared.get shared)) row under
+    ply_reverse_primary_head (Shared.get caret) row under
 
 /// The worst severity among the diagnostics placed on this row, or 0 for a
 /// row with none -- what the gutter mark shows.
@@ -824,7 +831,7 @@ def ply_status_full (st : EditorState) : List TextSegment :=
 def ply_status_doc (st : EditorState) (doc : Document) : List TextSegment :=
     let shared : Shared Document := Shared.of doc in
     let rope : Rope := ply_doc_rope (Shared.get shared) in
-    let head : I64 := ply_primary_head (Shared.get shared) in
+    let head : I64 := ply_primary_head st in
     let line : I64 := Rope.line_of rope head in
     let ls : I64 := Rope.line_start rope line in
     let line_text : String := Rope.slice rope ls (Rope.line_content_end rope line - ls) in
@@ -961,7 +968,11 @@ def ply_body_widget (st : EditorState) : Widget :=
             let first : I64 := ply_first_visible st (Shared.get shared) in
             let left : I64 := ply_left_col st (Shared.get shared) in
             let rows : List RowView := View.rows (Shared.get shared) first height in
-            Widget.column (ply_row_widgets (Shared.get shared) rows left width)
+            // THE CARET COMES FROM THE STATE, not the document: it is view state
+            // (one per open buffer, Phase 8), which is why this layer -- the one
+            // that knows which view it is drawing -- is where it is read.
+            let sel : Selections := EditorState.selections_of st in
+            Widget.column (ply_row_widgets (Shared.get shared) sel rows left width)
     }
 
 /// The picker frame: the buffer's own children, plus the dialog stacked over
@@ -1241,17 +1252,23 @@ def ply_status_row (st : EditorState) : SizedWidget :=
 /// gutter, and `render_spans` clips whatever runs past it -- a line
 /// wider than the viewport is the renderer's case, not the view's.
 #[partial]
-def ply_row_widgets (doc : Document) (rows : List RowView) (left : I64) (width : I64)
+def ply_row_widgets (doc : Document) (sel : Selections) (rows : List RowView)
+    (left : I64) (width : I64)
     : List SizedWidget :=
-    ply_row_widgets_go (Shared.of doc) rows left width
+    ply_row_widgets_go (Shared.of doc) sel rows left width
 
-def ply_row_widgets_go (doc : Shared Document) (rows : List RowView) (left : I64) (width : I64)
+def ply_row_widgets_go (doc : Shared Document) (sel : Selections) (rows : List RowView)
+    (left : I64) (width : I64)
     : List SizedWidget :=
+    // THE CARET IS READ ONCE PER ROW AND ONCE FOR THE REST (two reads of an
+    // affine payload), so one `Shared` handle serves the whole recursion -- the
+    // same remedy `ply_merge_selections` takes for the same reason.
+    let shared : Shared Selections := Shared.of sel in
     match rows {
         List.empty => List.empty,
         List.cons one rest =>
-            List.cons (ply_row_widget (Shared.get doc) one left width)
-                (ply_row_widgets_go doc rest left width)
+            List.cons (ply_row_widget (Shared.get doc) (Shared.get shared) one left width)
+                (ply_row_widgets_go doc (Shared.get shared) rest left width)
     }
 
 /// One row's widget: the gutter label and the styled text side by side.
@@ -1262,7 +1279,8 @@ def ply_row_widgets_go (doc : Shared Document) (rows : List RowView) (left : I64
 /// byte offsets say -- and then cut to the visible slice. Cutting after
 /// styling is what keeps the caret correct for free: no hardware cursor
 /// has to be moved, because the caret is a reversed cell inside this grid.
-def ply_row_widget (doc : Document) (row : RowView) (left : I64) (width : I64) : SizedWidget :=
+def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I64)
+    (width : I64) : SizedWidget :=
     // TWO READS OF THE DOCUMENT (the text segments and the row's diagnostics),
     // and a `Document` is not `Copy`, so one handle serves both -- the same
     // remedy `rows` and `row_segments` take for the same reason.
@@ -1277,15 +1295,15 @@ def ply_row_widget (doc : Document) (row : RowView) (left : I64) (width : I64) :
                 (label (View.gutter_label_with_mark row.line mark))) in
     let text : SizedWidget :=
         sized (LayoutSize.fill 1)
-            (spans (ply_windowed_segments (Shared.get shared) row left width)) in
+            (spans (ply_windowed_segments (Shared.get shared) sel row left width)) in
     sized (LayoutSize.fixed 1) (Widget.row (List.cons gutter (List.cons text List.empty)))
 
 /// The row's segments cut to the horizontal window. A `left` of 0 with a
 /// line that fits is the identity: `Text.slice_spans` answers the same
 /// segments, so the common case pays one walk and nothing else.
-def ply_windowed_segments (doc : Document) (row : RowView) (left : I64) (width : I64)
-    : List TextSegment :=
-    let segs : List TextSegment := View.row_segments doc row in
+def ply_windowed_segments (doc : Document) (sel : Selections) (row : RowView)
+    (left : I64) (width : I64) : List TextSegment :=
+    let segs : List TextSegment := View.row_segments doc sel row in
     if left < 1
     then Text.slice_spans segs 0 width
     else match ply_window row.text left width {
