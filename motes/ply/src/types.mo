@@ -108,5 +108,26 @@ pub type Mode {
     /// buffer. Doing exactly that crashed the test driver with a segfault before
     /// this comment was written. The scroll offset is the part the box needs to
     /// remember between keystrokes, and it is an `I64`.
-    hover (text : String) (scroll : I64)
+    hover (text : String) (scroll : I64),
+    /// A YES/NO QUESTION over the buffer, with the dialog's highlighted option.
+    ///
+    /// THE PAYLOAD IS THE HIGHLIGHT AND NOTHING ELSE, by the same rule
+    /// `hover`'s follows: the title, the body and the options are built from a
+    /// `ConfirmKind` on every step (`commands.mo`'s `confirm_dialog`), so a
+    /// question that gains a third option gains it in one place and the mode
+    /// stays one `Copy` scalar.
+    ///
+    /// `confirm_quit` is the ONLY question today (`Space q` on a dirty buffer);
+    /// the variant carries WHICH question rather than the text of one, because
+    /// Enter's answer is a command, and a command is chosen by kind.
+    confirm (kind : ConfirmKind) (selected : I64)
+}
+
+/// Which question a `Mode.confirm` is asking. Its own type so the mode stays
+/// comparable and `Copy`, and so a second question is a constructor rather than
+/// a string comparison.
+#[derive BEq]
+pub type ConfirmKind {
+    /// `Space q` with unsaved changes: the buffer would be lost.
+    quit
 }

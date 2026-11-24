@@ -23,6 +23,7 @@ use lib::model {Document, Document.of_text, Document.with_path, Document.dirty,
     EditorState, EditorState.init, EditorState.active_doc, EditorState.pending_of,
     EditorMsg}
 use lib::commands {update}
+use lib::types {Mode}
 use tui::types {Key}
 use tui::tui {Cmd}
 // `List.length` lives in `init/src/list.mo` (ambient and pure) as of the
@@ -311,9 +312,18 @@ def test_quit_when_clean_quits : Bool :=
 def test_quit_refuses_when_dirty : Bool :=
     let after := sv_step (sv_scratch "x") [sv_key "i", sv_key "y", Key.escape] in
     match sv_type after [sv_key " ", sv_key "q"] {
-        Pair.pair refused cmd =>
-            Bool.not (sv_is_quit cmd)
-                && String.beq (sv_status refused) "unsaved changes; Space Q quits without saving"
+        // THE ANSWER IS NO LONGER A SENTENCE BUT A QUESTION: the confirm dialog
+        // is open with its safe option highlighted. The refusal is still a
+        // refusal -- no quit is issued and the buffer is untouched -- and the
+        // answer `Space Q` remains the shortcut.
+        Pair.pair asked cmd => Bool.not (sv_is_quit cmd) && sv_is_confirm asked
+    }
+
+/// The confirm dialog is the mode, with the cancel option (0) selected.
+def sv_is_confirm (st : EditorState) : Bool :=
+    match EditorState.mode_of st {
+        Mode.confirm _ selected => I64.beq selected 0,
+        _ => false
     }
 
 /// `Space Q` quits anyway -- the discard.

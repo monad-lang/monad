@@ -147,7 +147,8 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         // AN EXPLICIT TWO-FIELD PATTERN, not `Mode.hover _`: a wildcard over a
         // multi-field constructor is what the elim desugar in this position does
         // not cover, and codegen refuses the term rather than miscompiling it.
-        Mode.hover _ _ => Option.some "hover"
+        Mode.hover _ _ => Option.some "hover",
+        Mode.confirm _ _ => Option.some "confirm"
     }
 
 // ── The default table (the plan's §4) ─────────────────────────────────────
@@ -265,7 +266,14 @@ def km_other_mode_bindings : List Binding :=
         // deliberately NOT bound, because a reader reaching for `q` on a box
         // they did not expect should not lose unsaved context to it.
         km_bind "hover" Key.escape "normal_mode",
-        km_bind "hover" Key.enter "normal_mode"]
+        km_bind "hover" Key.enter "normal_mode",
+        // THE CONFIRM TABLE CARRIES ONLY THE FALLBACK. `confirm_default` hands
+        // every key to `Dialog.step` first (arrows, Enter, Escape, an option's
+        // own shortcut), so these rows are what a key the component does not
+        // claim resolves to -- and Escape is deliberately here as well, so a
+        // cancelled dialog has a resolution even if the component changes its
+        // mind about what Escape answers.
+        km_bind "confirm" Key.escape "normal_mode"]
 
 /// The answer as `(command, is_prefix)`: `some name` with `false` for a
 /// match, `none` with `true` for a waiting chord, `none`/`false` for

@@ -50,7 +50,7 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
     LspDiagnostic.stop_of, LspDiagnostic.severity_of}
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
-use lib::commands {hover_dialog}
+use lib::commands {confirm_dialog, hover_dialog}
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
@@ -932,6 +932,8 @@ def ply_view_children (st : EditorState) : List SizedWidget :=
     match EditorState.mode_of st {
         Mode.picker _ _ => ply_picker_dialog_children st,
         Mode.hover text scroll => ply_hover_dialog_children st (hover_dialog text scroll),
+        Mode.confirm kind selected =>
+            ply_confirm_dialog_children st (confirm_dialog kind selected),
         _ => ply_buffer_children st
     }
 
@@ -982,6 +984,47 @@ def ply_picker_dialog_children (st : EditorState) : List SizedWidget :=
     let stacked : Widget :=
         Widget.stack (List.cons (ply_body_widget st) (List.cons (ply_picker_dialog st) List.empty)) in
     List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+
+/// The confirm frame: the buffer, with the question in a dialog over it.
+///
+/// THE SAME SHAPE AS THE HOVER'S AND THE PICKER'S -- one overlay mechanism,
+/// one set of sizing rules -- because a third hand-rolled box would be the
+/// second mistake this phase exists to undo.
+def ply_confirm_dialog_children (st : EditorState) (dialog : DialogModel) : List SizedWidget :=
+    let stacked : Widget :=
+        Widget.stack
+            (List.cons (ply_body_widget st) (List.cons (ply_confirm_dialog st dialog) List.empty)) in
+    List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+
+/// The confirm box: `tui`'s dialog frame, centered over the body.
+///
+/// IT IS SHORT, and `Dialog.frame_height` is what makes it so: the dialog takes
+/// the height its own rows need (a title, a subtitle, two options and a footer)
+/// rather than the share of the screen the picker asks for, so the buffer the
+/// question is ABOUT stays visible behind it.
+def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
+    let shared : Shared DialogModel := Shared.of dialog in
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    // THE WIDTH IS THE HOVER'S -- `Dialog.frame_width` -- rather than the
+    // picker's wide window: a question is a sentence, and a 100-column box
+    // around two short options reads as a form.
+    let frame_w : I64 := Dialog.frame_width cols in
+    let width : I64 := Dialog.content_width frame_w in
+    let body : Shared (List SizedWidget) :=
+        Shared.of (Dialog.body_rows width (Shared.get shared)) in
+    let h : I64 :=
+        Dialog.frame_height rows
+            (Dialog.total_rows_rendered (Shared.get shared) width
+                (List.length (Shared.get body))) in
+    let left : I64 := I64.div (cols - frame_w) 2 in
+    let top : I64 := I64.div (rows - h) 2 in
+    let right : I64 := cols - frame_w - left in
+    let bottom : I64 := rows - h - top in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded " confirm "
+            (padding 1 0 1 1
+                (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
 
 /// The hover frame: the buffer, with the hover's answer in a dialog over it.
 ///

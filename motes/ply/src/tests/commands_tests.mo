@@ -12,15 +12,16 @@
 // defs: the state goes through the `cx_*` accessors, per the recorded
 // two-host inference hazard this mote's Phase 1 selection tests learned.
 
-use lib::types {Rope, Mode, Selection, Selections}
+use lib::types {Rope, Mode, Selection, Selections, ConfirmKind}
 use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.init,
     EditorState.mode_of, EditorState.pending_of, EditorState.active_doc,
     EditorState.hscroll_of}
 use lib::rope {Rope.to_string}
 use lib::selection {Selections.primary_sel, Selection.start, Selection.stop}
-use lib::commands {update, parse_command}
+use lib::commands {update, parse_command, confirm_dialog}
 use lib::model {Document.with_path, EditorState.status_of}
 use tui::types {Key}
+use tui::widgets::dialog {DialogModel}
 use tui::tui {Cmd}
 // `List.length` lives in `init/src/list.mo` (ambient and pure) as of the
 // upstream move, so this import pulls the module's INSTANCES into scope
@@ -310,19 +311,98 @@ def cx_is_quit_cmd (cmd : Cmd EditorMsg) : Bool :=
         _ => false
     }
 
-/// `:q` ON A DIRTY BUFFER REFUSES, exactly as `Space q` does: `:` is the same
-/// command, so it must be the same rule -- the status names the way out and no
-/// quit is issued.
+/// `:q` ON A DIRTY BUFFER ASKS, exactly as `Space q` does: `:` is the same
+/// command, so it must be the same rule -- no quit is issued, and the CONFIRM
+/// DIALOG is open so the user can answer.
+///
+/// IT USED TO ASSERT A STATUS SENTENCE. The refusal named `Space Q` in the
+/// status line, which told the user where the answer was instead of offering it;
+/// the assertion is now "the question is being asked", which is what the mode is.
 #[test]
-def test_colon_q_refuses_when_dirty : Bool :=
+def test_colon_q_asks_when_dirty : Bool :=
     let dirty : EditorState := cx_type (cx_state "x") [cx_key "i", cx_key "y", Key.escape] in
     let pair : Pair EditorState (Cmd EditorMsg) :=
         cx_type_pair dirty [cx_key ":", cx_key "q", Key.enter] in
     match pair {
         Pair.pair after cmd =>
             Bool.not (cx_is_quit_cmd cmd)
-                && String.beq (EditorState.status_of after)
-                    "unsaved changes; Space Q quits without saving"
+                && cx_is_confirm after ConfirmKind.quit 0
+    }
+
+/// The confirm mode with `kind` and `selected` -- read as a predicate so a test
+/// can say what it is looking for.
+def cx_is_confirm (st : EditorState) (kind : ConfirmKind) (selected : I64) : Bool :=
+    match EditorState.mode_of st {
+        Mode.confirm k s => Bool.and (k == kind) (I64.beq s selected),
+        _ => false
+    }
+
+/// A DIRTY state, in confirm mode -- reached the way a user reaches it, by
+/// asking to quit. Every test below starts here, because the confirm box is a
+/// MODE and a test that pressed `d` on a state still in insert mode would be
+/// testing the insert path while claiming to test the dialog.
+def cx_asked (text : String) : EditorState :=
+    let dirty : EditorState := cx_type (cx_state text) [cx_key "i", cx_key "y", Key.escape] in
+    cx_type dirty [cx_key ":", cx_key "q", Key.enter]
+
+/// `d` DISCARDS: the option's own shortcut answers the question, and the answer
+/// is the same `quit!` command `Space Q` runs.
+#[test]
+def test_confirm_discards_on_the_shortcut : Bool :=
+    match (update (cx_asked "x") (EditorMsg.key (Key.char "d"))) {
+        Pair.pair after cmd => cx_is_quit_cmd cmd && cx_mode_is_normal after
+    }
+
+/// ARROWING TO THE SECOND OPTION AND PRESSING ENTER DISCARDS TOO -- the path a
+/// user who does not know the shortcut takes, and the one that proves the
+/// component's selection reaches the command.
+#[test]
+def test_confirm_discards_after_arrowing : Bool :=
+    match (update (cx_asked "x") (EditorMsg.key Key.down)) {
+        Pair.pair moved _ =>
+            match (update moved (EditorMsg.key Key.enter)) {
+                Pair.pair _ cmd => cx_is_quit_cmd cmd
+            }
+    }
+
+/// ESCAPE CANCELS AND THE BUFFER SURVIVES: the answer the dialog offers must be
+/// safe, so cancelling issues no quit.
+#[test]
+def test_confirm_cancels_on_escape : Bool :=
+    match (update (cx_asked "x") (EditorMsg.key Key.escape)) {
+        Pair.pair after cmd =>
+            Bool.and (Bool.not (cx_is_quit_cmd cmd)) (cx_mode_is_normal after)
+    }
+
+/// ENTER ON THE DEFAULT (CANCEL) DOES NOT DISCARD: the dialog opens with the
+/// safe option highlighted, so a stray Enter cannot lose a buffer.
+#[test]
+def test_confirm_default_is_cancel : Bool :=
+    match (update (cx_asked "x") (EditorMsg.key Key.enter)) {
+        Pair.pair after cmd =>
+            Bool.and (Bool.not (cx_is_quit_cmd cmd)) (cx_mode_is_normal after)
+    }
+
+/// The question SAYS what it is asking: a box whose body did not name the loss
+/// would be a modal that hides its own consequence.
+#[test]
+def test_the_confirm_box_states_the_question : Bool :=
+    let d : DialogModel := confirm_dialog ConfirmKind.quit 0 in
+    match d {
+        { title, subtitle, options, .. } =>
+            Bool.and (String.beq title "Unsaved changes")
+                (Bool.and (String.contains subtitle "discard") (I64.beq (List.length options) 2))
+    }
+
+/// A CLEAN BUFFER QUITS AT ONCE: no question is asked when nothing can be lost.
+/// `Space q` is the real chord, so the test presses the real chord.
+#[test]
+def test_a_clean_buffer_does_not_ask : Bool :=
+    match (update (cx_state "x") (EditorMsg.key (Key.char " "))) {
+        Pair.pair pending _ =>
+            match (update pending (EditorMsg.key (Key.char "q"))) {
+                Pair.pair _ cmd => cx_is_quit_cmd cmd
+            }
     }
 
 /// `:q!` QUITS A DIRTY BUFFER -- the spelling the plan named and the keymap
@@ -494,6 +574,13 @@ def test_colon_command_mode : Bool :=
 def cx_is_command (m : Mode) : Bool :=
     match m {
         Mode.command _ => true,
+        _ => false
+    }
+
+/// The state's mode is `normal` -- the shape every dismissal answers with.
+def cx_mode_is_normal (st : EditorState) : Bool :=
+    match EditorState.mode_of st {
+        Mode.normal => true,
         _ => false
     }
 

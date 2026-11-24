@@ -25,7 +25,7 @@
 // the rule was written for.
 
 use init::shared {Shared}
-use lib::types {Rope, Selection, Selections, Change, History, Mode}
+use lib::types {Rope, Selection, Selections, Change, History, Mode, ConfirmKind}
 use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
@@ -141,8 +141,9 @@ pub def Registry.default : List Command :=
         cmd_of "clear_status" "clear the status line" cmd_clear_status,
         cmd_of "write" "write the buffer to its file" cmd_write,
         cmd_of "write_quit" "write the buffer, then quit if the write succeeded" cmd_write_quit,
-        cmd_of "quit" "exit the editor (refused while unsaved changes exist)" cmd_quit,
+        cmd_of "quit" "exit the editor (asks first when changes are unsaved)" cmd_quit,
         cmd_of "quit!" "exit the editor, discarding unsaved changes" cmd_quit_forced,
+        cmd_of "request_quit" "ask to quit: a dialog when the buffer is dirty" cmd_request_quit,
         cmd_of "command_mode" "enter command mode" cmd_command_mode,
         cmd_of "search_mode" "enter search mode" cmd_search_mode,
         cmd_of "normal_mode" "return to normal mode" cmd_normal_mode,
@@ -286,6 +287,11 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // below answers.
         Mode.hover text scroll =>
             hover_default st (Shared.get shared) text scroll,
+        // THE CONFIRM DIALOG IS A DIALOG TOO, and its answers are commands, so
+        // the mapping from `DialogStep` to an editor command lives here rather
+        // than in the mode.
+        Mode.confirm kind sel =>
+            confirm_default st (Shared.get shared) kind sel,
         _ => Option.none
     }
 
@@ -318,6 +324,122 @@ def hover_default (st : EditorState) (k : Key) (text : String) (scroll : I64)
                         Cmd.none)
             }
     }
+
+// ── the confirm dialog ───────────────────────────────────────────────────
+
+/// The dialog a `ConfirmKind` asks: `tui`'s modal, driven by `Dialog.step`.
+///
+/// A REAL DIALOG RATHER THAN A STATUS-LINE REFUSAL. `Space q` on a dirty buffer
+/// used to say "unsaved changes; Space Q quits without saving" and do nothing
+/// else -- honest, but it left the user to find `Space Q` in the docs. A
+/// two-option dialog offers the discard and the cancel where the question is
+/// asked, and the options' own shortcut keys (`d`, `q`) mean a user who knows
+/// the answer need not arrow to it.
+///
+/// THE OPTION ORDER PUTS CANCEL FIRST ON PURPOSE: the highlighted default is
+/// Escape/Enter-safe, so a stray Enter does not throw away a buffer.
+pub def confirm_dialog (kind : ConfirmKind) (selected : I64) : DialogModel :=
+    // THE KIND IS READ TWICE (its title and its body), and a payload-carrying
+    // mode value is affine, so one handle serves both.
+    let shared : Shared ConfirmKind := Shared.of kind in
+    let options : List DialogOption :=
+        List.cons (DialogOption.mk "cancel" "" "q" Option.none)
+            (List.cons (DialogOption.mk "discard changes" "" "d" Option.none) List.empty) in
+    let base : DialogModel :=
+        Dialog.with_default
+            (Dialog.make (confirm_title (Shared.get shared)) (confirm_body (Shared.get shared))
+                List.empty options) selected in
+    { base with footer := "↑/↓ select · Enter confirm · Esc cancel" }
+
+/// The question's title, which is the whole point of the mode.
+def confirm_title (kind : ConfirmKind) : String :=
+    match kind {
+        ConfirmKind.quit => "Unsaved changes"
+    }
+
+/// The row under the title: what the question is about.
+def confirm_body (kind : ConfirmKind) : String :=
+    match kind {
+        ConfirmKind.quit => "Quitting would discard this buffer's changes."
+    }
+
+/// A confirm key: `Dialog.step` decides, and the answer becomes a command.
+///
+/// THE MAPPING IS THE INTERESTING PART, because a dialog answers in indices and
+/// an editor acts in commands. Index 0 is cancel everywhere (the convention
+/// `confirm_dialog` establishes), so only index 1 needs a decision -- and that
+/// decision is per kind, which is why `confirm_accept` switches on the kind.
+def confirm_default (st : EditorState) (k : Key) (kind : ConfirmKind) (selected : I64)
+    : Option (Pair EditorState (Cmd EditorMsg)) :=
+    // THE KIND IS READ IN EVERY ARM (it is what the mode is rebuilt with, and
+    // what an accepted answer switches on), so it travels behind one handle.
+    let shared : Shared ConfirmKind := Shared.of kind in
+    match Dialog.step (confirm_dialog (Shared.get shared) selected) k {
+        Pair.pair next step =>
+            match step {
+                DialogStep.continue =>
+                    Option.some (Pair.pair
+                        (EditorState.with_mode st
+                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                        Cmd.none),
+                DialogStep.cancel => Option.some (confirm_cancelled st),
+                DialogStep.choose i =>
+                    Option.some (confirm_accepted st (Shared.get shared) i),
+                // A multi-select or an editable field is not a shape a confirm
+                // dialog has; both are answered as "nothing happened", which
+                // keeps the box open rather than guessing at an answer.
+                DialogStep.choose_many _ =>
+                    Option.some (Pair.pair
+                        (EditorState.with_mode st
+                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                        Cmd.none),
+                DialogStep.submit _ _ =>
+                    Option.some (Pair.pair
+                        (EditorState.with_mode st
+                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                        Cmd.none)
+            }
+    }
+
+/// The chosen option's index.
+def confirm_selected_of (dialog : DialogModel) : I64 :=
+    match dialog {
+        { selected, .. } => selected
+    }
+
+/// Closing the box without answering: back to normal, nothing changed. The
+/// buffer is exactly as it was, which is the answer the word "cancel" promises.
+def confirm_cancelled (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none
+
+/// The chosen option, applied. Index 0 is cancel in every confirm dialog; the
+/// rest are the kind's own answer.
+def confirm_accepted (st : EditorState) (kind : ConfirmKind) (i : I64)
+    : Pair EditorState (Cmd EditorMsg) :=
+    if I64.beq i 0
+    then confirm_cancelled st
+    else confirm_answer st kind
+
+/// A kind's accepting answer -- the command the question was asked to reach.
+///
+/// A `Match` RATHER THAN A STORED COMMAND NAME: the answer is a function of the
+/// state as well as the kind (`quit!` is unconditional, but a future "save and
+/// quit" would not be), and a name stored in the mode would have to be looked up
+/// by a registry row that the question itself chose.
+def confirm_answer (st : EditorState) (kind : ConfirmKind) : Pair EditorState (Cmd EditorMsg) :=
+    match kind {
+        // The discard: the same command `Space Q` runs, so the two spellings
+        // of "yes, lose it" cannot drift apart.
+        ConfirmKind.quit => cmd_quit_forced (EditorState.with_mode st Mode.normal)
+    }
+
+/// `Space q` on a dirty buffer: ASK rather than refuse. A clean buffer quits
+/// immediately, because there is nothing to lose and a dialog would be a toll
+/// on the common case.
+def cmd_request_quit (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    if active_dirty st
+    then Pair.pair (EditorState.with_mode st (Mode.confirm ConfirmKind.quit 0)) Cmd.none
+    else Pair.pair st Cmd.quit
 
 /// The dialog's scroll offset, read once.
 def hover_scroll_of (dialog : DialogModel) : I64 :=
@@ -2676,9 +2798,10 @@ def mark_active_saved (st : EditorState) : EditorState :=
 /// line), so a `:q!` spelling would be unreachable from a keystroke. The
 /// rule is the plan's; the key is one that already exists.
 def cmd_quit (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    if active_dirty st
-    then Pair.pair (EditorState.with_status st EditorState.dirty_quit_status) Cmd.none
-    else Pair.pair st Cmd.quit
+    // A DIRTY BUFFER OPENS THE CONFIRM DIALOG; a clean one quits. The refusal
+    // this used to answer with named `Space Q` in the status line, which is a
+    // pointer to the answer rather than the answer.
+    cmd_request_quit st
 
 /// `Space Q`: quit regardless of unsaved changes -- the discard.
 def cmd_quit_forced (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=

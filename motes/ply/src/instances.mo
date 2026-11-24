@@ -52,6 +52,8 @@ pub instance Copy Mode {
             Mode.search q => Pair.pair (Mode.search q) (Mode.search q),
             Mode.picker q sel => Pair.pair (Mode.picker q sel) (Mode.picker q sel),
             Mode.hover text scroll =>
-                Pair.pair (Mode.hover text scroll) (Mode.hover text scroll)
+                Pair.pair (Mode.hover text scroll) (Mode.hover text scroll),
+            Mode.confirm kind selected =>
+                Pair.pair (Mode.confirm kind selected) (Mode.confirm kind selected)
         }
 }
