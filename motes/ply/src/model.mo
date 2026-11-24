@@ -921,13 +921,22 @@ pub def EditorState.status_of (st : EditorState) : String :=
 pub instance Copy EditorState {
     def copy (st : EditorState) : Pair EditorState EditorState :=
         match st {
-            { docs, active, mode, pending, bindings, status, scroll, hscroll, rows, cols, registers,
-                picker_files, picker_dir, search_query, search_forward, transport, lsp,
-                pending_jump } =>
+            { docs, active, mode, pending, bindings, status, selections, split, focus,
+                scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
+                search_query, search_forward, transport, lsp, pending_jump } =>
+                // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
+                // STATE RATHER THAN A COMPILE ERROR. The record literal below is
+                // complete by construction, but a field the PATTERN omits can
+                // never be restored -- and `selections`/`split`/`focus` were added
+                // after this instance was written, which silently produced states
+                // with no caret list: `selections_of` then answered a cursor for
+                // an index past a five-element list, and the test driver looped.
                 let one : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
-                        status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
+                        status := status, selections := copy_sel_list selections,
+                        split := copy_split split, focus := focus,
+                        scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
@@ -935,7 +944,9 @@ pub instance Copy EditorState {
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
-                        status := status, scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
+                        status := status, selections := copy_sel_list selections,
+                        split := copy_split split, focus := focus,
+                        scroll := scroll, hscroll := hscroll, rows := rows, cols := cols,
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
@@ -943,6 +954,40 @@ pub instance Copy EditorState {
                 Pair.pair one two
         }
 }
+
+/// Field-wise copy of the per-buffer caret list -- `copy_list`'s twin, for a
+/// list whose element is itself a value that must be restated to be duplicated.
+#[terminating]
+def copy_sel_list (sels : List Selections) : List Selections :=
+    match sels {
+        List.empty => List.empty,
+        List.cons one rest => List.cons (copy_one_sel one) (copy_sel_list rest)
+    }
+
+/// One `Selections` restated -- the value the two copies share.
+def copy_one_sel (sel : Selections) : Selections :=
+    match sel {
+        { ranges, primary } => { ranges := ranges, primary := primary }
+    }
+
+/// The pane tree's duplicate. `Option`-shaped because the field is.
+///
+/// A SHARED HANDLE RATHER THAN A DEEP COPY. `SplitTree` has no `Copy` instance:
+/// a recursive instance over a recursive type is the shape that made the
+/// checker diverge here (twelve minutes and no answer), and the affine rule does
+/// not need one -- every place that reads a tree twice passes a `Shared` handle,
+/// which is the cheaper and more honest answer for an immutable value.
+///
+/// THE TWO HALVES SHARE ONE TREE, and that is sound for the same reason: nothing
+/// in the tree is mutable, so aliasing it cannot be observed. The alternative --
+/// omitting the field -- produced states with NO caret list, which is what the
+/// test driver's twelve-minute run eventually surfaced.
+def copy_split (tree : Option SplitTree) : Option SplitTree :=
+    let shared : Shared (Option SplitTree) := Shared.of tree in
+    match Shared.get shared {
+        Option.none => Option.none,
+        Option.some t => Option.some (Shared.get (Shared.of t))
+    }
 
 /// Field-wise list copy, so a duplicated state owns its own list cells.
 #[terminating]

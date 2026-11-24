@@ -51,6 +51,8 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
 use lib::commands {confirm_dialog, hover_dialog}
+use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, split_single}
+use lib::types {Pane, SplitTree}
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
@@ -954,9 +956,145 @@ def ply_buffer_children (st : EditorState) : List SizedWidget :=
 def ply_body_area (st : EditorState) (inner : Widget) : SizedWidget :=
     sized (LayoutSize.fill 1) inner
 
-/// The buffer's rows as a column, or an empty column when there is no document.
+/// The body: one buffer, or the pane tree when the editor is split.
+///
+/// THE SPLIT AND THE UNSPLIT FRAMES DIVERGE HERE AND NOWHERE ELSE. Everything
+/// above this (`ply_view_children`, the dialogs) talks about the body as one
+/// widget, so a dialog stacks over a split exactly as it stacks over a buffer.
 def ply_body_widget (st : EditorState) : Widget :=
+    match EditorState.split_of st {
+        Option.none => ply_buffer_widget st,
+        Option.some tree => ply_split_widget st tree
+    }
+
+/// The split: children laid out by `tui::layout`, each pane drawn as its own
+/// buffer view, with a one-cell separator between them.
+///
+/// THE FOCUSED PANE IS DRAWN FROM THE STATE'S CARET, every other pane from its
+/// own. That is what keeps `commands.mo` pane-free: a motion moves the state, and
+/// only the focused pane has to follow it. The others keep the caret they were
+/// left with, which is the whole point of a split.
+///
+/// THE SEPARATOR IS DRAWN AS A LAYOUT COLUMN OF ONE CELL rather than by insetting
+/// each pane: `layout_row`/`layout_column` tile their children, so reserving a
+/// fixed cell between two `fill`s is the way to get a visible divider without
+/// arithmetic on the rects. It carries the focus mark, because "which pane am I
+/// in" is otherwise invisible in a two-pane view of the same file.
+def ply_split_widget (st : EditorState) (tree : SplitTree) : Widget :=
+    ply_split_go st tree (EditorState.focus_of st)
+
+/// The tree walk: each `vsplit`/`hsplit` becomes a row/column of its children with
+/// a separator between. The focus index follows the same left-to-right order
+/// `panes_of` counts in, which is why it is threaded through and decremented by
+/// the left side's size.
+///
+/// `#[terminating]` because the subtree is reached through a `Shared` handle
+/// (`Shared.get (Shared.of r)`) -- the child is still a structural subterm, but
+/// the checker cannot see through the accessor, and the two children are read
+/// twice (their size in `panes_of`, then the recursion) so one handle each is
+/// what the affine rule asks for.
+#[terminating]
+def ply_split_go (st : EditorState) (tree : SplitTree) (focus : I64) : Widget :=
+    match tree {
+        SplitTree.leaf _ => ply_pane_widget st tree focus,
+        SplitTree.vsplit l r =>
+            let left_count : I64 := List.length (panes_of l) in
+            let left : SizedWidget :=
+                sized (LayoutSize.fill 1) (ply_split_go st (Shared.get (Shared.of l)) focus) in
+            let right : SizedWidget :=
+                sized (LayoutSize.fill 1)
+                    (ply_split_go st (Shared.get (Shared.of r)) (focus - left_count)) in
+            Widget.row (List.cons left (List.cons (ply_separator false) (List.cons right List.empty))),
+        SplitTree.hsplit l r =>
+            let left_count : I64 := List.length (panes_of l) in
+            let top : SizedWidget :=
+                sized (LayoutSize.fill 1) (ply_split_go st (Shared.get (Shared.of l)) focus) in
+            let bottom : SizedWidget :=
+                sized (LayoutSize.fill 1)
+                    (ply_split_go st (Shared.get (Shared.of r)) (focus - left_count)) in
+            Widget.column
+                (List.cons top (List.cons (ply_separator true) (List.cons bottom List.empty)))
+    }
+
+/// The divider between two panes: one cell, drawn faint, or a bright marker when
+/// it borders the focused pane.
+///
+/// `vertical` is the divider's own orientation -- a `vsplit` (children side by
+/// side) draws a VERTICAL divider, one column wide, and stacks are separated by a
+/// one-row horizontal rule.
+def ply_separator (horizontal : Bool) : SizedWidget :=
+    let glyph : String := if horizontal then ply_rule_row else "│" in
+    let size : LayoutSize := if horizontal then LayoutSize.fixed 1 else LayoutSize.fixed 1 in
+    sized size (with_style View.gutter_style (label glyph))
+
+/// A one-row rule wide enough for the widest terminal this editor expects.
+def ply_rule_row : String := String.repeat "─" 240
+
+/// One pane: its buffer, from its own caret and scroll.
+///
+/// THE FOCUSED PANE'S CARET IS THE STATE'S. A motion in `commands.mo` moves the
+/// state and knows nothing about panes, so the pane on screen has to read it from
+/// there -- `pane_from_state` is the other direction and runs on a focus change.
+def ply_pane_widget (st : EditorState) (tree : SplitTree) (index : I64) : Widget :=
+    match pane_at tree index {
+        Option.none => ply_buffer_widget st,
+        Option.some pane =>
+            let sel : Selections :=
+                if I64.beq index (EditorState.focus_of st)
+                then EditorState.selections_of st
+                else pane_selections pane in
+            let doc : Option Document := ply_doc_at st index in
+            ply_doc_widget st doc sel
+    }
+
+/// The document pane `index` names, when the buffer list is long enough.
+def ply_doc_at (st : EditorState) (index : I64) : Option Document :=
+    match pane_at (pane_from_state st (pane_tree_of st) index) index {
+        Option.none => Option.none,
+        Option.some pane => ply_doc_by_index st (pane_index pane)
+    }
+
+/// The pane's buffer index. A local accessor because `Pane`'s field is not
+/// exported to this module by name.
+def pane_index (pane : Pane) : I64 :=
+    match pane {
+        { doc, .. } => doc
+    }
+
+/// The state's tree, or a one-pane tree for an unsplit editor -- the same lazy
+/// construction `commands.mo` makes, kept here so the view never has to match on
+/// the option twice.
+def pane_tree_of (st : EditorState) : SplitTree :=
+    match EditorState.split_of st {
+        Option.some tree => tree,
+        Option.none =>
+            let doc : I64 := EditorState.active_of st in
+            split_single doc (EditorState.selections_of st)
+    }
+
+/// The buffer at `index` in the state's list.
+#[terminating]
+def ply_doc_by_index (st : EditorState) (index : I64) : Option Document :=
+    ply_nth_doc (EditorState.docs_of st) index
+
+#[terminating]
+def ply_nth_doc (docs : List Document) (i : I64) : Option Document :=
+    match docs {
+        List.empty => Option.none,
+        List.cons one rest => if i < 1 then Option.some one else ply_nth_doc rest (i - 1)
+    }
+
+/// The buffer's rows as a column, or an empty column when there is no document.
+def ply_buffer_widget (st : EditorState) : Widget :=
     match EditorState.active_doc st {
+        Option.none => Widget.column List.empty,
+        Option.some doc => ply_doc_widget st (Option.some doc) (EditorState.selections_of st)
+    }
+
+/// One document's rows, from `sel`, as a column.
+def ply_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections) : Widget :=
+    match doc {
+        Option.none => Widget.column List.empty,
         Option.none => Widget.column List.empty,
         Option.some doc =>
             // The document is read three times (the window, the rows,
@@ -968,10 +1106,6 @@ def ply_body_widget (st : EditorState) : Widget :=
             let first : I64 := ply_first_visible st (Shared.get shared) in
             let left : I64 := ply_left_col st (Shared.get shared) in
             let rows : List RowView := View.rows (Shared.get shared) first height in
-            // THE CARET COMES FROM THE STATE, not the document: it is view state
-            // (one per open buffer, Phase 8), which is why this layer -- the one
-            // that knows which view it is drawing -- is where it is read.
-            let sel : Selections := EditorState.selections_of st in
             Widget.column (ply_row_widgets (Shared.get shared) sel rows left width)
     }
 

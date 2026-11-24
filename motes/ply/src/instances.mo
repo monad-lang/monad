@@ -26,6 +26,7 @@
 //     `tui` `DialogModel` (that would alias an `InputState`; see
 //     `types.mo`'s note on the variant).
 
+use init::shared {Shared}
 use lib::types {Selection, Change, Mode, Pane, SplitTree}
 
 pub instance Copy Selection {
@@ -60,46 +61,46 @@ pub instance Copy Mode {
 
 // ── the pane tree (Phase 8) ────────────────────────────────────────────────
 //
-// COPY IS WHAT THE AFFINE RULE ASKS FOR HERE. Splitting, closing and focusing
-// each ask a `vsplit` node for its left side's `pane_count` and then recurse INTO
-// that same left side -- two uses of one value. A tree of immutable records is
-// precisely the thing a duplicate is sound for: `Pane` holds an `I64`, a
-// `Selections` and two more `I64`s, so there is no shared mutable state anywhere
-// to alias. The tree therefore gets a real deep copy rather than a byte copy,
-// because a recursive value has no primitive one to reach for.
+// COPY IS WHAT THE AFFINE RULE ASKS FOR, at a dozen sites. Every tree walk asks a
+// node for its left side's `pane_count` and then recurses INTO that side; under
+// the affine rule that is two uses of one value. A tree of immutable records is
+// precisely the thing a duplicate is sound for -- `Pane` holds an `I64`, a
+// `Selections`, and two more `I64`s, so there is no mutable state to alias and a
+// deep copy is observationally a `memcpy`.
+//
+// THE RECURSION IS DEFINED BEFORE THE INSTANCES, with its `#[terminating]`, so the
+// checker sees the well-founded walk rather than a superclass it has to solve.
+#[terminating]
+def ply_tree_copy (a : SplitTree) : SplitTree :=
+    match a {
+        SplitTree.leaf pane => SplitTree.leaf (ply_pane_copy pane),
+        SplitTree.vsplit l r => split_two false l r,
+        SplitTree.hsplit l r => split_two true l r
+    }
+
+/// The two children of a node, each copied. Split out so the copy reads each
+/// child once (`ply_tree_copy`'s call is the only use).
+#[terminating]
+def split_two (stacked : Bool) (l : SplitTree) (r : SplitTree) : SplitTree :=
+    let left : Shared SplitTree := Shared.of l in
+    let right : Shared SplitTree := Shared.of r in
+    if stacked
+    then SplitTree.hsplit (ply_tree_copy (Shared.get left)) (ply_tree_copy (Shared.get right))
+    else SplitTree.vsplit (ply_tree_copy (Shared.get left)) (ply_tree_copy (Shared.get right))
+
+/// One pane restated -- the value the two copies share.
+def ply_pane_copy (pane : Pane) : Pane :=
+    match pane {
+        { doc, selections, scroll, hscroll } =>
+            { doc := doc, selections := selections, scroll := scroll, hscroll := hscroll }
+    }
 
 pub instance Copy Pane {
     def copy (a : Pane) : Pair Pane Pane :=
-        match a {
-            { doc, selections, scroll, hscroll } =>
-                let one : Pane :=
-                    { doc := doc, selections := selections, scroll := scroll,
-                        hscroll := hscroll } in
-                let two : Pane :=
-                    { doc := doc, selections := selections, scroll := scroll,
-                        hscroll := hscroll } in
-                Pair.pair one two
-        }
+        Pair.pair (ply_pane_copy a) (ply_pane_copy a)
 }
 
 pub instance Copy SplitTree {
     def copy (a : SplitTree) : Pair SplitTree SplitTree :=
         Pair.pair (ply_tree_copy a) (ply_tree_copy a)
 }
-
-/// The deep duplicate the instance above pairs. Recursive, so it is the tree's
-/// own copy rather than a field-wise one: `vsplit l r` duplicates `l` and `r`.
-#[terminating]
-def ply_tree_copy (a : SplitTree) : SplitTree :=
-    match a {
-        SplitTree.leaf pane => SplitTree.leaf (ply_pane_copy pane),
-        SplitTree.vsplit l r => SplitTree.vsplit (ply_tree_copy (Shared.get (Shared.of l))) (ply_tree_copy r),
-        SplitTree.hsplit l r => SplitTree.hsplit (ply_tree_copy (Shared.get (Shared.of l))) (ply_tree_copy r)
-    }
-
-/// A pane's duplicate, read once per use.
-def ply_pane_copy (pane : Pane) : Pane :=
-    match pane {
-        { doc, selections, scroll, hscroll } =>
-            { doc := doc, selections := selections, scroll := scroll, hscroll := hscroll }
-    }

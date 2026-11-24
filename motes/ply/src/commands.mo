@@ -25,7 +25,14 @@
 // the rule was written for.
 
 use init::shared {Shared}
-use lib::types {Rope, Selection, Selections, Change, History, Mode, ConfirmKind}
+use lib::types {Rope, Selection, Selections, Change, History, Mode, ConfirmKind,
+    Pane, SplitTree}
+use lib::pane {panes_of, pane_at, with_pane_at, only_pane_at, split_focused,
+    split_single, close_pane_at, pane_on, pane_doc, pane_selections,
+    pane_scroll, pane_hscroll, pane_with_doc, pane_with_selections,
+    pane_with_scroll, pane_from_state, state_follows_pane}
+use lib::model {EditorState.split_of, EditorState.with_split,
+    EditorState.without_split, EditorState.focus_of, EditorState.with_focus}
 use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
@@ -142,6 +149,16 @@ pub def Registry.default : List Command :=
         cmd_of "write" "write the buffer to its file" cmd_write,
         cmd_of "write_quit" "write the buffer, then quit if the write succeeded" cmd_write_quit,
         cmd_of "quit" "exit the editor (asks first when changes are unsaved)" cmd_quit,
+        cmd_of "split_vertical" "split the window: a new pane on the right" cmd_split_vertical,
+        cmd_of "split_horizontal" "split the window: a new pane below" cmd_split_horizontal,
+        cmd_of "pane_next" "focus the next pane" cmd_pane_next,
+        cmd_of "pane_prev" "focus the previous pane" cmd_pane_prev,
+        cmd_of "pane_left" "focus the pane to the left" cmd_pane_left,
+        cmd_of "pane_down" "focus the pane below" cmd_pane_down,
+        cmd_of "pane_up" "focus the pane above" cmd_pane_up,
+        cmd_of "pane_right" "focus the pane to the right" cmd_pane_right,
+        cmd_of "pane_close" "close the focused pane" cmd_pane_close,
+        cmd_of "pane_only" "close every pane but the focused one" cmd_pane_only,
         cmd_of "quit!" "exit the editor, discarding unsaved changes" cmd_quit_forced,
         cmd_of "request_quit" "ask to quit: a dialog when the buffer is dirty" cmd_request_quit,
         cmd_of "command_mode" "enter command mode" cmd_command_mode,
@@ -440,6 +457,141 @@ def cmd_request_quit (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     if active_dirty st
     then Pair.pair (EditorState.with_mode st (Mode.confirm ConfirmKind.quit 0)) Cmd.none
     else Pair.pair st Cmd.quit
+
+// ── panes and splits (Phase 8) ────────────────────────────────────────────
+//
+// THE PANE TREE IS CREATED LAZILY. `EditorState.split` is `none` in the ordinary
+// editor, so `:vsp` on an unsplit editor builds a one-pane tree from the current
+// buffer and caret and then splits it -- which is what makes the first split and
+// the fifth the same code path. Every other pane command refuses with a message
+// rather than growing a tree it was not asked for.
+
+/// The pane tree to work on: the state's own, or a one-pane tree built from the
+/// active buffer and caret when the editor has never been split.
+///
+/// THE LAZY CONSTRUCTION IS WHY `:sp` IS ONE LINE. The alternative -- keeping a
+/// tree from the start -- would make every frame walk a one-leaf tree and every
+/// single-buffer motion pay for a feature it does not use.
+pub def pane_tree_or_single (st : EditorState) : SplitTree :=
+    match EditorState.split_of st {
+        Option.some tree => tree,
+        Option.none =>
+            let doc : I64 := EditorState.active_of st in
+            split_single doc (EditorState.selections_of st)
+    }
+
+/// How many panes are on screen: 1 for an unsplit editor.
+pub def pane_count_of (st : EditorState) : I64 :=
+    List.length (panes_of (pane_tree_or_single st))
+
+/// `:vsp` / `Ctrl-w v`: one more pane on the RIGHT, showing the same buffer at
+/// the same place.
+///
+/// THE NEW PANE COPIES THE FOCUSED PANE, so the split shows the file you were in
+/// twice -- which is what `:vsp` means everywhere, and what lets a reader compare
+/// two parts of one file. Opening a DIFFERENT file in it is `:e` afterwards.
+def cmd_split_vertical (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let fresh : Pane := pane_on (EditorState.active_of st) (EditorState.selections_of st) in
+    command_split st false fresh
+        ("split: " ++ I64.to_string (pane_count_of st + 1) ++ " panes")
+
+/// `:sp` / `Ctrl-w s`: one more pane BELOW.
+def cmd_split_horizontal (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let fresh : Pane := pane_on (EditorState.active_of st) (EditorState.selections_of st) in
+    command_split st true fresh
+        ("split: " ++ I64.to_string (pane_count_of st + 1) ++ " panes")
+
+/// The shared body of the two splits: grow the tree at the focused pane, then
+/// FOCUS THE NEW one -- a split you cannot type into is not a split.
+def command_split (st : EditorState) (horizontal : Bool) (fresh : Pane) (msg : String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let shared : Shared Pane := Shared.of fresh in
+    let tree : SplitTree := pane_tree_or_single st in
+    let focus : I64 := EditorState.focus_of st in
+    let grown : SplitTree :=
+        split_focused tree focus horizontal (Shared.get shared) in
+    let after : EditorState :=
+        EditorState.with_focus (EditorState.with_split st grown) (focus + 1) in
+    let landed : EditorState := EditorState.with_status after msg in
+    Pair.pair (state_follows_pane landed grown (focus + 1)) Cmd.none
+
+/// `Ctrl-w w`: the next pane, wrapping -- the one chord that reaches every pane
+/// without counting them.
+def cmd_pane_next (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st 1
+
+/// `Ctrl-w W` / `Ctrl-w p`: the previous pane.
+def cmd_pane_prev (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st (0 - 1)
+
+/// Focus `delta` panes on, wrapping around. The wrap is what makes `Ctrl-w w`
+/// usable with two panes and with five.
+def pane_focus_shift (st : EditorState) (delta : I64) : Pair EditorState (Cmd EditorMsg) :=
+    let tree : SplitTree := pane_tree_or_single st in
+    let count : I64 := List.length (panes_of tree) in
+    if I64.beq count 1
+    then Pair.pair (EditorState.with_status st "one pane; :vsp splits") Cmd.none
+    else
+        let from : I64 := EditorState.focus_of st in
+        let raw : I64 := from + delta in
+        let next : I64 := if raw < 0 then count - 1 else if Bool.not (raw < count) then 0 else raw in
+        Pair.pair (state_follows_pane (EditorState.with_focus st next) tree next) Cmd.none
+
+/// `Ctrl-w h/j/k/l`: focus the pane in a direction.
+///
+/// A DIRECTION IS NOT AN INDEX, so this maps the request onto the tree's own
+/// order: left/up is "the previous pane", right/down is "the next". That is
+/// exactly right for a row of panes and approximately right for a grid, which is
+/// the honest limitation of an index-ordered tree -- a geometric walk would need
+/// every pane's `Rect`, and those only exist after layout, which the update does
+/// not run.
+def cmd_pane_left (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st (0 - 1)
+
+def cmd_pane_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st (0 - 1)
+
+def cmd_pane_right (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st 1
+
+def cmd_pane_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    pane_focus_shift st 1
+
+/// `Ctrl-w c` / `:close`: drop the focused pane, or refuse when it is the last.
+///
+/// THE REFUSAL IS THE INTERESTING HALF: an editor with nowhere to draw cannot be
+/// recovered from by another command, so the tree's own "you cannot close the
+/// last pane" becomes a status line rather than a crash.
+def cmd_pane_close (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let tree : SplitTree := pane_tree_or_single st in
+    let focus : I64 := EditorState.focus_of st in
+    match close_pane_at tree focus {
+        Option.none =>
+            Pair.pair (EditorState.with_status st "cannot close the last pane") Cmd.none,
+        Option.some fewer =>
+            // THE TREE IS READ TWICE (the count, then the focus change), so one
+            // handle serves both.
+            let shared : Shared SplitTree := Shared.of fewer in
+            if I64.beq (List.length (panes_of (Shared.get shared))) 1
+            then
+                // ONE PANE LEFT: collapse to the plain editor, so the frames and
+                // the motions are the unsplit ones again -- not a one-leaf tree
+                // pretending to be a split.
+                Pair.pair (EditorState.without_split st) Cmd.none
+            else
+                let next : I64 := if I64.beq focus 0 then 0 else focus - 1 in
+                let focused : EditorState := EditorState.with_focus st next in
+                Pair.pair (state_follows_pane focused (Shared.get shared) next) Cmd.none
+    }
+
+/// `Ctrl-w o` / `:only`: collapse everything but the focused pane.
+def cmd_pane_only (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let tree : SplitTree := pane_tree_or_single st in
+    let focus : I64 := EditorState.focus_of st in
+    let single : SplitTree := only_pane_at tree focus in
+    let focused : EditorState := state_follows_pane st single 0 in
+    Pair.pair (EditorState.with_status (EditorState.without_split focused)
+        "only one pane") Cmd.none
 
 /// The dialog's scroll offset, read once.
 def hover_scroll_of (dialog : DialogModel) : I64 :=
@@ -1723,6 +1875,17 @@ pub def parse_command (line : String) : Option String :=
     else if String.beq line "bprevious" then Option.some "buffer_prev"
     else if String.beq line "noh" then Option.some "clear_status"
     else if String.beq line "refs" then Option.some "list_references"
+    // ── panes (Phase 8) ──────────────────────────────────────────────────
+    //
+    // THE VIM SPELLINGS, because they are what a user's hand already knows and
+    // because a command with two names is cheaper to learn than one with a new
+    // name. `:vsplit`/`:split`/`:only`/`:close` are the long forms.
+    else if String.beq line "vsp" then Option.some "split_vertical"
+    else if String.beq line "vsplit" then Option.some "split_vertical"
+    else if String.beq line "sp" then Option.some "split_horizontal"
+    else if String.beq line "split" then Option.some "split_horizontal"
+    else if String.beq line "only" then Option.some "pane_only"
+    else if String.beq line "close" then Option.some "pane_close"
     else Option.none
 
 /// The path `:e <path>` / `:edit <path>` names, or `none` when the line is

@@ -273,7 +273,30 @@ def km_other_mode_bindings : List Binding :=
         // claim resolves to -- and Escape is deliberately here as well, so a
         // cancelled dialog has a resolution even if the component changes its
         // mind about what Escape answers.
-        km_bind "confirm" Key.escape "normal_mode"]
+        km_bind "confirm" Key.escape "normal_mode",
+        // ── panes (Phase 8) ─────────────────────────────────────────────
+        //
+        // `Ctrl-w` IS A PREFIX, NOT A MODE. `Keymap.resolve` already handles a
+        // multi-key chord (`pending` on the state, `KeyResult.prefix` while it
+        // waits), so the pane keys need no new machinery -- and putting them in
+        // the `normal` table means a user rebinding `Ctrl-w h` in `ply.toml`
+        // lands in the same table the defaults do.
+        //
+        // THE ROWS ARE SPELLED ONCE, in `Ctrl-w`'s table; the two-key forms are
+        // what a Vim user's hand already knows, and the commands behind them are
+        // the same ones `:vsp`/`:sp`/`:only` call.
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "v") "split_vertical",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "s") "split_horizontal",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "w") "pane_next",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "W") "pane_prev",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "p") "pane_prev",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "h") "pane_left",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "j") "pane_down",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "k") "pane_up",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "l") "pane_right",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "c") "pane_close",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "q") "pane_close",
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "o") "pane_only"]
 
 /// The answer as `(command, is_prefix)`: `some name` with `false` for a
 /// match, `none` with `true` for a waiting chord, `none`/`false` for
