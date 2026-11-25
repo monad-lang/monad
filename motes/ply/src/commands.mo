@@ -224,7 +224,12 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         //
         // A SERVER-LESS RUN PAYS NOTHING: `lsp_pump` matches on the transport
         // handle and answers `Cmd.none` when there is none.
-        EditorMsg.tick => Pair.pair st (lsp_pump st),
+        // A TICK ADVANCES THE FRAME COUNTER FIRST, because that counter is the only clock
+        // the pure fold has: `last_click` compares two frame numbers to decide whether two
+        // presses are a double click, and a counter that never moved would make every click
+        // forever "in time".
+        EditorMsg.tick => Pair.pair (EditorState.with_frame st (EditorState.frame_of st + 1))
+            (lsp_pump st),
         // The drain's quiet answer -- a frame that found nothing waiting, or a
         // `didOpen` that was sent. TWO JOBS, and the order matters.
         //
@@ -3487,7 +3492,91 @@ def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// selection from wherever the last press was.
 def pressed (st : EditorState) (row : I64) (col : I64) : EditorState :=
     let placed : EditorState := clicked st row col in
-    anchored_at placed row col
+    let anchored : EditorState := anchored_at placed row col in
+    double_or_single st anchored
+
+/// `double_click_frames`: how many frames apart two clicks may be and still count as a
+/// double. Two, because `ply_tick_ms` is 250 ms -- so a double click lands within half a
+/// second, the ordinary threshold, and the constant is readable instead of buried.
+def double_click_frames : I64 := 2
+
+/// A press that repeats the PREVIOUS one IN THE SAME PLACE AND IN TIME becomes a WORD
+/// SELECTION; anything else is recorded as an ordinary click.
+///
+/// THE COMPARISON IS AGAINST THE STATE BEFORE THE PRESS, which is why `before` is a
+/// parameter: `clicked` has already moved the caret, so this click is read off `after` and
+/// the PREVIOUS one off `before`.
+///
+/// A DOUBLE CLICK SELECTS THE WORD UNDER THE CURSOR, from its start to its end, through the
+/// same `prev_word_start`/`word_end` the motions use -- so a double click and `w`/`e`
+/// cannot disagree about where a word begins.
+def double_or_single (before : EditorState) (after : EditorState) : EditorState :=
+    match EditorState.active_doc after {
+        Option.none => after,
+        Option.some doc =>
+            let byte : I64 := primary_head after in
+            if is_double_click before byte
+            then word_selected after doc byte
+            else EditorState.with_last_click after (Option.some (click_stamp after byte))
+    }
+
+/// Whether `byte` repeats the last click, in place and in time.
+def is_double_click (st : EditorState) (byte : I64) : Bool :=
+    match EditorState.last_click_of st {
+        Option.none => false,
+        Option.some previous => double_matches st previous byte
+    }
+
+/// The second half of `is_double_click`, with the previous click in hand.
+def double_matches (st : EditorState) (previous : Pair I64 I64) (byte : I64) : Bool :=
+    let shared : Shared (Pair I64 I64) := Shared.of previous in
+    Bool.and (I64.beq (click_byte (Shared.get shared)) byte)
+        (click_gap (Shared.get shared) (EditorState.frame_of st))
+
+/// Whether the two clicks are within the window: `frame - last <= double_click_frames`. A
+/// frame that has not advanced at all counts, since two clicks folded back to back are
+/// certainly a double.
+///
+/// A NEGATIVE GAP CANNOT ARISE from one run (the counter only grows) but is treated as a
+/// match, because a negative difference means the stamps came from different states, where
+/// "quick enough" is the safer reading than "far apart".
+def click_gap (previous : Pair I64 I64) (frame : I64) : Bool :=
+    let elapsed : I64 := frame - click_frame previous in
+    if I64.lt elapsed 0 then true else at_most elapsed double_click_frames
+
+/// `a <= b`, for `I64`.
+def at_most (a : I64) (b : I64) : Bool :=
+    Bool.not (I64.lt b a)
+
+/// The stamp for this click: its byte and the current frame.
+def click_stamp (st : EditorState) (byte : I64) : Pair I64 I64 :=
+    Pair.pair byte (EditorState.frame_of st)
+
+/// The byte half of a click stamp.
+def click_byte (c : Pair I64 I64) : I64 :=
+    match c {
+        Pair.pair byte _frame => byte
+    }
+
+/// The frame half of a click stamp.
+def click_frame (c : Pair I64 I64) : I64 :=
+    match c {
+        Pair.pair _byte frame => frame
+    }
+
+/// The word under `byte`, selected.
+def word_selected (st : EditorState) (doc : Document) (byte : I64) : EditorState :=
+    let shared : Shared Document := Shared.of doc in
+    let rope : Rope := doc_rope (Shared.get shared) in
+    let start : I64 := word_span_start rope byte in
+    let stop : I64 := word_end rope byte in
+    with_selections st (sel_from start stop)
+
+/// The START of the word `byte` falls in, which for a click INSIDE a word means its first
+/// byte: walking back from one past the click crosses the run the click landed in, so a
+/// click on the second letter still selects the whole word.
+def word_span_start (rope : Rope) (byte : I64) : I64 :=
+    prev_word_start rope (byte + 1)
 
 /// The anchor for a cell, or `none` when the cell names no pane. A cell that names no
 /// pane CLEARS the anchor rather than leaving the previous one in place -- a stale anchor

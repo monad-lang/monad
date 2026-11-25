@@ -297,6 +297,50 @@ def test_a_press_on_a_divider_records_no_anchor : Bool :=
         Option.some _ => false
     }
 
+// ── double-click ────────────────────────────────────────────────────────
+
+/// A SECOND CLICK IN THE SAME PLACE AND IN TIME SELECTS THE WORD. The buffer is
+/// "abcdefgh" per line, so a click in its first cell selects all eight bytes: line 1 starts
+/// at byte 9 and the word runs to 17.
+#[test]
+def test_a_double_click_selects_the_word : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let first : EditorState := pg_fold_key st (pg_click 2 6) in
+    let second : EditorState := pg_fold_key first (pg_click 2 6) in
+    Bool.and (I64.beq (pg_sel_anchor second) 9) (I64.beq (pg_sel_head second) 17)
+
+/// A CLICK INSIDE THE WORD SELECTS FROM ITS START: pressing the third letter still takes
+/// the whole word, because the scan walks back over the run the click landed in.
+#[test]
+def test_a_double_click_inside_the_word_takes_all_of_it : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let first : EditorState := pg_fold_key st (pg_click 2 8) in
+    let second : EditorState := pg_fold_key first (pg_click 2 8) in
+    Bool.and (I64.beq (pg_sel_anchor second) 9) (I64.beq (pg_sel_head second) 17)
+
+/// TWO CLICKS IN DIFFERENT PLACES ARE TWO PLACEMENTS, however quick -- the byte is part of
+/// what makes a double.
+#[test]
+def test_two_clicks_apart_are_not_a_double : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let first : EditorState := pg_fold_key st (pg_click 2 6) in
+    let second : EditorState := pg_fold_key first (pg_click 4 6) in
+    I64.beq (pg_sel_anchor second) (pg_sel_head second)
+
+/// TWO CLICKS FAR APART IN TIME ARE NOT A DOUBLE: the tick advances the frame, and a click
+/// after enough ticks is a fresh placement.
+#[test]
+def test_two_clicks_far_apart_are_not_a_double : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let first : EditorState := pg_fold_key st (pg_click 2 6) in
+    let waited : EditorState := pg_tick (pg_tick (pg_tick (pg_tick first))) in
+    let second : EditorState := pg_fold_key waited (pg_click 2 6) in
+    I64.beq (pg_sel_anchor second) (pg_sel_head second)
+
+/// The tick's state half, which is where the frame counter advances.
+def pg_tick (st : EditorState) : EditorState :=
+    pg_fold st EditorMsg.tick
+
 // ── helpers ─────────────────────────────────────────────────────────────
 
 /// `Option.none`, spelled as a predicate for a test body's `Bool.and`.

@@ -585,6 +585,22 @@ pub struct EditorState {
     ///
     /// `Option.none` is the ordinary state: no button held.
     drag_anchor : Option (Pair I64 I64),
+    /// THE PREVIOUS CLICK, as `(byte, frame)` -- what tells a DOUBLE click from two
+    /// singles.
+    ///
+    /// A FRAME NUMBER, NOT A WALL-CLOCK TIME, and that is the honest choice here: the
+    /// state is pure and `update` cannot read a clock, while the frame counter is already
+    /// advanced once per tick (`ply_tick_ms`, 250 ms). Two clicks in ADJACENT frames are
+    /// therefore at most a quarter second and at least a keystroke apart, which is the
+    /// window a double click needs -- and `double_click_frames` states it as a number
+    /// instead of leaving it implicit.
+    ///
+    /// THE BYTE IS PART OF IT: a double click means two clicks in the SAME PLACE. Two
+    /// clicks a screen apart are two separate placements, however quick.
+    last_click : Option (Pair I64 I64),
+    /// A COUNTER ADVANCED ONCE PER TICK. The only clock the pure fold has, and it exists
+    /// for `last_click` above: without it "how long ago" is unanswerable.
+    frame : I64,
     /// The URIs the server has been TOLD about (`textDocument/didOpen`).
     ///
     /// A SET OF ANNOUNCEMENTS, NOT A SET OF BUFFERS. A server's world is made of
@@ -637,6 +653,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         lsp := Option.none,
         pending_jump := Option.none,
         drag_anchor := Option.none,
+        last_click := Option.none,
+        frame := 0,
         announced := List.empty }
 
 /// The active document, or none when the state holds no buffer (the
@@ -986,6 +1004,23 @@ pub def EditorState.with_pending_jump (st : EditorState) (j : LspJump) : EditorS
 pub def EditorState.without_pending_jump (st : EditorState) : EditorState :=
     { st with pending_jump := Option.none }
 
+/// The previous click, as `(byte, frame)`, read once.
+pub def EditorState.last_click_of (st : EditorState) : Option (Pair I64 I64) :=
+    match st { { last_click, .. } => last_click }
+
+/// The state with the previous click recorded.
+pub def EditorState.with_last_click (st : EditorState) (click : Option (Pair I64 I64))
+    : EditorState :=
+    { st with last_click := click }
+
+/// The frame counter, read once.
+pub def EditorState.frame_of (st : EditorState) : I64 :=
+    match st { { frame, .. } => frame }
+
+/// The state with the frame counter set.
+pub def EditorState.with_frame (st : EditorState) (n : I64) : EditorState :=
+    { st with frame := n }
+
 /// Where a drag started, read once.
 pub def EditorState.drag_anchor_of (st : EditorState) : Option (Pair I64 I64) :=
     match st { { drag_anchor, .. } => drag_anchor }
@@ -1173,7 +1208,7 @@ pub instance Copy EditorState {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
                 search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
-                announced } =>
+                last_click, frame, announced } =>
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
                 // complete by construction, but a field the PATTERN omits can
@@ -1191,7 +1226,8 @@ pub instance Copy EditorState {
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
-                        drag_anchor := drag_anchor, announced := copy_list announced } in
+                        drag_anchor := drag_anchor, last_click := last_click, frame := frame,
+                        announced := copy_list announced } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -1202,7 +1238,8 @@ pub instance Copy EditorState {
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
-                        drag_anchor := drag_anchor, announced := copy_list announced } in
+                        drag_anchor := drag_anchor, last_click := last_click, frame := frame,
+                        announced := copy_list announced } in
                 Pair.pair one two
         }
 }
