@@ -11,11 +11,11 @@
 /// the one bug a click handler must not have.
 use lib::model {Document, EditorState, EditorState.init, EditorState.with_split,
     EditorState.with_focus, EditorState.focus_of, EditorState.active_of,
-    EditorState.selections_of, EditorMsg, on_event}
+    EditorState.selections_of, EditorState.with_mode, EditorMsg, on_event}
 use lib::commands {update}
 use lib::view {ply_pane_rects, ply_pane_at_point, ply_pane_direction, ply_rect_has}
 use lib::pane {pane_at, pane_on, pane_doc, split_focused, panes_of}
-use lib::types {Selections, SplitTree, Pane}
+use lib::types {Selections, SplitTree, Pane, Mode}
 use lib::selection {Selections.cursor, Selections.primary_sel}
 use tui::types {Rect, Event, MouseEvent, MouseButton, Key}
 
@@ -218,6 +218,21 @@ def test_a_click_on_the_gutter_lands_at_the_line_start : Bool :=
     let st : EditorState := pg_split pg_two 0 in
     let after : EditorState := pg_fold_key st (pg_click 4 1) in
     I64.beq (pg_caret after) 27
+
+/// A CLICK WHILE A DIALOG IS OPEN CHANGES NOTHING. The box covers part of the screen, so
+/// a click that looks like it landed on text may have landed on the dialog; editing the
+/// buffer behind a confirmation is the one thing a modal must not allow.
+#[test]
+def test_a_click_is_refused_while_a_dialog_is_open : Bool :=
+    let asked : EditorState := pg_picker_open (pg_split pg_two 0) in
+    let after : EditorState := pg_fold_key asked (pg_click 4 8) in
+    Bool.and (I64.beq (EditorState.focus_of after) 0) (I64.beq (pg_caret after) 0)
+
+/// The state with the file picker up. The `Mode` is built here rather than through a key
+/// sequence, because the picker is entered by its own command and by the reference list --
+/// neither of which a synthetic keystroke can reach without a directory listing.
+def pg_picker_open (st : EditorState) : EditorState :=
+    EditorState.with_mode st (Mode.picker "" 0)
 
 // ── helpers ─────────────────────────────────────────────────────────────
 

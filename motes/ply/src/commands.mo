@@ -3487,6 +3487,40 @@ def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// pane that was clicked and its buffer becomes the editor's active one. Doing it the
 /// other way round would place a byte offset from one buffer's text into another's.
 def clicked (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    if dialog_open st
+    then clicked_in_dialog st
+    else clicked_in_body st row col
+
+/// WHETHER A MODAL SURFACE IS UP. A click while one is open must not reach the buffer
+/// underneath: the dialog covers part of the screen, so a click that looks like it landed
+/// on text may well have landed on the box, and editing the buffer behind a confirmation
+/// is the one thing a modal must not allow.
+///
+/// THE DIALOG'S OWN CLICKS ARE NOT HANDLED YET, and that is a deliberate line rather than
+/// an omission. tui's `DialogModel` has a `mouse` handler and would serve the PICKER, but
+/// ply's hover and confirm dialogs are PLAIN `Copy` PAYLOADS (`Mode.hover text scroll`,
+/// `Mode.confirm kind sel`) precisely because a `DialogModel` inside `Copy`-carrying `Mode`
+/// aliases its `InputState` and segfaults. So there is no dialog object to forward a click
+/// to in two of the three modes, and inventing a per-mode click mapping here would put the
+/// dialog's keymap in two places. The keys work in all three modes; a click is refused.
+def dialog_open (st : EditorState) : Bool :=
+    match EditorState.mode_of st {
+        Mode.normal => false,
+        Mode.picker _query _sel => true,
+        Mode.hover _text _scroll => true,
+        Mode.confirm _kind _sel => true,
+        Mode.search _query _forward => true,
+        // The editing modes are not modal SURFACES: a click edits, which is the point.
+        Mode.insert _count => false,
+        Mode.select _unit => false,
+        Mode.command _line _sel => false
+    }
+
+/// The click, refused: a modal surface is up, so nothing under it moves.
+def clicked_in_dialog (st : EditorState) : EditorState := st
+
+/// The click, resolved against the panes.
+def clicked_in_body (st : EditorState) (row : I64) (col : I64) : EditorState :=
     let tree : SplitTree := pane_tree_or_single st in
     // THE TERMINAL REPORTS A 1-BASED CELL and every rectangle here is 0-based, so the
     // conversion happens once, here, rather than in each lookup.
