@@ -247,7 +247,12 @@ says so, so an unattended plan never blocks on a question.
 /model [name]                        show/pick (TUI) or set the model
 /compact [instructions]              summarize the context, keep a recent tail
 /thinking [on|off]                   show or set the provider's reasoning channel
-/provider [ollama|mistral|openrouter|anthropic|mock] [model]  show or set the provider
+/provider [name] [model]              show or set the provider (see Providers)
+/providers [init|reload|keys|key <name> <value|--forget>]
+                                      list the configured providers; init writes the built-ins,
+                                      reload re-reads the files, keys shows where each key comes
+                                      from, key writes one to the configured backend (keys migrate
+                                      moves [api_keys] entries into the keyring)
 /plan [approve manual|allow_edit|auto]  show the current plan; approve leaves plan mode
 /permissions [allow|revoke ...]      list or manage session approval grants
 /settings [<key> <value>|save project|global]  change or save settings
@@ -298,7 +303,7 @@ Token budgets are deliberately tight because every tool result is re-sent
 on each later request of the turn: `shell` shows 160 lines and `search` 200 lines,
 both 32 KiB; `read` 32 KiB, `monad_check` the first 40 diagnostics and
 warnings, and `monad_eval` 16 KiB of output. `max_tokens` is clamped to
-the provider's accepted ceiling (8192 for anthropic/openrouter/mistral;
+the provider's accepted ceiling (16384 for anthropic/openrouter/mistral/nebius;
 never raised, and Ollama/mock are uncapped), and `/settings max_tokens`
 reports the effective value. A reply cut off at `max_tokens` with no text
 (the budget went to reasoning) or a half-written tool call is resent once at
@@ -320,8 +325,91 @@ name is still selectable (an API list can be partial). The settings
 `model` is used as-is; no built-in family table rewrites or refuses it.
 Without a list, `/provider mistral` starts from its preferred name
 (`mistral-large-latest`); a fetched list picks the preferred name when
-listed, else the first model returned. OpenRouter has no preferred name,
-so `/provider openrouter` fetches its list (or takes an explicit model).
+listed, else the first model returned. OpenRouter and Nebius have no
+preferred name, so `/provider openrouter` (or `nebius`) fetches the list
+(or takes an explicit model).
+
+## Providers
+
+Which providers weaver may talk to is a TABLE, not a hard-coded list, so
+adding a vendor is a config edit rather than a new build. It lives in two
+files, resolved in the same order as the settings:
+
+```
+~/.weaver/providers.toml     # yours; seeded on first run (WEAVER_PROVIDERS overrides the path)
+.weaver/providers.toml       # the project's; read only once the project is trusted
+```
+
+**The file is authoritative.** When `~/.weaver/providers.toml` exists, its
+entries are the whole list -- deleting one means that provider is gone.
+Weaver's built-ins are used only when no file exists at all, and they are
+what a fresh file is seeded with, so the two agree on day one. A project
+entry overrides a global entry with the same name.
+
+Each entry is a `[providers.<name>]` table; only `name` (the table key)
+and `base_url` are required:
+
+```toml
+[providers.ollama]
+base_url = "http://localhost:11434"
+api_key_env = "OLLAMA_API_KEY"
+preferred_model = "qwen2.5-coder"
+context_window = 32768
+wire = "openai"
+
+[providers.nebius]
+base_url = "https://api.studio.nebius.ai"
+api_key_env = "NEBIUS_API_KEY"
+wire = "openai"
+context_window = 128000
+max_tokens_cap = 16384
+```
+
+| Field | Meaning |
+|---|---|
+| `base_url` | The host. **No trailing `/v1`** -- both wires append it |
+| `api_key_env` | The variable holding the key; omit for a server that wants none |
+| `wire` | `openai` (the default, any OpenAI-compatible host), `anthropic`, `mock` |
+| `preferred_model` | A name to TRY when none is configured -- never an availability claim |
+| `model_hint` | Extra text in the "needs a model" error (OpenRouter's vendor-qualified names) |
+| `context_window` | What the autocompact estimate is a fraction of |
+| `max_tokens_cap` | The output ceiling weaver clamps to (never raised) |
+| `legacy_max_tokens_cap` | The old cap, raised on resume when it was weaver's own choice |
+| `thinking` | Start with the provider's reasoning channel on |
+
+Shipped: `ollama`, `mistral`, `openrouter`, `nebius`, `anthropic` and the
+offline `mock`. A malformed entry is dropped with a warning naming it --
+its siblings survive, and weaver still starts, so a config typo is never
+fatal. `/providers` lists what is loaded, `/providers init` writes the
+built-ins to a path, and `/providers reload` re-reads both files.
+
+### Keys
+
+A provider's key is never a setting. It comes from the `.weaver` file's
+`[api_keys]` table (keyed by provider name, the fallback), the OS keyring,
+a `key_command` (a secrets-manager CLI such as `op read`), or the
+provider's `api_key_env`. `key_backend` in the file picks the source;
+`auto` (the default) tries file, then keyring, then env, first hit wins.
+A named backend is exactly one source -- `key_backend = "env"` will not
+fall back to a plaintext file. A missing keyring (no `secret-tool`, no
+session bus, a locked keyring) degrades to the next source with one
+warning, never a refusal to start.
+
+```toml
+key_backend = "auto"                                   # auto | keyring | command | file | env
+key_command = "op read op://Private/nebius/credential" # with key_backend = "command"
+
+[api_keys]              # the fallback, still plaintext on disk
+mistral = "..."
+```
+
+`/providers keys` lists where each provider's key comes from (never the
+value), `/providers key <name> <value>` writes it to the configured
+backend (`--forget` removes it), and `/providers keys migrate` moves the
+file's `[api_keys]` entries into the keyring. A secret is passed on the
+keyring program's stdin, never in argv, and there is deliberately no
+`--api-key` flag: a key on a command line leaks into shell history and
+`ps`.
 
 Every provider request has a timeout: one 30 s deadline covering
 connect, write and response for one-shot calls, a 120 s per-read idle
@@ -489,17 +577,18 @@ compact_at = 80        # autocompact at this percentage of it (0 disables)
 
 [mcp_caps]             # per-server capability override, keyed by the
 my-server = "read"      # exact --mcp executable: read | write | exec | net
-
-[api_keys]             # per-provider API keys, keyed by provider name:
-mistral = "..."         # ollama | mistral | openrouter | anthropic
 ```
+
+API keys are NOT settings: they live in `providers.toml` (see Keys), not
+here. A leftover `[api_keys]` table in `config.toml` is reported at
+startup and otherwise ignored.
 
 A missing or unparsable file contributes nothing; a bad value drops its
 own entry, never the file. Unknown top-level keys are ignored but
 reported in the startup warnings (the TUI's first transcript block, or
-stderr in the line-based UI), with a near-miss hint -- `[api_key]`
-instead of `[api_keys]` would otherwise be silently dead. The entries
-inside `[mcp_caps]` and `[api_keys]` are free-form and never warn. The
+stderr in the line-based UI), with a near-miss hint. The entries inside
+`[mcp_caps]` are free-form and never warn; a stray `[api_keys]` table
+gets one targeted line saying keys moved to `providers.toml`. The
 built-in floor is ollama / the provider's default model / 500 turns /
 the provider's window / manual mode.
 
@@ -606,17 +695,12 @@ session directory at once.
 
 ### API keys
 
-An `[api_keys]` entry wins over the provider's env var (`MISTRAL_API_KEY`
-and friends stay the fallback when the file does not speak for a
-provider); there is deliberately no `--api-key` flag -- a key on a
-command line leaks into shell history and `ps`.
-
-Keys are plaintext on disk. `~/.weaver/config.toml` is the recommended
-home for them; the project file is gitignored but plaintext is
-plaintext, and a key that came from there prints one startup warning
-naming the providers. A saved session (`/save`) never contains key
-material -- the checkpoint keeps only the env var name, and a resumed
-session re-resolves its key from settings/env at startup.
+Keys live with the provider in `providers.toml`, not in `config.toml`:
+a `[api_keys]` entry (the plaintext fallback), the OS keyring, a
+`key_command`, or the provider's `api_key_env` -- picked by
+`key_backend`, described under Providers > Keys. A saved session
+(`/save`) never contains key material: the checkpoint keeps only the
+env var name, and a resumed session re-resolves its key at startup.
 
 ## Context management
 

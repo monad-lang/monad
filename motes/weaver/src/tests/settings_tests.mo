@@ -9,7 +9,7 @@
 use std::test {Test.write_fixture}
 use weaver::settings {
     Settings, Settings.empty, Settings.merge, Settings.load_of_path,
-    Settings.cap_of, Settings.key_of, Loaded, parse_settings, parse_warned, parse_cap,
+    Settings.cap_of, Loaded, parse_settings, parse_warned, parse_cap, Settings.known_keys,
     SettingsUpdate, Settings.render_update, Settings.validate,
     Settings.service, Settings.service_settings,
 }
@@ -19,6 +19,7 @@ use weaver::policy {Mode}
 use shuttle::gate {Capability}
 use std::map {Map, BTreeMap}
 use std::process {process_id}
+use std::list {List.any}
 
 // ── Option equality, field by field ─────────────────────────────────────
 
@@ -146,16 +147,15 @@ def test_parse_warned_good_file_is_silent : Bool :=
     opt_str_eq l.settings.provider (Option.some "mistral") && no_more l.warnings
 
 /// Unknown top-level keys are ignored by the parser but reported, with
-/// a near-miss hint -- `[api_key]` (the real-world typo) must point at
-/// `[api_keys]`.
+/// a near-miss hint when one is close enough to a real key.
 #[test]
 def test_parse_warned_unknown_table_warns_with_a_hint : Bool :=
-    let l : Loaded := parse_warned "/tmp/weaver/config.toml" "[api_key]\nmistral = \"x\"\n" in
+    let l : Loaded := parse_warned "/tmp/weaver/config.toml" "[mcp_cap]\nsrv = \"read\"\n" in
     match l.warnings {
         List.cons w rest =>
             is_settings w
-                && String.contains (WeaverError.show w) "unknown config key \"api_key\""
-                && String.contains (WeaverError.show w) "did you mean \"api_keys\""
+                && String.contains (WeaverError.show w) "unknown config key \"mcp_cap\""
+                && String.contains (WeaverError.show w) "did you mean \"mcp_caps\""
                 && no_more rest,
         List.empty => false,
     }
@@ -164,7 +164,7 @@ def test_parse_warned_unknown_table_warns_with_a_hint : Bool :=
 /// warn just because their entries are arbitrary.
 #[test]
 def test_parse_warned_unknown_scalar_warns : Bool :=
-    let l : Loaded := parse_warned "/tmp/c.toml" "max_turn = 5\nmodel = \"m\"\n\n[api_keys]\nmistral = \"k\"\n\n[mcp_caps]\nsrv = \"read\"\n" in
+    let l : Loaded := parse_warned "/tmp/c.toml" "max_turn = 5\nmodel = \"m\"\n\n[mcp_caps]\nsrv = \"read\"\n" in
     match l.warnings {
         List.cons w rest =>
             String.contains (WeaverError.show w) "unknown config key \"max_turn\""
@@ -211,7 +211,6 @@ def global_settings : Settings := {
     context_window := Option.none,
     compact_at := Option.none,
     caps := Map.insert "srv" Capability.read (Map.insert "keep" Capability.net BTreeMap.empty),
-    api_keys := Map.insert "mistral" "sk-global-mistral" (Map.insert "shared" "sk-global-shared" BTreeMap.empty),
 }
 
 /// The project file's shape: it overrides the provider and one server's
@@ -226,7 +225,6 @@ def project_settings : Settings := {
     context_window := Option.none,
     compact_at := Option.none,
     caps := Map.insert "srv" Capability.exec BTreeMap.empty,
-    api_keys := Map.insert "mistral" "sk-project-mistral" BTreeMap.empty,
 }
 
 /// The resolution order as one table: the project file wins per field
@@ -290,30 +288,26 @@ def test_load_of_path_present_file_parses : IO Bool := do {
         && opt_cap_eq (Settings.cap_of "srv" s) (Option.some Capability.read))
 }
 
-// ── [api_keys] (Phase 10 / Design 8) ────────────────────────────────────
+// ── [api_keys] moved to providers.toml ──────────────────────────────────
 
-/// The provider-key table parses like the caps table: string values
-/// keyed by provider name, a wrong TYPE dropping its own entry -- never
-/// the file -- and an absent provider simply having no key. An empty
-/// value says nothing and stays unsaid: an empty bearer header is worse
-/// than no key at all.
+/// `[api_keys]` is no longer a settings key at all: keys live in
+/// `providers.toml` (with the provider they belong to). A `config.toml`
+/// that still carries one gets the unknown-key warning, which is what
+/// `moved_keys_note` in `main.mo` turns into the "where did they go"
+/// line -- this pins the warning side.
 #[test]
-def test_parse_settings_api_keys : Bool :=
-    let s : Settings := parse_settings "provider = \"mistral\"\n\n[api_keys]\nmistral = \"sk-file-mistral\"\nopenrouter = \"sk-file-or\"\nbad = 42\nempty = \"\"\n" in
-    opt_str_eq (Settings.key_of "mistral" s) (Option.some "sk-file-mistral")
-        && opt_str_eq (Settings.key_of "openrouter" s) (Option.some "sk-file-or")
-        && opt_str_eq (Settings.key_of "bad" s) Option.none
-        && opt_str_eq (Settings.key_of "empty" s) Option.none
-        && opt_str_eq (Settings.key_of "anthropic" s) Option.none
+def test_api_keys_is_no_longer_a_settings_key : Bool :=
+    let l : Loaded := parse_warned "/tmp/c.toml" "provider = \"mistral\"\n\n[api_keys]\nmistral = \"sk-old\"\n" in
+    Bool.not (List.is_empty l.warnings)
+        && List.any (fn (w : WeaverError) => String.contains (WeaverError.show w) "api_keys") l.warnings
+        && Bool.not (List.any (fn (k : String) => String.beq k "api_keys") Settings.known_keys)
 
-/// The key tables union like the caps: the project file's entry wins
-/// per provider it speaks for, the global file's stands for the rest.
+/// A key table in a settings file contributes NOTHING to the resolved
+/// settings -- there is no field for it to land in any more.
 #[test]
-def test_merge_api_keys_project_wins_per_key : Bool :=
-    let m : Settings := Settings.merge global_settings project_settings in
-    opt_str_eq (Settings.key_of "mistral" m) (Option.some "sk-project-mistral")
-        && opt_str_eq (Settings.key_of "shared" m) (Option.some "sk-global-shared")
-        && opt_str_eq (Settings.key_of "anthropic" m) Option.none
+def test_an_api_keys_table_contributes_nothing : Bool :=
+    let s : Settings := parse_settings "provider = \"mistral\"\n\n[api_keys]\nmistral = \"sk-old\"\n" in
+    opt_str_eq s.provider (Option.some "mistral")
 
 // ── Saving (the /settings dialog's explicit targets) ───────────────────
 
@@ -446,7 +440,6 @@ def test_the_settings_service_round_trips : Bool :=
         auto_safety := Option.some false,
         plans := PlanSettings.empty,
         caps := caps,
-        api_keys := keys,
     } in
     let back : Settings := Settings.service_settings (Settings.service s) in
     opt_mode_eq back.mode (Option.some Mode.plan)
@@ -460,4 +453,3 @@ def test_the_settings_service_round_trips : Bool :=
         && opt_str_eq back.auto_on_danger (Option.some "deny")
         && opt_bool_eq back.auto_safety (Option.some false)
         && opt_cap_eq (Map.lookup "exec" back.caps) (Option.some Capability.exec)
-        && opt_str_eq (Map.lookup "anthropic" back.api_keys) (Option.some "k-1")

@@ -27,8 +27,15 @@ pub use lib::commands {
 pub use lib::dumb {Dumb.run}
 pub use lib::diff {Diff.lines, Diff.render, Diff.for_input}
 pub use lib::providers {
+    ProviderSpec, Providers.defaults, Providers.default_table, Providers.find,
+    Providers.names, Providers.unknown, Providers.config_of,
     Weaver.preset, Weaver.preferred_model, Weaver.config_for,
     Weaver.model_for, Weaver.mock_config,
+}
+pub use lib::provider_file {
+    LoadedProviders, ProviderTable, ProviderFile.load, ProviderFile.load_trusted,
+    ProviderFile.parse, ProviderFile.resolve, ProviderFile.render_defaults,
+    ProviderFile.render_table, ProviderFile.specs_of, ProviderFile.specs_table,
 }
 pub use lib::catalog {
     Catalog.fetch, Catalog.lookup, Catalog.remember, Catalog.contains,

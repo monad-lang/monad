@@ -58,7 +58,6 @@ pub struct Settings {
     /// The `[plans]` table: where captured plans are stored (`plan_file.mo`).
     plans : PlanSettings := PlanSettings.empty,
     caps : BTreeMap String Capability,
-    api_keys : BTreeMap String String,
 }
 
 // ── Phase 7: the settings service ───────────────────────────────────────
@@ -91,7 +90,6 @@ pub def Settings.empty : Settings := {
     auto_safety := Option.none,
     plans := PlanSettings.empty,
     caps := BTreeMap.empty,
-    api_keys := BTreeMap.empty,
 }
 
 /// Range checks for the numeric knobs the config FILE can set. The slash
@@ -153,7 +151,6 @@ pub def Settings.merge (base : Settings) (over : Settings) : Settings := {
     auto_safety := merge_opt base.auto_safety over.auto_safety,
     plans := merge_plans base.plans over.plans,
     caps := merge_table base.caps (BTreeMap.to_list over.caps),
-    api_keys := merge_table base.api_keys (BTreeMap.to_list over.api_keys),
 }
 
 def merge_plans (base : PlanSettings) (over : PlanSettings) : PlanSettings :=
@@ -194,7 +191,6 @@ def tab_insert {A : Type} (kv : Pair String A) (acc : BTreeMap String A) : BTree
 pub struct Loaded {
     settings : Settings,
     warnings : List WeaverError,
-    project_keys : List String := List.empty,
 }
 
 pub def Loaded.empty : Loaded := {
@@ -216,7 +212,6 @@ pub def Settings.load : IO Loaded := do {
 pub def Settings.combine (g : Loaded) (p : Loaded) : Loaded := {
     settings := Settings.merge g.settings p.settings,
     warnings := List.append g.warnings p.warnings,
-    project_keys := List.append g.project_keys p.project_keys,
 }
 
 pub def Settings.load_global : IO Loaded :=
@@ -238,17 +233,8 @@ def home_settings (home : Option String) : IO Loaded :=
 /// HERE is worth a startup line (weaver.md Phase 10): the project file
 /// is plaintext in a repo, the deliberate act the entry represents
 /// notwithstanding.
-pub def Settings.load_project : IO Loaded := do {
-    let l <- Settings.load_warned_of ".weaver/config.toml";
-    return (mark_project_keys l)
-}
-
-def mark_project_keys (l : Loaded) : Loaded :=
-    let l2 : Loaded := { l with project_keys := List.map key_name (BTreeMap.to_list l.settings.api_keys) } in
-    l2
-
-def key_name (kv : Pair String String) : String :=
-    match kv { Pair.pair k _ => k }
+pub def Settings.load_project : IO Loaded :=
+    Settings.load_warned_of ".weaver/config.toml"
 
 /// One file, loaded with its failures visible: a missing path is
 /// nothing at all (the absent file contributes nothing and says
@@ -307,10 +293,10 @@ def parse_loaded (path : String) (root : BTreeMap String Toml.Value) : Loaded :=
     l
 
 /// Every key this mote reads at the top level. The TABLE keys
-/// (`mcp_caps`, `api_keys`) hold user-named entries, so only the table
+/// (`mcp_caps`) hold user-named entries, so only the table
 /// names are checked -- their contents are free-form.
 pub def Settings.known_keys : List String :=
-    ["api_keys", "auto_on_danger", "auto_safety", "compact_at", "context_window", "effort", "max_tokens",
+    ["auto_on_danger", "auto_safety", "compact_at", "context_window", "effort", "max_tokens",
         "max_turns", "mcp_caps", "mode", "model", "plans", "provider", "resume_fold", "thinking"]
 
 #[partial]
@@ -334,7 +320,7 @@ def unknown_keys (entries : List (Pair String Toml.Value)) (acc : List String) :
     }
 
 /// A near-miss suggestion: a known key that this one extends or that
-/// extends this one (`api_key` -> `api_keys`, `max_turn` -> `max_turns`).
+/// extends this one (`max_turn` -> `max_turns`).
 #[partial]
 def suggest_in (k : String) (ks : List String) : Option String :=
     match ks {
@@ -383,15 +369,12 @@ def parse_error_show (e : Toml.ParseError) : String :=
 /// [mcp_caps]
 /// mcp-server-filesystem = "read"
 ///
-/// [api_keys]
-/// mistral = "..."
 /// ```
 ///
 /// A parse failure is the empty settings (see `Settings.load`); unknown
 /// keys are ignored by this pure projection -- a settings file may well
 /// hold another tool's keys too -- while the LOADING path
-/// (`parse_warned`) reports each one so a typo like `[api_key]` for
-/// `[api_keys]` is not silently dead.
+/// (`parse_warned`) reports each one, so a typo is not silently dead.
 pub def parse_settings (text : String) : Settings :=
     match Toml.parse text {
         Result.err _ => Settings.empty,
@@ -413,7 +396,6 @@ def settings_of (root : BTreeMap String Toml.Value) : Settings := {
     auto_safety := bool_at "auto_safety" root,
     plans := plans_of (table_at "plans" root),
     caps := table_of (table_at "mcp_caps" root) parse_cap,
-    api_keys := table_of (table_at "api_keys" root) key_value,
 }
 
 /// `[plans]`: `repo` (a path; `~/` is HOME, a relative path is the
@@ -432,7 +414,7 @@ def plans_of (t : Option (BTreeMap String Toml.Value)) : PlanSettings :=
 
 /// A TOML table of string values, every entry run through `validate`:
 /// a value that is not a string, or one the validator refuses, drops
-/// its own entry -- never the file. Both `[mcp_caps]` and `[api_keys]`
+/// its own entry -- never the file. `[mcp_caps]`
 /// ride this walk.
 def table_of {A : Type} (t : Option (BTreeMap String Toml.Value)) (validate : String -> Option A) : BTreeMap String A :=
     match t {
@@ -519,23 +501,10 @@ pub def parse_cap (s : String) : Option Capability :=
     else if s == "net" then Option.some Capability.net
     else Option.none
 
-/// The `[api_keys]` validator: any string is a key -- except the empty
-/// one, which says nothing and stays unsaid (an empty bearer header is
-/// worse than no key at all).
-def key_value (s : String) : Option String :=
-    if String.is_empty s then Option.none else Option.some s
-
 /// A mounted server's capability override: settings name the server by
 /// its `--mcp` executable, so the key is that exact string.
 pub def Settings.cap_of (server : String) (s : Settings) : Option Capability :=
     Map.lookup server s.caps
-
-/// A provider's settings-stored key, when the file(s) spoke for it:
-/// the value that lands in the config as the DIRECT key, and therefore
-/// wins over the env var at send time (Design 8 -- the file entry is
-/// the more deliberate act).
-pub def Settings.key_of (provider : String) (s : Settings) : Option String :=
-    Map.lookup provider s.api_keys
 
 // ── Saving (the /settings dialog's explicit targets) ───────────────────
 // Only the NAMED values are written; everything else in the target file

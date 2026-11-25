@@ -42,6 +42,7 @@ use std::path {Path, Path.of, Path.to_string}
 use std::process {exec_cmd}
 use std::list {List.intercalate, List.all, List.any}
 use weaver::place {SessionPlace}
+use weaver::providers {Providers.default_table}
 use json::json {Json}
 use std::map {Map, BTreeMap, BTreeMap.to_list}
 use std::process {process_id}
@@ -73,7 +74,7 @@ def state_of (mode : Mode) (mcps : List String) : WeaverState := {
     provider := "mock",
     budget := budget, context_window := 128000, compact_at := 80, plan := Option.none, last_context := 0, grants := Option.none, place := Option.none,
     mcps := mcps,
-    keys := BTreeMap.empty,
+    keys := BTreeMap.empty, providers := Providers.default_table,
     catalog := BTreeMap.empty,
     quit := false,
     fatal := Option.none,
@@ -1526,3 +1527,56 @@ def test_output_ceiling_follows_the_provider : Bool :=
     let anth : WeaverState := { (state_of Mode.manual []) with provider := "anthropic" } in
     Commands.output_ceiling_for anth == 16384
         && Commands.output_ceiling_for (state_of Mode.manual []) == 32768
+
+// ── /providers dispatch (the `String.starts_with` order bug) ────────────
+
+/// `/providers` with no argument lists the configured providers. A
+/// regression here means the table never reached the command.
+#[test]
+def test_providers_lists_the_table : IO Bool := do {
+    let r <- Commands.dispatch "/providers" (state_of Mode.manual []);
+    return (match r {
+        Result.err _ => false,
+        Result.ok e => String.contains e.output "providers: 6"
+            && String.contains e.output "nebius",
+    })
+}
+
+/// `/providers keys` succeeds and names the `auto` ladder in its footer.
+/// The footer is the exact string a reversed `String.starts_with`
+/// (`arg` where the prefix belongs) never reached.
+#[test]
+def test_providers_keys_succeeds_with_the_ladder : IO Bool := do {
+    let r <- Commands.dispatch "/providers keys" (state_of Mode.manual []);
+    return (match r {
+        Result.err _ => false,
+        Result.ok e => String.contains e.output "keys (backend auto)"
+            && String.contains e.output "file -> keyring -> command -> env",
+    })
+}
+
+/// `/providers key <name>` with NO value reaches `providers_key` (and
+/// fails with THAT handler's usage error, which spells `--forget`),
+/// rather than falling through to the outer usage line (which does not).
+/// This is the routing the reversed `String.starts_with` broke; it spawns
+/// nothing, so it never touches a real keyring.
+#[test]
+def test_providers_key_reaches_its_handler : IO Bool := do {
+    let r <- Commands.dispatch "/providers key mistral" (state_of Mode.manual []);
+    return (match r {
+        Result.err e => String.contains (WeaverError.show e) "--forget"
+            && String.contains (WeaverError.show e) "/providers key",
+        Result.ok _ => false,
+    })
+}
+
+/// `/providers bogus` (an argument the command does not know) is still
+/// the outer usage error -- the shape the dispatch fix must NOT widen.
+#[test]
+def test_providers_unknown_argument_is_usage : IO Bool := do {
+    let r <- Commands.dispatch "/providers bogus" (state_of Mode.manual []);
+    return (match r {
+        Result.err e => String.contains (WeaverError.show e) "usage: /providers [init|reload|keys|key",
+        Result.ok _ => false,
+    })
+}

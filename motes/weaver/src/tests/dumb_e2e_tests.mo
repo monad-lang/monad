@@ -36,6 +36,7 @@ use std::list {}
 use std::io {IO.file_exists}
 use std::path {Path, Path.of}
 use weaver::place {SessionPlace}
+use weaver::providers {Providers.default_table}
 use std::process {process_id, exec_cmd}
 
 // ── The PID-qualified file set ─────────────────────────────────────────
@@ -224,7 +225,7 @@ def state_of (reg : ToolRegistry) : WeaverState := {
     provider := "mock",
     budget := budget, context_window := 128000, compact_at := 80, plan := Option.none, last_context := 0, grants := Option.none, place := Option.none,
     mcps := List.empty,
-    keys := BTreeMap.empty,
+    keys := BTreeMap.empty, providers := Providers.default_table,
     catalog := BTreeMap.empty,
     quit := false,
     fatal := Option.none,

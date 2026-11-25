@@ -35,7 +35,9 @@ use shuttle::tool {ToolSpec}
 use shuttle::gate {Capability}
 use weaver::policy {Mode, Mode.show, Mode.parse, Mode.approve_plan, AutoDanger, AutoDanger.parse, AutoDanger.show, Verdict}
 use weaver::gate {cap_name}
-use weaver::providers {Weaver.preset, Weaver.config_for, Weaver.preferred_model, Weaver.model_for, Weaver.provider_of, Weaver.clamp_cfg, Weaver.migrate_max_tokens, Weaver.max_tokens_reclamp, Weaver.output_cap}
+use weaver::provider_file {ProviderFile.render_table, ProviderFile.render_defaults, ProviderFile.global_path, ProviderFile.load_trusted}
+use weaver::key_source {KeyBackend, KeySource.resolve, KeySource.describe, KeySource.backend_text, Keyring.get, Keyring.put, Keyring.forget, KeyCommand.try_get, ResolvedKey}
+use weaver::providers {ProviderSpec, Providers.find, Providers.names, Providers.unknown, Providers.config_of, Providers.config_keyed, Providers.keys_of_table, Providers.names_of_keys, Weaver.preset, Weaver.config_for, Weaver.preferred_model, Weaver.model_for, Weaver.provider_of, Weaver.clamp_cfg, Weaver.migrate_max_tokens, Weaver.max_tokens_reclamp, Weaver.output_cap_opt}
 use weaver::catalog {Catalog.fetch, Catalog.lookup, Catalog.remember, Catalog.render, Catalog.note}
 use weaver::compact {Compact.threshold, Compact.should_compact, Compact.estimate, Compact.compact, Compact.keep_budget, Compact.Outcome}
 use weaver::fold {Fold.resume_budget, Fold.fold_session, Fold.digest_note}
@@ -111,7 +113,18 @@ pub struct WeaverState {
     /// sessions record it so `--continue` stays in the repo.
     place : Option SessionPlace := Option.none,
     mcps : List String,
+    /// The merged `[api_keys]` table, from `providers.toml`: the chosen
+    /// provider's entry (when present) lands in the config as the DIRECT
+    /// key, which then beats the env var at send time.
     keys : BTreeMap String String,
+    /// Every provider this run may use, from `providers.toml` (or the
+    /// built-in table when no file exists). A name resolves against this,
+    /// never against a chain of hard-coded branches, so adding a provider
+    /// is a config edit rather than a weaver build.
+    providers : BTreeMap String ProviderSpec,
+    /// Where keys come from: file, keyring, a secrets-manager command, or
+    /// the environment (`key_source.mo`).
+    backend : KeyBackend := KeyBackend.default,
     /// The last model list fetched per provider (`/model` with
     /// no argument, a `/provider` choice). The API is the authority; this
     /// is only the session's cache of its answer.
@@ -314,6 +327,7 @@ pub def command_table : BTreeMap String SlashCommand :=
             Pair.pair "/plan" (SlashCommand.mk cmd_plan),
             Pair.pair "/plans" (SlashCommand.mk cmd_plans),
             Pair.pair "/provider" (SlashCommand.mk cmd_provider),
+            Pair.pair "/providers" (SlashCommand.mk cmd_providers),
             Pair.pair "/q" (SlashCommand.mk cmd_quit),
             Pair.pair "/quit" (SlashCommand.mk cmd_quit),
             Pair.pair "/resume" (SlashCommand.mk cmd_resume),
@@ -605,6 +619,163 @@ def cmd_provider (arg : String) (st : WeaverState) : IO (Result WeaverError Effe
     then respond st (String.concat "provider: " st.provider)
     else provider_of arg st
 
+/// `/providers` (no argument) lists the configured table; `init` writes
+/// weaver's built-ins to a path; `reload` re-reads both files. The
+/// listing never shows a key VALUE -- the table holds env var names.
+///
+/// `reload` re-resolves the CURRENT provider's direct key too: a key
+/// added to `[api_keys]` mid-session takes effect on the next call
+/// without a restart, which is the same contract `/provider` has.
+def cmd_providers (arg : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
+    if String.is_empty arg
+    then respond st (ProviderFile.render_table st.providers)
+    else if arg == "reload" then providers_reload st
+    else if arg == "init" then providers_init st
+    else if arg == "keys" then providers_keys st
+    else if arg == "keys migrate" then providers_keys_migrate st
+    else if String.starts_with "key " arg then providers_key (String.slice arg 4 (String.length arg - 4)) st
+    else IO.pure (Result.err (WeaverError.usage "/providers [init|reload|keys|key <name> <value>]"))
+
+/// `/providers keys`: every provider, and WHERE its key comes from --
+/// never the value. This is how a user checks that the migration took.
+def providers_keys (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let lines <- providers_key_lines st (Providers.keys_of_table st.providers) List.empty;
+    respond st (String.concat "keys (backend " (String.concat (KeyBackend.text st.backend)
+        (String.concat ")\n" (String.concat (List.intercalate "\n" lines)
+            (String.concat "\n  sources: " (KeySource.backend_text st.backend))))))
+}
+
+def providers_key_lines (st : WeaverState) (names : List String) (acc : List String) : IO (List String) :=
+    match names {
+        List.empty => IO.pure (List.reverse acc),
+        List.cons n rest => do {
+            let rk <- resolve_for st n;
+            providers_key_lines st rest (List.cons (String.concat "  " (String.concat n
+                (String.concat "  " (KeySource.describe rk)))) acc)
+        }
+    }
+
+/// Resolve one provider's key through the configured backend.
+def resolve_for (st : WeaverState) (name : String) : IO ResolvedKey :=
+    match Providers.find name st.providers {
+        Option.none => IO.pure (ResolvedKey.none),
+        Option.some spec => KeySource.resolve st.backend name (Map.lookup name st.keys) spec.api_key_env,
+    }
+
+/// `/providers key <name> <value>` writes the key to the OS KEYRING
+/// (`--forget` removes it). The keyring is the only backend weaver can
+/// WRITE: the file's `[api_keys]` is hand-edited, and a `key_command`
+/// is a reader. A machine with no keyring tool answers a clear error
+/// instead of silently doing nothing. The value is never echoed back.
+def providers_key (arg : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
+    match split_command arg {
+        Pair.pair name value =>
+            if String.is_empty name
+            then IO.pure (Result.err (WeaverError.usage "/providers key <name> <value|--forget>"))
+            else if value == "--forget" then providers_key_forget name st
+            else if String.is_empty value
+            then IO.pure (Result.err (WeaverError.usage "/providers key <name> <value|--forget>"))
+            else providers_key_put name value st
+    }
+
+def providers_key_put (name : String) (value : String) (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let r <- Keyring.put name value;
+    match r {
+        Result.err e => respond st (String.concat "could not store the key for " (String.concat name (String.concat ": " e))),
+        Result.ok _ => respond st (String.concat "stored " (String.concat name
+            " in the keyring (never printed back; /providers keys shows the source)")),
+    }
+}
+
+def providers_key_forget (name : String) (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let r <- Keyring.forget name;
+    match r {
+        Result.err e => respond st (String.concat "could not remove the key for " (String.concat name (String.concat ": " e))),
+        Result.ok _ => respond st (String.concat "removed the keyring entry for " name),
+    }
+}
+
+/// `/providers keys migrate`: move every `[api_keys]` entry out of the
+/// plaintext file and into the keyring, then report what moved. The file
+/// itself is left alone -- weaver never rewrites a user's config -- so
+/// the report names the lines to delete.
+def providers_keys_migrate (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let names : List String := Providers.names_of_keys st.keys;
+    if List.is_empty names
+    then respond st "no [api_keys] entries to move (the backend already owns every key)"
+    else do {
+        let report <- migrate_each st names List.empty;
+        respond st (String.concat "migrated " (String.concat (I64.to_string (List.length report))
+            (String.concat " key(s) to the keyring:\n" (String.concat (List.intercalate "\n" report)
+                "\n  now delete the [api_keys] table from providers.toml; the keyring is preferred from here on"))))
+    }
+}
+
+def migrate_each (st : WeaverState) (names : List String) (acc : List String) : IO (List String) :=
+    match names {
+        List.empty => IO.pure (List.reverse acc),
+        List.cons n rest => do {
+            match Map.lookup n st.keys {
+                Option.none => migrate_each st rest acc,
+                Option.some k => do {
+                    let r <- Keyring.put n k;
+                    let line : String := match r {
+                        Result.ok _ => String.concat "  moved " (String.concat n " (delete it from [api_keys])"),
+                        Result.err e => String.concat "  FAILED " (String.concat n (String.concat ": " e)),
+                    };
+                    migrate_each st rest (List.cons line acc)
+                },
+            }
+        }
+    }
+
+def providers_reload (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let pt <- ProviderFile.load_trusted st.trusted;
+    let st2 : WeaverState := { st with providers := pt.table, keys := pt.keys };
+    let st3 : WeaverState := rekey_current st2;
+    respond st3 (String.concat (ProviderFile.render_table pt.table) (providers_warnings pt.warnings))
+}
+
+/// Re-resolve the session config's direct key from the CURRENT table's
+/// provider, leaving everything else alone.
+def rekey_current (st : WeaverState) : WeaverState :=
+    let cfg : ProviderConfig := st.run.session.config in
+    let prov : String := Weaver.provider_of st.providers st.provider cfg in
+    let keyed : ProviderConfig := { cfg with api_key := Map.lookup prov st.keys } in
+    let s2 : Session := { (st.run.session) with config := keyed } in
+    let run2 : RunState := { (st.run) with session := s2 } in
+    let st2 : WeaverState := { st with run := run2 } in
+    st2
+
+def providers_warnings (ws : List WeaverError) : String :=
+    match ws {
+        List.empty => "",
+        List.cons _ _ => String.concat "\n" (List.intercalate "\n"
+            (List.map (fn (w : WeaverError) => String.concat "warning: " (WeaverError.show w)) ws)),
+    }
+
+/// `/providers init`: write the built-in table to the global path,
+/// refusing to overwrite an existing file (that file is the authority,
+/// and silently replacing it would discard the user's edits).
+def providers_init (st : WeaverState) : IO (Result WeaverError Effect) := do {
+    let path_opt <- ProviderFile.global_path;
+    match path_opt {
+        Option.none => respond st "no HOME and no WEAVER_PROVIDERS: nothing to write to",
+        Option.some path => do {
+            let exists <- IO.file_exists (Path.path path);
+            if exists
+            then respond st (String.concat path " already exists; edit it, or delete it to re-seed")
+            else do {
+                let r <- IO.write_file (Path.path path) ProviderFile.render_defaults;
+                match r {
+                    Result.err e => respond st (String.concat "could not write " (String.concat path (String.concat ": " e.message))),
+                    Result.ok _ => respond st (String.concat "wrote " (String.concat path " with weaver's built-in providers")),
+                }
+            }
+        },
+    }
+}
+
 /// An unknown provider name stays a session-local refusal (command
 /// output, state untouched): an argument typo must not kill an
 /// otherwise healthy interactive session -- that is what a config
@@ -619,7 +790,7 @@ def provider_of (arg : String) (st : WeaverState) : IO (Result WeaverError Effec
 
 /// An explicit model is used exactly as given: no fetch, no name check.
 def explicit_model (name : String) (model : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
-    match Weaver.config_for name model st.keys {
+    match Weaver.config_for st.providers st.keys name model {
         Result.err e => respond st e,
         Result.ok cfg => respond (set_config st (inherit_thinking st cfg) name) (provider_output name cfg),
     }
@@ -628,17 +799,20 @@ def explicit_model (name : String) (model : String) (st : WeaverState) : IO (Res
 /// name keeps the switch offline, and only a provider with no preference
 /// at all (openrouter) asks the API.
 def provider_no_model (name : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
-    match Catalog.lookup name st.catalog {
-        Option.some models => match Weaver.model_for name models {
-            Result.err e => respond st e,
-            Result.ok chosen => provider_with name chosen models st,
-        },
-        Option.none => match Weaver.preferred_model name {
-            Result.ok p => match Weaver.config_for name p st.keys {
+    match Providers.find name st.providers {
+        Option.none => respond st (Providers.unknown name st.providers),
+        Option.some spec => match Catalog.lookup name st.catalog {
+            Option.some models => match Weaver.model_for spec models {
                 Result.err e => respond st e,
-                Result.ok cfg => respond (set_config st (inherit_thinking st cfg) name) (provider_output name cfg),
+                Result.ok chosen => provider_with name chosen models st,
             },
-            Result.err _ => provider_fetch name st,
+            Option.none => match Weaver.preferred_model spec {
+                Result.ok p => match Weaver.config_for st.providers st.keys name p {
+                    Result.err e => respond st e,
+                    Result.ok cfg => respond (set_config st (inherit_thinking st cfg) name) (provider_output name cfg),
+                },
+                Result.err _ => provider_fetch name st,
+            },
         },
     }
 
@@ -646,13 +820,13 @@ def provider_no_model (name : String) (st : WeaverState) : IO (Result WeaverErro
 /// failure refuses the switch rather than guessing a vendor-qualified
 /// name.
 def provider_fetch (name : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
-    match Weaver.config_for name "" st.keys {
-        Result.err e => respond st e,
-        Result.ok base_cfg => do {
-            let fresh <- Catalog.fetch base_cfg;
+    match Providers.find name st.providers {
+        Option.none => respond st (Providers.unknown name st.providers),
+        Option.some spec => do {
+            let fresh <- Catalog.fetch (Providers.config_keyed spec "" (Map.lookup name st.keys));
             match fresh {
                 Result.err e => respond st (String.concat "provider unchanged: " e),
-                Result.ok models => match Weaver.model_for name models {
+                Result.ok models => match Weaver.model_for spec models {
                     Result.err e => respond st e,
                     Result.ok chosen => provider_with name chosen models st,
                 },
@@ -661,7 +835,7 @@ def provider_fetch (name : String) (st : WeaverState) : IO (Result WeaverError E
     }
 
 def provider_with (name : String) (chosen : String) (models : List String) (st : WeaverState) : IO (Result WeaverError Effect) :=
-    match Weaver.config_for name chosen st.keys {
+    match Weaver.config_for st.providers st.keys name chosen {
         Result.err e => respond st e,
         Result.ok cfg =>
             let cat : BTreeMap String (List String) := Catalog.remember name models st.catalog in
@@ -1285,7 +1459,7 @@ def resume_effect (st : WeaverState) (s : Session) (store : Option StoreState) (
     // The resumed session talks to ITS provider: the label and the
     // catalogue follow the saved config, not the flag this run started
     // with.
-    let prov : String := Weaver.provider_of st.provider s.config in
+    let prov : String := Weaver.provider_of st.providers st.provider s.config in
     let st2 : WeaverState := set_session with_store keyed st.budget in
     let st3 : WeaverState := { st2 with provider := prov } in
     let out : String := String.concat "resumed " label in
@@ -1332,10 +1506,10 @@ def store_at_parent (p : Path) : Option StoreState :=
 /// the merged `[api_keys]` table (the state's `keys`), env-second as
 /// everywhere else.
 def rekey_config (st : WeaverState) (cfg : ProviderConfig) : ProviderConfig :=
-    let prov : String := Weaver.provider_of st.provider cfg in
+    let prov : String := Weaver.provider_of st.providers st.provider cfg in
     let keyed : ProviderConfig := { cfg with api_key := Map.lookup prov st.keys } in
-    let clamped : ProviderConfig := clamp_for prov st.context_window keyed in
-    match Weaver.migrate_max_tokens prov clamped {
+    let clamped : ProviderConfig := clamp_for st prov keyed in
+    match Weaver.migrate_max_tokens (Providers.find prov st.providers) prov clamped {
         Pair.pair migrated _ => migrated,
     }
 
@@ -1765,7 +1939,7 @@ pub def Commands.cutoff_continues : I64 := 2
 /// The most a cut-off reply's resend may raise `max_tokens` to
 /// (`RunState.output_ceiling`): the provider's own cap, else 32768.
 pub def Commands.output_ceiling_for (st : WeaverState) : I64 :=
-    match Weaver.output_cap st.provider st.run.session.config.model st.context_window {
+    match Weaver.output_cap_opt st.providers st.provider {
         Option.some cap => cap,
         Option.none => 32768,
     }
@@ -1864,7 +2038,7 @@ pub def permissions_text (st : WeaverState) (gs : List PermGrant) : String :=
 pub def set_max_tokens (st : WeaverState) (n : I64) : WeaverState :=
     let cfg : ProviderConfig := st.run.session.config in
     let chosen : ProviderConfig := { cfg with max_tokens := n, max_tokens_auto := false } in
-    let cfg2 : ProviderConfig := clamp_for st.provider st.context_window chosen in
+    let cfg2 : ProviderConfig := clamp_for st st.provider chosen in
     let cur : Session := st.run.session in
     let sess : Session := { cur with config := cfg2 } in
     let base : RunState := st.run in
@@ -2050,20 +2224,22 @@ def set_fatal (st : WeaverState) (e : WeaverError) : WeaverState :=
 
 pub def Commands.set_model (st : WeaverState) (model : String) : WeaverState :=
     let raw : ProviderConfig := { (st.run.session.config) with model := model } in
-    let cfg2 : ProviderConfig := clamp_for st.provider st.context_window raw in
+    let cfg2 : ProviderConfig := clamp_for st st.provider raw in
     let s2 : Session := { (st.run.session) with config := cfg2 } in
     let run2 : RunState := { (st.run) with session := s2 } in
     let st2 : WeaverState := { st with run := run2 } in
     st2
 
-/// A config's output budget clamped to what `provider` accepts.
-def clamp_for (provider : String) (window : I64) (cfg : ProviderConfig) : ProviderConfig :=
-    match Weaver.clamp_cfg provider cfg window {
+/// A config's output budget clamped to what `provider` accepts. The spec
+/// comes from the state's table; a provider the table does not know is
+/// left alone (`clamp_cfg`'s own rule).
+def clamp_for (st : WeaverState) (provider : String) (cfg : ProviderConfig) : ProviderConfig :=
+    match Weaver.clamp_cfg (Providers.find provider st.providers) provider cfg {
         Pair.pair c _ => c,
     }
 
 def set_config (st : WeaverState) (cfg : ProviderConfig) (provider : String) : WeaverState :=
-    let cfg2 : ProviderConfig := clamp_for provider st.context_window cfg in
+    let cfg2 : ProviderConfig := clamp_for st provider cfg in
     let s2 : Session := { (st.run.session) with config := cfg2 } in
     let run2 : RunState := { (st.run) with session := s2 } in
     let st2 : WeaverState := { st with run := run2, provider := provider } in
@@ -2365,7 +2541,7 @@ pub def Commands.system_prompt (st : WeaverState) (fs : List InstrFile) : String
 /// (one of its handlers) can check a clash without a cycle through it;
 /// `test_builtin_names_match_the_table` keeps the two in step.
 pub def Commands.builtin_names : List String :=
-    ["/btw", "/budget", "/clear", "/compact", "/h", "/help", "/mcp", "/mode", "/model", "/name", "/describe", "/permissions", "/settings", "/skills", "/plan", "/plans", "/provider", "/q", "/quit", "/resume", "/save", "/log", "/processes", "/tasks", "/procs", "/thinking", "/todos", "/tools", "/trust", "/memory"]
+    ["/btw", "/budget", "/clear", "/compact", "/h", "/help", "/mcp", "/mode", "/model", "/name", "/describe", "/permissions", "/settings", "/skills", "/plan", "/plans", "/provider", "/providers", "/q", "/quit", "/resume", "/save", "/log", "/processes", "/tasks", "/procs", "/thinking", "/todos", "/tools", "/trust", "/memory"]
 
 def is_command_name (name : String) : Bool :=
     List.any (fn (n : String) => n == String.concat "/" name) Commands.builtin_names

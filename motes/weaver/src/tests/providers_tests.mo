@@ -1,26 +1,47 @@
-/// Provider presets, preferred defaults, and the catalogue-driven model
-/// choice: the API list is the authority, so the only pinned names are
+/// The provider TABLE: its built-in entries, the name lookups every
+/// consumer goes through, and the catalogue-driven model choice. The API
+/// list is the authority for availability, so the only pinned names are
 /// the PREFERENCES used when no list is available.
+///
+/// This file also pins each shipped entry's host, env var, window and
+/// cap VERBATIM: `providers.toml` is seeded from `Providers.defaults`,
+/// so a change here silently moves what every existing install talks to.
 use weaver::providers {
-    Weaver.preferred_model, Weaver.config_for, Weaver.model_for, Weaver.provider_of,
-    Weaver.default_max_tokens, Weaver.default_max_turns, Weaver.default_window, Weaver.output_cap, Weaver.clamp_cfg,
+    ProviderSpec, Providers.defaults, Providers.default_table, Providers.find, Providers.names,
+    Providers.unknown, Providers.config_of, Providers.mock_spec, Providers.table_of,
+    Weaver.preset, Weaver.preferred_model, Weaver.config_for, Weaver.model_for, Weaver.provider_of,
+    Weaver.default_max_tokens, Weaver.default_max_turns, Weaver.default_window,
+    Weaver.default_window_fallback, Weaver.output_cap, Weaver.output_cap_opt, Weaver.clamp_cfg,
     Weaver.max_tokens_limit_of, Weaver.max_tokens_reclamp, Weaver.migrate_max_tokens, Weaver.mock_config,
 }
+use weaver::provider_file {
+    ProviderFile.parse, ProviderFile.resolve, ProviderFile.render_defaults, ProviderFile.specs_table,
+    ProviderFile.spec_table, ProviderFile.specs_of, ProviderFile.render_spec_entry, ProviderFile.loaded_of,
+    LoadedProviders, LoadedProviders.of_text,
+}
 use weaver::catalog {Catalog.contains, Catalog.note, Catalog.render, Catalog.max_shown}
+use weaver::error {WeaverError}
 use shuttle::provider {ProviderConfig, Wire}
-use std::map {BTreeMap}
+use std::map {BTreeMap, BTreeMap.to_list}
+use std::list {List.all}
+
+/// The default table, for the tests that exercise a named lookup.
+def tbl : BTreeMap String ProviderSpec := Providers.default_table
+
+def spec_of (name : String) : ProviderSpec :=
+    match Providers.find name tbl { Option.some s => s, Option.none => Providers.mock_spec }
 
 #[test]
 def test_preferred_defaults_are_the_documented_names : Bool :=
-    (match Weaver.preferred_model "mistral" {
+    (match Weaver.preferred_model (spec_of "mistral") {
         Result.ok m => String.beq m "mistral-large-latest",
         Result.err _ => false,
     })
-        && (match Weaver.preferred_model "anthropic" {
+        && (match Weaver.preferred_model (spec_of "anthropic") {
             Result.ok m => String.beq m "claude-opus-5",
             Result.err _ => false,
         })
-        && (match Weaver.preferred_model "ollama" {
+        && (match Weaver.preferred_model (spec_of "ollama") {
             Result.ok m => String.beq m "qwen2.5-coder",
             Result.err _ => false,
         })
@@ -29,40 +50,54 @@ def test_preferred_defaults_are_the_documented_names : Bool :=
 def test_provider_of_follows_the_config_not_the_flag : Bool :=
     // A session resumed under the wrong flag still talks to the vendor
     // its saved config names -- and the catalogue must be keyed by it.
-    match Weaver.config_for "mistral" "mistral-large-latest" BTreeMap.empty {
+    match Weaver.config_for tbl BTreeMap.empty "mistral" "mistral-large-latest" {
         Result.err _ => false,
-        Result.ok cfg => String.beq (Weaver.provider_of "ollama" cfg) "mistral",
+        Result.ok cfg => String.beq (Weaver.provider_of tbl "ollama" cfg) "mistral",
     }
 
 #[test]
 def test_provider_of_keeps_an_unknown_config_name : Bool :=
     let cfg : ProviderConfig := { base_url := "https://example.test", model := "m", api_key_env := "K", max_tokens := 8, wire := Wire.openai, thinking := false } in
-    String.beq (Weaver.provider_of "ollama" cfg) "ollama"
+    String.beq (Weaver.provider_of tbl "ollama" cfg) "ollama"
 
 #[test]
 def test_openrouter_has_no_preferred_name : Bool :=
-    match Weaver.preferred_model "openrouter" {
+    match Weaver.preferred_model (spec_of "openrouter") {
         Result.err _ => true,
         Result.ok _ => false,
     }
 
+/// Nebius, like OpenRouter, ships no preferred model: its catalogue is
+/// large and its names are not a fixed family prefix, so a guessed
+/// default would be a name that does not exist.
+#[test]
+def test_nebius_has_no_preferred_name_either : Bool :=
+    (match Weaver.preferred_model (spec_of "nebius") {
+        Result.err e => String.contains e "nebius needs a model",
+        Result.ok _ => false,
+    })
+        && (match Weaver.model_for (spec_of "nebius") ["Qwen/Qwen3-235B-A22B", "meta-llama/Llama-3.3-70B-Instruct"] {
+            Result.ok m => String.beq m "Qwen/Qwen3-235B-A22B",
+            Result.err _ => false,
+        })
+
 #[test]
 def test_model_for_prefers_the_listed_default : Bool :=
-    match Weaver.model_for "mistral" ["mistral-small-latest", "mistral-large-latest"] {
+    match Weaver.model_for (spec_of "mistral") ["mistral-small-latest", "mistral-large-latest"] {
         Result.ok m => String.beq m "mistral-large-latest",
         Result.err _ => false,
     }
 
 #[test]
 def test_model_for_falls_back_to_the_first_listed : Bool :=
-    match Weaver.model_for "mistral" ["codestral-latest", "mistral-small-latest"] {
+    match Weaver.model_for (spec_of "mistral") ["codestral-latest", "mistral-small-latest"] {
         Result.ok m => String.beq m "codestral-latest",
         Result.err _ => false,
     }
 
 #[test]
 def test_model_for_uses_the_preference_for_an_empty_list : Bool :=
-    match Weaver.model_for "mistral" [] {
+    match Weaver.model_for (spec_of "mistral") [] {
         Result.ok m => String.beq m "mistral-large-latest",
         Result.err _ => false,
     }
@@ -71,25 +106,201 @@ def test_model_for_uses_the_preference_for_an_empty_list : Bool :=
 /// with nothing; a fetched list supplies the choice.
 #[test]
 def test_model_for_openrouter_takes_the_first_listed : Bool :=
-    match Weaver.model_for "openrouter" ["mistralai/mistral-large", "openai/gpt-5"] {
+    match Weaver.model_for (spec_of "openrouter") ["mistralai/mistral-large", "openai/gpt-5"] {
         Result.ok m => String.beq m "mistralai/mistral-large",
         Result.err _ => false,
     }
 
 #[test]
 def test_model_for_openrouter_without_a_list_still_errors : Bool :=
-    match Weaver.model_for "openrouter" [] {
+    match Weaver.model_for (spec_of "openrouter") [] {
         Result.err _ => true,
         Result.ok _ => false,
     }
 
 #[test]
 def test_config_for_leaves_the_model_alone : Bool :=
-    match Weaver.config_for "openrouter" "vendor/model" BTreeMap.empty {
+    match Weaver.config_for tbl BTreeMap.empty "openrouter" "vendor/model" {
         Result.ok cfg => String.beq cfg.model "vendor/model"
             && (match cfg.wire { Wire.openai => true, _ => false }),
         Result.err _ => false,
     }
+
+// ── the built-in entries themselves ───────────────────────────────────
+
+/// The shipped hosts, env vars and windows, pinned verbatim. These are
+/// what `providers.toml` is seeded with, so a typo here (or a moved
+/// port) is what every fresh install would talk to.
+#[test]
+def test_builtin_entries_are_the_shipped_values : Bool :=
+    (match Providers.find "ollama" tbl {
+        Option.some s => String.beq s.base_url "http://localhost:11434"
+            && String.beq s.api_key_env "OLLAMA_API_KEY"
+            && (match s.context_window { Option.some n => n == 32768i64, Option.none => false }),
+        Option.none => false,
+    })
+        && (match Providers.find "mistral" tbl {
+            Option.some s => String.beq s.base_url "https://api.mistral.ai"
+                && String.beq s.api_key_env "MISTRAL_API_KEY",
+            Option.none => false,
+        })
+        && (match Providers.find "openrouter" tbl {
+            Option.some s => String.beq s.base_url "https://openrouter.ai/api",
+            Option.none => false,
+        })
+        && (match Providers.find "anthropic" tbl {
+            Option.some s => String.beq s.base_url "https://api.anthropic.com"
+                && (match s.wire { Wire.anthropic => true, _ => false }),
+            Option.none => false,
+        })
+
+/// A `base_url` must NOT carry a trailing `/v1`: both wires append it.
+#[test]
+def test_no_builtin_host_ends_in_v1 : Bool :=
+    List.all (fn (s : ProviderSpec) => Bool.not (String.ends_with s.base_url "/v1")) (ProviderFile.specs_of tbl)
+
+/// The six names weaver ships, and the list an unknown-provider error
+/// prints.
+#[test]
+def test_the_builtin_table_has_the_six_shipped_names : Bool :=
+    Providers.names tbl == ["anthropic", "mistral", "mock", "nebius", "ollama", "openrouter"]
+
+#[test]
+def test_unknown_provider_error_names_what_is_configured : Bool :=
+    let msg : String := Providers.unknown "bogus" tbl in
+    String.contains msg "unknown provider: bogus"
+        && String.contains msg "nebius"
+        && String.contains msg "ollama"
+
+// ── a user-defined provider ────────────────────────────────────────────
+
+/// The point of the table: a provider that is not in the built-ins
+/// resolves exactly like one that is.
+#[test]
+def test_a_user_defined_provider_resolves : Bool :=
+    let custom : ProviderSpec := { name := "groq", base_url := "https://api.groq.com/openai", api_key_env := "GROQ_API_KEY",
+        preferred_model := Option.some "llama-3.3-70b-versatile" } in
+    let t : BTreeMap String ProviderSpec := Providers.table_of [custom] BTreeMap.empty in
+    (match Weaver.config_for t BTreeMap.empty "groq" "llama-3.3-70b-versatile" {
+        Result.ok cfg => String.beq cfg.base_url "https://api.groq.com/openai"
+            && String.beq cfg.api_key_env "GROQ_API_KEY"
+            && (match cfg.wire { Wire.openai => true, _ => false }),
+        Result.err _ => false,
+    })
+        && (match Weaver.preset t BTreeMap.empty "groq" "" {
+            Result.ok cfg => String.beq cfg.model "llama-3.3-70b-versatile",
+            Result.err _ => false,
+        })
+        && String.beq (Weaver.provider_of t "fallback" (Providers.config_of custom "m")) "groq"
+        && Bool.not (String.is_empty (Providers.unknown "nope" t))
+
+/// A user entry whose host matches a built-in's is the one the table
+/// reports -- the table is the authority, not the code.
+#[test]
+def test_a_renamed_builtin_host_maps_to_the_users_name : Bool :=
+    let mine : ProviderSpec := { name := "local-mistral", base_url := "https://api.mistral.ai" } in
+    let t : BTreeMap String ProviderSpec := Providers.table_of [mine] BTreeMap.empty in
+    String.beq (Weaver.provider_of t "fallback" (Providers.config_of mine "m")) "local-mistral"
+
+/// Two entries on one host is a config error the table cannot see; the
+/// first in KEY order wins, deterministically.
+#[test]
+def test_two_entries_on_one_host_pick_the_first_in_key_order : Bool :=
+    let a : ProviderSpec := { name := "alpha", base_url := "https://same.test" } in
+    let b : ProviderSpec := { name := "beta", base_url := "https://same.test" } in
+    let t : BTreeMap String ProviderSpec := Providers.table_of [b, a] BTreeMap.empty in
+    String.beq (Weaver.provider_of t "fallback" (Providers.config_of a "m")) "alpha"
+
+// ── the file round-trip ────────────────────────────────────────────────
+
+/// Render the built-ins to TOML and read them back: same names, same
+/// hosts, same windows. This is what seeding promises.
+#[test]
+def test_render_and_parse_round_trip : Bool :=
+    let loaded : LoadedProviders := ProviderFile.parse ProviderFile.render_defaults in
+    let back : BTreeMap String ProviderSpec := Providers.table_of loaded.specs BTreeMap.empty in
+    Providers.names back == Providers.names tbl
+        && (match Providers.find "ollama" back {
+            Option.some s => String.beq s.base_url "http://localhost:11434"
+                && (match s.context_window { Option.some n => n == 32768i64, Option.none => false }),
+            Option.none => false,
+        })
+        && (match Providers.find "anthropic" back {
+            Option.some s => (match s.wire { Wire.anthropic => true, _ => false }),
+            Option.none => false,
+        })
+
+/// The seeded document is a valid document with the root table the
+/// loader reads, and it says it is authoritative.
+#[test]
+def test_the_seeded_document_is_readable_and_says_so : Bool :=
+    String.contains ProviderFile.render_defaults "[providers.ollama]"
+        && String.contains ProviderFile.render_defaults "AUTHORITATIVE"
+
+/// An entry with no base_url is dropped WITH a warning; its siblings
+/// survive. An unknown wire is dropped too -- silently defaulting to
+/// openai would send an openai-shaped request to an anthropic host.
+#[test]
+def test_a_broken_entry_drops_itself_not_the_file : Bool :=
+    let text : String := String.concat_list [
+        "[providers.good]\nbase_url = \"https://good.test\"\n",
+        "[providers.nohost]\napi_key_env = \"X\"\n",
+        "[providers.badwire]\nbase_url = \"https://bad.test\"\nwire = \"gemini\"\n",
+        "[providers.also_good]\nbase_url = \"https://also.test\"\n",
+    ] in
+    let loaded : LoadedProviders := ProviderFile.parse text in
+    let back : BTreeMap String ProviderSpec := Providers.table_of loaded.specs BTreeMap.empty in
+    Providers.names back == ["also_good", "good"]
+        && List.length loaded.warnings == 2
+        && List.all (fn (w : WeaverError) => String.contains (WeaverError.show w) "providers.toml") loaded.warnings
+
+/// A document that does not parse at all is one warning and no specs.
+#[test]
+def test_an_unparseable_document_warns_once : Bool :=
+    let loaded : LoadedProviders := ProviderFile.parse "this is not = = toml" in
+    List.is_empty loaded.specs && List.length loaded.warnings == 1
+
+/// The project file overrides a shared name; a name only the global file
+/// has survives. `resolve` is where that rule lives.
+#[test]
+def test_resolve_lets_the_project_win_a_shared_name : Bool :=
+    let g : ProviderSpec := { name := "ollama", base_url := "https://global-ollama.test" } in
+    let p : ProviderSpec := { name := "ollama", base_url := "https://project-ollama.test" } in
+    let extra : ProviderSpec := { name := "groq", base_url := "https://api.groq.com/openai" } in
+    let gl : LoadedProviders := ProviderFile.loaded_of [g] List.empty BTreeMap.empty Option.none in
+    let pl : LoadedProviders := ProviderFile.loaded_of [p, extra] List.empty BTreeMap.empty Option.none in
+    let t : BTreeMap String ProviderSpec := ProviderFile.resolve Providers.default_table gl pl in
+    (match Providers.find "ollama" t {
+        Option.some s => String.beq s.base_url "https://project-ollama.test",
+        Option.none => false,
+    })
+        && (match Providers.find "groq" t { Option.some _ => true, Option.none => false })
+        && Bool.not (String.is_empty (Providers.unknown "nope" t))
+
+/// No file at all falls back to the built-in table -- so a fresh install
+/// behaves exactly as before the table existed.
+#[test]
+def test_no_files_means_the_builtin_table : Bool :=
+    Providers.names (ProviderFile.resolve Providers.default_table LoadedProviders.empty LoadedProviders.empty) == Providers.names tbl
+
+/// A file that exists but lists nothing is a deliberate "no providers",
+/// NOT a cue to fall back: deleting an entry has to mean it is gone.
+#[test]
+def test_an_empty_file_is_honoured_not_overridden : Bool :=
+    let empty_doc : String := "# nothing here\n" in
+    let loaded : LoadedProviders := LoadedProviders.of_text empty_doc in
+    List.is_empty (Providers.names (ProviderFile.resolve Providers.default_table loaded LoadedProviders.empty))
+
+/// A spec's table omits absent optionals rather than writing "" -- an
+/// absent preferred_model means "ask the API", which is not the same as
+/// an empty name.
+#[test]
+def test_absent_optionals_are_omitted_from_the_rendered_entry : Bool :=
+    let s : ProviderSpec := { name := "bare", base_url := "https://bare.test" } in
+    let rendered : String := ProviderFile.render_spec_entry s in
+    String.contains rendered "base_url"
+        && Bool.not (String.contains rendered "preferred_model")
+        && Bool.not (String.contains rendered "context_window")
 
 #[test]
 def test_catalog_contains_and_note : Bool :=
@@ -147,34 +358,45 @@ def test_default_turn_budget_is_interactive : Bool :=
 
 /// Ollama serves smaller windows than the hosted vendors; a too-large
 /// default means autocompact never fires before the provider truncates.
+/// An unknown provider gets the fallback rather than an error.
 #[test]
 def test_default_window_is_provider_aware : Bool :=
-    Weaver.default_window "ollama" == 32768i64
-        && Weaver.default_window "anthropic" == 200000i64
-        && Weaver.default_window "mistral" == 128000i64
-        && Weaver.default_window "openrouter" == 128000i64
-        && Weaver.default_window "mock" == 128000i64
-        && Weaver.default_window "unknown" == 128000i64
+    Weaver.default_window (spec_of "ollama") == 32768i64
+        && Weaver.default_window (spec_of "anthropic") == 200000i64
+        && Weaver.default_window (spec_of "mistral") == 128000i64
+        && Weaver.default_window (spec_of "openrouter") == 128000i64
+        && Weaver.default_window (spec_of "nebius") == 128000i64
+        && Weaver.default_window (spec_of "mock") == Weaver.default_window_fallback
 
 // ── the provider's output-budget ceiling ────────────────────────────────
 
 #[test]
 def test_output_caps_are_per_provider : Bool :=
-    (match Weaver.output_cap "anthropic" "claude-opus-5" 200000 { Option.some n => n == 16384i64, Option.none => false })
-        && (match Weaver.output_cap "openrouter" "x/y" 128000 { Option.some n => n == 16384i64, Option.none => false })
-        && (match Weaver.output_cap "mistral" "m" 128000 { Option.some n => n == 16384i64, Option.none => false })
-        && (match Weaver.output_cap "ollama" "m" 32768 { Option.none => true, Option.some _ => false })
-        && (match Weaver.output_cap "mock" "m" 128000 { Option.none => true, Option.some _ => false })
+    (match Weaver.output_cap (spec_of "anthropic") { Option.some n => n == 16384i64, Option.none => false })
+        && (match Weaver.output_cap (spec_of "openrouter") { Option.some n => n == 16384i64, Option.none => false })
+        && (match Weaver.output_cap (spec_of "mistral") { Option.some n => n == 16384i64, Option.none => false })
+        && (match Weaver.output_cap (spec_of "nebius") { Option.some n => n == 16384i64, Option.none => false })
+        && (match Weaver.output_cap (spec_of "ollama") { Option.none => true, Option.some _ => false })
+        && (match Weaver.output_cap (spec_of "mock") { Option.none => true, Option.some _ => false })
+
+/// A provider the table does not know has no cap: refusing to clamp is
+/// the safe direction.
+#[test]
+def test_an_unknown_provider_is_never_clamped : Bool :=
+    (match Weaver.output_cap_opt tbl "nope" { Option.none => true, Option.some _ => false })
+        && (match Weaver.clamp_cfg Option.none "nope" { base_url := "x", model := "m", api_key_env := "K", max_tokens := 999999, wire := Wire.openai, thinking := false } {
+            Pair.pair c n => I64.beq c.max_tokens 999999 && (match n { Option.none => true, Option.some _ => false }),
+        })
 
 #[test]
 def test_clamp_lowers_but_never_raises : Bool :=
-    match Weaver.config_for "anthropic" "claude-opus-5" BTreeMap.empty {
+    match Weaver.config_for tbl BTreeMap.empty "anthropic" "claude-opus-5" {
         Result.err _ => false,
         Result.ok cfg0 =>
             let high : ProviderConfig := { cfg0 with max_tokens := 65536i64 } in
             let low : ProviderConfig := { cfg0 with max_tokens := 1024i64 } in
-            let a : Pair ProviderConfig (Option String) := Weaver.clamp_cfg "anthropic" high 200000 in
-            let b : Pair ProviderConfig (Option String) := Weaver.clamp_cfg "anthropic" low 200000 in
+            let a : Pair ProviderConfig (Option String) := Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" high in
+            let b : Pair ProviderConfig (Option String) := Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" low in
             match a {
                 Pair.pair ca na => match b {
                     Pair.pair cb nb =>
@@ -188,11 +410,11 @@ def test_clamp_lowers_but_never_raises : Bool :=
 
 #[test]
 def test_a_tiny_mock_budget_is_never_raised : Bool :=
-    match Weaver.config_for "mock" "mock" BTreeMap.empty {
+    match Weaver.config_for tbl BTreeMap.empty "mock" "mock" {
         Result.err _ => false,
         Result.ok cfg0 =>
             let tiny : ProviderConfig := { cfg0 with max_tokens := 8i64 } in
-            match Weaver.clamp_cfg "mock" tiny 128000 {
+            match Weaver.clamp_cfg (Providers.find "mock" tbl) "mock" tiny {
                 Pair.pair c n => Bool.and (c.max_tokens == 8i64) (match n { Option.none => true, Option.some _ => false }),
             },
     }
@@ -241,5 +463,5 @@ def test_migrate_raises_only_weavers_legacy_cap : Bool :=
     let base : ProviderConfig := Weaver.mock_config "m" in
     let auto : ProviderConfig := { base with max_tokens := 8192, max_tokens_auto := true } in
     let chosen : ProviderConfig := { base with max_tokens := 8192, max_tokens_auto := false } in
-    (match Weaver.migrate_max_tokens "openrouter" auto { Pair.pair c _ => I64.gt c.max_tokens 8192 })
-        && (match Weaver.migrate_max_tokens "openrouter" chosen { Pair.pair c _ => I64.beq c.max_tokens 8192 })
+    (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" auto { Pair.pair c _ => I64.gt c.max_tokens 8192 })
+        && (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" chosen { Pair.pair c _ => I64.beq c.max_tokens 8192 })
