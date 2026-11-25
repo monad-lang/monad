@@ -1,6 +1,7 @@
 # Ply -- a selection-first modal code editor built on `tui` and `toolkit`.
-# Helix-style select-then-act editing, LSP-backed navigation, and an MCP
-# surface a coding agent can drive with typed, version-checked edits.
+# Helix-style select-then-act editing, LSP-backed navigation and diagnostics,
+# dialogs, and split panes. (The MCP surface the early plan sketched is
+# DROPPED -- see Decision 6 in plans/library-ideas/code-editor.md.)
 # See plans/library-ideas/code-editor.md.
 #
 # The library half (`src/lib.mo`) is the reusable pure core (rope,
@@ -34,7 +35,7 @@ path = "../tui"
 
 # The protocol substrate: `framing`, `jsonrpc`, `position` (`LineIndex`,
 # byte <-> UTF-16), `wire`, `docstore` and `text`. The LSP client (Phase 6)
-# and the MCP server (Phase 7) are both built on it.
+# is built on it, and so is the live transport's framing.
 [dependencies.toolkit]
 path = "../toolkit"
 

@@ -5,7 +5,7 @@
 // a document (model.mo) and the transaction that edits one
 // (transaction.mo). Later phases add the modules that drive these -- the
 // keymap, commands, view, the `ply.toml` config, `/` search, the file picker,
-// the LSP client and the MCP server -- and re-export them here the same way,
+// the LSP client and the pane tree -- and re-export them here the same way,
 // so a consumer (Weaver's approval diff, a future `monad-shell` line editor)
 // gets the whole reusable core through this one import.
 //

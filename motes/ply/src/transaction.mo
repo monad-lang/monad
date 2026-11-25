@@ -106,8 +106,8 @@ def Transaction.validate_go (rope : Rope) (changes : List Change) (prev_stop : I
 /// Both ends of the change exist and are ordered: `0 <= start <= stop <=
 /// bytes`. Written with `Bool.not`/`I64.lt` because `<=` is not bound. An
 /// inverted change (`stop < start`) fails this, and the validate pass
-/// reports it as `out_of_bounds` -- the one rejection the MCP surface has
-/// to word, since a client computing offsets wrong is exactly the client
+/// reports it as `out_of_bounds` -- the one rejection that gets its own
+/// wording, since a caller computing offsets wrong is exactly the caller
 /// that needs the number back.
 def Transaction.bounded (rope : Rope) (ch : Change) : Bool :=
     Bool.not (ch.start < 0)

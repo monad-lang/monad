@@ -4,8 +4,8 @@
 // every `Revision` holds a pointer to the whole-text rope its transaction
 // produced, so undo and redo only move `History.current` -- there is no
 // inverse edit to compute and none to get wrong. The `Change` list rides
-// along anyway because two consumers need deltas and not snapshots: LSP
-// `didChange` (Phase 6) and the MCP edit log (Phase 7).
+// along anyway because a consumer needs deltas and not snapshots: LSP
+// `didChange` (Phase 6) has to send WHAT moved, not the whole text.
 //
 // A BRANCH STAYS REACHABLE (the Phase 1 gate's undo/redo case): committing
 // after an undo does not delete the undone child -- `revisions` is a map
@@ -72,8 +72,8 @@ pub def History.current_selections (h : History) : Selections :=
 /// this function's whole contract with `History.goto`.
 ///
 /// Returns the grown history and the new revision's id, so a caller that
-/// wants the id (the MCP server reporting a new version) does not have to
-/// read it back out.
+/// wants the id (the LSP `didChange` version, a status line, a test) does
+/// not have to read it back out.
 pub def History.commit (h : History) (rope : Rope) (selections : Selections)
     (changes : List Change) (time_ms : I64) : Pair History I64 :=
     match h {
