@@ -541,18 +541,29 @@ def test_scroll_clamps_down_to_the_head : Bool :=
     let clamped : EditorState := EditorState.with_scroll st 10 in
     I64.beq (View.first_visible clamped) 0
 
-/// FIRST_VISIBLE CLAMPS UP: a head below the window pulls the window
-/// down so the head's line is the LAST visible line. Fixture: 30
-/// lines, head at line 25 (25 `j`s from the start), stored scroll 0,
-/// height 9 -> the window starts at 17 (25 - 9 + 1), row 0 shows
-/// "l17" and row 8 shows "l25" with the caret on its first cell.
+/// FIRST_VISIBLE CLAMPS UP, LEAVING THE SCROLLOFF MARGIN BELOW THE HEAD: a head
+/// below the window pulls the window down so the head sits two rows above the last
+/// visible one, not ON it -- otherwise the lines the caret is moving into would be
+/// below the fold and you would type blind. Fixture: 30 lines, head at line 25 (25
+/// `j`s from the start), stored scroll 0, height 9 -> the window starts at 19
+/// (25 - 9 + 2 + 1), row 0 shows "l19" and row 6 shows "l25" with the caret on its
+/// first cell.
 #[test]
 def test_scroll_clamps_up_to_the_head : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines 30)) (vw_js 25) in
     let sh : Shared Screen := vw_screen st in
-    I64.beq (View.first_visible st) 17
-        && vw_is sh 0 5 "l" && vw_is sh 8 5 "l"
-        && vw_reverse sh 8 5
+    I64.beq (View.first_visible st) 19
+        && vw_is sh 0 5 "l" && vw_is sh 6 5 "l"
+        && vw_reverse sh 6 5
+
+/// THE MARGIN IS WHAT MAKES A MOTION NEAR THE BOTTOM READABLE: the two rows below
+/// the caret show the lines it is about to move into (26 and 27).
+#[test]
+def test_the_scrolloff_shows_the_lines_below_the_caret : Bool :=
+    let st : EditorState := vw_type (vw_state (vw_lines 30)) (vw_js 25) in
+    let sh : Shared Screen := vw_screen st in
+    vw_is sh 7 5 "l" && vw_is sh 7 6 "2" && vw_is sh 7 7 "6"
+        && vw_is sh 8 5 "l" && vw_is sh 8 6 "2" && vw_is sh 8 7 "7"
 
 /// THE STORED SCROLL HOLDS when the head is inside the window: a
 /// stored scroll of 3 with the head on line 5 keeps the window at 3.
@@ -692,40 +703,40 @@ def test_cancelling_the_command_line_restores_the_status : Bool :=
 // "l<number> = foo bar baz qux".
 
 /// LINE 100 PAINTS AS ITSELF in a chunked document. The caret is on line 100
-/// (100 `j` presses), the 9-row text area clamps the window to start at line
-/// 92, so line 100 is row 8: gutter " 101" and text "l100 = foo bar...".
+/// (100 `j` presses), the 9-row text area clamps the window to start at line 94
+/// (100 - 9 + 2 + 1, the scrolloff margin included), so line 100 is row 6: gutter
+/// " 101" and text "l100 = foo bar...".
 #[test]
 def test_row_past_the_first_chunk_paints_its_own_line : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
     let sh : Shared Screen := vw_screen st in
-    I64.beq (View.first_visible st) 92
-        && vw_is sh 8 1 "1" && vw_is sh 8 2 "0" && vw_is sh 8 3 "1"
-        && vw_is sh 8 5 "l" && vw_is sh 8 6 "1" && vw_is sh 8 7 "0" && vw_is sh 8 8 "0"
-        && vw_is sh 8 9 " " && vw_is sh 8 10 "="
-        && vw_reverse sh 8 5
+    I64.beq (View.first_visible st) 94
+        && vw_is sh 6 1 "1" && vw_is sh 6 2 "0" && vw_is sh 6 3 "1"
+        && vw_is sh 6 5 "l" && vw_is sh 6 6 "1" && vw_is sh 6 7 "0" && vw_is sh 6 8 "0"
+        && vw_is sh 6 9 " " && vw_is sh 6 10 "="
+        && vw_reverse sh 6 5
 
 /// THE FIRST ROW OF A SCROLLED WINDOW IS THE LINE THE WINDOW NAMES, too: row
-/// 0 shows line 92 -- gutter "  93" (the label is 1-based) and text "l92" --
+/// 0 shows line 94 -- gutter "  95" (the label is 1-based) and text "l94" --
 /// rather than the start of the document.
 #[test]
 def test_scrolled_window_first_row_is_the_window_line : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
     let sh : Shared Screen := vw_screen st in
-    vw_is sh 0 2 "9" && vw_is sh 0 3 "3"
-        && vw_is sh 0 5 "l" && vw_is sh 0 6 "9" && vw_is sh 0 7 "2"
+    vw_is sh 0 2 "9" && vw_is sh 0 3 "5"
+        && vw_is sh 0 5 "l" && vw_is sh 0 6 "9" && vw_is sh 0 7 "4"
         && vw_is sh 0 8 " " && vw_is sh 0 9 "="
 
-/// THE LAST WINDOW ROW SHOWS THE NEXT LINE, not the last one: row 8 is line
-/// 100 and row 7 is line 99 ("l99"), so the rows are distinct lines in
-/// order. Under the leaf-relative index every row past the first chunk
-/// carried a slice of the wrong bytes, which made neighbouring rows repeat
-/// each other's text.
+/// NEIGHBOURING WINDOW ROWS SHOW NEIGHBOURING LINES: rows 7 and 8 are lines 101
+/// and 102 -- distinct, in order, two rows below the caret on line 100. Under the
+/// leaf-relative index every row past the first chunk carried a slice of the wrong
+/// bytes, which made neighbouring rows repeat each other's text.
 #[test]
 def test_neighbouring_rows_show_neighbouring_lines : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
     let sh : Shared Screen := vw_screen st in
-    vw_is sh 7 5 "l" && vw_is sh 7 6 "9" && vw_is sh 7 7 "9"
-        && vw_is sh 7 8 " "
+    vw_is sh 7 5 "l" && vw_is sh 7 6 "1" && vw_is sh 7 7 "0" && vw_is sh 7 8 "1"
+        && vw_is sh 8 5 "l" && vw_is sh 8 6 "1" && vw_is sh 8 7 "0" && vw_is sh 8 8 "2"
 
 /// A ROW'S TEXT IS ITS OWN LINE'S BYTES: the trailing line of a chunked
 /// document (line 500, after the final `\n`) is empty, with an empty span.

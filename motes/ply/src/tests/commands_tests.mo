@@ -16,7 +16,7 @@ use lib::types {Rope, Mode, Selection, Selections, ConfirmKind}
 use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.init,
     EditorState.mode_of, EditorState.pending_of, EditorState.active_doc,
     EditorState.hscroll_of}
-use lib::rope {Rope.to_string}
+use lib::rope {Rope.to_string, Rope.line_of}
 use lib::selection {Selections.primary_sel, Selection.start, Selection.stop}
 use lib::commands {update, parse_command, confirm_dialog}
 use lib::model {Document.with_path, EditorState.status_of}
@@ -94,6 +94,13 @@ def cx_span (st : EditorState) : String :=
 def cx_doc_sel (st : EditorState) : Selections :=
     EditorState.selections_of st
 
+/// The primary head's byte offset, or 0 when there is no selection.
+def cx_head (st : EditorState) : I64 :=
+    match Selections.primary_sel (cx_doc_sel st) {
+        Option.some s => s.head,
+        Option.none => 0
+    }
+
 /// One selection's ends as a display string, shared because both ends
 /// read the same bind.
 def cx_span_ends (s : Shared Selection) : String :=
@@ -109,6 +116,79 @@ def cx_pending_len (st : EditorState) : I64 := List.length (EditorState.pending_
 /// A fresh state over `text`.
 def cx_state (text : String) : EditorState :=
     EditorState.init (Document.of_text text) 24 80
+
+// ── vertical scrolling (Ctrl-d / Ctrl-u / Ctrl-f / Ctrl-b) ───────────────
+
+/// A `Ctrl`-modified character key, beside `cx_alt`.
+def cx_ctrl (c : String) : Key := Key.ctrl c
+
+/// The stored scroll `line` (the state's own value, not the view's clamp).
+def cx_scroll (st : EditorState) : I64 := EditorState.scroll_of st
+
+/// A 60-line buffer whose lines are numbered, so a line's identity is readable.
+def cx_lines : String := cx_numbered 1 60
+
+/// `from`..`to` inclusive, each line `"line N\n"`.
+#[terminating]
+def cx_numbered (from : I64) (to : I64) : String :=
+    if to < from
+    then ""
+    else String.concat (String.concat "line " (String.concat (I64.to_string from) "\n"))
+        (cx_numbered (from + 1) to)
+
+/// `Ctrl-d` moves the window DOWN half a screen: 24 rows is 23 text rows, so half
+/// is 11, and the stored scroll moves from 0 to 11.
+#[test]
+def test_ctrl_d_scrolls_down_half_a_screen : Bool :=
+    let after : EditorState := cx_type (cx_state cx_lines) [cx_ctrl "d"] in
+    I64.beq (cx_scroll after) 11
+
+/// `Ctrl-f` moves a WHOLE screen, which is what distinguishes it from `Ctrl-d`.
+#[test]
+def test_ctrl_f_scrolls_a_whole_screen : Bool :=
+    let after : EditorState := cx_type (cx_state cx_lines) [cx_ctrl "f"] in
+    I64.beq (cx_scroll after) 23
+
+/// `Ctrl-u` scrolls back up, and STOPS AT ZERO rather than going negative.
+#[test]
+def test_ctrl_u_stops_at_zero : Bool :=
+    let down : EditorState := cx_type (cx_state cx_lines) [cx_ctrl "d"] in
+    let up : EditorState := cx_type down [cx_ctrl "u"] in
+    let past : EditorState := cx_type up [cx_ctrl "u", cx_ctrl "u"] in
+    Bool.and (I64.beq (cx_scroll up) 0) (I64.beq (cx_scroll past) 0)
+
+/// A scroll DRAGS A CARET that would fall outside the new window, and leaves one
+/// inside it alone -- the vertical half of the horizontal drag rule.
+///
+/// THE DRAG IS WHAT MAKES THE COMMAND EXIST: `View.first_visible` clamps the
+/// window so the caret is on screen, so a window set with the caret outside it
+/// would be undone on the next frame and `Ctrl-f` would move nothing.
+#[test]
+def test_ctrl_f_drags_a_caret_below_the_window : Bool :=
+    let after : EditorState := cx_type (cx_state cx_lines) [cx_ctrl "f"] in
+    cx_head_at_line after 23
+
+/// A caret on line 0 after `Ctrl-f` is on the window's FIRST row, not its last.
+#[test]
+def test_the_drag_lands_on_the_near_edge : Bool :=
+    let after : EditorState := cx_type (cx_state cx_lines) [cx_ctrl "f"] in
+    I64.beq (cx_head_line after) 23
+
+/// The head's line number: the caret's own line, read from the state's focused
+/// selection and the document's rope together.
+def cx_head_line (st : EditorState) : I64 :=
+    match EditorState.active_doc st {
+        Option.none => 0 - 1,
+        Option.some doc => cx_line_of doc (cx_head st)
+    }
+
+/// The line `off` falls on, in `doc`.
+def cx_line_of (doc : Document) : I64 -> I64 :=
+    fn (off : I64) => Rope.line_of (cx_doc_rope doc) off
+
+/// Whether the head sits on line `line`.
+def cx_head_at_line (st : EditorState) (line : I64) : Bool :=
+    I64.beq (cx_head_line st) line
 
 // ── The gate's scripted scenarios ────────────────────────────────────────
 

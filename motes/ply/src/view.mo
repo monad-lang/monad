@@ -97,8 +97,34 @@ pub def View.first_visible (st : EditorState) : I64 :=
         Option.none => EditorState.scroll_of st
     }
 
+/// How many lines the window keeps between the caret and its own edge.
+///
+/// SCROLLOFF, and it is what makes a motion near the bottom of the screen readable:
+/// with no margin the caret parks on the window's last row and the lines it is
+/// moving INTO are below the fold, so you type blind until the caret passes the
+/// edge. Two lines is enough to see the next and the one after, which is the reason
+/// Vim's default is 0 and every configuration sets it.
+///
+/// IT IS SMALL ON PURPOSE. Each unit costs that many rows of usable screen, so a
+/// large margin on a short terminal leaves almost no text -- hence the clamp below,
+/// which refuses a margin taller than a third of the area.
+pub def View.scrolloff : I64 := 2
+
+/// `scrolloff` for a text area `height` rows tall: never more than a third of it,
+/// so a short terminal keeps most of its rows for text.
+pub def View.scrolloff_for (height : I64) : I64 :=
+    let third : I64 := height / 3 in
+    if View.scrolloff < third then View.scrolloff else third
+
 /// The clamped first line for a known document. The head's line is
 /// the anchor; the stored scroll is only a starting point.
+///
+/// THE CLAMP LEAVES A MARGIN (`View.scrolloff_for`), not merely one row: a caret
+/// on the window's last row would put everything it is about to move into below the
+/// fold. The two arms are the same rule from each side -- a head above the window
+/// pulls it up so the head sits `margin` rows down, a head below pulls it so the
+/// head sits `margin` rows up -- and the margin is subtracted from `height` so the
+/// two can never disagree about how much room there is.
 def ply_first_visible (st : EditorState) (doc : Document) : I64 :=
     let height : I64 := View.text_height (EditorState.rows_of st) in
     if height < 1
@@ -108,11 +134,24 @@ def ply_first_visible (st : EditorState) (doc : Document) : I64 :=
         let rope : Rope := ply_doc_rope (Shared.get shared) in
         let head_line : I64 := Rope.line_of rope (ply_primary_head st) in
         let stored : I64 := EditorState.scroll_of st in
-        if head_line < stored
-        then head_line
-        else if stored + height < head_line + 1
-        then head_line - height + 1
+        let margin : I64 := View.scrolloff_for height in
+        if head_line < stored + margin
+        then ply_above_margin head_line margin
+        else if stored + height < head_line + margin + 1
+        then ply_below_margin head_line height margin
         else stored
+
+/// The window's first line when the head is too near its top: pull the window up
+/// until the head sits `margin` rows down. Never negative.
+pub def ply_above_margin (head_line : I64) (margin : I64) : I64 :=
+    let wanted : I64 := head_line - margin in
+    if wanted < 0 then 0 else wanted
+
+/// The window's first line when the head is too near its bottom: pull it down until
+/// the head sits `margin` rows up from the last visible row.
+pub def ply_below_margin (head_line : I64) (height : I64) (margin : I64) : I64 :=
+    let wanted : I64 := head_line - height + margin + 1 in
+    if wanted < 0 then 0 else wanted
 
 /// The first visible COLUMN of the text area -- the horizontal half of
 /// `View.first_visible`, and the same shape: `hscroll` is the baseline and
@@ -678,6 +717,17 @@ def ply_spaces (n : I64) : String :=
 pub def View.gutter_style : TextStyle :=
     { style_default with dim := true }
 
+/// The pane divider's style when it BORDERS THE FOCUSED PANE: bright rather than
+/// dim, so which pane has the caret is readable from the layout alone.
+///
+/// THIS IS WHY THE DIVIDER CARRIES A MARK AT ALL. Two panes on one file differ only
+/// in their carets, and a caret is a one-cell mark on a screen of text; the divider
+/// beside it is a full-height (or full-width) line, so marking it is the cheapest
+/// unambiguous focus signal the layout can offer. The dim style is still used for
+/// the dividers that touch no focused pane, so the bright one means something.
+pub def View.divider_focus_style : TextStyle :=
+    { style_default with bold := true }
+
 // ── The status line ────────────────────────────────────────────────────────
 
 /// The status line's segments: mode, path, `line:col`, dirty flag and
@@ -1004,7 +1054,12 @@ def ply_split_go (st : EditorState) (tree : SplitTree) (focus : I64) : Widget :=
             let right : SizedWidget :=
                 sized (LayoutSize.fill 1)
                     (ply_split_go st (Shared.get (Shared.of r)) (focus - left_count)) in
-            Widget.row (List.cons left (List.cons (ply_separator false) (List.cons right List.empty))),
+            Widget.row
+                (List.cons left
+                    (List.cons
+                        (ply_separator_at false
+                            (ply_divider_focused focus left_count))
+                        (List.cons right List.empty))),
         SplitTree.hsplit l r =>
             let left_count : I64 := List.length (panes_of l) in
             let top : SizedWidget :=
@@ -1013,19 +1068,39 @@ def ply_split_go (st : EditorState) (tree : SplitTree) (focus : I64) : Widget :=
                 sized (LayoutSize.fill 1)
                     (ply_split_go st (Shared.get (Shared.of r)) (focus - left_count)) in
             Widget.column
-                (List.cons top (List.cons (ply_separator true) (List.cons bottom List.empty)))
+                (List.cons top
+                    (List.cons
+                        (ply_separator_at true
+                            (ply_divider_focused focus left_count))
+                        (List.cons bottom List.empty)))
     }
 
-/// The divider between two panes: one cell, drawn faint, or a bright marker when
-/// it borders the focused pane.
+/// Whether a node's divider borders the focused pane.
 ///
-/// `vertical` is the divider's own orientation -- a `vsplit` (children side by
+/// THE DIVIDER SITS BETWEEN THE NODE'S TWO CHILDREN, so "bordering the focused pane"
+/// means the focus is the LAST pane of the left side or the FIRST of the right --
+/// the two panes the line actually touches. Marking the divider for any focus inside
+/// the node would light up every divider on the path to the caret, which says
+/// nothing a reader could not already see.
+pub def ply_divider_focused (focus : I64) (left_count : I64) : Bool :=
+    Bool.or (I64.beq focus (left_count - 1)) (I64.beq focus left_count)
+
+/// The divider between two panes: one cell, DIM when it touches no focused pane and
+/// BRIGHT when it does.
+///
+/// `horizontal` is the divider's own orientation -- a `vsplit` (children side by
 /// side) draws a VERTICAL divider, one column wide, and stacks are separated by a
 /// one-row horizontal rule.
 def ply_separator (horizontal : Bool) : SizedWidget :=
+    ply_separator_at horizontal false
+
+/// The divider, told whether it borders the focused pane.
+pub def ply_separator_at (horizontal : Bool) (focused : Bool) : SizedWidget :=
     let glyph : String := if horizontal then ply_rule_row else "│" in
     let size : LayoutSize := if horizontal then LayoutSize.fixed 1 else LayoutSize.fixed 1 in
-    sized size (with_style View.gutter_style (label glyph))
+    let style : TextStyle :=
+        if focused then View.divider_focus_style else View.gutter_style in
+    sized size (with_style style (label glyph))
 
 /// A one-row rule wide enough for the widest terminal this editor expects.
 def ply_rule_row : String := String.repeat "─" 240
