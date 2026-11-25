@@ -11,7 +11,8 @@
 /// the one bug a click handler must not have.
 use lib::model {Document, EditorState, EditorState.init, EditorState.with_split,
     EditorState.with_focus, EditorState.focus_of, EditorState.active_of,
-    EditorState.selections_of, EditorState.with_mode, EditorMsg, on_event}
+    EditorState.selections_of, EditorState.with_mode, EditorState.drag_anchor_of,
+    EditorMsg, on_event}
 use lib::commands {update}
 use lib::view {ply_pane_rects, ply_pane_at_point, ply_pane_direction, ply_rect_has}
 use lib::pane {pane_at, pane_on, pane_doc, split_focused, panes_of}
@@ -234,7 +235,104 @@ def test_a_click_is_refused_while_a_dialog_is_open : Bool :=
 def pg_picker_open (st : EditorState) : EditorState :=
     EditorState.with_mode st (Mode.picker "" 0)
 
+// ── drag-select ─────────────────────────────────────────────────────────
+
+/// A PRESS PLACES THE CARET AND REMEMBERS WHERE, so the drag that follows has an anchor.
+/// Without the anchor in the state a drag could not exist at all: the press and the drag
+/// are separate events, each folded on its own.
+#[test]
+def test_a_press_records_an_anchor : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_key st (pg_click 4 8) in
+    match EditorState.drag_anchor_of after {
+        Option.none => false,
+        Option.some anchor => I64.beq (pg_anchor_byte anchor) 29
+    }
+
+/// A DRAG SELECTS FROM THE ANCHOR TO THE CURSOR, and the selection's own ends say so.
+#[test]
+def test_a_drag_selects_from_the_anchor : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let pressed : EditorState := pg_fold_key st (pg_click 2 8) in
+    let dragged : EditorState := pg_fold_key pressed (pg_drag 4 8) in
+    Bool.and (I64.beq (pg_sel_anchor dragged) 11) (I64.beq (pg_sel_head dragged) 29)
+
+/// A DRAG UPWARD KEEPS THE ANCHOR AT THE PRESS -- the one place drag differs from a
+/// motion. `Selections.span` orders the two ends (right for `w`/`e`/`b`), but a drag that
+/// did that would grow from the line you STARTED on rather than from the cell you pressed:
+/// press on line 3 (byte 29) and drag up to line 1 (byte 11) must leave anchor 29, head 11.
+#[test]
+def test_a_drag_upward_keeps_the_anchor_at_the_press : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let pressed : EditorState := pg_fold_key st (pg_click 4 8) in
+    let dragged : EditorState := pg_fold_key pressed (pg_drag 2 8) in
+    Bool.and (I64.beq (pg_sel_anchor dragged) 29) (I64.beq (pg_sel_head dragged) 11)
+
+/// A RELEASE ENDS THE DRAG AND LEAVES THE SELECTION. The anchor is dropped so the next drag
+/// starts where its own press says, not where this one did.
+#[test]
+def test_a_release_keeps_the_selection_and_drops_the_anchor : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let pressed : EditorState := pg_fold_key st (pg_click 2 8) in
+    let dragged : EditorState := pg_fold_key pressed (pg_drag 4 8) in
+    let released : EditorState := pg_fold_key dragged (pg_release 4 8) in
+    Bool.and (I64.beq (pg_sel_anchor released) 11)
+        (Box.and_match (EditorState.drag_anchor_of released))
+
+/// A DRAG WITH NO PRESS DOES NOTHING -- a lost event must not start a selection from an
+/// arbitrary point.
+#[test]
+def test_a_drag_without_a_press_does_nothing : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let dragged : EditorState := pg_fold_key st (pg_drag 4 8) in
+    I64.beq (pg_caret dragged) 0
+
+/// A PRESS ON A DIVIDER RECORDS NO ANCHOR, so a drag beginning there extends nothing.
+#[test]
+def test_a_press_on_a_divider_records_no_anchor : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_key st (pg_click 4 40) in
+    match EditorState.drag_anchor_of after {
+        Option.none => true,
+        Option.some _ => false
+    }
+
 // ── helpers ─────────────────────────────────────────────────────────────
+
+/// `Option.none`, spelled as a predicate for a test body's `Bool.and`.
+def Box.and_match (a : Option (Pair I64 I64)) : Bool :=
+    match a {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// A left drag at terminal cell `(row, col)`.
+def pg_drag (row : I64) (col : I64) : EditorMsg :=
+    on_event (Event.mouse (MouseEvent.drag MouseButton.left row col))
+
+/// A left release at terminal cell `(row, col)`.
+def pg_release (row : I64) (col : I64) : EditorMsg :=
+    on_event (Event.mouse (MouseEvent.release MouseButton.left row col))
+
+/// The focused selection's anchor, or -1.
+def pg_sel_anchor (st : EditorState) : I64 :=
+    match Selections.primary_sel (EditorState.selections_of st) {
+        Option.some s => s.anchor,
+        Option.none => 0 - 1
+    }
+
+/// The focused selection's head, or -1.
+def pg_sel_head (st : EditorState) : I64 :=
+    match Selections.primary_sel (EditorState.selections_of st) {
+        Option.some s => s.head,
+        Option.none => 0 - 1
+    }
+
+/// The byte half of an anchor.
+def pg_anchor_byte (a : Pair I64 I64) : I64 :=
+    match a {
+        Pair.pair _pane byte => byte
+    }
 
 /// Whether pane `want` is the pane at cell `(row, col)`.
 def pg_pane_is (st : EditorState) (row : I64) (col : I64) (want : I64) : Bool :=

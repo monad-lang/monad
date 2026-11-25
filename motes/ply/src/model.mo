@@ -341,6 +341,11 @@ pub type EditorMsg {
     /// fold cannot see it: the announcement is issued as a `Cmd.perform`, and its
     /// answer travels back here (the same split as `save_result`).
     did_open (uri : String) (language : String) (text : String),
+    /// The left button moving while it is HELD, at a terminal cell. Extends the
+    /// selection from `EditorState.drag_anchor`.
+    drag (row : I64) (col : I64),
+    /// The left button RELEASED. Ends the drag and leaves the selection it built.
+    release (row : I64) (col : I64),
     /// A LEFT CLICK, at a terminal cell.
     ///
     /// IT CARRIES THE CELL, NOT A PANE AND NOT A BYTE, because the model cannot answer
@@ -404,8 +409,24 @@ def ply_mouse_msg (m : MouseEvent) : EditorMsg :=
         MouseEvent.scroll_up _r _c => ply_scroll_up_msg,
         MouseEvent.scroll_down _r _c => ply_scroll_down_msg,
         MouseEvent.press button row col => ply_press_msg button row col,
+        MouseEvent.drag button row col => ply_drag_msg button row col,
+        MouseEvent.release button row col => ply_release_msg button row col,
         _ => ply_tick_msg
     }
+
+/// A drag: the left button extends the selection, and any other button is dropped (there
+/// is no middle-drag paste or right-drag menu yet).
+def ply_drag_msg (button : MouseButton) (row : I64) (col : I64) : EditorMsg :=
+    match button {
+        MouseButton.left => EditorMsg.drag row col,
+        _ => ply_tick_msg
+    }
+
+/// A release: the left button ends the drag. Every button ends it, because an anchor left
+/// behind by a release ply ignored would make the NEXT drag start in the wrong place.
+def ply_release_msg (button : MouseButton) (row : I64) (col : I64) : EditorMsg :=
+    let _unused : MouseButton := button in
+    EditorMsg.release row col
 
 /// A button press: a LEFT click is a caret placement, and every other button is
 /// dropped (there is nothing a right or middle click should do yet).
@@ -548,6 +569,22 @@ pub struct EditorState {
     /// `Option.none` is the ordinary state, and it is cleared on every jump that
     /// lands, so a stale target can never outlive the one it was set for.
     pending_jump : Option LspJump,
+    /// WHERE A DRAG STARTED: `(pane, byte)` while the left button is held, `none`
+    /// otherwise.
+    ///
+    /// IT LIVES IN THE STATE BECAUSE A DRAG OUTLIVES A FRAME. A press, any number of
+    /// drags and a release arrive as SEPARATE events, each folded on its own; nothing in
+    /// the message carries "where the mouse went down", so the editor has to remember. A
+    /// per-frame value (the hover box's scroll, say) could not: by the second drag the
+    /// press is long gone.
+    ///
+    /// THE PANE IS PART OF IT, not just the byte, because a drag that wanders across a
+    /// divider must stay anchored in the buffer it started in -- resolving each drag
+    /// against the pane under the CURSOR would silently move the selection into a
+    /// neighbouring buffer mid-drag.
+    ///
+    /// `Option.none` is the ordinary state: no button held.
+    drag_anchor : Option (Pair I64 I64),
     /// The URIs the server has been TOLD about (`textDocument/didOpen`).
     ///
     /// A SET OF ANNOUNCEMENTS, NOT A SET OF BUFFERS. A server's world is made of
@@ -599,6 +636,7 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         transport := Option.none,
         lsp := Option.none,
         pending_jump := Option.none,
+        drag_anchor := Option.none,
         announced := List.empty }
 
 /// The active document, or none when the state holds no buffer (the
@@ -948,6 +986,15 @@ pub def EditorState.with_pending_jump (st : EditorState) (j : LspJump) : EditorS
 pub def EditorState.without_pending_jump (st : EditorState) : EditorState :=
     { st with pending_jump := Option.none }
 
+/// Where a drag started, read once.
+pub def EditorState.drag_anchor_of (st : EditorState) : Option (Pair I64 I64) :=
+    match st { { drag_anchor, .. } => drag_anchor }
+
+/// The state with a drag anchor, or without one.
+pub def EditorState.with_drag_anchor (st : EditorState) (anchor : Option (Pair I64 I64))
+    : EditorState :=
+    { st with drag_anchor := anchor }
+
 /// The URIs the server has been told about, read once.
 pub def EditorState.announced_of (st : EditorState) : List String :=
     match st { { announced, .. } => announced }
@@ -1125,7 +1172,8 @@ pub instance Copy EditorState {
         match st {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
-                search_query, search_forward, transport, lsp, pending_jump, announced } =>
+                search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
+                announced } =>
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
                 // complete by construction, but a field the PATTERN omits can
@@ -1143,7 +1191,7 @@ pub instance Copy EditorState {
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
-                        announced := copy_list announced } in
+                        drag_anchor := drag_anchor, announced := copy_list announced } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -1154,7 +1202,7 @@ pub instance Copy EditorState {
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
-                        announced := copy_list announced } in
+                        drag_anchor := drag_anchor, announced := copy_list announced } in
                 Pair.pair one two
         }
 }

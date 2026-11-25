@@ -38,8 +38,7 @@ use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
     Rope.bytes}
-use lib::selection {Selection.start, Selection.stop,
-    Selections.cursor, Selections.collapse, Selections.primary_sel}
+use lib::selection {Selection.start, Selection.stop, Selections.cursor, Selections.collapse, Selections.primary_sel, Selections.span}
 use lib::history {History.undo, History.redo, History.current_rope, History.current_selections}
 use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.active_doc, EditorState.with_active_doc, EditorState.with_mode,
@@ -290,7 +289,9 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         // layout sizes) and this arm only moves the focus and the caret there. A click
         // on a divider or the status line resolves to no pane and does nothing -- see
         // `ply_pane_at_point`'s note on why guessing would be worse.
-        EditorMsg.click row col => Pair.pair (clicked st row col) Cmd.none,
+        EditorMsg.click row col => Pair.pair (pressed st row col) Cmd.none,
+        EditorMsg.drag row col => Pair.pair (dragged st row col) Cmd.none,
+        EditorMsg.release _row _col => Pair.pair (released st) Cmd.none,
         EditorMsg.lsp_frame body =>
             match EditorState.lsp_session_of st {
                 Option.none =>
@@ -2238,7 +2239,9 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.file_opened _ _ => msg,
         EditorMsg.did_open _ _ _ => msg,
         EditorMsg.scroll_rows _ => msg,
-        EditorMsg.click _ _ => msg
+        EditorMsg.click _ _ => msg,
+        EditorMsg.drag _ _ => msg,
+        EditorMsg.release _ _ => msg
     }
 
 /// The quit message, built in its own def so the constructor is never
@@ -3475,6 +3478,118 @@ def cmd_scroll_page_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :
 def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     let target : I64 := EditorState.scroll_of st - page_height_of st in
     scroll_to_line st (if target < 0 then 0 else target)
+
+/// A LEFT PRESS: place the caret, then REMEMBER WHERE, so a drag can extend from here.
+///
+/// The anchor is the pane and the byte the press landed on -- the same resolution a click
+/// performs, kept rather than discarded. A press that resolves to no pane (a divider, the
+/// status line) records NOTHING, so a drag beginning there does not silently extend a
+/// selection from wherever the last press was.
+def pressed (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    let placed : EditorState := clicked st row col in
+    anchored_at placed row col
+
+/// The anchor for a cell, or `none` when the cell names no pane. A cell that names no
+/// pane CLEARS the anchor rather than leaving the previous one in place -- a stale anchor
+/// is how a drag would extend a selection from a click that never happened.
+def anchored_at (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    let cleared : EditorState := EditorState.with_drag_anchor st Option.none in
+    anchored_lookup cleared row col
+
+/// The cell resolved to `(pane, byte)`, then recorded.
+def anchored_lookup (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    let tree : SplitTree := pane_tree_or_single st in
+    let cell_row : I64 := row - 1 in
+    let cell_col : I64 := col - 1 in
+    match ply_pane_at_point st tree cell_row cell_col {
+        Option.none => st,
+        Option.some index => anchored_pane st tree index cell_row cell_col
+    }
+
+/// The anchor, once the pane is known: the byte is resolved against it.
+def anchored_pane (st : EditorState) (tree : SplitTree) (index : I64) (row : I64) (col : I64)
+    : EditorState :=
+    match ply_point_offset st tree index row col {
+        Option.none => st,
+        Option.some offset =>
+            // ONE HANDLE, TWO READS of the pair -- an `Option (Pair ...)` is not `Copy`.
+            let shared : Shared (Pair I64 I64) := Shared.of (Pair.pair index offset) in
+            EditorState.with_drag_anchor st (Option.some (Shared.get shared))
+    }
+
+/// A DRAG: extend the selection from the anchor to the cell under the cursor.
+///
+/// THE ANCHOR DECIDES THE PANE, not the cursor. A drag that wanders across a divider keeps
+/// extending the selection in the buffer it STARTED in -- resolving each drag against the
+/// pane under the cursor would move the selection into a neighbouring buffer mid-drag,
+/// which is a thing no editor does and no user asked for.
+///
+/// NO ANCHOR MEANS NO DRAG: a drag arriving without a press (a lost event, a resize) does
+/// nothing rather than starting a selection from an arbitrary point.
+def dragged (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    if dialog_open st
+    then st
+    else dragged_with st row col
+
+/// The drag, once the dialog question is settled.
+def dragged_with (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    match EditorState.drag_anchor_of st {
+        Option.none => st,
+        Option.some anchor => dragged_from st anchor row col
+    }
+
+/// The drag, with the anchor in hand: the cell resolves against the ANCHOR'S pane.
+def dragged_from (st : EditorState) (anchor : Pair I64 I64) (row : I64) (col : I64)
+    : EditorState :=
+    let shared : Shared (Pair I64 I64) := Shared.of anchor in
+    let tree : SplitTree := pane_tree_or_single st in
+    match ply_point_offset st tree (ply_anchor_pane (Shared.get shared)) (row - 1) (col - 1) {
+        Option.none => st,
+        Option.some head =>
+            extend_selection st (ply_anchor_byte (Shared.get shared)) head
+    }
+
+/// The pane half of an anchor.
+def ply_anchor_pane (a : Pair I64 I64) : I64 :=
+    match a {
+        Pair.pair pane _byte => pane
+    }
+
+/// The byte half of an anchor.
+def ply_anchor_byte (a : Pair I64 I64) : I64 :=
+    match a {
+        Pair.pair _pane byte => byte
+    }
+
+/// The focused selection REPLACED by one running from `anchor` to `head` -- the whole of
+/// drag-select.
+///
+/// THE ANCHOR STAYS AT THE PRESS, which is the one place a drag differs from a motion.
+/// Every other command builds selections with `Selections.span`, which ORDERS the two ends
+/// (anchor at the left, head at the right) -- right for `w`/`e`/`b`, wrong for a drag:
+/// dragging upward from line 4 to line 2 would put the anchor at line 2 and the head at
+/// line 4, so the selection would grow from the line you started on rather than from the
+/// cell you pressed. A drag carries its own direction and has to keep it.
+pub def extend_selection (st : EditorState) (anchor : I64) (head : I64) : EditorState :=
+    let built : Selection := drag_selection anchor head in
+    EditorState.with_selections st (drag_selections built)
+
+/// One drag selection, in its own def so no expression spells both fields inline.
+def drag_selection (anchor : I64) (head : I64) : Selection :=
+    { anchor := anchor, head := head }
+
+/// A one-range `Selections` over `s`, likewise its own def.
+def drag_selections (s : Selection) : Selections :=
+    { ranges := List.cons s List.empty, primary := 0 }
+
+/// A RELEASE: the drag is over, and the selection it built STAYS.
+///
+/// NOTHING IS PLACED HERE. The final drag position is already applied, and the release's
+/// own cell can differ from it by a pixel; re-placing would move the selection's head for
+/// no reason a user could predict. The only job is to drop the anchor -- including after a
+/// release with no drag at all, which is why every button clears it.
+pub def released (st : EditorState) : EditorState :=
+    EditorState.with_drag_anchor st Option.none
 
 /// A left click: focus the pane it landed in, then place the caret at the byte the cell
 /// names.
