@@ -37,6 +37,7 @@ pub use lib::lsp_client {LspSession, LspStatus, LspOutcome, LspFeature, LspDiagn
 pub use lib::lsp_transport {LspTransport.start, LspTransport.send,
     LspTransport.receive, LspTransport.handshake, LspTransport.close,
     LspTransport.dispose, LspTransport.chunk, LspTransport.handshake_reads}
+pub use lib::dialogs {confirm_dialog, hover_dialog}
 pub use lib::picker {Picker.rank, Picker.score, Picker.tier_name_prefix,
     Picker.tier_path_prefix, Picker.tier_contains, Picker.tier_subsequence,
     Picker.window_offset, Picker.clamp_selected, Picker.take_from, Picker.nth,

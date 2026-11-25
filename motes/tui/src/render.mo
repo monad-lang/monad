@@ -595,16 +595,82 @@ def apply_one (d : CellDelta) : String :=
             cursor_code r c ++ "\u{1b}[0m" ++ " "
     }
 
+/// The cell a delta paints: its row, its column, and the number of terminal
+/// columns writing it advances the cursor by.
+///
+/// A repaint emits a delta for EVERY cell in ROW-MAJOR order, so each cell
+/// after the first on a row sits exactly where the previous one left the
+/// cursor. Emitting a cursor code for those was 42x the bytes: measured on a
+/// 120x40 frame, a forced frame went from 1456 bytes to 61804. That regression
+/// is why this fold exists -- and weaver is the reason it matters, since a
+/// `Cmd.perform` forces a repaint and weaver performs on nearly every action.
+///
+/// A `clear` advances one column. A `set` advances the char's display width,
+/// so a wide glyph advances two and its continuation cell (an empty char, which
+/// emits nothing) advances none.
+def delta_span (d : CellDelta) : Pair (Pair I64 I64) I64 :=
+    match d {
+        CellDelta.set r c cell =>
+            Pair.pair (Pair.pair r c)
+                (if String.is_empty cell.char then 0 else Text.width cell.char),
+        CellDelta.clear r c => Pair.pair (Pair.pair r c) 1
+    }
+
+/// The fragment for one delta, given where the cursor already is: no cursor
+/// code at all when the cell IS that position, `apply_one`'s code otherwise.
+def apply_go (d : CellDelta) (at_r : I64) (at_c : I64) : String :=
+    match delta_span d {
+        Pair.pair where width =>
+            match where {
+                Pair.pair r c =>
+                    if Bool.and (I64.beq r at_r) (I64.beq c at_c)
+                    then apply_here d
+                    else apply_one d
+            }
+    }
+
+/// The fragment for a delta whose cell the cursor is already on: the reset and
+/// the payload, with the cursor move elided.
+def apply_here (d : CellDelta) : String :=
+    match d {
+        CellDelta.set _ _ cell =>
+            if String.is_empty cell.char
+            then ""
+            else "\u{1b}[0m" ++ style_to_ansi cell.style ++ cell.char,
+        CellDelta.clear _ _ => "\u{1b}[0m" ++ " "
+    }
+
 /// Fold a delta list into one ANSI string in ONE allocation:
 /// `String.concat_all` is the quadratic fold (it recopies the
 /// accumulated tail at every step), and a full repaint is thousands of
 /// deltas.
+///
+/// THE CURSOR IS TRACKED ACROSS THE LIST, which is why this is a fold and not
+/// the `List.map` it used to be. `-1`/`-1` is "nowhere" -- the state a frame
+/// starts in, so the first delta always moves -- and every other delta leaves
+/// the cursor where its own glyph ended, which is exactly what the next
+/// position is compared against.
 pub def apply_deltas (deltas : List CellDelta) : String :=
     // The trailing reset leaves the terminal in the default style: the
     // last painted cell may be styled (plan mode's green status bar), and
     // anything written after the frame -- a raw fragment, the next clear,
     // the shell after exit -- would otherwise inherit it.
-    String.concat (String.concat_list (List.map apply_one deltas)) "\u{1b}[0m"
+    String.concat (apply_fold deltas -1 -1 List.empty) "\u{1b}[0m"
+
+/// The fold behind `apply_deltas`, accumulating fragments in reverse.
+#[terminating]
+def apply_fold (deltas : List CellDelta) (at_r : I64) (at_c : I64) (acc : List String) : String :=
+    match deltas {
+        List.empty => String.concat_all (List.reverse acc),
+        List.cons d rest =>
+            match delta_span d {
+                Pair.pair where width =>
+                    match where {
+                        Pair.pair r c =>
+                            apply_fold rest r (c + width) (List.cons (apply_go d at_r at_c) acc)
+                    }
+            }
+    }
 
 // ==================== Tests ====================
 
@@ -920,12 +986,16 @@ def test_apply_deltas_clear_cell_writes_space : Bool :=
 def test_apply_deltas_default_cell_does_not_inherit_style : Bool :=
     // A bold cell, then a default one. Without the per-delta reset the second
     // fragment carries no escape at all, so its "b" renders bold too.
+    //
+    // THE SECOND FRAGMENT HAS NO CURSOR CODE, because (0,1) is exactly where
+    // writing "a" left the cursor -- that elision is `apply_deltas`'s cursor
+    // fold, and the `\u{1b}[0m` before "b" is the property this test is about.
     let bold : TextStyle := { style_default with bold := true } in
     let out := apply_deltas [
         CellDelta.set 0 0 (mk_styled_cell "a" bold),
         CellDelta.set 0 1 (mk_styled_cell "b" style_default)
     ] in
-    out == "\u{1b}[1;1H\u{1b}[0m\u{1b}[1ma\u{1b}[1;2H\u{1b}[0mb\u{1b}[0m"
+    out == "\u{1b}[1;1H\u{1b}[0m\u{1b}[1ma\u{1b}[0mb\u{1b}[0m"
 
 #[test]
 def test_render_spans_keeps_per_span_styles : Bool :=

@@ -152,21 +152,37 @@ def Transaction.apply_commit (path : Option String) (language : String) (version
         // The new document OWNS the selections; `Shared.get shared_sel`
         // would store a view of them (`borrowed_value_escapes`).
         Pair.pair grown _ =>
-            // AN EDIT DROPS THE DIAGNOSTICS. A diagnostic's byte offsets were
-            // placed against the text as it was, and an edit moves the text
-            // under them -- so carrying the list through would paint an
-            // underline at an offset that no longer means what the server
-            // said. Nothing republishes until the next `didChange`'s answer
-            // arrives, which is exactly the window this empties for.
             Pair.pair
-                { path := path,
-                    rope := rope,
-                    history := grown,
-                    language := language,
-                    version := version + 1,
-                    diagnostics := List.empty }
+                (grown_document path language version rope grown)
                 selections
     }
+
+/// The document a commit produces: the fields the caller supplies, the
+/// history position `History.commit` answered, and NO diagnostics.
+///
+/// ITS OWN DEF, AND AN ANNOTATED LET, BECAUSE A BARE STRUCT LITERAL IS READ
+/// WRONG IN ARGUMENT POSITION. The Rust host resolves `Pair.pair { ... } x` as
+/// a PROJECTION of `{ ... }` and reports "`Pair.pair` has no field named
+/// `diagnostics`" -- once per instantiation, which is why the count was 17
+/// rather than 1. The repo's recorded remedy for that shape is exactly this:
+/// bind the literal to an annotated local, or (here) give it a def with a
+/// declared return type.
+///
+/// AN EDIT DROPS THE DIAGNOSTICS. A diagnostic's byte offsets were placed
+/// against the text as it was, and an edit moves the text under them -- so
+/// carrying the list through would paint an underline at an offset that no
+/// longer means what the server said. Nothing republishes until the next
+/// `didChange`'s answer arrives, which is exactly the window this empties for.
+def grown_document (path : Option String) (language : String) (version : I64)
+    (rope : Rope) (history : History) : Document :=
+    let doc : Document :=
+        { path := path,
+            rope := rope,
+            history := history,
+            language := language,
+            version := version + 1,
+            diagnostics := List.empty } in
+    doc
 
 /// Apply every change to the rope, highest-offset change first.
 #[terminating]

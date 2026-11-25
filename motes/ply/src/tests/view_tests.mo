@@ -42,7 +42,7 @@ use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
     RowView, RowView.line_of, RowView.text_of, RowView.start_of, RowView.stop_of}
 use lib::highlight {TokenKind, Highlight.style}
 use lib::commands {update}
-use tui::types {Screen, Cell, TextStyle, TextSegment, Key}
+use tui::types {Cell, Screen, TextStyle, TextSegment, Key}
 use tui::core {mk_screen, mk_rect, screen_get_cell, style_default}
 use tui::render {render}
 use tui::widget {Widget}
@@ -1087,7 +1087,11 @@ def vw_first_col (sh : Shared Screen) (row : I64) (col : I64) (cols : I64) (ch :
 
 /// The char at `(row, col)`, or `"?"`.
 def vw_cell_char (sh : Shared Screen) (row : I64) (col : I64) : String :=
-    (vw_cell sh row col).char
+    // BOUND FIRST: a projection off a parenthesized CALL is not a shape the
+    // Rust host lowers ("infix operator (.) has no entry in the lowering
+    // pass's infix table"), and a named local is the repo's remedy.
+    let c : Cell := vw_cell sh row col in
+    c.char
 
 /// The row holding the dialog's top border, or -1. Scanned over the whole
 /// screen, so the box's position is not baked into the tests above.

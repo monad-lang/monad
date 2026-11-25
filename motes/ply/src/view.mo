@@ -50,7 +50,7 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
     LspDiagnostic.stop_of, LspDiagnostic.severity_of}
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
-use lib::commands {confirm_dialog, hover_dialog}
+use lib::dialogs {confirm_dialog, hover_dialog}
 use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
@@ -724,11 +724,6 @@ pub def View.gutter_label (line : I64) : String :=
     let pad : I64 := (View.gutter_width - 1) - Text.width digits in
     String.concat (ply_spaces (if pad < 1 then 0 else pad)) (String.concat digits " ")
 
-/// `n` spaces.
-#[partial]
-def ply_spaces (n : I64) : String :=
-    if n < 1 then "" else String.concat " " (ply_spaces (n - 1))
-
 /// The gutter's style: dim, so the numbers never compete with the text.
 pub def View.gutter_style : TextStyle :=
     { style_default with dim := true }
@@ -801,76 +796,6 @@ def ply_command_line (prompt : String) (line : String) : List TextSegment :=
 /// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`),
 /// so there is no status-line version of it: a second copy would be a second
 /// truth about the query.
-
-/// The status row when the editor is not on a command line: the message if
-/// one was printed, the position otherwise.
-def ply_status_or_message (st : EditorState) : List TextSegment :=
-    let msg : String := EditorState.status_of st in
-    if Bool.not (String.is_empty msg)
-    then List.cons (mk_text_segment msg style_default) List.empty
-    else ply_status_full st
-
-/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
-/// typed so far, then the caret's reversed space. Both styles are the
-/// default; the line is not a report, so nothing about it is emphasised.
-///
-/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
-/// different sigil, and a second def would be a second place for the caret
-/// rule to drift -- a user typing blind on one of them is the bug the whole
-/// row exists to prevent.
-def ply_command_line (prompt : String) (line : String) : List TextSegment :=
-    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
-    let caret : TextSegment := mk_text_segment " " View.caret_style in
-    List.cons typed (List.cons caret List.empty)
-
-/// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`):
-/// a status-line copy would be a second truth about the query.
-
-/// The status row when the editor is not on a command line: the message if
-/// one was printed, the position otherwise.
-def ply_status_or_message (st : EditorState) : List TextSegment :=
-    let msg : String := EditorState.status_of st in
-    if Bool.not (String.is_empty msg)
-    then List.cons (mk_text_segment msg style_default) List.empty
-    else ply_status_full st
-
-/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
-/// typed so far, then the caret's reversed space. Both styles are the
-/// default; the line is not a report, so nothing about it is emphasised.
-///
-/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
-/// different sigil, and a second def would be a second place for the caret
-/// rule to drift -- a user typing blind on one of them is the bug the whole
-/// row exists to prevent.
-def ply_command_line (prompt : String) (line : String) : List TextSegment :=
-    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
-    let caret : TextSegment := mk_text_segment " " View.caret_style in
-    List.cons typed (List.cons caret List.empty)
-
-/// The picker's filter is the DIALOG's own row (`ply_picker_filter_segments`),
-/// so there is no status-line version of it: a second copy would be a second
-/// truth about the query.
-
-/// The status row when the editor is not on a command line: the message if
-/// one was printed, the position otherwise.
-def ply_status_or_message (st : EditorState) : List TextSegment :=
-    let msg : String := EditorState.status_of st in
-    if Bool.not (String.is_empty msg)
-    then List.cons (mk_text_segment msg style_default) List.empty
-    else ply_status_full st
-
-/// A typing line as two segments: its `prompt` (`:` or `/`) plus the text
-/// typed so far, then the caret's reversed space. Both styles are the
-/// default; the line is not a report, so nothing about it is emphasised.
-///
-/// THE PROMPT IS A PARAMETER, not a `:`. The `/` line is the same row with a
-/// different sigil, and a second def would be a second place for the caret
-/// rule to drift -- a user typing blind on one of them is the bug the whole
-/// row exists to prevent.
-def ply_command_line (prompt : String) (line : String) : List TextSegment :=
-    let typed : TextSegment := mk_text_segment (String.concat prompt line) style_default in
-    let caret : TextSegment := mk_text_segment " " View.caret_style in
-    List.cons typed (List.cons caret List.empty)
 
 /// The picker's filter row: the prompt, the filter and the count of what it
 /// matched (`3/17`), so a filter that hides everything says so on the row the
@@ -1671,15 +1596,6 @@ def ply_hover_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
         (border_titled View.gutter_style BorderStyle.rounded " hover "
             (padding 1 0 1 1
                 (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
-
-/// `text` split on newlines -- the hover's body rows.
-///
-/// `String.split` RATHER THAN A BYTE WALK. The hand-rolled version was wrong
-/// twice over: `String.slice` takes a LENGTH, not an end offset, so it kept
-/// returning overlapping fragments; and the arithmetic in `slice`'s argument
-/// position has its own lowering hazard. The prelude has the operation.
-pub def ply_split_lines (text : String) : List String :=
-    String.split text "\n"
 
 /// The picker as a centered, bordered box, as one widget.
 ///

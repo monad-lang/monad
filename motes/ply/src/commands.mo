@@ -78,13 +78,14 @@ use std::path {Path}
 use std::list {List.contains_by}
 use std::stream {StreamError}
 use lib::keymap {KeyResult.as_pair, Keymap.resolve, Keymap.mode_table}
+use lib::dialogs {confirm_dialog, hover_dialog}
 use lib::transaction {Transaction.apply, Rejection}
 use tui::types {Key}
 use tui::text {Text.col_of_byte, Text.byte_at_col}
 use tui::tui {Cmd}
 use tui::widgets::dialog {DialogModel, DialogOption, DialogStep,
     Dialog.make, Dialog.step, Dialog.with_default}
-use lib::view {ply_split_lines, ply_pane_direction, ply_pane_at_point, ply_point_offset}
+use lib::view {ply_pane_direction, ply_pane_at_point, ply_point_offset}
 
 // ── The registry ──────────────────────────────────────────────────────────
 
@@ -408,42 +409,11 @@ def hover_default (st : EditorState) (k : Key) (text : String) (scroll : I64)
     }
 
 // ── the confirm dialog ───────────────────────────────────────────────────
-
-/// The dialog a `ConfirmKind` asks: `tui`'s modal, driven by `Dialog.step`.
-///
-/// A REAL DIALOG RATHER THAN A STATUS-LINE REFUSAL. `Space q` on a dirty buffer
-/// used to say "unsaved changes; Space Q quits without saving" and do nothing
-/// else -- honest, but it left the user to find `Space Q` in the docs. A
-/// two-option dialog offers the discard and the cancel where the question is
-/// asked, and the options' own shortcut keys (`d`, `q`) mean a user who knows
-/// the answer need not arrow to it.
-///
-/// THE OPTION ORDER PUTS CANCEL FIRST ON PURPOSE: the highlighted default is
-/// Escape/Enter-safe, so a stray Enter does not throw away a buffer.
-pub def confirm_dialog (kind : ConfirmKind) (selected : I64) : DialogModel :=
-    // THE KIND IS READ TWICE (its title and its body), and a payload-carrying
-    // mode value is affine, so one handle serves both.
-    let shared : Shared ConfirmKind := Shared.of kind in
-    let options : List DialogOption :=
-        List.cons (DialogOption.mk "cancel" "" "q" Option.none)
-            (List.cons (DialogOption.mk "discard changes" "" "d" Option.none) List.empty) in
-    let base : DialogModel :=
-        Dialog.with_default
-            (Dialog.make (confirm_title (Shared.get shared)) (confirm_body (Shared.get shared))
-                List.empty options) selected in
-    { base with footer := "↑/↓ select · Enter confirm · Esc cancel" }
-
-/// The question's title, which is the whole point of the mode.
-def confirm_title (kind : ConfirmKind) : String :=
-    match kind {
-        ConfirmKind.quit => "Unsaved changes"
-    }
-
-/// The row under the title: what the question is about.
-def confirm_body (kind : ConfirmKind) : String :=
-    match kind {
-        ConfirmKind.quit => "Quitting would discard this buffer's changes."
-    }
+//
+// The BOX ITSELF lives in `dialogs.mo`: `view.mo` lays it out and this module
+// steps it, so keeping the builder here would make `view` import `commands`
+// while `commands` imports `view` -- a cycle the Rust host refuses. What stays
+// here is the KEY HANDLING, which is what a command owns.
 
 /// A confirm key: `Dialog.step` decides, and the answer becomes a command.
 ///
@@ -2999,30 +2969,6 @@ def ply_hover_or_report (st : EditorState) (text : String) (session : LspSession
     if lsp_answered_hover session
     then EditorState.with_mode (EditorState.with_status st "") (Mode.hover text 0)
     else lsp_frame_count_report st (Shared.of session)
-
-/// The `tui` dialog a hover's answer is laid out and stepped as: the answer as
-/// its body, one dismiss option, the stored scroll.
-///
-/// BUILT FROM THE MODE, NOT STORED IN IT -- see `Mode.hover`'s own note: the
-/// payload is the answer and its scroll because a `DialogModel` is not safe to
-/// duplicate, and this def is the one place those two become a component value
-/// again.
-///
-/// THE ANSWER IS THE BODY, NOT THE TITLE. A signature plus a doc comment is
-/// several lines and the body is the scrollable part; the title would be
-/// truncated on one row. `Dialog.body_rows` wraps it and `Dialog.rows` windows
-/// it, so an answer longer than the box scrolls with PgUp/PgDn instead of being
-/// silently cut -- which is what the hand-rolled box did before this.
-///
-/// ONE OPTION, because the only thing a hover asks is "go away": Enter and
-/// Escape both dismiss, and the option row is what makes the dialog's own
-/// footer (`Enter confirm · Esc cancel`) true rather than decorative.
-pub def hover_dialog (text : String) (scroll : I64) : DialogModel :=
-    let options : List DialogOption :=
-        List.cons (DialogOption.mk "dismiss" "" "q" Option.none) List.empty in
-    let base : DialogModel :=
-        Dialog.with_default (Dialog.make "hover" "" (ply_split_lines text) options) 0 in
-    { base with scroll := scroll }
 
 /// Whether the session's last response was a HOVER's, and only a hover's.
 ///

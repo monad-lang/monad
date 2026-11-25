@@ -18,7 +18,8 @@ use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.
     EditorState.hscroll_of}
 use lib::rope {Rope.to_string, Rope.line_of}
 use lib::selection {Selections.primary_sel, Selection.start, Selection.stop}
-use lib::commands {update, parse_command, confirm_dialog}
+use lib::commands {update, parse_command}
+use lib::dialogs {confirm_dialog}
 use lib::model {Document.with_path, EditorState.status_of}
 use tui::types {Key}
 use tui::widgets::dialog {DialogModel}
