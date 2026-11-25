@@ -38,7 +38,8 @@ use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
     Rope.bytes}
-use lib::selection {Selection.start, Selection.stop, Selections.cursor, Selections.collapse, Selections.primary_sel, Selections.span}
+use lib::selection {Selection.start, Selection.stop, Selections.cursor,
+    Selections.collapse, Selections.primary_sel, Selections.span}
 use lib::history {History.undo, History.redo, History.current_rope, History.current_selections}
 use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.active_doc, EditorState.with_active_doc, EditorState.with_mode,

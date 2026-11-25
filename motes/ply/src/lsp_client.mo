@@ -951,7 +951,6 @@ def lsp_place_diagnostics (enc : PositionEncoding) (text : String) (ix : LineInd
 /// AN UNPLACEABLE DIAGNOSTIC KEEPS ITS LINE AND A ZERO SPAN rather than being
 /// dropped: "there is an error on line 3" is still useful when the range does
 /// not map, and a dropped one is invisible.
-#[partial]
 def lsp_place_diagnostic (enc : PositionEncoding) (text : String) (ix : LineIndex)
     (d : LspDiagnostic) : LspDiagnostic :=
     let shared_enc : Shared PositionEncoding := Shared.of enc in
@@ -985,7 +984,6 @@ def lsp_placed (d : Shared LspDiagnostic) (lo : I64) (hi : I64) : LspDiagnostic 
 
 /// The byte offset of wire character `character` on 0-based `wire_line`, or
 /// `start` when it does not map (a line past the document's end).
-#[partial]
 def lsp_offset_at (enc : PositionEncoding) (ix : LineIndex) (text : String) (wire_line : I64)
     (character : I64) : I64 :=
     match (offset_of_wire enc ix text (lsp_wire_pos wire_line character)) {
