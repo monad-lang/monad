@@ -51,7 +51,8 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
 use lib::commands {confirm_dialog, hover_dialog}
-use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, split_single}
+use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
+    pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
 use tui::types {LayoutSize, TextStyle, TextSegment, Key}
@@ -126,6 +127,17 @@ pub def View.scrolloff_for (height : I64) : I64 :=
 /// head sits `margin` rows up -- and the margin is subtracted from `height` so the
 /// two can never disagree about how much room there is.
 def ply_first_visible (st : EditorState) (doc : Document) : I64 :=
+    ply_first_visible_from st doc (EditorState.scroll_of st)
+
+/// The clamp over an EXPLICIT stored window line.
+///
+/// THE STORED LINE IS A PARAMETER SO A PANE CAN PASS ITS OWN. A split's panes each
+/// have a window (`Pane.scroll`), and the focused one's is the state's because the
+/// caret bridge keeps them equal -- but a pane looking at ANOTHER part of the same
+/// buffer must be drawn from its own value, not the focused pane's. The head still
+/// anchors the clamp in both cases: a pane scrolled away from its own caret is
+/// pulled back, which is the rule the unsplit editor has always had.
+pub def ply_first_visible_from (st : EditorState) (doc : Document) (stored : I64) : I64 :=
     let height : I64 := View.text_height (EditorState.rows_of st) in
     if height < 1
     then 0
@@ -133,7 +145,6 @@ def ply_first_visible (st : EditorState) (doc : Document) : I64 :=
         let shared : Shared Document := Shared.of doc in
         let rope : Rope := ply_doc_rope (Shared.get shared) in
         let head_line : I64 := Rope.line_of rope (ply_primary_head st) in
-        let stored : I64 := EditorState.scroll_of st in
         let margin : I64 := View.scrolloff_for height in
         if head_line < stored + margin
         then ply_above_margin head_line margin
@@ -180,8 +191,13 @@ pub def View.left_col (st : EditorState) : I64 :=
 
 /// The clamped first column for a known document.
 def ply_left_col (st : EditorState) (doc : Document) : I64 :=
+    ply_left_col_from st doc (EditorState.hscroll_of st)
+
+/// The horizontal clamp over an EXPLICIT stored column -- `ply_first_visible_from`'s
+/// twin, and a parameter for the same reason: each pane of a split has its own.
+pub def ply_left_col_from (st : EditorState) (doc : Document) (stored_col : I64) : I64 :=
     let width : I64 := View.text_width (EditorState.cols_of st) in
-    let stored : I64 := ply_non_negative (EditorState.hscroll_of st) in
+    let stored : I64 := ply_non_negative stored_col in
     if width < 1
     then stored
     else
@@ -1114,19 +1130,60 @@ def ply_pane_widget (st : EditorState) (tree : SplitTree) (index : I64) : Widget
     match pane_at tree index {
         Option.none => ply_buffer_widget st,
         Option.some pane =>
+            // THE PANE IS READ FOUR TIMES (which caret, which scroll, which column,
+            // and `pane_index` for the buffer), so one handle serves all -- the
+            // affine rule's own remedy, exactly as in `state_follows_pane`.
+            let shared : Shared Pane := Shared.of pane in
             let sel : Selections :=
                 if I64.beq index (EditorState.focus_of st)
                 then EditorState.selections_of st
-                else pane_selections pane in
-            let doc : Option Document := ply_doc_at st index in
-            ply_doc_widget st doc sel
+                else pane_selections (Shared.get shared) in
+            let window : Pair I64 I64 :=
+                Pair.pair (pane_scroll (Shared.get shared)) (pane_hscroll (Shared.get shared)) in
+            let doc : Option Document := ply_doc_by_index st (pane_index (Shared.get shared)) in
+            ply_pane_doc_widget st doc sel window
     }
 
-/// The document pane `index` names, when the buffer list is long enough.
-def ply_doc_at (st : EditorState) (index : I64) : Option Document :=
-    match pane_at (pane_from_state st (pane_tree_of st) index) index {
-        Option.none => Option.none,
-        Option.some pane => ply_doc_by_index st (pane_index pane)
+/// One pane's buffer, drawn from that PANE's caret and window.
+///
+/// `window` is `(scroll, hscroll)` -- the pane's own, which for the focused pane is
+/// the state's because `pane_from_state` keeps them equal, and for any other pane is
+/// whatever it was scrolled to. THE DOCUMENT WIDGET USED TO TAKE THE STATE'S WINDOW
+/// for every pane, which made two views of one file share a window: scrolling one
+/// moved the other.
+def ply_pane_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections)
+    (window : Pair I64 I64) : Widget :=
+    match doc {
+        Option.none => Widget.column List.empty,
+        Option.some document => ply_pane_rows st document sel window
+    }
+
+/// The rows themselves, once the pane has a document.
+def ply_pane_rows (st : EditorState) (doc : Document) (sel : Selections)
+    (window : Pair I64 I64) : Widget :=
+    let shared : Shared Document := Shared.of doc in
+    let shared_window : Shared (Pair I64 I64) := Shared.of window in
+    let height : I64 := View.text_height (EditorState.rows_of st) in
+    let width : I64 := View.text_width (EditorState.cols_of st) in
+    let first : I64 :=
+        ply_first_visible_from st (Shared.get shared)
+            (ply_window_line (Shared.get shared_window)) in
+    let left : I64 :=
+        ply_left_col_from st (Shared.get shared)
+            (ply_window_col (Shared.get shared_window)) in
+    let rows : List RowView := View.rows (Shared.get shared) first height in
+    Widget.column (ply_row_widgets (Shared.get shared) sel rows left width)
+
+/// The line half of a window pair.
+def ply_window_line (w : Pair I64 I64) : I64 :=
+    match w {
+        Pair.pair line _col => line
+    }
+
+/// The column half of a window pair.
+def ply_window_col (w : Pair I64 I64) : I64 :=
+    match w {
+        Pair.pair _line col => col
     }
 
 /// The pane's buffer index. A local accessor because `Pane`'s field is not

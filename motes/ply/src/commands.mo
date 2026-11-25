@@ -196,6 +196,18 @@ def cmd_of (name : String) (doc : String) (run : EditorState -> Pair EditorState
 ///   * `prefix` keeps `pending` (waiting for the rest of the chord);
 ///   * `unbound` clears `pending` and says so in the status line.
 pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd EditorMsg) :=
+    ply_sync_pair (update_step st msg)
+
+/// THE FOLD ITSELF, arm by arm. `update` is the public entry, and the ONE place the
+/// focused pane is brought into agreement with the state.
+///
+/// THE SYNC BELONGS HERE RATHER THAN IN EACH COMMAND. `:bn`, `:e`, a picker accept,
+/// `gd`'s cross-file landing and every scroll move `active`, `selections` or `scroll`
+/// without knowing that a pane tree exists -- and every one of them, left alone,
+/// would leave the focused pane pointing at the buffer or window the editor had just
+/// left. One wrapping fold makes the bridge total and keeps the commands pane-free,
+/// which is the property Phase 8's geometry step was built on.
+pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd EditorMsg) :=
     match msg {
         EditorMsg.key k => update_key st k,
         EditorMsg.resize r c => Pair.pair (update_resize st r c) Cmd.none,
@@ -265,6 +277,14 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
         // that can split a chunk, so the split happens here rather than in the IO
         // half.
         EditorMsg.lsp_chunk text => Pair.pair (lsp_fold_chunk_state st text) Cmd.none,
+        // THE WHEEL. A notch is `scroll_rows`'s own count, so the fold is the same
+        // arithmetic `Ctrl-d`/`Ctrl-u` use with the wheel's step substituted -- one
+        // implementation of "move the window", reached from two inputs.
+        //
+        // IT MOVES THE WINDOW WITHOUT MOVING THE CARET unless the caret would fall
+        // off-screen, which is `scroll_to_line`'s drag rule and exactly what a wheel
+        // should do: look around, and keep the caret visible.
+        EditorMsg.scroll_rows lines => Pair.pair (wheel_scrolled st lines) Cmd.none,
         EditorMsg.lsp_frame body =>
             match EditorState.lsp_session_of st {
                 Option.none =>
@@ -2181,7 +2201,8 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.lsp_chunk _ => msg,
         EditorMsg.picker_files _ _ => msg,
         EditorMsg.file_opened _ _ => msg,
-        EditorMsg.did_open _ _ _ => msg
+        EditorMsg.did_open _ _ _ => msg,
+        EditorMsg.scroll_rows _ => msg
     }
 
 /// The quit message, built in its own def so the constructor is never
@@ -3317,6 +3338,36 @@ def cmd_scroll_left (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def cmd_scroll_right (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     scroll_to st (EditorState.hscroll_of st + scroll_step st)
 
+/// The state with its scroll write also applied to the FOCUSED PANE.
+///
+/// THE STATE STAYS AUTHORITATIVE, exactly as it does for the caret: a scroll command
+/// moves `EditorState.scroll`/`hscroll`, and this writes the three view values into
+/// the focused pane through `pane_from_state`, which is the one bridge that carries
+/// all of them. Reading never goes the other way during a scroll -- the pane -> state
+/// direction runs only on a focus change (`state_follows_pane`), which is the same
+/// rule the caret lives under and the reason the two do not fight.
+///
+/// IT IS A NO-OP WHEN UNSPLIT, and that is the ordinary case: an unsplit editor has
+/// no tree and its frame draws the state's own fields.
+pub def sync_focused_pane (st : EditorState) : EditorState :=
+    match EditorState.split_of st {
+        Option.none => st,
+        Option.some tree => sync_focused_to st tree
+    }
+
+/// A fold's answer with its state synced -- the shape `update` wraps every arm in.
+def ply_sync_pair (result : Pair EditorState (Cmd EditorMsg))
+    : Pair EditorState (Cmd EditorMsg) :=
+    match result {
+        Pair.pair after cmd => Pair.pair (sync_focused_pane after) cmd
+    }
+
+/// The split case: rewrite the focused pane, leaving the field's option in place.
+def sync_focused_to (st : EditorState) (tree : SplitTree) : EditorState :=
+    let focus : I64 := EditorState.focus_of st in
+    let synced : SplitTree := pane_from_state st tree focus in
+    EditorState.with_split st synced
+
 /// Move the window to `left`, DRAGGING THE CARET along when the new window
 /// would leave it off-screen.
 ///
@@ -3329,7 +3380,10 @@ def cmd_scroll_right (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// exactly where it was, which is the "look around without editing" case.
 def scroll_to (st : EditorState) (left : I64) : Pair EditorState (Cmd EditorMsg) :=
     let moved : EditorState := EditorState.with_hscroll st left in
-    Pair.pair (drag_caret_into_window moved left) Cmd.none
+    // THE FOCUSED PANE IS BROUGHT ALONG, or a split's divider would keep drawing the
+    // pane at its old window while the state moved -- the pane's own scroll would be
+    // stale until the next focus change wrote it back.
+    Pair.pair (sync_focused_pane (drag_caret_into_window moved left)) Cmd.none
 
 /// The caret pulled to the nearest edge of the window `[left, left + width)`.
 /// A caret inside the window, or a state with no buffer, is unchanged.
@@ -3386,6 +3440,25 @@ def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     let target : I64 := EditorState.scroll_of st - page_height_of st in
     scroll_to_line st (if target < 0 then 0 else target)
 
+/// The wheel: `lines` rows down (negative is up), stopping at the buffer's start on
+/// the way up.
+///
+/// NOT CLAMPED AT THE BOTTOM. A window scrolled past the last line is corrected by
+/// the view's own clamp (`ply_first_visible_from`) on the very next frame, so the
+/// stored value never has to be an exact bound -- the same reasoning `scroll_down`
+/// records. Clamping at zero on the way UP is not a clamp either: there is no
+/// negative scroll, so the subtraction would otherwise store one.
+def wheel_scrolled (st : EditorState) (lines : I64) : EditorState :=
+    let target : I64 := EditorState.scroll_of st + lines in
+    wheel_to st (if target < 0 then 0 else target)
+
+/// The wheel's window write, once the target line is known.
+def wheel_to (st : EditorState) (line : I64) : EditorState :=
+    // THE SAME TWO STEPS AS `scroll_to_line`, and deliberately not a call to it: that
+    // def answers a `Pair ... (Cmd EditorMsg)`, which a message arm's state half would
+    // have to unwrap for no gain.
+    sync_focused_pane (drag_caret_into_rows (EditorState.with_scroll st line) line)
+
 /// A whole screen of text rows, never less than one.
 def page_height_of (st : EditorState) : I64 :=
     let height : I64 := text_height_of st in
@@ -3407,7 +3480,8 @@ def text_height_of (st : EditorState) : I64 :=
 /// window would leave it off-screen -- `scroll_to`'s vertical twin.
 def scroll_to_line (st : EditorState) (line : I64) : Pair EditorState (Cmd EditorMsg) :=
     let moved : EditorState := EditorState.with_scroll st line in
-    Pair.pair (drag_caret_into_rows moved line) Cmd.none
+    // `scroll_to`'s twin, and it syncs for the same reason.
+    Pair.pair (sync_focused_pane (drag_caret_into_rows moved line)) Cmd.none
 
 /// The caret pulled to the nearest edge of the window `[line, line + height)`.
 /// A caret inside the window, or a state with no buffer, is unchanged.

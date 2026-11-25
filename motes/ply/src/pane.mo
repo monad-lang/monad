@@ -285,27 +285,79 @@ pub def tree_of (st : EditorState) : Option SplitTree := EditorState.split_of st
 /// The focused pane, or `none` when the editor is unsplit.
 pub def focused_pane (tree : SplitTree) (i : I64) : Option Pane := pane_at tree i
 
-/// The state's caret, written INTO the focused pane.
+/// The state's caret and window, written INTO the focused pane.
 ///
-/// THE STATE IS STILL THE EDITOR'S OWN CARET. Every motion in `commands.mo`
-/// moves `EditorState.selections`; none of them knows about panes. After a
-/// keystroke the focused pane must agree with the state, or the next `Ctrl-w
-/// w` would leave a stale caret behind on screen.
+/// THE STATE IS STILL THE EDITOR'S OWN CARET AND WINDOW. Every motion and every
+/// scroll in `commands.mo` moves `EditorState.selections`/`scroll`/`hscroll`; none
+/// of them knows about panes. After a keystroke the focused pane must agree with
+/// the state, or the next `Ctrl-w w` would leave a stale caret -- and a stale
+/// WINDOW -- behind on screen.
+///
+/// THE FOUR TRAVEL TOGETHER (which buffer, the caret, the window's line and column)
+/// because the view reads all four off the same pane: a pane whose caret came from
+/// the state but whose scroll did not would draw the new caret against the old
+/// window, and a pane whose BUFFER INDEX did not follow `active` would show the
+/// buffer you just left.
 pub def pane_from_state (st : EditorState) (tree : SplitTree) (i : I64) : SplitTree :=
     with_pane_at tree i (fn (p : Pane) =>
-        pane_with_selections p (EditorState.selections_of st))
+        pane_from_state_one (EditorState.active_of st) (EditorState.selections_of st)
+            (EditorState.scroll_of st) (EditorState.hscroll_of st) p)
 
-/// The state with its caret TAKEN FROM the focused pane -- the other direction,
-/// after a focus change: `Ctrl-w w` must land the editor's caret where the pane
-/// it just focused was looking.
+/// One pane restated from the state's four view values -- WHICH BUFFER, the caret,
+/// the window's line and its column.
+///
+/// THE BUFFER INDEX IS PART OF THE VIEW STATE, and leaving it out was a real bug:
+/// `:bn`/`:bp`/`:e`/a picker accept all move `EditorState.active`, and the focused
+/// pane kept pointing at the OLD index, so it went on showing the buffer you had
+/// just left while every command operated on the new one. The pane's index is a view
+/// value like the caret, so it travels through the same bridge.
+///
+/// A SEPARATE DEF so the closure above reads the state four times and the pane once,
+/// which is what the affine rule asks for.
+def pane_from_state_one (doc : I64) (sel : Selections) (line : I64) (col : I64)
+    (p : Pane) : Pane :=
+    let with_doc : Pane := pane_with_doc_at p doc in
+    let with_sel : Pane := pane_with_selections with_doc sel in
+    let with_line : Pane := pane_with_scroll with_sel line in
+    pane_with_hscroll with_line col
+
+/// The state with its caret AND window TAKEN FROM the focused pane -- the other
+/// direction, after a focus change: `Ctrl-w w` must land the editor where the pane
+/// it just focused was looking, caret and scroll alike.
+///
+/// THE SCROLL IS PART OF "WHERE IT WAS LOOKING". A pane scrolled to line 400 in a
+/// different buffer would otherwise hand the editor a caret at line 400 with a
+/// window still at line 0 -- the clamp would drag the window, so the visible
+/// result would be right, but the state would have briefly disagreed with the pane
+/// about the window, and `Ctrl-w w` back would land on the wrong rows.
 pub def state_follows_pane (st : EditorState) (tree : SplitTree) (i : I64) : EditorState :=
     match pane_at tree i {
         Option.none => st,
         Option.some pane =>
-            // THE PANE IS READ TWICE (which buffer, then which caret), so one
-            // handle serves both -- the affine rule's own remedy.
+            // THE PANE IS READ FOUR TIMES (which buffer, which caret, which
+            // scroll, which column), so one handle serves all -- the affine
+            // rule's own remedy.
             let shared : Shared Pane := Shared.of pane in
             let focused : EditorState :=
                 EditorState.with_active st (pane_doc (Shared.get shared)) in
-            EditorState.with_selections focused (pane_selections (Shared.get shared))
+            let with_sel : EditorState :=
+                EditorState.with_selections focused (pane_selections (Shared.get shared)) in
+            let with_line : EditorState :=
+                EditorState.with_scroll with_sel (pane_scroll (Shared.get shared)) in
+            EditorState.with_hscroll with_line (pane_hscroll (Shared.get shared))
+    }
+
+/// The FOCUSED pane's window, as `(line, col)` -- what a scroll command moves, and
+/// the read the split view needs for a pane that is NOT the focused one.
+///
+/// The `Option` matters: an unsplit editor has no tree, and `commands.mo` then
+/// moves the state's own scroll (which is what an unsplit frame draws). A split
+/// editor answers the focused pane's stored values.
+pub def focused_scroll (tree : SplitTree) (i : I64) : Option (Pair I64 I64) :=
+    match pane_at tree i {
+        Option.none => Option.none,
+        Option.some pane =>
+            let shared : Shared Pane := Shared.of pane in
+            Option.some (Pair.pair (pane_scroll (Shared.get shared))
+                (pane_hscroll (Shared.get shared)))
     }

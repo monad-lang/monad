@@ -22,7 +22,7 @@ use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
 use lib::keymap {Binding, Keymap.default_bindings}
-use tui::types {Key, Event}
+use tui::types {Key, Event, MouseEvent}
 use tui::tui {Cmd}
 
 /// One open buffer: its text as a rope, its undo tree, and the version a
@@ -341,6 +341,15 @@ pub type EditorMsg {
     /// fold cannot see it: the announcement is issued as a `Cmd.perform`, and its
     /// answer travels back here (the same split as `save_result`).
     did_open (uri : String) (language : String) (text : String),
+    /// THE MOUSE WHEEL, as `lines`: NEGATIVE up, POSITIVE down, in ROWS.
+    ///
+    /// A MESSAGE OF ITS OWN RATHER THAN A SYNTHESIZED KEY. A terminal sends
+    /// `scroll_up`/`scroll_down` with a row and column, and turning one into a
+    /// `Ctrl-d` would lose BOTH facts: how many rows the wheel reported (one per
+    /// notch, and terminals batch notches into one event) and WHERE the pointer
+    /// was -- which is the pane the user meant to scroll once there is more than
+    /// one. So the wheel keeps its own shape and `commands.mo` decides.
+    scroll_rows (lines : I64),
     /// The file picker's candidates arrived. THE SAME SPLIT AS
     /// `save_result`, FOR THE SAME REASON: `Cmd.perform`'s action cannot see
     /// or touch the state, so `IO.list_dir`'s answer travels back as a
@@ -366,8 +375,35 @@ pub def on_event (e : Event) : EditorMsg :=
     match e {
         Event.key k => EditorMsg.key k,
         Event.resize r c => EditorMsg.resize r c,
+        // THE WHEEL IS A SCROLL, NOT A KEY. Until this arm existed ply dropped
+        // every mouse event (`_ => ply_tick_msg`), so scrolling a buffer with the
+        // wheel did nothing at all -- the one input a terminal user reaches for
+        // without thinking.
+        Event.mouse m => ply_mouse_msg m,
         _ => ply_tick_msg
     }
+
+/// One mouse event as a message: a wheel notch becomes `scroll_rows`, and every
+/// other mouse event is a tick.
+///
+/// THE OTHER EVENTS ARE DROPPED DELIBERATELY, and this is the place to say why:
+/// a click carries a row and a column, and turning it into a caret move needs the
+/// pane LAYOUT (which rectangle was clicked), which `view.mo` computes and the
+/// model does not hold. Synthesizing a key from a click without that is how an
+/// editor ends up moving the caret in the wrong pane.
+def ply_mouse_msg (m : MouseEvent) : EditorMsg :=
+    match m {
+        MouseEvent.scroll_up _r _c => ply_scroll_up_msg,
+        MouseEvent.scroll_down _r _c => ply_scroll_down_msg,
+        _ => ply_tick_msg
+    }
+
+/// One notch up, as a message -- built in its own def so no match arm spells the
+/// constructor inline (the constructor-shadowing risk this file records).
+def ply_scroll_up_msg : EditorMsg := EditorMsg.scroll_rows (-3)
+
+/// One notch down.
+def ply_scroll_down_msg : EditorMsg := EditorMsg.scroll_rows 3
 
 /// The tick message, built in its own def so `on_event`'s default arm
 /// never spells the constructor inline.
