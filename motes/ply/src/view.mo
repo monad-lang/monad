@@ -55,12 +55,12 @@ use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
 use lib::highlight {Highlight.config_for, Highlight.lex, Highlight.segments}
-use tui::types {LayoutSize, TextStyle, TextSegment, Key}
+use tui::types {LayoutSize, TextStyle, TextSegment, Key, Rect}
+use tui::layout {layout_row, layout_column}
 use tui::core {style_default, style_merge, mk_text_segment, clamp}
 use tui::widget {Widget, SizedWidget, BorderStyle, label, spans, sized, with_style,
     padding, border_titled}
-use tui::text {Text.width, Text.col_of_byte, Text.slice_spans, Text.width_spans,
-    Text.snap_span}
+use tui::text {Text.width, Text.col_of_byte, Text.slice_spans, Text.width_spans, Text.snap_span, Text.byte_at_col}
 use std::ansi {Color}
 
 // ── Geometry ───────────────────────────────────────────────────────────────
@@ -1090,6 +1090,324 @@ def ply_split_go (st : EditorState) (tree : SplitTree) (focus : I64) : Widget :=
                             (ply_divider_focused focus left_count))
                         (List.cons bottom List.empty)))
     }
+
+// ── pane geometry ─────────────────────────────────────────────────────────
+//
+// WHICH PANE A CLICK LANDED IN, and which pane lies in a given DIRECTION, are the
+// same question asked two ways: both need every pane's RECTANGLE, which until now
+// existed only inside the layout pass and was thrown away. `view.mo` is where it can
+// be computed -- it owns the layout sizes -- so it is where these live.
+//
+// THE WALK MIRRORS `ply_split_go` EXACTLY, and that mirroring is the correctness
+// argument: the same sizes, the same row/column choice, the same one-cell divider.
+// A rect computed by any other rule would disagree with what is painted, which is
+// the one bug a click handler must not have.
+
+/// Every pane's rectangle, in the same left-to-right/top-to-bottom order
+/// `panes_of` counts in -- so index `i` here is pane `i` everywhere.
+pub def ply_pane_rects (st : EditorState) (tree : SplitTree) : List Rect :=
+    ply_rects_go tree (ply_body_rect st)
+
+/// The body's rectangle: the whole terminal less the status row.
+///
+/// THE SAME ARITHMETIC AS `View.text_height`/`ply_body_area`, spelled here because a
+/// `Rect` is what the layout functions take. `rows - 1` is the status line; a
+/// terminal too short for both has no body at all.
+def ply_body_rect (st : EditorState) : Rect :=
+    let rows : I64 := EditorState.rows_of st in
+    let cols : I64 := EditorState.cols_of st in
+    { x := 0, y := 0, width := cols, height := if rows < 2 then 0 else rows - 1 }
+
+/// The rectangles under `area`, one per pane in the tree.
+#[terminating]
+def ply_rects_go (tree : SplitTree) (area : Rect) : List Rect :=
+    match tree {
+        SplitTree.leaf _pane => List.cons area List.empty,
+        SplitTree.vsplit l r =>
+            // A ROW OF TWO, with a one-cell divider: the same sizes `ply_split_go`
+            // gives the layout, so the halves land where they are painted.
+            let parts : List Rect :=
+                layout_row area
+                    (List.cons (LayoutSize.fill 1)
+                        (List.cons (LayoutSize.fixed 1) (List.cons (LayoutSize.fill 1) List.empty))) in
+            ply_rects_join (Shared.of l) (Shared.of r) parts,
+        SplitTree.hsplit l r =>
+            let parts : List Rect :=
+                layout_column area
+                    (List.cons (LayoutSize.fill 1)
+                        (List.cons (LayoutSize.fixed 1) (List.cons (LayoutSize.fill 1) List.empty))) in
+            ply_rects_join (Shared.of l) (Shared.of r) parts
+    }
+
+/// The two children's rectangles appended from a three-cell split: `[left,
+/// divider, right]`.
+///
+/// THE HANDLES ARE PARAMETERS because the two children are read twice each here (their
+/// rects, then their own subtrees), which the affine rule refuses for a bare binder --
+/// the same remedy `ply_split_go` uses.
+#[terminating]
+def ply_rects_join (left : Shared SplitTree) (right : Shared SplitTree) (parts : List Rect)
+    : List Rect :=
+    match parts {
+        List.empty => List.empty,
+        List.cons lrect rest => ply_rects_right left right lrect rest
+    }
+
+/// The right half, once the left rectangle is in hand. A SEPARATE DEF because a match
+/// nested inside a match arm is the shape this checker reports as a parse error at the
+/// enclosing def -- the mote's standing rule for exactly this.
+#[terminating]
+def ply_rects_right (left : Shared SplitTree) (right : Shared SplitTree) (lrect : Rect)
+    (rest : List Rect) : List Rect :=
+    match rest {
+        List.cons _divider after => ply_rects_right_of left right lrect after,
+        List.empty => ply_rects_go (Shared.get left) lrect
+    }
+
+/// The right rectangle, taken from the cells after the divider. Split again because a
+/// NESTED CONSTRUCTOR PATTERN (`List.cons _ (List.cons r _)`) is what this checker
+/// refuses, not the nesting of matches.
+#[terminating]
+def ply_rects_right_of (left : Shared SplitTree) (right : Shared SplitTree) (lrect : Rect)
+    (after : List Rect) : List Rect :=
+    match after {
+        List.cons rrect _end =>
+            List.append (ply_rects_go (Shared.get left) lrect)
+                (ply_rects_go (Shared.get right) rrect),
+        List.empty => ply_rects_go (Shared.get left) lrect
+    }
+
+/// The pane index a terminal cell falls in, or `none` when the point is off the body
+/// (the status line, or a resize mid-frame).
+///
+/// THE DIVIDER CELLS ARE NOBODY'S. A click on the one-cell divider between two panes
+/// resolves to `none` rather than to the nearer pane, because a divider is not a pane
+/// and guessing would move the caret in a buffer the user did not point at.
+pub def ply_pane_at_point (st : EditorState) (tree : SplitTree) (row : I64) (col : I64)
+    : Option I64 :=
+    ply_pane_hit (ply_pane_rects st tree) row col 0
+
+/// The hit test over the rectangle list.
+#[terminating]
+def ply_pane_hit (rects : List Rect) (row : I64) (col : I64) (i : I64) : Option I64 :=
+    match rects {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if ply_rect_has one row col then Option.some i else ply_pane_hit rest row col (i + 1)
+    }
+
+/// Whether a cell falls inside `r` (half-open, as every rect in `tui` is).
+pub def ply_rect_has (r : Rect) (row : I64) (col : I64) : Bool :=
+    Bool.and (Bool.and (Bool.not (row < r.y)) (row < r.y + r.height))
+        (Bool.and (Bool.not (col < r.x)) (col < r.x + r.width))
+
+/// The byte offset a click at `(row, col)` in pane `index` names.
+///
+/// THE MAPPING IS THE REVERSE OF THE PAINT, and every constant here is one the renderer
+/// uses: the row is `y - pane.y` down from the pane's own window, the column is
+/// `x - pane.x - gutter_width` across it, and the byte comes from the same `RowView`
+/// the row was drawn from. `ply_row_offset` is what turns a column into a byte.
+///
+/// A CLICK PAST THE LAST DISPLAYED LINE LANDS ON THE LAST ONE, which is what every
+/// editor does and what keeps the answer total: the rows list is shorter than the text
+/// area when the window reaches the buffer's end, and returning `none` there would make
+/// a click below the text do nothing at all.
+pub def ply_point_offset (st : EditorState) (tree : SplitTree) (index : I64) (row : I64)
+    (col : I64) : Option I64 :=
+    match pane_at tree index {
+        Option.none => Option.none,
+        Option.some pane => ply_point_for_pane st tree pane index row col
+    }
+
+/// The click, with the pane in hand: its rectangle, its buffer and ITS OWN window.
+///
+/// THE WINDOW COMES FROM THE PANE, not from the state. A click must resolve against what
+/// the pane is actually showing -- that is the whole reason per-pane windows exist, and
+/// reading the state's would resolve a click in an unfocused pane against the focused
+/// pane's rows.
+def ply_point_for_pane (st : EditorState) (tree : SplitTree) (pane : Pane) (index : I64)
+    (row : I64) (col : I64) : Option I64 :=
+    let shared_pane : Shared Pane := Shared.of pane in
+    match ply_nth_rect (ply_pane_rects st tree) index {
+        Option.none => Option.none,
+        Option.some pane_rect =>
+            match ply_nth_doc (EditorState.docs_of st) (pane_index (Shared.get shared_pane)) {
+                Option.none => Option.none,
+                Option.some doc =>
+                    ply_point_in_doc st doc pane_rect (pane_scroll (Shared.get shared_pane))
+                        (pane_hscroll (Shared.get shared_pane)) row col
+            }
+    }
+
+/// The offset inside `doc` for a click at `(row, col)`, given the pane's rectangle and
+/// the window that rectangle is showing.
+def ply_point_in_doc (st : EditorState) (doc : Document) (pane_rect : Rect) (stored_line : I64)
+    (stored_col : I64) (row : I64) (col : I64) : Option I64 :=
+    let shared : Shared Document := Shared.of doc in
+    let height : I64 := View.text_height (EditorState.rows_of st) in
+    let width : I64 := View.text_width (EditorState.cols_of st) in
+    let first : I64 := ply_first_visible_from st (Shared.get shared) stored_line in
+    let left : I64 := ply_left_col_from st (Shared.get shared) stored_col in
+    let rows : List RowView := View.rows (Shared.get shared) first height in
+    let down : I64 := row - pane_rect.y in
+    let across : I64 := col - pane_rect.x - View.gutter_width in
+    ply_clicked_row rows down across left
+
+/// One clicked row: `down` rows into the displayed list, `across` columns across the
+/// text (already past the gutter), `left` the horizontal window and `width` its size.
+///
+/// A CLICK ON THE GUTTER LANDS AT THE LINE'S START (a negative `across`), which is how a
+/// reader selects a line by clicking its number.
+#[terminating]
+def ply_clicked_row (rows : List RowView) (down : I64) (across : I64) (left : I64)
+    : Option I64 :=
+    match rows {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if down < 1
+            then Option.some (ply_row_offset one across left)
+            else ply_clicked_row rest (down - 1) across left
+    }
+
+/// The byte offset of column `across` on `row`, clamped into the row's own text.
+///
+/// A CLICK PAST THE LINE'S END LANDS AT ITS END, not at its start and not on the next
+/// line: `Text.byte_at_col` already clamps, which is the behaviour every editor has.
+pub def ply_row_offset (row : RowView) (across : I64) (left : I64) : I64 :=
+    let text : String := RowView.text_of row in
+    let start : I64 := RowView.start_of row in
+    // A CLICK ON THE GUTTER IS THE LINE'S FIRST BYTE. `across` is negative there because
+    // the gutter's cells were subtracted, and `Text.byte_at_col` would clamp a negative
+    // column to 0 anyway -- but saying it here is what the intent reads as.
+    //
+    // `left` IS NOT PART OF THE TEST. An earlier draft refused any click when `left < 1`,
+    // which is TRUE FOR EVERY UNSROLLED BUFFER: a horizontal scroll of 0 means "the window
+    // starts at column 0", not "there is no window", and `across + left` already adds it.
+    // That draft made every click at scroll 0 land on the line's first byte.
+    if across < 0
+    then start
+    else ply_offset_at_col text start (across + left)
+
+/// The byte for a display column, through the same `Text.byte_at_col` the renderer uses
+/// in reverse.
+def ply_offset_at_col (text : String) (start : I64) (col : I64) : I64 :=
+    I64.add start (Text.byte_at_col text col)
+
+/// The pane that lies in `direction` from the focused pane, or `none`.
+///
+/// THIS IS THE GEOMETRIC WALK THE PLAN NAMED AS A LIMITATION. `Ctrl-w h`/`k` used to
+/// mean "previous pane" because a direction was mapped onto the tree's index order --
+/// exact for a row of panes, wrong for a grid. Comparing RECTANGLES makes it exact in
+/// both: among the panes that are wholly on the wanted side, take the nearest, and
+/// break a tie by overlap on the other axis (which is what a reader expects: "the pane
+/// to the left" is the one that shares rows with you).
+///
+/// A DIRECTION WITH NOTHING IN IT IS `none`, so the caller can leave the focus alone
+/// rather than wrapping -- wrapping east from the last column would jump the caret to
+/// the far side of the screen, which no editor does for a directional key.
+pub def ply_pane_direction (st : EditorState) (tree : SplitTree) (from : I64) (delta_row : I64)
+    (delta_col : I64) : Option I64 :=
+    // THE LIST IS READ TWICE (the focused rect, then the walk), and a `List` is not
+    // `Copy`, so one handle serves both -- the affine rule's own remedy.
+    let shared : Shared (List Rect) := Shared.of (ply_pane_rects st tree) in
+    match ply_nth_rect (Shared.get shared) from {
+        Option.none => Option.none,
+        Option.some here => ply_nearest_in (Shared.get shared) here delta_row delta_col 0 (0 - 1) (0 - 1)
+    }
+
+/// The `i`th rectangle, or `none`.
+#[terminating]
+def ply_nth_rect (rects : List Rect) (i : I64) : Option Rect :=
+    match rects {
+        List.empty => Option.none,
+        List.cons one rest => if i < 1 then Option.some one else ply_nth_rect rest (i - 1)
+    }
+
+/// The nearest rectangle in a direction, as `(index, distance)` accumulated.
+///
+/// `best` and `best_key` BOTH START AT `-1`, and that is load-bearing: an index of 0 is a
+/// real answer (the first pane), so 0 cannot double as "nothing found yet" -- an empty
+/// direction would otherwise report pane 0. The key is the primary distance (along the
+/// direction) times a large constant plus the secondary one (the gap on the other axis),
+/// so a nearer pane always wins and an aligned one wins a tie.
+#[terminating]
+def ply_nearest_in (rects : List Rect) (here : Rect) (delta_row : I64) (delta_col : I64)
+    (i : I64) (best : I64) (best_key : I64) : Option I64 :=
+    match rects {
+        List.empty => ply_best_index best,
+        List.cons one rest =>
+            let key : I64 := ply_direction_key here one delta_row delta_col in
+            if I64.lt key 0
+            then ply_nearest_in rest here delta_row delta_col (i + 1) best best_key
+            else if I64.lt best_key 0
+            then ply_nearest_in rest here delta_row delta_col (i + 1) i key
+            else if I64.lt key best_key
+            then ply_nearest_in rest here delta_row delta_col (i + 1) i key
+            else ply_nearest_in rest here delta_row delta_col (i + 1) best best_key
+    }
+
+/// The best index found, or `none` when nothing was in the direction.
+def ply_best_index (best : I64) : Option I64 :=
+    if I64.lt best 0 then Option.none else Option.some best
+
+/// A candidate's distance key in a direction, or `-1` when it is not in that direction.
+///
+/// THE SIDES ARE COMPARED WITH THE FOCUSED RECT'S EDGES, and the axis opposite the
+/// direction only breaks ties: `row * 1000 + col` for a horizontal move means the
+/// nearest column wins and, among equals, the pane sharing the most rows.
+pub def ply_direction_key (here : Rect) (there : Rect) (delta_row : I64) (delta_col : I64)
+    : I64 :=
+    if I64.lt delta_col 0
+    then ply_key_left here there
+    else if I64.lt 0 delta_col
+    then ply_key_right here there
+    else if I64.lt delta_row 0
+    then ply_key_up here there
+    else ply_key_down here there
+
+/// A pane to the LEFT: wholly left of `here`, keyed by gap then row distance.
+///
+/// THE COMPARISON IS `there`'s RIGHT EDGE AGAINST `here`'s LEFT ONE, and the `+ 1` an
+/// earlier draft carried was a real bug: a pane whose right edge sits exactly where this
+/// one begins (`there.x + there.width == here.x`) IS to the left of it, and the `+ 1`
+/// rejected it. It also let a pane that merely overlaps count as "left" when the edges
+/// differed by one -- either way the direction walk answered the wrong pane or nothing.
+///
+/// The divider cell between two panes is the gap the subtraction measures, so the gap is
+/// always at least one for a real neighbour.
+def ply_key_left (here : Rect) (there : Rect) : I64 :=
+    if Bool.not (there.x + there.width < here.x)
+    then 0 - 1
+    else I64.add (I64.mul (here.x - (there.x + there.width)) 1000)
+        (ply_axis_gap here.y there.y)
+
+/// A pane to the RIGHT.
+def ply_key_right (here : Rect) (there : Rect) : I64 :=
+    if Bool.not (here.x + here.width < there.x)
+    then 0 - 1
+    else I64.add (I64.mul (there.x - (here.x + here.width)) 1000)
+        (ply_axis_gap here.y there.y)
+
+/// A pane ABOVE: wholly above `here`, keyed by gap then column distance. `ply_key_left`'s
+/// edge rule, on the other axis.
+def ply_key_up (here : Rect) (there : Rect) : I64 :=
+    if Bool.not (there.y + there.height < here.y)
+    then 0 - 1
+    else I64.add (I64.mul (here.y - (there.y + there.height)) 1000)
+        (ply_axis_gap here.x there.x)
+
+/// A pane BELOW.
+def ply_key_down (here : Rect) (there : Rect) : I64 :=
+    if Bool.not (here.y + here.height < there.y)
+    then 0 - 1
+    else I64.add (I64.mul (there.y - (here.y + here.height)) 1000)
+        (ply_axis_gap here.x there.x)
+
+/// The gap between two intervals' starts -- the tie-breaker's secondary term. An
+/// absolute difference, so a pane slightly to the left and one slightly to the right of
+/// the focused pane are equally "aligned".
+pub def ply_axis_gap (a : I64) (b : I64) : I64 :=
+    if I64.lt a b then b - a else a - b
 
 /// Whether a node's divider borders the focused pane.
 ///

@@ -84,7 +84,7 @@ use tui::text {Text.col_of_byte, Text.byte_at_col}
 use tui::tui {Cmd}
 use tui::widgets::dialog {DialogModel, DialogOption, DialogStep,
     Dialog.make, Dialog.step, Dialog.with_default}
-use lib::view {ply_split_lines}
+use lib::view {ply_split_lines, ply_pane_direction, ply_pane_at_point, ply_point_offset}
 
 // ── The registry ──────────────────────────────────────────────────────────
 
@@ -285,6 +285,12 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         // off-screen, which is `scroll_to_line`'s drag rule and exactly what a wheel
         // should do: look around, and keep the caret visible.
         EditorMsg.scroll_rows lines => Pair.pair (wheel_scrolled st lines) Cmd.none,
+        // A CLICK FOCUSES THE PANE IT LANDED IN AND PUTS THE CARET WHERE IT LANDED.
+        // Both halves need the pane RECTANGLES, so `view.mo` answers them (it owns the
+        // layout sizes) and this arm only moves the focus and the caret there. A click
+        // on a divider or the status line resolves to no pane and does nothing -- see
+        // `ply_pane_at_point`'s note on why guessing would be worse.
+        EditorMsg.click row col => Pair.pair (clicked st row col) Cmd.none,
         EditorMsg.lsp_frame body =>
             match EditorState.lsp_session_of st {
                 Option.none =>
@@ -598,16 +604,45 @@ def pane_focus_shift (st : EditorState) (delta : I64) : Pair EditorState (Cmd Ed
 /// every pane's `Rect`, and those only exist after layout, which the update does
 /// not run.
 def cmd_pane_left (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    pane_focus_shift st (0 - 1)
+    pane_direction st 0 (0 - 1) "no pane to the left"
 
 def cmd_pane_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    pane_focus_shift st (0 - 1)
+    pane_direction st (0 - 1) 0 "no pane above"
 
 def cmd_pane_right (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    pane_focus_shift st 1
+    pane_direction st 0 1 "no pane to the right"
 
 def cmd_pane_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    pane_focus_shift st 1
+    pane_direction st 1 0 "no pane below"
+
+/// A DIRECTIONAL focus move, resolved from the panes' RECTANGLES rather than from the
+/// tree's index order.
+///
+/// THIS IS WHAT REPLACED THE RECORDED LIMITATION. `Ctrl-w h`/`Ctrl-w k` used to be
+/// "previous pane", because a direction was mapped onto the order `panes_of` counts in:
+/// exact for a row of panes and wrong the moment they are stacked in a grid (the pane
+/// to the LEFT of a bottom-right pane is not always the one before it). `view.mo` owns
+/// the layout sizes, so it computes the rectangles and answers "which pane is that
+/// way"; this def only moves the focus there.
+///
+/// A DIRECTION WITH NOTHING IN IT REPORTS AND STAYS, unlike `Ctrl-w w`/`Ctrl-w p`,
+/// which wrap. Wrapping a DIRECTION would jump the caret across the screen, which no
+/// editor does for `Ctrl-w h` -- and `next`/`prev` still exist for cycling.
+def pane_direction (st : EditorState) (delta_row : I64) (delta_col : I64) (none_msg : String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let tree : SplitTree := pane_tree_or_single st in
+    let from : I64 := EditorState.focus_of st in
+    match ply_pane_direction st tree from delta_row delta_col {
+        Option.none => Pair.pair (EditorState.with_status st none_msg) Cmd.none,
+        Option.some next =>
+            // The index is read twice (the focus write, then the caret bridge), so one
+            // handle serves both -- the affine rule's own remedy.
+            let shared : Shared I64 := Shared.of next in
+            Pair.pair
+                (state_follows_pane (EditorState.with_focus st (Shared.get shared)) tree
+                    (Shared.get shared))
+                Cmd.none
+    }
 
 /// `Ctrl-w c` / `:close`: drop the focused pane, or refuse when it is the last.
 ///
@@ -2202,7 +2237,8 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.picker_files _ _ => msg,
         EditorMsg.file_opened _ _ => msg,
         EditorMsg.did_open _ _ _ => msg,
-        EditorMsg.scroll_rows _ => msg
+        EditorMsg.scroll_rows _ => msg,
+        EditorMsg.click _ _ => msg
     }
 
 /// The quit message, built in its own def so the constructor is never
@@ -3439,6 +3475,36 @@ def cmd_scroll_page_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :
 def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     let target : I64 := EditorState.scroll_of st - page_height_of st in
     scroll_to_line st (if target < 0 then 0 else target)
+
+/// A left click: focus the pane it landed in, then place the caret at the byte the cell
+/// names.
+///
+/// A CLICK OUTSIDE THE BODY (the status line, a divider, or a terminal too short to have
+/// a body) changes NOTHING -- not even the focus. Moving the caret in whichever pane
+/// happened to be nearest is the failure mode this refusal exists to prevent.
+///
+/// THE FOCUS MOVES FIRST, through `state_follows_pane`, so the caret is placed in the
+/// pane that was clicked and its buffer becomes the editor's active one. Doing it the
+/// other way round would place a byte offset from one buffer's text into another's.
+def clicked (st : EditorState) (row : I64) (col : I64) : EditorState :=
+    let tree : SplitTree := pane_tree_or_single st in
+    // THE TERMINAL REPORTS A 1-BASED CELL and every rectangle here is 0-based, so the
+    // conversion happens once, here, rather than in each lookup.
+    let cell_row : I64 := row - 1 in
+    let cell_col : I64 := col - 1 in
+    match ply_pane_at_point st tree cell_row cell_col {
+        Option.none => st,
+        Option.some index => clicked_in st tree index cell_row cell_col
+    }
+
+/// The click, once the pane is known: focus it, then place the caret.
+def clicked_in (st : EditorState) (tree : SplitTree) (index : I64) (row : I64) (col : I64)
+    : EditorState :=
+    let focused : EditorState := state_follows_pane (EditorState.with_focus st index) tree index in
+    match ply_point_offset focused tree index row col {
+        Option.none => focused,
+        Option.some offset => move_head focused offset
+    }
 
 /// The wheel: `lines` rows down (negative is up), stopping at the buffer's start on
 /// the way up.

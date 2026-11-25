@@ -1,0 +1,277 @@
+/// Pane geometry: the rectangles a click and a directional focus need.
+///
+/// THE GATE IS `test_a_click_places_the_caret_in_the_clicked_pane`, with
+/// `test_three_panes_in_a_grid_focus_by_direction` beside it. Both need every pane's
+/// RECTANGLE, which existed only inside the layout pass until this landed: a click could
+/// not be resolved to a pane (let alone a byte) and `Ctrl-w h`/`k` had to mean "previous
+/// pane" because a direction was mapped onto the tree's index order.
+///
+/// THE RECTS ARE CHECKED AGAINST THE LAYOUT ITSELF, not against hand-computed numbers
+/// where that is possible: a rect computed by a different rule than the one painted is
+/// the one bug a click handler must not have.
+use lib::model {Document, EditorState, EditorState.init, EditorState.with_split,
+    EditorState.with_focus, EditorState.focus_of, EditorState.active_of,
+    EditorState.selections_of, EditorMsg, on_event}
+use lib::commands {update}
+use lib::view {ply_pane_rects, ply_pane_at_point, ply_pane_direction, ply_rect_has}
+use lib::pane {pane_at, pane_on, pane_doc, split_focused, panes_of}
+use lib::types {Selections, SplitTree, Pane}
+use lib::selection {Selections.cursor, Selections.primary_sel}
+use tui::types {Rect, Event, MouseEvent, MouseButton, Key}
+
+// ── fixtures ─────────────────────────────────────────────────────────────
+
+/// A 40-line buffer, so a window can be moved without running off the end.
+def pg_state : EditorState :=
+    EditorState.init (Document.of_text (pg_lines 0 40)) 24 80
+
+/// `from`..`to` lines of `"abcdefgh"`, so a column's byte is readable.
+#[terminating]
+def pg_lines (from : I64) (to : I64) : String :=
+    if to < from
+    then ""
+    else String.concat (String.concat "abcdefgh" "\n") (pg_lines (from + 1) to)
+
+/// Two panes side by side on buffer 0.
+def pg_two : SplitTree :=
+    let left : Pane := pane_on 0 (Selections.cursor 0) in
+    let right : Pane := pane_on 0 (Selections.cursor 0) in
+    split_focused (SplitTree.leaf left) 0 false right
+
+/// Three panes as a GRID: 0 and 1 side by side on top, 2 below. The shape that makes an
+/// index-order direction walk wrong.
+def pg_grid : SplitTree :=
+    let p0 : Pane := pane_on 0 (Selections.cursor 0) in
+    let p1 : Pane := pane_on 0 (Selections.cursor 0) in
+    let p2 : Pane := pane_on 0 (Selections.cursor 0) in
+    let top : SplitTree := SplitTree.vsplit (SplitTree.leaf p0) (SplitTree.leaf p1) in
+    SplitTree.hsplit top (SplitTree.leaf p2)
+
+/// The split state over `tree`, focused on `focus`.
+def pg_split (tree : SplitTree) (focus : I64) : EditorState :=
+    EditorState.with_focus (EditorState.with_split pg_state tree) focus
+
+// ── the rectangles ──────────────────────────────────────────────────────
+
+/// TWO SIDE-BY-SIDE PANES SPLIT THE BODY, with one cell between them. A 24-row terminal
+/// has a 23-row body (the status line takes one) and the 80 columns become 39 + 1 + 40.
+#[test]
+def test_two_panes_split_the_body : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let rects : List Rect := ply_pane_rects st pg_two in
+    pg_two_rects_are rects
+
+/// The first rect is the left half, the second the right, and the divider cell belongs to
+/// neither.
+def pg_two_rects_are (rects : List Rect) : Bool :=
+    match rects {
+        List.cons left rest =>
+            match rest {
+                List.cons right _end =>
+                    Bool.and
+                        (Bool.and (I64.beq left.x 0) (I64.beq left.y 0))
+                        (Bool.and (I64.beq left.width 39)
+                            (Bool.and (I64.beq left.height 23)
+                                (Bool.and (I64.beq right.x 40)
+                                    (I64.beq right.width 40))))
+                ,
+                List.empty => false
+            },
+        List.empty => false
+    }
+
+/// THE DIVIDER COLUMN IS NOBODY'S: a point in column 39 of a two-pane split belongs to
+/// neither pane, so a click there must not move a caret in either buffer.
+#[test]
+def test_the_divider_belongs_to_no_pane : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    pg_no_pane st 5 39
+
+/// A point on the left half is pane 0, and one on the right half is pane 1.
+#[test]
+def test_a_point_resolves_to_its_pane : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    // The divider is 0-based column 39, so the right pane's first cell is 40.
+    Bool.and (pg_pane_is st 5 0 0) (pg_pane_is st 5 41 1)
+
+/// THE STATUS LINE IS NOT A PANE EITHER: a click on row 23 (0-based) is off the body.
+#[test]
+def test_the_status_row_is_not_a_pane : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    pg_no_pane st 23 5
+
+// ── directional focus ───────────────────────────────────────────────────
+
+/// IN A ROW OF TWO, LEFT AND RIGHT ARE EXACT -- the case the old index-order walk also
+/// got right, kept as the control.
+#[test]
+def test_two_panes_focus_by_direction : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    Bool.and (pg_dir_is st 0 0 1 1) (pg_dir_is st 1 0 (0 - 1) 0)
+
+/// THE GATE FOR THE LIMITATION: in a GRID, "the pane below" is the one UNDER you, not the
+/// next index. Focused on pane 0 (top left), DOWN must reach pane 2 (the bottom, full
+/// width) -- while the index-order walk answered pane 1, which is beside it.
+#[test]
+def test_three_panes_in_a_grid_focus_by_direction : Bool :=
+    let st : EditorState := pg_split pg_grid 0 in
+    pg_dir_is st 0 1 0 2
+
+/// AND FROM THE TOP RIGHT, DOWN IS STILL THE BOTTOM PANE.
+#[test]
+def test_a_grid_focuses_down_from_the_right : Bool :=
+    let st : EditorState := pg_split pg_grid 1 in
+    pg_dir_is st 1 1 0 2
+
+/// A DIRECTION WITH NOTHING IN IT IS `none`: there is no pane ABOVE the top row, none to
+/// the RIGHT of the bottom pane, and none to the LEFT of the top-left one. (`pg_grid` is 0
+/// top-left, 1 top-right, 2 bottom -- so LEFT from 0 is nothing; RIGHT from 1 is nothing.)
+#[test]
+def test_nothing_to_the_left_of_the_top_left : Bool :=
+    let st : EditorState := pg_split pg_grid 0 in
+    pg_no_dir st 0 0 (0 - 1)
+
+#[test]
+def test_nothing_above_the_top_row : Bool :=
+    let st : EditorState := pg_split pg_grid 0 in
+    pg_no_dir st 0 (0 - 1) 0
+
+#[test]
+def test_nothing_right_of_the_bottom : Bool :=
+    let st : EditorState := pg_split pg_grid 0 in
+    pg_no_dir st 2 0 1
+
+/// A DIRECTIONAL COMMAND STAYS PUT AND SAYS SO, rather than wrapping -- wrapping would
+/// jump the caret across the screen. Focused on the LEFT pane, `Ctrl-w h` has nowhere to
+/// go, so the focus must not land on the right one.
+#[test]
+def test_a_directional_command_does_not_wrap : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_keys st [pg_ctrl "w", pg_key "h"] in
+    I64.beq (EditorState.focus_of after) 0
+
+/// AND THE SAME CHORD WHERE THERE IS SOMETHING MOVES: from the RIGHT pane, `Ctrl-w h`
+/// reaches the left one.
+#[test]
+def test_a_directional_command_moves_when_it_can : Bool :=
+    let st : EditorState := pg_split pg_two 1 in
+    let after : EditorState := pg_fold_keys st [pg_ctrl "w", pg_key "h"] in
+    I64.beq (EditorState.focus_of after) 0
+
+/// A `Ctrl`-modified key.
+def pg_ctrl (c : String) : Key := Key.ctrl c
+
+/// A character key.
+def pg_key (c : String) : Key := Key.char c
+
+/// Keys folded through `update` in order.
+#[terminating]
+def pg_fold_keys (st : EditorState) (keys : List Key) : EditorState :=
+    match keys {
+        List.empty => st,
+        List.cons one rest => pg_fold_keys (pg_fold_key st (EditorMsg.key one)) rest
+    }
+
+// ── the click ───────────────────────────────────────────────────────────
+
+/// THE GATE: a click places the caret in the pane it landed in. The right pane's rect
+/// starts at 0-based column 40 and its gutter takes 5 cells, so a 1-based click at column
+/// 48 is text column 3; the 1-based row 4 is line 3, which starts at byte 27 -- so the
+/// caret lands at 27 + 2 = 29 (the terminal is 1-based, so column 48 is 0-based 47, and
+/// 47 - 40 - 5 = 2).
+#[test]
+def test_a_click_places_the_caret_in_the_clicked_pane : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_key st (pg_click 4 48) in
+    Bool.and (I64.beq (EditorState.focus_of after) 1) (I64.beq (pg_caret after) 29)
+
+/// AND A CLICK IN THE LEFT PANE FOCUSES THE LEFT ONE.
+#[test]
+def test_a_click_focuses_the_pane_it_lands_in : Bool :=
+    let st : EditorState := pg_split pg_two 1 in
+    // Column 8 is 0-based 7, so text column 2 -- line 3 starts at byte 27, giving 29.
+    let after : EditorState := pg_fold_key st (pg_click 4 8) in
+    Bool.and (I64.beq (EditorState.focus_of after) 0) (I64.beq (pg_caret after) 29)
+
+/// A CLICK ON A DIVIDER CHANGES NOTHING -- not even the focus. This is the refusal that
+/// keeps a stray click from moving a caret in a buffer nobody pointed at.
+#[test]
+def test_a_click_on_the_divider_changes_nothing : Bool :=
+    let st : EditorState := pg_split pg_two 1 in
+    let after : EditorState := pg_fold_key st (pg_click 4 40) in
+    I64.beq (EditorState.focus_of after) 1
+
+/// A CLICK PAST THE LINE'S END LANDS AT THE END, not on the next line -- the behaviour
+/// every editor has, and `Text.byte_at_col`'s own clamp. Line 1 starts at byte 9 and its
+/// content is 8 bytes, so the caret lands at 9 + 8 = 17. The column must be INSIDE the
+/// pane (the left half's text runs from column 5 to 38) or the click is off the body.
+#[test]
+def test_a_click_past_the_line_lands_at_its_end : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_key st (pg_click 2 30) in
+    I64.beq (pg_caret after) 17
+
+/// A CLICK ON THE GUTTER LANDS AT THE LINE'S FIRST BYTE, which is how a reader selects a
+/// line by its number. The 1-based row 4 is line 3, which starts at byte 27.
+#[test]
+def test_a_click_on_the_gutter_lands_at_the_line_start : Bool :=
+    let st : EditorState := pg_split pg_two 0 in
+    let after : EditorState := pg_fold_key st (pg_click 4 1) in
+    I64.beq (pg_caret after) 27
+
+// ── helpers ─────────────────────────────────────────────────────────────
+
+/// Whether pane `want` is the pane at cell `(row, col)`.
+def pg_pane_is (st : EditorState) (row : I64) (col : I64) (want : I64) : Bool :=
+    match ply_pane_at_point st (pg_tree st) row col {
+        Option.none => false,
+        Option.some got => I64.beq got want
+    }
+
+/// Whether no pane owns cell `(row, col)`.
+def pg_no_pane (st : EditorState) (row : I64) (col : I64) : Bool :=
+    match ply_pane_at_point st (pg_tree st) row col {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// Whether the direction `(dr, dc)` from pane `from` names pane `want`.
+def pg_dir_is (st : EditorState) (from : I64) (dr : I64) (dc : I64) (want : I64) : Bool :=
+    match ply_pane_direction st (pg_tree st) from dr dc {
+        Option.none => false,
+        Option.some got => I64.beq got want
+    }
+
+/// Whether the direction from pane `from` names nothing.
+def pg_no_dir (st : EditorState) (from : I64) (dr : I64) (dc : I64) : Bool :=
+    match ply_pane_direction st (pg_tree st) from dr dc {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// The tree a split state holds.
+def pg_tree (st : EditorState) : SplitTree :=
+    match EditorState.split_of st {
+        Option.some tree => tree,
+        Option.none => SplitTree.leaf (pane_on 0 (Selections.cursor 0))
+    }
+
+/// The primary head's byte offset.
+def pg_caret (st : EditorState) : I64 :=
+    match Selections.primary_sel (EditorState.selections_of st) {
+        Option.some s => s.head,
+        Option.none => 0 - 1
+    }
+
+/// A left click at terminal cell `(row, col)` -- 1-based, as a terminal reports it.
+def pg_click (row : I64) (col : I64) : EditorMsg :=
+    on_event (Event.mouse (MouseEvent.press MouseButton.left row col))
+
+/// One message folded through the public `update`.
+def pg_fold (st : EditorState) (msg : EditorMsg) : EditorState :=
+    match update st msg {
+        Pair.pair after _cmd => after
+    }
+
+/// One key folded through `update`.
+def pg_fold_key (st : EditorState) (msg : EditorMsg) : EditorState := pg_fold st msg

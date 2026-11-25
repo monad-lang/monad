@@ -22,7 +22,7 @@ use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
 use lib::keymap {Binding, Keymap.default_bindings}
-use tui::types {Key, Event, MouseEvent}
+use tui::types {Key, Event, MouseEvent, MouseButton}
 use tui::tui {Cmd}
 
 /// One open buffer: its text as a rope, its undo tree, and the version a
@@ -341,6 +341,14 @@ pub type EditorMsg {
     /// fold cannot see it: the announcement is issued as a `Cmd.perform`, and its
     /// answer travels back here (the same split as `save_result`).
     did_open (uri : String) (language : String) (text : String),
+    /// A LEFT CLICK, at a terminal cell.
+    ///
+    /// IT CARRIES THE CELL, NOT A PANE AND NOT A BYTE, because the model cannot answer
+    /// either question: which pane a cell is in and which byte a cell names both come
+    /// from the LAYOUT (`view.mo`'s pane rectangles), which the model does not hold.
+    /// So the message is the raw fact and `commands.mo` resolves it, the same split the
+    /// wheel follows.
+    click (row : I64) (col : I64),
     /// THE MOUSE WHEEL, as `lines`: NEGATIVE up, POSITIVE down, in ROWS.
     ///
     /// A MESSAGE OF ITS OWN RATHER THAN A SYNTHESIZED KEY. A terminal sends
@@ -395,8 +403,24 @@ def ply_mouse_msg (m : MouseEvent) : EditorMsg :=
     match m {
         MouseEvent.scroll_up _r _c => ply_scroll_up_msg,
         MouseEvent.scroll_down _r _c => ply_scroll_down_msg,
+        MouseEvent.press button row col => ply_press_msg button row col,
         _ => ply_tick_msg
     }
+
+/// A button press: a LEFT click is a caret placement, and every other button is
+/// dropped (there is nothing a right or middle click should do yet).
+///
+/// A DRAG IS STILL IGNORED even though it carries a button: selection-by-drag needs the
+/// anchor held across frames, which is state this message set does not have. Recorded as
+/// a limitation rather than half-built.
+def ply_press_msg (button : MouseButton) (row : I64) (col : I64) : EditorMsg :=
+    match button {
+        MouseButton.left => ply_click_msg row col,
+        _ => ply_tick_msg
+    }
+
+/// A left click, as a message -- built in its own def so no arm spells the constructor.
+def ply_click_msg (row : I64) (col : I64) : EditorMsg := EditorMsg.click row col
 
 /// One notch up, as a message -- built in its own def so no match arm spells the
 /// constructor inline (the constructor-shadowing risk this file records).
