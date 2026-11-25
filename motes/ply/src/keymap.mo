@@ -213,6 +213,14 @@ def km_normal_bindings : List Binding :=
         // why the e2e fixtures never carry a bare ESC.
         km_bind "normal" (Key.alt "h") "scroll_left",
         km_bind "normal" (Key.alt "l") "scroll_right",
+        // Vertical scrolling is on the Ctrl layer, where every pager puts it:
+        // `Ctrl-d`/`Ctrl-u` are half a screen and `Ctrl-f`/`Ctrl-b` a whole one,
+        // which is Vim's and less's own split. Bare `j`/`k` move the CARET, so the
+        // view layer needs its own keys and cannot reuse them.
+        km_bind "normal" (Key.ctrl "d") "scroll_down",
+        km_bind "normal" (Key.ctrl "u") "scroll_up",
+        km_bind "normal" (Key.ctrl "f") "scroll_page_down",
+        km_bind "normal" (Key.ctrl "b") "scroll_page_up",
         km_bind "normal" (Key.char "u") "undo",
         km_bind "normal" (Key.char "U") "redo",
         km_bind3 "normal" (Key.char "m") (Key.char "i") (Key.char "(") "match_inside",
@@ -296,7 +304,11 @@ def km_other_mode_bindings : List Binding :=
         km_bind2 "normal" (Key.ctrl "w") (Key.char "l") "pane_right",
         km_bind2 "normal" (Key.ctrl "w") (Key.char "c") "pane_close",
         km_bind2 "normal" (Key.ctrl "w") (Key.char "q") "pane_close",
-        km_bind2 "normal" (Key.ctrl "w") (Key.char "o") "pane_only"]
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "o") "pane_only",
+        // A BUFFER CLOSE HAS ITS OWN CHORD because `:q`/Ctrl-w q are the PANE's.
+        // Vim's `Ctrl-w d` is the same split: close the buffer the focused pane
+        // shows, which is `:bd` and not a window command.
+        km_bind2 "normal" (Key.ctrl "w") (Key.char "d") "buffer_close"]
 
 /// The answer as `(command, is_prefix)`: `some name` with `false` for a
 /// match, `none` with `true` for a waiting chord, `none`/`false` for

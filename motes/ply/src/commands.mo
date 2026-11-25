@@ -9,8 +9,8 @@
 // THE UPDATE IS PURE (the Elm step `tui::App` folds):
 // `EditorState -> EditorMsg -> Pair EditorState (Cmd EditorMsg)`. Every
 // edit goes through `transaction.mo` -- the one editing funnel -- so
-// keystrokes, LSP edits and MCP applies all share one invariant-holding
-// path.
+// keystrokes, undo/redo and LSP-driven edits all share one
+// invariant-holding path.
 //
 // NO LOCAL IS NAMED `insert`/`select`/`prefix`/`tick` in this file:
 // those are whole-program constructor names (`Mode.insert`,
@@ -28,6 +28,7 @@ use init::shared {Shared}
 use lib::types {Rope, Selection, Selections, Change, History, Mode, ConfirmKind,
     Pane, SplitTree}
 use lib::pane {panes_of, pane_at, with_pane_at, only_pane_at, split_focused,
+    tree_without_doc,
     split_single, close_pane_at, pane_on, pane_doc, pane_selections,
     pane_scroll, pane_hscroll, pane_with_doc, pane_with_selections,
     pane_with_scroll, pane_from_state, state_follows_pane}
@@ -53,8 +54,10 @@ use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.search_query_of, EditorState.search_forward_of, EditorState.with_search,
     EditorState.doc_count, EditorState.with_active, EditorState.with_doc_added,
     EditorState.index_of_path, EditorState.rows_of,
-    EditorState.with_pending_jump, EditorState.pending_jump_of,
+    EditorState.with_pending_jump, EditorState.pending_jump_of, EditorState.without_doc,
     EditorState.without_pending_jump, EditorState.docs_of,
+    EditorState.announced_of, EditorState.with_announced, EditorState.forget_announced,
+    EditorState.lsp_session_of, EditorState.transport_of,
     EditorState.with_docs, EditorState.with_active,
     Document.mark_saved, Document.dirty, Document.of_file, Document.text_of,
     Document.path_of, Document.with_diagnostics}
@@ -62,7 +65,8 @@ use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
 use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
 use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk,
-    LspTransport.did_change, LspTransport.ready, LspTransport.read_chunk}
+    LspTransport.did_change, LspTransport.did_open, LspTransport.did_close,
+    LspTransport.ready, LspTransport.read_chunk}
 use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
     LspStatus, LspSession.diagnostics_against, LspFeature.is_hover,
     LspSession.refs_of, LspSession.jump_uri, LspSession.jump_line,
@@ -71,6 +75,7 @@ use toolkit::docstore {docstore_uri_of_path, docstore_path_of_uri}
 use toolkit::position {PositionEncoding, WirePosition,
     line_index_of_source, offset_of_wire, wire_position_mk}
 use std::path {Path}
+use std::list {List.contains_by}
 use std::stream {StreamError}
 use lib::keymap {KeyResult.as_pair, Keymap.resolve, Keymap.mode_table}
 use lib::transaction {Transaction.apply, Rejection}
@@ -125,6 +130,10 @@ pub def Registry.default : List Command :=
         cmd_of "open_above" "open a line above and enter insert mode" cmd_open_above,
         cmd_of "scroll_left" "move the view left, without moving the caret" cmd_scroll_left,
         cmd_of "scroll_right" "move the view right, without moving the caret" cmd_scroll_right,
+        cmd_of "scroll_up" "move the view up half a screen" cmd_scroll_up,
+        cmd_of "scroll_down" "move the view down half a screen" cmd_scroll_down,
+        cmd_of "scroll_page_up" "move the view up a whole screen" cmd_scroll_page_up,
+        cmd_of "scroll_page_down" "move the view down a whole screen" cmd_scroll_page_down,
         cmd_of "undo" "move back one revision" cmd_undo,
         cmd_of "redo" "move forward one revision" cmd_redo,
         cmd_of "match_inside" "select inside the surrounding parens" cmd_match_inside,
@@ -145,6 +154,7 @@ pub def Registry.default : List Command :=
         cmd_of "picker_accept" "open the highlighted candidate" cmd_picker_accept,
         cmd_of "buffer_next" "focus the next buffer, wrapping" cmd_buffer_next,
         cmd_of "buffer_prev" "focus the previous buffer, wrapping" cmd_buffer_prev,
+        cmd_of "buffer_close" "close the focused buffer (asks when unsaved)" cmd_buffer_close,
         cmd_of "clear_status" "clear the status line" cmd_clear_status,
         cmd_of "write" "write the buffer to its file" cmd_write,
         cmd_of "write_quit" "write the buffer, then quit if the write succeeded" cmd_write_quit,
@@ -204,9 +214,23 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
         // A SERVER-LESS RUN PAYS NOTHING: `lsp_pump` matches on the transport
         // handle and answers `Cmd.none` when there is none.
         EditorMsg.tick => Pair.pair st (lsp_pump st),
-        // The drain's quiet answer: a frame that found nothing waiting. Nothing
-        // moved, so nothing is repainted and nothing else is issued.
-        EditorMsg.lsp_idle => Pair.pair st Cmd.none,
+        // The drain's quiet answer -- a frame that found nothing waiting, or a
+        // `didOpen` that was sent. TWO JOBS, and the order matters.
+        //
+        // ONE: record what the announcement said. The URI is only "announced"
+        // once it has gone out, so this is where `EditorState.announced` grows.
+        //
+        // TWO: announce the FOCUSED buffer if the server still does not know it.
+        // THE LIFECYCLE RIDES THE QUIET ANSWER rather than a message of its own,
+        // and that is deliberate: this arm is reached once per frame (a tick ends
+        // here) and once per announcement, so a buffer switch through `:e`, `:bn`,
+        // the picker or `gd` is announced on the next frame without any of those
+        // commands knowing about the server. `did_open` and this arm are the whole
+        // state machine, and both answer commands that must terminate the fold --
+        // `Cmd.perform` for the send, `Cmd.none` here -- because `tui.mo` folds a
+        // command's result inside the same frame. ANSWERING A `tick` HERE IS THE
+        // RECURSION this file's `lsp_idle` comment describes.
+        EditorMsg.lsp_idle => Pair.pair st (lsp_lifecycle_cmd st),
         EditorMsg.save_result ok msg => Pair.pair (fold_save_result st ok msg) Cmd.none,
         // THE QUIT MESSAGE: the one path an IO-side decision has to stop the
         // editor, because a `Cmd.perform`'s action can only answer a message.
@@ -219,6 +243,14 @@ pub def update (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd Edit
         EditorMsg.picker_files dir files => Pair.pair (fold_picker_files st dir files) Cmd.none,
         // The open's fold, likewise.
         EditorMsg.file_opened path text => Pair.pair (fold_file_opened st path text) Cmd.none,
+        // THE ANNOUNCEMENT: the URI is now on its way to the server, so record it
+        // and send it. `Cmd.perform` because the send is IO whose answer decides
+        // whether the URI really is known -- a failure answers an `lsp_frame`
+        // instead of `lsp_idle`, so a broken server leaves the URI unrecorded and
+        // the next attempt retries rather than believing a lie.
+        EditorMsg.did_open uri language text =>
+            Pair.pair (EditorState.with_announced st uri)
+                (lsp_did_open_cmd st uri language text),
         // THE READER'S FOLD. `lsp_frame` carries one whole frame BODY: the IO
         // side owns the bytes and the framing (`LspSession.feed` drains whole
         // frames out of a chunk), and this pure step is what turns a body into
@@ -1809,6 +1841,149 @@ def buffer_step (st : EditorState) (delta : I64) : EditorState :=
         EditorState.with_status (EditorState.with_active st (buffer_wrap raw count))
             ("buffer " ++ I64.to_string (EditorState.active_of (EditorState.with_active st (buffer_wrap raw count)) + 1))
 
+/// `:bd` -- CLOSE THE FOCUSED BUFFER.
+///
+/// WHY THIS ARRIVED WITH THE LIFECYCLE RATHER THAN BEFORE IT: a close is the other
+/// half of `didOpen`. Before it, nothing in the editor ever removed a buffer, so
+/// there was no `didClose` to send and no reason to track what the server knew.
+///
+/// A DIRTY BUFFER IS REFUSED, not discarded. `:q` already asks (the confirm
+/// dialog), and a close command that threw text away without asking would be the
+/// one way to lose work in an editor whose whole point is that unsaved text is
+/// never lost silently. The sentence NAMES THE WAY OUT, like `dirty_quit_status`.
+///
+/// THE LAST BUFFER CANNOT BE CLOSED -- the editor would have nowhere to draw.
+/// `without_doc` answers `none` for it, the same shape `close_pane_at` uses.
+///
+/// THREE THINGS MOVE TOGETHER, and that is why the body is staged rather than one
+/// expression: the buffer list (`EditorState.without_doc`, which also repacks the
+/// parallel caret list and the active index), the pane tree (`tree_without_doc`,
+/// because a pane names its buffer by INDEX and every later index shifted down),
+/// and the server's view (`did_close_cmd`).
+def cmd_buffer_close (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let uri : Option String := buffer_uri st in
+    match EditorState.active_doc st {
+        Option.none => Pair.pair st Cmd.none,
+        Option.some doc =>
+            if Document.dirty doc
+            then
+                Pair.pair
+                    (EditorState.with_status st
+                        "unsaved changes; :q discards them, or :w saves first")
+                    Cmd.none
+            else buffer_closed st uri
+    }
+
+/// The close, once the buffer is known clean: remove it, re-shape the panes, and
+/// tell the server.
+def buffer_closed (st : EditorState) (uri : Option String) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.without_doc st (EditorState.active_of st) {
+        Option.none =>
+            Pair.pair (EditorState.with_status st "cannot close the last buffer") Cmd.none,
+        Option.some fewer => buffer_closed_to st fewer uri
+    }
+
+/// The state after the removal, with the pane tree and the server brought along.
+def buffer_closed_to (st : EditorState) (fewer : EditorState) (uri : Option String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    // ONE HANDLE, TWO READS: the URI is used to forget the announcement AND to
+    // build the `didClose`, and an `Option String` is not `Copy` -- `Shared` is
+    // the affine rule's own remedy, the same one this file uses everywhere.
+    let shared : Shared (Option String) := Shared.of uri in
+    let repaned : EditorState := repane_after_close st fewer (EditorState.active_of st) in
+    let told : EditorState := forget_closed_uri repaned (Shared.get shared) in
+    // THE TRANSPORT AND SESSION ARE READ FROM `before`, the state that still had
+    // the server attached: `repane_after_close` never touches them, but reading
+    // them off the state the close PRODUCED would be reading a value this def
+    // built rather than the one it was given.
+    Pair.pair (EditorState.with_status told "buffer closed")
+        (did_close_cmd st (Shared.get shared))
+
+/// The state whose pane tree no longer names the closed buffer.
+///
+/// THE TREE IS TOLD, NOT RE-DERIVED: `pane_tree_or_single` builds a one-pane tree
+/// from `active`, so an unsplit editor needs nothing. A split one carries indices
+/// that just shifted, and `tree_without_doc` drops the panes that were showing the
+/// closed buffer and shifts the rest down.
+def repane_after_close (before : EditorState) (st : EditorState) (closed : I64)
+    : EditorState :=
+    match EditorState.split_of before {
+        Option.none => st,
+        Option.some tree => repane_to st tree closed
+    }
+
+/// The split case: re-shape the tree, or collapse back to the plain editor when
+/// every pane was showing the closed buffer.
+def repane_to (st : EditorState) (tree : SplitTree) (closed : I64) : EditorState :=
+    match tree_without_doc tree closed {
+        Option.none => EditorState.without_split st,
+        Option.some fewer => EditorState.with_focus (EditorState.with_split st fewer) 0
+    }
+
+/// The closed buffer's URI, or `none` for a scratch buffer -- read BEFORE the
+/// removal, because the document is gone afterwards.
+def buffer_uri (st : EditorState) : Option String :=
+    match EditorState.active_doc st {
+        Option.none => Option.none,
+        Option.some doc =>
+            match Document.path_of doc {
+                Option.none => Option.none,
+                Option.some path => Option.some (docstore_uri_of_path path)
+            }
+    }
+
+/// Forget the closed buffer's announcement, so re-opening it is announced again
+/// rather than believed to be a document the server still holds.
+def forget_closed_uri (st : EditorState) (uri : Option String) : EditorState :=
+    match uri {
+        Option.none => st,
+        Option.some u => EditorState.forget_announced st u
+    }
+
+/// The `didClose` the close owes the server, or `none` for a scratch buffer.
+///
+/// A SESSION IS NEEDED (unlike `did_change`, whose params ignore one): the
+/// notification goes out through the same `LspTransport.notify` the open does, and
+/// its params builder takes a session. So the state travels in and the send is
+/// gated exactly as the open's is -- no server, no notification.
+///
+/// `Cmd.inspect`, not `perform`: the frame the close owed is already owed by the
+/// BUFFER LIST changing, so this must not force a second one.
+pub def did_close_cmd (st : EditorState) (uri : Option String) : Cmd EditorMsg :=
+    match uri {
+        Option.none => Cmd.none,
+        Option.some u => did_close_for_cmd st u
+    }
+
+/// The close's send, gated on a live transport and session the same way
+/// `did_open`'s is: with no server there is nothing to tell.
+def did_close_for_cmd (st : EditorState) (uri : String) : Cmd EditorMsg :=
+    match EditorState.transport_of st {
+        Option.none => Cmd.none,
+        Option.some t => did_close_with st t uri
+    }
+
+/// The send, once a handle exists. `did_close` needs a session for its params
+/// builder, exactly as the open path does.
+def did_close_with (st : EditorState) (t : Shared Child) (uri : String) : Cmd EditorMsg :=
+    match EditorState.lsp_session_of st {
+        Option.none => Cmd.none,
+        Option.some session =>
+            Cmd.inspect (fn (_ : Unit) => did_close_io t session uri)
+    }
+
+/// The IO half: send it, and report a failure on the status line through the
+/// same `lsp_frame` road every other LSP problem takes. `inspect`, because a
+/// close's own repaint is already owed by the buffer list changing.
+def did_close_io (t : Shared Child) (session : LspSession) (uri : String)
+    : IO EditorMsg := do {
+    let sent <- LspTransport.did_close t session uri;
+    match sent {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed "didClose" e)),
+        Result.ok _u => IO.pure ply_idle_msg
+    }
+}
+
 /// `i` wrapped into `[0, count)`.
 def buffer_wrap (i : I64) (count : I64) : I64 :=
     if count < 1 then 0 else if i < 0 then count - 1 else if Bool.not (i < count) then 0 else i
@@ -1873,6 +2048,8 @@ pub def parse_command (line : String) : Option String :=
     else if String.beq line "bnext" then Option.some "buffer_next"
     else if String.beq line "bp" then Option.some "buffer_prev"
     else if String.beq line "bprevious" then Option.some "buffer_prev"
+    else if String.beq line "bd" then Option.some "buffer_close"
+    else if String.beq line "bdelete" then Option.some "buffer_close"
     else if String.beq line "noh" then Option.some "clear_status"
     else if String.beq line "refs" then Option.some "list_references"
     // ── panes (Phase 8) ──────────────────────────────────────────────────
@@ -2003,7 +2180,8 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.lsp_frame _ => msg,
         EditorMsg.lsp_chunk _ => msg,
         EditorMsg.picker_files _ _ => msg,
-        EditorMsg.file_opened _ _ => msg
+        EditorMsg.file_opened _ _ => msg,
+        EditorMsg.did_open _ _ _ => msg
     }
 
 /// The quit message, built in its own def so the constructor is never
@@ -2304,6 +2482,117 @@ pub def lsp_issue_cmd (named : String) (body : String) (t : Option (Shared Child
         Option.some handle => Cmd.perform (fn (_ : Unit) => lsp_transport_send_read named body handle),
         Option.none => Cmd.perform (fn (_ : Unit) => lsp_transport_gate named body)
     }
+
+// ── the buffer lifecycle (`didOpen` / `didClose`) ─────────────────────────
+//
+// THE SERVER'S WORLD IS MADE OF URIs IT WAS TOLD ABOUT, so a buffer it was never
+// told about is a buffer it has no opinion about: no diagnostics, and `gd`/
+// hover answer nothing. Before this section existed only the buffer the editor
+// STARTED on was announced (the attach path in `main.mo`), so every `:e`, picker
+// accept and `:bn` added a buffer the server had never heard of.
+//
+// TWO RULES KEEP IT HONEST.
+//   * Announce only what is NOT already announced. Re-sending `didOpen` for a
+//     document the server holds is a protocol error, so `EditorState.announced`
+//     is the record of what was said, and `lsp_announce_cmd` consults it.
+//   * Announce LAZILY, when the buffer becomes the focused one, rather than
+//     eagerly on every add. One announcement reaches the server either way, and
+//     the lazy form means a buffer added and never looked at costs nothing.
+//
+// THE FOLD ALREADY RUNS ON EVERY FOCUS CHANGE, which is what makes this cheap:
+// `:e`, `:bn`, `:bp`, the picker's accept and `gd` all end in `update`, so a
+// single `Cmd.dispatch` from there covers every path without any of them having
+// to remember to announce.
+
+/// The `didOpen` the focused buffer still needs, or `none` when the server
+/// already knows it. THE `OPTION` IS THE IDEMPOTENCE, handed to the caller so the
+/// attach path can send one notification WITHOUT folding a message -- see
+/// `lsp_lifecycle_msg`'s note on why the fold would recurse.
+///
+/// A SCRATCH BUFFER IS NOT ANNOUNCED -- an untitled buffer has no URI a server
+/// could key on, and inventing one would make its answers refer to a file that
+/// does not exist.
+pub def lsp_lifecycle_msg (st : EditorState) : Option EditorMsg :=
+    match EditorState.active_doc st {
+        Option.none => Option.none,
+        Option.some doc => lsp_lifecycle_doc st doc
+    }
+
+/// The announcement for one document, when it has a path the server lacks.
+def lsp_lifecycle_doc (st : EditorState) (doc : Document) : Option EditorMsg :=
+    let shared : Shared Document := Shared.of doc in
+    match Document.path_of (Shared.get shared) {
+        Option.none => Option.none,
+        Option.some path => lsp_lifecycle_path st (Shared.get shared) path
+    }
+
+/// The command the focused buffer's announcement becomes: a `dispatch`, which
+/// `tui.mo` folds as an ordinary message in the next batch.
+///
+/// DISPATCH, NOT PERFORM. `Cmd.perform` folds its answer INSIDE the current
+/// frame, so a `perform` issued by `EditorMsg.tick`'s arm would fold a `tick`
+/// and re-enter the arm -- the unbounded recursion this mote already paid for
+/// once (see `EditorMsg.lsp_idle`). A dispatch is a queue, so the fold is one
+/// level deep whatever issued it.
+pub def lsp_lifecycle_cmd (st : EditorState) : Cmd EditorMsg :=
+    match lsp_lifecycle_msg st {
+        Option.none => Cmd.none,
+        Option.some msg => Cmd.dispatch msg
+    }
+
+/// The announcement for a document that came from `path`, as the message to fold.
+///
+/// `none` WHEN THE SERVER ALREADY KNOWS IT, which is the ordinary case for a
+/// buffer that has been focused before: the URI is in `EditorState.announced`.
+def lsp_lifecycle_path (st : EditorState) (doc : Document) (path : String)
+    : Option EditorMsg :=
+    let uri : String := docstore_uri_of_path path in
+    if List.contains_by String.beq uri (EditorState.announced_of st)
+    then Option.none
+    else
+        // THE TWO FIELDS COME OFF ONE HANDLE: a `Document` is not `Copy`, so two
+        // accessor calls would be two uses of one binder -- the affine rule's own
+        // objection, and exactly what `Shared` is for.
+        let sh : Shared Document := Shared.of doc in
+        let language : String := Document.language_of (Shared.get sh) in
+        let text : String := Document.text_of (Shared.get sh) in
+        Option.some (EditorMsg.did_open uri language text)
+
+/// The send, once the URI is recorded: live when a handle exists, the gate's
+/// report otherwise. Read from the state the caller has already grown, so the
+/// fold of `EditorMsg.did_open` is one `Pair`.
+pub def lsp_did_open_cmd (st : EditorState) (uri : String) (language : String)
+    (text : String) : Cmd EditorMsg :=
+    match EditorState.transport_of st {
+        Option.none => Cmd.none,
+        Option.some t => lsp_did_open_ready st t uri language text
+    }
+
+/// The send, once a handle exists. `lsp_did_open_io` needs the session (its
+/// params builder takes one), so it is read here while the state is in hand.
+def lsp_did_open_ready (st : EditorState) (t : Shared Child) (uri : String)
+    (language : String) (text : String) : Cmd EditorMsg :=
+    match EditorState.lsp_session_of st {
+        Option.none => Cmd.none,
+        Option.some session =>
+            Cmd.perform (fn (_ : Unit) => lsp_did_open_io t session uri language text)
+    }
+
+/// The IO half of one announcement: send it, and let a FAILURE travel the same
+/// road every other LSP problem takes (an `lsp_frame`, so it lands on the status
+/// line) while a success is swallowed as `lsp_idle`.
+///
+/// `lsp_idle`, NOT `tick`: `tui.mo` folds a command's result message inside the
+/// same frame, so answering `tick` from a command the tick arm issued would
+/// re-enter the fold forever. `lsp_idle` is the fold's quiet terminator.
+pub def lsp_did_open_io (t : Shared Child) (session : LspSession) (uri : String)
+    (language : String) (text : String) : IO EditorMsg := do {
+    let sent <- LspTransport.did_open t session uri language text;
+    match sent {
+        Result.err e => IO.pure (EditorMsg.lsp_frame (lsp_transport_failed "didOpen" e)),
+        Result.ok _u => IO.pure ply_idle_msg
+    }
+}
 
 /// One frame's worth of server input: read if a byte is waiting, else nothing.
 ///
@@ -3064,6 +3353,83 @@ def drag_in_doc (st : EditorState) (doc : Document) (left : I64) (width : I64) :
     then move_head st (ls + Text.byte_at_col text left)
     else if Bool.not (col < right)
     then move_head st (ls + Text.byte_at_col text (if width < 1 then left else right - 1))
+    else st
+
+/// `scroll_up`: move the window UP half a screen, dragging the caret when the new
+/// window would leave it below.
+///
+/// THE VERTICAL MIRROR OF `scroll_left`, and for the same reason: `View.first_visible`
+/// CLAMPS the window so the primary head's line is always on screen, so a window set
+/// while the caret is outside it would be undone on the very next frame and the key
+/// would move nothing. Dragging the caret to the near edge keeps both promises at
+/// once -- the caret stays visible, and the window really moved. A caret already
+/// inside the new window is left alone, which is the "look around without editing"
+/// case `Alt-l`'s comment states.
+def cmd_scroll_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let target : I64 := EditorState.scroll_of st - half_height_of st in
+    scroll_to_line st (if target < 0 then 0 else target)
+
+/// `scroll_down`: move the window down half a screen. No upper bound is computed,
+/// exactly as for the horizontal pair: the view's clamp and the caret's own drag
+/// keep the window on the text.
+def cmd_scroll_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    scroll_to_line st (EditorState.scroll_of st + half_height_of st)
+
+/// `scroll_page_down` / `scroll_page_up`: a WHOLE screen rather than half. The
+/// two exist as separate commands because the difference is a real one at a
+/// terminal's height, and a prefixed `Ctrl-d` (half) versus `Ctrl-f` (full) is the
+/// distinction every pager keeps.
+def cmd_scroll_page_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    scroll_to_line st (EditorState.scroll_of st + page_height_of st)
+
+def cmd_scroll_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    let target : I64 := EditorState.scroll_of st - page_height_of st in
+    scroll_to_line st (if target < 0 then 0 else target)
+
+/// A whole screen of text rows, never less than one.
+def page_height_of (st : EditorState) : I64 :=
+    let height : I64 := text_height_of st in
+    if height < 1 then 1 else height
+
+/// Half a screen, never less than one.
+def half_height_of (st : EditorState) : I64 :=
+    let half : I64 := text_height_of st / 2 in
+    if half < 1 then 1 else half
+
+/// The text area's HEIGHT for this state -- `View.text_height`'s arithmetic, kept
+/// here for the same reason `text_width_of` is: the update stays independent of how
+/// the editor is drawn.
+def text_height_of (st : EditorState) : I64 :=
+    let rows : I64 := EditorState.rows_of st in
+    if rows < 2 then 0 else rows - 1
+
+/// Move the window's first line to `line`, DRAGGING THE CARET along when the new
+/// window would leave it off-screen -- `scroll_to`'s vertical twin.
+def scroll_to_line (st : EditorState) (line : I64) : Pair EditorState (Cmd EditorMsg) :=
+    let moved : EditorState := EditorState.with_scroll st line in
+    Pair.pair (drag_caret_into_rows moved line) Cmd.none
+
+/// The caret pulled to the nearest edge of the window `[line, line + height)`.
+/// A caret inside the window, or a state with no buffer, is unchanged.
+def drag_caret_into_rows (st : EditorState) (line : I64) : EditorState :=
+    let height : I64 := text_height_of st in
+    match EditorState.active_doc st {
+        Option.none => st,
+        Option.some doc => drag_rows_in_doc st doc line height
+    }
+
+/// The pull itself, on the head's LINE: a line below the window moves to its last
+/// row, a line above moves to its first.
+def drag_rows_in_doc (st : EditorState) (doc : Document) (line : I64) (height : I64) : EditorState :=
+    let shared : Shared Document := Shared.of doc in
+    let rope : Rope := doc_rope (Shared.get shared) in
+    let head : I64 := primary_head st in
+    let head_line : I64 := Rope.line_of rope head in
+    let last : I64 := if height < 1 then line else line + height - 1 in
+    if head_line < line
+    then move_head st (Rope.line_start rope line)
+    else if last < head_line
+    then move_head st (Rope.line_start rope last)
     else st
 
 /// The resize half: geometry in step.

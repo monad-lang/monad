@@ -211,6 +211,70 @@ pub def pane_scroll (pane : Pane) : I64 := match pane { { scroll, .. } => scroll
 /// A pane's horizontal scroll.
 pub def pane_hscroll (pane : Pane) : I64 := match pane { { hscroll, .. } => hscroll }
 
+// ── removing a buffer (`:bd`) ─────────────────────────────────────────────
+//
+// CLOSING A BUFFER SHIFTS EVERY LATER BUFFER'S INDEX DOWN, and a pane stores its
+// buffer AS AN INDEX (not a path, so a scratch buffer is expressible). So the
+// tree has to be told, or a pane would silently start showing the neighbour of
+// the file it was in -- the classic off-by-one a buffer list invites.
+//
+// WHICH PANE GOES. Every pane showing the closed buffer goes with it: leaving one
+// pointed at index `i` would mean it now shows whatever slid into that slot, and
+// the user never asked to look at that file. The last pane is never removed --
+// the editor always draws something -- so when EVERY pane shows the closed
+// buffer, the remaining one keeps pane 0's geometry and takes over the buffer
+// that slides into the closed slot.
+
+/// `tree` with `doc` removed and every higher index shifted down. `none` when
+/// every pane showed `doc` (the caller then keeps one pane).
+pub def tree_without_doc (tree : SplitTree) (doc : I64) : Option SplitTree :=
+    let kept : List Pane := pane_list_without_doc (panes_of tree) doc in
+    match kept {
+        List.empty => Option.none,
+        List.cons first rest =>
+            // AN ANNOTATED LOCAL, because a bare struct literal in tail position
+            // is the two-host inference hazard this mote records elsewhere.
+            let seed : SplitTree := SplitTree.leaf first in
+            Option.some (tree_vsplit_all seed rest)
+    }
+
+/// The panes that are NOT showing `doc`, in screen order.
+#[terminating]
+def pane_list_without_doc (ps : List Pane) (doc : I64) : List Pane :=
+    match ps {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if I64.beq (pane_doc one) doc
+            then pane_list_without_doc rest doc
+            else List.cons (pane_shifted one doc) (pane_list_without_doc rest doc)
+    }
+
+/// A pane with its buffer index shifted down when it came after `removed`.
+pub def pane_shifted (pane : Pane) (removed : I64) : Pane :=
+    let at : I64 := pane_doc pane in
+    if at > removed
+    then pane_with_doc_at pane (at - 1)
+    else pane
+
+/// The same pane at another buffer index, WITHOUT resetting the caret -- a shift
+/// is not a document switch, so the place in the buffer is still the place.
+pub def pane_with_doc_at (pane : Pane) (doc : I64) : Pane :=
+    { pane with doc := doc }
+
+/// A right-leaning `vsplit` chain over `ps`: the tree rebuilt from a flat list.
+///
+/// THE SHAPE IS NOT THE ORIGINAL ONE, and that is a deliberate simplification: a
+/// close already re-shapes a tree (`close_pane_at` promotes siblings), so a tree
+/// rebuilt from its surviving panes is the same class of answer. The pane ORDER
+/// is what a reader sees and what `Ctrl-w w` walks, and that is preserved.
+#[terminating]
+def tree_vsplit_all (acc : SplitTree) (ps : List Pane) : SplitTree :=
+    match ps {
+        List.empty => acc,
+        List.cons one rest =>
+            tree_vsplit_all (SplitTree.vsplit acc (SplitTree.leaf one)) rest
+    }
+
 // ── focus, and the bridge to the state's own caret ────────────────────────
 
 /// The pane tree when the editor is split, or `none` -- the field `EditorState`

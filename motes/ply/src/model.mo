@@ -15,6 +15,7 @@
 use init::copy {Copy}
 use init::shared {Shared}
 use std::process {Child}
+use std::list {List.contains_by}
 use lib::types {Rope, Selections, History, Mode, SplitTree}
 use lib::lsp_client {LspDiagnostic, LspSession, LspJump}
 use lib::rope {Rope.of_string, Rope.to_string}
@@ -332,6 +333,14 @@ pub type EditorMsg {
     /// successful action answers with this and `update` turns it into
     /// `Cmd.quit`.
     quit,
+    /// The server was TOLD about a buffer (`textDocument/didOpen` was sent, and
+    /// succeeded). Folded by recording the URI in `EditorState.announced`, which
+    /// is what makes the announcement happen exactly once per buffer.
+    ///
+    /// A MESSAGE RATHER THAN A STATE WRITE, because the send is IO and the pure
+    /// fold cannot see it: the announcement is issued as a `Cmd.perform`, and its
+    /// answer travels back here (the same split as `save_result`).
+    did_open (uri : String) (language : String) (text : String),
     /// The file picker's candidates arrived. THE SAME SPLIT AS
     /// `save_result`, FOR THE SAME REASON: `Cmd.perform`'s action cannot see
     /// or touch the state, so `IO.list_dir`'s answer travels back as a
@@ -478,7 +487,28 @@ pub struct EditorState {
     ///
     /// `Option.none` is the ordinary state, and it is cleared on every jump that
     /// lands, so a stale target can never outlive the one it was set for.
-    pending_jump : Option LspJump
+    pending_jump : Option LspJump,
+    /// The URIs the server has been TOLD about (`textDocument/didOpen`).
+    ///
+    /// A SET OF ANNOUNCEMENTS, NOT A SET OF BUFFERS. A server's world is made of
+    /// URIs, not of buffer indices: a scratch buffer has no URI at all, and two
+    /// buffers over one path would be ONE document to it. So the question this
+    /// field answers is "have I already said this URI out loud?", which cannot be
+    /// derived from `docs` without re-deriving a URI and guessing at the scratch
+    /// case.
+    ///
+    /// WHY IT EXISTS. Before the lifecycle work only the buffer the editor
+    /// STARTED on was announced -- the attach path was the only sender of
+    /// `didOpen`. Every later `:e`, picker accept and `:bn` added a buffer the
+    /// server had never heard of, so `gd`, hover and diagnostics silently did
+    /// nothing in it. Announcing on every focus would fix that and is what a naive
+    /// client does, but re-opening an already-open document is a protocol error
+    /// the server is right to complain about; this set is what makes the
+    /// announcement idempotent.
+    ///
+    /// `List.empty` is the ordinary state: no server attached, or a server that
+    /// has been told about nothing yet.
+    announced : List String
 }
 
 /// The one `EditorState` constructor (the plan's two-host struct-literal
@@ -508,7 +538,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         search_forward := true,
         transport := Option.none,
         lsp := Option.none,
-        pending_jump := Option.none }
+        pending_jump := Option.none,
+        announced := List.empty }
 
 /// The active document, or none when the state holds no buffer (the
 /// editor always has one; the `Option` keeps the accessor total).
@@ -621,6 +652,84 @@ pub def EditorState.with_doc_added (st : EditorState) (doc : Document) : EditorS
     ply_with_selections grown
         (List.append (EditorState.selections_all_of (Shared.get shared))
             (List.cons (Selections.cursor 0) List.empty))
+
+/// The state with buffer `i` REMOVED, and the two parallel lists kept in step.
+///
+/// THE PAIR IS WHY THIS IS ONE DEF. `docs` and `selections` are parallel by
+/// construction (`with_doc_added` appends to both), so a removal that touched
+/// only one would leave every later buffer paired with the WRONG caret -- a bug
+/// that reads as "my cursor jumped to the previous file's position", with nothing
+/// pointing at the buffer list. `with_docs` exists for the wholesale case and
+/// deliberately does not touch `selections`; this is the incremental one.
+///
+/// THE ACTIVE INDEX IS CLAMPED, not just decremented: closing the LAST buffer
+/// must leave the editor on the new last one, and closing a buffer BEFORE the
+/// active one must move the focus with it. `with_active` already clamps, so the
+/// arithmetic is a subtraction and the clamp is the invariant.
+///
+/// THE LAST BUFFER CANNOT BE REMOVED. An editor with no buffer has nowhere to
+/// draw, so `doc_count` 1 is `none` and the caller refuses -- the same rule
+/// `close_pane_at` states for the last pane.
+pub def EditorState.without_doc (st : EditorState) (i : I64) : Option EditorState :=
+    if I64.beq (EditorState.doc_count st) 1
+    then Option.none
+    else Option.some (ply_doc_removed st i)
+
+/// The removal itself, for a state known to hold more than one buffer.
+///
+/// STAGED RATHER THAN ONE `let` CHAIN: a chain whose last step is an `if` is the
+/// shape this checker reports as a parse error at the enclosing `def` (the
+/// mote's rule -- give each stage its own def), and the two list removals and the
+/// index rebase are three separate questions anyway.
+def ply_doc_removed (st : EditorState) (i : I64) : EditorState :=
+    let shared : Shared EditorState := Shared.of st in
+    let shrunk : EditorState := ply_docs_removed (Shared.get shared) i in
+    let repacked : EditorState := ply_sels_removed shrunk i in
+    ply_active_rebased (Shared.get shared) repacked i
+
+/// The `docs` list with entry `i` dropped.
+def ply_docs_removed (st : EditorState) (i : I64) : EditorState :=
+    ply_state_with_docs st (ply_remove_at (EditorState.docs_of st) i 0)
+
+/// The `selections` list with entry `i` dropped.
+def ply_sels_removed (st : EditorState) (i : I64) : EditorState :=
+    ply_with_selections st (ply_remove_sel_at (EditorState.selections_all_of st) i 0)
+
+/// The active index moved down when the removal was before it, and CLAMPED
+/// afterwards in both branches.
+///
+/// THE CLAMP IS NOT REDUNDANT: closing the buffer you were ON (`i == active`)
+/// leaves the index untouched arithmetically, but the list is now one shorter, so
+/// an unclamped read would name a buffer that no longer exists. `with_active` is
+/// the one place that bounds the index, so both branches go through it -- the
+/// arithmetic decides WHERE, the clamp decides THAT IT EXISTS.
+def ply_active_rebased (before : EditorState) (st : EditorState) (i : I64) : EditorState :=
+    let active : I64 := EditorState.active_of before in
+    let wanted : I64 := if i < active then active - 1 else active in
+    EditorState.with_active st wanted
+
+/// `docs` with the entry at `i` dropped (`at` is the running index).
+#[terminating]
+def ply_remove_at (docs : List Document) (i : I64) (at : I64) : List Document :=
+    match docs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if I64.beq at i
+            then rest
+            else List.cons one (ply_remove_at rest i (at + 1))
+    }
+
+/// `sels` with the entry at `i` dropped -- `ply_remove_at`'s twin, so the two
+/// parallel lists cannot be removed from by different rules.
+#[terminating]
+def ply_remove_sel_at (sels : List Selections) (i : I64) (at : I64) : List Selections :=
+    match sels {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if I64.beq at i
+            then rest
+            else List.cons one (ply_remove_sel_at rest i (at + 1))
+    }
 
 /// The state with its whole buffer list replaced -- the one swap, for a
 /// consumer that builds the list itself (a session restore).
@@ -779,6 +888,39 @@ pub def EditorState.with_pending_jump (st : EditorState) (j : LspJump) : EditorS
 pub def EditorState.without_pending_jump (st : EditorState) : EditorState :=
     { st with pending_jump := Option.none }
 
+/// The URIs the server has been told about, read once.
+pub def EditorState.announced_of (st : EditorState) : List String :=
+    match st { { announced, .. } => announced }
+
+/// The state with `uri` recorded as announced. IDEMPOTENT: announcing a URI the
+/// server already knows changes nothing, so a repeat focus costs a list walk and
+/// never a second `didOpen`.
+pub def EditorState.with_announced (st : EditorState) (uri : String) : EditorState :=
+    let shared : Shared EditorState := Shared.of st in
+    if List.contains_by String.beq uri (EditorState.announced_of (Shared.get shared))
+    then st
+    else
+        let grown : List String :=
+            List.append (EditorState.announced_of (Shared.get shared))
+                (List.cons uri List.empty) in
+        { st with announced := grown }
+
+/// The state with `uri` FORGOTTEN -- `didClose`'s half, so a buffer closed and
+/// re-opened is announced again rather than believed to be known.
+pub def EditorState.forget_announced (st : EditorState) (uri : String) : EditorState :=
+    { st with announced := ply_without_str (EditorState.announced_of st) uri }
+
+/// `xs` with every occurrence of `target` dropped.
+#[terminating]
+def ply_without_str (xs : List String) (target : String) : List String :=
+    match xs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            if String.beq one target
+            then ply_without_str rest target
+            else List.cons one (ply_without_str rest target)
+    }
+
 /// The yank registers, read once.
 pub def EditorState.registers_of (st : EditorState) : List String :=
     match st { { registers, .. } => registers }
@@ -923,7 +1065,7 @@ pub instance Copy EditorState {
         match st {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
-                search_query, search_forward, transport, lsp, pending_jump } =>
+                search_query, search_forward, transport, lsp, pending_jump, announced } =>
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
                 // complete by construction, but a field the PATTERN omits can
@@ -940,7 +1082,8 @@ pub instance Copy EditorState {
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
-                        lsp := lsp, pending_jump := pending_jump } in
+                        lsp := lsp, pending_jump := pending_jump,
+                        announced := copy_list announced } in
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -950,7 +1093,8 @@ pub instance Copy EditorState {
                         registers := copy_list registers, picker_files := copy_list picker_files,
                         picker_dir := picker_dir, search_query := search_query,
                         search_forward := search_forward, transport := transport,
-                        lsp := lsp, pending_jump := pending_jump } in
+                        lsp := lsp, pending_jump := pending_jump,
+                        announced := copy_list announced } in
                 Pair.pair one two
         }
 }

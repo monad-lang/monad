@@ -25,7 +25,7 @@
 use lib::model {Document, Document.of_text, Document.of_file,
     Document.language_for_path, Document.language_of, Document.text_of,
     Document.path_of, EditorState, EditorState.init, EditorState.with_bindings,
-    EditorState.with_status, EditorMsg, on_event}
+    EditorState.with_status, EditorState.with_announced, EditorMsg, on_event}
 use lib::commands {update}
 use lib::view {View.view}
 use lib::lsp_client {LspSession, LspSession.new}
@@ -357,10 +357,20 @@ def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String
     }
 }
 
-/// TELL THE SERVER ABOUT THE BUFFER, or it has nothing to have an opinion
+/// TELL THE SERVER ABOUT THE FIRST BUFFER, or it has nothing to have an opinion
 /// about. A handshake only establishes who is talking; `didOpen` is what makes
 /// the file exist on the server's side, and every diagnostic and answer is keyed
 /// on a document it was told about.
+///
+/// THIS IS THE ONLY EAGER ANNOUNCEMENT. Every LATER buffer -- `:e`, a picker
+/// accept, `:bn`, a `gd` that opened a file -- is announced by
+/// `commands.mo`'s lifecycle, which rides `EditorMsg.lsp_idle` and therefore
+/// reaches a buffer switch the attach path never sees. The split exists because
+/// the attach path has no frame to fold a `Cmd` in: it runs BEFORE `run_app`, so
+/// a command would be dropped. Sending this one here, and recording it in
+/// `EditorState.announced` through `EditorState.with_announced`, is what stops
+/// the lifecycle from sending it a second time (which the server would reject as
+/// a re-open of a document it already holds).
 ///
 /// A FAILURE IS A STATUS LINE AND A DISPOSE: a server that will not accept a
 /// buffer is not worth keeping attached, and leaving it half-attached would make
@@ -385,18 +395,24 @@ def lsp_open_buffers (st : EditorState) (t : Shared Child) (session : LspSession
                     let language : String := Document.language_of (Shared.get sh);
                     let text : String := Document.text_of (Shared.get sh);
                     let opened <- LspTransport.did_open t session uri language text;
-                    lsp_opened_result st t opened
+                    lsp_opened_result st t uri opened
                 }
             }
         }
     }
 }
 
-/// The `didOpen` outcome: keep the attachment, or report and dispose.
-def lsp_opened_result (st : EditorState) (t : Shared Child) (r : Result String Unit)
-    : IO EditorState := do {
+/// The `didOpen` outcome: keep the attachment and record the announcement, or
+/// report and dispose.
+///
+/// RECORDING ON SUCCESS IS WHAT MAKES THE LIFECYCLE IDEMPOTENT -- see
+/// `lsp_open_buffers`'s note. A failure records nothing, so a server that
+/// refused the buffer is asked again the first time the buffer is focused
+/// (rather than being believed to hold a document it rejected).
+def lsp_opened_result (st : EditorState) (t : Shared Child) (uri : String)
+    (r : Result String Unit) : IO EditorState := do {
     match r {
-        Result.ok _u => return st,
+        Result.ok _u => return (EditorState.with_announced st uri),
         Result.err e => do {
             let _ <- LspTransport.dispose t;
             return (EditorState.with_status st (lsp_attach_failed e))

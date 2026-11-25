@@ -641,6 +641,12 @@ pub def LspSession.did_open_params (s : LspSession) (uri : String) (language_id 
                     Pair.pair "version" (Json.make_num_int 1),
                     Pair.pair "text" (Json.make_str text)])]
 
+/// The `textDocument/didClose` params: just the URI. A close carries no content
+/// -- the server drops its copy, and that is the whole notification.
+pub def LspSession.did_close_params (s : LspSession) (uri : String) : Json :=
+    Json.make_object_pairs
+        [Pair.pair "textDocument" (Json.make_object_pairs [Pair.pair "uri" (Json.make_str uri)])]
+
 /// The `textDocument/didChange` params: the whole document again, at
 /// `version`. Full sync means the content is the text, not a range edit.
 pub def LspSession.did_change_params (s : LspSession) (uri : String) (text : String) (version : I64)

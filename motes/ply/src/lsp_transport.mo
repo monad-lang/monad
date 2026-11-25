@@ -299,6 +299,19 @@ pub def LspTransport.did_change (t : Shared Child) (uri : String)
     LspTransport.notify t "textDocument/didChange" params
 }
 
+/// Tell the server a buffer is GONE (`textDocument/didClose`).
+///
+/// THE OTHER HALF OF `did_open`, and the reason the lifecycle tracks announcements
+/// at all: a server left believing in a closed buffer keeps publishing diagnostics
+/// for a document the editor no longer has, and `workspace/symbol`-style answers
+/// keep naming it. The notification carries only the URI -- a close has no content
+/// to send.
+pub def LspTransport.did_close (t : Shared Child) (s : LspSession) (uri : String)
+    : IO (Result String Unit) := do {
+    let params : Json := LspSession.did_close_params s uri;
+    LspTransport.notify t "textDocument/didClose" params
+}
+
 /// One framed notification out: no id, so no reply is expected.
 pub def LspTransport.notify (t : Shared Child) (method : String) (params : Json)
     : IO (Result String Unit) :=
