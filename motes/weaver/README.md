@@ -92,17 +92,26 @@ main.mo            the entry: settings load, flag resolution, MCP
 
 `monad run motes/weaver/src/main.mo` starts the TUI whenever stdin is a
 tty (the same `Terminal.enter_raw_mode` degrade check `terminal.mo`
-already uses for a non-tty stdin). The input box is 3 padded rows
-with a visible reverse-block caret from the first frame (over the
-placeholder, after every submit, and wherever a click lands); a left drag
-selects input text and copies it through OSC 52, and typing or Backspace
-replaces the selection. A line starting with `!` runs as a shell command
-right away, even mid-turn and with no approval (you typed it); its output
-shows in the transcript and rides your next message to the model, capped
-at 8 KiB. Alt+Enter folds a newline into it (Enter submits
-the whole value, a multiline submission echoed on its own lines), and the
-arrow keys pull prompt history -- ArrowUp recalls from an empty input, repeats walk
-backward, ArrowDown steps forward back to the live edit. The mouse
+already uses for a non-tty stdin). The input box is 3 padded rows for a
+one-line message and grows a row per line after that (capped at 10 or a
+third of the terminal, when it scrolls with the caret again) -- the
+transcript shrinks by exactly the rows the box takes. It has a visible
+reverse-block caret from the first frame (over the placeholder, after
+every submit, and wherever a click lands); a left drag selects input text
+and copies it through OSC 52, and typing or Backspace replaces the
+selection. A line starting with `!` runs as a shell command right away,
+even mid-turn and with no approval (you typed it); its output shows in
+the transcript and rides your next message to the model, capped at
+8 KiB. **Ctrl+Enter folds a newline into the box** (Enter submits the
+whole value, a multiline submission echoed on its own lines). Alt+Enter
+and Ctrl+J do the same, so the gesture still works on a terminal that
+does not implement the kitty keyboard protocol -- Ctrl+Enter itself
+cannot be told apart from Enter there, because both are the byte `\r`.
+Weaver pushes that protocol's disambiguate flag on startup and pops it on
+exit, which also gets the flag back from a shell that set its own. The
+arrow keys pull prompt history -- ArrowUp recalls from an empty input,
+repeats walk backward, ArrowDown steps forward back to the live edit. The
+mouse
 wheel scrolls the transcript (3 rows a notch), and a draggable scrollbar occupies the panel's
 right column (thumb = position and viewport share; click the track to jump, drag the thumb to
 move); a left DRAG selects
@@ -182,8 +191,8 @@ marks) is measured and painted at its real width. Scrolling moves by
 wrapped ROW, so every row of a message taller than the panel is
 reachable. A resize clears and repaints at the new geometry instead of
 leaving old borders behind. A bracketed paste lands as literal text in
-the input box, newlines included -- Enter submits it, so a pasted
-multi-line snippet is one prompt. `--no-color` (or `NO_COLOR`) turns the
+the input box, newlines included (and the box grows to show them) --
+Enter submits it, so a pasted multi-line snippet is one prompt. `--no-color` (or `NO_COLOR`) turns the
 palette off in both UIs.
 
 The `mock` provider is shuttle's scripted wire: a JSON array of turns at

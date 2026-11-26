@@ -89,6 +89,7 @@ use lib::terminal {
     Terminal.clear_screen, Terminal.cursor_hide, Terminal.cursor_move, Terminal.cursor_show,
     Terminal.enable_mouse, Terminal.disable_mouse, Terminal.enable_focus, Terminal.disable_focus,
     Terminal.enable_bracketed_paste, Terminal.disable_bracketed_paste,
+    Terminal.enable_keyboard_enhancement, Terminal.disable_keyboard_enhancement,
     Terminal.enter_alt_screen, Terminal.enter_raw_mode, Terminal.leave_alt_screen,
     Terminal.disable_autowrap, Terminal.enable_autowrap,
     Terminal.leave_raw_mode, Terminal.reset_style, Terminal.size
@@ -184,6 +185,12 @@ pub def run_app {S : Type} {M : Type} (a : App S M) : IO Unit := do {
     Terminal.enable_mouse;
     Terminal.enable_focus;
     Terminal.enable_bracketed_paste;
+    // The kitty keyboard protocol's "disambiguate" flag: without it a
+    // terminal sends the same `\r` for Enter and Ctrl+Enter, so an app
+    // cannot bind the second (weaver's "newline, do not submit").
+    // Terminals without the protocol ignore the sequence and keep the
+    // legacy bytes, which the decoder still accepts.
+    Terminal.enable_keyboard_enhancement;
     Terminal.clear_screen;
     Terminal.cursor_move 0 0;
     run_with_size a size
@@ -690,6 +697,9 @@ def restore_terminal : IO Unit := do {
     // styled cell (plan mode's status bar is green), and the shell must
     // never inherit it.
     Terminal.reset_style;
+    // Pop the keyboard-protocol flag this app pushed (a POP, not an
+    // "off", so a shell that set its own flags gets them back).
+    Terminal.disable_keyboard_enhancement;
     Terminal.disable_bracketed_paste;
     Terminal.disable_mouse;
     Terminal.disable_focus;

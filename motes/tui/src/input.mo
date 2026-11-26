@@ -19,10 +19,14 @@
 // Wire shapes handled: single printable and control bytes, UTF-8
 // characters, CSI sequences (arrows, home/end, the `~` keypad table,
 // SGR mouse reports), SS3 sequences (F1-F4, home/end) and ESC+char
-// alt keys. Modifier parameters (`ESC [ 1;5 A`) are recognized and
-// ignored -- the unmodified key is reported. Sequences that parse but
-// name nothing this mote knows (legacy mouse encodings, kitty `u`
-// reports) are consumed and dropped, never stalled on.
+// alt keys, and the kitty keyboard protocol's `CSI code ; mods u`
+// reports (which is how a terminal tells Ctrl+Enter from Enter -- see
+// `Terminal.enable_keyboard_enhancement_code`). Modifier parameters on a
+// legacy sequence (`ESC [ 1;5 A`) are recognized and ignored -- the
+// unmodified key is reported -- while the `CSI u` form carries them into
+// `Key.ctrl`/`Key.alt`. Sequences that parse but name nothing this mote
+// knows (legacy mouse encodings, private reports, functional codepoints
+// with no `Key`) are consumed and dropped, never stalled on.
 //
 // Strings are walked BYTES-first: `Input.byte_at` gives a one-byte
 // string when the byte is ASCII and "" at a multi-byte character, so
@@ -99,6 +103,31 @@ def Input.skip_params (s : String) (i : I64) : I64 :=
             then Input.skip_params s (i + 1)
             else i
     }
+
+/// Whether `c` is a CSI parameter byte in the ECMA-48 sense: the digits,
+/// `;`, and the private markers (`<` `=` `>` `?`) and sub-field
+/// separators (`:`) the kitty keyboard protocol adds. A CSI sequence is
+/// parameter bytes then exactly one final byte from 0x40-0x7e, so
+/// stopping at the first non-parameter byte IS finding the final.
+def Input.is_param_byte (c : String) : Bool :=
+    if String.length c == 0 then false
+    else
+        match Input.digit_val c {
+            Option.some _ => true,
+            Option.none =>
+                Bool.or (c == ";") (Bool.or (c == ":")
+                    (Bool.or (c == "<") (Bool.or (c == "=") (Bool.or (c == ">") (c == "?"))))),
+        }
+
+/// `skip_params` widened to every parameter byte. `key_next` uses this
+/// one: with it a `CSI 97:65;5 u` (an alternate-key report) or a
+/// `CSI > 1 u` (a mode push) is consumed whole instead of leaking its
+/// digits into the key stream as characters.
+#[terminating]
+def Input.skip_csi_params (s : String) (i : I64) : I64 :=
+    if Input.is_param_byte (Input.byte_at s i)
+    then Input.skip_csi_params s (i + 1)
+    else i
 
 // ==================== key tables ====================
 
@@ -413,15 +442,19 @@ def Input.ss3_walk (s : String) (k : I64) (esc_start : I64) (acc : List Event) :
 /// dropped, never stalled on) and the offset past its final byte
 /// (`none` = the buffer ends mid-sequence).
 def Input.csi_next (s : String) (j : I64) : Pair (Option Event) (Option I64) :=
-    if Input.byte_at s j == "<"
+    // `<` introduces an SGR mouse report ONLY when a button code follows
+    // it. `CSI < u` -- the kitty keyboard protocol's POP -- shares the
+    // marker, and so would `CSI < 1 u`, so a non-digit decides per
+    // sequence rather than by marker alone.
+    if Bool.and (Input.byte_at s j == "<") (Input.is_digit_at s (j + 1))
     then Input.mouse_next s (j + 1)
     else Input.key_next s j
 
 /// A key CSI sequence (no `<`): skip the parameter bytes, then the
-/// final byte names the key. The leading digits feed the `~` table;
-/// every other final ignores them, which is what drops modifiers.
+/// final byte names the key. The leading digits feed the `~` and `u`
+/// tables; every other final ignores them, which is what drops modifiers.
 def Input.key_next (s : String) (j : I64) : Pair (Option Event) (Option I64) :=
-    let fin := Input.skip_params s j in
+    let fin := Input.skip_csi_params s j in
     if Bool.not (fin < String.length s)
     then Pair.pair Option.none Option.none
     else
@@ -438,11 +471,151 @@ def Input.key_next (s : String) (j : I64) : Pair (Option Event) (Option I64) :=
                 else if c == "F" then Option.some (Event.key Key.end)
                 else if c == "Z" then Option.some (Event.key Key.tab)
                 else if c == "~" then Input.tilde_event s j
+                else if c == "u" then Input.csi_u_event s j fin
                 // Focus reports (`?1004`): bare `ESC [ I` / `ESC [ O`.
                 else if Bool.and (c == "I") (fin == j) then Option.some Event.focus_in
                 else if Bool.and (c == "O") (fin == j) then Option.some Event.focus_out
                 else Option.none in
             Pair.pair ev (Option.some (fin + 1))
+
+// ==================== CSI u (the kitty keyboard protocol) ====================
+//
+// A `CSI code u` / `CSI code ; mods u` report, sent once
+// `Terminal.enable_keyboard_enhancement_code` has been pushed. This is
+// what makes Ctrl+Enter (`CSI 13;5 u`) distinguishable from Enter
+// (`CSI 13 u`): on the legacy wire both are the single byte `\r`.
+//
+// The code is a Unicode CODE POINT (a letter key reports its own
+// character, so there is no table of letters to keep), and the parameter
+// list may hold three fields (`code:alternates ; mods:event ; text`).
+// Only the first number of each field matters here: the alternates are
+// other keys the SAME physical key can spell (the one pressed is the
+// first, so they are dropped), the event type separates press from
+// repeat -- both are presses to an app -- from release (which the app
+// never asks for), and the text field only repeats the code point.
+
+/// The modifier parameter's bits, as the protocol numbers them. The WIRE
+/// value is these bits plus one, because a missing parameter has to mean
+/// "none" and zero would otherwise be unspellable: parameter `1` is no
+/// modifier, `2` shift, `3` alt, `5` ctrl, `7` ctrl+alt, `9` super.
+/// Higher bits (hyper, meta, caps/num lock) are parsed and ignored.
+pub def Input.mod_shift : I64 := 1
+pub def Input.mod_alt : I64 := 2
+pub def Input.mod_ctrl : I64 := 4
+
+/// Whether bit `bit` is set in `mods`, without a `%` operator (the
+/// language has none) and without a shift: divide out the bit's own
+/// weight and look at the parity.
+def Input.mod_has (mods : I64) (bit : I64) : Bool :=
+    Bool.not (I64.rem (I64.div mods bit) 2 == 0)
+
+/// Whether a digit sits at `i`.
+def Input.is_digit_at (s : String) (i : I64) : Bool :=
+    match Input.digit_val (Input.byte_at s i) {
+        Option.some _ => true,
+        Option.none => false,
+    }
+
+/// Step past a field's `:subfield` (the alternates, event type or text,
+/// none of which a consumer reads), stopping at the field separator.
+#[terminating]
+def Input.skip_subfield (s : String) (i : I64) (end : I64) : I64 :=
+    if Bool.not (i < end) then end
+    else if Input.byte_at s i == ";" then i
+    else Input.skip_subfield s (i + 1) end
+
+/// Parse `n ; m` (or just `n`) from `j` up to `end`: the first two
+/// numbers, each `none` when absent. A field's digits stop at the first
+/// `:` (a sub-field the caller does not read), so `97:65;5` yields
+/// `(97, 5)` and `13;5:2;13` yields `(13, 5)`.
+def Input.u_fields (s : String) (j : I64) (end : I64) : Pair (Option I64) (Option I64) :=
+    match Input.parse_digits s j {
+        Pair.pair first after0 =>
+            let after : I64 := if Bool.and (after0 < end) (Input.byte_at s after0 == ":")
+                then Input.skip_subfield s (after0 + 1) end
+                else after0 in
+            if Bool.not (after < end)
+            then Pair.pair first Option.none
+            else if Bool.not (Input.byte_at s after == ";")
+            then Pair.pair first Option.none
+            else match Input.parse_digits s (after + 1) {
+                Pair.pair second _ => Pair.pair first second,
+            },
+    }
+
+/// A byte, saturating (every caller keeps its argument below 256).
+def Input.byte_of (n : I64) : U8 :=
+    if n < 0 then 0u8
+    else if Bool.not (n < 256) then 255u8
+    else U32.to_u8 (I64.to_u32 n)
+
+/// The code point as a one-character string: UTF-8 by hand, because the
+/// language has no code-point-to-string constructor and `String.from_list`
+/// already takes bytes. Only the widths a keyboard can report are
+/// encoded (up to three bytes); a surrogate or a higher plane is `none` --
+/// a key this decoder cannot name.
+pub def Input.utf8_of_code (cp : I64) : Option String :=
+    if cp < 1 then Option.none
+    else if cp < 128 then Option.some (String.from_list [Input.byte_of cp])
+    else if cp < 2048
+    then Option.some (String.from_list [
+        Input.byte_of (192 + I64.div cp 64),
+        Input.byte_of (128 + I64.rem cp 64)])
+    else if Bool.or (Bool.not (cp < 65536)) (Bool.and (Bool.not (cp < 55296)) (cp < 57344))
+    then Option.none
+    else
+        Option.some (String.from_list [
+            Input.byte_of (224 + I64.div cp 4096),
+            Input.byte_of (128 + I64.div (I64.rem cp 4096) 64),
+            Input.byte_of (128 + I64.rem cp 64)])
+
+/// The key shape a modifier set gives a CHARACTER: Ctrl wins over Alt
+/// (no `Key` spells both, and Ctrl is the one an app binds), and with
+/// neither the character is the key. Shift is never a shape of its own --
+/// the terminal has already folded it into the code point, so a shifted
+/// `a` arrives as `A`.
+def Input.keyed_by (ctrl : Bool) (alt : Bool) (c : String) : Key :=
+    if ctrl then Key.ctrl c
+    else if alt then Key.alt c
+    else Key.char c
+
+/// Enter's three spellings: CR (13, the Return key), LF (10, what some
+/// terminals report for the same key) and 57414 (the keypad's Enter,
+/// which the protocol classes as a "functional" key). All three mean
+/// "submit" to every consumer, so all three are `Key.enter`.
+pub def Input.is_enter_code (code : I64) : Bool :=
+    Bool.or (code == 13) (Bool.or (code == 10) (code == 57414))
+
+/// `CSI code ; mods u` -> the key. The non-character keys come first and
+/// ignore the shift bit (a shifted Enter is still Enter); everything else
+/// goes through `keyed_by`, so a printable code point with no modifier is
+/// an ordinary `Key.char`.
+pub def Input.csi_u_event (s : String) (j : I64) (end : I64) : Option Event :=
+    match Input.u_fields s j end {
+        Pair.pair code_o mods_o =>
+        match code_o {
+            Option.none => Option.none,
+            Option.some code =>
+                let mods : I64 := match mods_o {
+                    Option.none => 0,
+                    Option.some m => if m < 1 then 0 else m - 1,
+                } in
+                let ctrl : Bool := Input.mod_has mods Input.mod_ctrl in
+                let alt : Bool := Input.mod_has mods Input.mod_alt in
+                if Input.is_enter_code code
+                then Option.some (Event.key (if Bool.or ctrl alt then Input.keyed_by ctrl alt "\r" else Key.enter))
+                else if code == 9
+                then Option.some (Event.key Key.tab)
+                else if code == 27
+                then Option.some (Event.key (if Bool.or ctrl alt then Input.keyed_by ctrl alt "\u{1b}" else Key.escape))
+                else if Bool.or (code == 127) (code == 8)
+                then Option.some (Event.key Key.backspace)
+                else match Input.utf8_of_code code {
+                    Option.none => Option.none,
+                    Option.some c => Option.some (Event.key (Input.keyed_by ctrl alt c)),
+                },
+        },
+    }
 
 def Input.tilde_event (s : String) (j : I64) : Option Event :=
     match Input.parse_digits s j {

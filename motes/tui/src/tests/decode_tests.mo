@@ -138,14 +138,109 @@ def test_modifier_params_ignored : Bool :=
     events_be (decoded_events "\u{1b}[1;5A") [Event.key Key.up]
     && events_be (decoded_events "\u{1b}[5;5~") [Event.key Key.page_up]
 
+/// Was the "kitty `u` reports are dropped" pin. They are DECODED now
+/// (see the CSI u section), so a `u` sequence is no longer unknown --
+/// `CSI 98;5u` is Ctrl+B, the same event `\u{2}` gives. A final no
+/// handler names is still consumed and dropped, never stalled on.
 #[test]
 def test_unknown_sequence_dropped : Bool :=
-    events_be (decoded_events "\u{1b}[99;98u") []
-    && decoded_leftover "\u{1b}[99;98u" == ""
+    events_be (decoded_events "\u{1b}[98;5u") [Event.key (Key.ctrl "b")]
+    && events_be (decoded_events "\u{1b}[1;2X") []
+    && decoded_leftover "\u{1b}[1;2X" == ""
 
 #[test]
 def test_alt_char : Bool :=
     events_be (decoded_events "\u{1b}a") [Event.key (Key.alt "a")]
+
+// ==================== CSI u (the kitty keyboard protocol) ====================
+//
+// `CSI code ; mods u` is what makes Ctrl+Enter (`13;5`) distinguishable
+// from Enter (`13`) at all: on the legacy wire both are the byte `\r`.
+// The weaver input's Ctrl+Enter-to-newline binding depends on these.
+
+#[test]
+def test_csi_u_enter_and_ctrl_enter_differ : Bool :=
+    events_be (decoded_events "\u{1b}[13u") [Event.key Key.enter]
+    && events_be (decoded_events "\u{1b}[13;5u") [Event.key (Key.ctrl "\r")]
+
+#[test]
+def test_csi_u_enter_spellings : Bool :=
+    // LF and the keypad's Enter are the same key to every consumer.
+    events_be (decoded_events "\u{1b}[10u") [Event.key Key.enter]
+    && events_be (decoded_events "\u{1b}[57414u") [Event.key Key.enter]
+    && events_be (decoded_events "\u{1b}[57414;5u") [Event.key (Key.ctrl "\r")]
+
+#[test]
+def test_csi_u_letters_and_modifiers : Bool :=
+    events_be (decoded_events "\u{1b}[97u") [Event.key (Key.char "a")]
+    && events_be (decoded_events "\u{1b}[65u") [Event.key (Key.char "A")]
+    && events_be (decoded_events "\u{1b}[97;5u") [Event.key (Key.ctrl "a")]
+    && events_be (decoded_events "\u{1b}[97;3u") [Event.key (Key.alt "a")]
+
+/// Ctrl+Alt is parameter 7 (ctrl bit 4 | alt bit 2, plus the wire's
+/// one). Ctrl wins the `Key` shape: none spells both, and Ctrl is what an
+/// app binds.
+#[test]
+def test_csi_u_ctrl_alt_reports_ctrl : Bool :=
+    events_be (decoded_events "\u{1b}[97;7u") [Event.key (Key.ctrl "a")]
+
+/// Super (bit 8, parameter 9) has no `Key` shape; the key itself still
+/// arrives rather than being dropped.
+#[test]
+def test_csi_u_super_is_ignored : Bool :=
+    events_be (decoded_events "\u{1b}[97;9u") [Event.key (Key.char "a")]
+
+/// Shift is already in the code point, so the bit is redundant on a
+/// character -- but it must not swallow the key either.
+#[test]
+def test_csi_u_shift_alone_keeps_the_character : Bool :=
+    events_be (decoded_events "\u{1b}[97;2u") [Event.key (Key.char "a")]
+    && events_be (decoded_events "\u{1b}[65;2u") [Event.key (Key.char "A")]
+
+#[test]
+def test_csi_u_named_keys : Bool :=
+    events_be (decoded_events "\u{1b}[9u") [Event.key Key.tab]
+    && events_be (decoded_events "\u{1b}[27u") [Event.key Key.escape]
+    && events_be (decoded_events "\u{1b}[127u") [Event.key Key.backspace]
+
+/// A multi-byte code point: `æ` is U+00E6, two UTF-8 bytes.
+#[test]
+def test_csi_u_multibyte_code_point : Bool :=
+    events_be (decoded_events "\u{1b}[230u") [Event.key (Key.char "\u{e6}")]
+    && events_be (decoded_events "\u{1b}[229;5u") [Event.key (Key.ctrl "\u{e5}")]
+
+/// The protocol's later fields (`code:alternates;mods:event;text`) must
+/// not leak into the key stream, and a release (event type 3) is still
+/// the key -- the app never asks for releases, so it must not drop one.
+#[test]
+def test_csi_u_extra_fields_are_read_past : Bool :=
+    events_be (decoded_events "\u{1b}[97:65;5u") [Event.key (Key.ctrl "a")]
+    && events_be (decoded_events "\u{1b}[97;1:3u") [Event.key (Key.char "a")]
+    && events_be (decoded_events "\u{1b}[13;5:2;13u") [Event.key (Key.ctrl "\r")]
+    && events_be (decoded_events "\u{1b}[97:65;5:1u") [Event.key (Key.ctrl "a")]
+
+/// The mode push/pop this app sends (`CSI > 1 u` / `CSI < u`) must be
+/// consumed, not decoded as keys -- otherwise enabling the protocol would
+/// type `>1` into the input box on every start.
+#[test]
+def test_keyboard_protocol_push_and_pop_are_consumed : Bool :=
+    events_be (decoded_events "\u{1b}[>1u") []
+    && events_be (decoded_events "\u{1b}[<u") []
+    && decoded_leftover "\u{1b}[>1u" == ""
+    && decoded_leftover "\u{1b}[<u" == ""
+
+/// A bare `ESC [ u` (no code) names nothing; it is consumed, not stalled
+/// on, so the reader cannot loop on it.
+#[test]
+def test_csi_u_with_no_code_is_dropped : Bool :=
+    events_be (decoded_events "\u{1b}[u") []
+    && decoded_leftover "\u{1b}[u" == ""
+
+/// An incomplete `CSI u` is still a leftover: the code may be arriving in
+/// the next chunk.
+#[test]
+def test_incomplete_csi_u_is_a_leftover : Bool :=
+    decoded_leftover "\u{1b}[13;" == "\u{1b}[13;"
 
 #[test]
 def test_esc_esc_emits_one_escape : Bool :=

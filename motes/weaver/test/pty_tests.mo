@@ -46,6 +46,7 @@ use weaver::pty::resume {
     run_resume_folds_the_history
     , run_name_shows_in_the_frame}
 use weaver::pty::round2 {run_round2_scroll_multiline_history}
+use weaver::pty::ctrl_enter {run_ctrl_enter_newline}
 use weaver::pty::selection {run_selection_drag_and_osc52}
 use weaver::pty::side {run_side_commands_beside_a_turn}
 use weaver::pty::sessions {
@@ -155,6 +156,12 @@ def test_resume_folds_the_history : IO Bool := run_resume_folds_the_history
 
 #[test]
 def test_round2_scroll_multiline_history : IO Bool := run_round2_scroll_multiline_history
+
+/// Ctrl+Enter inserts a newline (the kitty keyboard protocol, pushed by
+/// `run_app`), Enter still submits the whole value, and the protocol is
+/// popped on exit.
+#[test]
+def test_ctrl_enter_newline : IO Bool := run_ctrl_enter_newline
 
 #[test]
 def test_selection_drag_and_osc52 : IO Bool := run_selection_drag_and_osc52

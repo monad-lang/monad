@@ -29,7 +29,7 @@ use weaver::store {TLine, Transcript, TranscriptPage, Transcript.empty}
 use tui::types {Event, LayoutSize}
 use tui::widget {Widget, SizedWidget, BorderStyle, border_with, border_titled, label, sized, with_style, padding}
 use weaver::ui::banner {BannerModel, BannerMsg, BannerView, Banner.shown, Banner.rows, Banner.height, Banner.view}
-use weaver::ui::prompt {PromptModel, PromptBox, Prompt.empty, Prompt.view}
+use weaver::ui::prompt {PromptModel, PromptBox, Prompt.empty, Prompt.view, Prompt.wanted_rows, Prompt.min_rows}
 use tui::widgets::picker {PickerModel, Picker.list_height, Picker.view}
 use weaver::ui::live {LiveModel, LiveMsg, LiveView, Live.idle, Live.rows, Live.height, Live.spinner_glyph}
 use weaver::ui::rows {DisplayRow, Rows.widget}
@@ -275,7 +275,7 @@ pub def Model.view (m : TuiModel) : Widget :=
     } in
     let transcript : SizedWidget := sized (LayoutSize.fill 1) frame in
     let status : SizedWidget := sized (LayoutSize.fixed 1) (with_style (theme_status_style_with colors mode) (label (status_line m))) in
-    let input : SizedWidget := sized (LayoutSize.fixed 3) (Prompt.view m.state.colors m.prompt) in
+    let input : SizedWidget := sized (LayoutSize.fixed (Model.input_rows m)) (Prompt.view m.state.colors m.prompt) in
     let head : List SizedWidget := if m.banner.shown then [sized (LayoutSize.fixed Banner.rows) (Banner.view (Model.banner_view m) m.banner)] else List.empty in
     let todo_rows : List String := Model.todo_rows m in
     let todos : List SizedWidget := if List.is_empty todo_rows then List.empty
@@ -412,14 +412,23 @@ pub def Model.panel_top_of (m : TuiModel) : I64 :=
 pub def Model.panel_left : I64 := 2
 
 // ── input-box geometry and mouse selection ──────────────────────────────
-// The input is `sized (fixed 3) (padding 1 0 1 0 …)`: content starts at
-// column 1 and row rows-3, three rows tall (single-line text on the first,
-// multiline down to the third). Banner-independent.
+// The input is `sized (fixed h) (padding 1 0 1 0 …)` for the `h` its value
+// asks for (see `Model.input_rows`): content starts at column 1 and row
+// rows-h, `h` rows tall, `h - 1` of them below the status line.
+// Banner-independent.
+
+/// The rows the input box occupies: three for a one-line message, one more
+/// per newline, capped (Prompt.max_rows) and never more than a third of the
+/// terminal -- a box that outgrew the transcript would be the whole UI.
+pub def Model.input_rows (m : TuiModel) : I64 :=
+    let third : I64 := if m.rows < 9 then 3 else m.rows / 3 in
+    Prompt.wanted_rows m.prompt third
 
 pub def Model.prompt_box (m : TuiModel) : PromptBox :=
-    let top : I64 := if m.rows - 3 < 0 then 0 else m.rows - 3 in
+    let h : I64 := Model.input_rows m in
+    let top : I64 := if m.rows - h < 0 then 0 else m.rows - h in
     let width : I64 := if m.cols - 2 < 1 then 1 else m.cols - 2 in
-    let b : PromptBox := { top := top, left := 1, width := width, height := 3 } in
+    let b : PromptBox := { top := top, left := 1, width := width, height := h } in
     b
 
 /// The panel's content width: the terminal minus the rounded border (2)
@@ -458,10 +467,10 @@ def transcript_column (m : TuiModel) : Widget :=
         Widget.column (List.append body (List.map Rows.widget (Live.rows (Model.live_view m) m.live)))
     else Widget.column body
 
-/// `rows` minus the 3-row input box and the status row, minus the
-/// transcript border's own top/bottom lines.
+/// `rows` minus the input box, the status row and the transcript border's
+/// own top/bottom lines: `rows - (input_rows + 3)`.
 pub def panel_height (m : TuiModel) : I64 :=
-    let h := m.rows - 6 - Banner.height m.banner - List.length (Model.todo_rows m) in
+    let h := m.rows - Model.input_rows m - 3 - Banner.height m.banner - List.length (Model.todo_rows m) in
     if h < 0 then 0 else h
 
 /// The transcript body's height: while a turn is pending, one panel row is

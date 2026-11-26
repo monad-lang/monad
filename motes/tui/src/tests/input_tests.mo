@@ -75,6 +75,41 @@ def test_input_lines_trailing_newline_makes_a_last_empty_line : Bool :=
 #[test]
 def test_alt_enter_inserts_a_newline : Bool :=
     state_is "a\n" 2 "" (handle_input_multiline_key (Key.alt "\r") (input_state "a" ""))
+    && state_is "a\n" 2 "" (handle_input_multiline_key (Key.alt "\n") (input_state "a" ""))
+
+/// Ctrl+Enter, the binding this exists for. It reaches the state machine
+/// as `Key.ctrl "\r"` only from a terminal with the kitty keyboard
+/// protocol on (`decode_tests.mo`'s CSI u section pins that wire half);
+/// an editor that has to work without it keeps Alt+Enter.
+#[test]
+def test_ctrl_enter_inserts_a_newline : Bool :=
+    state_is "a\n" 2 "" (handle_input_multiline_key (Key.ctrl "\r") (input_state "a" ""))
+
+/// Ctrl+J is the newline's own control character, and is what several
+/// terminals' "insert a newline" sends.
+#[test]
+def test_ctrl_j_inserts_a_newline : Bool :=
+    state_is "a\n" 2 "" (handle_input_multiline_key (Key.ctrl "j") (input_state "a" ""))
+    && state_is "a\n" 2 "" (handle_input_multiline_key (Key.ctrl "\n") (input_state "a" ""))
+
+/// Ctrl+M is deliberately NOT a newline: on the legacy wire it is the
+/// same byte as Enter, so accepting it would leave no submit key.
+#[test]
+def test_ctrl_m_is_not_a_newline : Bool :=
+    state_is "a" 1 "" (handle_input_multiline_key (Key.ctrl "m") (input_state "a" ""))
+
+/// A newline lands at the cursor, not at the end.
+#[test]
+def test_newline_inserts_at_the_cursor : Bool :=
+    state_is "a\nb" 2 "" (handle_input_multiline_key (Key.ctrl "\r") (at_cursor "ab" 1 ""))
+
+/// Ctrl+Enter with a selection replaces it, like any other insertion.
+#[test]
+def test_newline_replaces_a_selection : Bool :=
+    let st : InputState := input_state "abc" "" in
+    let pressed : InputState := InputState.press st 10 1 0 0 in
+    let dragged : InputState := InputState.drag pressed 10 1 0 2 in
+    state_is "\n" 1 "" (handle_input_multiline_key (Key.ctrl "\r") dragged)
 
 // "a\nb", cursor at the end (byte 3, line 2): up keeps the column (1)
 // and lands on line 2's end byte (line one is a single char).

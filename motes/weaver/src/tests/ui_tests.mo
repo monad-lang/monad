@@ -28,7 +28,9 @@ use weaver::model {
     Model.display_rows, Model.content_width,
     Model.body_height, Model.live_view, status_line, Model.refresh_rows,
     Model.view, Model.panel_top_of, Model.panel_left,
+    Model.input_rows, Model.prompt_box,
 }
+use weaver::ui::prompt {PromptModel, PromptBox, Prompt.set_text, Prompt.max_rows}
 use tui::render {render}
 use tui::core {empty_screen, mk_rect, screen_get_cell, style_default}
 use tui::types {Screen}
@@ -100,6 +102,54 @@ def last_text_of (rows : List DisplayRow) : String :=
 #[test]
 def test_panel_height_is_rows_minus_six : Bool :=
     panel_height model_of == 18
+
+// ── the input box grows with its content ────────────────────────────────
+//
+// `rows - (input_rows + 3)`: the box, the status row and the frame's two
+// rows. A one-line message keeps the historical 3 rows, so every geometry
+// pin above still holds.
+
+def with_lines (m : TuiModel) (n : I64) : TuiModel :=
+    // n lines = n-1 newlines, which is what `wanted_rows` counts.
+    let text : String := String.repeat "x\n" (if n < 2 then 0 else n - 1) ++ "x" in
+    { m with prompt := Prompt.set_text m.prompt text }
+
+#[test]
+def test_input_box_is_three_rows_when_empty : Bool :=
+    Model.input_rows model_of == 3 && panel_height model_of == 18
+
+#[test]
+def test_input_box_keeps_three_rows_for_two_lines : Bool :=
+    Model.input_rows (with_lines model_of 2) == 3
+
+#[test]
+def test_input_box_grows_a_row_per_line : Bool :=
+    Model.input_rows (with_lines model_of 4) == 4
+        && Model.input_rows (with_lines model_of 6) == 6
+
+/// Growing the box shrinks the transcript by exactly the rows taken.
+#[test]
+def test_panel_shrinks_as_the_box_grows : Bool :=
+    panel_height (with_lines model_of 6) == 15
+
+/// The cap: Prompt.max_rows, even for a very long paste. A 60-row
+/// terminal is tall enough for that cap to be the binding one.
+#[test]
+def test_input_box_is_capped : Bool :=
+    let m : TuiModel := init_tui_model Option.none state_of 60 80 in
+    Model.input_rows (with_lines { m with banner := Banner.hidden } 40) == Prompt.max_rows
+
+/// ...and a third of the terminal binds first on a short one, so the box
+/// can never own the screen.
+#[test]
+def test_input_box_is_capped_by_a_third_of_the_terminal : Bool :=
+    Model.input_rows (with_lines model_of 40) == 8
+
+/// The prompt box's mouse geometry follows: same bottom edge, taller box.
+#[test]
+def test_prompt_box_grows_upward : Bool :=
+    let b : PromptBox := Model.prompt_box (with_lines model_of 6) in
+    b.height == 6 && b.top == 18
 
 /// The launch banner spends four panel rows while it shows.
 #[test]

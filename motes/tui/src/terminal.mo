@@ -149,6 +149,30 @@ pub def Terminal.disable_mouse_code : String := "\u{1b}[?1002l\u{1b}[?1006l"
 pub def Terminal.enable_focus_code : String := "\u{1b}[?1004h"
 pub def Terminal.disable_focus_code : String := "\u{1b}[?1004l"
 
+/// The kitty keyboard protocol's flag 1 (`CSI > 1 u`, "disambiguate
+/// escape codes"): every key is then reported as `CSI code ; mods u`,
+/// including the ones a terminal normally collapses onto a single byte.
+/// Without it Enter and Ctrl+Enter are the SAME byte (`\r`), so no app
+/// can bind the second; with it they arrive as `CSI 13 u` and
+/// `CSI 13;5 u` (`Input.key_next` decodes both).
+///
+/// Only flag 1 is pushed. The other flags change how key RELEASE and
+/// text events are reported and neither is wanted here, so a later
+/// feature never needs a second sequence.
+///
+/// `CSI < u` POPS the stack rather than turning the protocol off: a
+/// terminal that had its own flags set (from a shell profile, or a
+/// nesting editor) gets them back. The pair must stay together for that
+/// reason -- popping what this app never pushed would clear somebody
+/// else's mode.
+///
+/// Terminals without the protocol ignore both sequences, per the spec,
+/// and keep sending plain bytes; the decoder accepts those unchanged, so
+/// nothing regresses where it is unavailable (xterm without
+/// `modifyOtherKeys`, old VTE, tmux without `extended-keys`).
+pub def Terminal.enable_keyboard_enhancement_code : String := "\u{1b}[>1u"
+pub def Terminal.disable_keyboard_enhancement_code : String := "\u{1b}[<u"
+
 // ==================== IO wrappers ====================
 
 pub def Terminal.cursor_move (row : I64) (col : I64) : IO Unit :=
@@ -195,6 +219,12 @@ pub def Terminal.enable_focus : IO Unit :=
 
 pub def Terminal.disable_focus : IO Unit :=
     IO.write_stdout Terminal.disable_focus_code
+
+pub def Terminal.enable_keyboard_enhancement : IO Unit :=
+    IO.write_stdout Terminal.enable_keyboard_enhancement_code
+
+pub def Terminal.disable_keyboard_enhancement : IO Unit :=
+    IO.write_stdout Terminal.disable_keyboard_enhancement_code
 
 pub def Terminal.enable_bracketed_paste : IO Unit :=
     IO.write_stdout Terminal.enable_bracketed_paste_code
@@ -252,6 +282,11 @@ def test_mouse_mode_codes : Bool :=
 def test_focus_report_codes : Bool :=
     Terminal.enable_focus_code == "\u{1b}[?1004h"
     && Terminal.disable_focus_code == "\u{1b}[?1004l"
+
+#[test]
+def test_keyboard_enhancement_codes : Bool :=
+    Terminal.enable_keyboard_enhancement_code == "\u{1b}[>1u"
+    && Terminal.disable_keyboard_enhancement_code == "\u{1b}[<u"
 
 #[test]
 def test_unpack_size_roundtrip : Bool :=

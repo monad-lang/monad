@@ -242,23 +242,42 @@ pub def input_line_move (delta : I64) (st : InputState) : InputState :=
             },
     }
 
-/// The multiline key handler: `Alt+Enter` (`Key.alt "\n"` -- ICRNL
-/// stays on in cbreak, so a terminal's Enter arrives as `\n`; a line
-/// that does not convert gives `Key.alt "\r"`, accepted too; Ctrl+J IS
-/// `\r`/`\n` on this wire, i.e. plain Enter) inserts a newline; `up`/`down` cross lines. Everything else
-/// falls to the single-line handler, so a one-line value still has the
-/// plain up/down no-op it always had (Weaver routes history through
-/// its own `update_key` only when the input is empty, before this).
+/// The keys that insert a line break instead of submitting:
+///
+///   * `Ctrl+Enter` -- the binding this exists for. Only a terminal with
+///     the kitty keyboard protocol on (`Terminal.enable_keyboard_
+///     enhancement_code`, which `run_app` pushes) can report it: it
+///     arrives as `Input.csi_u_event`'s `Key.ctrl "\r"`. Everywhere else
+///     Ctrl+Enter is the byte `\r` and submits, which is the old
+///     behavior rather than a regression.
+///   * `Ctrl+J` -- the control byte `\n` on the legacy wire, and the
+///     newline's own control character. Some terminals' "insert a
+///     newline" IS Ctrl+J, so accepting it costs nothing.
+///   * `Alt+Enter` -- the binding from before the protocol: ICRNL stays
+///     on in cbreak, so a terminal's Enter arrives as `\n` (a line that
+///     does not convert gives `\r`; both spellings are accepted).
+///
+/// `Ctrl+M` is deliberately NOT one: it is the same byte as Enter on the
+/// legacy wire, so accepting it would make Enter insert a newline and
+/// leave the app with no submit key.
+def is_newline_key (k : Key) : Bool :=
+    match k {
+        Key.alt c => Bool.or (c == "\r") (c == "\n"),
+        Key.ctrl c => Bool.or (c == "\r") (Bool.or (c == "\n") (c == "j")),
+        _ => false,
+    }
+
+/// The multiline key handler: a newline key (`is_newline_key`) inserts
+/// `\n`; `up`/`down` cross lines. Everything else falls to the
+/// single-line handler, so a one-line value still has the plain
+/// up/down no-op it always had (Weaver routes history through its own
+/// `update_key` only when the input is empty, before this).
 #[partial]
 pub def handle_input_multiline_key (k : Key) (st : InputState) : InputState :=
     match k {
-        Key.alt c =>
-            if Bool.or (c == "\r") (c == "\n")
-            then input_insert "\n" st
-            else handle_input_key k st,
         Key.up => input_line_move (0 - 1) st,
         Key.down => input_line_move 1 st,
-        _ => handle_input_key k st,
+        _ => if is_newline_key k then input_insert "\n" st else handle_input_key k st,
     }
 
 // ==================== mouse selection ====================

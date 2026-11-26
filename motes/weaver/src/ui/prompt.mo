@@ -8,7 +8,7 @@ use std::list {List.any}
 use tui::widget {Widget, text_input, padding, with_style}
 use weaver::theme {theme_shell_style_with}
 use tui::widgets::input {
-    InputState, input_state, insert_text, handle_input_multiline_key,
+    InputState, input_state, insert_text, handle_input_multiline_key, input_lines,
     InputState.press, InputState.drag, InputState.finish_selection, InputState.clear_selection,
 }
 
@@ -38,6 +38,24 @@ pub type PromptMsg {
 }
 
 pub def Prompt.placeholder : String := "type a message, or /help"
+
+/// The box's height in rows: at least `min_rows` (a one-line message is
+/// drawn in the same three rows it always was), one row per line above
+/// that, and never more than `max_rows` -- past that the box scrolls with
+/// the caret, which is what it did before it could grow.
+pub def Prompt.min_rows : I64 := 3
+pub def Prompt.max_rows : I64 := 10
+
+/// The rows the value needs: its line count (a trailing newline leaves an
+/// empty last line, so a value ending in one asks for a row the caret
+/// rests on), floored at `min_rows` and bounded by `max_rows` and by the
+/// `room` the caller has.
+pub def Prompt.wanted_rows (p : PromptModel) (room : I64) : I64 :=
+    let n : I64 := List.length (input_lines p.input.value 0) in
+    let wanted : I64 := if n < Prompt.min_rows then Prompt.min_rows else n in
+    let cap0 : I64 := if room < Prompt.max_rows then room else Prompt.max_rows in
+    let cap : I64 := if cap0 < Prompt.min_rows then Prompt.min_rows else cap0 in
+    if wanted < cap then wanted else cap
 
 /// History is capped: an unbounded list was a per-process growth.
 pub def Prompt.hist_cap : I64 := 200
