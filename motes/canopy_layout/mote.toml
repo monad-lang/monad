@@ -1,0 +1,42 @@
+# Canopy layout: a pure measure/arrange solver for box trees.
+#
+# `plans/library-ideas/canopy.md` Phase 1. The solver knows nothing about
+# elements, messages, themes or any platform: it takes a small `LayoutSpec`
+# ADT (a leaf with an intrinsic size, a flex container with children, an
+# overlay) and returns a tree of ABSOLUTE rects. Canopy lowers its `Element`
+# tree into that ADT, and so does Monax's renderer, which is why the solver is
+# its own mote.
+#
+# NO DEPENDENCIES BEYOND THE PRELUDE. `init` is pure and portable (it must run
+# on wasm), and this mote has to do the same, so the geometry is plain `F64`
+# arithmetic over `init`'s `Option`/`List`/`Pair`. Nothing here is a
+# compiler input: unlike `trunk` it is not reachable from `docgen`/`acorn`,
+# so it is NOT in `nix/monad.nix`'s `compilerSrc` or
+# `scripts/build-self-hosted.sh`'s scan. If a later phase makes the compiler
+# depend on it, that listing becomes mandatory in the same change.
+[mote]
+name = "canopy_layout"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-27, the day the mote
+# was created). A layout solver reads its child list repeatedly BY NATURE: one
+# `measure` pass sizes every child, a second splits them into lines, a third
+# places them. Under `error` each of those needs the list re-shared, and
+# `Shared.get` produces a borrowed VIEW that may not be passed on (`... is a
+# borrowed view from Shared.get; it cannot be stored, returned, or passed to an
+# owning parameter`), so the shape does not exist without a deep restructure
+# into one owning walk. `trunk`, `oak`, `oak_wasm` and `oak_ui` carry the same
+# table for the same kind of reason; the default (no table) is `mode = "error"`.
+#
+# Delete this when the solver is restructured to consume each list once -- the
+# same migration the other motes are waiting on. See
+# plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
