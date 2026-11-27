@@ -72,10 +72,10 @@ def item_largest_cross (axis : Axis) (items : List Item) : F64 :=
     }
 
 #[terminating]
-def item_lengths (items : List Item) : List Length :=
+def item_lengths (axis : Axis) (items : List Item) : List Length :=
     match items {
         List.empty => List.empty,
-        List.cons i rest => List.cons (spec_length i.spec) (item_lengths rest),
+        List.cons i rest => List.cons (spec_length axis i.spec) (item_lengths axis rest),
     }
 
 /// `a <= b`. `I64` spells the strict comparisons only (`I64.lt`/`I64.gt`), so
@@ -111,7 +111,62 @@ pub def measure (spec : LayoutSpec) (limits : Limits) : Size :=
                 height := F64.clamp limits.min.height limits.max.height intrinsic.height },
         LayoutSpec.flex style children => measure_flex style children limits,
         LayoutSpec.overlay children => measure_overlay children limits,
+        LayoutSpec.sized padding width height child =>
+            measure_sized2 (sized_parts spec) limits,
+        LayoutSpec.box width height intrinsic => measure_box width height intrinsic limits,
     }
+
+/// A `sized` box: its child's intrinsic size, overridden by a `fixed` length on
+/// either axis. `fill`/`shrink` leave that axis to the child, because the
+/// PARENT's distribution pass decides what `fill` means -- `measure` cannot
+/// know the container the box will be placed in.
+/// A `sized` box's four fields, as one value. Every arm that needs them takes
+/// this instead of a 4-field positional pattern (the style ratchet's rule).
+struct SizedParts {
+    padding : Edges,
+    width : Length,
+    height : Length,
+    child : LayoutSpec,
+}
+
+#[terminating]
+pub def sized_parts (spec : LayoutSpec) : SizedParts :=
+    match spec {
+        LayoutSpec.sized padding width height child =>
+            mk_sized_parts padding width height child,
+        _ => mk_sized_parts Edges.zero Length.shrink Length.shrink (LayoutSpec.leaf Size.zero),
+    }
+
+def mk_sized_parts (padding : Edges) (width : Length) (height : Length) (child : LayoutSpec)
+    : SizedParts :=
+    { padding := padding, width := width, height := height, child := child }
+
+#[terminating]
+def measure_sized2 (parts : SizedParts) (limits : Limits) : Size :=
+    measure_sized parts.padding parts.width parts.height parts.child limits
+
+#[terminating]
+def measure_sized (padding : Edges) (width : Length) (height : Length) (child : LayoutSpec)
+    (limits : Limits) : Size :=
+    let content : Size :=
+        { width := F64.max 0.0 (limits.max.width - Axis.main_insets Axis.horizontal padding),
+            height := F64.max 0.0 (limits.max.height - Axis.main_insets Axis.vertical padding) } in
+    let inner : Size := measure child (Limits.loose content) in
+    { width := F64.clamp limits.min.width limits.max.width
+        (fixed_or width (inner.width + Axis.main_insets Axis.horizontal padding)),
+        height := F64.clamp limits.min.height limits.max.height
+            (fixed_or height (inner.height + Axis.main_insets Axis.vertical padding)) }
+
+/// A `box`: its intrinsic size, overridden by a `fixed` length per axis.
+#[terminating]
+def measure_box (width : Length) (height : Length) (intrinsic : Size) (limits : Limits)
+    : Size :=
+    { width := F64.clamp limits.min.width limits.max.width (fixed_or width intrinsic.width),
+        height := F64.clamp limits.min.height limits.max.height (fixed_or height intrinsic.height) }
+
+/// `fixed px` answers `px`; every other `Length` answers the child's own size.
+pub def fixed_or (length : Length) (intrinsic : F64) : F64 :=
+    match length { Length.fixed px => px, _ => intrinsic }
 
 #[terminating]
 def measure_overlay (children : List LayoutSpec) (limits : Limits) : Size :=
@@ -242,11 +297,15 @@ def lines_cross (axis : Axis) (gap : F64) (lines : List (List Item)) : F64 :=
 /// This is the hook that lets one `LayoutSpec` ADT carry both Canopy's
 /// elements and Monax's components without either declaring a separate style
 /// channel: flexibility is a property of the SPEC's shape, not of a tag.
-pub def spec_length (spec : LayoutSpec) : Length :=
+pub def spec_length (axis : Axis) (spec : LayoutSpec) : Length :=
     match spec {
         LayoutSpec.leaf _ => Length.shrink,
         LayoutSpec.flex _ _ => Length.fill,
         LayoutSpec.overlay _ => Length.shrink,
+        LayoutSpec.sized padding width height child =>
+            match axis { Axis.horizontal => width, Axis.vertical => height },
+        LayoutSpec.box width height _ =>
+            match axis { Axis.horizontal => width, Axis.vertical => height },
     }
 
 /// The weight a `Length` contributes to its line: `fill` is one part,
@@ -314,7 +373,7 @@ pub def allocate_with (length : Length) (intrinsic_main : F64) (content_main : F
 pub def leftover_for_flex (axis : Axis) (content_main : F64) (gap : F64)
     (items : List Item) : F64 :=
     let count : I64 := List.length items in
-    let reserved : F64 := sum_fixed (item_lengths items) in
+    let reserved : F64 := sum_fixed (item_lengths axis items) in
     let used : F64 := reserved + shrink_sum axis content_main items in
     F64.max 0.0 (content_main - used - interior_gap count gap)
 
@@ -324,7 +383,7 @@ def shrink_sum (axis : Axis) (content_main : F64) (items : List Item) : F64 :=
     match items {
         List.empty => 0.0,
         List.cons i rest =>
-            match spec_length i.spec {
+            match spec_length axis i.spec {
                 Length.shrink =>
                     shrink_extent (Axis.main axis i.size) content_main
                         + shrink_sum axis content_main rest,
@@ -346,6 +405,10 @@ pub def layout (spec : LayoutSpec) (area : Rect) : LayoutNode :=
         LayoutSpec.flex style children => layout_flex style children area,
         LayoutSpec.overlay children =>
             { bounds := area, children := layout_all children area },
+        LayoutSpec.sized padding width height child =>
+            { bounds := area,
+                children := List.cons (layout child (Rect.pad area padding)) List.empty },
+        LayoutSpec.box width height intrinsic => { bounds := area, children := List.empty },
     }
 
 #[terminating]
@@ -421,7 +484,7 @@ pub def arrange_line (axis : Axis) (style : LayoutStyle) (area : Rect)
     (items : List Item) : List LayoutNode :=
     let content_main : F64 := Axis.main axis (rect_size area) in
     let leftover : F64 := leftover_for_flex axis content_main style.gap items in
-    let total : I64 := total_weight (item_lengths items) in
+    let total : I64 := total_weight (item_lengths axis items) in
     let extents : List F64 :=
         allocated axis content_main leftover total items in
     let used : F64 :=
@@ -439,7 +502,7 @@ def allocated (axis : Axis) (content_main : F64) (leftover : F64) (total : I64)
         List.empty => List.empty,
         List.cons i rest =>
             let here : F64 :=
-                allocate_with (spec_length i.spec) (Axis.main axis i.size) content_main leftover total in
+                allocate_with (spec_length axis i.spec) (Axis.main axis i.size) content_main leftover total in
             List.cons here (allocated axis content_main leftover total rest),
     }
 
@@ -517,6 +580,12 @@ def place_items (axis : Axis) (style : LayoutStyle) (area : Rect) (items : List 
 
 /// A rect inside `area`, `main`/`cross` offsets along `axis`, with the given
 /// extents. The axis-aware counterpart of `Axis.point`.
+/// A `sized` box's slot, with its child padded inside it.
+#[terminating]
+def sized_layout (parts : SizedParts) (area : Rect) : LayoutNode :=
+    { bounds := area,
+        children := List.cons (layout parts.child (Rect.pad area parts.padding)) List.empty }
+
 pub def rect_in (axis : Axis) (area : Rect) (main_offset : F64) (cross_offset : F64)
     (main_size : F64) (cross_size : F64) : Rect :=
     match axis {

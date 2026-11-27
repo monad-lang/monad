@@ -6,10 +6,13 @@
 // or a `row` needs `Length`, `Edges` and `Align` in the same breath as
 // `Element`, and making it depend on `canopy_layout` separately would leak the
 // solver's existence into every call site.
+//
+// A re-export carries the names the SOURCE module DECLARES. A type's
+// constructors travel with the type (`Align`, not `Align.align_start`), a
+// `def` is listed under its own dotted name, and a name that a module merely
+// IMPORTED does not travel -- which is why `Point`/`Rect`/`Size` come straight
+// from `canopy_layout` here rather than from `lib::types`.
 
-// A re-export carries the names `canopy_layout`'s own `lib.mo` DECLARES.
-// A type's constructors travel with the type (`Align`, not `Align.align_start`),
-// and its `def`s are listed under their own dotted names.
 pub use canopy_layout {
     Align, Axis, Edges, Edges.zero, Edges.all, Justify, Length, Limits,
     Limits.unbounded, Limits.exactly, Limits.loose,
@@ -17,6 +20,7 @@ pub use canopy_layout {
     Rect, Rect.zero, Rect.contains, Rect.center, Rect.pad, Rect.expand, Rect.round,
     Axis.main, Axis.cross, Axis.main_insets, Axis.cross_insets, Axis.size, Axis.point,
     LayoutStyle, LayoutSpec, LayoutNode,
+    measure, layout, spec_length, fixed_or,
 }
 
 pub use lib::types {
@@ -29,4 +33,31 @@ pub use lib::types {
     Event, Event.pointer,
     Element, Element.map,
     Subscription, Subscription.map,
+}
+
+// The runtime's seam to text metrics, and the lowering that both the router and
+// `draw` index by.
+pub use lib::lower {
+    TextMetrics, TextMetrics.monospace, TextMetrics.size_of,
+    tree_spec, flex_style, layout_of,
+}
+
+pub use lib::render {
+    Drawn, display_list, elements, rects, rect_at, element_at, prims_of,
+    damage, same_primitive,
+}
+
+pub use lib::route {
+    hits, lt, not_lt, hit_index, interactive, clickable_from,
+    route_pointer, click_at, press_message,
+    focusables, next_in, advance_focus,
+    WidgetState, WidgetState.initial, key_of, key_hash,
+}
+
+pub use lib::headless {
+    Frame, layout_frame, Frame.prims, Frame.prim_count, Frame.rect_of, Frame.element_at,
+    Frame.click, Frame.route, Frame.tab, Frame.focusables, Frame.aligned,
+    Runtime, Runtime.empty, Runtime.damage_since, Runtime.advance,
+    widget_state, set_widget,
+    Step, step,
 }

@@ -140,6 +140,22 @@ pub type LayoutSpec {
     /// box. Used for overlays and for a widget whose paint order differs from
     /// its layout (a tooltip over a button).
     overlay (children : List LayoutSpec),
+    /// One child with an explicit `Length` per axis and its own padding. This is
+    /// the only place a `Length` reaches the distribution pass from a TREE: a
+    /// parent reads `width`/`height` for the extent that is its main axis (see
+    /// `spec_length`), so a `container` can say `fill`/`fixed 200` without its
+    /// parent knowing anything about containers.
+    ///
+    /// Padding lives HERE rather than on a wrapping `flex`, which is what keeps
+    /// one `sized` box exactly one spec node: Canopy's `Element.container` maps
+    /// to it one-for-one, and the router depends on that being total.
+    sized (padding : Edges) (width : Length) (height : Length) (child : LayoutSpec),
+    /// A LEAF with explicit sizing: one node, no child. This is what a `canvas`
+    /// needs -- it states its extent through `Length` but has nothing to lay
+    /// out inside -- and it exists so that "one spec node per element" stays
+    /// true (`lower.mo`'s invariant). `sized` with a zero-size child would be
+    /// two nodes and would break the router's indexing.
+    box (width : Length) (height : Length) (intrinsic : Size),
 }
 
 /// One laid-out box: where it ended up, and where its own children did.
