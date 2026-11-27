@@ -1,8 +1,9 @@
 /// jsgen tests: escaping, identifier validation, and deterministic rendering.
 
 use lib::js {
-    Js.Expr, Js.Module, Js.Stmt, Js.render_expr, Js.render_module,
-    Js.render_stmt, Js.string_literal, Js.valid_ident,
+    Js.Case, Js.Expr, Js.Method, Js.Module, Js.Stmt, Js.TemplatePart,
+    Js.render_expr, Js.render_module, Js.render_stmt, Js.string_literal,
+    Js.valid_ident,
 }
 
 #[test]
@@ -109,3 +110,287 @@ def test_render_arrow : Bool :=
         (Js.render_expr
             (Js.Expr.arrow ["x"] [Js.Stmt.ret (Option.some (Js.Expr.ident "x"))]))
         "(x) => {\n  return x;\n}"
+
+// ═══ Precedence ═══
+//
+// The printer parenthesises a child only when it binds looser than its slot,
+// so these rows pin the decisions a reader would otherwise have to trust: the
+// two shapes that need parens, the two that must NOT get them, and the
+// right-associativity subtlety in a subtraction.
+
+#[test]
+def test_prec_mul_inside_add_needs_no_parens : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.plus (Js.Expr.ident "a")
+                (Js.Expr.times (Js.Expr.ident "b") (Js.Expr.ident "c"))))
+        "a + b * c"
+
+#[test]
+def test_prec_add_inside_mul_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.times (Js.Expr.ident "a")
+                (Js.Expr.plus (Js.Expr.ident "b") (Js.Expr.ident "c"))))
+        "a * (b + c)"
+
+#[test]
+def test_prec_left_nested_add_is_flat : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.plus (Js.Expr.plus (Js.Expr.ident "a") (Js.Expr.ident "b"))
+                (Js.Expr.ident "c")))
+        "a + b + c"
+
+// `a - (b - c)` is NOT `a - b - c`; the right child sits one power tighter.
+#[test]
+def test_prec_right_nested_sub_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.minus (Js.Expr.ident "a")
+                (Js.Expr.minus (Js.Expr.ident "b") (Js.Expr.ident "c"))))
+        "a - (b - c)"
+
+#[test]
+def test_prec_and_inside_or_needs_no_parens : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.or_ (Js.Expr.ident "a")
+                (Js.Expr.and_ (Js.Expr.ident "b") (Js.Expr.ident "c"))))
+        "a || b && c"
+
+#[test]
+def test_prec_or_inside_and_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.and_ (Js.Expr.ident "a")
+                (Js.Expr.or_ (Js.Expr.ident "b") (Js.Expr.ident "c"))))
+        "a && (b || c)"
+
+#[test]
+def test_prec_not_of_a_binary_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr (Js.Expr.not_ (Js.Expr.and_ (Js.Expr.ident "a") (Js.Expr.ident "b"))))
+        "! (a && b)"
+
+#[test]
+def test_prec_member_of_call_chains : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.member
+                (Js.Expr.call (Js.Expr.ident "f") (List.cons (Js.Expr.ident "x") List.empty))
+                "y"))
+        "f(x).y"
+
+#[test]
+def test_prec_call_on_a_binary_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.call (Js.Expr.plus (Js.Expr.ident "a") (Js.Expr.ident "b")) List.empty))
+        "(a + b)()"
+
+#[test]
+def test_prec_ternary_nests_to_the_right : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.ternary (Js.Expr.ident "a") (Js.Expr.ident "b")
+                (Js.Expr.ternary (Js.Expr.ident "c") (Js.Expr.ident "d") (Js.Expr.ident "e"))))
+        "a ? b : c ? d : e"
+
+#[test]
+def test_prec_ternary_condition_needs_no_parens : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.ternary
+                (Js.Expr.strict_eq (Js.Expr.ident "a") (Js.Expr.ident "b"))
+                (Js.Expr.int 1) (Js.Expr.int 0)))
+        "a === b ? 1 : 0"
+
+#[test]
+def test_prec_binary_inside_ternary_arm_is_parenthesised : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.ternary (Js.Expr.ident "a")
+                (Js.Expr.plus (Js.Expr.ident "b") (Js.Expr.ident "c"))
+                (Js.Expr.ident "d")))
+        "a ? b + c : d"
+
+#[test]
+def test_prec_group_forces_parens : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.times (Js.Expr.group (Js.Expr.ident "a")) (Js.Expr.ident "b")))
+        "(a) * b"
+
+// ═══ Literals ═══
+
+#[test]
+def test_render_big_int : Bool :=
+    Bool.and
+        (String.beq (Js.render_expr (Js.Expr.big_int 0)) "0n")
+        (String.beq (Js.render_expr (Js.Expr.big_int 31)) "31n")
+
+#[test]
+def test_render_float : Bool :=
+    Bool.and
+        (String.beq (Js.render_expr (Js.Expr.float_ 0.02)) "0.02")
+        (String.beq (Js.render_expr (Js.Expr.float_ 1.0)) "1")
+
+#[test]
+def test_render_regex : Bool :=
+    String.beq (Js.render_expr (Js.Expr.regex "[eE]" "")) "/[eE]/"
+
+#[test]
+def test_render_template_plain : Bool :=
+    String.beq (Js.render_expr (Js.Expr.template "a b")) "`a b`"
+
+#[test]
+def test_render_template_escapes_backtick_and_dollar_brace : Bool :=
+    String.beq (Js.render_expr (Js.Expr.template "a`b${c}")) "`a\\`b\\${c}`"
+
+#[test]
+def test_render_template_parts : Bool :=
+    Bool.and
+        (String.beq
+            (Js.render_expr
+                (Js.Expr.template_parts
+                    [Js.TemplatePart.text "k:", Js.TemplatePart.subst (Js.Expr.ident "v")]))
+            "`k:${v}`")
+        (String.beq
+            (Js.render_expr
+                (Js.Expr.template_parts
+                    [Js.TemplatePart.subst (Js.Expr.member (Js.Expr.ident "a") "b")]))
+            "`${a.b}`")
+
+#[test]
+def test_render_index : Bool :=
+    String.beq
+        (Js.render_expr (Js.Expr.index (Js.Expr.ident "xs") (Js.Expr.int 0)))
+        "xs[0]"
+
+#[test]
+def test_render_new : Bool :=
+    Bool.and
+        (String.beq (Js.render_expr (Js.Expr.new_ (Js.Expr.ident "Map") List.empty)) "new Map()")
+        (String.beq
+            (Js.render_expr
+                (Js.Expr.new_ (Js.Expr.ident "Uint8Array")
+                    [Js.Expr.member (Js.Expr.ident "memory") "buffer"]))
+            "new Uint8Array(memory.buffer)")
+
+#[test]
+def test_render_typeof_and_unary : Bool :=
+    Bool.and
+        (String.beq (Js.render_expr (Js.Expr.typeof_ (Js.Expr.ident "f"))) "typeof f")
+        (String.beq
+            (Js.render_expr
+                (Js.Expr.strict_ne
+                    (Js.Expr.typeof_ (Js.Expr.member (Js.Expr.ident "a") "b"))
+                    (Js.Expr.string "function")))
+            "typeof a.b !== \"function\"")
+
+#[test]
+def test_render_pre_and_post_inc : Bool :=
+    Bool.and
+        (String.beq (Js.render_expr (Js.Expr.post_inc "++" (Js.Expr.ident "i"))) "i++")
+        (String.beq (Js.render_expr (Js.Expr.pre_inc "++" (Js.Expr.ident "i"))) "++i")
+
+#[test]
+def test_render_arrow_expr : Bool :=
+    String.beq
+        (Js.render_expr (Js.Expr.arrow_expr ["x"] (Js.Expr.plus (Js.Expr.ident "x") (Js.Expr.int 1))))
+        "(x) => x + 1"
+
+#[test]
+def test_render_object_methods : Bool :=
+    let m : Js.Method :=
+        { name := "set_root", params := ["selector"],
+            body := [Js.Stmt.assign "rootSelector" (Js.Expr.ident "selector")] } in
+    String.beq
+        (Js.render_expr (Js.Expr.object_methods (List.cons m List.empty)))
+        "{\n  set_root(selector) {\n    rootSelector = selector;\n  },\n}"
+
+// ═══ Statements ═══
+
+#[test]
+def test_render_const : Bool :=
+    String.beq (Js.render_stmt 0 (Js.Stmt.const_bind "x" (Js.Expr.int 1))) "const x = 1;\n"
+
+#[test]
+def test_render_let_decl : Bool :=
+    String.beq (Js.render_stmt 0 (Js.Stmt.let_decl "el")) "let el;\n"
+
+#[test]
+def test_render_assign_to : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.assign_to (Js.Expr.member (Js.Expr.ident "rec") "state") (Js.Expr.int 1)))
+        "rec.state = 1;\n"
+
+#[test]
+def test_render_while : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.while_
+                (Js.Expr.binary "<" (Js.Expr.ident "i") (Js.Expr.member (Js.Expr.ident "s") "length"))
+                [Js.Stmt.expr (Js.Expr.post_inc "++" (Js.Expr.ident "i"))]))
+        "while (i < s.length) {\n  i++;\n}\n"
+
+#[test]
+def test_render_for : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.for_
+                (Js.Stmt.let_bind "i" (Js.Expr.int 0))
+                (Js.Expr.binary "<" (Js.Expr.ident "i") (Js.Expr.int 3))
+                (Js.Stmt.expr (Js.Expr.post_inc "++" (Js.Expr.ident "i")))
+                [Js.Stmt.expr (Js.Expr.call (Js.Expr.ident "f") [Js.Expr.ident "i"])]))
+        "for (let i = 0; i < 3; i++) {\n  f(i);\n}\n"
+
+#[test]
+def test_render_for_of : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.for_of "e" (Js.Expr.member (Js.Expr.ident "rec") "queue")
+                [Js.Stmt.expr (Js.Expr.call (Js.Expr.ident "f") [Js.Expr.ident "e"])]))
+        "for (const e of rec.queue) {\n  f(e);\n}\n"
+
+#[test]
+def test_render_break_and_continue : Bool :=
+    Bool.and
+        (String.beq (Js.render_stmt 0 Js.Stmt.break_) "break;\n")
+        (String.beq (Js.render_stmt 0 Js.Stmt.continue_) "continue;\n")
+
+#[test]
+def test_render_switch : Bool :=
+    let c1 : Js.Case := { test := Option.some (Js.Expr.int 1), body := [Js.Stmt.expr (Js.Expr.ident "a"), Js.Stmt.break_] } in
+    let c2 : Js.Case := { test := Option.none, body := [Js.Stmt.break_] } in
+    String.beq
+        (Js.render_stmt 0 (Js.Stmt.switch_ (Js.Expr.ident "n") [c1, c2]))
+        "switch (n) {\n  case 1:\n    a;\n    break;\n  default:\n    break;\n}\n"
+
+#[test]
+def test_render_try_catch_no_binding : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.try_ [Js.Stmt.expr (Js.Expr.ident "risky")] Option.none [Js.Stmt.ret Option.none] List.empty))
+        "try {\n  risky;\n} catch {\n  return;\n}\n"
+
+#[test]
+def test_render_try_catch_with_binding_and_finally : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.try_
+                [Js.Stmt.expr (Js.Expr.ident "risky")]
+                (Option.some "e")
+                [Js.Stmt.expr (Js.Expr.call (Js.Expr.ident "handle") [Js.Expr.ident "e"])]
+                [Js.Stmt.expr (Js.Expr.call (Js.Expr.ident "cleanup") List.empty)]))
+        "try {\n  risky;\n} catch (e) {\n  handle(e);\n} finally {\n  cleanup();\n}\n"
+
+#[test]
+def test_render_if_else_chain : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.if_ (Js.Expr.ident "a") [Js.Stmt.ret (Option.some (Js.Expr.int 1))]
+                [Js.Stmt.ret (Option.some (Js.Expr.int 2))]))
+        "if (a) {\n  return 1;\n} else {\n  return 2;\n}\n"

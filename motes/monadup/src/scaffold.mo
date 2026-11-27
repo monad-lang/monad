@@ -97,39 +97,68 @@ def Scaffold.write_all (files : List (Pair Path String)) : IO (Result String Uni
             },
     }
 
-pub def Scaffold.create (base : Option String) (name : String) : IO (Result String Path) := do {
+/// Create a project. `files` is the template's file list, built for `dir`;
+/// `dirs` are the parent directories it needs, created first.
+///
+/// The directory is created only if it does not already exist, and a failed
+/// write removes it again: a half-written project is worse than no project,
+/// because the next `monadup new` would then refuse the name.
+pub def Scaffold.create_with
+    (base : Option String)
+    (name : String)
+    (dirs : Path -> List Path)
+    (files : Path -> List (Pair Path String))
+    : IO (Result String Path) := do {
     match Scaffold.validate_name name {
         Result.err e => return (Result.err e),
         Result.ok n => do {
             match Scaffold.target_dir base n {
                 Result.err e => return (Result.err e),
                 Result.ok dir => do {
-                    let exists <- Shell.file_exists dir;
-                    let isdir <- Shell.is_dir dir;
-                    if exists || isdir then return (Result.err ("destination already exists: " ++ Path.to_string dir))
-                    else do {
-                        let src_dir : Path := Path.join dir (Path.path "src");
-                        let mk <- Shell.mkdir_p src_dir;
-                        if Bool.not (I64.beq mk 0) then return (Result.err ("failed to create " ++ Path.to_string dir))
-                        else do {
-                            let files : List (Pair Path String) := [
-                                (Path.join dir (Path.path "mote.toml"), Scaffold.manifest n),
-                                (Path.join src_dir (Path.path "main.mo"), Scaffold.main_source n),
-                                (Path.join dir (Path.path "README.md"), Scaffold.readme n),
-                                (Path.join dir (Path.path ".gitignore"), Scaffold.gitignore),
-                            ];
-                            let written <- Scaffold.write_all files;
-                            match written {
-                                Result.err e => do {
-                                    let _ <- Shell.rm_rf dir;
-                                    return (Result.err e)
-                                },
-                                Result.ok _ => return (Result.ok dir),
-                            }
-                        }
-                    }
+                    let sd : Shared Path := Shared.of dir;
+                    Scaffold.create_in (Shared.get sd) (dirs (Shared.get sd)) (files (Shared.get sd))
                 },
             }
         },
     }
 }
+
+/// Write a project into a directory that must not exist yet: create it,
+/// write the files, and remove it again on a failed write.
+///
+/// `dir` is bound once here rather than checked, created and cleaned up from
+/// one long `do` block in `create_with`, which read it five times.
+#[partial]
+def Scaffold.create_in (dir : Path) (dirs : List Path) (files : List (Pair Path String))
+    : IO (Result String Path) := do {
+    let exists <- Shell.file_exists dir;
+    let isdir <- Shell.is_dir dir;
+    if exists || isdir
+    then return (Result.err ("destination already exists: " ++ Path.to_string dir))
+    else do {
+        let mk <- Scaffold.mkdirs dirs;
+        if Bool.not (I64.beq mk 0)
+        then return (Result.err ("failed to create " ++ Path.to_string dir))
+        else do {
+            let written <- Scaffold.write_all files;
+            match written {
+                Result.err e => do {
+                    let _ <- Shell.rm_rf dir;
+                    return (Result.err e)
+                },
+                Result.ok _ => return (Result.ok dir),
+            }
+        }
+    }
+}
+
+/// `mkdir -p` each directory in turn. Returns the first non-zero status, or 0.
+#[terminating]
+def Scaffold.mkdirs (dirs : List Path) : IO I64 :=
+    match dirs {
+        List.empty => return 0i64,
+        List.cons d rest => do {
+            let rc <- Shell.mkdir_p d;
+            if Bool.not (I64.beq rc 0) then return rc else Scaffold.mkdirs rest
+        }
+    }

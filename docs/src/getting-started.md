@@ -28,6 +28,17 @@ cd hello
 monad run .
 ```
 
+`--template` picks a different kind of project:
+
+```bash
+monadup new my-site --template oak        # a browser SPA (Oak, compiled to wasm)
+monadup new my-api  --template moon       # a web server
+monadup new shop    --template oak-moon   # both: a server and its SPA
+```
+
+The web templates write a `[[script]] build`, so `monad script build` produces
+a complete `dist/` to upload. See [Web and Oak](./web-and-oak.md).
+
 ## Your First Program
 
 Let's start with the classic "Hello, World!" program:

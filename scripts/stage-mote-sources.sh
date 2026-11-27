@@ -18,6 +18,16 @@
 # the bundle self-testable, because `init`'s `[dev-dependencies.std]`
 # resolves inside it.
 #
+# The WEB and SERVER closure (`oak oak_wasm oak_ui web_wasm web_event
+# xml_html parsec jsgen http moon crypto clap`) is in it too, and that is
+# what makes `monadup new --template oak|moon|oak-moon` work off a plain
+# nightly. A generated project declares its dependencies BY NAME
+# (`[dependencies.oak] version = "0.1.0"`), and a sourceless entry is
+# resolved from the toolchain root -- so the names have to BE in that root,
+# or every `use oak::...` in a scaffolded project is `no file provides it`.
+# Adding them costs ~1.5 MB of source against a binary of a few MB, and it
+# buys a web build with no checkout, no `cp`, and no repository at all.
+#
 # `llvm` is a consumer dependency even though it is named after the backend
 # toolchain rather than after a language feature: it is the LLVM IR data
 # model, and `runtime`'s natives are emitted as LLVM IR rather than written
@@ -59,17 +69,42 @@ neutral="$out_dir/monad-src.tar.gz"
 # it, and both after `init`/`std`, which they declare. The order is cosmetic
 # for the archive and for `--workspace`; it is written this way so the list
 # can be read against the manifests.
-member_manifests=(init/mote.toml std/mote.toml sys/mote.toml llvm/mote.toml runtime/mote.toml)
-members=(init std sys llvm runtime)
+# A member is a directory name; `mote_source` says where it lives. The five
+# runtime-side motes sit at the repository root, the rest under `motes/`.
+root_members=(init std sys llvm runtime)
+packaged_members=(
+  oak oak_wasm oak_ui web_wasm web_event xml_html parsec jsgen
+  http moon crypto clap
+)
+members=("${root_members[@]}" "${packaged_members[@]}")
+
+mote_source() {
+  case " ${root_members[*]} " in
+    *" $1 "*) printf '%s' "$1" ;;
+    *) printf '%s' "motes/$1" ;;
+  esac
+}
+
+mote_path() { mote_source "$1"; }
+
+# `<member>/mote.toml`, for the post-stage assertion.
+member_manifests=()
+for m in "${members[@]}"; do
+  member_manifests+=("$m/mote.toml")
+done
 
 # Not staged: `lang`, `codegen`, `cli` and `eval` are compiler internals.
 # They reach consumers as the toolchain binary, not as sources to compile, so
 # adding `codegen` here would ship the backend twice and enlarge every
-# consumer's dependency closure. Keep the four runtime-side motes above.
+# consumer's dependency closure. The web/server motes above are NOT
+# internals: they are the libraries a scaffolded project imports.
 
 for m in "${members[@]}"; do
-  [ -f "$root/$m/mote.toml" ] || { echo "stage-mote-sources: $m/mote.toml is missing" >&2; exit 1; }
-  [ -d "$root/$m/src" ] || { echo "stage-mote-sources: $m/src is missing" >&2; exit 1; }
+  src_dir="$(mote_source "$m")"
+  [ -f "$root/$src_dir/mote.toml" ] \
+    || { echo "stage-mote-sources: $src_dir/mote.toml is missing" >&2; exit 1; }
+  [ -d "$root/$src_dir/src" ] \
+    || { echo "stage-mote-sources: $src_dir/src is missing" >&2; exit 1; }
 done
 
 mkdir -p "$out_dir"
@@ -81,9 +116,10 @@ staging="$(mktemp -d "${TMPDIR:-/tmp}/monad-src-stage.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 
 for m in "${members[@]}"; do
+  src_dir="$(mote_source "$m")"
   mkdir -p "$staging/$m"
-  cp "$root/$m/mote.toml" "$staging/$m/mote.toml"
-  cp -R "$root/$m/src" "$staging/$m/src"
+  cp "$root/$src_dir/mote.toml" "$staging/$m/mote.toml"
+  cp -R "$root/$src_dir/src" "$staging/$m/src"
 done
 
 cat > "$staging/mote.toml" <<'TOML'
@@ -92,9 +128,14 @@ cat > "$staging/mote.toml" <<'TOML'
 #
 # Written with a `[workspace]` header rather than an inline table because
 # the self-hosted reader (motes/toml/src/toml.mo) supports headers only.
+#
+# Every member is also a `[workspace.dependencies]` entry: a scaffolded
+# project declares `[dependencies.oak] version = "0.1.0"` with no source,
+# and a sourceless name resolves from this root. A mote in `members` but not
+# here would be in the archive and still unreachable by name.
 
 [workspace]
-members = ["init", "std", "sys", "llvm", "runtime"]
+members = ["init", "std", "sys", "llvm", "runtime", "oak", "oak_wasm", "oak_ui", "web_wasm", "web_event", "xml_html", "parsec", "jsgen", "http", "moon", "crypto", "clap"]
 
 # Members inherit these with `workspace = true`; an inherited path is
 # root-relative, which is why the unpacked root (not the member) names them.
@@ -112,6 +153,42 @@ path = "llvm"
 
 [workspace.dependencies.runtime]
 path = "runtime"
+
+[workspace.dependencies.oak]
+path = "oak"
+
+[workspace.dependencies.oak_wasm]
+path = "oak_wasm"
+
+[workspace.dependencies.oak_ui]
+path = "oak_ui"
+
+[workspace.dependencies.web_wasm]
+path = "web_wasm"
+
+[workspace.dependencies.web_event]
+path = "web_event"
+
+[workspace.dependencies.xml_html]
+path = "xml_html"
+
+[workspace.dependencies.parsec]
+path = "parsec"
+
+[workspace.dependencies.jsgen]
+path = "jsgen"
+
+[workspace.dependencies.http]
+path = "http"
+
+[workspace.dependencies.moon]
+path = "moon"
+
+[workspace.dependencies.crypto]
+path = "crypto"
+
+[workspace.dependencies.clap]
+path = "clap"
 TOML
 
 rm -f "$asset" "$neutral"
@@ -129,7 +206,9 @@ ln -f "$asset" "$neutral"
 # would satisfy the manifest check and still fail `monad check -w` in the
 # unpacked root.
 listing="$(tar -tzf "$asset")"
-for want in "${member_manifests[@]}" llvm/src/ir.mo runtime/src/runtime.c mote.toml; do
+for want in "${member_manifests[@]}" llvm/src/ir.mo runtime/src/runtime.c \
+        web_wasm/src/runtime_js.mo oak/src/typed.mo moon/src/server.mo \
+        oak_ui/src/css.mo web_event/src/lib.mo parsec/src/lib.mo mote.toml; do
   grep -qxF "$want" <<<"$listing" \
     || { echo "stage-mote-sources: '$want' is not in $asset" >&2; exit 1; }
 done

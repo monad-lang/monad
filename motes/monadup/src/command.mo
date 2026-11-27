@@ -19,7 +19,7 @@ type Command {
     upgrade,
     doctor (#[arg] json : Bool) (#[arg] no_network : Bool),
     env,
-    new (name : String) (#[opt] dir : Option String),
+    new (name : String) (#[opt] dir : Option String) (#[opt] template : Option String),
     help,
     version,
 }

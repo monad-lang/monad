@@ -641,6 +641,19 @@ jobs:
             -c scripts/check-wasm-target.sh \
               "$MONAD_CI_BIN"
 
+      # `monadup new --template oak|moon|oak-moon`: scaffold each template
+      # from a STAGED toolchain (not this checkout, so resolution really does
+      # go through the shipped sources asset), build it, and drive the SPA
+      # through the stub-DOM harness. This is the only job that proves a web
+      # build works with no repository -- and the only one that would catch a
+      # mote the sources asset forgets to ship.
+      - name: Web templates (scaffold, build, run)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c env MONAD="$MONAD_CI_BIN" \
+                 scripts/check-web-templates.sh
+
   runtime-tsan:
     runs-on: [self-hosted, linux]
     needs: [changes, compiler-checks]

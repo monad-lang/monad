@@ -20,6 +20,7 @@ use lib::install {*}
 use lib::doctor {*}
 use lib::env_report {*}
 use lib::scaffold {*}
+use lib::template {Template, Template.dirs, Template.files, Template.parse, Template.summary}
 
 /// The public spec: the derived one plus the program name and version.
 pub def Command.setup : Cli.CommandSpec :=
@@ -65,21 +66,7 @@ pub def Command.dispatch (cmd : Command) : IO I64 :=
         },
         Command.doctor json no_network => Doctor.run no_network json,
         Command.env => EnvReport.run,
-        Command.new name dir => do {
-            let r <- Scaffold.create dir name;
-            match r {
-                Result.err e => do {
-                    IO.write_stderr ("monadup: error: " ++ e ++ "\n");
-                    return 1
-                },
-                Result.ok path => do {
-                    IO.println ("monadup: created " ++ Path.to_string path);
-                    IO.println ("  cd " ++ Path.to_string path);
-                    IO.println "  monad run .";
-                    return 0
-                },
-            }
-        },
+        Command.new name dir template => Command.run_new name dir template,
         Command.help => do {
             IO.println (Cli.help_text Command.setup);
             return 0
@@ -88,4 +75,55 @@ pub def Command.dispatch (cmd : Command) : IO I64 :=
             IO.println (Cli.version_text Command.setup);
             return 0
         },
+    }
+
+/// `monadup new NAME [--dir D] [--template T]`.
+///
+/// `--template` defaults to `bin`, so the original invocation
+/// (`monadup new app`) keeps creating a command-line program. An unknown name
+/// is refused before anything is written, and the error lists the templates:
+/// this is the flag a new user is most likely to typo.
+pub def Command.run_new
+    (name : String) (dir : Option String) (template : Option String) : IO I64 := do {
+    let chosen <- Command.pick_template template;
+    match chosen {
+        Result.err e => do {
+            IO.write_stderr ("monadup: error: " ++ e ++ "\n");
+            return 2
+        },
+        Result.ok t => do {
+            let r <- Scaffold.create_with dir name
+                (fn (d : Path) => Template.dirs (Template.files t d name))
+                (fn (d : Path) => Template.files t d name);
+            match r {
+                Result.err e => do {
+                    IO.write_stderr ("monadup: error: " ++ e ++ "\n");
+                    return 1
+                },
+                Result.ok path => do {
+                    IO.println ("monadup: created " ++ Path.to_string path
+                        ++ " (" ++ Template.summary t ++ ")");
+                    IO.println ("  cd " ++ Path.to_string path);
+                    IO.println (Command.next_step t);
+                    return 0
+                },
+            }
+        },
+    }
+}
+
+/// The template the user asked for, or `bin`.
+def Command.pick_template (template : Option String) : IO (Result String Template) :=
+    match template {
+        Option.none => return (Result.ok Template.bin),
+        Option.some s => return (Template.parse s)
+    }
+
+/// The command to copy-paste after `new`, per template.
+pub def Command.next_step (t : Template) : String :=
+    match t {
+        Template.bin => "  monad run .",
+        Template.oak => "  monad script build",
+        Template.moon => "  monad run .",
+        Template.oak_moon => "  monad script build && monad run ."
     }
