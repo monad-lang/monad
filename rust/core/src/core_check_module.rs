@@ -108,8 +108,8 @@
 
 use crate::core_check::{
   ClassMethodInfo, ConstructorInfo, DictScope, InferError, KnownClassMethods, KnownInstanceInfo,
-  KnownInstances, StructFields, StructInfo, StructKind, TyCtx, body_is_reducible_eliminator, check,
-  desugar_struct_literals, head_atom_of, infer, is_class_atom,
+  KnownInstances, StructFields, StructInfo, StructKind, TyCtx, body_is_reducible_eliminator,
+  body_should_be_unfoldable, check, desugar_struct_literals, head_atom_of, infer, is_class_atom,
 };
 use crate::core_program::{
   CheckedCoreDef, CoreConstructorInfo, CoreInductiveInfo, CoreInstanceInfo, CoreProgram,
@@ -1861,7 +1861,7 @@ fn check_one_def(
       &def.term,
     )
     .map_err(DefFailure::LowerBody)?;
-    if body_is_reducible_eliminator(&body_c) {
+    if body_should_be_unfoldable(&body_c, &residual_typ, mctx.atoms()) {
       mctx.register_def_body(self_atom, body_c.clone());
     }
     check(mctx, ctx, structs, &body_c, &residual_typ).map_err(DefFailure::Check)
@@ -2631,7 +2631,7 @@ fn check_one_def_new(
       .map(|(p, a)| (*a, p.clone()))
       .collect();
     atom_paths.extend(fallback_atoms);
-    if body_is_reducible_eliminator(&body_c) {
+    if body_should_be_unfoldable(&body_c, &residual_typ, mctx.atoms()) {
       mctx.register_def_body(self_atom, body_c.clone());
     }
     new_def.term = raise_core(&body_c, &atom_paths);

@@ -68,6 +68,17 @@ pub struct MetaContext {
   /// from `#[proof]` on an individual def. Monad verifies those bodies (see
   /// AGENTS.md "Compiler roles").
   proof_only: bool,
+  /// Undo log for `rollback`: every solution `bind` records, in order. Lets a
+  /// speculative unification (an applied-alias expansion that then fails) be
+  /// retried on the other side without leaving partial metavariable solutions
+  /// behind. Only pushed to while `speculating` is non-zero, so ordinary
+  /// unification pays nothing.
+  trail: Vec<MetaId>,
+  /// Depth of nested speculative attempts (see `trail`).
+  speculating: u32,
+  /// Guard against a self-referential alias (`def A : Type := A`): the set of
+  /// def atoms currently being unfolded by `unfold_applied_alias`.
+  unfolding: Vec<Atom>,
 }
 
 impl MetaContext {
@@ -291,6 +302,12 @@ impl MetaContext {
   fn solve(&mut self, id: MetaId, term: CoreTerm) {
     self.solved.insert(id, term);
   }
+
+  /// Rewind one speculative solution (see `trail`). Only ever called from
+  /// `speculate`, with an id this speculation itself pushed.
+  fn unsolve(&mut self, id: MetaId) {
+    self.solved.remove(&id);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -400,8 +417,141 @@ fn bind(mctx: &mut MetaContext, m: MetaId, term: CoreTerm) -> Result<(), UnifyEr
       term: Arc::new(term),
     });
   }
+  if mctx.speculating > 0 {
+    mctx.trail.push(m);
+  }
   mctx.solve(m, term);
   Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Applied def-alias unfolding
+// ---------------------------------------------------------------------------
+
+impl MetaContext {
+  /// Run `f` speculatively: on `Err`, rewind every metavariable solution taken
+  /// during the attempt and restore the unfolding guard. On `Ok` the solutions
+  /// stand.
+  fn speculate<T>(
+    &mut self,
+    f: impl FnOnce(&mut Self) -> Result<T, UnifyError>,
+  ) -> Result<T, UnifyError> {
+    let trail_mark = self.trail.len();
+    let unfolding_mark = self.unfolding.len();
+    self.speculating += 1;
+    let out = f(self);
+    self.speculating -= 1;
+    if out.is_err() {
+      let solved = std::mem::take(&mut self.trail);
+      for m in solved.iter().skip(trail_mark) {
+        self.unsolve(*m);
+      }
+      self.trail = solved;
+      self.trail.truncate(trail_mark);
+      self.unfolding.truncate(unfolding_mark);
+    }
+    out
+  }
+
+  /// Expand `term` when it is an applied def alias: an `App` spine whose head
+  /// is `Free(atom)` bound in `def_bodies` to a `Lam` chain of exactly the
+  /// arity supplied. Returns `None` for anything else — a bare alias, a
+  /// partial application, a constructor, an ordinary function value.
+  ///
+  /// This is narrower than `core_check::whnf_core`'s delta step on purpose: it
+  /// fires only for the APPLIED case the bare-alias paths miss, and never for
+  /// a general global.
+  fn unfold_applied_alias(&mut self, term: &CoreTerm) -> Option<CoreTerm> {
+    // Peel the spine, then rebuild it inside-out while beta-reducing.
+    let mut args: Vec<CoreTerm> = Vec::new();
+    let mut head = term;
+    loop {
+      match head.strip_ctx() {
+        CoreTerm::App { fun, arg } => {
+          args.push(arg.as_ref().clone());
+          head = fun;
+        }
+        _ => break,
+      }
+    }
+    if args.is_empty() {
+      return None;
+    }
+    args.reverse();
+    let atom = match head.strip_ctx() {
+      CoreTerm::Free(a) => *a,
+      _ => return None,
+    };
+    let body = self.def_bodies.get(&atom)?.clone();
+    // Count the leading `Lam` binders and refuse anything that is not a
+    // function of exactly that arity.
+    let mut arity = 0usize;
+    let mut probe = &body;
+    while let CoreTerm::Lam { body: inner, .. } = probe.strip_ctx() {
+      arity += 1;
+      probe = inner;
+    }
+    if arity == 0 || arity != args.len() {
+      return None;
+    }
+    if self.unfolding.contains(&atom) {
+      // A self-referential alias: refuse rather than loop.
+      return None;
+    }
+    self.unfolding.push(atom);
+    let mut reduced = body;
+    let mut ok = true;
+    for arg in &args {
+      match reduced.strip_ctx() {
+        CoreTerm::Lam { body: inner, .. } => reduced = open_with(inner, arg),
+        // Unreachable after the arity check above, but a `return` here would
+        // skip the guard pop and permanently block this alias.
+        _ => {
+          ok = false;
+          break;
+        }
+      }
+    }
+    self.unfolding.pop();
+    if ok { Some(reduced) } else { None }
+  }
+}
+
+/// Try to make `a` and `b` unify by unfolding an APPLIED def alias on either
+/// side. `None` means "not an applied alias here, or the expansion did not
+/// help" — the caller then reports its own mismatch exactly as before.
+///
+/// Both attempts are speculative: a failed one rewinds the metavariables it
+/// solved, so trying the right side after a failed left cannot unify against
+/// half-solved state.
+fn try_alias_expansion(
+  mctx: &mut MetaContext,
+  a: &CoreTerm,
+  b: &CoreTerm,
+) -> Option<Result<(), UnifyError>> {
+  for expand_left in [true, false] {
+    let expanded = mctx.speculate(|m| {
+      Ok(if expand_left {
+        m.unfold_applied_alias(a)
+      } else {
+        m.unfold_applied_alias(b)
+      })
+    });
+    let Some(expanded) = expanded.ok().flatten() else {
+      continue;
+    };
+    // Compare with the expansion. `a`/`b` are already stripped of `Ctx` by
+    // `unify`, so the expansion is compared against the same shapes.
+    let attempt = if expand_left {
+      mctx.speculate(|m| unify(m, &expanded, b))
+    } else {
+      mctx.speculate(|m| unify(m, a, &expanded))
+    };
+    if let Ok(()) = attempt {
+      return Some(Ok(()));
+    }
+  }
+  None
 }
 
 // ---------------------------------------------------------------------------
@@ -449,7 +599,14 @@ pub fn unify(mctx: &mut MetaContext, a: &CoreTerm, b: &CoreTerm) -> Result<(), U
       if x == y {
         Ok(())
       } else {
-        Err(mismatch(a, b))
+        // Two different atoms: an APPLIED def alias denotes the type it
+        // expands to, so try unfolding either side before giving up. This is
+        // the case a declared return type spelled through an alias needs; a
+        // bare alias and every other global are untouched.
+        match try_alias_expansion(mctx, &a, &b) {
+          Some(out) => out,
+          None => Err(mismatch(a, b)),
+        }
       }
     }
     // E7: universe cumulativity — a `Sort { level: l1 }`-typed value is
@@ -538,9 +695,27 @@ pub fn unify(mctx: &mut MetaContext, a: &CoreTerm, b: &CoreTerm) -> Result<(), U
       unify(mctx, p1, p2)?;
       unify_under_binder(mctx, b1, b2)
     }
-    (CoreTerm::App { fun: f1, arg: a1 }, CoreTerm::App { fun: f2, arg: a2 }) => {
-      unify(mctx, f1, f2)?;
-      unify(mctx, a1, a2)
+    // An APPLIED def alias denotes the type it expands to, so the spine must
+    // be considered WHOLE before it is peeled: `Alias a b` versus the
+    // application the alias expands to is an `App`/`App` pair whose heads
+    // (`Alias`, and the expanded head) are bare atoms that structural
+    // peeling alone would compare atom-by-atom and reject. Trying the
+    // expansion first is the only placement that sees the spine, and it is a
+    // no-op for every pair that is not an applied alias. See
+    // `try_alias_expansion`.
+    (CoreTerm::App { .. }, _) | (_, CoreTerm::App { .. }) => {
+      if let Some(out) = try_alias_expansion(mctx, &a, &b) {
+        return out;
+      }
+      match (&a, &b) {
+        (CoreTerm::App { fun: f1, arg: a1 }, CoreTerm::App { fun: f2, arg: a2 }) => {
+          unify(mctx, f1, f2)?;
+          unify(mctx, a1, a2)
+        }
+        // Not an alias expansion and not two applications: fall through to
+        // the ordinary mismatch exactly as before.
+        _ => Err(mismatch(a, b)),
+      }
     }
 
     (CoreTerm::Con(c1), CoreTerm::Con(c2)) => unify_con(mctx, &a, &b, c1, c2),
@@ -569,7 +744,13 @@ pub fn unify(mctx: &mut MetaContext, a: &CoreTerm, b: &CoreTerm) -> Result<(), U
       unify(mctx, &a, &instantiated)
     }
 
-    _ => Err(mismatch(a, b)),
+    // Last resort: an APPLIED def alias denotes the type it expands to, so
+    // try unfolding either side before reporting a mismatch. `a`/`b` are
+    // already `Ctx`-stripped at this function's entry.
+    (a, b) => match try_alias_expansion(mctx, a, b) {
+      Some(out) => out,
+      None => Err(mismatch(a.clone(), b.clone())),
+    },
   }
 }
 
@@ -1213,6 +1394,142 @@ mod test {
     let a = Atom::fresh();
     let b = Atom::fresh();
     assert!(unify(&mut mctx, &CoreTerm::Free(a), &CoreTerm::Free(b)).is_err());
+  }
+
+  // -------------------------------------------------------------------
+  // Applied def-alias unfolding.
+  //
+  // The self-hosted checker expands a `def` alias used as a type, so a def
+  // whose declared return type is written through one type-checks there.
+  // The bootstrap host compared `Free` atoms structurally and rejected it.
+  // These pin the expansion, and pin that it did NOT become the general
+  // "unfold any global" rule the file's own comment excludes.
+  // -------------------------------------------------------------------
+
+  /// `def Alias (E : Type) : Type := Box E Tag`, as a registered body:
+  /// `Lam(E) { App(App(Box, Bound 0), Tag) }`.
+  fn register_alias(mctx: &mut MetaContext, box_atom: Atom, tag_atom: Atom) -> Atom {
+    let alias_atom = Atom::fresh();
+    let body = CoreTerm::Lam {
+      dbg: named("E"),
+      param_typ: Box::new(sort1()),
+      body: Box::new(CoreTerm::App {
+        fun: Box::new(CoreTerm::App {
+          fun: Box::new(CoreTerm::Free(box_atom)),
+          arg: Box::new(CoreTerm::Bound(0)),
+        }),
+        arg: Box::new(CoreTerm::Free(tag_atom)),
+      }),
+    };
+    mctx.register_def_body(alias_atom, body);
+    alias_atom
+  }
+
+  /// `Alias Unit` as a term.
+  fn alias_applied(alias_atom: Atom, unit_atom: Atom) -> CoreTerm {
+    CoreTerm::App {
+      fun: Box::new(CoreTerm::Free(alias_atom)),
+      arg: Box::new(CoreTerm::Free(unit_atom)),
+    }
+  }
+
+  /// `Box Unit Tag` as a term: what a constructor application builds.
+  fn expanded(box_atom: Atom, unit_atom: Atom, tag_atom: Atom) -> CoreTerm {
+    CoreTerm::App {
+      fun: Box::new(CoreTerm::App {
+        fun: Box::new(CoreTerm::Free(box_atom)),
+        arg: Box::new(CoreTerm::Free(unit_atom)),
+      }),
+      arg: Box::new(CoreTerm::Free(tag_atom)),
+    }
+  }
+
+  #[test]
+  fn test_applied_alias_unfolds_against_its_expansion() {
+    let mut mctx = MetaContext::new();
+    let (box_atom, tag_atom, unit_atom) = (Atom::fresh(), Atom::fresh(), Atom::fresh());
+    let alias_atom = register_alias(&mut mctx, box_atom, tag_atom);
+    let left = alias_applied(alias_atom, unit_atom);
+    let right = expanded(box_atom, unit_atom, tag_atom);
+    // Both directions, and the order the old checker hit them in.
+    assert!(unify(&mut mctx, &left, &right).is_ok());
+    assert!(unify(&mut mctx, &right, &left).is_ok());
+  }
+
+  #[test]
+  fn test_applied_alias_still_rejects_a_different_expansion() {
+    let mut mctx = MetaContext::new();
+    let (box_atom, tag_atom, unit_atom) = (Atom::fresh(), Atom::fresh(), Atom::fresh());
+    let alias_atom = register_alias(&mut mctx, box_atom, tag_atom);
+    let left = alias_applied(alias_atom, unit_atom);
+    // A DIFFERENT second argument must still fail: the expansion is applied,
+    // not merely discarded.
+    let wrong = CoreTerm::App {
+      fun: Box::new(CoreTerm::App {
+        fun: Box::new(CoreTerm::Free(box_atom)),
+        arg: Box::new(CoreTerm::Free(unit_atom)),
+      }),
+      arg: Box::new(CoreTerm::Free(Atom::fresh())),
+    };
+    assert!(unify(&mut mctx, &left, &wrong).is_err());
+  }
+
+  #[test]
+  fn test_applied_alias_arity_mismatch_is_not_unfolded() {
+    let mut mctx = MetaContext::new();
+    let (box_atom, tag_atom, unit_atom) = (Atom::fresh(), Atom::fresh(), Atom::fresh());
+    let alias_atom = register_alias(&mut mctx, box_atom, tag_atom);
+    // `Alias Unit Unit` -- one argument too many for a 1-`Lam` body. Must not
+    // silently reduce to the 1-application body.
+    let over_applied = CoreTerm::App {
+      fun: Box::new(alias_applied(alias_atom, unit_atom)),
+      arg: Box::new(CoreTerm::Free(unit_atom)),
+    };
+    let right = expanded(box_atom, unit_atom, tag_atom);
+    assert!(unify(&mut mctx, &over_applied, &right).is_err());
+  }
+
+  #[test]
+  fn test_a_plain_global_is_still_not_unfolded() {
+    // The generality this must NOT acquire: two unrelated registered globals
+    // whose bodies happen to agree still do not unify. Only an alias whose
+    // spine is applied expands.
+    let mut mctx = MetaContext::new();
+    let (a, b) = (Atom::fresh(), Atom::fresh());
+    mctx.register_def_body(a, sort0());
+    mctx.register_def_body(b, sort0());
+    assert!(unify(&mut mctx, &CoreTerm::Free(a), &CoreTerm::Free(b)).is_err());
+  }
+
+  #[test]
+  fn test_speculation_rolls_back_solutions() {
+    // A speculative failure must not leave a metavariable solved, or the
+    // retry on the other side would unify against corrupted state.
+    let mut mctx = MetaContext::new();
+    let m = mctx.fresh_meta(sort1());
+    let out: Result<(), UnifyError> = mctx.speculate(|mctx| {
+      unify(mctx, &CoreTerm::Meta(m), &sort0())?;
+      // Force the attempt to fail AFTER solving `m`.
+      Err(UnifyError::Mismatch {
+        left: Arc::new(sort0()),
+        right: Arc::new(sort1()),
+      })
+    });
+    assert!(out.is_err());
+    assert!(
+      mctx.lookup(m).is_none(),
+      "a rolled-back meta must be unsolved"
+    );
+  }
+
+  #[test]
+  fn test_speculation_keeps_solutions_on_success() {
+    let mut mctx = MetaContext::new();
+    let m = mctx.fresh_meta(sort1());
+    let out: Result<(), UnifyError> =
+      mctx.speculate(|mctx| unify(mctx, &CoreTerm::Meta(m), &sort0()));
+    assert!(out.is_ok());
+    assert_eq!(mctx.lookup(m), Some(&sort0()));
   }
 
   #[test]

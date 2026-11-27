@@ -17,8 +17,8 @@
 //! a follow-up increment rather than attempted prematurely here.
 
 use crate::core_term::{
-  Atom, CoreConstructor, CoreLit, CoreMatchCase, CoreNative, CoreTerm, DebugName, MetaId, close,
-  close_n, open_with, permute_binders,
+  Atom, AtomTable, CoreConstructor, CoreLit, CoreMatchCase, CoreNative, CoreTerm, DebugName,
+  MetaId, close, close_n, open_with, permute_binders,
 };
 use crate::core_unify::{MetaContext, UnifyError, force, instantiate, open_n, unify, zonk};
 use crate::term::{GlobalRef, Identifier, NamePath, NumSuffix, TypeConstraint};
@@ -479,6 +479,57 @@ pub(crate) fn body_is_reducible_eliminator(body: &CoreTerm) -> bool {
     CoreTerm::Lit(CoreLit::Match { .. }) => true,
     _ => false,
   }
+}
+
+/// Is this DECLARED TYPE a type-level one — the signature of a `def` alias
+/// (`def Alias (E : Type) (M : Type) : Type := ...`)?
+///
+/// The test has to be the declared type, never the body's shape. Every
+/// ordinary function's body is a `Lam` chain too, and registering one lets
+/// `unify` unfold a call into its body, which rewrites the wrong question
+/// (`type mismatch: `forall (A : Type1), (Option A)` vs. `(Option _)``,
+/// measured on `motes/http/src/body.mo`).
+///
+/// A surface `: Type` lowers to `Free(atom)` for the "Type" keyword rather
+/// than a raw `Sort { level: 1 }`, so both spellings count — mirroring
+/// `core_unify::known_sort_keyword_level`, which recognizes the same three
+/// keyword atoms on the value side.
+pub(crate) fn declared_type_is_a_sort(declared: &CoreTerm, atoms: &AtomTable) -> bool {
+  let mut cur = declared.strip_ctx();
+  loop {
+    match cur {
+      CoreTerm::Forall { body, .. } => cur = body.strip_ctx(),
+      CoreTerm::Pi { ret, .. } => cur = ret.strip_ctx(),
+      _ => break,
+    }
+  }
+  match cur {
+    CoreTerm::Sort { .. } => true,
+    CoreTerm::Free(atom) => matches!(
+      atoms
+        .path_of(*atom)
+        .and_then(|p| p.to_flat_name_path().as_str().map(str::to_owned))
+        .as_deref(),
+      Some("Type" | "Prop" | "Pred")
+    ),
+    _ => false,
+  }
+}
+
+/// Should this def's body be remembered in `MetaContext::def_bodies`, so a
+/// delta step can unfold the atom? True for the two shapes `unify`/`whnf_core`
+/// are asked to reduce: an ELIMINATOR (a `Lam` chain ending in a `match`) and
+/// a TYPE ALIAS (`declared_type_is_a_sort`).
+///
+/// What stays out is a plain value (`def answer : I64 := 42`) and an ordinary
+/// function (`def f (x : I64) : I64 := x + 1`) — unfolding those is not a
+/// type-level step.
+pub(crate) fn body_should_be_unfoldable(
+  body: &CoreTerm,
+  declared: &CoreTerm,
+  atoms: &AtomTable,
+) -> bool {
+  body_is_reducible_eliminator(body) || declared_type_is_a_sort(declared, atoms)
 }
 
 /// Refine a match arm's EXPECTED type with the constructor the arm binds:
