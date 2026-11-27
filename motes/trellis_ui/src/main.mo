@@ -6,7 +6,7 @@
 // The graph file is `graph.tsv` beside the page; `trellis serve` provides
 // it (and `trellis extract -o` writes one for any static server).
 
-use oak::app {Host}
+use trunk::host {Host, Host.run_effect}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 use web_wasm::fetch {Fetch.begin, Fetch.poll, Fetch.status, Fetch.read}
 use web_wasm::types {RequestId}

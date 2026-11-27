@@ -24,10 +24,12 @@
 use std::ref {Ref, Ref.get, Ref.set, Ref.update}
 use xml_html::html {Html.Node}
 use web_event::event {WebEvent, HandlerResult, ListenerFlags}
-use oak::app {
-    Command, Host, Host.run_effect, Program, Program.init, Program.step, Program.view,
-    Program.subscriptions,
-}
+use trunk::command {Command}
+use trunk::program {Program, Program.init, Program.step, Program.view, Program.subscriptions}
+use trunk::host {Host, Host.run_effect}
+use oak::typed {Oak.Node}
+use oak::events {Subscription}
+use oak::command {OakCmd}
 use oak::typed {Oak.Node, Oak.Lowered, Oak.lower, Handler.id, Handler.spec_of}
 use oak::events {Subscription}
 use web_wasm::dom {
@@ -727,7 +729,7 @@ pub type RuntimeState (S : Type) (Msg : Type) {
 /// selector, and the markup is the serializer's exact output (no added
 /// whitespace -- `Patch.hydrate` matches `childNodes` positionally).
 pub def Runtime.mount {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) : IO Unit := do {
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd) : IO Unit := do {
     let root <- Dom.root;
     let model := Program.init prog;
     let subs := (Program.subscriptions prog) model;
@@ -923,7 +925,7 @@ def Runtime.apply_focus (selectors : List String) : IO Unit :=
 /// nothing was dispatched, and after `Command.quit`, so the rAF loop costs
 /// one comparison per frame.
 pub def Runtime.tick {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) : IO Unit := do {
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd) (host : Host IO E Msg) : IO Unit := do {
     let state <- Runtime.load_state;
     let snapshot : RuntimeState S Msg <- Ref.get state;
     match snapshot {
@@ -937,7 +939,8 @@ pub def Runtime.tick {S : Type} {Msg : Type} {E : Type}
 }
 
 def Runtime.drain {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (state : Ref (RuntimeState S Msg))
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (state : Ref (RuntimeState S Msg))
     (root : Node) (last : Html.Node) (model : S) (queue : List Msg)
     (handlers : List (Pair U32 (WebEvent -> HandlerResult Msg)))
     (subs : List (Subscription Msg)) (timers : List (Pair I64 Msg)) : IO Unit := do {
@@ -1284,19 +1287,21 @@ def Runtime.load_state {S : Type} {Msg : Type} : IO (Ref (RuntimeState S Msg)) :
 // ─── The monomorphic IO fold (mirrors oak/src/app.mo) ─────────────────
 
 pub def Runtime.run_batch {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (msgs : List Msg) : IO (Pair S Bool) :=
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (msgs : List Msg) : IO (Pair S Bool) :=
     Runtime.run_pending prog host model msgs
 
 #[terminating]
 def Runtime.run_pending {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (msgs : List Msg) : IO (Pair S Bool) := do {
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (msgs : List Msg) : IO (Pair S Bool) := do {
     let stepped <- Runtime.step_batch prog host model msgs;
     Runtime.run_stepped prog host stepped
 }
 
 #[terminating]
 def Runtime.run_stepped {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg)
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd) (host : Host IO E Msg)
     (stepped : Pair (Pair S Bool) (List Msg)) : IO (Pair S Bool) :=
     match stepped {
         Pair.pair inner pending => Runtime.run_result prog host inner pending,
@@ -1304,7 +1309,7 @@ def Runtime.run_stepped {S : Type} {Msg : Type} {E : Type}
 
 #[terminating]
 def Runtime.run_result {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg)
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd) (host : Host IO E Msg)
     (inner : Pair S Bool) (pending : List Msg) : IO (Pair S Bool) :=
     match inner {
         Pair.pair model quit =>
@@ -1315,7 +1320,8 @@ def Runtime.run_result {S : Type} {Msg : Type} {E : Type}
 
 #[terminating]
 def Runtime.step_batch {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (msgs : List Msg)
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (msgs : List Msg)
     : IO (Pair (Pair S Bool) (List Msg)) := match msgs {
     List.empty => IO.pure (Pair.pair (Pair.pair model false) List.empty),
     List.cons msg rest => Runtime.step_msg prog host model rest (Program.step prog model msg),
@@ -1323,17 +1329,18 @@ def Runtime.step_batch {S : Type} {Msg : Type} {E : Type}
 
 #[terminating]
 def Runtime.step_msg {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (rest : List Msg)
-    (stepped : Pair S (Command E Msg)) : IO (Pair (Pair S Bool) (List Msg)) :=
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (rest : List Msg)
+    (stepped : Pair S (Command E Msg OakCmd)) : IO (Pair (Pair S Bool) (List Msg)) :=
     match stepped {
         Pair.pair next_model cmd => Runtime.step_cmd prog host next_model rest cmd,
     }
 
 #[terminating]
 def Runtime.step_cmd {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (rest : List Msg)
-    (cmd : Command E Msg) : IO (Pair (Pair S Bool) (List Msg)) :=
-    let cmd : Command E Msg := cmd in
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (rest : List Msg)
+    (cmd : Command E Msg OakCmd) : IO (Pair (Pair S Bool) (List Msg)) :=
     match cmd {
         Command.none => Runtime.step_batch prog host model rest,
         Command.quit => IO.pure (Pair.pair (Pair.pair model true) List.empty),
@@ -1359,49 +1366,55 @@ def Runtime.step_cmd {S : Type} {Msg : Type} {E : Type}
             let _ <- Ref.update state (Runtime.add_timer id msg);
             Runtime.step_batch prog host model rest
         },
-        Command.focus selector => do {
-            let state <- Runtime.load_state;
-            let _ <- Ref.update state (Runtime.add_focus selector);
-            Runtime.step_batch prog host model rest
-        },
         Command.after_render effect => do {
             let state <- Runtime.load_state;
             let _ <- Ref.update state (Runtime.add_paint (Runtime.paint_thunk host effect));
             Runtime.step_batch prog host model rest
         },
         Command.batch cmds => Runtime.step_cmds prog host model rest cmds,
-        // A lost wake-up must never leave an event queued and unread.
-        Command.rtc_set_remote key sdp => do {
-            let failed <- Runtime.rtc_set_remote key sdp;
-            let _ <- Runtime.on_rtc_failure failed;
+        // The four browser commands ride in `extension`; the shared fold knows
+        // nothing about them, so the shell is the only interpreter.
+        Command.extension payload => do {
+            let _ <- Runtime.run_extension payload;
             Runtime.step_batch prog host model rest
         },
-        Command.rtc_add_ice key ice => do {
+    }
+
+/// Interpret one HOST-OWNED command. This is where Oak's browser vocabulary is
+/// actually performed: `trunk`'s fold treats `Command.extension` as inert and
+/// leaves the payload to the shell, which is what lets one core serve several
+/// hosts (`oak`'s own pure fold drops these, and so does `trunk`'s).
+///
+/// The two `do` branches that park state (`focus`, the paint thunk) are why
+/// this stays `IO Unit` rather than returning anything: the shared fold only
+/// needs to know the command was handled.
+def Runtime.run_extension {S : Type} {Msg : Type} (payload : OakCmd) : IO Unit :=
+    match payload {
+        OakCmd.focus selector => do {
+            let state <- Runtime.load_state;
+            let _ <- Ref.update state (Runtime.add_focus selector);
+            IO.pure Unit.unit
+        },
+        OakCmd.ws_send url data => Runtime.send_on_socket url data,
+        OakCmd.sound fx => Runtime.play_fx fx,
+        OakCmd.media cmd => Runtime.run_media cmd,
+        // A lost wake-up must never leave an event queued and unread: a failed
+        // RTC call is reported through `on_rtc_failure` and the fold moves on.
+        OakCmd.rtc_set_remote key desc => do {
+            let failed <- Runtime.rtc_set_remote key desc;
+            Runtime.on_rtc_failure failed
+        },
+        OakCmd.rtc_add_ice key ice => do {
             let failed <- Runtime.rtc_add_ice key ice;
-            let _ <- Runtime.on_rtc_failure failed;
-            Runtime.step_batch prog host model rest
+            Runtime.on_rtc_failure failed
         },
-        Command.rtc_open_channel key label retrans => do {
+        OakCmd.rtc_open_channel key label retrans => do {
             let failed <- Runtime.rtc_open_channel key label retrans;
-            let _ <- Runtime.on_rtc_failure failed;
-            Runtime.step_batch prog host model rest
+            Runtime.on_rtc_failure failed
         },
-        Command.rtc_send key label data => do {
+        OakCmd.rtc_send key label data => do {
             let failed <- Runtime.rtc_send key label data;
-            let _ <- Runtime.on_rtc_failure failed;
-            Runtime.step_batch prog host model rest
-        },
-        Command.ws_send url data => do {
-            let _ <- Runtime.send_on_socket url data;
-            Runtime.step_batch prog host model rest
-        },
-        Command.sound fx => do {
-            let _ <- Runtime.play_fx fx;
-            Runtime.step_batch prog host model rest
-        },
-        Command.media cmd => do {
-            let _ <- Runtime.run_media cmd;
-            Runtime.step_batch prog host model rest
+            Runtime.on_rtc_failure failed
         },
     }
 
@@ -1414,15 +1427,17 @@ def Runtime.paint_thunk {E : Type} {Msg : Type} (host : Host IO E Msg) (effect :
 /// and `after`/`focus`/`after_render` are performed as they are met.
 #[terminating]
 def Runtime.step_cmds {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (rest : List Msg)
-    (cmds : List (Command E Msg)) : IO (Pair (Pair S Bool) (List Msg)) := do {
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (rest : List Msg)
+    (cmds : List (Command E Msg OakCmd)) : IO (Pair (Pair S Bool) (List Msg)) := do {
     let collected <- Runtime.collect_cmds host cmds List.empty List.empty false;
     Runtime.finish_cmds prog host model rest collected
 }
 
 #[partial]
 def Runtime.finish_cmds {S : Type} {Msg : Type} {E : Type}
-    (prog : Program S Msg E) (host : Host IO E Msg) (model : S) (rest : List Msg)
+    (prog : Program S Msg E (Oak.Node Msg) (Subscription Msg) OakCmd)
+    (host : Host IO E Msg) (model : S) (rest : List Msg)
     (collected : Pair (Pair (List Msg) (List Msg)) Bool) : IO (Pair (Pair S Bool) (List Msg)) :=
     match collected {
         Pair.pair pair quit =>
@@ -1443,7 +1458,7 @@ def Runtime.finish_cmds {S : Type} {Msg : Type} {E : Type}
 
 #[partial]
 def Runtime.collect_cmds {E : Type} {Msg : Type} (host : Host IO E Msg)
-    (cmds : List (Command E Msg)) (perf : List Msg) (disp : List Msg) (quit : Bool)
+    (cmds : List (Command E Msg OakCmd)) (perf : List Msg) (disp : List Msg) (quit : Bool)
     : IO (Pair (Pair (List Msg) (List Msg)) Bool) :=
     match cmds {
         List.empty => IO.pure (Pair.pair (Pair.pair perf disp) quit),
@@ -1466,11 +1481,6 @@ def Runtime.collect_cmds {E : Type} {Msg : Type} (host : Host IO E Msg)
                     let _ <- Ref.update state (Runtime.add_timer id msg);
                     Runtime.collect_cmds host more perf disp quit
                 },
-                Command.focus selector => do {
-                    let state <- Runtime.load_state;
-                    let _ <- Ref.update state (Runtime.add_focus selector);
-                    Runtime.collect_cmds host more perf disp quit
-                },
                 Command.after_render effect => do {
                     let state <- Runtime.load_state;
                     let _ <- Ref.update state (Runtime.add_paint (Runtime.paint_thunk host effect));
@@ -1478,36 +1488,8 @@ def Runtime.collect_cmds {E : Type} {Msg : Type} (host : Host IO E Msg)
                 },
                 Command.batch inner =>
                     Runtime.collect_cmds host (List.append inner more) perf disp quit,
-                Command.rtc_set_remote key sdp => do {
-                    let failed <- Runtime.rtc_set_remote key sdp;
-                    let _ <- Runtime.on_rtc_failure failed;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.rtc_add_ice key ice => do {
-                    let failed <- Runtime.rtc_add_ice key ice;
-                    let _ <- Runtime.on_rtc_failure failed;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.rtc_open_channel key label retrans => do {
-                    let failed <- Runtime.rtc_open_channel key label retrans;
-                    let _ <- Runtime.on_rtc_failure failed;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.rtc_send key label data => do {
-                    let failed <- Runtime.rtc_send key label data;
-                    let _ <- Runtime.on_rtc_failure failed;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.ws_send url data => do {
-                    let _ <- Runtime.send_on_socket url data;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.sound fx => do {
-                    let _ <- Runtime.play_fx fx;
-                    Runtime.collect_cmds host more perf disp quit
-                },
-                Command.media cmd => do {
-                    let _ <- Runtime.run_media cmd;
+                Command.extension payload => do {
+                    let _ <- Runtime.run_extension payload;
                     Runtime.collect_cmds host more perf disp quit
                 },
             },

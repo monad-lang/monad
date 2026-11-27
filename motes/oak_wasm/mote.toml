@@ -24,6 +24,11 @@ workspace = true
 [dependencies.oak]
 path = "../oak"
 
+# The shared Elm core. `oak` re-exports it, but this mote names `Command`
+# and its constructors directly in the fold, so the dependency is explicit.
+[dependencies.trunk]
+path = "../trunk"
+
 [dependencies.web_wasm]
 path = "../web_wasm"
 

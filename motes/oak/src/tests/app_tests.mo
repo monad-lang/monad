@@ -5,7 +5,15 @@
 // `RenderM` helpers in html_t_tests.mo must not collide with these.
 
 use std::list {}
-use lib::app {Program, Program.run_batch, Program.step, Program.view, Command, Host}
+use trunk::program {Program}
+use trunk::command {
+    Command, Command.none, Command.quit, Command.dispatch, Command.perform,
+    Command.batch, Command.after, Command.after_render,
+}
+use trunk::host {Host, Host.host, Host.run_effect}
+use lib::command {OakCmd, OakCommand, Command.focus}
+use lib::events {Subscription}
+use lib::app {OakProgram, run_batch, Program.with_subs, Program.step, Program.view, Program.init}
 use lib::elements {Html.li, Html.text, Html.ul}
 use lib::typed {Oak.Node, Oak.to_html}
 use xml_html::html {Html.to_string}
@@ -48,7 +56,7 @@ def app_mock_host : Host AppM String String :=
 def log_add (log : List String) (s : String) : List String :=
     List.append log (List.cons s List.empty)
 
-def app_update (log : List String) (m : String) : Pair (List String) (Command String String) :=
+def app_update (log : List String) (m : String) : Pair (List String) (Command String String OakCmd) :=
     if String.beq m "dispatch"
     then Pair.pair (log_add log "dispatch") (Command.dispatch "next")
     else if String.beq m "effect"
@@ -84,13 +92,18 @@ def log_items (log : List String) : List (Oak.Node String) :=
 def app_view (log : List String) : Oak.Node String :=
     Html.ul List.empty (log_items log)
 
-def app_under_test : Program (List String) String String :=
-    Program.app List.empty app_update app_view
+// `Program.with_subs` rather than `Program.app`: the two agree (the fourth
+// argument is `no_subscriptions`), but `with_subs` takes `Sub` from a real
+// argument instead of leaving it to be inferred from the expected type,
+// which the bootstrap host does not solve.
+def app_under_test
+    : Program (List String) String String (Oak.Node String) (Subscription String) OakCmd :=
+    Program.with_subs List.empty app_update app_view (fn (_s : List String) => List.empty)
 
 // ═══ Reading the result back ═══
 
 def app_run (msgs : List String) : AppM (Pair (List String) Bool) :=
-    Program.run_batch app_under_test app_mock_host List.empty msgs
+    run_batch app_under_test app_mock_host List.empty msgs
 
 def pair_log (p : Pair (List String) Bool) : List String :=
     match p { Pair.pair log _ => log }
@@ -116,7 +129,7 @@ def app_strs_eq (a : List String) (b : List String) : Bool :=
         }
     }
 
-def cmd_is_none (c : Command String String) : Bool :=
+def cmd_is_none (c : Command String String OakCmd) : Bool :=
     match c { Command.none => true, _ => false }
 
 // ═══ Tests ═══
@@ -177,7 +190,7 @@ def test_batch_after_and_focus_are_inert : Bool :=
 
 #[test]
 def test_step_is_pure : Bool :=
-    let p : Pair (List String) (Command String String) := Program.step app_under_test List.empty "a" in
+    let p : Pair (List String) (Command String String OakCmd) := Program.step app_under_test List.empty "a" in
     match p {
         Pair.pair log cmd => app_strs_eq log ["a"] && cmd_is_none cmd
     }

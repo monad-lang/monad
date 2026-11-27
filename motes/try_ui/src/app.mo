@@ -6,7 +6,12 @@
 /// updates `source` but not the rendered text, so the caret and undo stack
 /// survive re-renders. Loading an example changes the editor's key, which
 /// remounts the textarea with the new text.
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host, Host.run_effect}
+use trunk::program {Program, Program.with_subs}
+use oak::command {OakCmd}
+use oak::typed {Oak.Node}
+use oak::events {Subscription}
 use oak::elements {
     Html.button, Html.class_, Html.div, Html.disabled, Html.h1, Html.id_, Html.key,
     Html.node, Html.p, Html.placeholder, Html.span, Html.spellcheck, Html.text,
@@ -61,7 +66,7 @@ def first_source : String :=
         List.empty => "def main : I64 := 2 + 3\n",
     }
 
-pub def try_update (m : TryModel) (msg : TryMsg) : Pair TryModel (Command TryEffect TryMsg) :=
+pub def try_update (m : TryModel) (msg : TryMsg) : Pair TryModel (Command TryEffect TryMsg OakCmd) :=
     match msg {
         TryMsg.source_changed text => Pair.pair { m with source := text } Command.none,
         TryMsg.load_example index => load_example_pair m index,
@@ -89,13 +94,13 @@ def finish_model (m : TryModel) (status : String) (value : String) (typ : String
     (error : String) (notes : String) : TryModel :=
     { m with running := false, status := status, value := value, typ := typ, error := error, notes := notes }
 
-def load_example_pair (m : TryModel) (index : I64) : Pair TryModel (Command TryEffect TryMsg) :=
+def load_example_pair (m : TryModel) (index : I64) : Pair TryModel (Command TryEffect TryMsg OakCmd) :=
     match example_at index try_examples {
         Option.none => Pair.pair m Command.none,
         Option.some e =>
             let next_seq : I64 := I64.add m.editor_seq 1
             in
-            let cmd : Command TryEffect TryMsg :=
+            let cmd : Command TryEffect TryMsg OakCmd :=
                 if m.running then Command.perform TryEffect.cancel else Command.none
             in
             Pair.pair
@@ -115,10 +120,10 @@ def example_at (index : I64) (exs : List TryExample) : Option TryExample :=
 /// Empty the scratchpad. A fresh `editor_key` remounts the uncontrolled
 /// textarea; a run in flight is cancelled so its result cannot land in the
 /// cleared pane.
-def clear_pair (m : TryModel) : Pair TryModel (Command TryEffect TryMsg) :=
+def clear_pair (m : TryModel) : Pair TryModel (Command TryEffect TryMsg OakCmd) :=
     let next_seq : I64 := I64.add m.editor_seq 1
     in
-    let cmd : Command TryEffect TryMsg :=
+    let cmd : Command TryEffect TryMsg OakCmd :=
         if m.running then Command.perform TryEffect.cancel else Command.none
     in
     Pair.pair
@@ -287,5 +292,6 @@ def key_handler (e : WebEvent) : HandlerResult TryMsg :=
 
 // ─── Program ──────────────────────────────────────────────────────────
 
-pub def try_app : Program TryModel TryMsg TryEffect :=
+pub def try_app
+    : Program TryModel TryMsg TryEffect (Oak.Node TryMsg) (Subscription TryMsg) OakCmd :=
     Program.with_subs try_init try_update try_view try_subscriptions

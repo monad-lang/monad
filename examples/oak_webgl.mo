@@ -31,7 +31,9 @@
 use oak::typed {Oak.Node}
 use oak::elements {Html.canvas, Html.div, Html.id_, Html.key, Html.span, Html.style_attr, Html.text}
 use oak::events {Subscription}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host, Host.run_effect}
+use trunk::program {Program, Program.with_subs}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 use web_event::event {WebEvent}
 use web_wasm::dom {Dom.query}
@@ -79,7 +81,7 @@ struct Model {
 def init : Model := { status := "starting", scene := Option.none, setting_up := false }
 
 def on_frame (status : String) (scene : Option Scene) (setting_up : Bool) (t : F64)
-    : Pair Model (Command Fx Msg) :=
+    : Pair Model (Command Fx Msg OakCmd) :=
     match scene {
         Option.some s =>
             let m : Model := { status := status, scene := Option.some s, setting_up := false } in
@@ -89,7 +91,7 @@ def on_frame (status : String) (scene : Option Scene) (setting_up : Bool) (t : F
             if setting_up then Pair.pair m Command.none else Pair.pair m (Command.after_render Fx.setup),
     }
 
-def update (model : Model) (msg : Msg) : Pair Model (Command Fx Msg) :=
+def update (model : Model) (msg : Msg) : Pair Model (Command Fx Msg OakCmd) :=
     match model {
         { status, scene, setting_up } =>
             match msg {

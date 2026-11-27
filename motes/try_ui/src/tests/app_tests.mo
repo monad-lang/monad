@@ -4,7 +4,8 @@ use lib::app {
     TryEffect, TryExample, TryModel, TryMsg, try_examples, try_init, try_subscriptions,
     try_update, try_view,
 }
-use oak::app {Command}
+use trunk::command {Command}
+use oak::command {OakCmd}
 use oak::typed {Oak.to_html}
 use xml_html::html {Html.to_string}
 
@@ -21,7 +22,7 @@ def started_source (msg : TryMsg) : Option String :=
             },
     }
 
-def cancel_requested (cmd : Command TryEffect TryMsg) : Bool :=
+def cancel_requested (cmd : Command TryEffect TryMsg OakCmd) : Bool :=
     match cmd {
         Command.perform e =>
             match e {

@@ -52,6 +52,11 @@ workspace = true
 [dependencies.oak]
 workspace = true
 
+# The shared Elm core: `Command`/`Program`/`Host` and the batch fold, so
+# this app names them directly instead of going through `oak::app`.
+[dependencies.trunk]
+workspace = true
+
 [dependencies.oak_ui]
 workspace = true
 

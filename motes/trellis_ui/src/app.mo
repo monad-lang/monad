@@ -14,7 +14,9 @@ use std::list {List.filter, List.any, List.intercalate, List.filter_map}
 use std::map {HashMap}
 use oak::typed {Oak.Node, Oak.Attr, Oak.of_html}
 use xml_html::html {Html.Node}
-use oak::app {Program, Program.with_subs, Command}
+use trunk::command {Command}
+use trunk::program {Program, Program.with_subs}
+use oak::command {OakCmd}
 use oak::events {Html.on, Html.on_click, Subscription, Subscription.animation_frame_msg}
 use oak::elements {
     Html.div, Html.span, Html.p, Html.ul, Html.li, Html.a, Html.h2, Html.h3, Html.button, Html.type_,
@@ -152,7 +154,13 @@ pub def Trellis.Model.initial (url : String) : Trellis.Model :=
 
 // ═══ Update ═══
 
-def stay (m : Trellis.Model) : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg) := Pair.pair m Command.none
+// `Command.none` is polymorphic in every parameter, and the bootstrap host does
+// not solve them from a `Pair`'s expected type, so the idle command is built by
+// a def whose own declared type fixes them.
+def idle {E : Type} {Msg : Type} : Command E Msg OakCmd := Command.none
+
+def stay (m : Trellis.Model) : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg OakCmd) :=
+    Pair.pair m idle
 
 def hit_keys (hits : List Fuzzy.Hit) : List String := List.map (fn (h : Fuzzy.Hit) => h.key) hits
 
@@ -307,7 +315,7 @@ def with_detail (m : Trellis.Model) : Trellis.Model :=
     }
 
 def keep_detail (before : String) (step : Pair Trellis.Model
-    (Command Trellis.Effect Trellis.Msg)) : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg) :=
+    (Command Trellis.Effect Trellis.Msg OakCmd)) : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg OakCmd) :=
     match step {
         Pair.pair m cmd => if String.beq before m.view.selected then step else fetch_source (with_detail m) cmd,
     }
@@ -321,8 +329,8 @@ def selected_module (m : Trellis.Model) : String :=
 /// Start fetching the selected declaration's module source unless it is
 /// in, or already on its way (or has failed: a static host has no
 /// `/source`, and asking again per click would only repeat the 404).
-def fetch_source (m : Trellis.Model) (cmd : Command Trellis.Effect Trellis.Msg) : Pair Trellis.Model
-    (Command Trellis.Effect Trellis.Msg) :=
+def fetch_source (m : Trellis.Model) (cmd : Command Trellis.Effect Trellis.Msg OakCmd) : Pair Trellis.Model
+    (Command Trellis.Effect Trellis.Msg OakCmd) :=
     let module : String := selected_module m in
     if String.is_empty module || Smap.has module m.sources || Smap.has module m.source_state then Pair.pair m cmd
     else Pair.pair { m with source_state := Smap.insert module "loading" m.source_state }
@@ -371,10 +379,11 @@ def store_source (m : Trellis.Model) (module : String) (text : String) : Trellis
     if String.beq (selected_module next) module then with_code next else next
 
 pub def Trellis.update (m : Trellis.Model) (msg : Trellis.Msg) : Pair Trellis.Model
-    (Command Trellis.Effect Trellis.Msg) :=
+    (Command Trellis.Effect Trellis.Msg OakCmd) :=
     keep_detail m.view.selected (update_step m msg)
 
-def update_step (m : Trellis.Model) (msg : Trellis.Msg) : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg) :=
+def update_step (m : Trellis.Model) (msg : Trellis.Msg)
+    : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg OakCmd) :=
     match msg {
         Trellis.Msg.start => Pair.pair { m with status := "loading" } (Command.perform (Trellis.Effect.fx_fetch m.url)),
         Trellis.Msg.fetch_started req => Pair.pair m (Command.after poll_delay (Trellis.Msg.fetch_poll req)),
@@ -793,7 +802,9 @@ def shell (m : Trellis.Model) : Oak.Node Trellis.Msg :=
                 Html.aside [Html.class_ ["trellis-detail"], Html.aria "label" "Selection"] [detail m]]]
         [Ui.muted [Ui.small] List.empty [Html.text (stats_line m)]]
 
-pub def Trellis.program (url : String) : Program Trellis.Model Trellis.Msg Trellis.Effect :=
+pub def Trellis.program (url : String)
+    : Program Trellis.Model Trellis.Msg Trellis.Effect (Oak.Node Trellis.Msg)
+        (Subscription Trellis.Msg) OakCmd :=
     Program.with_subs (Trellis.Model.initial url) Trellis.update Trellis.view Trellis.subscriptions
 
 /// The app's own styles: layout of the main area and the search results,

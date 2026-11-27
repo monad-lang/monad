@@ -76,9 +76,18 @@ pub struct MetaContext {
   trail: Vec<MetaId>,
   /// Depth of nested speculative attempts (see `trail`).
   speculating: u32,
-  /// Guard against a self-referential alias (`def A : Type := A`): the set of
-  /// def atoms currently being unfolded by `unfold_applied_alias`.
+  /// Guard against a self-referential alias (`def A : Type := A`): the def
+  /// atoms currently being unfolded by `unfold_applied_alias`, innermost
+  /// last. `try_alias_expansion` refuses to START an expansion while this is
+  /// non-empty (see its own comment), so the stack is at most one deep and the
+  /// field doubles as the "already expanding" flag.
   unfolding: Vec<Atom>,
+  /// How many applied-alias expansions are in flight, INCLUDING the recursive
+  /// unification each one drives — `unfolding` alone cannot bound that, because
+  /// `unfold_applied_alias` pops its own guard before the comparison runs. A
+  /// chain of aliases that expands without making progress (an alias whose body
+  /// is itself, reached through another alias) would otherwise re-enter forever.
+  alias_expansion_depth: u32,
 }
 
 impl MetaContext {
@@ -523,6 +532,11 @@ impl MetaContext {
   }
 }
 
+/// How many nested applied-alias expansions one unification may run. A
+/// consumer's chain is two or three deep (`Command` -> `trunk::Command`), so
+/// this is a self-reference backstop rather than a nesting limit.
+const ALIAS_EXPANSION_FUEL: u32 = 4;
+
 /// Try to make `a` and `b` unify by unfolding an APPLIED def alias on either
 /// side. `None` means "not an applied alias here, or the expansion did not
 /// help" — the caller then reports its own mismatch exactly as before.
@@ -536,6 +550,27 @@ fn try_alias_expansion(
   b: &CoreTerm,
 ) -> Option<Result<(), UnifyError>> {
   for expand_left in [true, false] {
+    // Two bounds on re-entry, because `unfold_applied_alias`'s own per-atom
+    // guard is popped before the comparison below runs.
+    //
+    // First, a mutually expanding pair (`def A E := B E` beside
+    // `def B E := A E`, or the alias-of-an-alias chain a consumer writes over
+    // a shared core) alternates: each side's guard is free by the time the
+    // other recurses, so the pair unwinds the stack. Refusing while ANY
+    // unfolding is in flight bounds the whole comparison to one expansion at a
+    // time and still reaches every expansion that terminates.
+    //
+    // Second, `alias_expansion_depth` counts the nested recursive unifications
+    // each expansion drives, which `unfolding` cannot see at all. Together with
+    // the no-progress check below, that terminates on every alias shape the
+    // corpus contains (the deepest real chain is `Command` -> `trunk::Command`)
+    // without a nesting limit that a legitimate consumer could reach.
+    if mctx.alias_expansion_depth >= ALIAS_EXPANSION_FUEL {
+      return None;
+    }
+    if !mctx.unfolding.is_empty() {
+      return None;
+    }
     let expanded = mctx.speculate(|m| {
       Ok(if expand_left {
         m.unfold_applied_alias(a)
@@ -546,13 +581,20 @@ fn try_alias_expansion(
     let Some(expanded) = expanded.ok().flatten() else {
       continue;
     };
+    let original = if expand_left { a } else { b };
+    if &expanded == original {
+      // No progress: unfolding again would reach the same term.
+      continue;
+    }
     // Compare with the expansion. `a`/`b` are already stripped of `Ctx` by
     // `unify`, so the expansion is compared against the same shapes.
+    mctx.alias_expansion_depth += 1;
     let attempt = if expand_left {
       mctx.speculate(|m| unify(m, &expanded, b))
     } else {
       mctx.speculate(|m| unify(m, a, &expanded))
     };
+    mctx.alias_expansion_depth -= 1;
     if let Ok(()) = attempt {
       return Some(Ok(()));
     }

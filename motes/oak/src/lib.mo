@@ -102,11 +102,42 @@ pub use lib::html_t {
     HtmlT.seal, HtmlT.emit
 }
 
+// The Elm loop, in three layers. `trunk` owns the types and the fold:
+// `Program`, `Command` (three parameters -- spell it `Command E Msg OakCmd`
+// when a signature needs the browser payload), `Host`, and
+// `Program.run_batch`. `lib::app` pins `Program`'s view/subscription/payload
+// parameters to Oak's and keeps the `Program.app`-style constructors. The
+// browser vocabulary and the two-parameter `OakCommand` alias Oak's own
+// signatures use live in `lib::command`.
+//
+// A re-export carries DECLARED names only, so each name is listed under the
+// module that actually declares it: `Command` and the core constructors
+// under `trunk`, `Command.focus`/`Command.beep`/... under `lib::command`
+// (they are Oak's browser helpers), `Program.app`/`Program.step`/... under
+// `lib::app` (pinned wrappers), and `Program.run_batch` under `trunk`.
+pub use trunk::command {
+    Command,
+    Command.none, Command.quit, Command.dispatch, Command.perform,
+    Command.after, Command.after_render, Command.batch, Command.extension,
+}
+
+pub use trunk::program {Program, Program.run_batch}
+
+pub use trunk::host {Host, Host.host, Host.run_effect, Host.ignore}
+
+pub use lib::command {
+    OakCmd, OakCmd.focus, OakCmd.ws_send, OakCmd.sound, OakCmd.media,
+    OakCmd.rtc_set_remote, OakCmd.rtc_add_ice, OakCmd.rtc_open_channel, OakCmd.rtc_send,
+    OakCommand,
+    Command.focus, Command.ws_send, Command.beep, Command.hit,
+    Command.play_file, Command.silence, Command.media_cmd,
+    Command.rtc_set_remote, Command.rtc_add_ice, Command.rtc_open_channel, Command.rtc_send
+}
+
 pub use lib::app {
-    Program, Program.app, Program.with_subs, Program.subscriptions,
-    Program.init, Program.run_batch, Program.step, Program.view,
-    Command, Host, Host.run_effect,
-    Command.beep, Command.hit, Command.play_file, Command.silence, Command.media_cmd
+    OakProgram, run_batch,
+    Program.app, Program.with_subs, Program.subscriptions,
+    Program.init, Program.step, Program.view,
 }
 
 // The sound vocabulary a `Command.beep`/`Command.hit` carries, re-exported

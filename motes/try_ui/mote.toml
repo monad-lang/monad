@@ -19,6 +19,11 @@ path = "../../std"
 [dependencies.oak]
 path = "../oak"
 
+# The shared Elm core: `Command`/`Program`/`Host` and the batch fold, so
+# this app names them directly instead of going through `oak::app`.
+[dependencies.trunk]
+path = "../trunk"
+
 [dependencies.oak_wasm]
 path = "../oak_wasm"
 

@@ -8,7 +8,8 @@ use oak_ui::graph_layout {Ui.PlacedNode}
 use oak_ui::graph {Ui.GraphMsg}
 use lib::model {Trellis.Graph.encode, Trellis.DeclNode}
 use lib::project {Trellis.Level, Trellis.Level.slug}
-use oak::app {Command}
+use trunk::command {Command}
+use oak::command {OakCmd}
 use lib::app {Trellis.Model, Trellis.Msg, Trellis.Effect, Trellis.Model.initial, Trellis.update, Trellis.view,
     Trellis.selected_key, Trellis.source_url}
 use lib::tests::support {fixture}
@@ -142,7 +143,7 @@ def test_signature_links_the_types_it_names : Bool :=
         && List.any (fn (d : Trellis.DeclNode) => String.beq d.id "lang::typecheck::infer::Ty") m.sig_types
 
 #[terminating]
-def fetches_source (module : String) (cmd : Command Trellis.Effect Trellis.Msg) : Bool :=
+def fetches_source (module : String) (cmd : Command Trellis.Effect Trellis.Msg OakCmd) : Bool :=
     match cmd {
         Command.batch cmds => List.any (fetches_source module) cmds,
         Command.perform e =>
@@ -151,14 +152,14 @@ def fetches_source (module : String) (cmd : Command Trellis.Effect Trellis.Msg) 
         _ => false,
     }
 
-def unify_picked : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg) :=
+def unify_picked : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg OakCmd) :=
     Trellis.update ready (Trellis.Msg.pick "decl" "lang::typecheck::unify::whnf")
 
 #[test]
 def test_selecting_a_decl_fetches_its_module_once : Bool :=
     match unify_picked {
         Pair.pair m cmd =>
-            let again : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg) :=
+            let again : Pair Trellis.Model (Command Trellis.Effect Trellis.Msg OakCmd) :=
                 Trellis.update m (Trellis.Msg.pick "decl" "lang::typecheck::unify::unify") in
             fetches_source "lang::typecheck::unify" cmd
                 && (match again { Pair.pair _ cmd2 => Bool.not (fetches_source "lang::typecheck::unify" cmd2) })

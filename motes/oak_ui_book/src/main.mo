@@ -2,7 +2,7 @@
 // (`motes/oak_wasm/src/program.mo`) and the browser host that persists the
 // selected story and theme in local storage.
 
-use oak::app {Host}
+use trunk::host {Host, Host.run_effect}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 use web_wasm::storage {Storage.get, Storage.set}
 use lib::story {Book.Msg}

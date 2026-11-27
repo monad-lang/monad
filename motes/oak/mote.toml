@@ -24,6 +24,12 @@ workspace = true
 [dependencies.web_event]
 workspace = true
 
+# The host-agnostic Elm core (Program/Command/Host and the fold), shared with
+# Canopy and later tui. Oak instantiates its third parameter with `OakCmd`, so
+# every Oak signature keeps reading `Command E Msg` (src/command.mo).
+[dependencies.trunk]
+workspace = true
+
 # `Ssr.to_response` names `http.Response`; the view library itself never
 # depends on the server (`moon` does not depend on Oak).
 [dependencies.http]

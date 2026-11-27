@@ -19,7 +19,11 @@ use oak::elements {
     Html.aria, Html.style_attr, Html.id_, Html.placeholder, Html.key,
 }
 use oak::events {Html.on_click, Subscription, Subscription.animation_frame_msg}
-use oak::app {Command, Program}
+use trunk::command {Command}
+use trunk::program {Program}
+use oak::events {Subscription}
+use oak::typed {Oak.Node}
+use oak::command {OakCmd}
 use oak_ui::vocab {
     Ui.Opt, Ui.primary, Ui.success, Ui.danger, Ui.info, Ui.small, Ui.ghost, Ui.outline, Ui.soft,
     Ui.full, Ui.cls, Ui.gap,
@@ -125,9 +129,9 @@ def log_entry (m : Book.Model) (entry : String) : Book.Model :=
 
 // ═══ Update ═══
 
-def stay (m : Book.Model) : Pair Book.Model (Command Book.Effect Book.Msg) := Pair.pair m Command.none
+def stay (m : Book.Model) : Pair Book.Model (Command Book.Effect Book.Msg OakCmd) := Pair.pair m Command.none
 
-def save (m : Book.Model) : Pair Book.Model (Command Book.Effect Book.Msg) :=
+def save (m : Book.Model) : Pair Book.Model (Command Book.Effect Book.Msg OakCmd) :=
     Pair.pair m (Command.perform (Book.Effect.book_fx_save m.selected m.theme))
 
 #[terminating]
@@ -138,7 +142,7 @@ def has_story (stories : List Book.Story) (id : String) : Bool :=
     }
 
 pub def Book.update (stories : List Book.Story) (m : Book.Model) (msg : Book.Msg)
-    : Pair Book.Model (Command Book.Effect Book.Msg) :=
+    : Pair Book.Model (Command Book.Effect Book.Msg OakCmd) :=
     match msg {
         Book.Msg.book_select id => save { m with selected := id, nav_open := false },
         Book.Msg.book_search q => stay { m with query := q },
@@ -448,7 +452,9 @@ pub def Book.view (stories : List Book.Story) (m : Book.Model) : Oak.Node Book.M
         [Ui.muted [Ui.small] List.empty [Html.text "oak_ui \u{00B7} components for Oak"]]
 
 /// The explorer as an Oak program.
-pub def Book.program (stories : List Book.Story) : Program Book.Model Book.Msg Book.Effect :=
+pub def Book.program (stories : List Book.Story)
+    : Program Book.Model Book.Msg Book.Effect (Oak.Node Book.Msg)
+        (Subscription Book.Msg) OakCmd :=
     Program.with_subs (Book.init stories) (Book.update stories) (Book.view stories) Book.subscriptions
 
 // ═══ The explorer's own chrome ═══
