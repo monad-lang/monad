@@ -62,6 +62,7 @@ members = [
   "motes/unicode",
   "motes/toml",
   "motes/toolkit",
+  "motes/trunk",
   "motes/tui",
   "motes/tls",
   "motes/serde",
@@ -209,6 +210,13 @@ path = "motes/toolkit"
 
 [workspace.dependencies.trellis_ui]
 path = "motes/trellis_ui"
+
+# The host-agnostic Elm core Oak, Canopy (and later tui) instantiate.
+# It is a COMPILER INPUT: `oak` reaches the compiler through
+# `docgen` -> `acorn`, so this mote is in `nix/monad.nix`'s
+# `compilerSrc` and in `scripts/build-self-hosted.sh`'s scan.
+[workspace.dependencies.trunk]
+path = "motes/trunk"
 
 [workspace.dependencies.tui]
 path = "motes/tui"

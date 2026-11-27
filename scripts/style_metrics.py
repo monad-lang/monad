@@ -81,7 +81,7 @@ def scope_hashmap_fields(root: Path) -> int:
                 n += 1
     return n
 
-TYPE_DECL_RE = re.compile(r"^\s*(?:pub\s+|priv\s+)?type\s+([A-Za-z_][\w.]*)[^{]*\{\s*$")
+TYPE_DECL_RE = re.compile(r"^\s*(?:pub\s+|priv\s+)?type\s+([A-Za-z_][\w.]*)([^{]*)\{\s*$")
 STRUCT_DECL_RE = re.compile(r"^\s*(?:pub\s+|priv\s+)?struct\s+([A-Za-z_][\w.]*)[^{]*\{")
 DEF_RE = re.compile(r"^\s*(?:pub\s+|priv\s+)?def\s+([A-Za-z_][\w.']*)")
 TOP_DECL_RE = re.compile(r"^(?:pub |priv )?(?:def|type|struct|class|instance|use|open|infix|mote)\b")
@@ -186,7 +186,19 @@ def analyse(root: Path) -> tuple[dict[str, int], dict[str, Counter]]:
                 #                    a struct with no fields buys nothing
                 has_named = re.search(r"\(\s*[a-z_]\w*\s*:", ctor)
                 has_any_param = "(" in ctor or ":" in ctor
-                if has_named:
+                # A PARAMETERIZED single-constructor type is never a `struct`
+                # candidate: `struct F (A : Type) { ... }` does not parse
+                # (`expected '{'` at the parameter), so the rewrite this
+                # counter measures is unavailable and calling it "convertible"
+                # is a false positive. The parameter list is in the declaration
+                # HEADER (group 2) -- the constructor text never mentions
+                # `Type`, so the header is the only place the signal exists.
+                # 44 pre-existing types move out of the counter this way
+                # (`Sigma`, `Vec`, every transformer, `Oak.Node`, `tui.App`,
+                # `trunk.Program`, ...), which is why the baseline drops.
+                if "(" in mt.group(2):
+                    m["single_ctor_type_generic"] += 1
+                elif has_named:
                     named_field_types.add(name.split(".")[-1])
                     m["single_ctor_type_convertible"] += 1
                 elif has_any_param:
@@ -356,7 +368,7 @@ def git_head(root: Path) -> str:
 KEY_ORDER = [
     "mo_files", "total_lines", "production_lines", "comment_lines",
     "doc_comment_lines", "blank_lines", "test_body_lines", "total_defs",
-    "single_ctor_type", "single_ctor_type_convertible",
+    "single_ctor_type", "single_ctor_type_convertible", "single_ctor_type_generic",
     "single_ctor_type_unnamed_fields", "single_ctor_type_no_fields", "multi_ctor_type",
     "struct_decls",
     "wide_positional_pattern_violation", "wide_positional_pattern_total",

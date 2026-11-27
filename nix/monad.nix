@@ -332,6 +332,11 @@
                 "motes/oak"
                 "motes/http"
                 "motes/web_event"
+                # `oak` instantiates `trunk`'s Program/Command/Host, so
+                # `trunk` is in the compiler's transitive closure exactly as
+                # `oak` is: it is compiled INTO the compiler. Kept in step with
+                # `scripts/build-self-hosted.sh`'s staleness scan.
+                "motes/trunk"
               ]
         );
       };

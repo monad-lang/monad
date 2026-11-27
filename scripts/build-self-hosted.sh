@@ -125,6 +125,7 @@ else
     motes/clap motes/fmt motes/json motes/log motes/lsp motes/parsec motes/toml motes/toolkit \
     motes/linter motes/serde \
     motes/docgen motes/acorn motes/markdown motes/unicode motes/xml_html motes/oak motes/http motes/web_event \
+    motes/trunk \
     \( -name '*.mo' -o -name '*.c' -o -name '*.h' -o -name mote.toml \) \
     -newer "$out/monad" -print -quit)" || {
     echo "build-self-hosted.sh: cannot scan the ladder's inputs from $PWD" >&2

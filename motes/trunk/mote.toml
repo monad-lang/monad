@@ -1,0 +1,51 @@
+# Trunk: the host-agnostic Elm core shared by Oak, Canopy and (optionally)
+# tui. `plans/library-ideas/canopy.md` Phase 0 extracted this out of
+# `motes/oak/src/app.mo`, which held a `Program`/`Command`/`Host` that never
+# depended on a host.
+#
+# WHY `Command` HAS A THIRD PARAMETER. The core set below is what EVERY host
+# understands; a host-specific command (`focus`, `ws_send`, `sound`,
+# `media` for the browser; `request_frame`, `set_cursor` for a native
+# window) rides in `Command.extension (payload : X)`. The pure fold treats
+# it as inert and the shell unpacks it, which is how `after` and
+# `after_render` already work. One core, two vocabulary sets, no cross-mote
+# type-name collision.
+#
+# A consumer never spells the third parameter: it declares ONE alias
+# (`def Command (E : Type) (Msg : Type) : Type := trunk::Command E Msg ItsOwn`)
+# and keeps the `Command E Msg` spelling it always used.
+#
+# THE MOTE IS A COMPILER INPUT. `oak` is compiled into the compiler through
+# `docgen` -> `acorn`, and the manifests' transitive closure is what rung 1
+# of the release ladder can see -- so this mote is listed in
+# `nix/monad.nix`'s `compilerSrc` and in `scripts/build-self-hosted.sh`'s
+# staleness scan. The `mlir` entries are the worked precedent. A change here
+# is a bootstrap change: it must be readable by the pinned nightly.
+[mote]
+name = "trunk"
+version = "0.1.0"
+edition = "2026"
+
+# `init` and `std` are ambient; declared anyway as every manifest here does.
+# Nothing else: the whole point of this mote is that it has no host, no view
+# type and no platform dependency.
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-27, the day the
+# mote was created). The command fold reuses the `Host` inside a `Monad.bind`
+# continuation, which the checker rejects under `error`:
+#
+#   `h` : (Host N E Msg) is used 2 times but is affine; share it with
+#   `Shared`, give its type a Copy instance, or copy it with `Clone.clone`
+#
+# `#[derive Copy]` cannot help (it is monomorphic only), and `Shared` is not
+# reachable from `init`/`std` alone. `oak` carries the identical table for
+# the identical reason. Delete this when the fold is restructured to consume
+# the host once; the default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
