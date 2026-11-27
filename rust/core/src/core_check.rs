@@ -310,7 +310,85 @@ pub(crate) fn resolve_match_inductive_atom(
   scrutinee_ty: &CoreTerm,
 ) -> Option<Atom> {
   let forced = instantiate_foralls(mctx, structs, scrutinee_ty);
+  let forced = reduce_type_alias(mctx, structs, &forced, ALIAS_REDUCTION_FUEL);
   head_atom_of(mctx, &forced)
+}
+
+/// How many `def` aliases deep a type position is unfolded before giving up.
+/// A consumer chain is at most two or three (`Command` -> `trunk::Command`);
+/// the bound exists to make a self-referential alias terminate, and is not a
+/// real nesting limit.
+const ALIAS_REDUCTION_FUEL: u32 = 8;
+
+/// See through a `def` TYPE ALIAS in a type position: unfold an applied or
+/// bare `Free(atom)` whose `def_bodies` entry is a `Lam` chain (or a plain
+/// body) until the head names something `structs` has constructors for, or
+/// nothing more can be unfolded. Returns the term unchanged when there is no
+/// alias to unfold.
+///
+/// A consumer writing
+///
+///     pub def Command (E : Type) (Msg : Type) : Type := trunk::Command E Msg X
+///
+/// spells every scrutinee type as `Command E Msg`, so `head_atom_of` sees the
+/// ALIAS atom, not the inductive's. `structs.constructors` has no entry for
+/// an alias, so every `match` on such a value fell back to `Hole`-typed field
+/// binders -- and a `match` nested on one of those binders
+/// (`Command.extension p => match p { ... }`) then never resolved its OWN
+/// scrutinee type. That def was captured with no match resolution, skipped at
+/// lowering (`UnresolvedMatch`), and failed at eval with `unresolved global`.
+///
+/// Deliberately narrow: it fires only for an atom `def_bodies` knows (a
+/// registered, possibly foreign type alias -- see
+/// `register_foreign_type_aliases`) and only when the supplied application
+/// matches the alias's `Lam` arity. An ordinary `def` returning a non-type is
+/// never in `def_bodies` at all (`body_should_be_unfoldable`), so this cannot
+/// unfold a value-level function.
+pub(crate) fn reduce_type_alias(
+  mctx: &mut MetaContext,
+  structs: &StructFields,
+  term: &CoreTerm,
+  fuel: u32,
+) -> CoreTerm {
+  if fuel == 0 {
+    return term.clone();
+  }
+  // A type `structs` already knows (an inductive or a class) is the stopping
+  // condition, and it is checked FIRST so a registered type always wins over
+  // an alias whose name it happens to share.
+  if head_atom_of(mctx, term).is_some_and(|a| structs.structs.contains_key(&a)) {
+    return term.clone();
+  }
+  let mut args: Vec<CoreTerm> = Vec::new();
+  let mut head = term.clone().into_stripped_ctx();
+  loop {
+    match head {
+      CoreTerm::App { fun, arg } => {
+        args.push(*arg);
+        head = fun.into_stripped_ctx();
+      }
+      other => {
+        head = other;
+        break;
+      }
+    }
+  }
+  args.reverse();
+  let CoreTerm::Free(atom) = head else {
+    return term.clone();
+  };
+  let Some(body) = mctx.def_body(atom).cloned() else {
+    return term.clone();
+  };
+  let mut reduced = body;
+  for arg in &args {
+    match reduced.clone().into_stripped_ctx() {
+      CoreTerm::Lam { body: inner, .. } => reduced = open_with(&inner, arg),
+      // More arguments than the alias takes -- not an alias application.
+      _ => return term.clone(),
+    }
+  }
+  reduce_type_alias(mctx, structs, &reduced, fuel - 1)
 }
 
 /// E2: the real field types for `case_name`'s pattern variables, given the
@@ -346,6 +424,9 @@ fn match_case_field_types(
   // used as an argument to `BEq.beq`, needing the concatenation's own
   // concrete `List I64` result type to pin down `BEq`'s class param).
   let forced = instantiate_foralls(mctx, structs, scrutinee_ty);
+  // The scrutinee's type may be spelled through a consumer's `def` alias
+  // (`Command E Msg`); the constructors live on the alias's target.
+  let forced = reduce_type_alias(mctx, structs, &forced, ALIAS_REDUCTION_FUEL);
   let inductive_atom = head_atom_of(mctx, &forced)?;
   let info = structs
     .constructors
@@ -666,6 +747,7 @@ fn resolve_field_pattern_case(
     .as_ref()
     .expect("resolve_field_pattern_case: caller must check field_pattern.is_some() first");
   let forced = instantiate_foralls(mctx, structs, scrutinee_ty);
+  let forced = reduce_type_alias(mctx, structs, &forced, ALIAS_REDUCTION_FUEL);
   let inductive_atom =
     head_atom_of(mctx, &forced).ok_or(InferError::FieldPatternUnresolvedScrutinee)?;
   let (resolved_name, info): (Identifier, &ConstructorInfo) = if case.name.as_str().is_empty() {
@@ -5154,6 +5236,142 @@ mod test {
 
   fn empty_structs() -> StructFields {
     StructFields::new()
+  }
+
+  /// One constructor `mk` on a fresh inductive atom, registered in
+  /// `structs` — enough for `head_atom_of`/constructor lookup, which is all
+  /// `reduce_type_alias` and its callers consult.
+  fn structs_with_inductive(ind: Atom) -> StructFields {
+    let mut structs = StructFields::new();
+    structs.structs.insert(
+      ind,
+      StructInfo {
+        kind: StructKind::Struct,
+        opaque: false,
+        fields: Vec::new(),
+        defaults: Map::new(),
+      },
+    );
+    structs
+  }
+
+  /// `\x -> Box x` as a registered def body: a one-`Lam` TYPE ALIAS.
+  fn register_alias(mctx: &mut MetaContext, target: Atom) -> Atom {
+    let alias = Atom::fresh();
+    mctx.register_def_body(
+      alias,
+      CoreTerm::Lam {
+        dbg: DebugName::Anonymous,
+        param_typ: Box::new(CoreTerm::Sort { level: 1 }),
+        body: Box::new(CoreTerm::App {
+          fun: Box::new(CoreTerm::Free(target)),
+          arg: Box::new(CoreTerm::Bound(0)),
+        }),
+      },
+    );
+    alias
+  }
+
+  #[test]
+  fn test_reduce_type_alias_unfolds_an_applied_alias() {
+    let mut mctx = MetaContext::new();
+    let ind = Atom::fresh();
+    let unit = Atom::fresh();
+    let structs = structs_with_inductive(ind);
+    let alias = register_alias(&mut mctx, ind);
+    let applied = CoreTerm::App {
+      fun: Box::new(CoreTerm::Free(alias)),
+      arg: Box::new(CoreTerm::Free(unit)),
+    };
+    let reduced = reduce_type_alias(&mut mctx, &structs, &applied, ALIAS_REDUCTION_FUEL);
+    // `Alias Unit` -> `Box Unit`: the head is the inductive, whatever the
+    // argument is.
+    assert_eq!(head_atom_of(&mut mctx, &reduced), Some(ind));
+    assert!(
+      resolve_match_inductive_atom(&mut mctx, &structs, &applied).is_some(),
+      "a match on a value whose type is spelled through the alias must \
+       resolve the inductive, or its pattern binders lose their types"
+    );
+  }
+
+  #[test]
+  fn test_reduce_type_alias_leaves_a_known_type_alone() {
+    // A registered inductive is the stopping condition: `List I64`-shaped
+    // types must come back untouched, or every ordinary match would be
+    // rewritten out from under `lower_core_ir`'s by-tag dispatch.
+    let mut mctx = MetaContext::new();
+    let ind = Atom::fresh();
+    let unit = Atom::fresh();
+    let structs = structs_with_inductive(ind);
+    let applied = CoreTerm::App {
+      fun: Box::new(CoreTerm::Free(ind)),
+      arg: Box::new(CoreTerm::Free(unit)),
+    };
+    let reduced = reduce_type_alias(&mut mctx, &structs, &applied, ALIAS_REDUCTION_FUEL);
+    assert_eq!(reduced, applied);
+  }
+
+  #[test]
+  fn test_reduce_type_alias_leaves_a_bare_unregistered_atom_alone() {
+    let mut mctx = MetaContext::new();
+    let structs = empty_structs();
+    let atom = Atom::fresh();
+    let term = CoreTerm::Free(atom);
+    assert_eq!(
+      reduce_type_alias(&mut mctx, &structs, &term, ALIAS_REDUCTION_FUEL),
+      term
+    );
+  }
+
+  #[test]
+  fn test_reduce_type_alias_refuses_an_arity_mismatch() {
+    // `Alias Unit Unit` on a one-`Lam` body is not an alias application;
+    // returning it unchanged keeps the caller's own error intact rather
+    // than silently reducing to the one-argument body.
+    let mut mctx = MetaContext::new();
+    let ind = Atom::fresh();
+    let unit = Atom::fresh();
+    let structs = structs_with_inductive(ind);
+    let alias = register_alias(&mut mctx, ind);
+    let over_applied = CoreTerm::App {
+      fun: Box::new(CoreTerm::App {
+        fun: Box::new(CoreTerm::Free(alias)),
+        arg: Box::new(CoreTerm::Free(unit)),
+      }),
+      arg: Box::new(CoreTerm::Free(unit)),
+    };
+    assert_eq!(
+      reduce_type_alias(&mut mctx, &structs, &over_applied, ALIAS_REDUCTION_FUEL),
+      over_applied
+    );
+  }
+
+  #[test]
+  fn test_reduce_type_alias_terminates_on_a_self_referential_alias() {
+    // The fuel bound is the guard: a cyclic alias must return rather than
+    // recurse forever.
+    let mut mctx = MetaContext::new();
+    let ind = Atom::fresh();
+    let unit = Atom::fresh();
+    let structs = structs_with_inductive(ind);
+    let alias = Atom::fresh();
+    mctx.register_def_body(
+      alias,
+      CoreTerm::Lam {
+        dbg: DebugName::Anonymous,
+        param_typ: Box::new(CoreTerm::Sort { level: 1 }),
+        body: Box::new(CoreTerm::App {
+          fun: Box::new(CoreTerm::Free(alias)),
+          arg: Box::new(CoreTerm::Bound(0)),
+        }),
+      },
+    );
+    let applied = CoreTerm::App {
+      fun: Box::new(CoreTerm::Free(alias)),
+      arg: Box::new(CoreTerm::Free(unit)),
+    };
+    // Just must return.
+    let _ = reduce_type_alias(&mut mctx, &structs, &applied, ALIAS_REDUCTION_FUEL);
   }
 
   fn lower(mctx: &mut MetaContext, t: &crate::term::Term) -> CoreTerm {
