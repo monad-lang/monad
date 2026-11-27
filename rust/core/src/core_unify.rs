@@ -106,7 +106,13 @@ impl MetaContext {
     self.atoms.intern(path)
   }
 
-  /// Remember a checked `def` body for `core_check::whnf_core`'s delta step.
+  /// Does this context already know a body for `atom`?
+  pub fn has_def_body(&self, atom: Atom) -> bool {
+    self.def_bodies.contains_key(&atom)
+  }
+
+  /// Remember a checked `def` body for `core_check::whnf_core`'s delta step,
+  /// and for `unify`'s applied-alias unfolding.
   pub fn register_def_body(&mut self, atom: Atom, body: CoreTerm) {
     self.def_bodies.insert(atom, body);
   }

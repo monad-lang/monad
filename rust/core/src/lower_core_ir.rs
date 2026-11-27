@@ -13,7 +13,7 @@
 //! here).
 
 use crate::core_ir::{self, CoreIr, IoBindKind, IrLit, IrRef, MatchArm};
-use crate::core_program::CoreProgram;
+use crate::core_program::{CoreInductiveInfo, CoreProgram};
 use crate::core_term::{Atom, CoreConstructor, CoreLit, CoreNative, CoreTerm};
 use crate::term::{GlobalRef, Identifier, ModulePath, NamePath};
 use crate::{AtomPathMap, Map};
@@ -218,6 +218,61 @@ impl<'a> LowerCtx<'a> {
 }
 
 impl<'a> LowerCtx<'a> {
+  /// The flat name a spine head denotes. `paths` is the atom table the term's
+  /// own atoms live in — a def's `CheckedCoreDef::atom_paths`, not necessarily
+  /// this context's map.
+  fn head_flat(&self, head: &CoreTerm, paths: &AtomPathMap) -> Option<NamePath> {
+    match head.strip_ctx() {
+      CoreTerm::Free(atom) => paths
+        .get(atom)
+        .or_else(|| self.atom_paths.get(atom))
+        .map(|global| global.to_flat_name_path()),
+      _ => None,
+    }
+  }
+
+  /// The inductive a type-denoting term reduces to: strip the `Lam` binders
+  /// (the alias's parameters), take the application spine's head, and keep
+  /// going while the head names a further `def` (an alias of an alias).
+  ///
+  /// This is what lets a type spelled through a `def` alias lower at all
+  /// (`def Command (E : Type) (Msg : Type) : Type := trunk::Command E Msg X`,
+  /// the shape a consumer writes over a shared generic core). The arguments
+  /// are irrelevant: the head names the same inductive for every
+  /// instantiation. `None` for a term that is not a name, which leaves the
+  /// caller's own `UnknownInductive` intact.
+  fn type_term_inductive(&self, term: &CoreTerm, paths: &AtomPathMap) -> Option<NamePath> {
+    let mut cur = term;
+    while let CoreTerm::Lam { body, .. } = cur.strip_ctx() {
+      cur = body;
+    }
+    let mut head = cur;
+    while let CoreTerm::App { fun, .. } = head.strip_ctx() {
+      head = fun;
+    }
+    let mut path = self.head_flat(head, paths)?;
+    for _ in 0..8 {
+      if self.program.inductives.contains_key(&path) {
+        return Some(path);
+      }
+      // Follow another alias, whose body brings its own atom table.
+      let def = self.program.defs.get(&path)?;
+      path = self.type_term_inductive(&def.term, &def.atom_paths)?;
+    }
+    None
+  }
+
+  /// The inductive a type name denotes: itself when it is one, else what the
+  /// def declared under that name reduces to.
+  fn inductive_info_for(&self, path: &NamePath) -> Option<&'a CoreInductiveInfo> {
+    if let Some(info) = self.program.inductives.get(path) {
+      return Some(info);
+    }
+    let def = self.program.defs.get(path)?;
+    let resolved = self.type_term_inductive(&def.term, &def.atom_paths)?;
+    self.program.inductives.get(&resolved)
+  }
+
   fn intern_native(&mut self, name: &Identifier, num_args: usize) -> u32 {
     if let Some(&id) = self.natives.get(name) {
       return id;
@@ -560,10 +615,12 @@ fn lower_match(
     .cloned()
     .ok_or(LowerCoreIrError::UnresolvedAtom(atom))?;
   let inductive_flat = inductive_path.to_flat_name_path();
+  // The scrutinee's type may be spelled through a `def` alias (`Command E
+  // Msg`), which is not itself registered as an inductive -- resolve through
+  // the alias's checked body. `MatchFail` still reports `inductive_flat` (the
+  // name the source wrote), which is what a reader expects to see.
   let info = ctx
-    .program
-    .inductives
-    .get(&inductive_flat)
+    .inductive_info_for(&inductive_flat)
     .ok_or_else(|| LowerCoreIrError::UnknownInductive(inductive_flat.clone().into()))?;
   // Lower each *source* case exactly once, in order — matching
   // `check`/`infer`'s own `for case in cases` loop — rather than once
@@ -680,10 +737,11 @@ fn lower_match(
 /// expected path.
 fn lower_con(ctx: &mut LowerCtx, c: &CoreConstructor) -> Result<CoreIr, LowerCoreIrError> {
   let typ_flat = c.typ_name.to_flat_name_path();
+  // A constructor of an inductive reached through a `def` alias
+  // (`Command.extension`, where `Command` is the alias) needs the same
+  // resolution `lower_match` does.
   let info = ctx
-    .program
-    .inductives
-    .get(&typ_flat)
+    .inductive_info_for(&typ_flat)
     .ok_or_else(|| LowerCoreIrError::UnknownInductive(typ_flat.clone().into()))?;
   let tag = info
     .constructors

@@ -1281,6 +1281,89 @@ fn register_type_decls(
 /// inserted) for a niladic def, mirroring `def_param_names`' own empty-Vec
 /// return for that case -- an empty param list is never a realistic
 /// named-call target.
+/// Register every reachable TYPE-ALIAS `def` this module did not itself
+/// declare, so `unify` can unfold an applied alias spelled here but declared
+/// elsewhere. See the call site's comment for the measurement that needs it.
+///
+/// Narrow by construction: alias-ness is decided by the DECLARED TYPE (a
+/// `Pi`/`Forall` telescope ending in a sort), never by body shape -- every
+/// ordinary function's body is a `Lam` chain too, and unfolding one rewrites a
+/// call into its body.
+fn register_foreign_type_aliases(
+  mctx: &mut MetaContext,
+  config: LowerConfig,
+  loaded: &LoadedModules,
+  self_path: &ModulePath,
+) {
+  for module in loaded.modules() {
+    // This module registers its own alias bodies as it checks each decl.
+    if module.path() == self_path {
+      continue;
+    }
+    for def_ctx in module.defs() {
+      let def = def_ctx.value();
+      if !def.typ.is_known() || !declared_type_is_sort(&def.typ) || !body_is_lam_chain(&def.term) {
+        continue;
+      }
+      let atom = mctx.intern(GlobalRef::Local(def.name.clone()));
+      if mctx.has_def_body(atom) {
+        continue;
+      }
+      // Lowering into THIS context's table is the point: the declaring
+      // module's atoms are foreign to everything compared here.
+      let body = {
+        let mut lower = LowerContext::with_config(config.clone(), mctx.atoms_mut());
+        lower_term(&mut lower, &def.term).ok()
+      };
+      if let Some(body) = body {
+        mctx.register_def_body(atom, body);
+      }
+    }
+  }
+}
+
+/// Is this def's body a `Lam` chain (the shape of a type alias's body)?
+fn body_is_lam_chain(term: &Term) -> bool {
+  match term {
+    Term::Lam { body, .. } => body_is_lam_chain(body),
+    _ => true,
+  }
+}
+
+/// Is this DECLARED TYPE a type-level one -- the signature shape of a `def`
+/// alias (`def Alias (E : Type) : Type := ...`)?
+///
+/// Measured in `Term` space: the codomain of a `: Type` annotation arrives as
+/// `Var("Type")`, NOT as a `Sort` (a `Sort` appears only when the type system
+/// itself has normalized it that far). `Term::Sort` is still accepted, for a
+/// signature already reduced that way.
+fn declared_type_is_sort(typ: &Term) -> bool {
+  let mut cur = typ;
+  loop {
+    match cur {
+      Term::Forall { body, .. } => cur = body,
+      Term::Pi { ret, .. } => cur = ret,
+      _ => break,
+    }
+  }
+  match cur {
+    Term::Sort { .. } => true,
+    Term::Var { name } => {
+      let last = match name.to_qualified() {
+        Some(qn) => qn.name.segments().last().cloned(),
+        None => name
+          .to_name_path()
+          .and_then(|np| np.segments().last().cloned()),
+      };
+      matches!(
+        last.map(|id| id.to_string()).as_deref(),
+        Some("Type" | "Prop" | "Pred")
+      )
+    }
+    _ => false,
+  }
+}
+
 fn register_def_params(
   structs: &mut StructFields,
   def_atom: Atom,
@@ -3118,6 +3201,13 @@ pub fn type_check_module_decls_new_inner(
   if core_out.is_some() {
     mctx.enable_match_capture();
   }
+  // A `use`d TYPE ALIAS must unfold during THIS module's unification too: a
+  // consumer spells `def Command (E : Type) (Msg : Type) : Type :=
+  // trunk::Command E Msg ItsOwn` over a shared generic core, and every module
+  // writing `Command E Msg` has to see through it. `def_bodies` is populated
+  // per-def while a module checks its own decls, so a foreign alias has no
+  // body anywhere the consumer can see (measured: `nbodies=0`).
+  register_foreign_type_aliases(&mut mctx, config_no_aliases.clone(), loaded, path);
   let mut errors: Vec<TypeError> = Vec::new();
   let mut checked: Vec<SourceContext<Decl>> = Vec::with_capacity(expanded.len());
   let module_context = std::sync::Arc::new(ModuleContext::new(path.clone(), None));
