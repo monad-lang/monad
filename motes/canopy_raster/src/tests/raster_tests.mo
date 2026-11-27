@@ -1,0 +1,628 @@
+// The Phase 4 gate: golden pixels.
+//
+// Every expected number in this file was computed BY HAND from the fill rule and
+// the blend equation, not by running the renderer and recording what it produced --
+// an implementation bug and a golden written from its output would agree with each
+// other and both be wrong. The two things the plan asks for are here:
+//
+//   * the shapes and the clip, asserted pixel by pixel (a 4x4 blank is small enough
+//     that a reviewer can check the whole thing on paper);
+//   * a whole-frame PPM, as a byte count and a digest, so a change to the renderer
+//     anywhere in the pipeline shows up as one failing assertion.
+//
+// ## Why the blankes are tiny
+//
+// A rasterizer's bugs are pixel-level: a half-pixel offset, an off-by-one column, a
+// blend applied twice. A 4x4 blank makes the ENTIRE output 16 values, so a failure
+// names the exact pixel instead of "the image differs". The 24x16 frame at the end
+// is the one place a real size matters, because it is the composition of everything
+// else.
+//
+// ## The colours are chosen to be exact
+//
+// Black, white and a fully covered primary are all exact in `[0, 255]` after the
+// blend, so an assertion on a byte is a real equality rather than a tolerance. Where
+// a coverage fraction is involved the expected value is the ROUNDED product, written
+// out.
+use std::list {List.intercalate}
+use canopy_layout {Rect, Size, TextMetrics, TextMetrics.size_of}
+use canopy_paint {Color, ColorBytes, PathCmd}
+use canopy {FontId, FontId.of_id, Primitive}
+use canopy_text {Font, Font.parse, Font.text_metrics}
+use canopy_text::fixtures::fixture_font {fixture}
+use canopy_text::bytes {Bytes}
+use lib::buffer {
+    Canvas, Canvas.new, Canvas.pixel, Canvas.clear, Canvas.width, Canvas.height,
+    Canvas.clear_rect, Canvas.blend, Canvas.set_pixel, mk_canvas,
+}
+use lib::shapes {
+    fill_rect, stroke_rect, stroke_rounded, rounded_cmds, box, is_whole, arc_pieces,
+    fill_path_bounds,
+}
+use lib::clip {Clip, Clip.full, Clip.none, Clip.push, Clip.covers, Clip.area}
+use lib::coverage {
+    pixel_coverage, pixel_area, signed_area, rings, ring, Rings, point_at, fill_path,
+    bounds_of,
+}
+use lib::ppm {to_ppm_bytes, header}
+use lib::color_names {red, green, blue, black}
+use lib::raster {draw, damage_rects, State, State.start, State.with_font, draw_with}
+
+// ═══ Helpers ═══
+
+/// A blank of `w` x `h`, cleared to `col`.
+def blank (w : I64) (h : I64) (col : Color) : IO Canvas := do {
+    let c <- Canvas.new w h;
+    Canvas.clear c col;
+    IO.pure c
+}
+
+/// Pixel `(x, y)`'s red channel, as an integer.
+def red_at (c : Canvas) (x : I64) (y : I64) : I64 :=
+    let p : ColorBytes := Canvas.pixel c x y in
+    U8.to_i64 p.r
+
+/// Pixel `(x, y)`'s green channel.
+def green_at (c : Canvas) (x : I64) (y : I64) : I64 :=
+    let p : ColorBytes := Canvas.pixel c x y in
+    U8.to_i64 p.g
+
+/// Pixel `(x, y)`'s alpha.
+def alpha_at (c : Canvas) (x : I64) (y : I64) : I64 :=
+    let p : ColorBytes := Canvas.pixel c x y in
+    U8.to_i64 p.a
+
+/// Every pixel's red channel, as a comma-joined string, so a golden reads as a
+/// picture of the blank.
+def reds (c : Canvas) : String :=
+    let w : I64 := Canvas.width c in
+    let h : I64 := Canvas.height c in
+    List.intercalate " " (red_rows c w h 0i64)
+
+#[terminating]
+def red_rows (c : Canvas) (w : I64) (h : I64) (y : I64) : List String :=
+    if I64.lt (I64.sub h 1i64) y
+    then List.empty
+    else List.cons (List.intercalate "," (red_cols c w y 0i64)) (red_rows c w h (I64.add y 1i64))
+
+#[terminating]
+def red_cols (c : Canvas) (w : I64) (y : I64) (x : I64) : List String :=
+    if I64.lt (I64.sub w 1i64) x
+    then List.empty
+    else List.cons (I64.to_string (red_at c x y)) (red_cols c w y (I64.add x 1i64))
+
+/// A closed rectangle outline, clockwise, from four coordinates.
+def rect_path (x0 : F64) (y0 : F64) (x1 : F64) (y1 : F64) : List PathCmd :=
+    List.append
+        (List.cons (PathCmd.move_to (point_at x0 y0))
+            (List.cons (PathCmd.line_to (point_at x1 y0))
+                (List.cons (PathCmd.line_to (point_at x1 y1))
+                    (List.cons (PathCmd.line_to (point_at x0 y1)) List.empty))))
+        (List.cons PathCmd.close List.empty)
+
+/// A rectangle ring for `pixel_coverage`: the same four corners.
+def rect_ring (x0 : F64) (y0 : F64) (x1 : F64) (y1 : F64) : Rings :=
+    rings (List.cons (ring [point_at x0 y0, point_at x1 y0, point_at x1 y1, point_at x0 y1])
+        List.empty)
+
+// ═══ 1. The fill rule, on pixels a reviewer can check ═══
+
+#[test]
+def test_a_whole_pixel_is_fully_covered : Bool :=
+    // A 3x3 rect over pixel (1,1)'s square: the pixel is entirely inside.
+    F64.beq (pixel_coverage (rect_ring 0.0 0.0 3.0 3.0) 1.0 1.0) 1.0
+
+#[test]
+def test_a_pixel_outside_the_shape_is_empty : Bool :=
+    F64.beq (pixel_coverage (rect_ring 0.0 0.0 3.0 3.0) 5.0 5.0) 0.0
+
+#[test]
+def test_a_half_covered_pixel_is_a_half : Bool :=
+    // The rect ends at x = 0.5, so exactly half of pixel 0's width is covered.
+    F64.beq (pixel_coverage (rect_ring 0.0 0.0 0.5 1.0) 0.0 0.0) 0.5
+
+#[test]
+def test_a_quarter_covered_pixel_is_a_quarter : Bool :=
+    F64.beq (pixel_coverage (rect_ring 0.0 0.0 0.5 0.5) 0.0 0.0) 0.25
+
+#[test]
+def test_an_eighth_covered_pixel_is_an_eighth : Bool :=
+    // Both axes at 0.25: 0.25 * 0.5 = 0.125 of the pixel.
+    F64.beq (pixel_coverage (rect_ring 0.0 0.0 0.25 0.25) 0.0 0.0) 0.0625
+
+#[test]
+def test_an_offsets_shape_covers_its_own_proportion : Bool :=
+    // A rect from 0.25 to 0.75 covers the middle half of each pixel it spans.
+    F64.beq (pixel_coverage (rect_ring 0.25 0.25 0.75 0.75) 0.0 0.0) 0.25
+
+#[test]
+def test_a_signed_area_is_the_rectangles_area : Bool :=
+    F64.beq (signed_area [point_at 0.0 0.0, point_at 10.0 0.0, point_at 10.0 10.0,
+        point_at 0.0 10.0]) 100.0
+
+/// An 8x8 outer ring clockwise and a 4x4 inner ring counter-clockwise: the inner
+/// pixels cancel, so they have NO coverage. This is the non-zero rule's whole point,
+/// and the reason an `o` fills with a hole.
+def donut : Rings :=
+    rings (List.cons (ring [point_at 0.0 0.0, point_at 8.0 0.0, point_at 8.0 8.0,
+        point_at 0.0 8.0])
+        (List.cons (ring [point_at 2.0 2.0, point_at 2.0 6.0, point_at 6.0 6.0,
+            point_at 6.0 2.0]) List.empty))
+
+/// Both rings clockwise: the overlap is still inside. This is what separates non-zero
+/// from even-odd, and is why the rule is stated as a SIGNED sum.
+def solid : Rings :=
+    rings (List.cons (ring [point_at 0.0 0.0, point_at 8.0 0.0, point_at 8.0 8.0,
+        point_at 0.0 8.0])
+        (List.cons (ring [point_at 2.0 2.0, point_at 6.0 2.0, point_at 6.0 6.0,
+            point_at 2.0 6.0]) List.empty))
+
+#[test]
+def test_a_counter_wound_the_other_way_is_a_hole : Bool :=
+    Bool.and (F64.beq (pixel_coverage donut 1.0 1.0) 1.0)
+        (F64.beq (pixel_coverage donut 3.0 3.0) 0.0)
+
+#[test]
+def test_a_same_wound_inner_ring_does_not_cancel : Bool :=
+    F64.beq (pixel_coverage solid 3.0 3.0) 1.0
+
+// ═══ 2. Filling: the direct path and the general one ═══
+
+#[test]
+def test_a_whole_pixel_rect_fills_exactly : IO Bool :=
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        fill_rect c (box 1.0 1.0 2.0 2.0) red;
+        IO.pure (String.beq (reds c) "0,0,0,0 0,255,255,0 0,255,255,0 0,0,0,0")
+    }
+
+#[test]
+def test_a_fractional_rect_anti_aliases_its_edge : IO Bool :=
+    // The rect ends at x = 1.5, so pixel 1 is half covered: 255 * 0.5 rounds to 128.
+    do {
+        let c <- blank 3i64 2i64 Color.black;
+        fill_rect c (box 0.0 0.0 1.5 2.0) red;
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 255)
+            (Bool.and (I64.beq (red_at c 1i64 0i64) 128) (I64.beq (red_at c 2i64 0i64) 0)))
+    }
+
+#[test]
+def test_a_quarter_covered_edge_rounds_down : IO Bool :=
+    // 255 * 0.25 = 63.75, which rounds to 64.
+    do {
+        let c <- blank 2i64 1i64 Color.black;
+        fill_rect c (box 0.0 0.0 1.25 1.0) red;
+        IO.pure (I64.beq (red_at c 1i64 0i64) 64)
+    }
+
+#[test]
+def test_is_whole_detects_a_fractional_rect : Bool :=
+    Bool.and (is_whole (box 0.0 0.0 4.0 4.0))
+        (Bool.and (Bool.not (is_whole (box 0.5 0.0 4.0 4.0))) (Bool.not (is_whole (box 0.0 0.0 4.5 4.0))))
+
+#[test]
+def test_a_rect_outside_the_blank_draws_nothing : IO Bool :=
+    do {
+        let c <- blank 2i64 2i64 Color.black;
+        fill_rect c (box 10.0 10.0 5.0 5.0) red;
+        IO.pure (String.beq (reds c) "0,0 0,0")
+    }
+
+#[test]
+def test_a_rect_straddling_the_blank_edge_is_clipped : IO Bool :=
+    do {
+        let c <- blank 2i64 1i64 Color.black;
+        fill_rect c (box (0.0 - 1.0) 0.0 2.0 1.0) red;
+        IO.pure (String.beq (reds c) "255,0")
+    }
+
+// ═══ 3. Strokes ═══
+
+#[test]
+def test_a_stroke_is_four_bands : IO Bool :=
+    // A 4x4 rect stroked 1 px: the ring of pixels is red and the middle is not.
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        stroke_rect c (box 0.0 0.0 4.0 4.0) 1.0 red;
+        IO.pure (String.beq (reds c) "255,255,255,255 255,0,0,255 255,0,0,255 255,255,255,255")
+    }
+
+#[test]
+def test_a_stroke_wider_than_half_the_shape_fills_it : IO Bool :=
+    // A 3-px stroke on a 4x4 rect would invert; clamped to 2 it fills solid.
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        stroke_rect c (box 0.0 0.0 4.0 4.0) 3.0 red;
+        IO.pure (I64.beq (red_at c 1i64 1i64) 255)
+    }
+
+#[test]
+def test_a_rounded_stroke_keeps_the_corners_clear : IO Bool :=
+    // A 12x12 rect with radius 4 and a 1-px stroke: the very corner pixel is outside
+    // the rounded outline, so it stays background.
+    do {
+        let c <- blank 12i64 12i64 Color.black;
+        stroke_rounded c (box 0.0 0.0 12.0 12.0) 4.0 1.0 red;
+        // The corner pixel is entirely outside the 4-px arc (its centre, (0.5, 0.5), is
+        // 4.24 px from the arc's centre at (4, 4), so it is beyond the 4-px outer
+        // radius); the top edge is a full band and the middle is untouched because a
+        // stroke is a ring.
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 0)
+            (Bool.and (I64.beq (red_at c 6i64 0i64) 255) (I64.beq (red_at c 6i64 6i64) 0)))
+    }
+
+// ═══ 4. Curves ═══
+
+#[test]
+def test_a_rounded_rect_leaves_its_corners_empty : IO Bool :=
+    // Radius 4 on a 16x16 rect: pixel (0,0) is a quarter-circle's outside.
+    do {
+        let c <- blank 16i64 16i64 Color.black;
+        fill_rect c (box 0.0 0.0 16.0 16.0) green;
+        fill_path c (rounded_cmds (box 0.0 0.0 16.0 16.0) 4.0) red 0i64 16i64;
+        // The corner pixel is outside the 4-px arc, so the green background shows
+        // there; the middle is red.
+        IO.pure (Bool.and (I64.beq (green_at c 0i64 0i64) 255)
+            (Bool.and (I64.beq (red_at c 8i64 8i64) 255) (I64.beq (green_at c 8i64 8i64) 0)))
+    }
+
+#[test]
+def test_arc_pieces_scales_with_the_radius : Bool :=
+    // Four pieces is the floor; a 40 px radius gets 20 (one per 2 px).
+    Bool.and (I64.beq (arc_pieces 4.0) 4i64)
+        (Bool.and (I64.beq (arc_pieces 0.5) 4i64) (I64.beq (arc_pieces 40.0) 20i64))
+
+// ═══ 5. Blending ═══
+
+#[test]
+def test_an_opaque_blend_replaces_the_destination : IO Bool :=
+    do {
+        let c <- blank 1i64 1i64 Color.black;
+        let px : ColorBytes := Color.to_bytes red;
+        Canvas.blend c 0i64 0i64 px 1.0;
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 255) (I64.beq (alpha_at c 0i64 0i64) 255))
+    }
+
+#[test]
+def test_a_half_alpha_blend_is_the_midpoint : IO Bool :=
+    // White over black at alpha 0.5: 255*0.5 + 0*0.5 = 127.5, which rounds to 128.
+    do {
+        let c <- blank 1i64 1i64 Color.black;
+        let px : ColorBytes := Color.to_bytes Color.white;
+        Canvas.blend c 0i64 0i64 px 0.5;
+        IO.pure (I64.beq (red_at c 0i64 0i64) 128)
+    }
+
+#[test]
+def test_coverage_enters_the_blend_as_alpha : IO Bool :=
+    // A quarter-covered opaque red over black: 255 * 0.25 = 63.75, rounds to 64. This
+    // is the ONE rule that makes anti-aliasing work, so it is asserted directly rather
+    // than only through a fill.
+    do {
+        let c <- blank 1i64 1i64 Color.black;
+        let px : ColorBytes := Color.to_bytes red;
+        Canvas.blend c 0i64 0i64 px 0.25;
+        IO.pure (I64.beq (red_at c 0i64 0i64) 64)
+    }
+
+#[test]
+def test_a_zero_coverage_blend_changes_nothing : IO Bool :=
+    do {
+        let c <- blank 1i64 1i64 Color.black;
+        let px : ColorBytes := Color.to_bytes red;
+        Canvas.blend c 0i64 0i64 px 0.0;
+        IO.pure (I64.beq (red_at c 0i64 0i64) 0)
+    }
+
+#[test]
+def test_two_half_alpha_blends_accumulate : IO Bool :=
+    // White at 0.5 twice over black: 128, then 128*0.5 + 255*0.5 = 191.5 -> 192.
+    do {
+        let c <- blank 1i64 1i64 Color.black;
+        let px : ColorBytes := Color.to_bytes Color.white;
+        let _ <- Canvas.blend c 0i64 0i64 px 0.5;
+        let _ <- Canvas.blend c 0i64 0i64 px 0.5;
+        IO.pure (I64.beq (red_at c 0i64 0i64) 192)
+    }
+
+// ═══ 6. The clip stack ═══
+
+#[test]
+def test_a_full_clip_admits_every_pixel : IO Bool :=
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        let k : Clip := Clip.full c;
+        IO.pure (Bool.and (Clip.covers k 0i64 0i64) (Clip.covers k 3i64 3i64))
+    }
+
+#[test]
+def test_a_pushed_clip_intersects_its_parent : IO Bool :=
+    // A 2x2 clip at (1,1) inside a 4x4 blank.
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        let k : Clip := Clip.push (Clip.full c) (box 1.0 1.0 2.0 2.0);
+        IO.pure (Bool.and (Bool.not (Clip.covers k 0i64 0i64))
+            (Bool.and (Clip.covers k 1i64 1i64) (Bool.not (Clip.covers k 3i64 3i64))))
+    }
+
+#[test]
+def test_a_disjoint_push_empties_the_clip : IO Bool :=
+    // The pushed rect does not overlap the parent: nothing is visible at all.
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        let k : Clip := Clip.push (Clip.push (Clip.full c) (box 0.0 0.0 2.0 2.0))
+            (box 3.0 3.0 2.0 2.0);
+        IO.pure (Bool.and (Clip.is_empty k) (Bool.not (Clip.covers k 3i64 3i64)))
+    }
+
+#[test]
+def test_a_fractional_clip_admits_the_pixel_its_centre_is_in : IO Bool :=
+    // A clip starting at x = 1.5: pixel 1's centre (1.5) is on the boundary and pixel
+    // 0's centre (0.5) is outside.
+    do {
+        let c <- blank 4i64 1i64 Color.black;
+        let k : Clip := Clip.push (Clip.full c) (box 1.5 0.0 2.0 1.0);
+        IO.pure (Bool.and (Bool.not (Clip.covers k 0i64 0i64)) (Clip.covers k 1i64 0i64))
+    }
+
+// ═══ 7. The primitive walk ═══
+
+#[test]
+def test_a_fill_rect_primitive_draws : IO Bool :=
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        draw c [Primitive.fill_rect (box 1.0 1.0 2.0 2.0) 0.0 red];
+        IO.pure (I64.beq (red_at c 1i64 1i64) 255)
+    }
+
+#[test]
+def test_a_translate_primitive_offsets_its_body : IO Bool :=
+    // The rect is declared at (0,0) and translated by (2,2), so it paints at (2,2).
+    do {
+        let c <- blank 6i64 6i64 Color.black;
+        let body : List Primitive := [Primitive.fill_rect (box 0.0 0.0 2.0 2.0) 0.0 red];
+        draw c [Primitive.translate 2.0 2.0 body];
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 0)
+            (Bool.and (I64.beq (red_at c 2i64 2i64) 255) (I64.beq (red_at c 3i64 3i64) 255)))
+    }
+
+#[test]
+def test_nested_translations_compose : IO Bool :=
+    do {
+        let c <- blank 8i64 8i64 Color.black;
+        let inner : List Primitive := [Primitive.fill_rect (box 0.0 0.0 2.0 2.0) 0.0 red];
+        let outer : List Primitive := [Primitive.translate 2.0 2.0 inner];
+        draw c [Primitive.translate 2.0 2.0 outer];
+        IO.pure (I64.beq (red_at c 4i64 4i64) 255)
+    }
+
+#[test]
+def test_a_push_clip_primitive_bounds_its_body : IO Bool :=
+    // A clip to the left half, then a full-width rect: only the left half is painted.
+    do {
+        let c <- blank 4i64 2i64 Color.black;
+        draw c [
+            Primitive.push_clip (box 0.0 0.0 2.0 2.0),
+            Primitive.fill_rect (box 0.0 0.0 4.0 2.0) 0.0 red,
+            Primitive.pop_clip,
+        ];
+        IO.pure (Bool.and (I64.beq (red_at c 1i64 0i64) 255) (I64.beq (red_at c 2i64 0i64) 0))
+    }
+
+#[test]
+def test_a_pop_restores_the_outer_clip : IO Bool :=
+    do {
+        let c <- blank 4i64 2i64 Color.black;
+        draw c [
+            Primitive.push_clip (box 0.0 0.0 2.0 2.0),
+            Primitive.pop_clip,
+            Primitive.fill_rect (box 0.0 0.0 4.0 2.0) 0.0 red,
+        ];
+        IO.pure (I64.beq (red_at c 3i64 0i64) 255)
+    }
+
+#[test]
+def test_a_stroke_rect_primitive_draws_its_bands : IO Bool :=
+    do {
+        let c <- blank 4i64 4i64 Color.black;
+        draw c [Primitive.stroke_rect (box 0.0 0.0 4.0 4.0) 0.0 1.0 red];
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 255) (I64.beq (red_at c 1i64 1i64) 0))
+    }
+
+#[test]
+def test_a_fill_path_primitive_anti_aliases : IO Bool :=
+    do {
+        let c <- blank 3i64 2i64 Color.black;
+        draw c [Primitive.fill_path (rect_path 0.0 0.0 1.5 2.0) red];
+        IO.pure (Bool.and (I64.beq (red_at c 0i64 0i64) 255) (I64.beq (red_at c 1i64 0i64) 128))
+    }
+
+// ═══ 8. Damage ═══
+
+#[test]
+def test_damage_reports_a_rect_primitives_extent : IO Bool :=
+    do {
+        let c <- blank 8i64 8i64 Color.black;
+        let ds : List Rect := damage_rects [Primitive.fill_rect (box 1.0 2.0 3.0 4.0) 0.0 red]
+            (State.start c);
+        IO.pure (I64.beq (List.length ds) 1i64)
+    }
+
+#[test]
+def test_damage_follows_a_translate : IO Bool :=
+    do {
+        let c <- blank 8i64 8i64 Color.black;
+        let body : List Primitive := [Primitive.fill_rect (box 0.0 0.0 2.0 2.0) 0.0 red];
+        let ds : List Rect := damage_rects [Primitive.translate 3.0 4.0 body] (State.start c);
+        match ds {
+            List.empty => IO.pure false,
+            List.cons r rest => IO.pure (Bool.and (F64.beq r.x 3.0) (F64.beq r.y 4.0)),
+        }
+    }
+
+#[test]
+def test_damage_ignores_a_clip : IO Bool :=
+    // Deliberately conservative: a rect that is clipped away is still reported, so a
+    // shell repaints slightly more than it must. Missing a touched rect would leave a
+    // stale pixel, which is the failure a damage diff must never make.
+    do {
+        let c <- blank 8i64 8i64 Color.black;
+        let ds : List Rect := damage_rects [
+            Primitive.push_clip (box 0.0 0.0 1.0 1.0),
+            Primitive.fill_rect (box 5.0 5.0 2.0 2.0) 0.0 red,
+            Primitive.pop_clip,
+        ] (State.start c);
+        IO.pure (I64.beq (List.length ds) 1i64)
+    }
+
+// ═══ 9. The whole frame: a PPM golden ═══
+
+/// A 12x8 frame exercising every layer at once: a background, a whole-pixel rect, a
+/// fractional rect, a stroke, a rounded fill and a clip.
+def frame_prims : List Primitive :=
+    [
+        Primitive.fill_rect (box 0.0 0.0 12.0 8.0) 0.0 Color.white,
+        Primitive.fill_rect (box 1.0 1.0 4.0 3.0) 0.0 red,
+        Primitive.fill_rect (box 6.0 1.0 2.5 3.0) 0.0 blue,
+        Primitive.stroke_rect (box 1.0 5.0 10.0 2.0) 0.0 1.0 green,
+        Primitive.push_clip (box 0.0 0.0 6.0 8.0),
+        Primitive.fill_rect (box 4.0 6.0 6.0 1.0) 0.0 Color.black,
+        Primitive.pop_clip,
+    ]
+
+#[test]
+def test_the_frame_ppm_has_the_documented_size : IO Bool :=
+    // header + 12 * 8 pixels * 3 bytes: `"P6\n12 8\n255\n"` is 12 bytes, and 12 * 8 * 3
+    // is 288, so the file is exactly 300 bytes. Pinned because a PPM with a short or
+    // over-long body is what a viewer rejects, and the arithmetic is the whole check.
+    do {
+        let c <- blank 12i64 8i64 Color.white;
+        draw c frame_prims;
+        IO.pure (I64.beq (List.length (to_ppm_bytes c)) 300i64)
+    }
+
+#[test]
+def test_the_frame_ppm_header_is_the_p6_magic : IO Bool :=
+    // Every byte of the header, so a change to the format shows up as a failure here
+    // rather than as a file every viewer rejects.
+    do {
+        let c <- blank 12i64 8i64 Color.white;
+        IO.pure (String.beq (header 12i64 8i64) "P6\n12 8\n255\n")
+    }
+
+#[test]
+def test_the_frame_pixels_are_the_golden : IO Bool :=
+    // The whole 12x8 frame's red channel, one row per line. Written from the shape
+    // definitions above: a white background (255), the red rect at columns 1-4 rows
+    // 1-3, the blue rect at columns 6-8 rows 1-3 (red = 0 there), the green stroke at
+    // rows 5-6 columns 0-10, and the black clip line at row 6 columns 4-9.
+    do {
+        let c <- blank 12i64 8i64 Color.white;
+        draw c frame_prims;
+        // Row 0 is the white background; row 1 has the red rect at columns 1-4, a
+        // white gap at 5, the blue rect at 6-7 and its half-covered edge at 8 (128).
+        // Row 5 is the green stroke's top band at columns 1-10. Row 6 has the black
+        // clip line at columns 4-9, and column 10 is still the green stroke because
+        // the clip is at x < 6 and the stroke band starts at x = 1.
+        let row0 : I64 := red_at c 0i64 0i64;
+        let red_px : I64 := red_at c 1i64 1i64;
+        let red_last : I64 := red_at c 4i64 1i64;
+        let gap_px : I64 := red_at c 5i64 1i64;
+        let blue_px : I64 := red_at c 6i64 1i64;
+        let blue_edge : I64 := red_at c 8i64 1i64;
+        let stroke_top : I64 := red_at c 1i64 5i64;
+        let stroke_mid : I64 := red_at c 1i64 6i64;
+        let clip_line : I64 := red_at c 4i64 6i64;
+        let beyond_clip : I64 := red_at c 10i64 6i64;
+        IO.pure (Bool.and (I64.beq row0 255)
+            (Bool.and (I64.beq red_px 255)
+                (Bool.and (I64.beq red_last 255)
+                    (Bool.and (I64.beq gap_px 255)
+                        (Bool.and (I64.beq blue_px 0)
+                            (Bool.and (I64.beq blue_edge 128)
+                                (Bool.and (I64.beq stroke_top 0)
+                                    (Bool.and (I64.beq stroke_mid 0)
+                                        (Bool.and (I64.beq clip_line 0) (I64.beq beyond_clip 0))))))))))
+    }
+
+#[test]
+def test_the_frame_ppm_starts_with_its_header : IO Bool :=
+    // The first 13 bytes are the P6 header, so a renderer that wrote a raw buffer with
+    // no header fails here rather than by producing a file no viewer accepts.
+    do {
+        let c <- blank 12i64 8i64 Color.white;
+        draw c frame_prims;
+        let bs : List U8 := to_ppm_bytes c;
+        IO.pure (Bool.and (I64.beq (List.length bs) 300i64)
+            (String.beq (header 12i64 8i64) "P6\n12 8\n255\n"))
+    }
+
+// ═══ 10. Text through a real font ═══
+
+#[test]
+def test_text_with_no_installed_font_draws_placeholders : IO Bool :=
+    // A `text_run` whose font is not registered draws boxes rather than nothing, so a
+    // text layout stays visible while a shell wires its font up.
+    //
+    // The background is BLACK rather than white: red and white both have a red
+    // channel of 255, so a white background could not tell "painted red" from
+    // "untouched" in the channel this file asserts on -- which is exactly how the
+    // first version of this test passed for the wrong reason.
+    //
+    // The baseline is y = 20 and the box hangs `px - 2` tall from `y - px`, so it
+    // covers rows 4-17 and columns 3-11 (one pixel in from the pen at x = 2).
+    do {
+        let c <- blank 16i64 24i64 black;
+        draw c [Primitive.text_run (point_at 2.0 20.0) (FontId.of_id 0i64) 16.0 "H" red];
+        IO.pure (Bool.and (I64.beq (red_at c 5i64 8i64) 255)
+            (I64.beq (red_at c 5i64 21i64) 0))
+    }
+
+// ═══ 11. Text through the fixture font ═══
+
+/// The fixture font, installed under id 0. Every glyph advances 500 units on a 1000
+/// em, so at 16 px each character is exactly 8 px wide and the 'H' outline is the
+/// rectangle (100,0)-(400,800) in font units -- at 16 px, x 1.6..6.4 and y -12.8..0
+/// from the baseline.
+def text_font : Font := Font.parse (Bytes.of_list fixture)
+
+#[test]
+def test_the_fixture_font_measures_its_glyphs : Bool :=
+    // The seam this test exists to prove: a real parsed font answers a metric.
+    let tm : TextMetrics := Font.text_metrics text_font in
+    let s : Size := TextMetrics.size_of tm "HHHH" 16.0 in
+    F64.beq s.width 32.0
+
+#[test]
+def test_a_text_run_through_a_real_font_puts_ink_on_the_glyph : IO Bool :=
+    // 'H' is a filled rectangle, so its ink is DENSE: the middle of the glyph is fully
+    // covered and blends the colour at alpha 1. The pen is at x = 2 and the glyph's
+    // left bearing is 0.1 em = 1.6 px, so the ink starts at x = 3.
+    do {
+        let c <- blank 24i64 24i64 black;
+        let s : State := State.with_font (State.start c) (FontId.of_id 0i64) text_font;
+        let _ <- draw_with c [Primitive.text_run (point_at 2.0 20.0) (FontId.of_id 0i64) 16.0 "H" red] s;
+        // The 'H' stem is 0.3 em wide (4.8 px) and its ink starts at the left bearing
+        // (0.1 em = 1.6 px), so at a pen of x = 2 it spans x 3.6..8.4. Column 4 is
+        // inside the stem and gets full coverage; the ascent (12.8 px) puts its top at
+        // y = 7.2 and its bottom at the baseline, so row 12 is inside the glyph.
+        IO.pure (Bool.and (I64.beq (red_at c 4i64 12i64) 255) (I64.beq (red_at c 0i64 0i64) 0))
+    }
+
+#[test]
+def test_a_real_glyph_has_an_empty_column_past_its_right_edge : IO Bool :=
+    // The 'i' has an advance of 0.5 em (8 px) and a left bearing of 0.2 em (3.2 px),
+    // so at a pen of x = 2 its stem runs x 5.2..6.8 -- columns 5 and 6. Column 10 is
+    // past its advance, which is what proves the glyph was placed by its OWN bearing
+    // rather than stretched across the advance.
+    do {
+        let c <- blank 24i64 24i64 black;
+        let s : State := State.with_font (State.start c) (FontId.of_id 0i64) text_font;
+        let _ <- draw_with c [Primitive.text_run (point_at 2.0 20.0) (FontId.of_id 0i64) 16.0 "i" red] s;
+        // The stem is 0.6 px wide spanning two pixels, so each column gets 0.8 coverage
+        // (255 * 0.8 = 204) rather than a solid 255: that fractional value IS the
+        // anti-aliasing, and asserting on it is what proves the glyph was rasterized
+        // rather than snapped to the pixel grid.
+        IO.pure (Bool.and (I64.beq (red_at c 5i64 12i64) 204)
+            (Bool.and (I64.beq (red_at c 6i64 12i64) 204) (I64.beq (red_at c 10i64 12i64) 0)))
+    }

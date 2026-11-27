@@ -1,0 +1,431 @@
+/// Coverage: how much of each pixel a filled path covers.
+///
+/// ## The rule
+///
+/// One integral decides everything: **the signed area of the path intersected with
+/// the pixel's unit square**, summed over every contour, then `|sum|` clamped to 1.
+///
+/// That is the non-zero winding rule written as an area. An `o`'s counter is a
+/// contour wound the OPPOSITE way, so its contribution is negative and cancels the
+/// part of the outer ring it overlaps -- the hole fills as a hole, with no special
+/// case anywhere. Two contours wound the same way add instead of cancelling, which
+/// is what separates non-zero from even-odd.
+///
+/// Signed area is also exact: there is no sampling grid, no tolerance and no
+/// coverage table. A pixel half covered by a slanted edge gets exactly 0.5.
+///
+/// ## The one approximation, stated honestly
+///
+/// Clamping happens ONCE, at the end, so a region where the winding number reaches
+/// 2 is counted as double area and then clamped as a whole. A pixel that is half
+/// covered inside a doubled region therefore reports 1.0 where the strict rule
+/// would say 0.5. FreeType, stb_truetype and tiny-skia all have exactly this
+/// behaviour (they accumulate coverage and clamp), and it only shows up for paths
+/// that deliberately overlap themselves in the same direction -- which no glyph and
+/// no widget shape does. Getting the strict answer per sub-region needs the
+/// winding tracked per span, i.e. a full scanline accumulator.
+///
+/// ## Why clipping and not a scanline accumulator
+///
+/// The fast classic implementation accumulates signed area into `width + 1` slots
+/// along a scanline and prefix-sums them. It is exact and it is what font-rs does,
+/// but its correctness rests on attributing each crossing to the right column and
+/// reading the prefix sum at the right boundary; being one column off gives a fill
+/// that is right in area and shifted by a pixel. That is hard to review. Clipping
+/// each contour to the pixel and taking a shoelace sum has no such subtlety: the
+/// answer is the area by construction, and a reviewer can check one pixel by hand.
+/// It costs more per pixel, which this renderer accepts deliberately -- the plan's
+/// measured constraint is that a damage rect bounds per-frame work.
+use canopy_layout {Point, Rect}
+use lib::flatten {Segment, Contour, flatten}
+use lib::buffer {Canvas, Canvas.blend, Canvas.width, clamp_i64}
+use canopy_paint {PathCmd, Color, Color.to_bytes, ColorBytes}
+
+/// A half-plane to clip against: `x >= edge` / `x <= edge` for a vertical axis, or
+/// the same for `y`.
+///
+/// A VALUE rather than a pair of closures: the clip walk needs the test and the
+/// crossing builder at every edge, and rebuilding them from a captured ring (the
+/// first thing tried here) is exactly the sort of thing that looks like it works
+/// until a shape needs a crossing that is not on the axis it was built for.
+///
+/// `vertical` is `true` for `x = edge`, `false` for `y = edge`; `keep_below` is
+/// `true` for the `<=` side.
+pub struct ClipAxis {
+    vertical : Bool,
+    edge : F64,
+    keep_below : Bool,
+}
+
+/// A clip half-plane.
+pub def clip_edge (vertical : Bool) (edge : F64) (keep_below : Bool) : ClipAxis :=
+    let a : ClipAxis := { vertical := vertical, edge := edge, keep_below := keep_below } in a
+
+/// One closed ring of points, in device pixels.
+pub struct Ring {
+    points : List Point,
+}
+
+/// A set of rings: the contours of one path.
+pub struct Rings {
+    rings : List Ring,
+}
+
+/// A `Ring` holding `points`.
+pub def ring (points : List Point) : Ring :=
+    let r : Ring := { points := points } in r
+
+/// A `Rings` holding `rs`.
+pub def rings (rs : List Ring) : Rings :=
+    let r : Rings := { rings := rs } in r
+
+// ═══ Area of a ring ═══
+
+/// The ring's signed area: `sum of (x_i * y_{i+1} - x_{i+1} * y_i) / 2`, closed back
+/// onto the first point.
+///
+/// The accumulator holds `2 * area` while it walks and is halved once at the end,
+/// which keeps the running value exact for the pixel-sized coordinates a rasterizer
+/// uses. It is a running sum rather than a closed-form expression so a self-crossing
+/// ring still gets the right integral: the shoelace sum IS the integral of the
+/// winding number over the plane.
+pub def signed_area (ring : List Point) : F64 :=
+    match ring {
+        List.empty => 0.0,
+        List.cons first rest => shoelace rest first first 0.0,
+    }
+
+/// The ring's accumulated shoelace sum. `first` is where the walk started, so the
+/// last point can close back onto it; `prev` is the point before the one being read.
+#[terminating]
+def shoelace (ring : List Point) (first : Point) (prev : Point) (acc : F64) : F64 :=
+    match ring {
+        List.empty => (acc + (prev.x * first.y - first.x * prev.y)) / 2.0,
+        List.cons p rest => shoelace rest first p (acc + (prev.x * p.y - p.x * prev.y)),
+    }
+
+// ═══ Clipping a ring to a half-plane ═══
+
+/// Whether `p` is on the kept side of `a`.
+pub def ClipAxis.inside (a : ClipAxis) (p : Point) : Bool :=
+    let coord : F64 := if a.vertical then p.x else p.y in
+    if a.keep_below then F64.gt a.edge coord else F64.gt coord a.edge
+
+/// Where `prev -> cur` crosses `a`. The caller guarantees the edge really crosses,
+/// so a zero denominator here would mean a caller bug rather than a case to absorb.
+pub def ClipAxis.meet (a : ClipAxis) (prev : Point) (cur : Point) : Point :=
+    if a.vertical
+    then
+        let dx : F64 := cur.x - prev.x in
+        let t : F64 := if F64.beq dx 0.0 then 0.0 else (a.edge - prev.x) / dx in
+        let p : Point := { x := a.edge, y := prev.y + (cur.y - prev.y) * t } in
+        p
+    else
+        let dy : F64 := cur.y - prev.y in
+        let t : F64 := if F64.beq dy 0.0 then 0.0 else (a.edge - prev.y) / dy in
+        let p : Point := { x := prev.x + (cur.x - prev.x) * t, y := a.edge } in
+        p
+
+/// Keep the part of `ring` on `a`'s kept side, by Sutherland-Hodgman.
+///
+/// The ring is CLOSED, so the walk starts from its last point and the first edge
+/// considered is (last, first) -- the edge a naive first-to-last walk misses, and
+/// whose absence leaves the clipped ring open at exactly one corner.
+pub def clip_axis (ring : List Point) (a : ClipAxis) : List Point :=
+    match ring {
+        List.empty => List.empty,
+        List.cons _ _ => clip_walk ring a (last_point ring) ring List.empty,
+    }
+
+/// Nowhere, for an empty ring.
+pub def nowhere : Point :=
+    let p : Point := { x := 0.0, y := 0.0 } in p
+
+/// The ring's last point.
+#[terminating]
+pub def last_point (ring : List Point) : Point :=
+    match ring {
+        List.empty => nowhere,
+        List.cons x rest =>
+            match rest {
+                List.empty => x,
+                List.cons _ _ => last_point rest,
+            },
+    }
+
+/// The pair walk: `prev` is the point before `cur`, `acc` collects the kept
+/// vertices (reversed).
+#[terminating]
+def clip_walk (ring : List Point) (a : ClipAxis) (prev : Point) (rest : List Point)
+    (acc : List Point) : List Point :=
+    match rest {
+        List.empty => List.reverse acc,
+        List.cons cur tail => clip_walk ring a cur tail (clip_pair a prev cur acc),
+    }
+
+/// Keep `prev -> cur`'s contribution: both inside keeps `cur`; both outside keeps
+/// nothing; crossing in keeps the intersection then `cur`; crossing out keeps only
+/// the intersection. The asymmetry is what makes the clipped ring stay closed.
+pub def clip_pair (a : ClipAxis) (prev : Point) (cur : Point) (acc : List Point) : List Point :=
+    let pin : Bool := ClipAxis.inside a prev in
+    let cin : Bool := ClipAxis.inside a cur in
+    if cin
+    then if pin then List.cons cur acc else List.cons cur (List.cons (ClipAxis.meet a prev cur) acc)
+    else if pin
+    then List.cons (ClipAxis.meet a prev cur) acc
+    else acc
+
+// ═══ One pixel's coverage ═══
+
+/// The signed area of `ring` inside the pixel at `(px, py)`: four clips, one
+/// shoelace.
+pub def pixel_area (ring : List Point) (px : F64) (py : F64) : F64 :=
+    let right : F64 := px + 1.0 in
+    let bottom : F64 := py + 1.0 in
+    let a : List Point := clip_axis ring (clip_edge true px false) in
+    let b : List Point := clip_axis a (clip_edge true right true) in
+    let c : List Point := clip_axis b (clip_edge false py false) in
+    let d : List Point := clip_axis c (clip_edge false bottom true) in
+    signed_area d
+
+/// The coverage of the pixel at `(px, py)`: the absolute summed signed area, clamped
+/// to `[0, 1]`.
+pub def pixel_coverage (contours : Rings) (px : F64) (py : F64) : F64 :=
+    let total : F64 := F64.abs (area_sum contours px py) in
+    if F64.gt total 1.0 then 1.0 else total
+
+/// The summed signed area of every contour inside one pixel.
+#[terminating]
+def area_sum (contours : Rings) (px : F64) (py : F64) : F64 :=
+    match contours.rings {
+        List.empty => 0.0,
+        List.cons r rest => pixel_area r.points px py + area_sum (rings rest) px py,
+    }
+
+// ═══ Rings ═══
+//
+// A ring is a closed point list and a set of rings is their list. Both are wrapped
+// rather than spelled `List (List Point)` because a nested-list PARAMETER does not
+// parse (`def f (xs : (List (List Point)))` is rejected at the `if` that follows),
+// and because a name makes the coverage functions readable at their call sites.
+
+/// The rings' point lists, in order.
+#[terminating]
+pub def Rings.to_lists (rs : Rings) : List (List Point) :=
+    match rs.rings {
+        List.empty => List.empty,
+        List.cons r rest => List.cons r.points (Rings.to_lists (rings rest)),
+    }
+
+/// How many rings.
+pub def Rings.count (rs : Rings) : I64 := List.length rs.rings
+
+// ═══ Filling ═══
+
+/// The rings a command list describes, in device pixels.
+///
+/// A `Contour` is already a list of segments, so the ring is its segment endpoints
+/// in order; using the flattened segments rather than the original points means a
+/// curve's ring is the polyline that replaced it, which is the shape the coverage
+/// integral is defined over.
+pub def rings_of (cmds : List PathCmd) : Rings :=
+    let cs : List Contour := flatten cmds in
+    rings_of_contours cs
+
+#[terminating]
+def rings_of_contours (cs : List Contour) : Rings :=
+    match cs {
+        List.empty => rings List.empty,
+        List.cons c rest =>
+            let r : Ring := ring (ring_of_segments c.segments) in
+            let more : Rings := rings_of_contours rest in
+            rings (List.cons r more.rings),
+    }
+
+/// A contour's ring: each segment's start point, in order. The final point is
+/// implied by the closing edge, which `signed_area` adds.
+#[terminating]
+def ring_of_segments (segs : List Segment) : List Point :=
+    match segs {
+        List.empty => List.empty,
+        List.cons s rest => List.cons (point_at s.x0 s.y0) (ring_of_segments rest),
+    }
+
+/// A `Point` from two coordinates.
+pub def point_at (x : F64) (y : F64) : Point :=
+    let p : Point := { x := x, y := y } in p
+
+/// Fill `cmds` with `col` over the rows `[y0, y1)`, blending only what the shape
+/// covers.
+///
+/// The bounds come from the caller (the shape's own extent clipped to the canvas),
+/// so a fill never walks a row the shape cannot reach. Within a row, every column is
+/// visited -- the shapes this draws are small enough that a sparse walk would need
+/// more bookkeeping than it saves, and `blend` returns before touching the buffer
+/// when coverage is 0.
+pub def fill_path (c : Canvas) (cmds : List PathCmd) (col : Color) (y0 : I64) (y1 : I64)
+    : IO Unit :=
+    let rs : Rings := rings_of cmds in
+    let px : ColorBytes := Color.to_bytes col in
+    fill_rows c rs px y0 y1
+
+#[terminating]
+def fill_rows (c : Canvas) (rs : Rings) (px : ColorBytes) (y0 : I64) (y1 : I64) : IO Unit :=
+    if I64.lt (I64.sub y1 1i64) y0
+    then IO.pure Unit.unit
+    else do {
+        let _ <- fill_cols c rs px y0 0i64 (Canvas.width c);
+        fill_rows c rs px (I64.add y0 1i64) y1
+    }
+
+#[terminating]
+def fill_cols (c : Canvas) (rs : Rings) (px : ColorBytes) (row : I64) (x : I64)
+    (width : I64) : IO Unit :=
+    if I64.lt (I64.sub width 1i64) x
+    then IO.pure Unit.unit
+    else do {
+        let cov : F64 := pixel_coverage rs (I64.to_f64 x) (I64.to_f64 row);
+        let _ <- Canvas.blend c x row px cov;
+        fill_cols c rs px row (I64.add x 1i64) width
+    }
+
+// ═══ Bounds ═══
+
+/// The rows and columns a command list spans, as `(x0, y0, x1, y1)` whole pixels:
+/// the floor of the top-left and the ceil of the bottom-right, so a partially
+/// covered first and last row and column are both included.
+pub def bounds_of (cmds : List PathCmd) : Pair (Pair I64 I64) (Pair I64 I64) :=
+    bounds_of_segments (all_of (flatten cmds))
+
+#[terminating]
+def all_of (cs : List Contour) : List Segment :=
+    match cs {
+        List.empty => List.empty,
+        List.cons c rest => List.append c.segments (all_of rest),
+    }
+
+/// The whole-pixel bounds of a segment list.
+pub def bounds_of_segments (segs : List Segment) : Pair (Pair I64 I64) (Pair I64 I64) :=
+    let min_x : F64 := fold_min_x segs segs in
+    let max_x : F64 := fold_max_x segs segs in
+    let min_y : F64 := fold_min_y segs segs in
+    let max_y : F64 := fold_max_y segs segs in
+    Pair.pair (Pair.pair (F64.to_i64 (F64.floor min_x)) (F64.to_i64 (F64.floor min_y)))
+        (Pair.pair (F64.to_i64 (F64.ceil max_x)) (F64.to_i64 (F64.ceil max_y)))
+
+/// The leftmost x in `segs`, or 0 for an empty list.
+#[terminating]
+def fold_min_x (segs : List Segment) (all : List Segment) : F64 :=
+    let _ : List Segment := all in
+    match segs {
+        List.empty => 0.0,
+        List.cons s rest =>
+            let own : F64 := F64.min s.x0 s.x1 in
+            let tail : F64 := fold_min_x rest all in
+            match rest {
+                List.empty => own,
+                List.cons _ _ => if F64.gt tail own then own else tail,
+            },
+    }
+
+/// The rightmost x in `segs`, or 0 for an empty list.
+#[terminating]
+def fold_max_x (segs : List Segment) (all : List Segment) : F64 :=
+    let _ : List Segment := all in
+    match segs {
+        List.empty => 0.0,
+        List.cons s rest =>
+            let own : F64 := F64.max s.x0 s.x1 in
+            let tail : F64 := fold_max_x rest all in
+            match rest {
+                List.empty => own,
+                List.cons _ _ => if F64.gt own tail then own else tail,
+            },
+    }
+
+/// The topmost y in `segs`, or 0 for an empty list.
+#[terminating]
+def fold_min_y (segs : List Segment) (all : List Segment) : F64 :=
+    let _ : List Segment := all in
+    match segs {
+        List.empty => 0.0,
+        List.cons s rest =>
+            let own : F64 := F64.min s.y0 s.y1 in
+            let tail : F64 := fold_min_y rest all in
+            match rest {
+                List.empty => own,
+                List.cons _ _ => if F64.gt tail own then own else tail,
+            },
+    }
+
+/// The bottommost y in `segs`, or 0 for an empty list.
+#[terminating]
+def fold_max_y (segs : List Segment) (all : List Segment) : F64 :=
+    let _ : List Segment := all in
+    match segs {
+        List.empty => 0.0,
+        List.cons s rest =>
+            let own : F64 := F64.max s.y0 s.y1 in
+            let tail : F64 := fold_max_y rest all in
+            match rest {
+                List.empty => own,
+                List.cons _ _ => if F64.gt own tail then own else tail,
+            },
+    }
+
+/// Clamp a `(x0, y0, x1, y1)` bound into a canvas, so a fill never walks outside
+/// the surface.
+pub def clamp_bounds (b : Pair (Pair I64 I64) (Pair I64 I64)) (c : Canvas)
+    : Pair (Pair I64 I64) (Pair I64 I64) :=
+    match b {
+        Pair.pair tl br =>
+            match tl {
+                Pair.pair x0 y0 =>
+                    match br {
+                        Pair.pair x1 y1 =>
+                            Pair.pair
+                                (Pair.pair (clamp_i64 x0 0i64 (I64.sub (Canvas.width c) 1i64))
+                                    (clamp_i64 y0 0i64 (I64.sub (Canvas.height c) 1i64)))
+                                (Pair.pair (clamp_i64 x1 0i64 (Canvas.width c))
+                                    (clamp_i64 y1 0i64 (Canvas.height c))),
+                    },
+            },
+    }
+
+/// A `Rect`'s rows and columns as the same `(x0, y0, x1, y1)` form.
+pub def bounds_of_rect (r : Rect) : Pair (Pair I64 I64) (Pair I64 I64) :=
+    Pair.pair (Pair.pair (F64.to_i64 (F64.floor r.x)) (F64.to_i64 (F64.floor r.y)))
+        (Pair.pair (F64.to_i64 (F64.ceil (r.x + r.width))) (F64.to_i64 (F64.ceil (r.y + r.height))))
+
+/// The first and second halves of a bounds pair, for a caller that wants them apart.
+pub def bounds_x0 (b : Pair (Pair I64 I64) (Pair I64 I64)) : I64 :=
+    match b {
+        Pair.pair tl br =>
+            match tl {
+                Pair.pair x0 y0 => x0,
+            },
+    }
+
+pub def bounds_y0 (b : Pair (Pair I64 I64) (Pair I64 I64)) : I64 :=
+    match b {
+        Pair.pair tl br =>
+            match tl {
+                Pair.pair x0 y0 => y0,
+            },
+    }
+
+pub def bounds_x1 (b : Pair (Pair I64 I64) (Pair I64 I64)) : I64 :=
+    match b {
+        Pair.pair tl br =>
+            match br {
+                Pair.pair x1 y1 => x1,
+            },
+    }
+
+pub def bounds_y1 (b : Pair (Pair I64 I64) (Pair I64 I64)) : I64 :=
+    match b {
+        Pair.pair tl br =>
+            match br {
+                Pair.pair x1 y1 => y1,
+            },
+    }

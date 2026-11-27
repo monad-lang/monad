@@ -37,7 +37,7 @@ pub use lib::font {
 }
 
 pub use lib::shape {
-    Glyph, Shaped, Shaped.glyphs, Shaped.width, Shaped.units, Shaped.ascent,
+    Glyph, Glyph.gid, Glyph.x, Glyph.advance, Shaped, Shaped.glyphs, Shaped.width, Shaped.units, Shaped.ascent,
     Shaped.line_height, shape, shape_plain, shape_width, scaled,
 }
 

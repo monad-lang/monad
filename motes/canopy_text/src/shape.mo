@@ -38,6 +38,15 @@ pub struct Glyph {
     byte_offset : I64,
 }
 
+/// The glyph's id.
+pub def Glyph.gid (g : Glyph) : I64 := g.gid
+
+/// The glyph's origin x, relative to the run's start.
+pub def Glyph.x (g : Glyph) : F64 := g.x
+
+/// The glyph's advance in pixels.
+pub def Glyph.advance (g : Glyph) : F64 := g.advance
+
 /// A shaped run.
 pub struct Shaped {
     glyphs : List Glyph,

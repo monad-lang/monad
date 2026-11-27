@@ -1,0 +1,50 @@
+// `canopy_raster`'s library root -- bare `use canopy_raster` resolves here.
+//
+// The layering a caller sees: `Canvas.new`, then `draw` (a `Primitive` list into
+// the canvas), then `to_ppm` for a golden or `Canvas.buffer` for a shell. The
+// intermediate modules are re-exported too, because a test wants to assert on a
+// coverage value or a flattened segment, not only on a finished frame.
+pub use lib::buffer {
+    Canvas, mk_canvas, Canvas.new, Canvas.width, Canvas.height, Canvas.area, Canvas.buffer,
+    Canvas.index, Canvas.pixel, Canvas.set_pixel, Canvas.blend, Canvas.clear,
+    Canvas.clear_rect, Canvas.blit,
+    clamp_i64, mix_channel, mix_alpha, channel_byte,
+}
+
+pub use lib::flatten {
+    tolerance, max_pieces, Segment, segment, contour, Contour, flatten,
+    all_segments, segment_count, contour_count, quad_at, cubic_at,
+    Segment.is_horizontal, arc_none,
+}
+
+pub use lib::segments {join2, join3, join8}
+
+pub use lib::shapes {
+    arc_segments, arc_pieces, is_whole, is_int, fill_rect, rect_cmds, rounded_cmds,
+    square_cmds, rounded_reverse_cmds, stroke_rect, stroke_rounded, fill_path_bounds,
+    box, arc_point, arc_cmds,
+}
+
+pub use lib::clip {
+    Clip, Clip.full, Clip.none, Clip.area, Clip.is_empty, Clip.push, Clip.covers,
+    Clip.rows, Clip.cols,
+}
+
+pub use lib::ppm {
+    header, to_ppm_bytes, pixel_bytes, over_white, write_ppm,
+}
+
+pub use lib::raster {
+    State, State.start, State.clip, State.push, State.pop, State.empty, State.with_font,
+    State.font, FontSlot, MaskEntry, draw, draw_with, draw_one, damage_rects, damage_one,
+    shifted, shifted_point, translate_cmds, bounds_rect, glyph_mask, blit_mask,
+    coverage_byte, coverage_frac, font_key,
+}
+
+pub use lib::coverage {
+    ClipAxis, clip_edge, ClipAxis.inside, ClipAxis.meet, signed_area, clip_axis, clip_pair,
+    last_point, nowhere, pixel_area, pixel_coverage, rings_of, point_at, fill_path,
+    bounds_of, bounds_of_segments, bounds_of_rect, clamp_bounds,
+    bounds_x0, bounds_y0, bounds_x1, bounds_y1,
+    Ring, Rings, ring, rings, Rings.count, Rings.to_lists,
+}

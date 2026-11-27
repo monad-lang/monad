@@ -34,7 +34,7 @@ pub use canopy_layout {
 }
 
 pub use lib::types {
-    FontId,
+    FontId, FontId.of_id, FontId.id_of,
     Primitive,
     MouseButton,
     Modifiers, Modifiers.none, Modifiers.primary,

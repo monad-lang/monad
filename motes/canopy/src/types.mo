@@ -25,6 +25,15 @@ pub struct FontId {
     id : I64,
 }
 
+/// A `FontId` naming `id`. `canopy_raster` builds one when a shell hands it a font,
+/// and the accessor is what lets it match the id without a field projection from
+/// another mote.
+pub def FontId.of_id (id : I64) : FontId :=
+    let f : FontId := { id := id } in f
+
+/// The id a `FontId` names.
+pub def FontId.id_of (f : FontId) : I64 := f.id
+
 /// One drawing instruction. A renderer consumes a `List Primitive` in order;
 /// `push_clip`/`pop_clip` nest, and `translate` carries its own body rather
 /// than mutating a global transform, so a primitive list is a pure value with

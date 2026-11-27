@@ -1,0 +1,79 @@
+# Canopy raster: a `Primitive` list into RGBA8 pixels.
+#
+# `plans/library-ideas/canopy.md` Phase 4. The target is an 8-bit RGBA frame
+# buffer -- `std`'s `Buf U8`, which is this codebase's packed, aligned, collector
+# -invisible byte array and the shape `plans/bootstrapping/mlir-codegen.md`
+# Decision 3 defines. Everything drawn is a `canopy` `Primitive`, so the same
+# `Element` tree that the headless harness asserts a display list for is what a
+# shell blits to a window.
+#
+# Where the work lives, and why it is split this way:
+#
+#   * `buffer.mo`  -- the canvas, `Color` conversion, src-over blending.
+#   * `flatten.mo` -- `PathCmd` into straight segments, with the curve tolerance.
+#   * `coverage.mo`-- the signed-area coverage accumulator, one span row at a time.
+#   * `shapes.mo`  -- the fast paths (axis-aligned rect, rounded rect, stroke)
+#                     and the path fill that goes through `coverage`.
+#   * `clip.mo`    -- the rect clip stack.
+#   * `raster.mo`  -- the `Primitive` walk, the glyph cache and the damage list.
+#   * `ppm.mo`     -- P6 bytes for a golden, and the file write.
+#
+# ## What is deliberately NOT a native
+#
+# The obvious speed-up for a software rasterizer is a span-fill native (or a
+# whole-row blend in C). This mote does it all in Monad instead: the plan's
+# Known Limitations says to measure before optimizing, and the measured
+# constraint is that a *damage rect* keeps the per-frame cost tied to what
+# changed rather than to the surface. A 1x1 damage rect costs one blend. Adding a
+# native now would make the renderer un-testable on the bootstrap host for a
+# speed nobody has measured a need for.
+#
+# ## Anti-aliasing, and why both a fast path and a general one exist
+#
+# An axis-aligned rect whose edges land on whole pixels is EXACT: the coverage is
+# 0 or 1, and the signed-area accumulator would compute the same thing at far
+# greater cost. `shapes.mo` therefore branches on "are all four edges integral"
+# and fills directly when they are. Everything else -- a fractional rect, a
+# rounded rect's corners, a glyph outline -- goes through the general coverage
+# accumulator, so there is exactly one anti-aliasing rule in the renderer.
+[mote]
+name = "canopy_raster"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+# `Primitive` is what this renders, so the dependency is unavoidable -- and it is
+# the plan's own direction (`canopy_raster` sits BELOW `canopy` in the layer
+# diagram and nobody above depends on the rasterizer).
+[dependencies.canopy]
+workspace = true
+
+# A TEST-ONLY dependency: the gate renders the same trees `canopy`'s headless
+# tests assert a display list for, and needs a real measurer to do it.
+# `canopy_text` in turn names `canopy` only for its own gate file. Both manifest
+# readers merge `[dev-dependencies]` into `[dependencies]`, so this table
+# documents intent rather than enforcing a target split (the note
+# `motes/markdown`'s manifest carries).
+[dev-dependencies.canopy_text]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-27). A rasterizer reads
+# the canvas handle once per pixel touched and walks the same clip stack at every
+# primitive; both are "read a value many times" BY CONSTRUCTION, and the
+# alternative (threading a consumed handle through every span) is the migration
+# `canopy`, `canopy_text`, `canopy_layout` and `trunk` are all waiting on. The
+# default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
