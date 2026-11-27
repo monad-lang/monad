@@ -1,0 +1,40 @@
+# Canopy: the platform-agnostic element/event/primitive layer.
+#
+# `plans/library-ideas/canopy.md` Phases 1-2. Everything in here is pure: an
+# `Element Msg` tree, the `Event` a shell decodes into, the `Primitive` list a
+# renderer draws, and the `Subscription` a runtime diffs. No window, no
+# rasterizer, no font, no clock -- those are `canopy_desktop`, `canopy_raster`,
+# `canopy_text` and `canopy_web`, and each of them depends on this mote rather
+# than the other way round.
+#
+# The layout vocabulary (`Length`, `Limits`, `Align`, `Edges`) comes from
+# `canopy_layout`, which is also where `Element`'s tree is turned into absolute
+# rects. Keeping the solver in its own mote is what lets Monax's renderer use
+# it without adopting the element model.
+[mote]
+name = "canopy"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+# The Elm loop, shared with Oak. Canopy's `Program` is `trunk`'s with the view
+# and subscription parameters instantiated to `Element Msg` /
+# `Subscription Msg`, exactly as `oak::app` does for `Oak.Node Msg`.
+[dependencies.trunk]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-27). `Element.map`
+# rebuilds a tree while reading the map function at every node, which is the
+# same shape `Oak.Node.map` has, and `oak` carries the same table for it. The
+# default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
