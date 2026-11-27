@@ -86,6 +86,8 @@ use tui::tui {Cmd}
 use tui::widgets::dialog {DialogModel, DialogOption, DialogStep,
     Dialog.make, Dialog.step, Dialog.with_default}
 use lib::view {ply_pane_direction, ply_pane_at_point, ply_point_offset}
+// The mote's own instances, so a `Copy` payload is visible as one here.
+use lib::instances {}
 
 // ── The registry ──────────────────────────────────────────────────────────
 
@@ -3547,10 +3549,12 @@ def anchored_pane (st : EditorState) (tree : SplitTree) (index : I64) (row : I64
     : EditorState :=
     match ply_point_offset st tree index row col {
         Option.none => st,
-        Option.some offset =>
-            // ONE HANDLE, TWO READS of the pair -- an `Option (Pair ...)` is not `Copy`.
-            let shared : Shared (Pair I64 I64) := Shared.of (Pair.pair index offset) in
-            EditorState.with_drag_anchor st (Option.some (Shared.get shared))
+        // THE PAIR IS BUILT HERE, not read out of a `Shared`. An earlier shape
+        // wrapped it in one handle to "read twice", but there is only ever one
+        // read: `Pair.pair` builds the value this def then STORES, and a
+        // `Shared.get` result is a borrowed view that may not be stored
+        // (`borrowed_value_escapes`). Both halves are `I64`, which is `Copy`.
+        Option.some offset => EditorState.with_drag_anchor st (Option.some (Pair.pair index offset))
     }
 
 /// A DRAG: extend the selection from the anchor to the cell under the cursor.

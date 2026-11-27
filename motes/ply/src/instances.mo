@@ -27,7 +27,7 @@
 //     `types.mo`'s note on the variant).
 
 use init::shared {Shared}
-use lib::types {Selection, Change, Mode, Pane, SplitTree}
+use lib::types {ConfirmKind, Selection, Change, Mode, Pane, SplitTree}
 
 pub instance Copy Selection {
     def copy (s : Selection) : Pair Selection Selection :=
@@ -41,6 +41,24 @@ pub instance Copy Change {
         let one : Change := { start := c.start, stop := c.stop, text := c.text } in
         let two : Change := { start := c.start, stop := c.stop, text := c.text } in
         Pair.pair one two
+}
+
+/// `ConfirmKind` is `Copy` because `Mode.confirm` carries it and `Mode` is
+/// `Copy` -- the reason `types.mo` gives for the type existing at all ("its own
+/// type so the mode stays comparable and `Copy`"), which was promised there and
+/// never provided here.
+///
+/// IT EARNS ITS KEEP AT EVERY `Shared.get`. Reading a payload-carrying mode's
+/// kind twice needs two reads of one `Shared` handle, and a `Shared.get` result
+/// is a borrowed VIEW: it may be read but not stored, returned or handed to an
+/// owning parameter (`borrowed_value_escapes`). A `Copy` payload can simply be
+/// copied where it is, which is what makes `Mode.confirm`'s kind usable in the
+/// arms that rebuild the mode.
+pub instance Copy ConfirmKind {
+    def copy (k : ConfirmKind) : Pair ConfirmKind ConfirmKind :=
+        match k {
+            ConfirmKind.quit => Pair.pair ConfirmKind.quit ConfirmKind.quit
+        }
 }
 
 pub instance Copy Mode {

@@ -959,7 +959,18 @@ def lsp_place_diagnostic (enc : PositionEncoding) (text : String) (ix : LineInde
     let wire_line : I64 := LspDiagnostic.line_of (Shared.get shared_d) - 1 in
     let source_line : I64 := wire_line + 1 in
     match (wire_of_location (Shared.get shared_enc) (Shared.get shared_ix) text source_line 0) {
-        Option.none => Shared.get shared_d,
+        // AN UNPLACEABLE DIAGNOSTIC IS REBUILT FIELD-WISE RATHER THAN RETURNED.
+        // `Shared.get shared_d` IS the diagnostic, and a `Shared.get` result is
+        // a borrowed view: it may be read but not returned or stored
+        // (`borrowed_value_escapes`). Every field is `I64`/`String`, so naming
+        // them here costs nothing and keeps the value the caller owns its own.
+        Option.none =>
+            LspDiagnostic.mk
+                (LspDiagnostic.line_of (Shared.get shared_d))
+                (LspDiagnostic.start_of (Shared.get shared_d))
+                (LspDiagnostic.stop_of (Shared.get shared_d))
+                (LspDiagnostic.severity_of (Shared.get shared_d))
+                (LspDiagnostic.message_of (Shared.get shared_d)),
         Option.some _ =>
             lsp_placed shared_d
                 (lsp_offset_at (Shared.get shared_enc) (Shared.get shared_ix) text wire_line
