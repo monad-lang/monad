@@ -25,6 +25,11 @@ workspace = true
 [dependencies.canopy_layout]
 workspace = true
 
+# `Color` and `PathCmd`: the drawing vocabulary, shared with `canopy_text` so a
+# glyph outline and a `Primitive` name the same curve type.
+[dependencies.canopy_paint]
+workspace = true
+
 # The Elm loop, shared with Oak. Canopy's `Program` is `trunk`'s with the view
 # and subscription parameters instantiated to `Element Msg` /
 # `Subscription Msg`, exactly as `oak::app` does for `Oak.Node Msg`.

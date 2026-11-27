@@ -1,0 +1,60 @@
+# Canopy text: TrueType parsing, glyph outlines, metrics and line breaking.
+#
+# `plans/library-ideas/canopy.md` Phase 3. A font is a BYTE ARRAY and an offset;
+# everything here is a pure function of those two, so a font file parsed once
+# yields the same advances, the same outlines and the same line breaks on every
+# host, with no window and no rasterizer in the picture.
+#
+# What it deliberately does NOT depend on:
+#
+#   * `canopy`. The dependency points the other way: `canopy`'s `TextMetrics`
+#     is a pair of functions, and this mote supplies an implementation. A
+#     text stack that imported the element model could not be used by Monax's
+#     renderer, which needs metrics without an `Element` tree.
+#   * `std` beyond plain byte reads. `Font.parse` takes a `Bytes`, so the
+#     caller decides whether the bytes came from a file, a wasm heap or a
+#     `List U8` literal (which is how the tests feed it a fixture).
+#   * `unicode`. v1 breaks lines at ASCII whitespace and measures one glyph per
+#     code point; complex shaping, bidi and grapheme clustering are Phase 9
+#     (HarfBuzz behind a feature), and they are the reason `shape` returns a
+#     LIST of positioned glyphs rather than a single string advance.
+[mote]
+name = "canopy_text"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+# Path commands and colour: the drawing vocabulary `canopy` also speaks, kept in
+# its own mote so this one does not have to import an element model to name a
+# curve (`motes/canopy_paint/src/lib.mo`).
+[dependencies.canopy_paint]
+workspace = true
+
+# A TEST-ONLY dependency: `src/tests/real_metrics_tests.mo` drives `canopy`'s
+# layout and routing through `Font.text_metrics`, which is the Phase 3 gate's whole
+# point (the same tree, a real measurer). Nothing in `src/` imports `canopy`, so the
+# dependency direction stays `canopy -> canopy_text` for consumers; both manifest
+# readers merge `[dev-dependencies]` into `[dependencies]`, so this table documents
+# intent rather than enforcing a target split (the same note `motes/markdown`'s
+# manifest carries).
+[dev-dependencies.canopy]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-27). The parser reads
+# its byte source through a `Shared` handle at every field, and a glyph outline
+# is walked twice (once to count points, once to emit them). Both shapes read a
+# value more than once BY CONSTRUCTION; the alternative is a deep restructure
+# into one owning walk per buffer, which is the migration `canopy_layout`,
+# `canopy`, `trunk` and `oak` are all waiting on. The default (no table) is
+# `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

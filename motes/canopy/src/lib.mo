@@ -13,6 +13,15 @@
 // IMPORTED does not travel -- which is why `Point`/`Rect`/`Size` come straight
 // from `canopy_layout` here rather than from `lib::types`.
 
+// The drawing vocabulary lives in `canopy_paint` so `canopy_text` can name a
+// `PathCmd` without importing an element model; re-exported here because an app
+// writes `Color.rgb` in the same breath as `Element`.
+pub use canopy_paint {
+    Color, Color.rgb, Color.grey, Color.black, Color.white, Color.transparent,
+    Color.with_alpha, Color.mix, Color.to_bytes, Color.beq, ColorBytes, ColorBytes.beq,
+    PathCmd, PathCmd.end_point, PathCmd.is_segment, PathCmd.point_count,
+}
+
 pub use canopy_layout {
     Align, Axis, Edges, Edges.zero, Edges.all, Justify, Length, Limits,
     Limits.unbounded, Limits.exactly, Limits.loose,
@@ -21,12 +30,11 @@ pub use canopy_layout {
     Axis.main, Axis.cross, Axis.main_insets, Axis.cross_insets, Axis.size, Axis.point,
     LayoutStyle, LayoutSpec, LayoutNode,
     measure, layout, spec_length, fixed_or,
+    TextMetrics, TextMetrics.monospace, TextMetrics.size_of, TextMetrics.line_height,
 }
 
 pub use lib::types {
-    Color, Color.rgb, Color.black, Color.white, Color.transparent, Color.with_alpha,
     FontId,
-    PathCmd,
     Primitive,
     MouseButton,
     Modifiers, Modifiers.none, Modifiers.primary,
@@ -35,12 +43,10 @@ pub use lib::types {
     Subscription, Subscription.map,
 }
 
-// The runtime's seam to text metrics, and the lowering that both the router and
-// `draw` index by.
-pub use lib::lower {
-    TextMetrics, TextMetrics.monospace, TextMetrics.size_of,
-    tree_spec, flex_style, layout_of,
-}
+// The lowering that both the router and `draw` index by. `TextMetrics` itself is
+// re-exported above with the rest of the layout vocabulary, because it lives in
+// `canopy_layout` now (`motes/canopy_layout/src/metrics.mo` says why).
+pub use lib::lower {tree_spec, flex_style, layout_of}
 
 pub use lib::render {
     Drawn, display_list, elements, rects, rect_at, element_at, prims_of,

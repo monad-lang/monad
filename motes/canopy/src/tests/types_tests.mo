@@ -1,8 +1,9 @@
 // The pure value layer: `Element.map`, `Subscription.map`, and the small
 // predicates routing leans on. No window, no renderer, no clock.
 
+use canopy_paint {Color, PathCmd}
 use lib::types {
-    Color, Element, Event, Modifiers, MouseButton, Primitive, Subscription,
+    Element, Event, Modifiers, MouseButton, Primitive, Subscription,
 }
 use canopy_layout {Align, Edges, Length, Point, Size}
 

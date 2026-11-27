@@ -23,33 +23,8 @@ use canopy_layout {
     Align, Axis, Edges, Justify, LayoutNode, LayoutSpec, LayoutStyle, Length, Rect, Size,
     layout,
 }
+use canopy_layout {TextMetrics}
 use lib::types {Element, Primitive}
-
-// ═══ Text metrics ═══
-
-/// How wide text is. The solver never measures, so a width has to arrive as a
-/// size; this is the seam `canopy_text` fills in Phase 3 with per-glyph
-/// advances from `hmtx`.
-///
-/// Until then `monospace` is an honest placeholder: it is EXACT for a
-/// monospaced face, and being a pure function of the string it cannot disagree
-/// with a renderer that is handed the same numbers.
-pub struct TextMetrics {
-    /// Width per character at 16 px. Sizes scale linearly from there.
-    advance : F64,
-    /// Line height at 16 px.
-    line_height : F64,
-}
-
-pub def TextMetrics.monospace (advance : F64) (line_height : F64) : TextMetrics :=
-    { advance := advance, line_height := line_height }
-
-/// `s` at `px`, on one line. Canopy does no line-breaking yet (Phase 3), so a
-/// `text` is exactly its run.
-pub def TextMetrics.size_of (m : TextMetrics) (s : String) (px : F64) : Size :=
-    let scale : F64 := px / 16.0 in
-    { width := m.advance * I64.to_f64 (String.length s) * scale,
-        height := m.line_height * scale }
 
 // ═══ Element -> LayoutSpec ═══
 

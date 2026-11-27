@@ -5,35 +5,15 @@
 /// runtime diffs `Subscription`; the `Element` tree in between is pure data an
 /// `update` can be tested against without any of them.
 use canopy_layout {Align, Edges, Length, Point, Rect, Size}
+use canopy_paint {Color, PathCmd}
 
 // ═══ Colour and drawing ═══
-
-/// An RGBA colour in the unit square. Fractional because a theme's tints are
-/// derived by mixing, and a renderer's blending wants the fraction anyway; the
-/// rasterizer converts to bytes once, at its own boundary.
-pub struct Color {
-    r : F64,
-    g : F64,
-    b : F64,
-    a : F64,
-}
-
-/// An opaque colour from 0-255 components, the way CSS and a design tool spell
-/// one. `Color.rgb 255 0 0` is red.
-pub def Color.rgb (r : I64) (g : I64) (b : I64) : Color :=
-    { r := I64.to_f64 r / 255.0,
-        g := I64.to_f64 g / 255.0,
-        b := I64.to_f64 b / 255.0,
-        a := 1.0 }
-
-/// Black, white and full transparency: the three a widget's default style
-/// needs before a theme is applied.
-pub def Color.black : Color := Color.rgb 0i64 0i64 0i64
-pub def Color.white : Color := Color.rgb 255i64 255i64 255i64
-pub def Color.transparent : Color := { r := 0.0, g := 0.0, b := 0.0, a := 0.0 }
-
-/// The same colour at a different opacity, for a `disabled` or hover tint.
-pub def Color.with_alpha (c : Color) (a : F64) : Color := { c with a := a }
+//
+// `Color` and `PathCmd` come from `canopy_paint` rather than being declared
+// here: `canopy_text` turns a glyph outline into the same `PathCmd` list, and a
+// second, structurally identical type would make every glyph path need a
+// conversion. `canopy` re-exports them (`lib.mo`), so an app writes
+// `Color.rgb` with `use canopy` alone.
 
 /// A handle into whatever font store the shell owns. Opaque on purpose: the
 /// pure layer never parses a font, it only names one, so `canopy_text` can own
@@ -43,17 +23,6 @@ pub def Color.with_alpha (c : Color) (a : F64) : Color := { c with a := a }
 /// monomorphic with a named field, so `struct` is available and preferred.
 pub struct FontId {
     id : I64,
-}
-
-/// One path segment. `PathCmd` mirrors what both a rasterizer and a GPU
-/// tessellator want, so neither renderer has to re-derive curves from a
-/// higher-level shape.
-pub type PathCmd {
-    move_to (p : Point),
-    line_to (p : Point),
-    quad_to (c : Point) (p : Point),
-    cubic_to (c1 : Point) (c2 : Point) (p : Point),
-    close,
 }
 
 /// One drawing instruction. A renderer consumes a `List Primitive` in order;

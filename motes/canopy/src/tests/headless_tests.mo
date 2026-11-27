@@ -6,8 +6,9 @@
 // and presses there -- which is exactly what a shell does when a user clicks,
 // minus the window.
 use canopy_layout {Align, Edges, Length, Point, Rect, Size}
-use lib::types {Color, Element, Event, Modifiers, MouseButton}
-use lib::lower {TextMetrics, TextMetrics.monospace}
+use canopy_paint {Color}
+use lib::types {Element, Event, Modifiers, MouseButton}
+use canopy_layout {TextMetrics, TextMetrics.monospace}
 use lib::render {Drawn}
 use lib::headless {
     Frame, Runtime, Step, layout_frame, Frame.click, Frame.rect_of, Frame.prim_count,

@@ -26,3 +26,10 @@ pub use lib::solver {
     lines_of, widest_line_main, lines_cross, flex_line_cross,
     rect_in,
 }
+
+// The text-measurement seam. Declared here so `canopy` and `canopy_text` can both
+// name it without depending on each other; `canopy` re-exports it so an app never
+// notices which mote owns it.
+pub use lib::metrics {
+    TextMetrics, TextMetrics.monospace, TextMetrics.size_of, TextMetrics.line_height,
+}

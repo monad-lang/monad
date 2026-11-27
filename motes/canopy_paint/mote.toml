@@ -1,0 +1,32 @@
+# Canopy paint: the vocabulary a drawing instruction is made of.
+#
+# `plans/library-ideas/canopy.md` Phases 1 and 3. Two motes that must not depend
+# on each other both speak this: `canopy` puts a `PathCmd` list and a `Color` in
+# its `Primitive`, and `canopy_text` turns a glyph outline into the same
+# commands. Putting the vocabulary in either one would force the other to import
+# an element model (or a font parser) just to name a curve -- which is the
+# coupling the mote split exists to prevent.
+#
+# A tiny mote of its own is the honest answer rather than a module in `init/`:
+# `init` is the portable prelude and must not depend on `canopy_layout`, while
+# `PathCmd` must carry `canopy_layout`'s `Point` (a second, different `Point`
+# would make every conversion explicit for no gain). `canopy_paint` depends on
+# `canopy_layout` alone, so the geometry types stay the single source of truth
+# and the dependency graph stays acyclic:
+#
+#     canopy_layout  <-  canopy_paint  <-  canopy
+#                            ^
+#                            +---------  canopy_text
+[mote]
+name = "canopy_paint"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true

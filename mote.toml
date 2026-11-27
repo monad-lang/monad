@@ -65,6 +65,8 @@ members = [
   "motes/trunk",
   "motes/canopy_layout",
   "motes/canopy",
+  "motes/canopy_paint",
+  "motes/canopy_text",
   "motes/tui",
   "motes/tls",
   "motes/serde",
@@ -225,6 +227,12 @@ path = "motes/canopy_layout"
 
 [workspace.dependencies.canopy]
 path = "motes/canopy"
+
+[workspace.dependencies.canopy_paint]
+path = "motes/canopy_paint"
+
+[workspace.dependencies.canopy_text]
+path = "motes/canopy_text"
 
 [workspace.dependencies.tui]
 path = "motes/tui"

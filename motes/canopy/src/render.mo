@@ -13,8 +13,10 @@
 /// nodes (or none), that invariant breaks and every consumer here breaks with
 /// it -- which is why `lower.mo` states it so loudly.
 use canopy_layout {LayoutNode, Point, Rect, Size}
-use lib::types {Color, Element, FontId, PathCmd, Primitive}
-use lib::lower {TextMetrics, tree_spec, layout_of}
+use canopy_paint {Color, PathCmd}
+use lib::types {Element, FontId, Primitive}
+use canopy_layout {TextMetrics}
+use lib::lower {tree_spec, layout_of}
 
 // ═══ Flattening ═══
 

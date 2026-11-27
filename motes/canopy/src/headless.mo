@@ -18,7 +18,8 @@
 /// apply and the checker asks for a constructor name. So they follow
 /// `trunk::Program`'s shape: one named constructor, accessed by a `match`.
 use canopy_layout {Point, Rect, Size}
-use lib::lower {TextMetrics, layout_of}
+use canopy_layout {TextMetrics}
+use lib::lower {layout_of}
 use lib::render {Drawn, damage, display_list, element_at, elements, rect_at, rects}
 use lib::route {
     advance_focus, click_at_list, focusables, key_hash, key_of, route_pointer_list,
