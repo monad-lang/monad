@@ -104,6 +104,13 @@ pub type CodegenError {
     qualify (text : String),
     undefined_symbols (text : String),
     elaboration (count : I64) (details : String),
+    /// The program has no `main` to link a binary around. Not a failure of
+    /// anything the file DECLARED -- a proof-only module has no runtime
+    /// decls by construction -- but a program needs an entry point, and
+    /// without one the runtime's `main` trampoline calls an undefined
+    /// `main_monad` and dies in `ld` with a message naming a C symbol the
+    /// user never wrote.
+    no_main,
     no_tests,
     internal (message : String),
 }
@@ -119,6 +126,7 @@ pub instance Copy CodegenError {
                 Pair.pair (CodegenError.undefined_symbols text) (CodegenError.undefined_symbols text),
             CodegenError.elaboration count details =>
                 Pair.pair (CodegenError.elaboration count details) (CodegenError.elaboration count details),
+            CodegenError.no_main => Pair.pair CodegenError.no_main CodegenError.no_main,
             CodegenError.no_tests => Pair.pair CodegenError.no_tests CodegenError.no_tests,
             CodegenError.internal message =>
                 Pair.pair (CodegenError.internal message) (CodegenError.internal message),
@@ -134,6 +142,10 @@ pub def CodegenError.render (e : CodegenError) : String :=
         CodegenError.undefined_symbols text => text,
         CodegenError.elaboration count details =>
             String.concat (I64.to_string count) (String.concat " reachable decl(s) did not elaborate: " details),
+        CodegenError.no_main =>
+            "no `main` def: a program needs one entry point. A module of "
+            ++ "proofs or library decls is meant to be IMPORTED, not built "
+            ++ "on its own -- build the file that declares `main`.",
         CodegenError.no_tests => "no #[test] defs found",
         CodegenError.internal message => message,
     }

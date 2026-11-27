@@ -32,7 +32,7 @@ use lib::validate {
     report_elab_stats, validate_no_surface_forms,
     validate_elims_well_formed,
     validate_no_monad_externs, validate_no_unwired_natives,
-    validate_native_target_availability,
+    validate_native_target_availability, validate_has_main,
 }
 use lib::ctors {
     bare_ctor_tag, build_constructor_arity_map,
@@ -7234,9 +7234,14 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                         return (Result.err e)
                     },
                     Result.ok _ =>
-                    match validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls {
+                    // A program needs an entry point, and only a BUILD has one to
+                    // require: the test driver synthesizes its own `main`, so it
+                    // runs its own gate chain (`codegen/src/test_driver.mo`) and
+                    // never reaches here. Chained through `gate_then` rather
+                    // than nested, to keep this already-deep chain flat.
+                    match gate_then (validate_has_main reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
                         Result.err e => do {
-                            if verbose then do { fail_line ("FAILED at stage: validate_native_target_availability (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
+                            if verbose then do { fail_line ("FAILED at stage: validate_has_main/validate_native_target_availability (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                             return (Result.err e)
                         },
                         Result.ok _ =>

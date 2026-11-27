@@ -337,6 +337,40 @@ def extern_target_problem (kind : TargetKind) (triple : String) (name : NamePath
 ///   uniform i64 ABI with no dictionary arguments, so a caller in JS could
 ///   not supply them;
 /// * unique -- two exports on one name would collide at link.
+/// Every program needs an entry point.
+///
+/// Without this gate a file with no `main` compiled all the way to a
+/// perfectly good `.ll` and then died in `ld` with
+///
+///     undefined reference to `main_monad'
+///
+/// -- a C symbol the user never wrote, reported by the linker at the end of
+/// a full compile, naming nothing about the source. The shape that found this
+/// is a proof-only module (`#[proof]` decls and nothing else): it has no
+/// runtime representation at all, so it correctly emits no functions, and it
+/// is meant to be IMPORTED rather than built on its own. `has_main`
+/// (`codegen/src/emit.mo`) already asked the question -- it had simply never
+/// been called; `rename_main` renames whatever it finds to `main_monad`, and
+/// with nothing to rename the runtime's trampoline had no callee.
+///
+/// The test driver synthesizes its own entry point, so it never reaches
+/// this; only a real build does.
+#[partial]
+def any_def_is_main (defs : List Def) : Bool :=
+    match defs {
+        List.empty => false,
+        List.cons d rest =>
+            match d {
+                Def.mk {name, ..} => if ends_with_main (def_symbol_name name) then true else any_def_is_main rest,
+            },
+    }
+
+#[partial]
+pub def validate_has_main (decl_list : List Decl) : Result CodegenError (List Decl) :=
+    if any_def_is_main (extract_defs decl_list)
+    then Result.ok decl_list
+    else Result.err CodegenError.no_main
+
 #[partial]
 pub def validate_export_defs (kind : TargetKind) (triple : String) (decl_list : List Decl) : Result CodegenError (List Decl) :=
     match kind {
