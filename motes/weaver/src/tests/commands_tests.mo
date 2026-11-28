@@ -29,6 +29,7 @@ use weaver::skills {Skill}
 use weaver::plan_file {PlanRepo, PlanDoc, PlanFile.read}
 use weaver::catalog {Catalog.lookup}
 use weaver::error {WeaverError}
+use weaver::compact {Compact.threshold, Compact.keep_budget}
 use weaver::policy {Mode, AutoDanger}
 use weaver::instructions {InstrFile, Instructions.capped}
 use weaver::permissions {PermGrant}
@@ -1463,6 +1464,61 @@ def test_send_history_for_reads_the_window : Bool :=
     let h : List Message := [big_tool_result, ok, newest] in
     List.length (Commands.send_history_for off h) == 3
         && String.contains (proj_nth (Commands.send_history_for on h) 0) "trimmed"
+
+// ── a failed autocompact must not re-bill on every turn ─────────────────
+//
+// A failed summarization leaves the session OVER the threshold, so without
+// a backoff the next turn re-sends the same oversized prompt and fails the
+// same way: a full output budget per turn to compact nothing. That is the
+// `hit max_tokens` loop observed in s-3528886 (five failures in a row).
+//
+// The backoff is pure arithmetic off two state fields, so it is pinned
+// here rather than through a scripted wire: the decision does not need a
+// provider to be wrong.
+
+/// The state a failed compaction leaves behind: over the threshold, with
+/// the failure recorded at the size it failed at. `state_of` carries a
+/// 128000 window at 80%, so the threshold is 102400.
+def failed_state (failed_at : I64) : WeaverState :=
+    let base : WeaverState := state_of Mode.manual [] in
+    { base with compact_failed_at := failed_at }
+
+/// Whether autocompact would ATTEMPT a compaction: the threshold test and
+/// the backoff, with no provider call. Kept in lockstep with
+/// `Commands.autocompact`'s own guard by construction -- it is the same
+/// three numbers.
+def would_attempt (st : WeaverState) (used : I64) : Bool :=
+    let threshold : I64 := Compact.threshold st.context_window st.compact_at in
+    if I64.lt threshold 1i64 || I64.lt used threshold then false
+    else if Bool.and (I64.lt 0i64 st.compact_failed_at)
+        (I64.lt used (st.compact_failed_at + Compact.keep_budget threshold))
+    then false
+    else true
+
+/// Right after a failure, the same context size does NOT retry: that is
+/// the whole fix. Without it this is `true` and every following turn pays
+/// for another doomed summary.
+#[test]
+def test_a_failed_compaction_does_not_retry_at_the_same_size : Bool :=
+    let st : WeaverState := failed_state 110000i64 in
+    Bool.not (would_attempt st 110000i64)
+        && Bool.not (would_attempt st 111000i64)
+
+/// It DOES retry once the context has grown by another tail budget --
+/// `threshold / 5` = 102400 / 5 = 20480 here, so the retry threshold is
+/// 110000 + 20480 = 130480 -- and a genuinely fixed provider setting then
+/// gets through without the user typing `/compact`.
+#[test]
+def test_a_failed_compaction_retries_after_the_context_grows : Bool :=
+    let st : WeaverState := failed_state 110000i64 in
+    Bool.and (Bool.not (would_attempt st 130000i64)) (would_attempt st 131000i64)
+
+/// A state that never failed compacts as soon as it crosses -- the guard
+/// costs nothing in the normal path.
+#[test]
+def test_an_unfailed_state_compacts_at_the_threshold : Bool :=
+    let st : WeaverState := state_of Mode.manual [] in
+    would_attempt st 103000i64 && Bool.not (would_attempt st 100000i64)
 
 /// The resend ceiling is the provider's own output cap, else 32768.
 #[test]

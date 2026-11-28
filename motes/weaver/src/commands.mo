@@ -37,7 +37,7 @@ use weaver::policy {Mode, Mode.show, Mode.parse, Mode.approve_plan, AutoDanger, 
 use weaver::gate {cap_name}
 use weaver::providers {Weaver.preset, Weaver.config_for, Weaver.preferred_model, Weaver.model_for, Weaver.provider_of, Weaver.clamp_cfg, Weaver.migrate_max_tokens, Weaver.max_tokens_reclamp, Weaver.output_cap}
 use weaver::catalog {Catalog.fetch, Catalog.lookup, Catalog.remember, Catalog.render, Catalog.note}
-use weaver::compact {Compact.threshold, Compact.should_compact, Compact.estimate, Compact.compact, Compact.Outcome}
+use weaver::compact {Compact.threshold, Compact.should_compact, Compact.estimate, Compact.compact, Compact.keep_budget, Compact.Outcome}
 use weaver::fold {Fold.resume_budget, Fold.fold_session, Fold.digest_note}
 use weaver::error {WeaverError, WeaverError.of_shuttle}
 use weaver::store {
@@ -173,6 +173,15 @@ pub struct WeaverState {
     /// token here before the loop runs; Esc and the monitor fire whatever
     /// is there, and the turn's `should_stop` seam reads the same token.
     cancel_slot : Option (Ref (Option Cancel)) := Option.none,
+    /// The context size at which the last autocompact FAILED. A failed
+    /// summarization leaves the session over the threshold, so without
+    /// this the next turn would try again, and the one after, spending a
+    /// full output budget each time and compacting nothing (the
+    /// `hit max_tokens` loop seen in s-3528886). A retry is allowed once
+    /// the context has grown by a further `Compact.keep_budget` share, so
+    /// a genuinely fixed provider setting gets through on the next turn
+    /// while a persistent failure is reported once, not every turn.
+    compact_failed_at : I64 := 0,
     /// `! cmd` results the model has not seen yet (`bang.mo`): they ride
     /// the next submitted line, then clear.
     shell_notes : List String := List.empty,
@@ -1386,7 +1395,9 @@ def cmd_compact (arg : String) (st : WeaverState) : IO (Result WeaverError Effec
     match r {
         Result.err e => return (Result.err (WeaverError.of_shuttle e)),
         Result.ok out => do {
-            let st2 : WeaverState := apply_compact st out;
+            // A manual `/compact` is the immediate retry the backoff
+            // deliberately does not offer, so clear the failure mark.
+            let st2 : WeaverState := { (apply_compact st out) with compact_failed_at := 0 };
             let note <- record_compact st.store out;
             return (Result.ok (Effect.ok st2 (compact_message out note)))
         }
@@ -1434,19 +1445,37 @@ def compact_message (out : Compact.Outcome) (note : Option String) : String :=
 /// threshold, summarize and return the compacted state plus a note for
 /// the transcript. A failed summarization leaves the session untouched
 /// and only notes it -- a turn must still run.
+///
+/// A failure is remembered (`compact_failed_at`) so the next turn does not
+/// re-send the same oversized prompt: since failing leaves the session over
+/// the threshold, an unguarded retry would bill a full output budget per
+/// turn and compact nothing. The retry waits for the context to grow by
+/// another tail budget; `/compact` is the immediate path.
 pub def Commands.autocompact (st : WeaverState) : IO (Pair WeaverState (Option String)) := do {
     let threshold : I64 := Compact.threshold st.context_window st.compact_at;
     // The REAL last request size wins when it is larger than the byte
     // heuristic: a provider's tokenizer is the authority on how close the
     // next send is to the window.
-    if I64.lt threshold 1 || I64.lt (Commands.context_used st) threshold
+    let used : I64 := Commands.context_used st;
+    if I64.lt threshold 1 || I64.lt used threshold
+    then return (Pair.pair st Option.none)
+    // A failure leaves the session OVER the threshold, so without a backoff
+    // every following turn re-sends the same oversized prompt: a full
+    // output budget spent per turn to compact nothing. Retry only once the
+    // context has grown by another tail budget, and let `/compact` (which
+    // bypasses this) be the immediate retry when the cause was fixed.
+    else if Bool.and (I64.lt 0 st.compact_failed_at)
+        (I64.lt used (st.compact_failed_at + Compact.keep_budget threshold))
     then return (Pair.pair st Option.none)
     else do {
         let r <- Compact.compact st.run.session.config st.run.session threshold "";
         match r {
-            Result.err e => return (Pair.pair st (Option.some (String.concat "context compaction failed: " e))),
+            Result.err e => do {
+                let st_f : WeaverState := { st with compact_failed_at := used };
+                return (Pair.pair st_f (Option.some (String.concat "context compaction failed (will retry after the context grows): " e)))
+            },
             Result.ok out => do {
-                let st2 : WeaverState := apply_compact st out;
+                let st2 : WeaverState := { (apply_compact st out) with compact_failed_at := 0 };
                 let note <- record_compact st.store out;
                 return (Pair.pair st2 (Option.some (compact_message out note)))
             }

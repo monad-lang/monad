@@ -126,12 +126,70 @@ def render_msgs_go (ms : List Message) (acc : List String) : List String :=
 def render_history (ms : List Message) : String :=
     List.intercalate "\n\n" (List.reverse (render_msgs_go ms List.empty))
 
+/// The newest messages whose rendered size fits `budget` estimated tokens,
+/// keeping the TAIL: `kept` accumulates the suffix and each older message
+/// is prepended only while the running total stays within budget. One pass,
+/// and the suffix is never re-measured.
+///
+/// `render_msgs_go`'s per-message part is what the estimate charges for, so
+/// the two agree about what a message costs; `+ 2` is `intercalate`'s
+/// separator.
+#[partial]
+def fit_tail_go (ms : List Message) (kept : List Message) (used : I64) (budget : I64) : List Message :=
+    match ms {
+        List.empty => kept,
+        List.cons m rest =>
+            let part : I64 := message_tokens m + 2i64 in
+            if I64.gt (used + part) budget then kept
+            else fit_tail_go rest (List.cons m kept) (used + part) budget,
+    }
+
+/// Reverse, then keep a fitting tail -- `fit_tail_go` walks newest-first so
+/// the split lands on the messages that describe the PRESENT task, and the
+/// result is put back in chronological order for the prompt.
+def fit_tail (ms : List Message) (budget : I64) : List Message :=
+    List.reverse (fit_tail_go (List.reverse ms) List.empty 0i64 budget)
+
 /// The summarization request: the transcript plus any user instructions.
-pub def Compact.summary_prompt (history : List Message) (instructions : String) : String :=
+///
+/// `budget` is autocompact's threshold, and it is load-bearing: the summary
+/// call goes to the SAME model against the SAME window as the request the
+/// compaction exists to shrink, so a prompt that carries the WHOLE history
+/// cannot fit the window once that history has crossed the threshold. The
+/// call is then truncated -- `compaction: the summary hit max_tokens` -- and
+/// autocompact retries and fails on every following turn, spending an output
+/// budget each time and compacting nothing.
+///
+/// The newest turns are what a continuation needs, so those are the ones the
+/// budget keeps (see `fit_tail`); the older ones are dropped from the
+/// prompt, not from the session.
+pub def Compact.summary_prompt (history : List Message) (instructions : String) (budget : I64) : String :=
     let ask : String := "Summarize the session below so the assistant can continue it from your summary alone." in
     let extra : String := if String.is_empty instructions then "" else String.concat "\n\nThe user asks you to focus on: " (String.concat instructions "\n") in
-    let parts : List String := [ask, extra, "\n\n---\n\n", render_history history] in
+    let rendered : List Message := fit_with_floor history budget in
+    let dropped : I64 := List.length history - List.length rendered in
+    let note : String := if I64.lt dropped 1i64 then ""
+        else String.concat "\n\n("
+            (String.concat (I64.to_string dropped) " earlier messages omitted to fit the window.)\n") in
+    let parts : List String := [ask, extra, note, "\n\n---\n\n", render_history rendered] in
     String.concat_list parts
+
+/// A fitting tail, or the single newest message when nothing else fits:
+/// summarizing one turn beats summarizing none. The tail is bound once --
+/// `List` is affine, and matching it twice would use `history` twice.
+def fit_with_floor (history : List Message) (budget : I64) : List Message :=
+    let tail : List Message := fit_tail history budget in
+    match tail {
+        List.empty => last_one history,
+        List.cons _ _ => tail,
+    }
+
+#[partial]
+def last_one (ms : List Message) : List Message :=
+    match ms {
+        List.empty => List.empty,
+        List.cons m rest => match rest { List.empty => List.cons m List.empty, List.cons _ _ => last_one rest },
+    }
 
 #[partial]
 def first_text (cs : List Content) : Result String String :=
@@ -153,7 +211,7 @@ pub struct Compact.Outcome {
 }
 
 pub def Compact.compact (cfg : ProviderConfig) (session : Session) (threshold : I64) (instructions : String) : IO (Result String Compact.Outcome) := do {
-    let prompt : String := Compact.summary_prompt session.history instructions;
+    let prompt : String := Compact.summary_prompt session.history instructions threshold;
     let msg : Message := { role := Role.user, content := List.cons (Content.text prompt) List.empty };
     let r <- ResultT.run (Provider.send cfg Compact.summary_system List.empty [msg] Provider.never_stop Provider.silent_emit);
     match r {
