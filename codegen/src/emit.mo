@@ -5530,7 +5530,10 @@ def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List Pa
                     let body := List.append arg_instrs (List.append ret_instrs [LLVMInstruction.ret ret_val]) in
                     let stub := LLVMFunction.mk (String.concat "monad_extern_" fn_name) llvm_params LLVMType.i64_
                         [LLVMBasicBlock.mk "entry" body] Option.none in
-                    let decl : ExternInfo := ExternInfo.mk fn_name (List.map (fn (p : KernelAbiParam) => kernel_c_llvm_type p.c_type) abi.params) ret_ty false in
+                    // A kernel stub's return is a raw C value the kernel itself
+                    // produced (`i64`/`void`), never Monad's heap-tagged `Bool`, so
+                    // there is nothing to materialize: `ext_ret_is_bool` is false.
+                    let decl : ExternInfo := ExternInfo.mk fn_name (List.map (fn (p : KernelAbiParam) => kernel_c_llvm_type p.c_type) abi.params) ret_ty false false in
                     { ctx := ctx2, funcs := [stub], globals := List.empty, externs := [decl] }
             },
     }
