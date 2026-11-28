@@ -743,29 +743,6 @@ pub fn unify(mctx: &mut MetaContext, a: &CoreTerm, b: &CoreTerm) -> Result<(), U
       unify(mctx, p1, p2)?;
       unify_under_binder(mctx, b1, b2)
     }
-    // An APPLIED def alias denotes the type it expands to, so the spine must
-    // be considered WHOLE before it is peeled: `Alias a b` versus the
-    // application the alias expands to is an `App`/`App` pair whose heads
-    // (`Alias`, and the expanded head) are bare atoms that structural
-    // peeling alone would compare atom-by-atom and reject. Trying the
-    // expansion first is the only placement that sees the spine, and it is a
-    // no-op for every pair that is not an applied alias. See
-    // `try_alias_expansion`.
-    (CoreTerm::App { .. }, _) | (_, CoreTerm::App { .. }) => {
-      if let Some(out) = try_alias_expansion(mctx, &a, &b) {
-        return out;
-      }
-      match (&a, &b) {
-        (CoreTerm::App { fun: f1, arg: a1 }, CoreTerm::App { fun: f2, arg: a2 }) => {
-          unify(mctx, f1, f2)?;
-          unify(mctx, a1, a2)
-        }
-        // Not an alias expansion and not two applications: fall through to
-        // the ordinary mismatch exactly as before.
-        _ => Err(mismatch(a, b)),
-      }
-    }
-
     (CoreTerm::Con(c1), CoreTerm::Con(c2)) => unify_con(mctx, &a, &b, c1, c2),
     (CoreTerm::Ntv(n1), CoreTerm::Ntv(n2)) => unify_ntv(mctx, &a, &b, n1, n2),
     (CoreTerm::Lit(l1), CoreTerm::Lit(l2)) => unify_lit(mctx, &a, &b, l1, l2),
@@ -790,6 +767,40 @@ pub fn unify(mctx: &mut MetaContext, a: &CoreTerm, b: &CoreTerm) -> Result<(), U
     (_, CoreTerm::Forall { typ, body, .. }) => {
       let instantiated = instantiate(mctx, typ, body);
       unify(mctx, &a, &instantiated)
+    }
+
+    // An APPLIED def alias denotes the type it expands to, so the spine must be
+    // considered WHOLE before it is peeled: `Alias a b` versus the application
+    // the alias expands to is an `App`/`App` pair whose heads (`Alias`, and the
+    // expanded head) are bare atoms that structural peeling alone would compare
+    // atom-by-atom and reject. Trying the expansion first is the only placement
+    // that sees the spine, and it is a no-op for every pair that is not an
+    // applied alias. See `try_alias_expansion`.
+    //
+    // It sits BELOW the `Forall` arms on purpose. Ordered above them, a
+    // still-polymorphic side matched against an application took this arm, found
+    // no alias to unfold, and reported a mismatch instead of being instantiated:
+    // `let inner := match o { ... => List.empty, ... }` infers
+    // `forall (A : Type1), (List A)` for `inner`, and comparing that with the
+    // `List Identifier` a later `List.append inner xs` expects produced
+    // ``type mismatch: `(List Identifier)` vs. `forall (A : Type1), (List A)` ``
+    // on `lang/src/elaborate.mo`, `lang/src/mote.mo`, `motes/http` and every FFI
+    // module — 353 whole-corpus errors, none of which the self-hosted checker
+    // reports. Instantiation must win: a polymorphic value being USED against an
+    // application is the ordinary case, and an alias spine is not polymorphic.
+    (CoreTerm::App { .. }, _) | (_, CoreTerm::App { .. }) => {
+      if let Some(out) = try_alias_expansion(mctx, &a, &b) {
+        return out;
+      }
+      match (&a, &b) {
+        (CoreTerm::App { fun: f1, arg: a1 }, CoreTerm::App { fun: f2, arg: a2 }) => {
+          unify(mctx, f1, f2)?;
+          unify(mctx, a1, a2)
+        }
+        // Not an alias expansion and not two applications: fall through to the
+        // ordinary mismatch exactly as before.
+        _ => Err(mismatch(a, b)),
+      }
     }
 
     // Last resort: an APPLIED def alias denotes the type it expands to, so
@@ -1535,6 +1546,41 @@ mod test {
     };
     let right = expanded(box_atom, unit_atom, tag_atom);
     assert!(unify(&mut mctx, &over_applied, &right).is_err());
+  }
+
+  #[test]
+  fn test_a_polymorphic_value_is_instantiated_before_the_app_arm() {
+    // The `App`-spine arm must sit BELOW the `Forall`-instantiation arms.
+    // Ordered above them, a still-polymorphic side matched against an
+    // application took the `App` arm, found no alias to unfold, and reported a
+    // mismatch instead of being instantiated. Measured on the whole corpus:
+    // `let inner := match o { ... => List.empty, ... }` infers
+    // `forall (A : Type1), (List A)`, and comparing that with the
+    // `List Identifier` a later `List.append` expects produced 353 errors
+    // that the self-hosted checker does not report.
+    let mut mctx = MetaContext::new();
+    let (list_atom, id_atom) = (Atom::fresh(), Atom::fresh());
+    let a = Atom::fresh();
+    // `forall (A : Type), List A`
+    let _ = a;
+    let poly = CoreTerm::Forall {
+      dbg: crate::core_term::DebugName::Anonymous,
+      typ: Box::new(sort0()),
+      body: Box::new(CoreTerm::App {
+        fun: Box::new(CoreTerm::Free(list_atom)),
+        arg: Box::new(CoreTerm::Bound(0)),
+      }),
+    };
+    // `List Identifier` -- an `App`, which is what the arm under test matches.
+    let concrete = CoreTerm::App {
+      fun: Box::new(CoreTerm::Free(list_atom)),
+      arg: Box::new(CoreTerm::Free(id_atom)),
+    };
+    assert!(
+      unify(&mut mctx, &poly, &concrete).is_ok(),
+      "a polymorphic value must be instantiated, not compared spine-first"
+    );
+    assert!(unify(&mut mctx, &concrete, &poly).is_ok());
   }
 
   #[test]
