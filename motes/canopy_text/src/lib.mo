@@ -49,3 +49,5 @@ pub use lib::linebreak {
 pub use lib::paths {
     contours_to_paths, outline_paths, scale_paths, translate_paths, outline_at,
 }
+
+pub use lib::bundled {bytes, font, metrics}

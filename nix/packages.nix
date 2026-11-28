@@ -121,10 +121,26 @@ in
     # output supplies the `sqlite3.pc` that `[link] pkg-config` reads.
     sqlite
     # Resolves a mote's `[link] pkg-config` (tls: `openssl`, sqlite:
-    # `sqlite3`) to explicit `-L` flags at link time (`llvm/src/link.mo`'s
-    # `pkg_config_link_flags`), so the link does not hinge on `NIX_LDFLAGS`
-    # surviving to the linker.
+    # `sqlite3`, sdl3: `sdl3`) to explicit `-L` flags at link time
+    # (`llvm/src/link.mo`'s `pkg_config_link_flags`), so the link does not
+    # hinge on `NIX_LDFLAGS` surviving to the linker.
     pkg-config
+
+    # SDL3 for `motes/sdl3`'s `#[extern "c"]` binding, which `canopy_desktop`
+    # presents through. Same cc-wrapper story as openssl and sqlite: the dev
+    # output supplies `sdl3.pc` (which `[link] pkg-config = ["sdl3"]` reads)
+    # and the include/lib paths land on clang's search path, so the mote's
+    # `[link] libs = ["SDL3"]` needs no store path here.
+    #
+    # The GATE runs compiled, never interpreted: `#[extern "c"]` is the
+    # self-hosted path only (the Rust host ignores the attribute), so
+    # `canopy_desktop`'s windowed example is a `monad build` + run, not a
+    # `monad test`. `SDL_VIDEO_DRIVER=offscreen` makes that run need no
+    # display -- verified on this machine: the offscreen driver brings up a
+    # window with the `opengl` renderer, and `SDL_RenderReadPixels` +
+    # `SDL_ReadSurfacePixel` read the presented frame back, so a CI job can
+    # compare pixels without a display or a compositor.
+    sdl3
 
     file
 

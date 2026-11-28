@@ -218,3 +218,39 @@ def test_extern_raw_io_ptr_declares_i8ptr : Bool :=
 #[test]
 def test_extern_pure_return_not_boxed : Bool :=
     Bool.not (contains_def_ir mk_strlen_def "call i64 @monad_io_pure")
+
+// ─── Bool returns ────────────────────────────────────────────────────
+//
+// C's `bool` is a genuine `i1` and Monad's `Bool` is a heap-allocated
+// tagged constructor, so a `Bool`-returning extern is the one arm where
+// "widen the raw result to the uniform i64 word" (`emit_extern_return_cast`)
+// is not enough. Left as a bare 0/1 word, the first `match`/`if` on the
+// result calls `monad_get_tag` on address 0 or 1 and segfaults.
+//
+// Found building the `sdl3` binding: `SDL_Init : U32 -> RawIO Bool`
+// compiled to `zext i1 -> i64` followed by `monad_io_pure`, and the first
+// `Show.show` on the value crashed inside `monad_get_tag` reading `0x1`.
+#[partial]
+def mk_sdl_init_def : Def :=
+    extern_fixture "sdl_init" (tv "U32") (raw_io (tv "Bool")) [AttrArg.str "c"]
+
+#[test]
+def test_extern_bool_declares_i1 : Bool :=
+    contains_def_ir mk_sdl_init_def "declare i1 @sdl_init"
+
+/// The constructor allocation is the whole point: `alloc_constructor`
+/// with the tag `NativeWrapKind.bool_result` also produces (`2 - raw`).
+#[test]
+def test_extern_raw_io_bool_allocates_a_constructor : Bool :=
+    contains_def_ir mk_sdl_init_def "call i64 @alloc_constructor"
+
+/// ... and it happens BEFORE the `RawIO.io` box, so the boxed payload is
+/// the constructor rather than the bare word.
+#[test]
+def test_extern_raw_io_bool_boxes_the_constructor : Bool :=
+    contains_def_ir mk_sdl_init_def "call i64 @monad_io_pure"
+
+/// The tag arithmetic: `2 - raw`, matching `bool_result`'s mapping.
+#[test]
+def test_extern_bool_tags_are_two_minus_raw : Bool :=
+    contains_def_ir mk_sdl_init_def "sub i64 2"

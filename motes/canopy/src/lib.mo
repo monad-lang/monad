@@ -49,7 +49,7 @@ pub use lib::types {
 pub use lib::lower {tree_spec, flex_style, layout_of}
 
 pub use lib::render {
-    Drawn, display_list, elements, rects, rect_at, element_at, prims_of,
+    Drawn, Drawn.bounds, Drawn.prim, display_list, elements, rects, rect_at, element_at, prims_of,
     damage, same_primitive,
 }
 

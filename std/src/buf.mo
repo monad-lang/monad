@@ -309,12 +309,27 @@ def to_list_f32_from (s : Shared (Buf F32)) (i : I64) (n : I64) : IO (List F32) 
     }
     else IO.pure List.empty
 
-/// `Buf.data_ptr : Buf E -> Ptr` -- the payload address. The one unsafe
-/// primitive in this module, and **not `pub`**: it is reachable only from
-/// `with_ptr`, so raw memory never escapes to a caller who did not ask
-/// for it by name.
+// The "natives take the BARE buffer" rule stated above applies here too,
+// and this one used to break it: `data_ptr` was declared
+// `(b : Shared (Buf E))`, so `monad_buf_data_ptr` was handed the
+// `Shared.of` constructor box, failed its tag test, and returned 0. Every
+// `Buf.with_ptr` caller therefore got a NULL payload address -- found
+// building the `sdl3` binding, where `SDL_UpdateTexture` rejected the
+// buffer with "Parameter 'pixels' is invalid" while the equivalent
+// `ByteBuf.ptr` call on the same bytes succeeded. The parameter is the
+// bare `Buf E` for the same reason `buf_len_raw`'s is.
 #[native "buf_data_ptr"]
-priv def Buf.data_ptr (b : Shared (Buf E)) : Ptr
+priv def Buf.data_ptr_raw (b : Buf E) : Ptr
+
+/// `Buf E -> Ptr` -- the payload address. The one unsafe primitive in this
+/// module, and **not `pub`**: it is reachable only from `with_ptr`, so raw
+/// memory never escapes to a caller who did not ask for it by name.
+///
+/// Unwraps `Shared` in Monad (`Shared.get`) rather than in the native, per
+/// the rule above; the view is then owned for the length of this def,
+/// which is why `with_ptr` takes the handle by value.
+priv def Buf.data_ptr (b : Shared (Buf E)) : Ptr :=
+    Buf.data_ptr_raw (Shared.get b)
 
 /// Run `f` with the buffer's payload address, for a kernel call or a C
 /// FFI function that writes into it. The address is valid only for the

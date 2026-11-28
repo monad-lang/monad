@@ -108,6 +108,13 @@ pub struct Drawn {
     prim : Primitive,
 }
 
+/// The rect this entry occupies.
+pub def Drawn.bounds (d : Drawn) : Rect := d.bounds
+
+/// The primitive to draw. `draw_with` takes `List Primitive`, so a caller that
+/// has a display list maps this over it (`canopy_desktop`'s `prims_of_drawn`).
+pub def Drawn.prim (d : Drawn) : Primitive := d.prim
+
 /// The display list for `e` laid out in `area`. Named `display_list`, not
 /// `frame`: `Frame`'s own constructor is `frame`, and a def with that spelling
 /// makes `frame m e area` ambiguous.
@@ -159,17 +166,46 @@ def checkbox_label (e : Element Msg) : String :=
 def input_value (e : Element Msg) : String :=
     match e { Element.text_input id value on_input => value, _ => "" }
 
+/// Where a text rect's baseline sits, as a fraction of the font's `px` size.
+///
+/// `1011 / 1000` is the bundled face's `hhea` ascent over its `upem`
+/// (`canopy_text/src/fixtures/ui_font.mo`): Nunito ascends slightly past the em
+/// box, so the baseline is a touch below `0.81 * px`. This is the same number
+/// `canopy_text`'s `TextMetrics` reports as `ascent`, but `render.mo` does not
+/// have a `TextMetrics` in hand here -- a `Primitive` is a flat drawing
+/// instruction built from a rect -- so it is stated once, in one place, with
+/// the derivation.
+///
+/// A second font with a different ascent would need this threaded through
+/// (`Primitive.text_run` carries the size, not the face); the bundled face is
+/// the only one `State.with_font` is given today.
+#[partial]
+def baseline_offset (px : F64) : F64 :=
+    px * 1.011
+
 /// One `Drawn`, built by a def so the struct literal has a declared type (a bare
 /// literal inside a `List.cons` argument is the shape both hosts mis-lower).
 def drawn (r : Rect) (p : Primitive) : Drawn := { bounds := r, prim := p }
 
 def singleton (d : Drawn) : List Drawn := List.cons d List.empty
 
-/// A `translate`d text run is emitted in `r`'s own coordinates: the origin is
-/// the rect's top-left, so a display list entry is meaningful without its
-/// ancestors.
+/// A `translate`d text run is emitted in `r`'s own coordinates, so a display
+/// list entry is meaningful without its ancestors.
+///
+/// The origin's Y is the BASELINE, not the rect's top: `canopy_raster` draws
+/// glyphs up from the baseline and its placeholder boxes down from the rect's
+/// top, and the baseline is the one number both can agree on -- a glyph's
+/// coverage runs from `baseline - ascent` to `baseline + descent`. The rect's
+/// top is `baseline - ascent`, so this adds the ascent the layout already
+/// measured (`Rect.height` is the line box, which IS ascent + descent + gap;
+/// the ascent alone is what places the baseline).
+///
+/// Getting this wrong is invisible headlessly -- the headless golden tests
+/// assert RECTS, not pixels -- and shows up as a window with no text at all,
+/// because the first element of a column has `r.y = 0` and a baseline of 0 puts
+/// every glyph above the canvas. That is exactly how it was found.
 def text_prim (r : Rect) (s : String) (px : F64) (c : Color) : Primitive :=
-    let origin : Point := { x := r.x, y := r.y } in
+    let origin : Point := { x := r.x, y := r.y + baseline_offset px } in
     let font : FontId := { id := 0i64 } in
     Primitive.text_run origin font px s c
 

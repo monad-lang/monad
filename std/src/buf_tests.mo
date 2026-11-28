@@ -26,7 +26,7 @@
 use std::buf {
     Buf.copy_into, Buf.elem_kind, Buf.from_list_f32, Buf.get_f32, Buf.get_i64,
     Buf.get_u8, Buf.length, Buf.new_f32, Buf.new_i64, Buf.new_u8, Buf.set_f32,
-    Buf.set_i64, Buf.set_u8, Buf.to_list_f32,
+    Buf.set_i64, Buf.set_u8, Buf.to_list_f32, Buf, Buf.with_ptr,
 }
 
 /// The `MONAD_ELEM_*` codes the runtime assigns, asserted against
@@ -257,6 +257,43 @@ def test_copy_into_u8_at_offset : IO Bool := do {
         && U8.beq (Buf.get_u8 s 1) 1u8
         && U8.beq (Buf.get_u8 s 2) 2u8
         && U8.beq (Buf.get_u8 s 3) 9u8)
+}
+
+// ─── `with_ptr`: the payload address reaches C ───────────────────────
+//
+// `Buf.with_ptr b f` hands a buffer's payload address to `f`, and `f` sees
+// only the `Ptr` -- the handle is consumed. So a caller that needs the
+// bytes back reads them INSIDE `f`, through a `Shared` handle it captured
+// (a `Shared` is `Copy` unconditionally, so capturing one is not a second
+// owning use of the buffer).
+//
+// The regression this pins has a precise history. `data_ptr` was declared
+// `(b : Shared (Buf E))` at the native boundary, so the runtime was handed
+// the `Shared.of` CONSTRUCTOR BOX instead of the `BufObj*`, failed its tag
+// check, and returned 0. Every `with_ptr` caller then got a NULL address --
+// silently, because nothing about a `Ptr` says which address it is, and a
+// write through NULL kills the process. Found building the `sdl3` binding,
+// where `SDL_UpdateTexture` rejected the buffer with "Parameter 'pixels' is
+// invalid" while an equivalent `ByteBuf.ptr` call on the same bytes worked.
+
+#[extern "c" {link_name := "memset"}]
+def buf_memset (p : Ptr) (c : I32) (n : U64) : RawIO Ptr
+
+#[test]
+def test_with_ptr_reaches_the_payload : IO Bool := do {
+    let b <- Buf.new_u8 16;
+    let s := Shared.of b;
+    let _ <- Buf.set_u8 (Shared.get s) 0 9u8;
+    let _ <- Buf.set_u8 (Shared.get s) 1 9u8;
+    Buf.with_ptr (Shared.get s) (fn (p : Ptr) => zero_and_read p s)
+}
+
+/// Zero 16 bytes through `p`, then report whether the first two arrived as
+/// zero. A NULL `p` segfaults here, which is exactly what the bug produced
+/// -- a NULL address rather than a wrong one.
+def zero_and_read (p : Ptr) (s : Shared (Buf U8)) : IO Bool := do {
+    let _ <- IO.mk (buf_memset p 0i32 16u64);
+    IO.pure (U8.beq (Buf.get_u8 s 0) 0u8 && U8.beq (Buf.get_u8 s 1) 0u8)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────

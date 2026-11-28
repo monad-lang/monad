@@ -1,0 +1,66 @@
+# Canopy on the desktop: an `Element Msg` tree in a real window.
+#
+# `plans/library-ideas/canopy.md` Phase 5. This mote is the seam where the
+# pure half (`canopy`, `canopy_layout`, `canopy_text`, `canopy_raster`) meets
+# a platform (`sdl3`), and it deliberately holds NO logic of its own: layout,
+# routing, damage and pixels all belong below it, and the window event loop
+# belongs above it in the app. What is here is the translation -- SDL's events
+# into `canopy::Event`, a damage list into texture uploads -- plus one
+# `Desktop.run` so a counter can be a `main` without a hundred lines of
+# boilerplate.
+#
+# ## Compiled only, and why the tests do not live here
+#
+# `#[extern "c"]` is the self-hosted path only: the Rust host ignores the
+# attribute, so nothing in this mote works under `monad-rs`. That makes it the
+# one Canopy mote with no `#[test]` coverage of its own -- the gate is
+# `examples/canopy_counter.mo` built with `monad build` and run under
+# `SDL_VIDEO_DRIVER=offscreen`, which is a compiled run end to end. Every
+# piece of logic this mote could have had, it does not have; the translation
+# table is checked by that example's golden pixels.
+#
+# ## Monomorphic in `IO`
+#
+# `Desktop.run` is `IO`-specific rather than `[Monad M]`-generic. That is the
+# lesson `plans/library-ideas/canopy.md` §4 records from `oak_wasm`
+# (`motes/oak_wasm/src/program.mo:15-20`): a generic constrained loop hits the
+# compiled constrained-generic dictionary miscompile. `trunk`'s
+# `Program.run_batch` stays generic because the headless tests need it; this
+# loop, which only ever runs in a process with a window, does not.
+[mote]
+name = "canopy_desktop"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+[dependencies.canopy_text]
+workspace = true
+
+[dependencies.canopy_raster]
+workspace = true
+
+[dependencies.sdl3]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-28). The loop
+# reads the same `Window` handle at every frame and the same `Canvas` at
+# every draw; both are "read a value many times" by construction, and the
+# alternative is the migration every mote in this stack is waiting on. The
+# default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

@@ -4385,6 +4385,14 @@ struct ExternInfo {
     /// a `RawIO`-returning native. False for a pure extern, whose wrapper
     /// returns the raw word unchanged.
     ext_wrap_raw_io : Bool,
+    /// Whether the def's declared return type is `Bool` (possibly under
+    /// `RawIO`). C's `bool` is a genuine `i1`; Monad's `Bool` is a
+    /// heap-allocated tagged constructor. Widening the `i1` to a raw word
+    /// is NOT a `Bool` -- the value carries no constructor header, so the
+    /// first `match`/`if` on it calls `monad_get_tag` on an address that
+    /// is the integer 0 or 1 and segfaults. See
+    /// `compile_extern_def_wrapper_ir` for the materialization.
+    ext_ret_is_bool : Bool,
 }
 
 /// Maps each `#[extern "c" ...]` def's `llvm_name` to its wrapper's
@@ -4453,7 +4461,8 @@ def build_extern_info_some (name : NamePath) (typ : Term) (params : List Param) 
             let param_tys := param_llvm_types params in
             let ret_ty := return_llvm_type typ in
             let wrap_raw_io := return_is_raw_io typ in
-            Option.some (ExternInfo.mk link_name param_tys ret_ty wrap_raw_io),
+            let ret_is_bool := return_is_bool typ in
+            Option.some (ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool),
         false => Option.none,
     }
 
@@ -4580,6 +4589,45 @@ def return_is_raw_io (typ : Term) : Bool := match term_peel typ {
     // silently lost its `monad_io_pure` box and broke the caller's IO chain.
     Term.pi _b _arg body => return_is_raw_io body,
     _ => term_head_is_raw_io typ,
+}
+
+/// Whether `typ`'s return type (past every `pi` binder, and past a
+/// `RawIO` head) is literally named `Bool`. Reads the same shapes
+/// `return_is_raw_io` and `term_to_llvm_type` do, and for the same
+/// reason: a `RawIO Bool` returns the payload's `i1`, so the flag has to
+/// be found under the `RawIO` application rather than on its head.
+///
+/// This is not a cosmetic distinction. `term_to_llvm_type` maps `Bool`
+/// to `i1` -- correct for the C ABI, since C's `bool` is one bit -- but
+/// the wrapper's job is to produce a MONAD value, and a Monad `Bool` is a
+/// heap-allocated constructor with a tag header. Widening the `i1` to an
+/// `i64` word (what `emit_extern_return_cast`'s `i1_` arm does) yields a
+/// word holding 0 or 1, which every consumer reads as a POINTER to a
+/// constructor. Confirmed live building the `sdl3` binding:
+/// `SDL_Init : U32 -> RawIO Bool` compiled to
+/// `%t1 = zext i1 %t0 to i64; %t2 = call i64 @monad_io_pure(i64 %t1)`,
+/// and the first `Show.show` on the result segfaulted inside
+/// `monad_get_tag` reading address `0x1`.
+#[partial]
+def return_is_bool (typ : Term) : Bool := match term_peel typ {
+    Term.pi _b _arg body => return_is_bool body,
+    Term.app fun_ arg =>
+        if term_head_is_raw_io fun_
+        then term_is_bool_named arg
+        else return_is_bool fun_,
+    _ => term_is_bool_named typ,
+}
+
+/// Whether `t`'s head is literally the type name `Bool` -- the one
+/// spelling `term_to_llvm_type` keys its `i1_` arm on.
+#[partial]
+def term_is_bool_named (t : Term) : Bool := match term_peel t {
+    Term.var _idx dbg =>
+        match dbg {
+            DebugName.named id => String.beq (show_identifier id) "Bool",
+            DebugName.unnamed => false,
+        },
+    _ => false,
 }
 
 /// Maps the def's own declared return `typ` to its LLVMType at the FFI
@@ -4979,7 +5027,7 @@ def compile_native_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
 #[partial]
 def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_params : List ParamPair) (ext : ExternInfo) : DefResult :=
     match ext {
-        ExternInfo.mk link_name param_tys ret_ty wrap_raw_io =>
+        ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool =>
             // Each true-typed arg: cast the i64 param to the extern's
             // true ABI type in its OWN instruction(s), then call with the
             // cast temps. For the common case where true type IS i64
@@ -4995,15 +5043,30 @@ def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
                             let call_instr := LLVMInstruction.assign call_temp call_val in
                             match emit_extern_return_cast ctx2 (LLVMValue.var_ call_temp) ret_ty {
                                 CtxInstrsVal.mk ctx3 ret_cast_instrs ret_val =>
-                                    // A `RawIO A` declaration (see
-                                    // `ExternInfo.ext_wrap_raw_io`) gets
-                                    // exactly one `RawIO.io` box here, so it
-                                    // behaves like a `raw_io_passthrough`
-                                    // native; a pure extern passes through.
-                                    match emit_extern_raw_io_box ctx3 ret_val wrap_raw_io {
-                                        CtxInstrsVal.mk ctx4 box_instrs boxed_val =>
+                                    // `emit_extern_return_cast`'s `i1_` arm
+                                    // zexts C's `bool` to a raw word: the
+                                    // right ABI type and the WRONG Monad
+                                    // value. A `Bool` is a tagged heap
+                                    // constructor, so a bare 0/1 word makes
+                                    // the first consumer read address 0/1 as
+                                    // a tag header (see `return_is_bool`).
+                                    // Materialize the real constructor here,
+                                    // between the ABI cast and the `RawIO`
+                                    // box -- `NativeWrapKind.bool_result`'s
+                                    // `2 - raw` mapping, so a `Bool` from C
+                                    // and a `Bool` from a `bool_result`
+                                    // native end up the same value.
+                                    match materialize_extern_bool ctx3 ret_val ret_is_bool {
+                                        CtxInstrsVal.mk ctx_b bool_instrs bool_val =>
+                                        // A `RawIO A` declaration (see
+                                        // `ExternInfo.ext_wrap_raw_io`) gets
+                                        // exactly one `RawIO.io` box here, so it
+                                        // behaves like a `raw_io_passthrough`
+                                        // native; a pure extern passes through.
+                                        match emit_extern_raw_io_box ctx_b bool_val wrap_raw_io {
+                                            CtxInstrsVal.mk ctx4 box_instrs boxed_val =>
                                             let ret_instr := LLVMInstruction.ret boxed_val in
-                                            let entry_instrs := List.append cast_instrs (List.cons call_instr (List.append ret_cast_instrs (List.append box_instrs (List.cons ret_instr List.empty)))) in
+                                            let entry_instrs := List.append cast_instrs (List.cons call_instr (List.append ret_cast_instrs (List.append bool_instrs (List.append box_instrs (List.cons ret_instr List.empty))))) in
                                             let entry_block := LLVMBasicBlock.mk "entry" entry_instrs in
                                             // The wrapper MUST NOT be named `fn_name` itself:
                                             // its inner `call @<link_name>` (which defaults to
@@ -5017,9 +5080,49 @@ def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
                                             let wrapper_name := String.concat "monad_extern_" fn_name in
                                             let wrapper := LLVMFunction.mk wrapper_name llvm_params LLVMType.i64_ (List.cons entry_block List.empty) Option.none in
                                             { ctx := ctx4, funcs := (List.cons wrapper List.empty), globals := List.empty, externs := (List.cons ext List.empty) }
+                                        },
                                     },
                             },
                     },
+            },
+    }
+
+/// `compile_extern_def_wrapper_ir`'s Bool step: turns `ret_val` (the
+/// zext-widened word holding C's 0 or 1) into a genuine Monad `Bool`
+/// constructor, or passes the value through untouched when the extern's
+/// return type is not `Bool`. Exactly one of `instrs`/`val` changes: a
+/// non-Bool extern returns an empty `instrs` and `v` itself, so the
+/// wrapper's own instruction list is byte-for-byte what it was.
+///
+/// The tag arithmetic is `NativeWrapKind.bool_result`'s exactly -- `2 - raw`
+/// maps C's 1 to tag 1 (`Bool.true`) and 0 to tag 2 (`Bool.false`), the
+/// numbering `constructor_tag` assigns. `raw` is the widened word itself,
+/// which a real `bool`-returning C function always leaves as 0 or 1; the
+/// subtraction would be wrong for any other value, but so would the
+/// declaration that produced it.
+#[partial]
+def materialize_extern_bool (c : CodegenCtx) (v : LLVMValue) (is_bool : Bool) : CtxInstrsVal :=
+    match is_bool {
+        false => CtxInstrsVal.mk c List.empty v,
+        true => materialize_extern_bool_true c v,
+    }
+
+/// `materialize_extern_bool`'s allocating arm. `c` must be the context
+/// that produced `v`'s own instructions, so `fresh_temp` cannot mint a
+/// name an earlier instruction in the same entry block already used --
+/// passing a stale context makes `%t1` appear twice and `llc` rejects the
+/// function with `multiple definition of local value named 't1'`.
+#[partial]
+def materialize_extern_bool_true (c : CodegenCtx) (v : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 tag_temp =>
+            match fresh_temp ctx1 {
+                CtxStrPair.mk ctx2 con_temp =>
+                    let tag_val := LLVMValue.sub (LLVMValue.int_ 2) v in
+                    let tag_instr := LLVMInstruction.assign tag_temp tag_val in
+                    let con_val := LLVMValue.call "alloc_constructor" LLVMType.i64_ (List.cons (LLVMValue.var_ tag_temp) (List.cons (LLVMValue.int_ 0) List.empty)) false in
+                    let con_instr := LLVMInstruction.assign con_temp con_val in
+                    CtxInstrsVal.mk ctx2 (List.cons tag_instr (List.cons con_instr List.empty)) (LLVMValue.var_ con_temp),
             },
     }
 
@@ -5820,7 +5923,7 @@ def extern_declarations (exts : List ExternInfo) : List LLVMDeclaration :=
 #[partial]
 def extern_declaration_one (ext : ExternInfo) : LLVMDeclaration :=
     match ext {
-        ExternInfo.mk link_name param_tys ret_ty _wrap_raw_io =>
+        ExternInfo.mk link_name param_tys ret_ty _wrap_raw_io _ret_is_bool =>
             let ret_str := show_llvm_type ret_ty in
             let param_strs := List.map show_llvm_type param_tys in
             LLVMDeclaration.mk link_name param_strs ret_str,

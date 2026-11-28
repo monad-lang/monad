@@ -569,13 +569,20 @@ def test_text_with_no_installed_font_draws_placeholders : IO Bool :=
     // "untouched" in the channel this file asserts on -- which is exactly how the
     // first version of this test passed for the wrong reason.
     //
-    // The baseline is y = 20 and the box hangs `px - 2` tall from `y - px`, so it
-    // covers rows 4-17 and columns 3-11 (one pixel in from the pen at x = 2).
+    // The pen is at y = 20, which `Primitive.text_run`'s contract makes the TOP
+    // of the line box (see `canopy/src/render.mo`'s `text_prim`), so the box
+    // covers rows 21-34 and columns 3-11 (one pixel in from the pen at x = 2).
+    //
+    // This test used to assert the box at `y - px`, i.e. a full line ABOVE the
+    // pen, and passed -- because nothing compared the placeholder to the glyph
+    // path. A windowed frame was the thing that noticed: the first element of a
+    // column has `y = 0`, so a box drawn from `y - px` lands entirely off the
+    // canvas and the whole frame came back blank.
     do {
-        let c <- blank 16i64 24i64 black;
+        let c <- blank 16i64 40i64 black;
         draw c [Primitive.text_run (point_at 2.0 20.0) (FontId.of_id 0i64) 16.0 "H" red];
-        IO.pure (Bool.and (I64.beq (red_at c 5i64 8i64) 255)
-            (I64.beq (red_at c 5i64 21i64) 0))
+        IO.pure (Bool.and (I64.beq (red_at c 5i64 25i64) 255)
+            (I64.beq (red_at c 5i64 8i64) 0))
     }
 
 // ═══ 11. Text through the fixture font ═══

@@ -1,0 +1,212 @@
+/// The translation layer: SDL's events into `canopy::Event`, and a
+/// `Primitive` list into pixels on a window.
+///
+/// Everything here is a pure function or a thin `IO` wrapper, so the SHAPE is
+/// readable and the only thing that can go wrong is a mapping -- which is what
+/// a windowed example's golden pixels check.
+///
+/// ## Two event types, two names
+///
+/// `sdl3::SdlEvent` is the binding's vocabulary and `canopy::types::Event` is
+/// the platform-agnostic one, and a shell has to name both in one file. That
+/// is why `sdl3`'s type is `SdlEvent` rather than `Event`: a `use ... as`
+/// alias renames a type but NOT its constructors, so two types called `Event`
+/// in one module would make every constructor pattern need a qualified
+/// spelling, which the parser does not accept in a `match`.
+use canopy::headless {Frame, layout_frame}
+use canopy::render {Drawn, Drawn.prim}
+use canopy::types {Element, Event, FontId, Modifiers, MouseButton, Primitive}
+use canopy_layout {Point, Rect, Size, TextMetrics}
+use canopy_paint {Color, ColorBytes}
+use canopy_raster {
+    Canvas, Canvas.buffer, Canvas.clear, Canvas.width, State, damage_rects, draw_with,
+}
+use sdl3 {
+    SdlEvent, Window, Window.pixel_density, button_left, button_middle, button_right,
+    has_mod, mod_alt, mod_ctrl, mod_gui, mod_shift, present, read_pixel, Rgba, upload,
+}
+use canopy_text {Font}
+use std::buf {Buf}
+
+// ═══ Events ═══
+
+/// The `canopy::MouseButton` an SDL button number names.
+///
+/// SDL numbers its buttons 1 = left, 2 = middle, 3 = right; the extra buttons
+/// on a five-button mouse are 4..8 and map to left, so an extra button still
+/// clicks rather than doing nothing.
+pub def button_of (n : I64) : MouseButton :=
+    if I64.beq n button_middle
+    then MouseButton.middle
+    else if I64.beq n button_right
+    then MouseButton.right
+    else MouseButton.left
+
+/// The `canopy::Modifiers` an SDL modifier bit set carries.
+///
+/// `logo` is Cmd on macOS and the Windows/Super key elsewhere, which is what
+/// `canopy::Modifiers.primary` tests for a platform's primary shortcut.
+pub def modifiers_of (mods : I64) : Modifiers :=
+    { shift := has_mod mods mod_shift,
+        ctrl := has_mod mods mod_ctrl,
+        alt := has_mod mods mod_alt,
+        logo := has_mod mods mod_gui }
+
+/// A pointer position as a `canopy_layout::Point`.
+///
+/// A named def rather than an inline literal: a bare struct literal in an
+/// argument position miscompiles self-hosted (AGENTS.md's gotcha list), and
+/// this one is used four times.
+pub def at (x : F64) (y : F64) : Point :=
+    let p : Point := { x := x, y := y } in p
+
+/// A size in logical units.
+pub def size_of (width : I64) (height : I64) : Size :=
+    let s : Size := { width := I64.to_f64 width, height := I64.to_f64 height } in s
+
+/// Logical units to a pixel on this display, never below 1.
+///
+/// Canopy lays out in logical units and the rasterizer works in pixels, so a
+/// Retina-class display asks for a texture twice the size rather than a
+/// blurry one.
+pub def scale_of (w : Window) : F64 :=
+    let d : F64 := Window.pixel_density w in
+    if d < 1.0 then 1.0 else d
+
+/// One SDL event as a `canopy::Event`.
+///
+/// `quit` becomes `close_requested`, which is the loop's exit condition.
+/// `resized` carries the new logical size, because a layout pass needs it and
+/// the scale is a property of the display rather than of the event.
+pub def to_canopy (w : Window) (ev : SdlEvent) : Option Event :=
+    match ev {
+        SdlEvent.mouse_moved x y =>
+            let p : Point := at x y in
+            Option.some (Event.cursor_moved p),
+        SdlEvent.mouse_button b down x y =>
+            let p : Point := at x y in
+            let btn : MouseButton := button_of b in
+            if down
+            then Option.some (Event.mouse_down btn p)
+            else Option.some (Event.mouse_up btn p),
+        SdlEvent.wheel dx dy =>
+            Option.some (Event.wheel dx dy),
+        SdlEvent.key key down rep mods =>
+            let m : Modifiers := modifiers_of mods in
+            if down
+            then Option.some (Event.key_down key m rep)
+            else Option.some (Event.key_up key m),
+        SdlEvent.text_input text =>
+            Option.some (Event.text_input text),
+        SdlEvent.resized width height =>
+            let sz : Size := size_of width height in
+            let d : F64 := scale_of w in
+            Option.some (Event.resized sz d),
+        SdlEvent.quit =>
+            Option.some Event.close_requested,
+    }
+
+// ═══ Frames ═══
+
+/// What one frame produced: the display list and the rects it damaged.
+///
+/// There is no canvas field: the canvas belongs to the shell and is reused
+/// frame to frame, which is the point of a damage list.
+pub struct Painted {
+    prims : List Primitive,
+    damage : List Rect,
+}
+
+pub def Painted.prims (p : Painted) : List Primitive := p.prims
+pub def Painted.damage (p : Painted) : List Rect := p.damage
+
+/// Lay `view` out in `area` and report the display list plus its damage.
+///
+/// This is `canopy`'s headless pipeline (`layout_frame` -> `Frame.prims`) with
+/// `canopy_raster`'s `damage_rects` on top: the same tree the headless tests
+/// assert a display list for is what the window draws.
+pub def frame_of (m : TextMetrics) (view : Element Msg) (area : Rect) : Painted :=
+    let f : Frame Msg := layout_frame m view area in
+    let drawn : List Drawn := Frame.prims f in
+    let prims : List Primitive := prims_of_drawn drawn in
+    let damaged : List Rect := damage_rects prims State.empty in
+    let p : Painted := { prims := prims, damage := damaged } in p
+
+/// The primitives of a display list, dropping the bounds each carries.
+///
+/// `Frame.prims` answers `List Drawn` (`render.mo`'s `bounds` + `prim` pairs),
+/// which is what routing needs and what the rasterizer does not: `draw_with`
+/// takes `List Primitive` and clips against its own state. Keeping the two
+/// apart is why `Painted` carries `prims` alone -- a `Drawn` read as a
+/// `Primitive` dereferences the wrong field and segfaults, which is exactly
+/// what this def exists to prevent.
+#[terminating]
+def prims_of_drawn (ds : List Drawn) : List Primitive :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (Drawn.prim d) (prims_of_drawn rest),
+    }
+
+/// Clear `c` to `background`, then draw `prims` through the rasterizer.
+///
+/// No font is registered, so a `text_run` draws `canopy_raster`'s placeholder
+/// boxes. That is the right default for a caller with no face to give -- and
+/// the wrong one for a real app, which wants `paint_font`.
+pub def paint (c : Canvas) (prims : List Primitive) (background : Color) : IO Unit := do {
+    Canvas.clear c background;
+    draw_with c prims (State.start c)
+}
+
+/// Clear `c` to `background`, then draw `prims` with `font` registered under
+/// `fid` -- so a `text_run` whose `Primitive` names that id renders real
+/// glyphs instead of placeholder boxes.
+///
+/// This is the seam Phase 3's placeholder was waiting for: `canopy_text`
+/// parses the bundled face (`canopy_text::bundled`), and this hands the result
+/// to `canopy_raster`, which measures it with the same `TextMetrics` the
+/// layout used. A mismatch between the two would show as glyphs that overlap
+/// or leave gaps, which is what the windowed example's pixel probes are for.
+pub def paint_font (c : Canvas) (prims : List Primitive) (background : Color)
+    (fid : FontId) (font : Font) : IO Unit := do {
+    Canvas.clear c background;
+    let st : State := State.with_font (State.start c) fid font;
+    draw_with c prims st
+}
+
+// ═══ Pixel readback ═══
+
+/// One pixel of the presented frame.
+pub def pixel (w : Window) (x : I64) (y : I64) : IO Rgba :=
+    read_pixel w x y
+
+/// Whether a presented pixel is `col`, ignoring alpha.
+///
+/// The alpha is ignored on purpose: the canvas is cleared to an opaque
+/// background, so comparing it would test SDL's blend state rather than what
+/// was drawn.
+pub def pixel_is (w : Window) (x : I64) (y : I64) (col : Color) : IO Bool := do {
+    let px <- read_pixel w x y;
+    let want : ColorBytes := Color.to_bytes col;
+    IO.pure (I64.beq px.r (U8.to_i64 want.r)
+        && I64.beq px.g (U8.to_i64 want.g)
+        && I64.beq px.b (U8.to_i64 want.b))
+}
+
+// ═══ Presenting ═══
+
+/// Upload the whole canvas into the frame texture.
+///
+/// `Canvas` holds `width * height * 4` `U8`s in row-major R G B A order, which
+/// is `SDL_PIXELFORMAT_ABGR8888` on a little-endian host -- so this is one
+/// copy with no per-pixel work.
+pub def blit (w : Window) (c : Canvas) : IO Bool := do {
+    let pixels : Buf U8 := Shared.get (Canvas.buffer c);
+    let pitch : I64 := I64.mul (Canvas.width c) 4i64;
+    upload w pixels pitch
+}
+
+/// Upload and present in one call -- the ordinary frame.
+pub def show (w : Window) (c : Canvas) : IO Bool := do {
+    let _ <- blit w c;
+    present w
+}

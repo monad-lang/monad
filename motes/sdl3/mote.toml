@@ -1,0 +1,60 @@
+# SDL3 binding: a plain `#[extern "c"]` binding, plus a pure event decoder.
+#
+# `plans/library-ideas/canopy.md` Phase 5. The plan called this mote `sdl3`
+# and specified the shape; this manifest records the two decisions the plan
+# left open.
+#
+# ## Why the decoder is pure and separate
+#
+# `SDL_PollEvent` fills a `SDL_Event` — a 128-byte C union — and the FFI
+# has no struct-by-value and no callbacks (`plans/implementations/
+# c-rust-ffi.md`). So the binding allocates one buffer, hands its address to
+# SDL, and reads fields back at fixed byte offsets. Those offsets are the
+# SDL3 ABI, which means:
+#
+#   * the decoder is a PURE function of `List U8`, so it is tested with
+#     golden byte vectors and needs no SDL, no window and no display. That
+#     is the only part of this mote a test can pin;
+#   * it is compiled-BACKEND-ONLY in practice (the Rust host ignores
+#     `#[extern "c"]`), so `src/event.mo` is deliberately free of any
+#     extern so a future interpreter path could still decode a vector.
+#
+# Every offset here is asserted by `src/event_tests.mo` against a byte
+# vector written out by hand from the SDL3 headers, and the module
+# cross-checks the loaded library's version at init, so a different SDL3 ABI
+# fails loudly rather than mis-reading a struct.
+#
+# ## What is NOT here
+#
+# No `Sdl.Gl` surface (Phase 8), no audio, no joystick, no text-input IME
+# composition (Phase 6's `text_input` needs `SDL_StartTextInput`, which is
+# one extern away but has no consumer yet), and no callbacks at all.
+[mote]
+name = "sdl3"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# The C library this mote binds, a build property of the PACKAGE
+# (`motes/tls/mote.toml`'s convention): `collect_link_libs` unions it into
+# every program that depends on this mote, and nothing else links `-lSDL3`.
+#
+# `pkg-config` names where it lives, so the link passes the `-L` itself and
+# no store path appears here.
+[link]
+libs = ["SDL3"]
+pkg-config = ["sdl3"]
+
+# Affine-by-default migration exception (measured 2026-11-28). A window,
+# a renderer and a texture handle are read once per frame for the life of
+# the program; threading a consumed `Ptr` through every draw call would be
+# the whole migration `canopy`, `trunk` and `oak` are waiting on, for a
+# handle the FFI treats as a bare word anyway. The default (no table) is
+# `mode = "error"`. See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

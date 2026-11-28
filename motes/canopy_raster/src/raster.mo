@@ -419,17 +419,33 @@ def draw_placeholders (c : Canvas) (origin : Point) (px : F64) (text : String) (
     placeholder_walk c origin px text col k 0i64
 
 /// One placeholder box per character, left to right.
+///
+/// `origin` is the enclosing rect's TOP-left, per `Primitive.text_run`'s
+/// contract (`canopy/src/render.mo`), so the boxes sit at `origin.y` and are
+/// `px` tall. Subtracting `px` here would put them a full line above their box
+/// -- off the canvas entirely for the first element of a column, which is how
+/// this was found: a windowed frame came back with no ink at all.
+///
+/// The recursion returns the state it was GIVEN (`State.with`) rather than
+/// `State.empty`: a placeholder frame still has a clip stack and font slots,
+/// and discarding them would make the *next* primitive draw against a fresh
+/// one. Every other walk in this module threads state the same way.
 #[terminating]
 def placeholder_walk (c : Canvas) (origin : Point) (px : F64) (text : String) (col : Color)
     (k : Clip) (i : I64) : IO State :=
     if I64.lt (I64.sub (String.length text) 1i64) i
-    then IO.pure State.empty
+    then IO.pure (State.only_clip k)
     else do {
         let x : F64 := origin.x + I64.to_f64 i * px * 0.6;
-        let r : Rect := box (x + 1.0) (origin.y - px) (px * 0.6 - 2.0) (px - 2.0);
+        let r : Rect := box (x + 1.0) (origin.y + 1.0) (px * 0.6 - 2.0) (px - 2.0);
         let _ <- draw_fill_rect c r 0.0 col k;
         placeholder_walk c origin px text col k (I64.add i 1i64)
     }
+
+/// A state carrying just a clip stack -- the placeholder path has no font
+/// slots to preserve.
+pub def State.only_clip (k : Clip) : State :=
+    let st : State := { dx := 0.0, dy := 0.0, clips := (List.cons k List.empty), cache := List.empty, fonts := List.empty } in st
 
 /// Rasterize glyph `gid` at `px` into a coverage mask.
 ///
