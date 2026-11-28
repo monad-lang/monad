@@ -28,7 +28,12 @@
 /// keystroke went to this field" the same statement, rather than two indices that have to
 /// be kept in step. `focusable_at` is the function that assigns them; it walks the tree
 /// in the same pre-order `canopy::render::elements` does.
-use canopy {Element}
+// `Element` is `lib::types`'s, NOT the mote root's: `use canopy {Element}`
+// reaches `lib.mo`, which re-exports THIS module, so the bootstrap host
+// reports `module cycle detected: canopy`. Naming the declaring module
+// directly breaks it, and the self-hosted checker's tolerance of the
+// cycle was hiding it.
+use lib::types {Element}
 use canopy_layout {Rect}
 
 /// What a node IS, for assistive technology.

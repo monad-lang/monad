@@ -136,10 +136,6 @@ def stroke_width_of (p : Primitive) : F64 :=
         _ => 0.0,
     }
 
-/// Whether two colours are the same channel for channel.
-def same_color (a : Color) (b : Color) : Bool :=
-    F64.beq a.r b.r && F64.beq a.g b.g && F64.beq a.b b.b && F64.beq a.a b.a
-
 /// A one-entry display list whose entry carries `tag` and the key statuses are
 /// filed under.
 def one_entry (tag : String) : DisplayList :=

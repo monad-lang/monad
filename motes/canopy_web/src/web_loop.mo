@@ -23,7 +23,9 @@
 /// A browser has no place to keep a loop's accumulator between callbacks --
 /// there is no stack to be on -- so the session is stored in a `Ref` the entry
 /// points read, update and write back. One `Ref` per app, created at mount.
-use canopy {Color, Element, FontId, Primitive, Rect}
+use canopy::types {Element, FontId, Primitive}
+use canopy_layout {Rect}
+use canopy_paint {Color}
 use canopy::types {Event}
 use canopy::event {
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages,

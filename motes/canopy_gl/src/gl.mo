@@ -21,7 +21,8 @@
 /// A code-point grid: a glyph's coordinate is `(cp % 16, cp / 16) / 16`, which
 /// `geometry` emits. This file allocates the texture and fills it white -- see
 /// `upload_atlas` for why white and not transparent.
-use canopy {Color, ColorBytes, Color.to_bytes, Primitive}
+use canopy_paint {Color, ColorBytes, Color.to_bytes}
+use canopy::types {Primitive}
 use lib::geometry {
     Mesh, Mesh.triangle_count, Vertex, byte_norm, flatten_prims, words_per_vertex,
 }
@@ -334,7 +335,12 @@ pub def GlRenderer.resize (r : GlRenderer) (w : I64) (h : I64) : IO Unit :=
 /// Clear to a colour, which is what a frame starts with.
 pub def GlRenderer.clear (r : GlRenderer) (c : Color) : IO Unit := do {
     let cb : ColorBytes := Color.to_bytes c;
-    Gl.clear_color r.ctx (byte_norm cb.r) (byte_norm cb.g) (byte_norm cb.b) (byte_norm cb.a);
+    // Read the four channels through a named record first. Four projections of
+    // one `ColorBytes` inline in a call's argument list is the shape the
+    // bootstrap host types as `<unknown>` here (`type mismatch: `<unknown>` vs.
+    // `Color``); `Vertex.at` in `geometry.mo` already takes this route.
+    let rgba : ColorBytes := { r := cb.r, g := cb.g, b := cb.b, a := cb.a };
+    Gl.clear_color r.ctx (byte_norm rgba.r) (byte_norm rgba.g) (byte_norm rgba.b) (byte_norm rgba.a);
     Gl.clear r.ctx (clear_color_only unit)
 }
 

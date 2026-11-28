@@ -19,9 +19,9 @@
 /// that cannot (a slider's knob POSITION, which is a value rather than a colour) is
 /// drawn by `canvas` in a neutral colour the theme's palette matches. That keeps one
 /// place -- the theme -- responsible for what the app looks like.
-use canopy {
-    Align, Color, Edges, Element, Length, Primitive, Rect, Size,
-}
+use canopy::types {Element, Primitive}
+use canopy_layout {Align, Edges, Length, Rect, Size}
+use canopy_paint {Color}
 use canopy::types {Modifiers}
 use canopy_layout {Axis}
 use canopy_theme {Theme}

@@ -21,7 +21,9 @@
 /// chord table the way the SDL half does: the event IS the operation. The
 /// `canopy` half is unchanged -- routing still answers with the text on
 /// `Routed.clipboard`, and the loop writes it back.
-use canopy {Color, FontId, Modifiers, MouseButton, Point, Primitive, Rect, Size}
+use canopy::types {FontId, Modifiers, MouseButton, Primitive}
+use canopy_layout {Point, Rect, Size}
+use canopy_paint {Color}
 use canopy::types {Event}
 use canopy_raster {
     Canvas, Canvas.buffer, Canvas.clear, Canvas.height, Canvas.width, State, draw_with,

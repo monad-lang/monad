@@ -103,7 +103,7 @@ def theme_bg (u : Unit) : Color := Theme.bg theme
 /// what makes a CLICK land: `Frame.route` maps a press inside its rect to
 /// `on_press`, the same message the keyboard produces.
 pub def view (count : I64) : Element Msg :=
-    Element.column 12.0 Align.start [
+    Element.column 12.0 Align.align_start [
         Element.text "Counter" 24.0 ink,
         Element.container (Edges.all 16.0) (Length.shrink) (Length.shrink)
             (Element.button (Element.text (I64.to_string count) 48.0 ink) (Option.some Msg.increment)),

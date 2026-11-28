@@ -5,7 +5,9 @@
 // matches on, and the KEY the runtime files state under. Those are what a wrong
 // builder silently breaks -- the widget still draws, it just never lights up or
 // never keeps its caret.
-use canopy {Align, Color, Edges, Element, Length, Primitive}
+use canopy::types {Element, Primitive}
+use canopy_layout {Align, Edges, Length}
+use canopy_paint {Color}
 use canopy_layout {Rect, TextMetrics}
 use canopy::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
 use canopy::render {Drawn}

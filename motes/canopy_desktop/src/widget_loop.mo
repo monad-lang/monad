@@ -37,7 +37,9 @@
 /// the paint path here still uploads the whole canvas: `SDL_UpdateTexture` takes one
 /// rectangle, and the plan's note is right that batching several is the next step.
 /// Correct first.
-use canopy {Color, Element, Event, Modifiers, Primitive, Rect}
+use canopy::types {Element, Event, Modifiers, Primitive}
+use canopy_layout {Rect}
+use canopy_paint {Color}
 use canopy::event {
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
     Routed.widgets, dispatch, pointer_after,

@@ -18,9 +18,9 @@
 // the example reports the SDL error rather than failing a pixel probe.
 #![mote { name := "canopy_widgets_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_desktop, canopy_widgets, sdl3, trunk] }]
 
-use canopy {Color, Element, Length}
+use canopy::types {Element}
+use canopy_layout {Length, TextMetrics}
 use canopy_paint {Color}
-use canopy_layout {TextMetrics}
 use canopy_theme {Theme, light_of}
 use canopy_widgets::widgets {
     button, card, checkbox, divider, field_row, heading, image, page, radio, slider_labelled,

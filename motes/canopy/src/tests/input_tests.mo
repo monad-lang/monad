@@ -22,7 +22,10 @@ use lib::types {Modifiers}
 use lib::widget {WidgetState, WidgetState.with_caret}
 
 /// No modifiers.
-def none : Modifiers := Modifiers.none
+/// The idle modifier state. Named `mods_none`, not `none`: a local `none`
+/// shadows the prelude's `Option.none` on the bootstrap host, which then
+/// reports `type mismatch: (Option _) vs. Modifiers` at every call site.
+def mods_none : Modifiers := Modifiers.none
 
 /// Shift held.
 def shift : Modifiers := { Modifiers.none with shift := true }
@@ -196,29 +199,29 @@ def test_moving_over_multi_byte_text_steps_characters : Bool :=
 #[test]
 def test_a_character_key_types_itself : Bool :=
     let f : Field := at "" 0i64 0i64 in
-    String.beq (show (handle_key f "x" none)) "x|1"
+    String.beq (show (handle_key f "x" mods_none)) "x|1"
 
 #[test]
 def test_backspace_reaches_the_edit : Bool :=
     let f : Field := at "ab" 2i64 2i64 in
-    String.beq (show (handle_key f key_backspace none)) "a|1"
+    String.beq (show (handle_key f key_backspace mods_none)) "a|1"
 
 #[test]
 def test_delete_reaches_the_edit : Bool :=
     let f : Field := at "ab" 0i64 0i64 in
-    String.beq (show (handle_key f key_delete none)) "b|0"
+    String.beq (show (handle_key f key_delete mods_none)) "b|0"
 
 #[test]
 def test_arrow_keys_move_and_shift_arrows_select : Bool :=
     let f : Field := at "abc" 1i64 1i64 in
-    String.beq (show (handle_key f key_right none)) "abc|2"
+    String.beq (show (handle_key f key_right mods_none)) "abc|2"
         && String.beq (show (handle_key f key_left shift)) "abc|0"
 
 #[test]
 def test_home_and_end_reach_the_edits : Bool :=
     let f : Field := at "abc" 1i64 1i64 in
-    String.beq (show (handle_key f key_end none)) "abc|3"
-        && String.beq (show (handle_key f key_home none)) "abc|0"
+    String.beq (show (handle_key f key_end mods_none)) "abc|3"
+        && String.beq (show (handle_key f key_home mods_none)) "abc|0"
 
 #[test]
 def test_the_primary_modifier_and_a_selects_all : Bool :=
@@ -234,14 +237,14 @@ def test_a_primary_shortcut_is_not_typed : Bool :=
 #[test]
 def test_enter_is_not_typed_into_a_field : Bool :=
     let f : Field := at "ab" 2i64 2i64 in
-    String.beq (show (handle_key f "Enter" none)) "ab|2"
+    String.beq (show (handle_key f "Enter" mods_none)) "ab|2"
 
 #[test]
 def test_tab_is_not_typed_and_is_not_claimed : Bool :=
     // A field that swallowed Tab could never be tabbed out of.
     let f : Field := at "ab" 2i64 2i64 in
-    String.beq (Field.value (handle_key f "Tab" none)) "ab"
-        && Bool.not (consumes "Tab" none)
+    String.beq (Field.value (handle_key f "Tab" mods_none)) "ab"
+        && Bool.not (consumes "Tab" mods_none)
 
 #[test]
 def test_a_one_character_test_accepts_multi_byte_characters : Bool :=

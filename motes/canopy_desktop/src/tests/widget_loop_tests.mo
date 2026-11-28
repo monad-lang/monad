@@ -5,7 +5,8 @@
 // are. A timer queue that fires late, a `dispatch` that runs out of order, an `after`
 // that never fires -- each is invisible in a windowed run until the app simply stops
 // updating.
-use canopy {Color, Element}
+use canopy::types {Element}
+use canopy_paint {Color}
 use lib::widget_loop {
     Program, Program.on_start, Session, Session.model, Session.timers, Timer, Timer.due_at, Timer.msg,
     Timer.seq, Turn, Turn.session, Turn.stop, apply_msg, drop_timer, due_timer, earliest, program_of,

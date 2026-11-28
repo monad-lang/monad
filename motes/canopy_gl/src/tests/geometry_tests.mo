@@ -8,9 +8,9 @@
 //
 // The GL calls in `gl.mo` are covered by the wasm smoke gate, which can only say
 // "it drew something". These tests can say WHAT.
-use canopy {Color, Primitive, Rect}
-use canopy_layout {Point}
-use canopy_paint {PathCmd}
+use canopy::types {Primitive}
+use canopy_layout {Point, Rect}
+use canopy_paint {Color, PathCmd}
 use canopy_gl {
     Mesh, Mesh.clips, Mesh.empty, Mesh.triangle_count, Mesh.verts, Vertex, add_mesh,
     arc_pts, byte_norm, corner_segments, fan_of, flatten_prims, image_mesh, join_lines, min_f,
@@ -18,11 +18,21 @@ use canopy_gl {
     words_per_vertex, fragment_shader, vertex_shader,
 }
 
+/// The `i`th vertex of `m`.
+///
+/// A named local, not `(nth_v ... i).x`: a projection off a CALL's result does
+/// not lower on the bootstrap host ("infix operator (.) has no entry in the
+/// lowering pass's infix table").
+def nth_of (m : Mesh) (i : I64) : Vertex :=
+    let v : Vertex := nth_v (Mesh.verts m) i in v
+
 /// The `i`th vertex's x.
-def vx (m : Mesh) (i : I64) : F64 := (nth_v (Mesh.verts m) i).x
+def vx (m : Mesh) (i : I64) : F64 :=
+    let v : Vertex := nth_of m i in v.x
 
 /// The `i`th vertex's y.
-def vy (m : Mesh) (i : I64) : F64 := (nth_v (Mesh.verts m) i).y
+def vy (m : Mesh) (i : I64) : F64 :=
+    let v : Vertex := nth_of m i in v.y
 
 #[terminating]
 def nth_v (vs : List Vertex) (i : I64) : Vertex :=
@@ -53,17 +63,6 @@ def area (x : F64) (y : F64) (w : F64) (h : F64) : Rect :=
 /// A `Point`.
 def pt (x : F64) (y : F64) : Point :=
     let p : Point := { x := x, y := y } in p
-
-/// The `i`th vertex of `vs`, or a black origin.
-#[terminating]
-def nth_v (vs : List Vertex) (i : I64) : Vertex :=
-    match vs {
-        List.empty => Vertex.flat 0.0 0.0 Color.black,
-        List.cons v rest => if I64.lt i 1i64 then v else nth_v rest (I64.sub i 1i64),
-    }
-
-/// The `i`th vertex's x.
-def vx (m : Mesh) (i : I64) : F64 := (nth_v (Mesh.verts m) i).x
 
 /// The `i`th `F64` of `xs`.
 #[terminating]
@@ -145,25 +144,6 @@ def test_a_rounded_rect_stays_inside_its_box : Bool :=
     let m : Mesh := round_mesh r 8.0 (rgb 0i64 0i64 255i64) in
     all_inside (Mesh.verts m) 10.0 10.0 110.0 50.0
 
-/// Every vertex of `vs` inside `[x0, x1] x [y0, y1]`, to a slack of `slop` for the
-/// trig series. `slop` is a parameter rather than a constant because an arc that meets
-/// its box edge exactly is a `1e-15` overshoot away from failing a strict test, and the
-/// point of the test is the CLAMP, not the last bit of a `cos`.
-#[terminating]
-def all_inside (vs : List Vertex) (x0 : F64) (y0 : F64) (x1 : F64) (y1 : F64) : Bool :=
-    inside_go vs x0 y0 x1 y1 0.01
-
-#[terminating]
-def inside_go (vs : List Vertex) (x0 : F64) (y0 : F64) (x1 : F64) (y1 : F64) (slop : F64)
-    : Bool :=
-    match vs {
-        List.empty => true,
-        List.cons v rest =>
-            Bool.not (F64.gt (x0 - slop) v.x) && Bool.not (F64.gt v.x (x1 + slop))
-                && Bool.not (F64.gt (y0 - slop) v.y) && Bool.not (F64.gt v.y (y1 + slop))
-                && inside_go rest x0 y0 x1 y1 slop,
-    }
-
 #[test]
 def test_a_radius_is_clamped_to_half_the_shorter_side : Bool :=
     // A radius larger than half the box would make the arcs cross and the fan
@@ -180,12 +160,6 @@ def test_an_arc_walks_from_one_angle_to_the_other : Bool :=
     let last : Vertex := nth_v pts corner_segments in
     near first.x 10.0 && near first.y 0.0 && near last.x 0.0 && near last.y 10.0
 
-def abs_f (x : F64) : F64 := if F64.gt 0.0 x then 0.0 - x else x
-
-/// Whether two `F64`s are within a thousandth. Trigonometry in `init` is a Taylor
-/// series, so `cos 0.0` is `1.0000000000000002` rather than `1.0` -- an exact
-/// comparison would fail for a reason that has nothing to do with the code under
-/// test.
 #[test]
 def test_a_fan_of_a_square_is_two_triangles_per_side : Bool :=
     // A four-point ring fanned from its centre is four triangles (one per side).
@@ -245,9 +219,6 @@ def test_a_path_is_offset_by_its_translate : Bool :=
         PathCmd.line_to (pt 0.0 10.0),
     ] in
     at (path_mesh cmds 5.0 7.0 (rgb 255i64 0i64 0i64)) 0i64 5.0 7.0
-
-def pt (x : F64) (y : F64) : Point :=
-    let p : Point := { x := x, y := y } in p
 
 #[test]
 def test_an_empty_path_draws_nothing : Bool :=
@@ -369,13 +340,6 @@ def test_the_projection_guards_a_zero_extent : Bool :=
     // makes every following draw disappear with no error.
     let m : List F64 := projection 0.0 0.0 in
     F64.beq (nth_f m 0i64) 2.0
-
-#[terminating]
-def nth_f (xs : List F64) (i : I64) : F64 :=
-    match xs {
-        List.empty => 0.0,
-        List.cons x rest => if I64.lt i 1i64 then x else nth_f rest (I64.sub i 1i64),
-    }
 
 #[test]
 def test_a_vertex_is_eight_words : Bool :=

@@ -21,7 +21,12 @@
 /// for fills (a white texel), strokes, path polygons (a triangulated fan), glyphs (an
 /// atlas quad) and images (a whole-texture quad), which is what lets the renderer
 /// issue ONE shader and one draw instead of one per shape kind.
-use canopy {Color, ColorBytes, Color.to_bytes, Primitive, Rect}
+// `Color`/`ColorBytes`/`Color.to_bytes` are `canopy_paint`'s (and `Rect` is
+// `canopy_layout`'s); `use canopy {...}` reaches `lib.mo`, which re-exports
+// this module -- the cycle shape `check-corpus.sh` rejects.
+use canopy_layout {Rect}
+use canopy_paint {Color, ColorBytes, Color.to_bytes}
+use canopy::types {Primitive}
 use canopy_layout {Point}
 use canopy_paint {PathCmd}
 

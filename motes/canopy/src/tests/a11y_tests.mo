@@ -144,7 +144,7 @@ def test_a_row_gives_its_children_their_roles : Bool :=
     // A row of two buttons is three nodes: the row (a group) and the two buttons. A
     // flattener that lost the nesting would give a screen reader a bag of controls with
     // no relationships.
-    let view : Element I64 := Element.row 8.0 Align.center [btn "A", btn "B"] in
+    let view : Element I64 := Element.row 8.0 Align.align_center [btn "A", btn "B"] in
     let t : Tree := tree_of view in
     I64.beq (Tree.size t) 4i64
 
@@ -158,7 +158,7 @@ def test_the_root_is_a_group_over_the_whole_area : Bool :=
 def test_pre_order_visits_a_parent_before_its_children : Bool :=
     // A screen reader reads in this order, so a parent must come first and a row's
     // children must come in their visual order.
-    let view : Element I64 := Element.row 8.0 Align.center [btn "A", btn "B"] in
+    let view : Element I64 := Element.row 8.0 Align.align_center [btn "A", btn "B"] in
     let ns : List Node := Tree.nodes (tree_of view) in
     match ns {
         List.empty => false,
@@ -199,7 +199,7 @@ def test_focus_indices_are_the_routers : Bool :=
     // indices that had to be kept in step would be a bug waiting to happen; one index
     // cannot drift.
     let label : Element I64 := Element.text "pick one" 14.0 (Color.black) in
-    let view : Element I64 := Element.row 8.0 Align.center [label, btn "A", btn "B"] in
+    let view : Element I64 := Element.row 8.0 Align.align_center [label, btn "A", btn "B"] in
     let t : Tree := tree_of view in
     indices_are (Tree.focusables t) [0i64, 1i64]
 
@@ -219,7 +219,7 @@ def test_the_focused_index_marks_its_node : Bool :=
     // The router says focus is on index 1; the tree must agree, which is what a screen
     // reader announces. Building the tree with a DIFFERENT current index proves the
     // comparison is real rather than "everything focused".
-    let view : Element I64 := Element.row 8.0 Align.center [btn "A", btn "B"] in
+    let view : Element I64 := Element.row 8.0 Align.align_center [btn "A", btn "B"] in
     let t : Tree := build view (area 800.0 600.0) 1i64 in
     match Tree.focused_node t {
         Option.none => false,
@@ -228,7 +228,7 @@ def test_the_focused_index_marks_its_node : Bool :=
 
 #[test]
 def test_nothing_focused_means_no_focused_node : Bool :=
-    let view : Element I64 := Element.row 8.0 Align.center [btn "A", btn "B"] in
+    let view : Element I64 := Element.row 8.0 Align.align_center [btn "A", btn "B"] in
     let t : Tree := build view (area 800.0 600.0) (-1i64) in
     match Tree.focused_node t {
         Option.some _ => false,
@@ -256,7 +256,7 @@ def test_a_button_named_by_a_row_of_text_is_the_whole_row : Bool :=
     // An icon-plus-word button is the common case, and its name must be the word rather
     // than the icon's absent text.
     let label : Element I64 :=
-        Element.row 4.0 Align.center [Element.image (Length.fixed 16.0) (Length.fixed 16.0) 1i64,
+        Element.row 4.0 Align.align_center [Element.image (Length.fixed 16.0) (Length.fixed 16.0) 1i64,
             Element.text "Open" 14.0 (Color.black)] in
     let view : Element I64 := Element.button label no_click in
     let t : Tree := tree_of view in
@@ -281,7 +281,7 @@ def test_an_icon_only_button_names_nothing : Bool :=
 #[test]
 def test_text_of_concatenates_a_run : Bool :=
     let e : Element I64 :=
-        Element.row 4.0 Align.center [Element.text "ab" 12.0 (Color.black),
+        Element.row 4.0 Align.align_center [Element.text "ab" 12.0 (Color.black),
             Element.text "cd" 12.0 (Color.black)] in
     String.beq (text_of e) "abcd"
 
@@ -346,7 +346,7 @@ def focus_view (u : Unit) : Element I64 :=
     let kids : List (Element I64) := List.cons (btn "A")
         (List.cons (Element.checkbox "x" true (fn (b : Bool) => 1i64))
             (List.cons (Element.text_input "f" "" (fn (s : String) => 1i64)) List.empty)) in
-    Element.column 8.0 Align.start kids
+    Element.column 8.0 Align.align_start kids
 
 /// A heading, a field, a checkbox and a button -- the integration shape.
 def form_view (u : Unit) : Element I64 :=
@@ -354,7 +354,7 @@ def form_view (u : Unit) : Element I64 :=
         (List.cons (Element.text_input "email" "a@b" (fn (s : String) => 1i64))
             (List.cons (Element.checkbox "Remember" true (fn (b : Bool) => 2i64))
                 (List.cons (btn "Go") List.empty))) in
-    Element.column 12.0 Align.start kids
+    Element.column 12.0 Align.align_start kids
 
 // ═══ Publishing ═══
 
@@ -423,4 +423,4 @@ def test_an_empty_tree_describes_nothing : Bool :=
 /// Two buttons in a row: five nodes (root, row, two buttons... and the row's own).
 def build_ab (u : Unit) : Element I64 :=
     let kids : List (Element I64) := List.cons (btn "A") (List.cons (btn "B") List.empty) in
-    Element.row 8.0 Align.center kids
+    Element.row 8.0 Align.align_center kids

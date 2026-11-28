@@ -10,7 +10,8 @@
 //
 // That split is the reason `shell.mo` is mostly translation: the interesting
 // decisions are in values, and the `IO` wrappers only move them.
-use canopy {Color, Element, Modifiers, MouseButton}
+use canopy::types {Element, Modifiers, MouseButton}
+use canopy_paint {Color}
 use canopy::widget {WidgetStates, WidgetStates.count}
 use canopy::types {Event}
 use canopy_layout {Point, Size}
@@ -88,7 +89,9 @@ def upd (n : I64) (m : Msg) : Pair I64 (Command Unit Msg Unit) :=
 
 /// A view with one button; contents do not matter to any test here.
 def view (n : I64) : Element Msg :=
-    canopy::Element.text "x" 12.0 (Color.black)
+    // `Element.text`, not `canopy::Element.text`: a qualified `module::name`
+    // TERM reference does not resolve on the bootstrap host.
+    Element.text "x" 12.0 Color.black
 
 /// A program with no startup command.
 def prog : WebProgram I64 Msg :=
