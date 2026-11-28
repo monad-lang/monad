@@ -48,3 +48,7 @@ pub use lib::coverage {
     bounds_x0, bounds_y0, bounds_x1, bounds_y1,
     Ring, Rings, ring, rings, Rings.count, Rings.to_lists,
 }
+
+pub use lib::diff {
+    diff, merge, touch, union, same_prim, same_cmd, same_point, same_color,
+}
