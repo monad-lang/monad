@@ -26,9 +26,10 @@
 //       import { start } from './web.js';
 //       start('./app.wasm', '#app');
 //     </script>
-#![mote { name := "oak_webgl_example", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_webgl_example", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
+use oak::command {OakCmd}
 use oak::elements {Html.canvas, Html.div, Html.id_, Html.key, Html.span, Html.style_attr, Html.text}
 use oak::events {Subscription}
 use trunk::command {Command}
@@ -116,7 +117,8 @@ def view (m : Model) : Oak.Node Msg :=
             Html.style_attr "width: 100%; height: 360px; display: block"] List.empty,
             Html.span [Html.id_ "status"] [Html.text m.status]]
 
-def app : Program Model Msg Fx := Program.with_subs init update view subs
+def app : Program Model Msg Fx (Oak.Node Msg) (Subscription Msg) OakCmd :=
+    Program.with_subs init update view subs
 
 // ─── The host: the only place that touches WebGL ─────────────────────
 
