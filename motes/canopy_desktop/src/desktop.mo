@@ -33,7 +33,7 @@ use canopy::types {Element, Event}
 use canopy_layout {Rect, TextMetrics}
 use canopy_paint {Color}
 use canopy_raster {Canvas, Canvas.new}
-use lib::shell {Painted, frame_of, paint, show, to_canopy}
+use lib::shell {Painted, area_of, frame_of, paint, pixels_of, show, to_canopy}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, last_error, close, init, present, ticks,
     wait, Window.close, Window.create, Window.height, Window.pixel_density,
@@ -122,18 +122,9 @@ pub def Shell.advance_to (s : Shell S) (model : S) (focused : I64) : Shell S :=
 def view_of {S : Type} {Msg : Type} (s : Shell S) (view : S -> Element Msg) : Element Msg :=
     view (Shell.model s)
 
-/// The full-window layout area, in logical units.
-def area_of (w : Window) : Rect :=
-    let r : Rect := { x := 0.0, y := 0.0, width := I64.to_f64 (Window.width w), height := I64.to_f64 (Window.height w) } in r
-
 /// The frame buffer's pixel size for a logical size on this display: logical
 /// times the display scale, so a Retina-class display gets a bigger buffer
 /// rather than a blurry one.
-def pixels_of (logical : I64) (w : Window) : I64 :=
-    let d : F64 := Window.pixel_density w in
-    let s : F64 := if d < 1.0 then 1.0 else d in
-    F64.to_i64 (I64.to_f64 logical * s)
-
 /// Whether the deadline has passed. `0` means "no deadline".
 def time_is_up (quit_after_ms : I64) (started : I64) : Bool :=
     Bool.not (I64.beq quit_after_ms 0i64) && I64.gt (I64.sub (ticks unit) started) quit_after_ms

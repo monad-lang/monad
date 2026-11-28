@@ -162,8 +162,7 @@ def test_a_press_marks_the_widget_held_and_reports_its_message : Bool :=
     let es : List (Element ActMsg) := els stacked in
     let rs : List Rect := frame_rects stacked in
     let r : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 5.0 5.0) (press 5.0 5.0) in
-    I64.beq (pressed_index es (Routed.widgets r)) 1i64
-        && (match Routed.messages r { List.cons m rest => match m { ActMsg.first => true, _ => false }, List.empty => false })
+    I64.beq (pressed_index es (Routed.widgets r)) 1i64 && is_first (Routed.messages r)
 
 #[test]
 def test_a_release_clears_the_press_wherever_it_lands : Bool :=
@@ -324,6 +323,17 @@ def test_a_keystroke_leaves_the_caret_where_the_next_key_expects_it : Bool :=
     let typed : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (keystroke "x") in
     let erased : Routed ActMsg := dispatch es rs (Routed.widgets typed) 0i64 (at 0.0 0.0) (keystroke "Backspace") in
     is_typed (Routed.messages erased) "ab"
+
+/// Whether the messages are exactly one `first`.
+def is_first (ms : List ActMsg) : Bool :=
+    match ms {
+        List.empty => false,
+        List.cons m rest =>
+            match m {
+                ActMsg.first => List.is_empty rest,
+                _ => false,
+            },
+    }
 
 /// Whether the messages are exactly one `typed` carrying `s`.
 def is_typed (ms : List ActMsg) (s : String) : Bool :=

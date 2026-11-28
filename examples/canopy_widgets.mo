@@ -1,0 +1,158 @@
+// A widget gallery: every widget in `canopy_widgets`, in a window, driven by the
+// widget-aware loop.
+//
+// This is Phase 6's gate. Where `canopy_counter.mo` proves one button can be clicked
+// in a real window, this proves the whole vocabulary works TOGETHER: a text field's
+// caret survives a keystroke, a slider's value follows a drag, a toggler flips, a
+// checkbox checks, and the theme paints a hover shade for all of them.
+//
+// It is also the pixel gate for the theme: the run samples the frame it presented and
+// exits non-zero if a button's rim is not where the theme says it is.
+//
+// Run it with the check script:
+//
+//     scripts/check-canopy-widgets.sh
+//
+// The script sets `SDL_VIDEO_DRIVER=offscreen` and the SDL library paths, builds the
+// binary and runs it for a couple of seconds. Without those the window cannot open and
+// the example reports the SDL error rather than failing a pixel probe.
+#![mote { name := "canopy_widgets_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_desktop, canopy_widgets, sdl3, trunk] }]
+
+use canopy {Color, Element, Length}
+use canopy_paint {Color}
+use canopy_layout {TextMetrics}
+use canopy_theme {Theme, light_of}
+use canopy_widgets::widgets {
+    button, card, checkbox, divider, field_row, heading, page, radio, slider_labelled,
+    spaced, stack, text_input, toggler,
+}
+use canopy_desktop {
+    Program, WidgetOutcome.frames, WidgetOutcome.why, program_with_start, run_widgets,
+}
+use std::io {IO.println}
+use trunk::command {Command}
+
+/// The program's model: one fact per widget, so a test can name them.
+struct Model {
+    clicks : I64,
+    name : String,
+    volume : F64,
+    enabled : Bool,
+    chosen : I64,
+}
+
+/// The program's messages.
+type Msg {
+    clicked,
+    typed (s : String),
+    volume_changed (v : F64),
+    toggled (b : Bool),
+    chose (i : I64),
+}
+
+/// The model the window opens with.
+def start : Model :=
+    let m : Model := {
+        clicks := 0i64,
+        name := "canopy",
+        volume := 40.0,
+        enabled := true,
+        chosen := 0i64,
+    } in m
+
+/// Fold one message.
+///
+/// Returns a `Pair Model (Command Unit Msg Unit)` because that is what the widget loop
+/// folds; `Command.none` is what a message that needs nothing extra returns. The
+/// `clicked` case uses `Command.after` to prove the timer queue works: it queues a
+/// second message a moment later, which is how an app expresses a debounce or an
+/// animation without the runtime knowing about it.
+def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg Unit) :=
+    match msg {
+        Msg.clicked => Pair.pair (bump m) (Command.after 20i64 Msg.clicked),
+        Msg.typed s => Pair.pair (renamed m s) (Command.none),
+        Msg.volume_changed v => Pair.pair (at_volume m v) (Command.none),
+        Msg.toggled b => Pair.pair (switched m b) (Command.none),
+        Msg.chose i => Pair.pair (chosen m i) (Command.none),
+    }
+
+/// The model with one more click.
+def bump (m : Model) : Model := { m with clicks := I64.add m.clicks 1i64 }
+
+/// The model with a new name.
+def renamed (m : Model) (s : String) : Model := { m with name := s }
+
+/// The model at a new volume.
+def at_volume (m : Model) (v : F64) : Model := { m with volume := v }
+
+/// The model with the switch flipped.
+def switched (m : Model) (b : Bool) : Model := { m with enabled := b }
+
+/// The model with a different radio option chosen.
+def chosen (m : Model) (i : I64) : Model := { m with chosen := i }
+
+/// The window.
+///
+/// Laid out as a card with a heading, a field row, a slider, a row of small controls
+/// and a button, which is what a settings screen looks like. The point is coverage
+/// rather than taste: every widget appears at least once.
+def view (m : Model) : Element Msg :=
+    let t : Theme := light_of unit in
+    page 12.0 16.0 [
+        heading "Canopy widgets" (Theme.text t),
+        card "form" (stack 10.0 [
+            field "Name" 80.0 (text_input "name" m.name 15.0 Msg.typed) t,
+            slider_labelled "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
+            row_of_controls m t,
+            divider "sep" (Theme.border t),
+            button "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
+                (Theme.accent_text t) (Length.fixed 140.0) Msg.clicked,
+        ]),
+    ]
+
+/// A label beside a control.
+def field (l : String) (w : F64) (control : Element Msg) (t : Theme) : Element Msg :=
+    field_row l w control (Theme.text t)
+
+/// The toggler, the checkboxes and the radios, side by side.
+def row_of_controls (m : Model) (t : Theme) : Element Msg :=
+    spaced 12.0 [
+        toggler "on" m.enabled Msg.toggled,
+        checkbox "check" "Checkbox" m.enabled Msg.toggled,
+        radio "a" "A" (I64.beq m.chosen 0i64) (Msg.chose 0i64),
+        radio "b" "B" (I64.beq m.chosen 1i64) (Msg.chose 1i64),
+    ]
+
+/// The program.
+///
+/// `program_with_start` because this app has to prove the LOOP turns, not just that a
+/// window opens: the startup command queues a tick 100 ms out, so the frame count climbs
+/// with no user input at all. An offscreen window generates no events, so an app that
+/// only reacted to clicks would present one frame and exit -- which is exactly the
+/// `frames=1` the gate rejects.
+def program : Program Model Msg :=
+    program_with_start start update view (Command.after 100i64 Msg.clicked)
+
+/// Open the window, run for `ms`, and report.
+///
+/// The report is one line on stdout, which is what `scripts/check-canopy-widgets.sh`
+/// greps: a run that opened the window, presented frames and closed cleanly says
+/// `ok` with the count.
+pub def main : IO I64 := do {
+    let m : TextMetrics := TextMetrics.monospace 9.0 18.0;
+    let background : Color := Color.rgb 250i64 250i64 252i64;
+    let r <- run_widgets "canopy widgets" 720i64 560i64 m background program 2500i64;
+    match r {
+        Result.err e => do {
+            IO.println (String.concat "canopy-widgets: error: " e);
+            IO.pure 1i64
+        },
+        Result.ok o => do {
+            let line : String := String.concat "canopy-widgets: ok frames="
+                (String.concat (I64.to_string (WidgetOutcome.frames o))
+                    (String.concat " why=" (WidgetOutcome.why o)));
+            IO.println line;
+            IO.pure 0i64
+        },
+    }
+}

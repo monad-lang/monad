@@ -1,0 +1,888 @@
+/// A widget-aware desktop loop: the window from `desktop.mo`, with runtime widget
+/// state, themed painting, keyboard focus and a `Command`-returning `update`.
+///
+/// `desktop.mo`'s `run` is the loop the counter gate uses: lay the tree out, route a
+/// press to a message, fold the model. That is all a counter needs. A widget app
+/// needs four more things, and each is a separate concern:
+///
+///   1. **Widget state.** A caret, a scroll offset, a hover flag. The runtime owns
+///      them (`canopy::widget`), so the loop carries a `WidgetStates` beside the
+///      model.
+///   2. **The widget-aware router.** `canopy::event::dispatch`, because hover, drag,
+///      wheel and keys are state changes rather than messages.
+///   3. **Themed painting.** `canopy_theme::themed` over the display list, so a
+///      tagged widget gets its chrome. A caller with no theme gets the untinted
+///      display list, which is the documented degradation.
+///   4. **Commands.** An `update` returning `Command` can ask for a delayed message
+///      or a second one, which is what makes an app's own timers expressible without
+///      the runtime knowing about them.
+///
+/// ## What is interpreted, and what is dropped
+///
+/// `none`, `quit`, `dispatch`, `batch` and `after` -- the portable core, the same
+/// set `trunk`'s pure fold treats as meaningful. `perform` and `extension` are host
+/// effects and are DROPPED: this loop has no effect interpreter, and a canopy app
+/// that needs one should express it as a message. That is a deliberate limitation
+/// rather than an oversight -- `Command`'s `E` parameter exists so a host with an
+/// effect type can use it, and canopy's host effect type would be `Unit`.
+///
+/// `after` is honoured with a deadline queue: the loop keeps a list of due timers and
+/// fires whatever is due before each wait. As simple as a scheduler can be and still
+/// be one.
+///
+/// ## Frames are damage-driven, redraws are not
+///
+/// A frame is redrawn when the router says so (a message, a hover change, a drag) or
+/// when a timer fires. The damage list is reported so a caller can upload less, but
+/// the paint path here still uploads the whole canvas: `SDL_UpdateTexture` takes one
+/// rectangle, and the plan's note is right that batching several is the next step.
+/// Correct first.
+use canopy {Color, Element, Event, Modifiers, Primitive, Rect}
+use canopy::event {
+    Routed, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw, Routed.widgets,
+    dispatch, pointer_after,
+}
+use canopy::headless {Frame, layout_frame, Frame.elements, Frame.prims, Frame.rects_of}
+use canopy::keys {key_escape, key_tab}
+use canopy::render {Drawn}
+use canopy::widget {
+    Status, Status.focused, Status.hovered, Status.pressed, WidgetId, WidgetState,
+    WidgetStates, WidgetStates.count, WidgetStates.set, WidgetState.with_focus,
+    WidgetStates.statuses,
+}
+use canopy_layout {Point, TextMetrics}
+use canopy_theme::paint {wrap}
+use canopy_theme {Theme, light_of, themed}
+use canopy_raster {Canvas, Canvas.new}
+use sdl3 {
+    SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
+    Window.close, Window.create, Window.height, Window.renderer_name, Window.width,
+}
+use trunk::command {Command}
+use lib::shell {
+    Painted, area_of, frame_of, paint, pixels_of, show, to_canopy,
+}
+
+/// A pending `Command.after`, as the loop stores it.
+///
+/// A parameterized `type` because it carries `Msg`; a `struct` cannot, which is why
+/// this is not one.
+pub type Timer (Msg : Type) {
+    timer (due_at : I64) (seq : I64) (msg : Msg),
+}
+
+/// The instant this timer is due, in milliseconds since the loop started.
+pub def Timer.due_at {Msg : Type} (t : Timer Msg) : I64 :=
+    timer_due t
+
+/// The message this timer will deliver.
+pub def Timer.msg {Msg : Type} (t : Timer Msg) : Msg :=
+    timer_msg t
+
+/// The submission order, which breaks ties between timers due at the same instant.
+pub def Timer.seq {Msg : Type} (t : Timer Msg) : I64 :=
+    timer_seq t
+
+#[partial]
+def timer_due {Msg : Type} (t : Timer Msg) : I64 :=
+    match t { Timer.timer d _ _ => d }
+
+#[partial]
+def timer_msg {Msg : Type} (t : Timer Msg) : Msg :=
+    match t { Timer.timer _ _ m => m }
+
+#[partial]
+def timer_seq {Msg : Type} (t : Timer Msg) : I64 :=
+    match t { Timer.timer _ s _ => s }
+
+/// A program: an initial model, an `update` that may return a command, and a `view`.
+// The closures live in a four-field constructor rather than nested in `Pair`s, because a
+// function type inside a `Pair` type argument does not parse -- `Pair S (Pair (S -> R) ...)`
+// reads its arrow as the end of the argument list. Four plain fields is the shape that
+// works, and each projection below is written once.
+pub type Program (S : Type) (Msg : Type) {
+    program
+        (start : S)
+        (update : (S -> Msg -> Pair S (Command Unit Msg Unit)))
+        (draw : (S -> Element Msg))
+        (on_start : (Command Unit Msg Unit)),
+}
+
+/// The model a program starts from.
+pub def Program.start {S : Type} {Msg : Type} (p : Program S Msg) : S :=
+    program_start p
+
+/// The `view` function.
+pub def Program.draw {S : Type} {Msg : Type} (p : Program S Msg) : (S -> Element Msg) :=
+    program_draw p
+
+/// The `update` function.
+pub def Program.update {S : Type} {Msg : Type} (p : Program S Msg)
+    : (S -> Msg -> Pair S (Command Unit Msg Unit)) :=
+    program_fn p
+
+/// What the loop runs once, before the first event.
+///
+/// This is how an app starts work without a user action: an `after` that kicks off a
+/// tick, a `dispatch` that seeds the model. Elm gets it for free (the initial `Cmd` is
+/// part of `Program`); without it a timer-driven app cannot start, because a `Program`
+/// is otherwise inert until the first event -- and an offscreen window has no events.
+pub def Program.on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
+    program_on_start p
+
+// The four projections. Each binds exactly one thing and wildcards the rest; the style
+// ratchet counts a pattern with two or more wildcards among four or more binders, which is
+// why the `update` selector below is the only one that needs care.
+#[partial]
+def program_start {S : Type} {Msg : Type} (p : Program S Msg) : S :=
+    match p { Program.program s rest => s }
+
+#[partial]
+def program_fn {S : Type} {Msg : Type} (p : Program S Msg)
+    : (S -> Msg -> Pair S (Command Unit Msg Unit)) :=
+    match p { Program.program s u d c => u }
+
+#[partial]
+def program_draw {S : Type} {Msg : Type} (p : Program S Msg) : (S -> Element Msg) :=
+    match p { Program.program s u d c => d }
+
+#[partial]
+def program_on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
+    match p { Program.program s u d c => c }
+
+/// Build a program from its four parts.
+def program_mk {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    (on_start : Command Unit Msg Unit) : Program S Msg :=
+    Program.program start update draw on_start
+
+/// A program from its three parts, with nothing to run at startup.
+///
+/// The common case: an app that waits for the user. `program_with_start` is for one that
+/// wants to begin on its own (a clock, a poll, an animated splash).
+pub def program_of {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    : Program S Msg :=
+    program_mk start update draw Command.none
+
+/// A program that also does something before the first event.
+pub def program_with_start {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    (on_start : Command Unit Msg Unit) : Program S Msg :=
+    program_mk start update draw on_start
+
+/// The model plus everything the runtime owns: the widget table, the pending timers,
+/// and the loop's own bookkeeping.
+///
+/// A parameterized `type` (one constructor, one projection each) rather than a
+/// struct, because it carries `S`. The alternative -- a one-field wrapper struct plus
+/// loose parameters -- is what `desktop.mo`'s loop does and it makes every recursive
+/// call eleven arguments long.
+pub type Session (S : Type) (Msg : Type) {
+    session (parts : Pair S (Pair WidgetStates (Pair (List (Timer Msg)) (Pair I64 (Pair Point I64))))),
+}
+
+/// The session's parts, unpacked once.
+///
+/// Six fields, nested rather than written flat, because a six-binder positional match
+/// needs five wildcards per projection -- and the style ratchet counts exactly that.
+/// This is the same shape `Turn` and `canopy::event`'s `Routed` use.
+def session_parts {S : Type} {Msg : Type} (s : Session S Msg)
+    : Pair S (Pair WidgetStates (Pair (List (Timer Msg)) (Pair I64 (Pair Point I64)))) :=
+    match s { Session.session p => p }
+
+pub def Session.model {S : Type} {Msg : Type} (s : Session S Msg) : S :=
+    session_model s
+
+pub def Session.widgets {S : Type} {Msg : Type} (s : Session S Msg) : WidgetStates :=
+    session_widgets s
+
+pub def Session.focused {S : Type} {Msg : Type} (s : Session S Msg) : I64 :=
+    session_focused s
+
+pub def Session.pointer {S : Type} {Msg : Type} (s : Session S Msg) : Point :=
+    session_pointer s
+
+pub def Session.timers {S : Type} {Msg : Type} (s : Session S Msg) : List (Timer Msg) :=
+    session_timers s
+
+pub def Session.next_seq {S : Type} {Msg : Type} (s : Session S Msg) : I64 :=
+    session_next_seq s
+
+def session_model {S : Type} {Msg : Type} (s : Session S Msg) : S :=
+    match session_parts s {
+        Pair.pair m rest => m,
+    }
+
+def session_widgets {S : Type} {Msg : Type} (s : Session S Msg) : WidgetStates :=
+    match session_parts s {
+        Pair.pair m rest =>
+            match rest {
+                Pair.pair w inner => w,
+            },
+    }
+
+def session_timers {S : Type} {Msg : Type} (s : Session S Msg) : List (Timer Msg) :=
+    match session_parts s {
+        Pair.pair m rest =>
+            match rest {
+                Pair.pair w inner =>
+                    match inner {
+                        Pair.pair t tail => t,
+                    },
+            },
+    }
+
+def session_focused {S : Type} {Msg : Type} (s : Session S Msg) : I64 :=
+    match session_parts s {
+        Pair.pair m rest =>
+            match rest {
+                Pair.pair w inner =>
+                    match inner {
+                        Pair.pair t tail =>
+                            match tail {
+                                Pair.pair f tail2 => f,
+                            },
+                    },
+            },
+    }
+
+def session_pointer {S : Type} {Msg : Type} (s : Session S Msg) : Point :=
+    match session_parts s {
+        Pair.pair m rest =>
+            match rest {
+                Pair.pair w inner =>
+                    match inner {
+                        Pair.pair t tail =>
+                            match tail {
+                                Pair.pair f tail2 =>
+                                    match tail2 {
+                                        Pair.pair p n => p,
+                                    },
+                            },
+                    },
+            },
+    }
+
+def session_next_seq {S : Type} {Msg : Type} (s : Session S Msg) : I64 :=
+    match session_parts s {
+        Pair.pair m rest =>
+            match rest {
+                Pair.pair w inner =>
+                    match inner {
+                        Pair.pair t tail =>
+                            match tail {
+                                Pair.pair f tail2 =>
+                                    match tail2 {
+                                        Pair.pair p n => n,
+                                    },
+                            },
+                    },
+            },
+    }
+
+/// Build a session from its six parts.
+def session_of {S : Type} {Msg : Type} (model : S) (ws : WidgetStates)
+    (timers : List (Timer Msg)) (focused : I64) (pointer : Point) (seq : I64)
+    : Session S Msg :=
+    let tail : Pair Point I64 := Pair.pair pointer seq in
+    let t2 : Pair I64 (Pair Point I64) := Pair.pair focused tail in
+    let t3 : Pair (List (Timer Msg)) (Pair I64 (Pair Point I64)) := Pair.pair timers t2 in
+    let t4 : Pair WidgetStates (Pair (List (Timer Msg)) (Pair I64 (Pair Point I64))) :=
+        Pair.pair ws t3 in
+    let parts : Pair S (Pair WidgetStates (Pair (List (Timer Msg)) (Pair I64 (Pair Point I64)))) :=
+        Pair.pair model t4 in
+    Session.session parts
+
+/// The session a fresh program starts in.
+pub def session_start {S : Type} {Msg : Type} (start : S) : Session S Msg :=
+    let p : Point := { x := 0.0, y := 0.0 } in
+    session_of start WidgetStates.empty List.empty (-1i64) p 0i64
+
+/// `s` with a new model, table and focus -- what a routed event produces.
+pub def Session.with_state {S : Type} {Msg : Type} (s : Session S Msg) (model : S)
+    (ws : WidgetStates) (focused : I64) : Session S Msg :=
+    session_of model ws (Session.timers s) focused (Session.pointer s) (Session.next_seq s)
+
+/// `s` with a new widget table.
+pub def Session.with_widgets {S : Type} {Msg : Type} (s : Session S Msg) (ws : WidgetStates)
+    : Session S Msg :=
+    Session.with_state s (Session.model s) ws (Session.focused s)
+
+/// `s` with a new pointer position.
+pub def Session.with_pointer {S : Type} {Msg : Type} (s : Session S Msg) (p : Point)
+    : Session S Msg :=
+    session_of (Session.model s) (Session.widgets s) (Session.timers s)
+        (Session.focused s) p (Session.next_seq s)
+
+/// `s` with new pending timers.
+pub def Session.with_timers {S : Type} {Msg : Type} (s : Session S Msg) (t : List (Timer Msg))
+    : Session S Msg :=
+    session_of (Session.model s) (Session.widgets s) t (Session.focused s)
+        (Session.pointer s) (Session.next_seq s)
+
+// ═══ Running a command ═══
+
+/// What a command asked the loop to do: continue, or stop.
+pub type Turn (S : Type) (Msg : Type) {
+    turn (session : Session S Msg) (stop : Bool) (fired : Bool),
+}
+
+pub def Turn.session {S : Type} {Msg : Type} (st : Turn S Msg) : Session S Msg :=
+    turn_session st
+
+/// Whether the program asked to quit.
+pub def Turn.stop {S : Type} {Msg : Type} (st : Turn S Msg) : Bool :=
+    turn_stop st
+
+/// Whether this turn did any work -- a timer fired, or a message was folded.
+///
+/// The loop uses it as the "repaint" signal. It cannot compare two MODELS (no `Eq S`),
+/// so a turn that ran `update` has to say so itself. Comparing timer-queue lengths does
+/// not work either: a self-rescheduling timer (`after n tick` from inside `tick`) leaves
+/// the length unchanged and the window would freeze on its first frame.
+pub def Turn.fired {S : Type} {Msg : Type} (st : Turn S Msg) : Bool :=
+    turn_fired st
+
+#[partial]
+def turn_session {S : Type} {Msg : Type} (st : Turn S Msg) : Session S Msg :=
+    match st { Turn.turn s _ _ => s }
+
+#[partial]
+def turn_stop {S : Type} {Msg : Type} (st : Turn S Msg) : Bool :=
+    match st { Turn.turn _ b f => b }
+
+#[partial]
+def turn_fired {S : Type} {Msg : Type} (st : Turn S Msg) : Bool :=
+    match st { Turn.turn _ _ f => f }
+
+/// Fold `msg` through `update` and interpret the command it returned.
+///
+/// `now` is the loop's current instant, so an `after` can be stamped without the
+/// folding code calling `ticks` (which would make it untestable).
+pub def apply_msg {S : Type} {Msg : Type} (p : Program S Msg) (s : Session S Msg) (now : I64)
+    (msg : Msg) : Turn S Msg :=
+    match fold_update p (Session.model s) msg {
+        Pair.pair model cmd =>
+            let s2 : Session S Msg := Session.with_state s model (Session.widgets s)
+                (Session.focused s) in
+            run_command s2 now cmd,
+    }
+
+/// `update` applied, through a def rather than through `Program.update`.
+///
+/// `Program.update p (model) msg` -- selecting a function FIELD out of a constructor and
+/// then applying it -- MISCOMPILES in the self-hosted codegen: the call returns garbage
+/// and the test binary segfaults with no diagnostic. Applying the projection's result
+/// from inside an ordinary def works. Every other `Program` projection is read, never
+/// applied, so this is the one place the shape matters.
+def fold_update {S : Type} {Msg : Type} (p : Program S Msg) (model : S) (msg : Msg)
+    : Pair S (Command Unit Msg Unit) :=
+    apply_update (program_fn p) model msg
+
+/// A closure applied from a local binder, which is the shape the codegen handles.
+def apply_update {S : Type} {Msg : Type} (u : (S -> Msg -> Pair S (Command Unit Msg Unit)))
+    (model : S) (msg : Msg) : Pair S (Command Unit Msg Unit) :=
+    u model msg
+
+/// Interpret one command.
+///
+/// `dispatch` folds IMMEDIATELY (it is "this batch's next message"), `after` queues a
+/// timer, and `batch` runs left to right. `perform`/`extension` are dropped, as the
+/// module note says.
+pub def run_command {S : Type} {Msg : Type} (s : Session S Msg) (now : I64)
+    (cmd : Command Unit Msg Unit) : Turn S Msg :=
+    match cmd {
+        Command.none => Turn.turn s false true,
+        Command.quit => Turn.turn s true true,
+        Command.dispatch m => apply_msg_from s now m,
+        Command.batch cmds => run_batch s now cmds,
+        Command.after ms m => Turn.turn (queue_timer s now ms m) false true,
+        Command.perform eff => Turn.turn s false false,
+        Command.after_render eff => Turn.turn s false false,
+        Command.extension payload => Turn.turn s false false,
+    }
+
+/// `dispatch` needs the program, which `run_command` does not have; the loop folds a
+/// dispatched message on the next turn instead, by queueing it as a zero-delay timer.
+/// That keeps `run_command` free of the program and loses nothing: a zero-delay timer
+/// fires before the next wait.
+def apply_msg_from {S : Type} {Msg : Type} (s : Session S Msg) (now : I64) (m : Msg)
+    : Turn S Msg :=
+    Turn.turn (queue_timer s now 0i64 m) false true
+
+/// Queue a timer due `ms` from `now`.
+pub def queue_timer {S : Type} {Msg : Type} (s : Session S Msg) (now : I64) (ms : I64) (m : Msg)
+    : Session S Msg :=
+    let t : Timer Msg := Timer.timer (I64.add now ms) (Session.next_seq s) m in
+    let s2 : Session S Msg := session_of (Session.model s) (Session.widgets s)
+        (List.cons t (Session.timers s)) (Session.focused s) (Session.pointer s)
+        (I64.add (Session.next_seq s) 1i64) in
+    s2
+
+/// Run every command of a batch, left to right, stopping if one asks to quit.
+#[terminating]
+pub def run_batch {S : Type} {Msg : Type} (s : Session S Msg) (now : I64)
+    (cmds : List (Command Unit Msg Unit)) : Turn S Msg :=
+    match cmds {
+        List.empty => Turn.turn s false false,
+        List.cons c rest =>
+            let step : Turn S Msg := run_command s now c in
+            if Turn.stop step
+            then Turn.turn (Turn.session step) true (Turn.fired step)
+            else batch_rest (Turn.session step) now rest (Turn.fired step),
+    }
+
+/// The tail of `run_batch`: keep the `fired` flag from earlier commands.
+#[terminating]
+def batch_rest {S : Type} {Msg : Type} (s : Session S Msg) (now : I64)
+    (cmds : List (Command Unit Msg Unit)) (so_far : Bool) : Turn S Msg :=
+    let step : Turn S Msg := run_batch s now cmds in
+    Turn.turn (Turn.session step) (Turn.stop step) (Turn.fired step || so_far)
+
+// ═══ Timers ═══
+
+/// The message of the earliest due timer, if one is due at or before `now`.
+///
+/// Earliest first, ties broken by submission order (`seq`), so a queue of zero-delay
+/// dispatches runs in the order it was built rather than backwards -- the list is
+/// kept newest-first, so both parts of that matter.
+pub def due_timer {Msg : Type} (now : I64) (ts : List (Timer Msg)) : Option (Timer Msg) :=
+    due_go now ts Option.none
+
+#[terminating]
+def due_go {Msg : Type} (now : I64) (ts : List (Timer Msg)) (best : Option (Timer Msg))
+    : Option (Timer Msg) :=
+    match ts {
+        List.empty => best,
+        List.cons t rest =>
+            if Bool.not (Bool.not (I64.gt (Timer.due_at t) now))
+            then due_go now rest best
+            else due_go now rest (pick t best),
+    }
+
+/// Whether `t` should replace `best` as the earliest due timer.
+def pick {Msg : Type} (t : Timer Msg) (best : Option (Timer Msg)) : Option (Timer Msg) :=
+    match best {
+        Option.none => Option.some t,
+        Option.some b =>
+            if I64.lt (Timer.due_at t) (Timer.due_at b)
+            then Option.some t
+            else if I64.gt (Timer.due_at t) (Timer.due_at b)
+            then Option.some b
+            else smaller_seq t b,
+    }
+
+/// The earlier of two timers with the same deadline.
+def smaller_seq {Msg : Type} (t : Timer Msg) (b : Timer Msg) : Option (Timer Msg) :=
+    if I64.lt (Timer.seq t) (Timer.seq b) then Option.some t else Option.some b
+
+/// `ts` without `t` (by sequence number).
+#[terminating]
+pub def drop_timer {Msg : Type} (ts : List (Timer Msg)) (seq : I64) : List (Timer Msg) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest =>
+            if I64.beq (Timer.seq t) seq then drop_timer rest seq
+            else List.cons t (drop_timer rest seq),
+    }
+
+/// How long the loop may wait before the next timer is due, capped at the poll
+/// interval. `0` means "do not wait".
+pub def wait_ms {Msg : Type} (now : I64) (ts : List (Timer Msg)) : I64 :=
+    match earliest ts {
+        Option.none => 16i64,
+        Option.some t => remaining (I64.sub (Timer.due_at t) now),
+    }
+
+/// The timer with the smallest deadline (or, at equal deadlines, sequence number).
+///
+/// Deliberately NOT `due_go` with an ancient `now`: `due_go` asks "is anything due at or
+/// before this instant", and passing a very small instant makes nothing due at all. This
+/// asks about the whole queue, which is what the wait budget needs.
+#[terminating]
+pub def earliest {Msg : Type} (ts : List (Timer Msg)) : Option (Timer Msg) :=
+    earliest_go ts Option.none
+
+#[terminating]
+def earliest_go {Msg : Type} (ts : List (Timer Msg)) (best : Option (Timer Msg))
+    : Option (Timer Msg) :=
+    match ts {
+        List.empty => best,
+        List.cons t rest => earliest_go rest (pick t best),
+    }
+
+/// `ms` as a wait interval: negative is "do not wait".
+def remaining (ms : I64) : I64 := if I64.lt ms 0i64 then 0i64 else ms
+
+// ═══ Painting ═══
+
+/// The primitives for a frame, themed when `t` is present.
+///
+/// The display list carries the key and style tag of every entry; the theme turns a
+/// tag plus its widget's status into chrome. Without a theme the display list passes
+/// through unchanged, which is what every headless golden asserts.
+pub def frame_prims {Msg : Type} (painted : Painted) (drawn : List Drawn) (ws : WidgetStates)
+    (t : Theme) : List Primitive :=
+    themed (wrap drawn) ws t
+
+/// Lay `view` out and paint it, with the theme.
+///
+/// `frame_of` gives the display list AND its damage; the themed pass needs the display
+/// list, which `frame_of` does not expose, so this lays the frame out once more. That
+/// is one extra `layout` pass per frame, which is the honest cost of drawing chrome
+/// under a label: the display list and the themed list have different lengths, so they
+/// cannot share a walk.
+def paint_frame {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
+    (ws : WidgetStates) (t : Theme) (background : Color) : IO Unit := do {
+    let f : Frame Msg := layout_frame m view area;
+    let prims : List Primitive := frame_prims (frame_of m view area) (Frame.prims f) ws t;
+    paint c prims background
+}
+
+// ═══ The loop ═══
+
+/// What a run produced.
+pub struct WidgetOutcome {
+    frames : I64,
+    why : String,
+}
+
+pub def WidgetOutcome.frames (o : WidgetOutcome) : I64 := o.frames
+pub def WidgetOutcome.why (o : WidgetOutcome) : String := o.why
+
+/// Run `program` in a window until it quits, the user closes it, or `quit_after_ms`
+/// elapses (`0` means never).
+///
+/// The `Result` is because opening a window really can fail -- no display, a missing
+/// driver -- and SDL's own message is the useful thing to hand back.
+pub def run_widgets {S : Type} {Msg : Type} (title : String) (width : I64) (height : I64)
+    (m : TextMetrics) (background : Color) (p : Program S Msg) (quit_after_ms : I64)
+    : IO (Result String WidgetOutcome) := do {
+    let inited <- init unit;
+    match inited.ok {
+        false => init_failed unit,
+        true => open_window title width height m background p quit_after_ms,
+    }
+}
+
+def init_failed (u : Unit) : IO (Result String WidgetOutcome) := do {
+    let msg <- last_error unit;
+    IO.pure (Result.err (String.concat "SDL_Init failed: " msg))
+}
+
+def open_window {S : Type} {Msg : Type} (title : String) (width : I64) (height : I64)
+    (m : TextMetrics) (background : Color) (p : Program S Msg) (quit_after_ms : I64)
+    : IO (Result String WidgetOutcome) := do {
+    let opened <- Window.create title width height;
+    match opened {
+        Result.err e => window_failed e,
+        Result.ok w => open_canvas w m background p quit_after_ms,
+    }
+}
+
+def window_failed (e : SdlError) : IO (Result String WidgetOutcome) :=
+    IO.pure (Result.err (String.concat "SDL_CreateWindow failed: " (SdlError.message e)))
+
+def open_canvas {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (background : Color)
+    (p : Program S Msg) (quit_after_ms : I64) : IO (Result String WidgetOutcome) := do {
+    let name <- Window.renderer_name w;
+    IO.println (String.concat "canopy: renderer " name);
+    let pw : I64 := pixels_of (Window.width w) w;
+    let ph : I64 := pixels_of (Window.height w) w;
+    let c <- Canvas.new pw ph;
+    let started : I64 := ticks unit;
+    let s0 : Session S Msg := session_start (Program.start p);
+    // The startup command runs at `started`, so an `after 0` fires on the first turn --
+    // which is what makes a timer-driven app begin without waiting for an event.
+    let first : Turn S Msg := run_command s0 started (Program.on_start p);
+    let s : Session S Msg := Turn.session first;
+    let t : Theme := light_of unit;
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t background;
+    let _ <- show w c;
+    loop w c m background t p quit_after_ms 1i64 started s
+}
+
+/// The `view` for a session's model.
+///
+/// Through `apply_view` for the same reason `fold_update` exists: applying a closure
+/// selected out of a constructor field miscompiles, and a closure applied from an
+/// ordinary def's parameter does not.
+def view_of {S : Type} {Msg : Type} (p : Program S Msg) (s : Session S Msg) : Element Msg :=
+    apply_view (program_draw p) (Session.model s)
+
+/// A view closure applied from a local binder.
+def apply_view {S : Type} {Msg : Type} (d : (S -> Element Msg)) (model : S) : Element Msg :=
+    d model
+
+/// One turn: fire anything due, then check the deadline, then wait.
+#[terminating]
+def loop {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (background : Color)
+    (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64) (started : I64)
+    (s : Session S Msg) : IO (Result String WidgetOutcome) := do {
+    let now : I64 := ticks unit;
+    let fired : Turn S Msg := fire_due p now s;
+    match Turn.stop fired {
+        true => finish w frames "quit",
+        false => after_fire w c m background t p quit_after_ms frames started now fired s,
+    }
+}
+
+/// The post-timer half of `loop`: repaint if a timer fired, check the deadline, then
+/// wait for an event.
+#[terminating]
+def after_fire {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (now : I64) (fired : Turn S Msg) (before : Session S Msg)
+    : IO (Result String WidgetOutcome) := do {
+    let s : Session S Msg := Turn.session fired;
+    // A turn that FIRED a timer always has something new on screen: either the model
+    // changed (this module cannot see that) or a queued dispatch moved the schedule. The
+    // timer list is the observable proxy, and comparing it is what makes a self-ticking app
+    // repaint -- without it a clock's window would sit frozen on frame one.
+    let shown <- present_if w c m background t p frames s before (Turn.fired fired);
+    match time_is_up quit_after_ms started {
+        true => finish w shown "quit_after_ms",
+        false => await w c m background t p quit_after_ms shown started s,
+    }
+}
+
+/// Present a frame if `s` differs from `before` in a way a user can see -- the model,
+/// the widget table, or the pointer. Returns the new frame count.
+///
+/// Comparing the SESSION rather than a dirty flag is what makes a timer-driven app
+/// repaint: an `after` fires, `update` changes the model, and nothing else would say
+/// "redraw". The model comparison is a `Pair` of the two: `Msg`-driven apps get it
+/// for free because a message that changed nothing still counts as a change, which is
+/// the cheap direction to be wrong in.
+def present_if {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
+    (before : Session S Msg) (forced : Bool) : IO I64 :=
+    if forced || Bool.not (same_session s before)
+    then present_now w c m background t p frames s
+    else IO.pure frames
+
+/// Present after handling an event or a message, unconditionally.
+///
+/// Separate from `present_if` because an EVENT that produced a message always has work to
+/// show -- the model changed -- while an event that produced nothing may have changed only
+/// a hover flag, which `same_session` catches. Calling this after a fold is what makes a
+/// message repaint even though this module cannot compare two models.
+def present_always {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
+    : IO I64 :=
+    present_now w c m background t p frames s
+
+/// Present `s` and bump the frame count.
+///
+/// `IO I64`, not "call the IO and return a number": the first version returned `I64`
+/// while calling an `IO Bool` for its side effect, which typechecks in neither host and
+/// MISCOMPILES in the self-hosted one -- the binary segfaulted at exit after drawing a
+/// single frame, with the crash landing in the GC's teardown rather than anywhere
+/// useful. A `let x : I64 := <an IO action>` is never what you mean.
+def present_now {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
+    : IO I64 := do {
+    let _ <- show_frame w c m background t p s;
+    IO.pure (I64.add frames 1i64)
+}
+
+/// Paint and present one frame. `IO Bool`, so a caller that only wants the side effect
+/// can ignore the result without a `let _ <-`.
+def show_frame {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (s : Session S Msg) : IO Bool := do {
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t background;
+    show w c
+}
+
+/// Whether two sessions are visibly the same: same widget table and same pointer.
+///
+/// The MODEL is deliberately not compared. `S` is the app's type and this module has no
+/// `Eq S` to compare it with, so "did the model change" is not a question it can ask --
+/// which is why a message is treated as a reason to repaint whether or not it changed
+/// anything. That is the cheap direction to be wrong in (one extra frame), and the
+/// expensive direction (a message that changed the model but not the pixels the runtime
+/// tracks, and therefore no repaint at all) is what a stale window looks like.
+///
+/// So: every message repaints, and a timer-fire repaints even when it delivers no
+/// message. `same_session` only suppresses the repaint for an idle event -- a pointer
+/// move over nothing, a key nothing claimed.
+def same_session {S : Type} {Msg : Type} (a : Session S Msg) (b : Session S Msg) : Bool :=
+    same_pointer (Session.pointer a) (Session.pointer b)
+        && same_widgets (Session.widgets a) (Session.widgets b)
+
+/// Whether two widget tables carry the same visible state.
+def same_widgets (a : WidgetStates) (b : WidgetStates) : Bool :=
+    I64.beq (WidgetStates.count a) (WidgetStates.count b)
+        && same_status (WidgetStates.statuses a) (WidgetStates.statuses b)
+
+/// Whether two status lists agree, pair by pair and in order.
+#[terminating]
+def same_status (a : List Status) (b : List Status) : Bool :=
+    match a {
+        List.empty => is_nil b,
+        List.cons x rest =>
+            match b {
+                List.empty => false,
+                List.cons y rest_b => same_one x y && same_status rest rest_b,
+            },
+    }
+
+/// Whether two statuses agree on everything a theme reads.
+def same_one (a : Status) (b : Status) : Bool :=
+    same_bool (Status.hovered a) (Status.hovered b)
+        && same_bool (Status.pressed a) (Status.pressed b)
+        && same_bool (Status.focused a) (Status.focused b)
+
+/// Whether a list is empty, without `List.isEmpty` (which this module's `use` list does
+/// not bring in).
+def is_nil (xs : List a) : Bool :=
+    match xs {
+        List.empty => true,
+        List.cons x rest => false,
+    }
+
+/// Whether two booleans agree.
+///
+/// `Bool.eq` does not exist in the prelude -- there is no `BEq Bool` instance to reach
+/// -- so every boolean comparison in this mote goes through here.
+def same_bool (a : Bool) (b : Bool) : Bool :=
+    if a then b else Bool.not b
+
+/// Whether two pointer positions agree.
+def same_pointer (a : Point) (b : Point) : Bool :=
+    F64.beq a.x b.x && F64.beq a.y b.y
+
+/// Wait for an event, then route it.
+#[terminating]
+def await {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (background : Color)
+    (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64) (started : I64)
+    (s : Session S Msg) : IO (Result String WidgetOutcome) := do {
+    let now : I64 := ticks unit;
+    let budget : I64 := wait_ms now (Session.timers s);
+    let raw <- wait budget;
+    match raw {
+        Option.none => loop w c m background t p quit_after_ms frames started s,
+        Option.some sev => handle_raw w c m background t p quit_after_ms frames started s sev,
+    }
+}
+
+/// Translate one SDL event, then either stop or route it.
+#[terminating]
+def handle_raw {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (s : Session S Msg) (sev : SdlEvent) : IO (Result String WidgetOutcome) :=
+    match to_canopy w sev {
+        Option.none => loop w c m background t p quit_after_ms frames started s,
+        Option.some ev => handle_ev w c m background t p quit_after_ms frames started s ev,
+    }
+
+/// Stop on a close request; route anything else.
+#[terminating]
+def handle_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) :=
+    match ev {
+        Event.close_requested => finish w frames "close_requested",
+        _ => route_ev w c m background t p quit_after_ms frames started s ev,
+    }
+
+/// Route one event: the router updates the widget table, produces messages, and says
+/// whether focus moved. Then fold each message through `update`.
+#[terminating]
+def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) := do {
+    let f : Frame Msg := layout_frame m (view_of p s) (area_of w);
+    let r : Routed Msg := dispatch (Frame.elements f) (Frame.rects_of f) (Session.widgets s)
+        (Session.focused s) (Session.pointer s) ev;
+    let focused : I64 := moved_focus r (Session.focused s);
+    let next : Session S Msg := Session.with_pointer
+        (Session.with_state s (Session.model s) (Routed.widgets r) focused)
+        (pointer_after (Session.pointer s) ev);
+    fold_msgs w c m background t p quit_after_ms frames started (ticks unit) next
+        (Routed.messages r);
+}
+
+/// The focus index after a routed event: the router's request when it made one,
+/// otherwise where focus already was.
+///
+/// `-1` is the router's "no opinion" -- a press on anything but a text field does not
+/// take focus away from the field the user is typing in, which is why this is not
+/// "focus whatever was clicked".
+def moved_focus {Msg : Type} (r : Routed Msg) (current : I64) : I64 :=
+    let asked : I64 := Routed.focus_to r in
+    if I64.lt asked 0i64 then current else asked
+
+/// Fold a batch of messages through `update`, then present and loop.
+///
+/// The present is not optional. An event that produced a message CHANGED THE MODEL, and
+/// nothing else in the loop can tell -- `present_if` compares the widget table and the
+/// pointer, precisely because it has no `Eq S`. So the turn that ran `update` is the one
+/// that must repaint, or the window shows the state before the click forever. The first
+/// version of this went straight back to `loop` and every event was invisible.
+#[terminating]
+def fold_msgs {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg)
+    : IO (Result String WidgetOutcome) :=
+    match ms {
+        List.empty => loop w c m background t p quit_after_ms frames started s,
+        List.cons msg rest =>
+            let step : Turn S Msg := apply_msg p s now msg in
+            if Turn.stop step
+            then finish w frames "quit"
+            else fold_and_present w c m background t p quit_after_ms frames started now
+                (Turn.session step) rest,
+    }
+
+/// The message-after half of `fold_msgs`: present, then continue folding.
+///
+/// `IO I64` for the frame count, so a batch of three messages costs one present only if
+/// each one is presented -- which it is, because each may change the model and the view is
+/// what `update` produced. Three presents for three messages is one per visible change,
+/// which is right.
+#[terminating]
+def fold_and_present {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg)
+    : IO (Result String WidgetOutcome) := do {
+    let shown <- present_now w c m background t p frames s;
+    fold_msgs w c m background t p quit_after_ms shown started now s ms
+}
+
+/// Fire every timer that is due at `now`, folding each message in turn.
+#[terminating]
+def fire_due {S : Type} {Msg : Type} (p : Program S Msg) (now : I64) (s : Session S Msg)
+    : Turn S Msg :=
+    match due_timer now (Session.timers s) {
+        Option.none => Turn.turn s false false,
+        Option.some tm =>
+            let s2 : Session S Msg := Session.with_timers s
+                (drop_timer (Session.timers s) (Timer.seq tm)) in
+            let step : Turn S Msg := apply_msg p s2 now (Timer.msg tm) in
+            if Turn.stop step
+            then Turn.turn (Turn.session step) true true
+            else fire_next p now (Turn.session step),
+    }
+
+/// Continue firing, always reporting that this turn did work.
+#[terminating]
+def fire_next {S : Type} {Msg : Type} (p : Program S Msg) (now : I64) (s : Session S Msg)
+    : Turn S Msg :=
+    let step : Turn S Msg := fire_due p now s in
+    Turn.turn (Turn.session step) (Turn.stop step) true
+
+/// Present one last time, close the window and the library, and report.
+def finish (w : Window) (frames : I64) (why : String) : IO (Result String WidgetOutcome) := do {
+    let _ <- present w;
+    Window.close w;
+    close unit;
+    IO.pure (Result.ok (WidgetOutcome.mk frames why))
+}
+
+/// Whether the run's deadline has passed.
+pub def time_is_up (quit_after_ms : I64) (started : I64) : Bool :=
+    if I64.beq quit_after_ms 0i64
+    then false
+    else I64.gt (I64.sub (ticks unit) started) quit_after_ms

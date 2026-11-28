@@ -6,7 +6,7 @@
 // `the_font unit` rather than `canopy_text::font`.
 pub use lib::shell {
     Painted, Painted.prims, Painted.damage,
-    at, size_of, scale_of, button_of, modifiers_of, to_canopy,
+    at, size_of, scale_of, button_of, modifiers_of, to_canopy, area_of, pixels_of,
     frame_of, paint, paint_font, pixel, pixel_is, blit, show,
 }
 
@@ -29,3 +29,21 @@ pub use lib::probe {
 }
 
 pub use lib::probe_font {the_font}
+
+// The widget-aware loop: runtime widget state, themed painting, focus and `Command`.
+//
+// `run` above is the counter gate's loop. `widget_loop::run` is the one a widget app
+// uses: it carries a `WidgetStates` beside the model, routes through
+// `canopy::event::dispatch` (so hover, drag, wheel and keys work), paints through
+// `canopy_theme::themed`, and interprets `Command.after` with a deadline queue.
+pub use lib::widget_loop {
+    Program, Program.start, Program.draw, Program.update, Program.on_start, program_of,
+    Session, Session.model, Session.widgets, Session.focused, Session.pointer,
+    Session.timers, Session.with_timers, session_start,
+    Timer, Timer.due_at, Timer.msg, Timer.seq,
+    Turn, Turn.session, Turn.stop, Turn.fired, program_with_start,
+    apply_msg, run_command, run_batch, queue_timer,
+    due_timer, drop_timer, earliest, wait_ms,
+    frame_prims, WidgetOutcome, WidgetOutcome.frames, WidgetOutcome.why, run_widgets,
+    time_is_up,
+}

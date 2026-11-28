@@ -173,6 +173,29 @@ pub def paint_font (c : Canvas) (prims : List Primitive) (background : Color)
     draw_with c prims st
 }
 
+// ═══ Geometry ═══
+
+/// The full-window layout area, in logical units.
+///
+/// Here rather than in `desktop.mo` because both loops need it (the widget loop lays
+/// a frame out per event), and a private def in one module is not reachable from the
+/// other.
+pub def area_of (w : Window) : Rect :=
+    let r : Rect := {
+        x := 0.0, y := 0.0,
+        width := I64.to_f64 (Window.width w), height := I64.to_f64 (Window.height w),
+    } in r
+
+// ═══ Geometry ═══
+
+/// The frame buffer's pixel size for a logical size on this display: logical times
+/// the display scale, so a Retina-class display gets a bigger buffer rather than a
+/// blurry one.
+pub def pixels_of (logical : I64) (w : Window) : I64 :=
+    let d : F64 := Window.pixel_density w in
+    let s : F64 := if d < 1.0 then 1.0 else d in
+    F64.to_i64 (I64.to_f64 logical * s)
+
 // ═══ Pixel readback ═══
 
 /// One pixel of the presented frame.
