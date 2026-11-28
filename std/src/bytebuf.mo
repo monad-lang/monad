@@ -25,8 +25,17 @@
 /// compiled -- under the interpreter forcing it fails `unknown native:
 /// bytebuf_ptr`.
 
+/// `#[opaque]`, like every other native-backed value type (AGENTS.md,
+/// "Inhabitation and opaque types"; `Buf E` in std/src/buf.mo is the
+/// sibling). The witness is the inhabitation proof and is unreferenceable,
+/// so source can neither construct nor match one: a `ByteBuf` comes only
+/// from the natives below. Without the attribute `bytebuf` was an ordinary
+/// nullary constructor, and `ByteBuf.length bytebuf` -- or any forged
+/// handle handed to the FFI -- type-checked, which is exactly the hole the
+/// attribute exists to close.
+#[opaque]
 pub type ByteBuf {
-    bytebuf
+    bytebuf_witness
 }
 
 #[native "bytebuf_alloc"]
