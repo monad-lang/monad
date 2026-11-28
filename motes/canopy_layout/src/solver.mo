@@ -407,7 +407,8 @@ pub def layout (spec : LayoutSpec) (area : Rect) : LayoutNode :=
             { bounds := area, children := layout_all children area },
         LayoutSpec.sized padding width height child =>
             { bounds := area,
-                children := List.cons (layout child (Rect.pad area padding)) List.empty },
+                children := List.cons (layout child (sized_area area padding width height))
+                    List.empty },
         LayoutSpec.box width height intrinsic => { bounds := area, children := List.empty },
     }
 
@@ -418,6 +419,25 @@ def layout_all (children : List LayoutSpec) (area : Rect) : List LayoutNode :=
         List.cons child rest =>
             List.cons (layout child area) (layout_all rest area),
     }
+
+/// The area a `sized` box gives its child: the padded box, shrunk to the box's
+/// OWN `fixed` extent on each axis.
+///
+/// The measure pass already honoured `fixed` (`measure_sized`), but the arrange
+/// pass did not -- it padded the parent's area and handed it straight down. So a
+/// `container` with `fixed 200` measured 200 in its parent's layout and then gave
+/// its child the whole 400, which is why a slider inside one reported a 400-wide
+/// track and mapped every pointer position to the wrong value. Found by a widget
+/// test that presses in the middle of a `fixed 200` track and expects 50 %.
+///
+/// A `shrink`/`fill` axis is left at the padded extent: the parent's distribution
+/// has already decided what those mean (`measure` cannot know, which is what the
+/// note on `measure_sized` says).
+pub def sized_area (area : Rect) (padding : Edges) (width : Length) (height : Length) : Rect :=
+    let padded : Rect := Rect.pad area padding in
+    let w : F64 := fixed_or width padded.width in
+    let h : F64 := fixed_or height padded.height in
+    { x := padded.x, y := padded.y, width := w, height := h }
 
 /// A flex container: split into lines, then distribute and arrange each line,
 /// stacking the lines on the cross axis.

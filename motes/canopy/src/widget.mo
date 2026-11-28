@@ -217,6 +217,20 @@ pub def WidgetStates.find (ws : WidgetStates) (id : WidgetId) (fallback : Widget
 pub def WidgetStates.get (ws : WidgetStates) (id : WidgetId) : WidgetState :=
     WidgetStates.find ws id WidgetState.initial
 
+/// Whether the table has a slot for `id` at all -- which is how an editor tells
+/// "never seen this field" from "seen, caret at 0". Those are different: the
+/// first wants the caret seeded at the end of the value, the second wants the
+/// caret the user left behind.
+#[terminating]
+pub def WidgetStates.has (ws : WidgetStates) (id : WidgetId) : Bool :=
+    match ws.items {
+        List.empty => false,
+        List.cons p rest => if slot_is id p then true else has_rest (tail_of rest) id,
+    }
+
+#[terminating]
+def has_rest (ws : WidgetStates) (id : WidgetId) : Bool := WidgetStates.has ws id
+
 /// `ws` with `id`'s slot replaced.
 #[terminating]
 pub def WidgetStates.set (ws : WidgetStates) (id : WidgetId) (v : WidgetState) : WidgetStates :=

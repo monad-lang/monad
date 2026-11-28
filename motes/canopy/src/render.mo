@@ -46,6 +46,7 @@ def direct_children (e : Element Msg) : List (Element Msg) :=
         Element.container padding width height child => container_children e,
         Element.scrollable sid child => List.cons child List.empty,
         Element.keyed key child => List.cons child List.empty,
+        Element.styled kind child => List.cons child List.empty,
         _ => List.empty,
     }
 
@@ -114,6 +115,10 @@ pub struct Drawn {
     bounds : Rect,
     prim : Primitive,
     key : String := "",
+    /// The nearest enclosing `Element.styled` tag, or `""`. What a theme matches
+    /// on to decide which entries want chrome, so it never has to know an
+    /// element's index.
+    style : String := "",
 }
 
 /// The rect this entry occupies.
@@ -130,6 +135,9 @@ pub def Drawn.key (d : Drawn) : String := d.key
 /// position. Not reachable as `d.is_keyed` (see `same_key`).
 pub def Drawn.is_keyed (d : Drawn) : Bool := Bool.not (String.is_empty d.key)
 
+/// The style tag this entry carries, or `""`.
+pub def Drawn.style (d : Drawn) : String := d.style
+
 /// The display list for `e` laid out in `area`. Named `display_list`, not
 /// `frame`: `Frame`'s own constructor is `frame`, and a def with that spelling
 /// makes `frame m e area` ambiguous.
@@ -142,19 +150,44 @@ pub def Drawn.is_keyed (d : Drawn) : Bool := Bool.not (String.is_empty d.key)
 #[terminating]
 pub def display_list (m : TextMetrics) (e : Element Msg) (area : Rect) : List Drawn :=
     let node : LayoutNode := layout_of m e area in
-    zip_drawn (elements e) (rects node)
+    walk e node ""
+
+/// The display list, as a REAL recursion over the element tree and the layout
+/// tree together.
+///
+/// The flat version zipped `elements e` against `rects node`, which is the same
+/// order but loses the SUBTREE boundaries -- and a style tag is exactly a piece of
+/// state that has to reach a subtree and stop. Walking both trees together gives
+/// the tag a natural scope: `Element.styled "card" child` stamps `child`'s entries
+/// and no descendant that re-tags them, and nothing outside.
+///
+/// `elements`/`rects` stay the flat walk the router indexes by; the invariant that
+/// they are index-aligned with this function's output is pinned by
+/// `test_the_walk_matches_the_flat_element_order`.
+#[terminating]
+def walk (e : Element Msg) (node : LayoutNode) (outer : String) : List Drawn :=
+    let here : String := style_under outer (Element.style e) in
+    let own : List Drawn :=
+        with_style_tag here (with_key_tag (Element.key e) (prims_of e node.bounds)) in
+    List.append own (walk_children (direct_children e) node.children here)
 
 #[terminating]
-def zip_drawn (es : List (Element Msg)) (rs : List Rect) : List Drawn :=
+def walk_children (es : List (Element Msg)) (nodes : List LayoutNode) (style : String)
+    : List Drawn :=
     match es {
         List.empty => List.empty,
         List.cons e rest =>
-            match rs {
+            match nodes {
                 List.empty => List.empty,
-                List.cons r rest_r =>
-                    List.append (with_key (Element.key e) (prims_of e r)) (zip_drawn rest rest_r),
+                List.cons n rest_n =>
+                    List.append (walk e n style) (walk_children rest rest_n style),
             },
     }
+
+/// The style a child of a node in `outer` inherits: the child's own tag wins, and
+/// an untagged child keeps what it was given.
+pub def style_under (outer : String) (own : String) : String :=
+    if String.is_empty own then outer else own
 
 /// The primitives one element contributes, in draw order.
 #[terminating]
@@ -168,8 +201,49 @@ pub def prims_of (e : Element Msg) (r : Rect) : List Drawn :=
         Element.canvas width height draw =>
             let surface : Size := { width := r.width, height := r.height } in
             wrap_drawn r (draw surface),
+        // A slider draws its track and its knob here rather than in a theme: the
+        // track's extent is a LAYOUT fact (the box the solver gave it), and the
+        // knob's position is the value's. A theme's job is colour, which is why
+        // the two fills below are neutral greys a `styled` tag can recolour.
+        Element.slider id value lo hi on_change =>
+            slider_prims r value lo hi,
         _ => List.empty,
     }
+
+/// A slider's track and knob, in `r`'s coordinates.
+///
+/// The value-to-position map is `(value - lo) / (hi - lo)`, clamped: a model that
+/// holds a value outside its own range draws its knob at the end rather than off
+/// the track, which is what makes a bad model value visible instead of invisible.
+def slider_prims (r : Rect) (value : F64) (lo : F64) (hi : F64) : List Drawn :=
+    let track_h : F64 := 4.0 in
+    let knob : F64 := r.height * 0.6 in
+    let t : F64 := slider_fraction value lo hi in
+    let usable : F64 := r.width - knob in
+    let cx : F64 := r.x + usable * t in
+    let cy : F64 := r.y + (r.height - knob) / 2.0 in
+    let track : Rect := { x := r.x, y := r.y + track_h, width := r.width, height := track_h } in
+    let k : Rect := { x := cx, y := cy, width := knob, height := knob } in
+    let bar : Drawn := drawn track (Primitive.fill_rect track (track.height / 2.0) track_grey) in
+    let grip : Drawn := drawn k (Primitive.fill_rect k (knob / 2.0) knob_grey) in
+    List.cons bar (List.cons grip List.empty)
+
+/// Where a slider's knob sits along its track, in `[0, 1]`.
+pub def slider_fraction (value : F64) (lo : F64) (hi : F64) : F64 :=
+    let span : F64 := hi - lo in
+    if F64.beq span 0.0
+    then 0.0
+    else
+        let raw : F64 := (value - lo) / span in
+        if F64.gt raw 1.0 then 1.0 else if F64.gt 0.0 raw then 0.0 else raw
+
+/// The value a knob at fraction `t` along a track reports.
+pub def slider_value (t : F64) (lo : F64) (hi : F64) : F64 :=
+    let clamped : F64 := if F64.gt t 1.0 then 1.0 else if F64.gt 0.0 t then 0.0 else t in
+    lo + (hi - lo) * clamped
+
+def track_grey : Color := Color.rgb 200i64 200i64 208i64
+def knob_grey : Color := Color.rgb 70i64 74i64 86i64
 
 /// A checkbox's label. Projected through its own def so the match arm above
 /// binds fewer than four positional fields: a 4+ pattern on a named-field type
@@ -204,18 +278,31 @@ def baseline_offset (px : F64) : F64 :=
 def drawn (r : Rect) (p : Primitive) : Drawn := { bounds := r, prim := p }
 
 /// One `Drawn` carrying its element's key.
-def drawn_keyed (r : Rect) (p : Primitive) (k : String) : Drawn :=
-    let d : Drawn := { bounds := r, prim := p, key := k } in d
+def drawn_keyed (r : Rect) (p : Primitive) (k : String) (s : String) : Drawn :=
+    let d : Drawn := { bounds := r, prim := p, key := k, style := s } in d
+
+/// One `Drawn` carrying a key and a style tag.
+def drawn_styled (r : Rect) (p : Primitive) (k : String) (s : String) : Drawn :=
+    let d : Drawn := { bounds := r, prim := p, key := k, style := s } in d
 
 /// `ds` with every entry stamped by `e`'s key. This is how an element's identity
-/// reaches its primitives: `zip_drawn` knows the element, `prims_of` knows only
-/// the primitive.
+/// reaches its primitives: the walk knows the element, `prims_of` knows only the
+/// primitive.
 #[terminating]
-def with_key (k : String) (ds : List Drawn) : List Drawn :=
+def with_key_tag (k : String) (ds : List Drawn) : List Drawn :=
     match ds {
         List.empty => List.empty,
         List.cons d rest =>
-            List.cons (drawn_keyed d.bounds d.prim k) (with_key k rest),
+            List.cons (drawn_keyed d.bounds d.prim k d.style) (with_key_tag k rest),
+    }
+
+/// `ds` with every entry's style tag set to `s`.
+#[terminating]
+def with_style_tag (s : String) (ds : List Drawn) : List Drawn :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (drawn_styled d.bounds d.prim d.key s) (with_style_tag s rest),
     }
 
 def singleton (d : Drawn) : List Drawn := List.cons d List.empty

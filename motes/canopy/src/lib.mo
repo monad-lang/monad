@@ -71,7 +71,7 @@ pub use lib::widget {
     WidgetState.with_caret, WidgetState.hovered, WidgetState.pressed, WidgetState.focused,
     WidgetState.scroll, WidgetState.caret, WidgetState.anchor, WidgetState.max_scroll,
     WidgetStates, WidgetStates.empty, WidgetStates.find, WidgetStates.get,
-    WidgetStates.set, WidgetStates.items, WidgetStates.count, WidgetStates.statuses,
+    WidgetStates.set, WidgetStates.has, WidgetStates.items, WidgetStates.count, WidgetStates.statuses,
     Status, Status.id, Status.hovered, Status.pressed, Status.focused,
     ids_of, clamp_offset, point_of, rect_or_zero,
 }
@@ -85,6 +85,17 @@ pub use lib::input {
     move, extend, to_start, to_end, select_all,
 }
 
+// Interaction: hover, press, drag, wheel and keys -> widget state + messages.
+pub use lib::event {
+    Routed, Routed.messages, Routed.widgets, Routed.redraw, Routed.handled,
+    Routed.focus_to,
+    quiet, changed, say, repaint, repaint_consumed, changed_by, focus_on, consumed_quietly,
+    dispatch, pointer_after, reacts, focusable,
+    topmost, rect_at, element_at, hover_at,
+    press_at, release_all, pressed_index,
+    knob_size, slider_at, slider_value,
+}
+
 // Portable key names, and what each means to a text field.
 pub use lib::keys {
     key_backspace, key_delete, key_enter, key_escape, key_tab,
@@ -95,7 +106,8 @@ pub use lib::keys {
 pub use lib::headless {
     Frame, layout_frame, Frame.prims, Frame.prim_count, Frame.rect_of, Frame.element_at,
     Frame.click, Frame.route, Frame.tab, Frame.focusables, Frame.aligned,
-    Runtime, Runtime.empty, Runtime.damage_since, Runtime.advance,
-    widget_state, set_widget,
+    Runtime, Runtime.empty, Runtime.damage_since, Runtime.advance, Runtime.widgets,
+    Runtime.with_widgets,
+    widget_state_of, set_widget,
     Step, step,
 }

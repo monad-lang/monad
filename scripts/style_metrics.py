@@ -432,10 +432,10 @@ def main() -> int:
               f"({metrics.get('wide_positional_pattern_multi_ctor_ok', 0)} on multi-ctor "
               f"sums = correct, {metrics.get('wide_positional_pattern_unresolved', 0)} "
               f"unresolved)", file=sys.stderr)
-        print(f"  indent: {metrics['tab_indent_lines']} tab lines in "
-              f"{metrics['files_with_tab_indent']} files "
-              f"({metrics['files_mixing_tabs_and_spaces']} mixing tabs+spaces), "
-              f"{metrics['odd_indent_lines']} odd-indent", file=sys.stderr)
+        print(f"  indent: {metrics.get('tab_indent_lines', 0)} tab lines in "
+              f"{metrics.get('files_with_tab_indent', 0)} files "
+              f"({metrics.get('files_mixing_tabs_and_spaces', 0)} mixing tabs+spaces), "
+              f"{metrics.get('odd_indent_lines', 0)} odd-indent", file=sys.stderr)
         print(f"  std duplicates still defined: {metrics.get('std_duplicate_defs', 0)}",
               file=sys.stderr)
         print(f"  #[partial]: {metrics['partial_attrs']} total, "

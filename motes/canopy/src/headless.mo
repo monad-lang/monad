@@ -23,9 +23,9 @@ use lib::lower {layout_of}
 use lib::render {Drawn, damage, display_list, element_at, elements, rect_at, rects}
 use lib::route {
     advance_focus, click_at_list, focusables, key_of, route_pointer_list,
-    WidgetState,
 }
 use lib::types {Element, Event, key_hash}
+use lib::widget {WidgetId, WidgetState, WidgetStates}
 
 // ═══ A frame ═══
 
@@ -96,11 +96,11 @@ pub def Frame.aligned (f : Frame Msg) : Bool :=
 /// owned the model would have to know its type -- so `Runtime` carries only
 /// what the framework itself must not forget, and a caller threads the model.
 pub type Runtime (Msg : Type) {
-    runtime (focused : I64) (previous : List Drawn) (widgets : List (Pair I64 WidgetState)),
+    runtime (focused : I64) (previous : List Drawn) (widgets : WidgetStates),
 }
 
 pub def Runtime.empty (u : Unit) : Runtime Msg :=
-    Runtime.runtime (-1i64) List.empty List.empty
+    Runtime.runtime (-1i64) List.empty WidgetStates.empty
 
 /// The focused index.
 pub def Runtime.focused (rt : Runtime Msg) : I64 :=
@@ -110,9 +110,13 @@ pub def Runtime.focused (rt : Runtime Msg) : I64 :=
 pub def Runtime.previous (rt : Runtime Msg) : List Drawn :=
     match rt { Runtime.runtime _ p _ => p }
 
-/// The widget state slots.
-pub def Runtime.widgets (rt : Runtime Msg) : List (Pair I64 WidgetState) :=
+/// The widget state table.
+pub def Runtime.widgets (rt : Runtime Msg) : WidgetStates :=
     match rt { Runtime.runtime _ _ w => w }
+
+/// `rt` with a new widget-state table.
+pub def Runtime.with_widgets (rt : Runtime Msg) (ws : WidgetStates) : Runtime Msg :=
+    Runtime.runtime (Runtime.focused rt) (Runtime.previous rt) ws
 
 /// The damage between the runtime's last frame and `next`.
 pub def Runtime.damage_since (rt : Runtime Msg) (next : List Drawn) : List Rect :=
@@ -126,50 +130,18 @@ pub def Runtime.advance (rt : Runtime Msg) (next : List Drawn) : Runtime Msg :=
 pub def Runtime.with_focus (rt : Runtime Msg) (i : I64) : Runtime Msg :=
     Runtime.runtime i (Runtime.previous rt) (Runtime.widgets rt)
 
-/// Whether this slot's key is `key`.
-def slot_is (key : I64) (p : Pair I64 WidgetState) : Bool :=
-    match p { Pair.pair k v => I64.beq k key }
+/// The widget-state table, filed under `WidgetId` -- `widget.mo`'s shape, which is
+/// the one the runtime and the theme both read.
+///
+/// Phase 2 kept a `List (Pair I64 WidgetState)` here keyed by `String.hash`. That
+/// is gone: a hash cannot tell two anonymous widgets apart (`Element.key` is `""`
+/// for both), and `widget.mo`'s exact `(path, key)` identity can.
+pub def widget_state_of (ws : WidgetStates) (id : WidgetId) : WidgetState :=
+    WidgetStates.get ws id
 
-/// The value in a slot.
-def slot_value (p : Pair I64 WidgetState) : WidgetState :=
-    match p { Pair.pair k v => v }
-
-/// The widget slot for `key`, created on first use.
-#[terminating]
-pub def widget_state (ws : List (Pair I64 WidgetState)) (key : I64) : WidgetState :=
-    match find_slot key ws {
-        Option.some v => v,
-        Option.none => WidgetState.initial,
-    }
-
-#[terminating]
-def find_slot (key : I64) (ws : List (Pair I64 WidgetState)) : Option WidgetState :=
-    match ws {
-        List.empty => Option.none,
-        List.cons p rest =>
-            if slot_is key p
-            then Option.some (slot_value p)
-            else find_slot key rest,
-    }
-
-/// Insert or replace a widget slot. Rebuilds the list rather than mutating it,
-/// so the result is a new value a caller can hold or discard.
-#[terminating]
-pub def set_widget (ws : List (Pair I64 WidgetState)) (key : I64) (v : WidgetState)
-    : List (Pair I64 WidgetState) :=
-    List.cons (Pair.pair key v) (drop_slot key ws)
-
-/// `ws` without the slot for `key`.
-#[terminating]
-def drop_slot (key : I64) (ws : List (Pair I64 WidgetState))
-    : List (Pair I64 WidgetState) :=
-    match ws {
-        List.empty => List.empty,
-        List.cons p rest =>
-            if slot_is key p
-            then drop_slot key rest
-            else List.cons p (drop_slot key rest),
-    }
+/// `ws` with `id`'s slot replaced.
+pub def set_widget (ws : WidgetStates) (id : WidgetId) (v : WidgetState) : WidgetStates :=
+    WidgetStates.set ws id v
 
 // ═══ One step ═══
 

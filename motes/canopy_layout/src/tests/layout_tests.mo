@@ -330,3 +330,32 @@ def test_rect_contains : Bool :=
 def test_rect_center : Bool :=
     let c : Point := Rect.center { x := 0.0, y := 0.0, width := 100.0, height := 50.0 } in
     F64.beq c.x 50.0 && F64.beq c.y 25.0
+
+// ═══ A `sized` box's own extent ═══
+
+#[test]
+def test_a_fixed_sized_box_gives_its_child_its_own_extent : Bool :=
+    // THE regression. `container (fixed 200) (fixed 20) child` measured 200 wide
+    // and then arranged the child at the PARENT's width, so a slider inside one
+    // reported a track as wide as the window and mapped every pointer position to
+    // the wrong value. The measure pass was right; the arrange pass was the bug.
+    let spec : LayoutSpec := LayoutSpec.sized Edges.zero (Length.fixed 200.0)
+        (Length.fixed 20.0) (LayoutSpec.box Length.fill (Length.fixed 20.0) Size.zero) in
+    let root : LayoutNode := layout spec { x := 0.0, y := 0.0, width := 400.0, height := 400.0 } in
+    match root.children {
+        List.empty => false,
+        List.cons child rest =>
+            F64.beq child.bounds.width 200.0 && F64.beq child.bounds.height 20.0,
+    }
+
+#[test]
+def test_a_sized_box_with_shrink_axes_leaves_the_padded_extent : Bool :=
+    // `shrink`/`fill` are the parent's decision, so arrange leaves them alone.
+    let spec : LayoutSpec := LayoutSpec.sized (Edges.all 8.0) Length.fill Length.fill
+        (LayoutSpec.box Length.fill Length.fill Size.zero) in
+    let root : LayoutNode := layout spec { x := 0.0, y := 0.0, width := 100.0, height := 100.0 } in
+    match root.children {
+        List.empty => false,
+        List.cons child rest =>
+            F64.beq child.bounds.x 8.0 && F64.beq child.bounds.width 84.0,
+    }

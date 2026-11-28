@@ -20,7 +20,7 @@ pub use lib::types {
 pub use lib::solver {
     measure, measure_flex, measure_items,
     layout, layout_flex,
-    spec_length, fixed_or, weight_of, total_weight,
+    spec_length, fixed_or, sized_area, weight_of, total_weight,
     shrink_extent, flex_share, allocate_with, leftover_for_flex,
     justify_lead, justify_step, cross_offset_of, cross_extent_of,
     lines_of, widest_line_main, lines_cross, flex_line_cross,

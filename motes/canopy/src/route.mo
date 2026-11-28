@@ -18,6 +18,7 @@
 /// without a window.
 use canopy_layout {Point, Rect}
 use lib::types {Element, Event, MouseButton}
+use lib::widget {WidgetId}
 use lib::render {elements}
 
 // ═══ Hit testing ═══
@@ -240,31 +241,12 @@ def last_of (xs : List I64) (best : I64) : I64 :=
         List.cons x rest => last_of rest x,
     }
 
-// ═══ Widget state ═══
+// ═══ Widget identity ═══
 //
-// The runtime keeps a little state per widget that the MODEL does not own:
-// a text input's caret, a scrollable's offset. Keying it by path index would
-// lose it whenever a sibling is inserted, so the plan asks for a path HASH --
-// and `Element` already carries an explicit `id`/`key` for exactly the cases
-// that matter.
-//
-// The hash is FNV-1a over the id/key, the same scheme `oak::typed` uses for its
-// handler ids (a 64-bit offset basis and a 1000003 prime). Two elements that
-// both omit an id collide by design: they get the same slot, which is the
-// documented consequence of an anonymous widget.
-
-/// What the runtime remembers about one widget.
-pub struct WidgetState {
-    /// Set when this widget has keyboard focus in its own right (a text
-    /// input).
-    focused : Bool,
-    /// A scrollable's offset along its axis, in pixels.
-    scroll : F64,
-    /// A text input's caret, as a byte offset into the value.
-    caret : I64,
-}
-
-pub def WidgetState.initial : WidgetState := { focused := false, scroll := 0.0, caret := 0i64 }
+// The state itself lives in `widget.mo` (`WidgetState`, `WidgetId`,
+// `WidgetStates`), because it needs a struct and an identity, and `route.mo` is
+// about routing rather than about storage. What stays here is the KEY rule, since
+// it is a property of `Element` and every router reads it.
 
 /// The stable key of an element: its explicit `id`/`key` when it has one,
 /// otherwise `""` (which every anonymous widget shares).
@@ -273,3 +255,8 @@ pub def WidgetState.initial : WidgetState := { focused := false, scroll := 0.0, 
 /// needs it too and this module is its importer. `key_of` here is the spelling
 /// every caller already uses.
 pub def key_of (e : Element Msg) : String := Element.key e
+
+/// The identity the element at `path` is filed under -- `widget.mo`'s
+/// `WidgetId`, re-exported through a name a router reads well.
+pub def id_of_element (path : I64) (e : Element Msg) : WidgetId :=
+    WidgetId.of_element path e

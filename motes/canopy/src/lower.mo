@@ -76,7 +76,22 @@ pub def tree_spec (m : TextMetrics) (e : Element Msg) : LayoutSpec :=
         Element.canvas width height draw => LayoutSpec.box width height zero_size,
         Element.keyed key child =>
             LayoutSpec.sized Edges.zero Length.shrink Length.shrink (tree_spec m child),
+        // A slider states its own extent: a track has a natural length, and a
+        // `shrink` box would collapse it to nothing because it has no intrinsic
+        // size to report. `box` is the LEAF form, so it stays one spec node.
+        Element.slider id value lo hi on_change =>
+            LayoutSpec.box (Length.fill) (Length.fixed slider_height) zero_size,
+        // A tag wraps without changing the layout, exactly as `keyed` does: one
+        // wrapping `sized` node with the child inside, so the pre-order shape --
+        // and every index the router uses -- is unchanged.
+        Element.styled kind child =>
+            LayoutSpec.sized Edges.zero Length.shrink Length.shrink (tree_spec m child),
     }
+
+/// The track height a slider gives itself, in logical units. A number rather than
+/// a `Theme` token because the layout pass runs before a theme exists; a themed
+/// slider passes its own height through `Element.styled` + `container` instead.
+pub def slider_height : F64 := 24.0
 
 #[terminating]
 def specs (m : TextMetrics) (children : List (Element Msg)) : List LayoutSpec :=

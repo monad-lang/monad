@@ -144,6 +144,22 @@ pub type Element (Msg : Type) {
     /// A child whose runtime state follows the KEY rather than the position, so
     /// reordering a list does not reset a text field.
     keyed (key : String) (child : Element Msg),
+    /// A continuous value picked by dragging along an axis. A separate constructor
+    /// rather than a `canvas` because the pointer position has to become a value:
+    /// the runtime needs to know the track's length and the value's range, and a
+    /// `canvas` reports nothing.
+    slider (id : String) (value : F64) (min : F64) (max : F64) (on_change : F64 -> Msg),
+    /// A child tagged with what it IS, for a theme to paint. The tag is opaque to
+    /// `canopy` -- `"button"`, `"card"`, `"toggler"` are `canopy_widgets`''
+    /// vocabulary, not the core's -- and it is carried onto every display-list
+    /// entry the child produces so a theme can match an entry it wants to
+    /// decorate without index arithmetic.
+    ///
+    /// This is the alternative to naming widgets by their position in the
+    /// pre-order walk (`canopy_theme`'s original `Specs`), which broke the moment
+    /// a sibling was inserted. A *tag* is stable under reordering for the same
+    /// reason a key is.
+    styled (kind : String) (child : Element Msg),
 }
 
 /// Rewrite every message-producing position, so a component can be embedded in
@@ -172,6 +188,9 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.scrollable id child => Element.scrollable id (Element.map f child),
         Element.canvas width height draw => Element.canvas width height draw,
         Element.keyed key child => Element.keyed key (Element.map f child),
+        Element.slider id value lo hi on_change =>
+            Element.slider id value lo hi (fn (v : F64) => f (on_change v)),
+        Element.styled kind child => Element.styled kind (Element.map f child),
     }
 
 /// The stable key of an element, as an integer a runtime can index widget state
@@ -194,6 +213,16 @@ pub def Element.key (e : Element Msg) : String :=
         Element.text_input id value on_input => id,
         Element.scrollable sid child => sid,
         Element.keyed key child => key,
+        Element.slider id value lo hi on_change => id,
+        _ => "",
+    }
+
+/// The style tag this element carries, or `""` for an untagged one. Only
+/// `Element.styled` sets one; `render.mo` propagates the innermost enclosing tag
+/// onto the display-list entries below it.
+pub def Element.style (e : Element Msg) : String :=
+    match e {
+        Element.styled kind child => kind,
         _ => "",
     }
 
