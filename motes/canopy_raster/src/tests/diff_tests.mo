@@ -44,6 +44,12 @@ def text_at (r : Rect) (s : String) : Drawn :=
     let p : Primitive := Primitive.text_run origin (FontId.of_id 0i64) 16.0 s black in
     let d : Drawn := { bounds := r, prim := p } in d
 
+/// A `Drawn` holding a text run at `r`, carrying `k` as its element's key.
+def keyed_text_at (k : String) (r : Rect) (s : String) : Drawn :=
+    let origin : Point := { x := r.x, y := r.y } in
+    let p : Primitive := Primitive.text_run origin (FontId.of_id 0i64) 16.0 s black in
+    let d : Drawn := { bounds := r, prim := p, key := k } in d
+
 /// A one-entry list.
 def one (d : Drawn) : List Drawn := List.cons d List.empty
 
@@ -80,21 +86,23 @@ def test_an_unchanged_frame_damages_nothing : Bool :=
     I64.beq (count (diff (two a b) (two a b))) 0i64
 
 #[test]
-def test_a_changed_colour_damages_its_own_rect : Bool :=
+def test_a_changed_colour_damages_its_own_rect_once : Bool :=
     // Same bounds, different fill: the entry moved nowhere and still needs
     // repainting. A bounds-only diff would miss this -- which is why `same_entry`
-    // compares the primitive too.
+    // compares the primitive too. ONE rect, not two: both sides of the change
+    // occupy the same region, and uploading it twice is work for nothing. The
+    // dedupe is what makes this one.
     let a : Drawn := fill_at (box 0.0 0.0 10.0 10.0) in
     let b : Drawn := fill_at_c (box 0.0 0.0 10.0 10.0) red in
     let rs : List Rect := diff (one a) (one b) in
-    I64.beq (count rs) 2i64 && eq_rect (head_rect rs) (box 0.0 0.0 10.0 10.0)
+    I64.beq (count rs) 1i64 && eq_rect (head_rect rs) (box 0.0 0.0 10.0 10.0)
 
 #[test]
 def test_a_changed_label_damages_its_rect : Bool :=
     // The case a button's count makes: the rect is fixed, the text is not.
     let a : Drawn := text_at (box 0.0 0.0 40.0 20.0) "1" in
     let b : Drawn := text_at (box 0.0 0.0 40.0 20.0) "2" in
-    I64.beq (count (diff (one a) (one b))) 2i64
+    I64.beq (count (diff (one a) (one b))) 1i64
 
 #[test]
 def test_a_moved_element_damages_both_rects : Bool :=
@@ -146,6 +154,58 @@ def test_a_reordered_frame_damages_nothing : Bool :=
 #[test]
 def test_an_empty_pair_damages_nothing : Bool :=
     I64.beq (count (diff List.empty List.empty)) 0i64
+
+// ─── keys ────────────────────────────────────────────────────────────
+
+#[test]
+def test_a_keyed_entry_that_keeps_its_key_and_drawing_is_unchanged : Bool :=
+    // The identity half: same key, same rect, same text. Nothing to repaint.
+    let a : Drawn := keyed_text_at "q" (box 0.0 0.0 40.0 20.0) "hi" in
+    let b : Drawn := keyed_text_at "q" (box 0.0 0.0 40.0 20.0) "hi" in
+    I64.beq (count (diff (one a) (one b))) 0i64
+
+#[test]
+def test_a_key_change_at_the_same_rect_repaints : Bool :=
+    // Two DIFFERENT widgets that happen to draw the same glyphs in the same
+    // place: not interchangeable, so the rect is repainted. This is the case a
+    // keyless diff cannot see at all -- and it is the reason keys are compared
+    // rather than only geometry.
+    let a : Drawn := keyed_text_at "q" (box 0.0 0.0 40.0 20.0) "hi" in
+    let b : Drawn := keyed_text_at "r" (box 0.0 0.0 40.0 20.0) "hi" in
+    I64.beq (count (diff (one a) (one b))) 1i64
+
+#[test]
+def test_a_keyed_entry_matches_a_renamed_copy_of_itself_elsewhere : Bool :=
+    // Moved: both rects. The key is what makes this "the same widget, moved"
+    // rather than "one vanished and one appeared", which matters for the widget
+    // state a shell carries across frames -- the RECTS are the same answer
+    // either way.
+    let a : Drawn := keyed_text_at "row-3" (box 0.0 0.0 40.0 20.0) "hi" in
+    let b : Drawn := keyed_text_at "row-3" (box 0.0 40.0 40.0 20.0) "hi" in
+    let rs : List Rect := diff (one a) (one b) in
+    I64.beq (count rs) 2i64
+
+#[test]
+def test_an_insertion_of_a_keyed_sibling_spares_the_others : Bool :=
+    // THE case the phase exists for. `b` and `c` are keyed and unchanged; the
+    // inserted `a` is the only damage, even though every index below it shifted.
+    let a : Drawn := keyed_text_at "a" (box 0.0 0.0 40.0 20.0) "one" in
+    let b : Drawn := keyed_text_at "b" (box 0.0 20.0 40.0 20.0) "two" in
+    let c : Drawn := keyed_text_at "c" (box 0.0 40.0 40.0 20.0) "three" in
+    let before : List Drawn := two b c in
+    let after : List Drawn := List.cons a (two b c) in
+    let rs : List Rect := diff before after in
+    I64.beq (count rs) 1i64 && eq_rect (head_rect rs) (box 0.0 0.0 40.0 20.0)
+
+#[test]
+def test_an_anonymous_entry_never_matches_a_keyed_one : Bool :=
+    // A keyed entry and an anonymous one drawing the same thing are not the same
+    // widget: the anonymous one has no identity to offer, and matching it against
+    // a named one would let a name be silently dropped. One rect -- the same
+    // region, deduplicated.
+    let a : Drawn := text_at (box 0.0 0.0 40.0 20.0) "hi" in
+    let b : Drawn := keyed_text_at "q" (box 0.0 0.0 40.0 20.0) "hi" in
+    I64.beq (count (diff (one a) (one b))) 1i64
 
 // ─── merging ─────────────────────────────────────────────────────────
 

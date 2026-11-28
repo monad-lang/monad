@@ -22,10 +22,10 @@ use canopy_layout {TextMetrics}
 use lib::lower {layout_of}
 use lib::render {Drawn, damage, display_list, element_at, elements, rect_at, rects}
 use lib::route {
-    advance_focus, click_at_list, focusables, key_hash, key_of, route_pointer_list,
+    advance_focus, click_at_list, focusables, key_of, route_pointer_list,
     WidgetState,
 }
-use lib::types {Element, Event}
+use lib::types {Element, Event, key_hash}
 
 // ═══ A frame ═══
 

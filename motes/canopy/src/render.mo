@@ -101,11 +101,19 @@ pub def element_at (i : I64) (es : List (Element Msg)) : Option (Element Msg) :=
 
 // ═══ The display list ═══
 
-/// One entry: the primitive, and the rect it came from, so a damage diff can
-/// name the region to repaint rather than the whole surface.
+/// One entry: the primitive, the rect it came from, and the KEY of the element
+/// that produced it.
+///
+/// The rect is what a damage diff names to repaint a region rather than the whole
+/// surface. The key is what lets that diff match an entry across frames when the
+/// tree SHAPE changed: a `keyed` element keeps its identity while a sibling is
+/// inserted above it, so its pixels are not repainted for having moved. A
+/// keyless element answers `""` and is matched by position, which is the
+/// documented fallback (`canopy::types`' `Element.key`).
 pub struct Drawn {
     bounds : Rect,
     prim : Primitive,
+    key : String := "",
 }
 
 /// The rect this entry occupies.
@@ -114,6 +122,13 @@ pub def Drawn.bounds (d : Drawn) : Rect := d.bounds
 /// The primitive to draw. `draw_with` takes `List Primitive`, so a caller that
 /// has a display list maps this over it (`canopy_desktop`'s `prims_of_drawn`).
 pub def Drawn.prim (d : Drawn) : Primitive := d.prim
+
+/// The key of the element this entry came from, or `""` for an anonymous one.
+pub def Drawn.key (d : Drawn) : String := d.key
+
+/// Whether this entry may be matched to another frame by key rather than by
+/// position. Not reachable as `d.is_keyed` (see `same_key`).
+pub def Drawn.is_keyed (d : Drawn) : Bool := Bool.not (String.is_empty d.key)
 
 /// The display list for `e` laid out in `area`. Named `display_list`, not
 /// `frame`: `Frame`'s own constructor is `frame`, and a def with that spelling
@@ -136,7 +151,8 @@ def zip_drawn (es : List (Element Msg)) (rs : List Rect) : List Drawn :=
         List.cons e rest =>
             match rs {
                 List.empty => List.empty,
-                List.cons r rest_r => List.append (prims_of e r) (zip_drawn rest rest_r),
+                List.cons r rest_r =>
+                    List.append (with_key (Element.key e) (prims_of e r)) (zip_drawn rest rest_r),
             },
     }
 
@@ -187,6 +203,21 @@ def baseline_offset (px : F64) : F64 :=
 /// literal inside a `List.cons` argument is the shape both hosts mis-lower).
 def drawn (r : Rect) (p : Primitive) : Drawn := { bounds := r, prim := p }
 
+/// One `Drawn` carrying its element's key.
+def drawn_keyed (r : Rect) (p : Primitive) (k : String) : Drawn :=
+    let d : Drawn := { bounds := r, prim := p, key := k } in d
+
+/// `ds` with every entry stamped by `e`'s key. This is how an element's identity
+/// reaches its primitives: `zip_drawn` knows the element, `prims_of` knows only
+/// the primitive.
+#[terminating]
+def with_key (k : String) (ds : List Drawn) : List Drawn :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (drawn_keyed d.bounds d.prim k) (with_key k rest),
+    }
+
 def singleton (d : Drawn) : List Drawn := List.cons d List.empty
 
 /// A `translate`d text run is emitted in `r`'s own coordinates, so a display
@@ -221,41 +252,121 @@ def wrap_drawn (r : Rect) (ps : List Primitive) : List Drawn :=
 
 // ═══ Damage ═══
 //
-// A renderer that can diff two display lists repaints only what moved. The diff
-// is positional: entry `i` of the new list against entry `i` of the old, so a
-// shifted tree reports every entry after the shift -- correct, if not minimal.
-// A tree-shape change (a row gaining a child) shifts everything after it, which
-// is why the plan puts keyed reconciliation in Phase 3 and not here.
+// A renderer that can diff two display lists repaints only what moved. Two
+// questions have to be answered by the same walk, and this module's first
+// answer (a positional diff) got the second one wrong:
+//
+//   1. **Did this entry change?** A rect and a primitive are the whole of a
+//      drawing, so "the same bounds and the same primitive" is "nothing to do".
+//   2. **Did this entry MOVE?** A positional answer -- entry `i` against entry
+//      `i` -- reports every entry after an insertion as changed, even though
+//      nothing about them differs. That is a full-frame upload for a list that
+//      gained one row, which is the cost this whole mechanism exists to avoid.
+//
+// So matching is by identity rather than by index: an entry is unchanged when
+// its counterpart is ANYWHERE in the other list. `Drawn` carries the element's
+// KEY for exactly this (`canopy::types`' `Element.key`), so a `keyed` or
+// `text_input`/`scrollable` entry is identified by what it IS, not by where it
+// sits; an anonymous entry falls back to its geometry, which is all it has.
+//
+// A key cannot *save* a repaint for an entry that moved: the old rect has to be
+// erased and the new one drawn, whatever the entry is called. What it buys is
+// an exact answer when an entry is present-but-different versus absent, so an
+// identity swap (one widget replaced by another at the same rect) repaints and
+// a reorder does not.
 
 /// The rects that need repainting to turn `before` into `after`: every entry
-/// that differs, plus every entry the new list dropped.
+/// the new list has that the old one did not, and every entry the old one had
+/// that the new one does not.
+///
+/// Rect-deduplicated, so a changed primitive that stayed in place -- the count
+/// in a label, the commonest repaint there is -- reports its rect ONCE rather
+/// than once per side.
 #[terminating]
 pub def damage (before : List Drawn) (after : List Drawn) : List Rect :=
-    damage_go before after
+    dedupe (List.append (missing_from after before) (missing_from before after))
 
+/// Every entry of `xs` with no counterpart in `ys`, as the rect it occupies.
 #[terminating]
-def damage_go (before : List Drawn) (after : List Drawn) : List Rect :=
-    match after {
-        List.empty =>
-            // Whatever is left in `before` is gone; erase all of it.
-            match before {
-                List.empty => List.empty,
-                List.cons b rest => List.cons b.bounds (damage_go rest List.empty),
-            },
-        List.cons a rest_a =>
-            match before {
-                // Everything in `after` is new.
-                List.empty => List.cons a.bounds (damage_go List.empty rest_a),
-                List.cons b rest_b =>
-                    if same_drawn a b
-                    then damage_go rest_b rest_a
-                    else List.cons a.bounds (damage_go rest_b rest_a),
-            },
+def missing_from (xs : List Drawn) (ys : List Drawn) : List Rect :=
+    missing_sh (Shared.of ys) xs
+
+/// `missing_from` with the other list as a handle, since every entry scans it.
+#[terminating]
+def missing_sh (ys : Shared (List Drawn)) (xs : List Drawn) : List Rect :=
+    match xs {
+        List.empty => List.empty,
+        List.cons x rest =>
+            if present_in (Shared.get ys) x
+            then missing_sh ys rest
+            else List.cons x.bounds (missing_sh ys rest),
     }
 
+/// Whether `d` has a counterpart in `ds`.
 #[terminating]
-def same_drawn (a : Drawn) (b : Drawn) : Bool :=
-    rect_same a.bounds b.bounds && same_primitive a.prim b.prim
+pub def present_in (ds : List Drawn) (d : Drawn) : Bool :=
+    present_sh ds (Shared.of d)
+
+#[terminating]
+def present_sh (ds : List Drawn) (h : Shared Drawn) : Bool :=
+    match ds {
+        List.empty => false,
+        List.cons y rest => if same_drawn (Shared.get h) y then true else present_sh rest h,
+    }
+
+/// Whether two display-list entries are the same drawing in the same place, with
+/// the same identity.
+///
+/// Two KEYED entries must agree on the key: "the widget called `q`" and "the
+/// widget called `r`" are different widgets even when they happen to draw the
+/// same glyphs at the same place. An anonymous entry has no identity to compare,
+/// so geometry decides -- which is the documented fallback, not a special case.
+#[terminating]
+pub def same_drawn (a : Drawn) (b : Drawn) : Bool :=
+    same_key a b && rect_same a.bounds b.bounds && same_primitive a.prim b.prim
+
+/// Whether two entries' keys agree, treating two anonymous entries as agreeing
+/// (they have no identity to disagree about).
+///
+/// Spelled through the accessors rather than `a.is_keyed`: `x.f` on a struct is
+/// FIELD access in Monad, always, so a def called `Drawn.is_keyed` cannot be
+/// reached as `d.is_keyed` -- the checker reports "field pattern names a field
+/// the constructor doesn't have". Every `.f` in this module is a real field.
+def same_key (a : Drawn) (b : Drawn) : Bool :=
+    let ka : String := a.key in
+    let kb : String := b.key in
+    same_key_str ka kb
+
+/// The key rule itself, from the two strings.
+def same_key_str (ka : String) (kb : String) : Bool :=
+    if String.is_empty ka
+    then String.is_empty kb
+    else if String.is_empty kb then false else String.beq ka kb
+
+/// `rs` without exact duplicates, first occurrence kept.
+///
+/// The two lists being merged name the SAME rect when an entry changed in place
+/// -- its old drawing and its new one occupy one region -- so keeping both would
+/// make a caller upload the same pixels twice.
+pub def dedupe (rs : List Rect) : List Rect :=
+    List.reverse (dedupe_go rs List.empty)
+
+/// `xs`, keeping one of each rect, into `acc` (a reverse accumulator).
+#[terminating]
+def dedupe_go (xs : List Rect) (acc : List Rect) : List Rect :=
+    match xs {
+        List.empty => acc,
+        List.cons x rest =>
+            if rect_in acc x then dedupe_go rest acc else dedupe_go rest (List.cons x acc),
+    }
+
+/// Whether `rs` contains a rect equal to `r`.
+#[terminating]
+def rect_in (rs : List Rect) (r : Rect) : Bool :=
+    match rs {
+        List.empty => false,
+        List.cons y rest => if rect_same r y then true else rect_in rest r,
+    }
 
 def rect_same (a : Rect) (b : Rect) : Bool :=
     F64.beq a.x b.x && F64.beq a.y b.y && F64.beq a.width b.width && F64.beq a.height b.height

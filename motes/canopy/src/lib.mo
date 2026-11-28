@@ -39,7 +39,8 @@ pub use lib::types {
     MouseButton,
     Modifiers, Modifiers.none, Modifiers.primary,
     Event, Event.pointer,
-    Element, Element.map,
+    Element, Element.map, Element.key, Element.is_keyed,
+    key_hash,
     Subscription, Subscription.map,
 }
 
@@ -49,15 +50,16 @@ pub use lib::types {
 pub use lib::lower {tree_spec, flex_style, layout_of}
 
 pub use lib::render {
-    Drawn, Drawn.bounds, Drawn.prim, display_list, elements, rects, rect_at, element_at, prims_of,
-    damage, same_primitive,
+    Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.is_keyed,
+    display_list, elements, rects, rect_at, element_at, prims_of,
+    damage, same_drawn, same_primitive, present_in,
 }
 
 pub use lib::route {
     hits, lt, not_lt, hit_index, interactive, clickable_from,
     route_pointer, click_at, press_message,
     focusables, next_in, advance_focus,
-    WidgetState, WidgetState.initial, key_of, key_hash,
+    WidgetState, WidgetState.initial, key_of,
 }
 
 pub use lib::headless {

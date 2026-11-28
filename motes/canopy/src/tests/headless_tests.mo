@@ -15,7 +15,8 @@ use lib::headless {
     Frame.aligned, Frame.focusables, Runtime.empty, Runtime.advance, Runtime.damage_since,
     Step.message, Step.frame, Step.focused, step,
 }
-use lib::route {hits, key_hash, key_of}
+use lib::route {hits, key_of}
+use lib::types {key_hash}
 
 // ═══ Shared bits ═══
 

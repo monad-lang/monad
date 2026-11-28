@@ -266,22 +266,10 @@ pub struct WidgetState {
 
 pub def WidgetState.initial : WidgetState := { focused := false, scroll := 0.0, caret := 0i64 }
 
-/// The stable key of an element, as an integer the runtime can index widget
-/// state by.
-///
-/// `String.hash` is the standard library's own hash, so this agrees with every
-/// other user of it; the plan's FNV-1a sketch was a stand-in written before
-/// that existed. Two anonymous widgets both hash to the same slot -- the
-/// documented consequence of an unnamed widget, and why `Element` carries an
-/// explicit `id`/`key` for the cases that matter.
-pub def key_hash (s : String) : I64 := U64.to_i64 (String.hash s)
-
 /// The stable key of an element: its explicit `id`/`key` when it has one,
 /// otherwise `""` (which every anonymous widget shares).
-pub def key_of (e : Element Msg) : String :=
-    match e {
-        Element.text_input id value on_input => id,
-        Element.scrollable id child => id,
-        Element.keyed key child => key,
-        _ => "",
-    }
+///
+/// The rule itself lives in `types.mo`, next to `Element`, because `render.mo`
+/// needs it too and this module is its importer. `key_of` here is the spelling
+/// every caller already uses.
+pub def key_of (e : Element Msg) : String := Element.key e

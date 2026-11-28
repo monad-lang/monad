@@ -18,106 +18,54 @@
 /// uploads everything. The classic fix is to give each entry a stable KEY and
 /// match old to new by key rather than by position.
 ///
-/// `canopy::Element` has no key yet, and adding one is a change to the element
-/// vocabulary that Phase 6's `keyed` wrapper should make deliberately. So this
-/// module reconciles on what a display list DOES carry: the pair
-/// `(bounds, primitive)`. Two entries match when their rects coincide and their
-/// primitives are the same drawing, which is exactly "this element did not move
-/// and did not change" -- and it is stable under insertion in the sense that
-/// matters, because an inserted entry changes the rects of the entries BELOW it
-/// only if it actually moved them.
+/// Phase 6 gave `canopy::Element` a real key (`Element.key`, carried onto every
+/// `Drawn`), so the rule now matches old to new by identity AND geometry:
 ///
-/// ## The three answers
+///   * two KEYED entries match when their keys, rects and primitives agree;
+///   * two anonymous entries match when their rects and primitives agree;
+///   * "present in both, unchanged" contributes nothing -- which is the win.
+///
+/// The reconciliation itself lives in `canopy::render` (`damage`/`same_drawn`),
+/// because `Drawn` and `Element` live there and `canopy` must not depend on a
+/// rasterizer. This module keeps the part that is the rasterizer's own: merging
+/// the rects into fewer uploads, and comparing primitives so `damage_rects` can
+/// tell "the same drawing" from "a different one".
+///
+/// ## The two answers
 ///
 /// `diff` returns the rects to repaint, which is the union of:
 ///
 ///   * every entry in the new list that is not in the old one (appeared or moved);
 ///   * every entry in the old list that is not in the new one (disappeared, so its
 ///     old rect needs repainting to erase it).
-///
-/// An entry present in both, unchanged, contributes nothing -- which is the win.
-use canopy {Drawn, Drawn.bounds, Drawn.prim, FontId, PathCmd, Primitive}
+use canopy {
+    Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.is_keyed, FontId, PathCmd, Primitive,
+    damage, same_drawn,
+}
 use canopy_layout {Point, Rect}
 use canopy_paint {Color}
 
 /// The rects where `old` and `new` differ.
 ///
 /// Order is "old-only rects, then new-only rects", so a caller that stops early
-/// still repaints the erasures -- the visually wrong direction to omit.
-pub def diff (old : List Drawn) (new : List Drawn) : List Rect :=
-    diff_shared (Shared.of old) (Shared.of new)
-
-/// `diff`'s body, taking both lists as `Shared` handles so each can be walked from
-/// both directions (`appeared` scans the old list per new entry; `vanished` the
-/// reverse).
-def diff_shared (old : Shared (List Drawn)) (new : Shared (List Drawn)) : List Rect :=
-    List.append (appeared (Shared.get new) (Shared.get old))
-        (vanished (Shared.get old) (Shared.get new))
-
-/// The rects in `new` with no matching entry in `old`.
-#[terminating]
-def appeared (new : List Drawn) (old : List Drawn) : List Rect :=
-    appeared_sh (Shared.of old) new
-
-/// `appeared` with the old list as a handle, so `in_list` can scan it per entry.
-#[terminating]
-def appeared_sh (old : Shared (List Drawn)) (new : List Drawn) : List Rect :=
-    match new {
-        List.empty => List.empty,
-        List.cons d rest =>
-            if in_list (Shared.get old) d
-            then appeared_sh old rest
-            else List.cons (Drawn.bounds d) (appeared_sh old rest),
-    }
-
-/// The rects in `old` with no matching entry in `new`.
-#[terminating]
-def vanished (old : List Drawn) (new : List Drawn) : List Rect :=
-    vanished_sh (Shared.of new) old
-
-/// `vanished` with the new list as a handle.
-#[terminating]
-def vanished_sh (new : Shared (List Drawn)) (old : List Drawn) : List Rect :=
-    match old {
-        List.empty => List.empty,
-        List.cons d rest =>
-            if in_list (Shared.get new) d
-            then vanished_sh new rest
-            else List.cons (Drawn.bounds d) (vanished_sh new rest),
-    }
-
-/// Whether `d` has a match in `ds`.
+/// still repaints the erasures -- the visually wrong direction to omit. The
+/// rects are deduplicated, so an entry that changed in place appears once.
 ///
-/// A linear scan, so the whole diff is quadratic in the entry count. That is the
-/// right trade at the sizes this has been measured at (a windowed app's display
-/// list is tens to low hundreds of entries, and the scan is two integer compares
-/// per pair against a 480x320 upload); a hash or a sorted merge is the change to
-/// make when something measures it. Stated rather than silently assumed.
-#[terminating]
-def in_list (ds : List Drawn) (d : Drawn) : Bool :=
-    in_list_sh ds (Shared.of d)
-
-/// `in_list` with `d` as a handle, so `same_entry` can be called repeatedly.
-#[terminating]
-def in_list_sh (ds : List Drawn) (h : Shared Drawn) : Bool :=
-    match ds {
-        List.empty => false,
-        List.cons other rest =>
-            if same_entry other (Shared.get h) then true else in_list_sh rest h,
-    }
+/// This is `canopy::render`'s `damage`, re-exported rather than reimplemented.
+/// Phase 2 wrote a keyless copy here because `canopy::Element` had no key to
+/// reconcile on; Phase 6 gave `Drawn` one (`Element.key`), and a second
+/// implementation of the same rule is a second place for it to drift. A shell
+/// that has a display list should call this; the module's remaining job is the
+/// merging and the primitive comparison that the rasterizer's own damage list
+/// needs.
+pub def diff (old : List Drawn) (new : List Drawn) : List Rect := damage old new
 
 /// Whether two display-list entries are the same drawing in the same place.
 ///
-/// Bounds AND primitive: a button whose label changed has the same rect and a
-/// different text run, so comparing bounds alone would miss it -- which is the
-/// bug this function exists to not have.
-def same_entry (a : Drawn) (b : Drawn) : Bool :=
-    same_entry_sh (Shared.of a) (Shared.of b)
-
-/// `same_entry` with both entries as handles, so each field is read once.
-def same_entry_sh (a : Shared Drawn) (b : Shared Drawn) : Bool :=
-    same_rect (Drawn.bounds (Shared.get a)) (Drawn.bounds (Shared.get b))
-        && same_prim (Drawn.prim (Shared.get a)) (Drawn.prim (Shared.get b))
+/// Delegates to `canopy::render`'s `same_drawn`, which also compares the KEY --
+/// "the widget called `q`" and "the widget called `r`" are different widgets even
+/// when they draw the same glyphs at the same place.
+pub def same_entry (a : Drawn) (b : Drawn) : Bool := same_drawn a b
 
 /// Whether two rects are the same, edge for edge.
 ///

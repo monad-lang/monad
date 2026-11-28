@@ -174,6 +174,41 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.keyed key child => Element.keyed key (Element.map f child),
     }
 
+/// The stable key of an element, as an integer a runtime can index widget state
+/// by: its explicit `id`/`key` when it has one, `""` otherwise.
+///
+/// This lives here rather than in `route.mo` because `render.mo` needs it too:
+/// a display-list entry carries its element's key so the damage diff can
+/// recognise an entry that MOVED rather than redrawing everything below it, and
+/// `render.mo` cannot import from `route.mo` (which imports `elements` from
+/// `render.mo`).
+///
+/// `""` is not a "no key" sentinel so much as the one key every anonymous widget
+/// shares: a `container`, a `button`, a `canvas` and a bare `text` are unnamed,
+/// so the runtime falls back to matching them by position. Two anonymous
+/// widgets therefore get the same widget-state slot, which is the documented
+/// consequence of an unnamed widget and exactly why `Element` carries an
+/// explicit `id`/`key` for the cases that matter.
+pub def Element.key (e : Element Msg) : String :=
+    match e {
+        Element.text_input id value on_input => id,
+        Element.scrollable sid child => sid,
+        Element.keyed key child => key,
+        _ => "",
+    }
+
+/// Whether this element's display-list entry is matched by KEY rather than by
+/// position. Every element with a non-empty key is; everything anonymous is not.
+pub def Element.is_keyed (e : Element Msg) : Bool :=
+    Bool.not (String.is_empty (Element.key e))
+
+/// An element key as an integer the runtime can index widget state by.
+///
+/// `String.hash` is the standard library's own hash, so this agrees with every
+/// other user of it; the plan's FNV-1a sketch was a stand-in written before that
+/// existed.
+pub def key_hash (s : String) : I64 := U64.to_i64 (String.hash s)
+
 // ═══ Subscriptions ═══
 
 /// What the runtime should keep running as a function of the model. Declared,
