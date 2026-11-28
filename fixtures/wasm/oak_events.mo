@@ -4,7 +4,7 @@
 // `wasm/web/smoke/oak_event_smoke.mjs` drives it over a stub DOM: it checks the
 // lowered `data-oak-on-*` attributes, the drag payload/effect and drop
 // effect, the drop/paste payloads reaching update, and the sync copy path.
-#![mote { name := "oak_events", deps := [oak, oak_wasm, web_event, web_wasm] }]
+#![mote { name := "oak_events", deps := [oak, trunk, oak_wasm, web_event, web_wasm] }]
 
 use web_event::event {WebEvent}
 use oak::typed {Oak.Node}
@@ -14,7 +14,11 @@ use oak::events {
     Html.on_copy_msg, Html.on_dragstart_msg, Html.on_dragover, Html.on_drop, Html.on_input,
     Html.on_paste,
 }
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 
 struct Model {
@@ -36,7 +40,7 @@ type Msg {
 def init : Model :=
     let m : Model := { payload := "payload", text := "hello" } in m
 
-def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg) :=
+def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg OakCmd) :=
     match msg {
         Msg.started => Pair.pair m Command.none,
         Msg.over => Pair.pair m Command.none,
@@ -84,7 +88,7 @@ def view (m : Model) : Oak.Node Msg :=
         Html.span [Html.id_ "state"] [Html.text (state_text m)] in
     Html.div [Html.id_ "app"] [source, target, field, copier, paster, state]
 
-def app : Program Model Msg Unit := Program.app init update view
+def app : Program Model Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.app init update view
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 

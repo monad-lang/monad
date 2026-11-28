@@ -10,13 +10,16 @@
 //
 // `wasm/web/smoke/webgl_smoke.mjs` runs it over the stub DOM plus
 // `wasm/web/smoke/stub_gl.mjs` and compares the recorded GL call stream.
-#![mote { name := "oak_webgl", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_webgl", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.canvas, Html.div, Html.id_, Html.span, Html.text}
 use web_event::event {WebEvent}
 use oak::events {Subscription}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 use web_wasm::dom {Dom.query}
 use web_wasm::canvas {Canvas.fit, Canvas.pixel_ratio}
@@ -66,7 +69,7 @@ def fragment_source : String :=
     "precision mediump float; uniform float u_time; void main() { gl_FragColor = vec4(u_time, 0.0, 0.0, 1.0); }"
 
 def on_frame (status : String) (scene : Option Scene) (frames : I64) (setting_up : Bool) (t : F64)
-    : Pair Model (Command Fx Msg) :=
+    : Pair Model (Command Fx Msg OakCmd) :=
     match scene {
         Option.some s =>
             let m : Model := { status := status, scene := Option.some s, frames := frames + 1,
@@ -84,7 +87,7 @@ def on_frame (status : String) (scene : Option Scene) (frames : I64) (setting_up
                 Pair.pair m (Command.after_render Fx.setup),
     }
 
-def update (model : Model) (msg : Msg) : Pair Model (Command Fx Msg) :=
+def update (model : Model) (msg : Msg) : Pair Model (Command Fx Msg OakCmd) :=
     match model {
         { status, scene, frames, setting_up } =>
             match msg {
@@ -115,7 +118,7 @@ def view (m : Model) : Oak.Node Msg :=
         [Html.canvas [Html.id_ "board"] List.empty,
             Html.span [Html.id_ "status"] [Html.text (frames_text m)]]
 
-def app : Program Model Msg Fx := Program.with_subs init update view subs
+def app : Program Model Msg Fx (Oak.Node Msg) (Subscription Msg) OakCmd := Program.with_subs init update view subs
 
 // ─── The host: the only place that touches WebGL ─────────────────────
 

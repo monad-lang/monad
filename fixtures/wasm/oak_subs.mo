@@ -4,13 +4,16 @@
 // `wasm/web/smoke/subs_smoke.mjs` drives it over the stub DOM: it checks the
 // listeners were registered from the model, that each fires into update, and
 // that the loader's animation-frame loop dispatches the frame message.
-#![mote { name := "oak_subs", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_subs", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.div, Html.id_, Html.span, Html.text}
 use web_event::event {WebEvent}
 use oak::events {Subscription}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 
 type Msg {
@@ -22,7 +25,7 @@ type Msg {
 
 def init : I64 := 0i64
 
-def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg) :=
+def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
     match msg {
         Msg.resized => Pair.pair (m + 1i64) Command.none,
         Msg.hidden => Pair.pair (m + 10i64) Command.none,
@@ -46,7 +49,7 @@ def view (m : I64) : Oak.Node Msg :=
     Html.div [Html.id_ "app"]
         [Html.span [Html.id_ "count"] [Html.text (I64.to_string m)]]
 
-def app : Program I64 Msg Unit := Program.with_subs init update view subs
+def app : Program I64 Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.with_subs init update view subs
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 

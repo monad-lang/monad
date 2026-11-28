@@ -16,12 +16,16 @@
 // `motes/monadup`'s own `Command` and `motes/oak`'s `Msg` type parameter.
 // `fixtures/` is not swept by the whole-corpus check; the polished example
 // waits on that host scoping fix.
-#![mote { name := "oak_spa", deps := [oak, oak_wasm, web_wasm, xml_html] }]
+#![mote { name := "oak_spa", deps := [oak, trunk, oak_wasm, web_wasm, xml_html] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.attr, Html.button, Html.div, Html.span, Html.text}
 use oak::events {Html.on_click}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 
 type Msg {
@@ -31,7 +35,7 @@ type Msg {
 
 def init : I64 := 0i64
 
-def update (model : I64) (msg : Msg) : Pair I64 (Command Unit Msg) :=
+def update (model : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
     match msg {
         Msg.increment => Pair.pair (model + 1i64) Command.none,
         Msg.reset => Pair.pair 0i64 Command.none,
@@ -48,7 +52,7 @@ def view (model : I64) : Oak.Node Msg :=
         Html.div [Html.attr "class" "counter"] [add, clear, counter] in
     root
 
-def app : Program I64 Msg Unit := Program.app init update view
+def app : Program I64 Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.app init update view
 
 /// The SPA has no effects; a host that produces no messages is enough.
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)

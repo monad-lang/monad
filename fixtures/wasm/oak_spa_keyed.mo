@@ -13,13 +13,17 @@
 // `check` resolves bare top-level names across every target in one scope, so
 // an example that imports `Command` (and declares `Msg`) collides with
 // `motes/monadup`'s own `Command` and `motes/oak`'s `Msg` type parameter.
-#![mote { name := "oak_spa_keyed", deps := [oak, oak_wasm, web_wasm, xml_html] }]
+#![mote { name := "oak_spa_keyed", deps := [oak, trunk, oak_wasm, web_wasm, xml_html] }]
 
 use std::list {}
 use oak::typed {Oak.Node}
 use oak::elements {Html.attr, Html.button, Html.div, Html.key, Html.li, Html.text, Html.ul}
 use oak::events {Html.on_click}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 
 type Msg {
@@ -30,7 +34,7 @@ type Msg {
 
 def init : List String := ["a", "b", "c"]
 
-def update (model : List String) (msg : Msg) : Pair (List String) (Command Unit Msg) :=
+def update (model : List String) (msg : Msg) : Pair (List String) (Command Unit Msg OakCmd) :=
     match msg {
         Msg.reverse => Pair.pair (List.reverse model) Command.none,
         Msg.add =>
@@ -55,7 +59,8 @@ def view (items : List String) : Oak.Node Msg :=
         Html.button [Html.on_click Msg.drop] [Html.text "drop"] in
     Html.div [Html.attr "class" "app"] [list, Html.div List.empty [add, drop]]
 
-def app : Program (List String) Msg Unit := Program.app init update view
+def app : Program (List String) Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd :=
+    Program.app init update view
 
 /// The SPA has no effects; a host that produces no messages is enough.
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)

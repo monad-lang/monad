@@ -28,7 +28,7 @@ use lib::typed {Oak.Node}
 /// already use (`use oak::app {Host}`): the host type has no view, no
 /// subscription and no payload, so there is nothing for this module to pin.
 pub use trunk::command {Command}
-use trunk::host {Host}
+pub use trunk::host {Host}
 
 /// Oak's `Program`: the shared core with the view, subscription and
 /// host-owned payload all fixed. Named `OakProgram` because the core's own

@@ -4,12 +4,17 @@
 // this batch, and focus an input after the patch. `wasm/web/smoke/timer_smoke.mjs`
 // asserts the immediate message, the post-patch focus, and the delayed
 // message after the host timer fires -- with no animation-frame loop.
-#![mote { name := "oak_timer", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_timer", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.div, Html.span, Html.button, Html.input, Html.id_, Html.text}
 use oak::events {Html.on_click}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
+use oak::command {Command.focus}
 use oak_wasm::program {Runtime.mount, Runtime.dispatch, Runtime.tick}
 
 type Msg {
@@ -20,7 +25,7 @@ type Msg {
 
 def init : I64 := 0i64
 
-def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg) :=
+def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
     match msg {
         Msg.go => Pair.pair m (Command.batch [
             Command.after 10i64 Msg.later,
@@ -37,7 +42,7 @@ def view (m : I64) : Oak.Node Msg :=
             Html.input [Html.id_ "target"],
             Html.button [Html.id_ "go", Html.on_click Msg.go] [Html.text "go"]]
 
-def app : Program I64 Msg Unit := Program.app init update view
+def app : Program I64 Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.app init update view
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 

@@ -14,14 +14,18 @@
 // `check` resolves bare top-level names across every target in one scope, so
 // an example that imports `Command` (and declares `Msg`) collides with
 // `motes/monadup`'s own `Command` and `motes/oak`'s `Msg` type parameter.
-#![mote { name := "oak_spa_nested", deps := [oak, oak_wasm, web_wasm, xml_html] }]
+#![mote { name := "oak_spa_nested", deps := [oak, trunk, oak_wasm, web_wasm, xml_html] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {
     Html.attr, Html.button, Html.div, Html.footer, Html.li, Html.p, Html.text, Html.ul,
 }
 use oak::events {Html.on_click}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 
 type Msg {
@@ -31,7 +35,7 @@ type Msg {
 
 def init : List String := List.empty
 
-def update (model : List String) (msg : Msg) : Pair (List String) (Command Unit Msg) :=
+def update (model : List String) (msg : Msg) : Pair (List String) (Command Unit Msg OakCmd) :=
     match msg {
         Msg.add => Pair.pair (List.append model (List.cons "item" List.empty)) Command.none,
         Msg.clear => Pair.pair List.empty Command.none,
@@ -52,7 +56,8 @@ def view (items : List String) : Oak.Node Msg :=
     let footer : Oak.Node Msg := Html.footer List.empty [add, clear] in
     Html.div [Html.attr "class" "app"] [wrapper, footer]
 
-def app : Program (List String) Msg Unit := Program.app init update view
+def app : Program (List String) Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd :=
+    Program.app init update view
 
 /// The SPA has no effects; a host that produces no messages is enough.
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)

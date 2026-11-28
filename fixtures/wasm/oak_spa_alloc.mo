@@ -2,12 +2,16 @@
 // the render path. `wasm/web/smoke/oak_alloc_smoke.mjs` mounts it, fires one
 // click, ticks once, and asserts the committed-memory delta stays below a
 // generous ceiling (the pre-fix path measured ~3 MB per render).
-#![mote { name := "oak_spa_alloc", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_spa_alloc", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.div, Html.button, Html.id_, Html.text}
 use oak::events {Html.on_click, Html.on_pointerenter}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
 use oak_wasm::program {Runtime.mount, Runtime.dispatch, Runtime.tick}
 
 type Msg {
@@ -17,7 +21,7 @@ type Msg {
 
 def init : I64 := 0i64
 
-def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg) :=
+def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
     match msg {
         Msg.tap => Pair.pair (m + 1i64) Command.none,
         Msg.hover => Pair.pair m Command.none,
@@ -41,7 +45,7 @@ def view (m : I64) : Oak.Node Msg :=
         [Html.text (I64.to_string m),
             Html.div [Html.id_ "board"] (cells_from 0i64 256i64 List.empty)]
 
-def app : Program I64 Msg Unit := Program.app init update view
+def app : Program I64 Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.app init update view
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 

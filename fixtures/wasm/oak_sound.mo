@@ -10,12 +10,17 @@
 //   * `Command.silence` takes the master gain to 0;
 //   * the `<audio>` element the view mounted plays/pauses/seeks/volumes by
 //     selector, and the autoplay block is reported as a message.
-#![mote { name := "oak_sound", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_sound", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.div, Html.span, Html.button, Html.audio, Html.id_, Html.src, Html.text, Html.attr, Html.bool_attr}
 use oak::events {Html.on_click}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::events {Subscription}
+use oak::command {Command.beep, Command.hit, Command.silence, Command.media_cmd}
 use web_wasm::audio {
     AudioCtx, Audio.beep, Audio.context, Audio.is_running, Audio.noise, Audio.resume,
     Audio.set_master,
@@ -44,7 +49,7 @@ type Model {
 
 def init : Model := Model.model 0i64 0i64
 
-def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg) :=
+def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg OakCmd) :=
     match msg {
         Msg.beep => Pair.pair (Model.model (m.beeps + 1i64) m.plays)
             (Command.beep Wave.square 440.0 0.4 80i64),
@@ -66,7 +71,7 @@ def view (m : Model) : Oak.Node Msg :=
             Html.button [Html.id_ "play", Html.on_click Msg.play_track] [Html.text "play"],
             Html.button [Html.id_ "pause", Html.on_click Msg.pause_track] [Html.text "pause"]]
 
-def app : Program Model Msg Unit := Program.app init update view
+def app : Program Model Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd := Program.app init update view
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 

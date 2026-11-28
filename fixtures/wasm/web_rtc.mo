@@ -11,11 +11,15 @@
 // This file is CHECKED by `scripts/check-wasm-target.sh` and BUILT by the
 // smoke harness; both matter, because the C/JS half of a native is only
 // proven by a compiled binary actually calling it.
-#![mote { name := "oak_rtc", deps := [oak, oak_wasm, web_wasm, web_event] }]
+#![mote { name := "oak_rtc", deps := [oak, trunk, oak_wasm, web_wasm, web_event] }]
 
 use oak::typed {Oak.Node}
 use oak::elements {Html.div, Html.id_, Html.span, Html.text}
-use oak::app {Command, Host, Program}
+use trunk::command {Command}
+use trunk::host {Host}
+use trunk::program {Program}
+use oak::command {OakCmd}
+use oak::command {Command.rtc_send}
 use oak::events {Subscription}
 use oak_wasm::program {Runtime.dispatch, Runtime.mount, Runtime.tick}
 use web_wasm::rtc {
@@ -57,7 +61,7 @@ def bump (ev : RtcEvent) : I64 :=
 /// The update is pure: it never touches the peer. On a ready channel it
 /// answers through `Command.rtc_send`, which is the whole point of the
 /// subscription -- the app reacts to events without owning the peer.
-def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg) :=
+def update (m : I64) (msg : Msg) : Pair I64 (Command Unit Msg OakCmd) :=
     match msg {
         Msg.rtc ev =>
             match ev {
@@ -80,7 +84,8 @@ def subs (_m : I64) : List (Subscription Msg) :=
 def view (m : I64) : Oak.Node Msg :=
     Html.div [Html.id_ "app"] [Html.span [Html.id_ "count"] [Html.text (I64.to_string m)]]
 
-def app : Program I64 Msg Unit := Program.with_subs init update view subs
+def app : Program I64 Msg Unit (Oak.Node Msg) (Subscription Msg) OakCmd :=
+    Program.with_subs init update view subs
 
 def host : Host IO Unit Msg := Host.host (fn _effect => IO.pure Option.none)
 
