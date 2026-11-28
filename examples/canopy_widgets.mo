@@ -23,12 +23,13 @@ use canopy_paint {Color}
 use canopy_layout {TextMetrics}
 use canopy_theme {Theme, light_of}
 use canopy_widgets::widgets {
-    button, card, checkbox, divider, field_row, heading, page, radio, slider_labelled,
+    button, card, checkbox, divider, field_row, heading, image, page, radio, slider_labelled,
     spaced, stack, text_input, toggler,
 }
 use canopy_desktop {
-    Program, WidgetOutcome.frames, WidgetOutcome.why, program_with_start, run_widgets,
+    Program, WidgetOutcome.frames, WidgetOutcome.why, program_with_images, run_widgets,
 }
+use canopy_raster {Image, ImageStore, ImageStore.add, ImageStore.empty, decode_ppm}
 use std::io {IO.println}
 use trunk::command {Command}
 
@@ -105,6 +106,7 @@ def view (m : Model) : Element Msg :=
             slider_labelled "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
             row_of_controls m t,
             divider "sep" (Theme.border t),
+            picture_row t,
             button "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
                 (Theme.accent_text t) (Length.fixed 140.0) Msg.clicked,
         ]),
@@ -123,15 +125,61 @@ def row_of_controls (m : Model) (t : Theme) : Element Msg :=
         radio "b" "B" (I64.beq m.chosen 1i64) (Msg.chose 1i64),
     ]
 
+/// A picture row: the decoded swatch beside a caption.
+///
+/// Phase 6's image half in a real frame: `decode_ppm` reads a P6 the example builds from
+/// a byte list (no fixture on disk), the handle names it in the program's image store,
+/// and the `image` element becomes a `Primitive.image` the raster walk blits. A decode
+/// that failed would leave handle 0, which draws the grey placeholder -- visible rather
+/// than invisible, which is the point of the placeholder existing.
+def picture_row (t : Theme) : Element Msg :=
+    spaced 12.0 [
+        image "swatch" swatch_handle (Length.fixed 64.0) (Length.fixed 32.0),
+        Element.text "an image" 14.0 (Theme.text t),
+    ]
+
+/// The handle the swatch was registered under.
+///
+/// Read out of the store the program was BUILT with, so the view and the pixels cannot
+/// disagree about which handle names which picture: `ImageStore.empty`'s first handle is
+/// always 1, and `swatch_store` adds exactly one image.
+def swatch_handle : I64 := 1i64
+
 /// The program.
 ///
-/// `program_with_start` because this app has to prove the LOOP turns, not just that a
+/// `program_with_images` because this app has to prove the LOOP turns, not just that a
 /// window opens: the startup command queues a tick 100 ms out, so the frame count climbs
 /// with no user input at all. An offscreen window generates no events, so an app that
 /// only reacted to clicks would present one frame and exit -- which is exactly the
-/// `frames=1` the gate rejects.
-def program : Program Model Msg :=
-    program_with_start start update view (Command.after 100i64 Msg.clicked)
+/// `frames=1` the gate rejects. It also carries the image store, so the swatch's pixels
+/// reach the frame.
+def program (images : ImageStore) : Program Model Msg :=
+    program_with_images start update view (Command.after 100i64 Msg.clicked) images
+
+/// The program's image store: one decoded 2x1 swatch.
+def swatch_store : IO ImageStore := do {
+    let decoded <- decode_ppm swatch_bytes;
+    match decoded {
+        Result.ok img => IO.pure (second_of (ImageStore.add ImageStore.empty img)),
+        Result.err why => do {
+            IO.println (String.concat "canopy-widgets: the swatch did not decode: " why);
+            IO.pure ImageStore.empty
+        },
+    }
+}
+
+/// The store half of an `ImageStore.add` result.
+def second_of (p : Pair I64 ImageStore) : ImageStore :=
+    match p {
+        Pair.pair h store => store,
+    }
+
+/// The swatch's P6 bytes: a 2x1 image, red then blue.
+///
+/// Built on the byte list rather than written to a file, so the example needs no fixture
+/// and the gate exercises the PPM path with no I/O at all.
+def swatch_bytes : List U8 :=
+    List.append (String.to_list "P6\n2 1\n255\n") [255u8, 0u8, 0u8, 0u8, 0u8, 255u8]
 
 /// Open the window, run for `ms`, and report.
 ///
@@ -141,7 +189,8 @@ def program : Program Model Msg :=
 pub def main : IO I64 := do {
     let m : TextMetrics := TextMetrics.monospace 9.0 18.0;
     let background : Color := Color.rgb 250i64 250i64 252i64;
-    let r <- run_widgets "canopy widgets" 720i64 560i64 m background program 2500i64;
+    let images <- swatch_store;
+    let r <- run_widgets "canopy widgets" 720i64 560i64 m background (program images) 2500i64;
     match r {
         Result.err e => do {
             IO.println (String.concat "canopy-widgets: error: " e);

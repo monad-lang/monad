@@ -32,30 +32,39 @@
 /// is found -- the layout's pre-order is the only addressing the solver offers --
 /// but only for the frame being routed.
 use canopy_layout {Point, Rect}
-use lib::input {Field, Field.of_state, Field.value, insert}
+use lib::input {Field, Field.of_state, Field.selection, Field.value, delete_selection, insert}
 use lib::keys {consumes, handle_key}
 use lib::route {hits, press_message}
 use lib::types {Element, Event, Modifiers}
 use lib::widget {
     WidgetId, WidgetId.of_element, WidgetState, WidgetStates,
-    WidgetStates.get, WidgetStates.set, WidgetStates.has,
+    WidgetState.dragged_to, WidgetState.grab_at, WidgetState.grab_scroll, WidgetState.grabbed,
+    WidgetState.release_drag, WidgetStates.get, WidgetStates.set, WidgetStates.has,
 }
 
 /// What routing one event produced.
 ///
 /// A single-constructor `type` rather than a `struct`, because it carries `Msg`
 /// and a parameterized `struct` does not parse (the same constraint `Frame`,
-/// `Runtime` and `Step` are under). Its five answers are nested into `Pair`s
-/// rather than written as five constructor fields, for the same reason `Step`'s
-/// are: a five-binder positional match needs four wildcards per projection, and
-/// nested pairs let each projection bind exactly one thing.
+/// `Runtime` and `Step` are under). Its answers are nested into `Pair`s rather
+/// than written as constructor fields, for the same reason `Step`'s are: a
+/// six-binder positional match needs five wildcards per projection, and nested
+/// pairs let each projection bind exactly one thing.
+///
+/// The sixth answer is the CLIPBOARD: a copy or a cut produces text that has to
+/// reach the system clipboard, and that is an effect the pure layer cannot
+/// perform. So routing REPORTS it instead (`Routed.clipboard`) and the shell puts
+/// it where it belongs. `""` means "nothing to copy", which is why the field is a
+/// `String` rather than an `Option`: an empty selection and no request at all
+/// have the same consequence (leave the clipboard alone), so distinguishing them
+/// would make every shell write a match that does nothing in one arm.
 pub type Routed (Msg : Type) {
-    routed (parts : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 Bool)))),
+    routed (parts : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 (Pair Bool String))))),
 }
 
-/// The five fields, unpacked once.
+/// The six fields, unpacked once.
 def routed_parts {Msg : Type} (r : Routed Msg)
-    : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 Bool))) :=
+    : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 (Pair Bool String)))) :=
     match r { Routed.routed p => p }
 
 /// The messages this event produced.
@@ -95,7 +104,7 @@ pub def Routed.focus_to (r : Routed Msg) : I64 :=
                     match inner {
                         Pair.pair b tail =>
                             match tail {
-                                Pair.pair f consumed => f,
+                                Pair.pair f rest2 => f,
                             },
                     },
             },
@@ -112,60 +121,101 @@ pub def Routed.handled (r : Routed Msg) : Bool :=
                     match inner {
                         Pair.pair b tail =>
                             match tail {
-                                Pair.pair f consumed => consumed,
+                                Pair.pair f rest2 =>
+                                    match rest2 {
+                                        Pair.pair consumed clip => consumed,
+                                    },
                             },
                     },
             },
     }
 
-/// Build a `Routed` from its five answers.
+/// The text a copy or a cut produced, or `""` for "nothing to put on the
+/// clipboard".
+///
+/// The one answer a shell must ACT on rather than merely observe: a copy whose
+/// text never reaches the system clipboard is a copy that silently did nothing.
+/// `canopy_desktop`'s widget loop reads it after every routed event and calls
+/// `sdl3`'s `set_clipboard`; `canopy_web`'s shell hands it to
+/// `navigator.clipboard`.
+pub def Routed.clipboard (r : Routed Msg) : String :=
+    match routed_parts r {
+        Pair.pair ms rest =>
+            match rest {
+                Pair.pair ws inner =>
+                    match inner {
+                        Pair.pair b tail =>
+                            match tail {
+                                Pair.pair f rest2 =>
+                                    match rest2 {
+                                        Pair.pair consumed clip => clip,
+                                    },
+                            },
+                    },
+            },
+    }
+
+/// Build a `Routed` from its answers.
 ///
 /// Every construction site in this module goes through this (or a named helper
 /// below), so nesting the fields is invisible above it.
 pub def routed_of {Msg : Type} (ms : List Msg) (ws : WidgetStates) (redraw : Bool)
-    (focus_to : I64) (consumed : Bool) : Routed Msg :=
-    let tail : Pair I64 Bool := Pair.pair focus_to consumed in
-    let inner : Pair Bool (Pair I64 Bool) := Pair.pair redraw tail in
-    let mid : Pair WidgetStates (Pair Bool (Pair I64 Bool)) := Pair.pair ws inner in
-    let parts : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 Bool))) :=
+    (focus_to : I64) (consumed : Bool) (clipboard : String) : Routed Msg :=
+    let tail2 : Pair Bool String := Pair.pair consumed clipboard in
+    let tail : Pair I64 (Pair Bool String) := Pair.pair focus_to tail2 in
+    let inner : Pair Bool (Pair I64 (Pair Bool String)) := Pair.pair redraw tail in
+    let mid : Pair WidgetStates (Pair Bool (Pair I64 (Pair Bool String))) := Pair.pair ws inner in
+    let parts : Pair (List Msg) (Pair WidgetStates (Pair Bool (Pair I64 (Pair Bool String)))) :=
         Pair.pair ms mid in
     Routed.routed parts
 
 /// Nothing happened.
 pub def quiet {Msg : Type} (ws : WidgetStates) : Routed Msg :=
-    routed_of List.empty ws false (-1i64) false
+    routed_of List.empty ws false (-1i64) false ""
 
 /// The state changed and the runtime should repaint.
 pub def changed {Msg : Type} (ws : WidgetStates) : Routed Msg :=
-    routed_of List.empty ws true (-1i64) false
+    routed_of List.empty ws true (-1i64) false ""
 
 /// One message, a repaint, and the event consumed.
 pub def say {Msg : Type} (m : Msg) (ws : WidgetStates) : Routed Msg :=
-    routed_of (List.cons m List.empty) ws true (-1i64) true
+    routed_of (List.cons m List.empty) ws true (-1i64) true ""
 
 /// Nothing visible changed, but a widget consumed the event (a keystroke that
 /// moved a caret, a drag that stalled at the track's end).
 pub def consumed_quietly {Msg : Type} (ws : WidgetStates) : Routed Msg :=
-    routed_of List.empty ws false (-1i64) true
+    routed_of List.empty ws false (-1i64) true ""
 
 /// A repaint with no message -- a hover change, a released press.
 pub def repaint {Msg : Type} (ws : WidgetStates) : Routed Msg :=
-    routed_of List.empty ws true (-1i64) false
+    routed_of List.empty ws true (-1i64) false ""
 
 /// A repaint with no message, CONSUMED -- a wheel that scrolled a region. A
 /// scroll is not a message (the offset is runtime state) but it IS this widget's
 /// event, so a shell must not also treat the wheel as its own shortcut.
 pub def repaint_consumed {Msg : Type} (ws : WidgetStates) : Routed Msg :=
-    routed_of List.empty ws true (-1i64) true
+    routed_of List.empty ws true (-1i64) true ""
 
 /// A message and a repaint, not consumed: the event reached a widget and produced
 /// work, but the widget does not claim it for a shortcut.
 pub def changed_by {Msg : Type} (m : Msg) (ws : WidgetStates) : Routed Msg :=
-    routed_of (List.cons m List.empty) ws true (-1i64) false
+    routed_of (List.cons m List.empty) ws true (-1i64) false ""
 
 /// Focus moves to `i`, nothing repaints yet (the next frame will).
 pub def focus_on {Msg : Type} (ws : WidgetStates) (i : I64) : Routed Msg :=
-    routed_of List.empty ws true i true
+    routed_of List.empty ws true i true ""
+
+/// A COPY's text: consumed, with no widget state change and no message, because a
+/// copy does not edit anything. The shell puts `text` on the system clipboard.
+/// `clip_say` is the CUT form, which additionally reports the shortened value.
+pub def clip {Msg : Type} (ws : WidgetStates) (text : String) : Routed Msg :=
+    routed_of List.empty ws true (-1i64) true text
+
+/// One message, a repaint, consumed, and clipboard text -- what a CUT reports: the
+/// field's value changed (a message) and the removed text has to reach the
+/// clipboard.
+pub def clip_say {Msg : Type} (m : Msg) (ws : WidgetStates) (text : String) : Routed Msg :=
+    routed_of (List.cons m List.empty) ws true (-1i64) true text
 
 // ═══ The interactive elements ═══
 
@@ -311,6 +361,10 @@ def press_apply {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (hit 
 
 /// `ws` with every pressed flag cleared. What a release does, wherever it lands --
 /// dragging off a button and letting go must not leave it lit.
+///
+/// A scroll region's drag is released here too, for the same reason: a pan that
+/// started in the region and ended outside it must stop, and a release is the only
+/// event that says so.
 pub def release_all {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) : WidgetStates :=
     release_go es ws 0i64
 
@@ -320,9 +374,30 @@ def release_go {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (i : I
     match es {
         List.empty => ws,
         List.cons e rest =>
-            let ws2 : WidgetStates := if reacts e then set_slot ws i e false Slot.slot_press else ws in
+            let ws2 : WidgetStates := release_one e i ws in
             release_go rest ws2 (I64.add i 1i64),
     }
+
+/// One element's release: a pressed flag off, or a drag stopped.
+#[terminating]
+def release_one {Msg : Type} (e : Element Msg) (i : I64) (ws : WidgetStates)
+    : WidgetStates :=
+    match e {
+        Element.scrollable sid child => stop_drag e i ws,
+        _ => if reacts e then set_slot ws i e false Slot.slot_press else ws,
+    }
+
+/// `ws` with the region at `i`'s drag stopped.
+///
+/// No slot is CREATED here: a release over a region nothing ever pressed must not add
+/// an entry to the table, or every release would grow it by one and the widget loop's
+/// "did the table change" test (`same_widgets`, a count comparison) would repaint on
+/// every mouse-up.
+def stop_drag {Msg : Type} (e : Element Msg) (i : I64) (ws : WidgetStates) : WidgetStates :=
+    let id : WidgetId := WidgetId.of_element i e in
+    if Bool.not (WidgetStates.has ws id)
+    then ws
+    else WidgetStates.set ws id (WidgetState.release_drag (WidgetStates.get ws id))
 
 /// The index of the widget currently held down, or -1.
 #[terminating]
@@ -390,6 +465,9 @@ pub def dispatch {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : W
         Event.wheel dx dy => route_wheel es rs ws at dy,
         Event.key_down key mods repeat => route_key es ws focused key mods,
         Event.text_input text => route_text es ws focused text,
+        Event.paste text => route_paste es ws focused text,
+        Event.copy => route_copy es ws focused false,
+        Event.cut => route_copy es ws focused true,
         _ => quiet ws,
     }
 
@@ -401,24 +479,98 @@ pub def pointer_after (at : Point) (ev : Event) : Point :=
     }
 
 /// A pointer move: hover follows the pointer, and if a slider is held the value
-/// follows the pointer too.
+/// follows the pointer too. A live PAN takes precedence over both, because a pan is a
+/// scroll region's gesture and a region may contain sliders and buttons that the
+/// pointer is passing over.
 def route_move {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : WidgetStates)
     (p : Point) : Routed Msg :=
     let hovered : WidgetStates := hover_at es rs ws p in
-    let held : I64 := pressed_index es ws in
-    match element_at es held {
-        Option.none => repaint hovered,
-        Option.some e => drag e held hovered rs p,
+    let panning : I64 := dragging_index es ws in
+    if I64.gt panning (-1i64)
+    then
+        match element_at es panning {
+            Option.none => repaint hovered,
+            Option.some e => pan e panning hovered p,
+        }
+    else
+        let held : I64 := pressed_index es ws in
+        match element_at es held {
+            Option.none => repaint hovered,
+            Option.some e => drag e held hovered rs p,
+        }
+
+/// The index of the scroll region whose drag is live, or -1.
+///
+/// A scan of the table's own slots rather than of `pressed_index`, because a scroll
+/// region is not `reacts`-interactive and so never gets a `pressed` flag -- the grab is
+/// its own bit. `es` is walked for the INDEX, since a `WidgetId` does not carry one for
+/// a keyed region.
+#[terminating]
+def dragging_index {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) : I64 :=
+    dragging_go es ws 0i64
+
+#[terminating]
+def dragging_go {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (i : I64) : I64 :=
+    match es {
+        List.empty => -1i64,
+        List.cons e rest =>
+            if is_dragging e i ws
+            then i
+            else dragging_go rest ws (I64.add i 1i64),
     }
 
-/// The drag half of `route_move`: if the held element is a slider, report the value
-/// under the pointer.
+/// Whether the element at `i` is a scroll region whose drag is live.
+#[terminating]
+def is_dragging {Msg : Type} (e : Element Msg) (i : I64) (ws : WidgetStates) : Bool :=
+    match e {
+        Element.scrollable sid child =>
+            let id : WidgetId := WidgetId.of_element i e in
+            WidgetStates.has ws id && WidgetState.grabbed (WidgetStates.get ws id),
+        _ => false,
+    }
+
+/// The drag half of `route_move`: a held slider reports the value under the pointer,
+/// and a held scroll region pans.
+///
+/// The scroll arm is separate because the two gestures differ in what they produce: a
+/// slider's drag reports a MESSAGE (the value is the model's) and a pan reports none
+/// (an offset is runtime state). A scroll region never wraps a held slider, so at most
+/// one arm matches.
 def drag {Msg : Type} (e : Element Msg) (held : I64) (ws : WidgetStates) (rs : List Rect)
     (p : Point) : Routed Msg :=
     match e {
         Element.slider id value lo hi on_change => drag_slider id value lo hi on_change held ws rs p,
+        Element.scrollable sid child => pan e held ws p,
         _ => repaint ws,
     }
+
+/// A pan: the region at `held` follows the pointer's Y.
+///
+/// CONSUMED and repainting, with no message: the offset moved, so the frame must be
+/// redrawn, and the pan is this region's gesture -- a shell must not also read the
+/// pointer move as its own.
+///
+/// A region whose drag has not passed the threshold answers the table unchanged, so a
+/// click that wobbles by a pixel scrolls nothing and repaints nothing.
+def pan {Msg : Type} (e : Element Msg) (held : I64) (ws : WidgetStates) (p : Point) : Routed Msg :=
+    let id : WidgetId := WidgetId.of_element held e in
+    if Bool.not (WidgetStates.has ws id)
+    then repaint_consumed ws
+    else pan_from id (WidgetStates.get ws id) ws p
+
+def pan_from (id : WidgetId) (s : WidgetState) (ws : WidgetStates) (p : Point) : Routed Msg :=
+    if Bool.not (WidgetState.grabbed s)
+    then repaint_consumed ws
+    else pan_moved id s (WidgetStates.set ws id (WidgetState.dragged_to s p.y)) ws
+
+/// The answer after a pan: repaint when the offset moved, and consume either way (the
+/// region owns the gesture even while its drag is still inside the threshold).
+def pan_moved (id : WidgetId) (before : WidgetState) (moved : WidgetStates)
+    (ws : WidgetStates) : Routed Msg :=
+    let after : WidgetState := WidgetStates.get moved id in
+    if F64.beq (WidgetState.scroll before) (WidgetState.scroll after)
+    then repaint_consumed ws
+    else repaint_consumed moved
 
 /// A slider's drag, split out so the arm above binds six fields and this def owns
 /// the arithmetic. Reports a message only when the value actually changed: a
@@ -445,9 +597,61 @@ def route_down {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : Wid
     let hovered : WidgetStates := hover_at es rs ws p in
     let hit : I64 := topmost es rs p in
     let pressed : WidgetStates := press_at es hovered hit in
+    let grabbed : WidgetStates := grab_under es rs pressed p in
     match element_at es hit {
-        Option.none => repaint hovered,
-        Option.some e => down_on e hit hovered pressed rs p,
+        Option.none => repaint grabbed,
+        Option.some e => down_on e hit hovered grabbed rs p,
+    }
+
+#[terminating]
+def scroll_under {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (p : Point)
+    (i : I64) (best : I64) : I64 :=
+    match es {
+        List.empty => best,
+        List.cons e rest =>
+            match rs {
+                List.empty => best,
+                List.cons r rest_r =>
+                    let here : I64 := if is_scrollable e && hits r p then i else best in
+                    scroll_under rest rest_r p (I64.add i 1i64) here,
+            },
+    }
+
+/// The table with a drag started on the innermost scroll region under `p`.
+///
+/// A `scrollable` is deliberately NOT `reacts`-interactive: a press on a row inside a
+/// list has to reach the row (a button), and marking the region interactive would make
+/// "topmost wins" pick the region and swallow the click. So the pan is grabbable from
+/// the geometry rather than from the interactive walk -- the same shape `scroll_under`
+/// uses for the wheel, and for the same reason.
+///
+/// A press on a BUTTON that happens to sit inside a scroll region therefore starts both:
+/// the button is pressed (and its message fires) and the region is grabbable. That is
+/// right -- a drag that begins on a row should pan the list, which is what every list
+/// does -- and the button's press is cancelled by the release, so a drag that pans does
+/// not also click.
+def grab_under {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : WidgetStates)
+    (p : Point) : WidgetStates :=
+    let i : I64 := scroll_under es rs p 0i64 (-1i64) in
+    if I64.beq i (-1i64)
+    then ws
+    else
+        match element_at es i {
+            Option.none => ws,
+            Option.some e => grab e i ws p,
+        }
+
+/// A press on the scroll region at `hit` records where the pointer was and what the
+/// offset was, so the drag can be recomputed from the press rather than accumulated.
+#[terminating]
+def grab {Msg : Type} (e : Element Msg) (hit : I64) (ws : WidgetStates) (p : Point)
+    : WidgetStates :=
+    match e {
+        Element.scrollable sid child =>
+            let id : WidgetId := WidgetId.of_element hit e in
+            let s : WidgetState := WidgetStates.get ws id in
+            WidgetStates.set ws id (WidgetState.grab_at s p.y),
+        _ => ws,
     }
 
 /// What a press on `e` does, past the state bookkeeping.
@@ -518,20 +722,6 @@ def scroll_target {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : 
         }
 
 /// The index of the innermost scroll region whose rect contains `p`, or -1.
-#[terminating]
-def scroll_under {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (p : Point)
-    (i : I64) (best : I64) : I64 :=
-    match es {
-        List.empty => best,
-        List.cons e rest =>
-            match rs {
-                List.empty => best,
-                List.cons r rest_r =>
-                    let here : I64 := if is_scrollable e && hits r p then i else best in
-                    scroll_under rest rest_r p (I64.add i 1i64) here,
-            },
-    }
-
 /// `ws` with the `scrollable` at `i` scrolled by `dy`, or `none` when it has no
 /// room to move (or is not a scroll region at all).
 #[terminating]
@@ -651,3 +841,82 @@ def text_edit_field {Msg : Type} (id : String) (value : String) (on_input : Stri
     let g : Field := insert (Field.of_state value s) text in
     let ws2 : WidgetStates := WidgetStates.set ws wid (Field.state g) in
     say (on_input (Field.value g)) ws2
+
+// ═══ The clipboard ═══
+//
+// A copy and a cut produce TEXT to put on the system clipboard; a paste consumes
+// text the shell already read from it. Three functions, one shape: find the focused
+// field, do the edit, report both the new value and the text that crossed the
+// boundary.
+//
+// ## Why the clipboard is the shell's effect and not the router's
+//
+// `canopy` has no `IO`. A router that called `SDL_SetClipboardText` would make
+// every headless test that routes a Cmd-C touch the X clipboard, and would put the
+// pure layer behind a native. So routing ANSWERS with the text
+// (`Routed.clipboard`) and the shell acts on it -- which is also what makes the
+// whole flow testable: a test routes `Event.copy` and asserts the answer.
+
+/// Text from the platform's clipboard, inserted at the focused field's caret.
+///
+/// `Event.paste`, not `text_input`, even though the edit is identical: a shell that
+/// wants to record "pasted" in an undo stack listens for `Update` to see the value
+/// change, and one that wants to know WHY reads this event instead.
+def route_paste {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
+    (text : String) : Routed Msg :=
+    match element_at es focused {
+        Option.none => quiet ws,
+        Option.some e => paste_edit e ws focused text,
+    }
+
+def paste_edit {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (text : String)
+    : Routed Msg :=
+    match e {
+        Element.text_input id value on_input => text_edit_field id value on_input ws i text,
+        _ => quiet ws,
+    }
+
+/// A copy (`cut := false`) or a cut (`cut := true`) of the focused field's
+/// selection.
+///
+/// Copying with NOTHING selected copies nothing: the clipboard is left alone rather
+/// than filled with the empty string, because overwriting a user's clipboard with
+/// `""` on an accidental Cmd-C is a small but real data loss. Cutting with nothing
+/// selected likewise does nothing -- there is nothing to cut.
+def route_copy {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
+    (cut : Bool) : Routed Msg :=
+    match element_at es focused {
+        Option.none => quiet ws,
+        Option.some e => copy_field e ws focused cut,
+    }
+
+/// The field's selection, copied or cut.
+def copy_field {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (cut : Bool)
+    : Routed Msg :=
+    match e {
+        Element.text_input id value on_input => copy_focused id value on_input ws i cut,
+        _ => quiet ws,
+    }
+
+/// The copy/cut itself. `Field.selection` is `""` when nothing is selected, which
+/// is the "not mine" answer here -- the same test `canopy::keys` uses for a key it
+/// does not claim.
+def copy_focused {Msg : Type} (id : String) (value : String) (on_input : String -> Msg)
+    (ws : WidgetStates) (i : I64) (cut : Bool) : Routed Msg :=
+    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value on_input) in
+    let s : WidgetState := seed_field ws wid value in
+    let f : Field := Field.of_state value s in
+    let picked : String := Field.selection f in
+    if String.is_empty picked
+    then quiet ws
+    else if cut
+    then cut_field on_input ws wid f picked
+    else clip ws picked
+
+/// A cut: the selection removed from the value, the caret where it was, and the
+/// removed text reported alongside the new value.
+def cut_field {Msg : Type} (on_input : String -> Msg) (ws : WidgetStates)
+    (wid : WidgetId) (f : Field) (picked : String) : Routed Msg :=
+    let g : Field := delete_selection f in
+    let ws2 : WidgetStates := WidgetStates.set ws wid (Field.state g) in
+    clip_say (on_input (Field.value g)) ws2 picked

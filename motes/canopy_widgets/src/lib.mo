@@ -22,6 +22,7 @@ pub use lib::widgets {
     text_input, text_input_sized,
     slider, slider_labelled,
     card, divider, spaced, stack, page, spacer, scroll, field_row,
+    image, icon,
     tag_button, tag_primary, tag_text_input, tag_card, tag_checkbox, tag_toggler,
     tag_radio, tag_slider, tag_divider, tag_tooltip,
     field_text, edit,

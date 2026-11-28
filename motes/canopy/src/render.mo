@@ -220,6 +220,7 @@ pub def prims_of (e : Element Msg) (r : Rect) : List Drawn :=
         // track's extent is a LAYOUT fact (the box the solver gave it), and the
         // knob's position is the value's. A theme's job is colour, which is why
         // the two fills below are neutral greys a `styled` tag can recolour.
+        Element.image width height handle => singleton (drawn r (Primitive.image r handle)),
         Element.slider id value lo hi on_change =>
             slider_prims r value lo hi,
         _ => List.empty,

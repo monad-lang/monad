@@ -48,6 +48,7 @@ use canopy_text {Font, Font.outline, outline_at, Outline}
 use canopy_text {Glyph, shape, Shaped, Shaped.glyphs}
 
 use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, Canvas.clear_rect}
+use lib::image {Image, ImageStore, ImageStore.empty, ImageStore.find, blit_image}
 use lib::clip {Clip}
 use lib::shapes {
     fill_rect, stroke_rect, stroke_rounded, fill_path_bounds, box, is_whole,
@@ -73,6 +74,10 @@ pub struct State {
     clips : List Clip,
     cache : List MaskEntry,
     fonts : List FontSlot,
+    /// The images a `Primitive.image` handle may name. Empty until a shell calls
+    /// `State.with_images`; an unknown handle keeps the placeholder rect, which is
+    /// what "the shell has not given this renderer the pixels" already meant.
+    images : ImageStore,
 }
 
 /// One installed font: the `FontId` a `Primitive` names it by, and the parsed font.
@@ -114,7 +119,11 @@ pub def State.font (s : State) (id : I64) : Option Font :=
 /// The initial state for a canvas: no translation, a full-canvas clip, no masks.
 pub def State.start (c : Canvas) : State :=
     let s : State := { dx := 0.0, dy := 0.0, clips := List.cons (Clip.full c) List.empty,
-        cache := List.empty, fonts := List.empty } in s
+        cache := List.empty, fonts := List.empty, images := ImageStore.empty } in s
+
+/// `s` with `store` as the images its `Primitive.image` handles name.
+pub def State.with_images (s : State) (store : ImageStore) : State :=
+    let s2 : State := { s with images := store } in s2
 
 /// `s` with its innermost clip popped. A pop that would empty the stack keeps the
 /// outermost clip instead, so a malformed display list cannot make the renderer
@@ -140,7 +149,7 @@ pub def State.clip (s : State) : Clip :=
 /// answers, since drawing a box changes none of those.
 pub def State.empty : State :=
     let s : State := { dx := 0.0, dy := 0.0, clips := List.empty, cache := List.empty,
-        fonts := List.empty } in s
+        fonts := List.empty, images := ImageStore.empty } in s
 
 /// A cached glyph mask: which glyph at which size, and its coverage.
 pub struct MaskEntry {
@@ -183,7 +192,7 @@ pub def draw_one (c : Canvas) (p : Primitive) (s : State) : IO State :=
         Primitive.stroke_rect r radius w col => draw_stroke_prim c r radius w col s,
         Primitive.fill_path cmds col => draw_path_prim c cmds col s,
         Primitive.text_run origin font px text col => draw_text_prim c origin font px text col s,
-        Primitive.image r handle => draw_image_prim c r s,
+        Primitive.image r handle => draw_image_prim c r handle s,
         Primitive.push_clip r => IO.pure (State.push s (shifted r s.dx s.dy)),
         Primitive.pop_clip => IO.pure (State.pop s),
         Primitive.translate dx dy body =>
@@ -222,12 +231,33 @@ def draw_text_prim (c : Canvas) (origin : Point) (font : FontId) (px : F64) (tex
     let o : Point := shifted_point origin s.dx s.dy in
     draw_text c o font px text col s
 
-/// An `image` primitive: v1 has no image store, so it draws a placeholder rect -- the
-/// honest rendering of "the shell has not given this renderer the pixels". A shell
-/// that has them calls `Canvas.blit` itself.
-def draw_image_prim (c : Canvas) (r : Rect) (s : State) : IO State :=
+/// An `image` primitive: the registered image scaled into `r`, or the placeholder rect
+/// when the handle is unknown.
+///
+/// The placeholder is the honest rendering of "the shell has not given this renderer
+/// the pixels": a grey block where the picture goes is visible, where drawing nothing
+/// would look like a layout bug. A shell registers images with `State.with_images`.
+def draw_image_prim (c : Canvas) (r : Rect) (handle : I64) (s : State) : IO State :=
     let r2 : Rect := shifted r s.dx s.dy in
-    draw_then c (draw_fill_rect c r2 0.0 (Color.rgb 200i64 200i64 200i64) (State.clip s)) s
+    match ImageStore.find s.images handle {
+        Option.none => draw_then c (placeholder c r2 s) s,
+        Option.some img =>
+            draw_then c (blit_clipped c img r2 (State.clip s)) s,
+    }
+
+/// The "no image here" block.
+def placeholder (c : Canvas) (r : Rect) (s : State) : IO Unit :=
+    draw_fill_rect c r 0.0 (Color.rgb 200i64 200i64 200i64) (State.clip s)
+
+/// An image blitted into the clip's intersection with `r`.
+///
+/// The intersection is what keeps an image inside a scroll region's viewport: the blit
+/// itself has no notion of a clip, so drawing it into the clipped rect is the one place
+/// the two meet.
+def blit_clipped (c : Canvas) (img : Image) (r : Rect) (k : Clip) : IO Unit :=
+    if Clip.is_empty k
+    then IO.pure Unit.unit
+    else blit_image c img (clip_rect r k)
 
 /// Run `act`, then answer `s`: the "draw and keep the state" arm every simple
 /// primitive shares.
@@ -445,7 +475,8 @@ def placeholder_walk (c : Canvas) (origin : Point) (px : F64) (text : String) (c
 /// A state carrying just a clip stack -- the placeholder path has no font
 /// slots to preserve.
 pub def State.only_clip (k : Clip) : State :=
-    let st : State := { dx := 0.0, dy := 0.0, clips := (List.cons k List.empty), cache := List.empty, fonts := List.empty } in st
+    let st : State := { dx := 0.0, dy := 0.0, clips := (List.cons k List.empty),
+        cache := List.empty, fonts := List.empty, images := ImageStore.empty } in st
 
 /// Rasterize glyph `gid` at `px` into a coverage mask.
 ///

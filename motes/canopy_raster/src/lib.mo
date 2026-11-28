@@ -34,9 +34,23 @@ pub use lib::ppm {
     header, to_ppm_bytes, pixel_bytes, over_white, write_ppm,
 }
 
+// Decoded images: the pixels a `Primitive.image` handle names, the two decoders, and
+// the blit that draws one scaled into a rect.
+pub use lib::image {
+    Image, Image.of_parts, Image.width, Image.height, Image.pixels, Image.is_empty,
+    Image.index, Image.pixel, ImageStore, ImageStore.empty, ImageStore.add, ImageStore.find,
+    blit_image, source_coord, solid, clamp_i,
+}
+
+pub use lib::decode {
+    decode, decode_ppm, decode_qoi, byte_at, starts_with, read_number, skip_space, be32,
+    QoiRgba, QoiState, QoiTag, qoi_hash, sign2, step_color, wrap8, at_most,
+}
+
 pub use lib::raster {
     State, State.start, State.clip, State.push, State.pop, State.empty, State.with_font,
-    State.font, FontSlot, MaskEntry, draw, draw_with, draw_one, damage_rects, damage_one,
+    State.font, State.with_images, FontSlot, MaskEntry, draw, draw_with, draw_one,
+    damage_rects, damage_one,
     shifted, shifted_point, translate_cmds, bounds_rect, glyph_mask, blit_mask,
     coverage_byte, coverage_frac, font_key,
 }

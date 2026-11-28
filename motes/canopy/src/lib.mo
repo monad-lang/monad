@@ -70,6 +70,9 @@ pub use lib::widget {
     WidgetState.with_scroll, WidgetState.scrolled_by, WidgetState.with_extent,
     WidgetState.with_caret, WidgetState.hovered, WidgetState.pressed, WidgetState.focused,
     WidgetState.scroll, WidgetState.caret, WidgetState.anchor, WidgetState.max_scroll,
+    WidgetState.grab_at, WidgetState.dragged_to, WidgetState.release_drag,
+    WidgetState.grabbed, WidgetState.dragging, WidgetState.grab_y, WidgetState.grab_scroll,
+    drag_threshold, past_threshold,
     WidgetStates, WidgetStates.empty, WidgetStates.find, WidgetStates.get,
     WidgetStates.set, WidgetStates.has, WidgetStates.items, WidgetStates.count, WidgetStates.statuses,
     Status, Status.id, Status.hovered, Status.pressed, Status.focused,
@@ -88,8 +91,9 @@ pub use lib::input {
 // Interaction: hover, press, drag, wheel and keys -> widget state + messages.
 pub use lib::event {
     Routed, Routed.messages, Routed.widgets, Routed.redraw, Routed.handled,
-    Routed.focus_to,
+    Routed.focus_to, Routed.clipboard,
     quiet, changed, say, repaint, repaint_consumed, changed_by, focus_on, consumed_quietly,
+    clip, clip_say,
     dispatch, pointer_after, reacts, focusable,
     topmost, rect_at, element_at, hover_at,
     press_at, release_all, pressed_index,
@@ -100,7 +104,8 @@ pub use lib::event {
 pub use lib::keys {
     key_backspace, key_delete, key_enter, key_escape, key_tab,
     key_left, key_right, key_up, key_down, key_home, key_end,
-    is_one_char, handle_key, consumes,
+    is_one_char, handle_key, consumes, shortcut_of,
+    chord_copy, chord_cut, chord_paste,
 }
 
 pub use lib::headless {

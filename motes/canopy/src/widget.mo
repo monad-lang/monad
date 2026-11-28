@@ -94,6 +94,21 @@ pub struct WidgetState {
     /// How far scrolling could go: `max 0 (content - viewport)`. Written during
     /// a layout pass so a wheel event can clamp without re-measuring.
     max_scroll : F64,
+    /// The pointer's Y where a drag on this scroll region STARTED. A drag tracks
+    /// an absolute displacement from the press, not an accumulation of moves, so
+    /// a pointer that wanders and comes back lands exactly where it started.
+    grab_y : F64,
+    /// A press landed on this scroll region and the button has not come up.
+    grabbed : Bool,
+    /// The drag passed the threshold and the offset is following the pointer.
+    ///
+    /// Separate from `grabbed` because a press is not yet a drag: moving 2 px
+    /// while clicking a row must not scroll the list by 2 px. Once the threshold
+    /// is crossed this stays true until the release, so a pointer that jitters
+    /// back inside the threshold keeps scrolling rather than stuttering.
+    dragging : Bool,
+    /// The offset this drag started from, so the whole drag is one subtraction.
+    grab_scroll : F64,
 }
 
 /// `WidgetState` is `Copy`: three `Bool`s, three `I64`/`F64`s.
@@ -106,6 +121,7 @@ pub def WidgetState.initial : WidgetState :=
     let s : WidgetState := {
         hovered := false, pressed := false, focused := false,
         scroll := 0.0, caret := 0i64, anchor := 0i64, max_scroll := 0.0,
+        grab_y := 0.0, grabbed := false, dragging := false, grab_scroll := 0.0,
     } in s
 
 /// A text field's initial state: the caret at the END of the value, which is
@@ -115,6 +131,7 @@ pub def WidgetState.text_initial (value : String) : WidgetState :=
     let s : WidgetState := {
         hovered := false, pressed := false, focused := false,
         scroll := 0.0, caret := n, anchor := n, max_scroll := 0.0,
+        grab_y := 0.0, grabbed := false, dragging := false, grab_scroll := 0.0,
     } in s
 
 pub def WidgetState.hovered (s : WidgetState) : Bool := s.hovered
@@ -124,6 +141,10 @@ pub def WidgetState.scroll (s : WidgetState) : F64 := s.scroll
 pub def WidgetState.caret (s : WidgetState) : I64 := s.caret
 pub def WidgetState.anchor (s : WidgetState) : I64 := s.anchor
 pub def WidgetState.max_scroll (s : WidgetState) : F64 := s.max_scroll
+pub def WidgetState.grab_y (s : WidgetState) : F64 := s.grab_y
+pub def WidgetState.grab_scroll (s : WidgetState) : F64 := s.grab_scroll
+pub def WidgetState.grabbed (s : WidgetState) : Bool := s.grabbed
+pub def WidgetState.dragging (s : WidgetState) : Bool := s.dragging
 
 /// The start of a field's selection, whichever way the caret was dragged.
 pub def WidgetState.sel_start (s : WidgetState) : I64 := if I64.lt s.caret s.anchor then s.caret else s.anchor
@@ -178,6 +199,60 @@ pub def WidgetState.with_caret (s : WidgetState) (caret : I64) (anchor : I64) : 
 /// An offset clamped into `[0, max]`.
 pub def clamp_offset (offset : F64) (max : F64) : F64 :=
     if F64.gt offset max then max else if F64.gt 0.0 offset then 0.0 else offset
+
+// ═══ Dragging a scroll region ═══
+//
+// A scroll region can be scrolled by dragging inside it, the way a touch device
+// and a trackpad's "drag to pan" both work. The rules:
+//
+//   * a PRESS on a region is not yet a drag: it records where the pointer was and
+//     what the offset was, and moves nothing;
+//   * once the pointer has travelled `drag_threshold` the drag is live, and from
+//     then on the offset is `grab_scroll - (y - grab_y)` -- dragging DOWN moves the
+//     content down, which means the offset goes to zero;
+//   * the release stops it, wherever it lands.
+//
+// Recomputing from the press rather than summing the deltas is what makes a drag
+// exact: a pointer that wanders 30 px and comes back lands where it started,
+// where an accumulation would report whatever rounding the path happened to have.
+//
+// A separate `dragging` flag from the slider's `pressed`: the two are different
+// gestures on different widgets, and a single flag would have a scroll region
+// looking like a held slider (`canopy::event`'s `drag` arm dispatches on the
+// element, so they would not actually collide -- but the theme paints from status,
+// and a scroll region that lit up like a pressed button would be a bug).
+
+/// How far the pointer must travel before a press becomes a drag, in logical units.
+///
+/// The number a UI toolkit usually picks, and for the usual reason: below it a
+/// click with a slightly unsteady hand would scroll the list by a pixel or two,
+/// which reads as the list jumping when you click a row.
+pub def drag_threshold : F64 := 4.0
+
+/// `s` with a drag started at pointer `y`: nothing moves yet.
+pub def WidgetState.grab_at (s : WidgetState) (y : F64) : WidgetState :=
+    let s2 : WidgetState := {
+        s with grab_y := y, grabbed := true, dragging := false, grab_scroll := s.scroll,
+    } in s2
+
+/// `s` after the pointer reached `y` mid-drag: the offset follows, once the drag
+/// has passed the threshold.
+pub def WidgetState.dragged_to (s : WidgetState) (y : F64) : WidgetState :=
+    if Bool.not s.grabbed
+    then s
+    else if Bool.not s.dragging && Bool.not (past_threshold (y - s.grab_y))
+    then s
+    else
+        let s2 : WidgetState := { s with dragging := true } in
+        WidgetState.with_scroll s2 (s.grab_scroll - (y - s.grab_y))
+
+/// Whether a displacement has passed the drag threshold, in either direction.
+pub def past_threshold (dy : F64) : Bool :=
+    F64.gt dy drag_threshold || F64.gt (0.0 - dy) drag_threshold
+
+/// `s` with any drag released.
+pub def WidgetState.release_drag (s : WidgetState) : WidgetState :=
+    { s with grabbed := false, dragging := false }
 
 // ═══ A table of them ═══
 

@@ -22,7 +22,7 @@ use lib::input {
     backspace, delete_forward, extend, insert, move, select_all, to_end,
     to_start, Field,
 }
-use lib::types {Modifiers}
+use lib::types {Event, Modifiers}
 
 // ═══ The names ═══
 
@@ -109,5 +109,58 @@ pub def consumes (key : String) (mods : Modifiers) : Bool :=
         || String.beq key key_right
         || String.beq key key_home
         || String.beq key key_end
+        || (Modifiers.primary mods && is_shortcut_letter key)
         || (Modifiers.primary mods && String.beq key "a")
         || (is_one_char key && Bool.not (Modifiers.primary mods))
+
+// ═══ Clipboard shortcuts ═══
+//
+// Cmd/Ctrl-C, -X, -V and -A are not keys a text field should receive as TEXT, and
+// they are also not ordinary key events: a copy and a paste cross the system
+// clipboard, which a pure `handle_key` cannot touch. So the mapping splits in two:
+//
+//   * `handle_key` CLAIMS the chord (via `is_shortcut_letter`), so the letter is
+//     never typed into the field, and `a` performs Select All as an ordinary edit;
+//   * `shortcut_of` NAMES the chord, so a shell can synthesise the `Event` the
+//     router understands.
+//
+// Two spellings live here because two platforms deliver them differently: a browser
+// fires `copy`/`cut`/`paste` events (so `canopy_web` maps those straight to
+// `Event.copy` and friends), while SDL reports only a keystroke (so
+// `canopy_desktop` calls `shortcut_of`). Keeping the name in the pure layer is what
+// makes the SDL half a three-line dispatch, and what lets a test assert the chord
+// table without a window.
+
+/// The chord names `shortcut_of` answers.
+///
+/// Strings rather than an `Event`, because a PASTE is not expressible without the
+/// clipboard's text -- the shell has to read it first -- so an `Event` here would
+/// have to carry a placeholder that every caller then had to remember to replace.
+/// `chord_*` names what the user ASKED FOR; the shell turns that into an event.
+pub def chord_copy : String := "copy"
+pub def chord_cut : String := "cut"
+pub def chord_paste : String := "paste"
+
+/// The letters a primary modifier turns into a clipboard shortcut.
+///
+/// Select-all is NOT among them: `a` reaches `handle_key` as an ordinary edit (it sets
+/// the caret and the anchor), so `consumes` names it separately below. Listing it here
+/// would make `shortcut_of` claim it too, and the two would disagree about what the
+/// chord means.
+def is_shortcut_letter (key : String) : Bool :=
+    String.beq key "c" || String.beq key "x" || String.beq key "v"
+
+/// The clipboard chord a primary-modified key press means, or `Option.none`.
+///
+/// `a` is deliberately absent: Select All is an EDIT with no clipboard involved, so
+/// it goes through `handle_key` and would only be duplicated here.
+pub def shortcut_of (key : String) (mods : Modifiers) : Option String :=
+    if Bool.not (Modifiers.primary mods)
+    then Option.none
+    else if String.beq key "c"
+    then Option.some chord_copy
+    else if String.beq key "x"
+    then Option.some chord_cut
+    else if String.beq key "v"
+    then Option.some chord_paste
+    else Option.none

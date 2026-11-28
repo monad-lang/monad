@@ -39,8 +39,8 @@
 /// Correct first.
 use canopy {Color, Element, Event, Modifiers, Primitive, Rect}
 use canopy::event {
-    Routed, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw, Routed.widgets,
-    dispatch, pointer_after,
+    Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
+    Routed.widgets, dispatch, pointer_after,
 }
 use canopy::headless {Frame, layout_frame, Frame.elements, Frame.prims, Frame.rects_of}
 use canopy::keys {key_escape, key_tab}
@@ -53,14 +53,15 @@ use canopy::widget {
 use canopy_layout {Point, TextMetrics}
 use canopy_theme::paint {wrap}
 use canopy_theme {Theme, light_of, themed}
-use canopy_raster {Canvas, Canvas.new}
+use canopy_raster {Canvas, Canvas.new, ImageStore, ImageStore.empty}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
     Window.close, Window.create, Window.height, Window.renderer_name, Window.width,
 }
 use trunk::command {Command}
 use lib::shell {
-    Painted, area_of, frame_of, paint, pixels_of, show, to_canopy,
+    Painted, area_of, clipboard_event, copy_to_clipboard, frame_of, paint, paint_images,
+    pixels_of, show, to_canopy,
 }
 
 /// A pending `Command.after`, as the loop stores it.
@@ -105,7 +106,15 @@ pub type Program (S : Type) (Msg : Type) {
         (start : S)
         (update : (S -> Msg -> Pair S (Command Unit Msg Unit)))
         (draw : (S -> Element Msg))
-        (on_start : (Command Unit Msg Unit)),
+        (on_start : (Command Unit Msg Unit))
+        /// The images the view's `Primitive.image` handles name.
+        ///
+        /// The STORE belongs to the program rather than to the loop's session: the
+        /// pixels are decoded once, at startup, and every frame draws the same ones.
+        /// A view is pure and cannot allocate, so a picture has to be registered before
+        /// the first frame -- which is what `program_with_images` is for. The default is
+        /// empty, and an unknown handle draws the placeholder block.
+        (images : ImageStore),
 }
 
 /// The model a program starts from.
@@ -130,31 +139,46 @@ pub def Program.update {S : Type} {Msg : Type} (p : Program S Msg)
 pub def Program.on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
     program_on_start p
 
-// The four projections. Each binds exactly one thing and wildcards the rest; the style
-// ratchet counts a pattern with two or more wildcards among four or more binders, which is
-// why the `update` selector below is the only one that needs care.
+// The four projections. Every pattern binds ALL FOUR fields -- three of them to `_` --
+// rather than stopping early with a rest pattern.
+//
+// That is not style, it is a codegen requirement: `lang/src/elim_lower.mo` peels one
+// lambda per constructor field and rejects a minor with fewer (`Term.elim minor has fewer
+// lambdas than its constructor has fields`). So `Program.program s rest => s` fails to
+// compile while `Program.program s u d c => s` is fine. Nothing catches it until a def is
+// REACHABLE from a built binary, which is why only the windowed gate ever saw it: the
+// unit tests reach the other three projections and never `Program.start`.
 #[partial]
 def program_start {S : Type} {Msg : Type} (p : Program S Msg) : S :=
-    match p { Program.program s rest => s }
+    match p { Program.program s u d c i => s }
 
 #[partial]
 def program_fn {S : Type} {Msg : Type} (p : Program S Msg)
     : (S -> Msg -> Pair S (Command Unit Msg Unit)) :=
-    match p { Program.program s u d c => u }
+    match p { Program.program s u d c i => u }
 
 #[partial]
 def program_draw {S : Type} {Msg : Type} (p : Program S Msg) : (S -> Element Msg) :=
-    match p { Program.program s u d c => d }
+    match p { Program.program s u d c i => d }
 
 #[partial]
 def program_on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
-    match p { Program.program s u d c => c }
+    match p { Program.program s u d c i => c }
 
-/// Build a program from its four parts.
+/// The images the view's `Primitive.image` handles name.
+#[partial]
+def program_images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
+    match p { Program.program s u d c i => i }
+
+/// The images the view's `Primitive.image` handles name.
+pub def Program.images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
+    program_images p
+
+/// Build a program from its four parts, with no images.
 def program_mk {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) : Program S Msg :=
-    Program.program start update draw on_start
+    Program.program start update draw on_start ImageStore.empty
 
 /// A program from its three parts, with nothing to run at startup.
 ///
@@ -170,6 +194,17 @@ pub def program_with_start {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) : Program S Msg :=
     program_mk start update draw on_start
+
+/// A program whose view draws pictures.
+///
+/// `images` is the store the view's handles name -- `canopy_raster::ImageStore.add`'s
+/// answer, decoded once before the loop starts. Kept as its own constructor rather than
+/// a parameter on `program_of` because most apps have no pictures, and a `Program` built
+/// with an empty store is the same value either way.
+pub def program_with_images {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    (on_start : Command Unit Msg Unit) (images : ImageStore) : Program S Msg :=
+    Program.program start update draw on_start images
 
 /// The model plus everything the runtime owns: the widget table, the pending timers,
 /// and the loop's own bookkeeping.
@@ -534,10 +569,10 @@ pub def frame_prims {Msg : Type} (painted : Painted) (drawn : List Drawn) (ws : 
 /// under a label: the display list and the themed list have different lengths, so they
 /// cannot share a walk.
 def paint_frame {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
-    (ws : WidgetStates) (t : Theme) (background : Color) : IO Unit := do {
+    (ws : WidgetStates) (t : Theme) (images : ImageStore) (background : Color) : IO Unit := do {
     let f : Frame Msg := layout_frame m view area;
     let prims : List Primitive := frame_prims (frame_of m view area) (Frame.prims f) ws t;
-    paint c prims background
+    paint_images c prims images background
 }
 
 // ═══ The loop ═══
@@ -598,7 +633,7 @@ def open_canvas {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (backgrou
     let first : Turn S Msg := run_command s0 started (Program.on_start p);
     let s : Session S Msg := Turn.session first;
     let t : Theme := light_of unit;
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t background;
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background;
     let _ <- show w c;
     loop w c m background t p quit_after_ms 1i64 started s
 }
@@ -691,7 +726,7 @@ def present_now {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetri
 /// can ignore the result without a `let _ <-`.
 def show_frame {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (s : Session S Msg) : IO Bool := do {
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t background;
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background;
     show w c
 }
 
@@ -794,15 +829,62 @@ def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
     (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) := do {
     let f : Frame Msg := layout_frame m (view_of p s) (area_of w);
+    // A Cmd/Ctrl-C chord arrives as an ordinary `key_down`. `clipboard_event` reads the
+    // system clipboard for a paste and answers "not a chord" for everything else; what
+    // is routed is the CHORD's event, never the key as well, because the field would
+    // then also see "c" as text -- exactly what `canopy::keys` claims the chord to stop.
+    let chord <- chord_for ev (Frame.elements f) (Session.focused s);
+    let routed_ev : Event := match chord { Option.some cev => cev, Option.none => ev };
     let r : Routed Msg := dispatch (Frame.elements f) (Frame.rects_of f) (Session.widgets s)
-        (Session.focused s) (Session.pointer s) ev;
+        (Session.focused s) (Session.pointer s) routed_ev;
+    // A copy or a cut reports its text here; the system clipboard is the shell's, so
+    // this is where the pure answer becomes an effect.
+    copy_to_clipboard (Routed.clipboard r);
     let focused : I64 := moved_focus r (Session.focused s);
     let next : Session S Msg := Session.with_pointer
         (Session.with_state s (Session.model s) (Routed.widgets r) focused)
-        (pointer_after (Session.pointer s) ev);
+        (pointer_after (Session.pointer s) routed_ev);
     fold_msgs w c m background t p quit_after_ms frames started (ticks unit) next
         (Routed.messages r);
 }
+
+/// The `Event` a keystroke should be routed AS: the clipboard event when the key is a
+/// primary-modified chord and a text field has focus, otherwise nothing.
+///
+/// Focus matters twice over. With nothing focused there is no caret to paste at and no
+/// selection to copy, and swallowing Cmd-C would also hide the chord from an app-level
+/// shortcut table -- so a chord is only claimed when a FIELD is what has focus.
+///
+/// The platform delivers no `copy`/`cut`/`paste` event on SDL, which is why this
+/// translation exists at all; the browser half of the story is Phase 7's, where those
+/// three are real events.
+def chord_for {Msg : Type} (ev : Event) (es : List (Element Msg)) (focused : I64)
+    : IO (Option Event) :=
+    match ev {
+        Event.key_down key mods repeat =>
+            if Bool.not repeat && field_at es focused
+            then clipboard_event key mods
+            else IO.pure Option.none,
+        _ => IO.pure Option.none,
+    }
+
+/// Whether the element at `i` is a text field -- the only widget a clipboard chord
+/// belongs to today.
+#[terminating]
+def field_at {Msg : Type} (es : List (Element Msg)) (i : I64) : Bool :=
+    match es {
+        List.empty => false,
+        List.cons e rest =>
+            if I64.beq i 0i64
+            then is_text_field e
+            else field_at rest (I64.sub i 1i64),
+    }
+
+def is_text_field {Msg : Type} (e : Element Msg) : Bool :=
+    match e {
+        Element.text_input id value on_input => true,
+        _ => false,
+    }
 
 /// The focus index after a routed event: the router's request when it made one,
 /// otherwise where focus already was.

@@ -15,15 +15,24 @@
 /// spelling, which the parser does not accept in a `match`.
 use canopy::headless {Frame, layout_frame}
 use canopy::render {Drawn, Drawn.prim}
+use canopy::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
 use canopy::types {Element, Event, FontId, Modifiers, MouseButton, Primitive}
 use canopy_layout {Point, Rect, Size, TextMetrics}
 use canopy_paint {Color, ColorBytes}
 use canopy_raster {
-    Canvas, Canvas.buffer, Canvas.clear, Canvas.width, State, damage_rects, draw_with,
+    Canvas, Canvas.buffer, Canvas.clear, Canvas.width, ImageStore, State, damage_rects,
+    draw_with,
 }
+
+// `canopy_raster::lib`'s re-export list carries `decode` and `Rgba`-shaped names too,
+// and importing a name from two `use` lines in one module breaks elaboration in the
+// self-hosted compiler -- the reported error lands in an unrelated def (`pixel_is`,
+// `sdl3::read_surface_pixel`) rather than at the import. Everything named above comes
+// from ONE `use`; `chord_*`/`shortcut_of` come from `canopy::keys` and are distinct.
 use sdl3 {
     SdlEvent, Window, Window.pixel_density, button_left, button_middle, button_right,
-    has_mod, mod_alt, mod_ctrl, mod_gui, mod_shift, present, read_pixel, Rgba, upload,
+    get_clipboard, has_mod, mod_alt, mod_ctrl, mod_gui, mod_shift, present, read_pixel,
+    Rgba, set_clipboard, upload,
 }
 use canopy_text {Font}
 use std::buf {Buf}
@@ -106,6 +115,48 @@ pub def to_canopy (w : Window) (ev : SdlEvent) : Option Event :=
             Option.some Event.close_requested,
     }
 
+/// The clipboard `Event` a primary-modified keystroke means, if any.
+///
+/// SDL reports `Cmd/Ctrl-C` as an ordinary `key_down` whose key NAME already carries
+/// the modifier's effect (`SDL_KMOD_GUI` on macOS turns the keydown into text input,
+/// and the name SDL reports is the letter), so the shell has to look at the modifiers
+/// itself. `canopy::keys::shortcut_of` owns the chord table -- this is only the
+/// `IO` half: a PASTE needs the clipboard's text, which is a platform read, and a
+/// copy or a cut needs nothing.
+///
+/// A paste with an empty clipboard answers `Event.paste ""`, which the router treats
+/// as "insert nothing" rather than as an error: pasting from an empty clipboard is a
+/// no-op everywhere else, and reporting it as a failure would need an error channel
+/// this type does not have.
+pub def clipboard_event (key : String) (mods : Modifiers) : IO (Option Event) :=
+    match shortcut_of key mods {
+        Option.none => IO.pure Option.none,
+        Option.some chord =>
+            if String.beq chord chord_copy
+            then IO.pure (Option.some Event.copy)
+            else if String.beq chord chord_cut
+            then IO.pure (Option.some Event.cut)
+            else paste_now unit,
+    }
+
+def paste_now (u : Unit) : IO (Option Event) := do {
+    let text <- get_clipboard u;
+    IO.pure (Option.some (Event.paste text))
+}
+
+/// Put a routed event's clipboard text on the system clipboard, if there is any.
+///
+/// `Routed.clipboard` is `""` for "nothing to copy", so an empty answer is skipped:
+/// writing `""` would wipe the user's clipboard every time a stray Cmd-C landed on a
+/// field with no selection.
+pub def copy_to_clipboard (text : String) : IO Unit :=
+    if String.is_empty text
+    then IO.pure Unit.unit
+    else do {
+        let _ <- set_clipboard text;
+        IO.pure Unit.unit
+    }
+
 // ═══ Frames ═══
 
 /// What one frame produced: the display list and the rects it damaged.
@@ -166,6 +217,13 @@ pub def paint (c : Canvas) (prims : List Primitive) (background : Color) : IO Un
 /// to `canopy_raster`, which measures it with the same `TextMetrics` the
 /// layout used. A mismatch between the two would show as glyphs that overlap
 /// or leave gaps, which is what the windowed example's pixel probes are for.
+pub def paint_images (c : Canvas) (prims : List Primitive) (images : ImageStore)
+    (background : Color) : IO Unit := do {
+    Canvas.clear c background;
+    let st : State := State.with_images (State.start c) images;
+    draw_with c prims st
+}
+
 pub def paint_font (c : Canvas) (prims : List Primitive) (background : Color)
     (fid : FontId) (font : Font) : IO Unit := do {
     Canvas.clear c background;

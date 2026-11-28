@@ -95,6 +95,27 @@ pub type Event {
     key_up (key : String) (mods : Modifiers),
     /// Committed text from the platform's input method, already composed.
     text_input (text : String),
+    /// Clipboard text to insert at the focused field's caret, replacing any
+    /// selection.
+    ///
+    /// A separate constructor from `text_input` even though the EDIT is the same,
+    /// because the two differ in provenance and a shell has to be able to tell
+    /// them apart: a paste is a shortcut the app may want to observe (an editor
+    /// records "pasted" in its undo stack), and an IME commit is not. The router
+    /// treats them identically today; keeping them distinct is what lets it stop.
+    paste (text : String),
+    /// The platform asked to COPY the current selection (Cmd/Ctrl-C, a context
+    /// menu, a browser `copy` event).
+    ///
+    /// The router answers with the text on `Routed.clipboard`; putting it on the
+    /// system clipboard is the shell's job, because that is an effect and this
+    /// type is the pure layer's vocabulary. A shell that gets a `key_down "c"
+    /// (primary)` can either translate it to this constructor or let the router
+    /// recognise the key itself -- both spellings exist because a browser sends a
+    /// `copy` event and SDL does not.
+    copy,
+    /// The platform asked to CUT: copy the selection, then delete it.
+    cut,
     /// The surface changed size. `scale` is the device-pixel ratio, so a
     /// renderer can pick a different glyph size without the app knowing.
     resized (s : Size) (scale : F64),
@@ -149,6 +170,19 @@ pub type Element (Msg : Type) {
     /// the runtime needs to know the track's length and the value's range, and a
     /// `canvas` reports nothing.
     slider (id : String) (value : F64) (min : F64) (max : F64) (on_change : F64 -> Msg),
+    /// A decoded image, drawn into the box this element is given.
+    ///
+    /// `handle` names an image in the RENDERER's store (`canopy_raster`'s
+    /// `ImageStore`), not the pixels themselves: a display list is a pure value that
+    /// gets copied, diffed and compared, and putting a pixel block inside one would
+    /// make `damage` compare megabytes per entry. A handle the renderer does not know
+    /// -- a view whose file has not loaded yet -- draws the placeholder block, so a
+    /// missing image is visible rather than invisible.
+    ///
+    /// `width`/`height` are `Length`s for the same reason a `container`'s are: an icon
+    /// wants `fixed`, a banner wants `fill`, and the renderer scales to whatever the
+    /// solver decided.
+    image (width : Length) (height : Length) (handle : I64),
     /// A child tagged with what it IS, for a theme to paint. The tag is opaque to
     /// `canopy` -- `"button"`, `"card"`, `"toggler"` are `canopy_widgets`''
     /// vocabulary, not the core's -- and it is carried onto every display-list
@@ -190,6 +224,7 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.keyed key child => Element.keyed key (Element.map f child),
         Element.slider id value lo hi on_change =>
             Element.slider id value lo hi (fn (v : F64) => f (on_change v)),
+        Element.image width height handle => Element.image width height handle,
         Element.styled kind child => Element.styled kind (Element.map f child),
     }
 

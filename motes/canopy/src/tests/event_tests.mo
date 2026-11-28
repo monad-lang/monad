@@ -12,16 +12,17 @@
 use canopy_layout {Align, Edges, Length, Point, Rect, TextMetrics}
 use canopy_paint {Color}
 use lib::event {
-    Routed, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
+    Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
     Routed.widgets, hover_at, pointer_after, pressed_index, release_all, dispatch,
     slider_at, slider_value, topmost,
 }
+use lib::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
 use lib::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
 use lib::types {Element, Event, Modifiers, MouseButton}
 use lib::widget {
-    WidgetId, WidgetId.of_element, WidgetState, WidgetState.hovered, WidgetState.scroll,
-    WidgetState.with_extent, WidgetStates, WidgetStates.count, WidgetStates.get,
-    WidgetStates.empty, WidgetStates.set,
+    WidgetId, WidgetId.of_element, WidgetState, WidgetState.dragging, WidgetState.grabbed,
+    WidgetState.hovered, WidgetState.scroll, WidgetState.with_extent, WidgetStates,
+    WidgetStates.count, WidgetStates.empty, WidgetStates.get, WidgetStates.set,
 }
 
 /// 8 px per character, 16 px tall -- so every rect below is arithmetic.
@@ -107,6 +108,18 @@ def press (x : F64) (y : F64) : Event := Event.mouse_down MouseButton.left (at x
 
 /// A pointer move to `(x, y)`.
 def move (x : F64) (y : F64) : Event := Event.cursor_moved (at x y)
+
+/// A keystroke of `k` with the platform's primary modifier held.
+///
+/// `logo`, not `ctrl`: `Modifiers.primary` is the logo bit, which is what a macOS
+/// shell sets and what `canopy::keys` tests. A test that used `ctrl` would pass on a
+/// platform whose `primary` happened to be ctrl and fail on the one this checkout
+/// runs on.
+def chord (k : String) : Event := Event.key_down k primary_mods false
+
+/// The primary modifier alone.
+def primary_mods : Modifiers :=
+    let m : Modifiers := { shift := false, ctrl := false, alt := false, logo := true } in m
 
 /// A keystroke of `k` with no modifiers.
 ///
@@ -355,3 +368,276 @@ def test_the_pointer_position_follows_a_pointer_event : Bool :=
     let after_move : Point := pointer_after (at 0.0 0.0) (move 12.0 34.0) in
     let after_key : Point := pointer_after after_move (keystroke "a") in
     F64.beq after_key.x 12.0 && F64.beq after_key.y 34.0
+
+// ═══ The clipboard ═══
+//
+// Two halves, and both are tested: the ROUTER's answer (what text a copy reports,
+// what a paste edits) and the CHORD table `canopy::keys` owns (which key means which
+// clipboard event). The shell's half -- actually writing the system clipboard -- is
+// an SDL call, so the widget loop's windowed gate covers it.
+
+#[test]
+def test_copy_with_nothing_selected_reports_nothing : Bool :=
+    // The caret and the anchor agree, so there is no selection: a stray Cmd-C must
+    // leave the user's clipboard alone rather than wipe it to "".
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) Event.copy in
+    Bool.not (Routed.handled r) && String.is_empty (Routed.clipboard r)
+
+#[test]
+def test_copy_reports_the_selected_text : Bool :=
+    // Select all (Cmd-A) then copy: the answer is the whole value.
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let selected : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "a") in
+    let copied : Routed ActMsg := dispatch es rs (Routed.widgets selected) 0i64 (at 0.0 0.0) Event.copy in
+    Routed.handled copied && String.beq (Routed.clipboard copied) "abc"
+
+#[test]
+def test_a_copy_produces_no_message : Bool :=
+    // Copying is not an edit: the model must not see a `typed` for it, or every app
+    // would treat a copy as a change to its draft.
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let selected : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "a") in
+    let copied : Routed ActMsg := dispatch es rs (Routed.widgets selected) 0i64 (at 0.0 0.0) Event.copy in
+    List.is_empty (Routed.messages copied)
+
+#[test]
+def test_cut_removes_the_selection_and_reports_it : Bool :=
+    // A cut is a copy AND a delete: the clipboard gets the text and the model gets
+    // the shortened value.
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let selected : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "a") in
+    let cut : Routed ActMsg := dispatch es rs (Routed.widgets selected) 0i64 (at 0.0 0.0) Event.cut in
+    String.beq (Routed.clipboard cut) "abc" && is_typed (Routed.messages cut) ""
+
+#[test]
+def test_a_cut_leaves_the_caret_where_the_selection_was : Bool :=
+    // After cutting "abc" out of "abc", the caret is at 0 -- the value is empty, so
+    // anything else would be a caret past the end and the next insert would land in
+    // the wrong place.
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let id : WidgetId := widget_at es 0i64 in
+    let selected : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "a") in
+    let cut : Routed ActMsg := dispatch es rs (Routed.widgets selected) 0i64 (at 0.0 0.0) Event.cut in
+    let after : WidgetState := WidgetStates.get (Routed.widgets cut) id in
+    I64.beq (WidgetState.caret after) 0i64
+
+#[test]
+def test_a_paste_inserts_at_the_caret : Bool :=
+    // A fresh field seeds its caret at the END of the value, so a paste appends.
+    let view : Element ActMsg := text_field "q" "ab" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (Event.paste "XY") in
+    Routed.handled r && is_typed (Routed.messages r) "abXY"
+
+#[test]
+def test_a_paste_over_a_selection_replaces_it : Bool :=
+    // Select all, then paste: the value is the pasted text, not the old text plus it.
+    let view : Element ActMsg := text_field "q" "abc" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let selected : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "a") in
+    let pasted : Routed ActMsg := dispatch es rs (Routed.widgets selected) 0i64 (at 0.0 0.0)
+        (Event.paste "Z") in
+    is_typed (Routed.messages pasted) "Z"
+
+#[test]
+def test_a_paste_with_no_focused_field_does_nothing : Bool :=
+    let view : Element ActMsg := text_field "q" "ab" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 0.0 0.0) (Event.paste "X") in
+    Bool.not (Routed.handled r) && List.is_empty (Routed.messages r)
+
+#[test]
+def test_a_copy_chord_is_claimed_rather_than_typed : Bool :=
+    // Cmd-C must not insert a "c": the value comes back unchanged, which is what
+    // makes the chord safe to claim before the shell reads the clipboard.
+    let view : Element ActMsg := text_field "q" "ab" in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0) (chord "c") in
+    is_typed (Routed.messages r) "ab"
+
+// ═══ The chord table ═══
+
+#[test]
+def test_the_clipboard_chords_are_named : Bool :=
+    match shortcut_of "c" primary_mods {
+        Option.some c => String.beq c chord_copy,
+        Option.none => false,
+    } && (match shortcut_of "x" primary_mods {
+        Option.some c => String.beq c chord_cut,
+        Option.none => false,
+    }) && (match shortcut_of "v" primary_mods {
+        Option.some c => String.beq c chord_paste,
+        Option.none => false,
+    })
+
+#[test]
+def test_a_chord_needs_the_primary_modifier : Bool :=
+    // A bare "c" is a letter to type, not a copy.
+    match shortcut_of "c" no_mods {
+        Option.some _ => false,
+        Option.none => true,
+    }
+
+#[test]
+def test_select_all_is_not_a_clipboard_chord : Bool :=
+    // Cmd-A is an EDIT (it moves the caret and the anchor), not a clipboard
+    // operation, so the chord table must leave it to `handle_key`.
+    match shortcut_of "a" primary_mods {
+        Option.some _ => false,
+        Option.none => true,
+    }
+
+// ═══ Drag-to-scroll ═══
+//
+// A pan is a press, then moves, then a release. The interesting rules: a press is NOT
+// yet a drag (a click that wobbles must not scroll), a drag is computed from the press
+// rather than accumulated (so a round trip lands exactly home), and a release anywhere
+// stops it.
+
+/// A scrollable region with a measured extent, ready to pan: 400 of content in a
+/// 100-tall viewport, so there is 300 of room.
+def pannable (e : Element ActMsg) : Pair (List (Element ActMsg)) (List Rect) :=
+    Pair.pair (els e) (frame_rects e)
+
+/// The region view every pan test uses: 400 wide, 100 tall, with room to scroll.
+def pan_view : Element ActMsg :=
+    Element.container (Edges.zero) (Length.fixed 100.0) (Length.fixed 100.0)
+        (Element.scrollable "list" (Element.text "row" 16.0 (Color.black)))
+
+/// The table a pan starts from: "list" measured at 400 by 100.
+def pan_seeded (es : List (Element ActMsg)) : WidgetStates :=
+    let id : WidgetId := widget_at es 1i64 in
+    WidgetStates.set WidgetStates.empty id (WidgetState.with_extent WidgetState.initial 400.0 100.0)
+
+#[test]
+def test_a_press_on_a_scroll_region_grabs_without_moving : Bool :=
+    // A press records the grab and moves nothing: a click is not a drag.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let r : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 10.0) (press 10.0 10.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets r) id in
+    WidgetState.grabbed s && F64.beq (WidgetState.scroll s) 0.0 && Bool.not (WidgetState.dragging s)
+
+#[test]
+def test_a_drag_inside_the_threshold_does_not_scroll : Bool :=
+    // Two pixels of travel is a click with an unsteady hand, not a pan.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 10.0) (press 10.0 10.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 12.0)
+        (move 10.0 12.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets moved) id in
+    F64.beq (WidgetState.scroll s) 0.0 && Bool.not (WidgetState.dragging s)
+
+#[test]
+def test_a_drag_past_the_threshold_pans_the_region : Bool :=
+    // Dragging UP (a decreasing y) moves the content up, so the offset grows.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 90.0) (press 10.0 90.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 50.0)
+        (move 10.0 50.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets moved) id in
+    F64.beq (WidgetState.scroll s) 40.0 && WidgetState.dragging s
+
+#[test]
+def test_a_pan_is_computed_from_the_press_not_accumulated : Bool :=
+    // Out 100 and back: the offset returns exactly to where the press started. An
+    // accumulating version would have rounded along the way and be off by a bit.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 90.0) (press 10.0 90.0) in
+    let out : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 190.0)
+        (move 10.0 190.0) in
+    let back : Routed ActMsg := dispatch es rs (Routed.widgets out) (-1i64) (at 10.0 90.0)
+        (move 10.0 90.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets back) id in
+    F64.beq (WidgetState.scroll s) 0.0
+
+#[test]
+def test_a_pan_is_clamped_to_the_measured_extent : Bool :=
+    // Dragging far past the end stops at the end rather than running off.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 90.0) (press 10.0 90.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 -900.0)
+        (move 10.0 -900.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets moved) id in
+    F64.beq (WidgetState.scroll s) 300.0
+
+#[test]
+def test_a_release_stops_the_drag : Bool :=
+    // A release anywhere ends the pan, so a pointer that leaves the region and lets go
+    // does not leave the list following it.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 90.0) (press 10.0 90.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 50.0)
+        (move 10.0 50.0) in
+    let up : Routed ActMsg := dispatch es rs (Routed.widgets moved) (-1i64) (at 10.0 50.0)
+        (Event.mouse_up MouseButton.left (at 10.0 50.0)) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets up) id in
+    Bool.not (WidgetState.grabbed s) && Bool.not (WidgetState.dragging s)
+
+#[test]
+def test_a_pan_after_a_release_does_nothing : Bool :=
+    // The offset stays where the release left it, and a later move changes nothing
+    // because no drag is live.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let seeded : WidgetStates := pan_seeded es in
+    let id : WidgetId := widget_at es 1i64 in
+    let down : Routed ActMsg := dispatch es rs seeded (-1i64) (at 10.0 90.0) (press 10.0 90.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets down) (-1i64) (at 10.0 50.0)
+        (move 10.0 50.0) in
+    let up : Routed ActMsg := dispatch es rs (Routed.widgets moved) (-1i64) (at 10.0 50.0)
+        (Event.mouse_up MouseButton.left (at 10.0 50.0)) in
+    let after : Routed ActMsg := dispatch es rs (Routed.widgets up) (-1i64) (at 10.0 10.0)
+        (move 10.0 10.0) in
+    let s : WidgetState := WidgetStates.get (Routed.widgets after) id in
+    F64.beq (WidgetState.scroll s) 40.0
+
+#[test]
+def test_a_release_over_an_untouched_region_creates_no_slot : Bool :=
+    // The widget loop compares table counts to decide whether to repaint, so a
+    // release must not invent a slot for a region nothing pressed.
+    let view : Element ActMsg := pan_view in
+    let es : List (Element ActMsg) := els view in
+    let rs : List Rect := frame_rects view in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 10.0 10.0)
+        (Event.mouse_up MouseButton.left (at 10.0 10.0)) in
+    I64.beq (WidgetStates.count (Routed.widgets r)) 0i64

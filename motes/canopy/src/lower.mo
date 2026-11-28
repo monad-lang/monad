@@ -74,6 +74,10 @@ pub def tree_spec (m : TextMetrics) (e : Element Msg) : LayoutSpec :=
         Element.scrollable sid child =>
             LayoutSpec.sized Edges.zero Length.fill Length.fill (tree_spec m child),
         Element.canvas width height draw => LayoutSpec.box width height zero_size,
+        // An image states its own extent like a `canvas` does: it has no intrinsic
+        // size the layout could measure (the pixels live in the renderer's store), so
+        // the author says `fixed`/`fill` and the renderer scales to the result.
+        Element.image width height handle => LayoutSpec.box width height zero_size,
         Element.keyed key child =>
             LayoutSpec.sized Edges.zero Length.shrink Length.shrink (tree_spec m child),
         // A slider states its own extent: a track has a natural length, and a

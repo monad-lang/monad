@@ -225,6 +225,26 @@ pub def field_row {Msg : Type} (l : String) (w : F64) (control : Element Msg) (i
         control,
     ]
 
+// ═══ Images ═══
+
+/// An image, drawn into the box the caller's `Length`s describe.
+///
+/// `handle` is the number a renderer's image STORE handed back when the bytes were
+/// decoded (`canopy_raster::ImageStore.add`), not a path or a file name: the pixels
+/// live with the renderer, and the view only names them. A handle the renderer does
+/// not know -- a picture whose bytes have not loaded yet -- draws a grey block, so
+/// the space is reserved and the missing image is visible.
+///
+/// Keyed by `id` rather than by the handle, so an app that loads a DIFFERENT picture
+/// into the same slot keeps the widget's identity -- which matters to the damage diff,
+/// where a handle swap is a changed drawing in the same place.
+pub def image (id : String) (handle : I64) (w : Length) (h : Length) : Element Msg :=
+    Element.keyed (key_for id "image") (Element.image w h handle)
+
+/// A square image of `size`, which is what an icon or an avatar is.
+pub def icon (id : String) (handle : I64) (size : F64) : Element Msg :=
+    image id handle (Length.fixed size) (Length.fixed size)
+
 // ═══ Text helpers ═══
 
 /// The text a field currently holds, per the model. A convenience so an app's `view`
