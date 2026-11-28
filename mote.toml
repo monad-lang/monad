@@ -73,6 +73,7 @@ members = [
   "motes/canopy_widgets",
   "motes/canopy_desktop",
   "motes/canopy_web",
+  "motes/canopy_gl",
   "motes/tui",
   "motes/tls",
   "motes/serde",
@@ -257,6 +258,9 @@ path = "motes/canopy_desktop"
 
 [workspace.dependencies.canopy_web]
 path = "motes/canopy_web"
+
+[workspace.dependencies.canopy_gl]
+path = "motes/canopy_gl"
 
 [workspace.dependencies.tui]
 path = "motes/tui"

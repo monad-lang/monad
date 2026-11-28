@@ -224,6 +224,11 @@ export const stub = {
   /// other paths behave.
   canvasFrames: [],
   canvasEnabled: false,
+  /// WebGL support: `canvas.getContext('webgl')` answers `glFactory()`'s object, so a
+  /// GPU backend's shader/buffer/draw wiring can be exercised without a driver. Off by
+  /// default, for the same reason `canvasEnabled` is.
+  webglEnabled: false,
+  glFactory: null,
   lastCreated: null,
   createdCount: 0,
   clipboardText: 'from-clipboard',
@@ -306,6 +311,9 @@ function addCanvas(node) {
   node.width = Number(node.attrs && node.attrs.width) || 300;
   node.height = Number(node.attrs && node.attrs.height) || 150;
   node.getContext = (kind) => {
+    if (kind === 'webgl' || kind === 'webgl2' || kind === 'experimental-webgl') {
+      return stub.webglEnabled && stub.glFactory ? stub.glFactory() : null;
+    }
     if (kind !== '2d') return null;
     return {
       createImageData(w, h) {

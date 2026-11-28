@@ -1,0 +1,44 @@
+# Canopy's GPU backend: the same `Primitive` display list, flattened into
+# triangles and drawn by WebGL.
+#
+# `plans/library-ideas/canopy.md` Phase 8. The reason this mote exists as its own
+# package rather than as a mode of `canopy_raster` is that the interesting work is
+# GEOMETRY -- resolving a clip stack, expanding a rounded rect, turning a glyph run
+# into texture quads -- and geometry is pure. `geometry.mo` has no window, no
+# context and no driver, so its tests assert on vertices; `gl.mo` does the platform
+# calls and is covered by the wasm smoke gate.
+[mote]
+name = "canopy_gl"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+[dependencies.canopy_raster]
+workspace = true
+
+[dependencies.canopy_text]
+workspace = true
+
+[dependencies.web_wasm]
+path = "../web_wasm"
+
+# Affine-by-default migration exception: the flattener threads a `Mesh`
+# accumulator through its recursion and reads the display-list entry's fields
+# several times, which is "read a value many times" by construction. See
+# plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
