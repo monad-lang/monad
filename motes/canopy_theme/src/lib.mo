@@ -12,8 +12,21 @@ pub use lib::theme {
 
 pub use lib::chrome {button, checkbox, text_input, focus_ring}
 
+// Interaction status, and the per-widget styles a theme resolves from it. This is
+// the `Theme -> Status -> Style` third of the widget API.
+pub use lib::status {
+    Interaction, Interaction.idle, Interaction.hovered, Interaction.pressed,
+    Interaction.focused, Interaction.disabled,
+    Style, Style.fill, Style.border, Style.ink, Style.of_colors,
+    interaction_of, box,
+    Theme.button_style, Theme.primary_style, Theme.field_style, Theme.card_style,
+    Theme.track_off, Theme.track_on, Theme.knob, Theme.toggler_style,
+    Theme.slider_track, Theme.slider_fill, Theme.slider_knob,
+    Theme.radio_on, Theme.radio_off,
+}
+
+// The tag-driven paint pass: what replaced Phase 5's index-based `Specs`.
 pub use lib::paint {
-    Kind, Kind.button_box, Kind.checkbox_box, Kind.input_box, Kind.focus,
-    Box, Box.at, Box.rect, Box.prims, DisplayList, display_of, wrap,
-    themed, prims_of, boxes_of, paint, bounds_of,
+    DisplayList, wrap, themed, tag_button, tag_primary, tag_text_input, tag_card,
+    is_active,
 }
