@@ -2137,6 +2137,35 @@ fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
   let id = extract_handle_id(&args[0])?;
   let idx = extract_int(&args[1])?;
   let b = buf_lookup(id)?;
+  let suffix = match want {
+    BufElem::F32 => NumSuffix::F32,
+    BufElem::F64 => NumSuffix::F64,
+    BufElem::I32 => NumSuffix::I32,
+    BufElem::U8 => NumSuffix::U8,
+    BufElem::I64 => NumSuffix::I64,
+  };
+  // The float kinds answer an `F32`/`F64` VALUE, not bits: the payload is a
+  // single-precision (resp. double) element, and the runtime carries an
+  // `F32` as the f32-rounded value held in a double (`bits_to_float`). This
+  // returned `IrLit::Num(f64_bits, F32)` -- an integer whose digits happened
+  // to be a bit pattern -- which every consumer of a float then rejected.
+  if matches!(want, BufElem::F32 | BufElem::F64) {
+    let v = if !b.ok(idx, want) {
+      0.0
+    } else {
+      let off = idx as usize * want.bytes();
+      if want == BufElem::F32 {
+        let mut a = [0u8; 4];
+        a.copy_from_slice(&b.bytes[off..off + 4]);
+        f32::from_le_bytes(a) as f64
+      } else {
+        let mut a = [0u8; 8];
+        a.copy_from_slice(&b.bytes[off..off + 8]);
+        f64::from_le_bytes(a)
+      }
+    };
+    return Ok(Value::Lit(IrLit::Float(crate::term::F64Wrap(v), suffix)));
+  }
   let word = if !b.ok(idx, want) {
     0
   } else {
@@ -2147,23 +2176,8 @@ fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
         a.copy_from_slice(&b.bytes[off..off + 8]);
         i64::from_le_bytes(a)
       }
-      BufElem::F64 => {
-        let mut a = [0u8; 8];
-        a.copy_from_slice(&b.bytes[off..off + 8]);
-        // The payload IS the double's bit pattern, which is what `F64`
-        // means under this ABI (and what a memref<f64> kernel reads).
-        i64::from_le_bytes(a)
-      }
-      BufElem::F32 => {
-        let mut a = [0u8; 4];
-        a.copy_from_slice(&b.bytes[off..off + 4]);
-        // Widen the single-precision value into the double that carries
-        // an `F32` on this runtime -- the same rounding `monad_f32_bits`
-        // performs, so `set` then `get` is identity for any f32-exact
-        // value and rounds a wider one identically on both backends.
-        let f = f32::from_le_bytes(a) as f64;
-        f.to_bits() as i64
-      }
+      // The float kinds returned above; these are the integer walk.
+      BufElem::F32 | BufElem::F64 => 0,
       BufElem::I32 => {
         let mut a = [0u8; 4];
         a.copy_from_slice(&b.bytes[off..off + 4]);
@@ -2171,13 +2185,6 @@ fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
       }
       BufElem::U8 => b.bytes[off] as i64,
     }
-  };
-  let suffix = match want {
-    BufElem::F32 => NumSuffix::F32,
-    BufElem::F64 => NumSuffix::F64,
-    BufElem::I32 => NumSuffix::I32,
-    BufElem::U8 => NumSuffix::U8,
-    BufElem::I64 => NumSuffix::I64,
   };
   Ok(Value::Lit(IrLit::Num(word, suffix)))
 }
@@ -2190,7 +2197,15 @@ fn buf_set(args: &[Value], natives: &NativeTable, want: BufElem) -> Result<Value
   }
   let id = extract_handle_id(&args[0])?;
   let idx = extract_int(&args[1])?;
-  let word = extract_int(&args[2])?;
+  // The value arrives in its OWN boundary convention: an `F32`/`F64` payload
+  // is a FLOAT literal (the f32-rounded value held in a double, see
+  // `bits_to_float`), not a bit pattern. Reading it with `extract_int` was
+  // why every `set_f32` under this evaluator reported "expected an int
+  // literal, got Lit(Float(...))".
+  let (wide, word) = match want {
+    BufElem::F32 | BufElem::F64 => (extract_float(&args[2])?, 0),
+    _ => (0.0, extract_int(&args[2])?),
+  };
   crate::runtime::global::with_mut::<InterpretedBuf, _>(id, |b| {
     if !b.ok(idx, want) {
       return;
@@ -2198,11 +2213,11 @@ fn buf_set(args: &[Value], natives: &NativeTable, want: BufElem) -> Result<Value
     let off = idx as usize * want.bytes();
     match want {
       BufElem::I64 => b.bytes[off..off + 8].copy_from_slice(&word.to_le_bytes()),
-      BufElem::F64 => b.bytes[off..off + 8].copy_from_slice(&word.to_le_bytes()),
+      BufElem::F64 => b.bytes[off..off + 8].copy_from_slice(&wide.to_le_bytes()),
       BufElem::F32 => {
         // Narrow before storing, so the payload holds the single-precision
         // value a kernel reads -- `monad_buf_set_f32`'s `(float)d`.
-        let f = f64::from_bits(word as u64) as f32;
+        let f = wide as f32;
         b.bytes[off..off + 4].copy_from_slice(&f.to_le_bytes());
       }
       BufElem::I32 => b.bytes[off..off + 4].copy_from_slice(&(word as i32).to_le_bytes()),
