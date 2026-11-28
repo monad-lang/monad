@@ -1858,7 +1858,7 @@ fn bytebuf_alloc(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEva
     }
   };
   let len = if n < 0 { 0 } else { n as usize };
-  let id = crate::runtime::global::register(vec![0u8; len]);
+  let id = register_byte_buf(vec![0u8; len]);
   raw_io_wrap(natives, handle_value(id))
 }
 
@@ -1869,7 +1869,7 @@ fn bytebuf_of_list(args: &[Value], natives: &NativeTable) -> Result<Value, CoreE
     ));
   }
   let bytes = byte_list_bytes(&args[0], natives)?;
-  let id = crate::runtime::global::register(bytes);
+  let id = register_byte_buf(bytes);
   raw_io_wrap(natives, handle_value(id))
 }
 
@@ -1906,9 +1906,7 @@ fn bytebuf_to_list(args: &[Value], natives: &NativeTable) -> Result<Value, CoreE
   }
   let id = extract_handle_id(&args[0])?;
   let len = extract_int(&args[1])?;
-  let bytes = crate::runtime::global::with::<Vec<u8>, _>(id, |v| v.clone()).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("bytebuf_to_list: no buffer for handle {id}"))
-  })?;
+  let bytes = buf_bytes(id, "bytebuf_to_list")?;
   // Same clamping `string_to_list` does for its byte source: a
   // non-positive length is an empty list, never an error. The `min` is
   // the recorded-length clamp the compiled `BufObj` also applies.
@@ -1947,9 +1945,7 @@ fn bytebuf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
       ));
     }
   };
-  let len = crate::runtime::global::with::<Vec<u8>, _>(id, |v| v.len()).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("bytebuf_len: no buffer for handle {id}"))
-  })?;
+  let len = buf_bytes(id, "bytebuf_len")?.len();
   Ok(Value::Lit(IrLit::Num(len as i64, NumSuffix::I64)))
 }
 
@@ -2007,6 +2003,30 @@ impl BufElem {
 struct InterpretedBuf {
   kind: BufElem,
   bytes: Vec<u8>,
+}
+
+/// Register `bytes` as the ONE buffer representation this evaluator has.
+///
+/// `ByteBuf` and `Buf U8` are the same thing (one `BufObj` heap kind in the
+/// compiled backend, `MONAD_BUF_TAG`), so both are registered here as a
+/// `BufElem::U8` `InterpretedBuf` rather than in two tables keyed by two Rust
+/// types. Before this, `ByteBuf` was a bare `Vec<u8>` and `Buf U8` an
+/// `InterpretedBuf`, which is why `buf_of_bytebuf` had to COPY; with one
+/// representation the handle is shared and the cast is free, matching the
+/// compiled backend's behaviour exactly.
+fn register_byte_buf(bytes: Vec<u8>) -> u64 {
+  crate::runtime::global::register(InterpretedBuf {
+    kind: BufElem::U8,
+    bytes,
+  })
+}
+
+/// The bytes of the buffer `id` names, cloned out of the registry. A missing
+/// or wrong-kind handle is an error naming `who`, never a silently empty
+/// buffer -- the same contract the compiled `buf_elem_ok` gate has.
+fn buf_bytes(id: u64, who: &str) -> Result<Vec<u8>, CoreEvalError> {
+  crate::runtime::global::with::<InterpretedBuf, _>(id, |b| b.bytes.clone())
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("{who}: no buffer for handle {id}")))
 }
 
 impl InterpretedBuf {
@@ -2073,14 +2093,11 @@ fn buf_of_bytebuf(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEv
     ));
   }
   let id = extract_handle_id(&args[0])?;
-  let bytes = crate::runtime::global::with::<Vec<u8>, _>(id, |v| v.clone()).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("buf_of_bytebuf: no byte buffer for handle {id}"))
-  })?;
-  let new_id = crate::runtime::global::register(InterpretedBuf {
-    kind: BufElem::U8,
-    bytes,
-  });
-  raw_io_wrap(natives, handle_value(new_id))
+  // ONE representation (see `register_byte_buf`): the handle already names a
+  // `BufElem::U8` `InterpretedBuf`, which is what a `Buf U8` is, so this is
+  // the identity -- the cast the compiled backend makes, not a copy.
+  buf_bytes(id, "buf_of_bytebuf")?;
+  raw_io_wrap(natives, args[0].clone())
 }
 
 /// `buf_len : Buf E -> I64` -- the ELEMENT count (not bytes).
@@ -2245,17 +2262,13 @@ fn bytebuf_to_string(args: &[Value], natives: &NativeTable) -> Result<Value, Cor
   }
   let id = extract_handle_id(&args[0])?;
   let len = extract_int(&args[1])?;
-  let text = crate::runtime::global::with::<Vec<u8>, _>(id, |v| {
-    let take = if len <= 0 {
-      0
-    } else {
-      (len as usize).min(v.len())
-    };
-    String::from_utf8_lossy(&v[..take]).into_owned()
-  })
-  .ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("bytebuf_to_string: no buffer for handle {id}"))
-  })?;
+  let bytes = buf_bytes(id, "bytebuf_to_string")?;
+  let take = if len <= 0 {
+    0
+  } else {
+    (len as usize).min(bytes.len())
+  };
+  let text = String::from_utf8_lossy(&bytes[..take]).into_owned();
   raw_io_wrap(natives, Value::Lit(IrLit::Str(text.into())))
 }
 
@@ -2270,7 +2283,7 @@ fn bytebuf_of_string(args: &[Value], natives: &NativeTable) -> Result<Value, Cor
       ));
     }
   };
-  let id = crate::runtime::global::register(s.as_bytes().to_vec());
+  let id = register_byte_buf(s.as_bytes().to_vec());
   raw_io_wrap(natives, handle_value(id))
 }
 
@@ -2285,9 +2298,9 @@ fn bytebuf_truncate(args: &[Value], natives: &NativeTable) -> Result<Value, Core
   }
   let id = extract_handle_id(&args[0])?;
   let n = extract_int(&args[1])?.max(0) as usize;
-  crate::runtime::global::with_mut::<Vec<u8>, _>(id, |v| v.truncate(n)).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("bytebuf_truncate: no buffer for handle {id}"))
-  })?;
+  crate::runtime::global::with_mut::<InterpretedBuf, _>(id, |v| v.bytes.truncate(n)).ok_or_else(
+    || CoreEvalError::NativeArgError(format!("bytebuf_truncate: no buffer for handle {id}")),
+  )?;
   raw_io_wrap(natives, unit_value())
 }
 
@@ -2305,14 +2318,12 @@ fn bytebuf_copy_into(args: &[Value], natives: &NativeTable) -> Result<Value, Cor
   let dst = extract_handle_id(&args[0])?;
   let offset = extract_int(&args[1])?;
   let src_id = extract_handle_id(&args[2])?;
-  let src = crate::runtime::global::with::<Vec<u8>, _>(src_id, |v| v.clone()).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("bytebuf_copy_into: no buffer for handle {src_id}"))
-  })?;
-  crate::runtime::global::with_mut::<Vec<u8>, _>(dst, |v| {
-    if offset >= 0 && (offset as usize) <= v.len() {
+  let src = buf_bytes(src_id, "bytebuf_copy_into")?;
+  crate::runtime::global::with_mut::<InterpretedBuf, _>(dst, |v| {
+    if offset >= 0 && (offset as usize) <= v.bytes.len() {
       let at = offset as usize;
-      let n = src.len().min(v.len() - at);
-      v[at..at + n].copy_from_slice(&src[..n]);
+      let n = src.len().min(v.bytes.len() - at);
+      v.bytes[at..at + n].copy_from_slice(&src[..n]);
     }
   })
   .ok_or_else(|| {
@@ -3762,9 +3773,7 @@ fn stream_write(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEval
   let args = stream_args(args, 2, "stream_write")?;
   let handle = extract_int(&args[0])?;
   let id = extract_handle_id(&args[1])?;
-  let bytes = crate::runtime::global::with::<Vec<u8>, _>(id, |v| v.clone()).ok_or_else(|| {
-    CoreEvalError::NativeArgError(format!("stream_write: no buffer for handle {id}"))
-  })?;
+  let bytes = buf_bytes(id, "stream_write")?;
   let written = fd_target(handle, "stream_write")?.and_then(|t| match t {
     FdTarget::Stdout => std::io::stdout()
       .write_all(&bytes)

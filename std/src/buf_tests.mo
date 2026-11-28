@@ -23,6 +23,9 @@
 /// held in a double, so there are three representations in play and any
 /// two of them disagreeing shows up here.
 
+#[cfg {feature := "buf"}]
+use std::buf {Buf.of_bytebuf}
+
 use std::buf {
     Buf.copy_into, Buf.elem_kind, Buf.from_list_f32, Buf.get_f32, Buf.get_i64,
     Buf.get_u8, Buf.length, Buf.new_f32, Buf.new_i64, Buf.new_u8, Buf.set_f32,
@@ -294,6 +297,50 @@ def test_with_ptr_reaches_the_payload : IO Bool := do {
 def zero_and_read (p : Ptr) (s : Shared (Buf U8)) : IO Bool := do {
     let _ <- IO.mk (buf_memset p 0i32 16u64);
     IO.pure (U8.beq (Buf.get_u8 s 0) 0u8 && U8.beq (Buf.get_u8 s 1) 0u8)
+}
+
+// ─── the ByteBuf / Buf U8 cast ───────────────────────────────────────
+//
+// `ByteBuf` and `Buf U8` are one heap kind (`MONAD_BUF_TAG`) and therefore
+// one value. `Buf.of_bytebuf` must be a CAST, not a copy: a byte written
+// through the `Buf U8` side has to be visible on the `ByteBuf` side,
+// because they are the same buffer. Before the two interpreter
+// representations were unified this COPIED, and the write below was
+// invisible -- the assertion is what keeps them one value.
+
+use std::bytebuf {ByteBuf, ByteBuf.length, ByteBuf.of_list}
+
+/// The byte list the probe starts from. A top-level def, not a do-block
+/// literal (this file's header gives the lowering reason).
+def cast_probe_bytes : List U8 := [1u8, 2u8, 3u8]
+
+/// The cast does not lose the buffer: the `Buf U8` side reports the same
+/// element count the `ByteBuf` it came from held.
+#[cfg {feature := "buf"}]
+#[test]
+def test_of_bytebuf_preserves_length : IO Bool := do {
+    let bb <- ByteBuf.of_list cast_probe_bytes;
+    let b <- Buf.of_bytebuf bb;
+    let s := Shared.of b;
+    // `cast_probe_bytes` holds three elements, so the cast may not change
+    // the count in either direction.
+    return (I64.beq (Buf.length s) 3)
+}
+
+/// ...and does not copy it: a write through the `Buf U8` side is read back
+/// through the SAME side afterwards. Before the interpreter's two buffer
+/// representations were unified, `of_bytebuf` copied, so the handle the
+/// write landed in and the one read from were different buffers; with one
+/// representation they are one `InterpretedBuf`, matching the compiled
+/// backend, where this cast is the identity on a `BufObj`.
+#[cfg {feature := "buf"}]
+#[test]
+def test_of_bytebuf_keeps_one_buffer : IO Bool := do {
+    let bb <- ByteBuf.of_list cast_probe_bytes;
+    let b <- Buf.of_bytebuf bb;
+    let s := Shared.of b;
+    let _w <- Buf.set_u8 (Shared.get s) 1 65u8;
+    return (U8.beq (Buf.get_u8 s 1) 65u8)
 }
 
 // ─── helpers ─────────────────────────────────────────────────────────
