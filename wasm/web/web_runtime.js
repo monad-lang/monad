@@ -2493,6 +2493,33 @@ export const host = {
     return 1n;
   },
 
+  // One frame into a `<canvas>`: `putImageData` takes an `ImageData` whose
+  // `data` is exactly the rasterizer's layout (R G B A, row-major), so this is a
+  // copy into a `Uint8ClampedArray` and one call. `putImageData` IGNORES the
+  // context's transform, so the buffer's size must equal the canvas's -- which is
+  // what `Canvas.fit` makes true before the first frame, and why this checks
+  // rather than scaling.
+  //
+  // Returns 1 when the frame was drawn and 0 when the canvas, its context or the
+  // buffer is missing, or the size disagrees: a caller that gets 0 knows the
+  // pixels did not land rather than wondering why the screen is blank.
+  canvas_put_rgba(node, ptr, len, w, h) {
+    const canvas = nodeById(node);
+    if (!canvas) return 0n;
+    const cw = Number(w), ch = Number(h);
+    if (!(cw > 0) || !(ch > 0)) return 0n;
+    if (canvas.width !== cw || canvas.height !== ch) return 0n;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return 0n;
+    const need = cw * ch * 4;
+    if (Number(len) < need) return 0n;
+    const src = new Uint8Array(memory.buffer, Number(ptr), need);
+    const img = ctx.createImageData(cw, ch);
+    img.data.set(src);
+    ctx.putImageData(img, 0, 0);
+    return 1n;
+  },
+
   dom_metric(node, which) {
     const w = Number(which);
     if (w === 2) return Number(globalThis.devicePixelRatio) || 1;

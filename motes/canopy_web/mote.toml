@@ -1,0 +1,56 @@
+# Canopy's browser backend: the same pure `Element`/`Event`/`Primitive` layer,
+# driven by `web_wasm` and drawn into a `<canvas>`.
+#
+# `plans/library-ideas/canopy.md` Phase 7. This mote is the counterpart to
+# `canopy_desktop`: `shell.mo` is the translation (a `web_event::WebEvent` ->
+# `canopy::Event`, a `Canvas` -> `putImageData`), and `web_loop.mo` is the loop.
+# The element tree, the router, the theme and the rasterizer are all shared with
+# the desktop backend -- only the platform boundary differs, which is the whole
+# point of Canopy not knowing about a window.
+[mote]
+name = "canopy_web"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+[dependencies.canopy_raster]
+workspace = true
+
+[dependencies.canopy_text]
+workspace = true
+
+[dependencies.canopy_theme]
+workspace = true
+
+[dependencies.web_wasm]
+path = "../web_wasm"
+
+[dependencies.web_event]
+path = "../web_event"
+
+# `Command` -- the "what should the runtime do next" value a backend interprets.
+# `trunk` is the cross-backend command vocabulary `canopy_desktop` uses too, so a
+# `Msg`/`Command` pair an app is written against means the same thing on both.
+[dependencies.trunk]
+workspace = true
+
+# Affine-by-default migration exception. A shell reads its own canvas and its
+# session several times per frame, which is "read a value many times" by
+# construction -- the same reason every other canopy mote carries the table.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

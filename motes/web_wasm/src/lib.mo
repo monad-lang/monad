@@ -88,7 +88,10 @@ pub use lib::console {Console.log}
 pub use lib::try_bridge {TryBridge.push_result}
 pub use lib::worker {Worker.run, Worker.poll, Worker.status, Worker.value, Worker.typ, Worker.error, Worker.notes, Worker.cancel}
 pub use lib::keep {Keep.save, Keep.load}
-pub use lib::canvas {Canvas.client_size, Canvas.buffer_size, Canvas.fit, Canvas.pixel_ratio}
+pub use lib::canvas {
+    Canvas.client_size, Canvas.buffer_size, Canvas.fit, Canvas.pixel_ratio,
+    Canvas.put_rgba,
+}
 pub use lib::gl {
     GlContext, GlShader, GlProgram, GlBuffer, GlTexture, GlVertexArray, GlUniform, GlImage,
     GlFramebuffer, GlAttachment, Gl.create_framebuffer, Gl.bind_framebuffer,

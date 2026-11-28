@@ -1524,6 +1524,13 @@ extern int64_t monad_js_canvas_get_context(int64_t node, int64_t flags);
 __attribute__((import_module("monad"), import_name("canvas_fit")))
 extern int64_t monad_js_canvas_fit(int64_t node);
 
+/* `canvas_put_rgba`: an RGBA byte block into a canvas's 2-D context via
+   `putImageData`. The block crosses as (ptr, len) out of a Monad `Buf U8`, the
+   same convention `fetch_read_bytes` uses, so a frame is one call and no
+   per-pixel import. */
+__attribute__((import_module("monad"), import_name("canvas_put_rgba")))
+extern int64_t monad_js_canvas_put_rgba(int64_t node, int64_t ptr, int64_t len, int64_t w, int64_t h);
+
 __attribute__((import_module("monad"), import_name("dom_metric")))
 extern double monad_js_dom_metric(int64_t node, int64_t which);
 
@@ -1597,6 +1604,16 @@ int64_t web_canvas_get_context(int64_t node, int64_t flags) {
 
 int64_t web_canvas_fit(int64_t node) {
     return monad_js_canvas_fit(node);
+}
+
+/* One frame into a `<canvas>`: `putImageData` with the buffer as the image's
+   pixels. The buffer is the rasterizer's own layout (R G B A, row-major), which
+   is exactly what `ImageData` wants, so no swizzle happens on either side. */
+int64_t web_canvas_put_rgba(int64_t node, int64_t buf, int64_t w, int64_t h) {
+    BufObj* obj = (BufObj*)RT_PTR(buf);
+    if (!obj || obj->header.tag != MONAD_BUF_TAG) return 0;
+    return monad_js_canvas_put_rgba(node, (int64_t)(intptr_t)obj->payload,
+                                    obj->len, w, h);
 }
 
 double web_dom_metric(int64_t node, int64_t which) {

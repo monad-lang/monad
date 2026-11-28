@@ -215,6 +215,15 @@ export class FakeNode {
 
 /// Module-level observation of `createElement`, for identity/count asserts.
 export const stub = {
+  /// `<canvas>` support: every `putImageData` a frame lands in, and a flag that
+  /// makes `createElement('canvas')` hand back a node with a 2-D context.
+  ///
+  /// A browser UI draws its whole surface this way, so a stub without it cannot
+  /// exercise one at all. It is OFF by default: a harness that does not ask for a
+  /// canvas should not silently gain a `getContext` that changes how the runtime's
+  /// other paths behave.
+  canvasFrames: [],
+  canvasEnabled: false,
   lastCreated: null,
   createdCount: 0,
   clipboardText: 'from-clipboard',
@@ -280,6 +289,35 @@ function findAll(node, selector) {
   return found;
 }
 
+/// Give a fake node a 2-D drawing context, so a `<canvas>`-backed UI can paint.
+///
+/// A browser canvas has three parts a rasterizer uses: the drawing BUFFER
+/// (`width`/`height`), the CSS BOX (`clientWidth`/`clientHeight`) that
+/// `Canvas.fit` measures, and a context whose `putImageData` takes the buffer's
+/// bytes. This models exactly those and records every frame, which is all the
+/// Canopy smoke gate reads.
+function addCanvas(node) {
+  // A CSS box, so `Canvas.fit` computes the size the fixture's style attribute
+  // asks for rather than rounding a zero extent up to 1 px.
+  const css = /width:\s*(\d+)px/.exec(node.attrs && node.attrs.style || '');
+  const cssH = /height:\s*(\d+)px/.exec(node.attrs && node.attrs.style || '');
+  node.clientWidth = css ? Number(css[1]) : 300;
+  node.clientHeight = cssH ? Number(cssH[1]) : 150;
+  node.width = Number(node.attrs && node.attrs.width) || 300;
+  node.height = Number(node.attrs && node.attrs.height) || 150;
+  node.getContext = (kind) => {
+    if (kind !== '2d') return null;
+    return {
+      createImageData(w, h) {
+        return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+      },
+      putImageData(img) {
+        stub.canvasFrames.push({ w: img.width, h: img.height, data: img.data });
+      },
+    };
+  };
+}
+
 /// Install the `document` the runtime talks to. `#app` is the mount
 /// container the harnesses select, and is `body`; `body` is `body`; any
 /// other selector is matched against the tree (null when absent, which the
@@ -306,6 +344,7 @@ export function installDocument() {
     createElement(tag) {
       stub.lastCreated = new FakeNode(1, tag.toUpperCase());
       stub.createdCount += 1;
+      if (stub.canvasEnabled && tag.toLowerCase() === 'canvas') addCanvas(stub.lastCreated);
       return stub.lastCreated;
     },
     createElementNS(ns, tag) {

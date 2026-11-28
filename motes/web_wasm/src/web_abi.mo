@@ -500,6 +500,14 @@ def WebImport.canvas_get_context : WebImport :=
 def WebImport.canvas_fit : WebImport :=
     { module := "monad", name := "canvas_fit", params := ["i64"], result := "i64" }
 
+/// One frame's pixels into a 2-D canvas (`putImageData`): the canvas, then the
+/// RGBA block as (ptr, byte length), then the frame's width and height in pixels.
+/// A byte block crosses as a pointer + length, the convention `fetch_read_bytes`
+/// established, so a whole frame is one import call.
+def WebImport.canvas_put_rgba : WebImport :=
+    { module := "monad", name := "canvas_put_rgba",
+        params := ["i64", "i64", "i64", "i64", "i64"], result := "i64" }
+
 def WebImport.dom_metric : WebImport :=
     { module := "monad", name := "dom_metric", params := ["i64", "i64"], result := "f64" }
 
@@ -741,7 +749,8 @@ pub def WebAbi.default : WebAbi :=
             WebImport.event_files_count, WebImport.event_file_i64,
             WebImport.event_file_str, WebImport.event_prevent_default,
             WebImport.event_stop_propagation,
-            WebImport.canvas_get_context, WebImport.canvas_fit, WebImport.dom_metric,
+            WebImport.canvas_get_context, WebImport.canvas_fit,
+            WebImport.canvas_put_rgba, WebImport.dom_metric,
             WebImport.gl_info, WebImport.gl_create, WebImport.gl_delete,
             WebImport.gl_bind, WebImport.gl_shader, WebImport.gl_link, WebImport.gl_log,
             WebImport.gl_location, WebImport.gl_vertex_attrib, WebImport.gl_uniform_f,

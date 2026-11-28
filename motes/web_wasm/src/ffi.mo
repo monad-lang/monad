@@ -382,6 +382,9 @@ def canvas_fit_raw (canvas : Node) : RawIO I64
 #[extern "c" {link_name := "web_dom_metric"}]
 def dom_metric_raw (n : Node) (which : I64) : RawIO F64
 
+#[extern "c" {link_name := "web_canvas_put_rgba"}]
+def canvas_put_rgba_raw (canvas : Node) (pixels : Buf U8) (w : I64) (h : I64) : RawIO I64
+
 #[extern "c" {link_name := "web_gl_info"}]
 def gl_info_raw (ctx : I64) (which : I64) : RawIO I64
 
