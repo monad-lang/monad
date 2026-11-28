@@ -116,16 +116,16 @@
       # version` says which nightly a release was hosted by.
       pins = {
         x86_64-linux = {
-          tag = "nightly-2026-11-22-aaf39e36";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-11-22-aaf39e36/monad-nightly-x86_64-linux";
-          # curl -fsSL "<url>.sha256" -> 842564b8a23e3fdf5fbbda4f88038138a588bd2b15bcdcda32a5233392857bd9
-          sha256 = "sha256-hCVkuKI+P99fu9pPiAOBOKWIvSsVvNzaMqUjM5KFe9k=";
+          tag = "nightly-2026-11-28-f4a72448";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-11-28-f4a72448/monad-nightly-x86_64-linux";
+          # curl -fsSL "<url>.sha256" -> 6367c4d9d71cc94a176969157f62473e64e84414d1501ac74f2e37d0d12d1d36
+          sha256 = "sha256-Y2fE2dccyUoXaWkVf2JHPmToRBTRUBrHTy430NEtHTY=";
         };
         aarch64-darwin = {
-          tag = "nightly-2026-11-22-aaf39e36";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-11-22-aaf39e36/monad-nightly-aarch64-darwin";
-          # curl -fsSL "<url>.sha256" -> 135eac47e42a47fe09961050805f5eaa05fadbd66dbd35fd1ae755f5132936eb
-          sha256 = "sha256-E16sR+QqR/4JlhBQgF9eqgX629ZtvTX9GudV9RMpNus=";
+          tag = "nightly-2026-11-28-f4a72448";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-11-28-f4a72448/monad-nightly-aarch64-darwin";
+          # curl -fsSL "<url>.sha256" -> 44fdf8011750c7fbd8317b70ab67ee8b0087177c31aac12f305e899845278430
+          sha256 = "sha256-RP34ARdQx/vYMXtwq2fuiwCHF3wxqsEvMF6JmEUnhDA=";
         };
       };
 
