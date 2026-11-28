@@ -49,6 +49,15 @@ pub use lib::types {
 // `canopy_layout` now (`motes/canopy_layout/src/metrics.mo` says why).
 pub use lib::lower {tree_spec, flex_style, layout_of}
 
+/// The accessibility tree: an `Element` tree with the roles and the state a screen
+/// reader needs. Pure, so a shell publishes it and a test asserts on it.
+pub use lib::a11y {
+    Role, Node, Node.role, Node.name, Node.value, Node.focus_index, Node.focused,
+    Node.checked, Node.range, Node.bounds, Node.children, Node.is_focusable,
+    Tree, Tree.root, Tree.size, Tree.nodes, Tree.at, Tree.focusables, Tree.focused_node,
+    build, text_of, describe_node, role_name, Tree.describe,
+}
+
 pub use lib::render {
     Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.is_keyed,
     display_list, elements, rects, rect_at, element_at, prims_of,
