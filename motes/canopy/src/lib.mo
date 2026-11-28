@@ -58,8 +58,38 @@ pub use lib::render {
 pub use lib::route {
     hits, lt, not_lt, hit_index, interactive, clickable_from,
     route_pointer, click_at, press_message,
-    focusables, next_in, advance_focus,
-    WidgetState, WidgetState.initial, key_of,
+    focusables, next_in, advance_focus, key_of,
+}
+
+// What the runtime remembers about a widget, and the identity it is filed under.
+pub use lib::widget {
+    WidgetId, WidgetId.at, WidgetId.of_element, WidgetId.same, WidgetId.is_keyed,
+    WidgetState, WidgetState.initial, WidgetState.text_initial,
+    WidgetState.sel_start, WidgetState.sel_end, WidgetState.has_selection,
+    WidgetState.with_hover, WidgetState.with_press, WidgetState.with_focus,
+    WidgetState.with_scroll, WidgetState.scrolled_by, WidgetState.with_extent,
+    WidgetState.with_caret, WidgetState.hovered, WidgetState.pressed, WidgetState.focused,
+    WidgetState.scroll, WidgetState.caret, WidgetState.anchor, WidgetState.max_scroll,
+    WidgetStates, WidgetStates.empty, WidgetStates.find, WidgetStates.get,
+    WidgetStates.set, WidgetStates.items, WidgetStates.count, WidgetStates.statuses,
+    Status, Status.id, Status.hovered, Status.pressed, Status.focused,
+    ids_of, clamp_offset, point_of, rect_or_zero,
+}
+
+// Text editing: the caret/selection machine behind `text_input`.
+pub use lib::input {
+    Field, Field.of_state, Field.of_value, Field.value, Field.state, Field.caret,
+    Field.selection, Field.has_selection,
+    utf8_width, next_boundary, prev_boundary, snap_back, char_count, advance,
+    insert, backspace, delete_forward, delete_selection,
+    move, extend, to_start, to_end, select_all,
+}
+
+// Portable key names, and what each means to a text field.
+pub use lib::keys {
+    key_backspace, key_delete, key_enter, key_escape, key_tab,
+    key_left, key_right, key_up, key_down, key_home, key_end,
+    is_one_char, handle_key, consumes,
 }
 
 pub use lib::headless {
