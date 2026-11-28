@@ -394,3 +394,114 @@ def test_render_if_else_chain : Bool :=
             (Js.Stmt.if_ (Js.Expr.ident "a") [Js.Stmt.ret (Option.some (Js.Expr.int 1))]
                 [Js.Stmt.ret (Option.some (Js.Expr.int 2))]))
         "if (a) {\n  return 1;\n} else {\n  return 2;\n}\n"
+
+// ── function declarations and broken concatenations ─────────────────────
+//
+// The web host's 43 hoisted helpers are `function` declarations, and hoisting
+// is load-bearing: a `host` method may call a helper declared below it. A
+// statement-level `const f = (...) => ...` would put every helper in a
+// temporal dead zone instead, so the node has to render as the declaration.
+
+#[test]
+def test_render_func_decl : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.func_decl "nodeById" ["id"]
+                [Js.Stmt.ret (Option.some
+                    (Js.Expr.or_ (Js.Expr.index (Js.Expr.ident "nodes")
+                        (Js.Expr.call (Js.Expr.ident "Number") [Js.Expr.ident "id"]))
+                        (Js.Expr.null)))]))
+        "function nodeById(id) {\n  return nodes[Number(id)] || null;\n}\n"
+
+/// A declaration nested in a block indents its body one level deeper, which
+/// is what makes an emitted helper inside a `{}` readable at all.
+#[test]
+def test_render_func_decl_is_indented_by_its_block : Bool :=
+    String.beq
+        (Js.render_stmt 1
+            (Js.Stmt.func_decl "f" [] [Js.Stmt.ret (Option.some (Js.Expr.int 1))]))
+        "function f() {\n    return 1;\n  }\n"
+
+/// One part is just the expression: no leading newline, no `+`.
+#[test]
+def test_render_concat_lines_single_part : Bool :=
+    String.beq
+        (Js.render_expr (Js.Expr.concat_lines [Js.Expr.string "only"]))
+        "\"only\""
+
+#[test]
+def test_render_concat_lines_breaks_between_parts : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.const_bind "HINT"
+                (Js.Expr.concat_lines
+                    [Js.Expr.string "first "
+                        , Js.Expr.string "second"])))
+        "const HINT =\n  \"first \" +\n  \"second\";\n"
+
+/// The `+` binding power is what a part sits at: a loose child (a `||`) is
+/// parenthesised so the concatenation keeps its meaning, and a child at the
+/// same power is not.
+#[test]
+def test_render_concat_lines_parenthesises_a_loose_part : Bool :=
+    String.beq
+        (Js.render_expr
+            (Js.Expr.concat_lines
+                [Js.Expr.binary "||" (Js.Expr.ident "a") (Js.Expr.ident "b")
+                    , Js.Expr.binary "+" (Js.Expr.ident "c") (Js.Expr.ident "d")]))
+        "\n  (a || b) +\n  c + d"
+
+/// In statement position the `=` supplies the line break, so a concatenation
+/// indents its parts two spaces and the statement keeps its single `;`.
+#[test]
+def test_render_concat_lines_in_a_return : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.ret (Option.some
+                (Js.Expr.concat_lines [Js.Expr.string "a", Js.Expr.string "b"]))))
+        "return\n  \"a\" +\n  \"b\";\n"
+
+// ── dotted paths ────────────────────────────────────────────────────────
+//
+// `Js.Expr.path` is a NAME writer, not a raw escape hatch: it splits on `.`
+// and renders a member chain, so `globalThis.document.activeElement` and the
+// nested `member` chain are the same tree.
+
+#[test]
+def test_path_renders_a_member_chain : Bool :=
+    String.beq (Js.render_expr (Js.Expr.path "globalThis.document.activeElement"))
+        "globalThis.document.activeElement"
+
+#[test]
+def test_path_matches_the_nested_member_form : Bool :=
+    String.beq (Js.render_expr (Js.Expr.path "a.b.c"))
+        (Js.render_expr
+            (Js.Expr.member (Js.Expr.member (Js.Expr.ident "a") "b") "c"))
+
+/// A segment that is not an identifier is bracketed, exactly as `member`
+/// brackets it -- so `a.0` is `a[0]` rather than a syntax error.
+#[test]
+def test_path_brackets_a_non_ident_segment : Bool :=
+    String.beq (Js.render_expr (Js.Expr.path "a.0")) "a[\"0\"]"
+
+// ── compound assignment ─────────────────────────────────────────────────
+//
+// `out += piece` is NOT `out = out + piece` for the printer: the left side
+// may be a getter or a string, so the compound form is its own statement.
+
+#[test]
+def test_render_compound_assign : Bool :=
+    String.beq
+        (Js.render_stmt 0
+            (Js.Stmt.compound_assign "+=" (Js.Expr.ident "out") (Js.Expr.ident "piece")))
+        "out += piece;\n"
+
+/// The same statement inside a block keeps the single `;` and its indent.
+#[test]
+def test_render_compound_assign_inside_a_block : Bool :=
+    String.beq
+        (Js.render_stmt 1
+            (Js.Stmt.compound_assign "+="
+                (Js.Expr.member (Js.Expr.ident "r") "offset")
+                (Js.Expr.ident "n")))
+        "r.offset += n;\n"

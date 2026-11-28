@@ -40,6 +40,14 @@ pub type Js.Expr {
     null,
     undefined,
     ident (name : String),
+    /// A dotted path written as ONE literal: `globalThis.document`. This is
+    /// a convenience, not an escape hatch -- `path` splits on `.`, requires
+    /// every segment to be a valid identifier, and renders it as a `member`
+    /// chain, so the result is exactly what nesting `member` by hand gives.
+    /// It exists because the host's generated tree has thousands of
+    /// `Math.min(...)`/`e.target.value` reads and they read far better as
+    /// the path they are.
+    path (dotted : String),
     /// `base.field`, or `base["field"]` when `field` is not an identifier.
     member (base : Js.Expr) (field : String),
     /// `base[expr]`.
@@ -86,7 +94,21 @@ pub type Js.Expr {
     await_ (value : Js.Expr),
     /// `value` in a parenthesised position the precedence rules would
     /// otherwise not demand -- an explicitly grouped expression.
-    group (value : Js.Expr)
+    group (value : Js.Expr),
+    /// A string concatenation whose parts are rendered on SEPARATE lines,
+    /// `+`-joined and one indent level deeper than the statement:
+    ///
+    /// ```js
+    /// const FOCUSABLE =
+    ///   'a[href],button,' +
+    ///   'textarea';
+    /// ```
+    ///
+    /// WHERE a long literal breaks belongs to the source, not to a printer
+    /// with a column budget, so this is an explicit node rather than an
+    /// automatic wrap. Each part is rendered at the `+` binding power, so a
+    /// nested expression is parenthesised exactly as it would be in a `+`.
+    concat_lines (parts : List Js.Expr)
 }
 
 /// One entry of a template literal: literal text or a substitution.
@@ -101,6 +123,16 @@ pub struct Js.Method {
     params : List String,
     body : List Js.Stmt
 }
+
+/// A `Js.Method` from its three pieces. A record literal in a `List Js.Method`
+/// has no contextual type the checker can use, so the generated host builds
+/// its method table through this instead of an annotated `let` per entry.
+pub def Js.Method.of (name : String) (params : List String) (body : List Js.Stmt) : Js.Method :=
+    { name := name, params := params, body := body }
+
+/// A `Js.Case` from its two pieces, for the same reason.
+pub def Js.Case.of (test : Option Js.Expr) (body : List Js.Stmt) : Js.Case :=
+    { test := test, body := body }
 
 // ═══ Statements ═══
 
@@ -119,6 +151,11 @@ pub type Js.Stmt {
     assign (name : String) (value : Js.Expr),
     /// `target = value;` for an arbitrary left-hand side (`rec.state = 1`).
     assign_to (target : Js.Expr) (value : Js.Expr),
+    /// `target += value;` and its siblings: a compound assignment passes its
+    /// operator, since `+=` is not `= (`+`)` when the left side has an
+    /// observable read (a getter, or a `+=` on a string that must not become
+    /// a `toString` once).
+    compound_assign (op : String) (target : Js.Expr) (value : Js.Expr),
     expr (value : Js.Expr),
     ret (value : Option Js.Expr),
     if_ (cond : Js.Expr) (then_ : List Js.Stmt) (else_ : List Js.Stmt),
@@ -140,7 +177,11 @@ pub type Js.Stmt {
     switch_ (scrutinee : Js.Expr) (cases : List Js.Case),
     break_,
     continue_,
-    throw_ (value : Js.Expr)
+    throw_ (value : Js.Expr),
+    /// A `function name(params) { body }` declaration. This is how the host's
+    /// 43 hoisted helpers are written: hoisting matters, because a method of
+    /// `host` may call one declared further down the module.
+    func_decl (name : String) (params : List String) (body : List Js.Stmt)
 }
 
 /// One `switch` arm: `case test:` with its statements, or the `default`.
@@ -356,6 +397,7 @@ pub def Js.render_expr (e : Js.Expr) : String :=
         Js.Expr.null => "null",
         Js.Expr.undefined => "undefined",
         Js.Expr.ident name => name,
+        Js.Expr.path dotted => Js.render_path dotted,
         Js.Expr.member base field =>
             if Js.valid_ident field
             then String.concat_list [Js.render_expr_prec Js.call_prec base, ".", field]
@@ -420,7 +462,33 @@ pub def Js.render_expr (e : Js.Expr) : String :=
                 Js.render_expr_prec Js.ternary_prec else_
             ],
         Js.Expr.await_ value => String.concat "await " (Js.render_expr_prec Js.unary_prec value),
-        Js.Expr.group value => String.concat_list ["(", Js.render_expr value, ")"]
+        Js.Expr.group value => String.concat_list ["(", Js.render_expr value, ")"],
+        // The FIRST part follows the `=`; the rest are `+`-joined one line
+        // down each, at the `+` binding power so a nested sum is
+        // parenthesised. A single part renders as itself (no newline).
+        Js.Expr.concat_lines parts =>
+            match parts {
+                List.empty => "",
+                List.cons first rest =>
+                    if List.is_empty rest
+                    then Js.render_expr_prec (Js.op_prec "+") first
+                    else String.concat_list [
+                        "\n  ", Js.render_expr_prec (Js.op_prec "+") first,
+                        Js.render_concat_tail rest
+                    ]
+            }
+    }
+
+/// The `+`-joined tail of a `Js.Expr.concat_lines`, one part per line.
+#[terminating]
+def Js.render_concat_tail (parts : List Js.Expr) : String :=
+    match parts {
+        List.empty => "",
+        List.cons part rest =>
+            String.concat_list [
+                " +\n  ", Js.render_expr_prec (Js.op_prec "+") part,
+                Js.render_concat_tail rest
+            ]
     }
 
 #[terminating]
@@ -437,6 +505,40 @@ def Js.render_template_parts (parts : List Js.TemplatePart) : String :=
                     String.concat_list ["${", Js.render_expr value, "}", Js.render_template_parts rest]
             }
     }
+
+/// The member chain for a dotted path. A segment that is not a valid
+/// identifier makes the whole path a compile-time failure (`Js.Expr.path` is
+/// for names, not for arbitrary text).
+#[terminating]
+def Js.render_path (dotted : String) : String :=
+    Js.render_path_segments (String.split dotted ".")
+
+/// Render path segments: the first verbatim, each later one as `.segment`
+/// (bracketed when it is not an identifier, exactly like `member`).
+#[terminating]
+def Js.render_path_segments (segments : List String) : String :=
+    match segments {
+        List.empty => "",
+        List.cons head rest =>
+            String.concat
+                (if Js.valid_ident head then head else Js.bracket_segment head)
+                (Js.render_path_tail rest)
+    }
+
+#[terminating]
+def Js.render_path_tail (segments : List String) : String :=
+    match segments {
+        List.empty => "",
+        List.cons head rest =>
+            String.concat
+                (if Js.valid_ident head
+                    then String.concat "." head
+                    else Js.bracket_segment head)
+                (Js.render_path_tail rest)
+    }
+
+def Js.bracket_segment (segment : String) : String :=
+    String.concat_list ["[", Js.string_literal segment, "]"]
 
 #[terminating]
 def Js.render_exprs (items : List Js.Expr) : String :=
@@ -489,9 +591,9 @@ def Js.render_methods (indent : I64) (methods : List Js.Method) : String :=
 pub def Js.render_stmt (indent : I64) (s : Js.Stmt) : String :=
     match s {
         Js.Stmt.let_bind name value =>
-            String.concat_list ["let ", name, " = ", Js.render_expr value, ";\n"],
+            String.concat_list ["let ", name, Js.render_prefixed " =" value, ";\n"],
         Js.Stmt.const_bind name value =>
-            String.concat_list ["const ", name, " = ", Js.render_expr value, ";\n"],
+            String.concat_list ["const ", name, Js.render_prefixed " =" value, ";\n"],
         Js.Stmt.import_named names source =>
             String.concat_list [
                 "import { ", List.intercalate ", " names, " } from ",
@@ -501,15 +603,20 @@ pub def Js.render_stmt (indent : I64) (s : Js.Stmt) : String :=
             String.concat_list ["export { ", List.intercalate ", " names, " };\n"],
         Js.Stmt.let_decl name => String.concat_list ["let ", name, ";\n"],
         Js.Stmt.assign name value =>
-            String.concat_list [name, " = ", Js.render_expr value, ";\n"],
+            String.concat_list [name, Js.render_prefixed " =" value, ";\n"],
         Js.Stmt.assign_to target value =>
-            String.concat_list [Js.render_expr target, " = ", Js.render_expr value, ";\n"],
+            String.concat_list [Js.render_expr target, Js.render_prefixed " =" value, ";\n"],
+        Js.Stmt.compound_assign op target value =>
+            String.concat_list [
+                Js.render_expr target, Js.render_prefixed (String.concat " " op) value, ";\n"
+            ],
         Js.Stmt.expr value =>
             String.concat_list [Js.render_expr value, ";\n"],
         Js.Stmt.ret opt =>
             match opt {
                 Option.none => "return;\n",
-                Option.some value => String.concat_list ["return ", Js.render_expr value, ";\n"]
+                Option.some value =>
+                    String.concat_list [Js.render_prefixed "return" value, ";\n"]
             },
         Js.Stmt.if_ cond then_ else_ =>
             String.concat_list [
@@ -562,8 +669,28 @@ pub def Js.render_stmt (indent : I64) (s : Js.Stmt) : String :=
         Js.Stmt.break_ => "break;\n",
         Js.Stmt.continue_ => "continue;\n",
         Js.Stmt.throw_ value =>
-            String.concat_list ["throw ", Js.render_expr value, ";\n"]
+            String.concat_list ["throw ", Js.render_expr value, ";\n"],
+        Js.Stmt.func_decl name params body =>
+            String.concat_list [
+                "function ", name, "(", List.intercalate ", " params, ") {\n",
+                Js.render_stmts (I64.add indent 1) body,
+                Js.spaces indent, "}\n"
+            ]
     }
+
+/// A statement's keyword/name prefix followed by its value: `const x` `=` plus
+/// the value, or `return` plus the value.
+///
+/// The single space is DROPPED when the value's own rendering already opens
+/// with a line break. `Js.Expr.concat_lines` does (`\n  "a" +`), and without
+/// this the statement would read `const X = ` -- one trailing blank at the end
+/// of the line, which is the kind of noise a generated file should never carry.
+#[terminating]
+pub def Js.render_prefixed (prefix : String) (value : Js.Expr) : String :=
+    let text : String := Js.render_expr value in
+    if String.starts_with "\n" text
+    then String.concat prefix text
+    else String.concat_list [prefix, " ", text]
 
 /// A `switch` arm's `case <expr>` / `default` label.
 #[terminating]
@@ -584,6 +711,8 @@ def Js.render_for_init (s : Js.Stmt) : String :=
         Js.Stmt.assign name value => String.concat_list [name, " = ", Js.render_expr value],
         Js.Stmt.assign_to target value =>
             String.concat_list [Js.render_expr target, " = ", Js.render_expr value],
+        Js.Stmt.compound_assign op target value =>
+            String.concat_list [Js.render_expr target, " ", op, " ", Js.render_expr value],
         Js.Stmt.expr value => Js.render_expr value,
         _ => ""
     }
@@ -595,6 +724,8 @@ def Js.render_for_step (s : Js.Stmt) : String :=
         Js.Stmt.assign name value => String.concat_list [name, " = ", Js.render_expr value],
         Js.Stmt.assign_to target value =>
             String.concat_list [Js.render_expr target, " = ", Js.render_expr value],
+        Js.Stmt.compound_assign op target value =>
+            String.concat_list [Js.render_expr target, " ", op, " ", Js.render_expr value],
         Js.Stmt.let_bind _ _ => "",
         Js.Stmt.const_bind _ _ => "",
         Js.Stmt.let_decl _ => "",

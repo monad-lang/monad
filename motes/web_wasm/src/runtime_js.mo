@@ -23,12 +23,26 @@
 /// of the hand-written host that shipped before; its 161 methods and their
 /// comment-dense prose are the record of a dozen DOM/crypto/WebGL/audio
 /// behaviors, each of which was debugged against a browser. Rendering it
-/// through `jsgen` is the goal and the interface here (`RuntimeJs.source`) is
-/// already the one that refactor will keep: replacing this raw string with an
-/// AST assembly changes nothing else in the tree, because every consumer goes
-/// through `RuntimeJs.source`. Until then this is the same "library owns its
-/// shipped text" pattern `oak_ui/src/css.mo` uses for its stylesheet, and the
-/// artifact is a build output exactly like `web.js`.
+/// through `jsgen` is still the goal and the interface here
+/// (`RuntimeJs.source`) is the one that refactor will keep: replacing this raw
+/// string with an AST assembly changes nothing else in the tree, because every
+/// consumer goes through `RuntimeJs.source`. Until then this is the same
+/// "library owns its shipped text" pattern `oak_ui/src/css.mo` uses for its
+/// stylesheet, and the artifact is a build output exactly like `web.js`.
+///
+/// WHY IT IS STILL BLOCKED (measured 2026-11-28). The transcription itself is
+/// solved -- a JS parser in the scratch dir turned all 2134 code lines into
+/// `Js.Stmt`/`Js.Expr` constructors with every doc comment attached, and the
+/// printer renders it. The blocker is CHECKER COST, not expressiveness: the
+/// generated module is ~4700 lines of heavily polymorphic list/option literals
+/// (every `List.empty` is a fresh `List A` to solve), and `monad check` on it
+/// takes >7 minutes. Bisected: one function, `withStore` (a `new Promise`
+/// with nested arrows and four `List.empty`/`Option.none` literals), accounts
+/// for 2m20s on its own; a flat 800-def file of the same total SIZE checks in
+/// 20s, so it is the nesting-plus-polymorphism shape, not the line count.
+/// Typed empties (`List.empty : List Js.Stmt`) did not help. Porting this is
+/// therefore gated on a checker fix (see `plans/` for the measurement); doing
+/// it earlier would put a 30-minute check in front of every web-host edit.
 ///
 /// The `r#"..."#` delimiter is safe for this body: it contains no `"#`. A
 /// future edit that introduces one must switch the delimiter, and the
