@@ -53,6 +53,9 @@ workspace = true
 [dependencies.canopy_raster]
 workspace = true
 
+[dependencies.canopy_theme]
+workspace = true
+
 [dependencies.sdl3]
 workspace = true
 

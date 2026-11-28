@@ -38,7 +38,7 @@
 // differently on every machine and make a pixel gate flaky by construction. The
 // advance widths are proportional, so the labels here lay out at the real
 // face's metrics rather than at the Phase 3 placeholder's fixed advance.
-#![mote { name := "canopy_counter_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_text, canopy_raster, canopy_desktop] }]
+#![mote { name := "canopy_counter_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_text, canopy_raster, canopy_theme, canopy_desktop] }]
 
 use canopy::types {Element}
 use canopy::headless {Frame, layout_frame}
@@ -50,6 +50,7 @@ use canopy_desktop {
 }
 use canopy_layout {Align, Edges, Length, TextMetrics}
 use canopy_paint {Color}
+use canopy_theme {Theme, Theme.bg, Theme.text, light_of}
 use canopy_text {metrics}
 use std::io {IO.println}
 
@@ -79,8 +80,23 @@ pub def update (count : I64) (m : Msg) : I64 :=
 
 // ═══ The view ═══
 
-def ink : Color := Color.rgb 24i64 26i64 33i64
-def paper : Color := Color.rgb 250i64 250i64 252i64
+/// The theme the app paints in. Light, for a document-style app on a light
+/// desktop -- `canopy_theme::dark` is the other preset, and switching is one
+/// identifier.
+def theme : Theme := light_of unit
+
+/// The colours the view draws in, from the theme.
+///
+/// Named accessors rather than `Theme.text theme` at every use because a
+/// top-level `def` whose body calls another def is the shape that emits an
+/// undefined symbol self-hosted (`canopy_raster`'s Phase 4 notes).
+def ink : Color := theme_text unit
+
+def paper : Color := theme_bg unit
+
+def theme_text (u : Unit) : Color := Theme.text theme
+
+def theme_bg (u : Unit) : Color := Theme.bg theme
 
 /// Header, the count as a button, and a footer -- the same three-band layout
 /// `tui_counter.mo` draws, in Canopy's `Element` vocabulary. The `button` is

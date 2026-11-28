@@ -1,0 +1,59 @@
+# Canopy's theme: the tokens a widget's chrome is painted from.
+#
+# `plans/library-ideas/canopy.md` Phase 2 deferred "a theme and widget chrome"
+# to here, because until Phase 5 there was no window to see it in. This mote is
+# the token set plus the chrome primitives, kept OUT of `canopy` so the element
+# vocabulary stays about structure and the rasterizer stays about pixels:
+#
+#   `canopy::Element`  what is on screen and what it does
+#   `canopy_theme`     what it is painted like  <- this mote
+#   `canopy_raster`    how a primitive becomes coverage
+#
+# ## The token names
+#
+# Mirrored from `oak_ui`'s CSS custom properties (`--oak-bg`, `--oak-surface`,
+# `--oak-text`, ...) so a designer moving between the two stacks uses one
+# vocabulary, and so `oak_ui`'s theme could later be produced from this record
+# rather than hand-written in both places.
+#
+# ## Light and dark
+#
+# `Theme.light` and `Theme.dark` are the two presets. A theme is a plain record
+# of `Color`s and a few numbers, so a caller builds its own by hand; nothing here
+# reads the environment, because a library that decides its own colour scheme is
+# a library you argue with.
+#
+# ## What chrome this paints
+#
+# `button`, `checkbox` and `text_input` currently lower to a bare text run
+# (`canopy/src/render.mo`'s `prims_of`), which is why a Canopy app looked like a
+# document. `chrome.mo` gives each a fill and a border, and `render.mo` uses it
+# when a caller supplies a theme -- the `_ => List.empty` arm it replaces is
+# precisely the "structural element contributes nothing until a theme exists"
+# seam its doc comment describes.
+[mote]
+name = "canopy_theme"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+[dependencies.canopy]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-28). A theme is a bag
+# of `Color`s read all over a frame; `Color` is a struct of four `I64`s and
+# nothing here mutates, so the rule has no work to do. See
+# plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

@@ -51,7 +51,7 @@ pub struct Outcome {
 /// pointer), so a caller may read `frames` and `stopped_by` without the
 /// affine rule turning that into a borrow error. Written by hand rather than
 /// derived -- `#[derive Copy]` needs `std`, and this mote is compiled-only.
-instance Copy Outcome {
+pub instance Copy Outcome {
     def copy (o : Outcome) : Pair Outcome Outcome := Pair.pair o o
 }
 

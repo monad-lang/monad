@@ -115,6 +115,13 @@ pub def Probe.what (p : Probe) : String :=
 
 // ═══ What was found ═══
 
+/// The samples `draw_once` collected, or `none`.
+pub def ProbeResult.samples (r : ProbeResult) : (Option (List Sampled)) :=
+    match r {
+        ProbeResult.no_window => Option.none,
+        ProbeResult.sampled ss => Option.some ss,
+    }
+
 /// One sample's result.
 pub struct Sampled {
     what : String,

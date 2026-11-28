@@ -1,9 +1,9 @@
 // `canopy_desktop`'s library root -- bare `use canopy_desktop` resolves here.
 //
-// Two modules: `shell` is the translation (an SDL event -> `canopy::Event`, a
-// `Primitive` list -> pixels on a window) and `desktop` is the loop. The split
-// is what lets the translation be read -- and, once a headless shell exists,
-// tested -- without opening a window.
+// Three modules: `shell` is the translation (an SDL event -> `canopy::Event`,
+// a display list -> pixels on a window), `desktop` is the loop, and `probe` is
+// the gate's readback. `probe_font` names the bundled face so a call site reads
+// `the_font unit` rather than `canopy_text::font`.
 pub use lib::shell {
     Painted, Painted.prims, Painted.damage,
     at, size_of, scale_of, button_of, modifiers_of, to_canopy,
@@ -19,11 +19,13 @@ pub use lib::desktop {
 pub use lib::probe {
     Once, Once.make, Setup, Setup.title, Setup.width, Setup.height, Setup.metrics,
     Setup.background,
-    Probe, Probe.at, Probe.ink_in, Probe.what, Where, Where.at, Where.box,
+    Where, Where.at, Where.box, Where.point_at, Where.rect_at, Where.x, Where.y,
+    Where.width, Where.height,
+    Probe, Probe.at, Probe.ink_in, Probe.what,
     ProbeResult, ProbeResult.samples,
-    Sampled, Sampled.what, Sampled.ok,
-    all_ok, failures, describe, describe_one, draw_once, summarise, Summary,
-    Summary.ok, Summary.bad, Summary.lines, Sampled, canvas_width,
+    Sampled, Sampled.what, Sampled.ok, Sampled.line,
+    Summary, Summary.ok, Summary.bad, Summary.lines, summarise,
+    draw_once, display_of, canvas_width,
 }
 
 pub use lib::probe_font {the_font}
