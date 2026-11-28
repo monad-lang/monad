@@ -1463,7 +1463,6 @@ def Runtime.collect_cmds {E : Type} {Msg : Type} (host : Host IO E Msg)
     match cmds {
         List.empty => IO.pure (Pair.pair (Pair.pair perf disp) quit),
         List.cons cmd more =>
-            let cmd : Command E Msg := cmd in
             match cmd {
                 Command.none => Runtime.collect_cmds host more perf disp quit,
                 Command.quit => IO.pure (Pair.pair (Pair.pair perf disp) true),
