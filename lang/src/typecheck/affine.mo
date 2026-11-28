@@ -75,7 +75,7 @@
 /// `TypeError.custom`: it is real but has no corpus instances at all
 /// (the whole corpus carries zero multiplicity annotations), so it does
 /// not earn its own variant yet.
-use lib::types {DebugName, Def, Identifier, ModulePath, Multiplicity, Scope, Term, TypeConstraint, TypeError, binder_explicit, binder_named, has_attr, id_member, show_identifier, term_peel}
+use lib::types {DebugName, Def, Identifier, ModulePath, Multiplicity, Scope, SortLevel, Term, TypeConstraint, TypeError, binder_explicit, binder_named, has_attr, id_member, show_identifier, term_peel}
 use lib::scope {scope_data_empty}
 use lib::typecheck::usage {BinderKind, BinderUse, InlineViewEscape, attribute_binder_types, collect_binder_uses, collect_binder_uses_with_params, inline_view_escapes, typ_is_function}
 use lib::typecheck::copy_class {is_copy}
@@ -555,6 +555,55 @@ def test_unannotated_is_affine_not_many : Bool :=
     // "no annotation was written", and reading it as ω would pass
     // every program while looking like a working check.
     match effective_mult probe_scope Multiplicity.many a_type {
+        Multiplicity.affine => true,
+        _ => false,
+    }
+
+def erased_sort_type : Term := Term.sort (SortLevel.concrete 1)
+
+def sort_binder (uses : I64) (owning : I64) : BinderUse :=
+    let base : BinderUse := binder uses owning in
+    { base with typ := erased_sort_type }
+
+#[test]
+def test_a_sort_valued_binder_may_be_shared : Bool :=
+    // A sort value is erased at run time, so three uses need no Copy.
+    match check_binder probe_scope Multiplicity.many (sort_binder 3 2) {
+        Option.none => true,
+        Option.some _ => false,
+    }
+
+#[test]
+def test_a_sort_binder_needs_no_copy_constraint : Bool :=
+    match effective_mult_with_kinds type_kinds_empty probe_scope List.empty
+        Multiplicity.many erased_sort_type {
+        Multiplicity.many => true,
+        _ => false,
+    }
+
+#[test]
+def test_an_explicit_linear_sort_binder_stays_linear : Bool :=
+    match effective_mult_with_kinds type_kinds_empty probe_scope List.empty
+        Multiplicity.linear erased_sort_type {
+        Multiplicity.linear => true,
+        _ => false,
+    }
+
+#[test]
+def test_an_explicit_zero_sort_binder_stays_zero : Bool :=
+    match effective_mult_with_kinds type_kinds_empty probe_scope List.empty
+        Multiplicity.zero erased_sort_type {
+        Multiplicity.zero => true,
+        _ => false,
+    }
+
+#[test]
+def test_a_function_typed_binder_is_still_affine : Bool :=
+    // The sort rule must not widen to `Type -> Type`.
+    let typ : Term :=
+        Term.pi (binder_explicit (DebugName.named (Identifier.id "a"))) Term.hole Term.hole in
+    match effective_mult_with_kinds type_kinds_empty probe_scope List.empty
+        Multiplicity.many typ {
         Multiplicity.affine => true,
         _ => false,
     }

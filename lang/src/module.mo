@@ -7715,6 +7715,35 @@ def test_affine_check_rejects_a_twice_used_binder : IO Bool := do {
         && I64.beq (List.length affine) 1)
 }
 
+/// Erased sort values need no instance: a type-level parameter passed as
+/// an explicit term argument twice is Copy, because it never reaches run
+/// time.
+#[test]
+def test_affine_check_allows_a_type_valued_binder_to_be_shared : IO Bool := do {
+    let src : String :=
+        "type T { mk }\n"
+        ++ "def two (A : Type) (B : Type) : T := T.mk\n"
+        ++ "def dup (A : Type) : T := two A A";
+    let ordinary : List String <- check_diags_of_source src "probe";
+    let affine : List String <- check_affine_diags_of_source src "probe";
+    return (I64.beq (List.length ordinary) 0 && I64.beq (List.length affine) 0)
+}
+
+/// The rule is about sorts only. A function-typed value is an ordinary
+/// run-time value, so two uses are still an affine violation.
+#[test]
+def test_affine_check_still_rejects_a_twice_used_function : IO Bool := do {
+    let src : String :=
+        "type T { mk }\n"
+        ++ "def twof (F : Type -> Type) (G : Type -> Type) : T := T.mk\n"
+        ++ "def dupf (F : Type -> Type) : T := twof F F";
+    let ordinary : List String <- check_diags_of_source src "probe";
+    let affine : List String <- check_affine_diags_of_source src "probe";
+    return (I64.beq (List.length ordinary) 0
+        && diags_contain "2 times" affine
+        && I64.beq (List.length affine) 1)
+}
+
 /// The `#[shared]` marker, end to end. A type declared with it is what the
 /// checker recognizes, so `Marked.of x` twice is two reads, not two owning
 /// uses. The SAME source without the marker treats each `Marked.of x` as an

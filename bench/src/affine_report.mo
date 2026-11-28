@@ -65,7 +65,7 @@ use lang::typecheck::usage {
     BinderKind, BinderUse, attribute_binder_types, collect_binder_uses, ctor_name_set,
     shared_name_set, typ_is_function,
 }
-use lang::typecheck::copy_class {CopyVerdict, copy_verdict}
+use lang::typecheck::copy_class {CopyVerdict, copy_verdict, is_copy}
 use lang::typecheck::affine {check_def_strict, copy_vars_of_def, type_var_is_copy}
 use lang::typecheck::type_kinds {TypeKinds, type_kinds}
 use lang::typecheck::diagnostic {type_error_message}
@@ -152,18 +152,16 @@ def type_head_name (t : Term) : String :=
 /// out of the scope (`init/src/copy.mo` declares the class and the
 /// builtin instances). The report is the first consumer precisely
 /// because it exercises the gate over the whole corpus before anything
-/// uses it to reject a program.
+/// uses it to reject a program. It asks `is_copy` rather than
+/// `copy_verdict` directly because the rule also grants ω to an erased
+/// sort value; the cross-check below is meaningless if the two disagree.
 ///
 /// The fail-closed direction is unchanged, so the headline figure keeps
 /// meaning the same thing: anything the gate cannot resolve counts as
 /// non-Copy, and the "needs Copy, a borrow, or a rewrite" number stays
 /// an upper bound.
 def binder_is_copy (scope : Scope) (typ : Term) : Bool :=
-    match copy_verdict scope typ {
-        CopyVerdict.cv_copy => true,
-        CopyVerdict.cv_not_copy => false,
-        CopyVerdict.cv_ambiguous => false,
-    }
+    is_copy scope typ
 
 def binder_is_ambiguous (scope : Scope) (typ : Term) : Bool :=
     match copy_verdict scope typ {

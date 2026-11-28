@@ -4,9 +4,9 @@
 /// Milestone 2 of the affine-by-default experiment
 /// (*Design B: Viability
 /// Experiment*). Under Design B every binder is affine by default and
-/// **`Copy A` resolving is the only route to ω**, so this one predicate
-/// is what stands between a program and a use-after-move. It is
-/// deliberately small and deliberately paranoid.
+/// **`Copy A` resolving — or an erased type value — is the only route to
+/// ω**, so this one predicate is what stands between a program and a
+/// use-after-move. It is deliberately small and deliberately paranoid.
 ///
 /// ## Real instances, not a table
 ///
@@ -40,7 +40,9 @@
 /// registers as NOT Copy. The asymmetry is the whole point: a missed
 /// `Copy` costs one redundant release at run time, while a wrongly
 /// granted `Copy` is a double free. Every uncertain case must fall on
-/// the cheap side.
+/// the cheap side. A sort is the one deliberate exception: `Prop`,
+/// `Type` and `Sort u` values are erased at run time, so `is_copy`
+/// grants them ω without an instance (`is_erased_sort_type`).
 ///
 /// **Ambiguity is an answer, not a coin flip.** Two concrete instances
 /// matching the same carrier is reported as `cv_ambiguous`, never
@@ -49,12 +51,13 @@
 /// attribution had to fail closed on exactly this — and a wrong pick in
 /// *this* predicate frees memory that is still live.
 use lib::types {
-    CubicalPrim, DebugName, Identifier, Instance, NamePath, Scope, Term, Visibility,
+    CubicalPrim, DebugName, Identifier, Instance, ModulePath, NamePath, Scope,
+    SortLevel, Term, Visibility,
     binder_anon, cubical_prim_eq, id_member, term_peel,
 }
 use lib::scope {
     instance_args_match_carrier, instance_is_fully_concrete, instance_wildcard_names,
-    scope_globals, scope_instance_candidates_in, term_is_wildcard,
+    scope_data_empty, scope_globals, scope_instance_candidates_in, term_is_wildcard,
 }
 
 /// The gate's verdict. Three outcomes, not two, because "I could not
@@ -83,9 +86,23 @@ pub def copy_verdict_grants_omega (v : CopyVerdict) : Bool :=
 /// how every other constructor/class lookup in the checker builds one.
 def copy_class_name : NamePath := NamePath.mk (List.cons (Identifier.id "Copy") List.empty)
 
-/// Does `typ` have a `Copy` instance in `scope`?
+/// Is `typ` a sort value — `Prop`, `Type n` or `Sort u` — after peeling
+/// `ctx`? Such a value is erased at run time, so sharing one is free. An
+/// applied or aliased sort is not recognised and falls through (fail
+/// closed): neither is syntactically a sort.
+def is_erased_sort_type (typ : Term) : Bool :=
+    match term_peel typ {
+        Term.sort _ => true,
+        _ => false,
+    }
+
+/// Is `typ` freely duplicable: an erased sort value, or a type with a
+/// `Copy` instance in `scope`?
+///
+/// `copy_verdict` stays instance-resolution only; the erased-sort rule
+/// lives here so every caller of the gate agrees on it.
 pub def is_copy (scope : Scope) (typ : Term) : Bool :=
-    copy_verdict_grants_omega (copy_verdict scope typ)
+    is_erased_sort_type typ || copy_verdict_grants_omega (copy_verdict scope typ)
 
 /// The full verdict, for callers that want to distinguish "no" from
 /// "could not tell".
@@ -121,11 +138,14 @@ def carrier_of (t : Term) : Term :=
         _ => t,
     }
 
-/// Can this carrier be resolved against at all?
+/// Can this carrier be resolved against an INSTANCE at all?
 ///
 /// A hole, a function type, a universe or a bare de-Bruijn type variable
 /// carries no name to match an instance against. Each is a case where
-/// the honest answer is "unknown", and unknown means affine.
+/// the honest answer is "unknown", and unknown means affine. A universe
+/// is the one unresolvable carrier `is_copy` still grants ω to — it is
+/// erased, so it needs no instance — but this verdict itself stays
+/// instance-only.
 ///
 /// `Term.var` with a `named` `DebugName` IS resolvable — that is how an
 /// ordinary named type reference arrives here (`I64`, `Term`, `String`).
@@ -318,6 +338,49 @@ def test_carrier_peels_the_application_spine : Bool :=
 #[test]
 def test_carrier_peels_ctx : Bool :=
     carrier_is_resolvable (carrier_of (Term.ctx (Location.mk 0 1 1) (named_type "I64")))
+
+def erased_sort (level : I64) : Term := Term.sort (SortLevel.concrete level)
+
+#[test]
+def test_prop_is_an_erased_sort : Bool :=
+    is_erased_sort_type (erased_sort 0)
+
+#[test]
+def test_type_is_an_erased_sort : Bool :=
+    is_erased_sort_type (erased_sort 1)
+
+#[test]
+def test_sort_one_is_an_erased_sort : Bool :=
+    is_erased_sort_type (erased_sort 2)
+
+#[test]
+def test_a_ctx_wrapped_sort_is_an_erased_sort : Bool :=
+    is_erased_sort_type (Term.ctx (Location.mk 0 1 1) (erased_sort 1))
+
+#[test]
+def test_an_applied_sort_is_not_an_erased_sort : Bool :=
+    // Peeling `app` would call `(sort 1) x` a sort; it is not one.
+    not (is_erased_sort_type (Term.app (erased_sort 1) (named_type "A")))
+
+/// An empty scope, so `is_copy`'s sort arm is the only thing that can
+/// answer Copy.
+def copy_probe_scope : Scope :=
+    { module_id := ModulePath.mk (List.cons (Identifier.id "probe") List.empty),
+        scope := scope_data_empty,
+        parent := Option.none,
+        elaboration_pass := false }
+
+#[test]
+def test_a_sort_is_copy_without_an_instance : Bool :=
+    is_copy copy_probe_scope (erased_sort 1)
+
+#[test]
+def test_the_verdict_stays_instance_only_for_sorts : Bool :=
+    // `is_copy` composes the rule; `copy_verdict` must not absorb it.
+    match copy_verdict copy_probe_scope (erased_sort 1) {
+        CopyVerdict.cv_not_copy => true,
+        _ => false,
+    }
 
 #[test]
 def test_count_matching_of_nothing_is_zero : Bool :=

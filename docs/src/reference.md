@@ -501,11 +501,18 @@ in either implementation.
 ## The Affine Usage Rule
 
 There is no multiplicity annotation syntax. Every binder is **affine by
-default** — usable at most once — unless its type has a `Copy` instance or the
-enclosing def declares `[Copy A]` for it. A second use is a compile error:
+default** — usable at most once — unless its type has a `Copy` instance, its
+type is a sort (`Prop`, `Type`, `Sort n`, erased at run time), or the enclosing
+def declares `[Copy A]` for it. A second use is a compile error:
 
 ```monad
 def ok (x : I64) : I64 := x + x           // passes: I64 is Copy
+```
+
+```monad,ignore
+def two (A : Type) (B : Type) : Unit := Unit.unit
+
+def dup (A : Type) : Unit := two A A      // passes: a type value is Copy
 ```
 
 ```monad,ignore

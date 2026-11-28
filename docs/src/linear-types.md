@@ -42,13 +42,25 @@ the enclosing def's constraints — never by a source annotation:
 
 | Multiplicity | When | Meaning |
 |-------------|------|---------|
-| `Many` (ω) | `Copy A` resolves, or `A` is named in the def's `[Copy A]` constraints | Shared: usable any number of times |
+| `Many` (ω) | `Copy A` resolves; or `A` is named in the def's `[Copy A]` constraints; or the type is a sort (`Prop`, `Type`, `Sort n`), which is erased at run time | Shared: usable any number of times |
 | `Linear` (1) | the type is `#[linear]` or `#[proof]` | Exactly once — cannot be copied or discarded |
 | `Affine` (≤1) | everything else (the default) | At most once; dropping is allowed |
 
-A `Copy` instance is the only route to unrestricted sharing. Resolution is
-*fail-closed*: where it cannot tell, it denies sharing rather than granting
-it, because the opposite default would quietly disable the whole check.
+A `Copy` instance is the only *instance* route to unrestricted sharing; a
+sort-valued binder is the other, because a sort value — a type, `Prop` or
+`Sort n` — has no run-time representation. Resolution is *fail-closed*: where
+it cannot tell, it denies sharing rather than granting it, because the
+opposite default would quietly disable the whole check.
+
+```monad,ignore
+def two (A : Type) (B : Type) : Unit := Unit.unit
+
+def dup (A : Type) : Unit := two A A   // passes: a type value is Copy (erased)
+```
+
+The erasure exemption covers sort values only. `#[proof]` types stay linear
+and never `Copy`, and a proof *value* whose type is a `Prop` parameter is not
+recognized as erased yet.
 
 ## Sharing: `Copy`, `Clone` and `Shared`
 
