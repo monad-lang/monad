@@ -328,7 +328,9 @@ const ALIAS_REDUCTION_FUEL: u32 = 8;
 ///
 /// A consumer writing
 ///
-///     pub def Command (E : Type) (Msg : Type) : Type := trunk::Command E Msg X
+/// ```text
+/// pub def Command (E : Type) (Msg : Type) : Type := trunk::Command E Msg X
+/// ```
 ///
 /// spells every scrutinee type as `Command E Msg`, so `head_atom_of` sees the
 /// ALIAS atom, not the inductive's. `structs.constructors` has no entry for
