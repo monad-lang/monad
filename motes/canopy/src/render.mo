@@ -150,43 +150,58 @@ pub def Drawn.style (d : Drawn) : String := d.style
 #[terminating]
 pub def display_list (m : TextMetrics) (e : Element Msg) (area : Rect) : List Drawn :=
     let node : LayoutNode := layout_of m e area in
-    walk e node ""
+    walk e node "" ""
 
-/// The display list, as a REAL recursion over the element tree and the layout
-/// tree together.
+/// The display list, as a REAL recursion over the element tree and the layout tree
+/// together.
 ///
 /// The flat version zipped `elements e` against `rects node`, which is the same
-/// order but loses the SUBTREE boundaries -- and a style tag is exactly a piece of
-/// state that has to reach a subtree and stop. Walking both trees together gives
-/// the tag a natural scope: `Element.styled "card" child` stamps `child`'s entries
-/// and no descendant that re-tags them, and nothing outside.
+/// order but loses the SUBTREE boundaries -- and both a style tag and a key are
+/// exactly pieces of state that have to reach a subtree and stop. Walking both trees
+/// together gives each a natural scope: `Element.keyed k child` stamps `child`'s
+/// entries with `k` and `Element.styled tag child` stamps them with `tag`, neither
+/// reaching outside its own subtree.
 ///
-/// `elements`/`rects` stay the flat walk the router indexes by; the invariant that
-/// they are index-aligned with this function's output is pinned by
-/// `test_the_walk_matches_the_flat_element_order`.
+/// **Inherited, not per-element.** A widget is a COMPOSITION -- a button is a label
+/// inside a padded container inside a row -- so the entries that draw it come from
+/// three different elements, and only the outermost is keyed and tagged. Stamping
+/// each element's own key alone would leave a button's box anonymous and untinted,
+/// and the first version of this did exactly that. Inheritance is what makes
+/// `button`, `card` and every other builder work without each inner node repeating
+/// the key.
+///
+/// `elements`/`rects` stay the flat walk the router indexes by; that this function's
+/// output is index-aligned with them is pinned by a test.
 #[terminating]
-def walk (e : Element Msg) (node : LayoutNode) (outer : String) : List Drawn :=
-    let here : String := style_under outer (Element.style e) in
+def walk (e : Element Msg) (node : LayoutNode) (outer_style : String) (outer_key : String)
+    : List Drawn :=
+    let here : String := style_under outer_style (Element.style e) in
+    let key : String := key_under outer_key (Element.key e) in
     let own : List Drawn :=
-        with_style_tag here (with_key_tag (Element.key e) (prims_of e node.bounds)) in
-    List.append own (walk_children (direct_children e) node.children here)
+        with_style_tag here (with_key_tag key (prims_of e node.bounds)) in
+    List.append own (walk_children (direct_children e) node.children here key)
 
 #[terminating]
 def walk_children (es : List (Element Msg)) (nodes : List LayoutNode) (style : String)
-    : List Drawn :=
+    (key : String) : List Drawn :=
     match es {
         List.empty => List.empty,
         List.cons e rest =>
             match nodes {
                 List.empty => List.empty,
                 List.cons n rest_n =>
-                    List.append (walk e n style) (walk_children rest rest_n style),
+                    List.append (walk e n style key) (walk_children rest rest_n style key),
             },
     }
 
 /// The style a child of a node in `outer` inherits: the child's own tag wins, and
 /// an untagged child keeps what it was given.
 pub def style_under (outer : String) (own : String) : String :=
+    if String.is_empty own then outer else own
+
+/// The key a child of a node in `outer` inherits: the child's own key wins, and an
+/// unkeyed child keeps what it was given.
+pub def key_under (outer : String) (own : String) : String :=
     if String.is_empty own then outer else own
 
 /// The primitives one element contributes, in draw order.

@@ -70,6 +70,7 @@ members = [
   "motes/canopy_raster",
   "motes/sdl3",
   "motes/canopy_theme",
+  "motes/canopy_widgets",
   "motes/canopy_desktop",
   "motes/tui",
   "motes/tls",
@@ -246,6 +247,9 @@ path = "motes/sdl3"
 
 [workspace.dependencies.canopy_theme]
 path = "motes/canopy_theme"
+
+[workspace.dependencies.canopy_widgets]
+path = "motes/canopy_widgets"
 
 [workspace.dependencies.canopy_desktop]
 path = "motes/canopy_desktop"

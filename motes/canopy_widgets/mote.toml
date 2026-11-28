@@ -1,0 +1,27 @@
+[mote]
+name = "canopy_widgets"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.canopy_layout]
+workspace = true
+
+[dependencies.canopy_paint]
+workspace = true
+
+[dependencies.canopy]
+workspace = true
+
+[dependencies.canopy_theme]
+workspace = true
+
+# Affine-by-default migration exception. A widget builder reads its `id` and its
+# theme several times while assembling a tree, which is "read a value many times" by
+# construction -- the same reason `canopy` and `canopy_theme` carry the table. The
+# default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

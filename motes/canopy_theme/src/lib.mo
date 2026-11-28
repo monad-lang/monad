@@ -1,16 +1,16 @@
-// `canopy_theme` -- the token set and the widget chrome painted from it.
+// `canopy_theme` -- the token set, the widget statuses, and the themed paint pass.
 //
-// Two modules: `theme` is the record (a bag of `Color`s and three numbers) and
-// `chrome` is what a control's box is drawn from. The split is what lets a
-// caller use one without the other -- a headless golden can assert a theme's
-// numbers, and a shell can paint a `Primitive` list without knowing a token.
+// Three modules. `theme` is the record (a bag of `Color`s and three numbers);
+// `status` is `Interaction` + `Style` and the per-widget resolvers
+// (`Theme -> Interaction -> Style`, the third of the widget API); `paint` applies
+// them to a display list by STYLE TAG. The split is what lets a caller use one
+// without the others -- a headless golden can assert a theme's numbers, and a headless
+// test can check the tag pass without a window.
 pub use lib::theme {
     Theme, Theme.bg, Theme.surface, Theme.raised, Theme.text, Theme.muted,
     Theme.border, Theme.accent, Theme.accent_text, Theme.radius, Theme.stroke,
     Theme.control, light, light_of, dark, dark_of,
 }
-
-pub use lib::chrome {button, checkbox, text_input, focus_ring}
 
 // Interaction status, and the per-widget styles a theme resolves from it. This is
 // the `Theme -> Status -> Style` third of the widget API.

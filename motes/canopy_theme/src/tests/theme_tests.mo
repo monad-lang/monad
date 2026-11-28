@@ -26,7 +26,6 @@ use canopy::render {Drawn}
 use canopy::widget {WidgetId, WidgetState, WidgetStates}
 use canopy_layout {Rect}
 use canopy_paint {Color}
-use lib::chrome {button, checkbox, focus_ring, text_input}
 use lib::paint {
     DisplayList, is_active, tag_button, tag_card, tag_primary, tag_text_input, themed,
 }
@@ -99,162 +98,47 @@ def test_the_accent_is_not_the_text_colour : Bool :=
     // a disabled one.
     Bool.not (same_color (Theme.accent t) (Theme.text t))
 
-// ═══ Button chrome ═══
+// ─── building blocks ─────────────────────────────────────────────────
 
-#[test]
-def test_a_button_is_a_fill_and_a_rim : Bool :=
-    // Two primitives, in that order: the fill must be painted before the rim, or
-    // the rim is covered.
-    I64.beq (List.length (button t r100)) 2i64
+/// A colour nothing else uses, so "this primitive is the entry's own" is checkable.
+def far_away_color : Color := Color.rgb 250i64 1i64 2i64
 
-/// The rect of `p` when it is a `fill_rect`, or a sentinel far away.
-#[partial]
-def fill_rect_of (p : Primitive) : Rect :=
-    match p {
-        Primitive.fill_rect r _ _ => r,
-        _ => far_away,
+/// The first primitive in a list, or a transparent fill.
+def first_of (ps : List Primitive) : Primitive :=
+    match ps {
+        List.empty => empty_prim,
+        List.cons p rest => p,
     }
 
-/// The rect of `p` when it is a `stroke_rect`, or a sentinel far away.
-#[partial]
-def stroke_rect_of (p : Primitive) : Rect :=
-    match p {
-        Primitive.stroke_rect r _ _ _ => r,
-        _ => far_away,
+/// The second primitive in a list, or a transparent fill.
+def second_of (ps : List Primitive) : Primitive :=
+    match ps {
+        List.empty => empty_prim,
+        List.cons p rest => first_of rest,
     }
 
-/// The colour of `p` when it is a `fill_rect`.
-#[partial]
+/// A primitive that draws nothing, for the "no such element" case.
+def empty_prim : Primitive :=
+    let r : Rect := { x := 0.0, y := 0.0, width := 0.0, height := 0.0 } in
+    Primitive.fill_rect r 0.0 far_away_color
+
+/// The fill colour a `fill_rect` primitive draws, or `far_away_color`.
 def fill_color_of (p : Primitive) : Color :=
     match p {
-        Primitive.fill_rect _ _ c => c,
+        Primitive.fill_rect r radius c => c,
         _ => far_away_color,
     }
 
-/// The stroke width of `p` when it is a `stroke_rect`.
-#[partial]
+/// The width a `stroke_rect` primitive draws, or 0 for any other primitive.
 def stroke_width_of (p : Primitive) : F64 :=
     match p {
-        Primitive.stroke_rect _ _ w _ => w,
-        _ => (-1.0),
+        Primitive.stroke_rect r radius w c => w,
+        _ => 0.0,
     }
 
-/// The colour of `p` when it is a `stroke_rect`.
-#[partial]
-def stroke_color_of (p : Primitive) : Color :=
-    match p {
-        Primitive.stroke_rect _ _ _ c => c,
-        _ => far_away_color,
-    }
-
-/// A rect no chrome def would produce, so a `none` case cannot compare equal.
-def far_away : Rect :=
-    let r : Rect := { x := (-9999.0), y := (-9999.0), width := (-1.0), height := (-1.0) } in r
-
-/// A colour no theme uses.
-def far_away_color : Color := Color.rgb 1i64 2i64 3i64
-
-/// The first primitive of `ls`.
-#[partial]
-def first_of (ls : List Primitive) : Primitive :=
-    match ls {
-        List.cons p _ => p,
-        List.empty => Primitive.fill_rect far_away 0.0 far_away_color,
-    }
-
-/// The second primitive of `ls`.
-#[partial]
-def second_of (ls : List Primitive) : Primitive :=
-    match ls {
-        List.cons _ rest => second_rest rest,
-        List.empty => Primitive.fill_rect far_away 0.0 far_away_color,
-    }
-
-/// The head of `rest`, or the sentinel.
-#[partial]
-def second_rest (rest : List Primitive) : Primitive :=
-    match rest {
-        List.cons p _ => p,
-        List.empty => Primitive.fill_rect far_away 0.0 far_away_color,
-    }
-
-#[test]
-def test_a_button_covers_the_element_rect : Bool :=
-    // Both the fill and the rim take the element's own rect, which is the
-    // invariant the click test relies on: the box IS the hit target.
-    same_rect (fill_rect_of (first_of (button t r100))) r100
-        && same_rect (stroke_rect_of (second_of (button t r100))) r100
-
-#[test]
-def test_a_button_fill_is_the_surface_token : Bool :=
-    same_color (fill_color_of (first_of (button t r100))) (Theme.surface t)
-
-#[test]
-def test_a_button_rim_is_the_border_token : Bool :=
-    same_color (stroke_color_of (second_of (button t r100))) (Theme.border t)
-        && F64.beq (stroke_width_of (second_of (button t r100))) (Theme.stroke t)
-
-// ═══ Checkbox chrome ═══
-
-#[test]
-def test_a_checkbox_box_is_the_control_size : Bool :=
-    // The box is `Theme.control` square and vertically centred on the element's
-    // rect, whatever the rect's height is -- that is what keeps the box's place
-    // fixed when its label wraps.
-    let tall : Rect := { x := 10.0, y := 0.0, width := 200.0, height := 60.0 } in
-    let r : Rect := fill_rect_of (first_of (checkbox t tall false)) in
-    F64.beq r.width (Theme.control t) && F64.beq r.height (Theme.control t)
-        && F64.beq r.x 10.0
-        && F64.beq r.y ((60.0 - Theme.control t) / 2.0)
-
-#[test]
-def test_a_checked_box_is_filled_with_the_accent : Bool :=
-    same_color (fill_color_of (first_of (checkbox t r100 true))) (Theme.accent t)
-
-#[test]
-def test_an_unchecked_box_is_the_surface : Bool :=
-    same_color (fill_color_of (first_of (checkbox t r100 false))) (Theme.surface t)
-
-#[test]
-def test_a_checked_box_draws_two_primitives : Bool :=
-    // Fill and tick. The tick is what makes it read as checked rather than just
-    // filled, so both states have two and the difference is the CONTENT.
-    I64.beq (List.length (checkbox t r100 true)) 2i64
-        && I64.beq (List.length (checkbox t r100 false)) 2i64
-
-// ═══ Text input chrome ═══
-
-#[test]
-def test_a_focused_input_has_a_thicker_rim : Bool :=
-    // Two strokes against one, which is how focus reads without a colour change
-    // that would fight the accent's other uses.
-    F64.beq (stroke_width_of (second_of (text_input t r100 true))) (Theme.stroke t * 2.0)
-
-#[test]
-def test_an_unfocused_input_has_a_hairline : Bool :=
-    F64.beq (stroke_width_of (second_of (text_input t r100 false))) (Theme.stroke t)
-
-#[test]
-def test_a_focused_input_rim_is_the_accent : Bool :=
-    same_color (stroke_color_of (second_of (text_input t r100 true))) (Theme.accent t)
-
-// ═══ The focus ring ═══
-
-#[test]
-def test_a_focus_ring_sits_outside_the_rect : Bool :=
-    // Grown by two strokes on each side, so it does not paint over the element's
-    // own rim.
-    let grow : F64 := Theme.stroke t * 2.0 in
-    let r : Rect := stroke_rect_of (first_of (focus_ring t r100)) in
-    F64.beq r.x (0.0 - grow) && F64.beq r.y (0.0 - grow)
-        && F64.beq r.width (100.0 + grow * 2.0)
-        && F64.beq r.height (40.0 + grow * 2.0)
-
-#[test]
-def test_a_focus_ring_is_the_accent : Bool :=
-    same_color (stroke_color_of (first_of (focus_ring t r100))) (Theme.accent t)
-
-// ─── building blocks ─────────────────────────────────────────────────
+/// Whether two colours are the same channel for channel.
+def same_color (a : Color) (b : Color) : Bool :=
+    F64.beq a.r b.r && F64.beq a.g b.g && F64.beq a.b b.b && F64.beq a.a b.a
 
 /// A one-entry display list whose entry carries `tag` and the key statuses are
 /// filed under.
