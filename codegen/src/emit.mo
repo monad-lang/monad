@@ -7237,9 +7237,14 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                     // A program needs an entry point, and only a BUILD has one to
                     // require: the test driver synthesizes its own `main`, so it
                     // runs its own gate chain (`codegen/src/test_driver.mo`) and
-                    // never reaches here. Chained through `gate_then` rather
-                    // than nested, to keep this already-deep chain flat.
-                    match gate_then (validate_has_main reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
+                    // never reaches here. The requirement is TARGET-aware: a WEB
+                    // module may legitimately be exports-only (its runtime links
+                    // the entry weakly), while every other target -- native,
+                    // windows and wasi alike -- has no such shape
+                    // (`validate_has_main`'s own doc comment). Chained through
+                    // `gate_then` rather than nested, to keep this already-deep
+                    // chain flat.
+                    match gate_then (validate_has_main (TargetKind.of_triple triple) reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
                         Result.err e => do {
                             if verbose then do { fail_line ("FAILED at stage: validate_has_main/validate_native_target_availability (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                             return (Result.err e)

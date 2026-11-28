@@ -4,7 +4,13 @@
 ///
 /// WHY THIS IS e2e: both shapes here are about the BUILD pipeline, not the
 /// front end. `monad check` was green on every one of them.
-use codegen::test::e2e_harness {build_source_binary}
+///
+/// The gate is TARGET-aware, and the pins below cover both halves: a
+/// native build with no `main` is reported, while a wasm module whose
+/// entry is `#[export]`ed defs compiles. The wasm half is not academic --
+/// the blanket version of this gate rejected `fixtures/wasm/export_only.mo`
+/// and took the `wasm-target` CI job down with it.
+use codegen::test::e2e_harness {build_source_binary, compile_source_ir_for}
 use std::process {exec_cmd}
 open IO {println}
 
@@ -83,6 +89,93 @@ def main : IO Unit := do {
             drop_bin bin;
             println "with-main control: built";
             return true
+        },
+    }
+}
+
+// ── the wasm half: an exports-only module is not a missing entry ────────
+
+/// An exports-only wasm module is LEGITIMATE, and this is the shape that
+/// regressed when the gate first landed blanket.
+///
+/// `fixtures/wasm/export_only.mo` is exactly this file, and
+/// `scripts/check-wasm-target.sh` builds it for real; a gate that rejects it
+/// fails the `wasm-target` CI job before the smoke test can run.
+pub def export_only_source : String := r#"#[export "c"]
+def only_add (a : I64) : I64 := a + 5
+"#
+
+/// The `web` target must accept it: `monad_web_entry` calls the WEAK
+/// `main_monad`, `wasm-ld` resolves it to 0, and the entry returns without
+/// calling (`runtime/src/platform_web.c`). JS drives the exports.
+#[test]
+def test_an_exports_only_web_module_compiles : IO Bool := do {
+    let compiled <- compile_source_ir_for export_only_source "export_only_web" "wasm32-unknown-unknown";
+    match compiled {
+        Result.err e => do {
+            println ("exports-only web: REJECTED (" ++ e ++ ")");
+            return false
+        },
+        Result.ok ir => do {
+            // Not just "it was accepted": the export is what the module is
+            // for, so it has to be in the IR.
+            let has_export : Bool := String.contains ir "only_add";
+            println "exports-only web: compiled";
+            return has_export
+        },
+    }
+}
+
+/// The `wasi` target REJECTS the same source, and that is deliberate.
+///
+/// `platform_wasi.c`'s `main` calls `main_monad` STRONGLY (line 228), so a
+/// wasi module with exports and no `main` has nothing to resolve the entry
+/// with -- it is a command, not a reactor, and nothing in that runtime
+/// weakens the reference. Only `platform_web.c` declares it
+/// `__attribute__((weak))`, which is why `web` is the sole exempt kind.
+///
+/// This pins the exemption to `web` by NAME: widen `empty_entry_is_legitimate`
+/// to "any wasm kind" and this case compiles a module that would die in
+/// `wasm-ld` with `undefined symbol: main_monad`.
+#[test]
+def test_an_exports_only_wasi_module_is_reported : IO Bool := do {
+    let compiled <- compile_source_ir_for export_only_source "export_only_wasi" "wasm32-unknown-wasip1";
+    match compiled {
+        Result.ok _ => do {
+            println "exports-only wasi: REGRESSED (compiled a module the wasi runtime cannot link)";
+            return false
+        },
+        Result.err e => do {
+            let names_it : Bool := String.contains e "no `main` def";
+            let not_a_linker_smell : Bool := Bool.not (String.contains e "main_monad");
+            println ("exports-only wasi: " ++ e);
+            return (Bool.and names_it not_a_linker_smell)
+        },
+    }
+}
+
+/// The OTHER half of the same question, and the reason the exemption cannot
+/// be blanket: on a NATIVE target `main_monad` is a strong reference, so an
+/// exports-only file has nothing to link and must still be reported --
+/// with the gate's message, not the linker's `main_monad` symbol.
+///
+/// This is what pins the exemption to `web` alone: delete the `native` arm
+/// of `empty_entry_is_legitimate` and this case goes green for the wrong
+/// reason (it would compile and die in `ld`), so the assertion checks that
+/// the reported text names the gate and never the C symbol.
+#[test]
+def test_an_exports_only_native_module_is_still_reported : IO Bool := do {
+    let compiled <- compile_source_ir_for export_only_source "export_only_native" "x86_64-unknown-linux-gnu";
+    match compiled {
+        Result.ok _ => do {
+            println "exports-only native: REGRESSED (compiled a module with no entry point)";
+            return false
+        },
+        Result.err e => do {
+            let names_it : Bool := String.contains e "no `main` def";
+            let not_a_linker_smell : Bool := Bool.not (String.contains e "main_monad");
+            println ("exports-only native: " ++ e);
+            return (Bool.and names_it not_a_linker_smell)
         },
     }
 }

@@ -337,7 +337,9 @@ def extern_target_problem (kind : TargetKind) (triple : String) (name : NamePath
 ///   uniform i64 ABI with no dictionary arguments, so a caller in JS could
 ///   not supply them;
 /// * unique -- two exports on one name would collide at link.
-/// Every program needs an entry point.
+/// Every program needs an entry point -- though on a wasm target the
+/// entry may be `#[export]`ed defs rather than `main` (see
+/// `empty_entry_is_legitimate` below).
 ///
 /// Without this gate a file with no `main` compiled all the way to a
 /// perfectly good `.ll` and then died in `ld` with
@@ -365,9 +367,66 @@ def any_def_is_main (defs : List Def) : Bool :=
             },
     }
 
+/// A def whose name a wasm target EXPORTS: `#[export "c"]`.
+///
+/// The export attribute is the marker the build itself already trusts for
+/// "this module is driven from outside, not through the runtime's entry".
+/// Codegen turns each into a `wasm-ld --export`, and `platform_web.c`
+/// reaches the runtime entry through a WEAK `main_monad` precisely so an
+/// exports-only module can resolve it to 0 and return without calling.
 #[partial]
-pub def validate_has_main (decl_list : List Decl) : Result CodegenError (List Decl) :=
-    if any_def_is_main (extract_defs decl_list)
+def any_def_is_export (defs : List Def) : Bool :=
+    match defs {
+        List.empty => false,
+        List.cons d rest =>
+            match d {
+                Def.mk {attrs, ..} => if has_attr (Identifier.id "export") attrs then true else any_def_is_export rest,
+            },
+    }
+
+/// Whether `kind` links an entry that is legitimately EMPTY.
+///
+/// A program still needs an entry point, but on the `web` target the point
+/// may be `#[export]`ed defs rather than `main`: `monad_main` calls the WEAK
+/// `main_monad`, which `wasm-ld` resolves to 0 when no `main` was compiled,
+/// and then returns without calling (`runtime/src/platform_web.c`). That is
+/// the SPA shape -- JS drives the exports. `fixtures/wasm/export_only.mo` is
+/// the standing proof, and `wasm/web/smoke/export_smoke.mjs` asserts the
+/// module both exports `only_add` and tolerates `monad_main`.
+///
+/// `web` is the ONLY kind here, because it is the only one whose runtime
+/// links the entry weakly. Every other kind declares `main_monad` STRONGLY,
+/// so an exports-only module has nothing to resolve it with:
+///
+/// * `native` / `windows` -- `platform_posix.c` and `platform_win32.c` call
+///   it directly, so such a module can only die in `ld` as `undefined
+///   reference to 'main_monad'`: a C symbol the user never wrote, reported
+///   at the end of a full compile. Reporting it up front is this gate's
+///   whole purpose.
+/// * `wasi` -- `platform_wasi.c`'s `main` calls it the same way, so a wasi
+///   module with exports and no `main` is NOT linkable either. It looks
+///   like the reactor shape but is not one: the runtime there is a command,
+///   not a reactor, and nothing weakens the reference.
+///
+/// Excluding the three by NAME matters: `TargetKind.of_triple` falls back to
+/// `native` for anything it does not recognise, so defaulting the other way
+/// would silence the gate for every unknown triple.
+#[partial]
+def empty_entry_is_legitimate (kind : TargetKind) : Bool := match kind {
+    TargetKind.native => false,
+    TargetKind.windows => false,
+    TargetKind.wasi => false,
+    TargetKind.web => true,
+}
+
+/// `kind`'s entry gate: a build needs a `main`, unless the target can link
+/// an exports-only module (see `empty_entry_is_legitimate`).
+#[partial]
+pub def validate_has_main (kind : TargetKind) (decl_list : List Decl) : Result CodegenError (List Decl) :=
+    let defs := extract_defs decl_list in
+    if any_def_is_main defs
+    then Result.ok decl_list
+    else if Bool.and (empty_entry_is_legitimate kind) (any_def_is_export defs)
     then Result.ok decl_list
     else Result.err CodegenError.no_main
 

@@ -26,7 +26,7 @@ use lang::module {
 use llvm::ir {emit_module}
 use llvm::link {compile_ir_to_obj, compile_runtime_obj, link_objects}
 use runtime {}
-use lib::emit {compile_loaded_modules_to_ir}
+use lib::emit {compile_loaded_modules_to_ir, compile_loaded_modules_to_ir_with_debug}
 use lib::errors {CodegenError}
 
 /// Build `source` to a native binary through the self-hosted pipeline:
@@ -102,6 +102,38 @@ pub def compile_source_ir (source : String) (basename : String) : IO (Result Str
             exec_cmd "rm" ["-f", src_path];
             match mod_result {
                 Result.err e => return (Result.err ("failed to resolve class-method calls: " ++ CodegenError.render e)),
+                Result.ok mod_ => return (Result.ok (emit_module mod_)),
+            }
+        },
+    }
+}
+
+/// Compile `source` to LLVM IR TEXT for an explicit TARGET triple, without
+/// `llc` or a link -- the target-aware sibling of `compile_source_ir`, for
+/// the gates that answer differently per target (an exports-only wasm module
+/// is legitimate; an exports-only native one is not).
+///
+/// `triple` is the `wasm32-unknown-unknown` / `wasm32-unknown-wasip1` /
+/// `x86_64-unknown-linux-gnu` spelling `TargetKind.of_triple` classifies.
+#[partial]
+pub def compile_source_ir_for (source : String) (basename : String) (triple : String) : IO (Result String String) := do {
+    let output_dir := "/tmp/monad_ir_" ++ I64.to_string process_id;
+    let src_path := output_dir ++ "/" ++ basename ++ ".mo";
+
+    exec_cmd "mkdir" ["-p", output_dir];
+    let _w <- Test.write_fixture (Path.path src_path) source;
+
+    let loaded_result <- load_file_modules src_path false;
+    match loaded_result {
+        Result.err e => do {
+            exec_cmd "rm" ["-f", src_path];
+            return (Result.err ("failed to load: " ++ e))
+        },
+        Result.ok loaded => do {
+            let mod_result <- compile_loaded_modules_to_ir_with_debug loaded false Option.none triple;
+            exec_cmd "rm" ["-f", src_path];
+            match mod_result {
+                Result.err e => return (Result.err (CodegenError.render e)),
                 Result.ok mod_ => return (Result.ok (emit_module mod_)),
             }
         },
