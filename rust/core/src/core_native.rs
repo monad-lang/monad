@@ -1945,7 +1945,7 @@ fn bytebuf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
       ));
     }
   };
-  let len = buf_bytes(id, "bytebuf_len")?.len();
+  let len = buf_measure(id, "bytebuf_len")?;
   Ok(Value::Lit(IrLit::Num(len as i64, NumSuffix::I64)))
 }
 
@@ -2024,8 +2024,20 @@ fn register_byte_buf(bytes: Vec<u8>) -> u64 {
 /// The bytes of the buffer `id` names, cloned out of the registry. A missing
 /// or wrong-kind handle is an error naming `who`, never a silently empty
 /// buffer -- the same contract the compiled `buf_elem_ok` gate has.
+///
+/// CLONES, so use it only where the bytes are actually wanted; `buf_measure`
+/// is the non-copying form for a length read or a bare validation.
 fn buf_bytes(id: u64, who: &str) -> Result<Vec<u8>, CoreEvalError> {
   crate::runtime::global::with::<InterpretedBuf, _>(id, |b| b.bytes.clone())
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("{who}: no buffer for handle {id}")))
+}
+
+/// The recorded byte count of the buffer `id` names, read WITHOUT copying the
+/// payload, and the validation both `ByteBuf.length` and the `Buf U8` cast
+/// need. `buf_bytes` would turn either into an O(n) clone of a buffer whose
+/// size is exactly what is being asked for.
+fn buf_measure(id: u64, who: &str) -> Result<usize, CoreEvalError> {
+  crate::runtime::global::with::<InterpretedBuf, _>(id, |b| b.bytes.len())
     .ok_or_else(|| CoreEvalError::NativeArgError(format!("{who}: no buffer for handle {id}")))
 }
 
@@ -2096,7 +2108,7 @@ fn buf_of_bytebuf(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEv
   // ONE representation (see `register_byte_buf`): the handle already names a
   // `BufElem::U8` `InterpretedBuf`, which is what a `Buf U8` is, so this is
   // the identity -- the cast the compiled backend makes, not a copy.
-  buf_bytes(id, "buf_of_bytebuf")?;
+  buf_measure(id, "buf_of_bytebuf")?;
   raw_io_wrap(natives, args[0].clone())
 }
 
