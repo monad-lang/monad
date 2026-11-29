@@ -121,6 +121,15 @@ pub def select (name : String) (cond : MlirValue) (a : MlirValue) (b : MlirValue
 pub def index_cast (name : String) (x : MlirValue) (to : MlirType) (loc : String) : MlirOp :=
     cast name "arith.index_cast" x MlirType.index to loc
 
+/// `%r = arith.index_cast %x : <from> to index` -- the iN -> index direction.
+///
+/// The kernel emitter needs it twice: a `Buf` read/write's integer index
+/// becomes a memref subscript, and an `scf.for` upper bound written as an
+/// `I64` in the source becomes the loop's `index` operand. `index_cast`
+/// above spells only the other direction.
+pub def index_cast_from (name : String) (x : MlirValue) (from : MlirType) (loc : String) : MlirOp :=
+    cast name "arith.index_cast" x from MlirType.index loc
+
 /// `%r = arith.sitofp %x : <from> to <to>` -- signed int to float.
 pub def sitofp (name : String) (x : MlirValue) (from : MlirType) (to : MlirType) (loc : String) : MlirOp :=
     cast name "arith.sitofp" x from to loc
