@@ -124,16 +124,30 @@ env:
 # is left pending. The whole-corpus sweeps run in `compiler-checks`
 # (self-hosted) and `pre-commit-checks` (the Rust reference host).
 #
-# `compiler-checks` ENDS at the formatting gate. The suites that used to run
+# `compiler-checks` ENDS at the two-rung bootstrap. The suites that used to run
 # after it, one by one in the same job -- clap/monadup, SQL, the web stack, the
 # docs site, the REPL, the WASM proof, the TSAN stress, and weaver's terminal
-# suite -- are jobs that `need` it and run side by side once it is green, each
-# keeping the gate in front: the self-compile, `check cli` and the formatting
-# verdict still decide whether any of them runs. What changed is that the tail
-# is no longer serial. None of them self-compiles again: `compiler-checks`
-# builds `.#monad` (this tree's compiler, hosted by the pinned nightly --
-# nix/monad.nix) and pushes it, and each consumer realizes the same path
-# through `.github/actions/tree-compiler`, which exports MONAD_CI_BIN.
+# suite -- are jobs that `need` it and run side by side once it is green,
+# keeping the self-compile and `check cli` in front: they decide whether any
+# of them runs. What changed is that the tail is no longer serial. None of them
+# self-compiles again: `compiler-checks` builds `.#monad` (this tree's
+# compiler, hosted by the pinned nightly -- nix/monad.nix) and pushes it, and
+# each consumer realizes the same path through
+# `.github/actions/tree-compiler`, which exports MONAD_CI_BIN.
+#
+# THE TWO CHEAP GATES ARE NOT IN `compiler-checks` AT ALL. The formatting gate
+# and the style/name-path ratchet used to be its last two steps, which meant
+# the cheapest verdicts in the pipeline were read LAST, after a 20-120 minute
+# self-compile -- a branch that failed formatting paid the whole critical path
+# before learning it. They are now `formatting-gate` and `style-ratchet`, jobs
+# that `need` only `changes` and run BESIDE the compile on the generic pool, so
+# they answer in minutes. Neither needs the self-compile: the gate runs on
+# `.#monad` from the flake (this checkout's own compiler, the very path
+# `compiler-checks` pushes last), and the ratchet is Python over the corpus.
+# They do not gate the suites below -- a formatting failure is a required check
+# that fails the PR by itself, and chaining the consumers behind it would only
+# add this gate's wall clock to a green run, the same trade the `needs:` note
+# above declines for `pre-commit-checks`.
 #
 # `weaver-checks` was the last exception: it self-compiled with the latest
 # nightly so it could run beside `compiler-checks`. That bought parallelism and
@@ -470,28 +484,17 @@ jobs:
                  --host "$HOME/.monad/bin/monad" \
                  --out "$PWD/target-monad/bootstrap-next" --fixpoint
 
-      # The formatting gate runs on the compiler THIS tree just built, so the
-      # style it enforces is this commit's. It checks the whole corpus
-      # (scripts/check-fmt.sh); only the intentionally unparseable fixtures
-      # are excluded. (scripts/ci-compiler-checks.sh also runs it.)
-      - name: Formatting gate
-        run: |
-          nix develop "$HOME/.monad-ci-devshell" -c \
-            scripts/check-fmt.sh "$PWD/target-monad/ci-self-compile/monad"
-
-      # The style/name-path ratchet: no counter may rise above
-      # scripts/style-baseline.txt. The counters are the linter's rule ids
-      # (plans/implementations/linter.md), and the four typed-name/path ones
-      # (`scope_hashmap_string_fields`, `path_ctor_outside_std`,
-      # `flat_name_renderers`, `debug_name_flattened`) come from the typed
-      # names/paths sweep. Regenerate the baseline with
-      # `scripts/style-metrics.sh --write-baseline scripts/style-baseline.txt`.
-      - name: Style metrics ratchet
-        run: |
-          # scripts/check-style-ratchet.sh is the same ratchet the
-          # `style-ratchet` pre-commit hook (devenv.nix) runs, so a commit
-          # cannot pass locally and fail here on counter drift.
-          nix develop "$HOME/.monad-ci-devshell" -c scripts/check-style-ratchet.sh
+      # NOT HERE: the formatting gate and the style/name-path ratchet were
+      # this job's last two steps, and they are now the `formatting-gate` and
+      # `style-ratchet` jobs below. Both are cheap and neither needs this
+      # job's self-compile, so deciding them here made a red formatting run
+      # wait out a 20-120 minute compile to learn it -- and, worse, left them
+      # as the LAST steps, so every minute of this job's critical path was
+      # paid before the cheapest verdict was read. They now run beside this
+      # job from the moment `changes` answers, on the generic pool, so they
+      # fail in minutes instead of tens of minutes. The `.#monad` they build
+      # is the very path this job's last step pushes, so their builds
+      # substitute rather than repeat it once it is in the cache.
 
       # The consumers below (`clap-monadup-tests` through `wasm-target`) run
       # this tree's compiler as `.#monad` rather than self-compiling it again:
@@ -508,6 +511,87 @@ jobs:
           paths="$(nix build --no-link --print-out-paths --accept-flake-config \
             .#monadNightlyRung1 .#monad)"
           nix develop "$HOME/.monad-ci-devshell" -c scripts/push-to-cache.sh $paths
+
+  # ── the two cheap gates, decided in parallel with the compile ──────────
+  #
+  # These were the last two steps of `compiler-checks`. Both are minutes of
+  # work that reads no compiler artifact `compiler-checks` builds:
+  #
+  #   * the formatting gate is `monad fmt --check` over the corpus, and the
+  #     compiler it needs is `.#monad` from the flake (this checkout's own,
+  #     built by the PINNED nightly) -- not the latest-nightly self-compile
+  #     the job beside them spends its time on. Building `.#monad` directly
+  #     costs a store hit where `compiler-checks` has already pushed it and a
+  #     ~2 minute native build where it has not, against the 20-120 minutes
+  #     that self-compile costs.
+  #   * the ratchet is pure Python over the `.mo` corpus (scripts/style_metrics.py):
+  #     no compiler, no nix store path, no Rust host. It was already the
+  #     `style-ratchet` pre-commit hook, so a local commit runs the identical
+  #     check.
+  #
+  # Both therefore `need` ONLY `changes`, and run on the generic pool rather
+  # than `monad-heavy`: neither is a heavy build, and putting them there means
+  # they start as soon as a non-heavy runner is free instead of waiting behind
+  # the self-compile on the heavy ones.
+  #
+  # They deliberately do NOT gate the suites below. A formatting failure is a
+  # separate required check that fails the PR in its own right; making every
+  # consumer `need` it would only delay the consumers by this gate's own wall
+  # clock on a green run, which is the trade the header's "needs: on the
+  # compiler job" note already declines for `pre-commit-checks`. What fails
+  # fast is the verdict, which is the point.
+  formatting-gate:
+    runs-on: [self-hosted, linux]
+    needs: changes
+    if: needs.changes.outputs.compiler == 'true'
+    # A store hit plus a corpus sweep is minutes; the guard is for a cold
+    # `.#monad` on a loaded runner, not a deadline.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # `.#monad`, not the self-compile: the gate must be decided by THIS
+      # tree's compiler (it carries `monad fmt`, and the style it enforces is
+      # this commit's), and the flake's `.#monad` is exactly that -- the
+      # pinned nightly compiling this checkout, stamped with its revision.
+      - uses: ./.github/actions/tree-compiler
+        timeout-minutes: 15
+
+      # The same whole-corpus check CI's Formatting gate has always run
+      # (scripts/check-fmt.sh); only the intentionally unparseable fixtures
+      # are excluded. (scripts/ci-compiler-checks.sh also runs it.)
+      - name: Formatting gate
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-fmt.sh "$MONAD_CI_BIN"
+
+  # The style/name-path ratchet: no counter may rise above
+  # scripts/style-baseline.txt. The counters are the linter's rule ids
+  # (plans/implementations/linter.md), and the four typed-name/path ones
+  # (`scope_hashmap_string_fields`, `path_ctor_outside_std`,
+  # `flat_name_renderers`, `debug_name_flattened`) come from the typed
+  # names/paths sweep. Regenerate the baseline with
+  # `scripts/style-metrics.sh --write-baseline scripts/style-baseline.txt`.
+  #
+  # The dev shell is entered for `python3` (the metric collector is Python),
+  # which is also why this cannot simply run on the runner's PATH.
+  style-ratchet:
+    runs-on: [self-hosted, linux]
+    needs: changes
+    if: needs.changes.outputs.compiler == 'true'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Style metrics ratchet
+        run: |
+          # scripts/check-style-ratchet.sh is the same ratchet the
+          # `style-ratchet` pre-commit hook (devenv.nix) runs, so a commit
+          # cannot pass locally and fail here on counter drift.
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-style-ratchet.sh
 
   clap-monadup-tests:
     runs-on: [self-hosted, linux]
