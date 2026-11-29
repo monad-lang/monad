@@ -128,7 +128,8 @@ pub def Scaffold.create_with
 ///
 /// `dir` is bound once here rather than checked, created and cleaned up from
 /// one long `do` block in `create_with`, which read it five times.
-#[partial]
+///
+/// No `#[partial]`: it calls `mkdirs`/`write_all`/`rm_rf`, never itself.
 def Scaffold.create_in (dir : Path) (dirs : List Path) (files : List (Pair Path String))
     : IO (Result String Path) := do {
     let exists <- Shell.file_exists dir;

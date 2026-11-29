@@ -684,7 +684,6 @@ def Build.asset_seen (root : Path) (names : List String) (seen : List String)
     }
 }
 
-#[partial]
 def Build.asset_view (root : Path) (key : String) : IO EntryView := do {
     let dir : Path := Path.child_under root key;
     let there <- IO.is_dir dir;

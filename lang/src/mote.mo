@@ -3084,7 +3084,10 @@ def generated_asset_ok (t : AssetTarget) : Bool :=
         AssetSource.generated command args =>
             String.beq command "script"
             && I64.beq (List.length args) 1
-            && String.beq (List.intercalate " " (path_strings outputs)) "app/dist/web.js"
+            // Both declared outputs, joined onto the manifest directory:
+            // the fixture names two, so the assertion has to as well.
+            && String.beq (List.intercalate " " (path_strings outputs))
+                "app/dist/web.js app/dist/web_runtime.js"
             && String.beq (List.intercalate " " (path_strings inputs))
                 "app/templates/page.html",
         AssetSource.fetched _url _sha => false,

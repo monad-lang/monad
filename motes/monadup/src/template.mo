@@ -332,7 +332,7 @@ def Template.build_script_template : String :=
         ++ "                    return 1\n"
         ++ "                },\n"
         ++ "                Result.ok _ => do {\n"
-        ++ "                    IO.println \"build: wrote dist/{index.html,app.wasm,web.js,web_runtime.js,float_format.js}\";\n"
+        ++ "                    IO.println \"build: wrote dist/\";\n"
         ++ "                    return 0\n"
         ++ "                },\n"
         ++ "            }\n"

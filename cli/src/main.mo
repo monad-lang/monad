@@ -1503,7 +1503,6 @@ def asset_dispatch (dir : String) (assets : List AssetTarget) (name : String)
 
 /// `--list`: every declared asset, its kind and its outputs. No store access,
 /// so it works in a checkout that has never built.
-#[partial]
 def asset_print (dir : String) (assets : List AssetTarget) : IO I64 :=
     let shared : Shared (List AssetTarget) := Shared.of assets in
     if List.is_empty (Shared.get shared)
@@ -1537,7 +1536,6 @@ def asset_kind_word (t : AssetTarget) : String :=
 
 /// One asset: work out its key, then report it, verify it, or build and
 /// materialise it.
-#[partial]
 def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
     (verify : Bool) (target_dir_flag : String) : IO I64 := do {
     // All four resolution tiers of `resolve_target_dir` (flag, env, config,
@@ -1572,7 +1570,6 @@ def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
 }
 
 /// The generated branch: digest the inputs, form the key, then build.
-#[partial]
 def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
     (args : List String) (root : Path) (dry_run : Bool) (force : Bool) (verify : Bool)
     : IO I64 := do {
@@ -1647,7 +1644,6 @@ def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
 /// order cannot move the key -- the property
 /// `asset_tests::test_generate_key_is_order_sensitive_so_the_caller_sorts`
 /// makes this function responsible for.
-#[partial]
 def asset_source_lines (tool : DigestTool) (inputs : List Path)
     : IO (Result String (List String)) := do {
     let sorted := List.sort_by
@@ -1728,7 +1724,6 @@ def asset_verify (plan : AssetPlan) : IO I64 := do {
 /// `asset/<key>/`, keeping the declared relative shape. That keeps a
 /// generator simple -- it never has to know the store exists -- and makes the
 /// stored tree self-describing.
-#[partial]
 def asset_generate_to (plan : AssetPlan) (t : AssetTarget) (command : String)
     (args : List String) (sources : List String) : IO I64 := do {
     let shared_plan : Shared AssetPlan := Shared.of plan;
@@ -1788,7 +1783,6 @@ def asset_copy_into (store_dir : Path) (outputs : List Path) (n : I64) : IO I64 
 /// Copy each stored entry OUT to where the manifest declares it, so a
 /// project's `dist/` is the artifact of record. A store hit still copies:
 /// the entry is cached, but `dist/` may have been cleaned.
-#[partial]
 def asset_materialise (plan : AssetPlan) (t : AssetTarget) : IO I64 := do {
     let copied <- asset_copy_out (AssetPlan.plan_store_dir plan)
         (AssetTarget.asset_outputs t) 0;
@@ -1828,7 +1822,6 @@ def asset_entry_path (store_dir : Path) (output : Path) : Path :=
 /// surface. The pin is the address, so the bytes are verified after download
 /// and an entry that does not match its own key is refused rather than
 /// stored -- that check is the whole value of pinning.
-#[partial]
 def asset_fetch_to (plan : AssetPlan) (t : AssetTarget) (url : String) (pin : String)
     : IO I64 := do {
     let shared_plan : Shared AssetPlan := Shared.of plan;
