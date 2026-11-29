@@ -971,6 +971,51 @@ static rt_word slice_free_impl(rt_word handle) {
     return 0;
 }
 
+/* The `#[fits]`-proven accessors (`Slice.get`/`set`/`split`,
+   init/src/view.mo). Their index was discharged by the checker at the
+   call site, so there is no `Result` to return -- but the invariant is
+   still checked and a violation TRAPS: a checker bug must never turn a
+   static proof into an out-of-bounds read (AGENTS.md, "never weaken an
+   out-of-bounds check to a warning"). The C half is shared with the
+   checked impls above through `slice_of`. */
+static void slice_invariant_failed(void) {
+    __builtin_trap();
+}
+
+static rt_word slice_get_in_bounds_impl(rt_word handle, int64_t i) {
+    SliceObj* s = slice_of(handle);
+    if (!s || i < 0 || i >= s->length) slice_invariant_failed();
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    if (!pair) return 0;
+    pair->fields[0] = monad_get_field_impl(s->root, s->offset + i);
+    pair->fields[1] = RT_FIELD(handle);
+    return RT_WORD(pair);
+}
+
+static rt_word slice_set_in_bounds_impl(rt_word handle, int64_t i, rt_word v) {
+    SliceObj* s = slice_of(handle);
+    if (!s || i < 0 || i >= s->length) slice_invariant_failed();
+    monad_set_field_impl(s->root, s->offset + i, RT_FIELD(v));
+    return handle;
+}
+
+static rt_word slice_split_in_bounds_impl(rt_word handle, int64_t k) {
+    SliceObj* s = slice_of(handle);
+    if (!s || k < 0 || k > s->length) slice_invariant_failed();
+    rt_word left = slice_make(s->root, s->offset, k);
+    rt_word right = slice_make(s->root, s->offset + k, s->length - k);
+    if (!left || !right) return 0;
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    if (!pair) return 0;
+    pair->fields[0] = RT_FIELD(left);
+    pair->fields[1] = RT_FIELD(right);
+    s->header.tag = 0;
+    s->root = 0;
+    s->offset = 0;
+    s->length = 0;
+    return RT_WORD(pair);
+}
+
 /* `#[native string_length]` (init/string.mo's `String.length`) dispatches
    generically through `Term.ntv`/`compile_ntv_ir` (lang/codegen/emit.mo)
    to `monad_string_length` -- that generic mechanism was already fully
@@ -1963,6 +2008,9 @@ rt_word monad_slice_get(rt_word handle, int64_t i) { return slice_get_impl(handl
 rt_word monad_slice_set(rt_word handle, int64_t i, rt_word v) { return slice_set_impl(handle, i, v); }
 rt_word monad_slice_split(rt_word handle, int64_t i) { return slice_split_impl(handle, i); }
 rt_word monad_slice_free(rt_word handle) { return slice_free_impl(handle); }
+rt_word monad_slice_get_in_bounds(rt_word handle, int64_t i) { return slice_get_in_bounds_impl(handle, i); }
+rt_word monad_slice_set_in_bounds(rt_word handle, int64_t i, rt_word v) { return slice_set_in_bounds_impl(handle, i, v); }
+rt_word monad_slice_split_in_bounds(rt_word handle, int64_t i) { return slice_split_in_bounds_impl(handle, i); }
 
 int64_t monad_string_length(rt_str s) { return monad_string_length_impl(RT_STR(s)); }
 int64_t monad_string_has_index(rt_str s, int64_t i) { return monad_string_has_index_impl(RT_STR(s), i); }

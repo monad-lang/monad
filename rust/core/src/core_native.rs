@@ -229,6 +229,12 @@ const PURE_NATIVES: &[&str] = &[
   "slice_set",
   "slice_split",
   "slice_free",
+  // The `#[fits]`-proven accessors: same pure rule (a write confined to
+  // the handle consumed and returned), no `Result` because the index was
+  // discharged at the call site.
+  "slice_get_in_bounds",
+  "slice_set_in_bounds",
+  "slice_split_in_bounds",
 ];
 
 /// Explicitly excluded (for documentation/grep-ability, not consulted by
@@ -456,6 +462,9 @@ pub fn exec_native(
     "slice_set" => slice_set(args, natives),
     "slice_split" => slice_split(args, natives),
     "slice_free" => slice_free(args, natives),
+    "slice_get_in_bounds" => slice_get_in_bounds(args, natives),
+    "slice_set_in_bounds" => slice_set_in_bounds(args, natives),
+    "slice_split_in_bounds" => slice_split_in_bounds(args, natives),
     "string_get" => string_get(args, natives),
     "string_get_char" => string_get_char(args, natives),
     "string_to_list" => string_to_list(args, natives),
@@ -2976,6 +2985,106 @@ fn slice_free(args: &[Value], _natives: &NativeTable) -> Result<Value, CoreEvalE
   *slot = None;
   drop(reg);
   Ok(unit_value())
+}
+
+/// `slice_get_in_bounds (s : Slice n A) (i : I64) : Pair A (Slice n A)`.
+/// The `#[fits]` index was discharged at the call site, so there is no
+/// `Result` to return -- but a violated invariant is still an ERROR (the
+/// host never reads out of bounds): it would mean the checker's proof was
+/// wrong, and the compiled backend traps for the same case.
+fn slice_get_in_bounds(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  if args.len() < 2 {
+    return Err(CoreEvalError::NativeArgError(
+      "slice_get_in_bounds needs 2 args".into(),
+    ));
+  }
+  let handle = extract_handle_id(&args[0])?;
+  let i = extract_int(&args[1])?;
+  let idx = slice_index(handle, "slice_get_in_bounds")?;
+  let reg = slices()?;
+  let state = reg.get(idx).and_then(|slot| slot.as_ref()).ok_or_else(|| {
+    CoreEvalError::NativeArgError(format!("slice_get_in_bounds: no such Slice {handle}"))
+  })?;
+  if i < 0 || i as usize >= state.length {
+    return Err(CoreEvalError::NativeArgError(format!(
+      "slice_get_in_bounds: index {i} is out of bounds for length {} -- the `Fits` proof was wrong",
+      state.length
+    )));
+  }
+  let elem = state.root[state.offset + i as usize].clone();
+  drop(reg);
+  make_pair(natives, elem, handle_value(handle))
+}
+
+/// `slice_set_in_bounds (s : Slice n A) (i : I64) (a : A) : Slice n A`.
+fn slice_set_in_bounds(args: &[Value], _natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  if args.len() < 3 {
+    return Err(CoreEvalError::NativeArgError(
+      "slice_set_in_bounds needs 3 args".into(),
+    ));
+  }
+  let handle = extract_handle_id(&args[0])?;
+  let i = extract_int(&args[1])?;
+  let idx = slice_index(handle, "slice_set_in_bounds")?;
+  let mut reg = slices()?;
+  let state = reg
+    .get_mut(idx)
+    .and_then(|slot| slot.as_mut())
+    .ok_or_else(|| {
+      CoreEvalError::NativeArgError(format!("slice_set_in_bounds: no such Slice {handle}"))
+    })?;
+  if i < 0 || i as usize >= state.length {
+    return Err(CoreEvalError::NativeArgError(format!(
+      "slice_set_in_bounds: index {i} is out of bounds for length {} -- the `Fits` proof was wrong",
+      state.length
+    )));
+  }
+  std::sync::Arc::make_mut(&mut state.root)[state.offset + i as usize] = args[2].clone();
+  drop(reg);
+  Ok(handle_value(handle))
+}
+
+/// `slice_split_in_bounds (s : Slice n A) (ix : I64) : Pair (Slice k A) (Slice (n-k) A)`.
+/// Two fresh handles over the same backing store; the consumed handle is
+/// cleared, exactly like `slice_split`, with no error path.
+fn slice_split_in_bounds(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  if args.len() < 2 {
+    return Err(CoreEvalError::NativeArgError(
+      "slice_split_in_bounds needs 2 args".into(),
+    ));
+  }
+  let handle = extract_handle_id(&args[0])?;
+  let k = extract_int(&args[1])?;
+  let idx = slice_index(handle, "slice_split_in_bounds")?;
+  let (root, offset, length) = {
+    let reg = slices()?;
+    let state = reg.get(idx).and_then(|slot| slot.as_ref()).ok_or_else(|| {
+      CoreEvalError::NativeArgError(format!("slice_split_in_bounds: no such Slice {handle}"))
+    })?;
+    (state.root.clone(), state.offset, state.length)
+  };
+  if k < 0 || k as usize > length {
+    return Err(CoreEvalError::NativeArgError(format!(
+      "slice_split_in_bounds: split point {k} is out of range for length {length} -- the `Fits` proof was wrong"
+    )));
+  }
+  let left = SliceState {
+    root: root.clone(),
+    offset,
+    length: k as usize,
+  };
+  let right = SliceState {
+    root,
+    offset: offset + k as usize,
+    length: length - k as usize,
+  };
+  let first = slice_handle(left)?;
+  let second = slice_handle(right)?;
+  {
+    let mut reg = slices()?;
+    reg[idx] = None;
+  }
+  make_pair(natives, first, second)
 }
 
 /// `Ref.update (r : Ref A) (f : A -> A) : IO A` — evaluator-backed because

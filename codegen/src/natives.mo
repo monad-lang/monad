@@ -259,6 +259,12 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "slice_set" then Option.some (NativeWrapKind.passthrough "monad_slice_set")
             else if String.beq target "slice_split" then Option.some (NativeWrapKind.passthrough "monad_slice_split")
             else if String.beq target "slice_free" then Option.some (NativeWrapKind.passthrough "monad_slice_free")
+            else if String.beq target "slice_get_in_bounds"
+            then Option.some (NativeWrapKind.passthrough "monad_slice_get_in_bounds")
+            else if String.beq target "slice_set_in_bounds"
+            then Option.some (NativeWrapKind.passthrough "monad_slice_set_in_bounds")
+            else if String.beq target "slice_split_in_bounds"
+            then Option.some (NativeWrapKind.passthrough "monad_slice_split_in_bounds")
             // `String.hash`'s `#[native string_hash]` -- pure `U64`
             // result, same shape as `string_length`. `IO.file_exists`/
             // `is_dir` (`std/io.mo`, `#[native "X_native"]` on the
@@ -1147,6 +1153,13 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d203 := mk_decl "monad_slice_set" ["i64", "i64", "i64"] "i64" in
     let d204 := mk_decl "monad_slice_split" ["i64", "i64"] "i64" in
     let d205 := mk_decl "monad_slice_free" ["i64"] "i64" in
+    // The `#[fits]`-proven accessors (init/src/view.mo's `Slice.get`/`set`/
+    // `split`): the index is discharged at compile time, so no `Result` --
+    // and the C half traps rather than reading out of bounds if the
+    // invariant is ever violated.
+    let d206 := mk_decl "monad_slice_get_in_bounds" ["i64", "i64"] "i64" in
+    let d207 := mk_decl "monad_slice_set_in_bounds" ["i64", "i64", "i64"] "i64" in
+    let d208 := mk_decl "monad_slice_split_in_bounds" ["i64", "i64"] "i64" in
     // `monad_view_payload` (runtime_core.c) -- the fused do-bind's read
     // half. Emitted DIRECTLY by `try_compile_view_bind_db`
     // (`codegen/src/emit.mo`), never reached through a native
@@ -1292,7 +1305,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d104, d105, d106, d107, d108, d109, d110, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150,
         d160, d161, d162, d163, d164, d165,
-        d200, d201, d202, d203, d204, d205,
+        d200, d201, d202, d203, d204, d205, d206, d207, d208,
         d125, d126, d127, d128, d129, d130, d131, d132, d132a, d132b, d132c,
         d132d, d132e, d132f, d132g, d132h, d133,
         d134, d135, d136, d137, d138, d139, d140, d141,
