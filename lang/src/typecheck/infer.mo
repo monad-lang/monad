@@ -57,6 +57,7 @@ use lib::typecheck::cubical {
 use lib::typecheck::unify {unify, unify_structural}
 use lib::typecheck::whnf {normalize_path_endpoints, whnf}
 use lib::typecheck::diagnostic {non_exhaustive_match_message}
+use lib::typecheck::fits {check_fits_obligations, is_fits_domain}
 use lang::parser::numeric_literal {int_value_fits}
 use std::list {List.any, List.filter}
 
@@ -5736,6 +5737,72 @@ def debug_name_to_id (dbg : DebugName) : Identifier :=
 /// gate) is the subset that could previously commit a WRONG result
 /// rather than merely a lenient one. The hard checking stays with the
 /// reference checker (`core_check.rs`) and the Rust host's `check`.
+///
+/// The tail of a checked def call, factored out of
+/// `try_type_check_def_call`'s `CallArgOutcome.ok` arm so the `#[fits]`
+/// discharge can wrap it without deepening that already-deep nesting (a
+/// re-indent pushed pre-existing lines over the 120-column style gate).
+///
+/// `refined_ret` is the return type with the call's type variables
+/// substituted; `fits_bindings` binds the proof's index binder (`i` in
+/// `Fits i n`, returned by `check_fits_obligations`) to the literal the
+/// call proved. Applying it here is what types `Slice.split`'s halves at
+/// the call site, since `i` appears in no argument type.
+///
+/// A DECLARED class constraint is a requirement, not advice: once every
+/// constraint variable is solved, the instance must exist. Checked before
+/// the dictionary is inserted so a missing one is an error rather than a
+/// silently-defaulted call.
+def finish_def_call
+    (refined_ret : Term)
+    (implicits : List (Pair Identifier Term))
+    (params : List Term)
+    (elab_args : List Term)
+    (resolved_name : NamePath)
+    (k : I64)
+    (dict_hints : List String)
+    (subst : List (Pair Identifier Term))
+    (ret_subst : List (Pair Identifier Term))
+    (expected_type : Term)
+    (scope : Scope)
+    (locals : LocalScope)
+    (head : Term)
+    : Option (Result TypeError TypedTerm) :=
+    // A `#[fits]` obligation (`Fits i n`, `init/src/view.mo`) is discharged
+    // HERE from the call's literal index argument (`fits_domains` filters
+    // the implicit domains, `lang/typecheck/fits.mo` proves them). The
+    // returned index binding types `Slice.split`'s halves at the call site:
+    // `i` appears in no argument type, so only this rule can solve it.
+    match check_fits_obligations
+        (fits_domains implicits (List.append subst ret_subst) scope)
+        params elab_args scope locals
+    {
+        Result.err e => Option.some (err e),
+        Result.ok fits_bindings =>
+            let refined : Term := subst_typevars_term refined_ret fits_bindings in
+            // `refined`, NOT the unification's answer -- see `call_result_typ`.
+            let result_typ : Term := call_result_typ refined expected_type scope locals in
+            // A DECLARED class constraint is a requirement, not advice: once
+            // every constraint variable is solved, the instance must exist.
+            // Checked before the dictionary is inserted so a missing one is
+            // an error rather than a silently-defaulted call.
+            match missing_constraint_error resolved_name
+                (List.append subst ret_subst) dict_hints
+                expected_type scope locals {
+                Option.some e => Option.some (err e),
+                Option.none =>
+                    // Re-attach the peeled `#` markers ahead of the
+                    // elaborated arguments (the dict pass reads the hint off
+                    // them) and insert the callee's dict argument(s) behind
+                    // them.
+                    let rebuilt : Term :=
+                        reify_ordinary_dict_args resolved_name k dict_hints
+                            (dict_hint_marker_terms dict_hints) subst ret_subst
+                            expected_type scope locals head elab_args in
+                    Option.some (ok (mk_typed rebuilt result_typ)),
+            },
+    }
+
 #[partial]
 def try_type_check_def_call (app_term : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Option (Result TypeError TypedTerm) :=
     match flatten_call_spine app_term {
@@ -5792,7 +5859,7 @@ def try_type_check_def_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                         // parameter left by one.
                                                         let k : I64 := count_dict_pis sig in
                                                         match sig_tvars_params_ret (strip_dict_pis sig k) {
-                                                            SigInfo.mk params ret =>
+                                                            SigInfo.mk params ret _implicits =>
                                                                 if I64.gt (List.length real_args) (List.length params)
                                                                 then Option.none
                                                                 else
@@ -5890,28 +5957,11 @@ def try_type_check_def_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                                     let ret_subst : List (Pair Identifier Term) :=
                                                                                         solve_typevars scope subst_ret expected_type List.empty in
                                                                                     let refined_ret : Term := subst_typevars_term subst_ret ret_subst in
-                                                                                    // `refined_ret`, NOT the unification's
-                                                                                    // answer -- see `call_result_typ`.
-                                                                                    let result_typ : Term :=
-                                                                                        call_result_typ refined_ret expected_type scope locals in
-                                                                                    // A DECLARED class constraint is a
-                                                                                    // requirement, not advice: once every
-                                                                                    // constraint variable is solved, the
-                                                                                    // instance must exist. Checked before
-                                                                                    // the dictionary is inserted so a
-                                                                                    // missing one is an error rather than
-                                                                                    // a silently-defaulted call.
-                                                                                    match missing_constraint_error resolved_name (List.append subst ret_subst) dict_hints expected_type scope locals {
-                                                                                        Option.some e => Option.some (err e),
-                                                                                        Option.none =>
-                                                                                            // Re-attach the peeled `#` markers ahead of
-                                                                                            // the elaborated arguments (the dict pass reads
-                                                                                            // the hint off them) and insert the callee's
-                                                                                            // dict argument(s) behind them.
-                                                                                            let rebuilt : Term :=
-                                                                                                reify_ordinary_dict_args resolved_name k dict_hints (dict_hint_marker_terms dict_hints) subst ret_subst expected_type scope locals head elab_args in
-                                                                                            Option.some (ok (mk_typed rebuilt result_typ)),
-                                                                                    },
+                                                                                    finish_def_call refined_ret
+                                                                                        _implicits params elab_args
+                                                                                        resolved_name k dict_hints
+                                                                                        subst ret_subst expected_type
+                                                                                        scope locals head,
                                                                             },
                                                                     },
                                                         },
@@ -6810,11 +6860,20 @@ def def_call_continue (arg : Term) (a_tt : TypedTerm) (param_ty : Term) (rest : 
 pub struct SigInfo {
     params : List Term,
     ret : Term,
+    // The leading non-explicit, non-level binders' names and DOMAINS, in
+    // signature order, recorded by `sig_tvars_go` as it opens each one.
+    // The caller's `try_type_check_def_call` reads them to discharge a
+    // `#[fits]` obligation (`lang/typecheck/fits.mo`): the domain is
+    // where `Fits i n` -- and the bound the call must prove -- lives.
+    // The domains keep the parser's sentinel binder references (`{n : Nat}
+    // ... Slice n A`), which is exactly what the name-keyed
+    // `subst_typevars_term` solves from the arguments.
+    implicits : List (Pair Identifier Term),
 }
 
 #[partial]
 def sig_tvars_params_ret (sig : Term) : SigInfo :=
-    sig_tvars_go sig 0 List.empty
+    sig_tvars_go sig 0 List.empty List.empty
 
 /// Decompose the pi chain. Three-way at each binder, and all three
 /// flavours really occur in a signature:
@@ -6834,7 +6893,7 @@ def sig_tvars_params_ret (sig : Term) : SigInfo :=
 /// three-way split lived inside the `forall` arm; the fold is what makes
 /// the explicit case need its own branch rather than a catch-all.
 #[partial]
-def sig_tvars_go (t : Term) (n : I64) (params : List Term) : SigInfo :=
+def sig_tvars_go (t : Term) (n : I64) (params : List Term) (implicits : List (Pair Identifier Term)) : SigInfo :=
     match t {
         Term.pi b arg ret =>
             if binder_is_level b
@@ -6852,21 +6911,32 @@ def sig_tvars_go (t : Term) (n : I64) (params : List Term) : SigInfo :=
                 // de Bruijn indices correct: `term_subst 0` is exactly the
                 // shift that removing one binder requires, and the level
                 // variables are name-keyed, so they need no shifting at all.
-                sig_tvars_go (term_subst 0 (Term.sort (SortLevel.concrete 0)) ret) n params
+                sig_tvars_go (term_subst 0 (Term.sort (SortLevel.concrete 0)) ret) n params implicits
             else if binder_is_explicit b
             then
                 // An ordinary arrow: a real value parameter. It is not
                 // opened -- there is no placeholder to make -- it is
                 // recorded, and the walk continues down the chain.
-                sig_tvars_go ret n (list_append params [arg])
+                sig_tvars_go ret n (list_append params [arg]) implicits
             else
-                // A quantified TYPE VARIABLE: open it with a fresh free
-                // placeholder so `solve_typevars` and `subst_typevars_term`
-                // can reach it.
+                // A quantified TYPE VARIABLE or an annotated implicit
+                // (`{n : Nat}`, `{pf : Fits i n}`): open it with a fresh
+                // free placeholder so `solve_typevars` and
+                // `subst_typevars_term` can reach it, and record the DOMAIN
+                // under the binder's name for the `#[fits]` obligation
+                // check (`fits.mo`). The domain is recorded BEFORE the
+                // opening substitution, which is what leaves its sentinel
+                // binder references (`n` in `Fits i n`) as the free vars
+                // the name-keyed substitution solves.
                 let fresh : Identifier := Identifier.id (String.concat "sig_tv_" (I64.to_string n)) in
                 let placeholder : Term := Term.var sentinel (DebugName.named fresh) in
-                sig_tvars_go (term_subst 0 placeholder ret) (n + 1) params,
-        _ => { params := params, ret := t },
+                let noted : List (Pair Identifier Term) :=
+                    match binder_name b {
+                        DebugName.named id => list_append implicits [Pair.pair id arg],
+                        DebugName.unnamed => implicits,
+                    } in
+                sig_tvars_go (term_subst 0 placeholder ret) (n + 1) params noted,
+        _ => { params := params, ret := t, implicits := implicits },
     }
 
 /// Does `vid` name a constructor or a global def -- a term, never one of a
@@ -7074,6 +7144,37 @@ def subst_typevars_term (t : Term) (subst : List (Pair Identifier Term)) : Term 
                         Pair.pair vid replacement => name_subst_term vid replacement t,
                     },
                 _ => release_typevars (stash_typevars t subst 0) subst 0,
+            },
+    }
+
+/// The call's `#[fits]` binder domains, substituted with its solved type
+/// variables and retagged, ready for `check_fits_obligations`; every
+/// unmarked implicit domain is dropped (the rule proves nothing about it).
+/// Retagging matters here: substitution can reintroduce a RAW
+/// `Literal.num` into a type (`Slice (Nat.sub 4 2)`), and `whnf` treats a
+/// raw literal as rigid, so `Nat.sub` would never reduce -- the same
+/// reason the return type below goes through `retag_when_indexed`.
+///
+/// `scope.elaboration_pass` yields the empty list: a hard error there
+/// leaves the declaration un-elaborated (`module.mo`'s
+/// `elaborate_def_with_scope`) and degrades codegen, while the check pass
+/// reports the same call.
+def fits_domains (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
+    if scope.elaboration_pass
+    then List.empty
+    else fits_domains_go implicits bindings scope
+
+#[partial]
+def fits_domains_go (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
+    match implicits {
+        List.empty => List.empty,
+        List.cons p rest =>
+            match p {
+                Pair.pair name domain =>
+                    if is_fits_domain domain scope then
+                        List.cons (Pair.pair name (retag_when_indexed (subst_typevars_term domain bindings)))
+                            (fits_domains_go rest bindings scope)
+                    else fits_domains_go rest bindings scope,
             },
     }
 
@@ -7907,7 +8008,7 @@ def class_method_result_solution (f : Term) (expected : Term) (scope : Scope) : 
                 Option.none => Option.none,
                 Option.some decl =>
                     match sig_tvars_params_ret decl.sig {
-                        SigInfo.mk params ret =>
+                        SigInfo.mk params ret _implicits =>
                             match nth_type (List.length args) params {
                                 Option.none => Option.none,
                                 Option.some next_param =>
@@ -8475,7 +8576,7 @@ def class_method_next_param (f : Term) (expected_type : Term) (scope : Scope) (l
                 Option.none => Option.none,
                 Option.some decl =>
                     match sig_tvars_params_ret decl.sig {
-                        SigInfo.mk params ret =>
+                        SigInfo.mk params ret _implicits =>
                             // The NEXT parameter is the one after as many
                             // arguments as the spine has already applied.
                             match nth_type (List.length args) params {

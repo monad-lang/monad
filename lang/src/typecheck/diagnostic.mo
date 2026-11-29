@@ -157,6 +157,20 @@ pub def type_error_message (e : TypeError) : String :=
         TypeError.struct_update_unresolved_base typ =>
             String.concat "cannot update a value of type " (String.concat (show_term typ)
                 ": it is not a struct type in scope, so the update cannot rebuild a constructor"),
+        // `#[fits]` (`Fits i n`, `init/src/view.mo`). The first names the
+        // values so the reader can see the off-by-one; the other two name
+        // the remedy, because a computed index or an abstract length is
+        // legal code -- it just belongs to the runtime-checked operation.
+        TypeError.fits_out_of_bounds index bound =>
+            String.concat "the `Fits` proof cannot be discharged: index " (String.concat (I64.to_string index)
+                (String.concat " is not less than the bound " (String.concat (I64.to_string bound)
+                    " (valid indices are 0..bound-1)"))),
+        TypeError.fits_index_not_static index =>
+            String.concat "the index " (String.concat (show_term index)
+                " is not a literal, so the `Fits` proof cannot be discharged; use the runtime-checked operation for a computed index"),
+        TypeError.fits_bound_not_static bound =>
+            String.concat "the slice length " (String.concat (show_term bound)
+                " is not a literal, so the `Fits` proof cannot be discharged; use the runtime-checked operation"),
     }
 
 /// `` `T.d` `` -- the constructor qualified by its OWN inductive's name.

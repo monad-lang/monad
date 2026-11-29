@@ -14,7 +14,7 @@
 /// `nat_value_of` must not import `whnf` (the obligation check reduces
 /// first, then asks for the value).
 use lib::types {
-    DebugName, Identifier, Literal, Term, sentinel, show_identifier, term_peel,
+    Con, DebugName, Identifier, Literal, Term, sentinel, show_identifier, show_name_path, term_peel,
 }
 
 /// The largest `Nat` literal unfolded to a constructor chain (`whnf`'s
@@ -114,10 +114,13 @@ pub def nat_of_i64_unary_app (t : Term) : Option Term :=
         Option.none => Option.none,
     }
 
-/// A `Nat` term as an `I64`: a literal, `Nat.of_i64 <lit>`, or a
+/// A `Nat` term as an `I64`: a literal, `Nat.of_i64 <lit>`, a
 /// `zero`/`succ` chain (the shapes `nat_literal_term` builds and `whnf`
-/// produces). The CALLER reduces first (this module must not import
-/// `whnf`); the chain is all this needs to count.
+/// produces), or the RESOLVED constructor form (`Term.con`) an elaborated
+/// term carries -- an index argument that has been type-checked against
+/// `Nat` is a `Term.con` chain, not a var-headed one. The CALLER reduces
+/// first (this module must not import `whnf`); the chain is all this
+/// needs to count.
 #[terminating]
 pub def nat_value_of (t : Term) : Option I64 :=
     match term_peel t {
@@ -133,6 +136,11 @@ pub def nat_value_of (t : Term) : Option I64 :=
                     then Option.some 0
                     else Option.none,
                 DebugName.unnamed => Option.none,
+            },
+        Term.con c =>
+            match c {
+                Con.mk cname typ_name _num_args args =>
+                    nat_con_value (show_identifier cname) (show_name_path typ_name) args,
             },
         Term.app f a =>
             match of_i64_app t {
@@ -152,6 +160,61 @@ pub def nat_value_of (t : Term) : Option I64 :=
             },
         _ => Option.none,
     }
+
+/// The `Term.con` half of `nat_value_of`: a resolved `Nat.zero` is 0 and a
+/// resolved `Nat.succ n` is `n + 1`.
+///
+/// The check is TYPE-directed, not name-directed: scope registers a
+/// constructor under its BARE name (`whnf_con_head`'s note), so a resolved
+/// chain's heads read `succ`/`zero`, and a bare `succ` alone could be any
+/// type's. `Con.typ_name` says which inductive the constructor belongs to,
+/// and only `Nat`'s count. `Con.args` holds an `Option Term` per field
+/// (`None` for an erased/phantom one), so a `Nat` constructor's field must
+/// be present.
+#[terminating]
+def nat_con_value (cname : String) (typ_name : String) (args : List (Option Term)) : Option I64 :=
+    if is_nat_type_name typ_name then
+        if is_ctor_name cname "zero" then
+            match args {
+                List.empty => Option.some 0,
+                List.cons _ _ => Option.none,
+            }
+        else if is_ctor_name cname "succ" then
+            match args {
+                List.cons hd rest =>
+                    match rest {
+                        List.empty =>
+                            match hd {
+                                Option.some a =>
+                                    match nat_value_of a {
+                                        Option.some n => Option.some (I64.add n 1),
+                                        Option.none => Option.none,
+                                    },
+                                Option.none => Option.none,
+                            },
+                        List.cons _ _ => Option.none,
+                    },
+                List.empty => Option.none,
+            }
+        else Option.none
+    else Option.none
+
+/// Is `name` (`Nat`, `prelude::Nat`, ...) the `Nat` type? Shared with
+/// `lang/typecheck/fits.mo`, which has the same question about a `Fits`
+/// index/bound head.
+pub def is_nat_type_name (name : String) : Bool :=
+    String.beq name "Nat"
+        || String.ends_with name "::Nat"
+        || String.ends_with name ".Nat"
+
+/// Is `name` this `Nat` constructor -- bare (`succ`, how scope registers
+/// it) or dotted? A type check keeps a same-named constructor of another
+/// type out; `nat_value_of`'s VAR arm already keys on the dotted spelling
+/// the rewrite writes, so both shapes are accepted here.
+def is_ctor_name (name : String) (ctor : String) : Bool :=
+    String.beq name ctor
+        || String.ends_with name (String.concat "." ctor)
+        || String.ends_with name (String.concat "::" ctor)
 
 /// The simple name a constructor-application head spells, peeled of `ctx`.
 def chain_head_name (t : Term) : Option String :=

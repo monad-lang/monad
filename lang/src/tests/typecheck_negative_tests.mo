@@ -956,3 +956,55 @@ def test_a_match_omitting_an_index_impossible_constructor_is_accepted : IO Bool 
 def test_a_match_on_a_non_inductive_scrutinee_is_rejected : IO Bool :=
     rejected_with "pick_any" "is not an inductive type in scope"
         "def pick_any {A : Type} (x : A) : I64 := match x { _ => 1 }\n"
+
+// --- `#[fits]` bound discharge -------------------------------------------
+//
+// `Fits i n` is the erased bound proof a static `Slice` index carries
+// (`init/src/view.mo`); the call path discharges it from a LITERAL index
+// argument (`lang/typecheck/fits.mo`). The fixture declares its own
+// `#[fits]` type, so these pins do not depend on the `Slice` API.
+
+def fits_fixture (body : String) : String :=
+    "#[proof]\n"
+        ++ "#[opaque]\n"
+        ++ "#[fits]\n"
+        ++ "pub type Fits (i : Nat) (n : Nat) { fits_witness }\n"
+        ++ "#[opaque]\n"
+        ++ "pub type Wrap (n : Nat) { wrap_witness }\n"
+        ++ "pub def take {n : Nat} {i : Nat} {pf : Fits i n} (w : Wrap n) (idx : Nat) : I64 :=\n"
+        ++ "    Nat.to_i64 idx\n"
+        ++ "pub def cut {n : Nat} {i : Nat} {pf : Fits i (Nat.succ n)} (w : Wrap n) (k : Nat) : I64 :=\n"
+        ++ "    Nat.to_i64 k\n"
+        ++ body
+
+#[test]
+def test_a_fits_bound_is_discharged_from_a_literal_index : IO Bool :=
+    accepted (fits_fixture "def good (w : Wrap 3) : I64 := take w 1\n")
+
+#[test]
+def test_a_fits_bound_rejects_an_out_of_range_literal : IO Bool :=
+    rejected_with "bad" "is not less than the bound 3"
+        (fits_fixture "def bad (w : Wrap 3) : I64 := take w 3\n")
+
+#[test]
+def test_a_fits_bound_rejects_a_computed_index : IO Bool :=
+    rejected_with "bad" "is not a literal"
+        (fits_fixture "def bad (w : Wrap 3) (i : Nat) : I64 := take w i\n")
+
+/// The BOUND is abstract here, not the index: the diagnostic must name the
+/// slice length, so an index-not-static message (which also contains
+/// "is not a literal") cannot pass this pin.
+#[test]
+def test_a_fits_bound_rejects_an_abstract_length : IO Bool :=
+    rejected_with "bad" "the slice length"
+        (fits_fixture "def bad {n : Nat} (w : Wrap n) : I64 := take w 0\n")
+
+/// `split`'s inclusive bound is `Fits i (Nat.succ n)`: `i == n` is legal.
+#[test]
+def test_an_inclusive_fits_bound_accepts_the_end : IO Bool :=
+    accepted (fits_fixture "def good (w : Wrap 4) : I64 := cut w 4\n")
+
+#[test]
+def test_an_inclusive_fits_bound_rejects_one_past_the_end : IO Bool :=
+    rejected_with "bad" "is not less than the bound 5"
+        (fits_fixture "def bad (w : Wrap 4) : I64 := cut w 5\n")
