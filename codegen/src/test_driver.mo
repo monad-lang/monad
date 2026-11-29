@@ -70,7 +70,7 @@ use lib::validate {
 }
 use llvm::ir {LLVMModule}
 use lang::module {
-    BestEffortElab, LoadedModules, ModuleInfo, best_effort_errors, get_loaded_all,
+    BestEffortElab, LoadedModules, ModuleDecls, ModuleInfo, best_effort_errors, get_loaded_all, module_decls_of,
     get_loaded_main, ownership_refusal_of_loaded, resolve_open_aliases_in_modules,
     try_parse_decls,
 }
@@ -600,7 +600,7 @@ pub struct TestIrResult {
 #[partial]
 pub def compile_loaded_modules_to_test_ir (loaded : LoadedModules) (result_path : String) (triple : String) : IO (Result CodegenError TestIrResult) := do {
     let target_mi : ModuleInfo := get_loaded_main loaded;
-    let target_decls := target_mi.decl_list;
+    let target_decls : List Decl := module_decls_of target_mi;
     let test_defs := discover_test_defs target_decls;
     if List.is_empty test_defs then do {
         return (Result.err CodegenError.no_tests)
@@ -642,7 +642,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
     // its body calls real library defs (`I64.to_string`,
     // `++`) by bare name.
     let driver_mp : ModulePath := ModulePath.mk (List.cons (Identifier.id "__test_driver") List.empty);
-    let driver_mod : ModuleInfo := ModuleInfo.mk driver_mp (Path.unsafe "") driver_decls;
+    let driver_mod : ModuleInfo := ModuleInfo.mk driver_mp (Path.unsafe "") (ModuleDecls.expanded_d driver_decls);
     let aliased_mods := resolve_open_aliases_in_modules (List.append (get_loaded_all loaded) (List.cons driver_mod List.empty));
     // A target file may define its own `main` alongside its
     // tests; rename it out of the way -- see `rename_user_main`
@@ -776,7 +776,7 @@ def rename_user_main_in_modules (target_mp : ModulePath) (mods : List ModuleInfo
         List.cons m rest =>
             let renamed : ModuleInfo :=
                 if String.beq (module_path_to_str m.path) (module_path_to_str target_mp)
-                then ModuleInfo.mk m.path m.file_path (rename_user_main m.decl_list)
+                then ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (rename_user_main (module_decls_of m)))
                 else m in
             List.cons renamed (rename_user_main_in_modules target_mp rest),
     }

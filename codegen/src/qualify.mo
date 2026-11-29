@@ -21,7 +21,10 @@ use lang::types {
     module_path_to_string_colon, qn_of, qualified_symbol_name, show_identifier, show_module_path,
     show_name_path, use_items, use_name, var,
 }
-use lang::module {ModuleInfo, bench_step, best_effort_failed, elaborate_module_decls_reporting}
+use lang::module {
+    ModuleDecls, ModuleInfo, bench_step, best_effort_failed, elaborate_module_decls_reporting,
+    module_decls_legacy, module_decls_of,
+}
 use lang::scope {
     OpenAlias, alias_map_empty, alias_map_insert, alias_map_lookup,
     build_scope_from_decls, collect_open_aliases, modpath_eq, modpath_of, resolve_open_alias_decls,
@@ -85,7 +88,7 @@ def collect_def_owners (modules : List ModuleInfo) (acc : HashMap String (List M
     match modules {
         List.empty => acc,
         List.cons m rest =>
-            collect_def_owners rest (collect_def_owners_decls (m.path) (m.decl_list) acc),
+            collect_def_owners rest (collect_def_owners_decls (m.path) (module_decls_of m) acc),
     }
 
 #[partial]
@@ -300,7 +303,7 @@ def all_declared_names_go (modules : List ModuleInfo) (seen : HashMap String Boo
     match modules {
         List.empty => List.empty,
         List.cons m rest =>
-            match declared_names_in_decls (m.decl_list) seen {
+            match declared_names_in_decls (module_decls_of m) seen {
                 Pair.pair here seen2 => List.append here (all_declared_names_go rest seen2),
             },
     }
@@ -720,7 +723,7 @@ def collect_qualify_errors (modules : List ModuleInfo) (owners_map : HashMap Str
     match modules {
         List.empty => List.empty,
         List.cons m rest =>
-            let decls := m.decl_list in
+            let decls : List Decl := module_decls_of m in
             let here := unresolved_refs_in_module (m.path) (collect_open_aliases decls)
                 (module_import_paths decls) owners_map ambig decls in
             List.append here (collect_qualify_errors rest owners_map ambig),
@@ -739,13 +742,14 @@ def qualify_modules_go (modules : List ModuleInfo) (owners_map : HashMap String 
 def qualify_one_module (mi : ModuleInfo) (owners_map : HashMap String (List ModulePath)) (global_map : HashMap String String) (ambig : List String) : ModuleInfo :=
     match mi {
         ModuleInfo.mk mpath file_path decls =>
-            let renames := module_rename_map mpath (collect_open_aliases decls)
-                (module_import_paths decls) owners_map ambig global_map in
+            let legacy : List Decl := module_decls_legacy decls in
+            let renames := module_rename_map mpath (collect_open_aliases legacy)
+                (module_import_paths legacy) owners_map ambig global_map in
             // References first, then definitions: the rewriter matches a
             // reference by its BARE name, and renaming the definitions
             // first would not change that (it only touches `Def.name`),
             // but doing references first keeps the two steps independent
             // of each other's output.
-            let rewritten := resolve_open_alias_decls renames decls in
-            ModuleInfo.mk mpath file_path (qualify_decl_names mpath renames rewritten),
+            let rewritten := resolve_open_alias_decls renames legacy in
+            ModuleInfo.mk mpath file_path (ModuleDecls.expanded_d (qualify_decl_names mpath renames rewritten)),
     }

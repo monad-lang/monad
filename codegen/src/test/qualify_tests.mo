@@ -8,7 +8,10 @@ use lang::types {
     TypeConstraint, binder_named, hole, lam, many, named, package_private, sentinel,
     module_path_to_string_colon, show_identifier, show_module_path, show_name_path, use_items, use_name, var,
 }
-use lang::module {ModuleInfo, bench_step, best_effort_failed, elaborate_module_decls_reporting}
+use lang::module {
+    ModuleDecls, ModuleInfo, bench_step, best_effort_failed, elaborate_module_decls_reporting,
+    module_decls_of,
+}
 use lang::scope {
     OpenAlias, alias_map_empty, alias_map_insert, alias_map_lookup,
     build_scope_from_decls, collect_open_aliases, modpath_eq, modpath_of, resolve_open_alias_decls,
@@ -125,8 +128,10 @@ def test_qualify_rewrites_struct_field_defaults : IO Bool := do {
 #[test]
 def test_qualify_same_file_under_two_paths_is_not_ambiguous : IO Bool := do {
     let decls := List.cons (qtest_def "shared" "x") List.empty;
-    let short_ := ModuleInfo.mk (bare_modpath "string") (Path.unsafe "init/src/string.mo") decls;
-    let long_ := ModuleInfo.mk (bare_modpath "init.string") (Path.unsafe "init/src/string.mo") decls;
+    let short_ := ModuleInfo.mk (bare_modpath "string") (Path.unsafe "init/src/string.mo")
+        (ModuleDecls.expanded_d decls);
+    let long_ := ModuleInfo.mk (bare_modpath "init.string") (Path.unsafe "init/src/string.mo")
+        (ModuleDecls.expanded_d decls);
     let caller := qtest_module "user" (List.cons (qtest_def "caller" "shared") List.empty);
     let r <- qualify_modules false (List.cons short_ (List.cons long_ (List.cons caller List.empty)));
     match r {
@@ -341,7 +346,7 @@ def test_ambiguous_owner_msg_spells_module_paths_with_colons : Bool :=
 
 #[partial]
 def qtest_module (name : String) (decls : List Decl) : ModuleInfo :=
-    ModuleInfo.mk (bare_modpath name) (Path.unsafe "") decls
+    ModuleInfo.mk (bare_modpath name) (Path.unsafe "") (ModuleDecls.expanded_d decls)
 
 /// `def <name> := <body_ref>` -- a def whose whole body is one bare
 /// reference, which is all these tests need to watch a reference move.
@@ -349,7 +354,7 @@ def qtest_module (name : String) (decls : List Decl) : ModuleInfo :=
 def qtest_def_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_names_of_decls (m.decl_list)) (qtest_def_names rest),
+        List.cons m rest => List.append (qtest_names_of_decls (module_decls_of m)) (qtest_def_names rest),
     }
 
 #[partial]
@@ -366,7 +371,7 @@ def qtest_names_of_decls (decls : List Decl) : List String := match decls {
 def qtest_body_refs (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_refs_of_decls (m.decl_list)) (qtest_body_refs rest),
+        List.cons m rest => List.append (qtest_refs_of_decls (module_decls_of m)) (qtest_body_refs rest),
     }
 
 #[partial]
@@ -387,7 +392,9 @@ def qtest_refs_of_decls (decls : List Decl) : List String := match decls {
 def struct_default_ref_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (struct_default_ref_names_of_decls (m.decl_list)) (struct_default_ref_names rest),
+        List.cons m rest =>
+            List.append (struct_default_ref_names_of_decls (module_decls_of m))
+                (struct_default_ref_names rest),
     }
 
 #[partial]
@@ -436,7 +443,7 @@ def qtest_field (name : String) : StructField :=
 def qtest_type_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_type_names_of_decls (m.decl_list)) (qtest_type_names rest),
+        List.cons m rest => List.append (qtest_type_names_of_decls (module_decls_of m)) (qtest_type_names rest),
     }
 
 #[partial]
@@ -456,7 +463,7 @@ def qtest_type_names_of_decls (decls : List Decl) : List String := match decls {
 def qtest_struct_entries (modules : List ModuleInfo) : List (Pair String (List String)) :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_struct_entries_of_decls (m.decl_list)) (qtest_struct_entries rest),
+        List.cons m rest => List.append (qtest_struct_entries_of_decls (module_decls_of m)) (qtest_struct_entries rest),
     }
 
 #[partial]
@@ -498,7 +505,7 @@ def qtest_struct_has_entry (entries : List (Pair String (List String))) (name : 
 def qtest_class_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_class_names_of_decls (m.decl_list)) (qtest_class_names rest),
+        List.cons m rest => List.append (qtest_class_names_of_decls (module_decls_of m)) (qtest_class_names rest),
     }
 
 #[partial]
@@ -516,7 +523,9 @@ def qtest_class_names_of_decls (decls : List Decl) : List String := match decls 
 def qtest_lam_annotations (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => List.append (qtest_lam_annotations_of_decls (m.decl_list)) (qtest_lam_annotations rest),
+        List.cons m rest =>
+            List.append (qtest_lam_annotations_of_decls (module_decls_of m))
+                (qtest_lam_annotations rest),
     }
 
 #[partial]
@@ -544,9 +553,9 @@ def qtest_elab_failures_of_modules (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
         List.cons m rest =>
-            let sd := build_scope_from_decls m.path m.decl_list in
+            let sd := build_scope_from_decls m.path (module_decls_of m) in
             let scope : Scope := { module_id := m.path, scope := sd, parent := Option.none, elaboration_pass := false } in
             let locals : LocalScope := { vars := List.empty, parent := Option.none } in
-            List.append (best_effort_failed (elaborate_module_decls_reporting scope m.decl_list locals))
+            List.append (best_effort_failed (elaborate_module_decls_reporting scope (module_decls_of m) locals))
                 (qtest_elab_failures_of_modules rest),
     }

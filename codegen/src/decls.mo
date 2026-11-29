@@ -18,7 +18,7 @@ use lang::types {
     Struct, StructField, Term, Visibility, binder_is_explicit, concrete, has_attr, id_eq, sentinel,
     show_name_path, term_peel,
 }
-use lang::module {ModuleInfo}
+use lang::module {ModuleInfo, module_decls_of}
 use lang::scope {dict_synthetic_inductive, struct_synthetic_inductive}
 use lib::symbols {def_symbol_name}
 use lang::name_text {unqualify_def_name}
@@ -387,6 +387,6 @@ def reachable_defs_from (defs_map : HashMap String Def) (worklist : List String)
 pub def collect_all_decls_from_modules (modules : List ModuleInfo) (acc : List Decl) : List Decl := match modules {
     List.empty => acc,
     List.cons mod_ rest =>
-        let mod_decls := mod_.decl_list in
+        let mod_decls : List Decl := module_decls_of mod_ in
         collect_all_decls_from_modules rest (List.append mod_decls acc),
 }

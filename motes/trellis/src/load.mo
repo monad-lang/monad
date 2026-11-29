@@ -25,7 +25,7 @@ use lang::mote {Mote.manifest_at}
 use lang::module {
     ModuleInfo, ModuleInfoCache, LoadedAndCache, ModuleSource, DeclRange,
     make_module_source, module_info_of_source, load_modules_from_main, module_info_cache_empty,
-    module_info_cache_entries, expand_check_paths, decl_ranges_of_source,
+    module_info_cache_entries, module_decls_of, expand_check_paths, decl_ranges_of_source,
 }
 use trellis_ui::smap {Smap.empty, Smap.insert, Smap.has}
 use lib::extract {Trellis.Source, Trellis.Lines, Trellis.Lines.empty}
@@ -133,7 +133,7 @@ def load_path (t : Trellis.Target) (file : String) (path : Path) (w : Walk) : IO
                     let loaded <- load_modules_from_main info w.cache false;
                     let s : Trellis.Source :=
                         { module := module, mote := t.name, file := file, external := false,
-                            decls := info.decl_list, lines := lines_of src,
+                            decls := module_decls_of info, lines := lines_of src,
                             docs := Trellis.docs_of_source w.docs module file src };
                     return { w with sources := List.cons s w.sources, own := Smap.insert module true w.own,
                         cache := loaded.cache }
@@ -193,7 +193,7 @@ def external_sources (docs : Bool) (infos : List ModuleInfo) (own : HashMap Stri
                 let file : String := Path.to_string info.file_path;
                 let s : Trellis.Source :=
                     { module := module, mote := mote, file := file, external := true,
-                        decls := info.decl_list, lines := lines_of_read text,
+                        decls := module_decls_of info, lines := lines_of_read text,
                         docs := docs_of_read docs module file text };
                 external_sources docs rest own roots (List.cons s acc)
             }

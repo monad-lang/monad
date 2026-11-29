@@ -77,7 +77,7 @@
 use std::path {Path}
 use lang::module {
     ModuleInfo, ModuleInfoCache, RangedFileCheck, class_decl_name, struct_decl_name,
-    inductive_decl_name, located_decl_list, located_decl_spans, module_info_cache_entries,
+    inductive_decl_name, located_decl_list, located_decl_spans, module_decls_of, module_info_cache_entries,
     module_info_cache_lookup, ranged_file_cache, ranged_file_located, ranged_file_ranges,
     ranged_file_scope,
 }
@@ -1076,4 +1076,4 @@ def nav_struct_in_info (name : String) (info : ModuleInfo) : Option NavTarget :=
                 (Option.some (nav_info_file_path info)) no_range),
     }
 
-def nav_info_decls (info : ModuleInfo) : List Decl := info.decl_list
+def nav_info_decls (info : ModuleInfo) : List Decl := module_decls_of info

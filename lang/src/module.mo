@@ -42,7 +42,7 @@ use lang::mote {
 use lib::pretty {show_term, show_decls}
 // The parser now hands back `DeclS`; this is the embedding the load path
 // applies once the per-file macro-expansion pass has run on it (S4).
-use lib::surface {surface_decls_to_legacy}
+use lib::surface {DeclS, surface_decls_to_legacy}
 use lib::typecheck::name_subst {close_named_vars}
 use lib::typecheck::macro_apply {expand_decl_gen_call}
 use lib::typecheck::macro_expand {MetaIntrinsicCtx, expand_term_with_meta}
@@ -1666,7 +1666,7 @@ def collect_dep_module_infos (to_visit : List PendingModule) (visiting : List Mo
                         // per queued entry instead of in one rolling
                         // variable.
                         let dep_base_dir : Path := directory_of_path info.file_path;
-                        let dep_decls : List Decl := info.decl_list;
+                        let dep_decls : List Decl := module_decls_of info;
                         let dep_deps : List ModulePath := extract_use_decls dep_decls;
                         let new_to_visit : List PendingModule :=
                             List.append (pending_from dep_base_dir dep_deps) tail;
@@ -3996,10 +3996,42 @@ def test_try_parse_decls_strict_err_includes_path : Bool :=
 
 // === Multi-module loading with boundary preservation ===
 
+/// A module's declarations as either the surface tree or the legacy one.
+///
+/// S4 keeps the load path on `Surface`/`DeclS` until the embed, so
+/// `ModuleInfo` must carry whichever tree the stage in hand produced. A SUM,
+/// not two fields: the cache retains the whole closure for a run, and holding
+/// both trees would roughly double that memory.
+///
+/// `expanded_d` is the raw legacy tree -- the graph expansion's own output,
+/// and the hand-off codegen reads. There is no `Term -> Surface`, so a module
+/// that has reached the legacy side never comes back.
+pub type ModuleDecls {
+    surface_d (List DeclS),
+    expanded_d (List Decl),
+}
+
+/// The legacy `List Decl` for a `ModuleDecls`: the raw list, or the surface
+/// tree embedded.
+pub def module_decls_legacy (d : ModuleDecls) : List Decl :=
+    match d {
+        ModuleDecls.surface_d ds => surface_decls_to_legacy ds,
+        ModuleDecls.expanded_d ds => ds,
+    }
+
+/// A module's own declarations as core decls -- the escape hatch for a legacy
+/// consumer. A hot path should call a `_s` twin of its pass instead.
+pub def module_decls_of (m : ModuleInfo) : List Decl := module_decls_legacy m.decl_list
+
+/// `m` with its declarations replaced by a legacy list: what every
+/// post-elaboration rewrite (qualification included) means.
+pub def module_info_with_decls (m : ModuleInfo) (decls : List Decl) : ModuleInfo :=
+    ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d decls)
+
 pub struct ModuleInfo {
     path : ModulePath,
     file_path : Path,
-    decl_list : List Decl,
+    decl_list : ModuleDecls,
 }
 
 // --- Whole-run ModuleInfo cache -------------------------------------
@@ -4083,7 +4115,7 @@ def show_module_info (m : ModuleInfo) : String :=
         mk path file decl_list =>
             "module: " ++ Show.show path ++
             "\n\tpath: " ++ Path.to_string file ++
-            "\n\tdecls: " ++ Show.show (List.map Decl.to_name decl_list : List NamePath)
+            "\n\tdecls: " ++ Show.show (List.map Decl.to_name (module_decls_legacy decl_list) : List NamePath)
     }
 
 pub instance Show ModuleInfo {
@@ -4106,7 +4138,7 @@ pub struct LoadedModules {
 /// result to `elaborate_loaded_modules_pure`; this keeps the constructor
 /// spelling in one place and makes the loader's field order explicit.
 pub def make_module_info (path : ModulePath) (file_path : Path) (decls : List Decl) : ModuleInfo :=
-    ModuleInfo.mk path file_path decls
+    ModuleInfo.mk path file_path (ModuleDecls.expanded_d decls)
 
 /// The `LoadedModules` a loader would have produced, from a main module and
 /// its already-resolved dependency list (the main module is included in
@@ -4213,7 +4245,7 @@ def load_sources_go (pending : List ModulePath) (seen : List ModulePath)
                             match module_info_of_source ms {
                                 Result.err e => Result.err e,
                                 Result.ok info =>
-                                    let deps : List ModulePath := extract_use_decls info.decl_list
+                                    let deps : List ModulePath := extract_use_decls (module_decls_of info)
                                     in
                                     load_sources_go (List.append deps rest)
                                         (List.cons mp seen) (List.cons info visited) sources reject,
@@ -4232,13 +4264,14 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
     : Result String LoadedModules :=
     match main {
         ModuleInfo.mk mp_path file_path decl_list =>
-            let pending : List ModulePath := List.append seeds (extract_use_decls decl_list)
+            let legacy : List Decl := module_decls_legacy decl_list in
+            let pending : List ModulePath := List.append seeds (extract_use_decls legacy)
             in
             match load_sources_go pending List.empty List.empty sources reject {
                 Result.err e => Result.err e,
                 Result.ok infos =>
-                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
-                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
+                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy) in
+                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy) in
                     Result.ok (make_loaded_modules main_info (List.cons main_again infos)),
             },
     }
@@ -4267,7 +4300,8 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
 def resolve_open_aliases_in_module_info (known_names : List String) (root_aliases : List OpenAlias) (mi : ModuleInfo) : ModuleInfo :=
     match mi {
         ModuleInfo.mk path file_path decl_list =>
-            let candidates := collect_open_aliases decl_list in
+            let legacy : List Decl := module_decls_legacy decl_list in
+            let candidates := collect_open_aliases legacy in
             let own_aliases := filter_valid_open_aliases known_names candidates in
             let aliases := list_append own_aliases root_aliases in
             // Own aliases FIRST: `build_alias_map` keeps the first entry
@@ -4275,14 +4309,14 @@ def resolve_open_aliases_in_module_info (known_names : List String) (root_aliase
             // ambient prelude/init/std ones -- the same precedence the
             // linear scan this replaced gave for free.
             let alias_names := build_alias_map aliases alias_map_empty in
-            ModuleInfo.mk path file_path (resolve_open_alias_decls alias_names decl_list)
+            ModuleInfo.mk path file_path (ModuleDecls.expanded_d (resolve_open_alias_decls alias_names legacy))
     }
 
 #[partial]
 def all_module_decl_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => list_append (collect_def_names (m.decl_list)) (all_module_decl_names rest),
+        List.cons m rest => list_append (collect_def_names (module_decls_of m)) (all_module_decl_names rest),
     }
 
 #[partial]
@@ -4322,7 +4356,7 @@ def collect_root_aliases_go (modules : List ModuleInfo) (roots : List ModulePath
         List.cons r rest =>
             let this_root_aliases :=
                 match find_module_by_path modules r {
-                    Option.some mi => filter_valid_open_aliases known_names (collect_open_aliases (mi.decl_list)),
+                    Option.some mi => filter_valid_open_aliases known_names (collect_open_aliases (module_decls_of mi)),
                     Option.none => List.empty,
                 } in
             list_append this_root_aliases (collect_root_aliases_go modules rest known_names),
@@ -4492,7 +4526,7 @@ def load_module_with_info_at (base_dir : Path) (mp : ModulePath) : IO (Option Mo
                     // `char*` -- a SIGSEGV in `__strlen_avx2` on the very first
                     // module load, which is every `check`/`compile` this
                     // compiler runs on itself.
-                    let info : ModuleInfo := { path := mp, file_path := file_path, decl_list := decl_list };
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.expanded_d decl_list);
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -4527,7 +4561,7 @@ def load_module_with_info_from_source (base_dir : Path) (mp : ModulePath) (sourc
             let decl_list <- resolve_lib_alias_decls_opt actual_base_dir raw_decls;
             match decl_list {
                 Option.some decl_list => do {
-                    let info : ModuleInfo := { path := mp, file_path := file_path, decl_list := decl_list };
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.expanded_d decl_list);
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -4699,7 +4733,7 @@ def inline_mote_of_decls (dir : Path) (decl_list : List Decl) : Option MoteManif
 /// The mote a module belongs to: an inline `#![mote { ... }]` attribute
 /// wins when present, otherwise the enclosing `mote.toml`.
 def mote_of_module (info : ModuleInfo) : IO (Option MoteManifest) := do {
-    match inline_mote_of_decls (Path.directory info.file_path) info.decl_list {
+    match inline_mote_of_decls (Path.directory info.file_path) (module_decls_of info) {
         Option.some m => return (Option.some m),
         Option.none => Mote.discover (Path.directory info.file_path)
     }
@@ -4769,7 +4803,7 @@ def ownership_refusal_go (mods : List ModuleInfo) (seen : List String) : IO (Opt
 /// At most one error, matching `gate_declared_deps`'s one-message
 /// convention: the first misplaced attribute is the one to fix.
 def validate_mote_attr_position (info : ModuleInfo) : List String :=
-    match info.decl_list {
+    match (module_decls_of info) {
         List.empty => List.empty,
         List.cons first rest =>
             if is_mote_attr_decl first
@@ -4796,7 +4830,7 @@ def misplaced_mote_attr_error (file : String) : String :=
 /// misplaced attribute gets the position error, not a pile of key errors
 /// about an annotation that does not work at all.
 def validate_mote_attr_keys (info : ModuleInfo) : List String :=
-    match info.decl_list {
+    match (module_decls_of info) {
         List.empty => List.empty,
         List.cons first _rest =>
             match first {
@@ -4815,7 +4849,7 @@ def validate_module_deps (info : ModuleInfo) : IO (List String) := do {
     match validate_mote_attr info {
         List.cons e _ => return [e],
         List.empty => do {
-            let uses : List ModulePath := extract_use_decls info.decl_list;
+            let uses : List ModulePath := extract_use_decls (module_decls_of info);
             let mote <- mote_of_module info;
             // Checked for EVERY file, script mode included: a one-off has no
             // manifest to declare a mote in, so a bare `use io` is both most
@@ -4916,7 +4950,7 @@ def use_head_mote (u : ModulePath) : Option String :=
 
 #[partial]
 def validate_use_names (infos : List ModuleInfo) (info : ModuleInfo) : List String :=
-    check_use_filters infos info (extract_use_filters info.decl_list)
+    check_use_filters infos info (extract_use_filters (module_decls_of info))
 
 #[partial]
 def check_use_filters (infos : List ModuleInfo) (info : ModuleInfo) (uses : List (Pair ModulePath UseFilter)) : List String :=
@@ -4942,7 +4976,7 @@ def check_one_use_filter (infos : List ModuleInfo) (info : ModuleInfo) (path : M
                 // guessing here would report it twice.
                 Option.none => List.empty,
                 Option.some target =>
-                    check_use_items infos info path (declared_names_of target.decl_list List.empty) items
+                    check_use_items infos info path (declared_names_of (module_decls_of target) List.empty) items
             }
     }
 
@@ -4973,7 +5007,7 @@ def check_use_sub (infos : List ModuleInfo) (info : ModuleInfo) (path : ModulePa
     match find_module_by_path infos sub_path {
         Option.none => List.empty,
         Option.some target =>
-            check_use_items infos info sub_path (declared_names_of target.decl_list List.empty) items
+            check_use_items infos info sub_path (declared_names_of (module_decls_of target) List.empty) items
     }
 
 /// `lang/scope.mo`'s `path_extend`, which is not exported -- a
@@ -5219,8 +5253,12 @@ def bare_use_hint (head : String) (owner : Option String) : String :=
 /// spellings and nothing else.
 def probe_module_info (source : String) : ModuleInfo :=
     match try_parse_decls (Text.of_string source) {
-        Option.some decls => ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo") decls,
-        Option.none => ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo") List.empty
+        Option.some decls =>
+            ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo")
+                (ModuleDecls.expanded_d decls),
+        Option.none =>
+            ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo")
+                (ModuleDecls.expanded_d List.empty)
     }
 
 #[test]
@@ -5305,7 +5343,10 @@ def probe_targets (targets : List (Pair ModulePath String)) (acc : List ModuleIn
             match t {
                 Pair.pair path src =>
                     match try_parse_decls (Text.of_string src) {
-                        Option.some decls => probe_targets rest (List.cons (ModuleInfo.mk path (Path.unsafe "target.mo") decls) acc),
+                        Option.some decls =>
+                            let info : ModuleInfo :=
+                                ModuleInfo.mk path (Path.unsafe "target.mo") (ModuleDecls.expanded_d decls) in
+                            probe_targets rest (List.cons info acc),
                         Option.none => Option.none
                     }
             }
@@ -5802,7 +5843,7 @@ def world_of_loaded_go (mods : List ModuleInfo) (acc : List (Pair ModulePath (Li
         List.empty => acc,
         List.cons m rest =>
             world_of_loaded_go rest
-                (List.cons (Pair.pair m.path m.decl_list) acc),
+                (List.cons (Pair.pair m.path (module_decls_of m)) acc),
     }
 
 #[partial]
@@ -5812,7 +5853,8 @@ def world_of_loaded (loaded : LoadedModules) : List (Pair ModulePath (List Decl)
 /// The pure half of the gate: the walk's findings turned into the
 /// load's own result, first-error-wins.
 def apply_completeness_errors (loaded : LoadedModules) (main : ModuleInfo) (here : Option String) (pre : List Decl) : Result String LoadedModules :=
-    match use_completeness_errors (Path.to_string main.file_path) main.path here pre main.decl_list (world_of_loaded loaded) {
+    match use_completeness_errors (Path.to_string main.file_path) main.path here pre
+        (module_decls_of main) (world_of_loaded loaded) {
         List.empty => Result.ok loaded,
         List.cons e _ => Result.err e,
     }
@@ -6024,7 +6066,8 @@ pub def load_modules_from_main (main : ModuleInfo) (cache : ModuleInfoCache) (ve
     match main {
         ModuleInfo.mk mp_path file_path decl_list => do {
             let main_base_dir : Path := directory_of_path file_path;
-            let direct_deps : List ModulePath := extract_use_decls decl_list;
+            let legacy : List Decl := module_decls_legacy decl_list;
+            let direct_deps : List ModulePath := extract_use_decls legacy;
             // `List.append`, not `++`: `Append.append` needs an
             // `Append (List A)` instance that is absent from some
             // closures (see the note this comment replaced in
@@ -6040,8 +6083,8 @@ pub def load_modules_from_main (main : ModuleInfo) (cache : ModuleInfoCache) (ve
             // Annotated locals, never inlined `Result.ok { ... }` --
             // same constructor-argument struct-literal pitfall documented
             // at `load_module_with_info`'s own `Option.some info`.
-            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
-            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
+            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy);
+            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy);
             let all_modules : List ModuleInfo := List.cons main_again walked.infos;
             let loaded : LoadedModules := { main_module := main_info, all_modules := all_modules };
             let result : LoadedAndCache := { loaded := Result.ok loaded, cache := walked.cache };
@@ -6137,7 +6180,7 @@ def flatten_module_decls (modules : List ModuleInfo) (acc : List Decl) : List De
     match modules {
         List.empty => acc,
         List.cons mod_ rest =>
-            flatten_module_decls rest (list_append (mod_.decl_list) acc),
+            flatten_module_decls rest (list_append (module_decls_of mod_) acc),
     }
 
 /// `flatten_module_decls`' grouped twin -- the same modules in the same
@@ -6155,7 +6198,7 @@ def flatten_module_decl_groups (modules : List ModuleInfo) (acc : List DeclGroup
     match modules {
         List.empty => acc,
         List.cons mod_ rest =>
-            flatten_module_decl_groups rest (List.cons (DeclGroup.mk mod_.path mod_.decl_list) acc),
+            flatten_module_decl_groups rest (List.cons (DeclGroup.mk mod_.path (module_decls_of mod_)) acc),
     }
 
 /// `flatten_module_decls`, minus every `priv` declaration belonging to a
@@ -6185,10 +6228,11 @@ def flatten_visible_module_decls (target : ModulePath) (modules : List ModuleInf
     match modules {
         List.empty => acc,
         List.cons mod_ rest =>
+            let all_decls : List Decl := module_decls_of mod_ in
             let visible : List Decl :=
                 if String.beq (show_module_path mod_.path) (show_module_path target)
-                then mod_.decl_list
-                else drop_priv_decls mod_.decl_list in
+                then all_decls
+                else drop_priv_decls all_decls in
             flatten_visible_module_decls target rest (list_append visible acc),
     }
 
@@ -6202,10 +6246,11 @@ def flatten_visible_module_decl_groups (target : ModulePath) (modules : List Mod
     match modules {
         List.empty => acc,
         List.cons mod_ rest =>
+            let all_decls : List Decl := module_decls_of mod_ in
             let visible : List Decl :=
                 if String.beq (show_module_path mod_.path) (show_module_path target)
-                then mod_.decl_list
-                else drop_priv_decls mod_.decl_list in
+                then all_decls
+                else drop_priv_decls all_decls in
             flatten_visible_module_decl_groups target rest (List.cons (DeclGroup.mk mod_.path visible) acc),
     }
 
@@ -6224,10 +6269,11 @@ def flatten_visible_module_decl_groups_for_targets (targets : List ModulePath)
     match modules {
         List.empty => acc,
         List.cons mod_ rest =>
+            let all_decls : List Decl := module_decls_of mod_ in
             let visible : List Decl :=
                 if list_contains targets mod_.path
-                then mod_.decl_list
-                else drop_priv_decls mod_.decl_list in
+                then all_decls
+                else drop_priv_decls all_decls in
             flatten_visible_module_decl_groups_for_targets targets rest
                 (List.cons (DeclGroup.mk mod_.path visible) acc),
     }
@@ -6265,7 +6311,7 @@ def priv_module_info : ModuleInfo :=
         ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty in
     { path := owner,
         file_path := Path.unsafe "Owner.mo",
-        decl_list := [Decl.def_d hidden, Decl.def_d shown] }
+        decl_list := ModuleDecls.expanded_d [Decl.def_d hidden, Decl.def_d shown] }
 
 def priv_flatten_names (target : ModulePath) : List String :=
     List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
@@ -6563,14 +6609,16 @@ def expand_dep_modules_raw (registry : List DeclGenEntry) (inds : List Inductive
             match expand_dep_modules_raw registry inds dispatched term_lookup meta_ctx rest {
                 Result.err e => Result.err e,
                 Result.ok tail =>
-                    let subst : List Decl := decl_gen_subst_decls registry m.decl_list in
+                    let subst : List Decl := decl_gen_subst_decls registry (module_decls_of m) in
                     // A dependency's own TERM macro calls (including a
                     // call to a macro another dependency declares) are
                     // expanded here too, for the same reason the decl-gen
                     // half is: codegen reads each module's raw decl_list
                     // verbatim.
                     let term_changed : Bool := decls_have_live_term_call term_lookup subst in
-                    let changed : Bool := has_decl_gen_expansion registry m.decl_list || has_meta_intrinsic_call subst || term_changed in
+                    let changed : Bool :=
+                        has_decl_gen_expansion registry (module_decls_of m)
+                            || has_meta_intrinsic_call subst || term_changed in
                     if changed then
                         match expand_decls_terms_res (fn t => expand_term_with_meta term_lookup meta_ctx t) subst {
                             Result.err e => Result.err e,
@@ -6615,7 +6663,9 @@ def replace_dep_module_decls (loaded : LoadedModules) (entries : List (Pair Modu
 def dep_module_derive_handler_regs (mods : List ModuleInfo) : List DeriveHandlerReg :=
     match mods {
         List.empty => List.empty,
-        List.cons m rest => list_append (derive_handler_regs_of_decls m.path m.decl_list) (dep_module_derive_handler_regs rest),
+        List.cons m rest =>
+            list_append (derive_handler_regs_of_decls m.path (module_decls_of m))
+                (dep_module_derive_handler_regs rest),
     }
 
 /// Duplicate `#[derive_handler ...]` target registration is a hard
@@ -6893,8 +6943,8 @@ def replace_module_decls (target_mp : ModulePath) (decls : List Decl) (mods : Li
             // desugar against (see `AGENTS.md`), and `ModuleInfo.mk`'s
             // first field is a `ModulePath`, so the wrong arm would not
             // even type-check.
-            let chosen : List Decl := if modpath_eq m.path target_mp then decls else m.decl_list in
-            let m2 : ModuleInfo := ModuleInfo.mk m.path m.file_path chosen in
+            let chosen : List Decl := if modpath_eq m.path target_mp then decls else module_decls_of m in
+            let m2 : ModuleInfo := ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d chosen) in
             List.cons m2 (replace_module_decls target_mp decls rest)
     }
 
@@ -6902,7 +6952,7 @@ def replace_module_decls (target_mp : ModulePath) (decls : List Decl) (mods : Li
 def replace_main_decls (loaded : LoadedModules) (target_mp : ModulePath) (decls : List Decl) : LoadedModules :=
     match loaded {
         LoadedModules.mk main all =>
-            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path decls in
+            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path (ModuleDecls.expanded_d decls) in
             let new_all : List ModuleInfo := replace_module_decls target_mp decls all in
             LoadedModules.mk new_main new_all
     }
@@ -6964,7 +7014,7 @@ pub def elaborate_loaded_modules_pure_for_targets
         refine_scope_instances dict_paramed_flat (build_scope_from_groups dict_paramed) in
     let scope : Scope :=
         { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
-    let target_decls_raw : List Decl := main_module.decl_list in
+    let target_decls_raw : List Decl := module_decls_of main_module in
     let target_decls_pre : List Decl :=
         if check_deps then
             dict_paramed_flat
@@ -7173,7 +7223,7 @@ def collect_module_names (mods : List ModuleInfo) (seen : NamePathSet)
     match mods {
         List.empty => Option.some seen,
         List.cons m rest =>
-            match insert_decl_names m.decl_list seen {
+            match insert_decl_names (module_decls_of m) seen {
                 Option.none => Option.none,
                 Option.some seen2 => collect_module_names rest seen2,
             },
@@ -7194,7 +7244,7 @@ def group_has_name_collisions (mods : List ModuleInfo) : Bool :=
 #[partial]
 def target_has_macros (t : LoadedTarget) : Bool :=
     let m : ModuleInfo := get_loaded_main t.loaded in
-    decls_declare_macros m.decl_list
+    decls_declare_macros (module_decls_of m)
 
 /// Split a group into the targets the batch may elaborate together and the
 /// ones that declare a macro/decl-gen. The latter are checked through the
@@ -7267,7 +7317,7 @@ def check_one_batch_target (file : String) (mp : ModulePath) (all : List ModuleI
             let r : FileCheckResult := { path := Path.unsafe file, diagnostics := diags, warnings := List.empty } in
             IO.pure r,
         Option.some info => do {
-            let raw : List Decl := info.decl_list;
+            let raw : List Decl := module_decls_of info;
             let decls : List Decl :=
                 elaborate_def_typs
                     (add_constraint_dict_params_decls
@@ -7475,7 +7525,7 @@ def dummy_loaded_target (name : String) (group_key : String) : LoadedTarget :=
     let mp : ModulePath :=
         ModulePath.mk (List.cons (Identifier.id name) List.empty) in
     let file_name : String := String.concat name ".mo" in
-    let mi : ModuleInfo := ModuleInfo.mk mp (Path.unsafe file_name) List.empty in
+    let mi : ModuleInfo := ModuleInfo.mk mp (Path.unsafe file_name) (ModuleDecls.expanded_d List.empty) in
     let lm : LoadedModules := LoadedModules.mk mi (List.cons mi List.empty) in
     let t : LoadedTarget := { file := file_name, loaded := lm, group := group_key } in
     t
@@ -9943,7 +9993,8 @@ def test_undeclared_mote_error_names_working_directory_paths : Bool :=
         Option.none => false,
         Option.some m =>
             let info : ModuleInfo :=
-                ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "src/lib.mo") List.empty in
+                ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "src/lib.mo")
+                    (ModuleDecls.expanded_d List.empty) in
             let u : ModulePath := ModulePath.mk [Identifier.id "foo", Identifier.id "lib"] in
             let msg : String := undeclared_mote_error m info u "foo" "foo" in
             if String.contains msg "to mote.toml"
@@ -9963,7 +10014,8 @@ def test_undeclared_mote_error_names_a_nested_manifest : Bool :=
         Option.none => false,
         Option.some m =>
             let info : ModuleInfo :=
-                ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "greet/src/lib.mo") List.empty in
+                ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "greet/src/lib.mo")
+                    (ModuleDecls.expanded_d List.empty) in
             let u : ModulePath := ModulePath.mk [Identifier.id "foo", Identifier.id "lib"] in
             let msg : String := undeclared_mote_error m info u "foo" "foo" in
             if String.contains msg "to greet/mote.toml"
