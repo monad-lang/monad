@@ -8,10 +8,18 @@ use lang::types {
     Visibility, field_access_chain, term_loc,
 }
 use lib::surface {
-    DefS, SLiteral, SMatchCase, SStructLitField, Surface, s_field_access_chain,
-    surface_def_to_legacy, surface_to_legacy,
+    DeclS, DefS, SLiteral, SMatchCase, SStructLitField, Surface, s_field_access_chain,
+    surface_decls_to_legacy, surface_def_to_legacy, surface_strip_ctx,
+    surface_to_legacy,
 }
-use lib::pretty {show_decl}
+use lib::pretty {show_decl, show_decls}
+use lib::cfg {CfgEnv, CfgEnv.empty}
+use std::list {List.all}
+use parsec::core {ParseResult.fail, ParseResult.success, Text}
+use lang::parser {
+    decls_parser, decls_parser_located_cfg, decls_parser_located_cfg_s,
+    decls_parser_s, decls_parser_strict, decls_parser_strict_s,
+}
 
 def named_var (idx : I64) (name : String) : Term :=
     Term.var idx (DebugName.named (Identifier.id name))
@@ -107,3 +115,94 @@ def test_surface_def_embeds_as_the_same_decl : Bool :=
         Decl.def_d (Def.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole
             List.empty List.empty Visibility.package_private List.empty) in
     String.beq (show_decl (Decl.def_d (surface_def_to_legacy ds))) (show_decl expected)
+
+// ─── S4 C1: the parser's surface entry points ────────────────────────
+//
+// The `_s` twins must lower EXACTLY what their legacy siblings lower, with
+// the embedding left to the caller -- that is the whole contract S4 moves
+// into `lang/module.mo`. The sources below cover the constructs whose
+// lowered form is easy to get wrong (the four surface forms, an infix, a
+// `use`/`open` pair, a macro definition and a term-position call, and a
+// `#[cfg]`-gated declaration).
+
+def c1_sources : List String := [
+    "def f (x : Bool) : I64 := if x then 1 else 2\ndef g : I64 := 3",
+    "type T { mk (a : I64) }\ndef h (t : T) : I64 := match t { T.mk a => a }",
+    "struct P { x : I64, y : I64 := 0 }\ndef q (p : P) : I64 := p.x",
+    "type P2 { mkp (x : I64) }\ndef u (p : P2) : P2 := { p with x := 2 }",
+    "infix (>>=) := Monad.bind\ndef r : I64 := 1 >>= 2",
+    "use std::list {List.length}\nopen IO {println}\ndef s : I64 := 9",
+    "defmacro double x := x + x\ndef t : I64 := double! 3",
+    "defmacro make T := decls { def made : I64 := 0 }\ndef v : I64 := 0",
+    "with Ns { def a : I64 := 1\ndef b : I64 := 2 }\ndef w : I64 := 3",
+    "#[cfg {feature := \"x\"}] def c : I64 := 1\ndef d : I64 := 2",
+]
+
+def c1_legacy_parse (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.success _ ds => show_decls ds,
+        ParseResult.fail _ => "<fail>",
+    }
+
+def c1_surface_parse (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.success _ ds_s => show_decls (surface_decls_to_legacy ds_s),
+        ParseResult.fail _ => "<fail>",
+    }
+
+#[test]
+def test_decls_parser_s_embeds_like_decls_parser : Bool :=
+    List.all (fn (src : String) => String.beq (c1_surface_parse src) (c1_legacy_parse src)) c1_sources
+
+#[test]
+def test_decls_parser_located_cfg_s_embeds_like_the_legacy_cfg_entry : Bool :=
+    List.all (fn (src : String) =>
+        String.beq
+            (match decls_parser_located_cfg_s CfgEnv.empty (Text.of_string src) {
+                ParseResult.success _ ds_s => show_decls (surface_decls_to_legacy ds_s),
+                ParseResult.fail _ => "<fail>",
+            })
+            (match decls_parser_located_cfg CfgEnv.empty (Text.of_string src) {
+                ParseResult.success _ ds => show_decls ds,
+                ParseResult.fail _ => "<fail>",
+            })) c1_sources
+
+#[test]
+def test_decls_parser_strict_s_embeds_like_the_legacy_strict_entry : Bool :=
+    List.all (fn (src : String) =>
+        String.beq
+            (match decls_parser_strict_s (Text.of_string src) {
+                ParseResult.success _ ds_s => show_decls (surface_decls_to_legacy ds_s),
+                ParseResult.fail _ => "<fail>",
+            })
+            (match decls_parser_strict (Text.of_string src) {
+                ParseResult.success _ ds => show_decls ds,
+                ParseResult.fail _ => "<fail>",
+            })) c1_sources
+
+/// The point of the twin: the four surface forms arrive as `Surface`
+/// constructors, never as the `Literal` cases core `Term` spells them with
+/// (that is what makes the pre-check passes able to see them). A def's own
+/// `term` is its param LAMBDA chain, so the one param is peeled first.
+#[test]
+def test_decls_parser_s_keeps_surface_forms_out_of_literals : Bool :=
+    match decls_parser_s (Text.of_string "def f (x : Bool) : I64 := if x then 1 else 2") {
+        ParseResult.success _ ds_s =>
+            match ds_s {
+                List.cons d _ =>
+                    match d {
+                        DeclS.def_ds def_ =>
+                            match surface_strip_ctx def_.term {
+                                Surface.lam b typ body =>
+                                    match surface_strip_ctx body {
+                                        Surface.if_ one two three => true,
+                                        _ => false,
+                                    },
+                                _ => false,
+                            },
+                        _ => false,
+                    },
+                List.empty => false,
+            },
+        ParseResult.fail _ => false,
+    }

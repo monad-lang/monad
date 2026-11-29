@@ -265,6 +265,18 @@ pub def s_field_access_chain (scrutinee : Surface) (fields : List Identifier) : 
             Surface.match_ scrutinee (List.cons case_ List.empty),
     }
 
+/// Peel every `Surface.ctx` wrapper -- `lang::typecheck::meta_reflect`'s
+/// `strip_term_ctx` twin, for the pre-check passes that inspect a node's
+/// shape. A wrapper introduces no binder and carries no meaning of its own,
+/// so peeling it is safe; the wrapper itself is preserved by
+/// `surface_map_children`.
+#[partial]
+pub def surface_strip_ctx (s : Surface) : Surface :=
+    match s {
+        Surface.ctx _ inner => surface_strip_ctx inner,
+        _ => s,
+    }
+
 // --- Declarations ------------------------------------------------------
 
 #[terminating]

@@ -28,8 +28,11 @@ use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use lang::parser::lower_parse {
     ParseLowerCtx, cfg_filter_parse_decls, collect_decl_rems, collect_decl_spans, lower_ctx_bare,
     lower_ctx_bind_all, lower_ctx_locating, lower_parse_decl, lower_parse_decls,
-    lower_parse_term, name_ref_to_string,
+    lower_parse_decls_s, lower_parse_term, name_ref_to_string,
 }
+/// The surface half of the lowering boundary (`lower_parse_decls_s`), and
+/// the embedding the legacy entry points still apply to it.
+use lang::surface {DeclS, surface_decls_to_legacy}
 use parsec::core {ParseError.error_offset, ParseResult, custom, is_empty, parse_error_remaining, Text}
 use parsec::input {Input}
 use lang::parser::op_table {
@@ -4771,14 +4774,32 @@ def decl_fail_to_unknown (r : ParseResult Text ParseDecl) (input : Text) : Parse
 
 #[partial]
 def lower_decls_result (r : ParseResult Text (List ParseDecl)) : ParseResult Text (List Decl) :=
+    match lower_decls_result_s r {
+        success rem ds => success rem (surface_decls_to_legacy ds),
+        fail e => fail e,
+    }
+
+/// `lower_decls_result`'s SURFACE half: the same lowering, without the
+/// embedding. S4 moves the embed out of the parser (into
+/// `lang/module.mo`'s parse wrappers) so the passes before it can stay on
+/// `DeclS`; every entry point here therefore needs a twin that hands back
+/// what the lowering actually built. No `#[partial]`: this is not
+/// recursive, and the style ratchet counts a `#[partial]` that never names
+/// itself.
+def lower_decls_result_s (r : ParseResult Text (List ParseDecl)) : ParseResult Text (List DeclS) :=
     match r {
-        success rem ds => success rem (lower_parse_decls lower_ctx_bare (cfg_filter_parse_decls CfgEnv.empty ds)),
+        success rem ds => success rem (lower_parse_decls_s lower_ctx_bare (cfg_filter_parse_decls CfgEnv.empty ds)),
         fail e => fail e,
     }
 
 #[partial]
 pub def decls_parser (input : Text) : ParseResult Text (List Decl) :=
     lower_decls_result (decls_skip (skip_docstrings (skip_spaces input)) List.empty)
+
+/// `decls_parser`'s surface twin: the plain grammar entry point, lowered
+/// but NOT embedded.
+pub def decls_parser_s (input : Text) : ParseResult Text (List DeclS) :=
+    lower_decls_result_s (decls_skip (skip_docstrings (skip_spaces input)) List.empty)
 
 // ─── The located parser ────────────────────────────────────────────────
 //
@@ -4803,11 +4824,23 @@ pub def decls_parser (input : Text) : ParseResult Text (List Decl) :=
 pub def decls_parser_located (input : Text) : ParseResult Text (List Decl) :=
     decls_parser_located_cfg CfgEnv.empty input
 
+/// `decls_parser_located`'s surface twin (with `CfgEnv.empty`), and the
+/// cfg-taking pair below: `_s` is the one the S4 pipeline calls, `_cfg`
+/// its legacy embedding.
+pub def decls_parser_located_s (input : Text) : ParseResult Text (List DeclS) :=
+    decls_parser_located_cfg_s CfgEnv.empty input
+
 /// `decls_parser_located` under a feature set: declarations whose
 /// `#[cfg]` is false under `env` are dropped before lowering.
 #[partial]
 pub def decls_parser_located_cfg (env : CfgEnv) (input : Text) : ParseResult Text (List Decl) :=
-    locate_and_lower
+    match decls_parser_located_cfg_s env input {
+        success rem ds => success rem (surface_decls_to_legacy ds),
+        fail e => fail e,
+    }
+
+pub def decls_parser_located_cfg_s (env : CfgEnv) (input : Text) : ParseResult Text (List DeclS) :=
+    locate_and_lower_s
         (Text.rest input) (cfg_filter_result env (decls_skip (skip_docstrings (skip_spaces input)) List.empty))
 
 #[partial]
@@ -4817,11 +4850,20 @@ def cfg_filter_result (env : CfgEnv) (r : ParseResult Text (List ParseDecl)) : P
         fail e => fail e,
     }
 
+/// `locate_and_lower_s`'s embedding -- the same located lowering, handed
+/// back as core decls (`decls_parser_located_cfg` is its only caller).
 #[partial]
 def locate_and_lower (whole_file : String) (r : ParseResult Text (List ParseDecl)) : ParseResult Text (List Decl) :=
+    match locate_and_lower_s whole_file r {
+        success rem ds => success rem (surface_decls_to_legacy ds),
+        fail e => fail e,
+    }
+
+/// The located lowering WITHOUT the embedding: S4's entry point.
+def locate_and_lower_s (whole_file : String) (r : ParseResult Text (List ParseDecl)) : ParseResult Text (List DeclS) :=
     match r {
         success rem ds =>
-            success rem (lower_parse_decls (lower_ctx_locating (build_loc_table whole_file ds)) ds),
+            success rem (lower_parse_decls_s (lower_ctx_locating (build_loc_table whole_file ds)) ds),
         fail e => fail e,
     }
 
@@ -5085,7 +5127,15 @@ def decls_try (r : ParseResult Text ParseDecl) (orig : Text) (acc : List ParseDe
 /// compile-failure path.
 #[partial]
 def decls_parser_strict (input : Text) : ParseResult Text (List Decl) :=
-    lower_decls_result (decls_skip_strict (skip_docstrings (skip_spaces input)) List.empty)
+    match decls_parser_strict_s input {
+        success rem ds => success rem (surface_decls_to_legacy ds),
+        fail e => fail e,
+    }
+
+/// `decls_parser_strict`'s surface half (`try_parse_decls_strict_diag` is
+/// the S4 caller; the legacy entry above keeps its `List Decl` contract).
+def decls_parser_strict_s (input : Text) : ParseResult Text (List DeclS) :=
+    lower_decls_result_s (decls_skip_strict (skip_docstrings (skip_spaces input)) List.empty)
 
 #[partial]
 def decls_skip_strict (input : Text) (acc : List ParseDecl) : ParseResult Text (List ParseDecl) :=
