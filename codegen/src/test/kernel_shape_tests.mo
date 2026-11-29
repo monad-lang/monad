@@ -92,6 +92,12 @@ def mk_kernel (name : String) (typ : Term) : Def :=
     Def.mk (bare_npath name) typ Term.hole ([] : List TypeConstraint) kernel_attr
         Visibility.package_private List.empty
 
+/// A kernel with a real body -- needed by any test whose shape depends on the
+/// tail `pure` (`IO (Buf E)` returns a parameter the stub hands back).
+def mk_kernel_body (name : String) (typ : Term) (body : Term) : Def :=
+    Def.mk (bare_npath name) typ body ([] : List TypeConstraint) kernel_attr
+        Visibility.package_private List.empty
+
 /// The MEASURED elaborated type of `#[kernel] def saxpy (dst : Buf F32)
 /// (n : I64) : Unit`, transcribed (see the file header).
 def measured_saxpy_type : Term :=
@@ -642,3 +648,61 @@ def i64_list_eq (a : List I64) (b : List I64) : Bool := match a {
         List.cons y brest => I64.beq x y && i64_list_eq arest brest,
     },
 }
+
+// ─── 4. `IO Unit`: the writing kernel's result ───────────────────────
+
+/// `IO Unit` is a void kernel, not a rejection. A kernel that writes performs
+/// the store's IO, and the emitter erases it; the C ABI is still `void`.
+#[test]
+def test_io_unit_is_a_void_result : Bool :=
+    let t : Term :=
+        pi_chain ["dst", "n"] [buf_of (ref "F32"), ref "I64"]
+            (Term.app (ref "IO") (ref "Unit")) in
+    let k : KernelShape := shape_of_kernel (mk_kernel "saxpy" t) [16] in
+    KernelShape.ready k && List.is_empty k.results && k.io_result
+
+/// Every dimension parameter is carried with its folded value, not just one
+/// per buffer: the body may name any of them (`m`, `n`, `k` are the loop
+/// bounds), and a `dim_` is not an MLIR parameter to bind them to.
+#[test]
+def test_every_dimension_gets_a_binding : Bool :=
+    let t : Term :=
+        pi_chain ["a", "b", "c", "la", "lb", "lc", "m", "n", "k"]
+            [buf_of (ref "F32"), buf_of (ref "F32"), buf_of (ref "F32"),
+                ref "I64", ref "I64", ref "I64", ref "I64", ref "I64", ref "I64"]
+            (Term.app (ref "IO") (ref "Unit")) in
+    let k : KernelShape :=
+        shape_of_kernel (mk_kernel "matmul" t) [16, 16, 16, 4, 4, 4] in
+    I64.beq (List.length k.dim_values) 6 && k.io_result
+
+/// An `IO (Buf E)` kernel CONSUMES-AND-RETURNS a buffer: the shape names the
+/// returned buffer's position among ALL parameters, so the stub can hand the
+/// caller's own box back.
+#[test]
+def test_io_buf_names_the_returned_buffer : Bool :=
+    let t : Term :=
+        pi_chain ["dst", "n"] [buf_of (ref "F32"), ref "I64"]
+            (Term.app (ref "IO") (buf_of (ref "F32"))) in
+    let body : Term := Term.app (ref "Monad.pure") (ref "dst") in
+    let k : KernelShape := shape_of_kernel (mk_kernel_body "saxpy" t body) [16] in
+    KernelShape.ready k && (match k.returned_buffer {
+        Option.some p => I64.beq p 0,
+        Option.none => false,
+    })
+
+/// The LAST buffer parameter is the destination (`c` in matmul), and its
+/// position counts the scalars/dims before it.
+#[test]
+def test_the_last_buffer_is_the_returned_one : Bool :=
+    let t : Term :=
+        pi_chain ["a", "b", "c", "la", "lb", "lc", "m", "n", "k"]
+            [buf_of (ref "F32"), buf_of (ref "F32"), buf_of (ref "F32"),
+                ref "I64", ref "I64", ref "I64", ref "I64", ref "I64", ref "I64"]
+            (Term.app (ref "IO") (buf_of (ref "F32"))) in
+    let body : Term := Term.app (ref "Monad.pure") (ref "c") in
+    let k : KernelShape :=
+        shape_of_kernel (mk_kernel_body "matmul" t body) [16, 16, 16, 4, 4, 4] in
+    match k.returned_buffer {
+        Option.some p => I64.beq p 2,
+        Option.none => false,
+    }

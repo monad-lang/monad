@@ -23,12 +23,12 @@ def saxpy_def : Def :=
         List.empty [Attribute.mk (Identifier.id "kernel") List.empty] Visibility.package_private List.empty
 
 /// `saxpy (dst : Buf F32) (n : I64) : Unit`, with `n` folded into the memref.
-def saxpy_abi : KernelAbi := KernelAbi.mk [KernelAbiParam.mk "dst" "ptr"] Option.none
+def saxpy_abi : KernelAbi := KernelAbi.mk [KernelAbiParam.mk "dst" "ptr"] Option.none false Option.none
 
 /// `scale (x : F32) (n : I64) : F32`, nothing folded.
 def scale_abi : KernelAbi :=
     KernelAbi.mk [KernelAbiParam.mk "dst" "f32", KernelAbiParam.mk "n" "i64"]
-        (Option.some (KernelAbiParam.mk "_ret" "f32"))
+        (Option.some (KernelAbiParam.mk "_ret" "f32")) false Option.none
 
 #[partial]
 def stub_text (abi : KernelAbi) : String :=
@@ -67,10 +67,56 @@ def test_body_moves_to_the_reference_symbol : Bool :=
 #[test]
 def test_scalar_stub_casts_both_ways : Bool :=
     let text := stub_text scale_abi in
-    check_contains text "%t3 = call float @saxpy(float %t2, i64 %p1)"
-        && check_contains text "%t4 = bitcast float %t3 to i32"
+    check_contains text "%t1 = call i64 @monad_f32_to_bits(i64 %p0)"
+        && check_contains text "%t4 = call float @saxpy(float %t3, i64 %p1)"
+        && check_contains text "%t5 = bitcast float %t4 to i32"
+        && check_contains text "%t7 = call i64 @monad_f32_of_bits(i64 %t6)"
 
 /// A kernel's artifacts are named after its symbol with `::` made portable.
 #[test]
 def test_kernel_file_stem_is_portable : Bool :=
     String.beq (file_stem "a.b::main::k") "a.b__main__k" && String.beq (file_stem "k") "k"
+
+/// `saxpy (dst : Buf F32) (n : I64) : IO Unit`: the same C ABI (`void`), but a
+/// Monad-visible `IO` box.
+def io_abi : KernelAbi := KernelAbi.mk [KernelAbiParam.mk "dst" "ptr"] Option.none true Option.none
+
+/// An `IO Unit` kernel's stub still calls the `void` kernel, then builds
+/// `IO.mk (RawIO.io Unit.unit)`: allocs at the fixed tags 0/7/19, with each
+/// box's field written by `monad_set_field` (`alloc_constructor` writes only
+/// the tag and the field COUNT).
+#[test]
+def test_io_stub_builds_the_io_box : Bool :=
+    let text := stub_text io_abi in
+    check_contains text "call void @saxpy(i8* %t2)\n"
+        && check_contains text "@alloc_constructor(i64 0, i64 0)"
+        && check_contains text "@alloc_constructor(i64 7, i64 1)"
+        && check_contains text "@alloc_constructor(i64 19, i64 1)"
+        && check_contains text "@monad_set_field("
+
+/// `saxpy (dst : Buf F32) (n : I64) : IO (Buf F32)`: the stub hands the
+/// caller's own boxed buffer back as `IO.mk (RawIO.io dst)`, so the affine
+/// rule sees one use of the buffer.
+def buffer_abi : KernelAbi :=
+    KernelAbi.mk [KernelAbiParam.mk "dst" "ptr"] Option.none false (Option.some 0)
+
+#[test]
+def test_buffer_stub_returns_the_same_box : Bool :=
+    let text := stub_text buffer_abi in
+    check_contains text "call void @saxpy(i8* %t2)\n"
+        && check_contains text "@alloc_constructor(i64 7, i64 1)"
+        && check_contains text "@alloc_constructor(i64 19, i64 1)"
+        && check_contains text ", i64 %p0)"
+
+/// `f32 (dst : f32) -> f32`: an F32 word is a DOUBLE payload, so the stub
+/// extracts the C `float` pattern on the way in and rebuilds the payload on
+/// the way out. Truncating the low half would pass 0.0 for `2.0`.
+def f32_abi : KernelAbi :=
+    KernelAbi.mk [KernelAbiParam.mk "dst" "f32"]
+        (Option.some (KernelAbiParam.mk "_ret" "f32")) false Option.none
+
+#[test]
+def test_f32_param_and_return_convert_the_payload : Bool :=
+    let text := stub_text f32_abi in
+    check_contains text "@monad_f32_to_bits(i64 %p0)"
+        && check_contains text "@monad_f32_of_bits(i64 %t"

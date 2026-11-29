@@ -31,7 +31,7 @@
 /// | No `IO`/`Cmd` in the body | the def alone | **here** |
 /// | No closures; all calls direct | the def alone | **here** |
 /// | No `Forall` binders, empty constraints | the def alone | **here** |
-/// | No recursion | the def alone | **here** |
+/// | No recursion a trip count can be read off (a counted index walk only) | the def alone | **here**, with `loop.mo` |
 /// | No GC allocation (`List`, boxed ADT construction) | the def alone | **here** |
 /// | Dimensions literal at the call site | the CALL SITE | `mono.mo` (`dim` tag) -- NOT here |
 ///
@@ -60,12 +60,15 @@
 /// variant -- the same maintenance point `free_names.mo` and `emit.mo` have.
 
 use lang::types {
-    Decl, Def, Elim, Identifier, Literal, MatchCase, NamePath, StructLitField,
-    Term, binder_is_explicit, minor_bodies, term_peel,
+    Decl, Def, Literal, Term, binder_is_explicit, term_peel,
 }
 use lib::decls {def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs}
 use lib::attrs {find_attr_args}
 use lib::free_names {collect_referenced_names}
+use lib::kernel::loop {
+    counted_walk_of_def, head_name, is_bind_name, is_erased_constructor, last_two, operands_of,
+    value_children,
+}
 use lib::symbols {def_symbol_name}
 use std::list {List.filter}
 
@@ -95,7 +98,14 @@ pub def KernelDiagnostic.of (kernel : String) (rule : String) (detail : String) 
 /// `kernel 'foo' performs IO at println`.
 pub def KernelDiagnostic.render (d : KernelDiagnostic) : String :=
     String.concat_all ["kernel '", d.kernel, "' ", rule_message d.rule,
-        (if String.is_empty d.detail then "" else String.concat " at " d.detail)]
+        (if String.is_empty d.detail then "" else String.concat (detail_separator d.rule) d.detail)]
+
+/// How a detail is attached to a rule message. `recursive`'s detail is the
+/// recogniser's REASON ("the step is not a literal"), which reads as
+/// `... write a counted index walk: <reason>`; every other rule's detail names
+/// a place or a construct, which reads as `at <detail>`.
+def detail_separator (rule : String) : String :=
+    if String.beq rule "recursive" then ": " else " at "
 
 /// The half of the message after `kernel 'foo' `. Split out because a test
 /// pins the prose, and the rule tag is not the prose.
@@ -103,7 +113,7 @@ def rule_message (rule : String) : String :=
     if String.beq rule "io" then "performs IO; kernels must be pure"
     else if String.beq rule "closure" then "captures a value; kernels must be first-order"
     else if String.beq rule "polymorphic" then "is polymorphic; kernels must be monomorphic"
-    else if String.beq rule "recursive" then "is recursive; use a bounded loop"
+    else if String.beq rule "recursive" then "is recursive; recursion is not a trip count -- write a counted index walk"
     else if String.beq rule "alloc" then "allocates; kernels must be allocation-free"
     else if String.beq rule "dim" then "is called with a non-literal dimension; kernels need static shapes"
     else String.concat rule " is not allowed in a kernel"
@@ -169,9 +179,11 @@ pub def check_kernel (d : Def) : List KernelDiagnostic :=
 
 /// Names whose presence in a kernel body means "this performs IO". `IO.mk` and
 /// `IO.delay` are the two ways an `IO A` is built; `Cmd` is the second effect
-/// type the subset excludes.
+/// type the subset excludes. `IO.bind` is NOT here: a do-block is the subset's
+/// sequencing form, the emitter lowers it, and `is_bind_name` is the one place
+/// that decides which spellings are binds.
 def io_names : List String := [
-    "IO.mk", "IO.delay", "IO.bind", "Cmd.run", "Cmd.perform",
+    "IO.mk", "IO.delay", "Cmd.run", "Cmd.perform",
 ]
 
 #[partial]
@@ -232,18 +244,28 @@ def polymorphic_type (typ : Term) : Bool := match term_peel typ {
     _ => false,
 }
 
-// ─── rule 4: no recursion ────────────────────────────────────────────
+// ─── rule 4: no recursion a trip count can be read off ───────────────
 //
 // A termination proof is not a trip count (the plan's Decision 5): `scf.for`
-// needs a closed-form bound, and `#[decreasing]` shows only that a recursion
-// halts. Kernels therefore permit NO recursion, and a kernel whose body names
-// its own symbol is refused. `mono.mo`'s inlining is what then makes a
-// bounded-loop helper callable -- it inlines the callee's body rather than
-// calling it, so a helper that recurses is caught HERE on the helper's own def.
+// needs a closed-form bound, and `#[terminating]` shows only that a recursion
+// halts. Kernels therefore permit exactly ONE recursion shape -- the counted
+// index walk (`loop.mo` recognises it, `scalar.mo` lowers it to `scf.for`) --
+// and every other self-reference is refused with the recogniser's reason.
+//
+// A kernel written as a wrapper calling a loop helper has no self-reference at
+// all, so this rule is silent; `mono.mo` keeps the helper's body and reports an
+// unreadable recursion reachable from the kernel.
 
 #[partial]
 def recursion_diags (kernel : String) (d : Def) : List KernelDiagnostic :=
-    if self_referencing d then single kernel "recursive" "" else List.empty
+    if Bool.not (self_referencing d)
+    then List.empty
+    else match counted_walk_of_def d {
+        // The ONE permitted shape: a `#[terminating]` index walk whose base,
+        // step and bound the emitter can read off the term.
+        Result.ok _ => List.empty,
+        Result.err e => single kernel "recursive" e.reason,
+    }
 
 /// Whether the def's body names the def's own symbol.
 ///
@@ -310,10 +332,18 @@ def structural_alloc_diags (kernel : String) (body : Term) : List KernelDiagnost
 
 /// How many allocation-shaped nodes a term contains: a `Term.con` (which IS a
 /// constructor application in an elaborated term) or an allocating literal.
+///
+/// The erased constructors are exempt: `Shared.of` builds a kernel's read
+/// handle and `Unit.unit` is the pure base's payload, and neither reaches
+/// MLIR at all (`loop.is_erased_ctor`). Without the exemption every write
+/// loop reports one construction for its `Shared` handle.
 #[partial]
 def alloc_count (t : Term) (acc : I64) : I64 :=
     match term_peel t {
-        Term.con _c => alloc_count_all (value_children t) (acc + 1),
+        Term.con c =>
+            if is_erased_constructor c
+            then alloc_count_all (value_children t) acc
+            else alloc_count_all (value_children t) (acc + 1),
         Term.lit l => if lit_allocates l
             then alloc_count_all (value_children t) (acc + 1)
             else alloc_count_all (value_children t) acc,
@@ -365,12 +395,35 @@ def lambda_count (t : Term) (acc : I64) : I64 :=
 /// An application whose HEAD is a lambda is a beta-redex: the lambda is not
 /// counted, but its BODY is walked -- the continuation can contain a real
 /// closure -- and so is every argument of the spine.
+///
+/// A BIND's continuation is the same shape one layer over: `Monad_IO_bind m
+/// (fn x => rest)` is the desugared do-block, and its lambda is consumed by
+/// the bind rather than stored. So the action and the continuation's BODY are
+/// walked, and the continuation lambda itself is not counted. Without this,
+/// every write kernel would report one `closure` per store.
 #[partial]
 def lambda_count_app (t : Term) (acc : I64) : I64 :=
     match term_peel (spine_head t) {
         Term.lam _b _typ body => count_all (List.cons body (spine_args t List.empty)) acc,
-        _ => count_all (value_children t) acc,
+        _ =>
+            if is_bind_name (head_name (spine_head t))
+            then lambda_count_bind t acc
+            else count_all (value_children t) acc,
     }
+
+/// A bind spine: walk the action and the continuation lambda's body, without
+/// counting the continuation lambda. `last_two` finds them even when the head
+/// carries a leading dictionary argument.
+#[partial]
+def lambda_count_bind (t : Term) (acc : I64) : I64 := match last_two (operands_of t) {
+    Option.none => count_all (value_children t) acc,
+    Option.some p => match p {
+        Pair.pair action cont => match term_peel cont {
+            Term.lam _b _typ body => count_all (List.cons action (List.cons body List.empty)) acc,
+            _ => count_all (value_children t) acc,
+        },
+    },
+}
 
 /// The head of an application spine: the function part with every argument
 /// stripped, so `((f a) b)` yields `f`.
@@ -393,76 +446,6 @@ def count_all (children : List Term) (acc : I64) : I64 := match children {
     List.empty => acc,
     List.cons c rest => count_all rest (lambda_count c acc),
 }
-
-// ─── the shared child walk ───────────────────────────────────────────
-
-/// The immediate sub-terms of a term that are VALUES.
-///
-/// TYPE positions are deliberately excluded, and that exclusion is
-/// load-bearing rather than tidy: a lambda's annotation is a `Term.con` (an
-/// `I64` written in a signature is a constructor application), so a walk that
-/// visited it would report every annotated lambda as an ALLOCATION. That is a
-/// real false positive, not a hypothetical -- the closure rule's own test
-/// caught it, and the fix is here: `lam` yields its body, and `pi` yields
-/// nothing (a `pi` IS a type).
-///
-/// This is the one place that has to grow when `Term` gains a variant, and it
-/// is a LISTING walk rather than `term_map_children` (which rebuilds). A
-/// `Term.ctx` node is TRANSPARENT (`term_peel`'s own doc comment), so its arm
-/// recurses rather than stopping -- which is also what covers the nested case
-/// a caller's own peel cannot reach (`Term.app (Term.ctx ..) x`). Matching on
-/// `t` rather than on `term_peel t` is required, not stylistic: the checker
-/// cannot see that a peeled term is never a `ctx`, so a peel-then-match is
-/// non-exhaustive and fails to compile.
-#[partial]
-pub def value_children (t : Term) : List Term := match t {
-    Term.ctx _loc inner => value_children inner,
-    Term.var _i _d => List.empty,
-    Term.var_macro _i _d => List.empty,
-    Term.lam _b _typ body => List.cons body List.empty,
-    Term.pi _b _arg _ret => List.empty,
-    Term.app f a => List.cons f (List.cons a List.empty),
-    Term.lit l => literal_children l,
-    Term.ntv _n => List.empty,
-    Term.con _c => List.empty,
-    Term.hole => List.empty,
-    Term.quote_ inner => List.cons inner List.empty,
-    Term.sort _lvl => List.empty,
-    Term.cubical c => match c { { prim := _, args := args } => args },
-    Term.elim e => elim_value_children e,
-}
-
-/// `if_`/`match_` carry their operands as literals, not as term children, so a
-/// walk that stops at `Term.lit` would miss a whole branch.
-#[partial]
-def literal_children (l : Literal) : List Term := match l {
-    Literal.if_ one two three => List.cons one (List.cons two (List.cons three List.empty)),
-    Literal.match_ value cases => List.cons value (match_case_terms cases),
-    Literal.struct_lit fields _tn => struct_field_terms fields,
-    Literal.struct_update base fields =>
-        List.cons base (struct_field_terms fields),
-    _ => List.empty,
-}
-
-#[partial]
-def match_case_terms (cases : List MatchCase) : List Term := match cases {
-    List.empty => List.empty,
-    List.cons c rest =>
-        match c { { body, .. } => List.cons body (match_case_terms rest) },
-}
-
-#[partial]
-def struct_field_terms (fields : List StructLitField) : List Term := match fields {
-    List.empty => List.empty,
-    List.cons f rest =>
-        match f { { value, .. } => List.cons value (struct_field_terms rest) },
-}
-
-/// An `elim`'s VALUE positions: the scrutinee (what is being eliminated) and
-/// the minors (the arm bodies). Its `params`/`indices`/`motive` are types and
-/// index values, so they are skipped for the same reason a `pi` is.
-def elim_value_children (e : Elim) : List Term :=
-    List.cons e.scrutinee (minor_bodies e.minors)
 
 // ─── shared: name collection over a body ─────────────────────────────
 

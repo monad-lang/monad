@@ -329,16 +329,16 @@ def build_target_dir (target_dir_flag : String) (src : String) : IO Path := do {
     if String.is_empty target_dir_flag then Build.target_dir_for src else target_dir_flagged target_dir_flag
 }
 
-def build_cached (src : String) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (target : TargetSpec) : IO I64 := do {
+def build_cached (src : String) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target : TargetSpec) : IO I64 := do {
     let root <- Build.mote_root_of src;
-    build_cached_at src root dest_name target_dir_flag verbose debug no_cache target
+    build_cached_at src root dest_name target_dir_flag verbose debug no_cache no_kernel_cache target
 }
 
 /// `build_cached` with an explicit closure root. A script declared at a
 /// virtual workspace root lives outside the member it names in `mote = ...`;
 /// deriving the root from the source path would key the cache on the wrong
 /// closure (a false hit when the member changes).
-def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (target : TargetSpec) : IO I64 := do {
+def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target : TargetSpec) : IO I64 := do {
     // Resolved either way: it is where the binary lands, not a cache
     // decision.
     let target_dir <- build_target_dir target_dir_flag src;
@@ -362,18 +362,18 @@ def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_
         stage verbose "cache off: MONAD_NO_CACHE (or --no-cache) is set";
         compile_file { file_path := src, output_dir := dest_dir,
             output_name := dest_name, ir := ir, verbose := verbose,
-            debug := debug, target := target }
+            debug := debug, no_kernel_cache := no_kernel_cache, target := target }
     }
     else match key {
         Result.err m => do {
             stage verbose ("cache off: " ++ m);
             compile_file { file_path := src, output_dir := dest_dir,
                 output_name := dest_name, ir := ir, verbose := verbose,
-                debug := debug, target := target }
+                debug := debug, no_kernel_cache := no_kernel_cache, target := target }
         },
         Result.ok h => build_cached_keyed { src := src, target_dir := target_dir,
             h := h, ir := ir, dest_name := dest_name, verbose := verbose,
-            debug := debug, target := target }
+            debug := debug, no_kernel_cache := no_kernel_cache, target := target }
     }
 }
 
@@ -462,7 +462,7 @@ def replay_ir_beside (ir : Option Path) (dest : String) : IO Unit :=
     }
 
 #[partial]
-def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Option Path) (dest_name : Path) (verbose : Bool) (debug : Bool) (target : TargetSpec) : IO I64 := do {
+def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Option Path) (dest_name : Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) : IO I64 := do {
     let dest_dir : Path := build_dest_dir target_dir debug;
     let dest : Path := Path.join dest_dir dest_name;
     let dest_s : String := Path.to_string dest;
@@ -492,7 +492,7 @@ def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Opt
     else do {
         let rc <- compile_file { file_path := src,
             output_dir := dest_dir, output_name := dest_name,
-            ir := ir, verbose := verbose, debug := debug, target := target };
+            ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target };
         if rc == 0
         then do {
             let _d <- Build.ensure_entry_dir target_dir Entry.artifact;
@@ -682,16 +682,18 @@ def resolve_build_input (path : String) (bin : String) (out_name : String) : IO 
 
 /// The build verb: verify the lock for this target first, then compile.
 #[partial]
-def build_target (path : String) (out_name : String) (bin : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (locked : Bool) (target_dir_flag : String) (spec : TargetSpec) : IO I64 := do {
+def build_target (path : String) (out_name : String) (bin : String) (verbose : Bool)
+    (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (locked : Bool)
+    (target_dir_flag : String) (spec : TargetSpec) : IO I64 := do {
     let locks <- check_locks [path] locked build_commit;
     match locks {
         Option.some e => do { println ("error: " ++ e); return 1 },
-        Option.none => build_target_body path out_name bin verbose debug no_cache target_dir_flag spec
+        Option.none => build_target_body path out_name bin verbose debug no_cache no_kernel_cache target_dir_flag spec
     }
 }
 
 #[partial]
-def build_target_body (path : String) (out_name : String) (bin : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (target_dir_flag : String) (spec : TargetSpec) : IO I64 := do {
+def build_target_body (path : String) (out_name : String) (bin : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target_dir_flag : String) (spec : TargetSpec) : IO I64 := do {
     let resolved <- resolve_build_input path bin out_name;
     match resolved {
         Result.err msg => do {
@@ -717,7 +719,7 @@ def build_target_body (path : String) (out_name : String) (bin : String) (verbos
                     build_cached { src := input.src, dest_name := (Path.path final_name),
                         target_dir_flag := target_dir_flag,
                         verbose := verbose, debug := debug, no_cache := no_cache,
-                        target := spec }
+                        no_kernel_cache := no_kernel_cache || no_cache, target := spec }
                 }
             }
         }
@@ -767,7 +769,8 @@ def install_resolved (home : String) (path : String) (out_name : String) (bin : 
                             if Bool.not (String.is_empty input.label) then println input.label else IO.pure Unit.unit;
                             let rc <- build_cached { src := input.src, dest_name := (Path.path final_name),
                                 target_dir_flag := "",
-                                verbose := verbose, debug := false, no_cache := no_cache, target := spec };
+                                verbose := verbose, debug := false, no_cache := no_cache,
+                                no_kernel_cache := no_cache, target := spec };
                             if not (rc == 0) then do {
                                 println "install: compilation failed";
                                 return 1
@@ -845,7 +848,7 @@ def install_binary (home : String) (src : String) (name : String) : IO I64 := do
 /// purely to improve codegen's own dictionary-dispatch resolution (see its
 /// own doc comment) -- that is NOT a second copy of this gate.
 #[partial]
-def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (target : TargetSpec) : IO I64 {
+def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) : IO I64 {
     // Checked HERE, before anything is printed: a missing input is not a
     // load failure to be recovered from, and reporting it as one
     // ("FAILED at stage: load (could not load dependencies: ...)") buries
@@ -892,7 +895,7 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
                     },
                     List.empty => do {
                         stage verbose "codegen + link";
-                        let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, target := target, preloaded := Option.some em.loaded };
+                        let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, preloaded := Option.some em.loaded };
                         if verbose then do {
                             Bench.report_since "compile_file total" total_start;
                             return unit
@@ -903,7 +906,7 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
             },
             Result.err e => do {
                 fail_line ("FAILED at stage: load (could not load dependencies: " ++ e ++ ")");
-                let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, target := target, preloaded := Option.none };
+                let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, preloaded := Option.none };
                 if verbose then do {
                     Bench.report_since "compile_file total" total_start;
                     return unit
@@ -933,7 +936,8 @@ def run_file (path : String) (verbose : Bool) (debug : Bool) (program_args : Lis
         Result.ok input => do {
             let rc <- build_cached { src := input.src,
                 dest_name := (Path.path input.name), target_dir_flag := "",
-                verbose := verbose, debug := debug, no_cache := false, target := native };
+                verbose := verbose, debug := debug, no_cache := false,
+                no_kernel_cache := false, target := native };
             if not (rc == 0) then do {
                 println "run: compilation failed";
                 return 1
@@ -1128,7 +1132,7 @@ def script_build_and_run_once (owner : String) (t : ScriptTarget) (target_dir_fl
     let spec <- TargetSpec.native;
     let src := Path.to_string (ScriptTarget.script_path t);
     let out_name : Path := Path.path (ScriptTarget.script_name t);
-    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache spec;
+    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache no_cache spec;
     if Bool.not (I64.beq rc 0i64)
     then do {
         println "script: compilation failed";
@@ -1166,7 +1170,7 @@ def script_binary_path (target_dir_flag : String) (src : String) (out_name : Pat
 def script_build_and_start (owner : String) (src : String) (out_name : Path)
     (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool)
     (spec : TargetSpec) (program_args : List String) : IO (Option Child) := do {
-    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache spec;
+    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache no_cache spec;
     if Bool.not (I64.beq rc 0i64)
     then do {
         println "script --watch: compilation failed; waiting for the next change";
@@ -1555,7 +1559,7 @@ def print_warnings (warnings : List String) : IO Unit :=
 /// `source_path`/`debug_files` -- see `parse_all_decls`' own doc comment
 /// for the bug that divergence caused.
 #[partial]
-def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (target : TargetSpec) (preloaded : Option LoadedModules) : IO I64 {
+def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (preloaded : Option LoadedModules) : IO I64 {
     // `preloaded` is the module set the typecheck gate already loaded, if
     // it got that far -- reusing it avoids reading and re-parsing the
     // target's ENTIRE transitive closure (prelude and init included) a
@@ -1604,7 +1608,7 @@ def compile_file_codegen (file_path : String) (output_dir : Path) (output_name :
                         // Each ready `#[kernel]` is compiled through MLIR beside the
                         // other artifacts and linked in (`codegen/src/kernel/build.mo`).
                         let kernel_dir : Path := Path.join output_dir (Path.path "kernels");
-                        let mod_result <- compile_loaded_program loaded verbose source_path target.triple (Option.some kernel_dir);
+                        let mod_result <- compile_loaded_program loaded verbose source_path target.triple (Option.some kernel_dir) no_kernel_cache;
                         // `[link] libs` from every mote in the dependency closure --
                         // a package-level build property, read from the manifests
                         // rather than from any `#[extern "c"]` attribute.
@@ -3217,7 +3221,8 @@ def main (args : List String) : IO I64 :=
 
 def Command.dispatch (cmd : Command) : IO I64 :=
     match cmd {
-        Command.build file name verbose debug release no_cache locked target_dir bin target offline output => do {
+        Command.build file name verbose debug release no_cache no_kernel_cache locked
+            target_dir bin target offline output => do {
             let _ignored : Bool := offline;
             let path : String := Option.get_or_default "." file;
             // An explicit `--output` wins over the legacy positional name;
@@ -3244,7 +3249,7 @@ def Command.dispatch (cmd : Command) : IO I64 :=
                 Result.ok spec => do {
                     build_target path out_name (Option.get_or_default "" bin) verbose
                         (if debug then true else Bool.not release)
-                        no_cache locked (Option.get_or_default "" target_dir) spec
+                        no_cache no_kernel_cache locked (Option.get_or_default "" target_dir) spec
                 },
             }
         },

@@ -157,6 +157,12 @@ pub struct KernelAbi {
     params : List KernelAbiParam,
     /// The C return type, or `Option.none` for a `Unit`-returning kernel.
     ret : Option KernelAbiParam,
+    /// The kernel's source return type is `IO Unit`: the C function is still
+    /// `void`, but the Monad-visible stub must return an `IO` box.
+    io_result : Bool,
+    /// For `IO (Buf E)`, the BOXED parameter index of the buffer the stub
+    /// hands back (the destination). `None` otherwise.
+    ret_buffer : Option I64,
 }
 
 /// One C parameter: a name and its C spelling.
@@ -172,7 +178,8 @@ pub struct KernelAbiParam {
 /// The kernel's C ABI, from its shape.
 #[partial]
 pub def kernel_abi (shape : KernelShape) : KernelAbi :=
-    KernelAbi.mk (abi_params shape.params) (abi_result shape.results)
+    KernelAbi.mk (abi_params shape.params) (abi_result shape.results) shape.io_result
+        shape.returned_buffer
 
 #[partial]
 def abi_params (params : List ParamShape) : List KernelAbiParam := match params {

@@ -445,3 +445,75 @@ def test_verdict_is_ok_for_a_clean_kernel : Bool :=
 #[test]
 def test_verdict_is_not_ok_for_a_dirty_kernel : Bool :=
     Bool.not (KernelVerdict.ok (KernelVerdict.of (kw "k" i64_to_i64 (ref "k"))))
+
+/// The erased-constructor exemption reads the OWNER-QUALIFIED spelling: an
+/// elaborated `Shared.of` carries the bare ctor in `name` and its type in
+/// `typ_name`, so matching `name` alone would still report an allocation on
+/// every write kernel.
+#[test]
+def test_rule_alloc_exempts_an_owner_qualified_shared_of : Bool :=
+    let c : Con :=
+        Con.mk (Identifier.id "of") (bare_npath "Shared") 1
+            (List.cons (Option.some (ref "x")) List.empty) in
+    List.is_empty (check_kernel (kw "k" i64_to_i64 (Term.con c)))
+
+/// The control: the same shape with a different owner still reports.
+#[test]
+def test_rule_alloc_still_fires_on_another_owner : Bool :=
+    let c : Con :=
+        Con.mk (Identifier.id "some") (bare_npath "Option") 1
+            (List.cons (Option.some (ref "x")) List.empty) in
+    has_rule "alloc" (check_kernel (kw "k" i64_to_i64 (Term.con c)))
+
+// ─── rule 4, narrowed: the counted index walk is the one permitted shape ──
+
+/// `f a b c`.
+def app3d (f : Term) (a : Term) (b : Term) (c : Term) : Term := app (app (app f a) b) c
+
+/// The permitted shape: `if I64.lt i n then do { dst[i] = ...; k dst (i+1) n }
+/// else IO.pure unit`. Written with `IO.pure` (not the inlined `IO.mk`) so the
+/// io rule has nothing to report -- this test is about rules 2 and 4.
+def counted_walk_body : Term :=
+    let load : Term := app (app (ref "buf_get_f32_raw") (app (ref "Shared.get") (ref "dst"))) (ref "i") in
+    let store : Term := app3d (ref "buf_set_f32_raw") (app (ref "Shared.get") (ref "dst")) (ref "i") load in
+    let self : Term := app3d (ref "k") (ref "dst") (app (app (ref "I64.add") (ref "i")) (int_lit 1)) (ref "n") in
+    Term.lit (Literal.if_ (app (app (ref "I64.lt") (ref "i")) (ref "n"))
+        (app (app (ref "RawIO.bind") store) (lam "x" self))
+        (app (ref "IO.pure") (ref "Unit.unit")))
+
+/// A parsed-def shape: three parameters, one lambda per parameter.
+def counted_walk_def : Def :=
+    kwp "k" Term.hole [p_i64 "dst", p_i64 "i", p_i64 "n"]
+        (lam "dst" (lam "i" (lam "n" counted_walk_body)))
+
+/// The counted walk is ACCEPTED, and the bind's continuation lambda is not
+/// counted as a closure -- the two rules the write path changes. A regression
+/// in either shows up as a non-empty list here.
+#[test]
+def test_a_counted_walk_is_accepted : Bool :=
+    List.is_empty (check_kernel counted_walk_def)
+
+/// The SAME shape with a non-literal step is refused, with the recogniser's
+/// reason as the detail.
+#[test]
+def test_a_counted_walk_with_a_non_literal_step_is_refused : Bool :=
+    let self_call : Term := app3d (ref "k") (ref "dst") (ref "i") (ref "n") in
+    let body : Term :=
+        Term.lit (Literal.if_ (app (app (ref "I64.lt") (ref "i")) (ref "n"))
+            (app (app (ref "RawIO.bind")
+                (app3d (ref "buf_set_f32_raw") (app (ref "Shared.get") (ref "dst")) (ref "i") (int_lit 0)))
+                (lam "x" self_call))
+            (app (ref "IO.pure") (ref "Unit.unit"))) in
+    let d : Def := kwp "k" Term.hole [p_i64 "dst", p_i64 "i", p_i64 "n"]
+        (lam "dst" (lam "i" (lam "n" body))) in
+    let ds : List KernelDiagnostic := check_kernel d in
+    let first : KernelDiagnostic := hd_or_default ds in
+    has_rule "recursive" ds && String.contains first.detail "step"
+
+/// A recursive reason renders after a colon, not `at`: the detail is a
+/// sentence explaining the gap, not a name.
+#[test]
+def test_a_recursive_reason_renders_after_a_colon : Bool :=
+    String.contains
+        (KernelDiagnostic.render (KernelDiagnostic.of "k" "recursive" "the step is not a literal"))
+        ": the step is not a literal"

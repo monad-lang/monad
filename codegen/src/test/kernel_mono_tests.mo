@@ -509,6 +509,20 @@ def test_call_site_arguments_are_in_written_order : Bool :=
             Option.none => false,
         }
 
+/// ONE site per spine, with the WHOLE argument list. Reporting a site at every
+/// intermediate application node (`k a`, `k a b`, ...) produced truncated
+/// duplicates whose dim arguments disagreed with the real site -- which made
+/// every multi-argument kernel "called with different dimensions".
+#[test]
+def test_a_spine_yields_one_call_site : Bool :=
+    let call : Term := app (app (app (ref "k") (ref "a")) (ref "b")) (ref "c") in
+    let sites : List KernelCallSite :=
+        call_sites_of [Decl.def_d (mk_def "main" call)] ["k"] in
+    match sites {
+        List.cons s rest => List.is_empty rest && I64.beq (List.length s.args) 3,
+        _ => false,
+    }
+
 /// End to end through the rule: the call site's SECOND argument is the
 /// dimension and it is a literal, so a kernel called as `saxpy dst 16` is
 /// silent -- and the same call with a variable dimension fires.

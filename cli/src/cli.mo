@@ -23,6 +23,7 @@ pub type Command {
         (#[arg {short := "g", help := "emit DWARF debug info"}] debug : Bool)
         (#[arg {short := "", help := "build without debug info"}] release : Bool)
         (#[arg {short := "", help := "compile for real, reading and writing no store entry"}] no_cache : Bool)
+        (#[arg {short := "", help := "recompile kernels instead of reusing cached objects"}] no_kernel_cache : Bool)
         (#[arg {short := "", help := "fail when a dependency's pin no longer matches mote.lock"}] locked : Bool)
         (#[opt {short := "", value_name := "DIR", help := "where the store and output directories live"}] target_dir : Option String)
         (#[opt {short := "", value_name := "NAME", help := "pick one [[bin]] target"}] bin : Option String)

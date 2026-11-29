@@ -50,20 +50,20 @@ def saxpy_shape : KernelShape :=
     KernelShape.mk "saxpy"
         [ParamShape.buffer_ "dst" MlirType.f32 [16] false
             , ParamShape.dim_ "n"]
-        List.empty List.empty
+        List.empty List.empty false List.empty Option.none
 
 /// A `Unit`-returning kernel whose body is a bare parameter reference -- enough
 /// to have a real body without needing the write path.
 def unit_extract (body : Term) : KernelExtract :=
-    KernelExtract.mk "saxpy" List.empty body List.empty
+    KernelExtract.mk "saxpy" List.empty body List.empty List.empty
 
 /// A scalar-returning kernel: `(n : I64) : I64`.
 def scalar_shape : KernelShape :=
     KernelShape.mk "k" [ParamShape.scalar_ "n" MlirType.i64 false]
-        (List.cons MlirType.i64 List.empty) List.empty
+        (List.cons MlirType.i64 List.empty) List.empty false List.empty Option.none
 
 def scalar_extract (body : Term) : KernelExtract :=
-    KernelExtract.mk "k" List.empty body List.empty
+    KernelExtract.mk "k" List.empty body List.empty List.empty
 
 // ─── 1. the two names ────────────────────────────────────────────────
 
@@ -123,7 +123,7 @@ def test_the_body_comes_from_the_emitter : Bool :=
 #[test]
 def test_a_buffer_is_a_bare_pointer : Bool :=
     match kernel_abi saxpy_shape {
-        KernelAbi.mk params _ret => match params {
+        KernelAbi.mk params _ret _io _rb => match params {
             List.cons p _ => String.beq p.c_type "ptr",
             _ => false,
         },
@@ -133,7 +133,7 @@ def test_a_buffer_is_a_bare_pointer : Bool :=
 #[test]
 def test_a_unit_kernel_returns_void : Bool :=
     match kernel_abi saxpy_shape {
-        KernelAbi.mk _params ret => match ret {
+        KernelAbi.mk _params ret _io _rb => match ret {
             Option.none => true,
             Option.some _ => false,
         },
@@ -145,7 +145,7 @@ def test_a_unit_kernel_returns_void : Bool :=
 #[test]
 def test_scalar_widths_are_preserved : Bool :=
     match kernel_abi scalar_shape {
-        KernelAbi.mk params ret =>
+        KernelAbi.mk params ret _io _rb =>
             match params {
                 List.cons p _ => String.beq p.c_type "i64" && match ret {
                     Option.some r => String.beq r.c_type "i64",
@@ -162,10 +162,10 @@ def test_scalar_widths_are_preserved : Bool :=
 def test_f32_stays_f32 : Bool :=
     let shape : KernelShape :=
         KernelShape.mk "k" [ParamShape.scalar_ "a" MlirType.f32 false]
-            (List.cons MlirType.f32 List.empty) List.empty
+            (List.cons MlirType.f32 List.empty) List.empty false List.empty Option.none
     in
     match kernel_abi shape {
-        KernelAbi.mk params ret =>
+        KernelAbi.mk params ret _io _rb =>
             match params {
                 List.cons p _ => String.beq p.c_type "f32" && match ret {
                     Option.some r => String.beq r.c_type "f32",
@@ -195,7 +195,7 @@ def test_show_abi_separates_two_parameters : Bool :=
         KernelShape.mk "k"
             [ParamShape.scalar_ "a" MlirType.i64 false,
                 ParamShape.scalar_ "b" MlirType.f32 false]
-            (List.cons MlirType.i64 List.empty) List.empty
+            (List.cons MlirType.i64 List.empty) List.empty false List.empty Option.none
     in
     String.beq (show_abi (kernel_abi shape)) "i64(i64, f32)"
 
@@ -206,7 +206,7 @@ def test_show_abi_separates_two_parameters : Bool :=
 #[test]
 def test_a_dirty_kernel_renders_nothing : Bool :=
     let extract : KernelExtract :=
-        KernelExtract.mk "saxpy" List.empty (ref "dst")
+        KernelExtract.mk "saxpy" List.empty (ref "dst") List.empty
             (List.cons (KernelDiagnostic.of "saxpy" "inline" "unresolved helper") List.empty)
     in
     let m : KernelModule := render_kernel saxpy_shape extract in
@@ -230,3 +230,12 @@ def test_a_ready_kernel_renders_its_module : Bool :=
 def test_describe_carries_both_views : Bool :=
     let line : String := describe saxpy_shape in
     String.contains line (show_signature saxpy_shape) && String.contains line "c:"
+
+/// `KernelAbi.io_result` is copied from the shape: the C signature is still
+/// `void`, but `emit.mo`'s stub needs to know it must build an `IO` box.
+#[test]
+def test_abi_carries_the_io_result : Bool :=
+    let shape : KernelShape := KernelShape.mk "k" List.empty List.empty List.empty true List.empty Option.none in
+    match kernel_abi shape {
+        KernelAbi.mk _params _ret io _rb => io,
+    }

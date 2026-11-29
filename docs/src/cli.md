@@ -65,6 +65,7 @@ called `monad compile` until 2026-09-29; there is no alias.
 | `-g, --debug` | emit DWARF debug info |
 | `--release` | build without debug info |
 | `--no-cache` | compile for real, reading and writing no store entry |
+| `--no-kernel-cache` | recompile each `#[kernel]` instead of reusing a cached object (`--no-cache` implies it) |
 | `--locked` | fail when a dependency's pin no longer matches `mote.lock` |
 | `--offline` | accepted and ignored: build never uses the network |
 

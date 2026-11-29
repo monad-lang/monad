@@ -14,8 +14,8 @@
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::list {List.filter_map}
 use lang::types {
-    Attribute, Class, Decl, DebugName, Def, Identifier, Inductive, Multiplicity, NamePath, Struct,
-    StructField, Term, Visibility, binder_is_explicit, concrete, has_attr, id_eq, sentinel,
+    Attribute, Class, Decl, DebugName, Def, Identifier, Inductive, Multiplicity, NamePath, Param,
+    Struct, StructField, Term, Visibility, binder_is_explicit, concrete, has_attr, id_eq, sentinel,
     show_name_path, term_peel,
 }
 use lang::module {ModuleInfo}
@@ -247,8 +247,14 @@ def def_body_term (d : Def) : Term := match d {
 /// same question.
 #[partial]
 def def_param_chain_body (d : Def) : Term := match d {
-    Def.mk {params, term, ..} => peel_param_lams (List.length params) term,
+    Def.mk {params, term, ..} => def_param_chain_body_of params term,
 }
+
+/// `def_param_chain_body` from the two fields, for a caller that already
+/// holds a destructured `Def` and must not use it twice (`Def` is affine).
+#[partial]
+def def_param_chain_body_of (params : List Param) (term : Term) : Term :=
+    peel_param_lams (List.length params) term
 
 #[partial]
 def peel_param_lams (owed : I64) (t : Term) : Term :=

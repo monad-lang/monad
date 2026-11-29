@@ -188,9 +188,17 @@ pub def mlir_opt_available : IO Bool := do {
 /// does. `""` when the tool is absent or its version cannot be parsed, and
 /// a cache key treating `""` as "unknown version" is the honest behaviour:
 /// it forces a miss rather than a false hit.
-pub def mlir_opt_version : IO String := do {
-    let r <- Proc.capture "mlir-opt" ["--version"];
-    let run := MlirToolRun.of "mlir-opt" r;
+pub def mlir_opt_version : IO String := tool_version "mlir-opt"
+
+/// The `x.y.z` version of any external tool, from its `--version` banner.
+///
+/// The kernel cache keys on BOTH toolchains (Phase 2's `cache.mo`), because an
+/// `llc` upgrade invalidates a kernel object exactly as an `mlir-opt` one does.
+/// `""` on a missing tool or an unparseable banner: a key treating `""` as
+/// "unknown" forces a miss rather than serving a false hit.
+pub def tool_version (tool : String) : IO String := do {
+    let r <- Proc.capture tool ["--version"];
+    let run := MlirToolRun.of tool r;
     if MlirToolRun.is_missing run then return ""
     else return (version_line run.output)
 }

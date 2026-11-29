@@ -38,6 +38,7 @@ use lang::types {
     binder_named, case_minors, sentinel,
 }
 use lib::kernel::detect {KernelDiagnostic}
+use lib::kernel::loop {CountedWalk, counted_walk_of_body}
 use lib::kernel::mono {KernelExtract}
 use lib::kernel::shape {KernelShape, ParamShape}
 use lib::kernel::scalar {KernelBody, NameSupply, emit_kernel_body}
@@ -68,11 +69,11 @@ def lam (arg : String) (body : Term) : Term :=
 
 /// A signature with `params` and no diagnostics -- the READY shape.
 def ready_shape (params : List ParamShape) (results : List MlirType) : KernelShape :=
-    KernelShape.mk "k" params results List.empty
+    KernelShape.mk "k" params results List.empty false List.empty Option.none
 
 /// An extract with `body` and no diagnostics -- the READY body.
 def ready_extract (body : Term) : KernelExtract :=
-    KernelExtract.mk "k" List.empty body List.empty
+    KernelExtract.mk "k" List.empty body List.empty List.empty
 
 /// One `(n : I64)` scalar parameter, not noalias.
 def scalar_n : List ParamShape :=
@@ -110,6 +111,7 @@ def test_a_dirty_shape_emits_nothing : Bool :=
     let shape : KernelShape :=
         KernelShape.mk "k" scalar_n (List.cons MlirType.i64 List.empty)
             (List.cons (KernelDiagnostic.of "k" "shape" "no dimension") List.empty)
+            false List.empty Option.none
     in
     let b : KernelBody := emit_kernel_body shape (ready_extract (int_lit 5)) in
     Bool.not (KernelBody.ready b) && I64.beq (KernelBody.op_count b) 0
@@ -119,7 +121,7 @@ def test_a_dirty_shape_emits_nothing : Bool :=
 #[test]
 def test_a_dirty_extract_emits_nothing : Bool :=
     let extract : KernelExtract :=
-        KernelExtract.mk "k" List.empty (int_lit 5)
+        KernelExtract.mk "k" List.empty (int_lit 5) List.empty
             (List.cons (KernelDiagnostic.of "k" "inline" "unresolved helper") List.empty)
     in
     let b : KernelBody := emit_kernel_body (ready_shape scalar_n (List.cons MlirType.i64 List.empty)) extract in
@@ -365,3 +367,169 @@ def test_two_ops_get_distinct_names : Bool :=
 /// for a body that plainly contained the needle).
 def count_occurrences (haystack : String) (needle : String) : I64 :=
     I64.sub (List.length (String.split haystack needle)) 1
+
+// ─── 8. the memref write path and the counted walk ────────────────────
+
+/// `f a b c`.
+def app3 (f : Term) (a : Term) (b : Term) (c : Term) : Term := app (app2 f a b) c
+
+/// The walk's parameters, in source order.
+def loop_params : List String := ["dst", "i", "n"]
+
+/// `if I64.lt i n then do { dst[i] = dst[i]; go dst (i+1) n } else pure`.
+///
+/// The body is the shape the real front end produces: a `Bool` elim (here the
+/// hand-built `Literal.if_`), a bind whose action is the canonical store, and
+/// the self-call in the continuation. The store's VALUE is a load, so one body
+/// exercises both memref ops.
+def loop_body : Term :=
+    let load : Term := app2 (ref "buf_get_f32_raw") (app (ref "Shared.get") (ref "dst")) (ref "i") in
+    let store : Term := app3 (ref "buf_set_f32_raw") (app (ref "Shared.get") (ref "dst")) (ref "i") load in
+    let self : Term := app3 (ref "go") (ref "dst") (app2 (ref "I64.add") (ref "i") (int_lit 1)) (ref "n") in
+    let pure : Term := app (ref "IO.mk") (app (ref "RawIO.pure") (ref "Unit.unit")) in
+    Term.lit (Literal.if_ (app2 (ref "I64.lt") (ref "i") (ref "n"))
+        (app2 (ref "RawIO.bind") store (lam "x" self)) pure)
+
+/// The fixture IS a counted walk; without this the tests below could pass on a
+/// `CountedWalk` the recogniser would have refused.
+#[test]
+def test_the_loop_fixture_is_recognised : Bool :=
+    match counted_walk_of_body "go" loop_params loop_body {
+        Result.ok _ => true,
+        Result.err _ => false,
+    }
+
+/// The fixture walk, or a same-shaped value when recognition failed (the test
+/// above is what fails in that case).
+def loop_walk : CountedWalk :=
+    match counted_walk_of_body "go" loop_params loop_body {
+        Result.ok w => w,
+        Result.err _ => CountedWalk.mk "go" loop_params 1 "i" (ref "n") 1 loop_body,
+    }
+
+/// `(dst : Buf F32) (n : I64) : IO Unit`, with `n` folded to 4.
+def loop_shape : KernelShape :=
+    KernelShape.mk "k"
+        [ParamShape.buffer_ "dst" MlirType.f32 [4] false, ParamShape.dim_ "n"]
+        List.empty List.empty false [Pair.pair "n" 4] Option.none
+
+/// The kernel body: one call to the walk with the start index.
+def loop_extract : KernelExtract :=
+    KernelExtract.mk "k" List.empty
+        (app3 (ref "go") (app (ref "Shared.of") (ref "dst")) (int_lit 0) (ref "n"))
+        [loop_walk] List.empty
+
+/// A walk call becomes `scf.for`, and the body carries a `memref.store`.
+#[test]
+def test_a_walk_call_emits_a_store_loop : Bool :=
+    let b : KernelBody := emit_kernel_body loop_shape loop_extract in
+    KernelBody.ready b && has_text b "scf.for" && has_text b "memref.store"
+
+/// The induction variable is cast back to i64, and the loop ends in `scf.yield`.
+#[test]
+def test_the_loop_iv_is_cast_and_terminated : Bool :=
+    let b : KernelBody := emit_kernel_body loop_shape loop_extract in
+    has_text b "arith.index_cast" && has_text b "scf.yield"
+
+/// The walk's bound is a folded dimension, so it is emitted as a constant and
+/// cast to the loop's `index` type -- not left as an unresolved name.
+#[test]
+def test_the_bound_is_a_folded_dimension : Bool :=
+    let b : KernelBody := emit_kernel_body loop_shape loop_extract in
+    has_text b "index" && Bool.not (has_text b "unresolved")
+
+/// A `buf_get_*_raw` spine is a `memref.load`, outside a loop too.
+#[test]
+def test_a_load_emits_memref_load : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k" [ParamShape.buffer_ "dst" MlirType.f32 [4] false]
+            List.empty List.empty false List.empty Option.none in
+    let extract : KernelExtract :=
+        KernelExtract.mk "k" List.empty
+            (app2 (ref "buf_get_f32_raw") (app (ref "Shared.get") (ref "dst")) (int_lit 0))
+            List.empty List.empty in
+    has_text (emit_kernel_body shape extract) "memref.load"
+
+/// A `buf_set_*_raw` spine is a `memref.store`, outside a loop too.
+#[test]
+def test_a_store_emits_memref_store : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k" [ParamShape.buffer_ "dst" MlirType.f32 [4] false]
+            List.empty List.empty false List.empty Option.none in
+    let extract : KernelExtract :=
+        KernelExtract.mk "k" List.empty
+            (app3 (ref "buf_set_f32_raw") (app (ref "Shared.get") (ref "dst")) (int_lit 0) (int_lit 1))
+            List.empty List.empty in
+    has_text (emit_kernel_body shape extract) "memref.store"
+
+/// F32 arithmetic is `arith.addf`/`arith.mulf`, NOT the integer ops on an
+/// `f32` operand (which `mlir-opt` rejects).
+#[test]
+def test_float_arithmetic_uses_the_float_ops : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k"
+            [ParamShape.scalar_ "a" MlirType.f32 false,
+                ParamShape.scalar_ "b" MlirType.f32 false]
+            (List.cons MlirType.f32 List.empty) List.empty false List.empty Option.none in
+    let extract : KernelExtract :=
+        KernelExtract.mk "k" List.empty
+            (app2 (ref "F32.add") (app2 (ref "F32.mul") (ref "a") (ref "b")) (ref "a"))
+            List.empty List.empty in
+    let b : KernelBody := emit_kernel_body shape extract in
+    has_text b "arith.addf" && has_text b "arith.mulf"
+
+/// `Shared.get`/`Shared.of` are identities: a buffer reference survives them
+/// with its memref type, and the body is ready.
+#[test]
+def test_shared_views_are_identity : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k" [ParamShape.buffer_ "dst" MlirType.f32 [4] false]
+            List.empty List.empty false List.empty Option.none in
+    let extract : KernelExtract :=
+        KernelExtract.mk "k" List.empty
+            (app (ref "Shared.get") (app (ref "Shared.of") (ref "dst")))
+            List.empty List.empty in
+    KernelBody.ready (emit_kernel_body shape extract)
+
+/// An `IO Unit` kernel ends in a bare `return`, as a `Unit` one does: the body's
+/// result list is empty either way.
+#[test]
+def test_an_io_kernel_returns_void : Bool :=
+    let b : KernelBody := emit_kernel_body loop_shape loop_extract in
+    has_text b "return"
+
+/// An elaborated constructor application may CARRY its operand
+/// (`Term.con` with `Con.args`), not wrap it in a `Term.app`. An erased
+/// `Shared.of` with an operand must still yield its payload, or every walk
+/// call's first argument has "no value".
+#[test]
+def test_a_carried_shared_of_yields_its_payload : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k" [ParamShape.buffer_ "dst" MlirType.f32 [4] false]
+            List.empty List.empty false List.empty Option.none in
+    let shared_dst : Term :=
+        Term.con (Con.mk (Identifier.id "of") (bare_npath "Shared") 1
+            (List.cons (Option.some (ref "dst")) List.empty)) in
+    let body : Term := app2 (ref "buf_get_f32_raw") shared_dst (int_lit 0) in
+    let extract : KernelExtract := KernelExtract.mk "k" List.empty body List.empty List.empty in
+    let b : KernelBody := emit_kernel_body shape extract in
+    KernelBody.ready b && has_text b "memref.load %dst"
+
+/// A CARRIED `IO.mk` box is transparent too: the store's box arrives as a
+/// `Term.con` with its payload, and the con arm must reroute it through the
+/// spine dispatcher rather than report an allocation.
+#[test]
+def test_a_carried_io_mk_is_transparent : Bool :=
+    let shape : KernelShape :=
+        KernelShape.mk "k" [ParamShape.buffer_ "dst" MlirType.f32 [4] false]
+            List.empty List.empty false List.empty Option.none in
+    let shared_dst : Term :=
+        Term.con (Con.mk (Identifier.id "of") (bare_npath "Shared") 1
+            (List.cons (Option.some (ref "dst")) List.empty)) in
+    let load : Term := app2 (ref "buf_get_f32_raw") shared_dst (int_lit 0) in
+    let io : Term :=
+        Term.con (Con.mk (Identifier.id "mk") (bare_npath "IO") 1
+            (List.cons (Option.some load) List.empty)) in
+    let extract : KernelExtract := KernelExtract.mk "k" List.empty io List.empty List.empty in
+    let b : KernelBody := emit_kernel_body shape extract in
+    KernelBody.ready b && has_text b "memref.load %dst"

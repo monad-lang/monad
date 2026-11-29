@@ -19,16 +19,33 @@
 /// half-emitted kernel is a wrong ANSWER, and this plan's premise is that a
 /// wrong answer is worse than a diagnostic.
 ///
+/// ## What this module lowers
+///
+/// * **Scalars**: constants, the measured arithmetic spellings (integer AND
+///   `F32`/`F64`), comparisons, and `scf.if` for a two-arm `Bool` eliminator.
+/// * **Buffers**: `buf_get_*_raw` -> `memref.load`, `buf_set_*_raw` ->
+///   `memref.store`, with the integer subscript cast to `index`.
+/// * **Sequencing**: `IO.mk (RawIO.bind m (fn x => rest))` emits `m` then
+///   `rest`; `IO.pure`/`RawIO.pure` emit their payload; a bind whose
+///   continuation lambda is a `let` is handled by `emit_let`.
+/// * **Erasure**: `Shared.of`/`Shared.get` are identity -- a `Shared` handle
+///   has no MLIR representation, and the payload IS the memref parameter.
+/// * **The counted index walk**: a call to a `CountedWalk` becomes `scf.for`.
+///   The IV is `index`; it is cast to `i64` inside the body so the source's
+///   arithmetic keeps its type, and the start/bound/step are cast to `index`.
+///   The recursive self-call is the loop's back edge and emits nothing.
+///
 /// ## What is deliberately NOT here
 ///
 /// * **No allocation.** `memref.alloc` is unspellable in
 ///   `mlir/dialect/memref.mo`, which is the cheapest enforcement of the
 ///   subset's allocation-free rule -- there is no op to emit.
-/// * **No recursion.** Rule 4 refuses it, and `mono.mo` reports a reference
-///   that survives inlining, so a `Term.var` reaching this module that is
-///   neither a parameter nor a local is a diagnostic, not a call.
-/// * **No closures.** Rule 2 refuses them, so a `Term.lam` here is a
-///   diagnostic.
+/// * **No closure.** A `Term.lam` in VALUE position is a diagnostic; the one
+///   shape that is not a closure (a bind's continuation, a `let`'s head
+///   lambda) is consumed by `emit_bind`/`emit_let`.
+/// * **No recursion other than the walk.** A reference that is neither a
+///   parameter, a local, a walk nor a primitive is a diagnostic; `mono.mo`
+///   reports the surviving ones.
 ///
 /// ## SSA names
 ///
@@ -50,19 +67,25 @@
 /// what arrives here is the variable case, and the table below is written
 /// from the observed spellings (the plan's cost item 8).
 use lang::types {
-    DebugName, Elim, Identifier, Literal, MatchCase, Minor, Native, NumSuffix, Term, show_name_path,
-    term_peel,
+    Binder, DebugName, Elim, Literal, MatchCase, NumSuffix, Term,
+    show_name_path, term_peel,
 }
-use lang::name_text {string_matches_bare, unqualify_def_name}
 use lib::kernel::detect {KernelDiagnostic}
-use lib::kernel::mono {KernelExtract, id_text}
+use lib::kernel::loop {
+    CountedWalk, bool_if_parts, find_walk, head_name, is_bind_name, is_erased_ctor,
+    is_erasure_head, is_load_native, is_pure_name, is_shared_view_name, is_store_native, last_two,
+    operands_of, spine_head,
+}
+use lib::kernel::mono {KernelExtract, binder_text, id_text}
 use lib::kernel::shape {KernelShape, ParamShape}
 use mlir::ir {MlirBlock, MlirOp, MlirType, MlirValue}
 use mlir::dialect::arith {
-    addi, cmpi, constant_f32, constant_f64, constant_i64, divsi, muli, remsi, subi,
+    addf, addi, cmpi, constant_f32, constant_f64, constant_i64, constant_index, divf, divsi,
+    index_cast, index_cast_from, mulf, muli, remsi, subf, subi,
 }
 use mlir::dialect::func {return_, return_void}
-use mlir::dialect::scf {if_result, yield}
+use mlir::dialect::memref {load_op, store_op}
+use mlir::dialect::scf {for_, if_result, yield, yield_void}
 
 // ─── the result ──────────────────────────────────────────────────────
 
@@ -121,21 +144,41 @@ def val_of (name : String) : MlirValue := MlirValue.named name
 /// type. They are fields rather than a return pair because a step that emits
 /// nothing (a parameter reference) still has to produce a value, and a
 /// `Pair`-returning walk would make every arm of `emit_term` unwrap one.
+/// One name in scope: its SSA value and its MLIR type.
+///
+/// The TYPE is not decoration. A `memref.load`/`memref.store` needs the
+/// buffer's memref type, a float operation must emit `addf` rather than
+/// `addi`, and a value read from a parameter must keep its own type instead of
+/// the previous step's -- `emit_var` used to return the stale `result_ty`,
+/// which every all-i64 fixture happened to hide.
+pub struct Binding {
+    name : String,
+    value : MlirValue,
+    ty : MlirType,
+}
+
 pub struct EmitState {
     ops : List MlirOp,
     names : NameSupply,
-    /// The kernel's MLIR parameters, by their Monad name. A `Term.var` not
-    /// found here is an `inline` diagnostic.
-    bindings : List (Pair String MlirValue),
+    /// The names in scope: parameters, dimension constants, loop binders, and
+    /// a bind's or let's bound value. A `Term.var` not found here is an
+    /// `inline` diagnostic.
+    bindings : List Binding,
     diagnostics : List KernelDiagnostic,
     kernel : String,
     result : Option MlirValue,
     result_ty : MlirType,
+    /// The counted walks this kernel may call (`mono.mo` carries them).
+    loops : List CountedWalk,
+    /// The walk whose body is being emitted: its self-call is the loop's own
+    /// back edge and emits nothing. `Option.none` outside every loop.
+    active : Option String,
 }
 
 #[partial]
-def state_of (kernel : String) (bindings : List (Pair String MlirValue)) : EmitState :=
-    EmitState.mk List.empty (NameSupply.of "t") bindings List.empty kernel Option.none MlirType.i64
+def state_of (kernel : String) (bindings : List Binding) (loops : List CountedWalk) : EmitState :=
+    EmitState.mk List.empty (NameSupply.of "t") bindings List.empty kernel Option.none
+        MlirType.i64 loops Option.none
 
 /// The state with one op appended.
 #[partial]
@@ -161,17 +204,25 @@ def fresh (st : EmitState) : Pair String EmitState :=
 
 /// Look a name up among the state's bindings.
 #[partial]
-def lookup_value (st : EmitState) (name : String) : Option MlirValue :=
-    lookup_in st.bindings name
+def lookup_binding (st : EmitState) (name : String) : Option Binding :=
+    lookup_binding_in st.bindings name
 
 #[partial]
-def lookup_in (bindings : List (Pair String MlirValue)) (name : String) : Option MlirValue := match bindings {
+def lookup_binding_in (bindings : List Binding) (name : String) : Option Binding := match bindings {
     List.empty => Option.none,
-    List.cons b rest =>
-        match b {
-            Pair.pair n v => if String.beq n name then Option.some v else lookup_in rest name,
-        },
+    List.cons b rest => if String.beq b.name name then Option.some b else lookup_binding_in rest name,
 }
+
+/// The state with one binding appended. Later bindings shadow earlier ones
+/// (a loop's index binder over the call's start value).
+#[partial]
+def add_binding (st : EmitState) (b : Binding) : EmitState :=
+    { st with bindings := List.append st.bindings (List.cons b List.empty) }
+
+/// The state with no current result -- a store or a bare loop yields nothing
+/// MLIR can name.
+#[partial]
+def clear_result (st : EmitState) : EmitState := { st with result := Option.none }
 
 // ─── the top-level entry point ───────────────────────────────────────
 
@@ -186,37 +237,58 @@ pub def emit_kernel_body (shape : KernelShape) (extract : KernelExtract) : Kerne
     if Bool.not (List.is_empty pre)
     then KernelBody.mk shape.name (MlirBlock.entry "" List.empty) pre
     else
-        let st0 : EmitState := state_of shape.name (mlir_param_bindings shape.params) in
-        let st1 : EmitState := emit_term st0 extract.body in
-        let st2 : EmitState := finish_body st1 shape.results in
+        let st0 : EmitState := state_of shape.name (mlir_param_bindings shape.params) extract.loops in
+        let st1 : EmitState := emit_dim_constants st0 shape.dim_values in
+        let st2 : EmitState := emit_term st1 extract.body in
+        let st3 : EmitState := finish_body st2 shape.results in
         // The block's label is EMPTY, not `"entry"`: MLIR prints a region's
         // single entry block with no `^label:` line, and `mlir-opt` re-prints
         // it that way -- a label here would make every kernel differ from the
         // tool's own output by a line. See `mlir/print.mo`'s `block_header`.
         //
-        // And `st2.ops` is NOT reversed: `emit` APPENDS
+        // And the ops are NOT reversed: `emit` APPENDS
         // (`List.append st.ops [op]`), so the list is already in program order
         // and a reverse would emit the terminator FIRST. Measured, not
         // theorised: the first version reversed and rendered
         // `return %t3 : i64` above the `scf.if` that defines `%t3`.
-        KernelBody.mk shape.name (MlirBlock.entry "" st2.ops) st2.diagnostics
+        KernelBody.mk shape.name (MlirBlock.entry "" st3.ops) st3.diagnostics
 
-/// `(name, %name)` for every MLIR parameter the shape declares, in order --
-/// the `dim_` entries are dropped because they were folded into memref types.
+/// One binding per MLIR parameter the shape declares, in order -- the `dim_`
+/// entries are dropped because they were folded into memref types and are
+/// bound as constants instead (`emit_dim_constants`).
 ///
 /// `MlirValue.named` rather than `arg_`: a `func.func` parameter is an
 /// ordinary named value in MLIR's textual form.
 #[partial]
-def mlir_param_bindings (params : List ParamShape) : List (Pair String MlirValue) := match params {
+def mlir_param_bindings (params : List ParamShape) : List Binding := match params {
     List.empty => List.empty,
     List.cons p rest =>
         match p {
-            ParamShape.buffer_ name _elem _dims _noalias =>
-                List.cons (Pair.pair name (val_of name)) (mlir_param_bindings rest),
-            ParamShape.scalar_ name _ty _noalias =>
-                List.cons (Pair.pair name (val_of name)) (mlir_param_bindings rest),
+            ParamShape.buffer_ name elem dims _noalias =>
+                List.cons (Binding.mk name (val_of name) (MlirType.memref_of dims elem))
+                    (mlir_param_bindings rest),
+            ParamShape.scalar_ name ty _noalias =>
+                List.cons (Binding.mk name (val_of name) ty) (mlir_param_bindings rest),
             ParamShape.dim_ _name => mlir_param_bindings rest,
         },
+}
+
+/// Every folded dimension as an `arith.constant … : i64`, bound by name.
+///
+/// A dimension is not an MLIR parameter (it sized a memref), but the body may
+/// still name it -- `n` is the loop's upper bound -- so the emitter supplies
+/// the call site's literal.
+#[partial]
+def emit_dim_constants (st : EmitState) (dims : List (Pair String I64)) : EmitState := match dims {
+    List.empty => st,
+    List.cons d rest => match d {
+        Pair.pair name v =>
+            match fresh st {
+                Pair.pair n st2 =>
+                    let st3 : EmitState := emit st2 (constant_i64 n v "") in
+                    emit_dim_constants (add_binding st3 (Binding.mk name (val_of n) MlirType.i64)) rest,
+            },
+    },
 }
 
 /// Append the body's terminator: `return %r : T` for a kernel with a result,
@@ -244,10 +316,22 @@ def emit_term (st : EmitState) (t : Term) : EmitState :=
         Term.var _idx dbg => emit_var st dbg,
         Term.ntv _n => report st "closure" "native used as a value",
         Term.lit l => emit_literal st l,
-        Term.app f a => emit_spine st (spine_head (Term.app f a)) (spine_args (Term.app f a) List.empty),
+        Term.app f a => emit_spine st (spine_head (Term.app f a)) (operands_of (Term.app f a)),
         Term.lam _b _typ _body => report st "closure" "lambda",
         Term.elim e => emit_elim st e,
-        Term.con _c => report st "alloc" "constructor application",
+        Term.con c =>
+            // An elaborated constructor application may CARRY its operands
+            // (`Term.con` with `Con.args` filled) instead of wrapping itself in
+            // `Term.app`, so an erased constructor with operands must go through
+            // the spine dispatcher -- otherwise `Shared.of dst` is erased to "no
+            // value" rather than lowered to `dst`.
+            if is_erasure_head (head_name (Term.con c))
+            then
+                let con_args : List Term := operands_of (Term.con c) in
+                if List.is_empty con_args
+                then clear_result st
+                else emit_spine st (Term.con c) con_args
+            else report st "alloc" "constructor application",
         Term.ctx _loc inner => emit_term st inner,
         Term.hole => report st "unsupported" "hole",
         _ => report st "unsupported" "term outside the kernel subset",
@@ -265,8 +349,10 @@ def emit_var (st : EmitState) (dbg : DebugName) : EmitState := match dbg {
     DebugName.unnamed => report st "unsupported" "unnamed reference",
     DebugName.named id =>
         let name : String := id_text id in
-        match lookup_value st name {
-            Option.some v => with_result st v st.result_ty,
+        if is_erased_ctor name
+        then clear_result st
+        else match lookup_binding st name {
+            Option.some b => with_result st b.value b.ty,
             Option.none => report st "inline" (String.concat "unresolved " name),
         },
 }
@@ -328,35 +414,14 @@ def int_type_of_suffix (suffix : NumSuffix) : MlirType := match suffix {
 /// `match` on a user inductive -- has no scalar lowering.
 #[partial]
 def emit_elim (st : EmitState) (e : Elim) : EmitState :=
-    match bool_minors e {
-        Option.some branches => match branches { Pair.pair a b => emit_if st e.scrutinee a b },
+    match bool_if_parts (Term.elim e) {
+        Option.some parts => match parts {
+            Pair.pair c branches => match branches {
+                Pair.pair a b => emit_if st c a b,
+            },
+        },
         Option.none => report st "unsupported" (String.concat "elim over " (show_name_path e.inductive)),
     }
-
-/// `true` then `false`: `Bool`'s declaration order, which is minor order.
-#[partial]
-def bool_minors (e : Elim) : Option (Pair Term Term) :=
-    if Bool.not (string_matches_bare (show_name_path e.inductive) "Bool") then Option.none
-    else match minor_bodies_exact e.minors {
-        List.cons t rest => match rest {
-            List.cons f more => if List.is_empty more then Option.some (Pair.pair t f) else Option.none,
-            List.empty => Option.none,
-        },
-        List.empty => Option.none,
-    }
-
-/// Every minor's body, or `[]` if any minor is `impossible`.
-#[partial]
-def minor_bodies_exact (ms : List Minor) : List Term := match ms {
-    List.empty => List.empty,
-    List.cons m rest => match m {
-        Minor.case body => match minor_bodies_exact rest {
-            List.empty => if List.is_empty rest then [body] else List.empty,
-            List.cons b bs => List.cons body (List.cons b bs),
-        },
-        Minor.impossible => List.empty,
-    },
-}
 
 /// `if c then a else b` -> a result-carrying `scf.if`.
 ///
@@ -415,12 +480,9 @@ def arm_state (st : EmitState) : EmitState := { st with ops := List.empty }
 #[partial]
 def arm_ops (st : EmitState) (ty : MlirType) : List MlirOp :=
     match st.result {
-        Option.none => List.append st.ops (List.cons (yield_void_ "") List.empty),
+        Option.none => List.append st.ops (List.cons (yield_void "") List.empty),
         Option.some v => List.append st.ops (List.cons (yield (List.cons v List.empty) (List.cons ty List.empty) "") List.empty),
     }
-
-/// A bare `scf.yield`, spelled here rather than imported under two names.
-def yield_void_ (loc : String) : MlirOp := MlirOp.stmt "scf.yield" loc
 
 /// The state after both arms: `pre`'s ops (the arms' own ops are inside the
 /// region now), with the name supply and diagnostics `after` accumulated --
@@ -489,51 +551,324 @@ def emit_case (st : EmitState) (c : MatchCase) : EmitState :=
 
 // ─── applications ────────────────────────────────────────────────────
 
-/// The head of an application spine: the function part with every argument
-/// stripped, so `((f a) b)` yields `f`.
-///
-/// Flattening is required, not stylistic: `n + 1` reaches this module as
-/// `((HAdd.add n) 1)`, so the outermost node's function is itself an
-/// application and a walk that asked "is the head a native?" of that node
-/// would answer no for every call of arity >= 2. This is the same lesson
-/// `mono.mo`'s reducer records, one layer out.
-#[partial]
-def spine_head (t : Term) : Term := match term_peel t {
-    Term.app f _a => spine_head f,
-    _ => t,
-}
-
-/// Every argument of an application spine, in written order.
-#[partial]
-def spine_args (t : Term) (acc : List Term) : List Term := match term_peel t {
-    Term.app f a => spine_args f (List.cons a acc),
-    _ => acc,
-}
-
-/// The head's name, or `""` when it is not a name.
-#[partial]
-def head_name (t : Term) : String := match term_peel t {
-    // The compile path module-qualifies every def (`init.number::I64.lt`);
-    // the families below are spelled without the module.
-    Term.var _idx dbg => match dbg {
-        DebugName.named id => unqualify_def_name (id_text id),
-        DebugName.unnamed => "",
-    },
-    Term.ntv n => match n {
-        Native.mk name _num _args => id_text name,
-    },
-    _ => "",
-}
-
-/// Emit a native arithmetic spine, or report it.
+/// Emit a call spine, dispatching on its head's NAME. The order is the
+/// precedence: a sequencing bind and a pure value are not arithmetic; a
+/// `buf_*_raw` load/store is not a generic two-operand native; a counted walk
+/// is a loop, not a call. A head that is a lambda is a `let` (the desugared
+/// `let x := v in rest`), which is a binding, not a closure.
 #[partial]
 def emit_spine (st : EmitState) (hd : Term) (args : List Term) : EmitState :=
     let name : String := head_name hd in
     let arity : I64 := List.length args in
     if String.is_empty name
-    then report st "unsupported" "call to a non-native head"
-    else if I64.beq arity 2 then emit_binop st name args
-    else report st "unsupported" (String.concat name " with an unsupported arity")
+    then match term_peel hd {
+        Term.lam b _typ body => emit_let st b body args,
+        _ => report st "unsupported" "call to a non-lambda, non-native head",
+    }
+    else if is_active_call st name then clear_result st
+    else if is_bind_name name then emit_bind st args
+    else if is_pure_name name then emit_pure st args
+    else if is_shared_view_name name then emit_identity st args
+    else if String.beq name "IO.mk" && I64.beq arity 1 then emit_identity st args
+    else if is_store_native name && I64.beq arity 3 then emit_store st args
+    else if is_load_native name && I64.beq arity 2 then emit_load st args
+    else match find_walk st.loops name {
+        Option.some w => emit_loop st w args,
+        Option.none =>
+            if I64.beq arity 2
+            then emit_binop st name args
+            else report st "unsupported" (String.concat name " with an unsupported arity"),
+    }
+
+/// Is `name` the walk currently being emitted? Its self-call is the loop's own
+/// back edge, so it emits nothing (`scf.for` carries the iteration).
+#[partial]
+def is_active_call (st : EmitState) (name : String) : Bool := match st.active {
+    Option.some h => String.beq h name,
+    Option.none => false,
+}
+
+/// `IO.mk e`, `Shared.of e`, `Shared.get e`: the payload IS the value. A
+/// `Shared` handle has no MLIR representation, and the IO box is erased.
+#[partial]
+def emit_identity (st : EmitState) (args : List Term) : EmitState := match args {
+    List.cons a _ => emit_term st a,
+    _ => report st "unsupported" "identity call with no operand",
+}
+
+/// `IO.pure e` / `RawIO.pure e`: emit the payload; `IO.pure unit` yields no
+/// MLIR value.
+#[partial]
+def emit_pure (st : EmitState) (args : List Term) : EmitState := match args {
+    List.cons a _ => emit_term st a,
+    _ => clear_result st,
+}
+
+/// `let x := v in rest` reaches the emitter as `(fn x => rest) v`. Emit the
+/// value, bind the binder, emit the body. Extra spine arguments are applied to
+/// the body (a curried head lambda).
+#[partial]
+def emit_let (st : EmitState) (b : Binder) (body : Term) (args : List Term) : EmitState := match args {
+    List.cons a rest =>
+        let st_a : EmitState := emit_term st a in
+        let st_b : EmitState := bind_result st_a (binder_text b) in
+        if List.is_empty rest then emit_term st_b body else emit_term st_b (apply_all body rest),
+    _ => report st "unsupported" "lambda with no argument",
+}
+
+/// `f a b` from `f` and `[a, b]`.
+#[partial]
+def apply_all (f : Term) (args : List Term) : Term := match args {
+    List.empty => f,
+    List.cons a rest => apply_all (Term.app f a) rest,
+}
+
+/// A bind (`RawIO.bind m (fn x => rest)`): emit the action, bind its result,
+/// emit the continuation. The action's result may be unnameable (`IO Unit`),
+/// in which case the binder stays unbound -- a continuation that really uses
+/// it reports `unresolved`, which is honest.
+#[partial]
+def emit_bind (st : EmitState) (args : List Term) : EmitState := match last_two args {
+    Option.none => report st "unsupported" "bind with fewer than two operands",
+    Option.some p => match p {
+        Pair.pair action cont =>
+            let st_a : EmitState := emit_term st action in
+            match term_peel cont {
+                Term.lam b _typ body => emit_term (bind_result st_a (binder_text b)) body,
+                _ => report st_a "unsupported" "bind continuation is not a lambda",
+            },
+    },
+}
+
+/// Bind `name` to the state's current result, if it has one.
+#[partial]
+def bind_result (st : EmitState) (name : String) : EmitState := match st.result {
+    Option.none => st,
+    Option.some v => add_binding st (Binding.mk name v st.result_ty),
+}
+
+/// Turn a value into an MLIR `index`, casting an integer one if needed.
+#[partial]
+def cast_to_index (st : EmitState) (v : MlirValue) (ty : MlirType) : EmitState :=
+    if is_index_type ty
+    then with_result st v MlirType.index
+    else match fresh st {
+        Pair.pair n st2 => with_result (emit st2 (index_cast_from n v ty "")) (val_of n) MlirType.index,
+    }
+
+#[partial]
+def is_index_type (ty : MlirType) : Bool := match ty {
+    MlirType.index_ => true,
+    _ => false,
+}
+
+#[partial]
+def is_float_type (ty : MlirType) : Bool := match ty {
+    MlirType.float_ _spelling => true,
+    _ => false,
+}
+
+/// Emit `t` and cast it to `index` (a memref subscript).
+#[partial]
+def emit_as_index (st : EmitState) (t : Term) : EmitState :=
+    let st1 : EmitState := emit_term st t in
+    match st1.result {
+        Option.none => st1,
+        Option.some v => cast_to_index st1 v st1.result_ty,
+    }
+
+/// The element type of a memref, or `i64` for a non-memref (already reported).
+#[partial]
+def memref_elem (ty : MlirType) : MlirType := match ty {
+    MlirType.memref_ _dims elem => elem,
+    _ => MlirType.i64,
+}
+
+/// `buf_set_<k>_raw buf i v` -> `memref.store v, buf[i]`.
+#[partial]
+def emit_store (st : EmitState) (args : List Term) : EmitState := match args {
+    List.cons buf rest => match rest {
+        List.cons idx more => match more {
+            List.cons val _ =>
+                let st_buf : EmitState := emit_term st buf in
+                let buf_ty : MlirType := st_buf.result_ty in
+                match st_buf.result {
+                    Option.none => report st_buf "unsupported" "store buffer has no value",
+                    Option.some bv =>
+                        let st_idx : EmitState := emit_as_index st_buf idx in
+                        match st_idx.result {
+                            Option.none => report st_idx "unsupported" "store index has no value",
+                            Option.some iv =>
+                                let st_val : EmitState := emit_term st_idx val in
+                                match st_val.result {
+                                    Option.none => report st_val "unsupported" "stored value has none",
+                                    Option.some vv =>
+                                        match fresh st_val {
+                                            Pair.pair n st2 =>
+                                                clear_result (emit st2 (store_op vv bv buf_ty [iv] "")),
+                                        },
+                                },
+                        },
+                },
+            _ => report st "unsupported" "store with two operands",
+        },
+        _ => report st "unsupported" "store with one operand",
+    },
+    _ => report st "unsupported" "store with no operands",
+}
+
+/// `buf_get_<k>_raw buf i` -> `memref.load buf[i]`.
+#[partial]
+def emit_load (st : EmitState) (args : List Term) : EmitState := match args {
+    List.cons buf rest => match rest {
+        List.cons idx _more =>
+            let st_buf : EmitState := emit_term st buf in
+            let buf_ty : MlirType := st_buf.result_ty in
+            match st_buf.result {
+                Option.none => report st_buf "unsupported" "load buffer has no value",
+                Option.some bv =>
+                    let st_idx : EmitState := emit_as_index st_buf idx in
+                    match st_idx.result {
+                        Option.none => report st_idx "unsupported" "load index has no value",
+                        Option.some iv =>
+                            match fresh st_idx {
+                                Pair.pair n st2 =>
+                                    let op : MlirOp := load_op n bv buf_ty [iv] "" in
+                                    with_result (emit st2 op) (val_of n) (memref_elem buf_ty),
+                            },
+                    },
+            },
+        _ => report st "unsupported" "load with one operand",
+    },
+    _ => report st "unsupported" "load with no operands",
+}
+
+// ─── the counted index walk ───────────────────────────────────────────
+
+/// A walk call's emitted parts: the state after evaluating every argument, the
+/// non-index parameter bindings, and the index argument (the loop's start).
+pub struct WalkCallArgs {
+    state : EmitState,
+    bindings : List Binding,
+    start : Pair MlirValue MlirType,
+}
+
+/// Emit every call argument once, binding each non-index one to its walk
+/// parameter and keeping the index argument as the loop's start. The state is
+/// threaded OUT with the result so a failure can name the argument, rather
+/// than the caller guessing from an `Option.none`.
+#[partial]
+def collect_walk_args (st : EmitState) (helper : String) (params : List String) (index_pos : I64)
+    (args : List Term) (i : I64) (acc : List Binding)
+    (start : Option (Pair MlirValue MlirType)) : Pair EmitState (Option WalkCallArgs) := match args {
+    List.empty => match start {
+        Option.none =>
+            Pair.pair (report st "unsupported"
+                (String.concat helper " has no start argument")) Option.none,
+        Option.some s => Pair.pair st (Option.some (WalkCallArgs.mk st acc s)),
+    },
+    List.cons a rest =>
+        let st1 : EmitState := emit_term st a in
+        match st1.result {
+            Option.none =>
+                Pair.pair (report st1 "unsupported"
+                    (String.concat helper (String.concat " argument "
+                        (String.concat (I64.to_string i) " has no value")))) Option.none,
+            Option.some v =>
+                if I64.beq i index_pos
+                then collect_walk_args st1 helper params index_pos rest (i + 1) acc
+                    (Option.some (Pair.pair v st1.result_ty))
+                else match List.get i params {
+                    Option.none =>
+                        Pair.pair (report st1 "unsupported"
+                            (String.concat helper (String.concat " has no parameter "
+                                (I64.to_string i)))) Option.none,
+                    Option.some name =>
+                        collect_walk_args st1 helper params index_pos rest (i + 1)
+                            (List.append acc [Binding.mk name v st1.result_ty]) start,
+                },
+        },
+}
+
+#[partial]
+def bindings_with (st : EmitState) (bs : List Binding) : EmitState := match bs {
+    List.empty => st,
+    List.cons b rest => bindings_with (add_binding st b) rest,
+}
+
+/// Emit a call to a counted walk as an `scf.for`. The start and bound are cast
+/// to `index`; the induction variable is cast back to `i64` so the body's own
+/// arithmetic keeps the source's type.
+#[partial]
+def emit_loop (st : EmitState) (w : CountedWalk) (args : List Term) : EmitState :=
+    if Bool.not (I64.beq (List.length args) (List.length w.params))
+    then report st "unsupported" (String.concat w.helper " called with the wrong arity")
+    else match collect_walk_args st w.helper w.params w.index_pos args 0 List.empty Option.none {
+        Pair.pair st2 maybe => match maybe {
+            Option.none => st2,
+            Option.some wc => emit_loop_with w wc,
+        },
+    }
+
+#[partial]
+def emit_loop_with (w : CountedWalk) (wc : WalkCallArgs) : EmitState :=
+    let st_args : EmitState := bindings_with wc.state wc.bindings in
+    match wc.start {
+        Pair.pair start_v start_ty =>
+            let st_lb : EmitState := cast_to_index st_args start_v start_ty in
+            match st_lb.result {
+                Option.none => report st_lb "unsupported" "the loop start has no value",
+                Option.some lb =>
+                    let st_ub : EmitState := emit_as_index st_lb w.bound in
+                    match st_ub.result {
+                        Option.none => report st_ub "unsupported" "the loop bound has no value",
+                        Option.some ub => emit_loop_step st_ub w lb ub wc.state.bindings wc.state.active,
+                    },
+            },
+    }
+
+#[partial]
+def emit_loop_step (st : EmitState) (w : CountedWalk) (lb : MlirValue) (ub : MlirValue)
+    (outer_bindings : List Binding) (outer_active : Option String) : EmitState :=
+    match fresh st {
+        Pair.pair step_name st2 =>
+            let st3 : EmitState := emit st2 (constant_index step_name w.step "") in
+            match fresh st3 {
+                Pair.pair iv st4 => emit_loop_body st4 w iv lb ub (val_of step_name) outer_bindings outer_active,
+            },
+    }
+
+#[partial]
+def emit_loop_body (st : EmitState) (w : CountedWalk) (iv : String) (lb : MlirValue)
+    (ub : MlirValue) (step : MlirValue) (outer_bindings : List Binding)
+    (outer_active : Option String) : EmitState :=
+    match fresh st {
+        Pair.pair iv64 st2 =>
+            let cast : MlirOp := index_cast iv64 (val_of iv) MlirType.i64 "" in
+            let st_body0 : EmitState :=
+                { st2 with ops := List.empty, result := Option.none, active := Option.some w.helper } in
+            let idx_binding : Binding := Binding.mk w.index_name (val_of iv64) MlirType.i64 in
+            let st_body1 : EmitState := add_binding (emit st_body0 cast) idx_binding in
+            let st_body : EmitState := emit_walk_then st_body1 w in
+            let ops : List MlirOp := List.append st_body.ops [yield_void ""] in
+            let loop_op : MlirOp := for_ iv lb ub step [MlirBlock.entry "" ops] "" in
+            let st_after : EmitState := emit st2 loop_op in
+            let merged : EmitState := { st_after with names := st_body.names, diagnostics := st_body.diagnostics } in
+            clear_result { merged with bindings := outer_bindings, active := outer_active },
+    }
+
+/// The walk's `then` branch, with its self-call elided by `active`. The `else`
+/// branch is the loop's exit and is not emitted.
+#[partial]
+def emit_walk_then (st : EmitState) (w : CountedWalk) : EmitState :=
+    match bool_if_parts w.body {
+        Option.none => report st "unsupported" (String.concat w.helper "'s body is not an if"),
+        Option.some parts => match parts {
+            Pair.pair _cond branches => match branches {
+                Pair.pair then_branch _else => emit_term st then_branch,
+            },
+        },
+    }
 
 /// A two-operand native: `i64_add`/`HAdd.add` and friends.
 #[partial]
@@ -576,7 +911,9 @@ def emit_binop_second (st : EmitState) (name : String) (av : MlirValue) (b : Ter
 #[partial]
 def emit_binop_op (st : EmitState) (name : String) (a : MlirValue) (b : MlirValue) : EmitState :=
     let ty : MlirType := st.result_ty in
-    match fresh st {
+    if is_float_type ty
+    then emit_float_binop st name a b ty
+    else match fresh st {
         Pair.pair n st2 =>
             if is_add_name name
             then with_result (emit st2 (addi n a b ty "")) (val_of n) ty
@@ -597,6 +934,25 @@ def emit_binop_op (st : EmitState) (name : String) (a : MlirValue) (b : MlirValu
             else report st2 "unsupported" (String.concat "native " name),
     }
 
+/// The float half: the MEASURED spellings are `init.number::F32.add` /
+/// `F32.mul` (not `HAdd.add`), and integer `addi` on an `f32` operand is an
+/// `mlir-opt` verifier error. Comparisons are refused rather than emitted as
+/// `cmpi`.
+#[partial]
+def emit_float_binop (st : EmitState) (name : String) (a : MlirValue) (b : MlirValue) (ty : MlirType) : EmitState :=
+    match fresh st {
+        Pair.pair n st2 =>
+            if is_add_name name
+            then with_result (emit st2 (addf n a b ty "")) (val_of n) ty
+            else if is_sub_name name
+            then with_result (emit st2 (subf n a b ty "")) (val_of n) ty
+            else if is_mul_name name
+            then with_result (emit st2 (mulf n a b ty "")) (val_of n) ty
+            else if is_div_name name
+            then with_result (emit st2 (divf n a b ty "")) (val_of n) ty
+            else report st2 "unsupported" (String.concat "float native " name),
+    }
+
 // ─── the native name families ────────────────────────────────────────
 //
 // Three spellings of each operation, all MEASURED: the `#[native i64_add]`
@@ -609,19 +965,23 @@ def emit_binop_op (st : EmitState) (name : String) (a : MlirValue) (b : MlirValu
 
 #[partial]
 def is_add_name (name : String) : Bool :=
-    String.beq name "i64_add" || String.beq name "HAdd.add" || String.beq name "Add.add" || String.beq name "I64.add"
+    String.beq name "i64_add" || String.beq name "HAdd.add" || String.beq name "Add.add"
+        || String.beq name "I64.add" || String.beq name "F32.add" || String.beq name "F64.add"
 
 #[partial]
 def is_sub_name (name : String) : Bool :=
-    String.beq name "i64_sub" || String.beq name "HSub.sub" || String.beq name "Sub.sub" || String.beq name "I64.sub"
+    String.beq name "i64_sub" || String.beq name "HSub.sub" || String.beq name "Sub.sub"
+        || String.beq name "I64.sub" || String.beq name "F32.sub" || String.beq name "F64.sub"
 
 #[partial]
 def is_mul_name (name : String) : Bool :=
-    String.beq name "i64_mul" || String.beq name "HMul.mul" || String.beq name "Mul.mul" || String.beq name "I64.mul"
+    String.beq name "i64_mul" || String.beq name "HMul.mul" || String.beq name "Mul.mul"
+        || String.beq name "I64.mul" || String.beq name "F32.mul" || String.beq name "F64.mul"
 
 #[partial]
 def is_div_name (name : String) : Bool :=
-    String.beq name "i64_div" || String.beq name "HDiv.div" || String.beq name "Div.div" || String.beq name "I64.div"
+    String.beq name "i64_div" || String.beq name "HDiv.div" || String.beq name "Div.div"
+        || String.beq name "I64.div" || String.beq name "F32.div" || String.beq name "F64.div"
 
 #[partial]
 def is_rem_name (name : String) : Bool :=

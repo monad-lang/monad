@@ -51,10 +51,11 @@
 /// ## Why the result list is small
 ///
 /// `Unit` -> no results, an `I64`/`I32`/`F32`/`F64` -> one result, anything
-/// else -> a `shape` diagnostic. A kernel returning a `Buf` or a boxed ADT is
-/// outside the subset for the same reason one *taking* it is: the host owns
-/// the buffer, and there is no allocator on the device (the plan's "no GC
-/// allocation" rule).
+/// else -> a `shape` diagnostic. `IO Unit` is a void write kernel; the ONE
+/// buffer result is `IO (Buf E)` -- the consume-and-return shape, where the
+/// kernel hands the caller's own parameter back (a boxed ADT or a freshly
+/// allocated `Buf` is still outside the subset: there is no allocator on the
+/// device, and no box to hand back).
 ///
 /// ## A `Buf` with no dimension is a diagnostic, not a rank-0 memref
 ///
@@ -83,9 +84,12 @@ use lang::types {
     Binder, Con, DebugName, Def, Identifier, Multiplicity, Term, binder_is_explicit,
     term_peel,
 }
-use lib::decls {def_name_str}
+use lib::decls {def_name_str, def_param_chain_body_of}
 use lib::kernel::detect {KernelDiagnostic}
-use lib::kernel::mono {KernelExtract, KernelParam, id_text, kernel_params}
+use lib::kernel::loop {
+    head_name, is_bind_name, is_pure_name, last_operand, operands_of, ref_name, spine_head,
+}
+use lib::kernel::mono {KernelParam, id_text, kernel_params}
 use mlir::ir {MlirParam, MlirType, show_mlir_type}
 use std::list {List.intercalate}
 
@@ -121,6 +125,21 @@ pub struct KernelShape {
     /// for a parameter or result type outside the subset, and a `dim` finding
     /// for a dimension the call site did not supply as a literal.
     diagnostics : List KernelDiagnostic,
+    /// The kernel returns `IO Unit` rather than `Unit`: a kernel that WRITES
+    /// needs the store's IO sequencing, and the emitter erases it. The C ABI is
+    /// still `void`; `emit.mo`'s stub builds the IO box the call site expects.
+    io_result : Bool,
+    /// The folded value of every `dim_` parameter, by name, in declaration
+    /// order. The body may name a dimension (`n` as a loop bound), and the
+    /// emitter binds these as constants because `dim_` parameters are not
+    /// MLIR parameters.
+    dim_values : List (Pair String I64),
+    /// For an `IO (Buf E)` kernel, the position (among ALL explicit
+    /// parameters) of the buffer it returns. Ownership is CONSUMED and handed
+    /// back: the caller keeps a buffer it still needs by binding the result,
+    /// which is the corpus's consume-and-return shape and the only sound way
+    /// past the affine rule. `None` for `Unit`/`IO Unit`/scalar results.
+    returned_buffer : Option I64,
 }
 
 /// Is the signature free of diagnostics -- ready for `scalar.mo`?
@@ -541,12 +560,110 @@ def one_param_dim_diagnostic (name : String) (s : ParamShape) : List KernelDiagn
 #[partial]
 def result_type_diagnostics (name : String) (ret : Term) : List KernelDiagnostic :=
     if name_is ret "Unit" then List.empty
+    else if is_io_unit_type ret then List.empty
+    else if is_io_buf_type ret then List.empty
     else match scalar_mlir_type_of ret {
         Option.some _ty => List.empty,
         Option.none =>
             List.cons (shape_diagnostic name
-                "returns a type a kernel cannot return; kernels return Unit or a scalar") List.empty,
+                "returns a type a kernel cannot return; kernels return Unit, IO Unit or a scalar") List.empty,
     }
+
+/// Is `t` the type `IO Unit`? The one IO result a kernel may declare: the
+/// store's sequencing is IO, and the emitter erases it to a `void` kernel.
+#[partial]
+pub def is_io_unit_type (t : Term) : Bool := match term_peel t {
+    Term.app f arg => name_is f "IO" && name_is arg "Unit",
+    _ => false,
+}
+
+#[partial]
+pub def io_result_of (ret : Term) : Bool := is_io_unit_type ret
+
+/// Is `t` `IO (Buf E)`? The consume-and-return result: a kernel that must
+/// preserve a buffer writes it and hands the SAME ownership back.
+#[partial]
+pub def is_io_buf_type (t : Term) : Bool := match term_peel t {
+    Term.app f arg => name_is f "IO" && is_buffer_type arg,
+    _ => false,
+}
+
+/// The parameter an `IO (Buf E)` kernel hands back: the tail `pure`'s operand
+/// name (`do { ...; IO.pure dst }`). A kernel must return one of its own
+/// buffer parameters; the stub hands the caller's own box back.
+#[partial]
+pub def returned_buffer_name (body : Term) : Option String := match term_peel body {
+    Term.app _f _a =>
+        let name : String := head_name body in
+        if is_pure_name name
+        then match last_operand (operands_of body) {
+            Option.some a => ref_name a,
+            Option.none => Option.none,
+        }
+        else if is_bind_name name
+        then match last_operand (operands_of body) {
+            Option.some cont => pure_tail_of_lam cont,
+            Option.none => Option.none,
+        }
+        else match term_peel (spine_head body) {
+            Term.lam _b _typ inner => returned_buffer_name inner,
+            _ => Option.none,
+        },
+    Term.lam _b _typ inner => returned_buffer_name inner,
+    _ => Option.none,
+}
+
+#[partial]
+def pure_tail_of_lam (t : Term) : Option String := match term_peel t {
+    Term.lam _b _typ body => returned_buffer_name body,
+    _ => Option.none,
+}
+
+/// The position (among ALL explicit parameters) of the parameter named `name`.
+/// Position is the boxed parameter index -- dims count, because they are still
+/// Monad parameters even though they are not MLIR parameters.
+#[partial]
+pub def param_position (params : List KernelParam) (name : String) : Option I64 :=
+    param_position_go params name 0
+
+#[partial]
+def param_position_go (params : List KernelParam) (name : String) (i : I64) : Option I64 := match params {
+    List.empty => Option.none,
+    List.cons p rest =>
+        let pname : String := p.name in
+        if String.beq pname name then Option.some i else param_position_go rest name (i + 1),
+}
+
+/// The position of the buffer an `IO (Buf E)` kernel returns, from the tail
+/// `pure` in its body.
+#[partial]
+pub def returned_buffer_of (params : List KernelParam) (body : Term) : Option I64 :=
+    match returned_buffer_name body {
+        Option.none => Option.none,
+        Option.some name => param_position params name,
+    }
+
+/// The `dim_` parameters' names, in declaration order -- the order
+/// `dim_values` arrives in from the call site.
+#[partial]
+pub def dim_names_of (shapes : List ParamShape) : List String := match shapes {
+    List.empty => List.empty,
+    List.cons s rest => match s {
+        ParamShape.dim_ name => List.cons name (dim_names_of rest),
+        _ => dim_names_of rest,
+    },
+}
+
+/// `(name, folded value)` for every `dim_` parameter: the bindings the emitter
+/// seeds as constants.
+#[partial]
+pub def dim_bindings (names : List String) (values : List I64) : List (Pair String I64) := match names {
+    List.empty => List.empty,
+    List.cons n rest => match values {
+        List.empty => List.empty,
+        List.cons v more => List.cons (Pair.pair n v) (dim_bindings rest more),
+    },
+}
 
 // ─── folding the call site's dimensions in ───────────────────────────
 
@@ -628,28 +745,28 @@ def buffer_positions_go (shapes : List ParamShape) (i : I64) : List I64 := match
 /// which yields a `dim` diagnostic per buffer -- honest, because a shape with no
 /// bound is not a static shape.
 #[partial]
-pub def shape_of_kernel (kernel : Def) (dim_values : List I64) : KernelShape := match kernel {
-    Def.mk { typ, .. } =>
-        let name : String := def_name_str kernel in
-        let params : List KernelParam := kernel_params kernel in
-        let flags : List Bool := noalias_flags_in typ in
-        let shapes : List ParamShape := param_shapes_of params flags in
-        let filled : List ParamShape := fill_dims shapes dim_values in
-        let ret : Term := pi_codomain typ in
-        KernelShape.mk name filled (result_types_of ret)
-            (filled_shape_diagnostics name params filled ret),
-}
-
-/// A `KernelExtract`'s shape: the extractor already holds the parameters, so
-/// this avoids re-deriving them from the def.
-///
-/// The extractor's own diagnostics are carried through, so a caller that has
-/// already run the subset checker does not have to merge two lists.
-#[partial]
-pub def shape_of_extract (extract : KernelExtract) (dim_values : List I64) : KernelShape := match extract {
-    { name, params, diagnostics, .. } =>
-        let shapes : List ParamShape := param_shapes_of params List.empty in
-        let filled : List ParamShape := fill_dims shapes dim_values in
-        KernelShape.mk name filled List.empty
-            (List.append (param_dim_diagnostics name filled) diagnostics),
-}
+pub def shape_of_kernel (kernel : Def) (dim_values : List I64) : KernelShape :=
+    let name : String := def_name_str kernel in
+    let kparams : List KernelParam := kernel_params kernel in
+    match kernel {
+        Def.mk { typ, term, params, .. } =>
+            let flags : List Bool := noalias_flags_in typ in
+            let shapes : List ParamShape := param_shapes_of kparams flags in
+            let filled : List ParamShape := fill_dims shapes dim_values in
+            let ret : Term := pi_codomain typ in
+            let body : Term := def_param_chain_body_of params term in
+            let rb : Option I64 := returned_buffer_of kparams body in
+            let rb_diags : List KernelDiagnostic := match rb {
+                Option.some _ => List.empty,
+                Option.none =>
+                    if is_io_buf_type ret
+                    then List.cons (shape_diagnostic name
+                        "an IO (Buf E) kernel must return one of its buffer parameters") List.empty
+                    else List.empty,
+            } in
+            KernelShape.mk name filled (result_types_of ret)
+                (List.append (filled_shape_diagnostics name kparams filled ret) rb_diags)
+                (io_result_of ret)
+                (dim_bindings (dim_names_of shapes) dim_values)
+                rb,
+    }

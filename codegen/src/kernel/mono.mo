@@ -93,8 +93,16 @@ use lang::types {
 use lang::name_text {unqualify_def_name}
 use lang::typecheck::subst {beta_reduce, term_subst, term_shift}
 use lib::attrs {find_attr_args}
-use lib::decls {def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs}
-use lib::kernel::detect {KernelDiagnostic, value_children}
+use lib::decls {
+    def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs,
+    filter_reachable_decls,
+}
+use lib::kernel::detect {KernelDiagnostic, self_referencing}
+use lib::free_names {collect_referenced_names}
+use lib::kernel::loop {
+    CountedWalk, counted_walk_defs, counted_walk_of_def, find_walk, head_name,
+    is_counted_walk_def, is_primitive_def, value_children,
+}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::map {HashMap}
 
@@ -110,6 +118,10 @@ pub struct KernelExtract {
     params : List KernelParam,
     /// The inlined, reduced body.
     body : Term,
+    /// The counted index walks this kernel's body may call. Their own bodies
+    /// are processed (helpers inlined, primitives kept) but their SELF-calls
+    /// are left in place: `scalar.mo` lowers each call site to `scf.for`.
+    loops : List CountedWalk,
     /// What stopped a FULL extraction: the `dim` rule's findings here, plus
     /// whatever `detect.mo` reported on the def. Empty means the kernel is
     /// ready for `scalar.mo`.
@@ -755,6 +767,38 @@ pub def inline_budget : I64 := 200
 pub def build_def_table (decl_list : List Decl) : HashMap String Term :=
     build_def_table_go (extract_defs decl_list) str_map_empty
 
+/// The table a KERNEL reduces against: `build_def_table` minus the defs that
+/// must survive as calls.
+///
+/// Four exclusions, each load-bearing:
+///
+/// * `has_no_body` (natives/externs) -- unfolding one replaces the call the
+///   emitter lowers by name with the hole its term is (Phase 2 bug 4).
+/// * a counted index walk -- it is self-recursive, so unfolding exhausts
+///   `inline_budget` and leaves a reference; `scalar.mo` emits it.
+/// * a sequencing primitive (`RawIO.bind`, `RawIO.pure`, `Shared.get`) -- the
+///   emitter erases it by name, and inlining it would turn a do-block into
+///   nested `match`es over boxes that have no MLIR representation.
+/// * ANY self-referencing def -- not only a counted walk. Unfolding one to the
+///   budget builds a term with 200 nested copies of its body; reducing that
+///   then recurses deeply enough to exhaust the stack (`term_shift` inside a
+///   beta step). Such a helper is refused by `recursive_helper_diagnostics`
+///   instead, and leaving it as a call is what keeps the refusal cheap.
+#[partial]
+pub def build_kernel_def_table (decl_list : List Decl) : HashMap String Term :=
+    build_kernel_def_table_go (extract_defs decl_list) str_map_empty
+
+#[partial]
+def build_kernel_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap String Term := match defs {
+    List.empty => acc,
+    List.cons d rest =>
+        if has_no_body d then build_kernel_def_table_go rest acc
+        else if is_counted_walk_def d then build_kernel_def_table_go rest acc
+        else if is_primitive_def d then build_kernel_def_table_go rest acc
+        else if self_referencing d then build_kernel_def_table_go rest acc
+        else build_kernel_def_table_go rest (str_map_insert (def_name_str d) (def_body_term d) acc),
+}
+
 #[partial]
 def build_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap String Term := match defs {
     List.empty => acc,
@@ -926,7 +970,7 @@ def term_children_of (t : Term) : List Term := value_children t
 /// before emitting.
 #[partial]
 pub def extract_kernel (kernel : Def) (decl_list : List Decl) (call_sites : List KernelCallSite) (dim_positions : List I64) : KernelExtract :=
-    let defs : HashMap String Term := build_def_table decl_list in
+    let defs : HashMap String Term := build_kernel_def_table decl_list in
     // `def_param_chain_body`, not `def_body_term`: a parsed def's term is a
     // parameter lambda chain, so the unstripped read hands `scalar.mo` a body
     // wrapped in one `Term.lam` per kernel parameter -- which it would lower as
@@ -938,9 +982,111 @@ pub def extract_kernel (kernel : Def) (decl_list : List Decl) (call_sites : List
     let inlined : Term := inline_term defs inline_budget body in
     let reduced : Term := reduce_with defs inlined in
     let name : String := def_name_str kernel in
+    let loops : List CountedWalk := process_reachable_walks reduced defs (counted_walk_defs decl_list) in
     let call_diags : List KernelDiagnostic := dim_diagnostics_for_sites call_sites dim_positions in
-    KernelExtract.mk name (kernel_params kernel) reduced
-        (List.append call_diags (unresolved_ref_diagnostics name reduced defs))
+    KernelExtract.mk name (kernel_params kernel) reduced loops
+        (List.append call_diags
+            (List.append (recursive_helper_diagnostics name reduced loops decl_list)
+                (unresolved_ref_diagnostics name reduced defs)))
+
+/// The walks the kernel can reach, each with its body processed: helpers
+/// inlined and reduced, primitives and self-calls kept.
+///
+/// REACHABLE ONLY, and that is a correctness requirement, not an optimization.
+/// The reachable closure of a kernel contains most of `std`; an unrelated index
+/// walk there can call a self-recursive non-walk helper, and processing it
+/// would unfold that helper to `inline_budget` (200 nested copies) and then
+/// reduce the result -- deep enough in `term_shift` to exhaust the stack. The
+/// first version processed every walk in the closure and crashed `monad
+/// kernels` exactly that way.
+#[partial]
+pub def process_reachable_walks (body : Term) (defs : HashMap String Term)
+    (all : List CountedWalk) : List CountedWalk :=
+    walk_closure (walk_refs_in body all List.empty) all defs List.empty
+
+#[partial]
+def walk_closure (names : List String) (all : List CountedWalk)
+    (defs : HashMap String Term) (acc : List CountedWalk) : List CountedWalk := match names {
+    List.empty => acc,
+    List.cons n rest =>
+        match find_walk acc n {
+            Option.some _ => walk_closure rest all defs acc,
+            Option.none => match find_walk all n {
+                Option.none => walk_closure rest all defs acc,
+                Option.some w =>
+                    let processed : CountedWalk :=
+                        { w with body := reduce_with defs (inline_term defs inline_budget w.body) } in
+                    let deeper : List String := walk_refs_in processed.body all List.empty in
+                    walk_closure (List.append rest deeper) all defs (List.append acc [processed]),
+            },
+        },
+}
+
+/// Every walk helper `t` names, in value positions.
+#[partial]
+pub def walk_refs_in (t : Term) (all : List CountedWalk) (acc : List String) : List String := match term_peel t {
+    Term.app _f _a =>
+        let h : String := head_name t in
+        let acc1 : List String :=
+            match find_walk all h {
+                Option.none => acc,
+                Option.some _ => if contains_str acc h then acc else List.cons h acc,
+            } in
+        walk_refs_children (value_children t) all acc1,
+    Term.lam _b _typ body => walk_refs_in body all acc,
+    Term.pi _b _arg ret => walk_refs_in ret all acc,
+    _ => walk_refs_children (value_children t) all acc,
+}
+
+#[partial]
+def walk_refs_children (children : List Term) (all : List CountedWalk)
+    (acc : List String) : List String := match children {
+    List.empty => acc,
+    List.cons c rest => walk_refs_children rest all (walk_refs_in c all acc),
+}
+
+/// A self-recursive helper the kernel (or one of its reachable walks) actually
+/// calls and that is not a counted walk: the kernel cannot be emitted, and the
+/// recogniser's reason is the message. The kernel's own def is skipped --
+/// `detect.mo`'s rule 4 already judges it.
+///
+/// Judged from REFERENCES, not from inliner survivors: the kernel table now
+/// excludes every self-referencing def, so such a helper can never be a
+/// survivor. Scanning the closure and reporting every self-recursive def would
+/// refuse every kernel (most of `std` is terminating index walks), so only a
+/// referenced one is reported.
+#[partial]
+def recursive_helper_diagnostics (kernel : String) (body : Term)
+    (loops : List CountedWalk) (decl_list : List Decl) : List KernelDiagnostic :=
+    recursive_def_diagnostics kernel
+        (collect_referenced_names body (walk_body_refs loops List.empty))
+        (extract_defs (filter_reachable_decls [kernel] decl_list))
+
+#[partial]
+def walk_body_refs (loops : List CountedWalk) (acc : List String) : List String := match loops {
+    List.empty => acc,
+    List.cons w rest => walk_body_refs rest (collect_referenced_names w.body acc),
+}
+
+#[partial]
+def recursive_def_diagnostics (kernel : String) (refs : List String) (defs : List Def)
+    : List KernelDiagnostic := match defs {
+    List.empty => List.empty,
+    List.cons d rest =>
+        List.append (one_recursive_helper_diagnostic kernel refs d)
+            (recursive_def_diagnostics kernel refs rest),
+}
+
+#[partial]
+def one_recursive_helper_diagnostic (kernel : String) (refs : List String) (d : Def) : List KernelDiagnostic :=
+    if has_no_body d then List.empty
+    else if Bool.not (self_referencing d) then List.empty
+    else if String.beq (def_name_str d) kernel then List.empty
+    else if Bool.not (contains_str refs (def_name_str d)) then List.empty
+    else match counted_walk_of_def d {
+        Result.ok _ => List.empty,
+        Result.err e => List.cons (KernelDiagnostic.of kernel "recursive" e.reason) List.empty,
+    }
 
 /// One call to a kernel: the callee's symbol and the arguments as written.
 pub struct KernelCallSite {
@@ -979,14 +1125,20 @@ pub def call_sites_in_term (t : Term) (kernels : List String) (acc : List Kernel
 def call_sites_in_term_go (t : Term) (kernels : List String) (acc : List KernelCallSite) : List KernelCallSite :=
     match term_peel t {
         Term.app _f _a =>
-            let here : List KernelCallSite :=
-                let callee : String := head_name_of t in
-                if contains_str kernels callee
-                then List.cons (KernelCallSite.mk callee (spine_args_of t)) List.empty
-                else List.empty in
-            let deeper : List KernelCallSite :=
-                call_sites_in_children (value_children t) kernels acc in
-            List.append here deeper,
+            let callee : String := head_name_of t in
+            if contains_str kernels callee
+            then
+                // ONE site per SPINE, with the whole argument list. Reporting a
+                // site at every application node (`((k a) b)`, `(k a)`, `k`)
+                // creates truncated duplicates whose dim arguments disagree
+                // with the real site -- so recurse into the ARGUMENTS only, not
+                // into the spine's function part.
+                let site : List KernelCallSite :=
+                    List.cons (KernelCallSite.mk callee (spine_args_of t)) List.empty in
+                let deeper : List KernelCallSite :=
+                    call_sites_in_children (spine_args_of t) kernels acc in
+                List.append site deeper
+            else call_sites_in_children (value_children t) kernels acc,
         Term.lam _b _typ body => call_sites_in_term_go body kernels acc,
         Term.pi _b _arg ret => call_sites_in_term_go ret kernels acc,
         _ => call_sites_in_children (value_children t) kernels acc,

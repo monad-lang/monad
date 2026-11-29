@@ -65,7 +65,7 @@ use lib::ctx {
     ctx_find_inductive, ctx_with_inductives, ctx_with_kernels, empty_ctx, fresh_label, fresh_temp, lookup_binding,
     resolve_call_name
 }
-use lib::kernel::build {CompiledKernel, compile_kernels}
+use lib::kernel::build {CompiledKernel, default_kernel_build_options, compile_kernels}
 use lib::kernel::host {KernelAbi, KernelAbiParam}
 use lib::kernel::plan {KernelPlan, plan_kernels}
 use lib::kernel::mono {id_text}
@@ -5525,7 +5525,7 @@ def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List Pa
     match kernel_stub_args c params abi.params 0 {
         { ctx := ctx1, instrs := arg_instrs, vals := call_args } =>
             let call_val := LLVMValue.call fn_name ret_ty call_args false in
-            match kernel_stub_return ctx1 call_val ret_ty {
+            match kernel_stub_return ctx1 call_val ret_ty abi.io_result abi.ret_buffer {
                 { ctx := ctx2, instrs := ret_instrs, val := ret_val } =>
                     let body := List.append arg_instrs (List.append ret_instrs [LLVMInstruction.ret ret_val]) in
                     let stub := LLVMFunction.mk (String.concat "monad_extern_" fn_name) llvm_params LLVMType.i64_
@@ -5574,20 +5574,63 @@ def kernel_stub_arg (c : CodegenCtx) (param_val : LLVMValue) (c_type : String) :
     else
         let true_ty : LLVMType := kernel_c_llvm_type c_type in
         if llvm_type_eq true_ty LLVMType.i64_ then CtxInstrsVal.mk c List.empty param_val
+        else if llvm_type_eq true_ty LLVMType.f32_ then kernel_stub_f32_arg c param_val
         else emit_extern_param_cast c param_val LLVMType.i64_ true_ty
 
+/// An `F32` parameter's word is the DOUBLE payload (an f32-rounded value in a
+/// double's bits), so a C `float` needs the 4-byte f32 PATTERN:
+/// `monad_f32_to_bits` extracts it. A raw low-half truncation returns zero for
+/// `2.0` (its double low word is 0), which silently made every scalar F32
+/// argument 0.0.
 #[partial]
-def kernel_stub_return (c : CodegenCtx) (call_val : LLVMValue) (ret_ty : LLVMType) : CtxInstrsVal := match ret_ty {
+def kernel_stub_f32_arg (c : CodegenCtx) (param_val : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t =>
+            let bits : LLVMInstruction :=
+                LLVMInstruction.assign t (LLVMValue.call "monad_f32_to_bits" LLVMType.i64_ [param_val] false) in
+            match emit_extern_param_cast ctx1 (LLVMValue.var_ t) LLVMType.i64_ LLVMType.f32_ {
+                { ctx := ctx2, instrs := casts, val := v } =>
+                    CtxInstrsVal.mk ctx2 (List.cons bits casts) v
+            },
+    }
+
+/// An `F32` RESULT takes the reverse trip: widen the C `float`'s pattern to a
+/// word and let `monad_f32_of_bits` rebuild the payload double.
+#[partial]
+def kernel_stub_f32_return (c : CodegenCtx) (call_val : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t_f =>
+            let call_i : LLVMInstruction := LLVMInstruction.assign t_f call_val in
+            match emit_extern_return_cast ctx1 (LLVMValue.var_ t_f) LLVMType.f32_ {
+                { ctx := ctx2, instrs := casts, val := w } =>
+                    match fresh_temp ctx2 {
+                        CtxStrPair.mk ctx3 t_p =>
+                            let payload : LLVMInstruction :=
+                                LLVMInstruction.assign t_p
+                                    (LLVMValue.call "monad_f32_of_bits" LLVMType.i64_ [w] false) in
+                            CtxInstrsVal.mk ctx3
+                                (List.cons call_i
+                                    (List.append casts (List.cons payload List.empty)))
+                                (LLVMValue.var_ t_p)
+                    },
+            },
+    }
+
+#[partial]
+def kernel_stub_return (c : CodegenCtx) (call_val : LLVMValue) (ret_ty : LLVMType)
+    (io_result : Bool) (ret_buffer : Option I64) : CtxInstrsVal := match ret_ty {
     LLVMType.void =>
-        match fresh_temp c {
-            CtxStrPair.mk ctx1 t =>
-                CtxInstrsVal.mk ctx1
-                    [LLVMInstruction.call_void call_val,
-                        LLVMInstruction.assign t (LLVMValue.alloc_constructor 0 List.empty)]
-                    (LLVMValue.var_ t)
+        match ret_buffer {
+            Option.some pos => kernel_stub_buffer_return c call_val pos,
+            Option.none =>
+                if io_result
+                then kernel_stub_io_return c call_val
+                else kernel_stub_unit_return c call_val,
         },
     _ =>
-        match fresh_temp c {
+        if llvm_type_eq ret_ty LLVMType.f32_
+        then kernel_stub_f32_return c call_val
+        else match fresh_temp c {
             CtxStrPair.mk ctx1 t =>
                 match emit_extern_return_cast ctx1 (LLVMValue.var_ t) ret_ty {
                     { ctx := ctx2, instrs := casts, val := v } =>
@@ -5595,6 +5638,90 @@ def kernel_stub_return (c : CodegenCtx) (call_val : LLVMValue) (ret_ty : LLVMTyp
                 },
         },
 }
+
+/// A `Unit` kernel's stub result: call the `void` kernel and return a `Unit`
+/// box (the value a Monad `Unit`-returning call site expects).
+#[partial]
+def kernel_stub_unit_return (c : CodegenCtx) (call_val : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t =>
+            CtxInstrsVal.mk ctx1
+                [LLVMInstruction.call_void call_val,
+                    LLVMInstruction.assign t (LLVMValue.alloc_constructor 0 List.empty)]
+                (LLVMValue.var_ t)
+    }
+
+/// An `IO (Buf E)` kernel's stub result: call the `void` kernel, then wrap the
+/// BOXED buffer parameter (the destination) as `IO.mk (RawIO.io buf)` -- the
+/// caller's own ownership handed back, so the affine rule sees one use.
+#[partial]
+def kernel_stub_buffer_return (c : CodegenCtx) (call_val : LLVMValue) (pos : I64) : CtxInstrsVal :=
+    let buf : LLVMValue := LLVMValue.parm_ pos in
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t_raw =>
+            let raw_alloc : LLVMInstruction :=
+                LLVMInstruction.assign t_raw
+                    (LLVMValue.alloc_constructor (constructor_tag_at ctx1 "RawIO.io" 1) [buf]) in
+            match build_set_field_instrs (LLVMValue.var_ t_raw) [buf] 0 ctx1 {
+                { ctx := ctx2, instrs := raw_sets } =>
+                    match fresh_temp ctx2 {
+                        CtxStrPair.mk ctx3 t_io =>
+                            let io_alloc : LLVMInstruction :=
+                                LLVMInstruction.assign t_io
+                                    (LLVMValue.alloc_constructor (constructor_tag_at ctx3 "IO.mk" 1)
+                                        [LLVMValue.var_ t_raw]) in
+                            match build_set_field_instrs (LLVMValue.var_ t_io) [LLVMValue.var_ t_raw] 0 ctx3 {
+                                { ctx := ctx4, instrs := io_sets } =>
+                                    CtxInstrsVal.mk ctx4
+                                        (List.cons (LLVMInstruction.call_void call_val)
+                                            (List.cons raw_alloc
+                                                (List.append raw_sets
+                                                    (List.cons io_alloc io_sets))))
+                                        (LLVMValue.var_ t_io)
+                            },
+                    },
+            },
+    }
+
+/// An `IO Unit` kernel's stub result: call the `void` kernel, then build
+/// `IO.mk (RawIO.io Unit.unit)` -- the box a call site binding the action
+/// expects. `alloc_constructor` writes only the tag and the field COUNT, so
+/// each field is a `monad_set_field` call.
+#[partial]
+def kernel_stub_io_return (c : CodegenCtx) (call_val : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t_unit =>
+            let unit_alloc : LLVMInstruction :=
+                LLVMInstruction.assign t_unit
+                    (LLVMValue.alloc_constructor (constructor_tag_at ctx1 "Unit.unit" 0) List.empty) in
+            match fresh_temp ctx1 {
+                CtxStrPair.mk ctx2 t_raw =>
+                    let raw_alloc : LLVMInstruction :=
+                        LLVMInstruction.assign t_raw
+                            (LLVMValue.alloc_constructor (constructor_tag_at ctx2 "RawIO.io" 1)
+                                [LLVMValue.int_ 0]) in
+                    match build_set_field_instrs (LLVMValue.var_ t_raw) [LLVMValue.var_ t_unit] 0 ctx2 {
+                        { ctx := ctx3, instrs := raw_sets } =>
+                            match fresh_temp ctx3 {
+                                CtxStrPair.mk ctx4 t_io =>
+                                    let io_alloc : LLVMInstruction :=
+                                        LLVMInstruction.assign t_io
+                                            (LLVMValue.alloc_constructor (constructor_tag_at ctx4 "IO.mk" 1)
+                                                [LLVMValue.int_ 0]) in
+                                    match build_set_field_instrs (LLVMValue.var_ t_io) [LLVMValue.var_ t_raw] 0 ctx4 {
+                                        { ctx := ctx5, instrs := io_sets } =>
+                                            CtxInstrsVal.mk ctx5
+                                                (List.cons (LLVMInstruction.call_void call_val)
+                                                    (List.cons unit_alloc
+                                                        (List.cons raw_alloc
+                                                            (List.append raw_sets
+                                                                (List.cons io_alloc io_sets)))))
+                                                (LLVMValue.var_ t_io)
+                                    },
+                            },
+                    },
+            },
+    }
 
 /// `KernelAbiParam.c_type` (`host.mo`'s spelling) as an LLVM type.
 #[partial]
@@ -6911,7 +7038,7 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
 /// passes no `-mtriple`.
 #[partial]
 pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) := do {
-    let r <- compile_loaded_program loaded verbose source_path triple Option.none;
+    let r <- compile_loaded_program loaded verbose source_path triple Option.none true;
     return (match r {
         Result.ok prog => Result.ok prog.module_,
         Result.err e => Result.err e,
@@ -6955,7 +7082,9 @@ def program_of (closed : Result CodegenError LLVMModule) (objects : List Path) :
 /// `#[kernel]` through MLIR into `kernel_dir` first (`kernel/build.mo`).
 /// `none` skips kernel planning entirely: every kernel is its ordinary body.
 #[partial]
-pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) (kernel_dir : Option Path) : IO (Result CodegenError CompiledProgram) := do {
+pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
+    (source_path : Option String) (triple : String) (kernel_dir : Option Path)
+    (no_kernel_cache : Bool) : IO (Result CodegenError CompiledProgram) := do {
     let total_start : I64 <- Bench.now;
 
     let all_mods := get_loaded_all loaded;
@@ -7143,7 +7272,9 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool) (source
                                         let t_llvm : I64 <- Bench.now;
                                         let kernels : List CompiledKernel <- match kernel_dir {
                                             Option.none => IO.pure List.empty,
-                                            Option.some dir => compile_kernels (plan_kernels reachable_decls) dir,
+                                            Option.some dir => compile_kernels (plan_kernels reachable_decls) dir
+                                                (default_kernel_build_options verbose
+                                                    (Bool.not no_kernel_cache) triple),
                                         };
                                         let mod_raw : LLVMModule :=
                                             compile_db_module_ownership reachable_decls ownership
