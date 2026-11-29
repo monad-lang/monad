@@ -267,7 +267,7 @@ pub def Buf.copy_into (dst : Buf E) (offset : I64) (src : Buf E) : IO (Buf E) :=
 ///
 /// `List` is affine too, but its own `List.cons` carries no constraint,
 /// so the recursion below passes `xs` once per step.
-def Buf.from_list_f32 (xs : List F32) : IO (Buf F32) := do {
+pub def Buf.from_list_f32 (xs : List F32) : IO (Buf F32) := do {
     let n := List.length (Shared.get (Shared.of xs));
     let b <- Buf.new_f32 n;
     fill_f32 (Shared.of b) 0 xs
