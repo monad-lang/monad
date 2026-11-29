@@ -95,9 +95,12 @@ or refcount traffic. The v1 handles are:
 - `Slice n A` — a linear handle over `n` contiguous elements, with the length
   in the type. `of_list` takes the length as a `Nat` value that is also the
   result's index (a list of another length is `Result.err`, never a lie in the
-  type), and `split_at` gives two handles over one backing array with disjoint
-  ranges, typed by the split point. Element access is bounds-checked and a
-  miss returns the handle, so a slice is never lost to an error.
+  type), and `split`/`split_at` give two handles over one backing array with
+  disjoint ranges, typed by the split point. A LITERAL index is proven at
+  compile time by an erased `Fits i n` proof, so `get`/`set` return the value
+  and the handle directly; a computed index uses `get_at`/`set_at`, which
+  bounds-check and return the handle on a miss, so a slice is never lost to a
+  failed operation.
 
 None of the handles has a `Copy` or `Clone` instance. Every mutating operation
 consumes the handle, and `get`/`set`/`take`/`fill` return the new one, so a
@@ -125,8 +128,11 @@ def main (_args : List String) : IO Unit :=
     }
 ```
 
-`Slice n A`, an indexed array view with an erased `Fits i n` bounds proof, is
-designed but waits on value-dependent type constructors (`Vec n A`).
+`Slice n A` is that indexed array view: the length is in the type, and an
+erased `Fits i n` proof (discharged at the call from a literal index) makes a
+static element access total. `Slice.join` and a fully value-dependent
+`Vec n A` remain designed, not implemented -- see
+`plans/type-system/view-types.md`.
 
 ## Freeing today
 
@@ -178,9 +184,10 @@ def render (model : Model) : IO String :=
   anything reachable from `Ref`/`Array`/`Shared` are region values and leak.
 - Regions are designed, not implemented. `Cell.free`, `Slot.free` and
   `Slice.free` currently poison their block rather than freeing it.
-- `Slice`'s index is a runtime-checked contract, not yet a static proof: every
-  element access carries a bounds check, and the planned `Fits i n` proof
-  (discharged at the call) is what removes it.
+- `Slice`'s index is a static proof only for a LITERAL index (`Fits i n`,
+  discharged at the call). A computed index goes through `get_at`/`set_at`,
+  which still carry a runtime bounds check; the static natives trap rather
+  than read out of bounds if a proof is ever wrong.
 - A `Shared` handle that escapes its referent is not rejected yet; lifetime
   typing is open.
 - Closure captures are counted but a capturing closure is not made linear.

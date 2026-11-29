@@ -665,9 +665,14 @@ exchange two handles' payloads, and
 each node's own handle, which is "pointer swapping" with no address in
 sight. `Slice n A` is the contiguous one: the element count is in the type,
 `Slice.of_list` takes that count as a value and checks the list against it,
-`Slice.split_at` types its halves by the split point it used, and an
-out-of-range `get`/`set` returns the handle in `Result.err` rather than
-losing the slice — a failed operation never leaks a linear value.
+`Slice.split`/`split_at` type their halves by the split point, and a LITERAL
+index makes `get`/`set` total — the checker discharges the erased
+`Fits i n` proof at the call (`lang/typecheck/fits.mo`), so the static
+access returns the value and the handle directly. A computed index uses
+`get_at`/`set_at`/`split_at`, which bounds-check and return the handle in
+`Result.err` rather than losing the slice — a failed operation never leaks a
+linear value, and a static proof never turns a runtime check into an
+out-of-bounds read (the in-bounds natives trap on a violated invariant).
 
 A type that *contains* a linear handle must itself be `#[linear]`
 (`Link` is): the P11 rule does not look through a user inductive, so the
