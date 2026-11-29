@@ -8,7 +8,8 @@
 // test can check the tag pass without a window.
 pub use lib::theme {
     Theme, Theme.bg, Theme.surface, Theme.raised, Theme.text, Theme.muted,
-    Theme.border, Theme.accent, Theme.accent_text, Theme.radius, Theme.stroke,
+    Theme.border, Theme.accent, Theme.accent_text, Theme.caret, Theme.selection,
+    Theme.radius, Theme.stroke,
     Theme.control, light, light_of, dark, dark_of,
 }
 
@@ -27,6 +28,5 @@ pub use lib::status {
 
 // The tag-driven paint pass: what replaced Phase 5's index-based `Specs`.
 pub use lib::paint {
-    DisplayList, wrap, themed, tag_button, tag_primary, tag_text_input, tag_card,
-    is_active,
+    themed, plain, tag_button, tag_primary, tag_text_input, tag_card, is_active,
 }

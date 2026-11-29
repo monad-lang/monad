@@ -170,7 +170,7 @@ pub def arc_cmds (cx : F64) (cy : F64) (rad : F64) (a0 : F64) (a1 : F64) : List 
 def arc_walk (cx : F64) (cy : F64) (rad : F64) (a0 : F64) (a1 : F64) (n : I64) (i : I64)
     (acc : List PathCmd) : List PathCmd :=
     if I64.gt i n
-    then acc
+    then List.reverse acc
     else
         let t : F64 := I64.to_f64 i / I64.to_f64 n in
         let deg : F64 := a0 + (a1 - a0) * t in

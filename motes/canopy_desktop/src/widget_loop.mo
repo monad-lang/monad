@@ -40,25 +40,25 @@
 use canopy::types {Element, Event, Modifiers, Primitive}
 use canopy_layout {Rect}
 use canopy_paint {Color}
-use canopy::event {
+use canopy::event {dispatch_metrics,
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
-    Routed.widgets, dispatch, pointer_after,
+    Routed.widgets, pointer_after,
 }
-use canopy::headless {Frame, layout_frame, Frame.elements, Frame.prims, Frame.rects_of}
+use canopy::headless {Frame, layout_frame, layout_frame_state, Frame.elements, Frame.items, Frame.prims, Frame.rects_of}
 use canopy::keys {key_escape, key_tab}
-use canopy::render {Drawn}
+use canopy {DisplayList, Drawn, scale_prims, scroll_extents}
 use canopy::widget {
     Status, Status.focused, Status.hovered, Status.pressed, WidgetId, WidgetState,
     WidgetStates, WidgetStates.count, WidgetStates.set, WidgetState.with_focus,
     WidgetStates.statuses,
 }
 use canopy_layout {Point, TextMetrics}
-use canopy_theme::paint {wrap}
 use canopy_theme {Theme, light_of, themed}
-use canopy_raster {Canvas, Canvas.new, ImageStore, ImageStore.empty}
+use canopy_raster {Canvas, Canvas.new, Canvas.width, ImageStore, ImageStore.empty}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
     Window.close, Window.create, Window.height, Window.renderer_name, Window.width,
+    start_text_input, stop_text_input,
 }
 use trunk::command {Command}
 use lib::shell {
@@ -559,9 +559,16 @@ def remaining (ms : I64) : I64 := if I64.lt ms 0i64 then 0i64 else ms
 /// The display list carries the key and style tag of every entry; the theme turns a
 /// tag plus its widget's status into chrome. Without a theme the display list passes
 /// through unchanged, which is what every headless golden asserts.
-pub def frame_prims {Msg : Type} (painted : Painted) (drawn : List Drawn) (ws : WidgetStates)
-    (t : Theme) : List Primitive :=
-    themed (wrap drawn) ws t
+/// The device-pixel ratio a frame is drawn at: canvas pixels / logical units.
+/// A shell that allocated a `logical × density` canvas scales the primitives once
+/// here; layout and input stay logical.
+def device_scale (c : Canvas) (area : Rect) : F64 :=
+    if F64.gt area.width 0.0
+    then I64.to_f64 (Canvas.width c) / area.width
+    else 1.0
+
+pub def frame_prims {Msg : Type} (items : DisplayList) (t : Theme) : List Primitive :=
+    themed items t
 
 /// Lay `view` out and paint it, with the theme.
 ///
@@ -572,9 +579,10 @@ pub def frame_prims {Msg : Type} (painted : Painted) (drawn : List Drawn) (ws : 
 /// cannot share a walk.
 def paint_frame {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
     (ws : WidgetStates) (t : Theme) (images : ImageStore) (background : Color) : IO Unit := do {
-    let f : Frame Msg := layout_frame m view area;
-    let prims : List Primitive := frame_prims (frame_of m view area) (Frame.prims f) ws t;
-    paint_images c prims images background
+    let f : Frame Msg := layout_frame_state m ws view area;
+    let prims : List Primitive := frame_prims (Frame.items f) t;
+    let scale : F64 := device_scale c area;
+    paint_images c (scale_prims prims scale) images background
 }
 
 // ═══ The loop ═══
@@ -824,25 +832,57 @@ def handle_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics
         _ => route_ev w c m background t p quit_after_ms frames started s ev,
     }
 
+/// Start SDL's text input when focus lands on a field, and stop it otherwise.
+/// Without this an IME never shows a composition window and committed text never
+/// arrives; printable keys alone are not text input.
+def sync_text_input {Msg : Type} (w : Window) (es : List (Element Msg))
+    (focused : I64) : IO Bool :=
+    match focused_element es focused 0i64 {
+        Option.none => stop_text_input w,
+        Option.some e => sync_one_text_input w e,
+    }
+
+def sync_one_text_input {Msg : Type} (w : Window) (e : Element Msg) : IO Bool :=
+    match e {
+        Element.text_input id value px ink on_input => start_text_input w,
+        _ => stop_text_input w,
+    }
+
+#[terminating]
+def focused_element {Msg : Type} (es : List (Element Msg)) (wanted : I64) (i : I64)
+    : Option (Element Msg) :=
+    match es {
+        List.empty => Option.none,
+        List.cons e rest =>
+            if I64.beq i wanted then Option.some e else focused_element rest wanted (I64.add i 1i64),
+    }
+
 /// Route one event: the router updates the widget table, produces messages, and says
 /// whether focus moved. Then fold each message through `update`.
 #[terminating]
 def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
     (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) := do {
-    let f : Frame Msg := layout_frame m (view_of p s) (area_of w);
+    let view : Element Msg := view_of p s;
+    let area : Rect := area_of w;
+    // Layout first, so scroll regions know how far their content runs. A wheel
+    // or drag then clamps against a real maximum instead of zero.
+    let ws0 : WidgetStates :=
+        WidgetStates.record_extents (Session.widgets s) (scroll_extents m view area);
+    let f : Frame Msg := layout_frame_state m ws0 view area;
     // A Cmd/Ctrl-C chord arrives as an ordinary `key_down`. `clipboard_event` reads the
     // system clipboard for a paste and answers "not a chord" for everything else; what
     // is routed is the CHORD's event, never the key as well, because the field would
     // then also see "c" as text -- exactly what `canopy::keys` claims the chord to stop.
     let chord <- chord_for ev (Frame.elements f) (Session.focused s);
     let routed_ev : Event := match chord { Option.some cev => cev, Option.none => ev };
-    let r : Routed Msg := dispatch (Frame.elements f) (Frame.rects_of f) (Session.widgets s)
+    let r : Routed Msg := dispatch_metrics m (Frame.elements f) (Frame.rects_of f) ws0
         (Session.focused s) (Session.pointer s) routed_ev;
     // A copy or a cut reports its text here; the system clipboard is the shell's, so
     // this is where the pure answer becomes an effect.
     copy_to_clipboard (Routed.clipboard r);
     let focused : I64 := moved_focus r (Session.focused s);
+    let _ <- sync_text_input w (Frame.elements f) focused;
     let next : Session S Msg := Session.with_pointer
         (Session.with_state s (Session.model s) (Routed.widgets r) focused)
         (pointer_after (Session.pointer s) routed_ev);
@@ -884,7 +924,7 @@ def field_at {Msg : Type} (es : List (Element Msg)) (i : I64) : Bool :=
 
 def is_text_field {Msg : Type} (e : Element Msg) : Bool :=
     match e {
-        Element.text_input id value on_input => true,
+        Element.text_input id value px ink on_input => true,
         _ => false,
     }
 

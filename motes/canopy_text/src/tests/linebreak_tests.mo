@@ -190,3 +190,14 @@ def test_a_lines_width_matches_shaping_the_same_text : Bool :=
             let s : Shaped := shape font (Line.text l) 16.0 in
             F64.beq (Line.width l) (Shaped.width s),
     }
+
+#[test]
+def test_a_wrapped_line_keeps_its_words_in_order : Bool :=
+    // `place` builds the current line by consing, so `close_line` must reverse it.
+    // A missing reverse gives a line whose words are backwards -- visible only when
+    // the line is actually drawn.
+    let ls : List Line := wrap font "hello world" 16.0 1000.0 in
+    match ls {
+        List.cons l _ => String.beq (Line.text l) "hello world",
+        List.empty => false,
+    }

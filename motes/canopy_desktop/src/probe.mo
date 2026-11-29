@@ -27,8 +27,9 @@
 ///     also stronger: it fails if the font failed to parse, if coverage came out
 ///     empty, if the upload copied nothing, or if the text landed elsewhere.
 use canopy::headless {Frame, layout_frame}
-use canopy::render {Drawn, Drawn.prim}
+use canopy {Drawn, Drawn.prim}
 use canopy::types {Element, FontId, Primitive}
+use canopy {scale_prims}
 use canopy_layout {Rect, TextMetrics}
 use canopy_paint {Color}
 use canopy_raster {Canvas, Canvas.new, Canvas.width, State, damage_rects, draw_with}
@@ -281,7 +282,11 @@ def sample_in {Msg : Type} (w : Window) (setup : Setup) (o : Once Msg) : IO Prob
     let canvas <- Canvas.new pw ph;
     let area : Rect := window_area w;
     let prims : List Primitive := display_of m (once_view o) area;
-    paint_font canvas prims bg (FontId.of_id 0i64) (the_font unit);
+    let scale : F64 :=
+        if F64.gt area.width 0.0
+        then I64.to_f64 (Canvas.width canvas) / area.width
+        else 1.0;
+    paint_font canvas (scale_prims prims scale) bg (FontId.of_id 0i64) (the_font unit);
     let shown <- show w canvas;
     samples w shown (once_probes o)
 }

@@ -31,6 +31,7 @@ use canopy_desktop {
 }
 use canopy_raster {Image, ImageStore, ImageStore.add, ImageStore.empty, decode_ppm}
 use std::io {IO.println}
+use canopy_text {metrics}
 use trunk::command {Command}
 
 /// The program's model: one fact per widget, so a test can name them.
@@ -102,13 +103,13 @@ def view (m : Model) : Element Msg :=
     page 12.0 16.0 [
         heading "Canopy widgets" (Theme.text t),
         card "form" (stack 10.0 [
-            field "Name" 80.0 (text_input "name" m.name 15.0 Msg.typed) t,
-            slider_labelled "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
+            field "Name" 80.0 (text_input t "name" m.name 15.0 Msg.typed) t,
+            slider_labelled t "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
             row_of_controls m t,
             divider "sep" (Theme.border t),
             picture_row t,
-            button "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
-                (Theme.accent_text t) (Length.fixed 140.0) Msg.clicked,
+            button t "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
+                (Length.fixed 140.0) Msg.clicked,
         ]),
     ]
 
@@ -119,10 +120,10 @@ def field (l : String) (w : F64) (control : Element Msg) (t : Theme) : Element M
 /// The toggler, the checkboxes and the radios, side by side.
 def row_of_controls (m : Model) (t : Theme) : Element Msg :=
     spaced 12.0 [
-        toggler "on" m.enabled Msg.toggled,
-        checkbox "check" "Checkbox" m.enabled Msg.toggled,
-        radio "a" "A" (I64.beq m.chosen 0i64) (Msg.chose 0i64),
-        radio "b" "B" (I64.beq m.chosen 1i64) (Msg.chose 1i64),
+        toggler t "on" m.enabled Msg.toggled,
+        checkbox t "check" "Checkbox" m.enabled Msg.toggled,
+        radio t "a" "A" (I64.beq m.chosen 0i64) (Msg.chose 0i64),
+        radio t "b" "B" (I64.beq m.chosen 1i64) (Msg.chose 1i64),
     ]
 
 /// A picture row: the decoded swatch beside a caption.
@@ -187,7 +188,7 @@ def swatch_bytes : List U8 :=
 /// greps: a run that opened the window, presented frames and closed cleanly says
 /// `ok` with the count.
 pub def main : IO I64 := do {
-    let m : TextMetrics := TextMetrics.monospace 9.0 18.0;
+    let m : TextMetrics := metrics unit;
     let background : Color := Color.rgb 250i64 250i64 252i64;
     let images <- swatch_store;
     let r <- run_widgets "canopy widgets" 720i64 560i64 m background (program images) 2500i64;

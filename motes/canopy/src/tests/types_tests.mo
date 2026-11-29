@@ -5,7 +5,9 @@ use canopy_paint {Color, PathCmd}
 use lib::types {
     Element, Event, Modifiers, MouseButton, Primitive, Subscription,
 }
-use canopy_layout {Align, Edges, Length, Point, Size}
+use canopy_layout {Align, Edges, Length, Point, Rect, Size}
+use lib::display {scale_prims}
+use lib::types {FontId}
 
 // ═══ Helpers ═══
 
@@ -75,7 +77,8 @@ def test_map_rewrites_a_checkbox_handler : Bool :=
     // The handler is a FUNCTION, so mapping has to compose rather than
     // substitute: `on_toggle true` under the mapped handler is `up` of the
     // original.
-    let e : Element Small := Element.checkbox "on" false (fn (_b : Bool) => Small.two) in
+    let box : Element Small := Element.text "on" 14.0 (Color.black) in
+    let e : Element Small := Element.checkbox box false (fn (_b : Bool) => Small.two) in
     match Element.map up e {
         Element.checkbox _ _ on_toggle => is_big_two (on_toggle true),
         _ => false,
@@ -83,9 +86,9 @@ def test_map_rewrites_a_checkbox_handler : Bool :=
 
 #[test]
 def test_map_rewrites_a_text_input_handler : Bool :=
-    let e : Element Small := Element.text_input "field" "hi" (fn (_s : String) => Small.one) in
+    let e : Element Small := Element.text_input "field" "hi" 14.0 (Color.black) (fn (_s : String) => Small.one) in
     match Element.map up e {
-        Element.text_input id value on_input =>
+        Element.text_input id value px ink on_input =>
             String.beq id "field" && String.beq value "hi" && is_big_one (on_input "x"),
         _ => false,
     }
@@ -222,3 +225,36 @@ def no_point (q : Option Point) : Bool :=
 def test_modifiers_primary_is_the_logo_bit : Bool :=
     let cmd : Modifiers := { shift := false, ctrl := false, alt := false, logo := true } in
     Modifiers.primary cmd && Bool.not (Modifiers.primary Modifiers.none)
+
+// ═══ Device-pixel scaling ═══
+
+#[test]
+def test_scaling_a_frame_multiplies_geometry_text_and_radius : Bool :=
+    // HiDPI: layout stays logical and the shell scales the primitive list once.
+    // A 2x scale must double a rect's origin and extent, a stroke's width and a
+    // text run's pixel size -- otherwise a Retina frame is a quarter-sized UI.
+    let r : Rect := { x := 1.0, y := 2.0, width := 3.0, height := 4.0 } in
+    let fill : Primitive := Primitive.fill_rect r 2.0 black in
+    let text : Primitive := Primitive.text_run origin (FontId.of_id 0i64) 10.0 "x" black in
+    let ps : List Primitive := scale_prims (List.cons fill (List.cons text List.empty)) 2.0 in
+    match ps {
+        List.cons a rest =>
+            match a {
+                Primitive.fill_rect r2 rad c =>
+                    match rest {
+                        List.cons b _ =>
+                            (match b {
+                                Primitive.text_run o f px s c2 =>
+                                    F64.beq o.x 0.0 && F64.beq o.y 0.0
+                                        && F64.beq px 20.0 && String.beq s "x",
+                                _ => false,
+                            })
+                                && F64.beq r2.x 2.0 && F64.beq r2.y 4.0
+                                && F64.beq r2.width 6.0 && F64.beq r2.height 8.0
+                                && F64.beq rad 4.0,
+                        _ => false,
+                    },
+                _ => false,
+            },
+        List.empty => false,
+    }

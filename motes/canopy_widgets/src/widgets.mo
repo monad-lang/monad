@@ -19,12 +19,14 @@
 /// that cannot (a slider's knob POSITION, which is a value rather than a colour) is
 /// drawn by `canvas` in a neutral colour the theme's palette matches. That keeps one
 /// place -- the theme -- responsible for what the app looks like.
-use canopy::types {Element, Primitive}
-use canopy_layout {Align, Edges, Length, Rect, Size}
-use canopy_paint {Color}
+use canopy::types {Element, Primitive, SliderColors}
+use canopy_layout {Align, Edges, Length, Point, Rect, Size, TextMetrics}
+use canopy_paint {Color, PathCmd}
 use canopy::types {Modifiers}
 use canopy_layout {Axis}
-use canopy_theme {Theme}
+use canopy_theme {
+    Interaction, Theme, Theme.knob, Theme.slider_fill, Theme.slider_knob, Theme.slider_track,
+}
 use canopy::keys {handle_key}
 use canopy::input {Field, Field.value}
 
@@ -49,27 +51,27 @@ pub def muted (s : String) (px : F64) (c : Color) : Element Msg :=
 /// `width`/`height` are `Length`s so a caller can ask for `fill` (a full-width bar)
 /// or `fixed` (a toolbar button) without this module inventing a second sizing
 /// vocabulary. The inner padding is what keeps a label off its own rim.
-pub def button (id : String) (l : String) (px : F64) (ink : Color) (size : Length)
+pub def button (t : Theme) (id : String) (l : String) (px : F64) (size : Length)
     (on_press : Msg) : Element Msg :=
     let body : Element Msg := Element.styled tag_button
         (Element.container (Edges.all 8.0) size (Length.shrink)
-            (Element.text l px ink)) in
+            (Element.text l px (Theme.text t))) in
     Element.keyed (key_for id tag_button) (Element.button body (Option.some on_press))
 
 /// A primary (call-to-action) button: the accent-filled variant.
-pub def primary (id : String) (l : String) (px : F64) (ink : Color) (size : Length)
+pub def primary (t : Theme) (id : String) (l : String) (px : F64) (size : Length)
     (on_press : Msg) : Element Msg :=
     let body : Element Msg := Element.styled tag_primary
         (Element.container (Edges.all 8.0) size (Length.shrink)
-            (Element.text l px ink)) in
+            (Element.text l px (Theme.accent_text t))) in
     Element.keyed (key_for id tag_primary) (Element.button body (Option.some on_press))
 
 /// A button with no action: what a disabled or purely decorative control is.
-pub def inert (id : String) (l : String) (px : F64) (ink : Color) (size : Length)
+pub def inert (t : Theme) (id : String) (l : String) (px : F64) (size : Length)
     : Element Msg :=
     let body : Element Msg := Element.styled tag_button
         (Element.container (Edges.all 8.0) size (Length.shrink)
-            (Element.text l px ink)) in
+            (Element.text l px (Theme.muted t))) in
     Element.keyed (key_for id tag_button) (Element.button body Option.none)
 
 // ═══ The tag vocabulary ═══
@@ -94,41 +96,109 @@ pub def tag_tooltip : String := "tooltip"
 
 /// A checkbox with a label to its right.
 ///
-/// `Element.checkbox` carries its own `checked` and its own `on_toggle`, so the
-/// composition is a row of the checkbox and the label; the tag goes on a wrapper so
-/// the theme's box lands on the whole row rather than on the label alone.
-pub def checkbox (id : String) (l : String) (checked : Bool) (on_toggle : Bool -> Msg)
-    : Element Msg :=
-    let box : Element Msg := Element.checkbox l checked on_toggle in
+/// The core `Element.checkbox` is the interactive/focusable node and carries the
+/// checked state; this builder gives it a themed mark and ONE label. The mark is a
+/// `canvas` because its box, tick and colours are all values the theme owns.
+pub def checkbox (t : Theme) (id : String) (l : String) (checked : Bool)
+    (on_toggle : Bool -> Msg) : Element Msg :=
+    let mark : Element Msg :=
+        Element.canvas (Length.fixed 18.0) (Length.fixed 18.0)
+            (fn (s : Size) => checkbox_mark t checked s) in
     let labelled : Element Msg := Element.row 8.0 Align.align_center [
-        box,
-        Element.text l 14.0 (Color.rgb 40i64 42i64 52i64),
+        mark,
+        Element.text l 14.0 (Theme.text t),
     ] in
-    Element.keyed (key_for id tag_checkbox) (Element.styled tag_checkbox labelled)
+    Element.keyed (key_for id tag_checkbox)
+        (Element.checkbox (Element.styled tag_checkbox labelled) checked on_toggle)
 
-/// A toggler (a switch): the same semantics as a checkbox, a different shape.
-///
-/// Drawn as a checkbox with the track-and-knob look coming from the theme tag `"toggler"`.
-/// Its `checked` state lives in the element, so the theme can draw the knob on the
-/// right without a value threaded through the display list: the tag decides the
-/// shape, the checkbox's own primitive decides nothing about position.
-pub def toggler (id : String) (on : Bool) (on_toggle : Bool -> Msg) : Element Msg :=
-    let sw : Element Msg := Element.checkbox "" on on_toggle in
-    Element.keyed (key_for id tag_toggler) (Element.styled tag_toggler sw)
+/// A toggler (a switch): the same semantics as a checkbox, a track-and-knob shape.
+pub def toggler (t : Theme) (id : String) (on : Bool) (on_toggle : Bool -> Msg) : Element Msg :=
+    let track : Element Msg :=
+        Element.canvas (Length.fixed 36.0) (Length.fixed 20.0)
+            (fn (s : Size) => toggler_mark t on s) in
+    Element.keyed (key_for id tag_toggler)
+        (Element.checkbox (Element.styled tag_toggler track) on on_toggle)
 
 /// A radio button: one of a set, where exactly one is chosen.
 ///
-/// Modelled as a CHECKBOX whose `on_toggle` reports `true` for this option, because
-/// `Element` has no radio constructor and a radio is "a checkbox that unchecks its
-/// siblings" -- which is the app's policy, expressed in its `update`, not the
-/// widget's. The tag `"radio"` is what makes it look round.
-pub def radio (id : String) (l : String) (selected : Bool) (on_select : Msg) : Element Msg :=
-    let box : Element Msg := Element.checkbox l selected (fn (_b : Bool) => on_select) in
+/// Modelled as a checkbox whose `on_toggle` reports `true` for this option; a radio
+/// is "a checkbox that unchecks its siblings", which is the app's policy in `update`.
+pub def radio (t : Theme) (id : String) (l : String) (selected : Bool) (on_select : Msg)
+    : Element Msg :=
+    let mark : Element Msg :=
+        Element.canvas (Length.fixed 18.0) (Length.fixed 18.0)
+            (fn (s : Size) => radio_mark t selected s) in
     let labelled : Element Msg := Element.row 8.0 Align.align_center [
-        box,
-        Element.text l 14.0 (Color.rgb 40i64 42i64 52i64),
+        mark,
+        Element.text l 14.0 (Theme.text t),
     ] in
-    Element.keyed (key_for id tag_radio) (Element.styled tag_radio labelled)
+    Element.keyed (key_for id tag_radio)
+        (Element.checkbox (Element.styled tag_radio labelled) selected
+            (fn (_b : Bool) => on_select))
+
+// ═══ Control marks ═══
+//
+// These draw VALUES (checked, selected, on/off) and take their colours from the
+// theme. Theme chrome cannot know a checkbox's checked state, so a control mark is
+// the widget's job; a box whose shade only depends on hover/focus stays the theme's.
+
+def local_rect (w : F64) (h : F64) : Rect :=
+    let r : Rect := { x := 0.0, y := 0.0, width := w, height := h } in r
+
+def pt (x : F64) (y : F64) : Point :=
+    let p : Point := { x := x, y := y } in p
+
+def checkbox_mark (t : Theme) (checked : Bool) (s : Size) : List Primitive :=
+    let r : Rect := local_rect s.width s.height in
+    let radius : F64 := 4.0 in
+    let fill : Color := if checked then Theme.accent t else Theme.surface t in
+    let rim : Color := if checked then Theme.accent t else Theme.border t in
+    let body : Primitive := Primitive.fill_rect r radius fill in
+    let edge : Primitive := Primitive.stroke_rect r radius 1.0 rim in
+    if checked
+    then
+        List.cons body
+            (List.cons edge
+                (List.cons (Primitive.fill_path (tick_cmds r) (Theme.accent_text t)) List.empty))
+    else List.cons body (List.cons edge List.empty)
+
+/// A check mark, as a closed polygon inside `r`.
+def tick_cmds (r : Rect) : List PathCmd :=
+    let x : F64 := r.x in
+    let y : F64 := r.y in
+    let w : F64 := r.width in
+    let h : F64 := r.height in
+    List.cons (PathCmd.move_to (pt (x + 0.22 * w) (y + 0.52 * h)))
+        (List.cons (PathCmd.line_to (pt (x + 0.42 * w) (y + 0.72 * h)))
+            (List.cons (PathCmd.line_to (pt (x + 0.78 * w) (y + 0.30 * h)))
+                (List.cons (PathCmd.line_to (pt (x + 0.68 * w) (y + 0.20 * h)))
+                    (List.cons (PathCmd.line_to (pt (x + 0.42 * w) (y + 0.52 * h)))
+                        (List.cons (PathCmd.line_to (pt (x + 0.32 * w) (y + 0.42 * h)))
+                            (List.cons PathCmd.close List.empty))))))
+
+def radio_mark (t : Theme) (selected : Bool) (s : Size) : List Primitive :=
+    let r : Rect := local_rect s.width s.height in
+    let radius : F64 := s.width / 2.0 in
+    let rim : Color := if selected then Theme.accent t else Theme.border t in
+    let ring : Primitive := Primitive.stroke_rect r radius 1.5 rim in
+    if selected
+    then
+        let dot : Rect :=
+            { x := r.x + 5.0, y := r.y + 5.0, width := r.width - 10.0,
+                height := r.height - 10.0 } in
+        List.cons (Primitive.stroke_rect r radius 1.5 rim)
+            (List.cons (Primitive.fill_rect dot (dot.width / 2.0) (Theme.accent t)) List.empty)
+    else List.cons ring List.empty
+
+def toggler_mark (t : Theme) (on : Bool) (s : Size) : List Primitive :=
+    let r : Rect := local_rect s.width s.height in
+    let radius : F64 := s.height / 2.0 in
+    let track : Color := if on then Theme.accent t else Theme.border t in
+    let knob : F64 := s.height - 4.0 in
+    let kx : F64 := if on then r.x + r.width - knob - 2.0 else r.x + 2.0 in
+    let k : Rect := { x := kx, y := r.y + 2.0, width := knob, height := knob } in
+    List.cons (Primitive.fill_rect r radius track)
+        (List.cons (Primitive.fill_rect k (knob / 2.0) (Theme.knob t)) List.empty)
 
 // ═══ Text ═══
 
@@ -139,33 +209,36 @@ pub def radio (id : String) (l : String) (selected : Bool) (on_select : Msg) : E
 /// caret lives in the widget table under this key. The `id` IS the key (no tag
 /// suffix) because `Element.text_input`'s own id is what the router files it under --
 /// a second, different key would split the state.
-pub def text_input (id : String) (value : String) (px : F64) (on_input : String -> Msg)
-    : Element Msg :=
-    Element.styled tag_text_input
-        (Element.container (Edges.all 6.0) (Length.fixed 200.0) (Length.shrink)
-            (Element.text_input id value on_input))
-
-/// A text field sized by the caller.
-pub def text_input_sized (id : String) (value : String) (px : F64) (size : Length)
+pub def text_input (t : Theme) (id : String) (value : String) (px : F64)
     (on_input : String -> Msg) : Element Msg :=
     Element.styled tag_text_input
+        (Element.container (Edges.all 6.0) (Length.fixed 200.0) (Length.shrink)
+            (Element.text_input id value px (Theme.text t) on_input))
+
+/// A text field sized by the caller.
+pub def text_input_sized (t : Theme) (id : String) (value : String) (px : F64)
+    (size : Length) (on_input : String -> Msg) : Element Msg :=
+    Element.styled tag_text_input
         (Element.container (Edges.all 6.0) size (Length.shrink)
-            (Element.text_input id value on_input))
+            (Element.text_input id value px (Theme.text t) on_input))
 
 // ═══ Slider ═══
 
 /// A slider from `lo` to `hi`, tagged so a theme can colour its track.
-pub def slider (id : String) (value : F64) (lo : F64) (hi : F64) (on_change : F64 -> Msg)
-    : Element Msg :=
-    let track : Element Msg := Element.slider id value lo hi on_change in
+pub def slider (t : Theme) (id : String) (value : F64) (lo : F64) (hi : F64)
+    (on_change : F64 -> Msg) : Element Msg :=
+    let colors : SliderColors :=
+        SliderColors.of (Theme.slider_track t) (Theme.slider_fill t)
+            (Theme.slider_knob t Interaction.idle) in
+    let track : Element Msg := Element.slider id value lo hi colors on_change in
     Element.keyed id (Element.styled tag_slider track)
 
 /// A slider with a label above it, which is how one appears in a form.
-pub def slider_labelled (id : String) (l : String) (value : F64) (lo : F64) (hi : F64)
-    (on_change : F64 -> Msg) : Element Msg :=
+pub def slider_labelled (t : Theme) (id : String) (l : String) (value : F64) (lo : F64)
+    (hi : F64) (on_change : F64 -> Msg) : Element Msg :=
     Element.column 4.0 Align.align_start [
-        Element.text l 13.0 (Color.rgb 60i64 64i64 76i64),
-        slider id value lo hi on_change,
+        Element.text l 13.0 (Theme.text t),
+        slider t id value lo hi on_change,
     ]
 
 // ═══ Layout ═══
@@ -189,6 +262,26 @@ pub def divider (id : String) (c : Color) : Element Msg :=
         List.cons p List.empty in
     Element.keyed (key_for id tag_divider)
         (Element.styled tag_divider (Element.canvas (Length.fill) (Length.fixed 1.0) draw))
+
+/// A wrapped paragraph at a fixed width.
+///
+/// The measurer supplies the break points (`TextMetrics.wrap_lines`), so a real
+/// font breaks where its advances say and the monospace test measurer breaks
+/// nowhere. Each line is a `text` element in a zero-gap column, which makes the
+/// block's height a multiple of the line height automatically.
+pub def paragraph (t : Theme) (m : TextMetrics) (width : F64) (s : String) (px : F64)
+    : Element Msg :=
+    let lines : List String := TextMetrics.wrap_lines m s px width in
+    Element.container Edges.zero (Length.fixed width) (Length.shrink)
+        (Element.column 0.0 Align.align_start (line_elements (Theme.text t) px lines))
+
+#[terminating]
+def line_elements (ink : Color) (px : F64) (lines : List String) : List (Element Msg) :=
+    match lines {
+        List.empty => List.empty,
+        List.cons l rest =>
+            List.cons (Element.text l px ink) (line_elements ink px rest),
+    }
 
 /// `xs` with a gap between each pair.
 pub def spaced {Msg : Type} (gap : F64) (xs : List (Element Msg)) : Element Msg :=

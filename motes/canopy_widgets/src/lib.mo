@@ -16,7 +16,7 @@
 /// palette matches.
 pub use lib::widgets {
     key_for,
-    label, muted, heading,
+    label, muted, heading, paragraph,
     button, primary, inert,
     checkbox, toggler, radio,
     text_input, text_input_sized,

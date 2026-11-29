@@ -12,8 +12,9 @@ use lib::input {
     Field, Field.caret, Field.has_selection, Field.of_state, Field.of_value,
     Field.selection, Field.value, advance, backspace, char_count, delete_forward,
     delete_selection, extend, insert, move, next_boundary, prev_boundary, select_all,
-    snap_back, to_end, to_start, utf8_width,
+    snap_back, to_end, to_start, utf8_width, caret_at_x, text_offset,
 }
+use canopy_layout {TextMetrics}
 use lib::keys {
     consumes, handle_key, is_one_char, key_backspace, key_delete, key_end, key_home,
     key_left, key_right,
@@ -263,3 +264,24 @@ def test_a_field_can_be_edited_through_a_whole_sentence : Bool :=
     let e : Field := to_end d in
     let f : Field := backspace e in
     String.beq (Field.value f) ">h" && I64.beq (Field.caret f) 2i64
+
+// ═══ Pointer to caret ═══
+
+def mono : TextMetrics := TextMetrics.monospace 8.0 16.0
+
+#[test]
+def test_a_click_maps_to_the_nearest_character_boundary : Bool :=
+    // Each monospace character is exactly 8 px at 16 px, so boundaries are at
+    // 0, 8, 16, 24. A click at 12 is the midpoint of the first and second; the
+    // rule picks the earlier one on a tie.
+    I64.beq (caret_at_x "abc" mono 16.0 0.0) 0i64
+        && I64.beq (caret_at_x "abc" mono 16.0 12.0) 1i64
+        && I64.beq (caret_at_x "abc" mono 16.0 13.0) 2i64
+        && I64.beq (caret_at_x "abc" mono 16.0 100.0) 3i64
+
+#[test]
+def test_a_long_value_scrolls_so_its_caret_is_visible : Bool :=
+    // Six characters at 8 px are 48 wide; a 16 px field must shift 32 px so the
+    // caret at the end lands 16 px from the left with 4 px of air.
+    F64.beq (text_offset "abcdef" mono 16.0 16.0 6i64) 32.0
+        && F64.beq (text_offset "ab" mono 16.0 16.0 2i64) 0.0

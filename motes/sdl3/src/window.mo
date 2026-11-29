@@ -44,7 +44,8 @@ use lib::ffi {
     SDL_GetRendererName, SDL_GetTextureSize, SDL_GetTicks, SDL_GetVersion, SDL_GetWindowFlags,
     SDL_GetWindowPixelDensity, SDL_Init, SDL_PollEvent, SDL_Quit, SDL_RenderClear,
     SDL_RenderPresent, SDL_RenderReadPixels, SDL_RenderTexture, SDL_ReadSurfacePixel,
-    SDL_SetClipboardText, SDL_SetRenderDrawColor, SDL_SetWindowTitle,
+    SDL_SetClipboardText, SDL_SetRenderDrawColor, SDL_SetWindowTitle, SDL_StartTextInput,
+    SDL_StopTextInput,
     SDL_UpdateTexture, SDL_WaitEventTimeout, video_flag, window_resizable,
 }
 use std::buf {Buf}
@@ -299,8 +300,42 @@ def decode_from (got : Bool) (buf : ByteBuf) : IO (Option SdlEvent) :=
 
 def decode_buf (buf : ByteBuf) : IO (Option SdlEvent) := do {
     let bs <- ByteBuf.to_list (Shared.get (Shared.of buf)) 128i64;
-    IO.pure (decode bs)
+    match decode bs {
+        Option.some ev => IO.pure (Option.some ev),
+        Option.none =>
+            // `decode` cannot follow the `const char *text` field, so the TEXT
+            // event is completed here, where the pointer can be copied.
+            if is_text_input_tag bs then decode_text_io bs else IO.pure Option.none,
+    }
 }
+
+/// SDL_EVENT_TEXT_INPUT's tag, 0x303, little-endian in the first two bytes.
+def is_text_input_tag (bs : List U8) : Bool :=
+    I64.beq (list_byte bs 0i64) 3i64 && I64.beq (list_byte bs 1i64) 3i64
+
+def list_byte (bs : List U8) (i : I64) : I64 :=
+    match List.get i bs {
+        Option.some b => U8.to_i64 b,
+        Option.none => 0i64,
+    }
+
+/// Copy the eight pointer bytes at offset 24 into a `ByteBuf`, take the pointer,
+/// and read SDL's NUL-terminated string out of it.
+def decode_text_io (bs : List U8) : IO (Option SdlEvent) := do {
+    let ptr_bytes : List U8 := bytes_from bs 24i64 8i64;
+    let pb <- ByteBuf.of_list ptr_bytes;
+    let text <- CString.read (ByteBuf.take_ptr pb);
+    let _ <- ByteBuf.free pb;
+    IO.pure (Option.some (SdlEvent.text_input text))
+}
+
+#[terminating]
+def bytes_from (bs : List U8) (start : I64) (n : I64) : List U8 :=
+    if I64.lt n 1i64
+    then List.empty
+    else
+        List.cons (match List.get start bs { Option.some b => b, Option.none => 0u8 })
+            (bytes_from bs (I64.add start 1i64) (I64.sub n 1i64))
 
 /// Drop everything SDL has queued, without decoding it.
 pub def flush_events (u : Unit) : IO Unit :=
@@ -325,6 +360,16 @@ pub def set_clipboard (text : String) : IO Bool :=
 /// The system clipboard's text, copied out of SDL's own string.
 pub def get_clipboard (u : Unit) : IO String :=
     CString.read SDL_GetClipboardText
+
+// ─── text input / IME ────────────────────────────────────────────────
+
+/// Tell SDL a text field has focus, so it starts delivering committed text
+/// (and, on platforms with an IME, shows the composition UI). SDL 3 takes the
+/// window whose input state is changing, and answers whether it succeeded.
+pub def start_text_input (w : Window) : IO Bool := IO.mk (SDL_StartTextInput w.handle)
+
+/// Tell SDL no text field has focus in `w`.
+pub def stop_text_input (w : Window) : IO Bool := IO.mk (SDL_StopTextInput w.handle)
 
 // ─── the button numbering ────────────────────────────────────────────
 

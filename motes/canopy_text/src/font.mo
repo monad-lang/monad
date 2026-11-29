@@ -10,7 +10,7 @@
 /// plus a few hundred bytes of offsets, not a decoded mesh for every glyph. The
 /// cache, when one is needed, belongs to the renderer (`canopy_raster`), which
 /// knows the pixel size a decoded outline was valid for.
-use canopy_layout {Size, TextMetrics}
+use canopy_layout {Size}
 use lib::bytes {Bytes}
 use lib::cmap {Cmap}
 use lib::glyf {Outline, Glyf.glyph_outline}
@@ -81,20 +81,29 @@ pub def Font.ascent (f : Font) (px : F64) : F64 :=
 pub def Font.descent (f : Font) (px : F64) : F64 :=
     Metrics.scale f.metrics (I64.sub 0i64 (Metrics.descender f.metrics)) px
 
-/// `s`'s width at `px`, one line, no kerning.
+/// `s`'s width at `px`, one line, WITH the `kern` pair adjustments the renderer's
+/// shaper applies.
 ///
-/// This is the function `canopy`'s layout pass calls, and it is why it lives here
-/// rather than in `lib::shape`: a `size_of`-shaped question should not build a
-/// positioned-glyph list to answer. `shape_width` is the same number through the
-/// shaping path, for a caller that already has the run.
+/// This is the function `canopy`'s layout pass calls. It must answer the same
+/// width `shape` positions glyphs at, or a kerned run's layout box and its ink
+/// disagree -- the first glyph starts at the measured origin but every later one
+/// is shifted by a pair the measure pass did not count.
 pub def Font.measure (f : Font) (s : String) (px : F64) : Size :=
-    let w : F64 := measure_run f f.bytes s 0i64 px in
+    let w : F64 := measure_run f f.bytes s 0i64 px (-1i64) in
     { width := w, height := Font.line_height f px }
 
-/// Walk `s`'s code points, summing advances. The byte walk is by UTF-8 length, so
-/// a multi-byte character is one glyph rather than its bytes' worth of `.notdef`.
+/// The advance of `s` up to byte `i`, at `px`, with the same kerning as
+/// `Font.measure`. `i` must be on a UTF-8 boundary.
+pub def Font.prefix_width (f : Font) (s : String) (px : F64) (i : I64) : F64 :=
+    let prefix : String := String.slice s 0i64 i in
+    let z : Size := Font.measure f prefix px in
+    z.width
+
+/// Walk `s`'s code points, summing advances and applying the pair adjustment
+/// between `prev` and the current glyph. `prev` is `-1` at the start.
 #[terminating]
-def measure_run (f : Font) (b : Bytes) (s : String) (i : I64) (px : F64) : F64 :=
+def measure_run (f : Font) (b : Bytes) (s : String) (i : I64) (px : F64) (prev : I64)
+    : F64 :=
     if I64.lt (I64.sub (String.length s) 1i64) i
     then 0.0
     else
@@ -102,8 +111,10 @@ def measure_run (f : Font) (b : Bytes) (s : String) (i : I64) (px : F64) : F64 :
         match step {
             Pair.pair cp len =>
                 let gid : I64 := Font.glyph f cp in
+                let adjust : I64 := if I64.lt prev 0i64 then 0i64 else Font.kern_units f prev gid in
                 let adv : F64 := Metrics.scale f.metrics (Font.advance_units f gid) px in
-                adv + measure_run f b s (I64.add i len) px,
+                let kern : F64 := Metrics.scale f.metrics adjust px in
+                kern + adv + measure_run f b s (I64.add i len) px gid,
         }
 
 /// The code point starting at byte `i`, and its UTF-8 length. A byte that is not
@@ -146,17 +157,7 @@ pub def Font.bytes (f : Font) : Bytes := f.bytes
 /// design grid to decide a cache key.
 pub def Font.metrics_table (f : Font) : Metrics := f.metrics
 
-/// `f` as a `canopy_layout` measurer: the bridge a layout pass holds.
-///
-/// This is the ONE place `canopy_text` and `canopy` meet without depending on each
-/// other. `canopy`'s `TextMetrics` is a pair of functions precisely so a shell can
-/// hand it this, and `canopy_text` supplies it without importing an element model
-/// -- which is why the seam is a value here rather than a class instance in either
-/// mote.
-///
-/// Both functions are closures over `f` and its byte source, so a `TextMetrics`
-/// built once measures at any pixel size and needs no re-parse per call.
-pub def Font.text_metrics (f : Font) : TextMetrics :=
-    let size : String -> F64 -> Size := fn (s : String) (px : F64) => Font.measure f s px in
-    let lh : F64 -> F64 := fn (px : F64) => Font.line_height f px in
-    { size_of := size, line_height_of := lh }
+// `Font.text_metrics` lives in `linebreak.mo`, not here: it must answer wrapping
+// questions with `linebreak.wrap`, and `linebreak` already imports `font`. Declaring
+// it here would be a module cycle. The def is still spelled `Font.text_metrics` and
+// is re-exported from `canopy_text/lib.mo`, so callers do not notice.

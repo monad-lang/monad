@@ -238,8 +238,8 @@ pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) :
         Element.text s px c => leaf Role.label s "" area,
         Element.button label on_press => focusable Role.button (text_of label) "" area index focused,
         Element.checkbox label checked on_toggle =>
-            checked_node label checked area index focused,
-        Element.text_input id value on_input =>
+            checked_node (text_of label) checked area index focused,
+        Element.text_input id value px ink on_input =>
             value_node Role.text_field id value area index focused,
         Element.row spacing align children => group_node (node_list children area focused index) area,
         Element.column spacing align children => group_node (node_list children area focused index) area,
@@ -250,7 +250,7 @@ pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) :
             value_node Role.scroll_view id "" area index focused,
         Element.canvas w h draw => leaf Role.canvas "" "" area,
         Element.keyed key child => node_for child area focused index,
-        Element.slider id value lo hi on_change =>
+        Element.slider id value lo hi colors on_change =>
             value_node Role.slider id (I64.to_string (F64.to_i64 value)) area index focused,
         Element.image w h handle => leaf Role.image "" "" area,
         Element.styled kind child => node_nested child area focused index,

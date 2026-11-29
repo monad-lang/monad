@@ -69,7 +69,7 @@ pub def interactive (e : Element Msg) : Bool :=
     match e {
         Element.button label on_press => true,
         Element.checkbox label checked on_toggle => true,
-        Element.text_input id value on_input => true,
+        Element.text_input id value px ink on_input => true,
         _ => false,
     }
 
@@ -161,8 +161,8 @@ pub def click_at_list (es : List (Element Msg)) (rs : List Rect) (p : Point) : O
 pub def press_message (e : Element Msg) : Option Msg :=
     match e {
         Element.button _ on_press => on_press,
-        Element.checkbox _ checked on_toggle => Option.some (on_toggle (Bool.not checked)),
-        Element.text_input id value on_input => Option.none,
+        Element.checkbox _label checked on_toggle => Option.some (on_toggle (Bool.not checked)),
+        Element.text_input id value px ink on_input => Option.none,
         _ => Option.none,
     }
 

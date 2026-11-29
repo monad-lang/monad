@@ -10,8 +10,9 @@ use canopy_layout {Align, Edges, Length}
 use canopy_paint {Color}
 use canopy_layout {Rect, TextMetrics}
 use canopy::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
-use canopy::render {Drawn}
-use canopy::render {display_list, Drawn.style, Drawn.key}
+use canopy {Drawn}
+use canopy {display_list, Drawn.style, Drawn.key}
+use canopy_theme {Theme, light_of}
 use lib::widgets {
     button, card, checkbox, field_row, key_for, label, radio, scroll, slider,
     slider_labelled, spacer, stack, tag_button, tag_card, tag_checkbox, tag_radio,
@@ -24,6 +25,8 @@ def metrics : TextMetrics := TextMetrics.monospace 8.0 16.0
 def area (w : F64) (h : F64) : Rect := { x := 0.0, y := 0.0, width := w, height := h }
 
 def ink_color : Color := Color.rgb 20i64 20i64 30i64
+
+def theme : Theme := light_of unit
 
 /// The display list of `e` laid out at 400x400.
 def drawn (e : Element Unit) : List Drawn :=
@@ -68,19 +71,19 @@ def test_a_key_is_tag_qualified_so_kinds_do_not_collide : Bool :=
 
 #[test]
 def test_a_button_tags_its_box : Bool :=
-    has (tags (button "b" "Go" 14.0 ink_color (Length.shrink) Unit.unit)) tag_button
+    has (tags (button theme "b" "Go" 14.0 (Length.shrink) Unit.unit)) tag_button
 
 #[test]
 def test_a_button_carries_its_key : Bool :=
-    String.beq (first_key (button "b" "Go" 14.0 ink_color (Length.shrink) Unit.unit)) "b#button"
+    String.beq (first_key (button theme "b" "Go" 14.0 (Length.shrink) Unit.unit)) "b#button"
 
 #[test]
 def test_a_text_input_tags_its_box : Bool :=
-    has (tags (text_input "q" "" 14.0 (fn (_s : String) => Unit.unit))) tag_text_input
+    has (tags (text_input theme "q" "" 14.0 (fn (_s : String) => Unit.unit))) tag_text_input
 
 #[test]
 def test_a_slider_tags_its_track : Bool :=
-    has (tags (slider "s" 50.0 0.0 100.0 (fn (_v : F64) => Unit.unit))) tag_slider
+    has (tags (slider theme "s" 50.0 0.0 100.0 (fn (_v : F64) => Unit.unit))) tag_slider
 
 #[test]
 def test_a_card_tags_its_panel : Bool :=
@@ -88,15 +91,15 @@ def test_a_card_tags_its_panel : Bool :=
 
 #[test]
 def test_a_checkbox_tags_its_row : Bool :=
-    has (tags (checkbox "k" "pick me" false (fn (_b : Bool) => Unit.unit))) tag_checkbox
+    has (tags (checkbox theme "k" "pick me" false (fn (_b : Bool) => Unit.unit))) tag_checkbox
 
 #[test]
 def test_a_toggler_tags_its_switch : Bool :=
-    has (tags (toggler "t" true (fn (_b : Bool) => Unit.unit))) "toggler"
+    has (tags (toggler theme "t" true (fn (_b : Bool) => Unit.unit))) "toggler"
 
 #[test]
 def test_a_radio_tags_its_option : Bool :=
-    has (tags (radio "r1" "one" true Unit.unit)) tag_radio
+    has (tags (radio theme "r1" "one" true Unit.unit)) tag_radio
 
 // ═══ Composition ═══
 
@@ -104,14 +107,14 @@ def test_a_radio_tags_its_option : Bool :=
 def test_a_button_is_more_than_one_element_so_its_label_gets_a_rect : Bool :=
     // The pre-order invariant: each node has a rect, so the label can be measured
     // and a click inside the padded box lands on the button rather than the label.
-    let e : Element Unit := button "b" "Go" 14.0 ink_color (Length.shrink) Unit.unit in
+    let e : Element Unit := button theme "b" "Go" 14.0 (Length.shrink) Unit.unit in
     let f : Frame Unit := layout_frame metrics e (area 400.0 400.0) in
     I64.gt (List.length (Frame.elements f)) 2i64
         && I64.beq (List.length (Frame.elements f)) (List.length (Frame.rects_of f))
 
 #[test]
 def test_a_slider_labelled_stacks_a_label_over_its_track : Bool :=
-    let e : Element Unit := slider_labelled "s" "Volume" 30.0 0.0 100.0
+    let e : Element Unit := slider_labelled theme "s" "Volume" 30.0 0.0 100.0
         (fn (_v : F64) => Unit.unit) in
     let f : Frame Unit := layout_frame metrics e (area 400.0 400.0) in
     // Two children: the label row and the slider.
@@ -154,7 +157,7 @@ def nth_rect (rs : List Rect) (i : I64) : Rect :=
 #[test]
 def test_a_field_row_lays_a_label_beside_its_control : Bool :=
     let e : Element Unit := field_row "Name" 80.0
-        (text_input "n" "" 14.0 (fn (_s : String) => Unit.unit)) ink_color in
+        (text_input theme "n" "" 14.0 (fn (_s : String) => Unit.unit)) ink_color in
     let f : Frame Unit := layout_frame metrics e (area 400.0 400.0) in
     I64.gt (List.length (Frame.rects_of f)) 3i64
 
@@ -170,8 +173,8 @@ def test_a_stack_puts_its_children_in_order : Bool :=
     // the walk is legitimately not y-ordered. The root's first child is at index 1
     // (index 0 is the column itself) and each button is a row wrapping the label.
     let e : Element Unit := stack 4.0 [
-        button "a" "A" 14.0 ink_color (Length.shrink) Unit.unit,
-        button "b" "B" 14.0 ink_color (Length.shrink) Unit.unit,
+        button theme "a" "A" 14.0 (Length.shrink) Unit.unit,
+        button theme "b" "B" 14.0 (Length.shrink) Unit.unit,
     ] in
     let ds : List Drawn := drawn e in
     let a : Rect := rect_of_key ds "a#button" in

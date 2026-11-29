@@ -24,8 +24,8 @@ use canopy {
     Element, Frame, MouseButton, layout_frame,
     Frame.click, Frame.rect_of,
 }
-use lib::font {Font, Font.text_metrics, Font.parse}
-use lib::linebreak {text_height, wrap_count}
+use lib::font {Font, Font.parse}
+use lib::linebreak {Font.text_metrics, text_height, wrap_count}
 use lib::shape {shape_width}
 use lib::bytes {Bytes}
 use lib::fixtures::fixture_font {fixture}

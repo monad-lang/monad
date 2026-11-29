@@ -21,14 +21,12 @@
 /// reads as a partial application of a three-argument def applied to a fourth
 /// argument, and the resulting elaboration loop looks exactly like the one above.
 /// Every `themed` call here therefore passes its three arguments in one group.
-use canopy {Element, Primitive}
-use canopy::render {Drawn}
-use canopy::widget {WidgetId, WidgetState, WidgetStates}
+use canopy {
+    Chrome, DisplayItem, DisplayList, Drawn, Element, Primitive, display_list_of,
+}
 use canopy_layout {Rect}
 use canopy_paint {Color}
-use lib::paint {
-    DisplayList, is_active, tag_button, tag_card, tag_primary, tag_text_input, themed,
-}
+use lib::paint {is_active, tag_button, tag_card, tag_primary, tag_text_input, themed}
 use lib::status {
     Interaction, Style, box, interaction_of, Theme.button_style,
     Theme.card_style, Theme.field_style, Theme.knob, Theme.primary_style,
@@ -138,37 +136,30 @@ def stroke_width_of (p : Primitive) : F64 :=
 
 /// A one-entry display list whose entry carries `tag` and the key statuses are
 /// filed under.
-def one_entry (tag : String) : DisplayList :=
+/// A display list with one draw entry and no chrome.
+def draw_entry : DisplayList :=
     let r : Rect := { x := 0.0, y := 0.0, width := 40.0, height := 20.0 } in
     let p : Primitive := Primitive.fill_rect r 0.0 far_away_color in
-    let d : Drawn := { bounds := r, prim := p, key := "w", style := tag } in
-    let items : List Drawn := List.cons d List.empty in
-    let ds : DisplayList := { items := items } in ds
+    let d : Drawn := { bounds := r, prim := p, key := "w" } in
+    let items : List DisplayItem := List.cons (DisplayItem.draw d r) List.empty in
+    display_list_of items
 
-/// The chrome a tag draws, at rest.
+/// A display list with one draw entry and one chrome item carrying `tag` and the
+/// interaction flags a themed paint should resolve.
+def tagged_entry (tag : String) (hovered : Bool) (pressed : Bool) (focused : Bool)
+    : DisplayList :=
+    let r : Rect := { x := 0.0, y := 0.0, width := 40.0, height := 20.0 } in
+    let p : Primitive := Primitive.fill_rect r 0.0 far_away_color in
+    let d : Drawn := { bounds := r, prim := p, key := "w" } in
+    let chrome : DisplayItem :=
+        DisplayItem.chrome (Chrome.of tag r r "w" 0i64 hovered pressed focused) in
+    let items : List DisplayItem :=
+        List.cons chrome (List.cons (DisplayItem.draw d r) List.empty) in
+    display_list_of items
+
+/// The chrome a tag draws.
 def chrome_of (ds : DisplayList) (th : Theme) : List Primitive :=
-    themed ds idle_states th
-
-/// The empty widget table: nothing hovered, nothing pressed.
-def idle_states : WidgetStates := WidgetStates.empty
-
-/// The identity a display-list entry with key `"w"` is filed under. Built with a
-/// struct literal rather than `WidgetId.of_element`, because the widget the theme
-/// paints is not an `Element` here -- only its key crossed the boundary.
-def w_id : WidgetId :=
-    let w : WidgetId := { path := 0i64, key := "w" } in w
-
-/// The table with `"w"` hovered.
-def hovered_states : WidgetStates :=
-    WidgetStates.set WidgetStates.empty w_id (WidgetState.with_hover WidgetState.initial true)
-
-/// The table with `"w"` pressed.
-def pressed_states : WidgetStates :=
-    WidgetStates.set WidgetStates.empty w_id (WidgetState.with_press WidgetState.initial true)
-
-/// The table with `"w"` focused.
-def focused_states : WidgetStates :=
-    WidgetStates.set WidgetStates.empty w_id (WidgetState.with_focus WidgetState.initial true)
+    themed ds th
 
 /// Whether an interaction is `pressed`.
 def is_pressed (i : Interaction) : Bool :=
@@ -191,7 +182,7 @@ def test_a_button_tag_draws_a_fill_and_a_rim : Bool :=
     // A button's chrome is exactly two primitives -- the fill under the label and
     // its rim -- PLUS the entry's own primitive, which `themed` passes through. So
     // three, and the first two are the chrome.
-    let ps : List Primitive := chrome_of (one_entry tag_button) t in
+    let ps : List Primitive := chrome_of (tagged_entry tag_button false false false) t in
     I64.beq (List.length ps) 3i64
         && same_color (fill_color_of (first_of ps)) (Theme.surface t)
         && F64.beq (stroke_width_of (second_of ps)) (Theme.stroke t)
@@ -200,43 +191,43 @@ def test_a_button_tag_draws_a_fill_and_a_rim : Bool :=
 def test_an_untagged_entry_gets_no_chrome : Bool :=
     // The compatibility guarantee: an entry with no tag draws exactly what
     // `canopy::render` produced, which is why every headless golden still passes.
-    I64.beq (List.length (themed (one_entry "") idle_states t)) 1i64
+    I64.beq (List.length (themed draw_entry t)) 1i64
 
 #[test]
 def test_a_tagged_entry_gets_its_chrome_UNDER_the_primitive : Bool :=
     // Order matters: a fill painted after the label hides it. The entry's own
     // primitive must be LAST.
-    I64.beq (List.length (themed (one_entry tag_button) idle_states t)) 3i64
+    I64.beq (List.length (themed (tagged_entry tag_button false false false) t)) 3i64
 
 #[test]
 def test_a_hovered_button_differs_from_an_idle_one : Bool :=
     // The whole point of runtime status: two frames of the same tree paint
     // different pixels when the pointer moves, with no model change at all.
-    let idle : List Primitive := themed (one_entry tag_button) idle_states t in
-    let over : List Primitive := themed (one_entry tag_button) hovered_states t in
+    let idle : List Primitive := themed (tagged_entry tag_button false false false) t in
+    let over : List Primitive := themed (tagged_entry tag_button true false false) t in
     Bool.not (same_color (fill_color_of (first_of idle)) (fill_color_of (first_of over)))
 
 #[test]
 def test_a_pressed_button_differs_from_a_hovered_one : Bool :=
     // Three shades, not two: a press that looked like a hover would make the user
     // think the click was ignored.
-    let over : List Primitive := themed (one_entry tag_button) hovered_states t in
-    let down : List Primitive := themed (one_entry tag_button) pressed_states t in
+    let over : List Primitive := themed (tagged_entry tag_button true false false) t in
+    let down : List Primitive := themed (tagged_entry tag_button false true false) t in
     Bool.not (same_color (fill_color_of (first_of over)) (fill_color_of (first_of down)))
 
 #[test]
 def test_a_focused_text_input_has_a_thicker_rim : Bool :=
     // Colour alone is easy to miss on a light theme, so the rim doubles in weight
     // as well.
-    let idle : List Primitive := themed (one_entry tag_text_input) idle_states t in
-    let focused : List Primitive := themed (one_entry tag_text_input) focused_states t in
+    let idle : List Primitive := themed (tagged_entry tag_text_input false false false) t in
+    let focused : List Primitive := themed (tagged_entry tag_text_input false false true) t in
     F64.gt (stroke_width_of (second_of focused)) (stroke_width_of (second_of idle))
 
 #[test]
 def test_an_unknown_tag_gets_no_chrome : Bool :=
     // A widget from a newer `canopy_widgets` than the theme knows about still
     // draws; it is simply untinted, which is the quiet failure.
-    I64.beq (List.length (themed (one_entry "no-such-widget") idle_states t)) 1i64
+    I64.beq (List.length (themed (tagged_entry "no-such-widget" false false false) t)) 1i64
 
 #[test]
 def test_the_style_ladder_is_monotone_in_attention : Bool :=

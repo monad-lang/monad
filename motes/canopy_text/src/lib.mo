@@ -33,7 +33,7 @@ pub use lib::kern {Kern, Kern.parse, Kern.lookup, Kern.pair_count, Kern.empty}
 pub use lib::font {
     Font, Font.parse, Font.glyph, Font.advance_units, Font.advance, Font.kern_units,
     Font.outline, Font.line_height, Font.ascent, Font.descent, Font.units_per_em,
-    Font.num_glyphs, Font.measure, Font.kind, Font.text_metrics, codepoint_at, byte_at,
+    Font.num_glyphs, Font.measure, Font.prefix_width, Font.kind, codepoint_at, byte_at,
 }
 
 pub use lib::shape {
@@ -44,6 +44,7 @@ pub use lib::shape {
 pub use lib::linebreak {
     Line, Line.text, Line.width, Line.byte_offset,
     wrap, wrap_count, text_height, longest_line, wrap_widths, breaks, is_space,
+    Font.text_metrics,
 }
 
 pub use lib::paths {

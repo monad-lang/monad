@@ -516,11 +516,17 @@ def mask_rows (cmds : List PathCmd) (rings : Rings) (x0 : I64) (y0 : I64)
         (List.append acc (mask_row rings x0 (I64.add y0 dy) w 0i64 List.empty))
 
 /// One row's coverage bytes.
+///
+/// The recursion accumulates LEFT TO RIGHT by consing, so the finished row is
+/// reversed and has to be flipped back. `blit_cols` indexes `dy * w + dx` and
+/// reads the mask left to right; leaving this row reversed is what drew every
+/// glyph mirrored, a bug the symmetric fixture glyphs ('H', 'i', 'l') could not
+/// show.
 #[terminating]
 def mask_row (rings : Rings) (x0 : I64) (y : I64) (w : I64) (dx : I64)
     (acc : List U8) : List U8 :=
     if I64.lt (I64.sub w 1i64) dx
-    then acc
+    then List.reverse acc
     else
         let cov : F64 := pixel_coverage rings (I64.to_f64 (I64.add x0 dx))
             (I64.to_f64 y) in

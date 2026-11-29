@@ -6,6 +6,7 @@ pub use lib::types {
     Point, Point.origin,
     Size, Size.zero,
     Rect, Rect.zero, Rect.contains, Rect.center, Rect.pad, Rect.expand, Rect.round,
+    Rect.offset, Rect.intersect,
     Edges, Edges.zero, Edges.all,
     Length,
     Limits, Limits.unbounded, Limits.exactly, Limits.loose,
@@ -31,5 +32,7 @@ pub use lib::solver {
 // name it without depending on each other; `canopy` re-exports it so an app never
 // notices which mote owns it.
 pub use lib::metrics {
-    TextMetrics, TextMetrics.monospace, TextMetrics.size_of, TextMetrics.line_height,
+    TextMetrics, TextMetrics.of, TextMetrics.monospace, TextMetrics.size_of,
+    TextMetrics.line_height, TextMetrics.ascent, TextMetrics.prefix,
+    TextMetrics.wrap_lines, TextMetrics.wrapped, TextMetrics.font,
 }

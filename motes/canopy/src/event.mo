@@ -32,14 +32,20 @@
 /// is found -- the layout's pre-order is the only addressing the solver offers --
 /// but only for the frame being routed.
 use canopy_layout {Point, Rect}
-use lib::input {Field, Field.of_state, Field.selection, Field.value, delete_selection, insert}
+use canopy_layout {TextMetrics}
+use lib::input {
+    Field, Field.of_state, Field.selection, Field.value, delete_selection, insert,
+    caret_at_x, text_offset,
+}
 use lib::keys {consumes, handle_key}
 use lib::route {hits, press_message}
+use canopy_paint {Color}
 use lib::types {Element, Event, Modifiers}
 use lib::widget {
     WidgetId, WidgetId.of_element, WidgetState, WidgetStates,
     WidgetState.dragged_to, WidgetState.grab_at, WidgetState.grab_scroll, WidgetState.grabbed,
-    WidgetState.release_drag, WidgetStates.get, WidgetStates.set, WidgetStates.has,
+    WidgetState.release_drag, WidgetState.with_focus, WidgetStates.get, WidgetStates.set,
+    WidgetStates.has,
 }
 
 /// What routing one event produced.
@@ -229,8 +235,8 @@ pub def reacts (e : Element Msg) : Bool :=
     match e {
         Element.button label on_press => true,
         Element.checkbox label checked on_toggle => true,
-        Element.text_input id value on_input => true,
-        Element.slider id value lo hi on_change => true,
+        Element.text_input id value px ink on_input => true,
+        Element.slider id value lo hi colors on_change => true,
         _ => false,
     }
 
@@ -456,20 +462,86 @@ pub def slider_value (t : F64) (lo : F64) (hi : F64) : F64 :=
 /// position: SDL's wheel event carries no coordinates, so the only way to know
 /// which scroll region a wheel was over is to remember where the pointer last was.
 /// A shell threads it through; `Point.origin` is the right starting value.
-pub def dispatch {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : WidgetStates)
+/// `dispatch` with a test measurer.
+///
+/// Package-private on purpose: the 8x16 monospace metric is exact only for the
+/// tests that lay out with `TextMetrics.monospace`, and a real app that used it
+/// would place carets with the wrong advances. Shells call `dispatch_metrics`
+/// with the same `TextMetrics` their layout used.
+def dispatch {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : WidgetStates)
     (focused : I64) (at : Point) (ev : Event) : Routed Msg :=
-    match ev {
-        Event.cursor_moved p => route_move es rs ws p,
-        Event.mouse_down button p => route_down es rs ws p,
-        Event.mouse_up button p => route_up es ws,
-        Event.wheel dx dy => route_wheel es rs ws at dy,
-        Event.key_down key mods repeat => route_key es ws focused key mods,
-        Event.text_input text => route_text es ws focused text,
-        Event.paste text => route_paste es ws focused text,
-        Event.copy => route_copy es ws focused false,
-        Event.cut => route_copy es ws focused true,
-        _ => quiet ws,
-    }
+    dispatch_metrics (TextMetrics.monospace 8.0 16.0) es rs ws focused at ev
+
+/// The identity a focus index files its state under, or `none` for no element.
+///
+/// `Element.key` answers a field's id and a slider's id; a button is anonymous
+/// and is addressed by its pre-order path. Those are exactly the identities
+/// `WidgetId.of_element` uses for hover and press, so the focus bit lands in the
+/// slot the chrome already reads.
+def focus_id {Msg : Type} (es : List (Element Msg)) (i : I64) : Option WidgetId :=
+    if I64.lt i 0i64
+    then Option.none
+    else
+        match element_at es i {
+            Option.none => Option.none,
+            Option.some e => Option.some (WidgetId.of_element i e),
+        }
+
+/// `ws` with one widget's focus bit set or cleared.
+def set_focus_flag (ws : WidgetStates) (id : WidgetId) (on : Bool) : WidgetStates :=
+    let s : WidgetState := WidgetStates.get ws id in
+    WidgetStates.set ws id (WidgetState.with_focus s on)
+
+/// Keep the widget table's focus bits in step with the focus INDEX a shell
+/// stores.
+///
+/// The index is how the router addresses the focused field on the next event,
+/// but the chrome and the caret read `WidgetState.focused` -- so a runtime that
+/// moved only the index would draw an unfocused field with no caret, forever.
+/// A press that asks for focus and every later event that leaves focus alone
+/// therefore converge here: the old field is cleared when focus moves, and the
+/// current one is marked. `Routed.focus_to` keeps `-1` ("leave it alone") when
+/// nothing asked to move, so the shell's `moved_focus` is unchanged.
+def sync_focus {Msg : Type} (es : List (Element Msg)) (before : I64) (r : Routed Msg)
+    : Routed Msg :=
+    let asked : I64 := Routed.focus_to r in
+    let after : I64 := if I64.lt asked 0i64 then before else asked in
+    let ws0 : WidgetStates := Routed.widgets r in
+    let ws1 : WidgetStates :=
+        if Bool.and (I64.gt before (-1i64)) (Bool.not (I64.beq before after))
+        then
+            match focus_id es before {
+                Option.none => ws0,
+                Option.some id => set_focus_flag ws0 id false,
+            }
+        else ws0 in
+    let ws2 : WidgetStates :=
+        match focus_id es after {
+            Option.none => ws1,
+            Option.some id => set_focus_flag ws1 id true,
+        } in
+    routed_of (Routed.messages r) ws2 (Routed.redraw r) asked (Routed.handled r)
+        (Routed.clipboard r)
+
+/// `dispatch` with the measurer that maps a click inside a text field to a caret.
+/// Shells pass the same `TextMetrics` the layout used.
+pub def dispatch_metrics {Msg : Type} (m : TextMetrics) (es : List (Element Msg))
+    (rs : List Rect) (ws : WidgetStates) (focused : I64) (at : Point) (ev : Event)
+    : Routed Msg :=
+    let r : Routed Msg :=
+        match ev {
+            Event.cursor_moved p => route_move es rs ws p,
+            Event.mouse_down button p => route_down m es rs ws p,
+            Event.mouse_up button p => route_up es ws,
+            Event.wheel dx dy => route_wheel es rs ws at dy,
+            Event.key_down key mods repeat => route_key es ws focused key mods,
+            Event.text_input text => route_text es ws focused text,
+            Event.paste text => route_paste es ws focused text,
+            Event.copy => route_copy es ws focused false,
+            Event.cut => route_copy es ws focused true,
+            _ => quiet ws,
+        } in
+    sync_focus es focused r
 
 /// Where the pointer now is, after `ev` -- the `at` the next `route` call needs.
 pub def pointer_after (at : Point) (ev : Event) : Point :=
@@ -539,7 +611,7 @@ def is_dragging {Msg : Type} (e : Element Msg) (i : I64) (ws : WidgetStates) : B
 def drag {Msg : Type} (e : Element Msg) (held : I64) (ws : WidgetStates) (rs : List Rect)
     (p : Point) : Routed Msg :=
     match e {
-        Element.slider id value lo hi on_change => drag_slider id value lo hi on_change held ws rs p,
+        Element.slider id value lo hi colors on_change => drag_slider id value lo hi on_change held ws rs p,
         Element.scrollable sid child => pan e held ws p,
         _ => repaint ws,
     }
@@ -592,15 +664,15 @@ def drag_slider {Msg : Type} (id : String) (value : F64) (lo : F64) (hi : F64)
 /// Focus: a press on a text field ASKS to move focus there; a press anywhere else
 /// asks for nothing, so clicking a button does not steal focus from the field the
 /// user is typing in.
-def route_down {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : WidgetStates)
-    (p : Point) : Routed Msg :=
+def route_down {Msg : Type} (m : TextMetrics) (es : List (Element Msg)) (rs : List Rect)
+    (ws : WidgetStates) (p : Point) : Routed Msg :=
     let hovered : WidgetStates := hover_at es rs ws p in
     let hit : I64 := topmost es rs p in
     let pressed : WidgetStates := press_at es hovered hit in
     let grabbed : WidgetStates := grab_under es rs pressed p in
     match element_at es hit {
         Option.none => repaint grabbed,
-        Option.some e => down_on e hit hovered grabbed rs p,
+        Option.some e => down_on m e hit hovered grabbed rs p,
     }
 
 #[terminating]
@@ -654,13 +726,31 @@ def grab {Msg : Type} (e : Element Msg) (hit : I64) (ws : WidgetStates) (p : Poi
         _ => ws,
     }
 
+/// Focus the field at `hit` and place the caret at the nearest character boundary
+/// to the click, accounting for the field's current horizontal scroll.
+///
+/// The frame that was DRAWN is the one the pointer is over, and a field with no
+/// stored state was drawn with the initial caret at 0 and no scroll. Seeding the
+/// click from `text_initial` (caret at the end) would map the click through an
+/// offset the visible frame never used, so a click near the start of an
+/// overflowing value would land near its end.
+def focus_and_caret {Msg : Type} (m : TextMetrics) (id : String) (value : String)
+    (px : F64) (ws : WidgetStates) (hit : I64) (r : Rect) (p : Point) : Routed Msg :=
+    let wid : WidgetId := { path := hit, key := id } in
+    let s : WidgetState := WidgetStates.get ws wid in
+    let off : F64 := text_offset value m px r.width (WidgetState.caret s) in
+    let local_x : F64 := p.x - r.x + off in
+    let caret : I64 := caret_at_x value m px local_x in
+    let ws2 : WidgetStates := WidgetStates.set ws wid (WidgetState.with_caret s caret caret) in
+    routed_of List.empty ws2 true hit true ""
+
 /// What a press on `e` does, past the state bookkeeping.
-def down_on {Msg : Type} (e : Element Msg) (hit : I64) (hovered : WidgetStates)
-    (pressed : WidgetStates) (rs : List Rect) (p : Point) : Routed Msg :=
+def down_on {Msg : Type} (m : TextMetrics) (e : Element Msg) (hit : I64)
+    (hovered : WidgetStates) (pressed : WidgetStates) (rs : List Rect) (p : Point) : Routed Msg :=
     match e {
-        Element.text_input id value on_input =>
-            focus_on pressed hit,
-        Element.slider id value lo hi on_change =>
+        Element.text_input id value px ink on_input =>
+            focus_and_caret m id value px pressed hit (rect_at rs hit) p,
+        Element.slider id value lo hi colors on_change =>
             let r : Rect := rect_at rs hit in
             let v : F64 := slider_at r p lo hi in
             if F64.beq v value
@@ -798,15 +888,15 @@ def seed_field (ws : WidgetStates) (id : WidgetId) (value : String) : WidgetStat
 def key_edit {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (key : String)
     (mods : Modifiers) : Option (Pair Msg WidgetStates) :=
     match e {
-        Element.text_input id value on_input => key_edit_field id value on_input ws i key mods,
+        Element.text_input id value px ink on_input => key_edit_field id value px ink on_input ws i key mods,
         _ => Option.none,
     }
 
 /// The edit itself: run the state machine, store the caret, report the value.
-def key_edit_field {Msg : Type} (id : String) (value : String) (on_input : String -> Msg)
-    (ws : WidgetStates) (i : I64) (key : String) (mods : Modifiers)
-    : Option (Pair Msg WidgetStates) :=
-    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value on_input) in
+def key_edit_field {Msg : Type} (id : String) (value : String) (px : F64) (ink : Color)
+    (on_input : String -> Msg) (ws : WidgetStates) (i : I64) (key : String)
+    (mods : Modifiers) : Option (Pair Msg WidgetStates) :=
+    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value px ink on_input) in
     let s : WidgetState := seed_field ws wid value in
     let f : Field := Field.of_state value s in
     let g : Field := handle_key f key mods in
@@ -830,13 +920,13 @@ def route_text {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focus
 def text_edit {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (text : String)
     : Routed Msg :=
     match e {
-        Element.text_input id value on_input => text_edit_field id value on_input ws i text,
+        Element.text_input id value px ink on_input => text_edit_field id value px ink on_input ws i text,
         _ => quiet ws,
     }
 
-def text_edit_field {Msg : Type} (id : String) (value : String) (on_input : String -> Msg)
-    (ws : WidgetStates) (i : I64) (text : String) : Routed Msg :=
-    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value on_input) in
+def text_edit_field {Msg : Type} (id : String) (value : String) (px : F64) (ink : Color)
+    (on_input : String -> Msg) (ws : WidgetStates) (i : I64) (text : String) : Routed Msg :=
+    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value px ink on_input) in
     let s : WidgetState := seed_field ws wid value in
     let g : Field := insert (Field.of_state value s) text in
     let ws2 : WidgetStates := WidgetStates.set ws wid (Field.state g) in
@@ -872,7 +962,7 @@ def route_paste {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focu
 def paste_edit {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (text : String)
     : Routed Msg :=
     match e {
-        Element.text_input id value on_input => text_edit_field id value on_input ws i text,
+        Element.text_input id value px ink on_input => text_edit_field id value px ink on_input ws i text,
         _ => quiet ws,
     }
 
@@ -894,16 +984,16 @@ def route_copy {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focus
 def copy_field {Msg : Type} (e : Element Msg) (ws : WidgetStates) (i : I64) (cut : Bool)
     : Routed Msg :=
     match e {
-        Element.text_input id value on_input => copy_focused id value on_input ws i cut,
+        Element.text_input id value px ink on_input => copy_focused id value px ink on_input ws i cut,
         _ => quiet ws,
     }
 
 /// The copy/cut itself. `Field.selection` is `""` when nothing is selected, which
 /// is the "not mine" answer here -- the same test `canopy::keys` uses for a key it
 /// does not claim.
-def copy_focused {Msg : Type} (id : String) (value : String) (on_input : String -> Msg)
-    (ws : WidgetStates) (i : I64) (cut : Bool) : Routed Msg :=
-    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value on_input) in
+def copy_focused {Msg : Type} (id : String) (value : String) (px : F64) (ink : Color)
+    (on_input : String -> Msg) (ws : WidgetStates) (i : I64) (cut : Bool) : Routed Msg :=
+    let wid : WidgetId := WidgetId.of_element i (Element.text_input id value px ink on_input) in
     let s : WidgetState := seed_field ws wid value in
     let f : Field := Field.of_state value s in
     let picked : String := Field.selection f in

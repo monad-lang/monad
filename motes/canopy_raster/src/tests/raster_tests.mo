@@ -25,10 +25,11 @@
 // a coverage fraction is involved the expected value is the ROUNDED product, written
 // out.
 use std::list {List.intercalate}
-use canopy_layout {Rect, Size, TextMetrics, TextMetrics.size_of}
+use canopy_layout {Point, Rect, Size, TextMetrics, TextMetrics.size_of}
 use canopy_paint {Color, ColorBytes, PathCmd}
 use canopy {FontId, FontId.of_id, Primitive}
 use canopy_text {Font, Font.parse, Font.text_metrics}
+use canopy_text::bundled {font}
 use canopy_text::fixtures::fixture_font {fixture}
 use canopy_text::bytes {Bytes}
 use lib::buffer {
@@ -37,7 +38,7 @@ use lib::buffer {
 }
 use lib::shapes {
     fill_rect, stroke_rect, stroke_rounded, rounded_cmds, box, is_whole, arc_pieces,
-    fill_path_bounds,
+    fill_path_bounds, arc_cmds,
 }
 use lib::clip {Clip, Clip.full, Clip.none, Clip.push, Clip.covers, Clip.area}
 use lib::coverage {
@@ -66,6 +67,13 @@ def red_at (c : Canvas) (x : I64) (y : I64) : I64 :=
 def green_at (c : Canvas) (x : I64) (y : I64) : I64 :=
     let p : ColorBytes := Canvas.pixel c x y in
     U8.to_i64 p.g
+
+/// Whether any pixel in row `y`, columns `[x, end)`, has red ink.
+#[terminating]
+def any_red_in (c : Canvas) (y : I64) (x : I64) (end : I64) : Bool :=
+    if I64.lt (I64.sub end 1i64) x
+    then false
+    else if I64.lt 0i64 (red_at c x y) then true else any_red_in c y (I64.add x 1i64) end
 
 /// Pixel `(x, y)`'s alpha.
 def alpha_at (c : Canvas) (x : I64) (y : I64) : I64 :=
@@ -632,4 +640,63 @@ def test_a_real_glyph_has_an_empty_column_past_its_right_edge : IO Bool :=
         // rather than snapped to the pixel grid.
         IO.pure (Bool.and (I64.beq (red_at c 5i64 12i64) 204)
             (Bool.and (I64.beq (red_at c 6i64 12i64) 204) (I64.beq (red_at c 10i64 12i64) 0)))
+    }
+
+#[test]
+def test_a_real_glyph_is_not_mirrored : IO Bool :=
+    // The fixture's glyphs are symmetric enough that a reversed mask row passed
+    // every golden. Nunito's 'L' is not: its stem is on the LEFT and its foot on
+    // the right, so a row above the foot has ink only in the left half. If
+    // `mask_row` hands the blit a right-to-left row, the stem lands on the right.
+    do {
+        let face : Font := font unit;
+        let c <- blank 40i64 32i64 black;
+        let st : State := State.with_font (State.start c) (FontId.of_id 0i64) face;
+        let _ <- draw_with c
+            [Primitive.text_run (point_at 2.0 24.0) (FontId.of_id 0i64) 20.0 "L" red] st;
+        IO.pure (Bool.and (any_red_in c 10i64 0i64 16i64)
+            (Bool.not (any_red_in c 10i64 16i64 40i64)))
+    }
+
+#[test]
+def test_an_arc_walks_its_angles_in_order : Bool :=
+    // `arc_walk` accumulates with `cons`, so a missing reverse emitted the arc
+    // backwards: rounded rect corners became self-crossing diamonds. The first
+    // point of a 0..90 arc must be near angle 0 (right side), the last near 90
+    // (bottom), which is only true if the commands are in increasing angle.
+    let cmds : List PathCmd := arc_cmds 0.0 0.0 10.0 0.0 90.0 in
+    match first_point cmds {
+        Option.none => false,
+        Option.some a =>
+            match last_point_cmd cmds {
+                Option.none => false,
+                Option.some b => F64.gt a.x 9.0 && F64.gt 4.0 a.y
+                    && F64.gt 4.0 b.x && F64.gt b.y 9.0,
+            },
+    }
+
+#[terminating]
+def first_point (cmds : List PathCmd) : Option Point :=
+    match cmds {
+        List.empty => Option.none,
+        List.cons c rest =>
+            match c {
+                PathCmd.line_to p => Option.some p,
+                _ => first_point rest,
+            },
+    }
+
+#[terminating]
+def last_point_cmd (cmds : List PathCmd) : Option Point :=
+    match cmds {
+        List.empty => Option.none,
+        List.cons c rest =>
+            match last_point_cmd rest {
+                Option.some p => Option.some p,
+                Option.none =>
+                    match c {
+                        PathCmd.line_to p => Option.some p,
+                        _ => Option.none,
+                    },
+            },
     }

@@ -30,6 +30,10 @@ pub struct Theme {
     accent : Color,
     /// Text drawn ON `accent`.
     accent_text : Color,
+    /// A text caret.
+    caret : Color,
+    /// A text selection's background.
+    selection : Color,
     /// The corner radius, in logical units.
     radius : F64,
     /// The width of a hairline, in logical units.
@@ -55,6 +59,8 @@ pub def Theme.muted (t : Theme) : Color := t.muted
 pub def Theme.border (t : Theme) : Color := t.border
 pub def Theme.accent (t : Theme) : Color := t.accent
 pub def Theme.accent_text (t : Theme) : Color := t.accent_text
+pub def Theme.caret (t : Theme) : Color := t.caret
+pub def Theme.selection (t : Theme) : Color := t.selection
 pub def Theme.radius (t : Theme) : F64 := t.radius
 pub def Theme.stroke (t : Theme) : F64 := t.stroke
 pub def Theme.control (t : Theme) : F64 := t.control
@@ -82,6 +88,8 @@ pub def light_of (u : Unit) : Theme :=
         border := Color.rgb 214i64 217i64 226i64,
         accent := Color.rgb 41i64 98i64 255i64,
         accent_text := Color.rgb 255i64 255i64 255i64,
+        caret := Color.rgb 24i64 26i64 33i64,
+        selection := Color.with_alpha (Color.rgb 41i64 98i64 255i64) 0.18,
         radius := 6.0,
         stroke := 1.0,
         control := 22.0,
@@ -105,6 +113,8 @@ pub def dark_of (u : Unit) : Theme :=
         border := Color.rgb 56i64 61i64 72i64,
         accent := Color.rgb 96i64 144i64 255i64,
         accent_text := Color.rgb 12i64 14i64 18i64,
+        caret := Color.rgb 236i64 238i64 244i64,
+        selection := Color.with_alpha (Color.rgb 96i64 144i64 255i64) 0.30,
         radius := 6.0,
         stroke := 1.0,
         control := 22.0,

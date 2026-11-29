@@ -60,10 +60,12 @@ pub def tree_spec (m : TextMetrics) (e : Element Msg) : LayoutSpec :=
         // constructor or the router's indices drift.
         Element.button label on_press =>
             LayoutSpec.sized Edges.zero Length.shrink Length.shrink (tree_spec m label),
+        // A checkbox is an interactive wrapper around whatever it labels; the
+        // mark and the text are the widget builder's composition, not the core's.
         Element.checkbox label checked on_toggle =>
-            LayoutSpec.leaf (TextMetrics.size_of m label 14.0),
-        Element.text_input id value on_input =>
-            LayoutSpec.leaf (TextMetrics.size_of m value 14.0),
+            LayoutSpec.sized Edges.zero Length.shrink Length.shrink (tree_spec m label),
+        Element.text_input id value px ink on_input =>
+            LayoutSpec.leaf (TextMetrics.size_of m value px),
         Element.row spacing align children =>
             LayoutSpec.flex (flex_style Axis.horizontal spacing align) (specs m children),
         Element.column spacing align children =>
@@ -83,7 +85,7 @@ pub def tree_spec (m : TextMetrics) (e : Element Msg) : LayoutSpec :=
         // A slider states its own extent: a track has a natural length, and a
         // `shrink` box would collapse it to nothing because it has no intrinsic
         // size to report. `box` is the LEAF form, so it stays one spec node.
-        Element.slider id value lo hi on_change =>
+        Element.slider id value lo hi colors on_change =>
             LayoutSpec.box (Length.fill) (Length.fixed slider_height) zero_size,
         // A tag wraps without changing the layout, exactly as `keyed` does: one
         // wrapping `sized` node with the child inside, so the pre-order shape --

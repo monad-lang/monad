@@ -153,20 +153,43 @@ def measure_sized (padding : Edges) (width : Length) (height : Length) (child : 
             height := F64.max 0.0 (limits.max.height - Axis.main_insets Axis.vertical padding) } in
     let inner : Size := measure child (Limits.loose content) in
     { width := F64.clamp limits.min.width limits.max.width
-        (fixed_or width (inner.width + Axis.main_insets Axis.horizontal padding)),
+        (measured_extent width limits.max.width (inner.width + Axis.main_insets Axis.horizontal padding)),
         height := F64.clamp limits.min.height limits.max.height
-            (fixed_or height (inner.height + Axis.main_insets Axis.vertical padding)) }
+            (measured_extent height limits.max.height (inner.height + Axis.main_insets Axis.vertical padding)) }
 
 /// A `box`: its intrinsic size, overridden by a `fixed` length per axis.
 #[terminating]
 def measure_box (width : Length) (height : Length) (intrinsic : Size) (limits : Limits)
     : Size :=
-    { width := F64.clamp limits.min.width limits.max.width (fixed_or width intrinsic.width),
-        height := F64.clamp limits.min.height limits.max.height (fixed_or height intrinsic.height) }
+    { width := F64.clamp limits.min.width limits.max.width
+        (measured_extent width limits.max.width intrinsic.width),
+        height := F64.clamp limits.min.height limits.max.height
+            (measured_extent height limits.max.height intrinsic.height) }
 
 /// `fixed px` answers `px`; every other `Length` answers the child's own size.
+///
+/// The ARRANGE pass uses this: a `fill` axis is the PARENT's decision, and
+/// `sized_area` leaves the padded extent in place for it.
 pub def fixed_or (length : Length) (intrinsic : F64) : F64 :=
     match length { Length.fixed px => px, _ => intrinsic }
+
+/// The extent a MEASURE pass reports for one axis.
+///
+/// `fill` and `fill_portion` mean "occupy the space offered" on the axis they
+/// name, including the CROSS axis: a `box (fill) (fixed 24)` inside a column is
+/// a full-width slider, even under `align_start`. Reporting only the intrinsic
+/// size here is what made every slider a 0-wide track and every divider a dot.
+///
+/// An unbounded maximum cannot be a size, so it falls back to the intrinsic
+/// extent. `shrink` keeps the intrinsic extent, which is the child's own
+/// answer.
+pub def measured_extent (length : Length) (available : F64) (intrinsic : F64) : F64 :=
+    match length {
+        Length.fixed px => px,
+        Length.shrink => intrinsic,
+        Length.fill => if F64.is_finite available then available else intrinsic,
+        Length.fill_portion _ => if F64.is_finite available then available else intrinsic,
+    }
 
 #[terminating]
 def measure_overlay (children : List LayoutSpec) (limits : Limits) : Size :=

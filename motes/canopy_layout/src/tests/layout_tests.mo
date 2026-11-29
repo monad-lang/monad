@@ -14,7 +14,7 @@ use lib::types {
     Align, Axis, Edges, Justify, LayoutNode, LayoutSpec, LayoutStyle, Length, Limits, Point, Rect, Size,
 }
 use lib::solver {
-    allocate_with, flex_share, layout, measure, weight_of,
+    allocate_with, flex_share, layout, measure, measured_extent, weight_of,
 }
 
 // ═══ Helpers ═══
@@ -50,6 +50,9 @@ def rect_is (r : Rect) (x : F64) (y : F64) (w : F64) (h : F64) : Bool :=
 
 def size_is (s : Size) (w : F64) (h : F64) : Bool :=
     F64.beq s.width w && F64.beq s.height h
+
+def size_of (w : F64) (h : F64) : Size :=
+    let s : Size := { width := w, height := h } in s
 
 // ═══ 1. A row of fixed leaves ═══
 
@@ -347,6 +350,33 @@ def test_a_fixed_sized_box_gives_its_child_its_own_extent : Bool :=
         List.cons child rest =>
             F64.beq child.bounds.width 200.0 && F64.beq child.bounds.height 20.0,
     }
+
+#[test]
+def test_a_fill_box_takes_the_cross_axis_it_is_offered : Bool :=
+    // A `canvas`/slider/divider states its extent with `box`. On the axis it
+    // calls `fill`, it must claim the space the parent offers -- including the
+    // CROSS axis of a column, where `align_start` otherwise keeps the intrinsic
+    // (zero) width and a slider collapses to a point.
+    let spec : LayoutSpec := LayoutSpec.box Length.fill (Length.fixed 24.0) Size.zero in
+    size_is (measure spec (Limits.loose (size_of 100.0 40.0))) 100.0 24.0
+
+#[test]
+def test_a_slider_box_fills_its_column_under_align_start : Bool :=
+    let spec : LayoutSpec :=
+        LayoutSpec.flex column [LayoutSpec.box Length.fill (Length.fixed 24.0) Size.zero] in
+    let tree : LayoutNode := layout spec (size_rect 120.0 80.0) in
+    rect_is (child_rect 0i64 tree) 0.0 0.0 120.0 24.0
+
+#[test]
+def test_a_sized_box_with_fill_width_claims_the_offered_width : Bool :=
+    let spec : LayoutSpec := LayoutSpec.sized Edges.zero Length.fill (Length.fixed 20.0)
+        (leaf 10.0 10.0) in
+    size_is (measure spec (Limits.loose (size_of 100.0 40.0))) 100.0 20.0
+
+#[test]
+def test_measured_extent_ignores_an_unbounded_fill_axis : Bool :=
+    F64.beq (measured_extent Length.fill F64.infinity 12.0) 12.0
+        && F64.beq (measured_extent Length.fill 100.0 12.0) 100.0
 
 #[test]
 def test_a_sized_box_with_shrink_axes_leaves_the_padded_extent : Bool :=

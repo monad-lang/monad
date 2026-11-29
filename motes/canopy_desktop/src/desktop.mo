@@ -30,9 +30,10 @@
 /// with; a caller that needs effects runs them inside `update`.
 use canopy::headless {Frame, layout_frame}
 use canopy::types {Element, Event}
+use canopy {scale_prims}
 use canopy_layout {Rect, TextMetrics}
 use canopy_paint {Color}
-use canopy_raster {Canvas, Canvas.new}
+use canopy_raster {Canvas, Canvas.new, Canvas.width}
 use lib::shell {Painted, area_of, frame_of, paint, pixels_of, show, to_canopy}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, last_error, close, init, present, ticks,
@@ -150,8 +151,13 @@ def tab_forward (ev : Event) : Bool :=
 
 /// Lay out, paint and present the current model.
 def draw_and_show {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (background : Color) (s : Shell S) (view : (S -> Element Msg)) : IO Unit := do {
-    let parts : Painted := frame_of m (view_of s view) (area_of w);
-    paint (Shell.canvas s) (Painted.prims parts) background;
+    let area : Rect := area_of w;
+    let parts : Painted := frame_of m (view_of s view) area;
+    let scale : F64 :=
+        if F64.gt area.width 0.0
+        then I64.to_f64 (Canvas.width (Shell.canvas s)) / area.width
+        else 1.0;
+    paint (Shell.canvas s) (scale_prims (Painted.prims parts) scale) background;
     let _ <- show w (Shell.canvas s);
     IO.pure unit
 }

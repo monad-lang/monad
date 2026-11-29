@@ -23,6 +23,7 @@
 /// shell), and what a click at a pixel means, which needs the font's advance
 /// widths and so is the widget's business with a `TextMetrics` in hand
 /// (`canopy_widgets`' `caret_at_x`).
+use canopy_layout {Size, TextMetrics}
 use lib::widget {WidgetState}
 
 /// A text field's editing state: the value, and the caret/selection pair.
@@ -245,3 +246,43 @@ def advance_go (s : String) (limit : I64) (at : I64) (delta : I64) : I64 :=
         if I64.beq next at
         then at
         else advance_go s limit next (I64.sub delta step)
+
+// ═══ Pointer to caret ═══
+//
+// Which CHARACTER a click at a pixel means needs the font's advances, so it lives
+// here (with a `TextMetrics`) rather than in the key state machine.
+
+/// The byte offset the nearest character boundary to `x` names.
+///
+/// `x` is field-local (the field's left edge is 0). A click past the end puts the
+/// caret at the end; a click before the start puts it at 0. Each step measures the
+/// prefix up to the NEXT boundary and compares against the midpoint, so a click
+/// half-way across a glyph picks the nearer side rather than always snapping left.
+pub def caret_at_x (s : String) (m : TextMetrics) (px : F64) (x : F64) : I64 :=
+    if F64.gt 0.0 x then 0i64 else caret_walk s m px x 0i64
+
+#[terminating]
+def caret_walk (s : String) (m : TextMetrics) (px : F64) (x : F64) (i : I64) : I64 :=
+    let len : I64 := String.length s in
+    if Bool.not (I64.lt i len)
+    then len
+    else
+        let j : I64 := next_boundary s i len in
+        let wi : F64 := TextMetrics.prefix m s px i in
+        let wj : F64 := TextMetrics.prefix m s px j in
+        let mid : F64 := (wi + wj) / 2.0 in
+        if F64.gt x mid
+        then (if Bool.not (I64.lt j len) then len else caret_walk s m px x j)
+        else i
+
+/// The horizontal scroll a field needs so `caret` stays visible in `width`.
+///
+/// Zero when the value fits; otherwise at most `text_width - width + 4`, so there
+/// is always a little air after the caret rather than it sitting on the rim.
+pub def text_offset (value : String) (m : TextMetrics) (px : F64) (width : F64)
+    (caret : I64) : F64 :=
+    let text_size : Size := TextMetrics.size_of m value px in
+    let caret_x : F64 := TextMetrics.prefix m value px caret in
+    let max_off : F64 := F64.max 0.0 (text_size.width - width) in
+    let want : F64 := caret_x - (width - 4.0) in
+    if F64.gt want max_off then max_off else if F64.gt 0.0 want then 0.0 else want

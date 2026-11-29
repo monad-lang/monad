@@ -11,9 +11,11 @@
 // a number.
 use canopy_layout {Align, Edges, Length, Point, Rect, TextMetrics}
 use canopy_paint {Color}
+use canopy::types {SliderColors}
 use lib::event {
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
     Routed.widgets, hover_at, pointer_after, pressed_index, release_all, dispatch,
+    dispatch_metrics,
     slider_at, slider_value, topmost,
 }
 use lib::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
@@ -21,7 +23,8 @@ use lib::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
 use lib::types {Element, Event, Modifiers, MouseButton}
 use lib::widget {
     WidgetId, WidgetId.of_element, WidgetState, WidgetState.dragging, WidgetState.grabbed,
-    WidgetState.hovered, WidgetState.scroll, WidgetState.with_extent, WidgetStates,
+    WidgetState.hovered, WidgetState.focused, WidgetState.scroll, WidgetState.caret,
+    WidgetState.with_extent, WidgetStates,
     WidgetStates.count, WidgetStates.empty, WidgetStates.get, WidgetStates.set,
 }
 
@@ -58,12 +61,12 @@ def stacked : Element ActMsg :=
 /// "handle_key: expected Field, found Event" -- an error in a def this file never
 /// mentions.
 def text_field (id : String) (value : String) : Element ActMsg :=
-    Element.text_input id value ActMsg.typed
+    Element.text_input id value 14.0 (Color.black) ActMsg.typed
 
 /// A slider from 0 to 100, 200 wide and one row tall.
 def slider (value : F64) : Element ActMsg :=
     Element.container (Edges.zero) (Length.fixed 200.0) (Length.fixed 20.0)
-        (Element.slider "s" value 0.0 100.0 (fn (_v : F64) => ActMsg.first))
+        (Element.slider "s" value 0.0 100.0 SliderColors.mono (fn (_v : F64) => ActMsg.first))
 
 /// A slider inside a scroll region: the wheel has to reach the region, not the
 /// slider.
@@ -186,6 +189,36 @@ def test_a_release_clears_the_press_wherever_it_lands : Bool :=
     let up : Routed ActMsg := dispatch es rs (Routed.widgets down) 1i64 (at 300.0 300.0)
         (Event.mouse_up MouseButton.left (at 300.0 300.0)) in
     I64.beq (pressed_index es (Routed.widgets up)) (-1i64)
+
+#[test]
+def test_a_click_places_the_caret_at_the_clicked_character : Bool :=
+    // "abcd" at 14 px in this monospace metric is 7 px per character. A click at
+    // field-local x = 15 is between boundaries 14 and 21, nearer 14, so the caret
+    // is at byte 2.
+    let view : Element ActMsg := text_field "q" "abcd" in
+    let f : Frame ActMsg := laid view in
+    let r : Rect := Frame.rect_of f 0i64 in
+    let p : Point := at (r.x + 15.0) (r.y + 4.0) in
+    let down : Routed ActMsg :=
+        dispatch_metrics metrics (Frame.elements f) (Frame.rects_of f) WidgetStates.empty
+            0i64 (at 0.0 0.0) (Event.mouse_down MouseButton.left p) in
+    let s : WidgetState := state_of (Routed.widgets down) (Frame.elements f) 0i64 in
+    I64.beq (WidgetState.caret s) 2i64 && I64.beq (Routed.focus_to down) 0i64
+
+#[test]
+def test_a_click_marks_the_focused_field : Bool :=
+    // The caret is drawn only when the widget table says the field is focused, so
+    // moving the focus INDEX alone would leave a clicked field with no caret and
+    // an idle rim. This is the state bit the shell stores.
+    let view : Element ActMsg := text_field "q" "abcd" in
+    let f : Frame ActMsg := laid view in
+    let r : Rect := Frame.rect_of f 0i64 in
+    let p : Point := at (r.x + 15.0) (r.y + 4.0) in
+    let down : Routed ActMsg :=
+        dispatch_metrics metrics (Frame.elements f) (Frame.rects_of f) WidgetStates.empty
+            (-1i64) (at 0.0 0.0) (Event.mouse_down MouseButton.left p) in
+    let s : WidgetState := state_of (Routed.widgets down) (Frame.elements f) 0i64 in
+    WidgetState.focused s && I64.beq (Routed.focus_to down) 0i64
 
 #[test]
 def test_a_press_on_a_text_field_asks_for_focus : Bool :=

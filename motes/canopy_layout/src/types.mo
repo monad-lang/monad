@@ -274,6 +274,21 @@ pub def Rect.expand (r : Rect) (e : Edges) : Rect :=
         width := F64.max 0.0 (r.width + e.left + e.right),
         height := F64.max 0.0 (r.height + e.top + e.bottom) }
 
+/// `r` moved by `(dx, dy)`.
+pub def Rect.offset (r : Rect) (dx : F64) (dy : F64) : Rect :=
+    { x := r.x + dx, y := r.y + dy, width := r.width, height := r.height }
+
+/// The overlap of `a` and `b`, or a zero-size rect at `a`'s origin when they do
+/// not overlap. A clip is an intersection, not a union.
+pub def Rect.intersect (a : Rect) (b : Rect) : Rect :=
+    let x0 : F64 := F64.max a.x b.x in
+    let y0 : F64 := F64.max a.y b.y in
+    let x1 : F64 := F64.min (a.x + a.width) (b.x + b.width) in
+    let y1 : F64 := F64.min (a.y + a.height) (b.y + b.height) in
+    if Bool.or (F64.gt x0 x1) (F64.gt y0 y1)
+    then { x := x0, y := y0, width := 0.0, height := 0.0 }
+    else { x := x0, y := y0, width := x1 - x0, height := y1 - y0 }
+
 /// Round each component inward to whole pixels, so a rasterizer's rect never
 /// covers a pixel the layout did not claim. The one place the fractional
 /// geometry meets an integer grid.

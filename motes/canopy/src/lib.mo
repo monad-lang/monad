@@ -27,14 +27,19 @@ pub use canopy_layout {
     Limits.unbounded, Limits.exactly, Limits.loose,
     Point, Point.origin, Size, Size.zero,
     Rect, Rect.zero, Rect.contains, Rect.center, Rect.pad, Rect.expand, Rect.round,
+    Rect.offset, Rect.intersect,
     Axis.main, Axis.cross, Axis.main_insets, Axis.cross_insets, Axis.size, Axis.point,
     LayoutStyle, LayoutSpec, LayoutNode,
     measure, layout, spec_length, fixed_or,
-    TextMetrics, TextMetrics.monospace, TextMetrics.size_of, TextMetrics.line_height,
+    TextMetrics, TextMetrics.of, TextMetrics.monospace, TextMetrics.size_of,
+    TextMetrics.line_height, TextMetrics.ascent, TextMetrics.prefix,
+    TextMetrics.wrap_lines, TextMetrics.wrapped, TextMetrics.font,
 }
 
 pub use lib::types {
     FontId, FontId.of_id, FontId.id_of,
+    SliderColors, SliderColors.of, SliderColors.track, SliderColors.fill, SliderColors.knob,
+    SliderColors.mono,
     Primitive,
     MouseButton,
     Modifiers, Modifiers.none, Modifiers.primary,
@@ -58,9 +63,20 @@ pub use lib::a11y {
     build, text_of, describe_node, role_name, Tree.describe,
 }
 
+pub use lib::display {
+    Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.path, Drawn.style, Drawn.is_keyed,
+    Chrome, Chrome.of, Chrome.tag, Chrome.rect, Chrome.clip, Chrome.key, Chrome.path,
+    Chrome.hovered, Chrome.pressed, Chrome.focused,
+    Overlay, Overlay.of, Overlay.rect, Overlay.clip, Overlay.key, Overlay.path,
+    DisplayItem, DisplayList, DisplayList.empty, DisplayList.items, DisplayList.count,
+    display_list_of, Drawn.offset, DisplayItem.offset, offset_items, draws_of,
+    Primitive.scale, scale_rect, scale_point, scale_prims, scale_items,
+    same_item, same_rect,
+}
+
 pub use lib::render {
-    Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.is_keyed,
-    display_list, elements, rects, rect_at, element_at, prims_of,
+    display_list, display_items, display_items_state, scroll_extents,
+    elements, rects, rect_at, element_at, prims_of,
     damage, same_drawn, same_primitive, present_in,
 }
 
@@ -83,6 +99,9 @@ pub use lib::widget {
     WidgetState.grabbed, WidgetState.dragging, WidgetState.grab_y, WidgetState.grab_scroll,
     drag_threshold, past_threshold,
     WidgetStates, WidgetStates.empty, WidgetStates.find, WidgetStates.get,
+    ScrollExtent, ScrollExtent.of, ScrollExtent.path, ScrollExtent.key, ScrollExtent.content,
+    ScrollExtent.viewport, ScrollExtents, ScrollExtents.empty, ScrollExtents.items,
+    ScrollExtents.count, WidgetStates.record_extents,
     WidgetStates.set, WidgetStates.has, WidgetStates.items, WidgetStates.count, WidgetStates.statuses,
     Status, Status.id, Status.hovered, Status.pressed, Status.focused,
     ids_of, clamp_offset, point_of, rect_or_zero,
@@ -94,7 +113,7 @@ pub use lib::input {
     Field.selection, Field.has_selection,
     utf8_width, next_boundary, prev_boundary, snap_back, char_count, advance,
     insert, backspace, delete_forward, delete_selection,
-    move, extend, to_start, to_end, select_all,
+    move, extend, to_start, to_end, select_all, caret_at_x, text_offset,
 }
 
 // Interaction: hover, press, drag, wheel and keys -> widget state + messages.
@@ -103,7 +122,7 @@ pub use lib::event {
     Routed.focus_to, Routed.clipboard,
     quiet, changed, say, repaint, repaint_consumed, changed_by, focus_on, consumed_quietly,
     clip, clip_say,
-    dispatch, pointer_after, reacts, focusable,
+    pointer_after, reacts, focusable,
     topmost, rect_at, element_at, hover_at,
     press_at, release_all, pressed_index,
     knob_size, slider_at, slider_value,
@@ -118,7 +137,8 @@ pub use lib::keys {
 }
 
 pub use lib::headless {
-    Frame, layout_frame, Frame.prims, Frame.prim_count, Frame.rect_of, Frame.element_at,
+    Frame, layout_frame, layout_frame_state, Frame.prims, Frame.items, Frame.prim_count,
+    Frame.rect_of, Frame.element_at,
     Frame.click, Frame.route, Frame.tab, Frame.focusables, Frame.aligned,
     Runtime, Runtime.empty, Runtime.damage_since, Runtime.advance, Runtime.widgets,
     Runtime.with_widgets,

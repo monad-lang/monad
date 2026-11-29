@@ -174,6 +174,14 @@ def SDL_SetClipboardText (text : String) : RawIO Bool
 #[extern "c"]
 def SDL_GetClipboardText : Ptr
 
+// ─── text input / IME ────────────────────────────────────────────────
+
+#[extern "c"]
+def SDL_StartTextInput (w : Ptr) : RawIO Bool
+
+#[extern "c"]
+def SDL_StopTextInput (w : Ptr) : RawIO Bool
+
 // ─── the constants a caller names ────────────────────────────────────
 
 /// `SDL_INIT_VIDEO`: the `SDL_InitFlags` bit for the video subsystem.

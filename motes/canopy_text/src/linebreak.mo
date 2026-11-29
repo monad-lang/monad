@@ -28,6 +28,7 @@
 /// makes a both-at-once rule no caller wants to reason about, so they are separate
 /// functions over the same `Line` type.
 use std::list {List.intercalate}
+use canopy_layout {Size, TextMetrics}
 use lib::font {Font, codepoint_at}
 use lib::shape {Shaped, shape, shape_width}
 
@@ -160,7 +161,8 @@ def close_line (cur : List Word) (lines : List Line) (cur_width : F64) (cur_star
     if I64.beq (List.length cur) 0i64
     then lines
     else
-        let text : String := List.intercalate " " (word_texts cur) in
+        // `cur` was built by consing, so it is in reverse word order.
+        let text : String := List.intercalate " " (word_texts (List.reverse cur)) in
         let l : Line := { text := text, width := cur_width, byte_offset := cur_start } in
         List.cons l lines
 
@@ -258,3 +260,38 @@ def hard_line (f : Font) (s : String) (px : F64) (start : I64) (end_ : I64) : Li
     let text : String := String.slice s start (I64.sub end_ start) in
     let w : F64 := shape_width f text px in
     { text := text, width := w, byte_offset := start }
+
+// ═══ The layout seam ═══
+
+/// `f` as a `canopy_layout` measurer: the bridge a layout pass, a renderer and a
+/// text field all hold.
+///
+/// It lives here rather than in `font.mo` because it must answer wrapping
+/// questions with `wrap`, and `wrap` needs a `Font`; declaring it in `font.mo`
+/// would make the two modules import each other. The name stays `Font.text_metrics`
+/// and `canopy_text/lib.mo` re-exports it, so a caller does not notice.
+///
+/// Every closure captures `f` and its byte source, so one value measures at any
+/// pixel size and needs no re-parse per call.
+pub def Font.text_metrics (f : Font) : TextMetrics :=
+    let size : String -> F64 -> Size := fn (s : String) (px : F64) => Font.measure f s px in
+    let lh : F64 -> F64 := fn (px : F64) => Font.line_height f px in
+    let ascent : F64 -> F64 := fn (px : F64) => Font.ascent f px in
+    let prefix : String -> F64 -> I64 -> F64 :=
+        fn (s : String) (px : F64) (i : I64) => Font.prefix_width f s px i in
+    let lines : String -> F64 -> F64 -> List String :=
+        fn (s : String) (px : F64) (width : F64) => texts_of (wrap f s px width) in
+    let wrapped : String -> F64 -> F64 -> Size :=
+        fn (s : String) (px : F64) (width : F64) =>
+            let z : Size :=
+                { width := longest_line f s px width, height := text_height f s px width } in
+            z in
+    TextMetrics.of size lh ascent prefix lines wrapped 0i64
+
+/// The text of each line, in order.
+#[terminating]
+def texts_of (ls : List Line) : List String :=
+    match ls {
+        List.empty => List.empty,
+        List.cons l rest => List.cons (Line.text l) (texts_of rest),
+    }

@@ -20,7 +20,7 @@ use lib::render {elements}
 
 /// A text field element with `id` and `value`.
 def field (id : String) (value : String) : Element Unit :=
-    Element.text_input id value (fn (_s : String) => Unit.unit)
+    Element.text_input id value 14.0 (Color.black) (fn (_s : String) => Unit.unit)
 
 /// An anonymous element.
 def plain : Element Unit := Element.text "hi" 16.0 (Color.black)

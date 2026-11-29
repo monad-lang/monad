@@ -11,7 +11,7 @@ use canopy::a11y {
     Tree.focused_node, Tree.nodes, Tree.root, Tree.size, Tree.describe, build,
     describe_node, join_described, role_name, text_of,
 }
-use canopy::types {Element}
+use canopy::types {Element, SliderColors}
 use canopy_paint {Color}
 
 // ═══ Helpers ═══
@@ -78,7 +78,8 @@ def test_a_checkbox_carries_its_state : Bool :=
     // A checkbox whose state was dropped reads as "not checked" forever, which is a
     // whole-class accessibility failure: a screen reader user cannot tell a checked box
     // from an unchecked one.
-    let view : Element I64 := Element.checkbox "Remember me" true (fn (b : Bool) => 1i64) in
+    let box : Element I64 := Element.text "Remember me" 14.0 (Color.black) in
+    let view : Element I64 := Element.checkbox box true (fn (b : Bool) => 1i64) in
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
@@ -89,7 +90,8 @@ def test_a_checkbox_carries_its_state : Bool :=
 
 #[test]
 def test_an_unchecked_checkbox_says_so : Bool :=
-    let view : Element I64 := Element.checkbox "Remember me" false (fn (b : Bool) => 1i64) in
+    let box : Element I64 := Element.text "Remember me" 14.0 (Color.black) in
+    let view : Element I64 := Element.checkbox box false (fn (b : Bool) => 1i64) in
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
@@ -98,7 +100,7 @@ def test_an_unchecked_checkbox_says_so : Bool :=
 
 #[test]
 def test_a_text_field_carries_its_value : Bool :=
-    let view : Element I64 := Element.text_input "name" "ada" (fn (s : String) => 1i64) in
+    let view : Element I64 := Element.text_input "name" "ada" 14.0 (Color.black) (fn (s : String) => 1i64) in
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
@@ -110,7 +112,7 @@ def test_a_text_field_carries_its_value : Bool :=
 #[test]
 def test_a_slider_carries_its_number : Bool :=
     let view : Element I64 :=
-        Element.slider "vol" 42.0 0.0 100.0 (fn (v : F64) => 1i64) in
+        Element.slider "vol" 42.0 0.0 100.0 SliderColors.mono (fn (v : F64) => 1i64) in
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
@@ -344,15 +346,15 @@ def test_a_leaf_below_the_root_still_gets_the_frames_bounds : Bool :=
 /// Three controls in a column, so the focus numbering has something to skip over.
 def focus_view (u : Unit) : Element I64 :=
     let kids : List (Element I64) := List.cons (btn "A")
-        (List.cons (Element.checkbox "x" true (fn (b : Bool) => 1i64))
-            (List.cons (Element.text_input "f" "" (fn (s : String) => 1i64)) List.empty)) in
+        (List.cons (Element.checkbox (Element.text "x" 14.0 (Color.black)) true (fn (b : Bool) => 1i64))
+            (List.cons (Element.text_input "f" "" 14.0 (Color.black) (fn (s : String) => 1i64)) List.empty)) in
     Element.column 8.0 Align.align_start kids
 
 /// A heading, a field, a checkbox and a button -- the integration shape.
 def form_view (u : Unit) : Element I64 :=
     let kids : List (Element I64) := List.cons (Element.text "Sign in" 18.0 (Color.black))
-        (List.cons (Element.text_input "email" "a@b" (fn (s : String) => 1i64))
-            (List.cons (Element.checkbox "Remember" true (fn (b : Bool) => 2i64))
+        (List.cons (Element.text_input "email" "a@b" 14.0 (Color.black) (fn (s : String) => 1i64))
+            (List.cons (Element.checkbox (Element.text "Remember" 14.0 (Color.black)) true (fn (b : Bool) => 2i64))
                 (List.cons (btn "Go") List.empty))) in
     Element.column 12.0 Align.align_start kids
 

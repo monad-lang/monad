@@ -26,7 +26,8 @@
 use canopy_layout {TextMetrics}
 use lib::bytes {Bytes}
 use lib::fixtures::ui_font {ui_font}
-use lib::font {Font, Font.parse, Font.text_metrics}
+use lib::font {Font, Font.parse}
+use lib::linebreak {Font.text_metrics}
 
 /// The bundled font's bytes.
 pub def bytes (u : Unit) : List U8 := ui_font

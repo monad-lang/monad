@@ -14,7 +14,7 @@
 /// in one module would make every constructor pattern need a qualified
 /// spelling, which the parser does not accept in a `match`.
 use canopy::headless {Frame, layout_frame}
-use canopy::render {Drawn, Drawn.prim}
+use canopy {Drawn, Drawn.prim}
 use canopy::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
 use canopy::types {Element, Event, FontId, Modifiers, MouseButton, Primitive}
 use canopy_layout {Point, Rect, Size, TextMetrics}

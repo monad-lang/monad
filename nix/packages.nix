@@ -144,6 +144,12 @@ in
 
     file
 
+    # The Canopy visual goldens (`fixtures/canopy/*.ppm`) are stored in Git
+    # LFS. Without this, a fresh checkout inside the dev shell cannot smudge
+    # them and `scripts/check-canopy-snapshots.sh --check` sees pointer files
+    # instead of frames.
+    git-lfs
+
     # The tools the CI scripts under scripts/ call, declared here because a
     # bare `run:` step in CI gets the runner HOST path, not this shell's --
     # and that path has neither `awk` nor `lscpu`. Run 36313431973's `test`

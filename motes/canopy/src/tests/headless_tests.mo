@@ -9,11 +9,17 @@ use canopy_layout {Align, Edges, Length, Point, Rect, Size}
 use canopy_paint {Color}
 use lib::types {Element, Event, Modifiers, MouseButton}
 use canopy_layout {TextMetrics, TextMetrics.monospace}
-use lib::render {Drawn}
+use lib::display {DisplayItem, DisplayList, DisplayList.items, Drawn, Overlay.rect}
 use lib::headless {
-    Frame, Runtime, Step, layout_frame, Frame.click, Frame.rect_of, Frame.prim_count,
-    Frame.aligned, Frame.focusables, Runtime.empty, Runtime.advance, Runtime.damage_since,
-    Step.message, Step.frame, Step.focused, step,
+    Frame, Runtime, Step, layout_frame, layout_frame_state, Frame.click, Frame.rect_of,
+    Frame.prim_count, Frame.aligned, Frame.focusables, Frame.items, Frame.element_at,
+    Runtime.empty, Runtime.advance, Runtime.damage_since, Step.message, Step.frame,
+    Step.focused, step,
+}
+use lib::render {scroll_extents}
+use lib::widget {
+    ScrollExtent, ScrollExtent.content, ScrollExtent.key, ScrollExtent.path, ScrollExtents,
+    WidgetId, WidgetState, WidgetState.max_scroll, WidgetStates,
 }
 use lib::route {hits, key_of}
 use lib::types {key_hash}
@@ -131,7 +137,9 @@ def test_counter_step_reports_the_message_and_the_model_moves : Bool :=
     let rt : Runtime CounterMsg := Runtime.empty Unit.unit in
     let f : Frame CounterMsg := layout_frame metrics (counter_view m) (area 400.0 400.0) in
     let button : Rect := Frame.rect_of f 3i64 in
-    let s : Step CounterMsg := step metrics (counter_view m) (area 400.0 400.0) (press (button.x + 1.0) (button.y + 1.0)) rt in
+    let at_button : Event := press (button.x + 1.0) (button.y + 1.0) in
+    let s : Step CounterMsg :=
+        step metrics (counter_view m) (area 400.0 400.0) at_button rt in
     match Step.message s {
         Option.some msg =>
             let m2 : Counter := counter_update m msg in
@@ -225,7 +233,7 @@ def checkbox_rows (items : List (Pair String Bool)) (n : I64) : List (Element To
             match p {
                 Pair.pair label done =>
                     List.cons
-                        (Element.checkbox label done (fn (_b : Bool) => TodoMsg.toggle n))
+                        (Element.checkbox (Element.text label 14.0 black) done (fn (_b : Bool) => TodoMsg.toggle n))
                         (checkbox_rows rest (n + 1i64)),
             },
     }
@@ -236,11 +244,12 @@ def two_items : Todo :=
 
 #[test]
 def test_todo_checkbox_click_toggles_the_right_item : Bool :=
-    // The column is element 0, so "milk" is 1 and "eggs" is 2. Clicking the
-    // SECOND row's rect must toggle `eggs` and leave `milk` alone.
+    // The column is element 0; each checkbox is a wrapper (1, 3) around its label
+    // text (2, 4). Clicking the SECOND checkbox's rect must toggle `eggs` and
+    // leave `milk` alone.
     let m : Todo := two_items in
     let f : Frame TodoMsg := layout_frame metrics (todo_view m) (area 400.0 400.0) in
-    let row1 : Rect := Frame.rect_of f 2i64 in
+    let row1 : Rect := Frame.rect_of f 3i64 in
     match Frame.click f (at (row1.x + 2.0) (row1.y + 2.0)) {
         Option.some msg =>
             let m2 : Todo := todo_update m msg in
@@ -259,13 +268,14 @@ def test_todo_checkbox_click_toggles_the_right_item : Bool :=
 
 #[test]
 def test_todo_rows_are_stacked_with_the_gap : Bool :=
-    // A checkbox's label is measured at 14 px, so the metric scales by
+    // A checkbox's label text is measured at 14 px, so the metric scales by
     // 14/16 = 0.875: "milk" is 4 chars * 8 px * 0.875 = 28 wide, and the line
     // height is 16 * 0.875 = 14. With an 8 px gap the rows sit at y=0 and y=22.
-    // The column is 0, so the rows are 1 and 2.
+    // The column is 0; each checkbox wrapper (1, 3) has the same rect as the label
+    // text it wraps.
     let f : Frame TodoMsg := layout_frame metrics (todo_view two_items) (area 400.0 400.0) in
     rect_eq (Frame.rect_of f 1i64) 0.0 0.0 28.0 14.0
-        && rect_eq (Frame.rect_of f 2i64) 0.0 22.0 28.0 14.0
+        && rect_eq (Frame.rect_of f 3i64) 0.0 22.0 28.0 14.0
 
 #[test]
 def test_todo_toggling_twice_returns_to_the_start : Bool :=
@@ -325,8 +335,8 @@ def test_shift_tab_from_the_first_focusable_wraps_to_the_last : Bool :=
 def test_widget_state_is_keyed_by_the_explicit_id : Bool :=
     // Two text inputs with different ids must not share a caret slot; two
     // anonymous widgets deliberately do.
-    let a : Element CounterMsg := Element.text_input "left" "" (fn (_s : String) => CounterMsg.reset) in
-    let b : Element CounterMsg := Element.text_input "right" "" (fn (_s : String) => CounterMsg.reset) in
+    let a : Element CounterMsg := Element.text_input "left" "" 14.0 black (fn (_s : String) => CounterMsg.reset) in
+    let b : Element CounterMsg := Element.text_input "right" "" 14.0 black (fn (_s : String) => CounterMsg.reset) in
     let anon : Element CounterMsg := Element.text "x" 16.0 black in
     String.beq (key_of a) "left"
         && String.beq (key_of b) "right"
@@ -344,8 +354,8 @@ def test_every_element_shape_keeps_the_frame_aligned : Bool :=
     let shapes : List (Element CounterMsg) := [
         Element.text "t" 16.0 black,
         Element.button (Element.text "b" 16.0 black) (Option.some CounterMsg.reset),
-        Element.checkbox "c" false (fn (_b : Bool) => CounterMsg.reset),
-        Element.text_input "i" "v" (fn (_s : String) => CounterMsg.reset),
+        Element.checkbox (Element.text "c" 14.0 black) false (fn (_b : Bool) => CounterMsg.reset),
+        Element.text_input "i" "v" 14.0 black (fn (_s : String) => CounterMsg.reset),
         Element.row 4.0 Align.align_start [Element.text "a" 16.0 black, Element.text "b" 16.0 black],
         Element.column 4.0 Align.align_start [Element.text "a" 16.0 black],
         Element.container (Edges.all 4.0) Length.fill Length.fill (Element.text "x" 16.0 black),
@@ -367,3 +377,141 @@ def all_aligned (shapes : List (Element CounterMsg)) : Bool :=
 
 def rect_eq (r : Rect) (x : F64) (y : F64) (w : F64) (h : F64) : Bool :=
     F64.beq r.x x && F64.beq r.y y && F64.beq r.width w && F64.beq r.height h
+
+// ═══ The display list's structural items ═══
+
+/// Every chrome item's rect, in order.
+#[terminating]
+def chrome_rects (items : List DisplayItem) : List Rect :=
+    match items {
+        List.empty => List.empty,
+        List.cons i rest =>
+            match i {
+                DisplayItem.chrome c => List.cons c.rect (chrome_rects rest),
+                _ => chrome_rects rest,
+            },
+    }
+
+#[test]
+def test_chrome_is_one_item_at_the_styled_box : Bool :=
+    // The failure this pins: chrome used to be emitted per primitive at the
+    // primitive's own rect, so a padded button's background was label-sized and a
+    // card drew one surface per line. There must be exactly ONE chrome item, and
+    // its rect must be the padded box the solver gave the styled element.
+    let view : Element Unit := Element.keyed "b"
+        (Element.styled "button"
+            (Element.container (Edges.all 8.0) (Length.shrink) (Length.shrink)
+                (Element.text "Go" 16.0 black))) in
+    let f : Frame Unit := layout_frame_state metrics WidgetStates.empty view (area 400.0 400.0) in
+    let rects : List Rect := chrome_rects (DisplayList.items (Frame.items f)) in
+    match rects {
+        List.empty => false,
+        List.cons cr rest =>
+            let tr : Rect := Frame.rect_of f 3i64 in
+            let outer : Rect := Frame.rect_of f 2i64 in
+            List.length rest == 0
+                && F64.gt cr.width tr.width
+                && F64.beq cr.x outer.x,
+    }
+
+#[test]
+def test_a_scroll_region_records_its_content_extent : Bool :=
+    // `max_scroll` used to remain zero forever, so a wheel clamped to nothing and
+    // the region never moved. The layout walk now records content/viewport, and
+    // `record_extents` turns that into a real maximum.
+    let rows : List (Element Unit) := ten_rows 10i64 in
+    let view : Element Unit := Element.container (Edges.all 0.0)
+        (Length.fixed 100.0) (Length.fixed 60.0)
+        (Element.scrollable "list" (Element.column 0.0 Align.align_start rows)) in
+    let exts : ScrollExtents := scroll_extents metrics view (area 200.0 200.0) in
+    match ScrollExtents.items exts {
+        List.empty => false,
+        List.cons e rest =>
+            let ws : WidgetStates := WidgetStates.record_extents WidgetStates.empty exts in
+            let id : WidgetId := { path := ScrollExtent.path e, key := ScrollExtent.key e } in
+            let s : WidgetState := WidgetStates.get ws id in
+            F64.gt (ScrollExtent.content e) (ScrollExtent.viewport e)
+                && F64.gt (WidgetState.max_scroll s) 0.0,
+    }
+
+#[terminating]
+def ten_rows (n : I64) : List (Element Unit) :=
+    if I64.lt n 1i64
+    then List.empty
+    else
+        List.cons (Element.text "row" 16.0 black) (ten_rows (I64.sub n 1i64))
+
+/// A scroll region below a sibling with children, so its pre-order path is not
+/// simply its sibling index.
+def scroll_below_a_button : Element Unit :=
+    Element.column 0.0 Align.align_start [
+        Element.button (Element.text "b" 16.0 black) Option.none,
+        Element.container Edges.zero (Length.fixed 100.0) (Length.fixed 60.0)
+            (Element.scrollable "list"
+                (Element.column 0.0 Align.align_start (ten_rows 10i64))),
+    ]
+
+/// Whether `e` is a scroll region filed under `want`.
+def is_scrollable_named (e : Element Unit) (want : String) : Bool :=
+    match e {
+        Element.scrollable sid child => String.beq sid want,
+        _ => false,
+    }
+
+#[test]
+def test_a_scroll_extent_reports_content_height_and_real_path : Bool :=
+    // Two bugs at once: `content` was an absolute bottom, so a region below a
+    // heading scrolled past its last row by the region's own y; and a sibling
+    // advanced the recorded path by one instead of by the preceding subtree, so
+    // the router read a different slot than `record_extents` wrote.
+    let view : Element Unit := scroll_below_a_button in
+    let f : Frame Unit := layout_frame metrics view (area 200.0 200.0) in
+    let exts : ScrollExtents := scroll_extents metrics view (area 200.0 200.0) in
+    match ScrollExtents.items exts {
+        List.empty => false,
+        List.cons e rest =>
+            let ws : WidgetStates := WidgetStates.record_extents WidgetStates.empty exts in
+            let id : WidgetId := { path := ScrollExtent.path e, key := ScrollExtent.key e } in
+            let s : WidgetState := WidgetStates.get ws id in
+            let points_at_region : Bool :=
+                match Frame.element_at f (ScrollExtent.path e) {
+                    Option.some el => is_scrollable_named el "list",
+                    Option.none => false,
+                } in
+            F64.beq (ScrollExtent.content e) 160.0
+                && F64.beq (WidgetState.max_scroll s) 100.0
+                && points_at_region,
+    }
+
+/// The first caret item's rect, or `none` when the frame drew no caret.
+#[terminating]
+def first_caret (items : List DisplayItem) : Option Rect :=
+    match items {
+        List.empty => Option.none,
+        List.cons i rest =>
+            match i {
+                DisplayItem.caret o => Option.some (Overlay.rect o),
+                _ => first_caret rest,
+            },
+    }
+
+#[test]
+def test_the_caret_stays_inside_an_overflowing_field : Bool :=
+    // A caret at the end of an overflowing value sits at the field's right edge;
+    // with the clip half-open it would be clipped away entirely. The last 1.5
+    // units stay inside the box.
+    let id : WidgetId := { path := 0i64, key := "q" } in
+    let s : WidgetState := { WidgetState.initial with focused := true, caret := 16i64 } in
+    let ws : WidgetStates := WidgetStates.set WidgetStates.empty id s in
+    let view : Element Unit := Element.container Edges.zero (Length.fixed 40.0)
+        (Length.fixed 20.0)
+        (Element.text_input "q" "abcdefghijklmnop" 14.0 black
+            (fn (_s : String) => Unit.unit)) in
+    let f : Frame Unit := layout_frame_state metrics ws view (area 200.0 200.0) in
+    let field : Rect := Frame.rect_of f 1i64 in
+    match first_caret (DisplayList.items (Frame.items f)) {
+        Option.none => false,
+        Option.some c =>
+            Bool.not (F64.gt field.x c.x)
+                && Bool.not (F64.gt (c.x + c.width) (field.x + field.width)),
+    }

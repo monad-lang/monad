@@ -14,9 +14,17 @@
 /// it -- which is why `lower.mo` states it so loudly.
 use canopy_layout {LayoutNode, Point, Rect, Size}
 use canopy_paint {Color, PathCmd}
-use lib::types {Element, FontId, Primitive}
+use lib::types {Element, FontId, Primitive, SliderColors}
 use canopy_layout {TextMetrics}
+use lib::display {
+    Chrome, DisplayItem, DisplayList, Drawn, Overlay, display_list_of, draws_of, offset_items,
+}
 use lib::lower {tree_spec, layout_of}
+use lib::widget {
+    WidgetId, WidgetState, WidgetState.hovered, WidgetState.pressed, WidgetState.focused,
+    WidgetState.scroll, WidgetState.caret, WidgetState.anchor, WidgetStates,
+    ScrollExtent, ScrollExtents,
+}
 
 // ═══ Flattening ═══
 
@@ -42,6 +50,10 @@ def direct_children (e : Element Msg) : List (Element Msg) :=
         Element.row spacing align children => children,
         Element.column spacing align children => children,
         Element.stack layers => layers,
+        // A checkbox now carries its mark and label as a child element, the same
+        // shape a button's label has. Without this arm the layout gave the child a
+        // rect and the renderer never walked it, so the control simply vanished.
+        Element.checkbox label checked on_toggle => List.cons label List.empty,
         Element.button label on_press => List.cons label List.empty,
         Element.container padding width height child => container_children e,
         Element.scrollable sid child => List.cons child List.empty,
@@ -102,97 +114,335 @@ pub def element_at (i : I64) (es : List (Element Msg)) : Option (Element Msg) :=
 
 // ═══ The display list ═══
 
-/// One entry: the primitive, the rect it came from, and the KEY of the element
-/// that produced it.
+// `Drawn`, `DisplayItem` and `DisplayList` live in `lib::display` now: a theme
+// paints chrome items rather than per-entry tags, and a shell needs the whole
+// item stream (clips, caret, selection), not just the primitives.
+
+/// The display list for `e`, with no runtime state. The compatibility entry point
+/// for callers that only paint primitives; a shell uses `display_items_state`.
 ///
-/// The rect is what a damage diff names to repaint a region rather than the whole
-/// surface. The key is what lets that diff match an entry across frames when the
-/// tree SHAPE changed: a `keyed` element keeps its identity while a sibling is
-/// inserted above it, so its pixels are not repainted for having moved. A
-/// keyless element answers `""` and is matched by position, which is the
-/// documented fallback (`canopy::types`' `Element.key`).
-pub struct Drawn {
-    bounds : Rect,
-    prim : Primitive,
-    key : String := "",
-    /// The nearest enclosing `Element.styled` tag, or `""`. What a theme matches
-    /// on to decide which entries want chrome, so it never has to know an
-    /// element's index.
-    style : String := "",
+/// Named `display_list`, not `frame`: `Frame`'s own constructor is `frame`, and a
+/// def with that spelling makes `frame m e area` ambiguous.
+pub def display_list (m : TextMetrics) (e : Element Msg) (area : Rect) : List Drawn :=
+    draws_of (DisplayList.items (display_items m e area))
+
+/// The item stream for `e` with an empty widget table.
+pub def display_items (m : TextMetrics) (e : Element Msg) (area : Rect) : DisplayList :=
+    display_items_state m WidgetStates.empty e area
+
+/// Walk the element tree and the layout tree together, producing the item stream a
+/// themed renderer consumes.
+///
+/// The walk threads three pieces of state that must stop at a subtree boundary:
+/// the inherited key, the inherited style tag (for the compatibility `style`
+/// field), and the current clip. It also returns the next pre-order index so a
+/// `chrome` item can carry the styled node's own path.
+pub def display_items_state (m : TextMetrics) (ws : WidgetStates) (e : Element Msg)
+    (area : Rect) : DisplayList :=
+    let node : LayoutNode := layout_of m e area in
+    let walked : Walk := walk_items m ws e node "" "" Option.none area 0i64 in
+    display_list_of walked.items
+
+/// The scroll extents of `e`: one per `scrollable`, in pre-order, with the
+/// region's own pre-order index in `path`.
+pub def scroll_extents (m : TextMetrics) (e : Element Msg) (area : Rect) : ScrollExtents :=
+    let node : LayoutNode := layout_of m e area in
+    let walked : ExtentWalk := extent_walk e node 0i64 in
+    let e2 : ScrollExtents := { items := walked.items } in e2
+
+/// One element's extents and the next free pre-order index.
+///
+/// The index has to travel with the extents: a scroll region's `path` is what
+/// `record_extents` files `max_scroll` under, and the router reads that slot by
+/// the SAME index. Advancing a sibling by one (rather than by the preceding
+/// subtree's size) would give every later region a path the router never uses.
+struct ExtentWalk {
+    items : List ScrollExtent,
+    next : I64,
 }
 
-/// The rect this entry occupies.
-pub def Drawn.bounds (d : Drawn) : Rect := d.bounds
-
-/// The primitive to draw. `draw_with` takes `List Primitive`, so a caller that
-/// has a display list maps this over it (`canopy_desktop`'s `prims_of_drawn`).
-pub def Drawn.prim (d : Drawn) : Primitive := d.prim
-
-/// The key of the element this entry came from, or `""` for an anonymous one.
-pub def Drawn.key (d : Drawn) : String := d.key
-
-/// Whether this entry may be matched to another frame by key rather than by
-/// position. Not reachable as `d.is_keyed` (see `same_key`).
-pub def Drawn.is_keyed (d : Drawn) : Bool := Bool.not (String.is_empty d.key)
-
-/// The style tag this entry carries, or `""`.
-pub def Drawn.style (d : Drawn) : String := d.style
-
-/// The display list for `e` laid out in `area`. Named `display_list`, not
-/// `frame`: `Frame`'s own constructor is `frame`, and a def with that spelling
-/// makes `frame m e area` ambiguous.
-///
-/// `draw` walks the element pre-order against the rect pre-order. A leaf
-/// contributes its own primitive (`text` a `text_run`, a `canvas` whatever its
-/// closure returns); a structural element contributes nothing here -- a `row`
-/// only gets a primitive once a theme gives it a background, and `lower.mo`'s
-/// invariant is what makes that a one-line change rather than a re-indexing.
-#[terminating]
-pub def display_list (m : TextMetrics) (e : Element Msg) (area : Rect) : List Drawn :=
-    let node : LayoutNode := layout_of m e area in
-    walk e node "" ""
-
-/// The display list, as a REAL recursion over the element tree and the layout tree
-/// together.
-///
-/// The flat version zipped `elements e` against `rects node`, which is the same
-/// order but loses the SUBTREE boundaries -- and both a style tag and a key are
-/// exactly pieces of state that have to reach a subtree and stop. Walking both trees
-/// together gives each a natural scope: `Element.keyed k child` stamps `child`'s
-/// entries with `k` and `Element.styled tag child` stamps them with `tag`, neither
-/// reaching outside its own subtree.
-///
-/// **Inherited, not per-element.** A widget is a COMPOSITION -- a button is a label
-/// inside a padded container inside a row -- so the entries that draw it come from
-/// three different elements, and only the outermost is keyed and tagged. Stamping
-/// each element's own key alone would leave a button's box anonymous and untinted,
-/// and the first version of this did exactly that. Inheritance is what makes
-/// `button`, `card` and every other builder work without each inner node repeating
-/// the key.
-///
-/// `elements`/`rects` stay the flat walk the router indexes by; that this function's
-/// output is index-aligned with them is pinned by a test.
-#[terminating]
-def walk (e : Element Msg) (node : LayoutNode) (outer_style : String) (outer_key : String)
-    : List Drawn :=
-    let here : String := style_under outer_style (Element.style e) in
-    let key : String := key_under outer_key (Element.key e) in
-    let own : List Drawn :=
-        with_style_tag here (with_key_tag key (prims_of e node.bounds)) in
-    List.append own (walk_children (direct_children e) node.children here key)
+def mk_extent_walk (items : List ScrollExtent) (next : I64) : ExtentWalk :=
+    { items := items, next := next }
 
 #[terminating]
-def walk_children (es : List (Element Msg)) (nodes : List LayoutNode) (style : String)
-    (key : String) : List Drawn :=
+def extent_walk (e : Element Msg) (node : LayoutNode) (path : I64) : ExtentWalk :=
+    match e {
+        Element.scrollable sid child =>
+            let viewport_bottom : F64 := node.bounds.y + node.bounds.height in
+            let bottom : F64 := subtree_bottom node.children viewport_bottom in
+            // `content` is a HEIGHT, because `WidgetState.with_extent` subtracts
+            // the viewport height. An absolute bottom would add the region's own
+            // y offset to every maximum, so a list below a heading would scroll
+            // past its last row and refuse to move for that same distance going
+            // back.
+            let content : F64 := F64.sub bottom node.bounds.y in
+            let here : ScrollExtent :=
+                ScrollExtent.of path sid content (node.bounds.height) in
+            let inner : ExtentWalk :=
+                match node.children {
+                    List.empty => mk_extent_walk List.empty (I64.add path 1i64),
+                    List.cons cn _ => extent_walk child cn (I64.add path 1i64),
+                } in
+            mk_extent_walk (List.cons here inner.items) inner.next,
+        _ => extent_children (direct_children e) node.children (I64.add path 1i64),
+    }
+
+#[terminating]
+def extent_children (es : List (Element Msg)) (nodes : List LayoutNode) (path : I64)
+    : ExtentWalk :=
     match es {
-        List.empty => List.empty,
+        List.empty => mk_extent_walk List.empty path,
         List.cons e rest =>
             match nodes {
-                List.empty => List.empty,
+                List.empty => mk_extent_walk List.empty path,
                 List.cons n rest_n =>
-                    List.append (walk e n style key) (walk_children rest rest_n style key),
+                    let here : ExtentWalk := extent_walk e n path in
+                    let there : ExtentWalk := extent_children rest rest_n here.next in
+                    mk_extent_walk (List.append here.items there.items) there.next,
             },
     }
+
+/// One element's walk: the items and the next free pre-order index.
+struct Walk {
+    items : List DisplayItem,
+    next : I64,
+}
+
+def mk_walk (items : List DisplayItem) (next : I64) : Walk :=
+    { items := items, next := next }
+
+#[terminating]
+def walk_items (m : TextMetrics) (ws : WidgetStates) (e : Element Msg) (node : LayoutNode)
+    (outer_style : String) (outer_key : String) (control : Option WidgetId) (clip : Rect)
+    (path : I64) : Walk :=
+    match e {
+        Element.scrollable sid child =>
+            walk_scroll m ws sid child node outer_key control clip path,
+        _ => walk_plain m ws e node outer_style outer_key control clip path,
+    }
+
+/// A scroll region: clip to the viewport, walk the child, shift its items by the
+/// current offset, and close the clip.
+///
+/// The content extent is read from the laid-out subtree's bottom edge. A real
+/// `LayoutSpec.scroll` will carry it explicitly; until then the solver already
+/// places overflowing children past the viewport, so the union of their rects is
+/// the honest answer.
+#[terminating]
+def walk_scroll (m : TextMetrics) (ws : WidgetStates) (sid : String) (child : Element Msg)
+    (node : LayoutNode) (outer_key : String) (control : Option WidgetId) (clip : Rect)
+    (path : I64) : Walk :=
+    let key : String := key_under outer_key sid in
+    let viewport : Rect := node.bounds in
+    let id : WidgetId := widget_id path sid in
+    let s : WidgetState := WidgetStates.get ws id in
+    let bottom : F64 := subtree_bottom node.children (viewport.y + viewport.height) in
+    let max : F64 := F64.max 0.0 (bottom - (viewport.y + viewport.height)) in
+    let off : F64 := clamp_scroll (WidgetState.scroll s) max in
+    let clip2 : Rect := Rect.intersect clip viewport in
+    let inner : Walk :=
+        match node.children {
+            List.empty => mk_walk List.empty (I64.add path 1i64),
+            List.cons child_node _ =>
+                walk_items m ws child child_node "" key control clip2 (I64.add path 1i64),
+        } in
+    let shifted : List DisplayItem := offset_items inner.items 0.0 (0.0 - off) in
+    let opened : List DisplayItem := List.cons (DisplayItem.push_clip viewport) List.empty in
+    let closed : List DisplayItem := List.cons DisplayItem.pop_clip List.empty in
+    mk_walk (List.append opened (List.append shifted closed)) inner.next
+
+/// The ordinary element: chrome for a styled node, its own primitives, then its
+/// children.
+#[terminating]
+def walk_plain (m : TextMetrics) (ws : WidgetStates) (e : Element Msg) (node : LayoutNode)
+    (outer_style : String) (outer_key : String) (control : Option WidgetId) (clip : Rect)
+    (path : I64) : Walk :=
+    let here_style : String := style_under outer_style (Element.style e) in
+    let here_key : String := key_under outer_key (Element.key e) in
+    let control2 : Option WidgetId :=
+        if is_control e then Option.some (widget_id path (Element.key e)) else control in
+    let chrome : List DisplayItem :=
+        if String.is_empty (Element.style e)
+        then List.empty
+        else
+            let s : WidgetState := WidgetStates.get ws (chrome_id e here_key path control) in
+            List.cons
+                (DisplayItem.chrome
+                    (Chrome.of (Element.style e) node.bounds clip here_key path
+                        (WidgetState.hovered s) (WidgetState.pressed s)
+                        (WidgetState.focused s)))
+                List.empty in
+    let own : List DisplayItem :=
+        match e {
+            Element.text_input id value px ink on_input =>
+                input_items m ws value px ink id node.bounds clip here_key path here_style,
+            _ => draw_items (prims_of m e node.bounds) clip here_key path here_style,
+        } in
+    let kids : Walk :=
+        walk_children_items m ws (direct_children e) node.children here_style here_key control2
+            clip (I64.add path 1i64) in
+    mk_walk (List.append chrome (List.append own kids.items)) kids.next
+
+/// The widget-state identity a styled element's chrome should read.
+///
+/// The runtime files an interactive control's state under its OWN key/path, while
+/// a styled wrapper is a different element. The nearest interactive ANCESTOR wins
+/// (a button's label lives inside the button); an ancestor-less wrapper falls
+/// back to the first keyed descendant (a text input's id is on the field inside
+/// its padded box).
+///
+/// This is a bridge, not the final identity scheme: `WidgetIds` will make the
+/// renderer, router and theme read one index-aligned list. Until then this is
+/// what makes hover and focus visibly attach to the right widget.
+def chrome_id (e : Element Msg) (here_key : String) (path : I64)
+    (control : Option WidgetId) : WidgetId :=
+    match control {
+        Option.some id => id,
+        Option.none =>
+            match keyed_control_in (direct_children e) {
+                Option.some k => widget_id path k,
+                Option.none =>
+                    if String.is_empty here_key
+                    then descendant_id (direct_children e) path
+                    else widget_id path here_key,
+            },
+    }
+
+/// The key of the first keyed interactive descendant, if there is one. A text
+/// input's id is on the field inside its padded/tagged box; the box's inherited
+/// key (a surrounding card's, say) is the WRONG identity for the field's focus.
+#[terminating]
+def keyed_control_in (es : List (Element Msg)) : Option String :=
+    match es {
+        List.empty => Option.none,
+        List.cons e rest =>
+            if Bool.and (is_control e) (Bool.not (String.is_empty (Element.key e)))
+            then Option.some (Element.key e)
+            else
+                match keyed_control_in (direct_children e) {
+                    Option.some k => Option.some k,
+                    Option.none => keyed_control_in rest,
+                },
+    }
+
+/// The first descendant with a non-empty key, or an anonymous id at `path`.
+#[terminating]
+def descendant_id (es : List (Element Msg)) (path : I64) : WidgetId :=
+    match es {
+        List.empty => WidgetId.at path,
+        List.cons e rest =>
+            if String.is_empty (Element.key e)
+            then descendant_id (direct_children e) path
+            else widget_id path (Element.key e),
+    }
+
+/// Whether an element is one the runtime files interaction state for.
+def is_control (e : Element Msg) : Bool :=
+    match e {
+        Element.button label on_press => true,
+        Element.checkbox label checked on_toggle => true,
+        Element.text_input id value px ink on_input => true,
+        Element.slider id value lo hi colors on_change => true,
+        _ => false,
+    }
+
+#[terminating]
+def walk_children_items (m : TextMetrics) (ws : WidgetStates) (es : List (Element Msg))
+    (nodes : List LayoutNode) (style : String) (key : String) (control : Option WidgetId)
+    (clip : Rect) (path : I64) : Walk :=
+    match es {
+        List.empty => mk_walk List.empty path,
+        List.cons e rest =>
+            match nodes {
+                List.empty => mk_walk List.empty path,
+                List.cons n rest_n =>
+                    let here : Walk := walk_items m ws e n style key control clip path in
+                    let there : Walk :=
+                        walk_children_items m ws rest rest_n style key control clip here.next in
+                    mk_walk (List.append here.items there.items) there.next,
+            },
+    }
+
+/// A text field: selection behind the value, caret after it, all clipped to the
+/// field and shifted horizontally so the caret stays visible.
+///
+/// The caret/anchor are BYTE offsets (a UTF-8 boundary invariant owned by
+/// `canopy::input`), and prefix widths come from the same `TextMetrics` the
+/// layout used, so the caret lands exactly where the glyphs were shaped.
+def input_items (m : TextMetrics) (ws : WidgetStates) (value : String) (px : F64)
+    (ink : Color) (id : String) (r : Rect) (clip : Rect) (key : String) (path : I64)
+    (style : String) : List DisplayItem :=
+    let s : WidgetState := WidgetStates.get ws (widget_id path id) in
+    let caret : I64 := WidgetState.caret s in
+    let anchor : I64 := WidgetState.anchor s in
+    let text_size : Size := TextMetrics.size_of m value px in
+    let text_w : F64 := text_size.width in
+    let caret_x : F64 := TextMetrics.prefix m value px caret in
+    let visible : F64 := r.width in
+    let max_off : F64 := F64.max 0.0 (text_w - visible) in
+    let want : F64 := caret_x - (visible - 4.0) in
+    let off : F64 := clamp_scroll want max_off in
+    let lo : I64 := if I64.lt caret anchor then caret else anchor in
+    let hi : I64 := if I64.lt caret anchor then anchor else caret in
+    let sel_x : F64 := TextMetrics.prefix m value px lo in
+    let sel_w : F64 := F64.max 0.0 (TextMetrics.prefix m value px hi - sel_x) in
+    let sel : Rect :=
+        { x := r.x + sel_x - off, y := r.y, width := sel_w, height := r.height } in
+    let raw_caret_x : F64 := r.x + caret_x - off in
+    // The clip is `r`, and a caret whose left edge is exactly the field's right
+    // edge draws nothing. Keep the last 1.5 units inside the box so an
+    // overflowing value still shows a caret at its end.
+    let caret_max : F64 := r.x + F64.max 0.0 (r.width - 1.5) in
+    let caret_left : F64 := if F64.gt raw_caret_x caret_max then caret_max else raw_caret_x in
+    let caret_rect : Rect :=
+        { x := caret_left, y := r.y + 2.0, width := 1.5,
+            height := F64.max 0.0 (r.height - 4.0) } in
+    let origin : Rect := r in
+    let text : Primitive := Primitive.offset (text_prim m origin value px ink) (0.0 - off) 0.0 in
+    let selection : List DisplayItem :=
+        if I64.beq lo hi
+        then List.empty
+        else List.cons (DisplayItem.selection (Overlay.of sel clip key path)) List.empty in
+    let caret_items : List DisplayItem :=
+        if WidgetState.focused s
+        then List.cons (DisplayItem.caret (Overlay.of caret_rect clip key path)) List.empty
+        else List.empty in
+    let d : Drawn := { bounds := r, prim := text, key := key, path := path, style := style } in
+    let draw : List DisplayItem := List.cons (DisplayItem.draw d clip) List.empty in
+    let inner : List DisplayItem :=
+        List.append selection (List.append draw caret_items) in
+    List.cons (DisplayItem.push_clip r)
+        (List.append inner (List.cons DisplayItem.pop_clip List.empty))
+
+/// The draw items for a primitive list, stamped with the element's identity and
+/// the clip in force where they were emitted.
+#[terminating]
+def draw_items (ds : List Drawn) (clip : Rect) (key : String) (path : I64) (style : String)
+    : List DisplayItem :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest =>
+            let stamped : Drawn := { d with key := key, path := path, style := style } in
+            List.cons (DisplayItem.draw stamped clip) (draw_items rest clip key path style),
+    }
+
+def widget_id (path : I64) (key : String) : WidgetId :=
+    let w : WidgetId := { path := path, key := key } in w
+
+/// The deepest bottom edge of a laid-out subtree, or `base` when it is empty.
+#[terminating]
+def subtree_bottom (nodes : List LayoutNode) (base : F64) : F64 :=
+    match nodes {
+        List.empty => base,
+        List.cons n rest =>
+            let here : F64 := F64.max base (n.bounds.y + n.bounds.height) in
+            let below : F64 := subtree_bottom n.children here in
+            subtree_bottom rest below,
+    }
+
+/// `v` clamped into `[0, max]`.
+def clamp_scroll (v : F64) (max : F64) : F64 :=
+    if F64.gt v max then max else if F64.gt 0.0 v then 0.0 else v
 
 /// The style a child of a node in `outer` inherits: the child's own tag wins, and
 /// an untagged child keeps what it was given.
@@ -206,23 +456,22 @@ pub def key_under (outer : String) (own : String) : String :=
 
 /// The primitives one element contributes, in draw order.
 #[terminating]
-pub def prims_of (e : Element Msg) (r : Rect) : List Drawn :=
+pub def prims_of (m : TextMetrics) (e : Element Msg) (r : Rect) : List Drawn :=
     match e {
-        Element.text s px c => singleton (drawn r (text_prim r s px c)),
-        Element.checkbox label checked on_toggle =>
-            singleton (drawn r (text_prim r (checkbox_label e) 14.0 grey)),
-        Element.text_input id value on_input =>
-            singleton (drawn r (text_prim r (input_value e) 14.0 black)),
+        Element.text s px c => singleton (drawn r (text_prim m r s px c)),
+        // A canvas closure draws in ITS box's coordinates. Offset every primitive
+        // to absolute space here, or a divider in a column draws at the window
+        // origin -- visible only when a frame is actually looked at.
         Element.canvas width height draw =>
             let surface : Size := { width := r.width, height := r.height } in
-            wrap_drawn r (draw surface),
+            wrap_drawn_at r (draw surface),
         // A slider draws its track and its knob here rather than in a theme: the
         // track's extent is a LAYOUT fact (the box the solver gave it), and the
         // knob's position is the value's. A theme's job is colour, which is why
         // the two fills below are neutral greys a `styled` tag can recolour.
         Element.image width height handle => singleton (drawn r (Primitive.image r handle)),
-        Element.slider id value lo hi on_change =>
-            slider_prims r value lo hi,
+        Element.slider id value lo hi colors on_change =>
+            slider_prims r value lo hi colors,
         _ => List.empty,
     }
 
@@ -231,18 +480,23 @@ pub def prims_of (e : Element Msg) (r : Rect) : List Drawn :=
 /// The value-to-position map is `(value - lo) / (hi - lo)`, clamped: a model that
 /// holds a value outside its own range draws its knob at the end rather than off
 /// the track, which is what makes a bad model value visible instead of invisible.
-def slider_prims (r : Rect) (value : F64) (lo : F64) (hi : F64) : List Drawn :=
+def slider_prims (r : Rect) (value : F64) (lo : F64) (hi : F64)
+    (colors : SliderColors) : List Drawn :=
     let track_h : F64 := 4.0 in
     let knob : F64 := r.height * 0.6 in
     let t : F64 := slider_fraction value lo hi in
     let usable : F64 := r.width - knob in
     let cx : F64 := r.x + usable * t in
     let cy : F64 := r.y + (r.height - knob) / 2.0 in
-    let track : Rect := { x := r.x, y := r.y + track_h, width := r.width, height := track_h } in
+    let ty : F64 := r.y + (r.height - track_h) / 2.0 in
+    let track : Rect := { x := r.x, y := ty, width := r.width, height := track_h } in
+    let filled_w : F64 := F64.max 0.0 (F64.min r.width (cx + knob / 2.0 - r.x)) in
+    let filled : Rect := { x := r.x, y := ty, width := filled_w, height := track_h } in
     let k : Rect := { x := cx, y := cy, width := knob, height := knob } in
-    let bar : Drawn := drawn track (Primitive.fill_rect track (track.height / 2.0) track_grey) in
-    let grip : Drawn := drawn k (Primitive.fill_rect k (knob / 2.0) knob_grey) in
-    List.cons bar (List.cons grip List.empty)
+    let bar : Drawn := drawn track (Primitive.fill_rect track (track_h / 2.0) (SliderColors.track colors)) in
+    let portion : Drawn := drawn filled (Primitive.fill_rect filled (track_h / 2.0) (SliderColors.fill colors)) in
+    let grip : Drawn := drawn k (Primitive.fill_rect k (knob / 2.0) (SliderColors.knob colors)) in
+    List.cons bar (List.cons portion (List.cons grip List.empty))
 
 /// Where a slider's knob sits along its track, in `[0, 1]`.
 pub def slider_fraction (value : F64) (lo : F64) (hi : F64) : F64 :=
@@ -258,68 +512,14 @@ pub def slider_value (t : F64) (lo : F64) (hi : F64) : F64 :=
     let clamped : F64 := if F64.gt t 1.0 then 1.0 else if F64.gt 0.0 t then 0.0 else t in
     lo + (hi - lo) * clamped
 
-def track_grey : Color := Color.rgb 200i64 200i64 208i64
-def knob_grey : Color := Color.rgb 70i64 74i64 86i64
-
-/// A checkbox's label. Projected through its own def so the match arm above
-/// binds fewer than four positional fields: a 4+ pattern on a named-field type
-/// is what the style ratchet counts as a violation, and narrowing here keeps
-/// the count honest without weakening the arm.
-def checkbox_label (e : Element Msg) : String :=
-    match e { Element.checkbox label checked on_toggle => label, _ => "" }
-
-/// A text input's current value, same reason as `checkbox_label`.
-def input_value (e : Element Msg) : String :=
-    match e { Element.text_input id value on_input => value, _ => "" }
-
-/// Where a text rect's baseline sits, as a fraction of the font's `px` size.
-///
-/// `1011 / 1000` is the bundled face's `hhea` ascent over its `upem`
-/// (`canopy_text/src/fixtures/ui_font.mo`): Nunito ascends slightly past the em
-/// box, so the baseline is a touch below `0.81 * px`. This is the same number
-/// `canopy_text`'s `TextMetrics` reports as `ascent`, but `render.mo` does not
-/// have a `TextMetrics` in hand here -- a `Primitive` is a flat drawing
-/// instruction built from a rect -- so it is stated once, in one place, with
-/// the derivation.
-///
-/// A second font with a different ascent would need this threaded through
-/// (`Primitive.text_run` carries the size, not the face); the bundled face is
-/// the only one `State.with_font` is given today.
-#[partial]
-def baseline_offset (px : F64) : F64 :=
-    px * 1.011
+// The baseline is `TextMetrics.ascent`, not a constant. `px * 1.011` happened to
+// be Nunito's ascent over its em, so the bundled face looked right and every
+// other face was placed wrong -- including the synthetic fixture, whose ascent
+// is 0.8 em.
 
 /// One `Drawn`, built by a def so the struct literal has a declared type (a bare
 /// literal inside a `List.cons` argument is the shape both hosts mis-lower).
 def drawn (r : Rect) (p : Primitive) : Drawn := { bounds := r, prim := p }
-
-/// One `Drawn` carrying its element's key.
-def drawn_keyed (r : Rect) (p : Primitive) (k : String) (s : String) : Drawn :=
-    let d : Drawn := { bounds := r, prim := p, key := k, style := s } in d
-
-/// One `Drawn` carrying a key and a style tag.
-def drawn_styled (r : Rect) (p : Primitive) (k : String) (s : String) : Drawn :=
-    let d : Drawn := { bounds := r, prim := p, key := k, style := s } in d
-
-/// `ds` with every entry stamped by `e`'s key. This is how an element's identity
-/// reaches its primitives: the walk knows the element, `prims_of` knows only the
-/// primitive.
-#[terminating]
-def with_key_tag (k : String) (ds : List Drawn) : List Drawn :=
-    match ds {
-        List.empty => List.empty,
-        List.cons d rest =>
-            List.cons (drawn_keyed d.bounds d.prim k d.style) (with_key_tag k rest),
-    }
-
-/// `ds` with every entry's style tag set to `s`.
-#[terminating]
-def with_style_tag (s : String) (ds : List Drawn) : List Drawn :=
-    match ds {
-        List.empty => List.empty,
-        List.cons d rest =>
-            List.cons (drawn_styled d.bounds d.prim d.key s) (with_style_tag s rest),
-    }
 
 def singleton (d : Drawn) : List Drawn := List.cons d List.empty
 
@@ -338,19 +538,19 @@ def singleton (d : Drawn) : List Drawn := List.cons d List.empty
 /// assert RECTS, not pixels -- and shows up as a window with no text at all,
 /// because the first element of a column has `r.y = 0` and a baseline of 0 puts
 /// every glyph above the canvas. That is exactly how it was found.
-def text_prim (r : Rect) (s : String) (px : F64) (c : Color) : Primitive :=
-    let origin : Point := { x := r.x, y := r.y + baseline_offset px } in
-    let font : FontId := { id := 0i64 } in
+def text_prim (m : TextMetrics) (r : Rect) (s : String) (px : F64) (c : Color) : Primitive :=
+    let origin : Point := { x := r.x, y := r.y + TextMetrics.ascent m px } in
+    let font : FontId := { id := TextMetrics.font m } in
     Primitive.text_run origin font px s c
 
 def black : Color := Color.rgb 0i64 0i64 0i64
-def grey : Color := Color.rgb 96i64 96i64 96i64
 
 #[terminating]
-def wrap_drawn (r : Rect) (ps : List Primitive) : List Drawn :=
+def wrap_drawn_at (r : Rect) (ps : List Primitive) : List Drawn :=
     match ps {
         List.empty => List.empty,
-        List.cons p rest => List.cons (drawn r p) (wrap_drawn r rest),
+        List.cons p rest =>
+            List.cons (drawn r (Primitive.offset p r.x r.y)) (wrap_drawn_at r rest),
     }
 
 // ═══ Damage ═══

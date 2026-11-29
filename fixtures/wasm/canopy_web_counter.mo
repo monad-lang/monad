@@ -41,7 +41,7 @@
 
 use canopy {Element}
 use canopy::widget {WidgetStates}
-use canopy_layout {TextMetrics}
+use canopy_layout {Length, TextMetrics}
 use canopy_text {Font, Bytes.of_list}
 use canopy_theme {Theme, light_of}
 use canopy_widgets::widgets {button, card, heading, label, page, stack}
@@ -92,7 +92,7 @@ def view_body (n : I64) (t : Theme) : Element Msg :=
     stack 8.0 [
         heading "Canopy in a browser" (Theme.text t),
         count,
-        button "bump" "increment" Msg.bump,
+        button t "bump" "increment" 14.0 (Length.shrink) Msg.bump,
     ]
 
 /// The view in the shell's single-argument shape.

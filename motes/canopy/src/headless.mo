@@ -20,7 +20,8 @@
 use canopy_layout {Point, Rect, Size}
 use canopy_layout {TextMetrics}
 use lib::lower {layout_of}
-use lib::render {Drawn, damage, display_list, element_at, elements, rect_at, rects}
+use lib::display {DisplayList, DisplayList.items, Drawn, draws_of}
+use lib::render {damage, display_items_state, element_at, elements, rect_at, rects}
 use lib::route {
     advance_focus, click_at_list, focusables, key_of, route_pointer_list,
 }
@@ -33,24 +34,37 @@ use lib::widget {WidgetId, WidgetState, WidgetStates}
 /// display list. Everything a shell needs to paint, and everything a test needs
 /// to assert on.
 pub type Frame (Msg : Type) {
-    frame (elements : List (Element Msg)) (rects : List Rect) (drawn : List Drawn),
+    frame (elements : List (Element Msg)) (rects : List Rect)
+        (items : DisplayList) (drawn : List Drawn),
 }
 
-/// Lay `e` out in `area` and produce a frame.
+/// Lay `e` out in `area` with an empty widget table.
 pub def layout_frame (m : TextMetrics) (e : Element Msg) (area : Rect) : Frame Msg :=
-    Frame.frame (elements e) (rects (layout_of m e area)) (display_list m e area)
+    layout_frame_state m WidgetStates.empty e area
 
-/// The primitives of a frame, in draw order.
+/// Lay `e` out with the runtime's widget table, so scroll offsets, focused
+/// fields and chrome states are part of the frame.
+pub def layout_frame_state (m : TextMetrics) (ws : WidgetStates) (e : Element Msg)
+    (area : Rect) : Frame Msg :=
+    let items : DisplayList := display_items_state m ws e area in
+    Frame.frame (elements e) (rects (layout_of m e area)) items
+        (draws_of (DisplayList.items items))
+
+/// The primitives of a frame, in draw order (compatibility: no chrome).
 pub def Frame.prims (f : Frame Msg) : List Drawn :=
-    match f { Frame.frame _ _ drawn => drawn }
+    match f { Frame.frame es rs items drawn => drawn }
+
+/// The full item stream a themed renderer consumes.
+pub def Frame.items (f : Frame Msg) : DisplayList :=
+    match f { Frame.frame es rs kept drawn => kept }
 
 /// The flattened elements of a frame.
 pub def Frame.elements (f : Frame Msg) : List (Element Msg) :=
-    match f { Frame.frame es _ _ => es }
+    match f { Frame.frame es rs items drawn => es }
 
 /// The rects of a frame, index-aligned with `Frame.elements`.
 pub def Frame.rects_of (f : Frame Msg) : List Rect :=
-    match f { Frame.frame _ rs _ => rs }
+    match f { Frame.frame es rs items drawn => rs }
 
 /// How many primitives a frame has.
 pub def Frame.prim_count (f : Frame Msg) : I64 :=
@@ -58,34 +72,34 @@ pub def Frame.prim_count (f : Frame Msg) : I64 :=
 
 /// The rect of the element at `i` in the frame's pre-order, or an empty rect.
 pub def Frame.rect_of (f : Frame Msg) (i : I64) : Rect :=
-    match f { Frame.frame _ rs _ => rect_at i rs }
+    match f { Frame.frame es rs items drawn => rect_at i rs }
 
 /// The element at `i`, if the tree is that deep.
 pub def Frame.element_at (f : Frame Msg) (i : I64) : Option (Element Msg) :=
-    match f { Frame.frame es _ _ => element_at i es }
+    match f { Frame.frame es rs items drawn => element_at i es }
 
 /// The message a press at `p` produces against this frame.
 pub def Frame.click (f : Frame Msg) (p : Point) : Option Msg :=
-    match f { Frame.frame es rs _ => click_at_list es rs p }
+    match f { Frame.frame es rs items drawn => click_at_list es rs p }
 
 /// The message a pointer event produces against this frame.
 pub def Frame.route (f : Frame Msg) (ev : Event) : Option Msg :=
-    match f { Frame.frame es rs _ => route_pointer_list es rs ev }
+    match f { Frame.frame es rs items drawn => route_pointer_list es rs ev }
 
 /// The focused index after a Tab (or Shift-Tab).
 pub def Frame.tab (f : Frame Msg) (focused : I64) (forward : Bool) : I64 :=
-    match f { Frame.frame es _ _ => advance_focus es focused forward }
+    match f { Frame.frame es rs items drawn => advance_focus es focused forward }
 
 /// The indices that can take keyboard focus.
 pub def Frame.focusables (f : Frame Msg) : List I64 :=
-    match f { Frame.frame es _ _ => focusables es }
+    match f { Frame.frame es rs items drawn => focusables es }
 
 /// The invariant `render.mo` documents: as many rects as elements. A test that
 /// clicks "the second element" is meaningless if this ever slips, so it is
 /// worth asserting directly.
 pub def Frame.aligned (f : Frame Msg) : Bool :=
     match f {
-        Frame.frame es rs _ => I64.beq (List.length es) (List.length rs),
+        Frame.frame es rs items drawn => I64.beq (List.length es) (List.length rs),
     }
 
 // ═══ A runtime ═══

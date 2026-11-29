@@ -27,15 +27,14 @@ use canopy::types {Element, FontId, Primitive}
 use canopy_layout {Rect}
 use canopy_paint {Color}
 use canopy::types {Event}
-use canopy::event {
+use canopy::event {dispatch_metrics,
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages,
-    Routed.widgets, dispatch, pointer_after,
+    Routed.widgets, pointer_after,
 }
-use canopy::headless {Frame, layout_frame}
-use canopy::render {Drawn}
+use canopy::headless {Frame, layout_frame_state, Frame.items}
+use canopy {DisplayList, Drawn, scale_prims, scroll_extents}
 use canopy::widget {WidgetStates}
 use canopy_layout {Point, TextMetrics}
-use canopy_theme::paint {wrap}
 use canopy_theme {Theme, themed}
 use canopy_raster {
     Canvas, Canvas.clear, Canvas.height, Canvas.new, Canvas.width, ImageStore, ImageStore.empty,
@@ -44,6 +43,7 @@ use canopy_raster {
 use canopy_text {Font}
 use web_event::event {WebEvent}
 use web_wasm::types {Node}
+use web_wasm::canvas {Canvas.pixel_ratio}
 use lib::shell {
     area_of, clipboard_of, fit_canvas, paint_font, present, prevent_default,
     to_canopy,
@@ -437,16 +437,21 @@ pub def web_time_is_up (quit_after_ms : I64) (started : I64) (now : I64) : Bool 
 // ═══ Painting ═══
 
 /// The themed primitives for a frame.
-pub def frame_prims {Msg : Type} (drawn : List Drawn) (ws : WidgetStates) (t : Theme)
-    : List Primitive :=
-    themed (wrap drawn) ws t
+/// Device-pixel ratio: the browser canvas is CSS-size × devicePixelRatio.
+def device_scale (c : Canvas) (area : Rect) : F64 :=
+    if F64.gt area.width 0.0
+    then I64.to_f64 (Canvas.width c) / area.width
+    else 1.0
+
+pub def frame_prims {Msg : Type} (items : DisplayList) (t : Theme) : List Primitive :=
+    themed items t
 
 /// Lay `view` out in `area` and draw it into `c`, themed.
 pub def paint_view {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
     (ws : WidgetStates) (t : Theme) (background : Color) (font : Font) (has_font : Bool)
     : IO Unit := do {
-    let f : Frame Msg := layout_frame m view area;
-    let prims : List Primitive := frame_prims (Frame.prims f) ws t;
+    let f : Frame Msg := layout_frame_state m ws view area;
+    let prims : List Primitive := scale_prims (frame_prims (Frame.items f) t) (device_scale c area);
     if Bool.not has_font
     then do {
         Canvas.clear c background;
@@ -507,10 +512,12 @@ pub def WebHost.has_font (h : WebHost) : Bool := h.has_font
 pub def web_host_of (node : Node) (m : TextMetrics) (t : Theme) (background : Color)
     (font : Font) (has_font : Bool) : IO WebHost := do {
     let px <- fit_canvas node;
+    let ratio <- Canvas.pixel_ratio node;
+    let safe : F64 := if F64.gt 1.0 ratio then 1.0 else ratio;
     match px {
         Pair.pair w h => do {
             let c <- Canvas.new w h;
-            IO.pure (mk_host node c m t background font has_font)
+            IO.pure (mk_host node c m t background safe font has_font)
         },
     }
 }
@@ -522,17 +529,23 @@ pub def web_host_of (node : Node) (m : TextMetrics) (t : Theme) (background : Co
 /// terminated one is fine but has no `in`). The trap is the same family as
 /// AGENTS.md's "bare struct literals in argument position" note.
 def mk_host (node : Node) (c : Canvas) (m : TextMetrics) (t : Theme)
-    (background : Color) (font : Font) (has_font : Bool) : WebHost :=
+    (background : Color) (scale : F64) (font : Font) (has_font : Bool) : WebHost :=
     let host : WebHost := {
         node := node, canvas := c, metrics := m, theme := t,
-        background := background, scale := 1.0, font := font, has_font := has_font,
+        background := background, scale := scale, font := font, has_font := has_font,
     } in host
+
+/// The CSS/logical area of a canvas whose buffer is `pixels / scale`.
+def logical_area (c : Canvas) (scale : F64) : Rect :=
+    let s : F64 := if F64.gt 1.0 scale then 1.0 else scale in
+    let w : I64 := F64.to_i64 (I64.to_f64 (Canvas.width c) / s) in
+    let h : I64 := F64.to_i64 (I64.to_f64 (Canvas.height c) / s) in
+    area_of w h
 
 /// Paint the session's view and put it on the DOM canvas.
 pub def web_present {S : Type} {Msg : Type} (host : WebHost) (p : WebProgram S Msg)
     (s : WebSession S Msg) : IO Bool := do {
-    let area : Rect := area_of (Canvas.width (WebHost.canvas host))
-        (Canvas.height (WebHost.canvas host));
+    let area : Rect := logical_area (WebHost.canvas host) (WebHost.scale host);
     paint_view (WebHost.canvas host) (WebHost.metrics host) (view_of p s) area
         (WebSession.widgets s) (WebHost.theme host) (WebHost.background host)
         (WebHost.font host) (WebHost.has_font host);
@@ -568,10 +581,18 @@ pub def step_web {S : Type} {Msg : Type} (host : WebHost) (p : WebProgram S Msg)
 /// Route one already-translated event.
 def route_web {S : Type} {Msg : Type} (host : WebHost) (p : WebProgram S Msg)
     (s : WebSession S Msg) (now : I64) (ev : Event) : IO (Pair (WebSession S Msg) Bool) := do {
-    let area : Rect := area_of (Canvas.width (WebHost.canvas host))
-        (Canvas.height (WebHost.canvas host));
-    let f : Frame Msg := layout_frame (WebHost.metrics host) (view_of p s) area;
-    let r : Routed Msg := dispatch (Frame.elements f) (Frame.rects_of f) (WebSession.widgets s)
+    let area : Rect := logical_area (WebHost.canvas host) (WebHost.scale host);
+    let view : Element Msg := view_of p s;
+    // Record the scroll ranges before routing, exactly as the desktop loop does:
+    // a wheel or drag clamps against `max_scroll`, and an unrecorded range is
+    // zero, so the region would never move.
+    let ws0 : WidgetStates :=
+        WidgetStates.record_extents (WebSession.widgets s)
+            (scroll_extents (WebHost.metrics host) view area);
+    let f : Frame Msg := layout_frame_state (WebHost.metrics host) ws0 view area;
+    let r : Routed Msg :=
+        dispatch_metrics (WebHost.metrics host) (Frame.elements f) (Frame.rects_of f)
+            ws0
         (WebSession.focused s) (WebSession.pointer s) ev;
     if Routed.handled r
     then prevent_default unit

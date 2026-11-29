@@ -344,6 +344,53 @@ pub def WidgetStates.statuses (ws : WidgetStates) : List Status :=
     statuses_of ws.items
 
 /// One widget's interaction status, which is all a chrome function needs.
+/// What one scroll region's layout says about its content.
+pub struct ScrollExtent {
+    path : I64,
+    key : String,
+    content : F64,
+    viewport : F64,
+}
+
+pub def ScrollExtent.of (path : I64) (key : String) (content : F64) (viewport : F64)
+    : ScrollExtent :=
+    { path := path, key := key, content := content, viewport := viewport }
+
+pub def ScrollExtent.path (e : ScrollExtent) : I64 := e.path
+pub def ScrollExtent.key (e : ScrollExtent) : String := e.key
+pub def ScrollExtent.content (e : ScrollExtent) : F64 := e.content
+pub def ScrollExtent.viewport (e : ScrollExtent) : F64 := e.viewport
+
+pub struct ScrollExtents {
+    items : List ScrollExtent,
+}
+
+pub def ScrollExtents.empty : ScrollExtents :=
+    let e : ScrollExtents := { items := List.empty } in e
+
+pub def ScrollExtents.items (e : ScrollExtents) : List ScrollExtent := e.items
+
+pub def ScrollExtents.count (e : ScrollExtents) : I64 := List.length e.items
+
+/// Record every scroll region's content/viewport in `ws`, re-clamping an offset
+/// that is now past the end. A shell calls this after layout and before routing,
+/// so a wheel or drag can clamp without re-measuring.
+pub def WidgetStates.record_extents (ws : WidgetStates) (exts : ScrollExtents)
+    : WidgetStates :=
+    record_extents_go ws exts.items
+
+#[terminating]
+def record_extents_go (ws : WidgetStates) (exts : List ScrollExtent) : WidgetStates :=
+    match exts {
+        List.empty => ws,
+        List.cons e rest =>
+            let id : WidgetId := { path := e.path, key := e.key } in
+            let s : WidgetState := WidgetStates.get ws id in
+            let ws2 : WidgetStates :=
+                WidgetStates.set ws id (WidgetState.with_extent s e.content e.viewport) in
+            record_extents_go ws2 rest,
+    }
+
 pub struct Status {
     id : WidgetId,
     hovered : Bool,

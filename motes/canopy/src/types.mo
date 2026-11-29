@@ -53,6 +53,42 @@ pub type Primitive {
     translate (dx : F64) (dy : F64) (body : List Primitive),
 }
 
+/// `p` moved by `(dx, dy)`, in every form: a canvas closure returns primitives
+/// in its own box, and a scroll region offsets a whole subtree, so the display
+/// list normalizes both to absolute coordinates before a renderer sees them.
+pub def Primitive.offset (p : Primitive) (dx : F64) (dy : F64) : Primitive :=
+    match p {
+        Primitive.fill_rect r radius c =>
+            Primitive.fill_rect (Rect.offset r dx dy) radius c,
+        Primitive.stroke_rect r radius w c =>
+            Primitive.stroke_rect (Rect.offset r dx dy) radius w c,
+        Primitive.fill_path cmds c =>
+            Primitive.fill_path (List.map (fn (cmd : PathCmd) => shift_cmd cmd dx dy) cmds) c,
+        Primitive.text_run o f px s c =>
+            Primitive.text_run (offset_point o dx dy) f px s c,
+        Primitive.image r handle => Primitive.image (Rect.offset r dx dy) handle,
+        Primitive.push_clip r => Primitive.push_clip (Rect.offset r dx dy),
+        Primitive.pop_clip => Primitive.pop_clip,
+        // A translation's body is already relative to the translation; moving the
+        // translation moves the body.
+        Primitive.translate ddx ddy body => Primitive.translate (dx + ddx) (dy + ddy) body,
+    }
+
+pub def offset_point (p : Point) (dx : F64) (dy : F64) : Point :=
+    let q : Point := { x := p.x + dx, y := p.y + dy } in q
+
+def shift_cmd (cmd : PathCmd) (dx : F64) (dy : F64) : PathCmd :=
+    match cmd {
+        PathCmd.move_to p => PathCmd.move_to (offset_point p dx dy),
+        PathCmd.line_to p => PathCmd.line_to (offset_point p dx dy),
+        PathCmd.quad_to c p =>
+            PathCmd.quad_to (offset_point c dx dy) (offset_point p dx dy),
+        PathCmd.cubic_to c1 c2 p =>
+            PathCmd.cubic_to (offset_point c1 dx dy) (offset_point c2 dx dy)
+                (offset_point p dx dy),
+        PathCmd.close => PathCmd.close,
+    }
+
 // ═══ Events ═══
 
 pub type MouseButton {
@@ -135,6 +171,30 @@ pub def Event.pointer (e : Event) : Option Point :=
         _ => Option.none,
     }
 
+/// The three colours a slider draws with. A slider's track, filled portion and
+/// knob are values the theme owns, but the core draws the geometry (the fraction
+/// is a value only the core knows).
+pub struct SliderColors {
+    track : Color,
+    fill : Color,
+    knob : Color,
+}
+
+pub def SliderColors.of (track : Color) (fill : Color) (knob : Color) : SliderColors :=
+    { track := track, fill := fill, knob := knob }
+
+pub def SliderColors.track (c : SliderColors) : Color := c.track
+pub def SliderColors.fill (c : SliderColors) : Color := c.fill
+pub def SliderColors.knob (c : SliderColors) : Color := c.knob
+
+/// A neutral slider, for a caller with no theme.
+pub def SliderColors.mono : SliderColors :=
+    let t : SliderColors :=
+        { track := Color.rgb 200i64 200i64 208i64,
+            fill := Color.rgb 70i64 74i64 86i64,
+            knob := Color.rgb 70i64 74i64 86i64 } in
+    t
+
 // ═══ Elements ═══
 
 /// The view tree. One closed ADT, the way Oak's `Oak.Node` and tui's `Widget`
@@ -148,8 +208,9 @@ pub def Event.pointer (e : Event) : Option Point :=
 pub type Element (Msg : Type) {
     text (s : String) (px : F64) (c : Color),
     button (label : Element Msg) (on_press : Option Msg),
-    checkbox (label : String) (checked : Bool) (on_toggle : Bool -> Msg),
-    text_input (id : String) (value : String) (on_input : String -> Msg),
+    checkbox (label : Element Msg) (checked : Bool) (on_toggle : Bool -> Msg),
+    text_input (id : String) (value : String) (px : F64) (ink : Color)
+        (on_input : String -> Msg),
     row (spacing : F64) (align : Align) (children : List (Element Msg)),
     column (spacing : F64) (align : Align) (children : List (Element Msg)),
     /// One child with insets and explicit sizing. `shrink`/`fill` come from
@@ -169,7 +230,8 @@ pub type Element (Msg : Type) {
     /// rather than a `canvas` because the pointer position has to become a value:
     /// the runtime needs to know the track's length and the value's range, and a
     /// `canvas` reports nothing.
-    slider (id : String) (value : F64) (min : F64) (max : F64) (on_change : F64 -> Msg),
+    slider (id : String) (value : F64) (min : F64) (max : F64)
+        (colors : SliderColors) (on_change : F64 -> Msg),
     /// A decoded image, drawn into the box this element is given.
     ///
     /// `handle` names an image in the RENDERER's store (`canopy_raster`'s
@@ -209,9 +271,9 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.button label on_press =>
             Element.button (Element.map f label) (Option.map f on_press),
         Element.checkbox label checked on_toggle =>
-            Element.checkbox label checked (fn (b : Bool) => f (on_toggle b)),
-        Element.text_input id value on_input =>
-            Element.text_input id value (fn (s : String) => f (on_input s)),
+            Element.checkbox (Element.map f label) checked (fn (b : Bool) => f (on_toggle b)),
+        Element.text_input id value px ink on_input =>
+            Element.text_input id value px ink (fn (s : String) => f (on_input s)),
         Element.row spacing align children =>
             Element.row spacing align (List.map (Element.map f) children),
         Element.column spacing align children =>
@@ -222,8 +284,8 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.scrollable id child => Element.scrollable id (Element.map f child),
         Element.canvas width height draw => Element.canvas width height draw,
         Element.keyed key child => Element.keyed key (Element.map f child),
-        Element.slider id value lo hi on_change =>
-            Element.slider id value lo hi (fn (v : F64) => f (on_change v)),
+        Element.slider id value lo hi colors on_change =>
+            Element.slider id value lo hi colors (fn (v : F64) => f (on_change v)),
         Element.image width height handle => Element.image width height handle,
         Element.styled kind child => Element.styled kind (Element.map f child),
     }
@@ -245,10 +307,10 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
 /// explicit `id`/`key` for the cases that matter.
 pub def Element.key (e : Element Msg) : String :=
     match e {
-        Element.text_input id value on_input => id,
+        Element.text_input id value px ink on_input => id,
         Element.scrollable sid child => sid,
         Element.keyed key child => key,
-        Element.slider id value lo hi on_change => id,
+        Element.slider id value lo hi colors on_change => id,
         _ => "",
     }
 

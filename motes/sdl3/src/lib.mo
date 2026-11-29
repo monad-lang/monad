@@ -31,6 +31,6 @@ pub use lib::window {
     Rgba, read_pixel,
     poll, wait, flush_events,
     ticks, delay,
-    set_clipboard, get_clipboard,
+    set_clipboard, get_clipboard, start_text_input, stop_text_input,
     button_name, known_button,
 }

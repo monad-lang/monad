@@ -38,7 +38,7 @@
 ///   * every entry in the new list that is not in the old one (appeared or moved);
 ///   * every entry in the old list that is not in the new one (disappeared, so its
 ///     old rect needs repainting to erase it).
-use canopy::render {
+use canopy {
     Drawn, Drawn.bounds, Drawn.prim, Drawn.key, Drawn.is_keyed, damage, same_drawn,
 }
 use canopy::types {FontId, Primitive}

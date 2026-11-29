@@ -78,7 +78,12 @@ pub def Theme.button_style (t : Theme) (i : Interaction) : Style :=
     match i {
         Interaction.idle => mk_style (Theme.surface t) (Theme.border t) (Theme.text t),
         Interaction.hovered => mk_style (Theme.raised t) (Theme.border t) (Theme.text t),
-        Interaction.pressed => mk_style (Theme.accent t) (Theme.accent t) (Theme.accent_text t),
+        // The label's ink is baked into the display list, so a pressed button
+        // keeps a light fill and marks the press with an accent rim. Changing the
+        // fill to accent would leave `Theme.text` labels unreadable.
+        Interaction.pressed =>
+            mk_style (Color.mix (Theme.surface t) (Theme.accent t) 0.18)
+                (Theme.accent t) (Theme.text t),
         Interaction.focused => mk_style (Theme.surface t) (Theme.accent t) (Theme.text t),
         Interaction.disabled => mk_style (Theme.raised t) (Theme.border t) (Theme.muted t),
     }
