@@ -112,8 +112,15 @@ pub def Overlay.monitor_open (store : Option StoreState) : IO Unit := do {
     IO.pure unit
 }
 
+/// Remove the monitor lock. The existence check is not an optimisation of the
+/// removal, it is what keeps STARTUP from forking: `Overlay.reset` runs on the
+/// loading box's path, and `rm -f` on a file that is almost never there was a
+/// process spawn before the first frame. `file_exists` is a stat, so the
+/// common case now costs a syscall instead of a fork+exec.
 pub def Overlay.monitor_close (store : Option StoreState) : IO Unit := do {
-    let _ <- exec_cmd "rm" ["-f", Path.to_string (Overlay.monitor_path store)];
+    let p : Path := Overlay.monitor_path store;
+    let there <- IO.file_exists p;
+    let _ <- (if there then exec_cmd "rm" ["-f", Path.to_string p] else IO.pure 0);
     IO.pure unit
 }
 
