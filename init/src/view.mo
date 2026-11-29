@@ -250,24 +250,49 @@ def slot_swap_apply (va : A) (ea : Slot Empty A) (vb : A) (eb : Slot Empty A) : 
 // `Nat`, so a computed length and a literal one are the same term
 // (`Vec`'s discipline, and why `whnf` reduces literal indices).
 //
-// The index is a runtime-checked contract, not a proof:
-// `Slice.of_list` compares the list's actual length with the `n` value
-// argument it is given (the SAME binder that indexes the result), and
-// `Slice.split_at` splits at its `Nat` argument and types the halves
-// `Slice k A` / `Slice (Nat.sub n k) A`. So a `Slice n A` always really
-// has `n` elements; an index that does not fit is an error, never a
-// silent difference between the type and the data. A static `Fits i n`
-// proof (discharged at the call from a literal index) is the planned
-// follow-up; until then every access is bounds-checked at run time, and
-// an out-of-range access returns the HANDLE in the error variant so a
+// The index is a STATIC contract where the index is a literal, and a
+// RUNTIME-checked one everywhere else. `Slice.of_list` compares the
+// list's actual length with the `n` value argument it is given (the
+// SAME binder that indexes the result), and `Slice.split_at` splits at
+// its `Nat` argument and types the halves `Slice k A` /
+// `Slice (Nat.sub n k) A`. So a `Slice n A` always really has `n`
+// elements; an index that does not fit is an error, never a silent
+// difference between the type and the data.
+//
+// `Slice.get`/`set`/`split` carry an erased `Fits i n` proof, discharged
+// by the checker at the call site from a literal index (`i < n`; `split`'s
+// inclusive `i <= n` is `Fits i (Nat.succ n)`). They return the value and
+// the handle DIRECTLY -- a proven index has no error to report -- and the
+// natives behind them trap rather than read out of bounds if the proof
+// were ever wrong. `Slice.get_at`/`set_at`/`split_at` take a runtime `I64`
+// index and keep the check, returning the HANDLE in `Result.err` so a
 // linear slice is never lost to a failed operation.
 //
-// A slice never owns its elements: `split_at` gives two handles over one
-// backing array with disjoint ranges, and the array is released by the
-// collector once every handle over it is gone. Element access needs
-// `[Copy A]` for the same reason `Cell.get` does -- the element stays in
-// the slice and a copy leaves -- and `set` requires it too, so a linear
-// element is never silently overwritten.
+// A slice never owns its elements: `split_at`/`split` give two handles
+// over one backing array with disjoint ranges, and the array is released
+// by the collector once every handle over it is gone. Element access
+// needs `[Copy A]` for the same reason `Cell.get` does -- the element
+// stays in the slice and a copy leaves -- and `set` requires it too, so a
+// linear element is never silently overwritten.
+
+/// The erased, static bound proof a `Slice` index carries: `index` is a
+/// valid index into a slice of length `bound` (`index < bound`).
+///
+/// It has no constructors a program can name and no run-time
+/// representation: the ONLY way to obtain one is for the checker to
+/// discharge it at a call, from a literal index and a length that reduce
+/// to numbers (`lang/typecheck/fits.mo`). `Fits i n` is strict; the
+/// inclusive `i <= n` a split needs is spelled `Fits i (Nat.succ n)`.
+///
+/// The convention that ties the proof to the argument: the INDEX
+/// argument is the first explicit parameter declared `Nat`, and the
+/// proof's LAST application argument is the bound. A def with a
+/// `{pf : Fits i n}` binder whose index is not its first `Nat` parameter
+/// cannot be discharged (and is rejected at the call).
+#[proof]
+#[opaque]
+#[fits]
+pub type Fits (i : Nat) (n : Nat) { fits_witness }
 
 /// Why `Slice.of_list` refused a list -- it is the only thing that can go
 /// wrong at construction, and `actual` is what the list really held, so a
@@ -314,6 +339,21 @@ priv def slice_split_raw {n : Nat} {k : Nat} (s : Slice n A) (ix : I64)
 #[native slice_free]
 priv def slice_free_raw {n : Nat} (s : Slice n A) : Unit
 
+// The statically-proven accessors. Same pure rule as the family above;
+// no `Result`, because the checker discharged the index at the call. The
+// C side still validates and TRAPS on a violated invariant -- a checker
+// bug must never become an out-of-bounds read.
+
+#[native slice_get_in_bounds]
+priv def slice_get_in_bounds_raw [Copy A] {n : Nat} (s : Slice n A) (i : I64) : Pair A (Slice n A)
+
+#[native slice_set_in_bounds]
+priv def slice_set_in_bounds_raw [Copy A] {n : Nat} (s : Slice n A) (i : I64) (a : A) : Slice n A
+
+#[native slice_split_in_bounds]
+priv def slice_split_in_bounds_raw {n : Nat} {k : Nat} (s : Slice n A) (ix : I64)
+    : Pair (Slice k A) (Slice (Nat.sub n k) A)
+
 // ── The user-facing operations ──────────────────────────────────────
 
 /// Allocate a slice of exactly `n` elements from `xs`. `n` indexes the
@@ -333,16 +373,39 @@ pub def Slice.length {n : Nat} (s : Slice n A) : Pair I64 (Slice n A) :=
     slice_length_raw s
 
 /// Read element `i`, returning it with the same handle. Consumes and
-/// returns the handle (view-types P2). An out-of-range `i` returns
-/// `Result.err` carrying the handle -- reading never loses the slice.
-pub def Slice.get [Copy A] {n : Nat} (s : Slice n A) (i : I64) : Result (Slice n A) (Pair A (Slice n A)) :=
-    slice_get_raw s i
+/// returns the handle (view-types P2). `i` must be a LITERAL: the checker
+/// discharges `Fits i n` from it, so an out-of-range index is a compile
+/// error and the call cannot fail. Use `get_at` for a computed index.
+pub def Slice.get [Copy A] {n : Nat} {i : Nat} {pf : Fits i n} (s : Slice n A) (idx : Nat) : Pair A (Slice n A) :=
+    slice_get_in_bounds_raw s (Nat.to_i64 idx)
 
 /// Overwrite element `i`, leaving the slice intact. `[Copy A]` because
 /// the overwritten element is duplicated away (see this section's
-/// header); an out-of-range `i` returns the handle unchanged.
-pub def Slice.set [Copy A] {n : Nat} (s : Slice n A) (i : I64) (a : A) : Result (Slice n A) (Slice n A) :=
+/// header); like `get`, the literal index is proven at compile time.
+pub def Slice.set [Copy A] {n : Nat} {i : Nat} {pf : Fits i n} (s : Slice n A) (idx : Nat) (a : A) : Slice n A :=
+    slice_set_in_bounds_raw s (Nat.to_i64 idx) a
+
+/// Read element `i`, returning it with the same handle. The RUNTIME form:
+/// `i` may be computed, so an out-of-range index returns `Result.err`
+/// carrying the handle -- reading never loses the slice.
+pub def Slice.get_at [Copy A] {n : Nat} (s : Slice n A) (i : I64) : Result (Slice n A) (Pair A (Slice n A)) :=
+    slice_get_raw s i
+
+/// Overwrite the element at runtime index `i`, leaving the slice intact.
+/// An out-of-range `i` returns the handle unchanged.
+pub def Slice.set_at [Copy A] {n : Nat} (s : Slice n A) (i : I64) (a : A) : Result (Slice n A) (Slice n A) :=
     slice_set_raw s i a
+
+/// Split at `k`, giving two handles with the left one's length in ITS
+/// type and the right one's `Nat.sub n k`. `k` must be a LITERAL and
+/// `k <= n` (the proof is `Fits k (Nat.succ n)`), so `k == n` is legal --
+/// the left half is the whole slice and the right half is empty, exactly
+/// like `split_at`. Both halves share the backing array: the ranges are
+/// disjoint, and each half's type index is the length the runtime split
+/// enforces.
+pub def Slice.split {n : Nat} {i : Nat} {pf : Fits i (Nat.succ n)} (s : Slice n A) (k : Nat)
+    : Pair (Slice i A) (Slice (Nat.sub n i) A) :=
+    slice_split_in_bounds_raw s (Nat.to_i64 k)
 
 /// Split at `k`, giving two handles with the left one's length in ITS
 /// type and the right one's `Nat.sub n k`. `k` must satisfy `k <= n`;

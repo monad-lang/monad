@@ -226,48 +226,37 @@ def test_slice_of_list_rejects_a_wrong_length : Bool :=
 
 def slice_read_zero_then_one (first : I64) (s : Slice 3 I64) : Bool :=
     match Slice.get s 1 {
-        Result.ok p => match p {
-            Pair.pair v s1 => slice_free_and s1 (I64.beq first 10 && I64.beq v 20),
-        },
-        Result.err s1 => slice_free_and s1 false,
+        Pair.pair v s1 => slice_free_and s1 (I64.beq first 10 && I64.beq v 20),
     }
 
 #[test]
 def test_slice_get_reads_elements : Bool :=
     match Slice.of_list [10, 20, 30] 3 {
         Result.ok s => match Slice.get s 0 {
-            Result.ok p => match p {
-                Pair.pair first s1 => slice_read_zero_then_one first s1,
-            },
-            Result.err s1 => slice_free_and s1 false,
+            Pair.pair first s1 => slice_read_zero_then_one first s1,
         },
         Result.err _e => false,
     }
 
 def slice_read_after_set (s : Slice 3 I64) : Bool :=
     match Slice.get s 1 {
-        Result.ok p => match p {
-            Pair.pair v s1 => slice_free_and s1 (I64.beq v 99),
-        },
-        Result.err s1 => slice_free_and s1 false,
+        Pair.pair v s1 => slice_free_and s1 (I64.beq v 99),
     }
 
 #[test]
 def test_slice_set_writes_through : Bool :=
     match Slice.of_list [1, 2, 3] 3 {
-        Result.ok s => match Slice.set s 1 99 {
-            Result.ok s1 => slice_read_after_set s1,
-            Result.err s1 => slice_free_and s1 false,
-        },
+        Result.ok s => slice_read_after_set (Slice.set s 1 99),
         Result.err _e => false,
     }
 
-/// An out-of-range read is an error carrying the handle, not a lost
-/// slice: the error arm can still free it.
+/// A literal index is a STATIC contract: `get_at` is the runtime form,
+/// and an out-of-range read is an error carrying the handle, not a lost
+/// slice -- the error arm can still free it.
 #[test]
-def test_slice_get_out_of_range_keeps_the_handle : Bool :=
+def test_slice_get_at_out_of_range_keeps_the_handle : Bool :=
     match Slice.of_list [1, 2, 3] 3 {
-        Result.ok s => match Slice.get s 3 {
+        Result.ok s => match Slice.get_at s 3 {
             Result.ok p => match p {
                 Pair.pair _v s1 => slice_free_and s1 false,
             },
@@ -277,9 +266,9 @@ def test_slice_get_out_of_range_keeps_the_handle : Bool :=
     }
 
 #[test]
-def test_slice_set_out_of_range_keeps_the_handle : Bool :=
+def test_slice_set_at_out_of_range_keeps_the_handle : Bool :=
     match Slice.of_list [1, 2, 3] 3 {
-        Result.ok s => match Slice.set s 3 99 {
+        Result.ok s => match Slice.set_at s 3 99 {
             Result.ok s1 => slice_free_and s1 false,
             Result.err s1 => slice_free_and s1 true,
         },
@@ -338,18 +327,12 @@ def test_slice_split_ranges_are_disjoint : Bool :=
 
 def split_read_ends (l : Slice 2 I64) (r : Slice (Nat.sub 4 2) I64) : Bool :=
     match Slice.get l 1 {
-        Result.ok p => match p {
-            Pair.pair lv l1 => split_read_right r lv,
-        },
-        Result.err l1 => let _a := Slice.free l1 in let _b := Slice.free r in false,
+        Pair.pair lv l1 => split_read_right l1 r lv,
     }
 
-def split_read_right (r : Slice (Nat.sub 4 2) I64) (lv : I64) : Bool :=
+def split_read_right (l1 : Slice 2 I64) (r : Slice (Nat.sub 4 2) I64) (lv : I64) : Bool :=
     match Slice.get r 0 {
-        Result.ok p => match p {
-            Pair.pair rv r1 => let _a := Slice.free r1 in I64.beq lv 2 && I64.beq rv 3,
-        },
-        Result.err r1 => let _a := Slice.free r1 in false,
+        Pair.pair rv r1 => let _a := Slice.free l1 in let _b := Slice.free r1 in I64.beq lv 2 && I64.beq rv 3,
     }
 
 def slice_free_and_string (s : Slice 3 String) (answer : Bool) : Bool :=
@@ -361,10 +344,38 @@ def slice_free_and_string (s : Slice 3 String) (answer : Bool) : Bool :=
 def test_slice_holds_strings : Bool :=
     match Slice.of_list ["a", "bb", "ccc"] 3 {
         Result.ok s => match Slice.get s 2 {
-            Result.ok p => match p {
-                Pair.pair v s1 => slice_free_and_string s1 (String.beq v "ccc"),
+            Pair.pair v s1 => slice_free_and_string s1 (String.beq v "ccc"),
+        },
+        Result.err _e => false,
+    }
+
+/// `split` is the STATIC split: the split point is a literal, so its
+/// halves' indices are fixed at the call -- `split_read_ends` demands
+/// `Slice 2` / `Slice (Nat.sub 4 2)`, which only the discharged `i`
+/// binding can supply.
+#[test]
+def test_slice_split_is_statically_indexed : Bool :=
+    match Slice.of_list [1, 2, 3, 4] 4 {
+        Result.ok s => match Slice.split s 2 {
+            Pair.pair l r => split_read_ends l r,
+        },
+        Result.err _e => false,
+    }
+
+/// Splitting at the END is legal (`i <= n`, not `i < n`): the left half
+/// is the whole slice and the right half is empty.
+#[test]
+def test_slice_split_at_the_end_is_legal : Bool :=
+    match Slice.of_list [1, 2, 3, 4] 4 {
+        Result.ok s => match Slice.split s 4 {
+            Pair.pair l r => match Slice.length l {
+                Pair.pair ll l1 => match Slice.length r {
+                    Pair.pair rl r1 =>
+                        let _a := Slice.free l1 in
+                        let _b := Slice.free r1 in
+                        I64.beq ll 4 && I64.beq rl 0,
+                },
             },
-            Result.err s1 => slice_free_and_string s1 false,
         },
         Result.err _e => false,
     }

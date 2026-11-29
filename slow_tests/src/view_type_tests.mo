@@ -263,9 +263,12 @@ def test_a_linear_producing_function_is_accepted : IO Bool := do {
 // ── Slice: the indexed contiguous handle ───────────────────────────
 //
 // `Slice n A` is `#[linear]` like `Cell`/`Slot`, so the same four rules
-// apply, plus one of its own: the length index is a runtime-checked
-// contract (`Slice.of_list` compares the list with the `n` it is given),
-// never a licence to skip the bounds check.
+// apply, plus one of its own: the length index is a contract
+// (`Slice.of_list` compares the list with the `n` it is given), and a
+// LITERAL index is proven at compile time (`Fits i n`, discharged at the
+// call by `lang/typecheck/fits.mo`) -- the proof is never a licence to
+// skip the runtime check on a computed index: `get_at`/`set_at` still
+// bounds-check and return the handle.
 
 #[test]
 def test_a_dropped_slice_is_never_used : IO Bool := do {
@@ -331,4 +334,101 @@ def test_a_slice_build_and_free_is_accepted : IO Bool := do {
         ++ "  }\n";
     let diags <- check_source_diags src "slice_good";
     return (List.is_empty diags)
+}
+
+// ── `Fits`: the static index proof ─────────────────────────────────
+//
+// A literal index is discharged at the call (`i < n`; `split`'s
+// `i <= n` is `Fits i (Nat.succ n)`). A computed index or an abstract
+// length is a deliberate rejection that points at the runtime-checked
+// operation.
+
+#[test]
+def test_a_literal_index_is_discharged : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def good (s : Slice 3 I64) : I64 :=\n"
+        ++ "  match Slice.get s 1 {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_ok";
+    return (List.is_empty diags)
+}
+
+#[test]
+def test_a_literal_index_out_of_bounds_is_rejected : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def bad (s : Slice 3 I64) : I64 :=\n"
+        ++ "  match Slice.get s 3 {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_oob";
+    return (diags_contain "is not less than the bound 3" diags)
+}
+
+#[test]
+def test_a_computed_index_is_not_discharged : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def bad (s : Slice 3 I64) (i : Nat) : I64 :=\n"
+        ++ "  match Slice.get s i {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_dynamic";
+    return (diags_contain "is not a literal" diags)
+}
+
+/// The BOUND is abstract here, not the index: the diagnostic must name the
+/// slice length, so an index-not-static message cannot pass this pin.
+#[test]
+def test_an_abstract_length_is_not_discharged : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def bad {n : Nat} (s : Slice n I64) : I64 :=\n"
+        ++ "  match Slice.get s 0 {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_len";
+    return (diags_contain "the slice length" diags)
+}
+
+/// A length spelled as a computed `Nat` still reduces: the proof reads
+/// `Nat.sub 4 2` as 2.
+#[test]
+def test_a_reducible_length_is_discharged : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def good (s : Slice (Nat.sub 4 2) I64) : I64 :=\n"
+        ++ "  match Slice.get s 1 {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_sub";
+    return (List.is_empty diags)
+}
+
+/// `split`'s proof is `Fits k (Nat.succ n)`: `k == n` is legal, `k == n+1`
+/// is not.
+#[test]
+def test_a_split_at_the_end_is_accepted : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def good (s : Slice 4 I64) : Unit :=\n"
+        ++ "  match Slice.split s 4 {\n"
+        ++ "    Pair.pair l r => let _a := Slice.free l in let _b := Slice.free r in unit,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_split_ok";
+    return (List.is_empty diags)
+}
+
+#[test]
+def test_a_split_past_the_end_is_rejected : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def bad (s : Slice 4 I64) : Unit :=\n"
+        ++ "  match Slice.split s 5 {\n"
+        ++ "    Pair.pair l r => let _a := Slice.free l in let _b := Slice.free r in unit,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_split_bad";
+    return (diags_contain "is not less than the bound 5" diags)
 }

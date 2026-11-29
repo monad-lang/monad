@@ -138,45 +138,64 @@ def test_fused_and_boxed_agree : IO Bool := do {
 // `runtime_declarations` entry fails linking; this one compile covers
 // both, and the run half pins that the wiring computes.
 
-/// A program that exercises all six `Slice` natives and answers 102:
+/// A program that exercises all NINE `Slice` natives and answers 102:
 /// 99 (the `set` wrote it) plus 1 (the left half's first element) plus 2
-/// (its length).
+/// (its length). The static forms (`get`/`set`/`split`) and the
+/// runtime-checked ones (`get_at`/`set_at`/`split_at`) are both emitted.
 def slice_source : String :=
     "use init::view {Slice}\n"
     ++ "def read_mid (s : Slice 3 I64) : I64 :=\n"
     ++ "    match Slice.get s 1 {\n"
-    ++ "        Result.ok p => match p {\n"
-    ++ "            Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
-    ++ "        },\n"
-    ++ "        Result.err s1 => let _ := Slice.free s1 in 0 - 2,\n"
+    ++ "        Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
     ++ "    }\n"
+    ++ "def write_one (s : Slice 3 I64) : Slice 3 I64 :=\n"
+    ++ "    Slice.set s 1 99\n"
     ++ "def set_and_read (xs : List I64) : I64 :=\n"
     ++ "    match Slice.of_list xs 3 {\n"
-    ++ "        Result.ok s => match Slice.set s 1 99 {\n"
-    ++ "            Result.ok s1 => read_mid s1,\n"
-    ++ "            Result.err s1 => let _ := Slice.free s1 in 0 - 3,\n"
-    ++ "        },\n"
+    ++ "        Result.ok s => read_mid (write_one s),\n"
     ++ "        Result.err _e => 0 - 4,\n"
     ++ "    }\n"
+    ++ "def runtime_read_zero (xs : List I64) : I64 :=\n"
+    ++ "    match Slice.of_list xs 3 {\n"
+    ++ "        Result.ok s => match Slice.get_at s 1 {\n"
+    ++ "            Result.ok p => match p {\n"
+    ++ "                Pair.pair _v s1 => let _ := Slice.free s1 in 0,\n"
+    ++ "            },\n"
+    ++ "            Result.err s1 => let _ := Slice.free s1 in 0,\n"
+    ++ "        },\n"
+    ++ "        Result.err _e => 0,\n"
+    ++ "    }\n"
+    ++ "def runtime_write_zero (xs : List I64) : I64 :=\n"
+    ++ "    match Slice.of_list xs 3 {\n"
+    ++ "        Result.ok s => match Slice.set_at s 1 0 {\n"
+    ++ "            Result.ok s1 => let _ := Slice.free s1 in 0,\n"
+    ++ "            Result.err s1 => let _ := Slice.free s1 in 0,\n"
+    ++ "        },\n"
+    ++ "        Result.err _e => 0,\n"
+    ++ "    }\n"
     ++ "def split_halves (s : Slice 4 I64) : I64 :=\n"
-    ++ "    match Slice.split_at s 2 {\n"
-    ++ "        Result.ok p => match p {\n"
-    ++ "            Pair.pair l r => match Slice.length l {\n"
-    ++ "                Pair.pair llen l1 => match Slice.get l1 0 {\n"
-    ++ "                    Result.ok q => match q {\n"
-    ++ "                        Pair.pair v l2 =>\n"
-    ++ "                            let _l := Slice.free l2 in\n"
-    ++ "                            let _r := Slice.free r in\n"
-    ++ "                            I64.add v llen,\n"
-    ++ "                    },\n"
-    ++ "                    Result.err l2 =>\n"
-    ++ "                        let _l := Slice.free l2 in\n"
-    ++ "                        let _r := Slice.free r in\n"
-    ++ "                        0 - 5,\n"
-    ++ "                },\n"
+    ++ "    match Slice.split s 2 {\n"
+    ++ "        Pair.pair l r => match Slice.length l {\n"
+    ++ "            Pair.pair llen l1 => match Slice.get l1 0 {\n"
+    ++ "                Pair.pair v l2 =>\n"
+    ++ "                    let _l := Slice.free l2 in\n"
+    ++ "                    let _r := Slice.free r in\n"
+    ++ "                    I64.add v llen,\n"
     ++ "            },\n"
     ++ "        },\n"
-    ++ "        Result.err s1 => let _ := Slice.free s1 in 0 - 6,\n"
+    ++ "    }\n"
+    ++ "def runtime_split_zero (xs : List I64) : I64 :=\n"
+    ++ "    match Slice.of_list xs 4 {\n"
+    ++ "        Result.ok s => match Slice.split_at s 2 {\n"
+    ++ "            Result.ok p => match p {\n"
+    ++ "                Pair.pair l r =>\n"
+    ++ "                    let _a := Slice.free l in\n"
+    ++ "                    let _b := Slice.free r in\n"
+    ++ "                    0,\n"
+    ++ "            },\n"
+    ++ "            Result.err s1 => let _ := Slice.free s1 in 0,\n"
+    ++ "        },\n"
+    ++ "        Result.err _e => 0,\n"
     ++ "    }\n"
     ++ "def main (args : List String) : IO I64 := do {\n"
     ++ "    let p := Slice.of_list [1, 2, 3, 4] 4;\n"
@@ -184,14 +203,16 @@ def slice_source : String :=
     ++ "        Result.ok s => do {\n"
     ++ "            let c := set_and_read [0, 0, 0];\n"
     ++ "            let h := split_halves s;\n"
-    ++ "            return (I64.add c h)\n"
+    ++ "            let z := I64.add (runtime_read_zero [0, 0, 0])\n"
+    ++ "                (I64.add (runtime_write_zero [0, 0, 0]) (runtime_split_zero [1, 2, 3, 4]));\n"
+    ++ "            return (I64.add (I64.add c h) z)\n"
     ++ "        },\n"
     ++ "        Result.err _e => do { return 0 },\n"
     ++ "    }\n"
     ++ "}\n"
 
 #[test]
-def test_slice_ops_emit_all_six_native_calls : IO Bool := do {
+def test_slice_ops_emit_all_nine_native_calls : IO Bool := do {
     let ir <- compile_source_ir slice_source "slice_ir";
     match ir {
         Result.err e => do {
@@ -204,7 +225,10 @@ def test_slice_ops_emit_all_six_native_calls : IO Bool := do {
                 && check_contains text "call i64 @monad_slice_get(i64 "
                 && check_contains text "call i64 @monad_slice_set(i64 "
                 && check_contains text "call i64 @monad_slice_split(i64 "
-                && check_contains text "call i64 @monad_slice_free(i64 "),
+                && check_contains text "call i64 @monad_slice_free(i64 "
+                && check_contains text "call i64 @monad_slice_get_in_bounds(i64 "
+                && check_contains text "call i64 @monad_slice_set_in_bounds(i64 "
+                && check_contains text "call i64 @monad_slice_split_in_bounds(i64 "),
     }
 }
 
