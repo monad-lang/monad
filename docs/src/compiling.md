@@ -362,6 +362,59 @@ MONAD_NO_CACHE=1 monad check init std
 `--verbose` on `check` turns the cache off too: its trace is a record of what
 the checker did, and a replayed entry has no trace to show.
 
+### Assets
+
+An **asset** is content that is neither a compiled binary nor a source file:
+generated JavaScript, a pinned font, a stylesheet produced from a template.
+Neither `[[bin]]` nor `[[script]]` can express it, and hand-copying it into a
+project is how it goes stale. An `[[asset]]` declares it so the store can
+address it.
+
+```toml
+[[asset]]
+name = "web"                              # the verb name and the db/ slug
+generator = "scripts/gen-web-js.mo"       # how it is produced ...
+outputs = ["dist/web.js", "dist/web_runtime.js", "dist/float_format.js"]
+inputs = ["scripts/build.mo"]             # extra files its key covers
+
+[[asset]]
+name = "font"
+url = "https://example.test/inter.woff2"  # ... or where it is fetched from
+sha256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+output = "dist/inter.woff2"
+```
+
+```bash
+monad asset --list              # what the manifest declares
+monad asset web --dry-run       # the key a build WOULD use; writes nothing
+monad asset web                 # generate, store, and materialise into dist/
+monad asset web --verify        # is the stored entry intact?
+monad asset web --force         # regenerate even on a store hit
+```
+
+The two kinds are addressed differently, and the difference is the design.
+
+A **generated** asset is input-addressed: its key hashes the generator, the
+mote's whole compile closure, the compiler itself, the command line, and every
+declared `inputs` file. It cannot be content-addressed, because the only way to
+learn its bytes is to run the generator — an address you can compute only by
+doing the work is not an address. Editing the generator, a dependency or the
+compiler moves the key, so an upgrade cannot leave an old artifact in place.
+
+A **fetched** asset is content-addressed: the manifest's `sha256` pin *is* the
+key, so the address is known from the manifest alone, before anything is
+downloaded. A fetch with no pin is **refused when the manifest is read** — bytes
+under an address that does not determine them are the one thing the store must
+never hold — and downloaded bytes that do not match the pin are refused and
+removed rather than stored, so "present in the store" keeps meaning "verified".
+
+Entries live under `<target-dir>/asset/<key>/` as a directory, because one
+generator commonly emits a family that must stay in lockstep. The key's
+preimage is recorded at `<target-dir>/db/<key>.json` — the generator command, every
+source and its digest, and the declared outputs — so `monad store verify` can
+explain an entry rather than only count it. `monad gc` and `monad clean` treat
+`asset/` as a store kind, so `clean` never removes it and `gc` sees it.
+
 ### Debug info and `--release`
 
 DWARF debug info is emitted **by default**, with a distinct source location per

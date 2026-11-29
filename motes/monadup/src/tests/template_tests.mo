@@ -164,8 +164,8 @@ def test_file_sets_are_complete : Bool :=
     let count := fn (t : Template) => I64.to_string (List.length (Template.files t dir "app")) in
     Bool.and
         (String.beq (count Template.bin) "4")
-        (Bool.and (String.beq (count Template.oak) "5")
-            (Bool.and (String.beq (count Template.oak_moon) "6")
+        (Bool.and (String.beq (count Template.oak) "6")
+            (Bool.and (String.beq (count Template.oak_moon) "7")
                 (String.beq (count Template.moon) "4")))
 
 /// `dirs` must contain `src` for every template, and `scripts` exactly for
@@ -208,3 +208,49 @@ def Template_has_dir (dirs : List Path) (want : String) : Bool :=
         List.cons p rest =>
             if String.beq (Path.to_string p) want then true else Template_has_dir rest want,
     }
+
+// ═══ the web asset ═══
+//
+// The three generated JS files are declared as one `[[asset]]` so a project
+// regenerates them from the toolchain instead of vendoring a copy. These
+// assert the declaration parses and names all three outputs, because a
+// template that declared a partial set would deploy a page whose loader and
+// runtime came from different toolchain versions.
+
+/// Both browser templates declare the asset.
+#[test]
+def test_web_templates_declare_the_web_asset : Bool :=
+    Bool.and
+        (String.contains (Template.manifest Template.oak "app") "[[asset]]")
+        (String.contains (Template.manifest Template.oak_moon "app") "[[asset]]")
+
+/// The server template is not a browser app, so it declares none.
+#[test]
+def test_server_template_has_no_web_asset : Bool :=
+    Bool.not (String.contains (Template.manifest Template.moon "app") "[[asset]]")
+
+/// All three outputs are named: they are one lockstep family.
+#[test]
+def test_web_asset_names_all_three_outputs : Bool :=
+    let m := Template.manifest Template.oak "app" in
+    Bool.and (String.contains m "dist/web.js")
+        (Bool.and (String.contains m "dist/web_runtime.js")
+            (String.contains m "dist/float_format.js"))
+
+/// The entry names a generator, which is what makes it `generated` rather
+/// than fetched -- a fetch would need a `sha256` pin instead.
+#[test]
+def test_web_asset_is_generated : Bool :=
+    Bool.and
+        (String.contains (Template.manifest Template.oak "app") "generator =")
+        (Bool.not (String.contains (Template.manifest Template.oak "app") "sha256 ="))
+
+/// Every `[[asset]]` key the language layer requires is present, so the
+/// declaration a project is scaffolded with is one `monad asset` can read.
+/// (`lang` is not a dependency of this mote, so the shape is asserted here
+/// and the parse is exercised end to end by `scripts/check-web-templates.sh`.)
+#[test]
+def test_web_asset_declares_name_generator_and_outputs : Bool :=
+    let m := Template.manifest Template.oak "app" in
+    Bool.and (String.contains m "name = \"web\"")
+        (Bool.and (String.contains m "generator =") (String.contains m "outputs ="))

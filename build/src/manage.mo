@@ -58,7 +58,7 @@ open Entry {artifact, check}
 /// The four kinds `<target-dir>` owns. Spelled out because `clean` needs
 /// the complement of this set, and a set defined by what the store IS is
 /// one a future kind cannot fall out of.
-pub def Build.kind_dir_names : List String := ["store", "check", "test", "db"]
+pub def Build.kind_dir_names : List String := ["store", "check", "test", "db", "asset"]
 
 pub def Build.is_kind_dir (name : String) : Bool :=
     List.contains_by String.beq name Build.kind_dir_names
@@ -390,7 +390,7 @@ def Build.artifact_keys_for_one (file_digest : String) (closure : String) (compi
 /// never written is not an error for any of these verbs, so the absent
 /// case is `[]` rather than a failure.
 #[partial]
-def Build.dir_names (d : Path) : IO (List String) := do {
+pub def Build.dir_names (d : Path) : IO (List String) := do {
     let there <- IO.is_dir d;
     if there then do {
         let entries <- IO.list_dir d;
@@ -605,10 +605,12 @@ pub def Build.entry_views (target_dir : Path) : IO (List EntryView) := do {
     let names_a <- Build.dir_names (Build.entry_root_named target_dir "store");
     let names_c <- Build.dir_names (Build.entry_root_named target_dir "check");
     let names_t <- Build.dir_names (Build.entry_root_named target_dir "test");
+    let names_x <- Build.dir_names (Build.entry_root_named target_dir "asset");
     let arts <- Build.artifact_views target_dir names_a List.empty List.empty;
     let chks <- Build.check_views (Build.entry_root_named target_dir "check") names_c List.empty;
     let tsts <- Build.driver_views (Build.entry_root_named target_dir "test") names_t List.empty;
-    return (List.append arts (List.append chks tsts))
+    let sets <- Build.asset_views (Build.entry_root_named target_dir "asset") names_x List.empty;
+    return (List.append arts (List.append chks (List.append tsts sets)))
 }
 
 /// A `test` entry is complete when its driver AND the IR it was linked
@@ -649,6 +651,78 @@ def Build.driver_view (root : Path) (key : String) : IO EntryView := do {
         Pair.pair ok detail => return (EntryView.entry_view "test" key size ok detail)
     }
 }
+
+/// An ASSET entry: a DIRECTORY named by its key holding the output tree.
+///
+/// Its completeness rule is the one an artifact's is, adapted: the directory
+/// must exist and hold something. An empty one is a generator that wrote its
+/// outputs outside the store (or died mid-write), and serving it would
+/// materialise nothing while printing success.
+#[partial]
+def Build.asset_views (root : Path) (names : List String) (seen : List String)
+    : IO (List EntryView) :=
+    match names {
+        List.empty => return List.empty,
+        List.cons name rest => do {
+            let k := Build.asset_name_key name;
+            match k {
+                Option.none => Build.asset_views root rest seen,
+                Option.some key => Build.asset_seen root rest seen key
+            }
+        }
+    }
+
+#[partial]
+def Build.asset_seen (root : Path) (names : List String) (seen : List String)
+    (key : String) : IO (List EntryView) := do {
+    if List.contains_by String.beq key seen
+    then Build.asset_views root names seen
+    else do {
+        let v <- Build.asset_view root key;
+        let rest <- Build.asset_views root names (List.append seen [key]);
+        return (List.append [v] rest)
+    }
+}
+
+#[partial]
+def Build.asset_view (root : Path) (key : String) : IO EntryView := do {
+    let dir : Path := Path.child_under root key;
+    let there <- IO.is_dir dir;
+    let members <- Build.dir_names dir;
+    let size <- Build.dir_tree_size dir members 0;
+    match Build.asset_state there (List.length members) size {
+        Pair.pair ok detail => return (EntryView.entry_view "asset" key size ok detail)
+    }
+}
+
+/// An asset's verdict. `files` is how many names the entry directory holds,
+/// which is what distinguishes "the generator ran" from "the generator
+/// created its directory and stopped".
+pub def Build.asset_state (is_dir : Bool) (files : I64) (size : I64) : Pair Bool String :=
+    if Bool.not is_dir then Pair.pair false "missing the entry directory"
+    else if I64.lt files 1 then Pair.pair false "empty entry directory"
+    else if I64.gt size 0 then Pair.pair true "asset tree"
+    else Pair.pair false "empty"
+
+#[partial]
+pub def Build.dir_tree_size (dir : Path) (members : List String) (acc : I64) : IO I64 :=
+    match members {
+        List.empty => return acc,
+        List.cons name rest => do {
+            let p : Path := Path.child_under dir name;
+            let sub <- Build.dir_names p;
+            let is_dir <- IO.is_dir p;
+            let here : I64 <- if is_dir then Build.dir_tree_size p sub 0
+                else Build.present_size [p];
+            Build.dir_tree_size dir rest (acc + here)
+        }
+    }
+
+/// The key an asset directory's NAME carries, or `none` when it is not an
+/// entry. Asset entries are bare `<key>` directories -- no `.ll` companion,
+/// no slug -- so this is the plain shape test.
+pub def Build.asset_name_key (name : String) : Option String :=
+    Build.key_of name
 
 #[partial]
 def Build.artifact_views (target_dir : Path) (names : List String) (seen : List String) (acc : List EntryView) : IO (List EntryView) :=
@@ -817,7 +891,9 @@ def Build.print_if_bad (v : EntryView) : IO I64 := do {
 /// here yet.
 #[partial]
 def Build.print_kind_note (target_dir : Path) : IO I64 := do {
-    IO.println ("  (" ++ Path.to_string target_dir ++ "/db has no writer yet, so nothing in it is listed)");
+    IO.println ("  (" ++ Path.to_string target_dir
+        ++ "/db holds asset preimages; nothing here reads it, so its files are not"
+        ++ " listed as entries)");
     return 0
 }
 
@@ -827,16 +903,21 @@ def Build.print_tally (verb : String) (views : List EntryView) : IO I64 := do {
     let arts : I64 := List.length (List.filter Build.view_is_artifact views);
     let chks : I64 := List.length (List.filter Build.view_is_check views);
     let tsts : I64 := List.length (List.filter Build.view_is_test views);
+    let sets : I64 := List.length (List.filter Build.view_is_asset views);
     let bad : I64 := List.length (List.filter Build.view_not_ok views);
     IO.println (verb ++ ": " ++ I64.to_string arts ++ " artifact(s), " ++ I64.to_string chks
         ++ " check entry(ies), " ++ I64.to_string tsts ++ " test entry(ies), "
-        ++ I64.to_string bad ++ " incomplete");
+        ++ I64.to_string sets ++ " asset(s), " ++ I64.to_string bad ++ " incomplete");
     return bad
 }
 
 /// Whether one view is a test driver.
 pub def Build.view_is_test (v : EntryView) : Bool :=
     String.beq (Build.view_kind v) "test"
+
+/// Whether one view is an asset entry.
+pub def Build.view_is_asset (v : EntryView) : Bool :=
+    String.beq (Build.view_kind v) "asset"
 
 /// `monad store ls`: one line per entry, then a summary.
 #[partial]

@@ -145,6 +145,28 @@ short spelling.
 | `--release` | build without debug info |
 | `--no-cache` | compile for real, reading and writing no store entry |
 
+## asset
+
+```text
+monad asset [<name>] [--list] [--dry-run] [--force] [--verify]
+```
+
+Generate or fetch a declared `[[asset]]` — content the toolchain produces or
+downloads rather than compiles. Its store key is a hash of its INPUTS (for a
+`generated` asset) or of its pinned content (for a `fetched` one), so a second
+build of unchanged inputs is a hit that runs nothing. See
+[Assets](./compiling.md#assets) for the manifest table and the two addressing
+rules.
+
+| Option | Meaning |
+|---|---|
+| `--list` | list the declared assets and their outputs instead of building one |
+| `--dry-run` | print the key and outputs a build would use, writing nothing |
+| `--force` | run the generator (or re-download) even when the store has the entry |
+| `--verify` | check each present entry's structure instead of building |
+| `--target-dir <DIR>` | where the store and output directories live |
+| `--mote <NAME>` | read that mote's manifest instead of the nearest one |
+
 ## eval
 
 ```text

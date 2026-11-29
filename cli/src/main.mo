@@ -1,5 +1,6 @@
 use std::path {Path}
-use std::list {}
+use std::list {List.intercalate, List.sort_by}
+use std::sha256 {Sha256.hash}
 open IO {
     println, read_file, file_exists,
     write_file, read_stdin_exact, write_stdout, flush_stdout, write_stderr,
@@ -36,7 +37,10 @@ use lang::mote {
     Mote.dir_above, Mote.discover, Mote.discover_config_target_dir, Mote.target_roots,
     Mote.native_test_roots, Mote.web_only_bin_file,
     Mote.workspace_members, Mote.manifest_at,
-    Mote.scripts_at_path, MoteManifest, BinTarget, ScriptTarget,
+    Mote.scripts_at_path, Mote.assets_at_path, Mote.assets_at_dir_public, MoteManifest, BinTarget, ScriptTarget,
+    AssetTarget, AssetSource, Mote.asset_named, Mote.asset_names,
+    AssetTarget.asset_name, AssetTarget.asset_outputs, AssetTarget.asset_inputs,
+    AssetTarget.asset_source,
     ScriptTarget.script_name, ScriptTarget.script_path, ScriptTarget.script_mote,
 }
 use build::closure {Build.input_hash}
@@ -52,6 +56,17 @@ use build::check {
 }
 use build::manage {
     Build.clean_run, Build.gc_run, Build.store_ls, Build.store_verify,
+    Build.dir_names, Build.dir_tree_size, Build.asset_state,
+}
+use build::closure {Build.closure_digest_with}
+use build::identity {Build.compiler_key_with}
+use build::hash {Build.file_digest_with, Build.probe_digest_tool, DigestTool, DigestTool.sha256sum}
+use build::asset {
+    AssetKind, AssetPlan, AssetPlan.plan_key, AssetPlan.plan_kind, AssetPlan.plan_meta_path,
+    AssetPlan.plan_name, AssetPlan.plan_outputs, AssetPlan.plan_store_dir,
+    AssetKind.generated, AssetKind.fetched,
+    Build.asset_fetch_key, Build.asset_generate_key, Build.asset_meta_json,
+    Build.asset_plan, Build.asset_short_outputs, Build.asset_source_line,
 }
 use build::fetch {
     Build.fetch_run, Build.verify_manifest, Build.toolchain_skew_of_manifest, FetchMode,
@@ -1435,6 +1450,466 @@ def eval_file (file_path : String) (verbose : Bool) : IO I64 := do {
             return 1
         },
     }
+}
+
+// ─── monad asset ────────────────────────────────────────────────────────
+//
+// An asset is content the toolchain GENERATES or FETCHES rather than
+// compiles, declared as an `[[asset]]` and keyed by its inputs (or by its
+// pinned content). This runner is the only I/O in the feature: the names and
+// the two key formulas live in `build/src/asset.mo`, which is pure, so the
+// address arithmetic is testable without a filesystem.
+//
+// The verbs are deliberately few. `--list` shows what a manifest declares,
+// `--dry-run` shows the key a build WOULD use (the quick way to see whether a
+// change invalidated anything), `--verify` checks present entries, and no
+// flag at all builds.
+
+def run_asset (name : String) (list_mode : Bool) (dry_run : Bool) (force : Bool)
+    (verify : Bool) (target_dir_flag : String) (mote_name : String) : IO I64 := do {
+    let found <- Mote.assets_at_dir_public (Path.directory (Path.unsafe "."));
+    match found {
+        Option.none => do {
+            println "error: no mote.toml above this directory";
+            return 1
+        },
+        Option.some pr =>
+            match pr {
+                Pair.pair dir assets => asset_dispatch dir assets name list_mode dry_run
+                    force verify target_dir_flag,
+            },
+    }
+}
+
+def asset_dispatch (dir : String) (assets : List AssetTarget) (name : String)
+    (list_mode : Bool) (dry_run : Bool) (force : Bool) (verify : Bool)
+    (target_dir_flag : String) : IO I64 :=
+    if list_mode
+    then asset_print dir assets
+    else if String.is_empty name
+    then do {
+        println "error: asset: no asset name given (use --list)";
+        return 1
+    }
+    else match Mote.asset_named assets name {
+        Option.none => do {
+            println (String.concat "error: no asset `" (String.concat name
+                (String.concat "` in " dir)));
+            return 1
+        },
+        Option.some t => asset_one dir t dry_run force verify target_dir_flag,
+    }
+
+/// `--list`: every declared asset, its kind and its outputs. No store access,
+/// so it works in a checkout that has never built.
+#[partial]
+def asset_print (dir : String) (assets : List AssetTarget) : IO I64 :=
+    let shared : Shared (List AssetTarget) := Shared.of assets in
+    if List.is_empty (Shared.get shared)
+    then do {
+        println (String.concat "asset: none declared in " dir);
+        return 0
+    }
+    else do {
+        println (String.concat "assets in " dir ++ ":");
+        asset_print_each (Shared.get shared)
+    }
+
+#[partial]
+def asset_print_each (assets : List AssetTarget) : IO I64 :=
+    match assets {
+        List.empty => return 0,
+        List.cons t rest => do {
+            println (String.concat "  " (String.concat (AssetTarget.asset_name t)
+                (String.concat "  (" (String.concat (asset_kind_word t) (String.concat ")  -> "
+                    (List.intercalate ", " (Build.asset_short_outputs
+                        (AssetTarget.asset_outputs t))))))));
+            asset_print_each rest
+        }
+    }
+
+def asset_kind_word (t : AssetTarget) : String :=
+    match AssetTarget.asset_source t {
+        AssetSource.generated _ _ => "generated",
+        AssetSource.fetched _ _ => "fetched",
+    }
+
+/// One asset: work out its key, then report it, verify it, or build and
+/// materialise it.
+#[partial]
+def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
+    (verify : Bool) (target_dir_flag : String) : IO I64 := do {
+    // All four resolution tiers of `resolve_target_dir` (flag, env, config,
+    // default) come from `target_dir_at`, rooted where the manifest is; the
+    // flag is layered on by `target_dir_of` so `--target-dir` still wins.
+    let root <- if String.is_empty target_dir_flag
+        then Build.target_dir_at dir
+        else Build.target_dir_of target_dir_flag Option.none dir;
+    let shared : Shared AssetTarget := Shared.of t;
+    match AssetTarget.asset_source (Shared.get shared) {
+        AssetSource.fetched url pin => do {
+            let key := Build.asset_fetch_key pin;
+            let plan := Build.asset_plan root (AssetTarget.asset_name (Shared.get shared))
+                AssetKind.fetched key (AssetTarget.asset_outputs (Shared.get shared));
+            let _ <- asset_report plan dry_run;
+            if verify then asset_verify plan
+            else if dry_run then return 0
+            else do {
+                let there <- IO.file_exists (AssetPlan.plan_meta_path plan);
+                if there && Bool.not force
+                then do {
+                    println "  (store hit)";
+                    let _ <- asset_materialise plan (Shared.get shared);
+                    return 0
+                }
+                else asset_fetch_to plan (Shared.get shared) url pin
+            }
+        },
+        AssetSource.generated command args =>
+            asset_generated_asset dir (Shared.get shared) command args root dry_run force verify,
+    }
+}
+
+/// The generated branch: digest the inputs, form the key, then build.
+#[partial]
+def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
+    (args : List String) (root : Path) (dry_run : Bool) (force : Bool) (verify : Bool)
+    : IO I64 := do {
+    let shared_t : Shared AssetTarget := Shared.of t;
+    let shared_args : Shared (List String) := Shared.of args;
+    let tool_r <- Build.probe_digest_tool;
+    match tool_r {
+        Result.err m => do {
+            println (String.concat "error: " m);
+            return 1
+        },
+        Result.ok tool => do {
+            let ins := AssetTarget.asset_inputs (Shared.get shared_t);
+            let sources_r <- asset_source_lines tool ins;
+            match sources_r {
+                Result.err m => do {
+                    println (String.concat "error: " m);
+                    return 1
+                },
+                Result.ok sources => do {
+                    let closure_r <- Build.closure_digest_with tool (Path.unsafe_dir dir);
+                    match closure_r {
+                        Result.err m => do {
+                            println (String.concat "error: " m);
+                            return 1
+                        },
+                        Result.ok closure => do {
+                            let compiler_r <- Build.compiler_key_with tool;
+                            match compiler_r {
+                                Result.err m => do {
+                                    println (String.concat "error: " m);
+                                    return 1
+                                },
+                                Result.ok compiler => do {
+                                    let outs := List.map Path.to_string
+                                        (AssetTarget.asset_outputs (Shared.get shared_t));
+                                    let ins := List.map Path.to_string
+                                        (AssetTarget.asset_inputs (Shared.get shared_t));
+                                    let key := Build.asset_generate_key sources closure
+                                        compiler command (Shared.get shared_args) outs ins;
+                                    let plan := Build.asset_plan root
+                                        (AssetTarget.asset_name (Shared.get shared_t))
+                                        AssetKind.generated key
+                                        (AssetTarget.asset_outputs (Shared.get shared_t));
+                                    let _ <- asset_report plan dry_run;
+                                    if dry_run then return 0
+                                    else if verify then asset_verify plan
+                                    else do {
+                                        let there <- IO.file_exists
+                                            (AssetPlan.plan_meta_path plan);
+                                        if there && Bool.not force
+                                        then do {
+                                            println "  (store hit)";
+                                            let _ <- asset_materialise plan
+                                                (Shared.get shared_t);
+                                            return 0
+                                        }
+                                        else asset_generate_to plan (Shared.get shared_t)
+                                            command (Shared.get shared_args) sources
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+            }
+        },
+    }
+}
+
+/// Digest every declared input, as `path digest` lines. Sorted, so a walk
+/// order cannot move the key -- the property
+/// `asset_tests::test_generate_key_is_order_sensitive_so_the_caller_sorts`
+/// makes this function responsible for.
+#[partial]
+def asset_source_lines (tool : DigestTool) (inputs : List Path)
+    : IO (Result String (List String)) := do {
+    let sorted := List.sort_by
+        (fn (a : Path) => fn (b : Path) => String.lt (Path.to_string a) (Path.to_string b))
+        inputs;
+    asset_digest_each tool (List.map Path.to_string sorted) List.empty
+}
+
+#[partial]
+def asset_digest_each (tool : DigestTool) (paths : List String) (acc : List String)
+    : IO (Result String (List String)) :=
+    let shared : Shared DigestTool := Shared.of tool in
+    match paths {
+        List.empty => return (Result.ok (List.reverse acc)),
+        List.cons p rest => do {
+            let d <- Build.file_digest_with (Shared.get shared) p;
+            match d {
+                Result.err m =>
+                    return (Result.err (String.concat p (String.concat ": " m))),
+                Result.ok digest =>
+                    asset_digest_each (Shared.get shared) rest
+                        (List.cons (Build.asset_source_line p digest) acc),
+            }
+        },
+    }
+
+/// Print the plan: name, kind, key and outputs.
+def asset_report (plan : AssetPlan) (dry_run : Bool) : IO I64 := do {
+    let shared : Shared AssetPlan := Shared.of plan;
+    println (String.concat "asset " (String.concat (AssetPlan.plan_name (Shared.get shared))
+        (String.concat ": "
+            (String.concat (asset_plan_kind_word (Shared.get shared))
+                (String.concat " " (AssetPlan.plan_key (Shared.get shared)))))));
+    println (String.concat "  -> " (List.intercalate ", "
+        (Build.asset_short_outputs (AssetPlan.plan_outputs (Shared.get shared)))));
+    if dry_run
+    then do {
+        println "  (dry run: nothing written)";
+        return 0
+    }
+    else return 0
+}
+
+def asset_plan_kind_word (plan : AssetPlan) : String :=
+    match AssetPlan.plan_kind plan {
+        AssetKind.generated => "generated",
+        AssetKind.fetched => "fetched",
+    }
+
+/// A present entry's verdict, using the same completeness rule `store ls` and
+/// `store verify` apply, so the three verbs cannot disagree about what
+/// complete means.
+def asset_verify (plan : AssetPlan) : IO I64 := do {
+    let dir := AssetPlan.plan_store_dir plan;
+    let there <- IO.is_dir dir;
+    let members <- Build.dir_names dir;
+    let shared : Shared (List String) := Shared.of members;
+    let size <- Build.dir_tree_size dir (Shared.get shared) 0;
+    match Build.asset_state there (List.length (Shared.get shared)) size {
+        Pair.pair ok detail =>
+            if ok
+            then do {
+                println (String.concat "  OK " (String.concat detail
+                    (String.concat " (" (String.concat (I64.to_string size) " bytes)"))));
+                return 0
+            }
+            else do {
+                println (String.concat "  INCOMPLETE " detail);
+                return 1
+            }
+    }
+}
+
+/// Run the generator, then move its declared outputs into the entry.
+///
+/// The generator writes where the manifest says (its own relative paths), so
+/// this runs it in the manifest's directory and then copies each output into
+/// `asset/<key>/`, keeping the declared relative shape. That keeps a
+/// generator simple -- it never has to know the store exists -- and makes the
+/// stored tree self-describing.
+#[partial]
+def asset_generate_to (plan : AssetPlan) (t : AssetTarget) (command : String)
+    (args : List String) (sources : List String) : IO I64 := do {
+    let shared_plan : Shared AssetPlan := Shared.of plan;
+    let shared_t : Shared AssetTarget := Shared.of t;
+    let shared_args : Shared (List String) := Shared.of args;
+    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir (Shared.get shared_plan));
+    println (String.concat "  running "
+        (List.intercalate " " (List.cons command (Clone.clone shared_args))));
+    let rc <- exec_cmd command (Clone.clone shared_args);
+    if Bool.not (I64.beq rc 0)
+    then do {
+        println (String.concat "error: generator exited " (I64.to_string rc));
+        return 1
+    }
+    else do {
+        let copied <- asset_copy_into (AssetPlan.plan_store_dir (Shared.get shared_plan))
+            (AssetTarget.asset_outputs (Shared.get shared_t)) 0;
+        let _ <- Build.ensure_dir (Build.asset_meta_dir (Shared.get shared_plan));
+        let _ <- write_file (AssetPlan.plan_meta_path (Shared.get shared_plan))
+            (Build.asset_meta_json (Shared.get shared_plan)
+                (List.intercalate " "
+                    (List.cons command (Clone.clone shared_args))) sources);
+        if I64.beq copied 0
+        then do {
+            println "error: the generator produced none of the declared outputs";
+            return 1
+        }
+        else do {
+            println (String.concat "  stored " (String.concat (I64.to_string copied)
+                (String.concat " file(s) at "
+                    (Path.to_string (AssetPlan.plan_store_dir (Shared.get shared_plan))))));
+            let _ <- asset_materialise (Shared.get shared_plan) (Shared.get shared_t);
+            return 0
+        }
+    }
+}
+
+/// `<target-dir>/db`, the preimage directory.
+def Build.asset_meta_dir (plan : AssetPlan) : Path :=
+    Path.directory (AssetPlan.plan_meta_path plan)
+
+/// Copy each declared output INTO the entry, preserving its path under the
+/// manifest. Returns how many existed.
+#[partial]
+def asset_copy_into (store_dir : Path) (outputs : List Path) (n : I64) : IO I64 :=
+    match outputs {
+        List.empty => return n,
+        List.cons src rest => do {
+            let there <- IO.file_exists src;
+            if Bool.not there
+            then asset_copy_into store_dir rest n
+            else do {
+                let dest := asset_entry_path store_dir src;
+                let _ <- mkdir_parent dest;
+                let rc <- exec_cmd "cp" ["-f", Path.to_string src, Path.to_string dest];
+                asset_copy_into store_dir rest (if I64.beq rc 0 then n + 1 else n)
+            }
+        }
+    }
+
+/// Copy each stored entry OUT to where the manifest declares it, so a
+/// project's `dist/` is the artifact of record. A store hit still copies:
+/// the entry is cached, but `dist/` may have been cleaned.
+#[partial]
+def asset_materialise (plan : AssetPlan) (t : AssetTarget) : IO I64 := do {
+    let copied <- asset_copy_out (AssetPlan.plan_store_dir plan)
+        (AssetTarget.asset_outputs t) 0;
+    return copied
+}
+
+#[partial]
+def asset_copy_out (store_dir : Path) (outputs : List Path) (n : I64) : IO I64 :=
+    match outputs {
+        List.empty => return n,
+        List.cons src rest => do {
+            let stored := asset_entry_path store_dir src;
+            let there <- IO.file_exists stored;
+            if Bool.not there
+            then asset_copy_out store_dir rest n
+            else do {
+                let _ <- mkdir_parent src;
+                let rc <- exec_cmd "cp" ["-f", Path.to_string stored, Path.to_string src];
+                asset_copy_out store_dir rest (if I64.beq rc 0 then n + 1 else n)
+            }
+        }
+    }
+
+/// Where a declared output lives inside an entry. The manifest's relative
+/// shape is kept (`dist/web.js` -> `<entry>/dist/web.js`); an absolute path
+/// has no relative shape, so only its basename is used.
+def asset_entry_path (store_dir : Path) (output : Path) : Path :=
+    let text := Path.to_string output in
+    let rel := if String.starts_with "/" text then Build.basename_name text else text in
+    Path.child_under store_dir rel
+
+#[terminating]
+def Build.basename_name (s : String) : String :=
+    match List.reverse (String.split s "/") {
+        List.empty => s,
+        List.cons head _ => head,
+    }
+
+/// The fetch branch: download to the entry, then materialise.
+///
+/// `curl` rather than a native: the store already shells out to `rm` and
+/// `cp`, and this keeps the feature out of the compiler-source native
+/// surface. The pin is the address, so the bytes are verified after download
+/// and an entry that does not match its own key is refused rather than
+/// stored -- that check is the whole value of pinning.
+#[partial]
+def asset_fetch_to (plan : AssetPlan) (t : AssetTarget) (url : String) (pin : String)
+    : IO I64 := do {
+    let shared_plan : Shared AssetPlan := Shared.of plan;
+    let shared_t : Shared AssetTarget := Shared.of t;
+    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir (Shared.get shared_plan));
+    println (String.concat "  fetching " url);
+    // An `[[asset]]` always declares an output (`Mote.asset_target_of` skips
+    // one that does not), so the plan's own first output is the destination
+    // name; there is no unnamed case to invent a path for.
+    let first := match AssetTarget.asset_outputs (Shared.get shared_t) {
+        List.cons p _ => p,
+        List.empty => AssetPlan.plan_store_dir (Shared.get shared_plan),
+    };
+    let dest := asset_entry_path (AssetPlan.plan_store_dir (Shared.get shared_plan)) first;
+    let _ <- mkdir_parent dest;
+    let rc <- exec_cmd "curl" ["-fsSL", "-o", Path.to_string dest, url];
+    if Bool.not (I64.beq rc 0)
+    then do {
+        println (String.concat "error: curl exited " (I64.to_string rc));
+        return 1
+    }
+    else do {
+        // The manifest's pin is a plain sha256 of the bytes, so it must be
+        // checked with a plain sha256 -- `Build.file_digest_with` hashes its
+        // own output text (it is the compiler-identity digest, deliberately
+        // independent of path), and comparing that to a pin would never match.
+        let read <- IO.read_file_bytes dest;
+        match read {
+            Result.err _ => do {
+                println (String.concat "error: could not read "
+                    (Path.to_string dest));
+                return 1
+            },
+            Result.ok bytes => asset_check_pin plan (Shared.get shared_t) pin
+                (Sha256.hash (String.from_list bytes)),
+        }
+    }
+}
+
+/// Compare the downloaded bytes' digest to the pin, and only then store.
+def asset_check_pin (plan : AssetPlan) (t : AssetTarget) (pin : String) (actual : String)
+    : IO I64 :=
+    let shared_plan : Shared AssetPlan := Shared.of plan in
+    let actual_norm := Build.asset_fetch_key actual in
+    if String.beq actual_norm (Build.asset_fetch_key pin)
+    then do {
+        let _ <- asset_store_fetch_meta (Shared.get shared_plan) pin;
+        let _ <- asset_materialise plan t;
+        return 0
+    }
+    else do {
+        // A refused fetch must not leave an entry behind: a directory under
+        // `asset/<pin>/` whose bytes are NOT that pin would be served by the
+        // next run's store hit, which is exactly the trust the pin exists to
+        // buy. Removing it keeps "present in the store" meaning "verified".
+        let rc <- exec_cmd "rm" ["-rf", Path.to_string (AssetPlan.plan_store_dir
+            (Shared.get shared_plan))];
+        println (String.concat "error: fetched bytes are "
+            (String.concat actual_norm (String.concat ", manifest pins " pin)));
+        println "  (refusing to store an entry whose bytes are not its key)";
+        return 1
+    }
+
+/// The preimage of a fetched entry, and nothing else: an `[[asset]]`
+/// declared this exactly.
+def asset_store_fetch_meta (plan : AssetPlan) (url : String) : IO I64 := do {
+    let shared_plan : Shared AssetPlan := Shared.of plan;
+    let _ <- Build.ensure_dir (Build.asset_meta_dir (Shared.get shared_plan));
+    let _ <- write_file (AssetPlan.plan_meta_path (Shared.get shared_plan))
+        (Build.asset_meta_json (Shared.get shared_plan) url
+            (List.cons (String.concat url " pin") List.empty));
+    return 0
 }
 
 /// `monad repl`: the terminal loop over `Eval.step`. The session itself is
@@ -3307,6 +3782,10 @@ def Command.dispatch (cmd : Command) : IO I64 :=
                 (if debug then true else Bool.not release) no_cache
                 (Option.get_or_default "" target_dir) list workspace watch
                 (Option.get_or_default "" mote) args
+        },
+        Command.asset name list dry_run force verify target_dir mote => do {
+            run_asset (Option.get_or_default "" name) list dry_run force verify
+                (Option.get_or_default "" target_dir) (Option.get_or_default "" mote)
         },
         Command.eval file verbose => do {
             eval_file file verbose

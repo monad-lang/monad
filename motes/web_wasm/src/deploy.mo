@@ -74,15 +74,38 @@ pub def WebApp.write_dist (dir : Path) (opts : WebAppOptions) : IO (Result Strin
         ++ " (create it, or run the build from the project root)"))
     else do {
         let html := Shell.index_html (WebAppOptions.shell opts);
-        let files : List (Pair String String) := [
-            Pair.pair "index.html" html,
-            Pair.pair "web.js" (Glue.loader WebAbi.default),
-            Pair.pair "web_runtime.js" RuntimeJs.source,
-            Pair.pair "float_format.js" FloatJs.source,
-        ];
-        WebApp.write_each dir files
+        let page : List (Pair String String) := [Pair.pair "index.html" html];
+        let written <- WebApp.write_each dir page;
+        match written {
+            Result.err e => return (Result.err e),
+            Result.ok _ => WebApp.write_js dir opts
+        }
     }
 }
+
+/// Write ONLY the three generated JavaScript files, into `dir`.
+///
+/// Split out of `write_dist` because they are an ASSET: `monad asset web`
+/// runs a generator that calls this, and the asset's key must not move when
+/// the page's HTML changes. `write_dist` is this plus `index.html`, so a
+/// caller that wants the whole set still has one call and the two can never
+/// disagree about which JS is current.
+///
+/// The three are one lockstep family -- a loader and a runtime from different
+/// toolchain versions do not interoperate -- which is why they are written
+/// together and declared as one asset rather than three.
+pub def WebApp.write_js (dir : Path) (opts : WebAppOptions) : IO (Result String Unit) :=
+    WebApp.write_each dir (WebApp.js_files opts)
+
+/// The three generated JavaScript files, as name/content pairs. One list so
+/// the asset's declared `outputs` and what `write_js` writes cannot drift.
+pub def WebApp.js_files (opts : WebAppOptions) : List (Pair String String) :=
+    Ignore.unused opts;
+    [
+        Pair.pair "web.js" (Glue.loader WebAbi.default),
+        Pair.pair "web_runtime.js" RuntimeJs.source,
+        Pair.pair "float_format.js" FloatJs.source,
+    ]
 
 #[terminating]
 def WebApp.write_each (dir : Path) (files : List (Pair String String))

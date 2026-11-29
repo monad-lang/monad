@@ -46,6 +46,21 @@ def Build.entry_dir (e : Entry) : String :=
 pub def Build.entry_root_named (target_dir : Path) (kind : String) : Path :=
     Path.unsafe (String.concat (Path.to_string target_dir) (String.concat "/" kind))
 
+/// `entry_root_named` under its own name, for the callers that read as "the
+/// db root" rather than "a kind named db".
+pub def Build.store_entry_root_named (target_dir : Path) (kind : String) : Path :=
+    Build.entry_root_named target_dir kind
+
+/// `<target-dir>/asset` -- the ASSET kind's directory.
+///
+/// An asset is not an `Entry` constructor, for the reason `entry_root_named`
+/// documents: adding a constructor to a nullary type changed the tags enough
+/// to misroute `check`, and a kind that is only ever a directory name does
+/// not need one. Asset entries are DIRECTORIES (`asset/<key>/`), so they do
+/// not go through `store_path` either.
+pub def Build.store_asset_dir (target_dir : Path) : Path :=
+    Build.entry_root_named target_dir "asset"
+
 /// Where artifacts go. Highest precedence first:
 ///
 ///   1. `--target-dir <dir>`      an explicit request wins outright

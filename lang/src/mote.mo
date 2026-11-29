@@ -104,6 +104,11 @@ pub struct MoteManifest {
     /// by name (`monad script <name>` / `monad s <name>`). A virtual
     /// workspace root may declare them too; see `Mote.scripts_at_path`.
     scripts : List ScriptTarget,
+    /// This mote's declared ASSETS, from `[[asset]]`. Content that is
+    /// neither compiled nor authored here -- the web profile's generated
+    /// JavaScript, a fetched font -- declared so the store can address it
+    /// by its inputs instead of by its bytes.
+    assets : List AssetTarget,
     /// This mote's binary targets, from `[[bin]]` (or the legacy singular
     /// `[bin]` spelling, which means the same thing here). Empty only for an
     /// inline mote, whose own file IS its binary.
@@ -196,6 +201,92 @@ pub def ScriptTarget.script_path (t : ScriptTarget) : Path := t.path
 pub def ScriptTarget.script_mote (t : ScriptTarget) : Option String := t.mote
 
 pub def ScriptTarget.script_features (t : ScriptTarget) : List String := t.features
+
+/// What an `[[asset]]` produces and how. Two constructors because the two
+/// produce entirely different KINDS of key, which is the whole point of the
+/// feature:
+///
+///  * `generated` -- the bytes come from running a command, so the key must
+///    hash the INPUTS (source, closure, compiler, command line). Hashing the
+///    output would mean running the generator to learn its own address.
+///  * `fetched` -- the bytes come from a URL, and `sha256` PINS them, so the
+///    address is known without fetching anything at all. This is ordinary
+///    content addressing, and it is also what makes a fetch safe: an
+///    unpinned URL is not an input-addressable artifact, it is a mutable
+///    remote that could serve different bytes tomorrow.
+pub type AssetSource {
+    generated (command : String) (args : List String),
+    fetched (url : String) (sha256 : String),
+}
+
+/// One `[[asset]]` entry: content that is neither a compiled binary nor a
+/// source file, declared so the store can address it.
+///
+/// The motivating case is the web profile's three JavaScript files: they are
+/// generated from the toolchain (so nobody should hand-copy them), they are
+/// inputs to a deploy (so a stale one is a broken page), and they are not
+/// built by `[[script]]`'s compile-and-run path. An asset can also be
+/// FETCHED -- a font, a vendor drop -- where the pinned `sha256` is the
+/// address.
+///
+/// `name` is the verb (`monad asset build <name>`) and the `db/` slug;
+/// `outputs` are where `monad asset build` materialises the bytes, joined
+/// onto the manifest's directory like every other declared path. Several
+/// outputs because one generator commonly emits a family (`web.js` +
+/// `web_runtime.js` + `float_format.js`) that must stay in lockstep.
+pub struct AssetTarget {
+    name : String,
+    source : AssetSource,
+    /// Declared output paths, already joined onto the manifest's directory.
+    /// Never empty: an `[[asset]]` that declares no output has nothing to
+    /// materialise and is skipped (see `Mote.asset_target_of`).
+    outputs : List Path,
+    /// Extra source files whose contents are part of a `generated` asset's
+    /// key, joined onto the manifest's directory. The compile closure is
+    /// already in the key; this covers a generator's non-`.mo` input (a
+    /// template, a stylesheet, a data file).
+    inputs : List Path,
+}
+
+pub def AssetTarget.asset_name (t : AssetTarget) : String := t.name
+
+pub def AssetTarget.asset_source (t : AssetTarget) : AssetSource := t.source
+
+pub def AssetTarget.asset_outputs (t : AssetTarget) : List Path := t.outputs
+
+pub def AssetTarget.asset_inputs (t : AssetTarget) : List Path := t.inputs
+
+/// The shell command a `generated` asset runs, or `none` for a `fetched` one.
+pub def AssetTarget.asset_command (t : AssetTarget) : Option String :=
+    match t.source {
+        AssetSource.generated command _args => Option.some command,
+        AssetSource.fetched _url _sha => Option.none,
+    }
+
+/// The URL a `fetched` asset reads, or `none` for a `generated` one.
+pub def AssetTarget.asset_url (t : AssetTarget) : Option String :=
+    match t.source {
+        AssetSource.generated _command _args => Option.none,
+        AssetSource.fetched url _sha => Option.some url,
+    }
+
+/// Every `[[asset]]` name, for a listing or a "did you mean".
+#[terminating]
+pub def Mote.asset_names (assets : List AssetTarget) : List String :=
+    match assets {
+        List.empty => List.empty,
+        List.cons a rest => List.cons (AssetTarget.asset_name a) (Mote.asset_names rest),
+    }
+
+#[terminating]
+pub def Mote.asset_named (assets : List AssetTarget) (wanted : String) : Option AssetTarget :=
+    match assets {
+        List.empty => Option.none,
+        List.cons a rest =>
+            if String.beq (AssetTarget.asset_name a) wanted
+            then Option.some a
+            else Mote.asset_named rest wanted,
+    }
 
 /// Where a declared dependency comes from: the canonical model of
 /// `plans/packaging/package-system.md` §2a, which `mote.lock` shares.
@@ -793,6 +884,49 @@ def Mote.affine_mode_above (dir : Path) (depth : I64) : IO AffineMode :=
 pub def Mote.scripts_at_path (file : Path) : IO (Option (Pair String (List ScriptTarget))) :=
     Mote.scripts_at_dir (Path.directory file) 32
 
+/// The `[[asset]]`s declared by the nearest `mote.toml` at or above `file`,
+/// with that manifest's directory -- the asset twin of `scripts_at_path`,
+/// and the same rule: a virtual workspace root declares none.
+pub def Mote.assets_at_path (file : Path) : IO (Option (Pair String (List AssetTarget))) :=
+    Mote.assets_at_dir (Path.directory file) 32
+
+/// The `[[asset]]`s of the manifest at or above `dir` -- the common entry
+/// point for a caller that has no file in hand. It takes the directory the
+/// caller already has rather than naming `.` itself, so the language layer
+/// gains no path constructor to say "here".
+pub def Mote.assets_at_dir_public (dir : Path) : IO (Option (Pair String (List AssetTarget))) :=
+    Mote.assets_at_dir dir 32
+
+#[partial]
+def Mote.assets_at_dir (dir : Path) (depth : I64) : IO (Option (Pair String (List AssetTarget))) := do {
+    if I64.lt depth 1 then return Option.none
+    else do {
+        let found <- read_file_or_none (mote_toml_in dir);
+        match found {
+            Option.some text =>
+                return (Option.some (Pair.pair (Path.to_string dir)
+                    (Mote.asset_targets_of_text dir text))),
+            Option.none => Mote.assets_above dir (depth - 1),
+        }
+    }
+}
+
+#[partial]
+def Mote.assets_above (dir : Path) (depth : I64) : IO (Option (Pair String (List AssetTarget))) :=
+    match Mote.dir_above dir {
+        Option.none => return Option.none,
+        Option.some p => Mote.assets_at_dir p depth,
+    }
+
+/// Parse a manifest's text for `[[asset]]` entries. Used at a virtual
+/// workspace root, where `Mote.discover` returns `none`, and by the two
+/// `*_at_dir` walkers above.
+pub def Mote.asset_targets_of_text (dir : Path) (text : String) : List AssetTarget :=
+    match Toml.parse text {
+        err _ => List.empty,
+        ok root => Mote.asset_targets dir root,
+    }
+
 #[partial]
 def Mote.scripts_at_dir (dir : Path) (depth : I64) : IO (Option (Pair String (List ScriptTarget))) := do {
     if I64.lt depth 1 then return Option.none
@@ -1006,6 +1140,7 @@ def Mote.manifest_of_table_root
                 link_pkgs := pkgs,
                 lib_path := lib_path,
                 scripts := Mote.script_targets dir root,
+                assets := Mote.asset_targets dir root,
                 bins := bins,
                 targets := targets,
                 inherited := Mote.inherited_names raw_entries,
@@ -1839,6 +1974,162 @@ def Mote.script_target_of (dir : Path) (sub : BTreeMap String Toml.Value) : Opti
             Option.some t
     }
 
+// ─── Assets ─────────────────────────────────────────────────────────
+//
+// An `[[asset]]` declares content the toolchain produces or fetches rather
+// than compiles. Two spellings, discriminated by what the entry declares:
+//
+//   [[asset]]
+//   name    = "web"                     # the verb name and the db/ slug
+//   script  = "build"                   # a `[[script]]` name ...
+//   outputs = ["dist/web.js", "dist/web_runtime.js"]
+//
+//   [[asset]]
+//   name   = "fonts"
+//   url    = "https://example.test/x.woff2"
+//   sha256 = "..."                      # REQUIRED: an unpinned URL is not
+//   output = "dist/x.woff2"             # input-addressable
+//
+// A `generated` asset may also name `command`/`args` instead of `script`
+// (a shipped generator that is not a `[[script]]` of this mote), and
+// `inputs` for a generator's non-`.mo` input files. The two spellings are
+// mutually exclusive; an entry that declares both a `script` and a `url`
+// is refused rather than silently preferring one.
+
+/// `[[asset]]` entries, in declaration order.
+def Mote.asset_targets (dir : Path) (root : BTreeMap String Toml.Value) : List AssetTarget :=
+    Mote.asset_targets_of_values dir (Toml.array_at "asset" root)
+
+def Mote.asset_targets_of_values (dir : Path) (entries : List Toml.Value) : List AssetTarget :=
+    match entries {
+        List.empty => List.empty,
+        List.cons v rest =>
+            match v {
+                Toml.Value.table sub =>
+                    match Mote.asset_target_of dir sub {
+                        Option.some t => List.cons t (Mote.asset_targets_of_values dir rest),
+                        Option.none => Mote.asset_targets_of_values dir rest
+                    },
+                _ => Mote.asset_targets_of_values dir rest
+            }
+    }
+
+/// One `[[asset]]`: `name` and at least one output are required; `script`
+/// or `url` + `sha256` decides the kind, and `command` is the escape hatch
+/// for a generator that is not a `[[script]]`. `none` for an entry that
+/// declares nothing materialisable, which `asset_targets_of_values` skips --
+/// the same "skip one bad entry, do not fail the manifest" rule
+/// `Mote.bin_targets_of_values` applies.
+def Mote.asset_target_of (dir : Path) (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    match Mote.string_value (Toml.table_get "name" (Shared.get shared)) {
+        Option.none => Option.none,
+        Option.some name => Mote.asset_target_named dir name (Shared.get shared)
+    }
+
+def Mote.asset_target_named (dir : Path) (name : String)
+    (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let outputs := Mote.asset_output_paths dir (Shared.get shared) in
+    if List.is_empty outputs
+    then Option.none
+    else Mote.asset_target_sourced dir name outputs (Shared.get shared)
+
+def Mote.asset_target_sourced (dir : Path) (name : String) (outputs : List Path)
+    (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let inputs := Mote.asset_input_paths dir (Shared.get shared) in
+    let url := Mote.string_value (Toml.table_get "url" (Shared.get shared)) in
+    let pinned := Mote.string_value (Toml.table_get "sha256" (Shared.get shared)) in
+    let script := Mote.string_value (Toml.table_get "script" (Shared.get shared)) in
+    let command := Mote.string_value (Toml.table_get "command" (Shared.get shared)) in
+    let args := Mote.string_array_value (Toml.table_get "args" (Shared.get shared)) in
+    let generator := Mote.string_value (Toml.table_get "generator" (Shared.get shared)) in
+    match url {
+        // A URL makes it a FETCH, and a fetch without a pin is refused: the
+        // store would otherwise hold bytes under an address that does not
+        // determine them.
+        Option.some u =>
+            match pinned {
+                Option.some sum =>
+                    let t : AssetTarget := {
+                        name := name,
+                        source := AssetSource.fetched u sum,
+                        outputs := outputs,
+                        inputs := inputs,
+                    } in
+                    Option.some t,
+                // An unpinned fetch is a mistake, not an asset: skipping it
+                // keeps the manifest usable while making `monad asset --list`
+                // the place a user notices the entry is not there.
+                Option.none => Option.none,
+            },
+        Option.none => Mote.asset_generated dir name outputs inputs script command args generator
+    }
+
+/// The `generated` half of `asset_target_sourced`: a `[[script]]` name (run
+/// through this mote's closure) or a `command`/`args` pair.
+def Mote.asset_generated (dir : Path) (name : String) (outputs : List Path)
+    (inputs : List Path) (script : Option String) (command : Option String)
+    (args : List String) (generator : Option String) : Option AssetTarget :=
+    match script {
+        Option.some s =>
+            // A `[[script]]` name is run as `script <name>`, which keeps that
+            // script's own closure, feature selection and working directory:
+            // an asset never re-implements how a script is built.
+            Option.some (Mote.asset_made name
+                (AssetSource.generated "script" (List.cons s args)) outputs inputs),
+        Option.none => match command {
+            Option.some c =>
+                Option.some (Mote.asset_made name (AssetSource.generated c args) outputs inputs),
+            Option.none =>
+                Mote.asset_generator_entry dir name outputs inputs generator
+        }
+    }
+
+/// A generator declared inline as `generator = "scripts/gen.mo"`: the
+/// command is this toolchain's compiler, run over that file. This is the
+/// spelling the web templates use, because their generator IS a `.mo` file
+/// in the project rather than a `[[script]]`.
+def Mote.asset_generator_entry (dir : Path) (name : String) (outputs : List Path)
+    (inputs : List Path) (generator : Option String) : Option AssetTarget :=
+    match generator {
+        Option.none => Option.none,
+        Option.some g =>
+            let path := Path.to_string (Path.child_under dir g) in
+            Option.some (Mote.asset_made name
+                (AssetSource.generated "monad" (List.cons "run" (List.cons path List.empty)))
+                outputs inputs)
+    }
+
+def Mote.asset_made (name : String) (source : AssetSource) (outputs : List Path)
+    (inputs : List Path) : AssetTarget :=
+    { name := name, source := source, outputs := outputs, inputs := inputs }
+
+/// `outputs` (a list) with `output` (a single string) as the older, simpler
+/// spelling. Either may be absent; an entry with neither is skipped.
+def Mote.asset_output_paths (dir : Path) (sub : BTreeMap String Toml.Value) : List Path :=
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let many := Mote.asset_join_paths dir
+        (Mote.string_array_value (Toml.table_get "outputs" (Shared.get shared))) in
+    match many {
+        List.cons _ _ => many,
+        List.empty => match Mote.string_value (Toml.table_get "output" (Shared.get shared)) {
+            Option.none => List.empty,
+            Option.some one => List.cons (Path.child_under dir one) List.empty,
+        }
+    }
+
+def Mote.asset_input_paths (dir : Path) (sub : BTreeMap String Toml.Value) : List Path :=
+    Mote.asset_join_paths dir (Mote.string_array_value (Toml.table_get "inputs" sub))
+
+#[terminating]
+def Mote.asset_join_paths (dir : Path) (rels : List String) : List Path :=
+    match rels {
+        List.empty => List.empty,
+        List.cons r rest => List.cons (Path.child_under dir r) (Mote.asset_join_paths dir rest)
+    }
+
 /// Parse a manifest's text for `[[script]]` entries. Used at a virtual
 /// workspace root, where `Mote.discover` returns `none`.
 pub def Mote.script_targets_of_text (dir : Path) (text : String) : List ScriptTarget :=
@@ -2429,6 +2720,7 @@ def Mote.manifest_of_attr (dir : Path) (attr : Attribute) : Option MoteManifest 
                 // `src/` tree to hold.
                 lib_path := Option.none,
                 scripts := List.empty,
+                assets := List.empty,
                 bins := List.empty,
                 // The inline annotation carries no `targets` key; it is a
                 // target FILE, and profile availability is per declaration.
@@ -2753,6 +3045,136 @@ def dep_error_is_reported (m : MoteManifest) (name : String) (manifest : String)
             List.cons _ _ => false
         }
     }
+
+// ─── [[asset]] ──────────────────────────────────────────────────────
+
+def asset_manifest_fixture : String :=
+    String.concat_list [
+        "[mote]\nname = \"app\"\n",
+        "\n[[asset]]\nname = \"web\"\nscript = \"build\"\n",
+        "outputs = [\"dist/web.js\", \"dist/web_runtime.js\"]\n",
+        "inputs = [\"templates/page.html\"]\n",
+        "\n[[asset]]\nname = \"fonts\"\n",
+        "url = \"https://example.test/x.woff2\"\n",
+        "sha256 = \"abc123\"\noutput = \"dist/x.woff2\"\n",
+    ]
+
+/// The two spellings read into the two constructors, and every declared
+/// path is joined onto the manifest's directory like `[[bin]]`'s and
+/// `[[script]]`'s are.
+#[test]
+def test_manifest_reads_assets : Bool :=
+    match Mote.parse_manifest "app" asset_manifest_fixture {
+        Option.none => false,
+        Option.some m =>
+            let shared : Shared MoteManifest := Shared.of m in
+            let assets := m.assets in
+            match Mote.asset_named assets "web" {
+                Option.none => false,
+                Option.some web =>
+                    generated_asset_ok web && fetch_asset_ok assets
+            }
+    }
+
+def generated_asset_ok (t : AssetTarget) : Bool :=
+    let shared : Shared AssetTarget := Shared.of t in
+    let outputs := AssetTarget.asset_outputs (Shared.get shared) in
+    let inputs := AssetTarget.asset_inputs (Shared.get shared) in
+    match AssetTarget.asset_source (Shared.get shared) {
+        AssetSource.generated command args =>
+            String.beq command "script"
+            && I64.beq (List.length args) 1
+            && String.beq (List.intercalate " " (path_strings outputs)) "app/dist/web.js"
+            && String.beq (List.intercalate " " (path_strings inputs))
+                "app/templates/page.html",
+        AssetSource.fetched _url _sha => false,
+    }
+
+def fetch_asset_ok (assets : List AssetTarget) : Bool :=
+    match Mote.asset_named assets "fonts" {
+        Option.none => false,
+        Option.some f =>
+            let shared : Shared AssetTarget := Shared.of f in
+            let outputs := AssetTarget.asset_outputs (Shared.get shared) in
+            match AssetTarget.asset_source (Shared.get shared) {
+                AssetSource.fetched url sum =>
+                    String.beq url "https://example.test/x.woff2"
+                    && String.beq sum "abc123"
+                    && String.beq (List.intercalate " " (path_strings outputs))
+                        "app/dist/x.woff2",
+                AssetSource.generated _ _ => false,
+            }
+    }
+
+/// A declared path list as strings, so an assertion can compare the manifest
+/// spelling (`app/dist/web.js`) instead of constructing a `Path` to compare
+/// against -- the paths were joined onto the manifest's directory by the
+/// parser, and that join is what these tests are about.
+#[terminating]
+def path_strings (ps : List Path) : List String :=
+    match ps {
+        List.empty => List.empty,
+        List.cons p rest => List.cons (Path.to_string p) (path_strings rest)
+    }
+
+/// An entry with neither `script`/`command`/`generator` nor `url` declares
+/// nothing to produce, and one with no output declares nowhere to put it.
+/// Both are SKIPPED, not fatal: the same rule `[[bin]]` follows, so one bad
+/// entry cannot stop a workspace from resolving.
+#[test]
+def test_manifest_skips_an_asset_that_declares_nothing : Bool :=
+    let text := String.concat_list [
+        "[mote]\nname = \"app\"\n",
+        "\n[[asset]]\nname = \"empty\"\n",
+        "\n[[asset]]\nname = \"nowhere\"\nscript = \"build\"\n",
+    ] in
+    match Mote.parse_manifest "app" text {
+        Option.none => false,
+        Option.some m => List.length m.assets == 0,
+    }
+
+/// A URL without a `sha256` is refused rather than stored: the bytes would
+/// otherwise sit under an address that does not determine them, which is the
+/// one property the store must not give up.
+#[test]
+def test_manifest_refuses_an_unpinned_fetch : Bool :=
+    let text := String.concat_list [
+        "[mote]\nname = \"app\"\n",
+        "\n[[asset]]\nname = \"loose\"\n",
+        "url = \"https://example.test/x\"\noutput = \"dist/x\"\n",
+    ] in
+    match Mote.parse_manifest "app" text {
+        Option.none => false,
+        Option.some m => List.length m.assets == 0,
+    }
+
+/// `generator = "scripts/gen.mo"` is the spelling a project uses when its
+/// generator is a `.mo` file rather than a `[[script]]`: the command is this
+/// toolchain's `monad run` over that file, and the path is joined onto the
+/// manifest.
+#[test]
+def test_manifest_reads_a_generator_asset : Bool :=
+    let text := String.concat_list [
+        "[mote]\nname = \"app\"\n",
+        "\n[[asset]]\nname = \"web\"\ngenerator = \"scripts/gen.mo\"\n",
+        "outputs = [\"dist/web.js\"]\n",
+    ] in
+    match Mote.parse_manifest "app" text {
+        Option.none => false,
+        Option.some m =>
+            match Mote.asset_named m.assets "web" {
+                Option.none => false,
+                Option.some a =>
+                    match a.source {
+                        AssetSource.generated command args =>
+                            String.beq command "monad"
+                            && String.beq (List.length args |> i64_string) "2",
+                        AssetSource.fetched _ _ => false,
+                    }
+            }
+    }
+
+def i64_string (n : I64) : String := I64.to_string n
 
 def git_tag_manifest_fixture : String :=
     "[mote]\nname = \"app\"\n\n[dependencies.http]\ngit = \"https://example.org/http\"\ntag = \"v0.1.0\"\n"

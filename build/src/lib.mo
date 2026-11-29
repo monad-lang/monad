@@ -19,3 +19,4 @@ pub use lib::closure {}
 pub use lib::store {Entry}
 pub use lib::check {CachePlan}
 pub use lib::manage {}
+pub use lib::asset {AssetKind, AssetPlan}

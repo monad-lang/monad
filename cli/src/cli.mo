@@ -25,7 +25,7 @@ pub type Command {
         (#[arg {short := "", help := "compile for real, reading and writing no store entry"}] no_cache : Bool)
         (#[arg {short := "", help := "recompile kernels instead of reusing cached objects"}] no_kernel_cache : Bool)
         (#[arg {short := "", help := "fail when a dependency's pin no longer matches mote.lock"}] locked : Bool)
-        (#[opt {short := "", value_name := "DIR", help := "where the store and output directories live"}] target_dir : Option String)
+        (#[opt {value_name := "DIR", help := "where the store lives"}] target_dir : Option String)
         (#[opt {short := "", value_name := "NAME", help := "pick one [[bin]] target"}] bin : Option String)
         (#[opt {short := "", value_name := "TRIPLE", help := "build for another target"}] target : Option String)
         (#[arg {short := "", help := "accepted and ignored: build never uses the network"}] offline : Bool)
@@ -56,8 +56,22 @@ pub type Command {
         (#[arg {short := "w", help := "search every mote in the enclosing workspace"}] workspace : Bool)
         (#[arg {short := "", help := "rebuild and rerun whenever a file in the script's tree changes"}] watch : Bool)
         (#[arg {short := "", help := "list scripts instead of running one"}] list : Bool)
-        (#[opt {short := "", value_name := "DIR", help := "where the store and output directories live"}] target_dir : Option String)
+        (#[opt {value_name := "DIR", help := "where the store lives"}] target_dir : Option String)
         (#[opt {short := "", value_name := "NAME", help := "use this mote's closure (default: the script's manifest)"}] mote : Option String),
+    /// Generate or fetch a declared `[[asset]]`, addressed by its inputs.
+    ///
+    /// An asset is content the toolchain produces or fetches rather than
+    /// compiles -- the web profile's generated JavaScript, a pinned font.
+    /// Its key is a hash of its INPUTS (or of its pinned content), so a
+    /// second build of unchanged inputs is a store hit that runs nothing.
+    asset
+        (#[pos {help := "asset name (omit to list them)"}] name : Option String)
+        (#[arg {help := "list the declared assets instead of building one"}] list : Bool)
+        (#[arg {help := "print the key and outputs, writing nothing"}] dry_run : Bool)
+        (#[arg {help := "run the generator even on a store hit"}] force : Bool)
+        (#[arg {help := "verify each present entry instead of building"}] verify : Bool)
+        (#[opt {value_name := "DIR", help := "where the store lives"}] target_dir : Option String)
+        (#[opt {value_name := "NAME", help := "read this mote's manifest"}] mote : Option String),
     /// Evaluate a source file with the built-in interpreter (pure programs).
     eval
         (#[pos {help := "a .mo source file"}] file : String)

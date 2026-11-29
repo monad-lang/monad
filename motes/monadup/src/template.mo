@@ -98,7 +98,7 @@ pub def Template.manifest (t : Template) (name : String) : String :=
 def Template.oak_manifest (name : String) : String :=
     let head := Template.manifest_header name in
     let deps := Template.web_deps in
-    let scripts := Template.build_script_entry in
+    let scripts := Template.build_script_entry ++ Template.web_asset_entry in
     String.concat_list [head, deps, scripts]
 
 def Template.moon_manifest (name : String) : String :=
@@ -111,7 +111,7 @@ def Template.oak_moon_manifest (name : String) : String :=
     let head := Template.manifest_header name in
     let deps := Template.web_deps in
     let bins := Template.bin_entry name in
-    let scripts := Template.build_script_entry in
+    let scripts := Template.build_script_entry ++ Template.web_asset_entry in
     String.concat_list [head, deps, bins, scripts]
 
 def Template.web_deps : String :=
@@ -124,8 +124,37 @@ def Template.web_deps : String :=
 def Template.bin_entry (name : String) : String :=
     "\n[[bin]]\nname = \"" ++ name ++ "\"\npath = \"src/main.mo\"\n"
 
+/// One of the project's `scripts/` files: the directory comes from `dir`, so
+/// the template names no path literal of its own.
+def Template.script_path (dir : Path) (name : String) : Path :=
+    Path.child_under (Path.child_under dir "scripts") name
+
 def Template.build_script_entry : String :=
     "\n[[script]]\nname = \"build\"\npath = \"scripts/build.mo\"\n"
+
+/// The three generated JavaScript files, declared as one asset.
+///
+/// They are content the TOOLCHAIN produces rather than source the project
+/// owns -- `web.js` (the loader), `web_runtime.js` (the host) and
+/// `float_format.js` (the number formatter) are rendered from `web_wasm`'s
+/// own generators. Declaring them as an `[[asset]]` means:
+///
+///   * `monad asset web --dry-run` prints the key of the exact set a deploy
+///     would use, so a stale `dist/` is visible without diffing bytes;
+///   * `monad asset web` regenerates them into `dist/` from the toolchain,
+///     so a project never vendors a hand-copied JS file;
+///   * the key moves when the generator or the compiler moves, so an
+///     upgrade cannot silently leave an old runtime in place.
+///
+/// `outputs` names all three because they are one lockstep family: a page
+/// whose loader and runtime come from different toolchain versions is
+/// broken in ways that are hard to see.
+def Template.web_asset_entry : String :=
+    "\n[[asset]]\n"
+        ++ "name = \"web\"\n"
+        ++ "generator = \"scripts/gen-web-js.mo\"\n"
+        ++ "outputs = [\"dist/web.js\", \"dist/web_runtime.js\", \"dist/float_format.js\"]\n"
+        ++ "inputs = [\"scripts/build.mo\"]\n"
 
 // ═══ `oak`: a browser SPA ═══
 //
@@ -204,6 +233,39 @@ pub def Template.oak_main (name : String) : String :=
 /// copied out of a checkout and nothing can be stale.
 pub def Template.build_script (wasm_src : String) : String :=
     Template.substitute_wasm Template.build_script_template wasm_src
+
+/// The `[[asset]] web` generator: `monad asset web` runs this, and it
+/// writes exactly the three generated JavaScript files into `dist/`.
+///
+/// It is a separate file from `build.mo` on purpose. `build.mo` compiles the
+/// wasm AND writes the page; an asset's key covers its generator, so fusing
+/// them would re-key the JavaScript every time the Rust-side compile flags
+/// changed, and re-compile the wasm every time a JS generator changed. Two
+/// files, two keys, each moving only for its own reason.
+///
+/// The bodies come from `web_wasm`, so the project still owns no JavaScript.
+pub def Template.gen_web_js_script : String :=
+    "// Write the three generated JavaScript files: `monad asset web`.\n"
+        ++ "//\n"
+        ++ "// `web.js` is the loader, `web_runtime.js` the browser host, and\n"
+        ++ "// `float_format.js` the number formatter. All three are rendered by\n"
+        ++ "// `web_wasm`, so this project vendors none of them -- and\n"
+        ++ "// `monad asset web --dry-run` prints the key of the exact set a deploy\n"
+        ++ "// would use.\n"
+        ++ "\n"
+        ++ "use web_wasm::deploy {WebApp.write_js, WebAppOptions, WebAppOptions.default}\n"
+        ++ "\n"
+        ++ "def main : IO Unit := do {\n"
+        ++ "    let opts : WebAppOptions := WebAppOptions.default \"app.wasm\";\n"
+        ++ "    let w <- WebApp.write_js (Path.of \"dist\") opts;\n"
+        ++ "    match w {\n"
+        ++ "        Result.err e => do {\n"
+        ++ "            IO.write_stderr (\"gen-web-js: \" ++ e ++ \"\\n\");\n"
+        ++ "            return unit\n"
+        ++ "        },\n"
+        ++ "        Result.ok _ => return unit,\n"
+        ++ "    }\n"
+        ++ "}\n"
 
 /// `{{WASM_SRC}}` substitution, for the build script's template.
 #[terminating]
@@ -545,8 +607,10 @@ def Template.bin_files (dir : Path) (name : String) : List (Pair Path String) :=
 def Template.oak_files (dir : Path) (name : String) : List (Pair Path String) := [
     Template.manifest_file Template.oak dir name,
     Pair.pair (Path.join dir (Path.path "src/main.mo")) (Template.oak_main name),
-    Pair.pair (Path.join dir (Path.path "scripts/build.mo"))
+    Pair.pair (Template.script_path dir "build.mo")
         (Template.build_script "src/main.mo"),
+    Pair.pair (Template.script_path dir "gen-web-js.mo")
+        Template.gen_web_js_script,
     Template.readme_file Template.oak dir name,
     Template.gitignore_file dir,
 ]
@@ -562,8 +626,10 @@ def Template.oak_moon_files (dir : Path) (name : String) : List (Pair Path Strin
     Template.manifest_file Template.oak_moon dir name,
     Pair.pair (Path.join dir (Path.path "src/main.mo")) (Template.oak_moon_main name),
     Pair.pair (Path.join dir (Path.path "src/client.mo")) (Template.oak_moon_client name),
-    Pair.pair (Path.join dir (Path.path "scripts/build.mo"))
+    Pair.pair (Template.script_path dir "build.mo")
         (Template.build_script "src/client.mo"),
+    Pair.pair (Template.script_path dir "gen-web-js.mo")
+        Template.gen_web_js_script,
     Template.readme_file Template.oak_moon dir name,
     Template.gitignore_file dir,
 ]
