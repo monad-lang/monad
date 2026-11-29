@@ -57,7 +57,14 @@ def test_provider_of_follows_the_config_not_the_flag : Bool :=
 
 #[test]
 def test_provider_of_keeps_an_unknown_config_name : Bool :=
-    let cfg : ProviderConfig := { base_url := "https://example.test", model := "m", api_key_env := "K", max_tokens := 8, wire := Wire.openai, thinking := false } in
+    let cfg : ProviderConfig := {
+        base_url := "https://example.test",
+        model := "m",
+        api_key_env := "K",
+        max_tokens := 8,
+        wire := Wire.openai,
+        thinking := false,
+    } in
     String.beq (Weaver.provider_of tbl "ollama" cfg) "ollama"
 
 #[test]
@@ -178,7 +185,10 @@ def test_unknown_provider_error_names_what_is_configured : Bool :=
 /// resolves exactly like one that is.
 #[test]
 def test_a_user_defined_provider_resolves : Bool :=
-    let custom : ProviderSpec := { name := "groq", base_url := "https://api.groq.com/openai", api_key_env := "GROQ_API_KEY",
+    let custom : ProviderSpec := {
+        name := "groq",
+        base_url := "https://api.groq.com/openai",
+        api_key_env := "GROQ_API_KEY",
         preferred_model := Option.some "llama-3.3-70b-versatile" } in
     let t : BTreeMap String ProviderSpec := Providers.table_of [custom] BTreeMap.empty in
     (match Weaver.config_for t BTreeMap.empty "groq" "llama-3.3-70b-versatile" {
@@ -281,7 +291,9 @@ def test_resolve_lets_the_project_win_a_shared_name : Bool :=
 /// behaves exactly as before the table existed.
 #[test]
 def test_no_files_means_the_builtin_table : Bool :=
-    Providers.names (ProviderFile.resolve Providers.default_table LoadedProviders.empty LoadedProviders.empty) == Providers.names tbl
+    Providers.names
+        (ProviderFile.resolve Providers.default_table LoadedProviders.empty LoadedProviders.empty)
+        == Providers.names tbl
 
 /// A file that exists but lists nothing is a deliberate "no providers",
 /// NOT a cue to fall back: deleting an entry has to mean it is gone.
@@ -384,7 +396,14 @@ def test_output_caps_are_per_provider : Bool :=
 #[test]
 def test_an_unknown_provider_is_never_clamped : Bool :=
     (match Weaver.output_cap_opt tbl "nope" { Option.none => true, Option.some _ => false })
-        && (match Weaver.clamp_cfg Option.none "nope" { base_url := "x", model := "m", api_key_env := "K", max_tokens := 999999, wire := Wire.openai, thinking := false } {
+        && (match Weaver.clamp_cfg Option.none "nope" {
+            base_url := "x",
+            model := "m",
+            api_key_env := "K",
+            max_tokens := 999999,
+            wire := Wire.openai,
+            thinking := false,
+        } {
             Pair.pair c n => I64.beq c.max_tokens 999999 && (match n { Option.none => true, Option.some _ => false }),
         })
 
@@ -395,14 +414,20 @@ def test_clamp_lowers_but_never_raises : Bool :=
         Result.ok cfg0 =>
             let high : ProviderConfig := { cfg0 with max_tokens := 65536i64 } in
             let low : ProviderConfig := { cfg0 with max_tokens := 1024i64 } in
-            let a : Pair ProviderConfig (Option String) := Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" high in
-            let b : Pair ProviderConfig (Option String) := Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" low in
+            let a : Pair ProviderConfig (Option String) :=
+                Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" high in
+            let b : Pair ProviderConfig (Option String) :=
+                Weaver.clamp_cfg (Providers.find "anthropic" tbl) "anthropic" low in
             match a {
                 Pair.pair ca na => match b {
                     Pair.pair cb nb =>
                         Bool.and (ca.max_tokens == 16384i64)
                             (Bool.and (cb.max_tokens == 1024i64)
-                                (Bool.and (match na { Option.some s => String.contains s "clamped", Option.none => false })
+                                (Bool.and
+                                    (match na {
+                                        Option.some s => String.contains s "clamped",
+                                        Option.none => false,
+                                    })
                                     (match nb { Option.none => true, Option.some _ => false }))),
                 },
             },
@@ -415,7 +440,8 @@ def test_a_tiny_mock_budget_is_never_raised : Bool :=
         Result.ok cfg0 =>
             let tiny : ProviderConfig := { cfg0 with max_tokens := 8i64 } in
             match Weaver.clamp_cfg (Providers.find "mock" tbl) "mock" tiny {
-                Pair.pair c n => Bool.and (c.max_tokens == 8i64) (match n { Option.none => true, Option.some _ => false }),
+                Pair.pair c n => Bool.and (c.max_tokens == 8i64)
+                    (match n { Option.none => true, Option.some _ => false }),
             },
     }
 
@@ -424,10 +450,12 @@ def test_a_tiny_mock_budget_is_never_raised : Bool :=
 /// Both live 400 shapes name the limit; an unrelated 400 does not.
 #[test]
 def test_max_tokens_limit_names_the_provider_ceiling : Bool :=
-    (match Weaver.max_tokens_limit_of "anthropic: HTTP 400: max_tokens: 8192 > 4096, which is the maximum allowed number of output tokens for claude-x" {
-        Option.some n => n == 4096,
-        Option.none => false,
-    })
+    (match Weaver.max_tokens_limit_of
+        ("anthropic: HTTP 400: max_tokens: 8192 > 4096,"
+            ++ " which is the maximum allowed number of output tokens for claude-x") {
+            Option.some n => n == 4096,
+            Option.none => false,
+        })
         && (match Weaver.max_tokens_limit_of "openai: HTTP 400: max_tokens (409600) exceeds model's maximum" {
             Option.some n => n == 8192,
             Option.none => false,
@@ -463,5 +491,7 @@ def test_migrate_raises_only_weavers_legacy_cap : Bool :=
     let base : ProviderConfig := Weaver.mock_config "m" in
     let auto : ProviderConfig := { base with max_tokens := 8192, max_tokens_auto := true } in
     let chosen : ProviderConfig := { base with max_tokens := 8192, max_tokens_auto := false } in
-    (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" auto { Pair.pair c _ => I64.gt c.max_tokens 8192 })
-        && (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" chosen { Pair.pair c _ => I64.beq c.max_tokens 8192 })
+    (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" auto
+        { Pair.pair c _ => I64.gt c.max_tokens 8192 })
+        && (match Weaver.migrate_max_tokens (Providers.find "openrouter" tbl) "openrouter" chosen
+            { Pair.pair c _ => I64.beq c.max_tokens 8192 })

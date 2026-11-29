@@ -50,20 +50,24 @@ pub def ProviderFile.keys_key : String := "api_keys"
 /// it so a run never touches the real `$HOME`).
 pub def ProviderFile.global_env : String := "WEAVER_PROVIDERS"
 
+/// The project file, relative to the working directory.
 pub def ProviderFile.project_path : String := ".weaver/providers.toml"
 
 /// The global file's path: `WEAVER_PROVIDERS` wins, else
 /// `$HOME/.weaver/providers.toml`, else none (no HOME: nothing to read
 /// and nothing to seed -- the built-ins serve the run).
-pub def ProviderFile.global_path : IO (Option String) := do {
+///
+/// A `Path`, not a `String`: the value is only ever handed to `IO`, which
+/// takes one, so a `String` here would make every caller re-wrap it.
+pub def ProviderFile.global_path : IO (Option Path) := do {
     let override <- IO.get_env ProviderFile.global_env;
     match override {
-        Option.some p => IO.pure (Option.some p),
+        Option.some p => IO.pure (Option.some (Path.path p)),
         Option.none => do {
             let home <- IO.get_env "HOME";
             IO.pure (match home {
                 Option.none => Option.none,
-                Option.some h => Option.some (String.concat h "/.weaver/providers.toml"),
+                Option.some h => Option.some (Path.child (Path.path h) ".weaver/providers.toml"),
             })
         },
     }
@@ -138,10 +142,12 @@ pub def ProviderFile.specs_table (specs : List ProviderSpec) : BTreeMap String T
     Map.insert ProviderFile.root_key (Toml.make_table inner) BTreeMap.empty
 
 #[partial]
-def ProviderFile.inner_table (specs : List ProviderSpec) (acc : BTreeMap String Toml.Value) : BTreeMap String Toml.Value :=
+def ProviderFile.inner_table (specs : List ProviderSpec)
+    (acc : BTreeMap String Toml.Value) : BTreeMap String Toml.Value :=
     match specs {
         List.empty => acc,
-        List.cons s rest => ProviderFile.inner_table rest (Map.insert s.name (Toml.make_table (ProviderFile.spec_table s)) acc),
+        List.cons s rest => ProviderFile.inner_table rest
+            (Map.insert s.name (Toml.make_table (ProviderFile.spec_table s)) acc),
     }
 
 /// One entry rendered as its own `[providers.<name>]` section -- what a
@@ -156,7 +162,19 @@ pub def ProviderFile.render_defaults : String :=
     String.concat ProviderFile.header (Toml.to_string (ProviderFile.specs_table Providers.defaults))
 
 def ProviderFile.header : String :=
-    "# weaver's providers. THIS FILE IS AUTHORITATIVE: every provider a run\n# may use is listed here, and an entry deleted from this file is gone.\n# It was written once with weaver's built-ins; edit it freely, and use\n# /providers to list what is configured. A project may add its own at\n# .weaver/providers.toml (read once the project is trusted).\n#\n# Adding a provider: copy an entry and change name/base_url. Any\n# OpenAI-compatible host works with the default wire; api_key_env names\n# the variable holding its key (omit it for a server that wants none).\n#\n# Keys: [api_keys] below is the FALLBACK. Prefer the OS keyring\n# (key_backend = \"keyring\", written by /providers key <name> <value>), or a\n# secrets manager (key_backend = \"command\", key_command = \"op read ...\").\n# auto (the default) tries file, then keyring, then api_key_env.\n\n"
+    String.concat "# weaver's providers. THIS FILE IS AUTHORITATIVE: every provider a run\n"
+        (String.concat "# may use is listed here, and an entry deleted from this file is gone.\n"
+            (String.concat "# It was written once with weaver's built-ins; edit it freely, and use\n"
+                (String.concat "# /providers to list what is configured. A project may add its own at\n"
+                    (String.concat "# .weaver/providers.toml (read once the project is trusted).\n#\n"
+                        (String.concat "# Adding a provider: copy an entry and change name/base_url. Any\n"
+                            (String.concat "# OpenAI-compatible host works with the default wire; api_key_env names\n"
+                                (String.concat "# the variable holding its key (omit it for a server that wants none).\n#\n"
+                                    (String.concat "# Keys: [api_keys] below is the FALLBACK. Prefer the OS keyring\n"
+                                        (String.concat "# (key_backend = \"keyring\", written by /providers key <name> <value>), or a\n"
+                                            (String.concat "# secrets manager (key_backend = \"command\", key_command = \"op read ...\").\n"
+                                                (String.concat "# auto (the default) tries file, then keyring, then api_key_env.\n\n"
+                                                    "")))))))))))
 
 // ── parsing ────────────────────────────────────────────────────────────
 
@@ -187,7 +205,8 @@ pub def ProviderFile.spec_of (name : String) (tbl : BTreeMap String Toml.Value) 
         Option.some base_url => ProviderFile.wire_step name base_url tbl,
     }
 
-def ProviderFile.wire_step (name : String) (base_url : String) (tbl : BTreeMap String Toml.Value) : Result String ProviderSpec :=
+def ProviderFile.wire_step (name : String) (base_url : String)
+    (tbl : BTreeMap String Toml.Value) : Result String ProviderSpec :=
     match ProviderFile.str_at "wire" tbl {
         Option.none => Result.ok (ProviderFile.spec_mk name base_url Wire.openai tbl),
         Option.some w => match ProviderFile.wire_of w {
@@ -197,7 +216,8 @@ def ProviderFile.wire_step (name : String) (base_url : String) (tbl : BTreeMap S
         },
     }
 
-def ProviderFile.spec_mk (name : String) (base_url : String) (wire : Wire) (tbl : BTreeMap String Toml.Value) : ProviderSpec :=
+def ProviderFile.spec_mk (name : String) (base_url : String) (wire : Wire)
+    (tbl : BTreeMap String Toml.Value) : ProviderSpec :=
     let env : String := match ProviderFile.str_at "api_key_env" tbl { Option.some s => s, Option.none => "" } in
     let spec : ProviderSpec := {
         name := name,
@@ -243,7 +263,9 @@ pub def ProviderFile.bool_at (key : String) (tbl : BTreeMap String Toml.Value) :
 /// Every entry of the `[providers]` table, in key order, each one either
 /// a spec or a warning naming what was wrong with it.
 #[partial]
-pub def ProviderFile.entries_of (items : List (Pair String Toml.Value)) (specs : List ProviderSpec) (warnings : List WeaverError) (keys : BTreeMap String String) (backend : Option KeyBackend) : LoadedProviders :=
+pub def ProviderFile.entries_of (items : List (Pair String Toml.Value))
+    (specs : List ProviderSpec) (warnings : List WeaverError)
+    (keys : BTreeMap String String) (backend : Option KeyBackend) : LoadedProviders :=
     match items {
         List.empty => ProviderFile.loaded_of specs warnings keys backend,
         List.cons kv rest =>
@@ -258,8 +280,15 @@ pub def ProviderFile.entries_of (items : List (Pair String Toml.Value)) (specs :
             },
     }
 
-def ProviderFile.loaded_of (specs : List ProviderSpec) (warnings : List WeaverError) (keys : BTreeMap String String) (backend : Option KeyBackend) : LoadedProviders :=
-    let l : LoadedProviders := { specs := List.reverse specs, present := true, backend := backend, keys := keys, warnings := List.reverse warnings } in
+def ProviderFile.loaded_of (specs : List ProviderSpec) (warnings : List WeaverError)
+    (keys : BTreeMap String String) (backend : Option KeyBackend) : LoadedProviders :=
+    let l : LoadedProviders := {
+        specs := List.reverse specs,
+        present := true,
+        backend := backend,
+        keys := keys,
+        warnings := List.reverse warnings,
+    } in
     l
 
 def ProviderFile.add_spec (s : Option ProviderSpec) (acc : List ProviderSpec) : List ProviderSpec :=
@@ -329,7 +358,13 @@ pub def ProviderFile.backend_warning (text : String) : Option WeaverError :=
     }
 
 def ProviderFile.keys_only (keys : BTreeMap String String) (backend : Option KeyBackend) : LoadedProviders :=
-    let l : LoadedProviders := { specs := List.empty, present := true, backend := backend, keys := keys, warnings := List.empty } in
+    let l : LoadedProviders := {
+        specs := List.empty,
+        present := true,
+        backend := backend,
+        keys := keys,
+        warnings := List.empty,
+    } in
     l
 
 /// The `[api_keys]` table, when the document has one.
@@ -349,7 +384,8 @@ def ProviderFile.keys_of (t : Option (BTreeMap String Toml.Value)) : BTreeMap St
     }
 
 #[partial]
-def ProviderFile.add_keys (items : List (Pair String Toml.Value)) (acc : BTreeMap String String) : BTreeMap String String :=
+def ProviderFile.add_keys (items : List (Pair String Toml.Value))
+    (acc : BTreeMap String String) : BTreeMap String String :=
     match items {
         List.empty => acc,
         List.cons kv rest =>
@@ -367,8 +403,15 @@ def ProviderFile.add_key (acc : BTreeMap String String) (name : String) (v : Tom
     }
 
 def ProviderFile.parse_failed (e : Toml.ParseError) : LoadedProviders :=
-    let w : WeaverError := WeaverError.settings (String.concat "providers.toml: could not parse: " (ProviderFile.error_show e)) in
-    let l : LoadedProviders := { specs := List.empty, present := false, backend := Option.none, keys := BTreeMap.empty, warnings := [w] } in
+    let w : WeaverError := WeaverError.settings
+        (String.concat "providers.toml: could not parse: " (ProviderFile.error_show e)) in
+    let l : LoadedProviders := {
+        specs := List.empty,
+        present := false,
+        backend := Option.none,
+        keys := BTreeMap.empty,
+        warnings := [w],
+    } in
     l
 
 def ProviderFile.error_show (e : Toml.ParseError) : String :=
@@ -381,12 +424,12 @@ def ProviderFile.error_show (e : Toml.ParseError) : String :=
 
 /// One file: an absent path contributes nothing and says nothing; an
 /// unreadable one warns; a readable one contributes its entries.
-pub def ProviderFile.load_at (path : String) : IO LoadedProviders := do {
-    let exists <- IO.file_exists (Path.path path);
+pub def ProviderFile.load_at (path : Path) : IO LoadedProviders := do {
+    let exists <- IO.file_exists path;
     if Bool.not exists
     then IO.pure LoadedProviders.empty
     else do {
-        let r <- IO.read_file (Path.path path);
+        let r <- IO.read_file path;
         match r {
             Result.err e =>
                 if StreamError.is_not_found e
@@ -397,9 +440,16 @@ pub def ProviderFile.load_at (path : String) : IO LoadedProviders := do {
     }
 }
 
-def ProviderFile.read_failed (path : String) (e : StreamError) : LoadedProviders :=
-    let w : WeaverError := WeaverError.settings (String.concat "could not read " (String.concat path (String.concat ": " e.message))) in
-    let l : LoadedProviders := { specs := List.empty, present := false, backend := Option.none, keys := BTreeMap.empty, warnings := [w] } in
+def ProviderFile.read_failed (path : Path) (e : StreamError) : LoadedProviders :=
+    let w : WeaverError := WeaverError.settings (String.concat "could not read "
+        (String.concat (Path.to_string path) (String.concat ": " e.message))) in
+    let l : LoadedProviders := {
+        specs := List.empty,
+        present := false,
+        backend := Option.none,
+        keys := BTreeMap.empty,
+        warnings := [w],
+    } in
     l
 
 /// The global file, seeded when absent. Seeding is best-effort: a
@@ -414,12 +464,12 @@ pub def ProviderFile.load_global : IO LoadedProviders := do {
     }
 }
 
-def ProviderFile.load_or_seed (path : String) : IO LoadedProviders := do {
-    let exists <- IO.file_exists (Path.path path);
+def ProviderFile.load_or_seed (path : Path) : IO LoadedProviders := do {
+    let exists <- IO.file_exists path;
     if exists
     then ProviderFile.load_at path
     else do {
-        let r <- IO.write_file (Path.path path) ProviderFile.render_defaults;
+        let r <- IO.write_file path ProviderFile.render_defaults;
         match r {
             Result.err _ => IO.pure (ProviderFile.seed_failed path),
             Result.ok _ => IO.pure LoadedProviders.empty,
@@ -431,16 +481,23 @@ def ProviderFile.load_or_seed (path : String) : IO LoadedProviders := do {
 /// specs, because a caller that then merged them would behave
 /// differently from one that did not. The caller falls back to
 /// `Providers.default_table` when the whole load yields nothing.
-def ProviderFile.seed_failed (path : String) : LoadedProviders :=
-    let w : WeaverError := WeaverError.settings (String.concat "could not write " (String.concat path
-        " (its directory may not exist); using weaver's built-in providers")) in
-    let l : LoadedProviders := { specs := List.empty, present := false, backend := Option.none, keys := BTreeMap.empty, warnings := [w] } in
+def ProviderFile.seed_failed (path : Path) : LoadedProviders :=
+    let w : WeaverError := WeaverError.settings (String.concat "could not write "
+        (String.concat (Path.to_string path)
+            " (its directory may not exist); using weaver's built-in providers")) in
+    let l : LoadedProviders := {
+        specs := List.empty,
+        present := false,
+        backend := Option.none,
+        keys := BTreeMap.empty,
+        warnings := [w],
+    } in
     l
 
 /// The project file. Read by the caller only once the project is
 /// trusted, exactly like `.weaver/config.toml`.
 pub def ProviderFile.load_project : IO LoadedProviders :=
-    ProviderFile.load_at ProviderFile.project_path
+    ProviderFile.load_at (Path.path ProviderFile.project_path)
 
 // ── resolution ─────────────────────────────────────────────────────────
 
@@ -451,7 +508,8 @@ pub def ProviderFile.load_project : IO LoadedProviders :=
 /// `base` is the fallback used only when NEITHER file existed (the
 /// built-in table). A file that exists but is empty is a deliberate
 /// "no providers", and is honoured as such.
-pub def ProviderFile.resolve (base : BTreeMap String ProviderSpec) (global : LoadedProviders) (project : LoadedProviders) : BTreeMap String ProviderSpec :=
+pub def ProviderFile.resolve (base : BTreeMap String ProviderSpec) (global : LoadedProviders)
+    (project : LoadedProviders) : BTreeMap String ProviderSpec :=
     if Bool.and (Bool.not global.present) (Bool.not project.present)
     then base
     else Providers.table_of (List.append global.specs project.specs) BTreeMap.empty

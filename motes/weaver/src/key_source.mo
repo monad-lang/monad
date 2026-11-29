@@ -71,7 +71,8 @@ pub def KeyBackend.parse (name : String) (cmd : Option String) : Result String K
         Option.none => Result.err "key_backend = \"command\" needs key_command",
         Option.some c => Result.ok (KeyBackend.key_command c)
     }
-    else Result.err (String.concat "unknown key_backend: " (String.concat name " (auto | keyring | command | file | env)"))
+    else Result.err (String.concat "unknown key_backend: "
+        (String.concat name " (auto | keyring | command | file | env)"))
 
 /// How one key was resolved, for the one startup line
 /// (`ev=keys provider=<n> source=<s>`).
@@ -133,7 +134,8 @@ pub def KeyringTool.read_argv (tool : KeyringTool) (provider : String) : List St
 /// this list is safe to log, and is asserted to contain no key.
 pub def KeyringTool.write_argv (tool : KeyringTool) (provider : String) : List String :=
     match tool {
-        KeyringTool.keyring_secret_tool => ["store", "--label=weaver", "service", KeyringTool.service, "provider", provider],
+        KeyringTool.keyring_secret_tool =>
+            ["store", "--label=weaver", "service", KeyringTool.service, "provider", provider],
         KeyringTool.keyring_security => ["add-generic-password", "-U", "-s", KeyringTool.service, "-a", provider, "-w"],
         KeyringTool.keyring_none => []
     }
@@ -298,7 +300,8 @@ pub def ResolvedKey.none : ResolvedKey := { key := Option.none, source := "" }
 /// source uses only that source: `key_env` must not silently fall back
 /// to the file, or a user who set it to avoid plaintext would get
 /// plaintext.
-pub def KeySource.resolve (backend : KeyBackend) (provider : String) (file_key : Option String) (env_name : String) : IO ResolvedKey :=
+pub def KeySource.resolve (backend : KeyBackend) (provider : String)
+    (file_key : Option String) (env_name : String) : IO ResolvedKey :=
     match backend {
         KeyBackend.key_file => IO.pure (KeySource.from_file file_key),
         KeyBackend.key_env => KeySource.from_env provider env_name,

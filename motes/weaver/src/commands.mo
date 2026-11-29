@@ -35,9 +35,22 @@ use shuttle::tool {ToolSpec}
 use shuttle::gate {Capability}
 use weaver::policy {Mode, Mode.show, Mode.parse, Mode.approve_plan, AutoDanger, AutoDanger.parse, AutoDanger.show, Verdict}
 use weaver::gate {cap_name}
-use weaver::provider_file {ProviderFile.render_table, ProviderFile.render_defaults, ProviderFile.global_path, ProviderFile.load_trusted}
-use weaver::key_source {KeyBackend, KeySource.resolve, KeySource.describe, KeySource.backend_text, Keyring.get, Keyring.put, Keyring.forget, KeyCommand.try_get, ResolvedKey}
-use weaver::providers {ProviderSpec, Providers.find, Providers.names, Providers.unknown, Providers.config_of, Providers.config_keyed, Providers.keys_of_table, Providers.names_of_keys, Weaver.preset, Weaver.config_for, Weaver.preferred_model, Weaver.model_for, Weaver.provider_of, Weaver.clamp_cfg, Weaver.migrate_max_tokens, Weaver.max_tokens_reclamp, Weaver.output_cap_opt}
+use weaver::provider_file {
+    ProviderFile.render_table, ProviderFile.render_defaults,
+    ProviderFile.global_path, ProviderFile.load_trusted,
+}
+use weaver::key_source {
+    KeyBackend, KeySource.resolve, KeySource.describe, KeySource.backend_text,
+    Keyring.get, Keyring.put, Keyring.forget, KeyCommand.try_get, ResolvedKey,
+}
+use weaver::providers {
+    ProviderSpec, Providers.find, Providers.names, Providers.unknown,
+    Providers.config_of, Providers.config_keyed, Providers.keys_of_table,
+    Providers.names_of_keys, Weaver.preset, Weaver.config_for,
+    Weaver.preferred_model, Weaver.model_for, Weaver.provider_of,
+    Weaver.clamp_cfg, Weaver.migrate_max_tokens, Weaver.max_tokens_reclamp,
+    Weaver.output_cap_opt,
+}
 use weaver::catalog {Catalog.fetch, Catalog.lookup, Catalog.remember, Catalog.render, Catalog.note}
 use weaver::compact {Compact.threshold, Compact.should_compact, Compact.estimate, Compact.compact, Compact.keep_budget, Compact.Outcome}
 use weaver::fold {Fold.resume_budget, Fold.fold_session, Fold.digest_note}
@@ -681,7 +694,8 @@ def providers_key (arg : String) (st : WeaverState) : IO (Result WeaverError Eff
 def providers_key_put (name : String) (value : String) (st : WeaverState) : IO (Result WeaverError Effect) := do {
     let r <- Keyring.put name value;
     match r {
-        Result.err e => respond st (String.concat "could not store the key for " (String.concat name (String.concat ": " e))),
+        Result.err e => respond st (String.concat "could not store the key for "
+            (String.concat name (String.concat ": " e))),
         Result.ok _ => respond st (String.concat "stored " (String.concat name
             " in the keyring (never printed back; /providers keys shows the source)")),
     }
@@ -690,7 +704,8 @@ def providers_key_put (name : String) (value : String) (st : WeaverState) : IO (
 def providers_key_forget (name : String) (st : WeaverState) : IO (Result WeaverError Effect) := do {
     let r <- Keyring.forget name;
     match r {
-        Result.err e => respond st (String.concat "could not remove the key for " (String.concat name (String.concat ": " e))),
+        Result.err e => respond st (String.concat "could not remove the key for "
+            (String.concat name (String.concat ": " e))),
         Result.ok _ => respond st (String.concat "removed the keyring entry for " name),
     }
 }
@@ -762,14 +777,17 @@ def providers_init (st : WeaverState) : IO (Result WeaverError Effect) := do {
     match path_opt {
         Option.none => respond st "no HOME and no WEAVER_PROVIDERS: nothing to write to",
         Option.some path => do {
-            let exists <- IO.file_exists (Path.path path);
+            let exists <- IO.file_exists path;
+            let shown : String := Path.to_string path;
             if exists
-            then respond st (String.concat path " already exists; edit it, or delete it to re-seed")
+            then respond st (String.concat shown " already exists; edit it, or delete it to re-seed")
             else do {
-                let r <- IO.write_file (Path.path path) ProviderFile.render_defaults;
+                let r <- IO.write_file path ProviderFile.render_defaults;
                 match r {
-                    Result.err e => respond st (String.concat "could not write " (String.concat path (String.concat ": " e.message))),
-                    Result.ok _ => respond st (String.concat "wrote " (String.concat path " with weaver's built-in providers")),
+                    Result.err e => respond st (String.concat "could not write "
+                        (String.concat shown (String.concat ": " e.message))),
+                    Result.ok _ => respond st (String.concat "wrote "
+                        (String.concat shown " with weaver's built-in providers")),
                 }
             }
         },
@@ -2541,7 +2559,11 @@ pub def Commands.system_prompt (st : WeaverState) (fs : List InstrFile) : String
 /// (one of its handlers) can check a clash without a cycle through it;
 /// `test_builtin_names_match_the_table` keeps the two in step.
 pub def Commands.builtin_names : List String :=
-    ["/btw", "/budget", "/clear", "/compact", "/h", "/help", "/mcp", "/mode", "/model", "/name", "/describe", "/permissions", "/settings", "/skills", "/plan", "/plans", "/provider", "/providers", "/q", "/quit", "/resume", "/save", "/log", "/processes", "/tasks", "/procs", "/thinking", "/todos", "/tools", "/trust", "/memory"]
+    ["/btw", "/budget", "/clear", "/compact", "/h", "/help", "/mcp", "/mode",
+        "/model", "/name", "/describe", "/permissions", "/settings", "/skills",
+        "/plan", "/plans", "/provider", "/providers", "/q", "/quit", "/resume",
+        "/save", "/log", "/processes", "/tasks", "/procs", "/thinking",
+        "/todos", "/tools", "/trust", "/memory"]
 
 def is_command_name (name : String) : Bool :=
     List.any (fn (n : String) => n == String.concat "/" name) Commands.builtin_names

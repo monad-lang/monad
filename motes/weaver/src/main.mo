@@ -36,7 +36,11 @@ use weaver::cli_spec {
 }
 use weaver::plan_file {PlanRepo, PlanRepo.resolve}
 use weaver::skills {Skill, SkillScan, Skills.discover, Skills.user_root, Skills.with_index, Skills.note}
-use weaver::commands {WeaverState, MountedCommand, Commands.set_plan, Commands.session_name, Commands.find_plan, Commands.load_plan, Commands.join_notes, Commands.fold_startup, FoldedResume, with_instructions}
+use weaver::commands {
+    WeaverState, MountedCommand, Commands.set_plan, Commands.session_name,
+    Commands.find_plan, Commands.load_plan, Commands.join_notes,
+    Commands.fold_startup, FoldedResume, with_instructions,
+}
 use weaver::fold {Fold.resume_budget}
 use weaver::monad_tools {MonadCheck.tool, MonadEval.tool, MonadTools.binary}
 use weaver::store {
@@ -51,7 +55,9 @@ use weaver::theme {theme_split_lines}
 use weaver::dumb {Dumb.run, Dumb.poll_sleep}
 use weaver::policy {Mode, Mode.resolve, Mode.is_auto, AutoDanger, AutoDanger.parse, Verdict}
 use weaver::providers {
-    ProviderSpec, Providers.find, Providers.default_table, Providers.names_of_keys, Weaver.preset, Weaver.provider_of, Weaver.default_max_tokens,
+    ProviderSpec, Providers.find, Providers.default_table,
+    Providers.names_of_keys, Weaver.preset, Weaver.provider_of,
+    Weaver.default_max_tokens,
     Weaver.default_tokens_for, Weaver.clamp_cfg, Weaver.migrate_max_tokens,
     Weaver.default_max_turns, Weaver.default_window, Weaver.default_window_fallback, Weaver.with_api_key,
 }
@@ -61,7 +67,11 @@ use std::map {BTreeMap}
 use std::ref {Ref, Ref.new}
 use weaver::permissions {PermGrant}
 use weaver::place {SessionPlace, Place.probe, Place.cwd_of, Place.moved_note}
-use weaver::settings {Settings, Settings.load_global, Settings.load_project, Settings.combine, Settings.cap_of, Settings.validate, Loaded, Loaded.empty, Settings.service, Settings.service_settings}
+use weaver::settings {
+    Settings, Settings.load_global, Settings.load_project, Settings.combine,
+    Settings.cap_of, Settings.validate, Loaded, Loaded.empty, Settings.service,
+    Settings.service_settings,
+}
 use weaver::trust {TrustOutcome, Trust.decide, Trust.record_path, Trust.forced_by, Trust.start}
 use weaver::instructions {InstrFile, Instructions.user_path, Instructions.discover, Instructions.note, Prompt.system}
 use tui::terminal {Terminal.enter_raw_mode, Terminal.leave_raw_mode}
@@ -188,7 +198,8 @@ def plan_of (s : Settings) (ws : List WeaverError) (c : WeaverCli) (pt : Provide
         Result.ok _ => plan_validated s ws c pt,
     }
 
-def plan_validated (s : Settings) (ws : List WeaverError) (c : WeaverCli) (pt : ProviderTable) : Result WeaverError Plan :=
+def plan_validated (s : Settings) (ws : List WeaverError) (c : WeaverCli)
+    (pt : ProviderTable) : Result WeaverError Plan :=
     if Bool.and (WeaverCli.cont_of c) (WeaverCli.resume_asked c)
     then Result.err (WeaverError.config "--resume and --continue are mutually exclusive")
     else match Mode.resolve (WeaverCli.mode_of c) s.mode {
@@ -196,7 +207,8 @@ def plan_validated (s : Settings) (ws : List WeaverError) (c : WeaverCli) (pt : 
         Result.ok mode => plan_resolved s ws c mode pt,
     }
 
-def plan_resolved (s : Settings) (ws : List WeaverError) (c : WeaverCli) (mode : Mode) (pt : ProviderTable) : Result WeaverError Plan :=
+def plan_resolved (s : Settings) (ws : List WeaverError) (c : WeaverCli) (mode : Mode)
+    (pt : ProviderTable) : Result WeaverError Plan :=
     let provider : String := resolve_provider s (WeaverCli.provider_text c) in
     let model : String := resolve_model s (WeaverCli.model_text c) in
     // Settings warnings (unknown keys, parse failures) ride the same
@@ -243,7 +255,10 @@ def effective_cfg (providers : BTreeMap String ProviderSpec) (s : Settings) (cfg
         // The DEFAULT is provider-aware, so it never trips the clamp note.
         // It is weaver's choice (`max_tokens_auto := true`), so a later
         // default raise migrates it; a settings value is the user's.
-        Option.none => { cfg1 with max_tokens := Weaver.default_tokens_for (Providers.find (Weaver.provider_of providers "" cfg1) providers), max_tokens_auto := true },
+        Option.none => { cfg1 with
+            max_tokens := Weaver.default_tokens_for
+                (Providers.find (Weaver.provider_of providers "" cfg1) providers),
+            max_tokens_auto := true },
         Option.some n => { cfg1 with max_tokens := n, max_tokens_auto := false },
     }
 
@@ -259,14 +274,17 @@ def resolve_model (s : Settings) (flag : String) : String :=
     then match s.model { Option.some m => m, Option.none => "" }
     else flag
 
-def plan_turns (s : Settings) (c : WeaverCli) (mode : Mode) (pt : ProviderTable) (provider : String) (cfg : ProviderConfig) (note : Option String) : Result WeaverError Plan :=
+def plan_turns (s : Settings) (c : WeaverCli) (mode : Mode) (pt : ProviderTable)
+    (provider : String) (cfg : ProviderConfig) (note : Option String)
+    : Result WeaverError Plan :=
     let window : I64 := resolve_window s pt.table provider in
     match Weaver.clamp_cfg (Providers.find provider pt.table) provider cfg {
         Pair.pair cfg2 clamp_note =>
             let note2 : Option String := Commands.join_notes note clamp_note in
             match resolve_max_turns s (WeaverCli.max_turns_of c) {
                 Result.err e => Result.err (WeaverError.config e),
-                Result.ok n => plan_done pt provider cfg2 n c mode note2 window (resolve_compact_at s) (resume_fold_of s),
+                Result.ok n => plan_done pt provider cfg2 n c mode note2 window
+                    (resolve_compact_at s) (resume_fold_of s),
             },
     }
 
@@ -305,9 +323,28 @@ def auto_start_of (mode : Mode) (key : Option String) : Bool :=
         Option.some _ => Mode.is_auto mode,
     }
 
-def plan_done (pt : ProviderTable) (provider : String) (cfg : ProviderConfig) (n : I64) (c : WeaverCli) (mode : Mode) (note : Option String) (window : I64) (compact_at : I64) (resume_fold : Option I64) : Result WeaverError Plan :=
+def plan_done (pt : ProviderTable) (provider : String) (cfg : ProviderConfig)
+    (n : I64) (c : WeaverCli) (mode : Mode) (note : Option String) (window : I64)
+    (compact_at : I64) (resume_fold : Option I64) : Result WeaverError Plan :=
     let key : Option String := WeaverCli.plan_of c in
-    let p : Plan := { provider := provider, providers := pt.table, keys := pt.keys, backend := pt.backend, cfg := cfg, max_turns := n, mcps := WeaverCli.mcps c, resume := WeaverCli.resume_text c, cont := WeaverCli.cont_of c, context_window := window, compact_at := compact_at, resume_fold := resume_fold, model_note := note, plan_key := key, mode := mode, auto_start := auto_start_of mode key } in
+    let p : Plan := {
+        provider := provider,
+        providers := pt.table,
+        keys := pt.keys,
+        backend := pt.backend,
+        cfg := cfg,
+        max_turns := n,
+        mcps := WeaverCli.mcps c,
+        resume := WeaverCli.resume_text c,
+        cont := WeaverCli.cont_of c,
+        context_window := window,
+        compact_at := compact_at,
+        resume_fold := resume_fold,
+        model_note := note,
+        plan_key := key,
+        mode := mode,
+        auto_start := auto_start_of mode key,
+    } in
     Result.ok p
 
 // ── MCP mounting (shuttle main.mo's machinery, ported) ─────────────────
@@ -457,7 +494,8 @@ pub type Rekeyed {
 /// weaver's own legacy budget. A pure def because BOTH steps are
 /// `match ... { }` expressions, and a `match` used as a statement inside
 /// an `IO` do-block is a parse error (see the parser bug plan).
-def rekeyed_config (spec : Option ProviderSpec) (prov : String) (cfg : ProviderConfig) : Pair ProviderConfig (Option String) :=
+def rekeyed_config (spec : Option ProviderSpec) (prov : String) (cfg : ProviderConfig)
+    : Pair ProviderConfig (Option String) :=
     let clamped : ProviderConfig := pair_first (Weaver.clamp_cfg spec prov cfg) in
     Weaver.migrate_max_tokens spec prov clamped
 
@@ -509,7 +547,44 @@ def initial_state (p : Plan) (reg : ToolRegistry) (s : Settings) (colors : Bool)
     let left : I64 := if p.max_turns - session.turns < 0 then 0 else p.max_turns - session.turns in
     let run : RunState := { session := session, reg := reg, turns_left := left, emit := stdout_write, gate := Gate.auto, always := List.empty, retries := 3, sleep_ms := Dumb.poll_sleep, on_usage := silent_usage, should_stop := silent_stop, inbox := silent_inbox, side_spend := silent_side_spend, stopped := false, last_stop := Option.none } in
     let prov : String := Weaver.provider_of p.providers p.provider session.config in
-    let st : WeaverState := { run := run, mode := p.mode, provider := prov, providers := p.providers, backend := p.backend, budget := p.max_turns, context_window := p.context_window, compact_at := p.compact_at, resume_fold := p.resume_fold, plan := Option.none, last_context := 0, grants := grants, place := place, mcps := p.mcps, keys := p.keys, catalog := BTreeMap.empty, quit := false, colors := colors, fatal := Option.none, name := Option.none, trusted := p.trusted, instructions := p.instructions, instr_seen := Option.none, store := store, auto_on_danger := auto_on_danger_of s, verdicts := Option.none, plan_repo := Option.none, skills := p.skills, auto_start := p.auto_start, auto_failures := Option.none, auto_safety := auto_safety_of s, mounted := Option.none, auto_progress := Option.none, fatal_out := Option.none, shell_notes := List.empty, cancel_slot := Option.none } in
+    let st : WeaverState := {
+        run := run,
+        mode := p.mode,
+        provider := prov,
+        providers := p.providers,
+        backend := p.backend,
+        budget := p.max_turns,
+        context_window := p.context_window,
+        compact_at := p.compact_at,
+        resume_fold := p.resume_fold,
+        plan := Option.none,
+        last_context := 0,
+        grants := grants,
+        place := place,
+        mcps := p.mcps,
+        keys := p.keys,
+        catalog := BTreeMap.empty,
+        quit := false,
+        colors := colors,
+        fatal := Option.none,
+        name := Option.none,
+        trusted := p.trusted,
+        instructions := p.instructions,
+        instr_seen := Option.none,
+        store := store,
+        auto_on_danger := auto_on_danger_of s,
+        verdicts := Option.none,
+        plan_repo := Option.none,
+        skills := p.skills,
+        auto_start := p.auto_start,
+        auto_failures := Option.none,
+        auto_safety := auto_safety_of s,
+        mounted := Option.none,
+        auto_progress := Option.none,
+        fatal_out := Option.none,
+        shell_notes := List.empty,
+        cancel_slot := Option.none,
+    } in
     st
 
 /// The dumb UI's palette switch: `NO_COLOR` set anywhere is off --
@@ -558,7 +633,9 @@ def project_keys_note (project : LoadedProviders) : Option String :=
     match names {
         List.empty => Option.none,
         List.cons _ _ =>
-            Option.some (String.concat "warning: api key(s) for " (String.concat (List.intercalate ", " names) " came from .weaver/providers.toml -- plaintext in the repo; the global ~/.weaver/providers.toml is the recommended home")),
+            Option.some (String.concat "warning: api key(s) for "
+                (String.concat (List.intercalate ", " names)
+                    " came from .weaver/providers.toml -- plaintext in the repo; the global ~/.weaver/providers.toml is the recommended home")),
     }
 
 /// A `config.toml` that still carries `[api_keys]` is told where they
@@ -568,7 +645,8 @@ def project_keys_note (project : LoadedProviders) : Option String :=
 /// the old table is simply ignored.
 def moved_keys_note (warnings : List WeaverError) : Option String :=
     if List.any (fn (w : WeaverError) => String.contains (WeaverError.show w) "api_keys") warnings
-    then Option.some "warning: [api_keys] in config.toml is no longer read -- keys moved to providers.toml; run /providers init and put them there"
+    then Option.some (String.concat "warning: [api_keys] in config.toml is no longer read -- keys moved to "
+        "providers.toml; run /providers init and put them there")
     else Option.none
 
 /// Phase 19: the project's files load only once the user trusts the
@@ -641,7 +719,8 @@ def main_booting (setup : LogSetup) (colors : Bool) (global : Loaded) (c : Weave
     // the BUILT-IN table: the placeholder's config is the global
     // settings' own, and the real table (with `providers.toml` merged)
     // arrives with the boot fiber's own plan.
-    let boot_pt : ProviderTable := ProviderTable.mk Providers.default_table KeyBackend.default BTreeMap.empty List.empty;
+    let boot_pt : ProviderTable := ProviderTable.mk Providers.default_table
+        KeyBackend.default BTreeMap.empty List.empty;
     match plan_of global.settings global.warnings c boot_pt {
         Result.err e => do {
             write_errln (String.concat "error: " (WeaverError.show e));
@@ -1187,7 +1266,9 @@ def resume_dir (root : Path) (place : Option SessionPlace) (dir : Path) (p : Pla
                 let note : Option String := Commands.join_notes moved folded.note;
                 let rekeyed <- rekey_loaded p s folded.session;
                 match rekeyed {
-                    Rekeyed.rekeyed sess2 rnote => IO.pure (Result.ok (opened_note (Option.some (store_at root dir)) sess2 (Commands.join_notes note rnote))),
+                    Rekeyed.rekeyed sess2 rnote => IO.pure (Result.ok
+                        (opened_note (Option.some (store_at root dir)) sess2
+                            (Commands.join_notes note rnote))),
                 }
             },
         },

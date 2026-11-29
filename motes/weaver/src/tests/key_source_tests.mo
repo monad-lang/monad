@@ -55,10 +55,22 @@ def test_the_tool_binaries_are_the_platform_ones : Bool :=
 
 #[test]
 def test_backend_names_round_trip : Bool :=
-    (match KeyBackend.parse "auto" Option.none { Result.ok b => String.beq (KeyBackend.text b) "auto", Result.err _ => false })
-        && (match KeyBackend.parse "keyring" Option.none { Result.ok b => String.beq (KeyBackend.text b) "keyring", Result.err _ => false })
-        && (match KeyBackend.parse "file" Option.none { Result.ok b => String.beq (KeyBackend.text b) "file", Result.err _ => false })
-        && (match KeyBackend.parse "env" Option.none { Result.ok b => String.beq (KeyBackend.text b) "env", Result.err _ => false })
+    (match KeyBackend.parse "auto" Option.none {
+        Result.ok b => String.beq (KeyBackend.text b) "auto",
+        Result.err _ => false,
+    })
+        && (match KeyBackend.parse "keyring" Option.none {
+            Result.ok b => String.beq (KeyBackend.text b) "keyring",
+            Result.err _ => false,
+        })
+        && (match KeyBackend.parse "file" Option.none {
+            Result.ok b => String.beq (KeyBackend.text b) "file",
+            Result.err _ => false,
+        })
+        && (match KeyBackend.parse "env" Option.none {
+            Result.ok b => String.beq (KeyBackend.text b) "env",
+            Result.err _ => false,
+        })
 
 /// `command` needs its command string: a bare `"command"` is a config
 /// error worth naming, not a silent `auto`.
