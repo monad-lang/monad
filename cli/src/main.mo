@@ -65,7 +65,8 @@ use build::asset {
     AssetKind, AssetPlan, AssetPlan.plan_key, AssetPlan.plan_kind, AssetPlan.plan_meta_path,
     AssetPlan.plan_name, AssetPlan.plan_outputs, AssetPlan.plan_store_dir,
     AssetKind.generated, AssetKind.fetched,
-    Build.asset_fetch_key, Build.asset_generate_key, Build.asset_meta_json,
+    Build.asset_fetch_key, Build.asset_generate_key, Build.asset_meta_dir,
+    Build.asset_meta_json,
     Build.asset_plan, Build.asset_short_outputs, Build.asset_source_line,
 }
 use build::fetch {
@@ -1765,10 +1766,6 @@ def asset_generate_to (plan : AssetPlan) (t : AssetTarget) (command : String)
     }
 }
 
-/// `<target-dir>/db`, the preimage directory.
-def Build.asset_meta_dir (plan : AssetPlan) : Path :=
-    Path.directory (AssetPlan.plan_meta_path plan)
-
 /// Copy each declared output INTO the entry, preserving its path under the
 /// manifest. Returns how many existed.
 #[partial]
@@ -1817,18 +1814,12 @@ def asset_copy_out (store_dir : Path) (outputs : List Path) (n : I64) : IO I64 :
 
 /// Where a declared output lives inside an entry. The manifest's relative
 /// shape is kept (`dist/web.js` -> `<entry>/dist/web.js`); an absolute path
-/// has no relative shape, so only its basename is used.
+/// has no relative shape, so only its file name is used.
 def asset_entry_path (store_dir : Path) (output : Path) : Path :=
-    let text := Path.to_string output in
-    let rel := if String.starts_with "/" text then Build.basename_name text else text in
+    let rel := if Path.is_absolute output
+        then Path.file_name output
+        else Path.to_string output in
     Path.child_under store_dir rel
-
-#[terminating]
-def Build.basename_name (s : String) : String :=
-    match List.reverse (String.split s "/") {
-        List.empty => s,
-        List.cons head _ => head,
-    }
 
 /// The fetch branch: download to the entry, then materialise.
 ///

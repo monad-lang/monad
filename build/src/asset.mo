@@ -23,8 +23,8 @@
 ///     stored, because bytes under an address they do not determine are the
 ///     one thing this store must never hold.
 ///
-/// This module is NAMES AND ARITHMETIC ONLY -- every function is pure and no
-/// path is opened. That is `build/src/store.mo`'s stated rule, for the same
+/// This module is NAMES, ARITHMETIC AND TEXT ONLY -- every function is pure and
+/// no path is opened. That is `build/src/store.mo`'s stated rule, for the same
 /// reason: the naming rules are the part worth testing exhaustively, and they
 /// are testable only while they are separable from I/O. The reading, running
 /// and writing sit above, in `cli/src/main.mo`'s `monad asset`.
@@ -33,9 +33,10 @@
 /// -- a directory rather than a single file, since one generator commonly
 /// emits a family that must stay in lockstep. `target/db/<key>.json` records
 /// what the key was made of, which is the metadata half the plan's layout has
-/// reserved since the store was designed and nothing has written.
+/// reserved since the store was designed and nothing had written.
 use std::list {List.intercalate}
 use std::sha256 {Sha256.hash}
+use json {Json}
 use build::store {Build.store_asset_dir, Build.store_entry_root_named}
 
 /// Which of the two address formulas applies. Carried through the plan so a
@@ -176,75 +177,44 @@ pub def Build.asset_meta_path (target_dir : Path) (key : String) : Path :=
     Path.child_under (Build.store_entry_root_named target_dir "db")
         (String.concat key ".json")
 
-/// The metadata file, as JSON text. Hand-rendered rather than through a
-/// serializer because it is six flat fields and a `build` dependency on
-/// `motes/json` would be a new edge in the compiler-source surface for one
-/// file. Every value is string-escaped, so a name with a quote cannot make
-/// the file unparseable.
+/// `<target-dir>/db`, the directory the preimage lives in. Derived from the
+/// preimage's own name so the two cannot disagree, and named here rather than
+/// at the call site because every other path rule in this feature is.
+pub def Build.asset_meta_dir (plan : AssetPlan) : Path :=
+    Path.directory (AssetPlan.plan_meta_path plan)
+
+/// The preimage, as JSON text.
+///
+/// Built with `json`'s `Json.to_string` rather than by hand: a name is
+/// arbitrary text, so the escaping rules are the serializer's business and a
+/// hand-rolled escaper is one missed case away from writing a file no reader
+/// can parse. Keys come out in `BTreeMap` order, so the bytes are
+/// deterministic and a test can assert on them.
+///
+/// `command` is the generator's command line (`generated`) or the source URL
+/// (`fetched`); `sources` are the input lines the key was made from, empty for
+/// a fetch, whose key IS its pin.
 pub def Build.asset_meta_json
     (p : AssetPlan) (command : String) (sources : List String) : String :=
     let shared : Shared AssetPlan := Shared.of p in
-    String.concat_list [
-        "{\n",
-        "  \"name\": ", Build.json_str (AssetPlan.plan_name (Shared.get shared)), ",\n",
-        "  \"kind\": ",
-        Build.json_str (Build.asset_kind_name (AssetPlan.plan_kind (Shared.get shared))), ",\n",
-        "  \"key\": ", Build.json_str (AssetPlan.plan_key (Shared.get shared)), ",\n",
-        "  \"command\": ", Build.json_str command, ",\n",
-        "  \"sources\": ", Build.json_str_list sources, ",\n",
-        "  \"outputs\": ",
-        Build.json_str_list (Build.path_strings (AssetPlan.plan_outputs (Shared.get shared))), "\n",
-        "}\n",
-    ]
+    Json.to_string (Json.make_object_pairs [
+        Pair.pair "name" (Json.make_str (AssetPlan.plan_name (Shared.get shared))),
+        Pair.pair "kind"
+            (Json.make_str (Build.asset_kind_name (AssetPlan.plan_kind (Shared.get shared)))),
+        Pair.pair "key" (Json.make_str (AssetPlan.plan_key (Shared.get shared))),
+        Pair.pair "command" (Json.make_str command),
+        Pair.pair "outputs" (Build.asset_json_outputs (AssetPlan.plan_outputs (Shared.get shared))),
+        Pair.pair "sources" (Json.make_array (List.map Json.make_str sources)),
+    ])
+
+/// The declared outputs as a JSON array, in declaration order.
+def Build.asset_json_outputs (ps : List Path) : Json :=
+    Json.make_array (List.map (fn (p : Path) => Json.make_str (Path.to_string p)) ps)
 
 def Build.asset_kind_name (k : AssetKind) : String :=
     match k {
         generated => "generated",
         fetched => "fetched",
-    }
-
-#[terminating]
-def Build.path_strings (ps : List Path) : List String :=
-    match ps {
-        List.empty => List.empty,
-        List.cons p rest => List.cons (Path.to_string p) (Build.path_strings rest)
-    }
-
-/// One JSON string, quotes and escapes included.
-#[terminating]
-pub def Build.json_str (s : String) : String :=
-    String.concat_list ["\"", String.from_list (Build.json_escape (String.to_list s)), "\""]
-
-#[terminating]
-def Build.json_escape (bytes : List U8) : List U8 :=
-    match bytes {
-        List.empty => List.empty,
-        List.cons b rest =>
-            List.append (Build.json_escape_byte b) (Build.json_escape rest)
-    }
-
-def Build.json_escape_byte (b : U8) : List U8 :=
-    if U8.beq b 34u8 then String.to_list "\\\""
-    else if U8.beq b 92u8 then String.to_list "\\\\"
-    else if U8.beq b 10u8 then String.to_list "\\n"
-    else if U8.beq b 13u8 then String.to_list "\\r"
-    else if U8.beq b 9u8 then String.to_list "\\t"
-    else List.cons b List.empty
-
-#[terminating]
-pub def Build.json_str_list (xs : List String) : String :=
-    match xs {
-        List.empty => "[]",
-        List.cons head rest =>
-            String.concat_list ["[", Build.json_str head, Build.json_tail rest, "]"]
-    }
-
-#[terminating]
-def Build.json_tail (xs : List String) : String :=
-    match xs {
-        List.empty => "",
-        List.cons head rest =>
-            String.concat_list [", ", Build.json_str head, Build.json_tail rest]
     }
 
 /// Every output's basename, in declaration order -- what a `cached:` line or
@@ -255,14 +225,5 @@ pub def Build.asset_short_outputs (ps : List Path) : List String :=
     match ps {
         List.empty => List.empty,
         List.cons p rest =>
-            List.cons (Build.basename_of (Path.to_string p)) (Build.asset_short_outputs rest)
-    }
-
-/// The last segment of a path. `Path.file_name` exists but answers an
-/// `Option`; every output here has one, and an empty basename would only
-/// mean the manifest named a directory, which the plan never asks about.
-def Build.basename_of (s : String) : String :=
-    match List.reverse (String.split s "/") {
-        List.empty => s,
-        List.cons head _rest => head
+            List.cons (Path.file_name p) (Build.asset_short_outputs rest)
     }

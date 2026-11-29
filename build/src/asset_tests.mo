@@ -7,12 +7,13 @@
 /// moves it, and the name does not (two names for one artifact are one
 /// artifact).
 
+use json {Json}
 use build::asset {
     AssetKind, AssetPlan, AssetPlan.plan_key, AssetPlan.plan_kind,
     AssetPlan.plan_meta_path, AssetPlan.plan_name, AssetPlan.plan_outputs,
     AssetPlan.plan_store_dir, Build.asset_fetch_key, Build.asset_generate_key,
-    Build.asset_meta_json, Build.asset_plan, Build.asset_short_outputs,
-    Build.asset_source_line, Build.json_str,
+    Build.asset_meta_dir, Build.asset_meta_json, Build.asset_plan,
+    Build.asset_short_outputs, Build.asset_source_line,
 }
 
 // ─── the generated key ───
@@ -123,6 +124,13 @@ def test_meta_path_is_the_db_kind : Bool :=
     let p := Build.asset_plan fixture "web" AssetKind.generated "abc" [] in
     String.beq (Path.to_string (AssetPlan.plan_meta_path p)) "t/db/abc.json"
 
+/// The preimage's directory is derived from the preimage's own name, so a
+/// caller cannot create one and write the other.
+#[test]
+def test_meta_dir_is_the_db_directory : Bool :=
+    let p := Build.asset_plan fixture "web" AssetKind.generated "abc" [] in
+    String.beq (Path.to_string (Build.asset_meta_dir p)) "t/db"
+
 /// The plan keeps the declared outputs verbatim, so the caller materialises
 /// exactly what the manifest named.
 #[test]
@@ -167,19 +175,43 @@ def test_short_outputs_are_basenames : Bool :=
 def test_meta_json_records_the_preimage : Bool :=
     let p := Build.asset_plan fixture "web" AssetKind.generated "abc" [] in
     let text := Build.asset_meta_json p "monad run gen.mo" ["scripts/gen.mo 111"] in
-    String.contains text "\"kind\": \"generated\""
-    && String.contains text "\"key\": \"abc\""
-    && String.contains text "\"command\": \"monad run gen.mo\""
+    String.contains text "\"kind\":\"generated\""
+    && String.contains text "\"key\":\"abc\""
+    && String.contains text "\"command\":\"monad run gen.mo\""
     && String.contains text "scripts/gen.mo 111"
 
-/// A quote in a name cannot make the file unparseable.
+/// A quote in a name cannot make the file unparseable -- and the file is
+/// genuinely JSON, which is what serializing through `json` rather than by
+/// hand buys: it round-trips through the parser.
 #[test]
-def test_meta_json_escapes_quotes : Bool :=
-    String.beq (Build.json_str "a\"b") "\"a\\\"b\""
+def test_meta_json_round_trips_a_name_with_a_quote : Bool :=
+    let p := Build.asset_plan fixture "we\"b" AssetKind.generated "abc" [] in
+    let text := Build.asset_meta_json p "monad run gen.mo" [] in
+    match Json.parse text {
+        Result.err _ => false,
+        Result.ok j => match Json.get_object j {
+            Result.err _ => false,
+            Result.ok o => match Json.object_get "name" o {
+                Option.none => false,
+                Option.some v => match Json.get_str v {
+                    Result.err _ => false,
+                    Result.ok s => String.beq s "we\"b",
+                },
+            },
+        },
+    }
 
-/// An empty list is `[]`, not `[""]` -- a malformed array would make every
-/// reader of `db/` fail rather than read nothing.
+/// The outputs are an array of the declared paths, in declaration order.
+#[test]
+def test_meta_json_lists_the_outputs : Bool :=
+    let p := Build.asset_plan fixture "web" AssetKind.generated "abc"
+        [Path.path "dist/web.js", Path.path "dist/float_format.js"] in
+    String.contains (Build.asset_meta_json p "cmd" [])
+        "\"outputs\":[\"dist/web.js\",\"dist/float_format.js\"]"
+
+/// An empty list is `[]`, not `[""]` and not `null` -- a malformed array
+/// would make every reader of `db/` fail rather than read nothing.
 #[test]
 def test_meta_json_renders_an_empty_list : Bool :=
     String.contains (Build.asset_meta_json
-        (Build.asset_plan fixture "x" AssetKind.fetched "k" []) "" []) "\"sources\": []"
+        (Build.asset_plan fixture "x" AssetKind.fetched "k" []) "" []) "\"sources\":[]"

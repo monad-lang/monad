@@ -29,6 +29,14 @@ workspace = true
 [dependencies.parsec]
 workspace = true
 
+# The serializer for an asset's `db/<key>.json` preimage
+# (`build/src/asset.mo`). Already in the compiler-source surface
+# (`scripts/build-self-hosted.sh` scans `json`), so this adds no new link
+# edge; hand-rendering JSON is how a quote in a name becomes a file no reader
+# can parse.
+[dependencies.json]
+workspace = true
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
