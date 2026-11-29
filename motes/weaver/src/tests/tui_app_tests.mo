@@ -21,14 +21,15 @@ use tui::widgets::picker {Picker.count, Picker.selected}
 use weaver::ui::rows {DisplayRow, Rows.of_line, Rows.wrap, Rows.cap_bytes}
 use weaver::ui::banner {Banner.shown, Banner.hidden}
 use weaver::model {
-    TuiModel, WeaverMsg, Booted, init_tui_model, Model.append_block, Model.boot_rows,
-    Model.scroll_step, Model.display_rows,
+    TuiModel, WeaverMsg, Booted, BootStage, init_tui_model, Model.append_block,
+    Model.boot_rows, Model.scroll_step, Model.display_rows,
 }
 use weaver::overlay {OverlayState}
 use weaver::ui::prompt {Prompt.set_text, Prompt.shell_mode}
 use weaver::store {StoreState, TLine, TLine.plain, TranscriptPage, SessionInfo, Transcript.empty}
-use weaver::trust {TrustOutcome}
+use weaver::trust {TrustOutcome, TrustStart, TrustAsk, TrustState, TrustItem}
 use weaver::diff_tool {DiffTool.sep}
+use weaver::place {SessionPlace}
 use std::path {Path, Path.of}
 use std::map {Map, BTreeMap}
 use weaver::tui_app {
@@ -1455,7 +1456,19 @@ def booted_of (st : WeaverState) : Booted :=
         dispose := no_dispose } in
     b
 
-def failing_boot (_ : TrustOutcome) : IO (Result String Booted) := IO.pure (Result.err "no")
+def failing_boot (_ : Unit) : IO (Result String Booted) := IO.pure (Result.err "no")
+
+/// A place for the trust question the stage cell carries: the box never reads
+/// it, but `TrustAsk` requires one.
+def ask_place : SessionPlace :=
+    let p : SessionPlace := { cwd := Path.path "/w", repo := Path.path "/w" } in
+    p
+
+/// A question, as the fiber would publish it.
+def ask_of : TrustAsk :=
+    let a : TrustAsk := { rp := Option.none, place := ask_place, items := List.empty,
+        recorded := Option.none, state := TrustState.trust_new } in
+    a
 
 def trusted : TrustOutcome :=
     let o : TrustOutcome := { trusted := true, note := Option.none } in
@@ -1473,11 +1486,35 @@ def test_enter_while_booting_queues : Bool :=
 /// The boot fiber's stage reaches the loading box.
 #[test]
 def test_boot_stage_updates_the_box : Bool :=
-    match TuiApp.update booting_model (WeaverMsg.boot_stage "folding the session") {
-        Pair.pair m1 _ =>
-            List.any (fn (r : String) => String.contains r "folding the session")
-                (Model.boot_rows m1 "folding the session")
+    match TuiApp.update booting_model (WeaverMsg.boot_stage (BootStage.busy "folding the session")) {
+        Pair.pair m1 cmd =>
+            cmd_is_none cmd
+                && List.any (fn (r : String) => String.contains r "folding the session")
+                    (Model.boot_rows m1 "folding the session")
                 && (match m1.booting { Option.some t => t == "folding the session", Option.none => false }),
+    }
+
+/// A plain stage opens no dialog: only a published QUESTION does. The box's
+/// poll is the loop's other input, so a non-question must stay inert.
+#[test]
+def test_busy_stage_asks_nothing : Bool :=
+    match TuiApp.update booting_model (WeaverMsg.boot_stage (BootStage.busy "reading the providers")) {
+        Pair.pair m1 cmd => cmd_is_none cmd && Bool.not m1.boot_asked,
+    }
+
+/// The trust question published by the fiber opens the dialog ONCE (a second
+/// poll of the same cell must not open a second), and its text is the box's
+/// line while the user decides.
+#[test]
+def test_stage_question_asks_once : Bool :=
+    let stage : BootStage := BootStage.ask ask_of in
+    match TuiApp.update booting_model (WeaverMsg.boot_stage stage) {
+        Pair.pair m1 cmd1 =>
+            let asked : Bool := cmd_is_main_perform cmd1 && m1.boot_asked
+                && BootStage.text stage == "waiting for the trust answer" in
+            match TuiApp.update m1 (WeaverMsg.boot_stage stage) {
+                Pair.pair _ cmd2 => asked && cmd_is_none cmd2,
+            },
     }
 
 /// `booted` swaps the real session in and starts the queued line.
@@ -1528,17 +1565,25 @@ def test_booted_keeps_the_ctrl_d_gesture : Bool :=
             }
     }
 
-/// The trust answer starts the boot fiber; a failure opens the error dialog.
+/// With no answer cell there is nothing for `trust_decided` to write, and --
+/// decisively -- it must not start a SECOND fiber: the fiber is started once,
+/// on the first tick, and afterwards the answer only fills its cell.
 #[test]
-def test_trust_decided_starts_the_boot : Bool :=
-    let m0 : TuiModel := { booting_model with boot_run := Option.some failing_boot } in
-    let started : Bool := match TuiApp.update m0 (WeaverMsg.trust_decided trusted) {
-        Pair.pair _ cmd => cmd_is_perform cmd,
-    } in
-    let failed : Bool := match TuiApp.update m0 (WeaverMsg.boot_failed "no") {
+def test_trust_decided_without_a_cell_starts_no_fiber : Bool :=
+    let empty : TuiModel := { booting_model with boot_answer_ref := Option.none } in
+    match TuiApp.update empty (WeaverMsg.trust_decided trusted) {
+        Pair.pair m1 _ =>
+            (match m1.boot_run { Option.none => true, Option.some _ => false })
+                && m1.booting == booting_model.booting,
+    }
+
+/// A boot failure opens the error dialog on the main loop (the fiber's own
+/// failure path: `boot_go_cmd`'s error callback or a `Result.err`).
+#[test]
+def test_boot_failed_opens_the_error_dialog : Bool :=
+    match TuiApp.update booting_model (WeaverMsg.boot_failed "no") {
         Pair.pair _ cmd => cmd_is_main_perform cmd,
-    } in
-    started && failed
+    }
 
 /// A line starting with `!` is drawn in the shell color (Claude Code's bash
 /// mode); a message is not.

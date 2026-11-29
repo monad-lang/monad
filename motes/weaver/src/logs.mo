@@ -11,7 +11,7 @@ use log::logger {
     Logger.debug, Logger.info, Logger.warn, Logger.error,
 }
 use std::io {IO.get_env, IO.read_file, IO.list_dir, IO.epoch_time_nano, IO.write_stderr}
-use std::path {Path, Path.to_string, Path.with_suffix}
+use std::path {Path, Path.to_string, Path.with_suffix, Path.parent}
 use std::process {process_id, exec_cmd}
 use weaver::store {Store.sessions_root}
 use weaver::theme {theme_split_lines}
@@ -423,11 +423,51 @@ def log_crash_kind (log : Logger) (kind : String) (crash : Option String) : IO U
 def log_crash (log : Logger) (crash : Option String) : IO Unit :=
     log_crash_kind log "ev=crash_detected " crash
 
+/// The OPEN half of startup: create the debug dir, name this run's file and
+/// build the logger. One `mkdir` fork and no reads -- everything the logger
+/// needs to exist, and nothing that has to be *scanned*.
+///
+/// The scan half is `Logs.record_events` below, and it is separate because it
+/// is several `list_dir`s plus a `rm` per pruned file and a `kill -0` probe
+/// per candidate crash: that work used to run before the TUI's first frame,
+/// which is exactly the stall the loading box is there to hide. `weaver` runs
+/// it at the head of the boot fiber; the line UI runs it straight away.
 def setup_with (level : LogLevel) : IO LogSetup := do {
     let dir <- Logs.dir;
     let _ <- exec_cmd "mkdir" ["-p", Path.to_string dir];
     let epoch <- Logs.epoch;
     let path <- Logs.current_path dir epoch;
+    let fmt <- Logs.format;
+    let base : Logger := Logger.with_format (Logger.file level path) fmt;
+    let log1 : Logger := Logger.with_field base "pid" (I64.to_string process_id);
+    let log2 : Logger := Logger.with_field log1 "run" (String.concat epoch (String.concat "-" (I64.to_string process_id)));
+    let out : LogSetup := { log := Option.some log2, path := path, crash := Option.none };
+    IO.pure out
+}
+
+/// The SCAN half: an earlier run that died, a crash marker left elsewhere, and
+/// the retention prune. It returns the SAME setup with `crash` filled in, so
+/// the crash message keeps riding `LogSetup.crash` into the startup note --
+/// `setup_with` simply does not have it yet when the box is already up.
+///
+/// A caller that never runs it gets no crash warning and no pruning, which is
+/// why both UIs do run it: the TUI at the head of the boot fiber (behind the
+/// loading box) and the line UI before its first prompt.
+pub def Logs.record_events (setup : LogSetup) : IO LogSetup :=
+    match setup.log {
+        Option.none => IO.pure setup,
+        Option.some log => record_events_with log setup,
+    }
+
+def record_events_with (log : Logger) (setup : LogSetup) : IO LogSetup := do {
+    let path : String := setup.path;
+    // The log's own directory, from its path: `Logs.dir` is not re-derived
+    // here because a `WEAVER_DEBUG_LOG` override can put the file anywhere.
+    let p : Path := Path.path path;
+    let dir : Path := match Path.parent p {
+        Option.some d => d,
+        Option.none => Path.path ".",
+    };
     let crash <- Logs.detect_crash dir path;
     let sig <- Logs.detect_crash_signal dir;
     let crash2 : Option String := match sig {
@@ -437,16 +477,11 @@ def setup_with (level : LogLevel) : IO LogSetup := do {
     let keep_raw <- env_i64 "WEAVER_LOG_KEEP";
     let keep : I64 := if I64.lt keep_raw 1 then 50 else keep_raw;
     let _ <- Logs.prune dir path keep;
-    let fmt <- Logs.format;
-    let base : Logger := Logger.with_format (Logger.file level path) fmt;
-    let log1 : Logger := Logger.with_field base "pid" (I64.to_string process_id);
-    let log2 : Logger := Logger.with_field log1 "run" (String.concat epoch (String.concat "-" (I64.to_string process_id)));
     let _ <- (match sig {
-        Option.some _ => log_crash_kind log2 "ev=crash_signal " crash2,
-        Option.none => log_crash log2 crash2,
+        Option.some _ => log_crash_kind log "ev=crash_signal " crash2,
+        Option.none => log_crash log crash2,
     });
-    let out : LogSetup := { log := Option.some log2, path := path, crash := crash2 };
-    IO.pure out
+    IO.pure { setup with crash := crash2 }
 }
 
 pub def Logs.setup : IO LogSetup := do {
@@ -462,7 +497,10 @@ pub def Logs.setup : IO LogSetup := do {
         Option.none =>
             let out : LogSetup := { log := Option.none, path := "", crash := Option.none } in
             IO.pure out,
-        Option.some level => setup_with level,
+        Option.some level => do {
+            let s <- setup_with level;
+            IO.pure s
+        },
     }
 }
 
@@ -484,6 +522,29 @@ pub def Logs.warn (log : Option Logger) (msg : String) : IO Unit :=
 
 pub def Logs.error (log : Option Logger) (msg : String) : IO Unit :=
     match log { Option.some l => Logger.error l (Logs.sanitize_n msg 2000), Option.none => IO.pure unit }
+
+// ── startup phase timing ────────────────────────────────────────────────
+// `ev=boot_phase phase=<name> ms=<n>`: one line per startup boundary, so
+// "startup got faster" is measured rather than asserted. `ms` is the time
+// since the PREVIOUS phase, not since exec, so the lines add up to the total
+// and one line names the step that regressed.
+//
+// Two clock reads per phase (`IO.current_time` is milliseconds). Nothing is
+// written when the log is off, so `WEAVER_LOG=off` still costs nothing.
+
+/// Milliseconds now: the phase clock's only primitive.
+pub def Logs.now_ms : IO I64 := IO.current_time
+
+/// The next phase: `now - t0`, the phase's own cost, returned so the caller
+/// can log it and rebase. Keeping the subtraction here means every call site
+/// is one `let t <- Logs.phase_at log name t` and cannot get the arithmetic
+/// wrong.
+pub def Logs.phase_at (log : Option Logger) (name : String) (t0 : I64) : IO I64 := do {
+    let now <- Logs.now_ms;
+    let _ <- Logs.info log (String.concat "ev=boot_phase phase="
+        (String.concat (String.trim name) (String.concat " ms=" (I64.to_string (now - t0)))));
+    IO.pure now
+}
 
 /// The newest log's path for `/log` (this run's file ends `-<pid>.log`).
 #[partial]

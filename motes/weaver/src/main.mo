@@ -72,16 +72,19 @@ use weaver::settings {
     Settings.cap_of, Settings.validate, Loaded, Loaded.empty, Settings.service,
     Settings.service_settings,
 }
-use weaver::trust {TrustOutcome, Trust.decide, Trust.record_path, Trust.forced_by, Trust.start}
+use weaver::trust {TrustOutcome, TrustStart, Trust.decide, Trust.record_path, Trust.forced_by, Trust.start}
 use weaver::instructions {InstrFile, Instructions.user_path, Instructions.discover, Instructions.note, Prompt.system}
 use tui::terminal {Terminal.enter_raw_mode, Terminal.leave_raw_mode}
 use weaver::error {WeaverError, WeaverError.show}
 use weaver::tui_app {Tui.run_resumed, Tui.run_booting, Tui.booted}
-use weaver::model {Booted}
+use weaver::model {Booted, BootStage}
 use std::concurrent::combine {sleepIO}
 use std::concurrent::cancel {Cancel}
 use log::logger {Logger}
-use weaver::logs {LogSetup, Logs.setup, Logs.finish, Logs.info, Logs.error, Logs.log_rss}
+use weaver::logs {
+    LogSetup, Logs.setup, Logs.finish, Logs.info, Logs.error, Logs.log_rss,
+    Logs.now_ms, Logs.phase_at, Logs.record_events,
+}
 use weaver::process_tools {
     ReadProcessTool.impl, KillProcessTool.impl, ListProcessesTool.impl,
 }
@@ -595,13 +598,38 @@ def colors_probe : IO Bool := do {
     return (match nc { Option.none => true, Option.some _ => false })
 }
 
+// ── startup's two shared cells ──────────────────────────────────────────
+// While startup runs, the boot fiber and the UI loop hand each other two
+// things, and each cell has exactly ONE writer:
+//
+//   * `stage`  -- the fiber writes a `BootStage` (model.mo: either the box's
+//                 line or the trust question itself); `boot_poll` reads it.
+//   * `answer` -- the loop writes the dialog's `TrustOutcome`; the fiber
+//                 blocks on it.
+//
+// That split is why the trust question no longer runs before the first
+// frame. `Trust.start` forks `git ls-files` and reads every AGENTS.md, and
+// `Place.probe` before it forks `git rev-parse`; the loading box is what the
+// user should be looking at while those happen. The fiber starts on the first
+// tick, does both forks, publishes `ask` if there is a question, and waits
+// here -- one fiber and one chain, not a restart per answer.
+
 pub def main (args : List String) : IO I64 := do {
+    // The phase clock's baseline. Everything below logs its own cost
+    // against the previous phase, so the `ev=boot_phase` lines add up to
+    // the run's startup and one line names the step that regressed.
+    let t0 <- Logs.now_ms;
     let setup <- Logs.setup;
     let _ <- Logs.info setup.log (String.concat "ev=process_start argv=" (I64.to_string (List.length args)));
     Logs.log_rss setup.log "start";
+    let t1 <- Logs.phase_at setup.log "log_setup" t0;
     let colors_on_main <- colors_probe;
     let global <- Settings.load_global;
-    let code <- Cli.run weaver_cli_spec args decode_weavercli (fn (c : WeaverCli) => main_trusted setup colors_on_main global c);
+    let t2 <- Logs.phase_at setup.log "settings" t1;
+    // `main_trusted` continues the same clock: the phases a user waits
+    // through before the box are named from there.
+    let code <- Cli.run weaver_cli_spec args decode_weavercli
+        (fn (c : WeaverCli) => main_trusted setup colors_on_main global c t2);
     Logs.finish setup.log code;
     IO.pure code
 }
@@ -657,25 +685,44 @@ def moved_keys_note (warnings : List WeaverError) : Option String :=
 /// the rest of startup (settings, MCP mounts, the resume fold) runs on a
 /// fiber behind a loading box. Without one, the line UI asks on stdin and
 /// starts in order, as before.
-def main_trusted (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) : IO I64 := do {
-    let place <- Place.probe;
-    let env <- IO.get_env "WEAVER_TRUST";
-    let forced : Bool := Trust.forced_by (WeaverCli.trust_of c) env;
-    let rp <- Trust.record_path;
+/// The place is probed for the LINE UI only, before it starts. The TUI does
+/// not wait for it: `Place.probe` forks `git rev-parse`, and the loading box
+/// is what the user should be looking at while that runs -- so the tty path
+/// hands `main_booting` no place at all and the boot fiber resolves it (see
+/// `boot_run`). That is also why `Trust.start` moved: it reads every
+/// AGENTS.md and forks `git ls-files`, and none of it is needed to paint a
+/// box that shows the loader.
+def main_trusted (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (t0 : I64) : IO I64 := do {
     let tty <- tty_probe unit;
-    if tty then main_booting setup colors global c place forced rp
-    else main_lines setup colors global c place forced rp
+    if tty then main_booting setup colors global c t0
+    else do {
+        let place <- Place.probe;
+        let _ <- Logs.phase_at setup.log "place_probe" t0;
+        let env <- IO.get_env "WEAVER_TRUST";
+        let forced : Bool := Trust.forced_by (WeaverCli.trust_of c) env;
+        let rp <- Trust.record_path;
+        main_lines setup colors global c place forced rp
+    }
 }
 
 /// The line UI's start: the stdin trust question, then the chain in order.
 def main_lines (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (place : Option SessionPlace)
     (forced : Bool) (rp : Option Path) : IO I64 := do {
+    // The line UI has no box to hide the log scan behind, and its order is the
+    // sequential one it always had: scan (the crash note goes into
+    // `LogSetup.crash`, where every consumer already reads it), then ask.
+    let setup2 <- Logs.record_events setup;
     let outcome <- Trust.decide rp place forced tty_probe stdin_line prompt_write;
-    let log : Option Logger := setup.log;
-    main_decided setup colors global c place outcome no_stage (fn (pr : Prepared) => run_prepared log pr) fail_line
+    let log : Option Logger := setup2.log;
+    main_decided setup2 colors global c place outcome no_stage
+        (fn (pr : Prepared) => run_prepared log pr) fail_line
 }
 
 def no_stage (_ : String) : IO Unit := IO.pure unit
+
+/// An untrusted run with no note: where a start that never heard an answer
+/// falls back to. It loads no project files, which is the safe direction.
+def untrusted : TrustOutcome := { trusted := false, note := Option.none }
 
 /// The line UI's failure: the message on stderr, exit 1.
 def fail_line (msg : String) : IO I64 := do {
@@ -713,8 +760,7 @@ def main_decided {R : Type} (setup : LogSetup) (colors : Bool) (global : Loaded)
 /// The TUI's start: a placeholder state from the global settings alone (no
 /// store, no tools yet) opens the UI at once; the trust dialog and the boot
 /// fiber do the rest. A global settings error still fails before the UI.
-def main_booting (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (place : Option SessionPlace)
-    (forced : Bool) (rp : Option Path) : IO I64 := do {
+def main_booting (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (t0 : I64) : IO I64 := do {
     // The UI opens before any file is read, so the placeholder plan gets
     // the BUILT-IN table: the placeholder's config is the global
     // settings' own, and the real table (with `providers.toml` merged)
@@ -727,34 +773,104 @@ def main_booting (setup : LogSetup) (colors : Bool) (global : Loaded) (c : Weave
             Logs.error setup.log (String.concat "ev=config_error " (WeaverError.show e));
             return 1
         },
-        Result.ok p0 => boot_with setup colors global c place forced rp p0,
+        Result.ok p0 => boot_with setup colors global c t0 p0,
     }
 }
 
-def boot_with (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (place : Option SessionPlace)
-    (forced : Bool) (rp : Option Path) (p0 : Plan) : IO I64 := do {
-    let start <- Trust.start rp place forced;
+def boot_with (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (t0 : I64) (p0 : Plan) : IO I64 := do {
     let effective : Bool := Bool.and colors (Bool.not (WeaverCli.no_color_of c));
     let reg0 : ToolRegistry := ToolRegistry.empty;
     let fresh : Session := fresh_session p0 reg0;
-    let st0 : WeaverState := initial_state p0 reg0 global.settings effective Option.none fresh Option.none place;
-    let stage <- Ref.new "starting";
+    // No place: the box does not need one (`Place.moved_note` is only ever
+    // asked of the REAL state, after boot), and probing it here would fork
+    // `git` before the first frame.
+    let st0 : WeaverState := initial_state p0 reg0 global.settings effective Option.none fresh Option.none Option.none;
+    let stage <- Ref.new BootStage.starting;
+    let no_answer : Option TrustOutcome := Option.none;
+    let answer <- Ref.new no_answer;
     let none_done : Option (Result String Booted) := Option.none;
     let slot <- Ref.new none_done;
-    let boot : TrustOutcome -> IO (Result String Booted) :=
-        fn (o : TrustOutcome) => boot_run setup colors global c place o stage slot;
-    let _ <- Tui.run_booting setup.log st0 start boot stage;
+    let boot : Unit -> IO (Result String Booted) :=
+        fn (_ : Unit) => boot_run setup colors global c stage answer slot t0;
+    let _ <- Tui.run_booting setup.log st0 boot stage answer t0;
     after_boot slot
 }
 
-/// The boot fiber's body: the shared chain, its result also left in `slot`
-/// for `main` (the TUI may have quit before it finished).
-def boot_run (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli) (place : Option SessionPlace)
-    (o : TrustOutcome) (stage : Ref String) (slot : Ref (Option (Result String Booted))) : IO
-    (Result String Booted) := do {
-    let r <- main_decided setup colors global c place o (fn (t : String) => Ref.set stage t) booted_ready booted_fail;
+/// The boot fiber's body: the place, the trust decision, then the shared
+/// chain. Its result is also left in `slot` for `main` (the TUI may have
+/// quit before it finished).
+///
+/// This is the first thing that runs behind the loading box, which is why the
+/// two forks live here: `Place.probe` is `git rev-parse` and `Trust.start` is
+/// `git ls-files` plus every AGENTS.md and skill folder. Both used to run
+/// before the first frame.
+def boot_run (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli)
+    (stage : Ref BootStage) (answer : Ref (Option TrustOutcome))
+    (slot : Ref (Option (Result String Booted))) (t0 : I64) : IO (Result String Booted) := do {
+    // The log scan (an earlier run's crash, a stale marker, the retention
+    // prune) used to run in `main`, before the box could paint. It is several
+    // directory reads plus `rm` and `kill -0` forks, so it belongs behind it.
+    // The crash note lands in `LogSetup.crash`, the same field it always did.
+    let t1 <- stage_set setup.log stage "scanning earlier runs" t0;
+    let setup2 <- Logs.record_events setup;
+    let t1b <- Logs.phase_at setup2.log "log_scan" t1;
+    let _ <- stage_set setup2.log stage "locating the session" t1b;
+    let place <- Place.probe;
+    let t2 <- Logs.phase_at setup2.log "place_probe" t1b;
+    let env <- IO.get_env "WEAVER_TRUST";
+    let forced : Bool := Trust.forced_by (WeaverCli.trust_of c) env;
+    let rp <- Trust.record_path;
+    let _ <- stage_set setup2.log stage "checking the project's trust" t2;
+    let start <- Trust.start rp place forced;
+    let t3 <- Logs.phase_at setup2.log "trust" t2;
+    let outcome <- trust_outcome setup2 stage answer start t3;
+    let r <- main_decided setup2 colors global c place outcome
+        (fn (t : String) => do { let _ <- stage_set setup2.log stage t t3; IO.pure unit })
+        booted_ready booted_fail;
     let _ <- Ref.set slot (Option.some r);
     IO.pure r
+}
+
+/// The fiber's trust step. A SETTLED outcome is used at once. A QUESTION is
+/// published as a `BootStage.ask`, and then awaited: only the app loop may
+/// open the dialog, because the dialog owns the terminal and the loop is what
+/// reads stdin.
+def trust_outcome (setup : LogSetup) (stage : Ref BootStage) (answer : Ref (Option TrustOutcome))
+    (start : TrustStart) (t0 : I64) : IO TrustOutcome :=
+    match start {
+        TrustStart.trust_settled o => IO.pure o,
+        TrustStart.trust_ask ask => do {
+            let _ <- Ref.set stage (BootStage.ask ask);
+            let _ <- Logs.phase_at setup.log "trust_ask" t0;
+            await_answer answer 0;
+            let a <- Ref.get answer;
+            match a {
+                Option.some o => IO.pure o,
+                // The wait gave up: proceed untrusted, which loads nothing.
+                Option.none => IO.pure untrusted,
+            }
+        },
+    }
+
+/// The answer cell, polled at the tick cadence. Bounded to the same minute
+/// `await_boot` allows, so a quit during the question still exits; past that
+/// the start proceeds untrusted rather than hanging forever.
+#[partial]
+def await_answer (answer : Ref (Option TrustOutcome)) (waited : I64) : IO Unit := do {
+    let a <- Ref.get answer;
+    let filled : Bool := match a { Option.some _ => true, Option.none => false };
+    if Bool.or filled (I64.gt waited 600) then IO.pure unit
+    else do {
+        let _ <- sleepIO 100;
+        await_answer answer (waited + 1)
+    }
+}
+
+/// One stage write plus its phase line. The box shows `name`; the log gets the
+/// time since `t0`, which is returned as the next baseline.
+def stage_set (log : Option Logger) (stage : Ref BootStage) (name : String) (t0 : I64) : IO I64 := do {
+    let _ <- Ref.set stage (BootStage.busy name);
+    Logs.phase_at log name t0
 }
 
 def booted_ready (pr : Prepared) : IO (Result String Booted) := do {

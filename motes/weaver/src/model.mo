@@ -15,7 +15,7 @@ use shuttle::message {Message}
 use std::list {}
 use weaver::commands {WeaverState, Effect}
 use weaver::overlay {OverlayState}
-use weaver::trust {TrustOutcome, TrustStart}
+use weaver::trust {TrustOutcome, TrustStart, TrustAsk}
 use std::ref {Ref}
 use log::logger {Logger}
 use weaver::error {WeaverError}
@@ -108,9 +108,10 @@ pub type WeaverMsg {
     bang_echoed (command : String),
     /// A `! cmd` finished: its command and shown output.
     bang_done (command : String) (output : String),
-    /// Startup, while the UI is already up: the loading box's stage line.
-    boot_stage (stage : String),
-    /// The trust dialog answered; the boot fiber starts with this outcome.
+    /// Startup, while the UI is already up: the box's line, or -- the one
+    /// time it appears -- the trust question the loop must ask.
+    boot_stage (stage : BootStage),
+    /// The trust dialog's answer, written into the cell the fiber blocks on.
     trust_decided (outcome : TrustOutcome),
     /// The boot fiber finished: the real session replaces the placeholder.
     booted (b : Booted),
@@ -208,15 +209,49 @@ pub struct TuiModel {
     /// Startup runs behind a loading box: the current stage while booting,
     /// `none` once the session is up.
     booting : Option String := Option.none,
-    /// The first startup step, taken on the first tick: a settled trust
-    /// outcome or the trust question.
-    boot_start : Option TrustStart := Option.none,
-    /// The rest of startup (settings, MCP, the session and its fold), run
-    /// on a fiber once trust is decided.
-    boot_run : Option (TrustOutcome -> IO (Result String Booted)) := Option.none,
+    /// The rest of startup (settings, MCP, the session and its fold), run on a
+    /// fiber from the first tick. `none` once it has been started.
+    boot_run : Option (Unit -> IO (Result String Booted)) := Option.none,
     /// Where the boot fiber writes its stage; polled while booting.
-    boot_stage_ref : Option (Ref String) := Option.none,
+    boot_stage_ref : Option (Ref BootStage) := Option.none,
+    /// Where the loop writes the trust answer; the fiber blocks on it. Filled
+    /// once, by `WeaverMsg.trust_decided`.
+    boot_answer_ref : Option (Ref (Option TrustOutcome)) := Option.none,
+    /// The question has been put to the user (or there was none): a poll that
+    /// lands twice cannot open a second dialog.
+    boot_asked : Bool := false,
 }
+
+/// What the boot fiber publishes while startup runs. One cell carries BOTH
+/// things the UI needs, because they are the same fact seen twice: the box's
+/// line, and -- when startup cannot proceed without the user -- the trust
+/// question itself.
+///
+/// The question arrives this way, rather than being gathered before the first
+/// frame, because `Trust.start` forks `git ls-files` and reads every AGENTS.md.
+/// The fiber does that behind the loading box, then publishes `ask`; only the
+/// loop may open the dialog (the dialog owns the terminal, the loop owns
+/// stdin), and it answers into `boot_answer_ref`.
+pub type BootStage {
+    busy (stage : String),
+    ask (question : TrustAsk),
+}
+
+pub def BootStage.starting : BootStage := BootStage.busy "starting"
+
+/// The line the box shows, whichever state startup is in.
+pub def BootStage.text (b : BootStage) : String :=
+    match b {
+        BootStage.busy s => s,
+        BootStage.ask _ => "waiting for the trust answer",
+    }
+
+/// The question the loop must ask, when there is one.
+pub def BootStage.question (b : BootStage) : Option TrustAsk :=
+    match b {
+        BootStage.busy _ => Option.none,
+        BootStage.ask a => Option.some a,
+    }
 
 /// What the boot fiber hands the UI: the session's state, its startup
 /// transcript, the prompt history to seed Up with, the auto-start line,
@@ -240,7 +275,8 @@ pub def init_tui_model (log : Option Logger) (st : WeaverState) (rows : I64) (co
 /// The startup tail loaded from the session store.
 pub def init_tui_model_with (log : Option Logger) (st : WeaverState) (rows : I64) (cols : I64) (tr : Transcript) : TuiModel :=
     let m : TuiModel := { state := st, prompt := Prompt.empty, pane := Pane.make tr, rows := rows, cols := cols, ctrl_c_streak := 0, ctrl_d_streak := 0, turn_pending := false, frame := 0, banner := Banner.shown, live := Live.idle, modal := false, plan_ready := false, title_due := false, overlay_open := false, dialog_seq := 0, picker := Option.none, queued := List.empty, queued_ready := false, auto_start := Option.none, log := log, todos := List.empty, todos_open := true, tasks_running := 0, tasks_seen := List.empty, repaint_due := false, btw_ready := List.empty,
-        booting := Option.none, boot_start := Option.none, boot_run := Option.none, boot_stage_ref := Option.none } in
+        booting := Option.none, boot_run := Option.none, boot_stage_ref := Option.none,
+        boot_answer_ref := Option.none, boot_asked := false } in
     Model.refresh_rows m
 
 pub def Model.banner_view (m : TuiModel) : BannerView :=
@@ -334,12 +370,18 @@ def widest_of (rows : List String) (acc : I64) : I64 :=
 def Model.boot_box (m : TuiModel) (stage : String) : Widget :=
     let rows : List String := Model.boot_rows m stage in
     let widest : I64 := widest_of rows 0 in
-    let room : I64 := if I64.lt (m.cols - 6) 10 then 10 else m.cols - 6 in
+    // The box must fit the terminal it is drawn in: `room` used to floor at 10
+    // columns, which overflowed a narrow window and wrapped the border.
+    let avail : I64 := if I64.lt m.cols 6 then m.cols else m.cols - 6 in
+    let room : I64 := if I64.lt avail 1 then 1 else avail in
     let width : I64 := if I64.lt room (widest + 4) then room else widest + 4 in
     let inner : Widget := Widget.column (List.map (fn (r : String) => sized (LayoutSize.fixed 1) (label r)) rows) in
     let box : Widget :=
         border_with (theme_border_style_with m.state.colors) BorderStyle.rounded (padding 1 0 1 0 inner) in
-    let height : I64 := List.length rows + 2 in
+    // Never taller than the screen: a long queue plus two hints on a short
+    // terminal would otherwise push the status row off the bottom.
+    let want_height : I64 := List.length rows + 2 in
+    let height : I64 := if I64.lt m.rows want_height then m.rows else want_height in
     let middle : Widget := Widget.row [sized (LayoutSize.fill 1) (label ""), sized (LayoutSize.fixed width) box,
         sized (LayoutSize.fill 1) (label "")] in
     Widget.column [sized (LayoutSize.fill 1) (label ""), sized (LayoutSize.fixed height) middle,

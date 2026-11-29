@@ -51,7 +51,7 @@ use weaver::diff_tool {DiffTool.split}
 use weaver::ui::diff_rows {DiffRows.of_hunks}
 use weaver::dumb {append_user, drive_loop}
 use weaver::model {
-    TuiModel, WeaverMsg, Booted, on_event, init_tui_model, init_tui_model_with,
+    TuiModel, WeaverMsg, Booted, BootStage, on_event, init_tui_model, init_tui_model_with,
     Model.view, Model.scroll_step, Model.append_block, Model.append_lines,
     Model.pane_view, Model.pane_step, Model.refresh_rows,
     Model.prompt_box, Model.picker_height,
@@ -63,7 +63,10 @@ use weaver::ui::pane {
     Pane.page_wanted, Pane.page_requested, Pane.page_loaded, Pane.page_failed,
 }
 use weaver::ui::rows {DisplayRow, Rows.of_line, Rows.widget, Rows.markdown_full, Rows.of_spans}
-use weaver::logs {Logs.info, Logs.debug, Logs.warn, Logs.error, Logs.log_rss, Logs.sanitize, Logs.latest_path}
+use weaver::logs {
+    Logs.info, Logs.debug, Logs.warn, Logs.error, Logs.log_rss, Logs.sanitize,
+    Logs.latest_path, Logs.phase_at,
+}
 use std::process {Process.quiet_terminal}
 use weaver::title {Title.generate, Title.needed}
 use weaver::subagent {Subagent.task_tool, Subagent.drain}
@@ -180,29 +183,39 @@ def run_tui_with_size (log : Option Logger) (st : WeaverState) (tr : Transcript)
     }
 
 /// The UI first, startup behind it: the placeholder state `st` (global
-/// settings, no store, no tools) draws a loading box at once; the first
-/// tick takes `start` (asking the trust question in a dialog when there is
-/// one), and `boot` then runs the rest of startup on a fiber, writing its
-/// stage to `stage`. False when stdin is not a terminal after all.
-pub def Tui.run_booting (log : Option Logger) (st : WeaverState) (start : TrustStart) (boot : TrustOutcome -> IO
-    (Result String Booted)) (stage : Ref String) : IO Bool := do {
+/// settings, no store, no tools, and no `Place.probe` behind it -- the working
+/// directory is not needed to draw a box) is painted by `run_app`'s own first
+/// frame, and the first tick starts `boot`, which settles trust and then runs
+/// the whole of startup, writing its stage to `stage`. Nothing forks `git`
+/// before that frame. False when stdin is not a terminal after all.
+///
+/// `t0` is the phase clock's baseline (`Logs.now_ms` at the top of `main`), so
+/// the first frame's cost is measured from process start and not from whenever
+/// this happened to be called. `answer` is the cell the loop fills with the
+/// trust dialog's outcome; the fiber blocks on it.
+pub def Tui.run_booting (log : Option Logger) (st : WeaverState) (boot : Unit -> IO (Result String Booted))
+    (stage : Ref BootStage) (answer : Ref (Option TrustOutcome)) (t0 : I64) : IO Bool := do {
     let is_tty <- Terminal.enter_raw_mode;
     if Bool.not is_tty
     then return false
     else do {
         let size <- Terminal.size;
-        run_booting_with_size log st start boot stage size
+        run_booting_with_size log st boot stage answer t0 size
     }
 }
 
-def run_booting_with_size (log : Option Logger) (st : WeaverState) (start : TrustStart) (boot : TrustOutcome -> IO
-    (Result String Booted)) (stage : Ref String) (size : Pair I64 I64) : IO Bool :=
+def run_booting_with_size (log : Option Logger) (st : WeaverState) (boot : Unit -> IO (Result String Booted))
+    (stage : Ref BootStage) (answer : Ref (Option TrustOutcome)) (t0 : I64) (size : Pair I64 I64) : IO Bool :=
     match size {
         Pair.pair rows cols => do {
             let _ <- Overlay.reset st.store;
+            // The first frame's cost, measured from process start: this is
+            // the moment the loading box becomes visible.
+            let _ <- Logs.phase_at log "first_frame" t0;
             let m0 : TuiModel := init_tui_model_with log st rows cols Transcript.empty;
-            let first : TuiModel := { m0 with booting := Option.some "starting", boot_start := Option.some start,
-                boot_run := Option.some boot, boot_stage_ref := Option.some stage };
+            let first : TuiModel := { m0 with booting := Option.some (BootStage.text BootStage.starting),
+                boot_run := Option.some boot, boot_stage_ref := Option.some stage,
+                boot_answer_ref := Option.some answer };
             let app : App TuiModel WeaverMsg :=
                 App.app_ticked first on_event TuiApp.update Model.view 100
                     tick_redraw reads_input owns_screen;
@@ -238,6 +251,9 @@ def quiet_children (log : Option Logger) : IO I64 := do {
 /// Draw a tick-only batch only when the spinner/banner moved, and never
 /// while a dialog owns the terminal (`modal`).
 pub def tick_redraw (m : TuiModel) : Bool :=
+    // Every booting tick DOES have something new to draw: `Live.spinner_glyph`
+    // advances every frame, so the box's spinner moves on each one. There is no
+    // idle booting tick to skip -- the modal check is the only gate needed.
     Bool.or (Bool.or (Bool.and m.turn_pending (Bool.not m.modal)) (Banner.animating m.banner))
         (Bool.and (is_booting m) (Bool.not m.modal))
 
@@ -283,6 +299,24 @@ def reads_input (m : TuiModel) : IO Bool := do {
 /// is exactly the shape that collides across a whole-program check
 /// (`Model.view` already did), so this one is qualified pre-emptively.
 pub def TuiApp.update (m : TuiModel) (msg : WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
+    // The boot stage's arm is lifted OUT of `update_msg`: its value comes from
+    // a helper that returns a whole `Pair`, and an arm shaped that way leaves
+    // the batch's command element type open (`expected ... found Pair TuiModel
+    // B`). Deciding it first, with the result bound to an annotated local,
+    // keeps every arm of the batch a flat expression.
+    let stepped : Option (Pair TuiModel (Cmd WeaverMsg)) :=
+        match msg {
+            WeaverMsg.boot_stage stage => Option.some (TuiApp.boot_stage_step m stage),
+            _ => Option.none,
+        } in
+    match stepped {
+        Option.some r =>
+            match r { Pair.pair m2 cmd => Pair.pair (Model.refresh_rows m2) cmd },
+        Option.none => update_decided m msg,
+    }
+
+/// `TuiApp.update`'s ordinary path, once the boot stage is out of the way.
+def update_decided (m : TuiModel) (msg : WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
     let step := update_msg m msg in
     match step {
         Pair.pair m2 cmd =>
@@ -349,8 +383,10 @@ def update_msg (m : TuiModel) (msg : WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) 
         WeaverMsg.history_loaded ps => Pair.pair { m with prompt := Prompt.with_history m.prompt ps } Cmd.none,
         WeaverMsg.bang_echoed command => Pair.pair m (bang_run_cmd m.state.store command),
         WeaverMsg.bang_done command output => bang_done_step m command output,
-        WeaverMsg.boot_stage stage => Pair.pair (TuiApp.boot_stage_step m stage) Cmd.none,
-        WeaverMsg.trust_decided outcome => Pair.pair { m with repaint_due := true } (boot_cmd m outcome),
+        // Handled by `TuiApp.update` before this match (see the note there);
+        // unreachable, and kept so the match stays exhaustive.
+        WeaverMsg.boot_stage _ => Pair.pair m Cmd.none,
+        WeaverMsg.trust_decided outcome => Pair.pair { m with repaint_due := true } (boot_answer_cmd m outcome),
         WeaverMsg.booted b => TuiApp.booted_step m b,
         WeaverMsg.boot_failed e => Pair.pair m (boot_failed_cmd m.state.colors e),
     }
@@ -680,8 +716,8 @@ def boot_poll (m : TuiModel) : Option (Subs WeaverMsg) :=
         Option.some _ => match m.boot_stage_ref {
             Option.none => Option.none,
             Option.some r => Option.some (Subs.poll 2 (fn (_ : Unit) => do {
-                let t <- Ref.get r;
-                IO.pure (WeaverMsg.boot_stage t)
+                let b <- Ref.get r;
+                IO.pure (WeaverMsg.boot_stage b)
             })),
         },
     }
@@ -893,13 +929,31 @@ def update_event (m : TuiModel) (e : Event) : Pair TuiModel (Cmd WeaverMsg) :=
         _ => Pair.pair (with_streak_reset (fn (mm : TuiModel) => mm) m) Cmd.none,
     }
 
-/// The auto-start line fires on the first idle tick; a title that is due
-/// forks here instead (once), AFTER persistence and the plan dialog.
-def start_pending (m : TuiModel) (poll : Cmd WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
-    match m.boot_start {
-        Option.some start => Pair.pair { m with boot_start := Option.none } (boot_first_cmd m start),
-        Option.none => start_auto m poll,
+/// While booting, the first tick starts the boot fiber and keeps the poll that
+/// will deliver its stages (and its trust question); otherwise the auto-start
+/// line or a due title fires here, once.
+def boot_tick (m : TuiModel) (poll : Cmd WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
+    if is_booting m then boot_start_step m poll else start_auto m poll
+
+/// Start the fiber once. `boot_run` is cleared so a second tick cannot start a
+/// second one; the fiber's result arrives as `booted`/`boot_failed`.
+def boot_start_step (m : TuiModel) (poll : Cmd WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
+    match m.boot_run {
+        Option.none => Pair.pair m poll,
+        Option.some run => Pair.pair { m with boot_run := Option.none } (boot_go_cmd run),
     }
+
+def boot_go_cmd (run : Unit -> IO (Result String Booted)) : Cmd WeaverMsg :=
+    Cmd.perform_async (fn (_ : Unit) => boot_go_action run)
+        (fn (e : FiberError) => WeaverMsg.boot_failed (String.concat "startup failed: " (FiberError.message e)))
+
+def boot_go_action (run : Unit -> IO (Result String Booted)) : IO WeaverMsg := do {
+    let r <- run unit;
+    IO.pure (match r {
+        Result.ok b => WeaverMsg.booted b,
+        Result.err e => WeaverMsg.boot_failed e,
+    })
+}
 
 def start_auto (m : TuiModel) (poll : Cmd WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
     match m.auto_start {
@@ -919,7 +973,7 @@ def start_auto (m : TuiModel) (poll : Cmd WeaverMsg) : Pair TuiModel (Cmd Weaver
 def tick_step (m : TuiModel) (due : Pair (List WeaverMsg) (Cmd WeaverMsg)) : Pair TuiModel (Cmd WeaverMsg) :=
     match due {
         Pair.pair msgs poll => match batch_step m msgs {
-            Pair.pair m2 _ => start_pending m2 poll,
+            Pair.pair m2 _ => boot_tick m2 poll,
         },
     }
 
@@ -1243,36 +1297,38 @@ pub def TuiApp.boot_queue (m : TuiModel) (text : String) : TuiModel :=
     let queued : List String := List.append m.queued [text] in
     { (with_streak_reset (fn (mm : TuiModel) => { mm with prompt := Prompt.clear mm.prompt }) m) with queued := queued }
 
-pub def TuiApp.boot_stage_step (m : TuiModel) (stage : String) : TuiModel :=
-    match m.booting {
+/// A polled boot stage: the box's line, and -- the one time it appears -- the
+/// trust question. Only the loop may ask it (the dialog owns the terminal, the
+/// loop owns stdin). `boot_asked` makes the ask happen once, even if the poll
+/// lands twice on the same cell contents.
+pub def TuiApp.boot_stage_step (m : TuiModel) (stage : BootStage) : Pair TuiModel (Cmd WeaverMsg) :=
+    let line : String := BootStage.text stage in
+    let shown : TuiModel := match m.booting {
         Option.none => m,
-        Option.some old => if old == stage then m else { m with booting := Option.some stage },
+        Option.some old => if old == line then m else { m with booting := Option.some line },
+    } in
+    match BootStage.question stage {
+        Option.none => Pair.pair shown Cmd.none,
+        Option.some ask =>
+            if m.boot_asked then Pair.pair shown Cmd.none
+            else Pair.pair { shown with boot_asked := true } (trust_ask_cmd shown ask),
     }
 
-/// The first startup step: a settled trust outcome boots at once, a
-/// question opens the trust dialog.
-def boot_first_cmd (m : TuiModel) (start : TrustStart) : Cmd WeaverMsg :=
-    match start {
-        TrustStart.trust_settled o => boot_cmd m o,
-        TrustStart.trust_ask a => Cmd.perform (fn (_ : Unit) => trust_dialog m.state.colors m.state.store a 3),
-    }
-
-/// The rest of startup on a fiber; its result is a `booted` or a
-/// `boot_failed` message.
-def boot_cmd (m : TuiModel) (o : TrustOutcome) : Cmd WeaverMsg :=
-    match m.boot_run {
+/// The dialog's answer, handed to the blocked boot fiber through the answer
+/// cell. The fiber is already running (it started on the first tick): it
+/// published `BootStage.ask` and is polling that cell.
+def boot_answer_cmd (m : TuiModel) (o : TrustOutcome) : Cmd WeaverMsg :=
+    match m.boot_answer_ref {
         Option.none => Cmd.none,
-        Option.some run => Cmd.perform_async (fn (_ : Unit) => boot_action run o)
-            (fn (e : FiberError) => WeaverMsg.boot_failed (String.concat "startup failed: " (FiberError.message e))),
+        Option.some cell => Cmd.perform (fn (_ : Unit) => do {
+            let _ <- Ref.set cell (Option.some o);
+            IO.pure WeaverMsg.repainted
+        }),
     }
 
-def boot_action (run : TrustOutcome -> IO (Result String Booted)) (o : TrustOutcome) : IO WeaverMsg := do {
-    let r <- run o;
-    IO.pure (match r {
-        Result.ok b => WeaverMsg.booted b,
-        Result.err e => WeaverMsg.boot_failed e,
-    })
-}
+/// The trust question as a dialog, opened when the fiber publishes it.
+def trust_ask_cmd (m : TuiModel) (a : TrustAsk) : Cmd WeaverMsg :=
+    Cmd.perform (fn (_ : Unit) => trust_dialog m.state.colors m.state.store a 3)
 
 /// The trust question as a dialog: Trust (y), Don't trust (n, Esc), or
 /// View the files (v), which shows them and asks again (up to `views`
