@@ -15,7 +15,11 @@
 /// makes that explicit and gives the substitution walkers
 /// ([[lang/typecheck/name_subst.mo]], [[lang/typecheck/subst.mo]]) a
 /// home to build on rather than re-deriving the same ~10 helpers each.
-use lib::types {Minor, map_minors, minor_bodies, Con, Cubical, Elim, Literal, MatchCase, Native, StructLitField, Term}
+use lib::types {
+    Minor, map_minors, minor_bodies, Con, Cubical, DebugName, Elim, Identifier, Literal,
+    MatchCase, Native, SortLevel, StructLitField, Term, level_const, sentinel,
+}
+use lib::surface {SMatchCase, SStructLitField, Surface}
 use std::list {}
 
 // ─── Generic structural recursion ──────────────────────────────────
@@ -448,6 +452,122 @@ def match_cases_map_children_at_depth (f : I64 -> Term -> Term) (cases : List Ma
 def match_case_map_children_at_depth (f : I64 -> Term -> Term) (c : MatchCase) : MatchCase :=
     match c { MatchCase.mk name args body fp typ_name => MatchCase.mk name args (f (List.length args) body) fp typ_name }
 
+// ─── The same recursion over `Surface` ────────────────────────────────
+//
+// S4's pre-check passes run on `Surface`/`DeclS` BEFORE the embed, so each
+// of them needs this family in its own tree. Kept beside the `Term`
+// version so the two depth rules can be read side by side: they must
+// agree, or a de Bruijn walk on one side of the boundary would disagree
+// with the other. `f` still decides whether and how to recurse; these look
+// one level down only.
+//
+// No `#[partial]` on the one-level rebuilds: none of them names itself,
+// and the style ratchet counts a `#[partial]` that never does.
+
+pub def surface_map_children (f : Surface -> Surface) (s : Surface) : Surface :=
+    match s {
+        Surface.var idx dbg => Surface.var idx dbg,
+        Surface.var_macro idx dbg => Surface.var_macro idx dbg,
+        Surface.lam b typ body => Surface.lam b (f typ) (f body),
+        Surface.pi b arg ret => Surface.pi b (f arg) (f ret),
+        Surface.app callee arg => Surface.app (f callee) (f arg),
+        // A leaf: the four surface forms are `Surface` constructors, so an
+        // `SLiteral` holds an immediate and no child at all.
+        Surface.lit value => Surface.lit value,
+        Surface.sort level => Surface.sort level,
+        Surface.quote_ inner => Surface.quote_ (f inner),
+        // Preserving, for the same reason as `Term.ctx` above: dropping the
+        // wrapper would erase every source position on the first pass.
+        Surface.ctx loc inner => Surface.ctx loc (f inner),
+        Surface.hole => Surface.hole,
+        Surface.match_ scrut cases => Surface.match_ (f scrut) (surface_match_cases_map_children f cases),
+        Surface.if_ one two three => Surface.if_ (f one) (f two) (f three),
+        Surface.struct_lit fields type_name =>
+            Surface.struct_lit (surface_struct_fields_map_children f fields) (surface_opt_map_children f type_name),
+        Surface.struct_update base fields =>
+            Surface.struct_update (f base) (surface_struct_fields_map_children f fields),
+    }
+
+#[partial]
+def surface_terms_map_children (f : Surface -> Surface) (ts : List Surface) : List Surface :=
+    match ts {
+        List.empty => List.empty,
+        List.cons x rest => List.cons (f x) (surface_terms_map_children f rest),
+    }
+
+def surface_opt_map_children (f : Surface -> Surface) (t : Option Surface) : Option Surface :=
+    match t {
+        Option.some x => Option.some (f x),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def surface_match_cases_map_children (f : Surface -> Surface) (cases : List SMatchCase) : List SMatchCase :=
+    match cases {
+        List.empty => List.empty,
+        List.cons c rest => List.cons (surface_match_case_map_children f c) (surface_match_cases_map_children f rest),
+    }
+
+def surface_match_case_map_children (f : Surface -> Surface) (c : SMatchCase) : SMatchCase :=
+    match c {
+        SMatchCase.mk name args body fp typ_name => SMatchCase.mk name args (f body) fp typ_name,
+    }
+
+#[partial]
+def surface_struct_fields_map_children (f : Surface -> Surface) (fields : List SStructLitField)
+    : List SStructLitField :=
+    match fields {
+        List.empty => List.empty,
+        List.cons fld rest =>
+            List.cons (surface_struct_field_map_children f fld)
+                (surface_struct_fields_map_children f rest),
+    }
+
+def surface_struct_field_map_children (f : Surface -> Surface) (fld : SStructLitField) : SStructLitField :=
+    match fld { SStructLitField.mk name value => SStructLitField.mk name (f value) }
+
+/// `surface_map_children` for de Bruijn walks: 1 for a `lam`/`pi` body,
+/// `List.length args` for a `Surface.match_` arm body, 0 everywhere else --
+/// the rule `term_map_children_at_depth` states, and `Surface.ctx`
+/// introduces no binder, so it stays at 0.
+def surface_map_children_at_depth (f : I64 -> Surface -> Surface) (s : Surface) : Surface :=
+    match s {
+        Surface.var idx dbg => Surface.var idx dbg,
+        Surface.var_macro idx dbg => Surface.var_macro idx dbg,
+        Surface.lam b typ body => Surface.lam b (f 0 typ) (f 1 body),
+        Surface.pi b arg ret => Surface.pi b (f 0 arg) (f 1 ret),
+        Surface.app callee arg => Surface.app (f 0 callee) (f 0 arg),
+        Surface.lit value => Surface.lit value,
+        Surface.sort level => Surface.sort level,
+        Surface.quote_ inner => Surface.quote_ (f 0 inner),
+        Surface.ctx loc inner => Surface.ctx loc (f 0 inner),
+        Surface.hole => Surface.hole,
+        Surface.match_ scrut cases => Surface.match_ (f 0 scrut) (surface_match_cases_map_children_at_depth f cases),
+        Surface.if_ one two three => Surface.if_ (f 0 one) (f 0 two) (f 0 three),
+        Surface.struct_lit fields type_name =>
+            Surface.struct_lit (surface_struct_fields_map_children (f 0) fields)
+                (surface_opt_map_children (f 0) type_name),
+        Surface.struct_update base fields =>
+            Surface.struct_update (f 0 base) (surface_struct_fields_map_children (f 0) fields),
+    }
+
+#[partial]
+def surface_match_cases_map_children_at_depth (f : I64 -> Surface -> Surface)
+    (cases : List SMatchCase) : List SMatchCase :=
+    match cases {
+        List.empty => List.empty,
+        List.cons c rest =>
+            List.cons (surface_match_case_map_children_at_depth f c)
+                (surface_match_cases_map_children_at_depth f rest),
+    }
+
+/// An arm's own pattern bindings bind over its body, exactly as
+/// `match_case_map_children_at_depth` above states for `MatchCase`.
+def surface_match_case_map_children_at_depth (f : I64 -> Surface -> Surface) (c : SMatchCase) : SMatchCase :=
+    match c {
+        SMatchCase.mk name args body fp typ_name => SMatchCase.mk name args (f (List.length args) body) fp typ_name,
+    }
+
 // ─── Read-only one-level children ──────────────────────────────────
 //
 // The observing sibling of `term_map_children`: the same walk, but it
@@ -532,4 +652,31 @@ def opt_terms_children (ts : List (Option Term)) : List Term :=
     match ts {
         List.empty => List.empty,
         List.cons x rest => List.append (opt_term_children x) (opt_terms_children rest),
+    }
+
+// ─── Tests: the `Surface` twins ──────────────────────────────────────
+//
+// Only the rule a reader could get wrong is pinned here: a match arm's
+// body sits `List.length args` binders deeper than the arm's node.
+
+def surface_level_of (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+#[test]
+def test_surface_map_children_at_depth_counts_a_match_arms_binders : Bool :=
+    let arm : SMatchCase :=
+        SMatchCase.mk (Identifier.id "some") [Identifier.id "a", Identifier.id "b"]
+            (Surface.var 1 DebugName.unnamed) Option.none Option.none in
+    let matched : Surface := Surface.match_ Surface.hole [arm] in
+    match (surface_map_children_at_depth
+        (fn (under : I64) => fn (child : Surface) => Surface.sort (SortLevel.concrete under)) matched) {
+        Surface.match_ scrut cases =>
+            match cases {
+                List.cons first _ => I64.beq (surface_level_of first.body) 2,
+                List.empty => false,
+            },
+        _ => false,
     }

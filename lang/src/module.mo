@@ -25,8 +25,9 @@ use lib::typecheck::subst {term_subst}
 use lib::name_text {unqualify_def_name}
 use lib::cfg {CfgEnv, CfgEnv.empty, CfgEnv.for_mote}
 use lib::parser {
-    LocatedDecls, decls_parser, decls_parser_located, decls_parser_located_cfg, decls_parser_located_with_ranges,
-    decls_parser_strict,
+    LocatedDecls, decls_parser, decls_parser_located, decls_parser_located_cfg,
+    decls_parser_located_cfg_s, decls_parser_located_with_ranges,
+    decls_parser_strict, decls_parser_strict_s,
 }
 use parsec::core {ParseError, ParseResult, parse_error_remaining, Text}
 use parsec::input {Input}
@@ -39,10 +40,13 @@ use lang::mote {
     MoteManifest.dep_errors_for, ScriptTarget, ScriptTarget.script_path,
 }
 use lib::pretty {show_term, show_decls}
+// The parser now hands back `DeclS`; this is the embedding the load path
+// applies once the per-file macro-expansion pass has run on it (S4).
+use lib::surface {surface_decls_to_legacy}
 use lib::typecheck::name_subst {close_named_vars}
 use lib::typecheck::macro_apply {expand_decl_gen_call}
 use lib::typecheck::macro_expand {MetaIntrinsicCtx, expand_term_with_meta}
-use lib::typecheck::macro_queue {DeclGenEntry, DeriveHandlerReg, TermMacroEntry, build_decl_gen_registry, build_term_macro_registry, check_macro_declarations, check_macro_uses, decls_have_live_term_call, derive_bridge_decls, derive_handler_regs_of_decls, expand_decls, expand_decls_terms_res, find_duplicate_derive_target, lookup_decl_gen, lookup_term_macro}
+use lib::typecheck::macro_queue {DeclGenEntry, DeriveHandlerReg, TermMacroEntry, build_decl_gen_registry, build_term_macro_registry, check_macro_declarations, check_macro_uses, decls_have_live_term_call, derive_bridge_decls, derive_handler_regs_of_decls, expand_decls_s, expand_decls_terms_res, find_duplicate_derive_target, lookup_decl_gen, lookup_term_macro}
 use lib::typecheck::meta_eval {meta_eval_invoke}
 use lib::meta_env {decl_all_ref_names, decls_all_ref_names, meta_env_decls, term_ref_names}
 use lib::typecheck::meta_reflect {
@@ -167,9 +171,15 @@ pub def parse_all_decls (input : Text) : ParseResult Text (List Decl) :=
 
 /// `parse_all_decls` under a feature set (`lang/src/cfg.mo`): declarations
 /// whose `#[cfg]` is false under `env` are dropped before expansion.
+///
+/// S4's embedding point: the parse and the per-file macro expansion both
+/// run on `Surface`/`DeclS`, and the embed happens here, once, on the way
+/// out. Everything downstream still sees `List Decl`, so this is the only
+/// place the two trees meet on the load path.
 pub def parse_all_decls_cfg (env : CfgEnv) (input : Text) : ParseResult Text (List Decl) :=
-    match decls_parser_located_cfg env input {
-        ParseResult.success rem decl_list => ParseResult.success rem (expand_decls decl_list),
+    match decls_parser_located_cfg_s env input {
+        ParseResult.success rem decl_list_s =>
+            ParseResult.success rem (surface_decls_to_legacy (expand_decls_s decl_list_s)),
         ParseResult.fail e => ParseResult.fail e,
     }
 
@@ -244,8 +254,9 @@ pub def try_parse_decls_strict (input : String) (path : Option String) : Result 
 /// no longer carries (the REPL's continuation signal; see
 /// `parse_error_at_eof`).
 pub def try_parse_decls_strict_diag (input : Text) : Result ParseError (List Decl) :=
-    match decls_parser_strict input {
-        ParseResult.success _ decl_list => Result.ok (expand_decls decl_list),
+    match decls_parser_strict_s input {
+        ParseResult.success _ decl_list_s =>
+            Result.ok (surface_decls_to_legacy (expand_decls_s decl_list_s)),
         ParseResult.fail e => Result.err e,
     }
 

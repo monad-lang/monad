@@ -1,46 +1,39 @@
-# style baseline @ e39a5900 -- regenerate with scripts/style-metrics.sh --write-baseline
-mo_files	1070
-total_lines	336723
-production_lines	173520
-comment_lines	71898
-doc_comment_lines	52248
-blank_lines	32707
-test_body_lines	58598
-total_defs	38933
-single_ctor_type	129
-# `oak_wasm`'s `WsSocket (Msg)` is the 97th: parameterized `struct`s do not
-# parse, so a socket carrying its `WsEvent -> Msg` handler can only be a
-# single-ctor `type` -- the same shape `RuntimeState (S) (Msg)` has.
-# parsec's `Parser (S) (A)` is the 98th: a parameterized `struct` cannot be
-# constructed on the Rust host, so the carrier is a single-ctor `type`.
-# `oak_wasm`'s `RtcPeerEntry (Msg)` is the 99th for the same kind of reason:
-# it carries the peer, its subscription key and its `RtcEvent -> Msg` handler,
-# and a parameterized `struct` does not parse.
-single_ctor_type_convertible	99
+# style baseline @ e02ce5b7 -- regenerate with scripts/style-metrics.sh --write-baseline
+mo_files	1281
+total_lines	406244
+production_lines	204629
+comment_lines	90384
+doc_comment_lines	66316
+blank_lines	40463
+test_body_lines	70768
+total_defs	45829
+single_ctor_type	156
+single_ctor_type_convertible	68
+single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
-single_ctor_type_no_fields	19
-multi_ctor_type	262
-struct_decls	590
-wide_positional_pattern_violation	471
-wide_positional_pattern_total	594
-wide_positional_pattern_multi_ctor_ok	100
-wide_positional_pattern_unresolved	23
-wide_positional_pattern_2plus_wildcards	223
+single_ctor_type_no_fields	21
+multi_ctor_type	332
+struct_decls	791
+wide_positional_pattern_violation	435
+wide_positional_pattern_total	639
+wide_positional_pattern_multi_ctor_ok	153
+wide_positional_pattern_unresolved	51
+wide_positional_pattern_2plus_wildcards	222
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	12263
-lines_over_120	3951
-raw_string_lines	5913
+lines_over_100	13660
+lines_over_120	3947
+raw_string_lines	6169
 std_duplicate_defs	11
-partial_attrs	14197
-partial_attr_no_self_call	12299
-list_cons_sites	6489
-list_cons_terminated_lines	1453
-list_cons_chain_depth2plus	298
-list_cons_chain_depth3plus	39
+partial_attrs	14394
+partial_attr_no_self_call	12300
+list_cons_sites	7660
+list_cons_terminated_lines	1601
+list_cons_chain_depth2plus	330
+list_cons_chain_depth3plus	43
 scope_hashmap_string_fields	0
-path_ctor_outside_std	343
+path_ctor_outside_std	338
 flat_name_renderers	1
 debug_name_flattened	10

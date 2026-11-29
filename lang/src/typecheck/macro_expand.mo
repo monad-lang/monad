@@ -19,17 +19,18 @@
 ///   it).
 use lang::core_value {Value}
 use lang::types {
-    Con, Decl, Identifier, Inductive, Literal, MatchCase, NamePath, Native,
-    StructLitField, Term, binder_anon, concrete, id_eq, level_const, named,
+    Con, DebugName, Decl, Identifier, Inductive, Literal, MatchCase, NamePath, Native,
+    SortLevel, StructLitField, Term, binder_anon, concrete, id_eq, level_const, named,
     sentinel, show_identifier, term_peel, unnamed,
 }
-use lib::typecheck::macro_apply {apply_term_macro}
+use lib::typecheck::macro_apply {apply_term_macro, apply_term_macro_s}
 use lib::typecheck::meta_eval {meta_eval_invoke}
 use lib::typecheck::meta_reflect {
     build_type_info_value, find_inductive_by_bare_name, reify_value_to_term,
     str_val, strip_term_ctx, term_free_var_name,
 }
 use lib::typecheck::traverse {result_bind, term_map_children_result}
+use lib::surface {SMatchCase, SStructLitField, Surface, surface_strip_ctx}
 
 // ─── Application-spine helpers ─────────────────────────────────────
 //
@@ -395,6 +396,317 @@ pub def expand_term_with_meta
     (t : Term) : Result String Term :=
     expand_term_go lookup (Option.some ctx) 0 t
 
+// ─── The per-file walk over `Surface` (S4) ───────────────────────────
+//
+// S4's macro-expansion pass runs BEFORE the embed, so it must produce
+// `Surface` directly. This is the 1:1 twin of the pure walk above: same
+// spine collection, same quote strip, same depth bound, and the same
+// "give the input back unchanged" contract on every failure. Two
+// deliberate differences, both narrowing:
+//
+//   - `Option` instead of `Result`. The per-file walk's only failures are
+//     the depth bound and an intrinsic, and the pure legacy wrapper
+//     (`expand_term`) swallows BOTH by returning `t` unchanged. `none`
+//     carries exactly that, and there is no caller for a message here.
+//   - No `MetaIntrinsicCtx`. The whole-graph pass owns `meta!` and runs
+//     after the embed (it is the legacy island), so a surface twin of that
+//     half would have neither a caller nor a way to be exercised.
+
+#[partial]
+def surface_spine_head (s : Surface) : Surface :=
+    match surface_strip_ctx s {
+        Surface.app callee _ => surface_spine_head callee,
+        _ => surface_strip_ctx s,
+    }
+
+#[partial]
+def surface_spine_args (s : Surface) (acc : List Surface) : List Surface :=
+    match surface_strip_ctx s {
+        Surface.app callee arg => surface_spine_args callee (List.cons arg acc),
+        _ => acc,
+    }
+
+#[partial]
+def surface_macro_call_head (s : Surface) : Option Identifier :=
+    match surface_spine_head s {
+        Surface.var_macro _ dbg =>
+            match dbg {
+                DebugName.named id => Option.some id,
+                DebugName.unnamed => Option.none,
+            },
+        _ => Option.none,
+    }
+
+def surface_is_unquote_call (s : Surface) : Bool :=
+    match surface_spine_head s {
+        Surface.var _ dbg =>
+            match dbg {
+                DebugName.named id => id_eq id unquote_ident,
+                DebugName.unnamed => false,
+            },
+        _ => false,
+    }
+
+def surface_exactly_one (xs : List Surface) : Option Surface :=
+    match xs {
+        List.cons x rest => match rest { List.empty => Option.some x, List.cons head tail => Option.none },
+        List.empty => Option.none,
+    }
+
+/// One-level rebuild with a FAILING `f` (the twin of
+/// `term_map_children_result`): the first `none` aborts the whole node.
+/// Every child sits at the node's own depth -- expansion is not a de Bruijn
+/// walk, so a match arm's own binders are irrelevant here.
+#[partial]
+def surface_map_children_opt (f : Surface -> Option Surface) (s : Surface) : Option Surface :=
+    match s {
+        Surface.var idx dbg => Option.some (Surface.var idx dbg),
+        Surface.var_macro idx dbg => Option.some (Surface.var_macro idx dbg),
+        Surface.lam b typ body =>
+            match f typ {
+                Option.some typ2 =>
+                    match f body {
+                        Option.some body2 => Option.some (Surface.lam b typ2 body2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.pi b arg ret =>
+            match f arg {
+                Option.some arg2 =>
+                    match f ret {
+                        Option.some ret2 => Option.some (Surface.pi b arg2 ret2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.app callee arg =>
+            match f callee {
+                Option.some callee2 =>
+                    match f arg {
+                        Option.some arg2 => Option.some (Surface.app callee2 arg2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.lit value => Option.some (Surface.lit value),
+        Surface.sort level => Option.some (Surface.sort level),
+        Surface.quote_ inner =>
+            match f inner {
+                Option.some inner2 => Option.some (Surface.quote_ inner2),
+                Option.none => Option.none,
+            },
+        Surface.ctx loc inner =>
+            match f inner {
+                Option.some inner2 => Option.some (Surface.ctx loc inner2),
+                Option.none => Option.none,
+            },
+        Surface.hole => Option.some Surface.hole,
+        Surface.match_ scrut cases =>
+            match f scrut {
+                Option.some scrut2 =>
+                    match surface_match_cases_opt f cases {
+                        Option.some cases2 => Option.some (Surface.match_ scrut2 cases2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.if_ one two three =>
+            match f one {
+                Option.some one2 =>
+                    match f two {
+                        Option.some two2 =>
+                            match f three {
+                                Option.some three2 => Option.some (Surface.if_ one2 two2 three2),
+                                Option.none => Option.none,
+                            },
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.struct_lit fields type_name =>
+            match surface_struct_fields_opt f fields {
+                Option.some fields2 =>
+                    match surface_opt_map_opt f type_name {
+                        Option.some tn2 => Option.some (Surface.struct_lit fields2 tn2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.struct_update base fields =>
+            match f base {
+                Option.some base2 =>
+                    match surface_struct_fields_opt f fields {
+                        Option.some fields2 => Option.some (Surface.struct_update base2 fields2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+    }
+
+#[partial]
+def surface_match_cases_opt (f : Surface -> Option Surface) (cs : List SMatchCase) : Option (List SMatchCase) :=
+    match cs {
+        List.empty => Option.some List.empty,
+        List.cons c rest =>
+            match surface_match_case_opt f c {
+                Option.some c2 =>
+                    match surface_match_cases_opt f rest {
+                        Option.some rest2 => Option.some (List.cons c2 rest2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+    }
+
+def surface_match_case_opt (f : Surface -> Option Surface) (c : SMatchCase) : Option SMatchCase :=
+    match f c.body {
+        Option.some body2 => Option.some (SMatchCase.mk c.name c.args body2 c.field_pattern c.typ_name),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def surface_struct_fields_opt (f : Surface -> Option Surface) (fs : List SStructLitField)
+    : Option (List SStructLitField) :=
+    match fs {
+        List.empty => Option.some List.empty,
+        List.cons fld rest =>
+            match f fld.value {
+                Option.some value2 =>
+                    match surface_struct_fields_opt f rest {
+                        Option.some rest2 => Option.some (List.cons (SStructLitField.mk fld.name value2) rest2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+    }
+
+def surface_opt_map_opt (f : Surface -> Option Surface) (t : Option Surface) : Option (Option Surface) :=
+    match t {
+        Option.some x =>
+            match f x {
+                Option.some x2 => Option.some (Option.some x2),
+                Option.none => Option.none,
+            },
+        Option.none => Option.some Option.none,
+    }
+
+/// Short-circuiting map over a surface list, in order (the twin of
+/// `map_terms_result`).
+#[partial]
+def surface_map_terms_opt (f : Surface -> Option Surface) (ts : List Surface) : Option (List Surface) :=
+    match ts {
+        List.empty => Option.some List.empty,
+        List.cons x rest =>
+            match f x {
+                Option.some x2 =>
+                    match surface_map_terms_opt f rest {
+                        Option.some rest2 => Option.some (List.cons x2 rest2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+    }
+
+/// `none` is the whole-term abort: the legacy walk returns the ORIGINAL
+/// term when any expansion inside it fails, and that includes a
+/// depth-limited macro and an intrinsic the per-file pass cannot evaluate.
+#[partial]
+def surface_expand_term_go (lookup : Identifier -> Option Surface) (depth : I64) (s : Surface) : Option Surface :=
+    if I64.gt depth max_expansion_depth then
+        Option.none
+    else
+        // Head first, shape second: `surface_macro_call_head` answers `none`
+        // for anything that is not a macro-reference spine, so the quote
+        // dispatch below only ever sees a node the app arm would have sent
+        // to the structural walk anyway.
+        match surface_macro_call_head s {
+            Option.some macro_name =>
+                if is_intrinsic_ident macro_name then
+                    Option.none
+                else
+                    match lookup macro_name {
+                        Option.some macro_body =>
+                            match surface_map_terms_opt (surface_expand_term_go lookup (I64.add depth 1))
+                                (surface_spine_args s List.empty) {
+                                Option.some args =>
+                                    surface_apply_macro_expansion_go lookup (I64.add depth 1) macro_body args,
+                                Option.none => Option.none,
+                            },
+                        Option.none => surface_map_children_opt (surface_expand_term_go lookup depth) s,
+                    },
+            Option.none =>
+                match s {
+                    Surface.quote_ inner =>
+                        match surface_resolve_quote_go lookup depth inner {
+                            Option.some inner2 => Option.some (Surface.quote_ inner2),
+                            Option.none => Option.none,
+                        },
+                    _ => surface_map_children_opt (surface_expand_term_go lookup depth) s,
+                },
+        }
+
+#[partial]
+def surface_resolve_quote_go (lookup : Identifier -> Option Surface) (depth : I64) (s : Surface) : Option Surface :=
+    if I64.gt depth max_expansion_depth then
+        Option.none
+    else if surface_is_unquote_call s then
+        match surface_exactly_one (surface_spine_args s List.empty) {
+            Option.some arg => surface_expand_term_go lookup depth arg,
+            Option.none => surface_map_children_opt (surface_resolve_quote_go lookup depth) s,
+        }
+    else
+        match surface_macro_call_head s {
+            Option.some macro_name =>
+                if is_intrinsic_ident macro_name then
+                    Option.none
+                else
+                    match lookup macro_name {
+                        Option.some macro_body =>
+                            match surface_map_terms_opt (surface_resolve_quote_go lookup (I64.add depth 1))
+                                (surface_spine_args s List.empty) {
+                                Option.some args =>
+                                    surface_apply_macro_expansion_go lookup (I64.add depth 1) macro_body args,
+                                Option.none => Option.none,
+                            },
+                        Option.none => surface_map_children_opt (surface_resolve_quote_go lookup depth) s,
+                    },
+            Option.none => surface_map_children_opt (surface_resolve_quote_go lookup depth) s,
+        }
+
+/// Apply a term macro and hand back the EXPANSION, stripping the quote the
+/// body is normally wrapped in (`apply_macro_expansion_go`'s twin). The
+/// `#[partial]` is load-bearing: this sits on the expansion cycle
+/// (`apply -> resolve_quote_go / expand_term_go -> apply`), and the
+/// termination checker rejects an unannotated member of it.
+#[partial]
+def surface_apply_macro_expansion_go
+    (lookup : Identifier -> Option Surface) (depth : I64)
+    (macro_body : Surface) (args : List Surface) : Option Surface :=
+    let applied : Surface := apply_term_macro_s macro_body args in
+    match surface_strip_ctx applied {
+        Surface.quote_ inner =>
+            match surface_resolve_quote_go lookup depth inner {
+                Option.some resolved => surface_expand_term_go lookup depth resolved,
+                Option.none => Option.none,
+            },
+        _ => surface_expand_term_go lookup depth applied,
+    }
+
+/// The pure per-file entry point: an unresolvable or limited expansion
+/// leaves the term exactly as it came in, matching `expand_term`.
+def surface_expand_term (lookup : Identifier -> Option Surface) (s : Surface) : Surface :=
+    match surface_expand_term_go lookup 0 s {
+        Option.some expanded => expanded,
+        Option.none => s,
+    }
+
+def surface_resolve_quote (lookup : Identifier -> Option Surface) (s : Surface) : Surface :=
+    match surface_resolve_quote_go lookup 0 s {
+        Option.some expanded => expanded,
+        Option.none => s,
+    }
+
 // ─── Tests ───────────────────────────────────────────────────────────
 //
 // Hand-built lookup functions + `Term` fixtures, no pipeline wiring.
@@ -612,3 +924,83 @@ def test_expand_term_dispatches_quote_to_resolve_quote : Bool :=
         Term.quote_ inner => I64.beq (term_type_level inner) 17,
         _ => false,
     }
+
+// ── The `Surface` walk ──
+
+def surface_double_ident_s : Identifier := Identifier.id "double"
+
+def surface_double_body_s : Surface := Surface.lam binder_anon Surface.hole (Surface.var 0 DebugName.unnamed)
+
+def surface_double_lookup_s (id : Identifier) : Option Surface :=
+    if id_eq id surface_double_ident_s then Option.some surface_double_body_s else Option.none
+
+def surface_quoted_ident_s : Identifier := Identifier.id "quoted_double"
+
+def surface_quoted_body_s : Surface :=
+    Surface.lam binder_anon Surface.hole (Surface.quote_ (Surface.var 0 DebugName.unnamed))
+
+def surface_quoted_lookup_s (id : Identifier) : Option Surface :=
+    if id_eq id surface_quoted_ident_s then Option.some surface_quoted_body_s else Option.none
+
+#[partial]
+def surface_level_of_me (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+#[test]
+def test_surface_expand_term_expands_a_registered_macro_call : Bool :=
+    let call : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named surface_double_ident_s))
+            (Surface.sort (SortLevel.concrete 9)) in
+    I64.beq (surface_level_of_me (surface_expand_term surface_double_lookup_s call)) 9
+
+#[test]
+def test_surface_expand_term_unwraps_a_quote_bodied_macro : Bool :=
+    let call : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named surface_quoted_ident_s))
+            (Surface.sort (SortLevel.concrete 7)) in
+    I64.beq (surface_level_of_me (surface_expand_term surface_quoted_lookup_s call)) 7
+
+#[test]
+def test_surface_expand_term_leaves_an_unknown_macro_call_alone : Bool :=
+    let unknown : Identifier := Identifier.id "unknown_macro" in
+    let inner : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named surface_double_ident_s))
+            (Surface.sort (SortLevel.concrete 4)) in
+    let call : Surface := Surface.app (Surface.var_macro 0 (DebugName.named unknown)) inner in
+    match (surface_expand_term surface_double_lookup_s call) {
+        Surface.app callee arg =>
+            (match callee {
+                Surface.var_macro _ dbg =>
+                    match dbg { DebugName.named id => id_eq id unknown, DebugName.unnamed => false },
+                _ => false,
+            }) && I64.beq (surface_level_of_me arg) 4,
+        _ => false,
+    }
+
+/// The whole-term abort: a term-position intrinsic is the graph pass's, so
+/// the per-file walk must hand the ENTIRE term back unchanged -- matching
+/// `expand_term`, which swallows exactly this failure.
+#[test]
+def test_surface_expand_term_aborts_the_whole_term_on_an_intrinsic : Bool :=
+    let meta_name : Identifier := Identifier.id "meta" in
+    let call : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named meta_name))
+            (Surface.sort (SortLevel.concrete 1)) in
+    match (surface_expand_term (fn (id : Identifier) => Option.none) call) {
+        Surface.app callee arg =>
+            (match callee {
+                Surface.var_macro _ dbg =>
+                    match dbg { DebugName.named id => id_eq id meta_name, DebugName.unnamed => false },
+                _ => false,
+            }) && I64.beq (surface_level_of_me arg) 1,
+        _ => false,
+    }
+
+#[test]
+def test_surface_resolve_quote_unwraps_unquote : Bool :=
+    let unquote_ref : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "unquote")) in
+    let inner : Surface := Surface.app unquote_ref (Surface.sort (SortLevel.concrete 13)) in
+    I64.beq (surface_level_of_me (surface_resolve_quote surface_double_lookup_s inner)) 13

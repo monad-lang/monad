@@ -25,11 +25,13 @@
 /// (mirroring the reference's own `subst_macro`/`subst_decl_var` much
 /// more directly) — a different module, not this one.
 use lang::types {
-    Con, Cubical, FieldPattern, Literal, MatchCase, Native, StructLitField, Term,
+    Con, Cubical, DebugName, FieldPattern, Identifier, Literal, MatchCase, Native,
+    SortLevel, StructLitField, Term,
     binder_anon, concrete, cub_ineg, id, level_const, sentinel, unnamed,
 }
 
-use lib::typecheck::traverse {term_map_children_at_depth}
+use lib::typecheck::traverse {surface_map_children_at_depth, term_map_children_at_depth}
+use lib::surface {SMatchCase, Surface}
 
 // ─── Shift ───────────────────────────────────────────────────────────
 //
@@ -228,6 +230,49 @@ def term_abstract_var_go (j : I64) (depth : I64) (t : Term) : Term :=
 /// separate outer shift needed, `term_subst`'s own fused formula
 /// already closes the gap left by the consumed binder.
 pub def beta_reduce (body : Term) (arg : Term) : Term := term_subst 0 arg body
+
+// ─── The `Surface` twins (S4) ────────────────────────────────────────
+//
+// S4's per-file macro-expansion pass runs BEFORE the embed, so applying a
+// term macro beta-reduces `Surface` bodies. Same fused formula, same cutoff
+// arithmetic, and the same depth rule -- `surface_map_children_at_depth`
+// (traverse.mo) is the twin that carries the binder bookkeeping, so these
+// stay as short as the `Term` versions.
+
+pub def surface_shift (d : I64) (s : Surface) : Surface := surface_shift_go d 0 s
+
+#[partial]
+def surface_shift_go (d : I64) (cutoff : I64) (s : Surface) : Surface :=
+    match s {
+        Surface.var idx dbg =>
+            if Bool.not (I64.lt idx cutoff) then Surface.var (idx + d) dbg else Surface.var idx dbg,
+        Surface.var_macro idx dbg =>
+            if Bool.not (I64.lt idx cutoff) then Surface.var_macro (idx + d) dbg else Surface.var_macro idx dbg,
+        _ => surface_map_children_at_depth
+            (fn (under : I64) => fn (child : Surface) => surface_shift_go d (cutoff + under) child) s,
+    }
+
+pub def surface_subst (j : I64) (replacement : Surface) (s : Surface) : Surface := surface_subst_go j replacement 0 s
+
+#[partial]
+def surface_subst_go (j : I64) (replacement : Surface) (depth : I64) (s : Surface) : Surface :=
+    let target : I64 := j + depth in
+    match s {
+        Surface.var idx dbg =>
+            if I64.beq idx target then surface_shift depth replacement
+            else if I64.gt idx target then Surface.var (idx - 1) dbg
+            else Surface.var idx dbg,
+        Surface.var_macro idx dbg =>
+            if I64.beq idx target then surface_shift depth replacement
+            else if I64.gt idx target then Surface.var_macro (idx - 1) dbg
+            else Surface.var_macro idx dbg,
+        _ => surface_map_children_at_depth
+            (fn (under : I64) => fn (child : Surface) => surface_subst_go j replacement (depth + under) child) s,
+    }
+
+/// Beta-reduce one peeled `Surface.lam` body against an argument -- the
+/// twin of `beta_reduce`, and what `apply_term_macro_s` calls per arg.
+pub def beta_reduce_s (body : Surface) (arg : Surface) : Surface := surface_subst 0 arg body
 
 // ─── Tests ───────────────────────────────────────────────────────────
 //
@@ -565,3 +610,37 @@ def test_term_abstract_var_then_subst_back_recovers_the_original : Bool :=
     let outer_ref : Term := Term.var 1 DebugName.unnamed in
     let abstracted : Term := term_abstract_var 0 outer_ref in
     I64.beq (term_var_idx (term_subst 0 (Term.var 0 DebugName.unnamed) abstracted)) 1
+
+// ─── Tests: the `Surface` twins ──────────────────────────────────────
+
+#[partial]
+def surface_var_idx_s (s : Surface) : I64 :=
+    match s { Surface.var idx _ => idx, _ => sentinel }
+
+#[partial]
+def surface_level_of_s (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+/// `beta_reduce_s` takes the body of an already-peeled `Surface.lam`
+/// (exactly as `beta_reduce` does), so index 0 is the binder it retires.
+#[test]
+def test_beta_reduce_s_substitutes_the_peeled_binder : Bool :=
+    let body : Surface := Surface.var 0 DebugName.unnamed in
+    I64.beq (surface_level_of_s (beta_reduce_s body (Surface.sort (SortLevel.concrete 9)))) 9
+
+#[test]
+def test_surface_shift_skips_a_match_arms_own_binders : Bool :=
+    let arm : SMatchCase :=
+        SMatchCase.mk (Identifier.id "some") [Identifier.id "a", Identifier.id "b"]
+            (Surface.var 2 DebugName.unnamed) Option.none Option.none in
+    match surface_shift 3 (Surface.match_ Surface.hole [arm]) {
+        Surface.match_ scrut cases =>
+            match cases {
+                List.cons first _ => I64.beq (surface_var_idx_s first.body) 5,
+                List.empty => false,
+            },
+        _ => false,
+    }

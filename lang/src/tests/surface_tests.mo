@@ -3,8 +3,9 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    DebugName, Def, Decl, FieldPattern, Identifier, Literal, Location,
-    MatchCase, NamePath, NumSuffix, Similar, StructLitField, Term,
+    Attribute, DebugName, Def, Decl, FieldPattern, Identifier, Literal, Location,
+    MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
+    StructLitField, Term, UseFilter,
     Visibility, field_access_chain, term_loc,
 }
 use lib::surface {
@@ -20,6 +21,7 @@ use lang::parser {
     decls_parser, decls_parser_located_cfg, decls_parser_located_cfg_s,
     decls_parser_s, decls_parser_strict, decls_parser_strict_s,
 }
+use lib::typecheck::macro_queue {expand_decls, expand_decls_s}
 
 def named_var (idx : I64) (name : String) : Term :=
     Term.var idx (DebugName.named (Identifier.id name))
@@ -206,3 +208,35 @@ def test_decls_parser_s_keeps_surface_forms_out_of_literals : Bool :=
             },
         ParseResult.fail _ => false,
     }
+
+// ─── S4 C2: the expansion pass, hand built ───────────────────────────
+//
+// The corpus differential (`lang/src/surface_expand_tests.mo`) runs real
+// macro-heavy sources; this covers the declaration kinds a source can
+// spell but that list does not happen to contain (a `with` block, a
+// file-level mote attribute, an `infix`), plus every pass-through arm.
+
+def c2_plain_def (name : String) : DefS :=
+    DefS.mk (NamePath.mk [Identifier.id name]) Surface.hole Surface.hole
+        List.empty List.empty Visibility.package_private List.empty
+
+def c2_forms : List DeclS := [
+    DeclS.def_ds (c2_plain_def "d"),
+    DeclS.scoped_open_ds (NamePath.mk [Identifier.id "Ns"]) OpenFilter.open_all
+        (DeclS.def_ds (c2_plain_def "inner")),
+    DeclS.infix_ds (Operator.mk "+.") (NamePath.mk [Identifier.id "Add", Identifier.id "add"])
+        Visibility.package_private,
+    DeclS.use_ds (ModulePath.mk [Identifier.id "std", Identifier.id "list"]) UseFilter.use_bare false,
+    DeclS.open_ds (NamePath.mk [Identifier.id "IO"]) OpenFilter.open_all,
+    DeclS.mote_ds (Attribute.mk (Identifier.id "mote") List.empty),
+]
+
+#[test]
+def test_expand_decls_s_embeds_like_the_legacy_expansion : Bool :=
+    String.beq
+        (show_decls (surface_decls_to_legacy (expand_decls_s c2_forms)))
+        (show_decls (expand_decls (surface_decls_to_legacy c2_forms)))
+
+#[test]
+def test_expand_decls_s_keeps_the_decl_count : Bool :=
+    I64.beq (List.length (expand_decls_s c2_forms)) (List.length c2_forms)

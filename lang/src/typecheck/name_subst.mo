@@ -39,12 +39,19 @@
 /// binders of the same name) — flagged here rather than silently
 /// assumed correct.
 use lang::types {
-    Attribute, Binder, Class, ClassDef, Con, Decl, Def, Identifier, InductConstructor,
+    Attribute, Binder, Class, ClassDef, Con, Decl, DebugName, Def, Identifier, InductConstructor,
     Inductive, Instance, Literal, MatchCase, ModulePath, Native, Param, Struct,
-    StructField, StructLitField, Term, TypeConstraint, concrete, id_eq, level_const,
+    SortLevel, StructField, StructLitField, Term, TypeConstraint, concrete, id_eq, level_const,
     named, package_private, sentinel, unnamed, use_bare, binder_name, list_reverse, binder_named,
 }
-use lib::typecheck::traverse {con_map_children, native_map_children, opt_term_map_children, opt_terms_map_children, term_map_children}
+use lib::typecheck::traverse {
+    con_map_children, native_map_children, opt_term_map_children, opt_terms_map_children,
+    surface_map_children, surface_opt_map_children, term_map_children,
+}
+use lib::surface {
+    ClassDefS, ClassS, DeclS, DefS, InductConstructorS, InductiveS, InstanceS, ParamS,
+    StructFieldS, StructS, Surface,
+}
 
 // ─── Term-level walk ─────────────────────────────────────────────────
 
@@ -298,6 +305,152 @@ def name_subst_decls (target : Identifier) (replacement : Term) (decl_list : Lis
         List.cons d rest => List.cons (name_subst_decl target replacement d) (name_subst_decls target replacement rest),
     }
 
+// ─── The `Surface` walk (S4) ─────────────────────────────────────────
+//
+// The decl-gen substitution runs BEFORE the embed, so the template and the
+// replacement are `DeclS`/`Surface`. Same rule as the walk above -- a free
+// `Surface.var _ (named X)` matching the target becomes the replacement,
+// bound indices are untouched, and `quote_` IS walked into (a quoted
+// `unquote(param)` must substitute exactly like a bare reference). No de
+// Bruijn bookkeeping belongs here, for the same reason the legacy walk has
+// none.
+//
+// `DefS.params` and `ClassS.sort`/`determined` are passed through
+// unchanged, exactly as `def_name_subst`/`class_name_subst` do.
+
+#[terminating]
+pub def surface_name_subst_term (target : Identifier) (replacement : Surface) (s : Surface) : Surface :=
+    match s {
+        Surface.var idx dbg =>
+            match dbg {
+                DebugName.named id => if id_eq id target then replacement else Surface.var idx dbg,
+                DebugName.unnamed => Surface.var idx dbg,
+            },
+        _ => surface_map_children (surface_name_subst_term target replacement) s,
+    }
+
+def surface_opt_term_name_subst (target : Identifier) (replacement : Surface) (t : Option Surface) : Option Surface :=
+    surface_opt_map_children (surface_name_subst_term target replacement) t
+
+def surface_terms_name_subst (target : Identifier) (replacement : Surface) (ts : List Surface) : List Surface :=
+    List.map (surface_name_subst_term target replacement) ts
+
+def surface_param_name_subst (target : Identifier) (replacement : Surface) (p : ParamS) : ParamS :=
+    ParamS.mk p.name (surface_name_subst_term target replacement p.type_) p.mult
+        (surface_opt_term_name_subst target replacement p.default) p.attrs
+
+#[partial]
+def surface_params_name_subst (target : Identifier) (replacement : Surface) (params : List ParamS) : List ParamS :=
+    match params {
+        List.empty => List.empty,
+        List.cons p rest =>
+            List.cons (surface_param_name_subst target replacement p)
+                (surface_params_name_subst target replacement rest),
+    }
+
+def surface_induct_constructor_name_subst (target : Identifier) (replacement : Surface)
+    (ctor : InductConstructorS) : InductConstructorS :=
+    InductConstructorS.mk ctor.name (surface_params_name_subst target replacement ctor.params)
+        (surface_name_subst_term target replacement ctor.typ)
+
+#[partial]
+def surface_induct_constructors_name_subst (target : Identifier) (replacement : Surface)
+    (ctors : List InductConstructorS) : List InductConstructorS :=
+    match ctors {
+        List.empty => List.empty,
+        List.cons c rest =>
+            List.cons (surface_induct_constructor_name_subst target replacement c)
+                (surface_induct_constructors_name_subst target replacement rest),
+    }
+
+def surface_struct_field_sig_name_subst (target : Identifier) (replacement : Surface)
+    (f : StructFieldS) : StructFieldS :=
+    StructFieldS.mk f.name (surface_name_subst_term target replacement f.typ)
+        (surface_opt_term_name_subst target replacement f.default) f.mult
+
+#[partial]
+def surface_struct_fields_sig_name_subst (target : Identifier) (replacement : Surface)
+    (fields : List StructFieldS) : List StructFieldS :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest =>
+            List.cons (surface_struct_field_sig_name_subst target replacement f)
+                (surface_struct_fields_sig_name_subst target replacement rest),
+    }
+
+def surface_class_def_name_subst (target : Identifier) (replacement : Surface) (cd : ClassDefS) : ClassDefS :=
+    ClassDefS.mk cd.name (surface_name_subst_term target replacement cd.typ)
+        (surface_opt_term_name_subst target replacement cd.default)
+
+#[partial]
+def surface_class_defs_name_subst (target : Identifier) (replacement : Surface)
+    (cds : List ClassDefS) : List ClassDefS :=
+    match cds {
+        List.empty => List.empty,
+        List.cons cd rest =>
+            List.cons (surface_class_def_name_subst target replacement cd)
+                (surface_class_defs_name_subst target replacement rest),
+    }
+
+def surface_def_name_subst (target : Identifier) (replacement : Surface) (d : DefS) : DefS :=
+    DefS.mk d.name (surface_name_subst_term target replacement d.typ)
+        (surface_name_subst_term target replacement d.term) d.constraints d.attrs d.vis d.params
+
+def surface_inductive_name_subst (target : Identifier) (replacement : Surface) (ind : InductiveS) : InductiveS :=
+    InductiveS.mk ind.name (surface_params_name_subst target replacement ind.params)
+        (surface_name_subst_term target replacement ind.typ)
+        (surface_induct_constructors_name_subst target replacement ind.constructors)
+        ind.attrs ind.vis
+
+def surface_struct_name_subst (target : Identifier) (replacement : Surface) (s : StructS) : StructS :=
+    StructS.mk s.name (surface_struct_fields_sig_name_subst target replacement s.fields) s.attrs s.vis
+
+def surface_class_name_subst (target : Identifier) (replacement : Surface) (cls : ClassS) : ClassS :=
+    ClassS.mk cls.name (surface_params_name_subst target replacement cls.params) cls.constraints
+        (surface_class_defs_name_subst target replacement cls.methods) cls.vis cls.sort cls.determined
+
+def surface_instance_name_subst (target : Identifier) (replacement : Surface) (ins : InstanceS) : InstanceS :=
+    InstanceS.mk ins.name ins.cls ins.constraints (surface_terms_name_subst target replacement ins.args) ins.vis
+        (surface_params_name_subst target replacement ins.implicit_params)
+        (surface_defs_name_subst target replacement ins.defs)
+
+#[partial]
+def surface_defs_name_subst (target : Identifier) (replacement : Surface) (defs : List DefS) : List DefS :=
+    match defs {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (surface_def_name_subst target replacement d) (surface_defs_name_subst target replacement rest),
+    }
+
+#[partial]
+pub def surface_name_subst_decl (target : Identifier) (replacement : Surface) (d : DeclS) : DeclS :=
+    match d {
+        DeclS.def_ds d_val => DeclS.def_ds (surface_def_name_subst target replacement d_val),
+        DeclS.inductive_ds ind => DeclS.inductive_ds (surface_inductive_name_subst target replacement ind),
+        DeclS.struct_ds s => DeclS.struct_ds (surface_struct_name_subst target replacement s),
+        DeclS.class_ds cls => DeclS.class_ds (surface_class_name_subst target replacement cls),
+        DeclS.instance_ds ins => DeclS.instance_ds (surface_instance_name_subst target replacement ins),
+        DeclS.scoped_open_ds path filter inner =>
+            DeclS.scoped_open_ds path filter (surface_name_subst_decl target replacement inner),
+        DeclS.infix_ds op path vis => DeclS.infix_ds op path vis,
+        DeclS.use_ds path filter public => DeclS.use_ds path filter public,
+        DeclS.open_ds path filter => DeclS.open_ds path filter,
+        DeclS.def_macro_ds d_val => DeclS.def_macro_ds (surface_def_name_subst target replacement d_val),
+        DeclS.decl_gen_ds name params decl_list attrs =>
+            DeclS.decl_gen_ds name (surface_params_name_subst target replacement params)
+                (surface_name_subst_decls target replacement decl_list) attrs,
+        DeclS.macro_call_ds name args => DeclS.macro_call_ds name (surface_terms_name_subst target replacement args),
+        DeclS.mote_ds attr => DeclS.mote_ds attr,
+    }
+
+#[partial]
+pub def surface_name_subst_decls (target : Identifier) (replacement : Surface) (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (surface_name_subst_decl target replacement d) (surface_name_subst_decls target replacement rest),
+    }
+
 // ─── Tests ───────────────────────────────────────────────────────────
 //
 // Hand-built `Term`/`Decl` fixtures, asserted directly against the
@@ -497,4 +650,35 @@ def test_name_subst_decls_maps_over_list : Bool :=
                 List.empty => false,
             },
         List.empty => false,
+    }
+
+// ─── Tests: the `Surface` walk ───────────────────────────────────────
+
+#[partial]
+def surface_level_of_ns (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+#[test]
+def test_surface_name_subst_replaces_a_named_free_var : Bool :=
+    let t : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "T")) in
+    I64.beq (surface_level_of_ns
+        (surface_name_subst_term (Identifier.id "T") (Surface.sort (SortLevel.concrete 7)) t)) 7
+
+#[test]
+def test_surface_name_subst_leaves_a_bound_index_alone : Bool :=
+    let t : Surface := Surface.var 0 DebugName.unnamed in
+    match (surface_name_subst_term (Identifier.id "T") Surface.hole t) {
+        Surface.var idx _ => I64.beq idx 0,
+        _ => false,
+    }
+
+#[test]
+def test_surface_name_subst_walks_into_a_quote : Bool :=
+    let t : Surface := Surface.quote_ (Surface.var (0 - 1) (DebugName.named (Identifier.id "T"))) in
+    match (surface_name_subst_term (Identifier.id "T") (Surface.sort (SortLevel.concrete 4)) t) {
+        Surface.quote_ inner => I64.beq (surface_level_of_ns inner) 4,
+        _ => false,
     }

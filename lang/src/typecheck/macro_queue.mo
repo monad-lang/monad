@@ -33,15 +33,19 @@
 /// requeuing is a follow-up if a real template ever needs it.
 use std::list {List.any}
 use lang::types {
-    AttrArg, Attribute, Class, ClassDef, Decl, Def, Identifier, InductConstructor,
-    Inductive, Instance, ModulePath, NamePath, Param, Struct, StructField, Term,
+    AttrArg, Attribute, Class, ClassDef, DebugName, Decl, Def, Identifier, InductConstructor,
+    Inductive, Instance, ModulePath, NamePath, Param, SortLevel, Struct, StructField, Term,
     TypeConstraint, binder_anon, concrete, empty_attrs, id_eq, level_const, many,
     named,
     package_private, sentinel, show_identifier, show_module_path, show_name_path, unnamed,
 }
-use lib::typecheck::macro_apply {expand_decl_gen_call}
-use lib::typecheck::macro_expand {expand_term, macro_call_head, scan_live_call}
+use lib::typecheck::macro_apply {expand_decl_gen_call, expand_decl_gen_call_s}
+use lib::typecheck::macro_expand {expand_term, macro_call_head, scan_live_call, surface_expand_term}
 use lib::typecheck::traverse {result_bind, term_map_children_result}
+use lib::surface {
+    ClassDefS, ClassS, DeclS, DefS, InductConstructorS, InductiveS, InstanceS, ParamS,
+    StructFieldS, StructS, Surface,
+}
 
 // ─── Registry ───────────────────────────────────────────────────────
 
@@ -1074,6 +1078,239 @@ pub def derive_bridge_decls (registry : List DeclGenEntry) (d : Decl) : List Dec
         _ => List.empty,
     }
 
+// ─── The `Surface` registry and the per-file pass (S4) ───────────────
+//
+// S4 runs this pass BEFORE the embed, so its registries hold `Surface`
+// bodies and its output is `DeclS`. Every rule is the legacy registry's:
+// the same `#[at]` filter (`macro_permits` is shared -- it reads only
+// attributes), the same `#[derive_handler]` targets (also shared), the same
+// "definitions pass through unchanged" contract that leaves the graph pass
+// its templates, and the same arity-check-then-substitute decl-gen call.
+
+pub type TermMacroEntryS { tm_entry_s (name : Identifier) (body : Surface) }
+pub type DeclGenEntryS {
+    dg_entry_s (name : Identifier) (params : List ParamS) (decl_list : List DeclS) (targets : List Identifier),
+}
+
+#[partial]
+def build_term_macro_registry_s (decl_list : List DeclS) : List TermMacroEntryS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.def_macro_ds d_val =>
+                    match name_path_last d_val.name {
+                        Option.some id =>
+                            if macro_permits d_val.attrs "term" then
+                                List.cons (TermMacroEntryS.tm_entry_s id d_val.term) (build_term_macro_registry_s rest)
+                            else build_term_macro_registry_s rest,
+                        Option.none => build_term_macro_registry_s rest,
+                    },
+                _ => build_term_macro_registry_s rest,
+            },
+    }
+
+#[partial]
+def build_decl_gen_registry_s (decl_list : List DeclS) : List DeclGenEntryS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.decl_gen_ds name params gen_decls attrs =>
+                    match name_path_last name {
+                        Option.some id =>
+                            if macro_permits attrs "decl" then
+                                List.cons (DeclGenEntryS.dg_entry_s id params gen_decls
+                                    (derive_handler_targets_of_attrs attrs)) (build_decl_gen_registry_s rest)
+                            else build_decl_gen_registry_s rest,
+                        Option.none => build_decl_gen_registry_s rest,
+                    },
+                _ => build_decl_gen_registry_s rest,
+            },
+    }
+
+#[partial]
+def lookup_term_macro_s (registry : List TermMacroEntryS) (target : Identifier) : Option Surface :=
+    match registry {
+        List.empty => Option.none,
+        List.cons e rest =>
+            match e {
+                TermMacroEntryS.tm_entry_s name body =>
+                    if id_eq name target then Option.some body else lookup_term_macro_s rest target,
+            },
+    }
+
+#[partial]
+def lookup_decl_gen_s (registry : List DeclGenEntryS) (target : Identifier) : Option DeclGenEntryS :=
+    match registry {
+        List.empty => Option.none,
+        List.cons e rest =>
+            match e {
+                DeclGenEntryS.dg_entry_s name params gen_decls targets =>
+                    if id_eq name target then Option.some e else lookup_decl_gen_s rest target,
+            },
+    }
+
+// ─── Term-position expansion of an ordinary decl's own fields ────────
+//
+// The field coverage mirrors `expand_decl_terms` exactly, including the
+// fields it deliberately leaves alone (`DefS.params` -- already folded into
+// `typ` by `wrap_implicit_params` -- and `ClassS.sort`/`determined`).
+
+def param_terms_expand_s (lookup : Identifier -> Option Surface) (p : ParamS) : ParamS :=
+    ParamS.mk p.name (surface_expand_term lookup p.type_) p.mult (opt_surface_expand_s lookup p.default) p.attrs
+
+#[partial]
+def params_terms_expand_s (lookup : Identifier -> Option Surface) (params : List ParamS) : List ParamS :=
+    match params {
+        List.empty => List.empty,
+        List.cons p rest => List.cons (param_terms_expand_s lookup p) (params_terms_expand_s lookup rest),
+    }
+
+def opt_surface_expand_s (lookup : Identifier -> Option Surface) (t : Option Surface) : Option Surface :=
+    match t {
+        Option.some x => Option.some (surface_expand_term lookup x),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def terms_expand_s (lookup : Identifier -> Option Surface) (ts : List Surface) : List Surface :=
+    match ts {
+        List.empty => List.empty,
+        List.cons x rest => List.cons (surface_expand_term lookup x) (terms_expand_s lookup rest),
+    }
+
+def induct_constructor_terms_expand_s (lookup : Identifier -> Option Surface)
+    (ctor : InductConstructorS) : InductConstructorS :=
+    InductConstructorS.mk ctor.name (params_terms_expand_s lookup ctor.params) (surface_expand_term lookup ctor.typ)
+
+#[partial]
+def induct_constructors_terms_expand_s (lookup : Identifier -> Option Surface)
+    (ctors : List InductConstructorS) : List InductConstructorS :=
+    match ctors {
+        List.empty => List.empty,
+        List.cons c rest =>
+            List.cons (induct_constructor_terms_expand_s lookup c)
+                (induct_constructors_terms_expand_s lookup rest),
+    }
+
+def struct_field_terms_expand_s (lookup : Identifier -> Option Surface) (f : StructFieldS) : StructFieldS :=
+    StructFieldS.mk f.name (surface_expand_term lookup f.typ) (opt_surface_expand_s lookup f.default) f.mult
+
+#[partial]
+def struct_fields_terms_expand_s (lookup : Identifier -> Option Surface)
+    (fields : List StructFieldS) : List StructFieldS :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest => List.cons (struct_field_terms_expand_s lookup f) (struct_fields_terms_expand_s lookup rest),
+    }
+
+def class_def_terms_expand_s (lookup : Identifier -> Option Surface) (cd : ClassDefS) : ClassDefS :=
+    ClassDefS.mk cd.name (surface_expand_term lookup cd.typ) (opt_surface_expand_s lookup cd.default)
+
+#[partial]
+def class_defs_terms_expand_s (lookup : Identifier -> Option Surface) (cds : List ClassDefS) : List ClassDefS :=
+    match cds {
+        List.empty => List.empty,
+        List.cons cd rest => List.cons (class_def_terms_expand_s lookup cd) (class_defs_terms_expand_s lookup rest),
+    }
+
+def def_terms_expand_s (lookup : Identifier -> Option Surface) (d : DefS) : DefS :=
+    DefS.mk d.name (surface_expand_term lookup d.typ) (surface_expand_term lookup d.term)
+        d.constraints d.attrs d.vis d.params
+
+#[partial]
+def defs_terms_expand_s (lookup : Identifier -> Option Surface) (defs : List DefS) : List DefS :=
+    match defs {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (def_terms_expand_s lookup d) (defs_terms_expand_s lookup rest),
+    }
+
+def inductive_terms_expand_s (lookup : Identifier -> Option Surface) (ind : InductiveS) : InductiveS :=
+    InductiveS.mk ind.name (params_terms_expand_s lookup ind.params) (surface_expand_term lookup ind.typ)
+        (induct_constructors_terms_expand_s lookup ind.constructors) ind.attrs ind.vis
+
+def struct_terms_expand_s (lookup : Identifier -> Option Surface) (s : StructS) : StructS :=
+    StructS.mk s.name (struct_fields_terms_expand_s lookup s.fields) s.attrs s.vis
+
+def class_terms_expand_s (lookup : Identifier -> Option Surface) (cls : ClassS) : ClassS :=
+    ClassS.mk cls.name (params_terms_expand_s lookup cls.params) cls.constraints
+        (class_defs_terms_expand_s lookup cls.methods) cls.vis cls.sort cls.determined
+
+def instance_terms_expand_s (lookup : Identifier -> Option Surface) (ins : InstanceS) : InstanceS :=
+    InstanceS.mk ins.name ins.cls ins.constraints (terms_expand_s lookup ins.args) ins.vis
+        (params_terms_expand_s lookup ins.implicit_params) (defs_terms_expand_s lookup ins.defs)
+
+/// Expand every `Surface` field embedded in one ordinary decl. The
+/// template/macro kinds pass through unchanged -- their bodies are
+/// templates, and `expand_decls_go_s` retires a `macro_call_ds` itself.
+#[partial]
+def expand_decl_terms_s (lookup : Identifier -> Option Surface) (d : DeclS) : DeclS :=
+    match d {
+        DeclS.def_ds d_val => DeclS.def_ds (def_terms_expand_s lookup d_val),
+        DeclS.inductive_ds ind => DeclS.inductive_ds (inductive_terms_expand_s lookup ind),
+        DeclS.struct_ds s => DeclS.struct_ds (struct_terms_expand_s lookup s),
+        DeclS.class_ds cls => DeclS.class_ds (class_terms_expand_s lookup cls),
+        DeclS.instance_ds ins => DeclS.instance_ds (instance_terms_expand_s lookup ins),
+        DeclS.scoped_open_ds path filter inner => DeclS.scoped_open_ds path filter (expand_decl_terms_s lookup inner),
+        DeclS.infix_ds op path vis => DeclS.infix_ds op path vis,
+        DeclS.use_ds path filter public => DeclS.use_ds path filter public,
+        DeclS.open_ds path filter => DeclS.open_ds path filter,
+        DeclS.def_macro_ds d_val => DeclS.def_macro_ds d_val,
+        DeclS.decl_gen_ds name params gen_decls attrs => DeclS.decl_gen_ds name params gen_decls attrs,
+        DeclS.macro_call_ds name args => DeclS.macro_call_ds name args,
+        DeclS.mote_ds attr => DeclS.mote_ds attr,
+    }
+
+#[partial]
+def expand_decls_terms_only_s (lookup : Identifier -> Option Surface) (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (expand_decl_terms_s lookup d) (expand_decls_terms_only_s lookup rest),
+    }
+
+/// Entry point: expand every macro call (term- and decl-position) in one
+/// module's own `DeclS` list, registries built from THIS list only --
+/// `expand_decls`'s twin, with the same single-pass scope.
+pub def expand_decls_s (decl_list : List DeclS) : List DeclS :=
+    let term_registry : List TermMacroEntryS := build_term_macro_registry_s decl_list in
+    let decl_gen_registry : List DeclGenEntryS := build_decl_gen_registry_s decl_list in
+    let lookup : Identifier -> Option Surface := fn id => lookup_term_macro_s term_registry id in
+    expand_decls_go_s lookup decl_gen_registry decl_list
+
+#[partial]
+def expand_decls_go_s (lookup : Identifier -> Option Surface) (decl_gen_registry : List DeclGenEntryS)
+    (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                // Definitions are retained in the output for the same reason
+                // `expand_decls_go` retains them: the whole-graph pass needs
+                // a later-loaded module's own templates still in its list.
+                DeclS.def_macro_ds _ => List.cons d (expand_decls_go_s lookup decl_gen_registry rest),
+                DeclS.decl_gen_ds name params gen_decls attrs =>
+                    List.cons d (expand_decls_go_s lookup decl_gen_registry rest),
+                DeclS.macro_call_ds name args =>
+                    match lookup_decl_gen_s decl_gen_registry name {
+                        Option.some entry =>
+                            match entry {
+                                DeclGenEntryS.dg_entry_s entry_name entry_params entry_decls entry_targets =>
+                                    match expand_decl_gen_call_s entry_params entry_decls args {
+                                        Option.some expanded =>
+                                            List.append (expand_decls_terms_only_s lookup expanded)
+                                                (expand_decls_go_s lookup decl_gen_registry rest),
+                                        // An arity mismatch leaves the call
+                                        // unresolved rather than dropping it.
+                                        Option.none => List.cons d (expand_decls_go_s lookup decl_gen_registry rest),
+                                    },
+                            },
+                        Option.none => List.cons d (expand_decls_go_s lookup decl_gen_registry rest),
+                    },
+                _ => List.cons (expand_decl_terms_s lookup d) (expand_decls_go_s lookup decl_gen_registry rest),
+            },
+    }
+
 // ─── Tests ───────────────────────────────────────────────────────────
 //
 // Hand-built `Decl` lists — same convention as the rest of this
@@ -1555,3 +1792,56 @@ def test_decl_type_attrs_reads_struct_and_inductive_only : Bool :=
     (let reg : List DeclGenEntry := build_decl_gen_registry (List.cons (bridge_registered_template "derive_cli" (List.cons (Identifier.id "Cli") List.empty)) List.empty) in
         I64.beq (List.length (decl_derive_macro_names reg (Decl.inductive_d ind))) 1 &&
         I64.beq (List.length (decl_derive_macro_names reg struct_decl)) 1)
+
+// ── The `Surface` pass ──
+
+#[partial]
+def surface_level_of_mq (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+/// A decl-gen template is RETAINED and its call expands in place: one
+/// template + one expanded decl, with the param substituted into the
+/// template's nested call args. The count is the pin -- expansion is the
+/// one count-changing pass.
+#[test]
+def test_expand_decls_s_retains_the_template_and_expands_the_call : Bool :=
+    let t_param : ParamS := ParamS.mk (Identifier.id "T") Surface.hole Multiplicity.many Option.none List.empty in
+    let named_t : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "T")) in
+    let template : List DeclS := [DeclS.macro_call_ds (Identifier.id "combine") [named_t]] in
+    let decls : List DeclS := [
+        DeclS.decl_gen_ds (NamePath.mk [Identifier.id "make"]) [t_param] template List.empty,
+        DeclS.macro_call_ds (Identifier.id "make") [Surface.sort (SortLevel.concrete 7)],
+    ] in
+    // Exactly two decls: the retained template and the expansion. The
+    // shape below enforces the count (one element, then empty).
+    match (expand_decls_s decls) {
+        List.cons first rest =>
+            (match first {
+                DeclS.decl_gen_ds gen_name gen_params gen_decls gen_attrs => true,
+                _ => false,
+            }) &&
+            match rest {
+                List.cons second more =>
+                    match more {
+                        List.empty =>
+                            match second {
+                                DeclS.macro_call_ds call_name args =>
+                                    match args {
+                                        List.cons a rest_args =>
+                                            match rest_args {
+                                                List.empty => I64.beq (surface_level_of_mq a) 7,
+                                                List.cons _ _ => false,
+                                            },
+                                        List.empty => false,
+                                    },
+                                _ => false,
+                            },
+                        List.cons _ _ => false,
+                    },
+                List.empty => false,
+            },
+        List.empty => false,
+    }

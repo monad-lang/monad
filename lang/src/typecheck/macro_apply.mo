@@ -12,12 +12,13 @@
 /// work-queue) is responsible for finding which macro a given call
 /// site's name actually refers to.
 use lang::types {
-    Decl, Identifier, Param, Term, binder_anon, concrete, level_const, many, named,
+    DebugName, Decl, Identifier, Param, SortLevel, Term, binder_anon, concrete, level_const, many, named,
     sentinel,
     unnamed,
 }
-use lib::typecheck::subst {beta_reduce}
-use lib::typecheck::name_subst {name_subst_decls}
+use lib::typecheck::subst {beta_reduce, beta_reduce_s}
+use lib::typecheck::name_subst {name_subst_decls, surface_name_subst_decls}
+use lib::surface {DeclS, ParamS, Surface}
 use std::list {}
 
 // ─── Term-macro application (`defmacro name params := <term>`) ───────
@@ -95,6 +96,47 @@ def fold_decl_gen_subst (params : List Param) (args : List Term) (decl_list : Li
 def expand_decl_gen_call (params : List Param) (decl_list : List Decl) (args : List Term) : Option (List Decl) :=
     if I64.beq (List.length params) (List.length args)
     then Option.some (fold_decl_gen_subst params args decl_list)
+    else Option.none
+
+// ─── `Surface` application (S4) ─────────────────────────────────────
+//
+// The pre-check expansion applies macros before the embed, so the body, the
+// args and the result are `Surface`. Same contract as the pair above: peel
+// one `Surface.lam` per arg and beta-reduce, fall back to ordinary
+// application on over-application, and check arity before folding the
+// decl-gen substitution.
+
+#[partial]
+def apply_term_macro_s (body : Surface) (args : List Surface) : Surface :=
+    match args {
+        List.empty => body,
+        List.cons arg rest =>
+            match body {
+                Surface.lam _ _ inner => apply_term_macro_s (beta_reduce_s inner arg) rest,
+                _ => apply_term_macro_s (Surface.app body arg) rest,
+            },
+    }
+
+def param_name_s (p : ParamS) : Identifier := p.name
+
+#[partial]
+def fold_decl_gen_subst_s (params : List ParamS) (args : List Surface) (decl_list : List DeclS) : List DeclS :=
+    match params {
+        List.empty => decl_list,
+        List.cons p prest =>
+            match args {
+                List.cons a arest =>
+                    fold_decl_gen_subst_s prest arest (surface_name_subst_decls (param_name_s p) a decl_list),
+                List.empty => decl_list,
+            },
+    }
+
+/// `expand_decl_gen_call`'s twin: arity check, then the fold. `Option.none`
+/// on an arity mismatch, exactly as the legacy pair reports it.
+def expand_decl_gen_call_s (params : List ParamS) (decl_list : List DeclS)
+    (args : List Surface) : Option (List DeclS) :=
+    if I64.beq (List.length params) (List.length args)
+    then Option.some (fold_decl_gen_subst_s params args decl_list)
     else Option.none
 
 // ─── Tests ───────────────────────────────────────────────────────────
@@ -225,4 +267,35 @@ def test_expand_decl_gen_call_two_params_both_substituted : Bool :=
                 List.empty => false,
             },
         Option.none => false,
+    }
+
+// ─── Tests: `Surface` application ────────────────────────────────────
+
+#[partial]
+def surface_level_of_ma (s : Surface) : I64 :=
+    match s {
+        Surface.sort l => match level_const l { Option.some n => n, Option.none => sentinel },
+        _ => sentinel,
+    }
+
+#[test]
+def test_apply_term_macro_s_single_param_substitutes : Bool :=
+    let body : Surface := Surface.lam binder_anon Surface.hole (Surface.var 0 DebugName.unnamed) in
+    I64.beq (surface_level_of_ma (apply_term_macro_s body [Surface.sort (SortLevel.concrete 5)])) 5
+
+#[test]
+def test_apply_term_macro_s_over_application_falls_back_to_app : Bool :=
+    let body : Surface := Surface.lam binder_anon Surface.hole (Surface.var 0 DebugName.unnamed) in
+    match apply_term_macro_s body [Surface.sort (SortLevel.concrete 3), Surface.sort (SortLevel.concrete 4)] {
+        Surface.app callee extra =>
+            I64.beq (surface_level_of_ma callee) 3 && I64.beq (surface_level_of_ma extra) 4,
+        _ => false,
+    }
+
+#[test]
+def test_expand_decl_gen_call_s_arity_mismatch_is_none : Bool :=
+    let t_param : ParamS := ParamS.mk (Identifier.id "T") Surface.hole Multiplicity.many Option.none List.empty in
+    match expand_decl_gen_call_s [t_param] List.empty List.empty {
+        Option.some _ => false,
+        Option.none => true,
     }
