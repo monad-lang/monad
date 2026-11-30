@@ -3786,7 +3786,7 @@ def Command.dispatch (cmd : Command) : IO I64 :=
                 (Option.get_or_default "" target_dir) list workspace watch
                 (Option.get_or_default "" mote) args
         },
-        Command.asset name list dry_run force verify target_dir mote => do {
+        Command.asset { name, list, dry_run, force, verify, target_dir, mote } => do {
             run_asset (Option.get_or_default "" name) list dry_run force verify
                 (Option.get_or_default "" target_dir) (Option.get_or_default "" mote)
         },

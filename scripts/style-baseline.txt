@@ -1,26 +1,24 @@
-# style baseline @ c39f86de -- regenerate with scripts/style-metrics.sh --write-baseline
+# style baseline @ 271571de -- regenerate with scripts/style-metrics.sh --write-baseline
 #
-# partial_attr_no_self_call is 12304 against main's 12300. The four are
-# `Mote.assets_at_dir`, `Mote.assets_above` and `Build.asset_seen`, and all
-# three are MUTUAL recursion (`assets_at_dir` <-> `assets_above`,
-# `asset_seen` -> `asset_views`), which the counter only detects as a direct
-# self-call. The `scripts_at_dir`/`scripts_above` pair directly beside them
-# carries the same `#[partial]` for the same reason, and removing any of the
-# three fails the termination checker. Every other ratcheted counter is flat
-# or lower than main: wide positional patterns -13, lines_over_120 -2,
-# path_ctor_outside_std -1.
-mo_files	1291
-total_lines	413865
-production_lines	209307
-comment_lines	91869
-doc_comment_lines	67231
-blank_lines	41102
-test_body_lines	71587
-total_defs	46147
-single_ctor_type	156
+# partial_attr_no_self_call is 12304 against main's 12300. The new ones are the
+# mutually recursive pairs `Mote.assets_at_dir` <-> `Mote.assets_above`,
+# `Build.asset_seen` -> `Build.asset_views` and `Build.kernel_seen` ->
+# `Build.kernel_views`, which the counter only detects as a DIRECT self-call.
+# The pre-existing `scripts_at_dir`/`scripts_above` pair beside them carries the
+# same `#[partial]` for the same reason, and removing any of them fails the
+# termination checker.
+mo_files	1292
+total_lines	414648
+production_lines	209625
+comment_lines	92144
+doc_comment_lines	67441
+blank_lines	41155
+test_body_lines	71724
+total_defs	46195
+single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
-single_ctor_type_unnamed_fields	14
+single_ctor_type_unnamed_fields	15
 single_ctor_type_no_fields	21
 multi_ctor_type	337
 struct_decls	796
@@ -33,14 +31,14 @@ tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13667
-lines_over_120	3946
+lines_over_100	13665
+lines_over_120	3935
 raw_string_lines	9573
 std_duplicate_defs	11
-partial_attrs	14405
+partial_attrs	14409
 partial_attr_no_self_call	12304
-list_cons_sites	7723
-list_cons_terminated_lines	1610
+list_cons_sites	7736
+list_cons_terminated_lines	1611
 list_cons_chain_depth2plus	331
 list_cons_chain_depth3plus	43
 scope_hashmap_string_fields	0
