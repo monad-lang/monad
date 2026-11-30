@@ -38,6 +38,8 @@ use build::store {
 }
 use build::manage {
     Build.artifact_keys, Build.artifact_name_key, Build.artifact_state,
+    Build.kernel_keys_of, Build.kernel_name_key, Build.kernel_suffixes,
+    Build.view_is_kernel,
     Build.check_state, Build.clean_run, Build.droppable_name, Build.entry_views,
     Build.gc_run, Build.is_key, Build.is_output_dir, Build.profile_names,
     Build.strip_ir_suffix, Build.unreachable, Build.view_detail,
@@ -172,7 +174,78 @@ def test_artifact_name_key_strips_the_ir_companion : Bool :=
         Option.some k => String.beq k Build.manage_key_a
     }
 
+/// One kernel compile leaves FOUR files under one key
+/// (`<key>.mlir`, `<key>.llvm.mlir`, `<key>.ll`, `<key>.o`), and every one of
+/// them must report the same key -- otherwise `store ls` prints four rows for
+/// one kernel and `gc` counts four orphans instead of one.
 #[test]
+def test_kernel_name_key_is_one_key_per_family : Bool :=
+    let stem := Build.manage_key_a in
+    match Build.kernel_suffixes {
+        List.empty => false,
+        _ =>
+            Build.kernel_names_all_agree stem Build.kernel_suffixes
+    }
+
+def Build.kernel_names_all_agree (stem : String) (suffixes : List String) : Bool :=
+    match suffixes {
+        List.empty => true,
+        List.cons suffix rest =>
+            match Build.kernel_name_key (String.concat stem suffix) {
+                Option.none => false,
+                Option.some k =>
+                    String.beq k stem
+                    && Build.kernel_names_all_agree stem rest
+            }
+    }
+
+/// The ORDER of `kernel_suffixes` is load-bearing: `.llvm.mlir` must be tried
+/// before `.mlir`, or `<key>.llvm.mlir` strips to `<key>.llvm`, which is not a
+/// key. This pins the ordering rather than trusting a comment.
+#[test]
+def test_kernel_suffixes_are_longest_first : Bool :=
+    match Build.kernel_suffixes {
+        List.cons first rest =>
+            String.beq first ".llvm.mlir"
+            && match rest {
+                List.cons second _ => String.beq second ".mlir",
+                List.empty => false,
+            },
+        List.empty => false,
+    }
+
+/// A name that is not a kernel artifact at all has no key -- a stray file in
+/// `kernel/` must not be counted as an entry by `store ls` or `gc`.
+#[test]
+def test_kernel_name_key_refuses_a_non_artifact : Bool :=
+    match Build.kernel_name_key "notes.txt" {
+        Option.none => true,
+        Option.some _ => false,
+    }
+
+/// `kernel_keys_of` de-duplicates the family: four files, one key.
+#[test]
+def test_kernel_keys_of_dedupes_a_family : Bool :=
+    match Build.kernel_keys_of
+        [String.concat Build.manage_key_a ".mlir",
+            String.concat Build.manage_key_a ".llvm.mlir",
+            String.concat Build.manage_key_a ".ll",
+            String.concat Build.manage_key_a ".o"] List.empty {
+        List.cons only rest => String.beq only Build.manage_key_a
+            && match rest {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+        List.empty => false,
+    }
+
+/// A kernel view is counted in the tally, so `store ls`'s summary names it.
+#[test]
+def test_kernel_view_kind_is_counted : Bool :=
+    Build.view_is_kernel (EntryView.entry_view "kernel" Build.manage_key_a 1 true "kernel object")
+    && Bool.not (Build.view_is_kernel
+        (EntryView.entry_view "artifact" Build.manage_key_a 1 true "bin+ir"))
+
 def test_artifact_name_key_reads_a_bare_key : Bool :=
     match Build.artifact_name_key Build.manage_key_a {
         Option.none => false,

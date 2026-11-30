@@ -45,7 +45,7 @@ use build::check {
 }
 use build::store {
     Build.artifact_ir_path, Build.entry_root_dir, Build.entry_root_named,
-    Build.read_leaf, Build.store_path, Entry,
+    Build.read_leaf, Build.store_kernel_dir, Build.store_path, Entry,
 }
 use build::test_cache {
     Build.test_entry_bin, Build.test_entry_ir, Build.test_plan_all,
@@ -55,10 +55,17 @@ open Entry {artifact, check}
 
 // --- what an entry is called ---
 
-/// The four kinds `<target-dir>` owns. Spelled out because `clean` needs
-/// the complement of this set, and a set defined by what the store IS is
-/// one a future kind cannot fall out of.
-pub def Build.kind_dir_names : List String := ["store", "check", "test", "db", "asset"]
+/// The kinds `<target-dir>` owns. Spelled out because `clean` needs the
+/// complement of this set, and a set defined by what the store IS is one a
+/// future kind cannot fall out of.
+///
+/// `kernel` is here for the reason the list exists: the objects a `#[kernel]`
+/// compiles to are content-addressed (`codegen/src/kernel/cache.mo`), so they
+/// are entries, not output products -- and an unlisted kind is one `clean`
+/// deletes wholesale while `gc` never sees it. That is exactly the shape of
+/// the bug `asset` had before it was listed.
+pub def Build.kind_dir_names : List String :=
+    ["store", "check", "test", "db", "asset", "kernel"]
 
 pub def Build.is_kind_dir (name : String) : Bool :=
     List.contains_by String.beq name Build.kind_dir_names
@@ -136,6 +143,56 @@ pub def Build.strip_ir_suffix (name : String) : String :=
 /// yields one key per artifact rather than two.
 pub def Build.artifact_name_key (name : String) : Option String :=
     Build.key_of (Build.strip_ir_suffix name)
+
+/// The suffixes a kernel compile leaves under `kernel/`, longest first so a
+/// strip cannot leave a partial marker behind (`<key>.llvm.mlir` must be
+/// tried before `<key>.mlir`, or the first strips to `<key>.llvm`).
+///
+/// One entry per subprocess the compile runs plus the text it started from,
+/// which is why they are all spelled here rather than derived: a new stage is
+/// supposed to be a visible addition to this list.
+pub def Build.kernel_suffixes : List String :=
+    [".llvm.mlir", ".mlir", ".ll", ".o"]
+
+/// The key a NAME in `kernel/` carries, or `none` when the name is not a
+/// kernel artifact at all.
+///
+/// The same rule `artifact_name_key` applies, for the same reason: one
+/// compile leaves four files under one key, so the suffix is stripped before
+/// the shape test and a listing of `kernel/` yields one key per kernel
+/// rather than four.
+pub def Build.kernel_name_key (name : String) : Option String :=
+    Build.kernel_strip_suffix name Build.kernel_suffixes
+
+/// The distinct keys a `kernel/` listing carries, in listing order.
+///
+/// One compile leaves four files under one key, so this de-duplicates the same
+/// way `kernel_views` does -- the difference is that this one is pure, because
+/// `gc` only needs the COUNT to report.
+#[terminating]
+pub def Build.kernel_keys_of (names : List String) (acc : List String) : List String :=
+    match names {
+        List.empty => List.reverse acc,
+        List.cons name rest =>
+            match Build.kernel_name_key name {
+                Option.none => Build.kernel_keys_of rest acc,
+                Option.some key =>
+                    if List.contains_by String.beq key acc
+                    then Build.kernel_keys_of rest acc
+                    else Build.kernel_keys_of rest (List.cons key acc)
+            }
+    }
+
+/// Try each suffix in turn; `kernel_suffixes` is ordered so the longest
+/// prefix-matching marker wins.
+pub def Build.kernel_strip_suffix (name : String) (suffixes : List String) : Option String :=
+    match suffixes {
+        List.empty => Option.none,
+        List.cons suffix rest =>
+            if String.ends_with name suffix
+            then Build.key_of (String.slice name 0 (String.length name - String.length suffix))
+            else Build.kernel_strip_suffix name rest
+    }
 
 // --- what the current tree can reach ---
 
@@ -530,7 +587,8 @@ pub def Build.clean_run (target_dir : Path) (all : Bool) : IO I64 := do {
         else do {
             IO.println ("clean: removed " ++ I64.to_string gone ++ " output director(ies): "
                 ++ List.intercalate " " outputs);
-            IO.println ("clean: the store is untouched (" ++ Path.to_string target_dir ++ "/{store,check,test})");
+            IO.println ("clean: the store is untouched ("
+                ++ Path.to_string target_dir ++ "/{store,check,test,asset,kernel})");
             return 0
         }
     }
@@ -606,12 +664,103 @@ pub def Build.entry_views (target_dir : Path) : IO (List EntryView) := do {
     let names_c <- Build.dir_names (Build.entry_root_named target_dir "check");
     let names_t <- Build.dir_names (Build.entry_root_named target_dir "test");
     let names_x <- Build.dir_names (Build.entry_root_named target_dir "asset");
+    let names_k <- Build.dir_names (Build.store_kernel_dir target_dir);
     let arts <- Build.artifact_views target_dir names_a List.empty List.empty;
     let chks <- Build.check_views (Build.entry_root_named target_dir "check") names_c List.empty;
     let tsts <- Build.driver_views (Build.entry_root_named target_dir "test") names_t List.empty;
     let sets <- Build.asset_views (Build.entry_root_named target_dir "asset") names_x List.empty;
-    return (List.append arts (List.append chks (List.append tsts sets)))
+    let ks <- Build.kernel_views (Build.store_kernel_dir target_dir) names_k List.empty;
+    return (List.append arts (List.append chks (List.append tsts (List.append sets ks))))
 }
+
+/// One entry per KERNEL key under `kernel/`.
+///
+/// A kernel compile leaves four files under one key (`<key>.mlir`,
+/// `<key>.llvm.mlir`, `<key>.ll`, `<key>.o`), so the walk takes the key out
+/// of each name and de-duplicates -- without that, `store ls` would print
+/// four rows for one kernel and `gc` would count four orphans instead of one.
+///
+/// "Complete" is the OBJECT's presence, which is exactly the hit test
+/// `kernel/build.mo` makes: the intermediates are debugging aids, and a key
+/// with an object and no `.mlir` is a perfectly serveable entry.
+#[partial]
+def Build.kernel_views (root : Path) (names : List String) (seen : List String)
+    : IO (List EntryView) :=
+    match names {
+        List.empty => return List.empty,
+        List.cons name rest => do {
+            let k := Build.kernel_name_key name;
+            match k {
+                Option.none => Build.kernel_views root rest seen,
+                Option.some key => Build.kernel_seen root rest seen key
+            }
+        }
+    }
+
+/// `#[partial]` because the recursion is MUTUAL: this calls `kernel_views`,
+/// which calls this. The termination checker only sees the direct case, so it
+/// refuses without the attribute -- verified, not assumed.
+#[partial]
+def Build.kernel_seen (root : Path) (names : List String) (seen : List String)
+    (key : String) : IO (List EntryView) := do {
+    if List.contains_by String.beq key seen
+    then Build.kernel_views root names seen
+    else do {
+        let v <- Build.kernel_view root key;
+        let rest <- Build.kernel_views root names (List.append seen [key]);
+        return (List.append [v] rest)
+    }
+}
+
+def Build.kernel_view (root : Path) (key : String) : IO EntryView := do {
+    let members := Build.dir_entries_named root Build.kernel_suffixes key;
+    let present <- Build.any_exists members;
+    let size <- Build.files_size members 0;
+    let detail := if present then "kernel object" else "missing the object";
+    return (EntryView.entry_view "kernel" key size present detail)
+}
+
+#[terminating]
+def Build.dir_entries_named (root : Path) (suffixes : List String) (key : String)
+    : List Path :=
+    match suffixes {
+        List.empty => List.empty,
+        List.cons s rest =>
+            List.cons (Path.child_under root (String.concat key s))
+                (Build.dir_entries_named root rest key)
+    }
+
+/// Whether any of these files exists. Short-circuits, so the common case (the
+/// object, first in the list) is one `stat`.
+#[terminating]
+def Build.any_exists (ps : List Path) : IO Bool :=
+    match ps {
+        List.empty => IO.pure false,
+        List.cons p rest => do {
+            let there <- IO.file_exists p;
+            if there then IO.pure true else Build.any_exists rest
+        }
+    }
+
+/// Total bytes of the files that exist.
+#[terminating]
+def Build.files_size (ps : List Path) (acc : I64) : IO I64 :=
+    match ps {
+        List.empty => IO.pure acc,
+        List.cons p rest => do {
+            let there <- IO.file_exists p;
+            if there
+            then do {
+                let maybe <- IO.file_size p;
+                let sz : I64 := match maybe {
+                    Option.none => 0,
+                    Option.some n => n,
+                };
+                Build.files_size rest (acc + sz)
+            }
+            else Build.files_size rest acc
+        }
+    }
 
 /// A `test` entry is complete when its driver AND the IR it was linked
 /// from are both there -- the same structural rule `artifact_state`
@@ -903,10 +1052,12 @@ def Build.print_tally (verb : String) (views : List EntryView) : IO I64 := do {
     let chks : I64 := List.length (List.filter Build.view_is_check views);
     let tsts : I64 := List.length (List.filter Build.view_is_test views);
     let sets : I64 := List.length (List.filter Build.view_is_asset views);
+    let ks : I64 := List.length (List.filter Build.view_is_kernel views);
     let bad : I64 := List.length (List.filter Build.view_not_ok views);
     IO.println (verb ++ ": " ++ I64.to_string arts ++ " artifact(s), " ++ I64.to_string chks
         ++ " check entry(ies), " ++ I64.to_string tsts ++ " test entry(ies), "
-        ++ I64.to_string sets ++ " asset(s), " ++ I64.to_string bad ++ " incomplete");
+        ++ I64.to_string sets ++ " asset(s), " ++ I64.to_string ks
+        ++ " kernel(s), " ++ I64.to_string bad ++ " incomplete");
     return bad
 }
 
@@ -917,6 +1068,10 @@ pub def Build.view_is_test (v : EntryView) : Bool :=
 /// Whether one view is an asset entry.
 pub def Build.view_is_asset (v : EntryView) : Bool :=
     String.beq (Build.view_kind v) "asset"
+
+/// Whether one view is a kernel entry.
+pub def Build.view_is_kernel (v : EntryView) : Bool :=
+    String.beq (Build.view_kind v) "kernel"
 
 /// `monad store ls`: one line per entry, then a summary.
 #[partial]
@@ -1066,6 +1221,21 @@ pub def Build.gc_run (files : List String) (target_dir : Path) (triples : List S
                 ++ " check entry(ies) of " ++ I64.to_string (List.length have_c) ++ " present, "
                 ++ I64.to_string (List.length drop_t) ++ " test entry(ies) of "
                 ++ I64.to_string (List.length have_t) ++ " present");
+            // Kernels are the one kind `gc` does not sweep, and it is a
+            // property of the KEY rather than a gap: a kernel object is
+            // addressed by the rendered MLIR text plus both tool versions
+            // (`codegen/src/kernel/cache.mo`), and `gc` cannot derive that
+            // from the file list without running the emitter and probing
+            // mlir-opt/llc. Removing on a set that cannot be derived is how a
+            // gc deletes what the next build needs, so it reports them and
+            // leaves them alone -- `monad clean --all` is the reclaim path.
+            let have_k <- Build.dir_names (Build.store_kernel_dir target_dir);
+            let kernel_keys : List String := Build.kernel_keys_of have_k List.empty;
+            if I64.gt (List.length kernel_keys) 0 then
+                IO.println ("gc: keeping " ++ I64.to_string (List.length kernel_keys)
+                    ++ " kernel(s): their key hashes the emitted MLIR and the tool"
+                    ++ " versions, which a gc cannot derive; `clean --all` removes them")
+            else IO.pure Unit.unit;
             if Bool.not apply then do {
                 IO.println "gc: dry run -- nothing was removed; re-run with --apply to remove them";
                 return 0

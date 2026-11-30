@@ -46,7 +46,7 @@ use lang::mote {
 use build::closure {Build.input_hash}
 use build::store {
     Build.artifact_ir_path, Build.ensure_dir, Build.ensure_entry_dir, Build.monad_home,
-    Build.store_path, Build.target_dir_at, Build.target_dir_for,
+    Build.store_kernel_dir, Build.store_path, Build.target_dir_at, Build.target_dir_for,
     Build.target_dir_of, artifact,
 }
 use build::check {
@@ -381,14 +381,16 @@ def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_
         stage verbose "cache off: MONAD_NO_CACHE (or --no-cache) is set";
         compile_file { file_path := src, output_dir := dest_dir,
             output_name := dest_name, ir := ir, verbose := verbose,
-            debug := debug, no_kernel_cache := no_kernel_cache, target := target }
+            debug := debug, no_kernel_cache := no_kernel_cache, target := target,
+            kernel_store := Option.none }
     }
     else match key {
         Result.err m => do {
             stage verbose ("cache off: " ++ m);
             compile_file { file_path := src, output_dir := dest_dir,
                 output_name := dest_name, ir := ir, verbose := verbose,
-                debug := debug, no_kernel_cache := no_kernel_cache, target := target }
+                debug := debug, no_kernel_cache := no_kernel_cache, target := target,
+                kernel_store := Option.none }
         },
         Result.ok h => build_cached_keyed { src := src, target_dir := target_dir,
             h := h, ir := ir, dest_name := dest_name, verbose := verbose,
@@ -509,9 +511,12 @@ def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Opt
         return rc
     }
     else do {
+        // Reached only when the cache is ON, so there is always a store root
+        // for the kernel kind; `--no-cache` takes the other branch below.
+        let kernel_store : Option Path := Option.some (Build.store_kernel_dir target_dir);
         let rc <- compile_file { file_path := src,
             output_dir := dest_dir, output_name := dest_name,
-            ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target };
+            ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store };
         if rc == 0
         then do {
             let _d <- Build.ensure_entry_dir target_dir Entry.artifact;
@@ -867,7 +872,7 @@ def install_binary (home : String) (src : String) (name : String) : IO I64 := do
 /// purely to improve codegen's own dictionary-dispatch resolution (see its
 /// own doc comment) -- that is NOT a second copy of this gate.
 #[partial]
-def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) : IO I64 {
+def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (kernel_store : Option Path) : IO I64 {
     // Checked HERE, before anything is printed: a missing input is not a
     // load failure to be recovered from, and reporting it as one
     // ("FAILED at stage: load (could not load dependencies: ...)") buries
@@ -914,7 +919,7 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
                     },
                     List.empty => do {
                         stage verbose "codegen + link";
-                        let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, preloaded := Option.some em.loaded };
+                        let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store, preloaded := Option.some em.loaded };
                         if verbose then do {
                             Bench.report_since "compile_file total" total_start;
                             return unit
@@ -925,7 +930,7 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
             },
             Result.err e => do {
                 fail_line ("FAILED at stage: load (could not load dependencies: " ++ e ++ ")");
-                let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, preloaded := Option.none };
+                let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store, preloaded := Option.none };
                 if verbose then do {
                     Bench.report_since "compile_file total" total_start;
                     return unit
@@ -2021,7 +2026,7 @@ def print_warnings (warnings : List String) : IO Unit :=
 /// `source_path`/`debug_files` -- see `parse_all_decls`' own doc comment
 /// for the bug that divergence caused.
 #[partial]
-def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (preloaded : Option LoadedModules) : IO I64 {
+def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (kernel_store : Option Path) (preloaded : Option LoadedModules) : IO I64 {
     // `preloaded` is the module set the typecheck gate already loaded, if
     // it got that far -- reusing it avoids reading and re-parsing the
     // target's ENTIRE transitive closure (prelude and init included) a
@@ -2070,9 +2075,23 @@ def compile_file_codegen (file_path : String) (output_dir : Path) (output_name :
                         // Each ready `#[kernel]` is compiled through MLIR beside the
                         // other artifacts and linked in (`codegen/src/kernel/build.mo`).
                         let kernel_off <- kernel_mode_off;
+                        // A kernel object is content-addressed, so it belongs in
+                        // the store's `kernel/` kind like every other addressed
+                        // artifact -- `gc`, `store ls` and `store verify` can see
+                        // it there, and `clean` leaves it alone. A caller with no
+                        // store root (a `--no-cache` compile) keeps the scratch
+                        // copy beside the output, which is what "not stored"
+                        // means for it.
+                        //
+                        // `MONAD_KERNEL=off` wins over both: it changes the
+                        // emitted IR, so there is no object to place, and the
+                        // store root is dropped to say so.
                         let kernel_dir : Option Path :=
                             if kernel_off then Option.none
-                            else Option.some (Path.join output_dir (Path.path "kernels"));
+                            else match kernel_store {
+                                Option.some kdir => Option.some kdir,
+                                Option.none => Option.some (Path.join output_dir (Path.path "kernels")),
+                            };
                         let mod_result <- compile_loaded_program loaded verbose source_path target.triple kernel_dir no_kernel_cache;
                         // `[link] libs` from every mote in the dependency closure --
                         // a package-level build property, read from the manifests

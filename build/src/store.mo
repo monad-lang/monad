@@ -61,6 +61,25 @@ pub def Build.store_entry_root_named (target_dir : Path) (kind : String) : Path 
 pub def Build.store_asset_dir (target_dir : Path) : Path :=
     Build.entry_root_named target_dir "asset"
 
+/// `<target-dir>/kernel` -- the KERNEL kind's directory.
+///
+/// A `#[kernel]` def compiles through MLIR (`codegen/src/kernel/build.mo`)
+/// into an object the final link takes beside the program's own. That object
+/// is already content-addressed (`kernel/cache.mo` keys it on the rendered
+/// MLIR text, the pass pipeline, the triple and both tool versions), but it
+/// used to be written into the PROFILE directory (`debug/kernels/`), which
+/// made it the one addressed artifact in the tree that `gc`, `store ls` and
+/// `store verify` could not see -- `kind_dir_names` did not list it, so it
+/// accumulated with nothing able to reclaim or explain it.
+///
+/// Kept as a NAME rather than an `Entry` constructor for the reason
+/// `entry_root_named` documents above: a kind that is only ever a directory
+/// name does not need one. Kernel objects are FILES (`kernel/<key>.o`), so
+/// `store_path`'s `hash`-then-slug shape applies and the intermediate
+/// `.mlir`/`.llvm.mlir`/`.ll` sit beside it under the same key.
+pub def Build.store_kernel_dir (target_dir : Path) : Path :=
+    Build.entry_root_named target_dir "kernel"
+
 /// Where artifacts go. Highest precedence first:
 ///
 ///   1. `--target-dir <dir>`      an explicit request wins outright

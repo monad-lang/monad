@@ -415,6 +415,35 @@ source and its digest, and the declared outputs — so `monad store verify` can
 explain an entry rather than only count it. `monad gc` and `monad clean` treat
 `asset/` as a store kind, so `clean` never removes it and `gc` sees it.
 
+### Kernels
+
+A `#[kernel]` def is compiled through MLIR (`mlir-opt`, `mlir-translate`,
+`llc`) into an object the final link takes beside the program's own. Those
+objects are **content-addressed too**, and live in the store as their own kind:
+
+```
+<target-dir>/kernel/<key>.mlir       the emitted MLIR text
+<target-dir>/kernel/<key>.llvm.mlir  mlir-opt's output
+<target-dir>/kernel/<key>.ll
+<target-dir>/kernel/<key>.o          the object the link takes
+```
+
+The key hashes the rendered MLIR, the pass pipeline, the target triple and
+**both toolchains' version lines**, so a toolchain upgrade cannot serve one
+`mlir-opt`'s object as another's. One compile leaves four files under one key,
+and `monad store ls` reports them as a single entry.
+
+`--no-cache` (or `monad build --no-cache`) writes them beside the output as
+scratch instead, and `--no-kernel-cache` keeps them there as readable
+stem-named artifacts for debugging a pipeline.
+
+`kernel/` is a store kind, so `monad clean` leaves it alone and `monad store
+ls`/`verify` see it. `monad gc` does **not** sweep it, and says so: a kernel
+key derives from the emitted MLIR and the tool versions, neither of which `gc`
+can compute without running the emitter and probing the tools — and removing
+on a set that cannot be derived is how a gc deletes what the next build needs.
+`monad clean --all` is the reclaim path.
+
 ### Debug info and `--release`
 
 DWARF debug info is emitted **by default**, with a distinct source location per
