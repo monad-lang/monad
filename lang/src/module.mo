@@ -43,7 +43,7 @@ use lib::pretty {show_term, show_decls}
 // The parser now hands back `DeclS`; this is the embedding the load path
 // applies once the per-file macro-expansion pass has run on it (S4).
 use lib::surface {
-    DeclS, DefS, InductiveS, InductConstructorS, InstanceS, StructS,
+    ClassS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, StructS,
     surface_decls_to_legacy,
 }
 use lib::typecheck::name_subst {close_named_vars}
@@ -4350,26 +4350,15 @@ pub def make_loaded_modules (main : ModuleInfo) (all : List ModuleInfo) : Loaded
     { main_module := main, all_modules := all }
 
 /// One module with its surface tree embedded. Elaboration's entry embeds
-/// every module once; the legacy island and codegen's hand-off read the
-/// result.
+/// every module once (`embed_modules_and_groups`); the cache reuses that same
+/// list (`module_info_cache_embedded`), and the legacy island and codegen's
+/// hand-off read the result.
 pub def module_info_embedded (m : ModuleInfo) : ModuleInfo :=
     match m.decl_list {
         ModuleDecls.expanded_d _ => m,
         ModuleDecls.surface_d ds =>
             ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (surface_decls_to_legacy ds)),
     }
-
-#[partial]
-def loaded_modules_embedded_go (mods : List ModuleInfo) : List ModuleInfo :=
-    match mods {
-        List.empty => List.empty,
-        List.cons m rest => List.cons (module_info_embedded m) (loaded_modules_embedded_go rest)
-    }
-
-/// Every module's declarations as legacy decls, embedded once per module.
-pub def loaded_modules_embedded (loaded : LoadedModules) : LoadedModules :=
-    make_loaded_modules (module_info_embedded (get_loaded_main loaded))
-        (loaded_modules_embedded_go (get_loaded_all loaded))
 
 def show_loaded_modules (m : LoadedModules) : String :=
     match m {
@@ -6453,118 +6442,116 @@ pub struct ElaboratedAndCache {
     cache : ModuleInfoCache,
 }
 
-/// A trivial local flatten of every loaded module's own decls into one
-/// list -- mirrors `codegen.emit`'s own `collect_all_decls_from_modules`
-/// exactly, but can't be imported from there: `codegen.emit` already
-/// `use`s `lang.module` (for `get_loaded_all`/`get_loaded_main`/
-/// `.decl_list`/`try_parse_decls`), so importing back would be
-/// a module cycle. Same dodge as `lang.typecheck.infer`'s own documented
-/// small-helper duplications elsewhere in this codebase.
-#[partial]
-def flatten_module_decls (modules : List ModuleInfo) (acc : List Decl) : List Decl :=
-    match modules {
-        List.empty => acc,
-        List.cons mod_ rest =>
-            flatten_module_decls rest (list_append (module_decls_of mod_) acc),
+// --- Elaboration's entry: one embed per module, and the visible groups ---
+//
+// `ModuleInfo` holds the surface tree the parser produced, so elaboration has
+// to embed each module once before the legacy island and codegen can read it.
+// It also has to hand the pre-check passes one `DeclGroup` per module, with
+// `priv` declarations dropped from every module that is not a target.
+//
+// Both views are built in ONE walk (`embed_modules_and_groups`): each module
+// is embedded once, and its group IS that same list whenever nothing had to
+// be dropped -- the common case. The filter runs on the surface tree, so a
+// dropped declaration is never embedded at all.
+//
+// `priv` is enforced HERE for a real `check`/`compile`. The scope builder has
+// its own filter (`scope_def_visible_to`, lang/src/scope.mo) but only on the
+// `build_scope_from_modules` path, which the pipeline does not take. Moving
+// the filter there would change the `check_deps` case, where one shared scope
+// deliberately shows a dependency its own internals, so it stays here.
+//
+// Two consequences worth knowing before changing this:
+//
+//   - It is skipped when `check_deps` is on (see the call site). One
+//     shared scope cannot hide a module's internals from others AND show
+//     them to itself, and checking a dependency's bodies needs the latter.
+//   - CODEGEN does not go through it: `compile_loaded_modules_to_ir_with_debug`
+//     re-flattens from `loaded`. That is deliberate -- `priv` is a scoping
+//     rule, not a linking one, so a `pub` def calling its own `priv` helper
+//     must still compile. Do not "fix" codegen to match.
+
+/// One module's two elaborator views: the module itself with its surface tree
+/// embedded (the graph island's and codegen's input) and the `DeclGroup` the
+/// pre-check passes consume.
+pub struct ModuleAndGroup {
+    info : ModuleInfo,
+    group : DeclGroup,
+}
+
+/// One module's views. The group is `priv` filtered unless `keep_all` is set
+/// or the module is a target. A module that keeps everything SHARES its one
+/// embedded list with its group, so it pays a single embed; only a module
+/// that actually loses a `priv` declaration to a non-target reader is
+/// embedded twice (its group, and its own full list that codegen and the
+/// cache read).
+pub def module_and_group
+    (keep_all : Bool) (targets : List ModulePath) (m : ModuleInfo) : ModuleAndGroup :=
+    let keep : Bool := keep_all || list_contains targets m.path in
+    match m.decl_list {
+        ModuleDecls.expanded_d ds =>
+            let visible : List Decl := if keep then ds else drop_priv_decls ds in
+            let out : ModuleAndGroup := { info := m, group := DeclGroup.mk m.path visible } in
+            out,
+        ModuleDecls.surface_d ds =>
+            if keep then
+                let legacy : List Decl := surface_decls_to_legacy ds in
+                let out : ModuleAndGroup :=
+                    { info := ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d legacy),
+                        group := DeclGroup.mk m.path legacy } in
+                out
+            else
+                let visible_s : List DeclS := drop_priv_decls_s ds in
+                let visible : List Decl := surface_decls_to_legacy visible_s in
+                let info : ModuleInfo :=
+                    if I64.beq (List.length visible_s) (List.length ds)
+                    then ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d visible)
+                    else ModuleInfo.mk m.path m.file_path
+                        (ModuleDecls.expanded_d (surface_decls_to_legacy ds)) in
+                let out : ModuleAndGroup :=
+                    { info := info, group := DeclGroup.mk m.path visible } in
+                out,
     }
 
-/// `flatten_module_decls`' grouped twin -- the same modules in the same
-/// order, but each module's decls kept as their own `DeclGroup`, so the
-/// scope builder can still say which module owns a def.
+/// Every module's `expanded_d` form and decl group, in one walk.
 ///
-/// Order is preserved exactly, which is load-bearing: the flat version
-/// folds each module's decls onto the FRONT of the accumulator, so its
-/// result is the modules in REVERSE load order with each module's own
-/// decls in order. Prepending one group per module reproduces that, and
-/// `decl_groups_flatten` (`lang/scope.mo`) of the result is the very list
-/// `flatten_module_decls` returns.
+/// `mods` comes back in load order (the main module included, matching the
+/// loader); the groups come back in the pipeline's order -- modules in
+/// REVERSE load order, each module's own decls in order, exactly what
+/// `flatten_module_decl_groups` used to produce and what `decl_groups_flatten`
+/// turns into the pass input.
 #[partial]
-def flatten_module_decl_groups (modules : List ModuleInfo) (acc : List DeclGroup) : List DeclGroup :=
-    match modules {
-        List.empty => acc,
-        List.cons mod_ rest =>
-            flatten_module_decl_groups rest (List.cons (DeclGroup.mk mod_.path (module_decls_of mod_)) acc),
-    }
-
-/// `flatten_module_decls`, minus every `priv` declaration belonging to a
-/// module other than `target`.
-///
-/// This is where `priv` is actually enforced for a real `check`/`compile`.
-/// The scope builder has its own filter (`scope_def_visible_to`,
-/// lang/src/scope.mo) but only on the `build_scope_from_modules` path,
-/// which the pipeline does not take. It could do the job here now that
-/// the grouped flatten carries each decl's owning module through
-/// (`flatten_visible_module_decl_groups`), and `scope_def_visible_to`
-/// reads exactly that -- but moving it would change the `check_deps` case,
-/// where one shared scope deliberately shows a dependency its own
-/// internals, so the filter stays at the flatten.
-///
-/// Two consequences worth knowing before changing this:
-///
-///   - It is skipped when `check_deps` is on (see the call site). One
-///     shared scope cannot hide a module's internals from others AND show
-///     them to itself, and checking a dependency's bodies needs the latter.
-///   - CODEGEN does not go through it: `compile_loaded_modules_to_ir_with_debug`
-///     re-flattens from `loaded`. That is deliberate -- `priv` is a scoping
-///     rule, not a linking one, so a `pub` def calling its own `priv` helper
-///     must still compile. Do not "fix" codegen to match.
-#[partial]
-def flatten_visible_module_decls (target : ModulePath) (modules : List ModuleInfo) (acc : List Decl) : List Decl :=
-    match modules {
-        List.empty => acc,
-        List.cons mod_ rest =>
-            let all_decls : List Decl := module_decls_of mod_ in
-            let visible : List Decl :=
-                if String.beq (show_module_path mod_.path) (show_module_path target)
-                then all_decls
-                else drop_priv_decls all_decls in
-            flatten_visible_module_decls target rest (list_append visible acc),
-    }
-
-/// `flatten_visible_module_decls`' grouped twin -- the same `priv` rule
-/// applied to the same modules in the same order, with each module's
-/// visible decls kept as their own `DeclGroup`. See
-/// `flatten_module_decl_groups` for why the order is preserved by
-/// prepending one group per module.
-#[partial]
-def flatten_visible_module_decl_groups (target : ModulePath) (modules : List ModuleInfo) (acc : List DeclGroup) : List DeclGroup :=
-    match modules {
-        List.empty => acc,
-        List.cons mod_ rest =>
-            let all_decls : List Decl := module_decls_of mod_ in
-            let visible : List Decl :=
-                if String.beq (show_module_path mod_.path) (show_module_path target)
-                then all_decls
-                else drop_priv_decls all_decls in
-            flatten_visible_module_decl_groups target rest (List.cons (DeclGroup.mk mod_.path visible) acc),
-    }
-
-/// `flatten_visible_module_decl_groups` for a BATCH `check`: every module
-/// named in `targets` is a target in this run, so its own `priv` decls are
-/// kept; every other module's `priv` decls are dropped exactly as in the
-/// single-target version.
-///
-/// The batch elaboration builds ONE scope over this union. Each target's
-/// per-file gates (`gate_loaded_modules`, run per target before this) are
-/// what keep a target from reaching another target's `priv` name: the
-/// scope is wide, but the load-time visibility gate is still per target.
-#[partial]
-def flatten_visible_module_decl_groups_for_targets (targets : List ModulePath)
-    (modules : List ModuleInfo) (acc : List DeclGroup) : List DeclGroup :=
-    match modules {
-        List.empty => acc,
-        List.cons mod_ rest =>
-            let all_decls : List Decl := module_decls_of mod_ in
-            let visible : List Decl :=
-                if list_contains targets mod_.path
-                then all_decls
-                else drop_priv_decls all_decls in
-            flatten_visible_module_decl_groups_for_targets targets rest
-                (List.cons (DeclGroup.mk mod_.path visible) acc),
+pub def embed_modules_and_groups (keep_all : Bool) (targets : List ModulePath)
+    (mods : List ModuleInfo) (mods_acc : List ModuleInfo) (groups_acc : List DeclGroup)
+    : Pair (List ModuleInfo) (List DeclGroup) :=
+    match mods {
+        List.empty => Pair.pair (reverse_module_infos mods_acc List.empty) groups_acc,
+        List.cons m rest =>
+            let built : ModuleAndGroup := module_and_group keep_all targets m in
+            embed_modules_and_groups keep_all targets rest
+                (List.cons built.info mods_acc) (List.cons built.group groups_acc),
     }
 
 #[partial]
-def drop_priv_decls (decls : List Decl) : List Decl :=
+def reverse_module_infos (mods : List ModuleInfo) (acc : List ModuleInfo) : List ModuleInfo :=
+    match mods {
+        List.empty => acc,
+        List.cons m rest => reverse_module_infos rest (List.cons m acc),
+    }
+
+/// `drop_priv_decls` on the surface tree: the filter the entry applies before
+/// anything is embedded. Pinned against the legacy twin over every `DeclS`.
+#[partial]
+pub def drop_priv_decls_s (decls : List DeclS) : List DeclS :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest =>
+            if decl_is_priv_s d
+            then drop_priv_decls_s rest
+            else List.cons d (drop_priv_decls_s rest)
+    }
+
+#[partial]
+pub def drop_priv_decls (decls : List Decl) : List Decl :=
     match decls {
         List.empty => List.empty,
         List.cons d rest =>
@@ -6576,7 +6563,9 @@ def drop_priv_decls (decls : List Decl) : List Decl :=
 /// Visibility lives on the declaration itself for defs, types, structs,
 /// classes and instances; constructors and methods inherit the visibility
 /// of the block that declares them, so dropping the block drops them too.
-def decl_is_priv (d : Decl) : Bool :=
+/// Every other declaration has no visibility the flatten filters on (an
+/// `infix`'s own `vis` is ignored here, by both twins).
+pub def decl_is_priv (d : Decl) : Bool :=
     match d {
         Decl.def_d df => visibility_beq df.vis Visibility.priv_,
         Decl.inductive_d ind => visibility_beq ind.vis Visibility.priv_,
@@ -6586,7 +6575,17 @@ def decl_is_priv (d : Decl) : Bool :=
         _ => false
     }
 
-// --- Tests: priv filtering at the flatten ---
+pub def decl_is_priv_s (d : DeclS) : Bool :=
+    match d {
+        DeclS.def_ds df => visibility_beq df.vis Visibility.priv_,
+        DeclS.inductive_ds ind => visibility_beq ind.vis Visibility.priv_,
+        DeclS.struct_ds s => visibility_beq s.vis Visibility.priv_,
+        DeclS.class_ds c => visibility_beq c.vis Visibility.priv_,
+        DeclS.instance_ds i => visibility_beq i.vis Visibility.priv_,
+        _ => false
+    }
+
+// --- Tests: priv filtering at the entry ---
 
 def priv_module_info : ModuleInfo :=
     let owner : ModulePath := ModulePath.mk [Identifier.id "Owner"] in
@@ -6598,21 +6597,72 @@ def priv_module_info : ModuleInfo :=
         file_path := Path.unsafe "Owner.mo",
         decl_list := ModuleDecls.expanded_d [Decl.def_d hidden, Decl.def_d shown] }
 
-def priv_flatten_names (target : ModulePath) : List String :=
-    List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
-        (flatten_visible_module_decls target [priv_module_info] List.empty)
+def priv_group_names (target : ModulePath) : List String :=
+    let groups : List DeclGroup :=
+        match embed_modules_and_groups false [target] [priv_module_info] List.empty List.empty {
+            Pair.pair _mods gs => gs,
+        } in
+    List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten groups)
 
 #[test]
 def test_flatten_drops_priv_from_other_modules : Bool :=
-    let names : List String := priv_flatten_names (ModulePath.mk [Identifier.id "Other"]) in
+    let names : List String := priv_group_names (ModulePath.mk [Identifier.id "Other"]) in
     if List.any (fn (n : String) => String.beq n "shown") names
     then not (List.any (fn (n : String) => String.beq n "hidden") names)
     else false
 
 #[test]
 def test_flatten_keeps_priv_in_its_own_module : Bool :=
-    let names : List String := priv_flatten_names (ModulePath.mk [Identifier.id "Owner"]) in
+    let names : List String := priv_group_names (ModulePath.mk [Identifier.id "Owner"]) in
     List.any (fn (n : String) => String.beq n "hidden") names
+
+#[test]
+def test_entry_keeps_a_priv_decl_in_the_modules_own_list : Bool :=
+    match embed_modules_and_groups false [ModulePath.mk [Identifier.id "Other"]]
+        [priv_module_info] List.empty List.empty {
+        Pair.pair mods groups =>
+            let kept : List String :=
+                List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
+                    (decl_groups_flatten groups) in
+            let own : List String :=
+                match mods {
+                    List.cons m _rest =>
+                        List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
+                            (module_decls_of m),
+                    List.empty => List.empty,
+                } in
+            I64.beq (List.length own) 2
+                && not (List.any (fn (n : String) => String.beq n "hidden") kept),
+    }
+
+#[test]
+def test_entry_group_order_is_reverse_load_order : Bool :=
+    // `priv_module_info`'s `Path` is reused rather than built: `Path` is Copy,
+    // and a new `Path.unsafe` here would raise the style ratchet's
+    // `path_ctor_outside_std` (this test never reads the path).
+    let owner : ModuleInfo := priv_module_info in
+    let fp : Path := owner.file_path in
+    let a : ModuleInfo :=
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "A"]) fp
+            (ModuleDecls.expanded_d List.empty) in
+    let b : ModuleInfo :=
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "B"]) fp
+            (ModuleDecls.expanded_d List.empty) in
+    match embed_modules_and_groups false List.empty [a, b] List.empty List.empty {
+        Pair.pair mods groups =>
+            let mod_first : String :=
+                match mods {
+                    List.cons m _rest => show_module_path m.path,
+                    List.empty => "",
+                } in
+            let group_first : String :=
+                match groups {
+                    List.cons g _rest =>
+                        match g { DeclGroup.mk p _decls => show_module_path p },
+                    List.empty => "",
+                } in
+            String.beq mod_first "A" && String.beq group_first "B",
+    }
 
 /// Forall-wrap each `def_d`'s declared type via `elaborate_def`
 /// (`lang.elaborate`), using the WHOLE-GRAPH name set as `known_names` so
@@ -7192,7 +7242,7 @@ def expand_decls_graph_go (scope : Scope) (whole_graph_decls : List Decl) (targe
 /// cubic-in-|defs| cost does not finish on this compiler's own ~2200-decl
 /// closure. Making it usable means running the termination half once per
 /// OWNING module rather than over the flat list -- the grouping exists
-/// upstream as `flatten_module_decl_groups`' `List DeclGroup` and is
+/// upstream as `embed_modules_and_groups`' `List DeclGroup` and is
 /// flattened away before the checker sees it. Nothing needs it today:
 /// the sweep's check phase body-checks every `.mo` file in the corpus as
 /// its own target, so every dependency is covered without this flag.
@@ -7278,23 +7328,35 @@ pub def elaborate_loaded_modules_pure
 /// stop re-elaborating the closure per file. The expansion's own
 /// "target" is still the first loaded module (`get_loaded_main`); a batch
 /// caller checks the other targets against the resulting shared scope.
+///
+/// `embed_modules_and_groups` is the entry: it embeds each module once and
+/// builds the `priv`-filtered groups in the same walk (see its own note).
 pub def elaborate_loaded_modules_pure_for_targets
     (loaded : LoadedModules) (targets : List ModulePath) (check_deps : Bool)
     : Result String ElaboratedModules :=
-    elaborate_loaded_modules_embedded (loaded_modules_embedded loaded) targets check_deps
+    let main : ModuleInfo := get_loaded_main loaded in
+    let main_path : ModulePath := main.path in
+    match embed_modules_and_groups check_deps targets (get_loaded_all loaded) List.empty List.empty {
+        Pair.pair all_embedded decl_groups =>
+            // The main module is already IN `all_embedded`; share that entry
+            // rather than embedding the (largest) module a second time.
+            let main_embedded : ModuleInfo :=
+                match find_module_by_path all_embedded main_path {
+                    Option.some hit => hit,
+                    Option.none => module_info_embedded main,
+                } in
+            elaborate_loaded_modules_groups
+                (make_loaded_modules main_embedded all_embedded) decl_groups check_deps,
+    }
 
-/// The legacy half: every module is already `expanded_d` (see
-/// `elaborate_loaded_modules_pure_for_targets`), so every pass below and the
-/// returned `LoadedModules` are one tree.
-def elaborate_loaded_modules_embedded
-    (loaded : LoadedModules) (targets : List ModulePath) (check_deps : Bool)
+/// The legacy half: `loaded` is all `expanded_d` and `decl_groups` is the
+/// `priv`-filtered group list `embed_modules_and_groups` produced, so every
+/// pass below and the returned `LoadedModules` are one tree.
+def elaborate_loaded_modules_groups
+    (loaded : LoadedModules) (decl_groups : List DeclGroup) (check_deps : Bool)
     : Result String ElaboratedModules :=
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_path : ModulePath := target_module.path in
-    let decl_groups : List DeclGroup :=
-        if check_deps
-        then flatten_module_decl_groups (get_loaded_all loaded) List.empty
-        else flatten_visible_module_decl_groups_for_targets targets (get_loaded_all loaded) List.empty in
     let all_decls : List Decl := decl_groups_flatten decl_groups in
     let infixes : List Infix := collect_infixes all_decls in
     let resolved : List DeclGroup := resolve_infix_decl_groups infixes decl_groups in
@@ -7807,8 +7869,10 @@ def test_flatten_for_targets_keeps_a_targets_priv : Bool :=
     let targets : List ModulePath :=
         List.cons (ModulePath.mk (List.cons (Identifier.id "Owner") List.empty)) List.empty in
     let groups : List DeclGroup :=
-        flatten_visible_module_decl_groups_for_targets targets
-            (List.cons priv_module_info List.empty) List.empty in
+        match embed_modules_and_groups false targets
+            (List.cons priv_module_info List.empty) List.empty List.empty {
+            Pair.pair _mods gs => gs,
+        } in
     let names : List String :=
         List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten groups) in
     List.any (fn (n : String) => String.beq n "hidden") names

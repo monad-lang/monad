@@ -29,8 +29,10 @@ use init::shared {Shared}
 use init::copy {Copy}
 use lib::keymap {Binding}
 use tui::types {Key}
-use toml {Toml.Value, Toml.parse, Toml.table_get, Toml.ParseError}
-use toml::toml {Toml.get_string, Toml.get_table}
+use toml::toml {
+    Toml.Value, Toml.parse, Toml.table_get, Toml.ParseError,
+    Toml.get_string, Toml.get_table,
+}
 use std::map {BTreeMap, BTreeMap.to_list}
 
 // ── The key grammar ────────────────────────────────────────────────────────

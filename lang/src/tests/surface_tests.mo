@@ -3,7 +3,8 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    Attribute, DebugName, Def, Decl, FieldPattern, Identifier, Literal, Location,
+    Attribute, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Literal,
+    Location,
     MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
     StructLitField, Term, UseFilter, UseItem,
     Visibility, field_access_chain, term_loc,
@@ -20,11 +21,10 @@ use std::list {List.all, List.contains_by}
 use std::path {Path}
 use lib::scope {modpath_eq}
 use lang::module {
-    LoadedModules, ModuleDecls, ModuleInfo, ModuleSource, get_loaded_all, get_loaded_main,
-    loaded_modules_embedded, make_loaded_modules, make_module_source,
-    module_decl_first_mote_attr, module_decl_has_mote_attr, module_decl_names,
-    module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses,
-    try_parse_decls_strict,
+    ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s, drop_priv_decls,
+    drop_priv_decls_s, embed_modules_and_groups, make_module_source, module_decl_first_mote_attr,
+    module_decl_has_mote_attr, module_decl_names, module_decl_uses, module_decls_of,
+    module_info_of_source, rewrite_lib_uses, try_parse_decls_strict,
 }
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
 use lang::parser {
@@ -325,15 +325,98 @@ def test_module_decl_has_mote_attr_agrees_on_both_arms : Bool :=
         module_decl_has_mote_attr (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)) in
     if a then b else Bool.not b
 
+def c5_priv_def (name : String) (vis : Visibility) : DeclS :=
+    DeclS.def_ds (DefS.mk (NamePath.mk [Identifier.id name]) Surface.hole Surface.hole
+        List.empty List.empty vis List.empty)
+
+/// Every `DeclS` that carries a visibility, priv and non-priv, on top of the
+/// c2/c4 forms (which cover the constructors that carry none).
+def c5_priv_forms : List DeclS :=
+    List.append [
+        c5_priv_def "hidden" Visibility.priv_,
+        c5_priv_def "shown" Visibility.package_private,
+        DeclS.inductive_ds (InductiveS.mk (NamePath.mk [Identifier.id "HidT"]) List.empty
+            Surface.hole [c4_ctor "hid_t"] List.empty Visibility.priv_),
+        DeclS.struct_ds (StructS.mk (Identifier.id "HidS") List.empty List.empty Visibility.priv_),
+        DeclS.class_ds (ClassS.mk (Identifier.id "HidC") List.empty List.empty List.empty
+            Visibility.priv_ Option.none List.empty),
+        DeclS.instance_ds (InstanceS.mk (Identifier.id "hidI")
+            (NamePath.mk [Identifier.id "Show"]) List.empty List.empty Visibility.priv_
+            List.empty List.empty),
+    ] c4_forms
+
 #[test]
-def test_loaded_modules_embedded_embeds_each_module_once : Bool :=
+def test_drop_priv_decls_s_agrees_with_the_legacy_twin : Bool :=
+    String.beq (show_decls (surface_decls_to_legacy (drop_priv_decls_s c5_priv_forms)))
+        (show_decls (drop_priv_decls (surface_decls_to_legacy c5_priv_forms)))
+
+#[test]
+def test_decl_is_priv_s_agrees_with_the_legacy_twin : Bool :=
+    let hidden : Decl :=
+        Decl.def_d (Def.mk (NamePath.mk [Identifier.id "hidden"]) Term.hole Term.hole
+            List.empty List.empty Visibility.priv_ List.empty) in
+    let shown : Decl :=
+        Decl.def_d (Def.mk (NamePath.mk [Identifier.id "shown"]) Term.hole Term.hole
+            List.empty List.empty Visibility.package_private List.empty) in
+    decl_is_priv_s (c5_priv_def "hidden" Visibility.priv_)
+        && decl_is_priv hidden
+        && Bool.not (decl_is_priv_s (c5_priv_def "shown" Visibility.package_private))
+        && Bool.not (decl_is_priv shown)
+
+/// One `Path` for the entry tests, so neither adds a `Path.unsafe` (the
+/// style ratchet's `path_ctor_outside_std`).
+def c5_test_path : Path := Path.unsafe "t.mo"
+
+/// The entry is ONE walk: each module comes back embedded (codegen's and the
+/// island's view) and its group is that same list when nothing was dropped,
+/// so a module without `priv` declarations pays a single embed.
+#[test]
+def test_entry_embeds_each_module_once : Bool :=
     let info : ModuleInfo :=
-        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) (Path.unsafe "t.mo")
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path
             (ModuleDecls.surface_d c4_forms) in
-    let embedded : LoadedModules := loaded_modules_embedded (make_loaded_modules info [info]) in
-    String.beq (show_decls (module_decls_of (get_loaded_main embedded)))
-        (show_decls (surface_decls_to_legacy c4_forms))
-        && I64.beq (List.length (get_loaded_all embedded)) 1
+    match embed_modules_and_groups false List.empty [info] List.empty List.empty {
+        Pair.pair mods groups =>
+            let expected : String := show_decls (surface_decls_to_legacy c4_forms) in
+            let own_ok : Bool :=
+                match mods {
+                    List.cons m rest =>
+                        String.beq (show_decls (module_decls_of m)) expected
+                            && List.is_empty rest,
+                    List.empty => false,
+                } in
+            let grouped : String :=
+                match groups {
+                    List.cons g _rest =>
+                        match g { DeclGroup.mk _path decls => show_decls decls },
+                    List.empty => "",
+                } in
+            own_ok && String.beq grouped expected,
+    }
+
+/// A `priv` declaration that a non-target module loses is dropped on the
+/// SURFACE tree, while the module's own list (codegen, the cache) keeps it.
+#[test]
+def test_entry_drops_priv_on_the_surface_tree_only : Bool :=
+    let info : ModuleInfo :=
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path
+            (ModuleDecls.surface_d c5_priv_forms) in
+    let other : ModulePath := ModulePath.mk [Identifier.id "other"] in
+    match embed_modules_and_groups false [other] [info] List.empty List.empty {
+        Pair.pair mods groups =>
+            let in_module : I64 :=
+                match mods {
+                    List.cons m _rest => List.length (module_decls_of m),
+                    List.empty => 0,
+                } in
+            let in_group : I64 :=
+                match groups {
+                    List.cons g _rest => match g { DeclGroup.mk _path decls => List.length decls },
+                    List.empty => 0,
+                } in
+            I64.beq in_module (I64.add (List.length c4_forms) 6)
+                && I64.beq in_group (I64.add (List.length c4_forms) 1),
+    }
 
 #[test]
 def test_module_info_of_source_matches_the_legacy_pipeline : Bool :=
