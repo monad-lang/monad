@@ -97,6 +97,16 @@ export MONAD_HOME="$home"
 proj="$work/proj"
 mkdir -p "$proj"
 
+# ── the generated web JavaScript ────────────────────────────────────────
+# `wasm/web/web.js` and `wasm/web/web_runtime.js` are in `.gitignore`: the
+# generators in `motes/web_wasm/src/` are the only sources, and every
+# consumer generates first. The oak template's stub-DOM harness imports
+# them, so a fresh checkout (which is what CI has) needs them here -- the
+# sibling harnesses `check-wasm-target.sh` and `check-try.sh` do the same.
+echo "check-web-templates: generating wasm/web/*.js"
+MONAD="$monad_bin" "$root/scripts/gen-web-js.sh" >"$work/gen-web-js.log" 2>&1 \
+  || { cat "$work/gen-web-js.log" >&2; fail "could not generate wasm/web/*.js"; }
+
 # ── the templates ───────────────────────────────────────────────────────
 
 check_project() {   # <name> <path...>
