@@ -75,6 +75,11 @@ target directory — use an absolute `-o` when you want the binary
 somewhere specific (see
 [Where the binary lands](./compiling.md#where-the-binary-lands)).
 
+`MONAD_KERNEL=off` makes every `#[kernel]` compile as its ordinary Monad
+body — the reference body — instead of through the MLIR toolchain. It also
+bypasses the build cache, so the same source can be built both ways and the
+two binaries compared; that is the MLIR differential harness's oracle.
+
 ## install
 
 ```text

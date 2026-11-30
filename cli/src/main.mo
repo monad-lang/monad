@@ -1607,8 +1607,11 @@ def compile_file_codegen (file_path : String) (output_dir : Path) (output_name :
                         // would duplicate it two calls later.
                         // Each ready `#[kernel]` is compiled through MLIR beside the
                         // other artifacts and linked in (`codegen/src/kernel/build.mo`).
-                        let kernel_dir : Path := Path.join output_dir (Path.path "kernels");
-                        let mod_result <- compile_loaded_program loaded verbose source_path target.triple (Option.some kernel_dir) no_kernel_cache;
+                        let kernel_off <- kernel_mode_off;
+                        let kernel_dir : Option Path :=
+                            if kernel_off then Option.none
+                            else Option.some (Path.join output_dir (Path.path "kernels"));
+                        let mod_result <- compile_loaded_program loaded verbose source_path target.triple kernel_dir no_kernel_cache;
                         // `[link] libs` from every mote in the dependency closure --
                         // a package-level build property, read from the manifests
                         // rather than from any `#[extern "c"]` attribute.
@@ -1770,6 +1773,23 @@ def check_batch_enabled : IO Bool := do {
     match e {
         Option.none => IO.pure true,
         Option.some v => IO.pure (String.is_empty v),
+    }
+}
+
+/// `MONAD_KERNEL=off` compiles every `#[kernel]` as its ordinary Monad body.
+///
+/// The escape hatch the plan always named, and Phase 3's differential
+/// oracle: the same source built twice -- once with kernels compiled through
+/// MLIR, once with their reference bodies -- so the two binaries' output can
+/// be compared. Exact `"off"` rather than "any non-empty value" because
+/// `MONAD_KERNEL` reads like a mode, and `MONAD_KERNEL=on` must not be a
+/// surprising way to spell off.
+#[partial]
+def kernel_mode_off : IO Bool := do {
+    let e <- IO.get_env "MONAD_KERNEL";
+    match e {
+        Option.none => IO.pure false,
+        Option.some v => IO.pure (String.beq (String.trim v) "off"),
     }
 }
 
@@ -2293,10 +2313,20 @@ def cache_enabled (no_cache : Bool) : IO Bool := do {
         };
         if ownership_on then return false
         else do {
-            let e <- IO.get_env "MONAD_NO_CACHE";
-            match e {
-                Option.none => return true,
-                Option.some v => return (String.is_empty v)
+            // `MONAD_KERNEL=off` changes the emitted IR exactly as ownership
+            // mode does: the kernel stub and its linked MLIR object are
+            // replaced by the ordinary body. A cache HIT never reaches
+            // `compile_file_codegen`, so the switch must also disable the
+            // cache -- otherwise `monad run` (which passes no `--no-cache`)
+            // could be served a kernel-on binary built a moment earlier.
+            let kernel_off <- kernel_mode_off;
+            if kernel_off then return false
+            else do {
+                let e <- IO.get_env "MONAD_NO_CACHE";
+                match e {
+                    Option.none => return true,
+                    Option.some v => return (String.is_empty v)
+                }
             }
         }
     }
