@@ -71,24 +71,40 @@ pub def Providers.mock_spec : ProviderSpec :=
 /// its names are not a fixed family prefix, so a guessed default would be
 /// a name that does not exist; `/provider nebius` fetches the list
 /// instead, exactly as OpenRouter does.
+/// One def per entry, each with its declared type. A bare struct literal in
+/// a `List` element position is the shape AGENTS.md warns about: the Rust
+/// host cannot infer it (`cannot infer the type of `{ .. }``), so the corpus
+/// check fails on a file the self-hosted compiler accepts. Naming each entry
+/// also gives its defaults a place to be read.
+pub def Providers.ollama_spec : ProviderSpec :=
+    { name := "ollama", base_url := "http://localhost:11434", api_key_env := "OLLAMA_API_KEY",
+        preferred_model := Option.some "qwen2.5-coder", context_window := Option.some 32768 }
+
+pub def Providers.mistral_spec : ProviderSpec :=
+    { name := "mistral", base_url := "https://api.mistral.ai", api_key_env := "MISTRAL_API_KEY",
+        preferred_model := Option.some "mistral-large-latest", context_window := Option.some 128000,
+        max_tokens_cap := Option.some 16384, legacy_max_tokens_cap := Option.some 8192 }
+
+pub def Providers.openrouter_spec : ProviderSpec :=
+    { name := "openrouter", base_url := "https://openrouter.ai/api", api_key_env := "OPENROUTER_API_KEY",
+        model_hint := Option.some "vendor-qualified, e.g. mistralai/mistral-large",
+        context_window := Option.some 128000,
+        max_tokens_cap := Option.some 16384, legacy_max_tokens_cap := Option.some 8192 }
+
+pub def Providers.nebius_spec : ProviderSpec :=
+    { name := "nebius", base_url := "https://api.studio.nebius.ai", api_key_env := "NEBIUS_API_KEY",
+        model_hint := Option.some "one of the provider's own model ids, e.g. from /provider nebius",
+        context_window := Option.some 128000, max_tokens_cap := Option.some 16384 }
+
+pub def Providers.anthropic_spec : ProviderSpec :=
+    { name := "anthropic", base_url := "https://api.anthropic.com", api_key_env := "ANTHROPIC_API_KEY",
+        wire := Wire.anthropic, preferred_model := Option.some "claude-opus-5",
+        context_window := Option.some 200000, max_tokens_cap := Option.some 16384,
+        legacy_max_tokens_cap := Option.some 8192 }
+
 pub def Providers.defaults : List ProviderSpec :=
-    [{ name := "ollama", base_url := "http://localhost:11434", api_key_env := "OLLAMA_API_KEY",
-        preferred_model := Option.some "qwen2.5-coder", context_window := Option.some 32768 },
-        { name := "mistral", base_url := "https://api.mistral.ai", api_key_env := "MISTRAL_API_KEY",
-            preferred_model := Option.some "mistral-large-latest", context_window := Option.some 128000,
-            max_tokens_cap := Option.some 16384, legacy_max_tokens_cap := Option.some 8192 },
-        { name := "openrouter", base_url := "https://openrouter.ai/api", api_key_env := "OPENROUTER_API_KEY",
-            model_hint := Option.some "vendor-qualified, e.g. mistralai/mistral-large",
-            context_window := Option.some 128000,
-            max_tokens_cap := Option.some 16384, legacy_max_tokens_cap := Option.some 8192 },
-        { name := "nebius", base_url := "https://api.studio.nebius.ai", api_key_env := "NEBIUS_API_KEY",
-            model_hint := Option.some "one of the provider's own model ids, e.g. from /provider nebius",
-            context_window := Option.some 128000, max_tokens_cap := Option.some 16384 },
-        { name := "anthropic", base_url := "https://api.anthropic.com", api_key_env := "ANTHROPIC_API_KEY",
-            wire := Wire.anthropic, preferred_model := Option.some "claude-opus-5",
-            context_window := Option.some 200000, max_tokens_cap := Option.some 16384,
-            legacy_max_tokens_cap := Option.some 8192 },
-        Providers.mock_spec]
+    [Providers.ollama_spec, Providers.mistral_spec, Providers.openrouter_spec,
+        Providers.nebius_spec, Providers.anthropic_spec, Providers.mock_spec]
 
 /// The configured provider names, for `/providers keys` to walk.
 pub def Providers.keys_of_table (table : BTreeMap String ProviderSpec) : List String :=
