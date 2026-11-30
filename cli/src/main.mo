@@ -25,6 +25,8 @@ use llvm::link {link_ir, mkdir_parent}
 use llvm::target {TargetSpec, TargetPlan}
 use runtime {}
 use codegen::emit {CompiledProgram, compile_db_module_with_debug, compile_loaded_program, plan_loaded_kernels}
+use codegen::kernel::build {file_stem}
+use codegen::kernel::probe {ProbeModule, probe_module}
 use codegen::kernel::detect {KernelDiagnostic}
 use codegen::kernel::plan {KernelPlan}
 use codegen::decls {collect_all_decls_from_modules, export_names}
@@ -1784,7 +1786,6 @@ def check_batch_enabled : IO Bool := do {
 /// be compared. Exact `"off"` rather than "any non-empty value" because
 /// `MONAD_KERNEL` reads like a mode, and `MONAD_KERNEL=on` must not be a
 /// surprising way to spell off.
-#[partial]
 def kernel_mode_off : IO Bool := do {
     let e <- IO.get_env "MONAD_KERNEL";
     match e {
@@ -3401,7 +3402,7 @@ def Command.dispatch (cmd : Command) : IO I64 :=
         // each other.
         Command.lint { files, workspace, quiet, deny, allow, list_rules, verbose } =>
             run_lint files workspace quiet deny allow list_rules verbose,
-        Command.kernels file verbose => run_kernels file verbose,
+        Command.kernels file verbose probe_dir => run_kernels file verbose probe_dir,
         Command.print_targets => run_print_targets,
         Command.lsp => run_lsp,
         Command.version => do {
@@ -3418,8 +3419,14 @@ def Command.dispatch (cmd : Command) : IO I64 :=
 /// and verdict -- then each diagnostic that keeps it an ordinary function.
 /// Diagnostic only: nothing is compiled, and a kernel that is not ready is
 /// not an error (exit 0); a program that fails to load is (exit 1).
+///
+/// `--probe-dir DIR` additionally writes `<stem>.probe.mlir` for every ready
+/// kernel: the kernel's own function plus a zero-argument `<stem>__probe`
+/// the CPU runner can execute (`codegen/src/kernel/probe.mo`). Those files
+/// are lowered by `mlir-opt` and fed to `mlir-runner` by
+/// `scripts/check-mlir-probes.sh`; this command only renders them.
 #[partial]
-def run_kernels (path : String) (verbose : Bool) : IO I64 := do {
+def run_kernels (path : String) (verbose : Bool) (probe_dir : Option String) : IO I64 := do {
     let resolved <- resolve_build_input path "" "kernels";
     match resolved {
         Result.err msg => do { println msg; return 1 },
@@ -3431,13 +3438,61 @@ def run_kernels (path : String) (verbose : Bool) : IO I64 := do {
                     let plans <- plan_loaded_kernels loaded verbose;
                     match plans {
                         Result.err e => do { println ("error: " ++ CodegenError.render e); return 1 },
-                        Result.ok ps => do { print_kernel_plans verbose ps; return 0 },
+                        Result.ok ps => do {
+                            print_kernel_plans verbose ps;
+                            write_kernel_probes probe_dir ps;
+                            return 0
+                        },
                     }
                 },
             }
         },
     }
 }
+
+/// Write a probe per ready kernel when `--probe-dir` was given.
+def write_kernel_probes (dir : Option String) (plans : List KernelPlan) : IO Unit := match dir {
+    Option.none => IO.pure Unit.unit,
+    Option.some d => write_kernel_probes_go d plans,
+}
+
+#[partial]
+def write_kernel_probes_go (dir : String) (plans : List KernelPlan) : IO Unit := match plans {
+    List.empty => IO.pure Unit.unit,
+    List.cons p rest => do {
+        let _ <- write_one_probe dir p;
+        write_kernel_probes_go dir rest
+    },
+}
+
+/// One kernel's probe, or a line saying why there is none. A probe that cannot
+/// be built is a skip, not an error: the runner assertions are a verification
+/// extra, and a kernel with an `f64` result or a rank-2 buffer is simply not
+/// one the runner can print.
+def write_one_probe (dir : String) (p : KernelPlan) : IO Unit :=
+    if KernelPlan.ready p then
+        match probe_module (file_stem p.name) p.shape p.text {
+            Option.none =>
+                probe_skip p.name "no runner probe for this kernel's shape",
+            Option.some m => write_probe_file dir (file_stem p.name) m,
+        }
+    else probe_skip p.name "kernel is not ready"
+
+def probe_skip (name : String) (reason : String) : IO Unit :=
+    println (String.concat_all ["probe skipped for '", name, "': ", reason])
+
+def write_probe_file (dir : String) (stem : String) (m : ProbeModule) : IO Unit :=
+    match Path.of dir {
+        Result.err _ =>
+            println (String.concat_all
+                ["probe skipped for '", stem, "': the probe directory is empty"]),
+        Result.ok root => do {
+            let path : Path := Path.child_under root (String.concat stem ".probe.mlir");
+            let _mk <- mkdir_parent path;
+            let _w <- IO.write_file path m.text;
+            IO.pure Unit.unit
+        },
+    }
 
 #[partial]
 def print_kernel_plans (verbose : Bool) (plans : List KernelPlan) : IO Unit := match plans {

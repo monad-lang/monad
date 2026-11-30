@@ -133,7 +133,8 @@ pub type Command {
     /// List each `#[kernel]`: its MLIR signature, C ABI, and whether it compiles as one.
     kernels
         (#[pos {help := "a .mo source file or a mote directory"}] file : String)
-        (#[arg {short := "v", help := "print each module as it loads"}] verbose : Bool),
+        (#[arg {short := "v", help := "print each module as it loads"}] verbose : Bool)
+        (#[opt {short := "", value_name := "DIR", help := "write <stem>.probe.mlir per ready kernel"}] probe_dir : Option String),
     /// List the triples `--target` accepts and what this llc can build for.
     print_targets,
     /// Speak the Language Server Protocol on stdin/stdout.

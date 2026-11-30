@@ -355,7 +355,7 @@ With no mote named, the enclosing mote (`.`) is documented, the same default
 ## kernels
 
 ```text
-monad kernels <file-or-mote> [-v]
+monad kernels <file-or-mote> [-v] [--probe-dir DIR]
 ```
 
 One line per `#[kernel]` def: its MLIR signature, its C ABI, and `ok` when
@@ -363,6 +363,13 @@ One line per `#[kernel]` def: its MLIR signature, its C ABI, and `ok` when
 with the diagnostics that keep it an ordinary function; that is not an
 error, and `build` still compiles it, as its plain body. Nothing is
 compiled.
+
+`--probe-dir DIR` writes `<stem>.probe.mlir` for each ready kernel: the
+kernel's own function plus a zero-argument `<stem>__probe` that allocates
+and fills its buffers, calls it, and returns one scalar. `scripts/check-mlir-probes.sh`
+lowers those files and runs them under `mlir-runner`, which is how a kernel's
+numbers are asserted without linking. A kernel whose shape the runner cannot
+print (`f64`, rank-2 buffers) is skipped with a line saying so.
 
 ## print-targets
 

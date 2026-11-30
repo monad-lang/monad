@@ -411,7 +411,22 @@ def test_print_targets : Bool :=
 #[test]
 def test_kernels : Bool :=
     match Command.from_args ["kernels", "motes/kernel_example"] {
-        Command.kernels file verbose => String.beq file "motes/kernel_example" && Bool.not verbose,
+        Command.kernels file verbose _probe_dir =>
+            String.beq file "motes/kernel_example" && Bool.not verbose,
+        _ => false,
+    }
+
+/// `--probe-dir DIR` rides on the kernels command; the directory is optional,
+/// so a plain invocation must decode it as absent.
+#[test]
+def test_kernels_probe_dir : Bool :=
+    match Command.from_args ["kernels", "motes/kernel_example", "--probe-dir", "/tmp/probes"] {
+        Command.kernels file _verbose probe_dir =>
+            String.beq file "motes/kernel_example"
+                && match probe_dir {
+                    Option.some d => String.beq d "/tmp/probes",
+                    Option.none => false,
+                },
         _ => false,
     }
 
