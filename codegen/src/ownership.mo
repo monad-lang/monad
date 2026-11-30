@@ -241,8 +241,17 @@ def spine_args (t : Term) (acc : List Term) : List Term := match t {
 /// The written head name of a type or an application spine, e.g. `List` in
 /// `List I64`, or `Point`. `none` for anything with no name (a hole, a
 /// function type, an anonymous variable).
+///
+/// The `_opt` suffix is load-bearing, not style: `codegen/src/kernel/loop.mo`
+/// exports a `head_name : Term -> String`, and in the flattened whole-program
+/// scope the two private/public declarations collided. The tree's checker
+/// accepted the collision, but when the Rust host elaborated the tree's own
+/// sources the checker resolved this `Option String` one and reported
+/// `type mismatch: (Option String) vs String` in `detect.mo` -- failing the
+/// bootstrap ladder on `main` itself. Renaming a private helper is the
+/// established remedy for this class (`implementations/2026-11-05-shared-ctor-name-match-miscompile.md`).
 #[partial]
-def head_name (t : Term) : Option String :=
+def head_name_opt (t : Term) : Option String :=
     match spine_head t {
         Term.var _idx dbg =>
             match dbg {
@@ -298,7 +307,7 @@ def fields_classifiable_params (names : NameTable) (ps : List Param) : Bool :=
     match ps {
         List.empty => true,
         List.cons p rest =>
-            let ok := match head_name p.type_ {
+            let ok := match head_name_opt p.type_ {
                 Option.none => false,
                 Option.some h =>
                     scalar_type_name h
@@ -368,7 +377,7 @@ def field_edges_of (names : NameTable) (static : HashMap String Bool) (owner : S
     match fields {
         List.empty => acc,
         List.cons f rest =>
-            let acc1 := match head_name f {
+            let acc1 := match head_name_opt f {
                 Option.none => acc,
                 Option.some h =>
                     if scalar_type_name h then acc
@@ -429,7 +438,7 @@ def application_edges_terms (names : NameTable) (ts : List Term) (acc : List (Pa
 def application_edges_node (names : NameTable) (t : Term) (acc : List (Pair String String)) : List (Pair String String) :=
     match t {
         Term.app _ _ =>
-            match head_name t {
+            match head_name_opt t {
                 Option.none => acc,
                 Option.some h =>
                     match resolve_name names h {
@@ -445,7 +454,7 @@ def application_edges_args (names : NameTable) (owner : String) (args : List Ter
     match args {
         List.empty => acc,
         List.cons a rest =>
-            let acc1 := match head_name a {
+            let acc1 := match head_name_opt a {
                 Option.none => acc,
                 Option.some h =>
                     match resolve_name names h {
@@ -670,7 +679,7 @@ pub def classify_program (scope : Scope) (decls : List Decl) : OwnershipTables :
 /// The Owned verdict for a type term: its drop function, or `none` when it
 /// is Region/unknown. Used both for drop planning and for field recursion.
 pub def drop_fn_for_type (tables : OwnershipTables) (typ : Term) : Option String :=
-    match head_name typ {
+    match head_name_opt typ {
         Option.none => Option.none,
         Option.some h => str_map_lookup h tables.owned,
     }
@@ -687,7 +696,7 @@ pub def drop_fn_for_initializer (tables : OwnershipTables) (t : Term) : Option S
     match term_peel t {
         Term.con con => drop_fn_for_con tables con,
         Term.app _ _ =>
-            match head_name t {
+            match head_name_opt t {
                 Option.none => Option.none,
                 Option.some h =>
                     if member tables.ctors h
