@@ -42,7 +42,10 @@ use lang::mote {
 use lib::pretty {show_term, show_decls}
 // The parser now hands back `DeclS`; this is the embedding the load path
 // applies once the per-file macro-expansion pass has run on it (S4).
-use lib::surface {DeclS, surface_decls_to_legacy}
+use lib::surface {
+    DeclS, DefS, InductiveS, InductConstructorS, InstanceS, StructS,
+    surface_decls_to_legacy,
+}
 use lib::typecheck::name_subst {close_named_vars}
 use lib::typecheck::macro_apply {expand_decl_gen_call}
 use lib::typecheck::macro_expand {MetaIntrinsicCtx, expand_term_with_meta}
@@ -172,14 +175,23 @@ pub def parse_all_decls (input : Text) : ParseResult Text (List Decl) :=
 /// `parse_all_decls` under a feature set (`lang/src/cfg.mo`): declarations
 /// whose `#[cfg]` is false under `env` are dropped before expansion.
 ///
-/// S4's embedding point: the parse and the per-file macro expansion both
-/// run on `Surface`/`DeclS`, and the embed happens here, once, on the way
-/// out. Everything downstream still sees `List Decl`, so this is the only
-/// place the two trees meet on the load path.
-pub def parse_all_decls_cfg (env : CfgEnv) (input : Text) : ParseResult Text (List Decl) :=
+/// The surface twin: parse, then the per-file macro expansion, still on
+/// `DeclS`. The loader stores this tree (S4), so the embed happens once, at
+/// the end of elaboration.
+pub def parse_all_decls_cfg_s (env : CfgEnv) (input : Text) : ParseResult Text (List DeclS) :=
     match decls_parser_located_cfg_s env input {
         ParseResult.success rem decl_list_s =>
-            ParseResult.success rem (surface_decls_to_legacy (expand_decls_s decl_list_s)),
+            ParseResult.success rem (expand_decls_s decl_list_s),
+        ParseResult.fail e => ParseResult.fail e,
+    }
+
+/// `parse_all_decls_cfg_s`, embedded. Everything downstream of the loader
+/// still sees `List Decl`; callers on the load path use the `_s` entry so
+/// the tree reaches `ModuleInfo` unembedded.
+pub def parse_all_decls_cfg (env : CfgEnv) (input : Text) : ParseResult Text (List Decl) :=
+    match parse_all_decls_cfg_s env input {
+        ParseResult.success rem decl_list_s =>
+            ParseResult.success rem (surface_decls_to_legacy decl_list_s),
         ParseResult.fail e => ParseResult.fail e,
     }
 
@@ -254,9 +266,16 @@ pub def try_parse_decls_strict (input : String) (path : Option String) : Result 
 /// no longer carries (the REPL's continuation signal; see
 /// `parse_error_at_eof`).
 pub def try_parse_decls_strict_diag (input : Text) : Result ParseError (List Decl) :=
+    match try_parse_decls_strict_diag_s input {
+        Result.ok decl_list_s => Result.ok (surface_decls_to_legacy decl_list_s),
+        Result.err e => Result.err e,
+    }
+
+/// The surface twin of `try_parse_decls_strict_diag`: strict parse, then the
+/// per-file expansion, no embed.
+pub def try_parse_decls_strict_diag_s (input : Text) : Result ParseError (List DeclS) :=
     match decls_parser_strict_s input {
-        ParseResult.success _ decl_list_s =>
-            Result.ok (surface_decls_to_legacy (expand_decls_s decl_list_s)),
+        ParseResult.success _ decl_list_s => Result.ok (expand_decls_s decl_list_s),
         ParseResult.fail e => Result.err e,
     }
 
@@ -443,6 +462,22 @@ def extract_use_decls_go (decl_list : List Decl) (acc : List ModulePath) : List 
             }
     }
 
+/// `extract_use_decls` over the surface tree: dependency discovery without
+/// an embed.
+pub def extract_use_decls_s (decl_list : List DeclS) : List ModulePath :=
+    extract_use_decls_go_s decl_list List.empty
+
+#[partial]
+def extract_use_decls_go_s (decl_list : List DeclS) (acc : List ModulePath) : List ModulePath :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d rest =>
+            match d {
+                DeclS.use_ds path _ _ => extract_use_decls_go_s rest (List.cons path acc),
+                _ => extract_use_decls_go_s rest acc
+            }
+    }
+
 /// `extract_use_decls`'s filter-preserving sibling: the same walk, but it
 /// keeps the `UseFilter` instead of discarding it (`Decl.use_d path _ _`).
 ///
@@ -464,6 +499,21 @@ def extract_use_filters_go (decl_list : List Decl) (acc : List (Pair ModulePath 
                 Decl.use_d path filter _ =>
                     extract_use_filters_go rest (List.cons (Pair.pair path filter) acc),
                 _ => extract_use_filters_go rest acc
+            }
+    }
+
+def extract_use_filters_s (decl_list : List DeclS) : List (Pair ModulePath UseFilter) :=
+    extract_use_filters_go_s decl_list List.empty
+
+#[partial]
+def extract_use_filters_go_s (decl_list : List DeclS) (acc : List (Pair ModulePath UseFilter)) : List (Pair ModulePath UseFilter) :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d rest =>
+            match d {
+                DeclS.use_ds path filter _ =>
+                    extract_use_filters_go_s rest (List.cons (Pair.pair path filter) acc),
+                _ => extract_use_filters_go_s rest acc
             }
     }
 
@@ -498,6 +548,22 @@ def decl_local_name (d : Decl) : Option String :=
         _ => Option.none
     }
 
+def decl_local_name_s (d : DeclS) : Option String :=
+    match d {
+        DeclS.def_ds dd => match dd { DefS.mk { name := nm, .. } => Option.some (show_name_path nm) },
+        DeclS.def_macro_ds dd =>
+            match dd { DefS.mk { name := nm, .. } => Option.some (show_name_path nm) },
+        DeclS.inductive_ds ind => match ind {
+            InductiveS.mk { name := nm, .. } => Option.some (show_name_path nm)
+        },
+        DeclS.struct_ds st => match st { StructS.mk { name := nm, .. } => Option.some (show_identifier nm) },
+        DeclS.class_ds cls => Option.some (show_identifier cls.name),
+        DeclS.instance_ds ins =>
+            match ins { InstanceS.mk { name := nm, .. } => Option.some (show_identifier nm) },
+        DeclS.decl_gen_ds nm _ _ _ => Option.some (show_name_path nm),
+        _ => Option.none
+    }
+
 /// Every name a module declares, including its inductives' constructors.
 /// Order is declaration order, but nothing depends on it: the only
 /// consumer is a membership test.
@@ -507,6 +573,14 @@ def declared_names_of (decl_list : List Decl) (acc : List String) : List String 
         List.empty => acc,
         List.cons d rest =>
             declared_names_of rest (List.append acc (decl_carried_names d))
+    }
+
+#[partial]
+def declared_names_of_s (decl_list : List DeclS) (acc : List String) : List String :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d rest =>
+            declared_names_of_s rest (List.append acc (decl_carried_names_s d))
     }
 
 /// The names a PUBLIC `use` re-exports with an explicit item. A brace item
@@ -554,6 +628,24 @@ def decl_carried_names (d : Decl) : List String :=
         },
     }
 
+/// `decl_carried_names` over the surface tree.
+def decl_carried_names_s (d : DeclS) : List String :=
+    match d {
+        DeclS.use_ds _path filter public =>
+            if public then use_filter_declared_names filter else List.empty,
+        _ => match decl_local_name_s d {
+            Option.none => List.empty,
+            Option.some nm =>
+                match d {
+                    DeclS.inductive_ds ind => match ind {
+                        InductiveS.mk { constructors, .. } =>
+                            List.cons nm (constructor_names_s nm constructors)
+                    },
+                    _ => List.cons nm List.empty
+                }
+        },
+    }
+
 /// Constructor names, as DECLARED: BOTH the type-qualified spelling
 /// (`List.cons`, the target) and the bare tail (`cons`, the legacy form
 /// kept during the rollout window). A brace item is a name path matched
@@ -586,6 +678,20 @@ def constructor_names (owner : String) (cns : List InductConstructor) : List Str
                     List.cons
                         (String.concat owner (String.concat "." bare))
                         (List.cons bare (constructor_names owner rest))
+            }
+    }
+
+#[partial]
+def constructor_names_s (owner : String) (cns : List InductConstructorS) : List String :=
+    match cns {
+        List.empty => List.empty,
+        List.cons cn rest =>
+            match cn {
+                InductConstructorS.mk { name := nm, .. } =>
+                    let bare : String := show_name_path nm in
+                    List.cons
+                        (String.concat owner (String.concat "." bare))
+                        (List.cons bare (constructor_names_s owner rest))
             }
     }
 
@@ -1313,7 +1419,7 @@ def mote_path_within (m : MoteManifest) (mp : ModulePath) : Option Path :=
 /// function's own note for the `prelude`-inside-a-mote defect that
 /// resolving twice caused.
 #[partial]
-def load_module_decls (base_dir : Path) (mp : ModulePath) : IO (Option (List Decl)) {
+def load_module_decls (base_dir : Path) (mp : ModulePath) : IO (Option (List DeclS)) {
     let resolved <- resolve_module_file base_dir mp;
     match resolved {
         Option.some file_path => load_module_decls_at file_path mp,
@@ -1346,9 +1452,9 @@ def load_module_decls (base_dir : Path) (mp : ModulePath) : IO (Option (List Dec
 /// a genuinely fully-parsed file always leaves it empty; non-empty means
 /// real, un-parsed source content remains.
 #[partial]
-def load_module_decls_of_text (file_path : Path) (mp : ModulePath) (content : String) : IO (Option (List Decl)) := do {
+def load_module_decls_of_text (file_path : Path) (mp : ModulePath) (content : String) : IO (Option (List DeclS)) := do {
     let env <- cfg_env_for_file (Path.to_string file_path) content;
-    let result : ParseResult Text (List Decl) := parse_all_decls_cfg env (Text.of_string content);
+    let result : ParseResult Text (List DeclS) := parse_all_decls_cfg_s env (Text.of_string content);
     match result {
         ParseResult.success rem decl_list =>
             if Input.at_end rem
@@ -1399,7 +1505,7 @@ def load_module_decls_of_text (file_path : Path) (mp : ModulePath) (content : St
 /// shape could also silently load a DIFFERENT file than the one
 /// `file_path` named.
 #[partial]
-def load_module_decls_at (file_path : Path) (mp : ModulePath) : IO (Option (List Decl)) {
+def load_module_decls_at (file_path : Path) (mp : ModulePath) : IO (Option (List DeclS)) {
     let read : Result StreamError String <- IO.read_file file_path;
     load_module_decls_read file_path mp read
 }
@@ -1408,7 +1514,7 @@ def load_module_decls_at (file_path : Path) (mp : ModulePath) : IO (Option (List
 /// unresolved module -- but any other read failure is printed first,
 /// the same channel `load_module_decls_of_text` reports a parse failure
 /// on, so it never passes for a module that is simply absent.
-def load_module_decls_read (file_path : Path) (mp : ModulePath) (read : Result StreamError String) : IO (Option (List Decl)) :=
+def load_module_decls_read (file_path : Path) (mp : ModulePath) (read : Result StreamError String) : IO (Option (List DeclS)) :=
     match read {
         Result.ok content => load_module_decls_of_text file_path mp content,
         Result.err e =>
@@ -1445,7 +1551,7 @@ def load_module_scope (base_dir : Path) (mp : ModulePath) : IO (Option ScopeData
     let opt_decls <- load_module_decls base_dir mp;
     match opt_decls {
         Option.some decl_list => do {
-            let sd : ScopeData := build_scope_from_decls mp decl_list;
+            let sd : ScopeData := build_scope_from_decls mp (surface_decls_to_legacy decl_list);
             return Option.some sd
         },
         Option.none => do {
@@ -1493,7 +1599,7 @@ def extract_all_dependencies_go
                                 Option.some fp => directory_of_path fp,
                                 Option.none => base_dir
                             };
-                        let dep_deps : List ModulePath := extract_use_decls dep_decls;
+                        let dep_deps : List ModulePath := extract_use_decls_s dep_decls;
                         let new_to_visit : List ModulePath := List.append dep_deps tail;
                         let new_visited : List ModulePath := List.cons head visited;
                         extract_all_dependencies_go new_base_dir new_to_visit new_visiting new_visited
@@ -1666,8 +1772,7 @@ def collect_dep_module_infos (to_visit : List PendingModule) (visiting : List Mo
                         // per queued entry instead of in one rolling
                         // variable.
                         let dep_base_dir : Path := directory_of_path info.file_path;
-                        let dep_decls : List Decl := module_decls_of info;
-                        let dep_deps : List ModulePath := extract_use_decls dep_decls;
+                        let dep_deps : List ModulePath := module_decl_uses info.decl_list;
                         let new_to_visit : List PendingModule :=
                             List.append (pending_from dep_base_dir dep_deps) tail;
                         collect_dep_module_infos new_to_visit new_visiting (List.cons info visited) loaded.cache verbose
@@ -4030,6 +4135,68 @@ pub def module_decls_legacy (d : ModuleDecls) : List Decl :=
 /// consumer. A hot path should call a `_s` twin of its pass instead.
 pub def module_decls_of (m : ModuleInfo) : List Decl := module_decls_legacy m.decl_list
 
+/// The `use` module paths a module's declarations name. The loader asks this
+/// per module, so it reads the surface tree directly rather than embedding.
+pub def module_decl_uses (d : ModuleDecls) : List ModulePath :=
+    match d {
+        ModuleDecls.surface_d ds => extract_use_decls_s ds,
+        ModuleDecls.expanded_d ds => extract_use_decls ds,
+    }
+
+/// The `(path, filter)` pairs of a module's `use` lines.
+pub def module_decl_use_filters (d : ModuleDecls) : List (Pair ModulePath UseFilter) :=
+    match d {
+        ModuleDecls.surface_d ds => extract_use_filters_s ds,
+        ModuleDecls.expanded_d ds => extract_use_filters ds,
+    }
+
+/// Every name a module declares -- constructors and `pub use` re-exports
+/// included: the index `use M {name}` resolves against.
+pub def module_decl_names (d : ModuleDecls) : List String :=
+    match d {
+        ModuleDecls.surface_d ds => declared_names_of_s ds List.empty,
+        ModuleDecls.expanded_d ds => declared_names_of ds List.empty,
+    }
+
+/// The inline `#![mote { ... }]` a module declares, if its FIRST declaration
+/// is one, read without embedding the tree.
+pub def module_inline_mote (dir : Path) (d : ModuleDecls) : Option MoteManifest :=
+    match d {
+        ModuleDecls.surface_d ds => inline_mote_of_decls_s dir ds,
+        ModuleDecls.expanded_d ds => inline_mote_of_decls dir ds,
+    }
+
+/// The raw attribute of that first declaration, for the position and key
+/// validations (which must see a MALFORMED attribute too, unlike
+/// `module_inline_mote`).
+pub def module_decl_first_mote_attr (d : ModuleDecls) : Option Attribute :=
+    match d {
+        ModuleDecls.surface_d ds =>
+            match ds {
+                List.empty => Option.none,
+                List.cons first _rest => match first {
+                    DeclS.mote_ds attr => Option.some attr,
+                    _ => Option.none
+                }
+            },
+        ModuleDecls.expanded_d ds =>
+            match ds {
+                List.empty => Option.none,
+                List.cons first _rest => match first {
+                    Decl.mote_d attr => Option.some attr,
+                    _ => Option.none
+                }
+            },
+    }
+
+/// Does the module carry an `#![mote { ... }]` attribute ANYWHERE? Used to
+/// report a misplaced one without embedding the tree.
+pub def module_decl_has_mote_attr (d : ModuleDecls) : Bool :=
+    match d {
+        ModuleDecls.surface_d ds => has_mote_attr_s ds,
+        ModuleDecls.expanded_d ds => has_mote_attr ds,
+    }
+
 /// `m` with its declarations replaced by a legacy list: what every
 /// post-elaboration rewrite (qualification included) means.
 pub def module_info_with_decls (m : ModuleInfo) (decls : List Decl) : ModuleInfo :=
@@ -4117,6 +4284,35 @@ def load_module_with_info_cached (base_dir : Path) (mp : ModulePath) (cache : Mo
     }
 }
 
+/// `cache` with every entry replaced by the module of the same path in
+/// `mods`, the elaborated (all-`expanded_d`) set: those are the SAME values
+/// the elaboration's result carries, so the cache and the result share one
+/// legacy tree. An entry `mods` does not carry is embedded on its own.
+///
+/// Called once a module set has been elaborated. Without it a batch run
+/// retains the surface tree in the cache AND every group's embedded tree
+/// until the run ends; with it, each group's surface lists become
+/// collectable once its embedded modules replace them.
+#[partial]
+def cache_embedded_go (entries : List ModuleInfo) (mods : List ModuleInfo)
+    (acc : ModuleMap ModuleInfo) : ModuleMap ModuleInfo :=
+    match entries {
+        List.empty => acc,
+        List.cons m rest =>
+            let e : ModuleInfo :=
+                match find_module_by_path mods m.path {
+                    Option.some hit => hit,
+                    Option.none => module_info_embedded m,
+                } in
+            cache_embedded_go rest mods (module_map_insert m.path e acc),
+    }
+
+pub def module_info_cache_embedded (mods : List ModuleInfo) (cache : ModuleInfoCache) : ModuleInfoCache :=
+    { entries := cache_embedded_go (module_info_cache_entries cache) mods module_map_empty,
+        hits := cache.hits,
+        misses := cache.misses,
+    }
+
 def show_module_info (m : ModuleInfo) : String :=
     match m {
         mk path file decl_list =>
@@ -4152,6 +4348,28 @@ pub def make_module_info (path : ModulePath) (file_path : Path) (decls : List De
 /// `all` too, matching `load_file_modules_cached_go`).
 pub def make_loaded_modules (main : ModuleInfo) (all : List ModuleInfo) : LoadedModules :=
     { main_module := main, all_modules := all }
+
+/// One module with its surface tree embedded. Elaboration's entry embeds
+/// every module once; the legacy island and codegen's hand-off read the
+/// result.
+pub def module_info_embedded (m : ModuleInfo) : ModuleInfo :=
+    match m.decl_list {
+        ModuleDecls.expanded_d _ => m,
+        ModuleDecls.surface_d ds =>
+            ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (surface_decls_to_legacy ds)),
+    }
+
+#[partial]
+def loaded_modules_embedded_go (mods : List ModuleInfo) : List ModuleInfo :=
+    match mods {
+        List.empty => List.empty,
+        List.cons m rest => List.cons (module_info_embedded m) (loaded_modules_embedded_go rest)
+    }
+
+/// Every module's declarations as legacy decls, embedded once per module.
+pub def loaded_modules_embedded (loaded : LoadedModules) : LoadedModules :=
+    make_loaded_modules (module_info_embedded (get_loaded_main loaded))
+        (loaded_modules_embedded_go (get_loaded_all loaded))
 
 def show_loaded_modules (m : LoadedModules) : String :=
     match m {
@@ -4204,11 +4422,14 @@ pub def make_module_source (path : ModulePath) (mote : String)
 pub def module_info_of_source (ms : ModuleSource) : Result String ModuleInfo :=
     match ms {
         { path, mote, file_path, source } =>
-            match try_parse_decls_strict source (Option.some (Path.to_string file_path)) {
+            match try_parse_decls_strict_diag_s (Text.of_string source) {
                 Result.err e =>
-                    Result.err (String.concat (Path.to_string file_path) (String.concat ": " e)),
-                Result.ok decls =>
-                    Result.ok (make_module_info path file_path (rewrite_lib_uses mote decls)),
+                    Result.err (String.concat (Path.to_string file_path)
+                        (String.concat ": "
+                            (show_parse_error source (Option.some (Path.to_string file_path)) e))),
+                Result.ok decls_s =>
+                    Result.ok (ModuleInfo.mk path file_path
+                        (ModuleDecls.surface_d (rewrite_lib_uses_s mote decls_s))),
             },
     }
 
@@ -4252,7 +4473,7 @@ def load_sources_go (pending : List ModulePath) (seen : List ModulePath)
                             match module_info_of_source ms {
                                 Result.err e => Result.err e,
                                 Result.ok info =>
-                                    let deps : List ModulePath := extract_use_decls (module_decls_of info)
+                                    let deps : List ModulePath := module_decl_uses info.decl_list
                                     in
                                     load_sources_go (List.append deps rest)
                                         (List.cons mp seen) (List.cons info visited) sources reject,
@@ -4271,14 +4492,13 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
     : Result String LoadedModules :=
     match main {
         ModuleInfo.mk mp_path file_path decl_list =>
-            let legacy : List Decl := module_decls_legacy decl_list in
-            let pending : List ModulePath := List.append seeds (extract_use_decls legacy)
+            let pending : List ModulePath := List.append seeds (module_decl_uses decl_list)
             in
             match load_sources_go pending List.empty List.empty sources reject {
                 Result.err e => Result.err e,
                 Result.ok infos =>
-                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy) in
-                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy) in
+                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
+                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
                     Result.ok (make_loaded_modules main_info (List.cons main_again infos)),
             },
     }
@@ -4449,6 +4669,17 @@ def has_lib_use (decls : List Decl) : Bool :=
             }
     }
 
+def has_lib_use_s (decls : List DeclS) : Bool :=
+    match decls {
+        List.empty => false,
+        List.cons d rest =>
+            match d {
+                DeclS.use_ds path _ _ =>
+                    if is_lib_alias path then true else has_lib_use_s rest,
+                _ => has_lib_use_s rest
+            }
+    }
+
 def is_lib_alias (mp : ModulePath) : Bool :=
     match mp {
         ModulePath.mk ids =>
@@ -4472,6 +4703,20 @@ def rewrite_lib_use_decl (mote : String) (d : Decl) : Decl :=
         _ => d
     }
 
+pub def rewrite_lib_uses_s (mote : String) (decls : List DeclS) : List DeclS :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (rewrite_lib_use_decl_s mote d) (rewrite_lib_uses_s mote rest)
+    }
+
+def rewrite_lib_use_decl_s (mote : String) (d : DeclS) : DeclS :=
+    match d {
+        DeclS.use_ds path filter public =>
+            DeclS.use_ds (lib_alias_path mote path) filter public,
+        _ => d
+    }
+
 /// `lib.a.b` -> `<mote>.a.b`; a bare `lib` -> `<mote>`, which resolves to
 /// that mote's `src/lib.mo` like any other one-segment mote reference.
 def lib_alias_path (mote : String) (mp : ModulePath) : ModulePath :=
@@ -4486,12 +4731,30 @@ def lib_alias_path (mote : String) (mp : ModulePath) : ModulePath :=
             }
     }
 
-#[partial]
-def resolve_lib_alias_decls_opt (base_dir : Path) (decls : Option (List Decl)) : IO (Option (List Decl)) := do {
+/// `resolve_lib_alias_decls` over the surface tree: the load path's own
+/// rewrite, before the embed.
+def resolve_lib_alias_decls_s (base_dir : Path) (decls : List DeclS) : IO (List DeclS) := do {
+    if has_lib_use_s decls
+    then do {
+        match inline_mote_of_decls_s base_dir decls {
+            Option.some m => return (rewrite_lib_uses_s m.name decls),
+            Option.none => do {
+                let mote <- Mote.discover base_dir;
+                match mote {
+                    Option.some m => return (rewrite_lib_uses_s m.name decls),
+                    Option.none => return decls
+                }
+            }
+        }
+    }
+    else return decls
+}
+
+def resolve_lib_alias_decls_opt_s (base_dir : Path) (decls : Option (List DeclS)) : IO (Option (List DeclS)) := do {
     match decls {
         Option.none => return Option.none,
         Option.some dl => do {
-            let rewritten : List Decl <- resolve_lib_alias_decls base_dir dl;
+            let rewritten : List DeclS <- resolve_lib_alias_decls_s base_dir dl;
             return (Option.some rewritten)
         }
     }
@@ -4515,8 +4778,8 @@ def load_module_with_info_at (base_dir : Path) (mp : ModulePath) : IO (Option Mo
             // free to disagree with the first answer. See that function's
             // own note for the `prelude`-inside-a-mote defect this caused.
             let actual_base_dir : Path := directory_of_path file_path;
-            let raw_decls : Option (List Decl) <- load_module_decls_at file_path mp;
-            let decl_list <- resolve_lib_alias_decls_opt actual_base_dir raw_decls;
+            let raw_decls : Option (List DeclS) <- load_module_decls_at file_path mp;
+            let decl_list <- resolve_lib_alias_decls_opt_s actual_base_dir raw_decls;
             match decl_list {
                 Option.some decl_list => do {
                     // Bound with an explicit annotation rather than written
@@ -4533,7 +4796,7 @@ def load_module_with_info_at (base_dir : Path) (mp : ModulePath) : IO (Option Mo
                     // `char*` -- a SIGSEGV in `__strlen_avx2` on the very first
                     // module load, which is every `check`/`compile` this
                     // compiler runs on itself.
-                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.expanded_d decl_list);
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.surface_d decl_list);
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -4564,11 +4827,11 @@ def load_module_with_info_from_source (base_dir : Path) (mp : ModulePath) (sourc
         Option.none => do { return Option.none },
         Option.some file_path => do {
             let actual_base_dir : Path := directory_of_path file_path;
-            let raw_decls : Option (List Decl) <- load_module_decls_of_text file_path mp source;
-            let decl_list <- resolve_lib_alias_decls_opt actual_base_dir raw_decls;
+            let raw_decls : Option (List DeclS) <- load_module_decls_of_text file_path mp source;
+            let decl_list <- resolve_lib_alias_decls_opt_s actual_base_dir raw_decls;
             match decl_list {
                 Option.some decl_list => do {
-                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.expanded_d decl_list);
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.surface_d decl_list);
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -4722,6 +4985,25 @@ def validate_declared_deps (infos : List ModuleInfo) : IO (List String) :=
 def is_mote_attr_decl (d : Decl) : Bool :=
     match d { Decl.mote_d _ => true, _ => false }
 
+def is_mote_attr_decl_s (d : DeclS) : Bool :=
+    match d { DeclS.mote_ds _ => true, _ => false }
+
+#[partial]
+def has_mote_attr (decl_list : List Decl) : Bool :=
+    match decl_list {
+        List.empty => false,
+        List.cons d rest =>
+            if is_mote_attr_decl d then true else has_mote_attr rest
+    }
+
+#[partial]
+def has_mote_attr_s (decl_list : List DeclS) : Bool :=
+    match decl_list {
+        List.empty => false,
+        List.cons d rest =>
+            if is_mote_attr_decl_s d then true else has_mote_attr_s rest
+    }
+
 /// The inline mote a module declares, if its FIRST declaration is a
 /// `#![mote { ... }]`. `none` otherwise -- including when the attribute is
 /// present but misplaced, which `validate_mote_attr_position` reports
@@ -4737,10 +5019,20 @@ def inline_mote_of_decls (dir : Path) (decl_list : List Decl) : Option MoteManif
             }
     }
 
+def inline_mote_of_decls_s (dir : Path) (decl_list : List DeclS) : Option MoteManifest :=
+    match decl_list {
+        List.empty => Option.none,
+        List.cons first _rest =>
+            match first {
+                DeclS.mote_ds attr => Mote.manifest_of_attr dir attr,
+                _ => Option.none
+            }
+    }
+
 /// The mote a module belongs to: an inline `#![mote { ... }]` attribute
 /// wins when present, otherwise the enclosing `mote.toml`.
 def mote_of_module (info : ModuleInfo) : IO (Option MoteManifest) := do {
-    match inline_mote_of_decls (Path.directory info.file_path) (module_decls_of info) {
+    match module_inline_mote (Path.directory info.file_path) info.decl_list {
         Option.some m => return (Option.some m),
         Option.none => Mote.discover (Path.directory info.file_path)
     }
@@ -4810,21 +5102,12 @@ def ownership_refusal_go (mods : List ModuleInfo) (seen : List String) : IO (Opt
 /// At most one error, matching `gate_declared_deps`'s one-message
 /// convention: the first misplaced attribute is the one to fix.
 def validate_mote_attr_position (info : ModuleInfo) : List String :=
-    match (module_decls_of info) {
-        List.empty => List.empty,
-        List.cons first rest =>
-            if is_mote_attr_decl first
-            then List.empty
-            else misplaced_mote_attr (Path.to_string info.file_path) rest
-    }
-
-def misplaced_mote_attr (file : String) (decl_list : List Decl) : List String :=
-    match decl_list {
-        List.empty => List.empty,
-        List.cons d rest =>
-            if is_mote_attr_decl d
-            then [misplaced_mote_attr_error file]
-            else misplaced_mote_attr file rest
+    match module_decl_first_mote_attr info.decl_list {
+        Option.some _ => List.empty,
+        Option.none =>
+            if module_decl_has_mote_attr info.decl_list
+            then [misplaced_mote_attr_error (Path.to_string info.file_path)]
+            else List.empty
     }
 
 def misplaced_mote_attr_error (file : String) : String :=
@@ -4837,13 +5120,9 @@ def misplaced_mote_attr_error (file : String) : String :=
 /// misplaced attribute gets the position error, not a pile of key errors
 /// about an annotation that does not work at all.
 def validate_mote_attr_keys (info : ModuleInfo) : List String :=
-    match (module_decls_of info) {
-        List.empty => List.empty,
-        List.cons first _rest =>
-            match first {
-                Decl.mote_d attr => Mote.mote_attr_unknown_keys attr,
-                _ => List.empty
-            }
+    match module_decl_first_mote_attr info.decl_list {
+        Option.some attr => Mote.mote_attr_unknown_keys attr,
+        Option.none => List.empty
     }
 
 /// Both halves of the inline attribute's own validation, empty when the file
@@ -4856,7 +5135,7 @@ def validate_module_deps (info : ModuleInfo) : IO (List String) := do {
     match validate_mote_attr info {
         List.cons e _ => return [e],
         List.empty => do {
-            let uses : List ModulePath := extract_use_decls (module_decls_of info);
+            let uses : List ModulePath := module_decl_uses info.decl_list;
             let mote <- mote_of_module info;
             // Checked for EVERY file, script mode included: a one-off has no
             // manifest to declare a mote in, so a bare `use io` is both most
@@ -4957,7 +5236,7 @@ def use_head_mote (u : ModulePath) : Option String :=
 
 #[partial]
 def validate_use_names (infos : List ModuleInfo) (info : ModuleInfo) : List String :=
-    check_use_filters infos info (extract_use_filters (module_decls_of info))
+    check_use_filters infos info (module_decl_use_filters info.decl_list)
 
 #[partial]
 def check_use_filters (infos : List ModuleInfo) (info : ModuleInfo) (uses : List (Pair ModulePath UseFilter)) : List String :=
@@ -4983,7 +5262,7 @@ def check_one_use_filter (infos : List ModuleInfo) (info : ModuleInfo) (path : M
                 // guessing here would report it twice.
                 Option.none => List.empty,
                 Option.some target =>
-                    check_use_items infos info path (declared_names_of (module_decls_of target) List.empty) items
+                    check_use_items infos info path (module_decl_names target.decl_list) items
             }
     }
 
@@ -5014,7 +5293,7 @@ def check_use_sub (infos : List ModuleInfo) (info : ModuleInfo) (path : ModulePa
     match find_module_by_path infos sub_path {
         Option.none => List.empty,
         Option.some target =>
-            check_use_items infos info sub_path (declared_names_of (module_decls_of target) List.empty) items
+            check_use_items infos info sub_path (module_decl_names target.decl_list) items
     }
 
 /// `lang/scope.mo`'s `path_extend`, which is not exported -- a
@@ -6073,8 +6352,7 @@ pub def load_modules_from_main (main : ModuleInfo) (cache : ModuleInfoCache) (ve
     match main {
         ModuleInfo.mk mp_path file_path decl_list => do {
             let main_base_dir : Path := directory_of_path file_path;
-            let legacy : List Decl := module_decls_legacy decl_list;
-            let direct_deps : List ModulePath := extract_use_decls legacy;
+            let direct_deps : List ModulePath := module_decl_uses decl_list;
             // `List.append`, not `++`: `Append.append` needs an
             // `Append (List A)` instance that is absent from some
             // closures (see the note this comment replaced in
@@ -6090,8 +6368,8 @@ pub def load_modules_from_main (main : ModuleInfo) (cache : ModuleInfoCache) (ve
             // Annotated locals, never inlined `Result.ok { ... }` --
             // same constructor-argument struct-literal pitfall documented
             // at `load_module_with_info`'s own `Option.some info`.
-            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy);
-            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path (ModuleDecls.expanded_d legacy);
+            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
+            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
             let all_modules : List ModuleInfo := List.cons main_again walked.infos;
             let loaded : LoadedModules := { main_module := main_info, all_modules := all_modules };
             let result : LoadedAndCache := { loaded := Result.ok loaded, cache := walked.cache };
@@ -7003,6 +7281,14 @@ pub def elaborate_loaded_modules_pure
 pub def elaborate_loaded_modules_pure_for_targets
     (loaded : LoadedModules) (targets : List ModulePath) (check_deps : Bool)
     : Result String ElaboratedModules :=
+    elaborate_loaded_modules_embedded (loaded_modules_embedded loaded) targets check_deps
+
+/// The legacy half: every module is already `expanded_d` (see
+/// `elaborate_loaded_modules_pure_for_targets`), so every pass below and the
+/// returned `LoadedModules` are one tree.
+def elaborate_loaded_modules_embedded
+    (loaded : LoadedModules) (targets : List ModulePath) (check_deps : Bool)
+    : Result String ElaboratedModules :=
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_path : ModulePath := target_module.path in
     let decl_groups : List DeclGroup :=
@@ -7617,7 +7903,22 @@ def elaborate_loaded_modules_cached_go (file_path : String) (check_deps : Bool) 
     // the identical note in `collect_dep_module_infos` above.
     let elaborated_result : Result String ElaboratedModules <- elaborate_loaded_set source lc.loaded check_deps;
     let _t_post : I64 <- bench_step verbose "  elab: post-load (pure)" t0 0;
-    let out : ElaboratedAndCache := { elaborated := elaborated_result, cache := out_cache };
+    // Hand the cache the SAME embedded modules the result carries, so a
+    // batch run stops retaining each group's surface tree beside its
+    // embedded one (`module_info_cache_embedded`'s own note).
+    let cache_after : ModuleInfoCache :=
+        match elaborated_result {
+            Result.ok em => module_info_cache_embedded (get_loaded_all em.loaded) out_cache,
+            // A gate failure still has the raw set (`lc.loaded`): embedding
+            // it keeps a retried target on one tree. A load failure has
+            // nothing to embed, so the cache is left as it was.
+            Result.err _ =>
+                match lc.loaded {
+                    Result.ok lm => module_info_cache_embedded (get_loaded_all lm) out_cache,
+                    Result.err _ => out_cache,
+                },
+        };
+    let out : ElaboratedAndCache := { elaborated := elaborated_result, cache := cache_after };
     return out
 }
 

@@ -5,17 +5,27 @@
 use lang::types {
     Attribute, DebugName, Def, Decl, FieldPattern, Identifier, Literal, Location,
     MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
-    StructLitField, Term, UseFilter,
+    StructLitField, Term, UseFilter, UseItem,
     Visibility, field_access_chain, term_loc,
 }
 use lib::surface {
-    DeclS, DefS, SLiteral, SMatchCase, SStructLitField, Surface, s_field_access_chain,
+    DeclS, DefS, InductiveS, InductConstructorS, InstanceS, SLiteral, SMatchCase,
+    SStructLitField, StructS, ClassS, Surface, s_field_access_chain,
     surface_decls_to_legacy, surface_def_to_legacy, surface_strip_ctx,
     surface_to_legacy,
 }
 use lib::pretty {show_decl, show_decls}
 use lib::cfg {CfgEnv, CfgEnv.empty}
-use std::list {List.all}
+use std::list {List.all, List.contains_by}
+use std::path {Path}
+use lib::scope {modpath_eq}
+use lang::module {
+    LoadedModules, ModuleDecls, ModuleInfo, ModuleSource, get_loaded_all, get_loaded_main,
+    loaded_modules_embedded, make_loaded_modules, make_module_source,
+    module_decl_first_mote_attr, module_decl_has_mote_attr, module_decl_names,
+    module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses,
+    try_parse_decls_strict,
+}
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
 use lang::parser {
     decls_parser, decls_parser_located_cfg, decls_parser_located_cfg_s,
@@ -240,3 +250,104 @@ def test_expand_decls_s_embeds_like_the_legacy_expansion : Bool :=
 #[test]
 def test_expand_decls_s_keeps_the_decl_count : Bool :=
     I64.beq (List.length (expand_decls_s c2_forms)) (List.length c2_forms)
+
+// --- C4: the load-time metadata walks on the surface tree ----------------
+//
+// Each accessor's surface arm must answer exactly what its expanded arm
+// (the already-trusted legacy walk) answers, over a list that spells every
+// name-carrying declaration kind.
+
+def c4_ctor (name : String) : InductConstructorS :=
+    InductConstructorS.mk (NamePath.mk [Identifier.id name]) List.empty Surface.hole
+
+def c4_forms : List DeclS := [
+    DeclS.use_ds (ModulePath.mk [Identifier.id "std", Identifier.id "list"])
+        (UseFilter.use_items [UseItem.use_name (Identifier.id "List.map")]) true,
+    DeclS.def_ds (c2_plain_def "top"),
+    DeclS.inductive_ds (InductiveS.mk (NamePath.mk [Identifier.id "Box"]) List.empty Surface.hole
+        [c4_ctor "box"] List.empty Visibility.package_private),
+    DeclS.struct_ds (StructS.mk (Identifier.id "Point") List.empty List.empty
+        Visibility.package_private),
+    DeclS.class_ds (ClassS.mk (Identifier.id "Show") List.empty List.empty List.empty
+        Visibility.package_private Option.none List.empty),
+    DeclS.instance_ds (InstanceS.mk (Identifier.id "showI64")
+        (NamePath.mk [Identifier.id "Show"]) List.empty List.empty
+        Visibility.package_private List.empty List.empty),
+    DeclS.use_ds (ModulePath.mk [Identifier.id "lib", Identifier.id "io"]) UseFilter.use_bare false,
+    DeclS.mote_ds (Attribute.mk (Identifier.id "mote") List.empty),
+]
+
+def c4_both (ds : List DeclS) : Pair (List ModulePath) (List ModulePath) :=
+    Pair.pair (module_decl_uses (ModuleDecls.surface_d ds))
+        (module_decl_uses (ModuleDecls.expanded_d (surface_decls_to_legacy ds)))
+
+def modpaths_agree (p : Pair (List ModulePath) (List ModulePath)) : Bool :=
+    match p {
+        Pair.pair a b =>
+            I64.beq (List.length a) (List.length b)
+                && List.all (fn x => List.contains_by modpath_eq x b) a,
+    }
+
+#[test]
+def test_module_decl_uses_agrees_on_both_arms : Bool :=
+    modpaths_agree (c4_both c4_forms)
+
+def names_agree (a : List String) (b : List String) : Bool :=
+    I64.beq (List.length a) (List.length b)
+        && List.all (fn x => List.contains_by String.beq x b) a
+
+#[test]
+def test_module_decl_names_agrees_on_both_arms : Bool :=
+    names_agree
+        (module_decl_names (ModuleDecls.surface_d c4_forms))
+        (module_decl_names (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)))
+
+def attr_presence_agrees (a : Option Attribute) (b : Option Attribute) : Bool :=
+    match a {
+        Option.some _ => match b { Option.some _ => true, Option.none => false },
+        Option.none => match b { Option.some _ => false, Option.none => true },
+    }
+
+#[test]
+def test_module_decl_first_mote_attr_agrees_on_both_arms : Bool :=
+    attr_presence_agrees
+        (module_decl_first_mote_attr (ModuleDecls.surface_d c4_forms))
+        (module_decl_first_mote_attr (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)))
+        && attr_presence_agrees
+            (module_decl_first_mote_attr (ModuleDecls.surface_d c2_forms))
+            (module_decl_first_mote_attr
+                (ModuleDecls.expanded_d (surface_decls_to_legacy c2_forms)))
+
+#[test]
+def test_module_decl_has_mote_attr_agrees_on_both_arms : Bool :=
+    let a : Bool := module_decl_has_mote_attr (ModuleDecls.surface_d c4_forms) in
+    let b : Bool :=
+        module_decl_has_mote_attr (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)) in
+    if a then b else Bool.not b
+
+#[test]
+def test_loaded_modules_embedded_embeds_each_module_once : Bool :=
+    let info : ModuleInfo :=
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) (Path.unsafe "t.mo")
+            (ModuleDecls.surface_d c4_forms) in
+    let embedded : LoadedModules := loaded_modules_embedded (make_loaded_modules info [info]) in
+    String.beq (show_decls (module_decls_of (get_loaded_main embedded)))
+        (show_decls (surface_decls_to_legacy c4_forms))
+        && I64.beq (List.length (get_loaded_all embedded)) 1
+
+#[test]
+def test_module_info_of_source_matches_the_legacy_pipeline : Bool :=
+    let src : String := "use lib::io\npub def f : I64 := 1\n" in
+    let ms : ModuleSource :=
+        make_module_source (ModulePath.mk [Identifier.id "t"]) "tmote"
+            (Path.unsafe "t.mo") src in
+    match module_info_of_source ms {
+        Result.err _ => false,
+        Result.ok info =>
+            match try_parse_decls_strict src Option.none {
+                Result.err _ => false,
+                Result.ok raw =>
+                    String.beq (show_decls (module_decls_of info))
+                        (show_decls (rewrite_lib_uses "tmote" raw)),
+            }
+    }
