@@ -7,6 +7,11 @@
 /// this module cannot spell is the cheapest possible enforcement of that --
 /// stronger than a subset rule, because there is no op to emit.
 ///
+/// The one allocation in this backend's output belongs to a Phase 3 RUNNER
+/// PROBE, which is not a kernel: `codegen/src/kernel/probe.mo` composes that
+/// `memref.alloc` itself from `MlirOp.assign`. Do not "fix" the omission by
+/// adding the op here -- the kernel emitter would gain it too.
+///
 /// ## The subscript is what makes this dialect's syntax special
 ///
 /// `memref.store %v, %b[%i] : memref<16xf32>` puts one operand BEFORE the
