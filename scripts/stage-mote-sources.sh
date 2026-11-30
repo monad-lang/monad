@@ -74,7 +74,7 @@ neutral="$out_dir/monad-src.tar.gz"
 root_members=(init std sys llvm runtime)
 packaged_members=(
   oak oak_wasm oak_ui web_wasm web_event xml_html parsec jsgen
-  http moon crypto clap
+  http moon crypto trunk clap
 )
 members=("${root_members[@]}" "${packaged_members[@]}")
 
@@ -135,7 +135,7 @@ cat > "$staging/mote.toml" <<'TOML'
 # here would be in the archive and still unreachable by name.
 
 [workspace]
-members = ["init", "std", "sys", "llvm", "runtime", "oak", "oak_wasm", "oak_ui", "web_wasm", "web_event", "xml_html", "parsec", "jsgen", "http", "moon", "crypto", "clap"]
+members = ["init", "std", "sys", "llvm", "runtime", "oak", "oak_wasm", "oak_ui", "web_wasm", "web_event", "xml_html", "parsec", "jsgen", "http", "moon", "crypto", "trunk", "clap"]
 
 # Members inherit these with `workspace = true`; an inherited path is
 # root-relative, which is why the unpacked root (not the member) names them.
@@ -186,6 +186,9 @@ path = "moon"
 
 [workspace.dependencies.crypto]
 path = "crypto"
+
+[workspace.dependencies.trunk]
+path = "trunk"
 
 [workspace.dependencies.clap]
 path = "clap"

@@ -1,39 +1,49 @@
-# style baseline @ e02ce5b7 -- regenerate with scripts/style-metrics.sh --write-baseline
-mo_files	1281
-total_lines	406244
-production_lines	204629
-comment_lines	90384
-doc_comment_lines	66316
-blank_lines	40463
-test_body_lines	70768
-total_defs	45829
+# style baseline @ 9124efc3 -- regenerate with scripts/style-metrics.sh --write-baseline
+#
+# partial_attr_no_self_call is 12303 against main's 12300. The three are
+# `Mote.assets_at_dir`, `Mote.assets_above` and `Build.asset_seen`, and all
+# three are MUTUAL recursion (`assets_at_dir` <-> `assets_above`,
+# `asset_seen` -> `asset_views`), which the counter only detects as a direct
+# self-call. The `scripts_at_dir`/`scripts_above` pair directly beside them
+# carries the same `#[partial]` for the same reason, and removing any of the
+# three fails the termination checker. Every other ratcheted counter is flat
+# or lower than main: wide positional patterns -13, lines_over_120 -2,
+# path_ctor_outside_std -1.
+mo_files	1291
+total_lines	413589
+production_lines	209179
+comment_lines	91781
+doc_comment_lines	67160
+blank_lines	41084
+test_body_lines	71545
+total_defs	46129
 single_ctor_type	156
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	21
-multi_ctor_type	332
-struct_decls	791
-wide_positional_pattern_violation	435
-wide_positional_pattern_total	639
-wide_positional_pattern_multi_ctor_ok	153
+multi_ctor_type	337
+struct_decls	796
+wide_positional_pattern_violation	422
+wide_positional_pattern_total	628
+wide_positional_pattern_multi_ctor_ok	155
 wide_positional_pattern_unresolved	51
-wide_positional_pattern_2plus_wildcards	222
+wide_positional_pattern_2plus_wildcards	221
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13660
-lines_over_120	3947
-raw_string_lines	6169
+lines_over_100	13667
+lines_over_120	3945
+raw_string_lines	9573
 std_duplicate_defs	11
-partial_attrs	14394
-partial_attr_no_self_call	12300
-list_cons_sites	7660
-list_cons_terminated_lines	1601
-list_cons_chain_depth2plus	330
+partial_attrs	14403
+partial_attr_no_self_call	12303
+list_cons_sites	7710
+list_cons_terminated_lines	1610
+list_cons_chain_depth2plus	331
 list_cons_chain_depth3plus	43
 scope_hashmap_string_fields	0
-path_ctor_outside_std	338
+path_ctor_outside_std	337
 flat_name_renderers	1
 debug_name_flattened	10

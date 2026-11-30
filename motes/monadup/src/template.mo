@@ -253,11 +253,10 @@ pub def Template.gen_web_js_script : String :=
         ++ "// `monad asset web --dry-run` prints the key of the exact set a deploy\n"
         ++ "// would use.\n"
         ++ "\n"
-        ++ "use web_wasm::deploy {WebApp.write_js, WebAppOptions, WebAppOptions.default}\n"
+        ++ "use web_wasm::deploy {WebApp.write_js}\n"
         ++ "\n"
         ++ "def main : IO Unit := do {\n"
-        ++ "    let opts : WebAppOptions := WebAppOptions.default \"app.wasm\";\n"
-        ++ "    let w <- WebApp.write_js (Path.of \"dist\") opts;\n"
+        ++ "    let w <- WebApp.write_js (Path.of \"dist\");\n"
         ++ "    match w {\n"
         ++ "        Result.err e => do {\n"
         ++ "            IO.write_stderr (\"gen-web-js: \" ++ e ++ \"\\n\");\n"
@@ -588,25 +587,25 @@ pub def Template.files (t : Template) (dir : Path) (name : String) : List (Pair 
 /// was dispatched on, so no arm shares an affine binder.
 #[terminating]
 def Template.manifest_file (t : Template) (dir : Path) (name : String) : Pair Path String :=
-    Pair.pair (Path.join dir (Path.path "mote.toml")) (Template.manifest t name)
+    Pair.pair (Path.child dir "mote.toml") (Template.manifest t name)
 
 #[terminating]
 def Template.gitignore_file (dir : Path) : Pair Path String :=
-    Pair.pair (Path.join dir (Path.path ".gitignore")) Scaffold.gitignore
+    Pair.pair (Path.child dir ".gitignore") Scaffold.gitignore
 
 def Template.readme_file (t : Template) (dir : Path) (name : String) : Pair Path String :=
-    Pair.pair (Path.join dir (Path.path "README.md")) (Template.render t name)
+    Pair.pair (Path.child dir "README.md") (Template.render t name)
 
 def Template.bin_files (dir : Path) (name : String) : List (Pair Path String) := [
     Template.manifest_file Template.bin dir name,
-    Pair.pair (Path.join dir (Path.path "src/main.mo")) (Scaffold.main_source name),
+    Pair.pair (Path.child dir "src/main.mo") (Scaffold.main_source name),
     Template.readme_file Template.bin dir name,
     Template.gitignore_file dir,
 ]
 
 def Template.oak_files (dir : Path) (name : String) : List (Pair Path String) := [
     Template.manifest_file Template.oak dir name,
-    Pair.pair (Path.join dir (Path.path "src/main.mo")) (Template.oak_main name),
+    Pair.pair (Path.child dir "src/main.mo") (Template.oak_main name),
     Pair.pair (Template.script_path dir "build.mo")
         (Template.build_script "src/main.mo"),
     Pair.pair (Template.script_path dir "gen-web-js.mo")
@@ -617,15 +616,15 @@ def Template.oak_files (dir : Path) (name : String) : List (Pair Path String) :=
 
 def Template.moon_files (dir : Path) (name : String) : List (Pair Path String) := [
     Template.manifest_file Template.moon dir name,
-    Pair.pair (Path.join dir (Path.path "src/main.mo")) (Template.moon_main name),
+    Pair.pair (Path.child dir "src/main.mo") (Template.moon_main name),
     Template.readme_file Template.moon dir name,
     Template.gitignore_file dir,
 ]
 
 def Template.oak_moon_files (dir : Path) (name : String) : List (Pair Path String) := [
     Template.manifest_file Template.oak_moon dir name,
-    Pair.pair (Path.join dir (Path.path "src/main.mo")) (Template.oak_moon_main name),
-    Pair.pair (Path.join dir (Path.path "src/client.mo")) (Template.oak_moon_client name),
+    Pair.pair (Path.child dir "src/main.mo") (Template.oak_moon_main name),
+    Pair.pair (Path.child dir "src/client.mo") (Template.oak_moon_client name),
     Pair.pair (Template.script_path dir "build.mo")
         (Template.build_script "src/client.mo"),
     Pair.pair (Template.script_path dir "gen-web-js.mo")
