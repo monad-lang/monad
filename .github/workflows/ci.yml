@@ -725,6 +725,32 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-goldens.sh --require "$MONAD_CI_BIN"
 
+      # Phase 3: per-kernel numeric assertions through `mlir-runner`, with
+      # no linking. `monad kernels --probe-dir` renders a zero-argument
+      # probe per kernel; the script lowers it and compares the printed
+      # value with a pinned expected number. The probe's fill convention
+      # and the returned-buffer rule live in `codegen/src/kernel/probe.mo`.
+      #
+      # `--require`: a toolchain job must not report green having executed
+      # no probe (the script's default is a clean SKIP).
+      - name: MLIR runner probes (numeric assertions, no linking)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-mlir-probes.sh --require "$MONAD_CI_BIN"
+
+      # Phase 3: the two-way differential. The same source is built with
+      # kernels compiled through MLIR and with `MONAD_KERNEL=off` compiling
+      # the reference bodies; the outputs must match each other and a
+      # checked-in golden. The build-log assertions (one `  kernel:` line
+      # per kernel, no `compiles as its ordinary body`) are what keep a
+      # silent fallback from turning the comparison into a self-check.
+      - name: MLIR differential (kernels vs reference bodies)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-mlir-differential.sh --require "$MONAD_CI_BIN"
+
   # Weaver's terminal suite, its own job because it was 28 of compiler-checks'
   # 68 minutes (run 41624196650). It realizes the same `.#monad` every other
   # post-format job does through `.github/actions/tree-compiler`; building a

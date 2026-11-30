@@ -1,0 +1,12 @@
+# The expected result of each probe, one kernel per line:
+#   <stem> <entry-point-result kind> <printed value> <loaded buffer, or ->
+#
+# The values follow from the probe's fill convention (codegen/src/kernel/probe.mo):
+# every buffer element is 1.0, every scalar 2.0.
+#   saxpy:        dst[i] = 2 * 1 + 1                          -> 3
+#   matmul:       c[0]   = 1 (initial) + 4 * (1 * 1)          -> 5
+#   axpy_clamped: 2 * 2 + 2                                   -> 6
+# `-` is the scalar-returning kernel: nothing is loaded back.
+main__saxpy f32 3.000000e+00 %p_dst
+main__matmul f32 5.000000e+00 %p_c
+main__axpy_clamped i64 6 -
