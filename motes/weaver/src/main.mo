@@ -489,8 +489,9 @@ def fresh_session (p : Plan) (reg : ToolRegistry) : Session :=
 /// budget moved. A named type rather than a bare `Pair`: the nested
 /// `Pair Session (Option String)` is also a parse error in this
 /// position.
-pub type Rekeyed {
-    rekeyed (session : Session) (note : Option String),
+pub struct Rekeyed {
+    session : Session,
+    note : Option String,
 }
 
 /// Clamp a resumed config to the provider's ceiling, then raise
@@ -540,7 +541,8 @@ def rekey_pure (p : Plan) (sess : Session) (cfg0 : ProviderConfig) (prov : Strin
     let cfg2 : ProviderConfig := pair_first migrated in
     let note : Option String := pair_second migrated in
     let sess2 : Session := session_with_config sess cfg2 (Skills.with_index (Prompt.system p.instructions) p.skills) in
-    Rekeyed.rekeyed sess2 note
+    let out : Rekeyed := { session := sess2, note := note } in
+    out
 
 /// The initial interactive state: the opened session, the remaining
 /// budget, the settings' mode (manual is the safe default; `/mode`
@@ -1382,7 +1384,7 @@ def resume_dir (root : Path) (place : Option SessionPlace) (dir : Path) (p : Pla
                 let note : Option String := Commands.join_notes moved folded.note;
                 let rekeyed <- rekey_loaded p s folded.session;
                 match rekeyed {
-                    Rekeyed.rekeyed sess2 rnote => IO.pure (Result.ok
+                    { session := sess2, note := rnote } => IO.pure (Result.ok
                         (opened_note (Option.some (store_at root dir)) sess2
                             (Commands.join_notes note rnote))),
                 }
@@ -1406,7 +1408,7 @@ def resume_import_file (root : Path) (place : Option SessionPlace) (p : Plan) (s
         Result.ok st => do {
             let rekeyed <- rekey_loaded p s sess;
             match rekeyed {
-                Rekeyed.rekeyed sess2 note => IO.pure (Result.ok (opened_note (Option.some st) sess2 note)),
+                { session := sess2, note := note } => IO.pure (Result.ok (opened_note (Option.some st) sess2 note)),
             }
         },
     }
