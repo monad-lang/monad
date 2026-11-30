@@ -1,20 +1,22 @@
-# style baseline @ 271571de -- regenerate with scripts/style-metrics.sh --write-baseline
+# style baseline @ 0e3a3b26 -- regenerate with scripts/style-metrics.sh --write-baseline
 #
-# partial_attr_no_self_call is 12304 against main's 12300. The new ones are the
-# mutually recursive pairs `Mote.assets_at_dir` <-> `Mote.assets_above`,
+# partial_attr_no_self_call carries the four `#[partial]` attributes that are
+# not direct self-calls. Three belong to mutually recursive pairs this branch
+# adds -- `Mote.assets_at_dir` <-> `Mote.assets_above`,
 # `Build.asset_seen` -> `Build.asset_views` and `Build.kernel_seen` ->
-# `Build.kernel_views`, which the counter only detects as a DIRECT self-call.
-# The pre-existing `scripts_at_dir`/`scripts_above` pair beside them carries the
-# same `#[partial]` for the same reason, and removing any of them fails the
-# termination checker.
+# `Build.kernel_views` -- which the counter only detects as a DIRECT
+# self-call. The pre-existing `scripts_at_dir`/`scripts_above` pair beside
+# them carries the same `#[partial]` for the same reason. Removing either
+# attribute of a pair fails the termination checker (re-verified on the
+# rebased tree).
 mo_files	1292
-total_lines	414648
-production_lines	209625
-comment_lines	92144
-doc_comment_lines	67441
-blank_lines	41155
-test_body_lines	71724
-total_defs	46195
+total_lines	415060
+production_lines	209893
+comment_lines	92192
+doc_comment_lines	67478
+blank_lines	41197
+test_body_lines	71778
+total_defs	46236
 single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
@@ -23,22 +25,22 @@ single_ctor_type_no_fields	21
 multi_ctor_type	337
 struct_decls	796
 wide_positional_pattern_violation	422
-wide_positional_pattern_total	628
-wide_positional_pattern_multi_ctor_ok	155
+wide_positional_pattern_total	629
+wide_positional_pattern_multi_ctor_ok	156
 wide_positional_pattern_unresolved	51
-wide_positional_pattern_2plus_wildcards	221
+wide_positional_pattern_2plus_wildcards	222
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13665
-lines_over_120	3935
+lines_over_100	13663
+lines_over_120	3936
 raw_string_lines	9573
 std_duplicate_defs	11
-partial_attrs	14409
-partial_attr_no_self_call	12304
-list_cons_sites	7736
-list_cons_terminated_lines	1611
+partial_attrs	14416
+partial_attr_no_self_call	12303
+list_cons_sites	7753
+list_cons_terminated_lines	1612
 list_cons_chain_depth2plus	331
 list_cons_chain_depth3plus	43
 scope_hashmap_string_fields	0
