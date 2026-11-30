@@ -231,6 +231,20 @@ pub def paint_font (c : Canvas) (prims : List Primitive) (background : Color)
     draw_with c prims st
 }
 
+/// Paint with BOTH a font and the image store registered.
+///
+/// The widget loop needs both at once: its view draws real glyphs (a `text_run`
+/// whose `FontId` has no registered face renders as placeholder boxes) and may
+/// draw pictures. One combined entry point is what makes it impossible to
+/// register one of the two and forget the other -- which is exactly how the
+/// widget example came to draw a page of grey boxes.
+pub def paint_font_images (c : Canvas) (prims : List Primitive) (images : ImageStore)
+    (background : Color) (fid : FontId) (font : Font) : IO Unit := do {
+    Canvas.clear c background;
+    let st : State := State.with_font (State.with_images (State.start c) images) fid font;
+    draw_with c prims st
+}
+
 // ═══ Geometry ═══
 
 /// The full-window layout area, in logical units.

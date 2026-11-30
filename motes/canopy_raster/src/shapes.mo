@@ -22,13 +22,13 @@
 /// edge and the stroke's width goes inward. That is what a widget's border wants
 /// (a 1 px border on a 40 px button leaves 38 px of content) and it avoids the
 /// half-pixel bleed a centred stroke would need the caller to compensate for.
-use canopy_layout {Point, Rect}
+use canopy_layout {Point, Rect, Rect.intersect}
 use lib::segments {join8}
 use canopy_paint {PathCmd, Color}
-use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, clamp_i64}
+use lib::buffer {Canvas, Canvas.fill_pixels, clamp_i64}
 use lib::coverage {
-    fill_path, Rings, Rings.count, point_at, bounds_of_rect, bounds_x0, bounds_y0,
-    bounds_x1, bounds_y1, clamp_bounds, rings_of, pixel_coverage,
+    fill_path_region, point_at, bounds_of_rect, bounds_x0, bounds_y0, bounds_x1, bounds_y1,
+    clamp_bounds,
 }
 use canopy_paint {Color.to_bytes, ColorBytes}
 
@@ -67,29 +67,112 @@ pub def fill_rect (c : Canvas) (r : Rect) (col : Color) : IO Unit :=
         let y0 : I64 := F64.to_i64 r.y in
         let x1 : I64 := F64.to_i64 (r.x + r.width) in
         let y1 : I64 := F64.to_i64 (r.y + r.height) in
-        fill_whole c px (clamp_i64 x0 0i64 (Canvas.width c)) (clamp_i64 y0 0i64 (Canvas.height c))
-            (clamp_i64 x1 0i64 (Canvas.width c)) (clamp_i64 y1 0i64 (Canvas.height c))
+        Canvas.fill_pixels c (clamp_i64 x0 0i64 (Canvas.width c)) (clamp_i64 y0 0i64 (Canvas.height c))
+            (clamp_i64 x1 0i64 (Canvas.width c)) (clamp_i64 y1 0i64 (Canvas.height c)) px
     else fill_path_bounds c (rect_cmds r 0.0) col (bounds_of_rect r)
 
-/// Fill a whole-pixel rect directly: every pixel gets `px`, no blending.
-#[terminating]
-def fill_whole (c : Canvas) (px : ColorBytes) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64)
-    : IO Unit :=
-    if I64.lt (I64.sub y1 1i64) y0
-    then IO.pure Unit.unit
-    else do {
-        let _ <- fill_whole_row c px x0 y0 x1;
-        fill_whole c px x0 (I64.add y0 1i64) x1 y1
-    }
+/// Fill a rounded rect: every pixel the shape covers COMPLETELY is written
+/// directly, and only the boundary band goes through the coverage walk.
+///
+/// Fractional geometry is the normal case -- a card's `y` is a measured text
+/// height -- so the decomposition is in whole PIXELS. The integer interior is
+/// row-filled; the fractional first/last row and column and the four corner
+/// squares are the only pixels that reach `pixel_coverage`. A 688x250 card with
+/// radius 6 used to walk ~172k coverage pixels per frame (measured: ~2.1 s of a
+/// 2.9 s frame); now it is four small corner walks plus a one-pixel rim.
+///
+/// Every pixel written by the direct fill is covered at exactly 1.0, so the
+/// bytes are the same the blend would have produced. `clip` is the region the
+/// caller may paint (the renderer's clip rect); the SHAPE is always the original
+/// `r`, so a half-off-screen card keeps its rounded corners.
+///
+/// Shapes with no straight middle -- a pill whose radius is half its width or
+/// height -- cannot be partitioned this way and fall back to the full coverage
+/// walk; those are small by construction (a knob, a radio dot).
+pub def fill_rounded_rect (c : Canvas) (r : Rect) (radius : F64) (col : Color)
+    (clip : Rect) : IO Unit :=
+    let px : ColorBytes := Color.to_bytes col in
+    let clamped : F64 := F64.min radius (F64.min (r.width / 2.0) (r.height / 2.0)) in
+    let rad : F64 := if F64.gt 0.0 clamped then 0.0 else clamped in
+    let x0 : F64 := r.x in
+    let y0 : F64 := r.y in
+    let x1 : F64 := r.x + r.width in
+    let y1 : F64 := r.y + r.height in
+    // The straight middle, in whole pixels: the core column and the side rows.
+    let cx : I64 := F64.to_i64 (F64.ceil (x0 + rad)) in
+    let cw : I64 := F64.to_i64 (F64.floor (x1 - rad)) in
+    let cy : I64 := F64.to_i64 (F64.ceil (y0 + rad)) in
+    let ch : I64 := F64.to_i64 (F64.floor (y1 - rad)) in
+    if Bool.not (opaque px)
+    then fill_path_bounds c (rounded_cmds r rad) col (bounds_of_rect (Rect.intersect r clip))
+    else if Bool.or (I64.gt cx cw) (I64.gt cy ch)
+    then fill_path_bounds c (rounded_cmds r rad) col (bounds_of_rect (Rect.intersect r clip))
+    else
+        // The rect's pixel box, and the whole-pixel interior inside it.
+        let ix0 : I64 := F64.to_i64 (F64.floor x0) in
+        let ix1 : I64 := F64.to_i64 (F64.ceil x1) in
+        let iy0 : I64 := F64.to_i64 (F64.floor y0) in
+        let iy1 : I64 := F64.to_i64 (F64.ceil y1) in
+        let fx0 : I64 := F64.to_i64 (F64.ceil x0) in
+        let fx1 : I64 := F64.to_i64 (F64.floor x1) in
+        let fy0 : I64 := F64.to_i64 (F64.ceil y0) in
+        let fy1 : I64 := F64.to_i64 (F64.floor y1) in
+        let cmds : List PathCmd := rounded_cmds r rad in
+        do {
+            // Fully covered: the middle column, then the straight side bands.
+            let _ <- fill_px c cx fy0 cw fy1 clip col;
+            let _ <- fill_px c fx0 cy cx ch clip col;
+            let _ <- fill_px c cw cy fx1 ch clip col;
+            // Boundary: four corner squares, then the fractional rim.
+            let _ <- fill_cov c cmds ix0 iy0 cx cy clip col;
+            let _ <- fill_cov c cmds cw iy0 ix1 cy clip col;
+            let _ <- fill_cov c cmds ix0 ch cx iy1 clip col;
+            let _ <- fill_cov c cmds cw ch ix1 iy1 clip col;
+            let _ <- fill_cov c cmds cx iy0 cw fy0 clip col;
+            let _ <- fill_cov c cmds cx fy1 cw iy1 clip col;
+            let _ <- fill_cov c cmds ix0 cy fx0 ch clip col;
+            fill_cov c cmds fx1 cy ix1 ch clip col
+        }
 
-#[terminating]
-def fill_whole_row (c : Canvas) (px : ColorBytes) (x : I64) (y : I64) (x1 : I64) : IO Unit :=
-    if I64.lt (I64.sub x1 1i64) x
+/// Whether a colour writes the same bytes whether it is blended or copied.
+///
+/// The row fill OVERWRITES the destination, which is what a fully covered pixel
+/// needs; a translucent source has to composite over what is underneath, so it
+/// takes the coverage walk instead. Selection highlights are the common
+/// translucent fill, and they are small.
+def opaque (px : ColorBytes) : Bool :=
+    I64.beq (U8.to_i64 px.a) 255i64
+
+/// Write every pixel of the whole-pixel region `[x0, x1) × [y0, y1)`, clipped
+/// to `clip` and the canvas. The region is fully covered by construction.
+def fill_px (c : Canvas) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64) (clip : Rect)
+    (col : Color) : IO Unit :=
+    let cb : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of_rect clip in
+    let ax0 : I64 := clamp_i64 (px_max x0 (bounds_x0 cb)) 0i64 (Canvas.width c) in
+    let ay0 : I64 := clamp_i64 (px_max y0 (bounds_y0 cb)) 0i64 (Canvas.height c) in
+    let ax1 : I64 := clamp_i64 (px_min x1 (bounds_x1 cb)) 0i64 (Canvas.width c) in
+    let ay1 : I64 := clamp_i64 (px_min y1 (bounds_y1 cb)) 0i64 (Canvas.height c) in
+    if Bool.or (I64.lt (I64.sub ax1 ax0) 1i64) (I64.lt (I64.sub ay1 ay0) 1i64)
     then IO.pure Unit.unit
-    else do {
-        let _ <- Canvas.set_pixel c x y px;
-        fill_whole_row c px (I64.add x 1i64) y x1
-    }
+    else Canvas.fill_pixels c ax0 ay0 ax1 ay1 (Color.to_bytes col)
+
+/// The coverage walk for one boundary region of a rounded rect.
+def fill_cov (c : Canvas) (cmds : List PathCmd) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64)
+    (clip : Rect) (col : Color) : IO Unit :=
+    let cb : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of_rect clip in
+    let ax0 : I64 := px_max x0 (bounds_x0 cb) in
+    let ay0 : I64 := px_max y0 (bounds_y0 cb) in
+    let ax1 : I64 := px_min x1 (bounds_x1 cb) in
+    let ay1 : I64 := px_min y1 (bounds_y1 cb) in
+    if Bool.or (I64.lt (I64.sub ax1 ax0) 1i64) (I64.lt (I64.sub ay1 ay0) 1i64)
+    then IO.pure Unit.unit
+    else fill_path_region c cmds col ax0 ay0 ax1 ay1
+
+/// `a` or `b`, whichever is larger.
+def px_max (a : I64) (b : I64) : I64 := if I64.lt a b then b else a
+
+/// `a` or `b`, whichever is smaller.
+def px_min (a : I64) (b : I64) : I64 := if I64.lt b a then b else a
 
 /// A rectangle's outline as one closed `PathCmd` contour, its corners rounded by
 /// `radius`.
@@ -189,7 +272,8 @@ pub def arc_point (cx : F64) (cy : F64) (rad : F64) (deg : F64) : Point :=
 pub def fill_path_bounds (c : Canvas) (cmds : List PathCmd) (col : Color)
     (b : Pair (Pair I64 I64) (Pair I64 I64)) : IO Unit :=
     let clipped : Pair (Pair I64 I64) (Pair I64 I64) := clamp_bounds b c in
-    fill_path c cmds col (bounds_y0 clipped) (bounds_y1 clipped)
+    fill_path_region c cmds col (bounds_x0 clipped) (bounds_y0 clipped) (bounds_x1 clipped)
+        (bounds_y1 clipped)
 
 // ═══ Strokes ═══
 
@@ -248,8 +332,56 @@ pub def stroke_rounded (c : Canvas) (r : Rect) (radius : F64) (width : F64) (col
                 let _ <- fill_rect c bottom col;
                 let _ <- fill_rect c left col;
                 let _ <- fill_rect c right col;
-                fill_path_bounds c band col (bounds_of_rect r)
+                fill_ring_regions c band r rad w col
             }
+
+/// Fill the ring `band` only where it can have ink.
+///
+/// The ring's bounding box is the whole rect, so `fill_path_bounds` walked every
+/// pixel of the widget to decide the band's coverage -- for a card, ~172k pixels
+/// whose coverage is almost always zero. A band of width `w` hugs the outline,
+/// so four disjoint integer regions cover every pixel the band can reach:
+///
+///   * the top and bottom bands, FULL WIDTH, for the rows within `rad` of the
+///     top and bottom (this is where the arcs live);
+///   * the left and right bands for the middle rows, from each edge inward to
+///     the arc tangent.
+///
+/// Splitting on whole rows and columns (rather than floor/ceil-ing each strip
+/// separately) is what keeps them from overlapping: a strip and its corner
+/// share a boundary, not a pixel, so a partly covered pixel is blended once.
+/// Shapes with no straight middle (a pill) or a stroke wider than the corner
+/// radius fall back to the full-bounds walk, which is still correct; those are
+/// small by construction.
+#[terminating]
+def fill_ring_regions (c : Canvas) (band : List PathCmd) (r : Rect) (rad : F64) (w : F64)
+    (col : Color) : IO Unit :=
+    let x0 : F64 := r.x in
+    let y0 : F64 := r.y in
+    let x1 : F64 := r.x + r.width in
+    let y1 : F64 := r.y + r.height in
+    let ix0 : I64 := F64.to_i64 (F64.floor x0) in
+    let iy0 : I64 := F64.to_i64 (F64.floor y0) in
+    let ix1 : I64 := F64.to_i64 (F64.ceil x1) in
+    let iy1 : I64 := F64.to_i64 (F64.ceil y1) in
+    let ax0 : I64 := F64.to_i64 (F64.ceil (x0 + rad)) in
+    let ax1 : I64 := F64.to_i64 (F64.floor (x1 - rad)) in
+    let ay0 : I64 := F64.to_i64 (F64.ceil (y0 + rad)) in
+    let ay1 : I64 := F64.to_i64 (F64.floor (y1 - rad)) in
+    if F64.gt w rad
+    then fill_path_bounds c band col (bounds_of_rect r)
+    else if Bool.or (I64.gt ax0 ax1) (I64.gt ay0 ay1)
+    then fill_path_bounds c band col (bounds_of_rect r)
+    else do {
+        // Row bands first, then the two middle-row side bands. The regions are
+        // split on whole pixels and are disjoint, so every partly covered pixel
+        // is blended exactly once -- the same bytes the full-bounds walk
+        // produced, without its seams of double-blended boundary pixels.
+        let _ <- fill_path_region c band col ix0 iy0 ix1 ay0;
+        let _ <- fill_path_region c band col ix0 ay1 ix1 iy1;
+        let _ <- fill_path_region c band col ix0 ay0 ax0 ay1;
+        fill_path_region c band col ax1 ay0 ix1 ay1
+    }
 
 /// A rounded rect's outline wound COUNTER-clockwise, so appending it to a clockwise
 /// outline makes a ring under the non-zero rule.

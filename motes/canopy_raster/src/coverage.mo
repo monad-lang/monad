@@ -255,38 +255,52 @@ def ring_of_segments (segs : List Segment) : List Point :=
 pub def point_at (x : F64) (y : F64) : Point :=
     let p : Point := { x := x, y := y } in p
 
-/// Fill `cmds` with `col` over the rows `[y0, y1)`, blending only what the shape
-/// covers.
+/// Fill `cmds` with `col` over every column of the rows `[y0, y1)`.
 ///
-/// The bounds come from the caller (the shape's own extent clipped to the canvas),
-/// so a fill never walks a row the shape cannot reach. Within a row, every column is
-/// visited -- the shapes this draws are small enough that a sparse walk would need
-/// more bookkeeping than it saves, and `blend` returns before touching the buffer
-/// when coverage is 0.
+/// The whole-width form, kept for callers and tests that have only row bounds.
+/// A caller that knows the shape's columns should use `fill_path_region`: the
+/// coverage rule is exact but it costs one walk of every edge PER PIXEL, so the
+/// columns outside the shape's bounding box are pure waste.
 pub def fill_path (c : Canvas) (cmds : List PathCmd) (col : Color) (y0 : I64) (y1 : I64)
     : IO Unit :=
+    fill_path_region c cmds col 0i64 y0 (Canvas.width c) y1
+
+/// Fill `cmds` with `col` over `[x0, x1) × [y0, y1)`, blending only what the
+/// shape covers.
+///
+/// The bounds come from the caller (the shape's own extent clipped to the canvas),
+/// so a fill never walks a pixel the shape cannot reach. This is what makes a
+/// rounded card cheap: its interior is filled as whole rects, and only the corner
+/// squares ever reach this walk.
+pub def fill_path_region (c : Canvas) (cmds : List PathCmd) (col : Color)
+    (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64) : IO Unit :=
     let rs : Rings := rings_of cmds in
     let px : ColorBytes := Color.to_bytes col in
-    fill_rows c rs px y0 y1
+    let cx0 : I64 := clamp_i64 x0 0i64 (Canvas.width c) in
+    let cy0 : I64 := clamp_i64 y0 0i64 (Canvas.height c) in
+    let cx1 : I64 := clamp_i64 x1 0i64 (Canvas.width c) in
+    let cy1 : I64 := clamp_i64 y1 0i64 (Canvas.height c) in
+    fill_rows c rs px cx0 cy0 cx1 cy1
 
 #[terminating]
-def fill_rows (c : Canvas) (rs : Rings) (px : ColorBytes) (y0 : I64) (y1 : I64) : IO Unit :=
+def fill_rows (c : Canvas) (rs : Rings) (px : ColorBytes) (x0 : I64) (y0 : I64)
+    (x1 : I64) (y1 : I64) : IO Unit :=
     if I64.lt (I64.sub y1 1i64) y0
     then IO.pure Unit.unit
     else do {
-        let _ <- fill_cols c rs px y0 0i64 (Canvas.width c);
-        fill_rows c rs px (I64.add y0 1i64) y1
+        let _ <- fill_cols c rs px y0 x0 x1;
+        fill_rows c rs px x0 (I64.add y0 1i64) x1 y1
     }
 
 #[terminating]
 def fill_cols (c : Canvas) (rs : Rings) (px : ColorBytes) (row : I64) (x : I64)
-    (width : I64) : IO Unit :=
-    if I64.lt (I64.sub width 1i64) x
+    (x1 : I64) : IO Unit :=
+    if I64.lt (I64.sub x1 1i64) x
     then IO.pure Unit.unit
     else do {
         let cov : F64 := pixel_coverage rs (I64.to_f64 x) (I64.to_f64 row);
         let _ <- Canvas.blend c x row px cov;
-        fill_cols c rs px row (I64.add x 1i64) width
+        fill_cols c rs px row (I64.add x 1i64) x1
     }
 
 // ═══ Bounds ═══

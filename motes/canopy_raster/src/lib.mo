@@ -7,7 +7,7 @@
 pub use lib::buffer {
     Canvas, mk_canvas, Canvas.new, Canvas.width, Canvas.height, Canvas.area, Canvas.buffer,
     Canvas.index, Canvas.pixel, Canvas.set_pixel, Canvas.blend, Canvas.clear,
-    Canvas.clear_rect, Canvas.blit,
+    Canvas.clear_rect, Canvas.fill_pixels, Canvas.blit,
     clamp_i64, mix_channel, mix_alpha, channel_byte,
 }
 
@@ -20,9 +20,9 @@ pub use lib::flatten {
 pub use lib::segments {join2, join3, join8}
 
 pub use lib::shapes {
-    arc_segments, arc_pieces, is_whole, is_int, fill_rect, rect_cmds, rounded_cmds,
-    square_cmds, rounded_reverse_cmds, stroke_rect, stroke_rounded, fill_path_bounds,
-    box, arc_point, arc_cmds,
+    arc_segments, arc_pieces, is_whole, is_int, fill_rect, fill_rounded_rect, rect_cmds,
+    rounded_cmds, square_cmds, rounded_reverse_cmds, stroke_rect, stroke_rounded,
+    fill_path_bounds, box, arc_point, arc_cmds,
 }
 
 pub use lib::clip {
@@ -58,6 +58,7 @@ pub use lib::raster {
 pub use lib::coverage {
     ClipAxis, clip_edge, ClipAxis.inside, ClipAxis.meet, signed_area, clip_axis, clip_pair,
     last_point, nowhere, pixel_area, pixel_coverage, rings_of, point_at, fill_path,
+    fill_path_region,
     bounds_of, bounds_of_segments, bounds_of_rect, clamp_bounds,
     bounds_x0, bounds_y0, bounds_x1, bounds_y1,
     Ring, Rings, ring, rings, Rings.count, Rings.to_lists,

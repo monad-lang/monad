@@ -51,8 +51,8 @@ use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, Canvas.clear_rect}
 use lib::image {Image, ImageStore, ImageStore.empty, ImageStore.find, blit_image}
 use lib::clip {Clip}
 use lib::shapes {
-    fill_rect, stroke_rect, stroke_rounded, fill_path_bounds, box, is_whole,
-    rounded_cmds,
+    fill_rect, fill_rounded_rect, stroke_rect, stroke_rounded, fill_path_bounds, box,
+    is_whole,
 }
 use lib::coverage {
     bounds_of, bounds_of_rect, clamp_bounds, bounds_x0, bounds_y0, bounds_x1, bounds_y1,
@@ -274,22 +274,16 @@ pub def State.push (s : State) (r : Rect) : State :=
     let s2 : State := { s with clips := List.cons k s.clips } in
     s2
 
-/// Fill a rect, bounded by the clip. A whole-pixel rect inside the clip takes the
-/// direct path; anything else goes through the coverage integrator with the clip's
-/// rows as its bound.
+/// Fill a rect, bounded by the clip. A whole-pixel square-cornered rect is a plain
+/// row fill; everything else -- rounded, or fractional -- is decomposed by
+/// `fill_rounded_rect` into a direct interior plus a coverage rim, so a large
+/// fractional box never walks its interior pixel by pixel.
 def draw_fill_rect (c : Canvas) (r : Rect) (radius : F64) (col : Color) (k : Clip) : IO Unit :=
     if Clip.is_empty k
     then IO.pure Unit.unit
-    else
-        let _ : Bool := is_whole r in
-        // A rounded rect is never a plain fill: its corners need the path.
-        if Bool.and (is_whole r) (F64.beq radius 0.0)
-        then fill_rect c (clip_rect r k) col
-        else fill_path_bounds c (rect_cmds_for r radius) col (bounds_of_rect (clip_rect r k))
-
-/// A rect's outline, rounded by `radius`.
-def rect_cmds_for (r : Rect) (radius : F64) : List PathCmd :=
-    rounded_cmds r radius
+    else if Bool.and (is_whole r) (F64.beq radius 0.0)
+    then fill_rect c (clip_rect r k) col
+    else fill_rounded_rect c r radius col (clip_rect r k)
 
 /// Stroke a rect, rounded by `radius`.
 def draw_stroke (c : Canvas) (r : Rect) (radius : F64) (w : F64) (col : Color) (k : Clip)

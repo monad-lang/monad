@@ -168,10 +168,32 @@ pub def channel_byte (v : F64) : U8 :=
 /// and the first thing a frame does.
 pub def Canvas.clear (c : Canvas) (col : Color) : IO Unit :=
     let px : ColorBytes := Color.to_bytes col in
-    fill_bytes c.buf (I64.mul (I64.mul c.width c.height) 4i64) px 0i64
+    Canvas.fill_pixels c 0i64 0i64 c.width c.height px
 
-/// `n` pixels of `px` from byte 0. Its own def so `clear` is one call and the
-/// recursion is a plain counter walk.
+/// Fill the whole-pixel region `[x0, x1) × [y0, y1)` with `px`, overwriting.
+///
+/// One filled row template, then one `Buf.copy_into` per row: a native memmove
+/// per row instead of four `set_u8` calls per pixel. That matters because a
+/// frame clears its whole surface and paints every box, and the per-pixel path
+/// was measured at ~5.7 s for one 720x560 widget frame -- the window appeared
+/// only after its own 2.5 s budget had run out.
+///
+/// The region must already be clipped to the canvas. A region with no pixels
+/// fills nothing, so an empty or inverted rect is a no-op.
+pub def Canvas.fill_pixels (c : Canvas) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64)
+    (px : ColorBytes) : IO Unit :=
+    let w : I64 := I64.sub x1 x0 in
+    if Bool.or (I64.lt w 1i64) (I64.lt (I64.sub y1 y0) 1i64)
+    then IO.pure Unit.unit
+    else do {
+        let row_bytes : I64 := I64.mul w 4i64;
+        let template <- Buf.new_u8 row_bytes;
+        let ts : Shared (Buf U8) := Shared.of template;
+        let _ <- fill_bytes ts row_bytes px 0i64;
+        copy_rows c ts x0 y0 y1
+    }
+
+/// `n` bytes of `px` from byte 0 -- one row's worth for `fill_pixels`' template.
 #[terminating]
 def fill_bytes (s : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO Unit :=
     if I64.lt (I64.sub n 4i64) i
@@ -184,34 +206,30 @@ def fill_bytes (s : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO 
         fill_bytes s n px (I64.add i 4i64)
     }
 
+/// Copy the filled template row into `[x0, x0 + w)` of every row in `[y0, y1)`.
+///
+/// The copy length is the template's own `Buf.length`, and `copy_into` clamps to
+/// what the destination has left, so the final row cannot overrun the surface.
+#[terminating]
+def copy_rows (c : Canvas) (ts : Shared (Buf U8)) (x0 : I64) (y : I64) (y1 : I64) : IO Unit :=
+    if I64.lt (I64.sub y1 1i64) y
+    then IO.pure Unit.unit
+    else do {
+        let off : I64 := I64.mul (I64.add (I64.mul y c.width) x0) 4i64;
+        let _ <- Buf.copy_into (Shared.get c.buf) off (Shared.get ts);
+        copy_rows c ts x0 (I64.add y 1i64) y1
+    }
+
 /// Fill `r` with `col`, clipped to the surface. Every pixel in the rect is
 /// OVERWRITTEN (not blended), which is what a damage repaint wants: the region is
 /// about to be redrawn from scratch.
 pub def Canvas.clear_rect (c : Canvas) (r : Rect) (col : Color) : IO Unit :=
     let px : ColorBytes := Color.to_bytes col in
-    let x0 : I64 := F64.to_i64 (F64.floor r.x) in
-    let y0 : I64 := F64.to_i64 (F64.floor r.y) in
-    let x1 : I64 := F64.to_i64 (F64.floor (r.x + r.width)) in
-    let y1 : I64 := F64.to_i64 (F64.floor (r.y + r.height)) in
-    clear_rows c px x0 y0 x1 y1
-
-#[terminating]
-def clear_rows (c : Canvas) (px : ColorBytes) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I64) : IO Unit :=
-    if I64.lt (I64.sub y1 1i64) y0
-    then IO.pure Unit.unit
-    else do {
-        let _ <- clear_cols c px x0 y0 x1;
-        clear_rows c px x0 (I64.add y0 1i64) x1 y1
-    }
-
-#[terminating]
-def clear_cols (c : Canvas) (px : ColorBytes) (x0 : I64) (y : I64) (x1 : I64) : IO Unit :=
-    if I64.lt (I64.sub x1 1i64) x0
-    then IO.pure Unit.unit
-    else do {
-        let _ <- Canvas.set_pixel c x0 y px;
-        clear_cols c px (I64.add x0 1i64) y x1
-    }
+    let x0 : I64 := clamp_i64 (F64.to_i64 (F64.floor r.x)) 0i64 c.width in
+    let y0 : I64 := clamp_i64 (F64.to_i64 (F64.floor r.y)) 0i64 c.height in
+    let x1 : I64 := clamp_i64 (F64.to_i64 (F64.floor (r.x + r.width))) 0i64 c.width in
+    let y1 : I64 := clamp_i64 (F64.to_i64 (F64.floor (r.y + r.height))) 0i64 c.height in
+    Canvas.fill_pixels c x0 y0 x1 y1 px
 
 /// Copy `src` into `dst` over the rect `at`. A blit, not a blend: used by the
 /// shell to present a damage rect, and by the golden writer.

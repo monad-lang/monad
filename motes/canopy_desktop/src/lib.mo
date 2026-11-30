@@ -8,7 +8,7 @@ pub use lib::shell {
     Painted, Painted.prims, Painted.damage,
     at, size_of, scale_of, button_of, modifiers_of, to_canopy, area_of, pixels_of,
     clipboard_event, copy_to_clipboard,
-    frame_of, paint, paint_font, paint_images, pixel, pixel_is, blit, show,
+    frame_of, paint, paint_font, paint_images, paint_font_images, pixel, pixel_is, blit, show,
 }
 
 pub use lib::desktop {
@@ -39,6 +39,7 @@ pub use lib::probe_font {the_font}
 // `canopy_theme::themed`, and interprets `Command.after` with a deadline queue.
 pub use lib::widget_loop {
     Program, Program.start, Program.draw, Program.update, Program.on_start, Program.images,
+    Program.font,
     program_of, program_with_images,
     Session, Session.model, Session.widgets, Session.focused, Session.pointer,
     Session.timers, Session.with_timers, session_start,

@@ -37,7 +37,7 @@
 /// the paint path here still uploads the whole canvas: `SDL_UpdateTexture` takes one
 /// rectangle, and the plan's note is right that batching several is the next step.
 /// Correct first.
-use canopy::types {Element, Event, Modifiers, Primitive}
+use canopy::types {Element, Event, FontId, Modifiers, Primitive}
 use canopy_layout {Rect}
 use canopy_paint {Color}
 use canopy::event {dispatch_metrics,
@@ -52,9 +52,10 @@ use canopy::widget {
     WidgetStates, WidgetStates.count, WidgetStates.set, WidgetState.with_focus,
     WidgetStates.statuses,
 }
-use canopy_layout {Point, TextMetrics}
+use canopy_layout {Point, TextMetrics, TextMetrics.font}
 use canopy_theme {Theme, light_of, themed}
 use canopy_raster {Canvas, Canvas.new, Canvas.width, ImageStore, ImageStore.empty}
+use canopy_text {Font, font}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
     Window.close, Window.create, Window.height, Window.renderer_name, Window.width,
@@ -63,7 +64,7 @@ use sdl3 {
 use trunk::command {Command}
 use lib::shell {
     Painted, area_of, clipboard_event, copy_to_clipboard, frame_of, paint, paint_images,
-    pixels_of, show, to_canopy,
+    paint_font_images, pixels_of, show, to_canopy,
 }
 
 /// A pending `Command.after`, as the loop stores it.
@@ -99,9 +100,9 @@ def timer_seq {Msg : Type} (t : Timer Msg) : I64 :=
     match t { Timer.timer _ s _ => s }
 
 /// A program: an initial model, an `update` that may return a command, and a `view`.
-// The closures live in a four-field constructor rather than nested in `Pair`s, because a
+// The closures live in a flat constructor rather than nested in `Pair`s, because a
 // function type inside a `Pair` type argument does not parse -- `Pair S (Pair (S -> R) ...)`
-// reads its arrow as the end of the argument list. Four plain fields is the shape that
+// reads its arrow as the end of the argument list. Plain fields are the shape that
 // works, and each projection below is written once.
 pub type Program (S : Type) (Msg : Type) {
     program
@@ -116,7 +117,15 @@ pub type Program (S : Type) (Msg : Type) {
         /// A view is pure and cannot allocate, so a picture has to be registered before
         /// the first frame -- which is what `program_with_images` is for. The default is
         /// empty, and an unknown handle draws the placeholder block.
-        (images : ImageStore),
+        (images : ImageStore)
+        /// The face the renderer draws with.
+        ///
+        /// Carried by the PROGRAM rather than parsed per frame: `canopy_text::font`
+        /// rebuilds the byte array and the cmap every call, which measured at
+        /// 0.45-0.6 s per frame on the widget gallery -- more than the drawing
+        /// itself. The constructors use `canopy_text`'s bundled face, which is what
+        /// `canopy_text::metrics` measured with, so layout and glyphs agree.
+        (face : Font),
 }
 
 /// The model a program starts from.
@@ -141,8 +150,8 @@ pub def Program.update {S : Type} {Msg : Type} (p : Program S Msg)
 pub def Program.on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
     program_on_start p
 
-// The four projections. Every pattern binds ALL FOUR fields -- three of them to `_` --
-// rather than stopping early with a rest pattern.
+// The projections. Every pattern binds ALL fields -- the ones it does not answer to
+// `_` -- rather than stopping early with a rest pattern.
 //
 // That is not style, it is a codegen requirement: `lang/src/elim_lower.mo` peels one
 // lambda per constructor field and rejects a minor with fewer (`Term.elim minor has fewer
@@ -152,35 +161,43 @@ pub def Program.on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command U
 // unit tests reach the other three projections and never `Program.start`.
 #[partial]
 def program_start {S : Type} {Msg : Type} (p : Program S Msg) : S :=
-    match p { Program.program s u d c i => s }
+    match p { Program.program s u d c i f => s }
 
 #[partial]
 def program_fn {S : Type} {Msg : Type} (p : Program S Msg)
     : (S -> Msg -> Pair S (Command Unit Msg Unit)) :=
-    match p { Program.program s u d c i => u }
+    match p { Program.program s u d c i f => u }
 
 #[partial]
 def program_draw {S : Type} {Msg : Type} (p : Program S Msg) : (S -> Element Msg) :=
-    match p { Program.program s u d c i => d }
+    match p { Program.program s u d c i f => d }
 
 #[partial]
 def program_on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
-    match p { Program.program s u d c i => c }
+    match p { Program.program s u d c i f => c }
 
 /// The images the view's `Primitive.image` handles name.
 #[partial]
 def program_images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
-    match p { Program.program s u d c i => i }
+    match p { Program.program s u d c i f => i }
 
 /// The images the view's `Primitive.image` handles name.
 pub def Program.images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
     program_images p
 
+/// The face the renderer draws the view with.
+#[partial]
+def program_face {S : Type} {Msg : Type} (p : Program S Msg) : Font :=
+    match p { Program.program s u d c i f => f }
+
+pub def Program.font {S : Type} {Msg : Type} (p : Program S Msg) : Font :=
+    program_face p
+
 /// Build a program from its four parts, with no images.
 def program_mk {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) : Program S Msg :=
-    Program.program start update draw on_start ImageStore.empty
+    Program.program start update draw on_start ImageStore.empty (font unit)
 
 /// A program from its three parts, with nothing to run at startup.
 ///
@@ -206,7 +223,7 @@ pub def program_with_start {S : Type} {Msg : Type} (start : S)
 pub def program_with_images {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) (images : ImageStore) : Program S Msg :=
-    Program.program start update draw on_start images
+    Program.program start update draw on_start images (font unit)
 
 /// The model plus everything the runtime owns: the widget table, the pending timers,
 /// and the loop's own bookkeeping.
@@ -578,11 +595,16 @@ pub def frame_prims {Msg : Type} (items : DisplayList) (t : Theme) : List Primit
 /// under a label: the display list and the themed list have different lengths, so they
 /// cannot share a walk.
 def paint_frame {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
-    (ws : WidgetStates) (t : Theme) (images : ImageStore) (background : Color) : IO Unit := do {
+    (ws : WidgetStates) (t : Theme) (images : ImageStore) (background : Color) (face : Font)
+    : IO Unit := do {
     let f : Frame Msg := layout_frame_state m ws view area;
     let prims : List Primitive := frame_prims (Frame.items f) t;
     let scale : F64 := device_scale c area;
-    paint_images c (scale_prims prims scale) images background
+    // `face` is what the LAYOUT measured with: `TextMetrics` names the face its
+    // answers came from, and a `text_run` drawing under any other id would fall
+    // back to placeholder boxes even though the layout reserved real glyph widths.
+    paint_font_images c (scale_prims prims scale) images background
+        (FontId.of_id (TextMetrics.font m)) face
 }
 
 // ═══ The loop ═══
@@ -636,15 +658,23 @@ def open_canvas {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (backgrou
     let pw : I64 := pixels_of (Window.width w) w;
     let ph : I64 := pixels_of (Window.height w) w;
     let c <- Canvas.new pw ph;
-    let started : I64 := ticks unit;
+    // The startup command is stamped with the instant the window opened. The
+    // RUNTIME BUDGET starts after the first frame is on the screen instead: a
+    // first frame that takes a while (a large surface, a slow machine, a HiDPI
+    // canvas) must not eat the whole budget, or the loop exits before it ever
+    // runs and the window is only ever a still frame.
+    let opened : I64 := ticks unit;
     let s0 : Session S Msg := session_start (Program.start p);
-    // The startup command runs at `started`, so an `after 0` fires on the first turn --
-    // which is what makes a timer-driven app begin without waiting for an event.
-    let first : Turn S Msg := run_command s0 started (Program.on_start p);
+    // The startup command runs at `opened`, so an `after 0` fires on the first
+    // turn -- which is what makes a timer-driven app begin without waiting for an
+    // event.
+    let first : Turn S Msg := run_command s0 opened (Program.on_start p);
     let s : Session S Msg := Turn.session first;
     let t : Theme := light_of unit;
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background;
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background
+        (Program.font p);
     let _ <- show w c;
+    let started : I64 := ticks unit;
     loop w c m background t p quit_after_ms 1i64 started s
 }
 
@@ -736,7 +766,8 @@ def present_now {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetri
 /// can ignore the result without a `let _ <-`.
 def show_frame {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (s : Session S Msg) : IO Bool := do {
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background;
+    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background
+        (Program.font p);
     show w c
 }
 

@@ -16,6 +16,13 @@
 // The script sets `SDL_VIDEO_DRIVER=offscreen` and the SDL library paths, builds the
 // binary and runs it for a couple of seconds. Without those the window cannot open and
 // the example reports the SDL error rather than failing a pixel probe.
+//
+// To watch it on a real display, build and run it yourself -- `CANOPY_QUIT_MS` keeps
+// the window up for that many milliseconds, and `0` means until you close it:
+//
+//     monad build examples/canopy_widgets.mo -o /tmp/canopy_widgets
+//     LD_LIBRARY_PATH="$(pkg-config --variable=libdir sdl3)" \
+//         CANOPY_QUIT_MS=0 /tmp/canopy_widgets
 #![mote { name := "canopy_widgets_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_desktop, canopy_widgets, sdl3, trunk] }]
 
 use canopy::types {Element}
@@ -31,6 +38,7 @@ use canopy_desktop {
 }
 use canopy_raster {Image, ImageStore, ImageStore.add, ImageStore.empty, decode_ppm}
 use std::io {IO.println}
+use std::parse {Parse.i64}
 use canopy_text {metrics}
 use trunk::command {Command}
 
@@ -182,6 +190,24 @@ def second_of (p : Pair I64 ImageStore) : ImageStore :=
 def swatch_bytes : List U8 :=
     List.append (String.to_list "P6\n2 1\n255\n") [255u8, 0u8, 0u8, 0u8, 0u8, 255u8]
 
+/// How long the window stays open, in milliseconds.
+///
+/// The gate wants a bounded run, so the default is the 2.5 s budget the script's
+/// frame count is calibrated against. A person who wants to click the widgets
+/// sets `CANOPY_QUIT_MS=0` (the loop reads 0 as "never quit") or any other
+/// duration.
+def quit_after : IO I64 := do {
+    let v <- IO.get_env "CANOPY_QUIT_MS";
+    match v {
+        Option.none => IO.pure 2500i64,
+        Option.some s =>
+            match Parse.i64 s {
+                Option.some n => IO.pure n,
+                Option.none => IO.pure 2500i64,
+            },
+    }
+}
+
 /// Open the window, run for `ms`, and report.
 ///
 /// The report is one line on stdout, which is what `scripts/check-canopy-widgets.sh`
@@ -191,7 +217,8 @@ pub def main : IO I64 := do {
     let m : TextMetrics := metrics unit;
     let background : Color := Color.rgb 250i64 250i64 252i64;
     let images <- swatch_store;
-    let r <- run_widgets "canopy widgets" 720i64 560i64 m background (program images) 2500i64;
+    let ms <- quit_after;
+    let r <- run_widgets "canopy widgets" 720i64 560i64 m background (program images) ms;
     match r {
         Result.err e => do {
             IO.println (String.concat "canopy-widgets: error: " e);
