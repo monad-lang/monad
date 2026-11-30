@@ -39,6 +39,7 @@
 /// different (and reportable) failure.
 
 use std::process {Proc.capture}
+use std::list {List.intercalate}
 use lib::pipeline {MlirPipeline, render}
 
 /// One tool invocation's outcome.
@@ -149,23 +150,34 @@ pub def run_mlir_translate (input : String) (output : String) : IO MlirToolRun :
     return (MlirToolRun.of "mlir-translate" r)
 }
 
-/// `mlir-runner <input> --entry-point=<fn> <args...>`: run a module on the
-/// CPU and let its `func.return` value out, with no linking.
+/// `mlir-runner <input> -e <fn> <args...>`: run a module on the CPU and let
+/// its `func.return` value out, with no linking.
 ///
-/// Phase 3 uses this for per-kernel numeric assertions. The runner needs
-/// the shared libraries a lowered module calls (`libmlir_c_runner_utils`
-/// for `memref` allocation and printing) -- and those are NOT in the
-/// nixpkgs MLIR output -- so `extra_argv` is a parameter rather than
-/// something this function discovers: a caller with a working
-/// `-shared-libs=` line supplies it, and one without gets the tool's own
-/// error instead of a hard-coded path to a library that may not exist.
+/// Phase 3 uses this for per-kernel numeric assertions. The input must be
+/// the module AFTER `mlir-opt` has lowered it to the LLVM dialect: the
+/// runner registers that dialect, not `func`/`memref`/`scf`, so a
+/// source-dialect file fails with `Dialect 'func' not found`. A probe that
+/// allocates, fills, calls and loads needs no `-shared-libs`: `memref.alloc`
+/// lowers to `malloc`, which the JIT resolves from the host process.
+/// `extra_argv` is still a parameter rather than something this function
+/// discovers, so a caller that does need a runner utility library supplies
+/// `--shared-libs=...` instead of getting a hard-coded path to a library
+/// that may not exist.
 #[partial]
 pub def run_mlir_runner (input : String) (entry_point : String) (extra_argv : List String) : IO MlirToolRun := do {
-    let r <- Proc.capture "mlir-runner" (List.append [
-        input, String.concat "--entry-point=" entry_point,
-    ] extra_argv);
+    let r <- Proc.capture "mlir-runner" (runner_argv input entry_point extra_argv);
     return (MlirToolRun.of "mlir-runner" r)
 }
+
+/// The argv `mlir-runner` takes: the module, then `-e <entry>`.
+///
+/// `-e`, NOT `--entry-point=`: the pinned 21.1.8 runner rejects the long
+/// spelling (`Unknown command line argument '--entry-point=foo' ... Did you
+/// mean '-e'?`), and that mistake sat here untested until Phase 3 became
+/// this function's first caller. Pure, so the test below pins it without a
+/// toolchain.
+pub def runner_argv (input : String) (entry_point : String) (extra_argv : List String) : List String :=
+    List.append [input, "-e", entry_point] extra_argv
 
 /// Whether `mlir-opt` is on PATH.
 ///
@@ -373,3 +385,15 @@ def test_failure_message_carries_the_diagnostic : Bool :=
         (Pair.pair 1 "broken.mlir:2:12: error: 'arith.addi' op operand types differ") in
     String.contains (MlirToolRun.message run)
         "broken.mlir:2:12: error: 'arith.addi' op operand types differ"
+
+/// `mlir-runner` is spelled with `-e`, not `--entry-point=`.
+///
+/// Pinned because the long spelling is what this module used to pass, and
+/// the pinned 21.1.8 runner rejects it outright. The module argument comes
+/// first; the result-type flag belongs to `extra_argv`, so a caller can
+/// choose it per kernel.
+#[test]
+def test_runner_argv_uses_the_short_entry_flag : Bool :=
+    String.beq
+        (List.intercalate " " (runner_argv "m.mlir" "main__k__probe" ["--entry-point-result=f32"]))
+        "m.mlir -e main__k__probe --entry-point-result=f32"
