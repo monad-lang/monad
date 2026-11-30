@@ -586,10 +586,24 @@ def Input.keyed_by (ctrl : Bool) (alt : Bool) (c : String) : Key :=
 pub def Input.is_enter_code (code : I64) : Bool :=
     Bool.or (code == 13) (Bool.or (code == 10) (code == 57414))
 
-/// `CSI code ; mods u` -> the key. The non-character keys come first and
-/// ignore the shift bit (a shifted Enter is still Enter); everything else
-/// goes through `keyed_by`, so a printable code point with no modifier is
-/// an ordinary `Key.char`.
+/// The key an Enter REPORT becomes, given the modifiers it carried.
+///
+/// Every other key folds Shift into its code point, so a bare shift stays
+/// plain Enter. Enter is the one key where it cannot: shift+Enter is the
+/// same `\r` as Enter, which is why it is spelled `Key.shift` -- a
+/// consumer that wants "insert a newline, do not submit" binds it, and
+/// everything else treats it as Enter through the catch-all.
+pub def Input.enter_of_mods (ctrl : Bool) (alt : Bool) (shift : Bool) : Key :=
+    if Bool.or ctrl alt then Input.keyed_by ctrl alt "\r"
+    else if shift then Key.shift Key.enter
+    else Key.enter
+
+/// `CSI code ; mods u` -> the key. The non-character keys come first --
+/// Enter through `enter_of_mods` (the ONE place shift is a shape of its
+/// own), Tab/Escape/Backspace ignoring it, since a shifted Tab is still
+/// Tab and the shifted character keys carry the shift in the code point;
+/// everything else goes through `keyed_by`, so a printable code point with
+/// no modifier is an ordinary `Key.char`.
 pub def Input.csi_u_event (s : String) (j : I64) (end : I64) : Option Event :=
     match Input.u_fields s j end {
         Pair.pair code_o mods_o =>
@@ -602,8 +616,9 @@ pub def Input.csi_u_event (s : String) (j : I64) (end : I64) : Option Event :=
                 } in
                 let ctrl : Bool := Input.mod_has mods Input.mod_ctrl in
                 let alt : Bool := Input.mod_has mods Input.mod_alt in
+                let shift : Bool := Input.mod_has mods Input.mod_shift in
                 if Input.is_enter_code code
-                then Option.some (Event.key (if Bool.or ctrl alt then Input.keyed_by ctrl alt "\r" else Key.enter))
+                then Option.some (Event.key (Input.enter_of_mods ctrl alt shift))
                 else if code == 9
                 then Option.some (Event.key Key.tab)
                 else if code == 27

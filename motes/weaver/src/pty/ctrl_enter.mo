@@ -28,6 +28,10 @@ pub def disable_code : String := "\u{1b}[<u"
 def ctrl_enter : String := "\u{1b}[13;5u"
 def plain_enter : String := "\u{1b}[13u"
 
+/// Shift+Enter's report (`13;2`): the PREFERRED binding, because it is the
+/// one terminals deliver most reliably once the protocol is on.
+def shift_enter : String := "\u{1b}[13;2u"
+
 def saw_alt (o : Output) : Bool := Output.contains o "\u{1b}[?1049h"
 
 def tight_has (o : Output) (needle : String) : Bool :=
@@ -85,6 +89,46 @@ def ctrl_enter_go (m : Pty) : IO Bool := do {
     Pty.finish m;
     return (Bool.and up (Bool.and a (Bool.and b (Bool.and c (Bool.and e (Bool.and f (Bool.and g h)))))))
 }
+
+/// Shift+Enter behaves exactly like Ctrl+Enter: a newline in the box, and
+/// Enter still submits. Separate from the Ctrl+Enter driver because they
+/// are separate WIRE reports -- a decoder that handles one and not the
+/// other is the bug this catches.
+def shift_enter_go (m : Pty) : IO Bool := do {
+    let up <- Pty.wait_until m first_frame 6000;
+    let a <- Check.report "shift_enter: the keyboard protocol is pushed" up;
+    Pty.send_text m "alpha";
+    let typed <- Pty.wait_until m (fn (o : Output) => tight_has o "alpha") 3000;
+    let b <- Check.report "shift_enter: the first line is in the input box" typed;
+    Pty.send_text m shift_enter;
+    Pty.pump m 300;
+    Pty.send_text m "beta";
+    let both <- Pty.wait_until m (fn (o : Output) => two_lines_shown o "alpha" "beta") 3000;
+    let c <- Check.report "Shift+Enter starts a second line in the box" both;
+    Pty.send_text m plain_enter;
+    let submitted <- Pty.wait_until m (fn (o : Output) =>
+        any_row o.grid "alpha" 1 16 && any_row o.grid "beta" 1 16) 8000;
+    let e <- Check.report "shift_enter: Enter submits the whole multiline value" submitted;
+    let left <- quit_cleanly m 6000;
+    let f <- Check.report "shift_enter: double Ctrl+C exits cleanly" left;
+    Pty.finish m;
+    return (Bool.and a (Bool.and b (Bool.and c (Bool.and e f))))
+}
+
+def shift_enter_run (bin : String) (root : String) : IO Bool := do {
+    let turns <- fixture_path "turns_select.json";
+    let r <- spawn bin "mock" 24 80 root (Option.some turns) List.empty;
+    match r {
+        Result.err e => do { IO.println (String.concat "FAIL pty shift_enter spawn: " e); return false },
+        Result.ok m => shift_enter_go m
+    }
+}
+
+pub def run_shift_enter_newline : IO Bool :=
+    run_gated "pty weaver shift_enter" test_shift_enter_body
+
+def test_shift_enter_body (bin : String) : IO Bool :=
+    with_root "shift_enter" (fn (root : String) => shift_enter_run bin root)
 
 def ctrl_enter_run (bin : String) (root : String) : IO Bool := do {
     let turns <- fixture_path "turns_select.json";

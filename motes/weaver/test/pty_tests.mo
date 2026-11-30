@@ -46,7 +46,7 @@ use weaver::pty::resume {
     run_resume_folds_the_history
     , run_name_shows_in_the_frame}
 use weaver::pty::round2 {run_round2_scroll_multiline_history}
-use weaver::pty::ctrl_enter {run_ctrl_enter_newline}
+use weaver::pty::ctrl_enter {run_ctrl_enter_newline, run_shift_enter_newline}
 use weaver::pty::selection {run_selection_drag_and_osc52}
 use weaver::pty::side {run_side_commands_beside_a_turn}
 use weaver::pty::sessions {
@@ -162,6 +162,11 @@ def test_round2_scroll_multiline_history : IO Bool := run_round2_scroll_multilin
 /// popped on exit.
 #[test]
 def test_ctrl_enter_newline : IO Bool := run_ctrl_enter_newline
+
+/// Shift+Enter is the binding to advertise (terminals deliver it more
+/// reliably than Ctrl+Enter, which some intercept). Same wire contract,
+/// different report: `CSI 13;2 u`.
+def test_shift_enter_newline : IO Bool := run_shift_enter_newline
 
 #[test]
 def test_selection_drag_and_osc52 : IO Bool := run_selection_drag_and_osc52

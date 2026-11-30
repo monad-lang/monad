@@ -85,6 +85,22 @@ def test_alt_enter_inserts_a_newline : Bool :=
 def test_ctrl_enter_inserts_a_newline : Bool :=
     state_is "a\n" 2 "" (handle_input_multiline_key (Key.ctrl "\r") (input_state "a" ""))
 
+/// Shift+Enter, the binding to prefer: it is what xterm, kitty, WezTerm
+/// and iTerm2 deliver once the protocol is on, and what every other chat
+/// UI advertises. The decoder turns `CSI 13;2 u` into
+/// `Key.shift Key.enter` (pinned in `decode_tests.mo`).
+#[test]
+def test_shift_enter_inserts_a_newline : Bool :=
+    state_is "a\n" 2 "" (handle_input_multiline_key (Key.shift Key.enter) (input_state "a" ""))
+    && state_is "ab\n" 3 "" (handle_input_multiline_key (Key.shift Key.enter)
+        (handle_input_multiline_key (Key.char "b") (input_state "a" "")))
+
+/// A shift on an ordinary key is still that key: only Enter grows a
+/// shift form, so wrapping another key must not insert anything.
+#[test]
+def test_shift_on_a_character_is_not_a_newline : Bool :=
+    state_is "a" 1 "" (handle_input_multiline_key (Key.shift (Key.char "x")) (input_state "a" ""))
+
 /// Ctrl+J is the newline's own control character, and is what several
 /// terminals' "insert a newline" sends.
 #[test]

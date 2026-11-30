@@ -244,7 +244,13 @@ pub def input_line_move (delta : I64) (st : InputState) : InputState :=
 
 /// The keys that insert a line break instead of submitting:
 ///
-///   * `Ctrl+Enter` -- the binding this exists for. Only a terminal with
+///   * `Shift+Enter` -- the PREFERRED binding: it is what most terminals
+///     can deliver once the protocol is on, and it is the one every other
+///     chat UI advertises. Arrives as `Key.shift Key.enter` from
+///     `CSI 13;2 u`.
+///   * `Ctrl+Enter` -- kept because some layouts reach it more easily and
+///     because it was the first binding; on terminals that steal it,
+///     Shift+Enter is the fallback that matters. Only a terminal with
 ///     the kitty keyboard protocol on (`Terminal.enable_keyboard_
 ///     enhancement_code`, which `run_app` pushes) can report it: it
 ///     arrives as `Input.csi_u_event`'s `Key.ctrl "\r"`. Everywhere else
@@ -264,6 +270,11 @@ def is_newline_key (k : Key) : Bool :=
     match k {
         Key.alt c => Bool.or (c == "\r") (c == "\n"),
         Key.ctrl c => Bool.or (c == "\r") (Bool.or (c == "\n") (c == "j")),
+        // Shift+Enter is the binding most terminals can actually deliver
+        // (xterm, kitty, WezTerm, iTerm2 with the protocol on), so it is
+        // the one to advertise. Only reachable under the enhanced protocol:
+        // a terminal without it sends shift+Enter as plain Enter.
+        Key.shift inner => match inner { Key.enter => true, _ => false },
         _ => false,
     }
 

@@ -129,7 +129,18 @@ pub type Key {
     /// Control + character
     ctrl (c : String),
     /// Alt + character
-    alt (c : String)
+    alt (c : String),
+    /// Shift + a key whose shifted form is NOT a different character.
+    ///
+    /// Shift is normally folded into the code point by the terminal (a
+    /// shifted `a` arrives as `A`), so it needs no spelling of its own.
+    /// Enter is the exception that forces one: shift+Enter is the same
+    /// `\r` as Enter, so without this constructor the two are
+    /// indistinguishable and Shift+Enter submits instead of inserting a
+    /// newline. Only reachable under an enhanced keyboard protocol (the
+    /// kitty disambiguate flag), where the terminal reports the modifier
+    /// explicitly as `CSI 13;2 u`.
+    shift (k : Key)
 }
 
 /// Mouse events

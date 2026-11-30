@@ -1099,6 +1099,13 @@ def editor_key (m : TuiModel) (k : Key) : Pair TuiModel (Cmd WeaverMsg) :=
     match k {
         Key.tab => Pair.pair (with_streak_reset cycle_mode m) Cmd.none,
         Key.enter => enter_key m,
+        // Shift+Enter inserts a newline instead of submitting. It reaches
+        // the input as `Key.shift Key.enter` from the decoder (the
+        // multiline handler in tui's input widget turns it into a `\n`),
+        // and it survives here without a case of its own -- but the case
+        // is written out because this is the binding users are told to
+        // use, and a silent catch-all is how a binding gets lost.
+        Key.shift k => Pair.pair (streak_reset_input m (Key.shift k)) Cmd.none,
         Key.up => Pair.pair (streak_reset_input m Key.up) Cmd.none,
         Key.down => Pair.pair (streak_reset_input m Key.down) Cmd.none,
         Key.page_up => scroll_with_pages m (page_step m),

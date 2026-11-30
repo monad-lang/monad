@@ -163,6 +163,30 @@ def test_csi_u_enter_and_ctrl_enter_differ : Bool :=
     events_be (decoded_events "\u{1b}[13u") [Event.key Key.enter]
     && events_be (decoded_events "\u{1b}[13;5u") [Event.key (Key.ctrl "\r")]
 
+/// Shift+Enter (`13;2`) is Shift+Enter -- NOT plain Enter. This is the
+/// one key whose shift cannot be folded into a code point (shift+Enter is
+/// the same `\r` as Enter), so the decoder has to carry the modifier or
+/// the app can never offer "newline, do not submit".
+#[test]
+def test_csi_u_shift_enter : Bool :=
+    events_be (decoded_events "\u{1b}[13;2u") [Event.key (Key.shift Key.enter)]
+    // Every Enter spelling carries it, like the plain-modifier cases.
+    && events_be (decoded_events "\u{1b}[10;2u") [Event.key (Key.shift Key.enter)]
+    && events_be (decoded_events "\u{1b}[57414;2u") [Event.key (Key.shift Key.enter)]
+
+/// Ctrl outranks Shift, and Shift outranks nothing: the precedence is
+/// Ctrl, then Alt, then Shift, then the bare key.
+#[test]
+def test_csi_u_ctrl_shift_enter_prefers_ctrl : Bool :=
+    events_be (decoded_events "\u{1b}[13;6u") [Event.key (Key.ctrl "\r")]
+    && events_be (decoded_events "\u{1b}[13;4u") [Event.key (Key.alt "\r")]
+
+/// Shift is still folded into ordinary characters: only Enter grows a
+/// shift form.
+#[test]
+def test_csi_u_shift_does_not_wrap_characters : Bool :=
+    events_be (decoded_events "\u{1b}[97;2u") [Event.key (Key.char "a")]
+
 #[test]
 def test_csi_u_enter_spellings : Bool :=
     // LF and the keypad's Enter are the same key to every consumer.
