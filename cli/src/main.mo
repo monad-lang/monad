@@ -3885,7 +3885,8 @@ def Command.dispatch (cmd : Command) : IO I64 :=
         // each other.
         Command.lint { files, workspace, quiet, deny, allow, list_rules, verbose } =>
             run_lint files workspace quiet deny allow list_rules verbose,
-        Command.kernels file verbose probe_dir gpu_dir => run_kernels file verbose probe_dir gpu_dir,
+        Command.kernels { file, verbose, probe_dir, gpu_dir } =>
+            run_kernels file verbose probe_dir gpu_dir,
         Command.print_targets => run_print_targets,
         Command.lsp => run_lsp,
         Command.version => do {
@@ -3909,7 +3910,9 @@ def Command.dispatch (cmd : Command) : IO I64 :=
 /// are lowered by `mlir-opt` and fed to `mlir-runner` by
 /// `scripts/check-mlir-probes.sh`; this command only renders them.
 #[partial]
-def run_kernels (path : String) (verbose : Bool) (probe_dir : Option String) (gpu_dir : Option String) : IO I64 := do {
+def run_kernels
+    (path : String) (verbose : Bool) (probe_dir : Option String) (gpu_dir : Option String)
+    : IO I64 := do {
     let resolved <- resolve_build_input path "" "kernels";
     match resolved {
         Result.err msg => do { println msg; return 1 },
