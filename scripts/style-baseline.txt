@@ -14,7 +14,7 @@ single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	21
 multi_ctor_type	336
 struct_decls	797
-wide_positional_pattern_violation	422
+wide_positional_pattern_violation	423
 wide_positional_pattern_total	625
 wide_positional_pattern_multi_ctor_ok	153
 wide_positional_pattern_unresolved	51
