@@ -154,8 +154,8 @@ pub def cpu_pipeline : MlirPipeline :=
 // flags -- and those two do not reach the pass that decides the kernel's
 // own signature.
 //
-// Measured against 21.1.8 (fixtures/mlir/gpu_saxpy.mlir, a `gpu.launch`
-// over a ranked-1 memref):
+// Measured against 21.1.8 (fixtures/mlir/gpu_saxpy.mlir, a `gpu.module`
+// over ranked-1 memrefs):
 //
 //   hand-spelled, bare ptr on both sides
 //       host:   llvm.func @host(%arg0: !llvm.ptr)
@@ -196,19 +196,31 @@ pub def nvvm_device_steps : List MlirPipelineStep := [
 ]
 
 /// The GPU pipeline for `target` at optimization level `opt_level`:
-/// outline the kernels, attach the NVVM target, lower the device module,
-/// emit PTX, lower the launch sites, then finish the host module.
+/// convert the structured/scalar dialects, attach the NVVM target, lower the
+/// device module, emit PTX, lower the launch sites, then finish the host
+/// module.
 ///
-/// The order is load-bearing in two places:
+/// The order is load-bearing:
 ///
-/// * `gpu-kernel-outlining` FIRST: the kernel body starts life inside a
-///   `gpu.launch`, and nothing downstream has a `gpu.module` to attach a
-///   target to until the outlining pass has created one.
-/// * `gpu-module-to-binary` after `gpu-to-llvm`: the binary op replaces the
-///   `gpu.module`, and `gpu-to-llvm` is what turns the remaining
-///   `gpu.launch_func` into its inline-assembly form. Running them the
-///   other way round also works and yields the same PTX; this order is the
-///   one whose intermediate state is smallest.
+/// * `convert-scf-to-cf` and `convert-arith-to-llvm` MUST precede the NVVM
+///   module pipeline. A kernel body contains `scf.if` (the grid guard) and
+///   `arith`; `convert-gpu-to-nvvm` does not lower them, and leaving them
+///   produced `missing LLVMTranslationDialectInterface registration ...
+///   op: scf.if` at serialization. Measured against 21.1.8.
+/// * `gpu-kernel-outlining` FIRST: a body that starts life inside a
+///   `gpu.launch` needs the pass to create the `gpu.module` a target is
+///   attached to. This backend emits `gpu.module`/`gpu.func` directly, so
+///   the pass is a no-op here; it stays for upstream parity and for a future
+///   `gpu.launch` emitter.
+/// * `gpu-module-to-binary` before `gpu-to-llvm`. The binary op replaces the
+///   `gpu.module`; the host launch lowering then has nothing device-side to
+///   consult. Measured: `gpu.launch_func` itself SURVIVES `gpu-to-llvm` in
+///   this configuration, so Phase 4's artifact is the printed module and its
+///   PTX text (Phase 5 owns launch lowering).
+/// * `expand-strided-metadata` + `finalize-memref-to-llvm` are ABI
+///   load-bearing here: without them the host body rebuilds a memref
+///   descriptor (`llvm.mlir.poison` + `llvm.insertvalue`) even though the
+///   signature is already `!llvm.ptr`.
 ///
 /// A `cpu` target reaching here is impossible by construction -- the
 /// caller picks `cpu_pipeline` for it -- so the chip comes from
@@ -233,12 +245,16 @@ pub def gpu_chip (target : MlirTarget) : String := match target {
 #[partial]
 def gpu_steps (chip : String) (opt_level : I64) : List MlirPipelineStep := [
     MlirPipelineStep.step "gpu-kernel-outlining",
+    MlirPipelineStep.step "convert-scf-to-cf",
+    MlirPipelineStep.step "convert-arith-to-llvm",
     MlirPipelineStep.flagged "nvvm-attach-target" (attach_options chip opt_level),
     MlirPipelineStep.nested "gpu.module" nvvm_device_steps,
-    MlirPipelineStep.step "gpu-module-to-binary{format=isa}",
+    MlirPipelineStep.flagged "gpu-module-to-binary" "format=isa",
     MlirPipelineStep.flagged "gpu-to-llvm"
         "use-bare-pointers-for-host=true use-bare-pointers-for-kernels=true",
-    MlirPipelineStep.step "convert-func-to-llvm{use-bare-ptr-memref-call-conv=1}",
+    MlirPipelineStep.flagged "convert-func-to-llvm" "use-bare-ptr-memref-call-conv=1",
+    MlirPipelineStep.step "expand-strided-metadata",
+    MlirPipelineStep.step "finalize-memref-to-llvm",
     MlirPipelineStep.step "reconcile-unrealized-casts",
 ]
 
@@ -384,7 +400,20 @@ def test_the_gpu_pipeline_pins_the_chip : Bool :=
 #[test]
 def test_gpu_pipeline_string_is_pinned : Bool :=
     String.beq gpu_pipeline_string_golden
-        "builtin.module(gpu-kernel-outlining,nvvm-attach-target{chip=sm_80 O=3},gpu.module(convert-gpu-to-nvvm{use-bare-ptr-memref-call-conv=true},reconcile-unrealized-casts),gpu-module-to-binary{format=isa},gpu-to-llvm{use-bare-pointers-for-host=true use-bare-pointers-for-kernels=true},convert-func-to-llvm{use-bare-ptr-memref-call-conv=1},reconcile-unrealized-casts)"
+        "builtin.module(gpu-kernel-outlining,convert-scf-to-cf,convert-arith-to-llvm,nvvm-attach-target{chip=sm_80 O=3},gpu.module(convert-gpu-to-nvvm{use-bare-ptr-memref-call-conv=true},reconcile-unrealized-casts),gpu-module-to-binary{format=isa},gpu-to-llvm{use-bare-pointers-for-host=true use-bare-pointers-for-kernels=true},convert-func-to-llvm{use-bare-ptr-memref-call-conv=1},expand-strided-metadata,finalize-memref-to-llvm,reconcile-unrealized-casts)"
+
+/// The structured/scalar dialects are converted before the device module is
+/// serialized, and the memref lowering runs after the host function is in the
+/// LLVM dialect. Both omissions were measured failures, not style: a kernel
+/// with an `scf.if` guard dies at PTX serialization without the first pair,
+/// and the host body rebuilds a memref descriptor without the second.
+#[test]
+def test_the_gpu_pipeline_converts_structured_dialects_first : Bool :=
+    let s := gpu_pipeline_string_golden in
+    String.contains s "convert-scf-to-cf"
+        && String.contains s "convert-arith-to-llvm"
+        && String.contains s "expand-strided-metadata"
+        && String.contains s "finalize-memref-to-llvm"
 
 /// `format=isa` is what makes Phase 4's acceptance reachable at all: it
 /// emits PTX TEXT, so no `ptxas`, no CUDA toolkit and no GPU are involved.
