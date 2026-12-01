@@ -61,6 +61,7 @@ members = [
   "motes/png",
   "motes/zlib",
   "motes/regex",
+  "motes/wasmonad",
   "motes/unicode",
   "motes/toml",
   "motes/toolkit",

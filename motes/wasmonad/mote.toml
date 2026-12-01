@@ -1,0 +1,31 @@
+# wasmonad -- a pure-Monad WebAssembly interpreter and runner.
+#
+# The inverse of `plans/bootstrapping/wasm-target.md`: that plan EMITS wasm
+# through LLVM; this mote CONSUMES it and runs it inside the Monad runtime.
+# The point is a real sandbox for untrusted code -- a validated module cannot
+# escape its linear memory -- and a differential oracle for our own backend.
+# See `plans/library-ideas/wasmonad.md`.
+#
+# `init` and `std` are ambient; declared anyway, as every manifest here does.
+# No dependency on `lang`, `codegen`, `eval` or `runtime`: a wasm consumer is
+# not part of the compiler.
+#
+# Sub-table headers rather than inline tables (the self-hosted TOML reader
+# supports headers, and an unparseable manifest silently disables the
+# declared-dependency check -- see the repo root `mote.toml`).
+[mote]
+name = "wasmonad"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# Affine-by-default migration exception during the first landing. Delete this
+# table once the mote reaches zero violations; the default (no table) is
+# `mode = "error"`. See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"
