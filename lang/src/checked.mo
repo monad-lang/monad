@@ -436,6 +436,89 @@ pub def checked_table_of_groups (groups : List DeclGroup) : Result String Checke
                 acc.class_methods (List.reverse acc.instances)),
     }
 
+// --- Building from a flat, qualified list -------------------------------
+//
+// The build path's decls are already qualified by Stage 0c, but the
+// per-module grouping is gone once they are flattened. The module half of
+// a qualified name (`init.string::String.beq`) is the record of ownership,
+// so the `by_module` bucket is recovered from the name instead of from a
+// group. A name with no `::` is unqualified, which breaks the type's
+// contract and is reported rather than silently bucketed.
+
+def qualified_module_key (name : NamePath) : Result String String :=
+    let spelled : String := show_name_path name in
+    match String.split spelled "::" {
+        List.cons m rest =>
+            match rest {
+                List.empty => Result.err (String.concat "unqualified checked declaration: " spelled),
+                List.cons _ _ => Result.ok m,
+            },
+        List.empty => Result.err (String.concat "unqualified checked declaration: " spelled),
+    }
+
+def table_acc_add_with_module (acc : TableAcc) (mod_key : String) (cd : CheckedDecl)
+    : Result String TableAcc :=
+    match table_acc_add_decl acc cd {
+        Result.err e => Result.err e,
+        Result.ok next =>
+            let prev : List CheckedDecl :=
+                match str_map_lookup mod_key next.by_module {
+                    Option.some ps => ps,
+                    Option.none => List.empty,
+                } in
+            let added : TableAcc :=
+                { next with by_module := str_map_insert mod_key (List.cons cd prev) next.by_module } in
+            Result.ok added,
+    }
+
+def table_build_one (acc : TableAcc) (cd : CheckedDecl) : Result String TableAcc :=
+    match qualified_module_key (checked_decl_name cd) {
+        Result.err e => Result.err e,
+        Result.ok mod_key => table_acc_add_with_module acc mod_key cd,
+    }
+
+/// `table_acc_add_decl` accumulates `decls` reversed; the module buckets
+/// accumulate reversed too and are reversed here, once each.
+#[partial]
+def table_build_flat (acc : TableAcc) (ds : List Decl) : Result String TableAcc :=
+    match ds {
+        List.empty => Result.ok acc,
+        List.cons d rest =>
+            match checked_decl_of_decl d {
+                Option.none => table_build_flat acc rest,
+                Option.some cd =>
+                    match table_build_one acc cd {
+                        Result.err e => Result.err e,
+                        Result.ok next => table_build_flat next rest,
+                    },
+            },
+    }
+
+#[partial]
+def reverse_buckets (ms : List (Pair String (List CheckedDecl)))
+    (acc : HashMap String (List CheckedDecl)) : HashMap String (List CheckedDecl) :=
+    match ms {
+        List.empty => acc,
+        List.cons p rest =>
+            match p {
+                Pair.pair k ds => reverse_buckets rest (str_map_insert k (List.reverse ds) acc),
+            },
+    }
+
+/// Build the table from a FLAT, already-qualified decl list (the build
+/// path after qualification and elaboration). Declaration order is kept
+/// exactly as given; `by_module` is recovered from each name's `::` half.
+pub def checked_table_of_decls (ds : List Decl) : Result String CheckedTable :=
+    match table_build_flat table_acc_empty ds {
+        Result.err e => Result.err e,
+        Result.ok acc =>
+            let buckets : HashMap String (List CheckedDecl) :=
+                reverse_buckets (HashMap.to_list acc.by_module) str_map_empty in
+            Result.ok (CheckedTable.mk (List.reverse acc.decls) acc.by_name buckets
+                acc.defs acc.inductives acc.constructors acc.structs acc.classes
+                acc.class_methods (List.reverse acc.instances)),
+    }
+
 // --- Lookups -----------------------------------------------------------
 
 /// Qualified name -> any declaration.

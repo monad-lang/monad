@@ -9,8 +9,8 @@ use lang::types {
 use lib::checked {
     CheckedDecl, CheckedTable, checked_decl_name, checked_table_class, checked_table_class_method,
     checked_table_ctor, checked_table_decls_of_module, checked_table_def, checked_table_find,
-    checked_table_inductive, checked_table_of_groups, checked_table_struct,
-    validate_checked_decls,
+    checked_table_inductive, checked_table_of_decls, checked_table_of_groups,
+    checked_table_struct, validate_checked_decls,
 }
 use llvm::strmap {str_map_empty}
 use std::list {List.any}
@@ -167,4 +167,61 @@ def test_unnamed_instances_do_not_collide : Bool :=
             I64.beq (List.length t.instances) 2
                 && I64.beq (List.length t.decls) 2
                 && I64.beq (List.length (validate_checked_decls t)) 0,
+    }
+
+// --- The flat builder (the build path's input) -------------------------
+
+/// The build path hands over a flat, qualified list with no group
+/// structure; the module half of each name is the only ownership record.
+/// Both modules' buckets come out right, and declaration order is kept.
+#[test]
+def test_flat_builder_recovers_module_buckets : Bool :=
+    let decls : List Decl := [a_def "a::foo", a_def "b::bar", a_def "a::baz"] in
+    match checked_table_of_decls decls {
+        Result.err _ => false,
+        Result.ok t =>
+            let names := List.map (fn (d : CheckedDecl) => show_name_path (checked_decl_name d)) t.decls in
+            let a_bucket := checked_table_decls_of_module t (mp1 "a") in
+            let b_bucket := checked_table_decls_of_module t (mp1 "b") in
+            let order_ok := match names {
+                List.cons n0 rest =>
+                    match rest {
+                        List.cons n1 rest2 =>
+                            match rest2 {
+                                List.cons n2 _ =>
+                                    String.beq n0 "a::foo" && String.beq n1 "b::bar"
+                                        && String.beq n2 "a::baz",
+                                List.empty => false,
+                            },
+                        List.empty => false,
+                    },
+                List.empty => false,
+            } in
+            let found := match checked_table_def t (np1 "a::baz") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            order_ok && found
+                && has_named a_bucket "a::foo" && has_named a_bucket "a::baz"
+                && has_named b_bucket "b::bar"
+                && I64.beq (List.length a_bucket) 2
+                && I64.beq (List.length b_bucket) 1
+                && I64.beq (List.length (validate_checked_decls t)) 0,
+    }
+
+/// An unqualified name breaks the contract (`by_module` would be a lie),
+/// so the builder reports it rather than bucketing it under a bare name.
+#[test]
+def test_flat_builder_rejects_an_unqualified_name : Bool :=
+    match checked_table_of_decls [a_def "foo"] {
+        Result.ok _ => false,
+        Result.err msg => String.beq msg "unqualified checked declaration: foo",
+    }
+
+/// Duplicate detection is the same on the flat path as on the grouped one.
+#[test]
+def test_flat_builder_rejects_a_duplicate : Bool :=
+    match checked_table_of_decls [a_def "a::foo", a_def "a::foo"] {
+        Result.ok _ => false,
+        Result.err msg => String.beq msg "duplicate checked declaration: a::foo",
     }

@@ -86,6 +86,7 @@ use lang::name_text {unqualify_def_name}
 use lib::attrs {find_attr_args, find_named_arg}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
+use lang::checked {CheckedTable, checked_table_of_decls, validate_checked_decls}
 use lib::util {
     dedup_idents, dedup_idents_go, drop_last_instr,
     ident_in_list, join_semicolon_msgs
@@ -7115,6 +7116,12 @@ pub struct CompileInput {
     scope : Scope,
     decls : List Decl,
     report : BestEffortElab,
+    /// The post-check table (S5.1): the same decls, converted to the five
+    /// resolved forms and indexed once. `Result.err` means a qualified
+    /// declaration was duplicated or left unqualified -- an internal bug
+    /// the build reports rather than a user error. Codegen still reads
+    /// `decls`; S5.6 moves its consumers onto this table.
+    table : Result String CheckedTable,
 }
 
 /// The shared front end for `build` and `test`, from already-qualified
@@ -7138,9 +7145,33 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
     let report : BestEffortElab := elaborate_module_decls_reporting scope desugared_decls empty_locs;
     let elaborated : List Decl := best_effort_decls report;
     let _t_done : I64 <- bench_step verbose "  front end: elaborate_module_decls" t_elab (List.length elaborated);
-    let input : CompileInput := { scope := scope, decls := elaborated, report := report };
+    // S5.1: build the post-check table from the SAME elaborated decls the
+    // backend emits from, and let the build path validate it. The table is
+    // not consumed yet (S5.6); building it here is what keeps its
+    // invariants true of every real program instead of only of fixtures.
+    let table : Result String CheckedTable := checked_table_of_decls elaborated;
+    let input : CompileInput :=
+        { scope := scope, decls := elaborated, report := report, table := table };
     return input
 }
+
+/// The S5.1 gate: the elaborated program's post-check table must build and
+/// be self-consistent. A builder error is an unqualified or duplicated
+/// declaration; a non-empty validate list is an index that lost entries.
+/// Both are compiler bugs, so they fail the build loudly rather than let
+/// codegen emit from a table no consumer could trust.
+def checked_table_gate (table : Result String CheckedTable) : Result CodegenError CheckedTable :=
+    match table {
+        Result.err e => Result.err (CodegenError.internal (String.concat "checked table: " e)),
+        Result.ok t =>
+            let problems : List String := validate_checked_decls t in
+            match problems {
+                List.cons _ _ =>
+                    Result.err (CodegenError.internal
+                        (String.concat "checked table: " (join_semicolon_msgs problems ""))),
+                List.empty => Result.ok t,
+            },
+    }
 
 /// `compile_loaded_modules_to_ir`, with DWARF debug info (one location
 /// per top-level def, from the `Term.ctx` wrapper on its body).
@@ -7177,6 +7208,10 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
         Result.ok qualified_mods => do {
             let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
+            let _table : CheckedTable <- match checked_table_gate input.table {
+                Result.err e => return (Result.err e),
+                Result.ok t => return t,
+            };
             return (Result.ok (plan_kernels input.decls))
         },
     }
@@ -7335,6 +7370,12 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             let t_elab : I64 <- Bench.now;
             let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
+            // S5.1 gate: the resolved table must be buildable and true of
+            // the whole program before anything is emitted from its decls.
+            let _table : CheckedTable <- match checked_table_gate input.table {
+                Result.err e => return (Result.err e),
+                Result.ok t => return t,
+            };
             let elab_report : BestEffortElab := input.report;
             let elaborated : List Decl := input.decls;
             // Ownership (ownership-regions-memory O3/O4): one whole-program
