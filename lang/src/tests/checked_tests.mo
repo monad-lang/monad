@@ -1,0 +1,170 @@
+/// Pins on the post-check declaration table (`lang::checked`): the
+/// conversion drops every pre-check form, the indexes answer exactly what
+/// the flat list says, and the gate catches an index that lost entries.
+use lang::types {
+    Class, ClassDef, Decl, DeclGroup, Def, Identifier, InductConstructor, Inductive,
+    Instance, ModulePath, Multiplicity, NamePath, OpenFilter, Operator, Struct, StructField,
+    Term, UseFilter, Visibility, show_name_path,
+}
+use lib::checked {
+    CheckedDecl, CheckedTable, checked_decl_name, checked_table_class, checked_table_class_method,
+    checked_table_ctor, checked_table_decls_of_module, checked_table_def, checked_table_find,
+    checked_table_inductive, checked_table_of_groups, checked_table_struct,
+    validate_checked_decls,
+}
+use llvm::strmap {str_map_empty}
+use std::list {List.any}
+
+def np1 (s : String) : NamePath := NamePath.mk [Identifier.id s]
+def np2 (a : String) (b : String) : NamePath := NamePath.mk [Identifier.id a, Identifier.id b]
+def mp1 (s : String) : ModulePath := ModulePath.mk [Identifier.id s]
+
+def a_def (name : String) : Decl :=
+    Decl.def_d (Def.mk (np1 name) Term.hole Term.hole List.empty List.empty Visibility.pub_ List.empty)
+
+def a_macro_def (name : String) : Decl :=
+    Decl.def_macro_d
+        (Def.mk (np1 name) Term.hole Term.hole List.empty List.empty Visibility.pub_ List.empty)
+
+def an_inductive (name : String) (ctor : String) : Decl :=
+    let c : InductConstructor := InductConstructor.mk (np1 ctor) List.empty Term.hole in
+    Decl.inductive_d (Inductive.mk (np1 name) List.empty Term.hole [c] List.empty Visibility.pub_)
+
+def a_class (name : String) (method : String) : Decl :=
+    let m : ClassDef := ClassDef.mk (Identifier.id method) Term.hole Option.none in
+    Decl.class_d (Class.mk (Identifier.id name) List.empty List.empty [m] Visibility.pub_
+        Option.none List.empty)
+
+def a_struct (name : String) (field : String) : Decl :=
+    let f : StructField :=
+        StructField.mk (Identifier.id field) Term.hole Option.none Multiplicity.many in
+    Decl.struct_d (Struct.mk (Identifier.id name) [f] List.empty Visibility.pub_)
+
+def an_instance (name : String) (cls : String) : Decl :=
+    Decl.instance_d (Instance.mk (Identifier.id name) (np1 cls) List.empty List.empty
+        Visibility.pub_ List.empty List.empty)
+
+/// Every pre-check form, plus one of each form that must survive: five
+/// survive, five are dropped.
+def mixed_decls : List Decl :=
+    [a_def "a.foo",
+        Decl.use_d (mp1 "a") UseFilter.use_bare true,
+        Decl.open_d (np1 "a") OpenFilter.open_all,
+        Decl.infix_d (Operator.mk "+") (np1 "a.foo") Visibility.pub_,
+        a_macro_def "m",
+        an_inductive "a.Maybe" "some",
+        a_class "a.Show" "show",
+        a_struct "a.Point" "x",
+        an_instance "a.show_i64" "a.Show"]
+
+def has_named (ds : List CheckedDecl) (name : String) : Bool :=
+    List.any (fn (d : CheckedDecl) => String.beq (show_name_path (checked_decl_name d)) name) ds
+
+#[test]
+def test_conversion_drops_precheck_forms : Bool :=
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+        Result.err _ => false,
+        Result.ok t =>
+            I64.beq (List.length t.decls) 5
+                && has_named t.decls "a.foo"
+                && has_named t.decls "a.Maybe"
+                && has_named t.decls "a.Show"
+                && has_named t.decls "a.Point"
+                && has_named t.decls "a.show_i64",
+    }
+
+#[test]
+def test_clean_table_validates : Bool :=
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+        Result.err _ => false,
+        Result.ok t => I64.beq (List.length (validate_checked_decls t)) 0,
+    }
+
+/// Two modules declaring the same BARE name stay distinct: the key is the
+/// qualified spelling, so each lookup answers its own module's def, and
+/// each module bucket holds exactly its own declaration.
+#[test]
+def test_indexes_agree_with_the_flat_list : Bool :=
+    let groups : List DeclGroup :=
+        [DeclGroup.mk (mp1 "a") [a_def "a.foo"], DeclGroup.mk (mp1 "b") [a_def "b.foo"]] in
+    match checked_table_of_groups groups {
+        Result.err _ => false,
+        Result.ok t =>
+            let a_def_ := checked_table_def t (np2 "a" "foo") in
+            let b_def_ := checked_table_def t (np2 "b" "foo") in
+            let a_bucket := checked_table_decls_of_module t (mp1 "a") in
+            let b_bucket := checked_table_decls_of_module t (mp1 "b") in
+            let found_a := match a_def_ { Option.some _ => true, Option.none => false } in
+            let found_b := match b_def_ { Option.some _ => true, Option.none => false } in
+            let any_ := match checked_table_find t (np2 "a" "foo") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            found_a && found_b && any_
+                && I64.beq (List.length a_bucket) 1
+                && I64.beq (List.length b_bucket) 1
+                && has_named a_bucket "a.foo"
+                && has_named b_bucket "b.foo"
+                && I64.beq (List.length (validate_checked_decls t)) 0,
+    }
+
+#[test]
+def test_duplicate_qualified_name_is_rejected : Bool :=
+    let doubled : List Decl := [a_def "a.foo", a_def "a.foo"] in
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") doubled] {
+        Result.ok _ => false,
+        Result.err msg => String.beq msg "duplicate checked declaration: a.foo",
+    }
+
+#[test]
+def test_kind_indexes : Bool :=
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+        Result.err _ => false,
+        Result.ok t =>
+            let ctor := match checked_table_ctor t (np1 "a.Maybe") (np1 "some") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            let method_ := match checked_table_class_method t (np1 "a.Show") (Identifier.id "show") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            let ind := match checked_table_inductive t (np1 "a.Maybe") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            let cls := match checked_table_class t (np1 "a.Show") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            let st := match checked_table_struct t (np1 "a.Point") {
+                Option.some _ => true,
+                Option.none => false,
+            } in
+            ctor && method_ && ind && cls && st
+                && I64.beq (List.length t.instances) 1,
+    }
+
+/// The gate exists to catch an index that silently lost its entries.
+#[test]
+def test_gate_catches_a_lost_index : Bool :=
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+        Result.err _ => false,
+        Result.ok t =>
+            let broken : CheckedTable := { t with by_name := str_map_empty } in
+            I64.gt (List.length (validate_checked_decls broken)) 0,
+    }
+
+/// Two unnamed instances in one module both qualify to `a._`; an instance
+/// is dispatched structurally and never looked up by name, so that is not
+/// a duplicate.
+#[test]
+def test_unnamed_instances_do_not_collide : Bool :=
+    let decls : List Decl := [an_instance "_" "a.Show", an_instance "_" "a.Eq"] in
+    match checked_table_of_groups [DeclGroup.mk (mp1 "a") decls] {
+        Result.err _ => false,
+        Result.ok t =>
+            I64.beq (List.length t.instances) 2
+                && I64.beq (List.length t.decls) 2
+                && I64.beq (List.length (validate_checked_decls t)) 0,
+    }
