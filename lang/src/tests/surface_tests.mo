@@ -17,14 +17,18 @@ use lib::surface {
 }
 use lib::pretty {show_decl, show_decls}
 use lib::cfg {CfgEnv, CfgEnv.empty}
-use std::list {List.all, List.any, List.contains_by}
+use std::list {List.all, List.any, List.contains_by, List.filter_map}
+use std::map {HashMap}
 use std::path {Path}
 use lib::scope {
     collect_infixes, collect_infixes_s, decl_groups_flatten, decl_groups_s_flatten,
     add_constraint_dict_params_decls, add_constraint_dict_params_decls_s,
+    alias_map_empty, alias_map_insert, OpenAlias,
+    collect_open_aliases, collect_open_aliases_s, decl_def_name_s,
     modpath_eq, promote_instance_decl_groups_s, promote_instance_defs, promote_instance_defs_s,
     resolve_infix_decl_groups, resolve_infix_decl_groups_s,
     resolve_infix_decls, resolve_infix_decls_s,
+    resolve_open_alias_decls, resolve_open_alias_decls_s, resolve_open_alias_term_s,
 }
 use lang::module {
     DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s,
@@ -671,3 +675,126 @@ def test_prepare_chain_s_agrees_with_the_legacy_chain : Bool :=
     let legacy : String := c8_chain_legacy src in
     Bool.not (String.beq legacy "<fail>")
         && String.beq (c8_chain_surface src) legacy
+
+// ─── S5.1: open/use alias resolution on the surface tree ─────────────
+//
+// Qualification must run before the surface pre-check chain (promotion
+// reads an instance's module off its QUALIFIED name), so the alias
+// rewriter has a surface twin. It must agree with the legacy walker arm
+// for arm -- including the two deliberate omissions (a lambda's
+// annotation and `Def.typ`), and the binder shadowing that makes a bare
+// import name stop applying inside a `fn`/`let`/match binder.
+
+def s51_names : HashMap String String :=
+    let m0 : HashMap String String := alias_map_empty in
+    let m1 : HashMap String String := alias_map_insert "read_file" "std.io.read_file" m0 in
+    let m2 : HashMap String String := alias_map_insert "println" "IO.println" m1 in
+    alias_map_insert "Show" "std.show.Show" m2
+
+def s51_sources : List String := [
+    "def f : I64 := read_file 1",
+    "def f (read_file : I64) : I64 := read_file",
+    "def f : I64 -> I64 := fn (read_file : I64) => read_file",
+    "def f (n : I64) : I64 := let println := n in println",
+    "def f (n : I64) : I64 := match n { println => println }",
+    "struct P { x : I64 := read_file 1 }",
+    "class [Show A] C A { def show (a : A) : I64 := println 1 }",
+    "instance Show I64 { def show (a : I64) : I64 := read_file a }",
+    "def f (x : Show) : I64 := println x",
+]
+
+def s51_legacy_resolved (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds => show_decls (resolve_open_alias_decls s51_names ds),
+    }
+
+def s51_surface_resolved (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds_s =>
+            show_decls (surface_decls_to_legacy (resolve_open_alias_decls_s s51_names ds_s)),
+    }
+
+#[test]
+def test_resolve_open_alias_decls_s_agrees_with_the_legacy_resolver : Bool :=
+    List.all (fn (src : String) =>
+        let legacy := s51_legacy_resolved src in
+        Bool.not (String.beq legacy "<fail>")
+            && String.beq (s51_surface_resolved src) legacy) s51_sources
+
+/// A promoted dictionary value is the only producer of `Surface.con`; its
+/// arguments must go through the same rewrite as any other term.
+/// The constructor's first argument, rendered -- one match per level,
+/// because a nested `List.cons (Option.some (Term.var _ dbg)) _` pattern
+/// does not parse (see the C7 notes).
+def con_first_arg (c : Con) : String :=
+    match c {
+        Con.mk { args, .. } => match args {
+            List.empty => "<none>",
+            List.cons first _ => match first {
+                Option.none => "<none>",
+                Option.some t => match t {
+                    Term.var _ dbg => show_name_path_of_dbg dbg,
+                    _ => "<other>",
+                },
+            },
+        },
+    }
+
+def show_name_path_of_dbg (dbg : DebugName) : String :=
+    match dbg {
+        DebugName.named id => show_name_path (NamePath.mk [id]),
+        DebugName.unnamed => "<unnamed>",
+    }
+
+#[test]
+def test_resolve_open_alias_term_s_rewrites_con_arguments : Bool :=
+    let arg : Surface := Surface.var 0 (DebugName.named (Identifier.id "read_file")) in
+    let con : SCon :=
+        SCon.mk (Identifier.id "mk") (NamePath.mk [Identifier.id "D"]) 1 [Option.some arg] in
+    match surface_to_legacy (resolve_open_alias_term_s s51_names (Surface.con con)) {
+        Term.con c => String.beq (con_first_arg c) "std.io.read_file",
+        _ => false,
+    }
+
+def alias_texts (as : List OpenAlias) : List String :=
+    List.map (fn (a : OpenAlias) =>
+        String.concat a.bare_name (String.concat "=" a.qualified_name)) as
+
+#[test]
+def test_collect_open_aliases_s_agrees_with_the_legacy_collector : Bool :=
+    let src : String :=
+        "use lib::io {read_file, println}\nopen IO {println}\nuse lib::path {Path}\ndef f : I64 := 1\n" in
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds =>
+            match decls_parser_s (Text.of_string src) {
+                ParseResult.fail _ => false,
+                ParseResult.success _ ds_s =>
+                    let legacy : List String := alias_texts (collect_open_aliases ds) in
+                    let surface : List String := alias_texts (collect_open_aliases_s ds_s) in
+                    I64.beq (List.length legacy) (List.length surface)
+                        && List.all (fn (t : String) => List.contains_by String.beq t surface) legacy,
+            },
+    }
+
+#[test]
+def test_decl_def_name_s_names_the_same_four_kinds : Bool :=
+    let src : String :=
+        "def d : I64 := 1\ntype T { c }\nstruct S { x : I64 }\nclass C A { def m (a : A) : A }\n"
+            ++ "use lib::io {read_file}\ninfix (+) := I64.add\n" in
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let named : List String := List.filter_map (fn (d : DeclS) =>
+                match decl_def_name_s d {
+                    Option.some n => Option.some (show_name_path n),
+                    Option.none => Option.none,
+                }) ds_s in
+            I64.beq (List.length named) 4
+                && List.contains_by String.beq "d" named
+                && List.contains_by String.beq "T" named
+                && List.contains_by String.beq "S" named
+                && List.contains_by String.beq "C" named,
+    }

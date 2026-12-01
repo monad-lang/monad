@@ -27,7 +27,8 @@ use lib::typecheck::subst {term_shift}
 use lib::typecheck::traverse {con_map_children, native_map_children, surface_map_children, term_map_children}
 use lib::surface {
     ClassDefS, ClassS, DeclGroupS, DeclS, DefS, InductConstructorS, InductiveS,
-    InstanceS, ParamS, SCon, StructFieldS, StructS, Surface, surface_strip_ctx,
+    InstanceS, ParamS, SCon, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
+    surface_strip_ctx,
 }
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
@@ -2768,6 +2769,258 @@ pub def resolve_open_alias_decls (names : HashMap String String) (decl_list : Li
     match decl_list {
         List.empty => List.empty,
         List.cons d rest => List.cons (resolve_open_alias_decl names d) (resolve_open_alias_decls names rest),
+    }
+
+// --- S5.1: the same alias rewriting over the surface tree --------------
+//
+// The `_s` twin of `resolve_open_alias_term_scoped` and its declaration
+// family. Qualification has to run BEFORE the surface pre-check chain --
+// promotion derives an instance's owning module from its QUALIFIED name --
+// so the pass must be expressible on `DeclS`; there is no Term -> Surface
+// inverse. Every arm mirrors the legacy walker, including its two
+// deliberate omissions: a lambda's ANNOTATION and `DefS.typ` keep their
+// bare names (see the legacy comments above).
+//
+// `Surface` has no `ntv`/`elim`/cubical (only elaboration produces those)
+// and its `lit` holds immediates only, so the recursion is smaller than
+// the legacy one; `con` recurses into promotion's constructor arguments.
+
+def resolve_open_alias_var_s (names : HashMap String String) (bound : List String)
+    (idx : I64) (dbg : DebugName) : Surface :=
+    match dbg {
+        DebugName.named id =>
+            let name := show_identifier id in
+            if str_list_contains bound name
+            then Surface.var idx dbg
+            else match alias_map_lookup name names {
+                Option.some qualified => Surface.var idx (DebugName.named (Identifier.id qualified)),
+                Option.none => Surface.var idx dbg,
+            },
+        DebugName.unnamed => Surface.var idx dbg,
+    }
+
+pub def resolve_open_alias_term_s (names : HashMap String String) (t : Surface) : Surface :=
+    resolve_open_alias_term_scoped_s names List.empty t
+
+#[partial]
+def resolve_open_alias_term_scoped_s (names : HashMap String String) (bound : List String)
+    (t : Surface) : Surface :=
+    match t {
+        Surface.var idx dbg => resolve_open_alias_var_s names bound idx dbg,
+        Surface.var_macro idx dbg => Surface.var_macro idx dbg,
+        Surface.lam b typ body =>
+            Surface.lam b typ
+                (resolve_open_alias_term_scoped_s names
+                    (push_bound_dbg bound (binder_name b)) body),
+        Surface.pi b dom cod =>
+            if binder_is_explicit b
+            then Surface.pi b
+                (resolve_open_alias_term_scoped_s names bound dom)
+                (resolve_open_alias_term_scoped_s names bound cod)
+            else Surface.pi b
+                (resolve_open_alias_term_scoped_s names bound dom)
+                (resolve_open_alias_term_scoped_s names
+                    (push_bound_dbg bound (binder_name b)) cod),
+        Surface.app fun_ arg =>
+            Surface.app (resolve_open_alias_term_scoped_s names bound fun_)
+                (resolve_open_alias_term_scoped_s names bound arg),
+        Surface.lit value => Surface.lit value,
+        Surface.sort level => Surface.sort level,
+        Surface.quote_ inner => Surface.quote_ (resolve_open_alias_term_scoped_s names bound inner),
+        Surface.ctx loc inner => Surface.ctx loc (resolve_open_alias_term_scoped_s names bound inner),
+        Surface.hole => Surface.hole,
+        Surface.match_ v cases =>
+            Surface.match_ (resolve_open_alias_term_scoped_s names bound v)
+                (resolve_open_alias_match_cases_s names bound cases),
+        Surface.if_ a b c =>
+            Surface.if_ (resolve_open_alias_term_scoped_s names bound a)
+                (resolve_open_alias_term_scoped_s names bound b)
+                (resolve_open_alias_term_scoped_s names bound c),
+        Surface.struct_lit fields type_name =>
+            Surface.struct_lit (resolve_open_alias_struct_lit_fields_s names bound fields)
+                (resolve_open_alias_opt_term_s names bound type_name),
+        Surface.struct_update base fields =>
+            Surface.struct_update (resolve_open_alias_term_scoped_s names bound base)
+                (resolve_open_alias_struct_lit_fields_s names bound fields),
+        Surface.con c => Surface.con (resolve_open_alias_con_s names bound c),
+    }
+
+def resolve_open_alias_con_s (names : HashMap String String) (bound : List String)
+    (c : SCon) : SCon :=
+    match c {
+        SCon.mk { name, typ_name, num_args, args } =>
+            SCon.mk name typ_name num_args (resolve_open_alias_opts_s names bound args),
+    }
+
+#[partial]
+def resolve_open_alias_opts_s (names : HashMap String String) (bound : List String)
+    (ts : List (Option Surface)) : List (Option Surface) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest =>
+            List.cons (resolve_open_alias_opt_term_s names bound t)
+                (resolve_open_alias_opts_s names bound rest),
+    }
+
+def resolve_open_alias_opt_term_s (names : HashMap String String) (bound : List String)
+    (t : Option Surface) : Option Surface :=
+    match t {
+        Option.some x => Option.some (resolve_open_alias_term_scoped_s names bound x),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def resolve_open_alias_struct_lit_fields_s (names : HashMap String String) (bound : List String)
+    (fields : List SStructLitField) : List SStructLitField :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest =>
+            match f {
+                SStructLitField.mk { name, value } =>
+                    List.cons (SStructLitField.mk name
+                        (resolve_open_alias_term_scoped_s names bound value))
+                        (resolve_open_alias_struct_lit_fields_s names bound rest),
+            },
+    }
+
+#[partial]
+def resolve_open_alias_match_cases_s (names : HashMap String String) (bound : List String)
+    (cases : List SMatchCase) : List SMatchCase :=
+    match cases {
+        List.empty => List.empty,
+        List.cons c rest =>
+            List.cons (resolve_open_alias_match_case_s names bound c)
+                (resolve_open_alias_match_cases_s names bound rest),
+    }
+
+def resolve_open_alias_match_case_s (names : HashMap String String) (bound : List String)
+    (c : SMatchCase) : SMatchCase :=
+    match c {
+        SMatchCase.mk { name, args, body, field_pattern, typ_name } =>
+            let bound1 := push_bound_names bound args in
+            let bound2 := push_bound_field_pattern bound1 field_pattern in
+            SMatchCase.mk name args (resolve_open_alias_term_scoped_s names bound2 body)
+                field_pattern typ_name,
+    }
+
+def resolve_open_alias_def_s (names : HashMap String String) (d : DefS) : DefS :=
+    match d {
+        DefS.mk { name := dn, typ, term, constraints, attrs, vis, params } =>
+            DefS.mk dn typ (resolve_open_alias_term_s names term) constraints attrs vis params,
+    }
+
+#[partial]
+def resolve_open_alias_defs_s (names : HashMap String String) (ds : List DefS) : List DefS :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (resolve_open_alias_def_s names d) (resolve_open_alias_defs_s names rest),
+    }
+
+def resolve_open_alias_instance_s (names : HashMap String String) (ins : InstanceS) : InstanceS :=
+    match ins {
+        InstanceS.mk { name, cls, constraints, args, vis, implicit_params, defs } =>
+            InstanceS.mk name cls constraints args vis implicit_params
+                (resolve_open_alias_defs_s names defs),
+    }
+
+def resolve_open_alias_struct_s (names : HashMap String String) (st : StructS) : StructS :=
+    match st {
+        StructS.mk { name, fields, attrs, vis } =>
+            StructS.mk name (resolve_open_alias_struct_field_defaults_s names fields) attrs vis,
+    }
+
+#[partial]
+def resolve_open_alias_struct_field_defaults_s (names : HashMap String String)
+    (fields : List StructFieldS) : List StructFieldS :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest =>
+            match f {
+                StructFieldS.mk { name, typ, default, mult } =>
+                    List.cons (StructFieldS.mk name typ
+                        (resolve_open_alias_opt_term_s names List.empty default) mult)
+                        (resolve_open_alias_struct_field_defaults_s names rest),
+            },
+    }
+
+def resolve_open_alias_class_s (names : HashMap String String) (cls : ClassS) : ClassS :=
+    match cls {
+        ClassS.mk { name, params, constraints, methods, vis, sort, determined } =>
+            ClassS.mk name params constraints (resolve_open_alias_class_defs_s names methods)
+                vis sort determined,
+    }
+
+#[partial]
+def resolve_open_alias_class_defs_s (names : HashMap String String)
+    (methods : List ClassDefS) : List ClassDefS :=
+    match methods {
+        List.empty => List.empty,
+        List.cons m rest =>
+            match m {
+                ClassDefS.mk { name, typ, default } =>
+                    List.cons (ClassDefS.mk name typ
+                        (resolve_open_alias_opt_term_s names List.empty default))
+                        (resolve_open_alias_class_defs_s names rest),
+            },
+    }
+
+#[partial]
+pub def resolve_open_alias_decl_s (names : HashMap String String) (d : DeclS) : DeclS :=
+    match d {
+        DeclS.def_ds def_ => DeclS.def_ds (resolve_open_alias_def_s names def_),
+        DeclS.instance_ds ins => DeclS.instance_ds (resolve_open_alias_instance_s names ins),
+        DeclS.scoped_open_ds path filter inner =>
+            DeclS.scoped_open_ds path filter (resolve_open_alias_decl_s names inner),
+        DeclS.struct_ds st => DeclS.struct_ds (resolve_open_alias_struct_s names st),
+        DeclS.class_ds cls => DeclS.class_ds (resolve_open_alias_class_s names cls),
+        _ => d,
+    }
+
+#[partial]
+pub def resolve_open_alias_decls_s (names : HashMap String String)
+    (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.cons (resolve_open_alias_decl_s names d) (resolve_open_alias_decls_s names rest),
+    }
+
+def open_aliases_from_decl_s (d : DeclS) : List OpenAlias :=
+    match d {
+        DeclS.open_ds path filter => open_aliases_from_filter path filter,
+        DeclS.scoped_open_ds path filter inner =>
+            append_open_aliases (open_aliases_from_filter path filter)
+                (open_aliases_from_decl_s inner),
+        DeclS.use_ds path filter _public =>
+            match filter {
+                UseFilter.use_bare => List.empty,
+                UseFilter.use_items items => use_aliases_from_items path items,
+            },
+        _ => List.empty,
+    }
+
+/// `collect_open_aliases` over the surface tree: the same CANDIDATE alias
+/// set (the caller still validates it against the program's real names),
+/// for the passes that read a module before it is embedded.
+#[partial]
+pub def collect_open_aliases_s (decl_list : List DeclS) : List OpenAlias :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            append_open_aliases (open_aliases_from_decl_s d) (collect_open_aliases_s rest),
+    }
+
+/// `decl_def_name`'s surface twin: the name a decl DECLARES, for the
+/// owners/ambiguity analysis. Same four kinds, same reason (one bare-name
+/// namespace).
+pub def decl_def_name_s (d : DeclS) : Option NamePath :=
+    match d {
+        DeclS.def_ds dd => Option.some dd.name,
+        DeclS.inductive_ds ind => Option.some ind.name,
+        DeclS.struct_ds st => Option.some (NamePath.mk (List.cons st.name List.empty)),
+        DeclS.class_ds cls => Option.some (NamePath.mk (List.cons cls.name List.empty)),
+        _ => Option.none,
     }
 
 // --- Phase 2 (dictionary-passing plan, see
