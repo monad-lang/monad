@@ -30,7 +30,7 @@ use lib::typecheck::meta_reflect {
     str_val, strip_term_ctx, term_free_var_name,
 }
 use lib::typecheck::traverse {result_bind, term_map_children_result}
-use lib::surface {SMatchCase, SStructLitField, Surface, surface_strip_ctx}
+use lib::surface {SCon, SMatchCase, SStructLitField, Surface, surface_strip_ctx}
 
 // ─── Application-spine helpers ─────────────────────────────────────
 //
@@ -538,6 +538,28 @@ def surface_map_children_opt (f : Surface -> Option Surface) (s : Surface) : Opt
                 Option.some base2 =>
                     match surface_struct_fields_opt f fields {
                         Option.some fields2 => Option.some (Surface.struct_update base2 fields2),
+                        Option.none => Option.none,
+                    },
+                Option.none => Option.none,
+            },
+        Surface.con c =>
+            match surface_opts_opt f c.args {
+                Option.some args2 =>
+                    Option.some (Surface.con (SCon.mk c.name c.typ_name c.num_args args2)),
+                Option.none => Option.none,
+            },
+    }
+
+#[partial]
+def surface_opts_opt (f : Surface -> Option Surface) (ts : List (Option Surface))
+    : Option (List (Option Surface)) :=
+    match ts {
+        List.empty => Option.some List.empty,
+        List.cons t rest =>
+            match surface_opt_map_opt f t {
+                Option.some t2 =>
+                    match surface_opts_opt f rest {
+                        Option.some rest2 => Option.some (List.cons t2 rest2),
                         Option.none => Option.none,
                     },
                 Option.none => Option.none,

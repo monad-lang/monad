@@ -19,7 +19,7 @@ use lib::types {
     Minor, map_minors, minor_bodies, Con, Cubical, DebugName, Elim, Identifier, Literal,
     MatchCase, Native, SortLevel, StructLitField, Term, level_const, sentinel,
 }
-use lib::surface {SMatchCase, SStructLitField, Surface}
+use lib::surface {SCon, SMatchCase, SStructLitField, Surface}
 use std::list {}
 
 // ─── Generic structural recursion ──────────────────────────────────
@@ -486,6 +486,23 @@ pub def surface_map_children (f : Surface -> Surface) (s : Surface) : Surface :=
             Surface.struct_lit (surface_struct_fields_map_children f fields) (surface_opt_map_children f type_name),
         Surface.struct_update base fields =>
             Surface.struct_update (f base) (surface_struct_fields_map_children f fields),
+        Surface.con c => Surface.con (scon_map_children f c),
+    }
+
+/// `surface_map_children` for a constructor's `Option` arguments, at the
+/// node's own depth (a `con` binds nothing).
+#[partial]
+def surface_opts_map_children (f : Surface -> Surface) (ts : List (Option Surface)) : List (Option Surface) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest =>
+            List.cons (surface_opt_map_children f t) (surface_opts_map_children f rest),
+    }
+
+def scon_map_children (f : Surface -> Surface) (c : SCon) : SCon :=
+    match c {
+        SCon.mk { name, typ_name, num_args, args } =>
+            SCon.mk name typ_name num_args (surface_opts_map_children f args),
     }
 
 #[partial]
@@ -549,6 +566,22 @@ def surface_map_children_at_depth (f : I64 -> Surface -> Surface) (s : Surface) 
                 (surface_opt_map_children (f 0) type_name),
         Surface.struct_update base fields =>
             Surface.struct_update (f 0 base) (surface_struct_fields_map_children (f 0) fields),
+        Surface.con c => Surface.con (scon_map_children_at_depth f c),
+    }
+
+#[partial]
+def surface_opts_map_children_at_depth (f : I64 -> Surface -> Surface)
+    (ts : List (Option Surface)) : List (Option Surface) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest =>
+            List.cons (surface_opt_map_children (f 0) t) (surface_opts_map_children_at_depth f rest),
+    }
+
+def scon_map_children_at_depth (f : I64 -> Surface -> Surface) (c : SCon) : SCon :=
+    match c {
+        SCon.mk { name, typ_name, num_args, args } =>
+            SCon.mk name typ_name num_args (surface_opts_map_children_at_depth f args),
     }
 
 #[partial]

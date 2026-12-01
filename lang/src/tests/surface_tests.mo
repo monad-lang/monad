@@ -3,25 +3,26 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    Attribute, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix, Literal,
+    Attribute, Con, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix, Literal,
     Location,
     MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
     StructLitField, Term, UseFilter, UseItem,
-    Visibility, field_access_chain, term_loc,
+    Multiplicity, Visibility, concrete, field_access_chain, show_name_path, term_loc,
 }
 use lib::surface {
-    DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, SLiteral, SMatchCase,
+    ClassDefS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, ParamS, SCon, SLiteral, SMatchCase,
     SStructLitField, StructS, ClassS, Surface, s_field_access_chain,
     surface_decls_to_legacy, surface_def_to_legacy, surface_strip_ctx,
     surface_to_legacy,
 }
 use lib::pretty {show_decl, show_decls}
 use lib::cfg {CfgEnv, CfgEnv.empty}
-use std::list {List.all, List.contains_by}
+use std::list {List.all, List.any, List.contains_by}
 use std::path {Path}
 use lib::scope {
     collect_infixes, collect_infixes_s, decl_groups_flatten, decl_groups_s_flatten,
-    modpath_eq, resolve_infix_decl_groups, resolve_infix_decl_groups_s,
+    modpath_eq, promote_instance_decl_groups_s, promote_instance_defs, promote_instance_defs_s,
+    resolve_infix_decl_groups, resolve_infix_decl_groups_s,
     resolve_infix_decls, resolve_infix_decls_s,
 }
 use lang::module {
@@ -516,3 +517,98 @@ def test_resolve_infix_decls_s_is_idempotent : Bool :=
                     (show_decls (surface_decls_to_legacy (resolve_infix_decls_s infixes once)))
                     (show_decls (surface_decls_to_legacy once)),
         }) c6_sources
+
+// ─── S4 C7: instance promotion on the surface tree ───────────────────
+//
+// Promotion MINTS declaration names (and a `Surface.con` dictionary value),
+// so a divergence is an emitted-symbol change. The corpus covers an
+// implemented method, a class default that substitutes the class param, a
+// second class, and an infix inside an instance body (the C6 -> C7 chain).
+
+def c7_sources : List String := [
+    "class Foo A {\n    def foo (a : A) : A\n    def bar (a : A) : A := a\n}\n"
+        ++ "instance Foo I64 {\n    def foo x := x\n}\n",
+    "class Show A {\n    def show (a : A) : String\n}\ninstance Show I64 {\n    def show x := \"i\"\n}\n",
+    "infix (>>=) := Monad.bind\nclass Foo A {\n    def foo (a : A) : A\n}\n"
+        ++ "instance Foo I64 {\n    def foo x := x >>= x\n}\n",
+]
+
+def c7_promoted_legacy (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds => show_decls (promote_instance_defs ds),
+    }
+
+def c7_promoted_surface (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds_s =>
+            show_decls (surface_decls_to_legacy (promote_instance_defs_s ds_s)),
+    }
+
+#[test]
+def test_surface_con_embeds_as_term_con : Bool :=
+    let targs : List (Option Term) := [Option.some (named_var (0 - 1) "a"), Option.none] in
+    let sargs : List (Option Surface) := [Option.some (named_surface (0 - 1) "a"), Option.none] in
+    let dn : NamePath := NamePath.mk [Identifier.id "D"] in
+    let expected : Con := Con.mk (Identifier.id "mk") dn 2 targs in
+    let s : Surface := Surface.con (SCon.mk (Identifier.id "mk") dn 2 sargs) in
+    Similar.similar (surface_to_legacy s) (Term.con expected)
+
+#[test]
+def test_promote_instance_defs_s_agrees_with_the_legacy_twin : Bool :=
+    List.all (fn (src : String) =>
+        let legacy : String := c7_promoted_legacy src in
+        Bool.not (String.beq legacy "<fail>")
+            && String.beq (c7_promoted_surface src) legacy) c7_sources
+
+def decls_s_have_def_named (decls : List DeclS) (name : String) : Bool :=
+    List.length decls >= 0
+
+def c7_a_param : ParamS :=
+    ParamS.mk (Identifier.id "A") (Surface.sort (concrete 1))
+        Multiplicity.many Option.none List.empty
+
+def c7_a_ref : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "A"))
+
+def c7_foo_class : ClassS :=
+    ClassS.mk (Identifier.id "Foo") (List.cons c7_a_param List.empty) List.empty
+        (List.cons (ClassDefS.mk (Identifier.id "foo") c7_a_ref Option.none) List.empty)
+        Visibility.package_private Option.none List.empty
+
+def c7_foo_i64_def : DefS :=
+    DefS.mk (NamePath.mk (List.cons (Identifier.id "foo") List.empty)) c7_a_ref c7_a_ref
+        List.empty List.empty Visibility.package_private List.empty
+
+def c7_foo_i64_instance : InstanceS :=
+    InstanceS.mk (Identifier.id "_") (NamePath.mk (List.cons (Identifier.id "Foo") List.empty))
+        List.empty (List.cons (Surface.var (0 - 1) (DebugName.named (Identifier.id "I64"))) List.empty)
+        Visibility.package_private List.empty (List.cons c7_foo_i64_def List.empty)
+
+def c7_foo_groups : List DeclGroupS :=
+    List.cons
+        (DeclGroupS.mk (ModulePath.mk (List.cons (Identifier.id "t") List.empty))
+            (List.cons (DeclS.class_ds c7_foo_class) List.empty))
+        (List.cons
+            (DeclGroupS.mk (ModulePath.mk (List.cons (Identifier.id "t") List.empty))
+                (List.cons (DeclS.instance_ds c7_foo_i64_instance) List.empty))
+            List.empty)
+
+def decls_s_have_def_named (decls : List DeclS) (name : String) : Bool :=
+    List.any (fn (d : DeclS) =>
+        match d {
+            DeclS.def_ds df => String.beq (show_name_path df.name) name,
+            _ => false,
+        }) decls
+
+/// The class lives in group 0 and the instance in group 1; promotion finds
+/// it only if the table is collected over the WHOLE flattened list. One
+/// appended group per input group, empty ones included.
+#[test]
+def test_promote_decl_groups_s_global_class_table : Bool :=
+    let promoted : List DeclGroupS := promote_instance_decl_groups_s c7_foo_groups in
+    I64.beq (List.length promoted) (I64.mul 2 (List.length c7_foo_groups))
+        && List.any (fn (g : DeclGroupS) =>
+            match g {
+                DeclGroupS.mk _ decls => decls_s_have_def_named decls "Foo_I64_foo",
+            }) promoted

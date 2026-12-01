@@ -12,7 +12,7 @@
 /// constructors it targets, and the four `Surface` cases become what
 /// elaboration compiles directly.
 use lang::types {
-    Attribute, Binder, Class, ClassDef, DebugName, Decl, Def,
+    Attribute, Binder, Class, ClassDef, Con, DebugName, Decl, Def,
     FieldPattern, FieldPatternEntry, Identifier, InductConstructor, Inductive,
     Instance, Literal, Location, MatchCase, ModulePath, Multiplicity, NamePath,
     NumSuffix, Operator, OpenFilter, Param, SortLevel, Struct,
@@ -37,6 +37,19 @@ pub type Surface {
     if_ (one : Surface) (two : Surface) (three : Surface),
     struct_lit (fields : List SStructLitField) (type_name : Option Surface),
     struct_update (base : Surface) (fields : List SStructLitField),
+    /// A CONSTRUCTOR application. Never produced by the lowering; instance
+    /// promotion (C7) synthesizes dictionary values as `Term.con`, and the
+    /// surface pass must express the same node to stay byte-identical.
+    con (c : SCon),
+}
+
+/// The payload of `Surface.con`: the constructor and its arguments, each
+/// `Option`-wrapped exactly as `Con` carries them.
+pub struct SCon {
+    name : Identifier,
+    typ_name : NamePath,
+    num_args : I64,
+    args : List (Option Surface),
 }
 
 /// The immediates only. The four surface forms are `Surface` constructors,
@@ -202,6 +215,7 @@ pub def surface_to_legacy (s : Surface) : Term :=
             Term.lit (Literal.struct_lit (surface_struct_lit_fields_to_legacy fs) (surface_opt_to_legacy tn)),
         Surface.struct_update base fs =>
             Term.lit (Literal.struct_update (surface_to_legacy base) (surface_struct_lit_fields_to_legacy fs)),
+        Surface.con c => Term.con (surface_con_to_legacy c),
     }
 
 #[terminating]
@@ -209,6 +223,20 @@ pub def surface_opt_to_legacy (t : Option Surface) : Option Term :=
     match t {
         Option.some x => Option.some (surface_to_legacy x),
         Option.none => Option.none,
+    }
+
+#[terminating]
+pub def surface_opts_to_legacy (ts : List (Option Surface)) : List (Option Term) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest => List.cons (surface_opt_to_legacy t) (surface_opts_to_legacy rest),
+    }
+
+#[terminating]
+pub def surface_con_to_legacy (c : SCon) : Con :=
+    match c {
+        SCon.mk { name, typ_name, num_args, args } =>
+            Con.mk name typ_name num_args (surface_opts_to_legacy args),
     }
 
 pub def surface_literal_to_legacy (l : SLiteral) : Literal :=

@@ -71,7 +71,8 @@ use lib::scope {
     modpath_eq,
     param_names, promote_instance_decl_groups, promote_instance_defs, refine_scope_instances,
     alias_map_empty, build_alias_map,
-    collect_infixes_s, resolve_infix_decls, resolve_infix_decls_s, resolve_open_alias_decls,
+    collect_infixes_s, promote_instance_decl_groups_s, resolve_infix_decls,
+    resolve_infix_decls_s, resolve_open_alias_decls,
     scope_data_add_def_sig, scope_data_empty, scope_data_find_def_sig,
     scope_find_class, scope_find_inductive, scope_push_local, scope_resolve_name,
 }
@@ -7373,24 +7374,74 @@ def collect_infixes_tree (groups : List DeclGroupTree) : List Infix :=
             list_append here (collect_infixes_tree rest),
     }
 
-/// Resolve one group on whichever tree it carries, then leave it legacy.
-/// A surface group resolves on the Surface tree and pays ONE embed; a legacy
-/// group (the cache path) resolves with the legacy resolver, because the
-/// cache stores raw, unresolved embeds.
-def group_tree_to_legacy (infixes : List Infix) (g : DeclGroupTree) : DeclGroup :=
+/// Resolve one group on whichever tree it carries and KEEP that tree: C7/C8
+/// chain after this, so the embed happens once, after the last surface pass.
+/// A legacy group (the cache path) resolves with the legacy resolver,
+/// because the cache stores raw, unresolved embeds.
+def group_tree_resolve_infix (infixes : List Infix) (g : DeclGroupTree) : DeclGroupTree :=
     match g {
         DeclGroupTree.surface_g sg =>
-            DeclGroup.mk sg.path (surface_decls_to_legacy (resolve_infix_decls_s infixes sg.decls)),
+            DeclGroupTree.surface_g (DeclGroupS.mk sg.path (resolve_infix_decls_s infixes sg.decls)),
         DeclGroupTree.legacy_g lg =>
-            DeclGroup.mk lg.path (resolve_infix_decls infixes lg.decls),
+            DeclGroupTree.legacy_g (DeclGroup.mk lg.path (resolve_infix_decls infixes lg.decls)),
     }
 
 #[partial]
-def groups_tree_to_legacy (infixes : List Infix) (groups : List DeclGroupTree) : List DeclGroup :=
+def groups_tree_resolve_infix (infixes : List Infix) (groups : List DeclGroupTree)
+    : List DeclGroupTree :=
     match groups {
         List.empty => List.empty,
-        List.cons g rest => List.cons (group_tree_to_legacy infixes g) (groups_tree_to_legacy infixes rest),
+        List.cons g rest =>
+            List.cons (group_tree_resolve_infix infixes g) (groups_tree_resolve_infix infixes rest),
     }
+
+/// C7's driver: an ALL-surface tree runs the surface promotion; a mixed tree
+/// embeds every group and runs the legacy pass over the whole list. That is
+/// the only representation-safe fallback -- promotion needs ONE global class
+/// table and a class-default body in the same representation as the
+/// instance, so a per-group dispatch would drop cross-arm instances.
+#[partial]
+def groups_tree_all_surface (groups : List DeclGroupTree) : Bool :=
+    match groups {
+        List.empty => true,
+        List.cons g rest =>
+            match g {
+                DeclGroupTree.surface_g _ => groups_tree_all_surface rest,
+                DeclGroupTree.legacy_g _ => false,
+            },
+    }
+
+#[partial]
+def groups_tree_surface_groups (groups : List DeclGroupTree) : List DeclGroupS :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            match g {
+                DeclGroupTree.surface_g sg => List.cons sg (groups_tree_surface_groups rest),
+                DeclGroupTree.legacy_g _ => groups_tree_surface_groups rest,
+            },
+    }
+
+#[partial]
+def groups_surface_to_tree (groups : List DeclGroupS) : List DeclGroupTree :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest => List.cons (DeclGroupTree.surface_g g) (groups_surface_to_tree rest),
+    }
+
+#[partial]
+def groups_legacy_to_tree (groups : List DeclGroup) : List DeclGroupTree :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest => List.cons (DeclGroupTree.legacy_g g) (groups_legacy_to_tree rest),
+    }
+
+def promote_instance_decl_groups_tree (groups : List DeclGroupTree) : List DeclGroupTree :=
+    if groups_tree_all_surface groups
+    then groups_surface_to_tree (promote_instance_decl_groups_s (groups_tree_surface_groups groups))
+    else groups_legacy_to_tree
+        (promote_instance_decl_groups
+            (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
 
 /// The pipeline half: `loaded` is all `expanded_d`, and `decl_groups` is the
 /// `priv`-filtered group list `embed_modules_and_groups` produced. A surface
@@ -7402,9 +7453,11 @@ def elaborate_loaded_modules_groups
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_path : ModulePath := target_module.path in
     let infixes : List Infix := collect_infixes_tree decl_groups in
-    let resolved : List DeclGroup := groups_tree_to_legacy infixes decl_groups in
-    let promoted : List DeclGroup := promote_instance_decl_groups resolved in
-    let dict_paramed : List DeclGroup := add_constraint_dict_params_decl_groups promoted in
+    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes decl_groups in
+    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
+    let promoted_legacy : List DeclGroup :=
+        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) promoted in
+    let dict_paramed : List DeclGroup := add_constraint_dict_params_decl_groups promoted_legacy in
     let dict_paramed_flat : List Decl := decl_groups_flatten dict_paramed in
     let main_module : ModuleInfo := get_loaded_main loaded in
     let target_mp : ModulePath := main_module.path in

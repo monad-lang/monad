@@ -22,12 +22,12 @@ use lang::types {Minor, map_minors, minor_bodies,
     use_name, use_rename, use_sub, use_sub_rename,
     AttrArg,
 }
-use lib::typecheck::name_subst {name_subst_term}
+use lib::typecheck::name_subst {name_subst_term, surface_name_subst_term}
 use lib::typecheck::subst {term_shift}
 use lib::typecheck::traverse {con_map_children, native_map_children, surface_map_children, term_map_children}
 use lib::surface {
     ClassDefS, ClassS, DeclGroupS, DeclS, DefS, InductConstructorS, InductiveS,
-    InstanceS, ParamS, StructFieldS, StructS, Surface,
+    InstanceS, ParamS, SCon, StructFieldS, StructS, Surface,
 }
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
@@ -3365,6 +3365,317 @@ def promote_instance_decl_groups_tail (groups : List DeclGroup) (classes : Class
                 DeclGroup.mk gpath gdecls =>
                     let promoted : List Decl := promote_all_instances classes (collect_instances gdecls) in
                     List.cons (DeclGroup.mk gpath promoted) (promote_instance_decl_groups_tail rest classes),
+            },
+    }
+
+// --- The same promotion over the surface tree (S4 C7) -----------------
+//
+// Byte identity forces a `Surface.con`: promotion mints a dictionary VALUE
+// whose body is `Term.con`, and `Surface.app` over `Surface.var` embeds to
+// `Term.app`, not `Term.con`. Everything else here mirrors its legacy twin
+// case for case -- the names it mints are emitted symbols, so a slug or an
+// ordering divergence is a golden-IR failure, not a cosmetic one.
+
+def class_from_decl_s (d : DeclS) : Option ClassS :=
+    match d {
+        DeclS.class_ds cls => Option.some cls,
+        _ => Option.none,
+    }
+
+pub def collect_classes_s (decl_list : List DeclS) : List ClassS :=
+    List.filter_map class_from_decl_s decl_list
+
+def instance_from_decl_s (d : DeclS) : Option InstanceS :=
+    match d {
+        DeclS.instance_ds ins => Option.some ins,
+        _ => Option.none,
+    }
+
+def collect_instances_s (decl_list : List DeclS) : List InstanceS :=
+    List.filter_map instance_from_decl_s decl_list
+
+def class_method_names_s (cls : ClassS) : List Identifier :=
+    class_defs_names_s cls.methods
+
+#[partial]
+def class_defs_names_s (cds : List ClassDefS) : List Identifier :=
+    match cds {
+        List.empty => List.empty,
+        List.cons cd rest =>
+            match cd {
+                ClassDefS.mk { name, .. } => List.cons name (class_defs_names_s rest),
+            },
+    }
+
+/// The bucketless twin: promotion runs once per build and the class set is
+/// small, so a linear scan is the same answer without a second hash index.
+#[partial]
+def find_class_by_name_s (classes : List ClassS) (cls_name : NamePath) : Option ClassS :=
+    match classes {
+        List.empty => Option.none,
+        List.cons cls rest =>
+            match cls {
+                ClassS.mk { name, .. } =>
+                    if class_name_eq (NamePath.mk (List.cons name List.empty)) cls_name
+                    then Option.some cls
+                    else find_class_by_name_s rest cls_name,
+            },
+    }
+
+#[partial]
+def find_instance_method_s (defs : List DefS) (method_name : Identifier) : Option DefS :=
+    match defs {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match d {
+                DefS.mk { name := dname, .. } =>
+                    if instance_method_name_matches dname method_name
+                    then Option.some d
+                    else find_instance_method_s rest method_name,
+            },
+    }
+
+/// The slug twin: `var`/`app` only, everything else `"T"`. It must NOT peel
+/// `ctx` -- the legacy `term_to_slug` does not, and a located argument
+/// would otherwise slug differently.
+#[partial]
+def surface_term_to_slug (t : Surface) : String :=
+    match t {
+        Surface.var _ dbg =>
+            match dbg {
+                DebugName.named id => show_identifier id,
+                DebugName.unnamed => "T",
+            },
+        Surface.app f a =>
+            String.concat (String.concat (surface_term_to_slug f) "_") (surface_term_to_slug a),
+        _ => "T",
+    }
+
+#[partial]
+def surface_terms_to_slug (args : List Surface) : String :=
+    match args {
+        List.empty => "",
+        List.cons t rest =>
+            match rest {
+                List.empty => surface_term_to_slug t,
+                _ => String.concat (String.concat (surface_term_to_slug t) "_") (surface_terms_to_slug rest),
+            },
+    }
+
+pub def mangle_instance_method_name_s (insname : Identifier) (cls_name : NamePath)
+    (ins_args : List Surface) (method_name : Identifier) : NamePath :=
+    let cls_str := show_name_path cls_name in
+    let args_str := surface_terms_to_slug ins_args in
+    let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
+    let full0 := String.concat (String.concat cls_str sep_args) (String.concat "_" (show_identifier method_name)) in
+    let ins_str := instance_bare_name insname in
+    let full := if String.beq ins_str "_" then full0 else String.concat full0 (String.concat "_" ins_str) in
+    NamePath.mk (List.cons (Identifier.id (with_module_prefix (instance_module_prefix insname) full)) List.empty)
+
+pub def mangle_instance_dict_name_s (insname : Identifier) (cls_name : NamePath)
+    (ins_args : List Surface) : NamePath :=
+    let cls_str := show_name_path cls_name in
+    let args_str := surface_terms_to_slug ins_args in
+    let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
+    let ins_str := instance_bare_name insname in
+    let full :=
+        if String.beq ins_str "_"
+        then String.concat (String.concat "__Dict_" cls_str) sep_args
+        else String.concat (String.concat (String.concat "__Dict_" cls_str) sep_args) (String.concat "_" ins_str) in
+    NamePath.mk (List.cons (Identifier.id (with_module_prefix (instance_module_prefix insname) full)) List.empty)
+
+def promote_instance_s (cls : ClassS) (ins : InstanceS) : Option (List DeclS) :=
+    match ins {
+        InstanceS.mk { name := insname, cls := cls_name, constraints := ins_constraints, args := ins_args, defs, .. } =>
+            let method_names := class_method_names_s cls in
+            match build_dict_fields_s cls insname cls_name ins_args defs method_names {
+                Option.some field_terms =>
+                    let method_decls : List DeclS :=
+                        promote_methods_s cls insname cls_name ins_args ins_constraints defs method_names in
+                    let dict_name := mangle_instance_dict_name_s insname cls_name ins_args in
+                    let dict_con : SCon :=
+                        SCon.mk (Identifier.id "mk") dict_name (List.length field_terms)
+                            (options_of_s field_terms) in
+                    let dict_def := DefS.mk dict_name (Surface.sort (SortLevel.concrete 1)) (Surface.con dict_con)
+                        ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty in
+                    Option.some (List.cons (DeclS.def_ds dict_def) method_decls),
+                Option.none => Option.none,
+            },
+    }
+
+#[partial]
+def promote_methods_s (cls : ClassS) (insname : Identifier) (cls_name : NamePath)
+    (ins_args : List Surface) (ins_constraints : List TypeConstraint) (defs : List DefS)
+    (method_names : List Identifier) : List DeclS :=
+    match method_names {
+        List.empty => List.empty,
+        List.cons mname rest =>
+            match find_instance_method_s defs mname {
+                Option.some d =>
+                    match d {
+                        DefS.mk { typ, term := term_, constraints := own_constraints, attrs, vis, params, .. } =>
+                            let new_name := mangle_instance_method_name_s insname cls_name ins_args mname in
+                            let all_constraints := list_append ins_constraints own_constraints in
+                            let renamed := DefS.mk new_name typ term_ all_constraints attrs vis params in
+                            List.cons (DeclS.def_ds renamed)
+                                (promote_methods_s cls insname cls_name ins_args ins_constraints defs rest),
+                    },
+                Option.none =>
+                    match class_method_default_s cls mname {
+                        Option.none => promote_methods_s cls insname cls_name ins_args ins_constraints defs rest,
+                        Option.some cd =>
+                            match cd {
+                                ClassDefS.mk { typ := ctyp, default := cdefault, .. } =>
+                                    match cdefault {
+                                        Option.none =>
+                                            promote_methods_s cls insname cls_name ins_args ins_constraints
+                                                defs rest,
+                                        Option.some body =>
+                                            let new_name : NamePath :=
+                                                mangle_instance_method_name_s insname cls_name ins_args
+                                                    mname in
+                                            let new_typ := subst_class_params_s cls ins_args ctyp in
+                                            let new_body := subst_class_params_s cls ins_args body in
+                                            let synthesized : DefS :=
+                                                DefS.mk new_name new_typ new_body ins_constraints List.empty
+                                                    Visibility.package_private List.empty in
+                                            List.cons (DeclS.def_ds synthesized)
+                                                (promote_methods_s cls insname cls_name ins_args ins_constraints
+                                                    defs rest),
+                                    },
+                            },
+                    },
+            },
+    }
+
+def class_method_default_s (cls : ClassS) (mname : Identifier) : Option ClassDefS :=
+    class_def_by_name_s cls.methods mname
+
+#[partial]
+def class_def_by_name_s (cds : List ClassDefS) (mname : Identifier) : Option ClassDefS :=
+    match cds {
+        List.empty => Option.none,
+        List.cons cd rest =>
+            match cd {
+                ClassDefS.mk { name := n, .. } =>
+                    if id_eq n mname then Option.some cd else class_def_by_name_s rest mname,
+            },
+    }
+
+def subst_class_params_s (cls : ClassS) (ins_args : List Surface) (t : Surface) : Surface :=
+    subst_params_by_args_s cls.params ins_args t
+
+def subst_params_by_args_s (params : List ParamS) (args : List Surface) (t : Surface) : Surface :=
+    subst_placeholders_by_args_s params args (rename_params_to_placeholders_s params t)
+
+#[partial]
+def rename_params_to_placeholders_s (params : List ParamS) (t : Surface) : Surface :=
+    match params {
+        List.empty => t,
+        List.cons p prest =>
+            match p {
+                ParamS.mk { name := pname, .. } =>
+                    rename_params_to_placeholders_s prest
+                        (surface_name_subst_term pname
+                            (Surface.var (0 - 1) (DebugName.named (param_placeholder pname))) t),
+            },
+    }
+
+#[partial]
+def subst_placeholders_by_args_s (params : List ParamS) (args : List Surface) (t : Surface) : Surface :=
+    match params {
+        List.empty => t,
+        List.cons p prest =>
+            match p {
+                ParamS.mk { name := pname, .. } =>
+                    match args {
+                        List.empty => t,
+                        List.cons a arest =>
+                            subst_placeholders_by_args_s prest arest
+                                (surface_name_subst_term (param_placeholder pname) a t),
+                    },
+            },
+    }
+
+#[partial]
+def build_dict_fields_s (cls : ClassS) (insname : Identifier) (cls_name : NamePath)
+    (ins_args : List Surface) (defs : List DefS) (method_names : List Identifier)
+    : Option (List Surface) :=
+    match method_names {
+        List.empty => Option.some List.empty,
+        List.cons mname rest =>
+            if Bool.not (method_available_s cls defs mname)
+            then Option.none
+            else
+                match build_dict_fields_s cls insname cls_name ins_args defs rest {
+                    Option.none => Option.none,
+                    Option.some rest_terms =>
+                        let mangled := mangle_instance_method_name_s insname cls_name ins_args mname in
+                        // Sentinel `-1`, exactly as the legacy builder: the
+                        // mangled name is always global, never a local.
+                        let method_ref := Surface.var (0 - 1) (DebugName.named (mangled_to_identifier mangled)) in
+                        Option.some (List.cons method_ref rest_terms),
+                },
+    }
+
+def method_available_s (cls : ClassS) (defs : List DefS) (mname : Identifier) : Bool :=
+    match find_instance_method_s defs mname {
+        Option.some _ => true,
+        Option.none =>
+            match class_method_default_s cls mname {
+                Option.none => false,
+                Option.some cd =>
+                    match cd {
+                        ClassDefS.mk { default := cdefault, .. } =>
+                            match cdefault { Option.none => false, Option.some _ => true },
+                    },
+            },
+    }
+
+#[partial]
+def options_of_s (ts : List Surface) : List (Option Surface) :=
+    match ts {
+        List.empty => List.empty,
+        List.cons t rest => List.cons (Option.some t) (options_of_s rest),
+    }
+
+pub def promote_instance_defs_s (decl_list : List DeclS) : List DeclS :=
+    let classes : List ClassS := collect_classes_s decl_list in
+    let instances : List InstanceS := collect_instances_s decl_list in
+    list_append decl_list (promote_all_instances_s classes instances)
+
+#[partial]
+def promote_all_instances_s (classes : List ClassS) (instances : List InstanceS) : List DeclS :=
+    match instances {
+        List.empty => List.empty,
+        List.cons ins rest =>
+            match ins {
+                InstanceS.mk { cls := cls_name, .. } =>
+                    match find_class_by_name_s classes cls_name {
+                        Option.some cls =>
+                            match promote_instance_s cls ins {
+                                Option.some new_decls => list_append new_decls (promote_all_instances_s classes rest),
+                                Option.none => promote_all_instances_s classes rest,
+                            },
+                        Option.none => promote_all_instances_s classes rest,
+                    },
+            },
+    }
+
+pub def promote_instance_decl_groups_s (groups : List DeclGroupS) : List DeclGroupS :=
+    let all_decls : List DeclS := decl_groups_s_flatten groups in
+    let classes : List ClassS := collect_classes_s all_decls in
+    list_append groups (promote_instance_decl_groups_tail_s groups classes)
+
+#[partial]
+def promote_instance_decl_groups_tail_s (groups : List DeclGroupS) (classes : List ClassS) : List DeclGroupS :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk gpath gdecls =>
+                    let promoted : List DeclS := promote_all_instances_s classes (collect_instances_s gdecls) in
+                    List.cons (DeclGroupS.mk gpath promoted) (promote_instance_decl_groups_tail_s rest classes),
             },
     }
 
