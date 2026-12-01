@@ -43,8 +43,8 @@ use lib::pretty {show_term, show_decls}
 // The parser now hands back `DeclS`; this is the embedding the load path
 // applies once the per-file macro-expansion pass has run on it (S4).
 use lib::surface {
-    ClassS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, StructS,
-    surface_decls_to_legacy,
+    ClassS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS,
+    StructS, surface_decls_to_legacy,
 }
 use lib::typecheck::name_subst {close_named_vars}
 use lib::typecheck::macro_apply {expand_decl_gen_call}
@@ -71,7 +71,7 @@ use lib::scope {
     modpath_eq,
     param_names, promote_instance_decl_groups, promote_instance_defs, refine_scope_instances,
     alias_map_empty, build_alias_map,
-    resolve_infix_decl_groups, resolve_infix_decls, resolve_open_alias_decls,
+    collect_infixes_s, resolve_infix_decls, resolve_infix_decls_s, resolve_open_alias_decls,
     scope_data_add_def_sig, scope_data_empty, scope_data_find_def_sig,
     scope_find_class, scope_find_inductive, scope_push_local, scope_resolve_name,
 }
@@ -6463,46 +6463,54 @@ pub struct ElaboratedAndCache {
 //     rule, not a linking one, so a `pub` def calling its own `priv` helper
 //     must still compile. Do not "fix" codegen to match.
 
+/// One pre-check group as the entry produced it: `surface_g` for a fresh
+/// load, `legacy_g` for a cached module the loader already embedded. Both
+/// constructors are total, so the entry dispatches once and never falls
+/// through.
+pub type DeclGroupTree {
+    surface_g (DeclGroupS),
+    legacy_g (DeclGroup),
+}
+
+/// The raw legacy view of a tree group: a surface group is embedded WITHOUT
+/// infix resolution (the resolver runs first), a legacy group passes
+/// through.
+pub def decl_group_tree_legacy (g : DeclGroupTree) : DeclGroup :=
+    match g {
+        DeclGroupTree.surface_g sg => DeclGroup.mk sg.path (surface_decls_to_legacy sg.decls),
+        DeclGroupTree.legacy_g lg => lg,
+    }
+
 /// One module's two elaborator views: the module itself with its surface tree
-/// embedded (the graph island's and codegen's input) and the `DeclGroup` the
+/// embedded (the graph island's and codegen's input) and the group the
 /// pre-check passes consume.
 pub struct ModuleAndGroup {
     info : ModuleInfo,
-    group : DeclGroup,
+    group : DeclGroupTree,
 }
 
 /// One module's views. The group is `priv` filtered unless `keep_all` is set
-/// or the module is a target. A module that keeps everything SHARES its one
-/// embedded list with its group, so it pays a single embed; only a module
-/// that actually loses a `priv` declaration to a non-target reader is
-/// embedded twice (its group, and its own full list that codegen and the
-/// cache read).
+/// or the module is a target. A surface module keeps its group on the
+/// SURFACE tree (C6: the pre-check chain resolves it there); its `info` is
+/// still the raw embedded list codegen and the cache read, so a fresh load
+/// pays one embed for the module and one for its prepared group -- option
+/// A's 2N, recorded in the C6 commit.
 pub def module_and_group
     (keep_all : Bool) (targets : List ModulePath) (m : ModuleInfo) : ModuleAndGroup :=
     let keep : Bool := keep_all || list_contains targets m.path in
     match m.decl_list {
         ModuleDecls.expanded_d ds =>
             let visible : List Decl := if keep then ds else drop_priv_decls ds in
-            let out : ModuleAndGroup := { info := m, group := DeclGroup.mk m.path visible } in
+            let out : ModuleAndGroup :=
+                { info := m, group := DeclGroupTree.legacy_g (DeclGroup.mk m.path visible) } in
             out,
         ModuleDecls.surface_d ds =>
-            if keep then
-                let legacy : List Decl := surface_decls_to_legacy ds in
-                let out : ModuleAndGroup :=
-                    { info := ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d legacy),
-                        group := DeclGroup.mk m.path legacy } in
-                out
-            else
-                let visible_s : List DeclS := drop_priv_decls_s ds in
-                let visible : List Decl := surface_decls_to_legacy visible_s in
-                let info : ModuleInfo :=
-                    if I64.beq (List.length visible_s) (List.length ds)
-                    then ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d visible)
-                    else ModuleInfo.mk m.path m.file_path
-                        (ModuleDecls.expanded_d (surface_decls_to_legacy ds)) in
-                let out : ModuleAndGroup :=
-                    { info := info, group := DeclGroup.mk m.path visible } in
-                out,
+            let info : ModuleInfo :=
+                ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (surface_decls_to_legacy ds)) in
+            let visible_s : List DeclS := if keep then ds else drop_priv_decls_s ds in
+            let out : ModuleAndGroup :=
+                { info := info, group := DeclGroupTree.surface_g (DeclGroupS.mk m.path visible_s) } in
+            out,
     }
 
 /// Every module's `expanded_d` form and decl group, in one walk.
@@ -6514,8 +6522,8 @@ pub def module_and_group
 /// turns into the pass input.
 #[partial]
 pub def embed_modules_and_groups (keep_all : Bool) (targets : List ModulePath)
-    (mods : List ModuleInfo) (mods_acc : List ModuleInfo) (groups_acc : List DeclGroup)
-    : Pair (List ModuleInfo) (List DeclGroup) :=
+    (mods : List ModuleInfo) (mods_acc : List ModuleInfo) (groups_acc : List DeclGroupTree)
+    : Pair (List ModuleInfo) (List DeclGroupTree) :=
     match mods {
         List.empty => Pair.pair (reverse_module_infos mods_acc List.empty) groups_acc,
         List.cons m rest =>
@@ -6591,11 +6599,13 @@ def priv_module_info : ModuleInfo :=
         decl_list := ModuleDecls.expanded_d [Decl.def_d hidden, Decl.def_d shown] }
 
 def priv_group_names (target : ModulePath) : List String :=
-    let groups : List DeclGroup :=
+    let groups : List DeclGroupTree :=
         match embed_modules_and_groups false [target] [priv_module_info] List.empty List.empty {
             Pair.pair _mods gs => gs,
         } in
-    List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten groups)
+    let legacy : List DeclGroup :=
+        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
+    List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten legacy)
 
 #[test]
 def test_flatten_drops_priv_from_other_modules : Bool :=
@@ -6614,9 +6624,11 @@ def test_entry_keeps_a_priv_decl_in_the_modules_own_list : Bool :=
     match embed_modules_and_groups false [ModulePath.mk [Identifier.id "Other"]]
         [priv_module_info] List.empty List.empty {
         Pair.pair mods groups =>
+            let legacy : List DeclGroup :=
+                List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
             let kept : List String :=
                 List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
-                    (decl_groups_flatten groups) in
+                    (decl_groups_flatten legacy) in
             let own : List String :=
                 match mods {
                     List.cons m _rest =>
@@ -6651,7 +6663,10 @@ def test_entry_group_order_is_reverse_load_order : Bool :=
             let group_first : String :=
                 match groups {
                     List.cons g _rest =>
-                        match g { DeclGroup.mk p _decls => show_module_path p },
+                        match g {
+                            DeclGroupTree.surface_g sg => show_module_path sg.path,
+                            DeclGroupTree.legacy_g lg => show_module_path lg.path,
+                        },
                     List.empty => "",
                 } in
             String.beq mod_first "A" && String.beq group_first "B",
@@ -7342,17 +7357,52 @@ pub def elaborate_loaded_modules_pure_for_targets
                 (make_loaded_modules main_embedded all_embedded) decl_groups check_deps,
     }
 
-/// The legacy half: `loaded` is all `expanded_d` and `decl_groups` is the
-/// `priv`-filtered group list `embed_modules_and_groups` produced, so every
-/// pass below and the returned `LoadedModules` are one tree.
+/// The infix table, in the order `decl_groups_flatten` gave it: group order
+/// preserved, each group's own decls in order. Surface groups are read
+/// before any embed.
+#[partial]
+def collect_infixes_tree (groups : List DeclGroupTree) : List Infix :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            let here : List Infix :=
+                match g {
+                    DeclGroupTree.surface_g sg => collect_infixes_s sg.decls,
+                    DeclGroupTree.legacy_g lg => collect_infixes lg.decls,
+                } in
+            list_append here (collect_infixes_tree rest),
+    }
+
+/// Resolve one group on whichever tree it carries, then leave it legacy.
+/// A surface group resolves on the Surface tree and pays ONE embed; a legacy
+/// group (the cache path) resolves with the legacy resolver, because the
+/// cache stores raw, unresolved embeds.
+def group_tree_to_legacy (infixes : List Infix) (g : DeclGroupTree) : DeclGroup :=
+    match g {
+        DeclGroupTree.surface_g sg =>
+            DeclGroup.mk sg.path (surface_decls_to_legacy (resolve_infix_decls_s infixes sg.decls)),
+        DeclGroupTree.legacy_g lg =>
+            DeclGroup.mk lg.path (resolve_infix_decls infixes lg.decls),
+    }
+
+#[partial]
+def groups_tree_to_legacy (infixes : List Infix) (groups : List DeclGroupTree) : List DeclGroup :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest => List.cons (group_tree_to_legacy infixes g) (groups_tree_to_legacy infixes rest),
+    }
+
+/// The pipeline half: `loaded` is all `expanded_d`, and `decl_groups` is the
+/// `priv`-filtered group list `embed_modules_and_groups` produced. A surface
+/// group is infix-resolved on its own tree and embedded here, exactly once;
+/// a legacy group takes the legacy resolver.
 def elaborate_loaded_modules_groups
-    (loaded : LoadedModules) (decl_groups : List DeclGroup) (check_deps : Bool)
+    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
     : Result String ElaboratedModules :=
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_path : ModulePath := target_module.path in
-    let all_decls : List Decl := decl_groups_flatten decl_groups in
-    let infixes : List Infix := collect_infixes all_decls in
-    let resolved : List DeclGroup := resolve_infix_decl_groups infixes decl_groups in
+    let infixes : List Infix := collect_infixes_tree decl_groups in
+    let resolved : List DeclGroup := groups_tree_to_legacy infixes decl_groups in
     let promoted : List DeclGroup := promote_instance_decl_groups resolved in
     let dict_paramed : List DeclGroup := add_constraint_dict_params_decl_groups promoted in
     let dict_paramed_flat : List Decl := decl_groups_flatten dict_paramed in
@@ -7861,13 +7911,15 @@ pub def check_files_cached (cache : ModuleInfoCache) (files : List String)
 def test_flatten_for_targets_keeps_a_targets_priv : Bool :=
     let targets : List ModulePath :=
         List.cons (ModulePath.mk (List.cons (Identifier.id "Owner") List.empty)) List.empty in
-    let groups : List DeclGroup :=
+    let groups : List DeclGroupTree :=
         match embed_modules_and_groups false targets
             (List.cons priv_module_info List.empty) List.empty List.empty {
             Pair.pair _mods gs => gs,
         } in
+    let legacy : List DeclGroup :=
+        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
     let names : List String :=
-        List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten groups) in
+        List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten legacy) in
     List.any (fn (n : String) => String.beq n "hidden") names
 
 #[partial]

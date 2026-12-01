@@ -3,14 +3,14 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    Attribute, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Literal,
+    Attribute, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix, Literal,
     Location,
     MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
     StructLitField, Term, UseFilter, UseItem,
     Visibility, field_access_chain, term_loc,
 }
 use lib::surface {
-    DeclS, DefS, InductiveS, InductConstructorS, InstanceS, SLiteral, SMatchCase,
+    DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, SLiteral, SMatchCase,
     SStructLitField, StructS, ClassS, Surface, s_field_access_chain,
     surface_decls_to_legacy, surface_def_to_legacy, surface_strip_ctx,
     surface_to_legacy,
@@ -19,12 +19,17 @@ use lib::pretty {show_decl, show_decls}
 use lib::cfg {CfgEnv, CfgEnv.empty}
 use std::list {List.all, List.contains_by}
 use std::path {Path}
-use lib::scope {modpath_eq}
+use lib::scope {
+    collect_infixes, collect_infixes_s, decl_groups_flatten, decl_groups_s_flatten,
+    modpath_eq, resolve_infix_decl_groups, resolve_infix_decl_groups_s,
+    resolve_infix_decls, resolve_infix_decls_s,
+}
 use lang::module {
-    ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s, drop_priv_decls,
-    drop_priv_decls_s, embed_modules_and_groups, make_module_source, module_decl_first_mote_attr,
-    module_decl_has_mote_attr, module_decl_names, module_decl_uses, module_decls_of,
-    module_info_of_source, rewrite_lib_uses, try_parse_decls_strict,
+    DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s,
+    drop_priv_decls, drop_priv_decls_s, embed_modules_and_groups, make_module_source,
+    module_decl_first_mote_attr, module_decl_has_mote_attr, module_decl_names,
+    module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses,
+    try_parse_decls_strict,
 }
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
 use lang::parser {
@@ -367,11 +372,11 @@ def test_decl_is_priv_s_agrees_with_the_legacy_twin : Bool :=
 /// style ratchet's `path_ctor_outside_std`).
 def c5_test_path : Path := Path.unsafe "t.mo"
 
-/// The entry is ONE walk: each module comes back embedded (codegen's and the
-/// island's view) and its group is that same list when nothing was dropped,
-/// so a module without `priv` declarations pays a single embed.
+/// C6: the module's `info` is the RAW embed (codegen's and the cache's view)
+/// and its group stays on the SURFACE tree until the entry resolves it. The
+/// surface carrier proves the entry did not eagerly embed the group.
 #[test]
-def test_entry_embeds_each_module_once : Bool :=
+def test_entry_keeps_raw_info_and_surface_group : Bool :=
     let info : ModuleInfo :=
         ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path
             (ModuleDecls.surface_d c4_forms) in
@@ -388,7 +393,11 @@ def test_entry_embeds_each_module_once : Bool :=
             let grouped : String :=
                 match groups {
                     List.cons g _rest =>
-                        match g { DeclGroup.mk _path decls => show_decls decls },
+                        match g {
+                            DeclGroupTree.surface_g sg =>
+                                show_decls (surface_decls_to_legacy sg.decls),
+                            DeclGroupTree.legacy_g _ => "",
+                        },
                     List.empty => "",
                 } in
             own_ok && String.beq grouped expected,
@@ -411,7 +420,11 @@ def test_entry_drops_priv_on_the_surface_tree_only : Bool :=
                 } in
             let in_group : I64 :=
                 match groups {
-                    List.cons g _rest => match g { DeclGroup.mk _path decls => List.length decls },
+                    List.cons g _rest =>
+                        match g {
+                            DeclGroupTree.surface_g sg => List.length sg.decls,
+                            DeclGroupTree.legacy_g lg => List.length lg.decls,
+                        },
                     List.empty => 0,
                 } in
             I64.beq in_module (I64.add (List.length c4_forms) 6)
@@ -434,3 +447,72 @@ def test_module_info_of_source_matches_the_legacy_pipeline : Bool :=
                         (show_decls (rewrite_lib_uses "tmote" raw)),
             }
     }
+
+// ─── S4 C6: infix resolution on the surface tree ─────────────────────
+//
+// The `_s` resolver must produce the SAME embedded declarations as the
+// legacy resolver. The corpus covers an unqualified operator, a plain-def
+// target, comparison and arithmetic precedence, a `scoped_open` wrapper
+// (the only decl arm that recurses), and a macro definition.
+
+def c6_sources : List String := [
+    "infix (>>=) := Monad.bind\ndef r : I64 := 1 >>= 2",
+    "infix (++) := List.append\ndef xs : I64 := 1 ++ 2",
+    "infix (==) := BEq.beq\ndef b : Bool := 1 == 2",
+    "infix (+) := I64.add\ndef n : I64 := 1 + 2 * 3",
+    "with Ns { def a : I64 := 1 + 2 }",
+    "defmacro double x := x + x\ndef t : I64 := double! 3",
+]
+
+def c6_legacy_resolved (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds =>
+            let infixes : List Infix := collect_infixes ds in
+            show_decls (resolve_infix_decls infixes ds),
+    }
+
+def c6_surface_resolved (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds_s =>
+            let infixes : List Infix := collect_infixes_s ds_s in
+            show_decls (surface_decls_to_legacy (resolve_infix_decls_s infixes ds_s)),
+    }
+
+#[test]
+def test_resolve_infix_decls_s_agrees_with_the_legacy_resolver : Bool :=
+    List.all (fn (src : String) => String.beq (c6_surface_resolved src) (c6_legacy_resolved src))
+        c6_sources
+
+#[test]
+def test_resolve_infix_decl_groups_s_agrees_with_the_legacy_twin : Bool :=
+    let p : ModulePath := ModulePath.mk [Identifier.id "t"] in
+    List.all (fn (src : String) =>
+        match decls_parser_s (Text.of_string src) {
+            ParseResult.fail _ => false,
+            ParseResult.success _ ds_s =>
+                let legacy : List Decl := surface_decls_to_legacy ds_s in
+                let infixes_s : List Infix := collect_infixes_s ds_s in
+                let infixes : List Infix := collect_infixes legacy in
+                let gs_s : List DeclGroupS := [DeclGroupS.mk p ds_s] in
+                let gs : List DeclGroup := [DeclGroup.mk p legacy] in
+                String.beq
+                    (show_decls
+                        (surface_decls_to_legacy
+                            (decl_groups_s_flatten (resolve_infix_decl_groups_s infixes_s gs_s))))
+                    (show_decls (decl_groups_flatten (resolve_infix_decl_groups infixes gs))),
+        }) c6_sources
+
+#[test]
+def test_resolve_infix_decls_s_is_idempotent : Bool :=
+    List.all (fn (src : String) =>
+        match decls_parser_s (Text.of_string src) {
+            ParseResult.fail _ => false,
+            ParseResult.success _ ds_s =>
+                let infixes : List Infix := collect_infixes_s ds_s in
+                let once : List DeclS := resolve_infix_decls_s infixes ds_s in
+                String.beq
+                    (show_decls (surface_decls_to_legacy (resolve_infix_decls_s infixes once)))
+                    (show_decls (surface_decls_to_legacy once)),
+        }) c6_sources

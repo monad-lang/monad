@@ -163,6 +163,14 @@ pub type DeclS {
     mote_ds (attr : Attribute),
 }
 
+/// One module's surface declarations plus their owner: the `DeclS` twin of
+/// `lang::types.DeclGroup`. The pre-check pipeline carries this until the
+/// prepared tree is embedded once for the scope build.
+pub struct DeclGroupS {
+    path : ModulePath,
+    decls : List DeclS,
+}
+
 // --- The legacy embedding ----------------------------------------------
 //
 // One conversion per type. The mutually recursive cluster is

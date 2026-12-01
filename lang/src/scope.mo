@@ -24,7 +24,11 @@ use lang::types {Minor, map_minors, minor_bodies,
 }
 use lib::typecheck::name_subst {name_subst_term}
 use lib::typecheck::subst {term_shift}
-use lib::typecheck::traverse {con_map_children, native_map_children, term_map_children}
+use lib::typecheck::traverse {con_map_children, native_map_children, surface_map_children, term_map_children}
+use lib::surface {
+    ClassDefS, ClassS, DeclGroupS, DeclS, DefS, InductConstructorS, InductiveS,
+    InstanceS, ParamS, StructFieldS, StructS, Surface,
+}
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
 // uses -- see `registered_def_type`'s own doc comment for why.
@@ -2085,6 +2089,194 @@ pub def resolve_infix_decl_groups (infixes : List Infix) (groups : List DeclGrou
                     List.cons (DeclGroup.mk gpath (resolve_infix_decls infixes gdecls)) (resolve_infix_decl_groups infixes rest),
             },
     }
+
+// --- The same resolution over the surface tree -------------------------
+//
+// C6: the pre-check passes run on `Surface`/`DeclS` before the embed, so
+// infix resolution needs its own tree. `lookup_infix` is shared -- it is
+// keyed on the operator spelling, not on the tree -- and each helper below
+// mirrors its legacy twin case for case; any divergence would change the
+// embedded tree and fail the golden-IR gate.
+
+/// `decl_groups_flatten` over surface groups: every group's decls, in group
+/// order, no embed.
+#[partial]
+pub def decl_groups_s_flatten (groups : List DeclGroupS) : List DeclS :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk _ gdecls => list_append gdecls (decl_groups_s_flatten rest),
+            },
+    }
+
+#[partial]
+def resolve_infix_term_s (infixes : List Infix) (t : Surface) : Surface :=
+    match t {
+        Surface.var idx dbg =>
+            match dbg {
+                DebugName.named id =>
+                    match lookup_infix infixes (show_identifier id) {
+                        Option.some target => Surface.var idx (DebugName.named (Identifier.id (show_name_path target))),
+                        Option.none => t,
+                    },
+                DebugName.unnamed => t,
+            },
+        _ => surface_map_children (resolve_infix_term_s infixes) t,
+    }
+
+def resolve_infix_opt_term_s (infixes : List Infix) (t : Option Surface) : Option Surface :=
+    match t {
+        Option.some x => Option.some (resolve_infix_term_s infixes x),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def resolve_infix_terms_s (infixes : List Infix) (ts : List Surface) : List Surface :=
+    match ts {
+        List.empty => List.empty,
+        List.cons x rest => List.cons (resolve_infix_term_s infixes x) (resolve_infix_terms_s infixes rest),
+    }
+
+def resolve_infix_param_s (infixes : List Infix) (p : ParamS) : ParamS :=
+    match p {
+        ParamS.mk { name, type_, mult, default, attrs } =>
+            ParamS.mk name (resolve_infix_term_s infixes type_) mult (resolve_infix_opt_term_s infixes default) attrs,
+    }
+
+#[partial]
+def resolve_infix_params_s (infixes : List Infix) (params : List ParamS) : List ParamS :=
+    match params {
+        List.empty => List.empty,
+        List.cons p rest => List.cons (resolve_infix_param_s infixes p) (resolve_infix_params_s infixes rest),
+    }
+
+def resolve_infix_induct_constructor_s (infixes : List Infix) (ctor : InductConstructorS) : InductConstructorS :=
+    match ctor {
+        InductConstructorS.mk { name, params, typ } =>
+            InductConstructorS.mk name (resolve_infix_params_s infixes params) (resolve_infix_term_s infixes typ),
+    }
+
+#[partial]
+def resolve_infix_induct_constructors_s (infixes : List Infix) (ctors : List InductConstructorS) : List InductConstructorS :=
+    match ctors {
+        List.empty => List.empty,
+        List.cons c rest => List.cons (resolve_infix_induct_constructor_s infixes c) (resolve_infix_induct_constructors_s infixes rest),
+    }
+
+def resolve_infix_struct_field_s (infixes : List Infix) (f : StructFieldS) : StructFieldS :=
+    match f {
+        StructFieldS.mk { name, typ, default, mult } =>
+            StructFieldS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_opt_term_s infixes default) mult,
+    }
+
+#[partial]
+def resolve_infix_struct_fields_s (infixes : List Infix) (fields : List StructFieldS) : List StructFieldS :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest => List.cons (resolve_infix_struct_field_s infixes f) (resolve_infix_struct_fields_s infixes rest),
+    }
+
+def resolve_infix_class_def_s (infixes : List Infix) (cd : ClassDefS) : ClassDefS :=
+    match cd {
+        ClassDefS.mk { name, typ, default } =>
+            ClassDefS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_opt_term_s infixes default),
+    }
+
+#[partial]
+def resolve_infix_class_defs_s (infixes : List Infix) (cds : List ClassDefS) : List ClassDefS :=
+    match cds {
+        List.empty => List.empty,
+        List.cons cd rest => List.cons (resolve_infix_class_def_s infixes cd) (resolve_infix_class_defs_s infixes rest),
+    }
+
+def resolve_infix_def_s (infixes : List Infix) (d : DefS) : DefS :=
+    match d {
+        DefS.mk { name, typ, term, constraints, attrs, vis, params } =>
+            DefS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_term_s infixes term) constraints attrs vis params,
+    }
+
+def resolve_infix_inductive_s (infixes : List Infix) (ind : InductiveS) : InductiveS :=
+    match ind {
+        InductiveS.mk { name, params, typ, constructors, attrs, vis } =>
+            InductiveS.mk name (resolve_infix_params_s infixes params) (resolve_infix_term_s infixes typ)
+                (resolve_infix_induct_constructors_s infixes constructors) attrs vis,
+    }
+
+def resolve_infix_struct_s (infixes : List Infix) (s : StructS) : StructS :=
+    match s {
+        StructS.mk { name, fields, attrs, vis } =>
+            StructS.mk name (resolve_infix_struct_fields_s infixes fields) attrs vis,
+    }
+
+def resolve_infix_class_s (infixes : List Infix) (cls : ClassS) : ClassS :=
+    match cls {
+        ClassS.mk { name, params, constraints, methods, vis, sort, determined } =>
+            ClassS.mk name (resolve_infix_params_s infixes params) constraints
+                (resolve_infix_class_defs_s infixes methods) vis sort determined,
+    }
+
+def resolve_infix_instance_s (infixes : List Infix) (ins : InstanceS) : InstanceS :=
+    match ins {
+        InstanceS.mk { name, cls, constraints, args, vis, implicit_params, defs } =>
+            InstanceS.mk name cls constraints (resolve_infix_terms_s infixes args) vis
+                (resolve_infix_params_s infixes implicit_params) (resolve_infix_defs_list_s infixes defs),
+    }
+
+#[partial]
+def resolve_infix_defs_list_s (infixes : List Infix) (defs : List DefS) : List DefS :=
+    match defs {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (resolve_infix_def_s infixes d) (resolve_infix_defs_list_s infixes rest),
+    }
+
+/// `resolve_infix_decl` over `DeclS`. The parity surface is the same: only
+/// `scoped_open_ds` recurses, and the macro decl forms pass through.
+/// `infix_ds` also passes through -- the scope build still registers the
+/// table, and the checked carrier drops it at the `DeclS -> CheckedDecl`
+/// boundary (S5).
+#[partial]
+pub def resolve_infix_decl_s (infixes : List Infix) (d : DeclS) : DeclS :=
+    match d {
+        DeclS.def_ds d_val => DeclS.def_ds (resolve_infix_def_s infixes d_val),
+        DeclS.inductive_ds ind => DeclS.inductive_ds (resolve_infix_inductive_s infixes ind),
+        DeclS.struct_ds s => DeclS.struct_ds (resolve_infix_struct_s infixes s),
+        DeclS.class_ds cls => DeclS.class_ds (resolve_infix_class_s infixes cls),
+        DeclS.instance_ds ins => DeclS.instance_ds (resolve_infix_instance_s infixes ins),
+        DeclS.scoped_open_ds path filter inner => DeclS.scoped_open_ds path filter (resolve_infix_decl_s infixes inner),
+        _ => d,
+    }
+
+#[partial]
+pub def resolve_infix_decls_s (infixes : List Infix) (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (resolve_infix_decl_s infixes d) (resolve_infix_decls_s infixes rest),
+    }
+
+#[partial]
+pub def resolve_infix_decl_groups_s (infixes : List Infix) (groups : List DeclGroupS) : List DeclGroupS :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk gpath gdecls =>
+                    List.cons (DeclGroupS.mk gpath (resolve_infix_decls_s infixes gdecls)) (resolve_infix_decl_groups_s infixes rest),
+            },
+    }
+
+def infix_from_decl_s (d : DeclS) : Option Infix :=
+    match d {
+        // Annotated local, matching `infix_from_decl`'s own reason: a bare
+        // struct literal in argument position compiles to a void placeholder.
+        DeclS.infix_ds op target _vis =>
+            let fx : Infix := { operator := op, name := target } in
+            Option.some fx,
+        _ => Option.none,
+    }
+
+pub def collect_infixes_s (decl_list : List DeclS) : List Infix :=
+    List.filter_map infix_from_decl_s decl_list
 
 // --- Open/use alias resolution: rewrite a bare `open`/`use`-imported
 // name reference to its real, fully qualified target -----------------
