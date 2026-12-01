@@ -1,16 +1,18 @@
 /// The pre-elaboration term and declaration AST.
 ///
-/// `Surface` is exactly what the parser lowering can build: canonical de
-/// Bruijn names, but WITH the four surface forms core `Term` must not carry
-/// past the checker (`match`, `if`, struct literal, struct update). It has
-/// no `con`, `ntv` or `elim` because no lowering produces them; those come
-/// out of elaboration.
+/// `Surface` is what the parser lowering builds: canonical de Bruijn names,
+/// but WITH the four surface forms core `Term` must not carry past the
+/// checker (`match`, `if`, struct literal, struct update). It has no `ntv`
+/// or `elim` (only elaboration produces those), and no `con` from the
+/// lowering: `Surface.con` exists solely for instance promotion, which
+/// mints dictionary values as `Term.con` and must express the same node on
+/// this tree.
 ///
-/// `surface_to_legacy` embeds a `Surface` back into today's core AST, so the
-/// pipeline between lowering and S4's boundary flip keeps seeing `Term`.
-/// The conversion is total and purely structural; S6 deletes the `Literal`
-/// constructors it targets, and the four `Surface` cases become what
-/// elaboration compiles directly.
+/// `surface_to_legacy` embeds a `Surface` back into the core AST. The S4
+/// pre-check passes (infix, promotion, dict params) run on this tree, and
+/// the entry embeds ONCE for the scope build; S5 deletes the legacy
+/// declaration family, S6 the `Literal` constructors this conversion
+/// targets.
 use lang::types {
     Attribute, Binder, Class, ClassDef, Con, DebugName, Decl, Def,
     FieldPattern, FieldPatternEntry, Identifier, InductConstructor, Inductive,

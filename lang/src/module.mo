@@ -6122,6 +6122,12 @@ def world_of_loaded (loaded : LoadedModules) : List (Pair ModulePath (List Decl)
 
 /// The pure half of the gate: the walk's findings turned into the
 /// load's own result, first-error-wins.
+///
+/// This is the LAST pre-elaboration gate that still reads the legacy tree:
+/// `module_decls_of` and `world_of_loaded` embed a `surface_d` module just
+/// to feed the walk. It is deliberately left there until S5.7 deletes
+/// `ModuleDecls`; the `DeclS` twin then replaces both the input and the
+/// world in one step, instead of being written twice (C9 folded it there).
 def apply_completeness_errors (loaded : LoadedModules) (main : ModuleInfo) (here : Option String) (pre : List Decl) : Result String LoadedModules :=
     match use_completeness_errors (Path.to_string main.file_path) main.path here pre
         (module_decls_of main) (world_of_loaded loaded) {

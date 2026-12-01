@@ -455,7 +455,7 @@ field access.
 | Concern | File |
 |---|---|
 | Syntax | `lang/src/parser.mo` + `lang/src/parser/` |
-| Term/AST representation | `lang/src/types.mo` |
+| Term/AST representation | `lang/src/types.mo` (core `Term`) and `lang/src/surface.mo` (the pre-elaboration `Surface`/`DeclS` tree the pre-check passes run on) |
 | Type checking | `lang/src/typecheck/` (`infer.mo`, `unify.mo`, `whnf.mo`, ...), `lang/src/module.mo` |
 | Codegen | `codegen/src/` (emit.mo, natives.mo, validate.mo, ...); IR is `llvm/src/ir.mo` |
 | Module loading / motes | `lang/src/module.mo`, `lang/src/mote.mo` |
@@ -473,8 +473,10 @@ not a reference for semantics):**
 | Lowering to IR | `rust/core/src/lower_core_ir.rs`, `core_ir.rs` |
 | Module loading / motes | `rust/core/src/term/module.rs` |
 
-The self-hosted pipeline: parse → scope → elaborate → typecheck → codegen
-(LLVM IR → llc → clang, via `llvm/src/link.mo`). The self-hosted compiler is
+The self-hosted pipeline: parse → pre-check on `Surface` (`DeclS`: macro
+expansion, infix, instance promotion, dict params) → one embed to core
+`Term` → scope → elaborate → typecheck → codegen (LLVM IR → llc → clang,
+via `llvm/src/link.mo`). The self-hosted compiler is
 the definition of the language; the Rust host must keep **accepting** the
 compiler-source surface so bootstrap compiles, but it need not mirror the
 type-system rules (proof types, cubical, levels, affine usage). A surface
