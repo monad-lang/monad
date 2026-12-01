@@ -555,6 +555,20 @@ jobs:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/tree-compiler
 
+      # `motes/web_wasm`'s ABI guard and `motes/oak_wasm`'s event guard read
+      # `wasm/web/web_runtime.js`. It is a BUILD ARTIFACT -- `.gitignore` lists
+      # it and the generators in `motes/web_wasm/src/` are the only sources --
+      # so a fresh checkout (which is what CI has) does not contain it: the
+      # read fails and both guards report drift. Every Node harness
+      # (`check-wasm-target.sh`, `check-try.sh`, ...) generates first; so does
+      # this job.
+      - name: Generate the web JavaScript the drift guards read
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c env MONAD="$MONAD_CI_BIN" \
+                 scripts/gen-web-js.sh
+
       # The web stack's own suites: http/moon (the server and wire), jsgen,
       # web_wasm, xml_html, oak, and std's Ref primitive. They are not in
       # `motes/clap`/`motes/sql`, so without this step a regression in any
