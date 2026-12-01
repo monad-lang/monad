@@ -40,7 +40,10 @@ use lang::types {
     package_private, sentinel, show_identifier, show_module_path, show_name_path, unnamed,
 }
 use lib::typecheck::macro_apply {expand_decl_gen_call, expand_decl_gen_call_s}
-use lib::typecheck::macro_expand {expand_term, macro_call_head, scan_live_call, surface_expand_term}
+use lib::typecheck::macro_expand {
+    expand_term, macro_call_head, scan_live_call, surface_expand_term,
+    surface_map_children_res, surface_macro_call_head, surface_scan_live_call,
+}
 use lib::typecheck::traverse {result_bind, term_map_children_result}
 use lib::surface {
     ClassDefS, ClassS, DeclS, DefS, InductConstructorS, InductiveS, InstanceS, ParamS,
@@ -723,7 +726,8 @@ def inductive_terms_expand_res (expand : Term -> Result String Term) (ind : Indu
         Inductive.mk name params typ constructors attrs vis =>
             result_bind (params_terms_expand_res expand params) (fn (params2 : List Param) =>
                 result_bind (expand typ) (fn (typ2 : Term) =>
-                    result_bind (induct_constructors_terms_expand_res expand constructors) (fn (ctors2 : List InductConstructor) =>
+                    result_bind (induct_constructors_terms_expand_res expand constructors)
+                    (fn (ctors2 : List InductConstructor) =>
                         Result.ok (Inductive.mk name params2 typ2 ctors2 attrs vis)))),
     }
 
@@ -1309,6 +1313,407 @@ def expand_decls_go_s (lookup : Identifier -> Option Surface) (decl_gen_registry
                     },
                 _ => List.cons (expand_decl_terms_s lookup d) (expand_decls_go_s lookup decl_gen_registry rest),
             },
+    }
+
+// ─── The graph pass over `DeclS` (S5.4) ─────────────────────────────
+//
+// The whole-graph pass (`lang/module.mo`'s `expand_decls_graph_s`) runs on
+// the surface tree from S5.4 on, so every check, registry read and bridge
+// it drives has its `DeclS` twin here: the same rules, the same
+// "unregistered is not an error" contract, and the same order.
+
+/// `derive_handler_for_target`'s surface twin.
+#[partial]
+pub def derive_handler_for_target_s (registry : List DeclGenEntryS) (target : Identifier) : Option Identifier :=
+    match registry {
+        List.empty => Option.none,
+        List.cons e rest =>
+            match e {
+                DeclGenEntryS.dg_entry_s { name, targets, .. } =>
+                    if List.any (fn (t : Identifier) => id_eq t target) targets
+                    then Option.some name
+                    else derive_handler_for_target_s rest target,
+            },
+    }
+
+#[partial]
+def derive_macro_names_of_targets_s (registry : List DeclGenEntryS) (targets : List Identifier) : List Identifier :=
+    match targets {
+        List.empty => List.empty,
+        List.cons t rest =>
+            match derive_handler_for_target_s registry t {
+                Option.some m => List.cons m (derive_macro_names_of_targets_s registry rest),
+                Option.none => derive_macro_names_of_targets_s registry rest,
+            },
+    }
+
+def derive_macro_names_of_attr_s (registry : List DeclGenEntryS) (attr : Attribute) : List Identifier :=
+    match attr {
+        Attribute.mk name args =>
+            if id_eq name (Identifier.id "derive")
+            then derive_macro_names_of_targets_s registry (derive_targets_of_args args)
+            else List.empty,
+    }
+
+#[partial]
+def derive_macro_names_of_attrs_s (registry : List DeclGenEntryS) (attrs : List Attribute) : List Identifier :=
+    match attrs {
+        List.empty => List.empty,
+        List.cons a rest =>
+            List.append (derive_macro_names_of_attr_s registry a) (derive_macro_names_of_attrs_s registry rest),
+    }
+
+/// `decl_type_attrs`'s surface twin -- the two attributed type shapes.
+pub def decl_type_attrs_s (d : DeclS) : List Attribute :=
+    match d {
+        DeclS.struct_ds s => s.attrs,
+        DeclS.inductive_ds ind => ind.attrs,
+        _ => List.empty,
+    }
+
+#[partial]
+def macro_names_registered_s (registry : List DeclGenEntryS) (names : List Identifier) : Bool :=
+    match names {
+        List.empty => false,
+        List.cons n rest =>
+            match lookup_decl_gen_s registry n {
+                Option.some _ => true,
+                Option.none => macro_names_registered_s registry rest,
+            },
+    }
+
+pub def decl_derive_expands_s (registry : List DeclGenEntryS) (d : DeclS) : Bool :=
+    macro_names_registered_s registry (derive_macro_names_of_attrs_s registry (decl_type_attrs_s d))
+
+/// The `Surface` a synthesized macro call passes as its type argument --
+/// `derive_name_ref`'s twin.
+pub def derive_name_ref_s (id : Identifier) : Surface := Surface.var (0 - 1) (DebugName.named id)
+
+/// `derive_bridge_one`'s surface twin: an unregistered name (or an arity
+/// mismatch) yields nothing rather than a leftover call.
+def derive_bridge_one_s (registry : List DeclGenEntryS) (name : Identifier) (arg : Surface) : List DeclS :=
+    match lookup_decl_gen_s registry name {
+        Option.some entry =>
+            match entry {
+                DeclGenEntryS.dg_entry_s _name params gen_decls _targets =>
+                    match expand_decl_gen_call_s params gen_decls (List.cons arg List.empty) {
+                        Option.some expanded => expanded,
+                        Option.none => List.empty,
+                    },
+            },
+        Option.none => List.empty,
+    }
+
+#[partial]
+def derive_bridge_names_s (registry : List DeclGenEntryS) (arg : Surface) (names : List Identifier) : List DeclS :=
+    match names {
+        List.empty => List.empty,
+        List.cons n rest =>
+            List.append (derive_bridge_one_s registry n arg) (derive_bridge_names_s registry arg rest),
+    }
+
+/// `derive_bridge_decls`'s surface twin: the decls an attributed type
+/// declaration generates, in the reference's order.
+pub def derive_bridge_decls_s (registry : List DeclGenEntryS) (d : DeclS) : List DeclS :=
+    match d {
+        DeclS.struct_ds s =>
+            derive_bridge_names_s registry (derive_name_ref_s s.name)
+                (derive_macro_names_of_attrs_s registry s.attrs),
+        DeclS.inductive_ds ind =>
+            match name_path_last ind.name {
+                Option.some id =>
+                    derive_bridge_names_s registry (derive_name_ref_s id)
+                        (derive_macro_names_of_attrs_s registry ind.attrs),
+                Option.none => List.empty,
+            },
+        _ => List.empty,
+    }
+
+/// One module's own surface decls -> its `#[derive_handler ...]`
+/// registrations, tagged with that module's path.
+#[partial]
+pub def derive_handler_regs_of_decls_s (module : ModulePath) (decls : List DeclS) : List DeriveHandlerReg :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.decl_gen_ds name _params _gen_decls attrs =>
+                    match name_path_last name {
+                        Option.some macro_name =>
+                            List.append
+                                (derive_handler_regs_of_targets module macro_name
+                                    (derive_handler_targets_of_attrs attrs))
+                                (derive_handler_regs_of_decls_s module rest),
+                        Option.none => derive_handler_regs_of_decls_s module rest,
+                    },
+                _ => derive_handler_regs_of_decls_s module rest,
+            },
+    }
+
+def check_one_declaration_s (d : DeclS) : Option String :=
+    match d {
+        DeclS.def_macro_ds d_val =>
+            check_one_macro_declaration (show_name_path d_val.name) d_val.attrs "expr",
+        DeclS.decl_gen_ds name _params _decls attrs =>
+            check_one_macro_declaration (show_name_path name) attrs "decls",
+        _ => Option.none,
+    }
+
+/// `check_macro_declarations`'s surface twin.
+#[partial]
+pub def check_macro_declarations_s (decls : List DeclS) : Option String :=
+    match decls {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match check_one_declaration_s d {
+                Option.some e => Option.some e,
+                Option.none => check_macro_declarations_s rest,
+            },
+    }
+
+#[partial]
+def build_macro_use_table_s (decls : List DeclS) : List MacroUseInfo :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.def_macro_ds d_val =>
+                    match name_path_last d_val.name {
+                        Option.some id => List.cons (macro_use_info id d_val.attrs) (build_macro_use_table_s rest),
+                        Option.none => build_macro_use_table_s rest,
+                    },
+                DeclS.decl_gen_ds name _params _decls attrs =>
+                    match name_path_last name {
+                        Option.some id => List.cons (macro_use_info id attrs) (build_macro_use_table_s rest),
+                        Option.none => build_macro_use_table_s rest,
+                    },
+                _ => build_macro_use_table_s rest,
+            },
+    }
+
+#[partial]
+def check_term_positions_s (table : List MacroUseInfo) (s : Surface) : Result String Surface :=
+    match s {
+        Surface.app _ _ =>
+            match surface_macro_call_head s {
+                Option.some name =>
+                    match lookup_use_info table name {
+                        Option.some info =>
+                            if info.mui_term
+                            then surface_map_children_res (check_term_positions_s table) s
+                            else Result.err ("macro `" ++ show_identifier name
+                                ++ "` is declared `#[at decl]` but was used at term position"),
+                        Option.none => surface_map_children_res (check_term_positions_s table) s,
+                    },
+                Option.none => surface_map_children_res (check_term_positions_s table) s,
+            },
+        _ => surface_map_children_res (check_term_positions_s table) s,
+    }
+
+def check_one_use_s (table : List MacroUseInfo) (d : DeclS) : Option String :=
+    match d {
+        DeclS.macro_call_ds name _ =>
+            match lookup_use_info table name {
+                Option.some info =>
+                    if info.mui_decl then Option.none
+                    else Option.some ("macro `" ++ show_identifier name
+                        ++ "` is declared `#[at term]` but was used at declaration position"),
+                Option.none => Option.none,
+            },
+        _ =>
+            match expand_decl_terms_res_s (check_term_positions_s table) d {
+                Result.err message => Option.some message,
+                Result.ok _ => Option.none,
+            },
+    }
+
+/// `check_macro_uses`'s surface twin.
+pub def check_macro_uses_s (decls : List DeclS) : Option String :=
+    check_macro_uses_go_s (build_macro_use_table_s decls) decls
+
+#[partial]
+def check_macro_uses_go_s (table : List MacroUseInfo) (decls : List DeclS) : Option String :=
+    match decls {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match check_one_use_s table d {
+                Option.some e => Option.some e,
+                Option.none => check_macro_uses_go_s table rest,
+            },
+    }
+
+// The `Result`-returning field expansion over `DeclS` -- the twin of
+// `expand_decl_terms_res`'s family, with `expand` in place of the
+// option-based walk's lookup.
+
+def param_terms_expand_res_s (expand : Surface -> Result String Surface) (p : ParamS) : Result String ParamS :=
+    result_bind (expand p.type_) (fn (typ2 : Surface) =>
+        result_bind (opt_surface_expand_res_s expand p.default) (fn (default2 : Option Surface) =>
+            Result.ok (ParamS.mk p.name typ2 p.mult default2 p.attrs)))
+
+#[partial]
+def params_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (params : List ParamS) : Result String (List ParamS) :=
+    match params {
+        List.empty => Result.ok List.empty,
+        List.cons p rest =>
+            result_bind (param_terms_expand_res_s expand p) (fn (p2 : ParamS) =>
+                result_bind (params_terms_expand_res_s expand rest) (fn (rest2 : List ParamS) =>
+                    Result.ok (List.cons p2 rest2))),
+    }
+
+def opt_surface_expand_res_s (expand : Surface -> Result String Surface)
+    (t : Option Surface) : Result String (Option Surface) :=
+    match t {
+        Option.some x => result_bind (expand x) (fn (x2 : Surface) => Result.ok (Option.some x2)),
+        Option.none => Result.ok Option.none,
+    }
+
+#[partial]
+def terms_expand_res_s (expand : Surface -> Result String Surface) (ts : List Surface) : Result String (List Surface) :=
+    match ts {
+        List.empty => Result.ok List.empty,
+        List.cons x rest =>
+            result_bind (expand x) (fn (x2 : Surface) =>
+                result_bind (terms_expand_res_s expand rest) (fn (rest2 : List Surface) =>
+                    Result.ok (List.cons x2 rest2))),
+    }
+
+def induct_constructor_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (ctor : InductConstructorS) : Result String InductConstructorS :=
+    result_bind (params_terms_expand_res_s expand ctor.params) (fn (params2 : List ParamS) =>
+        result_bind (expand ctor.typ) (fn (typ2 : Surface) =>
+            Result.ok (InductConstructorS.mk ctor.name params2 typ2)))
+
+#[partial]
+def induct_constructors_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (ctors : List InductConstructorS) : Result String (List InductConstructorS) :=
+    match ctors {
+        List.empty => Result.ok List.empty,
+        List.cons c rest =>
+            result_bind (induct_constructor_terms_expand_res_s expand c) (fn (c2 : InductConstructorS) =>
+                result_bind (induct_constructors_terms_expand_res_s expand rest)
+                (fn (rest2 : List InductConstructorS) =>
+                    Result.ok (List.cons c2 rest2))),
+    }
+
+def struct_field_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (f : StructFieldS) : Result String StructFieldS :=
+    result_bind (expand f.typ) (fn (typ2 : Surface) =>
+        result_bind (opt_surface_expand_res_s expand f.default) (fn (default2 : Option Surface) =>
+            Result.ok (StructFieldS.mk f.name typ2 default2 f.mult)))
+
+#[partial]
+def struct_fields_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (fields : List StructFieldS) : Result String (List StructFieldS) :=
+    match fields {
+        List.empty => Result.ok List.empty,
+        List.cons f rest =>
+            result_bind (struct_field_terms_expand_res_s expand f) (fn (f2 : StructFieldS) =>
+                result_bind (struct_fields_terms_expand_res_s expand rest) (fn (rest2 : List StructFieldS) =>
+                    Result.ok (List.cons f2 rest2))),
+    }
+
+def class_def_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (cd : ClassDefS) : Result String ClassDefS :=
+    result_bind (expand cd.typ) (fn (typ2 : Surface) =>
+        result_bind (opt_surface_expand_res_s expand cd.default) (fn (default2 : Option Surface) =>
+            Result.ok (ClassDefS.mk cd.name typ2 default2)))
+
+#[partial]
+def class_defs_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (cds : List ClassDefS) : Result String (List ClassDefS) :=
+    match cds {
+        List.empty => Result.ok List.empty,
+        List.cons cd rest =>
+            result_bind (class_def_terms_expand_res_s expand cd) (fn (cd2 : ClassDefS) =>
+                result_bind (class_defs_terms_expand_res_s expand rest) (fn (rest2 : List ClassDefS) =>
+                    Result.ok (List.cons cd2 rest2))),
+    }
+
+def def_terms_expand_res_s (expand : Surface -> Result String Surface) (d : DefS) : Result String DefS :=
+    result_bind (expand d.typ) (fn (typ2 : Surface) =>
+        result_bind (expand d.term) (fn (term2 : Surface) =>
+            Result.ok (DefS.mk d.name typ2 term2 d.constraints d.attrs d.vis d.params)))
+
+#[partial]
+def defs_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (defs : List DefS) : Result String (List DefS) :=
+    match defs {
+        List.empty => Result.ok List.empty,
+        List.cons d rest =>
+            result_bind (def_terms_expand_res_s expand d) (fn (d2 : DefS) =>
+                result_bind (defs_terms_expand_res_s expand rest) (fn (rest2 : List DefS) =>
+                    Result.ok (List.cons d2 rest2))),
+    }
+
+def inductive_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (ind : InductiveS) : Result String InductiveS :=
+    result_bind (params_terms_expand_res_s expand ind.params) (fn (params2 : List ParamS) =>
+        result_bind (expand ind.typ) (fn (typ2 : Surface) =>
+            result_bind (induct_constructors_terms_expand_res_s expand ind.constructors)
+            (fn (ctors2 : List InductConstructorS) =>
+                Result.ok (InductiveS.mk ind.name params2 typ2 ctors2 ind.attrs ind.vis))))
+
+def struct_terms_expand_res_s (expand : Surface -> Result String Surface) (s : StructS) : Result String StructS :=
+    result_bind (struct_fields_terms_expand_res_s expand s.fields) (fn (fields2 : List StructFieldS) =>
+        Result.ok (StructS.mk s.name fields2 s.attrs s.vis))
+
+def class_terms_expand_res_s (expand : Surface -> Result String Surface) (cls : ClassS) : Result String ClassS :=
+    result_bind (params_terms_expand_res_s expand cls.params) (fn (params2 : List ParamS) =>
+        result_bind (class_defs_terms_expand_res_s expand cls.methods) (fn (methods2 : List ClassDefS) =>
+            Result.ok (ClassS.mk cls.name params2 cls.constraints methods2 cls.vis cls.sort cls.determined)))
+
+def instance_terms_expand_res_s (expand : Surface -> Result String Surface)
+    (ins : InstanceS) : Result String InstanceS :=
+    result_bind (terms_expand_res_s expand ins.args) (fn (args2 : List Surface) =>
+        result_bind (params_terms_expand_res_s expand ins.implicit_params) (fn (params2 : List ParamS) =>
+            result_bind (defs_terms_expand_res_s expand ins.defs) (fn (defs2 : List DefS) =>
+                Result.ok (InstanceS.mk ins.name ins.cls ins.constraints args2 ins.vis params2 defs2))))
+
+#[partial]
+def expand_decl_terms_res_s (expand : Surface -> Result String Surface) (d : DeclS) : Result String DeclS :=
+    match d {
+        DeclS.def_ds d_val =>
+            result_bind (def_terms_expand_res_s expand d_val) (fn (d2 : DefS) => Result.ok (DeclS.def_ds d2)),
+        DeclS.inductive_ds ind =>
+            result_bind (inductive_terms_expand_res_s expand ind)
+                (fn (ind2 : InductiveS) => Result.ok (DeclS.inductive_ds ind2)),
+        DeclS.struct_ds s =>
+            result_bind (struct_terms_expand_res_s expand s) (fn (s2 : StructS) => Result.ok (DeclS.struct_ds s2)),
+        DeclS.class_ds cls =>
+            result_bind (class_terms_expand_res_s expand cls) (fn (cls2 : ClassS) => Result.ok (DeclS.class_ds cls2)),
+        DeclS.instance_ds ins =>
+            result_bind (instance_terms_expand_res_s expand ins)
+                (fn (ins2 : InstanceS) => Result.ok (DeclS.instance_ds ins2)),
+        DeclS.scoped_open_ds path filter inner =>
+            result_bind (expand_decl_terms_res_s expand inner) (fn (inner2 : DeclS) =>
+                Result.ok (DeclS.scoped_open_ds path filter inner2)),
+        DeclS.infix_ds op path vis => Result.ok (DeclS.infix_ds op path vis),
+        DeclS.use_ds path filter public => Result.ok (DeclS.use_ds path filter public),
+        DeclS.open_ds path filter => Result.ok (DeclS.open_ds path filter),
+        DeclS.def_macro_ds d_val => Result.ok (DeclS.def_macro_ds d_val),
+        DeclS.decl_gen_ds name params gen_decls attrs => Result.ok (DeclS.decl_gen_ds name params gen_decls attrs),
+        DeclS.macro_call_ds name args => Result.ok (DeclS.macro_call_ds name args),
+        DeclS.mote_ds attr => Result.ok (DeclS.mote_ds attr),
+    }
+
+#[partial]
+pub def expand_decls_terms_res_s (expand : Surface -> Result String Surface)
+    (decl_list : List DeclS) : Result String (List DeclS) :=
+    match decl_list {
+        List.empty => Result.ok List.empty,
+        List.cons d rest =>
+            result_bind (expand_decl_terms_res_s expand d) (fn (d2 : DeclS) =>
+                result_bind (expand_decls_terms_res_s expand rest) (fn (rest2 : List DeclS) =>
+                    Result.ok (List.cons d2 rest2))),
+    }
+
+/// `decls_have_live_term_call`'s surface twin.
+pub def decls_have_live_term_call_s (lookup : Identifier -> Option Surface) (decl_list : List DeclS) : Bool :=
+    match expand_decls_terms_res_s (surface_scan_live_call lookup) decl_list {
+        Result.ok _ => false,
+        Result.err _ => true,
     }
 
 // ─── Tests ───────────────────────────────────────────────────────────
