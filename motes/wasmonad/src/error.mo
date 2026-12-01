@@ -54,3 +54,27 @@ pub def WvValidateError.text (e : WvValidateError) : String :=
                             (String.concat (I64.to_string at)
                                 (String.concat ": " message)))),
     }
+
+/// Why a validated module could not be instantiated: an unresolved import,
+/// an unsupported import kind, or a segment that does not fit its memory or
+/// table (an instantiation error, not a validation error).
+pub struct WvLinkError {
+    module_name : String,
+    field_name : String,
+    message : String,
+}
+
+pub def wv_link_error (module_name : String) (field_name : String) (message : String)
+    : WvLinkError :=
+    let e : WvLinkError :=
+        { module_name := module_name, field_name := field_name, message := message } in
+    e
+
+pub def WvLinkError.text (e : WvLinkError) : String :=
+    match e {
+        { module_name, field_name, message } =>
+            String.concat "link error: "
+                (String.concat module_name
+                    (String.concat "." (String.concat field_name
+                        (String.concat ": " message)))),
+    }

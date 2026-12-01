@@ -203,6 +203,51 @@ pub type WvInstr {
     wv_instr_numeric (op : I64),
 }
 
+/// A runtime value. Integer lanes are kept sign-extended in an `I64` (wasm's
+/// i32 is a 32-bit ring and Monad's `I32` surface has no bitwise ops); float
+/// lanes hold the raw IEEE bit pattern so no float native is needed and NaN
+/// payloads stay exact. `-1` is the null reference.
+pub type WvVal {
+    wv_val_i32 (v : I64),
+    wv_val_i64 (v : I64),
+    wv_val_f32 (bits : U32),
+    wv_val_f64 (bits : I64),
+    wv_val_funcref (idx : I64),
+    wv_val_externref (idx : I64),
+}
+
+pub def WvVal.type_of (v : WvVal) : WvValType :=
+    match v {
+        WvVal.wv_val_i32 _ => WvValType.wv_vt_i32,
+        WvVal.wv_val_i64 _ => WvValType.wv_vt_i64,
+        WvVal.wv_val_f32 _ => WvValType.wv_vt_f32,
+        WvVal.wv_val_f64 _ => WvValType.wv_vt_f64,
+        WvVal.wv_val_funcref _ => WvValType.wv_vt_funcref,
+        WvVal.wv_val_externref _ => WvValType.wv_vt_externref,
+    }
+
+pub def WvVal.as_i64 (v : WvVal) : I64 :=
+    match v {
+        WvVal.wv_val_i32 x => x,
+        WvVal.wv_val_i64 x => x,
+        WvVal.wv_val_f32 _ => 0i64,
+        WvVal.wv_val_f64 _ => 0i64,
+        WvVal.wv_val_funcref idx => idx,
+        WvVal.wv_val_externref idx => idx,
+    }
+
+/// The zero value of a type (the initial content of a table slot that is not
+/// written, and the default a host call may return).
+pub def wv_zero_val (t : WvValType) : WvVal :=
+    match t {
+        WvValType.wv_vt_i32 => WvVal.wv_val_i32 0i64,
+        WvValType.wv_vt_i64 => WvVal.wv_val_i64 0i64,
+        WvValType.wv_vt_f32 => WvVal.wv_val_f32 0u32,
+        WvValType.wv_vt_f64 => WvVal.wv_val_f64 0i64,
+        WvValType.wv_vt_funcref => WvVal.wv_val_funcref (0i64 - 1i64),
+        WvValType.wv_vt_externref => WvVal.wv_val_externref (0i64 - 1i64),
+    }
+
 /// An instruction with its absolute byte offset, for diagnostics.
 pub struct WvNode {
     at : I64,

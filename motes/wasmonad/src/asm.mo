@@ -71,6 +71,7 @@ pub def wv_bt_i32 : List U8 := wv_bytes1 0x7Fi64
 pub def wv_bt_i64 : List U8 := wv_bytes1 0x7Ei64
 pub def wv_bt_f32 : List U8 := wv_bytes1 0x7Di64
 pub def wv_bt_f64 : List U8 := wv_bytes1 0x7Ci64
+pub def wv_bt_funcref : List U8 := wv_bytes1 0x70i64
 
 /// A function type: `0x60`, params, results.
 pub def wv_functype (params : List (List U8)) (results : List (List U8)) : List U8 :=

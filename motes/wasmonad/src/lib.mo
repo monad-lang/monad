@@ -15,3 +15,12 @@ pub use lib::types {
 pub use lib::instr {wv_node, wv_vec_len, wv_decode_valtype, wv_decode_reftype, wv_decode_blocktype, wv_decode_seq}
 pub use lib::module {wv_decode_module}
 pub use lib::validate {wv_validate_module}
+pub use lib::memory {
+    WvMem, wv_mem_new, WvMem.page_count, WvMem.bytes, wv_mem_in_bounds,
+    wv_mem_load_byte, wv_mem_store_byte, wv_mem_load, wv_mem_store,
+    wv_mem_init, wv_mem_copy, wv_mem_fill, wv_mem_grow,
+}
+pub use lib::host {WvHostConfig, wv_host_default, wv_host_known}
+pub use lib::store {
+    WvInstance, WvFunc, WvFuncKind, WvTable, wv_instantiate, wv_export_func, wv_const_val,
+}
