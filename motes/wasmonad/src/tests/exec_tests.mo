@@ -4,7 +4,7 @@ use std::list {}
 
 use lib::asm {
     wv_section, wv_vec, wv_uleb, wv_sleb, wv_name, wv_bytes1, wv_functype, wv_body,
-    wv_module, wv_cat, wv_bt_i32,
+    wv_module, wv_cat, wv_bt_i32, wv_bt_funcref,
 }
 use lib::module {wv_decode_module}
 use lib::validate {wv_validate_module}
@@ -123,3 +123,45 @@ def test_block_with_branch : Bool :=
                         (wv_cat (wv_cat (wv_op 0x41i64) (wv_sleb 9i64))
                             (wv_op 0x0Bi64))))) in
     wv_run_ok (wv_null_module code [wv_bt_i32]) List.empty 7i64
+
+#[test]
+def test_call_indirect_accepts_structurally_equal_types : Bool :=
+    // Two identical () -> i32 types at indices 0 and 1; the elem table holds
+    // func 0 (declared type 0), and func 1 calls it through type index 1.
+    let type_sec : List U8 :=
+        wv_section 1i64
+            (wv_vec [wv_functype List.empty [wv_bt_i32],
+                wv_functype List.empty [wv_bt_i32]]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64, wv_uleb 0i64]) in
+    let table_sec : List U8 :=
+        wv_section 4i64 (wv_vec [wv_cat wv_bt_funcref (wv_cat (wv_bytes1 0i64) (wv_uleb 1i64))]) in
+    let export_entry : List U8 :=
+        wv_cat (wv_name "f") (wv_cat (wv_bytes1 0i64) (wv_uleb 1i64)) in
+    let export_sec : List U8 := wv_section 7i64 (wv_vec [export_entry]) in
+    let offset : List U8 :=
+        wv_cat (wv_op 0x41i64) (wv_cat (wv_sleb 0i64) (wv_op 0x0Bi64)) in
+    let elem_entry : List U8 := wv_cat (wv_bytes1 0i64) (wv_cat offset (wv_vec [wv_uleb 0i64])) in
+    let elem_sec : List U8 := wv_section 9i64 (wv_vec [elem_entry]) in
+    let body0 : List U8 := wv_body List.empty (wv_cat (wv_op 0x41i64) (wv_sleb 7i64)) in
+    let body1 : List U8 :=
+        wv_body List.empty
+            (wv_cat (wv_cat (wv_op 0x41i64) (wv_sleb 0i64))
+                (wv_cat (wv_op 0x11i64) (wv_cat (wv_uleb 1i64) (wv_uleb 0i64)))) in
+    let code_sec : List U8 := wv_section 10i64 (wv_vec [body0, body1]) in
+    let bytes : List U8 :=
+        wv_module [type_sec, func_sec, table_sec, export_sec, elem_sec, code_sec] in
+    match wv_boot bytes {
+        Option.none => false,
+        Option.some inst =>
+            match wv_run_export inst "f" List.empty 10000i64 {
+                Result.err _ => false,
+                Result.ok r =>
+                    match r {
+                        { values, .. } =>
+                            match values {
+                                List.cons v _ => I64.beq (WvVal.as_i64 v) 7i64,
+                                List.empty => false,
+                            },
+                    },
+            },
+    }

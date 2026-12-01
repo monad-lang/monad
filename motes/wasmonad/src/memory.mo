@@ -1,6 +1,7 @@
 /// Linear memory as a paged persistent array.
 ///
-/// The wasm memory is `Array (Array I64)`: 512 I64 words per 4 KiB page.
+/// The wasm memory is `Array (Array I64)`: one outer element per wasm page
+/// (64 KiB), each 8192 I64 words.
 /// Every page slot initially aliases one immutable zero page, which is safe
 /// because `Array.set` is PERSISTENT (it returns a new array); the first
 /// write to a page copies it. A read is O(1); a write costs the 512-word page
@@ -14,12 +15,12 @@ use std::list {}
 
 use std::array {Array, Array.new, Array.get_or, Array.set}
 
-pub def wv_mem_page_words : I64 := 512i64
-pub def wv_mem_page_shift : I64 := 9i64
-pub def wv_mem_page_mask : I64 := 511i64
-pub def wv_mem_page_bytes : I64 := 4096i64
+pub def wv_mem_page_words : I64 := 8192i64
+pub def wv_mem_page_shift : I64 := 13i64
+pub def wv_mem_page_mask : I64 := 8191i64
+pub def wv_mem_page_bytes : I64 := 65536i64
 
-def wv_zero_page : Array I64 := Array.new 512i64 0i64
+def wv_zero_page : Array I64 := Array.new 8192i64 0i64
 
 /// A linear memory: `page_count` 4 KiB pages.
 pub struct WvMem {

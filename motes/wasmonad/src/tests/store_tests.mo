@@ -75,7 +75,7 @@ def test_memory_and_data_segment : Bool :=
 #[test]
 def test_data_segment_out_of_bounds_is_a_link_error : Bool :=
     let bytes : List U8 :=
-        wv_module [wv_mem_section 1i64, wv_data_section 4096i64 [1u8]] in
+        wv_module [wv_mem_section 1i64, wv_data_section 65536i64 [1u8]] in
     wv_boot_fails wv_host_default bytes
 
 #[test]
@@ -148,6 +148,38 @@ def test_table_and_element_segment : Bool :=
                                 { elems, .. } =>
                                     I64.beq (Array.length elems) 2i64
                                         && I64.beq (Array.get_or elems 0i64 (0i64 - 1i64)) 0i64,
+                            },
+                    },
+            },
+    }
+
+#[test]
+def test_elem_offset_is_applied : Bool :=
+    let offset_one : List U8 :=
+        wv_cat (wv_op 0x41i64) (wv_cat (wv_sleb 1i64) (wv_op 0x0Bi64)) in
+    let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty List.empty]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let table_sec : List U8 :=
+        wv_section 4i64 (wv_vec [wv_cat wv_bt_funcref (wv_cat (wv_bytes1 0i64) (wv_uleb 2i64))]) in
+    let elem_entry : List U8 :=
+        wv_cat (wv_bytes1 0i64) (wv_cat offset_one (wv_vec [wv_uleb 0i64])) in
+    let elem_sec : List U8 := wv_section 9i64 (wv_vec [elem_entry]) in
+    let body : List U8 := wv_body List.empty List.empty in
+    let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
+    let bytes : List U8 :=
+        wv_module [type_sec, func_sec, table_sec, elem_sec, code_sec] in
+    match wv_boot wv_host_default bytes {
+        Option.none => false,
+        Option.some inst =>
+            match inst {
+                { table, .. } =>
+                    match table {
+                        Option.none => false,
+                        Option.some t =>
+                            match t {
+                                { elems, .. } =>
+                                    I64.beq (Array.get_or elems 0i64 (0i64 - 2i64)) (0i64 - 1i64)
+                                        && I64.beq (Array.get_or elems 1i64 (0i64 - 2i64)) 0i64,
                             },
                     },
             },

@@ -6,6 +6,19 @@
 /// exit with the class's code.
 use std::list {}
 
+def wv_trail_text (trail : List I64) : String :=
+    wv_trail_text_go trail 0i64 ""
+
+#[terminating]
+def wv_trail_text_go (trail : List I64) (n : I64) (acc : String) : String :=
+    if Bool.not (I64.lt n 10i64) then acc
+    else
+        match trail {
+            List.empty => acc,
+            List.cons x rest =>
+                wv_trail_text_go rest (I64.add n 1i64) (String.concat acc (String.concat (I64.to_string x) " ")),
+        }
+
 /// Why a `.wasm` image could not be decoded.
 ///
 /// `offset` is the absolute byte position in the module image, so a caller
@@ -83,10 +96,12 @@ pub def WvLinkError.text (e : WvLinkError) : String :=
 /// module the validator accepted, caught misbehaving.
 pub type WvTrap {
     wv_trap_unreachable,
+    wv_trap_unreachable_at (at : I64) (trail : List I64),
     wv_trap_div_zero,
     wv_trap_int_overflow,
     wv_trap_oob,
     wv_trap_indirect,
+    wv_trap_indirect_at (actual : I64) (expected : I64) (func_idx : I64),
     wv_trap_undefined_element,
     wv_trap_unsupported,
     wv_trap_call_depth,
@@ -96,10 +111,21 @@ pub type WvTrap {
 pub def WvTrap.text (t : WvTrap) : String :=
     match t {
         WvTrap.wv_trap_unreachable => "unreachable executed",
+        WvTrap.wv_trap_unreachable_at at trail =>
+            String.concat "unreachable executed at byte "
+                (String.concat (I64.to_string at)
+                    (String.concat " under " (wv_trail_text trail))),
         WvTrap.wv_trap_div_zero => "integer divide by zero",
         WvTrap.wv_trap_int_overflow => "integer overflow",
         WvTrap.wv_trap_oob => "out of bounds memory access",
         WvTrap.wv_trap_indirect => "indirect call type mismatch",
+        WvTrap.wv_trap_indirect_at actual expected func_idx =>
+            String.concat "indirect call type mismatch (actual type "
+                (String.concat (I64.to_string actual)
+                    (String.concat ", expected "
+                        (String.concat (I64.to_string expected)
+                            (String.concat ", func "
+                                (String.concat (I64.to_string func_idx) ")"))))),
         WvTrap.wv_trap_undefined_element => "undefined element",
         WvTrap.wv_trap_unsupported => "instruction not supported yet",
         WvTrap.wv_trap_call_depth => "call stack exhausted",

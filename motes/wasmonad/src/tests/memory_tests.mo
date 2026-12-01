@@ -14,7 +14,7 @@ def wv_byte_is (m : WvMem) (addr : I64) (v : I64) : Bool :=
 #[test]
 def test_new_size : Bool :=
     let m : WvMem := wv_mem_new 1i64 in
-    I64.beq (WvMem.page_count m) 1i64 && I64.beq (WvMem.bytes m) 4096i64
+    I64.beq (WvMem.page_count m) 1i64 && I64.beq (WvMem.bytes m) 65536i64
 
 #[test]
 def test_byte_roundtrip : Bool :=
@@ -31,17 +31,17 @@ def test_word_roundtrip_little_endian : Bool :=
 
 #[test]
 def test_store_across_a_page_boundary : Bool :=
-    let m : WvMem := wv_mem_store (wv_mem_new 2i64) 4093i64 8i64 0x1122334455667788i64 in
-    I64.beq (wv_mem_load m 4093i64 8i64) 0x1122334455667788i64
+    let m : WvMem := wv_mem_store (wv_mem_new 2i64) 65533i64 8i64 0x1122334455667788i64 in
+    I64.beq (wv_mem_load m 65533i64 8i64) 0x1122334455667788i64
 
 #[test]
 def test_bounds : Bool :=
     let m : WvMem := wv_mem_new 1i64 in
-    wv_mem_in_bounds m 4095i64 1i64
-        && Bool.not (wv_mem_in_bounds m 4096i64 1i64)
-        && Bool.not (wv_mem_in_bounds m 4095i64 2i64)
+    wv_mem_in_bounds m 65535i64 1i64
+        && Bool.not (wv_mem_in_bounds m 65536i64 1i64)
+        && Bool.not (wv_mem_in_bounds m 65535i64 2i64)
         && Bool.not (wv_mem_in_bounds m (0i64 - 1i64) 1i64)
-        && wv_mem_in_bounds m 0i64 4096i64
+        && wv_mem_in_bounds m 0i64 65536i64
 
 #[test]
 def test_grow_within_limits : Bool :=
