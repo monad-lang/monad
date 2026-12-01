@@ -1780,6 +1780,13 @@ static BufObj* bytebuf_new(int64_t n) {
     return buf_new(n, MONAD_ELEM_U8);
 }
 
+/* Build the builtin `Pair` (tag 15) that the ByteBuf and Buf accessors
+   return: `Pair value handle` for a read, `Pair dst src` for a copy. Defined
+   with the Buf section below; declared here because the ByteBuf accessors
+   above use it. Fields are `rt_field` so both an int64 word and a pointer
+   normalize the same way on native and wasm. */
+static rt_word buf_pair_words(rt_field a, rt_field b);
+
 /* `IO.ByteBuf.alloc (n : I64) : IO ByteBuf` -- n zeroed bytes. A
    negative n clamps to 0 rather than allocating a huge size. */
 static rt_word monad_bytebuf_alloc_impl(int64_t n) {
@@ -1818,7 +1825,7 @@ static rt_word monad_bytebuf_of_list_impl(rt_word list) {
    nothing reads out of bounds (the interpreter clamps identically --
    core_native.rs). */
 static rt_word monad_bytebuf_to_list_impl(rt_word buf, int64_t len) {
-    if (!buf || len <= 0) return alloc_constructor_impl(5, 0);  /* List.empty */
+    if (!buf || len <= 0) return buf_pair_words(RT_FIELD(alloc_constructor_impl(5, 0)), RT_FIELD(buf));
     BufObj* obj = (BufObj*)RT_PTR(buf);
     if (len > obj->len) len = obj->len;
     unsigned char* bytes = obj->payload;
@@ -1830,7 +1837,7 @@ static rt_word monad_bytebuf_to_list_impl(rt_word buf, int64_t len) {
         cons->fields[1] = RT_FIELD((int64_t)(intptr_t)list);
         list = RT_WORD(cons);
     }
-    return list;
+    return buf_pair_words(RT_FIELD(list), RT_FIELD(buf));
 }
 
 /* `bytebuf_to_string : ByteBuf -> I64 -> RawIO String` -- the first
@@ -1840,15 +1847,15 @@ static rt_word monad_bytebuf_to_list_impl(rt_word buf, int64_t len) {
    byte. A NUL inside the buffer survives the copy but, as with
    `monad_read_stdin_exact`'s bodies, ends the string for every
    strlen-based consumer. Returned raw; `raw_io_passthrough` wraps it. */
-static void* monad_bytebuf_to_string_impl(rt_word buf, int64_t len) {
+static rt_word monad_bytebuf_to_string_impl(rt_word buf, int64_t len) {
     BufObj* obj = (BufObj*)RT_PTR(buf);
     if (!obj || len < 0) len = 0;
     if (obj && len > obj->len) len = obj->len;
     char* out = (char*)RT_PTR(monad_region_alloc_atomic((rt_size)((size_t)len + 1)));
-    if (!out) return NULL;
+    if (!out) return buf_pair_words(RT_FIELD(0), RT_FIELD(buf));
     if (len) memcpy(out, obj->payload, (size_t)len);
     out[len] = '\0';
-    return out;
+    return buf_pair_words(RT_FIELD(out), RT_FIELD(buf));
 }
 
 /* `bytebuf_of_string : String -> RawIO ByteBuf` -- a fresh buffer holding
@@ -1871,7 +1878,7 @@ static rt_word monad_bytebuf_truncate_impl(rt_word buf, int64_t n) {
         if (n < 0) n = 0;
         if (n < obj->len) obj->len = n;
     }
-    return alloc_constructor_impl(0, 0);
+    return buf;
 }
 
 /* `bytebuf_copy_into : ByteBuf -> I64 -> ByteBuf -> RawIO ByteBuf` -- copy
@@ -1886,7 +1893,7 @@ static rt_word monad_bytebuf_copy_into_impl(rt_word dstw, int64_t off, rt_word s
         int64_t n = src->len < dst->len - off ? src->len : dst->len - off;
         if (n > 0) memmove(dst->payload + off, src->payload, (size_t)n);
     }
-    return dstw;
+    return buf_pair_words(RT_FIELD(dstw), RT_FIELD(srcw));
 }
 
 /* `IO.ByteBuf.free (b : ByteBuf) : IO Unit` -- no-op (see the section
@@ -1903,9 +1910,11 @@ static int64_t monad_bytebuf_ptr_impl(int64_t b) {
     return b ? (int64_t)(intptr_t)((BufObj*)RT_PTR(b))->payload : 0;
 }
 
-/* `ByteBuf.length (b : ByteBuf) : I64` -- the recorded element count. */
-static int64_t monad_bytebuf_len_impl(int64_t b) {
-    return b ? ((BufObj*)RT_PTR(b))->len : 0;
+/* `ByteBuf.length (b : ByteBuf) : Pair U64 ByteBuf` -- the recorded count,
+   and the handle threaded back (a linear read). */
+static rt_word monad_bytebuf_len_impl(int64_t b) {
+    int64_t n = b ? ((BufObj*)RT_PTR(b))->len : 0;
+    return buf_pair_words(RT_FIELD(n), RT_FIELD(b));
 }
 
 /* Read a pointer-sized out-parameter value from the START of a ByteBuf.
@@ -2053,22 +2062,33 @@ rt_str monad_string_from_list(rt_word list) { return RT_STR_WORD(monad_string_fr
    out-of-range index agrees rather than diverging -- which is the whole
    value of having two backends. */
 
-/* `Buf.length (b : Buf E) : I64` -- the element count, not the byte
-   count. Wrong-kind or NULL gives 0. */
-static int64_t monad_buf_len_impl(int64_t b) {
-    BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!obj || obj->header.tag != MONAD_BUF_TAG) return 0;
-    return obj->len;
+/* Build the builtin `Pair` (tag 15) that every read/bulk accessor returns:
+   `Pair value handle` for a read, `Pair dst src` for a copy. Same shape
+   `slice_length_impl`/`monad_view_get` build, so a linear Monad wrapper can
+   thread the handle without naming it twice (the affine/linear rule would
+   reject `Pair.pair (get b) b`). */
+static rt_word buf_pair_words(rt_field a, rt_field b) {
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    if (!pair) return 0;
+    pair->fields[0] = a;
+    pair->fields[1] = b;
+    return RT_WORD(pair);
 }
 
-/* `Buf.elem_kind (b : Buf E) : I64` -- which of the MONAD_ELEM_* kinds
-   this buffer holds. Exposed because a kernel's derived `memref` element
-   type is a function of it, and because a test wants to assert that
-   `Buf.new_f32` really allocated an f32 buffer rather than a u8 one. */
-static int64_t monad_buf_elem_kind_impl(int64_t b) {
+/* `Buf.length (b : Buf E) : Pair U64 (Buf E)` -- the element count, not the
+   byte count. Wrong-kind or NULL gives 0. */
+static rt_word monad_buf_len_impl(int64_t b) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!obj || obj->header.tag != MONAD_BUF_TAG) return -1;
-    return obj->elem_kind;
+    int64_t n = (obj && obj->header.tag == MONAD_BUF_TAG) ? obj->len : 0;
+    return buf_pair_words(RT_FIELD(n), RT_FIELD(b));
+}
+
+/* `Buf.elem_kind (b : Buf E) : Pair I64 (Buf E)` -- which of the
+   MONAD_ELEM_* kinds this buffer holds (-1 for a non-buffer). */
+static rt_word monad_buf_elem_kind_impl(int64_t b) {
+    BufObj* obj = (BufObj*)RT_PTR(b);
+    int64_t kind = (obj && obj->header.tag == MONAD_BUF_TAG) ? obj->elem_kind : -1;
+    return buf_pair_words(RT_FIELD(kind), RT_FIELD(b));
 }
 
 /* Shape shared by every `Buf.new_*`: allocate `n` zeroed elements of
@@ -2104,33 +2124,31 @@ static int buf_elem_ok(BufObj* obj, int64_t idx, int64_t want_kind) {
         && idx >= 0 && idx < obj->len;
 }
 
-/* `Buf.get_i64` -- the I64 case, a straight word copy. */
-static int64_t monad_buf_get_i64_impl(int64_t b, int64_t idx) {
+/* `Buf.get_i64` -- the I64 case, a straight word copy; `Pair value handle`. */
+static rt_word monad_buf_get_i64_impl(int64_t b, int64_t idx) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!buf_elem_ok(obj, idx, MONAD_ELEM_I64)) return 0;
-    int64_t v;
-    memcpy(&v, obj->payload + (size_t)idx * 8, sizeof v);
-    return v;
+    int64_t v = 0;
+    if (buf_elem_ok(obj, idx, MONAD_ELEM_I64)) memcpy(&v, obj->payload + (size_t)idx * 8, sizeof v);
+    return buf_pair_words(RT_FIELD(v), RT_FIELD(b));
 }
 
-/* `Buf.set_i64` -- clamps like every accessor; returns Unit. */
+/* `Buf.set_i64` -- clamps like every accessor; consumes and returns the buffer. */
 static rt_word monad_buf_set_i64_impl(int64_t b, int64_t idx, int64_t v) {
     BufObj* obj = (BufObj*)RT_PTR(b);
     if (buf_elem_ok(obj, idx, MONAD_ELEM_I64)) {
         memcpy(obj->payload + (size_t)idx * 8, &v, sizeof v);
     }
-    return alloc_constructor_impl(0, 0);
+    return RT_WORD(b);
 }
 
 /* `Buf.get_f64` -- the payload word IS the double's bit pattern, which is
    both what `F64` means under this ABI and what a `memref<Nxf64>` kernel
    reads. No conversion, hence the straight memcpy. */
-static int64_t monad_buf_get_f64_impl(int64_t b, int64_t idx) {
+static rt_word monad_buf_get_f64_impl(int64_t b, int64_t idx) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!buf_elem_ok(obj, idx, MONAD_ELEM_F64)) return 0;
-    int64_t bits;
-    memcpy(&bits, obj->payload + (size_t)idx * 8, sizeof bits);
-    return bits;
+    int64_t bits = 0;
+    if (buf_elem_ok(obj, idx, MONAD_ELEM_F64)) memcpy(&bits, obj->payload + (size_t)idx * 8, sizeof bits);
+    return buf_pair_words(RT_FIELD(bits), RT_FIELD(b));
 }
 
 static rt_word monad_buf_set_f64_impl(int64_t b, int64_t idx, int64_t bits) {
@@ -2138,7 +2156,7 @@ static rt_word monad_buf_set_f64_impl(int64_t b, int64_t idx, int64_t bits) {
     if (buf_elem_ok(obj, idx, MONAD_ELEM_F64)) {
         memcpy(obj->payload + (size_t)idx * 8, &bits, sizeof bits);
     }
-    return alloc_constructor_impl(0, 0);
+    return RT_WORD(b);
 }
 
 /* `Buf.get_f32` / `Buf.set_f32`. The three representations must line up
@@ -2151,15 +2169,16 @@ static rt_word monad_buf_set_f64_impl(int64_t b, int64_t idx, int64_t bits) {
    `set` then `get` returns the same word for anything already f32-exact,
    and for a wider double returns the f32 rounding -- which is what `F32`
    means here and what the interpreter does too. */
-static int64_t monad_buf_get_f32_impl(int64_t b, int64_t idx) {
+static rt_word monad_buf_get_f32_impl(int64_t b, int64_t idx) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!buf_elem_ok(obj, idx, MONAD_ELEM_F32)) return 0;
-    float f;
-    memcpy(&f, obj->payload + (size_t)idx * 4, sizeof f);
-    double d = (double)f;
-    int64_t bits;
-    memcpy(&bits, &d, sizeof bits);
-    return bits;
+    int64_t bits = 0;
+    if (buf_elem_ok(obj, idx, MONAD_ELEM_F32)) {
+        float f;
+        memcpy(&f, obj->payload + (size_t)idx * 4, sizeof f);
+        double d = (double)f;
+        memcpy(&bits, &d, sizeof bits);
+    }
+    return buf_pair_words(RT_FIELD(bits), RT_FIELD(b));
 }
 
 static rt_word monad_buf_set_f32_impl(int64_t b, int64_t idx, int64_t bits) {
@@ -2170,17 +2189,20 @@ static rt_word monad_buf_set_f32_impl(int64_t b, int64_t idx, int64_t bits) {
         float f = (float)d;
         memcpy(obj->payload + (size_t)idx * 4, &f, sizeof f);
     }
-    return alloc_constructor_impl(0, 0);
+    return RT_WORD(b);
 }
 
 /* `Buf.get_i32` -- four bytes, SIGN-EXTENDED to the word, which is the
    same direction `emit_extern_param_cast` takes an `i32` return. */
-static int64_t monad_buf_get_i32_impl(int64_t b, int64_t idx) {
+static rt_word monad_buf_get_i32_impl(int64_t b, int64_t idx) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!buf_elem_ok(obj, idx, MONAD_ELEM_I32)) return 0;
-    int32_t v;
-    memcpy(&v, obj->payload + (size_t)idx * 4, sizeof v);
-    return (int64_t)v;
+    int64_t v = 0;
+    if (buf_elem_ok(obj, idx, MONAD_ELEM_I32)) {
+        int32_t n;
+        memcpy(&n, obj->payload + (size_t)idx * 4, sizeof n);
+        v = (int64_t)n;
+    }
+    return buf_pair_words(RT_FIELD(v), RT_FIELD(b));
 }
 
 static rt_word monad_buf_set_i32_impl(int64_t b, int64_t idx, int64_t v) {
@@ -2189,14 +2211,14 @@ static rt_word monad_buf_set_i32_impl(int64_t b, int64_t idx, int64_t v) {
         int32_t n = (int32_t)v;
         memcpy(obj->payload + (size_t)idx * 4, &n, sizeof n);
     }
-    return alloc_constructor_impl(0, 0);
+    return RT_WORD(b);
 }
 
 /* `Buf.get_u8` -- one byte, zero-extended. */
-static int64_t monad_buf_get_u8_impl(int64_t b, int64_t idx) {
+static rt_word monad_buf_get_u8_impl(int64_t b, int64_t idx) {
     BufObj* obj = (BufObj*)RT_PTR(b);
-    if (!buf_elem_ok(obj, idx, MONAD_ELEM_U8)) return 0;
-    return (int64_t)obj->payload[idx];
+    int64_t v = buf_elem_ok(obj, idx, MONAD_ELEM_U8) ? (int64_t)obj->payload[idx] : 0;
+    return buf_pair_words(RT_FIELD(v), RT_FIELD(b));
 }
 
 static rt_word monad_buf_set_u8_impl(int64_t b, int64_t idx, int64_t v) {
@@ -2204,7 +2226,7 @@ static rt_word monad_buf_set_u8_impl(int64_t b, int64_t idx, int64_t v) {
     if (buf_elem_ok(obj, idx, MONAD_ELEM_U8)) {
         obj->payload[idx] = (unsigned char)(v & 0xFF);
     }
-    return alloc_constructor_impl(0, 0);
+    return RT_WORD(b);
 }
 
 /* `Buf.data_ptr (b : Buf E) : Ptr` -- the payload address a kernel takes
@@ -2226,7 +2248,8 @@ static int64_t monad_buf_data_ptr_impl(int64_t b) {
    only; `memmove` because the two may be the same buffer.
 
    Byte counts come from `elem_kind`, so this cannot copy half an element,
-   and it returns `dst` so a linear caller can thread it. */
+   and it returns `Pair dst src` so a linear caller can thread BOTH handles
+   (the source is read-only but still owned). */
 static rt_word monad_buf_copy_into_impl(int64_t dstw, int64_t off, int64_t srcw) {
     BufObj* dst = (BufObj*)RT_PTR(dstw);
     BufObj* src = (BufObj*)RT_PTR(srcw);
@@ -2238,7 +2261,7 @@ static rt_word monad_buf_copy_into_impl(int64_t dstw, int64_t off, int64_t srcw)
             memmove(dst->payload + (size_t)off * stride, src->payload, (size_t)n * stride);
         }
     }
-    return RT_WORD(dstw);
+    return buf_pair_words(RT_FIELD(dstw), RT_FIELD(srcw));
 }
 
 rt_word monad_buf_new_i64(int64_t n) { return monad_buf_new_i64_impl(n); }
@@ -2248,17 +2271,17 @@ rt_word monad_buf_new_i32(int64_t n) { return monad_buf_new_i32_impl(n); }
 rt_word monad_buf_new_u8(int64_t n)  { return monad_buf_new_u8_impl(n); }
 rt_word monad_buf_of_list(rt_word list) { return monad_buf_of_list_impl(list); }
 rt_word monad_buf_of_bytebuf(rt_word b) { return monad_buf_of_bytebuf_impl(b); }
-int64_t monad_buf_len(int64_t b) { return monad_buf_len_impl(b); }
-int64_t monad_buf_elem_kind(int64_t b) { return monad_buf_elem_kind_impl(b); }
-int64_t monad_buf_get_i64(int64_t b, int64_t i) { return monad_buf_get_i64_impl(b, i); }
+rt_word monad_buf_len(int64_t b) { return monad_buf_len_impl(b); }
+rt_word monad_buf_elem_kind(int64_t b) { return monad_buf_elem_kind_impl(b); }
+rt_word monad_buf_get_i64(int64_t b, int64_t i) { return monad_buf_get_i64_impl(b, i); }
 rt_word monad_buf_set_i64(int64_t b, int64_t i, int64_t v) { return monad_buf_set_i64_impl(b, i, v); }
-int64_t monad_buf_get_f64(int64_t b, int64_t i) { return monad_buf_get_f64_impl(b, i); }
+rt_word monad_buf_get_f64(int64_t b, int64_t i) { return monad_buf_get_f64_impl(b, i); }
 rt_word monad_buf_set_f64(int64_t b, int64_t i, int64_t v) { return monad_buf_set_f64_impl(b, i, v); }
-int64_t monad_buf_get_f32(int64_t b, int64_t i) { return monad_buf_get_f32_impl(b, i); }
+rt_word monad_buf_get_f32(int64_t b, int64_t i) { return monad_buf_get_f32_impl(b, i); }
 rt_word monad_buf_set_f32(int64_t b, int64_t i, int64_t v) { return monad_buf_set_f32_impl(b, i, v); }
-int64_t monad_buf_get_i32(int64_t b, int64_t i) { return monad_buf_get_i32_impl(b, i); }
+rt_word monad_buf_get_i32(int64_t b, int64_t i) { return monad_buf_get_i32_impl(b, i); }
 rt_word monad_buf_set_i32(int64_t b, int64_t i, int64_t v) { return monad_buf_set_i32_impl(b, i, v); }
-int64_t monad_buf_get_u8(int64_t b, int64_t i) { return monad_buf_get_u8_impl(b, i); }
+rt_word monad_buf_get_u8(int64_t b, int64_t i) { return monad_buf_get_u8_impl(b, i); }
 rt_word monad_buf_set_u8(int64_t b, int64_t i, int64_t v) { return monad_buf_set_u8_impl(b, i, v); }
 int64_t monad_buf_data_ptr(int64_t b) { return monad_buf_data_ptr_impl(b); }
 rt_word monad_buf_copy_into(int64_t dst, int64_t off, int64_t src) { return monad_buf_copy_into_impl(dst, off, src); }
@@ -2266,10 +2289,10 @@ rt_word monad_buf_copy_into(int64_t dst, int64_t off, int64_t src) { return mona
 rt_word monad_bytebuf_alloc(int64_t n) { return monad_bytebuf_alloc_impl(n); }
 rt_word monad_bytebuf_of_list(rt_word list) { return monad_bytebuf_of_list_impl(list); }
 rt_word monad_bytebuf_to_list(rt_word buf, int64_t len) { return monad_bytebuf_to_list_impl(buf, len); }
-rt_str monad_bytebuf_to_string(rt_word buf, int64_t len) { return RT_STR_WORD(monad_bytebuf_to_string_impl(buf, len)); }
+rt_word monad_bytebuf_to_string(rt_word buf, int64_t len) { return monad_bytebuf_to_string_impl(buf, len); }
 rt_word monad_bytebuf_of_string(rt_str s) { return monad_bytebuf_of_string_impl(s); }
 rt_word monad_bytebuf_truncate(rt_word buf, int64_t n) { return monad_bytebuf_truncate_impl(buf, n); }
 rt_word monad_bytebuf_copy_into(rt_word dst, int64_t off, rt_word src) { return monad_bytebuf_copy_into_impl(dst, off, src); }
 rt_word monad_bytebuf_free(rt_word buf) { return monad_bytebuf_free_impl(buf); }
 int64_t monad_bytebuf_ptr(int64_t b) { return monad_bytebuf_ptr_impl(b); }
-int64_t monad_bytebuf_len(int64_t b) { return monad_bytebuf_len_impl(b); }
+rt_word monad_bytebuf_len(int64_t b) { return monad_bytebuf_len_impl(b); }

@@ -568,7 +568,7 @@ pub fn exec_native(
     "inotify_add_watch" => inotify_add_watch(args, natives),
     "inotify_rm_watch" => inotify_rm_watch(args, natives),
     "inotify_read" => inotify_read(args, natives),
-    "bytebuf_len" => bytebuf_len(args),
+    "bytebuf_len" => bytebuf_len(args, natives),
     // `std/buf.mo`'s `Buf E`. Same registry convention as bytebuf above,
     // but the entry carries the element kind as well as the bytes: a
     // `Buf F32` needs to know how to reinterpret its payload, and the
@@ -581,17 +581,17 @@ pub fn exec_native(
     "buf_new_u8" => buf_new(args, natives, BufElem::U8),
     "buf_of_list" => buf_of_list(args, natives),
     "buf_of_bytebuf" => buf_of_bytebuf(args, natives),
-    "buf_len" => buf_len(args),
-    "buf_elem_kind" => buf_elem_kind(args),
-    "buf_get_i64" => buf_get(args, BufElem::I64),
+    "buf_len" => buf_len(args, natives),
+    "buf_elem_kind" => buf_elem_kind(args, natives),
+    "buf_get_i64" => buf_get(args, natives, BufElem::I64),
     "buf_set_i64" => buf_set(args, natives, BufElem::I64),
-    "buf_get_f64" => buf_get(args, BufElem::F64),
+    "buf_get_f64" => buf_get(args, natives, BufElem::F64),
     "buf_set_f64" => buf_set(args, natives, BufElem::F64),
-    "buf_get_f32" => buf_get(args, BufElem::F32),
+    "buf_get_f32" => buf_get(args, natives, BufElem::F32),
     "buf_set_f32" => buf_set(args, natives, BufElem::F32),
-    "buf_get_i32" => buf_get(args, BufElem::I32),
+    "buf_get_i32" => buf_get(args, natives, BufElem::I32),
     "buf_set_i32" => buf_set(args, natives, BufElem::I32),
-    "buf_get_u8" => buf_get(args, BufElem::U8),
+    "buf_get_u8" => buf_get(args, natives, BufElem::U8),
     "buf_set_u8" => buf_set(args, natives, BufElem::U8),
     "buf_copy_into" => buf_copy_into(args, natives),
     // `CoreEvalError::UnknownNative` is keyed by id everywhere else (the
@@ -1929,14 +1929,26 @@ fn bytebuf_to_list(args: &[Value], natives: &NativeTable) -> Result<Value, CoreE
       ),
     };
   }
-  raw_io_wrap(natives, result)
+  raw_io_wrap(natives, buf_pair(natives, result, id)?)
 }
 
-/// `ByteBuf.length (b : ByteBuf) : I64` — the recorded element count.
+/// Wrap a buffer accessor's result as the builtin `Pair` (`value`, handle)
+/// the threaded surface returns — the same shape `monad_view_get` builds in
+/// C and `view_get` builds here. The handle is the SAME registry id, so the
+/// caller threads it on instead of naming the buffer twice (the affine /
+/// linear rule would reject `Pair.pair (get b) b`).
+fn buf_pair(natives: &NativeTable, value: Value, handle: u64) -> Result<Value, CoreEvalError> {
+  let pair = require_ctor(natives.well_known.pair_pair, "Pair.pair")?;
+  Ok(Value::Con {
+    tag: pair.tag,
+    args: std::sync::Arc::new(vec![value, handle_value(handle)].into()),
+  })
+}
+
 /// Pure (no `IO`) and so in `PURE_NATIVES`; the registry entry holds the
 /// bytes, so their count IS the recorded length, exactly as the compiled
-/// `BufObj`'s `len` field is.
-fn bytebuf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
+/// `BufObj`'s `len` field is. Returns `Pair U64 ByteBuf`.
+fn bytebuf_len(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   let id = match args.first() {
     Some(v) => extract_handle_id(v)?,
     None => {
@@ -1946,7 +1958,11 @@ fn bytebuf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
     }
   };
   let len = buf_measure(id, "bytebuf_len")?;
-  Ok(Value::Lit(IrLit::Num(len as i64, NumSuffix::I64)))
+  buf_pair(
+    natives,
+    Value::Lit(IrLit::Num(len as i64, NumSuffix::U64)),
+    id,
+  )
 }
 
 /// `std/buf.mo`'s element kinds, matching `runtime/src/runtime_core.c`'s
@@ -2112,8 +2128,8 @@ fn buf_of_bytebuf(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEv
   raw_io_wrap(natives, args[0].clone())
 }
 
-/// `buf_len : Buf E -> I64` -- the ELEMENT count (not bytes).
-fn buf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
+/// `buf_len : Buf E -> Pair U64 (Buf E)` -- the ELEMENT count (not bytes).
+fn buf_len(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   let id = match args.first() {
     Some(v) => extract_handle_id(v)?,
     None => {
@@ -2121,11 +2137,15 @@ fn buf_len(args: &[Value]) -> Result<Value, CoreEvalError> {
     }
   };
   let b = buf_lookup(id)?;
-  Ok(Value::Lit(IrLit::Num(b.element_count(), NumSuffix::I64)))
+  buf_pair(
+    natives,
+    Value::Lit(IrLit::Num(b.element_count() as i64, NumSuffix::U64)),
+    id,
+  )
 }
 
-/// `buf_elem_kind : Buf E -> I64` -- the `MONAD_ELEM_*` code.
-fn buf_elem_kind(args: &[Value]) -> Result<Value, CoreEvalError> {
+/// `buf_elem_kind : Buf E -> Pair I64 (Buf E)` -- the `MONAD_ELEM_*` code.
+fn buf_elem_kind(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   let id = match args.first() {
     Some(v) => extract_handle_id(v)?,
     None => {
@@ -2135,14 +2155,18 @@ fn buf_elem_kind(args: &[Value]) -> Result<Value, CoreEvalError> {
     }
   };
   let b = buf_lookup(id)?;
-  Ok(Value::Lit(IrLit::Num(b.kind.code(), NumSuffix::I64)))
+  buf_pair(
+    natives,
+    Value::Lit(IrLit::Num(b.kind.code(), NumSuffix::I64)),
+    id,
+  )
 }
 
 /// Read element `idx` as the integer / bit-pattern word the native ABI
 /// uses. Out of range or wrong kind reads zero, matching
 /// `monad_buf_get_*`'s total behaviour so the two backends agree even on
 /// an index the caller should not have passed.
-fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
+fn buf_get(args: &[Value], natives: &NativeTable, want: BufElem) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
     return Err(CoreEvalError::NativeArgError("buf_get needs 2 args".into()));
   }
@@ -2176,7 +2200,11 @@ fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
         f64::from_le_bytes(a)
       }
     };
-    return Ok(Value::Lit(IrLit::Float(crate::term::F64Wrap(v), suffix)));
+    return buf_pair(
+      natives,
+      Value::Lit(IrLit::Float(crate::term::F64Wrap(v), suffix)),
+      id,
+    );
   }
   let word = if !b.ok(idx, want) {
     0
@@ -2198,11 +2226,11 @@ fn buf_get(args: &[Value], want: BufElem) -> Result<Value, CoreEvalError> {
       BufElem::U8 => b.bytes[off] as i64,
     }
   };
-  Ok(Value::Lit(IrLit::Num(word, suffix)))
+  buf_pair(natives, Value::Lit(IrLit::Num(word, suffix)), id)
 }
 
-/// `buf_set_* : Buf E -> I64 -> word -> RawIO Unit`. Out of range or
-/// wrong kind writes nothing.
+/// `buf_set_* : Buf E -> I64 -> word -> RawIO (Buf E)`. Out of range or
+/// wrong kind writes nothing; the buffer handle is consumed and returned.
 fn buf_set(args: &[Value], natives: &NativeTable, want: BufElem) -> Result<Value, CoreEvalError> {
   if args.len() < 3 {
     return Err(CoreEvalError::NativeArgError("buf_set needs 3 args".into()));
@@ -2237,7 +2265,7 @@ fn buf_set(args: &[Value], natives: &NativeTable, want: BufElem) -> Result<Value
     }
   })
   .ok_or_else(|| CoreEvalError::NativeArgError(format!("buf_set: no buffer for handle {id}")))?;
-  raw_io_wrap(natives, unit_value())
+  raw_io_wrap(natives, handle_value(id))
 }
 
 /// `buf_copy_into : Buf E -> I64 -> Buf E -> RawIO (Buf E)` -- copy
@@ -2273,7 +2301,7 @@ fn buf_copy_into(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEva
   .ok_or_else(|| {
     CoreEvalError::NativeArgError(format!("buf_copy_into: no buffer for handle {dst_id}"))
   })?;
-  raw_io_wrap(natives, handle_value(dst_id))
+  raw_io_wrap(natives, buf_pair(natives, handle_value(dst_id), src_id)?)
 }
 
 /// `bytebuf_to_string : ByteBuf -> I64 -> RawIO String` -- the first
@@ -2296,7 +2324,10 @@ fn bytebuf_to_string(args: &[Value], natives: &NativeTable) -> Result<Value, Cor
     (len as usize).min(bytes.len())
   };
   let text = String::from_utf8_lossy(&bytes[..take]).into_owned();
-  raw_io_wrap(natives, Value::Lit(IrLit::Str(text.into())))
+  raw_io_wrap(
+    natives,
+    buf_pair(natives, Value::Lit(IrLit::Str(text.into())), id)?,
+  )
 }
 
 /// `bytebuf_of_string : String -> RawIO ByteBuf` -- a fresh registry
@@ -2328,7 +2359,7 @@ fn bytebuf_truncate(args: &[Value], natives: &NativeTable) -> Result<Value, Core
   crate::runtime::global::with_mut::<InterpretedBuf, _>(id, |v| v.bytes.truncate(n)).ok_or_else(
     || CoreEvalError::NativeArgError(format!("bytebuf_truncate: no buffer for handle {id}")),
   )?;
-  raw_io_wrap(natives, unit_value())
+  raw_io_wrap(natives, handle_value(id))
 }
 
 /// `bytebuf_copy_into : ByteBuf -> I64 -> ByteBuf -> RawIO ByteBuf` --
@@ -2356,7 +2387,7 @@ fn bytebuf_copy_into(args: &[Value], natives: &NativeTable) -> Result<Value, Cor
   .ok_or_else(|| {
     CoreEvalError::NativeArgError(format!("bytebuf_copy_into: no buffer for handle {dst}"))
   })?;
-  raw_io_wrap(natives, args[0].clone())
+  raw_io_wrap(natives, buf_pair(natives, handle_value(dst), src_id)?)
 }
 
 // --- `std/stream.mo`'s byte streams --------------------------------

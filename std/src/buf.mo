@@ -139,11 +139,12 @@ pub def Buf.new_u8 (n : I64) : IO (Buf U8) := IO.mk (buf_new_u8_raw n)
 // nothing, and it keeps the affine story intact -- a `Buf E` parameter
 // could be read once, a `Shared (Buf E)` parameter any number of times.
 #[native "buf_len"]
-priv def buf_len_raw (b : Buf E) : I64
+priv def buf_len_raw (b : Buf E) : Pair U64 (Buf E)
 
 /// How many elements the buffer holds (its element count, not its byte
 /// size -- `test_u8_length_is_element_count_not_bytes` pins that).
-pub def Buf.length (b : Shared (Buf E)) : I64 := buf_len_raw (Shared.get b)
+pub def Buf.length (b : Shared (Buf E)) : I64 :=
+    match buf_len_raw (Shared.get b) { Pair.pair n _ => U64.to_i64 n }
 
 /// Which element kind this buffer holds, as the runtime's
 /// `MONAD_ELEM_*` code (0=I64 1=F64 2=F32 3=I32 4=U8; -1 for something
@@ -151,9 +152,10 @@ pub def Buf.length (b : Shared (Buf E)) : I64 := buf_len_raw (Shared.get b)
 /// will derive a kernel's `memref` element type -- not for dispatch in
 /// ordinary code, where the type parameter already says it.
 #[native "buf_elem_kind"]
-priv def buf_elem_kind_raw (b : Buf E) : I64
+priv def buf_elem_kind_raw (b : Buf E) : Pair I64 (Buf E)
 
-pub def Buf.elem_kind (b : Shared (Buf E)) : I64 := buf_elem_kind_raw (Shared.get b)
+pub def Buf.elem_kind (b : Shared (Buf E)) : I64 :=
+    match buf_elem_kind_raw (Shared.get b) { Pair.pair k _ => k }
 
 // ─── element access ──────────────────────────────────────────────────
 //
@@ -177,69 +179,79 @@ pub def Buf.elem_kind (b : Shared (Buf E)) : I64 := buf_elem_kind_raw (Shared.ge
 // because a write is the mutation the affine rule is protecting.
 
 #[native "buf_get_i64"]
-priv def buf_get_i64_raw (b : Buf I64) (i : I64) : I64
+priv def buf_get_i64_raw (b : Buf I64) (i : I64) : Pair I64 (Buf I64)
 
 pub def Buf.get_i64 (b : Shared (Buf I64)) (i : I64) : I64 :=
-    buf_get_i64_raw (Shared.get b) i
+    match buf_get_i64_raw (Shared.get b) i { Pair.pair v _ => v }
 
 #[native "buf_set_i64"]
-priv def buf_set_i64_raw (b : Buf I64) (i : I64) (v : I64) : RawIO Unit
+priv def buf_set_i64_raw (b : Buf I64) (i : I64) (v : I64) : RawIO (Buf I64)
 
 #[native "buf_get_f64"]
-priv def buf_get_f64_raw (b : Buf F64) (i : I64) : F64
+priv def buf_get_f64_raw (b : Buf F64) (i : I64) : Pair F64 (Buf F64)
 
 pub def Buf.get_f64 (b : Shared (Buf F64)) (i : I64) : F64 :=
-    buf_get_f64_raw (Shared.get b) i
+    match buf_get_f64_raw (Shared.get b) i { Pair.pair v _ => v }
 
 #[native "buf_set_f64"]
-priv def buf_set_f64_raw (b : Buf F64) (i : I64) (v : F64) : RawIO Unit
+priv def buf_set_f64_raw (b : Buf F64) (i : I64) (v : F64) : RawIO (Buf F64)
 
 #[native "buf_get_f32"]
-priv def buf_get_f32_raw (b : Buf F32) (i : I64) : F32
+priv def buf_get_f32_raw (b : Buf F32) (i : I64) : Pair F32 (Buf F32)
 
 pub def Buf.get_f32 (b : Shared (Buf F32)) (i : I64) : F32 :=
-    buf_get_f32_raw (Shared.get b) i
+    match buf_get_f32_raw (Shared.get b) i { Pair.pair v _ => v }
 
 #[native "buf_set_f32"]
-priv def buf_set_f32_raw (b : Buf F32) (i : I64) (v : F32) : RawIO Unit
+priv def buf_set_f32_raw (b : Buf F32) (i : I64) (v : F32) : RawIO (Buf F32)
 
 #[native "buf_get_i32"]
-priv def buf_get_i32_raw (b : Buf I32) (i : I64) : I32
+priv def buf_get_i32_raw (b : Buf I32) (i : I64) : Pair I32 (Buf I32)
 
 pub def Buf.get_i32 (b : Shared (Buf I32)) (i : I64) : I32 :=
-    buf_get_i32_raw (Shared.get b) i
+    match buf_get_i32_raw (Shared.get b) i { Pair.pair v _ => v }
 
 #[native "buf_set_i32"]
-priv def buf_set_i32_raw (b : Buf I32) (i : I64) (v : I32) : RawIO Unit
+priv def buf_set_i32_raw (b : Buf I32) (i : I64) (v : I32) : RawIO (Buf I32)
 
 #[native "buf_get_u8"]
-priv def buf_get_u8_raw (b : Buf U8) (i : I64) : U8
+priv def buf_get_u8_raw (b : Buf U8) (i : I64) : Pair U8 (Buf U8)
 
 pub def Buf.get_u8 (b : Shared (Buf U8)) (i : I64) : U8 :=
-    buf_get_u8_raw (Shared.get b) i
+    match buf_get_u8_raw (Shared.get b) i { Pair.pair v _ => v }
 
 #[native "buf_set_u8"]
-priv def buf_set_u8_raw (b : Buf U8) (i : I64) (v : U8) : RawIO Unit
+priv def buf_set_u8_raw (b : Buf U8) (i : I64) (v : U8) : RawIO (Buf U8)
 
-pub def Buf.set_i64 (b : Buf I64) (i : I64) (v : I64) : IO Unit :=
-    IO.mk (buf_set_i64_raw b i v)
+pub def Buf.set_i64 (b : Buf I64) (i : I64) (v : I64) : IO Unit := do {
+    let _w <- IO.mk (buf_set_i64_raw b i v);
+    IO.pure Unit.unit
+}
 
-pub def Buf.set_f64 (b : Buf F64) (i : I64) (v : F64) : IO Unit :=
-    IO.mk (buf_set_f64_raw b i v)
+pub def Buf.set_f64 (b : Buf F64) (i : I64) (v : F64) : IO Unit := do {
+    let _w <- IO.mk (buf_set_f64_raw b i v);
+    IO.pure Unit.unit
+}
 
-pub def Buf.set_f32 (b : Buf F32) (i : I64) (v : F32) : IO Unit :=
-    IO.mk (buf_set_f32_raw b i v)
+pub def Buf.set_f32 (b : Buf F32) (i : I64) (v : F32) : IO Unit := do {
+    let _w <- IO.mk (buf_set_f32_raw b i v);
+    IO.pure Unit.unit
+}
 
-pub def Buf.set_i32 (b : Buf I32) (i : I64) (v : I32) : IO Unit :=
-    IO.mk (buf_set_i32_raw b i v)
+pub def Buf.set_i32 (b : Buf I32) (i : I64) (v : I32) : IO Unit := do {
+    let _w <- IO.mk (buf_set_i32_raw b i v);
+    IO.pure Unit.unit
+}
 
-pub def Buf.set_u8 (b : Buf U8) (i : I64) (v : U8) : IO Unit :=
-    IO.mk (buf_set_u8_raw b i v)
+pub def Buf.set_u8 (b : Buf U8) (i : I64) (v : U8) : IO Unit := do {
+    let _w <- IO.mk (buf_set_u8_raw b i v);
+    IO.pure Unit.unit
+}
 
 // ─── bulk ────────────────────────────────────────────────────────────
 
 #[native "buf_copy_into"]
-priv def buf_copy_into_raw (dst : Buf E) (offset : I64) (src : Buf E) : RawIO (Buf E)
+priv def buf_copy_into_raw (dst : Buf E) (offset : I64) (src : Buf E) : RawIO (Pair (Buf E) (Buf E))
 
 /// Copy every element of `src` into `dst` starting at element `offset`.
 /// One `memmove`, CLAMPED to `dst`'s remaining length -- this never grows
@@ -250,8 +262,10 @@ priv def buf_copy_into_raw (dst : Buf E) (offset : I64) (src : Buf E) : RawIO (B
 /// Consumes and returns `dst` (view-types P2's shape, as
 /// `ByteBuf.copy_into`): the caller threads the returned handle on rather
 /// than mentioning the input twice, which is what the affine rule wants.
-pub def Buf.copy_into (dst : Buf E) (offset : I64) (src : Buf E) : IO (Buf E) :=
-    IO.mk (buf_copy_into_raw dst offset src)
+pub def Buf.copy_into (dst : Buf E) (offset : I64) (src : Buf E) : IO (Buf E) := do {
+    let p <- IO.mk (buf_copy_into_raw dst offset src);
+    match p { Pair.pair d _ => IO.pure d }
+}
 
 /// `List F32` -> `Buf F32`: an O(n) unbox-and-pack, once, explicitly, and
 /// visible in the source rather than hidden in an ABI. `Array` goes
