@@ -83,8 +83,9 @@ pub struct KernelDiagnostic {
     /// The kernel's own name, as written.
     kernel : String,
     /// A stable rule tag: `io` | `closure` | `polymorphic` | `recursive` |
-    /// `alloc` | `dim` (the last is reported by `mono.mo`, a CALL-SITE
-    /// property -- see the module header's rule table).
+    /// `alloc` | `dim` | `gpu` (the last two are CALL-SITE/TARGET properties
+    /// -- `dim` is reported by `mono.mo` and `gpu` by `scalar.mo`'s grid
+    /// mapping; see the module header's rule table).
     rule : String,
     /// The offending construct, or `""` when the rule is about the def as a
     /// whole (polymorphism, recursion).
@@ -105,7 +106,7 @@ pub def KernelDiagnostic.render (d : KernelDiagnostic) : String :=
 /// `... write a counted index walk: <reason>`; every other rule's detail names
 /// a place or a construct, which reads as `at <detail>`.
 def detail_separator (rule : String) : String :=
-    if String.beq rule "recursive" then ": " else " at "
+    if String.beq rule "recursive" || String.beq rule "gpu" then ": " else " at "
 
 /// The half of the message after `kernel 'foo' `. Split out because a test
 /// pins the prose, and the rule tag is not the prose.
@@ -116,6 +117,7 @@ def rule_message (rule : String) : String :=
     else if String.beq rule "recursive" then "is recursive; recursion is not a trip count -- write a counted index walk"
     else if String.beq rule "alloc" then "allocates; kernels must be allocation-free"
     else if String.beq rule "dim" then "is called with a non-literal dimension; kernels need static shapes"
+    else if String.beq rule "gpu" then "cannot be mapped to a GPU grid"
     else String.concat rule " is not allowed in a kernel"
 
 /// Is this def marked `#[kernel]`?

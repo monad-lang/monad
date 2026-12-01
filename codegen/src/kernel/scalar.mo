@@ -74,7 +74,7 @@ use lib::kernel::detect {KernelDiagnostic}
 use lib::kernel::loop {
     CountedWalk, bool_if_parts, find_walk, head_name, is_bind_name, is_erased_ctor,
     is_erasure_head, is_load_native, is_pure_name, is_shared_view_name, is_store_native, last_two,
-    operands_of, spine_head,
+    operands_of, spine_head, walk_bound_literal, walk_start_literal,
 }
 use lib::kernel::mono {KernelExtract, binder_text, id_text}
 use lib::kernel::shape {KernelShape, ParamShape}
@@ -84,19 +84,41 @@ use mlir::dialect::arith {
     index_cast, index_cast_from, mulf, muli, remsi, subf, subi,
 }
 use mlir::dialect::func {return_, return_void}
+use mlir::dialect::gpu {block_id, gpu_return, thread_id}
 use mlir::dialect::memref {load_op, store_op}
-use mlir::dialect::scf {for_, if_result, yield, yield_void}
+use mlir::dialect::scf {for_, if_no_else, if_result, yield, yield_void}
 
 // ─── the result ──────────────────────────────────────────────────────
 
-/// A kernel's emitted body: the ops of one `func.func` region, plus
-/// everything that stopped a full emission.
+/// How a kernel's counted walks become iteration.
+///
+/// `serial` is the CPU path: every walk is an `scf.for`. `gpu` maps the
+/// OUTERMOST walk to the launch grid (one thread per iteration, guarded) and
+/// leaves inner walks as loops. Block size is a parameter rather than a
+/// constant here because the PTX golden is the thing that pins the chosen
+/// value; `gpu.mo` owns the default.
+pub type LoopMapping {
+    serial,
+    gpu (block_size : I64),
+}
+
+/// The grid a GPU body launches: `blocks` blocks of `block_size` threads,
+/// x-dimension only.
+pub struct GpuLaunch {
+    block_size : I64,
+    blocks : I64,
+}
+
+/// A kernel's emitted body: the ops of one function region, plus everything
+/// that stopped a full emission.
 pub struct KernelBody {
     /// The kernel's symbol, carried through so a caller need not thread the
     /// `KernelShape` alongside.
     name : String,
-    /// The `func.func` body: one entry block, terminator already appended.
+    /// The function body: one entry block, terminator already appended.
     block : MlirBlock,
+    /// The launch grid, set only by a GPU emission that mapped a walk.
+    launch : Option GpuLaunch,
     /// Everything that stopped a full emission. Empty means the body is
     /// emittable.
     diagnostics : List KernelDiagnostic,
@@ -173,12 +195,24 @@ pub struct EmitState {
     /// The walk whose body is being emitted: its self-call is the loop's own
     /// back edge and emits nothing. `Option.none` outside every loop.
     active : Option String,
+    /// The folded dimensions by name, so the GPU mapping can turn a walk's
+    /// bound PARAMETER into the literal trip count the grid needs.
+    dims : List (Pair String I64),
+    /// How walks become iteration (see `LoopMapping`).
+    mapping : LoopMapping,
+    /// Has the outermost walk already been mapped? Only the first one is; a
+    /// sibling walk at the top level is a diagnostic rather than a second
+    /// grid.
+    mapped : Bool,
+    /// The grid, once a walk has been mapped.
+    launch : Option GpuLaunch,
 }
 
 #[partial]
-def state_of (kernel : String) (bindings : List Binding) (loops : List CountedWalk) : EmitState :=
+def state_of (mapping : LoopMapping) (dims : List (Pair String I64)) (kernel : String)
+    (bindings : List Binding) (loops : List CountedWalk) : EmitState :=
     EmitState.mk List.empty (NameSupply.of "t") bindings List.empty kernel Option.none
-        MlirType.i64 loops Option.none
+        MlirType.i64 loops Option.none dims mapping false Option.none
 
 /// The state with one op appended.
 #[partial]
@@ -233,11 +267,29 @@ def clear_result (st : EmitState) : EmitState := { st with result := Option.none
 /// gate `host.mo` checks before printing.
 #[partial]
 pub def emit_kernel_body (shape : KernelShape) (extract : KernelExtract) : KernelBody :=
-    let pre : List KernelDiagnostic := List.append shape.diagnostics extract.diagnostics in
+    emit_kernel_body_in LoopMapping.serial shape extract
+
+/// Emit with an explicit loop mapping -- `serial` for the CPU build, `gpu`
+/// for `monad kernels --gpu-dir`.
+///
+/// GPU emission refuses a kernel with MLIR results before it emits anything:
+/// a PTX entry point is void (a preserved buffer is the host stub's
+/// `returned_buffer`, not an MLIR result), so a diagnostic is the honest
+/// answer rather than a launch the caller cannot read back.
+#[partial]
+pub def emit_kernel_body_in (mapping : LoopMapping) (shape : KernelShape) (extract : KernelExtract) : KernelBody :=
+    let base : List KernelDiagnostic := List.append shape.diagnostics extract.diagnostics in
+    let pre : List KernelDiagnostic :=
+        if is_gpu_mapping mapping && Bool.not (List.is_empty shape.results)
+        then List.append base (List.cons (KernelDiagnostic.of shape.name "gpu"
+            "a GPU kernel must be void; this one returns a value") List.empty)
+        else base
+    in
     if Bool.not (List.is_empty pre)
-    then KernelBody.mk shape.name (MlirBlock.entry "" List.empty) pre
+    then KernelBody.mk shape.name (MlirBlock.entry "" List.empty) Option.none pre
     else
-        let st0 : EmitState := state_of shape.name (mlir_param_bindings shape.params) extract.loops in
+        let st0 : EmitState :=
+            state_of mapping shape.dim_values shape.name (mlir_param_bindings shape.params) extract.loops in
         let st1 : EmitState := emit_dim_constants st0 shape.dim_values in
         let st2 : EmitState := emit_term st1 extract.body in
         let st3 : EmitState := finish_body st2 shape.results in
@@ -251,7 +303,7 @@ pub def emit_kernel_body (shape : KernelShape) (extract : KernelExtract) : Kerne
         // and a reverse would emit the terminator FIRST. Measured, not
         // theorised: the first version reversed and rendered
         // `return %t3 : i64` above the `scf.if` that defines `%t3`.
-        KernelBody.mk shape.name (MlirBlock.entry "" st3.ops) st3.diagnostics
+        KernelBody.mk shape.name (MlirBlock.entry "" st3.ops) st3.launch st3.diagnostics
 
 /// One binding per MLIR parameter the shape declares, in order -- the `dim_`
 /// entries are dropped because they were folded into memref types and are
@@ -301,11 +353,20 @@ def emit_dim_constants (st : EmitState) (dims : List (Pair String I64)) : EmitSt
 #[partial]
 def finish_body (st : EmitState) (results : List MlirType) : EmitState :=
     if List.is_empty results
-    then emit st (return_void "")
+    then
+        // A `gpu.func` is terminated by `gpu.return`; `return` is the
+        // `func.func` spelling and `mlir-opt` rejects it inside a gpu module.
+        if is_gpu_mapping st.mapping then emit st (gpu_return "") else emit st (return_void "")
     else match st.result {
         Option.none => emit st (return_void ""),
         Option.some v => emit st (return_ v st.result_ty ""),
     }
+
+/// Does this mapping launch a grid?
+pub def is_gpu_mapping (mapping : LoopMapping) : Bool := match mapping {
+    LoopMapping.serial => false,
+    LoopMapping.gpu _ => true,
+}
 
 // ─── the term walk ───────────────────────────────────────────────────
 
@@ -806,7 +867,12 @@ def emit_loop (st : EmitState) (w : CountedWalk) (args : List Term) : EmitState 
     else match collect_walk_args st w.helper w.params w.index_pos args 0 List.empty Option.none {
         Pair.pair st2 maybe => match maybe {
             Option.none => st2,
-            Option.some wc => emit_loop_with w wc,
+            Option.some wc =>
+                if gpu_outer_loop st2 then emit_gpu_loop st2 w wc args
+                else if gpu_stray_top_level_loop st2
+                then report st2 "gpu" (String.concat w.helper
+                    " is a second top-level walk; one grid per kernel is the Phase 4 mapping")
+                else emit_loop_with w wc,
         },
     }
 
@@ -842,19 +908,155 @@ def emit_loop_step (st : EmitState) (w : CountedWalk) (lb : MlirValue) (ub : Mli
 def emit_loop_body (st : EmitState) (w : CountedWalk) (iv : String) (lb : MlirValue)
     (ub : MlirValue) (step : MlirValue) (outer_bindings : List Binding)
     (outer_active : Option String) : EmitState :=
+    match walk_body_ops st w (val_of iv) {
+        Pair.pair body_ops st_body =>
+            let ops : List MlirOp := List.append body_ops [yield_void ""] in
+            let loop_op : MlirOp := for_ iv lb ub step [MlirBlock.entry "" ops] "" in
+            let st_outer : EmitState := { st_body with ops := st.ops } in
+            let st_after : EmitState := emit st_outer loop_op in
+            let merged : EmitState := { st_after with names := st_body.names, diagnostics := st_body.diagnostics } in
+            clear_result { merged with bindings := outer_bindings, active := outer_active },
+    }
+
+/// The walk body shared by the serial loop and the GPU guard: cast the
+/// induction value to `i64`, bind the source index name, emit the walk's
+/// then-arm. Returns the body's OPS and the state that carries the advanced
+/// name supply; the caller owns the surrounding `scf.for`/`scf.if`, attaches
+/// it to its own op list, and restores the outer bindings.
+#[partial]
+def walk_body_ops (st : EmitState) (w : CountedWalk) (iv : MlirValue) : Pair (List MlirOp) EmitState :=
     match fresh st {
         Pair.pair iv64 st2 =>
-            let cast : MlirOp := index_cast iv64 (val_of iv) MlirType.i64 "" in
+            let cast : MlirOp := index_cast iv64 iv MlirType.i64 "" in
             let st_body0 : EmitState :=
                 { st2 with ops := List.empty, result := Option.none, active := Option.some w.helper } in
             let idx_binding : Binding := Binding.mk w.index_name (val_of iv64) MlirType.i64 in
             let st_body1 : EmitState := add_binding (emit st_body0 cast) idx_binding in
             let st_body : EmitState := emit_walk_then st_body1 w in
-            let ops : List MlirOp := List.append st_body.ops [yield_void ""] in
-            let loop_op : MlirOp := for_ iv lb ub step [MlirBlock.entry "" ops] "" in
-            let st_after : EmitState := emit st2 loop_op in
-            let merged : EmitState := { st_after with names := st_body.names, diagnostics := st_body.diagnostics } in
-            clear_result { merged with bindings := outer_bindings, active := outer_active },
+            Pair.pair st_body.ops st_body,
+    }
+
+// ─── the GPU grid ────────────────────────────────────────────────────
+
+/// Is this the outermost walk of a GPU emission?
+#[partial]
+def gpu_outer_loop (st : EmitState) : Bool :=
+    if is_gpu_mapping st.mapping
+    then match st.active {
+        Option.none => Bool.not st.mapped,
+        Option.some _ => false,
+    }
+    else false
+
+/// A top-level walk after the mapped one. Phase 4 launches one grid per
+/// kernel, so a sibling is a diagnostic rather than a silently serialised
+/// body that every thread would run.
+#[partial]
+def gpu_stray_top_level_loop (st : EmitState) : Bool :=
+    if is_gpu_mapping st.mapping
+    then match st.active {
+        Option.none => st.mapped,
+        Option.some _ => false,
+    }
+    else false
+
+/// The block size of a GPU mapping (the caller has checked `gpu_outer_loop`).
+#[partial]
+def gpu_block_size (mapping : LoopMapping) : I64 := match mapping {
+    LoopMapping.serial => 1,
+    LoopMapping.gpu n => n,
+}
+
+/// The walk's literal trip count, or `none` when the mapping cannot read
+/// one: a unit step, a zero start and a literal bound are what make
+/// `gid = index` and `blocks = ceil(bound / block_size)` true.
+#[partial]
+def gpu_trip (st : EmitState) (w : CountedWalk) (args : List Term) : Option I64 :=
+    if Bool.not (I64.beq w.step 1) then Option.none
+    else match walk_start_literal w args st.dims {
+        Option.none => Option.none,
+        Option.some start =>
+            if Bool.not (I64.beq start 0) then Option.none
+            else match walk_bound_literal w args st.dims {
+                Option.none => Option.none,
+                Option.some bound => if I64.lt bound 1 then Option.none else Option.some bound,
+            },
+    }
+
+/// `ceil(trip / block_size)`, in integer arithmetic.
+def blocks_for (trip : I64) (block_size : I64) : I64 :=
+    I64.div (I64.add trip (I64.sub block_size 1)) block_size
+
+/// The mapped walk's prologue: the block size, `block_id.x`, `thread_id.x`,
+/// and `gid = block_id * block_size + thread_id`.
+pub struct GpuPrologue {
+    state : EmitState,
+    gid : MlirValue,
+}
+
+#[partial]
+def gpu_prologue (st : EmitState) (block_size : I64) : GpuPrologue :=
+    match fresh st {
+        Pair.pair bs_n s1 =>
+            let s2 : EmitState := emit s1 (constant_index bs_n block_size "") in
+            match fresh s2 {
+                Pair.pair bid_n s3 =>
+                    let s4 : EmitState := emit s3 (block_id bid_n "x" "") in
+                    match fresh s4 {
+                        Pair.pair tid_n s5 =>
+                            let s6 : EmitState := emit s5 (thread_id tid_n "x" "") in
+                            match fresh s6 {
+                                Pair.pair base_n s7 =>
+                                    let s8 : EmitState :=
+                                        emit s7 (muli base_n (val_of bid_n) (val_of bs_n) MlirType.index "") in
+                                    match fresh s8 {
+                                        Pair.pair gid_n s9 =>
+                                            let s10 : EmitState :=
+                                                emit s9 (addi gid_n (val_of base_n) (val_of tid_n) MlirType.index "") in
+                                            GpuPrologue.mk s10 (val_of gid_n),
+                                    },
+                            },
+                    },
+            },
+    }
+
+/// Lower the outermost walk to a 1-D grid: `gid = block_id*bs + thread_id`,
+/// guarded by `gid < bound`, with the walk's body under the guard. Inner
+/// walks keep `scf.for` (`active` is set, so `gpu_outer_loop` answers false).
+#[partial]
+def emit_gpu_loop (st : EmitState) (w : CountedWalk) (wc : WalkCallArgs) (args : List Term) : EmitState :=
+    let st_args : EmitState := bindings_with wc.state wc.bindings in
+    match gpu_trip st_args w args {
+        Option.none => report st_args "gpu" (String.concat w.helper
+            " cannot be mapped to a GPU grid: thread mapping needs a zero-based unit-step walk with a literal bound"),
+        Option.some trip =>
+            let block_size : I64 := gpu_block_size st_args.mapping in
+            let blocks : I64 := blocks_for trip block_size in
+            let pro : GpuPrologue := gpu_prologue st_args block_size in
+            let st_ub : EmitState := emit_as_index pro.state w.bound in
+            match st_ub.result {
+                Option.none => report st_ub "gpu" "the mapped walk's bound has no value",
+                Option.some ub =>
+                    match fresh st_ub {
+                        Pair.pair cond_n s_cond =>
+                            let s_cond2 : EmitState :=
+                                emit s_cond (cmpi cond_n "slt" pro.gid ub MlirType.index "") in
+                            match walk_body_ops s_cond2 w pro.gid {
+                                Pair.pair body_ops st_body =>
+                                    let ifop : MlirOp :=
+                                        if_no_else (val_of cond_n) [MlirBlock.entry "" body_ops] "" in
+                                    let st_outer : EmitState := { st_body with ops := s_cond2.ops } in
+                                    let st_after : EmitState := emit st_outer ifop in
+                                    let merged : EmitState :=
+                                        { st_after with names := st_body.names, diagnostics := st_body.diagnostics } in
+                                    clear_result { merged with
+                                        bindings := wc.state.bindings,
+                                        active := wc.state.active,
+                                        mapped := true,
+                                        launch := Option.some (GpuLaunch.mk block_size blocks) },
+                            },
+                    },
+            },
     }
 
 /// The walk's `then` branch, with its self-call elided by `active`. The `else`

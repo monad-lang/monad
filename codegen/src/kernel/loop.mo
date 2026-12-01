@@ -240,6 +240,59 @@ def param_at (params : List String) (pos : I64) : String := match List.get pos p
     Option.none => "",
 }
 
+// ─── literal walk arguments (the GPU grid's trip count) ──────────────
+//
+// A walk's bound is a NAME (`n`) in the helper's body, and the call argument
+// that binds it is usually the kernel's dim parameter -- itself a name, not
+// a literal, because `shape.mo` binds dims as constants from
+// `KernelShape.dim_values`. So a trip count is read by resolving the
+// argument through that table; anything else is `none` and the GPU emitter
+// reports rather than guessing.
+
+/// A literal value for an argument: a literal in place, or a variable naming
+/// a folded dimension.
+pub def literal_arg_value (t : Term) (dims : List (Pair String I64)) : Option I64 :=
+    match int_literal t {
+        Option.some v => Option.some v,
+        Option.none => match ref_name t {
+            Option.none => Option.none,
+            Option.some name => dim_literal dims name,
+        },
+    }
+
+#[partial]
+def dim_literal (dims : List (Pair String I64)) (name : String) : Option I64 := match dims {
+    List.empty => Option.none,
+    List.cons d rest => match d {
+        Pair.pair n v => if String.beq n name then Option.some v else dim_literal rest name,
+    },
+}
+
+/// The call's literal start value: the argument at the walk's index
+/// position.
+pub def walk_start_literal (w : CountedWalk) (args : List Term) (dims : List (Pair String I64)) : Option I64 :=
+    match List.get w.index_pos args {
+        Option.none => Option.none,
+        Option.some t => literal_arg_value t dims,
+    }
+
+/// The call's literal bound: the walk body's bound NAME is resolved to its
+/// parameter position, and that argument is read as a literal-or-dim.
+pub def walk_bound_literal (w : CountedWalk) (args : List Term) (dims : List (Pair String I64)) : Option I64 :=
+    match int_literal w.bound {
+        Option.some v => Option.some v,
+        Option.none => match ref_name w.bound {
+            Option.none => Option.none,
+            Option.some name => match index_in_params w.params name {
+                Option.none => Option.none,
+                Option.some pos => match List.get pos args {
+                    Option.none => Option.none,
+                    Option.some t => literal_arg_value t dims,
+                },
+            },
+        },
+    }
+
 // ─── the vocabulary ──────────────────────────────────────────────────
 
 /// The do-block's sequencing head. The measured spelling is `RawIO.bind`
