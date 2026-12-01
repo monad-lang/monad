@@ -1,0 +1,36 @@
+# The PNG codec: a `parsec` chunk grammar, row filters, color-type expansion
+# to RGBA8, an editable `PngImage`, encode/decode, and the `pnginfo` CLI.
+#
+# Depends on the independent `zlib` mote for CRC-32, Adler-32, inflate and the
+# stored-block encoder. The container grammar (signature, IHDR, chunk framing,
+# CRC) is `parsec`'s `Bytes` cursor; DEFLATE itself is a bit-level stateful
+# decoder and lives in `zlib`.
+#
+# No `[features]` and no `[affine]` table: only ungated `Buf` natives are used,
+# so the mote builds with the stock nightly and runs in both backends.
+[mote]
+name = "png"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[[bin]]
+name = "pnginfo"
+path = "src/main.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.parsec]
+workspace = true
+
+[dependencies.zlib]
+workspace = true
+
+[dependencies.clap]
+workspace = true

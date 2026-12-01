@@ -1,0 +1,25 @@
+# An independent compression substrate: CRC-32, Adler-32, a full DEFLATE
+# inflater (RFC 1951) and a stored-block zlib encoder (RFC 1950), all in pure
+# Monad.
+#
+# Deliberately depends on nothing but `init` and `std`: no `parsec`, no
+# `png`. Any future format that needs a zlib stream or a CRC (gzip over HTTP,
+# a zip reader, a PNG container) reuses this mote instead of copying the
+# codec. `motes/png` is the first consumer.
+#
+# No `[features]` and no `[affine]` table. The codec uses only the ungated
+# `Buf` natives (`Buf.new_u8` / `get_u8` / `set_u8`), so it builds with the
+# stock nightly and runs in both backends.
+#
+# Sub-table headers, like every manifest in this repo (the self-hosted reader
+# does not support inline tables).
+[mote]
+name = "zlib"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
