@@ -82,3 +82,12 @@ pub def wv_take_cursor
                     },
             },
     }
+
+/// The cursor and its position, so a decoder can read the offset of the byte
+/// it is about to consume without a second borrow.
+pub def wv_pos (b : WvBytes) : Pair WvBytes I64 :=
+    match b {
+        { rest, pos } =>
+            let cur : WvBytes := { rest := rest, pos := pos } in
+            Pair.pair cur pos,
+    }

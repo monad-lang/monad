@@ -7,3 +7,10 @@
 pub use lib::error {WvDecodeError, WvDecodeError.offset, WvDecodeError.message, WvDecodeError.render, wv_decode_error}
 pub use lib::bytes {WvBytes, WvBytes.position, WvBytes.is_empty, wv_bytes, wv_take, wv_take_n, wv_take_cursor}
 pub use lib::leb {wv_uleb, wv_sleb, wv_u32, wv_u64, wv_s32, wv_s64, wv_s33}
+pub use lib::types {
+    WvValType, WvRefType, WvFuncType, WvLimits, WvTableType, WvMemType, WvGlobalType,
+    WvImport, WvImportKind, WvExport, WvExportKind, WvGlobal, WvElem, WvData, WvCode,
+    WvModule, WvBlockType, WvInstr, WvNode, WvSeq, wv_empty_module,
+}
+pub use lib::instr {wv_node, wv_vec_len, wv_decode_valtype, wv_decode_reftype, wv_decode_blocktype, wv_decode_seq}
+pub use lib::module {wv_decode_module}
