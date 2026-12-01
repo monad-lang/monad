@@ -47,7 +47,7 @@ use lib::natives {
 }
 use llvm::target {TargetKind}
 use lib::decls {
-    build_def_name_map, collect_all_decls_from_modules, def_name_str, export_names,
+    build_def_name_map, def_name_str, export_names,
     elim_inductives, export_pairs, export_roots, extract_defs, extract_inductives, extract_structs,
     filter_reachable_decls, reachable_defs_from,
 }
@@ -95,16 +95,14 @@ use lang::module {
     BestEffortElab, LoadedModules, ModuleInfo, bench_step, best_effort_decls,
     best_effort_errors, best_effort_failed, decl_display_name, elaborate_def_typs, elaborate_module_decls_best_effort,
     elaborate_module_decls_reporting, get_loaded_all, get_loaded_main,
+    module_decl_groups_unfiltered, precheck_decl_groups,
     resolve_open_aliases_in_modules_s
 }
 use lang::scope {
-    add_constraint_dict_params_decls, alias_map_empty, alias_map_insert,
-    alias_map_lookup, build_scope_from_decls, collect_classes, collect_open_aliases,
-    modpath_eq, refine_scope_instances, scope_find_inductive,
-    resolve_open_alias_decls,
-    collect_infixes, promote_instance_defs,
-    resolve_infix_decls, strip_all_leading_binders,
-    validate_no_unresolved_class_calls,
+    alias_map_empty, alias_map_insert, alias_map_lookup, build_scope_from_decls,
+    collect_classes, collect_open_aliases, decl_groups_flatten, modpath_eq,
+    refine_scope_instances, scope_find_inductive, resolve_open_alias_decls,
+    strip_all_leading_binders, validate_no_unresolved_class_calls,
 }
 // Shared with the type checker's own struct-literal path
 // (`type_check_struct_lit`): reusing its head-name/param-order helpers
@@ -7130,11 +7128,14 @@ pub struct CompileInput {
 /// elaboration.
 #[partial]
 pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List ModuleInfo) (verbose : Bool) : IO CompileInput := do {
-    let all_decls := collect_all_decls_from_modules qualified_mods List.empty;
-    let infixes := collect_infixes all_decls;
-    let resolved_decls := resolve_infix_decls infixes all_decls;
-    let promoted_decls := promote_instance_defs resolved_decls;
-    let dict_param_decls := add_constraint_dict_params_decls promoted_decls;
+    // S5.2: the pre-check chain runs on the tree the modules carry: a
+    // fresh load is all `surface_d` (Stages 0b/0c keep it there), so the
+    // infix/promotion/dict-param passes run on `DeclS` and the tree is
+    // embedded exactly once, here. A mixed set (the test driver appends an
+    // embedded module) falls back to the legacy passes.
+    let groups := module_decl_groups_unfiltered qualified_mods;
+    let prepared_groups := precheck_decl_groups groups;
+    let dict_param_decls := decl_groups_flatten prepared_groups;
     let t_scope : I64 <- Bench.now;
     let scope_data : ScopeData := refine_scope_instances dict_param_decls (build_scope_from_decls target_mp dict_param_decls);
     let t_desugar : I64 <- bench_step verbose "  front end: build_scope_from_decls" t_scope (List.length scope_data.classes);
@@ -7160,7 +7161,10 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
 /// declaration; a non-empty validate list is an index that lost entries.
 /// Both are compiler bugs, so they fail the build loudly rather than let
 /// codegen emit from a table no consumer could trust.
-def checked_table_gate (table : Result String CheckedTable) : Result CodegenError CheckedTable :=
+///
+/// Returns `List Decl` so it composes with `gate_then`'s other gates; the
+/// value is empty and discarded (codegen consumes `decls` until S5.6).
+def checked_table_gate (table : Result String CheckedTable) : Result CodegenError (List Decl) :=
     match table {
         Result.err e => Result.err (CodegenError.internal (String.concat "checked table: " e)),
         Result.ok t =>
@@ -7169,7 +7173,7 @@ def checked_table_gate (table : Result String CheckedTable) : Result CodegenErro
                 List.cons _ _ =>
                     Result.err (CodegenError.internal
                         (String.concat "checked table: " (join_semicolon_msgs problems ""))),
-                List.empty => Result.ok t,
+                List.empty => Result.ok List.empty,
             },
     }
 
@@ -7208,11 +7212,10 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
         Result.ok qualified_mods => do {
             let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
-            let _table : CheckedTable <- match checked_table_gate input.table {
+            match checked_table_gate input.table {
                 Result.err e => return (Result.err e),
-                Result.ok t => return t,
-            };
-            return (Result.ok (plan_kernels input.decls))
+                Result.ok _ => return (Result.ok (plan_kernels input.decls)),
+            }
         },
     }
 }
@@ -7370,12 +7373,6 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             let t_elab : I64 <- Bench.now;
             let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
-            // S5.1 gate: the resolved table must be buildable and true of
-            // the whole program before anything is emitted from its decls.
-            let _table : CheckedTable <- match checked_table_gate input.table {
-                Result.err e => return (Result.err e),
-                Result.ok t => return t,
-            };
             let elab_report : BestEffortElab := input.report;
             let elaborated : List Decl := input.decls;
             // Ownership (ownership-regions-memory O3/O4): one whole-program
@@ -7438,13 +7435,17 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             // with a precise message, instead of proceeding to codegen/`llc` and
             // surfacing it many stages later as an undefined-symbol error.
             let dispatched_classes := collect_classes dispatched_decls;
-            // BOTH gates can fail here, and `gate_then` returns whichever did first
-            // (the elaboration gate is unconditional since Item 11), so the stage
-            // line names both -- same convention as the unwired-native/monad-extern
-            // pair below. The message itself says which condition tripped.
-            match gate_then (validate_reachable_elaborated elab_report reachable_decls) (class_gate_result (validate_no_unresolved_class_calls dispatched_classes reachable_decls)) {
+            // THESE gates can fail here, and `gate_then` returns whichever did
+            // first (the elaboration gate is unconditional since Item 11), so the
+            // stage line names them all -- same convention as the
+            // unwired-native/monad-extern pair below. The message itself says
+            // which condition tripped. The S5.1 checked-table gate joins the
+            // chain here: it is a whole-program invariant, and it is still
+            // ahead of every emit.
+            match gate_then (checked_table_gate input.table)
+                (gate_then (validate_reachable_elaborated elab_report reachable_decls) (class_gate_result (validate_no_unresolved_class_calls dispatched_classes reachable_decls))) {
                 Result.err e => do {
-                    if verbose then do { fail_line ("FAILED at stage: validate_reachable_elaborated/validate_no_unresolved_class_calls (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
+                    if verbose then do { fail_line ("FAILED at stage: checked_table/validate_reachable_elaborated/validate_no_unresolved_class_calls (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                     return (Result.err e)
                 },
                 Result.ok _ =>

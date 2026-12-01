@@ -7564,6 +7564,36 @@ def add_constraint_dict_params_decl_groups_tree (groups : List DeclGroupTree)
         (add_constraint_dict_params_decl_groups
             (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
 
+/// S5.2: the pre-check chain (infix -> promotion -> dictionary
+/// parameters) over the tree, embedded ONCE afterwards. An all-surface tree
+/// runs the surface passes; a mixed tree (a cache-embedded module) embeds
+/// and runs the legacy passes. This is the shared entry both the checker
+/// path and `compile_input_of_modules` use, so the build path runs the
+/// same passes over the same qualified tree.
+pub def precheck_decl_groups (groups : List DeclGroupTree) : List DeclGroup :=
+    let infixes : List Infix := collect_infixes_tree groups in
+    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes groups in
+    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
+    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
+    List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) prepared
+
+/// Every module as an UNFILTERED group, in the pipeline's order (REVERSE
+/// load order, each module's decls in order -- exactly what
+/// `collect_all_decls_from_modules` produced and what
+/// `embed_modules_and_groups` builds). The build path compiles every
+/// module's declarations, so no `priv` filter applies here -- unlike
+/// `embed_modules_and_groups`, which is the checker's `priv`-scoped view.
+/// A surface module stays a surface group (no raw embed), which is what
+/// keeps the pre-check chain on the `DeclS` tree.
+pub def module_decl_groups_unfiltered (mods : List ModuleInfo) : List DeclGroupTree :=
+    List.reverse (List.map (fn (m : ModuleInfo) => module_decl_group_of m) mods)
+
+def module_decl_group_of (m : ModuleInfo) : DeclGroupTree :=
+    match m.decl_list {
+        ModuleDecls.surface_d ds => DeclGroupTree.surface_g (DeclGroupS.mk m.path ds),
+        ModuleDecls.expanded_d ds => DeclGroupTree.legacy_g (DeclGroup.mk m.path ds),
+    }
+
 /// The pipeline half: `loaded` is all `expanded_d`, and `decl_groups` is the
 /// `priv`-filtered group list `embed_modules_and_groups` produced. A surface
 /// group is infix-resolved on its own tree and embedded here, exactly once;
@@ -7574,11 +7604,7 @@ def elaborate_loaded_modules_groups
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_path : ModulePath := target_module.path in
     let infixes : List Infix := collect_infixes_tree decl_groups in
-    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes decl_groups in
-    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
-    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
-    let dict_paramed : List DeclGroup :=
-        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) prepared in
+    let dict_paramed : List DeclGroup := precheck_decl_groups decl_groups in
     let dict_paramed_flat : List Decl := decl_groups_flatten dict_paramed in
     let main_module : ModuleInfo := get_loaded_main loaded in
     let target_mp : ModulePath := main_module.path in
