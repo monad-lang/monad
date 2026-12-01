@@ -44,17 +44,32 @@ use lib::pretty {show_term, show_decls}
 // applies once the per-file macro-expansion pass has run on it (S4).
 use lib::surface {
     ClassS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS,
-    StructS, surface_decls_to_legacy,
+    StructS, Surface, surface_decl_to_legacy, surface_decls_to_legacy,
 }
 use lib::typecheck::name_subst {close_named_vars}
-use lib::typecheck::macro_apply {expand_decl_gen_call}
-use lib::typecheck::macro_expand {MetaIntrinsicCtx, expand_term_with_meta}
-use lib::typecheck::macro_queue {DeclGenEntry, DeriveHandlerReg, TermMacroEntry, build_decl_gen_registry, build_term_macro_registry, check_macro_declarations, check_macro_uses, decls_have_live_term_call, derive_bridge_decls, derive_handler_regs_of_decls, expand_decls_s, expand_decls_terms_res, find_duplicate_derive_target, lookup_decl_gen, lookup_term_macro}
+use lib::typecheck::macro_apply {expand_decl_gen_call, expand_decl_gen_call_s}
+use lib::typecheck::macro_expand {
+    MetaIntrinsicCtx, expand_term_with_meta, surface_expand_term_with_meta, surface_free_var_name,
+}
+use lib::typecheck::macro_queue {
+    DeclGenEntry, DeclGenEntryS, DeriveHandlerReg, TermMacroEntry, TermMacroEntryS,
+    build_decl_gen_registry, build_decl_gen_registry_s, build_term_macro_registry,
+    build_term_macro_registry_s, check_macro_declarations, check_macro_declarations_s,
+    check_macro_uses, check_macro_uses_s, decls_have_live_term_call, decls_have_live_term_call_s,
+    derive_bridge_decls, derive_bridge_decls_s, derive_handler_regs_of_decls,
+    derive_handler_regs_of_decls_s, expand_decls_s, expand_decls_terms_res, expand_decls_terms_res_s,
+    find_duplicate_derive_target, lookup_decl_gen, lookup_decl_gen_s, lookup_term_macro,
+    lookup_term_macro_s,
+}
 use lib::typecheck::meta_eval {meta_eval_invoke}
-use lib::meta_env {decl_all_ref_names, decls_all_ref_names, meta_env_decls, term_ref_names}
+use lib::meta_env {
+    decl_all_ref_names, decl_ref_names_s, decls_all_ref_names, decls_all_ref_names_s,
+    meta_env_decls, meta_env_decls_s, surface_ref_names, term_ref_names,
+}
 use lib::typecheck::meta_reflect {
-    build_type_info_value, collect_inductives, find_inductive_by_bare_name,
-    reify_decls_value_to_decls, term_free_var_name,
+    build_type_info_value, collect_inductives, collect_inductives_s,
+    find_inductive_by_bare_name, reify_decls_value_to_decls,
+    reify_decls_value_to_decls_s, term_free_var_name,
 }
 // Deliberately does NOT import `list_append`: this module declares its
 // own (see the comment above it), and AGENTS.md item 19 records that the
@@ -7325,6 +7340,420 @@ def expand_decls_graph_go (scope : Scope) (whole_graph_decls : List Decl) (targe
         let unexpanded : GraphExpansion :=
             { graph := graph_subst, target := target_subst, raw_target := raw_subst, changed := substituted, raw_changed := raw_changed, raw_all := List.empty } in
         Result.ok unexpanded
+
+// ─── The same graph pass over `DeclS` (S5.4) ─────────────────────────
+//
+// The pass itself is the legacy one's twin, declaration shape for
+// declaration shape. The one thing that stays legacy is the meta-def
+// EVALUATION environment: `meta_env_decls_s` embeds a reachable def and
+// elaborates it to a `Decl` exactly once (the evaluator is `Term`-shaped),
+// and every other declaration is embedded verbatim. Everything the pass
+// reads or produces for the program itself -- the decl-gen substitution,
+// the derive bridge, the reflect calls, the raw lists -- is `DeclS`, so a
+// generated declaration enters the pipeline where a parsed one does.
+
+pub struct GraphExpansionS {
+    graph : List DeclS,
+    target : List DeclS,
+    /// The same expansion applied to the target's own RAW decl list -- the
+    /// `DeclS` twin of `GraphExpansion.raw_target`.
+    raw_target : List DeclS,
+    changed : Bool,
+    raw_changed : Bool,
+    /// One entry per DEPENDENCY module whose own raw surface decl list
+    /// gained output, as `(path, decls)`.
+    raw_all : List (Pair ModulePath (List DeclS)),
+}
+
+def is_meta_intrinsic_call_s (d : DeclS) : Bool :=
+    match d {
+        DeclS.macro_call_ds name _ =>
+            id_eq name (Identifier.id "reflect_type_info") || id_eq name (Identifier.id "meta"),
+        _ => false,
+    }
+
+#[partial]
+def has_meta_intrinsic_call_s (decls : List DeclS) : Bool :=
+    match decls {
+        List.empty => false,
+        List.cons d rest => if is_meta_intrinsic_call_s d then true else has_meta_intrinsic_call_s rest,
+    }
+
+def decl_gen_subst_one_s (registry : List DeclGenEntryS) (d : DeclS) : List DeclS :=
+    match d {
+        DeclS.macro_call_ds name args =>
+            match lookup_decl_gen_s registry name {
+                Option.some entry =>
+                    match entry {
+                        DeclGenEntryS.dg_entry_s _name params gen_decls _targets =>
+                            match expand_decl_gen_call_s params gen_decls args {
+                                Option.some expanded => expanded,
+                                Option.none => List.cons d List.empty,
+                            },
+                    },
+                Option.none => List.cons d List.empty,
+            },
+        _ => List.cons d List.empty,
+    }
+
+#[partial]
+def decl_gen_subst_decls_s (registry : List DeclGenEntryS) (decls : List DeclS) : List DeclS :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest =>
+            List.append (decl_gen_subst_one_s registry d)
+                (List.append (derive_bridge_decls_s registry d) (decl_gen_subst_decls_s registry rest)),
+    }
+
+def resolve_one_reflect_call_s
+    (inds : List Inductive) (dispatched : List Decl) (d : DeclS)
+    : Result String (List DeclS) :=
+    match d {
+        DeclS.macro_call_ds name args =>
+            let label : String := String.concat (show_identifier name) "!: " in
+            match args {
+                List.cons t_arg rest1 =>
+                    match rest1 {
+                        List.cons meta_ref _ =>
+                            match surface_free_var_name t_arg {
+                                Option.none =>
+                                    Result.err (String.concat label "T argument must be a plain type name"),
+                                Option.some t_name =>
+                                    match find_inductive_by_bare_name inds t_name {
+                                        Option.none =>
+                                            Result.err (String.concat label (String.concat "unknown type " t_name)),
+                                        Option.some ind =>
+                                            match surface_free_var_name meta_ref {
+                                                Option.none =>
+                                                    Result.err (String.concat label
+                                                        "meta-def argument must be a plain name"),
+                                                Option.some meta_name =>
+                                                    match build_type_info_value ind {
+                                                        Result.err e => Result.err e,
+                                                        Result.ok type_info_v =>
+                                                            match meta_eval_invoke dispatched
+                                                                (NamePath.mk (List.cons (Identifier.id meta_name) List.empty))
+                                                                type_info_v {
+                                                                Result.err e => Result.err e,
+                                                                Result.ok result_v =>
+                                                                    reify_decls_value_to_decls_s result_v,
+                                                            },
+                                                    },
+                                            },
+                                    },
+                            },
+                        List.empty => Result.err (String.concat label "expected 2 arguments (T, meta_def)"),
+                    },
+                List.empty => Result.err (String.concat label "expected 2 arguments (T, meta_def)"),
+            },
+        _ => Result.err "resolve_one_reflect_call_s: expected a meta! surface macro call",
+    }
+
+#[partial]
+def resolve_reflect_calls_s (inds : List Inductive) (dispatched : List Decl) (decls : List DeclS)
+    : Result String (List DeclS) :=
+    match decls {
+        List.empty => Result.ok List.empty,
+        List.cons d rest =>
+            if is_meta_intrinsic_call_s d then
+                match resolve_one_reflect_call_s inds dispatched d {
+                    Result.err e => Result.err e,
+                    Result.ok new_decls =>
+                        match resolve_reflect_calls_s inds dispatched rest {
+                            Result.err e => Result.err e,
+                            Result.ok rest_decls => Result.ok (List.append new_decls rest_decls),
+                        },
+                }
+            else
+                match resolve_reflect_calls_s inds dispatched rest {
+                    Result.err e => Result.err e,
+                    Result.ok rest_decls => Result.ok (List.cons d rest_decls),
+                },
+    }
+
+def decl_gen_call_expands_s (registry : List DeclGenEntryS) (d : DeclS) : Bool :=
+    match d {
+        DeclS.macro_call_ds name _ =>
+            match lookup_decl_gen_s registry name {
+                Option.some _ => true,
+                Option.none => false,
+            },
+        _ => false,
+    }
+
+#[partial]
+def has_decl_gen_expansion_s (registry : List DeclGenEntryS) (decls : List DeclS) : Bool :=
+    match decls {
+        List.empty => false,
+        List.cons d rest =>
+            if decl_gen_call_expands_s registry d then true else has_decl_gen_expansion_s registry rest,
+    }
+
+/// The dependency-module pass over `(path, surface decls)` pairs.
+#[partial]
+def expand_dep_modules_raw_s
+    (registry : List DeclGenEntryS) (inds : List Inductive) (dispatched : List Decl)
+    (term_lookup : Identifier -> Option Surface) (meta_ctx : MetaIntrinsicCtx)
+    (mods : List (Pair ModulePath (List DeclS)))
+    : Result String (List (Pair ModulePath (List DeclS))) :=
+    match mods {
+        List.empty => Result.ok List.empty,
+        List.cons m rest =>
+            match m {
+                Pair.pair mp decls =>
+                    match expand_dep_modules_raw_s registry inds dispatched term_lookup meta_ctx rest {
+                        Result.err e => Result.err e,
+                        Result.ok tail =>
+                            let subst : List DeclS := decl_gen_subst_decls_s registry decls in
+                            let term_changed : Bool := decls_have_live_term_call_s term_lookup subst in
+                            let changed : Bool :=
+                                has_decl_gen_expansion_s registry decls
+                                    || has_meta_intrinsic_call_s subst || term_changed in
+                            if changed then
+                                match expand_decls_terms_res_s
+                                    (fn t => surface_expand_term_with_meta term_lookup meta_ctx t) subst {
+                                    Result.err e => Result.err e,
+                                    Result.ok term_final =>
+                                        match resolve_reflect_calls_s inds dispatched term_final {
+                                            Result.err e => Result.err e,
+                                            Result.ok final => Result.ok (List.cons (Pair.pair mp final) tail),
+                                        },
+                                }
+                            else Result.ok tail,
+                    },
+            },
+    }
+
+#[partial]
+def replace_many_module_decls_s (entries : List (Pair ModulePath (List DeclS))) (mods : List ModuleInfo)
+    : List ModuleInfo :=
+    match entries {
+        List.empty => mods,
+        List.cons e rest =>
+            match e { Pair.pair mp decls => replace_many_module_decls_s rest (replace_module_decls_s mp decls mods) },
+    }
+
+def replace_dep_module_decls_s (loaded : LoadedModules) (entries : List (Pair ModulePath (List DeclS)))
+    : LoadedModules :=
+    match loaded {
+        LoadedModules.mk main all => LoadedModules.mk main (replace_many_module_decls_s entries all)
+    }
+
+#[partial]
+def dep_module_derive_handler_regs_s (mods : List (Pair ModulePath (List DeclS))) : List DeriveHandlerReg :=
+    match mods {
+        List.empty => List.empty,
+        List.cons m rest =>
+            match m {
+                Pair.pair mp decls =>
+                    list_append (derive_handler_regs_of_decls_s mp decls)
+                        (dep_module_derive_handler_regs_s rest),
+            },
+    }
+
+/// `expand_decls_graph`'s surface twin: the definition-site checks first,
+/// then the duplicate derive-target validation.
+def expand_decls_graph_s
+    (scope : Scope) (whole_graph_decls : List DeclS) (target : List DeclS)
+    (raw_target : List DeclS) (dep_modules : List (Pair ModulePath (List DeclS)))
+    : Result String GraphExpansionS :=
+    match check_macro_declarations_s raw_target {
+        Option.some e => Result.err e,
+        Option.none =>
+            match check_macro_uses_s raw_target {
+                Option.some e => Result.err e,
+                Option.none => expand_decls_graph_checked_s scope whole_graph_decls target raw_target dep_modules,
+            },
+    }
+
+def expand_decls_graph_checked_s
+    (scope : Scope) (whole_graph_decls : List DeclS) (target : List DeclS)
+    (raw_target : List DeclS) (dep_modules : List (Pair ModulePath (List DeclS)))
+    : Result String GraphExpansionS :=
+    let regs : List DeriveHandlerReg :=
+        list_append (derive_handler_regs_of_decls_s scope.module_id raw_target)
+            (dep_module_derive_handler_regs_s dep_modules) in
+    match find_duplicate_derive_target regs {
+        Option.some dup =>
+            match dup {
+                Pair.pair first second =>
+                    Result.err
+                        ("duplicate derive target `" ++ show_identifier first.dr_target
+                            ++ "`: registered by macro `" ++ show_identifier first.dr_macro
+                            ++ "` in module `" ++ show_module_path first.dr_module
+                            ++ "` and macro `" ++ show_identifier second.dr_macro
+                            ++ "` in module `" ++ show_module_path second.dr_module ++ "`"),
+            },
+        Option.none => expand_decls_graph_go_s scope whole_graph_decls target raw_target dep_modules,
+    }
+
+/// The term, reflect and dependency passes over `DeclS`, with the same
+/// `dispatched` (elaborated meta-def) environment as the legacy pass.
+def expand_with_env_s
+    (registry : List DeclGenEntryS) (inds : List Inductive) (dispatched : List Decl)
+    (term_lookup : Identifier -> Option Surface) (graph_subst : List DeclS)
+    (target_subst : List DeclS) (raw_subst : List DeclS)
+    (dep_modules : List (Pair ModulePath (List DeclS))) (raw_changed : Bool)
+    : Result String GraphExpansionS :=
+    let meta_ctx : MetaIntrinsicCtx := {
+        mic_dispatched := dispatched,
+        mic_inductives := inds,
+    } in
+    let expand_terms : Surface -> Result String Surface :=
+        fn t => surface_expand_term_with_meta term_lookup meta_ctx t in
+    match expand_decls_terms_res_s expand_terms graph_subst {
+        Result.err e => Result.err e,
+        Result.ok graph_term =>
+            match expand_decls_terms_res_s expand_terms target_subst {
+                Result.err e => Result.err e,
+                Result.ok target_term =>
+                    match expand_decls_terms_res_s expand_terms raw_subst {
+                        Result.err e => Result.err e,
+                        Result.ok raw_term =>
+                            match resolve_reflect_calls_s inds dispatched graph_term {
+                                Result.err e => Result.err e,
+                                Result.ok graph_final =>
+                                    match resolve_reflect_calls_s inds dispatched target_term {
+                                        Result.err e => Result.err e,
+                                        Result.ok target_final =>
+                                            match resolve_reflect_calls_s inds dispatched raw_term {
+                                                Result.err e => Result.err e,
+                                                Result.ok raw_final =>
+                                                    match expand_dep_modules_raw_s registry inds dispatched
+                                                        term_lookup meta_ctx dep_modules {
+                                                        Result.err e => Result.err e,
+                                                        Result.ok raw_all_final =>
+                                                            let expanded : GraphExpansionS := {
+                                                                graph := graph_final,
+                                                                target := target_final,
+                                                                raw_target := raw_final,
+                                                                changed := true,
+                                                                raw_changed := raw_changed,
+                                                                raw_all := raw_all_final,
+                                                            } in
+                                                            Result.ok expanded,
+                                                    },
+                                            },
+                                    },
+                            },
+                    },
+            },
+    }
+
+def meta_env_roots_s
+    (registry : List DeclGenEntryS) (term_registry : List TermMacroEntryS)
+    (term_lookup : Identifier -> Option Surface) (graph_subst : List DeclS)
+    (target_subst : List DeclS) (raw_subst : List DeclS) : List String :=
+    let acc0 : List String := decl_gen_roots_s registry (term_macro_roots_s term_registry List.empty) in
+    let acc1 : List String := call_site_roots_s term_lookup graph_subst acc0 in
+    call_site_roots_s term_lookup raw_subst (call_site_roots_s term_lookup target_subst acc1)
+
+#[partial]
+def term_macro_roots_s (entries : List TermMacroEntryS) (acc : List String) : List String :=
+    match entries {
+        List.empty => acc,
+        List.cons e rest => match e {
+            TermMacroEntryS.tm_entry_s _name body => term_macro_roots_s rest (surface_ref_names body acc),
+        },
+    }
+
+#[partial]
+def decl_gen_roots_s (entries : List DeclGenEntryS) (acc : List String) : List String :=
+    match entries {
+        List.empty => acc,
+        List.cons e rest => match e {
+            DeclGenEntryS.dg_entry_s _name _params gen_decls _targets =>
+                decl_gen_roots_s rest (decls_all_ref_names_s gen_decls acc),
+        },
+    }
+
+#[partial]
+def call_site_roots_s (term_lookup : Identifier -> Option Surface) (decls : List DeclS)
+    (acc : List String) : List String :=
+    match decls {
+        List.empty => acc,
+        List.cons d rest =>
+            if is_meta_intrinsic_call_s d || decls_have_live_term_call_s term_lookup [d]
+            then call_site_roots_s term_lookup rest (decl_ref_names_s d acc)
+            else call_site_roots_s term_lookup rest acc,
+    }
+
+def expand_decls_graph_go_s
+    (scope : Scope) (whole_graph_decls : List DeclS) (target : List DeclS)
+    (raw_target : List DeclS) (dep_modules : List (Pair ModulePath (List DeclS)))
+    : Result String GraphExpansionS :=
+    let registry : List DeclGenEntryS := build_decl_gen_registry_s whole_graph_decls in
+    let graph_subst : List DeclS := decl_gen_subst_decls_s registry whole_graph_decls in
+    let target_subst : List DeclS := decl_gen_subst_decls_s registry target in
+    let raw_subst : List DeclS := decl_gen_subst_decls_s registry raw_target in
+    let substituted : Bool :=
+        has_decl_gen_expansion_s registry whole_graph_decls || has_decl_gen_expansion_s registry target in
+    let term_registry : List TermMacroEntryS :=
+        list_append (build_term_macro_registry_s raw_target) (build_term_macro_registry_s whole_graph_decls) in
+    let term_lookup : Identifier -> Option Surface := fn id => lookup_term_macro_s term_registry id in
+    let raw_changed : Bool :=
+        has_decl_gen_expansion_s registry raw_target
+            || has_meta_intrinsic_call_s raw_subst
+            || decls_have_live_term_call_s term_lookup raw_subst in
+    let reflect_needed : Bool :=
+        has_meta_intrinsic_call_s graph_subst
+            || has_meta_intrinsic_call_s target_subst
+            || has_meta_intrinsic_call_s raw_subst in
+    let term_needed : Bool :=
+        decls_have_live_term_call_s term_lookup graph_subst
+            || decls_have_live_term_call_s term_lookup target_subst
+            || decls_have_live_term_call_s term_lookup raw_subst in
+    if Bool.or reflect_needed term_needed then
+        let inds : List Inductive := collect_inductives_s whole_graph_decls in
+        let empty_locs : LocalScope := { vars := List.empty, parent := Option.none } in
+        // Meta defs are evaluated as `Term`: embed the reachable surface
+        // defs (one decl each) and elaborate those; nothing else is paid.
+        let elab_one : DeclS -> Result String Decl := fn d =>
+            match surface_decl_to_legacy d {
+                List.cons only _ => elaborate_decl_with_scope only scope empty_locs,
+                List.empty => Result.err "empty surface declaration",
+            } in
+        let roots : List String :=
+            meta_env_roots_s registry term_registry term_lookup graph_subst target_subst raw_subst in
+        let narrow : List Decl := meta_env_decls_s elab_one whole_graph_decls roots in
+        expand_with_env_s registry inds narrow term_lookup graph_subst target_subst raw_subst dep_modules raw_changed
+    else
+        let unexpanded : GraphExpansionS := {
+            graph := graph_subst,
+            target := target_subst,
+            raw_target := raw_subst,
+            changed := substituted,
+            raw_changed := raw_changed,
+            raw_all := List.empty,
+        } in
+        Result.ok unexpanded
+
+/// `replace_module_decls`'s surface twin: patch a module's own SURFACE decl
+/// list (the raw form the pre-check chain consumes).
+#[partial]
+def replace_module_decls_s (target_mp : ModulePath) (decls : List DeclS) (mods : List ModuleInfo)
+    : List ModuleInfo :=
+    match mods {
+        List.empty => List.empty,
+        List.cons m rest =>
+            let m2 : ModuleInfo := match m.decl_list {
+                ModuleDecls.surface_d ds =>
+                    let chosen : List DeclS :=
+                        if modpath_eq m.path target_mp then decls else ds in
+                    ModuleInfo.mk m.path m.file_path (ModuleDecls.surface_d chosen),
+                ModuleDecls.expanded_d _ => m,
+            } in
+            List.cons m2 (replace_module_decls_s target_mp decls rest)
+    }
+
+def replace_main_decls_s (loaded : LoadedModules) (target_mp : ModulePath) (decls : List DeclS)
+    : LoadedModules :=
+    match loaded {
+        LoadedModules.mk main all =>
+            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path (ModuleDecls.surface_d decls) in
+            let new_all : List ModuleInfo := replace_module_decls_s target_mp decls all in
+            LoadedModules.mk new_main new_all
+    }
 
 /// THE canonical front-end pipeline: parse -> load the full transitive
 /// dependency graph (prelude/init always seeded, via `load_file_modules`)

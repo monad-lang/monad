@@ -23,6 +23,7 @@ use lang::types {minor_bodies,
     sentinel, show_identifier, show_name_path,
 }
 use lib::name_text {unqualify_def_name}
+use lib::surface {DeclS, DefS, SMatchCase, SStructLitField, Surface, surface_decl_to_legacy}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::list {}
 use std::map {HashMap}
@@ -256,3 +257,197 @@ pub def decls_all_ref_names (ds : List Decl) (acc : List String) : List String :
     List.empty => acc,
     List.cons d rest => decls_all_ref_names rest (decl_all_ref_names d acc),
 }
+
+// ─── The same environment over `DeclS` (S5.4) ────────────────────────
+//
+// The graph pass runs on the surface tree from S5.4 on. The EVALUATION
+// stays `Term`-shaped (meta defs are ordinary defs the evaluator lowers),
+// so each reachable SURFACE def is embedded and elaborated exactly once,
+// and every non-def surface declaration is embedded verbatim. The closure
+// itself (keys, indexing, order, poisoning) is the legacy one's twin.
+
+#[partial]
+pub def surface_ref_names (t : Surface) (acc : List String) : List String := match t {
+    Surface.var idx dbg => surface_global_ref idx dbg acc,
+    Surface.var_macro idx dbg => surface_global_ref idx dbg acc,
+    Surface.lam _b typ body => surface_ref_names body (surface_ref_names typ acc),
+    Surface.pi _b arg ret => surface_ref_names ret (surface_ref_names arg acc),
+    Surface.app f a => surface_ref_names a (surface_ref_names f acc),
+    Surface.lit _l => acc,
+    Surface.sort _level => acc,
+    Surface.hole => acc,
+    Surface.quote_ inner => surface_ref_names inner acc,
+    Surface.ctx _loc inner => surface_ref_names inner acc,
+    Surface.match_ scrut cases => surface_ref_names scrut (surface_cases_ref_names cases acc),
+    Surface.if_ one two three =>
+        surface_ref_names three (surface_ref_names two (surface_ref_names one acc)),
+    Surface.struct_lit fields _tn => surface_struct_fields_ref_names fields acc,
+    Surface.struct_update base fields =>
+        surface_struct_fields_ref_names fields (surface_ref_names base acc),
+    Surface.con c => surface_opts_ref_names c.args (List.cons (ref_key c.name) acc),
+}
+
+def surface_global_ref (idx : I64) (dbg : DebugName) (acc : List String) : List String :=
+    if I64.beq idx sentinel then
+        match dbg {
+            DebugName.named id => List.cons (ref_key id) acc,
+            DebugName.unnamed => acc,
+        }
+    else acc
+
+#[partial]
+def surface_terms_ref_names (ts : List Surface) (acc : List String) : List String :=
+    match ts {
+        List.empty => acc,
+        List.cons t rest => surface_terms_ref_names rest (surface_ref_names t acc),
+    }
+
+#[partial]
+def surface_opts_ref_names (ts : List (Option Surface)) (acc : List String) : List String :=
+    match ts {
+        List.empty => acc,
+        List.cons t rest =>
+            match t {
+                Option.some x => surface_opts_ref_names rest (surface_ref_names x acc),
+                Option.none => surface_opts_ref_names rest acc,
+            },
+    }
+
+#[partial]
+def surface_cases_ref_names (cs : List SMatchCase) (acc : List String) : List String :=
+    match cs {
+        List.empty => acc,
+        List.cons c rest => surface_cases_ref_names rest (surface_ref_names c.body acc),
+    }
+
+#[partial]
+def surface_struct_fields_ref_names (fs : List SStructLitField) (acc : List String) : List String :=
+    match fs {
+        List.empty => acc,
+        List.cons f rest => surface_struct_fields_ref_names rest (surface_ref_names f.value acc),
+    }
+
+pub def decl_ref_names_s (d : DeclS) (acc : List String) : List String := match decl_def_s d {
+    Option.some df => surface_ref_names df.term (surface_ref_names df.typ acc),
+    Option.none => acc,
+}
+
+#[partial]
+pub def decls_all_ref_names_s (ds : List DeclS) (acc : List String) : List String := match ds {
+    List.empty => acc,
+    List.cons d rest => decls_all_ref_names_s rest (decl_ref_names_s d acc),
+}
+
+pub def decl_def_s (d : DeclS) : Option DefS := match d {
+    DeclS.def_ds df => Option.some df,
+    DeclS.scoped_open_ds _p _f inner => decl_def_s inner,
+    _ => Option.none,
+}
+
+def def_keys_s (df : DefS) : List String :=
+    let bare : String := unqualify_def_name (show_name_path df.name) in
+    match List.last (String.split bare ".") {
+        Option.some seg => if String.beq seg bare then [bare] else [bare, seg],
+        Option.none => [bare],
+    }
+
+struct MetaEnvEntryS {
+    pos : I64,
+    decl : DeclS,
+}
+
+#[partial]
+def index_add_s (keys : List String) (e : MetaEnvEntryS) (idx : HashMap String (List MetaEnvEntryS))
+    : HashMap String (List MetaEnvEntryS) :=
+    match keys {
+        List.empty => idx,
+        List.cons k rest =>
+            let prev : List MetaEnvEntryS :=
+                match str_map_lookup k idx { Option.some es => es, Option.none => List.empty } in
+            index_add_s rest e (str_map_insert k (List.cons e prev) idx),
+    }
+
+#[partial]
+def build_index_s (decls : List DeclS) (pos : I64) (idx : HashMap String (List MetaEnvEntryS))
+    : HashMap String (List MetaEnvEntryS) :=
+    match decls {
+        List.empty => idx,
+        List.cons d rest => match decl_def_s d {
+            Option.some df =>
+                let e : MetaEnvEntryS := { pos := pos, decl := d } in
+                build_index_s rest (pos + 1) (index_add_s (def_keys_s df) e idx),
+            Option.none => build_index_s rest (pos + 1) idx,
+        },
+    }
+
+struct MetaEnvClosureS {
+    work : List String,
+    chosen : HashMap String Decl,
+}
+
+/// The one embedded decl of a def-carrying surface declaration -- the
+/// value `take_entries_s` poisons when elaboration fails.
+def embed_one (d : DeclS) : Decl := match surface_decl_to_legacy d {
+    List.cons only _ => only,
+    List.empty => Decl.macro_call_d (Identifier.id "") List.empty,
+}
+
+#[partial]
+def take_entries_s (elab : DeclS -> Result String Decl) (es : List MetaEnvEntryS)
+    (c : MetaEnvClosureS) : MetaEnvClosureS :=
+    match es {
+        List.empty => c,
+        List.cons en rest =>
+            let key : String := I64.to_string en.pos in
+            match str_map_lookup key c.chosen {
+                Option.some _ => take_entries_s elab rest c,
+                Option.none =>
+                    let e : Decl := match elab en.decl {
+                        Result.ok ok => ok,
+                        Result.err err => poisoned_decl (embed_one en.decl) err,
+                    } in
+                    let next : MetaEnvClosureS :=
+                        { work := decl_ref_names_s en.decl c.work, chosen := str_map_insert key e c.chosen } in
+                    take_entries_s elab rest next,
+            },
+    }
+
+#[partial]
+def close_s (elab : DeclS -> Result String Decl) (idx : HashMap String (List MetaEnvEntryS))
+    (seen : HashMap String Bool) (c : MetaEnvClosureS) : HashMap String Decl :=
+    match c.work {
+        List.empty => c.chosen,
+        List.cons k rest =>
+            let popped : MetaEnvClosureS := { work := rest, chosen := c.chosen } in
+            match str_map_lookup k seen {
+                Option.some _ => close_s elab idx seen popped,
+                Option.none =>
+                    let seen2 := str_map_insert k true seen in
+                    match str_map_lookup k idx {
+                        Option.none => close_s elab idx seen2 popped,
+                        Option.some es => close_s elab idx seen2 (take_entries_s elab es popped),
+                    },
+            },
+    }
+
+#[partial]
+def emit_in_order_s (decls : List DeclS) (pos : I64) (chosen : HashMap String Decl) : List Decl :=
+    match decls {
+        List.empty => List.empty,
+        List.cons d rest => match decl_def_s d {
+            Option.none =>
+                List.append (surface_decl_to_legacy d) (emit_in_order_s rest (pos + 1) chosen),
+            Option.some _ => match str_map_lookup (I64.to_string pos) chosen {
+                Option.some e => List.cons e (emit_in_order_s rest (pos + 1) chosen),
+                Option.none => emit_in_order_s rest (pos + 1) chosen,
+            },
+        },
+    }
+
+/// `meta_env_decls`'s surface twin: reachable defs embedded and elaborated
+/// through `elab`, every other declaration embedded verbatim, original
+/// order preserved.
+pub def meta_env_decls_s (elab : DeclS -> Result String Decl) (decls : List DeclS) (roots : List String) : List Decl :=
+    let idx := build_index_s decls 0 str_map_empty in
+    let start : MetaEnvClosureS := { work := roots, chosen := str_map_empty } in
+    emit_in_order_s decls 0 (close_s elab idx str_map_empty start)

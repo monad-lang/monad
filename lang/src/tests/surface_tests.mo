@@ -3,11 +3,11 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    Attribute, ClassDef, Con, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix,
+    AttrArg, Attribute, ClassDef, Con, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix,
     InductConstructor, Literal, Location, MatchCase, ModulePath, NamePath, NameSet, NumSuffix,
     OpenFilter, Operator, Scope, ScopeData, ScopeDef, Similar, StructLitField, Term, UseFilter,
     UseItem, Multiplicity, SortLevel, Visibility, field_access_chain, name_map_values,
-    name_set_member, show_identifier, show_module_path, show_name_path, term_loc,
+    name_set_member, sentinel, show_identifier, show_module_path, show_name_path, term_loc,
 }
 use lib::surface {
     ClassDefS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, ParamS, SCon, SLiteral, SMatchCase,
@@ -31,6 +31,7 @@ use lib::scope {
     declared_type_names, declared_type_names_s,
     decls_have_aliasable_decls, decls_have_aliasable_decls_s,
     modpath_eq, promote_instance_decl_groups_s, promote_instance_defs, promote_instance_defs_s,
+    scope_data_empty,
     resolve_infix_decl_groups, resolve_infix_decl_groups_s,
     resolve_infix_decls, resolve_infix_decls_s,
     resolve_open_alias_decls, resolve_open_alias_decls_s, resolve_open_alias_term_s,
@@ -1008,5 +1009,82 @@ def test_alias_decls_in_scope_s_agrees_with_the_legacy_alias_pass : Bool :=
                     // pre-alias one.
                     String.beq (s53_defs_view surface) (s53_defs_view legacy)
                         && Bool.not (String.beq (s53_defs_view surface) (s53_defs_view base)),
+            },
+    }
+
+// ─── S5.4: the whole-graph pass over `DeclS` ─────────────────────────
+//
+// Both passes get the same program; the surface one must produce exactly
+// the legacy pass's prepared lists (and the same flags), and must fail a
+// reflect call with the same message. The legacy side embeds the same
+// declaration list the surface side is handed.
+
+use lang::module {expand_decls_graph, expand_decls_graph_s}
+
+def s54_param_none : List ParamS := List.empty
+
+def s54_tmpl_def : DefS :=
+    DefS.mk (NamePath.mk [Identifier.id "made"]) Surface.hole
+        (Surface.sort (SortLevel.concrete 0)) List.empty List.empty
+        Visibility.package_private List.empty
+
+/// `defmacro gen T := decls { def made : I64 := 0 }`, registered as the
+/// `#[derive Widget]` handler.
+def s54_handler : DeclS :=
+    DeclS.decl_gen_ds (NamePath.mk [Identifier.id "gen"]) s54_param_none
+        [DeclS.def_ds s54_tmpl_def]
+        [Attribute.mk (Identifier.id "derive_handler")
+            [AttrArg.ident (Identifier.id "Widget")]]
+
+def s54_widget_struct : DeclS :=
+    DeclS.struct_ds (StructS.mk (Identifier.id "P") List.empty
+        [Attribute.mk (Identifier.id "derive") [AttrArg.ident (Identifier.id "Widget")]]
+        Visibility.package_private)
+
+def s54_gen_call : DeclS := DeclS.macro_call_ds (Identifier.id "gen") List.empty
+
+def s54_graph_src : List DeclS := [s54_handler, s54_widget_struct, s54_gen_call]
+
+def s54_scope : Scope := {
+    module_id := ModulePath.mk List.empty,
+    scope := scope_data_empty,
+    parent := Option.none,
+    elaboration_pass := false,
+}
+
+def s54_reflect_call : DeclS :=
+    DeclS.macro_call_ds (Identifier.id "reflect_type_info")
+        [Surface.var sentinel (DebugName.named (Identifier.id "NoSuchType")),
+            Surface.var sentinel (DebugName.named (Identifier.id "some_meta"))]
+
+def s54_same_flag (a : Bool) (b : Bool) : Bool :=
+    if a then b else Bool.not b
+
+#[test]
+def test_expand_decls_graph_s_agrees_with_the_legacy_graph_pass : Bool :=
+    let legacy : List Decl := surface_decls_to_legacy s54_graph_src in
+    match expand_decls_graph_s s54_scope s54_graph_src s54_graph_src s54_graph_src List.empty {
+        Result.err _ => false,
+        Result.ok s_exp =>
+            match expand_decls_graph s54_scope legacy legacy legacy List.empty {
+                Result.err _ => false,
+                Result.ok l_exp =>
+                    String.beq (show_decls (surface_decls_to_legacy s_exp.graph)) (show_decls l_exp.graph)
+                        && String.beq (show_decls (surface_decls_to_legacy s_exp.target)) (show_decls l_exp.target)
+                        && String.beq (show_decls (surface_decls_to_legacy s_exp.raw_target)) (show_decls l_exp.raw_target)
+                        && s54_same_flag s_exp.changed l_exp.changed
+                        && s54_same_flag s_exp.raw_changed l_exp.raw_changed,
+            },
+    }
+
+#[test]
+def test_expand_decls_graph_s_fails_a_reflect_call_like_the_legacy_pass : Bool :=
+    let legacy : List Decl := surface_decls_to_legacy [s54_reflect_call] in
+    match expand_decls_graph_s s54_scope [s54_reflect_call] [s54_reflect_call] [s54_reflect_call] List.empty {
+        Result.ok _ => false,
+        Result.err s_msg =>
+            match expand_decls_graph s54_scope legacy legacy legacy List.empty {
+                Result.ok _ => false,
+                Result.err l_msg => String.beq s_msg l_msg,
             },
     }

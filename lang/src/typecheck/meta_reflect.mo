@@ -52,7 +52,8 @@ use lang::types {
 // and the whole input side are unchanged.
 use lib::surface {
     DeclS, DefS, InstanceS, SLiteral, SMatchCase, Surface,
-    surface_decls_to_legacy, surface_to_legacy,
+    surface_decls_to_legacy, surface_inductive_to_legacy, surface_struct_to_legacy,
+    surface_to_legacy,
 }
 
 // ─── Value-construction helpers (host -> Value, the INPUT side) ────────
@@ -112,6 +113,20 @@ def collect_inductives (decl_list : List Decl) : List Inductive :=
                 Decl.inductive_d ind => List.cons ind (collect_inductives rest),
                 Decl.struct_d s => List.cons (struct_to_inductive s) (collect_inductives rest),
                 _ => collect_inductives rest,
+            },
+    }
+
+/// `collect_inductives`'s surface twin (S5.4): the graph pass reads the
+/// inductives of a `DeclS` list for the meta intrinsic's reflection.
+pub def collect_inductives_s (decl_list : List DeclS) : List Inductive :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.inductive_ds ind => List.cons (surface_inductive_to_legacy ind) (collect_inductives_s rest),
+                DeclS.struct_ds s =>
+                    List.cons (struct_to_inductive (surface_struct_to_legacy s)) (collect_inductives_s rest),
+                _ => collect_inductives_s rest,
             },
     }
 
