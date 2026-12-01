@@ -27,7 +27,7 @@ use lib::typecheck::subst {term_shift}
 use lib::typecheck::traverse {con_map_children, native_map_children, surface_map_children, term_map_children}
 use lib::surface {
     ClassDefS, ClassS, DeclGroupS, DeclS, DefS, InductConstructorS, InductiveS,
-    InstanceS, ParamS, SCon, StructFieldS, StructS, Surface,
+    InstanceS, ParamS, SCon, StructFieldS, StructS, Surface, surface_strip_ctx,
 }
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
@@ -3910,6 +3910,119 @@ def add_constraint_dict_params_decl_groups_go (dict_classes : NameSet) (groups :
                     List.cons (DeclGroup.mk gpath (add_constraint_dict_params_decls_go dict_classes gdecls)) (add_constraint_dict_params_decl_groups_go dict_classes rest),
             },
     }
+
+// --- The same dict-param insertion over the surface tree (S4 C8) ------
+//
+// Purely structural, exactly like the legacy twin: only a def's `typ` and
+// `term` grow a leading Pi/Lam per qualifying constraint; every other
+// `DeclS` passes through. The class set is collected once over the whole
+// flattened list (the ABI decision must read program-wide facts).
+
+#[partial]
+def collect_dict_classes_s_go (decl_list : List DeclS) (acc : NameSet) : NameSet :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d rest =>
+            match d {
+                DeclS.class_ds cls =>
+                    let key : Identifier := Identifier.id (identifier_tail cls.name) in
+                    if List.is_empty cls.methods
+                    then collect_dict_classes_s_go rest acc
+                    else collect_dict_classes_s_go rest (name_set_insert key acc),
+                _ => collect_dict_classes_s_go rest acc,
+            },
+    }
+
+def collect_dict_classes_s (decl_list : List DeclS) : NameSet :=
+    collect_dict_classes_s_go decl_list name_set_empty
+
+#[partial]
+def returns_sort_s (typ : Surface) : Bool :=
+    match surface_strip_ctx typ {
+        Surface.pi _b _arg ret => returns_sort_s ret,
+        Surface.sort _ => true,
+        _ => false,
+    }
+
+#[partial]
+def def_body_is_real_s (t : Surface) : Bool :=
+    match surface_strip_ctx t {
+        Surface.lam _b _typ body => def_body_is_real_s body,
+        Surface.hole => false,
+        _ => true,
+    }
+
+#[partial]
+def qualifying_dict_constraints_s (dict_classes : NameSet) (constraints : List TypeConstraint)
+    (typ : Surface) (body : Surface) : List TypeConstraint :=
+    if def_body_is_real_s body && Bool.not (returns_sort_s typ)
+    then dict_bearing_constraints dict_classes constraints
+    else List.empty
+
+#[partial]
+def prepend_dict_pis_s (constraints : List TypeConstraint) (typ : Surface) : Surface :=
+    match constraints {
+        List.empty => typ,
+        List.cons _c rest => Surface.pi binder_anon Surface.hole (prepend_dict_pis_s rest typ),
+    }
+
+#[partial]
+def prepend_dict_lams_s (constraints : List TypeConstraint) (term_ : Surface) : Surface :=
+    match constraints {
+        List.empty => term_,
+        List.cons c rest =>
+            match c {
+                TypeConstraint.mk cls _ =>
+                    let dbg := DebugName.named (Identifier.id (dict_param_name cls)) in
+                    Surface.lam (binder_explicit dbg) Surface.hole (prepend_dict_lams_s rest term_),
+            },
+    }
+
+def add_constraint_dict_params_s (dict_classes : NameSet) (d : DefS) : DefS :=
+    match d {
+        DefS.mk { name, typ, term := term_, constraints, attrs, vis, params } =>
+            let qualifying := qualifying_dict_constraints_s dict_classes constraints typ term_ in
+            match qualifying {
+                List.empty => d,
+                List.cons _ _ =>
+                    let new_typ := prepend_dict_pis_s qualifying typ in
+                    let new_term := prepend_dict_lams_s qualifying term_ in
+                    DefS.mk name new_typ new_term constraints attrs vis params,
+            },
+    }
+
+#[partial]
+def add_constraint_dict_params_decls_s_go (dict_classes : NameSet) (decl_list : List DeclS) : List DeclS :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match d {
+                DeclS.def_ds def_ =>
+                    List.cons (DeclS.def_ds (add_constraint_dict_params_s dict_classes def_))
+                        (add_constraint_dict_params_decls_s_go dict_classes rest),
+                _ => List.cons d (add_constraint_dict_params_decls_s_go dict_classes rest),
+            },
+    }
+
+pub def add_constraint_dict_params_decls_s (decl_list : List DeclS) : List DeclS :=
+    add_constraint_dict_params_decls_s_go (collect_dict_classes_s decl_list) decl_list
+
+#[partial]
+def add_constraint_dict_params_decl_groups_s_go (dict_classes : NameSet) (groups : List DeclGroupS)
+    : List DeclGroupS :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk gpath gdecls =>
+                    List.cons (DeclGroupS.mk gpath (add_constraint_dict_params_decls_s_go dict_classes gdecls))
+                        (add_constraint_dict_params_decl_groups_s_go dict_classes rest),
+            },
+    }
+
+pub def add_constraint_dict_params_decl_groups_s (groups : List DeclGroupS) : List DeclGroupS :=
+    add_constraint_dict_params_decl_groups_s_go
+        (collect_dict_classes_s (decl_groups_s_flatten groups)) groups
 
 // --- Phase 4 (D4/D5, dictionary-passing plan, see
 // plans/bootstrapping/self-hosted-compiler.md): the core resolution

@@ -21,6 +21,7 @@ use std::list {List.all, List.any, List.contains_by}
 use std::path {Path}
 use lib::scope {
     collect_infixes, collect_infixes_s, decl_groups_flatten, decl_groups_s_flatten,
+    add_constraint_dict_params_decls, add_constraint_dict_params_decls_s,
     modpath_eq, promote_instance_decl_groups_s, promote_instance_defs, promote_instance_defs_s,
     resolve_infix_decl_groups, resolve_infix_decl_groups_s,
     resolve_infix_decls, resolve_infix_decls_s,
@@ -612,3 +613,64 @@ def test_promote_decl_groups_s_global_class_table : Bool :=
             match g {
                 DeclGroupS.mk _ decls => decls_s_have_def_named decls "Foo_I64_foo",
             }) promoted
+
+// ─── S4 C8: dict-parameter insertion on the surface tree ─────────────
+
+def c8_sources : List String := [
+    "class Add A {\n    def add (a : A) (b : A) : A\n}\ndef twice [Add A] (x : A) : A := Add.add x x\n",
+    "class Show A {\n    def show (a : A) : String\n}\ndef shout [Show A] (x : A) : String := Show.show x\n",
+]
+
+def c8_prepared_legacy (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds => show_decls (add_constraint_dict_params_decls ds),
+    }
+
+def c8_prepared_surface (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds_s =>
+            show_decls (surface_decls_to_legacy (add_constraint_dict_params_decls_s ds_s)),
+    }
+
+#[test]
+def test_add_constraint_dict_params_decls_s_agrees_with_the_legacy_twin : Bool :=
+    List.all (fn (src : String) =>
+        let legacy : String := c8_prepared_legacy src in
+        Bool.not (String.beq legacy "<fail>")
+            && String.beq (c8_prepared_surface src) legacy) c8_sources
+
+def c8_chain_legacy (src : String) : String :=
+    match decls_parser (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds =>
+            let infixes : List Infix := collect_infixes ds in
+            let resolved : List Decl := resolve_infix_decls infixes ds in
+            let promoted : List Decl := promote_instance_defs resolved in
+            show_decls (add_constraint_dict_params_decls promoted),
+    }
+
+def c8_chain_surface (src : String) : String :=
+    match decls_parser_s (Text.of_string src) {
+        ParseResult.fail _ => "<fail>",
+        ParseResult.success _ ds_s =>
+            let infixes : List Infix := collect_infixes_s ds_s in
+            let resolved : List DeclS := resolve_infix_decls_s infixes ds_s in
+            let promoted : List DeclS := promote_instance_defs_s resolved in
+            show_decls (surface_decls_to_legacy (add_constraint_dict_params_decls_s promoted)),
+    }
+
+/// The entry's whole pre-check chain, end to end, over one source that
+/// exercises all three passes at once: an infix inside an instance body, the
+/// instance's promoted dict value, and a constrained def gaining a dict
+/// parameter.
+#[test]
+def test_prepare_chain_s_agrees_with_the_legacy_chain : Bool :=
+    let src : String :=
+        "infix (+) := I64.add\nclass Add A {\n    def add (a : A) (b : A) : A\n}\n"
+            ++ "instance Add I64 {\n    def add a b := a + b\n}\n"
+            ++ "def twice [Add A] (x : A) : A := Add.add x x\n" in
+    let legacy : String := c8_chain_legacy src in
+    Bool.not (String.beq legacy "<fail>")
+        && String.beq (c8_chain_surface src) legacy

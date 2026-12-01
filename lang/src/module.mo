@@ -71,8 +71,9 @@ use lib::scope {
     modpath_eq,
     param_names, promote_instance_decl_groups, promote_instance_defs, refine_scope_instances,
     alias_map_empty, build_alias_map,
-    collect_infixes_s, promote_instance_decl_groups_s, resolve_infix_decls,
-    resolve_infix_decls_s, resolve_open_alias_decls,
+    add_constraint_dict_params_decl_groups_s, collect_infixes_s,
+    promote_instance_decl_groups_s, resolve_infix_decls, resolve_infix_decls_s,
+    resolve_open_alias_decls,
     scope_data_add_def_sig, scope_data_empty, scope_data_find_def_sig,
     scope_find_class, scope_find_inductive, scope_push_local, scope_resolve_name,
 }
@@ -7443,6 +7444,16 @@ def promote_instance_decl_groups_tree (groups : List DeclGroupTree) : List DeclG
         (promote_instance_decl_groups
             (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
 
+/// C8's driver, the same all-surface / embed-all split as C7.
+def add_constraint_dict_params_decl_groups_tree (groups : List DeclGroupTree)
+    : List DeclGroupTree :=
+    if groups_tree_all_surface groups
+    then groups_surface_to_tree
+        (add_constraint_dict_params_decl_groups_s (groups_tree_surface_groups groups))
+    else groups_legacy_to_tree
+        (add_constraint_dict_params_decl_groups
+            (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
+
 /// The pipeline half: `loaded` is all `expanded_d`, and `decl_groups` is the
 /// `priv`-filtered group list `embed_modules_and_groups` produced. A surface
 /// group is infix-resolved on its own tree and embedded here, exactly once;
@@ -7455,9 +7466,9 @@ def elaborate_loaded_modules_groups
     let infixes : List Infix := collect_infixes_tree decl_groups in
     let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes decl_groups in
     let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
-    let promoted_legacy : List DeclGroup :=
-        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) promoted in
-    let dict_paramed : List DeclGroup := add_constraint_dict_params_decl_groups promoted_legacy in
+    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
+    let dict_paramed : List DeclGroup :=
+        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) prepared in
     let dict_paramed_flat : List Decl := decl_groups_flatten dict_paramed in
     let main_module : ModuleInfo := get_loaded_main loaded in
     let target_mp : ModulePath := main_module.path in
