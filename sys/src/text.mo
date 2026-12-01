@@ -70,26 +70,57 @@ def Text.is_byte (b : Option U8) (want : U8) : Bool :=
         Option.none => false,
     }
 
-/// Ascending byte order. Insertion sort: directory listings are small, and
-/// this keeps the floor on `init` alone (`List.sort_by` lives in `std`).
-/// Sorting HERE rather than in either backend is what makes a compiled
-/// binary and the interpreter agree: readdir order is filesystem-dependent.
+/// Ascending byte order. Stable merge sort, O(n log n): directory listings
+/// are not always small (`/tmp` runs to tens of thousands of entries), and
+/// insertion sort there was quadratic. It keeps the floor on `init` alone
+/// (`List.sort_by` lives in `std`). Sorting HERE rather than in either
+/// backend is what makes a compiled binary and the interpreter agree:
+/// readdir order is filesystem-dependent.
 pub def Text.sort (xs : List String) : List String :=
-    Text.sort_insert xs List.empty
+    Text.sort_go xs
 
-#[terminating]
-def Text.sort_insert (xs : List String) (acc : List String) : List String :=
+#[partial]
+def Text.sort_go (xs : List String) : List String :=
     match xs {
-        List.empty => acc,
-        List.cons x rest => Text.sort_insert rest (Text.insert x acc),
+        List.empty => List.empty,
+        List.cons x rest =>
+            match rest {
+                List.empty => List.cons x List.empty,
+                List.cons y rest2 =>
+                    match Text.split_halves x y rest2 {
+                        Pair.pair left right => Text.merge (Text.sort_go left) (Text.sort_go right),
+                    },
+            },
     }
 
-#[terminating]
-def Text.insert (x : String) (sorted : List String) : List String :=
-    match sorted {
-        List.empty => List.cons x List.empty,
-        List.cons y rest =>
-            if String.lt x y
-            then List.cons x (List.cons y rest)
-            else List.cons y (Text.insert x rest),
+/// Alternate elements onto two accumulators, then reverse each into source
+/// order: no length pass, and every element is consumed exactly once.
+def Text.split_halves (x : String) (y : String) (rest : List String) : Pair (List String) (List String) :=
+    Text.split_halves_go rest (List.cons y List.empty) (List.cons x List.empty)
+
+#[partial]
+def Text.split_halves_go (rest : List String) (right : List String) (left : List String) : Pair (List String) (List String) :=
+    match rest {
+        List.empty => Pair.pair (List.reverse left) (List.reverse right),
+        List.cons a rest1 =>
+            match rest1 {
+                List.empty => Pair.pair (List.reverse (List.cons a left)) (List.reverse right),
+                List.cons b rest2 => Text.split_halves_go rest2 (List.cons b right) (List.cons a left),
+            },
+    }
+
+/// Merge two sorted lists. A tie takes the LEFT element first, so equal
+/// strings keep their relative order (the sort stays stable).
+#[partial]
+def Text.merge (left : List String) (right : List String) : List String :=
+    match left {
+        List.empty => right,
+        List.cons x xs =>
+            match right {
+                List.empty => List.cons x xs,
+                List.cons y ys =>
+                    if String.lt y x
+                    then List.cons y (Text.merge (List.cons x xs) ys)
+                    else List.cons x (Text.merge xs (List.cons y ys)),
+            },
     }

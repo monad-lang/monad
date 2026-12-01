@@ -251,36 +251,64 @@ def test_intercalate_empty : Bool :=
 def test_dedup_by : Bool :=
     String.beq (List.intercalate "," (List.dedup_by String.beq ["a", "b", "a", "c", "b"])) "a,b,c"
 
-/// Stable insertion sort with an explicit `lt` comparator. Stable: equal
-/// elements keep their relative order. The comparator is explicit for the
-/// same reason `contains_by`/`dedup_by` take one -- class-based dispatch is
-/// runtime-only and unreliable inside recursive self-hosted code.
+/// Stable merge sort with an explicit `lt` comparator, O(n log n). Stable:
+/// equal elements keep their relative order. The comparator is explicit for
+/// the same reason `contains_by`/`dedup_by` take one -- class-based dispatch
+/// is runtime-only and unreliable inside recursive self-hosted code.
 #[partial]
 pub def List.sort_by {A : Type} (lt : A -> A -> Bool) (xs : List A) : List A :=
     List.sort_by_go (Shared.of lt) xs
 
+#[partial]
 def List.sort_by_go {A : Type} (lt : Shared (A -> A -> Bool)) (xs : List A) : List A :=
     match xs {
         List.empty => List.empty,
-        List.cons x rest => List.insert_sorted_by lt x (List.sort_by_go lt rest),
-        _ => List.empty
+        List.cons x rest =>
+            match rest {
+                List.empty => List.cons x List.empty,
+                List.cons y rest2 =>
+                    match List.split_halves x y rest2 {
+                        Pair.pair left right =>
+                            List.merge_by lt (List.sort_by_go lt left) (List.sort_by_go lt right),
+                    },
+            },
     }
 
+/// Alternate elements onto two accumulators, then reverse each into source
+/// order: no length pass, and every element is consumed exactly once.
+def List.split_halves {A : Type} (x : A) (y : A) (rest : List A) : Pair (List A) (List A) :=
+    List.split_halves_go rest (List.cons y List.empty) (List.cons x List.empty)
+
 #[partial]
-def List.insert_sorted_by {A : Type} (lt : Shared (A -> A -> Bool)) (x : A) (xs : List A) : List A :=
-    let sx := Shared.of x in
+def List.split_halves_go {A : Type} (rest : List A) (right : List A) (left : List A) : Pair (List A) (List A) :=
+    match rest {
+        List.empty => Pair.pair (List.reverse left) (List.reverse right),
+        List.cons a rest1 =>
+            match rest1 {
+                List.empty => Pair.pair (List.reverse (List.cons a left)) (List.reverse right),
+                List.cons b rest2 => List.split_halves_go rest2 (List.cons b right) (List.cons a left),
+            },
+    }
+
+/// Merge two sorted lists; a tie keeps the LEFT element first (stability).
+#[partial]
+def List.merge_by {A : Type} (lt : Shared (A -> A -> Bool)) (left : List A) (right : List A) : List A :=
     // Bind the borrowed callee: calling `(Shared.get lt) a b` directly is
     // miscompiled by the self-hosted backend, while a view-typed local
     // used as the callee is the supported shape.
     let f : A -> A -> Bool := Shared.get lt in
-    match xs {
-        List.empty => [x],
-        List.cons y rest =>
-            let sy := Shared.of y in
-            if f (Shared.get sx) (Shared.get sy)
-            then List.cons x (List.cons (Shared.get sy) rest)
-            else List.cons (Shared.get sy) (List.insert_sorted_by lt x rest),
-        _ => [x]
+    match left {
+        List.empty => right,
+        List.cons x xs =>
+            match right {
+                List.empty => List.cons x xs,
+                List.cons y ys =>
+                    let sx := Shared.of x in
+                    let sy := Shared.of y in
+                    if f (Shared.get sy) (Shared.get sx)
+                    then List.cons (Shared.get sy) (List.merge_by lt (List.cons (Shared.get sx) xs) ys)
+                    else List.cons (Shared.get sx) (List.merge_by lt xs (List.cons (Shared.get sy) ys)),
+            },
     }
 
 #[test]
@@ -302,3 +330,37 @@ def test_sort_by_keeps_duplicates : Bool :=
 #[test]
 def test_sort_by_already_sorted : Bool :=
     String.beq (List.intercalate "," (List.sort_by String.lt ["a", "b", "c"])) "a,b,c"
+
+/// Equal keys keep their input order: "a" before "A", "B" before "b".
+#[test]
+def test_sort_by_is_stable : Bool :=
+    let ci : String -> String -> Bool :=
+        fn (a : String) (b : String) => String.lt (String.to_lowercase a) (String.to_lowercase b) in
+    String.beq (List.intercalate "," (List.sort_by ci ["a", "B", "A", "b"])) "a,A,B,b"
+
+#[partial]
+def descending_text (n : I64) : List String :=
+    if I64.lt n 1 then List.empty else List.cons (I64.to_string n) (descending_text (n - 1))
+
+/// `(length, ascending?)` in one pass, so the test needs only one use of the
+/// (affine) sorted list.
+#[partial]
+def sorted_count (xs : List String) (prev : Option String) (n : I64) : Pair I64 Bool :=
+    match xs {
+        List.empty => Pair.pair n true,
+        List.cons a rest =>
+            let ok : Bool := match prev {
+                Option.some p => Bool.not (String.lt a p),
+                Option.none => true,
+            } in
+            match sorted_count rest (Option.some a) (n + 1) {
+                Pair.pair m good => Pair.pair m (Bool.and ok good),
+            },
+    }
+
+/// A worst-case input for the old insertion sort: strictly descending.
+#[test]
+def test_sort_by_large_descending : Bool :=
+    match sorted_count (List.sort_by String.lt (descending_text 1024)) Option.none 0 {
+        Pair.pair n good => Bool.and (I64.beq n 1024) good,
+    }

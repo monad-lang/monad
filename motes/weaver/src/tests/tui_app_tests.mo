@@ -1517,6 +1517,27 @@ def test_stage_question_asks_once : Bool :=
             },
     }
 
+/// A polled stage arrives INSIDE `WeaverMsg.batch` (the shape the frame
+/// clock's `Cmd.inspect` produces); folding the batch must still reach the
+/// lifted stage arm, or the trust dialog never opens and the box never moves.
+#[test]
+def test_stage_question_inside_a_batch_asks : Bool :=
+    match TuiApp.update booting_model
+        (WeaverMsg.batch [WeaverMsg.boot_stage (BootStage.ask ask_of)]) {
+        Pair.pair m1 cmd =>
+            cmd_is_main_perform cmd && m1.boot_asked
+                && (match m1.booting { Option.some t => t == "waiting for the trust answer", Option.none => false }),
+    }
+
+/// The box's line likewise comes from a batched poll, not a direct message.
+#[test]
+def test_batched_busy_stage_updates_the_box : Bool :=
+    match TuiApp.update booting_model
+        (WeaverMsg.batch [WeaverMsg.boot_stage (BootStage.busy "folding the session")]) {
+        Pair.pair m1 _ =>
+            match m1.booting { Option.some t => t == "folding the session", Option.none => false },
+    }
+
 /// `booted` swaps the real session in and starts the queued line.
 #[test]
 def test_booted_swaps_and_sends_the_queue : Bool :=
@@ -1574,7 +1595,7 @@ def test_trust_decided_without_a_cell_starts_no_fiber : Bool :=
     match TuiApp.update empty (WeaverMsg.trust_decided trusted) {
         Pair.pair m1 _ =>
             (match m1.boot_run { Option.none => true, Option.some _ => false })
-                && m1.booting == booting_model.booting,
+                && (match m1.booting { Option.some t => t == "starting", Option.none => false }),
     }
 
 /// A boot failure opens the error dialog on the main loop (the fiber's own

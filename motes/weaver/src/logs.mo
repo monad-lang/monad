@@ -352,19 +352,26 @@ def crash_in_dir (dir : Path) : IO (Option String) := do {
     }
 }
 
+/// Markers in `$HOME/.weaver`; `/tmp` only when there is no HOME. A weaver
+/// with HOME set never enumerates `/tmp`: it is unbounded and unrelated to
+/// this run's markers. A signal-killed run without `WEAVER_LOG_DIR` still
+/// shows up through `detect_crash` on its unclosed log, just without the
+/// signal line.
 def crash_signal_elsewhere : IO (Option String) := do {
     let home <- IO.get_env "HOME";
-    let h <- match home {
-        Option.some h => crash_in_dir (Path.path (String.concat h "/.weaver")),
+    // An empty HOME is the same as none: both fall back to /tmp.
+    let real <- match home {
+        Option.some h => if String.is_empty h then IO.pure Option.none else IO.pure (Option.some h),
         Option.none => IO.pure Option.none,
     };
-    match h {
-        Option.some m => IO.pure (Option.some m),
+    match real {
+        Option.some h => crash_in_dir (Path.path (String.concat h "/.weaver")),
         Option.none => crash_in_dir (Path.path "/tmp"),
     }
 }
 
-/// The newest marker among the debug dir, `$HOME/.weaver` and `/tmp`.
+/// The newest marker among the debug dir and `$HOME/.weaver` (`/tmp` only
+/// when there is no HOME; see `crash_signal_elsewhere`).
 pub def Logs.detect_crash_signal (dir : Path) : IO (Option String) := do {
     let here <- crash_in_dir dir;
     match here {

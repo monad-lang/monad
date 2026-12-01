@@ -219,6 +219,7 @@ def ProviderFile.wire_step (name : String) (base_url : String)
 def ProviderFile.spec_mk (name : String) (base_url : String) (wire : Wire)
     (tbl : BTreeMap String Toml.Value) : ProviderSpec :=
     let env : String := match ProviderFile.str_at "api_key_env" tbl { Option.some s => s, Option.none => "" } in
+    let thinking : Bool := match ProviderFile.bool_at "thinking" tbl { Option.some b => b, Option.none => false } in
     let spec : ProviderSpec := {
         name := name,
         base_url := base_url,
@@ -229,7 +230,7 @@ def ProviderFile.spec_mk (name : String) (base_url : String) (wire : Wire)
         context_window := ProviderFile.int_at "context_window" tbl,
         max_tokens_cap := ProviderFile.int_at "max_tokens_cap" tbl,
         legacy_max_tokens_cap := ProviderFile.int_at "legacy_max_tokens_cap" tbl,
-        thinking := ProviderFile.bool_at "thinking" tbl,
+        thinking := thinking,
     } in
     spec
 
@@ -616,8 +617,3 @@ pub def ProviderFile.specs_of (table : BTreeMap String ProviderSpec) : List Prov
 
 def spec_value (kv : Pair String ProviderSpec) : ProviderSpec :=
     match kv { Pair.pair _ s => s }
-
-/// One entry rendered as its own `[providers.<name>]` section -- what a
-/// single-entry write-back needs, and what the render tests read.
-pub def ProviderFile.render_spec_entry (spec : ProviderSpec) : String :=
-    Toml.to_string (ProviderFile.specs_table [spec])

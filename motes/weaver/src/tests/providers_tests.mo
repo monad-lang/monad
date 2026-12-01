@@ -270,6 +270,20 @@ def test_an_unparseable_document_warns_once : Bool :=
     let loaded : LoadedProviders := ProviderFile.parse "this is not = = toml" in
     List.is_empty loaded.specs && List.length loaded.warnings == 1
 
+/// `thinking` is a BOOL on the spec, so a file value must land in it and an
+/// absent one falls back to false. (It was being assigned an `Option Bool`,
+/// which the self-hosted checker accepted and the Rust host rejected.)
+#[test]
+def test_thinking_parses_as_a_bool_with_a_false_default : Bool :=
+    let text : String := String.concat_list [
+        "[providers.thinky]\nbase_url = \"https://thinky.test\"\nthinking = true\n",
+        "[providers.plain]\nbase_url = \"https://plain.test\"\n",
+    ] in
+    let loaded : LoadedProviders := ProviderFile.parse text in
+    let back : BTreeMap String ProviderSpec := Providers.table_of loaded.specs BTreeMap.empty in
+    (match Providers.find "thinky" back { Option.some s => s.thinking, Option.none => false })
+        && (match Providers.find "plain" back { Option.some s => Bool.not s.thinking, Option.none => false })
+
 /// The project file overrides a shared name; a name only the global file
 /// has survives. `resolve` is where that rule lives.
 #[test]

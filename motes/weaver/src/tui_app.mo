@@ -295,20 +295,21 @@ def reads_input (m : TuiModel) : IO Bool := do {
 
 // ── update ───────────────────────────────────────────────────────────────
 
+/// The boot stage's arm, shared by the loop and the batch fold: `some` only
+/// for `WeaverMsg.boot_stage`. Returns `Option` because an arm that produces a
+/// whole `Pair` leaves the caller's command element type open (`expected ...
+/// found Pair TuiModel B`); binding it first keeps every arm flat.
+def boot_stage_update (m : TuiModel) (msg : WeaverMsg) : Option (Pair TuiModel (Cmd WeaverMsg)) :=
+    match msg {
+        WeaverMsg.boot_stage stage => Option.some (TuiApp.boot_stage_step m stage),
+        _ => Option.none,
+    }
+
 /// Named `TuiApp.update`, not bare `update` -- a one-word generic name
 /// is exactly the shape that collides across a whole-program check
 /// (`Model.view` already did), so this one is qualified pre-emptively.
 pub def TuiApp.update (m : TuiModel) (msg : WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
-    // The boot stage's arm is lifted OUT of `update_msg`: its value comes from
-    // a helper that returns a whole `Pair`, and an arm shaped that way leaves
-    // the batch's command element type open (`expected ... found Pair TuiModel
-    // B`). Deciding it first, with the result bound to an annotated local,
-    // keeps every arm of the batch a flat expression.
-    let stepped : Option (Pair TuiModel (Cmd WeaverMsg)) :=
-        match msg {
-            WeaverMsg.boot_stage stage => Option.some (TuiApp.boot_stage_step m stage),
-            _ => Option.none,
-        } in
+    let stepped : Option (Pair TuiModel (Cmd WeaverMsg)) := boot_stage_update m msg in
     match stepped {
         Option.some r =>
             match r { Pair.pair m2 cmd => Pair.pair (Model.refresh_rows m2) cmd },
@@ -383,8 +384,9 @@ def update_msg (m : TuiModel) (msg : WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) 
         WeaverMsg.history_loaded ps => Pair.pair { m with prompt := Prompt.with_history m.prompt ps } Cmd.none,
         WeaverMsg.bang_echoed command => Pair.pair m (bang_run_cmd m.state.store command),
         WeaverMsg.bang_done command output => bang_done_step m command output,
-        // Handled by `TuiApp.update` before this match (see the note there);
-        // unreachable, and kept so the match stays exhaustive.
+        // Handled before this match by `TuiApp.update` (a direct message) and
+        // `batch_go` (a polled one folded inside `WeaverMsg.batch`); kept so
+        // the match stays exhaustive.
         WeaverMsg.boot_stage _ => Pair.pair m Cmd.none,
         WeaverMsg.trust_decided outcome => Pair.pair { m with repaint_due := true } (boot_answer_cmd m outcome),
         WeaverMsg.booted b => TuiApp.booted_step m b,
@@ -771,7 +773,16 @@ def batch_step (m : TuiModel) (msgs : List WeaverMsg) : Pair TuiModel (Cmd Weave
 def batch_go (m : TuiModel) (msgs : List WeaverMsg) (cmd : Cmd WeaverMsg) : Pair TuiModel (Cmd WeaverMsg) :=
     match msgs {
         List.empty => Pair.pair m cmd,
-        List.cons x rest => batch_next (update_msg m x) rest cmd,
+        // A polled boot stage arrives inside the batch, so it must reach the
+        // same lifted arm a direct `boot_stage` message does. `update_msg`
+        // alone drops it (its own arm is inert).
+        List.cons x rest =>
+            let stepped : Option (Pair TuiModel (Cmd WeaverMsg)) := boot_stage_update m x in
+            match stepped {
+                Option.some r =>
+                    match r { Pair.pair m2 c => batch_next (Pair.pair (Model.refresh_rows m2) c) rest cmd },
+                Option.none => batch_next (update_msg m x) rest cmd,
+            },
     }
 
 #[partial]
