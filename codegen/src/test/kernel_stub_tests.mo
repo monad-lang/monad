@@ -10,7 +10,7 @@ use llvm::ir {LLVMModule, emit_module}
 use llvm::strmap {str_map_empty}
 use lib::ctx {ctx_with_kernels, empty_ctx}
 use lib::emit {compile_db_def_ir, empty_arities}
-use lib::kernel::build {file_stem}
+use lib::kernel::symbol {file_stem}
 use lib::kernel::host {KernelAbi, KernelAbiParam}
 use lib::test::support {check_contains}
 

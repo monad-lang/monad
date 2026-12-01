@@ -25,8 +25,10 @@ pub struct KernelPlan {
     name : String,
     shape : KernelShape,
     abi : KernelAbi,
-    /// The extracted body (inlined and reduced) `scalar.mo` lowered.
-    body : Term,
+    /// The extracted body and its walks. Kept whole (not just `body`) because
+    /// the GPU mapping re-emits the same extract against a different loop
+    /// mapping, and re-deriving it in the CLI could disagree with the plan.
+    extract : KernelExtract,
     /// The `.mlir` text; `""` unless `diagnostics` is empty.
     text : String,
     /// Everything that keeps this def from compiling as a kernel, from every
@@ -64,7 +66,7 @@ pub def plan_kernel (decl_list : List Decl) (k : Def) : KernelPlan :=
     let diags : List KernelDiagnostic :=
         List.append (check_kernel k)
             (List.append (dim_agreement_diags name sites positions dims) module_.diagnostics) in
-    { name := name, shape := shape, abi := kernel_abi shape, body := extract.body,
+    { name := name, shape := shape, abi := kernel_abi shape, extract := extract,
         text := if List.is_empty diags then module_.text else "",
         diagnostics := diags }
 

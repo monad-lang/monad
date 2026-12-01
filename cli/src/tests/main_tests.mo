@@ -411,8 +411,15 @@ def test_print_targets : Bool :=
 #[test]
 def test_kernels : Bool :=
     match Command.from_args ["kernels", "motes/kernel_example"] {
-        Command.kernels file verbose _probe_dir =>
-            String.beq file "motes/kernel_example" && Bool.not verbose,
+        Command.kernels { file, verbose, probe_dir, gpu_dir } =>
+            String.beq file "motes/kernel_example" && Bool.not verbose
+                && match probe_dir {
+                    Option.none => match gpu_dir {
+                        Option.none => true,
+                        Option.some _ => false,
+                    },
+                    Option.some _ => false,
+                },
         _ => false,
     }
 
@@ -421,11 +428,32 @@ def test_kernels : Bool :=
 #[test]
 def test_kernels_probe_dir : Bool :=
     match Command.from_args ["kernels", "motes/kernel_example", "--probe-dir", "/tmp/probes"] {
-        Command.kernels file _verbose probe_dir =>
-            String.beq file "motes/kernel_example"
+        Command.kernels { file, verbose, probe_dir, gpu_dir } =>
+            String.beq file "motes/kernel_example" && Bool.not verbose
                 && match probe_dir {
                     Option.some d => String.beq d "/tmp/probes",
                     Option.none => false,
+                }
+                && match gpu_dir {
+                    Option.none => true,
+                    Option.some _ => false,
+                },
+        _ => false,
+    }
+
+/// `--gpu-dir DIR` rides on the kernels command beside `--probe-dir` and is
+/// optional independently of it.
+#[test]
+def test_kernels_gpu_dir : Bool :=
+    match Command.from_args ["kernels", "motes/kernel_example", "--gpu-dir", "/tmp/gpu"] {
+        Command.kernels { file, verbose, probe_dir, gpu_dir } =>
+            String.beq file "motes/kernel_example" && Bool.not verbose
+                && match probe_dir {
+                    Option.none => match gpu_dir {
+                        Option.some d => String.beq d "/tmp/gpu",
+                        Option.none => false,
+                    },
+                    Option.some _ => false,
                 },
         _ => false,
     }

@@ -25,7 +25,8 @@ use llvm::link {link_ir, mkdir_parent}
 use llvm::target {TargetSpec, TargetPlan}
 use runtime {}
 use codegen::emit {CompiledProgram, compile_db_module_with_debug, compile_loaded_program, plan_loaded_kernels}
-use codegen::kernel::build {file_stem}
+use codegen::kernel::symbol {file_stem}
+use codegen::kernel::gpu {GpuKernel, render_gpu_kernel}
 use codegen::kernel::probe {ProbeModule, probe_module}
 use codegen::kernel::detect {KernelDiagnostic}
 use codegen::kernel::plan {KernelPlan}
@@ -3402,7 +3403,7 @@ def Command.dispatch (cmd : Command) : IO I64 :=
         // each other.
         Command.lint { files, workspace, quiet, deny, allow, list_rules, verbose } =>
             run_lint files workspace quiet deny allow list_rules verbose,
-        Command.kernels file verbose probe_dir => run_kernels file verbose probe_dir,
+        Command.kernels file verbose probe_dir gpu_dir => run_kernels file verbose probe_dir gpu_dir,
         Command.print_targets => run_print_targets,
         Command.lsp => run_lsp,
         Command.version => do {
@@ -3426,7 +3427,7 @@ def Command.dispatch (cmd : Command) : IO I64 :=
 /// are lowered by `mlir-opt` and fed to `mlir-runner` by
 /// `scripts/check-mlir-probes.sh`; this command only renders them.
 #[partial]
-def run_kernels (path : String) (verbose : Bool) (probe_dir : Option String) : IO I64 := do {
+def run_kernels (path : String) (verbose : Bool) (probe_dir : Option String) (gpu_dir : Option String) : IO I64 := do {
     let resolved <- resolve_build_input path "" "kernels";
     match resolved {
         Result.err msg => do { println msg; return 1 },
@@ -3441,6 +3442,7 @@ def run_kernels (path : String) (verbose : Bool) (probe_dir : Option String) : I
                         Result.ok ps => do {
                             print_kernel_plans verbose ps;
                             write_kernel_probes probe_dir ps;
+                            write_kernel_gpus gpu_dir ps;
                             return 0
                         },
                     }
@@ -3494,6 +3496,54 @@ def write_probe_file (dir : String) (stem : String) (m : ProbeModule) : IO Unit 
         },
     }
 
+/// Write a GPU module per ready, GPU-ready kernel when `--gpu-dir` was given.
+/// The text is the `gpu.module` + host launch pair; `scripts/check-mlir-ptx.sh`
+/// lowers it through the NVVM pipeline. Nothing here links.
+def write_kernel_gpus (dir : Option String) (plans : List KernelPlan) : IO Unit := match dir {
+    Option.none => IO.pure Unit.unit,
+    Option.some d => write_kernel_gpus_go d plans,
+}
+
+#[partial]
+def write_kernel_gpus_go (dir : String) (plans : List KernelPlan) : IO Unit := match plans {
+    List.empty => IO.pure Unit.unit,
+    List.cons p rest => do {
+        let _ <- write_one_gpu dir p;
+        write_kernel_gpus_go dir rest
+    },
+}
+
+def write_one_gpu (dir : String) (p : KernelPlan) : IO Unit :=
+    if KernelPlan.ready p then write_gpu_ready dir p
+    else println (String.concat_all ["gpu skipped for '", p.name, "': kernel is not ready"])
+
+def write_gpu_ready (dir : String) (p : KernelPlan) : IO Unit :=
+    let g : GpuKernel := render_gpu_kernel p.shape p.extract in
+    if String.is_empty g.text then gpu_skip_diags p.name g.diagnostics
+    else write_gpu_file dir g.stem g.text
+
+#[partial]
+def gpu_skip_diags (name : String) (diags : List KernelDiagnostic) : IO Unit := match diags {
+    List.empty => IO.pure Unit.unit,
+    List.cons d rest => do {
+        println (String.concat_all ["gpu skipped for '", name, "': ", KernelDiagnostic.render d]);
+        gpu_skip_diags name rest
+    },
+}
+
+def write_gpu_file (dir : String) (stem : String) (text : String) : IO Unit :=
+    match Path.of dir {
+        Result.err _ =>
+            println (String.concat_all
+                ["gpu skipped for '", stem, "': the gpu directory is empty"]),
+        Result.ok root => do {
+            let path : Path := Path.child_under root (String.concat stem ".gpu.mlir");
+            let _mk <- mkdir_parent path;
+            let _w <- IO.write_file path text;
+            IO.pure Unit.unit
+        },
+    }
+
 #[partial]
 def print_kernel_plans (verbose : Bool) (plans : List KernelPlan) : IO Unit := match plans {
     List.empty => IO.pure Unit.unit,
@@ -3508,7 +3558,7 @@ def print_kernel_plans (verbose : Bool) (plans : List KernelPlan) : IO Unit := m
 /// `-v`: the extracted body `scalar.mo` lowered, and the `.mlir` it produced.
 #[partial]
 def print_kernel_detail (verbose : Bool) (p : KernelPlan) : IO Unit :=
-    if verbose then println (String.concat_all ["    body: ", show_term p.body, "\n", p.text])
+    if verbose then println (String.concat_all ["    body: ", show_term p.extract.body, "\n", p.text])
     else IO.pure Unit.unit
 
 #[partial]

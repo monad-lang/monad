@@ -21,6 +21,7 @@ use lib::kernel::cache {
 use lib::kernel::detect {KernelDiagnostic}
 use lib::kernel::host {KernelAbi}
 use lib::kernel::plan {KernelPlan}
+use lib::kernel::symbol {file_stem}
 use llvm::link {compile_ir_to_obj, mkdir_parent}
 use lang::module {bench_step}
 use mlir::pipeline {cpu_pipeline}
@@ -135,16 +136,6 @@ def compile_miss (p : KernelPlan) (mlir : Path) (lowered : Path) (ll : Path)
             }
         }
     }
-}
-
-/// The kernel's symbol as a file name: `main::k` -> `main__k`, since `:` is
-/// not a portable file-name byte. The symbol itself keeps its `::`.
-#[partial]
-pub def file_stem (name : String) : String := match String.index_of name "::" {
-    Option.none => name,
-    Option.some i =>
-        String.concat_all [String.slice name 0 i, "__",
-            file_stem (String.slice name (i + 2) (String.length name - i - 2))],
 }
 
 #[partial]
