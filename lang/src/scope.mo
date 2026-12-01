@@ -28,7 +28,7 @@ use lib::typecheck::traverse {con_map_children, native_map_children, surface_map
 use lib::surface {
     ClassDefS, ClassS, DeclGroupS, DeclS, DefS, InductConstructorS, InductiveS,
     InstanceS, ParamS, SCon, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
-    surface_strip_ctx,
+    surface_decl_to_legacy, surface_strip_ctx,
 }
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
@@ -651,6 +651,136 @@ def build_scope_def (df : Def) (path : ModulePath) (acc : ScopeData) : ScopeData
             let with_constraints : ScopeData := scope_data_add_def_constraints with_body defname def_constraints in
             scope_data_add_def_dict_constraints with_constraints defname (qualifying_dict_constraints acc.dict_classes def_constraints typ term_)
     }
+
+// --- The same build over the surface tree (S5.3) ----------------------
+//
+// The scope build's input becomes `DeclGroupS` in S5.3, so the pre-check
+// pipeline no longer has to embed the whole tree just to feed it. The
+// EMBED still happens, because every registration below stores core `Term`
+// shapes (`ScopeData`'s tables are what the type checker reads) -- but it
+// happens HERE, one declaration at a time, and only for a declaration the
+// legacy registration actually looks at. A `use_ds`/`open_ds`/
+// `scoped_open_ds`/macro-form declaration reaches `build_scope_one_decl`
+// as its legacy twin and is skipped there, exactly as before.
+//
+// Pass 2 (`alias_decls_in_scope_s`) runs on the surface forms directly: a
+// `use`/`open` is a path plus a filter in both trees, and the alias it
+// registers is keyed by name, so there is nothing to embed. Keeping it on
+// `DeclS` is what lets the caller run the alias pass without paying for a
+// whole-tree embed on the side.
+//
+// The result is byte-identical to `build_scope_from_groups` over
+// `surface_decls_to_legacy`'s output: pass 1 delegates to the same
+// `build_scope_one_decl` after the same per-declaration embed, the group
+// fold stamps each group's own path the same way, and the dict-class seed
+// (`collect_dict_classes_s`) reads the same class declarations.
+
+/// One module's surface declarations -- `build_scope_from_groups_s` with a
+/// single group, the twin of `build_scope_from_decls`.
+pub def build_scope_from_decls_s (path : ModulePath) (decl_list : List DeclS) : ScopeData :=
+    build_scope_from_groups_s (List.cons (DeclGroupS.mk path decl_list) List.empty)
+
+/// `build_scope_from_groups`'s surface twin. The overall order is the same
+/// and load-bearing in the same places: seed the dict-class set from the
+/// WHOLE flattened list, fold pass 1 group by group (each group's own path
+/// stamped on its defs, so a cross-module qualified reference pair-matches
+/// the owner), add the builtins, then run pass 2 once over the flat view.
+pub def build_scope_from_groups_s (groups : List DeclGroupS) : ScopeData :=
+    let all_decls : List DeclS := decl_groups_s_flatten groups in
+    let empty : ScopeData := { scope_data_empty with dict_classes := collect_dict_classes_s all_decls } in
+    let with_decls : ScopeData := build_scope_from_groups_s_go groups empty in
+    let with_builtins : ScopeData := add_builtins with_decls in
+    if decls_have_aliasable_decls_s all_decls
+    then alias_decls_in_scope_s all_decls with_builtins
+    else with_builtins
+
+def build_scope_from_groups_s_go (groups : List DeclGroupS) (acc : ScopeData) : ScopeData :=
+    match groups {
+        List.empty => acc,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk gpath gdecls =>
+                    build_scope_from_groups_s_go rest (build_scope_from_decls_s_go gdecls gpath acc),
+            },
+    }
+
+def build_scope_from_decls_s_go (decl_list : List DeclS) (path : ModulePath) (acc : ScopeData) : ScopeData :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d ds =>
+            let new_acc : ScopeData := build_scope_one_decl_s d path acc in
+            build_scope_from_decls_s_go ds path new_acc,
+    }
+
+/// Register one surface declaration. The embed is per declaration, not one
+/// up-front pass: `surface_decl_to_legacy` answers a LIST (a `with` block
+/// is already spliced flat; a `scoped_open` fans out to one wrapped legacy
+/// declaration per inner declaration, which the legacy registration then
+/// unwraps), so the fold is over that list, in order.
+def build_scope_one_decl_s (d : DeclS) (path : ModulePath) (acc : ScopeData) : ScopeData :=
+    register_embedded_decls (surface_decl_to_legacy d) path acc
+
+def register_embedded_decls (ds : List Decl) (path : ModulePath) (acc : ScopeData) : ScopeData :=
+    match ds {
+        List.empty => acc,
+        List.cons d rest => register_embedded_decls rest path (build_scope_one_decl d path acc),
+    }
+
+/// Pass 2's cheap pre-check, over the surface tree: the same three forms
+/// make a re-walk necessary, and everything else (including the macro-phase
+/// forms) has nothing to alias.
+def decls_have_aliasable_decls_s (decl_list : List DeclS) : Bool :=
+    match decl_list {
+        List.empty => false,
+        List.cons d ds =>
+            match d {
+                DeclS.use_ds _ _ _ => true,
+                DeclS.open_ds _ _ => true,
+                DeclS.scoped_open_ds _ _ _ => true,
+                _ => decls_have_aliasable_decls_s ds,
+            },
+    }
+
+/// `alias_decls_in_scope`'s surface twin. `scoped_open_ds` recurses into
+/// its one wrapped declaration, exactly like the legacy twin -- the
+/// filter's aliases are applied BEFORE the inner declaration's own, so a
+/// nested shadowing alias wins the same way.
+def alias_decls_in_scope_s (decl_list : List DeclS) (acc : ScopeData) : ScopeData :=
+    match decl_list {
+        List.empty => acc,
+        List.cons d ds => alias_decls_in_scope_s ds (alias_one_decl_s d acc),
+    }
+
+def alias_one_decl_s (d : DeclS) (acc : ScopeData) : ScopeData :=
+    match d {
+        DeclS.use_ds path filter _public => apply_use_filter acc path filter,
+        DeclS.open_ds path filter => apply_open_filter acc path filter,
+        DeclS.scoped_open_ds path filter inner =>
+            alias_one_decl_s inner (apply_open_filter acc path filter),
+        _ => acc,
+    }
+
+/// `declared_type_names`'s surface twin: the same three declaration kinds
+/// introduce a type name, keyed by the same tail segment.
+def declared_type_names_s (decl_list : List DeclS) : List Identifier :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest => List.append (decl_type_names_s d) (declared_type_names_s rest),
+    }
+
+def decl_type_names_s (d : DeclS) : List Identifier :=
+    match d {
+        DeclS.inductive_ds i => List.cons (last_segment i.name) List.empty,
+        DeclS.struct_ds s => List.cons s.name List.empty,
+        DeclS.class_ds c => List.cons c.name List.empty,
+        _ => List.empty,
+    }
+
+/// `refine_scope_instances`'s surface twin -- same whole-graph-only
+/// contract as the legacy one (see its doc comment); the owner list comes
+/// from `declared_type_names_s` over the same program.
+pub def refine_scope_instances_s (decl_list : List DeclS) (sd : ScopeData) : ScopeData :=
+    { sd with instances := refine_scope_instance_groups (declared_type_names_s decl_list) sd.instances }
 
 /// Does a def body carry a real body, or is it a body-less declaration?
 /// A def without `:=` parses to a parameter `Term.lam` chain ending in

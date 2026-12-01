@@ -3,11 +3,11 @@
 /// built for it, because S3's contract is byte-identical output.
 
 use lang::types {
-    Attribute, Con, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix, Literal,
-    Location,
-    MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
-    StructLitField, Term, UseFilter, UseItem,
-    Multiplicity, SortLevel, Visibility, field_access_chain, show_name_path, term_loc,
+    Attribute, ClassDef, Con, DebugName, Decl, DeclGroup, Def, FieldPattern, Identifier, Infix,
+    InductConstructor, Literal, Location, MatchCase, ModulePath, NamePath, NameSet, NumSuffix,
+    OpenFilter, Operator, Scope, ScopeData, ScopeDef, Similar, StructLitField, Term, UseFilter,
+    UseItem, Multiplicity, SortLevel, Visibility, field_access_chain, name_map_values,
+    name_set_member, show_identifier, show_module_path, show_name_path, term_loc,
 }
 use lib::surface {
     ClassDefS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, ParamS, SCon, SLiteral, SMatchCase,
@@ -15,20 +15,27 @@ use lib::surface {
     surface_decls_to_legacy, surface_def_to_legacy, surface_strip_ctx,
     surface_to_legacy,
 }
-use lib::pretty {show_decl, show_decls}
+use lib::pretty {show_decl, show_decls, show_term}
 use lib::cfg {CfgEnv, CfgEnv.empty}
-use std::list {List.all, List.any, List.contains_by, List.filter_map}
+use std::list {List.all, List.any, List.contains_by, List.filter_map, List.intercalate}
 use std::map {HashMap}
 use std::path {Path}
 use lib::scope {
+    alias_decls_in_scope, alias_decls_in_scope_s,
+    build_scope_from_decls_s, build_scope_from_groups, build_scope_from_groups_s,
+    collect_dict_classes, collect_dict_classes_s,
     collect_infixes, collect_infixes_s, decl_groups_flatten, decl_groups_s_flatten,
     add_constraint_dict_params_decls, add_constraint_dict_params_decls_s,
     alias_map_empty, alias_map_insert, OpenAlias,
     collect_open_aliases, collect_open_aliases_s, decl_def_name_s,
+    declared_type_names, declared_type_names_s,
+    decls_have_aliasable_decls, decls_have_aliasable_decls_s,
     modpath_eq, promote_instance_decl_groups_s, promote_instance_defs, promote_instance_defs_s,
     resolve_infix_decl_groups, resolve_infix_decl_groups_s,
     resolve_infix_decls, resolve_infix_decls_s,
     resolve_open_alias_decls, resolve_open_alias_decls_s, resolve_open_alias_term_s,
+    scope_find_class, scope_find_def_body, scope_find_def_return_type, scope_find_def_sig,
+    scope_find_inductive,
 }
 use lang::module {
     DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s,
@@ -797,4 +804,209 @@ def test_decl_def_name_s_names_the_same_four_kinds : Bool :=
                 && List.contains_by String.beq "T" named
                 && List.contains_by String.beq "S" named
                 && List.contains_by String.beq "C" named,
+    }
+
+// ─── S5.3: the scope build over the surface tree ─────────────────────
+//
+// `build_scope_from_groups_s` must answer exactly the `ScopeData`
+// `build_scope_from_groups` answers from the embedded tree. Each pin
+// compares a rendered view of the tables the checker reads -- every
+// registered def (name, owner module, signature, body: pass-2 alias
+// entries included), plus a probe of type/class lookups -- rather than
+// asserting one hardcoded string, so a rendering change can never mask a
+// table difference.
+
+/// One source that spells every pass-1 registration kind plus both pass-2
+/// forms, and a dotted def name (`IO.println`) an `open IO {println}`
+/// aliases to a bare `println` (a `NamePath` key is its rendering, so
+/// `[IO, println]` and `["IO.println"]` are the same key).
+def s53_src : String :=
+    "use std::list {List.length}\n"
+        ++ "def IO.println (x : I64) : I64 := x\n"
+        ++ "open IO {println}\n"
+        ++ "def foo (x : I64) : I64 := x + 1\n"
+        ++ "type Colour { red, green }\n"
+        ++ "struct Point { x : I64, y : I64 }\n"
+        ++ "class Show2 A { def show2 (a : A) : String }\n"
+        ++ "instance Show2 I64 { def show2 x := \"i\" }\n"
+
+def s53_base_src : String := "def IO.println (x : I64) : I64 := x\n"
+
+def s53_open_src : String := "open IO {println}\n"
+
+def s53_scope_of (sd : ScopeData) : Scope := {
+    module_id := ModulePath.mk List.empty,
+    scope := sd,
+    parent := Option.none,
+    elaboration_pass := false,
+}
+
+def s53_def_view (d : ScopeDef) : String :=
+    String.concat (show_name_path d.name)
+        (String.concat "@"
+            (String.concat (show_module_path d.module)
+                (String.concat ":"
+                    (String.concat (show_term d.sig) (String.concat "/" (show_term d.body))))))
+
+def s53_defs_view (sd : ScopeData) : String :=
+    List.intercalate ";" (List.map s53_def_view (name_map_values sd.def_refs))
+
+def s53_opt_term (t : Option Term) : String :=
+    match t {
+        Option.some x => show_term x,
+        Option.none => "<none>",
+    }
+
+def s53_probe_names : List NamePath := [
+    NamePath.mk [Identifier.id "foo"],
+    NamePath.mk [Identifier.id "println"],
+    NamePath.mk [Identifier.id "IO.println"],
+    NamePath.mk [Identifier.id "Colour"],
+    NamePath.mk [Identifier.id "red"],
+    NamePath.mk [Identifier.id "Point"],
+    NamePath.mk [Identifier.id "Show2"],
+    NamePath.mk [Identifier.id "show2"],
+]
+
+def s53_lookup_view (name : NamePath) (sc : Scope) : String :=
+    String.concat (show_name_path name)
+        (String.concat "|"
+            (String.concat (s53_opt_term (scope_find_def_sig name sc))
+                (String.concat "|"
+                    (String.concat (s53_opt_term (scope_find_def_return_type name sc))
+                        (String.concat "|" (s53_opt_term (scope_find_def_body name sc)))))))
+
+def s53_ctor_view (c : InductConstructor) : String := show_name_path c.name
+
+def s53_ind_view (name : NamePath) (sc : Scope) : String :=
+    match scope_find_inductive name sc {
+        Result.ok ind =>
+            String.concat (show_name_path ind.name)
+                (String.concat ":" (List.intercalate "," (List.map s53_ctor_view ind.constructors))),
+        Result.err _ => "<none>",
+    }
+
+def s53_method_view (m : ClassDef) : String := show_identifier m.name
+
+def s53_class_view (name : NamePath) (sc : Scope) : String :=
+    match scope_find_class name sc {
+        Option.some cls =>
+            String.concat (show_identifier cls.name)
+                (String.concat ":" (List.intercalate "," (List.map s53_method_view cls.methods))),
+        Option.none => "<none>",
+    }
+
+def s53_lookup_views (sd : ScopeData) : String :=
+    let sc : Scope := s53_scope_of sd in
+    List.intercalate ";"
+        (List.map (fn (n : NamePath) =>
+            String.concat (s53_lookup_view n sc)
+                (String.concat "~" (String.concat (s53_ind_view n sc) (String.concat "~" (s53_class_view n sc)))))
+            s53_probe_names)
+
+def s53_view (sd : ScopeData) : String :=
+    String.concat (s53_defs_view sd) (String.concat "#" (s53_lookup_views sd))
+
+def s53_legacy_groups (groups : List DeclGroupS) : List DeclGroup :=
+    List.map (fn (g : DeclGroupS) => DeclGroup.mk g.path (surface_decls_to_legacy g.decls)) groups
+
+#[test]
+def test_build_scope_from_groups_s_agrees_with_the_legacy_build : Bool :=
+    match decls_parser_s (Text.of_string s53_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let path : ModulePath := ModulePath.mk [Identifier.id "t"] in
+            let groups_s : List DeclGroupS := [DeclGroupS.mk path ds_s] in
+            String.beq
+                (s53_view (build_scope_from_groups_s groups_s))
+                (s53_view (build_scope_from_groups (s53_legacy_groups groups_s))),
+    }
+
+/// The group fold's whole point: each group's declarations carry THAT
+/// group's module path, so a cross-module qualified reference can
+/// pair-match the owner. The rendered view includes the owner, so a fold
+/// that stamped one path on everything would fail here.
+#[test]
+def test_build_scope_from_groups_s_stamps_each_group_owner : Bool :=
+    let src_a : String := "def alpha : I64 := 1" in
+    let src_b : String := "def beta : I64 := 2" in
+    match decls_parser_s (Text.of_string src_a) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ da =>
+            match decls_parser_s (Text.of_string src_b) {
+                ParseResult.fail _ => false,
+                ParseResult.success _ db =>
+                    let pa : ModulePath := ModulePath.mk [Identifier.id "a"] in
+                    let pb : ModulePath := ModulePath.mk [Identifier.id "b"] in
+                    let groups_s : List DeclGroupS := [DeclGroupS.mk pa da, DeclGroupS.mk pb db] in
+                    let sd : ScopeData := build_scope_from_groups_s groups_s in
+                    let view : String := s53_defs_view sd in
+                    String.beq view (s53_defs_view (build_scope_from_groups (s53_legacy_groups groups_s)))
+                        && String.contains view "alpha@a:"
+                        && String.contains view "beta@b:"
+                        && Bool.not (String.contains view "alpha@b:")
+                        && Bool.not (String.contains view "beta@a:"),
+            },
+    }
+
+#[test]
+def test_decls_have_aliasable_decls_s_agrees_with_the_legacy_predicate : Bool :=
+    match decls_parser_s (Text.of_string s53_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let ds : List Decl := surface_decls_to_legacy ds_s in
+            decls_have_aliasable_decls_s ds_s && decls_have_aliasable_decls ds,
+    }
+
+#[test]
+def test_collect_dict_classes_s_agrees_with_the_legacy_seed : Bool :=
+    match decls_parser_s (Text.of_string s53_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let surface : NameSet := collect_dict_classes_s ds_s in
+            let legacy : NameSet := collect_dict_classes (surface_decls_to_legacy ds_s) in
+            let show2 : Identifier := Identifier.id "Show2" in
+            let foo : Identifier := Identifier.id "foo" in
+            name_set_member show2 surface
+                && name_set_member show2 legacy
+                && Bool.not (name_set_member foo surface)
+                && Bool.not (name_set_member foo legacy),
+    }
+
+def s53_names_view (names : List Identifier) : String :=
+    List.intercalate "," (List.map show_identifier names)
+
+#[test]
+def test_declared_type_names_s_agrees_with_the_legacy_walk : Bool :=
+    match decls_parser_s (Text.of_string s53_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            String.beq
+                (s53_names_view (declared_type_names_s ds_s))
+                (s53_names_view (declared_type_names (surface_decls_to_legacy ds_s))),
+    }
+
+/// Pass 2 in isolation: the base scope is built once (with the `_s`
+/// builder, so both sides start from the same tables) and only the alias
+/// pass differs. The alias it must register is the bare `println`.
+#[test]
+def test_alias_decls_in_scope_s_agrees_with_the_legacy_alias_pass : Bool :=
+    match decls_parser_s (Text.of_string s53_base_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ base_s =>
+            match decls_parser_s (Text.of_string s53_open_src) {
+                ParseResult.fail _ => false,
+                ParseResult.success _ open_s =>
+                    let path : ModulePath := ModulePath.mk [Identifier.id "t"] in
+                    let base : ScopeData := build_scope_from_decls_s path base_s in
+                    let surface : ScopeData := alias_decls_in_scope_s open_s base in
+                    let legacy : ScopeData := alias_decls_in_scope (surface_decls_to_legacy open_s) base in
+                    // The alias lands in `def_refs` under the BARE name (an
+                    // alias is a `ScopeDef` key, not a def signature), so the
+                    // rendered def table is where it shows up: equal to the
+                    // legacy pass's table, and strictly larger than the
+                    // pre-alias one.
+                    String.beq (s53_defs_view surface) (s53_defs_view legacy)
+                        && Bool.not (String.beq (s53_defs_view surface) (s53_defs_view base)),
+            },
     }
