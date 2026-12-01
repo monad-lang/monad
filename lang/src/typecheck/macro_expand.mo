@@ -26,11 +26,11 @@ use lang::types {
 use lib::typecheck::macro_apply {apply_term_macro, apply_term_macro_s}
 use lib::typecheck::meta_eval {meta_eval_invoke}
 use lib::typecheck::meta_reflect {
-    build_type_info_value, find_inductive_by_bare_name, reify_value_to_term,
-    str_val, strip_term_ctx, term_free_var_name,
+    build_type_info_value, find_inductive_by_bare_name, reify_value_to_surface,
+    reify_value_to_term, str_val, strip_term_ctx, term_free_var_name,
 }
 use lib::typecheck::traverse {result_bind, term_map_children_result}
-use lib::surface {SCon, SMatchCase, SStructLitField, Surface, surface_strip_ctx}
+use lib::surface {SCon, SLiteral, SMatchCase, SStructLitField, Surface, surface_strip_ctx}
 
 // ─── Application-spine helpers ─────────────────────────────────────
 //
@@ -408,9 +408,10 @@ pub def expand_term_with_meta
 //     the depth bound and an intrinsic, and the pure legacy wrapper
 //     (`expand_term`) swallows BOTH by returning `t` unchanged. `none`
 //     carries exactly that, and there is no caller for a message here.
-//   - No `MetaIntrinsicCtx`. The whole-graph pass owns `meta!` and runs
-//     after the embed (it is the legacy island), so a surface twin of that
-//     half would have neither a caller nor a way to be exercised.
+//   - No `MetaIntrinsicCtx` HERE. This pure per-file walk leaves `meta!`
+//     in place; the whole-graph walk over `Surface` (S5.4, further down)
+//     is the `Result`-returning twin that carries the environment and
+//     resolves the intrinsic.
 
 #[partial]
 def surface_spine_head (s : Surface) : Surface :=
@@ -729,6 +730,349 @@ def surface_resolve_quote (lookup : Identifier -> Option Surface) (s : Surface) 
         Option.none => s,
     }
 
+// ─── The whole-graph walk over `Surface` (S5.4) ──────────────────────
+//
+// The graph pass owns the `meta!`/`reflect_type_info!` intrinsic, and once
+// it runs on the surface tree the intrinsic has to be evaluable there too.
+// Only the WALK is new: the evaluation stays `Term`-shaped, since
+// `MetaIntrinsicCtx.mic_dispatched` is the meta-def environment as
+// `List Decl` (meta defs are evaluated by the ordinary evaluator) and
+// `mic_inductives` is the graph's own. The subject is reflected from
+// `Surface`, and a term-position meta call's `Expr` result is reified
+// straight back to `Surface` (`reify_value_to_surface`), so no
+// Term->Surface inversion is needed.
+
+/// `term_free_var_name`'s surface twin: the plain (possibly still
+/// sentinel-indexed, `DebugName`-named) variable reference both intrinsic
+/// arguments have to be.
+pub def surface_free_var_name (s : Surface) : Option String :=
+    match surface_strip_ctx s {
+        Surface.var _idx dbg =>
+            match dbg {
+                DebugName.named id => Option.some (show_identifier id),
+                DebugName.unnamed => Option.none,
+            },
+        _ => Option.none,
+    }
+
+/// `term_map_children_result`'s surface twin -- the child coverage is the
+/// same as `surface_map_children_opt`'s, one `Surface` case per arm.
+def surface_map_children_res (f : Surface -> Result String Surface) (s : Surface) : Result String Surface :=
+    match s {
+        Surface.var idx dbg => Result.ok (Surface.var idx dbg),
+        Surface.var_macro idx dbg => Result.ok (Surface.var_macro idx dbg),
+        Surface.lam b typ body =>
+            result_bind (f typ) (fn (typ2 : Surface) =>
+                result_bind (f body) (fn (body2 : Surface) =>
+                    Result.ok (Surface.lam b typ2 body2))),
+        Surface.pi b arg ret =>
+            result_bind (f arg) (fn (arg2 : Surface) =>
+                result_bind (f ret) (fn (ret2 : Surface) =>
+                    Result.ok (Surface.pi b arg2 ret2))),
+        Surface.app callee arg =>
+            result_bind (f callee) (fn (callee2 : Surface) =>
+                result_bind (f arg) (fn (arg2 : Surface) =>
+                    Result.ok (Surface.app callee2 arg2))),
+        Surface.lit value => Result.ok (Surface.lit value),
+        Surface.sort level => Result.ok (Surface.sort level),
+        Surface.quote_ inner =>
+            result_bind (f inner) (fn (inner2 : Surface) =>
+                Result.ok (Surface.quote_ inner2)),
+        Surface.ctx loc inner =>
+            result_bind (f inner) (fn (inner2 : Surface) =>
+                Result.ok (Surface.ctx loc inner2)),
+        Surface.hole => Result.ok Surface.hole,
+        Surface.match_ scrut cases =>
+            result_bind (f scrut) (fn (scrut2 : Surface) =>
+                result_bind (surface_match_cases_res f cases) (fn (cases2 : List SMatchCase) =>
+                    Result.ok (Surface.match_ scrut2 cases2))),
+        Surface.if_ one two three =>
+            result_bind (f one) (fn (one2 : Surface) =>
+                result_bind (f two) (fn (two2 : Surface) =>
+                    result_bind (f three) (fn (three2 : Surface) =>
+                        Result.ok (Surface.if_ one2 two2 three2)))),
+        Surface.struct_lit fields type_name =>
+            result_bind (surface_struct_fields_res f fields) (fn (fields2 : List SStructLitField) =>
+                result_bind (surface_opt_map_res f type_name) (fn (tn2 : Option Surface) =>
+                    Result.ok (Surface.struct_lit fields2 tn2))),
+        Surface.struct_update base fields =>
+            result_bind (f base) (fn (base2 : Surface) =>
+                result_bind (surface_struct_fields_res f fields) (fn (fields2 : List SStructLitField) =>
+                    Result.ok (Surface.struct_update base2 fields2))),
+        Surface.con c =>
+            result_bind (surface_opts_res f c.args) (fn (args2 : List (Option Surface)) =>
+                Result.ok (Surface.con (SCon.mk c.name c.typ_name c.num_args args2))),
+    }
+
+#[partial]
+def surface_match_cases_res (f : Surface -> Result String Surface)
+    (cs : List SMatchCase) : Result String (List SMatchCase) :=
+    match cs {
+        List.empty => Result.ok List.empty,
+        List.cons c rest =>
+            result_bind (surface_match_case_res f c) (fn (c2 : SMatchCase) =>
+                result_bind (surface_match_cases_res f rest) (fn (rest2 : List SMatchCase) =>
+                    Result.ok (List.cons c2 rest2))),
+    }
+
+def surface_match_case_res (f : Surface -> Result String Surface) (c : SMatchCase) : Result String SMatchCase :=
+    result_bind (f c.body) (fn (body2 : Surface) =>
+        Result.ok (SMatchCase.mk c.name c.args body2 c.field_pattern c.typ_name))
+
+#[partial]
+def surface_struct_fields_res (f : Surface -> Result String Surface)
+    (fs : List SStructLitField) : Result String (List SStructLitField) :=
+    match fs {
+        List.empty => Result.ok List.empty,
+        List.cons fld rest =>
+            result_bind (f fld.value) (fn (value2 : Surface) =>
+                result_bind (surface_struct_fields_res f rest) (fn (rest2 : List SStructLitField) =>
+                    Result.ok (List.cons (SStructLitField.mk fld.name value2) rest2))),
+    }
+
+def surface_opt_map_res (f : Surface -> Result String Surface) (t : Option Surface) : Result String (Option Surface) :=
+    match t {
+        Option.some x =>
+            result_bind (f x) (fn (x2 : Surface) => Result.ok (Option.some x2)),
+        Option.none => Result.ok Option.none,
+    }
+
+#[partial]
+def surface_opts_res (f : Surface -> Result String Surface)
+    (ts : List (Option Surface)) : Result String (List (Option Surface)) :=
+    match ts {
+        List.empty => Result.ok List.empty,
+        List.cons t rest =>
+            result_bind (surface_opt_map_res f t) (fn (t2 : Option Surface) =>
+                result_bind (surface_opts_res f rest) (fn (rest2 : List (Option Surface)) =>
+                    Result.ok (List.cons t2 rest2))),
+    }
+
+/// Short-circuiting map over a surface list, in order (the twin of
+/// `map_terms_result`).
+#[partial]
+def surface_map_terms_res (f : Surface -> Result String Surface) (ts : List Surface) : Result String (List Surface) :=
+    match ts {
+        List.empty => Result.ok List.empty,
+        List.cons x rest =>
+            result_bind (f x) (fn (x2 : Surface) =>
+                result_bind (surface_map_terms_res f rest) (fn (rest2 : List Surface) =>
+                    Result.ok (List.cons x2 rest2))),
+    }
+
+#[partial]
+def surface_expand_term_res_go
+    (lookup : Identifier -> Option Surface)
+    (ctx : Option MetaIntrinsicCtx)
+    (depth : I64)
+    (s : Surface) : Result String Surface :=
+    if I64.gt depth max_expansion_depth then
+        Result.err "macro expansion exceeded the depth limit (does a macro expand into itself?)"
+    else
+        // Head first, shape second -- the same dispatch order the pure
+        // surface walk above uses (`surface_expand_term_go`).
+        match surface_macro_call_head s {
+            Option.some macro_name =>
+                let deeper : Surface -> Result String Surface :=
+                    surface_expand_term_res_go lookup ctx (I64.add depth 1) in
+                if is_intrinsic_ident macro_name then
+                    surface_expand_intrinsic_go deeper ctx macro_name (surface_spine_args s List.empty)
+                else
+                    match lookup macro_name {
+                        Option.some macro_body =>
+                            result_bind
+                                (surface_map_terms_res deeper (surface_spine_args s List.empty))
+                                (fn (args : List Surface) =>
+                                    surface_apply_macro_expansion_res_go lookup ctx (I64.add depth 1) macro_body args),
+                        Option.none => surface_map_children_res (surface_expand_term_res_go lookup ctx depth) s,
+                    },
+            Option.none =>
+                match s {
+                    Surface.quote_ inner =>
+                        result_bind (surface_resolve_quote_res_go lookup ctx depth inner) (fn (inner2 : Surface) =>
+                            Result.ok (Surface.quote_ inner2)),
+                    _ => surface_map_children_res (surface_expand_term_res_go lookup ctx depth) s,
+                },
+        }
+
+#[partial]
+def surface_resolve_quote_res_go
+    (lookup : Identifier -> Option Surface)
+    (ctx : Option MetaIntrinsicCtx)
+    (depth : I64)
+    (s : Surface) : Result String Surface :=
+    if I64.gt depth max_expansion_depth then
+        Result.err "macro expansion exceeded the depth limit (does a macro expand into itself?)"
+    else if surface_is_unquote_call s then
+        match surface_exactly_one (surface_spine_args s List.empty) {
+            Option.some arg => surface_expand_term_res_go lookup ctx depth arg,
+            Option.none => surface_map_children_res (surface_resolve_quote_res_go lookup ctx depth) s,
+        }
+    else
+        match surface_macro_call_head s {
+            Option.some macro_name =>
+                let deeper : Surface -> Result String Surface :=
+                    surface_resolve_quote_res_go lookup ctx (I64.add depth 1) in
+                if is_intrinsic_ident macro_name then
+                    surface_expand_intrinsic_go deeper ctx macro_name (surface_spine_args s List.empty)
+                else
+                    match lookup macro_name {
+                        Option.some macro_body =>
+                            result_bind
+                                (surface_map_terms_res deeper (surface_spine_args s List.empty))
+                                (fn (args : List Surface) =>
+                                    surface_apply_macro_expansion_res_go lookup ctx (I64.add depth 1) macro_body args),
+                        Option.none => surface_map_children_res (surface_resolve_quote_res_go lookup ctx depth) s,
+                    },
+            Option.none => surface_map_children_res (surface_resolve_quote_res_go lookup ctx depth) s,
+        }
+
+// The two cycle members below carry `#[terminating]` rather than
+// `#[partial]`: the two are equivalent for the termination checker, and the
+// style ratchet counts `#[partial]` on a def that does not name itself
+// (`partial_attr_no_self_call`), which a mutually recursive cluster inflates.
+#[terminating]
+def surface_apply_macro_expansion_res_go
+    (lookup : Identifier -> Option Surface) (ctx : Option MetaIntrinsicCtx) (depth : I64)
+    (macro_body : Surface) (args : List Surface) : Result String Surface :=
+    surface_strip_applied_quote_res_go lookup ctx depth (apply_term_macro_s macro_body args)
+
+#[terminating]
+def surface_strip_applied_quote_res_go
+    (lookup : Identifier -> Option Surface) (ctx : Option MetaIntrinsicCtx) (depth : I64)
+    (applied : Surface) : Result String Surface :=
+    match surface_strip_ctx applied {
+        Surface.quote_ inner =>
+            result_bind (surface_resolve_quote_res_go lookup ctx depth inner) (fn (resolved : Surface) =>
+                surface_expand_term_res_go lookup ctx depth resolved),
+        _ => surface_expand_term_res_go lookup ctx depth applied,
+    }
+
+def surface_expand_intrinsic_go
+    (expand : Surface -> Result String Surface)
+    (ctx : Option MetaIntrinsicCtx)
+    (name : Identifier)
+    (args : List Surface) : Result String Surface :=
+    result_bind (surface_map_terms_res expand args) (fn (args2 : List Surface) =>
+        match ctx {
+            // The pure per-file walk has no evaluation environment; leave
+            // the call for the whole-graph pass rather than failing here.
+            Option.none => Result.err (String.concat (show_identifier name)
+                "!: the meta intrinsic needs the whole-graph expansion environment"),
+            Option.some c => surface_dispatch_meta c name args2,
+        })
+
+/// The intrinsic's arity diagnostic, spelled once: every bad shape below
+/// reports it with the author's own `name!` spelling.
+def surface_intrinsic_arity_error (name : Identifier) : String :=
+    String.concat (show_identifier name)
+        "! expects 2 arguments (a subject and a meta-function name)"
+
+/// `dispatch_meta`'s surface twin -- the argument SHAPES are read from
+/// `Surface`, the evaluation and the result's reification are the shared
+/// `Term`/`Value` machinery.
+def surface_dispatch_meta (ctx : MetaIntrinsicCtx) (name : Identifier) (args : List Surface) : Result String Surface :=
+    match args {
+        List.cons subject rest =>
+            match rest {
+                List.cons meta_ref rest2 =>
+                    match rest2 {
+                        List.empty =>
+                            result_bind
+                                (surface_reflect_subject name subject ctx.mic_inductives)
+                                (fn (subject_value : Value) =>
+                                    match surface_free_var_name meta_ref {
+                                        Option.none => Result.err (String.concat (show_identifier name)
+                                            "!: second argument must name a top-level def"),
+                                        Option.some meta_name =>
+                                            result_bind
+                                                (meta_eval_invoke ctx.mic_dispatched
+                                                    (single_name_path meta_name) subject_value)
+                                                (fn (result_value : Value) =>
+                                                    match reify_value_to_surface result_value {
+                                                        Result.err message =>
+                                                            Result.err
+                                                                (String.concat (show_identifier name)
+                                                                    (String.concat "!: " message)),
+                                                        Result.ok reified => Result.ok reified,
+                                                    }),
+                                    }),
+                        List.cons _ _ => Result.err (surface_intrinsic_arity_error name),
+                    },
+                List.empty => Result.err (surface_intrinsic_arity_error name),
+            },
+        List.empty => Result.err (surface_intrinsic_arity_error name),
+    }
+
+def surface_reflect_subject (name : Identifier) (subject : Surface)
+    (inds : List Inductive) : Result String Value :=
+    surface_reflect_stripped name (surface_strip_ctx subject) inds
+
+def surface_reflect_stripped (name : Identifier) (stripped : Surface)
+    (inds : List Inductive) : Result String Value :=
+    match stripped {
+        Surface.lit l => surface_reflect_literal_subject name l stripped inds,
+        _ => surface_reflect_type_subject name stripped inds,
+    }
+
+def surface_reflect_literal_subject (name : Identifier) (l : SLiteral)
+    (stripped : Surface) (inds : List Inductive) : Result String Value :=
+    match l {
+        SLiteral.str value => Result.ok (str_val value),
+        _ => surface_reflect_type_subject name stripped inds,
+    }
+
+def surface_reflect_type_subject (name : Identifier) (stripped : Surface)
+    (inds : List Inductive) : Result String Value :=
+    match surface_free_var_name stripped {
+        Option.none => Result.err (String.concat (show_identifier name)
+            "!: first argument must be a string literal or a type name"),
+        Option.some type_name =>
+            match find_inductive_by_bare_name inds type_name {
+                Option.none => Result.err (String.concat (show_identifier name)
+                    (String.concat "!: unknown type " type_name)),
+                Option.some ind =>
+                    match build_type_info_value ind {
+                        Result.err e => Result.err e,
+                        Result.ok v => Result.ok v,
+                    },
+            },
+    }
+
+/// `scan_live_call`'s surface twin: detection only, aborting at the first
+/// intrinsic or registered macro call.
+#[partial]
+pub def surface_scan_live_call (lookup : Identifier -> Option Surface) (s : Surface) : Result String Surface :=
+    match s {
+        Surface.app _ _ =>
+            match surface_macro_call_head s {
+                Option.some name =>
+                    if is_intrinsic_ident name then Result.err "found"
+                    else
+                        match lookup name {
+                            Option.some _ => Result.err "found",
+                            Option.none => surface_map_children_res (surface_scan_live_call lookup) s,
+                        },
+                Option.none => surface_map_children_res (surface_scan_live_call lookup) s,
+            },
+        _ => surface_map_children_res (surface_scan_live_call lookup) s,
+    }
+
+pub def surface_term_has_live_call (lookup : Identifier -> Option Surface) (s : Surface) : Bool :=
+    match surface_scan_live_call lookup s {
+        Result.ok _ => false,
+        Result.err _ => true,
+    }
+
+/// The whole-graph entry point over `Surface`: ordinary macros plus the
+/// term-position `meta!`/`reflect_type_info!` intrinsic, with real error
+/// propagation (`expand_term_with_meta`'s twin).
+pub def surface_expand_term_with_meta
+    (lookup : Identifier -> Option Surface)
+    (ctx : MetaIntrinsicCtx)
+    (s : Surface) : Result String Surface :=
+    surface_expand_term_res_go lookup (Option.some ctx) 0 s
+
 // ─── Tests ───────────────────────────────────────────────────────────
 //
 // Hand-built lookup functions + `Term` fixtures, no pipeline wiring.
@@ -1026,3 +1370,71 @@ def test_surface_resolve_quote_unwraps_unquote : Bool :=
     let unquote_ref : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "unquote")) in
     let inner : Surface := Surface.app unquote_ref (Surface.sort (SortLevel.concrete 13)) in
     I64.beq (surface_level_of_me (surface_resolve_quote surface_double_lookup_s inner)) 13
+
+// ── The whole-graph surface walk (S5.4) ──
+//
+// The same fixtures, surface-side. The evaluation ENVIRONMENT is the same
+// empty `MetaIntrinsicCtx` the term-position pins use, so these cover the
+// walk's parity on macros and on the intrinsic's error plumbing; the real
+// evaluation is covered by the graph-pass differential in
+// `lang/src/tests/surface_tests.mo`.
+
+def surface_echo_meta : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "echo_meta"))
+
+#[test]
+def test_surface_expand_term_with_meta_expands_a_registered_macro_call : Bool :=
+    let call : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named surface_double_ident_s))
+            (Surface.sort (SortLevel.concrete 9)) in
+    match surface_expand_term_with_meta surface_double_lookup_s empty_meta_ctx call {
+        Result.ok expanded => I64.beq (surface_level_of_me expanded) 9,
+        Result.err _ => false,
+    }
+
+#[test]
+def test_surface_meta_intrinsic_requires_two_args : Bool :=
+    let call : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named (Identifier.id "meta")))
+            (Surface.lit (SLiteral.str "hi")) in
+    match surface_expand_term_with_meta (fn (id : Identifier) => Option.none) empty_meta_ctx call {
+        Result.err message => String.contains message "expects 2 arguments",
+        Result.ok _ => false,
+    }
+
+#[test]
+def test_surface_meta_intrinsic_rejects_an_unreflectable_subject : Bool :=
+    let subject : Surface := Surface.sort (SortLevel.concrete 0) in
+    let call : Surface :=
+        Surface.app
+            (Surface.app (Surface.var_macro 0 (DebugName.named (Identifier.id "meta"))) subject)
+            surface_echo_meta in
+    match surface_expand_term_with_meta (fn (id : Identifier) => Option.none) empty_meta_ctx call {
+        Result.err message => String.contains message "first argument",
+        Result.ok _ => false,
+    }
+
+#[test]
+def test_surface_meta_intrinsic_reflects_a_string_subject_then_evaluates : Bool :=
+    let call : Surface :=
+        Surface.app
+            (Surface.app (Surface.var_macro 0 (DebugName.named (Identifier.id "meta")))
+                (Surface.lit (SLiteral.str "hi")))
+            surface_echo_meta in
+    match surface_expand_term_with_meta (fn (id : Identifier) => Option.none) empty_meta_ctx call {
+        Result.err message => String.contains message "failed to lower",
+        Result.ok _ => false,
+    }
+
+#[test]
+def test_surface_scan_live_call_agrees_with_the_legacy_scan : Bool :=
+    let live : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named surface_double_ident_s))
+            (Surface.sort (SortLevel.concrete 1)) in
+    let quiet : Surface :=
+        Surface.app (Surface.var 0 (DebugName.named (Identifier.id "f")))
+            (Surface.sort (SortLevel.concrete 1)) in
+    let intrinsic : Surface :=
+        Surface.app (Surface.var_macro 0 (DebugName.named (Identifier.id "meta"))) Surface.hole in
+    surface_term_has_live_call surface_double_lookup_s live
+        && Bool.not (surface_term_has_live_call surface_double_lookup_s quiet)
+        && surface_term_has_live_call (fn (id : Identifier) => Option.none) intrinsic

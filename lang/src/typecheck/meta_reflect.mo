@@ -505,6 +505,12 @@ pub def reify_value_to_term (v : Value) : Result String Term :=
         Result.ok s => Result.ok (surface_to_legacy s),
     }
 
+/// The surface twin: the same reification, left as `Surface`. The graph
+/// pass runs before the embed from S5.4 on, so a term-position meta result
+/// must not be embedded on its way back into the tree.
+pub def reify_value_to_surface (v : Value) : Result String Surface :=
+    reify_expr_value List.empty v
+
 /// `e_error message` — reject the meta function's whole result with
 /// `message`, reported as an ordinary macro-expansion error by the caller.
 def reify_e_error (args : List Value) : Result String Surface :=
@@ -1026,13 +1032,17 @@ def reify_decls_go (vs : List Value) : Result String (List DeclS) :=
 /// program. A `d_error` anywhere short-circuits the whole call, per
 /// `init/meta.mo`'s own doc comment.
 def reify_decls_value_to_decls (v : Value) : Result String (List Decl) :=
+    match reify_decls_value_to_decls_s v {
+        Result.err e => Result.err e,
+        Result.ok ds => Result.ok (surface_decls_to_legacy ds),
+    }
+
+/// The surface twin: declared meta output stays `DeclS`, so a generated
+/// declaration enters the pipeline where a parsed one does (S5.4).
+pub def reify_decls_value_to_decls_s (v : Value) : Result String (List DeclS) :=
     match value_list_to_values v {
         Result.err e => Result.err e,
-        Result.ok vs =>
-            match reify_decls_go vs {
-                Result.err e => Result.err e,
-                Result.ok ds => Result.ok (surface_decls_to_legacy ds),
-            },
+        Result.ok vs => reify_decls_go vs,
     }
 
 // ─── Tests ───────────────────────────────────────────────────────────
