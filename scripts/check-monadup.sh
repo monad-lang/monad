@@ -43,8 +43,18 @@ done
 ok "sources asset carries the five motes' manifests, sources and runtime.c"
 
 root_manifest="$(tar -xzOf "$asset" mote.toml)"
-grep -qF 'members = ["init", "std", "sys", "llvm", "runtime"]' <<<"$root_manifest" \
-  || die "sources asset's root mote.toml does not declare the motes as members"
+# MEMBERSHIP, not an exact string. The `members` array grows whenever a mote
+# joins the sources asset (the web profile added `oak`, `web_wasm`, `jsgen`,
+# `trunk` and friends), and pinning the whole line meant every such addition
+# broke this check while the property it names -- "the five core motes are
+# members" -- still held. Read the array out and look for each name.
+members_line="$(grep -E '^members = \[' <<<"$root_manifest" || true)"
+[ -n "$members_line" ] \
+  || die "sources asset's root mote.toml has no 'members = [...]' line"
+for m in init std sys llvm runtime; do
+  grep -qF "\"$m\"" <<<"$members_line" \
+    || die "sources asset's root mote.toml does not list '$m' in members"
+done
 for m in init std sys llvm runtime; do
   grep -qF "[workspace.dependencies.$m]" <<<"$root_manifest" \
     || die "sources asset's root mote.toml does not declare [workspace.dependencies.$m]; the staged member inherits it"
