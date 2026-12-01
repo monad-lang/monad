@@ -48,7 +48,7 @@
 use lib::ir {
     MlirBlock, MlirBlockSeparator, MlirBlockSeparator.else_arm,
     MlirBlockSeparator.labelled, MlirFunction, MlirModule, MlirOp, MlirParam,
-    MlirType, show_mlir_type, symbol_ref,
+    MlirType, show_mlir_attrs, show_mlir_params, show_mlir_type, symbol_ref,
 }
 
 /// Two spaces per nesting level, which is MLIR's own pretty-printer
@@ -56,11 +56,59 @@ use lib::ir {
 /// `scripts/check-mlir-goldens.sh` will see.
 def indent (depth : I64) : String := String.repeat "  " depth
 
-/// A whole module: each function at top level, one blank line between.
+/// A whole module: the flat CPU form, or a `module attributes {…}` wrapper.
+///
+/// The wrapper exists only for GPU modules (`gpu.container_module` and a
+/// nested `gpu.module`). `attributes`/`ops` are rendered to strings before
+/// the emptiness test: testing the lists and then using them in the other
+/// arm is the affine rule's double use, and a rendered string is `Copy`.
 #[partial]
 pub def print_module (module_ : MlirModule) : String := match module_ {
-    { functions := functions } => print_functions functions,
+    { functions, attributes, ops } =>
+        let attr_text : String := show_mlir_attrs attributes in
+        let ops_text : String := top_ops_text ops 1 in
+        if String.is_empty attr_text && String.is_empty ops_text
+        then print_functions functions
+        else print_container attr_text ops_text functions,
 }
+
+/// `module attributes {…} { <ops> <functions> }`.
+///
+/// `attr_text` is `show_mlir_attrs`'s output, which already begins with the
+/// space before `{`. The `attributes` keyword is not optional when a
+/// dictionary is present: `module attributes {…} {`. A wrapper with only
+/// top-level ops (no attributes) is plain `module {`.
+#[partial]
+def print_container (attr_text : String) (ops_text : String) (functions : List MlirFunction) : String :=
+    let header : String :=
+        if String.is_empty attr_text then "module {" else "module attributes" ++ attr_text ++ " {" in
+    let body := String.concat ops_text (functions_at functions 1) in
+    String.concat header (String.concat body "\n}\n")
+
+/// Top-level ops before the functions, each already starting with its own
+/// newline and indent (`print_op`'s shape).
+#[partial]
+def top_ops_text (ops : List MlirOp) (depth : I64) : String :=
+    String.concat_list (List.reverse (top_ops_go ops depth List.empty))
+
+#[partial]
+def top_ops_go (ops : List MlirOp) (depth : I64) (acc : List String) : List String := match ops {
+    List.empty => acc,
+    List.cons op rest => top_ops_go rest depth (List.cons (print_op op depth) acc),
+}
+
+/// Functions inside a wrapper, each starting on its own line at `depth`.
+#[partial]
+def functions_at (functions : List MlirFunction) (depth : I64) : String :=
+    String.concat_list (List.reverse (functions_at_go functions depth List.empty))
+
+#[partial]
+def functions_at_go (functions : List MlirFunction) (depth : I64) (acc : List String) : List String :=
+    match functions {
+        List.empty => acc,
+        List.cons f rest =>
+            functions_at_go rest depth (List.cons ("\n" ++ print_function_body f depth) acc),
+    }
 
 #[partial]
 def print_functions (functions : List MlirFunction) : String :=
@@ -81,10 +129,17 @@ def print_functions_go (functions : List MlirFunction) (acc : List String) : Lis
 /// its output would otherwise differ by whitespace alone -- which is a
 /// diff nobody reads and every reviewer has to re-derive.
 #[partial]
-def print_function (f : MlirFunction) : String := match f {
+def print_function (f : MlirFunction) : String := print_function_body f 0 ++ "\n"
+
+/// One function at `depth`, WITHOUT a leading newline: the flat form's caller
+/// owns the blank line between functions, and a wrapper's caller adds the
+/// newline before each function.
+#[partial]
+def print_function_body (f : MlirFunction) (depth : I64) : String := match f {
     { name, params, results, body, loc, visibility } =>
         let head := function_header name params results visibility loc in
-        String.concat head (String.concat (print_block body 1) "\n}") ++ "\n",
+        String.concat (indent depth) head ++ String.concat (print_block body (depth + 1))
+            (String.concat "\n" (String.concat (indent depth) "}")),
 }
 
 /// `func.func private @name(%a: memref<16xf32> {llvm.noalias}, %b: i32) -> f64 {`
@@ -128,30 +183,7 @@ def print_types_go (tys : List MlirType) (acc : List String) : List String := ma
 /// i32` is `expected ','` from `mlir-opt`, which is what the first version
 /// of this file produced and what the golden harness caught.
 #[partial]
-def print_params (params : List MlirParam) : String :=
-    String.concat_list (List.reverse (print_params_go params List.empty))
-
-#[partial]
-def print_params_go (params : List MlirParam) (acc : List String) : List String :=
-    match params {
-        List.empty => acc,
-        List.cons p rest =>
-            print_params_go rest
-                (List.cons (print_param_with_separator p (List.is_empty rest)) acc),
-    }
-
-/// `p`'s text, with `, ` appended unless it is the last parameter.
-#[partial]
-def print_param_with_separator (p : MlirParam) (last : Bool) : String :=
-    let body := print_param p in
-    if last then body else body ++ ", "
-
-#[partial]
-def print_param (p : MlirParam) : String := match p {
-    { name, ty, noalias } =>
-        let base := "%" ++ name ++ ": " ++ show_mlir_type ty in
-        if noalias then base ++ " {llvm.noalias}" else base,
-}
+def print_params (params : List MlirParam) : String := show_mlir_params params
 
 /// A block at `depth`: its label (when it has one), its block arguments,
 /// and its ops.

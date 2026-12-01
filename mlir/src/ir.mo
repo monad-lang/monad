@@ -231,15 +231,21 @@ pub struct MlirFunction {
     visibility : String,
 }
 
-/// A whole `.mlir` file: the functions, in order.
+/// A whole `.mlir` file: top-level ops and functions, in order.
 ///
-/// A flat function list rather than a `builtin.module` op with a region.
-/// Module level IS the file's top level in MLIR -- a bare top-level
-/// `func.func` is module-level, and `mlir-opt` re-prints it exactly that
-/// way -- so modelling the implicit module as an explicit region would add
-/// a nesting level that the tools then disagree with.
+/// CPU kernels are a flat function list: module level IS the file's top
+/// level in MLIR -- a bare top-level `func.func` is module-level, and
+/// `mlir-opt` re-prints it exactly that way. A GPU module is not flat: it
+/// needs `module attributes {gpu.container_module} { gpu.module @name { … }
+/// … }`, so `attributes` and `ops` are the wrapper's header and body. Both
+/// empty renders the historical flat form byte-for-byte, which the probe
+/// concatenation and every existing golden depend on.
 pub struct MlirModule {
     functions : List MlirFunction,
+    /// The enclosing `module attributes {…}`; empty means no wrapper.
+    attributes : List MlirAttr,
+    /// Top-level ops printed before the functions -- a `gpu.module` today.
+    ops : List MlirOp,
 }
 
 // ─── type constructors ───────────────────────────────────────────────
@@ -375,9 +381,17 @@ pub def MlirFunction.function (name : String) (params : List MlirParam)
     { name := name, params := params, results := results, body := body,
         loc := "", visibility := "" }
 
-/// A module of `functions`, in order.
+/// A module of `functions`, in order -- the flat CPU form.
 pub def MlirModule.of_functions (functions : List MlirFunction) : MlirModule :=
-    { functions := functions }
+    { functions := functions, attributes := List.empty, ops := List.empty }
+
+/// A wrapped module: `module attributes {…} { <ops> <functions> }`.
+///
+/// `attributes` is non-empty for every GPU module (`gpu.container_module`),
+/// and `ops` carries the `gpu.module` the functions launch.
+pub def MlirModule.with_container (attributes : List MlirAttr) (ops : List MlirOp)
+    (functions : List MlirFunction) : MlirModule :=
+    { functions := functions, attributes := attributes, ops := ops }
 
 // ─── scalar renderers ────────────────────────────────────────────────
 //
@@ -415,6 +429,40 @@ pub def show_mlir_value (val : MlirValue) : String := match val {
     MlirValue.ssa name => String.concat "%" name,
     MlirValue.arg_ index => String.concat "%arg" (I64.to_string index),
 }
+
+/// `%name: type`, with `{llvm.noalias}` on the argument when it carries it.
+///
+/// Here rather than in `print.mo` because a `gpu.func` header is composed by
+/// `dialect/gpu.mo`, and dialect modules import `ir`/`common` only -- the
+/// printer's copy would be a second spelling of the same syntax.
+pub def show_mlir_param (p : MlirParam) : String := match p {
+    { name, ty, noalias } =>
+        let base := "%" ++ name ++ ": " ++ show_mlir_type ty in
+        if noalias then base ++ " {llvm.noalias}" else base,
+}
+
+/// `%a: memref<16xf32>, %n: i32` -- the parameter list of every function
+/// header, `gpu.func` included.
+#[partial]
+pub def show_mlir_params (params : List MlirParam) : String :=
+    String.concat_list (List.reverse (show_params_go params List.empty))
+
+#[partial]
+def show_params_go (params : List MlirParam) (acc : List String) : List String :=
+    match params {
+        List.empty => acc,
+        List.cons p rest =>
+            show_params_go rest
+                (List.cons (param_with_separator p (List.is_empty rest)) acc),
+    }
+
+/// `p`'s text, with `, ` appended unless it is the last parameter. The
+/// separator is keyed on the TAIL rather than added on a later pass, so a
+/// reversal cannot move it to the wrong end.
+#[partial]
+def param_with_separator (p : MlirParam) (last : Bool) : String :=
+    let body := show_mlir_param p in
+    if last then body else body ++ ", "
 
 /// One attribute, as it appears in an op's `{...}` block.
 pub def show_mlir_attr (attr : MlirAttr) : String := match attr {

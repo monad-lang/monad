@@ -78,6 +78,14 @@ pub def if_op (cond : MlirValue) (then_blocks : List MlirBlock) (else_ops : List
     MlirOp.stmt_region (if_header cond List.empty)
         (List.append then_blocks [MlirBlock.else_ else_ops]) loc
 
+/// `scf.if %c { ... }` with NO else arm -- the grid guard.
+///
+/// `if_op` always appends an `else` block, and its closing brace would need a
+/// terminator even when empty. A result-less `scf.if` with no else region is
+/// legal and is what MLIR prints for the shape a guard lowers to.
+pub def if_no_else (cond : MlirValue) (then_blocks : List MlirBlock) (loc : String) : MlirOp :=
+    MlirOp.stmt_region (if_header cond List.empty) then_blocks loc
+
 /// `%<result> = scf.if %c -> (T) { ... } else { ... }`. See `if_` for why
 /// the else arm is an op list.
 pub def if_result (result : String) (cond : MlirValue) (result_tys : List MlirType)
