@@ -26,6 +26,11 @@ use std::list {List.intercalate}
 use lib::errors {CodegenDiagnostic}
 use lib::qualify {ambiguous_owner_msg, decl_def_name, identifier_names, qualify_modules, qualify_one_decl_name}
 use lib::test::support {qtest_def}
+use lang::qualify {QualifyModule, qualify_modules_s}
+use lang::pretty {show_decls}
+use lang::module {make_module_source, module_info_of_source}
+use lang::surface {surface_decls_to_legacy}
+use lib::errors {CodegenError}
 
 /// The collision that crashed the self-compiled compiler: one bare name,
 /// two modules. Both must survive, under distinct symbols.
@@ -559,3 +564,133 @@ def qtest_elab_failures_of_modules (modules : List ModuleInfo) : List String :=
             List.append (best_effort_failed (elaborate_module_decls_reporting scope (module_decls_of m) locals))
                 (qtest_elab_failures_of_modules rest),
     }
+
+// --- S5.1: the surface twin (`lang::qualify`) agrees with this pass ----
+//
+// Same sources, two implementations: the legacy pass over the embedded
+// tree, the S5.1 pass over the surface tree. Both outputs are rendered by
+// `show_decls`, so a byte difference anywhere (a name, a reference, an
+// error message) fails the pin.
+
+def s51_parse_module (name : String) (src : String) : Option ModuleInfo :=
+    match module_info_of_source
+        (make_module_source (bare_modpath name) "mote" (Path.unsafe name) src) {
+        Result.ok mi => Option.some mi,
+        Result.err _ => Option.none,
+    }
+
+def s51_qualify_input (mi : ModuleInfo) : QualifyModule :=
+    match mi.decl_list {
+        ModuleDecls.surface_d ds =>
+            let out : QualifyModule := { path := mi.path, file_path := mi.file_path, decls := ds } in
+            out,
+        // `module_info_of_source` always builds a surface module, so this
+        // arm cannot be reached here; keeping it total avoids a `panic`.
+        ModuleDecls.expanded_d _ =>
+            let out : QualifyModule :=
+                { path := mi.path, file_path := mi.file_path, decls := List.empty } in
+            out,
+    }
+
+def s51_rendered_legacy (ms : List ModuleInfo) : String :=
+    String.concat_all (List.map (fn (m : ModuleInfo) => show_decls (module_decls_of m)) ms)
+
+def s51_rendered_surface (qs : List QualifyModule) : String :=
+    String.concat_all
+        (List.map (fn (q : QualifyModule) => show_decls (surface_decls_to_legacy q.decls)) qs)
+
+def s51_legacy_out (r : Result CodegenError (List ModuleInfo)) : String :=
+    match r {
+        Result.err e => CodegenError.render e,
+        Result.ok ms => s51_rendered_legacy ms,
+    }
+
+def s51_surface_out (r : Result String (List QualifyModule)) : String :=
+    match r {
+        Result.err s => s,
+        Result.ok qs => s51_rendered_surface qs,
+    }
+
+def s51_agree (infos : List ModuleInfo) : IO Bool := do {
+    let r_legacy <- qualify_modules false infos;
+    let r_surface := qualify_modules_s (List.map s51_qualify_input infos);
+    return (String.beq (s51_legacy_out r_legacy) (s51_surface_out r_surface))
+}
+
+def s51_agree2 (a : Option ModuleInfo) (b : Option ModuleInfo) : IO Bool := do {
+    match a {
+        Option.none => return false,
+        Option.some ma =>
+            match b {
+                Option.none => return false,
+                Option.some mb => s51_agree [ma, mb],
+            },
+    }
+}
+
+def s51_agree3 (a : Option ModuleInfo) (b : Option ModuleInfo) (c : Option ModuleInfo)
+    : IO Bool := do {
+    match a {
+        Option.none => return false,
+        Option.some ma =>
+            match b {
+                Option.none => return false,
+                Option.some mb =>
+                    match c {
+                        Option.none => return false,
+                        Option.some mc => s51_agree [ma, mb, mc],
+                    },
+            },
+    }
+}
+
+/// A name exactly one module declares is re-pointed there, with no
+/// import in the referencing module (rule 3, the corpus's dominant case).
+#[test]
+def test_surface_qualify_agrees_on_a_unique_cross_module_ref : IO Bool := do {
+    s51_agree2 (s51_parse_module "a" "def foo : I64 := 1")
+        (s51_parse_module "b" "def bar : I64 := foo")
+}
+
+/// An ambiguous name an explicit `open` item names is that module's
+/// (rule 2), on both trees.
+#[test]
+def test_surface_qualify_agrees_on_an_explicit_import : IO Bool := do {
+    s51_agree3 (s51_parse_module "a" "def shared : I64 := 1")
+        (s51_parse_module "b" "def shared : I64 := 2")
+        (s51_parse_module "c" "open a {shared}\ndef use_shared : I64 := shared")
+}
+
+/// The same ambiguous name with NO import is an error naming both
+/// candidates, rendered identically by both passes.
+#[test]
+def test_surface_qualify_agrees_on_an_ambiguity_error : IO Bool := do {
+    s51_agree3 (s51_parse_module "a" "def shared : I64 := 1")
+        (s51_parse_module "b" "def shared : I64 := 2")
+        (s51_parse_module "c" "def caller : I64 := shared")
+}
+
+/// A local definition wins over another module's (rule 1).
+#[test]
+def test_surface_qualify_agrees_on_a_local_definition : IO Bool := do {
+    s51_agree2
+        (s51_parse_module "a" "def shared : I64 := 1\ndef caller : I64 := shared")
+        (s51_parse_module "b" "def shared : I64 := 2")
+}
+
+/// A name no module declares is an error naming it.
+#[test]
+def test_surface_qualify_agrees_on_a_missing_declarer : IO Bool := do {
+    s51_agree2 (s51_parse_module "a" "def f : I64 := missing")
+        (s51_parse_module "b" "def b : I64 := 1")
+}
+
+/// Every kind that carries its own declared name, plus an instance whose
+/// `cls` field is a REFERENCE.
+#[test]
+def test_surface_qualify_agrees_across_decl_kinds : IO Bool := do {
+    s51_agree2
+        (s51_parse_module "a"
+            "struct P { x : I64 }\ntype T { c }\nclass C A { def m (a : A) : I64 := 1 }\ninstance C I64 { def m (a : I64) : I64 := a }")
+        (s51_parse_module "b" "def use_p (x : I64) : I64 := x")
+}
