@@ -7,7 +7,7 @@ use lang::types {
     Location,
     MatchCase, ModulePath, NamePath, NumSuffix, OpenFilter, Operator, Similar,
     StructLitField, Term, UseFilter, UseItem,
-    Multiplicity, Visibility, concrete, field_access_chain, show_name_path, term_loc,
+    Multiplicity, SortLevel, Visibility, field_access_chain, show_name_path, term_loc,
 }
 use lib::surface {
     ClassDefS, DeclGroupS, DeclS, DefS, InductiveS, InductConstructorS, InstanceS, ParamS, SCon, SLiteral, SMatchCase,
@@ -563,11 +563,8 @@ def test_promote_instance_defs_s_agrees_with_the_legacy_twin : Bool :=
         Bool.not (String.beq legacy "<fail>")
             && String.beq (c7_promoted_surface src) legacy) c7_sources
 
-def decls_s_have_def_named (decls : List DeclS) (name : String) : Bool :=
-    List.length decls >= 0
-
 def c7_a_param : ParamS :=
-    ParamS.mk (Identifier.id "A") (Surface.sort (concrete 1))
+    ParamS.mk (Identifier.id "A") (Surface.sort (SortLevel.concrete 1))
         Multiplicity.many Option.none List.empty
 
 def c7_a_ref : Surface := Surface.var (0 - 1) (DebugName.named (Identifier.id "A"))
