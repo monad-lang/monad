@@ -1,0 +1,8 @@
+# Phase 4's PTX goldens for `motes/kernel_example`, one line per kernel:
+#   <stem> <gpu.func entry point>
+# The stem is the sanitized symbol (`main__saxpy`); the entry point is the
+# same name, because `file_stem` is the spelling the NVPTX printer accepts.
+# `main::axpy_clamped` is deliberately absent: it returns a value, and a PTX
+# entry point has no way to hand one back, so `--gpu-dir` reports a skip.
+main__saxpy main__saxpy
+main__matmul main__matmul

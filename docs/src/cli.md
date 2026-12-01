@@ -355,7 +355,7 @@ With no mote named, the enclosing mote (`.`) is documented, the same default
 ## kernels
 
 ```text
-monad kernels <file-or-mote> [-v] [--probe-dir DIR]
+monad kernels <file-or-mote> [-v] [--probe-dir DIR] [--gpu-dir DIR]
 ```
 
 One line per `#[kernel]` def: its MLIR signature, its C ABI, and `ok` when
@@ -370,6 +370,18 @@ and fills its buffers, calls it, and returns one scalar. `scripts/check-mlir-pro
 lowers those files and runs them under `mlir-runner`, which is how a kernel's
 numbers are asserted without linking. A kernel whose shape the runner cannot
 print (`f64`, rank-2 buffers) is skipped with a line saying so.
+
+`--gpu-dir DIR` writes `<stem>.gpu.mlir` for each GPU-ready kernel — a
+`module attributes {gpu.container_module}` holding the device
+`gpu.module`/`gpu.func` and a host `<stem>__launch` function with the
+`gpu.launch_func`. The outermost counted walk becomes a one-dimensional grid
+(128 threads per block, guarded by `gid < n`); inner walks stay `scf.for`.
+`scripts/check-mlir-ptx.sh` lowers those modules through the pinned NVVM
+pipeline and compares the PTX text with a checked-in golden.
+`gpu-module-to-binary{format=isa}` emits PTX directly, so **no `ptxas`, no
+CUDA toolkit and no GPU** are needed; execution is a later phase, and a
+scalar-returning kernel (a PTX entry point cannot hand a value back) is
+skipped with a line saying so.
 
 ## print-targets
 

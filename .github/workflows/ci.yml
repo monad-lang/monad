@@ -751,6 +751,17 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-differential.sh --require "$MONAD_CI_BIN"
 
+      # Phase 4: GPU codegen, hardware-free. `monad kernels --gpu-dir`
+      # renders a `gpu.module` + host launch per GPU-ready kernel; the
+      # script lowers it through the pinned NVVM pipeline and compares the
+      # PTX text with a checked-in golden. `format=isa` means no `ptxas`,
+      # no CUDA toolkit and no GPU are involved.
+      - name: MLIR GPU codegen (PTX goldens, no toolkit)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-mlir-ptx.sh --require "$MONAD_CI_BIN"
+
   # Weaver's terminal suite, its own job because it was 28 of compiler-checks'
   # 68 minutes (run 41624196650). It realizes the same `.#monad` every other
   # post-format job does through `.github/actions/tree-compiler`; building a
