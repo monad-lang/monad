@@ -49,3 +49,46 @@ pub def wv_host_known (cfg : WvHostConfig) (module_name : String) (field_name : 
         WvHostConfig.wv_host_web _ _ _ =>
             Bool.and (String.beq module_name "monad") (wv_in_list field_name wv_web_names),
     }
+
+/// The host's observable state, threaded through execution. Output is
+/// buffered (so execution stays pure and deterministic); the binary writes it
+/// once at the end. Input is supplied up front. The clock and random are
+/// seeded rather than read from the OS.
+pub struct WvHostModel {
+    stdout : List U8,
+    stderr : List U8,
+    stdin : List U8,
+    stdin_pos : I64,
+    clock_ns : I64,
+    random_state : I64,
+    argv : List String,
+}
+
+pub def wv_host_model (cfg : WvHostConfig) : WvHostModel :=
+    match cfg {
+        WvHostConfig.wv_host_deny =>
+            let h : WvHostModel :=
+                { stdout := List.empty, stderr := List.empty, stdin := List.empty,
+                    stdin_pos := 0i64, clock_ns := 0i64, random_state := 1i64,
+                    argv := List.empty } in
+            h,
+        WvHostConfig.wv_host_wasi argv stdin seed =>
+            let h : WvHostModel :=
+                { stdout := List.empty, stderr := List.empty, stdin := stdin,
+                    stdin_pos := 0i64, clock_ns := seed, random_state := seed,
+                    argv := argv } in
+            h,
+        WvHostConfig.wv_host_web argv stdin seed =>
+            let h : WvHostModel :=
+                { stdout := List.empty, stderr := List.empty, stdin := stdin,
+                    stdin_pos := 0i64, clock_ns := seed, random_state := seed,
+                    argv := argv } in
+            h,
+    }
+
+/// The buffered stdout, in write order.
+pub def WvHostModel.stdout_bytes (h : WvHostModel) : List U8 :=
+    List.reverse h.stdout
+
+pub def WvHostModel.stderr_bytes (h : WvHostModel) : List U8 :=
+    List.reverse h.stderr

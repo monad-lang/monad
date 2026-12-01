@@ -78,3 +78,30 @@ pub def WvLinkError.text (e : WvLinkError) : String :=
                     (String.concat "." (String.concat field_name
                         (String.concat ": " message)))),
     }
+
+/// A runtime trap. Distinct from a decode/validation/link error: this is a
+/// module the validator accepted, caught misbehaving.
+pub type WvTrap {
+    wv_trap_unreachable,
+    wv_trap_div_zero,
+    wv_trap_int_overflow,
+    wv_trap_oob,
+    wv_trap_indirect,
+    wv_trap_undefined_element,
+    wv_trap_unsupported,
+    wv_trap_call_depth,
+    wv_trap_host_error,
+}
+
+pub def WvTrap.text (t : WvTrap) : String :=
+    match t {
+        WvTrap.wv_trap_unreachable => "unreachable executed",
+        WvTrap.wv_trap_div_zero => "integer divide by zero",
+        WvTrap.wv_trap_int_overflow => "integer overflow",
+        WvTrap.wv_trap_oob => "out of bounds memory access",
+        WvTrap.wv_trap_indirect => "indirect call type mismatch",
+        WvTrap.wv_trap_undefined_element => "undefined element",
+        WvTrap.wv_trap_unsupported => "instruction not supported yet",
+        WvTrap.wv_trap_call_depth => "call stack exhausted",
+        WvTrap.wv_trap_host_error => "host call failed",
+    }
