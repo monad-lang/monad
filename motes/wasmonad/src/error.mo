@@ -29,3 +29,28 @@ pub def WvDecodeError.render (e : WvDecodeError) : String :=
             String.concat "decode error at byte "
                 (String.concat (I64.to_string offset) (String.concat ": " message)),
     }
+
+/// Why a decoded module is not valid. `func` is -1 for a module-level rule;
+/// `at` is the byte offset of the offending instruction (or 0 at module
+/// scope).
+pub struct WvValidateError {
+    func : I64,
+    at : I64,
+    message : String,
+}
+
+pub def wv_validate_error (func : I64) (at : I64) (message : String) : WvValidateError :=
+    let e : WvValidateError := { func := func, at := at, message := message } in e
+
+pub def WvValidateError.text (e : WvValidateError) : String :=
+    match e {
+        { func, at, message } =>
+            if I64.lt func 0i64 then
+                String.concat "invalid module: " message
+            else
+                String.concat "invalid module: function "
+                    (String.concat (I64.to_string func)
+                        (String.concat " at byte "
+                            (String.concat (I64.to_string at)
+                                (String.concat ": " message)))),
+    }

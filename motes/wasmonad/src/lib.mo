@@ -4,7 +4,7 @@
 // modules (`module`, `validate`, `store`, `exec`, ...) are added here as the
 // phases land; test files under `src/tests/` are deliberately NOT re-exported
 // (a `#[test]` in a file re-exported by a `lib.mo` hub is undiscoverable).
-pub use lib::error {WvDecodeError, WvDecodeError.offset, WvDecodeError.message, WvDecodeError.render, wv_decode_error}
+pub use lib::error {WvDecodeError, WvDecodeError.offset, WvDecodeError.message, WvDecodeError.render, WvValidateError, WvValidateError.text, wv_decode_error, wv_validate_error}
 pub use lib::bytes {WvBytes, WvBytes.position, WvBytes.is_empty, wv_bytes, wv_take, wv_take_n, wv_take_cursor}
 pub use lib::leb {wv_uleb, wv_sleb, wv_u32, wv_u64, wv_s32, wv_s64, wv_s33}
 pub use lib::types {
@@ -14,3 +14,4 @@ pub use lib::types {
 }
 pub use lib::instr {wv_node, wv_vec_len, wv_decode_valtype, wv_decode_reftype, wv_decode_blocktype, wv_decode_seq}
 pub use lib::module {wv_decode_module}
+pub use lib::validate {wv_validate_module}
