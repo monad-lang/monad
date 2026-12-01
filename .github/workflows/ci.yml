@@ -739,6 +739,16 @@ jobs:
             -c scripts/check-wasm-target.sh \
               "$MONAD_CI_BIN"
 
+      # plans/library-ideas/wasmonad.md: the interpreter's unit tests and its
+      # runner build. The fib cross-target leg is opt-in there
+      # (WASMONAD_CROSS_TARGET=1) until the step loop is fast enough.
+      - name: wasmonad (interpreter) tests and runner
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-wasmonad.sh \
+              "$MONAD_CI_BIN"
+
       # `monadup new --template oak|moon|oak-moon`: scaffold each template
       # from a STAGED toolchain (not this checkout, so resolution really does
       # go through the shipped sources asset), build it, and drive the SPA
