@@ -95,7 +95,7 @@ use lang::module {
     BestEffortElab, LoadedModules, ModuleInfo, bench_step, best_effort_decls,
     best_effort_errors, best_effort_failed, decl_display_name, elaborate_def_typs, elaborate_module_decls_best_effort,
     elaborate_module_decls_reporting, get_loaded_all, get_loaded_main,
-    resolve_open_aliases_in_modules
+    resolve_open_aliases_in_modules_s
 }
 use lang::scope {
     add_constraint_dict_params_decls, alias_map_empty, alias_map_insert,
@@ -7201,7 +7201,7 @@ pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbos
 /// anything: what `monad kernels` prints.
 #[partial]
 pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Result CodegenError (List KernelPlan)) := do {
-    let aliased_mods := resolve_open_aliases_in_modules (get_loaded_all loaded);
+    let aliased_mods := resolve_open_aliases_in_modules_s (get_loaded_all loaded);
     let qualify_result <- qualify_modules verbose aliased_mods;
     match qualify_result {
         Result.err e => return (Result.err e),
@@ -7335,7 +7335,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
     // to 181) this fixes.
     stage verbose "resolve open aliases";
     let t_open_alias : I64 <- Bench.now;
-    let aliased_mods := resolve_open_aliases_in_modules all_mods;
+    let aliased_mods := resolve_open_aliases_in_modules_s all_mods;
     if verbose then do {
         Bench.report_since "open_alias_resolve" t_open_alias;
         return unit

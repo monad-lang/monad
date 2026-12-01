@@ -23,8 +23,9 @@ use lang::types {
 }
 use lang::module {
     ModuleDecls, ModuleInfo, bench_step, best_effort_failed, elaborate_module_decls_reporting,
-    module_decls_legacy, module_decls_of,
+    module_decls_legacy, module_decls_of, modules_all_surface,
 }
+use lang::qualify {QualifyModule, qualify_modules_s}
 use lang::scope {
     OpenAlias, alias_map_empty, alias_map_insert, alias_map_lookup,
     build_scope_from_decls, collect_open_aliases, modpath_eq, modpath_of, resolve_open_alias_decls,
@@ -603,13 +604,51 @@ def insert_all_names (names : List String) (acc : HashMap String Bool) : HashMap
         List.cons n rest => insert_all_names rest (str_map_insert n true acc),
     }
 
+/// One module as `lang::qualify`'s entry sees it. A surface module hands
+/// over its own `DeclS` list; an embedded one (the cache path) has no
+/// surface tree left, but the all-surface guard means that arm is never
+/// reached from `qualify_modules`.
+def qualify_module_of_info (mi : ModuleInfo) : QualifyModule :=
+    match mi.decl_list {
+        ModuleDecls.surface_d ds =>
+            let out : QualifyModule := { path := mi.path, file_path := mi.file_path, decls := ds } in
+            out,
+        ModuleDecls.expanded_d _ =>
+            let out : QualifyModule :=
+                { path := mi.path, file_path := mi.file_path, decls := List.empty } in
+            out,
+    }
+
+def module_info_of_qualify (q : QualifyModule) : ModuleInfo :=
+    ModuleInfo.mk q.path q.file_path (ModuleDecls.surface_d q.decls)
+
+/// Stage 0c. An all-surface module set (every fresh load) runs the surface
+/// twin in `lang`, keeping the tree unembedded -- the pre-check chain and
+/// the checker's own scope build both want the surface declarations, and
+/// qualification has to happen before promotion reads an instance's
+/// module off its name. A mixed set (a cache-embedded module cannot be
+/// turned back into a surface tree) takes the legacy pass unchanged.
+def qualify_modules_surface (all_modules : List ModuleInfo) : IO (Result CodegenError (List ModuleInfo)) := do {
+    let inputs : List QualifyModule := List.map qualify_module_of_info all_modules;
+    match qualify_modules_s inputs {
+        Result.err msg => return (Result.err (CodegenError.qualify msg)),
+        Result.ok qs => return (Result.ok (List.map module_info_of_qualify qs)),
+    }
+}
+
+def qualify_modules (verbose : Bool) (all_modules : List ModuleInfo)
+    : IO (Result CodegenError (List ModuleInfo)) :=
+    if modules_all_surface all_modules
+    then qualify_modules_surface all_modules
+    else qualify_modules_legacy verbose all_modules
+
 /// Stage 0c: qualify every source def with its module path, and
 /// re-point every reference at the module that owns it.
 ///
 /// Runs per module, before Stage 1 flattens -- `ModuleInfo.path` is the
 /// only place the owning module is recorded, and it is gone the moment
 /// the decls are concatenated.
-#[partial]
+///
 /// Monadic only so each stage can be `bench_step`-timed -- the same
 /// instrumentation `elaborate_class` got (`codegen/emit.mo`). The
 /// pass printed ONE number (`qualify_modules`: 29406ms of the 969811ms
@@ -621,8 +660,10 @@ def insert_all_names (names : List String) (acc : HashMap String Bool) : HashMap
 /// probe where it is a map (a `HashMap` has no cheap size, and the probe
 /// itself forces the update chain without timing anything). The
 /// arithmetic check (AGENTS.md item 25): these sub-times must sum to the
-/// enclosing `qualify_modules` total `emit.mo` still prints.
-def qualify_modules (verbose : Bool) (all_modules : List ModuleInfo) : IO (Result CodegenError (List ModuleInfo)) := do {
+/// enclosing `qualify_modules` total `emit.mo` still prints. The surface
+/// path above has no sub-timing: it walks the tree once and the same
+/// totals are dominated by the legacy measurements.
+pub def qualify_modules_legacy (verbose : Bool) (all_modules : List ModuleInfo) : IO (Result CodegenError (List ModuleInfo)) := do {
     let t0 : I64 <- Bench.now;
     let modules := dedup_modules_by_file all_modules;
     let t1 : I64 <- bench_step verbose "  qualify: dedup_modules_by_file" t0 (List.length modules);

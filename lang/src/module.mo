@@ -73,7 +73,7 @@ use lib::scope {
     alias_map_empty, build_alias_map,
     add_constraint_dict_params_decl_groups_s, collect_infixes_s,
     promote_instance_decl_groups_s, resolve_infix_decls, resolve_infix_decls_s,
-    resolve_open_alias_decls,
+    collect_open_aliases_s, resolve_open_alias_decls, resolve_open_alias_decls_s,
     scope_data_add_def_sig, scope_data_empty, scope_data_find_def_sig,
     scope_find_class, scope_find_inductive, scope_push_local, scope_resolve_name,
 }
@@ -108,7 +108,7 @@ use lib::use_completeness {use_completeness_errors}
 // for why the helpers gate themselves and why `bench_step` below prints
 // through `timing_line`).
 use std::log {module_line, timing_line}
-use std::list {List.any, List.contains_by, List.filter, List.intercalate, Show}
+use std::list {List.any, List.contains_by, List.filter, List.filter_map, List.intercalate, Show}
 use std::path {Path, join_path_segments, path_segments_go}
 use std::show {Show}
 // `ScopeData.def_refs` is a `std.map` `HashMap ModulePath ScopeDef` (see
@@ -4595,6 +4595,110 @@ def resolve_open_aliases_in_modules_go (known_names : List String) (root_aliases
         List.cons m rest =>
             List.cons (resolve_open_aliases_in_module_info known_names root_aliases m) (resolve_open_aliases_in_modules_go known_names root_aliases rest),
     }
+
+// --- S5.1: Stage 0b on the surface tree ---------------------------------
+//
+// Same pass, no embed: a fresh load is all `surface_d`, and keeping it
+// that way is what lets the pre-check chain (and Stage 0c, which must run
+// before promotion) see the tree the parser produced. A module the cache
+// already embedded cannot be turned back into a surface tree, so the
+// whole set is dispatched: all-surface runs here, anything else takes the
+// legacy path above.
+
+/// True when every module still carries its `DeclS` list.
+#[partial]
+pub def modules_all_surface (modules : List ModuleInfo) : Bool :=
+    match modules {
+        List.empty => true,
+        List.cons m rest =>
+            match m.decl_list {
+                ModuleDecls.surface_d _ => modules_all_surface rest,
+                ModuleDecls.expanded_d _ => false,
+            },
+    }
+
+/// `def_name_from_decl`'s surface twin: the module's own top-level def
+/// names, which is what `filter_valid_open_aliases` validates against.
+def def_name_from_decl_s (d : DeclS) : Option String :=
+    match d {
+        DeclS.def_ds dd => Option.some (show_name_path dd.name),
+        _ => Option.none,
+    }
+
+def collect_def_names_of_module_s (m : ModuleInfo) : List String :=
+    match m.decl_list {
+        ModuleDecls.surface_d ds => List.filter_map def_name_from_decl_s ds,
+        ModuleDecls.expanded_d ds => collect_def_names ds,
+    }
+
+def all_module_decl_names_s (modules : List ModuleInfo) : List String :=
+    match modules {
+        List.empty => List.empty,
+        List.cons m rest =>
+            list_append (collect_def_names_of_module_s m) (all_module_decl_names_s rest),
+    }
+
+#[partial]
+def collect_root_aliases_go_s (modules : List ModuleInfo) (roots : List ModulePath)
+    (known_names : List String) : List OpenAlias :=
+    match roots {
+        List.empty => List.empty,
+        List.cons r rest =>
+            let this_root_aliases :=
+                match find_module_by_path modules r {
+                    Option.some mi =>
+                        match mi.decl_list {
+                            ModuleDecls.surface_d ds =>
+                                filter_valid_open_aliases known_names (collect_open_aliases_s ds),
+                            ModuleDecls.expanded_d ds =>
+                                filter_valid_open_aliases known_names (collect_open_aliases ds),
+                        },
+                    Option.none => List.empty,
+                } in
+            list_append this_root_aliases (collect_root_aliases_go_s modules rest known_names),
+    }
+
+def collect_root_aliases_s (modules : List ModuleInfo) (known_names : List String)
+    : List OpenAlias :=
+    collect_root_aliases_go_s modules [prelude_module_path, init_module_path, std_module_path] known_names
+
+def resolve_open_aliases_in_module_info_s (known_names : List String)
+    (root_aliases : List OpenAlias) (mi : ModuleInfo) : ModuleInfo :=
+    match mi.decl_list {
+        ModuleDecls.surface_d ds =>
+            let candidates := collect_open_aliases_s ds in
+            let own_aliases := filter_valid_open_aliases known_names candidates in
+            // Own aliases FIRST: `build_alias_map` keeps the first entry
+            // for a bare name, so a module's own `use`/`open` shadows the
+            // ambient prelude/init/std ones.
+            let aliases := list_append own_aliases root_aliases in
+            let alias_names := build_alias_map aliases alias_map_empty in
+            ModuleInfo.mk mi.path mi.file_path
+                (ModuleDecls.surface_d (resolve_open_alias_decls_s alias_names ds)),
+        // Only reachable when the caller bypasses the all-surface guard;
+        // the entry never mixes the two.
+        ModuleDecls.expanded_d _ => mi,
+    }
+
+#[partial]
+def resolve_open_aliases_in_modules_go_s (known_names : List String)
+    (root_aliases : List OpenAlias) (modules : List ModuleInfo) : List ModuleInfo :=
+    match modules {
+        List.empty => List.empty,
+        List.cons m rest =>
+            List.cons (resolve_open_aliases_in_module_info_s known_names root_aliases m)
+                (resolve_open_aliases_in_modules_go_s known_names root_aliases rest),
+    }
+
+/// Stage 0b over an all-surface module set, keeping it on the surface
+/// tree; a mixed set (a cache-embedded module) takes the legacy pass.
+pub def resolve_open_aliases_in_modules_s (modules : List ModuleInfo) : List ModuleInfo :=
+    if modules_all_surface modules
+    then
+        let known_names := all_module_decl_names_s modules in
+        let root_aliases := collect_root_aliases_s modules known_names in
+        resolve_open_aliases_in_modules_go_s known_names root_aliases modules
+    else resolve_open_aliases_in_modules modules
 
 /// `lib` names the mote a file belongs to, the way Rust's `crate::` names
 /// its crate: inside `codegen`, `use lib.emit` IS `codegen.emit`.

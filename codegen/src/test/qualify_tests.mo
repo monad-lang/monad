@@ -24,7 +24,10 @@ use lib::test::support {list_contains_str, qtest_def}
 use std::map {HashMap}
 use std::list {List.intercalate}
 use lib::errors {CodegenDiagnostic}
-use lib::qualify {ambiguous_owner_msg, decl_def_name, identifier_names, qualify_modules, qualify_one_decl_name}
+use lib::qualify {
+    ambiguous_owner_msg, decl_def_name, identifier_names, qualify_modules,
+    qualify_modules_legacy, qualify_one_decl_name,
+}
 use lib::test::support {qtest_def}
 use lang::qualify {QualifyModule, qualify_modules_s}
 use lang::pretty {show_decls}
@@ -612,7 +615,7 @@ def s51_surface_out (r : Result String (List QualifyModule)) : String :=
     }
 
 def s51_agree (infos : List ModuleInfo) : IO Bool := do {
-    let r_legacy <- qualify_modules false infos;
+    let r_legacy <- qualify_modules_legacy false infos;
     let r_surface := qualify_modules_s (List.map s51_qualify_input infos);
     return (String.beq (s51_legacy_out r_legacy) (s51_surface_out r_surface))
 }
