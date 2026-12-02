@@ -103,6 +103,7 @@ members = [
   "motes/acorn",
   "motes/docgen",
   "motes/ply",
+  "motes/mon",
   "motes/trellis_ui",
   "motes/trellis",
 ]
@@ -213,6 +214,9 @@ path = "motes/serde"
 
 [workspace.dependencies.shuttle]
 path = "motes/shuttle"
+
+[workspace.dependencies.mon]
+path = "motes/mon"
 
 [workspace.dependencies.std]
 path = "std"
