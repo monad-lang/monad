@@ -28,6 +28,7 @@ pub use lib::ir {
     MlirType, MlirValue, mlir_loc, show_mlir_attr,
     show_mlir_type, show_mlir_value,
 }
+pub use lib::assembly {extract_assembly}
 pub use lib::print {print_module}
 pub use lib::target {MlirTarget}
 pub use lib::pipeline {
