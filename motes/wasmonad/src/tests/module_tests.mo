@@ -2,7 +2,7 @@
 use std::list {}
 
 use lib::asm {
-    wv_magic, wv_section, wv_vec, wv_uleb, wv_sleb, wv_name, wv_bytes1, wv_functype,
+    wv_magic, wv_section, wv_vec, wv_asm_uleb, wv_asm_sleb, wv_name, wv_bytes1, wv_functype,
     wv_body, wv_module, wv_cat, wv_bt_i32, wv_bt_i64,
 }
 use lib::module {wv_decode_module}
@@ -12,9 +12,9 @@ use lib::types {
 
 def wv_simple_module : List U8 :=
     let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty [wv_bt_i32]]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
     let body : List U8 :=
-        wv_body List.empty (wv_cat (wv_op 0x41i64) (wv_sleb 42i64)) in
+        wv_body List.empty (wv_cat (wv_op 0x41i64) (wv_asm_sleb 42i64)) in
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     wv_module [type_sec, func_sec, code_sec]
 
@@ -97,7 +97,7 @@ def test_function_type_params_and_results : Bool :=
     let type_sec : List U8 :=
         wv_section 1i64
             (wv_vec [wv_functype [wv_bt_i32, wv_bt_i64] [wv_bt_i64]]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
     let body : List U8 := wv_body List.empty List.empty in
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     match wv_decode_module (wv_module [type_sec, func_sec, code_sec]) {
@@ -121,10 +121,10 @@ def test_function_type_params_and_results : Bool :=
 #[test]
 def test_block_decodes_into_one_node_with_a_nested_body : Bool :=
     let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty [wv_bt_i32]]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
     let block : List U8 :=
         wv_cat (wv_op 0x02i64) (wv_bt_i32) in
-    let inner : List U8 := wv_cat (wv_op 0x41i64) (wv_sleb 7i64) in
+    let inner : List U8 := wv_cat (wv_op 0x41i64) (wv_asm_sleb 7i64) in
     let code : List U8 :=
         wv_cat block (wv_cat inner (wv_op 0x0Bi64)) in
     let body : List U8 := wv_body List.empty code in
@@ -143,7 +143,7 @@ def test_block_decodes_into_one_node_with_a_nested_body : Bool :=
 #[test]
 def test_locals_are_expanded : Bool :=
     let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty List.empty]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
     let body : List U8 := wv_body [Pair.pair 2i64 wv_bt_i64] List.empty in
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     match wv_decode_module (wv_module [type_sec, func_sec, code_sec]) {
@@ -159,10 +159,10 @@ def test_locals_are_expanded : Bool :=
 #[test]
 def test_export_decodes : Bool :=
     let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty [wv_bt_i32]]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
-    let body : List U8 := wv_body List.empty (wv_cat (wv_op 0x41i64) (wv_sleb 1i64)) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
+    let body : List U8 := wv_body List.empty (wv_cat (wv_op 0x41i64) (wv_asm_sleb 1i64)) in
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
-    let entry : List U8 := wv_cat (wv_name "answer") (wv_cat (wv_bytes1 0i64) (wv_uleb 0i64)) in
+    let entry : List U8 := wv_cat (wv_name "answer") (wv_cat (wv_bytes1 0i64) (wv_asm_uleb 0i64)) in
     let export_sec : List U8 := wv_section 7i64 (wv_vec [entry]) in
     match wv_decode_module (wv_module [type_sec, func_sec, export_sec, code_sec]) {
         Result.err _ => false,
@@ -195,7 +195,7 @@ def test_bad_magic_is_rejected : Bool :=
 #[test]
 def test_truncated_section_is_rejected : Bool :=
     let bytes : List U8 :=
-        wv_cat wv_magic (wv_cat (wv_bytes1 1i64) (wv_cat (wv_uleb 10i64) (wv_bytes1 0i64))) in
+        wv_cat wv_magic (wv_cat (wv_bytes1 1i64) (wv_cat (wv_asm_uleb 10i64) (wv_bytes1 0i64))) in
     match wv_decode_module bytes {
         Result.err _ => true,
         Result.ok _ => false,
@@ -222,7 +222,7 @@ def test_out_of_order_section_is_rejected : Bool :=
 #[test]
 def test_unsupported_opcode_is_rejected : Bool :=
     let type_sec : List U8 := wv_section 1i64 (wv_vec [wv_functype List.empty List.empty]) in
-    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_uleb 0i64]) in
+    let func_sec : List U8 := wv_section 3i64 (wv_vec [wv_asm_uleb 0i64]) in
     let body : List U8 := wv_body List.empty (wv_op 0x06i64) in
     let code_sec : List U8 := wv_section 10i64 (wv_vec [body]) in
     match wv_decode_module (wv_module [type_sec, func_sec, code_sec]) {

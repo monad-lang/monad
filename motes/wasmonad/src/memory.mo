@@ -3,7 +3,7 @@
 /// A wasm memory is contiguous, byte-addressed and mutable. `Buf U8` is
 /// exactly that: a packed native buffer with O(1) indexed access, whose
 /// mutation is expressed by the pure consume-and-return `_own` surface
-/// (`Buf.set_u8_own` returns the handle it consumed). That keeps the
+/// (`wv_buf_set_u8` returns the handle it consumed). That keeps the
 /// executor pure and makes every load/store O(1).
 ///
 /// This replaces the earlier paged `Array (Array I64)` representation. That
@@ -12,13 +12,37 @@
 /// measured, that was ~42 microseconds per executed instruction.
 ///
 /// `wv_mem_grow` allocates a larger buffer, copies the old one with
-/// `Buf.copy_into_own`, and releases the old handle. New pages are zeroed.
+/// `wv_buf_copy_into`, and releases the old handle. New pages are zeroed.
 use std::list {}
 
-use init::buf {
-    Buf, Buf.new_u8_own, Buf.get_u8_own, Buf.set_u8_own, Buf.copy_into_own,
-    Buf.length_own, Buf.free_own,
-}
+use init::buf {Buf}
+
+/// The pure consume-and-return buffer surface.
+///
+/// `init/src/buf.mo` gates these names behind the `buf-linear` feature while a
+/// nightly catches up with their wrap kinds; wasmonad must also type-check
+/// under the default corpus sweep (the Rust host does not enable the feature),
+/// so the same native targets are declared here, package-private. They are the
+/// `_own` targets the tree's codegen already wires to the same `monad_buf_*`
+/// symbols; nothing here touches a raw pointer.
+#[native "buf_new_u8_own"]
+priv def wv_buf_new_u8 (n : I64) : Buf U8
+
+#[native "buf_get_u8"]
+priv def wv_buf_get_u8 (b : Buf U8) (i : I64) : Pair U8 (Buf U8)
+
+#[native "buf_set_u8_own"]
+priv def wv_buf_set_u8 (b : Buf U8) (i : I64) (v : U8) : Buf U8
+
+#[native "buf_copy_into_own"]
+priv def wv_buf_copy_into (dst : Buf U8) (offset : I64) (src : Buf U8)
+    : Pair (Buf U8) (Buf U8)
+
+#[native "buf_len"]
+priv def wv_buf_len (b : Buf U8) : Pair U64 (Buf U8)
+
+#[native "bytebuf_free_own"]
+priv def wv_buf_free (b : Buf U8) : Unit
 
 pub def wv_mem_page_bytes : I64 := 65536i64
 
@@ -31,7 +55,7 @@ pub struct WvMem {
 
 pub def wv_mem_new (pages : I64) (max_pages : Option I64) : WvMem :=
     let n : I64 := if I64.lt pages 0i64 then 0i64 else pages in
-    let b : Buf U8 := Buf.new_u8_own (I64.mul n wv_mem_page_bytes) in
+    let b : Buf U8 := wv_buf_new_u8 (I64.mul n wv_mem_page_bytes) in
     let m : WvMem := { buf := b, page_count := n, max_pages := max_pages } in
     m
 
@@ -54,7 +78,7 @@ pub def wv_mem_in_bounds (m : WvMem) (addr : I64) (len : I64) : Bool :=
 pub def wv_mem_load_byte (m : WvMem) (addr : I64) : Pair U8 WvMem :=
     match m {
         { buf, page_count, max_pages } =>
-            match Buf.get_u8_own buf addr {
+            match wv_buf_get_u8 buf addr {
                 Pair.pair b buf2 =>
                     let m2 : WvMem :=
                         { buf := buf2, page_count := page_count, max_pages := max_pages } in
@@ -65,7 +89,7 @@ pub def wv_mem_load_byte (m : WvMem) (addr : I64) : Pair U8 WvMem :=
 pub def wv_mem_store_byte (m : WvMem) (addr : I64) (b : U8) : WvMem :=
     match m {
         { buf, page_count, max_pages } =>
-            let buf2 : Buf U8 := Buf.set_u8_own buf addr b in
+            let buf2 : Buf U8 := wv_buf_set_u8 buf addr b in
             let m2 : WvMem :=
                 { buf := buf2, page_count := page_count, max_pages := max_pages } in
             m2,
@@ -89,7 +113,7 @@ def wv_fold_load
     : Pair I64 (Buf U8) :=
     if I64.beq i len then Pair.pair acc buf
     else
-        match Buf.get_u8_own buf (I64.add addr i) {
+        match wv_buf_get_u8 buf (I64.add addr i) {
             Pair.pair b rest =>
                 wv_fold_load rest addr (I64.add i 1i64) len
                     (I64.or acc (I64.shl (U8.to_i64 b) (I64.mul i 8i64))),
@@ -112,7 +136,7 @@ def wv_fold_store
     else
         let byte : U8 :=
             U32.to_u8 (I64.to_u32 (I64.and (I64.shr v (I64.mul i 8i64)) 255i64)) in
-        wv_fold_store (Buf.set_u8_own buf (I64.add addr i) byte) addr
+        wv_fold_store (wv_buf_set_u8 buf (I64.add addr i) byte) addr
             (I64.add i 1i64) len v
 
 /// Copy `bytes` into memory at `dst` (data-segment initialization).
@@ -130,7 +154,7 @@ def wv_init_go (buf : Buf U8) (dst : I64) (i : I64) (bytes : List U8) : Buf U8 :
     match bytes {
         List.empty => buf,
         List.cons b rest =>
-            wv_init_go (Buf.set_u8_own buf (I64.add dst i) b) dst
+            wv_init_go (wv_buf_set_u8 buf (I64.add dst i) b) dst
                 (I64.add i 1i64) rest,
     }
 
@@ -153,9 +177,9 @@ def wv_copy_forward (buf : Buf U8) (src : I64) (dst : I64) (len : I64) (i : I64)
     : Buf U8 :=
     if I64.beq i len then buf
     else
-        match Buf.get_u8_own buf (I64.add src i) {
+        match wv_buf_get_u8 buf (I64.add src i) {
             Pair.pair b rest =>
-                wv_copy_forward (Buf.set_u8_own rest (I64.add dst i) b) src dst len
+                wv_copy_forward (wv_buf_set_u8 rest (I64.add dst i) b) src dst len
                     (I64.add i 1i64),
         }
 
@@ -163,9 +187,9 @@ def wv_copy_forward (buf : Buf U8) (src : I64) (dst : I64) (len : I64) (i : I64)
 def wv_copy_backward (buf : Buf U8) (src : I64) (dst : I64) (i : I64) : Buf U8 :=
     if I64.lt i 0i64 then buf
     else
-        match Buf.get_u8_own buf (I64.add src i) {
+        match wv_buf_get_u8 buf (I64.add src i) {
             Pair.pair b rest =>
-                wv_copy_backward (Buf.set_u8_own rest (I64.add dst i) b) src dst
+                wv_copy_backward (wv_buf_set_u8 rest (I64.add dst i) b) src dst
                     (I64.sub i 1i64),
         }
 
@@ -184,7 +208,7 @@ def wv_fill_go (buf : Buf U8) (dst : I64) (b : U8) (len : I64) (i : I64)
     : Buf U8 :=
     if I64.beq i len then buf
     else
-        wv_fill_go (Buf.set_u8_own buf (I64.add dst i) b) dst b len
+        wv_fill_go (wv_buf_set_u8 buf (I64.add dst i) b) dst b len
             (I64.add i 1i64)
 
 /// Grow by `delta` pages, capped by the declared max (or 65536) and the
@@ -209,19 +233,19 @@ pub def wv_mem_grow (m : WvMem) (delta : I64) : Pair WvMem I64 :=
                 Pair.pair same page_count
             else
                 let want : I64 := I64.mul target wv_mem_page_bytes in
-                let nb : Buf U8 := Buf.new_u8_own want in
-                match Buf.length_own nb {
+                let nb : Buf U8 := wv_buf_new_u8 want in
+                match wv_buf_len nb {
                     Pair.pair got nb2 =>
                         if I64.lt (U64.to_i64 got) want then
-                            let _free := Buf.free_own nb2 in
+                            let _free := wv_buf_free nb2 in
                             let same : WvMem :=
                                 { buf := buf, page_count := page_count,
                                     max_pages := max_pages } in
                             Pair.pair same (0i64 - 1i64)
                         else
-                            match Buf.copy_into_own nb2 0i64 buf {
+                            match wv_buf_copy_into nb2 0i64 buf {
                                 Pair.pair dst2 src2 =>
-                                    let _free := Buf.free_own src2 in
+                                    let _free := wv_buf_free src2 in
                                     let grown : WvMem :=
                                         { buf := dst2, page_count := target,
                                             max_pages := max_pages } in

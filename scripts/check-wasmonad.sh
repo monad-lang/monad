@@ -19,10 +19,11 @@ set -euo pipefail
 
 MONAD="${1:-monad}"
 
-# The linear-memory backend uses `Buf`'s pure consume-and-return `_own`
-# surface (init/buf-linear), which a published nightly cannot codegen yet.
-# Build/use a compiler from this tree while the nightly catches up.
-export MONAD_FEATURES="${MONAD_FEATURES:-init/buf-linear}"
+# The linear-memory backend's pure consume-and-return `Buf` natives are wired
+# in this tree but not in a published nightly yet, so use a compiler built
+# from the tree (e.g. `MONAD_HOST_BIN=monad scripts/build-self-hosted.sh OUT`)
+# while the nightly catches up. No feature flag is needed: the mote declares
+# the `_own` targets itself.
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"

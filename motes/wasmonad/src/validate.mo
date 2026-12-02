@@ -60,13 +60,13 @@ pub struct WvVState {
 // ── Small helpers ───────────────────────────────────────────────────
 
 #[terminating]
-pub def wv_nth {A : Type} (xs : List A) (i : I64) : Option A :=
+pub def wv_vnth {A : Type} (xs : List A) (i : I64) : Option A :=
     if I64.lt i 0i64 then Option.none
     else
         match xs {
             List.empty => Option.none,
             List.cons x rest =>
-                if I64.beq i 0i64 then Option.some x else wv_nth rest (I64.sub i 1i64),
+                if I64.beq i 0i64 then Option.some x else wv_vnth rest (I64.sub i 1i64),
         }
 
 #[terminating]
@@ -79,12 +79,12 @@ def wv_list_len_from (xs : List A) (n : I64) : I64 :=
 def wv_len (xs : List A) : I64 := wv_list_len_from xs 0i64
 
 #[terminating]
-def wv_drop (n : I64) (xs : List A) : List A :=
+def wv_vdrop (n : I64) (xs : List A) : List A :=
     if Bool.not (I64.gt n 0i64) then xs
     else
         match xs {
             List.empty => List.empty,
-            List.cons _ rest => wv_drop (I64.sub n 1i64) rest,
+            List.cons _ rest => wv_vdrop (I64.sub n 1i64) rest,
         }
 
 #[terminating]
@@ -237,7 +237,7 @@ def wv_v_set_unreachable (st : WvVState) : WvVState :=
                             let f2 : WvVFrame :=
                                 { results := results, label_types := label_types, base := base, unreachable := true } in
                             let st2 : WvVState :=
-                                { vals := wv_drop (I64.sub height base) vals, height := base, frames := List.cons f2 rest } in
+                                { vals := wv_vdrop (I64.sub height base) vals, height := base, frames := List.cons f2 rest } in
                             st2,
                     },
             },
@@ -410,7 +410,7 @@ def wv_block_types
         WvBlockType.wv_bt_empty => Result.ok (Pair.pair List.empty List.empty),
         WvBlockType.wv_bt_val t => Result.ok (Pair.pair List.empty [t]),
         WvBlockType.wv_bt_type idx =>
-            match wv_nth ctx.types idx {
+            match wv_vnth ctx.types idx {
                 Option.none => Result.err (wv_validate_error fi at "block type index out of range"),
                 Option.some functype =>
                     match functype {
@@ -474,7 +474,7 @@ def wv_check_instr_at
         WvInstr.wv_instr_ref_null r => Result.ok (wv_v_push st (wv_ref_valtype r)),
         WvInstr.wv_instr_ref_is_null => wv_check_ref_is_null fi at st,
         WvInstr.wv_instr_ref_func idx =>
-            if Option.is_none (wv_nth ctx.func_types idx) then
+            if Option.is_none (wv_vnth ctx.func_types idx) then
                 Result.err (wv_validate_error fi at "function index out of range")
             else Result.ok (wv_v_push st WvValType.wv_vt_funcref),
         WvInstr.wv_instr_numeric op =>
@@ -574,7 +574,7 @@ def wv_check_br
     : Result WvValidateError WvVState :=
     match st {
         { frames, .. } =>
-            match wv_nth frames depth {
+            match wv_vnth frames depth {
                 Option.none => Result.err (wv_validate_error fi at "branch depth out of range"),
                 Option.some frame =>
                     match frame {
@@ -595,7 +595,7 @@ def wv_check_br_if
         Result.ok after_cond =>
             match after_cond {
                 { frames, .. } =>
-                    match wv_nth frames depth {
+                    match wv_vnth frames depth {
                         Option.none => Result.err (wv_validate_error fi at "branch depth out of range"),
                         Option.some frame =>
                             match frame {
@@ -619,7 +619,7 @@ def wv_check_br_table
         Result.ok after_index =>
             match after_index {
                 { frames, .. } =>
-                    match wv_nth frames default_depth {
+                    match wv_vnth frames default_depth {
                         Option.none =>
                             Result.err (wv_validate_error fi at "branch depth out of range"),
                         Option.some default_frame =>
@@ -648,7 +648,7 @@ def wv_check_br_table_targets
     match targets {
         List.empty => Result.ok Unit.unit,
         List.cons d rest =>
-            match wv_nth frames d {
+            match wv_vnth frames d {
                 Option.none =>
                     Result.err (wv_validate_error fi at "br_table depth out of range"),
                 Option.some frame =>
@@ -665,10 +665,10 @@ def wv_check_br_table_targets
     }
 
 def wv_func_type (ctx : WvCtx) (idx : I64) : Option WvFuncType :=
-    match wv_nth ctx.func_types idx {
+    match wv_vnth ctx.func_types idx {
         Option.none => Option.none,
         Option.some type_idx =>
-            match wv_nth ctx.types type_idx {
+            match wv_vnth ctx.types type_idx {
                 Option.none => Option.none,
                 Option.some functype => Option.some functype,
             },
@@ -690,10 +690,10 @@ def wv_check_call_indirect
     (ctx : WvCtx) (fi : I64) (at : I64) (type_idx : I64) (table_idx : I64)
     (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth ctx.types type_idx {
+    match wv_vnth ctx.types type_idx {
         Option.none => Result.err (wv_validate_error fi at "type index out of range"),
         Option.some functype =>
-            match wv_nth ctx.tables table_idx {
+            match wv_vnth ctx.tables table_idx {
                 Option.none => Result.err (wv_validate_error fi at "table index out of range"),
                 Option.some elem_type =>
                     if Bool.not (wv_is_ref (wv_ref_valtype elem_type)) then
@@ -793,7 +793,7 @@ def wv_check_select_typed
 def wv_check_local_get
     (fi : I64) (at : I64) (locals : List WvValType) (idx : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth locals idx {
+    match wv_vnth locals idx {
         Option.none => Result.err (wv_validate_error fi at "local index out of range"),
         Option.some t => Result.ok (wv_v_push st t),
     }
@@ -801,7 +801,7 @@ def wv_check_local_get
 def wv_check_local_set
     (fi : I64) (at : I64) (locals : List WvValType) (idx : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth locals idx {
+    match wv_vnth locals idx {
         Option.none => Result.err (wv_validate_error fi at "local index out of range"),
         Option.some t => wv_v_pop_expect st fi at t,
     }
@@ -809,7 +809,7 @@ def wv_check_local_set
 def wv_check_local_tee
     (fi : I64) (at : I64) (locals : List WvValType) (idx : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth locals idx {
+    match wv_vnth locals idx {
         Option.none => Result.err (wv_validate_error fi at "local index out of range"),
         Option.some t =>
             match wv_v_pop_expect st fi at t {
@@ -821,7 +821,7 @@ def wv_check_local_tee
 def wv_check_global_get
     (ctx : WvCtx) (fi : I64) (at : I64) (idx : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth ctx.globals idx {
+    match wv_vnth ctx.globals idx {
         Option.none => Result.err (wv_validate_error fi at "global index out of range"),
         Option.some g =>
             match g {
@@ -834,7 +834,7 @@ def wv_check_global_get
 def wv_check_global_set
     (ctx : WvCtx) (fi : I64) (at : I64) (idx : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth ctx.globals idx {
+    match wv_vnth ctx.globals idx {
         Option.none => Result.err (wv_validate_error fi at "global index out of range"),
         Option.some g =>
             match g {
@@ -847,7 +847,7 @@ def wv_check_global_set
 def wv_check_table_get
     (ctx : WvCtx) (fi : I64) (at : I64) (table : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth ctx.tables table {
+    match wv_vnth ctx.tables table {
         Option.none => Result.err (wv_validate_error fi at "table index out of range"),
         Option.some elem =>
             match wv_v_pop_expect st fi at WvValType.wv_vt_i32 {
@@ -859,7 +859,7 @@ def wv_check_table_get
 def wv_check_table_set
     (ctx : WvCtx) (fi : I64) (at : I64) (table : I64) (st : WvVState)
     : Result WvValidateError WvVState :=
-    match wv_nth ctx.tables table {
+    match wv_vnth ctx.tables table {
         Option.none => Result.err (wv_validate_error fi at "table index out of range"),
         Option.some elem =>
             match wv_v_pop_expect st fi at (wv_ref_valtype elem) {
@@ -976,7 +976,7 @@ def wv_check_fc
                 [WvValType.wv_vt_i32, WvValType.wv_vt_i32, WvValType.wv_vt_i32] List.empty
         else Result.err (wv_validate_error fi at "table index out of range")
     else if I64.beq sub 15i64 then
-        match wv_nth ctx.tables a {
+        match wv_vnth ctx.tables a {
             Option.none => Result.err (wv_validate_error fi at "table index out of range"),
             Option.some elem =>
                 wv_v_apply st fi at
@@ -986,7 +986,7 @@ def wv_check_fc
         if I64.lt a (wv_len ctx.tables) then Result.ok (wv_v_push st WvValType.wv_vt_i32)
         else Result.err (wv_validate_error fi at "table index out of range")
     else if I64.beq sub 17i64 then
-        match wv_nth ctx.tables a {
+        match wv_vnth ctx.tables a {
             Option.none => Result.err (wv_validate_error fi at "table index out of range"),
             Option.some elem =>
                 wv_v_apply st fi at
@@ -1150,7 +1150,7 @@ def wv_const_expr_ok
                         WvInstr.wv_instr_const_f64 _ =>
                             wv_const_type_ok t WvValType.wv_vt_f64 fi at,
                         WvInstr.wv_instr_global_get idx =>
-                            match wv_nth ctx.globals idx {
+                            match wv_vnth ctx.globals idx {
                                 Option.none =>
                                     Result.err (wv_validate_error fi at "global index out of range"),
                                 Option.some g =>
@@ -1293,7 +1293,7 @@ def wv_check_imports_go (ctx : WvCtx) (imports : List WvImport) : Result WvValid
                 { kind, .. } =>
                     match kind {
                         WvImportKind.wv_import_func idx =>
-                            if Option.is_none (wv_nth ctx.types idx) then
+                            if Option.is_none (wv_vnth ctx.types idx) then
                                 Result.err
                                     (wv_validate_error (0i64 - 1i64) 0i64
                                         "import function type index out of range")
@@ -1336,13 +1336,13 @@ def wv_check_exports_go (ctx : WvCtx) (exports : List WvExport) : Result WvValid
                     let ok : Bool :=
                         match kind {
                             WvExportKind.wv_export_func idx =>
-                                Bool.not (Option.is_none (wv_nth ctx.func_types idx)),
+                                Bool.not (Option.is_none (wv_vnth ctx.func_types idx)),
                             WvExportKind.wv_export_table idx =>
                                 I64.lt idx (wv_len ctx.tables),
                             WvExportKind.wv_export_memory idx =>
                                 I64.lt idx ctx.n_mems,
                             WvExportKind.wv_export_global idx =>
-                                Bool.not (Option.is_none (wv_nth ctx.globals idx)),
+                                Bool.not (Option.is_none (wv_vnth ctx.globals idx)),
                         } in
                     if ok then wv_check_exports_go ctx rest
                     else
@@ -1395,7 +1395,7 @@ def wv_check_code_go
                         (wv_validate_error (0i64 - 1i64) 0i64
                             "function and code section lengths differ"),
                 List.cons code rest_codes =>
-                    match wv_nth ctx.types type_idx {
+                    match wv_vnth ctx.types type_idx {
                         Option.none =>
                             Result.err
                                 (wv_validate_error index 0i64

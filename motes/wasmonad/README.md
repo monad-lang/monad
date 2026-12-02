@@ -53,9 +53,9 @@ Monad's own wasm backend.
   each stored byte then copied a whole page plus the page table (an
   `i64.store` copied ~520 KB), which measured ~42 microseconds per executed
   instruction. `memory.grow` allocates a larger buffer and copies.
-  The `Buf` API's pure consume-and-return `_own` surface is gated on
-  `init/buf-linear` until a nightly carries its natives, so build wasmonad
-  with a compiler from this tree (`MONAD_FEATURES=init/buf-linear`).
+  The `Buf` consume-and-return natives are wired in this tree but not in a
+  published nightly yet, so build wasmonad with a compiler from this tree
+  while the nightly catches up (no feature flag is needed).
 - Function bodies decode into a structured `WvNode` tree; execution walks
   it recursively and branches are depth signals, so there is no pc, no jump
   table, and decode is linear (`Array.from_list` is quadratic).

@@ -65,12 +65,12 @@ pub def wv_drop {A : Type} (n : I64) (xs : List A) : List A :=
         }
 
 #[terminating]
-def wv_take {A : Type} (n : I64) (xs : List A) : List A :=
+def wv_take_prefix {A : Type} (n : I64) (xs : List A) : List A :=
     if Bool.not (I64.gt n 0i64) then List.empty
     else
         match xs {
             List.empty => List.empty,
-            List.cons x rest => List.cons x (wv_take (I64.sub n 1i64) rest),
+            List.cons x rest => List.cons x (wv_take_prefix (I64.sub n 1i64) rest),
         }
 
 #[terminating]
@@ -355,7 +355,7 @@ def wv_run_block (bt : WvBlockType) (body : List WvNode) (st : WvExec) : WvOutco
                             if I64.beq d 0i64 then
                                 match s {
                                     { stack := result_stack, .. } =>
-                                        let taken : List WvVal := wv_take results_len result_stack in
+                                        let taken : List WvVal := wv_take_prefix results_len result_stack in
                                         WvOutcome.wv_out_next
                                             (wv_set_stack s (List.append taken entry)),
                                 }
@@ -382,7 +382,7 @@ def wv_run_loop (bt : WvBlockType) (body : List WvNode) (st : WvExec) : WvOutcom
                             if I64.beq d 0i64 then
                                 match s {
                                     { stack := result_stack, .. } =>
-                                        let taken : List WvVal := wv_take params_len result_stack in
+                                        let taken : List WvVal := wv_take_prefix params_len result_stack in
                                         wv_run_loop bt body (wv_set_stack s (List.append taken entry)),
                                 }
                             else WvOutcome.wv_out_br (I64.sub d 1i64) s,
@@ -647,7 +647,7 @@ def wv_absorb (callee : WvExec) (caller : WvExec) : WvExec :=
 def wv_finish_call (callee : WvExec) (results_len : I64) (caller : WvExec) : WvOutcome :=
     match callee {
         { stack, .. } =>
-            let results : List WvVal := List.reverse (wv_take results_len stack) in
+            let results : List WvVal := List.reverse (wv_take_prefix results_len stack) in
             let caller2 : WvExec := wv_absorb callee caller in
             WvOutcome.wv_out_next (wv_push_all caller2 results),
     }
@@ -1677,7 +1677,7 @@ pub def wv_run_export
 def wv_run_finish (s : WvExec) (arity : I64) : Result WvRunError WvRunResult :=
     match s {
         { stack, host, fuel, .. } =>
-            let values : List WvVal := List.reverse (wv_take arity stack) in
+            let values : List WvVal := List.reverse (wv_take_prefix arity stack) in
             let r : WvRunResult :=
                 { values := values, exit_code := Option.none, host := host,
                     fuel_left := fuel } in
