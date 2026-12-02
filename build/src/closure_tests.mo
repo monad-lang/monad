@@ -214,7 +214,7 @@ def Build.script_pair_fixture (tag : String) : IO String := do {
 #[test]
 def test_input_hash_succeeds : IO Bool := do {
     let d <- Build.two_mote_fixture "ih";
-    let r <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu";
+    let r <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu" "";
     let _c <- Build.rm d;
     return (Bool.not (String.is_empty (Build.text r)))
 }
@@ -224,8 +224,8 @@ def test_input_hash_succeeds : IO Bool := do {
 #[test]
 def test_input_hash_separates_profiles : IO Bool := do {
     let d <- Build.two_mote_fixture "prof";
-    let a <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu";
-    let b <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "release" "x86_64-unknown-linux-gnu";
+    let a <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu" "";
+    let b <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "release" "x86_64-unknown-linux-gnu" "";
     let _c <- Build.rm d;
     return (Bool.not (String.beq (Build.text a) (Build.text b)))
 }
@@ -236,8 +236,8 @@ def test_input_hash_separates_profiles : IO Bool := do {
 #[test]
 def test_input_hash_separates_targets : IO Bool := do {
     let d <- Build.two_mote_fixture "tgt";
-    let a <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu";
-    let b <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "aarch64-unknown-linux-gnu";
+    let a <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "x86_64-unknown-linux-gnu" "";
+    let b <- Build.input_hash (Build.fixture_src d) (Path.unsafe (Build.fixture_root d)) "debug" "aarch64-unknown-linux-gnu" "";
     let _c <- Build.rm d;
     return (Bool.not (String.beq (Build.text a) (Build.text b)))
 }
@@ -254,8 +254,8 @@ def test_input_hash_separates_targets : IO Bool := do {
 #[test]
 def test_input_hash_separates_sibling_scripts : IO Bool := do {
     let d <- Build.script_pair_fixture "sib";
-    let a <- Build.input_hash (String.concat d "/one.mo") (Path.unsafe d) "debug" "x86_64-unknown-linux-gnu";
-    let b <- Build.input_hash (String.concat d "/two.mo") (Path.unsafe d) "debug" "x86_64-unknown-linux-gnu";
+    let a <- Build.input_hash (String.concat d "/one.mo") (Path.unsafe d) "debug" "x86_64-unknown-linux-gnu" "";
+    let b <- Build.input_hash (String.concat d "/two.mo") (Path.unsafe d) "debug" "x86_64-unknown-linux-gnu" "";
     let _c <- Build.rm d;
     return (Bool.not (String.is_empty (Build.text a))
         && Bool.not (String.is_empty (Build.text b))

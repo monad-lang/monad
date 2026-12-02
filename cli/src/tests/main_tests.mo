@@ -39,7 +39,7 @@ def two_strings (xs : List String) (a : String) (b : String) : Bool :=
 def test_build_positional_name : Bool :=
     match Command.from_args ["build", "a.mo", "myname"] {
         Command.build file name _verbose debug release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline output =>
+            _locked _target_dir _bin _target _gpu_chip _offline output =>
             some_is file "a.mo" && some_is name "myname" && is_none output
                 && debug == false && release == false,
         _ => false,
@@ -49,7 +49,7 @@ def test_build_positional_name : Bool :=
 def test_build_default_name : Bool :=
     match Command.from_args ["build", "a.mo"] {
         Command.build file name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline output =>
+            _locked _target_dir _bin _target _gpu_chip _offline output =>
             some_is file "a.mo" && is_none name && is_none output,
         _ => false,
     }
@@ -58,7 +58,7 @@ def test_build_default_name : Bool :=
 def test_build_output_option_wins : Bool :=
     match Command.from_args ["build", "a.mo", "legacy", "--output", "out", "--verbose"] {
         Command.build _file _name verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline output =>
+            _locked _target_dir _bin _target _gpu_chip _offline output =>
             some_is output "out" && verbose == true,
         _ => false,
     }
@@ -67,7 +67,7 @@ def test_build_output_option_wins : Bool :=
 def test_build_short_output_and_verbose : Bool :=
     match Command.from_args ["build", "a.mo", "-o", "out", "-v"] {
         Command.build _file _name verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline output =>
+            _locked _target_dir _bin _target _gpu_chip _offline output =>
             some_is output "out" && verbose == true,
         _ => false,
     }
@@ -90,7 +90,7 @@ def test_build_explicit_debug_beats_release : Bool :=
 def test_build_short_debug_flag : Bool :=
     match Command.from_args ["build", "a.mo", "-g"] {
         Command.build _file _name _verbose debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline _output =>
+            _locked _target_dir _bin _target _gpu_chip _offline _output =>
             debug == true,
         _ => false,
     }
@@ -101,7 +101,7 @@ def test_build_short_debug_flag : Bool :=
 def test_build_without_path : Bool :=
     match Command.from_args ["build"] {
         Command.build file _name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline _output =>
+            _locked _target_dir _bin _target _gpu_chip _offline _output =>
             is_none file,
         _ => false,
     }
@@ -110,7 +110,7 @@ def test_build_without_path : Bool :=
 def test_build_no_cache_flag : Bool :=
     match Command.from_args ["build", "a.mo", "--no-cache"] {
         Command.build _file _name _verbose _debug _release no_cache _no_kernel_cache
-            _locked _target_dir _bin _target _offline _output =>
+            _locked _target_dir _bin _target _gpu_chip _offline _output =>
             no_cache == true,
         _ => false,
     }
@@ -119,8 +119,17 @@ def test_build_no_cache_flag : Bool :=
 def test_build_no_kernel_cache_flag : Bool :=
     match Command.from_args ["build", "a.mo", "--no-kernel-cache"] {
         Command.build _file _name _verbose _debug _release _no_cache no_kernel_cache
-            _locked _target_dir _bin _target _offline _output =>
+            _locked _target_dir _bin _target _gpu_chip _offline _output =>
             no_kernel_cache == true,
+        _ => false,
+    }
+
+#[test]
+def test_build_gpu_chip_flag : Bool :=
+    match Command.from_args ["build", "a.mo", "--gpu-chip", "sm_75"] {
+        Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
+            _locked _target_dir _bin _target gpu_chip _offline _output =>
+            some_is gpu_chip "sm_75",
         _ => false,
     }
 
@@ -128,7 +137,7 @@ def test_build_no_kernel_cache_flag : Bool :=
 def test_build_bin_flag : Bool :=
     match Command.from_args ["build", "a.mo", "--bin", "tool"] {
         Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir bin _target _offline _output =>
+            _locked _target_dir bin _target _gpu_chip _offline _output =>
             some_is bin "tool",
         _ => false,
     }
@@ -137,7 +146,7 @@ def test_build_bin_flag : Bool :=
 def test_build_target_flag : Bool :=
     match Command.from_args ["build", "a.mo", "--target", "aarch64-unknown-linux-gnu"] {
         Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin target _offline _output =>
+            _locked _target_dir _bin target _gpu_chip _offline _output =>
             some_is target "aarch64-unknown-linux-gnu",
         _ => false,
     }
@@ -148,7 +157,7 @@ def test_build_target_flag : Bool :=
 def test_build_target_equals_form : Bool :=
     match Command.from_args ["build", "a.mo", "--target=aarch64-unknown-linux-gnu"] {
         Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin target _offline _output =>
+            _locked _target_dir _bin target _gpu_chip _offline _output =>
             some_is target "aarch64-unknown-linux-gnu",
         _ => false,
     }
@@ -157,7 +166,7 @@ def test_build_target_equals_form : Bool :=
 def test_build_locked_and_target_dir : Bool :=
     match Command.from_args ["build", "a.mo", "--locked", "--target-dir", "t"] {
         Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
-            locked target_dir _bin _target _offline _output =>
+            locked target_dir _bin _target _gpu_chip _offline _output =>
             locked == true && some_is target_dir "t",
         _ => false,
     }
@@ -168,7 +177,7 @@ def test_build_locked_and_target_dir : Bool :=
 def test_build_accepts_offline : Bool :=
     match Command.from_args ["build", "a.mo", "--offline"] {
         Command.build _file _name _verbose _debug _release _no_cache _no_kernel_cache
-            _locked _target_dir _bin _target offline _output =>
+            _locked _target_dir _bin _target _gpu_chip offline _output =>
             offline == true,
         _ => false,
     }

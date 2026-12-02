@@ -117,6 +117,7 @@ pub def Build.compiler_key_with (tool : DigestTool) : IO (Result String String) 
     let features <- Build.features_override;
     let ownership <- Build.ownership_override;
     let optimization <- Build.opt_override;
+    let gpu <- Build.gpu_override;
     let d <- Build.compiler_digest_with tool;
     match d {
         err e => return (err e),
@@ -125,15 +126,18 @@ pub def Build.compiler_key_with (tool : DigestTool) : IO (Result String String) 
                 (ok
                     (Build.fold_key_stamp
                         (Build.fold_key_stamp
-                            (Build.fold_key_stamp (Build.fold_key_stamp h stamp) features)
-                            ownership)
-                        optimization))
+                            (Build.fold_key_stamp
+                                (Build.fold_key_stamp
+                                    (Build.fold_key_stamp h stamp) features)
+                                ownership)
+                            optimization)
+                        gpu))
     }
 }
 
 /// `h` unchanged for an empty stamp, so an unset variable keeps every
 /// existing store entry valid.
-def Build.fold_key_stamp (h : String) (stamp : String) : String :=
+pub def Build.fold_key_stamp (h : String) (stamp : String) : String :=
     if String.is_empty stamp then h else Sha256.hash (String.concat h (String.concat "\n" stamp))
 
 /// `$MONAD_FEATURES`, trimmed and tagged, or `""`. The tag keeps a feature
@@ -147,6 +151,33 @@ def Build.features_override : IO String := do {
             let t : String := String.trim s in
             if String.is_empty t then return "" else return (String.concat "features=" t)
     }
+}
+
+/// `$MONAD_GPU_CHIP`, trimmed and tagged, or `""`. A GPU build links a
+/// different kernel object (PTX plus the driver shim) than the same sources
+/// built for the CPU, so the store must not serve one for the other. The tag
+/// keeps it from hashing like a commit, a feature list or an ownership mode.
+///
+/// The explicit `monad build --gpu-chip` flag is folded by `input_hash`
+/// instead (its caller has the value); `gc` and `store verify` recompute
+/// keys from the environment, so a store shared across invocations should
+/// export this variable rather than rely on the flag.
+def Build.gpu_override : IO String := do {
+    let v <- IO.get_env "MONAD_GPU_CHIP";
+    match v {
+        Option.none => return "",
+        Option.some s =>
+            let t : String := String.trim s in
+            if String.is_empty t then return "" else return (String.concat "gpu=" t)
+    }
+}
+
+/// The same tag for an EXPLICIT chip (the flag), or `""`.
+pub def Build.gpu_stamp (chip : Option String) : String := match chip {
+    Option.none => "",
+    Option.some c =>
+        let t : String := String.trim c in
+        if String.is_empty t then "" else String.concat "gpu=" t,
 }
 
 /// `$MONAD_OWNERSHIP`, trimmed and tagged, or `""`. Ownership mode changes

@@ -662,8 +662,8 @@ def test_gc_spares_every_artifact_of_one_mote : IO Bool := do {
     let fb : String := String.concat d "/src/b.mo";
     let files : List String := [fa, fb];
     let root <- Build.mote_root_of fa;
-    let ra <- Build.input_hash fa root "debug" Build.manage_triple;
-    let rb <- Build.input_hash fb root "debug" Build.manage_triple;
+    let ra <- Build.input_hash fa root "debug" Build.manage_triple "";
+    let rb <- Build.input_hash fb root "debug" Build.manage_triple "";
     let ka : String := Build.manage_hash ra;
     let kb : String := Build.manage_hash rb;
     let _sa <- Build.manage_seed (Build.manage_bin target ka) "a";
@@ -771,7 +771,7 @@ def test_gc_spares_another_targets_artifact : IO Bool := do {
     let files : List String := [fa, fb];
     let root <- Build.mote_root_of fa;
     let cross : String := "aarch64-unknown-linux-gnu";
-    let rh <- Build.input_hash fa root "debug" cross;
+    let rh <- Build.input_hash fa root "debug" cross "";
     let kh : String := Build.manage_hash rh;
     let _sh <- Build.manage_seed (Build.manage_bin target kh) "arm";
     let rc <- Build.gc_run files (Path.unsafe target) [cross] true;
@@ -791,7 +791,7 @@ def test_gc_collects_a_triple_absent_from_the_set : IO Bool := do {
     let files : List String := [fa, fb];
     let root <- Build.mote_root_of fa;
     let cross : String := "aarch64-unknown-linux-gnu";
-    let rh <- Build.input_hash fa root "debug" cross;
+    let rh <- Build.input_hash fa root "debug" cross "";
     let kh : String := Build.manage_hash rh;
     let _sh <- Build.manage_seed (Build.manage_bin target kh) "arm";
     let rc <- Build.gc_run files (Path.unsafe target) ["x86_64-unknown-linux-gnu"] true;

@@ -7158,7 +7158,7 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
 /// passes no `-mtriple`.
 #[partial]
 pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) := do {
-    let r <- compile_loaded_program loaded verbose source_path triple Option.none true;
+    let r <- compile_loaded_program loaded verbose source_path triple Option.none Option.none true;
     return (match r {
         Result.ok prog => Result.ok prog.module_,
         Result.err e => Result.err e,
@@ -7187,24 +7187,90 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
 pub struct CompiledProgram {
     module_ : LLVMModule,
     kernel_objects : List Path,
+    /// True when at least one kernel object launches through
+    /// `runtime/src/cuda_shim.c`. The link compiles and appends the shim
+    /// object only then, so a CPU program never carries a `dlopen`.
+    cuda : Bool,
 }
 
 #[partial]
-def program_of (closed : Result CodegenError LLVMModule) (objects : List Path) : Result CodegenError CompiledProgram :=
+def program_of (closed : Result CodegenError LLVMModule) (objects : List Path)
+    (cuda : Bool) : Result CodegenError CompiledProgram :=
     match closed {
         Result.ok m =>
-            let prog : CompiledProgram := { module_ := m, kernel_objects := objects } in
+            let prog : CompiledProgram := { module_ := m, kernel_objects := objects, cuda := cuda } in
             Result.ok prog,
         Result.err e => Result.err e,
     }
 
+/// The chip a GPU build selected: the explicit `--gpu-chip` flag, else the
+/// `MONAD_GPU_CHIP` environment variable. Only a native target qualifies --
+/// the PTX is compiled at build time and the launch wrapper's `llc` object is
+/// host code, so a cross build has no device or host to pair.
+def gpu_choice (flag : Option String) (env : Option String) (triple : String) : Option String :=
+    match chosen_chip flag env {
+        Option.none => Option.none,
+        Option.some chip =>
+            if native_triple triple && valid_chip chip
+            then Option.some chip
+            else Option.none,
+    }
+
+/// A named chip that cannot be used, or `none`. Printed rather than silently
+/// dropped: a typo that quietly disabled GPU codegen would show up only as
+/// kernels running on the CPU.
+def gpu_chip_problem (flag : Option String) (env : Option String) (triple : String) : Option String :=
+    match chosen_chip flag env {
+        Option.none => Option.none,
+        Option.some chip =>
+            if Bool.not (valid_chip chip) then Option.some (String.concat
+                "gpu: ignoring chip '"
+                (String.concat chip "'; expected sm_<digits>"))
+            else if Bool.not (native_triple triple) then Option.some (String.concat
+                "gpu: ignoring chip '"
+                (String.concat chip "'; GPU kernels are native-target only"))
+            else Option.none,
+    }
+
+/// The flag wins over the environment; either may be absent or blank.
+def chosen_chip (flag : Option String) (env : Option String) : Option String := match flag {
+    Option.some c => non_blank c,
+    Option.none => match env {
+        Option.none => Option.none,
+        Option.some c => non_blank c,
+    },
+}
+
+def non_blank (s : String) : Option String :=
+    let t : String := String.trim s in
+    if String.is_empty t then Option.none else Option.some t
+
+/// `sm_` followed by at least one decimal digit. `nvvm-attach-target` takes
+/// the chip verbatim, so a malformed one would otherwise fail deep in a pass
+/// pipeline with a message about an unknown target.
+def valid_chip (chip : String) : Bool :=
+    String.starts_with "sm_" chip
+        && I64.gt (String.length chip) 3
+        && all_digits chip 3
+
+#[terminating]
+def all_digits (s : String) (i : I64) : Bool :=
+    if I64.lt i (String.length s)
+    then String.contains "0123456789" (String.slice s i 1) && all_digits s (i + 1)
+    else true
+
+def native_triple (triple : String) : Bool :=
+    String.beq (TargetKind.name (TargetKind.of_triple triple)) "native"
+
 /// `compile_loaded_modules_to_ir_with_debug`, compiling each ready
 /// `#[kernel]` through MLIR into `kernel_dir` first (`kernel/build.mo`).
 /// `none` skips kernel planning entirely: every kernel is its ordinary body.
+/// `gpu_chip_flag` is the explicit CLI chip; the environment is consulted
+/// when it is `none` (see `gpu_choice`).
 #[partial]
 pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
     (source_path : Option String) (triple : String) (kernel_dir : Option Path)
-    (no_kernel_cache : Bool) : IO (Result CodegenError CompiledProgram) := do {
+    (gpu_chip_flag : Option String) (no_kernel_cache : Bool) : IO (Result CodegenError CompiledProgram) := do {
     let total_start : I64 <- Bench.now;
 
     let all_mods := get_loaded_all loaded;
@@ -7400,11 +7466,17 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // Stage 6: compile the reachable, infix-resolved declarations to LLVM IR
                                         stage verbose "emit LLVM IR";
                                         let t_llvm : I64 <- Bench.now;
+                                        let gpu_env <- IO.get_env "MONAD_GPU_CHIP";
+                                        let gpu : Option String := gpu_choice gpu_chip_flag gpu_env triple;
+                                        let _note <- match gpu_chip_problem gpu_chip_flag gpu_env triple {
+                                            Option.some msg => fail_line msg,
+                                            Option.none => IO.pure Unit.unit,
+                                        };
                                         let kernels : List CompiledKernel <- match kernel_dir {
                                             Option.none => IO.pure List.empty,
                                             Option.some dir => compile_kernels (plan_kernels reachable_decls) dir
                                                 (default_kernel_build_options verbose
-                                                    (Bool.not no_kernel_cache) triple),
+                                                    (Bool.not no_kernel_cache) triple gpu),
                                         };
                                         let mod_raw : LLVMModule :=
                                             compile_db_module_ownership reachable_decls ownership
@@ -7461,7 +7533,8 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                             return unit
                                         } else return unit;
                                         let objects : List Path := List.map (fn (k : CompiledKernel) => k.object) kernels;
-                                        return (program_of closed objects)
+                                        let cuda : Bool := List.any (fn (k : CompiledKernel) => k.gpu) kernels;
+                                        return (program_of closed objects cuda)
                                     },
                                 },
                             },

@@ -86,6 +86,18 @@ pub def compile_ir_to_obj_at (level : String) (target : TargetSpec) (ir_path : P
 pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path : Path) : IO I64 :=
     compile_ir_to_obj_at default_opt_level target ir_path obj_path
 
+/// `cuda_shim.c` beside the runtime source. Every staged layout keeps the
+/// two together (`scripts/stage-mote-sources.sh` copies `runtime/src`
+/// wholesale and `nix/monad.nix`'s source filter takes every `.c` under
+/// `runtime`), so a sibling is the honest lookup -- and `Path.parent`
+/// preserves the CWD-relative spelling `resolve_runtime_src` deliberately
+/// returns.
+def shim_source (runtime_c : Path) : Option Path :=
+    match Path.parent runtime_c {
+        Option.none => Option.none,
+        Option.some dir => Option.some (Path.child_under dir "cuda_shim.c"),
+    }
+
 /// `clang -c` on the runtime at `level`. `extra_flags` carries anything the
 /// caller wants defined at compile time (the build-commit define, `-v`).
 ///
@@ -478,7 +490,7 @@ pub def mkdir_parent (p : Path) : IO I64 :=
 /// where the "compile_file total minus compile_loaded_modules_to_ir total"
 /// remainder actually goes, before guessing at a fix.
 #[partial]
-pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
+pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
     let level <- link_opt_level;
     match level {
         Result.err m => do {
@@ -493,14 +505,14 @@ pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output
                     return 1
                 },
                 Result.ok p =>
-                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects compiler_commit verbose opt_level spec p,
+                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda compiler_commit verbose opt_level spec p,
             }
         },
     }
 }
 
 #[partial]
-def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
+def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
     // `Path.join` here is THE fix for the mangled-double-slash bug this
     // whole `Path` type exists to prevent: if `output_name` is already
     // absolute, it replaces `output_dir` outright instead of naively
@@ -518,8 +530,12 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
     // makes those two different places, and only the former is created
     // below.
     let runtime_obj := Path.with_suffix target "_runtime.o";
+    let shim_obj := Path.with_suffix target "_cuda_shim.o";
     let ir_path_s := Path.to_string ir_path;
     let runtime_c_path : Path := Path.unsafe runtime_c;
+    // The shim sits beside `runtime.c` in every staged layout (the source
+    // tarball copies `runtime/src` wholesale; nix's fileset takes every .c).
+    let shim_c_path : Option Path := shim_source runtime_c_path;
 
     // Nothing creates the directory these artifacts are written into.
     // The CLI's default output dir is `/tmp/monad_out_<pid>` -- a fresh
@@ -602,36 +618,67 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
                     fail_line "compiling runtime failed";
                     return 1
                 } else do {
-                    stage verbose "link: clang link";
-                    let t_link : I64 <- Bench.now;
-                    // `-l<lib>` for every library the program's motes declared,
-                    // ahead of the verbose flag. An empty `link_libs` leaves the
-                    // argv exactly as it was.
-                    let dash_l : List String := map_dash_l link_libs;
-                    // `-L` before the `-l`s it serves; `link_objects` puts both
-                    // after the objects.
-                    let pkg_flags : List String <- pkg_config_link_flags link_pkgs;
-                    // `#[export "c"]` symbols: `wasm-ld` exports a symbol under
-                    // its own name, so each one becomes `-Wl,--export=<name>`.
-                    // Only the web profile has an export ABI; a native link
-                    // would reject the flag outright.
-                    let export_flags : List String :=
+                    // The CUDA driver shim is a separate object linked only
+                    // into a program that actually launches device code. It is
+                    // NOT part of runtime.c: the compiler is linked statically
+                    // and a `dlopen` in every binary would be both needless and
+                    // a static-libc hazard.
+                    // The shim reads no runtime macros; the verbose flag is
+                    // the only useful one, and reusing `runtime_flags` here
+                    // would use an affine list twice.
+                    let shim_result <- if cuda
+                        then match shim_c_path {
+                            Option.none => IO.pure 1,
+                            Option.some shim_c =>
+                                compile_runtime_obj_for_at opt_level plan shim_c
+                                    (verbose_argv verbose) shim_obj,
+                        }
+                        else IO.pure 0;
+                    if not (shim_result == 0) then do {
+                        fail_line "compiling the CUDA shim failed (is runtime/src/cuda_shim.c beside runtime.c?)";
+                        return 1
+                    } else do {
+                        stage verbose "link: clang link";
+                        let t_link : I64 <- Bench.now;
+                        // `-l<lib>` for every library the program's motes declared,
+                        // ahead of the verbose flag. An empty `link_libs` leaves the
+                        // argv exactly as it was.
+                        let dash_l : List String := map_dash_l link_libs;
+                        // `-L` before the `-l`s it serves; `link_objects` puts both
+                        // after the objects.
+                        let pkg_flags : List String <- pkg_config_link_flags link_pkgs;
+                        // `#[export "c"]` symbols: `wasm-ld` exports a symbol under
+                        // its own name, so each one becomes `-Wl,--export=<name>`.
+                        // Only the web profile has an export ABI; a native link
+                        // would reject the flag outright.
+                        let export_flags : List String :=
                         if String.beq (TargetKind.name plan.kind) "web"
                         then map_export_flags export_syms
                         else List.empty;
-                    let link_flags : List String :=
-                        List.append export_flags (List.append pkg_flags (List.append dash_l (verbose_argv verbose)));
-                    let result <- link_objects_for plan (List.append [obj_path, runtime_obj] extra_objects) target link_flags;
-                    if verbose then do {
-                        Bench.report_since "link_ir: clang link" t_link;
-                        return unit
-                    } else return unit;
-                    if not (result == 0) then do {
-                        fail_line "linking failed";
-                        return 1
-                    } else do {
-                        ok_line "Compilation finished";
-                        return 0
+                        // `-ldl` carries `dlopen` on glibc before 2.34; on newer
+                        // glibc it is a stub and harmless. Darwin has it in
+                        // libSystem and rejects the flag.
+                        let darwin <- os_is_darwin;
+                        let dl_flags : List String :=
+                        if cuda && Bool.not darwin then ["-ldl"] else List.empty;
+                        let link_flags : List String :=
+                        List.append export_flags (List.append pkg_flags
+                            (List.append dash_l (List.append dl_flags (verbose_argv verbose))));
+                        let cuda_objects : List Path := if cuda then [shim_obj] else List.empty;
+                        let objects : List Path :=
+                        List.append [obj_path, runtime_obj] (List.append extra_objects cuda_objects);
+                        let result <- link_objects_for plan objects target link_flags;
+                        if verbose then do {
+                            Bench.report_since "link_ir: clang link" t_link;
+                            return unit
+                        } else return unit;
+                        if not (result == 0) then do {
+                            fail_line "linking failed";
+                            return 1
+                        } else do {
+                            ok_line "Compilation finished";
+                            return 0
+                        }
                     }
                 }
             }

@@ -10,24 +10,32 @@ use lib::kernel::cache {
 
 #[test]
 def test_the_same_inputs_give_the_same_key : Bool :=
-    String.beq (kernel_key "mlir" "triple" "21.1.8" "21.1.8")
-        (kernel_key "mlir" "triple" "21.1.8" "21.1.8")
+    String.beq (kernel_key "mlir" "pipe" "triple" "21.1.8" "21.1.8")
+        (kernel_key "mlir" "pipe" "triple" "21.1.8" "21.1.8")
 
 #[test]
 def test_the_mlir_text_changes_the_key : Bool :=
-    Bool.not (String.beq (kernel_key "one" "t" "v" "v") (kernel_key "two" "t" "v" "v"))
+    Bool.not (String.beq (kernel_key "one" "p" "t" "v" "v") (kernel_key "two" "p" "t" "v" "v"))
+
+/// The pipeline separates the CPU and GPU objects of one kernel: the GPU
+/// string pins `chip=`, so the mode and the device target are both in the
+/// key through this one argument.
+#[test]
+def test_the_pipeline_changes_the_key : Bool :=
+    Bool.not (String.beq (kernel_key "m" "cpu" "t" "v" "v")
+        (kernel_key "m" "gpu-chip=sm_75" "t" "v" "v"))
 
 #[test]
 def test_the_triple_changes_the_key : Bool :=
-    Bool.not (String.beq (kernel_key "m" "aarch64" "v" "v") (kernel_key "m" "x86_64" "v" "v"))
+    Bool.not (String.beq (kernel_key "m" "p" "aarch64" "v" "v") (kernel_key "m" "p" "x86_64" "v" "v"))
 
 #[test]
 def test_the_mlir_version_changes_the_key : Bool :=
-    Bool.not (String.beq (kernel_key "m" "t" "21.1.8" "v") (kernel_key "m" "t" "22.0.0" "v"))
+    Bool.not (String.beq (kernel_key "m" "p" "t" "21.1.8" "v") (kernel_key "m" "p" "t" "22.0.0" "v"))
 
 #[test]
 def test_the_llc_version_changes_the_key : Bool :=
-    Bool.not (String.beq (kernel_key "m" "t" "v" "21.1.8") (kernel_key "m" "t" "v" "22.0.0"))
+    Bool.not (String.beq (kernel_key "m" "p" "t" "v" "21.1.8") (kernel_key "m" "p" "t" "v" "22.0.0"))
 
 // Each test binds the artifact record before reading a field: the Rust host
 // refuses `(call ...).field` at lowering (`.` has no infix entry), and this

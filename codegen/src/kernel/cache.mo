@@ -12,12 +12,19 @@
 /// I/O (probing versions, testing for the object, writing, renaming) stays in
 /// `build.mo`, so the key is testable with no toolchain and no filesystem.
 use std::sha256 {Sha256.hash}
-use mlir::pipeline {cpu_pipeline_string}
 
 /// The key for one kernel compile.
-pub def kernel_key (mlir_text : String) (triple : String) (mlir_version : String) (llc_version : String) : String :=
+///
+/// `pipeline` is the RENDERED pass pipeline, not an enum: a CPU object and a
+/// GPU object built from the same text must never share a key, and the GPU
+/// pipeline string already carries the chip
+/// (`nvvm-attach-target{chip=sm_75 …}`), so one argument covers both the
+/// mode and the target. The caller passes `cpu_pipeline_string` or
+/// `gpu_pipeline_string (nvptx chip "") 3`.
+pub def kernel_key (mlir_text : String) (pipeline : String) (triple : String)
+    (mlir_version : String) (llc_version : String) : String :=
     Sha256.hash
-        (String.concat_all [mlir_text, "\n", cpu_pipeline_string, "\n", triple, "\n",
+        (String.concat_all [mlir_text, "\n", pipeline, "\n", triple, "\n",
             mlir_version, "\n", llc_version])
 
 /// Every artifact a kernel compile produces, under one hash.

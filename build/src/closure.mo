@@ -15,7 +15,7 @@ use build::hash {
     Build.file_digest_with, Build.probe_digest_tool, Build.tree_digest_with,
     DigestTool,
 }
-use build::identity {Build.compiler_key_with}
+use build::identity {Build.compiler_key_with, Build.fold_key_stamp}
 
 /// The declared dependency directories of the mote at `dir`, paired with
 /// its own name, or `none` when `dir` is not inside a mote.
@@ -256,13 +256,19 @@ def Build.closure_visit (tool : DigestTool) (d : String) (rest : List String) (s
 ///
 /// An `err` from any digest propagates, and the caller's contract is to
 /// DISABLE the cache on it rather than substitute a weaker key.
+///
+/// `gpu` is the tagged chip (`gpu=sm_75`) an explicit `--gpu-chip` selected,
+/// or `""`. It is folded into the compiler ingredient the same way
+/// `$MONAD_GPU_CHIP` is inside `compiler_key_with`, so a GPU build and a CPU
+/// build of one source never share a store entry. An empty stamp leaves
+/// every existing key unchanged.
 #[partial]
 pub def Build.input_hash (src : String) (root : Path) (profile : String) (triple : String)
-    : IO (Result String String) := do {
+    (gpu : String) : IO (Result String String) := do {
     let t <- Build.probe_digest_tool;
     match t {
         err m => return (err m),
-        ok tool => Build.input_hash_with tool src root profile triple
+        ok tool => Build.input_hash_with tool src root profile triple gpu
     }
 }
 
@@ -284,7 +290,7 @@ pub def Build.artifact_key (file_digest : String) (closure : String) (compiler :
 
 #[partial]
 pub def Build.input_hash_with (tool : DigestTool) (src : String) (root : Path) (profile : String)
-    (triple : String) : IO (Result String String) := do {
+    (triple : String) (gpu : String) : IO (Result String String) := do {
     let fd <- Build.file_digest_with tool src;
     match fd {
         err m => return (err m),
@@ -296,7 +302,7 @@ pub def Build.input_hash_with (tool : DigestTool) (src : String) (root : Path) (
                     let comp <- Build.compiler_key_with tool;
                     match comp {
                         err m => return (err m),
-                        ok k => return (ok (Build.artifact_key f c k profile triple))
+                        ok k => return (ok (Build.artifact_key f c (Build.fold_key_stamp k gpu) profile triple))
                     }
                 }
             }

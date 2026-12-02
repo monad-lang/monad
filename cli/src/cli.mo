@@ -28,6 +28,7 @@ pub type Command {
         (#[opt {value_name := "DIR", help := "where the store lives"}] target_dir : Option String)
         (#[opt {short := "", value_name := "NAME", help := "pick one [[bin]] target"}] bin : Option String)
         (#[opt {short := "", value_name := "TRIPLE", help := "build for another target"}] target : Option String)
+        (#[opt {short := "", value_name := "CHIP", help := "compile GPU-ready kernels for an NVIDIA chip (e.g. sm_75); same as MONAD_GPU_CHIP"}] gpu_chip : Option String)
         (#[arg {short := "", help := "accepted and ignored: build never uses the network"}] offline : Bool)
         (#[opt {short := "o", value_name := "NAME", help := "output name"}] output : Option String),
     /// Build a release binary and install it atomically under `$MONAD_HOME/bin`.
