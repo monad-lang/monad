@@ -227,6 +227,68 @@ pub def Expr.is_const (e : Expr) : Bool :=
         _ => false,
     }
 
+// ─── Universe instantiation ──────────────────────────────────────────
+
+/// Substitute universe levels for a declaration's level PARAMETERS.
+///
+/// `params` is the declaration's `level_params` (e.g. `[u, v]` for
+/// `List.map`), and `levels` is what the use site supplied. The body is a term
+/// over the parameters, so this must run before the body means anything --
+/// which is why `whnf`'s delta rule calls it and nothing else does.
+///
+/// A COUNT MISMATCH is not silently tolerated: it means the exporter and the
+/// declaration disagree about how many universes the constant takes, so the
+/// extra levels are ignored and the missing ones stay as parameters. The
+/// codec's declaration check reports the mismatch; the kernel must not invent
+/// a level.
+#[partial]
+pub def Expr.instantiate_levels (params : List Name) (levels : List Level) (e : Expr) : Expr :=
+    let params2 : List Name := Clone.clone (Shared.of params) in
+    let levels2 : List Level := Clone.clone (Shared.of levels) in
+    match e {
+        expr_var i => expr_var i,
+        expr_sort u => expr_sort (Level.subst_params params levels u),
+        expr_const nm us => expr_const nm (List.map (Level.subst_params params2 levels2) us),
+        expr_app f a =>
+            expr_app (Expr.instantiate_levels params2 levels2 f) (Expr.instantiate_levels params2 levels2 a),
+        expr_lam nm info ty body =>
+            expr_lam nm info
+                (Expr.instantiate_levels params2 levels2 ty)
+                (Expr.instantiate_levels params2 levels2 body),
+        expr_forall nm info ty body =>
+            expr_forall nm info
+                (Expr.instantiate_levels params2 levels2 ty)
+                (Expr.instantiate_levels params2 levels2 body),
+        expr_let nm ty val body =>
+            expr_let nm
+                (Expr.instantiate_levels params2 levels2 ty)
+                (Expr.instantiate_levels params2 levels2 val)
+                (Expr.instantiate_levels params2 levels2 body),
+        expr_lit l => expr_lit l,
+        expr_proj struct_name idx sc =>
+            expr_proj struct_name idx (Expr.instantiate_levels params2 levels2 sc),
+    }
+
+// ─── Head inspection ─────────────────────────────────────────────────
+
+/// Whether the HEAD of `e` might still reduce, so `whnf`'s driver knows to try
+/// again after a step reported `whnf_done`.
+///
+/// Deliberately an over-approximation on the SAFE side: it answers `true` for
+/// every shape a rule could fire on (`var` for ζ, `app` for β/δ/ι/quot,
+/// `let` for ζ, `proj` for projection), and `false` only for the heads no rule
+/// touches. `whnf`'s loop then relies on "a step that cannot fire leaves the
+/// term unchanged", which is why every stuck rule returns the term it was
+/// given.
+pub def Expr.reducible_head (e : Expr) : Bool :=
+    match e {
+        expr_var _ => true,
+        expr_app _ _ => true,
+        expr_let _ _ _ _ => true,
+        expr_proj _ _ _ => true,
+        _ => false,
+    }
+
 // ─── Local context ───────────────────────────────────────────────────
 
 /// One entry of a local context. `value` is `some v` for a LET-bound entry

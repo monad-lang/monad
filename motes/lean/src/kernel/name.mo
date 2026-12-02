@@ -125,6 +125,20 @@ def Name.components_rev (n : Name) (acc : List NameComp) : List NameComp :=
         name_num p d => Name.components_rev p (List.cons (comp_num d) acc),
     }
 
+/// Compare an unqualified name against a plain string -- the shape a universe
+/// parameter arrives in (`level_param "u"`), where the parameter was recorded
+/// as a `Name` by the declaration and as a string by the level.
+pub def Name.beq_str (s : String) (n : Name) : Bool :=
+    match n {
+        name_anonymous => String.is_empty s,
+        name_str prefix str =>
+            match prefix {
+                name_anonymous => String.beq str s,
+                _ => false,
+            },
+        name_num _ _ => false,
+    }
+
 // ─── Equality and ordering ───────────────────────────────────────────
 
 pub def Name.beq (a b : Name) : Bool :=

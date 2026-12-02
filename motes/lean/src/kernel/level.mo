@@ -44,6 +44,7 @@
 ///
 /// Depends on nothing but the prelude.
 use lib::kernel::ordering {Ordering}
+use lib::kernel::name {Name}
 use std::list {}
 
 /// A universe level.
@@ -304,6 +305,49 @@ def Level.rebuild_max (xs : List Level) : Level :=
             },
     }
 
+// ─── Instantiation ───────────────────────────────────────────────────
+
+/// Replace a level's PARAMETERS by the supplied levels.
+///
+/// `params[i]` is replaced by `levels[i]`. A parameter with no supplied level
+/// (a count mismatch, which the codec's declaration check reports) stays as it
+/// is rather than becoming `zero`: a missing universe must not silently become
+/// the impredicative one.
+#[partial]
+pub def Level.subst_params (params : List Name) (levels : List Level) (l : Level) : Level :=
+    let params2 : List Name := Clone.clone (Shared.of params) in
+    let levels2 : List Level := Clone.clone (Shared.of levels) in
+    match l {
+        level_zero => level_zero,
+        level_succ inner => level_succ (Level.subst_params params2 levels2 inner),
+        level_max a b =>
+            Level.norm_max
+                (Level.subst_params params2 levels2 a)
+                (Level.subst_params params2 levels2 b),
+        level_imax a b =>
+            Level.norm_imax
+                (Level.subst_params params2 levels2 a)
+                (Level.subst_params params2 levels2 b),
+        level_param name =>
+            match Level.lookup_subst params levels 0i64 name {
+                Option.some found => found,
+                Option.none => level_param name,
+            },
+    }
+
+/// Find `name` in `params` and return the level at the same position.
+#[terminating]
+def Level.lookup_subst (params : List Name) (levels : List Level) (i : I64) (name : String) : Option Level :=
+    let params2 : List Name := Clone.clone (Shared.of params) in
+    match List.get i params {
+        Option.none => Option.none,
+        Option.some p =>
+            match Name.beq_str name p {
+                true => List.get i levels,
+                false => Level.lookup_subst params2 levels (I64.add i 1i64) name,
+            },
+    }
+
 // ─── Cumulativity ────────────────────────────────────────────────────
 
 /// `u ≤ v` in the cumulative hierarchy. SOUND-ONLY: `false` means "not
@@ -330,15 +374,20 @@ pub def Level.leq (a b : Level) : Bool :=
     }
 
 /// `succ a1 ≤ b`: strip a matching `succ`, or satisfy one `max`/`imax`
-/// component. Not recursive itself -- it delegates to `Level.leq` -- so it
-/// carries no `#[partial]`, which the style ratchet counts by whether the
-/// attributed definition calls ITSELF.
+/// component. `#[partial]` because the recursion is NOT structural: it runs
+/// through `Level.leq` and back into itself via `succ a1`, which the checker
+/// cannot model. The `max`/`imax` arms recurse on `b`'s components directly,
+/// so the attribute names a real self-call.
+#[partial]
 def Level.leq_succ (a1 : Level) (b : Level) : Bool :=
     match b {
         level_succ b1 => Level.leq a1 b1,
-        level_max b1 b2 => Level.leq (level_succ a1) b1 || Level.leq (level_succ a1) b2,
-        level_imax b1 b2 => Level.leq (level_succ a1) b1 || Level.leq (level_succ a1) b2,
-        _ => false,
+        level_max b1 b2 =>
+            Level.leq_succ a1 b1 || Level.leq_succ a1 b2,
+        level_imax b1 b2 =>
+            Level.leq_succ a1 b1 || Level.leq_succ a1 b2,
+        level_zero => false,
+        level_param _ => false,
     }
 
 // ─── Rendering ───────────────────────────────────────────────────────
