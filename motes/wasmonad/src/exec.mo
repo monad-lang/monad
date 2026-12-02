@@ -83,6 +83,18 @@ pub def wv_nth {A : Type} (xs : List A) (i : I64) : Option A :=
                 if I64.beq i 0i64 then Option.some x else wv_nth rest (I64.sub i 1i64),
         }
 
+/// `wv_nth` without the `Option` box, for the hot local/global reads. The
+/// validator proves the index is in range; `d` is only a fallback.
+#[terminating]
+def wv_nth_or {A : Type} (xs : List A) (i : I64) (d : A) : A :=
+    if I64.lt i 0i64 then d
+    else
+        match xs {
+            List.empty => d,
+            List.cons x rest =>
+                if I64.beq i 0i64 then x else wv_nth_or rest (I64.sub i 1i64) d,
+        }
+
 #[terminating]
 def wv_set_nth {A : Type} (xs : List A) (i : I64) (v : A) : List A :=
     match xs {
@@ -112,6 +124,30 @@ def wv_set_stack (st : WvExec) (stack : List WvVal) : WvExec :=
 def wv_set_locals (st : WvExec) (locals : List WvVal) : WvExec :=
     match st {
         { stack, globals, mem, table, ctx, host, fuel, depth, trail, .. } =>
+            let s : WvExec :=
+                { stack := stack, locals := locals, globals := globals, mem := mem,
+                    table := table, ctx := ctx, host := host,
+                    fuel := fuel, depth := depth, trail := trail } in
+            s,
+    }
+
+/// One rebuild for a local write that also pops the operand stack.
+def wv_set_stack_locals (st : WvExec) (stack : List WvVal) (locals : List WvVal)
+    : WvExec :=
+    match st {
+        { globals, mem, table, ctx, host, fuel, depth, trail, .. } =>
+            let s : WvExec :=
+                { stack := stack, locals := locals, globals := globals, mem := mem,
+                    table := table, ctx := ctx, host := host,
+                    fuel := fuel, depth := depth, trail := trail } in
+            s,
+    }
+
+/// One rebuild for a global write that also pops the operand stack.
+def wv_set_stack_globals (st : WvExec) (stack : List WvVal) (globals : List WvVal)
+    : WvExec :=
+    match st {
+        { locals, mem, table, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
                     table := table, ctx := ctx, host := host,
@@ -264,14 +300,7 @@ def wv_exec_instr (at : I64) (instr : WvInstr) (st : WvExec) : WvOutcome :=
         WvInstr.wv_instr_return => WvOutcome.wv_out_ret st,
         WvInstr.wv_instr_call idx => wv_call idx st,
         WvInstr.wv_instr_call_indirect type_idx table_idx => wv_call_indirect type_idx table_idx st,
-        WvInstr.wv_instr_drop =>
-            match wv_pop st {
-                Result.err e => wv_trap e st,
-                Result.ok pr =>
-                    match pr {
-                        Pair.pair s2 _ => WvOutcome.wv_out_next s2,
-                    },
-            },
+        WvInstr.wv_instr_drop => wv_drop_one st,
         WvInstr.wv_instr_select => wv_select st,
         WvInstr.wv_instr_select_typed _ => wv_select st,
         WvInstr.wv_instr_local_get idx => wv_local_get idx st,
@@ -371,26 +400,37 @@ def wv_run_if
     (bt : WvBlockType) (then_body : List WvNode) (else_body : List WvNode)
     (st : WvExec)
     : WvOutcome :=
-    match wv_pop st {
-        Result.err e => wv_trap e st,
-        Result.ok pr =>
-            match pr {
-                Pair.pair s2 cond =>
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons cond rest =>
+                    let s2 : WvExec := wv_set_stack st rest in
                     if Bool.not (I64.beq (wv_as_i64 cond) 0i64) then
                         wv_run_block bt then_body s2
                     else wv_run_block bt else_body s2,
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
+
+def wv_drop_one (st : WvExec) : WvOutcome :=
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons _ rest =>
+                    WvOutcome.wv_out_next (wv_set_stack st rest),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
             },
     }
 
 def wv_br_if (d : I64) (st : WvExec) : WvOutcome :=
-    match wv_pop st {
-        Result.err e => wv_trap e st,
-        Result.ok pr =>
-            match pr {
-                Pair.pair s2 cond =>
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons cond rest =>
                     if Bool.not (I64.beq (wv_as_i64 cond) 0i64) then
-                        WvOutcome.wv_out_br d s2
-                    else WvOutcome.wv_out_next s2,
+                        WvOutcome.wv_out_br d (wv_set_stack st rest)
+                    else WvOutcome.wv_out_next (wv_set_stack st rest),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
             },
     }
 
@@ -418,22 +458,18 @@ def wv_br_table (targets : List I64) (default_depth : I64) (st : WvExec) : WvOut
 def wv_local_get (idx : I64) (st : WvExec) : WvOutcome :=
     match st {
         { locals, .. } =>
-            match wv_nth locals idx {
-                Option.none => wv_trap WvTrap.wv_trap_unsupported st,
-                Option.some v => WvOutcome.wv_out_next (wv_push st v),
-            },
+            let v : WvVal := wv_nth_or locals idx (WvVal.wv_val_i32 0i64) in
+            WvOutcome.wv_out_next (wv_push st v),
     }
 
 def wv_local_set (idx : I64) (st : WvExec) : WvOutcome :=
-    match wv_pop st {
-        Result.err e => wv_trap e st,
-        Result.ok pr =>
-            match pr {
-                Pair.pair s2 v =>
-                    match s2 {
-                        { locals, .. } =>
-                            WvOutcome.wv_out_next (wv_set_locals s2 (wv_set_nth locals idx v)),
-                    },
+    match st {
+        { stack, locals, .. } =>
+            match stack {
+                List.cons v rest =>
+                    WvOutcome.wv_out_next
+                        (wv_set_stack_locals st rest (wv_set_nth locals idx v)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
             },
     }
 
@@ -450,22 +486,18 @@ def wv_local_tee (idx : I64) (st : WvExec) : WvOutcome :=
 def wv_global_get (idx : I64) (st : WvExec) : WvOutcome :=
     match st {
         { globals, .. } =>
-            match wv_nth globals idx {
-                Option.none => wv_trap WvTrap.wv_trap_unsupported st,
-                Option.some v => WvOutcome.wv_out_next (wv_push st v),
-            },
+            let v : WvVal := wv_nth_or globals idx (WvVal.wv_val_i32 0i64) in
+            WvOutcome.wv_out_next (wv_push st v),
     }
 
 def wv_global_set (idx : I64) (st : WvExec) : WvOutcome :=
-    match wv_pop st {
-        Result.err e => wv_trap e st,
-        Result.ok pr =>
-            match pr {
-                Pair.pair s2 v =>
-                    match s2 {
-                        { globals, .. } =>
-                            WvOutcome.wv_out_next (wv_set_globals s2 (wv_set_nth globals idx v)),
-                    },
+    match st {
+        { stack, globals, .. } =>
+            match stack {
+                List.cons v rest =>
+                    WvOutcome.wv_out_next
+                        (wv_set_stack_globals st rest (wv_set_nth globals idx v)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
             },
     }
 
