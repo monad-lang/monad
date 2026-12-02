@@ -47,9 +47,9 @@ if "$tmp/wasmonad" >"$tmp/usage.out" 2>"$tmp/usage.err"; then
 fi
 
 # The cross-target leg is OPT-IN. Measured 2026-12-02 after the linear-memory
-# rewrite: 20M fuel in ~1.1s (~1.7M steps/s), and fib(30) still needs more
-# than 700M steps, so a full run is minutes rather than a CI-shaped gate.
-# Set WASMONAD_CROSS_TARGET=1 to run it.
+# rewrite: ~2.0M steps/s (was ~60k), and rebuild `fib.wasm` needs
+# 2,087,988,735 steps, so the leg is ~20 minutes rather than a CI-shaped
+# gate. Set WASMONAD_CROSS_TARGET=1 to run it.
 if [ "${WASMONAD_CROSS_TARGET:-0}" != "1" ]; then
     echo "SKIP wasmonad cross-target (set WASMONAD_CROSS_TARGET=1 to run fib; it is very slow)"
     echo "== wasmonad: OK (partial) =="
@@ -67,7 +67,7 @@ echo "== wasmonad: cross-target fib.mo -> fib.wasm -> wasmonad =="
     -o "$tmp/fib.wasm" --no-cache
 wasmtime "$tmp/fib.wasm" >"$tmp/fib.wasmtime.out" 2>"$tmp/fib.wasmtime.err" \
     || fail "wasmtime failed: $(cat "$tmp/fib.wasmtime.err")"
-"$tmp/wasmonad" run "$tmp/fib.wasm" --fuel 300000000 \
+"$tmp/wasmonad" run "$tmp/fib.wasm" --fuel 2500000000 \
     >"$tmp/fib.wasmonad.out" 2>"$tmp/fib.wasmonad.err" \
     || fail "wasmonad failed: $(cat "$tmp/fib.wasmonad.err")"
 

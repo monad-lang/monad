@@ -41,9 +41,9 @@ Monad's own wasm backend.
 - Saturating truncation (`i32.trunc_sat_*`), `memory.init`/`data.drop`
   (passive segments), multiple memories/tables, and WASI beyond stdio.
 - A JIT and threads: both are deliberate. This is a correct and safe
-  interpreter. Measured 2026-12-02: ~1.7M steps/s on the reference machine
-  after the linear-memory rewrite (was ~60k steps/s), and `fib(30)` still
-  needs more than 700M steps.
+  interpreter. Measured 2026-12-02: ~2.0M steps/s on the reference machine
+  (was ~60k), and `fib(30)` completes correctly in 2,087,988,735 steps
+  (~17-21 minutes), so the cross-target differential is opt-in.
 
 ## Design notes
 
