@@ -1,0 +1,363 @@
+/// Universe levels: Lean's `Level`.
+///
+/// A level is a universe parameter (`level_param`), a numeral
+/// (`level_zero`/`level_succ`), or a `max`/`imax` over two levels.
+/// `imax l1 l2` is `0` when `l2` is `0` and `max l1 l2` otherwise -- the
+/// impredicative max that makes `Prop` a `Sort`, since `imax 0 l` is `l`
+/// rather than `max 0 l`.
+///
+/// ## Why a level is not a number
+///
+/// `u + 1` and `v + 1` are distinct levels even when nothing says `u ≠ v`,
+/// and `max u v` has no numeral value. So every operation here works on the
+/// REPRESENTATION; only the level identities below simplify anything, and no
+/// operation ever instantiates a parameter.
+///
+/// ## Normalization
+///
+/// `Level.norm` produces a canonical form:
+///
+///   * `max` is flattened (the input nests it right), `zero` is dropped, the
+///     remaining arguments are sorted by `Level.compare` and deduplicated.
+///     `max` is associative, commutative and idempotent, so argument order
+///     carries no information -- and `Sort` conversion compares levels
+///     structurally, so it needs a normal form to compare.
+///   * `imax l 0` is `0`; `imax 0 l` and `imax l l` are `l`.
+///   * `succ` is pushed through `max` (`succ (max a b)` is `max (succ a)
+///     (succ b)`) so no `max` sits under a `succ`.
+///
+/// `Level.norm` is idempotent, which is what makes it safe to run before an
+/// equality test.
+///
+/// ## Cumulativity, and where it is NOT used
+///
+/// `Level.leq` is the cumulative-hierarchy order, and it is deliberately
+/// SOUND-ONLY: it answers `true` only when `u ≤ v` follows from the level
+/// identities plus "a numeral is below every parameter". It never claims
+/// `5 ≤ max u v`, because parameters range over all levels including `0` and
+/// that is not provable.
+///
+/// The one caller is `infer`'s `Sort` rule. The CONVERSION check does NOT use
+/// it: `is_def_eq` compares `Sort` arguments for exact equality
+/// (`Level.is_equiv`), because putting cumulativity into conversion would make
+/// `Prop ≡ Type u` and let a proof of a `Prop` inhabit a `Type`.
+///
+/// Depends on nothing but the prelude.
+use lib::kernel::ordering {Ordering}
+use std::list {}
+
+/// A universe level.
+pub type Level {
+    /// `Level.zero`, the level of `Prop`.
+    level_zero,
+    /// `Level.succ l`. Kept unary: `u + 1` with a SYMBOLIC `u` has no numeral
+    /// form, so numerals are `level_succ^n level_zero`.
+    level_succ (l : Level),
+    /// `Level.max l1 l2`, the predicative maximum used in `Type`.
+    level_max (l1 : Level) (l2 : Level),
+    /// `Level.imax l1 l2`: `0` when `l2` is `0`, else `max l1 l2`. This is
+    /// the sort of a `Π`: `(x : Sort u) → Sort v` lives in `Sort (imax u v)`.
+    level_imax (l1 : Level) (l2 : Level),
+    /// A universe parameter `u`, universally quantified over by the
+    /// declaration that introduces it.
+    level_param (name : String),
+}
+
+/// Levels are immutable trees whose only leaf is a `String`, so a duplicate
+/// is the same tree. Hand-written rather than `#[derive Copy]` for the reason
+/// `init/src/meta.mo`'s `Copy Expr` gives: the derive cannot handle a
+/// recursive field.
+pub instance Copy Level {
+    def copy (l : Level) : Pair Level Level := Pair.pair l l
+}
+
+// ─── Constructors and queries ────────────────────────────────────────
+
+pub def Level.zero : Level := level_zero
+pub def Level.one : Level := level_succ level_zero
+pub def Level.param (name : String) : Level := level_param name
+
+pub def Level.is_zero (l : Level) : Bool :=
+    match l {
+        level_zero => true,
+        _ => false,
+    }
+
+/// `some n` when `l` is the numeral `n` (`level_succ^n level_zero`), else
+/// `none`. The walk is bounded so a pathological chain cannot spin, and a
+/// symbolic head (`param`/`max`/`imax`) stops it immediately.
+pub def Level.to_numeral (l : Level) : Option I64 :=
+    Level.numeral_go l 0i64
+
+def Level.numeral_go (l : Level) (n : I64) : Option I64 :=
+    match l {
+        level_zero => Option.some n,
+        level_succ inner =>
+            if I64.gt n 1000000i64
+            then Option.none
+            else Level.numeral_go inner (I64.add n 1i64),
+        _ => Option.none,
+    }
+
+// ─── Structural equality ─────────────────────────────────────────────
+
+/// Structural equality, with no normalization. Callers pass levels
+/// through `Level.norm` first; after normalization, tree equality IS level
+/// equality.
+#[partial]
+pub def Level.beq (a b : Level) : Bool :=
+    match a {
+        level_zero =>
+            match b {
+                level_zero => true,
+                _ => false,
+            },
+        level_succ la =>
+            match b {
+                level_succ lb => Level.beq la lb,
+                _ => false,
+            },
+        level_max la1 la2 =>
+            match b {
+                level_max lb1 lb2 => Level.beq la1 lb1 && Level.beq la2 lb2,
+                _ => false,
+            },
+        level_imax la1 la2 =>
+            match b {
+                level_imax lb1 lb2 => Level.beq la1 lb1 && Level.beq la2 lb2,
+                _ => false,
+            },
+        level_param na =>
+            match b {
+                level_param nb => String.beq na nb,
+                _ => false,
+            },
+    }
+
+/// Level equivalence: normalize, then compare structurally. This -- NOT
+/// `Level.leq` -- is what `is_def_eq` uses on `Sort`.
+pub def Level.is_equiv (a b : Level) : Bool :=
+    Level.beq (Level.norm a) (Level.norm b)
+
+/// A canonical total order, used to sort `max` arguments so normalization has
+/// a unique result.
+///
+/// One function with the helpers INLINED, deliberately: `#[partial]` is a
+/// promise that the recursion is real, and the style ratchet (`RATCHETED` in
+/// `scripts/style_metrics.py`) counts an attributed definition whose body does
+/// not name itself. Splitting the rank dispatch and the lexicographic pair
+/// comparison into `compare_same_rank`/`lex2` helpers made three attributes of
+/// which only one was earned; inlining leaves exactly one, and its body calls
+/// itself.
+///
+/// The rank puts numerals first, then parameters, then `max`, then `imax`.
+#[partial]
+pub def Level.compare (a b : Level) : Ordering :=
+    if I64.lt (Level.rank a) (Level.rank b)
+    then ordering_lt
+    else if I64.gt (Level.rank a) (Level.rank b)
+    then ordering_gt
+    else
+        match a {
+            level_succ la =>
+                match b {
+                    level_succ lb => Level.compare la lb,
+                    _ => ordering_eq,
+                },
+            level_param na =>
+                match b {
+                    level_param nb =>
+                        if String.beq na nb
+                        then ordering_eq
+                        else if String.lt na nb
+                        then ordering_lt
+                        else ordering_gt,
+                    _ => ordering_eq,
+                },
+            level_max la1 la2 =>
+                match b {
+                    level_max lb1 lb2 =>
+                        match Level.compare la1 lb1 {
+                            ordering_eq => Level.compare la2 lb2,
+                            ordering_lt => ordering_lt,
+                            ordering_gt => ordering_gt,
+                        },
+                    _ => ordering_eq,
+                },
+            level_imax la1 la2 =>
+                match b {
+                    level_imax lb1 lb2 =>
+                        match Level.compare la1 lb1 {
+                            ordering_eq => Level.compare la2 lb2,
+                            ordering_lt => ordering_lt,
+                            ordering_gt => ordering_gt,
+                        },
+                    _ => ordering_eq,
+                },
+            level_zero => ordering_eq,
+        }
+
+/// The constructor's rank, for `Level.compare`'s first step.
+def Level.rank (l : Level) : I64 :=
+    match l {
+        level_zero => 0i64,
+        level_succ _ => 1i64,
+        level_param _ => 2i64,
+        level_max _ _ => 3i64,
+        level_imax _ _ => 4i64,
+    }
+
+// ─── Normalization ───────────────────────────────────────────────────
+
+/// Normalize a level to the canonical form in this module's header.
+///
+/// `#[partial]` because every arm delegates to a helper that recurses: the
+/// termination checker cannot see the recursion through `Level.norm_succ`,
+/// `Level.norm_max` and `Level.norm_imax`, all of which call back here.
+#[partial]
+pub def Level.norm (l : Level) : Level :=
+    match l {
+        level_zero => level_zero,
+        level_succ inner => Level.norm_succ (Level.norm inner),
+        level_max a b => Level.norm_max (Level.norm a) (Level.norm b),
+        level_imax a b => Level.norm_imax (Level.norm a) (Level.norm b),
+        level_param name => level_param name,
+    }
+
+/// `succ` over a normalized level, pushing through `max` so a `max` never
+/// sits under a `succ`.
+def Level.norm_succ (l : Level) : Level :=
+    match l {
+        level_max a b => Level.norm_max (level_succ a) (level_succ b),
+        level_imax a b => level_imax (level_succ a) (Level.norm_succ b),
+        _ => level_succ l,
+    }
+
+/// `max` over two normalized levels: insert both into a sorted duplicate-free
+/// list and re-fold it. `max a zero` is `a` and `max a a` is `a`.
+def Level.norm_max (a : Level) (b : Level) : Level :=
+    match a {
+        level_zero => b,
+        _ =>
+            match b {
+                level_zero => a,
+                _ => Level.rebuild_max (Level.insert_sorted a (Level.insert_sorted b List.empty)),
+            },
+    }
+
+/// `imax l1 l2`: `0` when `l2` is `0`, else `max l1 l2` with the identities
+/// `imax 0 l = l` and `imax l l = l` applied.
+def Level.norm_imax (a : Level) (b : Level) : Level :=
+    match b {
+        level_zero => level_zero,
+        _ =>
+            match a {
+                level_zero => b,
+                _ =>
+                    if Level.beq a b
+                    then a
+                    else Level.norm_max a b,
+            },
+    }
+
+/// Insert `x` into a sorted list, keeping one copy when it is already there.
+///
+/// Two constraints shape this function, and the spelling is the only one that
+/// satisfies both:
+///
+///   * `List` has NO `Copy` instance, so the affine rule counts every
+///     occurrence of `xs`. Naming `xs` again inside an arm (to append a
+///     suffix, or to return it unchanged) is a second use and a diagnostic --
+///     so each arm REBUILDS from the pattern's own binders instead.
+///   * Every recursive call is on `rest`, an immediate subterm, so the
+///     termination checker needs no annotation and the walk is ordinary
+///     structural recursion.
+///
+/// `ordering_eq` keeps ONE copy (`x`), which is what makes the result
+/// duplicate-free without a separate membership pass.
+pub def Level.insert_sorted (x : Level) (xs : List Level) : List Level :=
+    match xs {
+        List.empty => List.cons x List.empty,
+        List.cons y rest =>
+            match Level.compare x y {
+                ordering_lt => List.cons x (List.cons y rest),
+                ordering_gt => List.cons y (Level.insert_sorted x rest),
+                ordering_eq => List.cons x rest,
+            },
+    }
+
+/// Fold a sorted list back into the right-nested `max` shape the rest of this
+/// file uses.
+///
+/// The one-element case is a nested `match` rather than a `List.cons x
+/// List.empty` pattern: Monad rejects a constructor pattern nested inside
+/// another (`plans/implementations/nested-match-patterns.md`), and matching
+/// the already-bound `rest` is the supported spelling. Recursion is on `rest`,
+/// so no `#[partial]` is needed.
+def Level.rebuild_max (xs : List Level) : Level :=
+    match xs {
+        List.empty => level_zero,
+        List.cons first rest =>
+            match rest {
+                List.empty => first,
+                _ => level_max first (Level.rebuild_max rest),
+            },
+    }
+
+// ─── Cumulativity ────────────────────────────────────────────────────
+
+/// `u ≤ v` in the cumulative hierarchy. SOUND-ONLY: `false` means "not
+/// provable here", never "provably not ≤".
+///
+/// The rules are Lean's: equality, `zero ≤ anything`, `succ u ≤ succ v` iff
+/// `u ≤ v` (and a `max`/`imax` on the right is satisfied by ONE component),
+/// `max u1 u2 ≤ v` iff both are, and a parameter is only ≤ itself.
+///
+/// `max u v ≤ w` needs BOTH components because either may be the larger one;
+/// `succ u ≤ max v1 v2` needs only one because `max` is the larger of the two.
+#[partial]
+pub def Level.leq (a b : Level) : Bool :=
+    match Level.beq a b {
+        true => true,
+        false =>
+            match a {
+                level_zero => true,
+                level_succ a1 => Level.leq_succ a1 b,
+                level_max a1 a2 => Level.leq a1 b && Level.leq a2 b,
+                level_imax a1 a2 => Level.leq a1 b && Level.leq a2 b,
+                level_param _ => false,
+            },
+    }
+
+/// `succ a1 ≤ b`: strip a matching `succ`, or satisfy one `max`/`imax`
+/// component. Not recursive itself -- it delegates to `Level.leq` -- so it
+/// carries no `#[partial]`, which the style ratchet counts by whether the
+/// attributed definition calls ITSELF.
+def Level.leq_succ (a1 : Level) (b : Level) : Bool :=
+    match b {
+        level_succ b1 => Level.leq a1 b1,
+        level_max b1 b2 => Level.leq (level_succ a1) b1 || Level.leq (level_succ a1) b2,
+        level_imax b1 b2 => Level.leq (level_succ a1) b1 || Level.leq (level_succ a1) b2,
+        _ => false,
+    }
+
+// ─── Rendering ───────────────────────────────────────────────────────
+
+/// Render a level in Lean's notation: `0`, `u`, `(u + 1)`, `max u v`,
+/// `imax u v`. Unnormalized levels render as they are, which is what a
+/// diagnostic wants.
+///
+/// `#[partial]`: the recursion is on the level's SUBTERMS `a` and `b` reached
+/// through `level_max`/`level_imax`, which the checker cannot see as
+/// structural.
+#[partial]
+pub def Level.to_string (l : Level) : String :=
+    match l {
+        level_zero => "0",
+        level_succ inner => String.concat "(" (String.concat (Level.to_string inner) " + 1)"),
+        level_max a b =>
+            String.concat "max " (String.concat (Level.to_string a) (String.concat " " (Level.to_string b))),
+        level_imax a b =>
+            String.concat "imax " (String.concat (Level.to_string a) (String.concat " " (Level.to_string b))),
+        level_param name => name,
+    }

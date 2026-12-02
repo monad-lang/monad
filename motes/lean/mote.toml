@@ -1,0 +1,58 @@
+# The Lean4 verification kernel: a second, independent implementation of
+# Lean's trusted core, in pure Monad.
+#
+# The kernel is invoked AFTER elaboration: it takes fully elaborated terms and
+# decides whether they are well typed in the calculus of inductive
+# constructions with universes, proof irrelevance and K-like reduction. It does
+# no elaboration, no parsing of Lean surface syntax, no tactic execution and no
+# inductive compilation (inductives arrive as recursors).
+#
+# WHY A SEPARATE MOTE, AND WHY A LEAF:
+#
+#   * It is an INDEPENDENT OPINION. A kernel that imported `lang` would share
+#     this compiler's notion of substitution, conversion and termination, and
+#     could only ever agree with itself. The whole value of double-checking
+#     Lean's C++ kernel is that this code was written against Lean's semantics
+#     and nothing else.
+#   * So the dependencies are `init` (the prelude), `std` (I/O) and `parsec`
+#     (the s-expression reader) -- and deliberately NOT `lang`, `codegen`,
+#     `llvm` or `runtime`.
+#
+# `monad-lean` is the binary: it replays a stream of declarations exported
+# from Lean (`lean/`, the Lean-side exporter) and re-checks every one.
+#
+# Sub-table headers, not inline tables: the self-hosted TOML reader
+# (lang/src/mote.mo, over motes/toml) supports headers only, and a manifest it
+# cannot read makes `Mote.discover` return none and SILENTLY disables the
+# declared-dependency check.
+[mote]
+name = "lean"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[[bin]]
+name = "monad-lean"
+path = "src/main.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.parsec]
+workspace = true
+
+# Affine-by-default migration exception. The kernel threads immutable terms
+# through every function, so a `Copy` instance on the term types (not a mode
+# relaxation) is the eventual answer -- `init/src/meta.mo`'s hand-written
+# `Copy Expr` is the precedent, since `#[derive Copy]` cannot work on the
+# recursive and `List` fields. Until those instances are audited, this mote is
+# in warn mode rather than blocking on them; see the plan's Known Limitations.
+# Delete this table when the mote reaches zero violations; the default (no
+# table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

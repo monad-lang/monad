@@ -107,6 +107,7 @@ members = [
   "motes/mon",
   "motes/trellis_ui",
   "motes/trellis",
+  "motes/lean",
 ]
 
 # Shared dependency sources, inherited by members with `workspace = true`.
@@ -148,6 +149,13 @@ path = "motes/json"
 
 [workspace.dependencies.lang]
 path = "lang"
+
+# The Lean4 verification kernel (plans/library-ideas/lean4-kernel.md).
+# A LEAF: `init`, `std` and `parsec`, and nothing else. Not depending on `lang`
+# is the property that makes the kernel an independent second opinion on
+# Lean's own rather than a consumer of this compiler.
+[workspace.dependencies.lean]
+path = "motes/lean"
 
 [workspace.dependencies.llvm]
 path = "llvm"
