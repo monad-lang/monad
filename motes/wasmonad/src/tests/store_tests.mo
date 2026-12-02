@@ -58,7 +58,10 @@ def wv_mem_byte (inst : WvInstance) (addr : I64) : I64 :=
         { mem, .. } =>
             match mem {
                 Option.none => 0i64 - 1i64,
-                Option.some m => U8.to_i64 (wv_mem_load_byte m addr),
+                Option.some m =>
+                    match wv_mem_load_byte m addr {
+                        Pair.pair b _ => U8.to_i64 b,
+                    },
             },
     }
 

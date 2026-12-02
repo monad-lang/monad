@@ -41,17 +41,26 @@ Monad's own wasm backend.
 - Saturating truncation (`i32.trunc_sat_*`), `memory.init`/`data.drop`
   (passive segments), multiple memories/tables, and WASI beyond stdio.
 - A JIT and threads: both are deliberate. This is a correct and safe
-  interpreter; speed is a later, measured question.
+  interpreter. Measured 2026-12-02: ~1.7M steps/s on the reference machine
+  after the linear-memory rewrite (was ~60k steps/s), and `fib(30)` still
+  needs more than 700M steps.
 
 ## Design notes
 
-- Linear memory is a paged persistent `Array (Array I64)` (4 KiB pages).
-  `Buf.set_*` consumes the buffer, `Array.set` on a flat byte array is
-  O(n), and `Slice`'s unary `Nat` index would build ~8.45M `succ` cells for
-  a real wasi module, so none of those fit.
+- Linear memory is one flat `Buf U8` (a packed native buffer) threaded
+  through the executor as a linear handle, so every load and store is O(1).
+  It replaced a paged persistent `Array (Array I64)`: `Array.set` copies, so
+  each stored byte then copied a whole page plus the page table (an
+  `i64.store` copied ~520 KB), which measured ~42 microseconds per executed
+  instruction. `memory.grow` allocates a larger buffer and copies.
+  The `Buf` API's pure consume-and-return `_own` surface is gated on
+  `init/buf-linear` until a nightly carries its natives, so build wasmonad
+  with a compiler from this tree (`MONAD_FEATURES=init/buf-linear`).
 - Function bodies decode into a structured `WvNode` tree; execution walks
   it recursively and branches are depth signals, so there is no pc, no jump
   table, and decode is linear (`Array.from_list` is quadratic).
+- Calls, block arities and `call_indirect` signature checks read arrays built
+  once at instantiation (`WvCallCtx`), not the module's lists.
 - Execution is pure: host output is buffered in `WvHostModel` and written
   once by the binary, so a run is deterministic and testable.
 

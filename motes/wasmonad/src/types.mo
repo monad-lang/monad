@@ -55,6 +55,34 @@ pub struct WvFuncType {
     results : List WvValType,
 }
 
+/// Structural equality of two type lists (the validator's and
+/// `call_indirect`'s notion of a signature).
+#[terminating]
+pub def wv_valtype_list_eq (a : List WvValType) (b : List WvValType) : Bool :=
+    match a {
+        List.empty =>
+            match b {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+        List.cons x rest =>
+            match b {
+                List.empty => false,
+                List.cons y rest_b =>
+                    Bool.and (WvValType.beq x y) (wv_valtype_list_eq rest rest_b),
+            },
+    }
+
+pub def wv_functype_eq (a : WvFuncType) (b : WvFuncType) : Bool :=
+    match a {
+        { params, results } =>
+            match b {
+                { params := params_b, results := results_b } =>
+                    Bool.and (wv_valtype_list_eq params params_b)
+                        (wv_valtype_list_eq results results_b),
+            },
+    }
+
 /// Resizable limits for a memory (pages) or table (elements).
 pub struct WvLimits {
     min : I64,

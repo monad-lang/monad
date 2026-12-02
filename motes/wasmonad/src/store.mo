@@ -2,13 +2,13 @@
 /// instance, or a link error naming the module, field and reason.
 use std::list {}
 
-use std::array {Array, Array.new, Array.set, Array.length}
+use std::array {Array, Array.new, Array.set, Array.length, Array.get_or, Array.from_list}
 
 use lib::error {WvLinkError, wv_link_error}
 use lib::types {
     WvValType, WvRefType, WvFuncType, WvTableType, WvMemType, WvGlobalType, WvImport, WvImportKind,
     WvExport, WvExportKind, WvGlobal, WvElem, WvData, WvCode, WvModule, WvVal, WvNode,
-    WvInstr,
+    WvInstr, wv_functype_eq,
 }
 use lib::memory {
     WvMem, wv_mem_new, wv_mem_init, wv_mem_in_bounds,
@@ -32,11 +32,143 @@ pub struct WvTable {
     max : Option I64,
 }
 
+// ── Call/type tables ────────────────────────────────────────────────
+
+/// Precomputed call and type tables, built once per instantiation. The
+/// module's `List`s cost an O(index) walk per call (`wv_nth`); these arrays
+/// make a call, a block-arity lookup and a `call_indirect` signature check
+/// O(1).
+pub struct WvCallCtx {
+    types : Array WvFuncType,
+    funcs : Array WvFunc,
+    type_params : Array I64,
+    type_results : Array I64,
+    type_canon : Array I64,
+    func_type_ids : Array I64,
+    func_canon : Array I64,
+    func_params : Array I64,
+    func_results : Array I64,
+}
+
+/// Params/results are per type index; `type_canon` is the structural-equal
+/// class of each type; `func_*` are the same tables read through each
+/// function's declared type index.
+pub instance Copy WvCallCtx {
+    def copy (c : WvCallCtx) : Pair WvCallCtx WvCallCtx := Pair.pair c c
+}
+
+pub def wv_empty_functype : WvFuncType :=
+    let t : WvFuncType := { params := List.empty, results := List.empty } in
+    t
+
+/// The `Array.get_or` fallback for an out-of-range function index. The
+/// validator rules this out; a module that reaches it traps at the host
+/// boundary rather than panicking.
+pub def wv_invalid_func : WvFunc :=
+    let f : WvFunc := { kind := WvFuncKind.wv_func_host (0i64 - 1i64) "" "" } in
+    f
+
+#[terminating]
+def wv_type_params_go (xs : List WvFuncType) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    match xs {
+        List.empty => acc,
+        List.cons ft rest =>
+            match ft {
+                { params, .. } =>
+                    wv_type_params_go rest (I64.add i 1i64)
+                        (Array.set acc i (List.length params)),
+            },
+    }
+
+#[terminating]
+def wv_type_results_go (xs : List WvFuncType) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    match xs {
+        List.empty => acc,
+        List.cons ft rest =>
+            match ft {
+                { results, .. } =>
+                    wv_type_results_go rest (I64.add i 1i64)
+                        (Array.set acc i (List.length results)),
+            },
+    }
+
+#[terminating]
+def wv_canon_find (ta : Array WvFuncType) (ft : WvFuncType) (i : I64) (j : I64)
+    : I64 :=
+    if I64.lt j i then
+        let other : WvFuncType := Array.get_or ta j wv_empty_functype in
+        if wv_functype_eq ft other then j
+        else wv_canon_find ta ft i (I64.add j 1i64)
+    else i
+
+#[terminating]
+def wv_canon_go (ta : Array WvFuncType) (n : I64) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    if I64.lt i n then
+        let ft : WvFuncType := Array.get_or ta i wv_empty_functype in
+        let j : I64 := wv_canon_find ta ft i 0i64 in
+        wv_canon_go ta n (I64.add i 1i64) (Array.set acc i j)
+    else acc
+
+#[terminating]
+def wv_func_ids_go (fs : List WvFunc) (i : I64) (acc : Array I64) : Array I64 :=
+    match fs {
+        List.empty => acc,
+        List.cons f rest =>
+            match f {
+                { kind } =>
+                    match kind {
+                        WvFuncKind.wv_func_defined type_idx _ _ =>
+                            wv_func_ids_go rest (I64.add i 1i64)
+                                (Array.set acc i type_idx),
+                        WvFuncKind.wv_func_host type_idx _ _ =>
+                            wv_func_ids_go rest (I64.add i 1i64)
+                                (Array.set acc i type_idx),
+                    },
+            },
+    }
+
+/// `acc[i] = table[ids[i]]` -- fold a per-type table through the per-function
+/// type index.
+#[terminating]
+def wv_project
+    (ids : Array I64) (table : Array I64) (n : I64) (i : I64) (acc : Array I64)
+    : Array I64 :=
+    if I64.lt i n then
+        let id : I64 := Array.get_or ids i 0i64 in
+        wv_project ids table n (I64.add i 1i64)
+            (Array.set acc i (Array.get_or table id 0i64))
+    else acc
+
+pub def wv_ctx_build (types : List WvFuncType) (funcs : List WvFunc) : WvCallCtx :=
+    let ta : Array WvFuncType := Array.from_list types in
+    let fa : Array WvFunc := Array.from_list funcs in
+    let nt : I64 := Array.length ta in
+    let nf : I64 := Array.length fa in
+    let zt : Array I64 := Array.new nt 0i64 in
+    let zf : Array I64 := Array.new nf 0i64 in
+    let tparams : Array I64 := wv_type_params_go types 0i64 zt in
+    let tresults : Array I64 := wv_type_results_go types 0i64 zt in
+    let tcanon : Array I64 := wv_canon_go ta nt 0i64 zt in
+    let ids : Array I64 := wv_func_ids_go funcs 0i64 zf in
+    let ctx : WvCallCtx :=
+        { types := ta,
+            funcs := fa,
+            type_params := tparams,
+            type_results := tresults,
+            type_canon := tcanon,
+            func_type_ids := ids,
+            func_canon := wv_project ids tcanon nf 0i64 zf,
+            func_params := wv_project ids tparams nf 0i64 zf,
+            func_results := wv_project ids tresults nf 0i64 zf } in
+    ctx
+
 /// An instantiated module. Phase 3-5 support at most one memory and one
 /// table (the validator permits counts; `instantiate` rejects more).
 pub struct WvInstance {
-    types : List WvFuncType,
-    funcs : List WvFunc,
+    ctx : WvCallCtx,
     table : Option WvTable,
     mem : Option WvMem,
     globals : List WvVal,
@@ -274,9 +406,10 @@ pub def wv_instantiate (cfg : WvHostConfig) (m : WvModule)
                                                         match wv_init_table table_opt elems {
                                                             Result.err e => Result.err e,
                                                             Result.ok table_opt2 =>
+                                                                let ctx : WvCallCtx :=
+                                                                    wv_ctx_build types all_funcs in
                                                                 let inst : WvInstance :=
-                                                                    { types := types,
-                                                                        funcs := all_funcs,
+                                                                    { ctx := ctx,
                                                                         table := table_opt2,
                                                                         mem := mem_opt2,
                                                                         globals := global_vals,
@@ -302,8 +435,8 @@ def wv_alloc_mem (mems : List WvMemType) : Result WvLinkError (Option WvMem) :=
                     match mt {
                         { limits } =>
                             match limits {
-                                { min, .. } =>
-                                    Result.ok (Option.some (wv_mem_new min)),
+                                { min, max } =>
+                                    Result.ok (Option.some (wv_mem_new min max)),
                             },
                     },
                 List.cons _ _ =>
@@ -374,3 +507,32 @@ pub def wv_export_func (wanted : String) (exports : List WvExport)
                     },
             },
     }
+
+/// Accessors for the runner/exec, which live in another module: dot access
+/// on a struct defined here is not resolved by the codegen front end.
+pub def WvCallCtx.type_params_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.type_params i 0i64
+
+pub def WvCallCtx.type_results_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.type_results i 0i64
+
+pub def WvCallCtx.func_params_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.func_params i 0i64
+
+pub def WvCallCtx.func_results_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.func_results i 0i64
+
+pub def WvCallCtx.func_canon_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.func_canon i (0i64 - 1i64)
+
+pub def WvCallCtx.type_canon_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.type_canon i (0i64 - 1i64)
+
+pub def WvCallCtx.func_type_id_at (c : WvCallCtx) (i : I64) : I64 :=
+    Array.get_or c.func_type_ids i (0i64 - 1i64)
+
+pub def WvCallCtx.func_at (c : WvCallCtx) (i : I64) : WvFunc :=
+    Array.get_or c.funcs i wv_invalid_func
+
+pub def WvCallCtx.type_at (c : WvCallCtx) (i : I64) : WvFuncType :=
+    Array.get_or c.types i wv_empty_functype

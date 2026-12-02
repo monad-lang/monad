@@ -19,6 +19,11 @@ set -euo pipefail
 
 MONAD="${1:-monad}"
 
+# The linear-memory backend uses `Buf`'s pure consume-and-return `_own`
+# surface (init/buf-linear), which a published nightly cannot codegen yet.
+# Build/use a compiler from this tree while the nightly catches up.
+export MONAD_FEATURES="${MONAD_FEATURES:-init/buf-linear}"
+
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
@@ -41,11 +46,10 @@ if "$tmp/wasmonad" >"$tmp/usage.out" 2>"$tmp/usage.err"; then
     fail "an empty invocation should be a usage error"
 fi
 
-# The cross-target leg is OPT-IN. Measured 2026-12-01: `fib.wasm` under
-# `wasmonad` had not finished after 300M fuel and ~70 minutes of CPU, so it
-# is not a CI-shaped gate yet. The interpreter runs `hello.wasm` and
-# `wide_values.wasm` correctly; `fib` needs a faster step loop (or a much
-# larger fuel budget). Set WASMONAD_CROSS_TARGET=1 to run it.
+# The cross-target leg is OPT-IN. Measured 2026-12-02 after the linear-memory
+# rewrite: 20M fuel in ~1.1s (~1.7M steps/s), and fib(30) still needs more
+# than 700M steps, so a full run is minutes rather than a CI-shaped gate.
+# Set WASMONAD_CROSS_TARGET=1 to run it.
 if [ "${WASMONAD_CROSS_TARGET:-0}" != "1" ]; then
     echo "SKIP wasmonad cross-target (set WASMONAD_CROSS_TARGET=1 to run fib; it is very slow)"
     echo "== wasmonad: OK (partial) =="

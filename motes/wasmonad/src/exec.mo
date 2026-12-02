@@ -14,12 +14,19 @@ use std::array {Array, Array.get_or, Array.length}
 use lib::error {WvTrap}
 use lib::types {
     WvVal, WvValType, WvFuncType, WvInstr, WvNode, WvBlockType, WvRefType, wv_zero_val,
+    wv_functype_eq,
 }
 use lib::memory {
     WvMem, wv_mem_in_bounds, wv_mem_load, wv_mem_store, wv_mem_load_byte,
     wv_mem_store_byte, wv_mem_copy, wv_mem_fill, wv_mem_grow, WvMem.page_count,
 }
-use lib::store {WvFunc, WvFuncKind, WvTable, WvInstance, wv_export_func}
+use lib::store {
+    WvFunc, WvFuncKind, WvTable, WvInstance, WvCallCtx, wv_export_func,
+    wv_invalid_func, wv_empty_functype, WvCallCtx.func_at, WvCallCtx.type_at,
+    WvCallCtx.type_params_at, WvCallCtx.type_results_at, WvCallCtx.func_params_at,
+    WvCallCtx.func_results_at, WvCallCtx.func_canon_at, WvCallCtx.type_canon_at,
+    WvCallCtx.func_type_id_at,
+}
 use lib::host {WvHostModel, wv_host_model}
 
 pub struct WvExec {
@@ -28,8 +35,7 @@ pub struct WvExec {
     globals : List WvVal,
     mem : Option WvMem,
     table : Option WvTable,
-    funcs : List WvFunc,
-    types : List WvFuncType,
+    ctx : WvCallCtx,
     host : WvHostModel,
     fuel : I64,
     depth : I64,
@@ -95,60 +101,60 @@ def wv_zeros (n : I64) (t : WvValType) (acc : List WvVal) : List WvVal :=
 
 def wv_set_stack (st : WvExec) (stack : List WvVal) : WvExec :=
     match st {
-        { locals, globals, mem, table, funcs, types, host, fuel, depth, trail, .. } =>
+        { locals, globals, mem, table, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
 
 def wv_set_locals (st : WvExec) (locals : List WvVal) : WvExec :=
     match st {
-        { stack, globals, mem, table, funcs, types, host, fuel, depth, trail, .. } =>
+        { stack, globals, mem, table, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
 
 def wv_set_globals (st : WvExec) (globals : List WvVal) : WvExec :=
     match st {
-        { stack, locals, mem, table, funcs, types, host, fuel, depth, trail, .. } =>
+        { stack, locals, mem, table, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
 
 def wv_set_mem (st : WvExec) (mem : Option WvMem) : WvExec :=
     match st {
-        { stack, locals, globals, table, funcs, types, host, fuel, depth, trail, .. } =>
+        { stack, locals, globals, table, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
 
 def wv_set_table (st : WvExec) (table : Option WvTable) : WvExec :=
     match st {
-        { stack, locals, globals, mem, funcs, types, host, fuel, depth, trail, .. } =>
+        { stack, locals, globals, mem, ctx, host, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
 
 def wv_set_host (st : WvExec) (host : WvHostModel) : WvExec :=
     match st {
-        { stack, locals, globals, mem, table, funcs, types, fuel, depth, trail, .. } =>
+        { stack, locals, globals, mem, table, ctx, fuel, depth, trail, .. } =>
             let s : WvExec :=
                 { stack := stack, locals := locals, globals := globals, mem := mem,
-                    table := table, funcs := funcs, types := types, host := host,
+                    table := table, ctx := ctx, host := host,
                     fuel := fuel, depth := depth, trail := trail } in
             s,
     }
@@ -268,10 +274,10 @@ def wv_step (n : WvNode) (st : WvExec) : WvOutcome :=
             else
                 let st1 : WvExec :=
                     match st {
-                        { stack, locals, globals, mem, table, funcs, types, host, depth, trail, .. } =>
+                        { stack, locals, globals, mem, table, ctx, host, depth, trail, .. } =>
                             let s : WvExec :=
                                 { stack := stack, locals := locals, globals := globals,
-                                    mem := mem, table := table, funcs := funcs, types := types,
+                                    mem := mem, table := table, ctx := ctx,
                                     host := host, fuel := I64.sub fuel 1i64, depth := depth, trail := trail } in
                             s,
                     } in
@@ -335,26 +341,20 @@ def wv_exec_instr (at : I64) (instr : WvInstr) (st : WvExec) : WvOutcome :=
 
 // ── Control flow ────────────────────────────────────────────────────
 
-def wv_block_arity (types : List WvFuncType) (bt : WvBlockType)
+def wv_block_arity (ctx : WvCallCtx) (bt : WvBlockType)
     : Pair I64 I64 :=
     match bt {
         WvBlockType.wv_bt_empty => Pair.pair 0i64 0i64,
         WvBlockType.wv_bt_val _ => Pair.pair 0i64 1i64,
         WvBlockType.wv_bt_type idx =>
-            match wv_nth types idx {
-                Option.none => Pair.pair 0i64 0i64,
-                Option.some ft =>
-                    match ft {
-                        { params, results } =>
-                            Pair.pair (List.length params) (List.length results),
-                    },
-            },
+            Pair.pair (WvCallCtx.type_params_at ctx idx)
+                (WvCallCtx.type_results_at ctx idx),
     }
 
 def wv_run_block (bt : WvBlockType) (body : List WvNode) (st : WvExec) : WvOutcome :=
     match st {
-        { stack, types, .. } =>
-            match wv_block_arity types bt {
+        { stack, ctx, .. } =>
+            match wv_block_arity ctx bt {
                 Pair.pair params_len results_len =>
                     let entry : List WvVal := wv_drop params_len stack in
                     match wv_eval_seq body st {
@@ -380,8 +380,8 @@ def wv_run_block (bt : WvBlockType) (body : List WvNode) (st : WvExec) : WvOutco
 #[terminating]
 def wv_run_loop (bt : WvBlockType) (body : List WvNode) (st : WvExec) : WvOutcome :=
     match st {
-        { stack, types, .. } =>
-            match wv_block_arity types bt {
+        { stack, ctx, .. } =>
+            match wv_block_arity ctx bt {
                 Pair.pair params_len results_len =>
                     let entry : List WvVal := wv_drop params_len stack in
                     match wv_eval_seq body st {
@@ -550,74 +550,59 @@ def wv_pop_args (st : WvExec) (n : I64) (acc : List WvVal)
 #[terminating]
 def wv_call (idx : I64) (st : WvExec) : WvOutcome :=
     match st {
-        { funcs, types, .. } =>
-            match wv_nth funcs idx {
-                Option.none => wv_trap WvTrap.wv_trap_unsupported st,
-                Option.some f =>
-                    match f {
-                        { kind } => wv_call_kind idx kind types st,
-                    },
+        { ctx, .. } =>
+            let f : WvFunc := WvCallCtx.func_at ctx idx in
+            match f {
+                { kind } => wv_call_kind idx kind ctx st,
             },
     }
 
-def wv_func_type_at (types : List WvFuncType) (type_idx : I64) : Option WvFuncType :=
-    wv_nth types type_idx
-
 #[terminating]
-def wv_call_kind (idx : I64) (kind : WvFuncKind) (types : List WvFuncType) (st : WvExec) : WvOutcome :=
+def wv_call_kind (idx : I64) (kind : WvFuncKind) (ctx : WvCallCtx) (st : WvExec) : WvOutcome :=
     match kind {
         WvFuncKind.wv_func_defined type_idx locals body =>
-            match wv_func_type_at types type_idx {
-                Option.none => wv_trap WvTrap.wv_trap_unsupported st,
-                Option.some ft =>
-                    match ft {
-                        { params, results } =>
-                            let params_len : I64 := List.length params in
-                            let results_len : I64 := List.length results in
-                            match wv_pop_args st params_len List.empty {
-                                Result.err e => wv_trap e st,
-                                Result.ok pr =>
-                                    match pr {
-                                        Pair.pair caller args =>
-                                            match caller {
-                                                { globals, mem, table, funcs, host, fuel, depth, trail, .. } =>
-                                                    if Bool.not (I64.lt depth wv_max_call_depth) then
-                                                        wv_trap WvTrap.wv_trap_call_depth caller
-                                                    else
-                                                        let callee_locals : List WvVal :=
-                                                            List.append args
-                                                                (wv_zero_locals params locals 0i64) in
-                                                        let callee : WvExec :=
-                                                            { stack := List.empty,
-                                                                locals := callee_locals,
-                                                                globals := globals,
-                                                                mem := mem,
-                                                                table := table,
-                                                                funcs := funcs,
-                                                                types := types,
-                                                                host := host,
-                                                                fuel := fuel,
-                                                                depth := I64.add depth 1i64,
-                                                                trail := List.cons idx trail } in
-                                                        wv_after_call callee body results_len caller,
-                                            },
+            let params_len : I64 := WvCallCtx.func_params_at ctx idx in
+            let results_len : I64 := WvCallCtx.func_results_at ctx idx in
+            let ft : WvFuncType := WvCallCtx.type_at ctx type_idx in
+            match ft {
+                { params, .. } =>
+                    match wv_pop_args st params_len List.empty {
+                        Result.err e => wv_trap e st,
+                        Result.ok pr =>
+                            match pr {
+                                Pair.pair caller args =>
+                                    match caller {
+                                        { globals, mem, table, host, fuel, depth, trail, .. } =>
+                                            if Bool.not (I64.lt depth wv_max_call_depth) then
+                                                wv_trap WvTrap.wv_trap_call_depth caller
+                                            else
+                                                let callee_locals : List WvVal :=
+                                                    List.append args
+                                                        (wv_zero_locals params locals 0i64) in
+                                                let callee : WvExec :=
+                                                    { stack := List.empty,
+                                                        locals := callee_locals,
+                                                        globals := globals,
+                                                        mem := mem,
+                                                        table := table,
+                                                        ctx := ctx,
+                                                        host := host,
+                                                        fuel := fuel,
+                                                        depth := I64.add depth 1i64,
+                                                        trail := List.cons idx trail } in
+                                                wv_after_call callee body results_len caller,
                                     },
                             },
                     },
             },
         WvFuncKind.wv_func_host type_idx module_name field_name =>
-            match wv_func_type_at types type_idx {
-                Option.none => wv_trap WvTrap.wv_trap_unsupported st,
-                Option.some ft =>
-                    match ft {
-                        { params, .. } =>
-                            match wv_pop_args st (List.length params) List.empty {
-                                Result.err e => wv_trap e st,
-                                Result.ok pr =>
-                                    match pr {
-                                        Pair.pair s2 args => wv_host_apply module_name field_name args s2,
-                                    },
-                            },
+            let params_len : I64 := WvCallCtx.func_params_at ctx idx in
+            let _t : I64 := type_idx in
+            match wv_pop_args st params_len List.empty {
+                Result.err e => wv_trap e st,
+                Result.ok pr =>
+                    match pr {
+                        Pair.pair s2 args => wv_host_apply module_name field_name args s2,
                     },
             },
     }
@@ -654,10 +639,10 @@ def wv_absorb (callee : WvExec) (caller : WvExec) : WvExec :=
     match callee {
         { globals, mem, table, host, fuel, .. } =>
             match caller {
-                { stack, locals, funcs, types, depth, trail, .. } =>
+                { stack, locals, ctx, depth, trail, .. } =>
                     let s : WvExec :=
                         { stack := stack, locals := locals, globals := globals, mem := mem,
-                            table := table, funcs := funcs, types := types, host := host,
+                            table := table, ctx := ctx, host := host,
                             fuel := fuel, depth := depth, trail := trail } in
                     s,
             },
@@ -702,72 +687,16 @@ def wv_call_indirect (type_idx : I64) (table_idx : I64) (st : WvExec) : WvOutcom
     }
 
 #[terminating]
-#[terminating]
-def wv_valtype_list_eq (a : List WvValType) (b : List WvValType) : Bool :=
-    if Bool.not (I64.beq (List.length a) (List.length b)) then false
-    else wv_valtype_list_eq_go a b
-
-#[terminating]
-def wv_valtype_list_eq_go (a : List WvValType) (b : List WvValType) : Bool :=
-    match a {
-        List.empty =>
-            match b {
-                List.empty => true,
-                List.cons _ _ => false,
-            },
-        List.cons x rest =>
-            match b {
-                List.empty => false,
-                List.cons y rest_b => Bool.and (WvValType.beq x y) (wv_valtype_list_eq_go rest rest_b),
-            },
-    }
-
-def wv_ft_params (t : WvFuncType) : List WvValType :=
-    match t {
-        { params, .. } => params,
-    }
-
-def wv_ft_results (t : WvFuncType) : List WvValType :=
-    match t {
-        { results, .. } => results,
-    }
-
-def wv_functype_eq (a : WvFuncType) (b : WvFuncType) : Bool :=
-    Bool.and (wv_valtype_list_eq (wv_ft_params a) (wv_ft_params b))
-        (wv_valtype_list_eq (wv_ft_results a) (wv_ft_results b))
-
-#[terminating]
 def wv_call_type_checked (f : I64) (type_idx : I64) (st : WvExec) : WvOutcome :=
     match st {
-        { funcs, types, .. } =>
-            match wv_nth funcs f {
-                Option.none => wv_trap WvTrap.wv_trap_undefined_element st,
-                Option.some func =>
-                    match func {
-                        { kind } =>
-                            match wv_func_type_index_of kind {
-                                Option.none => wv_trap WvTrap.wv_trap_undefined_element st,
-                                Option.some actual =>
-                                    match wv_nth types actual {
-                                        Option.none => wv_trap WvTrap.wv_trap_undefined_element st,
-                                        Option.some actual_ft =>
-                                            match wv_nth types type_idx {
-                                                Option.none => wv_trap WvTrap.wv_trap_undefined_element st,
-                                                Option.some expected_ft =>
-                                                    if wv_functype_eq actual_ft expected_ft then
-                                                        wv_call f st
-                                                    else wv_trap (WvTrap.wv_trap_indirect_at actual type_idx f) st,
-                                            },
-                                    },
-                            },
-                    },
-            },
-    }
-
-def wv_func_type_index_of (kind : WvFuncKind) : Option I64 :=
-    match kind {
-        WvFuncKind.wv_func_defined type_idx _ _ => Option.some type_idx,
-        WvFuncKind.wv_func_host type_idx _ _ => Option.some type_idx,
+        { ctx, .. } =>
+            let actual : I64 := WvCallCtx.func_canon_at ctx f in
+            let expected : I64 := WvCallCtx.type_canon_at ctx type_idx in
+            if I64.beq actual expected then wv_call f st
+            else
+                let declared : I64 :=
+                    WvCallCtx.func_type_id_at ctx f in
+                wv_trap (WvTrap.wv_trap_indirect_at declared type_idx f) st,
     }
 
 // ── Memory ──────────────────────────────────────────────────────────
@@ -792,9 +721,15 @@ def wv_load (op : I64) (offset : I64) (st : WvExec) : WvOutcome :=
                                             if Bool.not (wv_mem_in_bounds m ea len) then
                                                 wv_trap WvTrap.wv_trap_oob s2
                                             else
-                                                let raw : I64 := wv_mem_load m ea len in
-                                                let value : WvVal := wv_load_value op raw len in
-                                                WvOutcome.wv_out_next (wv_push s2 value),
+                                                match wv_mem_load m ea len {
+                                                    Pair.pair raw m2 =>
+                                                        let s3 : WvExec :=
+                                                            wv_set_mem s2 (Option.some m2) in
+                                                        let value : WvVal :=
+                                                            wv_load_value op raw len in
+                                                        WvOutcome.wv_out_next
+                                                            (wv_push s3 value),
+                                                },
                                     },
                             },
                     },
@@ -909,7 +844,7 @@ def wv_memory_grow (st : WvExec) : WvOutcome :=
                             match mem {
                                 Option.none => wv_trap WvTrap.wv_trap_oob s2,
                                 Option.some m =>
-                                    match wv_mem_grow m (wv_zext32 (wv_as_i64 delta)) Option.none {
+                                    match wv_mem_grow m (wv_zext32 (wv_as_i64 delta)) {
                                         Pair.pair m2 old =>
                                             WvOutcome.wv_out_next
                                                 (wv_push (wv_set_mem s2 (Option.some m2))
@@ -1352,11 +1287,13 @@ def wv_arg (args : List WvVal) (i : I64) : I64 :=
 
 #[terminating]
 def wv_host_read_bytes (m : WvMem) (ptr : I64) (n : I64) (i : I64) (acc : List U8)
-    : List U8 :=
-    if Bool.not (I64.lt i n) then List.reverse acc
+    : Pair WvMem (List U8) :=
+    if Bool.not (I64.lt i n) then Pair.pair m (List.reverse acc)
     else
-        wv_host_read_bytes m ptr n (I64.add i 1i64)
-            (List.cons (wv_mem_load_byte m (I64.add ptr i)) acc)
+        match wv_mem_load_byte m (I64.add ptr i) {
+            Pair.pair b m2 =>
+                wv_host_read_bytes m2 ptr n (I64.add i 1i64) (List.cons b acc),
+        }
 
 #[terminating]
 def wv_host_write_bytes (m : WvMem) (ptr : I64) (bytes : List U8) (i : I64) : WvMem :=
@@ -1367,18 +1304,24 @@ def wv_host_write_bytes (m : WvMem) (ptr : I64) (bytes : List U8) (i : I64) : Wv
                 (I64.add i 1i64),
     }
 
-/// Gather an iovec array into one byte list (and the memory, unchanged).
+/// Gather an iovec array into one byte list, threading the memory handle.
 #[terminating]
 def wv_host_gather
     (m : WvMem) (iovs : I64) (count : I64) (i : I64) (acc : List U8)
     : Pair WvMem (List U8) :=
     if Bool.not (I64.lt i count) then Pair.pair m (List.reverse acc)
     else
-        let p : I64 := wv_mem_load m (I64.add iovs (I64.mul i 8i64)) 4i64 in
-        let n : I64 := wv_mem_load m (I64.add (I64.add iovs (I64.mul i 8i64)) 4i64) 4i64 in
-        let bytes : List U8 := wv_host_read_bytes m p n 0i64 List.empty in
-        wv_host_gather m iovs count (I64.add i 1i64)
-            (List.append (List.reverse bytes) acc)
+        match wv_mem_load m (I64.add iovs (I64.mul i 8i64)) 4i64 {
+            Pair.pair p m1 =>
+                match wv_mem_load m1 (I64.add (I64.add iovs (I64.mul i 8i64)) 4i64) 4i64 {
+                    Pair.pair n m2 =>
+                        match wv_host_read_bytes m2 p n 0i64 List.empty {
+                            Pair.pair m3 bytes =>
+                                wv_host_gather m3 iovs count (I64.add i 1i64)
+                                    (List.append (List.reverse bytes) acc),
+                        },
+                },
+        }
 
 def wv_host_stdout (host : WvHostModel) (bytes : List U8) : WvHostModel :=
     match host {
@@ -1551,11 +1494,17 @@ def wv_host_web_m
     (st : WvExec)
     : WvOutcome :=
     if String.beq field_name "write_stdout" then
-        let bytes : List U8 := wv_host_read_bytes m (wv_arg args 0i64) (wv_arg args 1i64) 0i64 List.empty in
-        WvOutcome.wv_out_next (wv_set_host st (wv_host_stdout host bytes))
+        match wv_host_read_bytes m (wv_arg args 0i64) (wv_arg args 1i64) 0i64 List.empty {
+            Pair.pair m2 bytes =>
+                WvOutcome.wv_out_next
+                    (wv_set_host (wv_host_set_mem st m2) (wv_host_stdout host bytes)),
+        }
     else if String.beq field_name "write_stderr" then
-        let bytes : List U8 := wv_host_read_bytes m (wv_arg args 0i64) (wv_arg args 1i64) 0i64 List.empty in
-        WvOutcome.wv_out_next (wv_set_host st (wv_host_stderr host bytes))
+        match wv_host_read_bytes m (wv_arg args 0i64) (wv_arg args 1i64) 0i64 List.empty {
+            Pair.pair m2 bytes =>
+                WvOutcome.wv_out_next
+                    (wv_set_host (wv_host_set_mem st m2) (wv_host_stderr host bytes)),
+        }
     else if String.beq field_name "read_stdin" then
         WvOutcome.wv_out_next (wv_push st (wv_make_i32 0i64))
     else if String.beq field_name "now_ms" then
@@ -1582,50 +1531,25 @@ pub struct WvRunResult {
     fuel_left : I64,
 }
 
-#[terminating]
-def wv_func_type_index (funcs : List WvFunc) (idx : I64) : Option I64 :=
-    match wv_nth funcs idx {
-        Option.none => Option.none,
-        Option.some f =>
-            match f {
-                { kind } =>
-                    match kind {
-                        WvFuncKind.wv_func_defined type_idx _ _ => Option.some type_idx,
-                        WvFuncKind.wv_func_host type_idx _ _ => Option.some type_idx,
-                    },
-            },
-    }
-
-def wv_result_arity (types : List WvFuncType) (funcs : List WvFunc) (idx : I64) : I64 :=
-    match wv_func_type_index funcs idx {
-        Option.none => 0i64,
-        Option.some type_idx =>
-            match wv_nth types type_idx {
-                Option.none => 0i64,
-                Option.some ft =>
-                    match ft {
-                        { results, .. } => List.length results,
-                    },
-            },
-    }
+def wv_result_arity (ctx : WvCallCtx) (idx : I64) : I64 :=
+    WvCallCtx.func_results_at ctx idx
 
 pub def wv_run_export
     (inst : WvInstance) (name : String) (args : List WvVal) (fuel : I64)
     : Result WvRunError WvRunResult :=
     match inst {
-        { types, funcs, table, mem, globals, exports, host, .. } =>
+        { ctx, table, mem, globals, exports, host, .. } =>
             match wv_export_func name exports {
                 Option.none => Result.err (WvRunError.wv_run_no_export name),
                 Option.some idx =>
-                    let arity : I64 := wv_result_arity types funcs idx in
+                    let arity : I64 := wv_result_arity ctx idx in
                     let st0 : WvExec :=
                         { stack := List.empty,
                             locals := List.empty,
                             globals := globals,
                             mem := mem,
                             table := table,
-                            funcs := funcs,
-                            types := types,
+                            ctx := ctx,
                             host := wv_host_model host,
                             fuel := fuel,
                             depth := 0i64,
@@ -1668,13 +1592,13 @@ pub def wv_run_start (inst : WvInstance) (fuel : I64) : Result WvRunError WvRunR
 pub def wv_run_index (inst : WvInstance) (idx : I64) (fuel : I64)
     : Result WvRunError WvRunResult :=
     match inst {
-        { types, funcs, table, mem, globals, host, .. } =>
+        { ctx, table, mem, globals, host, .. } =>
             let st0 : WvExec :=
                 { stack := List.empty, locals := List.empty, globals := globals,
-                    mem := mem, table := table, funcs := funcs, types := types,
+                    mem := mem, table := table, ctx := ctx,
                     host := wv_host_model host, fuel := fuel, depth := 0i64,
                     trail := List.empty } in
-            let arity : I64 := wv_result_arity types funcs idx in
+            let arity : I64 := wv_result_arity ctx idx in
             match wv_call idx st0 {
                 WvOutcome.wv_out_next s => wv_run_finish s arity,
                 WvOutcome.wv_out_ret s => wv_run_finish s arity,

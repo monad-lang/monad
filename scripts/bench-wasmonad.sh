@@ -22,6 +22,9 @@ set -euo pipefail
 MONAD="${1:-monad}"
 FUEL="${2:-2000000}"
 
+# The linear-memory backend needs `init/buf-linear`; see check-wasmonad.sh.
+export MONAD_FEATURES="${MONAD_FEATURES:-init/buf-linear}"
+
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
