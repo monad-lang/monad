@@ -95,16 +95,16 @@ use lib::util {
     ident_in_list, join_semicolon_msgs
 }
 use lang::module {
-    BestEffortElab, LoadedModules, ModuleInfo, bench_step, best_effort_decls,
+    BestEffortElab, LoadedModules, ModuleInfo, PreparedDecls, bench_step, best_effort_decls,
     best_effort_errors, best_effort_failed, decl_display_name, elaborate_def_typs, elaborate_module_decls_best_effort,
     elaborate_module_decls_reporting, get_loaded_all, get_loaded_main,
-    module_decl_groups_unfiltered, precheck_decl_groups,
+    module_decl_groups_unfiltered, prepare_decl_groups,
     resolve_open_aliases_in_modules_s
 }
 use lang::scope {
-    alias_map_empty, alias_map_insert, alias_map_lookup, build_scope_from_decls,
-    collect_classes, collect_open_aliases, decl_groups_flatten, modpath_eq,
-    refine_scope_instances, scope_find_inductive, resolve_open_alias_decls,
+    alias_map_empty, alias_map_insert, alias_map_lookup,
+    collect_classes, collect_open_aliases, modpath_eq,
+    scope_find_inductive, resolve_open_alias_decls,
     strip_all_leading_binders, validate_no_unresolved_class_calls,
 }
 // Shared with the type checker's own struct-literal path
@@ -7135,18 +7135,17 @@ pub struct CompileInput {
 /// elaboration.
 #[partial]
 pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List ModuleInfo) (verbose : Bool) : IO CompileInput := do {
-    // S5.2: the pre-check chain runs on the tree the modules carry: a
-    // fresh load is all `surface_d` (Stages 0b/0c keep it there), so the
-    // infix/promotion/dict-param passes run on `DeclS` and the tree is
-    // embedded exactly once, here. A mixed set (the test driver appends an
-    // embedded module) falls back to the legacy passes.
+    // S5.2/S5.6: the pre-check chain and the scope build run on the tree the
+    // modules carry. A fresh qualified build is all `surface_d` (Stages
+    // 0b/0c keep it there), so both run on `DeclS` and the list is embedded
+    // once, per declaration, inside `prepare_decl_groups`; a mixed set (the
+    // test driver's unqualified fallback) keeps the legacy passes.
     let groups := module_decl_groups_unfiltered qualified_mods;
-    let prepared_groups := precheck_decl_groups groups;
-    let dict_param_decls := decl_groups_flatten prepared_groups;
     let t_scope : I64 <- Bench.now;
-    let scope_data : ScopeData := refine_scope_instances dict_param_decls (build_scope_from_decls target_mp dict_param_decls);
-    let t_desugar : I64 <- bench_step verbose "  front end: build_scope_from_decls" t_scope (List.length scope_data.classes);
-    let scope : Scope := { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false };
+    let prepared : PreparedDecls := prepare_decl_groups target_mp groups;
+    let dict_param_decls : List Decl := prepared.decls;
+    let scope : Scope := prepared.scope;
+    let t_desugar : I64 <- bench_step verbose "  front end: build_scope_from_decls" t_scope (List.length scope.scope.classes);
     let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
     let desugared_decls := elaborate_def_typs (desugar_struct_lits_decls scope dict_param_decls) (names_of_decls dict_param_decls);
     let t_elab : I64 <- bench_step verbose "  front end: desugar_struct_lits" t_desugar (List.length desugared_decls);

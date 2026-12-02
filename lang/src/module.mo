@@ -8135,6 +8135,42 @@ pub def precheck_decl_groups_s (groups : List DeclGroupTree) : List DeclGroupS :
     let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
     groups_tree_surface_groups prepared
 
+/// The build front end's first half (S5.6): the post-pre-check scope and
+/// the embedded declaration list, on the same all-surface split as the
+/// checker's `elaborate_loaded_modules_groups`. A fresh, qualified build is
+/// all `surface_d`, so the pre-check chain and the scope build both run on
+/// `DeclS`, and the list is embedded ONCE -- per declaration, at this
+/// boundary -- for the desugaring/elaboration that follows.
+pub struct PreparedDecls {
+    scope : Scope,
+    decls : List Decl,
+}
+
+def prepare_decl_groups_s (target_mp : ModulePath) (groups : List DeclGroupTree) : PreparedDecls :=
+    let prepared : List DeclGroupS := precheck_decl_groups_s groups in
+    let flat : List DeclS := decl_groups_s_flatten prepared in
+    let scope_data : ScopeData :=
+        refine_scope_instances_s flat (build_scope_from_groups_s prepared) in
+    let scope : Scope :=
+        { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
+    { scope := scope, decls := surface_decls_to_legacy flat }
+
+def prepare_decl_groups_legacy (target_mp : ModulePath) (groups : List DeclGroupTree)
+    : PreparedDecls :=
+    let prepared : List DeclGroup := precheck_decl_groups groups in
+    let flat : List Decl := decl_groups_flatten prepared in
+    let scope_data : ScopeData :=
+        refine_scope_instances flat (build_scope_from_decls target_mp flat) in
+    let scope : Scope :=
+        { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
+    { scope := scope, decls := flat }
+
+pub def prepare_decl_groups (target_mp : ModulePath) (groups : List DeclGroupTree)
+    : PreparedDecls :=
+    if groups_tree_all_surface groups
+    then prepare_decl_groups_s target_mp groups
+    else prepare_decl_groups_legacy target_mp groups
+
 /// A module's own surface decls -- `module_decls_of`'s twin for the
 /// all-surface path. A cached embedded module has no surface form; the
 /// caller's `modules_all_surface` precondition excludes it.
