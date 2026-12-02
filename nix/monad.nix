@@ -201,11 +201,11 @@
       # input list and is the guide here: the trees the compiler is built from,
       # their `.mo`/`.c`/`.h` sources and each one's `mote.toml`. That is the
       # complete set for those trees -- enumerated rather than assumed: they
-      # hold 188 `.mo`, 13 `mote.toml` and exactly one `.c`
-      # (runtime/src/runtime.c), and no file of any other name. `.h` is in the
-      # filter and matches nothing today; it is there because the script scans
-      # for it, and a header added later must not silently fall outside the
-      # hash that is supposed to cover it.
+      # hold 188 `.mo`, 13 `mote.toml` and the runtime's own `.c` sources
+      # (`runtime/src/runtime.c` and, Phase 5, `runtime/src/cuda_shim.c`).
+      # `.h` is in the filter and matches nothing today; it is there because
+      # the script scans for it, and a header added later must not silently
+      # fall outside the hash that is supposed to cover it.
       #
       # THE RULE, because this list has been wrong twice: every mote the
       # compiler's own sources IMPORT is a compiler input. `cli/mote.toml`

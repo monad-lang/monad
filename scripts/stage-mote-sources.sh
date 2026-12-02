@@ -210,6 +210,7 @@ ln -f "$asset" "$neutral"
 # unpacked root.
 listing="$(tar -tzf "$asset")"
 for want in "${member_manifests[@]}" llvm/src/ir.mo runtime/src/runtime.c \
+        runtime/src/cuda_shim.c \
         web_wasm/src/runtime_js.mo oak/src/typed.mo moon/src/server.mo \
         oak_ui/src/css.mo web_event/src/lib.mo parsec/src/lib.mo mote.toml; do
   grep -qxF "$want" <<<"$listing" \
