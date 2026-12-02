@@ -94,7 +94,7 @@ use lang::name_text {unqualify_def_name}
 use lang::typecheck::subst {beta_reduce, term_subst, term_shift}
 use lib::attrs {find_attr_args}
 use lib::decls {
-    def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs,
+    checked_def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs,
     filter_reachable_decls,
 }
 use lang::checked {CheckedDecl, CheckedDef}
@@ -865,7 +865,7 @@ def build_def_table_go (defs : List CheckedDef) (acc : HashMap String Term) : Ha
 /// one is left as a call.
 #[partial]
 def has_no_body (d : CheckedDef) : Bool :=
-    let attrs : List Attribute := def_attrs d in
+    let attrs : List Attribute := checked_def_attrs d in
     has_attr "native" attrs || has_attr "extern" attrs
 
 #[partial]

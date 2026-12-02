@@ -329,7 +329,7 @@ def export_pairs (decl_list : List CheckedDecl) : List (Pair String String) :=
     List.filter_map export_pair_of_decl decl_list
 
 #[partial]
-def def_attrs (d : CheckedDef) : List Attribute := match d {
+def checked_def_attrs (d : CheckedDef) : List Attribute := match d {
     CheckedDef.mk {name := _name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => attrs,
 }
 

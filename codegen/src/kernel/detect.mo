@@ -61,7 +61,7 @@
 
 use lang::types {Literal, Term, binder_is_explicit, term_peel}
 use lang::checked {CheckedDecl, CheckedDef}
-use lib::decls {def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs}
+use lib::decls {def_body_term, def_name_str, def_param_chain_body, extract_defs}
 use lib::attrs {find_attr_args}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
@@ -121,9 +121,12 @@ def rule_message (rule : String) : String :=
 
 /// Is this def marked `#[kernel]`?
 pub def is_kernel (d : CheckedDef) : Bool :=
-    match find_attr_args "kernel" (def_attrs d) {
-        Option.some _ => true,
-        Option.none => false,
+    match d {
+        CheckedDef.mk { attrs, .. } =>
+            match find_attr_args "kernel" attrs {
+                Option.some _ => true,
+                Option.none => false,
+            },
     }
 
 /// Every `#[kernel]` def in `decl_list`, in declaration order.
