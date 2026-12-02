@@ -10,7 +10,7 @@ use std::map {HashMap}
 use std::list {List.any, List.contains_by, List.dedup_by, List.intercalate}
 use lang::mote {Mote.toolchain_root}
 use lang::types {
-    AttrArg, Attribute, Binder, Con, DebugName, Decl, Def, Elim, Identifier, InductConstructor,
+    AttrArg, Attribute, Binder, Con, DebugName, Decl, Def, Elim, Identifier,
     Inductive, Literal, LocalScope, Location, MatchCase, ModulePath, Multiplicity,
     NamePath, Native, Param, Scope, ScopeData, Struct, StructField,
     StructLitField, Term, TypeConstraint, UseFilter, UseItem, Visibility,
@@ -87,9 +87,9 @@ use lib::attrs {find_attr_args, find_named_arg}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
 use lang::checked {
-    CheckedClass, CheckedDecl, CheckedTable, checked_decls_of_decls,
-    checked_defs_to_defs, checked_inductive_to_inductive, checked_params_of_params,
-    checked_struct_to_struct, checked_table_of_checked_decls, validate_checked_decls,
+    CheckedClass, CheckedDecl, CheckedDef, CheckedInductive, CheckedInductConstructor,
+    CheckedParam, CheckedStruct, CheckedStructField, CheckedTable, checked_decls_of_decls,
+    checked_inductive_to_inductive, checked_table_of_checked_decls, validate_checked_decls,
 }
 use lib::util {
     dedup_idents, dedup_idents_go, drop_last_instr,
@@ -4360,8 +4360,8 @@ def append_blocks (a : List LLVMBasicBlock) (b : List LLVMBasicBlock) : List LLV
 }
 
 #[partial]
-def param_name_db (p : Param) : Identifier := match p {
-    Param.mk name typ_ mult default _attrs => name,
+def param_name_db (p : CheckedParam) : Identifier := match p {
+    CheckedParam.mk name typ_ mult default _attrs => name,
 }
 
 pub struct DefResult {
@@ -4418,14 +4418,14 @@ struct ExternInfo {
 /// `compile_db_def_ir` uses to dispatch an extern def) decides
 /// membership; non-extern defs are simply absent from the table.
 #[partial]
-def build_extern_wrapper_table (defs : List Def) : HashMap String String := build_extern_wrapper_table_go defs str_map_empty
+def build_extern_wrapper_table (defs : List CheckedDef) : HashMap String String := build_extern_wrapper_table_go defs str_map_empty
 
 #[partial]
-def build_extern_wrapper_table_go (defs : List Def) (acc : HashMap String String) : HashMap String String := match defs {
+def build_extern_wrapper_table_go (defs : List CheckedDef) (acc : HashMap String String) : HashMap String String := match defs {
     List.empty => acc,
     List.cons d rest =>
         match d {
-            Def.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} =>
+            CheckedDef.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} =>
                 let llvm_name := def_symbol_name name in
                 let params := collect_db_params term_ in
                 match extern_attr_info d params {
@@ -4436,7 +4436,7 @@ def build_extern_wrapper_table_go (defs : List Def) (acc : HashMap String String
 }
 
 #[partial]
-def build_llvm_params_db (params : List Param) : List ParamPair :=
+def build_llvm_params_db (params : List CheckedParam) : List ParamPair :=
     build_llvm_params_from_db params 0
 
 /// Parses a `#[extern "c" ...]` attribute (if `attrs` contains one) into
@@ -4447,9 +4447,9 @@ def build_llvm_params_db (params : List Param) : List ParamPair :=
 /// a future `#[extern "rust"]`); without it we reject the def even if
 /// the attribute name matches.
 #[partial]
-def extern_attr_info (def_ : Def) (params : List Param) : Option ExternInfo :=
+def extern_attr_info (def_ : CheckedDef) (params : List CheckedParam) : Option ExternInfo :=
     match def_ {
-        Def.mk {name, typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => build_extern_info name typ params attrs,
+        CheckedDef.mk {name, typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => build_extern_info name typ params attrs,
     }
 
 /// Splits `extern_attr_info` into a separate top-level def so the
@@ -4458,14 +4458,14 @@ def extern_attr_info (def_ : Def) (params : List Param) : Option ExternInfo :=
 /// else` whose `then` branch opens a multi-line `let` sequence directly
 /// inside an `Option.some` arm body).
 #[partial]
-def build_extern_info (name : NamePath) (typ : Term) (params : List Param) (attrs : List Attribute) : Option ExternInfo :=
+def build_extern_info (name : NamePath) (typ : Term) (params : List CheckedParam) (attrs : List Attribute) : Option ExternInfo :=
     match find_attr_args "extern" attrs {
         Option.none => Option.none,
         Option.some ext_args => build_extern_info_some name typ params ext_args,
     }
 
 #[partial]
-def build_extern_info_some (name : NamePath) (typ : Term) (params : List Param) (ext_args : List AttrArg) : Option ExternInfo :=
+def build_extern_info_some (name : NamePath) (typ : Term) (params : List CheckedParam) (ext_args : List AttrArg) : Option ExternInfo :=
     // The positional `AttrArg.str "c"` is what confirms the ABI is
     // really C rather than, e.g., a future `#[extern "rust"]` — see
     // `extern_attr_info`'s own doc comment. Any other `AttrArg` shape is
@@ -4565,18 +4565,18 @@ def term_head_named (t : Term) (want : String) : Bool := match term_peel t {
 /// does for a `memref` argument, so a C function receives the bytes with no
 /// `Ptr` for the buffer in sight.
 #[partial]
-def extern_param_extract (buf_payload : Bool) (p : Param) : String :=
+def extern_param_extract (buf_payload : Bool) (p : CheckedParam) : String :=
     if Bool.not buf_payload then "" else extern_param_extract_buffer p
 
 #[partial]
-def extern_param_extract_buffer (p : Param) : String :=
+def extern_param_extract_buffer (p : CheckedParam) : String :=
     let t := param_type_ p in
     if term_head_named t "Buf" then "monad_buf_data_ptr"
     else if term_head_named t "ByteBuf" then "monad_bytebuf_ptr"
     else ""
 
 #[partial]
-def extern_param_extracts (buf_payload : Bool) (params : List Param) : List String := match params {
+def extern_param_extracts (buf_payload : Bool) (params : List CheckedParam) : List String := match params {
     List.empty => List.empty,
     List.cons p rest => List.cons (extern_param_extract buf_payload p) (extern_param_extracts buf_payload rest),
 }
@@ -4590,7 +4590,7 @@ def nth_extract (xs : List String) (idx : I64) : String :=
         List.cons hd tl => if I64.beq idx 0 then hd else nth_extract tl (idx - 1),
     }
 
-/// Maps a `Param`'s own declared `type_` Term to its LLVMType at the FFI
+/// Maps a `CheckedParam`'s own declared `type_` Term to its LLVMType at the FFI
 /// boundary — `String` → `i8*` (matches runtime.c's existing raw-`char*`
 /// convention; no boxing wrapper required), `I32` → `i32`, `F64` →
 /// `double`/`f64_`, anything else (including `I64`) → `i64` (the uniform
@@ -4599,20 +4599,20 @@ def nth_extract (xs : List String) (idx : I64) : String :=
 /// boundary (`extern_param_extract`). `TypeName` lookup: a `Term.var` whose
 /// `DebugName.named` carries the type name.
 #[partial]
-def extern_param_llvm_type (buf_payload : Bool) (p : Param) : LLVMType :=
+def extern_param_llvm_type (buf_payload : Bool) (p : CheckedParam) : LLVMType :=
     if String.is_empty (extern_param_extract buf_payload p)
     then term_to_llvm_type (param_type_ p)
     else LLVMType.ptr LLVMType.i8_
 
 #[partial]
-def param_llvm_types (buf_payload : Bool) (params : List Param) : List LLVMType := match params {
+def param_llvm_types (buf_payload : Bool) (params : List CheckedParam) : List LLVMType := match params {
     List.empty => List.empty,
     List.cons p rest => List.cons (extern_param_llvm_type buf_payload p) (param_llvm_types buf_payload rest),
 }
 
 #[partial]
-def param_type_ (p : Param) : Term := match p {
-    Param.mk _name type_ _mult _default _attrs => type_,
+def param_type_ (p : CheckedParam) : Term := match p {
+    CheckedParam.mk _name type_ _mult _default _attrs => type_,
 }
 
 /// `term_peel` at the entry: since every term carries a `Term.ctx`
@@ -4750,7 +4750,7 @@ def return_llvm_type (typ : Term) : LLVMType := match term_peel typ {
 }
 
 #[partial]
-def build_llvm_params_from_db (params : List Param) (idx : I64) : List ParamPair := match params {
+def build_llvm_params_from_db (params : List CheckedParam) (idx : I64) : List ParamPair := match params {
     List.empty => List.empty,
     List.cons p rest =>
         let pp := ParamPair.mk (String.concat "p" (I64.to_string idx)) LLVMType.i64_ in
@@ -5003,7 +5003,7 @@ def unwrap_io_return_instrs (instrs : List LLVMInstruction) (temp_name : String)
 /// then wraps its raw result per `kind` (see `NativeWrapKind`'s own doc
 /// comment) before returning it.
 #[partial]
-def compile_native_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_params : List ParamPair) (kind : NativeWrapKind) (params : List Param) : DefResult :=
+def compile_native_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_params : List ParamPair) (kind : NativeWrapKind) (params : List CheckedParam) : DefResult :=
     match kind {
         NativeWrapKind.passthrough rt_fn_name =>
             match fresh_temp c {
@@ -5111,7 +5111,7 @@ def compile_native_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
 ///    into the module's `declarations` field (which `emit_module` prints
 ///    in the `declare` block alongside the hard-coded `runtime_declarations`).
 #[partial]
-def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (params : List Param) (llvm_params : List ParamPair) (ext : ExternInfo) : DefResult :=
+def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (params : List CheckedParam) (llvm_params : List ParamPair) (ext : ExternInfo) : DefResult :=
     match ext {
         ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool buf_payload =>
             // Each true-typed arg: cast the i64 param to the extern's
@@ -5454,10 +5454,10 @@ def emit_ptrtoint_return (c : CodegenCtx) (val : LLVMValue) (ret_ty : LLVMType) 
     emit_cast_var c (LLVMValue.ptrtoint val ret_ty LLVMType.i64_)
 
 #[partial]
-def parm_values_for (params : List Param) : List LLVMValue := parm_values_for_go params 0
+def parm_values_for (params : List CheckedParam) : List LLVMValue := parm_values_for_go params 0
 
 #[partial]
-def parm_values_for_go (params : List Param) (idx : I64) : List LLVMValue :=
+def parm_values_for_go (params : List CheckedParam) (idx : I64) : List LLVMValue :=
     match params {
         List.empty => List.empty,
         List.cons _ rest => List.cons (LLVMValue.parm_ idx) (parm_values_for_go rest (idx + 1)),
@@ -5575,8 +5575,8 @@ def materialize_terminal_ret (already_terminated : Bool) (ctx : CodegenCtx) (ter
 
 /// Compile a canonical Def (de Bruijn Term) to LLVM IR.
 #[partial]
-def compile_db_def_ir (c : CodegenCtx) (def_ : Def) : DefResult := match def_ {
-    Def.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
+def compile_db_def_ir (c : CodegenCtx) (def_ : CheckedDef) : DefResult := match def_ {
+    CheckedDef.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
         // Must match Term.var's call-site naming exactly -- both ends go
         // through the `def_symbol_name`/`ref_symbol_name` pair for
         // exactly that reason. The last time they diverged, a dotted
@@ -5598,7 +5598,7 @@ def compile_db_def_ir (c : CodegenCtx) (def_ : Def) : DefResult := match def_ {
 }
 
 #[partial]
-def compile_db_def_ir_plain (c : CodegenCtx) (def_ : Def) (fn_name : String) (typ : Term) (term_ : Term) (attrs : List Attribute) (params : List Param) (llvm_params : List ParamPair) : DefResult :=
+def compile_db_def_ir_plain (c : CodegenCtx) (def_ : CheckedDef) (fn_name : String) (typ : Term) (term_ : Term) (attrs : List Attribute) (params : List CheckedParam) (llvm_params : List ParamPair) : DefResult :=
     // `#[extern "c" ...]` takes precedence over `#[native ...]` -- a
     // def with both would be unambiguous (the C ABI is the one the
     // user explicitly named), and checking extern first keeps the
@@ -5617,7 +5617,7 @@ def compile_db_def_ir_plain (c : CodegenCtx) (def_ : Def) (fn_name : String) (ty
 /// under `<name>__ref` (the differential oracle), plus the host stub
 /// every Monad call site reaches (`ctx_with_kernels` routed it).
 #[partial]
-def compile_kernel_def_ir (c : CodegenCtx) (fn_name : String) (typ : Term) (term_ : Term) (params : List Param) (llvm_params : List ParamPair) (abi : KernelAbi) : DefResult :=
+def compile_kernel_def_ir (c : CodegenCtx) (fn_name : String) (typ : Term) (term_ : Term) (params : List CheckedParam) (llvm_params : List ParamPair) (abi : KernelAbi) : DefResult :=
     let ref_ : DefResult := compile_db_def_ir_body c (String.concat fn_name "__ref") typ term_ params llvm_params in
     let stub : DefResult := compile_kernel_stub_ir ref_.ctx fn_name params llvm_params abi in
     { ctx := stub.ctx, funcs := List.append ref_.funcs stub.funcs,
@@ -5629,7 +5629,7 @@ def compile_kernel_def_ir (c : CodegenCtx) (fn_name : String) (typ : Term) (term
 /// payload address (`monad_buf_data_ptr`); a parameter the ABI omits (a
 /// folded `dim_`) is not passed. A `void` kernel returns `Unit`.
 #[partial]
-def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List Param) (llvm_params : List ParamPair) (abi : KernelAbi) : DefResult :=
+def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List CheckedParam) (llvm_params : List ParamPair) (abi : KernelAbi) : DefResult :=
     let ret_ty : LLVMType := match abi.ret {
         Option.none => LLVMType.void,
         Option.some r => kernel_c_llvm_type r.c_type,
@@ -5654,7 +5654,7 @@ def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List Pa
 /// parameters minus the folded dims, in the same order, so a parameter
 /// is passed exactly when its name heads the remaining ABI list.
 #[partial]
-def kernel_stub_args (c : CodegenCtx) (params : List Param) (abi : List KernelAbiParam) (idx : I64) : CtxInstrsVals := match params {
+def kernel_stub_args (c : CodegenCtx) (params : List CheckedParam) (abi : List KernelAbiParam) (idx : I64) : CtxInstrsVals := match params {
     List.empty => CtxInstrsVals.mk c List.empty List.empty,
     List.cons p rest => match abi {
         List.empty => CtxInstrsVals.mk c List.empty List.empty,
@@ -5875,14 +5875,14 @@ def dbg_loc_of_body (body : Term) : Option DbgLoc :=
 /// hole; the `Def.typ` pi chain has the written type. Non-explicit binders
 /// (implicit/level) are skipped exactly as `collect_db_params` skips them.
 #[partial]
-def params_with_declared_types (params : List Param) (typ : Term) : List Param :=
+def params_with_declared_types (params : List CheckedParam) (typ : Term) : List CheckedParam :=
     match term_peel typ {
         Term.pi b dom body =>
             if binder_is_explicit b then
                 match params {
                     List.empty => params,
                     List.cons p rest =>
-                        List.cons (Param.mk p.name dom p.mult p.default p.attrs)
+                        List.cons (CheckedParam.mk p.name dom p.mult p.default p.attrs)
                             (params_with_declared_types rest body),
                 }
             else params_with_declared_types params body,
@@ -5890,7 +5890,7 @@ def params_with_declared_types (params : List Param) (typ : Term) : List Param :
     }
 
 #[partial]
-def compile_db_def_ir_body (c : CodegenCtx) (fn_name : String) (typ : Term) (term_ : Term) (params : List Param) (llvm_params : List ParamPair) : DefResult :=
+def compile_db_def_ir_body (c : CodegenCtx) (fn_name : String) (typ : Term) (term_ : Term) (params : List CheckedParam) (llvm_params : List ParamPair) : DefResult :=
     let body := strip_db_lams term_ in
     // The plan covers this def's declared binders (params and the
     // let/do-bind chain), computed from the UNSTRIPPED term because the
@@ -5900,9 +5900,9 @@ def compile_db_def_ir_body (c : CodegenCtx) (fn_name : String) (typ : Term) (ter
     let plan : DropPlan := match c.ownership {
         Option.none => drop_plan_empty,
         // `plan_def` takes checked params now; the emission core still
-        // speaks `Param` (A4).
+        // speaks `CheckedParam` (A4).
         Option.some tables => plan_def tables
-            (checked_params_of_params (params_with_declared_types params typ)) term_,
+            (params_with_declared_types params typ) term_,
     } in
     let c_reset : CodegenCtx := ctx_reset_locals c in
     let c_plan : CodegenCtx := { c_reset with drop_plan := Option.some plan } in
@@ -6020,7 +6020,7 @@ def compile_db_def_ir_body (c : CodegenCtx) (fn_name : String) (typ : Term) (ter
 
 /// Compile a list of canonical Defs to LLVM functions.
 #[partial]
-def compile_db_def_list (c : CodegenCtx) (defs : List Def) : DefResult := match defs {
+def compile_db_def_list (c : CodegenCtx) (defs : List CheckedDef) : DefResult := match defs {
     // Trailing comma load-bearing -- see `build_get_env_instrs`'s doc
     // comment above for why.
     List.empty => { ctx := c, funcs := List.empty, globals := List.empty, externs := List.empty },
@@ -6048,7 +6048,7 @@ def default_triple : String := "x86_64-unknown-linux-gnu"
 
 /// Compile a list of canonical Defs to a complete LLVM module.
 #[partial]
-def compile_db_decls_ir (defs : List Def) : LLVMModule :=
+def compile_db_decls_ir (defs : List CheckedDef) : LLVMModule :=
     compile_db_decls_ir_with_debug defs Option.none List.empty
 
 /// `compile_db_decls_ir`, with DWARF debug info (one location per
@@ -6062,7 +6062,7 @@ def compile_db_decls_ir (defs : List Def) : LLVMModule :=
 /// `compile_db_decls_ir` exactly); `debug_files` is the per-module file
 /// table for `!DIFile` attribution (`LLVMModule.debug_files`).
 #[partial]
-def compile_db_decls_ir_with_debug (defs : List Def) (source_path : Option String) (debug_files : List (Pair String String)) : LLVMModule :=
+def compile_db_decls_ir_with_debug (defs : List CheckedDef) (source_path : Option String) (debug_files : List (Pair String String)) : LLVMModule :=
     let arities := build_arity_table defs in
     let extern_wrappers := build_extern_wrapper_table defs in
     match compile_db_def_list (empty_ctx arities str_map_empty str_map_empty extern_wrappers str_map_empty) defs {
@@ -6076,7 +6076,7 @@ def compile_db_decls_ir_with_debug (defs : List Def) (source_path : Option Strin
 /// Compile a list of Decl to a complete LLVM module.
 /// Extracts def_d and inductive_d entries, compiles constructors and defs.
 #[partial]
-def compile_db_module (decl_list : List Decl) : LLVMModule :=
+def compile_db_module (decl_list : List CheckedDecl) : LLVMModule :=
     compile_db_module_with_debug decl_list Option.none List.empty default_triple
 
 /// `compile_db_module`, with DWARF debug info -- see
@@ -6088,31 +6088,29 @@ def compile_db_module (decl_list : List Decl) : LLVMModule :=
 /// accepts the header IS the target selection -- see
 /// `llvm/src/target.mo`.
 #[partial]
-pub def compile_db_module_with_debug (decl_list : List Decl) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership (checked_decls_of_decls decl_list) Option.none List.empty source_path debug_files triple
+pub def compile_db_module_with_debug (decl_list : List CheckedDecl) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
+    compile_db_module_ownership decl_list Option.none List.empty source_path debug_files triple
 
 /// `compile_db_module_with_debug` with a whole-program ownership verdict.
 /// The default build passes `ownership_tables_empty` through the sibling
 /// above; only an ownership build reaches `Option.some`, so no analysis or
 /// drop emission happens on the default path.
 #[partial]
-pub def compile_db_module_with_ownership (decl_list : List Decl) (tables : OwnershipTables) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership (checked_decls_of_decls decl_list) (Option.some tables) List.empty source_path debug_files triple
+pub def compile_db_module_with_ownership (decl_list : List CheckedDecl) (tables : OwnershipTables) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
+    compile_db_module_ownership decl_list (Option.some tables) List.empty source_path debug_files triple
 
 /// `compile_db_module_with_debug` for a program whose listed `#[kernel]`
 /// defs were compiled through MLIR: each gets its host stub, and the link
 /// must supply the kernel objects (`ctx_with_kernels`).
 #[partial]
-pub def compile_db_module_with_kernels (decl_list : List Decl) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership (checked_decls_of_decls decl_list) Option.none kernels source_path debug_files triple
+pub def compile_db_module_with_kernels (decl_list : List CheckedDecl) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
+    compile_db_module_ownership decl_list Option.none kernels source_path debug_files triple
 
 #[partial]
 def compile_db_module_ownership (decl_list : List CheckedDecl) (tables : Option OwnershipTables) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    // The emission core below still speaks the legacy family; delete these
-    // three conversions when it moves (A4).
-    let defs : List Def := checked_defs_to_defs (extract_defs decl_list) in
-    let inds : List Inductive := List.map checked_inductive_to_inductive (extract_inductives decl_list) in
-    let structs : List Struct := List.map checked_struct_to_struct (extract_structs decl_list) in
+    let defs : List CheckedDef := extract_defs decl_list in
+    let inds : List CheckedInductive := extract_inductives decl_list in
+    let structs : List CheckedStruct := extract_structs decl_list in
     // Structs feed the ARITY and TYPE-LEVEL tables only -- see
     // `collect_struct_ctor_claims`' own doc comment for why a struct's
     // `mk` must be arity-known (a value-position `Point.mk` reference)
@@ -6201,11 +6199,11 @@ def extern_declaration_one (ext : ExternInfo) : LLVMDeclaration :=
 /// `List Inductive`; matches this file's other "absent from the table"
 /// fallbacks, e.g. `ctx_lookup_arity`'s own doc comment).
 #[partial]
-def compile_db_inductive_constructors (type_name : String) (constructors : List InductConstructor) (ctor_tags : HashMap String I64) : List LLVMFunction := match constructors {
+def compile_db_inductive_constructors (type_name : String) (constructors : List CheckedInductConstructor) (ctor_tags : HashMap String I64) : List LLVMFunction := match constructors {
     List.empty => List.empty,
     List.cons c rest =>
         match c {
-            InductConstructor.mk name params typ =>
+            CheckedInductConstructor.mk name params typ =>
                 // `name` is only ever the constructor's own bare name
                 // (e.g. "of_bytes"), not qualified with its enclosing
                 // type -- two unrelated Inductives whose constructors
@@ -6245,14 +6243,14 @@ def compile_db_inductive_constructors (type_name : String) (constructors : List 
 
 /// Compile a single canonical Inductive to LLVM constructor wrapper functions.
 #[partial]
-def compile_db_inductive (ind : Inductive) (ctor_tags : HashMap String I64) : List LLVMFunction := match ind {
-    Inductive.mk name params typ constructors attrs _vis =>
+def compile_db_inductive (ind : CheckedInductive) (ctor_tags : HashMap String I64) : List LLVMFunction := match ind {
+    CheckedInductive.mk name params typ constructors attrs _vis =>
         compile_db_inductive_constructors (name_path_to_str name) constructors ctor_tags
 }
 
 /// Compile a list of canonical Inductives to LLVM constructor wrapper functions.
 #[partial]
-def compile_db_inductive_decls (ind_decls : List Inductive) (ctor_tags : HashMap String I64) : List LLVMFunction := match ind_decls {
+def compile_db_inductive_decls (ind_decls : List CheckedInductive) (ctor_tags : HashMap String I64) : List LLVMFunction := match ind_decls {
     List.empty => List.empty,
     List.cons ind rest =>
         let funcs := compile_db_inductive ind ctor_tags in
@@ -6272,15 +6270,15 @@ def compile_db_inductive_decls (ind_decls : List Inductive) (ctor_tags : HashMap
 ///
 /// `wasm` picks the free's IR return type: `monad_owned_free` is `rt_void`,
 /// which is `void` natively and the i64 word on the wasm profiles.
-pub def compile_drop_functions (c : CodegenCtx) (wasm : Bool) (inds : List Inductive) (tables : OwnershipTables) : List LLVMFunction := match inds {
+pub def compile_drop_functions (c : CodegenCtx) (wasm : Bool) (inds : List CheckedInductive) (tables : OwnershipTables) : List LLVMFunction := match inds {
     List.empty => List.empty,
     List.cons ind rest =>
         let here := compile_drop_function c wasm ind tables in
         List.append here (compile_drop_functions c wasm rest tables)
 }
 
-def compile_drop_function (c : CodegenCtx) (wasm : Bool) (ind : Inductive) (tables : OwnershipTables) : List LLVMFunction := match ind {
-    Inductive.mk name _params _typ ctors _attrs _vis =>
+def compile_drop_function (c : CodegenCtx) (wasm : Bool) (ind : CheckedInductive) (tables : OwnershipTables) : List LLVMFunction := match ind {
+    CheckedInductive.mk name _params _typ ctors _attrs _vis =>
         let full : String := show_name_path name in
         match str_map_lookup full tables.owned {
             Option.none => List.empty,
@@ -6289,7 +6287,7 @@ def compile_drop_function (c : CodegenCtx) (wasm : Bool) (ind : Inductive) (tabl
 }
 
 #[partial]
-def build_drop_function (c : CodegenCtx) (wasm : Bool) (drop_name : String) (ind_name : NamePath) (ctors : List InductConstructor) (tables : OwnershipTables) : LLVMFunction :=
+def build_drop_function (c : CodegenCtx) (wasm : Bool) (drop_name : String) (ind_name : NamePath) (ctors : List CheckedInductConstructor) (tables : OwnershipTables) : LLVMFunction :=
     if List.is_empty ctors then
         let empty_fn : LLVMBasicBlock := LLVMBasicBlock.mk "entry" [LLVMInstruction.ret LLVMValue.void_val] in
         LLVMFunction.mk drop_name [ParamPair.mk "p0" LLVMType.i64_] LLVMType.void [empty_fn] Option.none
@@ -6317,7 +6315,7 @@ def owned_free_call (wasm : Bool) : LLVMInstruction :=
     else LLVMInstruction.call_void (LLVMValue.call "monad_owned_free" LLVMType.void [LLVMValue.parm_ 0] false)
 
 #[partial]
-def build_drop_checks (c : CodegenCtx) (ind_name : NamePath) (ctors : List InductConstructor) (tables : OwnershipTables) (i : I64) (acc : List LLVMBasicBlock) : List LLVMBasicBlock :=
+def build_drop_checks (c : CodegenCtx) (ind_name : NamePath) (ctors : List CheckedInductConstructor) (tables : OwnershipTables) (i : I64) (acc : List LLVMBasicBlock) : List LLVMBasicBlock :=
     match ctors {
         List.empty => acc,
         List.cons ctor rest =>
@@ -6335,15 +6333,15 @@ def build_drop_checks (c : CodegenCtx) (ind_name : NamePath) (ctors : List Induc
     }
 
 #[partial]
-def build_drop_free_block (label : String) (c : InductConstructor) (tables : OwnershipTables) : LLVMBasicBlock :=
+def build_drop_free_block (label : String) (c : CheckedInductConstructor) (tables : OwnershipTables) : LLVMBasicBlock :=
     match c {
-        InductConstructor.mk _name params _typ =>
+        CheckedInductConstructor.mk _name params _typ =>
             if List.is_empty params then LLVMBasicBlock.mk label [LLVMInstruction.jump "drop_void"]
             else LLVMBasicBlock.mk label (List.append (build_drop_field_instrs params tables 0 List.empty) [LLVMInstruction.jump "drop_cell"]),
     }
 
 #[partial]
-def build_drop_field_instrs (ps : List Param) (tables : OwnershipTables) (idx : I64) (acc : List LLVMInstruction) : List LLVMInstruction :=
+def build_drop_field_instrs (ps : List CheckedParam) (tables : OwnershipTables) (idx : I64) (acc : List LLVMInstruction) : List LLVMInstruction :=
     match ps {
         List.empty => acc,
         List.cons p rest =>
@@ -6360,9 +6358,9 @@ def build_drop_field_instrs (ps : List Param) (tables : OwnershipTables) (idx : 
     }
 
 #[partial]
-def ctor_tag_of (c : CodegenCtx) (ind_name : NamePath) (ctor : InductConstructor) : I64 :=
+def ctor_tag_of (c : CodegenCtx) (ind_name : NamePath) (ctor : CheckedInductConstructor) : I64 :=
     match ctor {
-        InductConstructor.mk name params _typ =>
+        CheckedInductConstructor.mk name params _typ =>
             // The SAME tier order the allocation site uses
             // (`constructor_tag_owned`), so a constructor whose bare name
             // shadows a builtin (`pair`, `cons`, ...) gets the identical
@@ -6501,20 +6499,20 @@ def not_a_local (c : CodegenCtx) (nm : Identifier) : Bool :=
 /// afterward -- the NEXT def's own `bind_params_in_ctx_db` call resets
 /// again before adding its own params.
 #[partial]
-def bind_params_in_ctx_db (c : CodegenCtx) (params : List Param) : CodegenCtx :=
+def bind_params_in_ctx_db (c : CodegenCtx) (params : List CheckedParam) : CodegenCtx :=
     bind_params_with_idx_db (ctx_reset_locals c) params 0
 
 #[partial]
-def bind_params_with_idx_db (c : CodegenCtx) (params : List Param) (idx : I64) : CodegenCtx := match params {
+def bind_params_with_idx_db (c : CodegenCtx) (params : List CheckedParam) (idx : I64) : CodegenCtx := match params {
     List.empty => c,
     List.cons p rest =>
         let c1 := bind_param_with_plan c (param_name_db p) (LLVMValue.parm_ idx) in
         bind_params_with_idx_db c1 rest (idx + 1),
 }
 
-/// Count the number of fields in a Param list.
+/// Count the number of fields in a CheckedParam list.
 #[partial]
-def count_db_params (params : List Param) (n : I64) : I64 := match params {
+def count_db_params (params : List CheckedParam) (n : I64) : I64 := match params {
     List.empty => n,
     List.cons p rest => count_db_params rest (n + 1),
 }
@@ -6671,7 +6669,7 @@ def strs_have_no_i8_star (ss : List String) : Bool :=
             if String.beq s "i8*" then false else strs_have_no_i8_star rest,
     }
 
-/// A hand-built single-field Param -- the fixture shape for the
+/// A hand-built single-field CheckedParam -- the fixture shape for the
 /// composite-keying test below (see `point_ind` in lang/tests/infer_tests.mo
 /// for the source of the pattern).
 // === Multi-module compilation ===
@@ -6820,7 +6818,7 @@ def desugar_struct_lit_lit (scope : Scope) (l : Literal) : Term := match l {
 /// Try to resolve one annotated struct literal to its `Con`: head name
 /// from the annotation, `scope_find_inductive`, first constructor's
 /// params, `struct_lit_build_args` (which also substitutes declared
-/// Param DEFAULTS for omitted fields), `Con.mk` -- mirroring
+/// CheckedParam DEFAULTS for omitted fields), `Con.mk` -- mirroring
 /// `type_check_struct_lit`'s success path minus the per-arg type
 /// CHECK, which the subsequent elaborate pass performs on the Con
 /// exactly as it would for a hand-written `Point.mk 1 2`.
@@ -6840,12 +6838,12 @@ def desugar_struct_lit_con (scope : Scope) (fields : List StructLitField) (tn : 
                 Result.err _ => Option.none,
                 Result.ok ind =>
                     match ind {
-                        Inductive.mk _ _ _ ctors _ _ =>
+                        CheckedInductive.mk _ _ _ ctors _ _ =>
                             match ctors {
                                 List.empty => Option.none,
                                 List.cons ctor _ =>
                                     match ctor {
-                                        InductConstructor.mk con_name params _ =>
+                                        CheckedInductConstructor.mk con_name params _ =>
                                             let args : List (Option Term) := struct_lit_build_args params fields in
                                             Option.some (Con.mk (struct_lit_con_name con_name) typ_np (List.length params) (desugar_opt_terms scope args)),
                                     },
@@ -7126,17 +7124,15 @@ def call_target_gate_probe (r : Result CodegenError LLVMModule) : I64 := match r
 /// `test` both reach codegen through this one value.
 pub struct CompileInput {
     scope : Scope,
-    decls : List Decl,
-    /// The same program in its post-check form (S5.5). This is what the
-    /// table is built from, and what S5.6's codegen consumers emit from;
-    /// `decls` is its legacy projection for the consumers not flipped yet.
+    /// The program's post-check declarations: codegen's input. Their names
+    /// are qualified and every pre-check form is gone, so no declaration
+    /// pass runs here.
     checked : List CheckedDecl,
     report : BestEffortElab,
     /// The post-check table (S5.1): the checked decls converted to the five
     /// resolved forms and indexed once. `Result.err` means a qualified
     /// declaration was duplicated or left unqualified -- an internal bug
-    /// the build reports rather than a user error. Codegen still reads
-    /// `decls`; S5.6 moves its consumers onto this table.
+    /// the build reports rather than a user error.
     table : Result String CheckedTable,
 }
 
@@ -7174,7 +7170,7 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
     let checked : List CheckedDecl := checked_decls_of_decls elaborated;
     let table : Result String CheckedTable := checked_table_of_checked_decls checked;
     let input : CompileInput :=
-        { scope := scope, decls := elaborated, checked := checked, report := report, table := table };
+        { scope := scope, checked := checked, report := report, table := table };
     return input
 }
 

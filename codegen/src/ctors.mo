@@ -30,7 +30,9 @@
 /// arity for the same reason.
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::list {}
-use lang::types {InductConstructor, Inductive, Struct}
+use lang::checked {
+    CheckedInductConstructor, CheckedInductive, CheckedStruct, identifier_of_name_path,
+}
 use lib::ctx {CodegenCtx, ctx_lookup_ctor_arity, ctx_lookup_ctor_tag}
 use lib::symbols {extract_base_name, name_path_to_str, symbol_identifier}
 use lib::util {}
@@ -225,15 +227,15 @@ def constructor_arity (c : CodegenCtx) (name : String) : I64 :=
 /// own (see `constructor_tag_at`'s own note that struct `mk`s stay out
 /// of the tag map).
 #[partial]
-def collect_struct_ctor_claims (structs : List Struct) (acc : List CtorClaim) : List CtorClaim := match structs {
+def collect_struct_ctor_claims (structs : List CheckedStruct) (acc : List CtorClaim) : List CtorClaim := match structs {
     List.empty => acc,
     List.cons s rest =>
         match s {
-            Struct.mk name fields _attrs _vis =>
+            CheckedStruct.mk name fields _attrs _vis =>
                 let claim : CtorClaim := {
                     bare := "mk",
                     arity := List.length fields,
-                    qualified := String.concat (symbol_identifier name) ".mk",
+                    qualified := String.concat (symbol_identifier (identifier_of_name_path name)) ".mk",
                 } in
                 collect_struct_ctor_claims rest (List.cons claim acc),
         },
@@ -325,11 +327,11 @@ pub struct CtorClaim {
 /// `Inductive.name` is the OWNING type's path -- the qualifier every
 /// `mk`-shaped bare name needs to become unique.
 #[partial]
-def collect_ctor_claims (owner : String) (ctors : List InductConstructor) (acc : List CtorClaim) : List CtorClaim := match ctors {
+def collect_ctor_claims (owner : String) (ctors : List CheckedInductConstructor) (acc : List CtorClaim) : List CtorClaim := match ctors {
     List.empty => acc,
     List.cons c rest =>
         match c {
-            InductConstructor.mk name params _typ =>
+            CheckedInductConstructor.mk name params _typ =>
                 let claim : CtorClaim := {
                     bare := name_path_to_str name,
                     arity := List.length params,
@@ -340,11 +342,11 @@ def collect_ctor_claims (owner : String) (ctors : List InductConstructor) (acc :
 }
 
 #[partial]
-def collect_ctor_claims_inds (inds : List Inductive) (acc : List CtorClaim) : List CtorClaim := match inds {
+def collect_ctor_claims_inds (inds : List CheckedInductive) (acc : List CtorClaim) : List CtorClaim := match inds {
     List.empty => acc,
     List.cons ind rest =>
         match ind {
-            Inductive.mk name _params _typ constructors _attrs _vis =>
+            CheckedInductive.mk name _params _typ constructors _attrs _vis =>
                 collect_ctor_claims_inds rest (collect_ctor_claims (name_path_to_str name) constructors acc),
         },
 }
@@ -463,7 +465,7 @@ def add_ctor_alias_tags (claims : List CtorClaim) (scan : BareArityScan) (tags :
 /// See `implementations/2026-08-29-user-defined-constructor-codegen-gap.md`
 /// for the map's original single-key design.
 #[partial]
-def build_constructor_tag_map (inds : List Inductive) : HashMap String I64 :=
+def build_constructor_tag_map (inds : List CheckedInductive) : HashMap String I64 :=
     let claims := List.reverse (collect_ctor_claims_inds inds List.empty) in
     let scan := scan_ctor_bare_arities claims { first := str_map_empty, multi := str_map_empty } in
     let assigned := assign_ctor_pair_tags claims { next_tag := 16, tags := str_map_empty } in
@@ -476,7 +478,7 @@ def build_constructor_tag_map (inds : List Inductive) : HashMap String I64 :=
 /// arities records its FIRST-encountered arity under the bare key --
 /// arbitrary but deterministic; write such references qualified.
 #[partial]
-def build_constructor_arity_map (inds : List Inductive) : HashMap String I64 :=
+def build_constructor_arity_map (inds : List CheckedInductive) : HashMap String I64 :=
     build_constructor_arity_map_with_structs inds List.empty
 
 /// `build_constructor_arity_map` with a program's structs folded in --
@@ -491,7 +493,7 @@ def build_constructor_arity_map (inds : List Inductive) : HashMap String I64 :=
 /// struct's `mk` can only answer a bare `mk` lookup in a program where
 /// no inductive claims that name at all.
 #[partial]
-pub def build_constructor_arity_map_with_structs (inds : List Inductive) (structs : List Struct) : HashMap String I64 :=
+pub def build_constructor_arity_map_with_structs (inds : List CheckedInductive) (structs : List CheckedStruct) : HashMap String I64 :=
     let claims := List.reverse (List.append (collect_ctor_claims_inds inds List.empty) (collect_struct_ctor_claims structs List.empty)) in
     let scan := scan_ctor_bare_arities claims { first := str_map_empty, multi := str_map_empty } in
     add_ctor_arity_keys claims scan str_map_empty

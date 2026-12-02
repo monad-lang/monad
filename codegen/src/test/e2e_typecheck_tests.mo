@@ -4,6 +4,7 @@ use lang::types {
     num, package_private, pi, sort_n, str, var,
 }
 use llvm::ir {emit_module}
+use lang::checked {checked_defs_of_defs}
 use lib::emit {compile_db_decls_ir}
 use lib::test::support {check_contains}
 
@@ -26,7 +27,7 @@ def compile_one_def_text (id : Identifier) (term_ : Term) : String :=
         List.empty
         List.empty
         Visibility.package_private List.empty in
-    emit_module (compile_db_decls_ir (List.cons def_ List.empty))
+    emit_module (compile_db_decls_ir (checked_defs_of_defs (List.cons def_ List.empty)))
 
 /// Compile `id`'s one-def module and assert the rendered IR contains
 /// `needle` -- the shape almost every IR-shape test below uses.
@@ -73,7 +74,7 @@ def test_compile_multiple_defs : Bool :=
         List.empty
         Visibility.package_private List.empty in
     let defs := List.cons def1 (List.cons def2 List.empty) in
-    let mod_ := compile_db_decls_ir defs in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs defs) in
     let text := emit_module mod_ in
     check_contains text "const1" && check_contains text "const2"
 
@@ -624,7 +625,7 @@ def test_compile_mutual_recursion : Bool :=
     let odd_def := Def.mk (NamePath.mk [odd_id]) (sort_n 1) odd_term List.empty List.empty Visibility.package_private List.empty in
 
     let defs := List.cons even_def (List.cons odd_def List.empty) in
-    let mod_ := compile_db_decls_ir defs in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs defs) in
     let text := emit_module mod_ in
     check_contains text "even" && check_contains text "odd"
 
@@ -848,7 +849,7 @@ def test_compile_type_universe : Bool :=
         List.empty
         List.empty
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ List.empty) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ List.empty)) in
     let text := emit_module mod_ in
     check_contains text "type_universe"
 
@@ -903,7 +904,7 @@ def test_compile_defs_with_deps : Bool :=
         List.empty
         Visibility.package_private List.empty in
     let defs := List.cons helper_def (List.cons main_def List.empty) in
-    let mod_ := compile_db_decls_ir defs in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs defs) in
     let text := emit_module mod_ in
     check_contains text "helper" && check_contains text "main_with_helper"
 
@@ -1037,7 +1038,7 @@ def test_compile_all_constructors : Bool :=
         List.empty
         List.empty
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ List.empty) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ List.empty)) in
     let text := emit_module mod_ in
     check_contains text "all_ctors"
 

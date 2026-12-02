@@ -1093,11 +1093,7 @@ pub def report_elab_stats (verbose : Bool) (failed : List String) (elaborated : 
         let sl_all := find_surface_form_defs (extract_defs elaborated);
         let sl_reach := find_surface_form_defs (extract_defs reach_elab);
         let spread0 : CtorSpread := { counts := str_map_empty, first := str_map_empty, arity_multi := str_map_empty, bare_names := 0, multi_owner := 0, multi_arity := 0 };
-        // `ctors.mo` still speaks the legacy `Inductive`; delete this
-        // conversion when it moves (A4b).
-        let reachable_inds :=
-            List.map checked_inductive_to_inductive (extract_inductives reachable);
-        let spread := scan_ctor_spread (List.reverse (collect_ctor_claims_inds reachable_inds List.empty)) spread0;
+        let spread := scan_ctor_spread (List.reverse (collect_ctor_claims_inds (extract_inductives reachable) List.empty)) spread0;
         let l_swallowed : String := "elab_stats: swallowed=" ++ I64.to_string (List.length failed);
         let swallowed_lines : List String := List.map (fn m => "elab_stats: swallowed " ++ m) (stats_take failed 100);
         let l_calls : String := "elab_stats: unresolved_class_call_sites graph=" ++ I64.to_string (List.length cc_all) ++ " reachable=" ++ I64.to_string (List.length cc_reach);

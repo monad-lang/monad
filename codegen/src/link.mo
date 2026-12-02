@@ -9,6 +9,7 @@ use lang::types {
     sort, var,
 }
 use llvm::ir {emit_module}
+use lang::checked {checked_defs_of_defs}
 use lib::emit {compile_db_decls_ir}
 
 open Term {app, lam, lit, var}
@@ -21,5 +22,7 @@ open Def {mk}
 /// Generate LLVM IR text from a list of Defs.
 #[partial]
 def compile_defs_to_ir (defs : List Def) : String :=
-    let module_ := compile_db_decls_ir defs in
+    // This pre-check helper still builds legacy `Def`s; the emitter reads
+    // the checked family (A4). Delete with the legacy family (S5.8).
+    let module_ := compile_db_decls_ir (checked_defs_of_defs defs) in
     emit_module module_

@@ -4,6 +4,7 @@ use lang::types {
     num, package_private, sort_n, var,
 }
 use llvm::ir {emit_module}
+use lang::checked {checked_defs_of_defs}
 use lib::emit {compile_db_decls_ir}
 use lib::test::support {check_contains}
 
@@ -25,7 +26,7 @@ def test_e2e_simple_literal : Bool :=
         empty_cons
         empty_attrs
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ empty_defs) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ empty_defs)) in
     let text := emit_module mod_ in
     check_contains text "myfunc"
 
@@ -41,13 +42,13 @@ def test_e2e_function_with_param : Bool :=
         empty_cons
         empty_attrs
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ empty_defs) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ empty_defs)) in
     let text := emit_module mod_ in
     check_contains text "add5"
 
 #[test]
 def test_e2e_module_structure : Bool :=
-    let mod_ := compile_db_decls_ir empty_defs in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs empty_defs) in
     let text := emit_module mod_ in
     if check_contains text "; ModuleID"
     then check_contains text "Type Definitions"
@@ -55,7 +56,7 @@ def test_e2e_module_structure : Bool :=
 
 #[test]
 def test_e2e_runtime_decls_present : Bool :=
-    let mod_ := compile_db_decls_ir empty_defs in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs empty_defs) in
     let text := emit_module mod_ in
     check_contains text "monad_alloc"
 
@@ -74,7 +75,7 @@ def test_e2e_no_calling_convention : Bool :=
         empty_cons
         empty_attrs
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ empty_defs) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ empty_defs)) in
     let text := emit_module mod_ in
     Bool.not (check_contains text " cc ") && check_contains text "define i64 @"
 
@@ -98,7 +99,7 @@ def test_e2e_io_main_unwraps_before_return : Bool :=
         empty_cons
         empty_attrs
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ empty_defs) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ empty_defs)) in
     let text := emit_module mod_ in
     // `monad_get_field` is always DECLARED at the top of every module
     // (`runtime_declarations`) regardless of whether anything calls it
@@ -122,7 +123,7 @@ def test_e2e_non_io_main_does_not_unwrap : Bool :=
         empty_cons
         empty_attrs
         Visibility.package_private List.empty in
-    let mod_ := compile_db_decls_ir (List.cons def_ empty_defs) in
+    let mod_ := compile_db_decls_ir (checked_defs_of_defs (List.cons def_ empty_defs)) in
     let text := emit_module mod_ in
     Bool.not (check_contains text "call i64 @monad_get_field")
 

@@ -219,7 +219,10 @@ def link_compiled_module (mod_result : Result CodegenError CompiledProgram) (lin
 /// exist on `llc`, unlike `clang`'s own C-source `-g`).
 #[partial]
 def compile_parsed_decls (decl_list : List Decl) (base_dir : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (source_path : Option String) (target : TargetSpec) : IO I64 {
-    let mod_ : LLVMModule := compile_db_module_with_debug decl_list source_path List.empty target.triple;
+    // This is the module-loading-failure fallback, which still holds the
+    // parser's legacy decl list; convert at the one boundary.
+    let mod_ : LLVMModule :=
+        compile_db_module_with_debug (checked_decls_of_decls decl_list) source_path List.empty target.triple;
     let ir_text := emit_module mod_;
     let ir_path : Path := resolve_ir_path ir output_dir output_name;
     // This is the module-loading-FAILURE fallback: there is no

@@ -49,7 +49,7 @@ use lang::types {
     Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs, num, package_private,
     show_identifier, struct_lit, use_bare,
 }
-use lang::checked {CheckedClass, CheckedDecl, checked_decls_to_decls}
+use lang::checked {CheckedClass, CheckedDecl}
 use lib::emit {
     CompileInput, class_gate_result, compile_db_module_with_debug,
     compile_db_module_with_ownership, compile_input_of_modules,
@@ -738,14 +738,9 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
                                 if ownership_mode_on own_mode
                                 then Option.some (classify_program input.scope input.checked)
                                 else Option.none;
-                            // The module emitters still take the legacy
-                            // list; delete this conversion when their
-                            // entry points flip (A5).
-                            let reachable_legacy : List Decl :=
-                                checked_decls_to_decls reachable;
                             let mod_ : LLVMModule := match ownership {
-                                Option.none => compile_db_module_with_debug reachable_legacy Option.none List.empty triple,
-                                Option.some tables => compile_db_module_with_ownership reachable_legacy tables Option.none List.empty triple,
+                                Option.none => compile_db_module_with_debug reachable Option.none List.empty triple,
+                                Option.some tables => compile_db_module_with_ownership reachable tables Option.none List.empty triple,
                             };
                             let result : TestIrResult := { mod_ := mod_, total_tests := total_tests };
                             return (Result.ok result)
