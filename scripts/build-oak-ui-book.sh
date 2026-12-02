@@ -40,7 +40,7 @@ else
     echo "build-oak-ui-book: warning: node is unavailable; exports not verified" >&2
 fi
 
-MONAD="$monad" "$root/scripts/gen-web-js.sh" "$tmp/web.js"
+MONAD="$monad" "$root/scripts/gen-web-js.sh" "$tmp"
 
 # The static gallery and the stylesheet both pages load. book_static writes
 # oak-ui.css next to the gallery; the explorer loads it from the root.
@@ -49,8 +49,8 @@ OAK_UI_BOOK_OUT="$tmp/gallery" "$monad" run "$root/motes/oak_ui_book/src/static.
 rm -rf "$out/gallery"
 cp -R "$tmp/gallery" "$out/gallery"
 cp "$tmp/gallery/oak-ui.css" "$out/oak-ui.css"
-cp "$tmp/oak_ui_book.wasm" "$tmp/web.js" "$out/"
-cp "$root/wasm/web/web_runtime.js" "$root/wasm/web/float_format.js" "$out/"
+cp "$tmp/oak_ui_book.wasm" "$tmp/web.js" "$tmp/web_runtime.js" \
+   "$tmp/float_format.js" "$out/"
 cp "$root/motes/oak_ui_book/web/index.html" "$out/index.html"
 
 echo "build-oak-ui-book: wrote $out (explorer: index.html, gallery: gallery/index.html)"

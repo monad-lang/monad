@@ -37,10 +37,10 @@ else
     echo "build-trellis-ui: warning: node is unavailable; exports not verified" >&2
 fi
 
-MONAD="$monad" "$root/scripts/gen-web-js.sh" "$tmp/web.js"
+MONAD="$monad" "$root/scripts/gen-web-js.sh" "$tmp"
 
-cp "$tmp/trellis_ui.wasm" "$tmp/web.js" "$out/"
-cp "$root/wasm/web/web_runtime.js" "$root/wasm/web/float_format.js" "$out/"
+cp "$tmp/trellis_ui.wasm" "$tmp/web.js" "$tmp/web_runtime.js" \
+   "$tmp/float_format.js" "$out/"
 cp "$root/motes/trellis_ui/web/index.html" "$out/index.html"
 
 echo "build-trellis-ui: wrote $out"

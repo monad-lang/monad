@@ -142,12 +142,11 @@ if [ -z "$built" ]; then
 fi
 echo "build-try: compiler $built"
 
-# The host is generated from WebAbi and shared by both modules. `web.js` is
-# a build artifact (see scripts/gen-web-js.sh), generated here with the
-# compiler that just built the modules, so the deploy never depends on a
+# The host is generated from WebAbi and shared by both modules. All three JS
+# files are build artifacts (see scripts/gen-web-js.sh), generated here with
+# the compiler that just built the modules, so the deploy never depends on a
 # stale checkout copy.
-MONAD="$built" "$root/scripts/gen-web-js.sh" "$tmp/web.js"
-cp "$root/wasm/web/web_runtime.js" "$root/wasm/web/float_format.js" "$tmp/"
+MONAD="$built" "$root/scripts/gen-web-js.sh" "$tmp"
 
 cp "$tmp/try_engine.wasm" "$tmp/try_ui.wasm" \
    "$tmp/web.js" "$tmp/web_runtime.js" "$tmp/float_format.js" \
