@@ -97,6 +97,16 @@ export MONAD_HOME="$home"
 proj="$work/proj"
 mkdir -p "$proj"
 
+# The web templates' `scripts/build.mo` compiles the SPA with
+# `exec_cmd "monad"` -- the user's installed compiler, which is on PATH
+# whenever `monad script build` is typed. CI has no `monad` on PATH (the
+# compiler under test is a store path), so the child failed to spawn and the
+# build exited nonzero with an empty log. Put the compiler under test on PATH
+# under the name the templates use.
+mkdir -p "$work/bin"
+ln -sf "$(realpath "$monad_bin")" "$work/bin/monad"
+export PATH="$work/bin:$PATH"
+
 # ── the generated web JavaScript ────────────────────────────────────────
 # `wasm/web/web.js` and `wasm/web/web_runtime.js` are in `.gitignore`: the
 # generators in `motes/web_wasm/src/` are the only sources, and every
