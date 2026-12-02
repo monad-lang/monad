@@ -6,6 +6,7 @@
 /// bash implementation already required.
 use std::process {Proc.capture, exec_cmd, process_id}
 use std::io {IO.get_env}
+use sys::sys {Host.uname, Uname, SysError}
 use lib::text {*}
 use lib::layout {*}
 
@@ -205,16 +206,34 @@ pub def Shell.uname_sm : IO (Option String) := do {
     }
 }
 
+/// `"<sysname> <machine>"` -- exactly what `uname -sm` printed, read from
+/// `uname(2)` instead of spawning the command. `Platform.of_uname`
+/// compares whole strings (`"Linux x86_64"`, `"Darwin arm64"`, ...), so the
+/// spelling has to match the old subprocess byte for byte: one space, no
+/// trailing newline (the shell version `Text.trim`med it away).
+///
+/// `none` covers both "the call failed" and "it answered nothing", which
+/// the subprocess version could not tell apart from a non-zero exit --
+/// `Platform.fell_back` renders either as the same refusal.
 def Shell.uname_from_process : IO (Option String) := do {
-    let r <- Proc.capture "uname" ["-sm"];
+    let r <- Host.uname;
     match r {
-        Pair.pair code out =>
-            let t : String := Text.trim out in
-            if I64.beq code 0 && Bool.not (String.is_empty t)
-            then return (Option.some t)
-            else return Option.none,
+        Result.ok u => uname_sm_of u,
+        Result.err _ => return Option.none,
     }
 }
+
+/// `Uname` is affine and this reads two of its fields, so they come out
+/// through a field pattern first: `u.sysname` and `u.machine` would be two
+/// uses of the one binder `u`.
+def uname_sm_of (u : Uname) : IO (Option String) :=
+    match u {
+        { sysname, machine, .. } =>
+            let sm : String := String.concat sysname (String.concat " " machine) in
+            if String.is_empty (String.trim sm)
+            then IO.pure Option.none
+            else IO.pure (Option.some sm)
+    }
 
 pub def Shell.home_env : IO (Option String) :=
     IO.get_env "HOME"

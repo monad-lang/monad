@@ -21,6 +21,12 @@ workspace = true
 [dependencies.std]
 workspace = true
 
+# The OS floor, for `Build.compiler_exe_path`: `Sys.readlink "/proc/self/exe"`
+# replaces a `readlink -f` SUBPROCESS in the compiler's own cache identity
+# (`build/src/identity.mo`), which runs on every compiler invocation.
+[dependencies.sys]
+workspace = true
+
 # The manifest reader, for walking a dependency closure
 # (`build/src/closure.mo`). `lang` does not depend on `build`, so this is
 # not a cycle -- and `cli` depending on `build` later keeps it acyclic.

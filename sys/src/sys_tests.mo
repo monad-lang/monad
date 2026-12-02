@@ -11,7 +11,7 @@
 use sys::signal {Signal}
 use sys::sys {
     Host.uname, Stat, Stat.is_dir, Stat.is_file, Sys.kill, Sys.list_dir,
-    Sys.pid, Sys.stat, SysError, Uname,
+    Sys.pid, Sys.readlink, Sys.stat, SysError, Uname,
 }
 
 /// Our own pid, through the floor, against the runtime's own answer.
@@ -95,6 +95,47 @@ def uname_is_linux (r : Result SysError Uname) : Bool :=
     match r {
         Result.ok u => String.beq u.sysname "Linux",
         Result.err _ => false,
+    }
+
+/// `/proc/self/exe` resolves, and to an absolute path.
+///
+/// This is the floor call `Build.compiler_exe_path` now makes
+/// (`build/src/identity.mo`) to identify the running compiler, so a
+/// regression here turns the build cache into a permanent miss rather than
+/// failing loudly. `self` resolves to THIS process because `Sys.readlink`
+/// is a `readlink(2)` in the test binary -- which is the whole reason the
+/// subprocess it replaced had to spell the pid out.
+#[test]
+def test_readlink_proc_self_exe_is_absolute : IO Bool := do {
+    let r <- Sys.readlink "/proc/self/exe";
+    return (exe_is_absolute r)
+}
+
+def exe_is_absolute (r : Result SysError String) : Bool :=
+    match r {
+        // `String.slice` first, then the emptiness check on the RESULT: two
+        // uses of the affine `path` binder would be `over_use` (AGENTS.md
+        // affine rule), and a one-byte slice of an empty string is "".
+        Result.ok path =>
+            let first : String := String.slice path 0 1 in
+            Bool.not (String.is_empty first) && String.beq first "/",
+        Result.err _ => false,
+    }
+
+/// A missing path is `not_found`, so a caller can tell "no such link" from
+/// "not a symlink" only by the errno it decodes -- pinned because
+/// `compiler_exe_path` maps EVERY errno to `none`, and this is the shape it
+/// is swallowing.
+#[test]
+def test_readlink_of_a_missing_path_is_not_found : IO Bool := do {
+    let r <- Sys.readlink "/no/such/link/at/all";
+    return (link_err_is_missing r)
+}
+
+def link_err_is_missing (r : Result SysError String) : Bool :=
+    match r {
+        Result.ok _ => false,
+        Result.err e => SysError.is_missing e,
     }
 
 /// A signal that delivers nothing, to ourselves: the cheapest end-to-end

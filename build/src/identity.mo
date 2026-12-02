@@ -5,35 +5,42 @@
 /// hand back a stale answer the first time the compiler changes, and
 /// "the compiler changed" is the normal state of this repository.
 
-use std::process {process_id}
 use std::sha256 {Sha256.hash}
+use sys::sys {Sys.readlink}
 use build::hash {Build.file_digest_with, Build.probe_digest_tool, DigestTool}
 
-/// `/proc/<our pid>/exe` -- the path of the binary currently executing.
-///
-/// The pid must be OURS, which is why `process_id` is threaded in rather
-/// than using `/proc/self/exe`: that is resolved by whichever process
-/// reads it, and `Proc.capture` runs `sh`, so `readlink /proc/self/exe`
-/// would faithfully report the shell's own path instead of the
-/// compiler's.
-def Build.proc_exe_path : String :=
-    String.concat "/proc/" (String.concat (I64.to_string process_id) "/exe")
-
-/// The absolute path of the running binary, or `none` where the
-/// procfs entry does not exist -- Darwin has no `/proc` at all.
+/// The absolute path of the running binary, or `none` where the procfs
+/// entry does not exist -- Darwin has no `/proc` at all.
 ///
 /// `none` is a real answer and not a failure: the caller's job is to turn
 /// it into "the cache is off", never into a weaker key.
+///
+/// `/proc/self/exe` is legible as `self` only because THIS is the process
+/// reading it: `Sys.readlink` is a `readlink(2)` inside the compiler, so
+/// `self` is the compiler. The previous implementation spawned
+/// `readlink -f /proc/<pid>/exe` through a shell, which is exactly why it
+/// had to spell the pid out -- under `Proc.capture` the SHELL resolves
+/// `self`, and would have reported its own path instead. Reading it
+/// natively drops that subprocess from every compiler invocation, and
+/// `readlink -f`'s symlink resolution with it: `/proc/self/exe` is
+/// already absolute and final, so `-f` had nothing left to resolve.
 #[partial]
 pub def Build.compiler_exe_path : IO (Option String) := do {
-    let r <- Proc.capture "readlink" ["-f", Build.proc_exe_path];
+    let r <- Sys.readlink "/proc/self/exe";
     match r {
-        Pair.pair code out =>
-            if code == 0
-            then (if String.is_empty (String.trim out)
-                then return Option.none
-                else return (Option.some (String.trim out)))
-            else return Option.none
+        Result.ok path =>
+            // Trim once into a named binding: `path` is an affine binder and
+            // the trimmed form is what both the empty check and the caller
+            // use, so reading it twice would be two uses of one binder.
+            let trimmed : String := String.trim path in
+            if String.is_empty trimmed
+            then return Option.none
+            else return (Option.some trimmed),
+        // Every errno here means the same thing to the cache: no identity,
+        // therefore no cache. ENOENT is the Darwin answer (no procfs at
+        // all) and EACCES a hardened kernel; neither is worth telling
+        // apart, because the caller cannot act on the difference.
+        Result.err _ => return Option.none
     }
 }
 

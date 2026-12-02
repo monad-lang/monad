@@ -23,6 +23,12 @@ workspace = true
 [dependencies.std]
 workspace = true
 
+# The OS floor, for `Host.uname`: the platform probe reads `uname(2)`
+# directly instead of spawning `uname -sm`
+# (`motes/monadup/src/shell.mo`'s `uname_from_process`).
+[dependencies.sys]
+workspace = true
+
 [dependencies.runtime]
 workspace = true
 
