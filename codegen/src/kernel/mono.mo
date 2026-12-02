@@ -101,7 +101,7 @@ use lib::kernel::detect {KernelDiagnostic, self_referencing}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
     CountedWalk, counted_walk_defs, counted_walk_of_def, find_walk, head_name,
-    is_counted_walk_def, is_primitive_def, value_children,
+    is_counted_walk_def, is_load_native, is_primitive_def, value_children,
 }
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::map {HashMap}
@@ -392,7 +392,7 @@ def step_spine (defs : HashMap String Term) (hd : Term) (args : List Term) : Opt
                 List.cons a rest => Option.some (reapply (beta_reduce body a) rest),
             },
         Term.ntv _n => fold_native_spine (term_peel hd) args,
-        Term.elim e => reapply_spine (iota_elim e) args,
+        Term.elim e => reapply_spine (iota_elim_or_buf e) args,
         Term.lit l => match match_redex_literal l {
             Option.some fired => Option.some (reapply fired args),
             Option.none => reapply_spine (unfold_def defs (term_peel hd)) args,
@@ -422,6 +422,57 @@ def iota_elim (e : Elim) : Option Term := match e.minors {
     },
     List.empty => Option.none,
 }
+
+/// `iota_elim`, plus the INLINED BUFFER-READ destructure. A kernel body calls
+/// `Buf.get_*`, whose wrapper is `match buf_get_*_raw b i { Pair.pair v _ => v }`
+/// (the read native returns `Pair value handle`). Inlining leaves that
+/// eliminator standing over a NATIVE call, not a `Term.con`, so `iota_elim`
+/// cannot fire and `scalar.mo` would report `elim over prelude::Pair` -- which
+/// is exactly how every `saxpy`/`matmul` probe broke when the read shapes
+/// changed. Fire it here instead.
+#[partial]
+def iota_elim_or_buf (e : Elim) : Option Term :=
+    match iota_elim e {
+        Option.some t => Option.some t,
+        Option.none => iota_buf_pair e,
+    }
+
+/// The `Pair`-returning buffer-read reduction. The VALUE field is the read
+/// expression itself -- `scalar.mo`'s `emit_load` lowers a `buf_get_*_raw`
+/// call to `memref.load` and treats its result as the element, ignoring the
+/// handle -- so substituting it for the value field is exact. The HANDLE field
+/// becomes `Term.hole`: the wrapper never names it, and a kernel that did gets
+/// a clear `hole` diagnostic rather than a silent handle value with no MLIR
+/// representation. Gated on the inductive being `prelude::Pair` AND the
+/// scrutinee's head being a `buf_get_*_raw` load, so nothing else is rewritten.
+#[partial]
+def iota_buf_pair (e : Elim) : Option Term :=
+    if Bool.not (is_pair_inductive e.inductive) then Option.none
+    else match buf_read_scrutinee e.scrutinee {
+        Option.none => Option.none,
+        Option.some read_expr =>
+            match e.minors {
+                List.cons m more => match more {
+                    List.empty => match m {
+                        Minor.case body => Option.some (reapply body [read_expr, Term.hole]),
+                        Minor.impossible => Option.none,
+                    },
+                    List.cons _ _ => Option.none,
+                },
+                List.empty => Option.none,
+            },
+    }
+
+#[partial]
+def is_pair_inductive (ind : NamePath) : Bool :=
+    String.beq (unqualify_def_name (show_name_path ind)) "Pair"
+
+/// The scrutinee ITSELF when its head is a `buf_get_*_raw` load.
+#[partial]
+def buf_read_scrutinee (t : Term) : Option Term :=
+    if is_load_native (head_name (spine_head_of t))
+    then Option.some t
+    else Option.none
 
 /// Is `t`'s head a constructor of `ind`? A `Term.con` says so itself; a free
 /// reference must be spelled `<ind>.<ctor>` (the elaborator's
