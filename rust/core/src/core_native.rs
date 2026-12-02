@@ -201,6 +201,30 @@ const PURE_NATIVES: &[&str] = &[
   "buf_get_f32",
   "buf_get_i32",
   "buf_get_u8",
+  // The `_own` pure/threaded twins (`init/buf-linear`). Each mutates only
+  // the handle it consumes and returns, so it is pure by the
+  // linear-mutation rule -- the same reason `view_set` is listed above.
+  "bytebuf_alloc_own",
+  "bytebuf_of_list_own",
+  "bytebuf_of_string_own",
+  "bytebuf_to_list_own",
+  "bytebuf_to_string_own",
+  "bytebuf_free_own",
+  "bytebuf_truncate_own",
+  "bytebuf_copy_into_own",
+  "buf_new_i64_own",
+  "buf_new_f64_own",
+  "buf_new_f32_own",
+  "buf_new_i32_own",
+  "buf_new_u8_own",
+  "buf_of_list_own",
+  "buf_of_bytebuf_own",
+  "buf_set_i64_own",
+  "buf_set_f64_own",
+  "buf_set_f32_own",
+  "buf_set_i32_own",
+  "buf_set_u8_own",
+  "buf_copy_into_own",
   // `std_fd` (std/stream.mo): names one of the preassigned stdio slots.
   "std_fd",
   // `init/src/view.mo`'s linear `Cell` accessors. Pure by the
@@ -594,6 +618,32 @@ pub fn exec_native(
     "buf_get_u8" => buf_get(args, natives, BufElem::U8),
     "buf_set_u8" => buf_set(args, natives, BufElem::U8),
     "buf_copy_into" => buf_copy_into(args, natives),
+    // The `_own` targets: the same impls as their `IO`-typed twins with the
+    // single `RawIO.io` layer stripped -- the pure, threaded surface
+    // (`init/buf-linear`). The compiled backend's `passthrough` wrap kind
+    // (`codegen/src/natives.mo`) is the counterpart; no new C function
+    // backs either, only the wrap kind differs per native TARGET.
+    "bytebuf_alloc_own" => raw_io_unwrap(natives, bytebuf_alloc(args, natives)?),
+    "bytebuf_of_list_own" => raw_io_unwrap(natives, bytebuf_of_list(args, natives)?),
+    "bytebuf_of_string_own" => raw_io_unwrap(natives, bytebuf_of_string(args, natives)?),
+    "bytebuf_to_list_own" => raw_io_unwrap(natives, bytebuf_to_list(args, natives)?),
+    "bytebuf_to_string_own" => raw_io_unwrap(natives, bytebuf_to_string(args, natives)?),
+    "bytebuf_free_own" => raw_io_unwrap(natives, bytebuf_free(args, natives)?),
+    "bytebuf_truncate_own" => raw_io_unwrap(natives, bytebuf_truncate(args, natives)?),
+    "bytebuf_copy_into_own" => raw_io_unwrap(natives, bytebuf_copy_into(args, natives)?),
+    "buf_new_i64_own" => raw_io_unwrap(natives, buf_new(args, natives, BufElem::I64)?),
+    "buf_new_f64_own" => raw_io_unwrap(natives, buf_new(args, natives, BufElem::F64)?),
+    "buf_new_f32_own" => raw_io_unwrap(natives, buf_new(args, natives, BufElem::F32)?),
+    "buf_new_i32_own" => raw_io_unwrap(natives, buf_new(args, natives, BufElem::I32)?),
+    "buf_new_u8_own" => raw_io_unwrap(natives, buf_new(args, natives, BufElem::U8)?),
+    "buf_of_list_own" => raw_io_unwrap(natives, buf_of_list(args, natives)?),
+    "buf_of_bytebuf_own" => raw_io_unwrap(natives, buf_of_bytebuf(args, natives)?),
+    "buf_set_i64_own" => raw_io_unwrap(natives, buf_set(args, natives, BufElem::I64)?),
+    "buf_set_f64_own" => raw_io_unwrap(natives, buf_set(args, natives, BufElem::F64)?),
+    "buf_set_f32_own" => raw_io_unwrap(natives, buf_set(args, natives, BufElem::F32)?),
+    "buf_set_i32_own" => raw_io_unwrap(natives, buf_set(args, natives, BufElem::I32)?),
+    "buf_set_u8_own" => raw_io_unwrap(natives, buf_set(args, natives, BufElem::U8)?),
+    "buf_copy_into_own" => raw_io_unwrap(natives, buf_copy_into(args, natives)?),
     // `CoreEvalError::UnknownNative` is keyed by id everywhere else (the
     // evaluator, which has the id on hand when the id itself is out of
     // `NativeTable`'s range); this is the one call site that only has the
@@ -1292,6 +1342,26 @@ fn raw_io_wrap(natives: &NativeTable, inner: Value) -> Result<Value, CoreEvalErr
     tag: raw_io.tag,
     args: std::sync::Arc::new(vec![inner].into()),
   })
+}
+
+/// Strip ONE `RawIO.io` layer: the interpreter half of the `_own` (pure,
+/// threaded) twin of an `IO`-typed native. The underlying impl mutates only
+/// the handle it consumes and returns (the linear-mutation rule, AGENTS.md
+/// "The IO wrapping rules"), so the same value with the wrapper removed is
+/// the pure result. The compiled backend gets the same shape from
+/// `NativeWrapKind.passthrough` on the `_own` target (`codegen/src/
+/// natives.mo`); this helper is that wrap kind's counterpart.
+fn raw_io_unwrap(natives: &NativeTable, value: Value) -> Result<Value, CoreEvalError> {
+  let raw_io = require_ctor(natives.well_known.raw_io_io, "RawIO.io")?;
+  match value {
+    Value::Con { tag, args } if tag == raw_io.tag => match args.first() {
+      Some(inner) => Ok(inner.clone()),
+      None => Err(CoreEvalError::NativeArgError("RawIO.io needs 1 arg".into())),
+    },
+    _ => Err(CoreEvalError::NativeArgError(
+      "raw_io_unwrap expected RawIO.io".into(),
+    )),
+  }
 }
 
 /// `io_pure (a : A) : RawIO A` — the native constructor for `RawIO`

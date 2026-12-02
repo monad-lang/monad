@@ -359,3 +359,156 @@ priv def Buf.data_ptr (b : Shared (Buf E)) : Ptr :=
 /// an address that outlives its scope by accident.
 pub def Buf.with_ptr {A : Type} (b : Buf E) (f : Ptr -> A) : A :=
     f (Buf.data_ptr (Shared.of b))
+
+// ─── pure threaded surface (`_own`) ──────────────────────────────────
+//
+// Consume-and-return, never `IO` (view-types P2; AGENTS.md "The IO
+// wrapping rules"). A read is `Pair value handle`; `set_*` and `copy_into`
+// return the buffer they consumed, so the caller threads the returned
+// handle on rather than mentioning the input twice -- the affine/linear
+// rule refuses a bare `Buf E` parameter used twice.
+//
+// Gated on `buf-linear`: the mutating `_own` targets point at the SAME C
+// symbols as their `IO`-typed twins but ask codegen for the bare
+// `passthrough` wrap kind, which a published nightly does not carry. The
+// read defs reuse the existing `passthrough` targets (`buf_len_raw`,
+// `buf_get_*_raw`, ...) and so need no new native at all. Additive: the
+// `Shared`/`IO` surface above is unchanged while call sites migrate; at
+// finalize the `_own` names become canonical and the originals are
+// deleted.
+
+// ── reads: reuse the already-`passthrough` targets ──
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.length_own {E : Type} (b : Buf E) : Pair U64 (Buf E) := buf_len_raw b
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.elem_kind_own {E : Type} (b : Buf E) : Pair I64 (Buf E) := buf_elem_kind_raw b
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.get_i64_own (b : Buf I64) (i : I64) : Pair I64 (Buf I64) :=
+    buf_get_i64_raw b i
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.get_f64_own (b : Buf F64) (i : I64) : Pair F64 (Buf F64) :=
+    buf_get_f64_raw b i
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.get_f32_own (b : Buf F32) (i : I64) : Pair F32 (Buf F32) :=
+    buf_get_f32_raw b i
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.get_i32_own (b : Buf I32) (i : I64) : Pair I32 (Buf I32) :=
+    buf_get_i32_raw b i
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.get_u8_own (b : Buf U8) (i : I64) : Pair U8 (Buf U8) :=
+    buf_get_u8_raw b i
+
+// ── constructors and writers: `_own` targets over the same C symbols ──
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_new_i64_own"]
+priv def buf_new_i64_own_raw (n : I64) : Buf I64
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_new_f64_own"]
+priv def buf_new_f64_own_raw (n : I64) : Buf F64
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_new_f32_own"]
+priv def buf_new_f32_own_raw (n : I64) : Buf F32
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_new_i32_own"]
+priv def buf_new_i32_own_raw (n : I64) : Buf I32
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_new_u8_own"]
+priv def buf_new_u8_own_raw (n : I64) : Buf U8
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_of_list_own"]
+priv def buf_of_list_own_raw (xs : List U8) : Buf U8
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_of_bytebuf_own"]
+priv def buf_of_bytebuf_own_raw (b : ByteBuf) : Buf U8
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.new_i64_own (n : I64) : Buf I64 := buf_new_i64_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.new_f64_own (n : I64) : Buf F64 := buf_new_f64_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.new_f32_own (n : I64) : Buf F32 := buf_new_f32_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.new_i32_own (n : I64) : Buf I32 := buf_new_i32_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.new_u8_own (n : I64) : Buf U8 := buf_new_u8_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.of_list_own (xs : List U8) : Buf U8 := buf_of_list_own_raw xs
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.of_bytebuf_own (b : ByteBuf) : Buf U8 := buf_of_bytebuf_own_raw b
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_set_i64_own"]
+priv def buf_set_i64_own_raw (b : Buf I64) (i : I64) (v : I64) : Buf I64
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_set_f64_own"]
+priv def buf_set_f64_own_raw (b : Buf F64) (i : I64) (v : F64) : Buf F64
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_set_f32_own"]
+priv def buf_set_f32_own_raw (b : Buf F32) (i : I64) (v : F32) : Buf F32
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_set_i32_own"]
+priv def buf_set_i32_own_raw (b : Buf I32) (i : I64) (v : I32) : Buf I32
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_set_u8_own"]
+priv def buf_set_u8_own_raw (b : Buf U8) (i : I64) (v : U8) : Buf U8
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.set_i64_own (b : Buf I64) (i : I64) (v : I64) : Buf I64 :=
+    buf_set_i64_own_raw b i v
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.set_f64_own (b : Buf F64) (i : I64) (v : F64) : Buf F64 :=
+    buf_set_f64_own_raw b i v
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.set_f32_own (b : Buf F32) (i : I64) (v : F32) : Buf F32 :=
+    buf_set_f32_own_raw b i v
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.set_i32_own (b : Buf I32) (i : I64) (v : I32) : Buf I32 :=
+    buf_set_i32_own_raw b i v
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.set_u8_own (b : Buf U8) (i : I64) (v : U8) : Buf U8 :=
+    buf_set_u8_own_raw b i v
+
+#[cfg {feature := "buf-linear"}]
+#[native "buf_copy_into_own"]
+priv def buf_copy_into_own_raw (dst : Buf E) (offset : I64) (src : Buf E) : Pair (Buf E) (Buf E)
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.copy_into_own {E : Type} (dst : Buf E) (offset : I64) (src : Buf E) : Pair (Buf E) (Buf E) :=
+    buf_copy_into_own_raw dst offset src
+
+/// Release the buffer; a no-op under the compiled GC backend, and the
+/// handle is consumed so no later use can observe the block.
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_free_own"]
+priv def buf_free_own_raw (b : Buf E) : Unit
+
+#[cfg {feature := "buf-linear"}]
+pub def Buf.free_own {E : Type} (b : Buf E) : Unit := buf_free_own_raw b

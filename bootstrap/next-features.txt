@@ -15,5 +15,6 @@
 # them. `init/buf` gates the `init/` constructors, `std/buf` the `std/io.mo`
 # readers built on them, so they enable together.
 init/buf
+init/buf-linear
 std/buf
 elf/buf

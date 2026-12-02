@@ -144,3 +144,73 @@ priv def bytebuf_truncate (b : ByteBuf) (n : I64) : RawIO ByteBuf
 
 #[native "bytebuf_copy_into"]
 priv def bytebuf_copy_into (dst : ByteBuf) (offset : I64) (src : ByteBuf) : RawIO (Pair ByteBuf ByteBuf)
+
+// ─── pure threaded surface (`_own`) ──────────────────────────────────
+//
+// Same shape and rules as `init/src/buf.mo`'s `_own` section: consume-and-
+// return, never `IO`; gated on `buf-linear` because the `_own` targets ask
+// codegen for the bare `passthrough` wrap kind over the SAME C symbols.
+// The read reuses the already-`passthrough` `bytebuf_len` target.
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.length_own (b : ByteBuf) : Pair U64 ByteBuf := bytebuf_len_raw b
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_alloc_own"]
+priv def bytebuf_alloc_own_raw (n : I64) : ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.alloc_own (n : I64) : ByteBuf := bytebuf_alloc_own_raw n
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_of_list_own"]
+priv def bytebuf_of_list_own_raw (xs : List U8) : ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.of_list_own (xs : List U8) : ByteBuf := bytebuf_of_list_own_raw xs
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_of_string_own"]
+priv def bytebuf_of_string_own_raw (s : String) : ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.of_string_own (s : String) : ByteBuf := bytebuf_of_string_own_raw s
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_to_list_own"]
+priv def bytebuf_to_list_own_raw (b : ByteBuf) (len : I64) : Pair (List U8) ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.to_list_own (b : ByteBuf) (len : I64) : Pair (List U8) ByteBuf :=
+    bytebuf_to_list_own_raw b len
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_to_string_own"]
+priv def bytebuf_to_string_own_raw (b : ByteBuf) (len : I64) : Pair String ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.to_string_own (b : ByteBuf) (len : I64) : Pair String ByteBuf :=
+    bytebuf_to_string_own_raw b len
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_truncate_own"]
+priv def bytebuf_truncate_own_raw (b : ByteBuf) (n : I64) : ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.truncate_own (b : ByteBuf) (n : I64) : ByteBuf :=
+    bytebuf_truncate_own_raw b n
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_copy_into_own"]
+priv def bytebuf_copy_into_own_raw (dst : ByteBuf) (offset : I64) (src : ByteBuf) : Pair ByteBuf ByteBuf
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.copy_into_own (dst : ByteBuf) (offset : I64) (src : ByteBuf) : Pair ByteBuf ByteBuf :=
+    bytebuf_copy_into_own_raw dst offset src
+
+#[cfg {feature := "buf-linear"}]
+#[native "bytebuf_free_own"]
+priv def bytebuf_free_own_raw (b : ByteBuf) : Unit
+
+#[cfg {feature := "buf-linear"}]
+pub def ByteBuf.free_own (b : ByteBuf) : Unit := bytebuf_free_own_raw b
