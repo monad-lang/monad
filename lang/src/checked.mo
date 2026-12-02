@@ -23,9 +23,11 @@
 /// file (the loader can register one file under two module paths).
 use lang::types {
     Attribute, Class, ClassDef, Decl, DeclGroup, Def, Identifier, InductConstructor,
-    Inductive, Instance, Multiplicity, ModulePath, NamePath, Param, Struct, StructField,
-    Term, TypeConstraint, Visibility, show_identifier, show_module_path, show_name_path,
+    Inductive, Instance, Multiplicity, ModulePath, NamePath, Param, SortLevel, Struct,
+    StructField, Term, TypeConstraint, Visibility, show_identifier, show_module_path,
+    show_name_path,
 }
+use lang::name_text {unqualify_def_name}
 use std::map {HashMap, HashMap.to_list}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 
@@ -383,6 +385,88 @@ pub def checked_decls_of_decls (ds : List Decl) : List CheckedDecl :=
                 Option.some cd => List.cons cd (checked_decls_of_decls rest),
             },
     }
+
+// --- The synthetic inductives ------------------------------------------
+//
+// Byte-exact checked twins of `lang/src/scope.mo`'s `struct_synthetic_inductive`
+// and `dict_synthetic_inductive`. Codegen's `elim_inductives` needs them over
+// the checked family: the D5 dictionary inductive is named by a `Term.elim`,
+// and a struct's implicit `mk` contributes an arity claim. The only structural
+// difference is the name: a checked struct/class carries its qualified
+// `NamePath`, where the legacy payload carries the same spelling as one
+// dotted `Identifier` -- `checked_struct_of_struct`/`checked_class_of_class`
+// built it that way, so the two spellings agree.
+
+pub def checked_param_many (name : Identifier) (type_ : Term) : CheckedParam :=
+    let none : Option Term := Option.none in
+    let no_attrs : List Attribute := List.empty in
+    CheckedParam.mk name type_ Multiplicity.many none no_attrs
+
+#[terminating]
+def checked_struct_fields_to_params (fields : List CheckedStructField) : List CheckedParam :=
+    match fields {
+        List.empty => List.empty,
+        List.cons f rest =>
+            match f {
+                CheckedStructField.mk { name, typ, default, mult } =>
+                    let no_attrs : List Attribute := List.empty in
+                    List.cons (CheckedParam.mk name typ mult default no_attrs)
+                        (checked_struct_fields_to_params rest),
+            },
+    }
+
+/// The one-constructor inductive a struct stands for: `mk` over its fields.
+/// `attrs` is load-bearing (`#[linear]`/`#[proof]` must survive into the
+/// synthetic inductive, exactly as `scope.mo`'s twin documents).
+pub def checked_struct_synthetic_inductive (s : CheckedStruct) : CheckedInductive :=
+    match s {
+        CheckedStruct.mk { name, fields, attrs, vis } =>
+            let mk_np : NamePath := NamePath.mk (List.cons (Identifier.id "mk") List.empty) in
+            let mk_params : List CheckedParam := checked_struct_fields_to_params fields in
+            let mk_con : CheckedInductConstructor := CheckedInductConstructor.mk mk_np mk_params Term.hole in
+            let struct_kind : Term := Term.sort (SortLevel.concrete 1) in
+            CheckedInductive.mk name List.empty struct_kind (List.cons mk_con List.empty) attrs vis,
+    }
+
+/// The type an instance dictionary inhabits (D5). The BARE class name,
+/// deliberately: see `scope.mo`'s `dict_type_name` for why the qualified
+/// spelling cannot be used here.
+pub def checked_dict_type_name (c : CheckedClass) : NamePath :=
+    match c {
+        CheckedClass.mk { name, .. } =>
+            NamePath.mk (List.cons
+                (Identifier.id (String.concat "__Dict_" (unqualify_def_name (show_name_path name))))
+                List.empty),
+    }
+
+#[terminating]
+def checked_class_method_names (ms : List CheckedClassDef) : List Identifier :=
+    match ms {
+        List.empty => List.empty,
+        List.cons m rest =>
+            match m {
+                CheckedClassDef.mk { name, .. } => List.cons name (checked_class_method_names rest),
+            },
+    }
+
+#[terminating]
+def checked_dict_field_params (names : List Identifier) : List CheckedParam :=
+    match names {
+        List.empty => List.empty,
+        List.cons n rest =>
+            List.cons (checked_param_many n Term.hole) (checked_dict_field_params rest),
+    }
+
+/// One constructor `mk` with one hole-typed field per class method, in the
+/// class's declared order -- the shape `struct_synthetic_inductive` gives a
+/// struct and `scope.mo`'s twin gives a class.
+pub def checked_dict_synthetic_inductive (c : CheckedClass) : CheckedInductive :=
+    let mk_np : NamePath := NamePath.mk (List.cons (Identifier.id "mk") List.empty) in
+    let mk_params : List CheckedParam :=
+        checked_dict_field_params (checked_class_method_names c.methods) in
+    let mk_con : CheckedInductConstructor := CheckedInductConstructor.mk mk_np mk_params Term.hole in
+    CheckedInductive.mk (checked_dict_type_name c) List.empty
+        (Term.sort (SortLevel.concrete 1)) (List.cons mk_con List.empty) List.empty c.vis
 
 // --- The table ---------------------------------------------------------
 

@@ -7,11 +7,14 @@ use lang::types {
     Term, UseFilter, Visibility, show_name_path,
 }
 use lib::checked {
-    CheckedDecl, CheckedTable, checked_decl_name, checked_table_class, checked_table_class_method,
-    checked_table_ctor, checked_table_decls_of_module, checked_table_def, checked_table_find,
-    checked_table_inductive, checked_table_of_decls, checked_table_of_groups,
-    checked_table_struct, validate_checked_decls,
+    CheckedDecl, CheckedInductConstructor, CheckedInductive, CheckedTable,
+    checked_class_of_class, checked_decl_name, checked_dict_synthetic_inductive,
+    checked_struct_of_struct, checked_struct_synthetic_inductive, checked_table_class,
+    checked_table_class_method, checked_table_ctor, checked_table_decls_of_module,
+    checked_table_def, checked_table_find, checked_table_inductive, checked_table_of_decls,
+    checked_table_of_groups, checked_table_struct, validate_checked_decls,
 }
+use lib::scope {dict_synthetic_inductive, struct_synthetic_inductive}
 use llvm::strmap {str_map_empty}
 use std::list {List.any}
 
@@ -56,6 +59,50 @@ def mixed_decls : List Decl :=
         a_class "a.Show" "show",
         a_struct "a.Point" "x",
         an_instance "a.show_i64" "a.Show"]
+
+def vis_same (a : Visibility) (b : Visibility) : Bool :=
+    match a {
+        Visibility.pub_ => match b { Visibility.pub_ => true, _ => false },
+        Visibility.priv_ => match b { Visibility.priv_ => true, _ => false },
+        Visibility.package_private =>
+            match b { Visibility.package_private => true, _ => false },
+    }
+
+/// The synthetic builders must agree on everything codegen reads: the name,
+/// the parameter lists, the constructor names and their arities, the attrs
+/// and the visibility. `typ` is deliberately not compared -- a synthetic
+/// inductive's kind lives in the same place in both families.
+def same_checked_inductive (a : Inductive) (b : CheckedInductive) : Bool :=
+    match a {
+        Inductive.mk { name := an, params := ap, constructors := ac, attrs := aa, vis := av, .. } =>
+            match b {
+                CheckedInductive.mk { name := bn, params := bp, constructors := bc, attrs := ba, vis := bv, .. } =>
+                    String.beq (show_name_path an) (show_name_path bn)
+                        && I64.beq (List.length ap) (List.length bp)
+                        && I64.beq (List.length aa) (List.length ba)
+                        && vis_same av bv
+                        && same_ctors ac bc,
+            },
+    }
+
+def same_ctors (a : List InductConstructor) (b : List CheckedInductConstructor) : Bool :=
+    match a {
+        List.empty => match b { List.empty => true, _ => false },
+        List.cons ac arest =>
+            match b {
+                List.empty => false,
+                List.cons bc brest =>
+                    match ac {
+                        InductConstructor.mk { name := an, params := ap, .. } =>
+                            match bc {
+                                CheckedInductConstructor.mk { name := bn, params := bp, .. } =>
+                                    String.beq (show_name_path an) (show_name_path bn)
+                                        && I64.beq (List.length ap) (List.length bp)
+                                        && same_ctors arest brest,
+                            },
+                    },
+            },
+    }
 
 def has_named (ds : List CheckedDecl) (name : String) : Bool :=
     List.any (fn (d : CheckedDecl) => String.beq (show_name_path (checked_decl_name d)) name) ds
@@ -225,3 +272,29 @@ def test_flat_builder_rejects_a_duplicate : Bool :=
         Result.ok _ => false,
         Result.err msg => String.beq msg "duplicate checked declaration: a::foo",
     }
+
+/// The checked synthetic inductive a struct stands for must be the legacy
+/// one's twin: codegen's `elim_inductives` builds it from `CheckedStruct`
+/// now, and a name/ctor/attr drift would change emitted tags and arities.
+#[test]
+def test_checked_struct_synthetic_matches_legacy : Bool :=
+    let f : StructField :=
+        StructField.mk (Identifier.id "x") Term.hole Option.none Multiplicity.many in
+    let s : Struct := Struct.mk (Identifier.id "a.Point") [f] List.empty Visibility.pub_ in
+    let legacy : Inductive := struct_synthetic_inductive s in
+    let checked : CheckedInductive :=
+        checked_struct_synthetic_inductive (checked_struct_of_struct s) in
+    same_checked_inductive legacy checked
+
+/// The same for a class's D5 dictionary inductive (`__Dict_<Cls>`, one
+/// hole-typed field per method).
+#[test]
+def test_checked_dict_synthetic_matches_legacy : Bool :=
+    let m : ClassDef := ClassDef.mk (Identifier.id "show") Term.hole Option.none in
+    let c : Class :=
+        Class.mk (Identifier.id "a.Show") List.empty List.empty [m] Visibility.pub_
+            Option.none List.empty in
+    let legacy : Inductive := dict_synthetic_inductive c in
+    let checked : CheckedInductive :=
+        checked_dict_synthetic_inductive (checked_class_of_class c) in
+    same_checked_inductive legacy checked
