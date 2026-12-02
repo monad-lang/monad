@@ -1576,6 +1576,10 @@ pub struct WvRunResult {
     values : List WvVal,
     exit_code : Option I64,
     host : WvHostModel,
+    /// Fuel remaining when the run stopped. `budget - fuel_left` is the exact
+    /// number of instructions executed, which is what the bench and a gate
+    /// need to size a budget without guessing.
+    fuel_left : I64,
 }
 
 #[terminating]
@@ -1634,7 +1638,7 @@ pub def wv_run_export
                         WvOutcome.wv_out_exit code s =>
                             let r : WvRunResult :=
                                 { values := List.empty, exit_code := Option.some code,
-                                    host := s.host } in
+                                    host := s.host, fuel_left := s.fuel } in
                             Result.ok r,
                         WvOutcome.wv_out_trap t _ => Result.err (WvRunError.wv_run_trap t),
                         WvOutcome.wv_out_fuel _ => Result.err WvRunError.wv_run_fuel,
@@ -1644,9 +1648,11 @@ pub def wv_run_export
 
 def wv_run_finish (s : WvExec) (arity : I64) : Result WvRunError WvRunResult :=
     match s {
-        { stack, host, .. } =>
+        { stack, host, fuel, .. } =>
             let values : List WvVal := List.reverse (wv_take arity stack) in
-            let r : WvRunResult := { values := values, exit_code := Option.none, host := host } in
+            let r : WvRunResult :=
+                { values := values, exit_code := Option.none, host := host,
+                    fuel_left := fuel } in
             Result.ok r,
     }
 
@@ -1675,7 +1681,8 @@ pub def wv_run_index (inst : WvInstance) (idx : I64) (fuel : I64)
                 WvOutcome.wv_out_br _ s => wv_run_finish s arity,
                 WvOutcome.wv_out_exit code s =>
                     let r : WvRunResult :=
-                        { values := List.empty, exit_code := Option.some code, host := s.host } in
+                        { values := List.empty, exit_code := Option.some code,
+                            host := s.host, fuel_left := s.fuel } in
                     Result.ok r,
                 WvOutcome.wv_out_trap t _ => Result.err (WvRunError.wv_run_trap t),
                 WvOutcome.wv_out_fuel _ => Result.err WvRunError.wv_run_fuel,

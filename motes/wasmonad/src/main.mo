@@ -47,6 +47,14 @@ def wv_parse_fuel (args : List String) : I64 :=
         Option.some s => wv_parse_i64 s,
     }
 
+/// Is the flag `name` present in `args`? (`--stats` takes no value.)
+#[terminating]
+def wv_has_flag (args : List String) (name : String) : Bool :=
+    match args {
+        List.empty => false,
+        List.cons a rest => if String.beq a name then true else wv_has_flag rest name,
+    }
+
 /// A small decimal parser: the CLI takes `--fuel N` and nothing richer.
 #[terminating]
 def wv_parse_i64 (s : String) : I64 :=
@@ -115,23 +123,27 @@ def wv_run_bytes (cmd : String) (path : String) (extra : List String) (p : Path)
 
 def wv_run_instance (inst : WvInstance) (extra : List String) : IO I64 :=
     let fuel : I64 := wv_parse_fuel extra in
+    let stats : Bool := wv_has_flag extra "--stats" in
     match wv_option extra "--invoke" {
-        Option.some name => wv_report (wv_run_export inst name List.empty fuel),
+        Option.some name =>
+            wv_report (wv_run_export inst name List.empty fuel) fuel stats,
         Option.none =>
             match wv_export_func "_start" inst.exports {
-                Option.some _ => wv_report (wv_run_export inst "_start" List.empty fuel),
+                Option.some _ =>
+                    wv_report (wv_run_export inst "_start" List.empty fuel) fuel stats,
                 Option.none =>
                     match wv_export_func "main" inst.exports {
-                        Option.some _ => wv_report (wv_run_export inst "main" List.empty fuel),
-                        Option.none => wv_report (wv_run_start inst fuel),
+                        Option.some _ =>
+                            wv_report (wv_run_export inst "main" List.empty fuel) fuel stats,
+                        Option.none => wv_report (wv_run_start inst fuel) fuel stats,
                     },
             },
     }
 
-def wv_report (r : Result WvRunError WvRunResult) : IO I64 :=
+def wv_report (r : Result WvRunError WvRunResult) (budget : I64) (stats : Bool) : IO I64 :=
     match r {
         Result.err e => wv_report_error e,
-        Result.ok result => wv_report_ok result,
+        Result.ok result => wv_report_ok result budget stats,
     }
 
 def wv_report_error (e : WvRunError) : IO I64 :=
@@ -161,12 +173,18 @@ def wv_first_i64 (values : List WvVal) : Option I64 :=
             },
     }
 
-def wv_report_ok (result : WvRunResult) : IO I64 :=
+def wv_report_ok (result : WvRunResult) (budget : I64) (stats : Bool) : IO I64 :=
     match result {
-        { values, exit_code, host } =>
+        { values, exit_code, host, fuel_left } =>
+            let steps : I64 := I64.sub budget fuel_left in
+            let report_stats : IO Unit :=
+                if stats
+                then wv_emit_str (String.concat "steps: " (I64.to_string steps))
+                else IO.pure Unit.unit in
             match exit_code {
                 Option.some code => do {
                     wv_emit_bytes (WvHostModel.stdout_bytes host);
+                    report_stats;
                     return code
                 },
                 Option.none =>
@@ -174,10 +192,12 @@ def wv_report_ok (result : WvRunResult) : IO I64 :=
                         Option.some v => do {
                             wv_emit_bytes (WvHostModel.stdout_bytes host);
                             wv_emit_str (I64.to_string v);
+                            report_stats;
                             return 0i64
                         },
                         Option.none => do {
                             wv_emit_bytes (WvHostModel.stdout_bytes host);
+                            report_stats;
                             return 0i64
                         },
                     },
