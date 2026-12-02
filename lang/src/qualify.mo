@@ -214,7 +214,7 @@ def resolve_owner_s (mpath : ModulePath) (own_aliases : List OpenAlias)
             },
     }
 
-def ambiguous_owner_msg_s (mpath : ModulePath) (name : String)
+pub def ambiguous_owner_msg_s (mpath : ModulePath) (name : String)
     (candidates : List ModulePath) : String :=
     render_ambiguous_owner_s name (module_path_to_string_colon mpath) (join_modpaths candidates)
 
@@ -487,7 +487,7 @@ def instance_defs_referenced_names_s (defs : List DefS)
     }
 
 #[partial]
-def identifier_names (ids : List Identifier) : List String := match ids {
+pub def identifier_names (ids : List Identifier) : List String := match ids {
     List.empty => List.empty,
     List.cons i rest => List.cons (show_identifier i) (identifier_names rest),
 }

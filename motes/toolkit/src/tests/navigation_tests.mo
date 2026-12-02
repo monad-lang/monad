@@ -39,10 +39,11 @@ use std::path {Path}
 use std::test {Test.write_fixture}
 use parsec::core {fail, success, Text}
 use lang::module {
-    DeclRange, ModuleDecls, ModuleInfo, ModuleInfoCache, RangedFileCheck, decl_range_name,
+    DeclRange, ModuleInfo, ModuleInfoCache, RangedFileCheck, decl_range_name,
     check_file_cached_from_source_ranged, module_info_cache_empty, module_info_cache_insert,
-    parse_all_decls, ranged_file_ranges, ranged_file_scope,
+    parse_all_decls, parse_all_decls_cfg_s, ranged_file_ranges, ranged_file_scope,
 }
+use lang::cfg {CfgEnv, CfgEnv.empty}
 use toolkit::decl_text {DeclText}
 use toolkit::navigation {
     NavTarget, nav_at, nav_at_checked, nav_at_cursor, nav_target_detail, nav_target_file, nav_target_kind,
@@ -50,6 +51,7 @@ use toolkit::navigation {
 }
 use lang::pretty {show_term}
 use lang::scope {build_scope_from_decls}
+use lang::surface {surface_decls_to_legacy}
 use lang::types {
     Decl, Identifier, Location, ModulePath, Scope, ScopeData, SourceRange, Term,
     show_name_path,
@@ -332,15 +334,16 @@ def test_an_unknown_identifier_has_no_target : IO Bool := do {
 /// here too.
 #[test]
 def test_a_def_in_another_module_answers_its_file : IO Bool := do {
-    match parse_all_decls (Text.of_string "def far : I64 := 1\n") {
+    match parse_all_decls_cfg_s CfgEnv.empty (Text.of_string "def far : I64 := 1\n") {
         ParseResult.fail _e => do { println "VACUOUS: the fixture did not parse"; return false },
-        ParseResult.success _rem decls => do {
+        ParseResult.success _rem decls_s => do {
+            let decls : List Decl := surface_decls_to_legacy decls_s;
             let sd : ScopeData := build_scope_from_decls nt_other_module decls;
             let no_parent : Option Scope := Option.none;
             let scope : Scope := { module_id := nt_here_module, scope := sd, parent := no_parent, elaboration_pass := false };
             let no_ranges : List DeclText := List.empty;
             let info : ModuleInfo :=
-                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) (ModuleDecls.expanded_d decls);
+                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) decls_s;
             let cache : ModuleInfoCache := module_info_cache_insert nt_other_module info module_info_cache_empty;
             let no_decls : List Decl := List.empty;
             match nav_at scope no_ranges no_decls cache "far" {
@@ -521,16 +524,17 @@ def test_a_struct_hovers_as_its_declaration : IO Bool := do {
 /// the cross-module def test above gives.
 #[test]
 def test_a_struct_in_another_module_renders_and_answers_its_file : IO Bool := do {
-    match parse_all_decls (Text.of_string "struct ZzFar { w : I64 }\n") {
+    match parse_all_decls_cfg_s CfgEnv.empty (Text.of_string "struct ZzFar { w : I64 }\n") {
         ParseResult.fail _e => do { println "VACUOUS: the fixture did not parse"; return false },
-        ParseResult.success _rem decls => do {
+        ParseResult.success _rem decls_s => do {
+            let decls : List Decl := surface_decls_to_legacy decls_s;
             let sd : ScopeData := build_scope_from_decls nt_other_module decls;
             let no_parent : Option Scope := Option.none;
             let scope : Scope := { module_id := nt_here_module, scope := sd, parent := no_parent, elaboration_pass := false };
             let no_ranges : List DeclText := List.empty;
             let no_decls : List Decl := List.empty;
             let info : ModuleInfo :=
-                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) (ModuleDecls.expanded_d decls);
+                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) decls_s;
             let cache : ModuleInfoCache := module_info_cache_insert nt_other_module info module_info_cache_empty;
             match nav_at scope no_ranges no_decls cache "ZzFar" {
                 Option.none => do { println "NO TARGET for a struct in another module"; return false },
@@ -551,14 +555,15 @@ def test_a_struct_in_another_module_renders_and_answers_its_file : IO Bool := do
 /// hand for the reason the cross-module def test above gives.
 #[test]
 def test_types_and_classes_in_another_module_answer_its_file : IO Bool := do {
-    match parse_all_decls (Text.of_string "type ZzFarColor { zz_far_red, zz_far_blue }\nclass ZzFarShow A {\n    def zz_far_show (a : A) : String\n}\n") {
+    match parse_all_decls_cfg_s CfgEnv.empty (Text.of_string "type ZzFarColor { zz_far_red, zz_far_blue }\nclass ZzFarShow A {\n    def zz_far_show (a : A) : String\n}\n") {
         ParseResult.fail _e => do { println "VACUOUS: the fixture did not parse"; return false },
-        ParseResult.success _rem decls => do {
+        ParseResult.success _rem decls_s => do {
+            let decls : List Decl := surface_decls_to_legacy decls_s;
             let sd : ScopeData := build_scope_from_decls nt_other_module decls;
             let no_parent : Option Scope := Option.none;
             let scope : Scope := { module_id := nt_here_module, scope := sd, parent := no_parent, elaboration_pass := false };
             let info : ModuleInfo :=
-                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) (ModuleDecls.expanded_d decls);
+                ModuleInfo.mk nt_other_module (Path.unsafe nt_other_file) decls_s;
             let cache : ModuleInfoCache := module_info_cache_insert nt_other_module info module_info_cache_empty;
             let ty <- nt_far_answers scope cache "ZzFarColor" "type" "ZzFarColor";
             let ctor <- nt_far_answers scope cache "zz_far_red" "constructor" "ZzFarColor";

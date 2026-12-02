@@ -39,14 +39,14 @@ use lib::scope {
     scope_find_inductive,
 }
 use lang::module {
-    BestEffortElab, DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, best_effort_decls,
-    best_effort_errors, best_effort_failed, decl_is_priv, decl_is_priv_s,
-    drop_priv_decls, drop_priv_decls_s, elaborate_def_typs, elaborate_def_typs_checked,
+    BestEffortElab, ModuleInfo, ModuleSource, best_effort_decls,
+    best_effort_errors, best_effort_failed, decl_is_priv_s,
+    drop_priv_decls_s, elaborate_def_typs, elaborate_def_typs_checked,
     elaborate_module_decls_reporting, elaborate_module_decls_reporting_checked,
     embed_modules_and_groups, make_module_source,
     module_decl_first_mote_attr, module_decl_has_mote_attr, module_decl_names,
-    module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses,
-    surface_decls_to_checked, try_parse_decls_strict,
+    module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses_s,
+    surface_decls_to_checked, try_parse_decls_strict_s,
     checked_elab_decls, checked_elab_errors, checked_elab_failed,
 }
 use lang::checked {CheckedDecl, checked_decls_of_decls, checked_decls_to_decls}
@@ -303,53 +303,32 @@ def c4_forms : List DeclS := [
     DeclS.mote_ds (Attribute.mk (Identifier.id "mote") List.empty),
 ]
 
-def c4_both (ds : List DeclS) : Pair (List ModulePath) (List ModulePath) :=
-    Pair.pair (module_decl_uses (ModuleDecls.surface_d ds))
-        (module_decl_uses (ModuleDecls.expanded_d (surface_decls_to_legacy ds)))
+#[test]
+def test_module_decl_uses_surface_tree : Bool :=
+    let uses : List ModulePath := module_decl_uses c4_forms in
+    I64.beq (List.length uses) 2
+        && List.contains_by modpath_eq
+            (ModulePath.mk [Identifier.id "std", Identifier.id "list"]) uses
+        && List.contains_by modpath_eq
+            (ModulePath.mk [Identifier.id "lib", Identifier.id "io"]) uses
 
-def modpaths_agree (p : Pair (List ModulePath) (List ModulePath)) : Bool :=
-    match p {
-        Pair.pair a b =>
-            I64.beq (List.length a) (List.length b)
-                && List.all (fn x => List.contains_by modpath_eq x b) a,
+#[test]
+def test_module_decl_names_surface_tree : Bool :=
+    let names : List String := module_decl_names c4_forms in
+    List.all
+        (fn (n : String) => List.contains_by String.beq n names)
+        ["top", "Box", "box", "Point", "Show", "showI64"]
+
+#[test]
+def test_module_decl_first_mote_attr_surface_tree : Bool :=
+    match module_decl_first_mote_attr c4_forms {
+        Option.some _ => false,
+        Option.none => true,
     }
 
 #[test]
-def test_module_decl_uses_agrees_on_both_arms : Bool :=
-    modpaths_agree (c4_both c4_forms)
-
-def names_agree (a : List String) (b : List String) : Bool :=
-    I64.beq (List.length a) (List.length b)
-        && List.all (fn x => List.contains_by String.beq x b) a
-
-#[test]
-def test_module_decl_names_agrees_on_both_arms : Bool :=
-    names_agree
-        (module_decl_names (ModuleDecls.surface_d c4_forms))
-        (module_decl_names (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)))
-
-def attr_presence_agrees (a : Option Attribute) (b : Option Attribute) : Bool :=
-    match a {
-        Option.some _ => match b { Option.some _ => true, Option.none => false },
-        Option.none => match b { Option.some _ => false, Option.none => true },
-    }
-
-#[test]
-def test_module_decl_first_mote_attr_agrees_on_both_arms : Bool :=
-    attr_presence_agrees
-        (module_decl_first_mote_attr (ModuleDecls.surface_d c4_forms))
-        (module_decl_first_mote_attr (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)))
-        && attr_presence_agrees
-            (module_decl_first_mote_attr (ModuleDecls.surface_d c2_forms))
-            (module_decl_first_mote_attr
-                (ModuleDecls.expanded_d (surface_decls_to_legacy c2_forms)))
-
-#[test]
-def test_module_decl_has_mote_attr_agrees_on_both_arms : Bool :=
-    let a : Bool := module_decl_has_mote_attr (ModuleDecls.surface_d c4_forms) in
-    let b : Bool :=
-        module_decl_has_mote_attr (ModuleDecls.expanded_d (surface_decls_to_legacy c4_forms)) in
-    if a then b else Bool.not b
+def test_module_decl_has_mote_attr_surface_tree : Bool :=
+    module_decl_has_mote_attr c4_forms && module_decl_has_mote_attr c2_forms
 
 def c5_priv_def (name : String) (vis : Visibility) : DeclS :=
     DeclS.def_ds (DefS.mk (NamePath.mk [Identifier.id name]) Surface.hole Surface.hole
@@ -372,35 +351,25 @@ def c5_priv_forms : List DeclS :=
     ] c4_forms
 
 #[test]
-def test_drop_priv_decls_s_agrees_with_the_legacy_twin : Bool :=
-    String.beq (show_decls (surface_decls_to_legacy (drop_priv_decls_s c5_priv_forms)))
-        (show_decls (drop_priv_decls (surface_decls_to_legacy c5_priv_forms)))
+def test_drop_priv_decls_s_drops_every_priv_form : Bool :=
+    I64.beq (List.length (drop_priv_decls_s c5_priv_forms))
+        (I64.add (List.length c4_forms) 1)
 
 #[test]
-def test_decl_is_priv_s_agrees_with_the_legacy_twin : Bool :=
-    let hidden : Decl :=
-        Decl.def_d (Def.mk (NamePath.mk [Identifier.id "hidden"]) Term.hole Term.hole
-            List.empty List.empty Visibility.priv_ List.empty) in
-    let shown : Decl :=
-        Decl.def_d (Def.mk (NamePath.mk [Identifier.id "shown"]) Term.hole Term.hole
-            List.empty List.empty Visibility.package_private List.empty) in
+def test_decl_is_priv_s_reads_every_form : Bool :=
     decl_is_priv_s (c5_priv_def "hidden" Visibility.priv_)
-        && decl_is_priv hidden
         && Bool.not (decl_is_priv_s (c5_priv_def "shown" Visibility.package_private))
-        && Bool.not (decl_is_priv shown)
 
 /// One `Path` for the entry tests, so neither adds a `Path.unsafe` (the
 /// style ratchet's `path_ctor_outside_std`).
 def c5_test_path : Path := Path.unsafe "t.mo"
 
-/// C6: the module's `info` is the RAW embed (codegen's and the cache's view)
-/// and its group stays on the SURFACE tree until the entry resolves it. The
-/// surface carrier proves the entry did not eagerly embed the group.
+/// The entry keeps each module on the surface tree and yields its group on
+/// the same tree; the only difference is the `priv` filter.
 #[test]
-def test_entry_keeps_raw_info_and_surface_group : Bool :=
+def test_entry_keeps_module_and_group_on_the_surface_tree : Bool :=
     let info : ModuleInfo :=
-        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path
-            (ModuleDecls.surface_d c4_forms) in
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path c4_forms in
     match embed_modules_and_groups false List.empty [info] List.empty List.empty {
         Pair.pair mods groups =>
             let expected : String := show_decls (surface_decls_to_legacy c4_forms) in
@@ -413,39 +382,29 @@ def test_entry_keeps_raw_info_and_surface_group : Bool :=
                 } in
             let grouped : String :=
                 match groups {
-                    List.cons g _rest =>
-                        match g {
-                            DeclGroupTree.surface_g sg =>
-                                show_decls (surface_decls_to_legacy sg.decls),
-                            DeclGroupTree.legacy_g _ => "",
-                        },
+                    List.cons g _rest => show_decls (surface_decls_to_legacy g.decls),
                     List.empty => "",
                 } in
             own_ok && String.beq grouped expected,
     }
 
-/// A `priv` declaration that a non-target module loses is dropped on the
-/// SURFACE tree, while the module's own list (codegen, the cache) keeps it.
+/// A `priv` declaration that a non-target module loses is dropped from the
+/// GROUP, while the module's own list keeps it.
 #[test]
-def test_entry_drops_priv_on_the_surface_tree_only : Bool :=
+def test_entry_drops_priv_from_the_group_only : Bool :=
     let info : ModuleInfo :=
-        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path
-            (ModuleDecls.surface_d c5_priv_forms) in
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "t"]) c5_test_path c5_priv_forms in
     let other : ModulePath := ModulePath.mk [Identifier.id "other"] in
     match embed_modules_and_groups false [other] [info] List.empty List.empty {
         Pair.pair mods groups =>
             let in_module : I64 :=
                 match mods {
-                    List.cons m _rest => List.length (module_decls_of m),
+                    List.cons m _rest => List.length m.decl_list,
                     List.empty => 0,
                 } in
             let in_group : I64 :=
                 match groups {
-                    List.cons g _rest =>
-                        match g {
-                            DeclGroupTree.surface_g sg => List.length sg.decls,
-                            DeclGroupTree.legacy_g lg => List.length lg.decls,
-                        },
+                    List.cons g _rest => List.length g.decls,
                     List.empty => 0,
                 } in
             I64.beq in_module (I64.add (List.length c4_forms) 6)
@@ -461,11 +420,11 @@ def test_module_info_of_source_matches_the_legacy_pipeline : Bool :=
     match module_info_of_source ms {
         Result.err _ => false,
         Result.ok info =>
-            match try_parse_decls_strict src Option.none {
+            match try_parse_decls_strict_s src Option.none {
                 Result.err _ => false,
                 Result.ok raw =>
                     String.beq (show_decls (module_decls_of info))
-                        (show_decls (rewrite_lib_uses "tmote" raw)),
+                        (show_decls (surface_decls_to_legacy (rewrite_lib_uses_s "tmote" raw))),
             }
     }
 

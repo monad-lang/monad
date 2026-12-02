@@ -75,8 +75,8 @@ use lib::typecheck::meta_reflect {
 // `CheckedDecl`, and the table is built from it. The legacy `Decl`
 // consumers convert back through the inverse bridge until S5.6.
 use lang::checked {
-    CheckedDecl, CheckedDef, checked_decls_of_decls, checked_def_of_def,
-    checked_def_to_def, checked_table_of_checked_decls,
+    CheckedDecl, CheckedDef, checked_decls_of_decls, checked_decls_to_decls,
+    checked_def_of_def, checked_def_to_def, checked_table_of_checked_decls,
 }
 // Deliberately does NOT import `list_append`: this module declares its
 // own (see the comment above it), and AGENTS.md item 19 records that the
@@ -261,6 +261,18 @@ pub def try_parse_decls (input : Text) : Option (List Decl) :=
         ParseResult.fail _ => Option.none,
     }
 
+/// `try_parse_decls`'s surface twin: the parse and per-file expansion, kept
+/// on `DeclS`.
+pub def try_parse_decls_s (input : Text) : Option (List DeclS) :=
+    let result : ParseResult Text (List DeclS) := parse_all_decls_cfg_s CfgEnv.empty input in
+    match result {
+        ParseResult.success _ decl_list => Option.some decl_list,
+        ParseResult.fail _ => Option.none,
+    }
+
+pub def try_parse_decls_str_s (src : String) : Option (List DeclS) :=
+    try_parse_decls_s (Text.of_string src)
+
 /// (The `try_parse_decls_with_locs` twin this section used to hold --
 /// pre-expansion `(Decl, Location)` pairs feeding the v1 per-def
 /// location table -- is gone: since stage 6 a def's own location is the
@@ -304,6 +316,14 @@ pub def try_parse_decls_strict_diag_s (input : Text) : Result ParseError (List D
     match decls_parser_strict_s input {
         ParseResult.success _ decl_list_s => Result.ok (expand_decls_s decl_list_s),
         ParseResult.fail e => Result.err e,
+    }
+
+/// `try_parse_decls_strict`'s surface twin: strict parse, per-file
+/// expansion, and the rendered diagnostic on failure.
+pub def try_parse_decls_strict_s (input : String) (path : Option String) : Result String (List DeclS) :=
+    match try_parse_decls_strict_diag_s (Text.of_string input) {
+        Result.ok decl_list => Result.ok decl_list,
+        Result.err e => Result.err (show_parse_error input path e),
     }
 
 /// Did this parse failure happen at the end of the input? The strict
@@ -3558,8 +3578,12 @@ def check_file_cached_mode (mode : AffineMode) (cache : ModuleInfoCache) (file_p
                 let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
                 // Ordinary diagnostics plus the affine rule's, already
                 // classified by the mote's `[affine] mode` (see
-                // `check_module_with_scope_classified`'s own doc).
-                let checked <- check_module_with_scope_classified mode em.scope em.target_decls empty_locs (Option.some file_path) verbose;
+                // `check_module_with_scope_classified`'s own doc). The
+                // checker still reads the legacy family; the elaboration
+                // now produces `CheckedDecl`, so one conversion sits here
+                // until S5.8a moves the checker.
+                let target : List Decl := checked_decls_to_decls em.target_decls;
+                let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
                 // Each level bound with an explicit annotation rather
                 // than nested inline -- see `load_module_with_info`'s
                 // own note. `out_cache`, not `cache`: the walk extended
@@ -3603,7 +3627,8 @@ pub def check_file_cached_from_source (cache : ModuleInfoCache) (file_path : Str
         Result.ok em => do {
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
             let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
-            let checked <- check_module_with_scope_classified mode em.scope em.target_decls empty_locs (Option.some file_path) verbose;
+            let target : List Decl := checked_decls_to_decls em.target_decls;
+            let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
             let ok_result : FileCheckResult :=
                 { path := Path.unsafe file_path,
                     diagnostics := CheckDiagnostics.errors checked,
@@ -3773,7 +3798,10 @@ def check_buffer_ranged (cache : ModuleInfoCache) (file_path : String) (source :
     match ec.elaborated {
         Result.ok em => do {
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
-            let diags <- check_module_with_scope_ranged em.scope em.target_decls empty_locs (Option.some file_path) decl_ranges verbose;
+            // The checker and the ranged/affine/view/opaque passes still
+            // read the legacy family; one conversion here until S5.8a.
+            let target : List Decl := checked_decls_to_decls em.target_decls;
+            let diags <- check_module_with_scope_ranged em.scope target empty_locs (Option.some file_path) decl_ranges verbose;
             // The affine rule reaches the editor too, but only for a mote
             // that ENFORCES it. `RangedFileCheck` has no warning channel
             // yet (see its own doc), so a `warn` mote would turn every
@@ -3785,17 +3813,17 @@ def check_buffer_ranged (cache : ModuleInfoCache) (file_path : String) (source :
                 AffineMode.affine_error =>
                     attach_range no_range
                         (check_module_decls_affine_only false (ctor_name_set em.scope)
-                            (shared_name_set em.scope) em.scope em.target_decls (Option.some file_path)),
+                            (shared_name_set em.scope) em.scope target (Option.some file_path)),
                 AffineMode.affine_warn => List.empty,
             };
             // View/proof safety rules are errors in EVERY mode, so they
             // reach the editor regardless of the mote's affine policy.
             let view : List Diagnostic :=
                 attach_range no_range
-                    (check_module_view_diags (Option.some file_path) em.scope em.target_decls);
+                    (check_module_view_diags (Option.some file_path) em.scope target);
             let opaque : List Diagnostic :=
                 attach_range no_range
-                    (check_module_opaque_diags (Option.some file_path) em.scope em.target_decls);
+                    (check_module_opaque_diags (Option.some file_path) em.scope target);
             let all_diags : List Diagnostic :=
                 list_append diags (list_append affine (list_append view opaque));
             let warm : Option Scope := Option.some em.scope;
@@ -4195,105 +4223,59 @@ def test_try_parse_decls_strict_err_includes_path : Bool :=
 
 // === Multi-module loading with boundary preservation ===
 
-/// A module's declarations as either the surface tree or the legacy one.
+/// A module's own declarations are the surface tree the parser produced.
+/// The load path keeps them on `Surface`/`DeclS` until elaboration, which
+/// embeds each declaration once at its own boundary. There is no
+/// `Term -> Surface` inverse, so an elaborated module can never come back
+/// to this representation.
 ///
-/// S4 keeps the load path on `Surface`/`DeclS` until the embed, so
-/// `ModuleInfo` must carry whichever tree the stage in hand produced. A SUM,
-/// not two fields: the cache retains the whole closure for a run, and holding
-/// both trees would roughly double that memory.
+/// The accessors below read the tree directly rather than embedding, so a
+/// load-time gate (`use` extraction, the mote attribute, declared names)
+/// costs no conversion.
 ///
-/// `expanded_d` is the raw legacy tree -- the graph expansion's own output,
-/// and the hand-off codegen reads. There is no `Term -> Surface`, so a module
-/// that has reached the legacy side never comes back.
-pub type ModuleDecls {
-    surface_d (List DeclS),
-    expanded_d (List Decl),
+/// `module_decls_of` is the one named legacy boundary left: a consumer
+/// whose pass has not moved to `DeclS` yet embeds here.
+pub struct ModuleInfo {
+    path : ModulePath,
+    file_path : Path,
+    decl_list : List DeclS,
 }
 
-/// The legacy `List Decl` for a `ModuleDecls`: the raw list, or the surface
-/// tree embedded.
-pub def module_decls_legacy (d : ModuleDecls) : List Decl :=
-    match d {
-        ModuleDecls.surface_d ds => surface_decls_to_legacy ds,
-        ModuleDecls.expanded_d ds => ds,
-    }
+/// A module's own declarations as core decls -- the escape hatch for a
+/// legacy consumer. A hot path should call a `_s` twin of its pass instead.
+pub def module_decls_of (m : ModuleInfo) : List Decl := surface_decls_to_legacy m.decl_list
 
-/// A module's own declarations as core decls -- the escape hatch for a legacy
-/// consumer. A hot path should call a `_s` twin of its pass instead.
-pub def module_decls_of (m : ModuleInfo) : List Decl := module_decls_legacy m.decl_list
-
-/// The `use` module paths a module's declarations name. The loader asks this
-/// per module, so it reads the surface tree directly rather than embedding.
-pub def module_decl_uses (d : ModuleDecls) : List ModulePath :=
-    match d {
-        ModuleDecls.surface_d ds => extract_use_decls_s ds,
-        ModuleDecls.expanded_d ds => extract_use_decls ds,
-    }
+/// The `use` module paths a module's declarations name.
+pub def module_decl_uses (d : List DeclS) : List ModulePath := extract_use_decls_s d
 
 /// The `(path, filter)` pairs of a module's `use` lines.
-pub def module_decl_use_filters (d : ModuleDecls) : List (Pair ModulePath UseFilter) :=
-    match d {
-        ModuleDecls.surface_d ds => extract_use_filters_s ds,
-        ModuleDecls.expanded_d ds => extract_use_filters ds,
-    }
+pub def module_decl_use_filters (d : List DeclS) : List (Pair ModulePath UseFilter) :=
+    extract_use_filters_s d
 
 /// Every name a module declares -- constructors and `pub use` re-exports
 /// included: the index `use M {name}` resolves against.
-pub def module_decl_names (d : ModuleDecls) : List String :=
-    match d {
-        ModuleDecls.surface_d ds => declared_names_of_s ds List.empty,
-        ModuleDecls.expanded_d ds => declared_names_of ds List.empty,
-    }
+pub def module_decl_names (d : List DeclS) : List String := declared_names_of_s d List.empty
 
 /// The inline `#![mote { ... }]` a module declares, if its FIRST declaration
 /// is one, read without embedding the tree.
-pub def module_inline_mote (dir : Path) (d : ModuleDecls) : Option MoteManifest :=
-    match d {
-        ModuleDecls.surface_d ds => inline_mote_of_decls_s dir ds,
-        ModuleDecls.expanded_d ds => inline_mote_of_decls dir ds,
-    }
+pub def module_inline_mote (dir : Path) (d : List DeclS) : Option MoteManifest :=
+    inline_mote_of_decls_s dir d
 
 /// The raw attribute of that first declaration, for the position and key
 /// validations (which must see a MALFORMED attribute too, unlike
 /// `module_inline_mote`).
-pub def module_decl_first_mote_attr (d : ModuleDecls) : Option Attribute :=
+pub def module_decl_first_mote_attr (d : List DeclS) : Option Attribute :=
     match d {
-        ModuleDecls.surface_d ds =>
-            match ds {
-                List.empty => Option.none,
-                List.cons first _rest => match first {
-                    DeclS.mote_ds attr => Option.some attr,
-                    _ => Option.none
-                }
-            },
-        ModuleDecls.expanded_d ds =>
-            match ds {
-                List.empty => Option.none,
-                List.cons first _rest => match first {
-                    Decl.mote_d attr => Option.some attr,
-                    _ => Option.none
-                }
-            },
+        List.empty => Option.none,
+        List.cons first _rest => match first {
+            DeclS.mote_ds attr => Option.some attr,
+            _ => Option.none
+        }
     }
 
 /// Does the module carry an `#![mote { ... }]` attribute ANYWHERE? Used to
 /// report a misplaced one without embedding the tree.
-pub def module_decl_has_mote_attr (d : ModuleDecls) : Bool :=
-    match d {
-        ModuleDecls.surface_d ds => has_mote_attr_s ds,
-        ModuleDecls.expanded_d ds => has_mote_attr ds,
-    }
-
-/// `m` with its declarations replaced by a legacy list: what every
-/// post-elaboration rewrite (qualification included) means.
-pub def module_info_with_decls (m : ModuleInfo) (decls : List Decl) : ModuleInfo :=
-    ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d decls)
-
-pub struct ModuleInfo {
-    path : ModulePath,
-    file_path : Path,
-    decl_list : ModuleDecls,
-}
+pub def module_decl_has_mote_attr (d : List DeclS) : Bool := has_mote_attr_s d
 
 // --- Whole-run ModuleInfo cache -------------------------------------
 //
@@ -4371,41 +4353,12 @@ def load_module_with_info_cached (base_dir : Path) (mp : ModulePath) (cache : Mo
     }
 }
 
-/// `cache` with every entry replaced by the module of the same path in
-/// `mods`, the elaborated (all-`expanded_d`) set: those are the SAME values
-/// the elaboration's result carries, so the cache and the result share one
-/// legacy tree. An entry `mods` does not carry is embedded on its own.
-///
-/// Called once a module set has been elaborated. Without it a batch run
-/// retains the surface tree in the cache AND every group's embedded tree
-/// until the run ends; with it, each group's surface lists become
-/// collectable once its embedded modules replace them.
-#[partial]
-def cache_embedded_go (entries : List ModuleInfo) (mods : List ModuleInfo)
-    (acc : ModuleMap ModuleInfo) : ModuleMap ModuleInfo :=
-    match entries {
-        List.empty => acc,
-        List.cons m rest =>
-            let e : ModuleInfo :=
-                match find_module_by_path mods m.path {
-                    Option.some hit => hit,
-                    Option.none => module_info_embedded m,
-                } in
-            cache_embedded_go rest mods (module_map_insert m.path e acc),
-    }
-
-pub def module_info_cache_embedded (mods : List ModuleInfo) (cache : ModuleInfoCache) : ModuleInfoCache :=
-    { entries := cache_embedded_go (module_info_cache_entries cache) mods module_map_empty,
-        hits := cache.hits,
-        misses := cache.misses,
-    }
-
 def show_module_info (m : ModuleInfo) : String :=
     match m {
         mk path file decl_list =>
             "module: " ++ Show.show path ++
             "\n\tpath: " ++ Path.to_string file ++
-            "\n\tdecls: " ++ Show.show (List.map Decl.to_name (module_decls_legacy decl_list) : List NamePath)
+            "\n\tdecls: " ++ Show.show (declared_names_of_s decl_list List.empty)
     }
 
 pub instance Show ModuleInfo {
@@ -4427,25 +4380,14 @@ pub struct LoadedModules {
 /// caller (the browser REPL's engine) parses its own sources and hands the
 /// result to `elaborate_loaded_modules_pure`; this keeps the constructor
 /// spelling in one place and makes the loader's field order explicit.
-pub def make_module_info (path : ModulePath) (file_path : Path) (decls : List Decl) : ModuleInfo :=
-    ModuleInfo.mk path file_path (ModuleDecls.expanded_d decls)
+pub def make_module_info (path : ModulePath) (file_path : Path) (decls : List DeclS) : ModuleInfo :=
+    ModuleInfo.mk path file_path decls
 
-/// The `LoadedModules` a loader would have produced, from a main module and
+/// The `LoadedModules` loader would have produced, from a main module and
 /// its already-resolved dependency list (the main module is included in
 /// `all` too, matching `load_file_modules_cached_go`).
 pub def make_loaded_modules (main : ModuleInfo) (all : List ModuleInfo) : LoadedModules :=
     { main_module := main, all_modules := all }
-
-/// One module with its surface tree embedded. Elaboration's entry embeds
-/// every module once (`embed_modules_and_groups`); the cache reuses that same
-/// list (`module_info_cache_embedded`), and the legacy island and codegen's
-/// hand-off read the result.
-pub def module_info_embedded (m : ModuleInfo) : ModuleInfo :=
-    match m.decl_list {
-        ModuleDecls.expanded_d _ => m,
-        ModuleDecls.surface_d ds =>
-            ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (surface_decls_to_legacy ds)),
-    }
 
 def show_loaded_modules (m : LoadedModules) : String :=
     match m {
@@ -4504,8 +4446,7 @@ pub def module_info_of_source (ms : ModuleSource) : Result String ModuleInfo :=
                         (String.concat ": "
                             (show_parse_error source (Option.some (Path.to_string file_path)) e))),
                 Result.ok decls_s =>
-                    Result.ok (ModuleInfo.mk path file_path
-                        (ModuleDecls.surface_d (rewrite_lib_uses_s mote decls_s))),
+                    Result.ok (ModuleInfo.mk path file_path (rewrite_lib_uses_s mote decls_s)),
             },
     }
 
@@ -4601,25 +4542,22 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
 /// so a module's OWN alias (rare, but possible) shadows an ambient
 /// root one of the same bare name, matching ordinary shadowing.
 def resolve_open_aliases_in_module_info (known_names : List String) (root_aliases : List OpenAlias) (mi : ModuleInfo) : ModuleInfo :=
-    match mi {
-        ModuleInfo.mk path file_path decl_list =>
-            let legacy : List Decl := module_decls_legacy decl_list in
-            let candidates := collect_open_aliases legacy in
-            let own_aliases := filter_valid_open_aliases known_names candidates in
-            let aliases := list_append own_aliases root_aliases in
-            // Own aliases FIRST: `build_alias_map` keeps the first entry
-            // for a bare name, so a module's own `use`/`open` shadows the
-            // ambient prelude/init/std ones -- the same precedence the
-            // linear scan this replaced gave for free.
-            let alias_names := build_alias_map aliases alias_map_empty in
-            ModuleInfo.mk path file_path (ModuleDecls.expanded_d (resolve_open_alias_decls alias_names legacy))
-    }
+    let candidates := collect_open_aliases_s mi.decl_list in
+    let own_aliases := filter_valid_open_aliases known_names candidates in
+    let aliases := list_append own_aliases root_aliases in
+    // Own aliases FIRST: `build_alias_map` keeps the first entry for a
+    // bare name, so a module's own `use`/`open` shadows the ambient
+    // prelude/init/std ones.
+    let alias_names := build_alias_map aliases alias_map_empty in
+    ModuleInfo.mk mi.path mi.file_path (resolve_open_alias_decls_s alias_names mi.decl_list)
 
 #[partial]
 def all_module_decl_names (modules : List ModuleInfo) : List String :=
     match modules {
         List.empty => List.empty,
-        List.cons m rest => list_append (collect_def_names (module_decls_of m)) (all_module_decl_names rest),
+        List.cons m rest =>
+            list_append (List.filter_map def_name_from_decl_s m.decl_list)
+                (all_module_decl_names rest),
     }
 
 #[partial]
@@ -4659,7 +4597,8 @@ def collect_root_aliases_go (modules : List ModuleInfo) (roots : List ModulePath
         List.cons r rest =>
             let this_root_aliases :=
                 match find_module_by_path modules r {
-                    Option.some mi => filter_valid_open_aliases known_names (collect_open_aliases (module_decls_of mi)),
+                    Option.some mi =>
+                        filter_valid_open_aliases known_names (collect_open_aliases_s mi.decl_list),
                     Option.none => List.empty,
                 } in
             list_append this_root_aliases (collect_root_aliases_go modules rest known_names),
@@ -4681,32 +4620,13 @@ pub def resolve_open_aliases_in_modules (modules : List ModuleInfo) : List Modul
     resolve_open_aliases_in_modules_go known_names root_aliases modules
 
 #[partial]
-def resolve_open_aliases_in_modules_go (known_names : List String) (root_aliases : List OpenAlias) (modules : List ModuleInfo) : List ModuleInfo :=
+def resolve_open_aliases_in_modules_go (known_names : List String)
+    (root_aliases : List OpenAlias) (modules : List ModuleInfo) : List ModuleInfo :=
     match modules {
         List.empty => List.empty,
         List.cons m rest =>
-            List.cons (resolve_open_aliases_in_module_info known_names root_aliases m) (resolve_open_aliases_in_modules_go known_names root_aliases rest),
-    }
-
-// --- S5.1: Stage 0b on the surface tree ---------------------------------
-//
-// Same pass, no embed: a fresh load is all `surface_d`, and keeping it
-// that way is what lets the pre-check chain (and Stage 0c, which must run
-// before promotion) see the tree the parser produced. A module the cache
-// already embedded cannot be turned back into a surface tree, so the
-// whole set is dispatched: all-surface runs here, anything else takes the
-// legacy path above.
-
-/// True when every module still carries its `DeclS` list.
-#[partial]
-pub def modules_all_surface (modules : List ModuleInfo) : Bool :=
-    match modules {
-        List.empty => true,
-        List.cons m rest =>
-            match m.decl_list {
-                ModuleDecls.surface_d _ => modules_all_surface rest,
-                ModuleDecls.expanded_d _ => false,
-            },
+            List.cons (resolve_open_aliases_in_module_info known_names root_aliases m)
+                (resolve_open_aliases_in_modules_go known_names root_aliases rest),
     }
 
 /// `def_name_from_decl`'s surface twin: the module's own top-level def
@@ -4716,81 +4636,6 @@ def def_name_from_decl_s (d : DeclS) : Option String :=
         DeclS.def_ds dd => Option.some (show_name_path dd.name),
         _ => Option.none,
     }
-
-def collect_def_names_of_module_s (m : ModuleInfo) : List String :=
-    match m.decl_list {
-        ModuleDecls.surface_d ds => List.filter_map def_name_from_decl_s ds,
-        ModuleDecls.expanded_d ds => collect_def_names ds,
-    }
-
-def all_module_decl_names_s (modules : List ModuleInfo) : List String :=
-    match modules {
-        List.empty => List.empty,
-        List.cons m rest =>
-            list_append (collect_def_names_of_module_s m) (all_module_decl_names_s rest),
-    }
-
-#[partial]
-def collect_root_aliases_go_s (modules : List ModuleInfo) (roots : List ModulePath)
-    (known_names : List String) : List OpenAlias :=
-    match roots {
-        List.empty => List.empty,
-        List.cons r rest =>
-            let this_root_aliases :=
-                match find_module_by_path modules r {
-                    Option.some mi =>
-                        match mi.decl_list {
-                            ModuleDecls.surface_d ds =>
-                                filter_valid_open_aliases known_names (collect_open_aliases_s ds),
-                            ModuleDecls.expanded_d ds =>
-                                filter_valid_open_aliases known_names (collect_open_aliases ds),
-                        },
-                    Option.none => List.empty,
-                } in
-            list_append this_root_aliases (collect_root_aliases_go_s modules rest known_names),
-    }
-
-def collect_root_aliases_s (modules : List ModuleInfo) (known_names : List String)
-    : List OpenAlias :=
-    collect_root_aliases_go_s modules [prelude_module_path, init_module_path, std_module_path] known_names
-
-def resolve_open_aliases_in_module_info_s (known_names : List String)
-    (root_aliases : List OpenAlias) (mi : ModuleInfo) : ModuleInfo :=
-    match mi.decl_list {
-        ModuleDecls.surface_d ds =>
-            let candidates := collect_open_aliases_s ds in
-            let own_aliases := filter_valid_open_aliases known_names candidates in
-            // Own aliases FIRST: `build_alias_map` keeps the first entry
-            // for a bare name, so a module's own `use`/`open` shadows the
-            // ambient prelude/init/std ones.
-            let aliases := list_append own_aliases root_aliases in
-            let alias_names := build_alias_map aliases alias_map_empty in
-            ModuleInfo.mk mi.path mi.file_path
-                (ModuleDecls.surface_d (resolve_open_alias_decls_s alias_names ds)),
-        // Only reachable when the caller bypasses the all-surface guard;
-        // the entry never mixes the two.
-        ModuleDecls.expanded_d _ => mi,
-    }
-
-#[partial]
-def resolve_open_aliases_in_modules_go_s (known_names : List String)
-    (root_aliases : List OpenAlias) (modules : List ModuleInfo) : List ModuleInfo :=
-    match modules {
-        List.empty => List.empty,
-        List.cons m rest =>
-            List.cons (resolve_open_aliases_in_module_info_s known_names root_aliases m)
-                (resolve_open_aliases_in_modules_go_s known_names root_aliases rest),
-    }
-
-/// Stage 0b over an all-surface module set, keeping it on the surface
-/// tree; a mixed set (a cache-embedded module) takes the legacy pass.
-pub def resolve_open_aliases_in_modules_s (modules : List ModuleInfo) : List ModuleInfo :=
-    if modules_all_surface modules
-    then
-        let known_names := all_module_decl_names_s modules in
-        let root_aliases := collect_root_aliases_s modules known_names in
-        resolve_open_aliases_in_modules_go_s known_names root_aliases modules
-    else resolve_open_aliases_in_modules modules
 
 /// `lib` names the mote a file belongs to, the way Rust's `crate::` names
 /// its crate: inside `codegen`, `use lib.emit` IS `codegen.emit`.
@@ -4837,6 +4682,11 @@ def resolve_lib_alias_decls (base_dir : Path) (decls : List Decl) : IO (List Dec
 /// touches the disk loader (the REPL's session) needs it directly.
 pub def rewrite_lib_aliases_of (file_path : String) (decls : List Decl) : IO (List Decl) :=
     resolve_lib_alias_decls (directory_of_path (Path.unsafe file_path)) decls
+
+/// `rewrite_lib_aliases_of`'s surface twin (the REPL session's path, which
+/// parses its own buffer and never embeds).
+pub def rewrite_lib_aliases_of_s (file_path : String) (decls : List DeclS) : IO (List DeclS) :=
+    resolve_lib_alias_decls_s (directory_of_path (Path.unsafe file_path)) decls
 
 def has_lib_use (decls : List Decl) : Bool :=
     match decls {
@@ -4976,7 +4826,7 @@ def load_module_with_info_at (base_dir : Path) (mp : ModulePath) : IO (Option Mo
                     // `char*` -- a SIGSEGV in `__strlen_avx2` on the very first
                     // module load, which is every `check`/`compile` this
                     // compiler runs on itself.
-                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.surface_d decl_list);
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path decl_list;
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -5011,7 +4861,7 @@ def load_module_with_info_from_source (base_dir : Path) (mp : ModulePath) (sourc
             let decl_list <- resolve_lib_alias_decls_opt_s actual_base_dir raw_decls;
             match decl_list {
                 Option.some decl_list => do {
-                    let info : ModuleInfo := ModuleInfo.mk mp file_path (ModuleDecls.surface_d decl_list);
+                    let info : ModuleInfo := ModuleInfo.mk mp file_path decl_list;
                     return (Option.some info)
                 },
                 Option.none => do { return Option.none }
@@ -5718,14 +5568,12 @@ def bare_use_hint (head : String) (owner : Option String) : String :=
 /// and no mote is discovered, so `validate_module_deps` reports the `use`
 /// spellings and nothing else.
 def probe_module_info (source : String) : ModuleInfo :=
-    match try_parse_decls (Text.of_string source) {
-        Option.some decls =>
-            ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo")
-                (ModuleDecls.expanded_d decls),
-        Option.none =>
-            ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo")
-                (ModuleDecls.expanded_d List.empty)
-    }
+    let decls_s : List DeclS :=
+        match parse_all_decls_cfg_s CfgEnv.empty (Text.of_string source) {
+            ParseResult.success _ ds => ds,
+            ParseResult.fail _ => List.empty,
+        } in
+    ModuleInfo.mk (ModulePath.mk [Identifier.id "probe"]) (Path.unsafe "probe.mo") decls_s
 
 #[test]
 def test_use_head_mote_of_a_qualified_path_is_the_mote : Bool :=
@@ -5808,12 +5656,12 @@ def probe_targets (targets : List (Pair ModulePath String)) (acc : List ModuleIn
         List.cons t rest =>
             match t {
                 Pair.pair path src =>
-                    match try_parse_decls (Text.of_string src) {
-                        Option.some decls =>
+                    match parse_all_decls_cfg_s CfgEnv.empty (Text.of_string src) {
+                        ParseResult.success _ decls =>
                             let info : ModuleInfo :=
-                                ModuleInfo.mk path (Path.unsafe "target.mo") (ModuleDecls.expanded_d decls) in
+                                ModuleInfo.mk path (Path.unsafe "target.mo") decls in
                             probe_targets rest (List.cons info acc),
-                        Option.none => Option.none
+                        ParseResult.fail _ => Option.none
                     }
             }
     }
@@ -6269,15 +6117,15 @@ def gate_mote_targets (r : Result String LoadedModules) : IO (Result String Load
 /// ever sensibly name. `Option.none` on parse failure: a file that does
 /// not parse fails below with a real diagnostic; the gate has nothing
 /// to add there.
-def pre_expansion_parse (env : CfgEnv) (src : String) : Option (List Decl) :=
-    match decls_parser_located_cfg env (Text.of_string src) {
+def pre_expansion_parse (env : CfgEnv) (src : String) : Option (List DeclS) :=
+    match decls_parser_located_cfg_s env (Text.of_string src) {
         ParseResult.success _ decls => Option.some decls,
         ParseResult.fail _ => Option.none,
     }
 
 /// `pre_expansion_parse` under the same feature set the load used, so the
 /// completeness walk sees exactly the `use` lines the load kept.
-def pre_expansion_parse_at (file_path : String) (src : String) : IO (Option (List Decl)) := do {
+def pre_expansion_parse_at (file_path : String) (src : String) : IO (Option (List DeclS)) := do {
     let env <- cfg_env_for_file file_path src;
     return (pre_expansion_parse env src)
 }
@@ -6285,7 +6133,7 @@ def pre_expansion_parse_at (file_path : String) (src : String) : IO (Option (Lis
 /// The pre-expansion decls of the main module: the buffer a language
 /// server handed down when there is one, the file on disk otherwise.
 #[partial]
-def pre_expansion_decls (source : Option String) (file_path : String) : IO (Option (List Decl)) := do {
+def pre_expansion_decls (source : Option String) (file_path : String) : IO (Option (List DeclS)) := do {
     match source {
         Option.some src => pre_expansion_parse_at file_path src,
         Option.none => do {
@@ -6304,29 +6152,27 @@ def pre_expansion_decls (source : Option String) (file_path : String) : IO (Opti
 /// expansion's DECLARED names into the consumer's own-name set; the
 /// dependency lists build the declaration index and the ambient closure.
 #[partial]
-def world_of_loaded_go (mods : List ModuleInfo) (acc : List (Pair ModulePath (List Decl))) : List (Pair ModulePath (List Decl)) :=
+def world_of_loaded_go (mods : List ModuleInfo) (acc : List (Pair ModulePath (List DeclS)))
+    : List (Pair ModulePath (List DeclS)) :=
     match mods {
         List.empty => acc,
         List.cons m rest =>
             world_of_loaded_go rest
-                (List.cons (Pair.pair m.path (module_decls_of m)) acc),
+                (List.cons (Pair.pair m.path m.decl_list) acc),
     }
 
 #[partial]
-def world_of_loaded (loaded : LoadedModules) : List (Pair ModulePath (List Decl)) :=
+def world_of_loaded (loaded : LoadedModules) : List (Pair ModulePath (List DeclS)) :=
     world_of_loaded_go (get_loaded_all loaded) List.empty
 
 /// The pure half of the gate: the walk's findings turned into the
 /// load's own result, first-error-wins.
 ///
-/// This is the LAST pre-elaboration gate that still reads the legacy tree:
-/// `module_decls_of` and `world_of_loaded` embed a `surface_d` module just
-/// to feed the walk. It is deliberately left there until S5.7 deletes
-/// `ModuleDecls`; the `DeclS` twin then replaces both the input and the
-/// world in one step, instead of being written twice (C9 folded it there).
-def apply_completeness_errors (loaded : LoadedModules) (main : ModuleInfo) (here : Option String) (pre : List Decl) : Result String LoadedModules :=
+/// The input and the world are the surface tree the loader stores, so the
+/// gate embeds nothing.
+def apply_completeness_errors (loaded : LoadedModules) (main : ModuleInfo) (here : Option String) (pre : List DeclS) : Result String LoadedModules :=
     match use_completeness_errors (Path.to_string main.file_path) main.path here pre
-        (module_decls_of main) (world_of_loaded loaded) {
+        main.decl_list (world_of_loaded loaded) {
         List.empty => Result.ok loaded,
         List.cons e _ => Result.err e,
     }
@@ -6347,7 +6193,7 @@ def gate_use_completeness (source : Option String) (r : Result String LoadedModu
         Result.err e => return (Result.err e),
         Result.ok loaded => do {
             let main : ModuleInfo := get_loaded_main loaded;
-            let pre_opt : Option (List Decl) <- pre_expansion_decls source (Path.to_string main.file_path);
+            let pre_opt : Option (List DeclS) <- pre_expansion_decls source (Path.to_string main.file_path);
             match pre_opt {
                 Option.none => return (Result.ok loaded),
                 Option.some pre => do {
@@ -6356,8 +6202,8 @@ def gate_use_completeness (source : Option String) (r : Result String LoadedModu
                     // consumer must key the selection map by the RESOLVED
                     // mote path (`<mote>::x`), which is what the world's
                     // owner paths are keyed by.
-                    let rewritten : List Decl <-
-                        resolve_lib_alias_decls (directory_of_path main.file_path) pre;
+                    let rewritten : List DeclS <-
+                        resolve_lib_alias_decls_s (directory_of_path main.file_path) pre;
                     // The consumer's mote, from its manifest: the entry
                     // module is named by its file stem (`copy_tests`), not
                     // mote-qualified, so it cannot be read off `main.path`.
@@ -6620,8 +6466,12 @@ pub def bench_step (verbose : Bool) (label : String) (t0 : I64) (forced : I64) :
 // canonical version, used identically by all of them from here on.
 pub struct ElaboratedModules {
     scope : Scope,
-    target_decls : List Decl,
-    elaborated_decls : List Decl,
+    /// The target module's declarations, elaborated to `CheckedDecl` (S5.7).
+    /// The checker still works on the legacy family until S5.8a, so each
+    /// checker entry converts once at its own boundary.
+    target_decls : List CheckedDecl,
+    /// The fully prepared whole-graph list, likewise checked.
+    elaborated_decls : List CheckedDecl,
     /// The `load_file_modules` result this elaboration was built from.
     ///
     /// Carried on the result so a caller that needs the raw module set
@@ -6667,57 +6517,25 @@ pub struct ElaboratedAndCache {
 //     rule, not a linking one, so a `pub` def calling its own `priv` helper
 //     must still compile. Do not "fix" codegen to match.
 
-/// One pre-check group as the entry produced it: `surface_g` for a fresh
-/// load, `legacy_g` for a cached module the loader already embedded. Both
-/// constructors are total, so the entry dispatches once and never falls
-/// through.
-pub type DeclGroupTree {
-    surface_g (DeclGroupS),
-    legacy_g (DeclGroup),
-}
-
-/// The raw legacy view of a tree group: a surface group is embedded WITHOUT
-/// infix resolution (the resolver runs first), a legacy group passes
-/// through.
-pub def decl_group_tree_legacy (g : DeclGroupTree) : DeclGroup :=
-    match g {
-        DeclGroupTree.surface_g sg => DeclGroup.mk sg.path (surface_decls_to_legacy sg.decls),
-        DeclGroupTree.legacy_g lg => lg,
-    }
-
-/// One module's two elaborator views: the module itself with its surface tree
-/// embedded (the graph island's and codegen's input) and the group the
+/// One module's two elaborator views: the module itself (still on the
+/// surface tree, which is all the load path ever stores) and the group the
 /// pre-check passes consume.
 pub struct ModuleAndGroup {
     info : ModuleInfo,
-    group : DeclGroupTree,
+    group : DeclGroupS,
 }
 
 /// One module's views. The group is `priv` filtered unless `keep_all` is set
-/// or the module is a target. A surface module keeps its group on the
-/// SURFACE tree (C6: the pre-check chain resolves it there); its `info` is
-/// still the raw embedded list codegen and the cache read, so a fresh load
-/// pays one embed for the module and one for its prepared group -- option
-/// A's 2N, recorded in the C6 commit.
+/// or the module is a target. Both views stay on the surface tree; the one
+/// embed happens per declaration, at elaboration's own boundary.
 pub def module_and_group
     (keep_all : Bool) (targets : List ModulePath) (m : ModuleInfo) : ModuleAndGroup :=
     let keep : Bool := keep_all || list_contains targets m.path in
-    match m.decl_list {
-        ModuleDecls.expanded_d ds =>
-            let visible : List Decl := if keep then ds else drop_priv_decls ds in
-            let out : ModuleAndGroup :=
-                { info := m, group := DeclGroupTree.legacy_g (DeclGroup.mk m.path visible) } in
-            out,
-        ModuleDecls.surface_d ds =>
-            let info : ModuleInfo :=
-                ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (surface_decls_to_legacy ds)) in
-            let visible_s : List DeclS := if keep then ds else drop_priv_decls_s ds in
-            let out : ModuleAndGroup :=
-                { info := info, group := DeclGroupTree.surface_g (DeclGroupS.mk m.path visible_s) } in
-            out,
-    }
+    let visible : List DeclS := if keep then m.decl_list else drop_priv_decls_s m.decl_list in
+    let out : ModuleAndGroup := { info := m, group := DeclGroupS.mk m.path visible } in
+    out
 
-/// Every module's `expanded_d` form and decl group, in one walk.
+/// Every module and its decl group, in one walk.
 ///
 /// `mods` comes back in load order (the main module included, matching the
 /// loader); the groups come back in the pipeline's order -- modules in
@@ -6726,8 +6544,8 @@ pub def module_and_group
 /// turns into the pass input.
 #[partial]
 pub def embed_modules_and_groups (keep_all : Bool) (targets : List ModulePath)
-    (mods : List ModuleInfo) (mods_acc : List ModuleInfo) (groups_acc : List DeclGroupTree)
-    : Pair (List ModuleInfo) (List DeclGroupTree) :=
+    (mods : List ModuleInfo) (mods_acc : List ModuleInfo) (groups_acc : List DeclGroupS)
+    : Pair (List ModuleInfo) (List DeclGroupS) :=
     match mods {
         List.empty => Pair.pair (reverse_module_infos mods_acc List.empty) groups_acc,
         List.cons m rest =>
@@ -6794,22 +6612,21 @@ pub def decl_is_priv_s (d : DeclS) : Bool :=
 
 def priv_module_info : ModuleInfo :=
     let owner : ModulePath := ModulePath.mk [Identifier.id "Owner"] in
-    let hidden : Def := Def.mk (NamePath.mk [Identifier.id "hidden"]) Term.hole Term.hole
+    let hidden : DefS := DefS.mk (NamePath.mk [Identifier.id "hidden"]) Surface.hole Surface.hole
         ([] : List TypeConstraint) ([] : List Attribute) Visibility.priv_ List.empty in
-    let shown : Def := Def.mk (NamePath.mk [Identifier.id "shown"]) Term.hole Term.hole
+    let shown : DefS := DefS.mk (NamePath.mk [Identifier.id "shown"]) Surface.hole Surface.hole
         ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty in
     { path := owner,
         file_path := Path.unsafe "Owner.mo",
-        decl_list := ModuleDecls.expanded_d [Decl.def_d hidden, Decl.def_d shown] }
+        decl_list := [DeclS.def_ds hidden, DeclS.def_ds shown] }
 
 def priv_group_names (target : ModulePath) : List String :=
-    let groups : List DeclGroupTree :=
+    let groups : List DeclGroupS :=
         match embed_modules_and_groups false [target] [priv_module_info] List.empty List.empty {
             Pair.pair _mods gs => gs,
         } in
-    let legacy : List DeclGroup :=
-        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
-    List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten legacy)
+    let flat : List DeclS := decl_groups_s_flatten groups in
+    List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (surface_decls_to_legacy flat)
 
 #[test]
 def test_flatten_drops_priv_from_other_modules : Bool :=
@@ -6828,11 +6645,9 @@ def test_entry_keeps_a_priv_decl_in_the_modules_own_list : Bool :=
     match embed_modules_and_groups false [ModulePath.mk [Identifier.id "Other"]]
         [priv_module_info] List.empty List.empty {
         Pair.pair mods groups =>
-            let legacy : List DeclGroup :=
-                List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
             let kept : List String :=
                 List.map (fn (d : Decl) => show_name_path (Decl.to_name d))
-                    (decl_groups_flatten legacy) in
+                    (decl_groups_flatten (List.map (fn (g : DeclGroupS) => DeclGroup.mk g.path (surface_decls_to_legacy g.decls)) groups)) in
             let own : List String :=
                 match mods {
                     List.cons m _rest =>
@@ -6852,11 +6667,9 @@ def test_entry_group_order_is_reverse_load_order : Bool :=
     let owner : ModuleInfo := priv_module_info in
     let fp : Path := owner.file_path in
     let a : ModuleInfo :=
-        ModuleInfo.mk (ModulePath.mk [Identifier.id "A"]) fp
-            (ModuleDecls.expanded_d List.empty) in
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "A"]) fp List.empty in
     let b : ModuleInfo :=
-        ModuleInfo.mk (ModulePath.mk [Identifier.id "B"]) fp
-            (ModuleDecls.expanded_d List.empty) in
+        ModuleInfo.mk (ModulePath.mk [Identifier.id "B"]) fp List.empty in
     match embed_modules_and_groups false List.empty [a, b] List.empty List.empty {
         Pair.pair mods groups =>
             let mod_first : String :=
@@ -6866,11 +6679,7 @@ def test_entry_group_order_is_reverse_load_order : Bool :=
                 } in
             let group_first : String :=
                 match groups {
-                    List.cons g _rest =>
-                        match g {
-                            DeclGroupTree.surface_g sg => show_module_path sg.path,
-                            DeclGroupTree.legacy_g lg => show_module_path lg.path,
-                        },
+                    List.cons g _rest => show_module_path g.path,
                     List.empty => "",
                 } in
             String.beq mod_first "A" && String.beq group_first "B",
@@ -7215,28 +7024,6 @@ def expand_dep_modules_raw (registry : List DeclGenEntry) (inds : List Inductive
     }
 
 /// `replace_module_decls`, applied once per `(ModulePath, List Decl)`
-/// entry -- each call only ever touches the ONE module its own path
-/// names, so folding this over `raw_all` patches every dependency module
-/// that gained decl-gen output without disturbing any other.
-#[partial]
-def replace_many_module_decls (entries : List (Pair ModulePath (List Decl))) (mods : List ModuleInfo) : List ModuleInfo :=
-    match entries {
-        List.empty => mods,
-        List.cons e rest =>
-            match e { Pair.pair mp decls => replace_many_module_decls rest (replace_module_decls mp decls mods) },
-    }
-
-/// `loaded` with every DEPENDENCY module named in `entries` patched the
-/// same way `replace_main_decls` patches the target -- see
-/// `GraphExpansion.raw_all`'s own doc comment. `entries` never names the
-/// main module (`expand_dep_modules_raw`'s caller excludes it), so only
-/// `all_modules` needs the walk; `main_module` is untouched.
-#[partial]
-def replace_dep_module_decls (loaded : LoadedModules) (entries : List (Pair ModulePath (List Decl))) : LoadedModules :=
-    match loaded {
-        LoadedModules.mk main all => LoadedModules.mk main (replace_many_module_decls entries all)
-    }
-
 /// Every dependency module's `#[derive_handler ...]` registrations, each
 /// attributed to its own module -- the dep half of the duplicate
 /// validation in `expand_decls_graph` below (`raw_target` supplies the
@@ -7636,19 +7423,28 @@ def expand_dep_modules_raw_s
             },
     }
 
+/// `replace_module_decls`, applied once per `(ModulePath, List DeclS)`
+/// entry -- each call only ever touches the ONE module its own path
+/// names, so folding this over `raw_all` patches every dependency module
+/// that gained decl-gen output without disturbing any other.
 #[partial]
-def replace_many_module_decls_s (entries : List (Pair ModulePath (List DeclS))) (mods : List ModuleInfo)
+def replace_many_module_decls (entries : List (Pair ModulePath (List DeclS))) (mods : List ModuleInfo)
     : List ModuleInfo :=
     match entries {
         List.empty => mods,
         List.cons e rest =>
-            match e { Pair.pair mp decls => replace_many_module_decls_s rest (replace_module_decls_s mp decls mods) },
+            match e { Pair.pair mp decls => replace_many_module_decls rest (replace_module_decls mp decls mods) },
     }
 
-def replace_dep_module_decls_s (loaded : LoadedModules) (entries : List (Pair ModulePath (List DeclS)))
+/// `loaded` with every DEPENDENCY module named in `entries` patched the
+/// same way `replace_main_decls` patches the target -- see
+/// `GraphExpansion.raw_all`'s own doc comment. `entries` never names the
+/// main module (`expand_dep_modules_raw`'s caller excludes it), so only
+/// `all_modules` needs the walk; `main_module` is untouched.
+def replace_dep_module_decls (loaded : LoadedModules) (entries : List (Pair ModulePath (List DeclS)))
     : LoadedModules :=
     match loaded {
-        LoadedModules.mk main all => LoadedModules.mk main (replace_many_module_decls_s entries all)
+        LoadedModules.mk main all => LoadedModules.mk main (replace_many_module_decls entries all)
     }
 
 #[partial]
@@ -7840,30 +7636,37 @@ def expand_decls_graph_go_s
         } in
         Result.ok unexpanded
 
-/// `replace_module_decls`'s surface twin: patch a module's own SURFACE decl
-/// list (the raw form the pre-check chain consumes).
+/// `replace_module_decls` patches a module's own SURFACE decl list (the raw
+/// form the pre-check chain consumes).
 #[partial]
-def replace_module_decls_s (target_mp : ModulePath) (decls : List DeclS) (mods : List ModuleInfo)
+def replace_module_decls (target_mp : ModulePath) (decls : List DeclS) (mods : List ModuleInfo)
     : List ModuleInfo :=
     match mods {
         List.empty => List.empty,
         List.cons m rest =>
-            let m2 : ModuleInfo := match m.decl_list {
-                ModuleDecls.surface_d ds =>
-                    let chosen : List DeclS :=
-                        if modpath_eq m.path target_mp then decls else ds in
-                    ModuleInfo.mk m.path m.file_path (ModuleDecls.surface_d chosen),
-                ModuleDecls.expanded_d _ => m,
-            } in
-            List.cons m2 (replace_module_decls_s target_mp decls rest)
+            let chosen : List DeclS :=
+                if modpath_eq m.path target_mp then decls else m.decl_list in
+            let m2 : ModuleInfo := ModuleInfo.mk m.path m.file_path chosen in
+            List.cons m2 (replace_module_decls target_mp decls rest)
     }
 
-def replace_main_decls_s (loaded : LoadedModules) (target_mp : ModulePath) (decls : List DeclS)
+/// `loaded` with the MAIN module's own `decl_list` replaced by `decls` --
+/// in both the `main_module` field and the matching entry of
+/// `all_modules`. The two are separate lists and both have to agree:
+/// test discovery and the `main`-rename step read `get_loaded_main`,
+/// while everything that compiles reads `get_loaded_all`.
+///
+/// This is how decl-gen macro output (`#[derive ...]`'s generated
+/// instances and lenses, `derive_beq! Point`'s) reaches the codegen
+/// pipeline -- spliced into the module that wrote the macro call, in the
+/// RAW form that pipeline expects. See `GraphExpansion`'s own doc
+/// comment for why the prepared form is not an alternative.
+def replace_main_decls (loaded : LoadedModules) (target_mp : ModulePath) (decls : List DeclS)
     : LoadedModules :=
     match loaded {
         LoadedModules.mk main all =>
-            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path (ModuleDecls.surface_d decls) in
-            let new_all : List ModuleInfo := replace_module_decls_s target_mp decls all in
+            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path decls in
+            let new_all : List ModuleInfo := replace_module_decls target_mp decls all in
             LoadedModules.mk new_main new_all
     }
 
@@ -7914,51 +7717,10 @@ def replace_main_decls_s (loaded : LoadedModules) (target_mp : ModulePath) (decl
 /// neither an inline literal nor an annotated `let` inside the branch
 /// works there.
 #[partial]
-def rebuild_target_scope (target_mp : ModulePath) (decls : List Decl) : Scope :=
-    { module_id := target_mp, scope := refine_scope_instances decls (build_scope_from_decls target_mp decls), parent := Option.none, elaboration_pass := false }
-
-/// `rebuild_target_scope`'s surface twin (S5.4): the post-expansion scope is
-/// built from the expanded `DeclS` graph, with no embed before it.
-def rebuild_target_scope_s (target_mp : ModulePath) (decls : List DeclS) : Scope :=
+def rebuild_target_scope (target_mp : ModulePath) (decls : List DeclS) : Scope :=
     let sd : ScopeData :=
         refine_scope_instances_s decls (build_scope_from_decls_s target_mp decls) in
     { module_id := target_mp, scope := sd, parent := Option.none, elaboration_pass := false }
-
-/// `loaded` with the MAIN module's own `decl_list` replaced by `decls` --
-/// in both the `main_module` field and the matching entry of
-/// `all_modules`. The two are separate lists and both have to agree:
-/// test discovery and the `main`-rename step read `get_loaded_main`,
-/// while everything that compiles reads `get_loaded_all`.
-///
-/// This is how decl-gen macro output (`#[derive ...]`'s generated
-/// instances and lenses, `derive_beq! Point`'s) reaches the codegen
-/// pipeline -- spliced into the module that wrote the macro call, in the
-/// RAW form that pipeline expects. See `GraphExpansion`'s own doc
-/// comment for why the prepared form is not an alternative.
-#[partial]
-def replace_module_decls (target_mp : ModulePath) (decls : List Decl) (mods : List ModuleInfo) : List ModuleInfo :=
-    match mods {
-        List.empty => List.empty,
-        List.cons m rest =>
-            // The choice is made in the DECL LIST, not by returning one
-            // struct literal or the other from an `if` -- a bare struct
-            // literal in `if`-branch position has no expected type to
-            // desugar against (see `AGENTS.md`), and `ModuleInfo.mk`'s
-            // first field is a `ModulePath`, so the wrong arm would not
-            // even type-check.
-            let chosen : List Decl := if modpath_eq m.path target_mp then decls else module_decls_of m in
-            let m2 : ModuleInfo := ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d chosen) in
-            List.cons m2 (replace_module_decls target_mp decls rest)
-    }
-
-#[partial]
-def replace_main_decls (loaded : LoadedModules) (target_mp : ModulePath) (decls : List Decl) : LoadedModules :=
-    match loaded {
-        LoadedModules.mk main all =>
-            let new_main : ModuleInfo := ModuleInfo.mk main.path main.file_path (ModuleDecls.expanded_d decls) in
-            let new_all : List ModuleInfo := replace_module_decls target_mp decls all in
-            LoadedModules.mk new_main new_all
-    }
 
 /// Read the target module from disk and elaborate it. The shape every
 /// non-server caller wants; `check_file_cached` and `elaborate_loaded_
@@ -7997,157 +7759,62 @@ pub def elaborate_loaded_modules_pure
 /// "target" is still the first loaded module (`get_loaded_main`); a batch
 /// caller checks the other targets against the resulting shared scope.
 ///
-/// `embed_modules_and_groups` is the entry: it embeds each module once and
-/// builds the `priv`-filtered groups in the same walk (see its own note).
+/// `embed_modules_and_groups` is the entry: it builds the `priv`-filtered
+/// groups in one walk (see its own note). Every module stays on the surface
+/// tree, so the main module is simply one of them.
 pub def elaborate_loaded_modules_pure_for_targets
     (loaded : LoadedModules) (targets : List ModulePath) (check_deps : Bool)
     : Result String ElaboratedModules :=
     let main : ModuleInfo := get_loaded_main loaded in
-    let main_path : ModulePath := main.path in
     match embed_modules_and_groups check_deps targets (get_loaded_all loaded) List.empty List.empty {
-        Pair.pair all_embedded decl_groups =>
-            // The main module is already IN `all_embedded`; share that entry
-            // rather than embedding the (largest) module a second time.
-            let main_embedded : ModuleInfo :=
-                match find_module_by_path all_embedded main_path {
-                    Option.some hit => hit,
-                    Option.none => module_info_embedded main,
-                } in
+        Pair.pair all_visible decl_groups =>
             elaborate_loaded_modules_groups
-                (make_loaded_modules main_embedded all_embedded) decl_groups check_deps,
+                (make_loaded_modules main all_visible) decl_groups check_deps,
     }
 
 /// The infix table, in the order `decl_groups_flatten` gave it: group order
-/// preserved, each group's own decls in order. Surface groups are read
-/// before any embed.
+/// preserved, each group's own decls in order.
 #[partial]
-def collect_infixes_tree (groups : List DeclGroupTree) : List Infix :=
+def collect_infixes_groups (groups : List DeclGroupS) : List Infix :=
+    match groups {
+        List.empty => List.empty,
+        List.cons g rest => list_append (collect_infixes_s g.decls) (collect_infixes_groups rest),
+    }
+
+/// Resolve one group's infix uses and KEEP the surface tree: C7/C8 chain
+/// after this, so the single embed happens at elaboration's boundary.
+def group_resolve_infix (infixes : List Infix) (g : DeclGroupS) : DeclGroupS :=
+    DeclGroupS.mk g.path (resolve_infix_decls_s infixes g.decls)
+
+#[partial]
+def groups_resolve_infix (infixes : List Infix) (groups : List DeclGroupS) : List DeclGroupS :=
     match groups {
         List.empty => List.empty,
         List.cons g rest =>
-            let here : List Infix :=
-                match g {
-                    DeclGroupTree.surface_g sg => collect_infixes_s sg.decls,
-                    DeclGroupTree.legacy_g lg => collect_infixes lg.decls,
-                } in
-            list_append here (collect_infixes_tree rest),
+            List.cons (group_resolve_infix infixes g) (groups_resolve_infix infixes rest),
     }
-
-/// Resolve one group on whichever tree it carries and KEEP that tree: C7/C8
-/// chain after this, so the embed happens once, after the last surface pass.
-/// A legacy group (the cache path) resolves with the legacy resolver,
-/// because the cache stores raw, unresolved embeds.
-def group_tree_resolve_infix (infixes : List Infix) (g : DeclGroupTree) : DeclGroupTree :=
-    match g {
-        DeclGroupTree.surface_g sg =>
-            DeclGroupTree.surface_g (DeclGroupS.mk sg.path (resolve_infix_decls_s infixes sg.decls)),
-        DeclGroupTree.legacy_g lg =>
-            DeclGroupTree.legacy_g (DeclGroup.mk lg.path (resolve_infix_decls infixes lg.decls)),
-    }
-
-#[partial]
-def groups_tree_resolve_infix (infixes : List Infix) (groups : List DeclGroupTree)
-    : List DeclGroupTree :=
-    match groups {
-        List.empty => List.empty,
-        List.cons g rest =>
-            List.cons (group_tree_resolve_infix infixes g) (groups_tree_resolve_infix infixes rest),
-    }
-
-/// C7's driver: an ALL-surface tree runs the surface promotion; a mixed tree
-/// embeds every group and runs the legacy pass over the whole list. That is
-/// the only representation-safe fallback -- promotion needs ONE global class
-/// table and a class-default body in the same representation as the
-/// instance, so a per-group dispatch would drop cross-arm instances.
-#[partial]
-def groups_tree_all_surface (groups : List DeclGroupTree) : Bool :=
-    match groups {
-        List.empty => true,
-        List.cons g rest =>
-            match g {
-                DeclGroupTree.surface_g _ => groups_tree_all_surface rest,
-                DeclGroupTree.legacy_g _ => false,
-            },
-    }
-
-#[partial]
-def groups_tree_surface_groups (groups : List DeclGroupTree) : List DeclGroupS :=
-    match groups {
-        List.empty => List.empty,
-        List.cons g rest =>
-            match g {
-                DeclGroupTree.surface_g sg => List.cons sg (groups_tree_surface_groups rest),
-                DeclGroupTree.legacy_g _ => groups_tree_surface_groups rest,
-            },
-    }
-
-#[partial]
-def groups_surface_to_tree (groups : List DeclGroupS) : List DeclGroupTree :=
-    match groups {
-        List.empty => List.empty,
-        List.cons g rest => List.cons (DeclGroupTree.surface_g g) (groups_surface_to_tree rest),
-    }
-
-#[partial]
-def groups_legacy_to_tree (groups : List DeclGroup) : List DeclGroupTree :=
-    match groups {
-        List.empty => List.empty,
-        List.cons g rest => List.cons (DeclGroupTree.legacy_g g) (groups_legacy_to_tree rest),
-    }
-
-def promote_instance_decl_groups_tree (groups : List DeclGroupTree) : List DeclGroupTree :=
-    if groups_tree_all_surface groups
-    then groups_surface_to_tree (promote_instance_decl_groups_s (groups_tree_surface_groups groups))
-    else groups_legacy_to_tree
-        (promote_instance_decl_groups
-            (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
-
-/// C8's driver, the same all-surface / embed-all split as C7.
-def add_constraint_dict_params_decl_groups_tree (groups : List DeclGroupTree)
-    : List DeclGroupTree :=
-    if groups_tree_all_surface groups
-    then groups_surface_to_tree
-        (add_constraint_dict_params_decl_groups_s (groups_tree_surface_groups groups))
-    else groups_legacy_to_tree
-        (add_constraint_dict_params_decl_groups
-            (List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups))
 
 /// S5.2: the pre-check chain (infix -> promotion -> dictionary
-/// parameters) over the tree, embedded ONCE afterwards. An all-surface tree
-/// runs the surface passes; a mixed tree (a cache-embedded module) embeds
-/// and runs the legacy passes. This is the shared entry both the checker
-/// path and `compile_input_of_modules` use, so the build path runs the
-/// same passes over the same qualified tree.
-pub def precheck_decl_groups (groups : List DeclGroupTree) : List DeclGroup :=
-    let infixes : List Infix := collect_infixes_tree groups in
-    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes groups in
-    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
-    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
-    List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) prepared
-
-/// `precheck_decl_groups`'s surface half: the same chain, kept on `DeclS`
-/// (S5.4). Precondition: `groups_tree_all_surface` -- a mixed tree has no
-/// surface form at all, so its caller takes the legacy path instead.
-pub def precheck_decl_groups_s (groups : List DeclGroupTree) : List DeclGroupS :=
-    let infixes : List Infix := collect_infixes_tree groups in
-    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes groups in
-    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
-    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
-    groups_tree_surface_groups prepared
+/// parameters) over the surface tree. This is the shared entry both the
+/// checker path and `compile_input_of_modules` use, so the build path runs
+/// the same passes over the same qualified tree.
+pub def precheck_decl_groups (groups : List DeclGroupS) : List DeclGroupS :=
+    let infixes : List Infix := collect_infixes_groups groups in
+    let resolved : List DeclGroupS := groups_resolve_infix infixes groups in
+    let promoted : List DeclGroupS := promote_instance_decl_groups_s resolved in
+    add_constraint_dict_params_decl_groups_s promoted
 
 /// The build front end's first half (S5.6): the post-pre-check scope and
-/// the embedded declaration list, on the same all-surface split as the
-/// checker's `elaborate_loaded_modules_groups`. A fresh, qualified build is
-/// all `surface_d`, so the pre-check chain and the scope build both run on
-/// `DeclS`, and the list is embedded ONCE -- per declaration, at this
-/// boundary -- for the desugaring/elaboration that follows.
+/// the embedded declaration list. The pre-check chain and the scope build
+/// both run on `DeclS`, and the list is embedded ONCE -- per declaration, at
+/// this boundary -- for the desugaring/elaboration that follows.
 pub struct PreparedDecls {
     scope : Scope,
     decls : List Decl,
 }
 
-def prepare_decl_groups_s (target_mp : ModulePath) (groups : List DeclGroupTree) : PreparedDecls :=
-    let prepared : List DeclGroupS := precheck_decl_groups_s groups in
+pub def prepare_decl_groups (target_mp : ModulePath) (groups : List DeclGroupS) : PreparedDecls :=
+    let prepared : List DeclGroupS := precheck_decl_groups groups in
     let flat : List DeclS := decl_groups_s_flatten prepared in
     let scope_data : ScopeData :=
         refine_scope_instances_s flat (build_scope_from_groups_s prepared) in
@@ -8155,116 +7822,32 @@ def prepare_decl_groups_s (target_mp : ModulePath) (groups : List DeclGroupTree)
         { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
     { scope := scope, decls := surface_decls_to_legacy flat }
 
-def prepare_decl_groups_legacy (target_mp : ModulePath) (groups : List DeclGroupTree)
-    : PreparedDecls :=
-    let prepared : List DeclGroup := precheck_decl_groups groups in
-    let flat : List Decl := decl_groups_flatten prepared in
-    let scope_data : ScopeData :=
-        refine_scope_instances flat (build_scope_from_decls target_mp flat) in
-    let scope : Scope :=
-        { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
-    { scope := scope, decls := flat }
-
-pub def prepare_decl_groups (target_mp : ModulePath) (groups : List DeclGroupTree)
-    : PreparedDecls :=
-    if groups_tree_all_surface groups
-    then prepare_decl_groups_s target_mp groups
-    else prepare_decl_groups_legacy target_mp groups
-
-/// A module's own surface decls -- `module_decls_of`'s twin for the
-/// all-surface path. A cached embedded module has no surface form; the
-/// caller's `modules_all_surface` precondition excludes it.
-def module_decls_s_of (m : ModuleInfo) : List DeclS :=
-    match m.decl_list {
-        ModuleDecls.surface_d ds => ds,
-        ModuleDecls.expanded_d _ => List.empty,
-    }
-
 /// Every module as an UNFILTERED group, in the pipeline's order (REVERSE
 /// load order, each module's decls in order -- exactly what
 /// `collect_all_decls_from_modules` produced and what
 /// `embed_modules_and_groups` builds). The build path compiles every
 /// module's declarations, so no `priv` filter applies here -- unlike
 /// `embed_modules_and_groups`, which is the checker's `priv`-scoped view.
-/// A surface module stays a surface group (no raw embed), which is what
-/// keeps the pre-check chain on the `DeclS` tree.
-pub def module_decl_groups_unfiltered (mods : List ModuleInfo) : List DeclGroupTree :=
-    List.reverse (List.map (fn (m : ModuleInfo) => module_decl_group_of m) mods)
+pub def module_decl_groups_unfiltered (mods : List ModuleInfo) : List DeclGroupS :=
+    List.reverse (List.map (fn (m : ModuleInfo) => DeclGroupS.mk m.path m.decl_list) mods)
 
-def module_decl_group_of (m : ModuleInfo) : DeclGroupTree :=
-    match m.decl_list {
-        ModuleDecls.surface_d ds => DeclGroupTree.surface_g (DeclGroupS.mk m.path ds),
-        ModuleDecls.expanded_d ds => DeclGroupTree.legacy_g (DeclGroup.mk m.path ds),
-    }
-
-/// The pipeline half, legacy form: `decl_groups` is the `priv`-filtered
-/// group list `embed_modules_and_groups` produced. A surface group is
-/// infix-resolved on its own tree and embedded here, exactly once; a legacy
-/// group takes the legacy resolver.
-def elaborate_loaded_modules_groups_legacy
-    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
-    : Result String ElaboratedModules :=
-    let target_module : ModuleInfo := get_loaded_main loaded in
-    let target_path : ModulePath := target_module.path in
-    let infixes : List Infix := collect_infixes_tree decl_groups in
-    let dict_paramed : List DeclGroup := precheck_decl_groups decl_groups in
-    let dict_paramed_flat : List Decl := decl_groups_flatten dict_paramed in
-    let main_module : ModuleInfo := get_loaded_main loaded in
-    let target_mp : ModulePath := main_module.path in
-    let scope_data : ScopeData :=
-        refine_scope_instances dict_paramed_flat (build_scope_from_groups dict_paramed) in
-    let scope : Scope :=
-        { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
-    let target_decls_raw : List Decl := module_decls_of main_module in
-    let target_decls_pre : List Decl :=
-        if check_deps then
-            dict_paramed_flat
-        else
-            add_constraint_dict_params_decls (promote_instance_defs (resolve_infix_decls infixes target_decls_raw)) in
-    let dep_mods : List ModuleInfo :=
-        List.filter (fn (m : ModuleInfo) => Bool.not (modpath_eq m.path target_mp)) (get_loaded_all loaded) in
-    let expansion_result : Result String GraphExpansion :=
-        expand_decls_graph scope dict_paramed_flat target_decls_pre target_decls_raw dep_mods in
-    match expansion_result {
-        Result.err e => Result.err e,
-        Result.ok expansion =>
-            let dict_paramed2 : List Decl := expansion.graph in
-            let target_decls_pre2 : List Decl := expansion.target in
-            let did_change : Bool := expansion.changed in
-            let scope2 : Scope :=
-                if did_change then rebuild_target_scope target_mp dict_paramed2 else scope in
-            let known_names : List Identifier := names_of_decls dict_paramed2 in
-            let target_decls : List Decl := elaborate_def_typs target_decls_pre2 known_names in
-            let raw_changed : Bool := expansion.raw_changed in
-            let loaded_main_patched : LoadedModules :=
-                if raw_changed then replace_main_decls loaded target_mp expansion.raw_target else loaded in
-            let loaded2 : LoadedModules := replace_dep_module_decls loaded_main_patched expansion.raw_all in
-            let elaborated : ElaboratedModules :=
-                { scope := scope2, target_decls := target_decls,
-                    elaborated_decls := dict_paramed2, loaded := loaded2 } in
-            Result.ok elaborated,
-    }
-
-/// The pipeline over `DeclS` (S5.4): the pre-check chain, the scope build
-/// and the graph pass all run on the surface tree, and the ONE embed happens
+/// THE elaboration pipeline (S5.4): the pre-check chain, the scope build and
+/// the graph pass all run on the surface tree, and the ONE embed happens
 /// after the graph pass -- only for the two lists `ElaboratedModules` (and
-/// therefore the checker and codegen) consume. Precondition: every group is
-/// a surface group and every module is `surface_d`, which the dispatcher
-/// checks; a mixed set has no surface form (there is no Term->Surface
-/// inverse) and takes the legacy path instead.
-def elaborate_loaded_modules_groups_s
-    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
+/// therefore the checker and codegen) consume.
+def elaborate_loaded_modules_groups
+    (loaded : LoadedModules) (decl_groups : List DeclGroupS) (check_deps : Bool)
     : Result String ElaboratedModules :=
     let target_module : ModuleInfo := get_loaded_main loaded in
     let target_mp : ModulePath := target_module.path in
-    let infixes : List Infix := collect_infixes_tree decl_groups in
-    let dict_paramed : List DeclGroupS := precheck_decl_groups_s decl_groups in
+    let infixes : List Infix := collect_infixes_groups decl_groups in
+    let dict_paramed : List DeclGroupS := precheck_decl_groups decl_groups in
     let dict_paramed_flat : List DeclS := decl_groups_s_flatten dict_paramed in
     let scope_data : ScopeData :=
         refine_scope_instances_s dict_paramed_flat (build_scope_from_groups_s dict_paramed) in
     let scope : Scope :=
         { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
-    let target_decls_raw : List DeclS := module_decls_s_of target_module in
+    let target_decls_raw : List DeclS := target_module.decl_list in
     let target_decls_pre : List DeclS :=
         if check_deps then
             dict_paramed_flat
@@ -8274,7 +7857,7 @@ def elaborate_loaded_modules_groups_s
     let dep_mods : List (Pair ModulePath (List DeclS)) :=
         List.filter_map (fn (m : ModuleInfo) =>
             if modpath_eq m.path target_mp then Option.none
-            else Option.some (Pair.pair m.path (module_decls_s_of m))) (get_loaded_all loaded) in
+            else Option.some (Pair.pair m.path m.decl_list)) (get_loaded_all loaded) in
     let expansion_result : Result String GraphExpansionS :=
         expand_decls_graph_s scope dict_paramed_flat target_decls_pre target_decls_raw dep_mods in
     match expansion_result {
@@ -8286,30 +7869,20 @@ def elaborate_loaded_modules_groups_s
             let target_decls_pre2 : List Decl := surface_decls_to_legacy target_pre2_s in
             let did_change : Bool := expansion.changed in
             let scope2 : Scope :=
-                if did_change then rebuild_target_scope_s target_mp dict_paramed2_s else scope in
+                if did_change then rebuild_target_scope target_mp dict_paramed2_s else scope in
             let known_names : List Identifier := names_of_decls dict_paramed2 in
-            let target_decls : List Decl := elaborate_def_typs target_decls_pre2 known_names in
+            let target_decls : List CheckedDecl :=
+                elaborate_def_typs_checked (surface_decls_to_checked target_pre2_s) known_names in
+            let elaborated_decls : List CheckedDecl := surface_decls_to_checked dict_paramed2_s in
             let raw_changed : Bool := expansion.raw_changed in
             let loaded_main_patched : LoadedModules :=
-                if raw_changed then replace_main_decls_s loaded target_mp expansion.raw_target else loaded in
-            let loaded2 : LoadedModules := replace_dep_module_decls_s loaded_main_patched expansion.raw_all in
+                if raw_changed then replace_main_decls loaded target_mp expansion.raw_target else loaded in
+            let loaded2 : LoadedModules := replace_dep_module_decls loaded_main_patched expansion.raw_all in
             let elaborated : ElaboratedModules :=
                 { scope := scope2, target_decls := target_decls,
-                    elaborated_decls := dict_paramed2, loaded := loaded2 } in
+                    elaborated_decls := elaborated_decls, loaded := loaded2 } in
             Result.ok elaborated,
     }
-
-/// The entry both the checker and the build share: an all-surface set runs
-/// the surface pipeline, anything else (a cached embedded module) the
-/// legacy one. The two are byte-identical by construction -- the surface
-/// pass is the legacy pass's twin over the same tree (pinned in
-/// `lang/src/tests/surface_tests.mo`).
-def elaborate_loaded_modules_groups
-    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
-    : Result String ElaboratedModules :=
-    if groups_tree_all_surface decl_groups && modules_all_surface (get_loaded_all loaded)
-    then elaborate_loaded_modules_groups_s loaded decl_groups check_deps
-    else elaborate_loaded_modules_groups_legacy loaded decl_groups check_deps
 
 // --- Batched check: one load + one elaboration per run -----------------
 //
@@ -8532,21 +8105,33 @@ def split_macro_targets (targets : List LoadedTarget)
             else split_macro_targets rest (List.cons t batchable) macro_targets,
     }
 
+/// The infix table across every loaded module's OWN surface decls. The
+/// batch checker resolves each target's raw declarations, and those still
+/// carry `infix` declarations (a checked list does not).
 #[partial]
-def elaborated_scope_data (em : ElaboratedModules) : ScopeData :=
-    match em {
-        ElaboratedModules.mk sc _td _ed _ld =>
-            match sc {
-                Scope.mk _mid sd _parent _inc => sd,
-            },
+def collect_infixes_loaded (mods : List ModuleInfo) : List Infix :=
+    match mods {
+        List.empty => List.empty,
+        List.cons m rest => list_append (collect_infixes_s m.decl_list) (collect_infixes_loaded rest),
     }
+
+#[partial]
+def elaborated_scope_data (em : ElaboratedModules) : ScopeData := match em {
+    ElaboratedModules.mk sc _td _ed _ld =>
+        match sc {
+            Scope.mk _mid sd _parent _inc => sd,
+        },
+}
 
 #[partial]
 def finish_batch (em : ElaboratedModules) (targets : List (Pair String ModulePath))
     (cache : ModuleInfoCache) (verbose : Bool) : IO BatchCheckResult :=
     let scope_data : ScopeData := elaborated_scope_data em in
-    let infixes : List Infix := collect_infixes em.elaborated_decls in
-    let known : List Identifier := names_of_decls em.elaborated_decls in
+    // `elaborated_decls` is checked now, and a checked list has no pre-check
+    // forms, so the infix table comes from the loaded modules' surface trees
+    // where the `infix` declarations still live.
+    let infixes : List Infix := collect_infixes_loaded (get_loaded_all em.loaded) in
+    let known : List Identifier := names_of_decls (checked_decls_to_decls em.elaborated_decls) in
     finish_batch_go em targets (get_loaded_all em.loaded) scope_data infixes known cache verbose List.empty
 
 #[partial]
@@ -8585,12 +8170,14 @@ def check_one_batch_target (file : String) (mp : ModulePath) (all : List ModuleI
             let r : FileCheckResult := { path := Path.unsafe file, diagnostics := diags, warnings := List.empty } in
             IO.pure r,
         Option.some info => do {
-            let raw : List Decl := module_decls_of info;
+            // The target's own surface decls, run through the same
+            // pre-check chain and embedded once for the checker.
+            let raw : List DeclS := info.decl_list;
+            let prepared : List DeclS :=
+                add_constraint_dict_params_decls_s
+                    (promote_instance_defs_s (resolve_infix_decls_s infixes raw));
             let decls : List Decl :=
-                elaborate_def_typs
-                    (add_constraint_dict_params_decls
-                        (promote_instance_defs (resolve_infix_decls infixes raw)))
-                    known;
+                elaborate_def_typs (surface_decls_to_legacy prepared) known;
             let scope : Scope :=
                 { module_id := mp, scope := scope_data, parent := Option.none, elaboration_pass := false };
             let mode <- Mote.affine_mode_of_path (Path.unsafe file);
@@ -8781,15 +8368,14 @@ pub def check_files_cached (cache : ModuleInfoCache) (files : List String)
 def test_flatten_for_targets_keeps_a_targets_priv : Bool :=
     let targets : List ModulePath :=
         List.cons (ModulePath.mk (List.cons (Identifier.id "Owner") List.empty)) List.empty in
-    let groups : List DeclGroupTree :=
+    let groups : List DeclGroupS :=
         match embed_modules_and_groups false targets
             (List.cons priv_module_info List.empty) List.empty List.empty {
             Pair.pair _mods gs => gs,
         } in
-    let legacy : List DeclGroup :=
-        List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) groups in
+    let flat : List DeclS := decl_groups_s_flatten groups in
     let names : List String :=
-        List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (decl_groups_flatten legacy) in
+        List.map (fn (d : Decl) => show_name_path (Decl.to_name d)) (surface_decls_to_legacy flat) in
     List.any (fn (n : String) => String.beq n "hidden") names
 
 #[partial]
@@ -8797,7 +8383,7 @@ def dummy_loaded_target (name : String) (group_key : String) : LoadedTarget :=
     let mp : ModulePath :=
         ModulePath.mk (List.cons (Identifier.id name) List.empty) in
     let file_name : String := String.concat name ".mo" in
-    let mi : ModuleInfo := ModuleInfo.mk mp (Path.unsafe file_name) (ModuleDecls.expanded_d List.empty) in
+    let mi : ModuleInfo := ModuleInfo.mk mp (Path.unsafe file_name) List.empty in
     let lm : LoadedModules := LoadedModules.mk mi (List.cons mi List.empty) in
     let t : LoadedTarget := { file := file_name, loaded := lm, group := group_key } in
     t
@@ -8882,22 +8468,9 @@ def elaborate_loaded_modules_cached_go (file_path : String) (check_deps : Bool) 
     // the identical note in `collect_dep_module_infos` above.
     let elaborated_result : Result String ElaboratedModules <- elaborate_loaded_set source lc.loaded check_deps;
     let _t_post : I64 <- bench_step verbose "  elab: post-load (pure)" t0 0;
-    // Hand the cache the SAME embedded modules the result carries, so a
-    // batch run stops retaining each group's surface tree beside its
-    // embedded one (`module_info_cache_embedded`'s own note).
-    let cache_after : ModuleInfoCache :=
-        match elaborated_result {
-            Result.ok em => module_info_cache_embedded (get_loaded_all em.loaded) out_cache,
-            // A gate failure still has the raw set (`lc.loaded`): embedding
-            // it keeps a retried target on one tree. A load failure has
-            // nothing to embed, so the cache is left as it was.
-            Result.err _ =>
-                match lc.loaded {
-                    Result.ok lm => module_info_cache_embedded (get_loaded_all lm) out_cache,
-                    Result.err _ => out_cache,
-                },
-        };
-    let out : ElaboratedAndCache := { elaborated := elaborated_result, cache := cache_after };
+    // The cache already holds the surface modules the load produced; there
+    // is no second tree to replace it with (S5.7 deleted the raw embed).
+    let out : ElaboratedAndCache := { elaborated := elaborated_result, cache := out_cache };
     return out
 }
 
@@ -10867,7 +10440,8 @@ def test_elaborate_loaded_modules_resolves_file_with_no_use_decls : IO Bool := d
                 Result.err _ => return false,
                 Result.ok em => do {
                     let locals : LocalScope := { vars := List.empty, parent := Option.none };
-                    let diags <- check_module_with_scope em.scope em.target_decls locals Option.none false;
+                    let target : List Decl := checked_decls_to_decls em.target_decls;
+                    let diags <- check_module_with_scope em.scope target locals Option.none false;
                     return (match diags {
                         List.empty => true,
                         List.cons _ _ => false,
@@ -11281,7 +10855,7 @@ def test_undeclared_mote_error_names_working_directory_paths : Bool :=
         Option.some m =>
             let info : ModuleInfo :=
                 ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "src/lib.mo")
-                    (ModuleDecls.expanded_d List.empty) in
+                    List.empty in
             let u : ModulePath := ModulePath.mk [Identifier.id "foo", Identifier.id "lib"] in
             let msg : String := undeclared_mote_error m info u "foo" "foo" in
             if String.contains msg "to mote.toml"
@@ -11302,7 +10876,7 @@ def test_undeclared_mote_error_names_a_nested_manifest : Bool :=
         Option.some m =>
             let info : ModuleInfo :=
                 ModuleInfo.mk (ModulePath.mk [Identifier.id "lib"]) (Path.unsafe "greet/src/lib.mo")
-                    (ModuleDecls.expanded_d List.empty) in
+                    List.empty in
             let u : ModulePath := ModulePath.mk [Identifier.id "foo", Identifier.id "lib"] in
             let msg : String := undeclared_mote_error m info u "foo" "foo" in
             if String.contains msg "to greet/mote.toml"

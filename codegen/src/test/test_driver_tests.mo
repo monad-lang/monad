@@ -5,9 +5,10 @@ use lib::errors {CodegenError}
 use lib::qualify {qualified_def_name_str, qualify_modules}
 use lib::test::support {qtest_def}
 use lang::types {
-    Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs, num, package_private,
-    show_identifier, struct_lit, use_bare,
+    Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs,
+    num, package_private, show_identifier, struct_lit, use_bare,
 }
+use lang::surface {DeclS, DefS, SLiteral, Surface}
 use lib::emit {
     CompileInput, compile_db_module_with_debug, compile_input_of_modules, emit_type_head_is_io,
     gate_then, validate_reachable_elaborated
@@ -62,6 +63,9 @@ def dummy_npath (name : String) : NamePath := NamePath.mk (List.cons (Identifier
 
 def dummy_def (name : String) (attrs : List Attribute) : Def :=
     Def.mk (dummy_npath name) Term.hole (Term.lit (Literal.num 1 NumSuffix.i64)) List.empty attrs Visibility.package_private List.empty
+
+def dummy_def_s (name : String) (attrs : List Attribute) : DefS :=
+    DefS.mk (dummy_npath name) Surface.hole (Surface.lit (SLiteral.num 1 NumSuffix.i64)) List.empty attrs Visibility.package_private List.empty
 
 /// A `Def` whose declared type is `Bool` / `IO Bool`, for
 /// `classify_test_def`. The type term is built the same way the parser
@@ -165,18 +169,18 @@ def test_display_prefix_of_joins_with_colons : Bool :=
 /// merely CONTAINING "main" keeps its name.
 #[test]
 def test_rename_user_main_renames_only_main : Bool :=
-    let decl_list : List Decl :=
-        List.cons (Decl.def_d (dummy_def "main" no_attrs))
-            (List.cons (Decl.def_d (dummy_def "main_helper" no_attrs)) List.empty) in
-    let renamed : List Decl := rename_user_main decl_list in
+    let decl_list : List DeclS :=
+        List.cons (DeclS.def_ds (dummy_def_s "main" no_attrs))
+            (List.cons (DeclS.def_ds (dummy_def_s "main_helper" no_attrs)) List.empty) in
+    let renamed : List DeclS := rename_user_main decl_list in
     match renamed {
         List.cons d1 rest =>
             match d1 {
-                Decl.def_d dv1 =>
-                    String.beq (name_path_to_str (Def.name dv1)) "__monad_user_entry" &&
+                DeclS.def_ds dv1 =>
+                    String.beq (name_path_to_str dv1.name) "__monad_user_entry" &&
                     match rest {
                         List.cons d2 _ => match d2 {
-                            Decl.def_d dv2 => String.beq (name_path_to_str (Def.name dv2)) "main_helper",
+                            DeclS.def_ds dv2 => String.beq (name_path_to_str dv2.name) "main_helper",
                             _ => false,
                         },
                         List.empty => false,
@@ -188,9 +192,9 @@ def test_rename_user_main_renames_only_main : Bool :=
 
 #[test]
 def test_rename_user_main_keeps_decl_count : Bool :=
-    let decl_list : List Decl :=
-        List.cons (Decl.def_d (dummy_def "main" no_attrs))
-            (List.cons (Decl.def_d (dummy_def "helper" no_attrs)) List.empty) in
+    let decl_list : List DeclS :=
+        List.cons (DeclS.def_ds (dummy_def_s "main" no_attrs))
+            (List.cons (DeclS.def_ds (dummy_def_s "helper" no_attrs)) List.empty) in
     I64.beq (List.length (rename_user_main decl_list)) 2
 
 /// The degenerate zero-test driver must still PARSE -- the caller

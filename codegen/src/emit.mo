@@ -101,7 +101,7 @@ use lang::module {
     elaborate_def_typs, elaborate_module_decls_best_effort,
     elaborate_module_decls_reporting, get_loaded_all, get_loaded_main,
     module_decl_groups_unfiltered, prepare_decl_groups,
-    resolve_open_aliases_in_modules_s
+    resolve_open_aliases_in_modules
 }
 use lang::scope {
     alias_map_empty, alias_map_insert, alias_map_lookup,
@@ -7143,10 +7143,9 @@ pub struct CompileInput {
 #[partial]
 pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List ModuleInfo) (verbose : Bool) : IO CompileInput := do {
     // S5.2/S5.6: the pre-check chain and the scope build run on the tree the
-    // modules carry. A fresh qualified build is all `surface_d` (Stages
-    // 0b/0c keep it there), so both run on `DeclS` and the list is embedded
-    // once, per declaration, inside `prepare_decl_groups`; a mixed set (the
-    // test driver's unqualified fallback) keeps the legacy passes.
+    // modules carry. Every loaded module is the surface tree Stages 0b/0c
+    // produced, so both run on `DeclS` and the list is embedded once, per
+    // declaration, inside `prepare_decl_groups`.
     let groups := module_decl_groups_unfiltered qualified_mods;
     let t_scope : I64 <- Bench.now;
     let prepared : PreparedDecls := prepare_decl_groups target_mp groups;
@@ -7223,7 +7222,7 @@ pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbos
 /// anything: what `monad kernels` prints.
 #[partial]
 pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Result CodegenError (List KernelPlan)) := do {
-    let aliased_mods := resolve_open_aliases_in_modules_s (get_loaded_all loaded);
+    let aliased_mods := resolve_open_aliases_in_modules (get_loaded_all loaded);
     let qualify_result <- qualify_modules verbose aliased_mods;
     match qualify_result {
         Result.err e => return (Result.err e),
@@ -7356,7 +7355,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
     // to 181) this fixes.
     stage verbose "resolve open aliases";
     let t_open_alias : I64 <- Bench.now;
-    let aliased_mods := resolve_open_aliases_in_modules_s all_mods;
+    let aliased_mods := resolve_open_aliases_in_modules all_mods;
     if verbose then do {
         Bench.report_since "open_alias_resolve" t_open_alias;
         return unit

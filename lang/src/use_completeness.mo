@@ -38,11 +38,10 @@
 ///   covers every name expansion declares but the consumer does not
 ///   write.
 
-use lang::types {minor_bodies,
-    Attribute, Class, ClassDef, DebugName, Decl, Def, Identifier, InductConstructor,
-    Inductive, Instance, Literal, MatchCase, ModuleMap, ModulePath, ModuleSet, NamePath,
-    NameMap, NamePathSet, Param, QualifiedName, QualifiedNameSet, Struct, StructField,
-    Term, TypeConstraint, UseFilter, UseItem, OpenFilter, StructLitField, Visibility,
+use lang::types {
+    Attribute, DebugName, Identifier, ModuleMap, ModulePath, ModuleSet, NamePath,
+    NameMap, NamePathSet, QualifiedName, QualifiedNameSet,
+    TypeConstraint, UseFilter, UseItem, OpenFilter, Visibility,
     id_eq, module_mote_of, module_path_is_empty, module_path_to_string_colon, open_all, open_only,
     sentinel, show_identifier, show_module_path, show_name_path, name_path_similar, npath_last, qn_of,
     module_map_empty, module_map_insert, module_map_lookup, module_path_as_npath,
@@ -52,11 +51,16 @@ use lang::types {minor_bodies,
     qualified_name_set_empty, qualified_name_set_insert, qualified_name_set_member,
     use_bare, use_glob, use_items, use_name, use_rename, use_sub, use_sub_rename,
 }
-use lib::parser {decls_parser_located}
+use lang::surface {
+    ClassDefS, ClassS, DeclS, DefS, InductConstructorS, InductiveS, InstanceS, ParamS,
+    SCon, SLiteral, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
+}
+use lib::cfg {CfgEnv, CfgEnv.empty}
+use lib::parser {decls_parser_located_cfg_s}
 use parsec::core {ParseResult, Text}
 use lib::scope {modpath_eq}
 use lib::typecheck::macro_queue {
-    DeriveHandlerReg, derive_handler_regs_of_decls, derive_targets_of_args,
+    DeriveHandlerReg, derive_handler_regs_of_decls_s, derive_targets_of_args,
 }
 use std::map {HashMap}
 
@@ -384,12 +388,12 @@ def use_filter_has (name : NamePath) (filter : UseFilter) : Bool :=
 
 /// The module whose PUBLIC `use` re-exports `name` from `decls`.
 #[terminating]
-def reexport_owner_of (name : NamePath) (decls : List Decl) : Option ModulePath :=
+def reexport_owner_of (name : NamePath) (decls : List DeclS) : Option ModulePath :=
     match decls {
         List.empty => Option.none,
         List.cons d rest =>
             match d {
-                Decl.use_d path filter public =>
+                DeclS.use_ds path filter public =>
                     if public && use_filter_has name filter
                     then Option.some path
                     else reexport_owner_of name rest,
@@ -397,7 +401,7 @@ def reexport_owner_of (name : NamePath) (decls : List Decl) : Option ModulePath 
             },
     }
 
-def select_reexport (world : List (Pair ModulePath (List Decl))) (path : ModulePath)
+def select_reexport (world : List (Pair ModulePath (List DeclS))) (path : ModulePath)
     (name : NamePath) (m : ModuleMap Selection) : ModuleMap Selection :=
     select_reexport_chain world path name m 16
 
@@ -406,7 +410,7 @@ def select_reexport (world : List (Pair ModulePath (List Decl))) (path : ModuleP
 /// re-export `X` again from `other_mote::x` (forge gap G12). Each hop's
 /// module is allowed `name`. `depth` bounds a re-export cycle.
 #[terminating]
-def select_reexport_chain (world : List (Pair ModulePath (List Decl))) (path : ModulePath)
+def select_reexport_chain (world : List (Pair ModulePath (List DeclS))) (path : ModulePath)
     (name : NamePath) (m : ModuleMap Selection) (depth : I64) : ModuleMap Selection :=
     if I64.lt depth 1
     then m
@@ -421,7 +425,7 @@ def select_reexport_chain (world : List (Pair ModulePath (List Decl))) (path : M
     }
 
 #[terminating]
-def select_reexport_items (world : List (Pair ModulePath (List Decl))) (path : ModulePath)
+def select_reexport_items (world : List (Pair ModulePath (List DeclS))) (path : ModulePath)
     (items : List UseItem) (m : ModuleMap Selection) : ModuleMap Selection :=
     match items {
         List.empty => m,
@@ -438,13 +442,13 @@ def select_reexport_items (world : List (Pair ModulePath (List Decl))) (path : M
     }
 
 #[terminating]
-def sel_map_of_reexports (world : List (Pair ModulePath (List Decl)))
-    (decls : List Decl) (m : ModuleMap Selection) : ModuleMap Selection :=
+def sel_map_of_reexports (world : List (Pair ModulePath (List DeclS)))
+    (decls : List DeclS) (m : ModuleMap Selection) : ModuleMap Selection :=
     match decls {
         List.empty => m,
         List.cons d rest =>
             match d {
-                Decl.use_d path filter _public =>
+                DeclS.use_ds path filter _public =>
                     match filter {
                         UseFilter.use_bare => sel_map_of_reexports world rest m,
                         UseFilter.use_items items =>
@@ -490,12 +494,12 @@ def sel_map_of_use (path : ModulePath) (filter : UseFilter) (m : ModuleMap Selec
 /// module it names. A module absent from the map is not imported by
 /// name at all: the consumer itself, or one of the ambient modules.
 #[partial]
-def sel_map_of_decls (decls : List Decl) (m : ModuleMap Selection) : ModuleMap Selection :=
+def sel_map_of_decls (decls : List DeclS) (m : ModuleMap Selection) : ModuleMap Selection :=
     match decls {
         List.empty => m,
         List.cons d rest =>
             match d {
-                Decl.use_d path filter _public => sel_map_of_decls rest (sel_map_of_use path filter m),
+                DeclS.use_ds path filter _public => sel_map_of_decls rest (sel_map_of_use path filter m),
                 _ => sel_map_of_decls rest m,
             },
     }
@@ -522,7 +526,7 @@ def std_module_path : ModulePath := ModulePath.mk [Identifier.id "std"]
 
 /// Every module the world holds at `path`, or `none`.
 #[partial]
-def world_decls_of (world : List (Pair ModulePath (List Decl))) (path : ModulePath) : Option (List Decl) :=
+def world_decls_of (world : List (Pair ModulePath (List DeclS))) (path : ModulePath) : Option (List DeclS) :=
     match world {
         List.empty => Option.none,
         List.cons entry rest =>
@@ -536,12 +540,12 @@ def world_decls_of (world : List (Pair ModulePath (List Decl))) (path : ModulePa
 
 /// The modules a `pub use` names.
 #[partial]
-def pub_use_targets (decls : List Decl) (acc : List ModulePath) : List ModulePath :=
+def pub_use_targets (decls : List DeclS) (acc : List ModulePath) : List ModulePath :=
     match decls {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                Decl.use_d path _filter public =>
+                DeclS.use_ds path _filter public =>
                     if public
                     then pub_use_targets rest (List.cons path acc)
                     else pub_use_targets rest acc,
@@ -551,7 +555,7 @@ def pub_use_targets (decls : List Decl) (acc : List ModulePath) : List ModulePat
 
 /// The `pub use` closure of the ambient trio among the loaded world.
 #[partial]
-def ambient_go (world : List (Pair ModulePath (List Decl))) (frontier : List ModulePath) (seen : ModuleSet) : ModuleSet :=
+def ambient_go (world : List (Pair ModulePath (List DeclS))) (frontier : List ModulePath) (seen : ModuleSet) : ModuleSet :=
     match frontier {
         List.empty => seen,
         List.cons mp rest =>
@@ -565,7 +569,7 @@ def ambient_go (world : List (Pair ModulePath (List Decl))) (frontier : List Mod
                 },
     }
 
-def ambient_seen (world : List (Pair ModulePath (List Decl))) : ModuleSet :=
+def ambient_seen (world : List (Pair ModulePath (List DeclS))) : ModuleSet :=
     ambient_go world [prelude_module_path, init_module_path, std_module_path] module_set_empty
 
 // ─── The declaration index ──────────────────────────────────────────
@@ -605,12 +609,12 @@ def index_ctor (owner : ModulePath) (ind : NamePath) (vis : Visibility) (name : 
 /// visibility one. Constructors are the opposite case (`index_ctor`
 /// indexes both) because source writes them bare.
 #[partial]
-def index_class_methods (owner : ModulePath) (cls : Identifier) (vis : Visibility) (methods : List ClassDef) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
+def index_class_methods (owner : ModulePath) (cls : Identifier) (vis : Visibility) (methods : List ClassDefS) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
     match methods {
         List.empty => m,
         List.cons md rest =>
             match md {
-                ClassDef.mk name _typ _default =>
+                ClassDefS.mk name _typ _default =>
                     let spelling : NamePath :=
                         match npath_segments (NamePath.mk [cls]) {
                             NamePath.mk cids =>
@@ -626,11 +630,11 @@ def index_class_methods (owner : ModulePath) (cls : Identifier) (vis : Visibilit
     }
 
 #[partial]
-def index_decl (owner : ModulePath) (d : Decl) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
+def index_decl (owner : ModulePath) (d : DeclS) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
     match d {
-        Decl.def_d def_ =>
+        DeclS.def_ds def_ =>
             match def_ {
-                Def.mk { name, vis, .. } =>
+                DefS.mk { name, vis, .. } =>
                     let np : NamePath := npath_segments name in
                     index_add_row np
                         { owner := owner, name := np, bare_tail := npath_tail np, is_ctor := false, vis := vis }
@@ -643,39 +647,39 @@ def index_decl (owner : ModulePath) (d : Decl) (m : NameMap (List DeclRow)) : Na
         // no remedy to offer. They are compile-time-only and expanded
         // away before checking; the declarations they generate carry
         // their own visibility.
-        Decl.def_macro_d def_ =>
+        DeclS.def_macro_ds def_ =>
             match def_ {
-                Def.mk { name, .. } =>
+                DefS.mk { name, .. } =>
                     let np : NamePath := npath_segments name in
                     index_add_row np
                         { owner := owner, name := np, bare_tail := npath_tail np, is_ctor := false, vis := Visibility.pub_ }
                         m,
             },
-        Decl.decl_gen_d name _params _decls _attrs =>
+        DeclS.decl_gen_ds name _params _decls _attrs =>
             let np : NamePath := npath_segments name in
             index_add_row np
                 { owner := owner, name := np, bare_tail := npath_tail np, is_ctor := false, vis := Visibility.pub_ }
                 m,
-        Decl.inductive_d ind =>
+        DeclS.inductive_ds ind =>
             match ind {
-                Inductive.mk name _params _typ constructors _attrs vis =>
+                InductiveS.mk name _params _typ constructors _attrs vis =>
                     let np : NamePath := npath_segments name in
                     index_ctors owner np vis constructors
                         (index_add_row np
                             { owner := owner, name := np, bare_tail := npath_tail np, is_ctor := false, vis := vis }
                             m),
             },
-        Decl.struct_d st =>
+        DeclS.struct_ds st =>
             match st {
-                Struct.mk name _fields _attrs vis =>
+                StructS.mk name _fields _attrs vis =>
                     let np : NamePath := npath_segments (NamePath.mk [name]) in
                     index_add_row np
                         { owner := owner, name := np, bare_tail := name, is_ctor := false, vis := vis }
                         m,
             },
-        Decl.class_d cls =>
+        DeclS.class_ds cls =>
             match cls {
-                Class.mk name _params _constraints methods vis _ _ =>
+                ClassS.mk name _params _constraints methods vis _ _ =>
                     let np : NamePath := npath_segments (NamePath.mk [name]) in
                     index_class_methods owner name vis methods
                         (index_add_row np
@@ -691,17 +695,17 @@ def index_decl (owner : ModulePath) (d : Decl) (m : NameMap (List DeclRow)) : Na
     }
 
 #[partial]
-def index_ctors (owner : ModulePath) (ind : NamePath) (vis : Visibility) (cns : List InductConstructor) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
+def index_ctors (owner : ModulePath) (ind : NamePath) (vis : Visibility) (cns : List InductConstructorS) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
     match cns {
         List.empty => m,
         List.cons cn rest =>
             match cn {
-                InductConstructor.mk name _params _typ => index_ctors owner ind vis rest (index_ctor owner ind vis name m),
+                InductConstructorS.mk name _params _typ => index_ctors owner ind vis rest (index_ctor owner ind vis name m),
             },
     }
 
 #[partial]
-def index_decls (owner : ModulePath) (decls : List Decl) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
+def index_decls (owner : ModulePath) (decls : List DeclS) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
     match decls {
         List.empty => m,
         List.cons d rest => index_decls owner rest (index_decl owner d m),
@@ -713,7 +717,7 @@ def index_decls (owner : ModulePath) (decls : List Decl) (m : NameMap (List Decl
 /// invisible here (and equally invisible as references, so the silence
 /// is two-sided).
 #[partial]
-def declaration_index (world : List (Pair ModulePath (List Decl))) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
+def declaration_index (world : List (Pair ModulePath (List DeclS))) (m : NameMap (List DeclRow)) : NameMap (List DeclRow) :=
     match world {
         List.empty => m,
         List.cons entry rest =>
@@ -734,34 +738,34 @@ def declaration_index (world : List (Pair ModulePath (List Decl))) (m : NameMap 
 /// this module's own, exactly as the host folds the elaborated
 /// module's names in.
 #[partial]
-def own_keys_go (decls : List Decl) (m : NamePathSet) : NamePathSet :=
+def own_keys_go (decls : List DeclS) (m : NamePathSet) : NamePathSet :=
     match decls {
         List.empty => m,
         List.cons d rest =>
             match d {
-                Decl.def_d def_ =>
+                DeclS.def_ds def_ =>
                     match def_ {
-                        Def.mk { name, .. } => own_keys_go rest (name_path_set_insert name m),
+                        DefS.mk { name, .. } => own_keys_go rest (name_path_set_insert name m),
                     },
-                Decl.def_macro_d def_ =>
+                DeclS.def_macro_ds def_ =>
                     match def_ {
-                        Def.mk { name, .. } => own_keys_go rest (name_path_set_insert name m),
+                        DefS.mk { name, .. } => own_keys_go rest (name_path_set_insert name m),
                     },
-                Decl.decl_gen_d name _params _decls _attrs =>
+                DeclS.decl_gen_ds name _params _decls _attrs =>
                     own_keys_go rest (name_path_set_insert name m),
-                Decl.inductive_d ind =>
+                DeclS.inductive_ds ind =>
                     match ind {
-                        Inductive.mk name _params _typ constructors _attrs _vis =>
+                        InductiveS.mk name _params _typ constructors _attrs _vis =>
                             own_ctors_go name constructors (own_keys_go rest (name_path_set_insert name m)),
                     },
-                Decl.struct_d st =>
+                DeclS.struct_ds st =>
                     match st {
-                        Struct.mk name _fields _attrs _vis =>
+                        StructS.mk name _fields _attrs _vis =>
                             own_keys_go rest (name_path_set_insert (NamePath.mk [name]) (name_path_set_insert (NamePath.mk [Identifier.id "mk"]) m)),
                     },
-                Decl.class_d cls =>
+                DeclS.class_ds cls =>
                     match cls {
-                        Class.mk name _params _constraints _methods _vis _ _ =>
+                        ClassS.mk name _params _constraints _methods _vis _ _ =>
                             own_keys_go rest (name_path_set_insert (NamePath.mk [name]) (name_path_set_insert (NamePath.mk [Identifier.id "mk"]) m)),
                     },
                 // The host's `own` set is `names_of_decls`, which is every
@@ -773,28 +777,28 @@ def own_keys_go (decls : List Decl) (m : NamePathSet) : NamePathSet :=
                 // `codegen/src/test/compile_tests.mo` (bare `Param`
                 // covered by its `open Param {mk}`) where a walk without
                 // the open path would report it.
-                Decl.use_d path _filter _public =>
+                DeclS.use_ds path _filter _public =>
                     own_keys_go rest (name_path_set_insert (module_path_as_npath path) m),
-                Decl.open_d path _filter =>
+                DeclS.open_ds path _filter =>
                     own_keys_go rest (name_path_set_insert path m),
-                Decl.infix_d _op path _vis =>
+                DeclS.infix_ds _op path _vis =>
                     own_keys_go rest (name_path_set_insert path m),
-                Decl.instance_d ins =>
+                DeclS.instance_ds ins =>
                     match ins {
-                        Instance.mk { name, .. } =>
+                        InstanceS.mk { name, .. } =>
                             own_keys_go rest (name_path_set_insert (NamePath.mk [name]) m),
                     },
                 // `to_ref`'s placeholders, kept for faithfulness; neither
                 // spelling can be written at a reference site, so both are
                 // inert here.
-                Decl.macro_call_d _name _args =>
+                DeclS.macro_call_ds _name _args =>
                     own_keys_go rest (name_path_set_insert (NamePath.mk [Identifier.id "__macro_call__"]) m),
-                Decl.mote_d _attr =>
+                DeclS.mote_ds _attr =>
                     own_keys_go rest (name_path_set_insert (NamePath.mk [Identifier.id "__mote_attr__"]) m),
                 // The host's `module()` unwraps scoped opens before its
                 // walks, so the wrapped declaration's names and
                 // references both count.
-                Decl.scoped_open_d _path _filter inner => own_keys_go rest (own_keys_go (List.cons inner List.empty) m),
+                DeclS.scoped_open_ds _path _filter inner => own_keys_go rest (own_keys_go (List.cons inner List.empty) m),
                 _ => own_keys_go rest m,
             },
     }
@@ -804,12 +808,12 @@ def own_keys_go (decls : List Decl) (m : NamePathSet) : NamePathSet :=
 /// tail is what a bare reference writes, the full spelling what a
 /// qualified one does, and both are this module's own names.
 #[partial]
-def own_ctors_go (ind : NamePath) (cns : List InductConstructor) (m : NamePathSet) : NamePathSet :=
+def own_ctors_go (ind : NamePath) (cns : List InductConstructorS) (m : NamePathSet) : NamePathSet :=
     match cns {
         List.empty => m,
         List.cons cn rest =>
             match cn {
-                InductConstructor.mk name _params _typ =>
+                InductConstructorS.mk name _params _typ =>
                     let full : NamePath :=
                         match ind { NamePath.mk inds => match name { NamePath.mk ns => NamePath.mk (List.append inds ns) } } in
                     own_ctors_go ind rest
@@ -873,119 +877,98 @@ def refs_add_debug (dbg : DebugName) (refs : Refs) : Refs :=
     }
 
 #[partial]
-def collect_term (t : Term) (refs : Refs) : Refs :=
+def collect_surface (t : Surface) (refs : Refs) : Refs :=
     match t {
         // A bound variable is a non-negative index; only a free
         // variable (`sentinel`) is a reference, and the lowering has
         // already done the binder tracking that the host's `Binders`
         // stack exists for.
-        Term.var idx dbg =>
+        Surface.var idx dbg =>
             if idx == sentinel then refs_add_debug dbg refs else refs,
         // A macro name resolves in a separate namespace, but the NAME is
         // still a reference the consumer reaches from its defining
-        // module -- the host's `NameRef::Macro` arm collects it bare
-        // the same way.
-        Term.var_macro idx dbg =>
+        // module -- the host's `NameRef::Macro` arm collects it bare the
+        // same way.
+        Surface.var_macro idx dbg =>
             if idx == sentinel then refs_add_debug dbg refs else refs,
-        Term.lam _b typ body => collect_term body (collect_term typ refs),
-        Term.pi _b arg ret => collect_term ret (collect_term arg refs),
-        Term.app fun arg => collect_term arg (collect_term fun refs),
-        Term.lit value => collect_literal value refs,
-        Term.ntv native =>
-            match native {
-                Native.mk { args, .. } => collect_opt_terms args refs,
-            },
-        Term.con c =>
-            match c {
-                Con.mk { typ_name, args, .. } => collect_opt_terms args (refs_add_bare typ_name refs),
-            },
-        Term.hole => refs,
-        Term.quote_ inner => collect_term inner refs,
-        Term.ctx _loc inner => collect_term inner refs,
+        Surface.lam _b typ body => collect_surface body (collect_surface typ refs),
+        Surface.pi _b arg ret => collect_surface ret (collect_surface arg refs),
+        Surface.app fun_ arg_ => collect_surface arg_ (collect_surface fun_ refs),
+        Surface.lit _value => refs,
         // A sort's level variables are binder-scoped, not module
-        // references; a cubical primitive's arguments are interval
-        // terms. Neither is a declaration reference on the host either
-        // (its walk has no arm for either).
-        Term.sort _level => refs,
-        Term.cubical _c => refs,
-        // Unlike `cubical`'s bare interval terms, `elim`'s fields are
-        // ordinary ambient terms that can reference module declarations
-        // (a constructor in a minor, a class method in a dependent
-        // motive, ...) -- same treatment as `Literal.if_`/`match_` just
-        // below, generalized to a plain list of minors instead of
-        // `MatchCase`s.
-        Term.elim e =>
-            collect_terms (minor_bodies e.minors)
-                (collect_term e.motive
-                    (collect_terms e.indices (collect_terms e.params (collect_term e.scrutinee refs)))),
+        // references (the host's walk has no arm for them either).
+        Surface.sort _level => refs,
+        Surface.quote_ inner => collect_surface inner refs,
+        Surface.ctx _loc inner => collect_surface inner refs,
+        Surface.hole => refs,
+        Surface.match_ value cases =>
+            collect_cases cases (collect_surface value refs),
+        Surface.if_ one two three =>
+            collect_surface three (collect_surface two (collect_surface one refs)),
+        Surface.struct_lit fields type_name =>
+            collect_lit_fields fields
+                (match type_name {
+                    Option.some t => collect_surface t refs,
+                    Option.none => refs,
+                }),
+        Surface.struct_update base fields =>
+            collect_lit_fields fields (collect_surface base refs),
+        Surface.con c =>
+            match c {
+                SCon.mk { typ_name, args, .. } =>
+                    collect_opt_surfaces args (refs_add_bare typ_name refs),
+            },
     }
 
 #[partial]
-def collect_opt_terms (args : List (Option Term)) (refs : Refs) : Refs :=
+def collect_opt_surfaces (args : List (Option Surface)) (refs : Refs) : Refs :=
     match args {
         List.empty => refs,
         List.cons arg rest =>
-            collect_opt_terms rest
+            collect_opt_surfaces rest
                 (match arg {
-                    Option.some t => collect_term t refs,
+                    Option.some t => collect_surface t refs,
                     Option.none => refs,
                 }),
-    }
-
-#[partial]
-def collect_literal (l : Literal) (refs : Refs) : Refs :=
-    match l {
-        Literal.str _ => refs,
-        Literal.char _ => refs,
-        Literal.num _ _ => refs,
-        Literal.flt _ _ => refs,
-        Literal.if_ one two three => collect_term three (collect_term two (collect_term one refs)),
-        Literal.match_ value cases => collect_cases cases (collect_term value refs),
-        Literal.struct_lit fields type_name =>
-            collect_lit_fields fields (match type_name {
-                Option.some t => collect_term t refs,
-                Option.none => refs,
-            }),
-        Literal.struct_update base fields => collect_lit_fields fields (collect_term base refs),
     }
 
 /// A match arm's constructor name is a bare reference -- this is how a
 /// constructor used only in a pattern, never in a call position, still
 /// counts.
 #[partial]
-def collect_cases (cases : List MatchCase) (refs : Refs) : Refs :=
+def collect_cases (cases : List SMatchCase) (refs : Refs) : Refs :=
     match cases {
         List.empty => refs,
         List.cons case rest =>
             match case {
-                MatchCase.mk { name, body, .. } =>
-                    collect_cases rest (collect_term body (refs_add_bare (NamePath.mk [name]) refs)),
+                SMatchCase.mk { name, body, .. } =>
+                    collect_cases rest (collect_surface body (refs_add_bare (NamePath.mk [name]) refs)),
             },
     }
 
 #[partial]
-def collect_lit_fields (fields : List StructLitField) (refs : Refs) : Refs :=
+def collect_lit_fields (fields : List SStructLitField) (refs : Refs) : Refs :=
     match fields {
         List.empty => refs,
         List.cons field rest =>
             match field {
-                StructLitField.mk { value, .. } => collect_lit_fields rest (collect_term value refs),
+                SStructLitField.mk { value, .. } => collect_lit_fields rest (collect_surface value refs),
             },
     }
 
 #[partial]
-def collect_param (p : Param) (refs : Refs) : Refs :=
+def collect_param (p : ParamS) (refs : Refs) : Refs :=
     match p {
-        Param.mk { type_, default, .. } =>
-            collect_term type_
+        ParamS.mk { type_, default, .. } =>
+            collect_surface type_
                 (match default {
-                    Option.some d => collect_term d refs,
+                    Option.some d => collect_surface d refs,
                     Option.none => refs,
                 }),
     }
 
 #[partial]
-def collect_params (params : List Param) (refs : Refs) : Refs :=
+def collect_params (params : List ParamS) (refs : Refs) : Refs :=
     match params {
         List.empty => refs,
         List.cons p rest => collect_params rest (collect_param p refs),
@@ -1004,39 +987,39 @@ def collect_constraints (constraints : List TypeConstraint) (refs : Refs) : Refs
     }
 
 #[partial]
-def collect_def (d : Def) (refs : Refs) : Refs :=
+def collect_def (d : DefS) (refs : Refs) : Refs :=
     match d {
-        Def.mk { typ, term, params, constraints, .. } =>
-            collect_constraints constraints (collect_term term (collect_term typ (collect_params params refs))),
+        DefS.mk { typ, term, params, constraints, .. } =>
+            collect_constraints constraints (collect_surface term (collect_surface typ (collect_params params refs))),
     }
 
 #[partial]
-def collect_struct_fields (fields : List StructField) (refs : Refs) : Refs :=
+def collect_struct_fields (fields : List StructFieldS) (refs : Refs) : Refs :=
     match fields {
         List.empty => refs,
         List.cons field rest =>
             match field {
-                StructField.mk { typ, default, .. } =>
+                StructFieldS.mk { typ, default, .. } =>
                     collect_struct_fields rest
-                        (collect_term typ
+                        (collect_surface typ
                             (match default {
-                                Option.some d => collect_term d refs,
+                                Option.some d => collect_surface d refs,
                                 Option.none => refs,
                             })),
             },
     }
 
 #[partial]
-def collect_class_methods (methods : List ClassDef) (refs : Refs) : Refs :=
+def collect_class_methods (methods : List ClassDefS) (refs : Refs) : Refs :=
     match methods {
         List.empty => refs,
         List.cons method rest =>
             match method {
-                ClassDef.mk { typ, default, .. } =>
+                ClassDefS.mk { typ, default, .. } =>
                     collect_class_methods rest
-                        (collect_term typ
+                        (collect_surface typ
                             (match default {
-                                Option.some d => collect_term d refs,
+                                Option.some d => collect_surface d refs,
                                 Option.none => refs,
                             })),
             },
@@ -1047,34 +1030,34 @@ def collect_class_methods (methods : List ClassDef) (refs : Refs) : Refs :=
 /// and `infix_d` targets are deliberately invisible to the host's
 /// completeness check too.
 #[partial]
-def collect_decl (d : Decl) (refs : Refs) : Refs :=
+def collect_decl (d : DeclS) (refs : Refs) : Refs :=
     match d {
-        Decl.def_d def_ => collect_def def_ refs,
-        Decl.def_macro_d def_ => collect_def def_ refs,
-        Decl.inductive_d ind =>
+        DeclS.def_ds def_ => collect_def def_ refs,
+        DeclS.def_macro_ds def_ => collect_def def_ refs,
+        DeclS.inductive_ds ind =>
             match ind {
-                Inductive.mk _name params typ constructors _attrs _vis =>
-                    collect_ctors constructors (collect_term typ (collect_params params refs)),
+                InductiveS.mk _name params typ constructors _attrs _vis =>
+                    collect_ctors constructors (collect_surface typ (collect_params params refs)),
             },
-        Decl.struct_d st =>
+        DeclS.struct_ds st =>
             match st {
-                Struct.mk _name fields _attrs _vis => collect_struct_fields fields refs,
+                StructS.mk _name fields _attrs _vis => collect_struct_fields fields refs,
             },
-        Decl.class_d cls =>
+        DeclS.class_ds cls =>
             match cls {
-                Class.mk _name params constraints methods _vis _ _ =>
+                ClassS.mk _name params constraints methods _vis _ _ =>
                     collect_class_methods methods (collect_constraints constraints (collect_params params refs)),
             },
-        Decl.instance_d ins =>
+        DeclS.instance_ds ins =>
             match ins {
-                Instance.mk { cls, constraints, args, defs, .. } =>
-                    collect_defs defs (collect_constraints constraints (collect_terms args (refs_add_bare cls refs))),
+                InstanceS.mk { cls, constraints, args, defs, .. } =>
+                    collect_defs defs (collect_constraints constraints (collect_surfaces args (refs_add_bare cls refs))),
             },
         // `open ... in <decl>`: the wrapped declaration is one of the
         // module's own, and the host's `module()` unwraps it before
         // walking.
-        Decl.scoped_open_d _path _filter inner => collect_decl inner refs,
-        Decl.macro_call_d name _args =>
+        DeclS.scoped_open_ds _path _filter inner => collect_decl inner refs,
+        DeclS.macro_call_ds name _args =>
             // The macro NAME is the reference (the host's
             // `collect_macro_call_names`); the arguments are
             // deliberately not walked there, and not here either.
@@ -1083,31 +1066,31 @@ def collect_decl (d : Decl) (refs : Refs) : Refs :=
     }
 
 #[partial]
-def collect_ctors (cns : List InductConstructor) (refs : Refs) : Refs :=
+def collect_ctors (cns : List InductConstructorS) (refs : Refs) : Refs :=
     match cns {
         List.empty => refs,
         List.cons cn rest =>
             match cn {
-                InductConstructor.mk _name params typ => collect_ctors rest (collect_term typ (collect_params params refs)),
+                InductConstructorS.mk _name params typ => collect_ctors rest (collect_surface typ (collect_params params refs)),
             },
     }
 
 #[partial]
-def collect_terms (terms : List Term) (refs : Refs) : Refs :=
+def collect_surfaces (terms : List Surface) (refs : Refs) : Refs :=
     match terms {
         List.empty => refs,
-        List.cons t rest => collect_terms rest (collect_term t refs),
+        List.cons t rest => collect_surfaces rest (collect_surface t refs),
     }
 
 #[partial]
-def collect_defs (defs : List Def) (refs : Refs) : Refs :=
+def collect_defs (defs : List DefS) (refs : Refs) : Refs :=
     match defs {
         List.empty => refs,
         List.cons d rest => collect_defs rest (collect_def d refs),
     }
 
 #[partial]
-def collect_decls (decls : List Decl) (refs : Refs) : Refs :=
+def collect_decls (decls : List DeclS) (refs : Refs) : Refs :=
     match decls {
         List.empty => refs,
         List.cons d rest => collect_decls rest (collect_decl d refs),
@@ -1126,58 +1109,58 @@ pub struct DeclRefs {
     body : Refs,
 }
 
-def def_signature_refs (d : Def) (refs : Refs) : Refs :=
+def def_signature_refs (d : DefS) (refs : Refs) : Refs :=
     match d {
-        Def.mk { typ, params, constraints, .. } =>
-            collect_constraints constraints (collect_term typ (collect_params params refs)),
+        DefS.mk { typ, params, constraints, .. } =>
+            collect_constraints constraints (collect_surface typ (collect_params params refs)),
     }
 
-def def_body_refs (d : Def) (refs : Refs) : Refs :=
-    match d { Def.mk { term, .. } => collect_term term refs }
+def def_body_refs (d : DefS) (refs : Refs) : Refs :=
+    match d { DefS.mk { term, .. } => collect_surface term refs }
 
 #[partial]
-def defs_body_refs (defs : List Def) (refs : Refs) : Refs :=
+def defs_body_refs (defs : List DefS) (refs : Refs) : Refs :=
     match defs {
         List.empty => refs,
         List.cons d rest => defs_body_refs rest (def_body_refs d refs),
     }
 
 #[partial]
-def field_types_refs (fields : List StructField) (refs : Refs) : Refs :=
+def field_types_refs (fields : List StructFieldS) (refs : Refs) : Refs :=
     match fields {
         List.empty => refs,
-        List.cons field rest => match field { StructField.mk { typ, .. } => field_types_refs rest
-            (collect_term typ refs) },
+        List.cons field rest => match field { StructFieldS.mk { typ, .. } => field_types_refs rest
+            (collect_surface typ refs) },
     }
 
 #[partial]
-def field_defaults_refs (fields : List StructField) (refs : Refs) : Refs :=
+def field_defaults_refs (fields : List StructFieldS) (refs : Refs) : Refs :=
     match fields {
         List.empty => refs,
         List.cons field rest =>
             match field {
-                StructField.mk { default, .. } =>
-                    field_defaults_refs rest (match default { Option.some d => collect_term d refs,
+                StructFieldS.mk { default, .. } =>
+                    field_defaults_refs rest (match default { Option.some d => collect_surface d refs,
                         Option.none => refs }),
             },
     }
 
 #[partial]
-def method_types_refs (methods : List ClassDef) (refs : Refs) : Refs :=
+def method_types_refs (methods : List ClassDefS) (refs : Refs) : Refs :=
     match methods {
         List.empty => refs,
-        List.cons method rest => match method { ClassDef.mk { typ, .. } => method_types_refs rest
-            (collect_term typ refs) },
+        List.cons method rest => match method { ClassDefS.mk { typ, .. } => method_types_refs rest
+            (collect_surface typ refs) },
     }
 
 #[partial]
-def method_defaults_refs (methods : List ClassDef) (refs : Refs) : Refs :=
+def method_defaults_refs (methods : List ClassDefS) (refs : Refs) : Refs :=
     match methods {
         List.empty => refs,
         List.cons method rest =>
             match method {
-                ClassDef.mk { default, .. } =>
-                    method_defaults_refs rest (match default { Option.some d => collect_term d refs,
+                ClassDefS.mk { default, .. } =>
+                    method_defaults_refs rest (match default { Option.some d => collect_surface d refs,
                         Option.none => refs }),
             },
     }
@@ -1187,36 +1170,36 @@ def decl_refs_of (signature : Refs) (body : Refs) : DeclRefs := { signature := s
 /// `d`'s references, split into signature and body. A declaration that
 /// declares nothing (`use`, `open`, `infix`, a macro generator) has none.
 #[partial]
-pub def decl_refs (d : Decl) : DeclRefs :=
+pub def decl_refs (d : DeclS) : DeclRefs :=
     match d {
-        Decl.def_d def_ => decl_refs_of (def_signature_refs def_ refs_empty) (def_body_refs def_ refs_empty),
-        Decl.def_macro_d def_ => decl_refs_of refs_empty (def_body_refs def_ refs_empty),
-        Decl.inductive_d ind =>
+        DeclS.def_ds def_ => decl_refs_of (def_signature_refs def_ refs_empty) (def_body_refs def_ refs_empty),
+        DeclS.def_macro_ds def_ => decl_refs_of refs_empty (def_body_refs def_ refs_empty),
+        DeclS.inductive_ds ind =>
             match ind {
-                Inductive.mk { params, typ, constructors, .. } =>
-                    decl_refs_of (collect_ctors constructors (collect_term typ (collect_params params refs_empty)))
+                InductiveS.mk { params, typ, constructors, .. } =>
+                    decl_refs_of (collect_ctors constructors (collect_surface typ (collect_params params refs_empty)))
                         refs_empty,
             },
-        Decl.struct_d st =>
+        DeclS.struct_ds st =>
             match st {
-                Struct.mk { fields, .. } =>
+                StructS.mk { fields, .. } =>
                     decl_refs_of (field_types_refs fields refs_empty) (field_defaults_refs fields refs_empty),
             },
-        Decl.class_d cls =>
+        DeclS.class_ds cls =>
             match cls {
-                Class.mk { params, constraints, methods, .. } =>
+                ClassS.mk { params, constraints, methods, .. } =>
                     decl_refs_of
                         (method_types_refs methods (collect_constraints constraints (collect_params params refs_empty)))
                         (method_defaults_refs methods refs_empty),
             },
-        Decl.instance_d ins =>
+        DeclS.instance_ds ins =>
             match ins {
-                Instance.mk { cls, constraints, args, defs, .. } =>
-                    decl_refs_of (collect_constraints constraints (collect_terms args (refs_add_bare cls refs_empty)))
+                InstanceS.mk { cls, constraints, args, defs, .. } =>
+                    decl_refs_of (collect_constraints constraints (collect_surfaces args (refs_add_bare cls refs_empty)))
                         (defs_body_refs defs refs_empty),
             },
-        Decl.scoped_open_d _path _filter inner => decl_refs inner,
-        Decl.macro_call_d name _args => decl_refs_of refs_empty (refs_add_bare (NamePath.mk [name]) refs_empty),
+        DeclS.scoped_open_ds _path _filter inner => decl_refs inner,
+        DeclS.macro_call_ds name _args => decl_refs_of refs_empty (refs_add_bare (NamePath.mk [name]) refs_empty),
         _ => decl_refs_of refs_empty refs_empty,
     }
 
@@ -1252,16 +1235,16 @@ def derive_macro_of_target (regs : List DeriveHandlerReg) (target : Identifier) 
 /// registered handler. Both are names the consumer reaches from the
 /// macro's defining module, so both are the `use` line's business.
 #[partial]
-def macro_call_names_go (decls : List Decl) (regs : List DeriveHandlerReg) (acc : List NamePath) : List NamePath :=
+def macro_call_names_go (decls : List DeclS) (regs : List DeriveHandlerReg) (acc : List NamePath) : List NamePath :=
     match decls {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                Decl.macro_call_d name _args =>
+                DeclS.macro_call_ds name _args =>
                     macro_call_names_go rest regs (List.append acc (List.cons (NamePath.mk [name]) List.empty)),
-                Decl.inductive_d ind =>
+                DeclS.inductive_ds ind =>
                     match ind {
-                        Inductive.mk _name _params _typ _ctors attrs _vis =>
+                        InductiveS.mk _name _params _typ _ctors attrs _vis =>
                             macro_call_names_go rest regs (append_derive_names (derive_targets_of_attrs attrs List.empty) regs acc),
                     },
                 _ => macro_call_names_go rest regs acc,
@@ -1285,12 +1268,12 @@ def append_derive_names (targets : List Identifier) (regs : List DeriveHandlerRe
 
 /// The whole world's `#[derive_handler ...]` registrations.
 #[partial]
-def derive_registry (world : List (Pair ModulePath (List Decl))) (acc : List DeriveHandlerReg) : List DeriveHandlerReg :=
+def derive_registry (world : List (Pair ModulePath (List DeclS))) (acc : List DeriveHandlerReg) : List DeriveHandlerReg :=
     match world {
         List.empty => acc,
         List.cons entry rest =>
             match entry {
-                Pair.pair mp ds => derive_registry rest (List.append acc (derive_handler_regs_of_decls mp ds)),
+                Pair.pair mp ds => derive_registry rest (List.append acc (derive_handler_regs_of_decls_s mp ds)),
             },
     }
 
@@ -1317,13 +1300,13 @@ def opens_add_names (names : List Identifier) (opens : Opens) : Opens :=
     }
 
 #[partial]
-def collect_opens (decls : List Decl) (opens : Opens) : Option Opens :=
+def collect_opens (decls : List DeclS) (opens : Opens) : Option Opens :=
     match decls {
         List.empty => Option.some opens,
         List.cons d rest =>
             match d {
-                Decl.open_d _path filter => opens_filter_step filter rest opens,
-                Decl.scoped_open_d _path filter _inner => opens_filter_step filter rest opens,
+                DeclS.open_ds _path filter => opens_filter_step filter rest opens,
+                DeclS.scoped_open_ds _path filter _inner => opens_filter_step filter rest opens,
                 _ => collect_opens rest opens,
             },
     }
@@ -1331,7 +1314,7 @@ def collect_opens (decls : List Decl) (opens : Opens) : Option Opens :=
 // `#[terminating]`: mutually recursive with `collect_opens`, and the
 // checker is positional about which argument flows where.
 #[terminating]
-def opens_filter_step (filter : OpenFilter) (rest : List Decl) (opens : Opens) : Option Opens :=
+def opens_filter_step (filter : OpenFilter) (rest : List DeclS) (opens : Opens) : Option Opens :=
     match filter {
         open_all => Option.none,
         open_only names => collect_opens rest (opens_add_names names opens),
@@ -1633,8 +1616,8 @@ def sort_findings (fs : List Finding) (acc : List Finding) : List Finding :=
 /// own), and `world` every loaded module's `(path, decls)`.
 pub def use_completeness_errors (file_path : String) (consumer : ModulePath)
     (consumer_mote : Option String)
-    (pre_decls : List Decl) (expanded_decls : List Decl)
-    (world : List (Pair ModulePath (List Decl))) : List String :=
+    (pre_decls : List DeclS) (expanded_decls : List DeclS)
+    (world : List (Pair ModulePath (List DeclS))) : List String :=
     List.append (unresolved_use_errors file_path pre_decls world)
         (match collect_opens pre_decls (struct_opens_empty) {
             // An unfiltered `open T` silences the whole file.
@@ -1652,13 +1635,13 @@ pub def use_completeness_errors (file_path : String) (consumer : ModulePath)
 // (a mote named bare, `use web_wasm {X}`, reaches its lib).
 
 #[terminating]
-def unresolved_use_errors (file_path : String) (decls : List Decl)
-    (world : List (Pair ModulePath (List Decl))) : List String :=
+def unresolved_use_errors (file_path : String) (decls : List DeclS)
+    (world : List (Pair ModulePath (List DeclS))) : List String :=
     match decls {
         List.empty => List.empty,
         List.cons d rest =>
             match d {
-                Decl.use_d path _filter _public =>
+                DeclS.use_ds path _filter _public =>
                     if world_has_module world (module_path_to_string_colon path)
                     then unresolved_use_errors file_path rest world
                     else List.cons (render_unresolved_use file_path path)
@@ -1668,7 +1651,7 @@ def unresolved_use_errors (file_path : String) (decls : List Decl)
     }
 
 #[terminating]
-def world_has_module (world : List (Pair ModulePath (List Decl))) (wanted : String) : Bool :=
+def world_has_module (world : List (Pair ModulePath (List DeclS))) (wanted : String) : Bool :=
     match world {
         List.empty => false,
         List.cons entry rest =>
@@ -1728,7 +1711,7 @@ def open_row_hidden (j : Judge) (rows : List DeclRow) : Option DeclRow :=
 
 #[partial]
 def judge_open_names (j : Judge) (path : NamePath) (names : List Identifier)
-    (rest : List Decl) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
+    (rest : List DeclS) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
     match names {
         List.empty => judge_opens j rest seen acc,
         List.cons n names_rest =>
@@ -1760,20 +1743,20 @@ def judge_open_names (j : Judge) (path : NamePath) (names : List Identifier)
 
 #[partial]
 def judge_open_one (j : Judge) (path : NamePath) (filter : OpenFilter)
-    (rest : List Decl) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
+    (rest : List DeclS) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
     match filter {
         open_all => judge_opens j rest seen acc,
         open_only names => judge_open_names j path names rest seen acc,
     }
 
 #[partial]
-def judge_opens (j : Judge) (decls : List Decl) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
+def judge_opens (j : Judge) (decls : List DeclS) (seen : NamePathSet) (acc : List Finding) : JudgeOut :=
     match decls {
         List.empty => { findings := acc, seen := seen },
         List.cons d rest =>
             match d {
-                Decl.open_d path filter => judge_open_one j path filter rest seen acc,
-                Decl.scoped_open_d path filter _inner => judge_open_one j path filter rest seen acc,
+                DeclS.open_ds path filter => judge_open_one j path filter rest seen acc,
+                DeclS.scoped_open_ds path filter _inner => judge_open_one j path filter rest seen acc,
                 _ => judge_opens j rest seen acc,
             },
     }
@@ -1781,8 +1764,8 @@ def judge_opens (j : Judge) (decls : List Decl) (seen : NamePathSet) (acc : List
 /// The body of `use_completeness_errors` once its opens are known: build
 /// the selection/ambient/index/own tables, walk the references, judge
 /// them, and render the findings sorted by name.
-def judge_all (file_path : String) (consumer : ModulePath) (consumer_mote : Option String) (pre_decls : List Decl)
-    (expanded_decls : List Decl) (world : List (Pair ModulePath (List Decl)))
+def judge_all (file_path : String) (consumer : ModulePath) (consumer_mote : Option String) (pre_decls : List DeclS)
+    (expanded_decls : List DeclS) (world : List (Pair ModulePath (List DeclS)))
     (opens : Opens) : List String :=
     let selection : ModuleMap Selection :=
         sel_map_of_reexports world pre_decls (sel_map_of_decls pre_decls module_map_empty) in
@@ -1824,14 +1807,14 @@ def refs_add_bares (names : List NamePath) (refs : Refs) : Refs :=
 // contain no macro calls, so it changes nothing, and it is the same
 // parse the gate itself reads the consumer from.
 
-def probe_parse (src : String) : Option (List Decl) :=
-    match decls_parser_located (Text.of_string src) {
+def probe_parse (src : String) : Option (List DeclS) :=
+    match decls_parser_located_cfg_s CfgEnv.empty (Text.of_string src) {
         ParseResult.success _ ds => Option.some ds,
         ParseResult.fail _ => Option.none,
     }
 
 #[partial]
-def probe_world (world : List (Pair ModulePath String)) (acc : List (Pair ModulePath (List Decl))) : Option (List (Pair ModulePath (List Decl))) :=
+def probe_world (world : List (Pair ModulePath String)) (acc : List (Pair ModulePath (List DeclS))) : Option (List (Pair ModulePath (List DeclS))) :=
     match world {
         List.empty => Option.some acc,
         List.cons entry rest =>
@@ -2210,7 +2193,7 @@ def test_dotted_prefix_selects_pattern_constructors : Bool :=
 def test_open_path_is_own_name : Bool :=
     List.is_empty
         (probe_errors [Pair.pair widgets_path "def Param : I64 := 1\n"] consumer_path
-            "open Param {mk}\ndef f : List Param := List.empty")
+            "open Param {mk}\ndef f : List ParamS := List.empty")
 
 /// Several gaps report in name order, so the gate's first-error-wins
 /// surfaces the alphabetically first.

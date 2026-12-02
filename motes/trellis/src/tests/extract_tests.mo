@@ -3,15 +3,15 @@
 /// folded into their owners, and unresolved references counted.
 
 use std::list {List.any, List.filter}
-use lang::module {try_parse_decls_strict}
-use lang::types {Decl}
+use lang::module {try_parse_decls_strict_s}
+use lang::surface {DeclS}
 use trellis_ui::model {Trellis.Graph, Trellis.DeclNode, Trellis.Edge, Trellis.ModuleNode}
 use lib::extract {Trellis.Source, Trellis.Extracted, Trellis.extract, Trellis.doc_href, Trellis.Lines.empty}
 use lib::load {Trellis.module_of_file}
 use lib::docs {Trellis.docs_of_source}
 
 def source (module : String) (mote : String) (external : Bool) (text : String) : Trellis.Source :=
-    let decls : List Decl := match try_parse_decls_strict text Option.none { Result.ok ds => ds,
+    let decls : List DeclS := match try_parse_decls_strict_s text Option.none { Result.ok ds => ds,
         Result.err _ => List.empty } in
     { module := module, mote := mote, file := "", external := external, decls := decls,
         lines := Trellis.Lines.empty, docs := Trellis.docs_of_source true module "" text }

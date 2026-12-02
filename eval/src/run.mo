@@ -22,7 +22,7 @@ use lang::module {
     best_effort_decls, check_module_with_scope_classified, elaborate_loaded_modules_pure,
     elaborate_module_decls_reporting, load_modules_from_sources,
 }
-use lang::checked {checked_decls_of_decls}
+use lang::checked {checked_decls_of_decls, checked_decls_to_decls}
 use codegen::decls {filter_reachable_decls}
 use codegen::emit {validate_reachable_elaborated}
 use codegen::errors {CodegenError}
@@ -118,13 +118,22 @@ def eval_error_of (e : CoreEvalError) (warnings : List String) : EvalFailure :=
 
 // --- Checking ---------------------------------------------------------
 
+/// `ElaboratedModules` carries the checked family (S5.7); the checker and
+/// the evaluator still read the legacy one until S5.8a/S5.8, so each entry
+/// converts once here.
+def target_decls_legacy (em : ElaboratedModules) : List Decl :=
+    checked_decls_to_decls em.target_decls
+
+def elaborated_decls_legacy (em : ElaboratedModules) : List Decl :=
+    checked_decls_to_decls em.elaborated_decls
+
 /// Typecheck the target module. Split out because the REPL's declaration
 /// step needs exactly this (no lowering, no evaluation) to decide whether
 /// an entry joins the session.
 pub def Eval.check_elaborated (em : ElaboratedModules) (affine : AffineMode)
     (label : String) (verbose : Bool) : IO EvalCheck := do {
     let locals : LocalScope := empty_locals;
-    let diags <- check_module_with_scope_classified affine em.scope em.target_decls
+    let diags <- check_module_with_scope_classified affine em.scope (target_decls_legacy em)
         locals (Option.some label) verbose;
     let out : EvalCheck :=
         { errors := CheckDiagnostics.errors diags,
@@ -168,7 +177,7 @@ def run_checked (em : ElaboratedModules) (fuel : I64) (depth_limit : I64)
 def require_root (em : ElaboratedModules) (fuel : I64) (depth_limit : I64)
     (want_type : Bool) (root : String) (context_path : ModulePath)
     (warnings : List String) : IO (Result EvalFailure EvalSuccess) :=
-    match find_root em.target_decls root {
+    match find_root (target_decls_legacy em) root {
         Option.none =>
             IO.pure (Result.err
                 (entry_error EvalStage.eval_stage_entry_missing root warnings)),
@@ -189,7 +198,7 @@ def require_root (em : ElaboratedModules) (fuel : I64) (depth_limit : I64)
 def elaborate_and_lower (em : ElaboratedModules) (root : String)
     (context_path : ModulePath) : Result (Pair EvalStage String) EvalBenchProgram :=
     let empty_locs : LocalScope := empty_locals in
-    let report := elaborate_module_decls_reporting em.scope em.elaborated_decls empty_locs in
+    let report := elaborate_module_decls_reporting em.scope (elaborated_decls_legacy em) empty_locs in
     let dispatched : List Decl := best_effort_decls report in
     // The reachability walk and its gate are checked-typed; the lowering
     // below still takes the legacy list. Delete this conversion when the
@@ -303,7 +312,7 @@ def type_of_target (em : ElaboratedModules) (affine : AffineMode)
                             (typecheck_error (join_lines (List.cons first rest))
                                 checked.warnings)),
                     List.empty =>
-                        IO.pure (type_of_root em.scope em.target_decls root),
+                        IO.pure (type_of_root em.scope (target_decls_legacy em) root),
                 }
             },
     }

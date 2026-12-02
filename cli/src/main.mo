@@ -32,7 +32,7 @@ use codegen::kernel::probe {ProbeModule, probe_module}
 use codegen::kernel::detect {KernelDiagnostic}
 use codegen::kernel::plan {KernelPlan}
 use codegen::decls {collect_all_decls_from_modules, export_names}
-use lang::checked {checked_decls_of_decls}
+use lang::checked {checked_decls_of_decls, checked_decls_to_decls}
 use lang::module {BatchCheckResult, CheckDiagnostics, ElaboratedAndCache, collect_link_libs, collect_link_pkgs, get_loaded_all, ElaboratedModules, FileCheckAndCache, FileCheckResult, LoadedModules, ModuleInfo, ModuleInfoCache, base_dir_path, bench_step, check_file_cached, check_files_cached, check_module_with_scope_path, elaborate_loaded_modules, elaborate_loaded_modules_cached, elaborate_module_decls_best_effort, expand_check_paths, extract_directory, load_file_modules, load_module_with_info, module_name_from_path, module_decls_of, module_info_cache_empty, ownership_refusal_of_loaded, resolve_runtime_src, try_parse_decls, try_parse_decls_str, try_parse_decls_strict}
 use lang::mote {
     Mote.dir_above, Mote.discover, Mote.discover_config_target_dir, Mote.target_roots,
@@ -907,7 +907,8 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
                 let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
                 stage verbose "typecheck target";
                 let t_check : I64 <- Bench.now;
-                let checked <- check_module_with_scope_path em.scope em.target_decls empty_locs file_path verbose;
+                let target_decls : List Decl := checked_decls_to_decls em.target_decls;
+                let checked <- check_module_with_scope_path em.scope target_decls empty_locs file_path verbose;
                 if verbose then do {
                     Bench.report_since "check_module_with_scope_path" t_check;
                     return unit
@@ -3695,7 +3696,8 @@ def run_test_loop (files : List String) (out_dir : String) (bin_idx : I64) (test
                         do {
                             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
                             let t_check : I64 <- Bench.now;
-                            let checked <- check_module_with_scope_path em.scope em.target_decls empty_locs f verbose;
+                            let target_decls : List Decl := checked_decls_to_decls em.target_decls;
+                            let checked <- check_module_with_scope_path em.scope target_decls empty_locs f verbose;
                             if verbose then do {
                                 Bench.report_since "test: check" t_check;
                                 return unit

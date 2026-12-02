@@ -4,6 +4,7 @@ use lang::types {
     AttrArg, Attribute, Decl, DebugName, Def, Identifier, NamePath, Term,
     TypeConstraint, Visibility, sentinel,
 }
+use lang::surface {DeclS, DefS, Surface}
 use lib::symbols {bare_npath}
 use std::list {List.contains_by}
 
@@ -17,6 +18,14 @@ def list_contains_str (xs : List String) (x : String) : Bool :=
 def qtest_def (name : String) (body_ref : String) : Decl :=
     Decl.def_d (Def.mk (bare_npath name) Term.hole
         (Term.var sentinel (DebugName.named (Identifier.id body_ref)))
+        ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty)
+
+/// `qtest_def` on the surface tree, for the passes that now take `DeclS`
+/// (qualification).
+#[partial]
+def qtest_def_s (name : String) (body_ref : String) : DeclS :=
+    DeclS.def_ds (DefS.mk (bare_npath name) Surface.hole
+        (Surface.var sentinel (DebugName.named (Identifier.id body_ref)))
         ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty)
 
 #[partial]

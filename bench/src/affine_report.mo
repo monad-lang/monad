@@ -52,6 +52,7 @@
 /// the design.
 use std::io {IO.println}
 open IO {get_env, println}
+use lang::checked {checked_decls_to_decls}
 use lang::module {
     ElaboratedAndCache, ElaboratedModules, ModuleInfoCache, elaborate_loaded_modules,
     elaborate_loaded_modules_cached, expand_check_paths, module_info_cache_empty,
@@ -590,7 +591,7 @@ def report_on (path : String) : IO Bool := do {
                 // corpus's 44,609 application nodes.
                 let ctors : HashMap String Bool := ctor_name_set em.scope;
                 let borrows : HashMap String Bool := shared_name_set em.scope;
-                let totals : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope em.elaborated_decls totals_empty;
+                let totals : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope (checked_decls_to_decls em.elaborated_decls) totals_empty;
                 print_totals path totals
             }
         }
@@ -734,8 +735,9 @@ def sweep_target (f : String) (st : Sweep) : IO Sweep := do {
             // that file's own view of the corpus.
             let ctors : HashMap String Bool := ctor_name_set em.scope;
             let borrows : HashMap String Bool := shared_name_set em.scope;
-            let dir : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope em.target_decls (Sweep.dir st);
-            let grand : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope em.target_decls (Sweep.grand st);
+            let target : List Decl := checked_decls_to_decls em.target_decls;
+            let dir : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope target (Sweep.dir st);
+            let grand : Totals := tally_decls (type_kinds em.scope) ctors borrows em.scope target (Sweep.grand st);
             let out : Sweep :=
                 { st with cache := r.cache, dir := dir, grand := grand,
                     dir_files := Sweep.dir_files st + 1 };

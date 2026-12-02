@@ -13,12 +13,13 @@
 // filesystem walk resolves it exactly as `monad check` would.
 
 use std::path {Path}
-use lang::types {AffineMode, Decl, Identifier, ModulePath}
+use lang::types {AffineMode, Identifier, ModulePath}
+use lang::surface {DeclS}
 use lang::module {
     ModuleInfo, ModuleInfoCache, elaborate_loaded_modules_from_main,
     elaborate_loaded_modules_pure, load_modules_from_main, make_module_info,
     module_info_cache_empty, module_name_from_path, parse_error_at_eof,
-    rewrite_lib_aliases_of, show_parse_error, try_parse_decls_strict_diag,
+    rewrite_lib_aliases_of_s, show_parse_error, try_parse_decls_strict_diag_s,
 }
 use lang::mote {Mote.affine_mode_of_path}
 use parsec::core {Text}
@@ -40,9 +41,9 @@ pub struct EvalSession {
 
 pub type EvalInput {
     eval_input_meta (command : String),
-    eval_input_decls (source : String) (decls : List Decl) (decl_count : I64),
-    eval_input_expr (source : String) (decls : List Decl) (root : String),
-    eval_input_type (source : String) (decls : List Decl) (root : String)
+    eval_input_decls (source : String) (decls : List DeclS) (decl_count : I64),
+    eval_input_expr (source : String) (decls : List DeclS) (root : String),
+    eval_input_type (source : String) (decls : List DeclS) (root : String)
         (display : String),
     eval_input_continue,
     eval_input_blank,
@@ -108,7 +109,7 @@ def classify_code (s : EvalSession) (source : String) (file_path : String)
     (decl_count : I64) (next_expr : I64) (text : String) : Pair EvalSession EvalInput :=
     let candidate : String := append_line source text
     in
-    match try_parse_decls_strict_diag (Text.of_string candidate) {
+    match try_parse_decls_strict_diag_s (Text.of_string candidate) {
         Result.ok decls =>
             let count : I64 := List.length decls
             in
@@ -132,7 +133,7 @@ def classify_expression (s : EvalSession) (source : String) (file_path : String)
     in
     let candidate : String := append_line source (expr_line name text)
     in
-    match try_parse_decls_strict_diag (Text.of_string candidate) {
+    match try_parse_decls_strict_diag_s (Text.of_string candidate) {
         Result.ok decls =>
             let s2 : EvalSession := { s with next_expr := I64.add next_expr 1 }
             in
@@ -161,7 +162,7 @@ def classify_type (s : EvalSession) (source : String) (file_path : String)
         in
         let candidate : String := append_line source (expr_line name expr_text)
         in
-        match try_parse_decls_strict_diag (Text.of_string candidate) {
+        match try_parse_decls_strict_diag_s (Text.of_string candidate) {
             Result.ok decls =>
                 let s2 : EvalSession := { s with next_expr := I64.add next_expr 1 }
                 in
@@ -209,12 +210,12 @@ def step_meta (s : EvalSession) (command : String) : IO (Pair EvalSession EvalRe
 /// A declaration joins the session only when it loads, typechecks, and
 /// passes the same gates `monad check` runs. A rejection keeps the old
 /// source but the warmed dependency cache.
-def step_decls (s : EvalSession) (candidate : String) (decls : List Decl)
+def step_decls (s : EvalSession) (candidate : String) (decls : List DeclS)
     (count : I64) : IO (Pair EvalSession EvalResponse) :=
     match s {
         { file_path, module_name, affine_warn, cache, .. } =>
             do {
-                let rewritten <- rewrite_lib_aliases_of file_path decls;
+                let rewritten <- rewrite_lib_aliases_of_s file_path decls;
                 let main : ModuleInfo :=
                     make_module_info (ModulePath.mk [Identifier.id module_name])
                         (Path.unsafe file_path) rewritten;
@@ -250,12 +251,12 @@ def step_decls (s : EvalSession) (candidate : String) (decls : List Decl)
 /// An expression runs against the committed declarations in a throwaway
 /// copy; only the warming cache is kept. The session's own definitions
 /// stay exactly as they were, whether the expression succeeded or failed.
-def step_expr (s : EvalSession) (candidate : String) (decls : List Decl)
+def step_expr (s : EvalSession) (candidate : String) (decls : List DeclS)
     (root : String) : IO (Pair EvalSession EvalResponse) :=
     match s {
         { file_path, module_name, affine_warn, cache, .. } =>
             do {
-                let rewritten <- rewrite_lib_aliases_of file_path decls;
+                let rewritten <- rewrite_lib_aliases_of_s file_path decls;
                 let main : ModuleInfo :=
                     make_module_info (ModulePath.mk [Identifier.id module_name])
                         (Path.unsafe file_path) rewritten;
@@ -304,12 +305,12 @@ def step_expr (s : EvalSession) (candidate : String) (decls : List Decl)
 
 /// `:type` never evaluates: the same load, elaboration and typecheck, then
 /// the root's type.
-def step_type (s : EvalSession) (candidate : String) (decls : List Decl)
+def step_type (s : EvalSession) (candidate : String) (decls : List DeclS)
     (root : String) (display : String) : IO (Pair EvalSession EvalResponse) :=
     match s {
         { file_path, module_name, affine_warn, cache, .. } =>
             do {
-                let rewritten <- rewrite_lib_aliases_of file_path decls;
+                let rewritten <- rewrite_lib_aliases_of_s file_path decls;
                 let main : ModuleInfo :=
                     make_module_info (ModulePath.mk [Identifier.id module_name])
                         (Path.unsafe file_path) rewritten;

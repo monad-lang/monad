@@ -14,9 +14,10 @@ use std::path {Path}
 use lang::core_eval {CoreEvalError}
 use lang::module {
     ModuleInfo, ModuleSource, init_module_path, make_module_info,
-    make_module_source, prelude_module_path, try_parse_decls_strict
+    make_module_source, prelude_module_path, try_parse_decls_strict_s
 }
-use lang::types {AffineMode, Decl, Identifier, ModulePath, show_module_path}
+use lang::types {AffineMode, Identifier, ModulePath, show_module_path}
+use lang::surface {DeclS}
 use lib::sources {SourceModule}
 use eval::run {
     EvalFailure, EvalOptions, EvalStage, EvalSuccess, EvalTarget, Eval.run_sources
@@ -101,12 +102,12 @@ def back_to_boundary (s : String) (n : I64) : I64 :=
 pub def run_source (sources : List SourceModule) (source : String) : IO Outcome :=
     if I64.gt (String.length source) max_source
     then IO.pure (outcome_error 7 too_large_message)
-    else match try_parse_decls_strict source (Option.some "scratchpad.mo") {
+    else match try_parse_decls_strict_s source (Option.some "scratchpad.mo") {
         Result.err e => IO.pure (outcome_error 1 e),
         Result.ok decls => run_parsed sources decls,
     }
 
-def run_parsed (sources : List SourceModule) (decls : List Decl) : IO Outcome := do {
+def run_parsed (sources : List SourceModule) (decls : List DeclS) : IO Outcome := do {
     let main : ModuleInfo := make_module_info scratch_module_path (Path.unsafe "scratchpad.mo") decls;
     let module_sources : List ModuleSource := to_sources sources List.empty;
     let options : EvalOptions :=

@@ -34,10 +34,11 @@
 use std::list {List.filter, List.any, List.intercalate}
 use std::map {HashMap}
 use lang::types {
-    Decl, Def, Inductive, InductConstructor, Struct, Class, ClassDef, Instance, Attribute, Visibility,
-    Identifier, NamePath, ModulePath, QualifiedName, Term, SortLevel, UseFilter, UseItem,
+    Attribute, Visibility, Identifier, NamePath, ModulePath, QualifiedName,
+    SortLevel, UseFilter, UseItem,
     show_identifier, show_name_path, module_path_to_string_colon,
 }
+use lang::surface {ClassDefS, DeclS, InductConstructorS, InstanceS, Surface, surface_to_legacy}
 use lang::pretty {show_term}
 use lang::use_completeness {Refs, DeclRefs, decl_refs}
 use trellis_ui::smap {Smap.empty, Smap.insert, Smap.get, Smap.has, Smap.get_str, Smap.get_i64}
@@ -59,7 +60,7 @@ pub struct Trellis.Source {
     mote : String,
     file : String,
     external : Bool,
-    decls : List Decl,
+    decls : List DeclS,
     lines : Trellis.Lines,
     docs : Trellis.SourceDocs,
 }
@@ -88,63 +89,63 @@ def attr_names (attrs : List Attribute) : List String := List.map attr_name attr
 /// The result sort of a declared type: the codomain after every `->`.
 /// `Prop` for a proposition; empty for anything else (or no declaration).
 #[terminating]
-def result_sort (t : Term) : String :=
+def result_sort (t : Surface) : String :=
     match t {
-        Term.pi _b _arg ret => result_sort ret,
-        Term.sort level => match level { SortLevel.concrete n => if n == 0 then "Prop" else "", _ => "" },
+        Surface.pi _b _arg ret => result_sort ret,
+        Surface.sort level => match level { SortLevel.concrete n => if n == 0 then "Prop" else "", _ => "" },
         _ => "",
     }
 
-def ctor_aliases (owner : String) (cs : List InductConstructor) : List String :=
-    List.flatten (List.map (fn (c : InductConstructor) =>
+def ctor_aliases (owner : String) (cs : List InductConstructorS) : List String :=
+    List.flatten (List.map (fn (c : InductConstructorS) =>
         let bare : String := show_name_path c.name in
         [bare, String.concat_list [owner, ".", bare]]) cs)
 
-def method_aliases (owner : String) (ms : List ClassDef) : List String :=
-    List.map (fn (m : ClassDef) => String.concat_list [owner, ".", show_identifier m.name]) ms
+def method_aliases (owner : String) (ms : List ClassDefS) : List String :=
+    List.map (fn (m : ClassDefS) => String.concat_list [owner, ".", show_identifier m.name]) ms
 
 /// A named instance by its name; an unnamed one (`_`) by its class and
 /// arguments (`instance Show I64`), so two instances in one module do not
 /// share an id.
-def instance_name (ins : Instance) : String :=
+def instance_name (ins : InstanceS) : String :=
     let own : String := show_identifier ins.name in
     if String.is_empty own || String.beq own "_"
     then String.concat "instance " (List.intercalate " " (List.cons (show_name_path ins.cls)
-        (List.map show_term ins.args)))
+        (List.map (fn (t : Surface) => show_term (surface_to_legacy t)) ins.args)))
     else String.concat "instance " own
 
 #[partial]
-def named_of (d : Decl) : Option Named :=
+def named_of (d : DeclS) : Option Named :=
     match d {
-        Decl.def_d def_ =>
+        DeclS.def_ds def_ =>
             Option.some { name := show_name_path def_.name, kind := "def", vis := vis_of def_.vis,
                 attrs := attr_names def_.attrs, sort := result_sort def_.typ, aliases := List.empty,
                     refs := decl_refs d },
-        Decl.def_macro_d def_ =>
+        DeclS.def_macro_ds def_ =>
             Option.some { name := show_name_path def_.name, kind := "macro", vis := vis_of def_.vis,
                 attrs := attr_names def_.attrs, sort := "", aliases := List.empty, refs := decl_refs d },
-        Decl.inductive_d ind =>
+        DeclS.inductive_ds ind =>
             let name : String := show_name_path ind.name in
             Option.some { name := name, kind := "type", vis := vis_of ind.vis, attrs := attr_names ind.attrs,
                 sort := result_sort ind.typ, aliases := ctor_aliases name ind.constructors, refs := decl_refs d },
-        Decl.struct_d st =>
+        DeclS.struct_ds st =>
             let name : String := show_identifier st.name in
             Option.some { name := name, kind := "struct", vis := vis_of st.vis,
                 attrs := attr_names st.attrs, sort := "", aliases := [String.concat name ".mk"], refs := decl_refs d },
-        Decl.class_d cls =>
+        DeclS.class_ds cls =>
             let name : String := show_identifier cls.name in
             let sort : String := match cls.sort { Option.some t => result_sort t, Option.none => "" } in
             Option.some { name := name, kind := "class", vis := vis_of cls.vis, attrs := List.empty, sort := sort,
                 aliases := method_aliases name cls.methods, refs := decl_refs d },
-        Decl.instance_d ins =>
+        DeclS.instance_ds ins =>
             Option.some { name := instance_name ins, kind := "instance", vis := vis_of ins.vis, attrs := List.empty,
                 sort := "", aliases := List.empty, refs := decl_refs d },
-        Decl.scoped_open_d _path _filter inner => named_of inner,
+        DeclS.scoped_open_ds _path _filter inner => named_of inner,
         _ => Option.none,
     }
 
 #[partial]
-def named_all (ds : List Decl) : List Named :=
+def named_all (ds : List DeclS) : List Named :=
     match ds {
         List.empty => List.empty,
         List.cons d rest =>
@@ -225,12 +226,12 @@ def name_all (names : List String) (path : String) (m : HashMap String String) :
     }
 
 #[terminating]
-def collect_uses (ds : List Decl) (u : Uses) : Uses :=
+def collect_uses (ds : List DeclS) (u : Uses) : Uses :=
     match ds {
         List.empty => u,
         List.cons d rest =>
             match d {
-                Decl.use_d path filter _public =>
+                DeclS.use_ds path filter _public =>
                     let p : String := module_path_to_string_colon path in
                     let names : List String := match filter { UseFilter.use_items items => item_names items,
                         UseFilter.use_bare => List.empty } in
@@ -239,7 +240,7 @@ def collect_uses (ds : List Decl) (u : Uses) : Uses :=
             },
     }
 
-def uses_of (ds : List Decl) : Uses := collect_uses ds { paths := List.empty, named := Smap.empty }
+def uses_of (ds : List DeclS) : Uses := collect_uses ds { paths := List.empty, named := Smap.empty }
 
 // ═══ Resolution ═══
 

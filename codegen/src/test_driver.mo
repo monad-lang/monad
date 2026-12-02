@@ -70,10 +70,11 @@ use lib::validate {
     validate_no_unwired_natives
 }
 use llvm::ir {LLVMModule}
+use lang::surface {DeclS, DefS}
 use lang::module {
-    BestEffortElab, LoadedModules, ModuleDecls, ModuleInfo, best_effort_errors, get_loaded_all, module_decls_of,
+    BestEffortElab, LoadedModules, ModuleInfo, best_effort_errors, get_loaded_all, module_decls_of,
     get_loaded_main, ownership_refusal_of_loaded, resolve_open_aliases_in_modules,
-    try_parse_decls,
+    try_parse_decls_s,
 }
 use lang::scope {
     strip_all_leading_binders,
@@ -268,27 +269,27 @@ def display_prefix_of (mp : ModulePath) : String :=
 /// and a future fix to it would make any `*_main` name collide here all
 /// over again. `__monad_user_entry` ends in no such suffix.
 #[partial]
-def rename_user_main (decls : List Decl) : List Decl :=
+def rename_user_main (decls : List DeclS) : List DeclS :=
     match decls {
         List.empty => List.empty,
         List.cons d rest =>
             match d {
-                Decl.def_d def_val =>
-                    if String.beq (name_path_to_str (Def.name def_val)) "main"
-                    then List.cons (Decl.def_d (renamed_entry_def def_val)) (rename_user_main rest)
+                DeclS.def_ds def_val =>
+                    if String.beq (name_path_to_str def_val.name) "main"
+                    then List.cons (DeclS.def_ds (renamed_entry_def def_val)) (rename_user_main rest)
                     else List.cons d (rename_user_main rest),
                 _ => List.cons d (rename_user_main rest),
             },
     }
 
 /// `def_val` with only its name replaced. Every other field is copied
-/// across explicitly -- `Def` has seven, and a struct-update shorthand
+/// across explicitly -- `DefS` has seven, and a struct-update shorthand
 /// here would be one more thing to get wrong silently.
 #[partial]
-def renamed_entry_def (def_val : Def) : Def :=
+def renamed_entry_def (def_val : DefS) : DefS :=
     match def_val {
-        Def.mk {name := _name, typ, term, constraints, attrs, vis, params, ..} =>
-            Def.mk (bare_npath "__monad_user_entry") typ term constraints attrs vis params,
+        DefS.mk {name := _name, typ, term, constraints, attrs, vis, params, ..} =>
+            DefS.mk (bare_npath "__monad_user_entry") typ term constraints attrs vis params,
     }
 
 // ─── Driver source synthesis ────────────────────────────────────────
@@ -609,7 +610,7 @@ pub def compile_loaded_modules_to_test_ir (loaded : LoadedModules) (result_path 
         let prefix_ : String := display_prefix_of target_mi.path;
         let specs : List TestSpec := classify_test_defs prefix_ test_defs;
         let driver_source := synthesize_test_driver_source specs (Path.to_string target_mi.file_path) result_path;
-        match try_parse_decls (Text.of_string driver_source) {
+        match try_parse_decls_s (Text.of_string driver_source) {
             Option.some driver_decls =>
                 compile_test_driver_with loaded driver_decls (List.length specs) triple,
             Option.none => do {
@@ -632,7 +633,7 @@ pub def compile_loaded_modules_to_test_ir (loaded : LoadedModules) (result_path 
 /// `codegen.emit`'s `compile_loaded_modules_to_ir` has the identical
 /// call.
 #[partial]
-def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl) (total_tests : I64) (triple : String) : IO (Result CodegenError TestIrResult) := do {
+def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List DeclS) (total_tests : I64) (triple : String) : IO (Result CodegenError TestIrResult) := do {
     // Per-module, BEFORE the modules are flattened -- see
     // `lang.module`'s `resolve_open_aliases_in_module_info`
     // (applied to an already-flattened list, one module's
@@ -643,7 +644,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
     // its body calls real library defs (`I64.to_string`,
     // `++`) by bare name.
     let driver_mp : ModulePath := ModulePath.mk (List.cons (Identifier.id "__test_driver") List.empty);
-    let driver_mod : ModuleInfo := ModuleInfo.mk driver_mp (Path.unsafe "") (ModuleDecls.expanded_d driver_decls);
+    let driver_mod : ModuleInfo := ModuleInfo.mk driver_mp (Path.unsafe "") driver_decls;
     let aliased_mods := resolve_open_aliases_in_modules (List.append (get_loaded_all loaded) (List.cons driver_mod List.empty));
     // A target file may define its own `main` alongside its
     // tests; rename it out of the way -- see `rename_user_main`
@@ -779,7 +780,7 @@ def rename_user_main_in_modules (target_mp : ModulePath) (mods : List ModuleInfo
         List.cons m rest =>
             let renamed : ModuleInfo :=
                 if String.beq (module_path_to_str m.path) (module_path_to_str target_mp)
-                then ModuleInfo.mk m.path m.file_path (ModuleDecls.expanded_d (rename_user_main (module_decls_of m)))
+                then ModuleInfo.mk m.path m.file_path (rename_user_main m.decl_list)
                 else m in
             List.cons renamed (rename_user_main_in_modules target_mp rest),
     }
