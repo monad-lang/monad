@@ -168,7 +168,6 @@ def Build.ownership_override : IO String := do {
 /// changes the generated object and the runtime object, so an artifact built
 /// at one level must not be served for another. Unset keeps every existing
 /// store entry valid (the default level is part of the compiler digest).
-#[partial]
 def Build.opt_override : IO String := do {
     let v <- IO.get_env "MONAD_OPT_LEVEL";
     match v {

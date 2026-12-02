@@ -54,7 +54,6 @@ def opt_level_ok (level : String) : Bool :=
 /// The level a build should use: `$MONAD_OPT_LEVEL` when set, otherwise
 /// `default_opt_level`. An invalid value is an error rather than a silent
 /// fallback, because the level changes the binary and the cache key.
-#[partial]
 pub def link_opt_level : IO (Result String String) := do {
     let v <- IO.get_env "MONAD_OPT_LEVEL";
     match v {
@@ -77,7 +76,6 @@ pub def link_opt_level : IO (Result String String) := do {
 /// module header's (`llvm/src/target.mo`), so a native build's argv is
 /// byte-for-byte what it was before targets existed and only a cross build's
 /// changes.
-#[partial]
 pub def compile_ir_to_obj_at (level : String) (target : TargetSpec) (ir_path : Path) (obj_path : Path) : IO I64 := do {
     exec_cmd "llc" (List.append ["-filetype=obj"] (List.append (List.append (opt_flag level) (TargetSpec.llc_argv target))
         [Path.to_string ir_path, "-o", Path.to_string obj_path]))
@@ -103,7 +101,6 @@ pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path 
 /// the system headers and the link needs the threads library. On a glibc
 /// 2.34+ system the symbols live in libc and the link would happen to
 /// succeed without it, which is exactly why it is spelled out.
-#[partial]
 pub def compile_runtime_obj_at (level : String) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
     let inc <- darwin_gc_flag "-I" "includedir";
     exec_cmd "clang" (List.append (List.append (opt_flag level) ["-pthread", "-c", Path.to_string runtime_c])
@@ -111,14 +108,12 @@ pub def compile_runtime_obj_at (level : String) (runtime_c : Path) (extra_flags 
 }
 
 /// `compile_runtime_obj_at` at the default level.
-#[partial]
 pub def compile_runtime_obj (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 :=
     compile_runtime_obj_at default_opt_level runtime_c extra_flags obj_path
 
 /// `compile_runtime_obj_for` at `level`: the native arm is the same compile,
 /// the wasm arms use wasi-sdk's clang and the plan's target/sysroot and
 /// platform define, with no `-pthread` and no Boehm include.
-#[partial]
 pub def compile_runtime_obj_for_at (level : String) (plan : TargetPlan) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
     match plan.kind {
         TargetKind.native => compile_runtime_obj_at level runtime_c extra_flags obj_path,
