@@ -60,6 +60,7 @@ called `monad compile` until 2026-09-29; there is no alias.
 | `-o, --output <NAME>` | output name (the first positional `name`, when given, is the legacy spelling of this) |
 | `--bin <NAME>` | pick one `[[bin]]` target when several exist |
 | `--target <TRIPLE>` | build for another target (`monad print-targets` lists the spellings) |
+| `--gpu-chip <CHIP>` | compile GPU-ready kernels for an NVIDIA chip (e.g. `sm_75`); same as `MONAD_GPU_CHIP`, and the flag wins |
 | `--target-dir <DIR>` | where the store and output directories live |
 | `-v, --verbose` | print each module as it loads and one line per stage |
 | `-g, --debug` | emit DWARF debug info |
@@ -79,6 +80,22 @@ somewhere specific (see
 body — the reference body — instead of through the MLIR toolchain. It also
 bypasses the build cache, so the same source can be built both ways and the
 two binaries compared; that is the MLIR differential harness's oracle.
+
+`MONAD_GPU_CHIP=sm_75` (or `--gpu-chip sm_75`) makes each GPU-ready
+`#[kernel]` compile to PTX for that device instead of to a CPU object. The
+chip must not be newer than the GPU it will run on; scripts derive it from
+`nvidia-smi --query-gpu=compute_cap`. A kernel that is not GPU-ready (a
+scalar result, more than eight C parameters, an unsupported scalar or buffer
+element type) still compiles on the CPU and says so. The value is part of
+the build cache key, so a GPU build can never be served a CPU artifact; use
+the environment variable (not the flag) if `monad gc` shares the store.
+
+Execution goes through the CUDA **driver** API, loaded at run time with
+`dlopen("libcuda.so.1")` — no CUDA toolkit and no `ptxas` are involved.
+Every distinct host buffer is copied to the device before the launch and
+back after it, so a GPU build is correct but not a zero-copy API; the binary
+exits with a clear message if the driver cannot be loaded. `MONAD_CUDA_LIB`
+names one driver library and disables the built-in search path.
 
 ## install
 
@@ -401,9 +418,17 @@ print (`f64`, rank-2 buffers) is skipped with a line saying so.
 `scripts/check-mlir-ptx.sh` lowers those modules through the pinned NVVM
 pipeline and compares the PTX text with a checked-in golden.
 `gpu-module-to-binary{format=isa}` emits PTX directly, so **no `ptxas`, no
-CUDA toolkit and no GPU** are needed; execution is a later phase, and a
-scalar-returning kernel (a PTX entry point cannot hand a value back) is
-skipped with a line saying so.
+CUDA toolkit and no GPU** are needed; a scalar-returning kernel (a PTX entry
+point cannot hand a value back) is skipped with a line saying so.
+
+`monad build --gpu-chip CHIP` (or `MONAD_GPU_CHIP=CHIP`) turns that text into
+an executable: the PTX is embedded in the kernel's object, whose host
+function keeps the kernel's own symbol and C ABI, and a launch calls
+`runtime/src/cuda_shim.c` to load the module and copy each `Buf` payload to
+and from the device. `scripts/check-gpu-execution.sh` builds
+`motes/kernel_gpu_example/` on a machine with a device and compares device
+saxpy and matmul against their ordinary Monad loops; it prints `SKIP` and
+exits 0 where there is no device.
 
 ## print-targets
 

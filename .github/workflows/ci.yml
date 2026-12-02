@@ -883,6 +883,17 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-ptx.sh --require "$MONAD_CI_BIN"
 
+      # Phase 5: GPU execution. Skip-clean by design -- no `--require-gpu` --
+      # so a runner with no device prints SKIP and exits 0, while a runner
+      # that has one builds the example for its own chip and compares device
+      # saxpy/matmul with their reference loops. The PTX step above is what
+      # keeps GPU *codegen* covered on every runner either way.
+      - name: MLIR GPU execution (skip-clean without a device)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-gpu-execution.sh "$MONAD_CI_BIN"
+
   # Weaver's terminal suite, its own job because it was 28 of compiler-checks'
   # 68 minutes (run 41624196650). It realizes the same `.#monad` every other
   # post-format job does through `.github/actions/tree-compiler`; building a
