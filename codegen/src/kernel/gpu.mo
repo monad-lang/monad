@@ -19,6 +19,7 @@
 /// collide with a source parameter, and renaming the parameters makes that
 /// unspellable rather than a name check.
 use lib::kernel::detect {KernelDiagnostic}
+use lib::kernel::gpu_host {param_problem}
 use lib::kernel::mono {KernelExtract}
 use lib::kernel::scalar {
     GpuLaunch, KernelBody, LoopMapping, emit_kernel_body_in,
@@ -35,12 +36,18 @@ use mlir::print {print_module}
 /// size or a `#[gpu(block := …)]` attribute is future work.
 pub def gpu_block_size : I64 := 128
 
-/// A GPU rendering: the sanitized stem, the `.gpu.mlir` text, and anything
-/// that stopped a full emission.
+/// A GPU rendering: the sanitized stem, the `.gpu.mlir` text, the grid the
+/// device body was built for, and anything that stopped a full emission.
+///
+/// `launch` is carried out of `scalar.mo`'s emission because the host
+/// wrapper this text becomes (`gpu_host.mo`) needs the same grid the
+/// `gpu.launch_func` spells -- re-deriving it in the build would be a second
+/// answer to the same question.
 pub struct GpuKernel {
     stem : String,
     text : String,
     diagnostics : List KernelDiagnostic,
+    launch : GpuLaunch,
 }
 
 /// A kernel is GPU-ready when its MLIR function is void. A preserved buffer
@@ -49,24 +56,39 @@ pub struct GpuKernel {
 /// way to hand the value back).
 pub def gpu_ready (shape : KernelShape) : Bool := List.is_empty shape.results
 
+/// The run-once grid a failed or walk-free emission carries.
+def unit_launch : GpuLaunch := GpuLaunch.mk 1 1
+
 /// Render one kernel's GPU module, or the diagnostics that stopped it.
+///
+/// Three gates, in order: the kernel must be void (a PTX entry point has no
+/// result), its C ABI must be one the driver shim can launch (`gpu_host.mo`'s
+/// eight slots and scalar/buffer kinds), and the body must emit cleanly.
 pub def render_gpu_kernel (shape : KernelShape) (extract : KernelExtract) : GpuKernel :=
     let stem : String := file_stem shape.name in
     if Bool.not (gpu_ready shape)
     then GpuKernel.mk stem "" (List.cons (KernelDiagnostic.of shape.name "gpu"
-        "a GPU kernel must be void; this one returns a value") List.empty)
-    else
-        let body : KernelBody := emit_kernel_body_in (LoopMapping.gpu gpu_block_size) shape extract in
-        if Bool.not (KernelBody.ready body)
-        then GpuKernel.mk stem "" body.diagnostics
-        else
-            // A void kernel with no counted walk runs once: one block, one
-            // thread. A walk was mapped by `scalar.mo` and records its grid.
-            let launch : GpuLaunch := match body.launch {
-                Option.none => GpuLaunch.mk 1 1,
-                Option.some l => l,
-            } in
-            GpuKernel.mk stem (print_module (gpu_document stem shape body launch)) List.empty
+        "a GPU kernel must be void; this one returns a value") List.empty) unit_launch
+    else match param_problem shape {
+        Option.some msg =>
+            GpuKernel.mk stem "" (List.cons
+                (KernelDiagnostic.of shape.name "gpu" msg) List.empty) unit_launch,
+        Option.none =>
+            let body : KernelBody :=
+                emit_kernel_body_in (LoopMapping.gpu gpu_block_size) shape extract in
+            if Bool.not (KernelBody.ready body)
+            then GpuKernel.mk stem "" body.diagnostics unit_launch
+            else
+                // A void kernel with no counted walk runs once: one block,
+                // one thread. A walk was mapped by `scalar.mo` and records
+                // its grid.
+                let launch : GpuLaunch := match body.launch {
+                    Option.none => unit_launch,
+                    Option.some l => l,
+                } in
+                GpuKernel.mk stem
+                    (print_module (gpu_document stem shape body launch)) List.empty launch,
+    }
 
 /// `module attributes {gpu.container_module} { gpu.module @kernels { … } … }`.
 #[partial]
