@@ -79,12 +79,15 @@ use lib::typecheck::meta_reflect {
 use lib::scope {
     OpenAlias,
     add_constraint_dict_params_decl_groups, add_constraint_dict_params_decls,
-    build_scope_from_decls, build_scope_from_groups, decl_groups_flatten,
+    add_constraint_dict_params_decls_s,
+    build_scope_from_decls, build_scope_from_decls_s, build_scope_from_groups,
+    build_scope_from_groups_s, decl_groups_flatten, decl_groups_s_flatten,
     collect_def_names, collect_infixes, collect_open_aliases, constraint_vars,
     dict_param_name,
     filter_valid_open_aliases,
     modpath_eq,
-    param_names, promote_instance_decl_groups, promote_instance_defs, refine_scope_instances,
+    param_names, promote_instance_decl_groups, promote_instance_defs, promote_instance_defs_s,
+    refine_scope_instances, refine_scope_instances_s,
     alias_map_empty, build_alias_map,
     add_constraint_dict_params_decl_groups_s, collect_infixes_s,
     promote_instance_decl_groups_s, resolve_infix_decls, resolve_infix_decls_s,
@@ -7805,6 +7808,12 @@ def replace_main_decls_s (loaded : LoadedModules) (target_mp : ModulePath) (decl
 def rebuild_target_scope (target_mp : ModulePath) (decls : List Decl) : Scope :=
     { module_id := target_mp, scope := refine_scope_instances decls (build_scope_from_decls target_mp decls), parent := Option.none, elaboration_pass := false }
 
+/// `rebuild_target_scope`'s surface twin (S5.4): the post-expansion scope is
+/// built from the expanded `DeclS` graph, with no embed before it.
+#[partial]
+def rebuild_target_scope_s (target_mp : ModulePath) (decls : List DeclS) : Scope :=
+    { module_id := target_mp, scope := refine_scope_instances_s decls (build_scope_from_decls_s target_mp decls), parent := Option.none, elaboration_pass := false }
+
 /// `loaded` with the MAIN module's own `decl_list` replaced by `decls` --
 /// in both the `main_module` field and the matching entry of
 /// `all_modules`. The two are separate lists and both have to agree:
@@ -8006,6 +8015,25 @@ pub def precheck_decl_groups (groups : List DeclGroupTree) : List DeclGroup :=
     let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
     List.map (fn (g : DeclGroupTree) => decl_group_tree_legacy g) prepared
 
+/// `precheck_decl_groups`'s surface half: the same chain, kept on `DeclS`
+/// (S5.4). Precondition: `groups_tree_all_surface` -- a mixed tree has no
+/// surface form at all, so its caller takes the legacy path instead.
+pub def precheck_decl_groups_s (groups : List DeclGroupTree) : List DeclGroupS :=
+    let infixes : List Infix := collect_infixes_tree groups in
+    let resolved : List DeclGroupTree := groups_tree_resolve_infix infixes groups in
+    let promoted : List DeclGroupTree := promote_instance_decl_groups_tree resolved in
+    let prepared : List DeclGroupTree := add_constraint_dict_params_decl_groups_tree promoted in
+    groups_tree_surface_groups prepared
+
+/// A module's own surface decls -- `module_decls_of`'s twin for the
+/// all-surface path. A cached embedded module has no surface form; the
+/// caller's `modules_all_surface` precondition excludes it.
+def module_decls_s_of (m : ModuleInfo) : List DeclS :=
+    match m.decl_list {
+        ModuleDecls.surface_d ds => ds,
+        ModuleDecls.expanded_d _ => List.empty,
+    }
+
 /// Every module as an UNFILTERED group, in the pipeline's order (REVERSE
 /// load order, each module's decls in order -- exactly what
 /// `collect_all_decls_from_modules` produced and what
@@ -8023,11 +8051,11 @@ def module_decl_group_of (m : ModuleInfo) : DeclGroupTree :=
         ModuleDecls.expanded_d ds => DeclGroupTree.legacy_g (DeclGroup.mk m.path ds),
     }
 
-/// The pipeline half: `loaded` is all `expanded_d`, and `decl_groups` is the
-/// `priv`-filtered group list `embed_modules_and_groups` produced. A surface
-/// group is infix-resolved on its own tree and embedded here, exactly once;
-/// a legacy group takes the legacy resolver.
-def elaborate_loaded_modules_groups
+/// The pipeline half, legacy form: `decl_groups` is the `priv`-filtered
+/// group list `embed_modules_and_groups` produced. A surface group is
+/// infix-resolved on its own tree and embedded here, exactly once; a legacy
+/// group takes the legacy resolver.
+def elaborate_loaded_modules_groups_legacy
     (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
     : Result String ElaboratedModules :=
     let target_module : ModuleInfo := get_loaded_main loaded in
@@ -8069,6 +8097,71 @@ def elaborate_loaded_modules_groups
                 { scope := scope2, target_decls := target_decls, elaborated_decls := dict_paramed2, loaded := loaded2 } in
             Result.ok elaborated,
     }
+
+/// The pipeline over `DeclS` (S5.4): the pre-check chain, the scope build
+/// and the graph pass all run on the surface tree, and the ONE embed happens
+/// after the graph pass -- only for the two lists `ElaboratedModules` (and
+/// therefore the checker and codegen) consume. Precondition: every group is
+/// a surface group and every module is `surface_d`, which the dispatcher
+/// checks; a mixed set has no surface form (there is no Term->Surface
+/// inverse) and takes the legacy path instead.
+def elaborate_loaded_modules_groups_s
+    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
+    : Result String ElaboratedModules :=
+    let target_module : ModuleInfo := get_loaded_main loaded in
+    let target_mp : ModulePath := target_module.path in
+    let infixes : List Infix := collect_infixes_tree decl_groups in
+    let dict_paramed : List DeclGroupS := precheck_decl_groups_s decl_groups in
+    let dict_paramed_flat : List DeclS := decl_groups_s_flatten dict_paramed in
+    let scope_data : ScopeData :=
+        refine_scope_instances_s dict_paramed_flat (build_scope_from_groups_s dict_paramed) in
+    let scope : Scope :=
+        { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
+    let target_decls_raw : List DeclS := module_decls_s_of target_module in
+    let target_decls_pre : List DeclS :=
+        if check_deps then
+            dict_paramed_flat
+        else
+            add_constraint_dict_params_decls_s
+                (promote_instance_defs_s (resolve_infix_decls_s infixes target_decls_raw)) in
+    let dep_mods : List (Pair ModulePath (List DeclS)) :=
+        List.filter_map (fn (m : ModuleInfo) =>
+            if modpath_eq m.path target_mp then Option.none
+            else Option.some (Pair.pair m.path (module_decls_s_of m))) (get_loaded_all loaded) in
+    let expansion_result : Result String GraphExpansionS :=
+        expand_decls_graph_s scope dict_paramed_flat target_decls_pre target_decls_raw dep_mods in
+    match expansion_result {
+        Result.err e => Result.err e,
+        Result.ok expansion =>
+            let dict_paramed2_s : List DeclS := expansion.graph in
+            let target_pre2_s : List DeclS := expansion.target in
+            let dict_paramed2 : List Decl := surface_decls_to_legacy dict_paramed2_s in
+            let target_decls_pre2 : List Decl := surface_decls_to_legacy target_pre2_s in
+            let did_change : Bool := expansion.changed in
+            let scope2 : Scope :=
+                if did_change then rebuild_target_scope_s target_mp dict_paramed2_s else scope in
+            let known_names : List Identifier := names_of_decls dict_paramed2 in
+            let target_decls : List Decl := elaborate_def_typs target_decls_pre2 known_names in
+            let raw_changed : Bool := expansion.raw_changed in
+            let loaded_main_patched : LoadedModules :=
+                if raw_changed then replace_main_decls_s loaded target_mp expansion.raw_target else loaded in
+            let loaded2 : LoadedModules := replace_dep_module_decls_s loaded_main_patched expansion.raw_all in
+            let elaborated : ElaboratedModules :=
+                { scope := scope2, target_decls := target_decls, elaborated_decls := dict_paramed2, loaded := loaded2 } in
+            Result.ok elaborated,
+    }
+
+/// The entry both the checker and the build share: an all-surface set runs
+/// the surface pipeline, anything else (a cached embedded module) the
+/// legacy one. The two are byte-identical by construction -- the surface
+/// pass is the legacy pass's twin over the same tree (pinned in
+/// `lang/src/tests/surface_tests.mo`).
+def elaborate_loaded_modules_groups
+    (loaded : LoadedModules) (decl_groups : List DeclGroupTree) (check_deps : Bool)
+    : Result String ElaboratedModules :=
+    if groups_tree_all_surface decl_groups && modules_all_surface (get_loaded_all loaded)
+    then elaborate_loaded_modules_groups_s loaded decl_groups check_deps
+    else elaborate_loaded_modules_groups_legacy loaded decl_groups check_deps
 
 // --- Batched check: one load + one elaboration per run -----------------
 //
