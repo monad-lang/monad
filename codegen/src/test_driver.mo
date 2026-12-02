@@ -42,13 +42,14 @@
 /// `std/src/concurrent/{fiber,combine,poll}_test.mo` run through this
 /// driver; the gate remains the guard for any future unwired native.
 use std::path {Path}
-use lib::decls {elim_inductives, filter_reachable_decls}
+use lib::decls {elim_inductives, extract_classes, filter_reachable_decls}
 open IO {get_env}
 use lib::qualify {qualified_def_name_str, qualify_modules}
 use lang::types {
     Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs, num, package_private,
     show_identifier, struct_lit, use_bare,
 }
+use lang::checked {CheckedClass, CheckedDecl, checked_decls_to_decls}
 use lib::emit {
     CompileInput, class_gate_result, compile_db_module_with_debug,
     compile_db_module_with_ownership, compile_input_of_modules,
@@ -75,7 +76,7 @@ use lang::module {
     try_parse_decls,
 }
 use lang::scope {
-    collect_classes, strip_all_leading_binders,
+    strip_all_leading_binders,
     validate_no_unresolved_class_calls,
 }
 use std::list {List.intercalate}
@@ -688,8 +689,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
     let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
     let input : CompileInput <- compile_input_of_modules target_mp qualified_mods false;
     let elab_report : BestEffortElab := input.report;
-    let elaborated : List Decl := input.decls;
-    let dispatched_decls := elaborated;
+    let dispatched_decls : List CheckedDecl := input.checked;
     // The root has to match the branch actually taken
     // above: on the fallback the decls are still
     // UNqualified, and rooting at `__test_driver::main`
@@ -700,7 +700,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
         then qualified_def_name_str driver_mp (bare_npath "main")
         else "main";
     let reachable := filter_reachable_decls (List.cons driver_root List.empty) dispatched_decls;
-    report_elab_stats false (best_effort_errors elab_report) elaborated reachable;
+    report_elab_stats false (best_effort_errors elab_report) dispatched_decls reachable;
     // Validate the REACHABLE decls, not the full spliced
     // graph -- see `codegen.emit`'s own
     // `compile_loaded_modules_to_ir` / `validate_no_
@@ -708,7 +708,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
     // (a bug in dead code the test driver never actually
     // exercises must not block every other test in the
     // same file from running).
-    let dispatched_classes := collect_classes dispatched_decls;
+    let dispatched_classes : List CheckedClass := extract_classes dispatched_decls;
     match test_driver_gates (validate_reachable_elaborated elab_report reachable) dispatched_classes reachable {
         Result.err e => return (Result.err e),
         Result.ok _ =>
@@ -738,9 +738,14 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
                                 if ownership_mode_on own_mode
                                 then Option.some (classify_program input.scope input.decls)
                                 else Option.none;
+                            // The module emitters still take the legacy
+                            // list; delete this conversion when their
+                            // entry points flip (A5).
+                            let reachable_legacy : List Decl :=
+                                checked_decls_to_decls reachable;
                             let mod_ : LLVMModule := match ownership {
-                                Option.none => compile_db_module_with_debug reachable Option.none List.empty triple,
-                                Option.some tables => compile_db_module_with_ownership reachable tables Option.none List.empty triple,
+                                Option.none => compile_db_module_with_debug reachable_legacy Option.none List.empty triple,
+                                Option.some tables => compile_db_module_with_ownership reachable_legacy tables Option.none List.empty triple,
                             };
                             let result : TestIrResult := { mod_ := mod_, total_tests := total_tests };
                             return (Result.ok result)
@@ -754,7 +759,10 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
 /// The checker-handoff gates the test driver runs over its reachable decls,
 /// in `compile_loaded_modules_to_ir`'s order; the first failure wins.
 #[partial]
-def test_driver_gates (elab_gate : Result CodegenError (List Decl)) (classes : List Class) (reachable : List Decl) : Result CodegenError (List Decl) :=
+def test_driver_gates
+    (elab_gate : Result CodegenError (List CheckedDecl))
+    (classes : List CheckedClass)
+    (reachable : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
     gate_then
         (gate_then
             (gate_then elab_gate (class_gate_result (validate_no_unresolved_class_calls classes reachable)))

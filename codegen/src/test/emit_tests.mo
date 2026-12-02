@@ -102,6 +102,7 @@ use lib::emit {
     ends_with_terminator, i64_ne, prepend_loc_marker,
     validate_reachable_elaborated,
 }
+use lang::checked {checked_decls_of_decls}
 use lib::test::support {check_contains, check_count, qtest_def}
 
 #[partial]
@@ -672,7 +673,8 @@ def test_native_bool_branching_tail_boxes_ret : Bool :=
 def test_collision_gate_rejects_two_defs_on_one_symbol : Bool :=
     let d1 := qtest_def "dup" "x" in
     let d2 := qtest_def "dup" "y" in
-    match validate_no_colliding_def_symbols (List.cons d1 (List.cons d2 List.empty)) {
+    match validate_no_colliding_def_symbols
+        (checked_decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -682,7 +684,8 @@ def test_collision_gate_rejects_two_defs_on_one_symbol : Bool :=
 def test_collision_gate_accepts_distinct_symbols : Bool :=
     let d1 := qtest_def "a::dup" "x" in
     let d2 := qtest_def "b::dup" "y" in
-    match validate_no_colliding_def_symbols (List.cons d1 (List.cons d2 List.empty)) {
+    match validate_no_colliding_def_symbols
+        (checked_decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
         Result.err _ => false,
         Result.ok _ => true,
     }
@@ -692,7 +695,8 @@ def test_collision_gate_accepts_distinct_symbols : Bool :=
 /// runtime one wins and the real def disappears.
 #[test]
 def test_collision_gate_rejects_runtime_symbol_clash : Bool :=
-    match validate_no_colliding_def_symbols (List.cons (qtest_def "monad_string_to_list" "x") List.empty) {
+    match validate_no_colliding_def_symbols
+        (checked_decls_of_decls (List.cons (qtest_def "monad_string_to_list" "x") List.empty)) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -707,11 +711,13 @@ def test_reachable_elaboration_gate_is_unconditional : Bool :=
     let f_def : Def := Def.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
     let g_def : Def := Def.mk (NamePath.mk [Identifier.id "g"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
     let report : BestEffortElab := { decls := List.empty, failed := ["f"], errors := ["f: boom"] } in
-    let hit : Bool := match validate_reachable_elaborated report [Decl.def_d f_def] {
+    let hit : Bool := match validate_reachable_elaborated report
+        (checked_decls_of_decls [Decl.def_d f_def]) {
         Result.ok _ => false,
         Result.err _ => true,
     } in
-    let miss : Bool := match validate_reachable_elaborated report [Decl.def_d g_def] {
+    let miss : Bool := match validate_reachable_elaborated report
+        (checked_decls_of_decls [Decl.def_d g_def]) {
         Result.ok _ => true,
         Result.err _ => false,
     } in

@@ -30,6 +30,7 @@ use lib::surface {
     InstanceS, ParamS, SCon, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
     surface_decl_to_legacy, surface_strip_ctx,
 }
+use lib::checked {CheckedClass, CheckedDecl, checked_class_to_class}
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
 // uses -- see `registered_def_type`'s own doc comment for why.
@@ -8267,7 +8268,8 @@ def dict_binding_class_of (id : Identifier) : Option NamePath :=
 /// -- confirmed via a direct repro, the same one that found the dead-code
 /// false-positive above).
 #[partial]
-pub def validate_no_unresolved_class_calls (classes : List Class) (decl_list : List Decl) : Result String (List Decl) :=
+pub def validate_no_unresolved_class_calls
+    (classes : List CheckedClass) (decl_list : List CheckedDecl) : Result String (List CheckedDecl) :=
     match find_unresolved_class_calls_decls classes decl_list {
         List.empty => Result.ok decl_list,
         List.cons msg _rest => Result.err msg,
@@ -8277,21 +8279,26 @@ pub def validate_no_unresolved_class_calls (classes : List Class) (decl_list : L
 /// reference that still matches `class_method_ref classes` -- see
 /// `resolve_class_calls_decls`'s own doc comment for why any such
 /// survivor is unambiguously a real unresolved-instance failure.
-pub def find_unresolved_class_calls_decls (classes : List Class) (decl_list : List Decl) : List String :=
-    find_unresolved_class_calls_decls_in (class_index_of classes) decl_list
+///
+/// The class index is built from the checked classes through
+/// `checked_class_to_class`, the one legacy-shaped helper it needs: its keys
+/// are the same dotted spellings (`show_identifier` of the round-tripped
+/// name), so the walk is unchanged.
+pub def find_unresolved_class_calls_decls
+    (classes : List CheckedClass) (decl_list : List CheckedDecl) : List String :=
+    find_unresolved_class_calls_decls_in (class_index_of (List.map checked_class_to_class classes)) decl_list
 
 #[partial]
-def find_unresolved_class_calls_decls_in (classes : ClassIndex) (decl_list : List Decl) : List String :=
+def find_unresolved_class_calls_decls_in
+    (classes : ClassIndex) (decl_list : List CheckedDecl) : List String :=
     match decl_list {
         List.empty => List.empty,
         List.cons d rest =>
             match d {
-                Decl.def_d def_ =>
-                    match def_ {
-                        Def.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} =>
-                            let found := find_unresolved_class_calls_term classes term_ List.empty in
-                            List.append (format_unresolved_class_calls (show_name_path name) found) (find_unresolved_class_calls_decls_in classes rest),
-                    },
+                CheckedDecl.def_cd def_ =>
+                    let found := find_unresolved_class_calls_term classes def_.term List.empty in
+                    List.append (format_unresolved_class_calls (show_name_path def_.name) found)
+                        (find_unresolved_class_calls_decls_in classes rest),
                 _ => find_unresolved_class_calls_decls_in classes rest,
             },
     }

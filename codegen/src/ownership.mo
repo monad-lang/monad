@@ -60,6 +60,10 @@ use lang::typecheck::usage {
 }
 use lib::attrs {find_attr_args}
 use lib::decls {extract_inductives, extract_structs}
+use lang::checked {
+    CheckedDecl, checked_decls_of_decls, checked_inductive_to_inductive,
+    checked_struct_to_struct,
+}
 
 /// `$MONAD_OWNERSHIP`'s three states. `poison` keeps the owned allocator but
 /// turns every free into a 0xDE fill, so a use-after-free is deterministic.
@@ -656,8 +660,13 @@ def ctor_owners (inds : List Inductive) (acc : HashMap String String) : HashMap 
 /// (`CompileInput.decls`), not the reachability-filtered subset: the verdict
 /// is a property of every type the program can construct.
 pub def classify_program (scope : Scope) (decls : List Decl) : OwnershipTables :=
-    let inds : List Inductive := extract_inductives decls in
-    let structs : List Struct := extract_structs decls in
+    // Transitional: the declaration analysis moves to `CheckedDecl` next
+    // (A2). Until then, convert at this one boundary.
+    let cds : List CheckedDecl := checked_decls_of_decls decls in
+    let inds : List Inductive :=
+        List.map checked_inductive_to_inductive (extract_inductives cds) in
+    let structs : List Struct :=
+        List.map checked_struct_to_struct (extract_structs cds) in
     let empty_names : NameTable := { qualified := str_map_empty, bare_owner := str_map_empty } in
     let names : NameTable := build_name_table inds empty_names in
     let static : HashMap String Bool := static_types_of names inds str_map_empty in

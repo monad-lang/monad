@@ -16,9 +16,10 @@ use std::list {}
 use lib::ownership {DropBinding, DropPlan, OwnershipTables}
 use lib::decls {elim_inductive_find, elim_inductive_table}
 use lang::types {
-    DebugName, Def, Identifier, Inductive, Location, ModulePath, NamePath, Param, Struct, Term,
+    DebugName, Def, Identifier, Location, ModulePath, NamePath, Param, Struct, Term,
     binder_is_explicit, binder_name, param_many, term_peel,
 }
+use lang::checked {CheckedInductive}
 use llvm::ir {DbgLoc, LLVMInstruction, LLVMValue}
 use lib::symbols {def_symbol_name, extract_base_name, symbol_identifier}
 use lang::name_text {unqualify_def_name}
@@ -101,7 +102,7 @@ pub struct CodegenCtx {
     drops : List DropBinding,
     /// The program's inductives, for compiling a `Term.elim`
     /// (`elim_inductive_table`).
-    inductives : HashMap String Inductive,
+    inductives : HashMap String CheckedInductive,
     /// Each `#[kernel]` def whose MLIR object the link will supply, keyed
     /// by `def_symbol_name`, with its C ABI. Empty unless the driver
     /// compiled the kernels first (`ctx_with_kernels`); a kernel absent
@@ -182,12 +183,12 @@ def ctx_with_ownership (c : CodegenCtx) (t : OwnershipTables) : CodegenCtx :=
 
 /// Make the program's inductives available to `Term.elim` compilation.
 #[partial]
-def ctx_with_inductives (c : CodegenCtx) (inds : List Inductive) : CodegenCtx :=
+def ctx_with_inductives (c : CodegenCtx) (inds : List CheckedInductive) : CodegenCtx :=
     { c with inductives := elim_inductive_table inds }
 
 /// The inductive an `Elim` names.
 #[partial]
-def ctx_find_inductive (c : CodegenCtx) (name : NamePath) : Option Inductive :=
+def ctx_find_inductive (c : CodegenCtx) (name : NamePath) : Option CheckedInductive :=
     elim_inductive_find c.inductives name
 
 /// Bind a local whose value the current def's plan says to drop at exit.

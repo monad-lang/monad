@@ -63,6 +63,9 @@ use lang::types {
     Decl, Def, Literal, Term, binder_is_explicit, term_peel,
 }
 use lib::decls {def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs}
+use lang::checked {
+    CheckedDecl, checked_decls_of_decls, checked_defs_to_defs,
+}
 use lib::attrs {find_attr_args}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
@@ -134,7 +137,10 @@ pub def is_kernel (d : Def) : Bool :=
 /// rules all read this list.
 #[partial]
 pub def extract_kernels (decl_list : List Decl) : List Def :=
-    List.filter (fn d => is_kernel d) (extract_defs decl_list)
+    // Transitional (A3): `decls.mo` extracts from the checked family now,
+    // while this module still takes the legacy list.
+    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
+    checked_defs_to_defs (List.filter (fn d => is_kernel d) (extract_defs cds))
 
 /// Every diagnostic for every kernel in `decl_list`, in declaration order.
 #[partial]

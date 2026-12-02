@@ -97,6 +97,7 @@ use lib::decls {
     def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs,
     filter_reachable_decls,
 }
+use lang::checked {CheckedDecl, checked_decls_of_decls, checked_defs_to_defs}
 use lib::kernel::detect {KernelDiagnostic, self_referencing}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
@@ -815,8 +816,19 @@ pub def inline_budget : I64 := 200
 /// `def_name_str` -- so the honest way to build it is a scan.
 /// `codegen/src/decls.mo`'s `build_def_name_map` does the same thing for
 /// reachability; this is its term-valued sibling.
+/// Transitional (A3): `decls.mo` extracts from the checked family now, while
+/// this module still takes the legacy list.
+def legacy_defs (decl_list : List Decl) : List Def :=
+    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
+    checked_defs_to_defs (extract_defs cds)
+
+/// The reachable subset of `legacy_defs`, same conversion.
+def reachable_legacy_defs (roots : List String) (decl_list : List Decl) : List Def :=
+    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
+    checked_defs_to_defs (extract_defs (filter_reachable_decls roots cds))
+
 pub def build_def_table (decl_list : List Decl) : HashMap String Term :=
-    build_def_table_go (extract_defs decl_list) str_map_empty
+    build_def_table_go (legacy_defs decl_list) str_map_empty
 
 /// The table a KERNEL reduces against: `build_def_table` minus the defs that
 /// must survive as calls.
@@ -837,7 +849,7 @@ pub def build_def_table (decl_list : List Decl) : HashMap String Term :=
 ///   instead, and leaving it as a call is what keeps the refusal cheap.
 #[partial]
 pub def build_kernel_def_table (decl_list : List Decl) : HashMap String Term :=
-    build_kernel_def_table_go (extract_defs decl_list) str_map_empty
+    build_kernel_def_table_go (legacy_defs decl_list) str_map_empty
 
 #[partial]
 def build_kernel_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap String Term := match defs {
@@ -1111,7 +1123,7 @@ def recursive_helper_diagnostics (kernel : String) (body : Term)
     (loops : List CountedWalk) (decl_list : List Decl) : List KernelDiagnostic :=
     recursive_def_diagnostics kernel
         (collect_referenced_names body (walk_body_refs loops List.empty))
-        (extract_defs (filter_reachable_decls [kernel] decl_list))
+        (reachable_legacy_defs [kernel] decl_list)
 
 #[partial]
 def walk_body_refs (loops : List CountedWalk) (acc : List String) : List String := match loops {
@@ -1154,7 +1166,7 @@ pub struct KernelCallSite {
 /// rule could not live in `detect.mo`: its input is not a `Def`.
 #[partial]
 pub def call_sites_of (decl_list : List Decl) (kernels : List String) : List KernelCallSite :=
-    call_sites_of_defs (extract_defs decl_list) kernels List.empty
+    call_sites_of_defs (legacy_defs decl_list) kernels List.empty
 
 #[partial]
 def call_sites_of_defs (defs : List Def) (kernels : List String) (acc : List KernelCallSite) : List KernelCallSite := match defs {

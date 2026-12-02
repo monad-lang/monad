@@ -11,6 +11,7 @@ use lang::name_text {unqualify_def_name}
 use lib::free_names {collect_referenced_names}
 use lib::util {}
 use std::map {HashMap}
+use lang::checked {checked_decls_of_decls}
 use lib::decls {extract_defs, extract_inductives, extract_structs, filter_reachable_decls}
 
 /// `filter_reachable_decls` must carry STRUCT decls through, exactly as
@@ -46,7 +47,8 @@ def unit_test_inductive_decl (type_name : String) : Inductive :=
 def test_filter_reachable_decls_keeps_structs : Bool :=
     let decls : List Decl := List.cons (Decl.struct_d (unit_test_struct_decl "Point"))
         (List.cons (Decl.inductive_d (unit_test_inductive_decl "Slim")) List.empty) in
-    let filtered := filter_reachable_decls (List.cons "cli.main::main" List.empty) decls in
+    let filtered := filter_reachable_decls (List.cons "cli.main::main" List.empty)
+        (checked_decls_of_decls decls) in
     I64.beq (List.length (extract_structs filtered)) 1
         && I64.beq (List.length (extract_inductives filtered)) 1
         && I64.beq (List.length (extract_defs filtered)) 0
@@ -66,6 +68,6 @@ def test_filter_reachable_decls_roots_at_a_bare_name : Bool :=
     let unused_def : Def := Def.mk (NamePath.mk [Identifier.id "unused"]) Term.hole Term.hole
         List.empty List.empty Visibility.package_private List.empty in
     let decls : List Decl := [Decl.def_d main_def, Decl.def_d helper_def, Decl.def_d unused_def] in
-    let filtered := filter_reachable_decls ["main"] decls in
+    let filtered := filter_reachable_decls ["main"] (checked_decls_of_decls decls) in
     I64.beq (List.length (extract_defs filtered)) 2
         && I64.beq (List.length (extract_structs filtered)) 0

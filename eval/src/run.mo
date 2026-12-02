@@ -22,6 +22,7 @@ use lang::module {
     best_effort_decls, check_module_with_scope_classified, elaborate_loaded_modules_pure,
     elaborate_module_decls_reporting, load_modules_from_sources,
 }
+use lang::checked {checked_decls_of_decls}
 use codegen::decls {filter_reachable_decls}
 use codegen::emit {validate_reachable_elaborated}
 use codegen::errors {CodegenError}
@@ -190,7 +191,11 @@ def elaborate_and_lower (em : ElaboratedModules) (root : String)
     let empty_locs : LocalScope := empty_locals in
     let report := elaborate_module_decls_reporting em.scope em.elaborated_decls empty_locs in
     let dispatched : List Decl := best_effort_decls report in
-    let reachable : List Decl := filter_reachable_decls [root] dispatched in
+    // The reachability walk and its gate are checked-typed; the lowering
+    // below still takes the legacy list. Delete this conversion when the
+    // evaluator migrates (S5.7/S5.8).
+    let dispatched_checked := checked_decls_of_decls dispatched in
+    let reachable := filter_reachable_decls [root] dispatched_checked in
     let root_np : NamePath := NamePath.mk [Identifier.id root] in
     let ctx := lower_ctx_from_decls context_path dispatched in
     match validate_reachable_elaborated report reachable {

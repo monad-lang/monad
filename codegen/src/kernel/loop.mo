@@ -41,6 +41,7 @@ use lang::types {
 }
 use lang::name_text {string_matches_bare, unqualify_def_name}
 use lib::decls {def_param_chain_body_of, extract_defs}
+use lang::checked {CheckedDecl, checked_decls_of_decls, checked_defs_to_defs}
 use lib::free_names {collect_referenced_names}
 use std::list {List.any}
 
@@ -668,7 +669,9 @@ pub def step_of (index_name : String) (t : Term) : Option I64 :=
 
 /// Every counted walk in `decl_list`, in declaration order.
 pub def counted_walk_defs (decl_list : List Decl) : List CountedWalk :=
-    walks_of_defs (extract_defs decl_list)
+    // Transitional (A3): see `detect.extract_kernels`.
+    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
+    walks_of_defs (checked_defs_to_defs (extract_defs cds))
 
 #[partial]
 def walks_of_defs (defs : List Def) : List CountedWalk := match defs {

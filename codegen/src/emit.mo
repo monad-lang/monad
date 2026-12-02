@@ -48,8 +48,8 @@ use lib::natives {
 use llvm::target {TargetKind}
 use lib::decls {
     build_def_name_map, def_name_str, export_names,
-    elim_inductives, export_pairs, export_roots, extract_defs, extract_inductives, extract_structs,
-    filter_reachable_decls, reachable_defs_from,
+    elim_inductives, export_pairs, export_roots, extract_classes, extract_defs, extract_inductives,
+    extract_structs, filter_reachable_decls, reachable_defs_from,
 }
 use lib::tco {apply_self_tco}
 use lib::qualify {qualified_def_name_str, qualify_modules}
@@ -87,8 +87,9 @@ use lib::attrs {find_attr_args, find_named_arg}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
 use lang::checked {
-    CheckedDecl, CheckedTable, checked_decls_of_decls, checked_table_of_checked_decls,
-    validate_checked_decls,
+    CheckedClass, CheckedDecl, CheckedTable, checked_decls_of_decls, checked_decls_to_decls,
+    checked_defs_to_defs, checked_inductive_to_inductive, checked_struct_to_struct,
+    checked_table_of_checked_decls, validate_checked_decls,
 }
 use lib::util {
     dedup_idents, dedup_idents_go, drop_last_instr,
@@ -96,14 +97,15 @@ use lib::util {
 }
 use lang::module {
     BestEffortElab, LoadedModules, ModuleInfo, PreparedDecls, bench_step, best_effort_decls,
-    best_effort_errors, best_effort_failed, decl_display_name, elaborate_def_typs, elaborate_module_decls_best_effort,
+    best_effort_errors, best_effort_failed, checked_decl_display_name,
+    elaborate_def_typs, elaborate_module_decls_best_effort,
     elaborate_module_decls_reporting, get_loaded_all, get_loaded_main,
     module_decl_groups_unfiltered, prepare_decl_groups,
     resolve_open_aliases_in_modules_s
 }
 use lang::scope {
     alias_map_empty, alias_map_insert, alias_map_lookup,
-    collect_classes, collect_open_aliases, modpath_eq,
+    collect_open_aliases, modpath_eq,
     scope_find_inductive, resolve_open_alias_decls,
     strip_all_leading_binders, validate_no_unresolved_class_calls,
 }
@@ -646,7 +648,10 @@ def case_arms_of_elim (arms : List ElimArm) : List CaseArm :=
 def compile_elim_ir (c : CodegenCtx) (e : Elim) : CompileResult :=
     match ctx_find_inductive c e.inductive {
         Option.none => crash_elim_reached_codegen c,
-        Option.some ind =>
+        Option.some checked_ind =>
+            // `elim_lower`'s arm API still speaks the legacy `Inductive`;
+            // delete this bridge when it moves (S5.7).
+            let ind : Inductive := checked_inductive_to_inductive checked_ind in
             match elim_arms ind e {
                 Result.err _ => crash_elim_reached_codegen c,
                 Result.ok arms =>
@@ -2846,7 +2851,8 @@ def view_pair_elim (c : CodegenCtx) (e : Elim) (binder : Binder) : Option ViewPa
             else
                 match ctx_find_inductive c e.inductive {
                     Option.none => Option.none,
-                    Option.some ind =>
+                    Option.some checked_ind =>
+                        let ind : Inductive := checked_inductive_to_inductive checked_ind in
                         match elim_arms ind e {
                             Result.err _ => Option.none,
                             Result.ok arms =>
@@ -6080,7 +6086,7 @@ def compile_db_module (decl_list : List Decl) : LLVMModule :=
 /// `llvm/src/target.mo`.
 #[partial]
 pub def compile_db_module_with_debug (decl_list : List Decl) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership decl_list Option.none List.empty source_path debug_files triple
+    compile_db_module_ownership (checked_decls_of_decls decl_list) Option.none List.empty source_path debug_files triple
 
 /// `compile_db_module_with_debug` with a whole-program ownership verdict.
 /// The default build passes `ownership_tables_empty` through the sibling
@@ -6088,20 +6094,22 @@ pub def compile_db_module_with_debug (decl_list : List Decl) (source_path : Opti
 /// drop emission happens on the default path.
 #[partial]
 pub def compile_db_module_with_ownership (decl_list : List Decl) (tables : OwnershipTables) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership decl_list (Option.some tables) List.empty source_path debug_files triple
+    compile_db_module_ownership (checked_decls_of_decls decl_list) (Option.some tables) List.empty source_path debug_files triple
 
 /// `compile_db_module_with_debug` for a program whose listed `#[kernel]`
 /// defs were compiled through MLIR: each gets its host stub, and the link
 /// must supply the kernel objects (`ctx_with_kernels`).
 #[partial]
 pub def compile_db_module_with_kernels (decl_list : List Decl) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    compile_db_module_ownership decl_list Option.none kernels source_path debug_files triple
+    compile_db_module_ownership (checked_decls_of_decls decl_list) Option.none kernels source_path debug_files triple
 
 #[partial]
-def compile_db_module_ownership (decl_list : List Decl) (tables : Option OwnershipTables) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
-    let defs := extract_defs decl_list in
-    let inds := extract_inductives decl_list in
-    let structs := extract_structs decl_list in
+def compile_db_module_ownership (decl_list : List CheckedDecl) (tables : Option OwnershipTables) (kernels : List (Pair String KernelAbi)) (source_path : Option String) (debug_files : List (Pair String String)) (triple : String) : LLVMModule :=
+    // The emission core below still speaks the legacy family; delete these
+    // three conversions when it moves (A4).
+    let defs : List Def := checked_defs_to_defs (extract_defs decl_list) in
+    let inds : List Inductive := List.map checked_inductive_to_inductive (extract_inductives decl_list) in
+    let structs : List Struct := List.map checked_struct_to_struct (extract_structs decl_list) in
     // Structs feed the ARITY and TYPE-LEVEL tables only -- see
     // `collect_struct_ctor_claims`' own doc comment for why a struct's
     // `mk` must be arity-known (a value-position `Point.mk` reference)
@@ -6921,10 +6929,10 @@ def report_elab_failures (failed : List String) : IO Unit :=
 
 /// Decl-name set of `decls`, for `reachable_elab_failures`.
 #[partial]
-def decl_name_set (decls : List Decl) (acc : HashMap String Bool) : HashMap String Bool :=
+def decl_name_set (decls : List CheckedDecl) (acc : HashMap String Bool) : HashMap String Bool :=
     match decls {
         List.empty => acc,
-        List.cons d rest => decl_name_set rest (str_map_insert (decl_display_name d) true acc),
+        List.cons d rest => decl_name_set rest (str_map_insert (checked_decl_display_name d) true acc),
     }
 
 /// `name: message` for each decl in `failed`/`errors` (parallel lists, see
@@ -6957,7 +6965,7 @@ def reachable_elab_failures_go (failed : List String) (errors : List String) (na
 /// re-measure reports `swallowed=0`; a swallowed decl is now a build error
 /// on every pipeline that runs this gate (codegen, the test driver, `eval`).
 #[partial]
-pub def validate_reachable_elaborated (report : BestEffortElab) (reachable : List Decl) : Result CodegenError (List Decl) :=
+pub def validate_reachable_elaborated (report : BestEffortElab) (reachable : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
     let bad : List String := reachable_elab_failures_go (best_effort_failed report) (best_effort_errors report) (decl_name_set reachable str_map_empty) in
     match bad {
         List.empty => Result.ok reachable,
@@ -6968,7 +6976,7 @@ pub def validate_reachable_elaborated (report : BestEffortElab) (reachable : Lis
 
 /// The first failing gate's result, else the second's.
 #[partial]
-pub def gate_then (first : Result CodegenError (List Decl)) (second : Result CodegenError (List Decl)) : Result CodegenError (List Decl) :=
+pub def gate_then (first : Result CodegenError (List CheckedDecl)) (second : Result CodegenError (List CheckedDecl)) : Result CodegenError (List CheckedDecl) :=
     match first {
         Result.err _ => first,
         Result.ok _ => second,
@@ -6977,7 +6985,7 @@ pub def gate_then (first : Result CodegenError (List Decl)) (second : Result Cod
 /// `lang`'s unresolved-class gate still reports text (the front end may not
 /// name a codegen type); cross the mote boundary here.
 #[partial]
-def class_gate_result (r : Result String (List Decl)) : Result CodegenError (List Decl) :=
+def class_gate_result (r : Result String (List CheckedDecl)) : Result CodegenError (List CheckedDecl) :=
     match r {
         Result.ok ds => Result.ok ds,
         Result.err msg => Result.err (CodegenError.of_message msg),
@@ -7173,9 +7181,9 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
 /// Both are compiler bugs, so they fail the build loudly rather than let
 /// codegen emit from a table no consumer could trust.
 ///
-/// Returns `List Decl` so it composes with `gate_then`'s other gates; the
-/// value is empty and discarded (codegen consumes `decls` until S5.6).
-def checked_table_gate (table : Result String CheckedTable) : Result CodegenError (List Decl) :=
+/// Returns a (empty) checked list so it composes with `gate_then`'s other
+/// gates; the value is discarded.
+def checked_table_gate (table : Result String CheckedTable) : Result CodegenError (List CheckedDecl) :=
     match table {
         Result.err e => Result.err (CodegenError.internal (String.concat "checked table: " e)),
         Result.ok t =>
@@ -7385,7 +7393,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
             let elab_report : BestEffortElab := input.report;
-            let elaborated : List Decl := input.decls;
+            let dispatched_decls : List CheckedDecl := input.checked;
             // Ownership (ownership-regions-memory O3/O4): one whole-program
             // verdict, computed from the FULL elaborated decl set (not the
             // reachability-filtered subset -- the verdict is a property of
@@ -7401,8 +7409,9 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             // The checker's elaboration IS the dispatch now: the old syntactic
             // `resolve_class_calls_decls` pass is retired (a no-op probe produced
             // byte-identical IR for the whole golden corpus and a clean full-corpus
-            // `check` before it was deleted).
-            let dispatched_decls := elaborated;
+            // `check` before it was deleted). Codegen consumes the post-check
+            // family; the legacy list survives only at the module entry points
+            // the emission core has not flipped yet.
             let _t_dispatch : I64 <- bench_step verbose "  front end: elaborated decls" t_elab (List.length dispatched_decls);
             if verbose then do {
                 Bench.report_since "elaborate_class" t_elab;
@@ -7430,7 +7439,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             else List.empty;
             let root_list : List String := List.cons main_root export_roots_;
             let reachable_decls := filter_reachable_decls root_list dispatched_decls;
-            report_elab_stats verbose (best_effort_errors elab_report) elaborated reachable_decls;
+            report_elab_stats verbose (best_effort_errors elab_report) dispatched_decls reachable_decls;
             if verbose then do {
                 let reachable_count := List.length reachable_decls;
                 Bench.report_since "filter_reachable" t_reach;
@@ -7445,7 +7454,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             // for the direct repro that found this the hard way) and fail here,
             // with a precise message, instead of proceeding to codegen/`llc` and
             // surfacing it many stages later as an undefined-symbol error.
-            let dispatched_classes := collect_classes dispatched_decls;
+            let dispatched_classes : List CheckedClass := extract_classes dispatched_decls;
             // THESE gates can fail here, and `gate_then` returns whichever did
             // first (the elaboration gate is unconditional since Item 11), so the
             // stage line names them all -- same convention as the
@@ -7525,9 +7534,14 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                             Option.some msg => fail_line msg,
                                             Option.none => IO.pure Unit.unit,
                                         };
+                                        // `kernel/*` still speaks the legacy
+                                        // family; delete this conversion when
+                                        // it moves (A3).
+                                        let reachable_legacy : List Decl :=
+                                            checked_decls_to_decls reachable_decls;
                                         let kernels : List CompiledKernel <- match kernel_dir {
                                             Option.none => IO.pure List.empty,
-                                            Option.some dir => compile_kernels (plan_kernels reachable_decls) dir
+                                            Option.some dir => compile_kernels (plan_kernels reachable_legacy) dir
                                                 (default_kernel_build_options verbose
                                                     (Bool.not no_kernel_cache) triple gpu),
                                         };
