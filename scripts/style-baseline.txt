@@ -1,39 +1,47 @@
-# style baseline @ 5acc2a4a -- regenerate with scripts/style-metrics.sh --write-baseline
-mo_files	1285
-total_lines	409356
-production_lines	206047
-comment_lines	91242
-doc_comment_lines	67015
-blank_lines	40757
-test_body_lines	71310
-total_defs	46090
-single_ctor_type	156
+# style baseline @ add3ae49 -- regenerate with scripts/style-metrics.sh --write-baseline
+#
+# partial_attr_no_self_call is 3 above main's 12300. All three are the mutually
+# recursive pairs this branch adds -- `Mote.assets_at_dir` <-> `Mote.assets_above`,
+# `Build.asset_seen` -> `Build.asset_views` and `Build.kernel_seen` ->
+# `Build.kernel_views` -- which the counter only detects as a DIRECT self-call.
+# The pre-existing `scripts_at_dir`/`scripts_above` pair beside them carries the
+# same `#[partial]` for the same reason. Removing either attribute of a pair
+# fails the termination checker (re-verified by removal on this tree).
+mo_files	1297
+total_lines	418019
+production_lines	211380
+comment_lines	92864
+doc_comment_lines	67866
+blank_lines	41446
+test_body_lines	72329
+total_defs	46462
+single_ctor_type	158
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
-single_ctor_type_unnamed_fields	14
-single_ctor_type_no_fields	21
-multi_ctor_type	336
-struct_decls	797
-wide_positional_pattern_violation	423
-wide_positional_pattern_total	625
-wide_positional_pattern_multi_ctor_ok	153
-wide_positional_pattern_unresolved	51
+single_ctor_type_unnamed_fields	15
+single_ctor_type_no_fields	22
+multi_ctor_type	338
+struct_decls	804
+wide_positional_pattern_violation	422
+wide_positional_pattern_total	668
+wide_positional_pattern_multi_ctor_ok	183
+wide_positional_pattern_unresolved	63
 wide_positional_pattern_2plus_wildcards	222
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13713
-lines_over_120	3926
-raw_string_lines	6169
+lines_over_100	13687
+lines_over_120	3939
+raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14403
-partial_attr_no_self_call	12300
-list_cons_sites	7677
-list_cons_terminated_lines	1602
-list_cons_chain_depth2plus	330
-list_cons_chain_depth3plus	43
+partial_attrs	14416
+partial_attr_no_self_call	12303
+list_cons_sites	7831
+list_cons_terminated_lines	1636
+list_cons_chain_depth2plus	335
+list_cons_chain_depth3plus	45
 scope_hashmap_string_fields	0
-path_ctor_outside_std	343
+path_ctor_outside_std	337
 flat_name_renderers	1
 debug_name_flattened	10

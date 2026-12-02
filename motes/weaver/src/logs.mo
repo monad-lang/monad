@@ -11,7 +11,7 @@ use log::logger {
     Logger.debug, Logger.info, Logger.warn, Logger.error,
 }
 use std::io {IO.get_env, IO.read_file, IO.list_dir, IO.epoch_time_nano, IO.write_stderr}
-use std::path {Path, Path.to_string, Path.with_suffix, Path.parent}
+use std::path {Path, Path.of, Path.to_string, Path.with_suffix, Path.directory}
 use std::process {process_id, exec_cmd}
 use weaver::store {Store.sessions_root}
 use weaver::theme {theme_split_lines}
@@ -19,7 +19,11 @@ use std::list {List.intercalate, List.sort_by}
 
 pub struct LogSetup {
     log : Option Logger,
-    path : String,
+    /// This run's log file. `none` when logging is off (`WEAVER_LOG=off`):
+    /// there is no file then, and the empty string that used to stand in for
+    /// one was re-wrapped into a `Path` by the only code that read it -- a
+    /// path the validating constructor never saw.
+    path : Option Path,
     crash : Option String,
 }
 
@@ -82,13 +86,30 @@ pub def Logs.epoch : IO String := do {
     IO.pure (I64.to_string (I64.div now 1000000000))
 }
 
-pub def Logs.current_path (dir : Path) (epoch : String) : IO String := do {
+/// This run's file name: `<epoch>-<pid>.log`, so a directory listing sorts
+/// by run time.
+def log_file_name (epoch : String) : String :=
+    String.concat "/" (String.concat epoch
+        (String.concat "-" (String.concat (I64.to_string process_id) ".log")))
+
+/// This run's log file: `WEAVER_DEBUG_LOG` when it names one, else
+/// `<dir>/<epoch>-<pid>.log`. A `Path` rather than a rendered string, because
+/// the scan half (`record_events_with`) has to read the file back and
+/// `Path.of` already rejected the text it came from.
+///
+/// An override `Path.of` rejects keeps the default file instead of disabling
+/// logging: only the empty string is rejected, and a run that silently wrote
+/// no log would lose its crash detection.
+pub def Logs.current_path (dir : Path) (epoch : String) : IO Path := do {
     let override <- env_string "WEAVER_DEBUG_LOG";
     let o : String := String.trim override;
-    if Bool.not (String.is_empty o)
-    then IO.pure o
-    else IO.pure (Path.to_string (Path.with_suffix dir
-        (String.concat "/" (String.concat epoch (String.concat "-" (String.concat (I64.to_string process_id) ".log"))))))
+    let default_path : Path := Path.with_suffix dir (log_file_name epoch);
+    if String.is_empty o
+    then IO.pure default_path
+    else IO.pure (match Path.of o {
+        Result.ok p => p,
+        Result.err _ => default_path,
+    })
 }
 
 // ── sanitize ────────────────────────────────────────────────────────────
@@ -445,10 +466,10 @@ def setup_with (level : LogLevel) : IO LogSetup := do {
     let epoch <- Logs.epoch;
     let path <- Logs.current_path dir epoch;
     let fmt <- Logs.format;
-    let base : Logger := Logger.with_format (Logger.file level path) fmt;
+    let base : Logger := Logger.with_format (Logger.file level (Path.to_string path)) fmt;
     let log1 : Logger := Logger.with_field base "pid" (I64.to_string process_id);
     let log2 : Logger := Logger.with_field log1 "run" (String.concat epoch (String.concat "-" (I64.to_string process_id)));
-    let out : LogSetup := { log := Option.some log2, path := path, crash := Option.none };
+    let out : LogSetup := { log := Option.some log2, path := Option.some path, crash := Option.none };
     IO.pure out
 }
 
@@ -463,18 +484,17 @@ def setup_with (level : LogLevel) : IO LogSetup := do {
 pub def Logs.record_events (setup : LogSetup) : IO LogSetup :=
     match setup.log {
         Option.none => IO.pure setup,
-        Option.some log => record_events_with log setup,
+        Option.some log => match setup.path {
+            Option.none => IO.pure setup,
+            Option.some p => record_events_with log p setup,
+        },
     }
 
-def record_events_with (log : Logger) (setup : LogSetup) : IO LogSetup := do {
-    let path : String := setup.path;
+def record_events_with (log : Logger) (file : Path) (setup : LogSetup) : IO LogSetup := do {
     // The log's own directory, from its path: `Logs.dir` is not re-derived
     // here because a `WEAVER_DEBUG_LOG` override can put the file anywhere.
-    let p : Path := Path.path path;
-    let dir : Path := match Path.parent p {
-        Option.some d => d,
-        Option.none => Path.path ".",
-    };
+    let dir : Path := Path.directory file;
+    let path : String := Path.to_string file;
     let crash <- Logs.detect_crash dir path;
     let sig <- Logs.detect_crash_signal dir;
     let crash2 : Option String := match sig {
@@ -502,7 +522,7 @@ pub def Logs.setup : IO LogSetup := do {
         else IO.pure unit);
     match lvl {
         Option.none =>
-            let out : LogSetup := { log := Option.none, path := "", crash := Option.none } in
+            let out : LogSetup := { log := Option.none, path := Option.none, crash := Option.none } in
             IO.pure out,
         Option.some level => do {
             let s <- setup_with level;

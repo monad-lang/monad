@@ -30,7 +30,7 @@ use weaver::error {WeaverError}
 use weaver::key_source {KeyBackend}
 use std::io {IO.get_env, IO.read_file, IO.write_file, IO.file_exists}
 use std::stream {StreamError, StreamError.is_not_found}
-use std::path {Path}
+use std::path {Path, Path.of, Path.child}
 use std::map {Map, BTreeMap, BTreeMap.to_list}
 use std::list {List.intercalate}
 
@@ -53,6 +53,19 @@ pub def ProviderFile.global_env : String := "WEAVER_PROVIDERS"
 /// The project file, relative to the working directory.
 pub def ProviderFile.project_path : String := ".weaver/providers.toml"
 
+/// The global file, relative to `$HOME`.
+pub def ProviderFile.global_rel : String := ".weaver/providers.toml"
+
+/// A path from text, `none` when the text is not one (`Path.of` rejects the
+/// empty string and nothing else). The boundary for an env var, a `$HOME` or
+/// a literal: this module never reaches for the bare constructor, so every
+/// `Path` it holds came through the validating one.
+def ProviderFile.path_of_option (s : String) : Option Path :=
+    match Path.of s {
+        Result.err _ => Option.none,
+        Result.ok p => Option.some p,
+    }
+
 /// The global file's path: `WEAVER_PROVIDERS` wins, else
 /// `$HOME/.weaver/providers.toml`, else none (no HOME: nothing to read
 /// and nothing to seed -- the built-ins serve the run).
@@ -62,12 +75,15 @@ pub def ProviderFile.project_path : String := ".weaver/providers.toml"
 pub def ProviderFile.global_path : IO (Option Path) := do {
     let override <- IO.get_env ProviderFile.global_env;
     match override {
-        Option.some p => IO.pure (Option.some (Path.path p)),
+        Option.some p => IO.pure (ProviderFile.path_of_option p),
         Option.none => do {
             let home <- IO.get_env "HOME";
             IO.pure (match home {
                 Option.none => Option.none,
-                Option.some h => Option.some (Path.child (Path.path h) ".weaver/providers.toml"),
+                Option.some h => match ProviderFile.path_of_option h {
+                    Option.none => Option.none,
+                    Option.some hp => Option.some (Path.child hp ProviderFile.global_rel),
+                },
             })
         },
     }
@@ -498,7 +514,10 @@ def ProviderFile.seed_failed (path : Path) : LoadedProviders :=
 /// The project file. Read by the caller only once the project is
 /// trusted, exactly like `.weaver/config.toml`.
 pub def ProviderFile.load_project : IO LoadedProviders :=
-    ProviderFile.load_at (Path.path ProviderFile.project_path)
+    match ProviderFile.path_of_option ProviderFile.project_path {
+        Option.none => IO.pure LoadedProviders.empty,
+        Option.some p => ProviderFile.load_at p,
+    }
 
 // ── resolution ─────────────────────────────────────────────────────────
 
