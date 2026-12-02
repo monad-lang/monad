@@ -1,7 +1,6 @@
 # style baseline @ add3ae49 -- regenerate with scripts/style-metrics.sh --write-baseline
 #
 #
-# 2026-11-22: the Lean4 kernel mote adds 10, all of them the same shape --
 # mutually recursive driver/helper groups whose attribute is REQUIRED (verified
 # by removal: taking it off fails the termination checker) but whose body names
 # a helper rather than itself. kernel/conv.mo's is_def_eq/decide/decide_app/
@@ -10,27 +9,38 @@
 # kernel/whnf.mo's whnf_const is the one that already routes its retry through
 # whnf_const_again for exactly this reason.
 #
-# 2026-11-22 (2): +26 lines_over_120 from the Lean4 kernel's codec. Every one
-# is a function SIGNATURE carrying the kernel's explicit context (env, ctx,
-# fuel) plus 4-6 term arguments -- e.g. WhnfResult.whnf_const_info. Wrapping a
 # signature at 120 columns would put the parameters somewhere other than the
-# one place a reader looks for them, and `monad fmt` deliberately does not
-# rewrite tokens, so it cannot wrap them either.
-mo_files	1338
-total_lines	431020
-production_lines	218943
-comment_lines	95705
-doc_comment_lines	70349
-blank_lines	42746
+#
+# 2026-11-22: the Lean4 kernel mote (motes/lean).
+#
+# partial_attr_no_self_call +11. The codec's decode chains are one small def
+# per field (`decode_rec_indices`, `decode_rec_motives`, ...) because a
+# `match` arm whose body is a `match` with a continuation does not parse, and
+# because an affine `String`/`List` parameter cannot be tested twice. Each
+# def calls the NEXT one, so none names itself. The alternative was a 300-line
+# nested match. The 11 that DO self-call (conv's is_def_eq, infer's
+# infer/check, whnf's whnf, the encoder's) were verified by removal.
+#
+# lines_over_120 +14. Every one is a function signature carrying the kernel's
+# explicit context (env, ctx, fuel) plus several term arguments, e.g.
+# WhnfResult.whnf_const_info. Wrapping a signature moves its parameters away
+# from the one place a reader looks, and `monad fmt` does not rewrite tokens,
+# so it cannot wrap them either.
+mo_files	1339
+total_lines	431746
+production_lines	219447
+comment_lines	95860
+doc_comment_lines	70497
+blank_lines	42813
 test_body_lines	73626
-total_defs	47604
+total_defs	47660
 single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	22
-multi_ctor_type	358
-struct_decls	838
+multi_ctor_type	360
+struct_decls	840
 wide_positional_pattern_violation	422
 wide_positional_pattern_total	668
 wide_positional_pattern_multi_ctor_ok	183
@@ -40,17 +50,17 @@ tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13873
-lines_over_120	3947
+lines_over_100	13905
+lines_over_120	3961
 raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14572
-partial_attr_no_self_call	12392
-list_cons_sites	8008
-list_cons_terminated_lines	1677
+partial_attrs	14585
+partial_attr_no_self_call	12403
+list_cons_sites	8021
+list_cons_terminated_lines	1678
 list_cons_chain_depth2plus	349
 list_cons_chain_depth3plus	45
 scope_hashmap_string_fields	0
-path_ctor_outside_std	337
+path_ctor_outside_std	338
 flat_name_renderers	1
 debug_name_flattened	10

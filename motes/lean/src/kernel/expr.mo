@@ -190,6 +190,13 @@ def Expr.get_app_args_rev (e : Expr) (acc : List Expr) : List Expr :=
         _ => acc,
     }
 
+/// The `n`-th argument of an application spine, 0-based from the OUTERMOST
+/// argument. A primitive so a caller can fetch two positions without holding the
+/// whole argument list twice (`List` has no `Copy`, so naming it twice is an
+/// affine diagnostic).
+pub def Expr.get_app_args_nth (e : Expr) (n : I64) : Option Expr :=
+    List.get n (Expr.get_app_args e)
+
 /// How many arguments an application spine carries.
 #[terminating]
 pub def Expr.get_app_num_args (e : Expr) : I64 :=
@@ -243,30 +250,28 @@ pub def Expr.is_const (e : Expr) : Bool :=
 /// a level.
 #[partial]
 pub def Expr.instantiate_levels (params : List Name) (levels : List Level) (e : Expr) : Expr :=
-    let params2 : List Name := Clone.clone (Shared.of params) in
-    let levels2 : List Level := Clone.clone (Shared.of levels) in
     match e {
         expr_var i => expr_var i,
         expr_sort u => expr_sort (Level.subst_params params levels u),
-        expr_const nm us => expr_const nm (List.map (Level.subst_params params2 levels2) us),
+        expr_const nm us => expr_const nm (List.map (Level.subst_params params levels) us),
         expr_app f a =>
-            expr_app (Expr.instantiate_levels params2 levels2 f) (Expr.instantiate_levels params2 levels2 a),
+            expr_app (Expr.instantiate_levels params levels f) (Expr.instantiate_levels params levels a),
         expr_lam nm info ty body =>
             expr_lam nm info
-                (Expr.instantiate_levels params2 levels2 ty)
-                (Expr.instantiate_levels params2 levels2 body),
+                (Expr.instantiate_levels params levels ty)
+                (Expr.instantiate_levels params levels body),
         expr_forall nm info ty body =>
             expr_forall nm info
-                (Expr.instantiate_levels params2 levels2 ty)
-                (Expr.instantiate_levels params2 levels2 body),
+                (Expr.instantiate_levels params levels ty)
+                (Expr.instantiate_levels params levels body),
         expr_let nm ty val body =>
             expr_let nm
-                (Expr.instantiate_levels params2 levels2 ty)
-                (Expr.instantiate_levels params2 levels2 val)
-                (Expr.instantiate_levels params2 levels2 body),
+                (Expr.instantiate_levels params levels ty)
+                (Expr.instantiate_levels params levels val)
+                (Expr.instantiate_levels params levels body),
         expr_lit l => expr_lit l,
         expr_proj struct_name idx sc =>
-            expr_proj struct_name idx (Expr.instantiate_levels params2 levels2 sc),
+            expr_proj struct_name idx (Expr.instantiate_levels params levels sc),
     }
 
 // ─── Head inspection ─────────────────────────────────────────────────

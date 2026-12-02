@@ -249,24 +249,23 @@ pub def whnf (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) :
     match Fuel.spend fuel {
         Option.none => whnf_out_of_fuel,
         Option.some fuel1 =>
-            let fuel2 : Fuel := Clone.clone (Shared.of fuel1) in
             match e {
                 expr_var i => WhnfResult.zeta ctx i,
                 expr_app f a =>
-                    match whnf env ctx fuel2 f {
+                    match whnf env ctx fuel1 f {
                         whnf_out_of_fuel => whnf_out_of_fuel,
                         whnf_done f2 =>
                             match f2 {
                                 expr_lam _ _ _ body =>
-                                    whnf env ctx fuel2 (Expr.instantiate a body),
+                                    whnf env ctx fuel1 (Expr.instantiate a body),
                                 expr_const nm levels =>
-                                    WhnfResult.whnf_const env ctx fuel2 e nm levels,
+                                    WhnfResult.whnf_const env ctx fuel1 e nm levels,
                                 _ => whnf_done (expr_app f2 a),
                             },
                     },
-                expr_let nm _ val body => whnf env ctx fuel2 (Expr.instantiate val body),
+                expr_let nm _ val body => whnf env ctx fuel1 (Expr.instantiate val body),
                 expr_proj struct_name idx sc =>
-                    match whnf env ctx fuel2 sc {
+                    match whnf env ctx fuel1 sc {
                         whnf_out_of_fuel => whnf_out_of_fuel,
                         whnf_done s2 =>
                             match Expr.get_app_fn s2 {
@@ -406,11 +405,9 @@ def WhnfResult.iota (env : Environment) (ctx : LocalContext) (e : Expr) (rv : Re
         (I64.add
             (RecursorVal.num_motives_of rv)
             (I64.add (RecursorVal.num_minors_of rv) (RecursorVal.num_indices_of rv))) in
-    let args2 : List Expr := Clone.clone (Shared.of args) in
-    let major_maybe : Option Expr := List.get fixed args in
-    match major_maybe {
+    match List.get fixed args {
         Option.none => whnf_done e,
-        Option.some major => WhnfResult.iota_major env e rv args2 fixed major,
+        Option.some major => WhnfResult.iota_major env e rv args fixed major,
     }
 
 /// The major premise decides it: a constructor reduces, anything else is stuck
@@ -461,9 +458,14 @@ def WhnfResult.iota_rule_rhs (split : Pair I64 Expr) : Expr :=
 
 /// Apply a rule's spine to its `rhs`.
 def WhnfResult.iota_with_rule (e : Expr) (args : List Expr) (fixed : I64) (split : Pair I64 Expr) : WhnfResult :=
-    let split2 : Pair I64 Expr := Clone.clone (Shared.of split) in
-    match WhnfResult.iota_args args fixed (WhnfResult.iota_rule_nfields split) {
-        Option.some spine => WhnfResult.iota_reduced spine (WhnfResult.iota_rule_rhs split2),
+    match split {
+        Pair.pair nfields rhs => WhnfResult.iota_with_rule_at e args fixed nfields rhs,
+    }
+
+/// The rule's two halves, taken separately so neither is used twice.
+def WhnfResult.iota_with_rule_at (e : Expr) (args : List Expr) (fixed : I64) (nfields : I64) (rhs : Expr) : WhnfResult :=
+    match WhnfResult.iota_args args fixed nfields {
+        Option.some spine => WhnfResult.iota_reduced spine rhs,
         Option.none => whnf_done e,
     }
 
@@ -496,17 +498,17 @@ def WhnfResult.iota_body (args : List Expr) (fixed : I64) (nfields : I64) (acc :
 
 #[terminating]
 def WhnfResult.iota_body_go (args : List Expr) (fixed : I64) (nfields : I64) (acc : List Expr) : Option (List Expr) :=
-    let acc2 : List Expr := Clone.clone (Shared.of acc) in
-    match I64.beq (List.length acc) fixed {
+    let acc_len : I64 := List.length acc in
+    match I64.beq acc_len fixed {
         true =>
             match List.get fixed args {
                 Option.none => Option.none,
-                Option.some major => WhnfResult.iota_fields (Expr.get_app_args major) nfields (List.reverse acc2),
+                Option.some major => WhnfResult.iota_fields (Expr.get_app_args major) nfields (List.reverse acc),
             },
         false =>
             match args {
                 List.empty => Option.none,
-                List.cons a rest => WhnfResult.iota_body_go rest (I64.sub fixed 1i64) nfields (List.cons a acc2),
+                List.cons a rest => WhnfResult.iota_body_go rest (I64.sub fixed 1i64) nfields (List.cons a acc),
             },
     }
 
@@ -529,15 +531,17 @@ def WhnfResult.iota_fields (field_args : List Expr) (nfields : I64) (acc : List 
 /// major premise is `[r, a]`. This is Lean's reduction rule and the reason
 /// quotients are sound rather than axiomatic.
 def WhnfResult.quot_lift (env : Environment) (e : Expr) : WhnfResult :=
-    let args : List Expr := Expr.get_app_args e in
-    let args2 : List Expr := Clone.clone (Shared.of args) in
-    match List.get 2i64 args {
+    match Expr.get_app_args_nth e 2i64
+    {
         Option.none => whnf_done e,
-        Option.some f =>
-            match List.get 3i64 args2 {
-                Option.none => whnf_done e,
-                Option.some q => WhnfResult.quot_lift_q env e f q,
-            },
+        Option.some f => WhnfResult.quot_lift_f env e f,
+    }
+
+/// The function argument is in hand; fetch the quotient at index 3.
+def WhnfResult.quot_lift_f (env : Environment) (e : Expr) (f : Expr) : WhnfResult :=
+    match Expr.get_app_args_nth e 3i64 {
+        Option.none => whnf_done e,
+        Option.some q => WhnfResult.quot_lift_q env e f q,
     }
 
 /// The major premise must be `Quot.mk r a`, which is what makes the lift

@@ -86,6 +86,8 @@ pub instance Copy RecursorRule {
 /// One constructor of an inductive type.
 pub struct ConstructorVal {
     name : Name,
+    /// Universe parameters (Lean's `ctorInfo.levelParams`).
+    levels : List Name,
     /// The constructor's type, `Π`-abstracted over the inductive's parameters
     /// and this constructor's fields.
     ty : Expr,
@@ -108,6 +110,11 @@ pub instance Copy ConstructorVal {
 /// An inductive type's declaration.
 pub struct InductiveVal {
     name : Name,
+    /// The universe parameters this inductive is quantified over. Lean records
+    /// them on `InductiveVal` exactly as on a definition, and OMITTING them is
+    /// how a use site's `const Membership [u, v]` came to disagree with a
+    /// declaration that appeared to take none.
+    levels : List Name,
     /// The type former's type (`Nat : Type`, `List : Type -> Type`).
     ty : Expr,
     /// Every inductive in the mutual block this one belongs to, itself
@@ -133,6 +140,8 @@ pub instance Copy InductiveVal {
 /// A recursor's declaration.
 pub struct RecursorVal {
     name : Name,
+    /// Universe parameters (Lean's `recInfo.levelParams`).
+    levels : List Name,
     /// The recursor's type: parameters, motives, minors, then the major
     /// premise.
     ty : Expr,
@@ -326,9 +335,9 @@ pub def ConstantInfo.level_params (c : ConstantInfo) : List Name :=
         const_thm _ levels _ _ => levels,
         const_opaque _ levels _ _ => levels,
         const_quot _ levels _ _ => levels,
-        const_induct _ => List.empty,
-        const_ctor _ => List.empty,
-        const_rec _ => List.empty,
+        const_induct v => InductiveVal.levels_of v,
+        const_ctor v => ConstructorVal.levels_of v,
+        const_rec v => RecursorVal.levels_of v,
     }
 
 /// The definition's body, `none` for a declaration with no value (axioms,
@@ -371,9 +380,10 @@ pub def ConstantInfo.hints_of (c : ConstantInfo) : ReducibilityHints :=
 // not in scope there), so a codec in another module builds them here instead --
 // same reason `LocalDecl`'s accessors are `def`s.
 
-pub def InductiveVal.mk (name : Name) (ty : Expr) (all : List Name) (ctors : List Name) (num_params : I64) (num_indices : I64) (is_rec : Bool) (is_reflexive : Bool) : InductiveVal :=
+pub def InductiveVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (ctors : List Name) (num_params : I64) (num_indices : I64) (is_rec : Bool) (is_reflexive : Bool) : InductiveVal :=
     let v : InductiveVal :=
         { name := name,
+            levels := levels,
             ty := ty,
             all := all,
             ctors := ctors,
@@ -383,9 +393,10 @@ pub def InductiveVal.mk (name : Name) (ty : Expr) (all : List Name) (ctors : Lis
             is_reflexive := is_reflexive } in
     v
 
-pub def ConstructorVal.mk (name : Name) (ty : Expr) (induct : Name) (cidx : I64) (num_params : I64) (num_fields : I64) : ConstructorVal :=
+pub def ConstructorVal.mk (name : Name) (levels : List Name) (ty : Expr) (induct : Name) (cidx : I64) (num_params : I64) (num_fields : I64) : ConstructorVal :=
     let v : ConstructorVal :=
         { name := name,
+            levels := levels,
             ty := ty,
             induct := induct,
             cidx := cidx,
@@ -393,9 +404,10 @@ pub def ConstructorVal.mk (name : Name) (ty : Expr) (induct : Name) (cidx : I64)
             num_fields := num_fields } in
     v
 
-pub def RecursorVal.mk (name : Name) (ty : Expr) (all : List Name) (num_params : I64) (num_indices : I64) (num_motives : I64) (num_minors : I64) (rules : List RecursorRule) (is_k : Bool) : RecursorVal :=
+pub def RecursorVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (num_params : I64) (num_indices : I64) (num_motives : I64) (num_minors : I64) (rules : List RecursorRule) (is_k : Bool) : RecursorVal :=
     let v : RecursorVal :=
         { name := name,
+            levels := levels,
             ty := ty,
             all := all,
             num_params := num_params,
@@ -431,6 +443,21 @@ pub def InductiveVal.num_params_of (v : InductiveVal) : I64 :=
 pub def InductiveVal.is_k_like (v : InductiveVal) : Bool :=
     match v {
         { is_reflexive, .. } => is_reflexive,
+    }
+
+pub def InductiveVal.levels_of (v : InductiveVal) : List Name :=
+    match v {
+        { levels, .. } => levels,
+    }
+
+pub def ConstructorVal.levels_of (v : ConstructorVal) : List Name :=
+    match v {
+        { levels, .. } => levels,
+    }
+
+pub def RecursorVal.levels_of (v : RecursorVal) : List Name :=
+    match v {
+        { levels, .. } => levels,
     }
 
 pub def InductiveVal.all_of (v : InductiveVal) : List Name :=

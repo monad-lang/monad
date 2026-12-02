@@ -235,26 +235,10 @@ def parse_quoted_more (s : String) (i : I64) (n : I64) (acc : String) : Result S
         false => parse_quoted s (I64.add i 1i64) (String.concat acc (String.slice s i 1i64)),
     }
 
-/// The byte after a backslash: `"` and `\` are unescaped, anything else keeps
-/// the backslash (so `\#` from `Name.encode` survives as `\#`).
+/// An escaped byte that is neither a quote nor a control character: `\\` is one
+/// backslash, and any other byte keeps BOTH the backslash and the byte, so
+/// `Name.encode`'s `\#` survives.
 #[terminating]
-def parse_quoted_escape (s : String) (i : I64) (acc : String) : Result SexprError (Pair Sexpr I64) :=
-    match String.get s i {
-        Option.none => Result.err (fail_at i "unterminated escape"),
-        Option.some b =>
-            let n : I64 := U8.to_i64 b in
-            match I64.beq n 34i64 {
-                true => parse_quoted s (I64.add i 1i64) (String.concat acc (bs 34u8)),
-                false => parse_quoted_escape_keep s i n acc,
-            },
-    }
-
-/// An escaped byte that is not a quote: `\\` becomes one backslash, and any
-/// OTHER byte keeps BOTH the backslash and the byte, so `\#` survives as `\#`.
-///
-/// Keeping the backslash is what makes `Name.encode`'s escaping round-trip: it
-/// writes `\#` to mean "this component starts with a literal `#`", and dropping
-/// the backslash would read that back as a NUMERIC component.
 #[terminating]
 def parse_quoted_escape_keep (s : String) (i : I64) (n : I64) (acc : String) : Result SexprError (Pair Sexpr I64) :=
     match I64.beq n 92i64 {
@@ -262,6 +246,32 @@ def parse_quoted_escape_keep (s : String) (i : I64) (n : I64) (acc : String) : R
         false =>
             parse_quoted s (I64.add i 1i64)
                 (String.concat acc (String.concat (bs 92u8) (String.slice s i 1i64))),
+    }
+
+/// The byte after a backslash.
+///
+/// `\"` and `\\` are the quote and the backslash; `\n`, `\t` and `\r` are the
+/// control characters, which the writer MUST escape because the format is one
+/// declaration per line and a raw newline inside a string literal would split a
+/// declaration in two. Any other escaped byte keeps its backslash, so
+/// `Name.encode`'s `\#` survives unchanged.
+#[terminating]
+def parse_quoted_escape (s : String) (i : I64) (acc : String) : Result SexprError (Pair Sexpr I64) :=
+    match String.get s i {
+        Option.none => Result.err (fail_at i "unterminated escape"),
+        Option.some b =>
+            let n : I64 := U8.to_i64 b in
+            if I64.beq n 34i64
+            then parse_quoted s (I64.add i 1i64) (String.concat acc (bs 34u8))
+            else if I64.beq n 92i64
+            then parse_quoted s (I64.add i 1i64) (String.concat acc (bs 92u8))
+            else if I64.beq n 110i64
+            then parse_quoted s (I64.add i 1i64) (String.concat acc (bs 10u8))
+            else if I64.beq n 116i64
+            then parse_quoted s (I64.add i 1i64) (String.concat acc (bs 9u8))
+            else if I64.beq n 114i64
+            then parse_quoted s (I64.add i 1i64) (String.concat acc (bs 13u8))
+            else parse_quoted_escape_keep s i n acc,
     }
 
 /// A bare atom: from `start` to the first delimiter.
@@ -363,10 +373,28 @@ def atom_has_delim (t : String) (i : I64) : Bool :=
 def quoted_body_more (t : String) (i : I64) (n : I64) (acc : String) : String :=
     match I64.beq n 92i64 {
         true => quoted_body t (I64.add i 1i64) (String.concat acc (bs 92u8)),
-        false => quoted_body t (I64.add i 1i64) (String.concat acc (String.slice t i 1i64)),
+        false => quoted_body_ctrl t i n acc,
     }
 
-/// Quoted form, escaping `"` and `\`.
+/// The control characters, written as escapes. A raw newline inside a quoted
+/// atom would split a declaration across two lines, which the one-per-line
+/// format cannot survive.
+#[terminating]
+def quoted_body_ctrl (t : String) (i : I64) (n : I64) (acc : String) : String :=
+    match I64.beq n 10i64 {
+        true => quoted_body t (I64.add i 1i64) (String.concat acc "\\n"),
+        false =>
+            match I64.beq n 9i64 {
+                true => quoted_body t (I64.add i 1i64) (String.concat acc "\\t"),
+                false =>
+                    match I64.beq n 13i64 {
+                        true => quoted_body t (I64.add i 1i64) (String.concat acc "\\r"),
+                        false => quoted_body t (I64.add i 1i64) (String.concat acc (String.slice t i 1i64)),
+                    },
+            },
+    }
+
+/// Quoted form, escaping `"`, `\\` and the control characters.
 def quoted (t : String) : String :=
     let q : String := bs 34u8 in
     String.concat q (String.concat (quoted_body t 0i64 "") q)
@@ -378,7 +406,7 @@ def quoted_body (t : String) (i : I64) (acc : String) : String :=
         Option.some b =>
             let n : I64 := U8.to_i64 b in
             match I64.beq n 34i64 {
-                true => quoted_body t (I64.add i 1i64) (String.concat acc (bs 92u8)),
+                true => quoted_body t (I64.add i 1i64) (String.concat acc "\\\\"),
                 false => quoted_body_more t i n acc,
             },
     }

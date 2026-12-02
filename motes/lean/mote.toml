@@ -46,12 +46,23 @@ workspace = true
 [dependencies.parsec]
 workspace = true
 
-# Affine-by-default migration exception. The kernel threads immutable terms
-# through every function, so a `Copy` instance on the term types (not a mode
-# relaxation) is the eventual answer -- `init/src/meta.mo`'s hand-written
-# `Copy Expr` is the precedent, since `#[derive Copy]` cannot work on the
-# recursive and `List` fields. Until those instances are audited, this mote is
-# in warn mode rather than blocking on them; see the plan's Known Limitations.
+# Affine-by-default migration exception.
+#
+# The kernel threads immutable terms, contexts and environments through every
+# function, so a `Copy` instance on the term types -- not a mode relaxation --
+# is the eventual answer; `init/src/meta.mo`'s hand-written `Copy Expr` is the
+# precedent, since `#[derive Copy]` cannot cover the recursive and `List`
+# fields. `Level`, `Name`, `Expr`, `Literal`, `BinderInfo`, the `LocalContext`
+# and the whole `ConstantInfo` family DO carry hand-written instances.
+#
+# What is left are the `List` fields themselves: there is no `Copy (List A)` in
+# the prelude, so any function that needs a list twice warns. Removing the table
+# is therefore a change to the prelude (a `Copy (List A)` instance) or a
+# rewrite of ~8 functions to walk by index. Both are deliberate follow-ups, not
+# this change; until then the mote is in warn mode rather than blocked.
+#
+# The remaining warnings are 4, all of the same shape: a configuration list
+# (`level_params`, an application spine) named once to count and once to walk.
 # Delete this table when the mote reaches zero violations; the default (no
 # table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
 [affine]

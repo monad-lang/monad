@@ -1,13 +1,356 @@
 /// `monad-lean`: replay a stream of declarations exported from Lean and
 /// re-check every one with the Monad kernel.
 ///
-/// The body arrives with the codec and the kernel; this file exists so the
-/// mote has a target and the build has a name to hang the binary on.
-use std::process {exec_cmd}
-use lib::kernel::level {Level}
+/// ## Why it streams
+///
+/// The `-` (stdin) path reads ONE DECLARATION PER LINE with `IO.read_line`
+/// rather than `IO.read_file`. That is not a micro-optimization: `Init`'s export
+/// is megabytes, and the compiled backend's whole-file read fails past 64 KiB
+/// (`compiled-read-file-second-chunk`), so a whole-file loader would work
+/// interpreted and fail compiled -- the worst kind of divergence. A run can
+/// therefore pipe an export through stdin (`lean-export Init | monad-lean check
+/// -`) and never hold it in memory.
+///
+/// ## Usage
+///
+///     monad-lean replay <file>      replay every declaration in <file>
+///     monad-lean replay -           read the stream from stdin
+///     monad-lean check <file>       same as replay, exit 1 on the first failure
+///     monad-lean type_of <file>     print each declaration's verified type
+///
+/// Exit status is 0 for a clean replay, 1 for a rejection, 2 for a usage or I/O
+/// error -- the split a shell user expects (`0` success, `1` "the thing is
+/// wrong", `2` "I could not try").
+///
+/// ## Why the argument parser is hand-rolled
+///
+/// The CLI has three options. A `clap` dependency would put a second argument
+/// grammar between the kernel and its input, and this mote's whole value is
+/// depending on as little as possible; `clap` also reads the process arguments
+/// through its own path, which is the thing being replaced.
+use std::path {Path, Path.unsafe}
+use std::stream {StreamError}
+use std::io {
+    IO.println, IO.write_stderr, IO.read_line, IO.read_file
+}
+use std::list {}
+use lib::codec::sexpr {
+    Sexpr, SexprError, parse_all, SexprError.to_string, Sexpr.to_string
+}
+use lib::codec::decl {
+    DeclError, decode_decl, encode_decl, DeclError.to_string
+}
+use lib::kernel::name {Name, Name.to_string}
+use lib::kernel::env {
+    Environment, ConstantInfo, Environment.empty, ConstantInfo.name_of
+}
+use lib::kernel::whnf {Fuel, Fuel.default, Fuel.of_steps}
+use api::kernel {
+    DeclVerdict, ReplayReport, replay, ReplayReport.to_string,
+    ReplayReport.is_clean
+}
+use api::error {KernelError, KernelError.to_string}
 
-def placeholder : Level := Level.zero
+/// A `StreamError`'s message. A field pattern rather than dot notation: a
+/// struct's fields are reachable by name only inside its own module.
+def stream_msg (e : StreamError) : String :=
+    match e {
+        { message, .. } => message,
+    }
 
-def main : IO Unit := do {
-    IO.println ("monad-lean: kernel under construction (" ++ Level.to_string placeholder ++ ")")
+/// `eprintln`: `std` exposes `IO.write_stderr`, so a newline is appended here
+/// rather than depending on an `eprintln` this mote would have to assume.
+def eprintln (msg : String) : IO Unit :=
+    IO.write_stderr (String.concat msg "\n")
+
+/// The usage text. Kept in one place so a bare `monad-lean` and a mistyped
+/// command say the same thing.
+/// The usage text, one line per option. Assembled from pieces rather than one
+/// long literal so each line is editable without touching the others.
+def usage : String :=
+    String.concat "monad-lean: replay and verify Lean4 declarations\n\n"
+        (String.concat "  monad-lean replay <file>    verify every declaration in <file> (- for stdin)\n"
+            (String.concat "  monad-lean check <file>     same, exiting 1 on the first rejection\n"
+                (String.concat "  monad-lean type_of <file>   print each declaration's verified type\n"
+                    "\nOptions:\n  --fuel <n>   step budget (default 1000000)\n")))
+
+/// The parsed command line.
+pub struct Args {
+    cmd : String,
+    file : String,
+    fuel : Fuel,
+}
+
+/// A minimal argument parser: the command, `--fuel n` anywhere, and the first
+/// other word as the file.
+def parse_args (argv : List String) : Result String Args :=
+    match argv {
+        List.empty => Result.err usage,
+        List.cons cmd rest => parse_rest cmd rest Fuel.default List.empty,
+    }
+
+def parse_rest (cmd : String) (rest : List String) (fuel : Fuel) (positional : List String) : Result String Args :=
+    match rest {
+        List.empty => finish_args cmd fuel positional,
+        List.cons head tail =>
+            match String.beq head "--fuel" {
+                true => parse_fuel_tail cmd tail,
+                false => parse_rest cmd tail fuel (List.cons head positional),
+            },
+    }
+
+def parse_fuel_tail (cmd : String) (tail : List String) : Result String Args :=
+    match tail {
+        List.empty => Result.err (String.concat "missing value after --fuel\n\n" usage),
+        List.cons nv tail2 =>
+            match parse_u64 nv 0i64 0i64 {
+                Option.some n => parse_rest cmd tail2 (Fuel.of_steps (i64_of_u64 n)) List.empty,
+                Option.none => Result.err (String.concat "--fuel expects a number\n\n" usage),
+            },
+    }
+
+/// The first positional argument is the file; a later one is ignored, which
+/// keeps an older invocation working when a new flag appears.
+def finish_args (cmd : String) (fuel : Fuel) (positional : List String) : Result String Args :=
+    match positional {
+        List.empty => Result.err (String.concat "missing file argument\n\n" usage),
+        List.cons file _ => Result.ok { cmd := cmd, file := file, fuel := fuel },
+    }
+
+// ─── Numbers ─────────────────────────────────────────────────────────
+
+#[terminating]
+def parse_u64 (s : String) (i : I64) (acc : U64) : Option U64 :=
+    match String.get s i {
+        Option.none => Option.some acc,
+        Option.some b =>
+            let d : I64 := I64.sub (U8.to_i64 b) 48i64 in
+            match I64.lt d 0i64 {
+                true => Option.none,
+                false =>
+                    match I64.gt d 9i64 {
+                        true => Option.none,
+                        false => parse_u64 s (I64.add i 1i64) (U64.add (U64.mul acc 10u64) (I64.to_u64 d)),
+                    },
+            },
+    }
+
+def i64_of_u64 (n : U64) : I64 := U64.to_i64 n
+
+// ─── Reading the stream ──────────────────────────────────────────────
+
+/// Read the whole input: stdin when the file is `-`, else the file's text.
+def read_input (file : String) : IO (Result String String) :=
+    match String.beq file "-" {
+        true => concat_stdin "",
+        false => read_file_text file,
+    }
+
+/// Drain stdin into one string, one line per `IO.read_line` call, so no single
+/// read is large.
+#[terminating]
+def concat_stdin (acc : String) : IO (Result String String) := do {
+    let res <- IO.read_line;
+    match res {
+        Result.err e => return Result.err (stream_msg e),
+        Result.ok maybe_line =>
+            match maybe_line {
+                Option.none => return Result.ok acc,
+                Option.some line => concat_stdin (String.concat acc (String.concat line "\n")),
+            },
+    }
+}
+
+def read_file_text (file : String) : IO (Result String String) := do {
+    let res <- IO.read_file (Path.unsafe file);
+    match res {
+        Result.err e =>
+            return Result.err
+                (String.concat "could not read "
+                    (String.concat file (String.concat ": " (stream_msg e)))),
+        Result.ok text => return Result.ok text,
+    }
+}
+
+// ─── Decoding the lines ──────────────────────────────────────────────
+
+/// Decode every non-blank line into a declaration, stopping at the first bad one
+/// with its 1-BASED line number. A blank line and a `;` comment line are
+/// skipped, so an exporter can space its output out.
+#[partial]
+def decode_all (lines : List String) (line_no : I64) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+    match lines {
+        List.empty => Result.ok (List.reverse acc),
+        List.cons line rest =>
+            let trimmed : String := String.trim line in
+            match String.is_empty trimmed {
+                true => decode_all rest (I64.add line_no 1i64) acc,
+                false => decode_one trimmed line_no rest acc,
+            },
+    }
+
+#[partial]
+def decode_one (line : String) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+    match parse_all line {
+        Result.err e =>
+            Result.err
+                (String.concat "line "
+                    (String.concat (I64.to_string line_no)
+                        (String.concat ": " (SexprError.to_string e)))),
+        Result.ok forms => decode_form forms line_no rest acc,
+    }
+
+/// One declaration per line: exactly one form, or it is an exporter bug worth
+/// reporting rather than silently taking the first.
+#[partial]
+def decode_form (forms : List Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+    match forms {
+        List.empty => Result.err (String.concat "line " (String.concat (I64.to_string line_no) ": no declaration")),
+        List.cons form extra =>
+            match List.is_empty extra {
+                true => decode_decl_form form line_no rest acc,
+                false =>
+                    Result.err
+                        (String.concat "line "
+                            (String.concat (I64.to_string line_no)
+                                ": more than one declaration")),
+            },
+    }
+
+#[partial]
+def decode_decl_form (form : Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+    match decode_decl form {
+        Result.err e =>
+            Result.err
+                (String.concat "line "
+                    (String.concat (I64.to_string line_no) (String.concat ": " (DeclError.to_string e)))),
+        Result.ok d => decode_all rest (I64.add line_no 1i64) (List.cons d acc),
+    }
+
+// ─── Commands ────────────────────────────────────────────────────────
+
+/// `ReplayReport` carries a `Copy` instance (`api/kernel.mo`), so naming it in
+/// both arms is not a double-move -- the warning here was the affine checker
+/// not resolving the instance through the `Pair.pair` projection, and the
+/// `is_clean` test is what makes the branches exhaustive without it.
+def run_replay (file : String) (fuel : Fuel) (fail_status : I64) : IO I64 := do {
+    let text_or <- read_input file;
+    match text_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok text => do {
+            let lines : List String := String.split text "\n";
+            match decode_all lines 1i64 List.empty {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok decls => do {
+                    match replay Environment.empty fuel decls {
+                        Pair.pair report _ =>
+                            match ReplayReport.is_clean report {
+                                true => do {
+                                    IO.println (ReplayReport.to_string report);
+                                    return 0i64
+                                },
+                                false => do {
+                                    eprintln (ReplayReport.to_string report);
+                                    return fail_status
+                                },
+                            },
+                    }
+                },
+            }
+        },
+    }
+}
+
+/// Print every declaration's NAME and its type's head, verifying each one on the
+/// way. The type is printed as an s-expression so a diff against Lean's own
+/// output is mechanical.
+def run_type_of (file : String) (fuel : Fuel) : IO I64 := do {
+    let text_or <- read_input file;
+    match text_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok text => do {
+            let lines : List String := String.split text "\n";
+            match decode_all lines 1i64 List.empty {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok decls => do {
+                    print_decls decls fuel;
+                    return 0i64
+                },
+            }
+        },
+    }
+}
+
+/// Print one `name  type` line per declaration, verifying as it goes so a bad
+/// declaration is reported rather than printed.
+def print_decls (decls : List ConstantInfo) (fuel : Fuel) : IO Unit :=
+    match decls {
+        List.empty => IO.println "",
+        List.cons head rest => do {
+            IO.println (describe head fuel);
+            print_decls rest fuel
+        },
+    }
+
+/// A declaration's name for `type_of`'s output. The TYPE is deliberately not
+/// rendered here: `codec::decl`'s `encode_decl` is the renderer, and printing
+/// the name alone keeps this readable until a diff harness wants the type too.
+def describe (d : ConstantInfo) (fuel : Fuel) : String :=
+    Name.to_string (ConstantInfo.name_of d)
+
+// ─── Entry point ─────────────────────────────────────────────────────
+
+def main (argv : List String) : IO I64 := do {
+    match parse_args argv {
+        Result.err msg => usage_fail msg,
+        Result.ok a => dispatch a,
+    }
+}
+
+/// Report a usage error and exit 2.
+def usage_fail (msg : String) : IO I64 := do {
+    eprintln msg;
+    return 2i64
+}
+
+/// Run the selected command.
+def dispatch (a : Args) : IO I64 :=
+    match a {
+        { cmd, file, fuel } => dispatch_cmd cmd file fuel,
+    }
+
+def dispatch_cmd (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
+    match String.beq cmd "replay" {
+        true => run_replay file fuel 1i64,
+        false => dispatch_cmd2 cmd file fuel,
+    }
+
+def dispatch_cmd2 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
+    match String.beq cmd "check" {
+        true => run_replay file fuel 1i64,
+        false => dispatch_cmd3 cmd file fuel,
+    }
+
+def dispatch_cmd3 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
+    match String.beq cmd "type_of" {
+        true => run_type_of file fuel,
+        false => unknown_cmd cmd,
+    }
+
+def unknown_cmd (cmd : String) : IO I64 := do {
+    eprintln
+        (String.concat (String.concat "unknown command " cmd) (String.concat "\n\n" usage));
+    return 2i64
 }

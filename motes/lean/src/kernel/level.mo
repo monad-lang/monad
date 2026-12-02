@@ -315,19 +315,17 @@ def Level.rebuild_max (xs : List Level) : Level :=
 /// the impredicative one.
 #[partial]
 pub def Level.subst_params (params : List Name) (levels : List Level) (l : Level) : Level :=
-    let params2 : List Name := Clone.clone (Shared.of params) in
-    let levels2 : List Level := Clone.clone (Shared.of levels) in
     match l {
         level_zero => level_zero,
-        level_succ inner => level_succ (Level.subst_params params2 levels2 inner),
+        level_succ inner => level_succ (Level.subst_params params levels inner),
         level_max a b =>
             Level.norm_max
-                (Level.subst_params params2 levels2 a)
-                (Level.subst_params params2 levels2 b),
+                (Level.subst_params params levels a)
+                (Level.subst_params params levels b),
         level_imax a b =>
             Level.norm_imax
-                (Level.subst_params params2 levels2 a)
-                (Level.subst_params params2 levels2 b),
+                (Level.subst_params params levels a)
+                (Level.subst_params params levels b),
         level_param name =>
             match Level.lookup_subst params levels 0i64 name {
                 Option.some found => found,
@@ -338,13 +336,20 @@ pub def Level.subst_params (params : List Name) (levels : List Level) (l : Level
 /// Find `name` in `params` and return the level at the same position.
 #[terminating]
 def Level.lookup_subst (params : List Name) (levels : List Level) (i : I64) (name : String) : Option Level :=
-    let params2 : List Name := Clone.clone (Shared.of params) in
+    Level.lookup_subst_go params levels levels i name
+
+/// The walk. `params` is consumed by the recursion alone: the found case returns
+/// from `levels`, not from `params`, so no branch needs the list twice -- which
+/// is what keeps this free of a `Clone` on a `List Name`, where `Clone` has no
+/// instance.
+#[terminating]
+def Level.lookup_subst_go (params : List Name) (levels : List Level) (levels2 : List Level) (i : I64) (name : String) : Option Level :=
     match List.get i params {
         Option.none => Option.none,
         Option.some p =>
             match Name.beq_str name p {
                 true => List.get i levels,
-                false => Level.lookup_subst params2 levels (I64.add i 1i64) name,
+                false => Level.lookup_subst_go params levels2 levels2 (I64.add i 1i64) name,
             },
     }
 

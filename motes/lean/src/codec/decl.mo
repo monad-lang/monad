@@ -93,6 +93,7 @@ pub def DeclError.to_string (e : DeclError) : String :=
 /// A constructor's decoded fields, name and induct included.
 pub struct CtorAllFields {
     nm : Name,
+    levels : List Name,
     induct : Name,
     cidx : I64,
     nparams : I64,
@@ -107,6 +108,7 @@ pub instance Copy CtorAllFields {
 /// A recursor's decoded fields, name included.
 pub struct RecAllFields {
     nm : Name,
+    levels : List Name,
     nparams : I64,
     nindices : I64,
     nmotives : I64,
@@ -135,6 +137,7 @@ pub instance Copy HeadFields {
 /// An inductive's decoded fields.
 pub struct InductFields {
     nm : Name,
+    levels : List Name,
     nparams : I64,
     nindices : I64,
     is_rec : Bool,
@@ -1118,9 +1121,19 @@ def decode_induct_fields (nm_text : String) (s : Sexpr) : Result DeclError Induc
 #[partial]
 def decode_induct_rest (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclError InductFields :=
     match nth s 2i64 {
+        Option.none => Result.err (decl_err nm_text "induct: missing level parameters"),
+        Option.some levels_s =>
+            match decode_names levels_s {
+                Option.none => Result.err (decl_err nm_text "induct: bad level parameters"),
+                Option.some levels => decode_induct_params nm_text s nm levels,
+            },
+    }
+
+def decode_induct_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError InductFields :=
+    match nth s 3i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing params"),
         Option.some params_s =>
-            match nth s 3i64 {
+            match nth s 4i64 {
                 Option.none => Result.err (decl_err nm_text "induct: missing indices"),
                 Option.some indices_s =>
                     match decode_nat params_s {
@@ -1129,18 +1142,18 @@ def decode_induct_rest (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclE
                             match decode_nat indices_s {
                                 Option.none => Result.err (decl_err nm_text "induct: bad indices"),
                                 Option.some nindices =>
-                                    decode_induct_rest2 nm_text s nm nparams nindices,
+                                    decode_induct_rest2 nm_text s nm levels nparams nindices,
                             },
                     },
             },
     }
 
 #[partial]
-def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (nparams : I64) (nindices : I64) : Result DeclError InductFields :=
-    match nth s 4i64 {
+def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) : Result DeclError InductFields :=
+    match nth s 5i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing rec flag"),
         Option.some rec_s =>
-            match nth s 5i64 {
+            match nth s 6i64 {
                 Option.none => Result.err (decl_err nm_text "induct: missing refl flag"),
                 Option.some refl_s =>
                     match decode_bool rec_s {
@@ -1149,18 +1162,18 @@ def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (nparams : I6
                             match decode_bool refl_s {
                                 Option.none => Result.err (decl_err nm_text "induct: bad refl flag"),
                                 Option.some is_refl =>
-                                    decode_induct_rest3 nm_text s nm nparams nindices is_rec is_refl,
+                                    decode_induct_rest3 nm_text s nm levels nparams nindices is_rec is_refl,
                             },
                     },
             },
     }
 
 #[partial]
-def decode_induct_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (nparams : I64) (nindices : I64) (is_rec : Bool) (is_refl : Bool) : Result DeclError InductFields :=
-    match nth s 6i64 {
+def decode_induct_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (is_rec : Bool) (is_refl : Bool) : Result DeclError InductFields :=
+    match nth s 7i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing all"),
         Option.some all_s =>
-            match nth s 7i64 {
+            match nth s 8i64 {
                 Option.none => Result.err (decl_err nm_text "induct: missing ctors"),
                 Option.some ctors_s =>
                     match decode_names all_s {
@@ -1169,18 +1182,19 @@ def decode_induct_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (nparams : I6
                             match decode_names ctors_s {
                                 Option.none => Result.err (decl_err nm_text "induct: bad ctors"),
                                 Option.some ctors =>
-                                    match decode_tail1 nm_text s 8i64 {
+                                    match decode_tail1 nm_text s 9i64 {
                                         Result.err e => Result.err e,
                                         Result.ok ty =>
                                             Result.ok
                                                 { nm := nm,
+                                                    levels := levels,
                                                     nparams := nparams,
                                                     nindices := nindices,
-                                                    is_rec := is_rec,
-                                                    is_refl := is_refl,
-                                                    all := all,
-                                                    ctors := ctors,
-                                                    ty := ty },
+                                                        is_rec := is_rec,
+                                                        is_refl := is_refl,
+                                                        all := all,
+                                                        ctors := ctors,
+                                                        ty := ty },
                                     },
                             },
                     },
@@ -1202,23 +1216,33 @@ def decode_ctor_fields (nm_text : String) (s : Sexpr) : Result DeclError CtorAll
 #[partial]
 def decode_ctor_rest1 (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclError CtorAllFields :=
     match nth s 2i64 {
+        Option.none => Result.err (decl_err nm_text "ctor: missing level parameters"),
+        Option.some levels_s =>
+            match decode_names levels_s {
+                Option.none => Result.err (decl_err nm_text "ctor: bad level parameters"),
+                Option.some levels => decode_ctor_levels nm_text s nm levels,
+            },
+    }
+
+def decode_ctor_levels (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError CtorAllFields :=
+    match nth s 3i64 {
         Option.none => Result.err (decl_err nm_text "ctor: missing induct"),
         Option.some ind_s =>
             match decode_name ind_s {
                 Option.none => Result.err (decl_err nm_text "ctor: bad induct"),
-                Option.some induct => decode_ctor_rest2 nm_text s nm induct,
+                Option.some induct => decode_ctor_rest2 nm_text s nm levels induct,
             },
     }
 
 #[partial]
-def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (induct : Name) : Result DeclError CtorAllFields :=
-    match nth s 3i64 {
+def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) : Result DeclError CtorAllFields :=
+    match nth s 4i64 {
         Option.none => Result.err (decl_err nm_text "ctor: missing cidx"),
         Option.some cidx_s =>
-            match nth s 4i64 {
+            match nth s 5i64 {
                 Option.none => Result.err (decl_err nm_text "ctor: missing numParams"),
                 Option.some np_s =>
-                    match nth s 5i64 {
+                    match nth s 6i64 {
                         Option.none => Result.err (decl_err nm_text "ctor: missing numFields"),
                         Option.some nf_s =>
                             match decode_nat cidx_s {
@@ -1230,7 +1254,7 @@ def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (induct : Name)
                                             match decode_nat nf_s {
                                                 Option.none => Result.err (decl_err nm_text "ctor: bad numFields"),
                                                 Option.some nfields =>
-                                                    decode_ctor_rest3 nm_text s nm induct cidx nparams nfields,
+                                                    decode_ctor_rest3 nm_text s nm levels induct cidx nparams nfields,
                                             },
                                     },
                             },
@@ -1239,21 +1263,22 @@ def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (induct : Name)
     }
 
 #[partial]
-def decode_ctor_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (induct : Name) (cidx : I64) (nparams : I64) (nfields : I64) : Result DeclError CtorAllFields :=
-    match decode_tail1 nm_text s 6i64 {
+def decode_ctor_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) (cidx : I64) (nparams : I64) (nfields : I64) : Result DeclError CtorAllFields :=
+    match decode_tail1 nm_text s 7i64 {
         Result.err e => Result.err e,
         Result.ok ty =>
             Result.ok
                 { nm := nm,
                     induct := induct,
+                    levels := levels,
                     cidx := cidx,
                     nparams := nparams,
                     nfields := nfields,
                     ty := ty },
     }
 
-/// `<tag> <name> (<indices>) (<motives>) (<minors>) <isK> (<all>)
-/// (<rules>) <type>`.
+/// `<tag> <name> (<levels>) <numParams> (<indices>) (<motives>) (<minors)>
+/// <isK> (<all>) (<rules>) <type>`.
 #[partial]
 def decode_rec_fields (nm_text : String) (s : Sexpr) : Result DeclError RecAllFields :=
     match nth s 1i64 {
@@ -1261,85 +1286,115 @@ def decode_rec_fields (nm_text : String) (s : Sexpr) : Result DeclError RecAllFi
         Option.some nm_s =>
             match decode_name nm_s {
                 Option.none => Result.err (decl_err nm_text "rec: bad name"),
-                Option.some nm => decode_rec_rest1 nm_text s nm,
+                Option.some nm => decode_rec_levels nm_text s nm,
+            },
+    }
+
+/// The universe parameters, then the parameter count.
+#[partial]
+def decode_rec_levels (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclError RecAllFields :=
+    match nth s 2i64 {
+        Option.none => Result.err (decl_err nm_text "rec: missing level parameters"),
+        Option.some levels_s =>
+            match decode_names levels_s {
+                Option.none => Result.err (decl_err nm_text "rec: bad level parameters"),
+                Option.some levels => decode_rec_params nm_text s nm levels,
             },
     }
 
 #[partial]
-def decode_rec_rest1 (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclError RecAllFields :=
-    match nth s 4i64 {
-        Option.none => Result.err (decl_err nm_text "rec: missing motives"),
-        Option.some mo_s =>
-            match nth s 5i64 {
-                Option.none => Result.err (decl_err nm_text "rec: missing minors"),
-                Option.some mi_s =>
-                    match decode_nat mo_s {
-                        Option.none => Result.err (decl_err nm_text "rec: bad motives"),
-                        Option.some nmotives =>
-                            match decode_nat mi_s {
-                                Option.none => Result.err (decl_err nm_text "rec: bad minors"),
-                                Option.some nminors => decode_rec_rest2 nm_text s nm nmotives nminors,
-                            },
-                    },
-            },
-    }
-
-#[partial]
-def decode_rec_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (nmotives : I64) (nminors : I64) : Result DeclError RecAllFields :=
+def decode_rec_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError RecAllFields :=
     match nth s 3i64 {
+        Option.none => Result.err (decl_err nm_text "rec: missing params"),
+        Option.some np_s =>
+            match decode_nat np_s {
+                Option.none => Result.err (decl_err nm_text "rec: bad params"),
+                Option.some nparams => decode_rec_indices nm_text s nm levels nparams,
+            },
+    }
+
+#[partial]
+def decode_rec_indices (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) : Result DeclError RecAllFields :=
+    match nth s 4i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing indices"),
         Option.some nd_s =>
             match decode_nat nd_s {
                 Option.none => Result.err (decl_err nm_text "rec: bad indices"),
-                Option.some nindices => decode_rec_rest3 nm_text s nm nindices nmotives nminors,
+                Option.some nindices => decode_rec_motives nm_text s nm levels nparams nindices,
             },
     }
 
 #[partial]
-def decode_rec_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (nindices : I64) (nmotives : I64) (nminors : I64) : Result DeclError RecAllFields :=
+def decode_rec_motives (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) : Result DeclError RecAllFields :=
+    match nth s 5i64 {
+        Option.none => Result.err (decl_err nm_text "rec: missing motives"),
+        Option.some mo_s =>
+            match decode_nat mo_s {
+                Option.none => Result.err (decl_err nm_text "rec: bad motives"),
+                Option.some nmotives => decode_rec_minors nm_text s nm levels nparams nindices nmotives,
+            },
+    }
+
+#[partial]
+def decode_rec_minors (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) : Result DeclError RecAllFields :=
     match nth s 6i64 {
+        Option.none => Result.err (decl_err nm_text "rec: missing minors"),
+        Option.some mi_s =>
+            match decode_nat mi_s {
+                Option.none => Result.err (decl_err nm_text "rec: bad minors"),
+                Option.some nminors => decode_rec_isk nm_text s nm levels nparams nindices nmotives nminors,
+            },
+    }
+
+#[partial]
+def decode_rec_isk (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) : Result DeclError RecAllFields :=
+    match nth s 7i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing isK"),
         Option.some k_s =>
             match decode_bool k_s {
                 Option.none => Result.err (decl_err nm_text "rec: bad isK"),
-                Option.some is_k => decode_rec_rest4 nm_text s nm nindices nmotives nminors is_k,
+                Option.some is_k => decode_rec_all nm_text s nm levels nparams nindices nmotives nminors is_k,
             },
     }
 
 #[partial]
-def decode_rec_rest4 (nm_text : String) (s : Sexpr) (nm : Name) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) : Result DeclError RecAllFields :=
-    match nth s 7i64 {
+def decode_rec_all (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) : Result DeclError RecAllFields :=
+    match nth s 8i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing all"),
         Option.some all_s =>
             match decode_names all_s {
                 Option.none => Result.err (decl_err nm_text "rec: bad all"),
-                Option.some all => decode_rec_rest5 nm_text s nm nindices nmotives nminors is_k all,
+                Option.some all => decode_rec_rules nm_text s nm levels nparams nindices nmotives nminors is_k all,
             },
     }
 
 #[partial]
-def decode_rec_rest5 (nm_text : String) (s : Sexpr) (nm : Name) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) : Result DeclError RecAllFields :=
-    match nth s 8i64 {
+def decode_rec_rules (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) : Result DeclError RecAllFields :=
+    match nth s 9i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing rules"),
         Option.some rules_s =>
             match decode_rules rules_s {
                 Option.none => Result.err (decl_err nm_text "rec: bad rules"),
-                Option.some rules =>
-                    match decode_tail1 nm_text s 9i64 {
-                        Result.err e => Result.err e,
-                        Result.ok ty =>
-                            Result.ok
-                                { nm := nm,
-                                    nparams := 0i64,
-                                    nindices := nindices,
-                                    nmotives := nmotives,
-                                    nminors := nminors,
-                                    is_k := is_k,
-                                    all := all,
-                                    rules := rules,
-                                    ty := ty },
-                    },
+                Option.some rules => decode_rec_ty nm_text s nm levels nparams nindices nmotives nminors is_k all rules,
             },
+    }
+
+#[partial]
+def decode_rec_ty (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) (rules : List RecursorRule) : Result DeclError RecAllFields :=
+    match decode_tail1 nm_text s 10i64 {
+        Result.err e => Result.err e,
+        Result.ok ty =>
+            Result.ok
+                { nm := nm,
+                    levels := levels,
+                    nparams := nparams,
+                    nindices := nindices,
+                    nmotives := nmotives,
+                    nminors := nminors,
+                    is_k := is_k,
+                    all := all,
+                    rules := rules,
+                    ty := ty },
     }
 
 /// `<tag> <name> (<params>) (<indices>) <rec?> <refl?> (<all>) (<ctors>) <type>`.
@@ -1349,9 +1404,9 @@ def decode_decl_induct (nm_text : String) (s : Sexpr) : Result DeclError Constan
         Result.err e => Result.err e,
         Result.ok f =>
             match f {
-                { nm, nparams, nindices, is_rec, is_refl, all, ctors, ty } =>
+                { nm, levels, nparams, nindices, is_rec, is_refl, all, ctors, ty } =>
                     Result.ok (const_induct
-                        (InductiveVal.mk nm ty all ctors nparams nindices is_rec is_refl)),
+                        (InductiveVal.mk nm levels ty all ctors nparams nindices is_rec is_refl)),
             },
     }
 
@@ -1362,9 +1417,9 @@ def decode_decl_ctor (nm_text : String) (s : Sexpr) : Result DeclError ConstantI
         Result.err e => Result.err e,
         Result.ok f =>
             match f {
-                { nm, induct, cidx, nparams, nfields, ty } =>
+                { nm, levels, induct, cidx, nparams, nfields, ty } =>
                     Result.ok (const_ctor
-                        (ConstructorVal.mk nm ty induct cidx nparams nfields)),
+                        (ConstructorVal.mk nm levels ty induct cidx nparams nfields)),
             },
     }
 
@@ -1376,9 +1431,9 @@ def decode_decl_rec (nm_text : String) (s : Sexpr) : Result DeclError ConstantIn
         Result.err e => Result.err e,
         Result.ok f =>
             match f {
-                { nm, nparams, nindices, nmotives, nminors, is_k, all, rules, ty } =>
+                { nm, levels, nparams, nindices, nmotives, nminors, is_k, all, rules, ty, .. } =>
                     Result.ok (const_rec
-                        (RecursorVal.mk nm ty all nparams nindices nmotives nminors rules is_k)),
+                        (RecursorVal.mk nm levels ty all nparams nindices nmotives nminors rules is_k)),
             },
     }
 
@@ -1528,13 +1583,14 @@ pub def encode_decl (d : ConstantInfo) : Sexpr :=
 def encode_induct (v : InductiveVal) : Sexpr :=
     let args : List Sexpr :=
         List.cons (encode_name (InductiveVal.name_of v))
-            (List.cons (sx_atom (I64.to_string (InductiveVal.num_params_of v)))
-                (List.cons (sx_atom (I64.to_string (InductiveVal.num_indices_of v)))
-                    (List.cons (encode_bool (InductiveVal.is_rec_of v))
-                        (List.cons (encode_bool (InductiveVal.is_reflexive_of v))
-                            (List.cons (sx_list (encode_names (InductiveVal.all_of v)))
-                                (List.cons (sx_list (encode_names (InductiveVal.ctors_of v)))
-                                    (List.cons (encode_expr (InductiveVal.ty_of v)) List.empty))))))) in
+            (List.cons (sx_list (encode_names (InductiveVal.levels_of v)))
+                (List.cons (sx_atom (I64.to_string (InductiveVal.num_params_of v)))
+                    (List.cons (sx_atom (I64.to_string (InductiveVal.num_indices_of v)))
+                        (List.cons (encode_bool (InductiveVal.is_rec_of v))
+                            (List.cons (encode_bool (InductiveVal.is_reflexive_of v))
+                                (List.cons (sx_list (encode_names (InductiveVal.all_of v)))
+                                    (List.cons (sx_list (encode_names (InductiveVal.ctors_of v)))
+                                        (List.cons (encode_expr (InductiveVal.ty_of v)) List.empty)))))))) in
     sexpr_node "induct" args
 
 /// Render a constructor's declaration.
@@ -1542,11 +1598,12 @@ def encode_induct (v : InductiveVal) : Sexpr :=
 def encode_ctor (v : ConstructorVal) : Sexpr :=
     let args : List Sexpr :=
         List.cons (encode_name (ConstructorVal.name_of v))
-            (List.cons (encode_name (ConstructorVal.induct_of v))
-                (List.cons (sx_atom (I64.to_string (ConstructorVal.cidx_of v)))
-                    (List.cons (sx_atom (I64.to_string (ConstructorVal.num_params_of v)))
-                        (List.cons (sx_atom (I64.to_string (ConstructorVal.num_fields_of v)))
-                            (List.cons (encode_expr (ConstructorVal.ty_of v)) List.empty))))) in
+            (List.cons (sx_list (encode_names (ConstructorVal.levels_of v)))
+                (List.cons (encode_name (ConstructorVal.induct_of v))
+                    (List.cons (sx_atom (I64.to_string (ConstructorVal.cidx_of v)))
+                        (List.cons (sx_atom (I64.to_string (ConstructorVal.num_params_of v)))
+                            (List.cons (sx_atom (I64.to_string (ConstructorVal.num_fields_of v)))
+                                (List.cons (encode_expr (ConstructorVal.ty_of v)) List.empty)))))) in
     sexpr_node "ctor" args
 
 /// Render a recursor's declaration.
@@ -1554,12 +1611,13 @@ def encode_ctor (v : ConstructorVal) : Sexpr :=
 def encode_rec (v : RecursorVal) : Sexpr :=
     let args : List Sexpr :=
         List.cons (encode_name (RecursorVal.name_of v))
-            (List.cons (sx_atom (I64.to_string (RecursorVal.num_params_of v)))
-                (List.cons (sx_atom (I64.to_string (RecursorVal.num_indices_of v)))
-                    (List.cons (sx_atom (I64.to_string (RecursorVal.num_motives_of v)))
-                        (List.cons (sx_atom (I64.to_string (RecursorVal.num_minors_of v)))
-                            (List.cons (encode_bool (RecursorVal.is_k_of v))
-                                (List.cons (sx_list (encode_names (RecursorVal.all_of v)))
-                                    (List.cons (sx_list (encode_rules (RecursorVal.rules_of v)))
-                                        (List.cons (encode_expr (RecursorVal.ty_of v)) List.empty)))))))) in
+            (List.cons (sx_list (encode_names (RecursorVal.levels_of v)))
+                (List.cons (sx_atom (I64.to_string (RecursorVal.num_params_of v)))
+                    (List.cons (sx_atom (I64.to_string (RecursorVal.num_indices_of v)))
+                        (List.cons (sx_atom (I64.to_string (RecursorVal.num_motives_of v)))
+                            (List.cons (sx_atom (I64.to_string (RecursorVal.num_minors_of v)))
+                                (List.cons (encode_bool (RecursorVal.is_k_of v))
+                                    (List.cons (sx_list (encode_names (RecursorVal.all_of v)))
+                                        (List.cons (sx_list (encode_rules (RecursorVal.rules_of v)))
+                                            (List.cons (encode_expr (RecursorVal.ty_of v)) List.empty))))))))) in
     sexpr_node "rec" args
