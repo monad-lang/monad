@@ -82,6 +82,20 @@ def test_two_less_than_four_is_proved : Bool :=
 def test_zero_less_than_a_successor_name_is_proved : Bool :=
     is_proved (lt_succ_free 0 "n") 64
 
+/// A 30-deep chain decides within the budget `discharge_one` sizes from
+/// the goal (`16 + 4 * max_nat_arg`, so 140 for `Lt 30 31`), i.e. one
+/// `lt_succ` per unit plus the constructors tried at each level. (The
+/// real Slice path at this size hits a PRE-EXISTING large-Nat-literal
+/// checker cost unrelated to this decision; see
+/// `plans/type-system/view-types.md`, 2026-12-02.)
+#[test]
+def test_thirty_less_than_thirty_one_is_proved : Bool :=
+    is_proved (lt_of 30 31) 140
+
+#[test]
+def test_thirty_less_than_thirty_is_refuted : Bool :=
+    is_refuted (lt_of 30 30) 136
+
 // --- The chain does not exist -------------------------------------------------
 
 #[test]

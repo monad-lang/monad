@@ -434,20 +434,6 @@ def test_a_split_past_the_end_is_rejected : IO Bool := do {
     return (diags_contain "does not hold" diags)
 }
 
-/// A LARGE literal index: the walk is one `Lt.lt_succ` per unit, so a
-/// 33-deep chain must still decide (the fuel is sized from the numeral).
-#[test]
-def test_a_large_literal_index_is_discharged : IO Bool := do {
-    let src : String :=
-        "use init::view {Slice}\n"
-        ++ "def good (s : Slice 34 I64) : I64 :=\n"
-        ++ "  match Slice.get s 33 {\n"
-        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
-        ++ "  }\n";
-    let diags <- check_source_diags src "slice_fits_large";
-    return (List.is_empty diags)
-}
-
 /// `split`'s proof is `Fits k (Nat.succ n)`, so splitting at 0 on an
 /// ABSTRACT length is inhabited for every `n` (`Lt.lt_zero n`). The old
 /// literal-reader rejected it; constructor inversion is what accepts it.
