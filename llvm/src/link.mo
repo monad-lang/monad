@@ -32,20 +32,70 @@ pub def compile_ir_to_obj (ir_path : Path) (obj_path : Path) : IO I64 := do {
     compile_ir_to_obj_with native ir_path obj_path
 }
 
-/// `llc -filetype=obj` for `target`. Returns llc's exit code.
+/// The optimization level every llc and clang invocation uses unless the
+/// caller supplies one. `MONAD_OPT_LEVEL` overrides it (see
+/// `link_opt_level`); the default matches llc's own historical `-O2`, so a
+/// build's generated code is no worse than before, while the runtime (which
+/// clang compiled at `-O0`) now matches it.
+def default_opt_level : String := "2"
+
+/// `-O<level>` for a validated level.
+def opt_flag (level : String) : List String := List.cons ("-O" ++ level) List.empty
+
+/// Is `level` one of the optimization levels llc/clang accept? Only these
+/// are ever spliced into an argv, so `MONAD_OPT_LEVEL` cannot inject flags.
+def opt_level_ok (level : String) : Bool :=
+    Bool.or (String.beq level "0")
+        (Bool.or (String.beq level "1")
+            (Bool.or (String.beq level "2")
+                (Bool.or (String.beq level "3")
+                    (Bool.or (String.beq level "s") (String.beq level "z")))))
+
+/// The level a build should use: `$MONAD_OPT_LEVEL` when set, otherwise
+/// `default_opt_level`. An invalid value is an error rather than a silent
+/// fallback, because the level changes the binary and the cache key.
+#[partial]
+pub def link_opt_level : IO (Result String String) := do {
+    let v <- IO.get_env "MONAD_OPT_LEVEL";
+    match v {
+        Option.none => return (Result.ok default_opt_level),
+        Option.some s =>
+            let want : String := String.trim s in
+            if String.is_empty want then return (Result.ok default_opt_level)
+            else if opt_level_ok want then return (Result.ok want)
+            else
+                return
+                    (Result.err
+                        ("invalid MONAD_OPT_LEVEL '" ++ want
+                            ++ "': expected 0, 1, 2, 3, s or z")),
+    }
+}
+
+/// `llc -filetype=obj` for `target` at `level`. Returns llc's exit code.
 ///
 /// The target supplies `-mtriple` only when llc's spelling differs from the
 /// module header's (`llvm/src/target.mo`), so a native build's argv is
 /// byte-for-byte what it was before targets existed and only a cross build's
 /// changes.
 #[partial]
-pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path : Path) : IO I64 := do {
-    exec_cmd "llc" (List.append ["-filetype=obj"] (List.append (TargetSpec.llc_argv target)
+pub def compile_ir_to_obj_at (level : String) (target : TargetSpec) (ir_path : Path) (obj_path : Path) : IO I64 := do {
+    exec_cmd "llc" (List.append ["-filetype=obj"] (List.append (List.append (opt_flag level) (TargetSpec.llc_argv target))
         [Path.to_string ir_path, "-o", Path.to_string obj_path]))
 }
 
-/// `clang -c` on the runtime. `extra_flags` carries anything the caller
-/// wants defined at compile time (the build-commit define, `-v`).
+/// `compile_ir_to_obj_at` at the default level (the test harnesses' entry).
+#[partial]
+pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path : Path) : IO I64 :=
+    compile_ir_to_obj_at default_opt_level target ir_path obj_path
+
+/// `clang -c` on the runtime at `level`. `extra_flags` carries anything the
+/// caller wants defined at compile time (the build-commit define, `-v`).
+///
+/// The optimization level is not decoration: every allocation, GC helper and
+/// string/number native lives in this file, so an unoptimized runtime slows
+/// every compiled program. `llc` and the runtime now share one level
+/// (`link_opt_level`), where clang previously compiled the runtime at `-O0`
+/// no matter the build profile.
 ///
 /// `-pthread` is not decoration: the runtime is a THREADED Boehm build
 /// (`GC_THREADS` at the head of runtime/src/runtime.c) and its fiber
@@ -54,19 +104,24 @@ pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path 
 /// 2.34+ system the symbols live in libc and the link would happen to
 /// succeed without it, which is exactly why it is spelled out.
 #[partial]
-pub def compile_runtime_obj (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
+pub def compile_runtime_obj_at (level : String) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
     let inc <- darwin_gc_flag "-I" "includedir";
-    exec_cmd "clang" (List.append ["-pthread", "-c", Path.to_string runtime_c]
+    exec_cmd "clang" (List.append (List.append (opt_flag level) ["-pthread", "-c", Path.to_string runtime_c])
         (List.append inc (List.append extra_flags ["-o", Path.to_string obj_path])))
 }
 
-/// `compile_runtime_obj` for `plan`: the native arm is byte-identical to it,
+/// `compile_runtime_obj_at` at the default level.
+#[partial]
+pub def compile_runtime_obj (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 :=
+    compile_runtime_obj_at default_opt_level runtime_c extra_flags obj_path
+
+/// `compile_runtime_obj_for` at `level`: the native arm is the same compile,
 /// the wasm arms use wasi-sdk's clang and the plan's target/sysroot and
 /// platform define, with no `-pthread` and no Boehm include.
 #[partial]
-pub def compile_runtime_obj_for (plan : TargetPlan) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
+pub def compile_runtime_obj_for_at (level : String) (plan : TargetPlan) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 := do {
     match plan.kind {
-        TargetKind.native => compile_runtime_obj runtime_c extra_flags obj_path,
+        TargetKind.native => compile_runtime_obj_at level runtime_c extra_flags obj_path,
         // Byte-identical to the `_` arm ON PURPOSE: a mingw cc already emits
         // PE for `-c`, so the plan's defines are the whole difference from a
         // native compile. It is written out rather than folded in because the
@@ -75,12 +130,18 @@ pub def compile_runtime_obj_for (plan : TargetPlan) (runtime_c : Path) (extra_fl
         // program object and dies with `error: 0-bit reloc in dll` on every
         // `.pdata`/`.xdata` entry, which names neither the target nor the
         // cause. Spelling the arm out makes the next reader look at it.
-        TargetKind.windows => exec_cmd plan.clang (List.append ["-c", Path.to_string runtime_c]
+        TargetKind.windows => exec_cmd plan.clang (List.append (List.append (opt_flag level) ["-c", Path.to_string runtime_c])
             (List.append plan.compile_flags (List.append plan.runtime_defines (List.append extra_flags ["-o", Path.to_string obj_path])))),
-        _ => exec_cmd plan.clang (List.append ["-c", Path.to_string runtime_c]
+        _ => exec_cmd plan.clang (List.append (List.append (opt_flag level) ["-c", Path.to_string runtime_c])
             (List.append plan.compile_flags (List.append plan.runtime_defines (List.append extra_flags ["-o", Path.to_string obj_path])))),
     }
 }
+
+/// `compile_runtime_obj_for_at` at the default level (the test harnesses'
+/// entry).
+#[partial]
+pub def compile_runtime_obj_for (plan : TargetPlan) (runtime_c : Path) (extra_flags : List String) (obj_path : Path) : IO I64 :=
+    compile_runtime_obj_for_at default_opt_level plan runtime_c extra_flags obj_path
 
 /// Link objects into an executable. Boehm GC is linked statically when
 /// the static archive (`libgc.a`) is available: on Linux via
@@ -423,18 +484,28 @@ pub def mkdir_parent (p : Path) : IO I64 :=
 /// remainder actually goes, before guessing at a fix.
 #[partial]
 pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
-    let plan <- TargetPlan.resolve spec;
-    match plan {
-        Result.err e => do {
-            fail_line e;
+    let level <- link_opt_level;
+    match level {
+        Result.err m => do {
+            fail_line m;
             return 1
         },
-        Result.ok p => link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects compiler_commit verbose spec p,
+        Result.ok opt_level => do {
+            let plan <- TargetPlan.resolve spec;
+            match plan {
+                Result.err e => do {
+                    fail_line e;
+                    return 1
+                },
+                Result.ok p =>
+                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects compiler_commit verbose opt_level spec p,
+            }
+        },
     }
 }
 
 #[partial]
-def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
+def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
     // `Path.join` here is THE fix for the mangled-double-slash bug this
     // whole `Path` type exists to prevent: if `output_name` is already
     // absolute, it replaces `output_dir` outright instead of naively
@@ -496,7 +567,7 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
             // start, so a user watching a long stage sees life before it ends.
             stage verbose "link: llc";
             let t_llc : I64 <- Bench.now;
-            let result <- compile_ir_to_obj_with spec ir_path obj_path;
+            let result <- compile_ir_to_obj_at opt_level spec ir_path obj_path;
             if verbose then do {
                 Bench.report_since "link_ir: llc" t_llc;
                 return unit
@@ -527,7 +598,7 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
                             then ["-DMONAD_OWNERSHIP_UNSUPPORTED_TARGET"]
                             else List.append (List.cons hd tl) (List.append [commit_flag] (verbose_argv verbose)),
                     };
-                let result <- compile_runtime_obj_for plan runtime_c_path runtime_flags runtime_obj;
+                let result <- compile_runtime_obj_for_at opt_level plan runtime_c_path runtime_flags runtime_obj;
                 if verbose then do {
                     Bench.report_since "link_ir: clang runtime.c" t_rtc;
                     return unit

@@ -454,6 +454,18 @@ The cost of debug info is real: every module is re-parsed with source positions
 before codegen. Pass `--release` for a build you are not going to debug — the
 nightly and the CI bootstrap both do.
 
+### Optimization level and `MONAD_OPT_LEVEL`
+
+Every build passes `-O<level>` to both `llc` (the program's IR) and `clang`
+(the C runtime). The default is `-O2`, so a `--release` build is optimized
+without any extra flag; before this, `llc` merely happened to default to
+`-O2` while the runtime was always compiled at `-O0`.
+
+`MONAD_OPT_LEVEL` overrides the level with one of `0`, `1`, `2`, `3`, `s` or
+`z`; any other value fails the build with a clear error rather than being
+passed through to the toolchain. The variable is folded into the build cache
+key, so switching levels never serves an artifact built at another level.
+
 ### `--verbose`
 
 `--verbose`/`-v` is accepted by every command that does work. It prints each

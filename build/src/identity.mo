@@ -116,10 +116,18 @@ pub def Build.compiler_key_with (tool : DigestTool) : IO (Result String String) 
     let stamp <- Build.build_commit_override;
     let features <- Build.features_override;
     let ownership <- Build.ownership_override;
+    let optimization <- Build.opt_override;
     let d <- Build.compiler_digest_with tool;
     match d {
         err e => return (err e),
-        ok h => return (ok (Build.fold_key_stamp (Build.fold_key_stamp (Build.fold_key_stamp h stamp) features) ownership))
+        ok h =>
+            return
+                (ok
+                    (Build.fold_key_stamp
+                        (Build.fold_key_stamp
+                            (Build.fold_key_stamp (Build.fold_key_stamp h stamp) features)
+                            ownership)
+                        optimization))
     }
 }
 
@@ -153,5 +161,20 @@ def Build.ownership_override : IO String := do {
         Option.some s =>
             let t : String := String.trim s in
             if String.is_empty t || String.beq t "0" then return "" else return (String.concat "ownership=" t)
+    }
+}
+
+/// `$MONAD_OPT_LEVEL`, trimmed and tagged, or `""`. The optimization level
+/// changes the generated object and the runtime object, so an artifact built
+/// at one level must not be served for another. Unset keeps every existing
+/// store entry valid (the default level is part of the compiler digest).
+#[partial]
+def Build.opt_override : IO String := do {
+    let v <- IO.get_env "MONAD_OPT_LEVEL";
+    match v {
+        Option.none => return "",
+        Option.some s =>
+            let t : String := String.trim s in
+            if String.is_empty t then return "" else return (String.concat "opt=" t)
     }
 }
