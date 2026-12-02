@@ -7,9 +7,10 @@
 /// measured through `monad kernels -v` and are recorded in `loop.mo`'s header
 /// (`IO.mk (RawIO.bind ...)`, `Shared.get`, `F32.add`, `Term.elim` over Bool).
 use lang::types {
-    Attribute, Con, Decl, Def, DebugName, Elim, Identifier, Literal, Minor, NamePath, NumSuffix,
-    Param, Term, TypeConstraint, Visibility, binder_named, param_many, sentinel,
+    Attribute, Con, DebugName, Elim, Identifier, Literal, Minor, NamePath, NumSuffix,
+    Term, TypeConstraint, Visibility, binder_named, param_many, sentinel,
 }
+use lang::checked {CheckedDecl, CheckedDef, CheckedParam, checked_param_many}
 use lib::kernel::loop {
     CountedWalk, bool_if_parts, counted_walk_defs, counted_walk_of_body,
     counted_walk_of_def, find_walk, head_name, index_in_params, is_add_name, is_bind_name,
@@ -47,7 +48,7 @@ def int_lit (v : I64) : Term := Term.lit (Literal.num v NumSuffix.i64)
 def lam (x : String) (body : Term) : Term :=
     Term.lam (binder_named (Identifier.id x)) Term.hole body
 
-def p (x : String) : Param := param_many (Identifier.id x) Term.hole
+def p (x : String) : CheckedParam := checked_param_many (Identifier.id x) Term.hole
 
 /// The loop's parameters, in source order.
 def walk_params : List String := ["dst", "i", "n"]
@@ -134,7 +135,7 @@ def test_the_self_call_is_found_through_a_bind : Bool :=
 
 #[test]
 def test_a_def_shaped_fixture_is_recognised : Bool :=
-    let d : Def := Def.mk (bare "go") Term.hole
+    let d : CheckedDef := CheckedDef.mk (bare "go") Term.hole
         (lam "dst" (lam "i" (lam "n" valid_body))) List.empty List.empty
         Visibility.package_private [p "dst", p "i", p "n"] in
     match counted_walk_of_def d {
@@ -279,12 +280,12 @@ def test_the_measured_names_are_recognised : Bool :=
 
 #[test]
 def test_a_plain_name_is_not_a_primitive : Bool :=
-    Bool.not (is_primitive_def (Def.mk (bare "foo") Term.hole Term.hole List.empty no_attrs
+    Bool.not (is_primitive_def (CheckedDef.mk (bare "foo") Term.hole Term.hole List.empty no_attrs
         Visibility.package_private List.empty))
 
 #[test]
 def test_a_sequencing_def_is_a_primitive : Bool :=
-    is_primitive_def (Def.mk (bare "RawIO.bind") Term.hole Term.hole List.empty no_attrs
+    is_primitive_def (CheckedDef.mk (bare "RawIO.bind") Term.hole Term.hole List.empty no_attrs
         Visibility.package_private List.empty)
 
 #[test]
@@ -336,8 +337,8 @@ def test_self_call_count_counts_tail_and_non_tail_alike : Bool :=
 
 // ─── over a decl list ────────────────────────────────────────────────
 
-def walk_decl : Decl :=
-    Decl.def_d (Def.mk (bare "go") Term.hole
+def walk_decl : CheckedDecl :=
+    CheckedDecl.def_cd (CheckedDef.mk (bare "go") Term.hole
         (lam "dst" (lam "i" (lam "n" valid_body))) List.empty List.empty
         Visibility.package_private [p "dst", p "i", p "n"])
 

@@ -36,12 +36,12 @@
 /// `def_param_chain_body`: a parsed body's parameters are free `Term.var`s
 /// carrying their source names, and the emitter resolves them by name too.
 use lang::types {
-    Con, DebugName, Decl, Def, Elim, Identifier, Literal, MatchCase, Minor, Native, Param,
+    Con, DebugName, Elim, Identifier, Literal, MatchCase, Minor, Native,
     StructLitField, Term, binder_is_explicit, show_name_path, term_peel,
 }
 use lang::name_text {string_matches_bare, unqualify_def_name}
 use lib::decls {def_param_chain_body_of, extract_defs}
-use lang::checked {CheckedDecl, checked_decls_of_decls, checked_defs_to_defs}
+use lang::checked {CheckedDecl, CheckedDef, CheckedParam}
 use lib::free_names {collect_referenced_names}
 use std::list {List.any}
 
@@ -366,7 +366,7 @@ pub def is_erasure_head (name : String) : Bool :=
 pub def is_primitive_name (name : String) : Bool :=
     is_bind_name name || is_pure_name name || is_shared_view_name name
 
-pub def is_primitive_def (d : Def) : Bool :=
+pub def is_primitive_def (d : CheckedDef) : Bool :=
     is_primitive_name (unqualify_def_name (show_name_path (d.name)))
 
 // ─── the if, in both spellings ────────────────────────────────────────
@@ -444,8 +444,8 @@ def is_empty_spine (t : Term) : Bool := List.is_empty (operands_of t)
 // ─── the recogniser ───────────────────────────────────────────────────
 
 /// Recognise `d` as a counted index walk.
-pub def counted_walk_of_def (d : Def) : Result WalkError CountedWalk := match d {
-    Def.mk { constraints, params, typ, term, name, .. } =>
+pub def counted_walk_of_def (d : CheckedDef) : Result WalkError CountedWalk := match d {
+    CheckedDef.mk { constraints, params, typ, term, name, .. } =>
         if Bool.not (List.is_empty constraints) then Result.err (WalkError.of "the loop helper is polymorphic")
         else if Bool.not (explicit_only_pi typ) then Result.err (WalkError.of "the loop helper is polymorphic")
         else counted_walk_of_body
@@ -462,7 +462,7 @@ def explicit_only_pi (t : Term) : Bool := match term_peel t {
 }
 
 #[partial]
-def param_names (params : List Param) : List String := match params {
+def param_names (params : List CheckedParam) : List String := match params {
     List.empty => List.empty,
     List.cons p rest => List.cons (id_text (p.name)) (param_names rest),
 }
@@ -668,13 +668,11 @@ pub def step_of (index_name : String) (t : Term) : Option I64 :=
 // ─── over a whole decl list ───────────────────────────────────────────
 
 /// Every counted walk in `decl_list`, in declaration order.
-pub def counted_walk_defs (decl_list : List Decl) : List CountedWalk :=
-    // Transitional (A3): see `detect.extract_kernels`.
-    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
-    walks_of_defs (checked_defs_to_defs (extract_defs cds))
+pub def counted_walk_defs (decl_list : List CheckedDecl) : List CountedWalk :=
+    walks_of_defs (extract_defs decl_list)
 
 #[partial]
-def walks_of_defs (defs : List Def) : List CountedWalk := match defs {
+def walks_of_defs (defs : List CheckedDef) : List CountedWalk := match defs {
     List.empty => List.empty,
     List.cons d rest => match counted_walk_of_def d {
         Result.ok w => List.cons w (walks_of_defs rest),
@@ -682,7 +680,7 @@ def walks_of_defs (defs : List Def) : List CountedWalk := match defs {
     },
 }
 
-pub def is_counted_walk_def (d : Def) : Bool := match counted_walk_of_def d {
+pub def is_counted_walk_def (d : CheckedDef) : Bool := match counted_walk_of_def d {
     Result.ok _ => true,
     Result.err _ => false,
 }

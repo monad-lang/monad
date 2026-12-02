@@ -20,11 +20,11 @@
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::list {List.filter_map}
 use lang::checked {
-    CheckedClass, CheckedDecl, CheckedDef, CheckedInductive, CheckedStruct,
+    CheckedClass, CheckedDecl, CheckedDef, CheckedInductive, CheckedParam, CheckedStruct,
     checked_dict_synthetic_inductive, checked_struct_synthetic_inductive,
 }
 use lang::types {
-    Attribute, Decl, Def, Identifier, NamePath, Param, Term,
+    Attribute, Decl, Identifier, NamePath, Term,
     binder_is_explicit, has_attr, show_name_path, term_peel,
 }
 use lang::module {ModuleInfo, module_decls_of}
@@ -216,13 +216,13 @@ def map_struct_decl (structs : List CheckedStruct) : List CheckedDecl :=
 /// verbatim, so the def side has to spell its name the same way or the
 /// walk from `main` finds nothing.
 #[partial]
-def def_name_str (d : Def) : String := match d {
-    Def.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => def_symbol_name name,
+def def_name_str (d : CheckedDef) : String := match d {
+    CheckedDef.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => def_symbol_name name,
 }
 
 #[partial]
-def def_body_term (d : Def) : Term := match d {
-    Def.mk {name := _name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => term_,
+def def_body_term (d : CheckedDef) : Term := match d {
+    CheckedDef.mk {name := _name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => term_,
 }
 
 /// The def's BODY, with the leading parameter lambda chain removed.
@@ -254,14 +254,14 @@ def def_body_term (d : Def) : Term := match d {
 /// parser bound, and a name comparison would be a second, weaker copy of the
 /// same question.
 #[partial]
-def def_param_chain_body (d : Def) : Term := match d {
-    Def.mk {params, term, ..} => def_param_chain_body_of params term,
+def def_param_chain_body (d : CheckedDef) : Term := match d {
+    CheckedDef.mk {params, term, ..} => def_param_chain_body_of params term,
 }
 
 /// `def_param_chain_body` from the two fields, for a caller that already
 /// holds a destructured `Def` and must not use it twice (`Def` is affine).
 #[partial]
-def def_param_chain_body_of (params : List Param) (term : Term) : Term :=
+def def_param_chain_body_of (params : List CheckedParam) (term : Term) : Term :=
     peel_param_lams (List.length params) term
 
 #[partial]
@@ -329,8 +329,8 @@ def export_pairs (decl_list : List CheckedDecl) : List (Pair String String) :=
     List.filter_map export_pair_of_decl decl_list
 
 #[partial]
-def def_attrs (d : Def) : List Attribute := match d {
-    Def.mk {name := _name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => attrs,
+def def_attrs (d : CheckedDef) : List Attribute := match d {
+    CheckedDef.mk {name := _name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => attrs,
 }
 
 /// Worklist-based reachability closure: BFS/DFS over Def names starting

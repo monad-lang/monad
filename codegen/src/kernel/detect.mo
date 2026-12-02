@@ -59,13 +59,9 @@
 /// `value_children` is also the one place that has to grow when `Term` gains a
 /// variant -- the same maintenance point `free_names.mo` and `emit.mo` have.
 
-use lang::types {
-    Decl, Def, Literal, Term, binder_is_explicit, term_peel,
-}
+use lang::types {Literal, Term, binder_is_explicit, term_peel}
+use lang::checked {CheckedDecl, CheckedDef}
 use lib::decls {def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs}
-use lang::checked {
-    CheckedDecl, checked_decls_of_decls, checked_defs_to_defs,
-}
 use lib::attrs {find_attr_args}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
@@ -124,7 +120,7 @@ def rule_message (rule : String) : String :=
     else String.concat rule " is not allowed in a kernel"
 
 /// Is this def marked `#[kernel]`?
-pub def is_kernel (d : Def) : Bool :=
+pub def is_kernel (d : CheckedDef) : Bool :=
     match find_attr_args "kernel" (def_attrs d) {
         Option.some _ => true,
         Option.none => false,
@@ -136,19 +132,16 @@ pub def is_kernel (d : Def) : Bool :=
 /// the compiler: the extractor, the `monad kernels` subcommand and these
 /// rules all read this list.
 #[partial]
-pub def extract_kernels (decl_list : List Decl) : List Def :=
-    // Transitional (A3): `decls.mo` extracts from the checked family now,
-    // while this module still takes the legacy list.
-    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
-    checked_defs_to_defs (List.filter (fn d => is_kernel d) (extract_defs cds))
+pub def extract_kernels (decl_list : List CheckedDecl) : List CheckedDef :=
+    List.filter (fn d => is_kernel d) (extract_defs decl_list)
 
 /// Every diagnostic for every kernel in `decl_list`, in declaration order.
 #[partial]
-pub def check_kernels (decl_list : List Decl) : List KernelDiagnostic :=
+pub def check_kernels (decl_list : List CheckedDecl) : List KernelDiagnostic :=
     check_kernels_go (extract_kernels decl_list)
 
 #[partial]
-def check_kernels_go (kernels : List Def) : List KernelDiagnostic := match kernels {
+def check_kernels_go (kernels : List CheckedDef) : List KernelDiagnostic := match kernels {
     List.empty => List.empty,
     List.cons d rest => List.append (check_kernel d) (check_kernels_go rest),
 }
@@ -168,7 +161,7 @@ def check_kernels_go (kernels : List Def) : List KernelDiagnostic := match kerne
 /// `Def.params`, so a lambda that really is the body survives, which is what
 /// `test_rule_closure_fires_on_a_lambda` exists to keep.
 #[partial]
-pub def check_kernel (d : Def) : List KernelDiagnostic :=
+pub def check_kernel (d : CheckedDef) : List KernelDiagnostic :=
     let name : String := def_name_str d in
     let body : Term := def_param_chain_body d in
     List.append (io_diags name body)
@@ -230,9 +223,9 @@ def closure_diags (kernel : String) (body : Term) : List KernelDiagnostic :=
 // is one carrying a class constraint.
 
 #[partial]
-def polymorphic_diags (kernel : String) (d : Def) : List KernelDiagnostic :=
+def polymorphic_diags (kernel : String) (d : CheckedDef) : List KernelDiagnostic :=
     match d {
-        Def.mk {name := _n, typ, term := _t, constraints, attrs := _a, vis := _v, ..} =>
+        CheckedDef.mk {name := _n, typ, term := _t, constraints, attrs := _a, vis := _v, ..} =>
             if polymorphic_type typ
             then single kernel "polymorphic" ""
             else if Bool.not (List.is_empty constraints)
@@ -265,7 +258,7 @@ def polymorphic_type (typ : Term) : Bool := match term_peel typ {
 // unreadable recursion reachable from the kernel.
 
 #[partial]
-def recursion_diags (kernel : String) (d : Def) : List KernelDiagnostic :=
+def recursion_diags (kernel : String) (d : CheckedDef) : List KernelDiagnostic :=
     if Bool.not (self_referencing d)
     then List.empty
     else match counted_walk_of_def d {
@@ -289,7 +282,7 @@ def recursion_diags (kernel : String) (d : Def) : List KernelDiagnostic :=
 /// unstripped term here would let a parameter's TYPE name the def itself and
 /// report phantom recursion.
 #[partial]
-def self_referencing (d : Def) : Bool :=
+def self_referencing (d : CheckedDef) : Bool :=
     let own : String := def_name_str d in
     name_present own (collect_referenced_names (def_param_chain_body d) List.empty)
 
@@ -484,7 +477,7 @@ pub struct KernelVerdict {
     diagnostics : List KernelDiagnostic,
 }
 
-pub def KernelVerdict.of (d : Def) : KernelVerdict :=
+pub def KernelVerdict.of (d : CheckedDef) : KernelVerdict :=
     KernelVerdict.mk (def_name_str d) (check_kernel d)
 
 pub def KernelVerdict.ok (v : KernelVerdict) : Bool := List.is_empty v.diagnostics

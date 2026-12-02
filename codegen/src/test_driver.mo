@@ -736,7 +736,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List Decl)
                             let own_mode : OwnershipMode := ownership_mode_of_env own_env;
                             let ownership : Option OwnershipTables :=
                                 if ownership_mode_on own_mode
-                                then Option.some (classify_program input.scope input.decls)
+                                then Option.some (classify_program input.scope input.checked)
                                 else Option.none;
                             // The module emitters still take the legacy
                             // list; delete this conversion when their

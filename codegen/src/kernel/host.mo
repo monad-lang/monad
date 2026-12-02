@@ -53,7 +53,7 @@
 /// synthesis where the type it produces is already in scope. The same third
 /// arm emits the `<def>__ref` alias for the reference body, because that is
 /// LLVM IR and this module emits none.
-use lang::types {Def, Term}
+use lang::types {Term}
 use lib::decls {def_name_str}
 use lib::kernel::detect {KernelDiagnostic}
 use lib::kernel::mono {KernelExtract}

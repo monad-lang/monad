@@ -86,7 +86,7 @@
 /// fileset. Keeping this file free of `mlir` keeps that change as small as the
 /// plan says it can be.
 use lang::types {
-    Attribute, Binder, Con, Cubical, DebugName, Decl, Def, Elim, Identifier, Literal, MatchCase,
+    Attribute, Binder, Con, Cubical, DebugName, Elim, Identifier, Literal, MatchCase,
     Minor, NamePath, Native, NumSuffix, StructLitField, Term, binder_is_explicit, binder_name, map_minors,
     show_name_path, term_peel,
 }
@@ -97,7 +97,7 @@ use lib::decls {
     def_attrs, def_body_term, def_name_str, def_param_chain_body, extract_defs,
     filter_reachable_decls,
 }
-use lang::checked {CheckedDecl, checked_decls_of_decls, checked_defs_to_defs}
+use lang::checked {CheckedDecl, CheckedDef}
 use lib::kernel::detect {KernelDiagnostic, self_referencing}
 use lib::free_names {collect_referenced_names}
 use lib::kernel::loop {
@@ -816,19 +816,8 @@ pub def inline_budget : I64 := 200
 /// `def_name_str` -- so the honest way to build it is a scan.
 /// `codegen/src/decls.mo`'s `build_def_name_map` does the same thing for
 /// reachability; this is its term-valued sibling.
-/// Transitional (A3): `decls.mo` extracts from the checked family now, while
-/// this module still takes the legacy list.
-def legacy_defs (decl_list : List Decl) : List Def :=
-    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
-    checked_defs_to_defs (extract_defs cds)
-
-/// The reachable subset of `legacy_defs`, same conversion.
-def reachable_legacy_defs (roots : List String) (decl_list : List Decl) : List Def :=
-    let cds : List CheckedDecl := checked_decls_of_decls decl_list in
-    checked_defs_to_defs (extract_defs (filter_reachable_decls roots cds))
-
-pub def build_def_table (decl_list : List Decl) : HashMap String Term :=
-    build_def_table_go (legacy_defs decl_list) str_map_empty
+pub def build_def_table (decl_list : List CheckedDecl) : HashMap String Term :=
+    build_def_table_go (extract_defs decl_list) str_map_empty
 
 /// The table a KERNEL reduces against: `build_def_table` minus the defs that
 /// must survive as calls.
@@ -848,11 +837,11 @@ pub def build_def_table (decl_list : List Decl) : HashMap String Term :=
 ///   beta step). Such a helper is refused by `recursive_helper_diagnostics`
 ///   instead, and leaving it as a call is what keeps the refusal cheap.
 #[partial]
-pub def build_kernel_def_table (decl_list : List Decl) : HashMap String Term :=
-    build_kernel_def_table_go (legacy_defs decl_list) str_map_empty
+pub def build_kernel_def_table (decl_list : List CheckedDecl) : HashMap String Term :=
+    build_kernel_def_table_go (extract_defs decl_list) str_map_empty
 
 #[partial]
-def build_kernel_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap String Term := match defs {
+def build_kernel_def_table_go (defs : List CheckedDef) (acc : HashMap String Term) : HashMap String Term := match defs {
     List.empty => acc,
     List.cons d rest =>
         if has_no_body d then build_kernel_def_table_go rest acc
@@ -863,7 +852,7 @@ def build_kernel_def_table_go (defs : List Def) (acc : HashMap String Term) : Ha
 }
 
 #[partial]
-def build_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap String Term := match defs {
+def build_def_table_go (defs : List CheckedDef) (acc : HashMap String Term) : HashMap String Term := match defs {
     List.empty => acc,
     List.cons d rest =>
         if has_no_body d then build_def_table_go rest acc
@@ -875,7 +864,7 @@ def build_def_table_go (defs : List Def) (acc : HashMap String Term) : HashMap S
 /// (`I64.lt a b`) with that hole. They stay out of the table, so a call to
 /// one is left as a call.
 #[partial]
-def has_no_body (d : Def) : Bool :=
+def has_no_body (d : CheckedDef) : Bool :=
     let attrs : List Attribute := def_attrs d in
     has_attr "native" attrs || has_attr "extern" attrs
 
@@ -1032,7 +1021,7 @@ def term_children_of (t : Term) : List Term := value_children t
 /// report and continue can. `KernelExtract.ready` is what a caller checks
 /// before emitting.
 #[partial]
-pub def extract_kernel (kernel : Def) (decl_list : List Decl) (call_sites : List KernelCallSite) (dim_positions : List I64) : KernelExtract :=
+pub def extract_kernel (kernel : CheckedDef) (decl_list : List CheckedDecl) (call_sites : List KernelCallSite) (dim_positions : List I64) : KernelExtract :=
     let defs : HashMap String Term := build_kernel_def_table decl_list in
     // `def_param_chain_body`, not `def_body_term`: a parsed def's term is a
     // parameter lambda chain, so the unstripped read hands `scalar.mo` a body
@@ -1120,10 +1109,10 @@ def walk_refs_children (children : List Term) (all : List CountedWalk)
 /// referenced one is reported.
 #[partial]
 def recursive_helper_diagnostics (kernel : String) (body : Term)
-    (loops : List CountedWalk) (decl_list : List Decl) : List KernelDiagnostic :=
+    (loops : List CountedWalk) (decl_list : List CheckedDecl) : List KernelDiagnostic :=
     recursive_def_diagnostics kernel
         (collect_referenced_names body (walk_body_refs loops List.empty))
-        (reachable_legacy_defs [kernel] decl_list)
+        (extract_defs (filter_reachable_decls [kernel] decl_list))
 
 #[partial]
 def walk_body_refs (loops : List CountedWalk) (acc : List String) : List String := match loops {
@@ -1132,7 +1121,7 @@ def walk_body_refs (loops : List CountedWalk) (acc : List String) : List String 
 }
 
 #[partial]
-def recursive_def_diagnostics (kernel : String) (refs : List String) (defs : List Def)
+def recursive_def_diagnostics (kernel : String) (refs : List String) (defs : List CheckedDef)
     : List KernelDiagnostic := match defs {
     List.empty => List.empty,
     List.cons d rest =>
@@ -1141,7 +1130,7 @@ def recursive_def_diagnostics (kernel : String) (refs : List String) (defs : Lis
 }
 
 #[partial]
-def one_recursive_helper_diagnostic (kernel : String) (refs : List String) (d : Def) : List KernelDiagnostic :=
+def one_recursive_helper_diagnostic (kernel : String) (refs : List String) (d : CheckedDef) : List KernelDiagnostic :=
     if has_no_body d then List.empty
     else if Bool.not (self_referencing d) then List.empty
     else if String.beq (def_name_str d) kernel then List.empty
@@ -1165,11 +1154,11 @@ pub struct KernelCallSite {
 /// WHOLE decl list rather than the kernel's own body. That is the reason this
 /// rule could not live in `detect.mo`: its input is not a `Def`.
 #[partial]
-pub def call_sites_of (decl_list : List Decl) (kernels : List String) : List KernelCallSite :=
-    call_sites_of_defs (legacy_defs decl_list) kernels List.empty
+pub def call_sites_of (decl_list : List CheckedDecl) (kernels : List String) : List KernelCallSite :=
+    call_sites_of_defs (extract_defs decl_list) kernels List.empty
 
 #[partial]
-def call_sites_of_defs (defs : List Def) (kernels : List String) (acc : List KernelCallSite) : List KernelCallSite := match defs {
+def call_sites_of_defs (defs : List CheckedDef) (kernels : List String) (acc : List KernelCallSite) : List KernelCallSite := match defs {
     List.empty => acc,
     List.cons d rest =>
         call_sites_of_defs rest kernels (call_sites_in_term (def_body_term d) kernels acc),
@@ -1257,9 +1246,9 @@ def unresolved_ref_diagnostics (kernel : String) (t : Term) (defs : HashMap Stri
 /// binder would mean the checker did not run. They are SKIPPED rather than
 /// reported, because the only caller that can get here already rejected them.
 #[partial]
-pub def kernel_params (kernel : Def) : List KernelParam :=
+pub def kernel_params (kernel : CheckedDef) : List KernelParam :=
     match kernel {
-        Def.mk { typ, .. } => kernel_params_of typ,
+        CheckedDef.mk { typ, .. } => kernel_params_of typ,
     }
 
 #[partial]
@@ -1297,9 +1286,9 @@ pub def head_name_of (t : Term) : String := match term_peel t {
 /// dimension a data parameter -- would let a dynamic shape through, which the
 /// plan forbids.
 #[partial]
-pub def dim_positions_of (kernel : Def) : List I64 :=
+pub def dim_positions_of (kernel : CheckedDef) : List I64 :=
     match kernel {
-        Def.mk { typ, .. } => dim_positions_of_typ typ 0,
+        CheckedDef.mk { typ, .. } => dim_positions_of_typ typ 0,
     }
 
 #[partial]

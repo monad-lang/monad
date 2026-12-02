@@ -87,9 +87,9 @@ use lib::attrs {find_attr_args, find_named_arg}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
 use lang::checked {
-    CheckedClass, CheckedDecl, CheckedTable, checked_decls_of_decls, checked_decls_to_decls,
-    checked_defs_to_defs, checked_inductive_to_inductive, checked_struct_to_struct,
-    checked_table_of_checked_decls, validate_checked_decls,
+    CheckedClass, CheckedDecl, CheckedTable, checked_decls_of_decls,
+    checked_defs_to_defs, checked_inductive_to_inductive, checked_params_of_params,
+    checked_struct_to_struct, checked_table_of_checked_decls, validate_checked_decls,
 }
 use lib::util {
     dedup_idents, dedup_idents_go, drop_last_instr,
@@ -5899,7 +5899,10 @@ def compile_db_def_ir_body (c : CodegenCtx) (fn_name : String) (typ : Term) (ter
     // parameter types are re-read from the declared signature (`typ`).
     let plan : DropPlan := match c.ownership {
         Option.none => drop_plan_empty,
-        Option.some tables => plan_def tables (params_with_declared_types params typ) term_,
+        // `plan_def` takes checked params now; the emission core still
+        // speaks `Param` (A4).
+        Option.some tables => plan_def tables
+            (checked_params_of_params (params_with_declared_types params typ)) term_,
     } in
     let c_reset : CodegenCtx := ctx_reset_locals c in
     let c_plan : CodegenCtx := { c_reset with drop_plan := Option.some plan } in
@@ -7233,7 +7236,7 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
             let input : CompileInput <- compile_input_of_modules target_mp qualified_mods verbose;
             match checked_table_gate input.table {
                 Result.err e => return (Result.err e),
-                Result.ok _ => return (Result.ok (plan_kernels input.decls)),
+                Result.ok _ => return (Result.ok (plan_kernels input.checked)),
             }
         },
     }
@@ -7403,7 +7406,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             let own_mode : OwnershipMode := ownership_mode_of_env own_env;
             let ownership : Option OwnershipTables :=
                 if ownership_mode_on own_mode
-                then Option.some (classify_program input.scope input.decls)
+                then Option.some (classify_program input.scope input.checked)
                 else Option.none;
             if verbose then report_elab_failures (best_effort_failed elab_report) else return unit;
             // The checker's elaboration IS the dispatch now: the old syntactic
@@ -7534,14 +7537,9 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                             Option.some msg => fail_line msg,
                                             Option.none => IO.pure Unit.unit,
                                         };
-                                        // `kernel/*` still speaks the legacy
-                                        // family; delete this conversion when
-                                        // it moves (A3).
-                                        let reachable_legacy : List Decl :=
-                                            checked_decls_to_decls reachable_decls;
                                         let kernels : List CompiledKernel <- match kernel_dir {
                                             Option.none => IO.pure List.empty,
-                                            Option.some dir => compile_kernels (plan_kernels reachable_legacy) dir
+                                            Option.some dir => compile_kernels (plan_kernels reachable_decls) dir
                                                 (default_kernel_build_options verbose
                                                     (Bool.not no_kernel_cache) triple gpu),
                                         };

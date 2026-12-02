@@ -33,8 +33,9 @@
 ///   is `expected '('`). Every count assertion here is an `if`.
 /// * **`head` is a reserved keyword** and cannot be a parameter name; the
 ///   helpers below use `xs`/`first`.
+use lang::checked {CheckedDef}
 use lang::types {
-    Attribute, Binder, Con, DebugName, Def, Identifier, NamePath, Term,
+    Attribute, Binder, Con, DebugName, Identifier, NamePath, Term,
     TypeConstraint, Visibility, binder_named, sentinel, term_peel,
 }
 use lib::kernel::detect {KernelDiagnostic}
@@ -88,14 +89,14 @@ def pi_chain_go (names : List String) (doms : List Term) (ret : Term) : Term :=
             },
     }
 
-def mk_kernel (name : String) (typ : Term) : Def :=
-    Def.mk (bare_npath name) typ Term.hole ([] : List TypeConstraint) kernel_attr
+def mk_kernel (name : String) (typ : Term) : CheckedDef :=
+    CheckedDef.mk (bare_npath name) typ Term.hole ([] : List TypeConstraint) kernel_attr
         Visibility.package_private List.empty
 
 /// A kernel with a real body -- needed by any test whose shape depends on the
 /// tail `pure` (`IO (Buf E)` returns a parameter the stub hands back).
-def mk_kernel_body (name : String) (typ : Term) (body : Term) : Def :=
-    Def.mk (bare_npath name) typ body ([] : List TypeConstraint) kernel_attr
+def mk_kernel_body (name : String) (typ : Term) (body : Term) : CheckedDef :=
+    CheckedDef.mk (bare_npath name) typ body ([] : List TypeConstraint) kernel_attr
         Visibility.package_private List.empty
 
 /// The MEASURED elaborated type of `#[kernel] def saxpy (dst : Buf F32)
@@ -332,7 +333,7 @@ def test_i64_type_test_accepts_a_dotted_name : Bool :=
 /// up here rather than in emitted IR.
 #[test]
 def test_default_multiplicity_is_not_noalias : Bool :=
-    let k : Def := mk_kernel "saxpy" measured_saxpy_type in
+    let k : CheckedDef := mk_kernel "saxpy" measured_saxpy_type in
     match noalias_flags_of k {
         List.cons first rest => match rest {
             List.cons second _ =>
@@ -360,7 +361,7 @@ def test_scalar_result_is_one_type : Bool :=
 /// kernel's result is still its final type.
 #[test]
 def test_result_type_skips_the_whole_spine : Bool :=
-    let k : Def := mk_kernel "scale" measured_scale_type in
+    let k : CheckedDef := mk_kernel "scale" measured_scale_type in
     match bare_name_of (result_type_of_kernel k) {
         Option.some n => String.beq n "Unit",
         Option.none => false,
@@ -432,7 +433,7 @@ def test_fill_dims_leaves_extra_buffers_unfilled : Bool :=
 /// plan's rejection message names it.
 #[test]
 def test_show_signature_renders_the_measured_kernel : Bool :=
-    let k : Def := mk_kernel "saxpy" measured_saxpy_type in
+    let k : CheckedDef := mk_kernel "saxpy" measured_saxpy_type in
     let s : KernelShape := shape_of_kernel k [16] in
     String.beq (show_signature s) "saxpy(dst: memref<16xf32>, n: index) -> ()"
 
@@ -443,7 +444,7 @@ def test_show_signature_renders_the_measured_kernel : Bool :=
 /// assertion is the Phase 0 proof that this is the right count.
 #[test]
 def test_mlir_params_drop_the_dimension : Bool :=
-    let k : Def := mk_kernel "saxpy" measured_saxpy_type in
+    let k : CheckedDef := mk_kernel "saxpy" measured_saxpy_type in
     let s : KernelShape := shape_of_kernel k [16] in
     match KernelShape.mlir_params s {
         List.cons p rest =>
@@ -460,7 +461,7 @@ def test_mlir_params_drop_the_dimension : Bool :=
 /// `memref<8xf32>`.
 #[test]
 def test_mlir_params_keep_scalars : Bool :=
-    let k : Def := mk_kernel "scale"
+    let k : CheckedDef := mk_kernel "scale"
         (pi_chain ["a", "n", "out", "len"]
             [ref "F32", ref "I64", buf_of (ref "F32"), ref "I64"] (ref "Unit")) in
     let s : KernelShape := shape_of_kernel k [8] in
@@ -483,7 +484,7 @@ def test_mlir_params_keep_scalars : Bool :=
 /// `func.return %v : f64`.
 #[test]
 def test_scalar_result_reaches_the_shape : Bool :=
-    let k : Def := mk_kernel "sum"
+    let k : CheckedDef := mk_kernel "sum"
         (pi_chain ["v", "n"] [buf_of (ref "F32"), ref "I64"] (ref "F64")) in
     let s : KernelShape := shape_of_kernel k [16] in
     match KernelShape.mlir_results s {
@@ -496,14 +497,14 @@ def test_scalar_result_reaches_the_shape : Bool :=
 /// `scalar.mo` will check before emitting.
 #[test]
 def test_ready_when_every_dimension_is_supplied : Bool :=
-    let k : Def := mk_kernel "saxpy" measured_saxpy_type in
+    let k : CheckedDef := mk_kernel "saxpy" measured_saxpy_type in
     KernelShape.ready (shape_of_kernel k [16])
 
 /// And NOT ready when a buffer has no bound: a shape with a dynamic dimension
 /// is exactly what Decision 5 forbids.
 #[test]
 def test_not_ready_without_a_dimension : Bool :=
-    let k : Def := mk_kernel "saxpy" measured_saxpy_type in
+    let k : CheckedDef := mk_kernel "saxpy" measured_saxpy_type in
     Bool.not (KernelShape.ready (shape_of_kernel k List.empty))
 
 // ─── 8. the shape diagnostics, one rule each ─────────────────────────
@@ -511,7 +512,7 @@ def test_not_ready_without_a_dimension : Bool :=
 /// Rule A: a `Buf` with no dimension.
 #[test]
 def test_reports_a_buffer_without_a_dimension : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["dst"] [buf_of (ref "F32")] (ref "Unit")) in
     let s : KernelShape := shape_of_kernel k List.empty in
     has_rule s.diagnostics "shape"
@@ -519,14 +520,14 @@ def test_reports_a_buffer_without_a_dimension : Bool :=
 /// The control: the SAME kernel with the bound supplied is silent.
 #[test]
 def test_silent_when_the_bound_is_supplied : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["dst", "n"] [buf_of (ref "F32"), ref "I64"] (ref "Unit")) in
     KernelShape.ready (shape_of_kernel k [16])
 
 /// Rule B: a `Buf` whose element type is not a scalar.
 #[test]
 def test_reports_a_buf_of_a_non_scalar : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["dst", "n"] [buf_of (ref "String"), ref "I64"] (ref "Unit")) in
     let s : KernelShape := shape_of_kernel k [16] in
     has_rule s.diagnostics "shape"
@@ -534,7 +535,7 @@ def test_reports_a_buf_of_a_non_scalar : Bool :=
 /// Rule C: a parameter type a kernel cannot take at all -- here a `List`.
 #[test]
 def test_reports_an_unlowerable_parameter : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["xs", "n"] [Term.app (ref "List") (ref "I64"), ref "I64"] (ref "Unit")) in
     let s : KernelShape := shape_of_kernel k [16] in
     has_rule s.diagnostics "shape"
@@ -543,7 +544,7 @@ def test_reports_an_unlowerable_parameter : Bool :=
 /// owns and the device has no allocator for.
 #[test]
 def test_reports_an_unlowerable_result : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["n"] [ref "I64"] (buf_of (ref "F32"))) in
     let s : KernelShape := shape_of_kernel k [16] in
     has_rule s.diagnostics "shape"
@@ -551,7 +552,7 @@ def test_reports_an_unlowerable_result : Bool :=
 /// The control for rule D: a scalar result is silent.
 #[test]
 def test_scalar_result_is_silent : Bool :=
-    let k : Def := mk_kernel "k"
+    let k : CheckedDef := mk_kernel "k"
         (pi_chain ["n"] [ref "I64"] (ref "F64")) in
     KernelShape.ready (shape_of_kernel k List.empty)
 
@@ -560,7 +561,7 @@ def test_scalar_result_is_silent : Bool :=
 /// about the absence of values.
 #[test]
 def test_scalar_only_kernel_needs_no_dimensions : Bool :=
-    let k : Def := mk_kernel "k" (pi_chain ["n"] [ref "I64"] (ref "Unit")) in
+    let k : CheckedDef := mk_kernel "k" (pi_chain ["n"] [ref "I64"] (ref "Unit")) in
     KernelShape.ready (shape_of_kernel k List.empty)
 
 /// Every diagnostic carries the `shape` rule tag, so `monad kernels` can group
