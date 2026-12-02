@@ -213,43 +213,6 @@ def wv_i64_min : I64 := I64.shl 1i64 63i64
 
 // ── Trapping integer division ───────────────────────────────────────
 
-#[terminating]
-def wv_pop2_i64 (st : WvExec) : Result WvTrap (Pair WvExec (Pair I64 I64)) :=
-    match wv_pop st {
-        Result.err e => Result.err e,
-        Result.ok p1 =>
-            match p1 {
-                Pair.pair s1 a =>
-                    match wv_pop s1 {
-                        Result.err e => Result.err e,
-                        Result.ok p2 =>
-                            match p2 {
-                                Pair.pair s2 b => Result.ok (Pair.pair s2 (Pair.pair (wv_as_i64 b) (wv_as_i64 a))),
-                            },
-                    },
-            },
-    }
-
-def wv_apply2
-    (st : WvExec)
-    (f : I64 -> I64 -> Result WvTrap I64)
-    (make : I64 -> WvVal)
-    : WvOutcome :=
-    match wv_pop2_i64 st {
-        Result.err e => wv_trap e st,
-        Result.ok pr =>
-            match pr {
-                Pair.pair s2 p =>
-                    match p {
-                        Pair.pair left right =>
-                            match f left right {
-                                Result.err e => wv_trap e s2,
-                                Result.ok r => WvOutcome.wv_out_next (wv_push s2 (make r)),
-                            },
-                    },
-            },
-    }
-
 // ── Execution ───────────────────────────────────────────────────────
 
 #[terminating]
@@ -1050,10 +1013,31 @@ def wv_numeric (op : I64) (st : WvExec) : WvOutcome :=
     else wv_trap WvTrap.wv_trap_unsupported st
 
 def wv_test_i32 (st : WvExec) : WvOutcome :=
-    wv_apply1 st (fn (a : I64) => if I64.beq (wv_zext32 a) 0i64 then 1i64 else 0i64) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons a rest =>
+                    let av : I64 := wv_as_i64 a in
+                    let v : I64 :=
+                        if I64.beq (wv_zext32 av) 0i64 then 1i64 else 0i64 in
+                    WvOutcome.wv_out_next
+                        (wv_set_stack st (List.cons (wv_make_i32 v) rest)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_test_i64 (st : WvExec) : WvOutcome :=
-    wv_apply1 st (fn (a : I64) => if I64.beq a 0i64 then 1i64 else 0i64) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons a rest =>
+                    let av : I64 := wv_as_i64 a in
+                    let v : I64 := if I64.beq av 0i64 then 1i64 else 0i64 in
+                    WvOutcome.wv_out_next
+                        (wv_set_stack st (List.cons (wv_make_i32 v) rest)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_apply1
     (st : WvExec) (f : I64 -> I64) (make : I64 -> WvVal)
@@ -1069,10 +1053,40 @@ def wv_apply1
 def wv_cmp (a : I64) (b : I64) (c : Bool) : I64 := if c then 1i64 else 0i64
 
 def wv_relop (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply2 st (fn (left : I64) (right : I64) => Result.ok (wv_rel_i32 op left right)) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons b more =>
+                    match more {
+                        List.cons a rest =>
+                            let av : I64 := wv_as_i64 a in
+                            let bv : I64 := wv_as_i64 b in
+                            let v : I64 := wv_rel_i32 op av bv in
+                            WvOutcome.wv_out_next
+                                (wv_set_stack st (List.cons (wv_make_i32 v) rest)),
+                        List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+                    },
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_relop_i64 (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply2 st (fn (left : I64) (right : I64) => Result.ok (wv_rel_i64 op left right)) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons b more =>
+                    match more {
+                        List.cons a rest =>
+                            let av : I64 := wv_as_i64 a in
+                            let bv : I64 := wv_as_i64 b in
+                            let v : I64 := wv_rel_i64 op av bv in
+                            WvOutcome.wv_out_next
+                                (wv_set_stack st (List.cons (wv_make_i32 v) rest)),
+                        List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+                    },
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_rel_i32 (op : I64) (a : I64) (b : I64) : I64 :=
     let x : I64 := wv_sext32 a in
@@ -1105,10 +1119,30 @@ def wv_rel_i64 (op : I64) (a : I64) (b : I64) : I64 :=
     else wv_cmp a b (Bool.not (U64.lt ua ub))
 
 def wv_unop_i32 (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply1 st (fn (a : I64) => wv_un_i32 op a) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons a rest =>
+                    let av : I64 := wv_as_i64 a in
+                    let v : I64 := wv_un_i32 op av in
+                    WvOutcome.wv_out_next
+                        (wv_set_stack st (List.cons (wv_make_i32 v) rest)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_unop_i64 (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply1 st (fn (a : I64) => wv_un_i64 op a) wv_make_i64
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons a rest =>
+                    let av : I64 := wv_as_i64 a in
+                    let v : I64 := wv_un_i64 op av in
+                    WvOutcome.wv_out_next
+                        (wv_set_stack st (List.cons (wv_make_i64 v) rest)),
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 #[terminating]
 def wv_count_bits (x : I64) (limit : I64) (bit : I64) (acc : I64) (i : I64) : I64 :=
@@ -1142,10 +1176,48 @@ def wv_ctz (x : I64) (width : I64) (i : I64) : I64 :=
     else wv_ctz x width (I64.add i 1i64)
 
 def wv_binop_i32 (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply2 st (fn (left : I64) (right : I64) => wv_bin_i32 op left right) wv_make_i32
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons b more =>
+                    match more {
+                        List.cons a rest =>
+                            let av : I64 := wv_as_i64 a in
+                            let bv : I64 := wv_as_i64 b in
+                            match wv_bin_i32 op av bv {
+                                Result.ok v =>
+                                    WvOutcome.wv_out_next
+                                        (wv_set_stack st
+                                            (List.cons (wv_make_i32 v) rest)),
+                                Result.err e => wv_trap e st,
+                            },
+                        List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+                    },
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_binop_i64 (op : I64) (st : WvExec) : WvOutcome :=
-    wv_apply2 st (fn (left : I64) (right : I64) => wv_bin_i64 op left right) wv_make_i64
+    match st {
+        { stack, .. } =>
+            match stack {
+                List.cons b more =>
+                    match more {
+                        List.cons a rest =>
+                            let av : I64 := wv_as_i64 a in
+                            let bv : I64 := wv_as_i64 b in
+                            match wv_bin_i64 op av bv {
+                                Result.ok v =>
+                                    WvOutcome.wv_out_next
+                                        (wv_set_stack st
+                                            (List.cons (wv_make_i64 v) rest)),
+                                Result.err e => wv_trap e st,
+                            },
+                        List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+                    },
+                List.empty => wv_trap WvTrap.wv_trap_unsupported st,
+            },
+    }
 
 def wv_bin_i32 (op : I64) (a : I64) (b : I64) : Result WvTrap I64 :=
     if I64.beq op 0x6Ai64 then Result.ok (I64.add a b)
