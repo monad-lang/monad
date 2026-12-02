@@ -364,6 +364,48 @@ pub def ConstantInfo.hints_of (c : ConstantInfo) : ReducibilityHints :=
         const_rec _ => hints_opaque,
     }
 
+// ─── Constructors ────────────────────────────────────────────────────
+//
+// Positional builders for the three record-shaped declarations. A struct
+// LITERAL cannot name these fields from outside `env.mo` (the field names are
+// not in scope there), so a codec in another module builds them here instead --
+// same reason `LocalDecl`'s accessors are `def`s.
+
+pub def InductiveVal.mk (name : Name) (ty : Expr) (all : List Name) (ctors : List Name) (num_params : I64) (num_indices : I64) (is_rec : Bool) (is_reflexive : Bool) : InductiveVal :=
+    let v : InductiveVal :=
+        { name := name,
+            ty := ty,
+            all := all,
+            ctors := ctors,
+            num_params := num_params,
+            num_indices := num_indices,
+            is_rec := is_rec,
+            is_reflexive := is_reflexive } in
+    v
+
+pub def ConstructorVal.mk (name : Name) (ty : Expr) (induct : Name) (cidx : I64) (num_params : I64) (num_fields : I64) : ConstructorVal :=
+    let v : ConstructorVal :=
+        { name := name,
+            ty := ty,
+            induct := induct,
+            cidx := cidx,
+            num_params := num_params,
+            num_fields := num_fields } in
+    v
+
+pub def RecursorVal.mk (name : Name) (ty : Expr) (all : List Name) (num_params : I64) (num_indices : I64) (num_motives : I64) (num_minors : I64) (rules : List RecursorRule) (is_k : Bool) : RecursorVal :=
+    let v : RecursorVal :=
+        { name := name,
+            ty := ty,
+            all := all,
+            num_params := num_params,
+            num_indices := num_indices,
+            num_motives := num_motives,
+            num_minors := num_minors,
+            rules := rules,
+            is_k := is_k } in
+    v
+
 // ─── Struct projections ──────────────────────────────────────────────
 
 pub def InductiveVal.name_of (v : InductiveVal) : Name :=
@@ -389,6 +431,31 @@ pub def InductiveVal.num_params_of (v : InductiveVal) : I64 :=
 pub def InductiveVal.is_k_like (v : InductiveVal) : Bool :=
     match v {
         { is_reflexive, .. } => is_reflexive,
+    }
+
+pub def InductiveVal.all_of (v : InductiveVal) : List Name :=
+    match v {
+        { all, .. } => all,
+    }
+
+pub def InductiveVal.num_indices_of (v : InductiveVal) : I64 :=
+    match v {
+        { num_indices, .. } => num_indices,
+    }
+
+pub def InductiveVal.is_rec_of (v : InductiveVal) : Bool :=
+    match v {
+        { is_rec, .. } => is_rec,
+    }
+
+pub def InductiveVal.is_reflexive_of (v : InductiveVal) : Bool :=
+    match v {
+        { is_reflexive, .. } => is_reflexive,
+    }
+
+pub def RecursorVal.all_of (v : RecursorVal) : List Name :=
+    match v {
+        { all, .. } => all,
     }
 
 pub def ConstructorVal.name_of (v : ConstructorVal) : Name :=

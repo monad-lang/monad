@@ -75,16 +75,22 @@ pub def Name.add_str (n : Name) (s : String) : Name := name_str n s
 pub def Name.add_num (n : Name) (d : U64) : Name := name_num n d
 
 /// `n ++ ".s"` where the appended piece is itself dotted -- the shape
-/// `declaration names` use (`Name.add_suffix Lean.Expr "app"`). An empty
-/// suffix is a no-op, which is what makes `Name.add_suffix n ""` safe.
+/// declaration names use (`Name.add_suffix (Name.str "Lean") "Expr.app"` is
+/// `Lean.Expr.app`). An empty suffix is a no-op, which is what makes
+/// `Name.add_suffix n ""` safe.
+///
+/// The parts are appended OUTERMOST-FIRST and each becomes a new `name_str`
+/// over the accumulated prefix, so the fold is left-to-right: `["Expr", "app"]`
+/// over `Lean` is `((Lean.Expr).app)`. Walking the parts in reverse would build
+/// `Lean.app.Expr`.
 pub def Name.add_suffix (n : Name) (suffix : String) : Name :=
-    Name.add_suffix_go n (String.split suffix ".")
+    Name.add_suffix_go n (String.split suffix ".") 0i64
 
 #[terminating]
-def Name.add_suffix_go (n : Name) (parts : List String) : Name :=
-    match parts {
-        List.empty => n,
-        List.cons head rest => Name.add_suffix_go (name_str n head) rest,
+def Name.add_suffix_go (n : Name) (parts : List String) (i : I64) : Name :=
+    match List.get i parts {
+        Option.none => n,
+        Option.some head => Name.add_suffix_go (name_str n head) parts (I64.add i 1i64),
     }
 
 pub def Name.is_anonymous (n : Name) : Bool :=
@@ -114,8 +120,16 @@ pub def Name.prefix (n : Name) : Option Name :=
 
 /// The components of `n`, ROOT FIRST. Accumulates reversed and reverses once,
 /// the same shape `parsec`'s `many0` uses and for the same stack reason.
+/// The components, ROOT FIRST.
+///
+/// `components_rev` walks from the OUTERMOST component inward, consing each to
+/// the front -- so its accumulator is already root-first. (An earlier version
+/// passed this through `List.reverse` anyway, which put the components
+/// leaf-first: `Nat.zero` encoded as `zero.Nat`. That also silently inverted
+/// `Name.compare`, whose documented order is root-inward, so two names could
+/// compare the wrong way round entirely.)
 pub def Name.components (n : Name) : List NameComp :=
-    List.reverse (Name.components_rev n List.empty)
+    Name.components_rev n List.empty
 
 #[terminating]
 def Name.components_rev (n : Name) (acc : List NameComp) : List NameComp :=

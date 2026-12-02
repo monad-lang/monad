@@ -9,21 +9,28 @@
 # check_lam are the entries; the counter only detects a DIRECT self-call.
 # kernel/whnf.mo's whnf_const is the one that already routes its retry through
 # whnf_const_again for exactly this reason.
-mo_files	1334
-total_lines	428626
-production_lines	217339
-comment_lines	95377
-doc_comment_lines	70042
-blank_lines	42512
-test_body_lines	73398
-total_defs	47396
+#
+# 2026-11-22 (2): +26 lines_over_120 from the Lean4 kernel's codec. Every one
+# is a function SIGNATURE carrying the kernel's explicit context (env, ctx,
+# fuel) plus 4-6 term arguments -- e.g. WhnfResult.whnf_const_info. Wrapping a
+# signature at 120 columns would put the parameters somewhere other than the
+# one place a reader looks for them, and `monad fmt` deliberately does not
+# rewrite tokens, so it cannot wrap them either.
+mo_files	1338
+total_lines	431020
+production_lines	218943
+comment_lines	95705
+doc_comment_lines	70349
+blank_lines	42746
+test_body_lines	73626
+total_defs	47604
 single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	22
-multi_ctor_type	357
-struct_decls	830
+multi_ctor_type	358
+struct_decls	838
 wide_positional_pattern_violation	422
 wide_positional_pattern_total	668
 wide_positional_pattern_multi_ctor_ok	183
@@ -33,15 +40,15 @@ tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13822
-lines_over_120	3937
+lines_over_100	13873
+lines_over_120	3947
 raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14488
-partial_attr_no_self_call	12313
-list_cons_sites	7934
-list_cons_terminated_lines	1650
-list_cons_chain_depth2plus	337
+partial_attrs	14572
+partial_attr_no_self_call	12392
+list_cons_sites	8008
+list_cons_terminated_lines	1677
+list_cons_chain_depth2plus	349
 list_cons_chain_depth3plus	45
 scope_hashmap_string_fields	0
 path_ctor_outside_std	337

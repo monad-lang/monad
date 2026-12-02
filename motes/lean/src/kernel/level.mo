@@ -348,6 +348,50 @@ def Level.lookup_subst (params : List Name) (levels : List Level) (i : I64) (nam
             },
     }
 
+/// A level from a bare atom: `0` is `zero`, all digits is that numeral, and
+/// anything else is a universe PARAMETER. Total on any non-empty atom, because
+/// a parameter name is an arbitrary string.
+pub def Level.from_atom (t : String) : Option Level :=
+    match String.get t 0i64 {
+        Option.none => Option.none,
+        Option.some _ =>
+            match Level.parse_digits t 0i64 0i64 {
+                Option.some n => Option.some (Level.of_numeral n),
+                Option.none => Option.some (level_param t),
+            },
+    }
+
+/// The numeral `n` as `succ^n zero`. Bounded so a pathological atom cannot
+/// build an enormous level.
+pub def Level.of_numeral (n : I64) : Level :=
+    Level.of_numeral_go n level_zero
+
+#[terminating]
+def Level.of_numeral_go (n : I64) (acc : Level) : Level :=
+    match I64.gt n 0i64 {
+        true => Level.of_numeral_go (I64.sub n 1i64) (level_succ acc),
+        false => acc,
+    }
+
+/// All the digits of `t` from `i`, or `none` if any byte is not a digit. A
+/// parameter name like `u` fails here, which is how `from_atom` tells them
+/// apart.
+#[terminating]
+def Level.parse_digits (t : String) (i : I64) (acc : I64) : Option I64 :=
+    match String.get t i {
+        Option.none => Option.some acc,
+        Option.some b =>
+            let d : I64 := I64.sub (U8.to_i64 b) 48i64 in
+            match I64.lt d 0i64 {
+                true => Option.none,
+                false =>
+                    match I64.gt d 9i64 {
+                        true => Option.none,
+                        false => Level.parse_digits t (I64.add i 1i64) (I64.add (I64.mul acc 10i64) d),
+                    },
+            },
+    }
+
 /// `imax u v`, normalized -- the sort of a `Π`. Public because `infer`'s
 /// `forall` rule is its only caller, and a `Π` over a `Prop` codomain is a
 /// `Prop` whatever its domain's universe (`imax 0 v` is `v`, not `max 0 v`).
