@@ -290,60 +290,23 @@ def WhnfResult.zeta (ctx : LocalContext) (i : I64) : WhnfResult :=
 
 /// delta, iota and the quotient rule, on a constant-headed spine.
 ///
-/// The spine is read off `e` (the whole application) rather than rebuilt from
-/// the normalized head: delta needs the argument COUNT against the hints, and
-/// iota needs the major premise's constructor.
+/// An UNFOLDING recurses straight into `whnf`, which spends a fuel step at its
+/// own top. That is what bounds a delta chain -- and it replaced a
+/// "same shape?" retry loop that could not terminate: the test compared head
+/// shapes, so unfolding `outParam α` to `α` (a normal form) looked like no
+/// progress and retried forever, and unfolding `Membership.mem` (an `abbrev`
+/// that mentions `Membership`) did the same. `Init`'s fifth declaration hung
+/// the arena on exactly that.
+///
+/// A STUCK term returns itself, so `whnf`'s caller sees a normal form.
 #[partial]
 def WhnfResult.whnf_const (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (nm : Name) (levels : List Level) : WhnfResult :=
     match Environment.find env nm {
         Option.none => whnf_done e,
-        Option.some info =>
-            match WhnfResult.whnf_const_info env ctx fuel e info levels {
-                whnf_done e2 =>
-                    match WhnfResult.same_shape e e2 {
-                        true => whnf_done e2,
-                        false => WhnfResult.whnf_const_again env ctx fuel e2,
-                    },
-                whnf_out_of_fuel => whnf_out_of_fuel,
-            },
+        Option.some info => WhnfResult.whnf_const_info env ctx fuel e info levels,
     }
 
-/// Re-enter `whnf` after a head rule produced a new term.
-///
-/// A separate def rather than an inline `whnf` call, because `whnf_const` is
-/// already `#[partial]` for its own reason and the style ratchet wants an
-/// attributed definition to name ITSELF. Routing the retry through here keeps
-/// each attribute honest: `whnf` self-recurses (its loop), and `whnf_const`
-/// self-recurses through this retry (a delta chain like
-/// `@[reducible] def a := b; def b := c`).
-#[partial]
-def WhnfResult.whnf_const_again (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
-    match whnf env ctx fuel e {
-        whnf_out_of_fuel => whnf_out_of_fuel,
-        whnf_done e2 =>
-            match WhnfResult.same_shape e e2 {
-                true => whnf_done e2,
-                false => WhnfResult.whnf_const_again env ctx fuel e2,
-            },
-    }
-
-/// Whether the head rule made no progress (`true`) -- in which case asking for
-/// another step would loop forever -- or produced a NEW term (`false`) that the
-/// driver should re-enter.
-///
-/// The test is identity on the HEAD SHAPE plus the spine's argument count,
-/// which is exactly what the rules below change. A stuck recursor returns its
-/// own `e`, so it must be recognised as no-progress.
-def WhnfResult.same_shape (before : Expr) (after : Expr) : Bool :=
-    match before {
-        expr_app _ _ =>
-            match after {
-                expr_app _ _ => I64.beq (Expr.get_app_num_args before) (Expr.get_app_num_args after),
-                _ => false,
-            },
-        _ => false,
-    }
-
+#[terminating]
 def WhnfResult.whnf_const_info (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (info : ConstantInfo) (levels : List Level) : WhnfResult :=
     match info {
         const_rec rv => WhnfResult.iota env ctx e rv,
@@ -355,34 +318,42 @@ def WhnfResult.whnf_const_info (env : Environment) (ctx : LocalContext) (fuel : 
                 quot_ind => whnf_done e,
             },
         const_axiom _ _ _ => whnf_done e,
-        const_def _ _ _ body hints => WhnfResult.delta e info levels body hints,
+        const_def _ _ _ body hints => WhnfResult.delta env ctx fuel e info levels body hints,
         const_thm _ _ _ _ => whnf_done e,
         const_opaque _ _ _ _ => whnf_done e,
         const_induct _ => whnf_done e,
         const_ctor _ => whnf_done e,
     }
 
-/// delta, when the hints allow it. A stuck term is returned UNCHANGED so
-/// `same_shape` can see that nothing happened: an opaque definition being
-/// applied is perfectly legal, it just does not reduce.
+/// delta, when the hints allow it. A stuck term is returned UNCHANGED, so the
+/// caller sees a normal form; an unfolding is handed back to `whnf`, which
+/// spends the next fuel step.
 ///
 /// Universe instantiation happens here and nowhere else: the definition's body
 /// is a term over its `level_params`, so the use site's `levels` must be
 /// substituted before the body means anything.
-def WhnfResult.delta (e : Expr) (info : ConstantInfo) (levels : List Level) (body : Expr) (hints : ReducibilityHints) : WhnfResult :=
+#[partial]
+def WhnfResult.delta (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (info : ConstantInfo) (levels : List Level) (body : Expr) (hints : ReducibilityHints) : WhnfResult :=
     let applied : I64 := Expr.get_app_num_args e in
     match hints {
         hints_opaque => whnf_done e,
-        hints_abbrev => whnf_done (Expr.instantiate_levels (ConstantInfo.level_params info) levels body),
+        hints_abbrev => WhnfResult.unfolded env ctx fuel info levels body,
         hints_regular arity =>
             match arity {
-                Option.none => whnf_done (Expr.instantiate_levels (ConstantInfo.level_params info) levels body),
+                Option.none => WhnfResult.unfolded env ctx fuel info levels body,
                 Option.some n =>
-                    if Bool.not (I64.lt applied n)
-                    then whnf_done (Expr.instantiate_levels (ConstantInfo.level_params info) levels body)
-                    else whnf_done e,
+                    match Bool.not (I64.lt applied n) {
+                        true => WhnfResult.unfolded env ctx fuel info levels body,
+                        false => whnf_done e,
+                    },
             },
     }
+
+/// The definition's body with its universe parameters instantiated, handed back
+/// to `whnf`.
+#[partial]
+def WhnfResult.unfolded (env : Environment) (ctx : LocalContext) (fuel : Fuel) (info : ConstantInfo) (levels : List Level) (body : Expr) : WhnfResult :=
+    whnf env ctx fuel (Expr.instantiate_levels (ConstantInfo.level_params info) levels body)
 
 /// iota: a recursor applied to a constructor.
 ///

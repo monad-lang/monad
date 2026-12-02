@@ -1,16 +1,5 @@
 # style baseline @ add3ae49 -- regenerate with scripts/style-metrics.sh --write-baseline
 #
-#
-# mutually recursive driver/helper groups whose attribute is REQUIRED (verified
-# by removal: taking it off fails the termination checker) but whose body names
-# a helper rather than itself. kernel/conv.mo's is_def_eq/decide/decide_app/
-# decide_binder/binder_under/proof_irrel and kernel/infer.mo's infer_sort_of/
-# check_lam are the entries; the counter only detects a DIRECT self-call.
-# kernel/whnf.mo's whnf_const is the one that already routes its retry through
-# whnf_const_again for exactly this reason.
-#
-# signature at 120 columns would put the parameters somewhere other than the
-#
 # 2026-11-22: the Lean4 kernel mote (motes/lean).
 #
 # partial_attr_no_self_call +11. The codec's decode chains are one small def
@@ -26,20 +15,20 @@
 # WhnfResult.whnf_const_info. Wrapping a signature moves its parameters away
 # from the one place a reader looks, and `monad fmt` does not rewrite tokens,
 # so it cannot wrap them either.
-mo_files	1339
-total_lines	431746
-production_lines	219447
-comment_lines	95860
-doc_comment_lines	70497
-blank_lines	42813
+mo_files	1340
+total_lines	431798
+production_lines	219458
+comment_lines	95897
+doc_comment_lines	70534
+blank_lines	42817
 test_body_lines	73626
-total_defs	47660
+total_defs	47663
 single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	22
-multi_ctor_type	360
+multi_ctor_type	361
 struct_decls	840
 wide_positional_pattern_violation	422
 wide_positional_pattern_total	668
@@ -50,12 +39,12 @@ tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
 odd_indent_lines	1
-lines_over_100	13905
-lines_over_120	3961
+lines_over_100	13901
+lines_over_120	3962
 raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14585
-partial_attr_no_self_call	12403
+partial_attrs	14586
+partial_attr_no_self_call	12406
 list_cons_sites	8021
 list_cons_terminated_lines	1678
 list_cons_chain_depth2plus	349
@@ -64,3 +53,4 @@ scope_hashmap_string_fields	0
 path_ctor_outside_std	338
 flat_name_renderers	1
 debug_name_flattened	10
+

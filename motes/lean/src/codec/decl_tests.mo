@@ -92,15 +92,15 @@ def round_trips_a_quotient : Bool :=
 
 #[test]
 def round_trips_an_inductive : Bool :=
-    round_trip "(induct Nat 0 0 false false (Nat) (Nat.zero) (sort (succ 0)))"
+    round_trip "(induct Nat () 0 0 false false (Nat) (Nat.zero) (sort (succ 0)))"
 
 #[test]
 def round_trips_a_constructor : Bool :=
-    round_trip "(ctor Nat.zero Nat 0 0 0 (const Nat ()))"
+    round_trip "(ctor Nat.zero () Nat 0 0 0 (const Nat ()))"
 
 #[test]
 def round_trips_a_recursor : Bool :=
-    round_trip "(rec Nat.rec 0 0 1 2 false (Nat) ((rule Nat.zero 0 (var 0))) (sort (succ 0)))"
+    round_trip "(rec Nat.rec () 0 0 1 2 false (Nat) ((rule Nat.zero 0 (var 0))) (sort (succ 0)))"
 
 // ─── Rejections ──────────────────────────────────────────────────────
 

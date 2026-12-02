@@ -14,12 +14,18 @@
 #     could only ever agree with itself. The whole value of double-checking
 #     Lean's C++ kernel is that this code was written against Lean's semantics
 #     and nothing else.
-#   * So the dependencies are `init` (the prelude), `std` (I/O) and `parsec`
-#     (the s-expression reader) -- and deliberately NOT `lang`, `codegen`,
+#   * So the dependencies are `init` (the prelude), `std` (I/O) and `json` (the
+#     wire format's lexical layer) -- and deliberately NOT `lang`, `codegen`,
 #     `llvm` or `runtime`.
+#   * `json` lexes one line into a `Json` value (strings, `\uXXXX` escapes,
+#     numbers, nesting) and stops there. The SCHEMA -- the `in`/`il`/`ie`
+#     interning namespaces, which key means what, and every kernel value they
+#     build -- is `wire/parse.mo`'s own, so nothing about the judgement is
+#     shared. `parsec` arrives transitively through `json`; declaring it here
+#     would be a direct dependency this mote does not use.
 #
-# `monad-lean` is the binary: it replays a stream of declarations exported
-# from Lean (`lean/`, the Lean-side exporter) and re-checks every one.
+# `monad-lean` is the binary: it replays `lean4export` NDJSON -- the format the
+# Lean Kernel Arena feeds a checker -- and re-checks every declaration in it.
 #
 # Sub-table headers, not inline tables: the self-hosted TOML reader
 # (lang/src/mote.mo, over motes/toml) supports headers only, and a manifest it
@@ -43,7 +49,7 @@ workspace = true
 [dependencies.std]
 workspace = true
 
-[dependencies.parsec]
+[dependencies.json]
 workspace = true
 
 # Affine-by-default migration exception.
