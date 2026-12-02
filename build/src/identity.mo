@@ -24,6 +24,14 @@ use build::hash {Build.file_digest_with, Build.probe_digest_tool, DigestTool}
 /// natively drops that subprocess from every compiler invocation, and
 /// `readlink -f`'s symlink resolution with it: `/proc/self/exe` is
 /// already absolute and final, so `-f` had nothing left to resolve.
+///
+/// `Sys.readlink` is `readlink(2)` -- UNRESOLVED -- so for a deleted or
+/// replaced executable it answers `/path/to/exe (deleted)` where `-f` used
+/// to fail the resolve. That is not a weakened key: the path is only ever
+/// an ARGUMENT to the digest, never a key component, and the shell open of
+/// `"... (deleted)"` fails, which `compiler_digest_with` turns into the
+/// same "cache disabled" answer `-f` produced. Stated here because it is
+/// the one respect in which this is not a pure refactor.
 #[partial]
 pub def Build.compiler_exe_path : IO (Option String) := do {
     let r <- Sys.readlink "/proc/self/exe";
