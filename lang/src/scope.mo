@@ -2266,65 +2266,79 @@ def resolve_infix_opt_term_s (infixes : List Infix) (t : Option Surface) : Optio
 def resolve_infix_terms_s (infixes : List Infix) (ts : List Surface) : List Surface :=
     match ts {
         List.empty => List.empty,
-        List.cons x rest => List.cons (resolve_infix_term_s infixes x) (resolve_infix_terms_s infixes rest),
+        List.cons x rest =>
+            List.cons (resolve_infix_term_s infixes x) (resolve_infix_terms_s infixes rest),
     }
 
 def resolve_infix_param_s (infixes : List Infix) (p : ParamS) : ParamS :=
     match p {
         ParamS.mk { name, type_, mult, default, attrs } =>
-            ParamS.mk name (resolve_infix_term_s infixes type_) mult (resolve_infix_opt_term_s infixes default) attrs,
+            ParamS.mk name (resolve_infix_term_s infixes type_) mult
+                (resolve_infix_opt_term_s infixes default) attrs,
     }
 
 #[partial]
 def resolve_infix_params_s (infixes : List Infix) (params : List ParamS) : List ParamS :=
     match params {
         List.empty => List.empty,
-        List.cons p rest => List.cons (resolve_infix_param_s infixes p) (resolve_infix_params_s infixes rest),
+        List.cons p rest =>
+            List.cons (resolve_infix_param_s infixes p) (resolve_infix_params_s infixes rest),
     }
 
-def resolve_infix_induct_constructor_s (infixes : List Infix) (ctor : InductConstructorS) : InductConstructorS :=
+def resolve_infix_induct_constructor_s (infixes : List Infix) (ctor : InductConstructorS)
+    : InductConstructorS :=
     match ctor {
         InductConstructorS.mk { name, params, typ } =>
-            InductConstructorS.mk name (resolve_infix_params_s infixes params) (resolve_infix_term_s infixes typ),
+            InductConstructorS.mk name (resolve_infix_params_s infixes params)
+                (resolve_infix_term_s infixes typ),
     }
 
 #[partial]
-def resolve_infix_induct_constructors_s (infixes : List Infix) (ctors : List InductConstructorS) : List InductConstructorS :=
+def resolve_infix_induct_constructors_s (infixes : List Infix) (ctors : List InductConstructorS)
+    : List InductConstructorS :=
     match ctors {
         List.empty => List.empty,
-        List.cons c rest => List.cons (resolve_infix_induct_constructor_s infixes c) (resolve_infix_induct_constructors_s infixes rest),
+        List.cons c rest =>
+            List.cons (resolve_infix_induct_constructor_s infixes c)
+                (resolve_infix_induct_constructors_s infixes rest),
     }
 
 def resolve_infix_struct_field_s (infixes : List Infix) (f : StructFieldS) : StructFieldS :=
     match f {
         StructFieldS.mk { name, typ, default, mult } =>
-            StructFieldS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_opt_term_s infixes default) mult,
+            StructFieldS.mk name (resolve_infix_term_s infixes typ)
+                (resolve_infix_opt_term_s infixes default) mult,
     }
 
 #[partial]
-def resolve_infix_struct_fields_s (infixes : List Infix) (fields : List StructFieldS) : List StructFieldS :=
+def resolve_infix_struct_fields_s (infixes : List Infix) (fields : List StructFieldS)
+    : List StructFieldS :=
     match fields {
         List.empty => List.empty,
-        List.cons f rest => List.cons (resolve_infix_struct_field_s infixes f) (resolve_infix_struct_fields_s infixes rest),
+        List.cons f rest =>
+            List.cons (resolve_infix_struct_field_s infixes f) (resolve_infix_struct_fields_s infixes rest),
     }
 
 def resolve_infix_class_def_s (infixes : List Infix) (cd : ClassDefS) : ClassDefS :=
     match cd {
         ClassDefS.mk { name, typ, default } =>
-            ClassDefS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_opt_term_s infixes default),
+            ClassDefS.mk name (resolve_infix_term_s infixes typ)
+                (resolve_infix_opt_term_s infixes default),
     }
 
 #[partial]
 def resolve_infix_class_defs_s (infixes : List Infix) (cds : List ClassDefS) : List ClassDefS :=
     match cds {
         List.empty => List.empty,
-        List.cons cd rest => List.cons (resolve_infix_class_def_s infixes cd) (resolve_infix_class_defs_s infixes rest),
+        List.cons cd rest =>
+            List.cons (resolve_infix_class_def_s infixes cd) (resolve_infix_class_defs_s infixes rest),
     }
 
 def resolve_infix_def_s (infixes : List Infix) (d : DefS) : DefS :=
     match d {
         DefS.mk { name, typ, term, constraints, attrs, vis, params } =>
-            DefS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_term_s infixes term) constraints attrs vis params,
+            DefS.mk name (resolve_infix_term_s infixes typ) (resolve_infix_term_s infixes term)
+                constraints attrs vis params,
     }
 
 def resolve_infix_inductive_s (infixes : List Infix) (ind : InductiveS) : InductiveS :=
@@ -2392,7 +2406,8 @@ pub def resolve_infix_decl_groups_s (infixes : List Infix) (groups : List DeclGr
         List.cons g rest =>
             match g {
                 DeclGroupS.mk gpath gdecls =>
-                    List.cons (DeclGroupS.mk gpath (resolve_infix_decls_s infixes gdecls)) (resolve_infix_decl_groups_s infixes rest),
+                    List.cons (DeclGroupS.mk gpath (resolve_infix_decls_s infixes gdecls))
+                        (resolve_infix_decl_groups_s infixes rest),
             },
     }
 
@@ -4335,7 +4350,6 @@ def def_body_is_real_s (t : Surface) : Bool :=
         _ => true,
     }
 
-#[partial]
 def qualifying_dict_constraints_s (dict_classes : NameSet) (constraints : List TypeConstraint)
     (typ : Surface) (body : Surface) : List TypeConstraint :=
     if def_body_is_real_s body && Bool.not (returns_sort_s typ)

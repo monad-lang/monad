@@ -86,7 +86,10 @@ use lang::name_text {unqualify_def_name}
 use lib::attrs {find_attr_args, find_named_arg}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
-use lang::checked {CheckedTable, checked_table_of_decls, validate_checked_decls}
+use lang::checked {
+    CheckedDecl, CheckedTable, checked_decls_of_decls, checked_table_of_checked_decls,
+    validate_checked_decls,
+}
 use lib::util {
     dedup_idents, dedup_idents_go, drop_last_instr,
     ident_in_list, join_semicolon_msgs
@@ -7113,8 +7116,12 @@ def call_target_gate_probe (r : Result CodegenError LLVMModule) : I64 := match r
 pub struct CompileInput {
     scope : Scope,
     decls : List Decl,
+    /// The same program in its post-check form (S5.5). This is what the
+    /// table is built from, and what S5.6's codegen consumers emit from;
+    /// `decls` is its legacy projection for the consumers not flipped yet.
+    checked : List CheckedDecl,
     report : BestEffortElab,
-    /// The post-check table (S5.1): the same decls, converted to the five
+    /// The post-check table (S5.1): the checked decls converted to the five
     /// resolved forms and indexed once. `Result.err` means a qualified
     /// declaration was duplicated or left unqualified -- an internal bug
     /// the build reports rather than a user error. Codegen still reads
@@ -7150,9 +7157,14 @@ pub def compile_input_of_modules (target_mp : ModulePath) (qualified_mods : List
     // backend emits from, and let the build path validate it. The table is
     // not consumed yet (S5.6); building it here is what keeps its
     // invariants true of every real program instead of only of fixtures.
-    let table : Result String CheckedTable := checked_table_of_decls elaborated;
+    // S5.5: the post-check program is the pipeline's output; the table is
+    // built from it directly (nothing is converted or dropped a second
+    // time), and `decls` is its legacy projection for the consumers S5.6
+    // has not flipped yet.
+    let checked : List CheckedDecl := checked_decls_of_decls elaborated;
+    let table : Result String CheckedTable := checked_table_of_checked_decls checked;
     let input : CompileInput :=
-        { scope := scope, decls := elaborated, report := report, table := table };
+        { scope := scope, decls := elaborated, checked := checked, report := report, table := table };
     return input
 }
 

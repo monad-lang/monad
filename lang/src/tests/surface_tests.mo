@@ -39,12 +39,19 @@ use lib::scope {
     scope_find_inductive,
 }
 use lang::module {
-    DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, decl_is_priv, decl_is_priv_s,
-    drop_priv_decls, drop_priv_decls_s, embed_modules_and_groups, make_module_source,
+    BestEffortElab, DeclGroupTree, ModuleDecls, ModuleInfo, ModuleSource, best_effort_decls,
+    best_effort_errors, best_effort_failed, decl_is_priv, decl_is_priv_s,
+    drop_priv_decls, drop_priv_decls_s, elaborate_def_typs, elaborate_def_typs_checked,
+    elaborate_module_decls_reporting, elaborate_module_decls_reporting_checked,
+    embed_modules_and_groups, make_module_source,
     module_decl_first_mote_attr, module_decl_has_mote_attr, module_decl_names,
     module_decl_uses, module_decls_of, module_info_of_source, rewrite_lib_uses,
-    try_parse_decls_strict,
+    surface_decls_to_checked, try_parse_decls_strict,
+    checked_elab_decls, checked_elab_errors, checked_elab_failed,
 }
+use lang::checked {CheckedDecl, checked_decls_of_decls, checked_decls_to_decls}
+use lib::elaborate {names_of_decls}
+use lib::typecheck::infer {empty_locals}
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
 use lang::parser {
     decls_parser, decls_parser_located_cfg, decls_parser_located_cfg_s,
@@ -1087,4 +1094,64 @@ def test_expand_decls_graph_s_fails_a_reflect_call_like_the_legacy_pass : Bool :
                 Result.ok _ => false,
                 Result.err l_msg => String.beq s_msg l_msg,
             },
+    }
+
+// ─── S5.5: elaboration produces checked declarations ─────────────────
+//
+// The post-check family must agree byte for byte with the legacy one over
+// the embedded list: same dropped forms, same elaborated signatures, same
+// best-effort report. Each pin hands both sides the same parsed program.
+
+def s55_src : String :=
+    String.concat "type Maybe A { some (a : A), none }\nstruct P { x : I64, y : I64 := 0 }\n"
+        (String.concat "class Show2 A { def show (a : A) : String }\n"
+            (String.concat "instance Show2 I64 { def show x := \"i\" }\n"
+                "def idf (x : I64) : I64 := x\n"))
+
+def s55_body_src : String :=
+    "def idf (x : I64) : I64 := x\ndef bad : I64 := \"nope\"\n"
+
+def s55_joined (xs : List String) : String := List.intercalate "|" xs
+
+#[test]
+def test_surface_decls_to_checked_matches_the_embedded_conversion : Bool :=
+    match decls_parser_s (Text.of_string s55_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let direct : List CheckedDecl := surface_decls_to_checked ds_s in
+            let via_embed : List CheckedDecl :=
+                checked_decls_of_decls (surface_decls_to_legacy ds_s) in
+            String.beq (show_decls (checked_decls_to_decls direct))
+                (show_decls (checked_decls_to_decls via_embed)),
+    }
+
+#[test]
+def test_elaborate_def_typs_checked_agrees_with_the_legacy_walk : Bool :=
+    match decls_parser_s (Text.of_string s55_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let legacy : List Decl := surface_decls_to_legacy ds_s in
+            let checked : List CheckedDecl := surface_decls_to_checked ds_s in
+            let known : List Identifier := names_of_decls legacy in
+            String.beq
+                (show_decls (checked_decls_to_decls (elaborate_def_typs_checked checked known)))
+                (show_decls (elaborate_def_typs legacy known)),
+    }
+
+#[test]
+def test_elaborate_module_decls_reporting_checked_agrees_with_the_legacy_report : Bool :=
+    match decls_parser_s (Text.of_string s55_body_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let legacy_report : BestEffortElab :=
+                elaborate_module_decls_reporting s54_scope (surface_decls_to_legacy ds_s) empty_locals in
+            let checked_report :=
+                elaborate_module_decls_reporting_checked s54_scope (surface_decls_to_checked ds_s) empty_locals in
+            String.beq
+                (show_decls (checked_decls_to_decls (checked_elab_decls checked_report)))
+                (show_decls (best_effort_decls legacy_report))
+                && String.beq (s55_joined (checked_elab_failed checked_report))
+                    (s55_joined (best_effort_failed legacy_report))
+                && String.beq (s55_joined (checked_elab_errors checked_report))
+                    (s55_joined (best_effort_errors legacy_report)),
     }

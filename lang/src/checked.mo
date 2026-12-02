@@ -243,6 +243,147 @@ pub def checked_decl_of_decl (d : Decl) : Option CheckedDecl :=
         _ => Option.none,
     }
 
+// --- The inverse bridge (transitional) ---------------------------------
+//
+// Elaboration produces `CheckedDecl` because a body's elaborated form is a
+// core `Term` and there is no `Term -> Surface` inverse. Consumers that
+// still take the legacy `Decl` list -- the checker, codegen and the bench
+// walkers, until S5.6 hands them the table -- convert back here. The five
+// forms round-trip exactly (a pre-check-only form was already dropped on
+// the way in, which is what codegen's extractors did all along). Delete
+// with the legacy family in S5.8.
+
+#[terminating]
+pub def checked_params_to_params (ps : List CheckedParam) : List Param :=
+    match ps {
+        List.empty => List.empty,
+        List.cons p rest => List.cons (checked_param_to_param p) (checked_params_to_params rest),
+    }
+
+pub def checked_param_to_param (p : CheckedParam) : Param :=
+    match p {
+        CheckedParam.mk { name, type_, mult, default, attrs } =>
+            Param.mk name type_ mult default attrs,
+    }
+
+#[terminating]
+pub def checked_defs_to_defs (ds : List CheckedDef) : List Def :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (checked_def_to_def d) (checked_defs_to_defs rest),
+    }
+
+pub def checked_def_to_def (d : CheckedDef) : Def :=
+    match d {
+        CheckedDef.mk { name, typ, term, constraints, attrs, vis, params } =>
+            Def.mk name typ term constraints attrs vis (checked_params_to_params params),
+    }
+
+#[terminating]
+pub def checked_ctors_to_ctors (cs : List CheckedInductConstructor) : List InductConstructor :=
+    match cs {
+        List.empty => List.empty,
+        List.cons c rest => List.cons (checked_ctor_to_ctor c) (checked_ctors_to_ctors rest),
+    }
+
+pub def checked_ctor_to_ctor (c : CheckedInductConstructor) : InductConstructor :=
+    match c {
+        CheckedInductConstructor.mk { name, params, typ } =>
+            InductConstructor.mk name (checked_params_to_params params) typ,
+    }
+
+pub def checked_inductive_to_inductive (i : CheckedInductive) : Inductive :=
+    match i {
+        CheckedInductive.mk { name, params, typ, constructors, attrs, vis } =>
+            Inductive.mk name (checked_params_to_params params) typ
+                (checked_ctors_to_ctors constructors) attrs vis,
+    }
+
+#[terminating]
+pub def checked_class_defs_to_class_defs (ms : List CheckedClassDef) : List ClassDef :=
+    match ms {
+        List.empty => List.empty,
+        List.cons m rest =>
+            List.cons (checked_class_def_to_class_def m) (checked_class_defs_to_class_defs rest),
+    }
+
+pub def checked_class_def_to_class_def (m : CheckedClassDef) : ClassDef :=
+    match m {
+        CheckedClassDef.mk { name, typ, default } => ClassDef.mk name typ default,
+    }
+
+/// A checked class's `name` is the qualified `NamePath`; the legacy
+/// `Class.name` is the same spelling as one dotted `Identifier`.
+pub def checked_class_to_class (c : CheckedClass) : Class :=
+    match c {
+        CheckedClass.mk { name, params, constraints, methods, vis, sort, determined } =>
+            Class.mk (identifier_of_name_path name) (checked_params_to_params params) constraints
+                (checked_class_defs_to_class_defs methods) vis sort
+                (checked_params_to_params determined),
+    }
+
+#[terminating]
+pub def checked_fields_to_fields (fs : List CheckedStructField) : List StructField :=
+    match fs {
+        List.empty => List.empty,
+        List.cons f rest => List.cons (checked_field_to_field f) (checked_fields_to_fields rest),
+    }
+
+pub def checked_field_to_field (f : CheckedStructField) : StructField :=
+    match f {
+        CheckedStructField.mk { name, typ, default, mult } =>
+            StructField.mk name typ default mult,
+    }
+
+pub def checked_struct_to_struct (s : CheckedStruct) : Struct :=
+    match s {
+        CheckedStruct.mk { name, fields, attrs, vis } =>
+            Struct.mk (identifier_of_name_path name) (checked_fields_to_fields fields) attrs vis,
+    }
+
+pub def checked_instance_to_instance (i : CheckedInstance) : Instance :=
+    match i {
+        CheckedInstance.mk { name, cls, constraints, args, vis, implicit_params, defs } =>
+            Instance.mk (identifier_of_name_path name) cls constraints args vis
+                (checked_params_to_params implicit_params) (checked_defs_to_defs defs),
+    }
+
+/// The name a struct/class/instance is stored under, spelled as the
+/// dotted `Identifier` the legacy family stores.
+pub def identifier_of_name_path (name : NamePath) : Identifier :=
+    Identifier.id (show_name_path name)
+
+pub def checked_decl_to_decl (d : CheckedDecl) : Decl :=
+    match d {
+        CheckedDecl.def_cd def_ => Decl.def_d (checked_def_to_def def_),
+        CheckedDecl.inductive_cd i => Decl.inductive_d (checked_inductive_to_inductive i),
+        CheckedDecl.struct_cd s => Decl.struct_d (checked_struct_to_struct s),
+        CheckedDecl.class_cd c => Decl.class_d (checked_class_to_class c),
+        CheckedDecl.instance_cd i => Decl.instance_d (checked_instance_to_instance i),
+    }
+
+#[terminating]
+pub def checked_decls_to_decls (ds : List CheckedDecl) : List Decl :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (checked_decl_to_decl d) (checked_decls_to_decls rest),
+    }
+
+/// The forward direction as a total list map: the pre-check-only forms
+/// (infix/use/open/scoped-open/macro/mote) are DROPPED, which is exactly
+/// what the post-check table can hold. Callers that still need those
+/// forms keep their `Decl` list; this is the boundary the table lives on.
+#[partial]
+pub def checked_decls_of_decls (ds : List Decl) : List CheckedDecl :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest =>
+            match checked_decl_of_decl d {
+                Option.none => checked_decls_of_decls rest,
+                Option.some cd => List.cons cd (checked_decls_of_decls rest),
+            },
+    }
+
 // --- The table ---------------------------------------------------------
 
 pub struct CheckedTable {
@@ -480,17 +621,13 @@ def table_build_one (acc : TableAcc) (cd : CheckedDecl) : Result String TableAcc
 /// `table_acc_add_decl` accumulates `decls` reversed; the module buckets
 /// accumulate reversed too and are reversed here, once each.
 #[partial]
-def table_build_flat (acc : TableAcc) (ds : List Decl) : Result String TableAcc :=
+def table_build_checked (acc : TableAcc) (ds : List CheckedDecl) : Result String TableAcc :=
     match ds {
         List.empty => Result.ok acc,
-        List.cons d rest =>
-            match checked_decl_of_decl d {
-                Option.none => table_build_flat acc rest,
-                Option.some cd =>
-                    match table_build_one acc cd {
-                        Result.err e => Result.err e,
-                        Result.ok next => table_build_flat next rest,
-                    },
+        List.cons cd rest =>
+            match table_build_one acc cd {
+                Result.err e => Result.err e,
+                Result.ok next => table_build_checked next rest,
             },
     }
 
@@ -505,11 +642,12 @@ def reverse_buckets (ms : List (Pair String (List CheckedDecl)))
             },
     }
 
-/// Build the table from a FLAT, already-qualified decl list (the build
-/// path after qualification and elaboration). Declaration order is kept
-/// exactly as given; `by_module` is recovered from each name's `::` half.
-pub def checked_table_of_decls (ds : List Decl) : Result String CheckedTable :=
-    match table_build_flat table_acc_empty ds {
+/// The table from a FLAT, already-qualified checked program (the build
+/// path after elaboration). This is the pipeline's own entry: the decls
+/// are already post-check, so nothing is converted or dropped here.
+pub def checked_table_of_checked_decls (ds : List CheckedDecl) : Result String CheckedTable :=
+    let built := table_build_checked table_acc_empty ds in
+    match built {
         Result.err e => Result.err e,
         Result.ok acc =>
             let buckets : HashMap String (List CheckedDecl) :=
@@ -518,6 +656,14 @@ pub def checked_table_of_decls (ds : List Decl) : Result String CheckedTable :=
                 acc.defs acc.inductives acc.constructors acc.structs acc.classes
                 acc.class_methods (List.reverse acc.instances)),
     }
+
+/// Build the table from a FLAT, already-qualified decl list (the build
+/// path after qualification and elaboration). Declaration order is kept
+/// exactly as given; `by_module` is recovered from each name's `::` half.
+/// The conversion drops the pre-check-only forms, which the table cannot
+/// represent (and which codegen's extractors already ignore).
+pub def checked_table_of_decls (ds : List Decl) : Result String CheckedTable :=
+    checked_table_of_checked_decls (checked_decls_of_decls ds)
 
 // --- Lookups -----------------------------------------------------------
 

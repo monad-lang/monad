@@ -694,6 +694,8 @@ def test_surface_qualify_agrees_on_a_missing_declarer : IO Bool := do {
 def test_surface_qualify_agrees_across_decl_kinds : IO Bool := do {
     s51_agree2
         (s51_parse_module "a"
-            "struct P { x : I64 }\ntype T { c }\nclass C A { def m (a : A) : I64 := 1 }\ninstance C I64 { def m (a : I64) : I64 := a }")
+            (String.concat "struct P { x : I64 }\ntype T { c }\n"
+                (String.concat "class C A { def m (a : A) : I64 := 1 }\n"
+                    "instance C I64 { def m (a : I64) : I64 := a }")))
         (s51_parse_module "b" "def use_p (x : I64) : I64 := x")
 }

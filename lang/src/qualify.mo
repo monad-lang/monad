@@ -110,7 +110,6 @@ def modpath_list_contains (ps : List ModulePath) (p : ModulePath) : Bool := matc
     List.cons hd rest => if modpath_eq hd p then true else modpath_list_contains rest p,
 }
 
-#[partial]
 def owners_for (name : String) (owners_map : HashMap String (List ModulePath)) : List ModulePath :=
     match str_map_lookup name owners_map {
         Option.some ps => ps,

@@ -1299,8 +1299,8 @@ def expand_decls_go_s (lookup : Identifier -> Option Surface) (decl_gen_registry
                     match lookup_decl_gen_s decl_gen_registry name {
                         Option.some entry =>
                             match entry {
-                                DeclGenEntryS.dg_entry_s entry_name entry_params entry_decls entry_targets =>
-                                    match expand_decl_gen_call_s entry_params entry_decls args {
+                                DeclGenEntryS.dg_entry_s { params, decl_list, .. } =>
+                                    match expand_decl_gen_call_s params decl_list args {
                                         Option.some expanded =>
                                             List.append (expand_decls_terms_only_s lookup expanded)
                                                 (expand_decls_go_s lookup decl_gen_registry rest),
@@ -1395,8 +1395,8 @@ def derive_bridge_one_s (registry : List DeclGenEntryS) (name : Identifier) (arg
     match lookup_decl_gen_s registry name {
         Option.some entry =>
             match entry {
-                DeclGenEntryS.dg_entry_s _name params gen_decls _targets =>
-                    match expand_decl_gen_call_s params gen_decls (List.cons arg List.empty) {
+                DeclGenEntryS.dg_entry_s { params, decl_list, .. } =>
+                    match expand_decl_gen_call_s params decl_list (List.cons arg List.empty) {
                         Option.some expanded => expanded,
                         Option.none => List.empty,
                     },
