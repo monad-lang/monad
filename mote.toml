@@ -45,6 +45,7 @@ members = [
   "motes/example",
   "motes/ffi_example",
   "motes/kernel_example",
+  "motes/kernel_gpu_example",
   "motes/fmt",
   "motes/http",
   "motes/json",
