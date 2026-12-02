@@ -7,7 +7,7 @@ use std::bench {Bench.now, Bench.report_since}
 // naming `std.map`'s exports — see `lang/scope.mo`'s comment on the same
 // line, and std/map_tests.mo's note for why the suspicion is gone.
 use std::map {HashMap}
-use std::list {List.any, List.dedup_by, List.intercalate}
+use std::list {List.any, List.contains_by, List.dedup_by, List.intercalate}
 use lang::mote {Mote.toolchain_root}
 use lang::types {
     AttrArg, Attribute, Binder, Con, DebugName, Decl, Def, Elim, Identifier, InductConstructor,
@@ -4393,6 +4393,14 @@ struct ExternInfo {
     /// is the integer 0 or 1 and segfaults. See
     /// `compile_extern_def_wrapper_ir` for the materialization.
     ext_ret_is_bool : Bool,
+    /// `#[extern "c" {buf_params := "payload"}]`. When true, a `Buf E` /
+    /// `ByteBuf` parameter crosses as its payload address
+    /// (`monad_buf_data_ptr` / `monad_bytebuf_ptr`); when false (the
+    /// default) it crosses as the opaque handle word, which is what the
+    /// existing `motes/web_wasm` C wrappers expect -- they validate the
+    /// buffer's tag/kind/length before handing the payload to JS. Opt-in
+    /// precisely so this change does not silently re-type those.
+    ext_buf_payload : Bool,
 }
 
 /// Maps each `#[extern "c" ...]` def's `llvm_name` to its wrapper's
@@ -4458,11 +4466,12 @@ def build_extern_info_some (name : NamePath) (typ : Term) (params : List Param) 
     match is_c_abi {
         true =>
             let link_name := extern_link_name_from_args ext_args name in
-            let param_tys := param_llvm_types params in
+            let buf_payload := extern_buf_payload_from_args ext_args in
+            let param_tys := param_llvm_types buf_payload params in
             let ret_ty := return_llvm_type typ in
             let wrap_raw_io := return_is_raw_io typ in
             let ret_is_bool := return_is_bool typ in
-            Option.some (ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool),
+            Option.some (ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool buf_payload),
         false => Option.none,
     }
 
@@ -4492,6 +4501,17 @@ def extern_link_name_from_args (ext_args : List AttrArg) (fallback_np : NamePath
         Option.none => unqualify_def_name (last_segment_of_name_path fallback_np),
     }
 
+/// `#[extern "c" {buf_params := "payload"}]`: whether a `Buf E` / `ByteBuf`
+/// parameter crosses as its payload address. Off by default -- a bare
+/// buffer parameter keeps the handle word, which is the pre-existing
+/// behaviour `motes/web_wasm`'s C wrappers depend on.
+#[partial]
+def extern_buf_payload_from_args (ext_args : List AttrArg) : Bool :=
+    match find_named_arg "buf_params" ext_args {
+        Option.some v => String.beq v "payload",
+        Option.none => false,
+    }
+
 /// Extracts the LAST identifier from a (possibly qualified) decl name
 /// — used to strip `ffi_example.libc.` off `ffi_example.libc.puts` when
 /// no explicit `link_name := "..."` override was given. A `NamePath`,
@@ -4512,16 +4532,74 @@ def last_segment_of_id_list (ids : List Identifier) : String := match ids {
         },
 }
 
+/// The head type constructor of `t`, ignoring `Term.ctx` wrappers and
+/// application: `Buf U8` and `Buf E` both head `Buf`; `ByteBuf` heads
+/// `ByteBuf`. Written with `term_peel` at each step for the reason
+/// `term_to_llvm_type` is -- a shape probe that misses a `ctx` wrapper
+/// silently stops matching.
+#[partial]
+def term_head_named (t : Term) (want : String) : Bool := match term_peel t {
+    Term.var _idx dbg =>
+        match dbg {
+            DebugName.named id => String.beq (show_identifier id) want,
+            DebugName.unnamed => false,
+        },
+    Term.app fun_ _arg => term_head_named fun_ want,
+    _ => false,
+}
+
+/// The runtime symbol that yields one `#[extern "c"]` parameter's PAYLOAD
+/// address, or `""` when the parameter is not a buffer. A `Buf E` crosses
+/// as `monad_buf_data_ptr` and a `ByteBuf` as `monad_bytebuf_ptr` -- both
+/// already declared by `runtime_declarations`, so an extern that passes a
+/// buffer needs no new runtime symbol. The wrapper calls the symbol and
+/// `inttoptr`s the result (`extern_buffer_arg`), exactly as the kernel stub
+/// does for a `memref` argument, so a C function receives the bytes with no
+/// `Ptr` for the buffer in sight.
+#[partial]
+def extern_param_extract (buf_payload : Bool) (p : Param) : String :=
+    if Bool.not buf_payload then "" else extern_param_extract_buffer p
+
+#[partial]
+def extern_param_extract_buffer (p : Param) : String :=
+    let t := param_type_ p in
+    if term_head_named t "Buf" then "monad_buf_data_ptr"
+    else if term_head_named t "ByteBuf" then "monad_bytebuf_ptr"
+    else ""
+
+#[partial]
+def extern_param_extracts (buf_payload : Bool) (params : List Param) : List String := match params {
+    List.empty => List.empty,
+    List.cons p rest => List.cons (extern_param_extract buf_payload p) (extern_param_extracts buf_payload rest),
+}
+
+/// `Option`-less nth for `List String`, defaulting to `""` (matching
+/// `nth_llvm_type`'s i64 fallback for a malformed signature).
+#[partial]
+def nth_extract (xs : List String) (idx : I64) : String :=
+    match xs {
+        List.empty => "",
+        List.cons hd tl => if I64.beq idx 0 then hd else nth_extract tl (idx - 1),
+    }
+
 /// Maps a `Param`'s own declared `type_` Term to its LLVMType at the FFI
 /// boundary — `String` → `i8*` (matches runtime.c's existing raw-`char*`
 /// convention; no boxing wrapper required), `I32` → `i32`, `F64` →
 /// `double`/`f64_`, anything else (including `I64`) → `i64` (the uniform
-/// boxed-i64 calling convention every non-extern def uses too). `TypeName`
-/// lookup: a `Term.var` whose `DebugName.named` carries the type name.
+/// boxed-i64 calling convention every non-extern def uses too). A buffer
+/// parameter is `i8*` because its payload address is what crosses the
+/// boundary (`extern_param_extract`). `TypeName` lookup: a `Term.var` whose
+/// `DebugName.named` carries the type name.
 #[partial]
-def param_llvm_types (params : List Param) : List LLVMType := match params {
+def extern_param_llvm_type (buf_payload : Bool) (p : Param) : LLVMType :=
+    if String.is_empty (extern_param_extract buf_payload p)
+    then term_to_llvm_type (param_type_ p)
+    else LLVMType.ptr LLVMType.i8_
+
+#[partial]
+def param_llvm_types (buf_payload : Bool) (params : List Param) : List LLVMType := match params {
     List.empty => List.empty,
-    List.cons p rest => List.cons (term_to_llvm_type (param_type_ p)) (param_llvm_types rest),
+    List.cons p rest => List.cons (extern_param_llvm_type buf_payload p) (param_llvm_types buf_payload rest),
 }
 
 #[partial]
@@ -5025,9 +5103,9 @@ def compile_native_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
 ///    into the module's `declarations` field (which `emit_module` prints
 ///    in the `declare` block alongside the hard-coded `runtime_declarations`).
 #[partial]
-def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_params : List ParamPair) (ext : ExternInfo) : DefResult :=
+def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (params : List Param) (llvm_params : List ParamPair) (ext : ExternInfo) : DefResult :=
     match ext {
-        ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool =>
+        ExternInfo.mk link_name param_tys ret_ty wrap_raw_io ret_is_bool buf_payload =>
             // Each true-typed arg: cast the i64 param to the extern's
             // true ABI type in its OWN instruction(s), then call with the
             // cast temps. For the common case where true type IS i64
@@ -5035,7 +5113,7 @@ def compile_extern_def_wrapper_ir (c : CodegenCtx) (fn_name : String) (llvm_para
             // through directly. (An inline cast in a call argument
             // is invalid LLVM -- `llc: expected '(' after constantexpr
             // cast` -- so the casts must be separate instructions.)
-            match extern_call_args c llvm_params param_tys 0 {
+            match extern_call_args c llvm_params (extern_param_extracts buf_payload params) param_tys 0 {
                 CtxInstrsVals.mk ctx1 cast_instrs call_args =>
                     match fresh_temp ctx1 {
                         CtxStrPair.mk ctx2 call_temp =>
@@ -5155,7 +5233,7 @@ def emit_extern_raw_io_box (c : CodegenCtx) (v : LLVMValue) (wrap : Bool) : CtxI
 /// (the common case, e.g. `strlen`
 /// → `i64`), the param passes through directly with no cast at all.
 #[partial]
-def extern_call_args (c : CodegenCtx) (llvm_params : List ParamPair) (param_tys : List LLVMType) (idx : I64) : CtxInstrsVals :=
+def extern_call_args (c : CodegenCtx) (llvm_params : List ParamPair) (extracts : List String) (param_tys : List LLVMType) (idx : I64) : CtxInstrsVals :=
     match llvm_params {
         List.empty => CtxInstrsVals.mk c List.empty List.empty,
         List.cons hd tl =>
@@ -5163,19 +5241,45 @@ def extern_call_args (c : CodegenCtx) (llvm_params : List ParamPair) (param_tys 
                 ParamPair.mk pname pty =>
                     let param_val := LLVMValue.parm_ idx in
                     let true_ty := nth_llvm_type param_tys idx in
-                    if llvm_type_eq pty true_ty then
-                        match extern_call_args c tl param_tys (idx + 1) {
-                            CtxInstrsVals.mk ctx_rest instrs_rest vals_rest =>
-                                CtxInstrsVals.mk ctx_rest instrs_rest (List.cons param_val vals_rest),
-                        }
-                    else
-                        match emit_extern_param_cast c param_val pty true_ty {
-                            CtxInstrsVal.mk ctx_cast cast_instrs cast_arg =>
-                                match extern_call_args ctx_cast tl param_tys (idx + 1) {
-                                    CtxInstrsVals.mk ctx_rest instrs_rest vals_rest =>
-                                        CtxInstrsVals.mk ctx_rest (List.append cast_instrs instrs_rest) (List.cons cast_arg vals_rest),
-                                },
-                        },
+                    let extract := nth_extract extracts idx in
+                    match extern_arg_for c extract param_val pty true_ty {
+                        CtxInstrsVal.mk ctx_arg arg_instrs arg =>
+                            match extern_call_args ctx_arg tl extracts param_tys (idx + 1) {
+                                CtxInstrsVals.mk ctx_rest instrs_rest vals_rest =>
+                                    CtxInstrsVals.mk ctx_rest (List.append arg_instrs instrs_rest) (List.cons arg vals_rest),
+                            },
+                    },
+            },
+    }
+
+/// One extern wrapper argument: a buffer's payload address (`extract` is
+/// the runtime symbol), or the ordinary ABI cast of the wrapper's uniform
+/// `i64` word to the extern's true type. Factored out of
+/// `extern_call_args` so the buffer arm and the plain arm share the
+/// recursive skeleton.
+#[partial]
+def extern_arg_for (c : CodegenCtx) (extract : String) (param_val : LLVMValue) (wrapper_ty : LLVMType) (true_ty : LLVMType) : CtxInstrsVal :=
+    if String.is_empty extract
+    then if llvm_type_eq wrapper_ty true_ty
+        then CtxInstrsVal.mk c List.empty param_val
+        else emit_extern_param_cast c param_val wrapper_ty true_ty
+    else extern_buffer_arg c extract param_val
+
+/// A buffer argument's address: `%t = call i64 @<extract>(i64 %param)` then
+/// `%a = inttoptr i64 %t to i8*`, the same two-step `kernel_stub_arg`
+/// emits. `extract` is `monad_buf_data_ptr` for `Buf E` and
+/// `monad_bytebuf_ptr` for `ByteBuf`; both are already declared by
+/// `runtime_declarations`, so an extern that passes a buffer needs no new
+/// runtime symbol. The address is valid for the C call's duration and the
+/// buffer is affine/linear, so the checker keeps it live across the call.
+#[partial]
+def extern_buffer_arg (c : CodegenCtx) (extract : String) (param_val : LLVMValue) : CtxInstrsVal :=
+    match fresh_temp c {
+        CtxStrPair.mk ctx1 t =>
+            let get := LLVMInstruction.assign t (LLVMValue.call extract LLVMType.i64_ (List.cons param_val List.empty) false) in
+            match emit_extern_param_cast ctx1 (LLVMValue.var_ t) LLVMType.i64_ (LLVMType.ptr LLVMType.i8_) {
+                CtxInstrsVal.mk ctx2 casts cast_arg =>
+                    CtxInstrsVal.mk ctx2 (List.append (List.cons get List.empty) casts) cast_arg,
             },
     }
 
@@ -5493,7 +5597,7 @@ def compile_db_def_ir_plain (c : CodegenCtx) (def_ : Def) (fn_name : String) (ty
     // dispatch symmetric: native and extern are both "no body, real
     // wrapper" branches, and extern is the newer / more specific one.
     match extern_attr_info def_ params {
-        Option.some ext => compile_extern_def_wrapper_ir c fn_name llvm_params ext,
+        Option.some ext => compile_extern_def_wrapper_ir c fn_name params llvm_params ext,
         Option.none =>
             match native_runtime_fn_name attrs {
                 Option.some wrap_kind => compile_native_def_wrapper_ir c fn_name llvm_params wrap_kind params,
@@ -5533,7 +5637,7 @@ def compile_kernel_stub_ir (c : CodegenCtx) (fn_name : String) (params : List Pa
                     // A kernel stub's return is a raw C value the kernel itself
                     // produced (`i64`/`void`), never Monad's heap-tagged `Bool`, so
                     // there is nothing to materialize: `ext_ret_is_bool` is false.
-                    let decl : ExternInfo := ExternInfo.mk fn_name (List.map (fn (p : KernelAbiParam) => kernel_c_llvm_type p.c_type) abi.params) ret_ty false false in
+                    let decl : ExternInfo := ExternInfo.mk fn_name (List.map (fn (p : KernelAbiParam) => kernel_c_llvm_type p.c_type) abi.params) ret_ty false false false in
                     { ctx := ctx2, funcs := [stub], globals := List.empty, externs := [decl] }
             },
     }
@@ -6045,15 +6149,31 @@ def compile_db_module_ownership (decl_list : List Decl) (tables : Option Ownersh
 /// during linking.
 #[partial]
 def extern_declarations (exts : List ExternInfo) : List LLVMDeclaration :=
+    extern_declarations_dedup exts List.empty
+
+/// Dedupe by C SYMBOL: two `#[extern "c"]` defs may bind one symbol (the
+/// same libc function declared once with a `Ptr` and once with a buffer
+/// type). `llc` rejects a repeated `declare` of the same name as an
+/// "invalid redefinition", so emit each symbol once. C has one signature
+/// per symbol, so keeping the first declaration is correct; a genuinely
+/// incompatible second use is caught at the call, not here.
+#[partial]
+def extern_declarations_dedup (exts : List ExternInfo) (seen : List String) : List LLVMDeclaration :=
     match exts {
         List.empty => List.empty,
-        List.cons hd tl => List.cons (extern_declaration_one hd) (extern_declarations tl),
+        List.cons hd tl =>
+            match hd {
+                ExternInfo.mk link_name _pt _rt _w _b _bp =>
+                    if List.contains_by String.beq link_name seen
+                    then extern_declarations_dedup tl seen
+                    else List.cons (extern_declaration_one hd) (extern_declarations_dedup tl (List.cons link_name seen)),
+            },
     }
 
 #[partial]
 def extern_declaration_one (ext : ExternInfo) : LLVMDeclaration :=
     match ext {
-        ExternInfo.mk link_name param_tys ret_ty _wrap_raw_io _ret_is_bool =>
+        ExternInfo.mk link_name param_tys ret_ty _wrap_raw_io _ret_is_bool _buf_payload =>
             let ret_str := show_llvm_type ret_ty in
             let param_strs := List.map show_llvm_type param_tys in
             LLVMDeclaration.mk link_name param_strs ret_str,

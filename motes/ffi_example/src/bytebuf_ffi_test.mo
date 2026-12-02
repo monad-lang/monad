@@ -20,6 +20,15 @@
 use lib::libc {memcpy, memset, strlen_ptr}
 use std::bytebuf {ByteBuf.alloc, ByteBuf.free, ByteBuf.length, ByteBuf.of_list, ByteBuf.ptr, ByteBuf.to_list}
 
+// The buffer-parameter lowering tests (gated on `buf-param`): the externs
+// below take the buffer DIRECTLY, so codegen must pass the payload address
+// rather than the opaque handle word.
+#[cfg {feature := "buf-param"}]
+use lib::libc {memset_buf, memset_buf_u8, strlen_buf}
+
+#[cfg {feature := "buf-param"}]
+use init::buf {Buf, Buf.get_u8, Buf.of_list}
+
 def memset_filled : List U8 := [65u8, 65u8, 65u8, 65u8]
 
 /// The interior-zero pattern from std/src/bytebuf_tests.mo — the case
@@ -80,4 +89,41 @@ def test_memcpy_interior_zero_between_bufs : IO Bool := do {
     ByteBuf.free src;
     ByteBuf.free dst;
     return (bytes_eq xs interior_zero)
+}
+
+// ─── buffer-parameter externs (`buf-param`) ──────────────────────────
+//
+// `memset_buf`/`strlen_buf` take a `ByteBuf` and `memset_buf_u8` a
+// `Buf U8`; the wrapper passes the PAYLOAD address
+// (`monad_bytebuf_ptr` / `monad_buf_data_ptr`), so no `Ptr` appears at the
+// call site. Gated because a published nightly cannot codegen the
+// lowering yet.
+
+#[cfg {feature := "buf-param"}]
+def filled_B : List U8 := [66u8, 66u8, 66u8, 0u8]
+
+/// C writes through a `ByteBuf` PARAMETER: memset fills three `B`s, the
+/// alloc's zero-fill supplies the fourth, and strlen reads the same
+/// payload back as a C string of length 3. Both directions of the address
+/// cross the boundary without a `Ptr` in the source.
+#[cfg {feature := "buf-param"}]
+#[test]
+def test_bytebuf_param_memset_strlen : IO Bool := do {
+    let buf <- ByteBuf.alloc 4;
+    let _ <- IO.mk (memset_buf buf (I64.to_i32 66) 3u64);
+    let n := strlen_buf buf;
+    let xs <- ByteBuf.to_list buf 4;
+    ByteBuf.free buf;
+    return (I64.beq n 3 && bytes_eq xs filled_B)
+}
+
+/// The `Buf U8` twin: `monad_buf_data_ptr` is the symbol the wrapper
+/// calls, and the bytes C wrote are visible through `Buf.get_u8`.
+#[cfg {feature := "buf-param"}]
+#[test]
+def test_buf_u8_param_memset : IO Bool := do {
+    let buf <- Buf.of_list filled_B;
+    let _ <- IO.mk (memset_buf_u8 buf (I64.to_i32 67) 2u64);
+    let s := Shared.of buf;
+    return (U8.beq (Buf.get_u8 s 0) 67u8 && U8.beq (Buf.get_u8 s 2) 66u8)
 }

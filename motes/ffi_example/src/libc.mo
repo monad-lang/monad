@@ -15,6 +15,34 @@
 // which LIBRARY it lives in is a build fact about this mote, declared
 // once in `mote.toml` as `[link] libs = ["m"]`.
 
+// The buffer-parameter lowering: the SAME libc symbols, declared with the
+// buffer TYPE the caller holds. With `buf_params := "payload"` a `ByteBuf`
+// / `Buf U8` parameter crosses as the payload address
+// (`monad_bytebuf_ptr` / `monad_buf_data_ptr`), so no `Ptr` is written or
+// exposed at the call site. The marker is OPT-IN: without it a buffer
+// parameter is still the opaque handle word, which is what the
+// `motes/web_wasm` C wrappers depend on (they validate the buffer's
+// tag/kind/length before handing the payload to JS). Gated on `buf-param`
+// because a published nightly does not carry the lowering yet
+// (`bootstrap/next-features.txt`); delete the gates when a nightly does.
+#[cfg {feature := "buf-param"}]
+use init::bytebuf {ByteBuf}
+
+#[cfg {feature := "buf-param"}]
+use init::buf {Buf}
+
+#[cfg {feature := "buf-param"}]
+#[extern "c" {link_name := "memset", buf_params := "payload"}]
+def memset_buf (dest : ByteBuf) (c : I32) (n : U64) : RawIO Ptr
+
+#[cfg {feature := "buf-param"}]
+#[extern "c" {link_name := "strlen", buf_params := "payload"}]
+def strlen_buf (s : ByteBuf) : I64
+
+#[cfg {feature := "buf-param"}]
+#[extern "c" {link_name := "memset", buf_params := "payload"}]
+def memset_buf_u8 (dest : Buf U8) (c : I32) (n : U64) : RawIO Ptr
+
 #[extern "c"]
 def puts (s : String) : RawIO I32
 

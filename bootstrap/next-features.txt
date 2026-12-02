@@ -18,3 +18,7 @@ init/buf
 init/buf-linear
 std/buf
 elf/buf
+# The extern buffer-parameter lowering (`memset_buf`/`strlen_buf` in
+# `motes/ffi_example`): a `Buf E`/`ByteBuf` extern parameter passes the
+# payload address. A published nightly cannot codegen it.
+ffi_example/buf-param

@@ -28,6 +28,15 @@ workspace = true
 [link]
 libs = ["m"]
 
+# The buffer-parameter extern lowering: `memset_buf`/`strlen_buf`/
+# `memset_buf_u8` take a `ByteBuf`/`Buf U8` directly and the wrapper passes
+# the payload address. NOT default yet -- a published nightly cannot codegen
+# it. Enable with `MONAD_FEATURES=init/buf,ffi_example/buf-param`; the
+# `Buf U8` test also needs `init/buf` for `Buf.of_list`.
+[features]
+default = []
+buf-param = []
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
