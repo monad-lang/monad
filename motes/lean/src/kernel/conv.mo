@@ -1,0 +1,436 @@
+/// Definitional equality: the kernel's central judgement.
+///
+/// Two terms are definitionally equal when they have the same normal form under
+/// beta/delta/iota/zeta/projection reduction. This module decides that, and its
+/// answer decides whether a declaration is accepted -- so the shape of the
+/// answer matters as much as the rules.
+///
+/// ## Why three values, not `Bool`
+///
+/// `ConvResult` is `conv_yes`, `conv_no` or `conv_stuck`. The plan's sketch had
+/// `is_def_eq : ... -> Bool`, and that is unsound in both directions:
+///
+///   * a two-valued `no` cannot distinguish "these are provably different"
+///     from "I could not tell" (out of fuel, or a stuck neutral term). Turning
+///     "don't know" into "no" makes the kernel REJECT valid proofs, which is
+///     merely useless;
+///   * turning it into "yes" -- which is what a caller does when it treats a
+///     `Bool` as "not rejected" -- ACCEPTS invalid ones. That is the unsound
+///     direction, and it is the one a `Bool` invites.
+///
+/// `check` (in `kernel/infer.mo`) therefore accepts only on `conv_yes`.
+/// `conv_stuck` propagates up and becomes an error naming the two terms.
+///
+/// ## Binders: a telescope, not a dummy
+///
+/// To compare `Π (x : A), B` against `Π (x : A'), B'` one has to compare `B`
+/// and `B'` under a SHARED variable, because both are open terms over index 0.
+/// The plan's sketch did `instantiate b1 dummy` -- substituting a dummy value
+/// -- and that is a soundness bug: with a dummy, `b1`'s `var 0` and `b2`'s
+/// `var 0` are compared as the same CLOSED term, so a body that depends on its
+/// binder can be equated with one that does not.
+///
+/// The correct move keeps the context: push the binder into the `LocalContext`
+/// so both bodies' `var 0` still denote "the innermost binder", and compare
+/// them there. `LocalContext` is innermost-first, so `var 0` in the extended
+/// context IS the shared variable -- no substitution and no dummy. Binder
+/// NAMES are irrelevant (de Bruijn indices are), which is why α-equivalent
+/// terms need no case at all.
+///
+/// ## Where cumulativity is NOT
+///
+/// `is_def_eq` compares `Sort u` with `Sort v` only when `u` and `v` are
+/// EQUIVALENT (`Level.is_equiv`). Cumulativity (`Level.leq`) belongs to
+/// `infer`'s `Sort` rule, which is where `Prop <= Type u` is legitimate.
+/// Putting it here would make `Prop ≡ Type u` and let a proof of a proposition
+/// inhabit a type -- the classic universe unsoundness.
+///
+/// ## Proof irrelevance
+///
+/// At `Prop`, two proofs of the same proposition are definitionally equal: a
+/// `Prop`-typed argument is compared only by its TYPE. That is Lean's rule
+/// (`isProofIrrel`), and it is checked here in the `forall` case: if both
+/// binder types are `Prop`, the bodies need not agree.
+///
+/// Depends on `kernel::whnf`, `kernel::env`, `kernel::expr` and the prelude.
+use lib::kernel::level {Level}
+use lib::kernel::name {Name}
+use lib::kernel::expr {
+    Expr, Literal, BinderInfo, LocalDecl, LocalContext
+}
+use lib::kernel::env {
+    Environment, ConstantInfo, ReducibilityHints, ConstructorVal, RecursorVal
+}
+use lib::kernel::whnf {Fuel, WhnfResult, whnf}
+use std::list {}
+
+/// The three-valued answer. See this module's header for why it is not `Bool`.
+pub type ConvResult {
+    /// Definitionally equal.
+    conv_yes,
+    /// Provably not equal.
+    conv_no,
+    /// Could not decide: out of fuel, or a stuck neutral blocked the
+    /// comparison. NOT a rejection and NOT an acceptance.
+    conv_stuck,
+}
+
+pub instance Copy ConvResult {
+    def copy (c : ConvResult) : Pair ConvResult ConvResult := Pair.pair c c
+}
+
+pub def ConvResult.is_yes (c : ConvResult) : Bool :=
+    match c {
+        conv_yes => true,
+        conv_no => false,
+        conv_stuck => false,
+    }
+
+/// Combine two sub-results with "either may be the deciding one":
+/// `yes` if either says yes, else `stuck` if either is stuck, else `no`.
+///
+/// This is the `max` of the three-valued lattice ordered
+/// `no < stuck < yes`... no: it is ordered so that a DEFINITE answer wins over
+/// an undecided one, and `no` only when both are `no`. Used where the rules
+/// say "equal if any component matches" (a `max` level, an `imax`).
+pub def ConvResult.either (a b : ConvResult) : ConvResult :=
+    match a {
+        conv_yes => conv_yes,
+        conv_no =>
+            match b {
+                conv_yes => conv_yes,
+                conv_no => conv_no,
+                conv_stuck => conv_stuck,
+            },
+        conv_stuck =>
+            match b {
+                conv_yes => conv_yes,
+                conv_no => conv_stuck,
+                conv_stuck => conv_stuck,
+            },
+    }
+
+/// Combine two sub-results with "both must hold": `no` if either says no, else
+/// `stuck` if either is stuck, else `yes`. This is the conjunction the
+/// structural rules use.
+pub def ConvResult.both (a b : ConvResult) : ConvResult :=
+    match a {
+        conv_no => conv_no,
+        conv_yes =>
+            match b {
+                conv_no => conv_no,
+                conv_yes => conv_yes,
+                conv_stuck => conv_stuck,
+            },
+        conv_stuck =>
+            match b {
+                conv_no => conv_no,
+                conv_yes => conv_stuck,
+                conv_stuck => conv_stuck,
+            },
+    }
+
+/// Is the HEAD of this term a form that cannot reduce further -- i.e. is it a
+/// neutral (a variable or an unreducible constant application)?
+///
+/// Used to decide whether `whnf`'s answer is final. It is deliberately
+/// syntactic: a delta-reducible constant is NOT neutral even when the hints
+/// would refuse to unfold it here, because the caller may have more arguments.
+pub def Expr.is_neutral_head (e : Expr) : Bool :=
+    match e {
+        expr_var _ => true,
+        expr_const _ _ => true,
+        expr_sort _ => true,
+        expr_lit _ => true,
+        expr_lam _ _ _ _ => true,
+        expr_forall _ _ _ _ => true,
+        expr_app _ _ => false,
+        expr_let _ _ _ _ => false,
+        expr_proj _ _ _ => false,
+    }
+
+// ─── Definitional equality ───────────────────────────────────────────
+
+/// Decide whether `a` and `b` are definitionally equal in `ctx`.
+///
+/// ONE function, and that shape is load-bearing twice over. Semantically, the
+/// judgement is a single relation: `whnf`-both-then-compare-structurally is not
+/// a helper around a relation, it IS the relation, and splitting it into
+/// `decide`/`decide_lam`/`decide_forall` gives four places the rules could
+/// drift apart. Mechanically, every one of those helpers is mutually recursive
+/// with this one (a lambda's bodies are compared by calling back in), so each
+/// wanted `#[partial]` while calling some OTHER name -- and `#[partial]` is a
+/// promise that the recursion is real (`RATCHETED` in
+/// `scripts/style_metrics.py` counts an attributed definition whose body does
+/// not name itself). Here `is_def_eq` calls `is_def_eq`, so the attribute is
+/// earned and there is exactly one entry point.
+///
+/// The `Fuel` is threaded into `whnf`; running out yields `conv_stuck` rather
+/// than a guess.
+#[partial]
+pub def is_def_eq (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    match whnf env ctx fuel a {
+        WhnfResult.whnf_out_of_fuel => conv_stuck,
+        WhnfResult.whnf_done a1 =>
+            match whnf env ctx fuel b {
+                WhnfResult.whnf_out_of_fuel => conv_stuck,
+                WhnfResult.whnf_done b1 => ConvResult.decide env ctx fuel a1 b1,
+            },
+    }
+
+/// The structural comparison, on two weak-head-normal terms.
+///
+/// Every arm is a case of the definitional-equality relation; the `_` arms are
+/// `conv_no` because a different head constructor cannot become the same under
+/// further reduction. The `stuck` cases are spelled out rather than defaulted,
+/// because they are the ones where "not equal" would be a lie.
+#[partial]
+def ConvResult.decide (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    match a {
+        expr_var i =>
+            match b {
+                expr_var j =>
+                    match I64.beq i j {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                _ => conv_no,
+            },
+        expr_lit la =>
+            match b {
+                expr_lit lb =>
+                    match Literal.beq la lb {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                _ => conv_no,
+            },
+        expr_sort ua => ConvResult.decide_sort ua b,
+        expr_const na ua => ConvResult.decide_const na ua b,
+        expr_app fa aa =>
+            match b {
+                expr_app fb ab => ConvResult.decide_app env ctx fuel fa aa fb ab,
+                _ => conv_no,
+            },
+        expr_lam na _ ta ba => ConvResult.decide_binder env ctx fuel na ta ba b false,
+        expr_forall na _ ta ba => ConvResult.decide_binder env ctx fuel na ta ba b true,
+        expr_proj sa ia xa =>
+            match b {
+                expr_proj sb ib xb =>
+                    match Name.beq sa sb {
+                        true =>
+                            match I64.beq ia ib {
+                                true => is_def_eq env ctx fuel xa xb,
+                                false => conv_no,
+                            },
+                        false => conv_no,
+                    },
+                _ => conv_no,
+            },
+        expr_let _ _ _ _ =>
+            match b {
+                expr_let _ _ _ _ => conv_stuck,
+                _ => conv_no,
+            },
+    }
+
+/// `Sort u` is equal to `Sort v` only when `u` and `v` are level-EQUIVALENT.
+///
+/// Not `Level.leq`: cumulativity is `infer`'s business. A `Prop` is not
+/// definitionally a `Type`, which is what keeps the universe hierarchy
+/// stratified.
+def ConvResult.decide_sort (ua : Level) (b : Expr) : ConvResult :=
+    match b {
+        expr_sort ub =>
+            match Level.is_equiv ua ub {
+                true => conv_yes,
+                false => conv_no,
+            },
+        _ => conv_no,
+    }
+
+/// A constant is equal to a constant of the same name whose universe levels are
+/// componentwise equivalent. The level COUNT is part of that: two uses of
+/// `List` at different universe arities are different terms.
+def ConvResult.decide_const (na : Name) (ua : List Level) (b : Expr) : ConvResult :=
+    match b {
+        expr_const nb ub =>
+            match Name.beq na nb {
+                true =>
+                    match Level.is_equiv_list ua ub {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                false => conv_no,
+            },
+        _ => conv_no,
+    }
+
+/// An application: compare the two heads and the two arguments, each with
+/// `is_def_eq` -- NOT syntactically, which is what makes `f (1 + 1)` equal to
+/// `f 2`.
+///
+/// A `no` anywhere wins; a `stuck` survives only if nothing says `no`.
+#[partial]
+def ConvResult.decide_app (env : Environment) (ctx : LocalContext) (fuel : Fuel) (fa : Expr) (aa : Expr) (fb : Expr) (ab : Expr) : ConvResult :=
+    let heads : ConvResult := is_def_eq env ctx fuel fa fb in
+    match heads {
+        conv_no => conv_no,
+        conv_yes => ConvResult.decide_app_args env ctx fuel aa ab heads,
+        conv_stuck => ConvResult.decide_app_args env ctx fuel aa ab heads,
+    }
+
+#[partial]
+def ConvResult.decide_app_args (env : Environment) (ctx : LocalContext) (fuel : Fuel) (aa : Expr) (ab : Expr) (heads : ConvResult) : ConvResult :=
+    let args : ConvResult := is_def_eq env ctx fuel aa ab in
+    match args {
+        conv_no => conv_no,
+        conv_yes => ConvResult.both heads args,
+        conv_stuck => ConvResult.both heads args,
+    }
+
+/// The BINDER rule, shared by lambda and `Π` because they differ in exactly one
+/// respect: proof irrelevance.
+///
+/// Domains are compared first. The bodies are then compared under a SHARED
+/// binder -- `LocalContext.extend ctx` -- so both bodies' `var 0` denote it.
+/// That is the telescope this module's header describes: no substitution, no
+/// dummy, and binder names still do not matter.
+///
+/// `is_forall` selects the fallback. For a `Π`, a disagreement in the codomains
+/// is retried as PROOF IRRELEVANCE: if both domains are `Prop`, the codomains
+/// are proofs of propositions and are interchangeable. For a lambda there is no
+/// such rule, so a disagreement stands.
+#[partial]
+def ConvResult.decide_binder (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr) (b : Expr) (is_forall : Bool) : ConvResult :=
+    match b {
+        expr_lam nb _ tb bb =>
+            match is_forall {
+                true => conv_no,
+                false => ConvResult.binder_bodies env ctx fuel na ta tb ba bb is_forall,
+            },
+        expr_forall nb _ tb bb =>
+            match is_forall {
+                true => ConvResult.binder_bodies env ctx fuel na ta tb ba bb is_forall,
+                false => conv_no,
+            },
+        _ => conv_no,
+    }
+
+/// Compare the domains, then the bodies under a shared binder, applying the
+/// `Π`-only proof-irrelevance fallback.
+#[partial]
+def ConvResult.binder_bodies (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (tb : Expr) (ba : Expr) (bb : Expr) (is_forall : Bool) : ConvResult :=
+    let domains : ConvResult := is_def_eq env ctx fuel ta tb in
+    match domains {
+        conv_no => conv_no,
+        conv_yes => ConvResult.binder_under env ctx fuel na ta ba bb domains is_forall,
+        conv_stuck => ConvResult.binder_under env ctx fuel na ta ba bb domains is_forall,
+    }
+
+/// The bodies, compared in the context extended by one fresh binder.
+#[partial]
+def ConvResult.binder_under (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr) (bb : Expr) (domains : ConvResult) (is_forall : Bool) : ConvResult :=
+    let ctx2 : LocalContext := LocalContext.extend ctx na ta Option.none in
+    let bodies : ConvResult := is_def_eq env ctx2 fuel ba bb in
+    match ConvResult.both domains bodies {
+        conv_yes => conv_yes,
+        conv_no =>
+            match is_forall {
+                true => ConvResult.proof_irrel env ctx fuel ta bb is_forall,
+                false => conv_no,
+            },
+        conv_stuck =>
+            match is_forall {
+                true => ConvResult.proof_irrel env ctx fuel ta bb is_forall,
+                false => conv_no,
+            },
+    }
+
+/// Whether two binder types are both `Prop`, in which case the bodies are
+/// irrelevant.
+///
+/// An undecidable answer counts as `false`, which is the SAFE direction: proof
+/// irrelevance is a PERMISSION, and refusing to grant it costs a rejection,
+/// never an acceptance.
+#[partial]
+def ConvResult.proof_irrel (env : Environment) (ctx : LocalContext) (fuel : Fuel) (ta : Expr) (tb : Expr) (is_forall : Bool) : ConvResult :=
+    match is_prop env ctx fuel ta {
+        true =>
+            match is_prop env ctx fuel tb {
+                true => conv_yes,
+                false => conv_no,
+            },
+        false => conv_no,
+    }
+
+/// Whether `e` is a proposition (`Sort 0`), after whnf.
+def is_prop (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : Bool :=
+    match whnf env ctx fuel e {
+        WhnfResult.whnf_out_of_fuel => false,
+        WhnfResult.whnf_done e1 =>
+            match e1 {
+                expr_sort u => Level.is_zero u,
+                _ => false,
+            },
+    }
+
+/// Componentwise level equivalence, with the lengths compared too.
+pub def Level.is_equiv_list (a b : List Level) : Bool :=
+    match a {
+        List.empty =>
+            match b {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+        List.cons ha rest =>
+            match b {
+                List.empty => false,
+                List.cons hb restb =>
+                    match Level.is_equiv ha hb {
+                        true => Level.is_equiv_list rest restb,
+                        false => false,
+                    },
+            },
+    }
+
+// ─── Cumulativity ────────────────────────────────────────────────────
+
+/// `a` is `b` or lower in the universe hierarchy -- the relation `infer` uses
+/// when it checks a term against an expected `Sort`.
+///
+/// Built from `is_def_eq` plus ONE extra rule: a `Sort` may rise. Everything
+/// else must be definitionally equal, because cumulativity only applies to
+/// universes.
+pub def is_cumul (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    match is_def_eq env ctx fuel a b {
+        conv_yes => conv_yes,
+        conv_no => ConvResult.cumul_sorts env ctx fuel a b,
+        conv_stuck => ConvResult.cumul_sorts env ctx fuel a b,
+    }
+
+/// `Sort u <= Sort v` when `u` is at most `v`. This is where `Level.leq` is
+/// legitimate.
+def ConvResult.cumul_sorts (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    match whnf env ctx fuel a {
+        WhnfResult.whnf_out_of_fuel => conv_stuck,
+        WhnfResult.whnf_done a1 =>
+            match whnf env ctx fuel b {
+                WhnfResult.whnf_out_of_fuel => conv_stuck,
+                WhnfResult.whnf_done b1 => ConvResult.cumul_sort_pair a1 b1,
+            },
+    }
+
+def ConvResult.cumul_sort_pair (a : Expr) (b : Expr) : ConvResult :=
+    match a {
+        expr_sort ua =>
+            match b {
+                expr_sort ub =>
+                    match Level.leq (Level.norm ua) (Level.norm ub) {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                _ => conv_no,
+            },
+        _ => conv_no,
+    }

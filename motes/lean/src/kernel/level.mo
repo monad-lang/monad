@@ -348,6 +348,12 @@ def Level.lookup_subst (params : List Name) (levels : List Level) (i : I64) (nam
             },
     }
 
+/// `imax u v`, normalized -- the sort of a `Π`. Public because `infer`'s
+/// `forall` rule is its only caller, and a `Π` over a `Prop` codomain is a
+/// `Prop` whatever its domain's universe (`imax 0 v` is `v`, not `max 0 v`).
+pub def Level.norm_imax_pub (u : Level) (v : Level) : Level :=
+    Level.norm_imax (Level.norm u) (Level.norm v)
+
 // ─── Cumulativity ────────────────────────────────────────────────────
 
 /// `u ≤ v` in the cumulative hierarchy. SOUND-ONLY: `false` means "not
