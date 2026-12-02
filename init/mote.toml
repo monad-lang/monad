@@ -13,3 +13,13 @@ path = "src/lib.mo"
 
 [dev-dependencies.std]
 workspace = true
+
+# The byte-view / whole-file-buffer natives (`Buf.of_list`, `Buf.of_bytebuf`)
+# behind parsec's binary input path. NOT default yet: a published nightly
+# cannot codegen a call to them. Enable with
+# `MONAD_FEATURES=init/buf,std/buf` against a compiler built from this tree;
+# `std/buf` gates the `std/io.mo` readers that build on these, so the two
+# move together. Make it default once a nightly carries the natives.
+[features]
+default = []
+buf = []

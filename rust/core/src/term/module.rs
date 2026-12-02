@@ -3733,7 +3733,7 @@ pub fn init_package_sources() -> Result<Vec<(ModulePath, PathBuf, String)>, Load
     // `get_env`/`list_dir` are built on. Order is dependency order, the
     // same rule the rest of this list follows (`errno` and `signal` first:
     // `sys.sys` uses both).
-    let entries: [(ModulePath, std::path::PathBuf); 23] = [
+    let entries: [(ModulePath, std::path::PathBuf); 25] = [
       (mpt("'prelude"), init_dir.join("prelude.mo")),
       (
         ModulePath::new(vec![id("init"), id("id")]),
@@ -3778,6 +3778,17 @@ pub fn init_package_sources() -> Result<Vec<(ModulePath, PathBuf, String)>, Load
         init_dir.join("clone.mo"),
       ),
       (mpt("init"), init_dir.join("lib.mo")),
+      // `Buf E` / `ByteBuf` are portable memory, so they live in `init/`
+      // (AGENTS.md, "init vs std"); `std/bytebuf.mo` and `std/buf.mo` are
+      // re-export shims. `buf` uses `lib::bytebuf`, so it loads after it.
+      (
+        ModulePath::new(vec![id("init"), id("bytebuf")]),
+        init_dir.join("bytebuf.mo"),
+      ),
+      (
+        ModulePath::new(vec![id("init"), id("buf")]),
+        init_dir.join("buf.mo"),
+      ),
       (
         ModulePath::new(vec![id("sys"), id("errno")]),
         sys_dir.join("errno.mo"),
@@ -3866,6 +3877,11 @@ pub fn default_module_source_files() -> Vec<std::path::PathBuf> {
     "shared.mo",
     "clone.mo",
     "lib.mo",
+    // `Buf E` / `ByteBuf` moved to `init/` (portable memory); `std/bytebuf.mo`
+    // and `std/buf.mo` are re-export shims. Kept in lockstep with the
+    // `init_package_sources` entries above.
+    "bytebuf.mo",
+    "buf.mo",
   ];
   let std_files = [
     "path.mo",

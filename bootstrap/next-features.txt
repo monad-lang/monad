@@ -12,6 +12,8 @@
 # `IO.read_file_buf` are wired in this tree (both backends) but not in a
 # published nightly. The library and grammar are ungated; the tests and
 # `elfinfo` are behind this feature, and `bootstrap-next` rung 2 exercises
-# them.
+# them. `init/buf` gates the `init/` constructors, `std/buf` the `std/io.mo`
+# readers built on them, so they enable together.
+init/buf
 std/buf
 elf/buf

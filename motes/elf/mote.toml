@@ -7,10 +7,11 @@
 #
 # The binary and the tests need the `buf` feature: they call `Buf.of_list` /
 # `Buf.of_bytebuf` / `IO.read_file_buf` (see `std/mote.toml`). Off by
-# default, matching `std/buf`: the two must be enabled together, and until a
-# nightly carries the natives that means `MONAD_FEATURES=std/buf,elf/buf`
-# with a compiler built from this tree. The LIBRARY has no native
-# dependency, so it also compiles with the feature off.
+# default, matching `init/buf` and `std/buf`: all three must be enabled
+# together, and until a nightly carries the natives that means
+# `MONAD_FEATURES=init/buf,std/buf,elf/buf` with a compiler built from this
+# tree. The LIBRARY has no native dependency, so it also compiles with the
+# feature off.
 #
 # `parsec` is a path dependency through the workspace, like `json`'s.
 [mote]
