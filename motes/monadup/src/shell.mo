@@ -6,7 +6,7 @@
 /// bash implementation already required.
 use std::process {Proc.capture, exec_cmd, process_id}
 use std::io {IO.get_env}
-use sys::sys {Host.uname, Uname, SysError}
+use sys::sys {Host.uname, Uname}
 use lib::text {*}
 use lib::layout {*}
 
