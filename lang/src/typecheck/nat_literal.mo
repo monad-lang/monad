@@ -200,8 +200,8 @@ def nat_con_value (cname : String) (typ_name : String) (args : List (Option Term
     else Option.none
 
 /// Is `name` (`Nat`, `prelude::Nat`, ...) the `Nat` type? Shared with
-/// `lang/typecheck/fits.mo`, which has the same question about a `Fits`
-/// index/bound head.
+/// `lang/typecheck/proof.mo`, which has the same question about a proof
+/// domain's index/bound head.
 pub def is_nat_type_name (name : String) : Bool :=
     String.beq name "Nat"
         || String.ends_with name "::Nat"

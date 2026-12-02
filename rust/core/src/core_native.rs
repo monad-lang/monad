@@ -229,7 +229,7 @@ const PURE_NATIVES: &[&str] = &[
   "slice_set",
   "slice_split",
   "slice_free",
-  // The `#[fits]`-proven accessors: same pure rule (a write confined to
+  // The statically-proven accessors: same pure rule (a write confined to
   // the handle consumed and returned), no `Result` because the index was
   // discharged at the call site.
   "slice_get_in_bounds",
@@ -3026,7 +3026,7 @@ fn slice_free(args: &[Value], _natives: &NativeTable) -> Result<Value, CoreEvalE
 }
 
 /// `slice_get_in_bounds (s : Slice n A) (i : I64) : Pair A (Slice n A)`.
-/// The `#[fits]` index was discharged at the call site, so there is no
+/// The static index proof was discharged at the call site, so there is no
 /// `Result` to return -- but a violated invariant is still an ERROR (the
 /// host never reads out of bounds): it would mean the checker's proof was
 /// wrong, and the compiled backend traps for the same case.

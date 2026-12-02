@@ -157,20 +157,25 @@ pub def type_error_message (e : TypeError) : String :=
         TypeError.struct_update_unresolved_base typ =>
             String.concat "cannot update a value of type " (String.concat (show_term typ)
                 ": it is not a struct type in scope, so the update cannot rebuild a constructor"),
-        // `#[fits]` (`Fits i n`, `init/src/view.mo`). The first names the
-        // values so the reader can see the off-by-one; the other two name
-        // the remedy, because a computed index or an abstract length is
-        // legal code -- it just belongs to the runtime-checked operation.
-        TypeError.fits_out_of_bounds index bound =>
-            String.concat "the `Fits` proof cannot be discharged: index " (String.concat (I64.to_string index)
-                (String.concat " is not less than the bound " (String.concat (I64.to_string bound)
-                    " (valid indices are 0..bound-1)"))),
-        TypeError.fits_index_not_static index =>
+        // An implicit proof obligation (`{pf : Fits i n}`). The first names
+        // the proposition and the remedy; the other two name the argument
+        // that is not a value, because a computed index or an abstract
+        // length is legal code -- it just belongs to the runtime-checked
+        // operation.
+        TypeError.proof_not_holding goal =>
+            String.concat "cannot prove " (String.concat (show_term goal)
+                ": the proposition does not hold for these indices; use the runtime-checked operation"),
+        TypeError.proof_index_not_static goal index =>
             String.concat "the index " (String.concat (show_term index)
-                " is not a literal, so the `Fits` proof cannot be discharged; use the runtime-checked operation for a computed index"),
-        TypeError.fits_bound_not_static bound =>
-            String.concat "the slice length " (String.concat (show_term bound)
-                " is not a literal, so the `Fits` proof cannot be discharged; use the runtime-checked operation"),
+                (String.concat " is not a literal, so " (String.concat (show_term goal)
+                    " cannot be discharged; use the runtime-checked operation for a computed index"))),
+        TypeError.proof_bound_not_static goal bound =>
+            String.concat "the bound " (String.concat (show_term bound)
+                (String.concat " is not a literal, so " (String.concat (show_term goal)
+                    " cannot be discharged; use the runtime-checked operation"))),
+        TypeError.proof_undecided goal =>
+            String.concat "cannot decide " (String.concat (show_term goal)
+                " from its constructors; use the runtime-checked operation"),
     }
 
 /// `` `T.d` `` -- the constructor qualified by its OWN inductive's name.

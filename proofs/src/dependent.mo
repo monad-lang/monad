@@ -83,6 +83,45 @@ pub def sigma_case (A : Type) (B : A -> Type) (C : (p : Sigma A B) -> Type)
         Sigma.dpair a b => f a b,
     }
 
+// ─── `Lt`, the indexed proposition behind `Fits` ────────────────────────
+//
+// `Lt` (`init/src/prelude.mo`) is an ORDINARY indexed inductive in `Prop`
+// (deliberately not `#[proof]`: a proof-classified inductive may not hold a
+// proof-typed field, and `lt_succ`'s `p : Lt a b` is one). These pins show
+// the two halves of dependent elimination on it: constructor introduction
+// against a declared return, and a match whose impossible constructor is
+// pruned by index inversion.
+
+/// `a < b` implies `succ a < succ b`: constructor introduction against the
+/// declared return `Lt (Nat.succ a) (Nat.succ b)`.
+#[proof]
+def lt_succ_of_lt {a : Nat} {b : Nat} (p : Lt a b) : Lt (Nat.succ a) (Nat.succ b) :=
+    Lt.lt_succ a b p
+
+/// A match over `Lt 0 (Nat.succ n)`: `lt_succ` cannot build that index, so
+/// its arm is index-impossible and coverage must prune it.
+def lt_zero_pattern {n : Nat} (p : Lt Nat.zero (Nat.succ n)) : Bool :=
+    match p {
+        Lt.lt_zero _ => true,
+    }
+
+/// The same scrutinee with both arms written: the `lt_succ` arm is
+/// reachable in general (never on this index), so the checker must accept
+/// it without pruning the other.
+def lt_both_patterns {n : Nat} (p : Lt Nat.zero (Nat.succ n)) : Bool :=
+    match p {
+        Lt.lt_zero _ => true,
+        Lt.lt_succ _ _ _ => false,
+    }
+
+#[test]
+def test_lt_zero_pattern_prunes_the_impossible_constructor : Bool :=
+    lt_zero_pattern (Lt.lt_zero 2)
+
+#[test]
+def test_lt_both_patterns_are_accepted : Bool :=
+    lt_both_patterns (Lt.lt_zero 2)
+
 // ─── Presence pin (the defs above are the deliverable) ──────────────────
 
 /// The module loads and its theorems are checked even though no test can

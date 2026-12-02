@@ -1153,8 +1153,8 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d203 := mk_decl "monad_slice_set" ["i64", "i64", "i64"] "i64" in
     let d204 := mk_decl "monad_slice_split" ["i64", "i64"] "i64" in
     let d205 := mk_decl "monad_slice_free" ["i64"] "i64" in
-    // The `#[fits]`-proven accessors (init/src/view.mo's `Slice.get`/`set`/
-    // `split`): the index is discharged at compile time, so no `Result` --
+    // The statically-proven accessors (init/src/view.mo's `Slice.get`/`set`/
+    // `split`): the index proof is discharged at compile time, so no `Result` --
     // and the C half traps rather than reading out of bounds if the
     // invariant is ever violated.
     let d206 := mk_decl "monad_slice_get_in_bounds" ["i64", "i64"] "i64" in

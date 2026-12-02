@@ -9,8 +9,8 @@
 //! `Nat.to_i64` and the index arithmetic they hand the natives) execute as
 //! written.
 //!
-//! The `#[fits]` proof `Slice.get`/`set`/`split` carry is discharged by the
-//! SELF-HOSTED checker only; the host leaves the implicit meta unsolved
+//! The `Fits i n` proof (`Lt i n`) `Slice.get`/`set`/`split` carry is
+//! discharged by the SELF-HOSTED checker only; the host leaves the implicit meta unsolved
 //! (accepted, unused) and calls the in-bounds natives directly -- which is
 //! exactly the second-priority contract (the host must accept the
 //! compiler-source surface, not mirror its rules).

@@ -666,9 +666,10 @@ each node's own handle, which is "pointer swapping" with no address in
 sight. `Slice n A` is the contiguous one: the element count is in the type,
 `Slice.of_list` takes that count as a value and checks the list against it,
 `Slice.split`/`split_at` type their halves by the split point, and a LITERAL
-index makes `get`/`set` total — the checker discharges the erased
-`Fits i n` proof at the call (`lang/typecheck/fits.mo`), so the static
-access returns the value and the handle directly. A computed index uses
+index makes `get`/`set` total — the checker proves the implicit
+`Fits i n` (`pub def Fits (i n : Nat) : Prop := Lt i n`) at the call by
+building an `Lt` constructor chain (`lang/typecheck/proof.mo`), so the
+static access returns the value and the handle directly. A computed index uses
 `get_at`/`set_at`/`split_at`, which bounds-check and return the handle in
 `Result.err` rather than losing the slice — a failed operation never leaks a
 linear value, and a static proof never turns a runtime check into an

@@ -15,7 +15,7 @@ use lang::types {
     id_eq, level_const, level_le,
     list_reverse, many, module_path_to_string_colon, package_private, priv_, sentinel,
     show_identifier, show_module_path, show_name_path, sort_level_of, term_peel, union_ids,
-    name_map_merge, bare_name_map_merge, name_set_union, fits_set_union,
+    name_map_merge, bare_name_map_merge, name_set_union,
     module_map_empty, module_map_insert, module_map_lookup, module_map_values,
     name_path_set_empty, name_path_set_insert, name_path_set_member,
     use_bare, use_glob, use_items, use_name, use_rename, use_sub, use_sub_rename,
@@ -1913,13 +1913,6 @@ def merge_scope_data (sd1 : ScopeData) (sd2 : ScopeData) : ScopeData :=
         // A set union, same reason as `bare_aliases` just above: a class
         // name present in both inputs must stay present in the result.
         dict_classes := name_set_union sd1.dict_classes sd2.dict_classes,
-        // The `#[fits]` markers (`types.mo`'s `ScopeData.fits_types`).
-        // Merged like every sibling: an omitted field here would silently
-        // take the empty default and drop every DEPENDENCY's markers at
-        // the first cross-module merge, so a call in one mote to a
-        // `Slice.get` declared in another would lose the bound check
-        // without a diagnostic.
-        fits_types := fits_set_union sd1.fits_types sd2.fits_types,
     }
 
 /// Merge lists of ScopeData

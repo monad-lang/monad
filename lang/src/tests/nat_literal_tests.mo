@@ -63,7 +63,7 @@ def test_a_negative_literal_is_not_a_nat : Bool :=
 /// resolved constructors (`Term.con`), not the sentinel vars
 /// `nat_literal_term` builds. This is what a call's index argument really
 /// looks like once `type_check` has accepted it against `Nat` -- the
-/// `#[fits]` discharge reads exactly this shape.
+/// proof-obligation discharge reads exactly this shape.
 #[partial]
 def resolved_chain (n : I64) : Term :=
     if I64.beq n 0

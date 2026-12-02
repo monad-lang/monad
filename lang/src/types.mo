@@ -547,53 +547,6 @@ pub def name_set_union (a : NameSet) (b : NameSet) : NameSet :=
         },
     }
 
-/// A rendered-name SET (`ScopeData.fits_types`): the heads of the
-/// inductives marked `#[fits]` -- the type-level bound proof
-/// (`Fits i n`, `init/src/view.mo`) whose obligations the checker
-/// discharges at a call (`lang/typecheck/fits.mo`). A `String`-keyed
-/// sibling of `NameSet` (not an `Identifier`-keyed one) because the
-/// marker is queried with a head spelling peeled off a `Term` -- full or
-/// bare, exactly what `type_kinds`' own sets hold.
-pub type FitsSet {
-    fits_set (HashMap String Bool)
-}
-
-pub def fits_set_empty : FitsSet :=
-    FitsSet.fits_set (HashMap.map HashMap.empty_buckets)
-
-pub def fits_set_insert (name : String) (s : FitsSet) : FitsSet :=
-    match s {
-        FitsSet.fits_set hm =>
-            match hm {
-                HashMap.map buckets =>
-                    let idx := HashMap.bucket_of (String.hash name) in
-                    let bucket := HashMap.get_bucket buckets idx in
-                    let new_bucket := HashMap.bucket_insert_str name true bucket in
-                    FitsSet.fits_set (HashMap.map (HashMap.set_bucket buckets idx new_bucket)),
-            },
-    }
-
-pub def fits_set_member (name : String) (s : FitsSet) : Bool :=
-    match s {
-        FitsSet.fits_set hm =>
-            match hm {
-                HashMap.map buckets =>
-                    let idx := HashMap.bucket_of (String.hash name) in
-                    let bucket := HashMap.get_bucket buckets idx in
-                    match HashMap.bucket_lookup_str name bucket {
-                        Option.some present => present,
-                        Option.none => false,
-                    },
-            },
-    }
-
-pub def fits_set_union (a : FitsSet) (b : FitsSet) : FitsSet :=
-    match a {
-        FitsSet.fits_set ma => match b {
-            FitsSet.fits_set mb => FitsSet.fits_set (HashMap.merge_buckets ma mb),
-        },
-    }
-
 /// A `ModulePath`-keyed map, keyed by the `.`-joined rendering for the
 /// same reason `NameMap` is (`lang/scope.mo`'s measured note).
 pub type ModuleMap V {
@@ -2359,19 +2312,23 @@ pub type TypeError {
     /// A struct update whose base's type is not a resolvable struct, so the
     /// constructor the update rebuilds cannot be named.
     struct_update_unresolved_base (base_type : Term),
-    /// A call whose `#[fits]` obligation (`Fits i n`, `init/src/view.mo`)
-    /// is provably false: the index literal `index` does not fit a slice
-    /// of length `bound`. The call is a compile error, not a runtime one —
-    /// the static form has no error variant to return the handle in.
-    fits_out_of_bounds (index : I64) (bound : I64),
-    /// A call whose `#[fits]` obligation cannot be discharged because the
-    /// index argument is not a literal (`i <= n < 3` needs a constant
-    /// index). Use the runtime-checked operation (`Slice.get_at`) instead.
-    fits_index_not_static (index : Term),
-    /// A call whose `#[fits]` obligation cannot be discharged because the
-    /// bound is not reducible to a literal (a slice whose length is still
-    /// abstract). Use the runtime-checked operation instead.
-    fits_bound_not_static (bound : Term),
+    /// A call whose implicit proof obligation (`{pf : Fits i n}`,
+    /// `init/src/view.mo`) is provably false: no constructor chain builds
+    /// the proposition `goal` (`Lt 3 3`). The call is a compile error, not a
+    /// runtime one — the static form has no error variant to return the
+    /// handle in. `goal` is the substituted domain as written.
+    proof_not_holding (goal : Term),
+    /// A call whose proof obligation cannot be decided because its INDEX
+    /// argument is not reducible to a numeral (`Slice.get s i`). Use the
+    /// runtime-checked operation (`Slice.get_at`) instead.
+    proof_index_not_static (goal : Term) (index : Term),
+    /// A call whose proof obligation cannot be decided because its BOUND is
+    /// not reducible to a numeral (a slice whose length is still abstract).
+    /// Use the runtime-checked operation instead.
+    proof_bound_not_static (goal : Term) (bound : Term),
+    /// A call whose proof obligation is neither constructible nor refutable
+    /// (every constructor is ambiguous rather than clashing).
+    proof_undecided (goal : Term),
 }
 
 /// `f #Named.Instance args`'s lowered marker argument: a sentinel `Term.var`
@@ -4266,18 +4223,6 @@ pub struct ScopeData {
     // Populated by `scope_data_note_bare` at every registration site
     // (`scope_data_add_def`/`_inductive`/`_class`/`_class_def`).
     bare_aliases : BareNameMap := bare_name_map_empty,
-    // The `#[fits]` marker: the rendered heads (full and bare last
-    // segment) of every inductive carrying the attribute. `Fits i n`
-    // (`init/src/view.mo`) is the type-level bound proof whose
-    // obligations the call path discharges from a literal index
-    // (`lang/typecheck/fits.mo`); the marker is registered here, at the
-    // inductive's own registration, so renaming the type cannot disable
-    // the rule. Bare names over-approximate exactly like `type_kinds`'
-    // sets -- a loud false positive, never a silent fail-open. Every
-    // `merge_scope_data` must merge it: an omitted field silently takes
-    // this default and drops every dependency's markers at the first
-    // cross-module merge.
-    fits_types : FitsSet := fits_set_empty,
 }
 
 // A scope node in the linked list.

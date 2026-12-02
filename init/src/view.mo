@@ -259,10 +259,11 @@ def slot_swap_apply (va : A) (ea : Slot Empty A) (vb : A) (eb : Slot Empty A) : 
 // elements; an index that does not fit is an error, never a silent
 // difference between the type and the data.
 //
-// `Slice.get`/`set`/`split` carry an erased `Fits i n` proof, discharged
-// by the checker at the call site from a literal index (`i < n`; `split`'s
-// inclusive `i <= n` is `Fits i (Nat.succ n)`). They return the value and
-// the handle DIRECTLY -- a proven index has no error to report -- and the
+// `Slice.get`/`set`/`split` carry an implicit `Fits i n` proof (`Lt`), which
+// the checker proves at the call site for a literal index (`Lt i n` is
+// inhabited; `split`'s inclusive `i <= n` is `Fits i (Nat.succ n)`). They
+// return the value and the handle DIRECTLY -- a proven index has no error
+// to report -- and the
 // natives behind them trap rather than read out of bounds if the proof
 // were ever wrong. `Slice.get_at`/`set_at`/`split_at` take a runtime `I64`
 // index and keep the check, returning the HANDLE in `Result.err` so a
@@ -275,24 +276,22 @@ def slot_swap_apply (va : A) (ea : Slot Empty A) (vb : A) (eb : Slot Empty A) : 
 // stays in the slice and a copy leaves -- and `set` requires it too, so a
 // linear element is never silently overwritten.
 
-/// The erased, static bound proof a `Slice` index carries: `index` is a
-/// valid index into a slice of length `bound` (`index < bound`).
+/// The static bound proof a `Slice` index carries: `index` is a valid
+/// index into a slice of length `bound` (`index < bound`).
 ///
-/// It has no constructors a program can name and no run-time
-/// representation: the ONLY way to obtain one is for the checker to
-/// discharge it at a call, from a literal index and a length that reduce
-/// to numbers (`lang/typecheck/fits.mo`). `Fits i n` is strict; the
-/// inclusive `i <= n` a split needs is spelled `Fits i (Nat.succ n)`.
+/// An alias for the ordinary indexed proposition `Lt` (`init/src/prelude.mo`),
+/// exactly as `Exists` aliases `Sigma`. An implicit `{pf : Fits i n}` binder
+/// is proved at the call by building a constructor chain
+/// (`lang/typecheck/proof.mo`): `Lt 2 4` is inhabited, `Lt 3 3` is not.
+/// `Fits i n` is strict; the inclusive `i <= n` a split needs is spelled
+/// `Fits i (Nat.succ n)`.
 ///
 /// The convention that ties the proof to the argument: the INDEX
 /// argument is the first explicit parameter declared `Nat`, and the
 /// proof's LAST application argument is the bound. A def with a
 /// `{pf : Fits i n}` binder whose index is not its first `Nat` parameter
 /// cannot be discharged (and is rejected at the call).
-#[proof]
-#[opaque]
-#[fits]
-pub type Fits (i : Nat) (n : Nat) { fits_witness }
+pub def Fits (i n : Nat) : Prop := Lt i n
 
 /// Why `Slice.of_list` refused a list -- it is the only thing that can go
 /// wrong at construction, and `actual` is what the list really held, so a
@@ -374,8 +373,9 @@ pub def Slice.length {n : Nat} (s : Slice n A) : Pair I64 (Slice n A) :=
 
 /// Read element `i`, returning it with the same handle. Consumes and
 /// returns the handle (view-types P2). `i` must be a LITERAL: the checker
-/// discharges `Fits i n` from it, so an out-of-range index is a compile
-/// error and the call cannot fail. Use `get_at` for a computed index.
+/// proves `Fits i n` (`Lt i n`) by its constructors, so an out-of-range
+/// index is a compile error and the call cannot fail. Use `get_at` for a
+/// computed index.
 pub def Slice.get [Copy A] {n : Nat} {i : Nat} {pf : Fits i n} (s : Slice n A) (idx : Nat) : Pair A (Slice n A) :=
     slice_get_in_bounds_raw s (Nat.to_i64 idx)
 

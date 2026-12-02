@@ -265,8 +265,8 @@ def test_a_linear_producing_function_is_accepted : IO Bool := do {
 // `Slice n A` is `#[linear]` like `Cell`/`Slot`, so the same four rules
 // apply, plus one of its own: the length index is a contract
 // (`Slice.of_list` compares the list with the `n` it is given), and a
-// LITERAL index is proven at compile time (`Fits i n`, discharged at the
-// call by `lang/typecheck/fits.mo`) -- the proof is never a licence to
+// LITERAL index is proven at compile time (`Fits i n`, an `Lt` proof the
+// call builds in `lang/typecheck/proof.mo`) -- the proof is never a licence to
 // skip the runtime check on a computed index: `get_at`/`set_at` still
 // bounds-check and return the handle.
 
@@ -338,10 +338,11 @@ def test_a_slice_build_and_free_is_accepted : IO Bool := do {
 
 // ── `Fits`: the static index proof ─────────────────────────────────
 //
-// A literal index is discharged at the call (`i < n`; `split`'s
-// `i <= n` is `Fits i (Nat.succ n)`). A computed index or an abstract
-// length is a deliberate rejection that points at the runtime-checked
-// operation.
+// `Fits i n` aliases `Lt i n` (`init/src/prelude.mo`); the call proves it by
+// building an `Lt` constructor chain (`lang/typecheck/proof.mo`). A literal
+// `i < n` is inhabited (`split`'s `i <= n` is `Fits i (Nat.succ n)`). A
+// computed index or an abstract length is a deliberate rejection that points
+// at the runtime-checked operation.
 
 #[test]
 def test_a_literal_index_is_discharged : IO Bool := do {
@@ -364,7 +365,7 @@ def test_a_literal_index_out_of_bounds_is_rejected : IO Bool := do {
         ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
         ++ "  }\n";
     let diags <- check_source_diags src "slice_fits_oob";
-    return (diags_contain "is not less than the bound 3" diags)
+    return (diags_contain "does not hold" diags)
 }
 
 #[test]
@@ -390,7 +391,7 @@ def test_an_abstract_length_is_not_discharged : IO Bool := do {
         ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
         ++ "  }\n";
     let diags <- check_source_diags src "slice_fits_len";
-    return (diags_contain "the slice length" diags)
+    return (diags_contain "the bound" diags)
 }
 
 /// A length spelled as a computed `Nat` still reduces: the proof reads
@@ -430,5 +431,34 @@ def test_a_split_past_the_end_is_rejected : IO Bool := do {
         ++ "    Pair.pair l r => let _a := Slice.free l in let _b := Slice.free r in unit,\n"
         ++ "  }\n";
     let diags <- check_source_diags src "slice_fits_split_bad";
-    return (diags_contain "is not less than the bound 5" diags)
+    return (diags_contain "does not hold" diags)
+}
+
+/// A LARGE literal index: the walk is one `Lt.lt_succ` per unit, so a
+/// 33-deep chain must still decide (the fuel is sized from the numeral).
+#[test]
+def test_a_large_literal_index_is_discharged : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def good (s : Slice 34 I64) : I64 :=\n"
+        ++ "  match Slice.get s 33 {\n"
+        ++ "    Pair.pair v s1 => let _ := Slice.free s1 in v,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_large";
+    return (List.is_empty diags)
+}
+
+/// `split`'s proof is `Fits k (Nat.succ n)`, so splitting at 0 on an
+/// ABSTRACT length is inhabited for every `n` (`Lt.lt_zero n`). The old
+/// literal-reader rejected it; constructor inversion is what accepts it.
+#[test]
+def test_a_symbolic_split_at_zero_is_accepted : IO Bool := do {
+    let src : String :=
+        "use init::view {Slice}\n"
+        ++ "def good {n : Nat} (s : Slice n I64) : Unit :=\n"
+        ++ "  match Slice.split s 0 {\n"
+        ++ "    Pair.pair l r => let _a := Slice.free l in let _b := Slice.free r in unit,\n"
+        ++ "  }\n";
+    let diags <- check_source_diags src "slice_fits_split_zero";
+    return (List.is_empty diags)
 }

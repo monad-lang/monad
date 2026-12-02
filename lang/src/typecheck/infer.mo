@@ -57,7 +57,7 @@ use lib::typecheck::cubical {
 use lib::typecheck::unify {unify, unify_structural}
 use lib::typecheck::whnf {normalize_path_endpoints, whnf}
 use lib::typecheck::diagnostic {non_exhaustive_match_message}
-use lib::typecheck::fits {check_fits_obligations, is_fits_domain}
+use lib::typecheck::proof {discharge_proof_obligations, is_proof_domain}
 use lang::parser::numeric_literal {int_value_fits}
 use std::list {List.any, List.filter}
 
@@ -5739,13 +5739,14 @@ def debug_name_to_id (dbg : DebugName) : Identifier :=
 /// reference checker (`core_check.rs`) and the Rust host's `check`.
 ///
 /// The tail of a checked def call, factored out of
-/// `try_type_check_def_call`'s `CallArgOutcome.ok` arm so the `#[fits]`
-/// discharge can wrap it without deepening that already-deep nesting (a
-/// re-indent pushed pre-existing lines over the 120-column style gate).
+/// `try_type_check_def_call`'s `CallArgOutcome.ok` arm so the implicit
+/// proof-obligation discharge can wrap it without deepening that
+/// already-deep nesting (a re-indent pushed pre-existing lines over the
+/// 120-column style gate).
 ///
 /// `refined_ret` is the return type with the call's type variables
-/// substituted; `fits_bindings` binds the proof's index binder (`i` in
-/// `Fits i n`, returned by `check_fits_obligations`) to the literal the
+/// substituted; `proof_bindings` binds the proof's index binder (`i` in
+/// `Fits i n`, returned by `discharge_proof_obligations`) to the value the
 /// call proved. Applying it here is what types `Slice.split`'s halves at
 /// the call site, since `i` appears in no argument type.
 ///
@@ -5768,18 +5769,19 @@ def finish_def_call
     (locals : LocalScope)
     (head : Term)
     : Option (Result TypeError TypedTerm) :=
-    // A `#[fits]` obligation (`Fits i n`, `init/src/view.mo`) is discharged
-    // HERE from the call's literal index argument (`fits_domains` filters
-    // the implicit domains, `lang/typecheck/fits.mo` proves them). The
-    // returned index binding types `Slice.split`'s halves at the call site:
-    // `i` appears in no argument type, so only this rule can solve it.
-    match check_fits_obligations
-        (fits_domains implicits (List.append subst ret_subst) scope)
+    // An implicit proof obligation (`{pf : Fits i n}`, `init/src/view.mo`)
+    // is discharged HERE from the call's index argument (`proof_domains`
+    // filters the implicit domains, `lang/typecheck/proof.mo` decides the
+    // indexed proposition `Lt i n` by its constructors). The returned index
+    // binding types `Slice.split`'s halves at the call site: `i` appears in
+    // no argument type, so only this rule can solve it.
+    match discharge_proof_obligations
+        (proof_domains implicits (List.append subst ret_subst) scope)
         params elab_args scope locals
     {
         Result.err e => Option.some (err e),
-        Result.ok fits_bindings =>
-            let refined : Term := subst_typevars_term refined_ret fits_bindings in
+        Result.ok proof_bindings =>
+            let refined : Term := subst_typevars_term refined_ret proof_bindings in
             // `refined`, NOT the unification's answer -- see `call_result_typ`.
             let result_typ : Term := call_result_typ refined expected_type scope locals in
             // A DECLARED class constraint is a requirement, not advice: once
@@ -6862,8 +6864,8 @@ pub struct SigInfo {
     ret : Term,
     // The leading non-explicit, non-level binders' names and DOMAINS, in
     // signature order, recorded by `sig_tvars_go` as it opens each one.
-    // The caller's `try_type_check_def_call` reads them to discharge a
-    // `#[fits]` obligation (`lang/typecheck/fits.mo`): the domain is
+    // The caller's `try_type_check_def_call` reads them to discharge an
+    // implicit proof obligation (`lang/typecheck/proof.mo`): the domain is
     // where `Fits i n` -- and the bound the call must prove -- lives.
     // The domains keep the parser's sentinel binder references (`{n : Nat}
     // ... Slice n A`), which is exactly what the name-keyed
@@ -6923,11 +6925,11 @@ def sig_tvars_go (t : Term) (n : I64) (params : List Term) (implicits : List (Pa
                 // (`{n : Nat}`, `{pf : Fits i n}`): open it with a fresh
                 // free placeholder so `solve_typevars` and
                 // `subst_typevars_term` can reach it, and record the DOMAIN
-                // under the binder's name for the `#[fits]` obligation
-                // check (`fits.mo`). The domain is recorded BEFORE the
-                // opening substitution, which is what leaves its sentinel
-                // binder references (`n` in `Fits i n`) as the free vars
-                // the name-keyed substitution solves.
+                // under the binder's name for the proof-obligation check
+                // (`proof.mo`). The domain is recorded BEFORE the opening
+                // substitution, which is what leaves its sentinel binder
+                // references (`n` in `Fits i n`) as the free vars the
+                // name-keyed substitution solves.
                 let fresh : Identifier := Identifier.id (String.concat "sig_tv_" (I64.to_string n)) in
                 let placeholder : Term := Term.var sentinel (DebugName.named fresh) in
                 let noted : List (Pair Identifier Term) :=
@@ -7147,9 +7149,10 @@ def subst_typevars_term (t : Term) (subst : List (Pair Identifier Term)) : Term 
             },
     }
 
-/// The call's `#[fits]` binder domains, substituted with its solved type
-/// variables and retagged, ready for `check_fits_obligations`; every
-/// unmarked implicit domain is dropped (the rule proves nothing about it).
+/// The call's implicit binder domains that are proof obligations,
+/// substituted with its solved type variables and retagged, ready for
+/// `discharge_proof_obligations`; every domain that is not an indexed
+/// proposition is dropped (the rule proves nothing about it).
 /// Retagging matters here: substitution can reintroduce a RAW
 /// `Literal.num` into a type (`Slice (Nat.sub 4 2)`), and `whnf` treats a
 /// raw literal as rigid, so `Nat.sub` would never reduce -- the same
@@ -7159,22 +7162,22 @@ def subst_typevars_term (t : Term) (subst : List (Pair Identifier Term)) : Term 
 /// leaves the declaration un-elaborated (`module.mo`'s
 /// `elaborate_def_with_scope`) and degrades codegen, while the check pass
 /// reports the same call.
-def fits_domains (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
+def proof_domains (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
     if scope.elaboration_pass
     then List.empty
-    else fits_domains_go implicits bindings scope
+    else proof_domains_go implicits bindings scope
 
 #[partial]
-def fits_domains_go (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
+def proof_domains_go (implicits : List (Pair Identifier Term)) (bindings : List (Pair Identifier Term)) (scope : Scope) : List (Pair Identifier Term) :=
     match implicits {
         List.empty => List.empty,
         List.cons p rest =>
             match p {
                 Pair.pair name domain =>
-                    if is_fits_domain domain scope then
+                    if is_proof_domain domain scope then
                         List.cons (Pair.pair name (retag_when_indexed (subst_typevars_term domain bindings)))
-                            (fits_domains_go rest bindings scope)
-                    else fits_domains_go rest bindings scope,
+                            (proof_domains_go rest bindings scope)
+                    else proof_domains_go rest bindings scope,
             },
     }
 

@@ -536,6 +536,22 @@ pub type Nat {
     succ (n : Nat)
 }
 
+/// Strict order on `Nat` as an ordinary indexed proposition. `Fits i n`
+/// (`init/src/view.mo`) is the def alias `Lt i n`; a proof is a constructor
+/// chain, so "the index is in bounds" is inhabitedness rather than a
+/// checker token. The checker decides an implicit obligation by inverting
+/// these constructors (`lang/typecheck/proof.mo`).
+///
+/// Deliberately NOT `#[proof]`: a proof-classified inductive may not hold a
+/// proof-typed field today (`check_ctor_shapes`), and `lt_succ`'s
+/// `p : Lt a b` is exactly that. Proof values here are ordinary values,
+/// built only in proof code; the discharge itself is a pure decision and
+/// never builds one.
+pub type Lt (a : Nat) (b : Nat) : Prop {
+    lt_zero (b : Nat) : Lt Nat.zero (Nat.succ b),
+    lt_succ (a b : Nat) (p : Lt a b) : Lt (Nat.succ a) (Nat.succ b)
+}
+
 pub def Nat.add (a b : Nat) : Nat :=
     match a {
         zero => b,

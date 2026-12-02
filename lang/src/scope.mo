@@ -15,10 +15,9 @@ use lang::types {Minor, map_minors, minor_bodies,
     many, module_mote_of, module_path_is_empty, name_path_similar, open_all, open_only, package_private, param_many,
     priv_, pub_, sentinel, show_identifier, show_module_path, show_name_path, show_operator,
     name_map_empty, name_map_insert, name_map_lookup, name_map_values,
-    bare_name_map_empty, bare_name_map_lookup, bare_name_map_note, has_attr,
+    bare_name_map_empty, bare_name_map_lookup, bare_name_map_note,
     ClassIndex, class_index_add, class_index_bucket, class_index_empty, class_index_of,
     name_set_empty, name_set_insert, name_set_member,
-    FitsSet, fits_set_empty, fits_set_insert,
     term_peel, u16, u32, u64, u8, union_ids, use_bare, use_glob, use_items,
     use_name, use_rename, use_sub, use_sub_rename,
     AttrArg,
@@ -163,7 +162,6 @@ pub def scope_data_empty : ScopeData := {
     infixes := List.empty,
     conflicts := List.empty,
     bare_aliases := bare_name_map_empty,
-    fits_types := fits_set_empty,
 }
 
 // --- Helpers: name path / module path equality ---
@@ -219,24 +217,11 @@ def scope_data_add_def (sd : ScopeData) (d : ScopeDef) : ScopeData :=
 
 // --- Helper: add an Inductive to ScopeData ---
 
-/// Register (or not) an inductive's heads in `ScopeData.fits_types`, the
-/// `#[fits]` marker set (`lang/typecheck/fits.mo` reads it). Both
-/// spellings a `Term`'s type head can arrive in are stored: the full
-/// rendering and the bare last segment -- the same over-approximation
-/// `type_kinds.mo`'s own sets document (a loud false positive, never a
-/// silent fail-open).
-def scope_data_note_fits (sd : ScopeData) (name : NamePath) (attrs : List Attribute) : ScopeData :=
-    if has_attr (Identifier.id "fits") attrs then
-        let with_full : FitsSet := fits_set_insert (show_name_path name) sd.fits_types in
-        { sd with fits_types := fits_set_insert (show_identifier (last_segment name)) with_full }
-    else sd
-
 def scope_data_add_inductive (sd : ScopeData) (ind : Inductive) : ScopeData :=
     match ind {
-        mk indname _ _ _ attrs _ =>
+        mk indname _ _ _ _attrs _ =>
             let noted : ScopeData := scope_data_note_bare sd indname in
-            let marked : ScopeData := scope_data_note_fits noted indname attrs in
-            { marked with inductives := name_map_insert indname ind marked.inductives }
+            { noted with inductives := name_map_insert indname ind noted.inductives }
     }
 
 // --- build_scope_from_groups/build_scope_from_decls: build ScopeData
