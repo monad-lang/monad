@@ -805,13 +805,13 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // `ByteBuf.truncate`'s raw half: a `RawIO Unit`, same kind.
             else if String.beq target "bytebuf_truncate" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_truncate")
             else if String.beq target "bytebuf_copy_into" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_copy_into")
-            // The `_own` targets (`init/buf-linear`): the SAME C symbols as
-            // their `IO`-typed twins, but the def is pure and threads the
-            // handle, so the wrap kind is bare `passthrough`. Not a new
-            // native -- `runtime_declarations` already declares each
-            // `monad_*` symbol, and the dispatch only differs by target.
-            // Deleted at finalize, when the `_own` names become canonical
-            // and the originals flip to `passthrough`.
+            // The `_own` targets: the SAME C symbols as their `IO`-typed
+            // twins, but the def is pure and threads the handle, so the wrap
+            // kind is bare `passthrough`. Not a new native --
+            // `runtime_declarations` already declares each `monad_*` symbol,
+            // and the dispatch only differs by target. Deleted at finalize,
+            // when the `_own` names become canonical and the originals flip to
+            // `passthrough`.
             else if String.beq target "bytebuf_alloc_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_alloc")
             else if String.beq target "bytebuf_of_list_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_list")
             else if String.beq target "bytebuf_of_string_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_string")

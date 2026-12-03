@@ -27,11 +27,10 @@ open IO {println}
 
 /// The pure consume-and-return write, declared locally.
 ///
-/// `init/src/buf.mo` keeps this surface behind `init/buf-linear` while a
-/// published nightly catches up with its wrap kind, so a mote that wants it
-/// declares the same wired target package-private (the `motes/wasmonad`
-/// precedent). Threading the returned handle is what lets a plain `Buf`
-/// destination cross an iteration without `Shared`.
+/// `init/src/buf.mo` now carries this surface ungated, but the example keeps
+/// its own package-private spelling of the same wired target so it stands
+/// alone (the `motes/wasmonad` precedent). Threading the returned handle is
+/// what lets a plain `Buf` destination cross an iteration without `Shared`.
 #[native "buf_set_f32_own"]
 priv def buf_set_f32_own (b : Buf F32) (i : I64) (v : F32) : Buf F32
 

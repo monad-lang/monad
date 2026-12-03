@@ -19,12 +19,11 @@ use init::buf {Buf}
 
 /// The pure consume-and-return buffer surface.
 ///
-/// `init/src/buf.mo` gates these names behind the `buf-linear` feature while a
-/// nightly catches up with their wrap kinds; wasmonad must also type-check
-/// under the default corpus sweep (the Rust host does not enable the feature),
-/// so the same native targets are declared here, package-private. They are the
-/// `_own` targets the tree's codegen already wires to the same `monad_buf_*`
-/// symbols; nothing here touches a raw pointer.
+/// `init/src/buf.mo` now carries these names ungated, but wasmonad keeps its
+/// own package-private spelling of the same native targets so the mote has one
+/// explicit dependency surface. They are the `_own` targets the tree's codegen
+/// already wires to the same `monad_buf_*` symbols; nothing here touches a raw
+/// pointer.
 #[native "buf_new_u8_own"]
 priv def wv_buf_new_u8 (n : I64) : Buf U8
 
