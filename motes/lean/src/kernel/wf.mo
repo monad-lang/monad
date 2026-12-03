@@ -103,7 +103,7 @@ def check_ctor (env : Environment) (v : ConstructorVal) : Result KernelError Uni
             Result.err (malformed (String.concat "constructor "
                 (String.concat (Name.to_string (ConstructorVal.name_of v))
                     (String.concat " names undeclared inductive "
-                        (Name.to_string (ConstructorVal.induct_of v)))))) ,
+                        (Name.to_string (ConstructorVal.induct_of v)))))),
         Option.some parent => parent_lists_ctor parent v,
     }
 
@@ -196,7 +196,7 @@ def check_induct_no_join (env : Environment) (v : InductiveVal) : Result KernelE
             Result.err (malformed (String.concat "inductive "
                 (String.concat (Name.to_string (InductiveVal.name_of v))
                     (String.concat " claims a mutual block with already-declared inductive "
-                        (Name.to_string other))))) ,
+                        (Name.to_string other))))),
     }
 
 /// The first `all` member, other than the type itself, that the environment
@@ -292,13 +292,22 @@ def check_rec (env : Environment) (v : RecursorVal) : Result KernelError Unit :=
         List.cons first _ => check_rec_arity env v first,
     }
 
-/// A recursor carries one MOTIVE per inductive it eliminates, so `numMotives`
-/// must equal the length of `all`. A recursor claiming zero motives eliminates
-/// nothing and would compute an unmotivated result -- `other/extra-rec` adds
-/// exactly such a `rogue`, hoping the kernel will treat it as a second `False`
-/// eliminator.
+/// A recursor carries AT LEAST one MOTIVE per inductive it eliminates.
+///
+/// The rule is `numMotives >= length all`, not `==`. Measured over every recursor in
+/// `Init`: 364 have equality, 3 have MORE motives than inductives (`Lean.Syntax`,
+/// `Lean.Syntax.rec_1`, `Lean.Syntax.rec_2`, each 3 motives for one inductive), and
+/// NONE has fewer. Lean's own checker accepts all three -- `env.find?` on
+/// `Lean.Syntax.rec_2` reports `numMotives=3, all=[Lean.Syntax]` -- so an equality
+/// test rejects declarations Lean itself ships.
+///
+/// The direction that matters is the lower bound: a recursor claiming FEWER motives
+/// than the inductives it eliminates cannot state its result type per inductive, and
+/// one claiming zero eliminates nothing -- `other/extra-rec` adds exactly such a
+/// `rogue`, hoping the kernel will treat it as a second `False` eliminator. Extra
+/// motives are Lean's own mutual-elaboration artefact and are harmless here.
 def check_rec_arity (env : Environment) (v : RecursorVal) (first : Name) : Result KernelError Unit :=
-    if I64.beq (RecursorVal.num_motives_of v) (List.length (RecursorVal.all_of v))
+    if Bool.not (I64.lt (RecursorVal.num_motives_of v) (List.length (RecursorVal.all_of v)))
     then find_rec_parent env v first
     else Result.err (malformed (String.concat "recursor "
         (String.concat (Name.to_string (RecursorVal.name_of v))
@@ -310,7 +319,7 @@ def find_rec_parent (env : Environment) (v : RecursorVal) (parent : Name) : Resu
     match (Environment.find env parent) {
         Option.none =>
             Result.err (malformed (String.concat "recursor "
-                 (String.concat (Name.to_string (RecursorVal.name_of v))
+                (String.concat (Name.to_string (RecursorVal.name_of v))
                     (String.concat " names undeclared inductive " (Name.to_string parent))))),
         Option.some info => rec_parent_shape env info v,
     }
@@ -451,7 +460,7 @@ def compare_nfields (cv : ConstructorVal) (rule : RecursorRule) : Result KernelE
     if I64.beq (RecursorRule.nfields_of rule) (ConstructorVal.num_fields_of cv)
     then ok_unit
     else Result.err (malformed (String.concat "recursor rule for "
-         (String.concat (Name.to_string (ConstructorVal.name_of cv))
+        (String.concat (Name.to_string (ConstructorVal.name_of cv))
             (String.concat " claims nfields " (I64.to_string (RecursorRule.nfields_of rule))))))
 
 /// Every constructor of the parent must have a rule. Walked from the
@@ -463,7 +472,7 @@ def check_coverage (iv : InductiveVal) (v : RecursorVal) : Result KernelError Un
         Option.none => check_k_flag iv v,
         Option.some missing =>
             Result.err (malformed (String.concat "recursor "
-                 (String.concat (Name.to_string (RecursorVal.name_of v))
+                (String.concat (Name.to_string (RecursorVal.name_of v))
                     (String.concat " has no rule for constructor " (Name.to_string missing))))),
     }
 
@@ -531,8 +540,8 @@ def count_ctors_for_k (ctors : List Name) (rec_name : Name) : Result KernelError
 
 def k_lie (rec_name : Name) (why : String) : Result KernelError Unit :=
     Result.err (malformed (String.concat "recursor "
-         (String.concat (Name.to_string rec_name)
-        (String.concat " claims k-like reduction but " why))))
+        (String.concat (Name.to_string rec_name)
+            (String.concat " claims k-like reduction but " why))))
 
 // ─── Mutual-block consistency ────────────────────────────────────────
 
