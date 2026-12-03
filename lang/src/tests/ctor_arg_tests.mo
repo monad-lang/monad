@@ -1,8 +1,10 @@
-// The constructor-argument hole, PINNED AS CURRENT BEHAVIOUR.
+// The constructor-argument hole. The ARITY half is now FIXED (2026-12-03,
+// commit 7a603d21); the FIELD-TYPE half is still open, and the tests for it
+// below still assert current behaviour.
 //
 // A constructor application written in source is checked as an ordinary
 // variable application: nothing compares its arguments against the
-// constructor's declared field types, and its arity is not checked either.
+// constructor's declared field types.
 // `type_check_con` -- which owns exactly that checking, via
 // `check_con_args_against_params` -- never runs, because the parser builds no
 // `Term.con` for a constructor reference (only the struct-literal and
@@ -78,11 +80,24 @@ def typecheck_source (source : String) : Bool :=
 //   `def arity_wrong (p : String) (q : String) : W String := W.w p q`
 // `monad check` reports 0 errors on it today.
 
-// FIXME(constructor-arity): must become `not (typecheck_source ...)`.
-// Today the checker ACCEPTS two arguments for a one-field constructor.
+// FIXED (2026-12-03, commit 7a603d21): a SURPLUS argument is now rejected, so
+// the assertion is inverted from the one this test carried while the bug was
+// live (`typecheck_source ...`, which expected acceptance).
 #[test]
-def test_ctor_too_many_args_is_currently_accepted : Bool :=
-    typecheck_source "type W A { w (a : A) }\ndef f (p : Prop) (q : Prop) : W Prop := W.w p q"
+def test_ctor_too_many_args_is_rejected : Bool :=
+    not (typecheck_source "type W A { w (a : A) }\ndef f (p : Prop) (q : Prop) : W Prop := W.w p q")
+
+// A nullary constructor takes none: `C.red 1` is surplus too.
+#[test]
+def test_nullary_ctor_with_an_arg_is_rejected : Bool :=
+    not (typecheck_source "type C { red, blue }\ndef f (p : Prop) : C := C.red p")
+
+// PARTIAL APPLICATION must keep working -- `W.w` used as a function, and an
+// explicit implicit param (`Eq.refl`). These are the cases that made earlier
+// attempts break `init`.
+#[test]
+def test_ctor_partial_application_is_accepted : Bool :=
+    typecheck_source "type W A { w (a : A) }\ndef f : Prop -> W Prop := W.w"
 
 // The control: right arity is accepted. This one must KEEP passing after the
 // fix -- it is what proves the test above is not passing because everything
