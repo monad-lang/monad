@@ -39,6 +39,21 @@ workspace = true
 [dependencies.json]
 workspace = true
 
+# The `derive` feature adds `JsonSchema!` (a `reflect_type_info!` macro over
+# `init::meta`); `schema` is the builder, emitter and class, which needs
+# nothing beyond `json`. `default = ["derive"]` and `derive = ["schema"]`, so a
+# plain build is the full mote and only an explicit `not` narrows it:
+#
+#     MONAD_FEATURES="not shale/derive"   monad test motes/openapi   # no macro
+#     MONAD_FEATURES="not shale/default"  monad test motes/openapi   # no root
+#
+# Gated by `#[cfg {feature := "schema"}]` on `lib.mo`'s `pub use`; see that
+# file's header for the measurement and for the bypass a submodule path allows.
+[features]
+default = ["derive"]
+schema = []
+derive = ["schema"]
+
 # Affine-by-default migration exception (measured 2026-11-22, on landing).
 # The schema builder threads a field list through fold-style walks, which the
 # affine checker still flags at the `Shared` view sites; delete this table when

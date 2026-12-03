@@ -91,6 +91,34 @@ open Shale.Schema {
     s_nullable,
 }
 
+// ─── The reflection class (`derive.mo` implements it) ───
+
+/// A type that knows its own JSON Schema. `JsonSchema!` generates one instance
+/// per type; a hand-written instance is ordinary code.
+///
+/// A CLASS rather than a bare `def <Type>.json_schema` because a generated
+/// def's dotted name must resolve its own first segment as a top-level
+/// definition, and a TYPE NAME is not one -- the wall `#[derive Copy]`/`Clone`
+/// hit and answered the same way (`Copy.copied`, an instance on the type).
+///
+/// It lives in the `schema` feature and not in `derive`: a consumer may
+/// hand-write an instance without enabling the macro, and the class is the name
+/// both halves share.
+pub class Shale.JsonSchema (A : Type) {
+    def json_schema : Shale.Schema
+}
+
+/// The schema of a type that implements `Shale.JsonSchema`.
+///
+/// The class's carrier is the type whose schema it is, and that carrier appears
+/// nowhere in the method's signature, so a bare method call cannot solve it --
+/// Monad has no type-application syntax to write `.json_schema {A := Point}`,
+/// the same gap `motes/time` records for arithmetic. The identical-def-beside-
+/// the-method spelling is `motes/serde/src/format.mo`'s `json_ser_int` family,
+/// and `derive.mo` generates this def beside each instance.
+pub def Shale.schema_of [Shale.JsonSchema A] : Shale.Schema :=
+    Shale.JsonSchema.json_schema
+
 // ─── Builders ───
 
 /// One REQUIRED object property.

@@ -52,6 +52,7 @@ members = [
   "motes/http",
   "motes/json",
   "motes/shale",
+  "motes/openapi",
   "motes/log",
   "motes/jsgen",
   "motes/web_wasm",
@@ -158,6 +159,9 @@ path = "motes/json"
 # shared by `openapi`'s components AND by every agent tool's `parameters`.
 [workspace.dependencies.shale]
 path = "motes/shale"
+
+[workspace.dependencies.openapi]
+path = "motes/openapi"
 
 [workspace.dependencies.lang]
 path = "lang"
