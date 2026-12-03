@@ -119,7 +119,18 @@ pub def below_ty : Expr :=
         (expr_forall (Name.str "t") BinderInfo.binder_default nat
             (expr_sort (Level.norm_imax_pub (level_succ level_zero) u_)))
 
-/// `λ motive t, Nat.rec motive PUnit (λ n ih, PProd (motive n) ih) t`
+/// The level `Nat.rec` is used at inside `Nat.below`'s body: `succ (max 1 u)`.
+///
+/// NOT `u`. The recursor's motive has type `Nat -> Sort v`, and here the motive is
+/// `fun _ => Sort (max 1 u)`, so `v` must be at least `max 1 u` -- and Lean uses
+/// `succ (max 1 u)`. An earlier version of this fixture wrote `u` here, which is a
+/// level the recursor cannot be instantiated at; every test that compares
+/// `Nat.below` with its unfolding then agreed with itself and disagreed with Lean,
+/// which is the worst kind of fixture.
+pub def below_rec_levels : List Level :=
+    List.cons (level_succ (level_max (level_succ level_zero) u_)) List.empty
+
+/// `λ motive t, Nat.rec.{succ (max 1 u)} motive PUnit (λ n ih, PProd (motive n) ih) t`
 ///
 /// The minor USES `ih`, which `Init`'s real body does. An earlier version of this
 /// fixture discarded it (`λ n ih, Sort u`), and that simplification is exactly what
@@ -129,7 +140,7 @@ pub def below_ty : Expr :=
 pub def below_body : Expr :=
     expr_lam (Name.str "motive") BinderInfo.binder_default motive_ty
         (expr_lam (Name.str "t") BinderInfo.binder_default nat
-            (Expr.mk_apps (expr_const nm_rec lu)
+            (Expr.mk_apps (expr_const nm_rec below_rec_levels)
                 (List.cons (expr_var 1i64)
                     (List.cons punit
                         (List.cons (expr_lam (Name.str "n") BinderInfo.binder_default nat
