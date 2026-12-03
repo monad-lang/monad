@@ -10,7 +10,9 @@ use json::json {Json, Json.get_object, Json.object_get, Json.get_num, Json.get_n
 use std::io {IO.read_file, IO.write_file, IO.is_dir}
 use std::process {exec_cmd}
 use std::stream {FdStream, Stream, StreamError}
-use std::bytebuf {ByteBuf, ByteBuf.length, ByteBuf.to_string, ByteBuf.free}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.to_string_own,
+}
 use std::path {Path, Path.of, Path.parent, Path.to_string}
 use http::strings {Strings.split_on}
 
@@ -193,27 +195,40 @@ def read_finish (s : FdStream) (acc : List String) (more : Bool) : IO (Result St
 }
 
 #[terminating]
-def read_chunk_got (s : FdStream) (max : I64) (acc : List String) (total : I64) (buf : ByteBuf) : IO (Result StreamError (Pair String Bool)) := do {
-    let n : I64 := ByteBuf.length buf;
-    if n < 1
-    then do { let _ <- ByteBuf.free buf; read_finish s acc false }
-    else do {
-        let text <- ByteBuf.to_string buf n;
-        let _ <- ByteBuf.free buf;
-        read_chunks s max (List.cons text acc) (total + n)
+def read_chunk_got (s : FdStream) (max : I64) (acc : List String) (total : I64) (buf : ByteBuf) : IO (Result StreamError (Pair String Bool)) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => read_chunk_len s max acc total b (U64.to_i64 un),
     }
-}
+
+#[terminating]
+def read_chunk_len (s : FdStream) (max : I64) (acc : List String) (total : I64)
+    (b : ByteBuf) (n : I64) : IO (Result StreamError (Pair String Bool)) :=
+    if I64.lt n 1
+    then do { let _ := ByteBuf.free_own b; read_finish s acc false }
+    else read_chunk_text s max acc total n (ByteBuf.to_string_own b n)
+
+#[terminating]
+def read_chunk_text (s : FdStream) (max : I64) (acc : List String) (total : I64) (n : I64)
+    (p : Pair String ByteBuf) : IO (Result StreamError (Pair String Bool)) :=
+    match p {
+        Pair.pair text b2 => do {
+            let _ := ByteBuf.free_own b2;
+            read_chunks s max (List.cons text acc) (total + n)
+        },
+    }
 
 /// At the budget: a one-byte probe says whether the file continued.
 def read_probe (s : FdStream) (acc : List String) : IO (Result StreamError (Pair String Bool)) := do {
     let r <- Stream.read s 1;
     match r {
         Result.err e => read_close_err s e,
-        Result.ok buf => do {
-            let n : I64 := ByteBuf.length buf;
-            let _ <- ByteBuf.free buf;
-            read_finish s acc (n > 0)
-        },
+        Result.ok buf =>
+            match ByteBuf.length_own buf {
+                Pair.pair un b =>
+                    let n : I64 := U64.to_i64 un in
+                    let _ := ByteBuf.free_own b in
+                    read_finish s acc (n > 0)
+            },
     }
 }
 

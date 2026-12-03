@@ -30,7 +30,9 @@
 /// named follow-up once a server's silence needs to become a status line
 /// rather than a hang.
 use init::shared {Shared}
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.to_string_own,
+}
 use std::process {Child, Proc.kill, Proc.read_bytes, Proc.read_ready, Proc.spawn,
     Proc.wait, Proc.write}
 use std::stream {StreamError}
@@ -114,22 +116,45 @@ pub def LspTransport.receive (t : Shared Child) (s : LspSession) (max_bytes : I6
     let r <- Proc.read_bytes (Shared.get t) max_bytes;
     match r {
         Result.err e => return (Result.err e.message),
-        Result.ok buf => do {
-            let sh := Shared.of buf;
-            let len := ByteBuf.length (Shared.get sh);
-            if I64.beq len 0
-            then do {
-                let _ <- ByteBuf.free buf;
-                return (Result.ok s)
-            }
-            else do {
-                let text <- ByteBuf.to_string (Shared.get sh) len;
-                let _ <- ByteBuf.free buf;
-                return (Result.ok (lsp_fold_chunk s text))
-            }
-        }
+        Result.ok buf => lsp_receive_buf s buf
     }
 }
+
+def lsp_receive_buf (s : LspSession) (buf : ByteBuf) : IO (Result String LspSession) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => lsp_receive_len s b (U64.to_i64 un),
+    }
+
+def lsp_receive_len (s : LspSession) (b : ByteBuf) (len : I64) : IO (Result String LspSession) :=
+    if I64.beq len 0
+    then do { let _ := ByteBuf.free_own b; return (Result.ok s) }
+    else lsp_receive_text s (ByteBuf.to_string_own b len)
+
+def lsp_receive_text (s : LspSession) (p : Pair String ByteBuf) : IO (Result String LspSession) :=
+    match p {
+        Pair.pair text b2 => do {
+            let _ := ByteBuf.free_own b2;
+            return (Result.ok (lsp_fold_chunk s text))
+        },
+    }
+
+def lsp_read_buf (buf : ByteBuf) : IO (Result String String) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => lsp_read_len b (U64.to_i64 un),
+    }
+
+def lsp_read_len (b : ByteBuf) (len : I64) : IO (Result String String) :=
+    if I64.beq len 0
+    then do { let _ := ByteBuf.free_own b; return (Result.ok "") }
+    else lsp_read_text (ByteBuf.to_string_own b len)
+
+def lsp_read_text (p : Pair String ByteBuf) : IO (Result String String) :=
+    match p {
+        Pair.pair text b2 => do {
+            let _ := ByteBuf.free_own b2;
+            return (Result.ok text)
+        },
+    }
 
 /// Every complete frame a chunk carried, folded into the session in order.
 ///
@@ -166,20 +191,7 @@ pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
     let r <- Proc.read_bytes (Shared.get t) max_bytes;
     match r {
         Result.err e => return (Result.err e.message),
-        Result.ok buf => do {
-            let sh := Shared.of buf;
-            let len := ByteBuf.length (Shared.get sh);
-            if I64.beq len 0
-            then do {
-                let _ <- ByteBuf.free buf;
-                return (Result.ok "")
-            }
-            else do {
-                let text <- ByteBuf.to_string (Shared.get sh) len;
-                let _ <- ByteBuf.free buf;
-                return (Result.ok text)
-            }
-        }
+        Result.ok buf => lsp_read_buf buf
     }
 }
 

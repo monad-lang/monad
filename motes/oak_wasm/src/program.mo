@@ -56,7 +56,7 @@ use web_wasm::media_element {
     MediaElement.set_volume, MediaElement.set_muted, MediaElement.set_loop,
 }
 use web_wasm::event {WebEvent.current, WebEvent.prevent_default, WebEvent.stop_propagation}
-use std::bytebuf {ByteBuf.free}
+use std::bytebuf {ByteBuf.free_own}
 use web_wasm::fetch {Fetch.begin, Fetch.poll, Fetch.get_bytes}
 use web_event::rtc {RtcEvent, RtcData, RtcSdp, RtcIce, RtcIceServer}
 use web_wasm::rtc {
@@ -1228,7 +1228,7 @@ def Runtime.decode_url {S : Type} {Msg : Type} (c : AudioCtx) (url : String)
         Option.none => IO.pure Option.none,
         Option.some buf => do {
             let decoded <- Audio.decode c buf 256i64;
-            let _ <- ByteBuf.free buf;
+            let _ := ByteBuf.free_own buf;
             match decoded {
                 Result.err _name => IO.pure Option.none,
                 Result.ok s => do {

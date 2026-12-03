@@ -22,7 +22,9 @@
 /// escape is out of reach without a `realpath` native; serve a symlink-free
 /// tree (documented limitation).
 
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_list}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.to_list_own,
+}
 use std::io {IO.file_size, IO.is_dir, IO.read_file_bytes}
 use std::list {}
 use std::path {Path, Path.is_absolute, Path.join, Path.of, Path.to_string}
@@ -632,45 +634,54 @@ def Static.file_pulls (file : FdStream) (bound : Option I64) : Unit -> IO (Optio
                 let _ <- Stream.close file;
                 return Option.none
             },
-            Result.ok buf => do {
-                let n := ByteBuf.length buf;
-                if I64.beq n 0
-                then do {
-                    let _ <- ByteBuf.free buf;
-                    let _ <- Stream.close file;
-                    return Option.none
+            Result.ok buf =>
+                match ByteBuf.length_own buf {
+                    Pair.pair un b => Static.file_pulls_bytes file bound b (U64.to_i64 un),
                 }
-                else do {
-                    let bytes <- ByteBuf.to_list buf n;
-                    let _ <- ByteBuf.free buf;
-                    match bound {
-                        Option.none => return (Option.some bytes),
-                        Option.some last => do {
-                            let sought <- FdStream.seek file 0i64 FdStream.seek_current;
-                            match sought {
-                                Result.err _ => do {
-                                    let _ <- Stream.close file;
-                                    return Option.none
-                                },
-                                Result.ok pos =>
-                                    if I64.gt pos last
-                                    then do {
-                                        // The read crossed (or exactly
-                                        // reached) the bound: keep the bytes
-                                        // through `last` -- the chunk covers
-                                        // pos-n .. pos-1, so the count is
-                                        // last - pos + n + 1 -- and close.
-                                        let _ <- Stream.close file;
-                                        let want := I64.add (I64.add (I64.sub last pos) n) 1i64;
-                                        return (Option.some (Wire.take_bytes want bytes))
-                                    }
-                                    else return (Option.some bytes)
+        }
+    }
+
+def Static.file_pulls_bytes (file : FdStream) (bound : Option I64) (b : ByteBuf) (n : I64)
+    : IO (Option (List U8)) :=
+    if I64.beq n 0
+    then do {
+        let _ := ByteBuf.free_own b;
+        let _ <- Stream.close file;
+        return Option.none
+    }
+    else Static.file_pulls_text file bound (ByteBuf.to_list_own b n) n
+
+def Static.file_pulls_text (file : FdStream) (bound : Option I64)
+    (p : Pair (List U8) ByteBuf) (n : I64) : IO (Option (List U8)) :=
+    match p {
+        Pair.pair bytes b2 => do {
+            let _ := ByteBuf.free_own b2;
+            match bound {
+                Option.none => return (Option.some bytes),
+                Option.some last => do {
+                    let sought <- FdStream.seek file 0i64 FdStream.seek_current;
+                    match sought {
+                        Result.err _ => do {
+                            let _ <- Stream.close file;
+                            return Option.none
+                        },
+                        Result.ok pos =>
+                            if I64.gt pos last
+                            then do {
+                                // The read crossed (or exactly
+                                // reached) the bound: keep the bytes
+                                // through `last` -- the chunk covers
+                                // pos-n .. pos-1, so the count is
+                                // last - pos + n + 1 -- and close.
+                                let _ <- Stream.close file;
+                                let want := I64.add (I64.add (I64.sub last pos) n) 1i64;
+                                return (Option.some (Wire.take_bytes want bytes))
                             }
-                        }
+                            else return (Option.some bytes)
                     }
                 }
             }
-        }
+        },
     }
 
 /// Seek to the range start ONCE, then pull through `end`.
