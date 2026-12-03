@@ -3325,6 +3325,14 @@ pub enum Decl {
   },
   DeclGen(DeclGenDef),
   Generated(Vec<Decl>),
+  /// `with Name { ... }`: the block's inner declarations, already carrying
+  /// the block prefix in their names, plus the block namespace those bodies
+  /// may reference bare. Parser-produced; `prefixed` composes nested blocks
+  /// and the loader/checker open `path` for each inner declaration only.
+  WithBody {
+    path: NamePath,
+    decls: Vec<Decl>,
+  },
   /// `#![mote { name := "x", deps := [init, std] }]` — a file-level
   /// INNER attribute declaring this file's mote inline. Held as a bare
   /// `Attribute` (the only `Decl` variant of that shape; every other one
@@ -3373,6 +3381,10 @@ impl Decl {
         .first()
         .map(|d| d.to_ref())
         .expect("Generated decls cannot be empty"),
+      Decl::WithBody { decls, .. } => decls
+        .first()
+        .map(|d| d.to_ref())
+        .expect("WithBody decls cannot be empty"),
       // A file-level `#![mote { ... }]` names no symbol of its own, so
       // it takes the same placeholder `MacroCall` does rather than
       // pretending the attribute name is a declaration name.
@@ -3443,6 +3455,13 @@ impl Decl {
           .map(|d| Decl::prefixed(prefix, d))
           .collect(),
       ),
+      Decl::WithBody { path, decls } => Decl::WithBody {
+        path: prefix.extend_borrowed(&path),
+        decls: decls
+          .into_iter()
+          .map(|d| Decl::prefixed(prefix, d))
+          .collect(),
+      },
       other => other,
     }
   }

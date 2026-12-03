@@ -1513,6 +1513,18 @@ impl<'a> GlobalScope<'a> {
     module: &'a ModulePath,
   ) {
     match decl {
+      Decl::WithBody { decls, .. } => {
+        // Register the block's inner declarations under their already
+        // block-prefixed names. The block-relative bare aliases are NOT
+        // added to `def_refs`: that table also feeds elaboration's
+        // `known_names`, and adding `map`/`run`/... there changed how
+        // loaded modules' class instances elaborated. Bare sibling
+        // resolution inside the block is the checker's scoped-open
+        // conversion (and the self-hosted lowerer's job).
+        for d in decls {
+          self.load_decl_inner(d, loc, opens, module);
+        }
+      }
       Decl::ScopedOpen {
         path,
         filter,
@@ -2839,9 +2851,26 @@ fn compute_ambient_seen_modules() -> Set<ModulePath> {
 /// the file being checked, since only constructors are absent from
 /// `names_of_decls`'s `to_ref` rendering.
 fn own_declared_keys(decls: &[SourceContext<Decl>]) -> Set<String> {
+  fn add(decl: &Decl, keys: &mut Set<String>) {
+    match decl {
+      Decl::WithBody { decls, .. } | Decl::Generated(decls) => {
+        for d in decls {
+          add(d, keys);
+        }
+      }
+      _ => add_one(decl, keys),
+    }
+  }
   let mut keys: Set<String> = Set::default();
   for ctx in decls {
-    match ctx.value() {
+    add(ctx.value(), &mut keys);
+  }
+  keys
+}
+
+fn add_one(decl: &Decl, keys: &mut Set<String>) {
+  {
+    match decl {
       Decl::Def(d) => {
         keys.insert(d.name.to_string());
       }
@@ -2879,7 +2908,6 @@ fn own_declared_keys(decls: &[SourceContext<Decl>]) -> Set<String> {
       _ => {}
     }
   }
-  keys
 }
 
 /// The BARE tail of every constructor a loaded module declares, whatever
@@ -3056,6 +3084,26 @@ fn item_spelling(spelling: &NamePath, is_ctor: bool) -> NamePath {
 /// Returns nothing at all for a module with an unfiltered `open` (`open T`
 /// or `open T {*}`): such an `open` can put an unbounded set of names in
 /// scope, so anything said about it would be a guess. Silence there is a
+/// Record a `with` block's own member names as bare in the linter's opened
+/// set: each inner declaration's name with the block prefix removed (and its
+/// bare tail). Nested blocks recurse under their own composed prefix.
+fn open_with_block_names(path: &NamePath, decls: &[Decl], opened: &mut Set<NamePath>) {
+  for d in decls {
+    if let Decl::WithBody {
+      path: inner_path,
+      decls: inner,
+    } = d
+    {
+      open_with_block_names(inner_path, inner, opened);
+      continue;
+    }
+    if let Some(tail) = d.to_ref().remove_prefix(path) {
+      opened.insert(tail.clone());
+      opened.insert(NamePath::single(tail.last().clone()));
+    }
+  }
+}
+
 /// false negative, never a false positive.
 /// The gate's findings. `consumer_mote` is the consumer FILE's mote, from
 /// its manifest, so the package-private boundary can be judged; `None`
@@ -3074,6 +3122,13 @@ pub fn unimported_names_from(
   // declaration has to be caught where it is written.
   let mut open_items: Vec<(NamePath, String)> = Vec::new();
   for ctx in decls {
+    // A `with` block opens its own members inside its body. The linter works
+    // at whole-file granularity, so treat each inner declaration's
+    // block-relative name as opened (same policy as a real `open`).
+    if let Decl::WithBody { path, decls: inner } = ctx.value() {
+      open_with_block_names(path, inner, &mut opened_bare);
+      continue;
+    }
     let (path, filter) = match ctx.value() {
       Decl::Open(o) => (&o.path, &o.filter),
       Decl::ScopedOpen { path, filter, .. } => (path, filter),
@@ -4450,6 +4505,11 @@ fn collect_decl_macro_names(decl: &Decl, names: &mut Set<NamePath>) {
   }
   match decl {
     Decl::Def(d) | Decl::DefMacro(d) => def(d, names),
+    Decl::WithBody { decls, .. } => {
+      for d in decls {
+        collect_decl_macro_names(d, names);
+      }
+    }
     Decl::Type(ind) => {
       collect_term_macro_names(ind.typ(), names);
       for param in ind.params() {
@@ -4878,10 +4938,22 @@ pub(crate) fn unwrap_scoped_opens(
   decls: Vec<SourceContext<Decl>>,
   scoped_opens: &mut Vec<(Open, SourceContext<Decl>)>,
 ) -> Vec<SourceContext<Decl>> {
-  decls
-    .into_iter()
-    .map(|ctx| unwrap_scoped_open(ctx, scoped_opens))
-    .collect()
+  let mut out = Vec::new();
+  for ctx in decls {
+    match ctx.value {
+      // A `with` block stores its inner declarations flat: their names are
+      // already block-prefixed, and the block open is a resolution aid the
+      // stored module does not need (its own `scope_of_decls`/checker see
+      // the raw parsed tree instead).
+      Decl::WithBody { decls, .. } => {
+        for d in decls {
+          out.push(unwrap_scoped_open(SourceContext::no_ctx(d), scoped_opens));
+        }
+      }
+      _ => out.push(unwrap_scoped_open(ctx, scoped_opens)),
+    }
+  }
+  out
 }
 
 fn unwrap_scoped_open(
@@ -5057,6 +5129,11 @@ impl Module {
       }
       Decl::Generated(inner) => {
         for d in inner {
+          self.add_decl(d);
+        }
+      }
+      Decl::WithBody { decls, .. } => {
+        for d in decls {
           self.add_decl(d);
         }
       }
@@ -5300,10 +5377,23 @@ where
 }
 
 pub fn names_of_decls(decls: &[SourceContext<Decl>]) -> HashSet<NamePath> {
-  decls
-    .iter()
-    .map(|ctx| ctx.value().to_ref().into_owned())
-    .collect()
+  fn add(decl: &Decl, out: &mut HashSet<NamePath>) {
+    match decl {
+      Decl::WithBody { decls, .. } | Decl::Generated(decls) => {
+        for d in decls {
+          add(d, out);
+        }
+      }
+      _ => {
+        out.insert(decl.to_ref().into_owned());
+      }
+    }
+  }
+  let mut out = HashSet::new();
+  for ctx in decls {
+    add(ctx.value(), &mut out);
+  }
+  out
 }
 
 /// Create a new module

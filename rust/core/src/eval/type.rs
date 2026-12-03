@@ -1564,6 +1564,13 @@ pub fn elaborate_decl(decl: Decl, known_names: &Set<&NamePath>) -> Decl {
         .map(|d| elaborate_decl(d, known_names))
         .collect(),
     ),
+    WithBody { path, decls } => WithBody {
+      path,
+      decls: decls
+        .into_iter()
+        .map(|d| elaborate_decl(d, known_names))
+        .collect(),
+    },
     Type(ind) => Type(elaborate_inductive(ind, known_names)),
     Ins(ins) => Ins(elaborate_instance(ins, known_names)),
     ScopedOpen {

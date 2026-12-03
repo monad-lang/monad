@@ -2929,16 +2929,13 @@ fn open_parser(input: Span) -> Res<Decl> {
   }
 }
 
-/// `with Dotted.Name { ... }` — a flat name-prefixing declaration block:
-/// every named declaration inside gets `Dotted.Name.` prepended to its
-/// name, and nothing else changes (no implicit open, no namespace
-/// semantics — a reference inside the block writes the same prefixed
-/// spelling an outside one would). Mirrors the self-hosted `with_parser`
-/// (`lang/src/parser.mo`), which lowers to `ParseDeclKind.with_d` and
-/// splices the prefixed decls flat at parse lowering; here the block
-/// wraps the prefixed decls in `Decl::Generated`, the variant every
-/// consumer (`Module::add_decl`, the checker's `Generated` arm) already
-/// flattens recursively.
+/// `with Dotted.Name { ... }` — a name-prefixing declaration block whose
+/// bodies also see the block's own names bare (the self-hosted
+/// `ParseLowerCtx.opened` semantics). Every named declaration inside gets
+/// `Dotted.Name.` prepended to its name; the block is carried as
+/// `Decl::WithBody`, and the loader/checkers open `path` for each inner
+/// declaration only, so the implicit open stops at the brace. Nested blocks
+/// compose through `Decl::prefixed`.
 ///
 /// `terminated(tag("with"), ws1)` for the keyword boundary — plain
 /// `tag("with")` would misbind `withdraw ...` as a block.
@@ -2953,12 +2950,13 @@ fn with_decl_parser(input: Span) -> Res<Decl> {
   let (remaining, _) = context("closing brace for with block", char('}')).parse(remaining)?;
   Ok((
     remaining,
-    Decl::Generated(
-      decls
+    Decl::WithBody {
+      path: prefix.clone(),
+      decls: decls
         .into_iter()
         .map(|d| Decl::prefixed(&prefix, d))
         .collect(),
-    ),
+    },
   ))
 }
 

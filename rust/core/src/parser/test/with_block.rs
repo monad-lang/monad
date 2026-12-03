@@ -9,14 +9,14 @@ fn test_with_block_prefixes_def_name() {
   let s = r#"with Ns { def a : I64 := 1 }"#.into();
   let (_, res) = decl_parser(s).unwrap();
   match res.value() {
-    Decl::Generated(inner) => {
+    Decl::WithBody { decls: inner, .. } => {
       assert_eq!(inner.len(), 1);
       match &inner[0] {
         Decl::Def(def) => assert_eq!(def.name.to_string(), "Ns.a"),
         other => panic!("expected inner Def, got {other:?}"),
       }
     }
-    other => panic!("expected Generated, got {other:?}"),
+    other => panic!("expected WithBody, got {other:?}"),
   }
 }
 
@@ -25,11 +25,11 @@ fn test_with_block_dotted_prefix() {
   let s = r#"with Dotted.Name { def a : I64 := 1 }"#.into();
   let (_, res) = decl_parser(s).unwrap();
   match res.value() {
-    Decl::Generated(inner) => match &inner[0] {
+    Decl::WithBody { decls: inner, .. } => match &inner[0] {
       Decl::Def(def) => assert_eq!(def.name.to_string(), "Dotted.Name.a"),
       other => panic!("expected inner Def, got {other:?}"),
     },
-    other => panic!("expected Generated, got {other:?}"),
+    other => panic!("expected WithBody, got {other:?}"),
   }
 }
 
@@ -43,7 +43,7 @@ fn test_with_block_prefixes_class_struct_instance() {
     .into();
   let (_, res) = decl_parser(s).unwrap();
   match res.value() {
-    Decl::Generated(inner) => {
+    Decl::WithBody { decls: inner, .. } => {
       assert_eq!(inner.len(), 3);
       match &inner[0] {
         Decl::Type(ind) => assert_eq!(ind.name().to_string(), "Ns.K"),
@@ -58,7 +58,7 @@ fn test_with_block_prefixes_class_struct_instance() {
         other => panic!("expected inner Ins, got {other:?}"),
       }
     }
-    other => panic!("expected Generated, got {other:?}"),
+    other => panic!("expected WithBody, got {other:?}"),
   }
 }
 
@@ -67,17 +67,17 @@ fn test_nested_with_composes_prefixes() {
   let s = r#"with A { with B { def c : I64 := 1 } }"#.into();
   let (_, res) = decl_parser(s).unwrap();
   match res.value() {
-    Decl::Generated(outer) => {
+    Decl::WithBody { decls: outer, .. } => {
       assert_eq!(outer.len(), 1);
       match &outer[0] {
-        Decl::Generated(inner) => match &inner[0] {
+        Decl::WithBody { decls: inner, .. } => match &inner[0] {
           Decl::Def(def) => assert_eq!(def.name.to_string(), "A.B.c"),
           other => panic!("expected innermost Def, got {other:?}"),
         },
-        other => panic!("expected nested Generated, got {other:?}"),
+        other => panic!("expected nested WithBody, got {other:?}"),
       }
     }
-    other => panic!("expected Generated, got {other:?}"),
+    other => panic!("expected WithBody, got {other:?}"),
   }
 }
 
@@ -95,7 +95,7 @@ fn test_with_keyword_requires_word_boundary() {
 }
 
 fn not_a_with_block(d: &Decl) -> bool {
-  !matches!(d, Decl::Generated(_))
+  !matches!(d, Decl::Generated(_) | Decl::WithBody { .. })
 }
 
 /// An unclosed block fails the decl parse rather than silently
@@ -119,7 +119,7 @@ fn test_with_block_accepts_attributed_bodyless_decls() {
     .into();
   let (_, res) = decl_parser(s).unwrap();
   match res.value() {
-    Decl::Generated(inner) => {
+    Decl::WithBody { decls: inner, .. } => {
       assert_eq!(inner.len(), 2);
       match &inner[0] {
         Decl::Def(def) => assert_eq!(def.name.to_string(), "Cubical.I"),
@@ -130,6 +130,6 @@ fn test_with_block_accepts_attributed_bodyless_decls() {
         other => panic!("expected inner Def, got {other:?}"),
       }
     }
-    other => panic!("expected Generated, got {other:?}"),
+    other => panic!("expected WithBody, got {other:?}"),
   }
 }

@@ -1156,6 +1156,21 @@ pub fn expand_macros(
           queue.push_front(SourceContext::no_ctx(d));
         }
       }
+      Decl::WithBody { path, decls } => {
+        // Expand the inner decls' bodies without unwrapping the block: the
+        // names are already block-prefixed, and leaving the wrapper intact
+        // is what carries the implicit open to the checker/loader. Macro
+        // NAMES declared inside a block stay unsupported (macro tables are
+        // collected top-level only), the same documented gap as before.
+        let mut expanded = Vec::with_capacity(decls.len());
+        for d in decls {
+          expanded.push(expand_with_inner(d, &expand_ctx)?);
+        }
+        batch.push(ctx.map(|_| Decl::WithBody {
+          path,
+          decls: expanded,
+        }));
+      }
       Decl::ScopedOpen {
         path,
         filter,
@@ -1203,6 +1218,37 @@ pub fn expand_macros(
   }
 
   Ok(flatten_generated_ctx(batch))
+}
+
+/// Expand one declaration nested inside a `with` block. `Def` and
+/// `Ins` bodies get the normal term expansion; a nested block recurses.
+/// `Type`'s `#[derive]` dispatch is deliberately not run here (no corpus
+/// with-block carries a derived type); document it as a known gap with the
+/// macro-in-block limitation.
+fn expand_with_inner(decl: Decl, ctx: &ExpandCtx) -> Result<Decl, MacroError> {
+  match decl {
+    Decl::Def(mut def) => {
+      def.term = expand_term(def.term, ctx, 0)?;
+      Ok(Decl::Def(def))
+    }
+    Decl::Ins(mut ins) => {
+      for def in ins.impls_map.values_mut() {
+        def.term = expand_term(def.term.clone(), ctx, 0)?;
+      }
+      Ok(Decl::Ins(ins))
+    }
+    Decl::WithBody { path, decls } => {
+      let mut expanded = Vec::with_capacity(decls.len());
+      for d in decls {
+        expanded.push(expand_with_inner(d, ctx)?);
+      }
+      Ok(Decl::WithBody {
+        path,
+        decls: expanded,
+      })
+    }
+    other => Ok(other),
+  }
 }
 
 /// Flatten `Decl::Generated` wrappers in a list of decls.

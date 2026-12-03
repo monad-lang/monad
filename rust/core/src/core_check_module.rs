@@ -125,10 +125,10 @@ use crate::raise_core::raise_core;
 use crate::term::module::{LoadedModules, ScopeError, default_modules, load_module_files};
 use crate::term::{
   Decl, Def, GlobalRef, Identifier, Inductive, InductiveVariant, Instance, ModulePath, NamePath,
-  NameRef, Named, Open, Operator, QualifiedName, SearchPaths, SourceContext, SourceRange, Term,
-  TypeConstraint, Typed, constructor, def, forall,
+  NameRef, Named, Open, OpenFilter, Operator, QualifiedName, SearchPaths, SourceContext,
+  SourceRange, Term, TypeConstraint, Typed, constructor, def, forall,
 };
-use crate::{AtomPathMap, Map};
+use crate::{AtomPathMap, Map, Set};
 
 /// `init/prelude.mo`'s own module path — `'prelude` (with the leading
 /// apostrophe) is the exact internal path `term::module::init_module`
@@ -1378,14 +1378,46 @@ fn register_def_params(
   }
 }
 
+/// The `open`-shortened spellings `opens` make `path` reachable under.
+///
+/// DIRECT CHILD only (`open Json {beq}` aliases `Json.beq`, never
+/// `Json.Number.beq`), mirroring the self-hosted `npath_extend path item`
+/// lookup. `NamePath::open`'s own last-segment matching is deliberately not
+/// used here: it let one `open` capture every same-tailed nested name.
+fn direct_open_short(path: &NamePath, opens: &[&Open]) -> Vec<NamePath> {
+  let mut out = Vec::new();
+  for open in opens {
+    let Some(tail) = path.remove_prefix(&open.path) else {
+      continue;
+    };
+    if tail.len() != 1 {
+      continue;
+    }
+    let allowed = match &open.filter {
+      OpenFilter::All | OpenFilter::Glob => true,
+      OpenFilter::Only(names) => names.contains(tail.last()),
+    };
+    if allowed {
+      out.push(tail);
+    }
+  }
+  out
+}
+
 /// For every known global name, work out which unqualified short forms
-/// `opens` make it reachable under (via the real `ModulePath::open`), and
-/// map each such short form to that name's atom. Ambiguous shadowing
-/// (two different opened names reducing to the same short form) is
-/// last-write-wins — an acceptable simplification for a measurement
-/// harness, not a claim of fully faithful shadowing semantics.
+/// `opens` make it reachable under, and map each such short form to that
+/// name's atom. Ambiguous shadowing is last-write-wins over map iteration
+/// order, matching the measurement harness's existing simplification.
+///
+/// Ordinary inductive/struct TYPE names are deliberately absent from
+/// `known_globals` (see `register_inductive`), so they are added from
+/// `StructFields::inductive_paths` here -- but only where no def/class
+/// binding already claimed the bare name. That is the host's half of the
+/// gap-filling rule: `open Ns {Type}` supplies a name that is otherwise
+/// unresolved, and never steals an existing binding.
 fn compute_unqualified_aliases(
   known_globals: &Map<GlobalRef, Atom>,
+  structs: &StructFields,
   opens: &[&Open],
 ) -> Map<Identifier, Atom> {
   let opens_vec: Vec<&Open> = opens.to_vec();
@@ -1401,8 +1433,38 @@ fn compute_unqualified_aliases(
     if !matches!(gref, GlobalRef::Local(_)) {
       continue;
     }
-    for short in gref.to_flat_name_path().open(&opens_vec) {
+    for short in direct_open_short(&gref.to_flat_name_path(), &opens_vec) {
       aliases.insert(short.last().clone(), *atom);
+    }
+  }
+  // Names already bound without an `open`: a single-segment declaration
+  // (def/ctor/class in `known_globals`, or a bare inductive/struct in
+  // `inductive_paths`). An open type alias must not steal one -- the
+  // gap-filling rule `motes/json` depends on (`use parsec::{ParseError}`
+  // must keep meaning parsec's type despite `open Json {ParseError}`).
+  let mut bound: Set<Identifier> = Set::default();
+  for gref in known_globals.keys() {
+    if let GlobalRef::Local(path) = gref {
+      if path.len() == 1 {
+        bound.insert(path.last().clone());
+      }
+    }
+  }
+  for gref in structs.inductive_paths.values() {
+    if let GlobalRef::Local(path) = gref {
+      if path.len() == 1 {
+        bound.insert(path.last().clone());
+      }
+    }
+  }
+  for (atom, gref) in &structs.inductive_paths {
+    if let GlobalRef::Local(path) = gref {
+      for short in direct_open_short(path, &opens_vec) {
+        let key = short.last().clone();
+        if !aliases.contains_key(&key) && !bound.contains(&key) {
+          aliases.insert(key, *atom);
+        }
+      }
     }
   }
   aliases
@@ -1453,6 +1515,7 @@ fn decl_kind(decl: &Decl) -> &'static str {
     Decl::MacroCall { .. } => "macro_call",
     Decl::DeclGen(_) => "declgen",
     Decl::Generated(_) => "generated",
+    Decl::WithBody { .. } => "with",
     Decl::MoteAttr { .. } => "mote_attr",
   }
 }
@@ -1466,6 +1529,58 @@ fn decl_kind(decl: &Decl) -> &'static str {
 /// type up front (so sibling defs can reference each other regardless of
 /// file order — e.g. a def calling another one declared later in the
 /// same file), and only then checks each def's body in turn.
+/// Every leaf declaration, descending through `with` blocks. Inner names
+/// already carry the block prefix, so this is the view the registration and
+/// alias tables need.
+fn flatten_with_bodies(decls: Vec<SourceContext<Decl>>) -> Vec<SourceContext<Decl>> {
+  let mut out = Vec::new();
+  for ctx in decls {
+    match ctx.value() {
+      Decl::WithBody { decls: inner, .. } => {
+        let subs: Vec<SourceContext<Decl>> =
+          inner.iter().cloned().map(SourceContext::no_ctx).collect();
+        out.extend(flatten_with_bodies(subs));
+      }
+      _ => out.push(ctx),
+    }
+  }
+  out
+}
+
+/// Replace each `with` block with one `ScopedOpen` per inner declaration, so
+/// the existing scoped-open arm supplies the block's implicit open for exactly
+/// that declaration's body. Nested blocks compose their prefixes in
+/// `Decl::prefixed`; this keeps the innermost block open (no corpus case nests
+/// blocks).
+fn with_bodies_as_scoped(decls: Vec<SourceContext<Decl>>) -> Vec<SourceContext<Decl>> {
+  let mut out = Vec::new();
+  for ctx in decls {
+    match ctx.value() {
+      Decl::WithBody { path, decls: inner } => {
+        let subs: Vec<SourceContext<Decl>> =
+          inner.iter().cloned().map(SourceContext::no_ctx).collect();
+        for sub in with_bodies_as_scoped(subs) {
+          // A nested block has already chosen its own (innermost) open;
+          // keep it rather than wrapping it again (the checker's scoped-open
+          // arm checks a `Def`, not another wrapper).
+          if matches!(sub.value(), Decl::ScopedOpen { .. }) {
+            out.push(sub);
+          } else {
+            out.push(SourceContext::no_ctx(Decl::ScopedOpen {
+              path: path.clone(),
+              filter: OpenFilter::Glob,
+              attributes: vec![],
+              decl: Box::new(sub.value().clone()),
+            }));
+          }
+        }
+      }
+      _ => out.push(ctx),
+    }
+  }
+  out
+}
+
 pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   let parsed = match parse_file(source) {
     Ok(p) => p,
@@ -1539,8 +1654,9 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
     }
   };
 
+  let flat_expanded: Vec<SourceContext<Decl>> = flatten_with_bodies(expanded.clone());
   let mut infix = env.infix.clone();
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Infix(i) = &**decl {
       infix.insert(i.operator().clone(), i.name().clone());
     }
@@ -1630,7 +1746,7 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
     &mut ctx,
     &mut known_globals,
     &mut structs,
-    &expanded,
+    &flat_expanded,
     &config_no_aliases,
     &mut atoms,
   );
@@ -1641,14 +1757,14 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   // matching this harness's existing whole-file-scoped treatment of
   // `infix`/`type` decls, and (see below) `ctx`'s types now aren't
   // either.
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl {
       let atom = atoms.intern(GlobalRef::Local(def.name.clone()));
       known_globals.insert(GlobalRef::Local(def.name.clone()), atom);
     }
   }
 
-  let aliases = compute_unqualified_aliases(&known_globals, &opens);
+  let aliases = compute_unqualified_aliases(&known_globals, &structs, &opens);
   let config = LowerConfig {
     infix,
     unqualified_aliases: aliases,
@@ -1670,7 +1786,7 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   // references to an unannotated sibling remain unsupported, a much
   // narrower and rarer case than ordinary explicitly-typed forward
   // references.
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl
       && def.typ.is_known()
     {
@@ -1687,7 +1803,7 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   // -- see `register_def_params`'s doc comment. Unconditional (not gated
   // on `def.typ.is_known()`): param names/defaults come from a def's own
   // BODY, not its declared type.
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl {
       let self_atom = atoms.intern(GlobalRef::Local(def.name.clone()));
       register_def_params(&mut structs, self_atom, &def.term, &config, &mut atoms);
@@ -1697,7 +1813,8 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   let mut mctx = MetaContext::new_with_atoms(atoms);
   let mut report = ModuleReport::default();
 
-  for decl in &expanded {
+  let expanded_scoped = with_bodies_as_scoped(expanded.clone());
+  for decl in &expanded_scoped {
     match &**decl {
       Decl::Def(def) => {
         let name = def.name.to_string();
@@ -1721,7 +1838,7 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
         };
         let mut scoped_opens: Vec<&Open> = opens.clone();
         scoped_opens.push(&scoped_open_val);
-        let scoped_aliases = compute_unqualified_aliases(&known_globals, &scoped_opens);
+        let scoped_aliases = compute_unqualified_aliases(&known_globals, &structs, &scoped_opens);
         let mut scoped_config = config.clone();
         scoped_config.unqualified_aliases.extend(scoped_aliases);
         match &**inner {
@@ -3020,13 +3137,17 @@ pub fn type_check_module_decls_new_inner(
   let elaborated = elaborate_decls(decls, loaded);
   let expanded = expand_macros(elaborated, loaded, path).map_err(TypeError::MacroExpansion)?;
   check_opaque_and_native_returns(&expanded, loaded)?;
+  // Registration/alias view: `with`-block declarations flattened to leaves,
+  // so their block-prefixed names are in `known_globals` and the block open
+  // can alias them. The checking loop below re-wraps them in `ScopedOpen`.
+  let flat_expanded: Vec<SourceContext<Decl>> = flatten_with_bodies(expanded.clone());
   // Phase 0 capture: each inductive's constructors, in declaration order
   // (order *is* the constructor's tag, matching the recursor-compilation
   // convention `lower.rs`/`eval_term.rs` already use) — read directly off
   // the surface `Decl::Type` data, no dependency on `register_inductive`'s
   // internal `StructFields` bookkeeping.
   if let Some(program) = core_out.as_deref_mut() {
-    for decl in &expanded {
+    for decl in &flat_expanded {
       if let Decl::Type(ind) = &**decl {
         // A single-constructor ("struct-shaped") inductive's sole
         // constructor's params, in declaration order — needed to
@@ -3055,8 +3176,8 @@ pub fn type_check_module_decls_new_inner(
     }
   }
   let mut atoms = AtomTable::new();
-  let known_class_methods = collect_known_class_methods(loaded, &expanded, &mut atoms);
-  let class_method_order = collect_class_method_order(loaded, &expanded);
+  let known_class_methods = collect_known_class_methods(loaded, &flat_expanded, &mut atoms);
+  let class_method_order = collect_class_method_order(loaded, &flat_expanded);
 
   let GroundTruth {
     mut ctx,
@@ -3064,7 +3185,7 @@ pub fn type_check_module_decls_new_inner(
     mut known_globals,
     mut structs,
   } = ground_truth_from_loaded(loaded, &mut atoms);
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Infix(i) = &**decl {
       infix.insert(i.operator().clone(), i.name().clone());
     }
@@ -3091,15 +3212,15 @@ pub fn type_check_module_decls_new_inner(
     &mut ctx,
     &mut known_globals,
     &mut structs,
-    &expanded,
+    &flat_expanded,
     &config_no_aliases,
     &mut atoms,
   );
   // Needs `structs`/`infix` fully populated (see `collect_known_instances`'s
   // own doc comment) -- moved here from right after parsing, before
   // `register_type_decls` had run.
-  let known_instances = collect_known_instances(loaded, &expanded, &structs, &mut atoms);
-  for decl in &expanded {
+  let known_instances = collect_known_instances(loaded, &flat_expanded, &structs, &mut atoms);
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl {
       let atom = atoms.intern(GlobalRef::Local(def.name.clone()));
       known_globals.insert(GlobalRef::Local(def.name.clone()), atom);
@@ -3110,7 +3231,7 @@ pub fn type_check_module_decls_new_inner(
   // `Decl::Def` just above, so a sibling def processed earlier in file
   // order can still forward-reference it (e.g. a class method call site
   // resolved before the instance producing its dictionary is reached).
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Ins(instance) = &**decl {
       let atom = atoms.intern(GlobalRef::Local(instance.name().clone()));
       known_globals.insert(GlobalRef::Local(instance.name().clone()), atom);
@@ -3145,7 +3266,7 @@ pub fn type_check_module_decls_new_inner(
       }
     }
   }
-  let aliases = compute_unqualified_aliases(&known_globals, &opens);
+  let aliases = compute_unqualified_aliases(&known_globals, &structs, &opens);
   // Owned copy of `opens`, independent of `expanded`'s borrow (`opens`
   // itself holds `&Open`s borrowed from `expanded`'s `Decl::Open` decls) —
   // needed below since `Decl::ScopedOpen` handling in the per-decl loop
@@ -3158,7 +3279,7 @@ pub fn type_check_module_decls_new_inner(
     ..Default::default()
   };
 
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl
       && def.typ.is_known()
     {
@@ -3182,7 +3303,7 @@ pub fn type_check_module_decls_new_inner(
   // on `def.typ.is_known()`), a def's param NAMES/defaults come from its
   // own BODY's `Lam` chain (`def_param_names`), not its declared type, so
   // an inferred-type def still registers its param names here.
-  for decl in &expanded {
+  for decl in &flat_expanded {
     if let Decl::Def(def) = &**decl {
       let self_atom = atoms.intern(GlobalRef::Local(def.name.clone()));
       register_def_params(&mut structs, self_atom, &def.term, &config, &mut atoms);
@@ -3303,7 +3424,8 @@ pub fn type_check_module_decls_new_inner(
       }
     }
   }
-  for decl_ctx in expanded {
+  let expanded_scoped = with_bodies_as_scoped(expanded.clone());
+  for decl_ctx in expanded_scoped {
     let decl = decl_ctx.value().clone();
     let result: Result<Decl, TypeError> = match decl {
       Decl::Use(ref u) => {
@@ -3392,7 +3514,7 @@ pub fn type_check_module_decls_new_inner(
         };
         let mut scoped_opens: Vec<&Open> = owned_opens.iter().collect();
         scoped_opens.push(&scoped_open_val);
-        let scoped_aliases = compute_unqualified_aliases(&known_globals, &scoped_opens);
+        let scoped_aliases = compute_unqualified_aliases(&known_globals, &structs, &scoped_opens);
         let mut scoped_config = config.clone();
         scoped_config.unqualified_aliases.extend(scoped_aliases);
 
@@ -3405,8 +3527,14 @@ pub fn type_check_module_decls_new_inner(
         match &**decl {
           Decl::Def(def) => {
             // Module-qualified -- see the identical comment at the
-            // ordinary `Decl::Def` arm above.
-            let capture_path = NamePath::from(path.clone()).extend_borrowed(&def.name);
+            // ordinary `Decl::Def` arm above. A `with`-block inner name
+            // already carries the block prefix, so it must not be prefixed
+            // a second time.
+            let capture_path = if def.name.remove_prefix(path).is_some() {
+              def.name.clone()
+            } else {
+              NamePath::from(path.clone()).extend_borrowed(&def.name)
+            };
             check_one_def_new(
               &mut mctx,
               &mut ctx,
@@ -4705,6 +4833,69 @@ mod test {
       "open Nat\ndef z : Nat := zero\ndef one : Nat := succ zero\n",
     );
     assert_eq!(report.passed(), 2, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_open_aliases_an_otherwise_unresolved_type() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "pub type Ns.T { ns_t }\nopen Ns {T}\ndef f (x : T) : T := x\n",
+    );
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_open_type_alias_does_not_shadow_a_bare_type() {
+    let env = ModuleCheckEnv::new();
+    // If the open stole `T`, the match's `t_bare` would not be a constructor
+    // of `Ns.T`.
+    let report = check_module_source(
+      &env,
+      "pub type T { t_bare }\npub type Ns.T { ns_t }\nopen Ns {T}\ndef f (x : T) : I64 := match x { t_bare => 1 }\n",
+    );
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_with_block_opens_its_sibling_names() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(&env, "with Ns { def a : I64 := 1\ndef b : I64 := a }\n");
+    assert_eq!(report.passed(), 2, "report: {report:?}");
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_with_block_open_does_not_leak_past_the_brace() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(&env, "with Ns { def a : I64 := 1 }\ndef c : I64 := a\n");
+    assert_eq!(report.passed(), 1, "report: {report:?}");
+    assert_eq!(report.failed(), 1, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_with_block_binder_shadows_a_sibling() {
+    let env = ModuleCheckEnv::new();
+    // If the block alias won over the binder, `a` here would be Bool.
+    let report = check_module_source(
+      &env,
+      "with Ns { def a : Bool := true\ndef b (a : I64) : I64 := a }\n",
+    );
+    assert_eq!(report.passed(), 2, "report: {report:?}");
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  #[test]
+  fn test_harness_nested_with_block_resolves_its_own_sibling() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "with A { with B { def c : I64 := 1\ndef d : I64 := c } }\n",
+    );
+    // The innermost block opens its own names (A.B.c). An OUTER block's
+    // names inside a nested block are not opened by the host's per-decl
+    // scoped-open model (no corpus case nests blocks).
+    assert_eq!(report.failed(), 0, "report: {report:?}");
   }
 
   #[test]
