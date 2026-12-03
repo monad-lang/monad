@@ -338,7 +338,7 @@ def rec_parent_shape (env : Environment) (parent : ConstantInfo) (v : RecursorVa
 def check_rules (env : Environment) (iv : InductiveVal) (v : RecursorVal) : Result KernelError Unit :=
     match (check_rule_list env iv (RecursorVal.rules_of v) 0i64) {
         Result.err e => Result.err e,
-        Result.ok _ => check_coverage iv v,
+        Result.ok _ => check_coverage env iv v,
     }
 
 #[terminating]
@@ -610,7 +610,23 @@ def compare_nfields (cv : ConstructorVal) (rule : RecursorRule) : Result KernelE
 /// CONSTRUCTOR side so a MISSING rule is caught even when every present rule is
 /// well formed.
 #[terminating]
-def check_coverage (iv : InductiveVal) (v : RecursorVal) : Result KernelError Unit :=
+/// Every constructor must have SOME rule.
+///
+/// The set is the PARENT's constructors, NOT the nested closure `allowed_ctors`
+/// computes. Two different questions need two different sets, and conflating them is a
+/// measured mistake: `Int`'s constructor fields mention `Nat`, so a closure-based
+/// coverage demanded a `Nat.zero` rule from `Int.rec`, which no recursor has -- the
+/// arena dropped from declaration 925 to 260 on that. Coverage asks "did the export
+/// drop a case of THIS inductive", so the parent's own constructors are exactly right.
+///
+/// (A nested recursor like `Lean.Syntax.rec_2` covers the nested types' constructors;
+/// whether the top-level constructors are then also required is a separate question
+/// from the foreign-constructor allowance, and is NOT settled here.)
+///
+/// This does NOT weaken what coverage exists to catch. `rec-missing-ih`/`unit-rec-rule`
+/// are about a rule claiming too FEW `nfields`, which `check_rule_nfields` enforces
+/// independently; coverage only asks that every constructor has a rule.
+def check_coverage (env : Environment) (iv : InductiveVal) (v : RecursorVal) : Result KernelError Unit :=
     match (first_uncovered (InductiveVal.ctors_of iv) (RecursorVal.rules_of v)) {
         Option.none => check_k_flag iv v,
         Option.some missing =>
