@@ -179,6 +179,29 @@ pub def Expr.is_neutral_head (e : Expr) : Bool :=
 /// than a guess.
 #[partial]
 pub def is_def_eq (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    /// Identical terms are definitionally equal, and answering that STRUCTURALLY
+    /// first is not a micro-optimisation.
+    ///
+    /// The general path whnf's both sides and then compares spines argument by
+    /// argument, recursing into each -- which re-traverses a large term once per
+    /// enclosing application. Measured: `is_def_eq a a` on a term with 800
+    /// applications takes 21 SECONDS, and one with 200 takes 4.2, i.e. it is
+    /// superlinear in a term compared against ITSELF, where the answer is known
+    /// before any reduction happens. `Init`'s declaration 630 reaches this by
+    /// comparing a 46044-byte lambda during argument checking; `is_def_eq` on that
+    /// lambda against itself times out past 120s.
+    ///
+    /// One linear pass beats the repeated traversal, and the answer cannot differ:
+    /// syntactically identical terms are convertible by reflexivity, whatever they
+    /// contain.
+    match Expr.struct_eq a b {
+        true => conv_yes,
+        false => is_def_eq_slow env ctx fuel a b,
+    }
+
+/// The ordinary conversion check, once the identical-term fast path has declined.
+#[partial]
+def is_def_eq_slow (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
     match whnf env ctx fuel a {
         WhnfResult.whnf_out_of_fuel => conv_stuck,
         WhnfResult.whnf_done a1 =>

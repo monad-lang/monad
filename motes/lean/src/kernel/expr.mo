@@ -167,6 +167,124 @@ pub instance Copy Expr {
     def copy (e : Expr) : Pair Expr Expr := Pair.pair e e
 }
 
+/// Structural equality: same shape, same leaves. NO normalization.
+///
+/// This is "are these the same term", not "are these convertible" -- the difference
+/// is why it can be a single linear pass. `conv` uses it as a fast path because
+/// syntactically identical terms are definitionally equal by reflexivity, and the
+/// general conversion path is superlinear: measured, `is_def_eq a a` on a term of
+/// 800 applications took 21 seconds, since every enclosing application re-traverses
+/// its whole spine.
+///
+/// Levels compare with `Level.is_equiv` rather than `Level.beq`, because two
+/// references to one constant at `max u v` and `max v u` are the same term for
+/// every purpose conversion cares about.
+#[partial]
+pub def Expr.struct_eq (a : Expr) (b : Expr) : Bool :=
+    match a {
+        expr_var ia =>
+            match b {
+                expr_var ib => I64.beq ia ib,
+                _ => false,
+            },
+        expr_sort ua =>
+            match b {
+                expr_sort ub => Level.is_equiv ua ub,
+                _ => false,
+            },
+        expr_const na la =>
+            match b {
+                expr_const nb lb => Expr.const_eq na la nb lb,
+                _ => false,
+            },
+        expr_app fa aa =>
+            match b {
+                expr_app fb ab => Expr.struct_eq_both fa aa fb ab,
+                _ => false,
+            },
+        expr_lam _ _ ta ba =>
+            match b {
+                expr_lam _ _ tb bb => Expr.struct_eq_both ta ba tb bb,
+                _ => false,
+            },
+        expr_forall _ _ ta ba =>
+            match b {
+                expr_forall _ _ tb bb => Expr.struct_eq_both ta ba tb bb,
+                _ => false,
+            },
+        expr_let _ ta va ba =>
+            match b {
+                expr_let _ tb vb bb => Expr.struct_eq_three ta va ba tb vb bb,
+                _ => false,
+            },
+        expr_lit la =>
+            match b {
+                expr_lit lb => Literal.beq la lb,
+                _ => false,
+            },
+        expr_proj sa ia xa =>
+            match b {
+                expr_proj sb ib xb => Expr.proj_eq sa ia xa sb ib xb,
+                _ => false,
+            },
+    }
+
+/// Both children agree (application, lambda and forall have the same shape).
+#[partial]
+def Expr.struct_eq_both (fa : Expr) (aa : Expr) (fb : Expr) (ab : Expr) : Bool :=
+    match Expr.struct_eq fa fb {
+        true => Expr.struct_eq aa ab,
+        false => false,
+    }
+
+/// A `let`'s three children all agree.
+#[partial]
+def Expr.struct_eq_three (ta : Expr) (va : Expr) (ba : Expr)
+    (tb : Expr) (vb : Expr) (bb : Expr) : Bool :=
+    match Expr.struct_eq_both ta va tb vb {
+        true => Expr.struct_eq ba bb,
+        false => false,
+    }
+
+/// The same constant at equivalent levels.
+pub def Expr.const_eq (na : Name) (la : List Level) (nb : Name) (lb : List Level) : Bool :=
+    match Name.beq na nb {
+        true => Expr.levels_equiv la lb,
+        false => false,
+    }
+
+/// Level lists pairwise equivalent.
+#[partial]
+pub def Expr.levels_equiv (la : List Level) (lb : List Level) : Bool :=
+    match la {
+        List.cons x xs =>
+            match lb {
+                List.cons y ys =>
+                    match Level.is_equiv x y {
+                        true => Expr.levels_equiv xs ys,
+                        false => false,
+                    },
+                List.empty => false,
+            },
+        List.empty =>
+            match lb {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+    }
+
+/// The same projection on equal scrutinees.
+#[partial]
+def Expr.proj_eq (sa : Name) (ia : I64) (xa : Expr) (sb : Name) (ib : I64) (xb : Expr) : Bool :=
+    match Name.beq sa sb {
+        true =>
+            match I64.beq ia ib {
+                true => Expr.struct_eq xa xb,
+                false => false,
+            },
+        false => false,
+    }
+
 // ─── Application spines ──────────────────────────────────────────────
 
 /// The head of an application spine: `h a b` yields `h`.
