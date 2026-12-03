@@ -285,7 +285,7 @@ pub def MlirType.memref_1d (n : I64) (elem : MlirType) : MlirType :=
     MlirType.memref_ [n] elem
 
 /// The element type a `Buf E` of kind `elem_kind` lowers to, using the
-/// runtime's `MONAD_ELEM_*` codes (`std/src/buf.mo`: 0=i64 1=f64 2=f32
+/// runtime's `MONAD_ELEM_*` codes (`init/src/buf.mo`: 0=i64 1=f64 2=f32
 /// 3=i32 4=u8).
 ///
 /// `U8` maps to `i8`, not to `i32`: a byte buffer is a byte buffer, and
@@ -343,6 +343,16 @@ pub def MlirOp.assign (name : String) (text : String) (loc : String) : MlirOp :=
 /// A value-binding op with a nested region: `%acc = scf.for ... -> (f64) {`.
 pub def MlirOp.assign_region (name : String) (text : String) (body : List MlirBlock) (loc : String) : MlirOp :=
     { lhs := "%" ++ name ++ " = ", text := text, body := body, loc := loc }
+
+/// A value-binding op whose LEFT-HAND SIDE is spelled whole, including the
+/// `": "`/`" = "` punctuation -- for a multi-result op, which `assign`'s
+/// single-`%name` shape cannot spell:
+/// `%tiled, %loops:3 = transform.structured.tile_using_for ...`.
+///
+/// The caller owns the sigils and the `= ` because the result list is the
+/// op's own syntax (`%loops:3` is a range, not a value name).
+pub def MlirOp.assign_lhs (lhs : String) (text : String) (loc : String) : MlirOp :=
+    { lhs := lhs, text := text, body := List.empty, loc := loc }
 
 // ─── block, function and module constructors ─────────────────────────
 

@@ -49,6 +49,7 @@ use lang::module {bench_step}
 use mlir::assembly {extract_assembly}
 use mlir::pipeline {
     MlirPipeline, cpu_pipeline, cpu_pipeline_string, gpu_pipeline, gpu_pipeline_string,
+    structured_pipeline, structured_pipeline_string,
 }
 use mlir::target {MlirTarget}
 use mlir::tool {MlirToolRun, run_mlir_opt, run_mlir_opt_verified, run_mlir_translate, tool_version}
@@ -107,7 +108,9 @@ def compile_kernels_with (plans : List KernelPlan) (dir : Path) (opts : KernelBu
     List.cons p rest => do {
         let t0 : I64 <- Bench.now;
         let here <- compile_kernel p dir opts mlir_v llc_v;
-        let _t : I64 <- bench_step opts.verbose (String.concat "  kernel: " p.name) t0 (String.length p.text);
+        let label : String := KernelPlan.build_label p;
+        let _t : I64 <- bench_step opts.verbose (String.concat "  kernel: " label) t0
+            (String.length (KernelPlan.build_text p));
         let later <- compile_kernels_with rest dir opts mlir_v llc_v;
         return (List.append here later)
     },
@@ -250,24 +253,63 @@ def first_reason (diagnostics : List KernelDiagnostic) : String := match diagnos
 
 // ─── the CPU path ────────────────────────────────────────────────────
 
+/// The CPU arm: the structured text first when the plan has one, then the
+/// scalar text. A structured TOOL failure falls back to the scalar object
+/// and says so -- the scalar path is the pre-Phase-6 compiler, so there is
+/// never a reason for a linalg lowering bug to cost a kernel.
 #[partial]
 def compile_ready_kernel (p : KernelPlan) (dir : Path) (opts : KernelBuildOptions)
     (mlir_v : String) (llc_v : String) : IO (List CompiledKernel) :=
+    match p.structured_text {
+        Option.some stext => do {
+            let r <- compile_cpu_text p stext structured_pipeline structured_pipeline_string
+                dir opts mlir_v llc_v;
+            match r {
+                Result.ok ks => IO.pure ks,
+                Result.err message => do {
+                    structured_fallback p.name message;
+                    compile_scalar_ready p dir opts mlir_v llc_v
+                },
+            }
+        },
+        Option.none => compile_scalar_ready p dir opts mlir_v llc_v,
+    }
+
+/// The scalar arm, unchanged from Phase 2: a tool failure is the ordinary
+/// body and the differential's marker stays exactly as it was.
+#[partial]
+def compile_scalar_ready (p : KernelPlan) (dir : Path) (opts : KernelBuildOptions)
+    (mlir_v : String) (llc_v : String) : IO (List CompiledKernel) := do {
+    let r <- compile_cpu_text p p.text cpu_pipeline cpu_pipeline_string dir opts mlir_v llc_v;
+    match r {
+        Result.ok ks => IO.pure ks,
+        Result.err message => tool_failed p.name message,
+    }
+}
+
+/// Compile `text` with `pipeline`, cache-keyed on BOTH (the rendered
+/// pipeline is part of the key, so a structured and a scalar object for the
+/// same kernel can never collide). The result carries the tool's message
+/// instead of logging it, so the caller chooses the fallback wording.
+#[partial]
+def compile_cpu_text (p : KernelPlan) (text : String) (pipeline : MlirPipeline)
+    (pipeline_s : String) (dir : Path) (opts : KernelBuildOptions)
+    (mlir_v : String) (llc_v : String) : IO (Result String (List CompiledKernel)) :=
     if opts.enabled
     then do {
-        let hash : String := kernel_key p.text cpu_pipeline_string opts.triple mlir_v llc_v;
+        let hash : String := kernel_key text pipeline_s opts.triple mlir_v llc_v;
         let a : KernelArtifacts := artifact_paths dir hash;
         let hit <- IO.file_exists a.object;
         if hit
         then do {
             let k : CompiledKernel := CompiledKernel.mk p.name p.abi a.object false;
-            return [k]
+            IO.pure (Result.ok [k])
         }
-        else compile_miss p a.mlir a.lowered a.ll a.object a.object_tmp
+        else compile_cpu_miss p text pipeline a.mlir a.lowered a.ll a.object a.object_tmp
     }
     else do {
         let a : NamedArtifacts := named_artifact_paths dir (file_stem p.name);
-        compile_miss p a.mlir a.lowered a.ll a.object
+        compile_cpu_miss p text pipeline a.mlir a.lowered a.ll a.object
             (Path.path (String.concat (Path.to_string a.object) ".tmp"))
     }
 
@@ -275,25 +317,29 @@ def compile_ready_kernel (p : KernelPlan) (dir : Path) (opts : KernelBuildOption
 /// place only when it is complete. A hit test is a bare `file_exists`, so a
 /// truncated object must never acquire its final name.
 #[partial]
-def compile_miss (p : KernelPlan) (mlir : Path) (lowered : Path) (ll : Path)
-    (obj : Path) (tmp : Path) : IO (List CompiledKernel) := do {
+def compile_cpu_miss (p : KernelPlan) (text : String) (pipeline : MlirPipeline)
+    (mlir : Path) (lowered : Path) (ll : Path)
+    (obj : Path) (tmp : Path) : IO (Result String (List CompiledKernel)) := do {
     let _mk <- mkdir_parent mlir;
-    let _w <- IO.write_file mlir p.text;
-    let opt <- run_mlir_opt cpu_pipeline (Path.to_string mlir) (Path.to_string lowered);
-    if Bool.not (MlirToolRun.is_ok opt) then tool_failed p.name (MlirToolRun.message opt)
+    let _w <- IO.write_file mlir text;
+    let opt <- run_mlir_opt pipeline (Path.to_string mlir) (Path.to_string lowered);
+    if Bool.not (MlirToolRun.is_ok opt)
+    then IO.pure (Result.err (MlirToolRun.message opt))
     else do {
         let tr <- run_mlir_translate (Path.to_string lowered) (Path.to_string ll);
-        if Bool.not (MlirToolRun.is_ok tr) then tool_failed p.name (MlirToolRun.message tr)
+        if Bool.not (MlirToolRun.is_ok tr)
+        then IO.pure (Result.err (MlirToolRun.message tr))
         else do {
             let rc <- compile_ir_to_obj ll tmp;
-            if Bool.not (I64.beq rc 0) then tool_failed p.name "llc failed on the translated kernel"
+            if Bool.not (I64.beq rc 0)
+            then IO.pure (Result.err "llc failed on the translated kernel")
             else do {
                 let moved <- exec_cmd "mv" ["-f", Path.to_string tmp, Path.to_string obj];
                 if Bool.not (I64.beq moved 0)
-                then tool_failed p.name "could not move the kernel object into place"
+                then IO.pure (Result.err "could not move the kernel object into place")
                 else do {
                     let k : CompiledKernel := CompiledKernel.mk p.name p.abi obj false;
-                    return [k]
+                    IO.pure (Result.ok [k])
                 }
             }
         }
@@ -305,6 +351,15 @@ def tool_failed (name : String) (message : String) : IO (List CompiledKernel) :=
     fail_line (String.concat_all ["kernel '", name, "' compiles as its ordinary body: ", message]);
     return List.empty
 }
+
+/// A structured lowering failure is NOT the ordinary-body fallback: the
+/// scalar kernel object still compiles. The wording deliberately differs
+/// from `tool_failed`'s marker, which the Phase 3 differential greps.
+#[partial]
+def structured_fallback (name : String) (message : String) : IO Unit :=
+    fail_line (String.concat_all [
+        "kernel '", name, "' uses the scalar kernel object: structured lowering failed: ", message,
+    ])
 
 #[partial]
 def report_not_a_kernel (name : String) (diags : List KernelDiagnostic) : IO Unit := match diags {

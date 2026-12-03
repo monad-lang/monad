@@ -46,6 +46,7 @@ members = [
   "motes/ffi_example",
   "motes/kernel_example",
   "motes/kernel_gpu_example",
+  "motes/tensor",
   "motes/fmt",
   "motes/http",
   "motes/json",
@@ -226,6 +227,11 @@ path = "sys"
 
 [workspace.dependencies.toml]
 path = "motes/toml"
+
+# MLIR Phase 6's provisional tensor surface (`motes/tensor/`). It folds into
+# `computational`'s mote when that plan starts (plans/DEPS.md).
+[workspace.dependencies.tensor]
+path = "motes/tensor"
 
 [workspace.dependencies.time]
 path = "motes/time"

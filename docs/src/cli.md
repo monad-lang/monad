@@ -410,6 +410,20 @@ lowers those files and runs them under `mlir-runner`, which is how a kernel's
 numbers are asserted without linking. A kernel whose shape the runner cannot
 print (`f64`, rank-2 buffers) is skipped with a line saying so.
 
+A kernel whose whole body is one
+`Tensor.matmul_kernel a b (Shared.of c) m k n` call followed by `IO.pure c`
+(the kernel ABI `motes/tensor/src/kernel.mo` provides; the host-facing
+`Tensor.matmul_into` is pure and not a kernel body) is lowered as a rank-2
+`linalg.matmul` and tiled by a transform-dialect schedule instead of as
+counted walks. `monad kernels` marks it
+`[structured]`. The tile size and pass order were measured, not guessed;
+`scripts/check-mlir-linalg.sh` builds the naive and structured forms of the
+same matmul, asserts the structured artifacts really carry `linalg.matmul`
+and the schedule, and (`--require-win`, manual) requires the structured arm
+to be faster. Any other body, or a structured lowering that fails, falls
+back to the ordinary scalar kernel object — the build log says which, and
+the C ABI is the same either way.
+
 `--gpu-dir DIR` writes `<stem>.gpu.mlir` for each GPU-ready kernel — a
 `module attributes {gpu.container_module}` holding the device
 `gpu.module`/`gpu.func` and a host `<stem>__launch` function with the

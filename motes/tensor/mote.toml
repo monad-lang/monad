@@ -1,0 +1,29 @@
+# The provisional tensor surface for MLIR Phase 6.
+#
+# `motes/tensor/` is deliberately small and explicitly provisional: the real
+# shape-indexed `Tensor (shape : List Nat) A` belongs to
+# `plans/library-ideas/computational.md`, which is at 0%. This mote is the
+# test surface for the `linalg` front door, and it folds into that plan's
+# mote when it starts (the ownership split is in `plans/DEPS.md`).
+#
+# A LIBRARY with a thin `[[bin]]`: the bin is the Phase 6 benchmark
+# (`scripts/check-mlir-linalg.sh`), not the API. There is no `[affine]`
+# exception -- the combinators are written in the same `Shared`-borrow shape
+# the kernel examples use.
+[mote]
+name = "tensor"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[[bin]]
+name = "tensor-bench"
+path = "src/main.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true

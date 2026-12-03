@@ -95,6 +95,10 @@ def test_golden_branching : IO Bool :=
 def test_golden_gpu_saxpy : IO Bool :=
     golden_is_exact "gpu_saxpy"
 
+#[test]
+def test_golden_structured_matmul : IO Bool :=
+    golden_is_exact "structured_matmul"
+
 /// The shared body: compare, and on a mismatch print WHY so the failure is
 /// actionable from the test transcript alone.
 ///
@@ -162,13 +166,14 @@ def test_an_unknown_golden_is_none : Bool :=
         Option.none => true,
     }
 
-/// The registry is non-empty AND the four shapes the file documents are
-/// all present. A registry that lost an entry would otherwise pass every
+/// The registry is non-empty AND every shape the file documents is
+/// present. A registry that lost an entry would otherwise pass every
 /// per-golden test above (they would simply not run), which is the silent
 /// failure a `List.map`-over-a-registry harness is prone to.
 #[test]
-def test_the_registry_has_all_four_shapes : Bool :=
+def test_the_registry_has_every_documented_shape : Bool :=
     List.any (fn n => String.beq n "scalar_saxpy") golden_names
         && List.any (fn n => String.beq n "loop_carried") golden_names
         && List.any (fn n => String.beq n "branching") golden_names
         && List.any (fn n => String.beq n "gpu_saxpy") golden_names
+        && List.any (fn n => String.beq n "structured_matmul") golden_names

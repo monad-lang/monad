@@ -949,6 +949,18 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-differential.sh --require "$MONAD_CI_BIN"
 
+      # Phase 6: the linalg front door. Builds one binary containing the
+      # naive and the structured forms of the same 192x192 matmul, asserts
+      # the structured kernel really took the tiled `linalg.matmul` path (a
+      # silent fallback would make the two arms the same kernel), and checks
+      # both results. Timing is manual (`--require-win`), not a CI gate: a
+      # shared runner is too noisy for a millisecond comparison.
+      - name: MLIR linalg front door (naive vs tiled matmul)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-mlir-linalg.sh --require "$MONAD_CI_BIN"
+
       # Phase 4: GPU codegen, hardware-free. `monad kernels --gpu-dir`
       # renders a `gpu.module` + host launch per GPU-ready kernel; the
       # script lowers it through the pinned NVVM pipeline and compares the

@@ -6,8 +6,8 @@
 ///
 /// `monad kernels motes/kernel_example` prints each verdict; a kernel that is
 /// not ready still compiles, as its ordinary body.
-use std::buf {
-    Buf, Buf.from_list_f32, Buf.get_f32, Buf.new_f32, Buf.set_f32, Buf.to_list_f32,
+use init::buf {
+    Buf, Buf.from_list_f32, Buf.get_f32, Buf.new_f32_own, Buf.set_f32, Buf.to_list_f32,
 }
 open IO {println}
 
@@ -106,7 +106,7 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32)
 def main : IO Unit := do {
     println (I64.to_string (axpy_clamped 3 4 5));
     println (I64.to_string (axpy_clamped 2 (0 - 7) 3));
-    let dst <- Buf.new_f32 4;
+    let dst := Buf.new_f32_own 4;
     let x <- Buf.from_list_f32 [1.0f32, 2.0f32, 3.0f32, 4.0f32];
     let y <- Buf.from_list_f32 [10.0f32, 20.0f32, 30.0f32, 40.0f32];
     let dst2 <- saxpy dst x y 4 4 4 2.0f32;
@@ -115,7 +115,7 @@ def main : IO Unit := do {
     // 4x4 matmul: A = all 1.0, B = all 2.0 -> every C element is 8.0.
     let a <- Buf.from_list_f32 (repeat_f32 16 1.0f32);
     let b <- Buf.from_list_f32 (repeat_f32 16 2.0f32);
-    let c <- Buf.new_f32 16;
+    let c := Buf.new_f32_own 16;
     let c2 <- matmul a b c 16 16 16 4 4 4;
     let cells <- Buf.to_list_f32 c2;
     print_list cells

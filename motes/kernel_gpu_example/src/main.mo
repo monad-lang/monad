@@ -20,19 +20,11 @@
 /// `Buf` could not do because handing it to a write consumes it.
 ///
 /// Run by `scripts/check-gpu-execution.sh`, never by the default sweep.
-use std::buf {
-    Buf, Buf.from_list_f32, Buf.get_f32, Buf.new_f32, Buf.set_f32,
+use init::buf {
+    Buf, Buf.from_list_f32, Buf.get_f32, Buf.new_f32_own, Buf.set_f32,
+    Buf.set_f32_own,
 }
 open IO {println}
-
-/// The pure consume-and-return write, declared locally.
-///
-/// `init/src/buf.mo` now carries this surface ungated, but the example keeps
-/// its own package-private spelling of the same wired target so it stands
-/// alone (the `motes/wasmonad` precedent). Threading the returned handle is
-/// what lets a plain `Buf` destination cross an iteration without `Shared`.
-#[native "buf_set_f32_own"]
-priv def buf_set_f32_own (b : Buf F32) (i : I64) (v : F32) : Buf F32
 
 // ─── the kernels ─────────────────────────────────────────────────────
 
@@ -112,7 +104,7 @@ def ref_saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (i : I64) (n : I64) (a : F32) : Buf F32 :=
     if I64.lt i n
     then ref_saxpy
-        (buf_set_f32_own dst i
+        (Buf.set_f32_own dst i
             (a * Buf.get_f32 (Shared.of x) i + Buf.get_f32 (Shared.of y) i))
         x y (i + 1) n a
     else dst
@@ -139,7 +131,7 @@ def ref_matmul_cell (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
         let idx := i * n + j in
         let v := Buf.get_f32 (Shared.of c) idx
             + Buf.get_f32 a (i * kdim + p) * Buf.get_f32 b (p * n + j) in
-        ref_matmul_cell a b (buf_set_f32_own c idx v) i j (p + 1) n kdim
+        ref_matmul_cell a b (Buf.set_f32_own c idx v) i j (p + 1) n kdim
     else c
 
 // ─── inputs and comparison ───────────────────────────────────────────
@@ -190,13 +182,13 @@ def main : IO I64 := do {
     // The kernel CONSUMES its buffers (that is the affine surface), so the
     // reference gets its own copies rather than borrowing the ones the launch
     // already moved.
-    let dst <- Buf.new_f32 1000;
+    let dst := Buf.new_f32_own 1000;
     let x <- Buf.from_list_f32 (index_list 1000 0);
     let y <- Buf.from_list_f32 (repeat_f32 1000 1.0f32);
     let got <- saxpy dst x y 1000 1000 1000 2.0f32;
     let rx <- Buf.from_list_f32 (index_list 1000 0);
     let ry <- Buf.from_list_f32 (repeat_f32 1000 1.0f32);
-    let want <- Buf.new_f32 1000;
+    let want := Buf.new_f32_own 1000;
     let want_done := ref_saxpy want rx ry 0 1000 2.0f32;
     let ok1 <- same_buffer got want_done 0 1000;
     let ok_a <- report "saxpy" ok1;
@@ -204,11 +196,11 @@ def main : IO I64 := do {
     // matmul: A is all 1, B is all 2; every C cell is 8 terms of 2 = 16.
     let aa <- Buf.from_list_f32 (repeat_f32 64 1.0f32);
     let bb <- Buf.from_list_f32 (repeat_f32 64 2.0f32);
-    let cc <- Buf.new_f32 64;
+    let cc := Buf.new_f32_own 64;
     let m_got <- matmul aa bb cc 64 64 64 8 8 8;
     let ra <- Buf.from_list_f32 (repeat_f32 64 1.0f32);
     let rb <- Buf.from_list_f32 (repeat_f32 64 2.0f32);
-    let m_want <- Buf.new_f32 64;
+    let m_want := Buf.new_f32_own 64;
     let m_want_done := ref_matmul (Shared.of ra) (Shared.of rb) m_want 0 8 8 8;
     let ok2 <- same_buffer m_got m_want_done 0 64;
     let ok_b <- report "matmul" ok2;

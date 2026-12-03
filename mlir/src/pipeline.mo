@@ -140,6 +140,56 @@ pub def cpu_steps : List MlirPipelineStep := [
 pub def cpu_pipeline : MlirPipeline :=
     { anchor := "builtin.module", steps := cpu_steps, label := "cpu" }
 
+// ─── the structured (linalg) pipeline ────────────────────────────────
+//
+// A SEPARATE pipeline rather than extra steps in `cpu_steps`: the CPU list
+// is pinned byte-for-byte by `test_cpu_pipeline_string_matches_the_measured_one`
+// and duplicated in `scripts/check-mlir-toolchain.sh` and
+// `check-mlir-probes.sh`, and those scripts prove the pipeline that every
+// ordinary kernel uses. The structured list has its own artifact key (the
+// rendered pipeline is hashed), so the two cannot collide.
+//
+// Two details are measured, not stylistic:
+//
+//   * `transform-interpreter` runs FIRST, while the payload module still
+//     carries the private `@__transform_main`; `symbol-dce` deletes it
+//     immediately, before any conversion pass would see a dialect
+//     `mlir-translate` does not register.
+//   * `lower-affine` + `canonicalize` after `convert-linalg-to-loops`, and
+//     then `lower-affine` + `convert-arith-to-llvm` AGAIN after
+//     `finalize-memref-to-llvm`. The finalizer emits `affine.apply` and
+//     `arith.constant` for subview strides; without the second pair
+//     `mlir-translate` fails with "Dialect `affine' not found". And without
+//     `canonicalize`, the tiled subview address arithmetic is not folded:
+//     measured 192x192, tiling ran at ~38 ms vs ~15 ms naive -- the
+//     canonicalize is what turns that into ~7.7 ms.
+
+/// The structured pipeline's passes, in order. `transform-interpreter` and
+/// `symbol-dce` are present because every structured module carries its
+/// schedule; the second `lower-affine`/`convert-arith-to-llvm` pair is
+/// explained above.
+pub def structured_steps : List MlirPipelineStep := [
+    MlirPipelineStep.step "transform-interpreter",
+    MlirPipelineStep.step "symbol-dce",
+    MlirPipelineStep.step "convert-linalg-to-loops",
+    MlirPipelineStep.step "lower-affine",
+    MlirPipelineStep.step "canonicalize",
+    MlirPipelineStep.step "convert-scf-to-cf",
+    MlirPipelineStep.step "expand-strided-metadata",
+    MlirPipelineStep.step "convert-arith-to-llvm",
+    MlirPipelineStep.step "convert-cf-to-llvm",
+    MlirPipelineStep.step "finalize-memref-to-llvm",
+    MlirPipelineStep.step "lower-affine",
+    MlirPipelineStep.step "convert-arith-to-llvm",
+    MlirPipelineStep.flagged "convert-func-to-llvm" "use-bare-ptr-memref-call-conv=1",
+    MlirPipelineStep.step "reconcile-unrealized-casts",
+]
+
+/// The structured pipeline: `linalg` down to the `llvm` dialect, with the
+/// same bare-pointer ABI decision as the CPU pipeline.
+pub def structured_pipeline : MlirPipeline :=
+    { anchor := "builtin.module", steps := structured_steps, label := "structured" }
+
 // ─── the GPU pipelines ───────────────────────────────────────────────
 //
 // Two, not one, and the split is the ABI decision again. `gpu.launch_func`
@@ -345,6 +395,13 @@ def step_text_with_separator (s : MlirPipelineStep) (last : Bool) : String :=
 /// proof stops being a proof of what ships.
 pub def cpu_pipeline_string : String := render cpu_pipeline
 
+/// The structured pipeline as `mlir-opt` takes it. Pinned by
+/// `test_structured_pipeline_string_matches_the_measured_one`, and repeated
+/// verbatim in `scripts/check-mlir-linalg.sh`, which lowers a real
+/// structured kernel with it -- the same "the script and the compiler must
+/// run the same pipeline" contract as the CPU string.
+pub def structured_pipeline_string : String := render structured_pipeline
+
 /// `gpu_pipeline` for `target` as `mlir-opt` takes it.
 #[partial]
 pub def gpu_pipeline_string (target : MlirTarget) (opt_level : I64) : String :=
@@ -370,6 +427,33 @@ def test_cpu_pipeline_keeps_the_three_omitted_by_default_passes : Bool :=
     let s := cpu_pipeline_string in
     String.contains s "expand-strided-metadata"
         && String.contains s "finalize-memref-to-llvm"
+        && String.contains s "reconcile-unrealized-casts"
+
+/// The structured pipeline, byte for byte. `scripts/check-mlir-linalg.sh`
+/// repeats this string verbatim to lower a real structured kernel, so a
+/// change here without the matching script edit would make the script
+/// prove a pipeline the compiler no longer runs.
+#[test]
+def test_structured_pipeline_string_matches_the_measured_one : Bool :=
+    String.beq structured_pipeline_string
+        "builtin.module(transform-interpreter,symbol-dce,convert-linalg-to-loops,lower-affine,canonicalize,convert-scf-to-cf,expand-strided-metadata,convert-arith-to-llvm,convert-cf-to-llvm,finalize-memref-to-llvm,lower-affine,convert-arith-to-llvm,convert-func-to-llvm{use-bare-ptr-memref-call-conv=1},reconcile-unrealized-casts)"
+
+/// The structured passes whose ABSENCE is a measured failure, not a style
+/// preference. `transform-interpreter`/`symbol-dce` run the schedule and
+/// delete it; `canonicalize` is what folds tiled subview arithmetic (without
+/// it tiling measured ~38 ms vs ~15 ms naive); the second
+/// `lower-affine`/`convert-arith-to-llvm` pair is what `mlir-translate`
+/// needs after `finalize-memref-to-llvm` emits `affine.apply`.
+#[test]
+def test_the_structured_pipeline_keeps_the_measured_passes : Bool :=
+    let s := structured_pipeline_string in
+    String.contains s "transform-interpreter"
+        && String.contains s "symbol-dce"
+        && String.contains s "convert-linalg-to-loops"
+        && String.contains s "lower-affine,canonicalize"
+        && String.contains s "canonicalize,convert-scf-to-cf"
+        && String.contains s "finalize-memref-to-llvm,lower-affine,convert-arith-to-llvm"
+        && String.contains s "convert-func-to-llvm{use-bare-ptr-memref-call-conv=1}"
         && String.contains s "reconcile-unrealized-casts"
 
 /// The bare-pointer ABI flag, and its exact spelling for each pass. The two

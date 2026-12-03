@@ -29,7 +29,7 @@
 /// Run it through `scripts/check-mlir-bench.sh`; `monad test bench` sees no
 /// `#[test]` here and reports a no-tests skip.
 use std::bench {Bench.now}
-use std::buf {Buf, Buf.get_f32, Buf.new_f32, Buf.set_f32}
+use init::buf {Buf, Buf.get_f32, Buf.new_f32_own, Buf.set_f32, Buf.set_f32_own}
 open IO {println}
 
 // ─── the kernels ─────────────────────────────────────────────────────
@@ -98,20 +98,12 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32)
 
 // ─── setup ───────────────────────────────────────────────────────────
 
-#[terminating]
-def fill_loop (b : Shared (Buf F32)) (i : I64) (n : I64) (v : F32) : IO Unit :=
-    if I64.lt i n
-    then do {
-        let _w <- Buf.set_f32 (Shared.get b) i v;
-        fill_loop b (i + 1) n v
-    }
-    else IO.pure Unit.unit
-
 /// Fill every element with `v` once, outside the timed region.
-def fill_buf (b : Buf F32) (n : I64) (v : F32) : IO (Buf F32) := do {
-    let _ <- fill_loop (Shared.of b) 0 n v;
-    IO.pure b
-}
+#[terminating]
+def fill_loop (b : Buf F32) (i : I64) (n : I64) (v : F32) : Buf F32 :=
+    if I64.lt i n
+    then fill_loop (Buf.set_f32_own b i v) (i + 1) n v
+    else b
 
 // ─── timed drivers ───────────────────────────────────────────────────
 
@@ -146,11 +138,11 @@ def print_check (label : String) (v : F32) : IO Unit :=
 
 def main : IO Unit := do {
     let n : I64 := 1048576;
-    let dst0 <- Buf.new_f32 n;
-    let x0 <- Buf.new_f32 n;
-    let y0 <- Buf.new_f32 n;
-    let x <- fill_buf x0 n 1.0f32;
-    let y <- fill_buf y0 n 1.0f32;
+    let dst0 := Buf.new_f32_own n;
+    let x0 := Buf.new_f32_own n;
+    let y0 := Buf.new_f32_own n;
+    let x := fill_loop x0 0 n 1.0f32;
+    let y := fill_loop y0 0 n 1.0f32;
     let t0 <- Bench.now;
     let dst <- saxpy_iters 0 20 dst0 x y;
     let t1 <- Bench.now;
@@ -158,11 +150,11 @@ def main : IO Unit := do {
     print_check "saxpy_check" (Buf.get_f32 (Shared.of dst) 0);
 
     let len : I64 := 4096;
-    let a0 <- Buf.new_f32 len;
-    let b0 <- Buf.new_f32 len;
-    let c0 <- Buf.new_f32 len;
-    let a <- fill_buf a0 len 1.0f32;
-    let b <- fill_buf b0 len 1.0f32;
+    let a0 := Buf.new_f32_own len;
+    let b0 := Buf.new_f32_own len;
+    let c0 := Buf.new_f32_own len;
+    let a := fill_loop a0 0 len 1.0f32;
+    let b := fill_loop b0 0 len 1.0f32;
     let t2 <- Bench.now;
     let c <- matmul_iters 0 30 a b c0;
     let t3 <- Bench.now;
