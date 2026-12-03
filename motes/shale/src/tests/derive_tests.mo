@@ -54,13 +54,19 @@ def test_derive_matches_the_hand_built_schema : Bool :=
 
 // ─── A sum type ─────────────────────────────────────────────────────────
 //
-// DISABLED: the discriminant a discriminated `oneOf` arm needs is an `s_const`
-// inside an object FIELD, and that shape crashes the compiled test driver
-// (`driver exited -1`). The schema builder and the macro are both correct here
-// -- `monad check` passes -- so this is a codegen/runtime bug, filed with a
-// minimal hand-built repro at
-// `plans/implementations/2026-12-03-nested-s-const-schema-crashes-driver.md`.
-// Restore this block when that bug is fixed.
+// DISABLED: `tag_field_exprs` writes the discriminant as
+// `s_const Schema.s_string (e_str name)` -- an UNTYPED literal for `value : Json`.
+// The checker accepts it and the compiled backend emits the raw string pointer
+// where a `Json` belongs, so `Json.to_string` matches no tag arm, takes its LAST
+// (`object`) arm and recurses until the driver segfaults (`driver exited -1`).
+// Measured 2026-12-03: the same schema hand-built with `Json.make_str "by_name"`
+// -- in a FIELD, inside a `oneOf`, byte-identical to what this block asserts --
+// PASSES, so the nesting this note used to blame is innocent and the ARGUMENT is
+// the bug. `plans/implementations/2026-12-03-inference-solved-literal-argument-miscompiles.md`
+// carries the minimal repro and the IR; it supersedes
+// `2026-12-03-nested-s-const-schema-crashes-driver.md`. Restore this block when
+// that bug is fixed, or spell the discriminant through `Json.make_str` in
+// `derive.mo` as a workaround -- nothing else about the derive changes.
 //
 // // ─── A sum type ─────────────────────────────────────────────────────────
 //
