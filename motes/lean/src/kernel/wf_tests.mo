@@ -296,3 +296,57 @@ def accepts_a_single_member_block : Bool :=
     let a : InductiveVal := InductiveVal.mk (nm "Solo") List.empty sort0
         (List.cons (nm "Solo") List.empty) (List.cons (nm "Solo.mk") List.empty) 0i64 0i64 false false in
     accepts_group (List.cons (const_induct a) List.empty)
+
+// ─── Nested inductives ───────────────────────────────────────────────
+
+/// An inductive whose constructor has a field of ANOTHER inductive's type.
+///
+/// `Init`'s `Lean.Syntax.node` is the real case: it has `Array Lean.Syntax` and
+/// `List Lean.Syntax` fields, so Lean generates `Lean.Syntax.rec_2` with three motives
+/// over `Lean.Syntax`, `Array Lean.Syntax` and `List Lean.Syntax`, and its rules run
+/// over the NESTED types' constructors (`List.nil`, `List.cons`) -- while `all` stays
+/// `[Lean.Syntax]`. A rule naming a nested constructor is therefore legal.
+///
+/// The allowance is a CLOSURE over the parent's constructor field types, not "any
+/// constructor": `extra-rec` fabricates rules pointing at arbitrary constructors and
+/// must still be rejected, which the next test pins.
+def env_with_nested (parent : String) (parent_ctor : String) (nested : String)
+    (nested_ctor : String) : Environment :=
+    let pv : ConstructorVal := ConstructorVal.mk (nm parent_ctor) List.empty
+        (expr_const (nm nested) List.empty) (nm parent) 0i64 0i64 1i64 in
+    let p : InductiveVal := InductiveVal.mk (nm parent) List.empty sort0
+        (List.cons (nm parent) List.empty) (List.cons (nm parent_ctor) List.empty)
+        0i64 0i64 false false in
+    let n : InductiveVal := InductiveVal.mk (nm nested) List.empty sort0
+        (List.cons (nm nested) List.empty) (List.cons (nm nested_ctor) List.empty)
+        0i64 0i64 false false in
+    let nv : ConstructorVal := ConstructorVal.mk (nm nested_ctor) List.empty sort0
+        (nm nested) 0i64 0i64 0i64 in
+    Environment.add_unchecked
+        (Environment.add_unchecked
+            (Environment.add_unchecked
+                (Environment.add_unchecked Environment.empty (const_induct p))
+                (const_ctor pv))
+            (const_induct n))
+        (const_ctor nv)
+
+/// A rule for a constructor of a NESTED inductive is accepted, which is what lets
+/// `Lean.Syntax.rec_2` through.
+#[test]
+def accepts_a_rule_for_a_nested_constructor : Bool :=
+    let env : Environment := env_with_nested "Outer" "Outer.mk" "Inner" "Inner.mk" in
+    accepts env (rec_of "Outer.rec" "Outer"
+        (List.cons (RecursorRule.mk (nm "Outer.mk") 1i64 (minor_body 3i64))
+            (List.cons (RecursorRule.mk (nm "Inner.mk") 0i64 (minor_body 3i64)) List.empty))
+        false 1i64)
+
+/// ... but a constructor belonging to an inductive the parent's fields do NOT mention
+/// is still foreign. This is the `extra-rec` shape: accepting any constructor at all
+/// would hand a fabricated recursor an inhabitant of `False`.
+#[test]
+def rejects_a_rule_for_an_unrelated_constructor : Bool :=
+    let env : Environment := env_with_nested "Outer" "Outer.mk" "Inner" "Inner.mk" in
+    rejects env (rec_of "Outer.rec" "Outer"
+        (List.cons (RecursorRule.mk (nm "Outer.mk") 1i64 (minor_body 3i64))
+            (List.cons (RecursorRule.mk (nm "Unrelated.mk") 0i64 (minor_body 3i64)) List.empty))
+        false 1i64)

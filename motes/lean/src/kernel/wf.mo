@@ -388,13 +388,129 @@ def check_rule_list (env : Environment) (iv : InductiveVal) (rules : List Recurs
 /// arguments than its type says it may, and that is how a `False` is built out
 /// of a legitimate `PUnit.rec`.
 def check_one_rule (env : Environment) (iv : InductiveVal) (all_rules : List RecursorRule) (rule : RecursorRule) (pos : I64) : Result KernelError Unit :=
-    if name_in (RecursorRule.ctor_of rule) (InductiveVal.ctors_of iv)
+    if name_in (RecursorRule.ctor_of rule) (allowed_ctors env iv)
     then match (check_rule_nfields env rule) {
         Result.err e => Result.err e,
         Result.ok _ => check_rule_rhs iv all_rules rule pos,
     }
     else Result.err (malformed (String.concat "recursor rule names foreign constructor "
         (Name.to_string (RecursorRule.ctor_of rule))))
+
+/// Every constructor a rule may legally name: the parent's own, plus those of the
+/// NESTED inductives its fields mention, transitively.
+///
+/// A NESTED inductive is why `Lean.Syntax.rec_2`'s rules name `List.nil` while `all`
+/// is `[Lean.Syntax]`: `Lean.Syntax.node` has `Array Lean.Syntax` and `List Lean.Syntax`
+/// fields, so Lean generates a recursor with three motives -- over `Lean.Syntax`,
+/// `Array Lean.Syntax` and `List Lean.Syntax` (kernel `inductive.cpp`,
+/// `declare_recursors`: `nmotives = Cs.size()`, one per nested type, while `all` stays
+/// the top-level inductive) -- and its rules run over the nested types' constructors.
+///
+/// The closure is computed from the parent's CONSTRUCTOR FIELD TYPES rather than
+/// accepting any constructor. That distinction is load-bearing: the arena's
+/// `other/extra-rec` fabricates a recursor whose rules point at arbitrary
+/// constructors, and a check that allowed anything would hand it an inhabitant of
+/// `False`. Walking the fields keeps the allowed set to what the inductive can
+/// actually contain.
+///
+/// Bounded by `fuel`: a self-nested inductive (`Array Lean.Syntax` reaching
+/// `Lean.Syntax`) would otherwise not terminate the walk. `visited` is threaded so a
+/// shared nested type is expanded once.
+def allowed_ctors (env : Environment) (iv : InductiveVal) : List Name :=
+    ctors_closure env (InductiveVal.ctors_of iv) 8i64
+
+/// `xs ++ ys`, dropping any member of `ys` already in `xs`.
+#[terminating]
+def append_missing (xs : List Name) (ys : List Name) : List Name :=
+    match ys {
+        List.empty => xs,
+        List.cons y rest =>
+            match name_in y xs {
+                true => append_missing xs rest,
+                false => append_missing (List.append xs (List.cons y List.empty)) rest,
+            },
+    }
+
+/// Every constant name `e` mentions.
+#[terminating]
+def consts_of (e : Expr) : List Name :=
+    match e {
+        expr_const nm _ => List.cons nm List.empty,
+        expr_app f a => append_missing (consts_of f) (consts_of a),
+        expr_lam _ _ t b => append_missing (consts_of t) (consts_of b),
+        expr_forall _ _ t b => append_missing (consts_of t) (consts_of b),
+        expr_let _ t v b =>
+            append_missing (consts_of t)
+                (append_missing (consts_of v) (consts_of b)),
+        expr_proj _ _ s => consts_of s,
+        _ => List.empty,
+    }
+
+/// The inductive names `c`'s type mentions.
+def ind_names_of_ctor (env : Environment) (c : Name) : List Name :=
+    match (Environment.find env c) {
+        Option.some info =>
+            match info {
+                const_ctor cv => consts_of (ConstructorVal.ty_of cv),
+                _ => List.empty,
+            },
+        Option.none => List.empty,
+    }
+
+/// Every inductive name mentioned by the field types of `ctors`.
+#[terminating]
+def nested_ind_names (env : Environment) (ctors : List Name) : List Name :=
+    match ctors {
+        List.empty => List.empty,
+        List.cons c rest =>
+            append_missing (ind_names_of_ctor env c) (nested_ind_names env rest),
+    }
+
+/// The constructors of every inductive mentioned in `ctors`' field types.
+#[terminating]
+def ctors_closure_more (env : Environment) (ctors : List Name) (nested : List Name) (fuel : I64) : List Name :=
+    match nested {
+        List.empty => ctors,
+        List.cons n rest =>
+            match (Environment.find env n) {
+                Option.some info =>
+                    match info {
+                        const_induct niv =>
+                            ctors_closure_more env
+                                (append_missing ctors (InductiveVal.ctors_of niv))
+                                rest (I64.sub fuel 1i64),
+                        _ => ctors_closure_more env ctors rest fuel,
+                    },
+                Option.none => ctors_closure_more env ctors rest fuel,
+            },
+    }
+
+/// Every constructor a rule may legally name: the parent's own, plus those of the
+/// NESTED inductives its fields mention, transitively.
+///
+/// A NESTED inductive is why `Lean.Syntax.rec_2`'s rules name `List.nil` while `all`
+/// is `[Lean.Syntax]`: `Lean.Syntax.node` has `Array Lean.Syntax` and `List Lean.Syntax`
+/// fields, so Lean generates a recursor with three motives -- over `Lean.Syntax`,
+/// `Array Lean.Syntax` and `List Lean.Syntax` (kernel `inductive.cpp`,
+/// `declare_recursors`: `nmotives = Cs.size()`, one per nested type, while `all` stays
+/// the top-level inductive) -- and its rules run over the nested types' constructors.
+///
+/// The closure is computed from the parent's CONSTRUCTOR FIELD TYPES rather than
+/// accepting any constructor. That distinction is load-bearing: the arena's
+/// `other/extra-rec` fabricates a recursor whose rules point at arbitrary
+/// constructors, and a check that allowed anything would hand it an inhabitant of
+/// `False`. Walking the fields keeps the allowed set to what the inductive can
+/// actually contain.
+///
+/// Bounded by `fuel`: a self-nested inductive (`Array Lean.Syntax` reaching
+/// `Lean.Syntax`) would otherwise not terminate the walk.
+#[terminating]
+def ctors_closure (env : Environment) (ctors : List Name) (fuel : I64) : List Name :=
+    match I64.gt fuel 0i64 {
+        false => ctors,
+        true => ctors_closure_more env ctors
+            (nested_ind_names env ctors) fuel,
+    }
 
 /// A rule for a constructor with NO fields must BE the corresponding minor
 /// premise, because there is nothing else it could be.
