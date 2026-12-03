@@ -319,7 +319,34 @@ def ConvResult.decide_const (na : Name) (ua : List Level) (b : Expr) : ConvResul
                     },
                 false => conv_no,
             },
+        expr_lit lb => ConvResult.decide_literal_against_named na ua lb,
         _ => conv_no,
+    }
+
+/// A named constant against a literal: `Nat.zero` IS the literal `0`.
+///
+/// The mirror of `decide_literal_against`, and it is needed separately because
+/// `decide` dispatches on the LEFT term: `Nat.zero` reaches `decide_const` while
+/// `lit 0` reaches the literal arm. `whnf` does not rewrite either form, so a
+/// comparison sees whichever spelling the source used -- and `Init`'s `Nat.le`
+/// lemma has `Nat.zero` on one side and `OfNat.ofNat ... 0` (which whnf's to the
+/// literal) on the other, which is a rejection with no visible difference in the
+/// message.
+///
+/// Only `Nat.zero`/`0` and `Bool.false`/`false` qualify; every other constant is a
+/// genuine mismatch.
+def ConvResult.decide_literal_against_named (na : Name) (ua : List Level) (lb : Literal) : ConvResult :=
+    match lb {
+        literal_nat digits =>
+            match String.beq (Literal.normalize_nat digits) "0" {
+                true =>
+                    match String.beq (Name.to_string na) "Nat.zero" {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                false => conv_no,
+            },
+        literal_str _ => conv_no,
     }
 
 /// An application against an application: compare the two SPINES, argument by
