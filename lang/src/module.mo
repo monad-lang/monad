@@ -72,11 +72,11 @@ use lib::typecheck::meta_reflect {
     reify_decls_value_to_decls_s, term_free_var_name,
 }
 // The post-check declaration family (S5): elaboration produces
-// `CheckedDecl`, and the table is built from it. The legacy `Decl`
+// `Checked.Decl`, and the table is built from it. The legacy `Decl`
 // consumers convert back through the inverse bridge until S5.6.
 use lang::checked {
-    CheckedDecl, CheckedDef, checked_decls_of_decls, checked_decls_to_decls,
-    checked_def_of_def, checked_def_to_def, checked_table_of_checked_decls,
+    Checked.Decl, Checked.Def, Checked.decls_of_decls, Checked.decls_to_decls,
+    Checked.def_of_def, Checked.def_to_def, Checked.table_of_decls,
 }
 // Deliberately does NOT import `list_append`: this module declares its
 // own (see the comment above it), and AGENTS.md item 19 records that the
@@ -3146,40 +3146,40 @@ def elaborate_module_decls_go (scope : Scope) (decl_list : List Decl) (locals : 
 
 // --- The post-check elaboration family (S5.5) --------------------------
 //
-// The pipeline's own elaboration boundary: a `DeclS` or a `CheckedDecl`
-// goes in, a `CheckedDecl` comes out. A body's elaborated form is a core
+// The pipeline's own elaboration boundary: a `DeclS` or a `Checked.Decl`
+// goes in, a `Checked.Decl` comes out. A body's elaborated form is a core
 // `Term`, so there is no `Term -> Surface` inverse and the surface tree
 // cannot carry it; the post-check family is where an elaborated body
 // lives. The legacy `Decl` twins above stay as the type checker's own
 // working shape (the checker itself is unchanged) and disappear in S5.8.
 
 pub struct CheckedElab {
-    decls : List CheckedDecl,
+    decls : List Checked.Decl,
     failed : List String,
     errors : List String,
 }
 
-pub def checked_elab_decls (r : CheckedElab) : List CheckedDecl := r.decls
+pub def checked_elab_decls (r : CheckedElab) : List Checked.Decl := r.decls
 
 pub def checked_elab_failed (r : CheckedElab) : List String := r.failed
 
 pub def checked_elab_errors (r : CheckedElab) : List String := r.errors
 
-def mk_checked_elab (decls : List CheckedDecl) (failed : List String) (errors : List String)
+def mk_checked_elab (decls : List Checked.Decl) (failed : List String) (errors : List String)
     : CheckedElab :=
     { decls := decls, failed := failed, errors := errors }
 
-/// One `CheckedDecl`'s body, elaborated. Only a def carries one; every
+/// One `Checked.Decl`'s body, elaborated. Only a def carries one; every
 /// other checked form passes through unchanged, and a `__Dict_*` value
 /// def is left alone (`is_dict_value_def`), exactly like the legacy twin.
-pub def elaborate_decl_with_scope_checked (d : CheckedDecl) (scope : Scope) (locals : LocalScope)
-    : Result String CheckedDecl :=
+pub def elaborate_decl_with_scope_checked (d : Checked.Decl) (scope : Scope) (locals : LocalScope)
+    : Result String Checked.Decl :=
     match d {
-        CheckedDecl.def_cd df =>
-            if is_dict_value_def (checked_def_to_def df) then Result.ok d
+        Checked.Decl.def_cd df =>
+            if is_dict_value_def (Checked.def_to_def df) then Result.ok d
             else
-                match elaborate_def_with_scope (checked_def_to_def df) scope locals {
-                    Result.ok df_ => Result.ok (CheckedDecl.def_cd (checked_def_of_def df_)),
+                match elaborate_def_with_scope (Checked.def_to_def df) scope locals {
+                    Result.ok df_ => Result.ok (Checked.Decl.def_cd (Checked.def_of_def df_)),
                     Result.err e => Result.err e,
                 },
         _ => Result.ok d,
@@ -3187,16 +3187,16 @@ pub def elaborate_decl_with_scope_checked (d : CheckedDecl) (scope : Scope) (loc
 
 /// A checked decl's own name, for the `--verbose` report. Mirrors
 /// `decl_display_name` exactly: only a def and an inductive are named.
-pub def checked_decl_display_name (d : CheckedDecl) : String :=
+pub def checked_decl_display_name (d : Checked.Decl) : String :=
     match d {
-        CheckedDecl.def_cd df => show_name_path df.name,
-        CheckedDecl.inductive_cd i => show_name_path i.name,
+        Checked.Decl.def_cd df => show_name_path df.name,
+        Checked.Decl.inductive_cd i => show_name_path i.name,
         _ => "<non-def decl>",
     }
 
 #[partial]
 pub def elaborate_module_decls_reporting_checked
-    (scope : Scope) (decl_list : List CheckedDecl) (locals : LocalScope) : CheckedElab :=
+    (scope : Scope) (decl_list : List Checked.Decl) (locals : LocalScope) : CheckedElab :=
     match decl_list {
         List.empty => mk_checked_elab List.empty List.empty List.empty,
         List.cons d rest =>
@@ -3580,9 +3580,9 @@ def check_file_cached_mode (mode : AffineMode) (cache : ModuleInfoCache) (file_p
                 // classified by the mote's `[affine] mode` (see
                 // `check_module_with_scope_classified`'s own doc). The
                 // checker still reads the legacy family; the elaboration
-                // now produces `CheckedDecl`, so one conversion sits here
+                // now produces `Checked.Decl`, so one conversion sits here
                 // until S5.8a moves the checker.
-                let target : List Decl := checked_decls_to_decls em.target_decls;
+                let target : List Decl := Checked.decls_to_decls em.target_decls;
                 let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
                 // Each level bound with an explicit annotation rather
                 // than nested inline -- see `load_module_with_info`'s
@@ -3627,7 +3627,7 @@ pub def check_file_cached_from_source (cache : ModuleInfoCache) (file_path : Str
         Result.ok em => do {
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
             let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
-            let target : List Decl := checked_decls_to_decls em.target_decls;
+            let target : List Decl := Checked.decls_to_decls em.target_decls;
             let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
             let ok_result : FileCheckResult :=
                 { path := Path.unsafe file_path,
@@ -3800,7 +3800,7 @@ def check_buffer_ranged (cache : ModuleInfoCache) (file_path : String) (source :
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
             // The checker and the ranged/affine/view/opaque passes still
             // read the legacy family; one conversion here until S5.8a.
-            let target : List Decl := checked_decls_to_decls em.target_decls;
+            let target : List Decl := Checked.decls_to_decls em.target_decls;
             let diags <- check_module_with_scope_ranged em.scope target empty_locs (Option.some file_path) decl_ranges verbose;
             // The affine rule reaches the editor too, but only for a mote
             // that ENFORCES it. `RangedFileCheck` has no warning channel
@@ -6466,12 +6466,12 @@ pub def bench_step (verbose : Bool) (label : String) (t0 : I64) (forced : I64) :
 // canonical version, used identically by all of them from here on.
 pub struct ElaboratedModules {
     scope : Scope,
-    /// The target module's declarations, elaborated to `CheckedDecl` (S5.7).
+    /// The target module's declarations, elaborated to `Checked.Decl` (S5.7).
     /// The checker still works on the legacy family until S5.8a, so each
     /// checker entry converts once at its own boundary.
-    target_decls : List CheckedDecl,
+    target_decls : List Checked.Decl,
     /// The fully prepared whole-graph list, likewise checked.
-    elaborated_decls : List CheckedDecl,
+    elaborated_decls : List Checked.Decl,
     /// The `load_file_modules` result this elaboration was built from.
     ///
     /// Carried on the result so a caller that needs the raw module set
@@ -6710,20 +6710,20 @@ pub def elaborate_def_typs (decls : List Decl) (known_names : List Identifier) :
             List.cons d_ (elaborate_def_typs rest known_names)
     }
 
-/// The post-check twin (S5.5): a `CheckedDecl`'s def type IS a `Term`, so
+/// The post-check twin (S5.5): a `Checked.Decl`'s def type IS a `Term`, so
 /// the elaborated signature is written straight into it. Same `elaborate_def`
 /// and same `known_names`, so the result is byte-identical to the legacy
 /// `elaborate_def_typs` over the embedded list.
 #[partial]
-pub def elaborate_def_typs_checked (decls : List CheckedDecl) (known_names : List Identifier)
-    : List CheckedDecl :=
+pub def elaborate_def_typs_checked (decls : List Checked.Decl) (known_names : List Identifier)
+    : List Checked.Decl :=
     match decls {
         List.empty => List.empty,
         List.cons d rest =>
-            let d_ : CheckedDecl := match d {
-                CheckedDecl.def_cd df =>
-                    CheckedDecl.def_cd
-                        (checked_def_of_def (elaborate_def (checked_def_to_def df) known_names)),
+            let d_ : Checked.Decl := match d {
+                Checked.Decl.def_cd df =>
+                    Checked.Decl.def_cd
+                        (Checked.def_of_def (elaborate_def (Checked.def_to_def df) known_names)),
                 _ => d,
             } in
             List.cons d_ (elaborate_def_typs_checked rest known_names)
@@ -6734,11 +6734,11 @@ pub def elaborate_def_typs_checked (decls : List CheckedDecl) (known_names : Lis
 /// existence is dropped there. Per-declaration embedding, so a form the
 /// table drops never pays for a term embed it would have thrown away.
 #[terminating]
-pub def surface_decls_to_checked (ds : List DeclS) : List CheckedDecl :=
+pub def surface_decls_to_checked (ds : List DeclS) : List Checked.Decl :=
     match ds {
         List.empty => List.empty,
         List.cons d rest =>
-            List.append (checked_decls_of_decls (surface_decl_to_legacy d))
+            List.append (Checked.decls_of_decls (surface_decl_to_legacy d))
                 (surface_decls_to_checked rest),
     }
 
@@ -7876,9 +7876,9 @@ def elaborate_loaded_modules_groups
             let did_change : Bool := expansion.changed in
             let scope2 : Scope :=
                 if did_change then rebuild_target_scope target_mp dict_paramed2_s else scope in
-            let elaborated_decls : List CheckedDecl := surface_decls_to_checked dict_paramed2_s in
+            let elaborated_decls : List Checked.Decl := surface_decls_to_checked dict_paramed2_s in
             let known_names : List Identifier := names_of_checked_decls elaborated_decls in
-            let target_decls : List CheckedDecl :=
+            let target_decls : List Checked.Decl :=
                 elaborate_def_typs_checked (surface_decls_to_checked target_pre2_s) known_names in
             let raw_changed : Bool := expansion.raw_changed in
             let loaded_main_patched : LoadedModules :=
@@ -10446,7 +10446,7 @@ def test_elaborate_loaded_modules_resolves_file_with_no_use_decls : IO Bool := d
                 Result.err _ => return false,
                 Result.ok em => do {
                     let locals : LocalScope := { vars := List.empty, parent := Option.none };
-                    let target : List Decl := checked_decls_to_decls em.target_decls;
+                    let target : List Decl := Checked.decls_to_decls em.target_decls;
                     let diags <- check_module_with_scope em.scope target locals Option.none false;
                     return (match diags {
                         List.empty => true,

@@ -33,7 +33,7 @@
 /// transcribed, so the suite stays a unit test. The end-to-end pin against the
 /// real front end is `motes/kernel_example/`'s, in Phase 2's last item.
 use lang::checked {
-    CheckedDecl, CheckedDef, CheckedParam, checked_param_many,
+    Checked.Decl, Checked.Def, Checked.Param, Checked.param_many,
 }
 use lang::types {
     AttrArg, Attribute, Con, DebugName, Identifier, Literal, MatchCase,
@@ -80,31 +80,31 @@ def i64_ty : Term := Term.con (Con.mk (Identifier.id "I64") (bare_npath "I64") 0
 
 /// A `#[native name]`-attributed def with no body -- how `init/src/number.mo`
 /// declares `I64.add`.
-def native_def (name : String) (native_name : String) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) i64_ty Term.hole ([] : List TypeConstraint)
+def native_def (name : String) (native_name : String) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) i64_ty Term.hole ([] : List TypeConstraint)
         [Attribute.mk (Identifier.id "native")
             (List.cons (AttrArg.ident (Identifier.id native_name)) List.empty)]
         Visibility.package_private List.empty
 
 /// A plain def with a body.
-def mk_def (name : String) (body : Term) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) i64_ty body ([] : List TypeConstraint)
+def mk_def (name : String) (body : Term) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) i64_ty body ([] : List TypeConstraint)
         ([] : List Attribute) Visibility.package_private List.empty
 
-def mk_kernel (name : String) (typ : Term) (body : Term) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) typ body ([] : List TypeConstraint) kernel_attr
+def mk_kernel (name : String) (typ : Term) (body : Term) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) typ body ([] : List TypeConstraint) kernel_attr
         Visibility.package_private List.empty
 
 /// A `#[kernel]` def with an explicit PARAMETER LIST -- the shape every
 /// PARSED def has. `Def.params` is what bounds the peel `extract_kernel`
 /// applies, so a fixture that wants to prove the parameter chain is gone has
 /// to supply both halves.
-def mk_kernel_p (name : String) (typ : Term) (params : List CheckedParam) (term : Term) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) typ term ([] : List TypeConstraint) kernel_attr
+def mk_kernel_p (name : String) (typ : Term) (params : List Checked.Param) (term : Term) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) typ term ([] : List TypeConstraint) kernel_attr
         Visibility.package_private params
 
 /// One `(x : I64)` parameter.
-def p_i64 (x : String) : CheckedParam := checked_param_many (Identifier.id x) i64_ty
+def p_i64 (x : String) : Checked.Param := Checked.param_many (Identifier.id x) i64_ty
 
 /// `fn (a : I64) => fn (b : I64) => body` -- the arity every native binary op
 /// reaches the reducer with.
@@ -129,8 +129,11 @@ def bridge_body (arm_name : String) : Term :=
                     Option.none Option.none]))
                 (bound 1) (bound 0))))
 
-def table_of (defs : List CheckedDef) : HashMap String Term :=
-    build_def_table (List.map (fn d => CheckedDecl.def_cd d) defs)
+#[partial]
+def def_as_decl (d : Checked.Def) : Checked.Decl := Checked.Decl.def_cd d
+
+def table_of (defs : List Checked.Def) : HashMap String Term :=
+    build_def_table (List.map def_as_decl defs)
 
 /// The whole measured dictionary chain: `HAdd_A_A_A_add`, its dictionary and
 /// `Add_I64_add`. Shared by the two composition tests because it IS the claim
@@ -488,7 +491,7 @@ def test_inline_complete_has_no_unresolved_refs : Bool :=
 #[test]
 def test_call_sites_are_found_in_host_code : Bool :=
     let sites : List KernelCallSite :=
-        call_sites_of [CheckedDecl.def_cd (mk_def "main" (app (ref "saxpy") (ref "b")))] ["saxpy"]
+        call_sites_of [Checked.Decl.def_cd (mk_def "main" (app (ref "saxpy") (ref "b")))] ["saxpy"]
     in
     List.length sites == 1 && String.beq (hd_callee sites) "saxpy"
 
@@ -496,7 +499,7 @@ def test_call_sites_are_found_in_host_code : Bool :=
 /// the rule does not fire on ordinary code.
 #[test]
 def test_call_sites_ignore_non_kernels : Bool :=
-    List.is_empty (call_sites_of [CheckedDecl.def_cd (mk_def "main" (app (ref "println") (ref "s")))] ["saxpy"])
+    List.is_empty (call_sites_of [Checked.Decl.def_cd (mk_def "main" (app (ref "println") (ref "s")))] ["saxpy"])
 
 /// The arguments come out in WRITTEN order, which is what makes the position in
 /// the `dim` message mean anything. `saxpy dst 16` must report `[dst, 16]`, not
@@ -520,7 +523,7 @@ def test_call_site_arguments_are_in_written_order : Bool :=
 def test_a_spine_yields_one_call_site : Bool :=
     let call : Term := app (app (app (ref "k") (ref "a")) (ref "b")) (ref "c") in
     let sites : List KernelCallSite :=
-        call_sites_of [CheckedDecl.def_cd (mk_def "main" call)] ["k"] in
+        call_sites_of [Checked.Decl.def_cd (mk_def "main" call)] ["k"] in
     match sites {
         List.cons s rest => List.is_empty rest && I64.beq (List.length s.args) 3,
         _ => false,
@@ -532,10 +535,10 @@ def test_a_spine_yields_one_call_site : Bool :=
 #[test]
 def test_call_site_dimension_is_checked_at_the_call : Bool :=
     let variable : List KernelCallSite :=
-        call_sites_of [CheckedDecl.def_cd (mk_def "main" (app2 (ref "saxpy") (ref "dst") (ref "n")))] ["saxpy"]
+        call_sites_of [Checked.Decl.def_cd (mk_def "main" (app2 (ref "saxpy") (ref "dst") (ref "n")))] ["saxpy"]
     in
     let literal : List KernelCallSite :=
-        call_sites_of [CheckedDecl.def_cd (mk_def "main" (app2 (ref "saxpy") (ref "dst") (int_lit 16)))] ["saxpy"]
+        call_sites_of [Checked.Decl.def_cd (mk_def "main" (app2 (ref "saxpy") (ref "dst") (int_lit 16)))] ["saxpy"]
     in
     List.length (dim_diagnostics_for_sites variable [1]) == 1
         && List.is_empty (dim_diagnostics_for_sites literal [1])
@@ -546,9 +549,9 @@ def test_call_site_dimension_is_checked_at_the_call : Bool :=
 /// that no longer references its helper.
 #[test]
 def test_extract_kernel_inlines_and_reports_nothing : Bool :=
-    let helper : CheckedDecl := CheckedDecl.def_cd (mk_def "helper" (int_lit 3))
+    let helper : Checked.Decl := Checked.Decl.def_cd (mk_def "helper" (int_lit 3))
     in
-    let kernel : CheckedDecl := CheckedDecl.def_cd (mk_kernel "k" (Term.pi (binder_named (Identifier.id "n")) i64_ty i64_ty) (ref "helper"))
+    let kernel : Checked.Decl := Checked.Decl.def_cd (mk_kernel "k" (Term.pi (binder_named (Identifier.id "n")) i64_ty i64_ty) (ref "helper"))
     in
     let k : KernelExtract := extract_kernel (the_kernel [kernel]) [kernel, helper] List.empty []
     in
@@ -570,7 +573,7 @@ def test_extract_kernel_inlines_and_reports_nothing : Bool :=
 def test_extract_kernel_peels_the_parameter_chain : Bool :=
     let typ : Term := Term.pi (binder_named (Identifier.id "n")) i64_ty i64_ty
     in
-    let kernel : CheckedDecl := CheckedDecl.def_cd (mk_kernel_p "k" typ [p_i64 "n"] (lam "n" (int_lit 7)))
+    let kernel : Checked.Decl := Checked.Decl.def_cd (mk_kernel_p "k" typ [p_i64 "n"] (lam "n" (int_lit 7)))
     in
     let k : KernelExtract := extract_kernel (the_kernel [kernel]) [kernel] List.empty []
     in
@@ -585,7 +588,7 @@ def test_extract_kernel_peels_the_parameter_chain : Bool :=
 /// Without this, an unbounded strip would look correct on the test above.
 #[test]
 def test_extract_kernel_keeps_a_body_that_is_a_lambda : Bool :=
-    let kernel : CheckedDecl := CheckedDecl.def_cd (mk_kernel "k" i64_ty (lam "y" (ref "y")))
+    let kernel : Checked.Decl := Checked.Decl.def_cd (mk_kernel "k" i64_ty (lam "y" (ref "y")))
     in
     let k : KernelExtract := extract_kernel (the_kernel [kernel]) [kernel] List.empty []
     in
@@ -606,11 +609,11 @@ def test_extract_kernel_keeps_a_body_that_is_a_lambda : Bool :=
 /// false positive.
 #[test]
 def test_extract_kernel_reports_an_unresolved_reference : Bool :=
-    let a : CheckedDecl := CheckedDecl.def_cd (mk_def "a" (ref "b"))
+    let a : Checked.Decl := Checked.Decl.def_cd (mk_def "a" (ref "b"))
     in
-    let b : CheckedDecl := CheckedDecl.def_cd (mk_def "b" (ref "a"))
+    let b : Checked.Decl := Checked.Decl.def_cd (mk_def "b" (ref "a"))
     in
-    let kernel : CheckedDecl := CheckedDecl.def_cd (mk_kernel "k" i64_ty (ref "a"))
+    let kernel : Checked.Decl := Checked.Decl.def_cd (mk_kernel "k" i64_ty (ref "a"))
     in
     Bool.not (KernelExtract.ready (extract_kernel (the_kernel [kernel]) [kernel, a, b] List.empty []))
 
@@ -656,7 +659,7 @@ def nth_or_hole (xs : List Term) (i : I64) : Term := match xs {
 /// The first kernel in a decl list -- `extract_kernels`' own discovery, so the
 /// fixture and the extractor agree on what a kernel is.
 #[partial]
-def the_kernel (decls : List CheckedDecl) : CheckedDef := match extract_kernels decls {
+def the_kernel (decls : List Checked.Decl) : Checked.Def := match extract_kernels decls {
     List.empty => mk_def "" Term.hole,
     List.cons d _ => d,
 }

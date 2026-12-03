@@ -5,7 +5,7 @@ use lang::types {
 }
 use lang::module {}
 use llvm::ir {emit_module}
-use lang::checked {checked_defs_of_defs}
+use lang::checked {Checked.defs_of_defs}
 use lib::emit {compile_db_decls_ir}
 
 open Def {mk}
@@ -37,7 +37,7 @@ def extern_fixture (name : String) (param_ty : Term) (ret_ty : Term) (ext_args :
 /// Compile one def's module and test the rendered IR for `needle`.
 #[partial]
 def contains_def_ir (d : Def) (needle : String) : Bool :=
-    String.contains (emit_module (compile_db_decls_ir (checked_defs_of_defs (List.cons d List.empty)))) needle
+    String.contains (emit_module (compile_db_decls_ir (Checked.defs_of_defs (List.cons d List.empty)))) needle
 
 /// Each fixture's body is a `Term.lam` PER PARAM, because Monad encodes a
 /// def's parameters as the lambdas of its body (`collect_db_params`

@@ -49,7 +49,7 @@ use lang::module {
     surface_decls_to_checked, try_parse_decls_strict_s,
     checked_elab_decls, checked_elab_errors, checked_elab_failed,
 }
-use lang::checked {CheckedDecl, checked_decls_of_decls, checked_decls_to_decls}
+use lang::checked {Checked.Decl, Checked.decls_of_decls, Checked.decls_to_decls}
 use lib::elaborate {names_of_decls, names_of_checked_decls}
 use lib::typecheck::infer {empty_locals}
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
@@ -1077,11 +1077,11 @@ def test_surface_decls_to_checked_matches_the_embedded_conversion : Bool :=
     match decls_parser_s (Text.of_string s55_src) {
         ParseResult.fail _ => false,
         ParseResult.success _ ds_s =>
-            let direct : List CheckedDecl := surface_decls_to_checked ds_s in
-            let via_embed : List CheckedDecl :=
-                checked_decls_of_decls (surface_decls_to_legacy ds_s) in
-            String.beq (show_decls (checked_decls_to_decls direct))
-                (show_decls (checked_decls_to_decls via_embed)),
+            let direct : List Checked.Decl := surface_decls_to_checked ds_s in
+            let via_embed : List Checked.Decl :=
+                Checked.decls_of_decls (surface_decls_to_legacy ds_s) in
+            String.beq (show_decls (Checked.decls_to_decls direct))
+                (show_decls (Checked.decls_to_decls via_embed)),
     }
 
 #[test]
@@ -1101,10 +1101,10 @@ def test_elaborate_def_typs_checked_agrees_with_the_legacy_walk : Bool :=
         ParseResult.fail _ => false,
         ParseResult.success _ ds_s =>
             let legacy : List Decl := surface_decls_to_legacy ds_s in
-            let checked : List CheckedDecl := surface_decls_to_checked ds_s in
+            let checked : List Checked.Decl := surface_decls_to_checked ds_s in
             let known : List Identifier := names_of_decls legacy in
             String.beq
-                (show_decls (checked_decls_to_decls (elaborate_def_typs_checked checked known)))
+                (show_decls (Checked.decls_to_decls (elaborate_def_typs_checked checked known)))
                 (show_decls (elaborate_def_typs legacy known)),
     }
 
@@ -1118,7 +1118,7 @@ def test_elaborate_module_decls_reporting_checked_agrees_with_the_legacy_report 
             let checked_report :=
                 elaborate_module_decls_reporting_checked s54_scope (surface_decls_to_checked ds_s) empty_locals in
             String.beq
-                (show_decls (checked_decls_to_decls (checked_elab_decls checked_report)))
+                (show_decls (Checked.decls_to_decls (checked_elab_decls checked_report)))
                 (show_decls (best_effort_decls legacy_report))
                 && String.beq (s55_joined (checked_elab_failed checked_report))
                     (s55_joined (best_effort_failed legacy_report))

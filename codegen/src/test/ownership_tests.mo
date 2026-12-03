@@ -13,7 +13,7 @@ use lang::types {
     TypeConstraint, Visibility, binder_named, sentinel,
 }
 use lang::scope {build_scope_from_decls}
-use lang::checked {checked_decls_of_decls, checked_params_of_params}
+use lang::checked {Checked.decls_of_decls, Checked.params_of_params}
 use lib::ownership {
     DropBinding, OwnershipMode, OwnershipTables, alloc_fn_for_ctor, classify_program,
     drop_fn_for_type, drop_plan_for, insert_drops_before_rets, ownership_mode_of_env,
@@ -89,7 +89,7 @@ def test_ownership_mode_poison_and_on : Bool :=
 #[test]
 def test_monomorphic_non_copy_inductive_is_owned : Bool :=
     let tables : OwnershipTables :=
-        classify_program oscope (checked_decls_of_decls [odecl "Box" [Pair.pair "x" (oty "I64")]]) in
+        classify_program oscope (Checked.decls_of_decls [odecl "Box" [Pair.pair "x" (oty "I64")]]) in
     match drop_fn_for_type tables (oty "Box") {
         Option.some fn_ => String.beq fn_ "monad_owned_drop_Box",
         Option.none => false,
@@ -98,7 +98,7 @@ def test_monomorphic_non_copy_inductive_is_owned : Bool :=
 #[test]
 def test_generic_inductive_is_region : Bool :=
     let ind := oinductive "BoxG" [oparam "A" Term.hole] [octorr "boxg" [Pair.pair "x" (oty "A")]] List.empty in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [Decl.inductive_d ind]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [Decl.inductive_d ind]) in
     match drop_fn_for_type tables (oty "BoxG") {
         Option.none => true,
         Option.some _ => false,
@@ -111,7 +111,7 @@ def test_nullary_constructor_makes_the_type_region : Bool :=
             InductConstructor.mk (onp "mb_some") [oparam "x" (oty "Box")] Term.hole]
         List.empty in
     let box := odecl "Box" [Pair.pair "x" (oty "I64")] in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [box, Decl.inductive_d ind]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [box, Decl.inductive_d ind]) in
     match drop_fn_for_type tables (oty "MaybeBox") {
         Option.none => true,
         Option.some _ => false,
@@ -126,7 +126,7 @@ def test_containment_demotes_a_field_of_a_region_type : Bool :=
             InductConstructor.mk (onp "mb_some") [oparam "x" (oty "Box")] Term.hole]
         List.empty in
     let box := odecl "Box" [Pair.pair "x" (oty "I64")] in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [box, Decl.inductive_d ind]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [box, Decl.inductive_d ind]) in
     match drop_fn_for_type tables (oty "Box") {
         Option.none => true,
         Option.some _ => false,
@@ -140,7 +140,7 @@ def test_containment_demotes_a_type_argument_of_a_region_generic : Bool :=
     // A def whose signature mentions `Container Box`.
     let d := Def.mk (onp "holds") (Term.app (oty "Container") (oty "Box")) Term.hole
         ([] : List TypeConstraint) ([] : List Attribute) Visibility.package_private List.empty in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [box, Decl.inductive_d container, Decl.def_d d]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [box, Decl.inductive_d container, Decl.def_d d]) in
     match drop_fn_for_type tables (oty "Box") {
         Option.none => true,
         Option.some _ => false,
@@ -154,7 +154,7 @@ def test_a_copy_instance_makes_the_type_region : Bool :=
     let decls : List Decl := [box, Decl.instance_d ins] in
     let mp := ModulePath.mk [oid "ownership_test"] in
     let sc := Scope.mk mp (build_scope_from_decls mp decls) Option.none false in
-    let tables : OwnershipTables := classify_program sc (checked_decls_of_decls decls) in
+    let tables : OwnershipTables := classify_program sc (Checked.decls_of_decls decls) in
     match drop_fn_for_type tables (oty "Box") {
         Option.none => true,
         Option.some _ => false,
@@ -170,7 +170,7 @@ def test_region_field_demotes_its_owner : Bool :=
             InductConstructor.mk (onp "h_cons") [oparam "x" (oty "I64")] Term.hole]
         List.empty in
     let holder := oinductive "Holder" List.empty [octorr "holder" [Pair.pair "r" (oty "Heap")]] List.empty in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [Decl.inductive_d heap, Decl.inductive_d holder]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [Decl.inductive_d heap, Decl.inductive_d holder]) in
     match drop_fn_for_type tables (oty "Holder") {
         Option.none => true,
         Option.some _ => false,
@@ -185,7 +185,7 @@ def test_all_nullary_field_is_exempt : Bool :=
             InductConstructor.mk (onp "flag_b") List.empty Term.hole]
         List.empty in
     let holder := oinductive "Holder2" List.empty [octorr "holder2" [Pair.pair "f" (oty "Flag")]] List.empty in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [Decl.inductive_d flag, Decl.inductive_d holder]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [Decl.inductive_d flag, Decl.inductive_d holder]) in
     match drop_fn_for_type tables (oty "Holder2") {
         Option.some _ => true,
         Option.none => false,
@@ -194,7 +194,7 @@ def test_all_nullary_field_is_exempt : Bool :=
 #[test]
 def test_hole_field_fails_closed : Bool :=
     let holder := oinductive "Holder3" List.empty [octorr "holder3" [Pair.pair "h" Term.hole]] List.empty in
-    let tables : OwnershipTables := classify_program oscope (checked_decls_of_decls [Decl.inductive_d holder]) in
+    let tables : OwnershipTables := classify_program oscope (Checked.decls_of_decls [Decl.inductive_d holder]) in
     match drop_fn_for_type tables (oty "Holder3") {
         Option.none => true,
         Option.some _ => false,
@@ -222,7 +222,7 @@ def lam_box_used : Term :=
 #[test]
 def test_unused_owned_param_is_dropped : Bool :=
     let tables : OwnershipTables := tables_owning "Box" "monad_owned_drop_Box" in
-    let plan := plan_def tables (checked_params_of_params [oparam "x" (oty "Box")]) lam_box_unused in
+    let plan := plan_def tables (Checked.params_of_params [oparam "x" (oty "Box")]) lam_box_unused in
     match drop_plan_for plan (oid "x") {
         Option.some fn_ => String.beq fn_ "monad_owned_drop_Box",
         Option.none => false,
@@ -231,7 +231,7 @@ def test_unused_owned_param_is_dropped : Bool :=
 #[test]
 def test_used_owned_param_is_not_dropped : Bool :=
     let tables : OwnershipTables := tables_owning "Box" "monad_owned_drop_Box" in
-    let plan := plan_def tables (checked_params_of_params [oparam "x" (oty "Box")]) lam_box_used in
+    let plan := plan_def tables (Checked.params_of_params [oparam "x" (oty "Box")]) lam_box_used in
     match drop_plan_for plan (oid "x") {
         Option.none => true,
         Option.some _ => false,
@@ -240,7 +240,7 @@ def test_used_owned_param_is_not_dropped : Bool :=
 #[test]
 def test_region_param_is_not_dropped : Bool :=
     let tables : OwnershipTables := ownership_tables_empty in
-    let plan := plan_def tables (checked_params_of_params [oparam "x" (oty "Box")]) lam_box_unused in
+    let plan := plan_def tables (Checked.params_of_params [oparam "x" (oty "Box")]) lam_box_unused in
     match drop_plan_for plan (oid "x") {
         Option.none => true,
         Option.some _ => false,
@@ -251,7 +251,7 @@ def test_zero_multiplicity_param_is_not_dropped : Bool :=
     let tables : OwnershipTables := tables_owning "Box" "monad_owned_drop_Box" in
     let p := Param.mk (oid "x") (oty "Box") Multiplicity.zero Option.none ([] : List Attribute) in
     let lam := Term.lam (binder_named (oid "x")) (oty "Box") (Term.lit (Literal.str "k")) in
-    let plan := plan_def tables (checked_params_of_params [p]) lam in
+    let plan := plan_def tables (Checked.params_of_params [p]) lam in
     match drop_plan_for plan (oid "x") {
         Option.none => true,
         Option.some _ => false,

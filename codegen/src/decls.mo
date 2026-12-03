@@ -6,7 +6,7 @@
 /// and walk the call graph from an entry point to discard everything the
 /// program cannot reach.
 ///
-/// The input is the post-check family (`CheckedDecl`), not the legacy
+/// The input is the post-check family (`Checked.Decl`), not the legacy
 /// `Decl`: codegen runs after elaboration, so the forms it used to filter
 /// out (infix/use/open/scoped-open/macros) cannot be present. The one
 /// exception is `collect_all_decls_from_modules`, which runs BEFORE
@@ -20,8 +20,8 @@
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::list {List.filter_map}
 use lang::checked {
-    CheckedClass, CheckedDecl, CheckedDef, CheckedInductive, CheckedParam, CheckedStruct,
-    checked_dict_synthetic_inductive, checked_struct_synthetic_inductive,
+    Checked.Class, Checked.Decl, Checked.Def, Checked.Inductive, Checked.Param, Checked.Struct,
+    Checked.dict_synthetic_inductive, Checked.struct_synthetic_inductive,
 }
 use lang::types {
     Attribute, Decl, Identifier, NamePath, Term,
@@ -49,19 +49,19 @@ use std::map {HashMap}
 /// so depth here is paid again on each of the hundreds of collections
 /// these allocations trigger.
 #[partial]
-def def_of_decl (d : CheckedDecl) : Option CheckedDef := match d {
-    CheckedDecl.def_cd def_ => Option.some def_,
+def def_of_decl (d : Checked.Decl) : Option Checked.Def := match d {
+    Checked.Decl.def_cd def_ => Option.some def_,
     _ => Option.none,
 }
 
 #[partial]
-def extract_defs (decl_list : List CheckedDecl) : List CheckedDef :=
+def extract_defs (decl_list : List Checked.Decl) : List Checked.Def :=
     List.filter_map def_of_decl decl_list
 
 /// Extract struct_d entries from a list of Decl.
 ///
 /// Structs are deliberately NOT part of `extract_inductives` (a struct
-/// stays `CheckedDecl.struct_cd` all the way to codegen -- see `constructor_tag_at`'s
+/// stays `Checked.Decl.struct_cd` all the way to codegen -- see `constructor_tag_at`'s
 /// own note on why a struct `mk` gets no tag-map entry), but their
 /// implicit `mk` constructor still needs its FIELD COUNT reachable: a
 /// value-position reference to it (`Point.mk x y`, what a decl-gen macro's
@@ -78,68 +78,84 @@ def extract_defs (decl_list : List CheckedDecl) : List CheckedDef :=
 /// and the reference above silently goes back to being an undefined
 /// function call.
 #[partial]
-def inductive_of_decl (d : CheckedDecl) : Option CheckedInductive := match d {
-    CheckedDecl.inductive_cd ind => Option.some ind,
+def inductive_of_decl (d : Checked.Decl) : Option Checked.Inductive := match d {
+    Checked.Decl.inductive_cd ind => Option.some ind,
     _ => Option.none,
 }
 
 #[partial]
-def extract_inductives (decl_list : List CheckedDecl) : List CheckedInductive :=
+def extract_inductives (decl_list : List Checked.Decl) : List Checked.Inductive :=
     List.filter_map inductive_of_decl decl_list
 
 #[partial]
-def struct_of_decl (d : CheckedDecl) : Option CheckedStruct := match d {
-    CheckedDecl.struct_cd s => Option.some s,
+def struct_of_decl (d : Checked.Decl) : Option Checked.Struct := match d {
+    Checked.Decl.struct_cd s => Option.some s,
     _ => Option.none,
 }
 
 #[partial]
-def extract_structs (decl_list : List CheckedDecl) : List CheckedStruct :=
+def extract_structs (decl_list : List Checked.Decl) : List Checked.Struct :=
     List.filter_map struct_of_decl decl_list
 
 /// The class declarations in `decl_list` -- kept in a reachable list for the
 /// same reason inductives and structs are: the D5 dictionary inductive is
 /// derived from its class, and a `Term.elim` names it.
 #[partial]
-def class_of_decl (d : CheckedDecl) : Option CheckedClass := match d {
-    CheckedDecl.class_cd c => Option.some c,
+def class_of_decl (d : Checked.Decl) : Option Checked.Class := match d {
+    Checked.Decl.class_cd c => Option.some c,
     _ => Option.none,
 }
 
 #[partial]
-def extract_classes (decl_list : List CheckedDecl) : List CheckedClass :=
+def extract_classes (decl_list : List Checked.Decl) : List Checked.Class :=
     List.filter_map class_of_decl decl_list
 
+/// Named rather than inline lambdas: a dotted constructor reference inside
+/// an INFERRED lambda resolves its result type by the type's bare tail
+/// (`Decl`, `Struct`), which still names the legacy twin until S5.8 deletes
+/// it. A declared return type pins the intended family.
 #[partial]
-def map_class_decl (classes : List CheckedClass) : List CheckedDecl :=
-    List.map (fn c => CheckedDecl.class_cd c) classes
+def class_as_decl (c : Checked.Class) : Checked.Decl := Checked.Decl.class_cd c
+
+#[partial]
+def def_as_decl (d : Checked.Def) : Checked.Decl := Checked.Decl.def_cd d
+
+#[partial]
+def inductive_as_decl (i : Checked.Inductive) : Checked.Decl := Checked.Decl.inductive_cd i
+
+#[partial]
+def struct_as_decl (s : Checked.Struct) : Checked.Decl := Checked.Decl.struct_cd s
+
+#[partial]
+def map_class_decl (classes : List Checked.Class) : List Checked.Decl :=
+    List.map class_as_decl classes
 
 /// Every inductive a `Term.elim` can name: the declared ones, each struct's
 /// synthetic one-constructor inductive (`struct_synthetic_inductive`), and
 /// each class's dictionary inductive (`dict_synthetic_inductive`) -- the D5
 /// projection is an `Elim` over the last of those.
 #[partial]
-def elim_inductives (decl_list : List CheckedDecl) : List CheckedInductive :=
+def elim_inductives (decl_list : List Checked.Decl) : List Checked.Inductive :=
     List.append (extract_inductives decl_list)
         (List.append
-            (List.map checked_struct_synthetic_inductive (extract_structs decl_list))
-            (List.map checked_dict_synthetic_inductive (extract_classes decl_list)))
+            (List.map Checked.struct_synthetic_inductive (extract_structs decl_list))
+            (List.map Checked.dict_synthetic_inductive (extract_classes decl_list)))
 
 /// `inds` keyed the way `Elim.inductive` is looked up (`elim_inductive_find`).
 /// Emit (`CodegenCtx.inductives`) and the gate (`validate_elims_well_formed`)
 /// share it, so the gate accepts exactly the `Elim`s emit can compile.
 #[partial]
-def elim_inductive_table (inds : List CheckedInductive) : HashMap String CheckedInductive :=
+def elim_inductive_table (inds : List Checked.Inductive) : HashMap String Checked.Inductive :=
     elim_inductive_table_go inds str_map_empty
 
 #[partial]
-def elim_inductive_table_go (inds : List CheckedInductive) (acc : HashMap String CheckedInductive) : HashMap String CheckedInductive :=
+def elim_inductive_table_go (inds : List Checked.Inductive) (acc : HashMap String Checked.Inductive) : HashMap String Checked.Inductive :=
     match inds {
         List.empty => acc,
         List.cons ind rest => elim_inductive_table_go rest (str_map_insert (show_name_path ind.name) ind acc),
     }
 
-def elim_inductive_find (table : HashMap String CheckedInductive) (name : NamePath) : Option CheckedInductive :=
+def elim_inductive_find (table : HashMap String Checked.Inductive) (name : NamePath) : Option Checked.Inductive :=
     str_map_lookup (show_name_path name) table
 
 /// Restricts `decl_list` to the transitive closure of Defs reachable from a
@@ -175,7 +191,7 @@ def elim_inductive_find (table : HashMap String CheckedInductive) (name : NamePa
 /// `#[export "c"]` defs, which `main` never references (see
 /// `export_roots`). Everything else is unchanged.
 #[partial]
-pub def filter_reachable_decls (roots : List String) (decl_list : List CheckedDecl) : List CheckedDecl :=
+pub def filter_reachable_decls (roots : List String) (decl_list : List Checked.Decl) : List Checked.Decl :=
     let all_defs := extract_defs decl_list in
     let all_inds := extract_inductives decl_list in
     let all_structs := extract_structs decl_list in
@@ -194,35 +210,35 @@ pub def filter_reachable_decls (roots : List String) (decl_list : List CheckedDe
         (List.append (map_class_decl all_classes) (map_def_decl reachable)))
 
 #[partial]
-def build_def_name_map (defs : List CheckedDef) (acc : HashMap String CheckedDef) : HashMap String CheckedDef := match defs {
+def build_def_name_map (defs : List Checked.Def) (acc : HashMap String Checked.Def) : HashMap String Checked.Def := match defs {
     List.empty => acc,
     List.cons d rest => build_def_name_map rest (str_map_insert (def_symbol_name d.name) d acc),
 }
 
 #[partial]
-def map_def_decl (defs : List CheckedDef) : List CheckedDecl :=
-    List.map (fn d => CheckedDecl.def_cd d) defs
+def map_def_decl (defs : List Checked.Def) : List Checked.Decl :=
+    List.map def_as_decl defs
 
 #[partial]
-def map_inductive_decl (inds : List CheckedInductive) : List CheckedDecl :=
-    List.map (fn i => CheckedDecl.inductive_cd i) inds
+def map_inductive_decl (inds : List Checked.Inductive) : List Checked.Decl :=
+    List.map inductive_as_decl inds
 
 #[partial]
-def map_struct_decl (structs : List CheckedStruct) : List CheckedDecl :=
-    List.map (fn s => CheckedDecl.struct_cd s) structs
+def map_struct_decl (structs : List Checked.Struct) : List Checked.Decl :=
+    List.map struct_as_decl structs
 
 /// Reachability works in the same name space the emitted symbols do --
 /// `collect_referenced_names` collects a reference's `symbol_identifier`
 /// verbatim, so the def side has to spell its name the same way or the
 /// walk from `main` finds nothing.
 #[partial]
-def def_name_str (d : CheckedDef) : String := match d {
-    CheckedDef.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => def_symbol_name name,
+def def_name_str (d : Checked.Def) : String := match d {
+    Checked.Def.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => def_symbol_name name,
 }
 
 #[partial]
-def def_body_term (d : CheckedDef) : Term := match d {
-    CheckedDef.mk {name := _name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => term_,
+def def_body_term (d : Checked.Def) : Term := match d {
+    Checked.Def.mk {name := _name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} => term_,
 }
 
 /// The def's BODY, with the leading parameter lambda chain removed.
@@ -254,14 +270,14 @@ def def_body_term (d : CheckedDef) : Term := match d {
 /// parser bound, and a name comparison would be a second, weaker copy of the
 /// same question.
 #[partial]
-def def_param_chain_body (d : CheckedDef) : Term := match d {
-    CheckedDef.mk {params, term, ..} => def_param_chain_body_of params term,
+def def_param_chain_body (d : Checked.Def) : Term := match d {
+    Checked.Def.mk {params, term, ..} => def_param_chain_body_of params term,
 }
 
 /// `def_param_chain_body` from the two fields, for a caller that already
 /// holds a destructured `Def` and must not use it twice (`Def` is affine).
 #[partial]
-def def_param_chain_body_of (params : List CheckedParam) (term : Term) : Term :=
+def def_param_chain_body_of (params : List Checked.Param) (term : Term) : Term :=
     peel_param_lams (List.length params) term
 
 #[partial]
@@ -281,8 +297,8 @@ def peel_param_lams (owed : I64) (t : Term) : Term :=
 /// so without them the def is filtered out before codegen and the export
 /// does not exist.
 #[partial]
-def export_root_of_decl (d : CheckedDecl) : Option String := match d {
-    CheckedDecl.def_cd def_ =>
+def export_root_of_decl (d : Checked.Decl) : Option String := match d {
+    Checked.Decl.def_cd def_ =>
         if has_attr (Identifier.id "export") def_.attrs
         then Option.some (def_symbol_name def_.name)
         else Option.none,
@@ -290,7 +306,7 @@ def export_root_of_decl (d : CheckedDecl) : Option String := match d {
 }
 
 #[partial]
-def export_roots (decl_list : List CheckedDecl) : List String :=
+def export_roots (decl_list : List Checked.Decl) : List String :=
     List.filter_map export_root_of_decl decl_list
 
 /// The JS-visible name of every `#[export "c"]` def: the SOURCE name
@@ -298,8 +314,8 @@ def export_roots (decl_list : List CheckedDecl) : List String :=
 /// `wasm-ld --export=` can only export a symbol under its own name, which
 /// is why `add_export_shims` (emit.mo) emits a thunk per export.
 #[partial]
-def export_name_of_decl (d : CheckedDecl) : Option String := match d {
-    CheckedDecl.def_cd def_ =>
+def export_name_of_decl (d : Checked.Decl) : Option String := match d {
+    Checked.Decl.def_cd def_ =>
         if has_attr (Identifier.id "export") def_.attrs
         then Option.some (unqualify_def_name (def_symbol_name def_.name))
         else Option.none,
@@ -307,14 +323,14 @@ def export_name_of_decl (d : CheckedDecl) : Option String := match d {
 }
 
 #[partial]
-pub def export_names (decl_list : List CheckedDecl) : List String :=
+pub def export_names (decl_list : List Checked.Decl) : List String :=
     List.filter_map export_name_of_decl decl_list
 
 /// `(JS name, qualified symbol)` for every `#[export "c"]` def, in decl
 /// order. `add_export_shims` needs both halves to emit the thunk.
 #[partial]
-def export_pair_of_decl (d : CheckedDecl) : Option (Pair String String) := match d {
-    CheckedDecl.def_cd def_ =>
+def export_pair_of_decl (d : Checked.Decl) : Option (Pair String String) := match d {
+    Checked.Decl.def_cd def_ =>
         if has_attr (Identifier.id "export") def_.attrs
         then
             let qualified := def_symbol_name def_.name in
@@ -325,12 +341,12 @@ def export_pair_of_decl (d : CheckedDecl) : Option (Pair String String) := match
 }
 
 #[partial]
-def export_pairs (decl_list : List CheckedDecl) : List (Pair String String) :=
+def export_pairs (decl_list : List Checked.Decl) : List (Pair String String) :=
     List.filter_map export_pair_of_decl decl_list
 
 #[partial]
-def checked_def_attrs (d : CheckedDef) : List Attribute := match d {
-    CheckedDef.mk {name := _name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => attrs,
+def checked_def_attrs (d : Checked.Def) : List Attribute := match d {
+    Checked.Def.mk {name := _name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} => attrs,
 }
 
 /// Worklist-based reachability closure: BFS/DFS over Def names starting
@@ -370,7 +386,7 @@ def checked_def_attrs (d : CheckedDef) : List Attribute := match d {
 /// keeps the Def; an unvisited name that matches no Def is marked
 /// visited and skipped.
 #[partial]
-def reachable_defs_from (defs_map : HashMap String CheckedDef) (worklist : List String) (visited : HashMap String Bool) (acc : List CheckedDef) : List CheckedDef :=
+def reachable_defs_from (defs_map : HashMap String Checked.Def) (worklist : List String) (visited : HashMap String Bool) (acc : List Checked.Def) : List Checked.Def :=
     match worklist {
         List.empty => acc,
         List.cons name rest =>
@@ -378,7 +394,7 @@ def reachable_defs_from (defs_map : HashMap String CheckedDef) (worklist : List 
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let found : Option CheckedDef :=
+            let found : Option Checked.Def :=
                 if seen then Option.none else str_map_lookup name defs_map in
             let next_work := match found {
                 Option.some d => List.append (collect_referenced_names d.term List.empty) rest,

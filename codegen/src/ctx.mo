@@ -20,8 +20,8 @@ use lang::types {
     binder_is_explicit, binder_name, term_peel,
 }
 use lang::checked {
-    CheckedDef, CheckedInductive, CheckedParam, CheckedStruct, checked_param_many,
-    identifier_of_name_path,
+    Checked.Def, Checked.Inductive, Checked.Param, Checked.Struct, Checked.param_many,
+    Checked.identifier_of_name_path,
 }
 use llvm::ir {DbgLoc, LLVMInstruction, LLVMValue}
 use lib::symbols {def_symbol_name, extract_base_name, symbol_identifier}
@@ -105,7 +105,7 @@ pub struct CodegenCtx {
     drops : List DropBinding,
     /// The program's inductives, for compiling a `Term.elim`
     /// (`elim_inductive_table`).
-    inductives : HashMap String CheckedInductive,
+    inductives : HashMap String Checked.Inductive,
     /// Each `#[kernel]` def whose MLIR object the link will supply, keyed
     /// by `def_symbol_name`, with its C ABI. Empty unless the driver
     /// compiled the kernels first (`ctx_with_kernels`); a kernel absent
@@ -186,12 +186,12 @@ def ctx_with_ownership (c : CodegenCtx) (t : OwnershipTables) : CodegenCtx :=
 
 /// Make the program's inductives available to `Term.elim` compilation.
 #[partial]
-def ctx_with_inductives (c : CodegenCtx) (inds : List CheckedInductive) : CodegenCtx :=
+def ctx_with_inductives (c : CodegenCtx) (inds : List Checked.Inductive) : CodegenCtx :=
     { c with inductives := elim_inductive_table inds }
 
 /// The inductive an `Elim` names.
 #[partial]
-def ctx_find_inductive (c : CodegenCtx) (name : NamePath) : Option CheckedInductive :=
+def ctx_find_inductive (c : CodegenCtx) (name : NamePath) : Option Checked.Inductive :=
     elim_inductive_find c.inductives name
 
 /// Bind a local whose value the current def's plan says to drop at exit.
@@ -343,14 +343,14 @@ def ctx_lookup_type_level (c : CodegenCtx) (llvm_name : String) : Option I64 :=
 /// compiling any of them, so this runs once per module compile, not per
 /// reference.
 #[partial]
-def build_arity_table (defs : List CheckedDef) : HashMap String I64 := build_arity_table_go defs str_map_empty
+def build_arity_table (defs : List Checked.Def) : HashMap String I64 := build_arity_table_go defs str_map_empty
 
 #[partial]
-def build_arity_table_go (defs : List CheckedDef) (acc : HashMap String I64) : HashMap String I64 := match defs {
+def build_arity_table_go (defs : List Checked.Def) (acc : HashMap String I64) : HashMap String I64 := match defs {
     List.empty => acc,
     List.cons d rest =>
         match d {
-            CheckedDef.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
+            Checked.Def.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
                 let llvm_name := def_symbol_name name in
                 let arity := List.length (collect_db_params term_) in
                 build_arity_table_go rest (str_map_insert llvm_name arity acc),
@@ -365,26 +365,26 @@ def build_arity_table_go (defs : List CheckedDef) (acc : HashMap String I64) : H
 /// no consumer reads its level. Built once per module compile, beside
 /// `build_arity_table`.
 #[partial]
-def build_type_level_table (inds : List CheckedInductive) (structs : List CheckedStruct) : HashMap String I64 :=
+def build_type_level_table (inds : List Checked.Inductive) (structs : List Checked.Struct) : HashMap String I64 :=
     build_type_level_table_structs structs (build_type_level_table_go inds str_map_empty)
 
 #[partial]
-def build_type_level_table_go (inds : List CheckedInductive) (acc : HashMap String I64) : HashMap String I64 := match inds {
+def build_type_level_table_go (inds : List Checked.Inductive) (acc : HashMap String I64) : HashMap String I64 := match inds {
     List.empty => acc,
     List.cons ind rest =>
         match ind {
-            CheckedInductive.mk name _params _typ _ctors _attrs _vis =>
+            Checked.Inductive.mk name _params _typ _ctors _attrs _vis =>
                 build_type_level_table_go rest (insert_type_level (def_symbol_name name) acc),
         },
 }
 
 #[partial]
-def build_type_level_table_structs (structs : List CheckedStruct) (acc : HashMap String I64) : HashMap String I64 := match structs {
+def build_type_level_table_structs (structs : List Checked.Struct) (acc : HashMap String I64) : HashMap String I64 := match structs {
     List.empty => acc,
     List.cons s rest =>
         match s {
-            CheckedStruct.mk name _fields _attrs _vis =>
-                build_type_level_table_structs rest (insert_type_level (symbol_identifier (identifier_of_name_path name)) acc),
+            Checked.Struct.mk name _fields _attrs _vis =>
+                build_type_level_table_structs rest (insert_type_level (symbol_identifier (Checked.identifier_of_name_path name)) acc),
         },
 }
 
@@ -422,13 +422,13 @@ def lookup_binding (bindings : List LocalBinding) (name : Identifier) : Option L
 // never lands here; this peels anyway, because one call is cheap and the
 // failure is not.
 #[partial]
-def collect_db_params (term_ : Term) : List CheckedParam := match term_peel term_ {
+def collect_db_params (term_ : Term) : List Checked.Param := match term_peel term_ {
     Term.lam dbg typ body =>
         let name : Identifier := match binder_name dbg {
             DebugName.named id => id,
             DebugName.unnamed => Identifier.id "x",
         } in
-        let param_ := checked_param_many name typ in
+        let param_ := Checked.param_many name typ in
         List.cons param_ (collect_db_params body),
     // A quantifier is stripped exactly as the old `Term.forall` arm
     // stripped it; an EXPLICIT binder is not, matching the old catch-all.

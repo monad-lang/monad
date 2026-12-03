@@ -23,7 +23,7 @@ use lang::module {
     BestEffortElab, best_effort_decls, elaborate_module_decls_reporting,
     elaborate_loaded_modules,
 }
-use lang::checked {checked_decls_of_decls, checked_decls_to_decls}
+use lang::checked {Checked.decls_of_decls, Checked.decls_to_decls}
 use codegen::decls {filter_reachable_decls}
 use codegen::emit {validate_reachable_elaborated}
 
@@ -49,9 +49,9 @@ def main (args : List String) : IO I64 := do {
         Result.ok em => do {
             // Exactly `eval_file_typechecked`'s own three calls.
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
-            let report := elaborate_module_decls_reporting em.scope (checked_decls_to_decls em.elaborated_decls) empty_locs;
+            let report := elaborate_module_decls_reporting em.scope (Checked.decls_to_decls em.elaborated_decls) empty_locs;
             let dispatched := best_effort_decls report;
-            let dispatched_checked := checked_decls_of_decls dispatched;
+            let dispatched_checked := Checked.decls_of_decls dispatched;
             let reachable := filter_reachable_decls ["main"] dispatched_checked;
             let synthetic : BestEffortElab := {
                 decls := List.empty,

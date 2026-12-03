@@ -4,7 +4,7 @@ use lib::decls {filter_reachable_decls}
 use lib::errors {CodegenError}
 use lib::qualify {qualified_def_name_str, qualify_modules}
 use lib::test::support {qtest_def}
-use lang::checked {checked_decls_of_decls}
+use lang::checked {Checked.decls_of_decls}
 use lang::types {
     Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs,
     num, package_private, show_identifier, struct_lit, use_bare,
@@ -467,7 +467,7 @@ def test_driver_source_bool_test_has_no_match : Bool :=
 #[test]
 def test_driver_gates_reject_a_surviving_surface_form : Bool :=
     let lit_def := Decl.def_d (Def.mk (dummy_npath "f") Term.hole (Term.lit (Literal.struct_lit List.empty Option.none)) List.empty no_attrs Visibility.package_private List.empty) in
-    match test_driver_gates (Result.ok List.empty) List.empty (checked_decls_of_decls (List.cons lit_def List.empty)) {
+    match test_driver_gates (Result.ok List.empty) List.empty (Checked.decls_of_decls (List.cons lit_def List.empty)) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -475,7 +475,7 @@ def test_driver_gates_reject_a_surviving_surface_form : Bool :=
 #[test]
 def test_driver_gates_reject_two_defs_on_one_symbol : Bool :=
     match test_driver_gates (Result.ok List.empty) List.empty
-        (checked_decls_of_decls (List.cons (qtest_def "dup" "x") (List.cons (qtest_def "dup" "y") List.empty))) {
+        (Checked.decls_of_decls (List.cons (qtest_def "dup" "x") (List.cons (qtest_def "dup" "y") List.empty))) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -483,7 +483,7 @@ def test_driver_gates_reject_two_defs_on_one_symbol : Bool :=
 #[test]
 def test_driver_gates_accept_a_clean_program : Bool :=
     match test_driver_gates (Result.ok List.empty) List.empty
-        (checked_decls_of_decls (List.cons (qtest_def "a::f" "x") (List.cons (qtest_def "b::f" "y") List.empty))) {
+        (Checked.decls_of_decls (List.cons (qtest_def "a::f" "x") (List.cons (qtest_def "b::f" "y") List.empty))) {
         Result.err _ => false,
         Result.ok _ => true,
     }
@@ -491,7 +491,7 @@ def test_driver_gates_accept_a_clean_program : Bool :=
 #[test]
 def test_driver_gates_report_the_elaboration_failure_first : Bool :=
     match test_driver_gates (Result.err (CodegenError.of_message "elab")) List.empty
-        (checked_decls_of_decls (List.cons (qtest_def "dup" "x") (List.cons (qtest_def "dup" "y") List.empty))) {
+        (Checked.decls_of_decls (List.cons (qtest_def "dup" "x") (List.cons (qtest_def "dup" "y") List.empty))) {
         Result.err e => CodegenError.render e == "elab",
         Result.ok _ => false,
     }

@@ -7,12 +7,12 @@ use lang::types {
     Term, UseFilter, Visibility, show_name_path,
 }
 use lib::checked {
-    CheckedDecl, CheckedInductConstructor, CheckedInductive, CheckedTable,
-    checked_class_of_class, checked_decl_name, checked_dict_synthetic_inductive,
-    checked_struct_of_struct, checked_struct_synthetic_inductive, checked_table_class,
-    checked_table_class_method, checked_table_ctor, checked_table_decls_of_module,
-    checked_table_def, checked_table_find, checked_table_inductive, checked_table_of_decls,
-    checked_table_of_groups, checked_table_struct, validate_checked_decls,
+    Checked.Decl, Checked.InductConstructor, Checked.Inductive, Checked.Table,
+    Checked.class_of_class, Checked.decl_name, Checked.dict_synthetic_inductive,
+    Checked.struct_of_struct, Checked.struct_synthetic_inductive, Checked.table_class,
+    Checked.table_class_method, Checked.table_ctor, Checked.table_decls_of_module,
+    Checked.table_def, Checked.table_find, Checked.table_inductive, Checked.table_of_legacy_decls,
+    Checked.table_of_groups, Checked.table_struct, Checked.validate_table,
 }
 use lib::scope {dict_synthetic_inductive, struct_synthetic_inductive}
 use llvm::strmap {str_map_empty}
@@ -72,11 +72,11 @@ def vis_same (a : Visibility) (b : Visibility) : Bool :=
 /// the parameter lists, the constructor names and their arities, the attrs
 /// and the visibility. `typ` is deliberately not compared -- a synthetic
 /// inductive's kind lives in the same place in both families.
-def same_checked_inductive (a : Inductive) (b : CheckedInductive) : Bool :=
+def same_checked_inductive (a : Inductive) (b : Checked.Inductive) : Bool :=
     match a {
         Inductive.mk { name := an, params := ap, constructors := ac, attrs := aa, vis := av, .. } =>
             match b {
-                CheckedInductive.mk { name := bn, params := bp, constructors := bc, attrs := ba, vis := bv, .. } =>
+                Checked.Inductive.mk { name := bn, params := bp, constructors := bc, attrs := ba, vis := bv, .. } =>
                     String.beq (show_name_path an) (show_name_path bn)
                         && I64.beq (List.length ap) (List.length bp)
                         && I64.beq (List.length aa) (List.length ba)
@@ -85,7 +85,7 @@ def same_checked_inductive (a : Inductive) (b : CheckedInductive) : Bool :=
             },
     }
 
-def same_ctors (a : List InductConstructor) (b : List CheckedInductConstructor) : Bool :=
+def same_ctors (a : List InductConstructor) (b : List Checked.InductConstructor) : Bool :=
     match a {
         List.empty => match b { List.empty => true, _ => false },
         List.cons ac arest =>
@@ -95,7 +95,7 @@ def same_ctors (a : List InductConstructor) (b : List CheckedInductConstructor) 
                     match ac {
                         InductConstructor.mk { name := an, params := ap, .. } =>
                             match bc {
-                                CheckedInductConstructor.mk { name := bn, params := bp, .. } =>
+                                Checked.InductConstructor.mk { name := bn, params := bp, .. } =>
                                     String.beq (show_name_path an) (show_name_path bn)
                                         && I64.beq (List.length ap) (List.length bp)
                                         && same_ctors arest brest,
@@ -104,12 +104,12 @@ def same_ctors (a : List InductConstructor) (b : List CheckedInductConstructor) 
             },
     }
 
-def has_named (ds : List CheckedDecl) (name : String) : Bool :=
-    List.any (fn (d : CheckedDecl) => String.beq (show_name_path (checked_decl_name d)) name) ds
+def has_named (ds : List Checked.Decl) (name : String) : Bool :=
+    List.any (fn (d : Checked.Decl) => String.beq (show_name_path (Checked.decl_name d)) name) ds
 
 #[test]
 def test_conversion_drops_precheck_forms : Bool :=
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
         Result.ok t =>
             I64.beq (List.length t.decls) 5
@@ -122,9 +122,9 @@ def test_conversion_drops_precheck_forms : Bool :=
 
 #[test]
 def test_clean_table_validates : Bool :=
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
-        Result.ok t => I64.beq (List.length (validate_checked_decls t)) 0,
+        Result.ok t => I64.beq (List.length (Checked.validate_table t)) 0,
     }
 
 /// Two modules declaring the same BARE name stay distinct: the key is the
@@ -134,16 +134,16 @@ def test_clean_table_validates : Bool :=
 def test_indexes_agree_with_the_flat_list : Bool :=
     let groups : List DeclGroup :=
         [DeclGroup.mk (mp1 "a") [a_def "a.foo"], DeclGroup.mk (mp1 "b") [a_def "b.foo"]] in
-    match checked_table_of_groups groups {
+    match Checked.table_of_groups groups {
         Result.err _ => false,
         Result.ok t =>
-            let a_def_ := checked_table_def t (np2 "a" "foo") in
-            let b_def_ := checked_table_def t (np2 "b" "foo") in
-            let a_bucket := checked_table_decls_of_module t (mp1 "a") in
-            let b_bucket := checked_table_decls_of_module t (mp1 "b") in
+            let a_def_ := Checked.table_def t (np2 "a" "foo") in
+            let b_def_ := Checked.table_def t (np2 "b" "foo") in
+            let a_bucket := Checked.table_decls_of_module t (mp1 "a") in
+            let b_bucket := Checked.table_decls_of_module t (mp1 "b") in
             let found_a := match a_def_ { Option.some _ => true, Option.none => false } in
             let found_b := match b_def_ { Option.some _ => true, Option.none => false } in
-            let any_ := match checked_table_find t (np2 "a" "foo") {
+            let any_ := match Checked.table_find t (np2 "a" "foo") {
                 Option.some _ => true,
                 Option.none => false,
             } in
@@ -152,39 +152,39 @@ def test_indexes_agree_with_the_flat_list : Bool :=
                 && I64.beq (List.length b_bucket) 1
                 && has_named a_bucket "a.foo"
                 && has_named b_bucket "b.foo"
-                && I64.beq (List.length (validate_checked_decls t)) 0,
+                && I64.beq (List.length (Checked.validate_table t)) 0,
     }
 
 #[test]
 def test_duplicate_qualified_name_is_rejected : Bool :=
     let doubled : List Decl := [a_def "a.foo", a_def "a.foo"] in
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") doubled] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") doubled] {
         Result.ok _ => false,
         Result.err msg => String.beq msg "duplicate checked declaration: a.foo",
     }
 
 #[test]
 def test_kind_indexes : Bool :=
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
         Result.ok t =>
-            let ctor := match checked_table_ctor t (np1 "a.Maybe") (np1 "some") {
+            let ctor := match Checked.table_ctor t (np1 "a.Maybe") (np1 "some") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let method_ := match checked_table_class_method t (np1 "a.Show") (Identifier.id "show") {
+            let method_ := match Checked.table_class_method t (np1 "a.Show") (Identifier.id "show") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let ind := match checked_table_inductive t (np1 "a.Maybe") {
+            let ind := match Checked.table_inductive t (np1 "a.Maybe") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let cls := match checked_table_class t (np1 "a.Show") {
+            let cls := match Checked.table_class t (np1 "a.Show") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let st := match checked_table_struct t (np1 "a.Point") {
+            let st := match Checked.table_struct t (np1 "a.Point") {
                 Option.some _ => true,
                 Option.none => false,
             } in
@@ -195,11 +195,11 @@ def test_kind_indexes : Bool :=
 /// The gate exists to catch an index that silently lost its entries.
 #[test]
 def test_gate_catches_a_lost_index : Bool :=
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
         Result.ok t =>
-            let broken : CheckedTable := { t with by_name := str_map_empty } in
-            I64.gt (List.length (validate_checked_decls broken)) 0,
+            let broken : Checked.Table := { t with by_name := str_map_empty } in
+            I64.gt (List.length (Checked.validate_table broken)) 0,
     }
 
 /// Two unnamed instances in one module both qualify to `a._`; an instance
@@ -208,12 +208,12 @@ def test_gate_catches_a_lost_index : Bool :=
 #[test]
 def test_unnamed_instances_do_not_collide : Bool :=
     let decls : List Decl := [an_instance "_" "a.Show", an_instance "_" "a.Eq"] in
-    match checked_table_of_groups [DeclGroup.mk (mp1 "a") decls] {
+    match Checked.table_of_groups [DeclGroup.mk (mp1 "a") decls] {
         Result.err _ => false,
         Result.ok t =>
             I64.beq (List.length t.instances) 2
                 && I64.beq (List.length t.decls) 2
-                && I64.beq (List.length (validate_checked_decls t)) 0,
+                && I64.beq (List.length (Checked.validate_table t)) 0,
     }
 
 // --- The flat builder (the build path's input) -------------------------
@@ -224,12 +224,12 @@ def test_unnamed_instances_do_not_collide : Bool :=
 #[test]
 def test_flat_builder_recovers_module_buckets : Bool :=
     let decls : List Decl := [a_def "a::foo", a_def "b::bar", a_def "a::baz"] in
-    match checked_table_of_decls decls {
+    match Checked.table_of_legacy_decls decls {
         Result.err _ => false,
         Result.ok t =>
-            let names := List.map (fn (d : CheckedDecl) => show_name_path (checked_decl_name d)) t.decls in
-            let a_bucket := checked_table_decls_of_module t (mp1 "a") in
-            let b_bucket := checked_table_decls_of_module t (mp1 "b") in
+            let names := List.map (fn (d : Checked.Decl) => show_name_path (Checked.decl_name d)) t.decls in
+            let a_bucket := Checked.table_decls_of_module t (mp1 "a") in
+            let b_bucket := Checked.table_decls_of_module t (mp1 "b") in
             let order_ok := match names {
                 List.cons n0 rest =>
                     match rest {
@@ -244,7 +244,7 @@ def test_flat_builder_recovers_module_buckets : Bool :=
                     },
                 List.empty => false,
             } in
-            let found := match checked_table_def t (np1 "a::baz") {
+            let found := match Checked.table_def t (np1 "a::baz") {
                 Option.some _ => true,
                 Option.none => false,
             } in
@@ -253,14 +253,14 @@ def test_flat_builder_recovers_module_buckets : Bool :=
                 && has_named b_bucket "b::bar"
                 && I64.beq (List.length a_bucket) 2
                 && I64.beq (List.length b_bucket) 1
-                && I64.beq (List.length (validate_checked_decls t)) 0,
+                && I64.beq (List.length (Checked.validate_table t)) 0,
     }
 
 /// An unqualified name breaks the contract (`by_module` would be a lie),
 /// so the builder reports it rather than bucketing it under a bare name.
 #[test]
 def test_flat_builder_rejects_an_unqualified_name : Bool :=
-    match checked_table_of_decls [a_def "foo"] {
+    match Checked.table_of_legacy_decls [a_def "foo"] {
         Result.ok _ => false,
         Result.err msg => String.beq msg "unqualified checked declaration: foo",
     }
@@ -268,13 +268,13 @@ def test_flat_builder_rejects_an_unqualified_name : Bool :=
 /// Duplicate detection is the same on the flat path as on the grouped one.
 #[test]
 def test_flat_builder_rejects_a_duplicate : Bool :=
-    match checked_table_of_decls [a_def "a::foo", a_def "a::foo"] {
+    match Checked.table_of_legacy_decls [a_def "a::foo", a_def "a::foo"] {
         Result.ok _ => false,
         Result.err msg => String.beq msg "duplicate checked declaration: a::foo",
     }
 
 /// The checked synthetic inductive a struct stands for must be the legacy
-/// one's twin: codegen's `elim_inductives` builds it from `CheckedStruct`
+/// one's twin: codegen's `elim_inductives` builds it from `Checked.Struct`
 /// now, and a name/ctor/attr drift would change emitted tags and arities.
 #[test]
 def test_checked_struct_synthetic_matches_legacy : Bool :=
@@ -282,8 +282,8 @@ def test_checked_struct_synthetic_matches_legacy : Bool :=
         StructField.mk (Identifier.id "x") Term.hole Option.none Multiplicity.many in
     let s : Struct := Struct.mk (Identifier.id "a.Point") [f] List.empty Visibility.pub_ in
     let legacy : Inductive := struct_synthetic_inductive s in
-    let checked : CheckedInductive :=
-        checked_struct_synthetic_inductive (checked_struct_of_struct s) in
+    let checked : Checked.Inductive :=
+        Checked.struct_synthetic_inductive (Checked.struct_of_struct s) in
     same_checked_inductive legacy checked
 
 /// The same for a class's D5 dictionary inductive (`__Dict_<Cls>`, one
@@ -295,6 +295,6 @@ def test_checked_dict_synthetic_matches_legacy : Bool :=
         Class.mk (Identifier.id "a.Show") List.empty List.empty [m] Visibility.pub_
             Option.none List.empty in
     let legacy : Inductive := dict_synthetic_inductive c in
-    let checked : CheckedInductive :=
-        checked_dict_synthetic_inductive (checked_class_of_class c) in
+    let checked : Checked.Inductive :=
+        Checked.dict_synthetic_inductive (Checked.class_of_class c) in
     same_checked_inductive legacy checked

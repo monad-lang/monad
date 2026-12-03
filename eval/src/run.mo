@@ -22,7 +22,7 @@ use lang::module {
     best_effort_decls, check_module_with_scope_classified, elaborate_loaded_modules_pure,
     elaborate_module_decls_reporting, load_modules_from_sources,
 }
-use lang::checked {checked_decls_of_decls, checked_decls_to_decls}
+use lang::checked {Checked.decls_of_decls, Checked.decls_to_decls}
 use codegen::decls {filter_reachable_decls}
 use codegen::emit {validate_reachable_elaborated}
 use codegen::errors {CodegenError}
@@ -122,10 +122,10 @@ def eval_error_of (e : CoreEvalError) (warnings : List String) : EvalFailure :=
 /// the evaluator still read the legacy one until S5.8a/S5.8, so each entry
 /// converts once here.
 def target_decls_legacy (em : ElaboratedModules) : List Decl :=
-    checked_decls_to_decls em.target_decls
+    Checked.decls_to_decls em.target_decls
 
 def elaborated_decls_legacy (em : ElaboratedModules) : List Decl :=
-    checked_decls_to_decls em.elaborated_decls
+    Checked.decls_to_decls em.elaborated_decls
 
 /// Typecheck the target module. Split out because the REPL's declaration
 /// step needs exactly this (no lowering, no evaluation) to decide whether
@@ -203,7 +203,7 @@ def elaborate_and_lower (em : ElaboratedModules) (root : String)
     // The reachability walk and its gate are checked-typed; the lowering
     // below still takes the legacy list. Delete this conversion when the
     // evaluator migrates (S5.7/S5.8).
-    let dispatched_checked := checked_decls_of_decls dispatched in
+    let dispatched_checked := Checked.decls_of_decls dispatched in
     let reachable := filter_reachable_decls [root] dispatched_checked in
     let root_np : NamePath := NamePath.mk [Identifier.id root] in
     let ctx := lower_ctx_from_decls context_path dispatched in

@@ -15,7 +15,7 @@ use lang::module {
     ElaboratedModules, check_module_with_scope, check_module_with_scope_affine,
     elaborate_loaded_modules, typecheck_module_with_scope,
 }
-use lang::checked {checked_decls_to_decls}
+use lang::checked {Checked.decls_to_decls}
 use std::test {Test.write_fixture}
 
 pub def empty_local_scope : LocalScope := {
@@ -43,7 +43,7 @@ pub def empty_local_scope : LocalScope := {
 pub def typecheck_file (file_path : String) : IO Bool := do {
     let result <- elaborate_loaded_modules file_path false false;
     match result {
-        Result.ok em => typecheck_module_with_scope em.scope (checked_decls_to_decls em.target_decls) empty_local_scope,
+        Result.ok em => typecheck_module_with_scope em.scope (Checked.decls_to_decls em.target_decls) empty_local_scope,
         Result.err e => do {
             println ("error loading " ++ file_path ++ ": " ++ e);
             return false
@@ -80,7 +80,7 @@ pub def check_source_diags_with (affine : Bool) (source : String) (fixture_name 
         // affine record would be an over-use.
         Result.ok em => match em {
             { scope, target_decls, .. } =>
-                let target : List Decl := checked_decls_to_decls target_decls in
+                let target : List Decl := Checked.decls_to_decls target_decls in
                 if affine
                 then check_module_with_scope_affine scope target empty_local_scope (Option.some path) false
                 else check_module_with_scope scope target empty_local_scope (Option.some path) false,

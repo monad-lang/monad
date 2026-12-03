@@ -7,7 +7,7 @@
 /// A plan that is not ready is not an error: its def compiles as an ordinary
 /// function, and its diagnostics say why it did not become a kernel.
 use lang::types {Term}
-use lang::checked {CheckedDecl, CheckedDef}
+use lang::checked {Checked.Decl, Checked.Def}
 use lib::decls {def_name_str}
 use lib::kernel::detect {KernelDiagnostic, check_kernel, extract_kernels}
 use lib::kernel::host {KernelAbi, KernelModule, describe, kernel_abi, render_kernel}
@@ -48,14 +48,14 @@ pub def KernelPlan.describe (p : KernelPlan) : String :=
 
 /// A plan per `#[kernel]` def in `decl_list`, in declaration order.
 #[partial]
-pub def plan_kernels (decl_list : List CheckedDecl) : List KernelPlan :=
-    List.map (fn (k : CheckedDef) => plan_kernel decl_list k) (extract_kernels decl_list)
+pub def plan_kernels (decl_list : List Checked.Decl) : List KernelPlan :=
+    List.map (fn (k : Checked.Def) => plan_kernel decl_list k) (extract_kernels decl_list)
 
 /// One kernel's plan. Dims come from its call sites: every site must pass
 /// the same literal at each dim position, which is what makes the memref
 /// shape static.
 #[partial]
-pub def plan_kernel (decl_list : List CheckedDecl) (k : CheckedDef) : KernelPlan :=
+pub def plan_kernel (decl_list : List Checked.Decl) (k : Checked.Def) : KernelPlan :=
     let name : String := def_name_str k in
     let sites : List KernelCallSite := call_sites_of decl_list [name] in
     let unfilled : List ParamShape := param_shapes_of (kernel_params k) (noalias_flags_of k) in

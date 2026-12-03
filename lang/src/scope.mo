@@ -30,7 +30,7 @@ use lib::surface {
     InstanceS, ParamS, SCon, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
     surface_decl_to_legacy, surface_strip_ctx,
 }
-use lib::checked {CheckedClass, CheckedDecl, checked_class_to_class}
+use lib::checked {Checked.Class, Checked.Decl, Checked.class_to_class}
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
 // uses -- see `registered_def_type`'s own doc comment for why.
@@ -2379,7 +2379,7 @@ def resolve_infix_defs_list_s (infixes : List Infix) (defs : List DefS) : List D
 /// `resolve_infix_decl` over `DeclS`. The parity surface is the same: only
 /// `scoped_open_ds` recurses, and the macro decl forms pass through.
 /// `infix_ds` also passes through -- the scope build still registers the
-/// table, and the checked carrier drops it at the `DeclS -> CheckedDecl`
+/// table, and the checked carrier drops it at the `DeclS -> Checked.Decl`
 /// boundary (S5).
 #[partial]
 pub def resolve_infix_decl_s (infixes : List Infix) (d : DeclS) : DeclS :=
@@ -8269,7 +8269,7 @@ def dict_binding_class_of (id : Identifier) : Option NamePath :=
 /// false-positive above).
 #[partial]
 pub def validate_no_unresolved_class_calls
-    (classes : List CheckedClass) (decl_list : List CheckedDecl) : Result String (List CheckedDecl) :=
+    (classes : List Checked.Class) (decl_list : List Checked.Decl) : Result String (List Checked.Decl) :=
     match find_unresolved_class_calls_decls classes decl_list {
         List.empty => Result.ok decl_list,
         List.cons msg _rest => Result.err msg,
@@ -8281,21 +8281,21 @@ pub def validate_no_unresolved_class_calls
 /// survivor is unambiguously a real unresolved-instance failure.
 ///
 /// The class index is built from the checked classes through
-/// `checked_class_to_class`, the one legacy-shaped helper it needs: its keys
+/// `Checked.class_to_class`, the one legacy-shaped helper it needs: its keys
 /// are the same dotted spellings (`show_identifier` of the round-tripped
 /// name), so the walk is unchanged.
 pub def find_unresolved_class_calls_decls
-    (classes : List CheckedClass) (decl_list : List CheckedDecl) : List String :=
-    find_unresolved_class_calls_decls_in (class_index_of (List.map checked_class_to_class classes)) decl_list
+    (classes : List Checked.Class) (decl_list : List Checked.Decl) : List String :=
+    find_unresolved_class_calls_decls_in (class_index_of (List.map Checked.class_to_class classes)) decl_list
 
 #[partial]
 def find_unresolved_class_calls_decls_in
-    (classes : ClassIndex) (decl_list : List CheckedDecl) : List String :=
+    (classes : ClassIndex) (decl_list : List Checked.Decl) : List String :=
     match decl_list {
         List.empty => List.empty,
         List.cons d rest =>
             match d {
-                CheckedDecl.def_cd def_ =>
+                Checked.Decl.def_cd def_ =>
                     let found := find_unresolved_class_calls_term classes def_.term List.empty in
                     List.append (format_unresolved_class_calls (show_name_path def_.name) found)
                         (find_unresolved_class_calls_decls_in classes rest),

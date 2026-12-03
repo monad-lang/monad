@@ -103,21 +103,25 @@ use lib::emit {
     validate_reachable_elaborated,
 }
 use lang::checked {
-    CheckedDecl, CheckedDef, CheckedInductive, CheckedInductConstructor, CheckedParam,
-    CheckedStruct, CheckedStructField, checked_decls_of_decls,
+    Checked.Decl, Checked.Def, Checked.Inductive, Checked.InductConstructor, Checked.Param,
+    Checked.Struct, Checked.StructField, Checked.decls_of_decls,
 }
 use lib::test::support {check_contains, check_count, qtest_def}
 
 #[partial]
-def unit_test_param (nm : String) : CheckedParam :=
-    CheckedParam.mk (Identifier.id nm) (Term.sort (SortLevel.concrete 1)) Multiplicity.many Option.none List.empty
+def unit_test_param (nm : String) : Checked.Param :=
+    Checked.Param.mk (Identifier.id nm) (Term.sort (SortLevel.concrete 1)) Multiplicity.many Option.none List.empty
+
+#[partial]
+def unit_test_struct_field (nm : String) : Checked.StructField :=
+    Checked.StructField.mk (Identifier.id nm) (Term.sort (SortLevel.concrete 1)) Option.none Multiplicity.many
 
 /// A `Struct` with one field per name given, as a decl-list-free value
 /// (`extract_structs` is what turns real decls into these).
 #[partial]
-def unit_test_struct (type_name : String) (field_names : List String) : CheckedStruct :=
-    CheckedStruct.mk (NamePath.mk (List.cons (Identifier.id type_name) List.empty))
-        (List.map (fn n => CheckedStructField.mk (Identifier.id n) (Term.sort (SortLevel.concrete 1)) Option.none Multiplicity.many) field_names)
+def unit_test_struct (type_name : String) (field_names : List String) : Checked.Struct :=
+    Checked.Struct.mk (NamePath.mk (List.cons (Identifier.id type_name) List.empty))
+        (List.map unit_test_struct_field field_names)
         List.empty Visibility.package_private
 
 /// Regression tests for `native_runtime_fn_name`/`compile_native_def_wrapper_ir`:
@@ -137,10 +141,10 @@ def native_attr (target : String) : List Attribute :=
 /// param, so a REAL parsed native def's own body looks exactly like
 /// this, not a bare `Term.hole`.
 #[partial]
-def native_def_fixture (name : String) (target : String) : CheckedDef :=
+def native_def_fixture (name : String) (target : String) : Checked.Def :=
     let body := Term.lam (binder_named (Identifier.id "a")) Term.hole
         (Term.lam (binder_named (Identifier.id "b")) Term.hole Term.hole) in
-    CheckedDef.mk (NamePath.mk (List.cons (Identifier.id name) List.empty)) Term.hole body
+    Checked.Def.mk (NamePath.mk (List.cons (Identifier.id name) List.empty)) Term.hole body
         List.empty (native_attr target) Visibility.package_private List.empty
 
 #[partial]
@@ -163,8 +167,8 @@ def native_wrap_is_some (attrs : List Attribute) : Bool :=
 /// A single, unlocated `myfunc` fixture def -- used by the
 /// `compile_db_decls_ir_with_debug` tests below.
 #[partial]
-def debug_fixture_def : CheckedDef :=
-    CheckedDef.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
+def debug_fixture_def : Checked.Def :=
+    Checked.Def.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
         (Term.lit (Literal.num 42 NumSuffix.i64)) List.empty empty_attrs Visibility.package_private List.empty
 
 /// A def with a source position on an INNER term, as
@@ -185,8 +189,8 @@ def debug_fixture_def : CheckedDef :=
 ///     is exactly why `factorial`'s `then 1` produces no line-6 entry: the
 ///     constant is folded into a phi operand.
 #[partial]
-def located_fixture_def : CheckedDef :=
-    CheckedDef.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
+def located_fixture_def : Checked.Def :=
+    Checked.Def.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
         (Term.ctx (Location.mk 40 9 7)
             (Term.lit (Literal.if_ (Term.lit (Literal.num 1 NumSuffix.i64))
                 (Term.lit (Literal.num 2 NumSuffix.i64))
@@ -196,8 +200,8 @@ def located_fixture_def : CheckedDef :=
 /// `debug_fixture_def` with the position a located parse puts on the
 /// body -- line 2, column 3, at offset 5.
 #[partial]
-def located_num_fixture_def : CheckedDef :=
-    CheckedDef.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
+def located_num_fixture_def : Checked.Def :=
+    Checked.Def.mk (NamePath.mk [Identifier.id "myfunc"]) (Term.sort (SortLevel.concrete 1))
         (Term.ctx (Location.mk 5 2 3) (Term.lit (Literal.num 42 NumSuffix.i64)))
         List.empty empty_attrs Visibility.package_private List.empty
 
@@ -212,8 +216,8 @@ def located_num_fixture_def : CheckedDef :=
 /// branch, so `already_terminated` is true and the plain-ret boxing
 /// (`materialize_branch_val`) never runs.
 #[partial]
-def native_bool_over_branching_fixture_def : CheckedDef :=
-    CheckedDef.mk (NamePath.mk [Identifier.id "spbeq"]) (Term.sort (SortLevel.concrete 1))
+def native_bool_over_branching_fixture_def : Checked.Def :=
+    Checked.Def.mk (NamePath.mk [Identifier.id "spbeq"]) (Term.sort (SortLevel.concrete 1))
         (Term.lam (binder_named (Identifier.id "b")) (Term.sort (SortLevel.concrete 1))
             (Term.lam (binder_named (Identifier.id "x")) (Term.sort (SortLevel.concrete 1))
                 (Term.lam (binder_named (Identifier.id "y")) (Term.sort (SortLevel.concrete 1))
@@ -276,12 +280,12 @@ def test_compile_db_module_records_the_passed_triple : Bool :=
 #[test]
 def test_compile_db_inductive_decls : Bool :=
     let some_name := NamePath.mk (List.cons (Identifier.id "Some") List.empty) in
-    let some_ctor := CheckedInductConstructor.mk some_name List.empty (Term.sort (SortLevel.concrete 1)) in
+    let some_ctor := Checked.InductConstructor.mk some_name List.empty (Term.sort (SortLevel.concrete 1)) in
     let none_name := NamePath.mk (List.cons (Identifier.id "None") List.empty) in
-    let none_ctor := CheckedInductConstructor.mk none_name List.empty (Term.sort (SortLevel.concrete 1)) in
+    let none_ctor := Checked.InductConstructor.mk none_name List.empty (Term.sort (SortLevel.concrete 1)) in
     let ctors := List.cons some_ctor (List.cons none_ctor List.empty) in
     let ind_name := NamePath.mk (List.cons (Identifier.id "Option") List.empty) in
-    let ind := CheckedInductive.mk ind_name List.empty (Term.sort (SortLevel.concrete 1)) ctors empty_attrs Visibility.package_private in
+    let ind := Checked.Inductive.mk ind_name List.empty (Term.sort (SortLevel.concrete 1)) ctors empty_attrs Visibility.package_private in
     let funcs := compile_db_inductive_decls (List.cons ind List.empty) str_map_empty in
     let mod_ := LLVMModule.mk "x86_64-unknown-linux-gnu" List.empty funcs List.empty Option.none List.empty in
     let text := emit_module mod_ in
@@ -308,12 +312,12 @@ def test_compile_db_inductive_decls : Bool :=
 #[test]
 def test_ctor_tag_map_qualified_name_lookup : Bool :=
     let some_name := NamePath.mk (List.cons (Identifier.id "Some") List.empty) in
-    let some_ctor := CheckedInductConstructor.mk some_name List.empty (Term.sort (SortLevel.concrete 1)) in
+    let some_ctor := Checked.InductConstructor.mk some_name List.empty (Term.sort (SortLevel.concrete 1)) in
     let none_name := NamePath.mk (List.cons (Identifier.id "None") List.empty) in
-    let none_ctor := CheckedInductConstructor.mk none_name List.empty (Term.sort (SortLevel.concrete 1)) in
+    let none_ctor := Checked.InductConstructor.mk none_name List.empty (Term.sort (SortLevel.concrete 1)) in
     let ctors := List.cons some_ctor (List.cons none_ctor List.empty) in
     let ind_name := NamePath.mk (List.cons (Identifier.id "Option") List.empty) in
-    let ind := CheckedInductive.mk ind_name List.empty (Term.sort (SortLevel.concrete 1)) ctors empty_attrs Visibility.package_private in
+    let ind := Checked.Inductive.mk ind_name List.empty (Term.sort (SortLevel.concrete 1)) ctors empty_attrs Visibility.package_private in
     let tag_map := build_constructor_tag_map (List.cons ind List.empty) in
     let c := empty_ctx empty_arities tag_map str_map_empty str_map_empty str_map_empty in
     is_constructor_var c "Option.Some" && is_constructor_var c "Option.None"
@@ -330,7 +334,7 @@ def test_ctor_tag_map_qualified_name_lookup : Bool :=
 /// thing that can answer true.
 #[test]
 def test_struct_ctor_reference_is_arity_known : Bool :=
-    let structs : List CheckedStruct := List.cons (unit_test_struct "Point" ["x", "y"]) List.empty in
+    let structs : List Checked.Struct := List.cons (unit_test_struct "Point" ["x", "y"]) List.empty in
     let arity_map := build_constructor_arity_map_with_structs List.empty structs in
     let c := empty_ctx empty_arities str_map_empty arity_map str_map_empty str_map_empty in
     is_constructor_var c "Point.mk"
@@ -346,9 +350,9 @@ def test_struct_ctor_reference_is_arity_known : Bool :=
 /// tag is a real table entry rather than the 0 fallback.
 #[test]
 def test_struct_ctor_reference_shares_the_literals_tag : Bool :=
-    let slim_mk := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
+    let slim_mk := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
         [unit_test_param "only"] (Term.sort (SortLevel.concrete 1)) in
-    let slim := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "Slim") List.empty))
+    let slim := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "Slim") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) [slim_mk] empty_attrs Visibility.package_private in
     let tag_map := build_constructor_tag_map (List.cons slim List.empty) in
     let arity_map := build_constructor_arity_map_with_structs (List.cons slim List.empty) (List.cons (unit_test_struct "Point" ["x", "y"]) List.empty) in
@@ -364,7 +368,7 @@ def test_struct_ctor_reference_shares_the_literals_tag : Bool :=
 /// table now answers with the inert level immediate.
 #[test]
 def test_type_name_in_value_position_is_an_inert_level : Bool :=
-    let ind := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "I64") List.empty))
+    let ind := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "I64") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) List.empty empty_attrs Visibility.package_private in
     let levels := build_type_level_table (List.cons ind List.empty) List.empty in
     let c := empty_ctx empty_arities str_map_empty str_map_empty str_map_empty levels in
@@ -391,13 +395,13 @@ def test_type_name_in_value_position_is_an_inert_level : Bool :=
 /// exactly the map-building + lookup mechanism.
 #[test]
 def test_ctor_tags_distinguish_same_name_differing_arity : Bool :=
-    let slim_mk := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
+    let slim_mk := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
         [unit_test_param "only"] (Term.sort (SortLevel.concrete 1)) in
-    let slim := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "Slim") List.empty))
+    let slim := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "Slim") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) [slim_mk] empty_attrs Visibility.package_private in
-    let wide_mk := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
+    let wide_mk := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "mk") List.empty))
         [unit_test_param "a", unit_test_param "b", unit_test_param "c"] (Term.sort (SortLevel.concrete 1)) in
-    let wide := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "Wide") List.empty))
+    let wide := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "Wide") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) [wide_mk] empty_attrs Visibility.package_private in
     let tag_map := build_constructor_tag_map (List.cons slim (List.cons wide List.empty)) in
     let arity_map := build_constructor_arity_map (List.cons slim (List.cons wide List.empty)) in
@@ -421,17 +425,17 @@ def test_ctor_tags_distinguish_same_name_differing_arity : Bool :=
 /// `match` on it took `_`.
 #[test]
 def test_ctor_reference_resolves_through_the_module_less_owner : Bool :=
-    let st_exited := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "exited") List.empty))
+    let st_exited := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "exited") List.empty))
         [unit_test_param "code"] (Term.sort (SortLevel.concrete 1)) in
-    let status := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "repro::Status") List.empty))
+    let status : Checked.Inductive := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "repro::Status") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) [st_exited] empty_attrs Visibility.package_private in
-    let tk_waiting := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "waiting") List.empty))
+    let tk_waiting := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "waiting") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) in
-    let tk_exited := CheckedInductConstructor.mk (NamePath.mk (List.cons (Identifier.id "exited") List.empty))
+    let tk_exited := Checked.InductConstructor.mk (NamePath.mk (List.cons (Identifier.id "exited") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) in
-    let tick := CheckedInductive.mk (NamePath.mk (List.cons (Identifier.id "repro::Tick") List.empty))
+    let tick : Checked.Inductive := Checked.Inductive.mk (NamePath.mk (List.cons (Identifier.id "repro::Tick") List.empty))
         List.empty (Term.sort (SortLevel.concrete 1)) [tk_waiting, tk_exited] empty_attrs Visibility.package_private in
-    let inds := List.cons status (List.cons tick List.empty) in
+    let inds : List Checked.Inductive := List.cons status (List.cons tick List.empty) in
     let c := empty_ctx empty_arities (build_constructor_tag_map inds) (build_constructor_arity_map inds) str_map_empty str_map_empty in
     I64.beq (constructor_arity c "Tick.exited") 0
         && I64.beq (constructor_arity c "Status.exited") 1
@@ -625,7 +629,7 @@ def test_compile_db_decls_ir_with_debug_exact_content : Bool :=
 /// markers, which is the distinct-location part this test asserts.
 #[test]
 def test_located_term_emits_its_own_dilocation : Bool :=
-    let located : CheckedDef := located_fixture_def in
+    let located : Checked.Def := located_fixture_def in
     let mod_ := compile_db_decls_ir_with_debug (List.cons located List.empty) (Option.some "hello.mo") List.empty in
     let text := emit_module mod_ in
     // The subprogram and its own location node both carry the BODY's
@@ -677,7 +681,7 @@ def test_collision_gate_rejects_two_defs_on_one_symbol : Bool :=
     let d1 := qtest_def "dup" "x" in
     let d2 := qtest_def "dup" "y" in
     match validate_no_colliding_def_symbols
-        (checked_decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
+        (Checked.decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -688,7 +692,7 @@ def test_collision_gate_accepts_distinct_symbols : Bool :=
     let d1 := qtest_def "a::dup" "x" in
     let d2 := qtest_def "b::dup" "y" in
     match validate_no_colliding_def_symbols
-        (checked_decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
+        (Checked.decls_of_decls (List.cons d1 (List.cons d2 List.empty))) {
         Result.err _ => false,
         Result.ok _ => true,
     }
@@ -699,7 +703,7 @@ def test_collision_gate_accepts_distinct_symbols : Bool :=
 #[test]
 def test_collision_gate_rejects_runtime_symbol_clash : Bool :=
     match validate_no_colliding_def_symbols
-        (checked_decls_of_decls (List.cons (qtest_def "monad_string_to_list" "x") List.empty)) {
+        (Checked.decls_of_decls (List.cons (qtest_def "monad_string_to_list" "x") List.empty)) {
         Result.err _ => true,
         Result.ok _ => false,
     }
@@ -711,16 +715,16 @@ def test_collision_gate_rejects_runtime_symbol_clash : Bool :=
 /// compile that otherwise works).
 #[test]
 def test_reachable_elaboration_gate_is_unconditional : Bool :=
-    let f_def : CheckedDef := CheckedDef.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
-    let g_def : CheckedDef := CheckedDef.mk (NamePath.mk [Identifier.id "g"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
+    let f_def : Checked.Def := Checked.Def.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
+    let g_def : Checked.Def := Checked.Def.mk (NamePath.mk [Identifier.id "g"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
     let report : BestEffortElab := { decls := List.empty, failed := ["f"], errors := ["f: boom"] } in
     let hit : Bool := match validate_reachable_elaborated report
-        [CheckedDecl.def_cd f_def] {
+        [Checked.Decl.def_cd f_def] {
         Result.ok _ => false,
         Result.err _ => true,
     } in
     let miss : Bool := match validate_reachable_elaborated report
-        [CheckedDecl.def_cd g_def] {
+        [Checked.Decl.def_cd g_def] {
         Result.ok _ => true,
         Result.err _ => false,
     } in

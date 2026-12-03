@@ -9,7 +9,7 @@ use lang::types {AttrArg, Attribute, Def, Identifier, NamePath, Term, Visibility
 use llvm::ir {LLVMModule, emit_module}
 use llvm::strmap {str_map_empty}
 use lib::ctx {ctx_with_kernels, empty_ctx}
-use lang::checked {checked_def_of_def}
+use lang::checked {Checked.def_of_def}
 use lib::emit {compile_db_def_ir, empty_arities}
 use lib::kernel::symbol {file_stem}
 use lib::kernel::host {KernelAbi, KernelAbiParam}
@@ -34,7 +34,7 @@ def scale_abi : KernelAbi :=
 #[partial]
 def stub_text (abi : KernelAbi) : String :=
     let c := ctx_with_kernels (empty_ctx empty_arities str_map_empty str_map_empty str_map_empty str_map_empty) [("saxpy", abi)] in
-    match compile_db_def_ir c (checked_def_of_def saxpy_def) {
+    match compile_db_def_ir c (Checked.def_of_def saxpy_def) {
         { funcs, .. } => emit_module (LLVMModule.mk "x86_64-unknown-linux-gnu" List.empty funcs List.empty Option.none List.empty),
     }
 

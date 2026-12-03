@@ -5,7 +5,7 @@ use lang::types {Def, i64, id, lit, num, package_private, sort_n}
 use llvm::ir {emit_module}
 use llvm::link {compile_ir_to_obj, compile_runtime_obj, link_objects}
 use runtime {}
-use lang::checked {checked_defs_of_defs}
+use lang::checked {Checked.defs_of_defs}
 use lib::emit {compile_db_decls_ir}
 use lang::module {resolve_runtime_src}
 
@@ -49,7 +49,7 @@ def main : IO I64 {
 
     let defs := build_main42;
 
-    let mod_ := compile_db_decls_ir (checked_defs_of_defs defs);
+    let mod_ := compile_db_decls_ir (Checked.defs_of_defs defs);
     let ir_text := emit_module mod_;
 
     // `ir_path` is always non-empty by construction -- `Path.path` directly.

@@ -84,7 +84,7 @@ use lang::types {
     Binder, Con, DebugName, Identifier, Multiplicity, Term, binder_is_explicit,
     term_peel,
 }
-use lang::checked {CheckedDef}
+use lang::checked {Checked.Def}
 use lib::decls {def_name_str, def_param_chain_body_of}
 use lib::kernel::detect {KernelDiagnostic}
 use lib::kernel::loop {
@@ -414,8 +414,8 @@ def param_shape (p : KernelParam) (noalias : Bool) (after_buffer : Bool) : Param
 /// than hardcoded, so the emitted IR gains the attribute the moment the
 /// multiplicity becomes reachable, with no change here.
 #[partial]
-pub def noalias_flags_of (kernel : CheckedDef) : List Bool := match kernel {
-    CheckedDef.mk { typ, .. } => noalias_flags_in typ,
+pub def noalias_flags_of (kernel : Checked.Def) : List Bool := match kernel {
+    Checked.Def.mk { typ, .. } => noalias_flags_in typ,
 }
 
 /// `noalias_flags_in`'s name for the `Def`-shaped caller, so a caller holding a
@@ -444,8 +444,8 @@ def binder_is_linear (b : Binder) : Bool := match b {
 
 /// The kernel's declared result type: the pi spine's final codomain.
 #[partial]
-pub def result_type_of_kernel (kernel : CheckedDef) : Term := match kernel {
-    CheckedDef.mk { typ, .. } => pi_codomain typ,
+pub def result_type_of_kernel (kernel : Checked.Def) : Term := match kernel {
+    Checked.Def.mk { typ, .. } => pi_codomain typ,
 }
 
 /// The final codomain of a pi chain.
@@ -746,11 +746,11 @@ def buffer_positions_go (shapes : List ParamShape) (i : I64) : List I64 := match
 /// which yields a `dim` diagnostic per buffer -- honest, because a shape with no
 /// bound is not a static shape.
 #[partial]
-pub def shape_of_kernel (kernel : CheckedDef) (dim_values : List I64) : KernelShape :=
+pub def shape_of_kernel (kernel : Checked.Def) (dim_values : List I64) : KernelShape :=
     let name : String := def_name_str kernel in
     let kparams : List KernelParam := kernel_params kernel in
     match kernel {
-        CheckedDef.mk { typ, term, params, .. } =>
+        Checked.Def.mk { typ, term, params, .. } =>
             let flags : List Bool := noalias_flags_in typ in
             let shapes : List ParamShape := param_shapes_of kparams flags in
             let filled : List ParamShape := fill_dims shapes dim_values in

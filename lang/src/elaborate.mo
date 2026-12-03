@@ -10,7 +10,7 @@ use lang::types {Minor,
 // `HashMap` is what this file reaches from `std.map`, named like any
 // other import — see scope.mo's comment on the same line for the history.
 use std::map {HashMap}
-use lang::checked {CheckedDecl}
+use lang::checked {Checked.Decl}
 use lib::name_text {unqualify_def_name}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 
@@ -553,31 +553,31 @@ def keep_new_names (names : List Identifier) (seen : HashMap String Identifier) 
 /// the ones `names_of_decl` names, and `unqualified_decl_id` keys on the
 /// spelling, so the result is identical (pinned in `surface_tests.mo`).
 #[partial]
-def names_of_checked_decl (decl : CheckedDecl) : List Identifier :=
+def names_of_checked_decl (decl : Checked.Decl) : List Identifier :=
     match decl {
-        CheckedDecl.def_cd d =>
+        Checked.Decl.def_cd d =>
             match np_to_maybe_id d.name {
                 Option.some id => List.cons (unqualified_decl_id id) List.empty,
                 Option.none => List.empty,
             },
-        CheckedDecl.inductive_cd i =>
+        Checked.Decl.inductive_cd i =>
             match np_to_maybe_id i.name {
                 Option.some id => List.cons (unqualified_decl_id id) List.empty,
                 Option.none => List.empty,
             },
-        CheckedDecl.class_cd c =>
+        Checked.Decl.class_cd c =>
             List.cons (unqualified_decl_id (Identifier.id (show_name_path c.name))) List.empty,
-        CheckedDecl.struct_cd s =>
+        Checked.Decl.struct_cd s =>
             List.cons (unqualified_decl_id (Identifier.id (show_name_path s.name))) List.empty,
-        CheckedDecl.instance_cd i =>
+        Checked.Decl.instance_cd i =>
             List.cons (unqualified_decl_id (Identifier.id (show_name_path i.name))) List.empty,
     }
 
-pub def names_of_checked_decls (decl_list : List CheckedDecl) : List Identifier :=
+pub def names_of_checked_decls (decl_list : List Checked.Decl) : List Identifier :=
     names_of_checked_decls_go decl_list str_map_empty
 
 #[terminating]
-def names_of_checked_decls_go (decl_list : List CheckedDecl)
+def names_of_checked_decls_go (decl_list : List Checked.Decl)
     (seen : HashMap String Identifier) : List Identifier :=
     match decl_list {
         List.cons hd rest => keep_new_names_checked (names_of_checked_decl hd) seen rest,
@@ -586,7 +586,7 @@ def names_of_checked_decls_go (decl_list : List CheckedDecl)
 
 #[terminating]
 def keep_new_names_checked (names : List Identifier) (seen : HashMap String Identifier)
-    (rest : List CheckedDecl) : List Identifier :=
+    (rest : List Checked.Decl) : List Identifier :=
     match names {
         List.cons name more =>
             let key : String := show_identifier name in

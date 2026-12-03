@@ -21,7 +21,7 @@
 /// carry its tests. `detect.mo`'s header says the same; this note is here so a
 /// reader counting tests against rules finds the reason rather than a gap.
 
-use lang::checked {CheckedDecl, CheckedDef, CheckedParam, checked_param_many}
+use lang::checked {Checked.Decl, Checked.Def, Checked.Param, Checked.param_many}
 use lang::types {
     Attribute, Con, DebugName, Identifier, Literal, Location,
     NamePath, NumSuffix, SortLevel, Term, TypeConstraint, Visibility,
@@ -47,12 +47,12 @@ def bare_npath (s : String) : NamePath := NamePath.mk (List.cons (Identifier.id 
 def i64_ty : Term := Term.con (Con.mk (Identifier.id "I64") (bare_npath "I64") 0 List.empty)
 
 /// A def with `attrs`, declared type `typ` and body `body`.
-def mk (name : String) (typ : Term) (body : Term) (attrs : List Attribute) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) typ body ([] : List TypeConstraint) attrs
+def mk (name : String) (typ : Term) (body : Term) (attrs : List Attribute) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) typ body ([] : List TypeConstraint) attrs
         Visibility.package_private List.empty
 
 /// A `#[kernel]` def.
-def kw (name : String) (typ : Term) (body : Term) : CheckedDef := mk name typ body kernel_attr
+def kw (name : String) (typ : Term) (body : Term) : Checked.Def := mk name typ body kernel_attr
 
 /// A `#[kernel]` def WITH a parameter list -- the shape every PARSED def has
 /// and no `kw` fixture does.
@@ -64,12 +64,12 @@ def kw (name : String) (typ : Term) (body : Term) : CheckedDef := mk name typ bo
 /// (`lam_parsed_params`, `lang/parser.mo`). A fixture that wants to say
 /// anything about the parsed shape therefore has to supply both halves --
 /// the params AND the lambda chain -- which is what this constructor is for.
-def kwp (name : String) (typ : Term) (params : List CheckedParam) (term : Term) : CheckedDef :=
-    CheckedDef.mk (bare_npath name) typ term ([] : List TypeConstraint) kernel_attr
+def kwp (name : String) (typ : Term) (params : List Checked.Param) (term : Term) : Checked.Def :=
+    Checked.Def.mk (bare_npath name) typ term ([] : List TypeConstraint) kernel_attr
         Visibility.package_private params
 
 /// One `(x : I64)` parameter, named `x`.
-def p_i64 (x : String) : CheckedParam := checked_param_many (Identifier.id x) i64_ty
+def p_i64 (x : String) : Checked.Param := Checked.param_many (Identifier.id x) i64_ty
 
 /// `fn (a : I64) => fn (b : I64) => body` -- the parameter chain a parsed
 /// TWO-parameter def's term is.
@@ -125,8 +125,8 @@ def hd_or_default (ds : List KernelDiagnostic) : KernelDiagnostic := match ds {
 }
 
 /// Just the first name segment of a def -- for the discovery test.
-def first_segment (d : CheckedDef) : String := match d {
-    CheckedDef.mk {name, ..} => match name {
+def first_segment (d : Checked.Def) : String := match d {
+    Checked.Def.mk {name, ..} => match name {
         NamePath.mk segments => match List.first segments {
             Option.none => "",
             Option.some id => match id { Identifier.id s => s },
@@ -138,15 +138,15 @@ def first_segment (d : CheckedDef) : String := match d {
 
 #[test]
 def test_discovery_finds_the_marked_def_and_only_it : Bool :=
-    let marked : CheckedDecl := CheckedDecl.def_cd (kw "k" i64_to_i64 (ref "y"))
+    let marked : Checked.Decl := Checked.Decl.def_cd (kw "k" i64_to_i64 (ref "y"))
     in
-    let plain : CheckedDecl := CheckedDecl.def_cd (mk "f" i64_to_i64 (ref "y") no_attrs)
+    let plain : Checked.Decl := Checked.Decl.def_cd (mk "f" i64_to_i64 (ref "y") no_attrs)
     in
-    let found : List CheckedDef := extract_kernels [marked, plain]
+    let found : List Checked.Def := extract_kernels [marked, plain]
     in
     List.length found == 1 && String.beq (first_segment (hd_def found)) "k"
 
-def hd_def (ds : List CheckedDef) : CheckedDef := match ds {
+def hd_def (ds : List Checked.Def) : Checked.Def := match ds {
     List.empty => mk "" i64_to_i64 (ref "") no_attrs,
     List.cons d _ => d,
 }
@@ -154,7 +154,7 @@ def hd_def (ds : List CheckedDef) : CheckedDef := match ds {
 /// A control for the control: an unmarked def alone yields nothing.
 #[test]
 def test_discovery_yields_nothing_without_the_attribute : Bool :=
-    List.is_empty (extract_kernels [CheckedDecl.def_cd (mk "f" i64_to_i64 (ref "y") no_attrs)])
+    List.is_empty (extract_kernels [Checked.Decl.def_cd (mk "f" i64_to_i64 (ref "y") no_attrs)])
 
 // ─── rule 1: no IO ───────────────────────────────────────────────────
 
@@ -201,7 +201,7 @@ def test_rule_closure_is_silent_for_a_parsed_def_parameter_chain : Bool :=
     in
     let body : Term := param_chain2 (bound 1)
     in
-    let d : CheckedDef := kwp "k" typ [p_i64 "a", p_i64 "b"] body
+    let d : Checked.Def := kwp "k" typ [p_i64 "a", p_i64 "b"] body
     in
     List.is_empty (check_kernel d)
 
@@ -217,7 +217,7 @@ def test_rule_closure_still_fires_below_a_parameter_chain : Bool :=
     in
     let body : Term := param_chain2 (lam "y" (ref "y"))
     in
-    let d : CheckedDef := kwp "k" typ [p_i64 "a", p_i64 "b"] body
+    let d : Checked.Def := kwp "k" typ [p_i64 "a", p_i64 "b"] body
     in
     reports_exactly "closure" (check_kernel d)
 
@@ -230,7 +230,7 @@ def test_rule_io_sees_through_a_parsed_def_parameter_chain : Bool :=
     in
     let body : Term := lam "a" (app (ref "IO.mk") (ref "x"))
     in
-    let d : CheckedDef := kwp "k" typ [p_i64 "a"] body
+    let d : Checked.Def := kwp "k" typ [p_i64 "a"] body
     in
     reports_exactly "io" (check_kernel d)
 
@@ -242,7 +242,7 @@ def test_rule_recursive_sees_through_a_parsed_def_parameter_chain : Bool :=
     in
     let body : Term := lam "a" (app (ref "k") (ref "a"))
     in
-    let d : CheckedDef := kwp "k" typ [p_i64 "a"] body
+    let d : Checked.Def := kwp "k" typ [p_i64 "a"] body
     in
     reports_exactly "recursive" (check_kernel d)
 
@@ -322,7 +322,7 @@ def test_rule_polymorphic_is_silent_for_an_explicit_pi : Bool :=
 def test_rule_polymorphic_fires_on_a_class_constraint : Bool :=
     let c : TypeConstraint := TypeConstraint.mk (bare_npath "Copy") (List.cons (Identifier.id "A") List.empty)
     in
-    let d : CheckedDef := CheckedDef.mk (bare_npath "k") i64_to_i64 (ref "y") (List.cons c List.empty)
+    let d : Checked.Def := Checked.Def.mk (bare_npath "k") i64_to_i64 (ref "y") (List.cons c List.empty)
         kernel_attr Visibility.package_private List.empty
     in
     reports_exactly "polymorphic" (check_kernel d)
@@ -419,11 +419,11 @@ def test_a_clean_kernel_reports_nothing : Bool :=
 /// though its body is recursive.
 #[test]
 def test_check_kernels_covers_only_marked_defs : Bool :=
-    let bad : CheckedDecl := CheckedDecl.def_cd (kw "bad" i64_to_i64 (ref "bad"))
+    let bad : Checked.Decl := Checked.Decl.def_cd (kw "bad" i64_to_i64 (ref "bad"))
     in
-    let good : CheckedDecl := CheckedDecl.def_cd (kw "good" i64_to_i64 (ref "y"))
+    let good : Checked.Decl := Checked.Decl.def_cd (kw "good" i64_to_i64 (ref "y"))
     in
-    let unmarked : CheckedDecl := CheckedDecl.def_cd (mk "plain" i64_to_i64 (ref "plain") no_attrs)
+    let unmarked : Checked.Decl := Checked.Decl.def_cd (mk "plain" i64_to_i64 (ref "plain") no_attrs)
     in
     List.length (check_kernels [bad, good, unmarked]) == 1
 
@@ -483,7 +483,7 @@ def counted_walk_body : Term :=
         (app (ref "IO.pure") (ref "Unit.unit")))
 
 /// A parsed-def shape: three parameters, one lambda per parameter.
-def counted_walk_def : CheckedDef :=
+def counted_walk_def : Checked.Def :=
     kwp "k" Term.hole [p_i64 "dst", p_i64 "i", p_i64 "n"]
         (lam "dst" (lam "i" (lam "n" counted_walk_body)))
 
@@ -505,7 +505,7 @@ def test_a_counted_walk_with_a_non_literal_step_is_refused : Bool :=
                 (app3d (ref "buf_set_f32_raw") (app (ref "Shared.get") (ref "dst")) (ref "i") (int_lit 0)))
                 (lam "x" self_call))
             (app (ref "IO.pure") (ref "Unit.unit"))) in
-    let d : CheckedDef := kwp "k" Term.hole [p_i64 "dst", p_i64 "i", p_i64 "n"]
+    let d : Checked.Def := kwp "k" Term.hole [p_i64 "dst", p_i64 "i", p_i64 "n"]
         (lam "dst" (lam "i" (lam "n" body))) in
     let ds : List KernelDiagnostic := check_kernel d in
     let first : KernelDiagnostic := hd_or_default ds in

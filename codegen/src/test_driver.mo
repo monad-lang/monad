@@ -49,7 +49,7 @@ use lang::types {
     Attribute, Class, DebugName, Decl, Def, ModulePath, NamePath, Term, has_attr, i64, id, no_attrs, num, package_private,
     show_identifier, struct_lit, use_bare,
 }
-use lang::checked {CheckedClass, CheckedDecl}
+use lang::checked {Checked.Class, Checked.Decl}
 use lib::emit {
     CompileInput, class_gate_result, compile_db_module_with_debug,
     compile_db_module_with_ownership, compile_input_of_modules,
@@ -690,7 +690,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List DeclS
     let target_mp : ModulePath := match get_loaded_main loaded { ModuleInfo.mk mp_ _ _ => mp_ };
     let input : CompileInput <- compile_input_of_modules target_mp qualified_mods false;
     let elab_report : BestEffortElab := input.report;
-    let dispatched_decls : List CheckedDecl := input.checked;
+    let dispatched_decls : List Checked.Decl := input.checked;
     // The root has to match the branch actually taken
     // above: on the fallback the decls are still
     // UNqualified, and rooting at `__test_driver::main`
@@ -709,7 +709,7 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List DeclS
     // (a bug in dead code the test driver never actually
     // exercises must not block every other test in the
     // same file from running).
-    let dispatched_classes : List CheckedClass := extract_classes dispatched_decls;
+    let dispatched_classes : List Checked.Class := extract_classes dispatched_decls;
     match test_driver_gates (validate_reachable_elaborated elab_report reachable) dispatched_classes reachable {
         Result.err e => return (Result.err e),
         Result.ok _ =>
@@ -756,9 +756,9 @@ def compile_test_driver_with (loaded : LoadedModules) (driver_decls : List DeclS
 /// in `compile_loaded_modules_to_ir`'s order; the first failure wins.
 #[partial]
 def test_driver_gates
-    (elab_gate : Result CodegenError (List CheckedDecl))
-    (classes : List CheckedClass)
-    (reachable : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+    (elab_gate : Result CodegenError (List Checked.Decl))
+    (classes : List Checked.Class)
+    (reachable : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     gate_then
         (gate_then
             (gate_then elab_gate (class_gate_result (validate_no_unresolved_class_calls classes reachable)))

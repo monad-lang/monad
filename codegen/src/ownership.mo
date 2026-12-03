@@ -52,8 +52,8 @@ use lang::types {
     show_identifier, show_name_path, term_peel,
 }
 use lang::checked {
-    CheckedDecl, CheckedInductive, CheckedInductConstructor, CheckedParam, CheckedStruct,
-    CheckedStructField, checked_params_to_params,
+    Checked.Decl, Checked.Inductive, Checked.InductConstructor, Checked.Param, Checked.Struct,
+    Checked.StructField, Checked.params_to_params,
 }
 use lang::typecheck::copy_class {CopyVerdict, copy_verdict}
 use lang::typecheck::traverse {term_children}
@@ -201,7 +201,7 @@ def name_table_add (name : NamePath) (acc : NameTable) : NameTable :=
         }
 
 #[partial]
-def build_name_table (inds : List CheckedInductive) (acc : NameTable) : NameTable :=
+def build_name_table (inds : List Checked.Inductive) (acc : NameTable) : NameTable :=
     match inds {
         List.empty => acc,
         List.cons ind rest => build_name_table rest (name_table_add ind.name acc),
@@ -283,7 +283,7 @@ def has_type_attr (name : String) (attrs : List Attribute) : Bool :=
 
 // ─── Classification ────────────────────────────────────────────────────
 
-def is_candidate (scope : Scope) (names : NameTable) (ind : CheckedInductive) : Bool :=
+def is_candidate (scope : Scope) (names : NameTable) (ind : Checked.Inductive) : Bool :=
     List.is_empty ind.params
         && Bool.not (List.is_empty ind.constructors)
         && Bool.not (any_nullary ind.constructors)
@@ -298,7 +298,7 @@ def is_candidate (scope : Scope) (names : NameTable) (ind : CheckedInductive) : 
 /// an unresolved head fails closed: the field could be a pointer, and the
 /// collector cannot see through an Owned cell.
 #[partial]
-def fields_classifiable (names : NameTable) (ctors : List CheckedInductConstructor) : Bool :=
+def fields_classifiable (names : NameTable) (ctors : List Checked.InductConstructor) : Bool :=
     match ctors {
         List.empty => true,
         List.cons c rest =>
@@ -306,7 +306,7 @@ def fields_classifiable (names : NameTable) (ctors : List CheckedInductConstruct
     }
 
 #[partial]
-def fields_classifiable_params (names : NameTable) (ps : List CheckedParam) : Bool :=
+def fields_classifiable_params (names : NameTable) (ps : List Checked.Param) : Bool :=
     match ps {
         List.empty => true,
         List.cons p rest =>
@@ -332,7 +332,7 @@ def copy_granted (scope : Scope) (name : NamePath) : Bool :=
     }
 
 #[partial]
-def any_nullary (ctors : List CheckedInductConstructor) : Bool :=
+def any_nullary (ctors : List Checked.InductConstructor) : Bool :=
     match ctors {
         List.empty => false,
         List.cons c rest =>
@@ -343,7 +343,7 @@ def any_nullary (ctors : List CheckedInductConstructor) : Bool :=
 /// static storage. Such a value is safe in an unscanned Owned cell: the
 /// collector roots the singleton table, so it can never be collected.
 #[partial]
-def all_nullary (ctors : List CheckedInductConstructor) : Bool :=
+def all_nullary (ctors : List Checked.InductConstructor) : Bool :=
     match ctors {
         List.empty => true,
         List.cons c rest =>
@@ -352,14 +352,14 @@ def all_nullary (ctors : List CheckedInductConstructor) : Bool :=
 
 /// Every field type of an inductive, flattened across its constructors.
 #[partial]
-def field_types_of (ctors : List CheckedInductConstructor) (acc : List Term) : List Term :=
+def field_types_of (ctors : List Checked.InductConstructor) (acc : List Term) : List Term :=
     match ctors {
         List.empty => acc,
         List.cons c rest => field_types_of rest (field_types_of_params c.params acc),
     }
 
 #[partial]
-def field_types_of_params (ps : List CheckedParam) (acc : List Term) : List Term :=
+def field_types_of_params (ps : List Checked.Param) (acc : List Term) : List Term :=
     match ps {
         List.empty => acc,
         List.cons p rest => field_types_of_params rest (List.cons p.type_ acc),
@@ -397,7 +397,7 @@ def field_edges_of (names : NameTable) (static : HashMap String Bool) (owner : S
     }
 
 #[partial]
-def inductive_field_edges (names : NameTable) (static : HashMap String Bool) (inds : List CheckedInductive) (acc : List (Pair String String)) : List (Pair String String) :=
+def inductive_field_edges (names : NameTable) (static : HashMap String Bool) (inds : List Checked.Inductive) (acc : List (Pair String String)) : List (Pair String String) :=
     match inds {
         List.empty => acc,
         List.cons ind rest =>
@@ -407,14 +407,14 @@ def inductive_field_edges (names : NameTable) (static : HashMap String Bool) (in
     }
 
 #[partial]
-def struct_field_types (fs : List CheckedStructField) (acc : List Term) : List Term :=
+def struct_field_types (fs : List Checked.StructField) (acc : List Term) : List Term :=
     match fs {
         List.empty => acc,
         List.cons f rest => struct_field_types rest (List.cons f.typ acc),
     }
 
 #[partial]
-def struct_field_edges (names : NameTable) (static : HashMap String Bool) (structs : List CheckedStruct) (acc : List (Pair String String)) : List (Pair String String) :=
+def struct_field_edges (names : NameTable) (static : HashMap String Bool) (structs : List Checked.Struct) (acc : List (Pair String String)) : List (Pair String String) :=
     match structs {
         List.empty => acc,
         List.cons s rest =>
@@ -469,21 +469,21 @@ def application_edges_args (names : NameTable) (owner : String) (args : List Ter
     }
 
 #[partial]
-def application_edges_decl (names : NameTable) (d : CheckedDecl) (acc : List (Pair String String)) : List (Pair String String) :=
+def application_edges_decl (names : NameTable) (d : Checked.Decl) (acc : List (Pair String String)) : List (Pair String String) :=
     match d {
-        CheckedDecl.def_cd def_ =>
+        Checked.Decl.def_cd def_ =>
             let acc1 := application_edges_term names def_.typ acc in
             application_edges_term names def_.term acc1,
-        CheckedDecl.inductive_cd ind =>
+        Checked.Decl.inductive_cd ind =>
             let acc1 := application_edges_term names ind.typ acc in
             application_edges_params names ind.constructors acc1,
-        CheckedDecl.struct_cd s =>
+        Checked.Decl.struct_cd s =>
             application_edges_terms names (struct_field_types s.fields List.empty) acc,
         _ => acc,
     }
 
 #[partial]
-def application_edges_params (names : NameTable) (ctors : List CheckedInductConstructor) (acc : List (Pair String String)) : List (Pair String String) :=
+def application_edges_params (names : NameTable) (ctors : List Checked.InductConstructor) (acc : List (Pair String String)) : List (Pair String String) :=
     match ctors {
         List.empty => acc,
         List.cons c rest =>
@@ -492,7 +492,7 @@ def application_edges_params (names : NameTable) (ctors : List CheckedInductCons
     }
 
 #[partial]
-def application_edges_decls (names : NameTable) (decls : List CheckedDecl) (acc : List (Pair String String)) : List (Pair String String) :=
+def application_edges_decls (names : NameTable) (decls : List Checked.Decl) (acc : List (Pair String String)) : List (Pair String String) :=
     match decls {
         List.empty => acc,
         List.cons d rest => application_edges_decls names rest (application_edges_decl names d acc),
@@ -540,7 +540,7 @@ def insert_static (names : NameTable) (full : String) (m : HashMap String Bool) 
 /// Every type whose values are all `g_nullary` singletons -- the field types
 /// an unscanned Owned cell may hold without the collector missing them.
 #[partial]
-def static_types_of (names : NameTable) (inds : List CheckedInductive) (acc : HashMap String Bool) : HashMap String Bool :=
+def static_types_of (names : NameTable) (inds : List Checked.Inductive) (acc : HashMap String Bool) : HashMap String Bool :=
     match inds {
         List.empty => acc,
         List.cons ind rest =>
@@ -550,7 +550,7 @@ def static_types_of (names : NameTable) (inds : List CheckedInductive) (acc : Ha
     }
 
 #[partial]
-def seed_region (scope : Scope) (names : NameTable) (inds : List CheckedInductive) (structs : List CheckedStruct) (acc : HashMap String Bool) : HashMap String Bool :=
+def seed_region (scope : Scope) (names : NameTable) (inds : List Checked.Inductive) (structs : List Checked.Struct) (acc : HashMap String Bool) : HashMap String Bool :=
     match inds {
         List.empty => seed_structs names structs acc,
         List.cons ind rest =>
@@ -560,14 +560,14 @@ def seed_region (scope : Scope) (names : NameTable) (inds : List CheckedInductiv
     }
 
 #[partial]
-def seed_structs (names : NameTable) (structs : List CheckedStruct) (acc : HashMap String Bool) : HashMap String Bool :=
+def seed_structs (names : NameTable) (structs : List Checked.Struct) (acc : HashMap String Bool) : HashMap String Bool :=
     match structs {
         List.empty => acc,
         List.cons s rest => seed_structs names rest (str_map_insert (show_name_path s.name) true acc),
     }
 
 #[partial]
-def candidate_names (scope : Scope) (names : NameTable) (inds : List CheckedInductive) (acc : List String) : List String :=
+def candidate_names (scope : Scope) (names : NameTable) (inds : List Checked.Inductive) (acc : List String) : List String :=
     match inds {
         List.empty => acc,
         List.cons ind rest =>
@@ -628,14 +628,14 @@ def build_owned (names : NameTable) (candidates : List String) (region : HashMap
     }
 
 #[partial]
-def count_params (ps : List CheckedParam) (n : I64) : I64 :=
+def count_params (ps : List Checked.Param) (n : I64) : I64 :=
     match ps {
         List.empty => n,
         List.cons _ rest => count_params rest (n + 1),
     }
 
 #[partial]
-def build_ctor_owner (type_full : String) (ctors : List CheckedInductConstructor) (acc : HashMap String String) : HashMap String String :=
+def build_ctor_owner (type_full : String) (ctors : List Checked.InductConstructor) (acc : HashMap String String) : HashMap String String :=
     match ctors {
         List.empty => acc,
         List.cons c rest =>
@@ -648,7 +648,7 @@ def build_ctor_owner (type_full : String) (ctors : List CheckedInductConstructor
     }
 
 #[partial]
-def ctor_owners (inds : List CheckedInductive) (acc : HashMap String String) : HashMap String String :=
+def ctor_owners (inds : List Checked.Inductive) (acc : HashMap String String) : HashMap String String :=
     match inds {
         List.empty => acc,
         List.cons ind rest =>
@@ -658,9 +658,9 @@ def ctor_owners (inds : List CheckedInductive) (acc : HashMap String String) : H
 /// Classify a whole program. `decls` must be the full elaborated decl set
 /// (`CompileInput.decls`), not the reachability-filtered subset: the verdict
 /// is a property of every type the program can construct.
-pub def classify_program (scope : Scope) (decls : List CheckedDecl) : OwnershipTables :=
-    let inds : List CheckedInductive := extract_inductives decls in
-    let structs : List CheckedStruct := extract_structs decls in
+pub def classify_program (scope : Scope) (decls : List Checked.Decl) : OwnershipTables :=
+    let inds : List Checked.Inductive := extract_inductives decls in
+    let structs : List Checked.Struct := extract_structs decls in
     let empty_names : NameTable := { qualified := str_map_empty, bare_owner := str_map_empty } in
     let names : NameTable := build_name_table inds empty_names in
     let static : HashMap String Bool := static_types_of names inds str_map_empty in
@@ -801,7 +801,7 @@ def name_occurs (name : Identifier) (uses : List BinderUse) : I64 :=
 /// frequently leaves as a hole even when the def wrote the type -- so a
 /// declared parameter is re-typed from `Param.type_` here.
 #[partial]
-def param_type_for (name : Identifier) (params : List CheckedParam) : Option Term :=
+def param_type_for (name : Identifier) (params : List Checked.Param) : Option Term :=
     match params {
         List.empty => Option.none,
         List.cons p rest =>
@@ -809,7 +809,7 @@ def param_type_for (name : Identifier) (params : List CheckedParam) : Option Ter
     }
 
 #[partial]
-def apply_param_types (params : List CheckedParam) (uses : List BinderUse) : List BinderUse :=
+def apply_param_types (params : List Checked.Param) (uses : List BinderUse) : List BinderUse :=
     match uses {
         List.empty => List.empty,
         List.cons u rest =>
@@ -847,11 +847,11 @@ def plan_go (tables : OwnershipTables) (all_uses : List BinderUse) (rest : List 
 /// `term_` its **unstripped** term: `collect_binder_uses_with_params`
 /// matches the leading lambda chain against `params`, so it needs the
 /// lambdas `compile_db_def_ir_body` strips before compiling.
-pub def plan_def (tables : OwnershipTables) (params : List CheckedParam) (term_ : Term) : DropPlan :=
+pub def plan_def (tables : OwnershipTables) (params : List Checked.Param) (term_ : Term) : DropPlan :=
     // `usage.mo` still takes the legacy `Param`; delete this conversion when
     // the checker's usage walk moves (S5.7).
     let uses0 : List BinderUse :=
-        collect_binder_uses_with_params (checked_params_to_params params) tables.ctors tables.borrows term_ in
+        collect_binder_uses_with_params (Checked.params_to_params params) tables.ctors tables.borrows term_ in
     let uses : List BinderUse := apply_param_types params uses0 in
     { candidates := plan_go tables uses uses List.empty }
 

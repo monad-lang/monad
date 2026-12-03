@@ -23,7 +23,7 @@ use lang::types {Minor,
     StructLitField, Term, binder_is_explicit, has_attr, id_eq, show_identifier, show_name_path, term_peel,
 }
 use lang::checked {
-    CheckedDecl, CheckedDef, CheckedInductive, checked_inductive_to_inductive,
+    Checked.Decl, Checked.Def, Checked.Inductive, Checked.inductive_to_inductive,
 }
 use lang::scope {find_unresolved_class_calls_decls}
 use lib::ctors {CtorClaim, collect_ctor_claims_inds}
@@ -58,7 +58,7 @@ use std::map {HashMap}
 /// success, otherwise the messages become one `; `-joined diagnostic. The
 /// whole family used to repeat this match by hand.
 #[partial]
-def validate_with (decl_list : List CheckedDecl) (issues : List CodegenDiagnostic) : Result CodegenError (List CheckedDecl) :=
+def validate_with (decl_list : List Checked.Decl) (issues : List CodegenDiagnostic) : Result CodegenError (List Checked.Decl) :=
     match issues {
         List.empty => Result.ok decl_list,
         List.cons _ _ =>
@@ -73,11 +73,11 @@ def validate_with (decl_list : List CheckedDecl) (issues : List CodegenDiagnosti
 /// wiring instead. This is checked over the reachable decls, like the
 /// other gates.
 #[partial]
-pub def validate_no_monad_externs (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_no_monad_externs (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_monad_externs (extract_defs decl_list) List.empty)
 
 #[partial]
-def find_monad_externs (defs : List CheckedDef) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def find_monad_externs (defs : List Checked.Def) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     match defs {
         List.empty => acc,
         List.cons d rest =>
@@ -87,9 +87,9 @@ def find_monad_externs (defs : List CheckedDef) (acc : List CodegenDiagnostic) :
             }
     }
 
-def monad_extern_message (d : CheckedDef) : Option CodegenDiagnostic :=
+def monad_extern_message (d : Checked.Def) : Option CodegenDiagnostic :=
     match d {
-        CheckedDef.mk {name, attrs, ..} =>
+        Checked.Def.mk {name, attrs, ..} =>
             match has_attr (Identifier.id "extern") attrs {
                 false => Option.none,
                 true =>
@@ -217,7 +217,7 @@ def find_link_name_arg (args : List AttrArg) : Option String :=
 /// (`native_runtime_fn_name`'s own `i64_*` group); `I64_ne` remains the
 /// sole unwired key and is unreachable dead code.
 #[partial]
-pub def validate_no_unwired_natives (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_no_unwired_natives (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_unwired_native_defs (extract_defs decl_list))
 
 /// One error message per reachable bodyless `#[native X]` def whose X is
@@ -225,16 +225,16 @@ pub def validate_no_unwired_natives (decl_list : List CheckedDecl) : Result Code
 /// for the fail-fast contract. Only BODYLESS natives are checked: a
 /// real-bodied def compiles a real function whatever its attributes.
 #[partial]
-def find_unwired_native_defs (defs : List CheckedDef) : List CodegenDiagnostic :=
+def find_unwired_native_defs (defs : List Checked.Def) : List CodegenDiagnostic :=
     List.reverse (find_unwired_native_defs_go defs List.empty)
 
 #[partial]
-def find_unwired_native_defs_go (defs : List CheckedDef) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def find_unwired_native_defs_go (defs : List Checked.Def) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     match defs {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                CheckedDef.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs, vis := _vis, ..} =>
+                Checked.Def.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs, vis := _vis, ..} =>
                     match strip_db_lams term_ {
                         Term.hole =>
                             match attr_target "native" attrs {
@@ -260,20 +260,20 @@ def find_unwired_native_defs_go (defs : List CheckedDef) (acc : List CodegenDiag
 /// compile error naming the native and the target, not a link failure or a
 /// run-time trap. Runs on the REACHABLE decls, like the unwired check.
 #[partial]
-pub def validate_native_target_availability (kind : TargetKind) (triple : String) (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_native_target_availability (kind : TargetKind) (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_unavailable_native_defs kind triple (extract_defs decl_list))
 
 #[partial]
-def find_unavailable_native_defs (kind : TargetKind) (triple : String) (defs : List CheckedDef) : List CodegenDiagnostic :=
+def find_unavailable_native_defs (kind : TargetKind) (triple : String) (defs : List Checked.Def) : List CodegenDiagnostic :=
     List.reverse (find_unavailable_native_defs_go kind triple defs List.empty)
 
 #[partial]
-def find_unavailable_native_defs_go (kind : TargetKind) (triple : String) (defs : List CheckedDef) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def find_unavailable_native_defs_go (kind : TargetKind) (triple : String) (defs : List Checked.Def) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     match defs {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                CheckedDef.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs, vis := _vis, ..} =>
+                Checked.Def.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs, vis := _vis, ..} =>
                     match strip_db_lams term_ {
                         Term.hole =>
                             match attr_target "native" attrs {
@@ -364,12 +364,12 @@ def extern_target_problem (kind : TargetKind) (triple : String) (name : NamePath
 /// The test driver synthesizes its own entry point, so it never reaches
 /// this; only a real build does.
 #[partial]
-def any_def_is_main (defs : List CheckedDef) : Bool :=
+def any_def_is_main (defs : List Checked.Def) : Bool :=
     match defs {
         List.empty => false,
         List.cons d rest =>
             match d {
-                CheckedDef.mk {name, ..} => if ends_with_main (def_symbol_name name) then true else any_def_is_main rest,
+                Checked.Def.mk {name, ..} => if ends_with_main (def_symbol_name name) then true else any_def_is_main rest,
             },
     }
 
@@ -381,12 +381,12 @@ def any_def_is_main (defs : List CheckedDef) : Bool :=
 /// reaches the runtime entry through a WEAK `main_monad` precisely so an
 /// exports-only module can resolve it to 0 and return without calling.
 #[partial]
-def any_def_is_export (defs : List CheckedDef) : Bool :=
+def any_def_is_export (defs : List Checked.Def) : Bool :=
     match defs {
         List.empty => false,
         List.cons d rest =>
             match d {
-                CheckedDef.mk {attrs, ..} => if has_attr (Identifier.id "export") attrs then true else any_def_is_export rest,
+                Checked.Def.mk {attrs, ..} => if has_attr (Identifier.id "export") attrs then true else any_def_is_export rest,
             },
     }
 
@@ -428,7 +428,7 @@ def empty_entry_is_legitimate (kind : TargetKind) : Bool := match kind {
 /// `kind`'s entry gate: a build needs a `main`, unless the target can link
 /// an exports-only module (see `empty_entry_is_legitimate`).
 #[partial]
-pub def validate_has_main (kind : TargetKind) (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_has_main (kind : TargetKind) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     let defs := extract_defs decl_list in
     if any_def_is_main defs
     then Result.ok decl_list
@@ -437,7 +437,7 @@ pub def validate_has_main (kind : TargetKind) (decl_list : List CheckedDecl) : R
     else Result.err CodegenError.no_main
 
 #[partial]
-pub def validate_export_defs (kind : TargetKind) (triple : String) (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_export_defs (kind : TargetKind) (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     match kind {
         TargetKind.native => Result.ok decl_list,
         TargetKind.wasi => Result.ok decl_list,
@@ -449,11 +449,11 @@ pub def validate_export_defs (kind : TargetKind) (triple : String) (decl_list : 
     }
 
 #[partial]
-def export_check (triple : String) (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+def export_check (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_export_msgs (extract_defs decl_list) List.empty List.empty)
 
 #[partial]
-def find_export_msgs (defs : List CheckedDef) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic := match defs {
+def find_export_msgs (defs : List Checked.Def) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic := match defs {
     List.empty => List.reverse acc,
     List.cons d rest => find_export_msgs_one d rest seen acc,
 }
@@ -463,7 +463,7 @@ def find_export_msgs (defs : List CheckedDef) (seen : List String) (acc : List C
 /// ("expected a function type, found `String`"), while the self-hosted
 /// checker accepts it -- so the shared code keeps the conservative shape.
 #[partial]
-def find_export_msgs_one (d : CheckedDef) (rest : List CheckedDef) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def find_export_msgs_one (d : Checked.Def) (rest : List Checked.Def) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     match export_def_name d {
         Option.none => find_export_msgs rest seen acc,
         Option.some plain =>
@@ -471,7 +471,7 @@ def find_export_msgs_one (d : CheckedDef) (rest : List CheckedDef) (seen : List 
     }
 
 #[partial]
-def export_msgs_for (plain : String) (d : CheckedDef) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def export_msgs_for (plain : String) (d : Checked.Def) (seen : List String) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     let dup := export_dup_msg plain seen in
     let problems := List.append dup (export_def_problems plain d) in
     List.append (List.reverse problems) acc
@@ -485,16 +485,16 @@ def export_dup_msg (plain : String) (seen : List String) : List CodegenDiagnosti
 /// The JS-visible name of an `#[export "c"]` def, or `none` for every other
 /// def.
 #[partial]
-def export_def_name (d : CheckedDef) : Option String :=
+def export_def_name (d : Checked.Def) : Option String :=
     match d {
-        CheckedDef.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} =>
+        Checked.Def.mk {name, typ := _typ, term := _term, constraints := _constraints, attrs, vis := _vis, ..} =>
             if has_attr (Identifier.id "export") attrs then Option.some (unqualify_def_name (def_symbol_name name)) else Option.none,
     }
 
 #[partial]
-def export_def_problems (plain : String) (d : CheckedDef) : List CodegenDiagnostic :=
+def export_def_problems (plain : String) (d : Checked.Def) : List CodegenDiagnostic :=
     match d {
-        CheckedDef.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
+        Checked.Def.mk {name, typ, term := term_, constraints, attrs, vis := _vis, ..} =>
             // `rename_main` renames the entry symbol (`ends_with_main`,
             // i.e. source name exactly `main`), so that export would leave
             // its thunk with no target.
@@ -590,22 +590,22 @@ def export_has_implicit_param (typ : Term) : Bool := match term_peel typ {
 /// first (AGENTS.md's rule-1 pitfall); a surviving `match_`/`if_` is always
 /// a checker bug.
 #[partial]
-def validate_no_surface_forms (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+def validate_no_surface_forms (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_surface_form_defs (extract_defs decl_list))
 
 /// One message per reachable def whose body still contains a surface form
 /// -- see `validate_no_surface_forms`'s own doc comment.
 #[partial]
-def find_surface_form_defs (defs : List CheckedDef) : List CodegenDiagnostic :=
+def find_surface_form_defs (defs : List Checked.Def) : List CodegenDiagnostic :=
     List.reverse (find_surface_form_defs_go defs List.empty)
 
 #[partial]
-def find_surface_form_defs_go (defs : List CheckedDef) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+def find_surface_form_defs_go (defs : List Checked.Def) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
     match defs {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                CheckedDef.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} =>
+                Checked.Def.mk {name, typ := _typ, term := term_, constraints := _constraints, attrs := _attrs, vis := _vis, ..} =>
                     if term_has_surface_form term_
                     then
                         let def_name := name_path_to_str name in
@@ -723,11 +723,11 @@ def opt_terms_have_surface_form (args : List (Option Term)) : Bool := match args
 /// reach `crash_elim_reached_codegen` with no def name. Reachable defs, body
 /// and declared type.
 #[partial]
-pub def validate_elims_well_formed (inds : List CheckedInductive) (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+pub def validate_elims_well_formed (inds : List Checked.Inductive) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (ill_formed_elim_defs (elim_inductive_table inds) (extract_defs decl_list) List.empty)
 
 #[partial]
-def ill_formed_elim_defs (inds : HashMap String CheckedInductive) (defs : List CheckedDef) (acc : List CodegenDiagnostic)
+def ill_formed_elim_defs (inds : HashMap String Checked.Inductive) (defs : List Checked.Def) (acc : List CodegenDiagnostic)
     : List CodegenDiagnostic :=
     match defs {
         List.empty => List.reverse acc,
@@ -742,7 +742,7 @@ def ill_formed_elim_defs (inds : HashMap String CheckedInductive) (defs : List C
 
 /// The first ill-formed `Elim` in `ts`, depth first, as a reason.
 #[partial]
-def first_ill_formed_elim (inds : HashMap String CheckedInductive) (ts : List Term) : Option String :=
+def first_ill_formed_elim (inds : HashMap String Checked.Inductive) (ts : List Term) : Option String :=
     match ts {
         List.empty => Option.none,
         List.cons t rest =>
@@ -756,7 +756,7 @@ def first_ill_formed_elim (inds : HashMap String CheckedInductive) (ts : List Te
             },
     }
 
-def elim_problem (inds : HashMap String CheckedInductive) (t : Term) : Option String :=
+def elim_problem (inds : HashMap String Checked.Inductive) (t : Term) : Option String :=
     match t {
         Term.elim e =>
             match elim_inductive_find inds e.inductive {
@@ -764,7 +764,7 @@ def elim_problem (inds : HashMap String CheckedInductive) (t : Term) : Option St
                 Option.some ind =>
                     // `elim_lower`'s arm API still speaks the legacy
                     // `Inductive`; delete this bridge when it moves (S5.7).
-                    match elim_arms (checked_inductive_to_inductive ind) e {
+                    match elim_arms (Checked.inductive_to_inductive ind) e {
                         Result.err reason => Option.some reason,
                         Result.ok _ => Option.none,
                     },
@@ -774,11 +774,11 @@ def elim_problem (inds : HashMap String CheckedInductive) (t : Term) : Option St
 
 /// One message per LLVM symbol claimed by two or more reachable defs.
 #[partial]
-def validate_no_colliding_def_symbols (decl_list : List CheckedDecl) : Result CodegenError (List CheckedDecl) :=
+def validate_no_colliding_def_symbols (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (colliding_def_symbol_msgs (extract_defs decl_list) str_map_empty)
 
 #[partial]
-def colliding_def_symbol_msgs (defs : List CheckedDef) (seen : HashMap String Bool) : List CodegenDiagnostic :=
+def colliding_def_symbol_msgs (defs : List Checked.Def) (seen : HashMap String Bool) : List CodegenDiagnostic :=
     match defs {
         List.empty => List.empty,
         List.cons d rest =>
@@ -1035,17 +1035,17 @@ def scan_ctor_spread (claims : List CtorClaim) (st : CtorSpread) : CtorSpread :=
 }
 
 #[partial]
-def reachable_def_names (defs : List CheckedDef) (acc : HashMap String Bool) : HashMap String Bool := match defs {
+def reachable_def_names (defs : List Checked.Def) (acc : HashMap String Bool) : HashMap String Bool := match defs {
     List.empty => acc,
     List.cons d rest => reachable_def_names rest (str_map_insert (def_symbol_name d.name) true acc),
 }
 
 #[partial]
-def restrict_decls_to_names (names : HashMap String Bool) (decls : List CheckedDecl) : List CheckedDecl := match decls {
+def restrict_decls_to_names (names : HashMap String Bool) (decls : List Checked.Decl) : List Checked.Decl := match decls {
     List.empty => List.empty,
     List.cons d rest =>
         match d {
-            CheckedDecl.def_cd def_ =>
+            Checked.Decl.def_cd def_ =>
                 match str_map_lookup (def_symbol_name def_.name) names {
                     Option.some _ => List.cons d (restrict_decls_to_names names rest),
                     Option.none => restrict_decls_to_names names rest,
@@ -1082,7 +1082,7 @@ def print_stats_lines (ls : List String) : IO Unit := match ls {
 /// resolution removed them and the re-measure reports `swallowed=0`.
 /// `MONAD_ELAB_STATS` stays -- it is a diagnostic, not a policy.
 #[partial]
-pub def report_elab_stats (verbose : Bool) (failed : List String) (elaborated : List CheckedDecl) (reachable : List CheckedDecl) : IO Unit := do {
+pub def report_elab_stats (verbose : Bool) (failed : List String) (elaborated : List Checked.Decl) (reachable : List Checked.Decl) : IO Unit := do {
     let env <- get_env "MONAD_ELAB_STATS";
     let on : Bool := verbose || (match env { Option.some _ => true, Option.none => false });
     if not on then return unit else do {

@@ -32,7 +32,7 @@ use codegen::kernel::probe {ProbeModule, probe_module}
 use codegen::kernel::detect {KernelDiagnostic}
 use codegen::kernel::plan {KernelPlan}
 use codegen::decls {collect_all_decls_from_modules, export_names}
-use lang::checked {checked_decls_of_decls, checked_decls_to_decls}
+use lang::checked {Checked.decls_of_decls, Checked.decls_to_decls}
 use lang::module {BatchCheckResult, CheckDiagnostics, ElaboratedAndCache, collect_link_libs, collect_link_pkgs, get_loaded_all, ElaboratedModules, FileCheckAndCache, FileCheckResult, LoadedModules, ModuleInfo, ModuleInfoCache, base_dir_path, bench_step, check_file_cached, check_files_cached, check_module_with_scope_path, elaborate_loaded_modules, elaborate_loaded_modules_cached, elaborate_module_decls_best_effort, expand_check_paths, extract_directory, load_file_modules, load_module_with_info, module_name_from_path, module_decls_of, module_info_cache_empty, ownership_refusal_of_loaded, resolve_runtime_src, try_parse_decls, try_parse_decls_str, try_parse_decls_strict}
 use lang::mote {
     Mote.dir_above, Mote.discover, Mote.discover_config_target_dir, Mote.target_roots,
@@ -222,7 +222,7 @@ def compile_parsed_decls (decl_list : List Decl) (base_dir : String) (output_dir
     // This is the module-loading-failure fallback, which still holds the
     // parser's legacy decl list; convert at the one boundary.
     let mod_ : LLVMModule :=
-        compile_db_module_with_debug (checked_decls_of_decls decl_list) source_path List.empty target.triple;
+        compile_db_module_with_debug (Checked.decls_of_decls decl_list) source_path List.empty target.triple;
     let ir_text := emit_module mod_;
     let ir_path : Path := resolve_ir_path ir output_dir output_name;
     // This is the module-loading-FAILURE fallback: there is no
@@ -907,7 +907,7 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
                 let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
                 stage verbose "typecheck target";
                 let t_check : I64 <- Bench.now;
-                let target_decls : List Decl := checked_decls_to_decls em.target_decls;
+                let target_decls : List Decl := Checked.decls_to_decls em.target_decls;
                 let checked <- check_module_with_scope_path em.scope target_decls empty_locs file_path verbose;
                 if verbose then do {
                     Bench.report_since "check_module_with_scope_path" t_check;
@@ -2115,7 +2115,7 @@ def compile_file_codegen (file_path : String) (output_dir : Path) (output_name :
                         // qualified list, and both agree by construction -- see
                         // `decls.export_names`.
                         let export_syms : List String :=
-                        export_names (checked_decls_of_decls
+                        export_names (Checked.decls_of_decls
                             (collect_all_decls_from_modules (get_loaded_all loaded) List.empty));
                         link_compiled_module { mod_result := mod_result, link_libs := link_libs, link_pkgs := link_pkgs,
                             export_syms := export_syms,
@@ -3696,7 +3696,7 @@ def run_test_loop (files : List String) (out_dir : String) (bin_idx : I64) (test
                         do {
                             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
                             let t_check : I64 <- Bench.now;
-                            let target_decls : List Decl := checked_decls_to_decls em.target_decls;
+                            let target_decls : List Decl := Checked.decls_to_decls em.target_decls;
                             let checked <- check_module_with_scope_path em.scope target_decls empty_locs f verbose;
                             if verbose then do {
                                 Bench.report_since "test: check" t_check;

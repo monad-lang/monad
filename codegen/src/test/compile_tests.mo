@@ -6,7 +6,7 @@ use lang::types {
 use llvm::ir {LLVMModule, emit_module}
 use llvm::link {compile_ir_to_obj, compile_runtime_obj, link_objects}
 use runtime {}
-use lang::checked {checked_decls_of_decls, checked_defs_of_defs}
+use lang::checked {Checked.decls_of_decls, Checked.defs_of_defs}
 use lib::emit {compile_db_decls_ir, compile_db_module}
 use lang::module {resolve_runtime_src}
 use lang::scope {promote_instance_defs}
@@ -39,7 +39,7 @@ def test_compile_42 : IO Bool :=
 /// the expected process exit code.
 #[partial]
 def compile_link_run_expect (defs : List Def) (basename : String) (expected : I64) : IO Bool :=
-    link_run_module_expect (compile_db_decls_ir (checked_defs_of_defs defs)) basename expected
+    link_run_module_expect (compile_db_decls_ir (Checked.defs_of_defs defs)) basename expected
 
 /// Shared link-and-run for an already-built module: llc, the C runtime,
 /// clang, execute, and compare the exit code.
@@ -320,7 +320,7 @@ def test_compile_string_literal_with_embedded_quote_and_backslash : IO Bool := d
 /// needs, no dependency on the wider check/scope pipeline.
 #[partial]
 def compile_decls_link_run_expect (decl_list : List Decl) (basename : String) (expected : I64) : IO Bool :=
-    link_run_module_expect (compile_db_module (checked_decls_of_decls decl_list)) basename expected
+    link_run_module_expect (compile_db_module (Checked.decls_of_decls decl_list)) basename expected
 
 /// Phase 2 (dictionary-passing plan) end-to-end regression test:
 /// `promote_instance_defs` (lang/scope.mo) turns `class MyAdd A { def
