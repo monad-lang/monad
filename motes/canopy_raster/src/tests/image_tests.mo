@@ -12,7 +12,7 @@
 // The tests are `IO Bool` because a decode ALLOCATES a `Buf`: there is no way to build
 // an image without an effect, and threading an `Image` out of one would mean an
 // unwrap that cannot fail. `monad test` runs both kinds.
-use std::buf {Buf}
+use std::buf {Buf, Buf.new_u8_own}
 use canopy_layout {Rect}
 use canopy_paint {Color, ColorBytes}
 use canopy_raster {
@@ -57,7 +57,7 @@ def unwrap_or_blank (r : Result String Image) : IO Image :=
 
 /// A 1x1 fully transparent image, so a fixture can never be missing.
 def blank_image : IO Image := do {
-    let b <- Buf.new_u8 4i64;
+    let b := Buf.new_u8_own 4i64;
     IO.pure (Image.of_parts 1i64 1i64 (Shared.of b))
 }
 
