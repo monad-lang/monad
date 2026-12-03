@@ -5,7 +5,7 @@ use lib::stream {
     FdStream, FdStream.poll, FdStream.poll_read, FdStream.read_line_bounded, PartialLinePolicy, Stream, StreamError,
     StreamError.is_not_found, stream_result,
 }
-use lib::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.of_string}
+use lib::bytebuf {ByteBuf, ByteBuf.free_own, ByteBuf.of_string_own}
 open IO {current_time_nano, read_file}
 
 /// Run `cmd args` with all three standard streams INHERITED -- what a
@@ -169,10 +169,10 @@ pub def Proc.write (c : Child) (s : String) : IO (Result StreamError I64) := do 
     // Annotated: the self-hosted checker does not infer `FdStream` through
     // `IO.mk` here, so the `Stream FdStream` instance would not be found.
     let view : FdStream <- IO.mk (proc_stream_fd c Proc.stdin_flag);
-    let buf <- ByteBuf.of_string s;
+    let buf := ByteBuf.of_string_own s;
     let bs := Shared.of buf;
     let r <- Stream.write view (Shared.get bs);
-    let _ <- ByteBuf.free buf;
+    let _ := ByteBuf.free_own buf;
     return r
 }
 

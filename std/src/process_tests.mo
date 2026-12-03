@@ -9,7 +9,9 @@
 /// reachable here -- no API had to be widened to test it.
 
 use std::stream {StreamError, StreamErrorKind}
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.to_string}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.to_string_own,
+}
 
 // ─── Tests: shell_quote ───
 
@@ -420,24 +422,36 @@ def pr_drain (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => do {
-            // THE BUFFER IS SHARED TOO: its length, its text and its free
-            // are three reads of one affine binder, and `ByteBuf` has no
-            // `Copy` either (it is mutable memory).
-            let sh := Shared.of buf;
-            let len := ByteBuf.length (Shared.get sh);
-            if I64.beq len 0
-            then do {
-                let _ <- ByteBuf.free buf;
-                return (Result.ok (Pair.pair acc n))
-            }
-            else do {
-                let piece <- ByteBuf.to_string (Shared.get sh) len;
-                let _ <- ByteBuf.free buf;
-                pr_drain c chunk (String.concat acc piece) (n + 1)
+            // THE BUFFER IS THREADED: each `_own` step consumes the handle
+            // and returns it, so the length, the text and the free are one
+            // chain rather than three reads of one affine binder.
+            let p := ByteBuf.length_own buf;
+            match p {
+                Pair.pair un b => pr_drain_chunk c chunk acc n b (U64.to_i64 un),
             }
         }
     }
 }
+
+#[terminating]
+def pr_drain_chunk (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+    (b : ByteBuf) (len : I64) : IO (Result String (Pair String I64)) :=
+    if I64.beq len 0
+    then do {
+        let _ := ByteBuf.free_own b;
+        return (Result.ok (Pair.pair acc n))
+    }
+    else pr_drain_text c chunk acc n (ByteBuf.to_string_own b len)
+
+#[terminating]
+def pr_drain_text (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+    (p : Pair String ByteBuf) : IO (Result String (Pair String I64)) :=
+    match p {
+        Pair.pair piece b2 => do {
+            let _ := ByteBuf.free_own b2;
+            pr_drain c chunk (String.concat acc piece) (n + 1)
+        },
+    }
 
 /// Whether the drain answered exactly `want`, having taken at least
 /// `min_chunks` reads.
@@ -523,11 +537,15 @@ def test_read_bytes_at_eof_is_empty_not_an_error : IO Bool := do {
     }
 }
 
+/// Whether a length-and-handle pair names a zero-length buffer.
+def pr_buf_is_empty (p : Pair U64 ByteBuf) : Bool :=
+    match p { Pair.pair un _b => I64.beq (U64.to_i64 un) 0 }
+
 /// Whether a byte read answered `ok` with a zero-length buffer.
 def pr_read_bytes_is_empty (r : Result StreamError ByteBuf) : Bool :=
     match r {
         Result.err _ => false,
-        Result.ok buf => I64.beq (ByteBuf.length buf) 0
+        Result.ok buf => pr_buf_is_empty (ByteBuf.length_own buf)
     }
 
 /// A BYTE COUNT RATHER THAN A TEXT LENGTH: a multi-byte glyph is three
@@ -547,9 +565,13 @@ def test_read_bytes_counts_bytes_not_characters : IO Bool := do {
     }
 }
 
+/// Whether a length-and-handle pair names exactly `n` bytes.
+def pr_buf_len_is (p : Pair U64 ByteBuf) (n : I64) : Bool :=
+    match p { Pair.pair un _b => I64.beq (U64.to_i64 un) n }
+
 /// Whether a byte read answered a buffer of exactly `n` bytes.
 def pr_read_bytes_len_is (r : Result StreamError ByteBuf) (n : I64) : Bool :=
     match r {
         Result.err _ => false,
-        Result.ok buf => I64.beq (ByteBuf.length buf) n
+        Result.ok buf => pr_buf_len_is (ByteBuf.length_own buf) n
     }

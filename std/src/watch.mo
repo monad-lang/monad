@@ -18,7 +18,7 @@
 /// `Watch.new` fails with an ordinary `StreamError`, so a caller that has a
 /// polling fallback keeps working; on wasm the target gate refuses a reachable
 /// call at compile time.
-use lib::bytebuf {ByteBuf}
+use lib::bytebuf {ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.to_list_own}
 use lib::io {IO.is_dir, IO.list_dir}
 use lib::list {}
 use lib::path {Path}
@@ -134,14 +134,20 @@ def Watch.next_read (read : Result StreamError ByteBuf)
     }
 
 /// Decode one read (freeing the buffer), including the empty one a timeout
-/// returns.
-def Watch.decode_buffer (buf : ByteBuf) : IO (Result StreamError (List WatchEvent)) := do {
-    let src := Shared.of buf;
-    let n := ByteBuf.length (Shared.get src);
-    let bytes <- ByteBuf.to_list (Shared.get src) n;
-    let _ <- ByteBuf.free buf;
-    IO.pure (Result.ok (Watch.decode bytes))
-}
+/// returns. Two stages: the length and the bytes each consume and return the
+/// handle, and the second stage frees it.
+def Watch.decode_buffer (buf : ByteBuf) : IO (Result StreamError (List WatchEvent)) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => Watch.decode_buffer_bytes b (U64.to_i64 un),
+    }
+
+def Watch.decode_buffer_bytes (b : ByteBuf) (n : I64)
+    : IO (Result StreamError (List WatchEvent)) :=
+    match ByteBuf.to_list_own b n {
+        Pair.pair bytes b2 =>
+            let _ := ByteBuf.free_own b2 in
+            IO.pure (Result.ok (Watch.decode bytes)),
+    }
 
 // ── the events ───────────────────────────────────────────────────────────
 

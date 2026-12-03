@@ -7,7 +7,10 @@
 /// differently-typed matches (the recorded self-hosted codegen hazard).
 
 use std::process {exec_cmd, process_id}
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.of_string, ByteBuf.to_string}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.of_string_own,
+    ByteBuf.to_string_own,
+}
 use std::stream {Stream, FdStream.read_line_bounded, StreamError, StreamError.kind_of_code, StreamErrorKind, FdStream, FdStream.open_file, FdStream.read_mode, FdStream.write_mode, FdStream.append_mode, FdStream.seek, FdStream.seek_start, FdStream.seek_end, PartialLinePolicy}
 
 def st_path (name : String) : String :=
@@ -22,10 +25,10 @@ def st_wrote (r : Result StreamError I64) (n : I64) : Bool :=
     }
 
 def st_write_all (s : Shared FdStream) (text : String) : IO Bool := do {
-    let buf <- ByteBuf.of_string text;
+    let buf := ByteBuf.of_string_own text;
     let bs := Shared.of buf;
     let r <- Stream.write (Shared.get s) (Shared.get bs);
-    let _ <- ByteBuf.free buf;
+    let _ := ByteBuf.free_own buf;
     let _ <- Stream.close (Shared.get s);
     return (st_wrote r (String.length text))
 }
@@ -59,15 +62,21 @@ def st_read_step (s : Shared FdStream) (acc_rev : List String) (r : Result Strea
     }
 
 #[terminating]
-def st_read_buf (s : Shared FdStream) (acc_rev : List String) (buf : ByteBuf) : IO (Option String) := do {
-    let src := Shared.of buf;
-    let n := ByteBuf.length (Shared.get src);
-    let text <- ByteBuf.to_string (Shared.get src) n;
-    let _ <- ByteBuf.free buf;
-    if n == 0
-    then do { return (Option.some (String.concat_list (List.reverse acc_rev))) }
-    else st_read_all s (List.cons text acc_rev)
-}
+def st_read_buf (s : Shared FdStream) (acc_rev : List String) (buf : ByteBuf) : IO (Option String) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => st_read_text s acc_rev b (U64.to_i64 un),
+    }
+
+#[terminating]
+def st_read_text (s : Shared FdStream) (acc_rev : List String) (b : ByteBuf) (n : I64) : IO (Option String) :=
+    match ByteBuf.to_string_own b n {
+        Pair.pair text b2 => do {
+            let _ := ByteBuf.free_own b2;
+            if I64.beq n 0
+            then do { return (Option.some (String.concat_list (List.reverse acc_rev))) }
+            else st_read_all s (List.cons text acc_rev)
+        },
+    }
 
 def st_read_opened (opened : Result StreamError FdStream) : IO (Option String) :=
     match opened {
