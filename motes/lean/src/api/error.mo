@@ -136,6 +136,37 @@ pub def KernelError.to_string (err : KernelError) : String :=
 def KernelError.term_summary (e : Expr) : String :=
     KernelError.render 6i64 e
 
+/// A constant WITH its universe levels: `Nat.rec.{u}`.
+///
+/// The levels are not decoration. Two occurrences of the same constant at
+/// different levels are the same NAME and different TERMS, and `decide_const`
+/// treats them as unequal -- so a mismatch between `Nat.rec.{u}` and
+/// `Nat.rec.{max 1 u + 1}` reads as "the same constant twice" if the levels are
+/// hidden. It cost several rounds of investigation in the Lean arena before the
+/// renderer printed them.
+///
+/// The list is rendered only when non-empty: a monomorphic constant printing
+/// `Nat.{}` would be noise in every message.
+def KernelError.render_levels (nm : Name) (ls : List Level) : String :=
+    match ls {
+        List.empty => Name.to_string nm,
+        List.cons _ _ =>
+            String.concat (Name.to_string nm)
+                (String.concat ".{" (String.concat (KernelError.render_levels_go ls) "}")),
+    }
+
+/// The level list, comma-separated.
+def KernelError.render_levels_go (ls : List Level) : String :=
+    match ls {
+        List.empty => "",
+        List.cons l rest =>
+            match rest {
+                List.empty => Level.to_string l,
+                _ => String.concat (Level.to_string l)
+                        (String.concat "," (KernelError.render_levels_go rest)),
+            },
+    }
+
 /// An application's first three arguments, space-separated, at one level less
 /// depth -- then ` ...` if more remain.
 ///
@@ -200,7 +231,7 @@ def KernelError.render (depth : I64) (e : Expr) : String :=
             match e {
                 expr_var i => String.concat "x" (I64.to_string i),
                 expr_sort u => String.concat "Sort " (Level.to_string u),
-                expr_const nm _ => Name.to_string nm,
+                expr_const nm ls => KernelError.render_levels nm ls,
                 expr_app _ _ =>
                     String.concat "("
                         (String.concat (KernelError.render (I64.sub depth 1i64) (Expr.get_app_fn e))
