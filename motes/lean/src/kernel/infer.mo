@@ -155,7 +155,17 @@ pub def infer (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) 
                 check_stuck => check_stuck,
                 check_ok _ =>
                     let ctx2 : LocalContext := LocalContext.extend ctx nm ty (Option.some val) in
-                    infer env ctx2 fuel body,
+                    match infer env ctx2 fuel body {
+                        check_ok inner_ty =>
+                            // The let binder is NOT in scope after the expression, so
+                            // the inferred type must be zeta-reduced: substitute `val`
+                            // for the binder and drop one level of index. Returning
+                            // `inner_ty` unchanged leaves every outer variable one index
+                            // too high -- exactly `expected (x6 x7) = (x7 x8)`.
+                            check_ok (Expr.instantiate val inner_ty),
+                        check_err err => check_err err,
+                        check_stuck => check_stuck,
+                    },
             },
         expr_proj struct_name idx sc =>
             match infer env ctx fuel sc {
