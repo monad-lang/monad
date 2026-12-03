@@ -50,7 +50,7 @@ use lang::module {
     checked_elab_decls, checked_elab_errors, checked_elab_failed,
 }
 use lang::checked {CheckedDecl, checked_decls_of_decls, checked_decls_to_decls}
-use lib::elaborate {names_of_decls}
+use lib::elaborate {names_of_decls, names_of_checked_decls}
 use lib::typecheck::infer {empty_locals}
 use parsec::core {ParseResult.fail, ParseResult.success, Text}
 use lang::parser {
@@ -1082,6 +1082,17 @@ def test_surface_decls_to_checked_matches_the_embedded_conversion : Bool :=
                 checked_decls_of_decls (surface_decls_to_legacy ds_s) in
             String.beq (show_decls (checked_decls_to_decls direct))
                 (show_decls (checked_decls_to_decls via_embed)),
+    }
+
+#[test]
+def test_names_of_checked_decls_matches_the_legacy_walk : Bool :=
+    match decls_parser_s (Text.of_string s55_src) {
+        ParseResult.fail _ => false,
+        ParseResult.success _ ds_s =>
+            let legacy : List Identifier := names_of_decls (surface_decls_to_legacy ds_s) in
+            let checked : List Identifier := names_of_checked_decls (surface_decls_to_checked ds_s) in
+            String.beq (s55_joined (List.map show_identifier legacy))
+                (s55_joined (List.map show_identifier checked)),
     }
 
 #[test]

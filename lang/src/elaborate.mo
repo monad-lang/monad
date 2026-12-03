@@ -4,12 +4,13 @@ use lang::types {Minor,
     InductConstructor, Inductive, Instance, MatchCase, ModulePath, NamePath, Param,
     Similar, SortLevel, Struct, StructLitField, Term, TypeConstraint, binder_binder,
     binder_info_of, binder_is_explicit, binder_is_level, binder_level, binder_name, char, flt, id_eq,
-    id_member, if_, match_, num, package_private, sentinel, show_identifier,
+    id_member, if_, match_, num, package_private, sentinel, show_identifier, show_name_path,
     str, struct_lit, struct_update, union_ids,
 }
 // `HashMap` is what this file reaches from `std.map`, named like any
 // other import — see scope.mo's comment on the same line for the history.
 use std::map {HashMap}
+use lang::checked {CheckedDecl}
 use lib::name_text {unqualify_def_name}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 
@@ -543,6 +544,58 @@ def keep_new_names (names : List Identifier) (seen : HashMap String Identifier) 
                     List.cons name (keep_new_names more (str_map_insert key name seen) rest),
             },
         List.empty => names_of_decls_go rest seen,
+    }
+
+/// `names_of_decls`'s post-check twin: the same deduplicated names, read
+/// straight from the checked list. The elaboration pipeline runs this on
+/// the checked graph, so it does not have to embed the whole graph in the
+/// legacy family just to collect names. The five checked forms are exactly
+/// the ones `names_of_decl` names, and `unqualified_decl_id` keys on the
+/// spelling, so the result is identical (pinned in `surface_tests.mo`).
+#[partial]
+def names_of_checked_decl (decl : CheckedDecl) : List Identifier :=
+    match decl {
+        CheckedDecl.def_cd d =>
+            match np_to_maybe_id d.name {
+                Option.some id => List.cons (unqualified_decl_id id) List.empty,
+                Option.none => List.empty,
+            },
+        CheckedDecl.inductive_cd i =>
+            match np_to_maybe_id i.name {
+                Option.some id => List.cons (unqualified_decl_id id) List.empty,
+                Option.none => List.empty,
+            },
+        CheckedDecl.class_cd c =>
+            List.cons (unqualified_decl_id (Identifier.id (show_name_path c.name))) List.empty,
+        CheckedDecl.struct_cd s =>
+            List.cons (unqualified_decl_id (Identifier.id (show_name_path s.name))) List.empty,
+        CheckedDecl.instance_cd i =>
+            List.cons (unqualified_decl_id (Identifier.id (show_name_path i.name))) List.empty,
+    }
+
+pub def names_of_checked_decls (decl_list : List CheckedDecl) : List Identifier :=
+    names_of_checked_decls_go decl_list str_map_empty
+
+#[terminating]
+def names_of_checked_decls_go (decl_list : List CheckedDecl)
+    (seen : HashMap String Identifier) : List Identifier :=
+    match decl_list {
+        List.cons hd rest => keep_new_names_checked (names_of_checked_decl hd) seen rest,
+        List.empty => List.empty,
+    }
+
+#[terminating]
+def keep_new_names_checked (names : List Identifier) (seen : HashMap String Identifier)
+    (rest : List CheckedDecl) : List Identifier :=
+    match names {
+        List.cons name more =>
+            let key : String := show_identifier name in
+            match str_map_lookup key seen {
+                Option.some _ => keep_new_names_checked more seen rest,
+                Option.none =>
+                    List.cons name (keep_new_names_checked more (str_map_insert key name seen) rest),
+            },
+        List.empty => names_of_checked_decls_go rest seen,
     }
 
 /// Elaborate a single declaration.

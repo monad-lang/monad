@@ -327,15 +327,27 @@ def surface_struct_fields_ref_names (fs : List SStructLitField) (acc : List Stri
         List.cons f rest => surface_struct_fields_ref_names rest (surface_ref_names f.value acc),
     }
 
-pub def decl_ref_names_s (d : DeclS) (acc : List String) : List String := match decl_def_s d {
-    Option.some df => surface_ref_names df.term (surface_ref_names df.typ acc),
-    Option.none => acc,
+/// `decl_all_ref_names`'s surface twin: every name a declaration mentions
+/// anywhere it can spell a meta-def -- a def or macro body, a macro call's
+/// arguments, a decl-gen template. A macro CALL's argument list is the
+/// root a `#[derive]`'s `reflect_type_info! T derive_x_meta` names, so a
+/// def-only walk here silently drops the meta def from the environment
+/// (the checker's graph pass failed `le_unresolved_module_path` the moment
+/// it moved onto the surface pipeline in S5.7).
+#[partial]
+pub def decl_all_ref_names_s (d : DeclS) (acc : List String) : List String := match d {
+    DeclS.def_ds df => surface_ref_names df.term (surface_ref_names df.typ acc),
+    DeclS.def_macro_ds df => surface_ref_names df.term (surface_ref_names df.typ acc),
+    DeclS.macro_call_ds _name args => surface_terms_ref_names args acc,
+    DeclS.decl_gen_ds _name _params inner _attrs => decls_all_ref_names_s inner acc,
+    DeclS.scoped_open_ds _p _f inner => decl_all_ref_names_s inner acc,
+    _ => acc,
 }
 
 #[partial]
 pub def decls_all_ref_names_s (ds : List DeclS) (acc : List String) : List String := match ds {
     List.empty => acc,
-    List.cons d rest => decls_all_ref_names_s rest (decl_ref_names_s d acc),
+    List.cons d rest => decls_all_ref_names_s rest (decl_all_ref_names_s d acc),
 }
 
 pub def decl_def_s (d : DeclS) : Option DefS := match d {
@@ -406,8 +418,13 @@ def take_entries_s (elab : DeclS -> Result String Decl) (es : List MetaEnvEntryS
                         Result.ok ok => ok,
                         Result.err err => poisoned_decl (embed_one en.decl) err,
                     } in
+                    // The ELABORATED legacy decl, not the surface one:
+                    // elaboration resolves class-method calls and list
+                    // literals to concrete/promoted defs the surface body
+                    // does not name (`FromListLiteral_List_cons`), and the
+                    // legacy walk is what the pre-S5.7 pipeline queued.
                     let next : MetaEnvClosureS :=
-                        { work := decl_ref_names_s en.decl c.work, chosen := str_map_insert key e c.chosen } in
+                        { work := decl_ref_names e c.work, chosen := str_map_insert key e c.chosen } in
                     take_entries_s elab rest next,
             },
     }

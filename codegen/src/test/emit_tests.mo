@@ -103,8 +103,8 @@ use lib::emit {
     validate_reachable_elaborated,
 }
 use lang::checked {
-    CheckedDef, CheckedInductive, CheckedInductConstructor, CheckedParam, CheckedStruct,
-    CheckedStructField, checked_decls_of_decls,
+    CheckedDecl, CheckedDef, CheckedInductive, CheckedInductConstructor, CheckedParam,
+    CheckedStruct, CheckedStructField, checked_decls_of_decls,
 }
 use lib::test::support {check_contains, check_count, qtest_def}
 
@@ -625,7 +625,7 @@ def test_compile_db_decls_ir_with_debug_exact_content : Bool :=
 /// markers, which is the distinct-location part this test asserts.
 #[test]
 def test_located_term_emits_its_own_dilocation : Bool :=
-    let located : Def := located_fixture_def in
+    let located : CheckedDef := located_fixture_def in
     let mod_ := compile_db_decls_ir_with_debug (List.cons located List.empty) (Option.some "hello.mo") List.empty in
     let text := emit_module mod_ in
     // The subprogram and its own location node both carry the BODY's
@@ -711,16 +711,16 @@ def test_collision_gate_rejects_runtime_symbol_clash : Bool :=
 /// compile that otherwise works).
 #[test]
 def test_reachable_elaboration_gate_is_unconditional : Bool :=
-    let f_def : Def := CheckedDef.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
-    let g_def : Def := CheckedDef.mk (NamePath.mk [Identifier.id "g"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
+    let f_def : CheckedDef := CheckedDef.mk (NamePath.mk [Identifier.id "f"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
+    let g_def : CheckedDef := CheckedDef.mk (NamePath.mk [Identifier.id "g"]) Term.hole Term.hole List.empty List.empty Visibility.package_private List.empty in
     let report : BestEffortElab := { decls := List.empty, failed := ["f"], errors := ["f: boom"] } in
     let hit : Bool := match validate_reachable_elaborated report
-        (checked_decls_of_decls [Decl.def_d f_def]) {
+        [CheckedDecl.def_cd f_def] {
         Result.ok _ => false,
         Result.err _ => true,
     } in
     let miss : Bool := match validate_reachable_elaborated report
-        (checked_decls_of_decls [Decl.def_d g_def]) {
+        [CheckedDecl.def_cd g_def] {
         Result.ok _ => true,
         Result.err _ => false,
     } in

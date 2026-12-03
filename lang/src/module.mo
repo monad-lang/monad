@@ -5,7 +5,7 @@ use std::io {}
 use std::bench {Bench.now}
 use std::process {exec_cmd, process_id}
 use std::stream {StreamError, StreamError.is_not_found}
-use lib::elaborate {free_vars, names_of_decls, elaborate_def}
+use lib::elaborate {free_vars, names_of_decls, names_of_checked_decls, elaborate_def}
 use lang::types {
     AffineMode, Attribute, Binder, Class, ClassDef, class_index_of, DebugName, Decl, DeclGroup, Def, Identifier,
     InductConstructor, Inductive, Infix, Instance, Literal, LocalScope, LocalVar, Location,
@@ -63,7 +63,7 @@ use lib::typecheck::macro_queue {
 }
 use lib::typecheck::meta_eval {meta_eval_invoke}
 use lib::meta_env {
-    decl_all_ref_names, decl_ref_names_s, decls_all_ref_names, decls_all_ref_names_s,
+    decl_all_ref_names, decl_all_ref_names_s, decls_all_ref_names, decls_all_ref_names_s,
     meta_env_decls, meta_env_decls_s, surface_ref_names, term_ref_names,
 }
 use lib::typecheck::meta_reflect {
@@ -7582,7 +7582,7 @@ def call_site_roots_s (term_lookup : Identifier -> Option Surface) (decls : List
         List.empty => acc,
         List.cons d rest =>
             if is_meta_intrinsic_call_s d || decls_have_live_term_call_s term_lookup [d]
-            then call_site_roots_s term_lookup rest (decl_ref_names_s d acc)
+            then call_site_roots_s term_lookup rest (decl_all_ref_names_s d acc)
             else call_site_roots_s term_lookup rest acc,
     }
 
@@ -7865,15 +7865,13 @@ def elaborate_loaded_modules_groups
         Result.ok expansion =>
             let dict_paramed2_s : List DeclS := expansion.graph in
             let target_pre2_s : List DeclS := expansion.target in
-            let dict_paramed2 : List Decl := surface_decls_to_legacy dict_paramed2_s in
-            let target_decls_pre2 : List Decl := surface_decls_to_legacy target_pre2_s in
             let did_change : Bool := expansion.changed in
             let scope2 : Scope :=
                 if did_change then rebuild_target_scope target_mp dict_paramed2_s else scope in
-            let known_names : List Identifier := names_of_decls dict_paramed2 in
+            let elaborated_decls : List CheckedDecl := surface_decls_to_checked dict_paramed2_s in
+            let known_names : List Identifier := names_of_checked_decls elaborated_decls in
             let target_decls : List CheckedDecl :=
                 elaborate_def_typs_checked (surface_decls_to_checked target_pre2_s) known_names in
-            let elaborated_decls : List CheckedDecl := surface_decls_to_checked dict_paramed2_s in
             let raw_changed : Bool := expansion.raw_changed in
             let loaded_main_patched : LoadedModules :=
                 if raw_changed then replace_main_decls loaded target_mp expansion.raw_target else loaded in
@@ -8131,7 +8129,7 @@ def finish_batch (em : ElaboratedModules) (targets : List (Pair String ModulePat
     // forms, so the infix table comes from the loaded modules' surface trees
     // where the `infix` declarations still live.
     let infixes : List Infix := collect_infixes_loaded (get_loaded_all em.loaded) in
-    let known : List Identifier := names_of_decls (checked_decls_to_decls em.elaborated_decls) in
+    let known : List Identifier := names_of_checked_decls em.elaborated_decls in
     finish_batch_go em targets (get_loaded_all em.loaded) scope_data infixes known cache verbose List.empty
 
 #[partial]
