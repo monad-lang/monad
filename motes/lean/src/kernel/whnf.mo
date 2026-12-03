@@ -570,6 +570,18 @@ def WhnfResult.iota_major (env : Environment) (ctx : LocalContext) (fuel : Fuel)
     (rv : RecursorVal) (spine_len : I64) (major : Expr) : WhnfResult :=
     match Expr.get_app_fn major {
         expr_const ctor_nm _ => WhnfResult.iota_maybe_ctor env ctx fuel e rv spine_len ctor_nm major,
+        /// A PROJECTION-headed major premise must be reduced before a rule can be
+        /// chosen: `proj PProd 0 (Nat.rec ...)` is a recursor applied to a term that
+        /// reduces to `PProd.mk`, so the rule exists but the head is not a
+        /// constructor yet.
+        ///
+        /// Neither other arm reaches it. `iota_numeral` below only recognises a
+        /// numeral, and its `none` branch answers `whnf_done e`, so the major was
+        /// returned unreduced and the whole `Nat.pow` family stayed stuck at the
+        /// first successor step. Measured: the identical 3982-byte
+        /// `proj PProd 0 (Nat.rec ...)` term reduces to `(lit nat 1)` on its own and
+        /// to a `Nat.brecOn` application when handed to `brecOn` as its major.
+        expr_proj _ _ _ => WhnfResult.iota_reduce_major env ctx fuel e rv spine_len major,
         _ => WhnfResult.iota_numeral env ctx fuel e rv spine_len major,
     }
 
