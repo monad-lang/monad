@@ -38,7 +38,8 @@ use std::io {IO.println}
 use std::list {}
 use lib::kernel::expr {
     Expr, LocalContext, expr_var, expr_const, expr_sort, expr_forall, expr_lam,
-    expr_app, BinderInfo, Expr.mk_apps, Expr.get_app_fn, Expr.get_app_num_args
+    expr_app, BinderInfo, Expr.mk_apps, Expr.get_app_fn, Expr.get_app_num_args,
+    expr_lit, expr_proj, Literal.literal_nat
 }
 use lib::kernel::name {Name}
 use lib::kernel::level {Level}
@@ -54,7 +55,8 @@ use lib::codec::sexpr {Sexpr.to_string}
 use lib::kernel::nat_fixture {
     nat, zero, succ_of, nat_ty, zero_ty, succ_ty, motive_ty, succ_minor_ty,
     rec_ty, zero_rule, succ_rule, below_ty, below_body, punit,
-    nm_nat, nm_succ, nm_rec, nm_below, nm_punit, nm_zero, u_, lu, the_env
+    nm_nat, nm_succ, nm_rec, nm_below, nm_punit, nm_zero, u_, lu, the_env,
+    nm_pprod, nm_pprod_mk, below_lvl
 }
 
 // ─── Rendering and assertions ────────────────────────────────────────
@@ -128,7 +130,7 @@ def below_at_succ_var : Expr := expr_app below_motive (succ_of (expr_var 3i64))
 
 #[test]
 def the_fixture_builds : Bool :=
-    I64.beq (Environment.length the_env) 5i64
+    I64.beq (Environment.length the_env) 7i64
 
 /// `Nat.below` takes two arguments, so applying it once leaves the body's second
 /// lambda -- but the first has been consumed, which proves delta RE-APPLIED the
@@ -253,3 +255,41 @@ def below_at_a_variable_is_a_recursor_application : Bool :=
         WhnfResult.whnf_out_of_fuel => false,
         WhnfResult.whnf_done got => String.beq (String.slice (show_e got) 0i64 9i64) "(app (app",
     }
+
+// ─── A projection-headed major premise ───────────────────────────────
+
+/// `Nat.rec` over a major premise that is a PROJECTION over a value.
+///
+/// `proj PProd 0 (PProd.mk a b 3 PUnit.unit)` reduces to `3`, so the recursor has a
+/// constructor to fire on -- but only if the major is reduced first. `iota_major`
+/// dispatches on the major's head, and an `expr_proj` head reached `iota_numeral`,
+/// whose non-numeral branch answered `whnf_done e` without reducing anything. The
+/// major was returned untouched.
+///
+/// This is the shape `Init`'s `Nat.pow` hits at its first successor step: the rule
+/// body applies the minor to `Nat.rec motive zero succ n` as `n_ih`, and the minor
+/// projects that with `proj PProd 0`.
+#[test]
+def iota_reduces_a_projection_headed_major : Bool :=
+    reduces_to the_env proj_major_term "(lit nat \"7\")"
+
+/// `Nat.rec (lam _ => Nat) Nat.zero (lam n ih => 7)
+///      (proj PProd 0 (PProd.mk u v 3 PUnit.unit))`.
+def proj_major_term : Expr :=
+    let mk : Expr :=
+        Expr.mk_apps (expr_const nm_pprod_mk below_lvl)
+            (List.cons nat (List.cons nat
+                (List.cons (expr_lit (Literal.literal_nat "3"))
+                    (List.cons punit List.empty)))) in
+    let major : Expr := expr_proj (nm_pprod) 0i64 mk in
+    let minor : Expr :=
+        expr_lam (Name.str "n") BinderInfo.binder_default nat
+            (expr_lam (Name.str "ih") BinderInfo.binder_default nat
+                (expr_lit (Literal.literal_nat "7"))) in
+    Expr.mk_apps (expr_const nm_rec lu)
+        (List.cons plain_nat_motive
+            (List.cons zero (List.cons minor (List.cons major List.empty))))
+
+/// `lam _ => Nat`, the motive every case here uses.
+def plain_nat_motive : Expr :=
+    expr_lam (Name.str "t") BinderInfo.binder_default nat nat

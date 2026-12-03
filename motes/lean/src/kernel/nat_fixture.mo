@@ -184,7 +184,51 @@ pub def add_below (env : Environment) : Option (Environment) :=
     Environment.add env (const_def nm_below (List.cons nm_u List.empty) below_ty
         below_body hints_abbrev)
 
-/// The fixture environment: `Nat`, its constructors, its recursor and `Nat.below`.
+/// `PProd` and its constructor, so a test can state a `proj` over a structure.
+///
+/// `Nat.below`'s value at a successor is a `PProd`, and `Init`'s `Nat.pow` projects
+/// it with `proj PProd 0`. Without `PProd.mk` registered, `iota` cannot fire a rule
+/// whose major premise reduces to a constructor -- which is exactly the case a test
+/// needs to express, and the reason the first attempt at that test could not run.
+pub def nm_pprod : Name := Name.str "PProd"
+pub def nm_pprod_mk : Name := Name.add_str nm_pprod "mk"
+pub def nm_alpha : Name := Name.str "α"
+pub def nm_beta : Name := Name.str "β"
+
+/// `PProd`'s level parameters.
+pub def pprod_level_names : List Name :=
+    List.cons (Name.str "u") (List.cons (Name.str "v") List.empty)
+
+/// `PProd.{u, v} (α : Sort u) (β : Sort v) : Sort (max 1 u v)`.
+pub def pprod_ty : Expr :=
+    expr_forall (Name.str "a") BinderInfo.binder_implicit (expr_sort u_)
+        (expr_forall (Name.str "b") BinderInfo.binder_implicit (expr_sort (level_param "v"))
+            (expr_sort lmax))
+
+/// `PProd.mk : {α β} -> α -> β -> PProd α β`.
+pub def pprod_mk_ty : Expr :=
+    expr_forall (Name.str "a") BinderInfo.binder_implicit (expr_sort u_)
+        (expr_forall (Name.str "b") BinderInfo.binder_implicit (expr_sort (level_param "v"))
+            (expr_forall (Name.str "fst") BinderInfo.binder_default (expr_var 1i64)
+                (expr_forall (Name.str "snd") BinderInfo.binder_default (expr_var 1i64)
+                    (Expr.mk_apps (expr_const nm_pprod (List.cons u_ (List.cons (level_param "v") List.empty)))
+                        (List.cons (expr_var 3i64) (List.cons (expr_var 2i64) List.empty))))))
+
+/// Register `PProd` and `PProd.mk`.
+#[terminating]
+pub def add_pprod (env : Environment) : Option (Environment) :=
+    match Environment.add env
+        (const_induct (InductiveVal.mk nm_pprod pprod_level_names pprod_ty List.empty
+            (List.cons nm_pprod_mk List.empty) 2i64 0i64 true false)) {
+        Option.none => Option.none,
+        Option.some e1 =>
+            Environment.add e1
+                (const_ctor (ConstructorVal.mk nm_pprod_mk pprod_level_names pprod_mk_ty nm_pprod
+                    0i64 2i64 2i64)),
+    }
+
+/// The fixture environment: `Nat`, its constructors, its recursor, `Nat.below` and
+/// `PProd`.
 #[terminating]
 pub def env : Option Environment :=
     match add_nat Environment.empty {
@@ -192,7 +236,11 @@ pub def env : Option Environment :=
         Option.some e1 =>
             match add_rec e1 {
                 Option.none => Option.none,
-                Option.some e2 => add_below e2,
+                Option.some e2 =>
+                    match add_below e2 {
+                        Option.none => Option.none,
+                        Option.some e3 => add_pprod e3,
+                    },
             },
     }
 
