@@ -10,9 +10,12 @@ use shale::schema {
     Shale.optional, Shale.object, Shale.required_names, Shale.field_names,
     Shale.describe, Shale.format, Shale.pattern, Shale.min_length, Shale.max_length,
     Shale.minimum, Shale.maximum, Shale.min_items, Shale.max_items, Shale.compose,
-    Shale.of_json, Shale.of_string,
+    Shale.of_json, Shale.of_string, Shale.object_of, Shale.check, Shale.validate,
 }
-use json::json {Json, Json.make_str}
+use json::json {
+    Json, Json.make_str, Json.make_num_int, Json.make_bool, Json.make_array,
+}
+use std::map {BTreeMap, Map}
 
 // ─── Primitives ───
 

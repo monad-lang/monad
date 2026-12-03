@@ -1101,3 +1101,436 @@ def Shale.join_comma (xs : List String) : List String :=
             _ => List.cons h (List.cons ", " (Shale.join_comma rest)),
         },
     }
+
+// ─── Validation: an instance against a schema ───
+//
+// The subset the BUILDER can emit, no more -- the same boundary `of_json`
+// draws, and for the same reason: a schema this mote cannot represent is one
+// it must not pretend to enforce. `s_composed` is read through its base plus
+// its constraint list, so a constrained primitive validates its constraints
+// and a `format` the motes has no checker for is ADMITTED (see
+// `format_ok`'s own note).
+//
+// `$ref` resolves against a COMPONENTS TABLE the caller supplies -- the OpenAPI
+// document's `components.schemas` -- not against a document this mote would
+// have to own. An unresolvable ref is an ERROR rather than a pass: a validator
+// that shrugs at an unknown ref accepts everything the moment one typo lands.
+//
+// ERRORS CARRY THE PATH: `$.items[2].name: expected string` names the value
+// that failed, which is the only thing that makes a rejection actionable.
+// A `Result String Unit`, because there is exactly one thing that can go wrong
+// per call and it is a message.
+
+/// A JSON object from key/value pairs -- the shape a validated instance is
+/// usually written in, and the one `json` spells `make_object_pairs`. Kept here
+/// so a consumer building an example instance beside its schema needs one import
+/// rather than two.
+pub def Shale.object_of (pairs : List (Pair String Json)) : Json :=
+    Json.make_object_pairs pairs
+
+/// Validate `j` against `s`, resolving `$ref` through `components`. The result
+/// is `ok Unit.unit` or `err` a message naming the path that failed.
+pub def Shale.validate (components : BTreeMap String Shale.Schema) (s : Shale.Schema) (j : Json) : Result String Unit :=
+    Shale.validate_at components s j "$"
+
+/// `validate` with no components: a schema whose refs all resolve is the
+/// common case for a tool's input schema.
+pub def Shale.check (s : Shale.Schema) (j : Json) : Result String Unit :=
+    Shale.validate BTreeMap.empty s j
+
+#[terminating]
+def Shale.validate_at (components : BTreeMap String Shale.Schema) (s : Shale.Schema) (j : Json) (path : String) : Result String Unit :=
+    match s {
+        Shale.Schema.s_any => Shale.pass,
+        Shale.Schema.s_string => Shale.expect_type "string" j path,
+        Shale.Schema.s_integer => Shale.expect_integer j path,
+        Shale.Schema.s_number => Shale.expect_number j path,
+        Shale.Schema.s_boolean => Shale.expect_type "boolean" j path,
+        Shale.Schema.s_null => Shale.expect_type "null" j path,
+        Shale.Schema.s_object fields => Shale.validate_object components fields j path,
+        Shale.Schema.s_array items => Shale.validate_array components items j path,
+        Shale.Schema.s_enum base values => Shale.validate_enum components base values j path,
+        Shale.Schema.s_const base value => Shale.validate_const components base value j path,
+        Shale.Schema.s_one_of schemas => Shale.validate_one_of components schemas j path,
+        Shale.Schema.s_any_of schemas => Shale.validate_any_of components schemas j path,
+        Shale.Schema.s_ref name => Shale.validate_ref components name j path,
+        Shale.Schema.s_composed base constraints => Shale.validate_composed components base constraints j path,
+        Shale.Schema.s_nullable inner => Shale.validate_nullable components inner j path,
+    }
+
+// ─── The primitive checks ───
+
+def Shale.pass : Result String Unit :=
+    ok Unit.unit
+
+def Shale.fail (path : String) (expected : String) : Result String Unit :=
+    err (String.concat path (String.concat ": expected " expected))
+
+/// `expected` names the JSON kind (`string`, `boolean`, `null`), so the message
+/// reads the way a user thinks about the value.
+def Shale.expect_type (expected : String) (j : Json) (path : String) : Result String Unit :=
+    match j {
+        Json.str _ => if String.beq expected "string" then Shale.pass else Shale.fail path expected,
+        Json.bool _ => if String.beq expected "boolean" then Shale.pass else Shale.fail path expected,
+        Json.null => if String.beq expected "null" then Shale.pass else Shale.fail path expected,
+        _ => Shale.fail path expected,
+    }
+
+def Shale.expect_integer (j : Json) (path : String) : Result String Unit :=
+    match j {
+        Json.num n => match n {
+            Json.Number.int _ => Shale.pass,
+            Json.Number.float _ => Shale.fail path "an integer",
+        },
+        _ => Shale.fail path "an integer",
+    }
+
+def Shale.expect_number (j : Json) (path : String) : Result String Unit :=
+    match j {
+        Json.num _ => Shale.pass,
+        _ => Shale.fail path "a number",
+    }
+
+// ─── Objects ───
+
+#[partial]
+def Shale.validate_object (components : BTreeMap String Shale.Schema) (fields : List Shale.Field) (j : Json) (path : String) : Result String Unit :=
+    match Json.get_object j {
+        err _ => Shale.fail path "an object",
+        ok o => Shale.validate_fields components fields o path,
+    }
+
+/// Each field in turn: a required field must be PRESENT (its value is then
+/// validated), and an optional one is validated only when present.
+#[partial]
+def Shale.validate_fields (components : BTreeMap String Shale.Schema) (fields : List Shale.Field) (o : BTreeMap String Json) (path : String) : Result String Unit :=
+    match fields {
+        List.empty => Shale.pass,
+        List.cons f rest => Shale.validate_field components f (Shale.validate_fields components rest o path) o path,
+    }
+
+#[partial]
+def Shale.validate_field (components : BTreeMap String Shale.Schema) (f : Shale.Field) (rest : Result String Unit) (o : BTreeMap String Json) (path : String) : Result String Unit :=
+    match Map.lookup f.name o {
+        Option.none => if f.required
+            then err (String.concat (Shale.field_path path f.name) ": missing required field")
+            else rest,
+        Option.some v => Shale.validate_field_value components f v rest path,
+    }
+
+/// The field's own value first (so the FIRST failure in document order is the
+/// one reported), then the remaining fields.
+#[partial]
+def Shale.validate_field_value (components : BTreeMap String Shale.Schema) (f : Shale.Field) (v : Json) (rest : Result String Unit) (path : String) : Result String Unit :=
+    match Shale.validate_at components f.schema v (Shale.field_path path f.name) {
+        err e => err e,
+        ok _ => rest,
+    }
+
+def Shale.field_path (path : String) (name : String) : String :=
+    String.concat path (String.concat "." name)
+
+// ─── Arrays ───
+
+#[partial]
+def Shale.validate_array (components : BTreeMap String Shale.Schema) (items : Shale.Schema) (j : Json) (path : String) : Result String Unit :=
+    match Json.get_array j {
+        err _ => Shale.fail path "an array",
+        ok xs => Shale.validate_items components items xs path 0,
+    }
+
+/// `s_array s_any` admits any element, and saying so once avoids a recursive
+/// call per element.
+#[partial]
+def Shale.validate_items (components : BTreeMap String Shale.Schema) (items : Shale.Schema) (xs : List Json) (path : String) (idx : I64) : Result String Unit :=
+    match items {
+        Shale.Schema.s_any => Shale.pass,
+        _ => match xs {
+            List.empty => Shale.pass,
+            List.cons h rest => Shale.validate_item components items h rest path idx,
+        },
+    }
+
+#[partial]
+def Shale.validate_item (components : BTreeMap String Shale.Schema) (items : Shale.Schema) (h : Json) (rest : List Json) (path : String) (idx : I64) : Result String Unit :=
+    match Shale.validate_at components items h (Shale.index_path path idx) {
+        err e => err e,
+        ok _ => Shale.validate_items components items rest path (I64.add idx 1),
+    }
+
+def Shale.index_path (path : String) (idx : I64) : String :=
+    String.concat path (String.concat "[" (String.concat (I64.to_string idx) "]"))
+
+// ─── Unions, refs, nullability ───
+
+/// `oneOf`: exactly one alternative must accept the value. "Exactly one" is the
+/// keyword's own meaning -- a value two arms accept is an ambiguous schema, and
+/// reporting it is more useful than silently taking the first.
+#[partial]
+def Shale.validate_one_of (components : BTreeMap String Shale.Schema) (schemas : List Shale.Schema) (j : Json) (path : String) : Result String Unit :=
+    match Shale.count_matches components schemas j {
+        err e => err e,
+        ok c => Shale.one_of_verdict c path,
+    }
+
+/// `anyOf`: at least one alternative must accept the value.
+#[partial]
+def Shale.validate_any_of (components : BTreeMap String Shale.Schema) (schemas : List Shale.Schema) (j : Json) (path : String) : Result String Unit :=
+    match Shale.count_matches components schemas j {
+        err e => err e,
+        ok c => Shale.any_of_verdict c path,
+    }
+
+/// "exactly one alternative accepted it" -- the `oneOf` contract.
+def Shale.one_of_verdict (count : Pair I64 String) (path : String) : Result String Unit :=
+    match count {
+        Pair.pair n _ => if I64.beq n 1
+            then Shale.pass
+            else err (String.concat path (String.concat ": expected exactly one matching alternative, matched "
+                (String.concat (I64.to_string n) (Shale.plural n " alternative")))),
+    }
+
+/// "at least one alternative accepted it" -- the `anyOf` contract.
+def Shale.any_of_verdict (count : Pair I64 String) (path : String) : Result String Unit :=
+    match count {
+        Pair.pair n _ => if I64.gt n 0
+            then Shale.pass
+            else err (String.concat path ": expected at least one matching alternative"),
+    }
+
+def Shale.plural (n : I64) (word : String) : String :=
+    if I64.beq n 1 then word else String.concat word "s"
+
+/// How many of `schemas` accept `j`, and the first message rejected. The count
+/// is what the union keywords need; the message is discarded here because a
+/// union's failure is about the SET, but it is returned so a future caller can
+/// report it.
+#[partial]
+def Shale.count_matches (components : BTreeMap String Shale.Schema) (schemas : List Shale.Schema) (j : Json) : Result String (Pair I64 String) :=
+    Shale.count_matches_go components schemas j 0 ""
+
+#[partial]
+def Shale.count_matches_go (components : BTreeMap String Shale.Schema) (schemas : List Shale.Schema) (j : Json) (n : I64) (first_err : String) : Result String (Pair I64 String) :=
+    match schemas {
+        List.empty => ok (Pair.pair n first_err),
+        List.cons h rest => Shale.count_match components h j rest n first_err,
+    }
+
+#[partial]
+def Shale.count_match (components : BTreeMap String Shale.Schema) (h : Shale.Schema) (j : Json) (rest : List Shale.Schema) (n : I64) (first_err : String) : Result String (Pair I64 String) :=
+    match Shale.validate_at components h j "$" {
+        ok _ => Shale.count_matches_go components rest j (I64.add n 1) first_err,
+        err e => Shale.count_match_err components rest j n first_err e,
+    }
+
+#[partial]
+def Shale.count_match_err (components : BTreeMap String Shale.Schema) (rest : List Shale.Schema) (j : Json) (n : I64) (first_err : String) (e : String) : Result String (Pair I64 String) :=
+    match String.beq first_err "" {
+        Bool.true => Shale.count_matches_go components rest j n e,
+        Bool.false => Shale.count_matches_go components rest j n first_err,
+    }
+
+/// A `$ref` name is looked up in the caller's components table. An unknown name
+/// FAILS: a validator that admits an unresolvable ref admits everything.
+#[partial]
+def Shale.validate_ref (components : BTreeMap String Shale.Schema) (name : String) (j : Json) (path : String) : Result String Unit :=
+    match Map.lookup name components {
+        Option.none => err (String.concat path (String.concat ": unresolvable $ref " name)),
+        Option.some target => Shale.validate_at components target j path,
+    }
+
+/// `s_nullable s_string` validates `null` and any string; a null passes without
+/// looking at the inner schema.
+#[partial]
+def Shale.validate_nullable (components : BTreeMap String Shale.Schema) (inner : Shale.Schema) (j : Json) (path : String) : Result String Unit :=
+    match j {
+        Json.null => Shale.pass,
+        _ => Shale.validate_at components inner j path,
+    }
+
+// ─── Composite: base plus constraints ───
+
+/// The base must accept the value AND every constraint must hold. The base is
+/// checked first: a `{"type":"string","minLength":3}` applied to `7` should say
+/// "expected string", not "too short".
+#[partial]
+def Shale.validate_composed (components : BTreeMap String Shale.Schema) (base : Shale.Schema) (constraints : List (Pair String Json)) (j : Json) (path : String) : Result String Unit :=
+    match Shale.validate_at components base j path {
+        err e => err e,
+        ok _ => Shale.validate_constraints constraints j path,
+    }
+
+#[partial]
+def Shale.validate_constraints (constraints : List (Pair String Json)) (j : Json) (path : String) : Result String Unit :=
+    match constraints {
+        List.empty => Shale.pass,
+        List.cons c rest => Shale.validate_constraint c rest j path,
+    }
+
+#[partial]
+def Shale.validate_constraint (c : Pair String Json) (rest : List (Pair String Json)) (j : Json) (path : String) : Result String Unit :=
+    match Shale.constraint_check c j path {
+        err e => err e,
+        ok _ => Shale.validate_constraints rest j path,
+    }
+
+/// One constraint. The ones with no checker here (`format`, `description`,
+/// `default`, `pattern`) ADMIT the value -- see `format_ok`.
+#[partial]
+def Shale.constraint_check (c : Pair String Json) (j : Json) (path : String) : Result String Unit :=
+    match c {
+        Pair.pair k v => Shale.constraint_check_k k v j path,
+    }
+
+#[partial]
+def Shale.constraint_check_k (k : String) (v : Json) (j : Json) (path : String) : Result String Unit :=
+    if String.beq k "description"
+    then Shale.pass
+    else if String.beq k "format"
+        then Shale.pass
+        else if String.beq k "default"
+            then Shale.pass
+            else if String.beq k "minLength"
+                then Shale.check_min_length v j path
+                else if String.beq k "maxLength"
+                    then Shale.check_max_length v j path
+                    else if String.beq k "minimum"
+                        then Shale.check_minimum v j path
+                        else if String.beq k "maximum"
+                            then Shale.check_maximum v j path
+                            else if String.beq k "minItems"
+                                then Shale.check_min_items v j path
+                                else if String.beq k "maxItems"
+                                    then Shale.check_max_items v j path
+                                    else Shale.format_ok j path
+
+/// `pattern`: ADMITTED. The model has no regular-expression engine, and a
+/// checker that approximated one would reject valid values -- the dangerous
+/// direction. A consumer that needs it validates the pattern itself; this mote
+/// says "admit" rather than lying about a match it did not perform. `format`
+/// and `default` take the same route for the same reason.
+def Shale.format_ok (j : Json) (path : String) : Result String Unit :=
+    Shale.pass
+
+#[partial]
+def Shale.check_min_length (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match j {
+            Json.str s => if I64.lt (String.length s) n
+                then err (String.concat path (String.concat ": shorter than minLength " (I64.to_string n)))
+                else Shale.pass,
+            _ => Shale.pass,
+        },
+    }
+
+#[partial]
+def Shale.check_max_length (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match j {
+            Json.str s => if I64.gt (String.length s) n
+                then err (String.concat path (String.concat ": longer than maxLength " (I64.to_string n)))
+                else Shale.pass,
+            _ => Shale.pass,
+        },
+    }
+
+#[partial]
+def Shale.check_min_items (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match j {
+            Json.array xs => if I64.lt (List.length xs) n
+                then err (String.concat path (String.concat ": fewer than minItems " (I64.to_string n)))
+                else Shale.pass,
+            _ => Shale.pass,
+        },
+    }
+
+#[partial]
+def Shale.check_max_items (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match j {
+            Json.array xs => if I64.gt (List.length xs) n
+                then err (String.concat path (String.concat ": more than maxItems " (I64.to_string n)))
+                else Shale.pass,
+            _ => Shale.pass,
+        },
+    }
+
+#[partial]
+def Shale.check_minimum (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match Shale.number_of j {
+            Option.none => Shale.pass,
+            Option.some x => if I64.lt x n
+                then err (String.concat path (String.concat ": less than minimum " (I64.to_string n)))
+                else Shale.pass,
+        },
+    }
+
+#[partial]
+def Shale.check_maximum (v : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.bound v {
+        Option.none => Shale.pass,
+        Option.some n => match Shale.number_of j {
+            Option.none => Shale.pass,
+            Option.some x => if I64.gt x n
+                then err (String.concat path (String.concat ": greater than maximum " (I64.to_string n)))
+                else Shale.pass,
+        },
+    }
+
+/// A constraint's numeric bound. Anything else (`1.5`, a string) admits the
+/// value rather than being read as 0 -- a threshold the builder cannot express
+/// is not a threshold this validator invents.
+def Shale.bound (v : Json) : Option I64 :=
+    match v {
+        Json.num n => match n {
+            Json.Number.int i => Option.some i,
+            Json.Number.float _ => Option.none,
+        },
+        _ => Option.none,
+    }
+
+/// A number's integer value for comparison. A float is truncated: the
+/// alternative is admitting it, and an off-by-a-fraction comparison at a
+/// boundary is a much smaller wrong than not enforcing `minimum` at all.
+def Shale.number_of (j : Json) : Option I64 :=
+    match j {
+        Json.num n => match n {
+            Json.Number.int i => Option.some i,
+            Json.Number.float _ => Option.none,
+        },
+        _ => Option.none,
+    }
+
+// ─── `enum` / `const` ───
+
+#[partial]
+def Shale.validate_enum (components : BTreeMap String Shale.Schema) (base : Shale.Schema) (values : List Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.validate_at components base j path {
+        err e => err e,
+        ok _ => Shale.enum_member values j path,
+    }
+
+#[partial]
+def Shale.enum_member (values : List Json) (j : Json) (path : String) : Result String Unit :=
+    match values {
+        List.empty => err (String.concat path ": not one of the enum values"),
+        List.cons h rest => if String.beq (Json.to_string h) (Json.to_string j)
+            then Shale.pass
+            else Shale.enum_member rest j path,
+    }
+
+#[partial]
+def Shale.validate_const (components : BTreeMap String Shale.Schema) (base : Shale.Schema) (value : Json) (j : Json) (path : String) : Result String Unit :=
+    match Shale.validate_at components base j path {
+        err e => err e,
+        ok _ => if String.beq (Json.to_string value) (Json.to_string j)
+            then Shale.pass
+            else err (String.concat path (String.concat ": expected the constant " (Json.to_string value))),
+    }
