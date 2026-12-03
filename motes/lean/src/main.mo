@@ -102,17 +102,20 @@ def parse_rest (cmd : String) (rest : List String) (fuel : Fuel) (positional : L
         List.empty => finish_args cmd fuel positional,
         List.cons head tail =>
             match String.beq head "--fuel" {
-                true => parse_fuel_tail cmd tail,
+                true => parse_fuel_tail cmd tail positional,
                 false => parse_rest cmd tail fuel (List.cons head positional),
             },
     }
 
-def parse_fuel_tail (cmd : String) (tail : List String) : Result String Args :=
+/// `--fuel` carries the positionals collected SO FAR: `--fuel` may appear after
+/// the file (`whnf export --fuel 500`), and resetting the accumulator to empty
+/// there discarded the file and reported "missing file argument".
+def parse_fuel_tail (cmd : String) (tail : List String) (positional : List String) : Result String Args :=
     match tail {
         List.empty => Result.err (String.concat "missing value after --fuel\n\n" usage),
         List.cons nv tail2 =>
             match parse_u64 nv 0i64 0i64 {
-                Option.some n => parse_rest cmd tail2 (Fuel.of_steps (i64_of_u64 n)) List.empty,
+                Option.some n => parse_rest cmd tail2 (Fuel.of_steps (i64_of_u64 n)) positional,
                 Option.none => Result.err (String.concat "--fuel expects a number\n\n" usage),
             },
     }
