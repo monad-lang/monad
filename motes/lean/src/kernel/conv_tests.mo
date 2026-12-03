@@ -24,8 +24,8 @@ use lib::kernel::expr {
     expr_forall, expr_lam, expr_app, expr_proj, BinderInfo
 }
 use lib::kernel::name {Name}
-use lib::kernel::level {Level, level_param, level_zero, level_succ, level_max}
-use lib::kernel::conv {ConvResult, is_def_eq, is_cumul}
+use lib::kernel::level {Level, Level.subst_params, level_param, level_zero, level_succ, level_max}
+use lib::kernel::conv {ConvResult, is_def_eq, is_cumul, Level.is_equiv_list}
 use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult, Expr.instantiate_rev}
 use lib::kernel::env {ConstantInfo, Environment, Environment.add}
 use lib::codec::decl {encode_expr}
@@ -191,6 +191,57 @@ pub def below_prod_at_var : Expr :=
         (List.cons (expr_app motive_var (expr_var 0i64))
             (List.cons (expr_app (expr_app (expr_const nm_below lu) motive_var) (expr_var 0i64))
                 List.empty))
+
+/// `Level.is_equiv_list` on a list against ITSELF, and against a rebuilt copy.
+///
+/// Pinned separately because `decide_const` uses it to decide whether two
+/// references to the same constant agree: a level list that does not compare
+/// equal to an identical one makes every application at a nontrivial universe
+/// unequal, and the failure looks like a term problem rather than a level one.
+#[test]
+def a_level_list_equals_itself : Bool :=
+    Level.is_equiv_list below_punit_levels below_punit_levels
+
+/// The same list rebuilt from the same pieces, as `decode` would produce it.
+#[test]
+def a_level_list_equals_its_rebuild : Bool :=
+    Level.is_equiv_list below_punit_levels
+        (List.cons (level_max (level_succ level_zero) u_) List.empty)
+
+/// And a different list does NOT, or the two tests above would pass on a
+/// comparison that always says yes.
+#[test]
+def different_level_lists_differ : Bool :=
+    Bool.not (Level.is_equiv_list below_punit_levels (List.cons u_ List.empty))
+
+/// `[max 1 u]`, the universe `PUnit` is instantiated at throughout `Nat.below`.
+pub def below_punit_levels : List Level :=
+    List.cons (level_max (level_succ level_zero) u_) List.empty
+
+/// A universe parameter that is NOT first in its declaration still gets
+/// substituted. This is the bug `Level.lookup_subst` carried: it threaded a
+/// duplicate `levels` list and passed that to the recursion, so the walk found
+/// parameter 0 and silently failed on every later one, leaving the parameter
+/// NAME in place. A term mentioning `{u v}` at `v` therefore kept `v` after
+/// instantiation, which made two occurrences of the same constant disagree on
+/// their level list and turned definitionally-equal terms into a mismatch.
+#[test]
+def a_second_universe_parameter_is_substituted : Bool :=
+    Level.is_equiv
+        (Level.subst_params (List.cons (Name.str "u") (List.cons (Name.str "v") List.empty))
+            (List.cons level_zero (List.cons (level_succ level_zero) List.empty))
+            (level_param "v"))
+        (level_succ level_zero)
+
+/// The same substitution, with the FIRST parameter -- which always worked, so the
+/// case above is what distinguishes a fixed walk from a broken one.
+#[test]
+def a_first_universe_parameter_is_substituted : Bool :=
+    Level.is_equiv
+        (Level.subst_params (List.cons (Name.str "u") (List.cons (Name.str "v") List.empty))
+            (List.cons level_zero (List.cons (level_succ level_zero) List.empty))
+            (level_param "u"))
+        level_zero
 
 // ─── The stuck-versus-no distinction ─────────────────────────────────
 
