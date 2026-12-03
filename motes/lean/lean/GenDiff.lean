@@ -113,6 +113,41 @@ partial def genValue (g : Gen) (depth : Nat) : Expr × Gen :=
     let (b, g2) := genTerm g1 (depth + 1) 2
     (.lam `z (.const `C []) b .default, g2)
 
+/-- A random small level over the parameters `u`, `v`, plus numerals. -/
+partial def genLevel (g : Gen) (size : Nat) : Level × Gen :=
+  let (k, g1) := g.below (if size == 0 then 3 else 6)
+  match k with
+  | 0 => (.zero, g1)
+  | 1 =>
+    let (p, g2) := g1.below 2
+    (.param (if p == 0 then `u else `v), g2)
+  | 2 =>
+    let (n, g2) := g1.below 3
+    (.ofNat (n + 1), g2)
+  | 3 =>
+    let (l, g2) := genLevel g1 (size / 2)
+    (.succ l, g2)
+  | 4 =>
+    let (a, g2) := genLevel g1 (size / 2)
+    let (b, g3) := genLevel g2 (size / 2)
+    (.max a b, g3)
+  | _ =>
+    let (a, g2) := genLevel g1 (size / 2)
+    let (b, g3) := genLevel g2 (size / 2)
+    (.imax a b, g3)
+
+/-- Level cases: two random levels and whether LEAN says they are equivalent.
+
+    This is the oracle for `Level.is_equiv`, which is what decides whether two
+    references to the same constant agree -- so a wrong answer here turns
+    definitionally equal terms into a type mismatch, with no term-level symptom
+    to look at. The Lean arena's `Nat.brecOn` rejection was of that shape.
+
+    `Level.isEquiv` is Lean's own normalizer, so a disagreement is our bug, not
+    one to argue about. -/
+def dumpLevelCase (a b : Level) : String :=
+  s!"(level {(dumpLevel a)} {(dumpLevel b)} {(if a.isEquiv b then "yes" else "no")} {(if a.isEquiv b then dumpLevel (a.normalize) else "n/a")})"
+
 /-- 2000 cases from a fixed seed. Depth and size are small on purpose: a failure
     then names the rule that broke rather than a 300-node term. -/
 def main : IO Unit := do
@@ -131,6 +166,11 @@ def main : IO Unit := do
     let (v2, g5) := genValue g4 (max 1 amb)
     g := g5
     IO.println s!"(rev {(dump term)} {(dump v1)} {(dump v2)} {dump (term.instantiateRev #[v1, v2])})"
+    -- Two random levels and Lean's verdict on their equivalence.
+    let (la, g6) := genLevel g 3
+    let (lb, g7) := genLevel g6 3
+    g := g7
+    IO.println (dumpLevelCase la lb)
     n := n + 1
   IO.eprintln s!"generated {n} cases"
 
