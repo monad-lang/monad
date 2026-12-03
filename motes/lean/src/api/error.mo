@@ -134,7 +134,7 @@ pub def KernelError.to_string (err : KernelError) : String :=
 /// binder names it would print carry no meaning (de Bruijn indices do).
 #[partial]
 def KernelError.term_summary (e : Expr) : String :=
-    KernelError.render 6i64 e
+    KernelError.render 16i64 e
 
 /// A constant WITH its universe levels: `Nat.rec.{u}`.
 ///
@@ -216,8 +216,38 @@ def KernelError.render_first_args (depth : I64) (args : List Expr) : String :=
                                             (String.concat " "
                                                 (String.concat (KernelError.render depth a1)
                                                     (String.concat " "
-                                                        (String.concat (KernelError.render depth a2) " ..."))))),
+                                                        (String.concat (KernelError.render depth a2)
+                                                            (KernelError.render_more_args depth rest2)))))),
                             },
+                    },
+            },
+    }
+
+/// Arguments 4 and 5 of a spine, then `...`.
+///
+/// Three was not enough: a recursor's spine is `params, motive, minors..., major`,
+/// so `List.rec`'s major premise -- the term that decides whether iota can FIRE at
+/// all -- is the FIFTH argument and was always the `...`. A rejection then reads
+/// `(List.rec.{l} x6 (lam : ...) PUnit.{...} ...)` where the interesting
+/// disagreement is precisely in the elided tail, and every diagnosis starts by
+/// guessing that part back. Five covers every recursor in `Init`'s prelude.
+def KernelError.render_more_args (depth : I64) (args : List Expr) : String :=
+    match args {
+        List.empty => "",
+        List.cons a rest =>
+            match rest {
+                List.empty => String.concat " " (KernelError.render depth a),
+                List.cons b rest2 =>
+                    match rest2 {
+                        List.empty =>
+                            String.concat " "
+                                (String.concat (KernelError.render depth a)
+                                    (String.concat " " (KernelError.render depth b))),
+                        List.cons _ _ =>
+                            String.concat " "
+                                (String.concat (KernelError.render depth a)
+                                    (String.concat " "
+                                        (String.concat (KernelError.render depth b) " ..."))),
                     },
             },
     }
