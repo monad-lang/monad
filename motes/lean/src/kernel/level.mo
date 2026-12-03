@@ -435,7 +435,42 @@ def Level.norm_max_pair (a : Level) (b : Level) : Level :=
 /// shape (both sides nested with DIFFERENT members), so 2000 cases passed while this
 /// pair still disagreed.
 def Level.max_by_rank (a : Level) (b : Level) : Level :=
-    Level.rebuild_max (Level.insert_all (Level.flatten_max a) (Level.flatten_max b))
+    Level.rebuild_max (Level.drop_subsumed
+        (Level.insert_all (Level.flatten_max a) (Level.flatten_max b)))
+
+/// Remove every member that another member subsumes: `max (u+2) (max (u+1) (u_1+1))` is
+/// `max (u+2) (u_1+1)` because `u+1` is reachable inside `u+2`.
+///
+/// Lean does this after flattening, and `isEquiv` says the two forms above ARE equal
+/// (`a.normalize = b.normalize = max (u+2) (u_1+1)`), so a kernel whose normal form keeps
+/// the redundant member rejects `Init`'s declaration 1181 with
+/// `expected Sort max ((u+1)+1) (u_1+1) = Sort max ((u+1)+1) max (u+1) (u_1+1)`.
+///
+/// Subsumption is `Level.contains_level` -- membership in the `max`/`imax`/`succ` tree --
+/// NOT a numeric comparison, so a symbolic member is only dropped when it literally
+/// occurs inside another, which is the one case that is certainly safe.
+#[terminating]
+def Level.drop_subsumed (members : List Level) : List Level :=
+    match members {
+        List.empty => List.empty,
+        List.cons m rest =>
+            match Level.member_subsumed m rest {
+                true => Level.drop_subsumed rest,
+                false => List.cons m (Level.drop_subsumed rest),
+            },
+    }
+
+/// Is `m` contained in some other member?
+#[terminating]
+def Level.member_subsumed (m : Level) (others : List Level) : Bool :=
+    match others {
+        List.empty => false,
+        List.cons o rest =>
+            match Level.contains_level m o {
+                true => true,
+                false => Level.member_subsumed m rest,
+            },
+    }
 
 /// The members of a `max` tree, as a list. A non-`max` level is its own member.
 #[terminating]
