@@ -15,10 +15,10 @@
 # them. `init/buf` gates the `init/` constructors, `std/buf` the `std/io.mo`
 # readers built on them, so they enable together.
 init/buf
-init/buf-linear
 std/buf
 elf/buf
 # The extern buffer-parameter lowering (`memset_buf`/`strlen_buf` in
 # `motes/ffi_example`): a `Buf E`/`ByteBuf` extern parameter passes the
-# payload address. A published nightly cannot codegen it.
+# payload address. The pinned nightly carries the lowering; the gate stays
+# until the extern call sites are migrated and the declarations un-gated.
 ffi_example/buf-param

@@ -23,9 +23,3 @@ workspace = true
 [features]
 default = []
 buf = []
-# The pure consume-and-return `_own` buffer surface. Implies `buf`; the
-# mutating `_own` native targets need the tree-built compiler's wrap-kind
-# table, so this is exercised through `bootstrap-next` rung 2 until a nightly
-# carries them. At finalize the `_own` names become canonical and this
-# feature folds into the default surface.
-buf-linear = ["buf"]
