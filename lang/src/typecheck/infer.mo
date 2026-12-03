@@ -4622,14 +4622,75 @@ def try_global_field_access (id : Identifier) (expected_type : Term) (scope : Sc
 def type_check_free_var_con (id : Identifier) (expected_type : Term) (dbg : DebugName) (scope : Scope) : Result TypeError TypedTerm :=
     let bare_name : Identifier := match id { Identifier.id s => Identifier.id (last_dotted_segment s) } in
     let con_mp : NamePath := NamePath.mk (List.cons bare_name List.empty) in
-    match scope_find_inductive_by_constructor con_mp scope {
+    // PREFER the inductive the source actually NAMED. A bare
+    // `scope_find_inductive_by_constructor` scan is FIRST-MATCH, and
+    // constructors share bare names all over the corpus -- `Term.hole` and
+    // `Surface.hole` are both `hole` -- so `Surface.hole` could resolve to
+    // `Term`, which is where `expected Term, found Surface` came from.
+    // `con_call_resolve_inductive` already implements exactly this
+    // qualifier-first rule; reuse it.
+    match con_call_resolve_inductive id con_mp scope {
         Option.some ind =>
             match find_constructor_in_inductive ind con_mp {
-                Option.some _ => ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope)),
+                Option.some ctor => check_con_ref_typ id expected_type dbg ind ctor scope,
                 Option.none => err (TypeError.unknown_var (NameRef.nid id)),
             },
         Option.none => err (TypeError.unknown_var (NameRef.nid id)),
     }
+
+/// A constructor reference's type, CHECKED against the expectation.
+///
+/// The old body answered `con_ref_result_type id expected_type scope` and
+/// returned it as final. That function answers `expected_type` VERBATIM
+/// whenever the written qualifier does not name a PARAMETERIZED inductive
+/// (`con_ref_wants_inference`), so for a concrete expectation the answer was
+/// the expectation itself -- the constructor's identity was discarded before
+/// anything compared, and `body_type_error` then unified `I64` against `I64`.
+/// MEASURED: `def bad : I64 := Colour.red` checked clean and produced a wrong
+/// value, while the BARE (opened) spelling was already rejected correctly.
+///
+/// `ctor` is threaded in from the lookup that just found it: the field list is
+/// what separates a VALUE (nullary) from a partially applied FUNCTION
+/// (fielded), and re-looking it up by name got that wrong for `Eq.refl`, whose
+/// owning inductive is parameterized. See
+/// `plans/implementations/2026-12-03-constructor-arguments-are-never-type-checked.md`.
+/// The `Inductive`'s own type as a TERM: its bare name (`Colour`,
+/// `Surface`). NOT `con_owner_type`, whose third parameter is a FALLBACK
+/// returned when the constructor is not found in the closure -- passing
+/// `Term.hole` there made `Surface.hole` unify the HOLE against `Surface`
+/// and report `expected Term, found Surface`, a message that contradicts
+/// itself. A parameterized inductive's name is not a complete type, which is
+/// why this is only reached for a ground one.
+def inductive_own_type (ind : Inductive) : Term :=
+    match ind {
+        Inductive.mk _ _ _ _ _ _ => Term.var sentinel (DebugName.named (inductive_bare_name ind)),
+    }
+
+def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
+    (ind : Inductive) (ctor : InductConstructor) (scope : Scope) : Result TypeError TypedTerm :=
+    if is_hole (term_peel expected_type)
+    then ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope))
+    else
+        match ctor {
+            InductConstructor.mk _ fields _ =>
+                match fields {
+                    // FIELDED: a partially applied function (`Nat.succ :
+                    // Nat -> Nat`). Its application is checked elsewhere.
+                    List.cons _ _ => ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope)),
+                    // A constructor of a PARAMETERIZED inductive (`Eq.refl`)
+                    // still awaits those params.
+                    List.empty =>
+                        if inductive_has_params ind
+                        then ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope))
+                        else
+                            let bare_name : Identifier := match id { Identifier.id s => Identifier.id (last_dotted_segment s) } in
+                            let con_mp : NamePath := NamePath.mk (List.cons bare_name List.empty) in
+                            match unify (inductive_own_type ind) expected_type scope empty_locals {
+                                err e => err e,
+                                ok unified => ok (mk_typed (Term.var sentinel dbg) unified),
+                            },
+                },
+        }
 
 /// A constructor REFERENCE's own result type, for the INFER case --
 /// `type_check_free_var_con`'s counterpart to `con_result_type`.

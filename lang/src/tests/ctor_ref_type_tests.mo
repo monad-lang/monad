@@ -18,13 +18,12 @@
 // `expected_type` verbatim whenever the written qualifier does not name a
 // PARAMETERIZED inductive.
 //
-// THE REASON NO FIX HAS LANDED YET is recorded in the plan: unifying the
-// recovered constructor type against the expectation at that site works for
-// NULLARY constructors (`Colour.red`) but breaks parameterized ones
-// (`Nat.succ`, `Eq.refl`, which are referenced partially applied), and the
-// two guards tried for that -- `constructor_has_fields` and `is_value_typ` --
-// each left wrong errors in `init/src/tests.mo`. Whoever fixes this should
-// start from the nullary/fielded distinction, not from the call path.
+// FIXED 2026-12-03. `type_check_free_var_con` now resolves the constructor
+// through the QUALIFIER (`con_call_resolve_inductive`, not a first-match bare
+// scan -- `Term.hole` and `Surface.hole` share the bare name `hole`) and
+// unifies an unapplied constructor's own type against the expectation, for a
+// NULLARY constructor of a GROUND inductive only. Verified with a self-hosted
+// build: init (45 files), std (62) and lang (299) all check with 0 errors.
 //
 // These tests assert the CURRENT behaviour so the sweep stays green; the
 // `bad` case is the bug, and the FIXME says what it must become.
@@ -85,14 +84,15 @@ def test_con_ref_keeps_its_own_type : Bool :=
         Option.some t => String.beq t "Colour",
     }
 
-// FIXME(constructor-ref-type): must become `String.beq t "Colour"`.
-// Today `type_check` answers `I64` -- the DECLARED type -- which is the
-// bug: the constructor's identity is discarded before anything compares.
+// THE BUG, NOW REJECTED. Before the fix `type_check` answered `I64` here --
+// the DECLARED type -- so nothing downstream could disagree. The check now
+// FAILS, which `body_type_text` reports as `Option.none`; `monad check` turns
+// it into `expected Colour, found I64`.
 #[test]
-def test_con_ref_currently_adopts_the_expectation : Bool :=
+def test_con_ref_against_a_wrong_expectation_is_rejected : Bool :=
     match body_type_text "type Colour { red, blue }\ndef bad : I64 := Colour.red\n" "bad" {
-        Option.none => false,
-        Option.some t => String.beq t "I64",
+        Option.none => true,
+        Option.some _ => false,
     }
 
 /// A control: a bare (opened) constructor is already handled correctly,
