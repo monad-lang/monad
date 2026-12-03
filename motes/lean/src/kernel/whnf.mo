@@ -293,7 +293,7 @@ def WhnfResult.step (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : 
         expr_app f a =>
             match whnf env ctx fuel f {
                 whnf_out_of_fuel => whnf_out_of_fuel,
-                whnf_done f2 => WhnfResult.app_redo env ctx fuel f2 a,
+                whnf_done f2 => WhnfResult.app_redo env ctx fuel f2 a e,
             },
         expr_let _ _ val body => whnf env ctx fuel (Expr.instantiate val body),
         expr_proj struct_name idx sc =>
@@ -337,10 +337,15 @@ def WhnfResult.proj (env : Environment) (ctx : LocalContext) (fuel : Fuel)
         Option.none => whnf_done e,
     }
 
-/// The function position has been normalized; dispatch on what it became, on the
-/// term `f2 a` (the REDUCED spine): beta in the function position can change how
-/// many arguments the spine carries, and delta's arity test and iota's
-/// major-premise position both read it.
+/// The function position has been normalized; dispatch on what it became.
+///
+/// `whole` is the term `whnf` was looking at (`f2 a`), NOT a rebuild of it.
+/// Rebuilding `(expr_app f2 a)` looks identical for a lambda head but is WRONG
+/// for the arms that do not consume `a`: a delta unfolding already re-applied the
+/// spine inside `f2`, so re-attaching `a` there duplicates it. That is precisely
+/// how `Nat.below motive Nat.zero` failed to reduce -- the unfolded lambda
+/// `(lam t, ...)` came back as `((lam t, ...) Nat.zero)`, no longer a lambda, and
+/// `whnf` reported the beta-redex as a normal form.
 ///
 /// The constant case has to accept an APPLIED constant, not only a bare one.
 /// `whnf` normalizes the function position FIRST, so for `Rec a b` it sees
@@ -348,24 +353,23 @@ def WhnfResult.proj (env : Environment) (ctx : LocalContext) (fuel : Fuel)
 /// `const` meant a recursor applied to two or more arguments never reduced at
 /// all -- which is every real recursor call.
 #[partial]
-def WhnfResult.app_redo (env : Environment) (ctx : LocalContext) (fuel : Fuel) (f2 : Expr) (a : Expr) : WhnfResult :=
+def WhnfResult.app_redo (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (f2 : Expr) (a : Expr) (whole : Expr) : WhnfResult :=
     match f2 {
         expr_lam _ _ _ body => whnf env ctx fuel (Expr.instantiate a body),
-        expr_const nm levels =>
-            WhnfResult.whnf_const env ctx fuel (expr_app f2 a) nm levels,
-        expr_app _ _ => WhnfResult.app_redo_applied env ctx fuel f2 a,
-        _ => whnf_done (expr_app f2 a),
+        expr_const nm levels => WhnfResult.whnf_const env ctx fuel whole nm levels,
+        expr_app _ _ => WhnfResult.app_redo_applied env ctx fuel f2 whole,
+        _ => whnf_done whole,
     }
 
 /// The function position is itself an application: its head may still be a
 /// constant with a rule to fire. A non-constant head is a normal form.
 #[partial]
 def WhnfResult.app_redo_applied (env : Environment) (ctx : LocalContext) (fuel : Fuel)
-    (f2 : Expr) (a : Expr) : WhnfResult :=
+    (f2 : Expr) (whole : Expr) : WhnfResult :=
     match Expr.get_app_fn f2 {
-        expr_const nm levels =>
-            WhnfResult.whnf_const env ctx fuel (expr_app f2 a) nm levels,
-        _ => whnf_done (expr_app f2 a),
+        expr_const nm levels => WhnfResult.whnf_const env ctx fuel whole nm levels,
+        _ => whnf_done whole,
     }
 
 /// delta, iota and the quotient rule, on a constant-headed spine.
@@ -520,17 +524,31 @@ def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
         Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rule spine_len,
     }
 
-/// The rule's `nfields` and `rhs`, applied to the spine.
+/// The rule's `rhs`, APPLIED to the spine, then normalized.
 ///
-/// `instantiate_rev` maps index 0 to the spine's LAST element, so the spine is
-/// built in the order the rhs binds: parameters, motives, minors, fields.
+/// Applying rather than substituting is the part that is easy to get wrong, and
+/// getting it wrong is silent: `RecursorRule.rhs` arrives LAMBDA-WRAPPED. Lean's
+/// own `Nat.rec`/`Nat.zero` rule is
+///
+///     (lam motive. lam zero. lam succ. (zero Nat.zero))
+///
+/// with exactly `numParams + numMotives + numMinors + nfields` binders. Feeding
+/// the spine to `instantiate_rev` therefore substitutes into the rule's BODY and
+/// leaves the lambdas standing, so `Nat.rec m z s Nat.zero` came back as a
+/// three-argument lambda instead of `z`. Handing the spine to `mk_apps` instead
+/// makes beta consume those binders, which is why `whnf`'s beta rule is the thing
+/// that finishes iota.
+///
+/// `instantiate_rev` maps index 0 to the spine's LAST element, and `mk_apps`
+/// applies left to right, so the spine is passed in the order the rhs binds:
+/// parameters, motives, minors, fields.
 #[partial]
 def WhnfResult.iota_instantiate (env : Environment) (ctx : LocalContext) (fuel : Fuel)
     (e : Expr) (rule : RecursorRule) (spine_len : I64) : WhnfResult :=
     let nfields : I64 := RecursorRule.nfields_of rule in
     match WhnfResult.iota_args e spine_len nfields {
         Option.some spine =>
-            whnf env ctx fuel (Expr.instantiate_rev spine (RecursorRule.rhs_of rule)),
+            whnf env ctx fuel (Expr.mk_apps (RecursorRule.rhs_of rule) spine),
         Option.none => whnf_done e,
     }
 
