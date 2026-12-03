@@ -3,7 +3,8 @@ use lang::types {
     Infix, Instance, InstanceKey, LocalScope, LocalVar, Module, ModulePath, ModuleRegistry,
     NamePath, NameSet, NameRef, OpenFilter, Param, QualifiedName, Scope, ScopeData, ScopeDef,
     ScopeError, ScopeInstance, Similar, Term, TypeConstraint, Visibility, binder_binder, many,
-    named, package_private, param_many, priv_, pub_, sentinel, show_identifier, show_name_path,
+    named, package_private, param_many, priv_, pub_, qualified_name_of_npath, sentinel,
+    show_identifier, show_name_path, show_qualified_name,
     sort_n, unnamed, name_set_empty, name_set_insert,
 }
 use lang::scope {
@@ -14,7 +15,7 @@ use lang::scope {
     resolve_dict_args, scope_data_add_def, scope_data_add_inductive, scope_data_add_instance,
     scope_data_empty, scope_find_inductive, scope_find_inductive_by_constructor,
     scope_find_local, scope_globals, scope_instance_candidates_in, scope_push_local, scope_resolve_instance,
-    scope_resolve_name, term_to_slug, scope_find_class,
+    scope_resolve_name, term_to_slug, scope_find_class, mangle_instance_dict_name_s,
 }
 use lang::typecheck::copy_class {copy_verdict, copy_verdict_grants_omega}
 use llvm::strmap {str_map_empty, str_map_insert}
@@ -1383,3 +1384,20 @@ def test_copy_verdict_grants_omega_to_a_qualified_interval_instance : Bool :=
     let s : Scope := { module_id := path, scope := refined, parent := Option.none, elaboration_pass := false } in
     let carrier : Term := Term.var sentinel (DebugName.named (Identifier.id "Cubical.I")) in
     copy_verdict_grants_omega (copy_verdict s carrier)
+
+/// A synthesized instance dictionary name must carry exactly ONE module
+/// qualifier: the mangler used to embed the already-qualified class spelling
+/// inside the name, minting `prelude::__Dict_prelude::HAdd_A_A_A`, which
+/// violates the `module::name` encoding the checked table's key splitter
+/// (and `unqualify_def_name`) rely on.
+#[test]
+def test_synthesized_dict_name_has_one_qualifier : Bool :=
+    let ins : Identifier := Identifier.id "prelude::add_hadd" in
+    let cls : NamePath := NamePath.mk [Identifier.id "prelude::HAdd"] in
+    let name : NamePath := mangle_instance_dict_name_s ins cls List.empty in
+    match qualified_name_of_npath name {
+        Option.some qn =>
+            String.beq (show_qualified_name qn) "prelude::__Dict_HAdd_add_hadd"
+                && String.beq (show_name_path name) "prelude::__Dict_HAdd_add_hadd",
+        Option.none => false,
+    }

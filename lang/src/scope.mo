@@ -3473,7 +3473,7 @@ def with_module_prefix (prefix : String) (full : String) : String :=
 /// instance keeps the historical name.
 #[partial]
 pub def mangle_instance_method_name (insname : Identifier) (cls_name : NamePath) (ins_args : List Term) (method_name : Identifier) : NamePath :=
-    let cls_str := show_name_path cls_name in
+    let cls_str := unqualify_def_name (show_name_path cls_name) in
     let args_str := terms_to_slug ins_args in
     let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
     // `++` (`Append.append`) chained 3+ deep, with neither operand of
@@ -3499,7 +3499,7 @@ pub def mangle_instance_method_name (insname : Identifier) (cls_name : NamePath)
 /// hint selects between -- and collide. An anonymous instance keeps the
 /// historical name.
 pub def mangle_instance_dict_name (insname : Identifier) (cls_name : NamePath) (ins_args : List Term) : NamePath :=
-    let cls_str := show_name_path cls_name in
+    let cls_str := unqualify_def_name (show_name_path cls_name) in
     let args_str := terms_to_slug ins_args in
     let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
     let ins_str := instance_bare_name insname in
@@ -3903,7 +3903,7 @@ def surface_terms_to_slug (args : List Surface) : String :=
 
 pub def mangle_instance_method_name_s (insname : Identifier) (cls_name : NamePath)
     (ins_args : List Surface) (method_name : Identifier) : NamePath :=
-    let cls_str := show_name_path cls_name in
+    let cls_str := unqualify_def_name (show_name_path cls_name) in
     let args_str := surface_terms_to_slug ins_args in
     let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
     let full0 := String.concat (String.concat cls_str sep_args) (String.concat "_" (show_identifier method_name)) in
@@ -3913,7 +3913,7 @@ pub def mangle_instance_method_name_s (insname : Identifier) (cls_name : NamePat
 
 pub def mangle_instance_dict_name_s (insname : Identifier) (cls_name : NamePath)
     (ins_args : List Surface) : NamePath :=
-    let cls_str := show_name_path cls_name in
+    let cls_str := unqualify_def_name (show_name_path cls_name) in
     let args_str := surface_terms_to_slug ins_args in
     let sep_args := if String.is_empty args_str then "" else "_" ++ args_str in
     let ins_str := instance_bare_name insname in
