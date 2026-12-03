@@ -463,7 +463,71 @@ def WhnfResult.delta (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e :
 def WhnfResult.unfold (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
     (info : ConstantInfo) (levels : List Level) (body : Expr) : WhnfResult :=
     let opened : Expr := Expr.instantiate_levels (ConstantInfo.level_params info) levels body in
-    whnf env ctx fuel (Expr.mk_apps opened (Expr.get_app_args e))
+    let args : List Expr := Expr.get_app_args e in
+    let arity : I64 := Expr.count_binders opened in
+    WhnfResult.reapply env ctx fuel
+        (whnf env ctx fuel (Expr.mk_apps opened (WhnfResult.take_args args arity 0i64)))
+        (WhnfResult.drop_args args arity 0i64)
+
+/// The arguments an unfolding should CONSUME: at most as many as the body has
+/// binders, and however many are available when fewer.
+///
+///
+/// A definition's body need not use every binder its TYPE declares. Lean's
+/// `HAdd.hAdd` is the standing example: its type has six binders
+/// (`alpha beta gamma self a a`) while its body has four, because the body is the
+/// PARTIAL application `proj HAdd 0 self`. Handing all six spine arguments to
+/// `mk_apps` puts `Nat` where `self` belongs, so the projection's scrutinee is a
+/// variable, `proj` gives up, and the term stays stuck -- while the reader sees a
+/// mismatch between `Nat.succ x2` and `HAdd.hAdd ... 1` that names nothing wrong.
+///
+/// Applying only the body's own prefix forces the projection against the real
+/// instance first; the remaining arguments then land on the RESULT, which is what
+/// beta reduction does anyway.
+/// A SHORT argument list is not an error: a definition applied to fewer arguments
+/// than its body has binders unfolds to the partial application, which is what
+/// `Nat.below motive` (two binders, one argument) has to do.
+def WhnfResult.take_args (args : List Expr) (n : I64) (i : I64) : List Expr :=
+    match I64.gt n i {
+        false => List.empty,
+        true =>
+            match args {
+                List.empty => List.empty,
+                List.cons a rest =>
+                    List.cons a (WhnfResult.take_args rest n (I64.add i 1i64)),
+            },
+    }
+
+/// The arguments left over after `n` have been consumed.
+def WhnfResult.drop_args (args : List Expr) (n : I64) (i : I64) : List Expr :=
+    match args {
+        List.empty => List.empty,
+        List.cons _ rest =>
+            match I64.gt n i {
+                false => args,
+                true => WhnfResult.drop_args rest n (I64.add i 1i64),
+            },
+    }
+
+/// Apply the arguments the body did not consume to whatever it reduced to.
+///
+/// Out of fuel stays out of fuel: a leftover application is not a verdict.
+///
+/// `#[terminating]` rather than `#[partial]`: the recursion is real but its
+/// decrease is the FUEL `whnf` spends, which the structural checker cannot see.
+/// `#[partial]` would be a false claim about this function -- it is not partial,
+/// it is well-founded on the budget.
+#[terminating]
+def WhnfResult.reapply (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (head : WhnfResult) (rest : List Expr) : WhnfResult :=
+    match rest {
+        List.empty => head,
+        List.cons _ _ =>
+            match head {
+                whnf_out_of_fuel => whnf_out_of_fuel,
+                whnf_done h => whnf env ctx fuel (Expr.mk_apps h rest),
+            },
+    }
 
 /// iota: a recursor applied to a constructor.
 ///

@@ -196,6 +196,19 @@ def Expr.get_app_args_rev (e : Expr) (acc : List Expr) : List Expr :=
         _ => acc,
     }
 
+/// How many binders a term's leading lambda/forall chain has.
+///
+/// An unfolding consumes this many arguments. See `WhnfResult.take_args` for why
+/// the body's count and not the declaration's arity: a body may be a partial
+/// application that leaves some of its type's binders for a LATER reduction.
+#[terminating]
+pub def Expr.count_binders (e : Expr) : I64 :=
+    match e {
+        expr_lam _ _ _ body => I64.add 1i64 (Expr.count_binders body),
+        expr_forall _ _ _ body => I64.add 1i64 (Expr.count_binders body),
+        _ => 0i64,
+    }
+
 /// The `n`-th argument of an application spine, 0-based from the OUTERMOST
 /// argument. A primitive so a caller can fetch two positions without holding the
 /// whole argument list twice (`List` has no `Copy`, so naming it twice is an
