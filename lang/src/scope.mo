@@ -30,7 +30,9 @@ use lib::surface {
     InstanceS, ParamS, SCon, SMatchCase, SStructLitField, StructFieldS, StructS, Surface,
     surface_decl_to_legacy, surface_strip_ctx,
 }
-use lib::checked {Checked.Class, Checked.Decl, Checked.class_to_class}
+use lib::checked {
+    Checked.Class, Checked.Decl, Checked.Param, Checked.class_to_class, Checked.params_of_params,
+}
 // `collect_def_types` registers `elaborate_def`-wrapped types and needs the
 // same whole-graph known-name set the `check` path's `elaborate_def_typs`
 // uses -- see `registered_def_type`'s own doc comment for why.
@@ -626,7 +628,8 @@ def build_scope_def (df : Def) (path : ModulePath) (acc : ScopeData) : ScopeData
                 List.empty => def_params_of_term term_,
                 _ => decl_params,
             } in
-            let with_params : ScopeData := scope_data_add_def_params with_def defname params in
+            let with_params : ScopeData :=
+                scope_data_add_def_params with_def defname (Checked.params_of_params params) in
             // `typ` (the def's own DECLARED signature, `Def.typ` -- e.g.
             // `CodegenCtx -> CtxStrPair` -- distinct from `term_`'s body
             // and never itself stored in `sd.sig` above) stripped down to
@@ -891,7 +894,7 @@ def scope_debug_name_to_id (dbg : DebugName) : Identifier :=
 
 /// Register `name -> params` into `sd.def_params`, ADDITIONAL to (never
 /// replacing) `scope_data_add_def`'s own `def_refs` registration.
-def scope_data_add_def_params (sd : ScopeData) (name : NamePath) (params : List Param) : ScopeData :=
+def scope_data_add_def_params (sd : ScopeData) (name : NamePath) (params : List Checked.Param) : ScopeData :=
     { sd with def_params := name_map_insert name params sd.def_params }
 
 /// Strips a def's own declared signature (`Def.typ`, a `Term.pi`
@@ -1650,7 +1653,7 @@ def scope_data_find_def (sd : ScopeData) (name : NamePath) : Option ScopeDef :=
 // --- ScopeData: find a def's own declared param (name, type) list ---
 // (`plans/implementations/named-field-construction.md`'s Phase 6.)
 
-def scope_data_find_def_params (sd : ScopeData) (name : NamePath) : Option (List Param) :=
+def scope_data_find_def_params (sd : ScopeData) (name : NamePath) : Option (List Checked.Param) :=
     name_map_lookup name sd.def_params
 
 /// Top-level `Scope`-based wrapper, mirroring `scope_find_inductive_by_
@@ -1658,7 +1661,7 @@ def scope_data_find_def_params (sd : ScopeData) (name : NamePath) : Option (List
 /// find_inductive`/`scope_find_class_def`) -- "not found" naturally means
 /// "this SHAPE doesn't apply, fall through to a different interpretation"
 /// for named-call resolution's own def-target branch, not a hard error.
-def scope_find_def_params (name : NamePath) (s : Scope) : Option (List Param) :=
+def scope_find_def_params (name : NamePath) (s : Scope) : Option (List Checked.Param) :=
     let g : ScopeData := scope_globals s in
     scope_data_find_def_params g name
 

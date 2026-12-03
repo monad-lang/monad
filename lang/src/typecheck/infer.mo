@@ -1,4 +1,5 @@
 use std::map {HashMap.to_list}
+use lang::checked {Checked.params_to_params}
 use lang::types {Minor,
     Binder, Class, ClassIndex, Con, Cubical, CubicalPrim, DebugName, Def, Elim, FieldPattern,
     FieldPatternEntry, Identifier, InductConstructor, Inductive, Instance, Literal,
@@ -10563,7 +10564,9 @@ def type_check_named_call (f : Term) (fields : List StructLitField) (expected_ty
                                             match scope_find_def_params resolved_name scope {
                                                 Option.none => ok Option.none,
                                                 Option.some params =>
-                                                    type_check_named_call_def_target f params fields expected_type scope local_types locals,
+                                                    type_check_named_call_def_target f
+                                                        (Checked.params_to_params params)
+                                                        fields expected_type scope local_types locals,
                                             }
                                     }
                             },

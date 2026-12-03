@@ -4323,7 +4323,7 @@ pub struct ScopeData {
     // default-value expression doesn't get the same way an ordinary call
     // site does (confirmed: `Map.empty` here fails at evaluation with
     // "unresolved global: Map.empty").
-    def_params : NameMap (List Param) := name_map_empty,
+    def_params : NameMap (List Checked.Param) := name_map_empty,
     // A def's own DECLARED return type (the final non-`Pi`/`Forall` type
     // at the end of its signature's own Pi-chain, `Def.typ` -- NOT its
     // body's inferred type, and NOT `ScopeDef.sig`, which stays
