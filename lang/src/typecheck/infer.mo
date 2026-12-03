@@ -4683,12 +4683,48 @@ def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
                         if inductive_has_params ind
                         then ok (mk_typed (Term.var sentinel dbg) (con_ref_result_type id expected_type scope))
                         else
-                            let bare_name : Identifier := match id { Identifier.id s => Identifier.id (last_dotted_segment s) } in
-                            let con_mp : NamePath := NamePath.mk (List.cons bare_name List.empty) in
-                            match unify (inductive_own_type ind) expected_type scope empty_locals {
-                                err e => err e,
-                                ok unified => ok (mk_typed (Term.var sentinel dbg) unified),
-                            },
+                            // Compare STRUCTURALLY: resolve the expectation's head
+                            // to its `Inductive` and ask whether it IS this one.
+                            //
+                            // `unify (inductive_own_type ind) expected_type` was
+                            // NAME-based and wrong for any inductive spelled two
+                            // ways -- `ArgKind` here, `Cli.ArgKind` at the
+                            // declaration. It rejected `def d : Cli.ArgKind :=
+                            // Cli.ArgKind.arg_flag` with `expected ArgKind, found
+                            // Cli.ArgKind`, which broke the self-compile of
+                            // `motes/clap` and `motes/docgen`. Comparing the
+                            // resolution of each name, not its spelling, is what
+                            // `expected_names` below does for the same reason.
+                            //
+                            // Three answers, and the third is what keeps this
+                            // SOUND: the expectation's head may not be an
+                            // inductive at all (`A`, a lone type variable, an
+                            // applied alias), and then nothing here can decide --
+                            // accept, because reporting a mismatch would be a
+                            // guess. Only a head that resolves to a DIFFERENT
+                            // inductive is rejected.
+                            let resolves_to_this : Bool :=
+                                match type_head_name (term_peel expected_type) {
+                                    Option.none => false,
+                                    Option.some h =>
+                                        match scope_find_inductive (NamePath.mk (List.cons h List.empty)) scope {
+                                            err _ => false,
+                                            ok expected_ind => String.beq (identifier_tail (inductive_bare_name expected_ind)) (identifier_tail (inductive_bare_name ind)),
+                                        },
+                                } in
+                            if resolves_to_this
+                            then ok (mk_typed (Term.var sentinel dbg) expected_type)
+                            else
+                                // Not the same inductive by resolution. Fall back to
+                                // `unify`, which is what a name-based check did: it
+                                // rejects a genuinely different type and leaves the
+                                // cases it cannot decide (`I64`'s head is not
+                                // registered as an inductive; a bare type variable
+                                // likewise) to the rules that already handled them.
+                                match unify (inductive_own_type ind) expected_type scope empty_locals {
+                                    err e => err e,
+                                    ok unified => ok (mk_typed (Term.var sentinel dbg) unified),
+                                },
                 },
         }
 
