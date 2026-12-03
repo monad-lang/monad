@@ -129,7 +129,7 @@ pub def KernelError.to_string (err : KernelError) : String :=
 /// binder names it would print carry no meaning (de Bruijn indices do).
 #[partial]
 def KernelError.term_summary (e : Expr) : String :=
-    KernelError.render 7i64 e
+    KernelError.render 6i64 e
 
 /// `depth` levels of structure, then `...`.
 #[partial]
