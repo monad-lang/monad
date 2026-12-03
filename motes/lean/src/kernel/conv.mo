@@ -402,10 +402,32 @@ pub def Level.is_equiv_list (a b : List Level) : Bool :=
 /// Built from `is_def_eq` plus ONE extra rule: a `Sort` may rise. Everything
 /// else must be definitionally equal, because cumulativity only applies to
 /// universes.
+/// Cumulativity: definitional equality, or `Sort u <= Sort v` on the level
+/// ladder.
+///
+/// The two answers must NOT be treated the same, and an earlier version treated
+/// them as if they were:
+///
+///   * `conv_no` means conversion PROVED the terms differ. The ladder cannot
+///     rescue it unless both are sorts, so a non-sort pair stays `no`.
+///   * `conv_stuck` means conversion could not decide -- a neutral blocked it.
+///     That is NOT a mismatch, and reporting it as one rejected good proofs.
+///     The ladder is consulted because a `Sort <= Sort` pair is decidable
+///     without reduction; anything else keeps the `stuck`, so the caller reports
+///     "unknown" rather than "wrong".
+///
+/// The bug this replaces: `cumul_sort_pair` answered `conv_no` for a non-sort,
+/// so every `conv_stuck` from `is_def_eq` was silently converted into a definite
+/// mismatch. `Init`'s `Nat.brecOn` hit exactly that -- a `Nat.below` application
+/// whose conversion was stuck was reported as `expected ... = ..., type mismatch`.
 pub def is_cumul (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
     match is_def_eq env ctx fuel a b {
         conv_yes => conv_yes,
-        conv_no => ConvResult.cumul_sorts env ctx fuel a b,
+        conv_no =>
+            match ConvResult.cumul_sorts env ctx fuel a b {
+                conv_yes => conv_yes,
+                _ => conv_no,
+            },
         conv_stuck => ConvResult.cumul_sorts env ctx fuel a b,
     }
 
@@ -421,6 +443,10 @@ def ConvResult.cumul_sorts (env : Environment) (ctx : LocalContext) (fuel : Fuel
             },
     }
 
+/// `Sort u <= Sort v`, or `stuck` when the pair is not two sorts.
+///
+/// `stuck`, not `no`: "the ladder has nothing to say" is not "these differ".
+/// See `is_cumul`.
 def ConvResult.cumul_sort_pair (a : Expr) (b : Expr) : ConvResult :=
     match a {
         expr_sort ua =>
@@ -430,7 +456,7 @@ def ConvResult.cumul_sort_pair (a : Expr) (b : Expr) : ConvResult :=
                         true => conv_yes,
                         false => conv_no,
                     },
-                _ => conv_no,
+                _ => conv_stuck,
             },
-        _ => conv_no,
+        _ => conv_stuck,
     }

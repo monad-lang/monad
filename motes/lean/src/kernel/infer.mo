@@ -117,7 +117,7 @@ pub def infer (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) 
                             match fty1 {
                                 expr_forall _ _ dom body =>
                                     match check env ctx fuel a dom {
-                                        check_err err => check_err (KernelError.err_bad_argument err),
+                                        check_err err => check_err (KernelError.err_bad_argument f a err),
                                         check_stuck => check_stuck,
                                         check_ok _ => check_ok (Expr.instantiate a body),
                                     },
@@ -331,10 +331,26 @@ pub def check (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) 
                 check_ok actual =>
                     match is_cumul env ctx fuel actual expected {
                         conv_yes => check_ok expected,
-                        conv_no => check_err (KernelError.err_type_mismatch actual expected),
+                        conv_no => check_err (KernelError.err_type_mismatch
+                            (CheckResult.normal_form env ctx fuel actual)
+                            (CheckResult.normal_form env ctx fuel expected)),
                         conv_stuck => check_stuck,
                     },
             },
+    }
+
+/// `e` after one `whnf`, or `e` unchanged when it is out of fuel.
+///
+/// A mismatch is reported in terms of the WHNF'D pair, not the pair handed to
+/// `is_cumul`: conversion compares normal forms, so the inputs are not what
+/// disagreed. Reporting them left a rejection that said `expected (Nat.below
+/// 2 args) = ((lam : Nat . ...) 1 args)` -- a beta-redex, which by definition is
+/// not a normal form, and so could not have been either side of the comparison.
+/// That sent a day of investigation at `whnf` for a bug in `infer`.
+def CheckResult.normal_form (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : Expr :=
+    match whnf env ctx fuel e {
+        WhnfResult.whnf_done e1 => e1,
+        WhnfResult.whnf_out_of_fuel => e,
     }
 
 /// The lambda-against-`Π` rule: whnf the expected type, compare the declared

@@ -32,8 +32,9 @@ pub type KernelError {
     err_not_a_type (e : Expr),
     /// Something applied where a FUNCTION was required.
     err_not_a_function (e : Expr),
-    /// An application's argument did not check against the domain.
-    err_bad_argument (inner : KernelError),
+    /// An application's argument did not check against the domain. Carries the
+    /// ARGUMENT and the function position, so a report names the failing node.
+    err_bad_argument (func : Expr) (arg : Expr) (inner : KernelError),
     /// A term checked against a type it does not have.
     err_type_mismatch (actual : Expr) (expected : Expr),
     /// A lambda's declared domain disagrees with the expected `Π`'s domain.
@@ -91,8 +92,12 @@ pub def KernelError.to_string (err : KernelError) : String :=
             String.concat "not a type: " (KernelError.term_summary e),
         err_not_a_function e =>
             String.concat "not a function: " (KernelError.term_summary e),
-        err_bad_argument inner =>
-            String.concat "bad argument: " (KernelError.to_string inner),
+        err_bad_argument func arg inner =>
+            String.concat "bad argument "
+                (String.concat (KernelError.term_summary arg)
+                    (String.concat " to "
+                        (String.concat (KernelError.term_summary func)
+                            (String.concat ": " (KernelError.to_string inner))))),
         err_type_mismatch actual expected =>
             String.concat "type mismatch: expected "
                 (String.concat (KernelError.term_summary expected)
@@ -131,6 +136,41 @@ pub def KernelError.to_string (err : KernelError) : String :=
 def KernelError.term_summary (e : Expr) : String :=
     KernelError.render 6i64 e
 
+/// An application's first two arguments, space-separated, at one level less
+/// depth -- then ` ...` if more remain.
+///
+/// The COUNT alone is what this used to print, and it is why a rejection could
+/// not be acted on: `(Nat.rec 2 args)` names the node but not which of its two
+/// arguments disagreed. Two is the compromise: the leading arguments decide
+/// which rule is in play (a recursor's motive, a projection's scrutinee), and
+/// rendering a whole spine explodes, because one subterm recurs across several
+/// arguments so the rendered tree is far larger than the term.
+///
+/// The `...` is attached to the LIST. Appending it after two rendered arguments
+/// whatever their number made `(Nat.below m x ...)` look like it took three or
+/// more when it takes two, and a diagnostic that misreports the term is worse
+/// than a terse one.
+def KernelError.render_first_args (depth : I64) (args : List Expr) : String :=
+    match args {
+        List.empty => "",
+        List.cons a0 rest0 =>
+            match rest0 {
+                List.empty => String.concat " " (KernelError.render depth a0),
+                List.cons a1 rest1 =>
+                    match rest1 {
+                        List.empty =>
+                            String.concat " "
+                                (String.concat (KernelError.render depth a0)
+                                    (String.concat " " (KernelError.render depth a1))),
+                        List.cons _ _ =>
+                            String.concat " "
+                                (String.concat (KernelError.render depth a0)
+                                    (String.concat " "
+                                        (String.concat (KernelError.render depth a1) " ..."))),
+                    },
+            },
+    }
+
 /// `depth` levels of structure, then `...`.
 #[partial]
 def KernelError.render (depth : I64) (e : Expr) : String :=
@@ -144,10 +184,9 @@ def KernelError.render (depth : I64) (e : Expr) : String :=
                 expr_app _ _ =>
                     String.concat "("
                         (String.concat (KernelError.render (I64.sub depth 1i64) (Expr.get_app_fn e))
-                            (String.concat " "
-                                (String.concat
-                                    (I64.to_string (Expr.get_app_num_args e))
-                                    (String.concat " args)" "")))),
+                            (String.concat (KernelError.render_first_args
+                                (I64.sub depth 1i64) (Expr.get_app_args e))
+                                ")")),
                 expr_lam _ _ ty body =>
                     String.concat "(lam : "
                         (String.concat (KernelError.render (I64.sub depth 1i64) ty)
