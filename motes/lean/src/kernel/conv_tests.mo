@@ -1,0 +1,229 @@
+/// Conversion tests: `is_def_eq`, pinned against the cases the arena depends on.
+///
+/// ## Why these and not more
+///
+/// The reduction tests in `whnf_tests.mo` pin what `whnf` produces. They cannot
+/// see this module's bug class, because it is a WRONG ANSWER rather than a wrong
+/// term: `whnf` reaches the right normal form on both sides and `is_def_eq` still
+/// says no. So every case here is a pair that reduces to the same term and must
+/// compare equal -- plus the cases that must NOT, because a converter that
+/// answers yes to everything passes the first group.
+///
+/// ## The bug that motivated them
+///
+/// `is_cumul` treated `conv_stuck` and `conv_no` alike and `cumul_sort_pair`
+/// answered `conv_no` for any non-sort pair, so a comparison blocked by a
+/// neutral was reported as a definite mismatch. Then `err_type_mismatch` printed
+/// the terms conversion had been HANDED rather than their normal forms, so the
+/// report showed a pair that could not have been compared -- which is why this
+/// took a day to localize instead of five minutes.
+use std::io {IO.println}
+use std::list {}
+use lib::kernel::expr {
+    Expr, LocalContext, LocalContext.extend, expr_var, expr_const, expr_sort,
+    expr_forall, expr_lam, expr_app, expr_proj, BinderInfo
+}
+use lib::kernel::name {Name}
+use lib::kernel::level {Level, level_param, level_zero, level_succ, level_max}
+use lib::kernel::conv {ConvResult, is_def_eq, is_cumul}
+use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult}
+use lib::kernel::env {ConstantInfo, Environment, Environment.add}
+use lib::codec::decl {encode_expr}
+use lib::codec::sexpr {Sexpr.to_string}
+
+use lib::kernel::nat_fixture {
+    nat, zero, nm_rec, nm_below, nm_nat, nm_punit, u_, lu, the_env, below_body
+}
+
+// ─── Rendering and assertions ────────────────────────────────────────
+
+def show_e (e : Expr) : String := Sexpr.to_string (encode_expr e)
+
+def verdict (c : ConvResult) : String :=
+    match c {
+        ConvResult.conv_yes => "YES",
+        ConvResult.conv_no => "NO",
+        ConvResult.conv_stuck => "STUCK",
+    }
+
+/// `a` and `b` must be definitionally equal.
+def equal (env : Environment) (ctx : LocalContext) (a : Expr) (b : Expr) : IO Bool := do {
+    let got : String := verdict (is_def_eq env ctx Fuel.default a b);
+    match String.beq got "YES" {
+        true => return true,
+        false => do {
+            IO.println (String.concat "expected YES, got " got);
+            IO.println (String.concat "  a: " (String.slice (show_e a) 0i64 200i64));
+            IO.println (String.concat "  b: " (String.slice (show_e b) 0i64 200i64));
+            return false
+        },
+    }
+}
+
+/// `a` and `b` must NOT be definitionally equal -- and the answer must be a
+/// definite `NO`, not `STUCK`, or the test would pass on a blocked comparison.
+def not_equal (env : Environment) (ctx : LocalContext) (a : Expr) (b : Expr) : IO Bool := do {
+    let got : String := verdict (is_def_eq env ctx Fuel.default a b);
+    match String.beq got "NO" {
+        true => return true,
+        false => do {
+            IO.println (String.concat "expected NO, got " got);
+            IO.println (String.concat "  a: " (String.slice (show_e a) 0i64 200i64));
+            IO.println (String.concat "  b: " (String.slice (show_e b) 0i64 200i64));
+            return false
+        },
+    }
+}
+
+// ─── The terms the arena compares ────────────────────────────────────
+
+/// `Nat.below.{u} motive x0`, an abbreviation application whose reduction is
+/// STUCK on the neutral `x0` -- exactly the shape `Nat.brecOn`'s inner recursor
+/// motive mentions. `motive` is `x1`, `n` is `x0`.
+pub def below_of_motive : Expr :=
+    expr_app (expr_app (expr_const nm_below lu) (expr_var 1i64)) (expr_var 0i64)
+
+/// The same term with the abbreviation's body substituted in, built by BETA.
+///
+/// This is deliberately derived rather than hand-written: spelling the body out
+/// means writing four de Bruijn levels by hand, and getting one wrong produces a
+/// test that pins the wrong behaviour while looking authoritative. Applying the
+/// fixture's own transcribed body to one argument cannot be wrong about indices.
+pub def below_unfolded : Expr :=
+    expr_app (expr_app below_body (expr_var 1i64)) (expr_var 0i64)
+
+/// `Nat.below.{u}`, unapplied.
+pub def below_bare : Expr := expr_const nm_below lu
+
+/// The universe `Nat.below`'s body is applied at, `max 1 u`, as a level LIST.
+pub def below_lmax : List Level :=
+    List.cons (level_max (level_succ level_zero) u_) List.empty
+
+/// `x1`: the motive, in the context `[motive, n]`.
+pub def motive_var : Expr := expr_var 1i64
+
+/// `[n : Nat]`.
+pub def ctx_n : LocalContext :=
+    LocalContext.extend LocalContext.empty (Name.str "n") nat Option.none
+
+/// `[motive : Type, n : Nat]`.
+pub def ctx_motive_n : LocalContext :=
+    LocalContext.extend ctx_n (Name.str "motive")
+        (expr_const (Name.str "Type") List.empty) Option.none
+
+// ─── delta and the abbreviation rule ─────────────────────────────────
+
+/// `Nat.below motive x0` is its own body, applied to `x0`. The purest statement
+/// of the delta rule, and the one an abbreviation must satisfy for any term
+/// mentioning it to check.
+#[test]
+def an_abbrev_is_its_body : IO Bool :=
+    equal the_env ctx_motive_n below_of_motive below_unfolded
+
+/// A term is equal to itself even when it is an abbreviation application whose
+/// reduction is stuck on a neutral. Reflexivity must not depend on reducing.
+#[test]
+def an_abbrev_is_equal_to_itself : IO Bool :=
+    equal the_env ctx_n below_of_motive below_of_motive
+
+// ─── The stuck-versus-no distinction ─────────────────────────────────
+
+/// A comparison whose reduction runs out of budget must be `STUCK`, never `NO`.
+/// This is the bug that made the arena reject: `conv_stuck` was funnelled through
+/// a `Sort <= Sort` check that answered `conv_no` for everything that was not a
+/// pair of sorts, so "unknown" was reported as "wrong".
+///
+/// The budget is the lever: one step cannot unfold an abbreviation, so `whnf`
+/// gives up and conversion must say so rather than invent a verdict.
+#[test]
+def out_of_fuel_is_not_a_mismatch : Bool :=
+    match is_def_eq the_env ctx_motive_n (Fuel.of_steps 1i64) below_of_motive below_unfolded {
+        ConvResult.conv_stuck => true,
+        _ => false,
+    }
+
+/// Cumulativity must not turn that `stuck` into a `no` either. `is_cumul` is the
+/// entry point `check` uses, so it is the one the arena exercised.
+#[test]
+def cumulativity_keeps_a_stuck_answer : Bool :=
+    match is_cumul the_env ctx_motive_n (Fuel.of_steps 1i64) below_of_motive below_unfolded {
+        ConvResult.conv_stuck => true,
+        _ => false,
+    }
+
+/// `x0` and `Nat.zero` are NOT definitionally equal, and that must be a definite
+/// `NO` at a full budget -- the distinction above must not make everything
+/// `stuck`.
+#[test]
+def a_variable_differs_from_a_constructor : Bool :=
+    ConvResult.is_no (is_def_eq the_env ctx_n Fuel.default (expr_var 0i64) zero)
+
+/// `Sort 0 <= Sort 1` holds; `Sort 1 <= Sort 0` does not. Pinning both because
+/// the ladder is consulted for every `conv_stuck`, so it has to be right in both
+/// directions.
+#[test]
+def the_sort_ladder_goes_one_way : Bool :=
+    ConvResult.is_yes (is_cumul the_env LocalContext.empty Fuel.default
+        (expr_sort level_zero) (expr_sort (level_succ level_zero)))
+    && ConvResult.is_no (is_cumul the_env LocalContext.empty Fuel.default
+        (expr_sort (level_succ level_zero)) (expr_sort level_zero))
+
+// ─── Genuine mismatches ──────────────────────────────────────────────
+
+/// `x0` is not `Nat.zero`, and that must be a definite `NO` once both are
+/// normal forms -- the case the `stuck`/`no` distinction must not swallow.
+#[test]
+def a_variable_is_not_a_constructor : Bool :=
+    ConvResult.is_no (is_def_eq the_env ctx_n Fuel.default (expr_var 0i64) zero)
+
+/// Two distinct variables are not equal.
+#[test]
+def distinct_variables_differ : Bool :=
+    ConvResult.is_no (is_def_eq the_env
+        (LocalContext.extend ctx_n (Name.str "m") nat Option.none) Fuel.default
+        (expr_var 0i64) (expr_var 1i64))
+
+// ─── beta, under binders ─────────────────────────────────────────────
+
+/// `(fun _ : Nat => Sort u) x0` is `Sort u`. Beta under a neutral argument is
+/// what every rule body in a recursor relies on.
+#[test]
+def beta_through_a_neutral : IO Bool :=
+    equal the_env ctx_n
+        (expr_app (expr_lam (Name.str "t") BinderInfo.binder_default nat (expr_sort u_))
+            (expr_var 0i64))
+        (expr_sort u_)
+
+/// Beta must not unfold anything: applying a lambda whose body mentions the
+/// abbreviation FOLDED yields the same term with the abbreviation still folded.
+///
+/// Both sides are CLOSED. An earlier version of this test wrote the expected side
+/// with hand-picked indices, which meant the two sides were read in different
+/// scopes and disagreed for a reason that had nothing to do with the kernel --
+/// the same de Bruijn hazard this whole exercise is about, so it is not repeated.
+#[test]
+def beta_keeps_the_abbreviation_folded : IO Bool :=
+    equal the_env LocalContext.empty
+        (expr_app
+            (expr_lam (Name.str "t") BinderInfo.binder_default nat closed_folded)
+            (expr_const (Name.add_str nm_nat "zero") List.empty))
+        closed_folded_at_zero
+
+/// `PProd (Sort 0) (Nat.below (fun _ => Sort 0) x0)`, closed apart from `x0`.
+pub def closed_folded : Expr :=
+    Expr.mk_apps (expr_const (Name.str "PProd") (List.cons level_zero below_lmax))
+        (List.cons (expr_sort level_zero)
+            (List.cons (expr_app (expr_app below_bare closed_motive) (expr_var 0i64))
+                List.empty))
+
+/// The same at `Nat.zero`.
+pub def closed_folded_at_zero : Expr :=
+    Expr.mk_apps (expr_const (Name.str "PProd") (List.cons level_zero below_lmax))
+        (List.cons (expr_sort level_zero)
+            (List.cons (expr_app (expr_app below_bare closed_motive)
+                (expr_const (Name.add_str nm_nat "zero") List.empty))
+                List.empty))
+
+/// `fun _ : Nat => Sort 0`.
+pub def closed_motive : Expr :=
+    expr_lam (Name.str "t") BinderInfo.binder_default nat (expr_sort level_zero)

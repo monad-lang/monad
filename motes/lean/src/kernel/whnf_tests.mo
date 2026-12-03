@@ -51,6 +51,11 @@ use lib::kernel::env {
 use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult}
 use lib::codec::decl {encode_expr}
 use lib::codec::sexpr {Sexpr.to_string}
+use lib::kernel::nat_fixture {
+    nat, zero, succ_of, nat_ty, zero_ty, succ_ty, motive_ty, succ_minor_ty,
+    rec_ty, zero_rule, succ_rule, below_ty, below_body, punit,
+    nm_nat, nm_succ, nm_rec, nm_below, nm_punit, nm_zero, u_, lu, the_env
+}
 
 // ─── Rendering and assertions ────────────────────────────────────────
 
@@ -83,159 +88,6 @@ def is_stuck (env : Environment) (e : Expr) : Bool :=
     match whnf env LocalContext.empty Fuel.default e {
         WhnfResult.whnf_done got => String.beq (show_e got) (show_e e),
         WhnfResult.whnf_out_of_fuel => false,
-    }
-
-// ─── Names, levels and atoms ─────────────────────────────────────────
-
-def nm_nat : Name := Name.str "Nat"
-def nm_zero : Name := Name.add_str nm_nat "zero"
-def nm_succ : Name := Name.add_str nm_nat "succ"
-def nm_rec : Name := Name.add_str nm_nat "rec"
-def nm_below : Name := Name.add_str nm_nat "below"
-def nm_punit : Name := Name.str "PUnit"
-def nm_u : Name := Name.str "u"
-
-def u_ : Level := level_param "u"
-def lu : List Level := List.cons u_ List.empty
-def lmax : List Level :=
-    List.cons (level_max (level_succ level_zero) u_) List.empty
-
-def nat : Expr := expr_const nm_nat List.empty
-def zero : Expr := expr_const nm_zero List.empty
-def punit : Expr := expr_const nm_punit lmax
-
-/// `Nat.succ x`
-def succ_of (x : Expr) : Expr := expr_app (expr_const nm_succ List.empty) x
-
-// ─── `Nat`, transcribed from Lean ────────────────────────────────────
-
-/// `Nat : Sort 0`
-def nat_ty : Expr := expr_sort level_zero
-
-/// `Nat.zero : Nat`
-def zero_ty : Expr := nat
-
-/// `Nat.succ : Nat -> Nat`
-def succ_ty : Expr := expr_forall (Name.str "n") BinderInfo.binder_default nat nat
-
-/// `{motive : Nat -> Sort u}`, the recursor's and the rules' first binder type.
-def motive_ty : Expr :=
-    expr_forall (Name.str "t") BinderInfo.binder_default nat (expr_sort u_)
-
-/// The successor minor's type, `Pi n, motive n -> motive (succ n)`. Lean's own
-/// `Nat.rec` prints its `n_ih` binder as `motive n` -- not `motive (succ n)`.
-def succ_minor_ty : Expr :=
-    expr_forall (Name.str "n") BinderInfo.binder_default nat
-        (expr_forall (Name.str "n_ih") BinderInfo.binder_default
-            (expr_app (expr_var 2i64) (expr_var 0i64))
-            (expr_app (expr_var 3i64) (succ_of (expr_var 1i64))))
-
-/// `Nat.rec : {motive} -> motive zero -> (Pi n, motive n -> motive (succ n)) ->
-///             Pi t, motive t`
-def rec_ty : Expr :=
-    expr_forall (Name.str "motive") BinderInfo.binder_implicit motive_ty
-        (expr_forall (Name.str "zero") BinderInfo.binder_default
-            (expr_app (expr_var 0i64) zero)
-            (expr_forall (Name.str "succ") BinderInfo.binder_default succ_minor_ty
-                (expr_forall (Name.str "t") BinderInfo.binder_default nat
-                    (expr_app (expr_var 1i64) (expr_var 0i64)))))
-
-/// `Nat.zero`'s rule, verbatim from Lean: binds motive, zero, succ and is the
-/// zero minor.
-def zero_rule : Expr :=
-    expr_lam (Name.str "motive") BinderInfo.binder_default motive_ty
-        (expr_lam (Name.str "zero") BinderInfo.binder_default
-            (expr_app (expr_var 0i64) zero)
-            (expr_lam (Name.str "succ") BinderInfo.binder_default succ_minor_ty
-                (expr_var 1i64)))
-
-/// `Nat.succ`'s rule, verbatim from Lean: binds the predecessor `k` and returns
-/// `succ k (Nat.rec motive zero succ k)`.
-def succ_rule : Expr :=
-    expr_lam (Name.str "motive") BinderInfo.binder_default motive_ty
-        (expr_lam (Name.str "zero") BinderInfo.binder_default
-            (expr_app (expr_var 0i64) zero)
-            (expr_lam (Name.str "succ") BinderInfo.binder_default succ_minor_ty
-                (expr_lam (Name.str "k") BinderInfo.binder_default nat
-                    (expr_app (expr_app (expr_var 1i64) (expr_var 0i64))
-                        (Expr.mk_apps (expr_const nm_rec lu)
-                            (List.cons (expr_var 3i64)
-                                (List.cons (expr_var 2i64)
-                                    (List.cons (expr_var 1i64)
-                                        (List.cons (expr_var 0i64) List.empty)))))))))
-
-/// `Nat.below : {motive} -> Nat -> Sort (max 1 u)`, as an ABBREV whose body is a
-/// recursor application -- the shape `Init` uses, and the one that exposed bugs
-/// 1, 2 and 5 above.
-def below_ty : Expr :=
-    expr_forall (Name.str "motive") BinderInfo.binder_implicit motive_ty
-        (expr_forall (Name.str "t") BinderInfo.binder_default nat
-            (expr_sort (Level.norm_imax_pub (level_succ level_zero) u_)))
-
-/// `λ motive t, Nat.rec motive PUnit (λ n ih, ih) t`
-def below_body : Expr :=
-    expr_lam (Name.str "motive") BinderInfo.binder_default motive_ty
-        (expr_lam (Name.str "t") BinderInfo.binder_default nat
-            (Expr.mk_apps (expr_const nm_rec lu)
-                (List.cons (expr_var 1i64)
-                    (List.cons punit
-                        (List.cons (expr_lam (Name.str "n") BinderInfo.binder_default nat
-                            (expr_lam (Name.str "n_ih") BinderInfo.binder_default
-                                (expr_sort u_) (expr_sort u_)))
-                            (List.cons (expr_var 0i64) List.empty))))))
-
-// ─── The environment ─────────────────────────────────────────────────
-
-#[terminating]
-def add_nat (env : Environment) : Option (Environment) :=
-    match Environment.add env (const_induct (InductiveVal.mk nm_nat List.empty nat_ty
-        List.empty (List.cons nm_zero (List.cons nm_succ List.empty)) 0i64 0i64 true false)) {
-        Option.none => Option.none,
-        Option.some e1 => add_ctors e1,
-    }
-
-#[terminating]
-def add_ctors (env : Environment) : Option (Environment) :=
-    match Environment.add env
-        (const_ctor (ConstructorVal.mk nm_zero List.empty zero_ty nm_nat 0i64 0i64 0i64)) {
-        Option.none => Option.none,
-        Option.some e1 =>
-            Environment.add e1
-                (const_ctor (ConstructorVal.mk nm_succ List.empty succ_ty nm_nat 1i64 0i64 1i64)),
-    }
-
-#[terminating]
-def add_rec (env : Environment) : Option (Environment) :=
-    Environment.add env (const_rec (RecursorVal.mk nm_rec (List.cons nm_u List.empty)
-        rec_ty (List.cons nm_nat List.empty) 0i64 0i64 1i64 2i64
-        (List.cons (RecursorRule.mk nm_zero 0i64 zero_rule)
-            (List.cons (RecursorRule.mk nm_succ 1i64 succ_rule) List.empty))
-        false))
-
-#[terminating]
-def add_below (env : Environment) : Option (Environment) :=
-    Environment.add env (const_def nm_below (List.cons nm_u List.empty) below_ty
-        below_body hints_abbrev)
-
-/// The fixture environment: `Nat`, its constructors, its recursor and `Nat.below`.
-#[terminating]
-def env : Option Environment :=
-    match add_nat Environment.empty {
-        Option.none => Option.none,
-        Option.some e1 =>
-            match add_rec e1 {
-                Option.none => Option.none,
-                Option.some e2 => add_below e2,
-            },
-    }
-
-/// The environment, or an empty one, so a broken fixture fails a test rather than
-/// crashing the run.
-#[terminating]
-def the_env : Environment :=
-    match env {
-        Option.some e => e,
-        Option.none => Environment.empty,
     }
 
 // ─── Application fixtures ────────────────────────────────────────────

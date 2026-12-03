@@ -86,6 +86,16 @@ pub def ConvResult.is_yes (c : ConvResult) : Bool :=
         conv_stuck => false,
     }
 
+/// A DEFINITE mismatch. Distinct from `not (is_yes c)`, which is also true for
+/// `stuck` -- and "could not decide" must never be treated as "these differ",
+/// which is the bug `is_cumul` carried.
+pub def ConvResult.is_no (c : ConvResult) : Bool :=
+    match c {
+        conv_yes => false,
+        conv_no => true,
+        conv_stuck => false,
+    }
+
 /// Combine two sub-results with "either may be the deciding one":
 /// `yes` if either says yes, else `stuck` if either is stuck, else `no`.
 ///
