@@ -488,7 +488,7 @@ jobs:
     # minutes). 60 keeps headroom for a loaded runner.
     timeout-minutes: 60
     steps:
-      # Full history: the tree-built run performs the script's commit check.
+      # Full history still needed for the nightly-view run's own checks.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -514,11 +514,15 @@ jobs:
       # diagnostics over the promoted motes. `.#monad` is that compiler (the
       # pinned nightly's rung 1 plus this commit), so the verdict is about the
       # tree, not about which host built it; the latest nightly's own view is
-      # the next step.
+      # the next step. `--no-commit-check`: the action built this binary FROM
+      # this checkout, and GitHub checks out the PR merge ref, whose abbreviated
+      # hash can differ from the one the build embedded (observed: binary
+      # `0bc46db`, HEAD `0bc46db5`).
       - name: Affine closure gate (tree-built checker)
         run: |
           nix develop "$HOME/.monad-ci-devshell" -c \
-            scripts/check-affine-closure.sh --dynamic "$MONAD_CI_BIN" --promoted-only
+            scripts/check-affine-closure.sh --dynamic "$MONAD_CI_BIN" --promoted-only \
+              --no-commit-check
 
       # The latest nightly must also accept the promoted motes under the
       # affine rule, or the next self-compile fails. Allowlisted motes are
