@@ -573,8 +573,55 @@ def WhnfResult.iota (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : 
 def WhnfResult.iota_major (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
     (rv : RecursorVal) (spine_len : I64) (major : Expr) : WhnfResult :=
     match Expr.get_app_fn major {
-        expr_const ctor_nm _ => WhnfResult.iota_ctor env ctx fuel e rv spine_len ctor_nm,
-        _ => whnf_done e,
+        expr_const ctor_nm _ => WhnfResult.iota_maybe_ctor env ctx fuel e rv spine_len ctor_nm major,
+        _ => WhnfResult.iota_numeral env ctx fuel e rv spine_len major,
+    }
+
+/// A constant-headed major premise: a constructor reduces, and anything else is
+/// REDUCED first and retried.
+///
+/// The retry is what makes `Nat.add n 1` work. Its major premise is not the
+/// literal `1` but the `OfNat.ofNat` application around it, whose head is a plain
+/// `def` -- so dispatching on the head alone gives up on a term that reduces to
+/// `Nat.succ Nat.zero` in one step, which is exactly the form iota needs.
+///
+/// The cost is one nested `whnf` per stuck recursor, and that is what Lean does
+/// too: a recursor's major premise is whnf'd before the rule is chosen, because
+/// only the constructor form decides the rule.
+#[partial]
+def WhnfResult.iota_maybe_ctor (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (rv : RecursorVal) (spine_len : I64) (ctor_nm : Name) (major : Expr) : WhnfResult :=
+    match Environment.find env ctor_nm {
+        Option.some cinfo =>
+            match cinfo {
+                const_ctor _ => WhnfResult.iota_ctor env ctx fuel e rv spine_len ctor_nm,
+                _ => WhnfResult.iota_reduce_major env ctx fuel e rv spine_len major,
+            },
+        Option.none => WhnfResult.iota_reduce_major env ctx fuel e rv spine_len major,
+    }
+
+/// Whnf the major premise, then dispatch on whatever it became.
+///
+/// A major premise that does not change is STUCK, not an error -- and comparing
+/// it against itself must still succeed, so the original term is returned.
+#[partial]
+def WhnfResult.iota_reduce_major (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (rv : RecursorVal) (spine_len : I64) (major : Expr) : WhnfResult :=
+    match whnf env ctx fuel major {
+        WhnfResult.whnf_out_of_fuel => whnf_done e,
+        WhnfResult.whnf_done m2 =>
+            match Expr.get_app_fn m2 {
+                expr_const ctor_nm _ =>
+                    match Environment.find env ctor_nm {
+                        Option.some cinfo =>
+                            match cinfo {
+                                const_ctor _ => WhnfResult.iota_ctor env ctx fuel e rv spine_len ctor_nm,
+                                _ => whnf_done e,
+                            },
+                        Option.none => whnf_done e,
+                    },
+                _ => WhnfResult.iota_numeral env ctx fuel e rv spine_len m2,
+            },
     }
 
 /// The major premise's head is a constant: if it is a CONSTRUCTOR with a rule,
@@ -589,6 +636,65 @@ def WhnfResult.iota_ctor (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
                 _ => whnf_done e,
             },
         Option.none => whnf_done e,
+    }
+
+/// A NUMERAL major premise: expand it to `Nat.succ`/`Nat.zero` and retry iota.
+///
+/// A literal has no head constant, so `iota_major` finds nothing to dispatch on
+/// and reports the recursor stuck. That is wrong for a `Nat` numeral: Lean's
+/// kernel expands numerals into constructor form precisely so recursors fire on
+/// them, and that is what makes `Nat.add n 1` reduce to `Nat.succ n` -- `Nat.add`
+/// recurses on its SECOND argument, and there the argument is `1`.
+///
+/// The expansion is BOUNDED (`numeral_limit`): a kernel that will build a million
+/// successors because a source term said so can be made to hang. Past the bound
+/// the term stays stuck, so the enclosing declaration is REJECTED rather than
+/// falsely accepted -- the right direction for a kernel to fail in.
+///
+/// Only `Nat` numerals expand; a string literal has no constructor form.
+#[partial]
+def WhnfResult.iota_numeral (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (rv : RecursorVal) (spine_len : I64) (major : Expr) : WhnfResult :=
+    match WhnfResult.nat_numeral major {
+        Option.none => whnf_done e,
+        Option.some n =>
+            WhnfResult.iota_ctor env ctx fuel e rv spine_len (WhnfResult.numeral_head n),
+    }
+
+/// The constructor a numeral's expansion starts with: `Nat.zero` for `0`,
+/// `Nat.succ` above it.
+def WhnfResult.numeral_head (n : I64) : Name :=
+    match I64.beq n 0i64 {
+        true => Name.str "Nat.zero",
+        false => Name.str "Nat.succ",
+    }
+
+/// The count of a `Nat` numeral term, or `none` when the term is not one.
+def WhnfResult.nat_numeral (e : Expr) : Option I64 :=
+    match e {
+        expr_lit l =>
+            match l {
+                literal_nat digits => WhnfResult.parse_count (Literal.normalize_nat digits) 0i64 0i64,
+                literal_str _ => Option.none,
+            },
+        _ => Option.none,
+    }
+
+/// The largest numeral expanded. See `iota_numeral`.
+def WhnfResult.numeral_limit : I64 := 1000000i64
+
+/// Parse canonical digits into a count, refusing anything past the limit.
+#[terminating]
+def WhnfResult.parse_count (s : String) (i : I64) (acc : I64) : Option I64 :=
+    match String.get s i {
+        Option.none => Option.some acc,
+        Option.some b =>
+            match I64.gt acc WhnfResult.numeral_limit {
+                true => Option.none,
+                false =>
+                    WhnfResult.parse_count s (I64.add i 1i64)
+                        (I64.add (I64.mul acc 10i64) (I64.sub (U8.to_i64 b) 48i64)),
+            },
     }
 
 /// Find the constructor's rule and instantiate its `rhs` with the spine that rule

@@ -17,6 +17,8 @@
 ///     monad-lean replay -           read the stream from stdin
 ///     monad-lean check <file>       same as replay, exit 1 on the first failure
 ///     monad-lean type_of <file>     print each declaration's verified type
+///     monad-lean whnf <file> <expr> load <file>'s declarations, then reduce the
+///                                   s-expression in <expr> and print the result
 ///
 /// Exit status is 0 for a clean replay, 1 for a rejection, 2 for a usage or I/O
 /// error -- the split a shell user expects (`0` success, `1` "the thing is
@@ -34,19 +36,25 @@ use std::io {
     IO.println, IO.write_stderr, IO.read_line, IO.read_file
 }
 use std::list {}
+use lib::api::replay_wire {replay_groups, Grouped, looks_like_ndjson}
+use lib::wire::parse {Tables, Tables.empty}
 use lib::codec::sexpr {
     Sexpr, SexprError, parse_all, SexprError.to_string, Sexpr.to_string
 }
 use lib::codec::decl {
     DeclError, decode_decl, encode_decl, DeclError.to_string
 }
+
 use lib::kernel::name {Name, Name.to_string}
 use lib::kernel::env {
     Environment, ConstantInfo, Environment.empty, ConstantInfo.name_of
 }
-use lib::kernel::whnf {Fuel, Fuel.default, Fuel.of_steps}
+use lib::codec::decl {decode_expr, encode_expr}
+use lib::kernel::expr {Expr, LocalContext}
+use lib::kernel::env {Environment.add}
+use lib::kernel::whnf {Fuel, Fuel.default, Fuel.of_steps, whnf, WhnfResult}
 use api::kernel {
-    DeclVerdict, ReplayReport, replay, ReplayReport.to_string,
+    DeclVerdict, ReplayReport, replay, replay_grouped, ReplayReport.to_string,
     ReplayReport.is_clean
 }
 use api::error {KernelError, KernelError.to_string}
@@ -233,6 +241,42 @@ def decode_decl_form (form : Sexpr) (line_no : I64) (rest : List String) (acc : 
 /// both arms is not a double-move -- the warning here was the affine checker
 /// not resolving the instance through the `Pair.pair` projection, and the
 /// `is_clean` test is what makes the branches exhaustive without it.
+/// Decode a stream in EITHER supported format.
+///
+/// The mote serves two producers, and they are not interchangeable:
+///
+///   * `lean/Export.lean`, OUR exporter, writes one s-expression per line and is
+///     driven by `scripts/check-lean-arena.sh`;
+///   * upstream `lean4export` writes NDJSON, which is what the external Lean
+///     Kernel Arena feeds a checker.
+///
+/// The formats are unambiguous at the first byte: a JSON object opens with `{`
+/// and the s-expression dialect never does. So the choice is made from the
+/// stream itself rather than from a flag, which means one command line works
+/// against both.
+///
+/// A decode failure is the EXPORT's fault, not a verdict about the kernel, so it
+/// reaches the caller as a `Result` and then as exit 2 (declined) -- never as
+/// `fail_status` (rejected). Claiming to have rejected an export we could not
+/// read would be the kernel asserting a judgement it never made.
+def decode_any (lines : List String) : Result String (List Grouped) :=
+    if looks_like_ndjson lines
+    then replay_groups lines Tables.empty List.empty 1i64
+    else decode_sexpr_groups lines
+
+/// The s-expression path declares one symbol per line, so there are no mutual
+/// blocks to preserve: every declaration becomes its own single-member group.
+/// That is faithful, not a loss -- `lean/Export.lean` emits an inductive block as
+/// separate records, so no group in this dialect can be inconsistent.
+def decode_sexpr_groups (lines : List String) : Result String (List Grouped) :=
+    match (decode_all lines 1i64 List.empty) {
+        Result.err msg => Result.err msg,
+        Result.ok ds => Result.ok (List.map singleton_group ds),
+    }
+
+def singleton_group (d : ConstantInfo) : Grouped :=
+    { group := List.cons d List.empty }
+
 def run_replay (file : String) (fuel : Fuel) (fail_status : I64) : IO I64 := do {
     let text_or <- read_input file;
     match text_or {
@@ -242,13 +286,13 @@ def run_replay (file : String) (fuel : Fuel) (fail_status : I64) : IO I64 := do 
         },
         Result.ok text => do {
             let lines : List String := String.split text "\n";
-            match decode_all lines 1i64 List.empty {
+            match decode_any lines {
                 Result.err msg => do {
                     eprintln msg;
                     return 2i64
                 },
                 Result.ok decls => do {
-                    match replay Environment.empty fuel decls {
+                    match replay_grouped Environment.empty fuel decls {
                         Pair.pair report _ =>
                             match ReplayReport.is_clean report {
                                 true => do {
@@ -346,7 +390,104 @@ def dispatch_cmd2 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
 def dispatch_cmd3 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
     match String.beq cmd "type_of" {
         true => run_type_of file fuel,
+        false => dispatch_cmd4 cmd file fuel,
+    }
+
+def dispatch_cmd4 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
+    match String.beq cmd "whnf" {
+        true => run_whnf file fuel,
         false => unknown_cmd cmd,
+    }
+
+/// `whnf <decls> <expr>`: load the declarations, then reduce one expression.
+///
+/// This is the kernel's REPL, and it exists because every diagnosis of a
+/// reduction bug used to mean hand-writing a ninety-line probe program with its
+/// own declaration loader -- which is where the time went. One command that takes
+/// the export and a term makes "what does this reduce to?" a single line, and a
+/// term can be copied straight out of a rejection message.
+///
+/// The expression file holds ONE s-expression. The context is empty, so a term
+/// with free variables is reduced as given: `(var 0)` stays a variable, which is
+/// exactly the neutral case most reductions need to be checked against.
+def run_whnf (file : String) (fuel : Fuel) : IO I64 := do {
+    let text_or <- read_input file;
+    match text_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok text => do {
+            let lines : List String := String.split text "\n";
+            match decode_all lines 1i64 List.empty {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok decls => whnf_loaded decls fuel,
+            }
+        },
+    }
+}
+
+/// Build the environment from the decoded declarations and reduce the term.
+def whnf_loaded (decls : List ConstantInfo) (fuel : Fuel) : IO I64 := do {
+    let env : Environment := build_env decls Environment.empty;
+    let src_or <- read_input "-";
+    match src_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok src => do {
+            match decode_term src {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok e => do {
+                    IO.println (reduce_and_render env e fuel);
+                    return 0i64
+                },
+            }
+        },
+    }
+}
+
+/// Decode the one s-expression in the expression file.
+def decode_term (src : String) : Result String Expr :=
+    match parse_all src {
+        Result.err e => Result.err (String.concat "could not parse the term: " (SexprError.to_string e)),
+        Result.ok forms =>
+            match forms {
+                List.empty => Result.err "the expression file is empty",
+                List.cons f _ =>
+                    match decode_expr f {
+                        Option.none => Result.err "could not decode the term",
+                        Option.some e => Result.ok e,
+                    },
+            },
+    }
+
+/// Reduce the term to weak head normal form and render it.
+///
+/// The result is printed as an S-EXPRESSION in the export's own grammar, so it
+/// can be fed straight back to this command or pasted into a comparison.
+def reduce_and_render (env : Environment) (e : Expr) (fuel : Fuel) : String :=
+    match whnf env LocalContext.empty fuel e {
+        WhnfResult.whnf_out_of_fuel => "out of fuel",
+        WhnfResult.whnf_done g => Sexpr.to_string (encode_expr g),
+    }
+
+/// Fold the declarations into an environment.
+def build_env (decls : List ConstantInfo) (env : Environment) : Environment :=
+    match decls {
+        List.empty => env,
+        List.cons d rest =>
+            match Environment.add env d {
+                Option.some e2 => build_env rest e2,
+                Option.none => build_env rest env,
+            },
     }
 
 def unknown_cmd (cmd : String) : IO I64 := do {
