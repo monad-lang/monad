@@ -24,7 +24,7 @@ use lib::kernel::expr {
     expr_forall, expr_lam, expr_app, expr_proj, BinderInfo
 }
 use lib::kernel::name {Name}
-use lib::kernel::level {Level, Level.subst_params, level_param, level_zero, level_succ, level_max}
+use lib::kernel::level {Level, Level.subst_params, level_param, level_zero, level_succ, level_max, level_imax}
 use lib::kernel::conv {ConvResult, is_def_eq, is_cumul, Level.is_equiv_list}
 use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult, Expr.instantiate_rev}
 use lib::kernel::env {ConstantInfo, Environment, Environment.add}
@@ -242,6 +242,53 @@ def a_first_universe_parameter_is_substituted : Bool :=
             (List.cons level_zero (List.cons (level_succ level_zero) List.empty))
             (level_param "u"))
         level_zero
+
+// ─── Level normalization: the identities the differential found ──────
+//
+// Each case below is a pair Lean's own `Level.isEquiv` says is EQUAL and our
+// `Level.is_equiv` used to say was not. They came out of the generated corpus in
+// `lean/GenDiff.lean` (`(level a b yes|no ...)` lines), checked by
+// `src/kernel/level_diff.mo`; that run went from 20 disagreements to 2 when these
+// identities were added, so each one below is load-bearing rather than decorative.
+
+/// `max a 0` is `a`.
+#[test]
+def max_with_zero : Bool :=
+    Level.is_equiv (level_max u_ level_zero) u_
+
+/// `max (succ a) (succ b)` is `succ (max a b)`, which is what collapses
+/// `max (n+1) n` to `n+1`.
+#[test]
+def max_of_two_successors : Bool :=
+    Level.is_equiv
+        (level_max (level_succ level_zero) (level_succ (level_succ level_zero)))
+        (level_succ (level_succ level_zero))
+
+/// `imax (succ a) b` is `max a b` for non-zero `b`.
+#[test]
+def imax_of_a_successor : Bool :=
+    Level.is_equiv (level_imax (level_succ level_zero) u_) u_
+
+/// `imax (succ a) (succ b)` is `succ (max a b)` -- the case with no `succ` in the
+/// FIRST argument's position once it is nested, and the one the single-rule
+/// version missed.
+#[test]
+def imax_of_two_successors : Bool :=
+    Level.is_equiv
+        (level_imax (level_succ (level_succ level_zero)) (level_succ level_zero))
+        (level_succ (level_succ level_zero))
+
+/// `imax` must NOT collapse to `max`: `imax u 0` is `0`, and a normalizer that
+/// rewrites it to `u` reports `max u (imax u 0)` equal to `u` when Lean says they
+/// differ. That was the unsound direction, so it is pinned as a NON-equivalence.
+#[test]
+def imax_with_zero_is_zero_not_the_other_argument : Bool :=
+    Bool.not (Level.is_equiv (level_imax u_ level_zero) u_)
+
+/// ...and it really is `0`.
+#[test]
+def imax_with_zero_is_zero : Bool :=
+    Level.is_equiv (level_imax u_ level_zero) level_zero
 
 // ─── The stuck-versus-no distinction ─────────────────────────────────
 

@@ -234,20 +234,53 @@ def Level.norm_succ (l : Level) : Level :=
         _ => level_succ l,
     }
 
-/// `max` over two normalized levels: insert both into a sorted duplicate-free
-/// list and re-fold it. `max a zero` is `a` and `max a a` is `a`.
+/// `max` over two normalized levels, with the identities Lean's normalizer
+/// applies: `max a 0 = a`, `max a a = a`, and `max (succ a) (succ b) =
+/// succ (max a b)` -- the last one being what makes `max (n+1) n` collapse to
+/// `n+1` rather than staying a two-element `max`.
+///
+/// The `succ` rule is not cosmetic. Without it `max (0+1) ((0+1)+1)` and
+/// `((0+1)+1)` are different normal forms, so two levels that ARE equal compare
+/// unequal -- and a level differential against Lean's `Level.isEquiv` reports
+/// exactly that pair, twenty times over, before the rule is added.
 def Level.norm_max (a : Level) (b : Level) : Level :=
     match a {
         level_zero => b,
         _ =>
             match b {
                 level_zero => a,
-                _ => Level.rebuild_max (Level.insert_sorted a (Level.insert_sorted b List.empty)),
+                _ =>
+                    match a {
+                        level_succ x =>
+                            match b {
+                                level_succ y => level_succ (Level.norm_max x y),
+                                _ => Level.max_by_rank a b,
+                            },
+                        _ => Level.max_by_rank a b,
+                    },
             },
     }
 
+/// The fallback when no identity applies: sorted, duplicate-free, re-folded.
+def Level.max_by_rank (a : Level) (b : Level) : Level :=
+    Level.rebuild_max (Level.insert_sorted a (Level.insert_sorted b List.empty))
+
 /// `imax l1 l2`: `0` when `l2` is `0`, else `max l1 l2` with the identities
 /// `imax 0 l = l` and `imax l l = l` applied.
+///
+/// When neither identity applies the result stays an `imax` over the NORMALIZED
+/// components. It must NOT become a plain `max`: `imax u 0` is `0` while
+/// `max u 0` is `u`, so rewriting the former to the latter erases the case split
+/// and makes two levels that differ compare EQUAL -- the unsound direction. An
+/// earlier version did exactly that. A level differential against Lean's own
+/// `Level.isEquiv` found it: `max u (imax u 0)` and `u` were reported equal when
+/// Lean says they are not, and the same missing identity made `max u u + 1` and
+/// `u + 1` disagree.
+///
+/// The arguments are already normalized -- every caller (`Level.norm`, the
+/// `max`/`imax` substitution rules) normalizes before calling -- so this does not
+/// recurse into `Level.norm`; doing so is not structurally provable and buys
+/// nothing.
 def Level.norm_imax (a : Level) (b : Level) : Level :=
     match b {
         level_zero => level_zero,
@@ -257,7 +290,27 @@ def Level.norm_imax (a : Level) (b : Level) : Level :=
                 _ =>
                     if Level.beq a b
                     then a
-                    else Level.norm_max a b,
+                    else Level.imax_by_rank a b,
+            },
+    }
+
+/// `imax` when neither identity applies.
+///
+/// Lean's rules for a non-zero `b`: `imax (succ a) b = max a b`, and
+/// `imax a (succ b) = succ (max a b)`. Both are needed, and the second is not
+/// implied by the first -- `imax (n+1) ((n+1)+1)` has no `succ` in its FIRST
+/// argument, so only the second collapses it.
+def Level.imax_by_rank (a : Level) (b : Level) : Level :=
+    match b {
+        level_succ y =>
+            match a {
+                level_succ x => Level.norm_succ (Level.norm_max x y),
+                _ => Level.norm_succ (Level.norm_max a y),
+            },
+        _ =>
+            match a {
+                level_succ x => Level.norm_max x b,
+                _ => level_imax a b,
             },
     }
 
