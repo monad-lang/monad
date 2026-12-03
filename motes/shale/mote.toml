@@ -5,13 +5,19 @@
 # object, and `shale -> json` and never the reverse is what keeps this mote
 # independent of every protocol above it.
 #
-# `JsonSchema!` (type reflection into a schema, `derive.mo`) is phase 1 of
-# `plans/library-ideas/shale.md` and is NOT part of this mote yet. It needs
-# `init::meta`, and -- measured 2026-12-03 -- a `derive` feature does not
-# actually drop it: `#[cfg]` on the `use` in `lib.mo` does not stop a consumer
-# from naming `shale::derive` directly, so `MONAD_FEATURES="not shale/derive"`
-# still type-checks a file that imports it. Shipping a macro behind a switch
-# that does not switch it off is worse than not shipping it.
+# `JsonSchema!` (type reflection into a schema, `derive.mo`) is here too, as
+# phase 2 of `plans/library-ideas/shale.md`: a `defmacro` over
+# `reflect_type_info!` that emits a dotted def and a `Shale.JsonSchema`
+# instance per type. It needs `init::meta`, so it sits behind the `derive`
+# feature -- and `derive` is DEFAULT-ON, deliberately: measured 2026-12-03,
+# `#[cfg]` on `lib.mo`'s `pub use` does not stop a consumer from naming
+# `shale::derive` directly, so `MONAD_FEATURES="not shale/derive"` still
+# type-checks a file that imports it. A plain build must therefore be the
+# complete mote, and only an explicit `not` narrows it.
+#
+# The sum-type arm is disabled pending
+# `implementations/2026-12-03-nested-s-const-schema-crashes-driver.md`; the
+# struct arm reflects byte-identically to its hand-built schema.
 #
 # Consumers: `motes/openapi` (the document's `components.schemas`), the
 # agent-tool motes (`shuttle`, `weaver`, `mcp_client`, `anthropic`, `openai`),

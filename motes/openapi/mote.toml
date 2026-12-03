@@ -1,0 +1,57 @@
+# OpenAPI 3.1 documents for `moon` applications: an endpoint descriptor, the
+# document generator, and (from phase 2) a router adapter, parity check, dev UI
+# and an export command. See `plans/library-ideas/openapi.md`.
+#
+# THE JSON SCHEMA LAYER IS NOT HERE. `motes/shale` owns it (JSON Schema
+# 2020-12, the dialect OpenAPI 3.1 embeds), shared with every agent tool that
+# describes an input shape. This mote re-exports `Shale.Schema` as
+# `Openapi.Schema` so a document's author writes one vocabulary, and depends on
+# `shale` for it; `components.schemas` is where a `Shale.Schema.s_ref` points.
+#
+# A WORKSPACE MEMBER, because a `workspace = true` dependency only resolves
+# between members -- measured 2026-12-03: a non-member declaring
+# `[dependencies.json] workspace = true` fails with "invalid dependency `json`
+# ... is not a member of the workspace". That is the opposite of what
+# `motes/moon`'s manifest, which is not a member and yet declares `json`, would
+# suggest; the difference is that `moon` is loaded as part of a consumer's
+# closure rather than checked on its own, and `monad test`/`monad check` this
+# directory DO load it as a root.
+#
+# The cost is the reason this note is long: membership puts the mote in the
+# repo-wide `monad check`/`test` sweep, and phase 3 adds an `oak` dependency
+# for the docs UI -- `oak` reaches the compiler through `acorn` -> `docgen`, so
+# that phase must re-check `scripts/build-self-hosted.sh`'s input scan (it
+# names `docgen`'s closure already) before adding the edge. Phase 0/1 depend on
+# nothing that does.
+#
+# `moon` is the route model (`Route {method, pattern, handler}`) the endpoint
+# table has to agree with, and `http` supplies `Method`. Phase 0/1 need neither
+# at run time, but the descriptor is spelled in `Method`'s own type so that
+# phase 2's `Router.documented` is a pure adaptation rather than a translation.
+[mote]
+name = "openapi"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.json]
+workspace = true
+
+[dependencies.http]
+workspace = true
+
+[dependencies.shale]
+workspace = true
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-12-03, on landing).
+# The document builder threads an endpoint table through the same fold-style
+# walks `shale` documents; delete this table when the mote reaches zero
+# violations. The default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

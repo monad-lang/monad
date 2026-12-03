@@ -65,7 +65,7 @@ pub type Shale.Schema {
     s_one_of (schemas : List Shale.Schema),
     s_any_of (schemas : List Shale.Schema),
     s_ref (name : String),
-    s_composed (base : Shale.Schema) (constraints : List (Pair String Json)),   // constraints: THIS schema's keys only
+    s_composed (base : Shale.Schema) (constraints : List (Pair String Json)), // constraints: THIS schema's keys only
     s_nullable (inner : Shale.Schema),
 }
 
