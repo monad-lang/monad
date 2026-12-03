@@ -615,12 +615,37 @@ def WhnfResult.iota_reduce_major (env : Environment) (ctx : LocalContext) (fuel 
                     match Environment.find env ctor_nm {
                         Option.some cinfo =>
                             match cinfo {
-                                const_ctor _ => WhnfResult.iota_ctor env ctx fuel e rv spine_len ctor_nm,
+                                const_ctor _ =>
+                                    WhnfResult.iota_ctor env ctx fuel (WhnfResult.replace_major e spine_len m2) rv spine_len ctor_nm,
                                 _ => whnf_done e,
                             },
                         Option.none => whnf_done e,
                     },
                 _ => WhnfResult.iota_numeral env ctx fuel e rv spine_len m2,
+            },
+    }
+
+/// `e` with the argument at `at` replaced by `major`.
+///
+/// Every step below re-reads the major premise OUT OF THE TERM (`iota_args`,
+/// `iota_take_major`), so a reduced major has to be spliced back into the spine or
+/// the rule is applied against the unreduced one. That is not a cosmetic detail:
+/// with an `OfNat.ofNat` major the fields read off it are empty while the reduced
+/// form has a field, so the rule silently gets the wrong arity and the recursor
+/// stays stuck while every inner piece demonstrably reduces.
+#[terminating]
+def WhnfResult.replace_major (e : Expr) (at : I64) (major : Expr) : Expr :=
+    Expr.mk_apps (Expr.get_app_fn e) (WhnfResult.replace_at (Expr.get_app_args e) at 0i64 major)
+
+/// Replace position `at` of `args` with `major`, keeping the order.
+#[terminating]
+def WhnfResult.replace_at (args : List Expr) (at : I64) (i : I64) (major : Expr) : List Expr :=
+    match args {
+        List.empty => List.cons major List.empty,
+        List.cons a rest =>
+            match I64.beq i at {
+                true => List.cons major rest,
+                false => List.cons a (WhnfResult.replace_at rest at (I64.add i 1i64) major),
             },
     }
 
@@ -658,16 +683,43 @@ def WhnfResult.iota_numeral (env : Environment) (ctx : LocalContext) (fuel : Fue
     match WhnfResult.nat_numeral major {
         Option.none => whnf_done e,
         Option.some n =>
-            WhnfResult.iota_ctor env ctx fuel e rv spine_len (WhnfResult.numeral_head n),
+            WhnfResult.iota_ctor env ctx fuel
+                (WhnfResult.replace_major e spine_len (WhnfResult.succs n))
+                rv spine_len (WhnfResult.numeral_head n),
+    }
+
+/// `Nat.succ` nested `n` deep around `Nat.zero`: the constructor form a numeral
+/// takes as a recursor's major premise.
+#[terminating]
+def WhnfResult.succs (n : I64) : Expr :=
+    match I64.gt n 0i64 {
+        false => expr_const WhnfResult.nm_zero List.empty,
+        true =>
+            expr_app (expr_const WhnfResult.nm_succ List.empty)
+                (WhnfResult.succs (I64.sub n 1i64)),
     }
 
 /// The constructor a numeral's expansion starts with: `Nat.zero` for `0`,
 /// `Nat.succ` above it.
 def WhnfResult.numeral_head (n : I64) : Name :=
     match I64.beq n 0i64 {
-        true => Name.str "Nat.zero",
-        false => Name.str "Nat.succ",
+        true => WhnfResult.nm_zero,
+        false => WhnfResult.nm_succ,
     }
+
+/// `Nat.zero` as a hierarchical name.
+///
+/// `Name.str "Nat.zero"` is NOT this: it makes a single component whose text
+/// happens to contain a dot, which no declaration is ever stored under, so the
+/// constructor lookup fails and the recursor stays stuck. The rendered form is
+/// even a giveaway -- it prints `Nat\.zero`.
+def WhnfResult.nm_zero : Name := Name.add_str WhnfResult.nm_nat "zero"
+
+/// `Nat.succ` as a hierarchical name. See `nm_zero`.
+def WhnfResult.nm_succ : Name := Name.add_str WhnfResult.nm_nat "succ"
+
+/// The `Nat` name.
+def WhnfResult.nm_nat : Name := Name.str "Nat"
 
 /// The count of a `Nat` numeral term, or `none` when the term is not one.
 def WhnfResult.nat_numeral (e : Expr) : Option I64 :=

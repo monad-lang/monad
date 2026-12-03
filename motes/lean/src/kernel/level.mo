@@ -243,6 +243,7 @@ def Level.norm_succ (l : Level) : Level :=
 /// `((0+1)+1)` are different normal forms, so two levels that ARE equal compare
 /// unequal -- and a level differential against Lean's `Level.isEquiv` reports
 /// exactly that pair, twenty times over, before the rule is added.
+#[terminating]
 def Level.norm_max (a : Level) (b : Level) : Level :=
     match a {
         level_zero => b,
@@ -250,15 +251,73 @@ def Level.norm_max (a : Level) (b : Level) : Level :=
             match b {
                 level_zero => a,
                 _ =>
-                    match a {
-                        level_succ x =>
-                            match b {
-                                level_succ y => level_succ (Level.norm_max x y),
-                                _ => Level.max_by_rank a b,
-                            },
-                        _ => Level.max_by_rank a b,
+                    match Level.absorb_max a b {
+                        Option.some r => r,
+                        Option.none => Level.norm_max_pair a b,
                     },
             },
+    }
+
+/// `max a b` when one side SUBSUMES the other: `max u (max 1 u) = max 1 u`.
+///
+/// Measured against Lean's own `Level.isEquiv`, not guessed: `max u (max 1 u)`,
+/// `max u (max u 1)` and `max u u` are all equivalent to `max 1 u`/`u`. This is
+/// what makes `Init`'s declaration 116 check, because the `imax` rule turns `max 1
+/// u` into a plain `max` and the result then has `u` nested inside it.
+///
+/// The general rule is subsumption: a `max` absorbs a member that also appears
+/// inside its other branch. Handled here for the two shapes that occur -- a
+/// repeated head (`max u u`) and a head appearing in the right branch's `max`
+/// (`max u (max 1 u)`). Anything else falls through to the sorted form.
+def Level.absorb_max (a : Level) (b : Level) : Option Level :=
+    match Level.beq a b {
+        true => Option.some a,
+        false =>
+            match b {
+                level_max c d =>
+                    match Level.beq a c {
+                        true => Option.some b,
+                        false =>
+                            match Level.beq a d {
+                                true => Option.some b,
+                                false => Level.absorb_max_direct a b,
+                            },
+                    },
+                _ => Level.absorb_max_direct a b,
+            },
+    }
+
+/// `max a b` where `b` contains `a` as a non-max member: `a` is redundant.
+def Level.absorb_max_direct (a : Level) (b : Level) : Option Level :=
+    match b {
+        level_max _ _ =>
+            match Level.contains_level a b {
+                true => Option.some b,
+                false => Option.none,
+            },
+        _ => Option.none,
+    }
+
+/// Does `needle` occur anywhere in `l`?
+pub def Level.contains_level (needle : Level) (l : Level) : Bool :=
+    match l {
+        level_zero => Level.beq needle level_zero,
+        level_succ inner => if Level.beq needle l then true else Level.contains_level needle inner,
+        level_max x y => if Level.beq needle l then true else (if Level.contains_level needle x then true else Level.contains_level needle y),
+        level_imax x y => if Level.beq needle l then true else (if Level.contains_level needle x then true else Level.contains_level needle y),
+        level_param _ => Level.beq needle l,
+    }
+
+/// `max` after absorption has declined.
+#[terminating]
+def Level.norm_max_pair (a : Level) (b : Level) : Level :=
+    match a {
+        level_succ x =>
+            match b {
+                level_succ y => level_succ (Level.norm_max x y),
+                _ => Level.max_by_rank a b,
+            },
+        _ => Level.max_by_rank a b,
     }
 
 /// The fallback when no identity applies: sorted, duplicate-free, re-folded.
@@ -290,8 +349,40 @@ def Level.norm_imax (a : Level) (b : Level) : Level :=
                 _ =>
                     if Level.beq a b
                     then a
-                    else Level.imax_by_rank a b,
+                    else Level.norm_imax_nonzero a b,
             },
+    }
+
+/// `imax a b` where `b` is known not to be `level_zero`.
+///
+/// The one rule that matters and was missing: when `b` is `max 1 c` (or any
+/// `max` whose left branch is a positive numeral) it can never be `0`, so
+/// `imax a b` is a PLAIN `max a b`. Lean agrees -- `Level.isEquiv (imax u (max 1
+/// u)) (max 1 u)` is true, and measured, not guessed; two of this normalizer's
+/// earlier `imax` rules were wrong in the direction that makes unequal levels
+/// compare EQUAL, so every rule here is checked against Lean's own `isEquiv`.
+///
+/// Without it `Init`'s declaration 116 is rejected with `expected Sort (max 1 u) =
+/// Sort (imax u (max 1 u))` -- two universes that differ only by an `imax` that
+/// provably cannot hit zero.
+def Level.norm_imax_nonzero (a : Level) (b : Level) : Level :=
+    match Level.is_positive b {
+        true => Level.norm_max a b,
+        false => Level.imax_by_rank a b,
+    }
+
+/// Can this level provably never be `level_zero`?
+///
+/// Only the shapes that are syntactically certain: a `succ`, and a `max` with a
+/// positive left branch (a `max` is positive when EITHER side is). Parametric
+/// levels are NOT positive -- `u` may be `0`.
+pub def Level.is_positive (l : Level) : Bool :=
+    match l {
+        level_zero => false,
+        level_succ _ => true,
+        level_max a b => if Level.is_positive a then true else Level.is_positive b,
+        level_imax a b => if Level.is_positive b then true else Level.is_positive a,
+        level_param _ => false,
     }
 
 /// `imax` when the nullary identities (`imax _ 0 = 0`, `imax 0 _ = _`) and
