@@ -1,0 +1,108 @@
+// The constructor-argument hole, PINNED AS CURRENT BEHAVIOUR.
+//
+// A constructor application written in source is checked as an ordinary
+// variable application: nothing compares its arguments against the
+// constructor's declared field types, and its arity is not checked either.
+// `type_check_con` -- which owns exactly that checking, via
+// `check_con_args_against_params` -- never runs, because the parser builds no
+// `Term.con` for a constructor reference (only the struct-literal and
+// struct-update desugarers do). Proven by instrumenting
+// `check_con_args_against_params` to error unconditionally and rebuilding the
+// self-hosted compiler: every case below still checked clean, and the probe
+// string was present in the binary.
+//
+// See plans/implementations/2026-12-03-constructor-arguments-are-never-type-checked.md.
+//
+// WHY THESE ASSERT THE BUG RATHER THAN THE FIX. There is no `#[ignore]` in this
+// language, so a `#[test]` that fails fails `monad test lang` and the whole
+// sweep with it. So each case asserts what the checker DOES today, and carries
+// a `FIXME` naming the assertion it must become. The day the fix lands, these
+// tests go RED -- which is the signal to invert them, not a regression to
+// silence. That is the most a green-tree gate can do for a bug that is not yet
+// fixed.
+//
+// WHAT THEY DELIBERATELY AVOID: an earlier draft used `Type`/`Prop` as the
+// WRONG argument's type. The real checker rejects those for an unrelated
+// reason ("not a type: Type"), so such a test would have passed for the wrong
+// reason and proved nothing. Every case here was cross-checked with
+// `monad check` on a real file first.
+use lang::types {Decl, Def, Identifier, LocalScope, ModulePath, Scope, ScopeData, Term}
+use lib::module {elaborate_module_decls, locals_with_def_typevars, parse_all_decls}
+use parsec::core {fail, success, Text}
+use lib::scope {build_scope_from_decls}
+use lib::typecheck::infer {empty_local_types, empty_locals, type_check}
+
+def make_scope (path : ModulePath) (sd : ScopeData) : Scope :=
+    { module_id := path, scope := sd, parent := Option.none, elaboration_pass := false }
+
+def is_hole (t : Term) : Bool := match t { Term.hole => true, _ => false }
+
+def typecheck_def (df : Def) (scope : Scope) : Bool :=
+    match df {
+        Def.mk {name := _n, typ, term := body, constraints := _c, attrs := _a, vis := _v, ..} =>
+            if is_hole body then true
+            else match type_check body typ scope empty_local_types (locals_with_def_typevars typ body scope empty_locals) {
+                ok _ => true,
+                err _ => false,
+            }
+    }
+
+def typecheck_all (ds : List Decl) (scope : Scope) : Bool :=
+    match ds {
+        List.empty => true,
+        List.cons d rest => match d {
+            Decl.def_d df => if typecheck_def df scope then typecheck_all rest scope else false,
+            _ => typecheck_all rest scope,
+        },
+    }
+
+/// Whether the source type-checks clean -- prelude-free, so `Type` and `Prop`
+/// are the only named types available (`add_builtins`).
+def typecheck_source (source : String) : Bool :=
+    match parse_all_decls (Text.of_string source) {
+        success _ decl_list =>
+            let path := ModulePath.mk (List.cons (Identifier.id "synthetic") List.empty) in
+            let sd := build_scope_from_decls path decl_list in
+            let scope := make_scope path sd in
+            match elaborate_module_decls scope decl_list empty_locals {
+                Result.err _ => false,
+                Result.ok elaborated => typecheck_all elaborated scope,
+            },
+        fail _ => false
+    }
+
+// ── ARITY ──────────────────────────────────────────────────────────────
+//
+// `W.w` takes ONE argument; `W.w p q` is an arity error.
+// Cross-checked against real source:
+//   `def arity_wrong (p : String) (q : String) : W String := W.w p q`
+// `monad check` reports 0 errors on it today.
+
+// FIXME(constructor-arity): must become `not (typecheck_source ...)`.
+// Today the checker ACCEPTS two arguments for a one-field constructor.
+#[test]
+def test_ctor_too_many_args_is_currently_accepted : Bool :=
+    typecheck_source "type W A { w (a : A) }\ndef f (p : Prop) (q : Prop) : W Prop := W.w p q"
+
+// The control: right arity is accepted. This one must KEEP passing after the
+// fix -- it is what proves the test above is not passing because everything
+// is accepted.
+#[test]
+def test_ctor_right_arity_is_accepted : Bool :=
+    typecheck_source "type W A { w (a : A) }\ndef f (p : Prop) : W Prop := W.w p"
+
+// ── FIELD TYPE ORDER ───────────────────────────────────────────────────
+//
+// `D.d`'s first field is `A`, its second `B`. At `D Prop Type` the arguments
+// must be `Prop` then `Type`, so passing them SWAPPED is a type error.
+
+// FIXME(constructor-field-types): must become `not (typecheck_source ...)`.
+// Today swapping the arguments is ACCEPTED.
+#[test]
+def test_ctor_args_swapped_is_currently_accepted : Bool :=
+    typecheck_source "type D A B { d (a : A) (b : B) }\ndef f (p : Prop) (q : Type) : D Prop Type := D.d q p"
+
+// The control: in declared order it is accepted, and must stay so.
+#[test]
+def test_ctor_args_in_order_is_accepted : Bool :=
+    typecheck_source "type D A B { d (a : A) (b : B) }\ndef f (p : Prop) (q : Type) : D Prop Type := D.d p q"
