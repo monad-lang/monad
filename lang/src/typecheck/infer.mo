@@ -6181,7 +6181,18 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                             Option.some ctor =>
                                                 match ctor {
                                                     InductConstructor.mk con_name params _ =>
-                                                        if not (I64.beq (List.length args) (List.length params)) then Option.none
+                                                        if I64.lt (List.length params) (List.length args) then
+                                                            // Surplus args may only be IMPLICIT params supplied
+                                                            // explicitly, which is only possible when the
+                                                            // constructor has NO fields of its own
+                                                            // (`Eq.refl`: `Eq` declares `(A) (a) (b)`, while
+                                                            // `refl` has none, so `Eq.refl 1` is legal). A
+                                                            // constructor WITH fields has already consumed its
+                                                            // params positionally (`W.w "a"` fixes `A := String`),
+                                                            // so a further argument is surplus: `W.w "a" "b"`.
+                                                            if List.is_empty params && inductive_has_params ind then Option.none
+                                                            else Option.some (err (TypeError.custom (con_arity_msg con_name (List.length args) (List.length params))))
+                                                        else if not (I64.beq (List.length args) (List.length params)) then Option.none
                                                         else
                                                             let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope in
                                                             match con_call_check_args_solving ind args params bindings scope local_types locals {
