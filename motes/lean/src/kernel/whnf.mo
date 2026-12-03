@@ -757,7 +757,7 @@ def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
     (rv : RecursorVal) (spine_len : I64) (cv : ConstructorVal) : WhnfResult :=
     match RecursorVal.rule_for rv (ConstructorVal.name_of cv) {
         Option.none => whnf_done e,
-        Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rv rule spine_len,
+        Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rv rule cv spine_len,
     }
 
 /// The rule's `rhs`, APPLIED to the spine, then normalized.
@@ -780,9 +780,11 @@ def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
 /// parameters, motives, minors, fields.
 #[partial]
 def WhnfResult.iota_instantiate (env : Environment) (ctx : LocalContext) (fuel : Fuel)
-    (e : Expr) (rv : RecursorVal) (rule : RecursorRule) (spine_len : I64) : WhnfResult :=
+    (e : Expr) (rv : RecursorVal) (rule : RecursorRule) (cv : ConstructorVal)
+    (spine_len : I64) : WhnfResult :=
     let nfields : I64 := RecursorRule.nfields_of rule in
-    match WhnfResult.iota_args e spine_len nfields {
+    let nparams : I64 := ConstructorVal.num_params_of cv in
+    match WhnfResult.iota_args e spine_len nparams nfields {
         Option.some spine =>
             whnf env ctx fuel (Expr.mk_apps (WhnfResult.rule_body e rv rule) spine),
         Option.none => whnf_done e,
@@ -824,10 +826,10 @@ def WhnfResult.use_site_levels (e : Expr) : List Level :=
 ///
 /// `none` when either list is too short, which is a malformed recursor rule
 /// rather than a stuck term.
-def WhnfResult.iota_args (e : Expr) (spine_len : I64) (nfields : I64) : Option (List Expr) :=
+def WhnfResult.iota_args (e : Expr) (spine_len : I64) (nparams : I64) (nfields : I64) : Option (List Expr) :=
     match WhnfResult.iota_take (Expr.get_app_args e) spine_len List.empty {
         Option.none => Option.none,
-        Option.some fixed_args => WhnfResult.iota_take_major e fixed_args spine_len nfields,
+        Option.some fixed_args => WhnfResult.iota_take_major e fixed_args spine_len nparams nfields,
     }
 
 /// The fixed arguments are in hand; the major premise is the next one.
@@ -841,11 +843,11 @@ def WhnfResult.iota_args (e : Expr) (spine_len : I64) (nfields : I64) : Option (
 /// `(lam t, Sort u) x3` as an unreduced beta-redex that `whnf` then reported as
 /// a NORMAL FORM. That is what rejected `Init`'s `Nat.brecOn`.
 def WhnfResult.iota_take_major (e : Expr) (fixed_args : List Expr) (spine_len : I64)
-    (nfields : I64) : Option (List Expr) :=
+    (nparams : I64) (nfields : I64) : Option (List Expr) :=
     match List.get spine_len (Expr.get_app_args e) {
         Option.none => Option.none,
         Option.some major =>
-            WhnfResult.iota_fields (Expr.get_app_args major) nfields fixed_args,
+            WhnfResult.iota_fields (Expr.get_app_args major) nparams nfields fixed_args,
     }
 
 /// The first `n` elements of `args`, in order.
@@ -860,17 +862,37 @@ def WhnfResult.iota_take (args : List Expr) (n : I64) (acc : List Expr) : Option
             },
     }
 
-/// Append `nfields` of the major premise's arguments to `acc`, in order.
+/// Append `nfields` of the major premise's FIELD arguments to `acc`, in order,
+/// skipping the constructor's `nparams` leading PARAMETERS.
+///
+/// Skipping them is not cosmetic: the parameters and the fields share one spine,
+/// so reading fields from the front takes `[α, head]` where the rule wants
+/// `[head, tail]`. Every constructor before `List.cons` in `Init` had
+/// `numParams = 0` (`Nat.zero`, `Nat.succ`, `PProd.mk` at 2 with a 2-arg spine in
+/// the tests), so the off-by-one was invisible until a constructor with BOTH a
+/// parameter and two fields arrived -- and then the cons minor's `head` received
+/// the type `α`, and `List.brecOn` reported `motive head` where `motive tail`
+/// belonged.
 #[terminating]
-def WhnfResult.iota_fields (field_args : List Expr) (nfields : I64) (acc : List Expr) : Option (List Expr) :=
-    match I64.gt nfields 0i64 {
-        false => Option.some acc,
+def WhnfResult.iota_fields (field_args : List Expr) (nparams : I64) (nfields : I64)
+    (acc : List Expr) : Option (List Expr) :=
+    match I64.gt nparams 0i64 {
+        false =>
+            match I64.gt nfields 0i64 {
+                false => Option.some acc,
+                true =>
+                    match field_args {
+                        List.empty => Option.none,
+                        List.cons f rest =>
+                            WhnfResult.iota_fields rest 0i64 (I64.sub nfields 1i64)
+                                (List.append acc (List.cons f List.empty)),
+                    },
+            },
         true =>
             match field_args {
                 List.empty => Option.none,
-                List.cons f rest =>
-                    WhnfResult.iota_fields rest (I64.sub nfields 1i64)
-                        (List.append acc (List.cons f List.empty)),
+                List.cons _ rest =>
+                    WhnfResult.iota_fields rest (I64.sub nparams 1i64) nfields acc,
             },
     }
 
