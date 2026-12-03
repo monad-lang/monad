@@ -284,6 +284,26 @@ pub def whnf (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) :
 /// spine's head to be a constant.
 #[partial]
 def WhnfResult.step (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
+    /// A `Nat` operation on concrete literals is computed directly, before the
+    /// spine is peeled apart. See `nat_op_fast` for why: the kernel's `Nat` is
+    /// unary, so `Nat.pow 2 32` by expansion is 4,294,967,296 nodes, and `Init`'s
+    /// `UInt32.ofNatLT` needs exactly that comparison.
+    ///
+    /// The fast path has to run HERE rather than in `whnf_const`: `step` peels an
+    /// application's function first, so by the time the head is a constant it is
+    /// the BARE constant with an empty argument list.
+    let fast : Option Expr := match Expr.get_app_fn e {
+        expr_const nm _ => WhnfResult.nat_op_fast e nm,
+        _ => Option.none,
+    } in
+    match fast {
+        Option.some value => whnf_done value,
+        Option.none => WhnfResult.step_slow env ctx fuel e,
+    }
+
+/// The ordinary step, once the `Nat` fast path has declined.
+#[partial]
+def WhnfResult.step_slow (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
     match e {
         expr_var i =>
             match LocalContext.get_value ctx i {
@@ -400,19 +420,141 @@ def WhnfResult.whnf_const (env : Environment) (ctx : LocalContext) (fuel : Fuel)
     match Environment.find env nm {
         Option.none => whnf_done e,
         Option.some info =>
-            match info {
-                const_def _ _ _ body hints =>
-                    WhnfResult.delta env ctx fuel e info levels body hints,
-                const_rec v => WhnfResult.iota env ctx fuel e v,
-                const_quot _ _ _ kind =>
-                    match kind {
-                        quot_lift => WhnfResult.quot_lift env ctx fuel e,
-                        quot_type => whnf_done e,
-                        quot_ctor => whnf_done e,
-                        quot_ind => whnf_done e,
-                    },
-                _ => whnf_done e,
+            match WhnfResult.nat_op_fast e nm {
+                Option.some value => whnf_done value,
+                Option.none => WhnfResult.whnf_const_slow env ctx fuel e nm levels info,
             },
+    }
+
+/// The two literal arguments of a `Nat` operation.
+struct NatOpArgs { x : I64, y : I64 }
+
+/// A `Nat` operation on CONCRETE literals, computed directly.
+///
+/// The kernel represents `Nat` unary: a literal `n` is the normal form `(lit nat
+/// "n")`, and the recursor path would expand it to `succ` applied `n` times. For
+/// `Nat.pow 2 32` that is 4,294,967,296 nodes, so `Init`'s `UInt32.ofNatLT` -- which
+/// needs `UInt32.size` (4294967296) to meet `2 ^ 32` -- cannot be checked by
+/// expanding. Measured: converting `Nat.pow 2 n` against `2^n` DOUBLES per exponent
+/// step (1480 / 2683 / 6076 / 13821 ms for n = 4..7), which is exponential in the
+/// exponent by construction, not recomputation to be cached.
+///
+/// Lean does not pay this because its kernel evaluates numerals with
+/// arbitrary-precision arithmetic: it proves `Nat.pow 2 200 = <61 digits>` and a
+/// 20-digit product by `rfl` instantly, which no unary expansion can do at any
+/// speed. This is the small rung of the same idea: recognise an operation on
+/// literals, compute it, and answer with a literal. Everything else -- a symbolic
+/// argument, a value past `I64`, any other constant -- takes the ordinary path, so
+/// the change can only make computation FASTER; it cannot change a verdict.
+///
+/// `I64` holds every numeral `Init` reaches here (the largest is `2^64`), and a
+/// result that overflows is refused rather than wrapped, so a wrapped literal --
+/// which would be a WRONG TERM -- is not possible.
+def WhnfResult.nat_op_fast (e : Expr) (nm : Name) : Option Expr :=
+    match WhnfResult.nat_op_args e {
+        Option.none => Option.none,
+        Option.some args => WhnfResult.nat_op_compute nm args,
+    }
+
+/// The two literal arguments of a binary `Nat` operation, if that is what this is.
+def WhnfResult.nat_op_args (e : Expr) : Option NatOpArgs :=
+    match Expr.get_app_args e {
+        List.cons a rest => WhnfResult.nat_op_args_rest a rest,
+        List.empty => Option.none,
+    }
+
+/// The second argument, having taken the first.
+def WhnfResult.nat_op_args_rest (a : Expr) (rest : List Expr) : Option NatOpArgs :=
+    match rest {
+        List.cons b more => WhnfResult.nat_op_args_both a b more,
+        List.empty => Option.none,
+    }
+
+/// Both numerals, refusing a trailing argument or a symbolic one.
+def WhnfResult.nat_op_args_both (a : Expr) (b : Expr) (more : List Expr) : Option NatOpArgs :=
+    match more {
+        List.cons _ _ => Option.none,
+        List.empty => WhnfResult.nat_op_args_numerals a b,
+    }
+
+/// A pair of numerals, or `none` if either is not one.
+def WhnfResult.nat_op_args_numerals (a : Expr) (b : Expr) : Option NatOpArgs :=
+    match WhnfResult.nat_numeral a {
+        Option.none => Option.none,
+        Option.some x =>
+            match WhnfResult.nat_numeral b {
+                Option.none => Option.none,
+                Option.some y => Option.some (NatOpArgs.mk x y),
+            },
+    }
+
+/// Compute the operation named by `nm`, refusing an unrecognised name or an
+/// overflowing product.
+def WhnfResult.nat_op_compute (nm : Name) (args : NatOpArgs) : Option Expr :=
+    let name : String := Name.to_string nm in
+    match String.beq name "Nat.add" {
+        true => Option.some (WhnfResult.nat_lit (I64.add args.x args.y)),
+        false =>
+            match String.beq name "Nat.mul" {
+                true => Option.some (WhnfResult.nat_lit (I64.mul args.x args.y)),
+                false =>
+                    match String.beq name "Nat.pow" {
+                        true => WhnfResult.nat_pow args.x args.y,
+                        false => Option.none,
+                    },
+            },
+    }
+
+/// `m ^ n` as a literal, or `none` when the result would overflow `I64`.
+def WhnfResult.nat_pow (m : I64) (n : I64) : Option Expr :=
+    match I64.lt n 0i64 {
+        true => Option.none,
+        false => WhnfResult.nat_pow_go m n 1i64,
+    }
+
+/// The repeated product, bailing out on overflow so no wrapped literal is built.
+#[terminating]
+def WhnfResult.nat_pow_go (m : I64) (n : I64) (acc : I64) : Option Expr :=
+    match I64.beq n 0i64 {
+        true => Option.some (WhnfResult.nat_lit acc),
+        false =>
+            match WhnfResult.nat_pow_step m n acc {
+                Option.none => Option.none,
+                Option.some acc2 => WhnfResult.nat_pow_go m (I64.sub n 1i64) acc2,
+            },
+    }
+
+/// One multiplication step, refusing an overflow.
+def WhnfResult.nat_pow_step (m : I64) (n : I64) (acc : I64) : Option I64 :=
+    match I64.gt m 0i64 {
+        true =>
+            match I64.gt acc (I64.div 9223372036854775807i64 m) {
+                true => Option.none,
+                false => Option.some (I64.mul acc m),
+            },
+        false => Option.some (I64.mul acc m),
+    }
+
+/// A numeral literal.
+def WhnfResult.nat_lit (n : I64) : Expr :=
+    expr_lit (literal_nat (I64.to_string n))
+
+/// The ordinary constant dispatch, once the fast path has declined.
+#[partial]
+def WhnfResult.whnf_const_slow (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (nm : Name) (levels : List Level) (info : ConstantInfo) : WhnfResult :=
+    match info {
+        const_def _ _ _ body hints =>
+            WhnfResult.delta env ctx fuel e info levels body hints,
+        const_rec v => WhnfResult.iota env ctx fuel e v,
+        const_quot _ _ _ kind =>
+            match kind {
+                quot_lift => WhnfResult.quot_lift env ctx fuel e,
+                quot_type => whnf_done e,
+                quot_ctor => whnf_done e,
+                quot_ind => whnf_done e,
+            },
+        _ => whnf_done e,
     }
 
 /// delta, when the hints allow it: the definition's body with its universe

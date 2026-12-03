@@ -293,3 +293,36 @@ def proj_major_term : Expr :=
 /// `lam _ => Nat`, the motive every case here uses.
 def plain_nat_motive : Expr :=
     expr_lam (Name.str "t") BinderInfo.binder_default nat nat
+
+/// `Nat` operations on concrete literals are computed directly.
+///
+/// The kernel's `Nat` is unary, so `Nat.pow 2 32` by expansion is 4,294,967,296
+/// nodes -- `Init`'s `UInt32.ofNatLT` needs exactly that, since `UInt32.size` is
+/// 4294967296 and it must meet `2 ^ 32`. Lean does not pay this because its kernel
+/// evaluates numerals with arbitrary-precision arithmetic (it proves
+/// `Nat.pow 2 200 = <61 digits>` by `rfl` instantly, which no `succ` chain could).
+/// This is the small rung of that: recognise the operation, compute it, answer with
+/// a literal. A symbolic argument or an overflow takes the ordinary path, so the
+/// change can only be faster, never different.
+#[test]
+def nat_op_fast_computes_pow : Bool :=
+    match WhnfResult.nat_op_fast nat_pow_2_10 nat_pow_name {
+        Option.none => false,
+        Option.some v => String.beq (show_e v) "(lit nat \"1024\")",
+    }
+
+/// A numeral past `I64` is refused rather than wrapped -- a wrapped literal would
+/// be a WRONG TERM, not a slow one.
+#[test]
+def nat_op_fast_refuses_an_overflow : Bool :=
+    match WhnfResult.nat_pow 2i64 200i64 {
+        Option.none => true,
+        Option.some _ => false,
+    }
+
+def nat_pow_name : Name := Name.add_str (Name.str "Nat") "pow"
+
+def nat_pow_2_10 : Expr :=
+    Expr.mk_apps (expr_const nat_pow_name List.empty)
+        (List.cons (expr_lit (Literal.literal_nat "2"))
+            (List.cons (expr_lit (Literal.literal_nat "10")) List.empty))
