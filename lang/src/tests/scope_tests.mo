@@ -1,10 +1,10 @@
 use lang::types {
-    Attribute, Decl, DebugName, Def, Identifier, InductConstructor, Inductive, Infix, Instance,
-    InstanceKey, LocalScope, LocalVar, Module, ModulePath, ModuleRegistry, NamePath, NameSet,
-    NameRef, Param, QualifiedName, Scope, ScopeData, ScopeDef, ScopeError,
-    ScopeInstance, Similar, Term, TypeConstraint, Visibility, binder_binder, many, named,
-    package_private, param_many, priv_, pub_, sentinel, show_identifier, sort_n, unnamed,
-    name_set_empty, name_set_insert,
+    Attribute, Class, ClassDef, Decl, DebugName, Def, Identifier, InductConstructor, Inductive,
+    Infix, Instance, InstanceKey, LocalScope, LocalVar, Module, ModulePath, ModuleRegistry,
+    NamePath, NameSet, NameRef, OpenFilter, Param, QualifiedName, Scope, ScopeData, ScopeDef,
+    ScopeError, ScopeInstance, Similar, Term, TypeConstraint, Visibility, binder_binder, many,
+    named, package_private, param_many, priv_, pub_, sentinel, show_identifier, show_name_path,
+    sort_n, unnamed, name_set_empty, name_set_insert,
 }
 use lang::scope {
     LocalTypeBinding, add_constraint_dict_params, bind_term_vars, build_scope_from_decls,
@@ -14,7 +14,7 @@ use lang::scope {
     resolve_dict_args, scope_data_add_def, scope_data_add_inductive, scope_data_add_instance,
     scope_data_empty, scope_find_inductive, scope_find_inductive_by_constructor,
     scope_find_local, scope_globals, scope_instance_candidates_in, scope_push_local, scope_resolve_instance,
-    scope_resolve_name, term_to_slug,
+    scope_resolve_name, term_to_slug, scope_find_class,
 }
 use lang::typecheck::copy_class {copy_verdict, copy_verdict_grants_omega}
 use llvm::strmap {str_map_empty, str_map_insert}
@@ -749,6 +749,59 @@ def test_find_inductive_by_constructor_not_found : Bool :=
     match scope_find_inductive_by_constructor nope_np s {
         Option.some _ => false,
         Option.none => true,
+    }
+
+// --- open Ns {TypeName} aliases the TYPE tables ---
+//
+// The def_refs alias alone makes a bare name resolvable as a term, but an
+// annotation resolves through `inductives`/`class_index`; without those the
+// opened name is an untyped hole.
+
+#[test]
+def test_open_brings_a_type_name_into_scope : Bool :=
+    let mod_path : ModulePath := ModulePath.mk [Identifier.id "Test"] in
+    let type_name : NamePath := NamePath.mk [Identifier.id "Ns", Identifier.id "Param"] in
+    let mk_cn : InductConstructor :=
+        InductConstructor.mk (NamePath.mk [Identifier.id "mk"]) List.empty (sort_n 1) in
+    let ind : Inductive :=
+        Inductive.mk type_name List.empty (sort_n 1) [mk_cn] List.empty Visibility.package_private in
+    let open_decl : Decl :=
+        Decl.open_d (NamePath.mk [Identifier.id "Ns"])
+            (OpenFilter.open_only [Identifier.id "Param"]) in
+    let decl_list : List Decl := [Decl.inductive_d ind, open_decl] in
+    let sd : ScopeData := build_scope_from_decls mod_path decl_list in
+    let s : Scope := {
+        module_id := mod_path,
+        scope := sd,
+        parent := Option.none,
+        elaboration_pass := false,
+    } in
+    match scope_find_inductive (NamePath.mk [Identifier.id "Param"]) s {
+        Result.ok found =>
+            match found { Inductive.mk { name, .. } => String.beq (show_name_path name) "Param" },
+        Result.err _ => false,
+    }
+
+#[test]
+def test_open_brings_a_class_name_into_scope : Bool :=
+    let mod_path : ModulePath := ModulePath.mk [Identifier.id "Test"] in
+    let method_ : ClassDef := ClassDef.mk (Identifier.id "show") Term.hole Option.none in
+    let cls : Class := Class.mk (Identifier.id "Ns.Show") List.empty List.empty [method_]
+        Visibility.package_private Option.none List.empty in
+    let open_decl : Decl :=
+        Decl.open_d (NamePath.mk [Identifier.id "Ns"])
+            (OpenFilter.open_only [Identifier.id "Show"]) in
+    let decl_list : List Decl := [Decl.class_d cls, open_decl] in
+    let sd : ScopeData := build_scope_from_decls mod_path decl_list in
+    let s : Scope := {
+        module_id := mod_path,
+        scope := sd,
+        parent := Option.none,
+        elaboration_pass := false,
+    } in
+    match scope_find_class (NamePath.mk [Identifier.id "Show"]) s {
+        Option.some _ => true,
+        Option.none => false,
     }
 
 // --- dict-param placeholder regression (gap 7) ---

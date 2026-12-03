@@ -447,24 +447,61 @@ def alias_one_decl (d : Decl) (acc : ScopeData) : ScopeData :=
 /// register it under `alias_name` (bare, or a `use ... as` rename) --
 /// same `ScopeDef`, different key, matching how `scope_data_add_def`
 /// already inserts under whatever `.name` it's handed.
+///
+/// An opened member can name a TYPE as well as a def. The `def_refs` entry
+/// makes a bare name resolvable in a term, but a type annotation resolves
+/// through `inductives`/`class_index`, so those tables are aliased too
+/// (`alias_type_entries`).
 def alias_def (acc : ScopeData) (real_path : NamePath) (alias_name : Identifier) : ScopeData :=
-    match scope_data_find_def acc real_path {
-        Option.some sd =>
-            match sd {
-                mk _ module_ sig body vis =>
-                    let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
-                    let aliased : ScopeDef := {
-                        name := alias_np,
-                        module := module_,
-                        sig := sig,
-                        body := body,
-                        // An alias is the same declaration under another
-                        // key, so it carries the same visibility.
-                        vis := vis,
-                    } in
-                    scope_data_add_def acc aliased
-            },
-        Option.none => acc
+    let with_def : ScopeData :=
+        match scope_data_find_def acc real_path {
+            Option.some sd =>
+                match sd {
+                    mk _ module_ sig body vis =>
+                        let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
+                        let aliased : ScopeDef := {
+                            name := alias_np,
+                            module := module_,
+                            sig := sig,
+                            body := body,
+                            // An alias is the same declaration under another
+                            // key, so it carries the same visibility.
+                            vis := vis,
+                        } in
+                        scope_data_add_def acc aliased
+                },
+            Option.none => acc,
+        } in
+    alias_type_entries with_def real_path alias_name
+
+/// The type-table half of `alias_def`: an inductive (structs are registered
+/// as synthetic inductives, so this covers them) and a class's index entry,
+/// renamed to the bare alias so `scope_find_inductive`/`scope_find_class`
+/// answer for it. The class is added to `class_index` only -- `classes` is
+/// the dictionary-resolution scan and must keep each class exactly once.
+def alias_type_entries (acc : ScopeData) (real_path : NamePath) (alias_name : Identifier) : ScopeData :=
+    let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
+    let with_ind : ScopeData :=
+        match scope_data_find_inductive acc real_path {
+            Option.some ind => scope_data_add_inductive acc (rename_inductive ind alias_np),
+            Option.none => acc,
+        } in
+    match class_index_find (scope_data_class_index acc) real_path {
+        Option.some cls =>
+            { with_ind with class_index := class_index_add (rename_class cls alias_name) with_ind.class_index },
+        Option.none => with_ind,
+    }
+
+def rename_inductive (ind : Inductive) (name : NamePath) : Inductive :=
+    match ind {
+        Inductive.mk { params, typ, constructors, attrs, vis, .. } =>
+            Inductive.mk name params typ constructors attrs vis,
+    }
+
+def rename_class (cls : Class) (name : Identifier) : Class :=
+    match cls {
+        Class.mk { params, constraints, methods, vis, sort, determined, .. } =>
+            Class.mk name params constraints methods vis sort determined,
     }
 
 def path_extend (path : ModulePath) (name : Identifier) : ModulePath :=
