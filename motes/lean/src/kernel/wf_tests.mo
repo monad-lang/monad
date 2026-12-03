@@ -350,3 +350,32 @@ def rejects_a_rule_for_an_unrelated_constructor : Bool :=
         (List.cons (RecursorRule.mk (nm "Outer.mk") 1i64 (minor_body 3i64))
             (List.cons (RecursorRule.mk (nm "Unrelated.mk") 0i64 (minor_body 3i64)) List.empty))
         false 1i64)
+
+// ─── Nested coverage ─────────────────────────────────────────────────
+
+/// A NESTED recursor is not required to cover the top-level constructors.
+///
+/// `Lean.Syntax.rec_2` is the real case: 3 motives, `all` of length 1. Its 7 minors
+/// span `Lean.Syntax`'s 4 constructors plus `List`'s 2 and `Array`'s 1, so demanding a
+/// rule for `Lean.Syntax.missing` rejects a recursor Lean ships.
+///
+/// Safety was established by measurement, not assumption: the rule-lie corpus does not
+/// rely on coverage -- `bugs/nat-rec-rules` fails at a type mismatch and
+/// `bugs/unit-rec-rule` at `check_rule_rhs` -- while short `nfields` is caught by
+/// `check_rule_nfields`.
+#[test]
+def accepts_a_nested_recursor_without_top_level_coverage : Bool :=
+    let env : Environment := env_with_nested "Outer" "Outer.mk" "Inner" "Inner.mk" in
+    accepts env (rec_of "Outer.rec" "Outer"
+        (List.cons (RecursorRule.mk (nm "Inner.mk") 0i64 (minor_body 3i64)) List.empty)
+        false 2i64)
+
+/// An ORDINARY recursor still needs a rule for every constructor. This is the guard
+/// that the exemption above did not become a general one: `Outer.rec` with 1 motive and
+/// no rule for `Outer.mk` must be rejected.
+#[test]
+def rejects_an_ordinary_recursor_missing_a_case : Bool :=
+    let env : Environment := env_with_nested "Outer" "Outer.mk" "Inner" "Inner.mk" in
+    rejects env (rec_of "Outer.rec" "Outer"
+        (List.cons (RecursorRule.mk (nm "Inner.mk") 0i64 (minor_body 3i64)) List.empty)
+        false 1i64)

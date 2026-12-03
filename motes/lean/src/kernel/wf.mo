@@ -619,14 +619,49 @@ def compare_nfields (cv : ConstructorVal) (rule : RecursorRule) : Result KernelE
 /// arena dropped from declaration 925 to 260 on that. Coverage asks "did the export
 /// drop a case of THIS inductive", so the parent's own constructors are exactly right.
 ///
-/// (A nested recursor like `Lean.Syntax.rec_2` covers the nested types' constructors;
-/// whether the top-level constructors are then also required is a separate question
-/// from the foreign-constructor allowance, and is NOT settled here.)
+/// A NESTED recursor is the exception, and it is detected by its own signature: its
+/// motive count exceeds the number of inductives it eliminates (`Lean.Syntax.rec_2`:
+/// 3 motives, `all` of length 1). Its rules cover the NESTED types' cases -- 7 minors
+/// over `Lean.Syntax`'s 4 constructors plus `List`'s 2 and `Array`'s 1 -- so requiring a
+/// rule for `Lean.Syntax.missing` at the top level rejects a recursor Lean ships. For
+/// those, coverage requires only that the rule set is NON-EMPTY.
 ///
-/// This does NOT weaken what coverage exists to catch. `rec-missing-ih`/`unit-rec-rule`
-/// are about a rule claiming too FEW `nfields`, which `check_rule_nfields` enforces
-/// independently; coverage only asks that every constructor has a rule.
+/// Relaxing it that far is safe because nothing here is what protects the rule-lie
+/// corpus, and that was measured rather than assumed: `bugs/nat-rec-rules` is rejected
+/// at a TYPE MISMATCH (`expected False = True`) and `bugs/unit-rec-rule` at
+/// `check_rule_rhs` ("must BE its premise on a constructor with no fields"), both
+/// independent of coverage; `rec-missing-ih`-style short `nfields` is caught by
+/// `check_rule_nfields`. An ordinary recursor keeps EXACT coverage, so a dropped case
+/// is still reported for everything that is not nested.
+///
+/// The rejected alternative is worth recording: reusing the nested closure as the
+/// coverage set is WRONG and cost more than it gained -- `Int`'s fields mention `Nat`,
+/// so it demanded a `Nat.zero` rule from `Int.rec` and the arena fell from declaration
+/// 925 to 260.
 def check_coverage (env : Environment) (iv : InductiveVal) (v : RecursorVal) : Result KernelError Unit :=
+    match rec_is_nested iv v {
+        true => match RecursorVal.rules_of v {
+            List.empty => Result.err (malformed (String.concat "recursor "
+                (String.concat (Name.to_string (RecursorVal.name_of v))
+                    " is nested but carries no rules"))),
+            List.cons _ _ => check_k_flag iv v,
+        },
+        false => check_coverage_exact iv v,
+    }
+
+/// Is this recursor a NESTED one -- more motives than INDUCTIVES ELIMINATED?
+///
+/// The comparison is against `all`, not against the constructor count. Using the
+/// constructor count is a measured mistake: `False.rec` has zero constructors and one
+/// motive, so `0 < 1` read as nested and it was reported as "nested but carries no
+/// rules", dropping the arena from declaration 925 to 132. `all` is the length
+/// `check_rec_arity` already reasons about -- one entry per top-level inductive.
+def rec_is_nested (iv : InductiveVal) (v : RecursorVal) : Bool :=
+    I64.lt (List.length (InductiveVal.all_of iv))
+        (RecursorVal.num_motives_of v)
+
+/// Every parent constructor must have a rule (the ordinary case).
+def check_coverage_exact (iv : InductiveVal) (v : RecursorVal) : Result KernelError Unit :=
     match (first_uncovered (InductiveVal.ctors_of iv) (RecursorVal.rules_of v)) {
         Option.none => check_k_flag iv v,
         Option.some missing =>
