@@ -48,6 +48,9 @@ pub def nat : Expr := expr_const nm_nat List.empty
 pub def zero : Expr := expr_const nm_zero List.empty
 pub def punit : Expr := expr_const nm_punit lmax
 
+/// `PProd.{u, max 1 u}`'s level list.
+pub def below_lvl : List Level := List.cons u_ lmax
+
 /// `Nat.succ x`
 pub def succ_of (x : Expr) : Expr := expr_app (expr_const nm_succ List.empty) x
 
@@ -116,7 +119,13 @@ pub def below_ty : Expr :=
         (expr_forall (Name.str "t") BinderInfo.binder_default nat
             (expr_sort (Level.norm_imax_pub (level_succ level_zero) u_)))
 
-/// `λ motive t, Nat.rec motive PUnit (λ n ih, ih) t`
+/// `λ motive t, Nat.rec motive PUnit (λ n ih, PProd (motive n) ih) t`
+///
+/// The minor USES `ih`, which `Init`'s real body does. An earlier version of this
+/// fixture discarded it (`λ n ih, Sort u`), and that simplification is exactly what
+/// let the arena's blocker pass the conversion tests: with the minor ignoring `ih`
+/// the inner `Nat.below` never appears in the result, so the fold-vs-unfold
+/// comparison under an outer binder was never exercised.
 pub def below_body : Expr :=
     expr_lam (Name.str "motive") BinderInfo.binder_default motive_ty
         (expr_lam (Name.str "t") BinderInfo.binder_default nat
@@ -125,7 +134,10 @@ pub def below_body : Expr :=
                     (List.cons punit
                         (List.cons (expr_lam (Name.str "n") BinderInfo.binder_default nat
                             (expr_lam (Name.str "n_ih") BinderInfo.binder_default
-                                (expr_sort u_) (expr_sort u_)))
+                                (expr_sort u_)
+                                (Expr.mk_apps (expr_const (Name.str "PProd") below_lvl)
+                                    (List.cons (expr_app (expr_var 1i64) (expr_var 1i64))
+                                        (List.cons (expr_var 0i64) List.empty)))))
                             (List.cons (expr_var 0i64) List.empty))))))
 
 // ─── The environment ─────────────────────────────────────────────────

@@ -136,15 +136,24 @@ pub def KernelError.to_string (err : KernelError) : String :=
 def KernelError.term_summary (e : Expr) : String :=
     KernelError.render 6i64 e
 
-/// An application's first two arguments, space-separated, at one level less
+/// An application's first three arguments, space-separated, at one level less
 /// depth -- then ` ...` if more remain.
 ///
 /// The COUNT alone is what this used to print, and it is why a rejection could
 /// not be acted on: `(Nat.rec 2 args)` names the node but not which of its two
-/// arguments disagreed. Two is the compromise: the leading arguments decide
-/// which rule is in play (a recursor's motive, a projection's scrutinee), and
-/// rendering a whole spine explodes, because one subterm recurs across several
-/// arguments so the rendered tree is far larger than the term.
+/// arguments disagreed.
+///
+/// THREE, not two. Two was the first attempt and it is worse than useless: every
+/// interesting Lean application has at least three arguments (`Nat.rec`'s
+/// argument/type/instance tail, a recursor's motive and minors, `F_1 (succ n)
+/// n_ih`), so a two-argument render shows a partial application and invites the
+/// reader to believe the rest is absent. It cost an hour of reasoning about
+/// `(x2 (Nat.succ x1))` as though `F_1` were unapplied when the term was
+/// `(x2 (Nat.succ x1)) x0`.
+///
+/// Not more than three, because rendering a whole spine explodes: a subterm
+/// recurs across several arguments, so the rendered tree is far larger than the
+/// term.
 ///
 /// The `...` is attached to the LIST. Appending it after two rendered arguments
 /// whatever their number made `(Nat.below m x ...)` look like it took three or
@@ -162,11 +171,22 @@ def KernelError.render_first_args (depth : I64) (args : List Expr) : String :=
                             String.concat " "
                                 (String.concat (KernelError.render depth a0)
                                     (String.concat " " (KernelError.render depth a1))),
-                        List.cons _ _ =>
-                            String.concat " "
-                                (String.concat (KernelError.render depth a0)
-                                    (String.concat " "
-                                        (String.concat (KernelError.render depth a1) " ..."))),
+                        List.cons a2 rest2 =>
+                            match rest2 {
+                                List.empty =>
+                                    String.concat " "
+                                        (String.concat (KernelError.render depth a0)
+                                            (String.concat " "
+                                                (String.concat (KernelError.render depth a1)
+                                                    (String.concat " " (KernelError.render depth a2))))),
+                                List.cons _ _ =>
+                                    String.concat " "
+                                        (String.concat (KernelError.render depth a0)
+                                            (String.concat " "
+                                                (String.concat (KernelError.render depth a1)
+                                                    (String.concat " "
+                                                        (String.concat (KernelError.render depth a2) " ..."))))),
+                            },
                     },
             },
     }

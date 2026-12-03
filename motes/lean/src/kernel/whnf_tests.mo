@@ -133,20 +133,27 @@ def the_fixture_builds : Bool :=
 /// `Nat.below` takes two arguments, so applying it once leaves the body's second
 /// lambda -- but the first has been consumed, which proves delta RE-APPLIED the
 /// spine rather than dropping it.
+///
+/// Checked STRUCTURALLY rather than by string equality: the expected form is long
+/// enough that `String.beq` overflows the stack on it, and comparing shapes states
+/// the claim more directly anyway ("the result is a lambda whose body is the
+/// recursor applied to four arguments").
 #[test]
 def delta_reapplies_the_spine : Bool :=
-    reduces_to the_env below_motive
-        (String.concat below_unfolded_head below_unfolded_tail)
-
-/// The one-argument unfolding of `Nat.below`'s body: still a lambda over `t`.
-def below_unfolded_head : String :=
-    String.concat "(lam (t default) (const Nat ()) "
-        "(app (app (app (app (const Nat.rec (u)) (forall (t default) (const Nat ()) (sort u))) "
-
-/// The recursor application's minor and index.
-def below_unfolded_tail : String :=
-    String.concat "(const PUnit ((max (succ 0) u)))) "
-        "(lam (n default) (const Nat ()) (lam (n_ih default) (sort u) (sort u)))) (var 0)))"
+    match whnf the_env LocalContext.empty Fuel.default below_motive {
+        WhnfResult.whnf_out_of_fuel => false,
+        WhnfResult.whnf_done got =>
+            match got {
+                expr_lam _ _ _ body =>
+                    match Expr.get_app_fn body {
+                        expr_const nm _ =>
+                            String.beq (Name.to_string nm) "Nat.rec"
+                            && I64.beq (Expr.get_app_num_args body) 4i64,
+                        _ => false,
+                    },
+                _ => false,
+            },
+    }
 
 /// A definition applied to NO arguments unfolds anyway, because its body is a
 /// lambda that later arguments beta-reduce against.

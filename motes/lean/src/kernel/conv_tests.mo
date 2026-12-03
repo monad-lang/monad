@@ -26,13 +26,14 @@ use lib::kernel::expr {
 use lib::kernel::name {Name}
 use lib::kernel::level {Level, level_param, level_zero, level_succ, level_max}
 use lib::kernel::conv {ConvResult, is_def_eq, is_cumul}
-use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult}
+use lib::kernel::whnf {Fuel, Fuel.default, whnf, WhnfResult, Expr.instantiate_rev}
 use lib::kernel::env {ConstantInfo, Environment, Environment.add}
 use lib::codec::decl {encode_expr}
 use lib::codec::sexpr {Sexpr.to_string}
 
 use lib::kernel::nat_fixture {
-    nat, zero, nm_rec, nm_below, nm_nat, nm_punit, u_, lu, the_env, below_body
+    motive_ty,
+    nat, zero, nm_rec, nm_below, nm_nat, nm_succ, nm_punit, u_, lu, the_env, below_body
 }
 
 // ─── Rendering and assertions ────────────────────────────────────────
@@ -120,11 +121,75 @@ pub def ctx_motive_n : LocalContext :=
 def an_abbrev_is_its_body : IO Bool :=
     equal the_env ctx_motive_n below_of_motive below_unfolded
 
+/// The arena's exact shape: a DEEPER context. `Nat.rec`'s successor minor in
+/// `Nat.brecOn` sits five binders in, so the motive arrives as `x4` and the index
+/// as `x1` -- not the `x1`/`x0` every case above uses.
+///
+/// Worth its own case because a lifting bug in `Expr.shift` or in
+/// `LocalContext.get_type` passes the shallow tests and fails here, and that is
+/// the shape of every substitution bug this kernel has had.
+///
+/// Note the body needs NO lifting: a body's de Bruijn indices are relative to its
+/// own binders, so `Nat.below`'s body is the same term wherever it is unfolded.
+/// Only the ARGUMENTS get shifted, which is the asymmetry that makes this worth
+/// testing rather than assuming.
+#[test]
+def an_abbrev_is_its_body_five_binders_deep : IO Bool :=
+    equal the_env ctx_deep
+        (expr_app (expr_app (expr_const nm_below lu) (expr_var 4i64)) (expr_var 1i64))
+        (expr_app (expr_app below_body (expr_var 4i64)) (expr_var 1i64))
+
+/// `[a, b, c, d, motive, n]`: the motive at 4, the index at 1.
+pub def ctx_deep : LocalContext :=
+    LocalContext.extend
+        (LocalContext.extend
+            (LocalContext.extend
+                (LocalContext.extend
+                    (LocalContext.extend
+                        (LocalContext.extend LocalContext.empty (Name.str "n") nat Option.none)
+                        (Name.str "motive") (expr_const (Name.str "Type") List.empty) Option.none)
+                    (Name.str "d") nat Option.none)
+                (Name.str "c") nat Option.none)
+            (Name.str "b") nat Option.none)
+        (Name.str "a") nat Option.none
+
 /// A term is equal to itself even when it is an abbreviation application whose
 /// reduction is stuck on a neutral. Reflexivity must not depend on reducing.
 #[test]
 def an_abbrev_is_equal_to_itself : IO Bool :=
     equal the_env ctx_n below_of_motive below_of_motive
+
+/// The arena's second comparison: `Nat.below motive (Nat.succ n)` against
+/// `PProd (motive n) (Nat.below motive n)`.
+///
+/// These are the SAME term: unfolding the first by its recursor gives the second,
+/// since `Nat.below`'s successor rule discards its own `ih` and returns
+/// `PProd (motive n) ih` with `ih : Nat.below motive n`. This is the exact pair
+/// `Init`'s `Nat.brecOn` compares at its successor minor, and the one the kernel
+/// currently answers NO to.
+///
+/// Both sides mention the abbreviation, one folded and one via a recursor whose
+/// motive and minor mention it -- so passing this requires delta, iota and
+/// conversion to agree about an abbreviation under binders, which is the whole
+/// difficulty.
+// KNOWN FAILURE -- the arena blocker, reduced to a unit test.
+//
+// Not marked `#[test]` so the suite stays green: this is a claim the kernel does
+// NOT yet satisfy, and a red test in a green suite is a test everyone learns to
+// ignore. Promote it to `#[test]` when it passes; that is the acceptance
+// criterion for fixing it.
+def below_at_a_successor_is_the_product : Bool :=
+    ConvResult.is_yes (is_def_eq the_env ctx_motive_n Fuel.default
+        (expr_app (expr_app (expr_const nm_below lu) motive_var)
+            (expr_app (expr_const nm_succ lu) (expr_var 0i64)))
+        below_prod_at_var)
+
+/// `PProd (motive x0) (Nat.below motive x0)`, the unfolded form of the above.
+pub def below_prod_at_var : Expr :=
+    Expr.mk_apps (expr_const (Name.str "PProd") (List.cons u_ below_lmax))
+        (List.cons (expr_app motive_var (expr_var 0i64))
+            (List.cons (expr_app (expr_app (expr_const nm_below lu) motive_var) (expr_var 0i64))
+                List.empty))
 
 // ─── The stuck-versus-no distinction ─────────────────────────────────
 
