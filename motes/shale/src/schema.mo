@@ -27,7 +27,7 @@ use json::json {
     Json.make_object, Json.make_object_pairs,
 }
 use std::map {Map, BTreeMap, BTreeMap.to_list, empty}
-use std::list {List.filter}
+use std::list {List.filter, List.any}
 
 // ─── Types ───
 
@@ -494,4 +494,610 @@ def Shale.primitive_type (s : Shale.Schema) : Option String :=
         Shale.Schema.s_boolean => Option.some "boolean",
         Shale.Schema.s_nullable inner => Shale.primitive_type inner,
         _ => Option.none,
+    }
+
+// ─── Reader: Json -> Schema ───
+//
+// `of_json` reads back the keyword set `to_json` can PRODUCE, and no more.
+// That boundary is the feature: a reader that accepted every 2020-12 keyword
+// would have to answer questions the AST cannot carry (`additionalProperties`,
+// `patternProperties`, `prefixItems`, a numeric `exclusiveMinimum`), and the
+// honest answer to those is an error naming the keyword rather than a schema
+// silently missing it.
+//
+// ROUND TRIP: for every schema the builders construct, `of_json (to_json s)`
+// is `ok s` -- pinned by the corpus in `tests/schema_tests.mo`. The reader
+// accepts the emitter's output exactly, INCLUDING choices that are canonical
+// rather than required: `{"type":"integer"}` reads as `s_integer`,
+// `{"type":["string","null"]}` as `s_nullable s_string`, `{"type":"object"}`
+// with no `properties` as `s_object []`.
+//
+// HOW IT WORKS: an object is read by PEELING the constraint keywords into a
+// list, then dispatching on what is left. `{"type":"string","minLength":2}`
+// therefore peels `minLength`, sees `type`, and rebuilds
+// `s_composed s_string [minLength]`. An unknown key is never peeled, so it is
+// still in the residual map when the dispatch finishes and
+// `check_empty_rest` reports it BY NAME.
+//
+// SHAPE: one `BTreeMap` argument per def plus the already-extracted options,
+// and every composite keyword read through a `match` on its `Option` -- the
+// single-key-stage style `object_parts` above already uses, because two
+// matches on DIFFERENT scrutinee types in one body are rejected.
+
+/// Read a schema, or the error naming what could not be read. `Result`, not
+/// `Option`: a caller is usually parsing a document it did not write and needs
+/// to say WHICH keyword it choked on.
+#[terminating]
+pub def Shale.of_json (j : Json) : Result String Shale.Schema :=
+    match j {
+        Json.object o => Shale.of_option_object (Shale.pick "const" o) (Shale.pick "enum" o) (Shale.pick "oneOf" o) (Shale.pick "anyOf" o) (Shale.pick "$ref" o) (Shale.pick "type" o) o,
+        _ => err "a schema must be a JSON object",
+    }
+
+/// `of_json` over `json`'s parser, for a schema that arrives as text (a golden
+/// file, a tool's stored spec).
+pub def Shale.of_string (text : String) : Result String Shale.Schema :=
+    match Json.parse text {
+        ok j => Shale.of_json j,
+        err e => err (Json.ParseError.to_string e),
+    }
+
+/// A keyword's value in `o`, or none. One def so the option list in
+/// `of_option_object` reads as "the keywords this reader knows".
+def Shale.pick (key : String) (o : BTreeMap String Json) : Option Json :=
+    Map.lookup key o
+
+/// The dispatch: composite constructors in the emitter's own priority order,
+/// then the bare-`type` forms. Split across defs because each stage is one
+/// `match` (see this section's SHAPE note).
+#[partial]
+def Shale.of_option_object (konst : Option Json) (enum_ : Option Json) (one : Option Json) (any_ : Option Json) (ref : Option Json) (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match konst {
+        Option.some v => Shale.of_const o v,
+        Option.none => Shale.of_option_no_const enum_ one any_ ref ty o,
+    }
+
+#[partial]
+def Shale.of_option_no_const (enum_ : Option Json) (one : Option Json) (any_ : Option Json) (ref : Option Json) (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match enum_ {
+        Option.some v => Shale.of_enum o v,
+        Option.none => Shale.of_option_no_enum one any_ ref ty o,
+    }
+
+#[partial]
+def Shale.of_option_no_enum (one : Option Json) (any_ : Option Json) (ref : Option Json) (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match one {
+        Option.some v => Shale.of_alternatives o "oneOf" v Shale.Schema.s_one_of,
+        Option.none => Shale.of_option_no_one any_ ref ty o,
+    }
+
+#[partial]
+def Shale.of_option_no_one (any_ : Option Json) (ref : Option Json) (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match any_ {
+        Option.some v => Shale.of_alternatives o "anyOf" v Shale.Schema.s_any_of,
+        Option.none => Shale.of_option_no_any ref ty o,
+    }
+
+#[partial]
+def Shale.of_option_no_any (ref : Option Json) (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match ref {
+        Option.some v => Shale.of_ref o v,
+        Option.none => Shale.of_option_type ty o,
+    }
+
+#[partial]
+def Shale.of_option_type (ty : Option Json) (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match ty {
+        Option.some v => Shale.of_type_value o v,
+        Option.none => Shale.of_untyped o,
+    }
+
+// ─── The composite forms ───
+
+/// `{"const": v, <base keywords>}`. The base is whatever the RESIDUAL keys
+/// describe (`s_any` when they describe nothing), so `{"const":1}` is
+/// `s_const s_any 1` and `{"type":"string","const":"a"}` is
+/// `s_const s_string "a"`.
+#[partial]
+def Shale.of_const (o : BTreeMap String Json) (v : Json) : Result String Shale.Schema :=
+    Shale.base_of_residual (Map.delete "const" o) (Shale.const_over v)
+
+/// `s_const` over the base read from the residual keys. The base's own
+/// constraints are REFUSED, not merged: the AST's `s_const` carries a base and a
+/// value with no constraint list, so a document pairing `const` with
+/// `minLength` has no faithful reading here, and dropping the keyword silently
+/// is the one thing a reader must not do.
+def Shale.const_over (v : Json) (base : Shale.Schema) (kvs : List (Pair String Json)) : Result String Shale.Schema :=
+    match kvs {
+        List.empty => ok (Shale.Schema.s_const base v),
+        _ => err "a const schema cannot carry constraints",
+    }
+
+/// `{"enum": [...], <base keywords>}`. The values are kept verbatim: an enum is
+/// a literal set, and the builder does not constrain its members beyond `base`.
+#[partial]
+def Shale.of_enum (o : BTreeMap String Json) (v : Json) : Result String Shale.Schema :=
+    match Json.get_array v {
+        err e => err (String.concat "enum must be an array: " e),
+        ok values => Shale.base_of_residual (Map.delete "enum" o) (Shale.enum_over values),
+    }
+
+def Shale.enum_over (values : List Json) (base : Shale.Schema) (kvs : List (Pair String Json)) : Result String Shale.Schema :=
+    match kvs {
+        List.empty => ok (Shale.Schema.s_enum base values),
+        _ => err "an enum schema cannot carry constraints",
+    }
+
+/// `{"oneOf": [...]}` / `{"anyOf": [...]}`. The union carries no base in this
+/// AST, so any sibling key is an error rather than being dropped.
+#[partial]
+def Shale.of_alternatives (o : BTreeMap String Json) (key : String) (v : Json) (ctor : List Shale.Schema -> Shale.Schema) : Result String Shale.Schema :=
+    match Json.get_array v {
+        err e => err (String.concat key (String.concat " must be an array: " e)),
+        ok items => Shale.of_alternatives_all (Map.delete key o) key ctor (Shale.read_all items),
+    }
+
+#[partial]
+def Shale.of_alternatives_all (rest : BTreeMap String Json) (key : String) (ctor : List Shale.Schema -> Shale.Schema) (schemas : Result String (List Shale.Schema)) : Result String Shale.Schema :=
+    match schemas {
+        err e => err e,
+        ok ss => Shale.check_empty_rest rest (ok (ctor ss)),
+    }
+
+/// `{"$ref": "#/components/schemas/Name"}` -- the only pointer form the
+/// emitter writes. Any other pointer has no AST constructor (`s_ref` names a
+/// component), so it is an error rather than a silent `s_ref ""`.
+#[partial]
+def Shale.of_ref (o : BTreeMap String Json) (v : Json) : Result String Shale.Schema :=
+    match Json.get_str v {
+        err e => err (String.concat "$ref must be a string: " e),
+        ok s => Shale.of_ref_name (Map.delete "$ref" o) (Shale.ref_name s),
+    }
+
+#[partial]
+def Shale.of_ref_name (rest : BTreeMap String Json) (name : Option String) : Result String Shale.Schema :=
+    match name {
+        Option.none => err "unsupported $ref: only #/components/schemas/<Name> is expressible",
+        Option.some n => Shale.check_empty_rest rest (ok (Shale.Schema.s_ref n)),
+    }
+
+def Shale.ref_prefix : String := "#/components/schemas/"
+
+/// The component name inside a `$ref`, or none when it is not the emitter's
+/// pointer form. The prefix is measured once, so the test and the drop cannot
+/// disagree about an index.
+def Shale.ref_name (s : String) : Option String :=
+    if String.starts_with Shale.ref_prefix s
+    then Option.some (String.drop (String.length Shale.ref_prefix) s)
+    else Option.none
+
+// ─── The bare-`type` forms ───
+
+/// `{"type": "..."}` or `{"type": ["T","null"]}`. A one-element array is NOT
+/// the emitter's form -- it writes a bare string for a single type -- so the
+/// only array form read back is the nullable pair.
+#[partial]
+def Shale.of_type_value (o : BTreeMap String Json) (v : Json) : Result String Shale.Schema :=
+    match Json.get_str v {
+        ok t => Shale.of_primitive o t,
+        err _ => Shale.of_type_array o v,
+    }
+
+#[partial]
+def Shale.of_type_array (o : BTreeMap String Json) (v : Json) : Result String Shale.Schema :=
+    match Json.get_array v {
+        err e => err (String.concat "type must be a string or an array of strings: " e),
+        ok items => Shale.of_nullable_pair o items,
+    }
+
+#[partial]
+def Shale.of_nullable_pair (o : BTreeMap String Json) (items : List Json) : Result String Shale.Schema :=
+    match items {
+        List.cons a rest => Shale.of_nullable_pair2 o a rest,
+        List.empty => Shale.not_nullable_pair,
+    }
+
+/// The second element, then the tail: one pattern per `match`, because a
+/// nested constructor pattern (`List.cons a (List.cons b _)`) is a parse error
+/// here -- the same wall `ok (Pair.pair a b) =>` hits.
+#[partial]
+def Shale.of_nullable_pair2 (o : BTreeMap String Json) (a : Json) (rest : List Json) : Result String Shale.Schema :=
+    match rest {
+        List.cons b tail => Shale.of_nullable_pair3 o a b tail,
+        List.empty => Shale.not_nullable_pair,
+    }
+
+#[partial]
+def Shale.of_nullable_pair3 (o : BTreeMap String Json) (a : Json) (b : Json) (tail : List Json) : Result String Shale.Schema :=
+    match tail {
+        List.empty => Shale.of_nullable_pair4 o a b,
+        List.cons _ _ => Shale.not_nullable_pair,
+    }
+
+def Shale.of_nullable_pair4 (o : BTreeMap String Json) (a : Json) (b : Json) : Result String Shale.Schema :=
+    if String.beq (Shale.json_text b) "null"
+    then Shale.of_nullable_base o (Shale.json_text a)
+    else Shale.not_nullable_pair
+
+def Shale.not_nullable_pair : Result String Shale.Schema :=
+    err "a type array must be exactly [T, \"null\"]"
+
+/// A string `Json`'s payload, or `""` -- the caller has already narrowed the
+/// shape wherever it matters.
+def Shale.json_text (j : Json) : String :=
+    match j {
+        Json.str s => s,
+        _ => "",
+    }
+
+#[partial]
+def Shale.of_nullable_base (o : BTreeMap String Json) (inner : String) : Result String Shale.Schema :=
+    match Shale.schema_for_type inner {
+        Option.none => err (String.concat "unsupported type in a type array: " inner),
+        Option.some base => Shale.of_nullable_composed base (Shale.constraints_of_residual (Map.delete "type" o)),
+    }
+
+def Shale.of_nullable_composed (base : Shale.Schema) (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed (Shale.Schema.s_nullable base) kvs),
+    }
+
+/// A bare `type` string, with the object and array forms split out because
+/// each consumes a second keyword.
+#[partial]
+def Shale.of_primitive (o : BTreeMap String Json) (t : String) : Result String Shale.Schema :=
+    if String.beq t "object"
+    then Shale.of_object_type o
+    else if String.beq t "array"
+        then Shale.of_array_type o
+        else Shale.of_named_primitive o t
+
+#[partial]
+def Shale.of_named_primitive (o : BTreeMap String Json) (t : String) : Result String Shale.Schema :=
+    match Shale.schema_for_type t {
+        Option.none => err (String.concat "unsupported type: " t),
+        Option.some base => Shale.of_named_composed base (Shale.constraints_of_residual (Map.delete "type" o)),
+    }
+
+def Shale.of_named_composed (base : Shale.Schema) (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed base kvs),
+    }
+
+/// The base schema for a primitive `type` name, or none for a name the AST has
+/// no constructor for.
+def Shale.schema_for_type (t : String) : Option Shale.Schema :=
+    if String.beq t "string"
+    then Option.some Shale.Schema.s_string
+    else if String.beq t "integer"
+        then Option.some Shale.Schema.s_integer
+        else if String.beq t "number"
+            then Option.some Shale.Schema.s_number
+            else if String.beq t "boolean"
+                then Option.some Shale.Schema.s_boolean
+                else if String.beq t "null"
+                    then Option.some Shale.Schema.s_null
+                    else Option.none
+
+/// `{"type":"object","properties":{...},"required":[...]}`. `required` may not
+/// name a property that is absent: the builder cannot produce that (it is
+/// `Field.required`'s whole point), so a document that has one is malformed.
+#[partial]
+def Shale.of_object_type (o : BTreeMap String Json) : Result String Shale.Schema :=
+    let rest := Map.delete "type" o in
+    match Shale.pick "properties" rest {
+        Option.none => Shale.of_object_without_properties rest,
+        Option.some props => Shale.of_object_props rest props,
+    }
+
+#[partial]
+def Shale.of_object_without_properties (rest : BTreeMap String Json) : Result String Shale.Schema :=
+    match Shale.pick "required" rest {
+        Option.some _ => err "required without properties",
+        Option.none => Shale.of_object_composed (Shale.constraints_of_residual rest),
+    }
+
+def Shale.of_object_composed (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed (Shale.Schema.s_object List.empty) kvs),
+    }
+
+#[partial]
+def Shale.of_object_props (rest : BTreeMap String Json) (props : Json) : Result String Shale.Schema :=
+    match Json.get_object props {
+        err e => err (String.concat "properties must be an object: " e),
+        ok propmap => Shale.of_object_required (Map.delete "properties" rest) propmap (Shale.pick "required" rest),
+    }
+
+#[partial]
+def Shale.of_object_required (rest : BTreeMap String Json) (propmap : BTreeMap String Json) (req : Option Json) : Result String Shale.Schema :=
+    match req {
+        Option.none => Shale.of_object_fields rest propmap (ok (List.empty : List String)),
+        Option.some v => Shale.of_object_fields rest propmap (Shale.read_strs v),
+    }
+
+#[partial]
+def Shale.of_object_fields (rest : BTreeMap String Json) (propmap : BTreeMap String Json) (names : Result String (List String)) : Result String Shale.Schema :=
+    match names {
+        err e => err e,
+        ok ns => Shale.of_object_build rest (Shale.fields_in_property_order propmap ns),
+    }
+
+#[partial]
+def Shale.of_object_build (rest : BTreeMap String Json) (fields : Result String (List Shale.Field)) : Result String Shale.Schema :=
+    match fields {
+        err e => err e,
+        ok fs => Shale.of_object_finish fs (Shale.constraints_of_residual (Map.delete "required" rest)),
+    }
+
+def Shale.of_object_finish (fields : List Shale.Field) (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed (Shale.Schema.s_object fields) kvs),
+    }
+
+/// `{"type":"array"}` or `{"type":"array","items":{...}}`.
+#[partial]
+def Shale.of_array_type (o : BTreeMap String Json) : Result String Shale.Schema :=
+    let rest := Map.delete "type" o in
+    match Shale.pick "items" rest {
+        Option.none => Shale.of_array_finish Shale.Schema.s_any (Shale.constraints_of_residual rest),
+        Option.some it => Shale.of_array_items it (Shale.constraints_of_residual (Map.delete "items" rest)),
+    }
+
+#[partial]
+def Shale.of_array_items (it : Json) (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match Shale.of_json it {
+        err e => err (String.concat "items: " e),
+        ok item => match rest {
+            Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed (Shale.Schema.s_array item) kvs),
+        },
+    }
+
+def Shale.of_array_finish (items : Shale.Schema) (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed (Shale.Schema.s_array items) kvs),
+    }
+
+/// `s_composed base []` is just `base`: the emitter writes an empty constraint
+/// list as the base alone, so reading it back as `s_composed` would break the
+/// round trip.
+def Shale.finish_composed (base : Shale.Schema) (kvs : List (Pair String Json)) : Result String Shale.Schema :=
+    match kvs {
+        List.empty => ok base,
+        _ => ok (Shale.Schema.s_composed base kvs),
+    }
+
+/// No `type` at all: `{"properties": {...}}` is an object schema that did not
+/// say so, and `{}` is `s_any`.
+#[partial]
+def Shale.of_untyped (o : BTreeMap String Json) : Result String Shale.Schema :=
+    match Shale.pick "properties" o {
+        Option.some _ => Shale.of_primitive o "object",
+        Option.none => Shale.of_untyped_rest (Shale.constraints_of_residual o),
+    }
+
+def Shale.of_untyped_rest (rest : Pair (List (Pair String Json)) (BTreeMap String Json)) : Result String Shale.Schema :=
+    match rest {
+        Pair.pair kvs bare => Shale.check_empty_rest bare (Shale.finish_composed Shale.Schema.s_any kvs),
+    }
+
+// ─── The base a composite keyword sits on ───
+
+/// The base of a composite keyword (`const`/`enum`), rebuilt from the residual
+/// keys and handed to `done` TOGETHER with the constraints drawn from them. The
+/// continuation is how the constraint list travels without a
+/// `Result String (Pair …)`: a parenthesized pattern in a match arm is a parse
+/// error in this compiler (`ok (Pair.pair a b) =>` -> `expected '('`), so no
+/// stage here may produce or match one.
+///
+/// Keys that describe NOTHING structural leave `s_any` as the base, which is
+/// what makes `{"const":1}` read as `s_const s_any 1`.
+#[partial]
+def Shale.base_of_residual (o : BTreeMap String Json) (done : Shale.Schema -> List (Pair String Json) -> Result String Shale.Schema) : Result String Shale.Schema :=
+    Shale.base_go (Shale.pick "type" (Shale.residue o)) (Shale.residue o) done
+
+/// `o` without its constraint keywords -- the structural residue.
+def Shale.residue (o : BTreeMap String Json) : BTreeMap String Json :=
+    match Shale.constraints_of_residual o {
+        Pair.pair kvs bare => bare,
+    }
+
+/// The constraint keywords `o` carries, in `constraint_keys` order.
+def Shale.constraints_of (o : BTreeMap String Json) : List (Pair String Json) :=
+    match Shale.constraints_of_residual o {
+        Pair.pair kvs bare => kvs,
+    }
+
+#[partial]
+def Shale.base_go (ty : Option Json) (bare : BTreeMap String Json) (done : Shale.Schema -> List (Pair String Json) -> Result String Shale.Schema) : Result String Shale.Schema :=
+    match ty {
+        Option.none => Shale.base_none bare done,
+        Option.some t => Shale.base_some bare t done,
+    }
+
+#[partial]
+def Shale.base_none (bare : BTreeMap String Json) (done : Shale.Schema -> List (Pair String Json) -> Result String Shale.Schema) : Result String Shale.Schema :=
+    match BTreeMap.to_list bare {
+        List.empty => done Shale.Schema.s_any (Shale.constraints_of bare),
+        _ => err (String.concat "unsupported JSON Schema keyword(s): " (Shale.unknown_key_names bare)),
+    }
+
+#[partial]
+def Shale.base_some (bare : BTreeMap String Json) (t : Json) (done : Shale.Schema -> List (Pair String Json) -> Result String Shale.Schema) : Result String Shale.Schema :=
+    match Json.get_str t {
+        err e => err (String.concat "type: " e),
+        ok name => Shale.base_named (Map.delete "type" bare) name done,
+    }
+
+#[partial]
+def Shale.base_named (bare : BTreeMap String Json) (name : String) (done : Shale.Schema -> List (Pair String Json) -> Result String Shale.Schema) : Result String Shale.Schema :=
+    match Shale.schema_for_type name {
+        Option.none => err (String.concat "unsupported base type under a composite keyword: " name),
+        Option.some base => match BTreeMap.to_list bare {
+            List.empty => done base (Shale.constraints_of bare),
+            _ => err (String.concat "unsupported JSON Schema keyword(s): " (Shale.unknown_key_names bare)),
+        },
+    }
+
+// ─── Constraints ───
+
+/// The constraint keywords, in the order the builder writes them and the
+/// reader therefore rebuilds them. A fixed order is what makes the
+/// reconstructed `s_composed` list -- and so its canonical text --
+/// deterministic, even though the source map it came from was sorted.
+def Shale.constraint_keys : List String := [
+    "pattern", "format", "description", "default", "minLength", "maxLength",
+    "minimum", "maximum", "minItems", "maxItems",
+]
+
+/// `o` split into its constraint keywords (in `constraint_keys` order) and
+/// everything else. The keys are visited in a fixed order so the reconstructed
+/// `s_composed` list -- and therefore its canonical text -- is deterministic
+/// even though the source map was sorted.
+#[partial]
+def Shale.constraints_of_residual (o : BTreeMap String Json) : Pair (List (Pair String Json)) (BTreeMap String Json) :=
+    Shale.peel Shale.constraint_keys o (List.empty : List (Pair String Json))
+
+#[partial]
+def Shale.peel (keys : List String) (o : BTreeMap String Json) (acc : List (Pair String Json)) : Pair (List (Pair String Json)) (BTreeMap String Json) :=
+    match keys {
+        List.empty => Pair.pair (List.reverse acc) o,
+        List.cons k rest =>
+            match Map.lookup k o {
+                Option.none => Shale.peel rest o acc,
+                Option.some v => Shale.peel rest (Map.delete k o) (List.cons (Pair.pair k v) acc),
+            },
+    }
+
+// ─── Lists of schemas / strings ───
+
+#[partial]
+def Shale.read_all (items : List Json) : Result String (List Shale.Schema) :=
+    match items {
+        List.empty => ok List.empty,
+        List.cons h rest => Shale.read_all_cons (Shale.of_json h) (Shale.read_all rest),
+    }
+
+def Shale.read_all_cons (h : Result String Shale.Schema) (t : Result String (List Shale.Schema)) : Result String (List Shale.Schema) :=
+    match h {
+        err e => err e,
+        ok hs => match t {
+            err e => err e,
+            ok ts => ok (List.cons hs ts),
+        },
+    }
+
+#[partial]
+def Shale.read_strs (v : Json) : Result String (List String) :=
+    match Json.get_array v {
+        err e => err (String.concat "required must be an array: " e),
+        ok items => Shale.read_strs_items items,
+    }
+
+#[partial]
+def Shale.read_strs_items (items : List Json) : Result String (List String) :=
+    match items {
+        List.empty => ok List.empty,
+        List.cons h rest => Shale.read_strs_cons (Json.get_str h) (Shale.read_strs_items rest),
+    }
+
+def Shale.read_strs_cons (h : Result String String) (t : Result String (List String)) : Result String (List String) :=
+    match h {
+        err e => err (String.concat "required entries must be strings: " e),
+        ok hs => match t {
+            err e => err e,
+            ok ts => ok (List.cons hs ts),
+        },
+    }
+
+// ─── Fields ───
+
+/// The object schema's fields. `properties` is a `BTreeMap`, so the reader sees
+/// them SORTED, while `required` names them in declaration order. It reads the
+/// required ones in `required`'s order (a declaration order the document
+/// actually recorded) and the optional remainder in sorted order, which is what
+/// makes `of_json (to_json s)` reproduce `s` exactly.
+#[partial]
+def Shale.fields_in_property_order (propmap : BTreeMap String Json) (names : List String) : Result String (List Shale.Field) :=
+    match Shale.required_fields names propmap {
+        err e => err e,
+        ok required => Shale.fields_append required (Shale.optional_fields (BTreeMap.to_list propmap) names),
+    }
+
+def Shale.fields_append (required : List Shale.Field) (optional : Result String (List Shale.Field)) : Result String (List Shale.Field) :=
+    match optional {
+        err e => err e,
+        ok os => ok (List.append required os),
+    }
+
+#[partial]
+def Shale.required_fields (names : List String) (propmap : BTreeMap String Json) : Result String (List Shale.Field) :=
+    match names {
+        List.empty => ok List.empty,
+        List.cons n rest => Shale.required_fields_one n propmap (Shale.required_fields rest propmap),
+    }
+
+#[partial]
+def Shale.required_fields_one (n : String) (propmap : BTreeMap String Json) (tail : Result String (List Shale.Field)) : Result String (List Shale.Field) :=
+    match Shale.pick n propmap {
+        Option.none => err (String.concat "required names no property: " n),
+        Option.some sch => Shale.required_fields_cons n sch tail,
+    }
+
+def Shale.required_fields_cons (n : String) (sch : Json) (tail : Result String (List Shale.Field)) : Result String (List Shale.Field) :=
+    match Shale.of_json sch {
+        err e => err e,
+        ok s => match tail {
+            err e => err e,
+            ok ts => ok (List.cons (Shale.Schema.Field.mk n s Bool.true) ts),
+        },
+    }
+
+#[partial]
+def Shale.optional_fields (pairs : List (Pair String Json)) (names : List String) : Result String (List Shale.Field) :=
+    match pairs {
+        List.empty => ok List.empty,
+        List.cons p rest =>
+            match p {
+                Pair.pair k v =>
+                    if Shale.list_has_str k names
+                    then Shale.optional_fields rest names
+                    else Shale.optional_fields_one k v (Shale.optional_fields rest names),
+            },
+    }
+
+def Shale.optional_fields_one (k : String) (v : Json) (tail : Result String (List Shale.Field)) : Result String (List Shale.Field) :=
+    match Shale.of_json v {
+        err e => err e,
+        ok s => match tail {
+            err e => err e,
+            ok ts => ok (List.cons (Shale.Schema.Field.mk k s Bool.false) ts),
+        },
+    }
+
+def Shale.list_has_str (k : String) (xs : List String) : Bool :=
+    List.any (fn (x : String) => String.beq x k) xs
+
+// ─── Residual reporting ───
+
+/// Anything left in `bare` is a keyword this mote cannot represent. Reported by
+/// NAME, never silently dropped -- a typo and an unsupported keyword fail the
+/// same readable way.
+#[partial]
+def Shale.check_empty_rest (bare : BTreeMap String Json) (done : Result String Shale.Schema) : Result String Shale.Schema :=
+    match BTreeMap.to_list bare {
+        List.empty => done,
+        _ => err (String.concat "unsupported JSON Schema keyword(s): " (Shale.unknown_key_names bare)),
+    }
+
+def Shale.unknown_key_names (o : BTreeMap String Json) : String :=
+    String.concat_list (Shale.join_comma (List.map (fn (p : Pair String Json) => Shale.pair_fst p) (BTreeMap.to_list o)))
+
+def Shale.join_comma (xs : List String) : List String :=
+    match xs {
+        List.empty => List.empty,
+        List.cons h rest => match rest {
+            List.empty => List.cons h List.empty,
+            _ => List.cons h (List.cons ", " (Shale.join_comma rest)),
+        },
     }

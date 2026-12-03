@@ -10,8 +10,9 @@ use shale::schema {
     Shale.optional, Shale.object, Shale.required_names, Shale.field_names,
     Shale.describe, Shale.format, Shale.pattern, Shale.min_length, Shale.max_length,
     Shale.minimum, Shale.maximum, Shale.min_items, Shale.max_items, Shale.compose,
+    Shale.of_json, Shale.of_string,
 }
-use json::json {Json}
+use json::json {Json, Json.make_str}
 
 // ─── Primitives ───
 
@@ -268,3 +269,149 @@ def test_output_is_stable_across_builds : Bool :=
 def test_to_string_is_the_json_of_to_json : Bool :=
     let s : Shale.Schema := Shale.Schema.s_array Shale.Schema.s_boolean in
     String.beq (Shale.to_string s) (Json.to_string (Shale.to_json s))
+
+// ─── The reader: `of_json` round trips ──────────────────────────────────
+//
+// The corpus phase 1 is gated on: for every schema a builder can construct,
+// `of_json (to_json s)` must be `ok s`. Compared as TEXT (`to_string` of the
+// re-emitted schema) rather than by structural equality, because `Schema` has
+// no `BEq` instance by design -- the canonical text IS the schema, which is
+// the same contract every golden above pins.
+
+/// The round trip: read the emitted JSON back and re-emit it, with the value
+/// expected to be `ok`.
+def round_trips (s : Shale.Schema) : Bool :=
+    match Shale.of_json (Shale.to_json s) {
+        ok back => String.beq (Shale.to_string back) (Shale.to_string s),
+        err _ => Bool.false,
+    }
+
+#[test]
+def test_round_trip_any : Bool :=
+    round_trips Shale.Schema.s_any
+
+#[test]
+def test_round_trip_primitives : Bool :=
+    Bool.and (round_trips Shale.Schema.s_string)
+        (Bool.and (round_trips Shale.Schema.s_integer)
+            (Bool.and (round_trips Shale.Schema.s_number)
+                (Bool.and (round_trips Shale.Schema.s_boolean) (round_trips Shale.Schema.s_null))))
+
+#[test]
+def test_round_trip_object : Bool :=
+    round_trips (Shale.object [
+        Shale.field "name" Shale.Schema.s_string,
+        Shale.optional "age" Shale.Schema.s_integer,
+        Shale.field "tags" (Shale.Schema.s_array Shale.Schema.s_string),
+    ])
+
+#[test]
+def test_round_trip_fieldless_object : Bool :=
+    round_trips (Shale.object [])
+
+#[test]
+def test_round_trip_nested_object : Bool :=
+    round_trips (Shale.object [
+        Shale.field "inner" (Shale.object [Shale.field "x" Shale.Schema.s_integer]),
+        Shale.field "list" (Shale.Schema.s_array (Shale.Schema.s_array Shale.Schema.s_boolean)),
+    ])
+
+#[test]
+def test_round_trip_array_of_any : Bool :=
+    round_trips (Shale.Schema.s_array Shale.Schema.s_any)
+
+#[test]
+def test_round_trip_constraints : Bool :=
+    round_trips (Shale.min_length 2 (Shale.format "email" Shale.Schema.s_string))
+
+#[test]
+def test_round_trip_numeric_constraints : Bool :=
+    round_trips (Shale.maximum 10 (Shale.minimum 1 Shale.Schema.s_integer))
+
+#[test]
+def test_round_trip_array_constraints : Bool :=
+    round_trips (Shale.max_items 5 (Shale.min_items 1 (Shale.Schema.s_array Shale.Schema.s_string)))
+
+#[test]
+def test_round_trip_pattern : Bool :=
+    round_trips (Shale.pattern "^a+$" Shale.Schema.s_string)
+
+#[test]
+def test_round_trip_nullable_primitive : Bool :=
+    round_trips (Shale.Schema.s_nullable Shale.Schema.s_string)
+
+#[test]
+def test_round_trip_nullable_object_uses_any_of : Bool :=
+    round_trips (Shale.Schema.s_nullable (Shale.object [Shale.field "a" Shale.Schema.s_string]))
+
+#[test]
+def test_round_trip_union : Bool :=
+    round_trips (Shale.Schema.s_one_of [Shale.Schema.s_string, Shale.Schema.s_integer])
+
+#[test]
+def test_round_trip_any_of : Bool :=
+    round_trips (Shale.Schema.s_any_of [Shale.Schema.s_boolean, Shale.Schema.s_null])
+
+#[test]
+def test_round_trip_ref : Bool :=
+    round_trips (Shale.Schema.s_ref "Thing")
+
+#[test]
+def test_round_trip_enum : Bool :=
+    round_trips (Shale.Schema.s_enum Shale.Schema.s_string [Json.make_str "a", Json.make_str "b"])
+
+#[test]
+def test_round_trip_const : Bool :=
+    round_trips (Shale.Schema.s_const Shale.Schema.s_string (Json.make_str "a"))
+
+#[test]
+def test_round_trip_whole_request : Bool :=
+    round_trips (Shale.object [
+        Shale.field "project" Shale.Schema.s_string,
+        Shale.field "page" Shale.Schema.s_integer,
+        Shale.optional "limit" Shale.Schema.s_integer,
+        Shale.optional "draft" (Shale.Schema.s_nullable Shale.Schema.s_boolean),
+        Shale.optional "filter" (Shale.Schema.s_one_of [Shale.Schema.s_ref "ByName", Shale.Schema.s_ref "BySize"]),
+    ])
+
+// ─── The reader's refusals ──────────────────────────────────────────────
+
+/// A keyword the AST cannot carry is REPORTED by name, never dropped.
+#[test]
+def test_of_json_rejects_an_unknown_keyword : Bool :=
+    match Shale.of_string "{\"type\":\"object\",\"additionalProperties\":false}" {
+        ok _ => Bool.false,
+        err msg => String.contains msg "additionalProperties",
+    }
+
+/// A `$ref` that is not a component pointer has no constructor to land in.
+#[test]
+def test_of_json_rejects_a_non_component_ref : Bool :=
+    match Shale.of_string "{\"$ref\":\"#/$defs/Thing\"}" {
+        ok _ => Bool.false,
+        err msg => String.contains msg "$ref",
+    }
+
+/// A `required` entry naming no property is malformed, not merely unusual.
+#[test]
+def test_of_json_rejects_required_without_a_property : Bool :=
+    match Shale.of_string "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"b\"]}" {
+        ok _ => Bool.false,
+        err msg => String.contains msg "b",
+    }
+
+/// The 3.0 keyword this dialect replaced is refused rather than reinterpreted.
+#[test]
+def test_of_json_rejects_nullable_true : Bool :=
+    match Shale.of_string "{\"type\":\"string\",\"nullable\":true}" {
+        ok _ => Bool.false,
+        err msg => String.contains msg "nullable",
+    }
+
+/// A non-object is not a schema.
+#[test]
+def test_of_json_rejects_a_non_object : Bool :=
+    match Shale.of_json (Json.make_str "nope") {
+        ok _ => Bool.false,
+        err msg => String.contains msg "object",
+    }
