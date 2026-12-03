@@ -155,8 +155,60 @@ def Expr.instantiate_at_go (v : Expr) (i : I64) (depth : I64) (e : Expr) : Expr 
     }
 
 /// Substitute for the innermost binder: index 0.
+///
+/// Returns `e` UNCHANGED when it mentions no index at or above the one being
+/// replaced -- see `mentions_any_bvar` for why that is the exact condition.
+///
+/// MEASURED, honestly: this does NOT make `Init`'s declaration 630
+/// (`Substring.splitOn.loop._unary`) checkable. That value is 50745 bytes in a
+/// 20-deep `lam` chain with 1210 applications, and 1092 of them do not mention
+/// `var 0`, so nine in ten calls skip the copy -- but the guard itself still
+/// TRAVERSES the term to answer, so the total node visits are the same and the
+/// declaration still runs past four minutes. Kept because it is correct, cheap on
+/// the terms that do mention the binder, and removes a wasted copy; it is not a fix
+/// and must not be mistaken for one. The real remedy is to stop materialising
+/// substitutions at all (lazy/shared environments, as Lean's kernel does).
 pub def Expr.instantiate (v : Expr) (e : Expr) : Expr :=
-    Expr.instantiate_at v 0i64 e
+    match Expr.mentions_any_bvar 0i64 e {
+        false => e,
+        true => Expr.instantiate_at v 0i64 e,
+    }
+
+/// Does `e` mention ANY de Bruijn index at or above `from`?
+///
+/// `instantiate` must run when the term mentions the substituted index (it is
+/// replaced) AND when it mentions a HIGHER one (those shift down by one, because the
+/// term is assumed to sit under exactly one binder). A term with no such variable is
+/// a fixed point, so the whole traversal can be skipped.
+#[terminating]
+pub def Expr.mentions_any_bvar (from : I64) (e : Expr) : Bool :=
+    match e {
+        expr_var j => Bool.not (I64.lt j from),
+        expr_sort _ => false,
+        expr_const _ _ => false,
+        expr_lit _ => false,
+        expr_app f a => Expr.mentions_any_any from f a,
+        expr_lam _ _ ty body => Expr.mentions_any_any from ty body,
+        expr_forall _ _ ty body => Expr.mentions_any_any from ty body,
+        expr_let _ ty val body => Expr.mentions_any_three from ty val body,
+        expr_proj _ _ s => Expr.mentions_any_bvar from s,
+    }
+
+/// Either of two subterms mentions one.
+#[terminating]
+def Expr.mentions_any_any (from : I64) (x : Expr) (y : Expr) : Bool :=
+    match Expr.mentions_any_bvar from x {
+        true => true,
+        false => Expr.mentions_any_bvar from y,
+    }
+
+/// Any of three subterms mentions one.
+#[terminating]
+def Expr.mentions_any_three (from : I64) (a : Expr) (b : Expr) (c : Expr) : Bool :=
+    match Expr.mentions_any_any from a b {
+        true => true,
+        false => Expr.mentions_any_bvar from c,
+    }
 
 /// Substitute for a BATCH of binders at once: `instantiate_rev args body`
 /// replaces index 0 with the LAST argument, index 1 with the one before it, and so
