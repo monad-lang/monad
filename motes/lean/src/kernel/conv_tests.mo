@@ -172,12 +172,13 @@ def an_abbrev_is_equal_to_itself : IO Bool :=
 /// motive and minor mention it -- so passing this requires delta, iota and
 /// conversion to agree about an abbreviation under binders, which is the whole
 /// difficulty.
-// KNOWN FAILURE -- the arena blocker, reduced to a unit test.
-//
-// Not marked `#[test]` so the suite stays green: this is a claim the kernel does
-// NOT yet satisfy, and a red test in a green suite is a test everyone learns to
-// ignore. Promote it to `#[test]` when it passes; that is the acceptance
-// criterion for fixing it.
+/// The arena's second comparison, and it PASSES. It was recorded as a known
+/// failure while the fixture's minor was wrong: `below_body` had the motive at
+/// `var 1` where `Init` has `(app (var 3) (var 1))`, so the unfolded side named
+/// the wrong variable and the comparison failed for a reason that had nothing to
+/// do with the kernel. Worth keeping precisely because a fixture bug is
+/// indistinguishable from a kernel bug at this distance.
+#[test]
 def below_at_a_successor_is_the_product : Bool :=
     ConvResult.is_yes (is_def_eq the_env ctx_motive_n Fuel.default
         (expr_app (expr_app (expr_const nm_below lu) motive_var)

@@ -136,7 +136,7 @@ pub def below_body : Expr :=
                             (expr_lam (Name.str "n_ih") BinderInfo.binder_default
                                 (expr_sort u_)
                                 (Expr.mk_apps (expr_const (Name.str "PProd") below_lvl)
-                                    (List.cons (expr_app (expr_var 1i64) (expr_var 1i64))
+                                    (List.cons (expr_app (expr_var 3i64) (expr_var 1i64))
                                         (List.cons (expr_var 0i64) List.empty)))))
                             (List.cons (expr_var 0i64) List.empty))))))
 

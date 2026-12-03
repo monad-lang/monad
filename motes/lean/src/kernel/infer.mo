@@ -263,12 +263,29 @@ def CheckResult.proj_field (env : Environment) (struct_name : Name) (idx : I64) 
             },
     }
 
-/// The structure is an inductive; its constructor carries the field types.
+/// The structure is an inductive, and **a projection exists only when there is
+/// exactly one constructor** -- a structure IS a single-constructor inductive.
+///
+/// Taking the FIRST constructor and ignoring the rest is unsound, and
+/// `bugs/proj-non-structure` is the exploit: `Bad : Prop` has `mk1 : False → Bad`
+/// and `mk2 : True → Bad`, so `Expr.proj Bad 0 (Bad.mk2 True.intro)` reads the
+/// `False` field of `mk1` out of a scrutinee built with `mk2`. Both constructors
+/// have a field 0, so the field TYPE resolves and the forgery type-checks as
+/// `False` -- a proof of `False` with no axioms.
+///
+/// Two constructors means the tag is observable, so no projection is meaningful:
+/// which field a `.proj` denotes depends on knowing the constructor, which is
+/// exactly what a multi-constructor inductive does not determine.
 def CheckResult.proj_induct (env : Environment) (struct_name : Name) (idx : I64)
     (sc_ty : Expr) (iv : InductiveVal) : CheckResult :=
     match InductiveVal.ctors_of iv {
         List.empty => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
-        List.cons ctor_nm _ => CheckResult.proj_ctor env struct_name idx sc_ty ctor_nm,
+        List.cons ctor_nm rest =>
+            match rest {
+                List.empty => CheckResult.proj_ctor env struct_name idx sc_ty ctor_nm,
+                List.cons _ _ =>
+                    check_err (KernelError.err_bad_projection struct_name idx sc_ty),
+            },
     }
 
 /// Look the constructor up and take its field type.

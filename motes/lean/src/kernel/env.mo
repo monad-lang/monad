@@ -555,6 +555,12 @@ pub def RecursorVal.is_k_of (v : RecursorVal) : Bool :=
         { is_k, .. } => is_k,
     }
 
+/// Build a recursor rule. A named constructor rather than a struct literal at
+/// the call site: a struct's fields are not reachable by plain names outside
+/// its own module, and `wire/parse.mo` builds one per JSON rule object.
+pub def RecursorRule.mk (ctor : Name) (nfields : I64) (rhs : Expr) : RecursorRule :=
+    { ctor := ctor, nfields := nfields, rhs := rhs }
+
 pub def RecursorRule.ctor_of (r : RecursorRule) : Name :=
     match r {
         { ctor, .. } => ctor,
