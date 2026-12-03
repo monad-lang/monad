@@ -22,7 +22,7 @@ use web_wasm::dom {
 }
 use web_wasm::crypto {
     Crypto.random_bytes, Crypto.sha256_begin, Crypto.poll, Crypto.result_hex,
-    Crypto.op_key, Crypto.error,
+    Crypto.op_key, Crypto.error, Crypto.await_op,
     WebCrypto.generate_key_begin, WebCrypto.export_public_jwk_begin,
     WebCrypto.export_public_raw_begin, WebCrypto.sign_begin,
 }
