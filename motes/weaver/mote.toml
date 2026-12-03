@@ -27,6 +27,13 @@ workspace = true
 [dependencies.json]
 workspace = true
 
+# JSON Schema for a tool's `input_schema`, REFLECTED from the argument struct
+# the decoder reads (`JsonSchema!`). One declaration instead of a hand-written
+# keyword list that could drift from the decoder (plans/library-ideas/shale.md
+# phase 4).
+[dependencies.shale]
+workspace = true
+
 [dependencies.shuttle]
 workspace = true
 

@@ -12,6 +12,7 @@ use json::json {
 use parsec::number {parse_i64}
 use std::concurrent::combine {sleepIO}
 use weaver::process_args {ReadProcessArgs, KillProcessArgs}
+use shale::schema {Shale.Schema, Shale.to_json, Shale.object}
 use std::map {Map, BTreeMap}
 use std::io {IO.current_time_nano}
 use std::path {Path}
@@ -25,40 +26,20 @@ use log::logger {Logger}
 def tool_err (id : String) (msg : String) : Content := Content.tool_result id msg true
 def tool_ok (id : String) (msg : String) : Content := Content.tool_result id msg false
 
-pub def str_param (name : String) (desc : String) : Pair String Json :=
-    Pair.pair name (Json.make_object (Map.insert "type" (Json.make_str "string")
-        (Map.insert "description" (Json.make_str desc) BTreeMap.empty)))
-
-#[partial]
-def params_to_map (params : List (Pair String Json)) (acc : BTreeMap String Json) : BTreeMap String Json :=
-    match params {
-        List.empty => acc,
-        List.cons p rest => match p { Pair.pair k v => params_to_map rest (Map.insert k v acc) },
-    }
-
-def pair_fst (p : Pair String Json) : Json :=
-    Json.make_str (match p { Pair.pair k _ => k })
-
-def params_schema (params : List (Pair String Json)) : Json :=
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object (params_to_map params BTreeMap.empty))
-            (Map.insert "required" (Json.make_array (List.map pair_fst params)) BTreeMap.empty)))
-
+/// The per-PARAMETER schema helpers this file used to carry (`str_param`,
+/// `params_schema`, `int_param`, `object_schema`) are GONE: every tool's
+/// `input_schema` here is reflected from the argument struct its decoder reads
+/// (`process_args.mo`, `shell_args.mo`, `subagent_args.mo`, `monad_args.mo`),
+/// so there is no second list to keep in step. That is phase 4's own success
+/// criterion -- `plans/library-ideas/shale.md`.
 // ── read_process ────────────────────────────────────────────────────────
 
-def read_schema : Json :=
-    let wait : Json := Json.make_object (Map.insert "type" (Json.make_str "integer")
-        (Map.insert "description" (Json.make_str "Optional: wait up to this many seconds (max 60) for the task to exit before answering.") BTreeMap.empty)) in
-    let props : BTreeMap String Json :=
-        Map.insert "wait_seconds" wait (params_to_map [str_param "id" "The task id returned by shell."] BTreeMap.empty) in
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object props)
-            (Map.insert "required" (Json.make_array [Json.make_str "id"]) BTreeMap.empty)))
-
+// The schema is REFLECTED from `ReadProcessArgs`, which is what the decoder
+// reads: `id` required, `wait_seconds` optional (it is an `Option I64`).
 pub def ReadProcessTool.spec : ToolSpec :=
     { name := "read_process",
-        description := "Show a background task's status and its last 40 output lines. To wait for a task, pass wait_seconds instead of calling read_process repeatedly.",
-        schema := read_schema }
+        description := "Show a background task's status and its last 40 output lines. Arguments: id (the task id returned by shell), wait_seconds (optional, 0-60: wait up to this long for the task to exit instead of calling read_process repeatedly).",
+        schema := Shale.to_json ReadProcessArgs.json_schema }
 
 pub def ReadProcessTool.impl : ToolImpl := ReadProcessTool.impl_with (fn (_ : Unit) => IO.pure false)
 
@@ -125,17 +106,6 @@ pub def int_arg (key : String) (fallback : I64) (max : I64) (j : Json) : I64 :=
 /// `wait_seconds`, clamped to 0..60.
 def wait_of (j : Json) : I64 := int_arg "wait_seconds" 0 max_wait_seconds j
 
-/// A JSON-Schema integer property.
-pub def int_param (name : String) (desc : String) : Pair String Json :=
-    Pair.pair name (Json.make_object (Map.insert "type" (Json.make_str "integer")
-        (Map.insert "description" (Json.make_str desc) BTreeMap.empty)))
-
-/// `{"type":"object", ...}` with `required` naming only some properties.
-pub def object_schema (props : List (Pair String Json)) (required : List String) : Json :=
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object (params_to_map props BTreeMap.empty))
-            (Map.insert "required" (Json.make_array (List.map Json.make_str required)) BTreeMap.empty)))
-
 def still_running (found : Option ProcEntry) : Bool :=
     match found {
         Option.some e => match e.status { ProcStatus.running => true, _ => false },
@@ -186,11 +156,10 @@ def read_run (stop : Unit -> IO Bool) (id : String) (j : Json) : ResultT String 
 
 // ── kill_process ────────────────────────────────────────────────────────
 
-def kill_params : List (Pair String Json) :=
-    [str_param "id" "The task id to stop."]
-
 pub def KillProcessTool.spec : ToolSpec :=
-    { name := "kill_process", description := "Stop a background task (SIGTERM, then SIGKILL).", schema := params_schema kill_params }
+    { name := "kill_process",
+        description := "Stop a background task (SIGTERM, then SIGKILL). Arguments: id (the task id to stop).",
+        schema := Shale.to_json KillProcessArgs.json_schema }
 
 pub def KillProcessTool.impl (log : Option Logger) : ToolImpl :=
     { spec := KillProcessTool.spec, cap := Capability.exec, run := kill_run log }
@@ -227,8 +196,16 @@ def kill_run (log : Option Logger) (id : String) (j : Json) : ResultT String IO 
 
 // ── list_processes ──────────────────────────────────────────────────────
 
+/// A tool that takes no arguments. Written as a `Shale.Schema` and emitted,
+/// rather than left as the hand-built empty object, so every tool's `schema`
+/// in this mote comes from one vocabulary.
+def empty_args_schema : Shale.Schema := Shale.object List.empty
+
+/// No arguments at all: `{"type":"object"}`, which is what the hand-built
+/// `params_schema []` said (`{"properties":{},"required":[],"type":"object"}`)
+/// with less noise.
 pub def ListProcessesTool.spec : ToolSpec :=
-    { name := "list_processes", description := "List this run's background tasks.", schema := params_schema List.empty }
+    { name := "list_processes", description := "List this run's background tasks.", schema := Shale.to_json empty_args_schema }
 
 pub def ListProcessesTool.impl : ToolImpl :=
     { spec := ListProcessesTool.spec, cap := Capability.read, run := list_run }

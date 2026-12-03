@@ -11,6 +11,8 @@
 /// `monad_eval` is tagged `exec`: it runs arbitrary Monad code and writes a
 /// temp module. The interpreter runs pure programs only, and a run is
 /// bounded by `timeout` (`MonadEval.timeout_seconds`).
+use weaver::monad_args {CheckArgs, EvalArgs}
+use shale::schema {Shale.to_json}
 use init::transformers {ResultT}
 use shuttle::tool {ToolSpec, ToolImpl}
 use shuttle::gate {Capability}
@@ -211,23 +213,13 @@ def with_temp (root : Option String) (stem : String) (content : String) (act : S
     }
 }
 
-def str_prop (desc : String) : Json :=
-    Json.make_object (Map.insert "type" (Json.make_str "string")
-        (Map.insert "description" (Json.make_str desc) BTreeMap.empty))
-
 // ── monad_check ────────────────────────────────────────────────────────
 
-def check_schema : Json :=
-    let props : BTreeMap String Json :=
-        Map.insert "path" (str_prop "File or directory to check, relative to the workspace or absolute")
-        (Map.insert "source" (str_prop "Monad source to check in memory (instead of a file)") BTreeMap.empty) in
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object props) BTreeMap.empty))
-
+// The schema is REFLECTED from `CheckArgs` (`monad_args.mo`).
 pub def MonadCheck.spec : ToolSpec :=
     { name := "monad_check",
         description := "Type-check Monad source with `monad check`: pass `path` for a file or directory, or `source` for an in-memory buffer (staged as a temporary .mo -- inside the nearest enclosing mote when it has `use` lines, so they resolve -- then removed). Returns the errors; warnings are counted, not listed.",
-        schema := check_schema }
+        schema := Shale.to_json CheckArgs.json_schema }
 
 def check_content (id : String) (label : String) (r : Pair I64 String) : Content :=
     match r {
@@ -278,18 +270,11 @@ def cap_result (text : String) : String :=
     then String.concat (DiffHunks.cut_utf8 text MonadEval.result_cap) "\n[output truncated at 16384 bytes]"
     else text
 
-def eval_schema : Json :=
-    let props : BTreeMap String Json :=
-        Map.insert "source" (str_prop "A Monad expression, a `def`/`use` snippet, or a whole module with `def main`")
-        (Map.insert "reset" (Json.make_object (Map.insert "type" (Json.make_str "boolean")
-            (Map.insert "description" (Json.make_str "Clear the accumulated definitions first") BTreeMap.empty))) BTreeMap.empty) in
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object props) BTreeMap.empty))
-
+// The schema is REFLECTED from `EvalArgs` (`monad_args.mo`).
 pub def MonadEval.spec : ToolSpec :=
     { name := "monad_eval",
-        description := "Evaluate Monad code with `monad eval` (pure programs only, no IO; 60 s limit). Definitions accumulate across calls: a `def` snippet is added to the session scratch module, an expression is wrapped into `main` and its value returned, a snippet with `def main` runs as a whole module. Call `monad_check` first for diagnostics.",
-        schema := eval_schema }
+        description := "Evaluate Monad code with `monad eval` (pure programs only, no IO; 60 s limit). Definitions accumulate across calls: a `def` snippet is added to the session scratch module, an expression is wrapped into `main` and its value returned, a snippet with `def main` runs as a whole module. Arguments: source (required), reset (optional: clear the accumulated definitions first). Call `monad_check` first for diagnostics.",
+        schema := Shale.to_json EvalArgs.json_schema }
 
 def buffer_text (defs : List String) : String :=
     List.intercalate "\n\n" defs

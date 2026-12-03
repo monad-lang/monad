@@ -31,7 +31,9 @@ use weaver::procs {
     ProcEntry, ProcStatus, Procs.root, Procs.start_at, Procs.start_foreground, Procs.release,
     Procs.discard, Procs.kill, Procs.status_of, Procs.log_start, Procs.log_detach, Procs.max_log_bytes,
 }
-use weaver::process_tools {str_param, int_param, object_schema, int_arg}
+use weaver::process_tools {int_arg}
+use weaver::shell_args {ShellArgs}
+use shale::schema {Shale.to_json}
 use weaver::store {StoreState, Store.child, Store.scratch_of}
 
 def tool_err (id : String) (msg : String) : Content := Content.tool_result id msg true
@@ -96,14 +98,11 @@ def mark_background (dir : Path) : IO Bool := do {
 
 pub def WeaverShell.never_stop : Unit -> IO Bool := fn (_ : Unit) => IO.pure false
 
-def shell_params : List (Pair String Json) :=
-    [str_param "command" "Shell command to run. stdout and stderr are merged.",
-        int_param "wait_seconds" "How long to wait for it, 0-300 (default 30). A command still running then keeps running as a background task; you get its output so far and a task id, and a note when it exits. 0 starts it in the background without waiting."]
-
+// The schema is REFLECTED from `ShellArgs`, the struct the tool reads.
 pub def WeaverShell.spec : ToolSpec :=
     { name := "shell",
         description := "Run a shell command as a task and return its output. Long commands are not killed: past the wait they continue in the background (see wait_seconds). Use read_process / kill_process / list_processes for background tasks.",
-        schema := object_schema shell_params ["command"] }
+        schema := Shale.to_json ShellArgs.json_schema }
 
 /// The tool against the real task store. The fg marker and the scratch
 /// dir both follow the session, so a `/clear` or `/resume` gets the right

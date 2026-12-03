@@ -5,6 +5,9 @@
 /// declared in that file -- "unbound variable", even though the function
 /// is real.
 use json::serde_backend {derive_json_serialize, derive_json_deserialize}
+use shale::derive {JsonSchema}
+use shale::schema {Shale.Schema}
+use json::json {Json}
 
 pub struct ShellArgs {
     command : String,
@@ -12,3 +15,5 @@ pub struct ShellArgs {
 
 derive_json_serialize! ShellArgs
 derive_json_deserialize! ShellArgs
+
+JsonSchema! (ShellArgs)

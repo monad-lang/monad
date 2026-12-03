@@ -4,7 +4,8 @@
 use shuttle::tool {ToolSpec, ToolImpl}
 use shuttle::gate {Capability}
 use shuttle::tools::search {grep_run, glob_run}
-use shuttle::tools::file_tools {params_schema, str_param, bool_param}
+use shuttle::tools::search_args {GrepArgs, GlobArgs}
+use shale::schema {Shale.to_json}
 use json::json {Json}
 
 /// Both tools declare their `{pattern, path}` arguments for real:
@@ -15,24 +16,29 @@ use json::json {Json}
 /// keys are also the model's contract: with `Json.null` it guesses
 /// argument names (live-verified against Ollama, see `file_tools.mo`).
 
-def grep_params : List (Pair String Json) :=
-    [str_param "pattern" "The text pattern to search for",
-        str_param "path" "Absolute path of the file or directory to search",
-        bool_param "follow_links" "Follow symlinks (default true). The walk is depth-bounded and loop-safe; pass false to stay on real paths (git grep, which never descends a link)."]
+/// The schema is now REFLECTED from `GrepArgs`/`GlobArgs` themselves
+/// (`search_args.mo`'s `JsonSchema!`), so the keys the model sees are the keys
+/// the decoder accepts by construction rather than by two lists agreeing.
+///
+/// `follow_links` is why `GrepArgs` carries an `Option Bool` it never reads
+/// from the struct: the schema must mention the parameter (the walk follows
+/// symlinked directories by default, and `false` is a real mode), while
+/// `search.mo` reads it off the raw JSON with a default of `true`. An
+/// `Option` field is exactly the derive's "present and well-typed, or absent"
+/// rule, so the struct can declare it without changing the decoder.
 
 pub def GrepTool.spec : ToolSpec :=
-    { name := "grep", description := "Search file contents recursively for a pattern. Follows symlinked directories by default, within a bounded depth and with loops detected, so a search under a linked path (e.g. a `plans/` symlink) reaches its files; pass follow_links=false to stay on real paths.", schema := params_schema grep_params }
+    { name := "grep",
+        description := "Search file contents recursively for a pattern. Follows symlinked directories by default, within a bounded depth and with loops detected, so a search under a linked path (e.g. a `plans/` symlink) reaches its files; pass follow_links=false to stay on real paths.",
+        schema := Shale.to_json GrepArgs.json_schema }
 
 pub def GrepTool.impl : ToolImpl :=
     { spec := GrepTool.spec, cap := Capability.read, run := grep_run }
 
-def glob_params : List (Pair String Json) :=
-    [str_param "pattern" "Glob pattern for file names",
-        str_param "path" "Absolute path of the directory to search",
-        bool_param "follow_links" "Follow symlinks (default true). The walk is depth-bounded and loop-safe; pass false to see only real files and directories."]
-
 pub def GlobTool.spec : ToolSpec :=
-    { name := "glob", description := "Find files by name pattern. Follows symlinks by default, within a bounded depth and with loops detected; pass follow_links=false to stay on real paths.", schema := params_schema glob_params }
+    { name := "glob",
+        description := "Find files by name pattern. Arguments: pattern (a glob for file names), path (absolute directory), follow_links (optional boolean, default true -- the walk is depth-bounded and loop-safe; false sees only real files and directories).",
+        schema := Shale.to_json GlobArgs.json_schema }
 
 pub def GlobTool.impl : ToolImpl :=
     { spec := GlobTool.spec, cap := Capability.read, run := glob_run }

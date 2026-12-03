@@ -66,18 +66,6 @@ pub struct ReadWindow {
 
 def read_window_default_limit : I64 := 2000
 
-def int_of_key (key : String) (j : Json) : Option I64 :=
-    match Json.get_object j {
-        Result.err _ => Option.none,
-        Result.ok o => match Json.object_get key o {
-            Option.none => Option.none,
-            Option.some v => match Json.get_num_i64 (Json.get_num v) {
-                Result.ok n => Option.some n,
-                Result.err _ => Option.none,
-            },
-        },
-    }
-
 def str_of_key (key : String) (j : Json) : Option String :=
     match Json.get_object j {
         Result.err _ => Option.none,
@@ -102,13 +90,17 @@ def bool_of_key (key : String) (j : Json) : Bool :=
         },
     }
 
-/// `offset` is the model's 1-based first line; absent means 1.
-def read_window_of_json (j : Json) : ReadWindow :=
-    let offset : I64 := match int_of_key "offset" j {
+/// `offset` is the model's 1-based first line; absent means 1. Both optional
+/// keys arrive through `ReadArgs` -- the same struct the schema is REFLECTED
+/// from (`file_args.mo`'s `JsonSchema! (ReadArgs)`), so the decoder and the
+/// contract the model reads cannot disagree about them. The clamping stays
+/// here, where the 0-based `ReadWindow` is built.
+def read_window_of (args : ReadArgs) : ReadWindow :=
+    let offset : I64 := match args.offset {
         Option.none => 0,
         Option.some n => if I64.lt n 1 then 0 else n - 1,
     } in
-    let limit : I64 := match int_of_key "limit" j {
+    let limit : I64 := match args.limit {
         Option.none => read_window_default_limit,
         Option.some n => if I64.lt n 1 then read_window_default_limit else n,
     } in
@@ -336,7 +328,7 @@ pub def read_run (id : String) (j : Json) : ResultT String IO Content :=
                     Result.err e => return (Result.ok (tool_err id (PathError.to_string e))),
                     Result.ok p => do {
                         let max : I64 := read_max_bytes;
-                        let w : ReadWindow := read_window_of_json j;
+                        let w : ReadWindow := read_window_of args;
                         let scan : I64 := if I64.lt 0 w.offset then read_scan_bytes else max;
                         let r <- read_up_to p scan;
                         return (Result.ok (read_content_bounded id max scan w r))

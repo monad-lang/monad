@@ -30,6 +30,7 @@ use weaver::tasks {Tasks.agent_id, Tasks.record_agent}
 use weaver::text {Text.cut}
 use weaver::logs {Logs.debug, Logs.info}
 use weaver::subagent_args {TaskArgs}
+use shale::schema {Shale.to_json}
 use weaver::store {StoreState, Store.child}
 use std::list {List.intercalate}
 use weaver::instructions {InstrFile, Prompt.with_files}
@@ -43,34 +44,11 @@ pub def Subagent.read_registry : ToolRegistry :=
         (ToolRegistry.register GrepTool.impl
             (ToolRegistry.register GlobTool.impl ToolRegistry.empty))
 
-def str_param (name : String) (desc : String) : Pair String Json :=
-    Pair.pair name (Json.make_object (Map.insert "type" (Json.make_str "string")
-        (Map.insert "description" (Json.make_str desc) BTreeMap.empty)))
-
-def num_param (name : String) (desc : String) : Pair String Json :=
-    Pair.pair name (Json.make_object (Map.insert "type" (Json.make_str "integer")
-        (Map.insert "description" (Json.make_str desc) BTreeMap.empty)))
-
 #[partial]
-def params_to_map (params : List (Pair String Json)) (acc : BTreeMap String Json) : BTreeMap String Json :=
-    match params {
-        List.empty => acc,
-        List.cons p rest => match p { Pair.pair k v => params_to_map rest (Map.insert k v acc) },
-    }
-
-def pair_fst (p : Pair String Json) : Json :=
-    Json.make_str (match p { Pair.pair k _ => k })
-
-def task_schema : Json :=
-    let params : List (Pair String Json) :=
-        [str_param "prompt" "The question the subagent should answer with a plan.",
-            num_param "max_turns" "Model-call budget (1-50; 0 uses 24)."] in
-    Json.make_object (Map.insert "type" (Json.make_str "object")
-        (Map.insert "properties" (Json.make_object (params_to_map params BTreeMap.empty))
-            (Map.insert "required" (Json.make_array [Json.make_str "prompt"]) BTreeMap.empty)))
-
 pub def Subagent.spec : ToolSpec :=
-    { name := "task", description := "Ask a read-only subagent to investigate and return a plan.", schema := task_schema }
+    { name := "task",
+        description := "Ask a read-only subagent to investigate and return a plan. Arguments: prompt (the question it should answer), max_turns (optional model-call budget, 1-50; 0 or absent uses 24).",
+        schema := Shale.to_json TaskArgs.json_schema }
 
 // ── child session / result ──────────────────────────────────────────────
 
@@ -153,13 +131,20 @@ def task_result (id : String) (log : Option Logger) (store : Option StoreState) 
         Result.ok final => task_success id log store final,
     }
 
+/// The model-call budget: absent (or 0) means 24, and anything above 50 is 50.
+def clamp_turns (turns : Option I64) : I64 :=
+    match turns {
+        Option.none => 24,
+        Option.some n => if I64.lt n 1 then 24 else if I64.gt n 50 then 50 else n,
+    }
+
 def run_task (cfg : ProviderConfig) (files : List InstrFile) (log : Option Logger) (store : Option StoreState)
     (stop : Unit -> IO Bool) (spend : Ref Usage) (id : String) (j : Json) : ResultT String IO Content :=
     match TaskArgs.deserialize_json j {
         Result.err e => ResultT.mk (return (Result.ok (Content.tool_result id e true))),
         Result.ok args =>
             ResultT.mk (do {
-                let n : I64 := if args.max_turns < 1 then 24 else if 50 < args.max_turns then 50 else args.max_turns;
+                let n : I64 := clamp_turns args.max_turns;
                 let sess : Session := child_session cfg files args.prompt;
                 let st : RunState := { session := sess, reg := Subagent.read_registry, turns_left := n,
                     emit := child_emit log, gate := Gate.read_only, always := List.empty,
