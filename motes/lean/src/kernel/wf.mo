@@ -355,6 +355,33 @@ def check_rule_list (env : Environment) (iv : InductiveVal) (rules : List Recurs
 /// A rule's `ctor` must be one of the parent's constructors, and its `nfields`
 /// must equal that constructor's `numFields`.
 ///
+/// KNOWN LIMIT, and it is a deliberate one: three `Init` declarations fail this --
+/// `Lean.Syntax.rec`, `.rec_1`, `.rec_2` -- because their rules name `List.nil` and
+/// `List.cons` while `all` is only `[Lean.Syntax]`. Lean itself ships them:
+/// `env.find? `Lean.Syntax.rec_2` gives `numMotives=3, all=[Lean.Syntax],
+/// rules=[List.nil, List.cons]`. The shapes are Lean's NESTED-inductive recursors --
+/// `Lean.Syntax.node` has `Array Lean.Syntax` and `List Lean.Syntax` fields, so its
+/// three motives are over `Lean.Syntax`, `Array Lean.Syntax` and `List Lean.Syntax`
+/// (kernel `inductive.cpp` `declare_recursors` sets `nmotives = Cs.size()`, one
+/// motive per nested type, while `all = get_all_inductive_names()` stays the single
+/// top-level inductive).
+///
+/// Why this is NOT relaxed yet, despite Lean accepting those declarations. Lean's own
+/// kernel does not validate an exported recursor at all: `environment::add` dispatches
+/// `declaration_kind::Inductive` to `add_inductive` with NO `check` flag, and
+/// `check_constant_val` verifies only the name, the universe parameters, the absence
+/// of mvars/fvars and that the type is a sort -- nothing about `numMotives`, `all` or
+/// rules. So "Lean accepts it" cannot settle how strict WE should be: the arena's
+/// `other/extra-rec` test exists precisely because a kernel that registers exported
+/// recursors as given inherits a `False`, and it expects `reject`.
+///
+/// Letting a rule name a constructor of a NESTED inductive therefore needs the nested
+/// types recovered from the parent's field types first, so that the allowed set is
+/// "constructors of every inductive reachable from the parent" rather than "anything".
+/// Widening to the latter would accept a fabricated recursor whose rules point at
+/// unrelated constructors. That work is not done, so the three declarations stay
+/// rejected -- visibly, at a named rule, rather than by dropping them from the corpus.
+///
 /// `nfields` is how many of the constructor's fields the rule contributes to its
 /// right hand side. A rule claiming fewer silently drops a premise, which is the
 /// `rec-missing-ih`/`unit-rec-rule` shape: the recursor computes from fewer
