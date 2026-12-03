@@ -213,7 +213,7 @@ def ConvResult.decide (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a 
                         true => conv_yes,
                         false => conv_no,
                     },
-                _ => conv_no,
+                _ => ConvResult.decide_literal_against env ctx fuel la b,
             },
         expr_sort ua => ConvResult.decide_sort ua b,
         expr_const na ua => ConvResult.decide_const na ua b,
@@ -262,6 +262,52 @@ def ConvResult.decide_sort (ua : Level) (b : Expr) : ConvResult :=
 /// A constant is equal to a constant of the same name whose universe levels are
 /// componentwise equivalent. The level COUNT is part of that: two uses of
 /// `List` at different universe arities are different terms.
+/// A numeral literal against a non-literal: only `0` has a reduction.
+///
+/// Lean's kernel reduces the literal `0` at `Nat` to `Nat.zero`, which is why the
+/// `OfNat.ofNat` instance chain around a `0` unfolds to a term that must compare
+/// equal to `Nat.zero` itself. Without this, `Init`'s `Nat.pow.match_1` is
+/// rejected with `expected (x3 Nat.zero) = (x3 (OfNat.ofNat Nat 0 ...))` -- two
+/// terms that differ only in whether the literal had been unfolded.
+///
+/// Larger numerals are NOT unfolded here: `n` would have to become `succ` applied
+/// `n` times, which is exponential and is not what conversion is for.
+def ConvResult.decide_literal_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (la : Literal) (b : Expr) : ConvResult :=
+    match la {
+        literal_nat d =>
+            match String.beq (Literal.normalize_nat d) "0" {
+                false => conv_no,
+                true => ConvResult.decide_zero_against env ctx fuel b,
+            },
+        literal_str _ => conv_no,
+    }
+
+/// Whether `b` is `Nat.zero`, after whnf.
+def ConvResult.decide_zero_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (b : Expr) : ConvResult :=
+    match whnf env ctx fuel b {
+        WhnfResult.whnf_out_of_fuel => conv_stuck,
+        WhnfResult.whnf_done b1 =>
+            match Expr.get_app_fn b1 {
+                expr_const nm _ =>
+                    match String.beq (Name.to_string nm) "Nat.zero" {
+                        true => conv_yes,
+                        false => conv_no,
+                    },
+                expr_lit lb =>
+                    match lb {
+                        literal_nat d =>
+                            match String.beq (Literal.normalize_nat d) "0" {
+                                true => conv_yes,
+                                false => conv_no,
+                            },
+                        literal_str _ => conv_no,
+                    },
+                _ => conv_no,
+            },
+    }
+
 def ConvResult.decide_const (na : Name) (ua : List Level) (b : Expr) : ConvResult :=
     match b {
         expr_const nb ub =>
@@ -276,18 +322,86 @@ def ConvResult.decide_const (na : Name) (ua : List Level) (b : Expr) : ConvResul
         _ => conv_no,
     }
 
-/// An application: compare the two heads and the two arguments, each with
-/// `is_def_eq` -- NOT syntactically, which is what makes `f (1 + 1)` equal to
-/// `f 2`.
+/// An application against an application: compare the two SPINES, argument by
+/// argument, each with `is_def_eq` (not syntactically, which is what makes
+/// `f (1 + 1)` equal to `f 2`).
 ///
-/// A `no` anywhere wins; a `stuck` survives only if nothing says `no`.
+/// ## Why the spines, and not `fa`/`aa` against `fb`/`ab`
+///
+/// The old rule compared only the OUTERMOST split: `fa` vs `fb`, then `aa` vs
+/// `ab`. That is right only when the two spines have the same LENGTH. When they
+/// do not, it compares a partially-applied prefix of one against the other and
+/// reports `conv_no` for terms that are equal.
+///
+/// `Nat.below F n` versus the `Nat.rec F PUnit k n` it unfolds to is exactly
+/// that: 2 arguments against 4. The old rule compared `Nat.below F` with
+/// `Nat.rec F` -- different constants, so `conv_no` -- and never reached the
+/// arguments that would have matched. This one failure rejected the whole
+/// `Init` `Nat.brecOn` family and every `nat-lit-*` test, and it is why the
+/// bare-constant delta fix alone was not enough.
+///
+/// Stripping to `(head, args)` and walking both lists handles equal and unequal
+/// lengths alike: the constant head is compared once, then each argument
+/// pairwise.
 #[partial]
 def ConvResult.decide_app (env : Environment) (ctx : LocalContext) (fuel : Fuel) (fa : Expr) (aa : Expr) (fb : Expr) (ab : Expr) : ConvResult :=
-    let heads : ConvResult := is_def_eq env ctx fuel fa fb in
+    ConvResult.decide_spine env ctx fuel
+        (expr_app fa aa) (expr_app fb ab)
+
+/// Compare two application spines: heads first, then arguments pairwise.
+///
+/// The argument walk STOPS at the shorter spine, and the heads must still be
+/// equal -- which is exactly right: `f a` and `f a b` are different terms, and
+/// `Expr.get_app_fn` carries the difference because an over-applied term's head
+/// is the application, not the constant.
+#[partial]
+def ConvResult.decide_spine (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a : Expr) (b : Expr) : ConvResult :=
+    let heads : ConvResult := is_def_eq env ctx fuel (Expr.get_app_fn a) (Expr.get_app_fn b) in
     match heads {
         conv_no => conv_no,
-        conv_yes => ConvResult.decide_app_args env ctx fuel aa ab heads,
-        conv_stuck => ConvResult.decide_app_args env ctx fuel aa ab heads,
+        _ => ConvResult.decide_spine_args env ctx fuel (Expr.get_app_args a) (Expr.get_app_args b) heads,
+    }
+
+#[partial]
+#[terminating]
+def ConvResult.decide_spine_args (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (as : List Expr) (bs : List Expr) (acc : ConvResult) : ConvResult :=
+    match as {
+        List.empty => ConvResult.spine_both_empty bs acc,
+        List.cons x xs => ConvResult.decide_spine_arg env ctx fuel x xs bs acc,
+    }
+
+def ConvResult.spine_both_empty (bs : List Expr) (acc : ConvResult) : ConvResult :=
+    match bs {
+        List.empty => acc,
+        List.cons _ _ => conv_no,
+    }
+
+#[terminating]
+#[terminating]
+def ConvResult.decide_spine_arg (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (x : Expr) (xs : List Expr) (bs : List Expr) (acc : ConvResult) : ConvResult :=
+    match bs {
+        List.empty => conv_no,
+        List.cons y ys => ConvResult.spine_pair env ctx fuel x xs y ys acc,
+    }
+
+#[terminating]
+def ConvResult.spine_pair (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (x : Expr) (xs : List Expr) (y : Expr) (ys : List Expr) (acc : ConvResult) : ConvResult :=
+    let r : ConvResult := is_def_eq env ctx fuel x y in
+    ConvResult.spine_pair_got env ctx fuel xs ys acc r
+
+/// Continue after one argument comparison. Split from `spine_pair` so the
+/// match scrutinee is a PARAMETER -- matching directly on a call result is not
+/// accepted here, which is the same shape `conv.mo` already uses elsewhere.
+#[terminating]
+def ConvResult.spine_pair_got (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (xs : List Expr) (ys : List Expr) (acc : ConvResult) (r : ConvResult) : ConvResult :=
+    match r {
+        conv_no => conv_no,
+        conv_yes => ConvResult.decide_spine_args env ctx fuel xs ys (ConvResult.both acc r),
+        conv_stuck => ConvResult.decide_spine_args env ctx fuel xs ys (ConvResult.both acc r),
     }
 
 #[partial]
