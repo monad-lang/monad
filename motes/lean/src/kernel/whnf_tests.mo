@@ -322,6 +322,26 @@ def iota_on_a_variable_is_stuck : Bool :=
                         (expr_forall (Name.str "n_ih") BinderInfo.binder_default nat nat))
                         (List.cons (expr_var 0i64) List.empty)))))
 
+/// The major premise is a CONSTRUCTOR APPLICATION whose argument mentions an
+/// outer variable: `Nat.rec m z s (Nat.succ x3)`. It reduces -- iota does not
+/// care where the constructor came from -- and the rule's `rhs` is
+/// `motive (succ k)`, which with `motive = fun t => Nat` is `Nat`.
+///
+/// This is the shape `Nat.brecOn`'s body has, so it rules out "iota declines
+/// when the major premise mentions an outer index" as the remaining arena
+/// failure.
+#[test]
+def iota_succ_of_a_variable : IO Bool :=
+    reduces_to_reporting the_env (nat_rec (expr_app (expr_const nm_succ List.empty) (expr_var 3i64)))
+        "(forall (t default) (const Nat ()) (const Nat ()))"
+
+/// The same, with the major premise applied to a term that is NOT a constructor
+/// head: `Nat.rec m z s (f x0)` must stay stuck.
+#[test]
+def iota_on_an_unknown_head_is_stuck : Bool :=
+    is_stuck the_env
+        (nat_rec (expr_app (expr_const (Name.str "f") List.empty) (expr_var 0i64)))
+
 // ─── The interaction the arena needed ────────────────────────────────
 
 /// `Nat.below motive Nat.zero` is `PUnit`, which is what `Nat.brecOn`'s own body
