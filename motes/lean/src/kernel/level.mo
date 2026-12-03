@@ -451,12 +451,57 @@ def Level.max_by_rank (a : Level) (b : Level) : Level :=
 /// occurs inside another, which is the one case that is certainly safe.
 #[terminating]
 def Level.drop_subsumed (members : List Level) : List Level :=
+    Level.drop_subsumed_against members members
+
+/// Drop every member that some OTHER member of `all` subsumes.
+///
+/// `against` is the whole member list, not just the tail: after sorting, `u+1` sorts
+/// AFTER `u+2`, so checking only the tail missed `u+2` and `max (u+2) (max (u+1) (u_1+1))`
+/// stayed unreduced. Measured -- the arena kept rejecting declaration 1181 with the
+/// redundant member still present while the harness reported agreement, because the
+/// harness pair used a different member order.
+#[terminating]
+def Level.drop_subsumed_against (members : List Level) (all : List Level) : List Level :=
     match members {
         List.empty => List.empty,
         List.cons m rest =>
-            match Level.member_subsumed m rest {
-                true => Level.drop_subsumed rest,
-                false => List.cons m (Level.drop_subsumed rest),
+            match Level.member_subsumed_elsewhere m all rest {
+                true => Level.drop_subsumed_against rest all,
+                false => List.cons m (Level.drop_subsumed_against rest all),
+            },
+    }
+
+/// Is `m` contained in any member of `all` other than the occurrence `skip`?
+#[terminating]
+def Level.member_subsumed_elsewhere (m : Level) (all : List Level) (skip : List Level) : Bool :=
+    match all {
+        List.empty => false,
+        List.cons o rest =>
+            match Level.contains_level m o {
+                true =>
+                    // `o` may BE `m`; skip exactly one such occurrence so a member does
+                    // not subsume itself.
+                    match Level.beq m o {
+                        true => Level.member_subsumed_skip_one m rest,
+                        false => true,
+                    },
+                false => Level.member_subsumed_elsewhere m rest skip,
+            },
+    }
+
+/// Is `m` contained in a LATER member, ignoring the first occurrence of `m` itself.
+#[terminating]
+def Level.member_subsumed_skip_one (m : Level) (all : List Level) : Bool :=
+    match all {
+        List.empty => false,
+        List.cons o rest =>
+            match Level.contains_level m o {
+                true =>
+                    match Level.beq m o {
+                        true => Level.member_subsumed_skip_one m rest,
+                        false => true,
+                    },
+                false => Level.member_subsumed_skip_one m rest,
             },
     }
 
