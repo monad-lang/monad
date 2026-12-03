@@ -82,7 +82,124 @@ pub def DeclVerdict.is_ok (v : DeclVerdict) : Bool :=
 /// The ORDER is check-then-add: a rejected declaration must not join the
 /// environment, or a later proof could be checked against a statement the
 /// kernel refused to accept.
+/// Verify a declaration that may refer to ITSELF, then add it.
+///
+/// A self-recursive definition cannot be checked before it exists, and Lean does not
+/// try: `environment::add_definition` adds the constant's HEADER (name, levels, type)
+/// first, then type-checks the value against that type in the environment that now
+/// contains it. Our one-step `verify_decl` + `add` cannot express that, and it rejects
+/// `Init`'s `_private.Init.Prelude.#0.Lean.extractMainModule._unsafe_rec` -- an `opaque`
+/// `def` whose body calls itself -- with `unknown constant ...` naming the very
+/// declaration being checked.
+///
+/// So: when a definition's value mentions its own name, put a header-only placeholder in
+/// the environment first and check against that, then add the real declaration. The
+/// check is otherwise unchanged, so a body that does NOT typecheck is still rejected.
+///
+/// The placeholder is the declaration with a `Sort 0` value. It carries the real type,
+/// which is all `infer` needs for a reference, and it is replaced by the real value on
+/// success -- it never escapes this function.
 pub def verify_and_add (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict (Environment) :=
+    match KernelHeader.self_refers d {
+        true => KernelHeader.add_self_recursive env fuel d,
+        false => KernelHeader.verify_and_add_plain env fuel d,
+    }
+
+/// Does this declaration's VALUE mention its own name?
+///
+/// Only a `def`/`opaque` can recurse; an axiom or theorem with a self-reference is
+/// rejected as an ordinary unknown constant, which is the honest answer for it.
+def KernelHeader.self_refers (d : ConstantInfo) : Bool :=
+    match d {
+        const_def nm _ _ val _ => KernelHeader.mentions_name nm val,
+        const_opaque nm _ _ val => KernelHeader.mentions_name nm val,
+        _ => false,
+    }
+
+/// Does `e` mention the constant `nm` (head or argument position)?
+#[partial]
+def KernelHeader.mentions_name (nm : Name) (e : Expr) : Bool :=
+    match e {
+        expr_const nm2 _ =>
+            match Name.beq nm nm2 {
+                true => true,
+                false => false,
+            },
+        expr_app f a =>
+            match KernelHeader.mentions_name nm f {
+                true => true,
+                false => KernelHeader.mentions_name nm a,
+            },
+        expr_lam _ _ t b =>
+            match KernelHeader.mentions_name nm t {
+                true => true,
+                false => KernelHeader.mentions_name nm b,
+            },
+        expr_forall _ _ t b =>
+            match KernelHeader.mentions_name nm t {
+                true => true,
+                false => KernelHeader.mentions_name nm b,
+            },
+        expr_let _ t v b =>
+            match KernelHeader.mentions_name nm t {
+                true => true,
+                false => match KernelHeader.mentions_name nm v {
+                    true => true,
+                    false => KernelHeader.mentions_name nm b,
+                },
+            },
+        expr_proj _ _ s => KernelHeader.mentions_name nm s,
+        _ => false,
+    }
+
+/// Check a self-recursive definition against an environment that already contains its
+/// header.
+def KernelHeader.add_self_recursive (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict (Environment) :=
+    match KernelHeader.header_of d {
+        Option.none => KernelHeader.verify_and_add_plain env fuel d,
+        Option.some hdr =>
+            match Environment.add env hdr {
+                Option.none =>
+                    Pair.pair
+                        (verdict_rejected
+                            (KernelError.err_duplicate_declaration (ConstantInfo.name_of d)))
+                        env,
+                Option.some env_hdr =>
+                    match verify_decl_kind env_hdr fuel d {
+                        DeclResult.decl_ok =>
+                            match Environment.add env d {
+                                Option.some env2 => Pair.pair verdict_ok env2,
+                                Option.none =>
+                                    Pair.pair
+                                        (verdict_rejected
+                                            (KernelError.err_duplicate_declaration
+                                                (ConstantInfo.name_of d)))
+                                        env,
+                            },
+                        DeclResult.decl_bad err => Pair.pair (verdict_rejected err) env,
+                        DeclResult.decl_stuck => Pair.pair verdict_unknown env,
+                    },
+            },
+    }
+
+/// The same declaration as a header: its stated type and a placeholder value.
+///
+/// `Sort 0` stands in for the body. It is never unfolded -- `hints_opaque`/the
+/// declaration's own hints decide that, and the real declaration replaces this one
+/// before it can be -- so its only job is to make the NAME resolvable with the right
+/// type.
+def KernelHeader.header_of (d : ConstantInfo) : Option ConstantInfo :=
+    match d {
+        const_def nm ls ty val hints =>
+            Option.some (const_def nm ls ty (expr_sort level_zero) hints),
+        const_opaque nm ls ty val =>
+            Option.some (const_opaque nm ls ty (expr_sort level_zero)),
+        _ => Option.none,
+    }
+
+/// The ordinary path: verify, then add. Split out so the self-recursive path can fall
+/// back to it.
+pub def KernelHeader.verify_and_add_plain (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict (Environment) :=
     match verify_decl env fuel d {
         verdict_ok =>
             match Environment.add env d {
