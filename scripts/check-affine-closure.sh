@@ -295,15 +295,38 @@ dynamic_check() {
         note "promoted-only: checking ${#check_paths[@]} of ${#closure[@]} closure motes"
     fi
 
+    # Run once, and RETRY a SIGKILL. 137 is the OOM killer, and it is not a
+    # verdict about the tree: this gate is one whole-program check over the
+    # promoted closure, and its peak depends on what else shares the machine.
+    # A shared CI runner runs four jobs in one 6 GiB cgroup, so the same
+    # commit can be killed on one attempt and pass on the next -- observed
+    # three times (2026-12-03), with the kill landing on a DIFFERENT step
+    # each run, which is the signature of memory pressure rather than a
+    # deterministic defect. The header's own note records the full-closure
+    # variant dying at 76 minutes the same way.
+    #
+    # One retry, not an unbounded loop: a tree that genuinely cannot fit gets
+    # the honest 137 after two attempts, and a real failure (any other exit
+    # code, or a graded FAIL) is never retried at all.
     local rc=0
-    (cd "$root" && "$bin" check --no-cache "${check_paths[@]}") >"$log" 2>&1 || rc=$?
+    local attempt
+    for attempt in 1 2; do
+        rc=0
+        (cd "$root" && "$bin" check --no-cache "${check_paths[@]}") >"$log" 2>&1 || rc=$?
+        if [ "$rc" -ne 137 ]; then
+            break
+        fi
+        if [ "$attempt" -eq 1 ]; then
+            note "check was killed (exit 137, likely the OOM killer); retrying once -- this is resource pressure, not a verdict about the tree"
+        fi
+    done
     if [ "$rc" -ne 0 ] && ! grep -q '^FAIL  ' "$log"; then
         # A killed check (137 = SIGKILL, usually the OOM killer) leaves a
         # partial -- or empty -- log. Grading it would report every mote at
         # zero and print "lower the ceiling", which is the opposite of the
         # truth; stop here instead.
         if [ "$rc" -eq 137 ]; then
-            fail "check was killed (exit 137, out of memory?); the log is incomplete, not graded (see $log)"
+            fail "check was killed (exit 137, out of memory?) twice, so it did not fit; the log is incomplete, not graded (see $log)"
         else
             fail "check exited $rc with no FAIL header (see $log)"
         fi
