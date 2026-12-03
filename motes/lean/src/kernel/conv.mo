@@ -272,16 +272,35 @@ def ConvResult.decide_sort (ua : Level) (b : Expr) : ConvResult :=
 ///
 /// Larger numerals are NOT unfolded here: `n` would have to become `succ` applied
 /// `n` times, which is exponential and is not what conversion is for.
+#[terminating]
 def ConvResult.decide_literal_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
     (la : Literal) (b : Expr) : ConvResult :=
     match la {
         literal_nat d =>
-            match String.beq (Literal.normalize_nat d) "0" {
-                false => conv_no,
-                true => ConvResult.decide_zero_against env ctx fuel b,
+            match WhnfResult.nat_numeral (expr_lit (literal_nat d)) {
+                Option.none => conv_no,
+                Option.some n =>
+                    ConvResult.decide_numeral_against env ctx fuel n b,
             },
         literal_str _ => conv_no,
     }
+
+/// A numeral literal against any other term: expand the literal to its `Nat`
+/// constructor form and compare structurally.
+///
+/// A literal is not reduced by `whnf` -- it is already a normal form -- so the two
+/// spellings of a value (`(lit nat "1")` and `Nat.succ (OfNat.ofNat 0)`) never meet
+/// unless conversion expands one. `Init`'s `Nat.dite` lemmas have exactly that
+/// pair, rejected as `expected (x6 (Nat.succ (OfNat.ofNat ... 0))) = (x6
+/// (OfNat.ofNat ... 1))` -- the same number written two ways, with nothing in the
+/// message to say so.
+///
+/// The expansion is the BOUNDED one `whnf` already uses for a recursor's major
+/// premise, so a hostile numeral cannot make this loop.
+#[terminating]
+def ConvResult.decide_numeral_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (n : I64) (b : Expr) : ConvResult :=
+    is_def_eq env ctx fuel (WhnfResult.succs n) b
 
 /// Whether `b` is `Nat.zero`, after whnf.
 def ConvResult.decide_zero_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
