@@ -43,6 +43,15 @@ pub use lib::types {
     Checked.StructField,
 }
 
+// The block's operations, and the payload types, are opened for the rest of
+// this file. Type aliases are gap-filling: while the legacy `Decl`/`Def`/...
+// still exist in `lang/types.mo`, their unique-owner fallback wins, so the
+// annotations above keep the fully spelled names until S5.8 deletes them.
+open Checked {
+    Decl, Def, Inductive, InductConstructor, Class, ClassDef, Struct, StructField,
+    Instance, Param, Table,
+}
+
 // --- The table ---------------------------------------------------------
 
 pub struct Checked.Table {
@@ -106,7 +115,7 @@ with Checked {
             match p {
                 Param.mk { name, type_, mult, default, attrs } =>
                     List.cons (Checked.Param.mk name type_ mult default attrs)
-                        (Checked.params_of_params rest),
+                        (params_of_params rest),
             },
     }
 
@@ -114,13 +123,13 @@ with Checked {
     pub def defs_of_defs (ds : List Def) : List Checked.Def :=
     match ds {
         List.empty => List.empty,
-        List.cons d rest => List.cons (Checked.def_of_def d) (Checked.defs_of_defs rest),
+        List.cons d rest => List.cons (def_of_def d) (defs_of_defs rest),
     }
 
     pub def def_of_def (d : Def) : Checked.Def :=
     match d {
         Def.mk { name, typ, term, constraints, attrs, vis, params } =>
-            Checked.Def.mk name typ term constraints attrs vis (Checked.params_of_params params),
+            Checked.Def.mk name typ term constraints attrs vis (params_of_params params),
     }
 
     #[terminating]
@@ -130,16 +139,16 @@ with Checked {
         List.cons c rest =>
             match c {
                 InductConstructor.mk { name, params, typ } =>
-                    List.cons (Checked.InductConstructor.mk name (Checked.params_of_params params) typ)
-                        (Checked.ctors_of_ctors rest),
+                    List.cons (Checked.InductConstructor.mk name (params_of_params params) typ)
+                        (ctors_of_ctors rest),
             },
     }
 
     pub def inductive_of_inductive (i : Inductive) : Checked.Inductive :=
     match i {
         Inductive.mk { name, params, typ, constructors, attrs, vis } =>
-            Checked.Inductive.mk name (Checked.params_of_params params) typ
-                (Checked.ctors_of_ctors constructors) attrs vis,
+            Checked.Inductive.mk name (params_of_params params) typ
+                (ctors_of_ctors constructors) attrs vis,
     }
 
     #[terminating]
@@ -150,7 +159,7 @@ with Checked {
             match m {
                 ClassDef.mk { name, typ, default } =>
                     List.cons (Checked.ClassDef.mk name typ default)
-                        (Checked.class_defs_of_class_defs rest),
+                        (class_defs_of_class_defs rest),
             },
     }
 
@@ -158,9 +167,9 @@ with Checked {
     match c {
         Class.mk { name, params, constraints, methods, vis, sort, determined } =>
             Checked.Class.mk (NamePath.mk (List.cons name List.empty))
-                (Checked.params_of_params params) constraints
-                (Checked.class_defs_of_class_defs methods) vis sort
-                (Checked.params_of_params determined),
+                (params_of_params params) constraints
+                (class_defs_of_class_defs methods) vis sort
+                (params_of_params determined),
     }
 
     #[terminating]
@@ -171,7 +180,7 @@ with Checked {
             match f {
                 StructField.mk { name, typ, default, mult } =>
                     List.cons (Checked.StructField.mk name typ default mult)
-                        (Checked.fields_of_fields rest),
+                        (fields_of_fields rest),
             },
     }
 
@@ -179,23 +188,23 @@ with Checked {
     match s {
         Struct.mk { name, fields, attrs, vis } =>
             Checked.Struct.mk (NamePath.mk (List.cons name List.empty))
-                (Checked.fields_of_fields fields) attrs vis,
+                (fields_of_fields fields) attrs vis,
     }
 
     pub def instance_of_instance (i : Instance) : Checked.Instance :=
     match i {
         Instance.mk { name, cls, constraints, args, vis, implicit_params, defs } =>
             Checked.Instance.mk (NamePath.mk (List.cons name List.empty)) cls constraints
-                args vis (Checked.params_of_params implicit_params) (Checked.defs_of_defs defs),
+                args vis (params_of_params implicit_params) (defs_of_defs defs),
     }
 
     pub def decl_of_decl (d : Decl) : Option Checked.Decl :=
     match d {
-        Decl.def_d def_ => Option.some (Checked.Decl.def_cd (Checked.def_of_def def_)),
-        Decl.inductive_d i => Option.some (Checked.Decl.inductive_cd (Checked.inductive_of_inductive i)),
-        Decl.struct_d s => Option.some (Checked.Decl.struct_cd (Checked.struct_of_struct s)),
-        Decl.class_d c => Option.some (Checked.Decl.class_cd (Checked.class_of_class c)),
-        Decl.instance_d i => Option.some (Checked.Decl.instance_cd (Checked.instance_of_instance i)),
+        Decl.def_d def_ => Option.some (Checked.Decl.def_cd (def_of_def def_)),
+        Decl.inductive_d i => Option.some (Checked.Decl.inductive_cd (inductive_of_inductive i)),
+        Decl.struct_d s => Option.some (Checked.Decl.struct_cd (struct_of_struct s)),
+        Decl.class_d c => Option.some (Checked.Decl.class_cd (class_of_class c)),
+        Decl.instance_d i => Option.some (Checked.Decl.instance_cd (instance_of_instance i)),
         _ => Option.none,
     }
 
@@ -213,7 +222,7 @@ with Checked {
     pub def params_to_params (ps : List Checked.Param) : List Param :=
     match ps {
         List.empty => List.empty,
-        List.cons p rest => List.cons (Checked.param_to_param p) (Checked.params_to_params rest),
+        List.cons p rest => List.cons (param_to_param p) (params_to_params rest),
     }
 
     pub def param_to_param (p : Checked.Param) : Param :=
@@ -226,33 +235,33 @@ with Checked {
     pub def defs_to_defs (ds : List Checked.Def) : List Def :=
     match ds {
         List.empty => List.empty,
-        List.cons d rest => List.cons (Checked.def_to_def d) (Checked.defs_to_defs rest),
+        List.cons d rest => List.cons (def_to_def d) (defs_to_defs rest),
     }
 
     pub def def_to_def (d : Checked.Def) : Def :=
     match d {
         Checked.Def.mk { name, typ, term, constraints, attrs, vis, params } =>
-            Def.mk name typ term constraints attrs vis (Checked.params_to_params params),
+            Def.mk name typ term constraints attrs vis (params_to_params params),
     }
 
     #[terminating]
     pub def ctors_to_ctors (cs : List Checked.InductConstructor) : List InductConstructor :=
     match cs {
         List.empty => List.empty,
-        List.cons c rest => List.cons (Checked.ctor_to_ctor c) (Checked.ctors_to_ctors rest),
+        List.cons c rest => List.cons (ctor_to_ctor c) (ctors_to_ctors rest),
     }
 
     pub def ctor_to_ctor (c : Checked.InductConstructor) : InductConstructor :=
     match c {
         Checked.InductConstructor.mk { name, params, typ } =>
-            InductConstructor.mk name (Checked.params_to_params params) typ,
+            InductConstructor.mk name (params_to_params params) typ,
     }
 
     pub def inductive_to_inductive (i : Checked.Inductive) : Inductive :=
     match i {
         Checked.Inductive.mk { name, params, typ, constructors, attrs, vis } =>
-            Inductive.mk name (Checked.params_to_params params) typ
-                (Checked.ctors_to_ctors constructors) attrs vis,
+            Inductive.mk name (params_to_params params) typ
+                (ctors_to_ctors constructors) attrs vis,
     }
 
     #[terminating]
@@ -260,7 +269,7 @@ with Checked {
     match ms {
         List.empty => List.empty,
         List.cons m rest =>
-            List.cons (Checked.class_def_to_class_def m) (Checked.class_defs_to_class_defs rest),
+            List.cons (class_def_to_class_def m) (class_defs_to_class_defs rest),
     }
 
     pub def class_def_to_class_def (m : Checked.ClassDef) : ClassDef :=
@@ -273,16 +282,16 @@ with Checked {
     pub def class_to_class (c : Checked.Class) : Class :=
     match c {
         Checked.Class.mk { name, params, constraints, methods, vis, sort, determined } =>
-            Class.mk (Checked.identifier_of_name_path name) (Checked.params_to_params params) constraints
-                (Checked.class_defs_to_class_defs methods) vis sort
-                (Checked.params_to_params determined),
+            Class.mk (identifier_of_name_path name) (params_to_params params) constraints
+                (class_defs_to_class_defs methods) vis sort
+                (params_to_params determined),
     }
 
     #[terminating]
     pub def fields_to_fields (fs : List Checked.StructField) : List StructField :=
     match fs {
         List.empty => List.empty,
-        List.cons f rest => List.cons (Checked.field_to_field f) (Checked.fields_to_fields rest),
+        List.cons f rest => List.cons (field_to_field f) (fields_to_fields rest),
     }
 
     pub def field_to_field (f : Checked.StructField) : StructField :=
@@ -294,14 +303,14 @@ with Checked {
     pub def struct_to_struct (s : Checked.Struct) : Struct :=
     match s {
         Checked.Struct.mk { name, fields, attrs, vis } =>
-            Struct.mk (Checked.identifier_of_name_path name) (Checked.fields_to_fields fields) attrs vis,
+            Struct.mk (identifier_of_name_path name) (fields_to_fields fields) attrs vis,
     }
 
     pub def instance_to_instance (i : Checked.Instance) : Instance :=
     match i {
         Checked.Instance.mk { name, cls, constraints, args, vis, implicit_params, defs } =>
-            Instance.mk (Checked.identifier_of_name_path name) cls constraints args vis
-                (Checked.params_to_params implicit_params) (Checked.defs_to_defs defs),
+            Instance.mk (identifier_of_name_path name) cls constraints args vis
+                (params_to_params implicit_params) (defs_to_defs defs),
     }
 
     /// The name a struct/class/instance is stored under, spelled as the
@@ -311,18 +320,18 @@ with Checked {
 
     pub def decl_to_decl (d : Checked.Decl) : Decl :=
     match d {
-        Checked.Decl.def_cd def_ => Decl.def_d (Checked.def_to_def def_),
-        Checked.Decl.inductive_cd i => Decl.inductive_d (Checked.inductive_to_inductive i),
-        Checked.Decl.struct_cd s => Decl.struct_d (Checked.struct_to_struct s),
-        Checked.Decl.class_cd c => Decl.class_d (Checked.class_to_class c),
-        Checked.Decl.instance_cd i => Decl.instance_d (Checked.instance_to_instance i),
+        Checked.Decl.def_cd def_ => Decl.def_d (def_to_def def_),
+        Checked.Decl.inductive_cd i => Decl.inductive_d (inductive_to_inductive i),
+        Checked.Decl.struct_cd s => Decl.struct_d (struct_to_struct s),
+        Checked.Decl.class_cd c => Decl.class_d (class_to_class c),
+        Checked.Decl.instance_cd i => Decl.instance_d (instance_to_instance i),
     }
 
     #[terminating]
     pub def decls_to_decls (ds : List Checked.Decl) : List Decl :=
     match ds {
         List.empty => List.empty,
-        List.cons d rest => List.cons (Checked.decl_to_decl d) (Checked.decls_to_decls rest),
+        List.cons d rest => List.cons (decl_to_decl d) (decls_to_decls rest),
     }
 
     /// The forward direction as a total list map: the pre-check-only forms
@@ -334,9 +343,9 @@ with Checked {
     match ds {
         List.empty => List.empty,
         List.cons d rest =>
-            match Checked.decl_of_decl d {
-                Option.none => Checked.decls_of_decls rest,
-                Option.some cd => List.cons cd (Checked.decls_of_decls rest),
+            match decl_of_decl d {
+                Option.none => decls_of_decls rest,
+                Option.some cd => List.cons cd (decls_of_decls rest),
             },
     }
 
@@ -365,7 +374,7 @@ with Checked {
                 Checked.StructField.mk { name, typ, default, mult } =>
                     let no_attrs : List Attribute := List.empty in
                     List.cons (Checked.Param.mk name typ mult default no_attrs)
-                        (Checked.struct_fields_to_params rest),
+                        (struct_fields_to_params rest),
             },
     }
 
@@ -376,7 +385,7 @@ with Checked {
     match s {
         Checked.Struct.mk { name, fields, attrs, vis } =>
             let mk_np : NamePath := NamePath.mk (List.cons (Identifier.id "mk") List.empty) in
-            let mk_params : List Checked.Param := Checked.struct_fields_to_params fields in
+            let mk_params : List Checked.Param := struct_fields_to_params fields in
             let mk_con : Checked.InductConstructor := Checked.InductConstructor.mk mk_np mk_params Term.hole in
             let struct_kind : Term := Term.sort (SortLevel.concrete 1) in
             Checked.Inductive.mk name List.empty struct_kind (List.cons mk_con List.empty) attrs vis,
@@ -399,7 +408,7 @@ with Checked {
         List.empty => List.empty,
         List.cons m rest =>
             match m {
-                Checked.ClassDef.mk { name, .. } => List.cons name (Checked.class_method_names rest),
+                Checked.ClassDef.mk { name, .. } => List.cons name (class_method_names rest),
             },
     }
 
@@ -408,7 +417,7 @@ with Checked {
     match names {
         List.empty => List.empty,
         List.cons n rest =>
-            List.cons (Checked.param_many n Term.hole) (Checked.dict_field_params rest),
+            List.cons (param_many n Term.hole) (dict_field_params rest),
     }
 
     /// One constructor `mk` with one hole-typed field per class method, in the
@@ -417,19 +426,19 @@ with Checked {
     pub def dict_synthetic_inductive (c : Checked.Class) : Checked.Inductive :=
     let mk_np : NamePath := NamePath.mk (List.cons (Identifier.id "mk") List.empty) in
     let mk_params : List Checked.Param :=
-        Checked.dict_field_params (Checked.class_method_names c.methods) in
+        dict_field_params (class_method_names c.methods) in
     let mk_con : Checked.InductConstructor := Checked.InductConstructor.mk mk_np mk_params Term.hole in
-    Checked.Inductive.mk (Checked.dict_type_name c) List.empty
+    Checked.Inductive.mk (dict_type_name c) List.empty
         (Term.sort (SortLevel.concrete 1)) (List.cons mk_con List.empty) List.empty c.vis
 
     /// The `QualifiedName` a declaration is indexed under. The loader
     /// qualifies every name to `module::name` (Stage 0c); a name with no
     /// `::` breaks the table's contract and is reported, never guessed.
     def decl_key (d : Checked.Decl) : Result String QualifiedName :=
-    match qualified_name_of_npath (Checked.decl_name d) {
+    match qualified_name_of_npath (decl_name d) {
         Option.some qn => Result.ok qn,
         Option.none => Result.err
-            (String.concat "unqualified checked declaration: " (show_name_path (Checked.decl_name d))),
+            (String.concat "unqualified checked declaration: " (show_name_path (decl_name d))),
     }
 
     /// A constructor's qualified name: the owning type's `qname` with the
@@ -466,8 +475,8 @@ with Checked {
         List.empty => acc,
         List.cons c rest =>
             let next : TableAcc :=
-                { acc with constructors := qn_map_insert (Checked.ctor_key typ c.name) c acc.constructors } in
-            Checked.table_acc_add_ctors next typ rest,
+                { acc with constructors := qn_map_insert (ctor_key typ c.name) c acc.constructors } in
+            table_acc_add_ctors next typ rest,
     }
 
     #[partial]
@@ -476,8 +485,8 @@ with Checked {
         List.empty => acc,
         List.cons m rest =>
             let next : TableAcc :=
-                { acc with class_methods := qn_map_insert (Checked.method_key cls m.name) m acc.class_methods } in
-            Checked.table_acc_add_methods next cls rest,
+                { acc with class_methods := qn_map_insert (method_key cls m.name) m acc.class_methods } in
+            table_acc_add_methods next cls rest,
     }
 
     /// A duplicate qualified name is a bug in qualification, not a legal
@@ -498,7 +507,7 @@ with Checked {
                     instances := List.cons x acc.instances } in
             Result.ok added,
         _ =>
-            match Checked.decl_key d {
+            match decl_key d {
                 Result.err e => Result.err e,
                 Result.ok key =>
                     match qn_map_lookup key acc.by_name {
@@ -517,7 +526,7 @@ with Checked {
                                 Checked.Decl.inductive_cd x =>
                                     let with_ind : TableAcc :=
                                         { added with inductives := qn_map_insert key x added.inductives } in
-                                    Result.ok (Checked.table_acc_add_ctors with_ind key x.constructors),
+                                    Result.ok (table_acc_add_ctors with_ind key x.constructors),
                                 Checked.Decl.struct_cd x =>
                                     let indexed : TableAcc :=
                                         { added with structs := qn_map_insert key x added.structs } in
@@ -525,7 +534,7 @@ with Checked {
                                 Checked.Decl.class_cd x =>
                                     let with_cls : TableAcc :=
                                         { added with classes := qn_map_insert key x added.classes } in
-                                    Result.ok (Checked.table_acc_add_methods with_cls key x.methods),
+                                    Result.ok (table_acc_add_methods with_cls key x.methods),
                                 Checked.Decl.instance_cd _ => Result.ok added,
                             },
                     },
@@ -538,12 +547,12 @@ with Checked {
     match ds {
         List.empty => Result.ok (Pair.pair acc bucket),
         List.cons d rest =>
-            match Checked.decl_of_decl d {
-                Option.none => Checked.table_build_decls acc rest bucket,
+            match decl_of_decl d {
+                Option.none => table_build_decls acc rest bucket,
                 Option.some cd =>
-                    match Checked.table_acc_add_decl acc cd {
+                    match table_acc_add_decl acc cd {
                         Result.err e => Result.err e,
-                        Result.ok next => Checked.table_build_decls next rest (List.cons cd bucket),
+                        Result.ok next => table_build_decls next rest (List.cons cd bucket),
                     },
             },
     }
@@ -568,11 +577,11 @@ with Checked {
         List.cons g rest =>
             match g {
                 DeclGroup.mk path decls =>
-                    match Checked.table_build_decls acc decls List.empty {
+                    match table_build_decls acc decls List.empty {
                         Result.err e => Result.err e,
                         Result.ok pair =>
-                            let next : TableAcc := Checked.table_acc_of_pair pair in
-                            let bucket : List Checked.Decl := List.reverse (Checked.bucket_of_pair pair) in
+                            let next : TableAcc := table_acc_of_pair pair in
+                            let bucket : List Checked.Decl := List.reverse (bucket_of_pair pair) in
                             let prev : List Checked.Decl :=
                                 match modpath_map_lookup path next.by_module {
                                     Option.some ps => ps,
@@ -581,13 +590,13 @@ with Checked {
                             let merged : List Checked.Decl := List.append prev bucket in
                             let added : TableAcc :=
                                 { next with by_module := modpath_map_insert path merged next.by_module } in
-                            Checked.table_build_groups added rest,
+                            table_build_groups added rest,
                     },
             },
     }
 
     pub def table_of_groups (groups : List DeclGroup) : Result String Checked.Table :=
-    match Checked.table_build_groups Checked.table_acc_empty groups {
+    match table_build_groups Checked.table_acc_empty groups {
         Result.err e => Result.err e,
         Result.ok acc =>
             Result.ok (Checked.Table.mk (List.reverse acc.decls) acc.by_name acc.by_module
@@ -606,7 +615,7 @@ with Checked {
 
     def table_acc_add_with_module (acc : TableAcc) (mod_path : ModulePath) (cd : Checked.Decl)
     : Result String TableAcc :=
-    match Checked.table_acc_add_decl acc cd {
+    match table_acc_add_decl acc cd {
         Result.err e => Result.err e,
         Result.ok next =>
             let prev : List Checked.Decl :=
@@ -620,9 +629,9 @@ with Checked {
     }
 
     def table_build_one (acc : TableAcc) (cd : Checked.Decl) : Result String TableAcc :=
-    match Checked.decl_key cd {
+    match decl_key cd {
         Result.err e => Result.err e,
-        Result.ok key => Checked.table_acc_add_with_module acc key.qmod cd,
+        Result.ok key => table_acc_add_with_module acc key.qmod cd,
     }
 
     /// `table_acc_add_decl` accumulates `decls` reversed; the module buckets
@@ -632,9 +641,9 @@ with Checked {
     match ds {
         List.empty => Result.ok acc,
         List.cons cd rest =>
-            match Checked.table_build_one acc cd {
+            match table_build_one acc cd {
                 Result.err e => Result.err e,
-                Result.ok next => Checked.table_build_checked next rest,
+                Result.ok next => table_build_checked next rest,
             },
     }
 
@@ -645,7 +654,7 @@ with Checked {
         List.empty => acc,
         List.cons p rest =>
             match p {
-                Pair.pair k ds => Checked.reverse_buckets rest (modpath_map_insert k (List.reverse ds) acc),
+                Pair.pair k ds => reverse_buckets rest (modpath_map_insert k (List.reverse ds) acc),
             },
     }
 
@@ -653,12 +662,12 @@ with Checked {
     /// path after elaboration). This is the pipeline's own entry: the decls
     /// are already post-check, so nothing is converted or dropped here.
     pub def table_of_decls (ds : List Checked.Decl) : Result String Checked.Table :=
-    let built := Checked.table_build_checked Checked.table_acc_empty ds in
+    let built := table_build_checked Checked.table_acc_empty ds in
     match built {
         Result.err e => Result.err e,
         Result.ok acc =>
             let buckets : HashMap ModulePath (List Checked.Decl) :=
-                Checked.reverse_buckets (HashMap.to_list acc.by_module) modpath_map_empty in
+                reverse_buckets (HashMap.to_list acc.by_module) modpath_map_empty in
             Result.ok (Checked.Table.mk (List.reverse acc.decls) acc.by_name buckets
                 acc.defs acc.inductives acc.constructors acc.structs acc.classes
                 acc.class_methods (List.reverse acc.instances)),
@@ -670,7 +679,7 @@ with Checked {
     /// The conversion drops the pre-check-only forms, which the table cannot
     /// represent (and which codegen's extractors already ignore).
     pub def table_of_legacy_decls (ds : List Decl) : Result String Checked.Table :=
-    Checked.table_of_decls (Checked.decls_of_decls ds)
+    table_of_decls (decls_of_decls ds)
 
     // --- Lookups -----------------------------------------------------------
 
@@ -692,11 +701,11 @@ with Checked {
 
     pub def table_ctor (t : Checked.Table) (typ : QualifiedName) (ctor : NamePath)
     : Option Checked.InductConstructor :=
-    qn_map_lookup (Checked.ctor_key typ ctor) t.constructors
+    qn_map_lookup (ctor_key typ ctor) t.constructors
 
     pub def table_class_method (t : Checked.Table) (cls : QualifiedName) (method : Identifier)
     : Option Checked.ClassDef :=
-    qn_map_lookup (Checked.method_key cls method) t.class_methods
+    qn_map_lookup (method_key cls method) t.class_methods
 
     pub def table_decls_of_module (t : Checked.Table) (path : ModulePath) : List Checked.Decl :=
     match modpath_map_lookup path t.by_module {
@@ -721,19 +730,19 @@ with Checked {
         List.empty => acc,
         List.cons d rest =>
             match d {
-                Checked.Decl.instance_cd _ => Checked.validate_table_go rest t acc,
+                Checked.Decl.instance_cd _ => validate_table_go rest t acc,
                 _ =>
-                    match Checked.decl_key d {
-                        Result.err e => Checked.validate_table_go rest t (List.cons e acc),
+                    match decl_key d {
+                        Result.err e => validate_table_go rest t (List.cons e acc),
                         Result.ok key =>
                             match qn_map_lookup key t.by_name {
                                 Option.none =>
-                                    Checked.validate_table_go rest t
+                                    validate_table_go rest t
                                         (List.cons (String.concat "unindexed: " (qualified_symbol_name key)) acc),
                                 Option.some found =>
-                                    if Checked.decl_is_same_kind d found
-                                    then Checked.validate_table_go rest t acc
-                                    else Checked.validate_table_go rest t
+                                    if decl_is_same_kind d found
+                                    then validate_table_go rest t acc
+                                    else validate_table_go rest t
                                         (List.cons (String.concat "kind mismatch: " (qualified_symbol_name key)) acc),
                             },
                     },
@@ -758,12 +767,12 @@ with Checked {
     def count_module_buckets (ms : List (Pair ModulePath (List Checked.Decl))) : I64 :=
     match ms {
         List.empty => 0,
-        List.cons p rest => I64.add (Checked.bucket_len p) (Checked.count_module_buckets rest),
+        List.cons p rest => I64.add (bucket_len p) (count_module_buckets rest),
     }
 
     pub def validate_table (t : Checked.Table) : List String :=
-    let problems := Checked.validate_table_go t.decls t List.empty in
-    let total : I64 := Checked.count_module_buckets (HashMap.to_list t.by_module) in
+    let problems := validate_table_go t.decls t List.empty in
+    let total : I64 := count_module_buckets (HashMap.to_list t.by_module) in
     if I64.beq total (List.length t.decls)
     then problems
     else List.cons "module buckets do not cover the table exactly once" problems
