@@ -452,7 +452,7 @@ pub instance [Hashable K, BOrd K] Map HashMap {
 
 /// Same shape as `bucket_insert_str`: the key/value are OWNED and stored
 /// into the `Pair` directly; the handle is for the comparisons only.
-def HashMap.bucket_insert {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : K) (val : V) (bucket : List (Pair K V)) : List (Pair K V) :=
+pub def HashMap.bucket_insert {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : K) (val : V) (bucket : List (Pair K V)) : List (Pair K V) :=
     let lf : K -> K -> Bool := Shared.get lt in
     let gf : K -> K -> Bool := Shared.get gt in
     let kk := Shared.of key in
@@ -513,7 +513,7 @@ pub def HashMap.bucket_insert_str {V : Type} (key : String) (val : V) (bucket : 
 
 /// Look up a key in a single bucket.
 #[terminating]
-def HashMap.bucket_lookup {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (bucket : List (Pair K V)) : Option V :=
+pub def HashMap.bucket_lookup {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (bucket : List (Pair K V)) : Option V :=
     let lf : K -> K -> Bool := Shared.get lt in
     let gf : K -> K -> Bool := Shared.get gt in
     match bucket {

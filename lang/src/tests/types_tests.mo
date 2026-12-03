@@ -5,10 +5,13 @@ use lang::types {
     ScopeDef, ScopeError, ScopeInstance, Similar, Term, cub_i0, cub_i1, cub_imeet,
     cub_ineg, cub_interval, cubical_arity, cubical_is_endpoint, cubical_prim_eq,
     cubical_prim_of, nid, nnp, nop, nqn, package_private, sort_n, visibility_beq,
-    Location, QualifiedName, npath_extend, npath_last, qn_of,
-    show_identifier, show_qualified_name,
+    Location, QualifiedName, modpath_map_empty, modpath_map_insert, modpath_map_lookup,
+    npath_extend, npath_last, qn_map_empty, qn_map_insert, qn_map_lookup, qn_of,
+    qualified_name_of_npath, qualified_symbol_name, show_identifier, show_module_path,
+    show_name_path, show_qualified_name,
 }
 use lib::scope {scope_data_add_def, scope_data_add_inductive, scope_data_empty}
+use std::map {HashMap}
 
 // --- Similar instances for scope types ---
 
@@ -410,4 +413,58 @@ def test_name_path_last_of_empty_is_none : Bool :=
     match npath_last (NamePath.mk List.empty) {
         Option.some _ => false,
         Option.none => true,
+    }
+
+// --- QualifiedName keys for the checked table ---
+
+#[test]
+def test_qualified_name_of_npath_splits_both_halves : Bool :=
+    let np : NamePath := NamePath.mk [Identifier.id "std.process::process_id"] in
+    match qualified_name_of_npath np {
+        Option.some qn =>
+            String.beq (show_module_path qn.qmod) "std.process"
+                && String.beq (show_name_path qn.qname) "process_id"
+                && String.beq (qualified_symbol_name qn) "std.process::process_id"
+                && String.beq (show_qualified_name qn) "std::process::process_id",
+        Option.none => false,
+    }
+
+#[test]
+def test_qualified_name_of_npath_rejects_unqualified_and_double_colons : Bool :=
+    let bare : NamePath := NamePath.mk [Identifier.id "foo"] in
+    let twice : NamePath := NamePath.mk [Identifier.id "a::b::c"] in
+    match qualified_name_of_npath bare {
+        Option.some _ => false,
+        Option.none => match qualified_name_of_npath twice {
+            Option.some _ => false,
+            Option.none => true,
+        },
+    }
+
+#[test]
+def test_qn_map_round_trips : Bool :=
+    let k1 : QualifiedName := qn_of (ModulePath.mk [Identifier.id "a"]) (NamePath.mk [Identifier.id "one"]) in
+    let k2 : QualifiedName := qn_of (ModulePath.mk [Identifier.id "b"]) (NamePath.mk [Identifier.id "two"]) in
+    let m : HashMap QualifiedName I64 := qn_map_insert k1 1 (qn_map_insert k2 2 qn_map_empty) in
+    match qn_map_lookup k1 m {
+        Option.some v =>
+            I64.beq v 1 && match qn_map_lookup k2 m {
+                Option.some w => I64.beq w 2,
+                Option.none => false,
+            },
+        Option.none => false,
+    }
+
+#[test]
+def test_modpath_map_round_trips : Bool :=
+    let p1 : ModulePath := ModulePath.mk [Identifier.id "std", Identifier.id "list"] in
+    let p2 : ModulePath := ModulePath.mk [Identifier.id "init"] in
+    let m : HashMap ModulePath I64 := modpath_map_insert p1 1 (modpath_map_insert p2 2 modpath_map_empty) in
+    match modpath_map_lookup p1 m {
+        Option.some v =>
+            I64.beq v 1 && match modpath_map_lookup p2 m {
+                Option.some w => I64.beq w 2,
+                Option.none => false,
+            },
+        Option.none => false,
     }

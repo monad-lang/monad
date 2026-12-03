@@ -23,13 +23,13 @@
 /// file (the loader can register one file under two module paths).
 use lang::types {
     Attribute, Class, ClassDef, Decl, DeclGroup, Def, Identifier, InductConstructor,
-    Inductive, Instance, Multiplicity, ModulePath, NamePath, Param, SortLevel, Struct,
-    StructField, Term, TypeConstraint, Visibility, show_identifier, show_module_path,
-    show_name_path,
+    Inductive, Instance, Multiplicity, ModulePath, NamePath, Param, QualifiedName, SortLevel,
+    Struct, StructField, Term, TypeConstraint, Visibility, modpath_map_empty, modpath_map_insert,
+    modpath_map_lookup, npath_extend, qn_map_empty, qn_map_insert, qn_map_lookup, qn_of,
+    qualified_name_of_npath, qualified_symbol_name, show_name_path,
 }
 use lang::name_text {unqualify_def_name}
 use std::map {HashMap, HashMap.to_list}
-use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 
 // --- The checked declaration family ------------------------------------
 
@@ -133,17 +133,17 @@ pub struct Checked.Table {
     decls : List Checked.Decl,
     /// Qualified name -> declaration. The kind-specific indexes below are
     /// views of the same entries.
-    by_name : HashMap String Checked.Decl,
-    /// Module path (dotted) -> that module's declarations, in order.
-    by_module : HashMap String (List Checked.Decl),
-    defs : HashMap String Checked.Def,
-    inductives : HashMap String Checked.Inductive,
-    /// Qualified constructor spelling (`Maybe.some`) -> constructor.
-    constructors : HashMap String Checked.InductConstructor,
-    structs : HashMap String Checked.Struct,
-    classes : HashMap String Checked.Class,
-    /// Qualified class-method spelling (`Show.show`) -> method.
-    class_methods : HashMap String Checked.ClassDef,
+    by_name : HashMap QualifiedName Checked.Decl,
+    /// Module path -> that module's declarations, in order.
+    by_module : HashMap ModulePath (List Checked.Decl),
+    defs : HashMap QualifiedName Checked.Def,
+    inductives : HashMap QualifiedName Checked.Inductive,
+    /// Qualified constructor name (`Maybe.some`) -> constructor.
+    constructors : HashMap QualifiedName Checked.InductConstructor,
+    structs : HashMap QualifiedName Checked.Struct,
+    classes : HashMap QualifiedName Checked.Class,
+    /// Qualified class-method name (`Show.show`) -> method.
+    class_methods : HashMap QualifiedName Checked.ClassDef,
     /// Instances stay a LIST: they are dispatched structurally, and their
     /// order is instance-resolution order.
     instances : List Checked.Instance,
@@ -151,14 +151,14 @@ pub struct Checked.Table {
 
 struct TableAcc {
     decls : List Checked.Decl,
-    by_name : HashMap String Checked.Decl,
-    by_module : HashMap String (List Checked.Decl),
-    defs : HashMap String Checked.Def,
-    inductives : HashMap String Checked.Inductive,
-    constructors : HashMap String Checked.InductConstructor,
-    structs : HashMap String Checked.Struct,
-    classes : HashMap String Checked.Class,
-    class_methods : HashMap String Checked.ClassDef,
+    by_name : HashMap QualifiedName Checked.Decl,
+    by_module : HashMap ModulePath (List Checked.Decl),
+    defs : HashMap QualifiedName Checked.Def,
+    inductives : HashMap QualifiedName Checked.Inductive,
+    constructors : HashMap QualifiedName Checked.InductConstructor,
+    structs : HashMap QualifiedName Checked.Struct,
+    classes : HashMap QualifiedName Checked.Class,
+    class_methods : HashMap QualifiedName Checked.ClassDef,
     instances : List Checked.Instance,
 }
 
@@ -505,15 +505,33 @@ with Checked {
     Checked.Inductive.mk (dict_type_name c) List.empty
         (Term.sort (SortLevel.concrete 1)) (List.cons mk_con List.empty) List.empty c.vis
 
+    /// The `QualifiedName` a declaration is indexed under. The loader
+    /// qualifies every name to `module::name` (Stage 0c); a name with no
+    /// `::` breaks the table's contract and is reported, never guessed.
+    def decl_key (d : Checked.Decl) : Result String QualifiedName :=
+    match qualified_name_of_npath (decl_name d) {
+        Option.some qn => Result.ok qn,
+        Option.none => Result.err
+            (String.concat "unqualified checked declaration: " (show_name_path (decl_name d))),
+    }
+
+    /// A constructor's qualified name: the owning type's `qname` with the
+    /// constructor's own spelling as one more segment.
+    def ctor_key (typ : QualifiedName) (ctor : NamePath) : QualifiedName :=
+    qn_of typ.qmod (npath_extend typ.qname (Identifier.id (show_name_path ctor)))
+
+    def method_key (cls : QualifiedName) (method : Identifier) : QualifiedName :=
+    qn_of cls.qmod (npath_extend cls.qname method)
+
     def table_acc_empty : TableAcc :=
-    let no_decl : HashMap String Checked.Decl := str_map_empty in
-    let no_bucket : HashMap String (List Checked.Decl) := str_map_empty in
-    let no_def : HashMap String Checked.Def := str_map_empty in
-    let no_ind : HashMap String Checked.Inductive := str_map_empty in
-    let no_ctor : HashMap String Checked.InductConstructor := str_map_empty in
-    let no_struct : HashMap String Checked.Struct := str_map_empty in
-    let no_class : HashMap String Checked.Class := str_map_empty in
-    let no_method : HashMap String Checked.ClassDef := str_map_empty in
+    let no_decl : HashMap QualifiedName Checked.Decl := qn_map_empty in
+    let no_bucket : HashMap ModulePath (List Checked.Decl) := modpath_map_empty in
+    let no_def : HashMap QualifiedName Checked.Def := qn_map_empty in
+    let no_ind : HashMap QualifiedName Checked.Inductive := qn_map_empty in
+    let no_ctor : HashMap QualifiedName Checked.InductConstructor := qn_map_empty in
+    let no_struct : HashMap QualifiedName Checked.Struct := qn_map_empty in
+    let no_class : HashMap QualifiedName Checked.Class := qn_map_empty in
+    let no_method : HashMap QualifiedName Checked.ClassDef := qn_map_empty in
     { decls := List.empty,
         by_name := no_decl,
         by_module := no_bucket,
@@ -525,29 +543,23 @@ with Checked {
         class_methods := no_method,
         instances := List.empty }
 
-    def ctor_key (typ_name : NamePath) (ctor : NamePath) : String :=
-    String.concat (String.concat (show_name_path typ_name) ".") (show_name_path ctor)
-
-    def method_key (cls : NamePath) (method : Identifier) : String :=
-    String.concat (String.concat (show_name_path cls) ".") (show_identifier method)
-
     #[partial]
-    def table_acc_add_ctors (acc : TableAcc) (typ_name : NamePath) (cs : List Checked.InductConstructor) : TableAcc :=
+    def table_acc_add_ctors (acc : TableAcc) (typ : QualifiedName) (cs : List Checked.InductConstructor) : TableAcc :=
     match cs {
         List.empty => acc,
         List.cons c rest =>
             let next : TableAcc :=
-                { acc with constructors := str_map_insert (ctor_key typ_name c.name) c acc.constructors } in
-            table_acc_add_ctors next typ_name rest,
+                { acc with constructors := qn_map_insert (ctor_key typ c.name) c acc.constructors } in
+            table_acc_add_ctors next typ rest,
     }
 
     #[partial]
-    def table_acc_add_methods (acc : TableAcc) (cls : NamePath) (ms : List Checked.ClassDef) : TableAcc :=
+    def table_acc_add_methods (acc : TableAcc) (cls : QualifiedName) (ms : List Checked.ClassDef) : TableAcc :=
     match ms {
         List.empty => acc,
         List.cons m rest =>
             let next : TableAcc :=
-                { acc with class_methods := str_map_insert (method_key cls m.name) m acc.class_methods } in
+                { acc with class_methods := qn_map_insert (method_key cls m.name) m acc.class_methods } in
             table_acc_add_methods next cls rest,
     }
 
@@ -569,32 +581,36 @@ with Checked {
                     instances := List.cons x acc.instances } in
             Result.ok added,
         _ =>
-            let key : String := show_name_path (decl_name d) in
-            match str_map_lookup key acc.by_name {
-                Option.some _ => Result.err (String.concat "duplicate checked declaration: " key),
-                Option.none =>
-                    let added : TableAcc :=
-                        { acc with
-                            decls := List.cons d acc.decls,
-                            by_name := str_map_insert key d acc.by_name } in
-                    match d {
-                        Checked.Decl.def_cd x =>
-                            let indexed : TableAcc :=
-                                { added with defs := str_map_insert key x added.defs } in
-                            Result.ok indexed,
-                        Checked.Decl.inductive_cd x =>
-                            let with_ind : TableAcc :=
-                                { added with inductives := str_map_insert key x added.inductives } in
-                            Result.ok (table_acc_add_ctors with_ind x.name x.constructors),
-                        Checked.Decl.struct_cd x =>
-                            let indexed : TableAcc :=
-                                { added with structs := str_map_insert key x added.structs } in
-                            Result.ok indexed,
-                        Checked.Decl.class_cd x =>
-                            let with_cls : TableAcc :=
-                                { added with classes := str_map_insert key x added.classes } in
-                            Result.ok (table_acc_add_methods with_cls x.name x.methods),
-                        Checked.Decl.instance_cd _ => Result.ok added,
+            match decl_key d {
+                Result.err e => Result.err e,
+                Result.ok key =>
+                    match qn_map_lookup key acc.by_name {
+                        Option.some _ => Result.err
+                            (String.concat "duplicate checked declaration: " (qualified_symbol_name key)),
+                        Option.none =>
+                            let added : TableAcc :=
+                                { acc with
+                                    decls := List.cons d acc.decls,
+                                    by_name := qn_map_insert key d acc.by_name } in
+                            match d {
+                                Checked.Decl.def_cd x =>
+                                    let indexed : TableAcc :=
+                                        { added with defs := qn_map_insert key x added.defs } in
+                                    Result.ok indexed,
+                                Checked.Decl.inductive_cd x =>
+                                    let with_ind : TableAcc :=
+                                        { added with inductives := qn_map_insert key x added.inductives } in
+                                    Result.ok (table_acc_add_ctors with_ind key x.constructors),
+                                Checked.Decl.struct_cd x =>
+                                    let indexed : TableAcc :=
+                                        { added with structs := qn_map_insert key x added.structs } in
+                                    Result.ok indexed,
+                                Checked.Decl.class_cd x =>
+                                    let with_cls : TableAcc :=
+                                        { added with classes := qn_map_insert key x added.classes } in
+                                    Result.ok (table_acc_add_methods with_cls key x.methods),
+                                Checked.Decl.instance_cd _ => Result.ok added,
+                            },
                     },
             },
     }
@@ -640,14 +656,14 @@ with Checked {
                         Result.ok pair =>
                             let next : TableAcc := table_acc_of_pair pair in
                             let bucket : List Checked.Decl := List.reverse (bucket_of_pair pair) in
-                            let mod_key : String := show_module_path path in
-                            let prev : List Checked.Decl := match str_map_lookup mod_key next.by_module {
-                                Option.some ps => ps,
-                                Option.none => List.empty,
-                            } in
+                            let prev : List Checked.Decl :=
+                                match modpath_map_lookup path next.by_module {
+                                    Option.some ps => ps,
+                                    Option.none => List.empty,
+                                } in
                             let merged : List Checked.Decl := List.append prev bucket in
                             let added : TableAcc :=
-                                { next with by_module := str_map_insert mod_key merged next.by_module } in
+                                { next with by_module := modpath_map_insert path merged next.by_module } in
                             table_build_groups added rest,
                     },
             },
@@ -671,36 +687,25 @@ with Checked {
     // group. A name with no `::` is unqualified, which breaks the type's
     // contract and is reported rather than silently bucketed.
 
-    def qualified_module_key (name : NamePath) : Result String String :=
-    let spelled : String := show_name_path name in
-    match String.split spelled "::" {
-        List.cons m rest =>
-            match rest {
-                List.empty => Result.err (String.concat "unqualified checked declaration: " spelled),
-                List.cons _ _ => Result.ok m,
-            },
-        List.empty => Result.err (String.concat "unqualified checked declaration: " spelled),
-    }
-
-    def table_acc_add_with_module (acc : TableAcc) (mod_key : String) (cd : Checked.Decl)
+    def table_acc_add_with_module (acc : TableAcc) (mod_path : ModulePath) (cd : Checked.Decl)
     : Result String TableAcc :=
     match table_acc_add_decl acc cd {
         Result.err e => Result.err e,
         Result.ok next =>
             let prev : List Checked.Decl :=
-                match str_map_lookup mod_key next.by_module {
+                match modpath_map_lookup mod_path next.by_module {
                     Option.some ps => ps,
                     Option.none => List.empty,
                 } in
             let added : TableAcc :=
-                { next with by_module := str_map_insert mod_key (List.cons cd prev) next.by_module } in
+                { next with by_module := modpath_map_insert mod_path (List.cons cd prev) next.by_module } in
             Result.ok added,
     }
 
     def table_build_one (acc : TableAcc) (cd : Checked.Decl) : Result String TableAcc :=
-    match qualified_module_key (decl_name cd) {
+    match decl_key cd {
         Result.err e => Result.err e,
-        Result.ok mod_key => table_acc_add_with_module acc mod_key cd,
+        Result.ok key => table_acc_add_with_module acc key.qmod cd,
     }
 
     /// `table_acc_add_decl` accumulates `decls` reversed; the module buckets
@@ -717,13 +722,13 @@ with Checked {
     }
 
     #[partial]
-    def reverse_buckets (ms : List (Pair String (List Checked.Decl)))
-    (acc : HashMap String (List Checked.Decl)) : HashMap String (List Checked.Decl) :=
+    def reverse_buckets (ms : List (Pair ModulePath (List Checked.Decl)))
+    (acc : HashMap ModulePath (List Checked.Decl)) : HashMap ModulePath (List Checked.Decl) :=
     match ms {
         List.empty => acc,
         List.cons p rest =>
             match p {
-                Pair.pair k ds => reverse_buckets rest (str_map_insert k (List.reverse ds) acc),
+                Pair.pair k ds => reverse_buckets rest (modpath_map_insert k (List.reverse ds) acc),
             },
     }
 
@@ -735,8 +740,8 @@ with Checked {
     match built {
         Result.err e => Result.err e,
         Result.ok acc =>
-            let buckets : HashMap String (List Checked.Decl) :=
-                reverse_buckets (HashMap.to_list acc.by_module) str_map_empty in
+            let buckets : HashMap ModulePath (List Checked.Decl) :=
+                reverse_buckets (HashMap.to_list acc.by_module) modpath_map_empty in
             Result.ok (Checked.Table.mk (List.reverse acc.decls) acc.by_name buckets
                 acc.defs acc.inductives acc.constructors acc.structs acc.classes
                 acc.class_methods (List.reverse acc.instances)),
@@ -753,31 +758,31 @@ with Checked {
     // --- Lookups -----------------------------------------------------------
 
     /// Qualified name -> any declaration.
-    pub def table_find (t : Checked.Table) (name : NamePath) : Option Checked.Decl :=
-    str_map_lookup (show_name_path name) t.by_name
+    pub def table_find (t : Checked.Table) (key : QualifiedName) : Option Checked.Decl :=
+    qn_map_lookup key t.by_name
 
-    pub def table_def (t : Checked.Table) (name : NamePath) : Option Checked.Def :=
-    str_map_lookup (show_name_path name) t.defs
+    pub def table_def (t : Checked.Table) (key : QualifiedName) : Option Checked.Def :=
+    qn_map_lookup key t.defs
 
-    pub def table_inductive (t : Checked.Table) (name : NamePath) : Option Checked.Inductive :=
-    str_map_lookup (show_name_path name) t.inductives
+    pub def table_inductive (t : Checked.Table) (key : QualifiedName) : Option Checked.Inductive :=
+    qn_map_lookup key t.inductives
 
-    pub def table_struct (t : Checked.Table) (name : NamePath) : Option Checked.Struct :=
-    str_map_lookup (show_name_path name) t.structs
+    pub def table_struct (t : Checked.Table) (key : QualifiedName) : Option Checked.Struct :=
+    qn_map_lookup key t.structs
 
-    pub def table_class (t : Checked.Table) (name : NamePath) : Option Checked.Class :=
-    str_map_lookup (show_name_path name) t.classes
+    pub def table_class (t : Checked.Table) (key : QualifiedName) : Option Checked.Class :=
+    qn_map_lookup key t.classes
 
-    pub def table_ctor (t : Checked.Table) (typ_name : NamePath) (ctor : NamePath)
+    pub def table_ctor (t : Checked.Table) (typ : QualifiedName) (ctor : NamePath)
     : Option Checked.InductConstructor :=
-    str_map_lookup (ctor_key typ_name ctor) t.constructors
+    qn_map_lookup (ctor_key typ ctor) t.constructors
 
-    pub def table_class_method (t : Checked.Table) (cls : NamePath) (method : Identifier)
+    pub def table_class_method (t : Checked.Table) (cls : QualifiedName) (method : Identifier)
     : Option Checked.ClassDef :=
-    str_map_lookup (method_key cls method) t.class_methods
+    qn_map_lookup (method_key cls method) t.class_methods
 
     pub def table_decls_of_module (t : Checked.Table) (path : ModulePath) : List Checked.Decl :=
-    match str_map_lookup (show_module_path path) t.by_module {
+    match modpath_map_lookup path t.by_module {
         Option.some ds => ds,
         Option.none => List.empty,
     }
@@ -801,16 +806,19 @@ with Checked {
             match d {
                 Checked.Decl.instance_cd _ => validate_table_go rest t acc,
                 _ =>
-                    let key : String := show_name_path (decl_name d) in
-                    match str_map_lookup key t.by_name {
-                        Option.none =>
-                            validate_table_go rest t
-                                (List.cons (String.concat "unindexed: " key) acc),
-                        Option.some found =>
-                            if decl_is_same_kind d found
-                            then validate_table_go rest t acc
-                            else validate_table_go rest t
-                                (List.cons (String.concat "kind mismatch: " key) acc),
+                    match decl_key d {
+                        Result.err e => validate_table_go rest t (List.cons e acc),
+                        Result.ok key =>
+                            match qn_map_lookup key t.by_name {
+                                Option.none =>
+                                    validate_table_go rest t
+                                        (List.cons (String.concat "unindexed: " (qualified_symbol_name key)) acc),
+                                Option.some found =>
+                                    if decl_is_same_kind d found
+                                    then validate_table_go rest t acc
+                                    else validate_table_go rest t
+                                        (List.cons (String.concat "kind mismatch: " (qualified_symbol_name key)) acc),
+                            },
                     },
             },
     }
@@ -824,13 +832,13 @@ with Checked {
         Checked.Decl.instance_cd _ => match b { Checked.Decl.instance_cd _ => true, _ => false },
     }
 
-    def bucket_len (p : Pair String (List Checked.Decl)) : I64 :=
+    def bucket_len (p : Pair ModulePath (List Checked.Decl)) : I64 :=
     match p {
         Pair.pair _ ds => List.length ds,
     }
 
     #[partial]
-    def count_module_buckets (ms : List (Pair String (List Checked.Decl))) : I64 :=
+    def count_module_buckets (ms : List (Pair ModulePath (List Checked.Decl))) : I64 :=
     match ms {
         List.empty => 0,
         List.cons p rest => I64.add (bucket_len p) (count_module_buckets rest),

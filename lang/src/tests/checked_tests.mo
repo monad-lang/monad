@@ -4,7 +4,7 @@
 use lang::types {
     Class, ClassDef, Decl, DeclGroup, Def, Identifier, InductConstructor, Inductive,
     Instance, ModulePath, Multiplicity, NamePath, OpenFilter, Operator, Struct, StructField,
-    Term, UseFilter, Visibility, show_name_path,
+    Term, UseFilter, Visibility, qn_map_empty, qn_of, show_name_path,
 }
 use lib::checked {
     Checked.Decl, Checked.InductConstructor, Checked.Inductive, Checked.Table,
@@ -15,7 +15,6 @@ use lib::checked {
     Checked.table_of_groups, Checked.table_struct, Checked.validate_table,
 }
 use lib::scope {dict_synthetic_inductive, struct_synthetic_inductive}
-use llvm::strmap {str_map_empty}
 use std::list {List.any}
 
 def np1 (s : String) : NamePath := NamePath.mk [Identifier.id s]
@@ -50,15 +49,15 @@ def an_instance (name : String) (cls : String) : Decl :=
 /// Every pre-check form, plus one of each form that must survive: five
 /// survive, five are dropped.
 def mixed_decls : List Decl :=
-    [a_def "a.foo",
+    [a_def "a::foo",
         Decl.use_d (mp1 "a") UseFilter.use_bare true,
         Decl.open_d (np1 "a") OpenFilter.open_all,
-        Decl.infix_d (Operator.mk "+") (np1 "a.foo") Visibility.pub_,
+        Decl.infix_d (Operator.mk "+") (np1 "a::foo") Visibility.pub_,
         a_macro_def "m",
-        an_inductive "a.Maybe" "some",
-        a_class "a.Show" "show",
-        a_struct "a.Point" "x",
-        an_instance "a.show_i64" "a.Show"]
+        an_inductive "a::Maybe" "some",
+        a_class "a::Show" "show",
+        a_struct "a::Point" "x",
+        an_instance "a::show_i64" "a::Show"]
 
 def vis_same (a : Visibility) (b : Visibility) : Bool :=
     match a {
@@ -113,11 +112,11 @@ def test_conversion_drops_precheck_forms : Bool :=
         Result.err _ => false,
         Result.ok t =>
             I64.beq (List.length t.decls) 5
-                && has_named t.decls "a.foo"
-                && has_named t.decls "a.Maybe"
-                && has_named t.decls "a.Show"
-                && has_named t.decls "a.Point"
-                && has_named t.decls "a.show_i64",
+                && has_named t.decls "a::foo"
+                && has_named t.decls "a::Maybe"
+                && has_named t.decls "a::Show"
+                && has_named t.decls "a::Point"
+                && has_named t.decls "a::show_i64",
     }
 
 #[test]
@@ -133,34 +132,34 @@ def test_clean_table_validates : Bool :=
 #[test]
 def test_indexes_agree_with_the_flat_list : Bool :=
     let groups : List DeclGroup :=
-        [DeclGroup.mk (mp1 "a") [a_def "a.foo"], DeclGroup.mk (mp1 "b") [a_def "b.foo"]] in
+        [DeclGroup.mk (mp1 "a") [a_def "a::foo"], DeclGroup.mk (mp1 "b") [a_def "b::foo"]] in
     match Checked.table_of_groups groups {
         Result.err _ => false,
         Result.ok t =>
-            let a_def_ := Checked.table_def t (np2 "a" "foo") in
-            let b_def_ := Checked.table_def t (np2 "b" "foo") in
+            let a_def_ := Checked.table_def t (qn_of (mp1 "a") (np1 "foo")) in
+            let b_def_ := Checked.table_def t (qn_of (mp1 "b") (np1 "foo")) in
             let a_bucket := Checked.table_decls_of_module t (mp1 "a") in
             let b_bucket := Checked.table_decls_of_module t (mp1 "b") in
             let found_a := match a_def_ { Option.some _ => true, Option.none => false } in
             let found_b := match b_def_ { Option.some _ => true, Option.none => false } in
-            let any_ := match Checked.table_find t (np2 "a" "foo") {
+            let any_ := match Checked.table_find t (qn_of (mp1 "a") (np1 "foo")) {
                 Option.some _ => true,
                 Option.none => false,
             } in
             found_a && found_b && any_
                 && I64.beq (List.length a_bucket) 1
                 && I64.beq (List.length b_bucket) 1
-                && has_named a_bucket "a.foo"
-                && has_named b_bucket "b.foo"
+                && has_named a_bucket "a::foo"
+                && has_named b_bucket "b::foo"
                 && I64.beq (List.length (Checked.validate_table t)) 0,
     }
 
 #[test]
 def test_duplicate_qualified_name_is_rejected : Bool :=
-    let doubled : List Decl := [a_def "a.foo", a_def "a.foo"] in
+    let doubled : List Decl := [a_def "a::foo", a_def "a::foo"] in
     match Checked.table_of_groups [DeclGroup.mk (mp1 "a") doubled] {
         Result.ok _ => false,
-        Result.err msg => String.beq msg "duplicate checked declaration: a.foo",
+        Result.err msg => String.beq msg "duplicate checked declaration: a::foo",
     }
 
 #[test]
@@ -168,23 +167,23 @@ def test_kind_indexes : Bool :=
     match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
         Result.ok t =>
-            let ctor := match Checked.table_ctor t (np1 "a.Maybe") (np1 "some") {
+            let ctor := match Checked.table_ctor t (qn_of (mp1 "a") (np1 "Maybe")) (np1 "some") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let method_ := match Checked.table_class_method t (np1 "a.Show") (Identifier.id "show") {
+            let method_ := match Checked.table_class_method t (qn_of (mp1 "a") (np1 "Show")) (Identifier.id "show") {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let ind := match Checked.table_inductive t (np1 "a.Maybe") {
+            let ind := match Checked.table_inductive t (qn_of (mp1 "a") (np1 "Maybe")) {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let cls := match Checked.table_class t (np1 "a.Show") {
+            let cls := match Checked.table_class t (qn_of (mp1 "a") (np1 "Show")) {
                 Option.some _ => true,
                 Option.none => false,
             } in
-            let st := match Checked.table_struct t (np1 "a.Point") {
+            let st := match Checked.table_struct t (qn_of (mp1 "a") (np1 "Point")) {
                 Option.some _ => true,
                 Option.none => false,
             } in
@@ -198,7 +197,7 @@ def test_gate_catches_a_lost_index : Bool :=
     match Checked.table_of_groups [DeclGroup.mk (mp1 "a") mixed_decls] {
         Result.err _ => false,
         Result.ok t =>
-            let broken : Checked.Table := { t with by_name := str_map_empty } in
+            let broken : Checked.Table := { t with by_name := qn_map_empty } in
             I64.gt (List.length (Checked.validate_table broken)) 0,
     }
 
@@ -244,7 +243,7 @@ def test_flat_builder_recovers_module_buckets : Bool :=
                     },
                 List.empty => false,
             } in
-            let found := match Checked.table_def t (np1 "a::baz") {
+            let found := match Checked.table_def t (qn_of (mp1 "a") (np1 "baz")) {
                 Option.some _ => true,
                 Option.none => false,
             } in

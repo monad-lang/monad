@@ -76,7 +76,7 @@ use lib::typecheck::meta_reflect {
 // consumers convert back through the inverse bridge until S5.6.
 use lang::checked {
     Checked.Decl, Checked.Def, Checked.decls_of_decls, Checked.decls_to_decls,
-    Checked.def_of_def, Checked.def_to_def, Checked.table_of_decls,
+    Checked.def_of_def, Checked.def_to_def,
 }
 // Deliberately does NOT import `list_append`: this module declares its
 // own (see the comment above it), and AGENTS.md item 19 records that the

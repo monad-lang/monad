@@ -16,8 +16,8 @@ use std::path {Path}
 // out of caution about naming `std.map`'s exports — see
 // std/map_tests.mo's note for why that caution is gone.
 use std::map {
-    HashMap, HashMap.bucket_insert_str, HashMap.bucket_lookup_str,
-    HashMap.bucket_of, HashMap.empty_buckets, HashMap.get_bucket,
+    HashMap, HashMap.bucket_insert, HashMap.bucket_insert_str, HashMap.bucket_lookup,
+    HashMap.bucket_lookup_str, HashMap.bucket_of, HashMap.empty_buckets, HashMap.get_bucket,
     HashMap.merge_buckets, HashMap.set_bucket, HashMap.to_list, map,
 }
 use std::list {List.intercalate}
@@ -700,6 +700,92 @@ pub def qualified_name_set_member (key : QualifiedName) (s : QualifiedNameSet) :
                         Option.none => false,
                     },
             },
+    }
+
+/// Split the loader's qualified declaration spelling (`mod.path::Name.path`)
+/// into its `QualifiedName` halves. Exactly one `::` is required: a module
+/// half cannot contain `::`, and a name with no split is unqualified, which
+/// the checked table rejects rather than bucketing somewhere invented.
+pub def qualified_name_of_npath (np : NamePath) : Option QualifiedName :=
+    match String.split (show_name_path np) "::" {
+        List.cons m rest =>
+            match rest {
+                List.empty => Option.none,
+                List.cons n more =>
+                    match more {
+                        List.empty =>
+                            Option.some (QualifiedName.mk
+                                (ModulePath.mk (dotted_identifiers m))
+                                (NamePath.mk (dotted_identifiers n))),
+                        List.cons _ _ => Option.none,
+                    },
+            },
+        List.empty => Option.none,
+    }
+
+/// A `.`-joined spelling as `Identifier` segments. `NamePath`/`ModulePath`
+/// values built from source spellings may be one dotted identifier or several
+/// segments; both render identically, and these tables key on the rendering.
+def dotted_identifiers (s : String) : List Identifier :=
+    List.map Identifier.id (String.split s ".")
+
+/// `QualifiedName`-keyed `HashMap` helpers, monomorphic on purpose: they
+/// bypass `Map`'s typeclass dispatch (see `str_map_*`'s own rationale) and
+/// key on `show_qualified_name`, which is injective (`::` cannot occur in
+/// either half). The bucket primitives are the generic ones, called with
+/// concrete comparators rather than class dispatch.
+pub def qn_map_empty {V : Type} : HashMap QualifiedName V := HashMap.map HashMap.empty_buckets
+
+def qn_lt (a : QualifiedName) (b : QualifiedName) : Bool :=
+    String.lt (show_qualified_name a) (show_qualified_name b)
+
+def qn_gt (a : QualifiedName) (b : QualifiedName) : Bool :=
+    String.gt (show_qualified_name a) (show_qualified_name b)
+
+pub def qn_map_insert {V : Type} (key : QualifiedName) (val : V) (m : HashMap QualifiedName V) : HashMap QualifiedName V :=
+    match m {
+        HashMap.map buckets =>
+            let bs := Shared.of buckets in
+            let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
+            let bucket := HashMap.get_bucket (Shared.get bs) idx in
+            let new_bucket := HashMap.bucket_insert (Shared.of qn_lt) (Shared.of qn_gt) key val bucket in
+            HashMap.map (HashMap.set_bucket (Shared.get bs) idx new_bucket)
+    }
+
+pub def qn_map_lookup {V : Type} (key : QualifiedName) (m : HashMap QualifiedName V) : Option V :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
+            let bucket := HashMap.get_bucket buckets idx in
+            HashMap.bucket_lookup (Shared.of qn_lt) (Shared.of qn_gt) (Shared.of key) bucket
+    }
+
+/// The `ModulePath` twin of `qn_map_*`, for the checked table's `by_module`
+/// bucket. Keyed on `show_module_path` (the dotted rendering).
+pub def modpath_map_empty {V : Type} : HashMap ModulePath V := HashMap.map HashMap.empty_buckets
+
+def modpath_m_lt (a : ModulePath) (b : ModulePath) : Bool :=
+    String.lt (show_module_path a) (show_module_path b)
+
+def modpath_m_gt (a : ModulePath) (b : ModulePath) : Bool :=
+    String.gt (show_module_path a) (show_module_path b)
+
+pub def modpath_map_insert {V : Type} (key : ModulePath) (val : V) (m : HashMap ModulePath V) : HashMap ModulePath V :=
+    match m {
+        HashMap.map buckets =>
+            let bs := Shared.of buckets in
+            let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
+            let bucket := HashMap.get_bucket (Shared.get bs) idx in
+            let new_bucket := HashMap.bucket_insert (Shared.of modpath_m_lt) (Shared.of modpath_m_gt) key val bucket in
+            HashMap.map (HashMap.set_bucket (Shared.get bs) idx new_bucket)
+    }
+
+pub def modpath_map_lookup {V : Type} (key : ModulePath) (m : HashMap ModulePath V) : Option V :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
+            let bucket := HashMap.get_bucket buckets idx in
+            HashMap.bucket_lookup (Shared.of modpath_m_lt) (Shared.of modpath_m_gt) (Shared.of key) bucket
     }
 
 pub instance Show ModulePath {
