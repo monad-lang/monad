@@ -303,13 +303,59 @@ def CheckResult.proj_ctor (env : Environment) (struct_name : Name) (idx : I64)
 /// Instantiate the constructor's universes, take the `(numParams + idx)`-th
 /// domain, then instantiate its parameters with the scrutinee's arguments.
 def CheckResult.proj_ctor_field (cv : ConstructorVal) (struct_name : Name) (idx : I64) (sc_ty : Expr) : CheckResult :=
-    let target : I64 := I64.add (ConstructorVal.num_params_of cv) idx in
     let ctor_ty : Expr :=
         Expr.instantiate_levels (ConstructorVal.levels_of cv)
             (Expr.head_levels sc_ty) (ConstructorVal.ty_of cv) in
-    match CheckResult.nth_domain ctor_ty target {
-        Option.some dom => check_ok (Expr.instantiate_rev (Expr.get_app_args sc_ty) dom),
+    let params : List Expr := Expr.get_app_args sc_ty in
+    let peeled : Expr := CheckResult.subst_ctor_params ctor_ty params in
+    match CheckResult.nth_field peeled struct_name idx sc_ty 0i64 {
+        Option.some dom => check_ok dom,
         Option.none => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
+    }
+
+/// Substitute a constructor's PARAMETERS one at a time from the FRONT of its type.
+///
+/// The parameters are the OUTERMOST binders, so `instantiate_rev` is the wrong
+/// tool: it replaces the innermost `n` binders and lowers everything above them,
+/// leaving a reference to a parameter looking like a reference to a field.
+/// Repeated `instantiate` on the body is exactly beta for a `Pi` -- it consumes
+/// the front binder and lowers the rest correctly.
+#[terminating]
+def CheckResult.subst_ctor_params (ty : Expr) (args : List Expr) : Expr :=
+    match args {
+        List.empty => ty,
+        List.cons a rest =>
+            match ty {
+                expr_forall _ _ _ body => CheckResult.subst_ctor_params (Expr.instantiate a body) rest,
+                _ => ty,
+            },
+    }
+
+/// The type of field `idx`, walking past the earlier fields by replacing each with
+/// its own PROJECTION of the scrutinee.
+///
+/// `nth_domain` alone is not enough once a field's type is a `Pi`: the type of
+/// `ofNat` is `Pi (n), OfNat alpha n`, whose `alpha` sits ABOVE the earlier
+/// fields, so the indices are only right once those binders are gone. Replacing
+/// field `k` with `proj struct k sc` removes exactly one binder and lowers every
+/// outer reference by one -- the telescope analogue of `instantiate` on a lambda
+/// body.
+///
+/// This is what a projection MEANS: the field's type read at this scrutinee, whose
+/// earlier fields are not independent values.
+#[terminating]
+def CheckResult.nth_field (ty : Expr) (struct_name : Name) (idx : I64) (sc_ty : Expr)
+    (i : I64) : Option Expr :=
+    match ty {
+        expr_forall _ _ dom body =>
+            match I64.beq i idx {
+                true => Option.some dom,
+                false =>
+                    CheckResult.nth_field
+                        (Expr.instantiate (expr_proj struct_name i sc_ty) body)
+                        struct_name idx sc_ty (I64.add i 1i64),
+            },
+        _ => Option.none,
     }
 
 /// The domain of the `n`-th `Π` binder of `ty`, 0-based. Recursion is on the
