@@ -4054,6 +4054,107 @@ def test_similar_binder_ignores_mult : Bool :=
     Similar.similar (binder_named_mult (Identifier.id "x") Multiplicity.many)
         (binder_named_mult (Identifier.id "x") Multiplicity.linear)
 
+// --- The checked declaration family ---
+//
+// The post-check payloads. They live beside `Term` (and here rather than in
+// `lang/checked.mo`) because the scope tables below store them:
+// `Checked.Param`, `Checked.Inductive`, `Checked.Class` and
+// `Checked.Instance` are what `ScopeData` holds once the legacy family is
+// gone. `lang/checked.mo` owns the operations and re-exports these types.
+
+pub struct Checked.Param {
+    name : Identifier,
+    type_ : Term,
+    mult : Multiplicity,
+    default : Option Term,
+    attrs : List Attribute,
+}
+
+pub struct Checked.Def {
+    /// Fully qualified.
+    name : NamePath,
+    typ : Term,
+    term : Term,
+    constraints : List TypeConstraint,
+    attrs : List Attribute,
+    vis : Visibility,
+    params : List Checked.Param,
+}
+
+pub struct Checked.InductConstructor {
+    /// The constructor's own local name (`some`); the qualified spelling
+    /// is the owning inductive's name plus this one.
+    name : NamePath,
+    params : List Checked.Param,
+    typ : Term,
+}
+
+pub struct Checked.Inductive {
+    /// Fully qualified.
+    name : NamePath,
+    params : List Checked.Param,
+    typ : Term,
+    constructors : List Checked.InductConstructor,
+    attrs : List Attribute,
+    vis : Visibility,
+}
+
+pub struct Checked.ClassDef {
+    name : Identifier,
+    typ : Term,
+    default : Option Term,
+}
+
+pub struct Checked.Class {
+    /// Fully qualified (a class's `Identifier` carries its dots already,
+    /// exactly like a `def String.beq`'s `NamePath` does).
+    name : NamePath,
+    params : List Checked.Param,
+    constraints : List TypeConstraint,
+    methods : List Checked.ClassDef,
+    vis : Visibility,
+    sort : Option Term,
+    determined : List Checked.Param,
+}
+
+pub struct Checked.StructField {
+    name : Identifier,
+    typ : Term,
+    default : Option Term,
+    mult : Multiplicity,
+}
+
+pub struct Checked.Struct {
+    /// Fully qualified.
+    name : NamePath,
+    fields : List Checked.StructField,
+    attrs : List Attribute,
+    vis : Visibility,
+}
+
+pub struct Checked.Instance {
+    /// Fully qualified. An unnamed instance qualifies to its module's
+    /// prefix; instances are matched structurally, never by name.
+    name : NamePath,
+    cls : NamePath,
+    constraints : List TypeConstraint,
+    args : List Term,
+    vis : Visibility,
+    implicit_params : List Checked.Param,
+    defs : List Checked.Def,
+}
+
+/// Exactly the five post-check declaration forms. Adding a sixth is a
+/// design change, not a refactor: anything else belongs to a pre-check
+/// pass (see this module's header).
+pub type Checked.Decl {
+    def_cd (Checked.Def),
+    inductive_cd (Checked.Inductive),
+    struct_cd (Checked.Struct),
+    class_cd (Checked.Class),
+    instance_cd (Checked.Instance),
+}
+
 // --- Phase 2: Scope types ---
 
 // Infix operator binding. Maps an operator symbol to a definition path.

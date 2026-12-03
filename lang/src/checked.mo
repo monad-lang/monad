@@ -32,98 +32,15 @@ use lang::name_text {unqualify_def_name}
 use std::map {HashMap, HashMap.to_list}
 
 // --- The checked declaration family ------------------------------------
+//
+// The payload types live in `lang::types`, beside `Term` and the scope
+// tables that store them; this module owns the operations. The re-export
+// keeps `use lang::checked {Checked.Decl, ...}` as the import surface.
 
-pub struct Checked.Param {
-    name : Identifier,
-    type_ : Term,
-    mult : Multiplicity,
-    default : Option Term,
-    attrs : List Attribute,
-}
-
-pub struct Checked.Def {
-    /// Fully qualified.
-    name : NamePath,
-    typ : Term,
-    term : Term,
-    constraints : List TypeConstraint,
-    attrs : List Attribute,
-    vis : Visibility,
-    params : List Checked.Param,
-}
-
-pub struct Checked.InductConstructor {
-    /// The constructor's own local name (`some`); the qualified spelling
-    /// is the owning inductive's name plus this one.
-    name : NamePath,
-    params : List Checked.Param,
-    typ : Term,
-}
-
-pub struct Checked.Inductive {
-    /// Fully qualified.
-    name : NamePath,
-    params : List Checked.Param,
-    typ : Term,
-    constructors : List Checked.InductConstructor,
-    attrs : List Attribute,
-    vis : Visibility,
-}
-
-pub struct Checked.ClassDef {
-    name : Identifier,
-    typ : Term,
-    default : Option Term,
-}
-
-pub struct Checked.Class {
-    /// Fully qualified (a class's `Identifier` carries its dots already,
-    /// exactly like a `def String.beq`'s `NamePath` does).
-    name : NamePath,
-    params : List Checked.Param,
-    constraints : List TypeConstraint,
-    methods : List Checked.ClassDef,
-    vis : Visibility,
-    sort : Option Term,
-    determined : List Checked.Param,
-}
-
-pub struct Checked.StructField {
-    name : Identifier,
-    typ : Term,
-    default : Option Term,
-    mult : Multiplicity,
-}
-
-pub struct Checked.Struct {
-    /// Fully qualified.
-    name : NamePath,
-    fields : List Checked.StructField,
-    attrs : List Attribute,
-    vis : Visibility,
-}
-
-pub struct Checked.Instance {
-    /// Fully qualified. An unnamed instance qualifies to its module's
-    /// prefix; instances are matched structurally, never by name.
-    name : NamePath,
-    cls : NamePath,
-    constraints : List TypeConstraint,
-    args : List Term,
-    vis : Visibility,
-    implicit_params : List Checked.Param,
-    defs : List Checked.Def,
-}
-
-/// Exactly the five post-check declaration forms. Adding a sixth is a
-/// design change, not a refactor: anything else belongs to a pre-check
-/// pass (see this module's header).
-pub type Checked.Decl {
-    def_cd (Checked.Def),
-    inductive_cd (Checked.Inductive),
-    struct_cd (Checked.Struct),
-    class_cd (Checked.Class),
-    instance_cd (Checked.Instance),
+pub use lib::types {
+    Checked.Class, Checked.ClassDef, Checked.Decl, Checked.Def, Checked.Inductive,
+    Checked.InductConstructor, Checked.Instance, Checked.Param, Checked.Struct,
+    Checked.StructField,
 }
 
 // --- The table ---------------------------------------------------------
