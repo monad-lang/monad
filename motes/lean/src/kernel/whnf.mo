@@ -565,12 +565,21 @@ def WhnfResult.iota_args (e : Expr) (spine_len : I64) (nfields : I64) : Option (
     }
 
 /// The fixed arguments are in hand; the major premise is the next one.
+///
+/// NO reversal here. `iota_take` already returns the fixed arguments in
+/// application order, and `iota_fields` appends in order, so the spine grows
+/// left-to-right and ends up as `[parameters, motives, minors, fields]` -- the
+/// order the rule's `rhs` binds. Reversing the accumulator again (which an
+/// earlier version did) put the minors where the parameters go, so
+/// `Nat.below motive (Nat.succ k)` applied a minor premise to a lambda and left
+/// `(lam t, Sort u) x3` as an unreduced beta-redex that `whnf` then reported as
+/// a NORMAL FORM. That is what rejected `Init`'s `Nat.brecOn`.
 def WhnfResult.iota_take_major (e : Expr) (fixed_args : List Expr) (spine_len : I64)
     (nfields : I64) : Option (List Expr) :=
     match List.get spine_len (Expr.get_app_args e) {
         Option.none => Option.none,
         Option.some major =>
-            WhnfResult.iota_fields (Expr.get_app_args major) nfields (List.reverse fixed_args),
+            WhnfResult.iota_fields (Expr.get_app_args major) nfields fixed_args,
     }
 
 /// The first `n` elements of `args`, in order.
@@ -605,7 +614,6 @@ def WhnfResult.iota_fields (field_args : List Expr) (nfields : I64) (acc : List 
 /// present the spine is `[r, f, h, q]`; `Quot.mk`'s are `{r} (a)`, so the major
 /// premise is `[r, a]`. This is Lean's reduction rule and the reason quotients
 /// are sound rather than axiomatic.
-#[partial]
 #[partial]
 def WhnfResult.quot_lift (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
     match Expr.get_app_args_nth e 2i64 {

@@ -117,42 +117,67 @@ pub def KernelError.to_string (err : KernelError) : String :=
             String.concat "malformed declaration: " what,
     }
 
-/// A structural description of a term, with ONE LEVEL of structure: the head
-/// and, for a `Π`, its domain. A bare `(forall)` on both sides of a mismatch
-/// says nothing actionable -- `expected (forall) = (forall)` is what a user saw
-/// while chasing `Eq.refl` -- so the summary renders the parts that differ.
+/// A structural description of a term, to a fixed DEPTH.
+///
+/// One level is not enough to diagnose a real rejection: `expected Pi : const Nat
+/// . const PProd applied to 2` says what the mismatch is but not WHICH subterm,
+/// and a term like `Nat.below motive (Nat.succ n)` appears three times inside
+/// `Nat.brecOn`'s body. So this renders four levels and then elides.
 ///
 /// Not a pretty-printer, and deliberately not: a printer that pretended to be
-/// exact would be the thing that drifts from the term it claims to show.
+/// exact would be the thing that drifts from the term it claims to show, and the
+/// binder names it would print carry no meaning (de Bruijn indices do).
 #[partial]
 def KernelError.term_summary (e : Expr) : String :=
-    match e {
-        expr_var i => String.concat "var " (I64.to_string i),
-        expr_sort u => String.concat "Sort " (Level.to_string u),
-        expr_const nm _ => String.concat "const " (Name.to_string nm),
-        expr_app _ _ =>
-            String.concat "("
-                (String.concat (KernelError.term_summary (Expr.get_app_fn e))
-                    (String.concat " applied to "
-                        (String.concat (I64.to_string (Expr.get_app_num_args e)) ")"))),
-        expr_lam _ _ ty body =>
-            String.concat "lambda : "
-                (String.concat (KernelError.term_summary ty)
-                    (String.concat " . " (KernelError.term_summary body))),
-        expr_forall _ _ ty body =>
-            String.concat "Pi : "
-                (String.concat (KernelError.term_summary ty)
-                    (String.concat " . " (KernelError.term_summary body))),
-        expr_let _ ty _ body =>
-            String.concat "let : "
-                (String.concat (KernelError.term_summary ty)
-                    (String.concat " . " (KernelError.term_summary body))),
-        expr_lit l =>
-            match l {
-                literal_nat d => String.concat "nat literal " d,
-                literal_str _ => "string literal",
+    KernelError.render 7i64 e
+
+/// `depth` levels of structure, then `...`.
+#[partial]
+def KernelError.render (depth : I64) (e : Expr) : String :=
+    match I64.gt depth 0i64 {
+        false => "...",
+        true =>
+            match e {
+                expr_var i => String.concat "x" (I64.to_string i),
+                expr_sort u => String.concat "Sort " (Level.to_string u),
+                expr_const nm _ => Name.to_string nm,
+                expr_app _ _ =>
+                    String.concat "("
+                        (String.concat (KernelError.render (I64.sub depth 1i64) (Expr.get_app_fn e))
+                            (String.concat " "
+                                (String.concat
+                                    (I64.to_string (Expr.get_app_num_args e))
+                                    (String.concat " args)" "")))),
+                expr_lam _ _ ty body =>
+                    String.concat "(lam : "
+                        (String.concat (KernelError.render (I64.sub depth 1i64) ty)
+                            (String.concat " . "
+                                (String.concat (KernelError.render (I64.sub depth 1i64) body)
+                                    ")"))),
+                expr_forall _ _ ty body =>
+                    String.concat "(Pi : "
+                        (String.concat (KernelError.render (I64.sub depth 1i64) ty)
+                            (String.concat " . "
+                                (String.concat (KernelError.render (I64.sub depth 1i64) body)
+                                    ")"))),
+                expr_let _ ty _ body =>
+                    String.concat "(let : "
+                        (String.concat (KernelError.render (I64.sub depth 1i64) ty)
+                            (String.concat " . "
+                                (String.concat (KernelError.render (I64.sub depth 1i64) body)
+                                    ")"))),
+                expr_lit l =>
+                    match l {
+                        literal_nat d => String.concat "nat " d,
+                        literal_str _ => "string",
+                    },
+                expr_proj nm i sc =>
+                    String.concat "(proj "
+                        (String.concat (Name.to_string nm)
+                            (String.concat "."
+                                (String.concat (I64.to_string i)
+                                    (String.concat " "
+                                        (String.concat (KernelError.render (I64.sub depth 1i64) sc)
+                                            ")"))))),
             },
-        expr_proj nm i _ =>
-            String.concat "projection ."
-                (String.concat (I64.to_string i) (String.concat " of " (Name.to_string nm))),
     }
