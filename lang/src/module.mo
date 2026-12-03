@@ -7816,8 +7816,16 @@ pub struct PreparedDecls {
 pub def prepare_decl_groups (target_mp : ModulePath) (groups : List DeclGroupS) : PreparedDecls :=
     let prepared : List DeclGroupS := precheck_decl_groups groups in
     let flat : List DeclS := decl_groups_s_flatten prepared in
+    // ONE owner -- the target's -- exactly as the pre-S5.7 build did
+    // (`build_scope_from_decls target_mp flat`). The checker's elaborated
+    // scope stamps each group's own path (`build_scope_from_groups_s`); the
+    // BUILD's elaboration resolves class-method dictionary calls against
+    // the target-stamped shape, and switching it to per-group owners
+    // changed the answer: acorn's `Copy` defaults stopped resolving
+    // (`no instance of Copy for (Pair ...)`). Keep parity with the proven
+    // build path here; moving it is S5.8's job, with the checker.
     let scope_data : ScopeData :=
-        refine_scope_instances_s flat (build_scope_from_groups_s prepared) in
+        refine_scope_instances_s flat (build_scope_from_decls_s target_mp flat) in
     let scope : Scope :=
         { module_id := target_mp, scope := scope_data, parent := Option.none, elaboration_pass := false } in
     { scope := scope, decls := surface_decls_to_legacy flat }
