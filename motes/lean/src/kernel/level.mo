@@ -320,9 +320,47 @@ def Level.norm_max_pair (a : Level) (b : Level) : Level :=
         _ => Level.max_by_rank a b,
     }
 
-/// The fallback when no identity applies: sorted, duplicate-free, re-folded.
+/// The fallback when no identity applies: both sides FLATTENED into one sorted,
+/// duplicate-free list and re-folded.
+///
+/// Flattening is the associativity of `max`, and without it `max (max 1 u) v` and
+/// `max u (max 1 v)` -- the same level, since `max` is associative, commutative and
+/// idempotent -- came out as two different normal forms. Measured against Lean's own
+/// `Level.isEquiv`, which says they are equivalent, while we answered "not equal";
+/// that is what rejected `Init`'s `DecidableRel` with `expected Sort max max (0 + 1)
+/// u v = Sort max u max (0 + 1) v`.
+///
+/// A self-consistent normalizer cannot detect this, which is why the answer has to
+/// come from Lean: the generated differential corpus happened not to contain the
+/// shape (both sides nested with DIFFERENT members), so 2000 cases passed while this
+/// pair still disagreed.
 def Level.max_by_rank (a : Level) (b : Level) : Level :=
-    Level.rebuild_max (Level.insert_sorted a (Level.insert_sorted b List.empty))
+    Level.rebuild_max (Level.insert_all (Level.flatten_max a) (Level.flatten_max b))
+
+/// The members of a `max` tree, as a list. A non-`max` level is its own member.
+#[terminating]
+def Level.flatten_max (l : Level) : List Level :=
+    match l {
+        level_max x y =>
+            Level.append_levels (Level.flatten_max x) (Level.flatten_max y),
+        _ => List.cons l List.empty,
+    }
+
+/// Append two member lists.
+#[terminating]
+def Level.append_levels (xs : List Level) (ys : List Level) : List Level :=
+    match xs {
+        List.empty => ys,
+        List.cons x rest => List.cons x (Level.append_levels rest ys),
+    }
+
+/// Insert every member of `ys` into the sorted, duplicate-free `xs`.
+#[terminating]
+def Level.insert_all (xs : List Level) (ys : List Level) : List Level :=
+    match ys {
+        List.empty => xs,
+        List.cons y rest => Level.insert_all (Level.insert_sorted y xs) rest,
+    }
 
 /// `imax l1 l2`: `0` when `l2` is `0`, else `max l1 l2` with the identities
 /// `imax 0 l = l` and `imax l l = l` applied.
