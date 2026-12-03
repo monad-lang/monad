@@ -1,4 +1,4 @@
-use lang::types {Minor, map_minors, minor_bodies,
+use lang::types {Minor, map_minors, minor_bodies, type_alias_map_insert, type_alias_map_lookup,
     Attribute, Binder, Class, ClassDef, Con, CubicalPrim, DebugName, Decl, DeclGroup, Def, Elim,
     NameSet,
     FieldPattern, FieldPatternEntry, Identifier, InductConstructor, Inductive,
@@ -322,7 +322,7 @@ pub def build_scope_from_groups (groups : List DeclGroup) : ScopeData :=
     // correctness-preserving, not because it explains the bulk of any
     // single regression.
     if decls_have_aliasable_decls all_decls
-    then alias_decls_in_scope all_decls with_builtins
+    then alias_groups_in_scope groups with_builtins
     else with_builtins
 
 /// Refine the instance registry's wildcards the same way the syntactic
@@ -428,19 +428,31 @@ def decls_have_aliasable_decls (decl_list : List Decl) : Bool :=
             }
     }
 
-def alias_decls_in_scope (decl_list : List Decl) (acc : ScopeData) : ScopeData :=
+def alias_decls_in_scope (module_ : ModulePath) (decl_list : List Decl) (acc : ScopeData) : ScopeData :=
     match decl_list {
         List.empty => acc,
-        List.cons d ds => alias_decls_in_scope ds (alias_one_decl d acc)
+        List.cons d ds => alias_decls_in_scope module_ ds (alias_one_decl module_ d acc)
     }
 
-def alias_one_decl (d : Decl) (acc : ScopeData) : ScopeData :=
+def alias_one_decl (module_ : ModulePath) (d : Decl) (acc : ScopeData) : ScopeData :=
     match d {
         Decl.use_d path filter _public => apply_use_filter acc path filter,
-        Decl.open_d path filter => apply_open_filter acc path filter,
+        Decl.open_d path filter => apply_open_filter acc module_ path filter,
         Decl.scoped_open_d path filter inner =>
-            alias_one_decl inner (apply_open_filter acc path filter),
+            alias_one_decl module_ inner (apply_open_filter acc module_ path filter),
         _ => acc
+    }
+
+/// Fold pass 2 group by group so an `open`'s TYPE aliases are recorded under
+/// that group's own module. `def_refs` aliasing stays flat (unchanged), so
+/// this does not narrow any existing def/`use` behaviour.
+def alias_groups_in_scope (groups : List DeclGroup) (acc : ScopeData) : ScopeData :=
+    match groups {
+        List.empty => acc,
+        List.cons g rest =>
+            match g {
+                DeclGroup.mk path decls => alias_groups_in_scope rest (alias_decls_in_scope path decls acc),
+            },
     }
 
 // --- Aliasing: register a bare/renamed name pointing at an already-real entry ---
@@ -450,61 +462,49 @@ def alias_one_decl (d : Decl) (acc : ScopeData) : ScopeData :=
 /// same `ScopeDef`, different key, matching how `scope_data_add_def`
 /// already inserts under whatever `.name` it's handed.
 ///
-/// An opened member can name a TYPE as well as a def. The `def_refs` entry
-/// makes a bare name resolvable in a term, but a type annotation resolves
-/// through `inductives`/`class_index`, so those tables are aliased too
-/// (`alias_type_entries`).
+/// Type aliases are a separate, module-scoped table (`type_alias_note`):
+/// mutating the shared `inductives`/`class_index` here would let one
+/// module's `open` shadow another module's type for the whole program.
 def alias_def (acc : ScopeData) (real_path : NamePath) (alias_name : Identifier) : ScopeData :=
-    let with_def : ScopeData :=
-        match scope_data_find_def acc real_path {
-            Option.some sd =>
-                match sd {
-                    mk _ module_ sig body vis =>
-                        let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
-                        let aliased : ScopeDef := {
-                            name := alias_np,
-                            module := module_,
-                            sig := sig,
-                            body := body,
-                            // An alias is the same declaration under another
-                            // key, so it carries the same visibility.
-                            vis := vis,
-                        } in
-                        scope_data_add_def acc aliased
+    match scope_data_find_def acc real_path {
+        Option.some sd =>
+            match sd {
+                mk _ module_ sig body vis =>
+                    let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
+                    let aliased : ScopeDef := {
+                        name := alias_np,
+                        module := module_,
+                        sig := sig,
+                        body := body,
+                        // An alias is the same declaration under another
+                        // key, so it carries the same visibility.
+                        vis := vis,
+                    } in
+                    scope_data_add_def acc aliased
+            },
+        Option.none => acc
+    }
+
+/// Record an `open`ed TYPE under the opening module: `bare -> target` in
+/// `ScopeData.type_aliases`. Only a target that really is an inductive
+/// (structs are synthetic inductives) or a class is recorded; opens of plain
+/// defs stay in `def_refs`. The lookup side consults this table last, so the
+/// open fills a gap but never steals an existing binding.
+def type_alias_note (acc : ScopeData) (module_ : ModulePath) (bare : Identifier) (target : NamePath)
+    : ScopeData :=
+    let is_type : Bool :=
+        match name_map_lookup target acc.inductives {
+            Option.some _ => true,
+            Option.none =>
+                match class_index_find (scope_data_class_index acc) target {
+                    Option.some _ => true,
+                    Option.none => false,
                 },
-            Option.none => acc,
         } in
-    alias_type_entries with_def real_path alias_name
-
-/// The type-table half of `alias_def`: an inductive (structs are registered
-/// as synthetic inductives, so this covers them) and a class's index entry,
-/// renamed to the bare alias so `scope_find_inductive`/`scope_find_class`
-/// answer for it. The class is added to `class_index` only -- `classes` is
-/// the dictionary-resolution scan and must keep each class exactly once.
-def alias_type_entries (acc : ScopeData) (real_path : NamePath) (alias_name : Identifier) : ScopeData :=
-    let alias_np : NamePath := NamePath.mk (List.cons alias_name List.empty) in
-    let with_ind : ScopeData :=
-        match scope_data_find_inductive acc real_path {
-            Option.some ind => scope_data_add_inductive acc (rename_inductive ind alias_np),
-            Option.none => acc,
-        } in
-    match class_index_find (scope_data_class_index acc) real_path {
-        Option.some cls =>
-            { with_ind with class_index := class_index_add (rename_class cls alias_name) with_ind.class_index },
-        Option.none => with_ind,
-    }
-
-def rename_inductive (ind : Inductive) (name : NamePath) : Inductive :=
-    match ind {
-        Inductive.mk { params, typ, constructors, attrs, vis, .. } =>
-            Inductive.mk name params typ constructors attrs vis,
-    }
-
-def rename_class (cls : Class) (name : Identifier) : Class :=
-    match cls {
-        Class.mk { params, constraints, methods, vis, sort, determined, .. } =>
-            Class.mk name params constraints methods vis sort determined,
-    }
+    if is_type
+    then { acc with type_aliases :=
+        type_alias_map_insert (show_module_path module_) (show_identifier bare) target acc.type_aliases }
+    else acc
 
 def path_extend (path : ModulePath) (name : Identifier) : ModulePath :=
     match path {
@@ -536,16 +536,19 @@ def npath_extend (np : NamePath) (name : Identifier) : NamePath :=
         NamePath.mk ids => NamePath.mk (list_append ids (List.cons name List.empty))
     }
 
-def apply_open_filter (acc : ScopeData) (path : NamePath) (filter : OpenFilter) : ScopeData :=
+def apply_open_filter (acc : ScopeData) (module_ : ModulePath) (path : NamePath) (filter : OpenFilter) : ScopeData :=
     match filter {
         OpenFilter.open_all => acc,
-        OpenFilter.open_only names => apply_open_names acc path names
+        OpenFilter.open_only names => apply_open_names acc module_ path names
     }
 
-def apply_open_names (acc : ScopeData) (path : NamePath) (names : List Identifier) : ScopeData :=
+def apply_open_names (acc : ScopeData) (module_ : ModulePath) (path : NamePath) (names : List Identifier) : ScopeData :=
     match names {
         List.empty => acc,
-        List.cons n rest => apply_open_names (alias_def acc (npath_extend path n) n) path rest
+        List.cons n rest =>
+            let target : NamePath := npath_extend path n in
+            let with_def : ScopeData := alias_def acc target n in
+            apply_open_names (type_alias_note with_def module_ n target) module_ path rest
     }
 
 def apply_use_filter (acc : ScopeData) (path : ModulePath) (filter : UseFilter) : ScopeData :=
@@ -732,7 +735,7 @@ pub def build_scope_from_groups_s (groups : List DeclGroupS) : ScopeData :=
     let with_decls : ScopeData := build_scope_from_groups_s_go groups empty in
     let with_builtins : ScopeData := add_builtins with_decls in
     if decls_have_aliasable_decls_s all_decls
-    then alias_decls_in_scope_s all_decls with_builtins
+    then alias_groups_in_scope_s groups with_builtins
     else with_builtins
 
 def build_scope_from_groups_s_go (groups : List DeclGroupS) (acc : ScopeData) : ScopeData :=
@@ -786,19 +789,28 @@ def decls_have_aliasable_decls_s (decl_list : List DeclS) : Bool :=
 /// its one wrapped declaration, exactly like the legacy twin -- the
 /// filter's aliases are applied BEFORE the inner declaration's own, so a
 /// nested shadowing alias wins the same way.
-def alias_decls_in_scope_s (decl_list : List DeclS) (acc : ScopeData) : ScopeData :=
+def alias_decls_in_scope_s (module_ : ModulePath) (decl_list : List DeclS) (acc : ScopeData) : ScopeData :=
     match decl_list {
         List.empty => acc,
-        List.cons d ds => alias_decls_in_scope_s ds (alias_one_decl_s d acc),
+        List.cons d ds => alias_decls_in_scope_s module_ ds (alias_one_decl_s module_ d acc),
     }
 
-def alias_one_decl_s (d : DeclS) (acc : ScopeData) : ScopeData :=
+def alias_one_decl_s (module_ : ModulePath) (d : DeclS) (acc : ScopeData) : ScopeData :=
     match d {
         DeclS.use_ds path filter _public => apply_use_filter acc path filter,
-        DeclS.open_ds path filter => apply_open_filter acc path filter,
+        DeclS.open_ds path filter => apply_open_filter acc module_ path filter,
         DeclS.scoped_open_ds path filter inner =>
-            alias_one_decl_s inner (apply_open_filter acc path filter),
+            alias_one_decl_s module_ inner (apply_open_filter acc module_ path filter),
         _ => acc,
+    }
+
+def alias_groups_in_scope_s (groups : List DeclGroupS) (acc : ScopeData) : ScopeData :=
+    match groups {
+        List.empty => acc,
+        List.cons g rest =>
+            match g {
+                DeclGroupS.mk path decls => alias_groups_in_scope_s rest (alias_decls_in_scope_s path decls acc),
+            },
     }
 
 /// `declared_type_names`'s surface twin: the same three declaration kinds
@@ -1163,10 +1175,20 @@ pub def scope_globals (s : Scope) : ScopeData := s.scope
 
 pub def scope_find_inductive (name : NamePath) (s : Scope) : Result ScopeError Inductive :=
     let g : ScopeData := scope_globals s in
-    let result : Option Inductive := scope_data_find_inductive g name in
-    match result {
+    match scope_data_find_inductive g name {
         Option.some ind => ok ind,
-        Option.none => err (ScopeError.inductive_not_found name)
+        Option.none =>
+            // Last resort: a per-module `open` type alias. The lookup is
+            // deliberately last so an existing exact/unique owner wins and
+            // an open cannot steal a `use` or declaration binding.
+            match type_alias_map_lookup (show_module_path s.module_id) (show_name_path name) g.type_aliases {
+                Option.some target =>
+                    match name_map_lookup target g.inductives {
+                        Option.some ind => ok ind,
+                        Option.none => err (ScopeError.inductive_not_found name),
+                    },
+                Option.none => err (ScopeError.inductive_not_found name)
+            }
     }
 
 // --- scope_find_class: the real `Class` (params/constraints/ordered
@@ -1192,7 +1214,15 @@ def scope_data_dict_classes (sd : ScopeData) : NameSet :=
     sd.dict_classes
 
 pub def scope_find_class (name : NamePath) (s : Scope) : Option Class :=
-    class_index_find (scope_data_class_index (scope_globals s)) name
+    let g : ScopeData := scope_globals s in
+    match class_index_find (scope_data_class_index g) name {
+        Option.some cls => Option.some cls,
+        Option.none =>
+            match type_alias_map_lookup (show_module_path s.module_id) (show_name_path name) g.type_aliases {
+                Option.some target => class_index_find (scope_data_class_index g) target,
+                Option.none => Option.none,
+            },
+    }
 
 // --- scope_find_inductive_by_constructor ---
 

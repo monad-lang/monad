@@ -18,6 +18,7 @@ use lang::types {
     name_map_merge, bare_name_map_merge, name_set_union,
     module_map_empty, module_map_insert, module_map_lookup, module_map_values,
     name_path_set_empty, name_path_set_insert, name_path_set_member,
+    type_alias_map_merge,
     use_bare, use_glob, use_items, use_name, use_rename, use_sub, use_sub_rename,
     visibility_beq, ModuleMap, NamePathSet, module_path_as_npath, name_path_similar,
 }
@@ -1952,6 +1953,10 @@ def merge_scope_data (sd1 : ScopeData) (sd2 : ScopeData) : ScopeData :=
         // `Option.none` fallback for anything not declared in the file
         // being checked.
         def_sigs := name_map_merge sd1.def_sigs sd2.def_sigs,
+        // Per-module `open` type aliases: union with `sd1` winning, like
+        // every sibling table above. The maps are keyed by module, so the
+        // two inputs normally touch disjoint keys.
+        type_aliases := type_alias_map_merge sd1.type_aliases sd2.type_aliases,
         // A UNION of owner lists (`bare_name_map_merge`), not
         // `merge_buckets`: the values are lists, and a key noted by
         // both inputs would phantom-ambiguate the miss fallbacks that

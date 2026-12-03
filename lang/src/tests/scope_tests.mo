@@ -1,5 +1,5 @@
 use lang::types {
-    Attribute, Class, ClassDef, Decl, DebugName, Def, Identifier, InductConstructor, Inductive,
+    Attribute, Class, ClassDef, Decl, DeclGroup, DebugName, Def, Identifier, InductConstructor, Inductive,
     Infix, Instance, InstanceKey, LocalScope, LocalVar, Module, ModulePath, ModuleRegistry,
     NamePath, NameSet, NameRef, OpenFilter, Param, QualifiedName, Scope, ScopeData, ScopeDef,
     ScopeError, ScopeInstance, Similar, Term, TypeConstraint, Visibility, binder_binder, many,
@@ -9,6 +9,7 @@ use lang::types {
 }
 use lang::scope {
     LocalTypeBinding, add_constraint_dict_params, bind_term_vars, build_scope_from_decls,
+    build_scope_from_groups,
     build_scope_from_modules, find_constraint_bound_carrier_any, infer_carrier_type,
     list_append, lookup_binding, mk, npath_eq, placeholder_carrier, refine_scope_instances,
     resolve_def_in_scope_by_name,
@@ -779,7 +780,7 @@ def test_open_brings_a_type_name_into_scope : Bool :=
     } in
     match scope_find_inductive (NamePath.mk [Identifier.id "Param"]) s {
         Result.ok found =>
-            match found { Inductive.mk { name, .. } => String.beq (show_name_path name) "Param" },
+            match found { Inductive.mk { name, .. } => String.beq (show_name_path name) "Ns.Param" },
         Result.err _ => false,
     }
 
@@ -1401,3 +1402,61 @@ def test_synthesized_dict_name_has_one_qualifier : Bool :=
                 && String.beq (show_name_path name) "prelude::__Dict_HAdd_add_hadd",
         Option.none => false,
     }
+
+/// An `open` type alias must not steal a bare name that already has a unique
+/// owner -- the rule that keeps `motes/json`'s `use parsec::{ParseError}`
+/// meaning parsec's type despite the file's own `open Json {ParseError}`.
+#[test]
+def test_open_type_alias_does_not_steal_an_existing_bare_owner : Bool :=
+    let mod_path : ModulePath := ModulePath.mk [Identifier.id "Test"] in
+    let other_name : NamePath := NamePath.mk [Identifier.id "Other::Param"] in
+    let other : Inductive :=
+        Inductive.mk other_name List.empty (sort_n 1) List.empty List.empty Visibility.package_private in
+    let ns_name : NamePath := NamePath.mk [Identifier.id "Ns", Identifier.id "Param"] in
+    let ns : Inductive :=
+        Inductive.mk ns_name List.empty (sort_n 1) List.empty List.empty Visibility.package_private in
+    let open_decl : Decl :=
+        Decl.open_d (NamePath.mk [Identifier.id "Ns"]) (OpenFilter.open_only [Identifier.id "Param"]) in
+    let sd : ScopeData :=
+        build_scope_from_decls mod_path [Decl.inductive_d other, Decl.inductive_d ns, open_decl] in
+    let s : Scope := {
+        module_id := mod_path,
+        scope := sd,
+        parent := Option.none,
+        elaboration_pass := false,
+    } in
+    match scope_find_inductive (NamePath.mk [Identifier.id "Param"]) s {
+        Result.ok found =>
+            match found { mk name _ _ _ _ _ => String.beq (show_name_path name) "Other::Param" },
+        Result.err _ => false,
+    }
+
+/// An `open` type alias is recorded for the opening module only: a lookup
+/// from another module id must not see it.
+#[test]
+def test_open_type_alias_is_module_scoped : Bool :=
+    let mod_a : ModulePath := ModulePath.mk [Identifier.id "A"] in
+    let mod_b : ModulePath := ModulePath.mk [Identifier.id "B"] in
+    let ns_name : NamePath := NamePath.mk [Identifier.id "Ns", Identifier.id "Param"] in
+    let ns : Inductive :=
+        Inductive.mk ns_name List.empty (sort_n 1) List.empty List.empty Visibility.package_private in
+    let open_decl : Decl :=
+        Decl.open_d (NamePath.mk [Identifier.id "Ns"]) (OpenFilter.open_only [Identifier.id "Param"]) in
+    let groups : List DeclGroup :=
+        [DeclGroup.mk mod_a [Decl.inductive_d ns, open_decl], DeclGroup.mk mod_b List.empty] in
+    let sd : ScopeData := build_scope_from_groups groups in
+    let in_a : Bool :=
+        match scope_find_inductive (NamePath.mk [Identifier.id "Param"]) {
+            module_id := mod_a, scope := sd, parent := Option.none, elaboration_pass := false,
+        } {
+            Result.ok _ => true,
+            Result.err _ => false,
+        } in
+    let in_b : Bool :=
+        match scope_find_inductive (NamePath.mk [Identifier.id "Param"]) {
+            module_id := mod_b, scope := sd, parent := Option.none, elaboration_pass := false,
+        } {
+            Result.ok _ => true,
+            Result.err _ => false,
+        } in
+    Bool.and in_a (Bool.not in_b)

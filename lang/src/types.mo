@@ -729,6 +729,122 @@ pub def qualified_name_of_npath (np : NamePath) : Option QualifiedName :=
 def dotted_identifiers (s : String) : List Identifier :=
     List.map Identifier.id (String.split s ".")
 
+/// The per-module alias table: consumer module rendering -> bare spelling ->
+/// target declaration. Monomorphic on purpose (see `str_map_*`'s dispatch
+/// rationale); the table is only touched by the scope build and the two
+/// type lookups.
+def name_path_map_empty : HashMap String NamePath := HashMap.map HashMap.empty_buckets
+
+def name_path_map_insert (key : String) (val : NamePath) (m : HashMap String NamePath) : HashMap String NamePath :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash key) in
+            let bucket := HashMap.get_bucket buckets idx in
+            let new_bucket := HashMap.bucket_insert_str key val bucket in
+            HashMap.map (HashMap.set_bucket buckets idx new_bucket)
+    }
+
+def name_path_map_lookup (key : String) (m : HashMap String NamePath) : Option NamePath :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash key) in
+            HashMap.bucket_lookup_str key (HashMap.get_bucket buckets idx)
+    }
+
+def type_alias_outer_empty : HashMap String (HashMap String NamePath) := HashMap.map HashMap.empty_buckets
+
+def type_alias_outer_insert (key : String) (val : HashMap String NamePath)
+    (m : HashMap String (HashMap String NamePath)) : HashMap String (HashMap String NamePath) :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash key) in
+            let bucket := HashMap.get_bucket buckets idx in
+            let new_bucket := HashMap.bucket_insert_str key val bucket in
+            HashMap.map (HashMap.set_bucket buckets idx new_bucket)
+    }
+
+def type_alias_outer_lookup (key : String) (m : HashMap String (HashMap String NamePath))
+    : Option (HashMap String NamePath) :=
+    match m {
+        HashMap.map buckets =>
+            let idx := HashMap.bucket_of (String.hash key) in
+            HashMap.bucket_lookup_str key (HashMap.get_bucket buckets idx)
+    }
+
+/// Per-module `open` type aliases: consumer module rendering -> bare spelling
+/// -> target declaration name. Consulted by the checker only after a bare
+/// name has missed both its exact and unique-owner lookups, so an explicit
+/// `open` adds names without stealing a declaration or import binding.
+/// A nominal wrapper like `NameMap`/`BareNameMap`, so `ScopeData`'s fields
+/// stay typed by their role rather than by their backing map.
+pub type TypeAliasMap {
+    type_alias_map (HashMap String (HashMap String NamePath))
+}
+
+pub def type_alias_map_empty : TypeAliasMap := TypeAliasMap.type_alias_map type_alias_outer_empty
+
+pub def type_alias_map_insert (module_ : String) (bare : String) (target : NamePath)
+    (m : TypeAliasMap) : TypeAliasMap :=
+    match m {
+        TypeAliasMap.type_alias_map hm =>
+            let inner : HashMap String NamePath :=
+                match type_alias_outer_lookup module_ hm {
+                    Option.some im => im,
+                    Option.none => name_path_map_empty,
+                } in
+            let updated : HashMap String NamePath := name_path_map_insert bare target inner in
+            TypeAliasMap.type_alias_map (type_alias_outer_insert module_ updated hm),
+    }
+
+pub def type_alias_map_lookup (module_ : String) (bare : String) (m : TypeAliasMap) : Option NamePath :=
+    match m {
+        TypeAliasMap.type_alias_map hm =>
+            match type_alias_outer_lookup module_ hm {
+                Option.some im => name_path_map_lookup bare im,
+                Option.none => Option.none,
+            },
+    }
+
+#[partial]
+def type_alias_map_merge_inner (pairs : List (Pair String NamePath)) (im : HashMap String NamePath) : HashMap String NamePath :=
+    match pairs {
+        List.empty => im,
+        List.cons p rest =>
+            match p {
+                Pair.pair bare target =>
+                    type_alias_map_merge_inner rest (name_path_map_insert bare target im),
+            },
+    }
+
+#[partial]
+def type_alias_map_merge_outer (pairs : List (Pair String (HashMap String NamePath)))
+    (m : HashMap String (HashMap String NamePath)) : HashMap String (HashMap String NamePath) :=
+    match pairs {
+        List.empty => m,
+        List.cons p rest =>
+            match p {
+                Pair.pair module_ inner =>
+                    let existing : HashMap String NamePath :=
+                        match type_alias_outer_lookup module_ m {
+                            Option.some im => im,
+                            Option.none => name_path_map_empty,
+                        } in
+                    let merged : HashMap String NamePath :=
+                        type_alias_map_merge_inner (HashMap.to_list inner) existing in
+                    type_alias_map_merge_outer rest (type_alias_outer_insert module_ merged m),
+            },
+    }
+
+/// `merge_scope_data`'s union: `a`'s entries win (it is the earlier side).
+pub def type_alias_map_merge (a b : TypeAliasMap) : TypeAliasMap :=
+    match a {
+        TypeAliasMap.type_alias_map ahm =>
+            match b {
+                TypeAliasMap.type_alias_map bhm =>
+                    TypeAliasMap.type_alias_map (type_alias_map_merge_outer (HashMap.to_list ahm) bhm),
+            },
+    }
+
 /// `QualifiedName`-keyed `HashMap` helpers, monomorphic on purpose: they
 /// bypass `Map`'s typeclass dispatch (see `str_map_*`'s own rationale) and
 /// key on `show_qualified_name`, which is injective (`::` cannot occur in
@@ -4314,6 +4430,11 @@ pub struct ScopeData {
     /// `classes` by bare spelling (`ClassIndex`); kept in step with it at
     /// every site that changes `classes`.
     class_index : ClassIndex := class_index_empty,
+    /// Per-module `open` type aliases (see `type_alias_map_*`): consumer
+    /// module rendering -> bare spelling -> target name. `scope_find_inductive`
+    /// and `scope_find_class` consult it only after the bare name has missed
+    /// both its exact and unique-owner lookups.
+    type_aliases : TypeAliasMap := type_alias_map_empty,
     infixes : List Infix,
     conflicts : List ScopeConflict,
     // `name_map_empty` (an ordinary def over `HashMap.map

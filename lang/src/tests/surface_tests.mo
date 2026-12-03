@@ -966,8 +966,8 @@ def test_alias_decls_in_scope_s_agrees_with_the_legacy_alias_pass : Bool :=
                 ParseResult.success _ open_s =>
                     let path : ModulePath := ModulePath.mk [Identifier.id "t"] in
                     let base : ScopeData := build_scope_from_decls_s path base_s in
-                    let surface : ScopeData := alias_decls_in_scope_s open_s base in
-                    let legacy : ScopeData := alias_decls_in_scope (surface_decls_to_legacy open_s) base in
+                    let surface : ScopeData := alias_decls_in_scope_s path open_s base in
+                    let legacy : ScopeData := alias_decls_in_scope path (surface_decls_to_legacy open_s) base in
                     // The alias lands in `def_refs` under the BARE name (an
                     // alias is a `ScopeDef` key, not a def signature), so the
                     // rendered def table is where it shows up: equal to the
