@@ -23,7 +23,10 @@ use lib::stream {
     Tls.Stream, Tls.close, Tls.connect, Tls.has_pending, Tls.pending, Tls.read,
     Tls.set_timeout, Tls.write,
 }
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.of_string, ByteBuf.to_string}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.of_string_own,
+    ByteBuf.to_string_own,
+}
 use std::stream {StreamError}
 
 /// True when the network gate is set. Unset means "not running these".
@@ -103,9 +106,9 @@ def test_tls_handshake_known_good : IO Bool := do {
 
 /// One GET written, one chunk read back; true when it is an HTTP/1.1 reply.
 def known_good_exchange (s : Tls.Stream) : IO Bool := do {
-    let get <- ByteBuf.of_string "GET / HTTP/1.1\r\nHost: badssl.com\r\nConnection: close\r\n\r\n";
+    let get := ByteBuf.of_string_own "GET / HTTP/1.1\r\nHost: badssl.com\r\nConnection: close\r\n\r\n";
     let w <- Tls.write s get;
-    let _ <- ByteBuf.free get;
+    let _ := ByteBuf.free_own get;
     let r <- Tls.read s 4096;
     Tls.close s;
     known_good_verdict w r
@@ -120,11 +123,18 @@ def known_good_verdict (w : Result StreamError I64) (r : Result StreamError Byte
 def known_good_reply (r : Result StreamError ByteBuf) : IO Bool :=
     match r {
         Result.err e => do { IO.println ("badssl.com read: " ++ e.message); return false },
-        Result.ok chunk => do {
-            let text <- ByteBuf.to_string chunk (ByteBuf.length chunk);
-            let _ <- ByteBuf.free chunk;
+        Result.ok chunk =>
+            match ByteBuf.length_own chunk {
+                Pair.pair un b => known_good_text b (U64.to_i64 un),
+            }
+    }
+
+def known_good_text (b : ByteBuf) (n : I64) : IO Bool :=
+    match ByteBuf.to_string_own b n {
+        Pair.pair text b2 => do {
+            let _ := ByteBuf.free_own b2;
             return (String.contains text "HTTP/1.1")
-        }
+        },
     }
 
 /// `SSL_has_pending` links and answers on a live connection. The truth
