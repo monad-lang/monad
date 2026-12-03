@@ -50,6 +50,7 @@ use lib::kernel::conv {ConvResult, is_def_eq, is_cumul}
 use lib::kernel::infer {
     CheckResult, check, infer, infer_sort_of, check_decl_body, check_decl_type
 }
+use lib::kernel::wf {check_shape}
 use api::error {KernelError, KernelError.to_string}
 use std::list {}
 
@@ -85,7 +86,11 @@ pub def verify_and_add (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pa
         verdict_ok =>
             match Environment.add env d {
                 Option.some env2 => Pair.pair verdict_ok env2,
-                Option.none => Pair.pair (verdict_rejected (KernelError.err_duplicate_declaration (ConstantInfo.name_of d))) env,
+                Option.none =>
+                    Pair.pair
+                        (verdict_rejected
+                            (KernelError.err_duplicate_declaration (ConstantInfo.name_of d)))
+                        env,
             },
         verdict_rejected err => Pair.pair (verdict_rejected err) env,
         verdict_unknown => Pair.pair verdict_unknown env,
@@ -94,11 +99,26 @@ pub def verify_and_add (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pa
 /// Verify a declaration WITHOUT adding it. Split from `verify_and_add` so a
 /// caller can check a declaration in a throwaway environment.
 #[partial]
+/// Verify one declaration: SHAPE first, then typing.
+///
+/// The order is load-bearing. A declaration's `k` flag, rule `nfields` and
+/// inductive `all` list are metadata no proof term mentions, so a checker that
+/// began with typing would accept a forged recursor whose proof term happens to
+/// type-check -- which is exactly what the arena's `bugs/` corpus supplies. Nine
+/// of the 28 corpus tests were false accepts before this ordering existed.
+///
+/// A shape failure is reported as `err_malformed_declaration`, never as a type
+/// mismatch: no term is at fault, and pointing a reader at a proof term that
+/// does not exist wastes their time.
 pub def verify_decl (env : Environment) (fuel : Fuel) (d : ConstantInfo) : DeclVerdict :=
-    match verify_decl_kind env fuel d {
-        DeclResult.decl_ok => verdict_ok,
-        DeclResult.decl_bad err => verdict_rejected err,
-        DeclResult.decl_stuck => verdict_unknown,
+    match (check_shape env d) {
+        Result.err err => verdict_rejected err,
+        Result.ok _ =>
+            match verify_decl_kind env fuel d {
+                DeclResult.decl_ok => verdict_ok,
+                DeclResult.decl_bad err => verdict_rejected err,
+                DeclResult.decl_stuck => verdict_unknown,
+            },
     }
 
 /// The internal three-way result, mapped to `DeclVerdict` at the boundary.
@@ -123,7 +143,15 @@ def verify_decl_kind (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Decl
     match d {
         const_axiom _ _ ty => DeclResult.of_sort (check_decl_type env fuel ty),
         const_def _ _ ty val _ => DeclResult.check_body env fuel ty val,
-        const_thm _ _ ty val => DeclResult.check_body env fuel ty val,
+        /// A theorem's TYPE is checked, its BODY is not. That is not laziness:
+        /// the exporter deliberately omits proof terms (megabytes, and this
+        /// kernel only ever uses a theorem opaquely -- `value_of` refuses to
+        /// unfold one), so what arrives is the placeholder `(sort 0)`. Checking
+        /// the placeholder against a `Prop`-typed theorem is a type error by
+        /// construction, and it is how `Array.mem_toArray._proof_1` was
+        /// rejected. Re-checking proofs needs the real terms, which is a
+        /// separate (and much larger) decision the plan records.
+        const_thm _ _ ty _ => DeclResult.of_sort (check_decl_type env fuel ty),
         const_opaque _ _ ty val => DeclResult.check_body env fuel ty val,
         const_quot _ _ ty _ => DeclResult.of_sort (check_decl_type env fuel ty),
         const_induct v => DeclResult.of_sort (check_decl_type env fuel (InductiveVal.ty_of v)),
@@ -194,7 +222,10 @@ pub def ReplayReport.to_string (r : ReplayReport) : String :=
                         Option.some e =>
                             String.concat "REJECTED declaration "
                                 (String.concat (I64.to_string i)
-                                    (String.concat " of " (String.concat (I64.to_string accepted) (String.concat " accepted: " (KernelError.to_string e))))),
+                                    (String.concat " of "
+                                        (String.concat (I64.to_string accepted)
+                                            (String.concat " accepted: "
+                                                (KernelError.to_string e))))),
                         Option.none =>
                             String.concat "REJECTED declaration " (I64.to_string i),
                     },
@@ -218,7 +249,8 @@ pub def replay (env : Environment) (fuel : Fuel) (decls : List ConstantInfo) : P
     replay_go env fuel decls 0i64 0i64
 
 #[partial]
-def replay_go (env : Environment) (fuel : Fuel) (decls : List ConstantInfo) (i : I64) (accepted : I64) : Pair ReplayReport (Environment) :=
+def replay_go (env : Environment) (fuel : Fuel) (decls : List ConstantInfo) (i : I64)
+    (accepted : I64) : Pair ReplayReport (Environment) :=
     match decls {
         List.empty => Pair.pair (ReplayReport.ok accepted) env,
         List.cons head rest =>

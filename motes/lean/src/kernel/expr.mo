@@ -178,10 +178,16 @@ pub def Expr.get_app_fn (e : Expr) : Expr :=
     }
 
 /// The arguments of an application spine, OUTERMOST FIRST. `f a b` yields
-/// `[a, b]`. Accumulates reversed and reverses once, the stack shape
-/// `parsec`'s `many0` uses.
+/// `[a, b]`.
+///
+/// No reversal: the accumulator below is already in that order, because the walk
+/// descends from the OUTSIDE in and PREPENDS. Reversing it as well (which an
+/// earlier version did) yields innermost-first, and every consumer wants
+/// outermost-first -- the projection takes the head's arguments, iota takes the
+/// major premise's position, `instantiate_rev` maps index 0 to the LAST element.
+/// A reversed spine silently picks the argument that mirrors the right one.
 pub def Expr.get_app_args (e : Expr) : List Expr :=
-    List.reverse (Expr.get_app_args_rev e List.empty)
+    Expr.get_app_args_rev e List.empty
 
 #[terminating]
 def Expr.get_app_args_rev (e : Expr) (acc : List Expr) : List Expr :=
@@ -196,6 +202,21 @@ def Expr.get_app_args_rev (e : Expr) (acc : List Expr) : List Expr :=
 /// affine diagnostic).
 pub def Expr.get_app_args_nth (e : Expr) (n : I64) : Option Expr :=
     List.get n (Expr.get_app_args e)
+
+/// The universe levels at the HEAD of an application spine: `const c ls` applied
+/// to anything yields `ls`, and a non-constant head yields none.
+///
+/// A projection needs this. `Proj s i e`'s field type is written over the
+/// STRUCTURE's universe parameters, and the only place the use site's levels
+/// appear is the scrutinee's type head -- `Membership.mem`'s body projects out
+/// of `(Membership.{u, v} α γ)`, so `{u, v}` has to come from there.
+#[terminating]
+pub def Expr.head_levels (e : Expr) : List Level :=
+    match e {
+        expr_const _ ls => ls,
+        expr_app f _ => Expr.head_levels f,
+        _ => List.empty,
+    }
 
 /// How many arguments an application spine carries.
 #[terminating]
@@ -294,6 +315,42 @@ pub def Expr.reducible_head (e : Expr) : Bool :=
         _ => false,
     }
 
+// ─── Shifting ────────────────────────────────────────────────────────
+
+/// Add `d` to every de Bruijn index `>= cutoff` in `e`, in one pass.
+///
+/// `d` is an `I64` because it is used as a signed delta (`d = -1` is what
+/// instantiation applies), and a `U64` would make the decrement case need a
+/// second function.
+///
+/// Lifting a stored term to a later context and substituting under binders both
+/// need this, and both are `expr.mo`'s business, so it lives here rather than
+/// with the reducer.
+#[partial]
+pub def Expr.shift (d : I64) (cutoff : I64) (e : Expr) : Expr :=
+    match e {
+        expr_var i =>
+            if Bool.not (I64.lt i cutoff)
+            then expr_var (I64.add i d)
+            else e,
+        expr_sort _ => e,
+        expr_const _ _ => e,
+        expr_lit _ => e,
+        expr_app f a =>
+            expr_app (Expr.shift d cutoff f) (Expr.shift d cutoff a),
+        expr_lam nm info ty body =>
+            expr_lam nm info (Expr.shift d cutoff ty) (Expr.shift d (I64.add cutoff 1i64) body),
+        expr_forall nm info ty body =>
+            expr_forall nm info (Expr.shift d cutoff ty) (Expr.shift d (I64.add cutoff 1i64) body),
+        expr_let nm ty val body =>
+            expr_let nm
+                (Expr.shift d cutoff ty)
+                (Expr.shift d cutoff val)
+                (Expr.shift d (I64.add cutoff 1i64) body),
+        expr_proj struct_name idx s =>
+            expr_proj struct_name idx (Expr.shift d cutoff s),
+    }
+
 // ─── Local context ───────────────────────────────────────────────────
 
 /// One entry of a local context. `value` is `some v` for a LET-bound entry
@@ -369,29 +426,51 @@ def LocalContext.get_go (decls : List LocalDecl) (idx : I64) : Option LocalDecl 
             else LocalContext.get_go rest (I64.sub idx 1i64),
     }
 
-/// The type of the binder at a de Bruijn index.
+/// The type of the binder at a de Bruijn index, LIFTED to the current context.
+///
+/// The stored type was written when the binder was pushed, over the binders in
+/// scope BEFORE it -- so it mentions neither itself nor anything pushed later.
+/// Getting back to the current context therefore lifts it by `idx + 1`: one step
+/// for every binder pushed afterwards (`idx` of them), plus one for the binder
+/// itself, which the stored term has never been under.
+///
+/// Both halves matter and a wrong constant is invisible until a term actually
+/// names an outer binder. `Eq.refl`'s type is
+/// `Π {α : Sort u} (a : α), Eq α a a`, so its second domain is `var 0` (the `α`
+/// just bound); read at index 0 under the `a` binder it is `var 1`. Lifting by
+/// `idx` alone left it at `var 0` and the argument was rejected with
+/// `expected var 1, got var 0`; not lifting at all did the same.
+///
+/// Lean does not need this because its context stores `fvar`s, which are unique
+/// and context-independent; de Bruijn indices do need it, and this is the one
+/// place the translation costs something.
 ///
 /// Destructures the `LocalDecl` rather than calling a field accessor: a
-/// `struct`'s fields are reachable as `d.ty` only where the struct's own
-/// module is opened, and a match states the same thing without depending on
-/// scope.
+/// `struct`'s fields are reachable as `d.ty` only where the struct's own module
+/// is opened, and a match states the same thing without depending on scope.
+#[terminating]
 pub def LocalContext.get_type (ctx : LocalContext) (idx : I64) : Option Expr :=
     match LocalContext.get ctx idx {
         Option.some d =>
             match d {
-                { ty, .. } => Option.some ty,
+                { ty, .. } => Option.some (Expr.shift (I64.add idx 1i64) 0i64 ty),
             },
         Option.none => Option.none,
     }
 
 /// The value of a let-bound entry at a de Bruijn index (zeta-reduction's
-/// lookup). `none` for a plain binder, which is what tells `whnf` it cannot
-/// reduce that variable.
+/// lookup), lifted like its type. `none` for a plain binder, which is what tells
+/// `whnf` it cannot reduce that variable.
+#[terminating]
 pub def LocalContext.get_value (ctx : LocalContext) (idx : I64) : Option Expr :=
     match LocalContext.get ctx idx {
         Option.some d =>
             match d {
-                { value, .. } => value,
+                { value, .. } =>
+                    match value {
+                        Option.some v => Option.some (Expr.shift (I64.add idx 1i64) 0i64 v),
+                        Option.none => Option.none,
+                    },
             },
         Option.none => Option.none,
     }

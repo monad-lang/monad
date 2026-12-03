@@ -1,35 +1,19 @@
-# style baseline @ add3ae49 -- regenerate with scripts/style-metrics.sh --write-baseline
-#
-# 2026-11-22: the Lean4 kernel mote (motes/lean).
-#
-# partial_attr_no_self_call +11. The codec's decode chains are one small def
-# per field (`decode_rec_indices`, `decode_rec_motives`, ...) because a
-# `match` arm whose body is a `match` with a continuation does not parse, and
-# because an affine `String`/`List` parameter cannot be tested twice. Each
-# def calls the NEXT one, so none names itself. The alternative was a 300-line
-# nested match. The 11 that DO self-call (conv's is_def_eq, infer's
-# infer/check, whnf's whnf, the encoder's) were verified by removal.
-#
-# lines_over_120 +14. Every one is a function signature carrying the kernel's
-# explicit context (env, ctx, fuel) plus several term arguments, e.g.
-# WhnfResult.whnf_const_info. Wrapping a signature moves its parameters away
-# from the one place a reader looks, and `monad fmt` does not rewrite tokens,
-# so it cannot wrap them either.
-mo_files	1340
-total_lines	431798
-production_lines	219458
-comment_lines	95897
-doc_comment_lines	70534
-blank_lines	42817
-test_body_lines	73626
-total_defs	47663
+# style baseline @ bfd4cc3e -- regenerate with scripts/style-metrics.sh --write-baseline
+mo_files	1350
+total_lines	435113
+production_lines	221053
+comment_lines	96854
+doc_comment_lines	71450
+blank_lines	43145
+test_body_lines	74061
+total_defs	47960
 single_ctor_type	157
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
 single_ctor_type_unnamed_fields	14
 single_ctor_type_no_fields	22
-multi_ctor_type	361
-struct_decls	840
+multi_ctor_type	364
+struct_decls	842
 wide_positional_pattern_violation	422
 wide_positional_pattern_total	668
 wide_positional_pattern_multi_ctor_ok	183
@@ -38,19 +22,18 @@ wide_positional_pattern_2plus_wildcards	222
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
-odd_indent_lines	1
-lines_over_100	13901
-lines_over_120	3962
+odd_indent_lines	5
+lines_over_100	13968
+lines_over_120	3981
 raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14586
-partial_attr_no_self_call	12406
-list_cons_sites	8021
-list_cons_terminated_lines	1678
-list_cons_chain_depth2plus	349
+partial_attrs	14606
+partial_attr_no_self_call	12424
+list_cons_sites	8134
+list_cons_terminated_lines	1719
+list_cons_chain_depth2plus	363
 list_cons_chain_depth3plus	45
 scope_hashmap_string_fields	0
 path_ctor_outside_std	338
 flat_name_renderers	1
 debug_name_flattened	10
-

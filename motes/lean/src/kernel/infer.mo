@@ -45,7 +45,7 @@ use lib::kernel::expr {
 }
 use lib::kernel::env {
     Environment, ConstantInfo, ReducibilityHints, ConstructorVal, RecursorVal,
-    QuotKind
+    InductiveVal, QuotKind
 }
 use lib::kernel::whnf {Fuel, WhnfResult, whnf, Expr.instantiate, Expr.instantiate_rev}
 use lib::kernel::conv {ConvResult, is_def_eq, is_cumul}
@@ -166,8 +166,8 @@ pub def infer (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) 
                         WhnfResult.whnf_out_of_fuel => check_stuck,
                         WhnfResult.whnf_done sc_ty1 =>
                             match Expr.get_app_fn sc_ty1 {
-                                expr_const ctor_nm _ =>
-                                    CheckResult.proj_field env struct_name idx sc_ty1 ctor_nm,
+                                expr_const _ _ =>
+                                    CheckResult.proj_field env struct_name idx sc_ty1,
                                 _ => check_err (KernelError.err_bad_projection struct_name idx sc_ty1),
                             },
                     },
@@ -237,21 +237,62 @@ def infer_sort_of (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Ex
             },
     }
 
-/// A projection's field type: the constructor's `(numParams + idx)`-th `Π`
-/// domain, instantiated with the scrutinee's type arguments.
-def CheckResult.proj_field (env : Environment) (struct_name : Name) (idx : I64) (sc_ty : Expr) (ctor_nm : Name) : CheckResult :=
-    match Environment.find env ctor_nm {
-        Option.none => check_err (KernelError.err_unknown_constant ctor_nm),
+/// A projection's field type.
+///
+/// `Proj s i e` is `Expr.proj s i e` on a value of the STRUCTURE `s`, so the
+/// type comes from `s`'s (single) constructor and nothing else. The result is
+/// the constructor's `(numParams + i)`-th `Π`-domain, with
+///
+///   * the constructor's UNIVERSE parameters instantiated at the use site -- the
+///     use site's universes come from the scrutinee's type's head
+///     (`Membership.mem`'s own body projects out of `{u, v}`, and dropping the
+///     instantiation leaves `Sort u` unbound), and
+///   * its first `numParams` binders instantiated with the scrutinee type's
+///     arguments (`α` and `γ` for `Membership`).
+///
+/// An earlier version looked `s` up as if it were a CONSTRUCTOR, so every
+/// projection was rejected with `bad projection .0 on Membership` -- the
+/// scrutinee's type head is the structure, never its constructor.
+def CheckResult.proj_field (env : Environment) (struct_name : Name) (idx : I64) (sc_ty : Expr) : CheckResult :=
+    match Environment.find env struct_name {
+        Option.none => check_err (KernelError.err_unknown_constant struct_name),
         Option.some info =>
             match info {
-                const_ctor cv =>
-                    let target : I64 := I64.add (ConstructorVal.num_params_of cv) idx in
-                    match CheckResult.nth_domain (ConstructorVal.ty_of cv) target {
-                        Option.some dom => check_ok (Expr.instantiate_rev (Expr.get_app_args sc_ty) dom),
-                        Option.none => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
-                    },
+                const_induct iv => CheckResult.proj_induct env struct_name idx sc_ty iv,
                 _ => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
             },
+    }
+
+/// The structure is an inductive; its constructor carries the field types.
+def CheckResult.proj_induct (env : Environment) (struct_name : Name) (idx : I64)
+    (sc_ty : Expr) (iv : InductiveVal) : CheckResult :=
+    match InductiveVal.ctors_of iv {
+        List.empty => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
+        List.cons ctor_nm _ => CheckResult.proj_ctor env struct_name idx sc_ty ctor_nm,
+    }
+
+/// Look the constructor up and take its field type.
+def CheckResult.proj_ctor (env : Environment) (struct_name : Name) (idx : I64)
+    (sc_ty : Expr) (ctor_nm : Name) : CheckResult :=
+    match Environment.find env ctor_nm {
+        Option.none => check_err (KernelError.err_unknown_constant ctor_nm),
+        Option.some cinfo =>
+            match cinfo {
+                const_ctor cv => CheckResult.proj_ctor_field cv struct_name idx sc_ty,
+                _ => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
+            },
+    }
+
+/// Instantiate the constructor's universes, take the `(numParams + idx)`-th
+/// domain, then instantiate its parameters with the scrutinee's arguments.
+def CheckResult.proj_ctor_field (cv : ConstructorVal) (struct_name : Name) (idx : I64) (sc_ty : Expr) : CheckResult :=
+    let target : I64 := I64.add (ConstructorVal.num_params_of cv) idx in
+    let ctor_ty : Expr :=
+        Expr.instantiate_levels (ConstructorVal.levels_of cv)
+            (Expr.head_levels sc_ty) (ConstructorVal.ty_of cv) in
+    match CheckResult.nth_domain ctor_ty target {
+        Option.some dom => check_ok (Expr.instantiate_rev (Expr.get_app_args sc_ty) dom),
+        Option.none => check_err (KernelError.err_bad_projection struct_name idx sc_ty),
     }
 
 /// The domain of the `n`-th `Π` binder of `ty`, 0-based. Recursion is on the

@@ -219,11 +219,13 @@ def declText : ConstantInfo → String
       toString v.cidx ++ " " ++ toString v.numParams ++ " " ++
       toString v.numFields ++ " " ++ exprText v.type ++ ")"
   | .recInfo v =>
-    -- `numParams` is NOT a field of `RecursorVal` in 4.21; it has to be
-    -- recovered from the recursor's type (`numParams` Π-binders, then motives
-    -- and minors). The schema carries the field, so it is emitted as 0 and the
-    -- kernel's iota uses the RULE arities (`nfields`) instead, which are exact.
-    "(rec " ++ nameAtom v.name ++ " " ++ levelsList v.levelParams ++ " 0 " ++
+    -- `numParams` IS a field of `RecursorVal` in 4.21, and it must be exported:
+    -- it is the recursor's first `numParams` binders, so iota needs it to find
+    -- the major premise in the application spine. Emitting 0 (which this used
+    -- to) made iota read the first PARAMETER as the major premise, so no
+    -- recursor ever reduced.
+    "(rec " ++ nameAtom v.name ++ " " ++ levelsList v.levelParams ++ " " ++
+      toString v.numParams ++ " " ++
       toString v.numIndices ++ " " ++
       toString v.numMotives ++ " " ++ toString v.numMinors ++ " " ++
       toString v.k ++ " (" ++
@@ -280,6 +282,7 @@ def declRefs : ConstantInfo → List Name
       (v.rules.flatMap fun r => r.ctor :: refsOf r.rhs)
 
 open MonadLeanExport in
+mutual
 /-- Emit `n` and everything it depends on, in dependency order. `visited` is
     threaded so a shared dependency is emitted once. -/
 partial def topoEmit (env : Environment) (n : Name)
@@ -293,8 +296,31 @@ partial def topoEmit (env : Environment) (n : Name)
       seen ← topoEmit env r seen
     match ci with
     | .quotInfo _ => pure ()  -- the kernel's builtins; see declText
-    | _ => IO.println (declText ci)
+    | _ =>
+      IO.println (declText ci)
+      -- A declaration's constructors (only an inductive has any) are emitted
+      -- IMMEDIATELY after it, the way Lean's `addInductDecl` adds them as one
+      -- unit. They have to be: a constructor's type mentions the inductive, so
+      -- it cannot go first, and a projection (`Proj s i e`) needs the
+      -- CONSTRUCTOR's field types -- the inductive alone is not enough.
+      -- Leaving them to the name-order walk declared `Membership.mem` before
+      -- `Membership.mk`, and the replay rejected it with
+      -- "unknown constant Membership.mk".
+      seen ← emitCtors env ci seen
     return seen
+
+/-- Emit a declaration's constructors, each through the ordinary dependency
+    walk so their own references are ordered too. -/
+partial def emitCtors (env : Environment) (ci : ConstantInfo)
+    (seen : Std.HashSet Name) : IO (Std.HashSet Name) := do
+  match ci with
+  | .inductInfo v =>
+    let mut acc := seen
+    for c in v.ctors do
+      acc ← topoEmit env c acc
+    return acc
+  | _ => return seen
+end
 
 open MonadLeanExport in
 /-- Export every declaration in the given modules' environments, in DEPENDENCY

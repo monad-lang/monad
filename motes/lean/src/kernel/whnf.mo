@@ -101,83 +101,57 @@ pub def Fuel.spend (f : Fuel) : Option Fuel :=
     then Option.some { steps := I64.sub n 1i64 }
     else Option.none
 
-// ─── Shifting ────────────────────────────────────────────────────────
+// ─── Substitution ───────────────────────────────────────────────────
 
-/// Add `d` to every de Bruijn index `>= cutoff` in `e`, in one pass.
-///
-/// `d` is an `I64` because it is used as a signed delta (`d = -1` is what
-/// instantiation applies), and a `U64` would make the decrement case need a
-/// second function.
-#[partial]
-pub def Expr.shift (d : I64) (cutoff : I64) (e : Expr) : Expr :=
-    match e {
-        expr_var i =>
-            if Bool.not (I64.lt i cutoff)
-            then expr_var (I64.add i d)
-            else e,
-        expr_sort _ => e,
-        expr_const _ _ => e,
-        expr_lit _ => e,
-        expr_app f a =>
-            expr_app (Expr.shift d cutoff f) (Expr.shift d cutoff a),
-        expr_lam nm info ty body =>
-            expr_lam nm info (Expr.shift d cutoff ty) (Expr.shift d (I64.add cutoff 1i64) body),
-        expr_forall nm info ty body =>
-            expr_forall nm info (Expr.shift d cutoff ty) (Expr.shift d (I64.add cutoff 1i64) body),
-        expr_let nm ty val body =>
-            expr_let nm
-                (Expr.shift d cutoff ty)
-                (Expr.shift d cutoff val)
-                (Expr.shift d (I64.add cutoff 1i64) body),
-        expr_proj struct_name idx s =>
-            expr_proj struct_name idx (Expr.shift d cutoff s),
-    }
+// `Expr.shift` lives in `kernel/expr.mo`: lifting a context entry and
+// substituting under a binder both need it, and both are that file's business.
 
 /// Replace de Bruijn index `i` with `v`, decrementing every index ABOVE `i`.
 ///
-/// The two-sided nature is the point: the substituted value must be SHIFTED
-/// up to survive the binders crossed on the way in, while indices above `i`
-/// must come DOWN because one binder has disappeared. Getting either half
-/// wrong produces a term that type-checks and means something else.
+/// The two-sided nature is the point: the substituted value must be SHIFTED up to
+/// survive the binders crossed on the way in, while indices above `i` must come
+/// DOWN because one binder has disappeared. Getting either half wrong produces a
+/// term that type-checks and means something else.
+///
+/// `i` is the index at the TOP of the term; under `depth` binders the same
+/// variable appears as `i + depth`. An earlier version kept `i` fixed, so under a
+/// binder it substituted the LAMBDA'S OWN variable.
 pub def Expr.instantiate_at (v : Expr) (i : I64) (e : Expr) : Expr :=
     Expr.instantiate_at_go v i 0i64 e
 
-/// `depth` counts the binders crossed so far, so the replacement value can be
-/// lifted by exactly that much.
-///
-/// The binder is `lam`/`forall`/`let`/`proj`-agnostic in one respect: each
-/// recursive call under a binder increments `depth`, and the two "index
-/// arithmetic" cases (`var j` at or above `i`) use it.
 #[partial]
-def Expr.instantiate_at_go (v : Expr) (i : I64) (d : I64) (e : Expr) : Expr :=
-    let d1 : I64 := I64.add d 1i64 in
+def Expr.instantiate_at_go (v : Expr) (i : I64) (depth : I64) (e : Expr) : Expr :=
+    let target : I64 := I64.add i depth in
+    let depth1 : I64 := I64.add depth 1i64 in
     match e {
         expr_var j =>
-            if I64.beq j i
-            then Expr.shift d 0i64 v
-            else if I64.gt j i
+            if I64.beq j target
+            then Expr.shift depth 0i64 v
+            else if I64.gt j target
             then expr_var (I64.sub j 1i64)
             else e,
         expr_sort _ => e,
         expr_const _ _ => e,
         expr_lit _ => e,
         expr_app f a =>
-            expr_app (Expr.instantiate_at_go v i d f) (Expr.instantiate_at_go v i d a),
+            expr_app
+                (Expr.instantiate_at_go v i depth f)
+                (Expr.instantiate_at_go v i depth a),
         expr_lam nm info ty body =>
             expr_lam nm info
-                (Expr.instantiate_at_go v i d ty)
-                (Expr.instantiate_at_go v i d1 body),
+                (Expr.instantiate_at_go v i depth ty)
+                (Expr.instantiate_at_go v i depth1 body),
         expr_forall nm info ty body =>
             expr_forall nm info
-                (Expr.instantiate_at_go v i d ty)
-                (Expr.instantiate_at_go v i d1 body),
+                (Expr.instantiate_at_go v i depth ty)
+                (Expr.instantiate_at_go v i depth1 body),
         expr_let nm ty val body =>
             expr_let nm
-                (Expr.instantiate_at_go v i d ty)
-                (Expr.instantiate_at_go v i d val)
-                (Expr.instantiate_at_go v i d1 body),
+                (Expr.instantiate_at_go v i depth ty)
+                (Expr.instantiate_at_go v i depth val)
+                (Expr.instantiate_at_go v i depth1 body),
         expr_proj struct_name idx s =>
-            expr_proj struct_name idx (Expr.instantiate_at_go v i d s),
+            expr_proj struct_name idx (Expr.instantiate_at_go v i depth s),
     }
 
 /// Substitute for the innermost binder: index 0.
@@ -185,25 +159,76 @@ pub def Expr.instantiate (v : Expr) (e : Expr) : Expr :=
     Expr.instantiate_at v 0i64 e
 
 /// Substitute for a BATCH of binders at once: `instantiate_rev args body`
-/// replaces index 0 with the LAST argument, 1 with the one before it, and so
-/// on.
+/// replaces index 0 with the LAST argument, index 1 with the one before it, and so
+/// on. With `args = [A, B]`, `instantiate_rev [A, B] (x1 x0)` is `(app A B)` --
+/// Lean's `Expr.instantiateRev`, which is what a recursor rule's `rhs` is written
+/// against.
 ///
-/// ι-reduction needs exactly this: a recursor's `rhs` is a term over its
-/// parameters, motives, minors and the major premise's fields, all of which
-/// are supplied as one spine. Doing it with `instantiate` in a loop would be
-/// n substitutions each walking the whole body; this walks once.
+/// ONE PASS, not a loop of `instantiate`. Folding single-index substitution over
+/// the spine is unsound: after `instantiate v2` puts `v2` at index 0, the next
+/// `instantiate v1` at index 0 REPLACES it. Lean's `instantiateRevRange` makes one
+/// traversal, deciding per `bvar` whether it is locally bound (`j < depth`), in the
+/// replaced range (`depth <= j < depth + n` -> the matching argument, lifted by
+/// `depth`), or above it (`j >= depth + n` -> `j - n`).
 pub def Expr.instantiate_rev (args : List Expr) (body : Expr) : Expr :=
-    Expr.instantiate_rev_go args body
+    Expr.instantiate_rev_at args (List.length args) 0i64 body
 
-/// The batch substitution, done by repeated single substitution from the LAST
-/// argument inward so indices line up: substituting 0 for the last argument
-/// shifts nothing that the next step needs to know about, because each later
-/// argument is already at a lower index.
 #[partial]
-def Expr.instantiate_rev_go (args : List Expr) (body : Expr) : Expr :=
-    match args {
-        List.empty => body,
-        List.cons arg rest => Expr.instantiate_rev_go rest (Expr.instantiate arg body),
+pub def Expr.instantiate_rev_at (args : List Expr) (n : I64) (depth : I64) (e : Expr) : Expr :=
+    let depth1 : I64 := I64.add depth 1i64 in
+    match e {
+        expr_var j => Expr.instantiate_rev_var args n depth j,
+        expr_sort _ => e,
+        expr_const _ _ => e,
+        expr_lit _ => e,
+        expr_app f a =>
+            expr_app
+                (Expr.instantiate_rev_at args n depth f)
+                (Expr.instantiate_rev_at args n depth a),
+        expr_lam nm info ty body =>
+            expr_lam nm info
+                (Expr.instantiate_rev_at args n depth ty)
+                (Expr.instantiate_rev_at args n depth1 body),
+        expr_forall nm info ty body =>
+            expr_forall nm info
+                (Expr.instantiate_rev_at args n depth ty)
+                (Expr.instantiate_rev_at args n depth1 body),
+        expr_let nm ty val body =>
+            expr_let nm
+                (Expr.instantiate_rev_at args n depth ty)
+                (Expr.instantiate_rev_at args n depth val)
+                (Expr.instantiate_rev_at args n depth1 body),
+        expr_proj struct_name idx s =>
+            expr_proj struct_name idx (Expr.instantiate_rev_at args n depth s),
+    }
+
+/// One variable of the batch substitution, with the whole decision inline:
+/// locally bound, replaced by a lifted argument, or lowered by the argument
+/// count.
+///
+/// `if`/`else` rather than nested `match`: a nested `match` on two computed
+/// `I64.lt` scrutinees miscompiled here, taking the wrong branch.
+#[partial]
+def Expr.instantiate_rev_var (args : List Expr) (n : I64) (depth : I64) (j : I64) : Expr :=
+    if I64.lt j depth
+    then expr_var j
+    else Expr.instantiate_rev_lift args n depth j (I64.sub j depth)
+
+/// The replaced-or-lowered half, with `top = j - depth` already computed.
+#[partial]
+def Expr.instantiate_rev_lift (args : List Expr) (n : I64) (depth : I64) (j : I64) (top : I64) : Expr :=
+    if I64.lt top n
+    then Expr.instantiate_rev_at_arg args (I64.sub (I64.sub n 1i64) top) depth
+    else expr_var (I64.sub j n)
+
+/// The argument at spine position `k`, lifted by `depth`. A missing one is a
+/// malformed rule (the codec can hand a rule fewer fields than `nfields` claims),
+/// so this is total and returns an inert variable rather than crashing.
+#[partial]
+def Expr.instantiate_rev_at_arg (args : List Expr) (k : I64) (depth : I64) : Expr :=
+    match List.get k args {
+        Option.some v => Expr.shift depth 0i64 v,
+        Option.none => expr_var depth,
     }
 
 // ─── WHNF ────────────────────────────────────────────────────────────
@@ -229,17 +254,18 @@ pub instance Copy WhnfResult {
 /// ONE function owns the whole loop, and that is a deliberate shape rather than
 /// a stylistic preference. Splitting the rules into `step`/`step_app`/
 /// `step_proj` helpers made them MUTUALLY recursive with this driver, so the
-/// termination checker wanted `#[partial]` on five definitions of which none
-/// called itself -- and `#[partial]` is a promise that the recursion is real
+/// termination checker wanted `#[partial]` on definitions of which none called
+/// itself -- and `#[partial]` is a promise that the recursion is real
 /// (`RATCHETED` in `scripts/style_metrics.py` counts an attributed definition
 /// whose body does not name itself). Here `whnf` calls `whnf`, so the single
 /// attribute on it is earned, and there is exactly one place that decides "try
 /// another step".
 ///
-/// The head is normalized BEFORE the application rules run: beta needs the
-/// function in whnf to see that it is a lambda, and delta/iota need the whole
-/// spine's head to be a constant. That is why the `expr_app` arm recurses on
-/// `f` first and only then dispatches.
+/// Every rule that PRODUCES a term re-enters `whnf` rather than reporting a
+/// normal form. That is not a micro-optimization: a let's value, a delta's body,
+/// an iota `rhs` and a projection's field are all arbitrary terms that usually
+/// end in a redex, and calling one "normal" makes `whnf` claim a term is stuck
+/// when it is not. `Init`'s `Nat.below` was rejected on exactly that.
 ///
 /// `Fuel` bounds every step, so a malformed declaration is a diagnostic rather
 /// than a hang -- and the attribute above is the honest statement that the
@@ -248,316 +274,372 @@ pub instance Copy WhnfResult {
 pub def whnf (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
     match Fuel.spend fuel {
         Option.none => whnf_out_of_fuel,
-        Option.some fuel1 =>
-            match e {
-                expr_var i => WhnfResult.zeta ctx i,
-                expr_app f a =>
-                    match whnf env ctx fuel1 f {
-                        whnf_out_of_fuel => whnf_out_of_fuel,
-                        whnf_done f2 =>
-                            match f2 {
-                                expr_lam _ _ _ body =>
-                                    whnf env ctx fuel1 (Expr.instantiate a body),
-                                expr_const nm levels =>
-                                    WhnfResult.whnf_const env ctx fuel1 e nm levels,
-                                _ => whnf_done (expr_app f2 a),
-                            },
-                    },
-                expr_let nm _ val body => whnf env ctx fuel1 (Expr.instantiate val body),
-                expr_proj struct_name idx sc =>
-                    match whnf env ctx fuel1 sc {
-                        whnf_out_of_fuel => whnf_out_of_fuel,
-                        whnf_done s2 =>
-                            match Expr.get_app_fn s2 {
-                                expr_const ctor_nm _ => WhnfResult.proj_lookup env e idx s2 ctor_nm,
-                                _ => whnf_done e,
-                            },
-                    },
-                expr_sort u => whnf_done (expr_sort u),
-                expr_const nm levels => whnf_done (expr_const nm levels),
-                expr_lit l => whnf_done (expr_lit l),
-                expr_lam nm info ty body => whnf_done (expr_lam nm info ty body),
-                expr_forall nm info ty body => whnf_done (expr_forall nm info ty body),
-            },
+        Option.some fuel1 => WhnfResult.step env ctx fuel1 e,
     }
 
-/// zeta: a let-bound local reduces to its value. A plain binder is stuck.
-def WhnfResult.zeta (ctx : LocalContext) (i : I64) : WhnfResult :=
-    match LocalContext.get_value ctx i {
-        Option.some v => whnf_done v,
-        Option.none => whnf_done (expr_var i),
+/// One reduction step, at the head.
+///
+/// The head is normalized BEFORE the application rules run: beta needs the
+/// function in whnf to see that it is a lambda, and delta/iota need the whole
+/// spine's head to be a constant.
+#[partial]
+def WhnfResult.step (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
+    match e {
+        expr_var i =>
+            match LocalContext.get_value ctx i {
+                Option.some v => whnf env ctx fuel v,
+                Option.none => whnf_done (expr_var i),
+            },
+        expr_app f a =>
+            match whnf env ctx fuel f {
+                whnf_out_of_fuel => whnf_out_of_fuel,
+                whnf_done f2 => WhnfResult.app_redo env ctx fuel f2 a,
+            },
+        expr_let _ _ val body => whnf env ctx fuel (Expr.instantiate val body),
+        expr_proj struct_name idx sc =>
+            match whnf env ctx fuel sc {
+                whnf_out_of_fuel => whnf_out_of_fuel,
+                whnf_done s2 => WhnfResult.proj_redo env ctx fuel e struct_name idx s2,
+            },
+        expr_sort u => whnf_done (expr_sort u),
+        expr_const nm levels => whnf_done (expr_const nm levels),
+        expr_lit l => whnf_done (expr_lit l),
+        expr_lam nm info ty body => whnf_done (expr_lam nm info ty body),
+        expr_forall nm info ty body => whnf_done (expr_forall nm info ty body),
+    }
+
+/// The projection's scrutinee is normalized; look up its constructor.
+#[partial]
+def WhnfResult.proj_redo (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (struct_name : Name) (idx : I64) (s2 : Expr) : WhnfResult :=
+    match Expr.get_app_fn s2 {
+        expr_const ctor_nm _ => WhnfResult.proj env ctx fuel e idx s2 ctor_nm,
+        _ => whnf_done e,
+    }
+
+/// `Proj s i (Ctor ... f...)` is the i-th field, at `numParams + idx` because the
+/// first `numParams` arguments are the structure's parameters. A projection over
+/// a non-constructor is stuck.
+#[partial]
+def WhnfResult.proj (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (idx : I64) (s2 : Expr) (ctor_nm : Name) : WhnfResult :=
+    match Environment.find env ctor_nm {
+        Option.some cinfo =>
+            match cinfo {
+                const_ctor cv =>
+                    match List.get (I64.add (ConstructorVal.num_params_of cv) idx)
+                        (Expr.get_app_args s2) {
+                        Option.some field => whnf env ctx fuel field,
+                        Option.none => whnf_done e,
+                    },
+                _ => whnf_done e,
+            },
+        Option.none => whnf_done e,
+    }
+
+/// The function position has been normalized; dispatch on what it became, on the
+/// term `f2 a` (the REDUCED spine): beta in the function position can change how
+/// many arguments the spine carries, and delta's arity test and iota's
+/// major-premise position both read it.
+///
+/// The constant case has to accept an APPLIED constant, not only a bare one.
+/// `whnf` normalizes the function position FIRST, so for `Rec a b` it sees
+/// `(Rec a)` (an APPLICATION whose head is the constant); accepting only a bare
+/// `const` meant a recursor applied to two or more arguments never reduced at
+/// all -- which is every real recursor call.
+#[partial]
+def WhnfResult.app_redo (env : Environment) (ctx : LocalContext) (fuel : Fuel) (f2 : Expr) (a : Expr) : WhnfResult :=
+    match f2 {
+        expr_lam _ _ _ body => whnf env ctx fuel (Expr.instantiate a body),
+        expr_const nm levels =>
+            WhnfResult.whnf_const env ctx fuel (expr_app f2 a) nm levels,
+        expr_app _ _ => WhnfResult.app_redo_applied env ctx fuel f2 a,
+        _ => whnf_done (expr_app f2 a),
+    }
+
+/// The function position is itself an application: its head may still be a
+/// constant with a rule to fire. A non-constant head is a normal form.
+#[partial]
+def WhnfResult.app_redo_applied (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (f2 : Expr) (a : Expr) : WhnfResult :=
+    match Expr.get_app_fn f2 {
+        expr_const nm levels =>
+            WhnfResult.whnf_const env ctx fuel (expr_app f2 a) nm levels,
+        _ => whnf_done (expr_app f2 a),
     }
 
 /// delta, iota and the quotient rule, on a constant-headed spine.
 ///
 /// An UNFOLDING recurses straight into `whnf`, which spends a fuel step at its
-/// own top. That is what bounds a delta chain -- and it replaced a
-/// "same shape?" retry loop that could not terminate: the test compared head
-/// shapes, so unfolding `outParam α` to `α` (a normal form) looked like no
-/// progress and retried forever, and unfolding `Membership.mem` (an `abbrev`
-/// that mentions `Membership`) did the same. `Init`'s fifth declaration hung
-/// the arena on exactly that.
+/// own top. That is what bounds a delta chain -- and it replaced a "same shape?"
+/// retry loop that could not terminate: unfolding `outParam α` to `α` (a normal
+/// form) looked like no progress and retried forever.
 ///
 /// A STUCK term returns itself, so `whnf`'s caller sees a normal form.
 #[partial]
-def WhnfResult.whnf_const (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (nm : Name) (levels : List Level) : WhnfResult :=
+def WhnfResult.whnf_const (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (nm : Name) (levels : List Level) : WhnfResult :=
     match Environment.find env nm {
         Option.none => whnf_done e,
-        Option.some info => WhnfResult.whnf_const_info env ctx fuel e info levels,
-    }
-
-#[terminating]
-def WhnfResult.whnf_const_info (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (info : ConstantInfo) (levels : List Level) : WhnfResult :=
-    match info {
-        const_rec rv => WhnfResult.iota env ctx e rv,
-        const_quot _ _ _ kind =>
-            match kind {
-                quot_lift => WhnfResult.quot_lift env e,
-                quot_type => whnf_done e,
-                quot_ctor => whnf_done e,
-                quot_ind => whnf_done e,
+        Option.some info =>
+            match info {
+                const_def _ _ _ body hints =>
+                    WhnfResult.delta env ctx fuel e info levels body hints,
+                const_rec v => WhnfResult.iota env ctx fuel e v,
+                const_quot _ _ _ kind =>
+                    match kind {
+                        quot_lift => WhnfResult.quot_lift env ctx fuel e,
+                        quot_type => whnf_done e,
+                        quot_ctor => whnf_done e,
+                        quot_ind => whnf_done e,
+                    },
+                _ => whnf_done e,
             },
-        const_axiom _ _ _ => whnf_done e,
-        const_def _ _ _ body hints => WhnfResult.delta env ctx fuel e info levels body hints,
-        const_thm _ _ _ _ => whnf_done e,
-        const_opaque _ _ _ _ => whnf_done e,
-        const_induct _ => whnf_done e,
-        const_ctor _ => whnf_done e,
     }
 
-/// delta, when the hints allow it. A stuck term is returned UNCHANGED, so the
-/// caller sees a normal form; an unfolding is handed back to `whnf`, which
-/// spends the next fuel step.
+/// delta, when the hints allow it: the definition's body with its universe
+/// parameters instantiated, RE-APPLIED to the arguments the constant was given,
+/// and handed back to `whnf`.
 ///
-/// Universe instantiation happens here and nowhere else: the definition's body
-/// is a term over its `level_params`, so the use site's `levels` must be
-/// substituted before the body means anything.
+/// Re-applying is not optional. Lean's delta rule is
+/// `(const c) a1 ... an  -->  body a1 ... an`: the CONSTANT unfolds and the spine
+/// around it survives. Dropping the spine turns `outParam α` into a LAMBDA
+/// instead of `α`, and then `infer_sort_of` reports `not a type: (lambda)` for
+/// every binder domain that mentions an abbreviation -- which is how `Init`'s
+/// `Membership.mem` was rejected.
+///
+/// The arity test is subtler than "enough arguments or not". A constant applied
+/// to at least `n` arguments unfolds, as the hints demand; a constant applied to
+/// NONE unfolds too, because delta produces a lambda that the caller's later
+/// arguments beta-reduce against. Declining leaves a bare `Nat.below.{u} motive`
+/// stuck, and `Nat.below`'s own body then fails to check. The remaining case --
+/// SOME arguments but fewer than `n` -- stays stuck, which is what `Regular n` is
+/// for.
 #[partial]
-def WhnfResult.delta (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) (info : ConstantInfo) (levels : List Level) (body : Expr) (hints : ReducibilityHints) : WhnfResult :=
+def WhnfResult.delta (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (info : ConstantInfo) (levels : List Level) (body : Expr)
+    (hints : ReducibilityHints) : WhnfResult :=
     let applied : I64 := Expr.get_app_num_args e in
     match hints {
         hints_opaque => whnf_done e,
-        hints_abbrev => WhnfResult.unfolded env ctx fuel info levels body,
+        hints_abbrev => WhnfResult.unfold env ctx fuel e info levels body,
         hints_regular arity =>
             match arity {
-                Option.none => WhnfResult.unfolded env ctx fuel info levels body,
+                Option.none => WhnfResult.unfold env ctx fuel e info levels body,
                 Option.some n =>
-                    match Bool.not (I64.lt applied n) {
-                        true => WhnfResult.unfolded env ctx fuel info levels body,
-                        false => whnf_done e,
+                    match I64.beq applied 0i64 {
+                        true => WhnfResult.unfold env ctx fuel e info levels body,
+                        false =>
+                            match I64.lt applied n {
+                                true => whnf_done e,
+                                false => WhnfResult.unfold env ctx fuel e info levels body,
+                            },
                     },
             },
     }
 
-/// The definition's body with its universe parameters instantiated, handed back
-/// to `whnf`.
+/// The definition's body with its universe parameters instantiated, RE-APPLIED
+/// to `e`'s own spine (whose head is the constant being unfolded), and handed
+/// back to `whnf`.
 #[partial]
-def WhnfResult.unfolded (env : Environment) (ctx : LocalContext) (fuel : Fuel) (info : ConstantInfo) (levels : List Level) (body : Expr) : WhnfResult :=
-    whnf env ctx fuel (Expr.instantiate_levels (ConstantInfo.level_params info) levels body)
+def WhnfResult.unfold (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (info : ConstantInfo) (levels : List Level) (body : Expr) : WhnfResult :=
+    let opened : Expr := Expr.instantiate_levels (ConstantInfo.level_params info) levels body in
+    whnf env ctx fuel (Expr.mk_apps opened (Expr.get_app_args e))
 
 /// iota: a recursor applied to a constructor.
 ///
-/// The argument layout Lean fixes, and this kernel follows exactly:
+/// The recursor's own application spine, as Lean builds it:
 ///
-///   0 .. numParams-1                                parameters
-///   numParams .. +numMotives-1                      motives
-///   ... .. +numMinors-1                             minor premises
-///   ... .. +numIndices-1                            indices
-///   then                                            the major premise
+///   0 .. numParams-1                    parameters
+///   .. + numMotives-1                   motives
+///   .. + numMinors-1                    minor premises
+///   .. + numIndices-1                   indices
+///   then                                the major premise
 ///
-/// The major premise is the constructor, and the RULE for it supplies the
-/// right-hand side over exactly those arguments plus the constructor's fields.
-/// So iota does not need to know how a recursor's body is shaped -- it needs
-/// the rule's `rhs` and the spine in the order Lean built it.
-def WhnfResult.iota (env : Environment) (ctx : LocalContext) (e : Expr) (rv : RecursorVal) : WhnfResult :=
-    let args : List Expr := Expr.get_app_args e in
-    let fixed : I64 := I64.add
-        (RecursorVal.num_params_of rv)
-        (I64.add
-            (RecursorVal.num_motives_of rv)
-            (I64.add (RecursorVal.num_minors_of rv) (RecursorVal.num_indices_of rv))) in
-    match List.get fixed args {
+/// The RULE's `rhs` is NOT written over that spine, and the difference is the
+/// whole bug this function used to have. Its binders are
+///
+///   numParams parameters, numMotives motives, numMinors minors,
+///   then the constructor's `nfields` fields
+///
+/// with **no indices at all** and the fields LAST. Measured against `Init`'s own
+/// recursors: `List.rec` (1 parameter, 1 motive, 2 minors) binds
+/// `[α, motive, nil, cons, head, tail]`, and `Eq.rec` (2 parameters, 1 motive,
+/// 1 minor, **1 index**) binds `[α, a, motive, refl]` -- four binders, so the
+/// index is not there. Feeding it to the spine shifts every argument by one.
+///
+/// So iota needs TWO counts: where the major premise sits in the application,
+/// and how many arguments the rule's spine takes.
+#[partial]
+def WhnfResult.iota (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (rv : RecursorVal) : WhnfResult :=
+    let params : I64 := RecursorVal.num_params_of rv in
+    let motives : I64 := RecursorVal.num_motives_of rv in
+    let minors : I64 := RecursorVal.num_minors_of rv in
+    let spine_len : I64 := I64.add params (I64.add motives minors) in
+    let major_at : I64 := I64.add spine_len (RecursorVal.num_indices_of rv) in
+    match List.get major_at (Expr.get_app_args e) {
         Option.none => whnf_done e,
-        Option.some major => WhnfResult.iota_major env e rv args fixed major,
+        Option.some major => WhnfResult.iota_major env ctx fuel e rv spine_len major,
     }
 
 /// The major premise decides it: a constructor reduces, anything else is stuck
 /// (and must stay stuck -- an unevaluated scrutinee is not an error until
 /// conversion gives up on it).
-def WhnfResult.iota_major (env : Environment) (e : Expr) (rv : RecursorVal) (args : List Expr) (fixed : I64) (major : Expr) : WhnfResult :=
+#[partial]
+def WhnfResult.iota_major (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (rv : RecursorVal) (spine_len : I64) (major : Expr) : WhnfResult :=
     match Expr.get_app_fn major {
-        expr_const ctor_nm _ => WhnfResult.iota_ctor_lookup env e rv args fixed ctor_nm,
+        expr_const ctor_nm _ => WhnfResult.iota_ctor env ctx fuel e rv spine_len ctor_nm,
         _ => whnf_done e,
     }
 
-def WhnfResult.iota_ctor_lookup (env : Environment) (e : Expr) (rv : RecursorVal) (args : List Expr) (fixed : I64) (ctor_nm : Name) : WhnfResult :=
+/// The major premise's head is a constant: if it is a CONSTRUCTOR with a rule,
+/// apply the rule.
+#[partial]
+def WhnfResult.iota_ctor (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (rv : RecursorVal) (spine_len : I64) (ctor_nm : Name) : WhnfResult :=
     match Environment.find env ctor_nm {
-        Option.some cinfo => WhnfResult.iota_ctor_is_ctor env e rv args fixed cinfo,
+        Option.some cinfo =>
+            match cinfo {
+                const_ctor cv => WhnfResult.iota_rule env ctx fuel e rv spine_len cv,
+                _ => whnf_done e,
+            },
         Option.none => whnf_done e,
     }
 
-def WhnfResult.iota_ctor_is_ctor (env : Environment) (e : Expr) (rv : RecursorVal) (args : List Expr) (fixed : I64) (cinfo : ConstantInfo) : WhnfResult :=
-    match cinfo {
-        const_ctor cv => WhnfResult.iota_apply env e rv args fixed cv,
-        _ => whnf_done e,
-    }
-
-/// Instantiate the rule's `rhs`: the fixed arguments first, then the
-/// constructor's own fields, so the batch substitution sees one spine in the
-/// order `rhs` was built for.
-def WhnfResult.iota_apply (env : Environment) (e : Expr) (rv : RecursorVal) (args : List Expr) (fixed : I64) (cv : ConstructorVal) : WhnfResult :=
+/// Find the constructor's rule and instantiate its `rhs` with the spine that rule
+/// binds, then normalize: a rule body usually ENDS in a redex (every `*rec` rule
+/// applies a minor premise).
+#[partial]
+def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr)
+    (rv : RecursorVal) (spine_len : I64) (cv : ConstructorVal) : WhnfResult :=
     match RecursorVal.rule_for rv (ConstructorVal.name_of cv) {
         Option.none => whnf_done e,
-        Option.some rule => WhnfResult.iota_with_rule e args fixed (WhnfResult.iota_rule_split rule),
+        Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rule spine_len,
     }
 
-/// A rule's `nfields` and `rhs` in one value, so `iota_apply` names the rule
-/// exactly once (a `RecursorRule` is affine, and reading two fields off it is
-/// two uses).
-def WhnfResult.iota_rule_split (rule : RecursorRule) : Pair I64 Expr :=
-    Pair.pair (RecursorRule.nfields_of rule) (RecursorRule.rhs_of rule)
-
-def WhnfResult.iota_rule_nfields (split : Pair I64 Expr) : I64 :=
-    match split {
-        Pair.pair n _ => n,
-    }
-
-def WhnfResult.iota_rule_rhs (split : Pair I64 Expr) : Expr :=
-    match split {
-        Pair.pair _ rhs => rhs,
-    }
-
-/// Apply a rule's spine to its `rhs`.
-def WhnfResult.iota_with_rule (e : Expr) (args : List Expr) (fixed : I64) (split : Pair I64 Expr) : WhnfResult :=
-    match split {
-        Pair.pair nfields rhs => WhnfResult.iota_with_rule_at e args fixed nfields rhs,
-    }
-
-/// The rule's two halves, taken separately so neither is used twice.
-def WhnfResult.iota_with_rule_at (e : Expr) (args : List Expr) (fixed : I64) (nfields : I64) (rhs : Expr) : WhnfResult :=
-    match WhnfResult.iota_args args fixed nfields {
-        Option.some spine => WhnfResult.iota_reduced spine rhs,
+/// The rule's `nfields` and `rhs`, applied to the spine.
+///
+/// `instantiate_rev` maps index 0 to the spine's LAST element, so the spine is
+/// built in the order the rhs binds: parameters, motives, minors, fields.
+#[partial]
+def WhnfResult.iota_instantiate (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (rule : RecursorRule) (spine_len : I64) : WhnfResult :=
+    let nfields : I64 := RecursorRule.nfields_of rule in
+    match WhnfResult.iota_args e spine_len nfields {
+        Option.some spine =>
+            whnf env ctx fuel (Expr.instantiate_rev spine (RecursorRule.rhs_of rule)),
         Option.none => whnf_done e,
     }
 
-/// The rule's `rhs`, instantiated by the spine it was matched against.
-def WhnfResult.iota_reduced (spine : List Expr) (rhs : Expr) : WhnfResult :=
-    whnf_done (Expr.instantiate_rev spine rhs)
+/// The spine the rule's `rhs` expects: the first `spine_len` arguments of the
+/// application (parameters, motives and minors -- NOT the indices), followed by
+/// the major premise's own `nfields` fields.
+///
+/// `none` when either list is too short, which is a malformed recursor rule
+/// rather than a stuck term.
+def WhnfResult.iota_args (e : Expr) (spine_len : I64) (nfields : I64) : Option (List Expr) :=
+    match WhnfResult.iota_take (Expr.get_app_args e) spine_len List.empty {
+        Option.none => Option.none,
+        Option.some fixed_args => WhnfResult.iota_take_major e fixed_args spine_len nfields,
+    }
 
-/// The spine `rhs` expects: the `fixed` arguments, then the major premise's
-/// own `nfields` fields (the major premise applied to that many arguments).
-///
-/// `none` when the spine is too SHORT, which is a malformed recursor rule
-/// rather than a stuck term -- so it is reported as stuck, and the codec's
-/// declaration check is where such a rule gets named.
-///
-/// Every arm REBUILDS from its own pattern binders and never renames `args`:
-/// `List` has no `Copy` instance, so a second occurrence of the parameter is an
-/// affine diagnostic, and the same holds for every list this file walks.
-def WhnfResult.iota_args (args : List Expr) (fixed : I64) (nfields : I64) : Option (List Expr) :=
-    WhnfResult.iota_body args fixed nfields List.empty
+/// The fixed arguments are in hand; the major premise is the next one.
+def WhnfResult.iota_take_major (e : Expr) (fixed_args : List Expr) (spine_len : I64)
+    (nfields : I64) : Option (List Expr) :=
+    match List.get spine_len (Expr.get_app_args e) {
+        Option.none => Option.none,
+        Option.some major =>
+            WhnfResult.iota_fields (Expr.get_app_args major) nfields (List.reverse fixed_args),
+    }
 
-/// Collect the first `fixed` arguments (the parameters, motives, minors and
-/// indices) and then the major premise's fields.
-///
-/// The accumulator is built reversed and reversed once at the end, the stack
-/// shape the rest of this tree uses; `#[terminating]` because the measure is a
-/// difference of lengths rather than a subterm.
+/// The first `n` elements of `args`, in order.
 #[terminating]
-def WhnfResult.iota_body (args : List Expr) (fixed : I64) (nfields : I64) (acc : List Expr) : Option (List Expr) :=
-    WhnfResult.iota_body_go args fixed nfields acc
-
-#[terminating]
-def WhnfResult.iota_body_go (args : List Expr) (fixed : I64) (nfields : I64) (acc : List Expr) : Option (List Expr) :=
-    let acc_len : I64 := List.length acc in
-    match I64.beq acc_len fixed {
+def WhnfResult.iota_take (args : List Expr) (n : I64) (acc : List Expr) : Option (List Expr) :=
+    match I64.gt n 0i64 {
+        false => Option.some (List.reverse acc),
         true =>
-            match List.get fixed args {
-                Option.none => Option.none,
-                Option.some major => WhnfResult.iota_fields (Expr.get_app_args major) nfields (List.reverse acc),
-            },
-        false =>
             match args {
                 List.empty => Option.none,
-                List.cons a rest => WhnfResult.iota_body_go rest (I64.sub fixed 1i64) nfields (List.cons a acc),
+                List.cons a rest => WhnfResult.iota_take rest (I64.sub n 1i64) (List.cons a acc),
             },
     }
 
-/// Take `nfields` of the major premise's arguments, appending them to `acc`.
+/// Append `nfields` of the major premise's arguments to `acc`, in order.
 #[terminating]
 def WhnfResult.iota_fields (field_args : List Expr) (nfields : I64) (acc : List Expr) : Option (List Expr) :=
-    let n : I64 := nfields in
-    if I64.gt n 0i64
-    then
-        match field_args {
-            List.empty => Option.none,
-            List.cons f rest => WhnfResult.iota_fields rest (I64.sub n 1i64) (List.append acc (List.cons f List.empty)),
-        }
-    else Option.some acc
+    match I64.gt nfields 0i64 {
+        false => Option.some acc,
+        true =>
+            match field_args {
+                List.empty => Option.none,
+                List.cons f rest =>
+                    WhnfResult.iota_fields rest (I64.sub nfields 1i64)
+                        (List.append acc (List.cons f List.empty)),
+            },
+    }
 
 /// The quotient rule: `Quot.lift f h (Quot.mk r a)` reduces to `f a`.
 ///
 /// `Quot.lift`'s arguments are `{r} (f) (h) (q)`, so with the implicit `r`
-/// present the spine is `[r, f, h, q]`; `Quot.mk`'s are `{r} (a)`, so the
-/// major premise is `[r, a]`. This is Lean's reduction rule and the reason
-/// quotients are sound rather than axiomatic.
-def WhnfResult.quot_lift (env : Environment) (e : Expr) : WhnfResult :=
-    match Expr.get_app_args_nth e 2i64
-    {
+/// present the spine is `[r, f, h, q]`; `Quot.mk`'s are `{r} (a)`, so the major
+/// premise is `[r, a]`. This is Lean's reduction rule and the reason quotients
+/// are sound rather than axiomatic.
+#[partial]
+#[partial]
+def WhnfResult.quot_lift (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : Expr) : WhnfResult :=
+    match Expr.get_app_args_nth e 2i64 {
         Option.none => whnf_done e,
-        Option.some f => WhnfResult.quot_lift_f env e f,
+        Option.some f => WhnfResult.quot_lift_q env ctx fuel e f,
     }
 
-/// The function argument is in hand; fetch the quotient at index 3.
-def WhnfResult.quot_lift_f (env : Environment) (e : Expr) (f : Expr) : WhnfResult :=
+/// The function argument is in hand; fetch the quotient at index 3, which must be
+/// `Quot.mk r a` for the lift to be computable.
+#[partial]
+def WhnfResult.quot_lift_q (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (f : Expr) : WhnfResult :=
     match Expr.get_app_args_nth e 3i64 {
         Option.none => whnf_done e,
-        Option.some q => WhnfResult.quot_lift_q env e f q,
+        Option.some q => WhnfResult.quot_lift_mk env ctx fuel e f q,
     }
 
-/// The major premise must be `Quot.mk r a`, which is what makes the lift
-/// computable: the function is applied to the representative.
-def WhnfResult.quot_lift_q (env : Environment) (e : Expr) (f : Expr) (q : Expr) : WhnfResult :=
-    let qargs : List Expr := Expr.get_app_args q in
+/// The major premise is in hand: apply the lifted function to the representative
+/// when its head is `Quot.mk`.
+#[partial]
+def WhnfResult.quot_lift_mk (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (f : Expr) (q : Expr) : WhnfResult :=
     match Expr.get_app_fn q {
-        expr_const mk_nm _ => WhnfResult.quot_lift_mk env e f qargs mk_nm,
+        expr_const mk_nm _ => WhnfResult.quot_lift_apply env ctx fuel e f (Expr.get_app_args q) mk_nm,
         _ => whnf_done e,
     }
 
-def WhnfResult.quot_lift_mk (env : Environment) (e : Expr) (f : Expr) (qargs : List Expr) (mk_nm : Name) : WhnfResult :=
+/// The constructor's kind decides it; anything but `Quot.mk` leaves the lift
+/// stuck.
+#[partial]
+def WhnfResult.quot_lift_apply (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (f : Expr) (qargs : List Expr) (mk_nm : Name) : WhnfResult :=
     match Environment.find env mk_nm {
-        Option.some mk_info => WhnfResult.quot_lift_kind e f qargs mk_info,
-        Option.none => whnf_done e,
-    }
-
-def WhnfResult.quot_lift_kind (e : Expr) (f : Expr) (qargs : List Expr) (mk_info : ConstantInfo) : WhnfResult :=
-    match mk_info {
-        const_quot _ _ _ kind =>
-            match kind {
-                quot_ctor =>
-                    match List.get 1i64 qargs {
-                        Option.some a => whnf_done (expr_app f a),
-                        Option.none => whnf_done e,
+        Option.some mk_info =>
+            match mk_info {
+                const_quot _ _ _ kind =>
+                    match kind {
+                        quot_ctor => WhnfResult.quot_lift_rep env ctx fuel e f qargs,
+                        quot_type => whnf_done e,
+                        quot_lift => whnf_done e,
+                        quot_ind => whnf_done e,
                     },
-                quot_type => whnf_done e,
-                quot_lift => whnf_done e,
-                quot_ind => whnf_done e,
+                _ => whnf_done e,
             },
-        _ => whnf_done e,
-    }
-
-def WhnfResult.proj_lookup (env : Environment) (e : Expr) (idx : I64) (s2 : Expr) (ctor_nm : Name) : WhnfResult :=
-    match Environment.find env ctor_nm {
-        Option.some cinfo => WhnfResult.proj_field cinfo e idx s2,
         Option.none => whnf_done e,
     }
 
-def WhnfResult.proj_field (cinfo : ConstantInfo) (e : Expr) (idx : I64) (s2 : Expr) : WhnfResult :=
-    match cinfo {
-        const_ctor cv =>
-            match List.get (I64.add (ConstructorVal.num_params_of cv) idx) (Expr.get_app_args s2) {
-                Option.some field => whnf_done field,
-                Option.none => whnf_done e,
-            },
-        _ => whnf_done e,
+/// Apply the lifted function to `Quot.mk`'s representative.
+#[partial]
+def WhnfResult.quot_lift_rep (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (e : Expr) (f : Expr) (qargs : List Expr) : WhnfResult :=
+    match List.get 1i64 qargs {
+        Option.some a => whnf env ctx fuel (expr_app f a),
+        Option.none => whnf_done e,
     }

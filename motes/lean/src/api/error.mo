@@ -53,6 +53,16 @@ pub type KernelError {
     /// The environment does not exist (nothing replayed yet) but a
     /// declaration needs it.
     err_empty_environment,
+    /// The declaration's METADATA is self-inconsistent: a constructor naming a
+    /// parent that does not list it, a recursor whose rules do not match its
+    /// parent's constructors, a `k` flag on a type that cannot support it, a
+    /// universe parameter used but not declared.
+    ///
+    /// Distinct from `err_type_mismatch` on purpose. No TERM is involved: the
+    /// claim is about the shape of the declaration itself, and reporting it as a
+    /// typing failure would send a reader looking for a bad proof term that does
+    /// not exist.
+    err_malformed_declaration (what : String),
 }
 
 pub instance Copy KernelError {
@@ -86,7 +96,7 @@ pub def KernelError.to_string (err : KernelError) : String :=
         err_type_mismatch actual expected =>
             String.concat "type mismatch: expected "
                 (String.concat (KernelError.term_summary expected)
-                    (String.concat ", got " (KernelError.term_summary actual))),
+                    (String.concat " = " (KernelError.term_summary actual))),
         err_domain_mismatch declared expected =>
             String.concat "lambda domain mismatch: declared "
                 (String.concat (KernelError.term_summary declared)
@@ -94,29 +104,49 @@ pub def KernelError.to_string (err : KernelError) : String :=
         err_bad_projection nm idx sc_ty =>
             String.concat "bad projection ."
                 (String.concat (I64.to_string idx)
-                    (String.concat " on " (String.concat (Name.to_string nm) (String.concat ": " (KernelError.term_summary sc_ty))))),
+                    (String.concat " on "
+                        (String.concat (Name.to_string nm)
+                            (String.concat ": " (KernelError.term_summary sc_ty))))),
         err_recursor_stuck nm =>
             String.concat "recursor stuck: " (Name.to_string nm),
         err_out_of_fuel => "out of fuel (no verdict; raise the budget)",
         err_duplicate_declaration nm =>
             String.concat "duplicate declaration " (Name.to_string nm),
         err_empty_environment => "empty environment",
+        err_malformed_declaration what =>
+            String.concat "malformed declaration: " what,
     }
 
-/// A short structural description of a term -- its head and how deep it goes.
-/// Not a printer: a printer that pretended to be exact would be the thing that
-/// drifts from the term it claims to show.
+/// A structural description of a term, with ONE LEVEL of structure: the head
+/// and, for a `Π`, its domain. A bare `(forall)` on both sides of a mismatch
+/// says nothing actionable -- `expected (forall) = (forall)` is what a user saw
+/// while chasing `Eq.refl` -- so the summary renders the parts that differ.
+///
+/// Not a pretty-printer, and deliberately not: a printer that pretended to be
+/// exact would be the thing that drifts from the term it claims to show.
+#[partial]
 def KernelError.term_summary (e : Expr) : String :=
     match e {
         expr_var i => String.concat "var " (I64.to_string i),
         expr_sort u => String.concat "Sort " (Level.to_string u),
         expr_const nm _ => String.concat "const " (Name.to_string nm),
         expr_app _ _ =>
-            String.concat "(application of "
-                (String.concat (I64.to_string (Expr.get_app_num_args e)) " args)"),
-        expr_lam _ _ _ _ => "(lambda)",
-        expr_forall _ _ _ _ => "(forall)",
-        expr_let _ _ _ _ => "(let)",
+            String.concat "("
+                (String.concat (KernelError.term_summary (Expr.get_app_fn e))
+                    (String.concat " applied to "
+                        (String.concat (I64.to_string (Expr.get_app_num_args e)) ")"))),
+        expr_lam _ _ ty body =>
+            String.concat "lambda : "
+                (String.concat (KernelError.term_summary ty)
+                    (String.concat " . " (KernelError.term_summary body))),
+        expr_forall _ _ ty body =>
+            String.concat "Pi : "
+                (String.concat (KernelError.term_summary ty)
+                    (String.concat " . " (KernelError.term_summary body))),
+        expr_let _ ty _ body =>
+            String.concat "let : "
+                (String.concat (KernelError.term_summary ty)
+                    (String.concat " . " (KernelError.term_summary body))),
         expr_lit l =>
             match l {
                 literal_nat d => String.concat "nat literal " d,
