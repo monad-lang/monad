@@ -295,6 +295,94 @@ def Level.absorb_max_direct (a : Level) (b : Level) : Option Level :=
                 true => Option.some b,
                 false => Option.none,
             },
+        _ => Level.absorb_numeral a b,
+    }
+
+/// Numeral absorption for `max a b`: whichever numeral is larger, if both are numerals.
+///
+/// `max 1 2 = 2` in one direction and `max 2 1 = 2` in the other, because `max` keeps
+/// the larger. The differential corpus caught the first direction the moment the old
+/// common-succ FACTORING was removed (Lean does not factor, so removing it was right);
+/// the second direction is what `conv_tests::imax_two_of_a_successor` and
+/// `imax_three_of_two_successors` pin, and the old factoring had been covering it by
+/// accident. Lean's `normalize` agrees with both (`imax 2 1 = 2`, `isEquiv 2` true).
+///
+/// `none` unless BOTH sides are numerals, so a symbolic comparison is never made true
+/// by this path.
+def Level.absorb_numeral (a : Level) (b : Level) : Option Level :=
+    match Level.numeral_le a b {
+        true => Option.some b,
+        false =>
+            match Level.numeral_le b a {
+                true => Option.some a,
+                false => Level.absorb_numeral_by_succ a b,
+            },
+    }
+
+/// A `succ` level swallows any NUMERAL: `max (u+1) 1 = u+1`.
+///
+/// Sound with symbolic `u` because `succ x` is positive whatever `x` is, so any numeral
+/// `n >= 1` is at most it. Lean agrees: `max (u+1) 1` normalizes to `u+1` and is
+/// `isEquiv` to it. Only the NUMERAL side is dropped -- when neither side is a numeral
+/// this declines, so no comparison between symbolic levels is invented.
+def Level.absorb_numeral_by_succ (a : Level) (b : Level) : Option Level :=
+    match Level.is_succ a {
+        true =>
+            match Level.is_numeral b {
+                true => Option.some a,
+                false => Level.absorb_numeral_by_succ_b a b,
+            },
+        false => Level.absorb_numeral_by_succ_b a b,
+    }
+
+def Level.absorb_numeral_by_succ_b (a : Level) (b : Level) : Option Level :=
+    match Level.is_succ b {
+        true =>
+            match Level.is_numeral a {
+                true => Option.some b,
+                false => Option.none,
+            },
+        false => Option.none,
+    }
+
+/// Is this level a `succ` (possibly under `max`/`imax`)? Only the syntactic certainty.
+def Level.is_succ (l : Level) : Bool :=
+    match l {
+        level_succ _ => true,
+        _ => false,
+    }
+
+/// Is this level a numeral with value >= 1?
+def Level.is_numeral (l : Level) : Bool :=
+    match Level.numeral_value l {
+        Option.none => false,
+        Option.some n => I64.gt n 0i64,
+    }
+
+/// `a <= b` when BOTH are numeral chains (`succ`-towers of `zero`).
+///
+/// `false` as soon as either side is not a numeral, so this can only ADD absorption
+/// where arithmetic justifies it -- it cannot make a symbolic comparison wrongly true.
+def Level.numeral_le (a : Level) (b : Level) : Bool :=
+    match Level.numeral_value a {
+        Option.none => false,
+        Option.some na =>
+            match Level.numeral_value b {
+                Option.none => false,
+                Option.some nb => Bool.not (I64.gt na nb),
+            },
+    }
+
+/// How many `succ`s wrap `zero`, or `none` if this is not a numeral.
+#[terminating]
+pub def Level.numeral_value (l : Level) : Option I64 :=
+    Level.numeral_go l 0i64
+
+#[terminating]
+def Level.numeral_go (l : Level) (acc : I64) : Option I64 :=
+    match l {
+        level_zero => Option.some acc,
+        level_succ inner => Level.numeral_go inner (I64.add acc 1i64),
         _ => Option.none,
     }
 
@@ -310,15 +398,27 @@ pub def Level.contains_level (needle : Level) (l : Level) : Bool :=
 
 /// `max` after absorption has declined.
 #[terminating]
+/// `max a b` with no identity applicable: flatten, sort, dedup, refold.
+///
+/// This does NOT factor a common `succ` out (`max (succ a) (succ b) = succ (max a b)`).
+/// That identity is mathematically true, and it used to live here, but Lean's
+/// `Level.normalize` does NOT apply it and the two normal forms then disagree. Measured
+/// against Lean, which is what decides:
+///
+///     max (u+2) (u_1+1)   Lean: max (u+2) (u_1+1)   (factoring would give max (u+1) u_1 + 1)
+///     max (u+1) (u+2)     Lean: u+2                (absorption, handled by `absorb_max`)
+///
+/// So the factoring made `imax (u+2) (u_1+1)` render as `max (u+1) u_1 + 1` -- the same
+/// universe, written in a form Lean never produces -- and `Level.is_equiv`, which is
+/// `beq` on normal forms, then rejected a declaration Lean accepts. That was `Init`'s
+/// declaration 1181 (`Lean.Grind.Semiring.noConfusionType.withCtorType`), whose declared
+/// type Lean reports verbatim as `Sort.{max (succ (succ u)) (succ u_1)}`.
+///
+/// Absorption still collapses the cases that must collapse, because `absorb_max` runs
+/// BEFORE this and sees `max (succ u) (succ (succ u))` as `succ u` contained in
+/// `succ (succ u)`.
 def Level.norm_max_pair (a : Level) (b : Level) : Level :=
-    match a {
-        level_succ x =>
-            match b {
-                level_succ y => level_succ (Level.norm_max x y),
-                _ => Level.max_by_rank a b,
-            },
-        _ => Level.max_by_rank a b,
-    }
+    Level.max_by_rank a b
 
 /// The fallback when no identity applies: both sides FLATTENED into one sorted,
 /// duplicate-free list and re-folded.
