@@ -220,6 +220,16 @@ def ConvResult.decide (env : Environment) (ctx : LocalContext) (fuel : Fuel) (a 
         expr_app fa aa =>
             match b {
                 expr_app fb ab => ConvResult.decide_app env ctx fuel fa aa fb ab,
+                /// An application against a NUMERAL: expand the literal and retry,
+                /// the mirror of the `expr_lit` arm above.
+                ///
+                /// `Nat.succ (OfNat.ofNat ... n)` and `(lit nat "n+1")` are the
+                /// same number written two ways; `whnf` never rewrites a literal,
+                /// so the spellings meet only if one is expanded. Without this arm
+                /// the pair was `conv_no` outright, which is how `Init`'s
+                /// `Nat.pow 2 32` was rejected against `UInt32.size` -- two terms
+                /// both naming 4294967296.
+                expr_lit lb => ConvResult.decide_literal_numeral_against env ctx fuel lb (expr_app fa aa),
                 _ => conv_no,
             },
         expr_lam na _ ta ba => ConvResult.decide_binder env ctx fuel na ta ba b false,
@@ -301,6 +311,29 @@ def ConvResult.decide_literal_against (env : Environment) (ctx : LocalContext) (
 def ConvResult.decide_numeral_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
     (n : I64) (b : Expr) : ConvResult :=
     is_def_eq env ctx fuel (WhnfResult.succs n) b
+
+/// A numeral literal against an application: expand the LITERAL to its `Nat`
+/// constructor form and compare that against the application.
+///
+/// This is the mirror of `decide_literal_against`, which expands the literal when
+/// it is on the left. Both spellings of a number have to meet whichever side the
+/// literal happens to be on, and `whnf` will not rewrite a literal on its own.
+///
+/// A literal past the expansion cap cannot be spelled as successors, so the
+/// verdict is `conv_stuck`: "these are different" would be a claim this cannot
+/// support. (`UInt32.size` is 4294967296, so `Init`'s `UInt32.ofNatLT` reaches
+/// exactly this case against `Nat.pow 2 32`.)
+#[terminating]
+def ConvResult.decide_literal_numeral_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)
+    (la : Literal) (b : Expr) : ConvResult :=
+    match la {
+        literal_nat d =>
+            match WhnfResult.nat_numeral (expr_lit (literal_nat d)) {
+                Option.none => conv_stuck,
+                Option.some n => is_def_eq env ctx fuel (WhnfResult.succs n) b,
+            },
+        literal_str _ => conv_no,
+    }
 
 /// Whether `b` is `Nat.zero`, after whnf.
 def ConvResult.decide_zero_against (env : Environment) (ctx : LocalContext) (fuel : Fuel)

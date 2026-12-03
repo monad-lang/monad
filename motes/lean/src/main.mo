@@ -53,6 +53,7 @@ use lib::codec::decl {decode_expr, encode_expr}
 use lib::kernel::expr {Expr, LocalContext}
 use lib::kernel::env {Environment.add}
 use lib::kernel::whnf {Fuel, Fuel.default, Fuel.of_steps, whnf, WhnfResult}
+use lib::kernel::conv {ConvResult, is_def_eq}
 use api::kernel {
     DeclVerdict, ReplayReport, replay, replay_grouped, ReplayReport.to_string,
     ReplayReport.is_clean
@@ -399,8 +400,117 @@ def dispatch_cmd3 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
 def dispatch_cmd4 (cmd : String) (file : String) (fuel : Fuel) : IO I64 :=
     match String.beq cmd "whnf" {
         true => run_whnf file fuel,
-        false => unknown_cmd cmd,
+        false =>
+            match String.beq cmd "conv" {
+                true => run_conv file fuel,
+                false => unknown_cmd cmd,
+            },
     }
+
+/// `conv <decls> <two exprs>`: are two terms definitionally equal?
+///
+/// `whnf` answers "what does this reduce to", which is the wrong question when a
+/// declaration is rejected over two terms that look different and should not be.
+/// Reading the verdict directly, with the pair's whnf forms when they differ,
+/// turns "the message says expected X = Y" into an answer about `conv` itself.
+def run_conv (file : String) (fuel : Fuel) : IO I64 := do {
+    let text_or <- read_input file;
+    match text_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok text => do {
+            let lines : List String := String.split text "\n";
+            match decode_all lines 1i64 List.empty {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok decls => conv_loaded decls fuel,
+            }
+        },
+    }
+}
+
+/// Fold the loaded declarations into an environment and compare the two terms
+/// read from stdin, one s-expression per line.
+def conv_loaded (decls : List ConstantInfo) (fuel : Fuel) : IO I64 := do {
+    let env : Environment := build_env decls Environment.empty;
+    let src_or <- read_input "-";
+    match src_or {
+        Result.err msg => do {
+            eprintln msg;
+            return 2i64
+        },
+        Result.ok src => do {
+            match decode_term_pair src {
+                Result.err msg => do {
+                    eprintln msg;
+                    return 2i64
+                },
+                Result.ok pair => conv_report env pair fuel,
+            }
+        },
+    }
+}
+
+/// Decode the two terms, one per line, from the input.
+def decode_term_pair (src : String) : Result String TermPair :=
+    match parse_all src {
+        Result.err e => Result.err (String.concat "could not parse the terms: " (SexprError.to_string e)),
+        Result.ok forms => decode_two forms,
+    }
+
+/// The two decoded terms, or the reason they could not be read.
+def decode_two (forms : List Sexpr) : Result String TermPair :=
+    match forms {
+        List.cons a rest => decode_second a rest,
+        List.empty => Result.err "conv wants two s-expressions, one per line",
+    }
+
+/// The second form of the pair, having taken the first.
+def decode_second (a : Sexpr) (rest : List Sexpr) : Result String TermPair :=
+    match rest {
+        List.cons b _ => pair_terms a b,
+        List.empty => Result.err "conv wants two s-expressions, one per line",
+    }
+
+/// Decode each of the two forms, reporting which one failed.
+def pair_terms (a : Sexpr) (b : Sexpr) : Result String TermPair :=
+    match decode_expr a {
+        Option.none => Result.err "could not decode the first term",
+        Option.some ea => pair_terms_second ea b,
+    }
+
+/// Decode the second form against an already-decoded first.
+def pair_terms_second (ea : Expr) (b : Sexpr) : Result String TermPair :=
+    match decode_expr b {
+        Option.none => Result.err "could not decode the second term",
+        Option.some eb => Result.ok (TermPair.mk ea eb),
+    }
+
+/// Two terms to compare.
+struct TermPair { a : Expr, b : Expr }
+
+/// The verdict's name, for reporting.
+def conv_verdict_name (c : ConvResult) : String :=
+    match c {
+        ConvResult.conv_yes => "yes",
+        ConvResult.conv_no => "no",
+        ConvResult.conv_stuck => "stuck",
+    }
+
+/// Print the conversion verdict, and both whnf forms when they are not equal.
+def conv_report (env : Environment) (pair : TermPair) (fuel : Fuel) : IO I64 := do {
+    let a : Expr := pair.a;
+    let b : Expr := pair.b;
+    let verdict : ConvResult := is_def_eq env LocalContext.empty fuel a b;
+    IO.println (String.concat "is_def_eq: " (conv_verdict_name verdict));
+    IO.println (String.concat "  a whnf: " (String.slice (reduce_and_render env a fuel) 0i64 300i64));
+    IO.println (String.concat "  b whnf: " (String.slice (reduce_and_render env b fuel) 0i64 300i64));
+    return 0i64
+}
 
 /// `whnf <decls> <expr>`: load the declarations, then reduce one expression.
 ///
