@@ -251,36 +251,63 @@ def a_first_universe_parameter_is_substituted : Bool :=
 // `src/kernel/level_diff.mo`; that run went from 20 disagreements to 2 when these
 // identities were added, so each one below is load-bearing rather than decorative.
 
+// Every case below is MEASURED from Lean's `Level.normalize` (see
+// `imax_by_rank`), not derived from a formula. Two of them refute the textbook
+// identities, and each of those was wrong in this kernel first -- in the direction
+// that makes unequal levels compare EQUAL, i.e. accepts a false proof.
+
 /// `max a 0` is `a`.
 #[test]
 def max_with_zero : Bool :=
     Level.is_equiv (level_max u_ level_zero) u_
 
-/// `max (succ a) (succ b)` is `succ (max a b)`, which is what collapses
-/// `max (n+1) n` to `n+1`.
+/// `max (succ a) (succ b)` is `succ (max a b)`, which collapses `max (n+1) n`.
 #[test]
 def max_of_two_successors : Bool :=
     Level.is_equiv
         (level_max (level_succ level_zero) (level_succ (level_succ level_zero)))
         (level_succ (level_succ level_zero))
 
-/// `imax (succ a) b` is `max a b` for non-zero `b`.
+/// `imax 1 b` is `b`.
 #[test]
-def imax_of_a_successor : Bool :=
+def imax_one_is_the_other_argument : Bool :=
     Level.is_equiv (level_imax (level_succ level_zero) u_) u_
 
-/// `imax (succ a) (succ b)` is `succ (max a b)` -- the case with no `succ` in the
-/// FIRST argument's position once it is nested, and the one the single-rule
-/// version missed.
+/// `imax a (succ b)` is `max a (succ b)` -- a plain `max`, with NO `succ` pushed
+/// outside. The textbook `succ (max a b)` is one `succ` too low, and this test
+/// fails if it comes back.
 #[test]
-def imax_of_two_successors : Bool :=
+def imax_of_a_successor_on_the_right : Bool :=
+    Level.is_equiv
+        (level_imax u_ (level_succ (level_param "v")))
+        (level_max u_ (level_succ (level_param "v")))
+
+/// `imax 2 (succ 0)` is `2`: the `max` rule applies because `b` is a successor.
+#[test]
+def imax_two_of_a_successor : Bool :=
     Level.is_equiv
         (level_imax (level_succ (level_succ level_zero)) (level_succ level_zero))
         (level_succ (level_succ level_zero))
 
-/// `imax` must NOT collapse to `max`: `imax u 0` is `0`, and a normalizer that
-/// rewrites it to `u` reports `max u (imax u 0)` equal to `u` when Lean says they
-/// differ. That was the unsound direction, so it is pinned as a NON-equivalence.
+/// `imax 3 (succ (succ 0))` is `3`.
+#[test]
+def imax_three_of_two_successors : Bool :=
+    Level.is_equiv
+        (level_imax (level_succ (level_succ (level_succ level_zero)))
+            (level_succ (level_succ level_zero)))
+        (level_succ (level_succ (level_succ level_zero)))
+
+/// `imax (succ a) b = max a b` holds only for `a = 0`. For `a > 1` with a
+/// non-`succ` `b`, Lean leaves the `imax` alone -- so `imax 2 v` and `succ 0` are
+/// NOT equal, and a normalizer that lowers them by one `succ` says they are.
+#[test]
+def imax_two_of_a_parameter_is_not_one : Bool :=
+    Bool.not (Level.is_equiv
+        (level_imax (level_succ (level_succ level_zero)) u_)
+        (level_succ level_zero))
+
+/// `imax` must not collapse to `max`: `imax u 0` is `0`, so `max u (imax u 0)` and
+/// `u` differ.
 #[test]
 def imax_with_zero_is_zero_not_the_other_argument : Bool :=
     Bool.not (Level.is_equiv (level_imax u_ level_zero) u_)

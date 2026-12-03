@@ -294,24 +294,41 @@ def Level.norm_imax (a : Level) (b : Level) : Level :=
             },
     }
 
-/// `imax` when neither identity applies.
+/// `imax` when the nullary identities (`imax _ 0 = 0`, `imax 0 _ = _`) and
+/// `imax a a = a` do not apply.
 ///
-/// Lean's rules for a non-zero `b`: `imax (succ a) b = max a b`, and
-/// `imax a (succ b) = succ (max a b)`. Both are needed, and the second is not
-/// implied by the first -- `imax (n+1) ((n+1)+1)` has no `succ` in its FIRST
-/// argument, so only the second collapses it.
+/// Every rule here is MEASURED from Lean's `Level.normalize`, not assumed:
+///
+///     imax (succ 0) b              -> normalize b      (imax 1 b = b)
+///     imax 2 (succ 0)              -> 2
+///     imax 3 (succ (succ 0))       -> 3
+///     imax u (succ v)              -> (max u (succ v))
+///     imax 2 (succ (succ 0))       -> UNCHANGED        (a > 1, b not a succ)
+///
+/// So the second rule is `imax a (succ b) = max a (succ b)` -- a plain `max`,
+/// with NO `succ` pushed outside. The "textbook" `imax a (succ b) = succ (max a b)`
+/// is wrong, and wrong in the UNSOUND direction: it lowers the result by one
+/// `succ`, and the level differential reported the consequence as "lean says no,
+/// we say yes". Likewise `imax (succ a) b = max a b` holds only for `a = 0`; for
+/// `a > 1` with a non-`succ` `b`, Lean leaves the `imax` alone.
+///
+/// `b` arrives already normalized (every caller normalizes first), so the `a = 1`
+/// arm can return it unchanged.
 def Level.imax_by_rank (a : Level) (b : Level) : Level :=
+    match a {
+        level_succ x =>
+            match x {
+                level_zero => b,
+                _ => Level.imax_right a b,
+            },
+        _ => Level.imax_right a b,
+    }
+
+/// The `a >= 2` half: a `max` when `b` is a successor, else the `imax` stands.
+def Level.imax_right (a : Level) (b : Level) : Level :=
     match b {
-        level_succ y =>
-            match a {
-                level_succ x => Level.norm_succ (Level.norm_max x y),
-                _ => Level.norm_succ (Level.norm_max a y),
-            },
-        _ =>
-            match a {
-                level_succ x => Level.norm_max x b,
-                _ => level_imax a b,
-            },
+        level_succ _ => Level.norm_max a b,
+        _ => level_imax a b,
     }
 
 /// Insert `x` into a sorted list, keeping one copy when it is already there.
