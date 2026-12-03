@@ -451,9 +451,121 @@ struct NatOpArgs { x : I64, y : I64 }
 /// result that overflows is refused rather than wrapped, so a wrapped literal --
 /// which would be a WRONG TERM -- is not possible.
 def WhnfResult.nat_op_fast (e : Expr) (nm : Name) : Option Expr :=
-    match WhnfResult.nat_op_args e {
-        Option.none => Option.none,
-        Option.some args => WhnfResult.nat_op_compute nm args,
+    match String.beq (Name.to_string nm) "HPow.hPow" {
+        true => WhnfResult.hpow_nat_fast e,
+        false =>
+            match WhnfResult.nat_op_args e {
+                Option.none => Option.none,
+                Option.some args => WhnfResult.nat_op_compute nm args,
+            },
+    }
+
+/// `HPow.hPow Nat Nat Nat <instance> m n` with `m`, `n` literals: the value is
+/// `m ^ n`.
+///
+/// `Init`'s `BitVec.ofNatLT` demands `i < 2 ^ w`, and the exported term spells that
+/// `HPow.hPow Nat Nat Nat instHPow 2 32` -- NOT `Nat.pow 2 32`. `HPow.hPow` is a
+/// plain forwarder (`Pow.pow alpha beta gamma self a b`), and following it goes
+/// `proj Pow 0 instHPow` -> lambda -> the `Nat.pow` BODY, which lands in the
+/// `Nat.below` regress immediately: measured, the HPow route stalls at `Nat.succ`
+/// depth 1 even for `2 ^ 3`, so the literal fast path in `nat_op_compute` never
+/// sees it. Recognising the shape here answers the same literal `Nat.pow` would,
+/// so it cannot be unsound; anything not matching falls through.
+def WhnfResult.hpow_nat_fast (e : Expr) : Option Expr :=
+    match Expr.get_app_args e {
+        List.cons carrier rest => WhnfResult.hpow_carrier carrier rest,
+        List.empty => Option.none,
+    }
+
+/// The carrier must be `Nat`; skip the three sorts and the instance, then read the
+/// two literals.
+def WhnfResult.hpow_carrier (carrier : Expr) (rest : List Expr) : Option Expr :=
+    match carrier {
+        expr_const nm _ =>
+            match String.beq (Name.to_string nm) "Nat" {
+                true => WhnfResult.hpow_operands (WhnfResult.skip_args rest 3i64),
+                false => Option.none,
+            },
+        _ => Option.none,
+    }
+
+/// Drop `k` arguments from the front of a spine.
+#[terminating]
+def WhnfResult.skip_args (args : List Expr) (k : I64) : List Expr :=
+    match I64.beq k 0i64 {
+        true => args,
+        false =>
+            match args {
+                List.cons _ rest => WhnfResult.skip_args rest (I64.sub k 1i64),
+                List.empty => List.empty,
+            },
+    }
+
+/// The two operands.
+def WhnfResult.hpow_operands (operands : List Expr) : Option Expr :=
+    match operands {
+        List.cons m rest => WhnfResult.hpow_operands_rest m rest,
+        List.empty => Option.none,
+    }
+
+/// The second operand, having taken the first.
+def WhnfResult.hpow_operands_rest (m : Expr) (rest : List Expr) : Option Expr :=
+    match rest {
+        List.cons n more => WhnfResult.hpow_operands_read m n more,
+        List.empty => Option.none,
+    }
+
+/// Both operands, with no trailing argument allowed. They arrive in `OfNat.ofNat`
+/// form (`OfNat.ofNat Nat nat 32 (instOfNatNat nat 32)`), not as bare literals, so
+/// `nat_numeral_deep` looks through the wrapper.
+def WhnfResult.hpow_operands_read (m : Expr) (n : Expr) (more : List Expr) : Option Expr :=
+    match more {
+        List.cons _ _ => Option.none,
+        List.empty =>
+            match WhnfResult.nat_numeral_deep m {
+                Option.none => Option.none,
+                Option.some x =>
+                    match WhnfResult.nat_numeral_deep n {
+                        Option.none => Option.none,
+                        Option.some y => WhnfResult.nat_pow x y,
+                    },
+            },
+    }
+
+/// A numeral as either a bare literal or `OfNat.ofNat ... <lit>`.
+///
+/// The exported spelling of a numeral in `Init` is usually the `OfNat.ofNat`
+/// application, not a literal, and `nat_numeral` only accepts the literal.
+def WhnfResult.nat_numeral_deep (e : Expr) : Option I64 :=
+    match WhnfResult.nat_numeral e {
+        Option.some n => Option.some n,
+        Option.none =>
+            match Expr.get_app_fn e {
+                expr_const nm _ =>
+                    match String.beq (Name.to_string nm) "OfNat.ofNat" {
+                        true => WhnfResult.ofnat_literal (Expr.get_app_args e),
+                        false => Option.none,
+                    },
+                _ => Option.none,
+            },
+    }
+
+/// The literal argument of an `OfNat.ofNat` application, if there is exactly one.
+def WhnfResult.ofnat_literal (args : List Expr) : Option I64 :=
+    match args {
+        List.cons _ rest => WhnfResult.ofnat_literal_rest rest,
+        List.empty => Option.none,
+    }
+
+/// Look for a literal among the remaining arguments.
+def WhnfResult.ofnat_literal_rest (rest : List Expr) : Option I64 :=
+    match rest {
+        List.cons x more =>
+            match WhnfResult.nat_numeral x {
+                Option.some n => Option.some n,
+                Option.none => WhnfResult.ofnat_literal_rest more,
+            },
+        List.empty => Option.none,
     }
 
 /// The two literal arguments of a binary `Nat` operation, if that is what this is.
