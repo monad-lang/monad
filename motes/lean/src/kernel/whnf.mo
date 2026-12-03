@@ -302,7 +302,21 @@ def WhnfResult.step (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e : 
                 whnf_done s2 => WhnfResult.proj_redo env ctx fuel e struct_name idx s2,
             },
         expr_sort u => whnf_done (expr_sort u),
-        expr_const nm levels => whnf_done (expr_const nm levels),
+        /// A bare constant must go through `whnf_const`, NOT be returned as a
+        /// normal form: an abbreviation whose body is a lambda is not in whnf.
+        ///
+        /// This arm used to answer `whnf_done (expr_const nm levels)`, so
+        /// delta never fired on a constant with no arguments. The application
+        /// arm masked it for applied constants (`app_redo` calls `whnf_const`),
+        /// which is why only unapplied abbreviations broke -- and `Nat.below`
+        /// is one: `whnf (Nat.below motive n)` unfolded the OUTER application,
+        /// reached the inner `Nat.below motive` as a bare-constant redex, got
+        /// it back unchanged, and `conv` then compared `Nat.below ...` against
+        /// the `Nat.rec` it should have unfolded to and said `conv_no`.
+        ///
+        /// That one line rejected the whole `Init` `Nat.brecOn` family and every
+        /// `nat-lit-*` test.
+        expr_const nm levels => WhnfResult.whnf_const env ctx fuel e nm levels,
         expr_lit l => whnf_done (expr_lit l),
         expr_lam nm info ty body => whnf_done (expr_lam nm info ty body),
         expr_forall nm info ty body => whnf_done (expr_forall nm info ty body),
@@ -521,7 +535,7 @@ def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
     (rv : RecursorVal) (spine_len : I64) (cv : ConstructorVal) : WhnfResult :=
     match RecursorVal.rule_for rv (ConstructorVal.name_of cv) {
         Option.none => whnf_done e,
-        Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rule spine_len,
+        Option.some rule => WhnfResult.iota_instantiate env ctx fuel e rv rule spine_len,
     }
 
 /// The rule's `rhs`, APPLIED to the spine, then normalized.
@@ -544,12 +558,42 @@ def WhnfResult.iota_rule (env : Environment) (ctx : LocalContext) (fuel : Fuel) 
 /// parameters, motives, minors, fields.
 #[partial]
 def WhnfResult.iota_instantiate (env : Environment) (ctx : LocalContext) (fuel : Fuel)
-    (e : Expr) (rule : RecursorRule) (spine_len : I64) : WhnfResult :=
+    (e : Expr) (rv : RecursorVal) (rule : RecursorRule) (spine_len : I64) : WhnfResult :=
     let nfields : I64 := RecursorRule.nfields_of rule in
     match WhnfResult.iota_args e spine_len nfields {
         Option.some spine =>
-            whnf env ctx fuel (Expr.mk_apps (RecursorRule.rhs_of rule) spine),
+            whnf env ctx fuel (Expr.mk_apps (WhnfResult.rule_body e rv rule) spine),
         Option.none => whnf_done e,
+    }
+
+/// The rule's `rhs`, instantiated at the USE SITE's universe levels.
+///
+/// A rule's `rhs` is written against the RECURSOR's own level parameters -- Lean's
+/// `Nat.rec` successor rule prints as `... Nat.rec.[u] x3 x2 x1 x0 ...` -- so it
+/// still carries the bare parameter NAME until it is instantiated. Applying it
+/// without doing so leaves `Nat.rec.{u}` in the result while the caller was at
+/// `Nat.rec.{succ (max 1 u)}`, and `decide_const` then reports two occurrences of
+/// `Nat.rec` as unequal terms. That is the Lean arena's `Nat.brecOn` rejection.
+///
+/// The levels come from the APPLICATION, not from the decl: `iota` is reached from
+/// `whnf_const` with the spine already in hand, and the application's own level
+/// list is what the recursor was used at.
+def WhnfResult.rule_body (e : Expr) (rv : RecursorVal) (rule : RecursorRule) : Expr :=
+    Expr.instantiate_levels (RecursorVal.levels_of rv)
+        (WhnfResult.use_site_levels e)
+        (RecursorRule.rhs_of rule)
+
+/// The level list the recursor was APPLIED at, taken from the spine's head.
+///
+/// A missing head falls back to the level PARAMETERS as parameters, which is the
+/// identity substitution -- `instantiate_levels` maps each name to itself, so the
+/// rule body comes out unchanged. That case cannot arise from `whnf_const` (which
+/// matches on the head being a constant), and total is better than a partiality
+/// that would have to be handled somewhere.
+def WhnfResult.use_site_levels (e : Expr) : List Level :=
+    match Expr.get_app_fn e {
+        expr_const _ ls => ls,
+        _ => List.empty,
     }
 
 /// The spine the rule's `rhs` expects: the first `spine_len` arguments of the

@@ -178,13 +178,13 @@ def an_abbrev_is_equal_to_itself : IO Bool :=
 /// the wrong variable and the comparison failed for a reason that had nothing to
 /// do with the kernel. Worth keeping precisely because a fixture bug is
 /// indistinguishable from a kernel bug at this distance.
-/// KNOWN FAILURE. The fixture's `Nat.below` now uses the level `Init` uses for the
-/// inner `Nat.rec` (`succ (max 1 u)`), and with that it fails exactly as `Init`'s
-/// declaration 52 does -- which is the point. A fixture that passes where the
-/// arena fails is testing something else, and this one did for several commits.
+/// `Nat.below motive (Nat.succ n)` is `PProd (motive n) (Nat.below motive n)`.
 ///
-/// Promote to `#[test]` when declaration 52 is accepted; that is the acceptance
-/// criterion.
+/// This is the comparison `Init`'s `Nat.brecOn` makes at its successor minor. It
+/// needs the fixture's `Nat.below` to recurse at `succ (max 1 u)` AND `iota` to
+/// instantiate the rule body at the use site's levels: with only the first, it
+/// failed exactly as the arena failed, which is how the second was found.
+#[test]
 def below_at_a_successor_is_the_product : Bool :=
     ConvResult.is_yes (is_def_eq the_env ctx_motive_n Fuel.default
         (expr_app (expr_app (expr_const nm_below lu) motive_var)
