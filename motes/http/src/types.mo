@@ -8,7 +8,10 @@
 use init::clone {Clone}
 use init::copy {Copy}
 use std::show {Show}
-use std::bytebuf {ByteBuf, ByteBuf.free, ByteBuf.length, ByteBuf.of_list, ByteBuf.to_list}
+use std::bytebuf {
+    ByteBuf, ByteBuf.free_own, ByteBuf.length_own, ByteBuf.of_list_own,
+    ByteBuf.to_list_own,
+}
 use std::stream {Stream, StreamError, FdStream, FdStream.poll, FdStream.poll_read, FdStream.poll_write}
 
 // ── Method ──────────────────────────────────────────────────────────────
@@ -387,17 +390,23 @@ def Transport.read_bytes_got (r : Result StreamError ByteBuf) : IO (Result Strin
         Result.ok buf => Transport.buf_bytes buf
     }
 
-def Transport.buf_bytes (buf : ByteBuf) : IO (Result String (List U8)) := do {
-    let bytes <- ByteBuf.to_list buf (ByteBuf.length buf);
-    let _ <- ByteBuf.free buf;
-    return (Result.ok bytes)
-}
+def Transport.buf_bytes (buf : ByteBuf) : IO (Result String (List U8)) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => Transport.buf_bytes_of b (U64.to_i64 un),
+    }
+
+def Transport.buf_bytes_of (b : ByteBuf) (n : I64) : IO (Result String (List U8)) :=
+    match ByteBuf.to_list_own b n {
+        Pair.pair bytes b2 =>
+            let _ := ByteBuf.free_own b2 in
+            IO.pure (Result.ok bytes),
+    }
 
 /// Write all of `bytes`; the ok payload is the full length.
 pub def Transport.write_bytes (t : Transport) (bytes : List U8) : IO (Result String U64) := do {
-    let buf <- ByteBuf.of_list bytes;
+    let buf := ByteBuf.of_list_own bytes;
     let r <- Transport.write t buf;
-    let _ <- ByteBuf.free buf;
+    let _ := ByteBuf.free_own buf;
     return (Transport.wrote r)
 }
 

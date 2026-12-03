@@ -9,7 +9,7 @@
 /// safe, the same contract as weaver's session store.
 use std::io {IO.write_stdout, IO.write_stderr, IO.current_time}
 use std::path {Path}
-use std::bytebuf {ByteBuf, ByteBuf.of_string, ByteBuf.free}
+use std::bytebuf {ByteBuf, ByteBuf.free_own, ByteBuf.of_string_own}
 use std::stream {FdStream, FdStream.open_file, FdStream.append_mode, Stream}
 use std::map {Map, BTreeMap}
 use json::json {Json, Json.make_object, Json.make_str, Json.make_num_int, Json.to_string}
@@ -55,9 +55,9 @@ def append_line (path : String) (line : String) : IO Unit := do {
     match opened {
         Result.err _ => IO.pure unit,
         Result.ok s => do {
-            let buf <- ByteBuf.of_string line;
+            let buf := ByteBuf.of_string_own line;
             let _ <- Stream.write s buf;
-            let _ <- ByteBuf.free buf;
+            let _ := ByteBuf.free_own buf;
             Stream.close s
         },
     }

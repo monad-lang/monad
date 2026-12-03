@@ -1,6 +1,6 @@
 /// IO body helpers: draining streams, byte caps, and chunked wire output.
 
-use std::bytebuf {ByteBuf, ByteBuf.length, ByteBuf.to_list}
+use std::bytebuf {ByteBuf, ByteBuf.length_own, ByteBuf.to_list_own}
 use std::ref {Ref, Ref.get, Ref.new, Ref.set, Ref.update}
 use std::stream {StreamError, StreamErrorKind}
 use http::body_io {
@@ -22,16 +22,27 @@ def stream_from (chunks : List (List U8)) : IO (Unit -> IO (Option (List U8))) :
     return (fn (_ : Unit) => next_chunk q)
 }
 
+/// Append one written buffer's bytes; the transport owns the buffer, so it
+/// is not freed here (the old closure did not free it either).
+def recorder_write (sink : Ref (List U8)) (buf : ByteBuf) : IO (Result StreamError I64) :=
+    match ByteBuf.length_own buf {
+        Pair.pair un b => recorder_write_bytes sink b (U64.to_i64 un),
+    }
+
+def recorder_write_bytes (sink : Ref (List U8)) (b : ByteBuf) (len : I64)
+    : IO (Result StreamError I64) :=
+    match ByteBuf.to_list_own b len {
+        Pair.pair bytes _b2 => do {
+            let _ <- Ref.update sink (fn (acc : List U8) => List.append acc bytes);
+            return (Result.ok len)
+        },
+    }
+
 /// A transport whose writes append to `sink`.
 def recorder (sink : Ref (List U8)) : Transport :=
     Transport.secure
         (fn (_ : I64) => IO.pure (Result.err (StreamError.of StreamErrorKind.invalid_input "no read")))
-        (fn (buf : ByteBuf) => do {
-            let len := ByteBuf.length buf;
-            let bytes <- ByteBuf.to_list buf len;
-            let _ <- Ref.update sink (fn (acc : List U8) => List.append acc bytes);
-            return (Result.ok len)
-        })
+        (fn (buf : ByteBuf) => recorder_write sink buf)
         (fn (_ : Unit) => IO.pure Unit.unit)
         (fn (_ : Unit) => IO.pure 0i64)
         (fn (_ : I64) => IO.pure (Result.ok true))

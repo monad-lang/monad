@@ -15,7 +15,7 @@ use std::io {IO.read_file, IO.write_file, IO.is_dir, IO.list_dir, IO.get_env}
 use std::path {Path, Path.of, Path.to_string, Path.join, Path.with_suffix, Path.file_name}
 use std::process {exec_cmd, process_id}
 use std::bench {Bench.now}
-use std::bytebuf {ByteBuf, ByteBuf.of_string, ByteBuf.free}
+use std::bytebuf {ByteBuf, ByteBuf.free_own, ByteBuf.of_string_own}
 use std::stream {FdStream, FdStream.open_file, FdStream.append_mode, Stream, StreamError}
 use std::map {BTreeMap}
 use std::list {List.filter}
@@ -901,7 +901,7 @@ pub def Store.live_path (dir : Path) : Path := Store.child dir "live.txt"
 // ── live streamed output (per-chunk durability) ───────────────────────
 
 def close_chunk (s : FdStream) (buf : ByteBuf) : IO Unit := do {
-    let _ <- ByteBuf.free buf;
+    let _ := ByteBuf.free_own buf;
     Stream.close s
 }
 
@@ -909,7 +909,7 @@ def write_chunk_to (opened : Result StreamError FdStream) (text : String) : IO U
     match opened {
         Result.err _ => IO.pure unit,
         Result.ok s => do {
-            let buf <- ByteBuf.of_string text;
+            let buf := ByteBuf.of_string_own text;
             let _ <- Stream.write s buf;
             close_chunk s buf
         },
