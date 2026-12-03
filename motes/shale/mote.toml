@@ -1,0 +1,48 @@
+# JSON Schema 2020-12 as an independent, reusable mote.
+#
+# The `Schema` value type, its builders and the canonical emitter
+# (`Shale.to_json`). One module edge: `json`, because a schema IS a JSON
+# object, and `shale -> json` and never the reverse is what keeps this mote
+# independent of every protocol above it.
+#
+# `JsonSchema!` (type reflection into a schema, `derive.mo`) is phase 1 of
+# `plans/library-ideas/shale.md` and is NOT part of this mote yet. It needs
+# `init::meta`, and -- measured 2026-12-03 -- a `derive` feature does not
+# actually drop it: `#[cfg]` on the `use` in `lib.mo` does not stop a consumer
+# from naming `shale::derive` directly, so `MONAD_FEATURES="not shale/derive"`
+# still type-checks a file that imports it. Shipping a macro behind a switch
+# that does not switch it off is worse than not shipping it.
+#
+# Consumers: `motes/openapi` (the document's `components.schemas`), the
+# agent-tool motes (`shuttle`, `weaver`, `mcp_client`, `anthropic`, `openai`),
+# whose `ToolSpec.schema` is a bare `Json` today and is built by four
+# hand-written copies of `params_schema`. Every one of them describes the same
+# shape -- a tool's input JSON Schema -- so the schema layer belongs to none of
+# them.
+#
+# `init` and `std` are ambient; declared anyway, as every manifest here does.
+# Sub-table headers rather than inline tables: the self-hosted TOML reader
+# supports headers and not inline tables, and an unparseable manifest makes
+# `Mote.discover` return none -- which SILENTLY disables the declared-dependency
+# check rather than failing.
+[mote]
+name = "shale"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.json]
+workspace = true
+
+# Affine-by-default migration exception (measured 2026-11-22, on landing).
+# The schema builder threads a field list through fold-style walks, which the
+# affine checker still flags at the `Shared` view sites; delete this table when
+# the mote reaches zero violations. The default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

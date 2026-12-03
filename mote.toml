@@ -51,6 +51,7 @@ members = [
   "motes/fmt",
   "motes/http",
   "motes/json",
+  "motes/shale",
   "motes/log",
   "motes/jsgen",
   "motes/web_wasm",
@@ -151,6 +152,12 @@ path = "init"
 
 [workspace.dependencies.json]
 path = "motes/json"
+
+# JSON Schema 2020-12 as an independent mote (plans/library-ideas/shale.md):
+# a schema is a protocol-independent description of a JSON value, so it is
+# shared by `openapi`'s components AND by every agent tool's `parameters`.
+[workspace.dependencies.shale]
+path = "motes/shale"
 
 [workspace.dependencies.lang]
 path = "lang"
