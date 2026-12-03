@@ -444,15 +444,11 @@ def WhnfResult.delta (env : Environment) (ctx : LocalContext) (fuel : Fuel) (e :
         hints_regular arity =>
             match arity {
                 Option.none => WhnfResult.unfold env ctx fuel e info levels body,
-                Option.some n =>
-                    match I64.beq applied 0i64 {
-                        true => WhnfResult.unfold env ctx fuel e info levels body,
-                        false =>
-                            match I64.lt applied n {
-                                true => whnf_done e,
-                                false => WhnfResult.unfold env ctx fuel e info levels body,
-                            },
-                    },
+                /// The hint's number is NOT an argument count -- see `unfold` for
+                /// why (`Nat.pow` is `(regular 3)` with two binders and Lean
+                /// reduces it at full arity by `rfl`). `whnf` unfolds by
+                /// STRUCTURE, so a `regular` definition always unfolds here.
+                Option.some _ => WhnfResult.unfold env ctx fuel e info levels body,
             },
     }
 
