@@ -318,9 +318,11 @@ def BigNat.sub (a : BigNat) (b : BigNat) : BigNat :=
 
 // ── Multiplication by the machine word ──────────────────────────────
 
-/// `x * m` for one limb `m`, little-endian in and out.
+/// `x * m` for one limb `m`. Walks `limbs` least-significant first and
+/// conses each product limb, so the accumulator comes out MOST-significant
+/// first; `big_mul_small` reverses it back.
 #[terminating]
-def big_mul_small_le (limbs : List U64) (m : U64) (carry : U64) (acc : List U64) : List U64 :=
+def big_mul_small_rev (limbs : List U64) (m : U64) (carry : U64) (acc : List U64) : List U64 :=
     match limbs {
         List.empty => if U64.beq carry 0u64 then acc else List.cons carry acc,
         List.cons l tl =>
@@ -328,69 +330,69 @@ def big_mul_small_le (limbs : List U64) (m : U64) (carry : U64) (acc : List U64)
                 Pair.pair hi lo =>
                     let lo2 := U64.add lo carry in
                     let c := if U64.lt lo2 carry then 1u64 else 0u64 in
-                    big_mul_small_le tl m (U64.add hi c) (List.cons lo2 acc),
+                    big_mul_small_rev tl m (U64.add hi c) (List.cons lo2 acc),
             },
     }
 
-/// `x * m` for one limb `m`. The walk conses while descending, so its
-/// accumulator comes out reversed; reverse it back to little-endian.
-def big_mul_small (limbs : List U64) (m : U64) : List U64 :=
-    List.reverse (big_mul_small_le limbs m 0u64 List.empty)
+/// `x * m` for one limb `m`, little-endian in and out.
+def big_mul_small_le (limbs : List U64) (m : U64) : List U64 :=
+    List.reverse (big_mul_small_rev limbs m 0u64 List.empty)
 
 /// Multiply a LITTLE-ENDIAN limb list by a single limb.
 pub def BigNat.mul_small (x : BigNat) (m : U64) : BigNat :=
     if U64.beq m 0u64
     then BigNat.zero
     else match x {
-        BigNat.mk limbs => big_norm (big_mul_small_le limbs m 0u64 List.empty),
+        BigNat.mk limbs => big_norm (big_mul_small_le limbs m),
     }
 
-/// Shift a LITTLE-ENDIAN limb list up by `n` whole limbs (multiply by
-/// `2^(64*n)`): cons `n` zeros below it.
+/// `n` zero limbs.
 #[terminating]
-def big_shift_le (limbs : List U64) (n : I64) (acc : List U64) : List U64 :=
-    if I64.lt n 0 then acc
-    else if I64.beq n 0
-    then match limbs {
-        List.empty => acc,
-        List.cons l tl => big_shift_le tl 0 (List.cons l acc),
-    }
-    else big_shift_le limbs (I64.sub n 1) (List.cons 0u64 acc)
+def big_zeros (n : I64) (acc : List U64) : List U64 :=
+    if I64.lt n 1 then acc else big_zeros (I64.sub n 1) (List.cons 0u64 acc)
 
-/// `y + (x * 2^(64*shift))`, all little-endian.
+/// `x * 2^(64*n)` for a LITTLE-ENDIAN list: prepend `n` zero limbs.
+///
+/// Appending them is what makes the orientation work. Consing zeros onto
+/// the FRONT while walking gives the high limbs first (which is how this
+/// used to be written, and it turned 2^64 into 1). Reversing, appending
+/// the zeros at the low end of the reversed list, and reversing back puts
+/// them where they belong: below the value.
+def big_shift_le (limbs : List U64) (n : I64) : List U64 :=
+    List.reverse (List.append (List.reverse limbs) (big_zeros n List.empty))
+
+/// `y + x * 2^(64*shift)`, little-endian in and out.
+/// `big_add_go` returns most-significant first, so the result is reversed.
 def big_add_shifted_le (y : List U64) (x : List U64) (shift : I64) : List U64 :=
-    big_add_go (List.reverse y) (big_shift_le x shift List.empty) 0u64 List.empty
+    List.reverse (big_add_go y (big_shift_le x shift) 0u64 List.empty)
 
 /// Schoolbook multiply. Walks `b`'s limbs little-endian; each partial
 /// product is a single-limb multiply of the whole of `a`, shifted up by
 /// the position of that limb in `b`, and added into the accumulator.
-/// `a` is read on every iteration but never consumed, so it is threaded as
-/// a value and read through `Shared` at each step -- a borrow, not an
-/// affine use (the affine rule would otherwise count one use per turn).
 #[terminating]
 def big_mul_go (acc : List U64) (a : List U64) (b : List U64) (shift : I64) : List U64 :=
     match b {
         List.empty => acc,
         List.cons m bt =>
-            let part := big_mul_small (Shared.get (Shared.of a)) m in
-            big_mul_go (big_add_shifted_le acc part shift) a bt (I64.add shift 1),
+            let part := big_mul_small_le (Shared.get (Shared.of a)) m in
+            let a2 := Shared.get (Shared.of a) in
+            big_mul_go (big_add_shifted_le acc part shift) a2 bt (I64.add shift 1),
     }
 
 pub def BigNat.mul (a : BigNat) (b : BigNat) : BigNat :=
     match a {
         BigNat.mk la => match b {
-            BigNat.mk lb =>
-                big_norm (big_mul_go List.empty la lb 0),
+            BigNat.mk lb => big_norm (big_mul_go List.empty la lb 0),
         },
     }
 
-// ── Shift left by whole limbs and by bits ───────────────────────────
+// ── Shift left by whole limbs ───────────────────────────────────────
 
 /// `x * 2^(64*bits)`: prepend `bits` zero limbs.
 pub def BigNat.shl_limbs (x : BigNat) (bits : I64) : BigNat :=
     if Bool.not (I64.gt bits 0) then x
     else match x {
-        BigNat.mk limbs => big_norm (big_shift_le limbs bits List.empty),
+        BigNat.mk limbs => big_norm (big_shift_le limbs bits),
     }
 
 // ── Decimal text ────────────────────────────────────────────────────
@@ -409,6 +411,74 @@ def big_digit (n : I64) : U64 := I64.to_u64 n
 /// consumed the limb, so `"123"` read as `1+2+3`).
 pub def BigNat.mul10_add (x : BigNat) (d : U64) : BigNat :=
     BigNat.add (BigNat.mul_small x 10u64) (big_of_limb d)
+
+// ── Division by an arbitrary BigNat ────────────────────────────────
+//
+// Binary long division over bits: walk the dividend's bits from the most
+// significant down, holding a partial remainder. The invariant `r < d` is
+// re-established at every step, so `2r + bit <= 2d - 1` and ONE comparison
+// plus one subtraction decides each quotient bit. That is why this needs no
+// quotient-digit estimate and no multiply-back correction: Knuth's
+// algorithm D exists to squeeze more than one bit out of each estimate, and
+// it pays for that with the D3 fixup step and its rare-take branch. Doing
+// one bit at a time is simpler to get right and, for the sizes this is
+// reached at, fast enough; `big_divmod_small` already covers the common
+// divisor-below-2^32 case in one pass per limb.
+//
+// Both recursion inputs are read once per iteration and then threaded on,
+// so each is a borrow plus one move -- the same `Shared.get (Shared.of x)`
+// pattern `big_mul_go` uses.
+
+/// The limb at little-endian index `i`, or zero past the top.
+#[terminating]
+def big_limb_at (limbs : List U64) (i : I64) : U64 :=
+    match limbs {
+        List.empty => 0u64,
+        List.cons h t => if I64.beq i 0 then h else big_limb_at t (I64.sub i 1),
+    }
+
+/// Bit `bi` (0 = least significant) of a little-endian limb list.
+def big_bit_at (limbs : List U64) (bi : I64) : U64 :=
+    U64.and (U64.shr (big_limb_at limbs (I64.div bi 64)) (I64.to_u64 (I64.mod bi 64))) 1u64
+
+/// `r * 2 + bit`. Used for both the running remainder and the quotient, so
+/// every step needs no bit-level shift, only multiply-by-two and add.
+def big_double_add (r : BigNat) (bit : U64) : BigNat :=
+    BigNat.add (BigNat.mul_small r 2u64) (big_of_limb bit)
+
+/// The bit loop. `bi` counts DOWN from the dividend's top bit, so the
+/// dividend, the quotient and the remainder are all read high-to-low.
+#[terminating]
+def big_divmod_bits (a : BigNat) (d : BigNat) (bi : I64) (q : BigNat) (r : BigNat)
+    : Pair BigNat BigNat :=
+    if I64.lt bi 0
+    then Pair.pair q r
+    else
+        let dl := Shared.get (Shared.of d) in
+        match a {
+            BigNat.mk la =>
+                let bit := big_bit_at la bi in
+                let r2 := big_double_add r bit in
+                if BigNat.lt r2 dl
+                then big_divmod_bits a d (I64.sub bi 1) (big_double_add q 0u64) r2
+                else big_divmod_bits a d (I64.sub bi 1) (big_double_add q 1u64) (BigNat.sub r2 dl),
+        }
+
+/// Quotient and remainder of `a / b`, as `Pair quotient remainder`.
+///
+/// A zero divisor is undefined; it returns `Pair BigNat.zero a` so the
+/// operation stays total (quotient zero, remainder the dividend) rather
+/// than raising or dividing the result by nothing.
+pub def BigNat.divmod (a : BigNat) (b : BigNat) : Pair BigNat BigNat :=
+    if BigNat.is_zero b
+    then Pair.pair BigNat.zero a
+    else big_divmod_bits a b (I64.sub (I64.mul (BigNat.limb_count a) 64) 1) BigNat.zero BigNat.zero
+
+pub def BigNat.div (a : BigNat) (b : BigNat) : BigNat :=
+    match BigNat.divmod a b { Pair.pair q _ => q }
+
+pub def BigNat.mod (a : BigNat) (b : BigNat) : BigNat :=
+    match BigNat.divmod a b { Pair.pair _ r => r }
 
 // ── Decimal output ──────────────────────────────────────────────────
 //
@@ -655,3 +725,178 @@ def test_big_of_string_rejects_non_digit : Bool :=
         Option.some _ => false,
         Option.none => true,
     }
+
+// ── Limb orientation ────────────────────────────────────────────────
+//
+// The arithmetic helpers are written in several orientations (some walk
+// little-endian, some accumulate most-significant first). Every earlier
+// bug in this module was an orientation slip, so these pin the primitives
+// that the composite operations are built on.
+
+#[test]
+def test_big_shl_limbs_puts_the_value_above_the_zeros : Bool :=
+    // 1 << 64 is two limbs: a zero LOW limb and a one HIGH limb.
+    match BigNat.shl_limbs (BigNat.of_i64 1) 1 {
+        BigNat.mk ls =>
+            match ls {
+                List.cons lo tl =>
+                    U64.beq lo 0u64
+                        && match tl { List.cons hi _ => U64.beq hi 1u64, List.empty => false },
+                List.empty => false,
+            },
+    }
+
+#[test]
+def test_big_mul_small_le_keeps_digit_order : Bool :=
+    // [3, 1] little-endian is 2^64 + 3; times two is a carry out of the
+    // low limb and no borrow, i.e. [6, 2].
+    match big_mul_small_le [3u64, 1u64] 2u64 {
+        List.cons lo tl =>
+            U64.beq lo 6u64 && match tl { List.cons hi _ => U64.beq hi 2u64, List.empty => false },
+        List.empty => false,
+    }
+
+/// `big_shift_le` returns LITTLE-ENDIAN limbs, so `[1] << 2` is
+/// `[0, 0, 1]`: two zero limbs then the value, because the value has been
+/// moved UP into a higher limb position.
+#[test]
+def test_big_shift_le_prepends_below : Bool :=
+    match big_shift_le [1u64] 2 {
+        List.cons a t1 =>
+            U64.beq a 0u64
+                && match t1 {
+                    List.cons b t2 =>
+                        U64.beq b 0u64
+                            && match t2 {
+                                List.cons c t3 => U64.beq c 1u64 && List.is_empty t3,
+                                List.empty => false,
+                            },
+                    List.empty => false,
+                },
+        List.empty => false,
+    }
+
+/// The same value seen through the public API: `1 << 2 limbs` is 2^128, so
+/// its canonical little-endian form is `[0, 0, 1]`.
+#[test]
+def test_big_shl_limbs_two_limbs_is_2_pow_128 : Bool :=
+    match BigNat.shl_limbs (BigNat.of_i64 1) 2 {
+        BigNat.mk ls =>
+            match ls {
+                List.cons lo t1 =>
+                    U64.beq lo 0u64
+                        && match t1 {
+                            List.cons mid t2 =>
+                                U64.beq mid 0u64
+                                    && match t2 {
+                                        List.cons hi t3 => U64.beq hi 1u64 && List.is_empty t3,
+                                        List.empty => false,
+                                    },
+                            List.empty => false,
+                        },
+                List.empty => false,
+            },
+    }
+
+#[test]
+def test_big_norm_shrinks_a_high_zero_limb : Bool :=
+    BigNat.is_zero (big_norm [0u64, 0u64])
+
+#[test]
+def test_big_norm_keeps_a_low_zero_limb : Bool :=
+    // 2^64 must survive normalization as two limbs.
+    match big_norm [0u64, 1u64] {
+        BigNat.mk ls => match ls { List.cons l tl => U64.beq l 0u64 && List.is_empty tl == false, List.empty => false },
+    }
+
+#[test]
+def test_big_mul_two_powers_of_two : Bool :=
+    // 2^64 * 2^64 == 2^128.
+    let p := BigNat.shl_limbs (BigNat.of_i64 1) 1 in
+    BigNat.eq (BigNat.mul p p) (BigNat.shl_limbs (BigNat.of_i64 1) 2)
+
+#[test]
+def test_big_add_shifted_matches_a_shifted_add : Bool :=
+    BigNat.eq
+        (BigNat.mk (List.reverse (big_add_shifted_le [1u64] [1u64] 1)))
+        (BigNat.add (BigNat.of_i64 1) (BigNat.shl_limbs (BigNat.of_i64 1) 1))
+
+// ── Division by an arbitrary BigNat ─────────────────────────────────
+
+#[test]
+def test_big_div_exact : Bool :=
+    // 100 / 7 == 14 remainder 2.
+    match BigNat.divmod (BigNat.of_i64 100) (BigNat.of_i64 7) {
+        Pair.pair q r =>
+            I64.beq (BigNat.to_i64 q) 14 && I64.beq (BigNat.to_i64 r) 2,
+    }
+
+#[test]
+def test_big_div_smaller_dividend : Bool :=
+    // 3 / 7 == 0 remainder 3.
+    match BigNat.divmod (BigNat.of_i64 3) (BigNat.of_i64 7) {
+        Pair.pair q r =>
+            BigNat.is_zero q && I64.beq (BigNat.to_i64 r) 3,
+    }
+
+#[test]
+def test_big_div_by_one : Bool :=
+    match BigNat.divmod (BigNat.of_i64 42) (BigNat.of_i64 1) {
+        Pair.pair q r => I64.beq (BigNat.to_i64 q) 42 && BigNat.is_zero r,
+    }
+
+#[test]
+def test_big_div_by_zero_is_total : Bool :=
+    // Quotient zero, remainder the dividend: total, not a crash.
+    match BigNat.divmod (BigNat.of_i64 42) BigNat.zero {
+        Pair.pair q r => BigNat.is_zero q && I64.beq (BigNat.to_i64 r) 42,
+    }
+
+#[test]
+def test_big_div_zero_dividend : Bool :=
+    match BigNat.divmod BigNat.zero (BigNat.of_i64 7) {
+        Pair.pair q r => BigNat.is_zero q && BigNat.is_zero r,
+    }
+
+#[test]
+def test_big_div_multilimb_dividend : Bool :=
+    // (2^64 + 5) / 2^32 == 2^32 remainder 5: the dividend spans two limbs.
+    let a := BigNat.add (BigNat.shl_limbs (BigNat.of_i64 1) 1) (BigNat.of_i64 5) in
+    // 2^32: one limb. What matters is that the DIVIDEND spans two, which
+    // exercises the bit loop's limb-boundary handling.
+    let b := BigNat.of_i64 4294967296 in
+    match BigNat.divmod a b {
+        Pair.pair q r =>
+            BigNat.eq q (BigNat.of_i64 4294967296) && I64.beq (BigNat.to_i64 r) 5,
+    }
+
+#[test]
+def test_big_div_large_divisor : Bool :=
+    // A divisor above 2^32 exercises the general path, not divmod_small.
+    // ((2^80) / (2^40 + 1)) * (2^40 + 1) + remainder == 2^80, checked by
+    // round-trip rather than by hard-coded digits.
+    let big := BigNat.mul (BigNat.of_i64 1099511627776) (BigNat.of_i64 1099511627776) in
+    let d := BigNat.add (BigNat.of_i64 1099511627776) (BigNat.of_i64 1) in
+    match BigNat.divmod big d {
+        Pair.pair q r =>
+            match Copy.copy r {
+                Pair.pair r1 r2 =>
+                    BigNat.lt r1 d && BigNat.eq (BigNat.add (BigNat.mul q d) r2) big,
+            },
+    }
+
+#[test]
+def test_big_div_aliases_small_divisor : Bool :=
+    // The general path and the small-divisor fast path must agree.
+    match big_divmod_small (big_canon [1000u64]) 7u64 {
+        Pair.pair rem q =>
+            match BigNat.divmod (BigNat.of_i64 1000) (BigNat.of_i64 7) {
+                Pair.pair q2 r2 =>
+                    U64.beq rem (I64.to_u64 (BigNat.to_i64 r2))
+                        && BigNat.eq (BigNat.mk (List.reverse q)) q2,
+            },
+    }
+
+#[test]
+def test_big_mod_is_consistent_with_div : Bool :=
+    BigNat.eq (BigNat.mod (BigNat.of_i64 100) (BigNat.of_i64 7)) (BigNat.of_i64 2)
