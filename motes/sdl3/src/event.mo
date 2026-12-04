@@ -225,6 +225,47 @@ def key_table (keycode : I64) : Option String :=
     else if I64.beq keycode 0x37i64 then Option.some "7"
     else if I64.beq keycode 0x38i64 then Option.some "8"
     else if I64.beq keycode 0x39i64 then Option.some "9"
+    // The punctuation keys, named as `KeyboardEvent.key` names them: the
+    // shifted and unshifted character for the same physical key are separate
+    // rows, because that is what a text field inserts. Without these an app
+    // could not see "+", "-" or any bracket at all -- `canopy_counter`'s
+    // documented "+ / - to change" did nothing, silently.
+    else if I64.beq keycode 0x2Di64 then Option.some "-"
+    else if I64.beq keycode 0x3Di64 then Option.some "="
+    else if I64.beq keycode 0x5Bi64 then Option.some "["
+    else if I64.beq keycode 0x5Di64 then Option.some "]"
+    else if I64.beq keycode 0x3Bi64 then Option.some ";"
+    else if I64.beq keycode 0x27i64 then Option.some "'"
+    else if I64.beq keycode 0x2Ci64 then Option.some ","
+    else if I64.beq keycode 0x2Ei64 then Option.some "."
+    else if I64.beq keycode 0x2Fi64 then Option.some "/"
+    else if I64.beq keycode 0x5Ci64 then Option.some "\\"
+    else if I64.beq keycode 0x60i64 then Option.some "`"
+    // The SHIFTED punctuation. SDL puts the shifted CHARACTER in `key.key`, so
+    // "+" arrives as 0x2B and never as the "=" (0x3D) of the same physical key.
+    // Both rows are needed: an app that wants "+" reads it directly, and a text
+    // field inserts whichever character the layout produced.
+    else if I64.beq keycode 0x2Bi64 then Option.some "+"
+    else if I64.beq keycode 0x5Fi64 then Option.some "_"
+    else if I64.beq keycode 0x7Bi64 then Option.some "{"
+    else if I64.beq keycode 0x7Di64 then Option.some "}"
+    else if I64.beq keycode 0x3Ai64 then Option.some ":"
+    else if I64.beq keycode 0x22i64 then Option.some "\""
+    else if I64.beq keycode 0x3Ci64 then Option.some "<"
+    else if I64.beq keycode 0x3Ei64 then Option.some ">"
+    else if I64.beq keycode 0x3Fi64 then Option.some "?"
+    else if I64.beq keycode 0x7Ci64 then Option.some "|"
+    else if I64.beq keycode 0x7Ei64 then Option.some "~"
+    else if I64.beq keycode 0x28i64 then Option.some "("
+    else if I64.beq keycode 0x29i64 then Option.some ")"
+    else if I64.beq keycode 0x21i64 then Option.some "!"
+    else if I64.beq keycode 0x40i64 then Option.some "@"
+    else if I64.beq keycode 0x23i64 then Option.some "#"
+    else if I64.beq keycode 0x24i64 then Option.some "$"
+    else if I64.beq keycode 0x25i64 then Option.some "%"
+    else if I64.beq keycode 0x5Ei64 then Option.some "^"
+    else if I64.beq keycode 0x26i64 then Option.some "&"
+    else if I64.beq keycode 0x2Ai64 then Option.some "*"
     // The named keys below are spelled in `canopy::keys`'s vocabulary, which
     // is the browser's (`KeyboardEvent.key`) so `canopy_web` needs no table of
     // its own. Two spellings differ from SDL's keycode names and getting them

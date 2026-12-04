@@ -38,7 +38,7 @@ use lib::input {
     caret_at_x, text_offset,
 }
 use lib::keys {consumes, handle_key}
-use lib::route {hits, press_message}
+use lib::route {advance_focus, focusables, hits, press_message}
 use canopy_paint {Color}
 use lib::types {Element, Event, Modifiers}
 use lib::widget {
@@ -186,6 +186,15 @@ pub def changed {Msg : Type} (ws : WidgetStates) : Routed Msg :=
 /// One message, a repaint, and the event consumed.
 pub def say {Msg : Type} (m : Msg) (ws : WidgetStates) : Routed Msg :=
     routed_of (List.cons m List.empty) ws true (-1i64) true ""
+
+/// One message, a repaint, and the event consumed -- with focus going to `to`.
+///
+/// Activation needs this rather than `say`: `focus_to` of `-1` means "RELEASE
+/// focus", so a keystroke that fired the focused button through `say` would blur
+/// it as it fired (`sync_focus` reads the released flag). Keeping focus where it
+/// already was is what lets Enter be pressed twice.
+pub def say_at {Msg : Type} (m : Msg) (ws : WidgetStates) (to : I64) : Routed Msg :=
+    routed_of (List.cons m List.empty) ws true to true ""
 
 /// Nothing visible changed, but a widget consumed the event (a keystroke that
 /// moved a caret, a drag that stalled at the track's end).
@@ -852,9 +861,114 @@ def route_key {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focuse
     then quiet ws
     else
         match focused_field es ws focused key mods {
-            Option.none => quiet ws,
+            Option.none => unclaimed_key es ws focused key,
             Option.some p => key_result p,
         }
+
+/// A key no text field wanted: activation, focus movement, or nothing.
+///
+/// This is what makes the keyboard usable without a pointer. Before it existed a
+/// window with focus on a button could only be driven by Tab-ing to it and then
+/// clicking -- the key table named `Enter` and `Space` and nothing consumed
+/// them. The rules, in order:
+///
+///   * `Escape` releases focus. It is the only way back to "nothing focused",
+///     which is what a shortcut handler needs in order to see a bare letter.
+///   * `Enter` and `Space` ACTIVATE the focused widget, through `press_message`
+///     -- the same message a click produces, so a button needs no key handler
+///     of its own. A text field is excluded (`press_message` answers `none` for
+///     one), because Enter in a field means "done typing", not "press me".
+///   * an arrow key moves focus by one focusable element. Canopy has no spatial
+///     navigation model, so this is document order, which is what a list of
+///     radio buttons or a row of buttons needs and all that can be honest about
+///     the others. `ArrowRight`/`ArrowDown` go forward, wrapping at the end.
+///
+/// Anything else is `quiet`: the shell above may have a shortcut table, and a
+/// key no widget claims is exactly what it should see.
+def unclaimed_key {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates)
+    (focused : I64) (key : String) : Routed Msg :=
+    if String.beq key "Escape"
+    then released ws
+    else if String.beq key "Enter" || String.beq key "Space"
+    then activated es ws focused
+    else if String.beq key "ArrowLeft" || String.beq key "ArrowRight"
+        || String.beq key "ArrowUp" || String.beq key "ArrowDown"
+    then moved_focus_by_key es focused key
+    else quiet ws
+
+/// Focus released: the focused widget's `focused` flag goes off and no element
+/// asks for focus, so the shell clears it (`sync_focus` reads the `-1`).
+def released {Msg : Type} (ws : WidgetStates) : Routed Msg :=
+    routed_of List.empty ws true (-1i64) true ""
+
+/// Activate whatever has focus, or consume the key doing nothing if nothing has.
+///
+/// Consumed either way: a window with focus drawn somewhere has already claimed
+/// Enter, so passing it on would let a shell shortcut fire on a press the user
+/// aimed at a button.
+def activated {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
+    : Routed Msg :=
+    match element_at es focused {
+        Option.none => consumed_quietly ws,
+        Option.some e => activated_one (press_message e) ws focused,
+    }
+
+/// A focused element's own press message, or "consumed, nothing to do".
+def activated_one {Msg : Type} (m : Option Msg) (ws : WidgetStates) (focused : I64) : Routed Msg :=
+    match m {
+        Option.none => consumed_quietly ws,
+        // Focus stays where it was: `-1` here would blur the widget that was
+        // just activated, so a second Enter would have nowhere to go.
+        Option.some x => say_at x ws focused,
+    }
+
+/// Focus moved one focusable element in `key`'s direction, wrapping.
+///
+/// `advance_focus` is the Tab walker, so an arrow lands exactly where a Tab
+/// would -- which keeps the two in step instead of growing a second notion of
+/// "the next widget". `ArrowLeft`/`ArrowUp` walk BACKWARD, which `advance_focus`
+/// cannot do (it only steps forward with a wrap), so the backward direction
+/// steps forward to the end and takes the last element before the current one.
+def moved_focus_by_key {Msg : Type} (es : List (Element Msg)) (focused : I64)
+    (key : String) : Routed Msg :=
+    let forward : Bool := String.beq key "ArrowRight" || String.beq key "ArrowDown" in
+    let to : I64 :=
+        if forward
+        then advance_focus es focused true
+        else previous_focus es focused in
+    routed_of List.empty WidgetStates.empty true to true ""
+
+/// The focusable element BEFORE `focused`, in document order, wrapping to the
+/// last. `-1` (nothing focused) answers the last focusable, so a first
+/// ArrowLeft lights the end of the page rather than doing nothing.
+def previous_focus {Msg : Type} (es : List (Element Msg)) (focused : I64) : I64 :=
+    previous_in (focusables es) focused
+
+/// The largest member of `xs` below `from`, or the last member when there is
+/// none -- the mirror of `route.next_in`.
+#[terminating]
+def previous_in (xs : List I64) (from : I64) : I64 :=
+    match xs {
+        List.empty => -1i64,
+        List.cons first rest =>
+            // `first` is seeded as BOTH the best-so-far (when it is below `from`)
+            // and the last: starting the scan at `rest` alone would never test the
+            // head, so `[1, 3]` from 3 answered 3 instead of 1.
+            let best : I64 := if I64.lt first from then first else -1i64 in
+            previous_in_go from best first rest,
+    }
+
+/// The scan behind `previous_in`: `best` is the largest index seen below
+/// `from`, `last` the largest seen at all.
+#[terminating]
+def previous_in_go (from : I64) (best : I64) (last : I64) (rest : List I64) : I64 :=
+    match rest {
+        List.empty => if I64.lt best 0i64 then last else best,
+        List.cons x more =>
+            let best2 : I64 := if I64.lt x from && I64.gt x best then x else best in
+            let last2 : I64 := if I64.gt x last then x else last in
+            previous_in_go from best2 last2 more,
+    }
 
 /// A field edit's `(message, state)` as a `Routed`.
 def key_result {Msg : Type} (p : Pair Msg WidgetStates) : Routed Msg :=

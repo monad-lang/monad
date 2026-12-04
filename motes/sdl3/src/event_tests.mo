@@ -300,6 +300,27 @@ def arrow_names (n : Option String) (want : String) : Bool :=
     }
 
 #[test]
+def test_punctuation_keys_are_named : Bool :=
+    // `-`, `=`, `/` and a backslash are what a text field inserts. A table with no
+    // punctuation rows cannot report a "+" at all, which made the counter's own
+    // documented "+ / - to change" a no-op.
+    arrow_names (key_name_of 0x2Di64) "-"
+        && arrow_names (key_name_of 0x3Di64) "="
+        && arrow_names (key_name_of 0x2Fi64) "/"
+        && arrow_names (key_name_of 0x5Ci64) r"\"
+
+#[test]
+def test_a_shifted_punctuation_key_is_not_the_unshifted_one : Bool :=
+    // SDL reports SHIFTED punctuation in `key.key` as the shifted CHARACTER, so
+    // a "+" arrives as 0x2B and not as "=". The table names 0x2B so an app can
+    // see "+"; the unshifted "=" has its own row for the same physical key.
+    arrow_names (key_name_of 0x2Bi64) "+"
+        && arrow_names (key_name_of 0x5Fi64) "_"
+        && arrow_names (key_name_of 0x3Ai64) ":"
+        && arrow_names (key_name_of 0x28i64) "("
+        && arrow_names (key_name_of 0x25i64) "%"
+
+#[test]
 def test_a_pixel_size_change_is_not_a_resize : Bool :=
     // SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED reports the PIXEL extent in
     // `data1`/`data2`. Decoding it as a logical resize makes a 2x display

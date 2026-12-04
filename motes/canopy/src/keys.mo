@@ -107,8 +107,20 @@ pub def consumes (key : String) (mods : Modifiers) : Bool :=
         || String.beq key key_delete
         || String.beq key key_left
         || String.beq key key_right
+        || String.beq key key_up
+        || String.beq key key_down
         || String.beq key key_home
         || String.beq key key_end
+        // Enter, Space and Escape are not text edits, but the RUNTIME claims
+        // them: Enter/Space activate the focused widget and Escape releases
+        // focus (`event.unclaimed_key`). They are listed here because this
+        // predicate is what `route_key` asks before it does anything at all, so
+        // a key missing from it never reaches the activation rules -- which is
+        // exactly the bug that made Enter and the up/down arrows no-ops twice
+        // over: once in the key table's spelling, once here.
+        || String.beq key key_enter
+        || String.beq key key_escape
+        || String.beq key "Space"
         || (Modifiers.primary mods && is_shortcut_letter key)
         || (Modifiers.primary mods && String.beq key "a")
         || (is_one_char key && Bool.not (Modifiers.primary mods))

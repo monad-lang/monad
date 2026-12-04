@@ -674,3 +674,156 @@ def test_a_release_over_an_untouched_region_creates_no_slot : Bool :=
     let r : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 10.0 10.0)
         (Event.mouse_up MouseButton.left (at 10.0 10.0)) in
     I64.beq (WidgetStates.count (Routed.widgets r)) 0i64
+
+// ═══ Activation and arrow navigation ═══
+//
+// Before these rules existed the key table named `Enter`, `Space` and the four
+// arrows and NOTHING consumed them: a window could only be driven by Tab-ing to
+// a widget and clicking it. Each test below asserts one rule from
+// `event.unclaimed_key`.
+
+/// The index of the widget under `(x, y)` -- what a click would focus, so a test
+/// names widgets by WHERE THEY ARE rather than by guessing a pre-order index.
+/// `Frame.elements`' flattened order is not part of this module's contract.
+def under (e : Element ActMsg) (x : F64) (y : F64) : I64 :=
+    topmost (els e) (frame_rects e) (at x y)
+
+/// The focus the router asked for, or `-1` for "no opinion".
+def focus_after (r : Routed ActMsg) : I64 := Routed.focus_to r
+
+/// The message `r` carries, if exactly one.
+def first_message (r : Routed ActMsg) : Option ActMsg :=
+    match Routed.messages r {
+        List.empty => Option.none,
+        List.cons m rest => Option.some m,
+    }
+
+/// Whether `m` is `ActMsg.first`.
+def message_is_first (m : ActMsg) : Bool :=
+    match m {
+        ActMsg.first => true,
+        _ => false,
+    }
+
+/// Whether `m` is `ActMsg.second`.
+def message_is_second (m : ActMsg) : Bool :=
+    match m {
+        ActMsg.second => true,
+        _ => false,
+    }
+
+#[test]
+def test_enter_activates_the_focused_button : Bool :=
+    // Focus on the SECOND button; Enter must produce that button's message, and
+    // the same one a click would (`route.press_message`), so a button needs no
+    // key handler of its own.
+    let es : List (Element ActMsg) := els two_buttons in
+    let second : I64 := under two_buttons 20.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty second
+        (at 0.0 0.0) (Event.key_down "Enter" no_mods false) in
+    match first_message r {
+        Option.none => false,
+        Option.some m => message_is_second m,
+    }
+
+#[test]
+def test_space_activates_too : Bool :=
+    // Space is the other key every toolkit uses for "press the focused thing".
+    let es : List (Element ActMsg) := els two_buttons in
+    let first : I64 := under two_buttons 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty first
+        (at 0.0 0.0) (Event.key_down "Space" no_mods false) in
+    match first_message r {
+        Option.none => false,
+        Option.some m => message_is_first m,
+    }
+
+#[test]
+def test_enter_on_nothing_focused_is_consumed_without_a_message : Bool :=
+    // A window with no focus draws no focus ring, so Enter is not aimed at
+    // anything. It is still CONSUMED: passing it on would let a shell shortcut
+    // fire on a key the user pressed at a window they believe is idle.
+    let es : List (Element ActMsg) := els two_buttons in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty (-1i64)
+        (at 0.0 0.0) (Event.key_down "Enter" no_mods false) in
+    Routed.handled r && (match first_message r { Option.none => true, Option.some _ => false })
+
+#[test]
+def test_enter_in_a_text_field_is_the_fields_edit_not_an_activation : Bool :=
+    // Enter in a field means "done typing", so it must NOT reach the activation
+    // rule (`press_message` answers `none` for a field). What it does produce is
+    // the FIELD's own message: `handle_key` claims Enter and answers the value
+    // unchanged, and the field reports that through `on_input` like any other
+    // keystroke -- so the value still round-trips into the model. Asserted as
+    // "the one message is the field's typed value", not "no message".
+    let es : List (Element ActMsg) := els (text_field "f" "hi") in
+    let field : I64 := under (text_field "f" "hi") 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects (text_field "f" "hi")) WidgetStates.empty field
+        (at 0.0 0.0) (Event.key_down "Enter" no_mods false) in
+    match first_message r {
+        Option.none => false,
+        Option.some m =>
+            match m {
+                ActMsg.typed s => String.beq s "hi",
+                _ => false,
+            },
+    }
+
+#[test]
+def test_escape_releases_focus : Bool :=
+    // `-1` is the router's "clear it" (`sync_focus` reads the released flag), and
+    // it is the only way back to "nothing focused" so a shell shortcut can see a
+    // bare letter again.
+    let es : List (Element ActMsg) := els two_buttons in
+    let first : I64 := under two_buttons 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty first
+        (at 0.0 0.0) (Event.key_down "Escape" no_mods false) in
+    I64.lt (focus_after r) 0i64 && Routed.handled r
+
+#[test]
+def test_arrow_right_moves_focus_forward : Bool :=
+    let es : List (Element ActMsg) := els two_buttons in
+    let first : I64 := under two_buttons 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty first
+        (at 0.0 0.0) (Event.key_down "ArrowRight" no_mods false) in
+    I64.gt (focus_after r) 1i64
+
+#[test]
+def test_arrow_down_moves_focus_forward : Bool :=
+    // Down is forward too, so a column of radio buttons walks with either key.
+    let es : List (Element ActMsg) := els stacked in
+    let first : I64 := under stacked 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects stacked) WidgetStates.empty first
+        (at 0.0 0.0) (Event.key_down "ArrowDown" no_mods false) in
+    I64.gt (focus_after r) 1i64
+
+#[test]
+def test_arrow_left_moves_focus_backward : Bool :=
+    // Focus is on the SECOND button (index 3: the row, then two labels and two
+    // buttons). Left must land on a smaller focusable index, not wrap forward.
+    let es : List (Element ActMsg) := els two_buttons in
+    let second : I64 := under two_buttons 20.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty second
+        (at 0.0 0.0) (Event.key_down "ArrowLeft" no_mods false) in
+    let to : I64 := focus_after r in
+    I64.gt to 0i64 && I64.lt to second
+
+#[test]
+def test_arrow_forward_wraps_at_the_end : Bool :=
+    // The last focusable wraps to the first, exactly as Tab does -- both go
+    // through `route.advance_focus`, so they cannot drift apart.
+    let es : List (Element ActMsg) := els two_buttons in
+    let second : I64 := under two_buttons 20.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty second
+        (at 0.0 0.0) (Event.key_down "ArrowRight" no_mods false) in
+    let to : I64 := focus_after r in
+    I64.gt to 0i64 && I64.lt to second
+
+#[test]
+def test_an_unclaimed_key_is_passed_on : Bool :=
+    // A letter no field claimed must NOT be consumed: a shell's shortcut table
+    // is above this, and swallowing it would break every app-level key binding.
+    let es : List (Element ActMsg) := els two_buttons in
+    let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty (-1i64)
+        (at 0.0 0.0) (Event.key_down "q" no_mods false) in
+    Bool.not (Routed.handled r) && (match first_message r { Option.none => true, Option.some _ => false })
