@@ -163,7 +163,7 @@ def KernelError.render_levels_go (ls : List Level) : String :=
             match rest {
                 List.empty => Level.to_string l,
                 _ => String.concat (Level.to_string l)
-                        (String.concat "," (KernelError.render_levels_go rest)),
+                    (String.concat "," (KernelError.render_levels_go rest)),
             },
     }
 

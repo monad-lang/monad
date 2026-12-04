@@ -429,7 +429,8 @@ def CheckResult.normal_form (env : Environment) (ctx : LocalContext) (fuel : Fue
 /// The lambda-against-`Π` rule: whnf the expected type, compare the declared
 /// domain with the expected one, then check the body against the codomain.
 #[partial]
-def CheckResult.check_lam (env : Environment) (ctx : LocalContext) (fuel : Fuel) (nm : Name) (ty : Expr) (body : Expr) (expected : Expr) : CheckResult :=
+def CheckResult.check_lam (env : Environment) (ctx : LocalContext) (fuel : Fuel) (nm : Name) (ty : Expr) (body : Expr)
+    (expected : Expr) : CheckResult :=
     match whnf env ctx fuel expected {
         WhnfResult.whnf_out_of_fuel => check_stuck,
         WhnfResult.whnf_done expected1 =>

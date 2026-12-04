@@ -141,7 +141,8 @@ type Step {
 /// `#[terminating]`: the list shrinks on every step, which the checker cannot
 /// see through the `Step` indirection.
 #[terminating]
-pub def replay_groups (lines : List String) (t : Tables) (acc : List Grouped) (line_no : I64) : Result String (List Grouped) :=
+pub def replay_groups (lines : List String) (t : Tables) (acc : List Grouped) (line_no : I64) : Result String
+    (List Grouped) :=
     match lines {
         List.empty => Result.ok (List.reverse acc),
         List.cons line rest =>
@@ -166,7 +167,8 @@ pub def replay_groups (lines : List String) (t : Tables) (acc : List Grouped) (l
 /// `[LALProofParameterSwap.rec, .mk, LALProofParameterSwap]` and the replay
 /// rejected its own first declaration.
 #[terminating]
-pub def replay_lines (lines : List String) (t : Tables) (acc : List ConstantInfo) (line_no : I64) : Result String (List ConstantInfo) :=
+pub def replay_lines (lines : List String) (t : Tables) (acc : List ConstantInfo) (line_no : I64) : Result String
+    (List ConstantInfo) :=
     match lines {
         List.empty => Result.ok (List.reverse acc),
         List.cons line rest =>

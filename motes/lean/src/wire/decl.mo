@@ -251,7 +251,8 @@ def decode_inductive (o : BTreeMap String Json) (t : Tables) : Result WireError 
     return List.append types (List.append ctors recs)
 }
 
-def decode_types (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError (List ConstantInfo) :=
+def decode_types (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError
+    (List ConstantInfo) :=
     match bodies {
         List.empty => Result.ok (List.reverse acc),
         List.cons b rest => do {
@@ -260,7 +261,8 @@ def decode_types (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List
         },
     }
 
-def decode_ctors (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError (List ConstantInfo) :=
+def decode_ctors (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError
+    (List ConstantInfo) :=
     match bodies {
         List.empty => Result.ok (List.reverse acc),
         List.cons b rest => do {
@@ -269,7 +271,8 @@ def decode_ctors (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List
         },
     }
 
-def decode_recs (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError (List ConstantInfo) :=
+def decode_recs (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List ConstantInfo) : Result WireError
+    (List ConstantInfo) :=
     match bodies {
         List.empty => Result.ok (List.reverse acc),
         List.cons b rest => do {
@@ -343,7 +346,8 @@ def decode_rec (b : BTreeMap String Json) (t : Tables) : Result WireError Consta
     return const_rec v
 }
 
-def decode_rules (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List RecursorRule) : Result WireError (List RecursorRule) :=
+def decode_rules (bodies : List (BTreeMap String Json)) (t : Tables) (acc : List RecursorRule) : Result WireError
+    (List RecursorRule) :=
     match bodies {
         List.empty => Result.ok (List.reverse acc),
         List.cons b rest => do {

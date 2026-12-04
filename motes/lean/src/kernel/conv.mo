@@ -446,7 +446,8 @@ def ConvResult.decide_literal_against_named (na : Name) (ua : List Level) (lb : 
 /// lengths alike: the constant head is compared once, then each argument
 /// pairwise.
 #[partial]
-def ConvResult.decide_app (env : Environment) (ctx : LocalContext) (fuel : Fuel) (fa : Expr) (aa : Expr) (fb : Expr) (ab : Expr) : ConvResult :=
+def ConvResult.decide_app (env : Environment) (ctx : LocalContext) (fuel : Fuel) (fa : Expr) (aa : Expr) (fb : Expr)
+    (ab : Expr) : ConvResult :=
     ConvResult.decide_spine env ctx fuel
         (expr_app fa aa) (expr_app fb ab)
 
@@ -507,7 +508,8 @@ def ConvResult.spine_pair_got (env : Environment) (ctx : LocalContext) (fuel : F
     }
 
 #[partial]
-def ConvResult.decide_app_args (env : Environment) (ctx : LocalContext) (fuel : Fuel) (aa : Expr) (ab : Expr) (heads : ConvResult) : ConvResult :=
+def ConvResult.decide_app_args (env : Environment) (ctx : LocalContext) (fuel : Fuel) (aa : Expr) (ab : Expr)
+    (heads : ConvResult) : ConvResult :=
     let args : ConvResult := is_def_eq env ctx fuel aa ab in
     match args {
         conv_no => conv_no,
@@ -528,7 +530,8 @@ def ConvResult.decide_app_args (env : Environment) (ctx : LocalContext) (fuel : 
 /// are proofs of propositions and are interchangeable. For a lambda there is no
 /// such rule, so a disagreement stands.
 #[partial]
-def ConvResult.decide_binder (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr) (b : Expr) (is_forall : Bool) : ConvResult :=
+def ConvResult.decide_binder (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr)
+    (b : Expr) (is_forall : Bool) : ConvResult :=
     match b {
         expr_lam nb _ tb bb =>
             match is_forall {
@@ -546,7 +549,8 @@ def ConvResult.decide_binder (env : Environment) (ctx : LocalContext) (fuel : Fu
 /// Compare the domains, then the bodies under a shared binder, applying the
 /// `Π`-only proof-irrelevance fallback.
 #[partial]
-def ConvResult.binder_bodies (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (tb : Expr) (ba : Expr) (bb : Expr) (is_forall : Bool) : ConvResult :=
+def ConvResult.binder_bodies (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (tb : Expr)
+    (ba : Expr) (bb : Expr) (is_forall : Bool) : ConvResult :=
     let domains : ConvResult := is_def_eq env ctx fuel ta tb in
     match domains {
         conv_no => conv_no,
@@ -556,7 +560,8 @@ def ConvResult.binder_bodies (env : Environment) (ctx : LocalContext) (fuel : Fu
 
 /// The bodies, compared in the context extended by one fresh binder.
 #[partial]
-def ConvResult.binder_under (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr) (bb : Expr) (domains : ConvResult) (is_forall : Bool) : ConvResult :=
+def ConvResult.binder_under (env : Environment) (ctx : LocalContext) (fuel : Fuel) (na : Name) (ta : Expr) (ba : Expr)
+    (bb : Expr) (domains : ConvResult) (is_forall : Bool) : ConvResult :=
     let ctx2 : LocalContext := LocalContext.extend ctx na ta Option.none in
     let bodies : ConvResult := is_def_eq env ctx2 fuel ba bb in
     match ConvResult.both domains bodies {
@@ -580,7 +585,8 @@ def ConvResult.binder_under (env : Environment) (ctx : LocalContext) (fuel : Fue
 /// irrelevance is a PERMISSION, and refusing to grant it costs a rejection,
 /// never an acceptance.
 #[partial]
-def ConvResult.proof_irrel (env : Environment) (ctx : LocalContext) (fuel : Fuel) (ta : Expr) (tb : Expr) (is_forall : Bool) : ConvResult :=
+def ConvResult.proof_irrel (env : Environment) (ctx : LocalContext) (fuel : Fuel) (ta : Expr) (tb : Expr)
+    (is_forall : Bool) : ConvResult :=
     match is_prop env ctx fuel ta {
         true =>
             match is_prop env ctx fuel tb {

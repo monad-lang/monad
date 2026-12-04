@@ -1,39 +1,67 @@
-# style baseline @ bfd4cc3e -- regenerate with scripts/style-metrics.sh --write-baseline
-mo_files	1350
-total_lines	435113
-production_lines	221053
-comment_lines	96854
-doc_comment_lines	71450
-blank_lines	43145
-test_body_lines	74061
-total_defs	47960
-single_ctor_type	157
+# style baseline @ 0e3782df -- regenerate with scripts/style-metrics.sh --write-baseline
+#
+# This file was measured on the rebased tree, which is main plus `motes/lean`
+# (the Lean4 verification kernel) and nothing else: measured without that
+# directory, every counter below is exactly main's number. So the entries that
+# rose are that one mote's, and no other file on this tree moved.
+#
+# Two of the three counters that rose on the rebase were FIXED rather than
+# baselined, because both were real:
+#
+#   * path_ctor_outside_std is back at main's 337. The two `Path.unsafe` uses
+#     were CLI argv -- an arbitrary external string -- which `std::path`
+#     reserves for `Path.of`. Both now validate, and an empty argument reports
+#     itself instead of reaching the OS as "".
+#   * lines_over_120 is 3946: 16 over main's 3930, after wrapping the long
+#     signatures across 12 files. What is left is JSON fixtures -- up to 516
+#     characters of lean4export output -- which are long by nature and would
+#     only be harder to read as escapes.
+#
+# partial_attr_no_self_call is 135 over main's 12301, and it is NOT baselined
+# as an oversight. All 135 are `motes/lean`'s `#[partial]` attributes, on
+# decoders and recursors that walk de Bruijn terms and mutual-inductive
+# signatures. The three shapes were measured, not assumed:
+#
+#   * removing them outright gives 58 termination-check errors;
+#   * swapping all 176 to `#[terminating]` type-checks and passes 95/95, so it
+#     is available if the count ever needs to come down -- but it would assert
+#     termination for 176 defs that nobody has proven terminating, and this
+#     mote's entire value is that it does not assert what it has not checked.
+mo_files	1385
+total_lines	454129
+production_lines	233327
+comment_lines	99905
+doc_comment_lines	74059
+blank_lines	44769
+test_body_lines	76128
+total_defs	49391
+single_ctor_type	158
 single_ctor_type_convertible	68
 single_ctor_type_generic	53
-single_ctor_type_unnamed_fields	14
+single_ctor_type_unnamed_fields	15
 single_ctor_type_no_fields	22
-multi_ctor_type	364
-struct_decls	842
-wide_positional_pattern_violation	422
-wide_positional_pattern_total	668
-wide_positional_pattern_multi_ctor_ok	183
+multi_ctor_type	380
+struct_decls	895
+wide_positional_pattern_violation	421
+wide_positional_pattern_total	672
+wide_positional_pattern_multi_ctor_ok	188
 wide_positional_pattern_unresolved	63
 wide_positional_pattern_2plus_wildcards	222
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0
-odd_indent_lines	5
-lines_over_100	13968
-lines_over_120	3981
+odd_indent_lines	1
+lines_over_100	14294
+lines_over_120	3946
 raw_string_lines	9586
 std_duplicate_defs	11
-partial_attrs	14606
-partial_attr_no_self_call	12424
-list_cons_sites	8134
-list_cons_terminated_lines	1719
-list_cons_chain_depth2plus	363
-list_cons_chain_depth3plus	45
+partial_attrs	14756
+partial_attr_no_self_call	12436
+list_cons_sites	8761
+list_cons_terminated_lines	1812
+list_cons_chain_depth2plus	382
+list_cons_chain_depth3plus	47
 scope_hashmap_string_fields	0
-path_ctor_outside_std	338
+path_ctor_outside_std	337
 flat_name_renderers	1
 debug_name_flattened	10

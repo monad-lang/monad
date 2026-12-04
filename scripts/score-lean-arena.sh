@@ -58,9 +58,40 @@ outcome_of() {
 
 # The exit status monad-lean gives for a file. 0 = every declaration verified,
 # 1 = rejected, 2 = the export could not be decoded (DECLINED -- not a verdict).
+# Any other status is a CRASH, which is not a verdict either.
 status_of() {
     "$binary" replay "$1" > "$tmp/out" 2>&1
     echo $?
+}
+
+# Map a status onto the observed verdict name.
+verdict_of() {
+    case "$1" in
+        0) echo accept ;;
+        1) echo reject ;;
+        2) echo declined ;;
+        *) echo "crash($1)" ;;
+    esac
+}
+
+# Both the committed-file and the exported-file paths ask the same question: does
+# what we saw satisfy what the test declared?
+#
+# `either` means "accept or reject, but NOT a non-verdict". `declined` and `crash`
+# are not verdicts, so neither may satisfy it. That test is a `case` and not
+# `[ "$got" != crash* ]`: inside `[ ]` an unquoted `crash*` is FILENAME EXPANSION,
+# not pattern matching, so it expanded against the working directory's entries and
+# compared nothing useful -- which silently scored crashes as `ok`. Measured, not
+# reasoned: in a directory with no `crash*` file, `[ "crash(2)" != crash* ]` is true.
+verdict_matches() {
+    local want="$1" got="$2"
+    if [ "$want" = "either" ]; then
+        case "$got" in
+            declined | crash*) return 1 ;;
+            *) return 0 ;;
+        esac
+    fi
+    [ "$want" = "$got" ]
 }
 
 scored=0 matched=0 mismatched=0 skipped=0
@@ -77,17 +108,9 @@ for yaml in $(find "$arena/tests" -name '*.yaml' | sort); do
 
     ndjson="$dir/$base.ndjson"
     if [ -f "$ndjson" ]; then
-        got_status="$(status_of "$ndjson")"
-        case "$got_status" in
-            0) got=accept ;;
-            1) got=reject ;;
-            2) got=declined ;;
-            *) got="crash($got_status)" ;;
-        esac
+        got="$(verdict_of "$(status_of "$ndjson")")"
         scored=$((scored + 1))
-        if [ "$want" = "either" ] && [ "$got" != "declined" ] && [ "$got" != crash* ]; then
-            matched=$((matched + 1)); result=ok
-        elif [ "$want" = "$got" ]; then
+        if verdict_matches "$want" "$got"; then
             matched=$((matched + 1)); result=ok
         else
             mismatched=$((mismatched + 1)); result=MISMATCH
@@ -116,17 +139,9 @@ for yaml in $(find "$arena/tests" -name '*.yaml' | sort); do
         # shellcheck disable=SC2086  # decls is a deliberate word-split list
         if "$root/scripts/export-leanfile-test.sh" "$arena/$leanfile" $decls \
                 > "$tmp/export.ndjson" 2> "$tmp/export.err"; then
-            got_status="$(status_of "$tmp/export.ndjson")"
-            case "$got_status" in
-                0) got=accept ;;
-                1) got=reject ;;
-                2) got=declined ;;
-                *) got="crash($got_status)" ;;
-            esac
+            got="$(verdict_of "$(status_of "$tmp/export.ndjson")")"
             scored=$((scored + 1))
-            if [ "$want" = "either" ] && [ "$got" != "declined" ] && [ "$got" != crash* ]; then
-                matched=$((matched + 1)); result=ok
-            elif [ "$want" = "$got" ]; then
+            if verdict_matches "$want" "$got"; then
                 matched=$((matched + 1)); result=ok
             else
                 mismatched=$((mismatched + 1)); result=MISMATCH

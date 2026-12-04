@@ -30,7 +30,7 @@
 /// grammar between the kernel and its input, and this mote's whole value is
 /// depending on as little as possible; `clap` also reads the process arguments
 /// through its own path, which is the thing being replaced.
-use std::path {Path, Path.unsafe}
+use std::path {Path, Path.of, PathError.to_string}
 use std::stream {StreamError}
 use std::io {
     IO.println, IO.write_stderr, IO.read_line, IO.read_file
@@ -173,14 +173,27 @@ def concat_stdin (acc : String) : IO (Result String String) := do {
     }
 }
 
+/// Read a file named on the command line.
+///
+/// The argument is CLI argv -- an arbitrary external string -- so it goes
+/// through `Path.of`, the validating constructor, and not `Path.unsafe`, which
+/// `std::path` reserves for a string the caller has ALREADY established is a
+/// path. An empty argument is a missing one, and saying so beats passing `""`
+/// to the OS and reporting an errno.
 def read_file_text (file : String) : IO (Result String String) := do {
-    let res <- IO.read_file (Path.unsafe file);
-    match res {
+    match Path.of file {
         Result.err e =>
-            return Result.err
-                (String.concat "could not read "
-                    (String.concat file (String.concat ": " (stream_msg e)))),
-        Result.ok text => return Result.ok text,
+            return Result.err (String.concat file (String.concat ": " (PathError.to_string e))),
+        Result.ok path => do {
+            let res <- IO.read_file path;
+            match res {
+                Result.err e =>
+                    return Result.err
+                        (String.concat "could not read "
+                            (String.concat file (String.concat ": " (stream_msg e)))),
+                Result.ok text => return Result.ok text,
+            }
+        },
     }
 }
 
@@ -202,7 +215,8 @@ def decode_all (lines : List String) (line_no : I64) (acc : List ConstantInfo) :
     }
 
 #[partial]
-def decode_one (line : String) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+def decode_one (line : String) (line_no : I64) (rest : List String)
+    (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
     match parse_all line {
         Result.err e =>
             Result.err
@@ -215,7 +229,8 @@ def decode_one (line : String) (line_no : I64) (rest : List String) (acc : List 
 /// One declaration per line: exactly one form, or it is an exporter bug worth
 /// reporting rather than silently taking the first.
 #[partial]
-def decode_form (forms : List Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+def decode_form (forms : List Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String
+    (List ConstantInfo) :=
     match forms {
         List.empty => Result.err (String.concat "line " (String.concat (I64.to_string line_no) ": no declaration")),
         List.cons form extra =>
@@ -230,7 +245,8 @@ def decode_form (forms : List Sexpr) (line_no : I64) (rest : List String) (acc :
     }
 
 #[partial]
-def decode_decl_form (form : Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String (List ConstantInfo) :=
+def decode_decl_form (form : Sexpr) (line_no : I64) (rest : List String) (acc : List ConstantInfo) : Result String
+    (List ConstantInfo) :=
     match decode_decl form {
         Result.err e =>
             Result.err

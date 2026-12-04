@@ -380,7 +380,8 @@ pub def ConstantInfo.hints_of (c : ConstantInfo) : ReducibilityHints :=
 // not in scope there), so a codec in another module builds them here instead --
 // same reason `LocalDecl`'s accessors are `def`s.
 
-pub def InductiveVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (ctors : List Name) (num_params : I64) (num_indices : I64) (is_rec : Bool) (is_reflexive : Bool) : InductiveVal :=
+pub def InductiveVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (ctors : List Name)
+    (num_params : I64) (num_indices : I64) (is_rec : Bool) (is_reflexive : Bool) : InductiveVal :=
     let v : InductiveVal :=
         { name := name,
             levels := levels,
@@ -393,7 +394,8 @@ pub def InductiveVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : Li
             is_reflexive := is_reflexive } in
     v
 
-pub def ConstructorVal.mk (name : Name) (levels : List Name) (ty : Expr) (induct : Name) (cidx : I64) (num_params : I64) (num_fields : I64) : ConstructorVal :=
+pub def ConstructorVal.mk (name : Name) (levels : List Name) (ty : Expr) (induct : Name) (cidx : I64) (num_params : I64)
+    (num_fields : I64) : ConstructorVal :=
     let v : ConstructorVal :=
         { name := name,
             levels := levels,
@@ -404,7 +406,9 @@ pub def ConstructorVal.mk (name : Name) (levels : List Name) (ty : Expr) (induct
             num_fields := num_fields } in
     v
 
-pub def RecursorVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (num_params : I64) (num_indices : I64) (num_motives : I64) (num_minors : I64) (rules : List RecursorRule) (is_k : Bool) : RecursorVal :=
+pub def RecursorVal.mk (name : Name) (levels : List Name) (ty : Expr) (all : List Name) (num_params : I64)
+    (num_indices : I64) (num_motives : I64) (num_minors : I64) (rules : List RecursorRule) (is_k : Bool) : RecursorVal
+    :=
     let v : RecursorVal :=
         { name := name,
             levels := levels,

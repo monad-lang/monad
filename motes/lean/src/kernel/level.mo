@@ -722,7 +722,8 @@ def Level.lookup_subst (params : List Name) (levels : List Level) (i : I64) (nam
 /// is what keeps this free of a `Clone` on a `List Name`, where `Clone` has no
 /// instance.
 #[terminating]
-def Level.lookup_subst_go (params : List Name) (levels : List Level) (levels2 : List Level) (i : I64) (name : String) : Option Level :=
+def Level.lookup_subst_go (params : List Name) (levels : List Level) (levels2 : List Level) (i : I64) (name : String) :
+    Option Level :=
     match List.get i params {
         Option.none => Option.none,
         Option.some p =>

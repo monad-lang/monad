@@ -48,14 +48,16 @@ def run_lines (lines : List String) (t : Tables) (decls : List ConstantInfo) : P
     }
 
 #[terminating]
-def run_json (j : Json) (rest : List String) (t : Tables) (decls : List ConstantInfo) : Pair Tables (List ConstantInfo) :=
+def run_json (j : Json) (rest : List String) (t : Tables) (decls : List ConstantInfo) : Pair Tables (List ConstantInfo)
+    :=
     match (object_of "line" j) {
         Result.err _ => run_lines rest t decls,
         Result.ok o => run_kind (kind_of o) o rest t decls,
     }
 
 #[terminating]
-def run_kind (k : DeclKind) (o : BTreeMap String Json) (rest : List String) (t : Tables) (decls : List ConstantInfo) : Pair Tables (List ConstantInfo) :=
+def run_kind (k : DeclKind) (o : BTreeMap String Json) (rest : List String) (t : Tables) (decls : List ConstantInfo) :
+    Pair Tables (List ConstantInfo) :=
     match k {
         decl_none => run_lines rest (advance o t) decls,
         _ =>

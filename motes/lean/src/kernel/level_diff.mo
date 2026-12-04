@@ -24,7 +24,7 @@
 /// to self-consistent testing -- which is the whole reason the answers have to
 /// come from Lean.
 use std::io {IO.println, IO.read_file}
-use std::path {Path, Path.unsafe}
+use std::path {Path, Path.of, PathError.to_string}
 use std::list {}
 use lib::codec::sexpr {parse_all, Sexpr, Sexpr.to_string}
 use lib::codec::decl {decode_level}
@@ -155,6 +155,21 @@ def run_corpus (lines : List String) : IO Unit := do {
     IO.println (String.concat "checked " (I64.to_string (count_cases lines 0i64)));
 }
 
+/// Read the corpus from `p` and run it.
+def read_and_run (p : Path) : IO I64 := do {
+    let text_or <- IO.read_file p;
+    match text_or {
+        Result.err _ => do {
+            IO.println "cannot read the corpus";
+            return 2i64
+        },
+        Result.ok text => do {
+            run_corpus (String.split text "\n");
+            return 0i64
+        },
+    }
+}
+
 /// Read the corpus and report.
 def main (argv : List String) : IO I64 := do {
     match argv {
@@ -163,16 +178,14 @@ def main (argv : List String) : IO I64 := do {
             return 2i64
         },
         List.cons path _ => do {
-            let text_or <- IO.read_file (Path.unsafe path);
-            match text_or {
-                Result.err _ => do {
-                    IO.println "cannot read the corpus";
+            match Path.of path {
+                Result.err e => do {
+                    IO.println
+                        (String.concat "cannot read the corpus: "
+                            (PathError.to_string e));
                     return 2i64
                 },
-                Result.ok text => do {
-                    run_corpus (String.split text "\n");
-                    return 0i64
-                },
+                Result.ok p => read_and_run p,
             }
         },
     }

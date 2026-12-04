@@ -183,7 +183,8 @@ def field_objects (o : BTreeMap String Json) (key : String) : Result WireError (
     objects_of key xs List.empty
 }
 
-def objects_of (what : String) (xs : List Json) (acc : List (BTreeMap String Json)) : Result WireError (List (BTreeMap String Json)) :=
+def objects_of (what : String) (xs : List Json) (acc : List (BTreeMap String Json)) : Result WireError
+    (List (BTreeMap String Json)) :=
     match xs {
         List.empty => Result.ok (List.reverse acc),
         List.cons x rest => do {

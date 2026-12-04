@@ -342,7 +342,8 @@ def check_rules (env : Environment) (iv : InductiveVal) (v : RecursorVal) : Resu
     }
 
 #[terminating]
-def check_rule_list (env : Environment) (iv : InductiveVal) (rules : List RecursorRule) (pos : I64) : Result KernelError Unit :=
+def check_rule_list (env : Environment) (iv : InductiveVal) (rules : List RecursorRule) (pos : I64) : Result KernelError
+    Unit :=
     match rules {
         List.empty => ok_unit,
         List.cons rule rest =>
@@ -387,7 +388,8 @@ def check_rule_list (env : Environment) (iv : InductiveVal) (rules : List Recurs
 /// `rec-missing-ih`/`unit-rec-rule` shape: the recursor computes from fewer
 /// arguments than its type says it may, and that is how a `False` is built out
 /// of a legitimate `PUnit.rec`.
-def check_one_rule (env : Environment) (iv : InductiveVal) (all_rules : List RecursorRule) (rule : RecursorRule) (pos : I64) : Result KernelError Unit :=
+def check_one_rule (env : Environment) (iv : InductiveVal) (all_rules : List RecursorRule) (rule : RecursorRule)
+    (pos : I64) : Result KernelError Unit :=
     if name_in (RecursorRule.ctor_of rule) (allowed_ctors env iv)
     then match (check_rule_nfields env rule) {
         Result.err e => Result.err e,
@@ -532,7 +534,8 @@ def ctors_closure (env : Environment) (ctors : List Name) (fuel : I64) : List Na
 /// Only the `nfields == 0` case is constrained: a rule for a constructor WITH
 /// fields legitimately applies the minor to this instance's fields, so its body
 /// is an application and any check on it belongs to full RHS typing.
-def check_rule_rhs (iv : InductiveVal) (all_rules : List RecursorRule) (rule : RecursorRule) (pos : I64) : Result KernelError Unit :=
+def check_rule_rhs (iv : InductiveVal) (all_rules : List RecursorRule) (rule : RecursorRule) (pos : I64) : Result
+    KernelError Unit :=
     if I64.beq (RecursorRule.nfields_of rule) 0i64
     then check_body_is_bare_premise rule
     else ok_unit

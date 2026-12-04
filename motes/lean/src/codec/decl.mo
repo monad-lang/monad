@@ -1129,7 +1129,8 @@ def decode_induct_rest (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclE
             },
     }
 
-def decode_induct_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError InductFields :=
+def decode_induct_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError InductFields
+    :=
     match nth s 3i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing params"),
         Option.some params_s =>
@@ -1149,7 +1150,8 @@ def decode_induct_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : Li
     }
 
 #[partial]
-def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) : Result DeclError InductFields :=
+def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    : Result DeclError InductFields :=
     match nth s 5i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing rec flag"),
         Option.some rec_s =>
@@ -1169,7 +1171,8 @@ def decode_induct_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : Lis
     }
 
 #[partial]
-def decode_induct_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (is_rec : Bool) (is_refl : Bool) : Result DeclError InductFields :=
+def decode_induct_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (is_rec : Bool) (is_refl : Bool) : Result DeclError InductFields :=
     match nth s 7i64 {
         Option.none => Result.err (decl_err nm_text "induct: missing all"),
         Option.some all_s =>
@@ -1224,7 +1227,8 @@ def decode_ctor_rest1 (nm_text : String) (s : Sexpr) (nm : Name) : Result DeclEr
             },
     }
 
-def decode_ctor_levels (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError CtorAllFields :=
+def decode_ctor_levels (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) : Result DeclError CtorAllFields
+    :=
     match nth s 3i64 {
         Option.none => Result.err (decl_err nm_text "ctor: missing induct"),
         Option.some ind_s =>
@@ -1235,7 +1239,8 @@ def decode_ctor_levels (nm_text : String) (s : Sexpr) (nm : Name) (levels : List
     }
 
 #[partial]
-def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) : Result DeclError CtorAllFields :=
+def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) : Result DeclError
+    CtorAllFields :=
     match nth s 4i64 {
         Option.none => Result.err (decl_err nm_text "ctor: missing cidx"),
         Option.some cidx_s =>
@@ -1263,7 +1268,8 @@ def decode_ctor_rest2 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List 
     }
 
 #[partial]
-def decode_ctor_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) (cidx : I64) (nparams : I64) (nfields : I64) : Result DeclError CtorAllFields :=
+def decode_ctor_rest3 (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (induct : Name) (cidx : I64)
+    (nparams : I64) (nfields : I64) : Result DeclError CtorAllFields :=
     match decode_tail1 nm_text s 7i64 {
         Result.err e => Result.err e,
         Result.ok ty =>
@@ -1314,7 +1320,8 @@ def decode_rec_params (nm_text : String) (s : Sexpr) (nm : Name) (levels : List 
     }
 
 #[partial]
-def decode_rec_indices (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) : Result DeclError RecAllFields :=
+def decode_rec_indices (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) : Result
+    DeclError RecAllFields :=
     match nth s 4i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing indices"),
         Option.some nd_s =>
@@ -1325,7 +1332,8 @@ def decode_rec_indices (nm_text : String) (s : Sexpr) (nm : Name) (levels : List
     }
 
 #[partial]
-def decode_rec_motives (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) : Result DeclError RecAllFields :=
+def decode_rec_motives (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    : Result DeclError RecAllFields :=
     match nth s 5i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing motives"),
         Option.some mo_s =>
@@ -1336,7 +1344,8 @@ def decode_rec_motives (nm_text : String) (s : Sexpr) (nm : Name) (levels : List
     }
 
 #[partial]
-def decode_rec_minors (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) : Result DeclError RecAllFields :=
+def decode_rec_minors (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (nmotives : I64) : Result DeclError RecAllFields :=
     match nth s 6i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing minors"),
         Option.some mi_s =>
@@ -1347,7 +1356,8 @@ def decode_rec_minors (nm_text : String) (s : Sexpr) (nm : Name) (levels : List 
     }
 
 #[partial]
-def decode_rec_isk (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) : Result DeclError RecAllFields :=
+def decode_rec_isk (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (nmotives : I64) (nminors : I64) : Result DeclError RecAllFields :=
     match nth s 7i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing isK"),
         Option.some k_s =>
@@ -1358,7 +1368,8 @@ def decode_rec_isk (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Nam
     }
 
 #[partial]
-def decode_rec_all (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) : Result DeclError RecAllFields :=
+def decode_rec_all (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (nmotives : I64) (nminors : I64) (is_k : Bool) : Result DeclError RecAllFields :=
     match nth s 8i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing all"),
         Option.some all_s =>
@@ -1369,7 +1380,8 @@ def decode_rec_all (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Nam
     }
 
 #[partial]
-def decode_rec_rules (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) : Result DeclError RecAllFields :=
+def decode_rec_rules (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) : Result DeclError RecAllFields :=
     match nth s 9i64 {
         Option.none => Result.err (decl_err nm_text "rec: missing rules"),
         Option.some rules_s =>
@@ -1380,7 +1392,9 @@ def decode_rec_rules (nm_text : String) (s : Sexpr) (nm : Name) (levels : List N
     }
 
 #[partial]
-def decode_rec_ty (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64) (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) (rules : List RecursorRule) : Result DeclError RecAllFields :=
+def decode_rec_ty (nm_text : String) (s : Sexpr) (nm : Name) (levels : List Name) (nparams : I64) (nindices : I64)
+    (nmotives : I64) (nminors : I64) (is_k : Bool) (all : List Name) (rules : List RecursorRule) : Result DeclError
+    RecAllFields :=
     match decode_tail1 nm_text s 10i64 {
         Result.err e => Result.err e,
         Result.ok ty =>

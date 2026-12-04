@@ -154,7 +154,8 @@ def KernelHeader.mentions_name (nm : Name) (e : Expr) : Bool :=
 
 /// Check a self-recursive definition against an environment that already contains its
 /// header.
-def KernelHeader.add_self_recursive (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict (Environment) :=
+def KernelHeader.add_self_recursive (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict
+    (Environment) :=
     match KernelHeader.header_of d {
         Option.none => KernelHeader.verify_and_add_plain env fuel d,
         Option.some hdr =>
@@ -199,7 +200,8 @@ def KernelHeader.header_of (d : ConstantInfo) : Option ConstantInfo :=
 
 /// The ordinary path: verify, then add. Split out so the self-recursive path can fall
 /// back to it.
-pub def KernelHeader.verify_and_add_plain (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict (Environment) :=
+pub def KernelHeader.verify_and_add_plain (env : Environment) (fuel : Fuel) (d : ConstantInfo) : Pair DeclVerdict
+    (Environment) :=
     match verify_decl env fuel d {
         verdict_ok =>
             match Environment.add env d {
@@ -442,7 +444,8 @@ pub def replay_grouped (env : Environment) (fuel : Fuel) (groups : List Grouped)
     replay_groups_go env fuel groups 0i64 0i64 0i64
 
 #[terminating]
-def replay_groups_go (env : Environment) (fuel : Fuel) (groups : List Grouped) (i : I64) (accepted : I64) (skipped : I64) : Pair ReplayReport (Environment) :=
+def replay_groups_go (env : Environment) (fuel : Fuel) (groups : List Grouped) (i : I64) (accepted : I64)
+    (skipped : I64) : Pair ReplayReport (Environment) :=
     match groups {
         List.empty => Pair.pair (ReplayReport.ok_skipping accepted skipped) env,
         List.cons g rest =>
@@ -461,7 +464,8 @@ def replay_groups_go (env : Environment) (fuel : Fuel) (groups : List Grouped) (
 
 /// Verify one group's members in order, tracking the index across groups.
 #[terminating]
-def replay_group_members (env : Environment) (fuel : Fuel) (members : List ConstantInfo) (rest : List Grouped) (i : I64) (accepted : I64) (skipped : I64) : Pair ReplayReport (Environment) :=
+def replay_group_members (env : Environment) (fuel : Fuel) (members : List ConstantInfo) (rest : List Grouped) (i : I64)
+    (accepted : I64) (skipped : I64) : Pair ReplayReport (Environment) :=
     match members {
         List.empty => replay_groups_go env fuel rest i accepted skipped,
         List.cons head tail =>
