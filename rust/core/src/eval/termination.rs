@@ -498,6 +498,18 @@ pub fn find_mutual_groups(
 ///
 /// Returns Ok if all self-calls use structural subterms on at least one
 /// parameter, or Err describing the first non-structural call found.
+///
+/// A def with no parameters used to return `Ok(())` unconditionally -- but a
+/// nullary def is a VALUE, so a self-reference in its body is a cycle with no
+/// call site to compare arguments against, and it was never walked at all.
+/// `#[proof] def boom : Void := boom` therefore type-checked, inhabiting the
+/// empty type and collapsing every proof in the language (the termination
+/// check is the only thing keeping `Prop` consistent). The rule now: a
+/// parameterless def that does not mention itself is genuinely nothing to
+/// check; one that DOES is the strongest possible violation, and reports
+/// `NoRecursiveParams` -- the same error the mutual-group path
+/// (`check_termination_group`) already returned for a parameterless group
+/// member, so the two paths agree on the shape.
 pub fn check_termination(def: &Def) -> Result<(), TerminationError> {
   // Skip if the definition carries a termination exemption: #[terminating],
   // #[partial] or #[decreasing ...]. All three are assertions, none verified.
@@ -508,6 +520,14 @@ pub fn check_termination(def: &Def) -> Result<(), TerminationError> {
   let body = &def.term;
   let params = extract_params(body);
   if params.is_empty() {
+    // `No recursive parameters found` only when the body actually
+    // references the def: a nullary def that mentions nothing is a
+    // constant (or a nullary native wrapper) and stays accepted.
+    if body_mentions_def(body, def) {
+      return Err(TerminationError::NoRecursiveParams {
+        def_name: def.name().clone(),
+      });
+    }
     return Ok(());
   }
 
@@ -515,6 +535,33 @@ pub fn check_termination(def: &Def) -> Result<(), TerminationError> {
   names.insert(def.name().clone());
   let env = SubtermEnv::default();
   check_body_termination(body, def.name(), &names, &params, &env)
+}
+
+/// Does `body` reference `def` itself, anywhere? Wider than
+/// `check_body_termination`'s walk on purpose: this is the call-graph
+/// question "is this def recursive at all", not the judgement walk, so it
+/// descends into binders and both sides of an application exactly as
+/// `find_callees` does -- but for one name only, so no set is built.
+fn body_mentions_def(body: &Term, def: &Def) -> bool {
+  let def_name = def.name();
+  match body {
+    Var { name } => recursion_name(name).is_some_and(|p| p == *def_name),
+    App { fun, arg } => body_mentions_def(fun, def) || body_mentions_def(arg, def),
+    Lam { body, .. } => body_mentions_def(body, def),
+    Ann { term, .. } => body_mentions_def(term, def),
+    Ctx { term, .. } => body_mentions_def(term, def),
+    Lit {
+      value: Literal::Match { value, cases },
+    } => body_mentions_def(value, def) || cases.iter().any(|c| body_mentions_def(&c.value, def)),
+    Lit {
+      value: Literal::If { value, then, els },
+    } => {
+      body_mentions_def(value, def) || body_mentions_def(then, def) || body_mentions_def(els, def)
+    }
+    Pi { arg, ret, .. } => body_mentions_def(arg, def) || body_mentions_def(ret, def),
+    Forall { typ, body, .. } => body_mentions_def(typ, def) || body_mentions_def(body, def),
+    _ => false,
+  }
 }
 
 /// Check a mutually recursive group of definitions for termination.
@@ -944,6 +991,89 @@ mod tests {
       result.is_ok(),
       "List.last should pass: {}",
       result.unwrap_err()
+    );
+  }
+
+  /// The soundness pin: a parameterless def whose body references itself is a
+  /// value-position cycle (`#[proof] def boom : Void := boom` is the attack;
+  /// `Void` is the prelude's empty type). It used to be accepted because the
+  /// standalone path returned `Ok(())` for any nullary def without walking
+  /// the body, which inhabited the empty type and made every proof in the
+  /// language vacuous. See `check_termination`'s doc comment.
+  #[test]
+  fn test_no_params_self_reference_rejected() {
+    let name = test_def("boom");
+    let def = Def {
+      name,
+      typ: Term::Hole,
+      term: var("boom"),
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    let err = result.unwrap_err();
+    assert!(
+      matches!(err, TerminationError::NoRecursiveParams { .. }),
+      "nullary self-reference must be NoRecursiveParams, got: {err}"
+    );
+    assert!(
+      err
+        .to_string()
+        .contains("No recursive parameters found for 'boom'")
+    );
+  }
+
+  /// The negative control for the pin above: the fix must not reject the
+  /// many legitimate nullary defs (constants, nullary `#[native]`
+  /// wrappers). `zero` mentions nothing at all, so it stays accepted.
+  #[test]
+  fn test_no_params_non_recursive_still_passes() {
+    let name = test_def("zero");
+    let def = Def {
+      name,
+      typ: Term::Hole,
+      term: num(0),
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      result.is_ok(),
+      "constant nullary def should pass: {}",
+      result.unwrap_err()
+    );
+  }
+
+  /// A nullary self-reference written inside a match arm (not directly in
+  /// the body) must still be caught: `body_mentions_def` is a wider walk
+  /// than the judgement walk, so the reference cannot hide in a case.
+  #[test]
+  fn test_no_params_self_reference_in_a_match_arm_rejected() {
+    let name = test_def("absurd");
+    let body = crate::term::match_term(
+      var("b"),
+      vec![
+        case(id("true"), vec![], var("absurd")),
+        case(id("false"), vec![], crate::term::b_false()),
+      ],
+    );
+    let def = Def {
+      name,
+      typ: Term::Hole,
+      term: body,
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      result.is_err(),
+      "a self-reference inside a match arm must not escape the check"
     );
   }
 

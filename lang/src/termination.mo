@@ -591,11 +591,62 @@ def args_not_structural_msg (key : String) (call : Term) (args : List Term) (par
 def no_params_msg (key : String) : String :=
     String.concat "No recursive parameters found for '" (String.concat key "'")
 
-/// One def's diagnostics. `in_group` picks between the reference's two modes: a
-/// member of a mutually recursive group with no formal parameters is itself an
-/// error there (`NoRecursiveParams` -- a group that cannot show a decrease is
-/// not a group the check can clear), while a lone def with none is simply
-/// nothing to check.
+/// Whether `t` references `key` anywhere -- the call-graph question "is this
+/// def recursive at all", not the judgement walk. Wider than `check_body` on
+/// purpose: it descends into binders, into both sides of an application, and
+/// into `Pi`/`Forall` domains, exactly as `find_callees` does, but for one
+/// key and without building a set. A bare self-reference (nothing applied) is
+/// deliberately a mention here, where `as_recursive_call` rejects it as a
+/// call: a nullary def is a VALUE, so a self-reference in its body is the
+/// cycle itself, and `check_one_def`'s no-parameter arm judges it.
+#[partial]
+def body_mentions (t : Term) (key : String) : Bool :=
+    match t {
+        Term.var _idx dbg => String.beq (debug_name_key dbg) key,
+        Term.app fun arg =>
+            if body_mentions fun key then true else body_mentions arg key,
+        Term.lam _dbg _typ inner => body_mentions inner key,
+        Term.ctx _loc inner => body_mentions inner key,
+        Term.pi _b arg ret =>
+            if body_mentions arg key then true else body_mentions ret key,
+        Term.lit value =>
+            match value {
+                Literal.match_ scrutinee cases =>
+                    if body_mentions scrutinee key
+                    then true
+                    else body_mentions_cases cases key,
+                Literal.if_ one two three =>
+                    if body_mentions one key then true
+                    else if body_mentions two key then true
+                    else body_mentions three key,
+                _ => false,
+            },
+        _ => false,
+    }
+
+#[partial]
+def body_mentions_cases (cases : List MatchCase) (key : String) : Bool :=
+    match cases {
+        List.empty => false,
+        List.cons c rest =>
+            match c {
+                MatchCase.mk _cname _cargs cbody _fp _tn =>
+                    if body_mentions cbody key then true else body_mentions_cases rest key,
+            },
+    }
+
+/// One def's diagnostics. The no-parameter arm is conditional on the def
+/// actually being recursive: a nullary def that mentions nothing is a
+/// constant or a nullary `#[native]` wrapper and is genuinely nothing to
+/// check, but one whose body references itself (directly, or through a
+/// group) is a value-position cycle -- the strongest possible violation,
+/// with no call site to compare arguments against -- and reports
+/// `NoRecursiveParams`, the same diagnostic a parameterless member of a
+/// mutual group gets. Before the condition existed this accepted
+/// `#[proof] def boom : Void := boom`, which inhabited the empty type and
+/// made every proof in the language vacuous; the reference implementation
+/// (`rust/core/src/eval/termination.rs`, `check_termination`) gained the
+/// same recursion-conditional rule, so the two checkers agree.
 def check_one_def (d : Def) (names : List String) (in_group : Bool) : List String :=
     let key := def_key d in
     let params := extract_params (def_term d) in
@@ -606,7 +657,9 @@ def check_one_def (d : Def) (names : List String) (in_group : Bool) : List Strin
         } in
     if has_termination_exemption (def_attrs d) then List.empty
     else if List.is_empty params then
-        if in_group then List.cons (no_params_msg key) List.empty else List.empty
+        if in_group then List.cons (no_params_msg key) List.empty
+        else if body_mentions (def_term d) key then List.cons (no_params_msg key) List.empty
+        else List.empty
     else body_diags
 
 /// Every def's diagnostics, in declaration order. A def in a mutual group is
@@ -794,12 +847,44 @@ def test_termination_reports_every_member_of_a_mutual_group : Bool :=
     let odd := t_def "is_odd" (t_lam "n" (t_app (t_var "is_even") (t_var "n"))) List.empty in
     list_has_two (check_termination_all (List.cons even (List.cons odd List.empty)))
 
-/// A lone def with no formal parameters is nothing to check, matching the
-/// reference: only a *member of a group* with none is an error there.
+/// The soundness pin: a def with no parameters whose body references itself
+/// is a value-position cycle -- `#[proof] def boom : Void := boom` is the
+/// attack, and `Void` is the prelude's empty type, so accepting it
+/// inhabits `False` and makes every proof in the language vacuous. This
+/// used to check clean (the standalone no-parameter arm returned nothing
+/// without even walking the body); the reference implementation gained the
+/// same recursion-conditional rule, so both checkers now reject it.
 #[test]
-def test_termination_ignores_a_lone_def_without_parameters : Bool :=
-    let d := t_def "g" (t_app (t_var "g") (t_var "x")) List.empty in
+def test_termination_rejects_a_lone_nullary_self_reference : Bool :=
+    let d := t_def "boom" (t_var "boom") List.empty in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "No recursive parameters found for 'boom'",
+        List.empty => false,
+    }
+
+/// The negative control for the pin above: the many legitimate nullary defs
+/// (constants, nullary `#[native]` wrappers) mention nothing and stay
+/// accepted. The body here is a var OTHER than the def's own key, so the
+/// mention walk is the only thing that can tell this case from the one
+/// above -- a fix that rejected every parameterless def would fail it.
+#[test]
+def test_termination_accepts_a_lone_def_without_parameters : Bool :=
+    let d := t_def "g" (t_var "x") List.empty in
     List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// A nullary self-reference hidden inside a match arm must not escape:
+/// `body_mentions` is a wider walk than the judgement walk, so the
+/// reference cannot hide in a case body.
+#[test]
+def test_termination_rejects_a_nullary_self_reference_in_a_match_arm : Bool :=
+    let cases := List.cons
+        (t_case "true" List.empty (t_var "absurd"))
+        (List.cons (t_case "false" List.empty Term.hole) List.empty) in
+    let d := t_def "absurd" (t_match (t_var "b") cases) List.empty in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "No recursive parameters found for 'absurd'",
+        List.empty => false,
+    }
 
 /// `add_constraint_dict_params` prepends an implicit `__dict_<Class>` binder to
 /// a constrained def's term, and no call site passes one. Without the leading
