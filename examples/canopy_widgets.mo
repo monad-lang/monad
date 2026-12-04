@@ -17,12 +17,12 @@
 // binary and runs it for a couple of seconds. Without those the window cannot open and
 // the example reports the SDL error rather than failing a pixel probe.
 //
-// To watch it on a real display, build and run it yourself -- `CANOPY_QUIT_MS` keeps
-// the window up for that many milliseconds, and `0` means until you close it:
+// It stays open until you close the window. `CANOPY_QUIT_MS` narrows that to a
+// budget -- which is what the check script does, so CI still terminates:
 //
 //     monad build examples/canopy_widgets.mo -o /tmp/canopy_widgets
-//     LD_LIBRARY_PATH="$(pkg-config --variable=libdir sdl3)" \
-//         CANOPY_QUIT_MS=0 /tmp/canopy_widgets
+//     LD_LIBRARY_PATH="$(pkg-config --variable=libdir sdl3)" /tmp/canopy_widgets
+//     CANOPY_QUIT_MS=2500 /tmp/canopy_widgets     # exit on its own
 #![mote { name := "canopy_widgets_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_desktop, canopy_widgets, sdl3, trunk] }]
 
 use canopy::types {Element}
@@ -190,20 +190,22 @@ def second_of (p : Pair I64 ImageStore) : ImageStore :=
 def swatch_bytes : List U8 :=
     List.append (String.to_list "P6\n2 1\n255\n") [255u8, 0u8, 0u8, 0u8, 0u8, 255u8]
 
-/// How long the window stays open, in milliseconds.
+/// How long the window stays open, in milliseconds; `0` (the default) means
+/// until it is closed.
 ///
-/// The gate wants a bounded run, so the default is the 2.5 s budget the script's
-/// frame count is calibrated against. A person who wants to click the widgets
-/// sets `CANOPY_QUIT_MS=0` (the loop reads 0 as "never quit") or any other
-/// duration.
+/// A person running the example wants to click the widgets, so the DEFAULT is
+/// to stay open -- a `monad run` that closed itself after 2.5 s was always a
+/// surprise. The gate is the other way round: a CI run must terminate on its
+/// own, so `scripts/check-canopy-widgets.sh` exports `CANOPY_QUIT_MS` and the
+/// frame count it asserts is calibrated against that value.
 def quit_after : IO I64 := do {
     let v <- IO.get_env "CANOPY_QUIT_MS";
     match v {
-        Option.none => IO.pure 2500i64,
+        Option.none => IO.pure 0i64,
         Option.some s =>
             match Parse.i64 s {
                 Option.some n => IO.pure n,
-                Option.none => IO.pure 2500i64,
+                Option.none => IO.pure 0i64,
             },
     }
 }

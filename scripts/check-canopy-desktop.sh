@@ -61,10 +61,12 @@ echo "check-canopy-desktop: building examples/canopy_counter.mo"
 "$MONAD" build examples/canopy_counter.mo -o "$binary" >/dev/null
 
 echo "check-canopy-desktop: running under SDL_VIDEO_DRIVER=offscreen"
-# A hard timeout: a windowed program that hangs must fail the gate rather than
-# hang CI. The example's own budget is 10 s, so 60 s is generously beyond it.
+# CANOPY_QUIT_MS bounds the run: the example's own default is to stay open until
+# the window is closed, which is what a person running it wants and what CI
+# cannot have. The `timeout` is the backstop -- a windowed program that hangs
+# must fail the gate rather than hang CI -- so it sits well beyond the budget.
 set +e
-output="$(timeout 60 "$binary" 2>&1)"
+output="$(CANOPY_QUIT_MS=10000 timeout 90 "$binary" 2>&1)"
 status=$?
 set -e
 

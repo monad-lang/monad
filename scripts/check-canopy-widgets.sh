@@ -62,10 +62,11 @@ echo "check-canopy-widgets: building examples/canopy_widgets.mo"
 "$MONAD" build examples/canopy_widgets.mo -o "$binary" >/dev/null
 
 echo "check-canopy-widgets: running under SDL_VIDEO_DRIVER=offscreen"
-# A hard timeout: the example's own budget is 2.5 s, so 60 s is generously
-# beyond it and a hang fails the gate rather than hanging CI.
+# CANOPY_QUIT_MS bounds the run: the example's default is to stay open until the
+# window is closed, so the gate -- which must terminate -- names the 2.5 s budget
+# its frame count below is calibrated against. The `timeout` is the backstop.
 set +e
-output="$(timeout 60 "$binary" 2>&1)"
+output="$(CANOPY_QUIT_MS=2500 timeout 90 "$binary" 2>&1)"
 status=$?
 set -e
 

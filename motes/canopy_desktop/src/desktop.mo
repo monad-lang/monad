@@ -30,6 +30,7 @@
 /// with; a caller that needs effects runs them inside `update`.
 use canopy::headless {Frame, layout_frame}
 use canopy::types {Element, Event}
+use canopy_layout {Size}
 use canopy {scale_prims}
 use canopy_layout {Rect, TextMetrics}
 use canopy_paint {Color}
@@ -38,7 +39,7 @@ use lib::shell {Painted, area_of, frame_of, paint, pixels_of, show, to_canopy}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, last_error, close, init, present, ticks,
     wait, Window.close, Window.create, Window.height, Window.pixel_density,
-    Window.renderer_name, Window.width,
+    Window.renderer_name, Window.resize, Window.width,
 }
 use std::io {IO.println}
 
@@ -119,13 +120,17 @@ pub def Shell.advance_to (s : Shell S) (model : S) (focused : I64) : Shell S :=
         Shell.shell _ _ c w h => Shell.shell model focused c w h,
     }
 
+/// `s` with a new frame buffer and its pixel size: what a resize installs.
+pub def Shell.with_canvas (s : Shell S) (canvas : Canvas) (width : I64) (height : I64)
+    : Shell S :=
+    match s {
+        Shell.shell m f _ _ _ => Shell.shell m f canvas width height,
+    }
+
 /// The element tree this model wants on screen.
 def view_of {S : Type} {Msg : Type} (s : Shell S) (view : S -> Element Msg) : Element Msg :=
     view (Shell.model s)
 
-/// The frame buffer's pixel size for a logical size on this display: logical
-/// times the display scale, so a Retina-class display gets a bigger buffer
-/// rather than a blurry one.
 /// Whether the deadline has passed. `0` means "no deadline".
 def time_is_up (quit_after_ms : I64) (started : I64) : Bool :=
     Bool.not (I64.beq quit_after_ms 0i64) && I64.gt (I64.sub (ticks unit) started) quit_after_ms
@@ -243,15 +248,42 @@ def handle {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (background : 
         Option.some ev => dispatch w m background s update view quit_after_ms frames started ev,
     }
 
-/// Stop on a close request; route anything else.
+/// Stop on a close request, resize the window and its frame buffer, or route
+/// anything else.
 #[terminating]
 def dispatch {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (background : Color)
     (s : Shell S) (update : (S -> Msg -> S)) (view : S -> Element Msg)
     (quit_after_ms : I64) (frames : I64) (started : I64) (ev : Event) : IO (Result String Outcome) :=
     match ev {
         Event.close_requested => finish w frames "close_requested",
+        Event.resized size _ => resize w m background s update view quit_after_ms frames started size,
         _ => apply_event w m background s update view quit_after_ms frames started ev,
     }
+
+/// The window's LOGICAL extent was `size`: rebuild the texture at the new
+/// pixel extent, allocate a frame buffer to match, and present a fresh frame.
+///
+/// An unrecoverable texture means the window is gone, so a failure to resize
+/// ends the run rather than drawing into a buffer the texture cannot hold --
+/// which would present a cropped, sheared frame with no error at all.
+#[terminating]
+def resize {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (background : Color)
+    (s : Shell S) (update : (S -> Msg -> S)) (view : S -> Element Msg)
+    (quit_after_ms : I64) (frames : I64) (started : I64) (size : Size)
+    : IO (Result String Outcome) := do {
+    let lw : I64 := F64.to_i64 size.width;
+    let lh : I64 := F64.to_i64 size.height;
+    let resized <- Window.resize w lw lh;
+    match resized {
+        Result.err _ => finish w frames "resize_failed",
+        Result.ok w2 => do {
+            let canvas <- Canvas.new (pixels_of lw w2) (pixels_of lh w2);
+            let s2 : Shell S := Shell.with_canvas s canvas (pixels_of lw w2) (pixels_of lh w2);
+            draw_and_show w2 m background s2 view;
+            loop w2 m background s2 update view quit_after_ms (I64.add frames 1i64) started
+        },
+    }
+}
 
 /// Route an event against the current frame and fold what came out.
 ///

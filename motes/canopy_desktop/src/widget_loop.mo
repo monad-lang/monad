@@ -52,13 +52,13 @@ use canopy::widget {
     WidgetStates, WidgetStates.count, WidgetStates.set, WidgetState.with_focus,
     WidgetStates.statuses,
 }
-use canopy_layout {Point, TextMetrics, TextMetrics.font}
+use canopy_layout {Point, Size, TextMetrics, TextMetrics.font}
 use canopy_theme {Theme, light_of, themed}
 use canopy_raster {Canvas, Canvas.new, Canvas.width, ImageStore, ImageStore.empty}
 use canopy_text {Font, font}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
-    Window.close, Window.create, Window.height, Window.renderer_name, Window.width,
+    Window.close, Window.create, Window.height, Window.renderer_name, Window.resize, Window.width,
     start_text_input, stop_text_input,
 }
 use trunk::command {Command}
@@ -860,8 +860,37 @@ def handle_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics
     (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) :=
     match ev {
         Event.close_requested => finish w frames "close_requested",
+        Event.resized size _ => resize w m background t p quit_after_ms frames started s size,
         _ => route_ev w c m background t p quit_after_ms frames started s ev,
     }
+
+/// The window's LOGICAL extent became `size`: rebuild the streaming texture at
+/// the new pixel extent, allocate a frame buffer to match, and present.
+///
+/// The old canvas cannot be reused. `Canvas` is a `Buf U8` sized once at
+/// allocation, so a shrunk window would draw into a buffer whose row stride is
+/// wider than the texture's (a sheared frame) and a grown one would leave the
+/// new band untouched. `WidgetStates` is carried over unchanged: the scroll
+/// extents it holds are re-recorded by the next `route_ev`'s layout pass, which
+/// re-clamps an offset that the new viewport left past the end.
+#[terminating]
+def resize {S : Type} {Msg : Type} (w : Window) (m : TextMetrics)
+    (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
+    (started : I64) (s : Session S Msg) (size : Size) : IO (Result String WidgetOutcome) := do {
+    let lw : I64 := F64.to_i64 size.width;
+    let lh : I64 := F64.to_i64 size.height;
+    let resized <- Window.resize w lw lh;
+    match resized {
+        Result.err _ => finish w frames "resize_failed",
+        Result.ok w2 => do {
+            let pw : I64 := pixels_of lw w2;
+            let ph : I64 := pixels_of lh w2;
+            let c2 <- Canvas.new pw ph;
+            let _ <- present_now w2 c2 m background t p frames s;
+            loop w2 c2 m background t p quit_after_ms (I64.add frames 1i64) started s
+        },
+    }
+}
 
 /// Start SDL's text input when focus lands on a field, and stop it otherwise.
 /// Without this an IME never shows a composition window and committed text never

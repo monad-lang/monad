@@ -34,7 +34,8 @@
 use sdl3::event {
     decode, has_mod, int_at, key_name_of, mod_alt, mod_ctrl, mod_gui, mod_shift,
     SdlEvent, tag_key_down, tag_mouse_down, tag_mouse_motion, tag_quit,
-    tag_text_input, tag_window_close, tag_window_resized, type_of, uint_at,
+    tag_text_input, tag_window_close, tag_window_pixel_size, tag_window_resized,
+    type_of, uint_at,
 }
 
 // ─── vector construction ─────────────────────────────────────────────
@@ -186,8 +187,8 @@ def test_a_key_press_becomes_a_named_key : Bool :=
     match decode v {
         Option.some ev =>
             match ev {
-                SdlSdlEvent.key name down rep mods =>
-                    String.beq name "Return" && down && Bool.not rep && I64.beq mods 0i64,
+                SdlEvent.key name down rep mods =>
+                    String.beq name "Enter" && down && Bool.not rep && I64.beq mods 0i64,
                 _ => false,
             },
         Option.none => false,
@@ -204,7 +205,7 @@ def test_a_key_press_carries_its_modifiers : Bool :=
     match decode x {
         Option.some ev =>
             match ev {
-                SdlSdlEvent.key name down rep mods =>
+                SdlEvent.key name down rep mods =>
                     has_mod mods mod_shift && Bool.not (has_mod mods mod_ctrl) && down,
                 _ => false,
             },
@@ -260,8 +261,56 @@ def test_named_keys_carry_the_scancode_mask : Bool :=
     // The non-printing keys set `SDLK_SCANCODE_MASK` (1 << 30): SDLK_LEFT is
     // 0x40000050. A table that dropped the mask would never match them.
     match key_name_of 0x40000050i64 {
-        Option.some s => String.beq s "Left",
+        Option.some s => String.beq s "ArrowLeft",
         Option.none => false,
+    }
+
+// ═══ The spellings canopy actually consumes ═══
+//
+// These four rows are the regression test for a bug that was INVISIBLE: this
+// table used to emit SDL's own keycode names ("Return", "Left", "Right",
+// "Up", "Down") while `canopy::keys.handle_key` compares the browser's
+// (`"Enter"`, `"ArrowLeft"`, ...). Nothing type-checked the difference, so
+// every Enter and every arrow was silently a no-op in every text field. The
+// expected values are spelled as literals here rather than imported from
+// `canopy` on purpose: this mote must not depend on the framework above it,
+// and a test that read the constant would keep passing if both moved together.
+
+#[test]
+def test_return_decodes_to_enter : Bool :=
+    // SDLK_RETURN = 0x0D.
+    match key_name_of 0x0Di64 {
+        Option.some s => String.beq s "Enter",
+        Option.none => false,
+    }
+
+#[test]
+def test_the_arrow_keys_decode_to_arrow_names : Bool :=
+    // SDLK_LEFT/RIGHT/UP/DOWN = 0x40000050 / 4F / 52 / 51.
+    arrow_names (key_name_of 0x40000050i64) "ArrowLeft"
+        && arrow_names (key_name_of 0x4000004Fi64) "ArrowRight"
+        && arrow_names (key_name_of 0x40000052i64) "ArrowUp"
+        && arrow_names (key_name_of 0x40000051i64) "ArrowDown"
+
+/// Whether `n` names `want`.
+def arrow_names (n : Option String) (want : String) : Bool :=
+    match n {
+        Option.some s => String.beq s want,
+        Option.none => false,
+    }
+
+#[test]
+def test_a_pixel_size_change_is_not_a_resize : Bool :=
+    // SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED reports the PIXEL extent in
+    // `data1`/`data2`. Decoding it as a logical resize makes a 2x display
+    // re-lay the tree out at twice the window's size, so it must be dropped:
+    // the density is read at frame-allocation time instead, and SDL sends a
+    // real WINDOW_RESIZED alongside whenever the logical size moved too.
+    let v : List U8 := put_u32 (put_u32 (zeros 128i64) 0i64 tag_window_pixel_size) 20i64 1280i64 in
+    let w : List U8 := put_u32 v 24i64 960i64 in
+    match decode w {
+        Option.some _ => false,
+        Option.none => true,
     }
 
 #[test]

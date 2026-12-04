@@ -10,7 +10,8 @@
 //
 //     monad build examples/canopy_counter.mo -o /tmp/counter && /tmp/counter
 //
-// It exits on its own after ten seconds (the last `run` argument). With no
+// It stays open until you close the window; `CANOPY_QUIT_MS` gives it a budget
+// instead, which is what CI does so the gate terminates on its own. With no
 // display, `SDL_VIDEO_DRIVER=offscreen` brings up an offscreen window with
 // SDL's `opengl` renderer, which is how CI runs it
 // (`scripts/check-canopy-desktop.sh`).
@@ -53,6 +54,7 @@ use canopy_paint {Color}
 use canopy_theme {Theme, Theme.bg, Theme.text, light_of}
 use canopy_text {metrics}
 use std::io {IO.println}
+use std::parse {Parse.i64}
 
 // ═══ The model ═══
 
@@ -112,8 +114,24 @@ pub def view (count : I64) : Element Msg :=
 
 // ═══ main ═══
 
-/// Ten seconds, so a CI run terminates on its own.
-def budget_ms : I64 := 10000i64
+/// How long the window stays open, in milliseconds; `0` (the default) means
+/// until it is closed.
+///
+/// The gate needs a bounded run, so `scripts/check-canopy-desktop.sh` exports
+/// `CANOPY_QUIT_MS`; a person running `monad run examples/canopy_counter.mo`
+/// gets a window that stays up. A malformed value falls back to "never"
+/// rather than to a budget, so a typo cannot close the window mid-click.
+def quit_after : IO I64 := do {
+    let v <- IO.get_env "CANOPY_QUIT_MS";
+    match v {
+        Option.none => IO.pure 0i64,
+        Option.some s =>
+            match Parse.i64 s {
+                Option.some n => IO.pure n,
+                Option.none => IO.pure 0i64,
+            },
+    }
+}
 
 /// The window's logical size.
 def win_w : I64 := 480i64
@@ -140,7 +158,8 @@ def report_of (frames : I64) (why : String) : String :=
 /// `scripts/check-canopy-desktop.sh` a gate rather than a smoke test.
 def main (args : List String) : IO I64 := do {
     let m : TextMetrics := metrics unit;
-    let outcome <- run "Canopy Counter" win_w win_h m paper 0i64 update view budget_ms;
+    let ms <- quit_after;
+    let outcome <- run "Canopy Counter" win_w win_h m paper 0i64 update view ms;
     match outcome {
         Result.err e => report_error e,
         Result.ok o => finish_run o,

@@ -26,6 +26,34 @@
 /// address. `SDL_UpdateTexture` answered "Parameter 'pixels' is invalid",
 /// which is the exact string that narrowed it.
 ///
+/// ## Logical versus pixel extent
+///
+/// A window has TWO sizes and confusing them is a whole class of bug:
+///
+///   * the **logical** size (points) is what a layout pass works in, and what
+///     `Window.width`/`Window.height` answer;
+///   * the **pixel** size is the logical size times the display's density,
+///     and it is what the streaming texture and `canopy_raster`'s `Canvas`
+///     must BOTH be sized to.
+///
+/// `Window.pixel_extent` is the one conversion between them, and every
+/// allocation below is expressed through it. The texture used to be created
+/// at the LOGICAL size while the shell's canvas was allocated at the PIXEL
+/// size: on a density-1 display that is invisible, and on a Retina-class
+/// display `SDL_UpdateTexture` reads a pitch wider than the texture's own
+/// row, so the frame lands cropped and sheared. One formula, one bug.
+///
+/// ## Resizing
+///
+/// `Window.resize` rebuilds the texture and answers a `Window` carrying the
+/// new logical extent. SDL3 has no resize call for a streaming texture, so
+/// the old one is destroyed and a new one created at the new pixel size: a
+/// stale texture clips a shrinking window and letterboxes a growing one.
+/// The extent is carried in the value rather than re-queried per frame so
+/// that the layout pass and the canvas it draws into are always the same
+/// size; a query that disagreed with the canvas would put every rect in the
+/// wrong place for one frame.
+///
 /// ## Reading the frame back
 ///
 /// `read_pixel` goes `SDL_RenderReadPixels` (`SDL_Surface*`) ->
@@ -42,7 +70,8 @@ use lib::ffi {
     SDL_Delay, SDL_DestroyRenderer, SDL_DestroySurface, SDL_DestroyTexture,
     SDL_DestroyWindow, SDL_FlushEvents, SDL_GetClipboardText, SDL_GetError,
     SDL_GetRendererName, SDL_GetTextureSize, SDL_GetTicks, SDL_GetVersion, SDL_GetWindowFlags,
-    SDL_GetWindowPixelDensity, SDL_Init, SDL_PollEvent, SDL_Quit, SDL_RenderClear,
+    SDL_GetWindowPixelDensity, SDL_GetWindowSize, SDL_Init, SDL_PollEvent, SDL_Quit,
+    SDL_RenderClear,
     SDL_RenderPresent, SDL_RenderReadPixels, SDL_RenderTexture, SDL_ReadSurfacePixel,
     SDL_SetClipboardText, SDL_SetRenderDrawColor, SDL_SetWindowTitle, SDL_StartTextInput,
     SDL_StopTextInput,
@@ -114,6 +143,13 @@ pub def version_ok (i : Init) : Bool :=
 // ─── a window ────────────────────────────────────────────────────────
 
 /// A window, its renderer and its frame texture.
+///
+/// `width`/`height` are the LOGICAL extent, kept here rather than queried
+/// per frame so the layout pass and the canvas cannot disagree about the
+/// window's size (see the header's "Logical versus pixel extent"). The
+/// display's density is read on demand -- it is a property of the monitor,
+/// not of the window -- so this can drift if a window is dragged to a
+/// monitor of another density, which `resize` re-reads and corrects.
 pub struct Window {
     handle : Ptr,
     renderer : Ptr,
@@ -125,16 +161,65 @@ pub struct Window {
 pub def Window.width (w : Window) : I64 := w.width
 pub def Window.height (w : Window) : I64 := w.height
 
-/// The window's size as `(width, height)`.
+/// The window's logical size as `(width, height)`.
 pub def Window.size (w : Window) : Pair I64 I64 :=
     Pair.pair w.width w.height
+
+/// The window's PIXEL size, `(width, height)`: the logical extent times the
+/// display density, never below 1. This is the size a frame buffer and the
+/// streaming texture both need.
+pub def Window.pixel_extent (w : Window) : Pair I64 I64 :=
+    // `F64.lt` is private to `init`, so "below 1.0" is spelled as the negation
+    // of `gt` -- the same clamp convention `canopy_paint`'s colour code uses.
+    let d : F64 := Window.pixel_density w in
+    let s : F64 := if F64.gt 1.0 d then 1.0 else d in
+    let pw : I64 := F64.to_i64 (I64.to_f64 w.width * s) in
+    let ph : I64 := F64.to_i64 (I64.to_f64 w.height * s) in
+    Pair.pair pw ph
+
+/// The window's current logical size as SDL reports it, `(width, height)`.
+///
+/// A read rather than a field: after a resize event, SDL and this value must
+/// be asked the same question or a frame lands at the old size. `size` is
+/// the stored answer and this is the live one; `resize` is what makes them
+/// agree.
+pub def Window.size_now (w : Window) : IO (Pair I64 I64) := do {
+    let cw <- ByteBuf.alloc 4i64;
+    let ch <- ByteBuf.alloc 4i64;
+    let _ <- IO.mk (SDL_GetWindowSize w.handle (ByteBuf.ptr cw) (ByteBuf.ptr ch));
+    let cwv <- int_cell cw;
+    let chv <- int_cell ch;
+    IO.pure (Pair.pair cwv chv)
+}
+
+/// The little-endian `I32` a four-byte scratch cell holds.
+def int_cell (b : ByteBuf) : IO I64 := do {
+    let xs <- ByteBuf.to_list b 4i64;
+    IO.pure (int_of_bytes xs)
+}
+
+/// The `I32` the first four bytes of `xs` hold, sign-extended.
+def int_of_bytes (xs : List U8) : I64 :=
+    let raw : I64 :=
+        byte_or xs 0i64
+            + (byte_or xs 1i64 * 256i64)
+            + (byte_or xs 2i64 * 65536i64)
+            + (byte_or xs 3i64 * 16777216i64) in
+    if I64.lt raw 2147483648i64 then raw else raw - 4294967296i64
+
+/// `xs`'s byte at `i`, or 0 past the end.
+def byte_or (xs : List U8) (i : I64) : I64 :=
+    match List.get i xs {
+        Option.some b => U8.to_i64 b,
+        Option.none => 0i64,
+    }
 
 /// Create a `width` x `height` logical-unit window with a renderer and a
 /// streaming frame texture.
 ///
-/// Resizable, so a shell can follow a user's resize without reopening.
-/// `pixel_density` reports the display scale, which the shell applies to
-/// this logical size to get the texture's pixel size.
+/// Resizable, so a shell can follow a user's resize without reopening. The
+/// texture is allocated at the PIXEL extent (`Window.pixel_extent`), because
+/// `upload` hands it a canvas of that size.
 pub def Window.create (title : String) (width : I64) (height : I64) : IO (Result SdlError Window) := do {
     let flags : U64 := window_resizable;
     let win <- IO.mk (SDL_CreateWindow title (I64.to_i32 width) (I64.to_i32 height) flags);
@@ -165,9 +250,18 @@ def texture_created (t : Ptr) : IO Bool := do {
 def open_renderer (win : Ptr) (width : I64) (height : I64) : IO (Result SdlError Window) := do {
     let ren <- IO.mk (SDL_CreateRenderer win Ptr.null);
     let tex <- IO.mk (SDL_CreateTexture ren pixel_format_abgr8888
-        texture_access_streaming (I64.to_i32 width) (I64.to_i32 height));
+        texture_access_streaming (I64.to_i32 (pixel_dim width win))
+        (I64.to_i32 (pixel_dim height win)));
     open_finish win ren tex width height
 }
+
+/// One logical dimension as pixels, for a window whose density is read from
+/// `win`. The `Ptr` form of `Window.pixel_extent`, for the create path,
+/// which has no `Window` value yet.
+def pixel_dim (logical : I64) (win : Ptr) : I64 :=
+    let d : F64 := F32.to_f64 (SDL_GetWindowPixelDensity win) in
+    let s : F64 := if F64.gt 1.0 d then 1.0 else d in
+    F64.to_i64 (I64.to_f64 logical * s)
 
 def open_finish (win : Ptr) (ren : Ptr) (tex : Ptr) (width : I64) (height : I64) : IO (Result SdlError Window) := do {
     let ok <- texture_created tex;
@@ -179,6 +273,35 @@ def open_finish (win : Ptr) (ren : Ptr) (tex : Ptr) (width : I64) (height : I64)
         },
     }
 }
+
+/// `w` resized to `width` x `height` LOGICAL units: the streaming texture is
+/// recreated at the new pixel extent and the returned `Window` carries the
+/// new logical size.
+///
+/// The old texture is destroyed first, because SDL has no "resize texture"
+/// operation: a texture is a fixed allocation, and `SDL_UpdateTexture`
+/// silently clips what does not fit. A shrinking window would then draw the
+/// top-left corner of an old frame and a growing one would leave a band
+/// untouched -- which is exactly the bug this call exists to fix.
+pub def Window.resize (w : Window) (width : I64) (height : I64)
+    : IO (Result SdlError Window) := do {
+    let wlog : I64 := if I64.lt width 1i64 then 1i64 else width;
+    let hlog : I64 := if I64.lt height 1i64 then 1i64 else height;
+    let _ <- IO.mk (SDL_DestroyTexture w.texture);
+    let tex <- IO.mk (SDL_CreateTexture w.renderer pixel_format_abgr8888
+        texture_access_streaming (I64.to_i32 (pixel_dim wlog w.handle))
+        (I64.to_i32 (pixel_dim hlog w.handle)));
+    let ok <- texture_created tex;
+    if ok
+    then resize_ok w tex wlog hlog
+    else failed unit
+}
+
+/// The answer of a successful `Window.resize`.
+def resize_ok (w : Window) (tex : Ptr) (width : I64) (height : I64)
+    : IO (Result SdlError Window) :=
+    IO.pure (Result.ok { handle := w.handle, renderer := w.renderer, texture := tex,
+        width := width, height := height })
 
 /// Close the window: texture, renderer, window -- SDL requires the
 /// dependents first.
@@ -213,6 +336,75 @@ pub def Window.renderer_name (w : Window) : IO String :=
 /// which is exactly the scope `Buf.with_ptr` gives it.
 pub def upload (w : Window) (pixels : Buf U8) (pitch : I64) : IO Bool :=
     Buf.with_ptr pixels (fn (p : Ptr) => IO.mk (SDL_UpdateTexture w.texture Ptr.null p (I64.to_i32 pitch)))
+
+/// Upload only the rectangle `src` of `pixels`: `src` is in PIXELS (the same
+/// units as `pitch` and the canvas), and the row stride is unchanged, so
+/// this is one `SDL_UpdateTexture` with a rectangle rather than a whole
+/// surface.
+///
+/// This is the call that makes a damage list worth computing: a hover that
+/// lights one 40x20 button copies those 800 pixels instead of the whole
+/// frame. The rectangle is clamped to the texture's own extent by SDL, and a
+/// rect with no area updates nothing, so a caller does not have to test for
+/// that.
+pub def upload_rect (w : Window) (pixels : Buf U8) (src : RectI) (pitch : I64) : IO Bool := do {
+    let scratch <- ByteBuf.alloc 16i64;
+    let _ <- put_rect scratch src;
+    let ok <- Buf.with_ptr pixels (fn (p : Ptr) =>
+        IO.mk (SDL_UpdateTexture w.texture (ByteBuf.ptr scratch) p (I64.to_i32 pitch)));
+    let _ <- ByteBuf.free scratch;
+    IO.pure ok
+}
+
+/// An integer rectangle in PIXELS: what `SDL_UpdateTexture` and
+/// `SDL_RenderReadPixels` both want, and what `canopy_layout`'s `Rect` is
+/// not (that one is `F64` and in logical units).
+pub struct RectI {
+    x : I64,
+    y : I64,
+    w : I64,
+    h : I64,
+}
+
+/// An integer rectangle.
+pub def RectI.of (x : I64) (y : I64) (w : I64) (h : I64) : RectI :=
+    let r : RectI := { x := x, y := y, w := w, h := h } in r
+
+pub def RectI.x (r : RectI) : I64 := r.x
+pub def RectI.y (r : RectI) : I64 := r.y
+pub def RectI.w (r : RectI) : I64 := r.w
+pub def RectI.h (r : RectI) : I64 := r.h
+
+/// Whether the rectangle covers no pixels.
+pub def RectI.is_empty (r : RectI) : Bool :=
+    Bool.or (I64.lt r.w 1i64) (I64.lt r.h 1i64)
+
+/// Write `r` into a 16-byte `SDL_Rect` scratch cell: `x, y, w, h`, each a
+/// little-endian `Sint32`.
+///
+/// The scratch is filled byte by byte through `ByteBuf.of_list` then
+/// `copy_into`, because the FFI has no "write an integer at an address"
+/// helper and inventing one for four fields would be a wider hole than this
+/// file already has. Four bytes per field, sign-extended through two's
+/// complement so a negative offset (a rect dragged off the left edge) is
+/// written as the `Sint32` SDL expects rather than as a huge positive one.
+def put_rect (cell : ByteBuf) (r : RectI) : IO Unit := do {
+    let bytes : List U8 :=
+        List.append (s32_bytes r.x) (List.append (s32_bytes r.y)
+            (List.append (s32_bytes r.w) (s32_bytes r.h)));
+    let src <- ByteBuf.of_list bytes;
+    let _ <- ByteBuf.copy_into cell 0i64 src;
+    IO.pure unit
+}
+
+/// `v` as four little-endian bytes, wrapped from two's complement.
+def s32_bytes (v : I64) : List U8 :=
+    let u : I64 := if I64.lt v 0i64 then I64.add v 4294967296i64 else v in
+    List.cons (U32.to_u8 (I64.to_u32 (I64.and u 255i64)))
+        (List.cons (U32.to_u8 (I64.to_u32 (I64.and (I64.div u 256i64) 255i64)))
+            (List.cons (U32.to_u8 (I64.to_u32 (I64.and (I64.div u 65536i64) 255i64)))
+                (List.cons (U32.to_u8 (I64.to_u32 (I64.and (I64.div u 16777216i64) 255i64)))
+                    List.empty)))
 
 /// Draw the texture over the whole window and present.
 ///

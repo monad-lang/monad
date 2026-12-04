@@ -225,8 +225,15 @@ def key_table (keycode : I64) : Option String :=
     else if I64.beq keycode 0x37i64 then Option.some "7"
     else if I64.beq keycode 0x38i64 then Option.some "8"
     else if I64.beq keycode 0x39i64 then Option.some "9"
+    // The named keys below are spelled in `canopy::keys`'s vocabulary, which
+    // is the browser's (`KeyboardEvent.key`) so `canopy_web` needs no table of
+    // its own. Two spellings differ from SDL's keycode names and getting them
+    // wrong is SILENT: `keys.handle_key` compares `"Enter"` and `"ArrowLeft"`
+    // exactly, so a table emitting `"Return"`/`"Left"` made every Enter and
+    // every arrow a no-op in every text field, with no diagnostic anywhere.
+    // `event_tests.mo` pins each row against `canopy::keys`'s constants.
     else if I64.beq keycode 0x20i64 then Option.some "Space"
-    else if I64.beq keycode 0x0Di64 then Option.some "Return"
+    else if I64.beq keycode 0x0Di64 then Option.some "Enter"
     else if I64.beq keycode 0x09i64 then Option.some "Tab"
     else if I64.beq keycode 0x08i64 then Option.some "Backspace"
     else if I64.beq keycode 0x1Bi64 then Option.some "Escape"
@@ -236,10 +243,10 @@ def key_table (keycode : I64) : Option String :=
     else if I64.beq keycode 0x4000004Di64 then Option.some "End"
     else if I64.beq keycode 0x4000004Bi64 then Option.some "PageUp"
     else if I64.beq keycode 0x4000004Ei64 then Option.some "PageDown"
-    else if I64.beq keycode 0x4000004Fi64 then Option.some "Right"
-    else if I64.beq keycode 0x40000050i64 then Option.some "Left"
-    else if I64.beq keycode 0x40000051i64 then Option.some "Down"
-    else if I64.beq keycode 0x40000052i64 then Option.some "Up"
+    else if I64.beq keycode 0x4000004Fi64 then Option.some "ArrowRight"
+    else if I64.beq keycode 0x40000050i64 then Option.some "ArrowLeft"
+    else if I64.beq keycode 0x40000051i64 then Option.some "ArrowDown"
+    else if I64.beq keycode 0x40000052i64 then Option.some "ArrowUp"
     else if I64.beq keycode 0x4000003Ai64 then Option.some "F1"
     else if I64.beq keycode 0x4000003Bi64 then Option.some "F2"
     else if I64.beq keycode 0x4000003Ci64 then Option.some "F3"
@@ -290,8 +297,13 @@ pub def decode (bs : List U8) : Option SdlEvent :=
     then Option.some SdlEvent.quit
     else if I64.beq tag tag_window_resized
     then Option.some (SdlEvent.resized (int_at bs 20i64) (int_at bs 24i64))
-    else if I64.beq tag tag_window_pixel_size
-    then Option.some (SdlEvent.resized (int_at bs 20i64) (int_at bs 24i64))
+    // A PIXEL-size change is NOT a resize: `data1`/`data2` here are the new
+    // pixel extent, not the logical one, and reporting it as a resize would
+    // re-lay the tree out at the display scale (twice the size on a Retina
+    // display). The density is read from the window when a frame is allocated
+    // instead (`sdl3::Window.pixel_extent`), so nothing is lost by ignoring it:
+    // SDL sends a WINDOW_RESIZED alongside whenever the logical size changed
+    // too. See `event_tests.mo`'s `test_a_pixel_size_change_is_not_a_resize`.
     else if I64.beq tag tag_mouse_motion
     then Option.some (SdlEvent.mouse_moved (f32_at bs 28i64) (f32_at bs 32i64))
     else if I64.beq tag tag_mouse_down
