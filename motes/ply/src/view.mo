@@ -907,7 +907,12 @@ def ply_key_name (k : Key) : String :=
         Key.insert => "<ins>",
         Key.function_key n => "<F" ++ I64.to_string n ++ ">",
         Key.ctrl c => "<C-" ++ c ++ ">",
-        Key.alt c => "<A-" ++ c ++ ">"
+        Key.alt c => "<A-" ++ c ++ ">",
+        // THE MODIFIER IN FRONT OF THE KEY IT WRAPS, the same spelling the
+        // other two modifiers use -- `shift-enter` is written `<S-<enter>>`
+        // rather than losing the shift, which is the only thing that
+        // distinguishes it from Enter (`Key.shift`'s own note).
+        Key.shift inner => "<S-" ++ String.concat (ply_key_name inner) ">"
     }
 
 // ── The view ────────────────────────────────────────────────────────────────
@@ -1497,12 +1502,26 @@ def ply_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections)
 /// full-body picker: the frame still shows where you are, and the dialog's
 /// border makes clear that the keys go to it.
 def ply_picker_dialog_children (st : EditorState) : List SizedWidget :=
-    // THE DIALOG IS STACKED INSIDE THE BODY'S AREA, not appended as another
-    // column row: a column child would sit BELOW the status line, off the
-    // bottom of the frame. Stacking it over the body keeps the status line
-    // last and the dialog over the text.
+    ply_dialog_overlay_children st (ply_picker_dialog st)
+
+/// A dialog `box` stacked over the buffer, the status line under it -- THE ONE
+/// OVERLAY MECHANISM.
+///
+/// EVERY DIALOG MODE COMES THROUGH HERE. The picker, the confirm, the hover and
+/// the key guide each own only what goes INSIDE their box; the stacking, the
+/// body area's sizing and the status row are this def's, so a fifth dialog is a
+/// box and not a fourth copy of this arithmetic. The copies had already drifted
+/// apart once -- the sizing was written three times and the body-area height was
+/// rediscovered in each -- which is what a shared def prevents rather than
+/// repairs.
+///
+/// THE DIALOG IS STACKED INSIDE THE BODY'S AREA, not appended as another column
+/// row: a column child would sit BELOW the status line, off the bottom of the
+/// frame. Stacking it over the body keeps the status line last and the dialog
+/// over the text.
+def ply_dialog_overlay_children (st : EditorState) (box : Widget) : List SizedWidget :=
     let stacked : Widget :=
-        Widget.stack (List.cons (ply_body_widget st) (List.cons (ply_picker_dialog st) List.empty)) in
+        Widget.stack (List.cons (ply_body_widget st) (List.cons box List.empty)) in
     List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
 
 /// The confirm frame: the buffer, with the question in a dialog over it.
@@ -1511,10 +1530,7 @@ def ply_picker_dialog_children (st : EditorState) : List SizedWidget :=
 /// one set of sizing rules -- because a third hand-rolled box would be the
 /// second mistake this phase exists to undo.
 def ply_confirm_dialog_children (st : EditorState) (dialog : DialogModel) : List SizedWidget :=
-    let stacked : Widget :=
-        Widget.stack
-            (List.cons (ply_body_widget st) (List.cons (ply_confirm_dialog st dialog) List.empty)) in
-    List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+    ply_dialog_overlay_children st (ply_confirm_dialog st dialog)
 
 /// The confirm box: `tui`'s dialog frame, centered over the body.
 ///
@@ -1552,10 +1568,7 @@ def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
 /// mechanism, one set of sizing rules, one place the box's borders come from.
 /// The difference is only what goes inside.
 def ply_hover_dialog_children (st : EditorState) (dialog : DialogModel) : List SizedWidget :=
-    let stacked : Widget :=
-        Widget.stack
-            (List.cons (ply_body_widget st) (List.cons (ply_hover_dialog st dialog) List.empty)) in
-    List.cons (ply_body_area st stacked) (List.cons (ply_status_row st) List.empty)
+    ply_dialog_overlay_children st (ply_hover_dialog st dialog)
 
 /// The hover's box: `tui`'s dialog frame, centered over the body.
 ///

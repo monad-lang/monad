@@ -149,7 +149,16 @@ pub def apply_modifier (mod : String) (k : Key) : Key :=
         Key.insert => Key.insert,
         Key.function_key n => Key.function_key n,
         Key.ctrl c => Key.ctrl c,
-        Key.alt c => Key.alt c
+        Key.alt c => Key.alt c,
+        // SHIFT STAYS AS IT IS, by the rule above rather than in spite of it.
+        // `Key` has no `ctrl+shift+…` constructor, and Shift over a CHARACTER
+        // never reaches here at all -- the terminal folds it into the code
+        // point (`A`, not shift-`a`). So a `shift` wrapper only ever holds a
+        // non-character key (shift+Enter), where a modifier is unrepresentable
+        // and wrapping again would invent a key this editor has no binding for.
+        // The `shift-` SPEC is handled at parse time instead; see
+        // `parse_prefix_modifier`.
+        Key.shift inner => Key.shift inner
     }
 
 /// The sequence a spec's parts name, or `none` if any part is not a key. An
