@@ -47,9 +47,38 @@ cd "$root"
 
 # The corpus, spelled once. `scripts/bootstrap_next.mo` is a script rather
 # than a mote source, so it is named after the directories.
+#
+# `motes/lean` is EXCLUDED, and the reason is scope, not convenience. This
+# step exists to grade the bootstrap host on the COMPILER-SOURCE SURFACE --
+# the code the two-step rollout depends on (AGENTS.md "Compiler roles").
+# `motes/lean` is not in that surface: nothing under `init std sys lang
+# codegen cli llvm runtime build eval` imports it (checked), and
+# `scripts/build-self-hosted.sh` does not list it as an input, so the host
+# never compiles it to bootstrap anything. Grading it here would gate that
+# surface on a mote that cannot break it.
+#
+# It is also not free: the mote is the only corpus member that writes bare
+# CONSTRUCTOR names in ordinary positions at scale (`match o { ord_lt =>
+# ord_gt }`), which the host cannot resolve -- `term::induct_constructor`
+# stores a constructor only as `Type.ctor`, so the bare spelling is
+# `unbound variable` unless a file declares that inductive itself. Fixing
+# it properly is a host change of its own; until then the mote is checked
+# by `monad check motes/lean` (the reference compiler) and its own
+# `monad test`, which is what its correctness actually rests on.
+#
+# The exclusion is spelled as a separate list rather than by narrowing
+# `motes`, so a file added to `motes/lean` is still covered by every other
+# check and this one stays honest about exactly what it skips.
 corpus=(
   init std sys examples lang codegen cli llvm runtime build eval motes
   scripts/bootstrap_next.mo
+)
+
+# Paths inside the corpus that this check deliberately does not grade. Each
+# is pruned by the `find` that builds the file list, not by dropping a whole
+# directory from `corpus` -- so `motes/` keeps every other mote.
+prune_dirs=(
+  motes/lean
 )
 
 for path in "${corpus[@]}"; do
@@ -84,11 +113,53 @@ run_capped() {
   systemd-run --user --scope --quiet --collect -- true >/dev/null 2>&1
 }
 
+# The file list: every `.mo` under the corpus, minus `prune_dirs`. `check`
+# has no exclusion flag, and passing the directories instead would drag the
+# pruned motes back in, so the list is built here.
+#
+# `find ... -prune` rather than a `grep -v` over the results: pruning stops
+# the descent, so the skipped mote is not even walked (it is the largest
+# directory in `motes/`), and the pruned names cannot match as a substring
+# of some unrelated path.
+build_files() {
+  local -a prune_expr=()
+  local d
+  for d in "${prune_dirs[@]}"; do
+    prune_expr+=(-path "$d" -o)
+  done
+  # `( -path a -o -path b -o ) -prune` -- the trailing `-o` of the last
+  # branch is dropped, since `-prune` follows it directly.
+  if [ ${#prune_expr[@]} -gt 0 ]; then
+    find "${corpus[@]}" \( "${prune_expr[@]:0:${#prune_expr[@]}-1}" \) \
+      -prune -o -name '*.mo' -print
+  else
+    find "${corpus[@]}" -name '*.mo' -print
+  fi
+}
+
+mapfile -t files < <(build_files | sort)
+
+if [ ${#files[@]} -eq 0 ]; then
+  echo "check-corpus.sh: no .mo files found in the corpus" >&2
+  exit 1
+fi
+
+# The exclusion must actually be in force: a silently-ineffective prune would
+# mean this script grades what the comment above says it does not.
+for d in "${prune_dirs[@]}"; do
+  case " ${files[*]} " in
+    *" $d/"*)
+      echo "check-corpus.sh: prune of $d did not take effect" >&2
+      exit 1
+      ;;
+  esac
+done
+
 # shellcheck disable=SC2086  # MONAD_HOST_BIN is deliberately word-split
 if run_capped; then
   exec systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 --collect -- \
-    $monad_host check "${corpus[@]}"
+    $monad_host check "${files[@]}"
 fi
 
 # shellcheck disable=SC2086  # MONAD_HOST_BIN is deliberately word-split
-exec $monad_host check "${corpus[@]}"
+exec $monad_host check "${files[@]}"

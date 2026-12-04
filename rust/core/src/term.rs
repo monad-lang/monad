@@ -2998,6 +2998,35 @@ pub struct Use {
 }
 
 impl Use {
+  /// Every BARE name this `use` explicitly selects -- `use m {A, B.c}` gives
+  /// `A` and `c`, the spellings a file can then write unqualified.
+  ///
+  /// Used to keep an imported constructor from shadowing a name the file is
+  /// also importing: `use lib::codec::sexpr {Sexpr}` must mean `Sexpr` the
+  /// type even when a transitively imported module declares a constructor
+  /// called `Sexpr` (or, as measured, when a constructor's atom otherwise
+  /// took the place of a type annotation).
+  pub fn selected_bare_names(&self) -> Vec<Identifier> {
+    fn walk(items: &[UseItem], out: &mut Vec<Identifier>) {
+      for item in items {
+        match item {
+          UseItem::Name(n) => out.push(n.clone()),
+          UseItem::Rename(_, alias) => out.push(alias.clone()),
+          UseItem::Glob => {}
+          UseItem::SubModule { items, .. } | UseItem::SubModuleRename { items, .. } => {
+            walk(items, out)
+          }
+        }
+      }
+    }
+    let mut out = Vec::new();
+    match &self.filter {
+      UseFilter::Bare => {}
+      UseFilter::Items(items) => walk(items, &mut out),
+    }
+    out
+  }
+
   pub fn module_path(&self) -> &ModulePath {
     &self.module_path
   }

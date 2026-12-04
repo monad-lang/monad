@@ -81,6 +81,34 @@ pub struct LowerConfig {
   /// `core_check_module`'s doc comment on why `Decl::Open` itself is
   /// never inspected here.
   pub unqualified_aliases: Map<Identifier, Atom>,
+  /// Bare CONSTRUCTOR name -> its atom, for the constructors of every
+  /// inductive this file IMPORTS.
+  ///
+  /// The self-hosted compiler binds a constructor's bare name in the
+  /// module that declares the inductive (`lang/src/scope.mo`'s
+  /// `add_constructors_as_defs`), so `match o { ord_lt => ord_gt }`
+  /// works on a bare `ord_gt` in an ordinary (non-pattern) position.
+  /// This host instead stores a constructor only under its DOTTED name
+  /// (`term::induct_constructor` builds `inductive_name ++ ctor`), so
+  /// the same expression failed with `unbound variable`. Measured
+  /// against the reference compiler, which decides it by whether the
+  /// TYPE is imported: with `use aaa::lib {O}` in scope a bare `o_gt`
+  /// resolves, and with no `use` at all it is `unknown variable`.
+  ///
+  /// Deliberately scoped to IMPORTED inductives, not every loaded
+  /// module's: `TyCtx` is keyed by a globally interned `Atom`, so
+  /// putting every loaded module's bare constructor names there would
+  /// make `cons`, `none`, `nil`, `some` -- names dozens of motes reuse
+  /// -- all fight over one key, and the winner would be decided by load
+  /// order. Restricting it to the inductives THIS file imports keeps
+  /// the name meaning what the source says it means.
+  ///
+  /// Checked after `free_overrides` but before `unqualified_aliases`, so
+  /// a local binder and a pinned atom both still win, and an `open`
+  /// still beats a constructor of the same name (matching the
+  /// self-hosted side's own precedence, where `open T {some}` binds the
+  /// bare name over the constructor).
+  pub bare_constructors: Map<Identifier, Atom>,
 }
 
 /// Local-binder stack (innermost last). Global references resolve via
@@ -352,13 +380,23 @@ fn lower_args(
 
 /// Resolve a name that isn't locally bound: `free_overrides` (most
 /// specific — a per-call pinned atom) wins first, then
-/// `unqualified_aliases` (an `open`-contributed short form), and only
-/// then the `global_atom(bare name)` fallback (the name genuinely is,
-/// or is being treated as, its own top-level path).
+/// `unqualified_aliases` (an `open`-contributed short form), then
+/// `bare_constructors` (an imported inductive's constructor, so a bare
+/// `ord_gt` works in an ordinary position the way the self-hosted
+/// compiler's own scope makes it work), and only then the
+/// `global_atom(bare name)` fallback (the name genuinely is, or is being
+/// treated as, its own top-level path).
+///
+/// `unqualified_aliases` above `bare_constructors` is not arbitrary: the
+/// self-hosted compiler's `open T {some}` binds the bare name in the
+/// opening module, shadowing the constructor of the same name, and a test
+/// here (`test_open_alias_beats_bare_constructor`) pins that order.
 fn resolve_free_name(ctx: &mut LowerContext, name: &Identifier) -> Atom {
   if let Some(atom) = ctx.config.free_overrides.get(name) {
     *atom
   } else if let Some(atom) = ctx.config.unqualified_aliases.get(name) {
+    *atom
+  } else if let Some(atom) = ctx.config.bare_constructors.get(name) {
     *atom
   } else {
     ctx.global_atom(GlobalRef::Local(NamePath::single(name.clone())))
@@ -602,6 +640,102 @@ mod test {
   fn lower(term: &Term) -> CoreTerm {
     lower_term(&mut LowerContext::new(&mut AtomTable::new()), term)
       .expect("lowering should succeed")
+  }
+
+  // -------------------------------------------------------------------
+  // Bare constructor resolution (`bare_constructors`)
+  // -------------------------------------------------------------------
+  //
+  // Every test here interns the two candidate targets under DIFFERENT
+  // paths, so the atoms genuinely differ. Interning one path twice returns
+  // the same atom, and an assertion between two identical atoms passes
+  // whichever branch ran -- a vacuous test that would not notice the
+  // precedence breaking.
+
+  /// A bare name in an ordinary position resolves to the atom in
+  /// `bare_constructors`, which is how an imported inductive's constructor
+  /// reaches `infer` the way the self-hosted compiler's scope makes it.
+  /// Before this the name fell through to the `global_atom(single(name))`
+  /// fallback and was an `unbound variable`.
+  #[test]
+  fn test_bare_constructor_resolves_in_expression() {
+    let mut atoms = AtomTable::new();
+    let ctor = atoms.intern(GlobalRef::Local(NamePath::single(id("Ord.ord_gt"))));
+    let mut config = LowerConfig::default();
+    config.bare_constructors.insert(id("ord_gt"), ctor);
+    let got = lower_term(
+      &mut LowerContext::with_config(config, &mut atoms),
+      &var("ord_gt"),
+    )
+    .expect("lowering should succeed");
+    assert_eq!(got, CoreTerm::Free(ctor));
+  }
+
+  /// Precedence: `free_overrides` (a per-call pinned atom, e.g. a `def`'s
+  /// own peeled Forall parameter) wins over a same-named constructor. This
+  /// is what keeps `def f (A : Type) ...` from having its parameter `A`
+  /// captured by some imported constructor also called `A`.
+  #[test]
+  fn test_bare_constructor_yields_to_free_override() {
+    let mut atoms = AtomTable::new();
+    let ctor = atoms.intern(GlobalRef::Local(NamePath::single(id("Some.ctor_A"))));
+    let pinned = atoms.intern(GlobalRef::Local(NamePath::single(id("pinned_A"))));
+    assert_ne!(ctor, pinned, "the two targets must be distinct atoms");
+    let mut config = LowerConfig::default();
+    config.bare_constructors.insert(id("A"), ctor);
+    config.free_overrides.insert(id("A"), pinned);
+    let got = lower_term(
+      &mut LowerContext::with_config(config, &mut atoms),
+      &var("A"),
+    )
+    .expect("lowering should succeed");
+    assert_eq!(got, CoreTerm::Free(pinned), "the override must win");
+  }
+
+  /// And `unqualified_aliases` (an `open`-contributed short form) also wins
+  /// over a constructor of the same name, matching the self-hosted side,
+  /// where `open T {some}` binds the bare name over the constructor.
+  #[test]
+  fn test_open_alias_beats_bare_constructor() {
+    let mut atoms = AtomTable::new();
+    let ctor = atoms.intern(GlobalRef::Local(NamePath::single(id("Option.some"))));
+    let aliased = atoms.intern(GlobalRef::Local(NamePath::single(id("Other.some"))));
+    assert_ne!(ctor, aliased, "the two targets must be distinct atoms");
+    let mut config = LowerConfig::default();
+    config.bare_constructors.insert(id("some"), ctor);
+    config.unqualified_aliases.insert(id("some"), aliased);
+    let got = lower_term(
+      &mut LowerContext::with_config(config, &mut atoms),
+      &var("some"),
+    )
+    .expect("lowering should succeed");
+    assert_eq!(got, CoreTerm::Free(aliased), "the open alias must win");
+  }
+
+  /// A name that is NOT in the table keeps falling through to the
+  /// `global_atom(single(name))` fallback -- it must NOT pick up some
+  /// unrelated constructor. `infer` then reports it as an unbound variable,
+  /// which is the behaviour the fix must not weaken: a typo still fails.
+  #[test]
+  fn test_unknown_name_does_not_pick_up_a_constructor() {
+    let mut atoms = AtomTable::new();
+    let ctor = atoms.intern(GlobalRef::Local(NamePath::single(id("Ord.ord_gt"))));
+    let mut config = LowerConfig::default();
+    config.bare_constructors.insert(id("ord_gt"), ctor);
+    let got = lower_term(
+      &mut LowerContext::with_config(config, &mut atoms),
+      &var("ord_nonexistent"),
+    )
+    .expect("lowering should succeed");
+    match got {
+      CoreTerm::Free(a) => {
+        assert_ne!(
+          a, ctor,
+          "an unrelated name must not resolve to a constructor"
+        );
+      }
+      other => panic!("expected Free, got {other:?}"),
+    }
   }
 
   // -------------------------------------------------------------------

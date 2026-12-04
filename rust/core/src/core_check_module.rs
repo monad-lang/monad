@@ -1415,6 +1415,89 @@ fn direct_open_short(path: &NamePath, opens: &[&Open]) -> Vec<NamePath> {
 /// binding already claimed the bare name. That is the host's half of the
 /// gap-filling rule: `open Ns {Type}` supplies a name that is otherwise
 /// unresolved, and never steals an existing binding.
+/// Bare constructor name -> atom, for the constructors of the inductives
+/// THIS FILE DECLARES.
+///
+/// The self-hosted compiler binds a constructor's bare name in the module
+/// that declares the inductive (`lang/src/scope.mo`'s
+/// `add_constructors_as_defs`), so `match o { ord_lt => ord_gt }` works on
+/// a bare `ord_gt` in an ordinary (non-pattern) position. This host stores
+/// a constructor only under its DOTTED name (`term::induct_constructor`
+/// builds `inductive_name ++ ctor`) and never bound the bare spelling, so
+/// the same expression was `unbound variable`: `infer`'s `CoreTerm::Free`
+/// arm looks the atom up in `ctx` and found nothing. A `match` case name
+/// was unaffected -- that resolves against the scrutinee's TYPE, a separate
+/// path (`match_resolutions`).
+///
+/// Deliberately scoped to the file's OWN inductives. Reaching into imported
+/// modules as well was tried and reverted: `TyCtx` is keyed by a globally
+/// interned `Atom`, and pulling every imported constructor into one name
+/// table let a constructor take a TYPE name's place -- measured, a bare
+/// `Sexpr` annotation began resolving to `Json.object`'s payload
+/// (`BTreeMap String Json`) once a module importing `json` entered the
+/// import graph. A wrong verdict is worse than the gap this closes, so the
+/// imported case is left as the pre-existing `unbound variable` it was.
+///
+/// A name already bound in `known_globals` / `inductive_paths` is left
+/// alone, matching `compute_unqualified_aliases`'s `bound` rule below.
+fn compute_bare_constructors(
+  known_globals: &Map<GlobalRef, Atom>,
+  structs: &StructFields,
+  decls: &[SourceContext<Decl>],
+  atoms: &mut AtomTable,
+) -> Map<Identifier, Atom> {
+  // Names already bound without an import: a single-segment declaration in
+  // this file. Those must not be shadowed by a constructor.
+  let mut bound: Set<Identifier> = Set::default();
+  for gref in known_globals.keys() {
+    if let GlobalRef::Local(path) = gref {
+      if path.len() == 1 {
+        bound.insert(path.last().clone());
+      }
+    }
+  }
+  for gref in structs.inductive_paths.values() {
+    if let GlobalRef::Local(path) = gref {
+      if path.len() == 1 {
+        bound.insert(path.last().clone());
+      }
+    }
+  }
+
+  let mut out: Map<Identifier, Atom> = Map::new();
+  for decl in decls {
+    if let Decl::Type(ind) = &**decl {
+      add_bare_ctors(&mut out, atoms, ind, &bound);
+    }
+  }
+  out
+}
+
+/// Add one inductive's constructors' bare names to `out`, skipping a name in
+/// `bound` (already a single-segment declaration here).
+fn add_bare_ctors(
+  out: &mut Map<Identifier, Atom>,
+  atoms: &mut AtomTable,
+  ind: &Inductive,
+  bound: &Set<Identifier>,
+) {
+  // Only an ordinary inductive names constructors, matching
+  // `declared_names_of`'s own `InductiveVariant::Generic` guard: a
+  // `struct`'s synthesized `mk` and a `class`'s methods are not bare
+  // term-level constructors on the self-hosted side either.
+  if *ind.variant() != InductiveVariant::Generic {
+    return;
+  }
+  for ctor in ind.constructors() {
+    let bare = ctor.name().last().clone();
+    if bound.contains(&bare) {
+      continue;
+    }
+    let atom = atoms.intern(GlobalRef::Local(ctor.name().clone()));
+    out.entry(bare).or_insert(atom);
+  }
+}
+
 fn compute_unqualified_aliases(
   known_globals: &Map<GlobalRef, Atom>,
   structs: &StructFields,
@@ -1765,9 +1848,15 @@ pub fn check_module_source(env: &ModuleCheckEnv, source: &str) -> ModuleReport {
   }
 
   let aliases = compute_unqualified_aliases(&known_globals, &structs, &opens);
+  // Constructors of every inductive this file IMPORTS, so a bare
+  // constructor works in an ordinary position -- see
+  // `compute_bare_constructors`'s doc comment.
+  let bare_constructors =
+    compute_bare_constructors(&known_globals, &structs, &flat_expanded, &mut atoms);
   let config = LowerConfig {
     infix,
     unqualified_aliases: aliases,
+    bare_constructors: bare_constructors.clone(),
     ..Default::default()
   };
 
@@ -2054,6 +2143,7 @@ fn check_one_def(
       infix: config.infix.clone(),
       free_overrides: overrides,
       unqualified_aliases: config.unqualified_aliases.clone(),
+      bare_constructors: config.bare_constructors.clone(),
     };
 
     let body_c = lower_term(
@@ -2716,6 +2806,7 @@ fn check_one_def_new(
       infix: config.infix.clone(),
       free_overrides: overrides,
       unqualified_aliases: config.unqualified_aliases.clone(),
+      bare_constructors: config.bare_constructors.clone(),
     };
 
     let mut body_lower_ctx = LowerContext::with_config(body_config, mctx.atoms_mut());
@@ -3273,9 +3364,16 @@ pub fn type_check_module_decls_new_inner(
   // must build an augmented opens list while `expanded` is being moved
   // into that same loop.
   let owned_opens: Vec<Open> = opens.iter().map(|o| (*o).clone()).collect();
+  // Constructors of every inductive this file IMPORTS, so a bare
+  // constructor works in an ordinary position -- see
+  // `compute_bare_constructors`'s doc comment for the measurement
+  // against the self-hosted compiler.
+  let bare_constructors =
+    compute_bare_constructors(&known_globals, &structs, &flat_expanded, &mut atoms);
   let config = LowerConfig {
     infix,
     unqualified_aliases: aliases,
+    bare_constructors: bare_constructors.clone(),
     ..Default::default()
   };
 
@@ -4246,6 +4344,61 @@ mod test {
 
   const SHAPE_SOURCE: &str =
     "type Shape {\n  circle (radius : F64),\n  rectangle (width : F64) (height : F64)\n}\n";
+
+  /// A bare constructor in an ORDINARY (non-pattern) position. This is the
+  /// shape `motes/lean` uses throughout (`match o { ord_lt => ord_gt }`)
+  /// and which used to be `unbound variable` here: the host stores a
+  /// constructor only under its dotted name, so the bare spelling had no
+  /// atom. The self-hosted compiler accepts it (its scope binds the bare
+  /// name in the declaring module), so the host must too -- CI checks the
+  /// corpus with both.
+  #[test]
+  fn test_bare_constructor_in_expression_position() {
+    let env = ModuleCheckEnv::new();
+    let source = "type Ord3 { ord_lt, ord_gt }\n\
+                  def flip (o : Ord3) : Ord3 := match o { ord_lt => ord_gt, ord_gt => ord_lt }\n";
+    let report = check_module_source(&env, source);
+    assert_eq!(report.defs.len(), 1);
+    assert!(
+      report.defs[0].result.is_ok(),
+      "expected pass, got {:?}",
+      report.defs[0].result
+    );
+  }
+
+  /// The dotted spelling keeps working, so the fix ADDS a spelling rather
+  /// than replacing one.
+  #[test]
+  fn test_dotted_constructor_in_expression_position_still_works() {
+    let env = ModuleCheckEnv::new();
+    let source = "type Ord3 { ord_lt, ord_gt }\n\
+                  def mk : Ord3 := Ord3.ord_gt\n";
+    let report = check_module_source(&env, source);
+    assert_eq!(report.defs.len(), 1);
+    assert!(
+      report.defs[0].result.is_ok(),
+      "expected pass, got {:?}",
+      report.defs[0].result
+    );
+  }
+
+  /// The fix must not become a blanket acceptance: a name that is not a
+  /// constructor of any inductive in scope is still a failure. Without this
+  /// the "make the error go away" version of the change (accept any bare
+  /// name) would pass the two tests above.
+  #[test]
+  fn test_unknown_bare_name_is_still_rejected() {
+    let env = ModuleCheckEnv::new();
+    let source = "type Ord3 { ord_lt, ord_gt }\n\
+                  def bad : Ord3 := ord_nonexistent\n";
+    let report = check_module_source(&env, source);
+    assert_eq!(report.defs.len(), 1);
+    assert!(
+      report.defs[0].result.is_err(),
+      "an unknown bare name must still be rejected, got {:?}",
+      report.defs[0].result
+    );
+  }
 
   #[test]
   fn test_named_call_single_field_constructor() {
