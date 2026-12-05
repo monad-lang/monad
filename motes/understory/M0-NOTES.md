@@ -541,3 +541,63 @@ unsupported rather than answering wrongly either way.
 - **`Bool` ships no `eq`.** `important_differs` is `if a then Bool.not b else b`.
 - **`I64` ships no `le`/`ge` and no `rem`.** `le_i64`/`ge_i64` and `is_divisible` (repeated
   subtraction) are local, and the `I64.beq x 0i64`-instead-of-modulo shape is the one to reach for.
+
+---
+
+## 11. Wiring `StyledTree` through `Stage.style` — the blocker found, and the shape of the fix (2026-12-05)
+
+`motes/css` Phases 1-4 have landed (§7-§10), so the style stage can now do the real thing: walk the
+document, ask `css` which declarations select each node, cascade them. That change was attempted and
+**reverted uncommitted**, because it does not type-check, and the reason is structural rather than
+tactical. Recording it here is worth more than a partial commit.
+
+### What blocks it
+
+`style_cascade : List Sheet -> Document -> StyledTree` must hand `sheets` and `doc` to a *recursive*
+walk. Both are affine:
+
+- `Document` is a struct of owned `List`s (`nodes`, `roots`), so it is not `Copy`;
+- `List Sheet` is not `Copy` either (`init/src/copy.mo` declines `Copy (List A)` on purpose).
+
+A `concat (one_tree sheets doc key …) (node_trees sheets doc rest …)` reads both binders **twice**, and
+the checker rejects it: *"`doc` cannot be used more than once"*. `motes/css` itself never hits this
+because `Css.cascade` takes one `Sheet` and one element and returns — it is not recursive over a
+document.
+
+The two escape hatches the notes already record do not fit:
+
+- **`Shared`/`Shared.get`** (§6) returns a borrowed VIEW that cannot be stored, returned, or handed to
+  an owning parameter — and the walk would have to hand it down repeatedly. That is exactly the
+  `borrowed_value_escapes` shape §6 warns about.
+- **`Clone.clone`** (§6) on a `List` fails at RUNTIME for want of an element instance, so it is not a
+  repair.
+
+### The shape of the fix (for whoever picks this up)
+
+Make the walk read each context **once per node** rather than once per recursion frame, by folding the
+"look up this node" step into a single call whose RESULT the recursion carries:
+
+```monad,ignore
+// One call reads `doc`; the result (a list of child keys plus this node's element) is what recurses.
+def step (doc : Document) (key : NodeKey) (ctx : Frame) : List StyledTree
+```
+
+with `Frame` a small `Copy` record (parent element, previous sibling, the `List Sheet` already reduced
+to per-node winners). The consequence is that the walk cannot recurse through `node_trees sheets doc …`
+at all: it must accumulate nodes in a work list (`List (NodeKey, Frame)`), which is also a better shape
+for a 900-node document than native recursion.
+
+Two smaller blockers found on the way, both worth knowing before starting:
+
+1. **`StyledNode.of` takes a `NodeKey`** (the field is `index : I64` behind it), not an `I64`, and
+   `Node.node_element` carries its own `key` — so a walk needs no separate index bookkeeping.
+2. **`Node` is a sum whose `node_element` arm carries `(key, tag, attrs, children, parent)`.** Passing
+   those five positionally is a wide pattern; destructure into a named-field record first or add a
+   `Node.parts` accessor, or the `wide_positional_pattern_violation` ratchet fires (it keys on the BARE
+   node name, which is `Node` — a name `motes/css` and every other mote also uses).
+
+### State
+
+`Stage.style` still has its M0 type (`Document -> List Stylesheet -> Document`), and `style.mo` still
+has `style_reference`. Everything `motes/css` needs is in place and tested; this is the last wiring
+step, and it is a restructure of the walk rather than an addition to it.
