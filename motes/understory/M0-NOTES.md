@@ -417,3 +417,59 @@ ratchet counts source lines, not rendered ones. Two further wrinkles cost three 
    (`Ui.css_*` strings all start with one) is lost and every fixture is off by a byte. The
    generator asserts `"".join(chunks) == text` and a separate Python pass re-extracts the corpus
    and compares, so the fixture cannot silently drift.
+
+---
+
+## 9. `motes/css` Phase 3 — selectors and specificity (2026-12-05)
+
+`src/selector.mo` (the `Simple`/`Combinator`/`Selector` model, `Specificity` and its comparison) +
+`src/parse/selection.mo` (the two-pass parser) + `src/tests/selector_tests.mo`. Verified: `monad
+check motes/css` 0 errors 0 warnings, `monad test motes/css` **147/147**, `monad fmt --check` clean,
+`scripts/check-style-ratchet.sh` ok, `monad test motes/understory` 30/30, `monad check motes/canopy*`
+0 errors.
+
+### The gate
+
+Phase 3 asks for two things, and both are pinned:
+
+- a **30-case hand-computed specificity table** transcribed from Selectors Level 4 §18, written
+  twice: once as ~30 individual tests (so a failure names the rule that broke) and once as the
+  `table` def that `test_the_table_holds_thirty_cases` counts. Every case agrees.
+- **every selector in the oak_ui corpus is structurally parsed**: each comes back with at least one
+  non-empty compound part and exactly one fewer combinator than parts, across all 13 sheets and into
+  at-rule bodies.
+
+### Four bugs the table caught in code written here (all in the same afternoon)
+
+The specificity table is the most valuable artefact of this phase, and not because it passes -- because
+it failed four times, each time on a real defect in the code I had just written:
+
+1. **No nesting tracking in the splitter.** The doc comment claimed `[title="a b"]` and `:is(.a, .b)`
+   stayed one part; the code split on every space. The table's `:is(#a, .b)` case reported `parts=2`.
+2. **A `(0,1,0)` seed on the `:is`/`:not`/`:has` maximum.** Seeding the fold meant the seed won every
+   comparison against a type-only argument, so `:is(a, b)` scored `(0,1,1)` instead of `(0,0,1)`.
+3. **The text fallback ignored TYPE selectors entirely**, so `:not(a)` and `:is(a, b)` scored
+   `(0,0,0)` -- below `*`, which is the one outcome a conservative fallback must never produce.
+4. **Quotes were tracked as brackets.** `[href^="https"]` opened a level at the `"` and closed it at
+   the `]`, leaving depth 1: the selector got NO parts and fell back. The fix is to not track quotes
+   at all -- they only ever appear inside a `[…]` or `(…)`, whose bracket already protects them.
+
+A separate bug from `monad run` probing: **combinators came back reversed** (`a > b + c` gave `+ >`)
+because the split accumulated them and the assemble step reversed only the parts.
+
+### Decisions
+
+| Question | Answer, and why |
+|---|---|
+| `Selector.parts : List Css.Simple` (the plan's sketch) or `List (List Simple)`? | **The nested form, with a parallel `combs` list.** `.a.b` and `a.b` are different selectors, and a flat list cannot say where one compound part ends. This is the one place the phase departs from the plan's data sketch, and the departure is forced. |
+| Does `parse_selector` return a `Result`? | **No.** It is total: an unmodellable selector keeps its `text` and gets zero `parts`, so the printer reproduces it verbatim -- the contract `Rule.selectors` has offered since Phase 2. A specificity is still computed from the text, because the cascade must not skip a rule it could not parse (that would reorder the sheet). |
+| Is `&` an error? | **No**, it is `Simple.simple_nesting`, worth `(0,0,0)`. Resolving it is a nested-CSS concern; the grammar's job is to represent it. |
+| Is `:nth-child(2n+1)` parsed? | **Only its `of S` suffix**, by searching for ` of `. The `An+B` microsyntax contributes nothing to specificity, so there is no reason to understand it -- and `find_of` is ~10 lines instead of a sub-grammar. |
+| What does an unknown pseudo-class score? | **(0,1,0).** It must never be worth LESS than a known pseudo-class, or an unknown selector silently loses the cascade. |
+
+### Trap carried forward
+
+`Item`/`Rule`/`Selector` constructors are reached through `use css::lib {...}` as bare names. A
+QUALIFIED constructor in a PATTERN (`css::lib::Item.item_rule r => …`) is a parse error -- the same
+limitation the plan notes for qualified term references. Import the constructor and match on it
+unqualified.

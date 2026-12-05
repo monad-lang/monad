@@ -3,9 +3,9 @@
 // Explicit re-exports, no `{*}` globs (`parsec`'s `lib.mo` doctrine). Phase 0 shipped the
 // value model, the printer and the error type; Phase 1 added the lexer (cursor, trivia,
 // token and component scanners) and the declaration grammar (`parse/decl.mo`); Phase 2 adds
-// the sheet walk (`parse/rule.mo`: selector text, rule bodies, at-rule bodies). The selector
-// grammar is Phase 3 and matching/cascade Phase 4 -- each will add names here rather than
-// rename the ones below.
+// the sheet walk (`parse/rule.mo`: selector text, rule bodies, at-rule bodies); Phase 3 adds the
+// selector grammar and specificity (`selector.mo`, `parse/selection.mo`). Matching and the cascade
+// are Phase 4 -- each phase adds names here rather than renaming the ones below.
 //
 // The three layers, in the order a printer walks them:
 //
@@ -40,6 +40,19 @@ pub use lib::render {
 
 // Phase 1: the cursor, so a caller can hold a position across declarations.
 pub use lib::lex {Cursor, Cursor.of, Cursor.at, Cursor.offset, Cursor.remaining, Cursor.at_end}
+
+// Phase 3: the selector grammar and specificity.
+pub use lib::selector {
+    Selector, Selector.of, Selector.single, Selector.parts, Selector.combs, Selector.text,
+    Selector.part_count, Selector.specificity,
+    Simple, Simple.type_sel, Simple.cls, Simple.id, Simple.attr, Simple.attr_op,
+    Simple.pseudo, Simple.pseudo_arg,
+    Combinator, Specificity,
+    Specificity.of, Specificity.none, Specificity.add, Specificity.lt, Specificity.eq,
+    Specificity.max, Specificity.ids, Specificity.classes, Specificity.types,
+    Specificity.to_string,
+}
+pub use lib::parse::selection {parse_selector}
 
 // Phase 1: the declaration grammar. Phase 2: the sheet walk.
 pub use lib::parse {
