@@ -7,7 +7,8 @@
 /// input byte for byte:
 ///
 ///   * a selector is emitted as the `String` the parser captured, joined with `", "`;
-///   * a value's components are joined with ONE space, whatever the source spacing was;
+///   * a value's components are joined with ONE space, except a `,`, which attaches to
+///     the component before it and is followed by one space;
 ///   * indentation comes from `RenderOpts.indent`, repeated by depth.
 ///
 /// Pretty and minified output differ only in whitespace, which is what lets the golden
@@ -39,7 +40,7 @@ pub instance Copy RenderOpts {
 pub def RenderOpts.pretty : RenderOpts :=
     { indent := "  ", minify := false, trailing_newline := true }
 
-/// No indentation, no spaces around `:` , no trailing newline.
+/// No indentation, no spaces around `:`, no trailing newline.
 pub def RenderOpts.compact : RenderOpts :=
     { indent := "", minify := true, trailing_newline := false }
 
@@ -86,19 +87,48 @@ def render_component (c : Component) : String :=
             if String.beq name "url"
             then String.concat_list [name, "(", render_url_args args, ")"]
             else String.concat_list [name, "(", render_components args, ")"],
+        Component.comp_comma => ",",
     }
 
-/// A component list, space-separated -- the join that makes the round-trip a fixpoint
-/// regardless of the input's own spacing.
+/// A component list, with commas ATTACHED and everything else space-separated.
+///
+/// The join that makes the round-trip a fixpoint regardless of the input's spacing: a
+/// `,` abuts the component before it and is followed by one space, which is the single
+/// spelling both `minmax(8rem, max-content)` and `transition: filter 1s, background 2s`
+/// normalise to. Space-separating the comma (`filter 1s , background`) is still legal
+/// CSS, but then a second print would have to make the same choice -- and the fixpoint
+/// property is stated on the FIRST print.
 #[terminating]
 def render_components (cs : List Component) : String :=
-    List.intercalate " " (map_components cs)
-
-#[terminating]
-def map_components (cs : List Component) : List String :=
     match cs {
-        List.empty => List.empty,
-        List.cons c rest => List.cons (render_component c) (map_components rest),
+        List.empty => "",
+        List.cons c rest => render_component_with_sep c rest,
+    }
+
+/// One component and the separator that follows it.
+///
+/// The separator is decided by what comes NEXT, not by what came before: a `,` HEAD is emitted as
+/// the comma itself (with its own trailing space), and a `,` in TAIL position means the component
+/// just printed must not add the space that a normal token would. Getting this wrong prints
+/// `a , b` or `a ,, b` -- both of which the declaration fixtures caught on the first run.
+#[terminating]
+def render_component_with_sep (c : Component) (rest : List Component) : String :=
+    match rest {
+        List.empty =>
+            if is_comma c then "," else render_component c,
+        List.cons next next_rest =>
+            if is_comma c then String.concat ", " (render_components (List.cons next next_rest))
+            else if is_comma next
+            then String.concat (render_component c) (render_components (List.cons next next_rest))
+            else String.concat (render_component c)
+                (String.concat " " (render_components (List.cons next next_rest))),
+    }
+
+/// Whether a component is the `,` separator.
+def is_comma (c : Component) : Bool :=
+    match c {
+        Component.comp_comma => true,
+        _ => false,
     }
 
 /// `url(...)` arguments, rendered WITHOUT quotes around a bare string.

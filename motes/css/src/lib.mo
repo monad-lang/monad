@@ -1,14 +1,20 @@
 // The CSS mote's library root -- bare `use css` resolves here.
 //
-// Explicit re-exports, no `{*}` globs (`parsec`'s `lib.mo` doctrine). Phase 0 ships
-// the value model, the printer and the error type; the parser (`Css.parse`) arrives at
-// Phase 2 and the selector/matching/cascade surface at Phases 3-4. A caller writing
-// against this hub today builds a `Sheet` by hand and renders it, which is exactly the
-// Phase 0 gate.
+// Explicit re-exports, no `{*}` globs (`parsec`'s `lib.mo` doctrine). Phase 0 shipped the
+// value model, the printer and the error type; Phase 1 adds the lexer (cursor, trivia,
+// token and component scanners) and the declaration grammar (`parse/decl.mo`). The sheet
+// walk is Phase 2, the selector grammar Phase 3, and matching/cascade Phase 4 -- each will
+// add names here rather than rename the ones below.
 //
 // The three layers, in the order a printer walks them:
 //
 //     Component  ->  CssDecl / Rule  ->  Sheet
+//
+// and the reader that builds a `Component` list from bytes sits in `lib::lex`, which is
+// deliberately NOT re-exported wholesale: its twenty scanners are implementation vocabulary,
+// and a caller wants the two entry points in `lib::parse` rather than the scanners under them.
+// `Cursor` is the exception -- a caller that parses a declaration against a position of its
+// own (Phase 2's sheet walk) has to be able to name it.
 
 pub use lib::error {
     CssError, CssError.offset, CssError.message, CssError.position,
@@ -17,7 +23,7 @@ pub use lib::error {
 
 pub use lib::value {
     Component, Component.ident, Component.number, Component.hash,
-    Component.string, Component.call,
+    Component.string, Component.call, Component.comma,
     CssDecl, CssDecl.of, CssDecl.plain, CssDecl.prop, CssDecl.value, CssDecl.important,
     Rule, Rule.of, Rule.one, Rule.selectors, Rule.decls,
     Rule.decl_count, Rule.selector_count,
@@ -30,3 +36,9 @@ pub use lib::render {
     Sheet.render, Sheet.to_string, Sheet.to_string_min,
     Rule.render, CssDecl.render, Item.render,
 }
+
+// Phase 1: the cursor, so a caller can hold a position across declarations.
+pub use lib::lex {Cursor, Cursor.of, Cursor.at, Cursor.offset, Cursor.remaining, Cursor.at_end}
+
+// Phase 1: the declaration grammar.
+pub use lib::parse {Css.parse_declaration, Css.parse_declaration_text}

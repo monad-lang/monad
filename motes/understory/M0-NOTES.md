@@ -277,3 +277,75 @@ M2's real cascade can be diffed against them.
   of the CSS plan, not of this one.
 - `motes/css` has no parser yet, so an engine reads sheets built by hand. Phase 2 of
   the CSS plan is what lets Understory M1's parser feed M2's stage.
+
+---
+
+## 7. `motes/css` Phase 1 — the lexer and the declaration grammar (2026-12-05)
+
+Per `plans/library-ideas/css.md` Phase 1: `src/lex.mo` (cursor, trivia, token and component
+scanners) + `src/parse/decl.mo` (the declaration grammar) + `src/parse.mo` (the entry points),
+with two test files. Verified: `monad check motes/css` 0 errors 0 warnings, `monad test
+motes/css` **86/86**, `monad fmt --check` clean, `scripts/check-style-ratchet.sh` ok,
+`monad test motes/understory` 30/30, `monad check motes/canopy*` 0 errors.
+
+### The gate, and what it is actually measured on
+
+The plan's Phase 1 gate is "`color red;` reports `err_syntax` at the byte of `red` and
+`CssError.position` renders `1:7`; round-trip over 40 hand-written declaration fixtures". Both
+halves land, plus something stronger that the plan does not ask for and that is worth more than
+the 40: **all 380 distinct declarations `motes/oak_ui` ships are extracted into
+`src/tests/oak_ui_declarations.mo` and every one is asserted to parse AND re-print to itself.**
+That is the declaration half of Phase 2's "the whole oak_ui sheet parses" gate, available a phase
+early -- and it is what caught the printer bug below.
+
+### Decisions the plan left implicit
+
+| Question | Answer, and why |
+|---|---|
+| A `Css.Cursor` struct, or parsec's `Text`? | **A struct WRAPPING `Text`.** `Text` already is "suffix + absolute offset", so a from-scratch cursor would have re-earned `Text.of_string`'s single `strlen` and `Input.input_scan`'s monomorphic loop. The wrapper keeps the plan's vocabulary (`Cursor.peek`/`advance`/`slice`) and costs one field read. It also needs its OWN `Input Cursor` instance delegating to `inner` -- see the codegen trap below. |
+| A new `CssParse` result type? | **No.** `Result CssError (Pair CssDecl Cursor)` is two things that already exist. A bespoke wrapper would be a third name for them. |
+| Where does a top-level `,` live? | **A component (`Component.comp_comma`), not a list split.** CSS comma lists nest (a function's args and a top-level value list both use them), so `List (List Component)` would have to encode which level a comma is at. One leaf, one reader, and the printer owns the spacing. This is a SIXTH constructor the plan does not have. |
+| Is `:` a value stop? | **Yes.** Without it `color: red background: blue` parses as ONE declaration whose value is `red background : blue` -- i.e. a missing semicolon is *silently* absorbed. With it the error lands on the offending colon. Found by driving the parser from a `monad run` program, not by reading the code. |
+
+### Bugs the tests caught (all in code written in this session)
+
+1. **`skip_trivia` looped forever on an unterminated comment.** `skip_comment` hands back the
+   opening cursor when the input ends first, and `skip_trivia (skip_comment body c)` then
+   re-enters with the same cursor. A `monad test` run hung for six minutes rather than failing --
+   worth remembering, because a hung gate reads like a slow machine. Fixed with
+   `skip_comment_trivia`, which stops when the comment did not close.
+2. **The comma printed twice** (`a ,, b`): `render_component` emits `comp_comma` as `,` AND the
+   separator logic added another. The fix is that the separator is decided by the NEXT component,
+   not by a generic join.
+3. **`width: 100 %` is genuinely two tokens.** My first fixture asserted the printer would merge
+   them; it must not. A fixture that "corrects" the author's value is a printer that rewrites
+   what was written, which is the one thing the round-trip contract forbids.
+
+### Substrate traps worth carrying to Phases 2-4
+
+- **A class method on a wrapper type fails at CODEGEN, not at check.** `Input.input_scan` on a
+  `Cursor` with no `Input Cursor` instance reported `no instance found for
+  parsec.input::Input.input_scan` while `monad check` was clean. Every `Input`/`Copy`/`Clone`
+  method reached through a wrapper needs its own instance. (Same family as the `Clone (List A)`
+  finding in §6.)
+- **`quote` and `open` are reserved keywords** (`RESERVED_KEYWORDS`,
+  `rust/core/src/parser.rs:66`). AGENTS.md lists this hazard and it still cost two rounds,
+  because the diagnostic for a reserved keyword in a `(name : Type)` position points at the
+  *previous* declaration (`expected '(' at 123:5`). If a def that looks fine reports a parse
+  error on the line above it, grep its parameter names against that list.
+- **EVERY match arm needs a trailing comma, including non-final ones.** `Option.none => a` then
+  `Option.some b => c,` produces the same "expected '(' at the PREVIOUS def" symptom.
+- **A `match` binder is typed by the payload variable, not by the constructor.** Reading one
+  twice is an affine warning (`b : A is used 2 times`). The fix is parsec's own
+  `number_body_out` shape: destructure in one def and pass the pieces to a def whose parameters
+  are TYPED (`(b : U8)`, `(c : Cursor)`). Six warnings in `lex.mo` and two in `parse/decl.mo`
+  were this; all eight are gone.
+- **Mutually recursive defs need `#[terminating]`** even when the measure is real: the
+  structural check follows only SELF-recursion. `read_component` -> `ident_or_function` ->
+  `function_component` -> `general_function` -> `read_components` is one such cycle, and so are
+  `string_body`/`string_escape` and the `url` readers.
+- **`Cursor.slice` must slice the SUFFIX**, not the whole source at `from`'s offset
+  (`Cursor.text from n`), or every token copy is O(remaining input).
+- **Monad has no type-alias syntax.** `pub type Cursor := Text` is `expected '('`; the wrapper
+  struct above is the answer, and `pub def Cursor.type : Type := Text` is not valid either
+  (`expected : return type`).

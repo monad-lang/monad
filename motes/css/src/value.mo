@@ -39,6 +39,17 @@ pub type Component {
     comp_hash (value : String),
     /// `name(args)`: a function call, with its arguments already split.
     comp_function (name : String) (args : List Component),
+    /// A `,` separator, as a component rather than as list structure.
+    ///
+    /// Phase 1's finding, and a deliberate addition to the plan's five constructors.
+    /// CSS comma lists appear at TWO levels -- inside a function (`minmax(8rem,
+    /// max-content)`) and at the top of a value (`transition: filter 1s, background
+    /// 2s`) -- and the two nest, so a `List (List Component)` split would have to
+    /// encode which level a comma belongs to. Keeping it as a leaf means ONE reader
+    /// (`lex.mo`'s `read_components`) serves both, `render.mo` decides the spacing
+    /// (a comma attaches to the component before it, one space after), and the printer
+    /// is a fixpoint on the first print for both shapes.
+    comp_comma,
 }
 
 /// One `prop: value` declaration.
@@ -133,6 +144,9 @@ pub def Component.string (value : String) : Component :=
 /// A function call over already-split arguments.
 pub def Component.call (name : String) (args : List Component) : Component :=
     Component.comp_function name args
+
+/// The `,` separator, as a component.
+pub def Component.comma : Component := Component.comp_comma
 
 /// A declaration.
 pub def CssDecl.of (prop : String) (value : List Component) (important : Bool) : CssDecl :=
