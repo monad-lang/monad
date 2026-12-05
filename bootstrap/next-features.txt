@@ -26,4 +26,12 @@ ffi_example/buf-param
 # (`init/mote.toml`'s `bignat`). Rung 2 proves the ON side compiles and that
 # the `Fits` proofs still discharge -- which needs the checker's `NatLit`
 # step (`lang/src/typecheck/nat_literal.mo`), landed in this tree.
+#
+# VERIFIED END TO END (`monad script bootstrap-next -- --out ... --test
+# init`): rung 1 = the nightly compiling the tree with features OFF, rung 2
+# = that binary compiling it again with `init/bignat` ON, then the `init`
+# suite through rung 2 -- 588/588, and `monad check init` is 47 files clean
+# on BOTH rungs under BOTH feature settings. Drop this line once a nightly
+# carries the `NatLit` step and the wiring; then flip
+# `init/mote.toml`'s default to include `bignat`.
 init/bignat
