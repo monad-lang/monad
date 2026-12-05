@@ -4,7 +4,8 @@ use weaver::ask {
     AskOption, AskSpec, AskReply, AskTool.decode, AskTool.answer_text, AskTool.parse_line,
     AskTool.auto_reply, AskTool.line_prompt, AskTool.cancelled_reply, AskTool.default_index,
 }
-use json::json {Json, Json.parse}
+use json::json {Json, Json.parse, Json.make_object, Json.make_str}
+use std::map {Map, BTreeMap}
 
 def spec_of (text : String) : Option AskSpec :=
     match Json.parse text {
@@ -127,4 +128,17 @@ def test_line_prompt_numbers_the_options : Bool :=
                 && String.contains p "1) debug"
                 && String.contains p "2) release"
                 && String.contains p "type your own answer",
+    }
+
+/// The refusal names the field and the shape, because the model hit this 13
+/// times in three logged runs with no hint about which key was wrong.
+#[test]
+def test_an_empty_question_refusal_names_the_field : Bool :=
+    String.contains empty_question_message "question"
+        && String.contains empty_question_message "non-empty"
+
+def empty_question_message : String :=
+    match AskTool.decode (Json.make_object (Map.insert "question" (Json.make_str "") BTreeMap.empty)) {
+        Result.err e => e,
+        Result.ok _ => "",
     }

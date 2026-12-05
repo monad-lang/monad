@@ -136,7 +136,11 @@ pub def AskTool.decode (j : Json) : Result String AskSpec :=
     match Json.get_object j {
         Result.err _ => Result.err "the input must be an object",
         Result.ok o => match str_field "question" o {
-            Option.none => Result.err "give a non-empty `question`",
+            // The model hit this 13 times across three logged runs, always
+            // with an empty or absent `question` and no hint about which.
+            // The message names the field, the schema's own spelling of it,
+            // and the two shapes that went wrong, so the retry is informed.
+            Option.none => Result.err "ask needs a non-empty `question` string (got empty or absent); it is the field the user is asked to answer, e.g. {\"question\": \"Which API shape?\", \"options\": [{\"label\": \"rest\"}, {\"label\": \"graphql\"}]}",
             Option.some question =>
                 let multi : Bool := bool_field "multi" false o in
                 let allow_other : Bool := bool_field "allow_other" true o in
