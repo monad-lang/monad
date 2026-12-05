@@ -13,7 +13,7 @@ use lib::scope {
 use lib::typecheck::faces {face_decide}
 use lib::typecheck::subst {beta_reduce, term_shift, term_subst}
 use lib::typecheck::traverse {term_map_children}
-use lib::typecheck::nat_literal {nat_of_i64_unary_app}
+use lib::typecheck::nat_literal {nat_literal_reduce_app, nat_of_i64_unary_app}
 
 // ─── Weak-head normal form ───────────────────────────────────────────
 //
@@ -330,6 +330,17 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
         match nat_of_i64_unary_app t {
             Option.some unary => whnf_go (fuel - 1) scope locals unary,
             Option.none =>
+            // A literal `Nat` ARITHMETIC application (`Nat.sub 4 2`) is
+            // computed in one step, whatever body the def has. Without
+            // this, `Nat.sub` only reduces by delta-unfolding its Peano
+            // body, which (a) costs O(n) fuel per limb so a bound past ~20
+            // stops reducing, and (b) stops working entirely when the body
+            // delegates to `BigNat` (the `bignat` feature), which is what
+            // made `Slice`'s `Nat.sub n k` index non-literal. See
+            // `nat_literal.mo`'s `nat_literal_reduce_app`.
+            match nat_literal_reduce_app t {
+                Option.some reduced => whnf_go (fuel - 1) scope locals reduced,
+                Option.none =>
             match t {
                 Term.app f a =>
                 // Reducing `f` recursively is what handles a spine of
@@ -448,6 +459,7 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
                 // levels, and they are never reached through `whnf` (W1 is
                 // built so that stays true; see `unify_sort`).
                 _ => t,
+            },
             },
         }
 

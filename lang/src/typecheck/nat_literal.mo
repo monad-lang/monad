@@ -234,3 +234,93 @@ def is_nat_ctor_name (name : String) (ctor : String) : Bool :=
     String.beq name qualified
         || String.ends_with name (String.concat "." qualified)
         || String.ends_with name (String.concat "::" qualified)
+
+/// Reduce a LITERAL `Nat` arithmetic application in ONE step, independent of
+/// which body the def has.
+///
+/// `whnf` otherwise reaches `Nat.sub 4 2` by delta-unfolding `Nat.sub` and
+/// walking its Peano body through the `match`/iota machinery. That works
+/// only while the body IS the Peano recursion, and it costs O(n) fuel per
+/// limb of every literal involved (`whnf_fuel` is 64, so a bound past ~20
+/// stops reducing mid-way -- which is why a large `Slice` index used to be
+/// unprovable). Worse, a `Nat.add`/`sub`/`mul` whose body delegates to a
+/// different representation (the `bignat` feature's `BigNat`) does not
+/// reduce at all, so `Slice`'s `Nat.sub n k` index stops being a literal.
+///
+/// This is the Lean `NatLit` step: a literal operation on literals is
+/// computed here, in one shot, whatever `Nat.sub` happens to be defined as.
+/// The recogniser is by NAME and arity: `Nat.add`/`Nat.sub`/`Nat.mul`
+/// applied to two small literals. It fires only where the result is a
+/// concrete number; anything else (a variable bound, a symbolic index)
+/// falls through to the ordinary delta path. `Nat.min` is deliberately not
+/// here -- it is not a `NatBinOp`, and adding one would mean a fourth arm
+/// in `nat_binop_literal` for a case nothing in the corpus needs yet.
+///
+/// Returns `Option.none` when the application is not such a call, and
+/// `Option.some` with the literal chain when it is -- including `0`, which
+/// is `Nat.zero`.
+pub def nat_literal_reduce_app (t : Term) : Option Term :=
+    match term_peel t {
+        Term.app f b =>
+            match small_nat_literal b {
+                Option.none => Option.none,
+                Option.some nb =>
+                    match term_peel f {
+                        Term.app head a =>
+                            match small_nat_literal a {
+                                Option.none => Option.none,
+                                Option.some na =>
+                                    match nat_binop_name head {
+                                        Option.some op => nat_binop_literal op na nb,
+                                        Option.none => Option.none,
+                                    },
+                            },
+                        _ => Option.none,
+                    },
+            },
+        _ => Option.none,
+    }
+
+/// The binary `Nat` operations this step computes. Compared by simple name
+/// (`add`, `Nat.add`, `prelude::Nat.add`).
+pub type NatBinOp {
+    nat_add,
+    nat_sub,
+    nat_mul,
+}
+
+def nat_binop_name (head : Term) : Option NatBinOp :=
+    match term_peel head {
+        Term.var idx dbg =>
+            if I64.beq idx sentinel then
+                match dbg {
+                    DebugName.named nid => nat_binop_of_string (show_identifier nid),
+                    DebugName.unnamed => Option.none,
+                }
+            else Option.none,
+        _ => Option.none,
+    }
+
+def nat_binop_of_string (name : String) : Option NatBinOp :=
+    if nat_name_matches name "add" then Option.some NatBinOp.nat_add
+    else if nat_name_matches name "sub" then Option.some NatBinOp.nat_sub
+    else if nat_name_matches name "mul" then Option.some NatBinOp.nat_mul
+    else Option.none
+
+/// `name` is `Nat`'s operation `op`, bare or qualified.
+def nat_name_matches (name : String) (op : String) : Bool :=
+    let qualified : String := String.concat "Nat." op in
+    String.beq name qualified
+        || String.ends_with name (String.concat "." qualified)
+        || String.ends_with name (String.concat "::" qualified)
+
+/// Compute the literal result. `sub` saturates at zero, matching the Peano
+/// body's own behaviour, so the two agree wherever both can run.
+def nat_binop_literal (op : NatBinOp) (a : I64) (b : I64) : Option Term :=
+    match op {
+        NatBinOp.nat_add => Option.some (nat_literal_term (I64.add a b)),
+        NatBinOp.nat_sub =>
+            if I64.lt a b then Option.some (nat_literal_term 0)
+            else Option.some (nat_literal_term (I64.sub a b)),
+        NatBinOp.nat_mul => Option.some (nat_literal_term (I64.mul a b)),
+    }
