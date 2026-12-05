@@ -36,6 +36,12 @@ pub use lib::stage {
     frame_identity,
 }
 
+pub use lib::style {
+    StyledNode, StyledNode.decls, StyledNode.index,
+    StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count,
+    style_reference,
+}
+
 pub use lib::reference {
     Reference.parse, Reference.style, Reference.layout, Reference.paint,
     Reference.stage,

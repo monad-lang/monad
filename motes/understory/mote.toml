@@ -63,3 +63,10 @@ workspace = true
 # `motes/canopy_paint/mote.toml` makes for sharing the same vocabulary).
 [dependencies.canopy_layout]
 workspace = true
+
+# The stylesheet value model, printer and error type -- M2's substrate.
+# `plans/library-ideas/css.md` is a SHARED mote, so this is an ordinary library
+# dependency rather than an engine-internal stage: `oak_ui`'s validator consumes the
+# same value model, and neither consumer pulls in the other.
+[dependencies.css]
+workspace = true
