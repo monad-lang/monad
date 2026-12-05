@@ -51,6 +51,15 @@ def SDL_GetError : Ptr
 #[extern "c"]
 def SDL_GetVersion : I32
 
+/// Discard SDL's current error.
+///
+/// Needed because SDL's error is ONE thread-local slot, rewritten by the last failing
+/// call: a wrapper that checks a pointer's validity out of band
+/// (`SDL_GetTextureSize`, `SDL_GetWindowFlags`) must clear the slot BEFORE the creation
+/// call, or a real failure gets reported as whatever the validity check wrote.
+#[extern "c"]
+def SDL_ClearError : RawIO Unit
+
 /// `SDL_VERSIONNUM_MAJOR` on a packed version word.
 ///
 /// Widened to `I64` first and masked there: `I32` has no `and` in `init`

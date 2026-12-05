@@ -343,7 +343,10 @@ pub def spec_length (axis : Axis) (spec : LayoutSpec) : Length :=
             match axis { Axis.horizontal => width, Axis.vertical => height },
         LayoutSpec.box width height _ =>
             match axis { Axis.horizontal => width, Axis.vertical => height },
-        LayoutSpec.split _ _ _ _ _ => Length.fill,
+        // A split is flexible on EVERY axis, so all five fields are read and none is
+        // needed: named rather than wildcarded, so a reader can see that this is a
+        // deliberate reading rather than a pattern nobody finished.
+        LayoutSpec.split _axis _size _grip _first _second => Length.fill,
     }
 
 /// The weight a `Length` contributes to its line: `fill` is one part,

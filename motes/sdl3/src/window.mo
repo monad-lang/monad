@@ -66,7 +66,8 @@ use lib::event {decode, SdlEvent}
 use lib::ffi {
     button_left, button_middle, button_right, expected_major,
     pixel_format_abgr8888, texture_access_streaming, version_major, version_micro,
-    version_minor, SDL_CreateRenderer, SDL_CreateTexture, SDL_CreateWindow,
+    version_minor, SDL_ClearError, SDL_CreateRenderer, SDL_CreateTexture,
+    SDL_CreateWindow,
     SDL_Delay, SDL_DestroyRenderer, SDL_DestroySurface, SDL_DestroyTexture,
     SDL_DestroyWindow, SDL_FlushEvents, SDL_GetClipboardText, SDL_GetError,
     SDL_GetRendererName, SDL_GetTextureSize, SDL_GetTicks, SDL_GetVersion, SDL_GetWindowFlags,
@@ -247,11 +248,61 @@ def texture_created (t : Ptr) : IO Bool := do {
     IO.pure ok
 }
 
-def open_renderer (win : Ptr) (width : I64) (height : I64) : IO (Result SdlError Window) := do {
+/// The window's own renderer, and the streaming texture at its pixel extent.
+///
+/// ## Why the error is cleared first
+///
+/// SDL keeps ONE thread-local error string and the last failing call rewrites it. This
+/// module detects failure out of band -- a `Ptr` is opaque and cannot be null-tested -- by
+/// asking `SDL_GetTextureSize`, which on a null texture SETS the error to
+/// "Parameter 'texture' is invalid". So the previous code reported that string for a
+/// window that failed for an entirely different reason: the real message was overwritten
+/// by the validity CHECK before anyone could read it.
+///
+/// Clearing before the creation call fixes the ORDER, which is the bug. It only helps
+/// while `SDL_CreateTexture` itself sets an error, though, and a null RENDERER leaves the
+/// slot empty -- so a zero extent is caught before the call, and an empty slot after it
+/// gets a message that names the likely cause (`no_texture_error`).
+pub def open_renderer (win : Ptr) (width : I64) (height : I64)
+    : IO (Result SdlError Window) := do {
+    let pw : I64 := pixel_dim width win;
+    let ph : I64 := pixel_dim height win;
+    if zero_extent pw ph
+    then bad_size width height pw ph
+    else open_renderer_sized win width height pw ph
+}
+
+/// Whether either pixel extent is below one, which no texture can occupy.
+pub def zero_extent (w : I64) (h : I64) : Bool :=
+    Bool.or (I64.lt w 1i64) (I64.lt h 1i64)
+
+/// A diagnostic that names the numbers SDL cannot see: the window's LOGICAL size and the
+/// PIXEL extent derived from it. This is the extent that rounded to zero.
+def bad_size (width : I64) (height : I64) (pw : I64) (ph : I64)
+    : IO (Result SdlError a) := do {
+    let px : String := concat3 (I64.to_string pw) "x" (I64.to_string ph);
+    let logical : String := concat3 (I64.to_string width) "x" (I64.to_string height);
+    let size : String := concat3 logical "-unit window (" (String.concat px " pixels)");
+    let line : String := String.concat "cannot create a frame texture for a " size;
+    IO.pure (Result.err (SdlError.mk line))
+}
+
+/// Three strings joined, as one def.
+///
+/// `String.concat` takes exactly TWO arguments, so `String.concat a b c` parses as
+/// `(String.concat a b) c` -- applying a `String` to an argument, which the interpreter
+/// catches and the compiled backend turns into a call through a garbage closure. That
+/// crash is what this def exists to avoid, and it is why the chains above are written
+/// out rather than chained three deep.
+def concat3 (a : String) (b : String) (c : String) : String :=
+    String.concat a (String.concat b c)
+
+def open_renderer_sized (win : Ptr) (width : I64) (height : I64) (pw : I64) (ph : I64)
+    : IO (Result SdlError Window) := do {
+    let _ <- IO.mk SDL_ClearError;
     let ren <- IO.mk (SDL_CreateRenderer win Ptr.null);
     let tex <- IO.mk (SDL_CreateTexture ren pixel_format_abgr8888
-        texture_access_streaming (I64.to_i32 (pixel_dim width win))
-        (I64.to_i32 (pixel_dim height win)));
+        texture_access_streaming (I64.to_i32 pw) (I64.to_i32 ph));
     open_finish win ren tex width height
 }
 
@@ -266,7 +317,7 @@ def pixel_dim (logical : I64) (win : Ptr) : I64 :=
 def open_finish (win : Ptr) (ren : Ptr) (tex : Ptr) (width : I64) (height : I64) : IO (Result SdlError Window) := do {
     let ok <- texture_created tex;
     match ok {
-        false => failed unit,
+        false => no_texture_error unit,
         true => do {
             IO.pure (Result.ok { handle := win, renderer := ren, texture := tex,
                 width := width, height := height })
@@ -287,14 +338,49 @@ pub def Window.resize (w : Window) (width : I64) (height : I64)
     : IO (Result SdlError Window) := do {
     let wlog : I64 := if I64.lt width 1i64 then 1i64 else width;
     let hlog : I64 := if I64.lt height 1i64 then 1i64 else height;
+    let pw : I64 := pixel_dim wlog w.handle;
+    let ph : I64 := pixel_dim hlog w.handle;
+    if zero_extent pw ph
+    then bad_size wlog hlog pw ph
+    else resize_sized w wlog hlog pw ph
+}
+
+/// The resize's second half: recreate the texture at the new pixel extent.
+///
+/// The old texture is destroyed FIRST, so a failure leaves the window without one -- which
+/// is why the error has to name the new size rather than falling back silently.
+def resize_sized (w : Window) (wlog : I64) (hlog : I64) (pw : I64) (ph : I64)
+    : IO (Result SdlError Window) := do {
     let _ <- IO.mk (SDL_DestroyTexture w.texture);
+    let _ <- IO.mk SDL_ClearError;
     let tex <- IO.mk (SDL_CreateTexture w.renderer pixel_format_abgr8888
-        texture_access_streaming (I64.to_i32 (pixel_dim wlog w.handle))
-        (I64.to_i32 (pixel_dim hlog w.handle)));
+        texture_access_streaming (I64.to_i32 pw) (I64.to_i32 ph));
     let ok <- texture_created tex;
     if ok
     then resize_ok w tex wlog hlog
-    else failed unit
+    else no_texture_error unit
+}
+
+/// SDL's own message for a texture that came back null, or a stated one when the slot is
+/// EMPTY.
+///
+/// The empty case is real: `SDL_CreateTexture` can return NULL without setting an error,
+/// and a renderer that was never created (`SDL_CreateRenderer` answered NULL, which this
+/// module cannot see) is the usual reason. "SDL gave no reason" is a poor report; naming
+/// the likely cause is what turns a support question into a diagnosis.
+def no_texture_error (u : Unit) : IO (Result SdlError a) := do {
+    let _ : Unit := u;
+    let msg <- CString.read SDL_GetError;
+    if String.is_empty msg
+    then no_renderer_error unit
+    else IO.pure (Result.err (SdlError.mk msg))
+}
+
+def no_renderer_error (u : Unit) : IO (Result SdlError a) := do {
+    let _ : Unit := u;
+    let why : String := "SDL_CreateTexture returned NULL and SDL set no error --"
+        ++ " SDL_CreateRenderer most likely failed (no GPU, driver or display)";
+    IO.pure (Result.err (SdlError.mk why))
 }
 
 /// The answer of a successful `Window.resize`.

@@ -204,7 +204,6 @@ pub def Program.font {S : Type} {Msg : Type} (p : Program S Msg) : Font :=
     program_face p
 
 /// How a keystroke no widget claimed becomes a message.
-#[partial]
 def program_on_key {S : Type} {Msg : Type} (p : Program S Msg) : Option (String -> Msg) :=
     match p { Program.program s u d c i f k => k }
 
