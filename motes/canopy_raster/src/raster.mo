@@ -57,7 +57,7 @@ use lib::shapes {
 }
 use lib::coverage {
     bounds_of, bounds_of_rect, clamp_bounds, bounds_x0, bounds_y0, bounds_x1, bounds_y1,
-    Rings, rings_of, pixel_coverage,
+    Rings, rings_of, pixel_coverage, row_rings, row_coverage,
 }
 use canopy_paint {Color.to_bytes, ColorBytes}
 
@@ -629,27 +629,35 @@ def mask_bytes_at (cmds : List PathCmd) (x0 : I64) (y0 : I64) (w : I64) (h : I64
     mask_rows buf rings x0 y0 w h 0i64
 }
 
+/// Build a glyph mask row by row, CLIPPING EACH ROW ONCE.
+///
+/// The two `y` clip planes are the same for every column of a row, so `row_rings` does
+/// them once per row and `row_coverage` finishes with the two `x` planes per pixel --
+/// half the clipping and half the point-list allocation of the four-clip walk that used
+/// to run per pixel. `coverage.row_rings`' note has the reasoning and the differential
+/// test that pins the two forms to the same bytes.
 #[terminating]
 def mask_rows (buf : Buf U8) (rings : Rings) (x0 : I64) (y0 : I64)
     (w : I64) (h : I64) (dy : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub h 1i64) dy
     then IO.pure buf
     else do {
-        let next <- mask_row buf rings x0 (I64.add y0 dy) w 0i64 dy;
+        let row : Rings := row_rings rings (I64.to_f64 (I64.add y0 dy));
+        let next <- mask_row buf row x0 w 0i64 dy;
         mask_rows next rings x0 y0 w h (I64.add dy 1i64)
     }
 
-/// One row's coverage bytes: `[x0, x0+w)` at `y`, written at `dy * w`.
+/// One row's coverage bytes: `[x0, x0+w)` at the row `row` was clipped to, written at
+/// `dy * w`.
 #[terminating]
-def mask_row (buf : Buf U8) (rings : Rings) (x0 : I64) (y : I64) (w : I64) (dx : I64)
+def mask_row (buf : Buf U8) (row : Rings) (x0 : I64) (w : I64) (dx : I64)
     (dy : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub w 1i64) dx
     then IO.pure buf
     else do {
-        let cov : F64 := pixel_coverage rings (I64.to_f64 (I64.add x0 dx))
-            (I64.to_f64 y);
+        let cov : F64 := row_coverage row (I64.to_f64 (I64.add x0 dx));
         Buf.set_u8 buf (I64.add (I64.mul dy w) dx) (coverage_byte cov);
-        mask_row buf rings x0 y w (I64.add dx 1i64) dy
+        mask_row buf row x0 w (I64.add dx 1i64) dy
     }
 
 /// Coverage in `[0, 1]` as a byte.

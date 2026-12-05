@@ -63,7 +63,7 @@ pub use lib::coverage {
     fill_path_region,
     bounds_of, bounds_of_segments, bounds_of_rect, clamp_bounds,
     bounds_x0, bounds_y0, bounds_x1, bounds_y1,
-    Ring, Rings, ring, rings, Rings.count, Rings.to_lists,
+    Ring, Rings, ring, rings, Rings.count, Rings.to_lists, row_rings, row_coverage,
 }
 
 pub use lib::diff {

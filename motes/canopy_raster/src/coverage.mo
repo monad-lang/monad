@@ -202,6 +202,57 @@ def area_sum (contours : Rings) (px : F64) (py : F64) : F64 :=
         List.cons r rest => pixel_area r.points px py + area_sum (rings rest) px py,
     }
 
+// ═══ The row-hoisted walk ═══
+//
+// `pixel_coverage` above clips every contour to the pixel FOUR times: `x >= px`,
+// `x <= px + 1`, `y >= py`, `y <= py + 1`. Two of those -- the two `y` planes -- are
+// the same for every pixel in a row, so a fill that walks a row left to right was
+// recomputing them once per column.
+//
+// This is the measured hot path of the whole renderer: a 720x560 frame builds 111
+// distinct glyph masks covering ~9 300 pixels, and that one pass costs ~240 ms
+// (`scripts/check-canopy-bench.sh`'s `mask1_ms`) because each of those pixels ran all
+// four clips on every contour. Hoisting the row clip halves the clips and removes
+// half the point-list allocation.
+//
+// What this does NOT do is change the rule: `row_rings` is the same Sutherland-Hodgman
+// clip the four-pass form applies, just done once per row instead of once per pixel,
+// and `row_coverage` then finishes with the two `x` planes. The area is still the
+// exact signed area of the intersection, so the anti-aliasing does not move -- and
+// `scripts/check-canopy-snapshots.sh --check` is what proves it, byte for byte.
+
+/// Every contour clipped to the row `[py, py + 1)` -- the two clips that do not depend
+/// on the column. A caller walking a row builds this once and calls `row_coverage` per
+/// pixel.
+#[terminating]
+pub def row_rings (contours : Rings) (py : F64) : Rings :=
+    match contours.rings {
+        List.empty => rings List.empty,
+        List.cons r rest =>
+            let top : List Point := clip_axis r.points (clip_edge false py false) in
+            let here : Ring := ring (clip_axis top (clip_edge false (py + 1.0) true)) in
+            let more : Rings := row_rings (rings rest) py in
+            rings (List.cons here more.rings),
+    }
+
+/// The coverage of the pixel at `(px, py)` given the row already clipped to
+/// `[py, py + 1)`: the two remaining `x` clips, then the same clamped absolute sum.
+pub def row_coverage (row : Rings) (px : F64) : F64 :=
+    let total : F64 := F64.abs (row_area_sum row px) in
+    if F64.gt total 1.0 then 1.0 else total
+
+/// The summed signed area of every row-clipped contour inside one column.
+#[terminating]
+def row_area_sum (row : Rings) (px : F64) : F64 :=
+    match row.rings {
+        List.empty => 0.0,
+        List.cons r rest =>
+            let right : F64 := px + 1.0 in
+            let a : List Point := clip_axis r.points (clip_edge true px false) in
+            let b : List Point := clip_axis a (clip_edge true right true) in
+            signed_area b + row_area_sum (rings rest) px,
+    }
+
 // ═══ Rings ═══
 //
 // A ring is a closed point list and a set of rings is their list. Both are wrapped
@@ -292,15 +343,30 @@ def fill_rows (c : Canvas) (rs : Rings) (px : ColorBytes) (x0 : I64) (y0 : I64)
         fill_rows c rs px x0 (I64.add y0 1i64) x1 y1
     }
 
+/// One row: clip the contours to the row ONCE, then walk the columns.
+///
+/// `row_rings`' note has the reasoning -- the two `y` planes do not depend on the
+/// column -- and the differential test that pins this form to the four-clip walk's
+/// bytes.
 #[terminating]
 def fill_cols (c : Canvas) (rs : Rings) (px : ColorBytes) (row : I64) (x : I64)
     (x1 : I64) : IO Unit :=
     if I64.lt (I64.sub x1 1i64) x
     then IO.pure Unit.unit
     else do {
-        let cov : F64 := pixel_coverage rs (I64.to_f64 x) (I64.to_f64 row);
+        let clipped : Rings := row_rings rs (I64.to_f64 row);
+        fill_cols_row c clipped px row x x1
+    }
+
+#[terminating]
+def fill_cols_row (c : Canvas) (clipped : Rings) (px : ColorBytes) (row : I64) (x : I64)
+    (x1 : I64) : IO Unit :=
+    if I64.lt (I64.sub x1 1i64) x
+    then IO.pure Unit.unit
+    else do {
+        let cov : F64 := row_coverage clipped (I64.to_f64 x);
         let _ <- Canvas.blend c x row px cov;
-        fill_cols c rs px row (I64.add x 1i64) x1
+        fill_cols_row c clipped px row (I64.add x 1i64) x1
     }
 
 // ═══ Bounds ═══

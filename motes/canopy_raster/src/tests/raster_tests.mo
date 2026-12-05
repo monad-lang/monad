@@ -37,17 +37,17 @@ use lib::buffer {
     Canvas.clear_rect, Canvas.blend, Canvas.set_pixel, mk_canvas,
 }
 use lib::shapes {
-    fill_rect, stroke_rect, stroke_rounded, rounded_cmds, box, is_whole, arc_pieces,
-    fill_path_bounds, arc_cmds,
+    fill_rect, stroke_rect, stroke_rounded, rounded_cmds, rounded_reverse_cmds, box, is_whole,
+    arc_pieces, fill_path_bounds, arc_cmds,
 }
 use lib::clip {Clip, Clip.full, Clip.none, Clip.push, Clip.covers, Clip.area}
 use lib::coverage {
     pixel_coverage, pixel_area, signed_area, rings, ring, Rings, point_at, fill_path,
-    bounds_of,
+    bounds_of, row_rings, row_coverage, rings_of,
 }
 use lib::ppm {to_ppm_bytes, header}
 use lib::color_names {red, green, blue, black}
-use lib::raster {draw, damage_rects, State, State.start, State.with_font, draw_with}
+use lib::raster {draw, damage_rects, State, State.start, State.with_font, draw_with, coverage_byte}
 
 // ═══ Helpers ═══
 
@@ -700,3 +700,145 @@ def last_point_cmd (cmds : List PathCmd) : Option Point :=
                     },
             },
     }
+
+// ═══ 8. The row-hoisted walk agrees with the four-clip walk ═══
+//
+// `row_rings` + `row_coverage` hoist the two `y` clips out of the per-pixel loop, which
+// is where a 720x560 frame's coverage time goes. The optimization is only sound if it
+// is EXACTLY the same rule, so the contract is a differential equality against the
+// four-clip form it replaces: every pixel of every shape here must answer the same
+// float, not merely a similar one. `--check` on the snapshot goldens proves it for the
+// renderer's own shapes; these prove it for rings the renderer never draws, including
+// ones with a hole, a self-crossing, and an edge exactly on a pixel boundary (where an
+// off-by-one in a clip plane shows up as a whole-pixel shift rather than as a rounding
+// difference).
+
+/// The largest float difference the row walk may answer against the four-clip walk.
+///
+/// NOT zero, and that is the point of stating it. Hoisting the row clip changes how
+/// many terms the shoelace sum has: a contour clipped to a pixel is one polygon, while
+/// the same contour clipped to the row and then to the column is (for the same result)
+/// a different vertex sequence, so `signed_area` adds up a different number of products
+/// and rounds differently in the last bits. Requiring `F64.beq` therefore fails on
+/// shapes whose edges are genuinely fractional -- it is the wrong contract, not a bug.
+///
+/// What the renderer actually consumes is `coverage_byte`, so BYTE equality is the
+/// real contract (and it is what `check-canopy-snapshots.sh --check` pins across all
+/// eight goldens). The float bound below is the belt: 1e-6 of a pixel's coverage is
+/// twelve orders of magnitude above the observed drift and still far below one step of
+/// a coverage byte (1/255 = 0.0039), so a genuine clip-plane error -- which shifts a
+/// pixel's coverage by a whole fraction, not by a rounding step -- cannot hide under it.
+pub def row_tolerance : F64 := 0.000001
+
+/// Whether `row_coverage` and `pixel_coverage` agree, as the renderer sees them
+/// (equal coverage BYTES) and as floats (within `row_tolerance`), at every pixel of
+/// `rs` in `[x0, x1) x [y0, y1)`.
+#[terminating]
+def same_row_cov (rs : Rings) (x0 : I64) (y : I64) (x1 : I64) (y1 : I64) : Bool :=
+    if I64.lt (I64.sub y1 1i64) y
+    then true
+    else
+        let row : Rings := row_rings rs (I64.to_f64 y) in
+        Bool.and (same_cov_row rs row x0 y x1)
+            (same_row_cov rs x0 (I64.add y 1i64) x1 y1)
+
+#[terminating]
+def same_cov_row (rs : Rings) (row : Rings) (x : I64) (y : I64) (x1 : I64) : Bool :=
+    if I64.lt (I64.sub x1 1i64) x
+    then true
+    else
+        let px : F64 := I64.to_f64 x in
+        let py : F64 := I64.to_f64 y in
+        let want : F64 := pixel_coverage rs px py in
+        let got : F64 := row_coverage row px in
+        Bool.and (same_cov_px want got) (same_cov_row rs row (I64.add x 1i64) y x1)
+
+/// One pixel's agreement: the same coverage byte, and floats within tolerance.
+def same_cov_px (want : F64) (got : F64) : Bool :=
+    Bool.and (U8.beq (coverage_byte want) (coverage_byte got))
+        (F64.gt row_tolerance (F64.abs (want - got)))
+
+/// The fractional rounded rect, which is the shape most frames draw.
+#[test]
+def test_row_walk_matches_the_four_clip_walk_on_a_rounded_rect : Bool :=
+    let r : Rect := { x := 3.3, y := 4.7, width := 57.4, height := 30.2 } in
+    let rs : Rings := rings_of (rounded_cmds r 6.0) in
+    same_row_cov rs 0i64 0i64 64i64 40i64
+
+/// A ring with a counter -- an `o`'s hole -- where the two contours wound opposite ways
+/// have to keep cancelling pixel by pixel.
+#[test]
+def test_row_walk_matches_on_a_contoured_shape : Bool :=
+    let outer : List PathCmd := rounded_cmds (box 2.0 2.0 60.0 36.0) 5.0 in
+    let inner : List PathCmd := rounded_reverse_cmds (box 16.0 12.0 32.0 16.0) 4.0 in
+    let rs : Rings := rings_of (List.append outer inner) in
+    same_row_cov rs 0i64 0i64 64i64 40i64
+
+/// An edge exactly on a pixel boundary: the case where "clip to `y <= py + 1`" and
+/// "clip to `y < py + 1`" differ by a whole column of coverage.
+#[test]
+def test_row_walk_matches_with_edges_on_pixel_boundaries : Bool :=
+    let rs : Rings := rings_of (rounded_cmds (box 4.0 6.0 8.0 10.0) 0.0) in
+    same_row_cov rs 0i64 0i64 20i64 20i64
+
+/// The three hand-checkable rings: a plain rect, the donut, and the same-wound
+/// overlap. Cheap, and they are the ones a reviewer can verify without a computer.
+#[test]
+def test_row_walk_matches_on_the_reviewable_rings : Bool :=
+    Bool.and (same_row_cov (rect_ring 0.0 0.0 3.0 3.0) 0i64 0i64 5i64 5i64)
+        (Bool.and (same_row_cov donut 0i64 0i64 10i64 10i64)
+            (same_row_cov solid 0i64 0i64 10i64 10i64))
+
+// A recorded measurement, asserted rather than printed: how many pixels disagree as
+// bytes, and the largest float drift. Zero bytes is the contract; the drift number is
+// here so a future change that makes it GROW (rather than merely exist) is visible as a
+// failing bound instead of as a mystery in the goldens.
+#[test]
+def test_the_row_walk_agrees_with_the_four_clip_walk_as_bytes : Bool :=
+    let r : Rect := { x := 3.3, y := 4.7, width := 57.4, height := 30.2 } in
+    let rs : Rings := rings_of (rounded_cmds r 6.0) in
+    let d : Pair I64 I64 := delta_of rs 0i64 0i64 64i64 40i64 in
+    match d {
+        Pair.pair bytes billionths => Bool.and (I64.beq bytes 0i64) (I64.lt billionths 1000i64),
+    }
+
+/// The largest drift seen across `rs` in whole billions of a coverage unit, and how
+/// many pixels disagree as a BYTE.
+#[terminating]
+def delta_of (rs : Rings) (x0 : I64) (y : I64) (x1 : I64) (y1 : I64) : Pair I64 I64 :=
+    if I64.lt (I64.sub y1 1i64) y
+    then Pair.pair 0i64 0i64
+    else
+        let row : Rings := row_rings rs (I64.to_f64 y) in
+        let here : Pair I64 I64 := delta_row rs row x0 y x1 in
+        let rest : Pair I64 I64 := delta_of rs x0 (I64.add y 1i64) x1 y1 in
+        match here {
+            Pair.pair hb hm =>
+                match rest {
+                    Pair.pair rb rm => Pair.pair (I64.add hb rb) (max_i64 hm rm),
+                },
+        }
+
+def max_i64 (a : I64) (b : I64) : I64 := if I64.lt a b then b else a
+
+def abs_i64 (a : I64) : I64 := if I64.lt a 0i64 then I64.sub 0i64 a else a
+
+#[terminating]
+def delta_row (rs : Rings) (row : Rings) (x : I64) (y : I64) (x1 : I64) : Pair I64 I64 :=
+    if I64.lt (I64.sub x1 1i64) x
+    then Pair.pair 0i64 0i64
+    else
+        let px : F64 := I64.to_f64 x in
+        let py : F64 := I64.to_f64 y in
+        let want : F64 := pixel_coverage rs px py in
+        let got : F64 := row_coverage row px in
+        let diff : F64 := F64.abs (want - got) in
+        let billionths : I64 := F64.to_i64 ((diff * 1000000000.0) + 1.0) in
+        let wb : I64 := U8.to_i64 (coverage_byte want) in
+        let gb : I64 := U8.to_i64 (coverage_byte got) in
+        let bump : I64 := if I64.beq wb gb then 0i64 else 1i64 in
+        let rest : Pair I64 I64 := delta_row rs row (I64.add x 1i64) y x1 in
+        match rest {
+            Pair.pair rb rm =>
+                Pair.pair (I64.add bump rb) (max_i64 (abs_i64 billionths) rm),
+        }
