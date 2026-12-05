@@ -473,3 +473,71 @@ because the split accumulated them and the assemble step reversed only the parts
 QUALIFIED constructor in a PATTERN (`css::lib::Item.item_rule r => …`) is a parse error -- the same
 limitation the plan notes for qualified term references. Import the constructor and match on it
 unqualified.
+
+---
+
+## 10. `motes/css` Phase 4 — matching and the cascade (2026-12-05)
+
+`src/cascade.mo` (`CssElement`, `Origin`, `Matched` and the four-key comparison) + `src/matching.mo`
+(`matches`, the attribute operators, the structural pseudo-classes, the sheet-level `cascade`) +
+`src/tests/cascade_tests.mo`. Verified: `monad check motes/css` 0 errors 0 warnings, `monad test
+motes/css` **196/196**, `monad fmt --check` clean, `scripts/check-style-ratchet.sh` ok, `monad test
+motes/understory` 30/30, `monad check motes/canopy*` 0 errors. **All four phases of
+`plans/library-ideas/css.md` are in.**
+
+### The gate
+
+Phase 4 asks for a cascade table of at least 20 hand-written cases plus "the oak_ui corpus ranks
+deterministically". `cascade_tests.mo` has **49 tests** covering:
+
+- matching: type/class/id/attribute (all seven operators)/universal, every combinator (`>` and
+  descendant INCLUDING the "child must not skip a level" and "descendant must" pair), `:first-child`,
+  `:nth-child(An+B)` with and without spaces, `:nth-of-type`, `:is`/`:where`/`:not`, `:root`;
+- the cascade: source order, specificity, id-beats-class in both orders, `!important` against higher
+  specificity AND against later source order, two importants falling through to specificity, the
+  origin direction flip, and one-declaration-per-property with the first position kept;
+- determinism: every one of the 13 corpus sheets cascades twice to the same answer, and the
+  `Matched.lt` sort is consistent over every sheet's full match set.
+
+### `css` stays markup-agnostic
+
+Matching cannot take Understory's `Node` or oak's DOM (Phase 0's gate forbids the import), so `css`
+owns `CssElement`: a tag, attributes, a parent link and a previous-sibling link. Nothing else is
+needed, because a selector is matched RIGHT TO LEFT and so never looks at a child or a following
+sibling -- which is also why a match costs the element's depth rather than the document's size.
+`:first-child`/`:nth-child`/`:nth-of-type` are exact (they count backwards); `:last-child`,
+`:only-child` and `:nth-last-child` need the FOLLOWING count, so `supports_pseudo` reports them as
+unsupported rather than answering wrongly either way.
+
+### Six bugs the tests caught in this session's own code
+
+1. **`word_member` matched word SUFFIXES.** It scanned from every index and checked only the closing
+   boundary, so `.btn` selected `class="oak-btn"` and button styles leaked onto unrelated elements.
+2. **`matches` walked `parts` LEFT to right.** `parsed.parts` is in document order, so `section p`
+   tested `section` against the element itself; every multi-part selector matched nothing.
+3. **`:is(…)` used `List.all` instead of `List.any`.** `:is(.a, .b)` demanded BOTH arguments, so the
+   rule applied to nothing.
+4. **`split_on_comma` reversed twice.** `".a, .b"` came back `[" .b", ".a"]`, scrambling every selector
+   list -- including the ones `:is` depends on.
+5. Two of my own TEST premises were wrong, and both were worth fixing rather than deleting:
+   `2n+1` is odd (index 2 is legitimately excluded), and `!important` is part of the compact
+   rendering (`color:blue!important;`).
+6. **`Element` was a bare-name collision with `canopy::types::Element`**, and the style metrics key on
+   the bare name -- `motes/canopy/src/route.mo`'s `Element.button … =>` patterns started counting as
+   MINE, raising `wide_positional_pattern_violation` by 32 with no change to canopy. This is the
+   second time this hazard has bitten (`Frame` in §6, `CssDecl`/`Decl` in §6); the rule stands and now
+   has a third data point: **rename to `CssElement` before writing the first match arm.**
+
+### Traps carried forward
+
+- **`match` is a reserved keyword.** `src/match.mo` loads as `lib::match`, and `use lib::match` is a
+  parse error with no useful position. The module is `matching.mo`.
+- **`List` binders may be read ONCE.** `Copy (List A)` is deliberately absent (`init/src/copy.mo`), so
+  a retry loop that tests a candidate and then tries the next must thread a `Copy` value -- the whole
+  `Selector` (which has `Copy`) rather than its `parts`/`combs`.
+- **`init` ships no string-to-`I64`.** `parse_i64` in `matching.mo` is a hand-written digit reader
+  (~25 lines) for the `An+B` microsyntax; it exists because `:nth-child` needs a number and there is
+  nothing to call.
+- **`Bool` ships no `eq`.** `important_differs` is `if a then Bool.not b else b`.
+- **`I64` ships no `le`/`ge` and no `rem`.** `le_i64`/`ge_i64` and `is_divisible` (repeated
+  subtraction) are local, and the `I64.beq x 0i64`-instead-of-modulo shape is the one to reach for.

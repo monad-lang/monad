@@ -337,9 +337,13 @@ def find_of_at (text : String) (i : I64) (n : I64) : Option String :=
 /// Split `text` at top-level commas (no bracket tracking: a selector-list argument's commas are
 /// all top level once the nested parentheses are part of a single selector).
 pub def split_on_comma (text : String) : List String :=
-    List.reverse (split_comma_at text 0i64 List.empty List.empty)
+    split_comma_at text 0i64 List.empty List.empty
 
-/// The split loop, accumulating the current piece and the finished pieces (both reversed).
+/// The split loop: `pieces` is the current part's bytes (reversed), `acc` the FINISHED pieces.
+///
+/// One order only. The first version wrapped this in `List.reverse` at the call site as well, which turned
+/// `".a, .b"` into `[" .b", ".a"]` -- so `:is(.a, .b)` tested `.b` first and, worse, a selector list's parts came
+/// back back-to-front for every caller. The matcher test caught it.
 #[terminating]
 def split_comma_at (text : String) (i : I64) (pieces : List String) (acc : List String) : List String :=
     if ge_i64 i (String.length text) then close_comma_piece pieces acc
@@ -547,3 +551,11 @@ def count_type_byte (c : Cursor) (b : U8) (acc : Specificity) : Specificity :=
 /// callers should use.
 pub def specificity_sum_only (s : Selector) : Specificity :=
     if is_empty_parts s.parts then specificity_of_text s.text else sum_parts s.parts
+
+/// A selector with its structure but no source text.
+///
+/// The MATCHER's constructor: once a selector is parsed, matching only needs `parts` and `combs`, and a retry loop
+/// must hand the remainder on more than once. `text` is what the PRINTER needs, so an empty one here is a claim
+/// about use rather than a loss -- `Selector.text` on such a selector answers `""` and nothing else reads it.
+pub def Selector.without_text (parts : List (List Simple)) (combs : List Combinator) : Selector :=
+    let s : Selector := { parts := parts, combs := combs, text := "" } in s

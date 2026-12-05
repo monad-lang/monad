@@ -4,8 +4,9 @@
 // value model, the printer and the error type; Phase 1 added the lexer (cursor, trivia,
 // token and component scanners) and the declaration grammar (`parse/decl.mo`); Phase 2 adds
 // the sheet walk (`parse/rule.mo`: selector text, rule bodies, at-rule bodies); Phase 3 adds the
-// selector grammar and specificity (`selector.mo`, `parse/selection.mo`). Matching and the cascade
-// are Phase 4 -- each phase adds names here rather than renaming the ones below.
+// selector grammar and specificity (`selector.mo`, `parse/selection.mo`); Phase 4 adds the element view,
+// matching and the cascade (`cascade.mo`, `match.mo`). All four phases of
+// `plans/library-ideas/css.md` are in.
 //
 // The three layers, in the order a printer walks them:
 //
@@ -50,9 +51,24 @@ pub use lib::selector {
     Combinator, Specificity,
     Specificity.of, Specificity.none, Specificity.add, Specificity.lt, Specificity.eq,
     Specificity.max, Specificity.ids, Specificity.classes, Specificity.types,
-    Specificity.to_string,
+    Specificity.to_string, specificity_of_text,
 }
 pub use lib::parse::selection {parse_selector}
+
+// Phase 4: the element view, matching, and the cascade.
+pub use lib::cascade {
+    CssElement, CssElement.of, CssElement.with_attr, CssElement.with_parent, CssElement.with_prev,
+    CssElement.tag, CssElement.attr, CssElement.has_attr, CssElement.has_class, CssElement.parent,
+    CssElement.prev, CssElement.attrs,
+    Origin, Origin.origin_author, Origin.origin_user, Origin.origin_user_agent,
+    Matched, Matched.of, Matched.decl, Matched.specificity, Matched.order, Matched.lt,
+    origin_rank, le_i64, ge_i64, word_member, is_sep_at,
+}
+pub use lib::matching {
+    matches, match_simple, match_attr, match_pseudo, supports_pseudo,
+    matched_declarations, best_selector_specificity, cascade, cascade_property,
+    append_matched, prefix_of, suffix_of, contains,
+}
 
 // Phase 1: the declaration grammar. Phase 2: the sheet walk.
 pub use lib::parse {
