@@ -13,7 +13,7 @@ use lib::scope {
 use lib::typecheck::faces {face_decide}
 use lib::typecheck::subst {beta_reduce, term_shift, term_subst}
 use lib::typecheck::traverse {term_map_children}
-use lib::typecheck::nat_literal {nat_literal_reduce_app, nat_of_i64_unary_app}
+use lib::typecheck::nat_literal {nat_literal_whnf_step}
 
 // ─── Weak-head normal form ───────────────────────────────────────────
 //
@@ -322,25 +322,25 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
     if I64.lt fuel 1 then
         t
     else
-        // A `Nat` literal at a type position is written `Nat.of_i64 <lit>`
-        // (`infer.mo`'s retag); its body tests a native `I64.lt`, so delta
-        // alone never unfolds it and `Nat.sub`/`Nat.add` on literal indices
-        // could not reduce. Rewrite it to the unary chain here, which is
-        // also the shape `nat_literal_term` builds for larger literals.
-        match nat_of_i64_unary_app t {
-            Option.some unary => whnf_go (fuel - 1) scope locals unary,
+        // Two literal-`Nat` rewrites, in ONE step each, both from
+        // `nat_literal.mo` (see `nat_literal_whnf_step`):
+        //
+        //   - `Nat.of_i64 <lit>` at a type position (`infer.mo`'s retag) to
+        //     its unary chain. Its body tests a native `I64.lt`, so delta
+        //     alone never unfolds it;
+        //   - a literal `Nat.add`/`sub`/`mul` application to its result,
+        //     whatever body the def has. Without this, delta-unfolding the
+        //     Peano body costs O(n) fuel per limb (against `whnf_fuel`), and
+        //     a body delegating to `BigNat` under the `bignat` feature does
+        //     not reduce at all -- which is what made `Slice`'s
+        //     `Nat.sub n k` index stop being a literal.
+        //
+        // Both live behind one helper so this call site stays a single
+        // `match`: a second one here re-indented `whnf_go`'s arms past 120
+        // columns, which the style ratchet rejects.
+        match nat_literal_whnf_step t {
+            Option.some literal => whnf_go (fuel - 1) scope locals literal,
             Option.none =>
-            // A literal `Nat` ARITHMETIC application (`Nat.sub 4 2`) is
-            // computed in one step, whatever body the def has. Without
-            // this, `Nat.sub` only reduces by delta-unfolding its Peano
-            // body, which (a) costs O(n) fuel per limb so a bound past ~20
-            // stops reducing, and (b) stops working entirely when the body
-            // delegates to `BigNat` (the `bignat` feature), which is what
-            // made `Slice`'s `Nat.sub n k` index non-literal. See
-            // `nat_literal.mo`'s `nat_literal_reduce_app`.
-            match nat_literal_reduce_app t {
-                Option.some reduced => whnf_go (fuel - 1) scope locals reduced,
-                Option.none =>
             match t {
                 Term.app f a =>
                 // Reducing `f` recursively is what handles a spine of
@@ -366,42 +366,42 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
                     // mismatch: expected (Path A b a), found (PathP (fn _
                     // => A) b a)").
                     _ =>
-                        match whnf_path_endpoint_app f_r a scope locals {
+                    match whnf_path_endpoint_app f_r a scope locals {
+                        Option.some t => whnf_go (fuel - 1) scope locals t,
+                        Option.none =>
+                        match whnf_system_app f_r a {
                             Option.some t => whnf_go (fuel - 1) scope locals t,
                             Option.none =>
-                            match whnf_system_app f_r a {
-                                Option.some t => whnf_go (fuel - 1) scope locals t,
-                                Option.none =>
-                                // A canonical `Term.cubical` is a REDUCIBLE
-                                // head (the De Morgan arm below), so keep
-                                // reducing it rather than returning it:
-                                // `ineg i0` reached as a source spine should
-                                // still come out `i1`.
-                                let canonical : Term := as_cubical_type (Term.app f_r a) scope locals in
-                                match canonical {
-                                    Term.cubical _c => whnf_go (fuel - 1) scope locals canonical,
-                                    _ => canonical,
-                                },
-                            }
-                        },
+                            // A canonical `Term.cubical` is a REDUCIBLE
+                            // head (the De Morgan arm below), so keep
+                            // reducing it rather than returning it:
+                            // `ineg i0` reached as a source spine should
+                            // still come out `i1`.
+                            let canonical : Term := as_cubical_type (Term.app f_r a) scope locals in
+                            match canonical {
+                                Term.cubical _c => whnf_go (fuel - 1) scope locals canonical,
+                                _ => canonical,
+                            },
+                        }
+                    },
                 },
                 Term.var idx dbg =>
                 if I64.beq idx sentinel then
-                    match whnf_delta scope locals dbg {
-                        Option.some body => whnf_go (fuel - 1) scope locals body,
-                        // A bare primitive NAME (`Cubical.I`, `i0`, ...) is
-                        // the zero-argument case of the app arm's
-                        // canonicalization above: `type_check_free_var`
-                        // rewrites it to its `Term.cubical` at check time, so
-                        // a body unfolded by delta must reach the same shape
-                        // or a checked binder type and an unfolded one
-                        // compare unequal (`Cubical.I` vs `I`).
-                        Option.none => as_cubical_type t scope locals,
-                    }
+                match whnf_delta scope locals dbg {
+                    Option.some body => whnf_go (fuel - 1) scope locals body,
+                    // A bare primitive NAME (`Cubical.I`, `i0`, ...) is
+                    // the zero-argument case of the app arm's
+                    // canonicalization above: `type_check_free_var`
+                    // rewrites it to its `Term.cubical` at check time, so
+                    // a body unfolded by delta must reach the same shape
+                    // or a checked binder type and an unfolded one
+                    // compare unequal (`Cubical.I` vs `I`).
+                    Option.none => as_cubical_type t scope locals,
+                }
                 else
-                    // A bound de Bruijn variable. Its binder is outside
-                    // this term, so there is nothing to unfold.
-                    t,
+                // A bound de Bruijn variable. Its binder is outside
+                // this term, so there is nothing to unfold.
+                t,
                 Term.lit l =>
                 // Iota. A `match`/`if` reduces only when its scrutinee
                 // has already reduced to a KNOWN constructor
@@ -411,20 +411,20 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
                 // matches then compares reduced scrutinees.
                 match l {
                     Literal.match_ scrut cases =>
-                        let scrut_r : Term := whnf_go (fuel - 1) scope locals scrut in
-                        match whnf_iota_case scrut_r cases scope {
-                            Option.some body => whnf_go (fuel - 1) scope locals body,
-                            Option.none => Term.lit (Literal.match_ scrut_r cases),
-                        },
+                    let scrut_r : Term := whnf_go (fuel - 1) scope locals scrut in
+                    match whnf_iota_case scrut_r cases scope {
+                        Option.some body => whnf_go (fuel - 1) scope locals body,
+                        Option.none => Term.lit (Literal.match_ scrut_r cases),
+                    },
                     Literal.if_ cond then_ else_ =>
-                        let cond_r : Term := whnf_go (fuel - 1) scope locals cond in
-                        match whnf_bool_con cond_r scope {
-                            Option.some b =>
-                                if b
-                                then whnf_go (fuel - 1) scope locals then_
-                                else whnf_go (fuel - 1) scope locals else_,
-                            Option.none => Term.lit (Literal.if_ cond_r then_ else_),
-                        },
+                    let cond_r : Term := whnf_go (fuel - 1) scope locals cond in
+                    match whnf_bool_con cond_r scope {
+                        Option.some b =>
+                            if b
+                            then whnf_go (fuel - 1) scope locals then_
+                            else whnf_go (fuel - 1) scope locals else_,
+                        Option.none => Term.lit (Literal.if_ cond_r then_ else_),
+                    },
                     // `str`/`char`/`num`/`flt` and the two deprecated
                     // struct forms are rigid. Already in WHNF.
                     _ => t,
@@ -448,7 +448,7 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
                     // field comes next; the update syntax carries every
                     // field through unchanged except the one named here).
                     Option.none =>
-                        Term.elim { e with scrutinee := scrut_r },
+                    Term.elim { e with scrutinee := scrut_r },
                 },
                 // Rigid heads: `pi`, `forall`, `type_`, `sort`, `ntv`, `con`,
                 // `hole`, and the two macro-only forms. Already in WHNF.
@@ -459,7 +459,6 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
                 // levels, and they are never reached through `whnf` (W1 is
                 // built so that stays true; see `unify_sort`).
                 _ => t,
-            },
             },
         }
 

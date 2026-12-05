@@ -208,7 +208,7 @@ def u64_mul_wide (a : U64) (b : U64) : Pair U64 U64 :=
     let mid2_c := if U64.lt mid2 mid1 then 1u64 else 0u64 in
     let lo := U64.or (U64.shl (U64.and mid2 mask) 32u64) (U64.and p00 mask) in
     let hi := U64.add p11 (U64.add (U64.shr mid2 32u64)
-                              (U64.add (U64.mul mid_c (U64.shl 1u64 32u64)) mid2_c)) in
+        (U64.add (U64.mul mid_c (U64.shl 1u64 32u64)) mid2_c)) in
     Pair.pair hi lo
 
 #[terminating]

@@ -324,3 +324,23 @@ def nat_binop_literal (op : NatBinOp) (a : I64) (b : I64) : Option Term :=
             else Option.some (nat_literal_term (I64.sub a b)),
         NatBinOp.nat_mul => Option.some (nat_literal_term (I64.mul a b)),
     }
+
+/// The single literal-`Nat` rewrite `whnf` applies before its main match:
+/// `Nat.of_i64 n` to its unary chain, or a literal `Nat.add`/`sub`/`mul` to
+/// its result.
+///
+/// One entry point rather than two chained `match`es at the call site: the
+/// caller is `whnf_go`, whose body is already deeply nested, and a second
+/// `match` there pushed its arms past 120 columns the moment the formatter
+/// re-indented them (the style ratchet's `lines_over_120` caught exactly
+/// that). Keeping the nesting here costs nothing and keeps the call site a
+/// single `match` -- the same shape it had before.
+///
+/// Order matters in one direction only: the arithmetic case is checked
+/// first because `Nat.of_i64 n` is not itself a literal *application*, so
+/// the two cannot both match.
+pub def nat_literal_whnf_step (t : Term) : Option Term :=
+    match nat_literal_reduce_app t {
+        Option.some reduced => Option.some reduced,
+        Option.none => nat_of_i64_unary_app t,
+    }
