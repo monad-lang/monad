@@ -826,8 +826,23 @@ def boot_run (setup : LogSetup) (colors : Bool) (global : Loaded) (c : WeaverCli
     let start <- Trust.start rp place forced;
     let t3 <- Logs.phase_at setup2.log "trust" t2;
     let outcome <- trust_outcome setup2 stage answer start t3;
+    // The stage closure used to be pinned to `t3`, the TRUST boundary, for the
+    // whole rest of the boot. Every phase line after it (`reading the project
+    // settings`, `reading the providers`, the session steps, `loading the
+    // transcript`) therefore reported time-since-trust, not its own cost, and
+    // the last of them absorbed everything -- which is how "loading the
+    // transcript" came to read 80 s (the transcript load was not the culprit;
+    // it is 116 block reads for a 16k-line session, a few milliseconds). The
+    // closure now rebases on every call, so each line is its own step's cost
+    // and the last one (`ready`) names the tail.
+    let base <- Ref.new t3;
     let r <- main_decided setup2 colors global c place outcome
-        (fn (t : String) => do { let _ <- stage_set setup2.log stage t t3; IO.pure unit })
+        (fn (t : String) => do {
+            let b <- Ref.get base;
+            let nb <- stage_set setup2.log stage t b;
+            let _ <- Ref.set base nb;
+            IO.pure unit
+        })
         booted_ready booted_fail;
     let _ <- Ref.set slot (Option.some r);
     IO.pure r
