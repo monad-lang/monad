@@ -125,7 +125,17 @@ pub type Program (S : Type) (Msg : Type) {
         /// 0.45-0.6 s per frame on the widget gallery -- more than the drawing
         /// itself. The constructors use `canopy_text`'s bundled face, which is what
         /// `canopy_text::metrics` measured with, so layout and glyphs agree.
-        (face : Font),
+        (face : Font)
+        /// How a keystroke no widget claimed becomes a message.
+        ///
+        /// `None` is "this app has no shortcut table" and is what every constructor
+        /// below defaults to, so an app that ignores keys costs nothing. `Some k` is
+        /// what makes an app-level shortcut expressible at all: `canopy::event` routes
+        /// a key to the focused FIELD or SPLITTER, and everything else is a key nothing
+        /// claimed -- Escape included, which the runtime also uses to release focus.
+        /// Both may act on it: the router releases focus and the app quits, and that is
+        /// the behaviour a user expects from Escape in a window with no modal state.
+        (on_key : Option (String -> Msg)),
 }
 
 /// The model a program starts from.
@@ -161,25 +171,25 @@ pub def Program.on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command U
 // unit tests reach the other three projections and never `Program.start`.
 #[partial]
 def program_start {S : Type} {Msg : Type} (p : Program S Msg) : S :=
-    match p { Program.program s u d c i f => s }
+    match p { Program.program s u d c i f k => s }
 
 #[partial]
 def program_fn {S : Type} {Msg : Type} (p : Program S Msg)
     : (S -> Msg -> Pair S (Command Unit Msg Unit)) :=
-    match p { Program.program s u d c i f => u }
+    match p { Program.program s u d c i f k => u }
 
 #[partial]
 def program_draw {S : Type} {Msg : Type} (p : Program S Msg) : (S -> Element Msg) :=
-    match p { Program.program s u d c i f => d }
+    match p { Program.program s u d c i f k => d }
 
 #[partial]
 def program_on_start {S : Type} {Msg : Type} (p : Program S Msg) : Command Unit Msg Unit :=
-    match p { Program.program s u d c i f => c }
+    match p { Program.program s u d c i f k => c }
 
 /// The images the view's `Primitive.image` handles name.
 #[partial]
 def program_images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
-    match p { Program.program s u d c i f => i }
+    match p { Program.program s u d c i f k => i }
 
 /// The images the view's `Primitive.image` handles name.
 pub def Program.images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore :=
@@ -188,16 +198,24 @@ pub def Program.images {S : Type} {Msg : Type} (p : Program S Msg) : ImageStore 
 /// The face the renderer draws the view with.
 #[partial]
 def program_face {S : Type} {Msg : Type} (p : Program S Msg) : Font :=
-    match p { Program.program s u d c i f => f }
+    match p { Program.program s u d c i f k => f }
 
 pub def Program.font {S : Type} {Msg : Type} (p : Program S Msg) : Font :=
     program_face p
 
-/// Build a program from its four parts, with no images.
+/// How a keystroke no widget claimed becomes a message.
+#[partial]
+def program_on_key {S : Type} {Msg : Type} (p : Program S Msg) : Option (String -> Msg) :=
+    match p { Program.program s u d c i f k => k }
+
+pub def Program.on_key {S : Type} {Msg : Type} (p : Program S Msg) : Option (String -> Msg) :=
+    program_on_key p
+
+/// Build a program from its four parts, with no images and no key handler.
 def program_mk {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) : Program S Msg :=
-    Program.program start update draw on_start ImageStore.empty (font unit)
+    Program.program start update draw on_start ImageStore.empty (font unit) Option.none
 
 /// A program from its three parts, with nothing to run at startup.
 ///
@@ -223,7 +241,26 @@ pub def program_with_start {S : Type} {Msg : Type} (start : S)
 pub def program_with_images {S : Type} {Msg : Type} (start : S)
     (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
     (on_start : Command Unit Msg Unit) (images : ImageStore) : Program S Msg :=
-    Program.program start update draw on_start images (font unit)
+    Program.program start update draw on_start images (font unit) Option.none
+
+/// A program that also wants every keystroke no widget claimed.
+///
+/// The app-level shortcut table: `on_key` is called with the portable key name
+/// (`"Escape"`, `"q"`, `"ArrowLeft"`) and answers the message to fold, so quitting on
+/// Escape or toggling a panel with a letter needs no new event type and no access to the
+/// loop. A key a FIELD or SPLITTER claimed never reaches it.
+pub def program_with_keys {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    (on_start : Command Unit Msg Unit) (on_key : String -> Msg) : Program S Msg :=
+    Program.program start update draw on_start ImageStore.empty (font unit) (Option.some on_key)
+
+/// The images-and-keys form, which is what the widget gallery uses: a decoded picture
+/// in the view and an Escape that quits.
+pub def program_with_images_keys {S : Type} {Msg : Type} (start : S)
+    (update : (S -> Msg -> Pair S (Command Unit Msg Unit))) (draw : (S -> Element Msg))
+    (on_start : Command Unit Msg Unit) (images : ImageStore) (on_key : String -> Msg)
+    : Program S Msg :=
+    Program.program start update draw on_start images (font unit) (Option.some on_key)
 
 /// The model plus everything the runtime owns: the widget table, the pending timers,
 /// and the loop's own bookkeeping.
@@ -970,9 +1007,35 @@ def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     let next : Session S Msg := Session.with_pointer
         (Session.with_state s (Session.model s) (Routed.widgets r) focused)
         (pointer_after (Session.pointer s) routed_ev);
+    // A key nothing claimed is the app's, if it has a shortcut table: `handled` is the
+    // router's "a widget took this", and an app-level `on_key` exists precisely for the
+    // keys where the answer is no. Escape is BOTH -- the router releases focus and the
+    // app may quit -- so this is not exclusive with the focus change above.
+    let keyed : List Msg := app_key_messages p routed_ev (Routed.handled r);
     fold_msgs w c m background t p quit_after_ms frames started (ticks unit) next
-        (Routed.messages r) caches;
+        (List.append (Routed.messages r) keyed) caches;
 }
+
+/// The messages an app's `on_key` answers for a keystroke no widget claimed.
+///
+/// Empty for every event that is not a `key_down`, for a program with no handler, and
+/// for a key a field or splitter took. Auto-repeat is passed through: a held letter in a
+/// shortcut table should not fire once and stop.
+def app_key_messages {S : Type} {Msg : Type} (p : Program S Msg) (ev : Event) (handled : Bool)
+    : List Msg :=
+    let _ : Bool := handled in
+    match ev {
+        Event.key_down key mods repeat =>
+            if handled then List.empty else on_key_message (Program.on_key p) key,
+        _ => List.empty,
+    }
+
+/// `on_key`'s answer for `key`, or nothing when the app has no table.
+def on_key_message {Msg : Type} (f : Option (String -> Msg)) (key : String) : List Msg :=
+    match f {
+        Option.none => List.empty,
+        Option.some k => List.cons (k key) List.empty,
+    }
 
 /// The `Event` a keystroke should be routed AS: the clipboard event when the key is a
 /// primary-modified chord and a text field has focus, otherwise nothing.

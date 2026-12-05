@@ -98,5 +98,17 @@ if [ "$frames" -lt 2 ]; then
     exit 1
 fi
 
+# The reason the run stopped is the other half of the summary: a bounded run reports
+# `quit_after_ms`, Escape reports `quit`, and a closed window `close_requested`. Requiring
+# the field means a regression that stops reporting WHY fails here rather than only being
+# noticed by a person reading the output.
+case "$output" in
+    *"why=quit_after_ms"*|*"why=quit"*|*"why=close_requested"*) ;;
+    *)
+        echo "check-canopy-widgets: the summary names no reason the run stopped" >&2
+        exit 1
+        ;;
+esac
+
 echo "check-canopy-widgets: OK -- $frames frames presented; every widget built,"
 echo "                     themed, laid out and routed in a real window."

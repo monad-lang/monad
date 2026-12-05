@@ -85,6 +85,7 @@ pub def tag_button : String := "button"
 pub def tag_primary : String := "primary-button"
 pub def tag_text_input : String := "text-input"
 pub def tag_card : String := "card"
+pub def tag_splitter : String := "splitter"
 pub def tag_checkbox : String := "checkbox"
 pub def tag_toggler : String := "toggler"
 pub def tag_radio : String := "radio"
@@ -240,6 +241,27 @@ pub def slider_labelled (t : Theme) (id : String) (l : String) (value : F64) (lo
         Element.text l 13.0 (Theme.text t),
         slider t id value lo hi on_change,
     ]
+
+// ═══ Split panes ═══
+
+/// Two panes with a draggable grip between them, tagged `"splitter"` so the theme
+/// colours the bar and keyed `id` so the runtime keeps which side the pointer is over.
+///
+/// `size` is the FIRST pane's extent along `axis` and `on_move` reports a new one: the
+/// element carries no state of its own, because a pane width is part of what the app is
+/// showing (an editor saves it), unlike a scroll offset or a caret. A caller that wants
+/// one is `split_pane t "a" m.left 10.0 Axis.horizontal left right Msg.resized`.
+///
+/// The grip is `grip` logical units thick, which is also the width of the band a pointer
+/// has to be over for hover and the drag threshold's feel -- so ten is a good default and
+/// four is a hairline that is hard to grab.
+pub def split_pane (t : Theme) (id : String) (size : F64) (grip : F64) (axis : Axis)
+    (first : Element Msg) (second : Element Msg) (on_move : F64 -> Msg) : Element Msg :=
+    let step : F64 := 16.0 in
+    let body : Element Msg :=
+        Element.styled tag_splitter (Element.splitter id axis size grip step on_move first second) in
+    let keyed : Element Msg := Element.keyed (key_for id tag_splitter) body in
+    keyed
 
 // ═══ Layout ═══
 

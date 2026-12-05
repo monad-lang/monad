@@ -31,13 +31,15 @@
 /// on the same slot whether or not a sibling moved. The INDEX is still how a rect
 /// is found -- the layout's pre-order is the only addressing the solver offers --
 /// but only for the frame being routed.
-use canopy_layout {Point, Rect}
+use canopy_layout {Axis, Point, Rect, Size}
 use canopy_layout {TextMetrics}
 use lib::input {
     Field, Field.of_state, Field.selection, Field.value, delete_selection, insert,
     caret_at_x, text_offset,
 }
-use lib::keys {consumes, handle_key}
+use lib::keys {
+    consumes, handle_key, key_down, key_end, key_home, key_left, key_right, key_up,
+}
 use lib::route {advance_focus, focusables, hits, press_message}
 use canopy_paint {Color}
 use lib::types {Element, Event, Modifiers}
@@ -246,6 +248,11 @@ pub def reacts (e : Element Msg) : Bool :=
         Element.checkbox label checked on_toggle => true,
         Element.text_input id value px ink on_input => true,
         Element.slider id value lo hi colors on_change => true,
+        // A splitter reacts because its GRIP is what the pointer is for: hover is what
+        // tells a user the bar can be dragged, and focus is what makes the arrow keys
+        // reach it. Its rect is the whole box, so a press anywhere between the panes
+        // moves the split -- which is what a splitter does everywhere else.
+        Element.splitter id axis size grip step on_move first second => true,
         _ => false,
     }
 
@@ -543,7 +550,7 @@ pub def dispatch_metrics {Msg : Type} (m : TextMetrics) (es : List (Element Msg)
             Event.mouse_down button p => route_down m es rs ws p,
             Event.mouse_up button p => route_up es ws,
             Event.wheel dx dy => route_wheel es rs ws at dy,
-            Event.key_down key mods repeat => route_key es ws focused key mods,
+            Event.key_down key mods repeat => route_key_any es ws focused key mods,
             Event.text_input text => route_text es ws focused text,
             Event.paste text => route_paste es ws focused text,
             Event.copy => route_copy es ws focused false,
@@ -622,8 +629,77 @@ def drag {Msg : Type} (e : Element Msg) (held : I64) (ws : WidgetStates) (rs : L
     match e {
         Element.slider id value lo hi colors on_change => drag_slider id value lo hi on_change held ws rs p,
         Element.scrollable sid child => pan e held ws p,
+        Element.splitter id axis size grip step on_move first second =>
+            drag_splitter axis size grip on_move held ws rs p,
         _ => repaint ws,
     }
+
+/// A splitter's drag: the split follows the pointer's MAIN-axis position inside the
+/// element's box, so the panes move with the grip.
+///
+/// Reported only when the value actually changed, for `drag_slider`'s reason: a move
+/// inside one logical unit would otherwise flood the model's `update` with identical
+/// sizes. Focus stays where it is -- a drag is not a focus request; the PRESS was
+/// (see `down_on`). CONSUMED either way, because the grip owns the gesture.
+def drag_splitter {Msg : Type} (axis : Axis) (size : F64) (grip : F64)
+    (on_move : F64 -> Msg) (held : I64) (ws : WidgetStates) (rs : List Rect) (p : Point)
+    : Routed Msg :=
+    let r : Rect := rect_at rs held in
+    let v : F64 := splitter_at r grip axis p in
+    if F64.beq v size
+    then repaint_consumed ws
+    else consumed_by (on_move v) ws
+
+/// One message and a repaint, CONSUMED: a drag's value change is this widget's event,
+/// so a shell must not also read the pointer move as its own.
+pub def consumed_by {Msg : Type} (m : Msg) (ws : WidgetStates) : Routed Msg :=
+    routed_of (List.cons m List.empty) ws true (-1i64) true ""
+
+// ═══ The splitter's arithmetic ═══
+//
+// One source of truth for "where is the split, given a box and a pointer". The
+// renderer draws the grip with `grip_rect` from the same two numbers, and the router
+// reports the size these answer -- so a grip cannot be drawn in one place and dragged
+// in another.
+
+/// The largest split a box of `r` allows: its main extent minus the grip, so the
+/// second pane never collapses to nothing.
+pub def splitter_max (r : Rect) (grip : F64) (axis : Axis) : F64 :=
+    let room : F64 := Axis.main axis (rect_shape r) in
+    let slack : F64 := room - grip in
+    if F64.gt 0.0 slack then 0.0 else slack
+
+/// `size` clamped into `[0, splitter_max]`.
+///
+/// A model value that outran the box is pinned to the end rather than giving the second
+/// pane a negative extent -- the same "clamp where every writer goes through" rule
+/// `WidgetState.with_scroll` follows.
+pub def splitter_clamped (r : Rect) (grip : F64) (axis : Axis) (size : F64) : F64 :=
+    let top : F64 := splitter_max r grip axis in
+    if F64.gt size top then top else if F64.gt 0.0 size then 0.0 else size
+
+/// The split a pointer at `p` asks for: the grip's CENTRE under the pointer.
+///
+/// Centring on the grip is the same choice `slider_at` makes about its knob. The user
+/// grabs the middle of the bar, so mapping the pointer onto `size` directly would make
+/// the grip jump half its thickness when the drag starts. Clamped, so a pointer dragged
+/// past the end pins the split instead of reporting a size the box cannot hold.
+pub def splitter_at (r : Rect) (grip : F64) (axis : Axis) (p : Point) : F64 :=
+    let here : F64 := Axis.main axis (rect_span r p) in
+    splitter_clamped r grip axis (here - grip / 2.0)
+
+/// `r`'s size, as the `Size` that `Axis.main`/`Axis.cross` take. A named def because a
+/// bare struct literal in an argument position is the shape both hosts mis-lower.
+def rect_shape (r : Rect) : Size :=
+    let s : Size := { width := r.width, height := r.height } in s
+
+/// `p`'s position relative to `r`'s origin, as a `Size`: `Axis.main` on the answer is
+/// the pointer's distance from the near edge along that axis.
+///
+/// Going through `Axis.main` rather than an `x`/`y` `match` keeps the horizontal-versus-
+/// vertical rule in one place, which is the whole reason `Axis` exists.
+def rect_span (r : Rect) (p : Point) : Size :=
+    let s : Size := { width := p.x - r.x, height := p.y - r.y } in s
 
 /// A pan: the region at `held` follows the pointer's Y.
 ///
@@ -765,8 +841,28 @@ def down_on {Msg : Type} (m : TextMetrics) (e : Element Msg) (hit : I64)
             if F64.beq v value
             then repaint pressed
             else say (on_change v) pressed,
+        // A press on a splitter does two things a press on a slider does not.
+        //
+        // It ASKS FOR FOCUS, because a grip's other input is the keyboard: without this,
+        // clicking the grip and pressing an arrow would move focus to some other widget,
+        // and a user who wanted to nudge the split would have to Tab to it. One click,
+        // then arrows, is the whole contract.
+        //
+        // And it MOVES, so a click anywhere in the box is the same gesture as a drag --
+        // which is what a splitter's press means everywhere else.
+        Element.splitter id axis size grip step on_move first second =>
+            let r : Rect := rect_at rs hit in
+            let v : F64 := splitter_at r grip axis p in
+            if F64.beq v size
+            then focus_on pressed hit
+            else focus_and_say (on_move v) pressed hit,
         _ => press_plain e pressed,
     }
+
+/// One message, a repaint, consumed, and focus moved to `to`: a press that both sizes
+/// something and makes the widget the one the arrow keys will reach.
+pub def focus_and_say {Msg : Type} (m : Msg) (ws : WidgetStates) (to : I64) : Routed Msg :=
+    routed_of (List.cons m List.empty) ws true to true ""
 
 /// A press on a widget whose message comes straight from `press_message`.
 def press_plain {Msg : Type} (e : Element Msg) (pressed : WidgetStates) : Routed Msg :=
@@ -855,6 +951,62 @@ def is_scrollable (e : Element Msg) : Bool :=
 /// back -- which is what keeps the two halves in step.
 ///
 /// Tab is never claimed: a field that swallowed Tab could never be tabbed out of.
+def route_key_any {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
+    (key : String) (mods : Modifiers) : Routed Msg :=
+    match splitter_key es ws focused key mods {
+        Option.some r => r,
+        Option.none => route_key es ws focused key mods,
+    }
+
+/// The answer when the FOCUSED widget is a splitter and `key` is one it takes.
+///
+/// This runs BEFORE `route_key`, and it has to: `keys.consumes` claims every arrow (a
+/// text field wants them for the caret), so a splitter consulted afterwards would never
+/// see one. Only a focused SPLITTER diverts, so a window with a field focused and a
+/// window with nothing focused keep the behaviour they had -- including
+/// `unclaimed_key`'s arrows-move-focus rule, which is why this must not run for
+/// anything else.
+///
+/// Left/Up move the split toward the near edge, Right/Down away from it, Home parks it at
+/// zero and End asks for "as far as it goes" (`1e6`, which the model and the renderer
+/// both clamp -- the box extent is not in scope here, and inventing one would put a
+/// layout fact in the key table).
+def splitter_key {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
+    (key : String) (mods : Modifiers) : Option (Routed Msg) :=
+    match element_at es focused {
+        Option.none => Option.none,
+        Option.some e => splitter_key_on e ws focused key,
+    }
+
+/// One focused element's keys: `some` when `e` is a splitter that takes `key`.
+def splitter_key_on {Msg : Type} (e : Element Msg) (ws : WidgetStates) (focused : I64)
+    (key : String) : Option (Routed Msg) :=
+    match e {
+        Element.splitter id axis size grip step on_move first second =>
+            splitter_key_step on_move ws size step key,
+        _ => Option.none,
+    }
+
+/// The four keys, on a splitter's own numbers.
+///
+/// `ws` is the table the router was given, and it is handed straight back: a key that
+/// moves a VALUE is not a focus request, so `say`'s `-1` ("leave focus alone") is right --
+/// but the table itself must be the caller's, or the event would answer with an empty
+/// runtime and the first arrow on a grip would drop every widget's hover, press and caret
+/// along with it. `sync_focus` then marks the focused grip, exactly as it does for a
+/// keystroke that reached a field.
+def splitter_key_step {Msg : Type} (on_move : F64 -> Msg) (ws : WidgetStates) (size : F64)
+    (step : F64) (key : String) : Option (Routed Msg) :=
+    if String.beq key key_left || String.beq key key_up
+    then Option.some (say (on_move (size - step)) ws)
+    else if String.beq key key_right || String.beq key key_down
+    then Option.some (say (on_move (size + step)) ws)
+    else if String.beq key key_home
+    then Option.some (say (on_move 0.0) ws)
+    else if String.beq key key_end
+    then Option.some (say (on_move 1000000.0) ws)
+    else Option.none
+
 def route_key {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (focused : I64)
     (key : String) (mods : Modifiers) : Routed Msg :=
     if Bool.not (consumes key mods)

@@ -114,7 +114,21 @@ pub def measure (spec : LayoutSpec) (limits : Limits) : Size :=
         LayoutSpec.sized padding width height child =>
             measure_sized2 (sized_parts spec) limits,
         LayoutSpec.box width height intrinsic => measure_box width height intrinsic limits,
+        // A split fills the axis it runs on and measures its panes on the other one, so a
+        // splitter in a column is as tall as its taller pane and as wide as the column.
+        LayoutSpec.split axis size grip first second =>
+            measure_split axis size grip first second limits,
     }
+
+/// A split's measured size: `fill` on its own axis, the larger pane on the cross axis.
+#[terminating]
+def measure_split (axis : Axis) (size : F64) (grip : F64) (first : LayoutSpec)
+    (second : LayoutSpec) (limits : Limits) : Size :=
+    let a : Size := measure first (Limits.loose limits.max) in
+    let b : Size := measure second (Limits.loose limits.max) in
+    let cross : F64 := F64.max (Axis.cross axis a) (Axis.cross axis b) in
+    let main : F64 := Axis.main axis limits.max in
+    Axis.size axis main cross
 
 /// A `sized` box: its child's intrinsic size, overridden by a `fixed` length on
 /// either axis. `fill`/`shrink` leave that axis to the child, because the
@@ -329,6 +343,7 @@ pub def spec_length (axis : Axis) (spec : LayoutSpec) : Length :=
             match axis { Axis.horizontal => width, Axis.vertical => height },
         LayoutSpec.box width height _ =>
             match axis { Axis.horizontal => width, Axis.vertical => height },
+        LayoutSpec.split _ _ _ _ _ => Length.fill,
     }
 
 /// The weight a `Length` contributes to its line: `fill` is one part,
@@ -433,7 +448,29 @@ pub def layout (spec : LayoutSpec) (area : Rect) : LayoutNode :=
                 children := List.cons (layout child (sized_area area padding width height))
                     List.empty },
         LayoutSpec.box width height intrinsic => { bounds := area, children := List.empty },
+        LayoutSpec.split axis size grip first second =>
+            layout_split axis size grip first second area,
     }
+
+/// A split: two children, the first `size` units long from the near edge, the second
+/// starting one `grip` further along and filling the rest. Both take the full cross extent.
+#[terminating]
+def layout_split (axis : Axis) (size : F64) (grip : F64) (first : LayoutSpec)
+    (second : LayoutSpec) (area : Rect) : LayoutNode :=
+    let head : Rect := Rect.take_main area axis size in
+    let tail : Rect := Rect.offset_axis (Rect.take_main area axis size) axis grip in
+    let tail2 : Rect := tail_fill area axis tail in
+    let kids : List LayoutNode :=
+        List.cons (layout first head) (List.cons (layout second tail2) List.empty) in
+    let node : LayoutNode := { bounds := area, children := kids } in
+    node
+
+/// The rest of `area` along `axis`, starting where `tail` starts.
+def tail_fill (area : Rect) (axis : Axis) (tail : Rect) : Rect :=
+    let start : F64 := Axis.main axis (rect_size tail) in
+    let whole : F64 := Axis.main axis (rect_size area) in
+    let rest : F64 := F64.max 0.0 (whole - start) in
+    Rect.take_main (Rect.offset_axis area axis start) axis rest
 
 #[terminating]
 def layout_all (children : List LayoutSpec) (area : Rect) : List LayoutNode :=

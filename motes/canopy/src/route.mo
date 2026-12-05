@@ -70,6 +70,10 @@ pub def interactive (e : Element Msg) : Bool :=
         Element.button label on_press => true,
         Element.checkbox label checked on_toggle => true,
         Element.text_input id value px ink on_input => true,
+        // A splitter's grip is a control: a press on it sizes the panes, and
+        // `press_message` deliberately answers `none` for it (the message comes from
+        // `event.mo`'s `down_on`, which knows the pointer position the size needs).
+        Element.splitter id axis size grip step on_move first second => true,
         _ => false,
     }
 

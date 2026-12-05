@@ -16,7 +16,7 @@ use canopy_layout {Rect}
 use canopy_paint {Color}
 use lib::status {
     Interaction, Theme.button_style, Theme.card_style, Theme.field_style,
-    Theme.primary_style, box, interaction_of,
+    Theme.primary_style, Theme.splitter_style, box, interaction_of,
 }
 use lib::theme {Theme}
 
@@ -25,6 +25,7 @@ pub def tag_button : String := "button"
 pub def tag_primary : String := "primary-button"
 pub def tag_text_input : String := "text-input"
 pub def tag_card : String := "card"
+pub def tag_splitter : String := "splitter"
 
 /// The themed primitives for `d`: chrome under its content, overlays on top,
 /// clips preserved.
@@ -94,7 +95,21 @@ def chrome_tagged (tag : String) (t : Theme) (r : Rect) (i : Interaction) : List
     then field_box t r i
     else if String.beq tag tag_card
     then box t r (Theme.card_style t i) (Theme.stroke t)
+    // A splitter's `chrome` rect is its GRIP, not its box (`render.mo` emits it that
+    // way), so this fills exactly the bar the splitter's own neutral grip filled --
+    // the theme replaces that colour rather than stacking a second rectangle on top.
+    else if String.beq tag tag_splitter
+    then grip_fill t r i
     else List.empty
+
+/// A splitter's grip: one filled bar, coloured by the interaction.
+///
+/// One primitive, not `box`'s fill-plus-rim: a hairline bar with a hairline rim around it
+/// reads as a widget, and a splitter's grip should read as a seam until the pointer is
+/// on it.
+def grip_fill (t : Theme) (r : Rect) (i : Interaction) : List Primitive :=
+    let body : Primitive := Primitive.fill_rect r 0.0 (Theme.splitter_style t i) in
+    List.cons body List.empty
 
 /// A text input's box: a rim that doubles in weight when active, since colour
 /// alone is easy to miss on a light theme.

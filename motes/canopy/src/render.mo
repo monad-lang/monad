@@ -12,7 +12,7 @@
 /// `test_frame_indices_agree` pins it. If a future element ever needs two spec
 /// nodes (or none), that invariant breaks and every consumer here breaks with
 /// it -- which is why `lower.mo` states it so loudly.
-use canopy_layout {LayoutNode, Point, Rect, Size}
+use canopy_layout {Axis, LayoutNode, Point, Rect, Size}
 use canopy_paint {Color, PathCmd}
 use lib::types {Element, FontId, Primitive, SliderColors}
 use canopy_layout {TextMetrics}
@@ -59,6 +59,21 @@ def direct_children (e : Element Msg) : List (Element Msg) :=
         Element.scrollable sid child => List.cons child List.empty,
         Element.keyed key child => List.cons child List.empty,
         Element.styled kind child => List.cons child List.empty,
+        Element.splitter id axis size grip step on_move first second => splitter_children e,
+        _ => List.empty,
+    }
+
+/// A splitter's two panes, in layout order.
+///
+/// The GRIP is deliberately absent: it is a SPEC node (so the router can hit-test
+/// its rect) but not an element, and `elements` must hand back exactly one entry
+/// per ELEMENT or every index after the splitter drifts. `lower.mo`'s module note
+/// is the contract; this def is where the splitter keeps it.
+#[terminating]
+def splitter_children (e : Element Msg) : List (Element Msg) :=
+    match e {
+        Element.splitter id axis size grip step on_move first second =>
+            List.cons first (List.cons second List.empty),
         _ => List.empty,
     }
 
@@ -343,6 +358,7 @@ def is_control (e : Element Msg) : Bool :=
         Element.checkbox label checked on_toggle => true,
         Element.text_input id value px ink on_input => true,
         Element.slider id value lo hi colors on_change => true,
+        Element.splitter id axis size grip step on_move first second => true,
         _ => false,
     }
 
@@ -472,8 +488,49 @@ pub def prims_of (m : TextMetrics) (e : Element Msg) (r : Rect) : List Drawn :=
         Element.image width height handle => singleton (drawn r (Primitive.image r handle)),
         Element.slider id value lo hi colors on_change =>
             slider_prims r value lo hi colors,
+        // A splitter's grip is drawn NEUTRAL here for the same reason a slider's
+        // track is: the GEOMETRY is a layout fact, and a theme's job is colour. The
+        // rect is the box's far edge minus the grip, which is where `lower.mo` put
+        // the grip's spec child -- so what a theme colourises and what a pointer
+        // hovers are one rectangle.
+        Element.splitter id axis size grip step on_move first second =>
+            splitter_prims r (splitter_local_size r axis size) axis grip,
         _ => List.empty,
     }
+
+/// The split value a splitter of this box extent actually shows: `size`, clamped
+/// into `[0, max]`.
+///
+/// Clamping here rather than only in the router is what makes a model value that
+/// outran the box VISIBLE as a pinned grip instead of as a grip drawn outside the
+/// window -- the same reasoning `slider_fraction` clamps a knob into its track.
+pub def splitter_local_size (r : Rect) (axis : Axis) (size : F64) : F64 :=
+    let room : F64 := F64.max 0.0 (Axis.main axis (rect_size_of r)) in
+    if F64.gt size room then room else if F64.gt 0.0 size then 0.0 else size
+
+/// The rect of the grip inside a splitter's box `r`.
+///
+/// The ONE place the three halves agree: `lower.mo` puts the grip's spec child at
+/// `size` on the main axis with `grip` thickness, `prims_of` draws it there, and
+/// `event.mo`'s `grip_rect` hands the router the same rectangle. A second copy of
+/// this arithmetic is how a grip ends up drawn one place and hovering another.
+pub def grip_rect (r : Rect) (axis : Axis) (size : F64) (grip : F64) : Rect :=
+    let main : F64 := splitter_local_size r axis size in
+    let cross : F64 := Axis.cross axis (rect_size_of r) in
+    let origin : Point := Axis.point axis main 0.0 in
+    let dims : Size := Axis.size axis grip cross in
+    let out : Rect :=
+        { x := r.x + origin.x, y := r.y + origin.y, width := dims.width, height := dims.height } in
+    out
+
+def rect_size_of (r : Rect) : Size :=
+    let s : Size := { width := r.width, height := r.height } in s
+
+/// The grip's neutral fill, for a caller with no theme.
+def splitter_prims (r : Rect) (size : F64) (axis : Axis) (grip : F64) : List Drawn :=
+    let bar : Rect := grip_rect r axis size grip in
+    let ink : Color := Color.rgb 224i64 224i64 232i64 in
+    singleton (drawn bar (Primitive.fill_rect bar 0.0 ink))
 
 /// A slider's track and knob, in `r`'s coordinates.
 ///

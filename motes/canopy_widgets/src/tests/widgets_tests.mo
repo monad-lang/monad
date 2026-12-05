@@ -6,7 +6,7 @@
 // builder silently breaks -- the widget still draws, it just never lights up or
 // never keeps its caret.
 use canopy::types {Element, Primitive}
-use canopy_layout {Align, Edges, Length}
+use canopy_layout {Align, Axis, Edges, Length}
 use canopy_paint {Color}
 use canopy_layout {Rect, TextMetrics}
 use canopy::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
@@ -15,8 +15,8 @@ use canopy {display_list, Drawn.style, Drawn.key}
 use canopy_theme {Theme, light_of}
 use lib::widgets {
     button, card, checkbox, field_row, key_for, label, radio, scroll, slider,
-    slider_labelled, spacer, stack, tag_button, tag_card, tag_checkbox, tag_radio,
-    tag_slider, tag_text_input, text_input, toggler,
+    slider_labelled, spacer, split_pane, stack, tag_button, tag_card, tag_checkbox,
+    tag_radio, tag_slider, tag_splitter, tag_text_input, text_input, toggler,
 }
 
 /// 8 px per character, 16 px tall, so every rect below is arithmetic.
@@ -182,3 +182,38 @@ def test_a_stack_puts_its_children_in_order : Bool :=
     // Second below first, and the two rects are distinct -- the assertion that
     // matters is that the order the caller wrote survives layout, not the count.
     F64.gt b.y a.y && Bool.not (F64.beq a.y b.y)
+
+// ═══ Split panes ═══
+
+/// A split pane with two text panes, as a view with no messages.
+def split_view : Element Unit :=
+    split_pane theme "g" 120.0 10.0 Axis.horizontal
+        (Element.text "left" 16.0 ink_color) (Element.text "right" 16.0 ink_color)
+        (fn (_w : F64) => Unit.unit)
+
+#[test]
+def test_a_split_pane_is_tagged_so_the_theme_finds_the_grip : Bool :=
+    // The tag is what makes hover visible: `canopy_theme`'s `splitter` arm colours the
+    // grip's chrome item, and without the tag the bar would be the neutral grey the core
+    // draws and nothing else -- a grip a user cannot tell is grabbable.
+    has (tags split_view) tag_splitter
+
+#[test]
+def test_a_split_pane_is_keyed_under_its_id : Bool :=
+    // Keyed, so the runtime's hover/press slot follows the WIDGET across a reorder rather
+    // than the position: a settings pane above a form and a pane beside one must not share
+    // a slot because they landed at the same index.
+    //
+    // Asserted on the ELEMENT's own key rather than on the first display-list entry: a
+    // splitter draws no primitives of its own (the grip's bar comes from the theme's chrome
+    // item), so the first entry on the list belongs to the FIRST PANE's text, and reading
+    // it would be testing the wrong widget.
+    String.beq (Element.key split_view) (key_for "g" tag_splitter)
+
+#[test]
+def test_a_split_pane_keeps_both_panes_in_the_pre_order_walk : Bool :=
+    // The panes are the splitter's only element children, so a walk finds the splitter and
+    // both of its panes -- and the frame stays index-aligned, which is what makes a click
+    // on either pane land on it.
+    let frame : Frame Unit := layout_frame metrics split_view (area 400.0 400.0) in
+    I64.beq (List.length (Frame.elements frame)) (List.length (Frame.rects_of frame))

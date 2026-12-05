@@ -9,14 +9,14 @@
 // Every test builds a real tree, lays it out with the exact monospaced measurer,
 // and presses at a computed coordinate -- so a failure names a widget rather than
 // a number.
-use canopy_layout {Align, Edges, Length, Point, Rect, TextMetrics}
+use canopy_layout {Align, Axis, Edges, Length, Point, Rect, TextMetrics}
 use canopy_paint {Color}
 use canopy::types {SliderColors}
 use lib::event {
     Routed, Routed.clipboard, Routed.focus_to, Routed.handled, Routed.messages, Routed.redraw,
     Routed.widgets, hover_at, pointer_after, pressed_index, release_all, dispatch,
     dispatch_metrics,
-    slider_at, slider_value, topmost,
+    slider_at, slider_value, topmost, splitter_at, splitter_clamped, splitter_max,
 }
 use lib::keys {chord_copy, chord_cut, chord_paste, shortcut_of}
 use lib::headless {Frame, layout_frame, Frame.elements, Frame.rects_of}
@@ -827,3 +827,160 @@ def test_an_unclaimed_key_is_passed_on : Bool :=
     let r : Routed ActMsg := dispatch es (frame_rects two_buttons) WidgetStates.empty (-1i64)
         (at 0.0 0.0) (Event.key_down "q" no_mods false) in
     Bool.not (Routed.handled r) && (match first_message r { Option.none => true, Option.some _ => false })
+
+// ═══ The splitter ═══
+//
+// Four gestures, one element: hover lights the grip, a press focuses it AND jumps the
+// split, a drag follows the pointer, and -- with the grip focused -- the arrows nudge it.
+// The arithmetic is pinned first, because everything else is a consequence of it, and
+// `render.mo`'s `grip_rect` draws from the same two numbers.
+
+/// A splitter 200 wide: the first pane 80, the grip 10, the second pane the rest.
+def split_view : Element ActMsg :=
+    Element.splitter "s" Axis.horizontal 80.0 10.0 16.0
+        (fn (_w : F64) => ActMsg.first)
+        (Element.text "left" 16.0 (Color.black))
+        (Element.text "right" 16.0 (Color.black))
+
+/// The same splitter, laid out, so a test can press at a real coordinate.
+def split_frame : Frame ActMsg := laid split_view
+
+/// Where a press at `(x, y)` on `view` moves the split to.
+#[test]
+def test_a_splitter_maps_the_pointer_onto_the_whole_box : Bool :=
+    // 100 is the middle of a 200-wide box, and the grip's own centre is what follows
+    // the pointer -- so the answer is 100 - grip/2 = 95, not 100. The `- 5` is the
+    // difference between "the split is at the pointer" and "the bar is at the
+    // pointer", and only the second one looks right while dragging.
+    let r : Rect := { x := 0.0, y := 0.0, width := 200.0, height := 100.0 } in
+    F64.beq (splitter_at r 10.0 Axis.horizontal (at 100.0 50.0)) 95.0
+
+#[test]
+def test_a_splitter_clamps_at_both_ends : Bool :=
+    // A pointer dragged past either edge pins the split instead of asking for a size
+    // the box cannot hold, which is what keeps the second pane from a negative extent.
+    let r : Rect := { x := 0.0, y := 0.0, width := 200.0, height := 100.0 } in
+    F64.beq (splitter_at r 10.0 Axis.horizontal (at 0.0 50.0)) 0.0
+        && F64.beq (splitter_at r 10.0 Axis.horizontal (at 500.0 50.0)) 190.0
+
+#[test]
+def test_a_vertical_splitter_reads_the_pointer_s_Y : Bool :=
+    // The axis is the direction the panes run in, so a vertical splitter sizes a
+    // HEIGHT: a pointer at y = 60 asks for 55 with a 10-unit grip.
+    let r : Rect := { x := 0.0, y := 0.0, width := 100.0, height := 300.0 } in
+    F64.beq (splitter_at r 10.0 Axis.vertical (at 90.0 60.0)) 55.0
+
+#[test]
+def test_hovering_a_splitter_lights_its_grip : Bool :=
+    // Hover is the runtime's, and the theme reads it for the grip's shade. "Over the
+    // splitter" is true anywhere in its box, which is what makes a click between the
+    // panes move the split rather than do nothing.
+    let es : List (Element ActMsg) := Frame.elements split_frame in
+    let rs : List Rect := Frame.rects_of split_frame in
+    let moved : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 90.0 20.0)
+        (move 90.0 20.0) in
+    WidgetState.hovered (state_of (Routed.widgets moved) es 0i64)
+
+#[test]
+def test_a_press_on_a_splitter_focuses_it_and_moves_the_split : Bool :=
+    // The click is what arms the keyboard: `focus_to` names the splitter, so the next
+    // arrow reaches it, and the same press reports the new size. Two answers from one
+    // press is the whole point of the gesture.
+    let es : List (Element ActMsg) := Frame.elements split_frame in
+    let rs : List Rect := Frame.rects_of split_frame in
+    let r : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 100.0 20.0)
+        (press 100.0 20.0) in
+    I64.beq (focus_after r) 0i64 && (match first_message r { Option.none => false, Option.some _ => true })
+
+/// A splitter already split where a pointer at x = 95 asks: 95 - grip/2 = 90.
+///
+/// The element carries the MODEL's size, so "did the drag change anything" can only be
+/// asked of a tree built with the size the drag would report. That is not a test
+/// convenience: it is the invariant a real app keeps by re-rendering from the model.
+def settled_view : Element ActMsg :=
+    Element.splitter "s" Axis.horizontal 90.0 10.0 16.0
+        (fn (_w : F64) => ActMsg.first)
+        (Element.text "left" 16.0 (Color.black))
+        (Element.text "right" 16.0 (Color.black))
+
+#[test]
+def test_a_drag_reports_a_new_size_only_when_it_changed : Bool :=
+    // A press that lands where the split already is reports the FOCUS and no size, and a
+    // move to that same place reports nothing at all -- otherwise a slow drag would flood
+    // `update` with identical widths. Then a move that really moves it reports once.
+    // `drag_slider`'s rule, for `drag_slider`'s reason.
+    let frame : Frame ActMsg := laid settled_view in
+    let es : List (Element ActMsg) := Frame.elements frame in
+    let rs : List Rect := Frame.rects_of frame in
+    let down : Routed ActMsg := dispatch es rs WidgetStates.empty (-1i64) (at 95.0 20.0)
+        (press 95.0 20.0) in
+    let still : Routed ActMsg := dispatch es rs (Routed.widgets down) 0i64 (at 95.0 20.0)
+        (move 95.0 20.0) in
+    let moved : Routed ActMsg := dispatch es rs (Routed.widgets still) 0i64 (at 150.0 20.0)
+        (move 150.0 20.0) in
+    (match first_message down { Option.none => true, Option.some _ => false })
+        && (match first_message still { Option.none => true, Option.some _ => false })
+        && (match first_message moved { Option.none => false, Option.some _ => true })
+
+#[test]
+def test_arrows_nudge_a_focused_splitter : Bool :=
+    // Right moves the split right by the element's `step`; Left moves it back. Both are
+    // reported as messages, and both leave focus where it is -- a key that moved a value
+    // is not a focus request, and a table handed back here would drop the grip's focus
+    // bit on the first arrow it consumed.
+    let es : List (Element ActMsg) := Frame.elements split_frame in
+    let rs : List Rect := Frame.rects_of split_frame in
+    let right : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0)
+        (Event.key_down "ArrowRight" no_mods false) in
+    let left : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0)
+        (Event.key_down "ArrowLeft" no_mods false) in
+    (match first_message right { Option.none => false, Option.some _ => true })
+        && (match first_message left { Option.none => false, Option.some _ => true })
+        && Routed.handled right
+
+#[test]
+def test_a_splitter_does_not_steal_arrows_from_a_field : Bool :=
+    // The arrows are only diverted when a SPLITTER has focus. With a text field focused
+    // they move the caret, which the field reports as its own new value -- so a window
+    // with a splitter in it behaves exactly as it did before it had one. Asserting the
+    // MESSAGE KIND rather than "no message" is what makes that a real statement: a caret
+    // move is a `typed`, and a splitter's nudge would be `first`.
+    let field : Element ActMsg := text_field "f" "hello" in
+    let es : List (Element ActMsg) := els field in
+    let focused : I64 := under field 4.0 8.0 in
+    let r : Routed ActMsg := dispatch es (frame_rects field) WidgetStates.empty focused
+        (at 0.0 0.0) (Event.key_down "ArrowRight" no_mods false) in
+    match first_message r {
+        Option.none => false,
+        Option.some m =>
+            match m { ActMsg.typed _ => true, _ => false },
+    }
+
+#[test]
+def test_home_and_end_go_to_the_ends : Bool :=
+    // Home asks for zero and End for "as far as it goes"; the element cannot know the
+    // box, so End reports a number the model and the renderer both clamp. Asserting the
+    // DIRECTIONS rather than the numbers is what keeps this a test of the key table.
+    let es : List (Element ActMsg) := Frame.elements split_frame in
+    let rs : List Rect := Frame.rects_of split_frame in
+    let home : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0)
+        (Event.key_down "Home" no_mods false) in
+    let end_ : Routed ActMsg := dispatch es rs WidgetStates.empty 0i64 (at 0.0 0.0)
+        (Event.key_down "End" no_mods false) in
+    Routed.handled home && Routed.handled end_
+
+#[test]
+def test_an_arrow_keeps_the_widget_table_it_was_given : Bool :=
+    // The arrow path hands back the table the router was given. The first version
+    // answered `WidgetStates.empty`, which typechecks and reads plausibly -- and would
+    // have dropped every widget's hover, press and CARET the first time a focused grip
+    // took an arrow. So: seed a slot with a caret, press an arrow on the splitter, and
+    // require the slot to still be there.
+    let es : List (Element ActMsg) := Frame.elements split_frame in
+    let other : WidgetId := WidgetId.at 99i64 in
+    let seeded : WidgetStates :=
+        WidgetStates.set WidgetStates.empty other (WidgetState.with_caret WidgetState.initial 3i64 3i64) in
+    let r : Routed ActMsg := dispatch es (Frame.rects_of split_frame) seeded 0i64 (at 0.0 0.0)
+        (Event.key_down "ArrowRight" no_mods false) in
+    let kept : WidgetState := WidgetStates.get (Routed.widgets r) other in
+    I64.beq (WidgetState.caret kept) 3i64

@@ -50,5 +50,6 @@ pub use lib::widget_loop {
     apply_msg, run_command, run_batch, queue_timer,
     due_timer, drop_timer, earliest, wait_ms,
     frame_prims, WidgetOutcome, WidgetOutcome.frames, WidgetOutcome.why, run_widgets,
+    program_with_keys, program_with_images_keys, Program.on_key,
     time_is_up,
 }

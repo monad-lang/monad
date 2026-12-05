@@ -1,10 +1,28 @@
-// A widget gallery: every widget in `canopy_widgets`, in a window, driven by the
-// widget-aware loop.
+// A widget gallery: every widget in `canopy_widgets`, in a resizable window, driven by
+// the widget-aware loop.
 //
 // This is Phase 6's gate. Where `canopy_counter.mo` proves one button can be clicked
 // in a real window, this proves the whole vocabulary works TOGETHER: a text field's
 // caret survives a keystroke, a slider's value follows a drag, a toggler flips, a
-// checkbox checks, and the theme paints a hover shade for all of them.
+// checkbox checks, the theme paints a hover shade for all of them -- and a SPLIT PANE
+// resizes the gallery the way a real app's side panel does.
+//
+// ## What "resizable" means here, in four gestures
+//
+//   * **hover** -- the grip between the panes lights up (`canopy_theme`'s
+//     `splitter` tag, driven by the runtime's hover flag);
+//   * **click** -- a press on the grip focuses it, so one click arms the keyboard;
+//   * **drag** -- the grip follows the pointer, and `update` stores the new width in
+//     the model (the element carries no state: a pane width is part of what the app
+//     shows);
+//   * **keyboard** -- with the grip focused, Left/Right move the split by the
+//     element's `step`, Home parks it at zero and End pushes it to the far edge.
+//
+// The window itself is resizable too (`sdl3::Window.create` asks for
+// `window_resizable`, and `canopy_desktop`'s loop handles `Event.resized`), so the
+// panes are re-laid out at whatever size the window is. That path is
+// `scripts/check-canopy-resize.sh`'s subject; this example is the one that proves the
+// CONTENT resize.
 //
 // It is also the pixel gate for the theme: the run samples the frame it presented and
 // exits non-zero if a button's rim is not where the theme says it is.
@@ -26,21 +44,36 @@
 #![mote { name := "canopy_widgets_example", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_desktop, canopy_widgets, sdl3, trunk] }]
 
 use canopy::types {Element}
-use canopy_layout {Length, TextMetrics}
+use canopy_layout {Axis, Length, TextMetrics}
 use canopy_paint {Color}
 use canopy_theme {Theme, light_of}
 use canopy_widgets::widgets {
     button, card, checkbox, divider, field_row, heading, image, page, radio, slider_labelled,
-    spaced, stack, text_input, toggler,
+    spaced, split_pane, stack, text_input, toggler,
 }
 use canopy_desktop {
-    Program, WidgetOutcome.frames, WidgetOutcome.why, program_with_images, run_widgets,
+    Program, WidgetOutcome.frames, WidgetOutcome.why, program_with_images_keys, run_widgets,
 }
 use canopy_raster {Image, ImageStore, ImageStore.add, ImageStore.empty, decode_ppm}
 use std::io {IO.println}
 use std::parse {Parse.i64}
 use canopy_text {metrics}
 use trunk::command {Command}
+
+/// How wide the gallery pane starts, and the bounds a resize is held inside.
+///
+/// The minimum is what keeps the form usable: below it the labels and the controls
+/// collide. The maximum is a sanity bound rather than a layout one -- the solver would
+/// happily lay out a 4000-unit pane, and the grip would be off-screen.
+def start_width : F64 := 380.0
+
+def min_width : F64 := 200.0
+
+def max_width : F64 := 560.0
+
+/// The grip's thickness, in logical units. Ten is a bar a pointer can find; four reads
+/// as a hairline and is fiddly to grab.
+def grip_width : F64 := 10.0
 
 /// The program's model: one fact per widget, so a test can name them.
 struct Model {
@@ -49,6 +82,13 @@ struct Model {
     volume : F64,
     enabled : Bool,
     chosen : I64,
+    /// The gallery pane's width, in logical units. The app owns it because a pane width
+    /// is something a user would expect to be remembered -- unlike a scroll offset or a
+    /// caret, which are views onto the same data.
+    width : F64,
+    /// How the last interaction arrived, which the status line shows. `"hover"`,
+    /// `"click"`, `"drag"`, `"key <name>"` or `""` before anything happened.
+    last : String,
 }
 
 /// The program's messages.
@@ -58,9 +98,18 @@ type Msg {
     volume_changed (v : F64),
     toggled (b : Bool),
     chose (i : I64),
+    /// The split moved, by a drag or by a key.
+    resized (w : F64),
+    /// A key nothing claimed. The loop hands over every keystroke no widget wanted,
+    /// which is how an app-level shortcut table is expressed.
+    keyed (k : String),
 }
 
 /// The model the window opens with.
+///
+/// `last` starts EMPTY so the status line can say "nothing yet" rather than claiming an
+/// interaction that never happened -- and so a test can tell "the app ran" from "a user
+/// gesture reached it".
 def start : Model :=
     let m : Model := {
         clicks := 0i64,
@@ -68,6 +117,8 @@ def start : Model :=
         volume := 40.0,
         enabled := true,
         chosen := 0i64,
+        width := start_width,
+        last := "",
     } in m
 
 /// Fold one message.
@@ -84,13 +135,31 @@ def update (m : Model) (msg : Msg) : Pair Model (Command Unit Msg Unit) :=
         Msg.volume_changed v => Pair.pair (at_volume m v) (Command.none),
         Msg.toggled b => Pair.pair (switched m b) (Command.none),
         Msg.chose i => Pair.pair (chosen m i) (Command.none),
+        Msg.resized w => Pair.pair (resized m w "drag") (Command.none),
+        Msg.keyed k => folded_key m k,
     }
 
+/// The key arm: a quit on Escape, a nudge on an arrow, a note of anything else.
+///
+/// The arrows are for a window whose focus is NOT on the grip. A focused splitter claims
+/// them in `canopy::event`, before an app sees anything -- so this handler runs for a
+/// grip that has no focus, which is exactly the state a user is in after clicking
+/// elsewhere. Both paths end in the same `Msg.resized`, so the model has one way to
+/// learn about a resize however it arrived.
+def folded_key (m : Model) (k : String) : Pair Model (Command Unit Msg Unit) :=
+    if String.beq k "Escape"
+    then Pair.pair (noted m "quit") Command.quit
+    else if String.beq k "ArrowLeft"
+    then Pair.pair (resized m (m.width - 16.0) "key left") (Command.none)
+    else if String.beq k "ArrowRight"
+    then Pair.pair (resized m (m.width + 16.0) "key right") (Command.none)
+    else Pair.pair (noted m (String.concat "key " k)) (Command.none)
+
 /// The model with one more click.
-def bump (m : Model) : Model := { m with clicks := I64.add m.clicks 1i64 }
+def bump (m : Model) : Model := { m with clicks := I64.add m.clicks 1i64, last := "click" }
 
 /// The model with a new name.
-def renamed (m : Model) (s : String) : Model := { m with name := s }
+def renamed (m : Model) (s : String) : Model := { m with name := s, last := "typing" }
 
 /// The model at a new volume.
 def at_volume (m : Model) (v : F64) : Model := { m with volume := v }
@@ -101,25 +170,69 @@ def switched (m : Model) (b : Bool) : Model := { m with enabled := b }
 /// The model with a different radio option chosen.
 def chosen (m : Model) (i : I64) : Model := { m with chosen := i }
 
+/// The model with a note about what just happened.
+def noted (m : Model) (what : String) : Model := { m with last := what }
+
+/// The model at a new pane width, clamped to what stays usable, with a note.
+///
+/// The clamp is here rather than only in the element for the reason a model owns its own
+/// invariants: `canopy::event` reports whatever the pointer asked for (bounded by the
+/// window), and a width below zero is not a width. `WidgetState`'s clamp is what keeps
+/// the DRAWING honest; this is what keeps the value a caller reads.
+def resized (m : Model) (w : F64) (how : String) : Model :=
+    let want : F64 := if F64.gt w max_width then max_width else if F64.gt min_width w then min_width else w in
+    { m with width := want, last := how }
+
 /// The window.
 ///
 /// Laid out as a card with a heading, a field row, a slider, a row of small controls
-/// and a button, which is what a settings screen looks like. The point is coverage
-/// rather than taste: every widget appears at least once.
+/// and a button, which is what a settings screen looks like -- beside an inspector pane
+/// the grip resizes. The point is coverage rather than taste: every widget appears at
+/// least once, and every one of the four splitter gestures is reachable.
 def view (m : Model) : Element Msg :=
     let t : Theme := light_of unit in
     page 12.0 16.0 [
         heading "Canopy widgets" (Theme.text t),
-        card "form" (stack 10.0 [
-            field "Name" 80.0 (text_input t "name" m.name 15.0 Msg.typed) t,
-            slider_labelled t "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
-            row_of_controls m t,
-            divider "sep" (Theme.border t),
-            picture_row t,
-            button t "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
-                (Length.fixed 140.0) Msg.clicked,
-        ]),
+        Element.text (status_line m) 13.0 (Theme.muted t),
+        split_pane t "gallery" m.width grip_width Axis.horizontal
+            (gallery m t) (inspector m t) Msg.resized,
     ]
+
+/// The gallery half: the form the other gates assert on.
+def gallery (m : Model) (t : Theme) : Element Msg :=
+    card "form" (stack 10.0 [
+        field "Name" 80.0 (text_input t "name" m.name 15.0 Msg.typed) t,
+        slider_labelled t "volume" "Volume" m.volume 0.0 100.0 Msg.volume_changed,
+        row_of_controls m t,
+        divider "sep" (Theme.border t),
+        picture_row t,
+        button t "press" (String.concat "Clicked " (I64.to_string m.clicks)) 15.0
+            (Length.fixed 140.0) Msg.clicked,
+    ])
+
+/// The inspector half: what the split is doing, so a person can see the gestures land.
+///
+/// This is the example's own instrumentation rather than a widget: `I64.to_string
+/// (F64.to_i64 m.width)` is the number a drag changes, and `m.last` is the gesture that
+/// changed it. A `monad run` of this file shows both moving as you drag the bar.
+def inspector (m : Model) (t : Theme) : Element Msg :=
+    card "inspector" (stack 8.0 [
+        heading "Inspector" (Theme.text t),
+        Element.text (String.concat "gallery " (String.concat (I64.to_string (F64.to_i64 m.width)) " px"))
+            14.0 (Theme.text t),
+        Element.text (String.concat "last: " (label_of m)) 13.0 (Theme.muted t),
+        Element.text "drag the bar, or focus it and press an arrow" 12.0 (Theme.muted t),
+        Element.text "Escape quits" 12.0 (Theme.muted t),
+    ])
+
+/// `m.last`, or `"nothing yet"` before any interaction.
+def label_of (m : Model) : String :=
+    if String.is_empty m.last then "nothing yet" else m.last
+
+/// The one-line status the page shows under the heading.
+def status_line (m : Model) : String :=
+    String.concat "clicked " (String.concat (I64.to_string m.clicks)
+        (String.concat " times; " (String.concat (label_of m) "")))
 
 /// A label beside a control.
 def field (l : String) (w : F64) (control : Element Msg) (t : Theme) : Element Msg :=
@@ -163,7 +276,8 @@ def swatch_handle : I64 := 1i64
 /// `frames=1` the gate rejects. It also carries the image store, so the swatch's pixels
 /// reach the frame.
 def program (images : ImageStore) : Program Model Msg :=
-    program_with_images start update view (Command.after 100i64 Msg.clicked) images
+    program_with_images_keys start update view (Command.after 100i64 Msg.clicked) images
+        Msg.keyed
 
 /// The program's image store: one decoded 2x1 swatch.
 def swatch_store : IO ImageStore := do {
@@ -210,11 +324,28 @@ def quit_after : IO I64 := do {
     }
 }
 
+/// The report line: the frame count and why the run stopped.
+///
+/// `why` is `quit_after_ms` for a bounded run (`CANOPY_QUIT_MS`), `quit` when Escape ended
+/// it, and `close_requested` when the window was closed -- so the line distinguishes "the
+/// budget ran out" from "the app quit itself", which is what lets a gate prove the key path
+/// as well as the frame path.
+///
+/// The pane width is deliberately NOT in this line: the loop does not hand its final model
+/// back (the model belongs to the app), so anything reported here would be the STARTING
+/// width, which says nothing about the run. The splitter's geometry is pinned by
+/// `canopy_layout`'s split tests and by `canopy_widgets`' pre-order test; this line's job is
+/// the loop.
+def summary (frames : I64) (why : String) : String :=
+    String.concat "canopy-widgets: ok frames="
+        (String.concat (I64.to_string frames) (String.concat " why=" why))
+
 /// Open the window, run for `ms`, and report.
 ///
 /// The report is one line on stdout, which is what `scripts/check-canopy-widgets.sh`
 /// greps: a run that opened the window, presented frames and closed cleanly says
-/// `ok` with the count.
+/// `ok` with the count and WHY it stopped -- `quit_after_ms` for a bounded run, `quit`
+/// when Escape ended it, `close_requested` when the window was closed.
 pub def main : IO I64 := do {
     let m : TextMetrics := metrics unit;
     let background : Color := Color.rgb 250i64 250i64 252i64;
@@ -227,10 +358,7 @@ pub def main : IO I64 := do {
             IO.pure 1i64
         },
         Result.ok o => do {
-            let line : String := String.concat "canopy-widgets: ok frames="
-                (String.concat (I64.to_string (WidgetOutcome.frames o))
-                    (String.concat " why=" (WidgetOutcome.why o)));
-            IO.println line;
+            IO.println (summary (WidgetOutcome.frames o) (WidgetOutcome.why o));
             IO.pure 0i64
         },
     }

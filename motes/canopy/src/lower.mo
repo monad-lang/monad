@@ -36,7 +36,19 @@ pub def flex_style (axis : Axis) (spacing : F64) (align : Align) : LayoutStyle :
         gap := spacing, padding := Edges.zero, wrap := false }
 
 /// A zero-size intrinsic, for a leaf that states its extent through `sized`.
-def zero_size : Size := { width := 0.0, height := 0.0 }
+pub def zero_size : Size := { width := 0.0, height := 0.0 }
+
+/// `child` sized `main` on `axis` and `cross` across it.
+///
+/// `LayoutSpec.sized` takes a width and a height, so a caller working in main/cross
+/// terms has to put them in the right slots -- naming that here is what keeps
+/// `splitter_spec` from being an axis `match` inside an arm.
+pub def sized_on (axis : Axis) (main : Length) (cross : Length) (child : LayoutSpec)
+    : LayoutSpec :=
+    match axis {
+        Axis.horizontal => LayoutSpec.sized Edges.zero main cross child,
+        Axis.vertical => LayoutSpec.sized Edges.zero cross main child,
+    }
 
 /// A `container`: one `sized` child inside a padded box. Its own def because a
 /// `let` cannot head a match arm.
@@ -49,6 +61,31 @@ def container_spec (m : TextMetrics) (padding : Edges) (width : Length) (height 
 /// call rather than a nested construction.
 def text_spec (m : TextMetrics) (s : String) (px : F64) : LayoutSpec :=
     LayoutSpec.leaf (TextMetrics.size_of m s px)
+
+/// A splitter's spec: ONE `LayoutSpec.split` node with the two panes as its children.
+///
+/// ## Why its own constructor
+///
+/// The contract is one spec node per element, and a splitter HAS two element children
+/// (`direct_children` reports both panes) -- so its spec must be a node with exactly the
+/// two pane specs under it. Three other shapes were tried and each fails somewhere:
+///
+///   * a `flex` of `[head, grip, tail]` puts the GRIP in the child list, so the tree has a
+///     node with no element behind it and every index after the splitter drifts. The
+///     alignment test caught precisely this.
+///   * a `flex` of `[head, tail]` distributes the MAIN axis right but leaves each pane its
+///     intrinsic CROSS extent, so the panes are as tall as a text run rather than as tall
+///     as the box.
+///   * a `box` is a leaf: the panes would lose their rects and stop being clickable.
+///
+/// A split is not a distribution question anyway -- the gap between the panes is not an
+/// element, and both panes take the full cross extent. `canopy_layout` owns that shape
+/// (`LayoutSpec.split`), so the geometry lives in one place and `event.mo`'s `grip_rect`
+/// reads the same numbers.
+#[terminating]
+def splitter_spec (m : TextMetrics) (axis : Axis) (size : F64) (grip : F64)
+    (first : Element Msg) (second : Element Msg) : LayoutSpec :=
+    LayoutSpec.split axis size grip (tree_spec m first) (tree_spec m second)
 
 /// The layout tree for `e`. One spec node per element -- see the module doc.
 #[terminating]
@@ -87,6 +124,11 @@ pub def tree_spec (m : TextMetrics) (e : Element Msg) : LayoutSpec :=
         // size to report. `box` is the LEAF form, so it stays one spec node.
         Element.slider id value lo hi colors on_change =>
             LayoutSpec.box (Length.fill) (Length.fixed slider_height) zero_size,
+        // A splitter is one node whose two children are the panes: the grip is a
+        // third SPEC child (so it gets a rect the router can hit-test) but it is not
+        // an ELEMENT child, so `elements` still reports one node per element.
+        Element.splitter id axis size grip step on_move first second =>
+            splitter_spec m axis size grip first second,
         // A tag wraps without changing the layout, exactly as `keyed` does: one
         // wrapping `sized` node with the child inside, so the pre-order shape --
         // and every index the router uses -- is unchanged.

@@ -60,6 +60,10 @@ pub type Role {
     /// A leaf that draws itself and reports nothing: a chart, a custom control whose
     /// author has not described it.
     canvas,
+    /// A grip between two panes that can be dragged or moved with an arrow key. Its
+    /// `value` is the split in logical units, so a screen reader can announce the
+    /// change and a user can tell it apart from a decorative separator.
+    splitter,
 }
 
 /// One node of the tree.
@@ -252,6 +256,8 @@ pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) :
         Element.keyed key child => node_for child area focused index,
         Element.slider id value lo hi colors on_change =>
             value_node Role.slider id (I64.to_string (F64.to_i64 value)) area index focused,
+        Element.splitter id axis size grip step on_move first second =>
+            value_node Role.splitter id (I64.to_string (F64.to_i64 size)) area index focused,
         Element.image w h handle => leaf Role.image "" "" area,
         Element.styled kind child => node_nested child area focused index,
     }
@@ -380,6 +386,7 @@ pub def role_name (r : Role) : String :=
         Role.group => "group",
         Role.scroll_view => "scroll_view",
         Role.canvas => "canvas",
+        Role.splitter => "splitter",
     }
 
 /// The whole tree, one line per node, in pre-order.

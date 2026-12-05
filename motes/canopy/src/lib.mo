@@ -27,8 +27,9 @@ pub use canopy_layout {
     Limits.unbounded, Limits.exactly, Limits.loose,
     Point, Point.origin, Size, Size.zero,
     Rect, Rect.zero, Rect.contains, Rect.center, Rect.pad, Rect.expand, Rect.round,
-    Rect.offset, Rect.intersect,
+    Rect.offset, Rect.offset_axis, Rect.take_main, Rect.intersect,
     Axis.main, Axis.cross, Axis.main_insets, Axis.cross_insets, Axis.size, Axis.point,
+    Axis.gap_insets,
     LayoutStyle, LayoutSpec, LayoutNode,
     measure, layout, spec_length, fixed_or,
     TextMetrics, TextMetrics.of, TextMetrics.monospace, TextMetrics.size_of,
@@ -78,6 +79,7 @@ pub use lib::render {
     display_list, display_items, display_items_state, scroll_extents,
     elements, rects, rect_at, element_at, prims_of,
     damage, same_drawn, same_primitive, present_in,
+    grip_rect, splitter_local_size,
 }
 
 pub use lib::route {
@@ -126,6 +128,7 @@ pub use lib::event {
     topmost, rect_at, element_at, hover_at,
     press_at, release_all, pressed_index,
     knob_size, slider_at, slider_value,
+    splitter_at, splitter_max, splitter_clamped, consumed_by, focus_and_say,
 }
 
 // Portable key names, and what each means to a text field.

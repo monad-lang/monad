@@ -26,12 +26,14 @@ use canopy {
 }
 use canopy_layout {Rect}
 use canopy_paint {Color}
-use lib::paint {is_active, tag_button, tag_card, tag_primary, tag_text_input, themed}
+use lib::paint {
+    is_active, tag_button, tag_card, tag_primary, tag_splitter, tag_text_input, themed,
+}
 use lib::status {
     Interaction, Style, box, interaction_of, Theme.button_style,
     Theme.card_style, Theme.field_style, Theme.knob, Theme.primary_style,
-    Theme.slider_fill, Theme.slider_knob, Theme.slider_track, Theme.track_off,
-    Theme.track_on, Theme.toggler_style,
+    Theme.slider_fill, Theme.slider_knob, Theme.slider_track, Theme.splitter_style,
+    Theme.track_off, Theme.track_on, Theme.toggler_style,
 }
 use lib::theme {
     Theme, Theme.accent, Theme.bg, Theme.border, Theme.control, Theme.radius, Theme.stroke,
@@ -258,3 +260,32 @@ def test_the_two_presets_differ_in_every_token_a_box_uses : Bool :=
     Bool.not (same_color (Theme.surface t) (Theme.surface d))
         && Bool.not (same_color (Theme.bg t) (Theme.bg d))
         && Bool.not (same_color (Theme.text t) (Theme.text d))
+
+// ═══ The splitter grip ═══
+//
+// The grip is the one piece of chrome whose whole job is to say "this bar can be
+// dragged, and you are dragging it". So the test is the ladder, not the colours: four
+// interactions must resolve to four distinguishable shades, or the bar will look stuck.
+
+#[test]
+def test_a_splitter_grip_changes_shade_for_every_interaction : Bool :=
+    let idle : Color := Theme.splitter_style t Interaction.idle in
+    let over : Color := Theme.splitter_style t Interaction.hovered in
+    let down : Color := Theme.splitter_style t Interaction.pressed in
+    let focus : Color := Theme.splitter_style t Interaction.focused in
+    Bool.not (same_color idle over) && Bool.not (same_color over down)
+        && Bool.not (same_color idle focus)
+
+#[test]
+def test_a_splitter_tag_draws_one_bar_and_nothing_else : Bool :=
+    // ONE primitive: a grip is a seam until the pointer is on it, so it must not get
+    // `box`'s fill-plus-rim (which would read as a widget) and it must not double up with
+    // the neutral bar `render.mo` already drew. The entry's own primitive is the only
+    // other item, which is the pass-through every themed list has.
+    I64.beq (List.length (chrome_of (tagged_entry tag_splitter false false false) t)) 2i64
+
+#[test]
+def test_a_splitter_grip_is_accented_when_held : Bool :=
+    // Held is the strongest state, so it is the theme's interactive colour -- the same
+    // signal a pressed button's rim gives.
+    same_color (Theme.splitter_style t Interaction.pressed) (Theme.accent t)

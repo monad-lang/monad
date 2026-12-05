@@ -150,6 +150,34 @@ pub def Theme.slider_knob (t : Theme) (i : Interaction) : Color :=
         _ => Theme.muted t,
     }
 
+/// A splitter's grip at rest: the hairline colour, so the bar reads as a seam rather
+/// than as a control nobody asked for.
+pub def Theme.grip_idle (t : Theme) : Color := Theme.border t
+
+/// A splitter's grip under the pointer, and while it is held.
+///
+/// Four distinct shades rather than two, for the reason the button ladder has three: a
+/// user has to be able to tell "this bar can be dragged" from "I am dragging it", and a
+/// hover that looked like a press would make the grip feel stuck.
+pub def Theme.grip_hovered (t : Theme) : Color := Color.mix (Theme.border t) (Theme.accent t) 0.45
+
+/// A splitter's grip while the pointer is held on it.
+pub def Theme.grip_pressed (t : Theme) : Color := Theme.accent t
+
+/// A splitter's grip while it has keyboard focus: the accent, at a weight the focused
+/// FIELD's rim uses, so arrow-driven resizing is visibly armed.
+pub def Theme.grip_focused (t : Theme) : Color := Theme.accent t
+
+/// The grip colour for an interaction.
+pub def Theme.splitter_style (t : Theme) (i : Interaction) : Color :=
+    match i {
+        Interaction.hovered => Theme.grip_hovered t,
+        Interaction.pressed => Theme.grip_pressed t,
+        Interaction.focused => Theme.grip_focused t,
+        Interaction.disabled => Theme.border t,
+        Interaction.idle => Theme.grip_idle t,
+    }
+
 /// A radio's dot when selected.
 pub def Theme.radio_on (t : Theme) : Color := Theme.accent t
 

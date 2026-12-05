@@ -150,6 +150,16 @@ pub type LayoutSpec {
     /// one `sized` box exactly one spec node: Canopy's `Element.container` maps
     /// to it one-for-one, and the router depends on that being total.
     sized (padding : Edges) (width : Length) (height : Length) (child : LayoutSpec),
+    /// A split: one spec node, its children the two panes, laid out on `axis` with the
+    /// first `size` units long and a `grip`-thick gap between them.
+    ///
+    /// Its own constructor rather than a `flex`, because a split is not a distribution
+    /// question: the panes are NOT the children a flex would see (the grip is not an
+    /// element), and both panes take the full CROSS extent rather than their intrinsic
+    /// one. It is not a `box` for the same reason a `box` cannot carry children -- the
+    /// panes have to get rects, or they stop being clickable.
+    split (axis : Axis) (size : F64) (grip : F64)
+        (first : LayoutSpec) (second : LayoutSpec),
     /// A LEAF with explicit sizing: one node, no child. This is what a `canvas`
     /// needs -- it states its extent through `Length` but has nothing to lay
     /// out inside -- and it exists so that "one spec node per element" stays
@@ -211,6 +221,17 @@ pub def Axis.cross (axis : Axis) (s : Size) : F64 :=
     match axis {
         horizontal => s.height,
         vertical => s.width,
+    }
+
+/// Insets that push a child `n` units along `axis` without padding its cross axis.
+///
+/// The one operation a SPLIT expresses: the second pane starts one grip further along,
+/// which `Rect.pad` reads as an inset on the axis the panes run on. Stating it here keeps
+/// the "which side does this axis mean" question in the file that owns `Edges`.
+pub def Axis.gap_insets (axis : Axis) (n : F64) : Edges :=
+    match axis {
+        horizontal => { top := 0.0, right := 0.0, bottom := 0.0, left := n },
+        vertical => { top := n, right := 0.0, bottom := 0.0, left := 0.0 },
     }
 
 /// The sum of the two main-axis insets.
@@ -277,6 +298,26 @@ pub def Rect.expand (r : Rect) (e : Edges) : Rect :=
 /// `r` moved by `(dx, dy)`.
 pub def Rect.offset (r : Rect) (dx : F64) (dy : F64) : Rect :=
     { x := r.x + dx, y := r.y + dy, width := r.width, height := r.height }
+
+/// `r` moved `n` units along `axis`: right on a horizontal axis, down on a vertical one.
+///
+/// The counterpart of `Axis.point`, for the case where a caller has a distance along an
+/// axis rather than a coordinate pair -- a split's second pane starts one grip along.
+pub def Rect.offset_axis (r : Rect) (axis : Axis) (n : F64) : Rect :=
+    match axis {
+        Axis.horizontal => Rect.offset r n 0.0,
+        Axis.vertical => Rect.offset r 0.0 n,
+    }
+
+/// `r` shrunk to `main` along `axis`, keeping its near edge. The cross axis is untouched.
+///
+/// What a box that states only its MAIN extent needs: a `Length` reaches a LEAF through
+/// `box`, which takes one per axis, and the cross extent is the solver's business.
+pub def Rect.take_main (r : Rect) (axis : Axis) (main : F64) : Rect :=
+    match axis {
+        Axis.horizontal => { x := r.x, y := r.y, width := main, height := r.height },
+        Axis.vertical => { x := r.x, y := r.y, width := r.width, height := main },
+    }
 
 /// The overlap of `a` and `b`, or a zero-size rect at `a`'s origin when they do
 /// not overlap. A clip is an intersection, not a union.

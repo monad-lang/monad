@@ -5,7 +5,7 @@
 // lay it out, works out the pixel a widget occupies from the laid-out rects,
 // and presses there -- which is exactly what a shell does when a user clicks,
 // minus the window.
-use canopy_layout {Align, Edges, Length, Point, Rect, Size}
+use canopy_layout {Align, Axis, Edges, Length, Point, Rect, Size}
 use canopy_paint {Color}
 use lib::types {Element, Event, Modifiers, MouseButton}
 use canopy_layout {TextMetrics, TextMetrics.monospace}
@@ -362,6 +362,13 @@ def test_every_element_shape_keeps_the_frame_aligned : Bool :=
         Element.stack [Element.text "a" 16.0 black, Element.text "b" 16.0 black],
         Element.scrollable "s" (Element.text "y" 16.0 black),
         Element.keyed "k" (Element.text "z" 16.0 black),
+        // A splitter contributes ONE spec node (its grip is a third spec CHILD, not an
+        // element), so the two panes are its only element children and every index after
+        // it lands where the router expects. This arm is the one that would catch a
+        // splitter implemented as a `row` of three children.
+        Element.splitter "sp" Axis.horizontal 60.0 10.0 16.0
+            (fn (_w : F64) => CounterMsg.reset)
+            (Element.text "l" 16.0 black) (Element.text "r" 16.0 black),
     ] in
     all_aligned shapes
 

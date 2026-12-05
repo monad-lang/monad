@@ -24,9 +24,12 @@ pub use lib::status {
     Theme.track_off, Theme.track_on, Theme.knob, Theme.toggler_style,
     Theme.slider_track, Theme.slider_fill, Theme.slider_knob,
     Theme.radio_on, Theme.radio_off,
+    Theme.grip_idle, Theme.grip_hovered, Theme.grip_pressed, Theme.grip_focused,
+    Theme.splitter_style,
 }
 
 // The tag-driven paint pass: what replaced Phase 5's index-based `Specs`.
 pub use lib::paint {
-    themed, plain, tag_button, tag_primary, tag_text_input, tag_card, is_active,
+    themed, plain, tag_button, tag_primary, tag_text_input, tag_card, tag_splitter,
+    is_active,
 }

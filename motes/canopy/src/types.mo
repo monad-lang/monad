@@ -4,7 +4,7 @@
 /// decodes platform input into `Event`, the renderer draws `Primitive`, and a
 /// runtime diffs `Subscription`; the `Element` tree in between is pure data an
 /// `update` can be tested against without any of them.
-use canopy_layout {Align, Edges, Length, Point, Rect, Size}
+use canopy_layout {Align, Axis, Edges, Length, Point, Rect, Size}
 use canopy_paint {Color, PathCmd}
 
 // ═══ Colour and drawing ═══
@@ -202,9 +202,10 @@ pub def SliderColors.mono : SliderColors :=
 /// not a trait implementation, so `Element Msg` stays inspectable by routing,
 /// hit-testing and the headless harness.
 ///
-/// `id` appears on the two constructors whose RUNTIME state has to survive a
-/// re-render (`text_input`'s cursor, `scrollable`'s offset): the solver's path
-/// hash moves when a sibling is inserted, an explicit id does not.
+/// `id` appears on the constructors whose RUNTIME state has to survive a
+/// re-render (`text_input`'s cursor, `scrollable`'s offset, a `splitter`'s
+/// position): the solver's path hash moves when a sibling is inserted, an
+/// explicit id does not.
 pub type Element (Msg : Type) {
     text (s : String) (px : F64) (c : Color),
     button (label : Element Msg) (on_press : Option Msg),
@@ -232,6 +233,31 @@ pub type Element (Msg : Type) {
     /// `canvas` reports nothing.
     slider (id : String) (value : F64) (min : F64) (max : F64)
         (colors : SliderColors) (on_change : F64 -> Msg),
+    /// Two panes with a grip between them that the user drags -- or nudges with an
+    /// arrow key -- to move the split.
+    ///
+    /// `first` takes exactly `size` MAIN-axis units measured from the element's near
+    /// edge and `second` takes whatever is left; `grip` is the separator's thickness,
+    /// drawn in the gap between them. `axis` is the direction the panes are laid out
+    /// in, so a `vertical` splitter sizes `first`'s HEIGHT and reads pointer Y.
+    /// `step` is how far one arrow-key press moves the split, and `on_move` reports a
+    /// new `size`.
+    ///
+    /// `on_move` is not decoration: the size the layout uses comes from the MODEL, so
+    /// a drag that only changed runtime state would move the grip without moving the
+    /// panes. Unlike a `scrollable`'s offset, a split is part of what the app is
+    /// showing -- an editor saves its pane widths -- so the drag reports it and the
+    /// app decides.
+    ///
+    /// A constructor rather than a `row` of a `container` and a `slider`, because the
+    /// gesture is not a slider's: a slider maps the pointer across ITS OWN track,
+    /// while a grip's pointer maps across the WHOLE box, since the thing being sized
+    /// is the sibling. And not a `canvas` grip either: `reacts`/`interactive` are
+    /// keyed on element constructors, so only a real one can be hovered, pressed,
+    /// dragged and focused. `canopy::event`'s `splitter_at`/`splitter_max` are the
+    /// whole arithmetic, and they are pure so a test can pin them with no window.
+    splitter (id : String) (axis : Axis) (size : F64) (grip : F64) (step : F64)
+        (on_move : F64 -> Msg) (first : Element Msg) (second : Element Msg),
     /// A decoded image, drawn into the box this element is given.
     ///
     /// `handle` names an image in the RENDERER's store (`canopy_raster`'s
@@ -286,6 +312,9 @@ pub def Element.map {A : Type} {B : Type} (f : A -> B) (e : Element A) : Element
         Element.keyed key child => Element.keyed key (Element.map f child),
         Element.slider id value lo hi colors on_change =>
             Element.slider id value lo hi colors (fn (v : F64) => f (on_change v)),
+        Element.splitter id axis size grip step on_move first second =>
+            Element.splitter id axis size grip step (fn (v : F64) => f (on_move v))
+                (Element.map f first) (Element.map f second),
         Element.image width height handle => Element.image width height handle,
         Element.styled kind child => Element.styled kind (Element.map f child),
     }
@@ -311,6 +340,7 @@ pub def Element.key (e : Element Msg) : String :=
         Element.scrollable sid child => sid,
         Element.keyed key child => key,
         Element.slider id value lo hi colors on_change => id,
+        Element.splitter id axis size grip step on_move first second => id,
         _ => "",
     }
 
