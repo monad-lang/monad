@@ -6219,7 +6219,7 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                             (List.length args)
                                                             (List.length params)) then Option.none
                                                         else
-                                                            let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope in
+                                                            let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope locals in
                                                             match con_call_check_args_solving ind args params bindings scope local_types locals {
                                                                 // Empty `bindings` is the pre-port DECLINE case
                                                                 // (`con_own_param_bindings` found nothing in the
@@ -10212,8 +10212,25 @@ def con_own_param_bindings (ind : Inductive) (expected_type : Term) : List (Pair
 /// `con_own_param_bindings`, except that an indexed family's index variables
 /// take the values solved from the constructor's declared return: the header
 /// binder `len` of `Vec` is `zero` inside `cons : Vec 1 A`, not `1`.
+///
+/// The expectation is REDUCED before any binding is derived. A consumer
+/// that hides the family behind a `def` alias writes the expectation as
+/// `BrowserCommand Unit Unit` while the constructor's owner is
+/// `Command E Msg X`, and `con_own_param_bindings`'s `bind_term_vars`
+/// match is STRUCTURAL -- it cannot see through the alias, so `X` came
+/// back unsolved, the payload field's type stayed the raw `X`, and
+/// `Command.extension WindowCmd.request_frame` failed as `expected
+/// WindowCmd, found X` once `check_con_ref_typ` began comparing a
+/// nullary ground constructor reference against its expectation
+/// (motes/trunk/src/alias_instantiation.mo, the Canopy Phase 0 fixture).
+/// `whnf`'s delta+beta unfolds the alias to `Command Unit Unit
+/// BrowserCmd`, the structural match binds every parameter, and the
+/// argument is checked against the CONCRETE payload type. A stuck head
+/// (an applied inductive, a bare type variable) does not reduce, so
+/// every no-alias expectation answers exactly what it did.
 def con_param_bindings (ind : Inductive) (ctor : InductConstructor) (expected_type : Term) (scope : Scope)
-    : List (Pair Identifier Term) :=
+    (locals : LocalScope) : List (Pair Identifier Term) :=
+    let expected_type : Term := whnf scope locals expected_type in
     let own : List (Pair Identifier Term) := con_own_param_bindings ind expected_type in
     match intro_index_bindings scope ind ctor expected_type {
         Option.none => own,
