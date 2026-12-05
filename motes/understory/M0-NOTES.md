@@ -1,4 +1,6 @@
 # M0 landed — review notes and drift against `plans/products/understory-architecture.md`
+#
+# (Extended 2026-12-05 with `motes/css` Phase 0 and Understory's style stage — see §6.)
 
 The plan document lives in a **separate repo** (`/home/anderscs/src/monad-plans`,
 reachable here as the git-ignored `plans/` symlink). This session could not write
@@ -7,9 +9,11 @@ should be folded into the plan (as a `plan:`-prefixed commit in that repo) the n
 time it is edited.
 
 Landed: `motes/understory/` — `mote.toml`, `src/types.mo`, `src/stage.mo`,
-`src/reference.mo`, `src/lib.mo`, `src/tests/frame_tests.mo`, plus the
-`motes/understory` entry in the root `mote.toml` `[workspace] members` and
-`[workspace.dependencies]`.
+`src/reference.mo`, `src/style.mo`, `src/lib.mo`, `src/tests/frame_tests.mo`,
+`src/tests/style_tests.mo`, plus the `motes/understory` entry in the root
+`mote.toml` `[workspace] members` and `[workspace.dependencies]`.
+
+Also landed: `motes/css/` Phase 0 (§6) and the Understory style stage that consumes it.
 
 Verified on HEAD `74d9b3c` with `monad` (nightly `nightly-2026-12-02-7a9bd5e2`):
 
@@ -209,3 +213,67 @@ The type is therefore `EngineFrame`. Two things worth carrying into M1–M7:
   property M4 relies on.
 - **No P1–P8 proof statements.** They land with the stage each one constrains, so an
   obligation is never recorded against a function that does not exist.
+
+---
+
+## 6. `motes/css` Phase 0, and the style stage wired to it (2026-12-05)
+
+The plan's §8 order is M0 -> M1/M2/M3. M0 shipped, and the review below found that
+M2 was the higher-value next push because **nothing else depends on M1**: the HTML
+parser is a leaf, while CSS unblocks the cascade the proof obligations P3/P4 name.
+So `motes/css` Phase 0 landed first, then Understory's style stage on top of it.
+
+### `motes/css` — Phase 0 (commit `54442a64`)
+
+Per `plans/library-ideas/css.md` Phase 0: the value model, the printer and the error
+type, with the `.oak-btn` golden test as the gate. `monad test motes/css` 15/15.
+
+Three decisions the plan left implicit and the implementation settled:
+
+| Question | Answer, and why |
+|---|---|
+| `Decl` or `CssDecl`? | **`CssDecl`.** `lang/src/types.mo` already declares a bare `Decl`, and the style metrics key wide positional patterns by BARE type name, so a second `Decl` reclassified twelve of `lang`'s patterns as violations (421 -> 438). Identical in kind to the `EngineFrame` collision in §4b -- and it confirms that gap's advice: **grep the corpus for the bare name before declaring a type in a new mote.** `Rule` collides with `motes/linter`'s but is multi-constructor there, so it is harmless. |
+| Does a rendered list terminate each element with a newline, or join? | **Join.** The "each declaration plus a newline" spelling emits a blank line before every closing brace; the golden test caught it. |
+| How is mutual recursion handled? | `render_at_rule` and `render_items` are mutually recursive (an at-rule body holds items, an item may be an at-rule) and the structural check follows only SELF-recursion, so `#[terminating]` is required. The measure is real: each cycle descends one at-rule nesting level. |
+
+`url()` arguments print **unquoted** (`url(a.css)`, not `url("a.css")`), which is the
+canonical spelling and what makes the round-trip a fixpoint. That is a printer rule the
+plan does not state and Phase 2's parser must mirror.
+
+Gate met, including "no `motes/css` source imports `oak` or `xml_html`": the only
+imports are `std::list`, `std::derive`, `lib::*` and (from the tests) `css::lib`.
+
+### The Understory style stage (commit `0d7639a7`)
+
+`src/style.mo` replaces the `Document -> Document` placeholder with a real
+`style_reference : I64 -> List Sheet -> StyledTree`: every rule applies to every node,
+the last declaration for a property wins, and declarations inside an at-rule body are
+walked rather than dropped. `src/tests/style_tests.mo` pins exactly those properties so
+M2's real cascade can be diffed against them.
+
+**The affine rule dominated this, and three of its lessons are reusable:**
+
+1. **It found a real inefficiency.** The obvious spelling computed the cascade inside
+   the per-node loop; the rule rejected it for reading `sheets` once per element. The
+   fix (compute once, share the result) is also the faster program. That is the rule
+   doing design review rather than being an obstacle.
+2. **`Shared` is the right handle, but `Shared.get` returns a VIEW.** A `Shared (List A)`
+   handle is `Copy` unconditionally, so the handle may be reused across nodes; the
+   payload may not be stored, so each node rebuilds an owned list from the view. That
+   per-node copy is not a workaround -- M2's real cascade gives each element its own
+   resolved set anyway.
+3. **`Clone.clone` on a `List` does not resolve a dictionary; it fails at RUNTIME.**
+   `[Clone (List A)]` / `Clone.clone (Shared.of xs)` selects the bare class method, an
+   instance is never found, and a *compiled* binary reports "no instance found" while
+   `monad check` is clean. A hand-written walk is both clearer and checkable. Worth
+   knowing before M3, where list manipulation is the main activity.
+
+### What is still open for M2 proper
+
+- `Stage`'s `style` field is still `Document -> List Stylesheet -> Document`. Wiring
+  `StyledTree` through it is a change to `stage.mo` plus `reference.mo` and touches no
+  other module, as §4.1 predicted.
+- Selector matching (`Css.matches`) and the real cascade (`Css.cascade`) are Phases 3-4
+  of the CSS plan, not of this one.
+- `motes/css` has no parser yet, so an engine reads sheets built by hand. Phase 2 of
+  the CSS plan is what lets Understory M1's parser feed M2's stage.
