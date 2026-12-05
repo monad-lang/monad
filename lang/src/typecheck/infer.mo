@@ -4663,7 +4663,7 @@ def type_check_free_var_con (id : Identifier) (expected_type : Term) (dbg : Debu
 /// why this is only reached for a ground one.
 def inductive_own_type (ind : Inductive) : Term :=
     match ind {
-        Inductive.mk _ _ _ _ _ _ => Term.var sentinel (DebugName.named (inductive_bare_name ind)),
+        Inductive.mk { .. } => Term.var sentinel (DebugName.named (inductive_bare_name ind)),
     }
 
 def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
@@ -4709,7 +4709,10 @@ def check_con_ref_typ (id : Identifier) (expected_type : Term) (dbg : DebugName)
                                     Option.some h =>
                                         match scope_find_inductive (NamePath.mk (List.cons h List.empty)) scope {
                                             err _ => false,
-                                            ok expected_ind => String.beq (identifier_tail (inductive_bare_name expected_ind)) (identifier_tail (inductive_bare_name ind)),
+                                            ok expected_ind =>
+                                                String.beq
+                                                    (identifier_tail (inductive_bare_name expected_ind))
+                                                    (identifier_tail (inductive_bare_name ind)),
                                         },
                                 } in
                             if resolves_to_this
@@ -6190,9 +6193,31 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                             // constructor WITH fields has already consumed its
                                                             // params positionally (`W.w "a"` fixes `A := String`),
                                                             // so a further argument is surplus: `W.w "a" "b"`.
-                                                            if List.is_empty params && inductive_has_params ind then Option.none
-                                                            else Option.some (err (TypeError.custom (con_arity_msg con_name (List.length args) (List.length params))))
-                                                        else if not (I64.beq (List.length args) (List.length params)) then Option.none
+                                                            //
+                                                            // But `ind` may not be the RIGHT inductive: a
+                                                            // constructor NAME is not unique across the corpus,
+                                                            // and `con_call_resolve_inductive` falls back to a
+                                                            // FIRST-MATCH bare-name scan whose order is hash
+                                                            // order. `Signal.int` (`sys/src/signal.mo`) is a
+                                                            // nullary constructor and `Json.Number.int` is a
+                                                            // one-field one, so `num (int n)` picked up 0 params
+                                                            // and every JSON/YAML integer read as a surplus
+                                                            // argument. Report only when EVERY inductive
+                                                            // declaring this constructor agrees there is a
+                                                            // surplus; an ambiguity means the caller's own
+                                                            // resolution rule has not answered yet, which is the
+                                                            // same "insufficient evidence, decline" answer this
+                                                            // function already gives elsewhere.
+                                                            if con_surplus_is_real ind con_mp (List.length args) scope
+                                                            then
+                                                                let want : I64 := List.length params in
+                                                                let got : I64 := List.length args in
+                                                                Option.some (err (TypeError.custom
+                                                                    (con_arity_msg con_name got want)))
+                                                            else Option.none
+                                                        else if not (I64.beq
+                                                            (List.length args)
+                                                            (List.length params)) then Option.none
                                                         else
                                                             let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope in
                                                             match con_call_check_args_solving ind args params bindings scope local_types locals {
@@ -10210,6 +10235,66 @@ def apply_con_param_bindings (bindings : List (Pair Identifier Term)) (t : Term)
         List.cons b rest =>
             match b { Pair.pair name repl => apply_con_param_bindings rest (name_subst_term name repl t) },
     }
+
+/// Whether the surplus argument in front of a constructor call is REAL --
+/// report only when every inductive that declares this bare name agrees
+/// that the call is over-applied.
+///
+/// Why a bare-name decision is not enough: a constructor's NAME is not unique
+/// across the corpus, and `con_call_resolve_inductive` falls back to a
+/// FIRST-MATCH scan over hash buckets. `Signal.int` (`sys/src/signal.mo`) is
+/// nullary while `Json.Number.int` takes one field, so `num (int n)` picked
+/// up zero parameters and every JSON/YAML integer read as a surplus
+/// argument. That failed the self-compile and took `two-rung-bootstrap`,
+/// `wasm-target`, `weaver-checks`, `weaver-unit-checks` and
+/// `affine-closure-gates` down with it.
+///
+/// So: a surplus is reported only when EVERY declaring inductive says the
+/// call is over-applied. One owner accepting is enough to decline, which is
+/// the same "ambiguity is not evidence" answer `find_inductive_for_cases_by_constructor`
+/// gives for matches. A constructor with no fields of its own never counts
+/// as surplus while its inductive is parameterized, because those implicit
+/// parameters may be supplied explicitly (`Eq.refl 1`).
+def con_surplus_is_real (ind : Inductive) (con_mp : NamePath) (nargs : I64) (scope : Scope) : Bool :=
+    let found : List Inductive := scope_find_all_inductives_by_constructor con_mp scope in
+    let owners : List Inductive :=
+        match found {
+            // The caller's own resolution is the fallback when the by-name
+            // scan comes back empty (a synthetic scope, a builtin).
+            List.empty => List.cons ind List.empty,
+            _ => found,
+        } in
+    con_surplus_true_for_all owners con_mp nargs
+
+#[terminating]
+def con_surplus_true_for_all (owners : List Inductive) (con_mp : NamePath) (nargs : I64) : Bool :=
+    match owners {
+        // Every owner agreed: the surplus is real.
+        List.empty => true,
+        List.cons ind rest =>
+            match find_ctor_if_declared ind con_mp {
+                // This owner does not declare the constructor, so it has no
+                // opinion; keep scanning rather than deciding on a miss.
+                Option.none => con_surplus_true_for_all rest con_mp nargs,
+                Option.some ctor =>
+                    match ctor {
+                        InductConstructor.mk _ params _ =>
+                            if List.is_empty params && inductive_has_params ind
+                            then false
+                            else if I64.lt (List.length params) nargs
+                            then con_surplus_true_for_all rest con_mp nargs
+                            else false,
+                    },
+            },
+    }
+
+/// `find_constructor_in_inductive` reports a MISS as an `err`, not as
+/// `Option.none`, so callers that scan a list of candidate owners have to ask
+/// the membership question first.
+def find_ctor_if_declared (ind : Inductive) (con_mp : NamePath) : Option InductConstructor :=
+    if inductive_has_constructor ind con_mp
+    then find_constructor_in_inductive ind con_mp
+    else Option.none
 
 def con_arity_msg (full_name : NamePath) (got : I64) (want : I64) : String :=
     "constructor arity mismatch: " ++ show_name_path full_name ++ " expects "
