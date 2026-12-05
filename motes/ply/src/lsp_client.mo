@@ -54,7 +54,14 @@ pub type LspFeature {
     initialize,
     definition,
     references,
-    hover
+    hover,
+    /// `textDocument/completion`: what the server thinks could be typed here.
+    ///
+    /// THE ONE FEATURE THE EDITOR ASKS UNPROMPTED, which is why it is apart
+    /// from `definition`/`references`/`hover`: those are bound to keys and a user
+    /// asks for them, while a completion is a consequence of typing. It is still
+    /// a REQUEST (not a notification), so it travels the same in-flight machinery.
+    completion
 }
 
 /// The wire method `feature` names.
@@ -63,7 +70,8 @@ pub def LspFeature.method_of (f : LspFeature) : String :=
         LspFeature.initialize => "initialize",
         LspFeature.definition => "textDocument/definition",
         LspFeature.references => "textDocument/references",
-        LspFeature.hover => "textDocument/hover"
+        LspFeature.hover => "textDocument/hover",
+        LspFeature.completion => "textDocument/completion"
     }
 
 /// The name the status line and a test use -- the FEATURE, not the method, so
@@ -73,7 +81,8 @@ pub def LspFeature.name_of (f : LspFeature) : String :=
         LspFeature.initialize => "initialize",
         LspFeature.definition => "definition",
         LspFeature.references => "references",
-        LspFeature.hover => "hover"
+        LspFeature.hover => "hover",
+        LspFeature.completion => "completion"
     }
 
 /// Whether this feature is one of `gd`/`gr`/`K` -- the navigation features,
@@ -83,7 +92,10 @@ pub def LspFeature.is_navigation (f : LspFeature) : Bool :=
         LspFeature.initialize => false,
         LspFeature.definition => true,
         LspFeature.references => true,
-        LspFeature.hover => true
+        LspFeature.hover => true,
+        // A COMPLETION MOVES NOTHING AND SAYS NOTHING: it offers a choice. So it is
+        // not navigation, and the fold that lands a jump must not run for it.
+        LspFeature.completion => false
     }
 
 /// Whether `f` is `hover`. A named test rather than `is_navigation`: the fold
@@ -99,6 +111,17 @@ pub def LspFeature.is_hover (f : LspFeature) : Bool :=
 pub def LspFeature.is_references (f : LspFeature) : Bool :=
     match f {
         LspFeature.references => true,
+        _ => false
+    }
+
+/// Whether `f` is `completion`.
+///
+/// A NAMED TEST RATHER THAN `is_navigation`'s INVERSE: a completion's answer opens
+/// a SELECTION BOX, which is a third destination beside the jump and the hover box,
+/// and a shared status value is not the same as a shared meaning.
+pub def LspFeature.is_completion (f : LspFeature) : Bool :=
+    match f {
+        LspFeature.completion => true,
         _ => false
     }
 
@@ -242,6 +265,13 @@ pub struct LspSession {
     refs : List LspJump,
     /// The last `hover` answer.
     hover : Option String,
+    /// The last `completion` answer: what the server offered at the caret.
+    ///
+    /// A LIST, because a completion is a CHOICE and the editor shows all of it. The
+    /// list is replaced wholesale on every answer -- unlike `refs`, there is no
+    /// "remember the last one" use, because a completion from a keystroke ago
+    /// describes a prefix that no longer exists.
+    completions : List LspCompletion,
     /// The diagnostics the server last published.
     diagnostics : List LspDiagnostic,
     /// The last thing that went wrong, for the status line.
@@ -258,6 +288,7 @@ pub def LspSession.new (rows : I64) (cols : I64) : LspSession :=
         jump := Option.none,
         refs := List.empty,
         hover := Option.none,
+        completions := List.empty,
         diagnostics := List.empty,
         problem := "" }
 
@@ -279,13 +310,13 @@ pub instance Copy LspSession {
         let one : LspSession :=
             { status := s.status, encoding := s.encoding, next_id := s.next_id,
                 inflight := s.inflight, buf := s.buf, jump := s.jump,
-                refs := s.refs, hover := s.hover, diagnostics := s.diagnostics,
-                problem := s.problem } in
+                refs := s.refs, hover := s.hover, completions := s.completions,
+                diagnostics := s.diagnostics, problem := s.problem } in
         let two : LspSession :=
             { status := s.status, encoding := s.encoding, next_id := s.next_id,
                 inflight := s.inflight, buf := s.buf, jump := s.jump,
-                refs := s.refs, hover := s.hover, diagnostics := s.diagnostics,
-                problem := s.problem } in
+                refs := s.refs, hover := s.hover, completions := s.completions,
+                diagnostics := s.diagnostics, problem := s.problem } in
         Pair.pair one two
 }
 
@@ -312,6 +343,9 @@ pub def LspSession.refs_of (s : LspSession) : List LspJump := s.refs
 
 /// The last `hover` answer.
 pub def LspSession.hover_of (s : LspSession) : Option String := s.hover
+
+/// The last `completion` answer.
+pub def LspSession.completions_of (s : LspSession) : List LspCompletion := s.completions
 
 /// The last published diagnostics.
 pub def LspSession.diagnostics_of (s : LspSession) : List LspDiagnostic := s.diagnostics
@@ -341,8 +375,8 @@ pub def LspSession.feed (s : LspSession) (chunk : String) : Pair LspSession (Lis
     // completing). Naming every field is verbose and it is the shape that
     // works on both hosts.
     match s {
-        { status, encoding, next_id, inflight, buf, jump, refs, hover, diagnostics,
-            problem } =>
+        { status, encoding, next_id, inflight, buf, jump, refs, hover, completions,
+            diagnostics, problem } =>
             match lsp_drain (String.concat buf chunk) List.empty {
                 Pair.pair rest bodies =>
                     // THE REBUILT SESSION IS BOUND TO AN ANNOTATED LOCAL BEFORE
@@ -355,8 +389,8 @@ pub def LspSession.feed (s : LspSession) (chunk : String) : Pair LspSession (Lis
                     let rebuilt : LspSession :=
                         { status := status, encoding := encoding, next_id := next_id,
                             inflight := inflight, buf := rest, jump := jump,
-                            refs := refs, hover := hover, diagnostics := diagnostics,
-                            problem := problem } in
+                            refs := refs, hover := hover, completions := completions,
+                            diagnostics := diagnostics, problem := problem } in
                     Pair.pair rebuilt (List.reverse bodies)
             }
     }
@@ -544,7 +578,10 @@ def lsp_route_result (s : LspSession) (f : LspFeature) (result : Option Json) : 
         LspFeature.references =>
             { (lsp_set_references s result) with status := LspStatus.answered LspFeature.references },
         LspFeature.hover =>
-            { (lsp_set_hover s result) with status := LspStatus.answered LspFeature.hover }
+            { (lsp_set_hover s result) with status := LspStatus.answered LspFeature.hover },
+        LspFeature.completion =>
+            { (lsp_set_completions s result) with
+                status := LspStatus.answered LspFeature.completion }
     }
 
 /// Take the in-flight entry whose id matches `id`, returning it and the rest.
@@ -811,6 +848,212 @@ def lsp_contents_text (contents : Json) : Option String :=
                 Result.err _ => Option.none
             }
     }
+
+// ── One completion item ──────────────────────────────────────────────────
+
+/// A `textDocument/completion` item as the editor wants it.
+///
+/// `text` IS WHAT GETS INSERTED, not necessarily what is shown. The protocol's
+/// `insertText` may differ from `label` (a function offered as `println` with a
+/// label of `println!`), and `textEdit.newText` may differ from both, so the
+/// insertion string is RESOLVED HERE once rather than at the insertion site.
+///
+/// `inserting` IS FALSE WHEN THE ITEM CARRIES NO USABLE TEXT. The protocol allows
+/// an item that only names a `label` -- the client is meant to insert that -- and
+/// one that names nothing at all, which is an item this editor can show but cannot
+/// type. Answering `false` lets the box gray it out instead of inserting a blank.
+pub struct LspCompletion {
+    label : String,
+    text : String,
+    inserting : Bool,
+    /// The protocol's `kind` (1 text ... 14 keyword ... 25 type parameter), passed
+    /// through rather than re-encoded, so a reader sees what the server meant.
+    kind : I64,
+    /// What the server would like said about it (`detail`, else `documentation`'s
+    /// text). `""` when it said nothing.
+    detail : String
+}
+
+/// The row's shown text.
+pub def LspCompletion.label_of (c : LspCompletion) : String := c.label
+
+/// What accepting the row inserts.
+pub def LspCompletion.text_of (c : LspCompletion) : String := c.text
+
+/// Whether the row can be inserted at all.
+pub def LspCompletion.inserting_of (c : LspCompletion) : Bool := c.inserting
+
+/// The protocol's kind number.
+pub def LspCompletion.kind_of (c : LspCompletion) : I64 := c.kind
+
+/// The server's detail or documentation text.
+pub def LspCompletion.detail_of (c : LspCompletion) : String := c.detail
+
+/// One item, built here so a record literal is never in argument position.
+def mk_completion (label : String) (text : String) (inserting : Bool) (kind : I64)
+    (detail : String) : LspCompletion :=
+    { label := label, text := text, inserting := inserting, kind := kind, detail := detail }
+
+/// `LspCompletion` is two `String`s and three scalars, so a field-wise duplicate is
+/// the right duplicate (the reading `Copy Mode` records).
+pub instance Copy LspCompletion {
+    def copy (c : LspCompletion) : Pair LspCompletion LspCompletion :=
+        let one : LspCompletion := mk_completion c.label c.text c.inserting c.kind c.detail in
+        let two : LspCompletion := mk_completion c.label c.text c.inserting c.kind c.detail in
+        Pair.pair one two
+}
+
+/// A `completion` result as the list the box shows.
+///
+/// TWO SHAPES, BOTH LEGAL. The protocol allows `CompletionItem[]` and a
+/// `CompletionList` object (`{ isIncomplete, items }`), and a server picks either.
+/// A client that handled one would work against half the servers there are, so both
+/// are read here.
+///
+/// `isIncomplete` IS DELIBERATELY IGNORED. It means "ask again as they keep
+/// typing", which tells the editor to re-request rather than to discard what it
+/// has -- and this editor re-requests on the next keystroke anyway, so honouring
+/// the flag would add a second request per keystroke for no visible difference.
+def lsp_completions_from_result (result : Option Json) : List LspCompletion :=
+    match result {
+        Option.none => List.empty,
+        Option.some r => lsp_completion_items r
+    }
+
+/// One result value as items: the array form, or the wrapped object form.
+def lsp_completion_items (r : Json) : List LspCompletion :=
+    let shared : Shared Json := Shared.of r in
+    match Json.get_array (Shared.get shared) {
+        Result.ok items => lsp_completion_items_of items,
+        Result.err _ =>
+            // NOT AN ARRAY, SO TRY THE WRAPPER. A `null` result (a server with
+            // nothing to offer) lands here too and answers the empty list, which
+            // is the same answer an empty array gives.
+            match rpc_field "items" (Shared.get shared) {
+                Option.none => List.empty,
+                Option.some items =>
+                    match Json.get_array items {
+                        Result.ok rows => lsp_completion_items_of rows,
+                        Result.err _ => List.empty
+                    }
+            }
+    }
+
+/// Decode each item, keeping only the ones that can be SHOWN -- an item with no
+/// label is a row with nothing in it.
+#[terminating]
+def lsp_completion_items_of (items : List Json) : List LspCompletion :=
+    match items {
+        List.empty => List.empty,
+        List.cons one rest =>
+            match lsp_completion_of one {
+                Option.none => lsp_completion_items_of rest,
+                Option.some c => List.cons c (lsp_completion_items_of rest)
+            }
+    }
+
+/// One item, or `none` when it has no label to show.
+def lsp_completion_of (item : Json) : Option LspCompletion :=
+    let shared : Shared Json := Shared.of item in
+    match rpc_field "label" (Shared.get shared) {
+        Option.none => Option.none,
+        Option.some label_value =>
+            match Json.get_str label_value {
+                Result.err _ => Option.none,
+                Result.ok label => Option.some (lsp_completion_named shared label)
+            }
+    }
+
+/// The item, once its label is known. Split from the label's own match so the
+/// fallback chain -- `textEdit.newText`, then `insertText`, then the label -- reads
+/// as the order it is.
+///
+/// THE ORDER IS THE PROTOCOL'S PRIORITY, and it matters: `textEdit` is the newer and
+/// more precise form (it can also REPLACE a range), `insertText` is the older one,
+/// and the label is the last-resort fallback the spec itself names.
+def lsp_completion_named (shared : Shared Json) (label : String) : LspCompletion :=
+    let kind : I64 := lsp_completion_kind (Shared.get shared) in
+    let detail : String := lsp_completion_detail (Shared.get shared) in
+    match lsp_completion_new_text (Shared.get shared) {
+        Option.some text => mk_completion label text true kind detail,
+        Option.none =>
+            match lsp_completion_insert_text (Shared.get shared) {
+                Option.some text => mk_completion label text true kind detail,
+                // NO TEXT OF ITS OWN: insert the label, which the spec says is what
+                // a client does then. `inserting` stays true because something IS
+                // inserted -- the flag is for an item this editor cannot type, and a
+                // labelled one always can be.
+                Option.none => mk_completion label label true kind detail
+            }
+    }
+
+/// `textEdit.newText`, when the item carries a `textEdit`.
+def lsp_completion_new_text (item : Json) : Option String :=
+    match rpc_field "textEdit" item {
+        Option.none => Option.none,
+        Option.some edit => rpc_string_field "newText" edit
+    }
+
+/// `insertText`, when the item carries one.
+def lsp_completion_insert_text (item : Json) : Option String :=
+    rpc_string_field "insertText" item
+
+/// The item's `kind`, or 0 when it names none. The protocol's kinds are 1..25 and 0
+/// is not one of them, so it is an honest "unnamed" rather than a guess.
+def lsp_completion_kind (item : Json) : I64 :=
+    match rpc_field "kind" item {
+        Option.none => 0,
+        Option.some k =>
+            match Json.get_num_i64 (Json.get_num k) {
+                Result.ok n => n,
+                Result.err _ => 0
+            }
+    }
+
+/// The item's `detail`, else its `documentation`'s text, else `""`.
+///
+/// `documentation` IS A UNION (`string | MarkupContent`), so the markup form is
+/// read through `value` -- the same both-shapes handling `lsp_contents_text` gives a
+/// hover, and for the same reason.
+def lsp_completion_detail (item : Json) : String :=
+    // THE ITEM IS READ TWICE (`detail`, then `documentation`) and a `Json` is not
+    // `Copy`.
+    let shared : Shared Json := Shared.of item in
+    match rpc_string_field "detail" (Shared.get shared) {
+        Option.some d => d,
+        Option.none => lsp_completion_doc (Shared.get shared)
+    }
+
+/// The `documentation` half of `lsp_completion_detail`.
+def lsp_completion_doc (item : Json) : String :=
+    match rpc_field "documentation" item {
+        Option.none => "",
+        Option.some doc =>
+            let doc_shared : Shared Json := Shared.of doc in
+            match rpc_string_field "value" (Shared.get doc_shared) {
+                Option.some v => v,
+                Option.none =>
+                    match Json.get_str (Shared.get doc_shared) {
+                        Result.ok s => s,
+                        Result.err _ => ""
+                    }
+            }
+    }
+
+/// A key's STRING value, or `none` when the key is absent or not a string.
+def rpc_string_field (key : String) (j : Json) : Option String :=
+    match rpc_field key j {
+        Option.none => Option.none,
+        Option.some v =>
+            match Json.get_str v {
+                Result.ok s => Option.some s,
+                Result.err _ => Option.none
+            }
+    }
+
+/// The session with its completions replaced.
+def lsp_set_completions (s : LspSession) (result : Option Json) : LspSession :=
+    { s with completions := lsp_completions_from_result result }
 
 // ── Diagnostics ──────────────────────────────────────────────────────────
 

@@ -34,7 +34,7 @@ use lib::model {Command}
 use tui::types {Key}
 use toml::toml {
     Toml.Value, Toml.parse, Toml.table_get, Toml.ParseError,
-    Toml.get_string, Toml.get_table, Toml.get_boolean, Toml.get_integer,
+    Toml.get_string, Toml.get_table, Toml.get_boolean, Toml.get_integer, Toml.get_array,
 
 }
 use std::map {BTreeMap, BTreeMap.to_list}
@@ -272,10 +272,55 @@ pub struct Config {
     /// file names). Carrying the RESOLVED value rather than "what the file said"
     /// is what lets `merge` be field-wise without a second notion of "unset".
     options : Options,
+    /// The `[lsp]` table: how to start the language server.
+    ///
+    /// `Option` RATHER THAN FOUR FIELDS, because ABSENT and PRESENT-BUT-EMPTY are
+    /// different answers: no `[lsp]` table means "fall back to `PLY_LSP_SERVER`", while
+    /// `command = ""` is a misconfiguration worth reporting.
+    lsp : Option LspCommand,
     /// One line per row that could not be used: the key it names, or why the
     /// row is not a binding at all.
     problems : List String
 }
+
+// ── `[lsp]` ───────────────────────────────────────────────────────────────
+
+/// How to start the language server, as `config.toml` spells it.
+///
+/// A MOTES-LOCAL TYPE RATHER THAN `LspTransport`'s, because `config.mo` may not import
+/// the transport (it is the parse half, and the transport is IO). `main.mo` translates
+/// this into a spawn, which is the one place both are in hand.
+pub struct LspCommand {
+    command : String,
+    args : List String
+}
+
+/// The program to run.
+pub def LspCommand.command_of (c : LspCommand) : String := c.command
+
+/// Its arguments.
+pub def LspCommand.args_of (c : LspCommand) : List String := c.args
+
+/// One, built here so the record literal is never in argument position.
+def mk_lsp_command (command : String) (args : List String) : LspCommand :=
+    { command := command, args := args }
+
+/// `LspCommand` holds a `List String`, which is not `Copy` -- so the instance
+/// duplicates the arguments properly rather than moving them.
+pub instance Copy LspCommand {
+    def copy (c : LspCommand) : Pair LspCommand LspCommand :=
+        Pair.pair (mk_lsp_command c.command (config_copy_strings c.args))
+            (mk_lsp_command c.command (config_copy_strings c.args))
+}
+
+/// A `List String`'s duplicate. The same shape `cp_strs` uses in the `Copy Config`
+/// body, named separately because this body may not reach the other instance's.
+#[terminating]
+pub def config_copy_strings (xs : List String) : List String :=
+    match xs {
+        List.empty => List.empty,
+        List.cons one rest => List.cons one (config_copy_strings rest)
+    }
 
 // ── `[options]` ───────────────────────────────────────────────────────────
 //
@@ -351,7 +396,8 @@ pub instance Copy Options {
 /// The empty config: no rows, nothing to report. The answer for a missing
 /// file, so a caller never needs a special case for "no ply.toml".
 pub def Config.empty : Config :=
-    { bindings := List.empty, options := Options.default, problems := List.empty }
+    { bindings := List.empty, options := Options.default, lsp := Option.none,
+        problems := List.empty }
 
 /// `Config` is a small immutable record over persistent lists -- read several
 /// times per fold step (its rows, its problems) -- so a duplicate of the VALUE
@@ -361,12 +407,12 @@ pub def Config.empty : Config :=
 pub instance Copy Config {
     def copy (c : Config) : Pair Config Config :=
         match c {
-            { bindings, options, problems } =>
+            { bindings, options, lsp, problems } =>
                 let one : Config :=
-                    { bindings := cp_bindings bindings, options := options,
+                    { bindings := cp_bindings bindings, options := options, lsp := lsp,
                         problems := cp_strs problems } in
                 let two : Config :=
-                    { bindings := cp_bindings bindings, options := options,
+                    { bindings := cp_bindings bindings, options := options, lsp := lsp,
                         problems := cp_strs problems } in
                 Pair.pair one two
         }
@@ -400,12 +446,16 @@ pub def Config.problems_of (c : Config) : List String :=
 pub def Config.options_of (c : Config) : Options :=
     match c { { options, .. } => options }
 
+/// The config's `[lsp]` table, read once.
+pub def Config.lsp_of (c : Config) : Option LspCommand :=
+    match c { { lsp, .. } => lsp }
+
 /// A config file's text as a `Config`. A parse failure is one problem line
 /// and no rows: a config that cannot be read is exactly a config that binds
 /// nothing, and the user has to be told which one it was.
 pub def Config.parse (text : String) (source : String) : Config :=
     match Toml.parse text {
-        Result.err e => { bindings := List.empty, options := Options.default,
+        Result.err e => { bindings := List.empty, options := Options.default, lsp := Option.none,
             problems := List.cons (source ++ ": " ++ Toml.ParseError.to_string e) List.empty },
         Result.ok root => root_config root source
     }
@@ -419,8 +469,22 @@ pub def Config.parse (text : String) (source : String) : Config :=
 def root_config (root : BTreeMap String Toml.Value) (source : String) : Config :=
     // THE MAP IS READ TWICE (once per table) and a `BTreeMap` is not `Copy`.
     let shared : Shared (BTreeMap String Toml.Value) := Shared.of root in
-    let optioned : Config := options_of_root (Shared.get shared) source in
+    // THE THREE TABLES FOLD IN THE ORDER A FILE READS, so the problem lines a user sees
+    // are in the order they would find them: `[lsp]`, then `[options]`, then `[keys]`.
+    let lsped : Config := lsp_of_root (Shared.get shared) source Config.empty in
+    let optioned : Config := option_over lsped (options_of_root (Shared.get shared) source) in
     rows_over optioned (rows_of_root (Shared.get shared) source)
+
+/// `base` with `options`'s settings folded in -- `root_config`'s second table.
+def option_over (base : Config) (options : Config) : Config :=
+    // THE `[options]` TABLE'S PROBLEM LINES COME WITH ITS SETTINGS. Taking only the
+    // settings dropped a bad row silently -- `gutter = "yes"` parsed, was rejected, and
+    // the report vanished -- which the config tests caught as two failures the moment
+    // this def grew a second field to carry.
+    let shared : Shared Config := Shared.of options in
+    { base with options := Config.options_of (Shared.get shared),
+        problems := List.append (Config.problems_of base)
+            (Config.problems_of (Shared.get shared)) }
 
 /// Every `[keys.<mode>]` table in the file, in that order. Each row of each
 /// table is one binding.
@@ -451,7 +515,7 @@ def options_of_root (root : BTreeMap String Toml.Value) (source : String) : Conf
 def options_of (value : Toml.Value) (source : String) : Config :=
     match Toml.get_table value {
         Result.err _ =>
-            { bindings := List.empty, options := Options.default,
+            { bindings := List.empty, options := Options.default, lsp := Option.none,
                 problems := List.cons (source ++ ": [options] must be a table") List.empty },
         Result.ok entries => options_fold (BTreeMap.to_list entries) source option_default_config
     }
@@ -459,7 +523,7 @@ def options_of (value : Toml.Value) (source : String) : Config :=
 /// A config holding only the defaults: the starting point an `[options]` table
 /// overwrites one key at a time.
 def option_default_config : Config :=
-    { bindings := List.empty, options := Options.default, problems := List.empty }
+    { bindings := List.empty, options := Options.default, lsp := Option.none, problems := List.empty }
 
 /// Fold a table's rows over the accumulating config.
 #[terminating]
@@ -524,7 +588,7 @@ def option_problem (source : String) (key : String) (why : String) (acc : Config
 /// The `[keys]` table: one sub-table per mode table name.
 def keys_of (value : Toml.Value) (source : String) : Config :=
     match Toml.get_table value {
-        Result.err _ => { bindings := List.empty, options := Options.default,
+        Result.err _ => { bindings := List.empty, options := Options.default, lsp := Option.none,
             problems := List.cons (source ++ ": [keys] must be a table") List.empty },
 
         Result.ok modes => fold_modes (BTreeMap.to_list modes) source Config.empty
@@ -550,7 +614,7 @@ def fold_modes (modes : List (Pair String Toml.Value)) (source : String) (acc : 
 def add_mode (mode : String) (value : Toml.Value) (source : String) (acc : Config) : Config :=
     match Toml.get_table value {
         Result.err _ =>
-            { bindings := Config.bindings_of acc, options := Config.options_of acc,
+            { bindings := Config.bindings_of acc, options := Config.options_of acc, lsp := Config.lsp_of acc,
 
                 problems := List.append (Config.problems_of acc)
                     (List.cons (source ++ ": [keys." ++ mode ++ "] must be a table") List.empty) },
@@ -580,14 +644,14 @@ def add_row (mode : String) (spec : String) (value : Toml.Value) (source : Strin
     (acc : Config) : Config :=
     match Config.parse_key_spec spec {
         Option.none =>
-            { bindings := Config.bindings_of acc, options := Config.options_of acc,
+            { bindings := Config.bindings_of acc, options := Config.options_of acc, lsp := Config.lsp_of acc,
 
                 problems := List.append (Config.problems_of acc)
                     (List.cons (row_label source mode spec "not a key this editor has") List.empty) },
         Option.some keys =>
             match Toml.get_string value {
                 Result.err _ =>
-                    { bindings := Config.bindings_of acc, options := Config.options_of acc,
+                    { bindings := Config.bindings_of acc, options := Config.options_of acc, lsp := Config.lsp_of acc,
 
                         problems := List.append (Config.problems_of acc)
                             (List.cons (row_label source mode spec "the command must be a string")
@@ -595,7 +659,7 @@ def add_row (mode : String) (spec : String) (value : Toml.Value) (source : Strin
                 Result.ok command =>
                     { bindings := List.append (Config.bindings_of acc)
                         (List.cons (mk_binding mode keys command) List.empty),
-                        options := Config.options_of acc,
+                        options := Config.options_of acc, lsp := Config.lsp_of acc,
                         problems := Config.problems_of acc }
 
             }
@@ -633,6 +697,8 @@ pub def Config.merge (earlier : Config) (later : Config) : Config :=
         // layer's value WINS OUTRIGHT. `Config` carries already-resolved options,
         // which is what makes that a field copy rather than a per-key fold.
         options := Config.options_of (Shared.get shared_l),
+        lsp := config_lsp_or (Config.lsp_of (Shared.get shared_l))
+            (Config.lsp_of (Shared.get shared_e)),
         problems := List.append (Config.problems_of (Shared.get shared_e))
             (Config.problems_of (Shared.get shared_l)) }
 
@@ -675,6 +741,10 @@ def rows_over (base : Config) (rows : Config) : Config :=
     let shared_rows : Shared Config := Shared.of rows in
     { bindings := Config.bindings_of (Shared.get shared_rows),
         options := Config.options_of (Shared.get shared_base),
+        // `base` IS THE `[lsp]` PASS, so its command is the one to keep: the `[keys]`
+        // pass holds none, having started from `Config.empty`.
+        lsp := config_lsp_or (Config.lsp_of (Shared.get shared_base))
+            (Config.lsp_of (Shared.get shared_rows)),
         problems := List.append (Config.problems_of (Shared.get shared_base))
             (Config.problems_of (Shared.get shared_rows)) }
 
@@ -753,3 +823,128 @@ def unknown_line (label : String) (b : Binding) (name : String) : String :=
 /// A binding's table name, read once.
 def binding_mode (b : Binding) : String :=
     match b { { mode, .. } => mode }
+
+// ── `[lsp]` ───────────────────────────────────────────────────────────────
+//
+// THE SERVER IS NAMED IN THE FILE rather than only in the environment, so a project
+// can pin the server its own sources need. `PLY_LSP_SERVER` stays as the fallback --
+// `main.mo` prefers this table and reads the variable when there is none -- because
+// the transport tests and every existing invocation name the server that way.
+
+/// `[lsp]`'s value when it names one, else `fallback`.
+///
+/// THE "A LAYER THAT SAYS NOTHING LEAVES THE OTHER ALONE" RULE, in one def so `merge`
+/// and `rows_over` cannot disagree about it: a project config that only rebinds keys
+/// must not erase the global server command.
+pub def config_lsp_or (lsp : Option LspCommand) (fallback : Option LspCommand)
+    : Option LspCommand :=
+    // THE TEST IS A BORROWED VIEW and the value returned is the owning one: matching
+    // `lsp` and returning it in a second arm would read it twice, which the affine rule
+    // refuses.
+    let probe : Shared (Option LspCommand) := Shared.of lsp in
+    if lsp_names_one (Shared.get probe) then lsp else fallback
+
+/// Does `lsp` name a server?
+def lsp_names_one (lsp : Option LspCommand) : Bool :=
+    match lsp {
+        Option.none => false,
+        Option.some _ => true
+    }
+
+/// A config whose only content is one problem line.
+pub def config_problem (source : String) (why : String) : Config :=
+    { bindings := List.empty, options := Options.default, lsp := Option.none,
+        problems := List.cons (source ++ ": " ++ why) List.empty }
+
+/// The `[lsp]` table, folded over `base`'s other tables.
+def lsp_of_root (root : BTreeMap String Toml.Value) (source : String) (base : Config) : Config :=
+    match Toml.table_get "lsp" root {
+        Option.none => base,
+        Option.some value => lsp_table value source base
+    }
+
+/// One `[lsp]` table.
+///
+/// A MISSING `command` IS A PROBLEM LINE: a table that sets only `args` names nothing to
+/// run, and silently ignoring it would leave the user wondering why no server started.
+def lsp_table (value : Toml.Value) (source : String) (base : Config) : Config :=
+    match Toml.get_table value {
+        Result.err _ => with_problem base (source ++ ": [lsp] must be a table"),
+        Result.ok entries => lsp_rows (BTreeMap.to_list entries) source base Option.none List.empty
+    }
+
+/// Fold the table's rows into a command.
+#[terminating]
+def lsp_rows (entries : List (Pair String Toml.Value)) (source : String) (base : Config)
+    (command : Option String) (args : List String) : Config :=
+    match entries {
+        List.empty => lsp_finished source base command args,
+        List.cons one rest =>
+            match one {
+                Pair.pair key value => lsp_row key value rest source base command args
+            }
+    }
+
+/// One row: `command`, `args`, or a problem.
+///
+/// `#[terminating]` FOR CALLING BACK UP into `lsp_rows`: the continuation is not a
+/// structural subterm of this def's parameters -- the measure is `rest`, which this def
+/// passes along and `lsp_rows` consumes one row at a time.
+#[terminating]
+def lsp_row (key : String) (value : Toml.Value) (rest : List (Pair String Toml.Value))
+    (source : String) (base : Config) (command : Option String) (args : List String) : Config :=
+    if String.beq key "command"
+    then
+        match Toml.get_string value {
+            Result.err _ => with_problem base (source ++ ": [lsp] command: expected a string"),
+            Result.ok c => lsp_rows rest source base (Option.some c) args
+        }
+    else if String.beq key "args"
+    then
+        match Toml.get_array value {
+            Result.err _ =>
+                with_problem base (source ++ ": [lsp] args: expected an array of strings"),
+            Result.ok items =>
+                lsp_rows rest source base command (List.append args (toml_strings items))
+        }
+    else with_problem base (source ++ ": [lsp] " ++ key ++ ": not a setting this editor has")
+
+/// An array's values as strings, dropping any that are not.
+///
+/// A NON-STRING ARGUMENT IS DROPPED RATHER THAN FAILING THE TABLE: the argument list is
+/// what runs the server, and refusing the whole command because one element was a number
+/// would turn a typo into "no language server at all".
+#[terminating]
+def toml_strings (items : List Toml.Value) : List String :=
+    match items {
+        List.empty => List.empty,
+        List.cons one rest =>
+            match Toml.get_string one {
+                Result.err _ => toml_strings rest,
+                Result.ok s => List.cons s (toml_strings rest)
+            }
+    }
+
+/// The finished `[lsp]`, or a problem when it named no command.
+def lsp_finished (source : String) (base : Config) (command : Option String) (args : List String)
+    : Config :=
+    match command {
+        Option.none => with_problem base (source ++ ": [lsp] command: missing"),
+        Option.some c => { base with lsp := Option.some (mk_lsp_command c args) }
+    }
+
+/// `base` with one more problem line.
+def with_problem (base : Config) (line : String) : Config :=
+    { base with problems := List.append (Config.problems_of base) (List.cons line List.empty) }
+
+/// Every layer's `[lsp]`, the LAST layer that names one winning -- the companion of
+/// `Config.options_of_all`, with `none` as the identity so a list of configs that name no
+/// server answers `none`.
+#[terminating]
+pub def Config.lsp_of_all (cs : List Config) (acc : Option LspCommand) : Option LspCommand :=
+    match cs {
+        List.empty => acc,
+        // ONE HANDLE per layer: the fold reads each config's `lsp` once and passes the
+        // accumulator along, and `config_lsp_or` decides which of the two wins.
+        List.cons one rest => Config.lsp_of_all rest (config_lsp_or (Config.lsp_of one) acc)
+    }

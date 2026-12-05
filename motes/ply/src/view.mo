@@ -46,6 +46,9 @@ use lib::model {Document, Document.diagnostics_of, EditorState,
 use lib::picker {Picker.rank, Picker.window_offset, Picker.clamp_selected,
     Picker.take_from}
 use lib::keymap {Keymap.mode_table, Keymap.continuations, Continuation}
+use lib::lsp_client {LspCompletion, LspCompletion.label_of, LspCompletion.detail_of,
+    LspCompletion.inserting_of, LspSession, LspSession.completions_of}
+use lib::commands {completion_selected}
 use lib::model {BufferEntry, BufferEntry.name_of, EditorState.buffer_entries}
 
 use lib::picker {Picker.clamp_selected, Picker.window_offset, Picker.window_of, Browser.rank}
@@ -956,6 +959,11 @@ def ply_view_children (st : EditorState) : List SizedWidget :=
         // the picker's own width/height rules, which is the shape it matches.
         Mode.browser query selected =>
             ply_browser_dialog_children st query selected,
+        // THE COMPLETION BOX SITS AT THE CARET'S ROW, unlike every other dialog:
+        // a completion describes the word being typed, so a box in the middle of the
+        // screen would be nowhere near it. See `ply_completion_dialog`.
+        Mode.complete _prefix_start selected =>
+            ply_completion_dialog_children st selected,
 
         _ => ply_buffer_children st
     }
@@ -2006,3 +2014,183 @@ def ply_browser_row (width : I64) (name : String) (index : I64) (selected : I64)
 /// spells the composition.
 def browser_rows_of (st : EditorState) (query : String) : List BufferEntry :=
     Browser.rank (EditorState.buffer_entries st) query
+
+// ── the completion box's frame (Phase 4) ──────────────────────────────────
+
+/// The completion frame: the buffer, with the box under the caret's row.
+def ply_completion_dialog_children (st : EditorState) (selected : I64) : List SizedWidget :=
+    ply_dialog_overlay_children st (ply_completion_dialog st selected)
+
+/// The box, placed at the caret rather than centered.
+///
+/// WHERE IT GOES IS THE WHOLE DESIGN DECISION. Every other dialog is centered because
+/// it is about the whole frame; a completion is about the word under the caret, so a
+/// centered box would sit nowhere near the text being completed and the eye would have
+/// to travel. It is placed one row BELOW the caret's row (so it never covers the word
+/// it describes) and at the caret's column, both clamped to the frame.
+///
+/// THE HEIGHT IS BOUNDED BY THE ROOM UNDER THE CARET. A box that ran off the bottom
+/// would be unreachable; when there is little room below, it is shortened and scrolls
+/// -- which is what `Picker.window_offset` is for.
+def ply_completion_dialog (st : EditorState) (selected : I64) : Widget :=
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    let live : Shared (List LspCompletion) := Shared.of (completion_rows st) in
+    let count : I64 := List.length (Shared.get live) in
+    let sel : I64 := Picker.clamp_selected selected count in
+    // THE WIDTH IS THE WIDEST ROW plus the border, capped at the frame: a short list
+    // of short names gets a small box rather than a screen-wide frame with two words
+    // in it.
+    let content_w : I64 := ply_completion_width (Shared.get live) 0 cols in
+    let box_w : I64 := content_w + 2 in
+    let anchor_row : I64 := ply_caret_row st in
+    let room : I64 := rows - anchor_row - 1 in
+    let box_h : I64 := ply_completion_height count room in
+    let left : I64 := ply_clamp (ply_caret_col_screen st) 0 (if cols < box_w then 0 else cols - box_w) in
+    let top : I64 := ply_clamp (anchor_row + 1) 0 (if rows < box_h then 0 else rows - box_h) in
+    let right : I64 := if cols < (left + box_w) then 0 else cols - left - box_w in
+    let bottom : I64 := if rows < (top + box_h) then 0 else rows - top - box_h in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded ""
+            (Widget.column (ply_completion_rows (box_w - 2) (Shared.get live)
+                (Picker.window_offset sel (box_h - 2) count) sel List.empty)))
+
+/// The rows the box offers: the session's completions.
+///
+/// THE SESSION IS THE ONE TRUTH about what the server said, so the box reads it rather
+/// than keeping a copy; `Mode.complete` carries only the highlight.
+def completion_rows (st : EditorState) : List LspCompletion :=
+    match EditorState.lsp_session_of st {
+        Option.none => List.empty,
+        Option.some session => LspSession.completions_of session
+    }
+
+/// The widest row's width, capped at `limit` so the box can never exceed the frame.
+#[terminating]
+def ply_completion_width (rows : List LspCompletion) (best : I64) (limit : I64) : I64 :=
+    match rows {
+        List.empty => if best > limit then limit else best,
+        List.cons one rest =>
+            let w : I64 := String.length (LspCompletion.label_of one) + ply_completion_detail_len one in
+            ply_completion_width rest (if w > best then w else best) limit
+    }
+
+/// How much room a row's `detail` adds: four, when the server said anything.
+///
+/// THE ROW IS `label    detail`, so a listed detail costs its own width plus the gap.
+/// An item with no detail costs nothing, which is what keeps a bare list of names from
+/// being padded out to a guess.
+def ply_completion_detail_len (item : LspCompletion) : I64 :=
+    if String.is_empty (LspCompletion.detail_of item) then 0 else 4
+
+/// The box's height: as many rows as it has, plus the border, clamped to `room`.
+///
+/// A MINIMUM OF THREE (one row and two borders) so an empty answer still has a
+/// drawable frame; the box never opens empty (`completion_box_if_any`), but a resize
+/// between the open and the paint can leave one row of room.
+def ply_completion_height (count : I64) (room : I64) : I64 :=
+    let want : I64 := count + 2 in
+    let capped : I64 := if want > room then room else want in
+    if capped < 3 then 3 else capped
+
+/// The caret's row in the text area -- the box's anchor.
+///
+/// THE LINE NUMBER OFFSET BY THE VERTICAL SCROLL, which is what makes it a SCREEN row
+/// rather than a buffer row: a completion box placed at a buffer row would drift off
+/// the frame as soon as the user scrolled. `ply_primary_head` and `Rope.line_of` are
+/// the same pair the horizontal clamp uses, so the two coordinates agree.
+///
+/// A COLUMN LEFT UNMEASURED IS BETTER THAN A WRONG ONE: with no document the answer is
+/// row 0, where the box is harmless.
+def ply_caret_row (st : EditorState) : I64 :=
+    match EditorState.active_doc st {
+        Option.none => 0,
+        Option.some doc => ply_caret_row_of st doc
+    }
+
+/// The row, once a document exists.
+def ply_caret_row_of (st : EditorState) (doc : Document) : I64 :=
+    let head : I64 := ply_primary_head st in
+    let line : I64 := Rope.line_of (ply_doc_rope doc) head in
+    let scrolled : I64 := line - EditorState.scroll_of st in
+    if scrolled < 0 then 0 else scrolled
+
+/// The caret's COLUMN on screen: its display column less the horizontal window.
+///
+/// THE SAME `Text.col_of_byte` BRIDGE the row builder uses, so the box lines up with
+/// the glyph the caret is drawn under rather than with its byte offset.
+def ply_caret_col_screen (st : EditorState) : I64 :=
+    match EditorState.active_doc st {
+        Option.none => 0,
+        Option.some doc => ply_caret_col_screen_of st doc
+    }
+
+/// The column, once a document exists.
+def ply_caret_col_screen_of (st : EditorState) (doc : Document) : I64 :=
+    // THE DOCUMENT IS READ TWICE (its caret column, its left clamp) and a `Document`
+    // is not `Copy`.
+    let shared : Shared Document := Shared.of doc in
+    let col : I64 := ply_caret_col st (Shared.get shared) in
+    let left : I64 := ply_left_col st (Shared.get shared) in
+    let on_screen : I64 := col - left in
+    if on_screen < 0 then 0 else on_screen
+
+/// `n`, clamped into `[lo, hi]`.
+pub def ply_clamp (n : I64) (lo : I64) (hi : I64) : I64 :=
+    if n < lo then lo else if hi < n then hi else n
+
+/// The box's rows: `label   detail`, the highlighted one marked and reversed.
+///
+/// THE MARKER AND THE STYLE ARE THE BROWSER'S (`ply_browser_row`), so a highlighted
+/// row looks the same whichever box is up.
+///
+/// `at` IS THE ABSOLUTE ROW INDEX and `selected` a position in the WHOLE list, so the
+/// comparison keeps the highlight on the right item after the window scrolls.
+///
+/// AN ITEM WITH NO USABLE TEXT (see `LspCompletion.inserting`) IS DRAWN GRAYED: it can
+/// be read but not accepted, and showing it the same as the others would let a user
+/// Enter on a row that does nothing.
+#[terminating]
+def ply_completion_rows (width : I64) (rows : List LspCompletion) (at : I64) (selected : I64)
+    (acc : List SizedWidget) : List SizedWidget :=
+    match rows {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            ply_completion_rows width rest (at + 1) selected
+                (List.cons (ply_completion_row width one at selected) acc)
+    }
+
+/// One row.
+def ply_completion_row (width : I64) (item : LspCompletion) (index : I64) (selected : I64)
+    : SizedWidget :=
+    let here : Bool := I64.beq index selected in
+    let marker : String := if here then "> " else "  " in
+    let body : String := ply_completion_line width item in
+    let styled : Widget :=
+        if here
+        then with_style View.caret_style (label (ply_pad_to (String.concat marker body) width))
+        else if LspCompletion.inserting_of item
+        then label (ply_pad_to (String.concat marker body) width)
+        else with_style View.gutter_style (label (ply_pad_to (String.concat marker body) width)) in
+    sized (LayoutSize.fixed 1) styled
+
+/// A row's text: the label, then the server's detail when there is one.
+///
+/// THE DETAIL IS TRUNCATED TO FIT, because the box is sized to the widest LABEL and a
+/// long doc string would otherwise be clipped mid-word by the frame anyway -- doing it
+/// here means the row builder pads a known width rather than relying on the clip.
+def ply_completion_line (width : I64) (item : LspCompletion) : String :=
+    let label : String := LspCompletion.label_of item in
+    let detail : String := LspCompletion.detail_of item in
+    if String.is_empty detail
+    then label
+    else
+        let room : I64 := width - String.length label - 4 in
+        if room < 4
+        then label
+        else String.concat label (String.concat "    " (ply_take_chars room detail))
+
+/// The first `n` bytes of `s` (a detail line is display text and truncating a byte
+/// short is invisible where it is used).
+def ply_take_chars (n : I64) (s : String) : String :=
+    if String.length s <= n then s else String.slice s 0 n

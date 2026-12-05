@@ -25,7 +25,7 @@
 use lib::model {Document, Document.of_text, Document.of_file,
     Document.language_for_path, Document.language_of, Document.text_of,
     Document.path_of, EditorState, EditorState.init, EditorState.with_bindings,
-    EditorState.with_options,
+    EditorState.with_options, EditorState.with_lsp_command,
 
     EditorState.with_status, EditorState.with_announced, EditorMsg, on_event}
 use lib::commands {update, Registry.default}
@@ -36,7 +36,8 @@ use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport
     LspTransport.did_open, LspTransport.close}
 use std::process {Child}
 use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindings_of_all,
-    Config.problems_of_all, Config.options_of_all, Options}
+    Config.problems_of_all, Config.options_of_all, Config.lsp_of_all, Options,
+    LspCommand}
 
 use std::path {Path}
 use toolkit::docstore {docstore_uri_of_path}
@@ -201,7 +202,10 @@ def apply_config (st : EditorState) : IO EditorState := do {
     let bindings : List Binding :=
         List.append Keymap.default_bindings (Config.bindings_of_all (Shared.get layers));
     let options : Options := Config.options_of_all (Shared.get layers) Options.default;
-    let table : EditorState := EditorState.with_options (EditorState.with_bindings st bindings) options;
+    let server : Option LspCommand := Config.lsp_of_all (Shared.get layers) Option.none;
+    let table : EditorState :=
+        EditorState.with_lsp_command
+            (EditorState.with_options (EditorState.with_bindings st bindings) options) server;
     // THE LAYERS' PROBLEM LINES, PLUS ONE FOR EACH COMMAND NAME NOBODY CAN RUN.
     // `config.mo` cannot make that check -- it does not import the registry, because
     // the registry is the other side of the layering -- so it happens here, where
@@ -290,7 +294,7 @@ def report_config (st : EditorState) (problems : List String) : EditorState :=
 /// the batch it already read (`tui.mo`'s `final_frame`) -- which is what
 /// makes a scripted `Space w` really write before the process exits.
 def run_editor (st : EditorState) : IO I64 := do {
-    let attached <- lsp_attach st;
+    let attached <- lsp_attach st (EditorState.lsp_command_of st);
     let app : App EditorState EditorMsg := ply_app attached;
     let _ <- run_app app;
     // THE SERVER IS CLOSED BEFORE THIS PROCESS EXITS, not left to reap itself.
@@ -331,12 +335,61 @@ def lsp_close (st : EditorState) : IO I64 :=
 /// The server command's variable.
 pub def lsp_server_var : String := "PLY_LSP_SERVER"
 
-/// Attach a server when the environment names one; otherwise return `st`.
-def lsp_attach (st : EditorState) : IO EditorState := do {
+/// Attach a server when the config or the environment names one; otherwise return `st`.
+///
+/// THE CONFIGURED COMMAND IS A PARAMETER rather than read here, because this def is IO
+/// and the config has already been parsed and merged by the caller -- reading the file a
+/// second time would be a second answer to the same question.
+def lsp_attach (st : EditorState) (configured : Option LspCommand) : IO EditorState :=
+    // THE CONFIG'S `[lsp]` TABLE WINS, and the environment is the fallback it has always
+    // been. That order is deliberate: a file in the project can pin the server the
+    // project's sources need, while an operator with no config file (or the transport
+    // tests) still names one variable.
+    //
+    // THE COMMAND IS SPLIT OUT FIRST, so the match branches on a plain value rather than
+    // reading a record inside each arm.
+    let named : Option (Pair String (List String)) := lsp_command_parts configured in
+    match named {
+        Option.some parts => lsp_attach_split st parts,
+        Option.none => lsp_attach_env st
+    }
+
+/// A configured command as `(program, args)`.
+def lsp_command_parts (c : Option LspCommand) : Option (Pair String (List String)) :=
+    match c {
+        Option.none => Option.none,
+        Option.some one =>
+            // ONE HANDLE: the record is read twice (its program, its arguments).
+            let shared : Shared LspCommand := Shared.of one in
+            Option.some (Pair.pair (LspCommand.command_of (Shared.get shared))
+                (LspCommand.args_of (Shared.get shared)))
+    }
+
+/// Spawn the configured server.
+def lsp_attach_split (st : EditorState) (parts : Pair String (List String)) : IO EditorState :=
+    match parts {
+        Pair.pair command args => lsp_attach_named st command args
+    }
+
+/// The environment half of `lsp_attach`: `PLY_LSP_SERVER` and one argument.
+def lsp_attach_env (st : EditorState) : IO EditorState := do {
     let cmd <- IO.get_env lsp_server_var;
     match cmd {
         Option.none => return st,
         Option.some command => lsp_attach_command st command
+    }
+}
+
+/// A configured server: run it with the arguments the file named.
+///
+/// THE ARGUMENTS ARE THE FILE'S, so a server that needs `--stdio` gets it without anyone
+/// quoting it into one shell line. `lsp_attach_command` is the environment path's spawn and
+/// takes one argument by construction, so the two differ only in how the argv is built.
+def lsp_attach_named (st : EditorState) (command : String) (args : List String) : IO EditorState := do {
+    let spawned <- LspTransport.start command args;
+    match spawned {
+        Result.err e => return (EditorState.with_status st (lsp_attach_failed e)),
+        Result.ok t => lsp_attach_handshake st t
     }
 }
 

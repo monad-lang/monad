@@ -150,6 +150,9 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         Mode.hover _ _ => Option.some "hover",
         Mode.confirm _ _ => Option.some "confirm",
         Mode.browser _ _ => Option.some "browser",
+        // ITS OWN TABLE, like the browser's: Tab/Enter accept, Escape dismisses and
+        // the arrows move the highlight, none of which are normal-mode meanings.
+        Mode.complete _ _ => Option.some "complete"
 
         // THE GUIDE USES THE NORMAL TABLE, DELIBERATELY. The box is a PICTURE of
         // what follows a prefix, not a mode of key dispatch: a key pressed while
@@ -302,6 +305,17 @@ def km_other_mode_bindings : List Binding :=
         km_bind "browser" Key.page_down "browser_page_down",
         km_bind "browser" Key.tab "browser_next",
         km_bind "browser" Key.enter "browser_accept",
+        // ── the completion box ──────────────────────────────────────────
+        //
+        // TAB AND ENTER BOTH ACCEPT, which is what every editor binds: Tab is the
+        // reflex while typing (it is what a shell completes with) and Enter is what a
+        // user reaches for on a list. Escape dismisses and leaves the typed prefix
+        // alone -- the word is not wrong because nothing was offered.
+        km_bind "complete" Key.escape "completion_cancel",
+        km_bind "complete" Key.up "completion_prev",
+        km_bind "complete" Key.down "completion_next",
+        km_bind "complete" Key.tab "completion_accept",
+        km_bind "complete" Key.enter "completion_accept",
 
         // A HOVER IS READ-ONLY: `escape` and Enter both dismiss it. Nothing
         // else is bound, so a stray motion key cannot move a caret the answer

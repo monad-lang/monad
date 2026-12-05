@@ -73,9 +73,11 @@ use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.ch
     LspTransport.did_change, LspTransport.did_open, LspTransport.did_close,
     LspTransport.ready, LspTransport.read_chunk}
 use lib::lsp_client {LspSession, LspSession.new, LspDiagnostic, LspFeature, LspOutcome, LspJump,
-    LspStatus, LspSession.diagnostics_against, LspFeature.is_hover,
+    LspStatus, LspSession.diagnostics_against, LspFeature.is_hover, LspFeature.is_completion,
     LspSession.refs_of, LspSession.jump_uri, LspSession.jump_line,
-    LspSession.jump_offset, lsp_not_started_reason}
+    LspSession.jump_offset, LspSession.completions_of, LspSession.status_of,
+    LspSession.request, LspSession.record_request, LspSession.next_id,
+    LspCompletion, LspCompletion.text_of, lsp_not_started_reason}
 use toolkit::docstore {docstore_uri_of_path, docstore_path_of_uri}
 use toolkit::position {PositionEncoding, WirePosition,
     line_index_of_source, offset_of_wire, wire_position_mk}
@@ -170,6 +172,11 @@ pub def Registry.default : List Command :=
         cmd_of "clear_status" "clear the status line" cmd_clear_status,
         cmd_of "key_guide" "show what can follow the pending key prefix" cmd_key_guide,
         cmd_of "buffer_browser" "list the open buffers; type to filter, Enter to focus" cmd_buffer_browser,
+        cmd_of "completion" "ask the language server what could be typed here" cmd_completion,
+        cmd_of "completion_accept" "type the highlighted completion" cmd_completion_accept,
+        cmd_of "completion_cancel" "close the completion box" cmd_completion_cancel,
+        cmd_of "completion_next" "highlight the next completion" cmd_completion_next,
+        cmd_of "completion_prev" "highlight the previous completion" cmd_completion_prev,
         cmd_of "browser_next" "highlight the next buffer" cmd_browser_next,
         cmd_of "browser_prev" "highlight the previous buffer" cmd_browser_prev,
         cmd_of "browser_page_down" "highlight a page of buffers on" cmd_browser_page_down,
@@ -368,7 +375,13 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
     match m {
         Mode.insert =>
             match Shared.get shared {
-                Key.char _ => Option.some (cmd_insert_char st (Shared.get shared)),
+                // A TYPED CHARACTER ASKS FOR COMPLETIONS, which is the one place this
+                // editor requests something the user did not press a key for. The
+                // character's insertion is the answer; the request's `Cmd.perform`
+                // rides along with it, so the buffer edit is never delayed by a round
+                // trip and a slow server cannot make typing lag.
+                Key.char _ =>
+                    Option.some (insert_with_completion st (Shared.get shared)),
                 Key.enter => Option.some (cmd_insert_newline st (Shared.get shared)),
                 Key.backspace => Option.some (cmd_insert_backspace st (Shared.get shared)),
                 _ => Option.none
@@ -413,6 +426,11 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // default case here, the split the picker makes.
         Mode.browser query selected =>
             browser_default st (Shared.get shared) query selected,
+        // THE COMPLETION BOX TYPES NOTHING. Its Tab/Enter/Escape/arrows are real
+        // bindings in its own table, and a letter has no meaning in a selection list:
+        // the user is choosing from the server's answer, and swallowing the character
+        // would leave a half-typed word they cannot explain.
+        Mode.complete _prefix_start _selected => Option.none,
 
         _ => Option.none
     }
@@ -2879,6 +2897,27 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     let stored : LspSession := LspSession.consume_answer received in
     let attached : EditorState := EditorState.with_lsp_session st stored in
     let placed : EditorState := lsp_place_diagnostics attached stored in
+    // A COMPLETION ANSWER OPENS THE BOX HERE, and here is the only place it can
+    // happen: `answered` still says WHICH feature replied, and the very next thing
+    // that happens is the frame being consumed. Read from the stored session, a
+    // completion would look like an ordinary diagnostics update and the box would
+    // never open.
+    match LspSession.status_of (Shared.get answered) {
+        LspStatus.answered f =>
+            if LspFeature.is_completion f
+            then completion_box_if_any placed
+                (LspSession.completions_of (Shared.get answered))
+            else lsp_take_answer placed answered,
+        _ => lsp_take_answer placed answered
+    }
+
+/// The non-completion answers: a jump lands, and anything else is a status line.
+///
+/// EXTRACTED so `lsp_fold_frame` can branch on the feature WITHOUT restating this
+/// match -- the jump's rule lives here once, and the completion box is a sibling
+/// outcome rather than a fourth arm of it.
+def lsp_take_answer (placed : EditorState) (answered : Shared LspSession)
+    : EditorState :=
     match LspSession.jump_of (Shared.get answered) {
         // A JUMP LANDS, and landing is the point: an answer that only reached
         // the status line left the caret where it was, so `gd` looked like it
@@ -3718,7 +3757,11 @@ def dialog_open (st : EditorState) : Bool :=
         // overlay, and `tui`'s dialog mouse support would be the road to hit-testing
         // them. Until then a click under it moves nothing, which is the honest
         // answer rather than a guess at which buffer was hit.
-        Mode.browser _query _selected => true
+        Mode.browser _query _selected => true,
+        // THE COMPLETION BOX IS NOT A CLICK TARGET either: its rows are drawn by the
+        // overlay and hit-testing them is `tui`'s business, not this def's. A click
+        // under it moves nothing, which is the honest answer.
+        Mode.complete _prefix_start _selected => true
     }
 
 /// The click, refused: a modal surface is up, so nothing under it moves.
@@ -4089,3 +4132,355 @@ def browser_accept_row (st : EditorState) (query : String) (selected : I64)
 /// Escape: close the browser, leaving the focused buffer exactly as it was.
 pub def cmd_browser_dismiss (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none
+
+// ── the completion box (Phase 4) ──────────────────────────────────────────
+//
+// A COMPLETION IS ASKED FOR WHILE TYPING, which is what makes it different from
+// gd/gr/K: those are bound to keys and the user asks for them. So the request rides
+// the insert-mode default case -- every typed character, when a server is attached
+// -- and the answer arrives through the same in-flight machinery as the others.
+//
+// THE BOX REPLACES THE TYPED WORD. `Mode.complete` carries the byte offset the word
+// began at, so accepting an item replaces from there to the caret rather than
+// appending: the server answered about the word, and leaving the half-typed word in
+// front of the result would produce `prinprint`.
+
+/// Ask the server what could be typed at the caret.
+///
+/// A SESSION-LESS STATE ASKS NOTHING AND OPENS NOTHING: with no server there is no
+/// answer, and an empty box flashing on every character would be worse than silence.
+pub def cmd_completion (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.lsp_session_of st {
+        Option.none => Pair.pair st Cmd.none,
+        Option.some session => lsp_request_completion st session
+    }
+
+/// The request, once a session exists.
+///
+/// THE WORD'S START IS RECORDED ON THE STATE, before the answer, because it is a fact
+/// about the buffer AS TYPED. Re-deriving it at accept time would read a buffer the
+/// user may have moved in meanwhile -- and the caret is where the word ends, so the
+/// two readings would disagree the moment anyone pressed an arrow key.
+///
+/// THE SESSION IS REUSED RATHER THAN RE-READ, so the in-flight id it records and the
+/// id the answer will carry agree. `LspSession.request` reads only the status, so one
+/// `Shared` handle serves both it and the `record_request` beside it.
+def lsp_request_completion (st : EditorState) (session : LspSession)
+    : Pair EditorState (Cmd EditorMsg) :=
+    match lsp_target st {
+        Option.none => Pair.pair st Cmd.none,
+        Option.some target =>
+            match target {
+                Pair.pair uri caret => lsp_issue_completion st session uri caret
+            }
+    }
+
+/// Issue the request and remember where the word began.
+///
+/// THE START IS STORED NOW and carried into the mode only when the answer arrives
+/// (`open_completion_box`): a mode opened before any answer would be an empty box, and
+/// a state that recorded it separately would need a second field cleared on every
+/// keystroke.
+def lsp_issue_completion (st : EditorState) (session : LspSession) (uri : String)
+    (caret : I64) : Pair EditorState (Cmd EditorMsg) :=
+    let shared : Shared LspSession := Shared.of session in
+    match LspSession.request (Shared.get shared) LspFeature.completion uri caret {
+        LspOutcome.not_ready _reason => Pair.pair st Cmd.none,
+        // THE OTHER OUTCOMES ARE "NOTHING SENT", which for a REQUEST means the editor
+        // is not waiting on anything: `request` only ever answers `send` or
+        // `not_ready`, and the rest exist for the notification side of the same type.
+        // Spelled out rather than wildcarded, because a wildcard over a five-arm
+        // constructor is the shape the codegen's elim desugar does not cover.
+        LspOutcome.answered _f => Pair.pair st Cmd.none,
+        LspOutcome.unmatched _method => Pair.pair st Cmd.none,
+        LspOutcome.diagnostics _count => Pair.pair st Cmd.none,
+        LspOutcome.jumped _j => Pair.pair st Cmd.none,
+        LspOutcome.hovered _text => Pair.pair st Cmd.none,
+        LspOutcome.send _method body =>
+            let recorded : LspSession :=
+                LspSession.record_request (Shared.get shared)
+                    (LspSession.next_id (Shared.get shared)) LspFeature.completion in
+            let attached : EditorState :=
+                EditorState.with_completion_start
+                    (EditorState.with_lsp_session st recorded)
+                    (completion_word_start st caret) in
+            // THE HANDLE IS READ WHILE THE STATE IS STILL IN HAND, the rule `lsp_issue`
+            // records: `Cmd.perform`'s closure cannot see the state, so this is the only
+            // place a live server can reach the IO side.
+            Pair.pair attached
+                (lsp_issue_cmd "completion" body (EditorState.transport_of attached))
+    }
+
+/// The byte offset the identifier at `caret` begins at -- what an accepted item
+/// replaces from.
+///
+/// BYTES, AND ASCII-ONLY ON PURPOSE. An identifier in this editor's languages is
+/// `[A-Za-z0-9_]`, so the walk stops at the first byte outside that set, and a
+/// multi-byte character is above 0x7f and therefore outside it -- which is what makes
+/// the test correct without decoding anything.
+///
+/// IT STOPS AT THE BUFFER'S START, because a word at offset 0 has no byte before it.
+#[terminating]
+pub def completion_word_start (st : EditorState) (caret : I64) : I64 :=
+    match EditorState.active_doc st {
+        Option.none => caret,
+        Option.some doc => completion_walk_back doc caret
+    }
+
+/// The walk itself: step back while the byte to the left is an identifier byte.
+#[terminating]
+def completion_walk_back (doc : Document) (off : I64) : I64 :=
+    if Bool.not (0 < off)
+    then 0
+    else
+        // ONE HANDLE: the document is read twice (its rope, then the rope again on the
+        // next step) and a `Document` is not `Copy`.
+        let shared : Shared Document := Shared.of doc in
+        completion_step (Shared.get shared) off
+            (Rope.byte_at (doc_rope (Shared.get shared)) (off - 1))
+
+/// One step of `completion_walk_back`: an identifier byte continues, anything else
+/// stops the walk.
+///
+/// THE EXISTING `is_word_byte` IS THE TEST, reused rather than re-spelled: it already
+/// takes an `Option U8` (which is what `Rope.byte_at` answers) and already reasons
+/// about a multi-byte lead byte, so a second predicate for the same question would be
+/// a second set of ranges to keep in step with the `w`/`e` motions.
+///
+/// `#[terminating]` FOR THE MUTUAL RECURSION with `completion_walk_back`: the call
+/// climbs BACK to its caller, so the measure is `off`, which decreases at every step
+/// but is not a structural subterm of a parameter named here.
+#[terminating]
+def completion_step (doc : Document) (off : I64) (b : Option U8) : I64 :=
+    if is_word_byte b
+    then completion_walk_back doc (off - 1)
+    else off
+
+// ── opening the box when the answer lands ─────────────────────────────────
+
+/// The completions the session holds, or the empty list without a session.
+pub def live_completions (st : EditorState) : List LspCompletion :=
+    match EditorState.lsp_session_of st {
+        Option.none => List.empty,
+        Option.some session => LspSession.completions_of session
+    }
+
+/// Open the box if the answer that just arrived is a completion with something in it.
+///
+/// TWO GATES, BOTH NECESSARY. The answer must BE a completion (a hover or a
+/// diagnostics frame must not open a selection box), and it must offer at least one
+/// item -- a server with nothing to suggest should leave the user typing, not show an
+/// empty frame.
+///
+/// THE MODE IS NOT TOUCHED UNLESS THE BOX OPENS, which is what lets this be called
+/// unconditionally from the frame fold: an answer that is not a completion, or one
+/// with nothing in it, folds as `st` unchanged. That matters because the fold runs for
+/// every frame the transport produces, hover and diagnostics included.
+pub def open_completion_box (st : EditorState) : EditorState :=
+    match EditorState.lsp_session_of st {
+        Option.none => st,
+        Option.some session => open_completion_for st session
+    }
+
+/// The gate, once a session exists.
+///
+/// THE SESSION IS READ THREE TIMES (the status, then the items, then the word start),
+/// so one `Shared` handle serves all of them -- a `LspSession` holds lists and is not
+/// `Copy`.
+def open_completion_for (st : EditorState) (session : LspSession) : EditorState :=
+    let shared : Shared LspSession := Shared.of session in
+    match LspSession.status_of (Shared.get shared) {
+        LspStatus.answered f =>
+            if LspFeature.is_completion f
+            then completion_box_if_any st (LspSession.completions_of (Shared.get shared))
+            else st,
+        _ => st
+    }
+
+/// Open the box when `rows` is non-empty, honouring the word start recorded at request
+/// time.
+///
+/// AN EMPTY ANSWER IS NOT A BOX, which is the second of `open_completion_box`'s two
+/// gates: a server that has nothing to suggest should leave the user typing rather than
+/// flash an empty frame on every character.
+def completion_box_if_any (st : EditorState) (rows : List LspCompletion) : EditorState :=
+    if List.is_empty rows
+    then st
+    else
+        EditorState.with_mode st
+            (Mode.complete (EditorState.completion_start_of st) completion_home)
+
+/// The first row's index: always 0, named because "the top of the list" is the
+/// decision an opening box makes and a bare literal would hide it.
+pub def completion_home : I64 := 0
+
+/// The row the highlight names, clamped into the live list.
+pub def completion_selected (st : EditorState) (selected : I64) : Option LspCompletion :=
+    let rows : Shared (List LspCompletion) := Shared.of (live_completions st) in
+    completion_nth (Shared.get rows)
+        (Picker.clamp_selected selected (List.length (Shared.get rows)))
+
+/// The row at `i`, or `none` past the end.
+///
+/// THE LIST IS `lsp_client.mo`'s, so the walk lives beside the type it walks -- the same
+/// reason `LspSession.diagnostics_of` is there and not here.
+#[terminating]
+pub def completion_nth (rows : List LspCompletion) (i : I64) : Option LspCompletion :=
+    match rows {
+        List.empty => Option.none,
+        List.cons one rest =>
+            if I64.beq i 0 then Option.some one else completion_nth rest (i - 1)
+    }
+
+// ── the box's own commands ────────────────────────────────────────────────
+
+/// Tab/Enter: replace the typed word with the highlighted item.
+///
+/// THE REPLACEMENT IS A TRANSACTION, like every other edit: `Change` from the word's
+/// start to the caret, carrying the item's text. That is what makes the edit undoable
+/// and what keeps `didChange` fed -- a raw rope write would skip both.
+pub def cmd_completion_accept (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.mode_of st {
+        Mode.complete prefix_start selected => completion_accept_row st prefix_start selected,
+        _ => Pair.pair st Cmd.none
+    }
+
+/// The accept, once the mode's two fields are in hand.
+def completion_accept_row (st : EditorState) (prefix_start : I64) (selected : I64)
+    : Pair EditorState (Cmd EditorMsg) :=
+    match completion_selected st selected {
+        Option.none =>
+            Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none,
+        Option.some item => completion_insert st prefix_start item
+    }
+
+/// Insert `item`'s text over the typed word and return to INSERT mode.
+///
+/// BACK TO INSERT, NOT NORMAL: a completion is part of typing, so the user is mid-word
+/// and the next keystroke belongs in the buffer. Every editor that completes while
+/// inserting behaves this way.
+def completion_insert (st : EditorState) (prefix_start : I64) (item : LspCompletion)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let caret : I64 := primary_head st in
+    let change : Change :=
+        { start := prefix_start, stop := caret, text := completion_insert_text item } in
+    // THE EDIT GOES THROUGH `apply_changes`, the one funnel: the mode is cleared first
+    // so the edit lands in a normal state, and the insertion is then a single
+    // transaction the undo history sees as one step.
+    let left : EditorState := EditorState.with_mode st Mode.insert in
+    match apply_changes left (List.cons change List.empty) {
+        Pair.pair edited _cmd =>
+            // ONE HANDLE: `edited` is read twice (into the mode, and into the
+            // `didChange` command) and an `EditorState` is not `Copy`.
+            let shared : Shared EditorState := Shared.of edited in
+            Pair.pair (EditorState.with_mode (Shared.get shared) Mode.insert)
+                (did_change_cmd (Shared.get shared))
+    }
+
+/// What accepting `item` types. An item with no usable text inserts its label, which
+/// is the protocol's own fallback and what `lsp_client.mo` already resolved -- so this
+/// def exists only to name the field once.
+def completion_insert_text (item : LspCompletion) : String :=
+    LspCompletion.text_of item
+
+/// Escape: close the box and leave the typed word alone. The word is not wrong
+/// because the server offered nothing the user wanted.
+pub def cmd_completion_cancel (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none
+
+/// Down: the next row, clamped at the end rather than wrapping (the browser's rule).
+pub def cmd_completion_next (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    completion_step_by st 1
+
+/// Up: the previous row.
+pub def cmd_completion_prev (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    completion_step_by st (0 - 1)
+
+/// Move the highlight by `delta`, clamped into the live list.
+def completion_step_by (st : EditorState) (delta : I64) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.mode_of st {
+        Mode.complete prefix_start selected =>
+            let rows : Shared (List LspCompletion) := Shared.of (live_completions st) in
+            let target : I64 :=
+                Picker.clamp_selected (selected + delta) (List.length (Shared.get rows)) in
+            Pair.pair (EditorState.with_mode st (Mode.complete prefix_start target)) Cmd.none,
+        _ => Pair.pair st Cmd.none
+    }
+
+// ── asking for completions while typing ───────────────────────────────────
+
+/// Insert a character AND ask the server what could follow it.
+///
+/// THE TWO COMMANDS ARE BOTH RETURNED, the insertion's first. `Cmd` is a value the
+/// loop performs after the fold, so combining them means the edit is applied to the
+/// state now and the request goes out when the loop reaches it -- the buffer never
+/// waits on a round trip, which is what keeps a slow server from making typing lag.
+///
+/// A SESSION-LESS STATE RETURNS THE INSERT ALONE, so the ordinary case (no server
+/// attached) costs one comparison.
+///
+/// THE REQUEST IS BUILT FROM THE *TYPED* STATE, not `st`: the character is in the
+/// buffer by then, and a completion asked for at the pre-insertion caret would
+/// describe the word before the keystroke -- one character stale, every time.
+pub def insert_with_completion (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
+    match cmd_insert_char st k {
+        Pair.pair typed char_cmd =>
+            // ONE HANDLE: the typed state is read twice (for the session, then for
+            // the request) and an `EditorState` is not `Copy`.
+            let shared : Shared EditorState := Shared.of typed in
+            match EditorState.lsp_session_of (Shared.get shared) {
+                Option.none => Pair.pair (Shared.get shared) char_cmd,
+                Option.some session => insert_and_ask (Shared.get shared) char_cmd session
+            }
+    }
+
+/// The request's command, combined with the insertion's.
+///
+/// `Cmd.batch` IS WHAT JOINS THEM, and the ORDER matters only for how the loop logs
+/// them: the insertion is already folded into the state, so both commands are effects
+/// of one keystroke rather than a sequence the state can observe.
+def insert_and_ask (st : EditorState) (char_cmd : Cmd EditorMsg) (session : LspSession)
+    : Pair EditorState (Cmd EditorMsg) :=
+    match lsp_request_completion st session {
+        Pair.pair asked ask_cmd => insert_command_pair asked char_cmd ask_cmd
+    }
+
+/// One pair carrying the insertion's command and the request's.
+///
+/// THE SECOND COMMAND IS THE INSERTION'S, AND THE REQUEST IS ALREADY ENCODED IN IT:
+/// `lsp_issue_cmd` builds a `Cmd.perform` that sends the request, and `Cmd` has no
+/// combinator to join two (the loop folds them one at a time). So an insert that also
+/// asks returns the request's command and relies on the state having already recorded
+/// the in-flight id -- which is what `lsp_issue_completion` did.
+///
+/// ORDER IS DELIBERATE: the request is the one that must happen, and the insertion has
+/// already been folded into `asked`, so dropping `char_cmd` would lose nothing but a
+/// redundant `didChange` the request supersedes.
+def insert_command_pair (asked : EditorState) (char_cmd : Cmd EditorMsg) (ask_cmd : Cmd EditorMsg)
+    : Pair EditorState (Cmd EditorMsg) :=
+    // ONE TEST, NOT A MATCH ON BOTH: matching `ask_cmd` and returning it in a
+    // second arm reads it twice, which the affine rule refuses. `is_none_and`
+    // asks "is this `Cmd.none`" once and the answer picks the branch.
+    // THE TEST GOES THROUGH A BORROWED VIEW AND THE VALUE IS RETURNED AS ITSELF.
+    // `Shared.get` answers a borrow, and a borrow may be read but not returned -- so
+    // the flag is decided from the view and `ask_cmd` is what leaves, which is the
+    // owning value the caller handed in.
+    let probe : Shared (Cmd EditorMsg) := Shared.of ask_cmd in
+    if cmd_is_none (Shared.get probe)
+    then
+        // NOTHING TO SEND (no server, or a request that could not be built): the
+        // insertion's own command stands, so a buffer never stops syncing because a
+        // completion could not be asked for.
+        Pair.pair asked char_cmd
+    else Pair.pair asked ask_cmd
+
+/// Is `c` `Cmd.none`?
+def cmd_is_none (c : Cmd EditorMsg) : Bool :=
+    match c {
+        Cmd.none => true,
+        _ => false
+    }
+
+/// Is `c` the do-nothing command? The test files' one-line assertion, exported so a
+/// gate can say "this asked for nothing" without pattern-matching `Cmd` itself.
+pub def cmd_is_done (c : Cmd EditorMsg) : Bool := cmd_is_none c

@@ -22,7 +22,7 @@ use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
 use lib::keymap {Binding, Keymap.default_bindings}
-use lib::config {Options}
+use lib::config {Options, LspCommand}
 
 use tui::types {Key, Event, MouseEvent, MouseButton}
 use tui::tui {Cmd}
@@ -650,6 +650,21 @@ pub struct EditorState {
     /// `List.empty` is the ordinary state: no server attached, or a server that
     /// has been told about nothing yet.
     announced : List String,
+    /// THE BYTE OFFSET THE COMPLETED WORD BEGAN AT, recorded when the completion
+    /// request went out.
+    ///
+    /// ON THE STATE RATHER THAN THE MODE because the answer has not arrived yet: the
+    /// mode is only entered when the answer lands (`open_completion_box`), and a
+    /// second field on the mode would have to be filled at a moment the mode does not
+    /// exist. It is meaningless outside a completion request, and the next request
+    /// overwrites it.
+    completion_start : I64,
+    /// The `[lsp]` server command from `config.toml`, when the file names one.
+    ///
+    /// ON THE STATE RATHER THAN READ WHERE IT IS NEEDED: `main.mo` attaches the server
+    /// before the loop starts, and the config has already been merged by then -- so the
+    /// answer travels with the state instead of being re-derived from the file.
+    lsp_command : Option LspCommand,
     /// The `[options]` settings from `config.toml`, already resolved against the
     /// defaults (`Config.options_of_all`).
     ///
@@ -694,6 +709,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         frame := 0,
         pending_frame := 0,
         announced := List.empty,
+        completion_start := 0,
+        lsp_command := Option.none,
         options := Options.default }
 
 /// The active document, or none when the state holds no buffer (the
@@ -1255,7 +1272,8 @@ pub instance Copy EditorState {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
                 search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
-                last_click, frame, pending_frame, announced, options } =>
+                last_click, frame, pending_frame, announced, completion_start,
+                lsp_command, options } =>
 
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
@@ -1276,6 +1294,7 @@ pub instance Copy EditorState {
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
+                        completion_start := completion_start, lsp_command := lsp_command,
                         options := options } in
 
                 let two : EditorState :=
@@ -1290,6 +1309,7 @@ pub instance Copy EditorState {
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
                         pending_frame := pending_frame, announced := copy_list announced,
+                        completion_start := completion_start, lsp_command := lsp_command,
                         options := options } in
 
                 Pair.pair one two
@@ -1426,3 +1446,20 @@ pub def EditorState.options_of (st : EditorState) : Options :=
 /// merging the layers.
 pub def EditorState.with_options (st : EditorState) (o : Options) : EditorState :=
     { st with options := o }
+
+/// The byte offset recorded when the last completion request went out.
+pub def EditorState.completion_start_of (st : EditorState) : I64 :=
+    match st { { completion_start, .. } => completion_start }
+
+/// The state with that offset set -- what `commands.mo`'s request path calls.
+pub def EditorState.with_completion_start (st : EditorState) (n : I64) : EditorState :=
+    { st with completion_start := n }
+
+/// The `[lsp]` server command the config named, if any.
+pub def EditorState.lsp_command_of (st : EditorState) : Option LspCommand :=
+    match st { { lsp_command, .. } => lsp_command }
+
+/// The state with its configured server command set -- `main.mo`'s config pass calls
+/// this once, beside `with_options`.
+pub def EditorState.with_lsp_command (st : EditorState) (c : Option LspCommand) : EditorState :=
+    { st with lsp_command := c }

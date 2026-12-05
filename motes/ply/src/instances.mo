@@ -77,7 +77,9 @@ pub instance Copy Mode {
             Mode.help from selected scroll =>
                 Pair.pair (Mode.help from selected scroll) (Mode.help from selected scroll),
             Mode.browser query selected =>
-                Pair.pair (Mode.browser query selected) (Mode.browser query selected)
+                Pair.pair (Mode.browser query selected) (Mode.browser query selected),
+            Mode.complete prefix_start selected =>
+                Pair.pair (Mode.complete prefix_start selected) (Mode.complete prefix_start selected)
         }
 }
 

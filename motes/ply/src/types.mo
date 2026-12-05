@@ -151,7 +151,22 @@ pub type Mode {
     /// round trip, and it gets it from `Browser.rank` rather than a stashed index,
     /// so a filter typed between two keystrokes cannot leave the highlight pointing
     /// at a row that has moved.
-    browser (query : String) (selected : I64)
+    browser (query : String) (selected : I64),
+    /// THE COMPLETION BOX: what the server offered at the caret.
+    ///
+    /// `prefix_start` IS THE BYTE OFFSET THE TYPED WORD BEGAN AT, and it is the whole
+    /// reason this mode exists rather than reusing `browser`'s shape: accepting an
+    /// item REPLACES the bytes from `prefix_start` to the caret, not just inserts. The
+
+    /// server's answer describes the word being typed, so the word has to be known --
+    /// and re-deriving it at accept time would read a buffer the user may have moved
+    /// in since.
+    ///
+    /// `selected` IS AN INDEX INTO THE ROWS, which are the session's completions. The
+    /// list itself is NOT here: it belongs to the session (one answer, replaced
+    /// wholesale per request), and a copy in the mode would be a second truth about
+    /// what the server said.
+    complete (prefix_start : I64) (selected : I64)
 }
 
 /// Which question a `Mode.confirm` is asking. Its own type so the mode stays

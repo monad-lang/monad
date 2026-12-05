@@ -14,7 +14,9 @@
 // `cf_*` accessors hold every read, per this repo's recorded two-host
 // inference hazard.
 
-use lib::config {Config, Config.empty, Options, Options.gutter_of, Options.help_on_idle_of,
+use init::shared {Shared}
+use lib::config {Config, Config.empty, LspCommand, LspCommand.command_of, LspCommand.args_of,
+    Config.lsp_of, Config.lsp_of_all, Options, Options.gutter_of, Options.help_on_idle_of,
     Options.scroll_lines_of, Config.options_of, Config.options_of_all,
     Config.unknown_commands, Config.parse_key_spec}
 
@@ -525,4 +527,89 @@ def cf_is_shift_enter (ks : List Key) : Bool :=
                     },
                 List.cons _ _ => false
             }
+    }
+
+// ── [lsp] ─────────────────────────────────────────────────────────────────
+//
+// THE SERVER IS NAMED IN THE FILE now, with `PLY_LSP_SERVER` as the fallback. These
+// tests pin the parse (a table, not a shell line) and the layering rule that a project
+// config which says nothing about the server leaves the global one alone.
+
+/// A `[lsp]` TABLE IS A PROGRAM AND ITS ARGUMENTS, which is what keeps a path with a
+/// space in it from needing quoting.
+#[test]
+def test_lsp_table_is_read : Bool :=
+    let c : Config :=
+        Config.parse "[lsp]\ncommand = \"monad-lsp\"\nargs = [\"--stdio\"]\n" "config.toml" in
+    match Config.lsp_of c {
+        Option.none => false,
+        // ONE HANDLE: the record is read twice (its program, its arguments).
+        Option.some lsp =>
+            let shared : Shared LspCommand := Shared.of lsp in
+            Bool.and (String.beq (LspCommand.command_of (Shared.get shared)) "monad-lsp")
+                (String.beq (cf_strings (LspCommand.args_of (Shared.get shared))) "--stdio")
+    }
+
+/// `args` IS OPTIONAL, so the common single-program case is one line.
+#[test]
+def test_lsp_args_are_optional : Bool :=
+    let c : Config := Config.parse "[lsp]\ncommand = \"srv\"\n" "config.toml" in
+    match Config.lsp_of c {
+        Option.none => false,
+        Option.some lsp => List.is_empty (LspCommand.args_of lsp)
+    }
+
+/// NO `[lsp]` TABLE MEANS NO COMMAND, which is what makes `PLY_LSP_SERVER` the fallback.
+#[test]
+def test_no_lsp_table_is_none : Bool :=
+    match Config.lsp_of (Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "config.toml") {
+        Option.none => true,
+        Option.some _ => false
+    }
+
+/// A TABLE THAT NAMES ONLY `args` IS A PROBLEM: there is nothing to run, and silently
+/// ignoring the table would leave the user wondering why no server started.
+#[test]
+def test_lsp_without_command_is_a_problem : Bool :=
+    let c : Config := Config.parse "[lsp]\nargs = [\"--stdio\"]\n" "config.toml" in
+    Bool.and (I64.beq (List.length (cf_problems c)) 1)
+        (String.contains (cf_first_problem c) "command")
+
+/// AN UNKNOWN `[lsp]` KEY IS REPORTED, like an unknown option.
+#[test]
+def test_unknown_lsp_key_is_reported : Bool :=
+    let c : Config := Config.parse "[lsp]\ncommand = \"s\"\ntimeout = 5\n" "config.toml" in
+    Bool.and (I64.beq (List.length (cf_problems c)) 1)
+        (String.contains (cf_first_problem c) "timeout")
+
+/// A LATER LAYER'S `[lsp]` WINS WHOLE, while a layer that names none leaves the earlier
+/// one's alone -- the rule `config_lsp_or` exists for.
+#[test]
+def test_lsp_layers_leave_the_earlier_alone : Bool :=
+    let global : Config := Config.parse "[lsp]\ncommand = \"global\"\n" "g" in
+    let quiet : Config := Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "p" in
+    let layer : List Config := List.cons global (List.cons quiet List.empty) in
+    match Config.lsp_of_all layer Option.none {
+        Option.none => false,
+        Option.some lsp => String.beq (LspCommand.command_of lsp) "global"
+    }
+
+/// ... AND A LAYER THAT NAMES ONE WINS.
+#[test]
+def test_lsp_later_layer_wins : Bool :=
+    let global : Config := Config.parse "[lsp]\ncommand = \"global\"\n" "g" in
+    let project : Config := Config.parse "[lsp]\ncommand = \"project\"\n" "p" in
+    let layer : List Config := List.cons global (List.cons project List.empty) in
+    match Config.lsp_of_all layer Option.none {
+        Option.none => false,
+        Option.some lsp => String.beq (LspCommand.command_of lsp) "project"
+    }
+
+/// `xs` joined by commas -- the argument-list assertion above.
+#[terminating]
+def cf_strings (xs : List String) : String :=
+    match xs {
+        List.empty => "",
+        List.cons one rest =>
+            if String.is_empty (cf_strings rest) then one else one ++ "," ++ cf_strings rest
     }
