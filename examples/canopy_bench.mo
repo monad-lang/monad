@@ -23,7 +23,11 @@
 // 0 rather than as rounding noise.
 //
 // Run it with `scripts/check-canopy-bench.sh`, which asserts a budget.
-#![mote { name := "canopy_bench", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme, canopy_text, canopy_desktop, sdl3] }]
+#![mote {
+    name := "canopy_bench",
+    deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_theme,
+        canopy_text, canopy_desktop, sdl3]
+}]
 
 use canopy::types {Element, FontId, Primitive}
 use canopy_layout {Align, Edges, Length, Rect, TextMetrics}
@@ -119,6 +123,14 @@ def ms_since (t0 : I64) : I64 :=
 def line (label : String) (value : I64) (unit : String) : String :=
     String.concat label (String.concat "=" (String.concat (I64.to_string value)
         (String.concat unit "")))
+
+/// A parenthesised note naming the iteration count, e.g. ` (20 calls)`.
+///
+/// Its own def rather than inline at each of the eight report lines: the inline form
+/// nested three `String.concat`s per line and pushed every one of them past the 120
+/// column limit the style ratchet counts.
+def unit_note (what : String) : String :=
+    String.concat " (" (String.concat (I64.to_string iterations) what ++ ")")
 
 /// Time `iterations` layout passes.
 def time_layout (m : TextMetrics) (area : Rect) : I64 :=
@@ -288,13 +300,13 @@ def stages (w : Window) (m : TextMetrics) (metrics_ms : I64) (face : Font) : IO 
     let readback_ms : I64 := ms_since p0;
     let _ <- show w c;
     IO.println (line "canopy-bench: metrics_ms " metrics_ms " (1 call)");
-    IO.println (line "canopy-bench: layout_ms " layout_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls)")));
-    IO.println (line "canopy-bench: raster_ms " raster_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls, cold glyph cache)")));
-    IO.println (line "canopy-bench: warm_ms " warm_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls, cached masks)")));
-    IO.println (line "canopy-bench: upload_ms " upload_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls)")));
-    IO.println (line "canopy-bench: clear_ms " clear_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls, no prims)")));
-    IO.println (line "canopy-bench: rects_ms " rects_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls)")));
-    IO.println (line "canopy-bench: text_ms " text_ms (String.concat " (" (String.concat (I64.to_string iterations) " calls)")));
+    IO.println (line "canopy-bench: layout_ms " layout_ms (unit_note " calls"));
+    IO.println (line "canopy-bench: raster_ms " raster_ms (unit_note " calls, cold glyph cache"));
+    IO.println (line "canopy-bench: warm_ms " warm_ms (unit_note " calls, cached masks"));
+    IO.println (line "canopy-bench: upload_ms " upload_ms (unit_note " calls"));
+    IO.println (line "canopy-bench: clear_ms " clear_ms (unit_note " calls, no prims"));
+    IO.println (line "canopy-bench: rects_ms " rects_ms (unit_note " calls"));
+    IO.println (line "canopy-bench: text_ms " text_ms (unit_note " calls"));
     IO.println (line "canopy-bench: readback_ms " readback_ms " (1 probe)");
     Window.close w;
     close unit;

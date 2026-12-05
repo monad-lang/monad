@@ -121,10 +121,14 @@ pub def Shell.advance_to (s : Shell S) (model : S) (focused : I64) : Shell S :=
     }
 
 /// `s` with a new frame buffer and its pixel size: what a resize installs.
+///
+/// A field pattern rather than the positional form its sibling accessors use: `Shell`'s
+/// fields are named, so naming the two this keeps is what style rule 2 asks for, and it
+/// is not a four-wildcard pattern.
 pub def Shell.with_canvas (s : Shell S) (canvas : Canvas) (width : I64) (height : I64)
     : Shell S :=
     match s {
-        Shell.shell m f _ _ _ => Shell.shell m f canvas width height,
+        Shell.shell { model, focused, .. } => Shell.shell model focused canvas width height,
     }
 
 /// The element tree this model wants on screen.

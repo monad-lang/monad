@@ -30,7 +30,10 @@
 // re-exposed band showing the previous frame.
 //
 // Run it with `scripts/check-canopy-resize.sh`.
-#![mote { name := "canopy_resize", deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_text, canopy_desktop, sdl3] }]
+#![mote {
+    name := "canopy_resize",
+    deps := [init, std, canopy, canopy_layout, canopy_paint, canopy_raster, canopy_text, canopy_desktop, sdl3]
+}]
 
 use canopy::types {Element}
 use canopy_layout {Align, Rect, TextMetrics}
@@ -116,11 +119,14 @@ def finish (w : Window) (ok : Bool) : IO I64 := do {
         // `IO.println` calls with no `;` between them miscompiles -- the second
         // call's result is bound where the first's should be and the process
         // segfaults in this block, after the assertions have already passed.
-        IO.println "canopy-resize: OK -- the texture, the frame buffer and the layout all followed the window through a resize";
+        IO.println
+            ("canopy-resize: OK -- the texture, the frame buffer and the layout"
+                ++ " all followed the window through a resize");
         IO.pure 0i64
     }
     else do {
-        IO.println "canopy-resize: FAILED -- a resize did not reach the frame";
+        IO.println
+            "canopy-resize: FAILED -- a resize did not reach the frame";
         IO.pure 1i64
     }
 }
