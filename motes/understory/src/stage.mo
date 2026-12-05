@@ -26,22 +26,27 @@
 /// "a frame is a pure function of (Document, List Stylesheet, Viewport)" turned
 /// into a type rather than a comment.
 use lib::types {
-    Box, Command, Document, EngineFrame, Stylesheet, Viewport,
+    Box, Command, Document, EngineFrame, Stylesheet, Stylesheet.text, Viewport,
 }
+use css::lib {Sheet, Css.parse}
+use lib::style {StyledTree}
 
 /// The four stages, each a pure function of the previous stage's output.
 ///
 /// `parse` goes from source bytes to a document; `style` resolves a computed style
-/// per node (as a `Document`-shaped value: the resolved declarations, keyed by node,
-/// are M2's concrete type and this seam does not fix it yet); `layout` produces the
-/// box list; `paint` produces the display list.
+/// per node, as `style.mo`'s `StyledTree`; `layout` produces the box list; `paint`
+/// produces the display list.
 ///
-/// `style`'s output type is `StyledTree`, which M0 does NOT define: it is the one
-/// stage whose intermediate type M2 will design, and inventing a placeholder now
-/// would give every later change a migration to pay for. A reference `style`
-/// therefore returns the document it was handed, and the layout stage reads it
-/// directly. When M2 lands, `StyledTree` becomes a real type and this record gains
-/// one parameter -- a change confined to this file and to `reference.mo`.
+/// `style` takes `List Sheet` -- `motes/css`'s PARSED value model -- not the
+/// `List Stylesheet` (bytes) S0's signature names. That is the one place this seam
+/// departs from the plan's prose, and it is deliberate: a stage is a pure function of
+/// its inputs, and parsing is not something a pure stage can do. `Stylesheet` carries
+/// source TEXT; converting it to a `Sheet` is a caller's job (`sheets_of` below), which
+/// keeps the `Result` of a parse failure where a caller can see it instead of hiding it
+/// behind a stage that would have to invent an empty sheet.
+///
+/// `layout` and `paint` read the `StyledTree`, which is what S0's pipeline says: they
+/// were `Document -> ...` in M0 only because there was nothing styled to read.
 ///
 /// `Copy`, like `TextMetrics`. A stage is a bundle of immutable closures, so
 /// building a pipeline out of them (`with_paint` reads `s`'s three other fields while
@@ -52,12 +57,12 @@ use lib::types {
 pub struct Stage {
     /// Source bytes plus the stylesheets, to a parsed document.
     parse : String -> Document,
-    /// A document plus the stylesheets, to the styled tree (M0: the document).
-    style : Document -> List Stylesheet -> Document,
+    /// A document plus the parsed sheets, to the styled tree.
+    style : List Sheet -> Document -> StyledTree,
     /// A styled tree plus the viewport, to the box list.
-    layout : Document -> Viewport -> List Box,
+    layout : StyledTree -> Viewport -> List Box,
     /// A styled tree plus the box list, to the display list.
-    paint : Document -> List Box -> List Command,
+    paint : StyledTree -> List Box -> List Command,
 }
 
 pub instance Copy Stage {
@@ -71,26 +76,50 @@ pub instance Copy Stage {
 ///
 /// It is also the M0 gate: an all-reference engine must round-trip (S8's M0 row).
 pub def Stage.identity : Stage :=
-    { parse := fn (source : String) => Document.empty,
-        style := fn (d : Document) (_sheets : List Stylesheet) => d,
-        layout := fn (_d : Document) (_vp : Viewport) => List.empty,
-        paint := fn (_d : Document) (_boxes : List Box) => List.empty }
+    { parse := fn (_source : String) => Document.empty,
+        style := fn (_sheets : List Sheet) (_d : Document) => StyledTree.of List.empty,
+        layout := fn (_t : StyledTree) (_vp : Viewport) => List.empty,
+        paint := fn (_t : StyledTree) (_boxes : List Box) => List.empty }
 
 /// Run one stage's `parse`.
 pub def Stage.parse (s : Stage) (source : String) : Document :=
     s.parse source
 
 /// Run one stage's `style`.
-pub def Stage.style (s : Stage) (d : Document) (sheets : List Stylesheet) : Document :=
-    s.style d sheets
+pub def Stage.style (s : Stage) (sheets : List Sheet) (d : Document) : StyledTree :=
+    s.style sheets d
 
 /// Run one stage's `layout`.
-pub def Stage.layout (s : Stage) (d : Document) (vp : Viewport) : List Box :=
-    s.layout d vp
+pub def Stage.layout (s : Stage) (t : StyledTree) (vp : Viewport) : List Box :=
+    s.layout t vp
 
 /// Run one stage's `paint`.
-pub def Stage.paint (s : Stage) (d : Document) (boxes : List Box) : List Command :=
-    s.paint d boxes
+pub def Stage.paint (s : Stage) (t : StyledTree) (boxes : List Box) : List Command :=
+    s.paint t boxes
+
+/// Parse each `Stylesheet`'s text into a `Sheet`, dropping any that fails.
+///
+/// The bridge between S0's `List Stylesheet` (bytes plus ordering metadata) and what a
+/// pure stage can take (`List Sheet`). Dropping a bad sheet is the honest reference
+/// behaviour where there is no caller to hand an error to; an embedder that cares calls
+/// `Css.parse` itself first, which is why the `Result` stays visible at this seam rather
+/// than being swallowed inside a stage.
+///
+/// `Css.parse` per sheet, in input order -- the order the cascade's cross-sheet tiebreak
+/// reads.
+#[terminating]
+pub def sheets_of (sheets : List Stylesheet) : List Sheet :=
+    match sheets {
+        List.empty => List.empty,
+        List.cons s rest => cons_if_parsed s (sheets_of rest),
+    }
+
+/// `sheet`'s parse, consed onto `rest` when it succeeded.
+def cons_if_parsed (s : Stylesheet) (rest : List Sheet) : List Sheet :=
+    match Css.parse (Stylesheet.text s) {
+        Result.ok sheet => List.cons sheet rest,
+        Result.err _ => rest,
+    }
 
 /// The driver: `parse -> style -> layout -> paint`, wired in that order.
 ///
@@ -102,14 +131,14 @@ pub def Stage.paint (s : Stage) (d : Document) (boxes : List Box) : List Command
 /// (sheets : List Stylesheet) (vp : Viewport) : EngineFrame`. There is deliberately no
 /// separate "run the pipeline from source" entry point yet -- S0's signature takes
 /// an already-parsed `Document`, so an embedder parses once and frames many times.
-pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Stylesheet) (vp : Viewport) : EngineFrame :=
-    let styled := s.style doc sheets in
+pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=
+    let styled := s.style sheets doc in
     let boxes := s.layout styled vp in
     let cmds := s.paint styled boxes in
     EngineFrame.of boxes cmds
 
 /// `frame` against the identity pipeline: the M0 gate's subject.
-pub def frame_identity (doc : Document) (sheets : List Stylesheet) (vp : Viewport) : EngineFrame :=
+pub def frame_identity (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=
     Stage.frame Stage.identity doc sheets vp
 
 /// Assemble a `Stage` from its four fields.
@@ -118,22 +147,22 @@ pub def frame_identity (doc : Document) (sheets : List Stylesheet) (vp : Viewpor
 /// test can vary exactly one.
 pub def Stage.of
     (parse : String -> Document)
-    (style : Document -> List Stylesheet -> Document)
-    (layout : Document -> Viewport -> List Box)
-    (paint : Document -> List Box -> List Command) : Stage :=
+    (style : List Sheet -> Document -> StyledTree)
+    (layout : StyledTree -> Viewport -> List Box)
+    (paint : StyledTree -> List Box -> List Command) : Stage :=
     { parse := parse, style := style, layout := layout, paint := paint }
 
 /// Replace only the `paint` stage. S7's composition gate: "replacing `paint` with
 /// the identity stage type-checks and passes the layout tests".
-pub def Stage.with_paint (s : Stage) (paint : Document -> List Box -> List Command) : Stage :=
+pub def Stage.with_paint (s : Stage) (paint : StyledTree -> List Box -> List Command) : Stage :=
     Stage.of s.parse s.style s.layout paint
 
 /// Replace only the `layout` stage.
-pub def Stage.with_layout (s : Stage) (layout : Document -> Viewport -> List Box) : Stage :=
+pub def Stage.with_layout (s : Stage) (layout : StyledTree -> Viewport -> List Box) : Stage :=
     Stage.of s.parse s.style layout s.paint
 
 /// Replace only the `style` stage.
-pub def Stage.with_style (s : Stage) (style : Document -> List Stylesheet -> Document) : Stage :=
+pub def Stage.with_style (s : Stage) (style : List Sheet -> Document -> StyledTree) : Stage :=
     Stage.of s.parse style s.layout s.paint
 
 /// Replace only the `parse` stage.

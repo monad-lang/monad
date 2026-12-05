@@ -544,12 +544,15 @@ unsupported rather than answering wrongly either way.
 
 ---
 
-## 11. Wiring `StyledTree` through `Stage.style` — the blocker found, and the shape of the fix (2026-12-05)
+## 11. Wiring `StyledTree` through `Stage.style` — the blocker found, the fix, and the landing (2026-12-05)
 
 `motes/css` Phases 1-4 have landed (§7-§10), so the style stage can now do the real thing: walk the
 document, ask `css` which declarations select each node, cascade them. That change was attempted and
 **reverted uncommitted**, because it does not type-check, and the reason is structural rather than
 tactical. Recording it here is worth more than a partial commit.
+
+**STATUS: LANDED.** The blocker, the shape of the fix, and what actually turned out to matter are
+below; the last subsection ("Resolved") is the record of the landing.
 
 ### What blocks it
 
@@ -596,8 +599,75 @@ Two smaller blockers found on the way, both worth knowing before starting:
    `Node.parts` accessor, or the `wide_positional_pattern_violation` ratchet fires (it keys on the BARE
    node name, which is `Node` — a name `motes/css` and every other mote also uses).
 
-### State
+### Resolved — `Stage.style` is wired (commit after `0847704a`)
 
-`Stage.style` still has its M0 type (`Document -> List Stylesheet -> Document`), and `style.mo` still
-has `style_reference`. Everything `motes/css` needs is in place and tested; this is the last wiring
-step, and it is a restructure of the walk rather than an addition to it.
+The work list landed, and the walk is a numbered fold rather than a recursive one. What actually
+mattered, in the order the compiler forced it:
+
+1. **A `Shared` handle per CONTEXT, a `Node` never stored.** `Document.nodes` and `List Sheet` each
+   go behind `Shared.of` once, `style_cascade`'s body. `element_slot` then does exactly one
+   `List.get i (Shared.get arena)`, matches the `Node` INSIDE that expression, and returns an
+   `ArenaSlot` built from `Copy` pieces (`String`, `List (Pair String String)`, `List NodeKey`,
+   `Option NodeKey`). The `Node` itself never leaves the view, so `borrowed_value_escapes` never
+   fires. `style_walk` is a counter to the arena length, which is also the better shape for a
+   900-node document. **This is the fix §11 predicted, and it works as written.**
+2. **`ArenaSlot` needs a hand-written `Copy` instance.** A struct is NOT structurally `Copy` — a
+   two-field record read twice is still "used 2 times but is affine" — and `#[derive Copy]` is not
+   available (`std::derive` registers the macro, and this mote writes its instances by hand). One
+   `Pair.pair s s` is what makes `element_of` legal.
+3. **A qualified constructor in a PATTERN is still a parse error** (`css::value::Item.item_rule r
+   => …`), the limitation §9 records. Any def that must match a foreign constructor therefore needs
+   the bare name, which made the next finding unavoidable.
+4. **THE REAL BLOCKER WAS A NAME COLLISION, NOT THE AFFINE RULE.** Once `style.mo` imported
+   `cascade`, `monad test motes/understory` failed with *"`Item` is referenced from understory::style
+   but declared in canopy_layout::solver, css::value"* — and the elaboration error it reported was
+   `walk_items: expected (Result CssError (Pair CssDecl Cursor)), found (Result CssError (Pair (List
+   Item) Cursor))`, i.e. it named `css`'s parser, not this mote. `canopy_layout/src/solver.mo`
+   declares a PRIVATE `struct Item` (a flex line item); the test driver's whole-program qualifier
+   sees private declarations too and refuses a bare name two modules declare. `monad check` was
+   clean throughout — only the test driver noticed. Renaming the private one to `LineItem` fixed it
+   and touched nothing outside that file (it is not exported from `canopy_layout`'s `lib.mo`).
+   **This is the FOURTH bare-name collision in this mote** (`Frame`, `Decl`/`CssDecl`,
+   `Element`/`CssElement`, now `Item`), and the first one where the colliding name lived in a THIRD
+   mote. The §4b rule stands and now covers other motes' PRIVATE types: grep the whole corpus, not
+   just the public surface.
+5. **`Item` is still reached through the `css::lib` hub, deliberately.** Naming it as
+   `use css::value {Item}` makes the driver load `css`'s at-rule reader from another mote, where its
+   `{ .. }` patterns fail (*"cannot resolve `{ .. }`: the matched value's type isn't known here"*).
+   That is a pre-existing whole-program elaboration gap in `motes/css`, unrelated to this stage;
+   after the rename the hub import is unambiguous anyway, so nothing needs `css::value`.
+
+### A real cascade bug this stage's own test caught
+
+The first cross-sheet implementation folded `Css.cascade` per sheet and let the later sheet replace
+the property. That is **wrong**, and the differential file found it immediately:
+`.oak-btn { color: red }` in sheet 1 and `button { color: blue }` in sheet 2 came out `blue`.
+Specificity is ranked BEFORE source order, so `red` must win — CSS numbers source order across the
+whole document, not per sheet, which is why `Stylesheet.order` exists. The fix is `motes/css`'s own
+two-step: concatenate every sheet's matches, renumber the concatenation from zero ONCE, then
+stable-sort by `Matched.lt` and fold "last wins per property". No counter is threaded through the
+fold, which also sidesteps the affine double-read that a running counter caused
+(`I64.length here` followed by `renumber_from next_order here` is two reads of one list).
+
+### Final shape of the seam
+
+`Stage.style : List Sheet -> Document -> StyledTree`; `layout`/`paint` take a `StyledTree`. That is
+S0's pipeline as written — `layout` and `paint` were `Document -> …` in M0 only because there was
+nothing styled to read. The one deliberate departure from S0's prose is `List Sheet` instead of
+`List Stylesheet`: a stage is a pure function of its inputs and parsing is not pure work.
+`stage.mo`'s `sheets_of` is the bridge from bytes (`List Stylesheet`) to `Sheet`, and it DROPS a
+sheet that fails to parse — an embedder that cares calls `Css.parse` itself, which is why the
+`Result` stays visible at the seam rather than inside a stage. `types.mo` gains `Stylesheet.text` for
+exactly that caller.
+
+Verified: `monad check motes/understory` 0 errors 0 warnings; `monad test motes/understory` **48/48**
+(30 pre-existing + 18 in `src/tests/cascade_tests.mo`); `monad test motes/css` **196/196**;
+`monad test motes/canopy_layout` **36/36**; `monad fmt --check` clean; `scripts/check-style-ratchet.sh`
+ok; `monad check motes/canopy*` 0 errors, 258 pre-existing warnings.
+
+The gate §11 asked for is `test_a_styled_node_differs_from_its_unstyled_siblings`: a `div`,
+`button.oak-btn`, `div` tree under `.oak-btn { color: red }` gives the button a declaration set its
+siblings do not have. `cascade_tests.mo` also pins specificity beating source order, importance,
+one-declaration-per-property, one styled node per arena slot, cross-sheet ranking, determinism, and
+the documented difference from `style_reference` (which styles the non-element root; the cascade
+cannot, because a root has no tag for a selector to match).

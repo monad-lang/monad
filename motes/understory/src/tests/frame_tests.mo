@@ -32,6 +32,7 @@
 use lib::types {
     Attr, Box, Command, Document, EngineFrame, Node, NodeKey, Stylesheet, Viewport,
 }
+use lib::style {StyledTree}
 use lib::stage {
     Stage, Stage.identity, Stage.frame, Stage.with_layout, Stage.with_paint,
 }
@@ -39,6 +40,7 @@ use lib::reference {
     Reference.layout, Reference.parse, Reference.paint, Reference.stage, Reference.style,
     Attr.flag, Attr.of, Attr.is_flag, node_container, node_leaf, node_literal,
 }
+use css::lib {CssDecl, CssDecl.plain, Component, Component.ident, Item, Item.rule, Rule, Rule.one, Sheet, Sheet.of}
 use canopy_layout {Rect}
 use std::list {}
 
@@ -46,9 +48,26 @@ use std::list {}
 
 def vp : Viewport := Viewport.of 800.0 600.0
 
-def no_sheets : List Stylesheet := List.empty
+def no_sheets : List Sheet := List.empty
 
-def one_sheet : List Stylesheet := List.cons (Stylesheet.author 0i64 "p { color: red }") List.empty
+/// `p { color: red }`, built with the value model rather than parsed.
+///
+/// The style stage takes PARSED sheets (`stage.mo` says why), but this file must not pull
+/// `Css.parse` into `understory`'s test program: doing so surfaces an existing whole-program
+/// elaboration failure inside `css`'s own at-rule reader (`at_rule_shape` cannot resolve its
+/// `{ .. }` patterns when the module is loaded from another mote). Building the `Sheet` by hand
+/// keeps this file about the STAGE, and `motes/css`'s own suite is where the parser is tested.
+def one_sheet : List Sheet :=
+    List.cons color_sheet List.empty
+
+/// The hand-built form of `p { color: red }`.
+def color_sheet : Sheet :=
+    Sheet.of (List.cons (Item.rule color_rule) List.empty)
+
+/// `p { color: red }`.
+def color_rule : Rule :=
+    Rule.one "p" (List.cons (CssDecl.plain "color" (List.cons (Component.ident "red") List.empty))
+        List.empty)
 
 /// A document with `n` nodes: a root, then `n - 1` leaves under it.
 ///
@@ -108,7 +127,10 @@ def test_the_reference_pipeline_boxes_every_node : Bool :=
 
 #[test]
 def test_the_reference_layout_puts_every_box_at_the_origin_sized_to_the_viewport : Bool :=
-    all_boxes_at (Reference.layout (doc_of 3i64) vp) 0.0 0.0 800.0 600.0
+    // Layout takes a styled tree (that is S0's pipeline), so the document is styled first.
+    // `Reference.style` boxes one node per arena slot with no declarations, which is exactly
+    // what the reference layout then walks.
+    all_boxes_at (Reference.layout (Reference.style no_sheets (doc_of 3i64)) vp) 0.0 0.0 800.0 600.0
 
 #[test]
 def test_the_reference_paint_draws_nothing : Bool :=
@@ -170,7 +192,7 @@ def test_replacing_paint_changes_the_display_list : Bool :=
 /// composition tests share one replacement.
 def paint_one_clip : Stage :=
     Stage.with_paint Reference.stage
-        (fn (_d : Document) (_boxes : List Box) =>
+        (fn (_t : StyledTree) (_boxes : List Box) =>
             List.cons Command.cmd_pop_clip List.empty)
 
 #[test]
@@ -178,7 +200,7 @@ def test_replacing_layout_keeps_the_paint_stage : Bool :=
     // A layout stage that boxes nothing, so the paint stage sees an empty list. The
     // frame is empty, which is what says the replacement took effect.
     let swapped : Stage := Stage.with_layout Reference.stage
-        (fn (_d : Document) (_vp : Viewport) => List.empty) in
+        (fn (_t : StyledTree) (_vp : Viewport) => List.empty) in
     Stage.frame swapped (doc_of 4i64) no_sheets vp == EngineFrame.empty
 
 // ═══ 4. The driver threads each stage's output into the next ═══

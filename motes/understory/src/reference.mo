@@ -25,9 +25,11 @@
 /// "an engine assembled with all four reference stages passes the same test
 /// suite".
 use lib::types {
-    Attr, Box, Command, Document, Node, NodeKey, Stylesheet, Viewport,
+    Attr, Box, Command, Document, Node, NodeKey, Viewport,
 }
 use lib::stage {Stage}
+use lib::style {StyledNode, StyledTree, StyledTree.of}
+use css::lib {Sheet}
 use canopy_layout {Rect}
 
 // ═══ parse: identity ═══
@@ -44,24 +46,45 @@ pub def Reference.parse (_source : String) : Document :=
 
 // ═══ style: no cascade ═══
 
-/// The reference style stage: last-declaration-wins is not even attempted -- the
-/// document passes through unchanged, which is the "no cascade" row reduced to its
-/// limit. M2 replaces it.
-pub def Reference.style (d : Document) (_sheets : List Stylesheet) : Document :=
-    d
+/// The reference style stage: no cascade at all. Every node is styled with an EMPTY
+/// declaration set, which is the "no cascade" row reduced to its limit -- not even
+/// last-declaration-wins is attempted.
+///
+/// Deliberately not `style_reference`: that one is the DIFFERENTIAL oracle (it applies
+/// every declaration to every node, so it is what a real cascade is diffed against),
+/// while this one is the identity element. Keeping both is what lets S7's "an engine
+/// assembled with all four reference stages passes the same suite" stay a statement
+/// about plumbing rather than about CSS.
+pub def Reference.style (_sheets : List Sheet) (d : Document) : StyledTree :=
+    StyledTree.of (empty_nodes (Document.nodes d) 0i64)
+
+/// `n` styled nodes from slot `i`, each with no declarations.
+#[terminating]
+def empty_nodes (n : List Node) (i : I64) : List StyledNode :=
+    match n {
+        List.empty => List.empty,
+        List.cons _ rest => List.cons (empty_node i) (empty_nodes rest (I64.add i 1i64)),
+    }
+
+/// Slot `i` with no declarations. A named builder with a declared return type, not a bear
+/// struct literal in argument position: `canopy_layout`'s `mk_item` records the same
+/// workaround for the same compiler shape.
+def empty_node (i : I64) : StyledNode :=
+    { index := i, decls := List.empty }
 
 // ═══ layout: one box per element at (0,0) ═══
 
-/// One box per node in the arena, each at the origin covering the viewport, at
-/// depth 0. The reference layout.
+/// One box per STYLED node, each at the origin covering the viewport, at depth 0. The
+/// reference layout. Styled, not arena: the style stage is the one that decides how many
+/// nodes there are to lay out, and a tree with no styled nodes has nothing to box.
 ///
 /// Depth is 0 for every box rather than a computed tree depth, because computing
 /// depth means walking parent links and the reference stage's job is to be trivially
 /// right, not to be useful. M3's block/inline solver replaces this.
-pub def Reference.layout (d : Document) (vp : Viewport) : List Box :=
+pub def Reference.layout (t : StyledTree) (vp : Viewport) : List Box :=
     let area : Rect :=
         { x := 0.0, y := 0.0, width := Viewport.width vp, height := Viewport.height vp } in
-    boxes_for (Document.nodes d) 0i64 area
+    boxes_for (StyledTree.nodes t) 0i64 area
 
 /// `nodes` numbered from `i`, each boxed at `area`.
 ///
@@ -69,7 +92,7 @@ pub def Reference.layout (d : Document) (vp : Viewport) : List Box :=
 /// the counter IS the `NodeKey`'s index -- which is what makes the keys line up with
 /// the arena's own positions.
 #[terminating]
-def boxes_for (nodes : List Node) (i : I64) (area : Rect) : List Box :=
+def boxes_for (nodes : List StyledNode) (i : I64) (area : Rect) : List Box :=
     match nodes {
         List.empty => List.empty,
         List.cons _ rest =>
@@ -88,7 +111,7 @@ def box_at (index : I64) (area : Rect) : Box :=
 
 /// The reference paint: nothing to draw. S4.3's "identity paint stage", which is
 /// what lets layout be tested with no display list at all.
-pub def Reference.paint (_d : Document) (_boxes : List Box) : List Command :=
+pub def Reference.paint (_t : StyledTree) (_boxes : List Box) : List Command :=
     List.empty
 
 // ═══ the assembled stage ═══

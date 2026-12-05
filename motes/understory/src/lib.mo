@@ -20,7 +20,7 @@ pub use lib::types {
     Node, Attr,
     Document, Document.empty, Document.of, Document.of_roots,
     Document.nodes, Document.roots, Document.generation,
-    Stylesheet, Stylesheet.author,
+    Stylesheet, Stylesheet.author, Stylesheet.text,
     Viewport, Viewport.of, Viewport.of_dpr,
     Viewport.width, Viewport.height, Viewport.dpr, Viewport.size,
     Box, Box.of, Box.rect, Box.key, Box.depth,
@@ -30,7 +30,7 @@ pub use lib::types {
 }
 
 pub use lib::stage {
-    Stage, Stage.identity, Stage.of, Stage.frame,
+    Stage, Stage.identity, Stage.of, Stage.frame, sheets_of,
     Stage.with_parse, Stage.with_style, Stage.with_layout, Stage.with_paint,
     Stage.parse, Stage.style, Stage.layout, Stage.paint,
     frame_identity,
@@ -39,7 +39,7 @@ pub use lib::stage {
 pub use lib::style {
     StyledNode, StyledNode.decls, StyledNode.index,
     StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count,
-    style_reference,
+    style_reference, style_cascade,
 }
 
 pub use lib::reference {

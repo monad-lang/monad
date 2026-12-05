@@ -32,7 +32,15 @@ use lib::types {
 
 /// One child, with the size `measure` reported for it under its parent's
 /// content limits.
-struct Item {
+///
+/// Named `LineItem`, not `Item`: the name is PRIVATE to this module, but the test driver's
+/// whole-program qualifier sees every declaration in the program, including private ones, and
+/// refuses a bare name that two modules declare. `motes/css`'s `Item` (a stylesheet item) is
+/// reachable from any mote that consumes the cascade, so a second `Item` here made that
+/// consumer fail to elaborate with a diagnostic pointing at `css`, not at this type. Same
+/// class of collision as this workspace's documented bare-name hazards; the private side is
+/// the one to rename, since nothing outside this module can name it anyway.
+struct LineItem {
     spec : LayoutSpec,
     size : Size,
 }
@@ -42,11 +50,11 @@ struct Item {
 /// position is the shape the self-hosted compiler lowers wrongly (`List.cons`
 /// then has no field `size`), and a def with a declared return type is the
 /// documented workaround.
-def mk_item (spec : LayoutSpec) (size : Size) : Item :=
+def mk_item (spec : LayoutSpec) (size : Size) : LineItem :=
     { spec := spec, size := size }
 
 #[terminating]
-def zip_items (children : List LayoutSpec) (sizes : List Size) : List Item :=
+def zip_items (children : List LayoutSpec) (sizes : List Size) : List LineItem :=
     match children {
         List.empty => List.empty,
         List.cons child rest =>
@@ -58,21 +66,21 @@ def zip_items (children : List LayoutSpec) (sizes : List Size) : List Item :=
     }
 
 #[terminating]
-def item_main (axis : Axis) (items : List Item) : F64 :=
+def item_main (axis : Axis) (items : List LineItem) : F64 :=
     match items {
         List.empty => 0.0,
         List.cons i rest => Axis.main axis i.size + item_main axis rest,
     }
 
 #[terminating]
-def item_largest_cross (axis : Axis) (items : List Item) : F64 :=
+def item_largest_cross (axis : Axis) (items : List LineItem) : F64 :=
     match items {
         List.empty => 0.0,
         List.cons i rest => F64.max (Axis.cross axis i.size) (item_largest_cross axis rest),
     }
 
 #[terminating]
-def item_lengths (axis : Axis) (items : List Item) : List Length :=
+def item_lengths (axis : Axis) (items : List LineItem) : List Length :=
     match items {
         List.empty => List.empty,
         List.cons i rest => List.cons (spec_length axis i.spec) (item_lengths axis rest),
@@ -230,9 +238,9 @@ pub def measure_flex (style : LayoutStyle) (children : List LayoutSpec) (limits 
     : Size :=
     let axis : Axis := style.axis in
     let inner_max : Size := content_max axis style.padding limits in
-    let items : List Item := measure_items children (Limits.loose inner_max) in
+    let items : List LineItem := measure_items children (Limits.loose inner_max) in
     let count : I64 := List.length items in
-    let lines : List (List Item) :=
+    let lines : List (List LineItem) :=
         if style.wrap then lines_of axis (Axis.main axis inner_max) items
         else List.cons items List.empty in
     let total_main : F64 :=
@@ -252,7 +260,7 @@ pub def measure_flex (style : LayoutStyle) (children : List LayoutSpec) (limits 
 
 /// Measure each child and keep its size, in one pass.
 #[terminating]
-def measure_items (children : List LayoutSpec) (limits : Limits) : List Item :=
+def measure_items (children : List LayoutSpec) (limits : Limits) : List LineItem :=
     match children {
         List.empty => List.empty,
         List.cons child rest =>
@@ -274,11 +282,11 @@ def content_max (axis : Axis) (padding : Edges) (limits : Limits) : Size :=
 
 /// The children split into lines that fit `limit` on the main axis.
 #[terminating]
-pub def lines_of (axis : Axis) (limit : F64) (items : List Item) : List (List Item) :=
+pub def lines_of (axis : Axis) (limit : F64) (items : List LineItem) : List (List LineItem) :=
     match items {
         List.empty => List.empty,
         List.cons first rest =>
-            let split : Pair (List Item) (List Item) :=
+            let split : Pair (List LineItem) (List LineItem) :=
                 take_line axis rest limit (Axis.main axis first.size) (List.cons first List.empty) in
             match split {
                 Pair.pair line remaining =>
@@ -289,8 +297,8 @@ pub def lines_of (axis : Axis) (limit : F64) (items : List Item) : List (List It
 /// Grow one line greedily. `line` is the line so far, REVERSED so that
 /// appending is O(1); `used` is its main extent, gaps not yet counted.
 #[terminating]
-def take_line (axis : Axis) (items : List Item) (limit : F64) (used : F64)
-    (line : List Item) : Pair (List Item) (List Item) :=
+def take_line (axis : Axis) (items : List LineItem) (limit : F64) (used : F64)
+    (line : List LineItem) : Pair (List LineItem) (List LineItem) :=
     match items {
         List.empty => Pair.pair line List.empty,
         List.cons item rest =>
@@ -301,7 +309,7 @@ def take_line (axis : Axis) (items : List Item) (limit : F64) (used : F64)
     }
 
 #[terminating]
-def widest_line_main (axis : Axis) (gap : F64) (lines : List (List Item)) : F64 :=
+def widest_line_main (axis : Axis) (gap : F64) (lines : List (List LineItem)) : F64 :=
     match lines {
         List.empty => 0.0,
         List.cons line rest =>
@@ -310,7 +318,7 @@ def widest_line_main (axis : Axis) (gap : F64) (lines : List (List Item)) : F64 
     }
 
 #[terminating]
-def lines_cross (axis : Axis) (gap : F64) (lines : List (List Item)) : F64 :=
+def lines_cross (axis : Axis) (gap : F64) (lines : List (List LineItem)) : F64 :=
     match lines {
         List.empty => 0.0,
         List.cons line rest =>
@@ -412,7 +420,7 @@ pub def allocate_with (length : Length) (intrinsic_main : F64) (content_main : F
 /// shares sum to `leftover` up to floating-point representation and there is
 /// no remainder to place.
 pub def leftover_for_flex (axis : Axis) (content_main : F64) (gap : F64)
-    (items : List Item) : F64 :=
+    (items : List LineItem) : F64 :=
     let count : I64 := List.length items in
     let reserved : F64 := sum_fixed (item_lengths axis items) in
     let used : F64 := reserved + shrink_sum axis content_main items in
@@ -420,7 +428,7 @@ pub def leftover_for_flex (axis : Axis) (content_main : F64) (gap : F64)
 
 /// Sum of the `shrink` children's extents, each capped by the content box.
 #[terminating]
-def shrink_sum (axis : Axis) (content_main : F64) (items : List Item) : F64 :=
+def shrink_sum (axis : Axis) (content_main : F64) (items : List LineItem) : F64 :=
     match items {
         List.empty => 0.0,
         List.cons i rest =>
@@ -508,10 +516,10 @@ pub def layout_flex (style : LayoutStyle) (children : List LayoutSpec) (area : R
     : LayoutNode :=
     let axis : Axis := style.axis in
     let content : Rect := Rect.pad area style.padding in
-    let items : List Item :=
+    let items : List LineItem :=
         zip_items children (measure_children children (Limits.loose (rect_size content))) in
     let limit : F64 := Axis.main axis (rect_size content) in
-    let lines : List (List Item) :=
+    let lines : List (List LineItem) :=
         if style.wrap then lines_of axis limit items else List.cons items List.empty in
     { bounds := area, children := arrange_lines axis style content lines }
 
@@ -526,12 +534,12 @@ def rect_size (r : Rect) : Size := { width := r.width, height := r.height }
 /// its own band, and a taller band must not stretch a shorter one).
 #[terminating]
 def arrange_lines (axis : Axis) (style : LayoutStyle) (content : Rect)
-    (lines : List (List Item)) : List LayoutNode :=
+    (lines : List (List LineItem)) : List LayoutNode :=
     arrange_lines_go axis style content 0.0 lines
 
 #[terminating]
 def arrange_lines_go (axis : Axis) (style : LayoutStyle) (content : Rect) (offset : F64)
-    (lines : List (List Item)) : List LayoutNode :=
+    (lines : List (List LineItem)) : List LayoutNode :=
     match lines {
         List.empty => List.empty,
         List.cons line rest =>
@@ -548,7 +556,7 @@ def arrange_lines_go (axis : Axis) (style : LayoutStyle) (content : Rect) (offse
 
 /// The cross extent one line occupies (see `arrange_lines`).
 pub def flex_line_cross (axis : Axis) (style : LayoutStyle) (content : Rect)
-    (line : List Item) : F64 :=
+    (line : List LineItem) : F64 :=
     if style.wrap
     then item_largest_cross axis line
     else Axis.cross axis (rect_size content)
@@ -564,7 +572,7 @@ def line_strip (axis : Axis) (content : Rect) (offset : F64) (cross : F64) : Rec
 
 /// Place one line's children: distribute the main axis, then walk the slots.
 pub def arrange_line (axis : Axis) (style : LayoutStyle) (area : Rect)
-    (items : List Item) : List LayoutNode :=
+    (items : List LineItem) : List LayoutNode :=
     let content_main : F64 := Axis.main axis (rect_size area) in
     let leftover : F64 := leftover_for_flex axis content_main style.gap items in
     let total : I64 := total_weight (item_lengths axis items) in
@@ -580,7 +588,7 @@ pub def arrange_line (axis : Axis) (style : LayoutStyle) (area : Rect)
 
 #[terminating]
 def allocated (axis : Axis) (content_main : F64) (leftover : F64) (total : I64)
-    (items : List Item) : List F64 :=
+    (items : List LineItem) : List F64 :=
     match items {
         List.empty => List.empty,
         List.cons i rest =>
@@ -643,7 +651,7 @@ pub def cross_extent_of (align : Align) (own : F64) (available : F64) : F64 :=
     }
 
 #[terminating]
-def place_items (axis : Axis) (style : LayoutStyle) (area : Rect) (items : List Item)
+def place_items (axis : Axis) (style : LayoutStyle) (area : Rect) (items : List LineItem)
     (extents : List F64) (cursor : F64) (step : F64) : List LayoutNode :=
     match items {
         List.empty => List.empty,

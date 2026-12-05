@@ -299,6 +299,14 @@ pub def Document.roots (d : Document) : List NodeKey := d.roots
 /// A document's generation.
 pub def Document.generation (d : Document) : I64 := d.generation
 
+/// A stylesheet's source text.
+///
+/// The one field with no consumer inside the pipeline: a `Sheet` is what a stage takes
+/// (`stage.mo`'s `sheets_of` parses the text before `style` sees it), so this accessor is
+/// the seam an embedder uses to do that parse itself rather than through the dropping
+/// reference bridge.
+pub def Stylesheet.text (s : Stylesheet) : String := s.text
+
 /// The viewport's width in CSS pixels.
 pub def Viewport.width (v : Viewport) : F64 := v.width
 

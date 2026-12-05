@@ -1,30 +1,62 @@
-/// The reference style stage: last-declaration-wins, no cascade.
+/// The style stage: the real cascade, over `motes/css`'s matching and ranking.
 ///
-/// `plans/products/understory-architecture.md` S6's reference column for CSS, now
-/// built on `motes/css`'s value model instead of being a constant. This is the first
-/// real consumer of that mote, and it is deliberately the REFERENCE behaviour rather
-/// than the cascade: for each element, every rule's declarations are applied in source
-/// order and the last declaration for a property wins. No specificity, no selector
-/// matching, no inheritance -- those are M2 proper.
+/// `plans/products/understory-architecture.md` S6's CSS column, M2. This replaces the
+/// reference stage's "every rule applies to every node, last declaration wins" with what
+/// the cascade actually is: a node is selected by a rule's SELECTOR, the winning
+/// declaration per property is ranked by importance, origin, specificity and source
+/// order, and a node no selector matches gets nothing.
 ///
-/// WHY THIS SHAPE IS THE RIGHT M2 SEAM. Two things had to be true before a real cascade
-/// could land, and both now are:
+/// ## The shape: a work list, not a recursive document walk
 ///
-///   * a stylesheet has a typed VALUE to walk (`Css.Sheet`, not a `String`), so the
-///     stage is a pure function over data;
-///   * the stage is still `IO`-free and still a field of `Stage`, so the differential
-///     test in S4.3 can compare it against anything else with the same signature.
+/// The obvious spelling -- `node_trees sheets doc key` consing `one_tree sheets doc key`
+/// onto `node_trees sheets doc rest` -- does not type-check, and the reason is structural
+/// rather than tactical. `Document` is a struct of owned `List`s and `List Sheet` holds
+/// owned `Rule`s, so neither is `Copy` (`init/src/copy.mo` declines `Copy (List A)` on
+/// purpose), and the recursion reads each of them once per frame. The checker rejects it:
+/// *"`doc` cannot be used more than once"*.
 ///
-/// The output is a `List StyledNode`: one entry per element, holding the properties
-/// that resolved and the node they resolved for. A map would be tempting, but the
-/// order is what a caller diffs, and `M2`'s real cascade must produce the same order
-/// from the same input -- which is the property this stage exists to pin.
-use std::list {}
+/// The two escape hatches do not fit either. `Shared.get` returns a borrowed VIEW that
+/// cannot be stored, returned, or handed to an owning parameter, and `Clone.clone` on a
+/// `List` selects the bare class method, finds no instance, and fails at RUNTIME in a
+/// compiled binary while `monad check` is clean.
+///
+/// So each context is read once per NODE rather than once per recursion frame:
+///
+///   * `Document.nodes` goes behind a `Shared` handle ONCE, and `Shared.get` is matched on
+///     inside a single `List.get` per node -- a `Node` is never stored, only the `String`
+///     and freshly built lists that come back out of the view;
+///   * `List Sheet` goes behind a `Shared` handle the same way, and each sheet is handed to
+///     `Css.cascade` one at a time as an owned value read out of the view.
+///
+/// The walk is then a numbered fold over the arena (`style_walk`), which is also a better
+/// shape than native recursion for a 900-node document. `M0-NOTES.md` S11 records the
+/// blocker and this fix; the probe below is what settled which of the two hatches works.
+///
+/// ## Why the output is a flat `List StyledNode`
+///
+/// One entry per element, in document order, holding the properties that resolved and the
+/// node they resolved for. A map would be tempting, but the order is what a caller diffs,
+/// and an entry per arena slot (including text nodes, which carry no style) keeps the
+/// `StyledNode.index` a direct arena index -- which is what the layout stage's `NodeKey`
+/// already is.
+use std::list {List.sort_by}
 use std::derive {derive_beq}
 use init::shared {Shared}
 use init::clone {Clone}
-use css::lib {CssDecl, Component, Sheet, Rule, Item}
-use css::lib {CssDecl.prop, CssDecl.value, Sheet.items, Rule.decls, Rule.selectors}
+// `Matched` and the matching entry points come from the `css::lib` hub, which is where
+// `motes/css` re-exports them. (The hub is also where `Item` comes from -- there is no second
+// `Item` in this program any more: `canopy_layout::solver`'s private one was renamed `LineItem`,
+// which was what made a hub import of `Item` ambiguous for the test driver's whole-program
+// qualifier. `M0-NOTES.md` S10 is the same class of hazard.)
+use css::lib {CssDecl, CssElement, Item, Origin, Rule, Sheet}
+use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
+use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
+use css::lib {append_matched, matched_declarations, cascade}
+use lib::types {
+    Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_element,
+}
+
+// ═══ The styled tree ═══
 
 /// One node's resolved style: which node, and the property/values that won.
 #[derive BEq]
@@ -43,20 +75,17 @@ pub struct StyledTree {
     nodes : List StyledNode,
 }
 
-pub instance Copy CssDecl {
-    def copy (d : CssDecl) : Pair CssDecl CssDecl := Pair.pair d d
-}
-
-/// `Clone CssDecl` is what makes `Clone (List CssDecl)` resolve at `repeat_node`'s call
-/// site. Without it the constraint is satisfiable in the signature but has no instance
-/// to pass, and the failure is a RUNTIME "no instance found" in a compiled binary --
-/// which is how this one was found. A `CssDecl` is immutable, so its clone is itself.
-pub instance Clone CssDecl {
-    def clone (x : Shared CssDecl) : CssDecl := Shared.get x
-}
-
 pub instance Copy StyledNode {
     def copy (n : StyledNode) : Pair StyledNode StyledNode := Pair.pair n n
+}
+
+/// `Clone CssDecl` is what makes `Clone (List CssDecl)`'s use at `duplicate_decls` resolve.
+/// Without it the constraint is satisfiable in the signature but has no instance to pass,
+/// and the failure is a RUNTIME "no instance found" in a compiled binary. A `CssDecl` is
+/// immutable, so its clone is itself. (`Copy CssDecl` itself is `css`'s -- `motes/css` owns
+/// the value model, so this mote does not repeat the instance.)
+pub instance Clone CssDecl {
+    def clone (x : Shared CssDecl) : CssDecl := Shared.get x
 }
 
 /// A styled tree over `nodes`.
@@ -76,15 +105,258 @@ pub def StyledNode.decls (n : StyledNode) : List CssDecl := n.decls
 /// A node's arena index.
 pub def StyledNode.index (n : StyledNode) : I64 := n.index
 
+// ═══ The stage ═══
+
+/// The real cascade: `sheets` against `doc`, one styled node per arena slot.
+///
+/// `sheets` comes first because it is the argument a caller composes once and reuses
+/// (`Stage.style` fixes the order), and because the document is the thing that varies per
+/// `frame` call.
+pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
+    // `doc` is read ONCE here, into a `Shared` handle: the hand-written spelling that reads
+    // `Document.nodes doc` for the count and again for the walk is rejected ("`doc` is used
+    // 2 times but is affine"). The handle is `Copy` unconditionally, so the walk may carry
+    // it and the count may be taken through it.
+    let arena : Shared (List Node) := Shared.of (Document.nodes doc) in
+    StyledTree.of (style_walk arena (Shared.of sheets) 0i64 (arena_count arena))
+
+/// How many slots the arena holds, read through the handle.
+#[terminating]
+def arena_count (arena : Shared (List Node)) : I64 :=
+    match Shared.get arena {
+        List.empty => 0i64,
+        List.cons _ rest => I64.add 1i64 (arena_count (Shared.of rest)),
+    }
+
+/// Fold the arena from slot `i` up to `count`, consing each slot's styled node.
+///
+/// `#[terminating]` rather than structural: the recursion descends on a native integer
+/// (`I64.add i 1i64`), which the structural check cannot follow. The measure is real --
+/// `i` starts at 0 and stops at `count`, and `count` is a parameter.
+#[terminating]
+def style_walk (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) (count : I64)
+    : List StyledNode :=
+    if I64.beq i count then List.empty
+    else List.cons (styled_at arena sheets i) (style_walk arena sheets (I64.add i 1i64) count)
+
+/// Slot `i`'s styled node.
+def styled_at (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) : StyledNode :=
+    { index := i, decls := decls_at arena sheets i }
+
+/// Every declaration selecting arena slot `i`, cascaded across `sheets` in order.
+///
+/// A slot that is not an element (a text run, or the document root) has no tag for a
+/// selector to match, so it resolves to nothing -- which is CSS's own answer: those nodes
+/// inherit, and inheritance is not part of this milestone.
+pub def decls_at (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) : List CssDecl :=
+    match element_slot arena i {
+        Option.none => List.empty,
+        Option.some slot => winners_of (collect_all sheets (element_of arena slot)),
+    }
+
+/// Every matching declaration across ALL sheets, in source order, with a GLOBAL order index.
+///
+/// The obvious spelling -- fold `Css.cascade` per sheet and let the later sheet replace the
+/// property -- is WRONG, and this file's own test caught it: with `.oak-btn { color: red }` in
+/// one sheet and `button { color: blue }` in the next, a per-sheet fold answers `blue`, because
+/// the second sheet's answer replaces the first's. The cascade ranks by SPECIFICITY BEFORE
+/// source order, so `red` must win. CSS numbers source order across the whole document, which
+/// is exactly why `Stylesheet.order` exists.
+///
+/// So the shape is `motes/css`'s own: concatenate every sheet's matches, then number the
+/// concatenation ONCE from zero. That is why no counter is threaded through the fold -- the
+/// numbering happens after collection, so a sheet's per-sheet order values are irrelevant and
+/// simply overwritten. (`motes/css`'s `matched_declarations` does the same inside one sheet;
+/// this is the same two-step across a list of them.)
+#[terminating]
+def collect_all (sheets : Shared (List Sheet)) (element : CssElement) : List Matched :=
+    number_from 0i64 (gather sheets element)
+
+/// Every sheet's matches, concatenated in input order.
+#[terminating]
+def gather (sheets : Shared (List Sheet)) (element : CssElement) : List Matched :=
+    match Shared.get sheets {
+        List.empty => List.empty,
+        List.cons s rest =>
+            append_matched (matched_declarations s element Origin.origin_author)
+                (gather (Shared.of rest) element),
+    }
+
+/// `ms` with order indices assigned from `from`, in list order.
+#[terminating]
+def number_from (from : I64) (ms : List Matched) : List Matched :=
+    match ms {
+        List.empty => List.empty,
+        List.cons m rest =>
+            List.cons (Matched.of (Matched.decl m) (Matched.specificity m) m.origin from)
+                (number_from (I64.add from 1i64) rest),
+    }
+
+/// The winners of `ms`: one `CssDecl` per property, first position kept.
+///
+/// A separate entry point so that `decls_at` reads as one expression.
+def winners_of (ms : List Matched) : List CssDecl :=
+    winners (List.sort_by Matched.lt ms) List.empty
+
+/// Every matched declaration's `CssDecl`, one per property, first position kept.
+///
+/// `motes/css`'s `winners`, which that mote keeps private to its own `cascade`: this mote must
+/// fold a GLOBAL ranking, so it re-implements the last four lines rather than calling a
+/// per-sheet entry point. `List.sort_by` is stable and `Matched.lt` is the "loses to"
+/// direction, so the winner for a property is the last entry that mentions it.
+#[terminating]
+def winners (sorted : List Matched) (acc : List CssDecl) : List CssDecl :=
+    match sorted {
+        List.empty => acc,
+        List.cons head tail => winners tail (put_decl (Matched.decl head) acc),
+    }
+
+/// Replace `decl`'s property in `acc`, or append it.
+#[terminating]
+def put_decl (decl : CssDecl) (acc : List CssDecl) : List CssDecl :=
+    match acc {
+        List.empty => List.cons decl List.empty,
+        List.cons head tail =>
+            if String.beq (CssDecl.prop head) (CssDecl.prop decl)
+            then List.cons decl tail
+            else List.cons head (put_decl decl tail),
+    }
+
+// ═══ The element view the matcher is handed ═══
+
+/// One arena slot, as the style walk needs it.
+///
+/// `Copy` by a hand-written instance, the way `CssElement` is and for the same reason:
+/// every field is immutable data, and the walk reads several of them (`index` for the
+/// sibling scan, `parent` for the ancestor chain, `tag`/`attrs` for the element). A
+/// `#[derive Copy]` would not do -- the derive macro is registered by `std::derive` and
+/// `motes/understory` writes its instances by hand anyway (`types.mo`'s header).
+struct ArenaSlot {
+    index : I64,
+    tag : String,
+    attrs : List (Pair String String),
+    children : List NodeKey,
+    parent : Option NodeKey,
+}
+
+pub instance Copy ArenaSlot {
+    def copy (s : ArenaSlot) : Pair ArenaSlot ArenaSlot := Pair.pair s s
+}
+
+/// Slot `i`, if it is an element.
+///
+/// `List.get` on `Shared.get arena` is a read of the VIEW, not a store of it: the `Node`
+/// is matched inside `slot_of` and only `Copy` data comes back out. This is the one place
+/// the document is consulted, so a whole style pass costs its node count in `List.get`
+/// calls and nothing more.
+pub def element_slot (arena : Shared (List Node)) (i : I64) : Option ArenaSlot :=
+    match List.get i (Shared.get arena) {
+        Option.none => Option.none,
+        Option.some n => slot_of n i,
+    }
+
+/// One node's slot facts, or none when the node is not an element.
+def slot_of (n : Node) (i : I64) : Option ArenaSlot :=
+    match n {
+        Node.node_element { tag, attrs, children, parent } =>
+            Option.some {
+                index := i, tag := tag, attrs := pairs_of attrs, children := children,
+                parent := parent,
+            },
+        Node.node_text { .. } => Option.none,
+        Node.node_root { .. } => Option.none,
+    }
+
+/// A node's attributes as owned pairs. The boolean-attribute form becomes `""`, which is
+/// what `CssElement.attr` reports for an absent value and what `[disabled]` tests for
+/// presence rather than value.
+#[terminating]
+def pairs_of (attrs : List Attr) : List (Pair String String) :=
+    match attrs {
+        List.empty => List.empty,
+        List.cons a rest => List.cons (pair_of a) (pairs_of rest),
+    }
+
+/// One attribute as a pair.
+def pair_of (a : Attr) : Pair String String :=
+    match a.value {
+        Option.some v => Pair.pair a.name v,
+        Option.none => Pair.pair a.name "",
+    }
+
+/// The `CssElement` for `slot`, with its ancestor chain and previous sibling filled in.
+///
+/// Both neighbourhoods are looked up in the arena: `parent` for the ancestor chain that
+/// `>`/descendant and `:root` follow, `prev` for the sibling chain that `+`/`~` and
+/// `:first-child`/`:nth-child` follow. The chain is rebuilt lazily here rather than carried
+/// on a work list, because right-to-left matching only ever follows it when a selector
+/// actually names an ancestor -- so a document with no descendant selectors costs one
+/// `CssElement` per node and no chain at all.
+#[terminating]
+def element_of (arena : Shared (List Node)) (slot : ArenaSlot) : CssElement :=
+    { tag := slot.tag, attrs := slot.attrs,
+        parent := parent_element arena slot.parent,
+        prev := previous_of arena (sibling_children arena slot.parent) slot.index Option.none }
+
+/// The parent element named by `link`, with its own chain.
+#[terminating]
+def parent_element (arena : Shared (List Node)) (link : Option NodeKey) : Option CssElement :=
+    match link {
+        Option.none => Option.none,
+        Option.some k => linked_element arena (NodeKey.index k),
+    }
+
+/// The element at arena position `p`.
+#[terminating]
+def linked_element (arena : Shared (List Node)) (p : I64) : Option CssElement :=
+    match element_slot arena p {
+        Option.none => Option.none,
+        Option.some slot => Option.some (element_of arena slot),
+    }
+
+/// The child list of the parent named by `link` (empty when there is none).
+#[terminating]
+def sibling_children (arena : Shared (List Node)) (link : Option NodeKey) : List NodeKey :=
+    match link {
+        Option.none => List.empty,
+        Option.some k => children_at arena (NodeKey.index k),
+    }
+
+/// The child list at arena position `p`.
+#[terminating]
+def children_at (arena : Shared (List Node)) (p : I64) : List NodeKey :=
+    match element_slot arena p {
+        Option.none => List.empty,
+        Option.some slot => slot.children,
+    }
+
+/// The element immediately before `index` in `children`, carrying the last one seen.
+///
+/// A running `last` rather than a look-back: `List` has no `get`-by-key and the scan is one
+/// pass either way. The first child gets `Option.none`, which is what `:first-child` reads.
+#[terminating]
+def previous_of
+    (arena : Shared (List Node)) (children : List NodeKey) (index : I64) (last : Option CssElement)
+    : Option CssElement :=
+    match children {
+        List.empty => Option.none,
+        List.cons k rest =>
+            if I64.beq (NodeKey.index k) index then last
+            else previous_of arena rest index (linked_element arena (NodeKey.index k)),
+    }
+
+// ═══ The reference stage, kept as the oracle ═══
+
 /// Apply `sheets` to `node_count` elements, last declaration per property wins.
 ///
-/// The reference cascade. Every selector matches every node (`no selector matching` is
-/// the reference behaviour, not an omission to be fixed here), so the effective result
-/// is "the union of all declarations, later declarations overriding earlier ones".
+/// The reference cascade, and the oracle `style_cascade` is diffed against (S4.3): every
+/// selector matches every node, so the effective result is "the union of all declarations,
+/// later declarations overriding earlier ones". Kept after M2 landed because a reference
+/// stage survives every milestone, and because the difference between the two IS the
+/// cascade.
 ///
 /// Node count is a parameter rather than a `Document` because this stage must not need
-/// the markup model: that is what keeps `motes/css` and this module both markup-agnostic
-/// and lets M1's parser land independently.
+/// the markup model: that is what keeps `motes/css` and this module both markup-agnostic.
 pub def style_reference (node_count : I64) (sheets : List Sheet) : StyledTree :=
     // One styled node per element, each carrying the SAME resolved declarations --
     // because the reference selector matcher matches everything, every element gets the
@@ -100,8 +372,7 @@ pub def style_reference (node_count : I64) (sheets : List Sheet) : StyledTree :=
 /// node rebuilds an owned list from the borrowed view. (`Clone.clone` on the list does not
 /// resolve here -- the bare class method is selected and a compiled binary then reports
 /// "no instance found" at RUNTIME, which cost a debugging round; a hand-written walk is
-/// both clearer and checkable.) This is also the shape M2 wants: a real cascade gives
-/// each element its own resolved set.
+/// both clearer and checkable.)
 #[terminating]
 def repeat_node (node_count : I64) (decls : Shared (List CssDecl)) : List StyledNode :=
     if I64.lt node_count 1i64 then List.empty
