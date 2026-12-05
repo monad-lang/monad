@@ -48,8 +48,10 @@ pub use lib::decode {
 }
 
 pub use lib::raster {
-    State, State.start, State.clip, State.push, State.pop, State.empty, State.with_font,
-    State.font, State.with_images, FontSlot, MaskEntry, draw, draw_with, draw_one,
+    State, State.start, State.start_with, State.cache, State.clip, State.push, State.pop,
+    State.empty, State.with_font,
+    State.font, State.with_images, FontSlot, MaskEntry, ShapedRun, draw, draw_with, draw_state, draw_one,
+    State.start_cached, State.shaped,
     damage_rects, damage_one,
     shifted, shifted_point, translate_cmds, bounds_rect, glyph_mask, blit_mask,
     coverage_byte, coverage_frac, font_key,

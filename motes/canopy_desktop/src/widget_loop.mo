@@ -54,7 +54,7 @@ use canopy::widget {
 }
 use canopy_layout {Point, Size, TextMetrics, TextMetrics.font}
 use canopy_theme {Theme, light_of, themed}
-use canopy_raster {Canvas, Canvas.new, Canvas.width, ImageStore, ImageStore.empty}
+use canopy_raster {Canvas, Canvas.new, Canvas.width, ImageStore, ImageStore.empty, MaskEntry}
 use canopy_text {Font, font}
 use sdl3 {
     SdlError, SdlError.message, SdlEvent, Window, close, init, last_error, present, ticks, wait,
@@ -64,7 +64,7 @@ use sdl3 {
 use trunk::command {Command}
 use lib::shell {
     Painted, area_of, clipboard_event, copy_to_clipboard, frame_of, paint, paint_images,
-    paint_font_images, pixels_of, show, to_canopy,
+    paint_font_images, paint_font_images_cached, Caches, pixels_of, show, to_canopy,
 }
 
 /// A pending `Command.after`, as the loop stores it.
@@ -596,15 +596,20 @@ pub def frame_prims {Msg : Type} (items : DisplayList) (t : Theme) : List Primit
 /// cannot share a walk.
 def paint_frame {Msg : Type} (c : Canvas) (m : TextMetrics) (view : Element Msg) (area : Rect)
     (ws : WidgetStates) (t : Theme) (images : ImageStore) (background : Color) (face : Font)
-    : IO Unit := do {
+    (caches : Caches) : IO Caches := do {
     let f : Frame Msg := layout_frame_state m ws view area;
     let prims : List Primitive := frame_prims (Frame.items f) t;
     let scale : F64 := device_scale c area;
     // `face` is what the LAYOUT measured with: `TextMetrics` names the face its
     // answers came from, and a `text_run` drawing under any other id would fall
     // back to placeholder boxes even though the layout reserved real glyph widths.
-    paint_font_images c (scale_prims prims scale) images background
-        (FontId.of_id (TextMetrics.font m)) face
+    //
+    // `masks` carries the last frame's glyph masks in and this frame's out. Without
+    // it every frame re-rasterized every glyph of every text run (`State.start`
+    // begins with an empty cache), which is the single largest per-frame cost in
+    // the renderer.
+    paint_font_images_cached c (scale_prims prims scale) images (Caches.masks caches)
+        (Caches.shaped caches) background (FontId.of_id (TextMetrics.font m)) face
 }
 
 // ═══ The loop ═══
@@ -671,11 +676,11 @@ def open_canvas {S : Type} {Msg : Type} (w : Window) (m : TextMetrics) (backgrou
     let first : Turn S Msg := run_command s0 opened (Program.on_start p);
     let s : Session S Msg := Turn.session first;
     let t : Theme := light_of unit;
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background
-        (Program.font p);
+    let caches <- paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t
+        (Program.images p) background (Program.font p) Caches.empty;
     let _ <- show w c;
     let started : I64 := ticks unit;
-    loop w c m background t p quit_after_ms 1i64 started s
+    loop w c m background t p quit_after_ms 1i64 started s caches
 }
 
 /// The `view` for a session's model.
@@ -694,12 +699,12 @@ def apply_view {S : Type} {Msg : Type} (d : (S -> Element Msg)) (model : S) : El
 #[terminating]
 def loop {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (background : Color)
     (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64) (started : I64)
-    (s : Session S Msg) : IO (Result String WidgetOutcome) := do {
+    (s : Session S Msg) (caches : Caches) : IO (Result String WidgetOutcome) := do {
     let now : I64 := ticks unit;
     let fired : Turn S Msg := fire_due p now s;
     match Turn.stop fired {
         true => finish w frames "quit",
-        false => after_fire w c m background t p quit_after_ms frames started now fired s,
+        false => after_fire w c m background t p quit_after_ms frames started now fired s caches,
     }
 }
 
@@ -709,18 +714,29 @@ def loop {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (ba
 def after_fire {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
     (started : I64) (now : I64) (fired : Turn S Msg) (before : Session S Msg)
-    : IO (Result String WidgetOutcome) := do {
+    (caches : Caches) : IO (Result String WidgetOutcome) := do {
     let s : Session S Msg := Turn.session fired;
     // A turn that FIRED a timer always has something new on screen: either the model
     // changed (this module cannot see that) or a queued dispatch moved the schedule. The
     // timer list is the observable proxy, and comparing it is what makes a self-ticking app
     // repaint -- without it a clock's window would sit frozen on frame one.
-    let shown <- present_if w c m background t p frames s before (Turn.fired fired);
+    let after <- present_if w c m background t p frames s before (Turn.fired fired) caches;
     match time_is_up quit_after_ms started {
-        true => finish w shown "quit_after_ms",
-        false => await w c m background t p quit_after_ms shown started s,
+        true => finish w (shown_count after) "quit_after_ms",
+        false => await w c m background t p quit_after_ms (shown_count after) started s (shown_caches after),
     }
 }
+
+/// A presented frame's count and glyph masks, paired so a `do` block can carry both
+/// through one `<-` (a tuple binder in a `do` block is not available here).
+pub struct Shown {
+    count : I64,
+    caches : Caches,
+}
+
+def shown_count (s : Shown) : I64 := s.count
+
+def shown_caches (s : Shown) : Caches := s.caches
 
 /// Present a frame if `s` differs from `before` in a way a user can see -- the model,
 /// the widget table, or the pointer. Returns the new frame count.
@@ -732,10 +748,10 @@ def after_fire {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetric
 /// the cheap direction to be wrong in.
 def present_if {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
-    (before : Session S Msg) (forced : Bool) : IO I64 :=
+    (before : Session S Msg) (forced : Bool) (caches : Caches) : IO Shown :=
     if forced || Bool.not (same_session s before)
-    then present_now w c m background t p frames s
-    else IO.pure frames
+    then present_now w c m background t p frames s caches
+    else IO.pure { count := frames, caches := caches }
 
 /// Present after handling an event or a message, unconditionally.
 ///
@@ -745,8 +761,8 @@ def present_if {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetric
 /// message repaint even though this module cannot compare two models.
 def present_always {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
-    : IO I64 :=
-    present_now w c m background t p frames s
+    (caches : Caches) : IO Shown :=
+    present_now w c m background t p frames s caches
 
 /// Present `s` and bump the frame count.
 ///
@@ -757,18 +773,20 @@ def present_always {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMe
 /// useful. A `let x : I64 := <an IO action>` is never what you mean.
 def present_now {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (frames : I64) (s : Session S Msg)
-    : IO I64 := do {
-    let _ <- show_frame w c m background t p s;
-    IO.pure (I64.add frames 1i64)
+    (caches : Caches) : IO Shown := do {
+    let kept <- show_frame w c m background t p s caches;
+    IO.pure { count := I64.add frames 1i64, caches := kept }
 }
 
 /// Paint and present one frame. `IO Bool`, so a caller that only wants the side effect
 /// can ignore the result without a `let _ <-`.
 def show_frame {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
-    (background : Color) (t : Theme) (p : Program S Msg) (s : Session S Msg) : IO Bool := do {
-    paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t (Program.images p) background
-        (Program.font p);
-    show w c
+    (background : Color) (t : Theme) (p : Program S Msg) (s : Session S Msg)
+    (caches : Caches) : IO Caches := do {
+    let kept <- paint_frame c m (view_of p s) (area_of w) (Session.widgets s) t
+        (Program.images p) background (Program.font p) caches;
+    let _ <- show w c;
+    IO.pure kept
 }
 
 /// Whether two sessions are visibly the same: same widget table and same pointer.
@@ -833,13 +851,13 @@ def same_pointer (a : Point) (b : Point) : Bool :=
 #[terminating]
 def await {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (background : Color)
     (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64) (started : I64)
-    (s : Session S Msg) : IO (Result String WidgetOutcome) := do {
+    (s : Session S Msg) (caches : Caches) : IO (Result String WidgetOutcome) := do {
     let now : I64 := ticks unit;
     let budget : I64 := wait_ms now (Session.timers s);
     let raw <- wait budget;
     match raw {
-        Option.none => loop w c m background t p quit_after_ms frames started s,
-        Option.some sev => handle_raw w c m background t p quit_after_ms frames started s sev,
+        Option.none => loop w c m background t p quit_after_ms frames started s caches,
+        Option.some sev => handle_raw w c m background t p quit_after_ms frames started s sev caches,
     }
 }
 
@@ -847,21 +865,24 @@ def await {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics) (b
 #[terminating]
 def handle_raw {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (s : Session S Msg) (sev : SdlEvent) : IO (Result String WidgetOutcome) :=
+    (started : I64) (s : Session S Msg) (sev : SdlEvent) (caches : Caches)
+    : IO (Result String WidgetOutcome) :=
     match to_canopy w sev {
-        Option.none => loop w c m background t p quit_after_ms frames started s,
-        Option.some ev => handle_ev w c m background t p quit_after_ms frames started s ev,
+        Option.none => loop w c m background t p quit_after_ms frames started s caches,
+        Option.some ev => handle_ev w c m background t p quit_after_ms frames started s ev caches,
     }
 
 /// Stop on a close request; route anything else.
 #[terminating]
 def handle_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) :=
+    (started : I64) (s : Session S Msg) (ev : Event) (caches : Caches)
+    : IO (Result String WidgetOutcome) :=
     match ev {
         Event.close_requested => finish w frames "close_requested",
-        Event.resized size _ => resize w m background t p quit_after_ms frames started s size,
-        _ => route_ev w c m background t p quit_after_ms frames started s ev,
+        Event.resized size _ =>
+            resize w m background t p quit_after_ms frames started s size caches,
+        _ => route_ev w c m background t p quit_after_ms frames started s ev caches,
     }
 
 /// The window's LOGICAL extent became `size`: rebuild the streaming texture at
@@ -876,7 +897,8 @@ def handle_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics
 #[terminating]
 def resize {S : Type} {Msg : Type} (w : Window) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (s : Session S Msg) (size : Size) : IO (Result String WidgetOutcome) := do {
+    (started : I64) (s : Session S Msg) (size : Size) (caches : Caches)
+    : IO (Result String WidgetOutcome) := do {
     let lw : I64 := F64.to_i64 size.width;
     let lh : I64 := F64.to_i64 size.height;
     let resized <- Window.resize w lw lh;
@@ -886,8 +908,9 @@ def resize {S : Type} {Msg : Type} (w : Window) (m : TextMetrics)
             let pw : I64 := pixels_of lw w2;
             let ph : I64 := pixels_of lh w2;
             let c2 <- Canvas.new pw ph;
-            let _ <- present_now w2 c2 m background t p frames s;
-            loop w2 c2 m background t p quit_after_ms (I64.add frames 1i64) started s
+            let after <- present_now w2 c2 m background t p frames s caches;
+            loop w2 c2 m background t p quit_after_ms (shown_count after) started s
+                (shown_caches after)
         },
     }
 }
@@ -922,7 +945,8 @@ def focused_element {Msg : Type} (es : List (Element Msg)) (wanted : I64) (i : I
 #[terminating]
 def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (s : Session S Msg) (ev : Event) : IO (Result String WidgetOutcome) := do {
+    (started : I64) (s : Session S Msg) (ev : Event) (caches : Caches)
+    : IO (Result String WidgetOutcome) := do {
     let view : Element Msg := view_of p s;
     let area : Rect := area_of w;
     // Layout first, so scroll regions know how far their content runs. A wheel
@@ -947,7 +971,7 @@ def route_ev {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
         (Session.with_state s (Session.model s) (Routed.widgets r) focused)
         (pointer_after (Session.pointer s) routed_ev);
     fold_msgs w c m background t p quit_after_ms frames started (ticks unit) next
-        (Routed.messages r);
+        (Routed.messages r) caches;
 }
 
 /// The `Event` a keystroke should be routed AS: the clipboard event when the key is a
@@ -1008,16 +1032,16 @@ def moved_focus {Msg : Type} (r : Routed Msg) (current : I64) : I64 :=
 #[terminating]
 def fold_msgs {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg)
+    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg) (caches : Caches)
     : IO (Result String WidgetOutcome) :=
     match ms {
-        List.empty => loop w c m background t p quit_after_ms frames started s,
+        List.empty => loop w c m background t p quit_after_ms frames started s caches,
         List.cons msg rest =>
             let step : Turn S Msg := apply_msg p s now msg in
             if Turn.stop step
             then finish w frames "quit"
             else fold_and_present w c m background t p quit_after_ms frames started now
-                (Turn.session step) rest,
+                (Turn.session step) rest caches,
     }
 
 /// The message-after half of `fold_msgs`: present, then continue folding.
@@ -1029,10 +1053,10 @@ def fold_msgs {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics
 #[terminating]
 def fold_and_present {S : Type} {Msg : Type} (w : Window) (c : Canvas) (m : TextMetrics)
     (background : Color) (t : Theme) (p : Program S Msg) (quit_after_ms : I64) (frames : I64)
-    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg)
+    (started : I64) (now : I64) (s : Session S Msg) (ms : List Msg) (caches : Caches)
     : IO (Result String WidgetOutcome) := do {
-    let shown <- present_now w c m background t p frames s;
-    fold_msgs w c m background t p quit_after_ms shown started now s ms
+    let after <- present_now w c m background t p frames s caches;
+    fold_msgs w c m background t p quit_after_ms (shown_count after) started now s ms (shown_caches after)
 }
 
 /// Fire every timer that is due at `now`, folding each message in turn.

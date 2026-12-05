@@ -8,7 +8,9 @@ pub use lib::shell {
     Painted, Painted.prims, Painted.damage,
     at, size_of, scale_of, button_of, modifiers_of, to_canopy, area_of, pixels_of,
     clipboard_event, copy_to_clipboard,
-    frame_of, paint, paint_font, paint_images, paint_font_images, pixel, pixel_is, blit, show,
+    frame_of, paint, paint_cached, paint_font, paint_images, paint_font_images,
+    paint_font_images_cached, Caches, Caches.empty, Caches.masks, Caches.shaped,
+    pixel, pixel_is, blit, show,
 }
 
 pub use lib::desktop {

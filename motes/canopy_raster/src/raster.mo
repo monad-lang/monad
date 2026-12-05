@@ -47,6 +47,7 @@ use canopy {FontId, Primitive}
 use canopy_text {Font, Font.outline, outline_at, Outline}
 use canopy_text {Glyph, shape, Shaped, Shaped.glyphs}
 
+use std::buf {Buf}
 use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, Canvas.clear_rect}
 use lib::image {Image, ImageStore, ImageStore.empty, ImageStore.find, blit_image}
 use lib::clip {Clip}
@@ -73,6 +74,9 @@ pub struct State {
     dy : F64,
     clips : List Clip,
     cache : List MaskEntry,
+    /// Shaped runs, cached by (font, px, text) so a frame does not re-walk every
+    /// string's bytes. See `ShapedRun`.
+    shaped : List ShapedRun,
     fonts : List FontSlot,
     /// The images a `Primitive.image` handle may name. Empty until a shell calls
     /// `State.with_images`; an unknown handle keeps the placeholder rect, which is
@@ -96,7 +100,7 @@ def fid_id (f : FontId) : I64 := FontId.id_of f
 pub def State.with_font (s : State) (fid : FontId) (font : Font) : State :=
     let slot : FontSlot := { id := fid_id fid, font := font } in
     let kept : List FontSlot := remove_font s.fonts (fid_id fid) in
-    let s2 : State := { s with fonts := List.cons slot kept, cache := List.empty } in
+    let s2 : State := { s with fonts := List.cons slot kept } in
     s2
 
 /// `xs` without the entry whose id is `id`.
@@ -117,9 +121,43 @@ pub def State.font (s : State) (id : I64) : Option Font :=
     }
 
 /// The initial state for a canvas: no translation, a full-canvas clip, no masks.
+/// A state that REUSES `cache` instead of starting empty.
+///
+/// The glyph mask cache is the single largest per-frame cost in the renderer: a
+/// mask is a full coverage rasterization of an outline, and `State.start` began
+/// with an empty cache, so every frame re-rasterized every glyph it drew. A
+/// window redrawing sixty times a second drew the same two dozen glyphs sixty
+/// times over -- work whose only product was a byte-identical mask.
+///
+/// The cache is keyed by `(font, gid, px)` and a mask does not depend on the pen
+/// position (the position is applied at blit time), so carrying one across frames
+/// is sound: the same key names the same coverage. It is a plain association
+/// list, so `reuse` is `List.append` -- a few hundred entries after the first
+/// frame -- and a hit is a linear scan, which is what the existing lookup already
+/// pays within one frame.
+pub def State.start_with (c : Canvas) (cache : List MaskEntry) : State :=
+    let s : State := { dx := 0.0, dy := 0.0, clips := List.cons (Clip.full c) List.empty,
+        cache := cache, shaped := List.empty, fonts := List.empty,
+        images := ImageStore.empty } in s
+
+/// A state that reuses BOTH caches: glyph masks and shaped runs.
+pub def State.start_cached (c : Canvas) (cache : List MaskEntry) (shaped : List ShapedRun)
+    : State :=
+    let s : State := { dx := 0.0, dy := 0.0, clips := List.cons (Clip.full c) List.empty,
+        cache := cache, shaped := shaped, fonts := List.empty,
+        images := ImageStore.empty } in s
+
+/// The shaped runs `s` built while drawing.
+pub def State.shaped (s : State) : List ShapedRun := s.shaped
+
+/// The glyph masks `s` built while drawing -- what a caller hands back to
+/// `State.start_with` for the next frame.
+pub def State.cache (s : State) : List MaskEntry := s.cache
+
 pub def State.start (c : Canvas) : State :=
     let s : State := { dx := 0.0, dy := 0.0, clips := List.cons (Clip.full c) List.empty,
-        cache := List.empty, fonts := List.empty, images := ImageStore.empty } in s
+        cache := List.empty, shaped := List.empty, fonts := List.empty,
+        images := ImageStore.empty } in s
 
 /// `s` with `store` as the images its `Primitive.image` handles name.
 pub def State.with_images (s : State) (store : ImageStore) : State :=
@@ -149,7 +187,21 @@ pub def State.clip (s : State) : Clip :=
 /// answers, since drawing a box changes none of those.
 pub def State.empty : State :=
     let s : State := { dx := 0.0, dy := 0.0, clips := List.empty, cache := List.empty,
-        fonts := List.empty, images := ImageStore.empty } in s
+        shaped := List.empty, fonts := List.empty,
+        images := ImageStore.empty } in s
+
+/// A shaped text run, cached by the font and size it was shaped at.
+///
+/// The mask cache does not make text cheap on its own: `shape` walks the string's
+/// BYTES for every run of every frame, and it has to run before a mask can be
+/// looked up. A frame's text does not change between frames, so the shaping is
+/// remembered here and a repeated run skips the byte walk entirely.
+pub struct ShapedRun {
+    font : I64,
+    px : F64,
+    text : String,
+    run : Shaped,
+}
 
 /// A cached glyph mask: which glyph at which size, and its coverage.
 pub struct MaskEntry {
@@ -162,7 +214,12 @@ pub struct MaskEntry {
     x0 : I64,
     y0 : I64,
     /// `w * h` bytes of coverage, row-major.
-    mask : List U8,
+    ///
+    /// A `Buf U8` rather than a `List U8`: the blit indexes it `dy * w + dx` once
+    /// per pixel, and `List.get` walks from the head, so a `w x h` glyph blit was
+    /// O((w*h)^2). A 30x30 glyph costs 810 000 list cells instead of 20 000
+    /// native loads, which is most of why one 720x560 frame measured at 68 ms.
+    mask : Buf U8,
 }
 
 // ═══ Drawing ═══
@@ -172,12 +229,21 @@ pub def draw (c : Canvas) (prims : List Primitive) : IO Unit :=
     draw_with c prims (State.start c)
 
 /// Draw `prims` with `s`'s translation, clip and cache.
-pub def draw_with (c : Canvas) (prims : List Primitive) (s : State) : IO Unit :=
+#[terminating]
+pub def draw_with (c : Canvas) (prims : List Primitive) (s : State) : IO Unit := do {
+    let _ <- draw_state c prims s;
+    IO.pure Unit.unit
+}
+
+/// Draw `prims` with `s`'s translation, clip and cache, answering the FINAL state --
+/// which is how a caller gets the glyph masks the walk built (`State.cache`).
+#[terminating]
+pub def draw_state (c : Canvas) (prims : List Primitive) (s : State) : IO State :=
     match prims {
-        List.empty => IO.pure Unit.unit,
+        List.empty => IO.pure s,
         List.cons p rest => do {
             let s2 <- draw_one c p s;
-            draw_with c rest s2
+            draw_state c rest s2
         },
     }
 
@@ -368,7 +434,40 @@ def draw_text (c : Canvas) (origin : Point) (fid : FontId) (px : F64) (text : St
     let id : I64 := fid_id fid in
     match State.font s id {
         Option.none => draw_placeholders c origin px text col (State.clip s),
-        Option.some font => draw_shaped c font (shape font text px) origin col px s,
+        Option.some font => with_shaped c font (find_shaped s.shaped (font_key font) px text)
+            (shape font text px) text origin col px s,
+    }
+
+/// Draw `run` (the cached shaping, or a fresh one) and remember it when `hit` was
+/// `none`.
+def with_shaped (c : Canvas) (font : Font) (hit : Option Shaped) (fresh : Shaped)
+    (text : String) (origin : Point) (col : Color) (px : F64) (s : State) : IO State :=
+    match hit {
+        Option.some run => draw_shaped c font run origin col px s,
+        Option.none => do {
+            let s0 : State := { s with shaped := List.cons (shaped_run font px text fresh) s.shaped };
+            draw_shaped c font fresh origin col px s0
+        },
+    }
+
+/// A `ShapedRun` from a fresh shaping.
+///
+/// `text` is the KEY, so it has to be the string that was shaped: an earlier
+/// version stored `""`, which made every entry unfindable and silently turned the
+/// shaping cache off (the benchmark's `warm_ms` equals `raster_ms` to within noise
+/// is what exposed it).
+def shaped_run (font : Font) (px : F64) (text : String) (run : Shaped) : ShapedRun :=
+    let e : ShapedRun := { font := font_key font, px := px, text := text, run := run } in e
+
+/// The cached shaping of `text` at `(font, px)`, if this state has one.
+def find_shaped (xs : List ShapedRun) (font : I64) (px : F64) (text : String)
+    : Option Shaped :=
+    match xs {
+        List.empty => Option.none,
+        List.cons e rest =>
+            if Bool.and (I64.beq e.font font) (Bool.and (F64.beq e.px px) (String.beq e.text text))
+            then Option.some e.run
+            else find_shaped rest font px text,
     }
 
 /// Draw every glyph of `sh`, baselined at `origin.y`.
@@ -410,11 +509,16 @@ def draw_glyph_mask (c : Canvas) (font : Font) (gid : I64) (px : F64) (pen_x : F
     (pen_y : F64) (col : Color) (s : State) : IO State :=
     match find_mask s.cache font gid px {
         Option.some m => draw_then c (blit_mask c m pen_x pen_y col (State.clip s)) s,
-        Option.none =>
-            let m : MaskEntry := glyph_mask font gid px pen_x pen_y in
-            let s2 : State := { s with cache := List.cons m s.cache } in
-            draw_then c (blit_mask c m pen_x pen_y col (State.clip s)) s2,
+        Option.none => fresh_mask c font gid px pen_x pen_y col s,
     }
+
+/// Rasterize a glyph's mask, cache it, and blit it.
+def fresh_mask (c : Canvas) (font : Font) (gid : I64) (px : F64) (pen_x : F64)
+    (pen_y : F64) (col : Color) (s : State) : IO State := do {
+    let m <- glyph_mask font gid px pen_x pen_y;
+    let s2 : State := { s with cache := List.cons m s.cache };
+    draw_then c (blit_mask c m pen_x pen_y col (State.clip s)) s2
+}
 
 /// A stable integer for a font VALUE, used as the cache key's font component. The
 /// design grid plus the glyph count is enough to tell two faces apart and is cheap;
@@ -470,7 +574,8 @@ def placeholder_walk (c : Canvas) (origin : Point) (px : F64) (text : String) (c
 /// slots to preserve.
 pub def State.only_clip (k : Clip) : State :=
     let st : State := { dx := 0.0, dy := 0.0, clips := (List.cons k List.empty),
-        cache := List.empty, fonts := List.empty, images := ImageStore.empty } in st
+        cache := List.empty, shaped := List.empty, fonts := List.empty,
+        images := ImageStore.empty } in st
 
 /// Rasterize glyph `gid` at `px` into a coverage mask.
 ///
@@ -482,54 +587,70 @@ pub def State.only_clip (k : Clip) : State :=
 ///
 /// The mask's `x0`/`y0` are the glyph's left and top bearings, so a blit puts the
 /// mask at `(round(pen_x) + x0, round(pen_y) + y0)`.
-pub def glyph_mask (font : Font) (gid : I64) (px : F64) (pen_x : F64) (pen_y : F64) : MaskEntry :=
-    let outline : Outline := Font.outline font gid in
-    let cmds : List PathCmd := outline_at outline 0.0 0.0 px (Font.units_per_em font) in
-    let b : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of (List.append cmds List.empty) in
-    let x0 : I64 := bounds_x0 b in
-    let y0 : I64 := bounds_y0 b in
-    let w : I64 := bounds_x1 b - bounds_x0 b in
-    let h : I64 := bounds_y1 b - bounds_y0 b in
-    let mask : List U8 := if Bool.or (I64.lt w 1i64) (I64.lt h 1i64)
-        then List.empty
-        else mask_bytes cmds x0 y0 w h in
-    let _ : F64 := pen_x in
-    let _ : F64 := pen_y in
+pub def glyph_mask (font : Font) (gid : I64) (px : F64) (pen_x : F64) (pen_y : F64)
+    : IO MaskEntry := do {
+    let outline : Outline := Font.outline font gid;
+    let cmds : List PathCmd := outline_at outline 0.0 0.0 px (Font.units_per_em font);
+    let b : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of (List.append cmds List.empty);
+    let x0 : I64 := bounds_x0 b;
+    let y0 : I64 := bounds_y0 b;
+    let w : I64 := I64.sub (bounds_x1 b) x0;
+    let h : I64 := I64.sub (bounds_y1 b) y0;
+    let _ : F64 := pen_x;
+    let _ : F64 := pen_y;
+    let mask <- empty_or_covered cmds x0 y0 w h;
     let m : MaskEntry := { font := font_key font, gid := gid, px := px, w := w, h := h,
-        x0 := x0, y0 := y0, mask := mask } in
-    m
+        x0 := x0, y0 := y0, mask := mask };
+    IO.pure m
+}
+
+/// An empty mask for a degenerate glyph box, otherwise one filled with coverage.
+def empty_or_covered (cmds : List PathCmd) (x0 : I64) (y0 : I64) (w : I64) (h : I64)
+    : IO (Buf U8) :=
+    if Bool.or (I64.lt w 1i64) (I64.lt h 1i64)
+    then Buf.new_u8 0i64
+    else mask_bytes cmds x0 y0 w h
 
 /// The mask's coverage bytes, row-major: byte `(dx, dy)` is the coverage of the pixel
 /// at `(x0 + dx, y0 + dy)` in glyph space.
-#[terminating]
-def mask_rows (cmds : List PathCmd) (rings : Rings) (x0 : I64) (y0 : I64)
-    (w : I64) (h : I64) (dy : I64) (acc : List U8) : List U8 :=
-    if I64.lt (I64.sub h 1i64) dy
-    then acc
-    else mask_rows cmds rings x0 y0 w h (I64.add dy 1i64)
-        (List.append acc (mask_row rings x0 (I64.add y0 dy) w 0i64 List.empty))
-
-/// One row's coverage bytes.
 ///
-/// The recursion accumulates LEFT TO RIGHT by consing, so the finished row is
-/// reversed and has to be flipped back. `blit_cols` indexes `dy * w + dx` and
-/// reads the mask left to right; leaving this row reversed is what drew every
-/// glyph mirrored, a bug the symmetric fixture glyphs ('H', 'i', 'l') could not
-/// show.
-#[terminating]
-def mask_row (rings : Rings) (x0 : I64) (y : I64) (w : I64) (dx : I64)
-    (acc : List U8) : List U8 :=
-    if I64.lt (I64.sub w 1i64) dx
-    then List.reverse acc
-    else
-        let cov : F64 := pixel_coverage rings (I64.to_f64 (I64.add x0 dx))
-            (I64.to_f64 y) in
-        mask_row rings x0 y w (I64.add dx 1i64) (List.cons (coverage_byte cov) acc)
+/// One `Buf.new_u8` of `w * h`, then one indexed write per pixel. The bytes are
+/// stored LEFT TO RIGHT (`dy * w + dx`), which is what `blit_cols` indexes; the
+/// previous version consed each row and reversed it, and leaving it reversed is
+/// what drew every glyph mirrored once.
+def mask_bytes (cmds : List PathCmd) (x0 : I64) (y0 : I64) (w : I64) (h : I64)
+    : IO (Buf U8) := mask_bytes_at cmds x0 y0 w h
 
-/// The mask bytes for a glyph's commands.
-def mask_bytes (cmds : List PathCmd) (x0 : I64) (y0 : I64) (w : I64) (h : I64) : List U8 :=
-    let rings : Rings := rings_of cmds in
-    mask_rows cmds rings x0 y0 w h 0i64 List.empty
+/// `mask_bytes` after the buffer exists.
+def mask_bytes_at (cmds : List PathCmd) (x0 : I64) (y0 : I64) (w : I64) (h : I64)
+    : IO (Buf U8) := do {
+    let buf <- Buf.new_u8 (I64.mul w h);
+    let rings : Rings := rings_of cmds;
+    mask_rows buf rings x0 y0 w h 0i64
+}
+
+#[terminating]
+def mask_rows (buf : Buf U8) (rings : Rings) (x0 : I64) (y0 : I64)
+    (w : I64) (h : I64) (dy : I64) : IO (Buf U8) :=
+    if I64.lt (I64.sub h 1i64) dy
+    then IO.pure buf
+    else do {
+        let next <- mask_row buf rings x0 (I64.add y0 dy) w 0i64 dy;
+        mask_rows next rings x0 y0 w h (I64.add dy 1i64)
+    }
+
+/// One row's coverage bytes: `[x0, x0+w)` at `y`, written at `dy * w`.
+#[terminating]
+def mask_row (buf : Buf U8) (rings : Rings) (x0 : I64) (y : I64) (w : I64) (dx : I64)
+    (dy : I64) : IO (Buf U8) :=
+    if I64.lt (I64.sub w 1i64) dx
+    then IO.pure buf
+    else do {
+        let cov : F64 := pixel_coverage rings (I64.to_f64 (I64.add x0 dx))
+            (I64.to_f64 y);
+        Buf.set_u8 buf (I64.add (I64.mul dy w) dx) (coverage_byte cov);
+        mask_row buf rings x0 y w (I64.add dx 1i64) dy
+    }
 
 /// Coverage in `[0, 1]` as a byte.
 pub def coverage_byte (cov : F64) : U8 :=
@@ -576,10 +697,7 @@ def blit_cols (c : Canvas) (m : MaskEntry) (ox : I64) (oy : I64) (px : ColorByte
     then IO.pure Unit.unit
     else
         let i : I64 := I64.add (I64.mul dy m.w) dx in
-        let cov : U8 := match List.get i m.mask {
-            Option.some v => v,
-            Option.none => 0u8,
-        } in
+        let cov : U8 := Buf.get_u8 (Shared.of m.mask) i in
         let x : I64 := I64.add ox dx in
         let y : I64 := I64.add oy dy in
         if I64.beq (U8.to_i64 cov) 0i64

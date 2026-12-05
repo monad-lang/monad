@@ -20,8 +20,8 @@ use canopy::types {Element, Event, FontId, Modifiers, MouseButton, Primitive}
 use canopy_layout {Point, Rect, Size, TextMetrics}
 use canopy_paint {Color, ColorBytes}
 use canopy_raster {
-    Canvas, Canvas.buffer, Canvas.clear, Canvas.width, ImageStore, State, damage_rects,
-    draw_with,
+    Canvas, Canvas.buffer, Canvas.clear, Canvas.width, ImageStore, MaskEntry, ShapedRun,
+    State, damage_rects, draw_state, draw_with,
 }
 
 // `canopy_raster::lib`'s re-export list carries `decode` and `Rgba`-shaped names too,
@@ -244,6 +244,55 @@ pub def paint_font_images (c : Canvas) (prims : List Primitive) (images : ImageS
     let st : State := State.with_font (State.with_images (State.start c) images) fid font;
     draw_with c prims st
 }
+
+/// Clear `c` and draw `prims` with no font registered, carrying `cache` across
+/// calls. The fontless form of `paint_font_images_cached`, for a caller that
+/// renders shapes and placeholder boxes rather than text.
+pub def paint_cached (c : Canvas) (prims : List Primitive) (background : Color)
+    (cache : List MaskEntry) : IO (List MaskEntry) := do {
+    Canvas.clear c background;
+    let end <- draw_state c prims (State.start_with c cache);
+    IO.pure (State.cache end)
+}
+
+/// Paint with a font, an image store, AND the glyph masks the last frame built --
+/// answering the masks this frame built for the next one.
+///
+/// This is the loop's entry point. `State.start` begins with an empty glyph cache,
+/// so the plain `paint_font_images` re-rasterizes every glyph of every text run on
+/// every frame: a window redrawing sixty times a second did the same two dozen
+/// outline rasterizations sixty times over, for a byte-identical mask each time.
+/// Threading the cache across frames removes that without changing a single pixel
+/// -- the mask is a function of `(font, gid, px)` alone, because the pen position
+/// is applied at blit time.
+pub def paint_font_images_cached (c : Canvas) (prims : List Primitive)
+    (images : ImageStore) (cache : List MaskEntry) (shaped : List ShapedRun)
+    (background : Color) (fid : FontId) (font : Font) : IO Caches := do {
+    Canvas.clear c background;
+    let st : State := State.with_font
+        (State.with_images (State.start_cached c cache shaped) images) fid font;
+    let end <- draw_state c prims st;
+    IO.pure { masks := State.cache end, shaped := State.shaped end }
+}
+
+/// The two renderer caches a frame builds, carried from one frame to the next.
+///
+/// Both are keyed by what the frame asked for rather than by where it drew: a mask
+/// is `(font, gid, px)` and a shaping is `(font, px, text)`, and neither depends on
+/// the pen position. So reusing them across frames cannot change a pixel -- the
+/// snapshot gate is what proves it.
+pub struct Caches {
+    masks : List MaskEntry,
+    shaped : List ShapedRun,
+}
+
+pub def Caches.masks (c : Caches) : List MaskEntry := c.masks
+
+pub def Caches.shaped (c : Caches) : List ShapedRun := c.shaped
+
+/// No caches yet: what a first frame starts from.
+pub def Caches.empty : Caches :=
+    let c : Caches := { masks := List.empty, shaped := List.empty } in c
 
 // ═══ Geometry ═══
 

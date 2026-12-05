@@ -76,6 +76,27 @@ pub def Shaped.ascent (s : Shaped) : F64 := s.ascent
 /// The run's line height in pixels.
 pub def Shaped.line_height (s : Shaped) : F64 := s.line_height
 
+/// Whether two runs carry the same glyphs at the same advances -- what a shaping
+/// cache compares, since `Shaped` is a plain value with no `Eq` instance.
+pub def Shaped.same (a : Shaped) (b : Shaped) : Bool :=
+    Bool.and (F64.beq a.width b.width)
+        (Bool.and (F64.beq a.ascent b.ascent) (same_glyphs a.glyphs b.glyphs))
+
+/// Whether two glyph lists are element-wise the same glyph at the same advance.
+#[terminating]
+def same_glyphs (xs : List Glyph) (ys : List Glyph) : Bool :=
+    match xs {
+        List.empty => match ys { List.empty => true, List.cons _ _ => false },
+        List.cons x rest =>
+            match ys {
+                List.empty => false,
+                List.cons y more =>
+                    Bool.and (Bool.and (I64.beq (Glyph.gid x) (Glyph.gid y))
+                        (F64.beq (Glyph.x x) (Glyph.x y)))
+                        (same_glyphs rest more),
+            },
+    }
+
 /// Shape `s` at `px`, kerning on.
 pub def shape (f : Font) (s : String) (px : F64) : Shaped :=
     shape_go f f.bytes s 0i64 0.0 0i64 List.empty px 0i64
