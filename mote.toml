@@ -70,6 +70,7 @@ members = [
   "motes/toml",
   "motes/toolkit",
   "motes/trunk",
+  "motes/css",
   "motes/canopy_layout",
   "motes/canopy",
   "motes/canopy_paint",
@@ -269,6 +270,9 @@ path = "motes/trellis_ui"
 # `compilerSrc` and in `scripts/build-self-hosted.sh`'s scan.
 [workspace.dependencies.trunk]
 path = "motes/trunk"
+
+[workspace.dependencies.css]
+path = "motes/css"
 
 [workspace.dependencies.canopy_layout]
 path = "motes/canopy_layout"

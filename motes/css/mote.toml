@@ -1,0 +1,51 @@
+# CSS: a stylesheet value model, parser, printer and cascade.
+#
+# `plans/library-ideas/css.md`. Monad writes CSS it cannot read: `oak_ui` ships
+# ~700 lines of `r#"..."#` raw strings, and nothing in the tree can parse one,
+# emit one from data, inspect one, or compute the cascade. This mote fixes that,
+# and Understory's M2 style stage is one consumer of it
+# (`plans/products/understory-architecture.md`).
+#
+# A SHARED library, not an engine-internal stage: the plan's open question 2 is
+# answered YES, extract it. It is deliberately markup-agnostic -- no `xml_html`,
+# no `oak` -- so that `oak_ui`'s validator and Understory's style stage can both
+# consume the same value model without either pulling the other in.
+#
+# The precedent is `motes/toml` and `motes/yaml`: an owned value type, a parser
+# that reports every unsupported construct as an error rather than approximating
+# it, and a printer over the same value so parse-then-print round-trips.
+#
+# PHASE 0 SCOPE (this file set today): the value model, the printer and the
+# error type. No parser yet -- `parse` arrives at Phase 2. A hand-built `Sheet`
+# renders, and that is the gate: pretty and minified output is byte-compared
+# against a fixture. The phases and their gates are in the plan.
+#
+# `[affine] mode = "warn"`, as the plan specifies and as the other new motes
+# carry: a printer reads a `Decl`'s fields many times by nature, and migrating
+# that to an owning walk is the work `plans/type-system/quantitative-types.md`
+# tracks. The default (no table) is `mode = "error"`.
+[mote]
+name = "css"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+# Ambient, declared anyway as every manifest here does.
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# Phase 1 uses `parsec::combinators` for the small self-delimiting tokens (a
+# quoted string with its escapes, a number, an at-rule prelude) while the sheet
+# walk keeps a byte cursor. The split and its reason are in the plan's
+# §"Parsing"; Phase 0 does not import it yet, and a declared-but-unused
+# dependency is the house style here (`motes/toml`, `motes/canopy_*`).
+[dependencies.parsec]
+workspace = true
+
+[affine]
+mode = "warn"
