@@ -54,7 +54,10 @@ use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.search_query_of, EditorState.search_forward_of, EditorState.with_search,
     EditorState.doc_count, EditorState.with_active, EditorState.with_doc_added,
     EditorState.index_of_path, EditorState.rows_of,
+    BufferEntry, BufferEntry.index_of, BufferEntry.name_of,
     EditorState.with_pending_jump, EditorState.pending_jump_of, EditorState.without_doc,
+    EditorState.buffer_entries,
+
     EditorState.without_pending_jump, EditorState.docs_of,
     EditorState.announced_of, EditorState.with_announced, EditorState.forget_announced,
     EditorState.lsp_session_of, EditorState.transport_of,
@@ -63,7 +66,9 @@ use lib::model {Document, EditorState, EditorMsg, Command,
     Document.path_of, Document.with_diagnostics}
 use lib::search {Search.find_from, Search.last_before, Search.next_match,
     Search.selection_at, Search.line_number_of, Search.text_of}
-use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve}
+use lib::picker {Picker.rank, Picker.clamp_selected, Picker.nth, Picker.resolve,
+    Browser.rank, Browser.nth}
+
 use lib::lsp_transport {LspTransport.send, LspTransport.receive, LspTransport.chunk,
     LspTransport.did_change, LspTransport.did_open, LspTransport.did_close,
     LspTransport.ready, LspTransport.read_chunk}
@@ -164,6 +169,13 @@ pub def Registry.default : List Command :=
         cmd_of "buffer_close" "close the focused buffer (asks when unsaved)" cmd_buffer_close,
         cmd_of "clear_status" "clear the status line" cmd_clear_status,
         cmd_of "key_guide" "show what can follow the pending key prefix" cmd_key_guide,
+        cmd_of "buffer_browser" "list the open buffers; type to filter, Enter to focus" cmd_buffer_browser,
+        cmd_of "browser_next" "highlight the next buffer" cmd_browser_next,
+        cmd_of "browser_prev" "highlight the previous buffer" cmd_browser_prev,
+        cmd_of "browser_page_down" "highlight a page of buffers on" cmd_browser_page_down,
+        cmd_of "browser_page_up" "highlight a page of buffers back" cmd_browser_page_up,
+        cmd_of "browser_accept" "focus the highlighted buffer" cmd_browser_accept,
+        cmd_of "browser_dismiss" "close the buffer browser" cmd_browser_dismiss,
 
         cmd_of "write" "write the buffer to its file" cmd_write,
         cmd_of "write_quit" "write the buffer, then quit if the write succeeded" cmd_write_quit,
@@ -395,6 +407,12 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // answer shape; the box never claims a key of its own beyond Escape.
         Mode.help _from _selected _scroll =>
             Option.some (help_key st (Shared.get shared)),
+        // THE BROWSER TYPES ITS FILTER, and its arrows/Enter/Escape are real
+        // bindings in its own table -- so only a character or a Backspace is a
+        // default case here, the split the picker makes.
+        Mode.browser query selected =>
+            browser_default st (Shared.get shared) query selected,
+
         _ => Option.none
     }
 
@@ -3694,7 +3712,12 @@ def dialog_open (st : EditorState) : Bool :=
         // Three trailing wildcards would spare these spellings, but this def's
         // sibling arms spell every payload out, and a wildcard over a multi-field
         // constructor is the shape the codegen's elim desugar does not cover.
-        Mode.help _from _selected _scroll => false
+        Mode.help _from _selected _scroll => false,
+        // THE BROWSER IS A CLICK-FREE SURFACE for now: its rows are drawn by the
+        // overlay, and `tui`'s dialog mouse support would be the road to hit-testing
+        // them. Until then a click under it moves nothing, which is the honest
+        // answer rather than a guess at which buffer was hit.
+        Mode.browser _query _selected => true
     }
 
 /// The click, refused: a modal surface is up, so nothing under it moves.
@@ -3915,3 +3938,142 @@ def open_due_guide (st : EditorState) : EditorState :=
         Option.none => st,
         Option.some from => EditorState.with_mode st (Mode.help from 0 0)
     }
+
+// ── the buffer browser (`Space b`, Phase 2) ───────────────────────────────
+//
+// `:bn`/`:bp` STEP through the buffers one at a time; this LISTS them. The two are
+// complements: a step is right when the buffer you want is the next one, and a list
+// is right when it is not -- with eight buffers open, `:bn` six times is not a way
+// to get to the seventh.
+//
+// THE ROWS ARE DERIVED PER KEYSTROKE from `EditorState.docs`, not stashed in the
+// mode. That is what keeps the browser honest when an `:e` adds a buffer while it
+// is open, and it is why the mode carries only a filter and a highlight.
+
+/// `Space b`: open the browser with an empty filter and the CURRENT buffer's row
+/// highlighted.
+///
+/// THE HIGHLIGHT STARTS ON THE FOCUSED BUFFER, which is the one the user is about to
+/// leave and therefore the one worth anchoring on: Enter with no typing then means
+/// "stay here", so a browser opened by mistake is dismissed with one more Enter
+/// rather than by moving a buffer.
+pub def cmd_buffer_browser (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (open_buffer_browser st) Cmd.none
+
+/// The state with the browser open on the focused buffer's row.
+pub def open_buffer_browser (st : EditorState) : EditorState :=
+    EditorState.with_mode (EditorState.with_status st "") (Mode.browser "" (browser_home st))
+
+/// The row the focused buffer occupies in the unfiltered list, or 0.
+///
+/// `with_active` BOUNDS the index to the buffer count, so `active` is already a
+/// valid row; the clamp here is for a state built by a test whose `docs` is empty.
+def browser_home (st : EditorState) : I64 :=
+    let count : I64 := EditorState.doc_count st in
+    let active : I64 := EditorState.active_of st in
+    if active < 0 then 0 else if Bool.not (active < count) then 0 else active
+
+/// The browser's rows for a `query`, ranked.
+pub def browser_rows (st : EditorState) (query : String) : List BufferEntry :=
+    Browser.rank (EditorState.buffer_entries st) query
+
+/// The row the highlight names, clamped into the ranked list -- what an accept
+/// opens and what the view draws reversed.
+pub def browser_selected (st : EditorState) (query : String) (selected : I64) : Option BufferEntry :=
+    Browser.nth (browser_rows st query) (Picker.clamp_selected selected
+        (List.length (browser_rows st query)))
+
+/// A browser key that is not a binding of its own: a typed character narrows the
+/// FILTER, and Backspace widens it again.
+///
+/// A TYPED KEY IS PART OF THE FILTER'S MEANING, like a `:` line's or a picker's, so
+/// it never travels through the registry by name. Everything else (arrows, Enter,
+/// Escape) is a real binding in the `browser` table, so this answers `none` for it
+/// and the table decides.
+pub def browser_default (st : EditorState) (k : Key) (query : String) (selected : I64)
+    : Option (Pair EditorState (Cmd EditorMsg)) :=
+    let shared : Shared Key := Shared.of k in
+    match Shared.get shared {
+        Key.char c => Option.some (browser_filtered st (String.concat query c)),
+        Key.backspace => Option.some (browser_filtered st (browser_drop_last query)),
+        _ => Option.none
+    }
+
+/// The state with a new filter, the highlight back on the first row.
+///
+/// THE HIGHLIGHT RESETS because ranking reorders: keeping the old index would leave
+/// it pointing at a different buffer after a keystroke, which is how a fuzzy list
+/// makes a user open the wrong file.
+def browser_filtered (st : EditorState) (query : String) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (EditorState.with_mode st (Mode.browser query 0)) Cmd.none
+
+/// `query` without its last BYTE. Byte-wise on purpose: the filter is a byte
+/// sequence either way (`picker.mo`'s note), and a Backspace that removed a whole
+/// UTF-8 character would need a decode this editor does not do for a filter.
+def browser_drop_last (query : String) : String :=
+    let n : I64 := String.length query in
+    if Bool.not (n > 0) then query else String.slice query 0 (n - 1)
+
+/// The state with the browser's filter set and the highlight moved.
+def browser_with_selection (st : EditorState) (query : String) (selected : I64) : EditorState :=
+    EditorState.with_mode st (Mode.browser query selected)
+
+/// A page is the text area's height, less the browser's own filter row.
+def browser_page (st : EditorState) : I64 :=
+    let rows : I64 := EditorState.rows_of st in
+    if rows < 3 then 1 else rows - 2
+
+/// The highlight `delta` rows on, clamped into the ranked list.
+def browser_move (st : EditorState) (query : String) (selected : I64) (delta : I64) : EditorState :=
+    let ranked : Shared (List BufferEntry) := Shared.of (browser_rows st query) in
+    let target : I64 := Picker.clamp_selected (selected + delta) (List.length (Shared.get ranked)) in
+    browser_with_selection st query target
+
+pub def cmd_browser_next (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    browser_step_by st 1
+
+pub def cmd_browser_prev (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    browser_step_by st (0 - 1)
+
+pub def cmd_browser_page_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    browser_step_by st (browser_page st)
+
+pub def cmd_browser_page_up (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    browser_step_by st (0 - browser_page st)
+
+/// Read the mode's two payload fields and move.
+def browser_step_by (st : EditorState) (delta : I64) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.mode_of st {
+        Mode.browser query selected =>
+            Pair.pair (browser_move st query selected delta) Cmd.none,
+        _ => Pair.pair st Cmd.none
+    }
+
+/// Enter: focus the highlighted buffer, or report when the filter matched nothing.
+///
+/// A NO-OP FILTER RESULT IS A STATUS LINE, not a silent close: the user pressed Enter
+/// expecting a buffer, and "no buffer matches" is the answer that explains why
+/// nothing happened.
+pub def cmd_browser_accept (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.mode_of st {
+        Mode.browser query selected => browser_accept_row st query selected,
+        _ => Pair.pair st Cmd.none
+    }
+
+/// The accept, once the mode's fields are in hand.
+def browser_accept_row (st : EditorState) (query : String) (selected : I64)
+    : Pair EditorState (Cmd EditorMsg) :=
+    match browser_selected st query selected {
+        Option.none =>
+            Pair.pair (EditorState.with_status st "no buffer matches that filter") Cmd.none,
+        Option.some entry =>
+            let left : EditorState := EditorState.with_mode st Mode.normal in
+            let shared : Shared BufferEntry := Shared.of entry in
+            Pair.pair (focus_buffer left (BufferEntry.index_of (Shared.get shared))
+                (BufferEntry.name_of (Shared.get shared))) Cmd.none
+
+    }
+
+/// Escape: close the browser, leaving the focused buffer exactly as it was.
+pub def cmd_browser_dismiss (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (EditorState.with_mode st Mode.normal) Cmd.none

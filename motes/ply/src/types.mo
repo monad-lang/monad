@@ -136,7 +136,22 @@ pub type Mode {
     /// binding table every frame (`dialogs.mo`'s `key_guide_dialog`), so a
     /// rebind in `config.toml` shows up in the guide with no state to update.
     /// `selected` is the highlighted row and `scroll` the box's offset.
-    help (from : String) (selected : I64) (scroll : I64)
+    help (from : String) (selected : I64) (scroll : I64),
+    /// THE BUFFER BROWSER (`Space b`): every open buffer, filtered by what has
+    /// been typed, with one row highlighted.
+    ///
+    /// THE PAYLOAD IS THE FILTER AND THE HIGHLIGHT, the shape `picker` uses and for
+    /// the same reason: the ROWS are rebuilt from `EditorState.docs` on every frame
+    /// (`model.mo`'s `buffer_entries`), because a buffer list copied into the mode
+    /// would be a second truth about which buffers are open -- and the copy would go
+    /// stale the moment an `:e` added one.
+    ///
+    /// THERE IS NO PATH OR OFFSET IN THE HIGHLIGHT. `picker` resolves its highlight
+    /// to a candidate by RANKING the list; the browser's accept needs the same
+    /// round trip, and it gets it from `Browser.rank` rather than a stashed index,
+    /// so a filter typed between two keystrokes cannot leave the highlight pointing
+    /// at a row that has moved.
+    browser (query : String) (selected : I64)
 }
 
 /// Which question a `Mode.confirm` is asking. Its own type so the mode stays

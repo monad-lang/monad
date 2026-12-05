@@ -1312,3 +1312,83 @@ def copy_list {A : Type} (xs : List A) : List A :=
         List.empty => List.empty,
         List.cons one rest => List.cons one (copy_list rest)
     }
+
+// ── the buffer browser's rows (Phase 2) ───────────────────────────────────
+//
+// ONE ROW PER OPEN BUFFER, as the browser lists them. The row is a NAME rather
+// than a `Document`: the browser filters and reorders rows, and a `Document`
+// carries a rope and a `History` (neither `Copy`, neither cheap), so holding the
+// documents in the mode would make every keystroke in the filter duplicate the
+// buffers. The INDEX is what an accept needs, and it is the one thing the name
+// cannot give back.
+
+/// One browser row: which buffer, what to call it, and whether it is dirty.
+pub struct BufferEntry {
+    index : I64,
+    name : String,
+    dirty : Bool
+}
+
+/// The buffer's index, read once.
+pub def BufferEntry.index_of (e : BufferEntry) : I64 :=
+    match e { { index, .. } => index }
+
+/// The buffer's display name, read once.
+pub def BufferEntry.name_of (e : BufferEntry) : String :=
+    match e { { name, .. } => name }
+
+/// Whether the buffer has unsaved changes, read once.
+pub def BufferEntry.dirty_of (e : BufferEntry) : Bool :=
+    match e { { dirty, .. } => dirty }
+
+/// One row, built here so the record literal is never in argument position.
+pub def BufferEntry.mk (index : I64) (name : String) (dirty : Bool) : BufferEntry :=
+    { index := index, name := name, dirty := dirty }
+
+/// A buffer's display name: its path, or `[scratch]` when it has none, with a
+/// `[+]` marker when there are unsaved changes.
+///
+/// THE SAME THREE PIECES THE STATUS LINE USES (`view.mo`'s `ply_path` and
+/// `ply_doc_dirty`), spelled here because the browser is a `model.mo` concern and
+/// `view.mo` is the frame. A name that disagreed with the status line would make
+/// the browser look like it was listing a different buffer.
+///
+/// A SCRATCH BUFFER HAS NO PATH, and `[scratch]` is what the status line calls it
+/// -- so two scratch buffers read identically, which is honest: they ARE
+/// indistinguishable except by position, and the position is the row's index.
+pub def Document.buffer_name (doc : Document) : String :=
+    // THE DOCUMENT IS READ TWICE (its path, its dirty flag) and carries a rope and
+    // a `History`, so one handle serves both.
+    let shared : Shared Document := Shared.of doc in
+    let label : String := buffer_path_label (Document.path_of (Shared.get shared)) in
+    if Document.dirty (Shared.get shared)
+    then String.concat label " [+]"
+    else label
+
+/// `[scratch]` for a pathless document, the path otherwise.
+def buffer_path_label (path : Option String) : String :=
+    match path {
+        Option.none => "[scratch]",
+        Option.some p => p
+    }
+
+/// Every open buffer as a browser row, in `docs` order -- which is the order the
+/// browser lists and the order an accept's index names.
+#[terminating]
+pub def EditorState.buffer_entries (st : EditorState) : List BufferEntry :=
+    buffer_entries_go (EditorState.docs_of st) 0
+
+/// The row builder's walk.
+#[terminating]
+def buffer_entries_go (docs : List Document) (i : I64) : List BufferEntry :=
+    match docs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            // ONE `Shared` HANDLE: the name is read twice (the label, the dirty
+            // flag) and a `Document` is not `Copy`.
+            let shared : Shared Document := Shared.of one in
+            let name : String := Document.buffer_name (Shared.get shared) in
+
+            List.cons (BufferEntry.mk i name (Document.dirty (Shared.get shared)))
+                (buffer_entries_go rest (i + 1))
+    }

@@ -46,6 +46,9 @@ use lib::model {Document, Document.diagnostics_of, EditorState,
 use lib::picker {Picker.rank, Picker.window_offset, Picker.clamp_selected,
     Picker.take_from}
 use lib::keymap {Keymap.mode_table, Keymap.continuations, Continuation}
+use lib::model {BufferEntry, BufferEntry.name_of, EditorState.buffer_entries}
+
+use lib::picker {Picker.clamp_selected, Picker.window_offset, Picker.window_of, Browser.rank}
 
 use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_of,
     LspDiagnostic.stop_of, LspDiagnostic.severity_of}
@@ -947,6 +950,13 @@ def ply_view_children (st : EditorState) : List SizedWidget :=
         // table compiled in beside it.
         Mode.help from selected _scroll =>
             ply_help_dialog_children st (key_guide_dialog from (guide_rows st from) selected),
+        // THE BROWSER IS ITS OWN BOX, not a `tui` dialog: its rows carry a `[+]`
+        // marker and its filter line shows a match count, neither of which a
+        // `DialogModel` body row can style. `ply_browser_dialog` lays it out with
+        // the picker's own width/height rules, which is the shape it matches.
+        Mode.browser query selected =>
+            ply_browser_dialog_children st query selected,
+
         _ => ply_buffer_children st
     }
 
@@ -1887,3 +1897,100 @@ def guide_prefix_keys (from : String) : List Key :=
         Option.none => List.empty,
         Option.some ks => ks
     }
+
+// ── the buffer browser's frame (Phase 2) ──────────────────────────────────
+
+/// The browser frame: the buffer, with the buffer list in a box over it.
+def ply_browser_dialog_children (st : EditorState) (query : String) (selected : I64)
+    : List SizedWidget :=
+    ply_dialog_overlay_children st (ply_browser_dialog st query selected)
+
+/// The browser's box, sized and centered by the picker's own rules.
+///
+/// THE SAME GEOMETRY AS THE FILE PICKER, deliberately: the two are the same
+/// interaction over different lists, and a user who has used one should not have to
+/// relearn where the other's box sits or how its filter row reads.
+def ply_browser_dialog (st : EditorState) (query : String) (selected : I64) : Widget :=
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    let w : I64 := ply_dialog_width cols in
+    let h : I64 := ply_dialog_height rows in
+    let left : I64 := I64.div (cols - w) 2 in
+    let top : I64 := I64.div (rows - h) 2 in
+    let inner_w : I64 := if w < 3 then 1 else w - 2 in
+    let inner_h : I64 := if h < 3 then 1 else h - 2 in
+    let right : I64 := cols - w - left in
+    let bottom : I64 := rows - h - top in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded " buffers "
+            (Widget.column (ply_browser_box_children st query selected inner_w inner_h)))
+
+/// The browser's interior: the filter line, then the ranked buffers.
+///
+/// THE FILTER ROW CARRIES THE MATCH COUNT, the picker's `3/17` rule and for the same
+/// reason: a filter that hides everything says so on the row being typed on, rather
+/// than by an empty list the user has to interpret.
+def ply_browser_box_children (st : EditorState) (query : String) (selected : I64)
+    (inner_w : I64) (inner_h : I64) : List SizedWidget :=
+    let list_height : I64 := if inner_h < 2 then 1 else inner_h - 1 in
+    let ranked : Shared (List BufferEntry) := Shared.of (browser_rows_of st query) in
+
+    let total : I64 := EditorState.doc_count st in
+    let count : I64 := List.length (Shared.get ranked) in
+    let sel : I64 := Picker.clamp_selected selected count in
+    let first : I64 := Picker.window_offset sel list_height count in
+    let shown : Shared (List BufferEntry) :=
+        Shared.of (Picker.window_of first list_height (Shared.get ranked)) in
+    let filter_row : SizedWidget :=
+        sized (LayoutSize.fixed 1)
+            (label (ply_pad_to (ply_browser_filter_text query count total) inner_w)) in
+    let entry_rows : List SizedWidget :=
+        ply_browser_rows inner_w (Shared.get shown) first sel List.empty in
+    let drawn : I64 := List.length (Shared.get shown) in
+    let filler : List SizedWidget := ply_dialog_filler inner_w (inner_h - 1 - drawn) List.empty in
+    List.append (List.cons filter_row entry_rows) filler
+
+/// The filter line: the prompt, the filter, and how many buffers it matched.
+def ply_browser_filter_text (query : String) (matched : I64) (total : I64) : String :=
+    String.concat "> "
+        (String.concat query
+            (String.concat "    "
+                (String.concat (I64.to_string matched)
+                    (String.concat "/" (String.concat (I64.to_string total) " buffers")))))
+
+/// The buffer rows, one `Widget.row` each, the highlighted one reversed.
+///
+/// `at` IS THE ABSOLUTE ROW INDEX and the highlight is a position in the WHOLE ranked
+/// list, so comparing against `at` (rather than a position in the window) is what
+/// keeps the reversed row on the right buffer after the window scrolls.
+#[terminating]
+def ply_browser_rows (width : I64) (entries : List BufferEntry) (at : I64) (selected : I64)
+    (acc : List SizedWidget) : List SizedWidget :=
+    match entries {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            ply_browser_rows width rest (at + 1) selected
+                (List.cons (ply_browser_row width (BufferEntry.name_of one) at selected) acc)
+    }
+
+/// One buffer row, with the picker's `> ` marker and highlight on the selected line.
+///
+/// THE MARKER AND THE STYLE ARE THE PICKER'S (`ply_picker_row`), because the two are
+/// the same interaction over different lists: a highlighted row must not look like a
+/// different kind of thing depending on which box is up.
+def ply_browser_row (width : I64) (name : String) (index : I64) (selected : I64) : SizedWidget :=
+    let here : Bool := I64.beq index selected in
+    let marker : String := if here then "> " else "  " in
+    let style : TextStyle := if here then View.caret_style else style_default in
+    sized (LayoutSize.fixed 1)
+        (with_style style (label (ply_pad_to (String.concat marker name) width)))
+
+/// The ranked browser rows for `query` -- `commands.mo`'s `browser_rows`, restated
+/// here because `view.mo` cannot import `commands.mo` (`commands` imports `view`
+/// for `ply_pane_direction`, and the Rust host refuses the cycle).
+///
+/// IT IS TWO CALLS, not a second implementation: `Browser.rank` is the ranking and
+/// `EditorState.buffer_entries` is the rows, so this def adds no rule -- it only
+/// spells the composition.
+def browser_rows_of (st : EditorState) (query : String) : List BufferEntry :=
+    Browser.rank (EditorState.buffer_entries st) query

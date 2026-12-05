@@ -90,7 +90,7 @@ def kg_mode_is (m : Mode) (name : String) : Bool :=
 /// order: the guide is the keymap, not a second list.
 #[test]
 def test_space_continuations_are_the_chords : Bool :=
-    String.beq (kg_names [kg_space]) "?,f,w,q,Q"
+    String.beq (kg_names [kg_space]) "?,b,f,w,q,Q"
 
 /// A REBOUND KEY APPEARS ONCE, AS ITS LAST ROW. `config.toml` layers append, so a
 /// user rebinding `Space w` must not leave the guide listing `w` twice -- once for

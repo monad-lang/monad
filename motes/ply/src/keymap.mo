@@ -149,6 +149,8 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         // not cover, and codegen refuses the term rather than miscompiling it.
         Mode.hover _ _ => Option.some "hover",
         Mode.confirm _ _ => Option.some "confirm",
+        Mode.browser _ _ => Option.some "browser",
+
         // THE GUIDE USES THE NORMAL TABLE, DELIBERATELY. The box is a PICTURE of
         // what follows a prefix, not a mode of key dispatch: a key pressed while
         // it is up must still run the binding it would have run a frame earlier
@@ -250,6 +252,7 @@ def km_normal_bindings : List Binding :=
         // wants it NOW rather than after a frame.
         km_bind2 "normal" (Key.char " ") (Key.char "?") "key_guide",
         km_bind "normal" (Key.char "?") "key_guide",
+        km_bind2 "normal" (Key.char " ") (Key.char "b") "buffer_browser",
         km_bind2 "normal" (Key.char " ") (Key.char "f") "file_picker",
 
         km_bind2 "normal" (Key.char " ") (Key.char "w") "write",
@@ -285,6 +288,21 @@ def km_other_mode_bindings : List Binding :=
         km_bind "picker" Key.page_down "picker_page_down",
         km_bind "picker" Key.tab "picker_next",
         km_bind "picker" Key.enter "picker_accept",
+        // ── the buffer browser (Phase 2) ────────────────────────────────
+        //
+        // THE BROWSER'S OWN TABLE, unlike the guide's. The guide is a picture of the
+        // normal table and must keep dispatch there, but the browser is a FILTER:
+        // its arrows move a highlight and its Enter focuses a buffer, which are not
+        // normal-mode meanings at all. Spelled out here so `config.toml` can rebind
+        // them like any other row.
+        km_bind "browser" Key.escape "browser_dismiss",
+        km_bind "browser" Key.up "browser_prev",
+        km_bind "browser" Key.down "browser_next",
+        km_bind "browser" Key.page_up "browser_page_up",
+        km_bind "browser" Key.page_down "browser_page_down",
+        km_bind "browser" Key.tab "browser_next",
+        km_bind "browser" Key.enter "browser_accept",
+
         // A HOVER IS READ-ONLY: `escape` and Enter both dismiss it. Nothing
         // else is bound, so a stray motion key cannot move a caret the answer
         // was about while the answer is still on screen -- and `q` is

@@ -24,7 +24,9 @@ pub use lib::model {Document, Document.of_text, Document.with_language,
     EditorState.doc_count, EditorState.with_active, EditorState.with_bindings,
     EditorState.with_lsp_session, EditorState.lsp_session_of,
     EditorState.with_lsp_update, EditorMsg, Command, on_event}
-pub use lib::keymap {KeyResult, Binding, Keymap.resolve, Keymap.default_bindings}
+pub use lib::keymap {KeyResult, Binding, Continuation, Keymap.resolve,
+    Keymap.default_bindings, Keymap.continuations}
+
 pub use lib::commands {update, parse_command, parse_open, Registry.default,
     Registry.lookup}
 pub use lib::config {Config, Config.empty, Config.parse, Config.merge,

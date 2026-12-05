@@ -38,6 +38,7 @@
 use init::shared {Shared}
 use std::list {List.sort_by}
 use std::path {raw_path_join}
+use lib::model {BufferEntry, BufferEntry.name_of}
 
 // ── The tiers ────────────────────────────────────────────────────────────
 
@@ -266,4 +267,112 @@ pub def Picker.nth (n : I64) (rows : List String) : Option String :=
         List.empty => Option.none,
         List.cons one rest =>
             if n < 1 then Option.some one else Picker.nth (n - 1) rest
+    }
+
+// ── the buffer browser's ranking (Phase 2) ────────────────────────────────
+//
+// THE SAME TIER LOGIC AS THE FILE PICKER, over `BufferEntry` rows instead of
+// path strings. It is a second entry point rather than a second matcher:
+// `Picker.score` is the one implementation of "what tier does this name earn",
+// so a buffer filter and a file filter rank the name `main.mo` identically --
+// which is what a user who has used one of them expects of the other.
+//
+// THE ROWS KEEP THEIR INDEX, unlike `Picker.rank`'s strings: a buffer is named by
+// its position in `EditorState.docs`, and two scratch buffers have the SAME name,
+// so a name is not enough to identify one.
+
+/// The browser rows matching `want`, best first.
+///
+/// EQUAL SCORES KEEP DOCUMENT ORDER, through the same index tiebreak
+/// `Picker.rank_go` threads -- and here the index is the buffer's own, so an
+/// empty filter lists the buffers in the order they were opened.
+pub def Browser.rank (entries : List BufferEntry) (want : String) : List BufferEntry :=
+    let want_lc : String := String.to_lowercase want in
+    Browser.ordered (Browser.take_matches (Browser.rank_go entries want_lc 0 List.empty))
+
+/// The matching rows as `(score, entry)` pairs, in document order.
+#[terminating]
+def Browser.rank_go (entries : List BufferEntry) (want : String) (at : I64)
+    (acc : List (Pair I64 BufferEntry)) : List (Pair I64 BufferEntry) :=
+    match entries {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            match Picker.score (BufferEntry.name_of one) want {
+                Option.none => Browser.rank_go rest want (at + 1) acc,
+                Option.some s =>
+                    match s {
+                        Pair.pair tier len =>
+                            Browser.rank_go rest want (at + 1)
+                                (List.cons (Pair.pair (Picker.combine tier len at) one) acc)
+                    }
+            }
+    }
+
+/// The scored pairs' rows, still in score order.
+#[terminating]
+def Browser.take_matches (pairs : List (Pair I64 BufferEntry)) : List (Pair I64 BufferEntry) :=
+    pairs
+
+/// The pairs sorted by score, then projected back to rows.
+def Browser.ordered (pairs : List (Pair I64 BufferEntry)) : List BufferEntry :=
+    Browser.rows_of (List.sort_by (Browser.by_score) pairs)
+
+/// The comparator `List.sort_by` takes, as a named def so the sort has no inline
+/// lambda (this mote's usual shape for a callback).
+def Browser.by_score (a : Pair I64 BufferEntry) (b : Pair I64 BufferEntry) : Bool :=
+    match a {
+        Pair.pair sa _ =>
+            match b {
+                Pair.pair sb _ => sa < sb
+            }
+    }
+
+/// The rows of the sorted pairs.
+#[terminating]
+def Browser.rows_of (pairs : List (Pair I64 BufferEntry)) : List BufferEntry :=
+    match pairs {
+        List.empty => List.empty,
+        List.cons one rest =>
+            match one {
+                Pair.pair _ e => List.cons e (Browser.rows_of rest)
+            }
+    }
+
+/// The row at `i` of a ranked list, or `none` past its end.
+#[terminating]
+pub def Browser.nth (entries : List BufferEntry) (i : I64) : Option BufferEntry :=
+    match entries {
+        List.empty => Option.none,
+        List.cons one rest => if I64.beq i 0 then Option.some one else Browser.nth rest (i - 1)
+    }
+
+/// The window of `height` rows starting at `first`, for the browser's rows.
+///
+/// THE SAME ARITHMETIC AS `Picker.take_from`, over `BufferEntry` instead of
+/// `String`: the file picker's candidates are strings and a buffer row is a record,
+/// and a generic `take_from` would need a type-parameterised module this mote has no
+/// other use for. Two short defs beat one polymorphic one that every caller has to
+/// instantiate.
+#[terminating]
+pub def Picker.window_of (first : I64) (height : I64) (rows : List BufferEntry) : List BufferEntry :=
+    Picker.take_entries height (Picker.drop_entries (if first < 0 then 0 else first) rows)
+
+/// `rows` without its first `n`.
+#[terminating]
+def Picker.drop_entries (n : I64) (rows : List BufferEntry) : List BufferEntry :=
+    if n < 1
+    then rows
+    else match rows {
+        List.empty => List.empty,
+        List.cons _ rest => Picker.drop_entries (n - 1) rest
+    }
+
+/// The first `n` of `rows`.
+#[terminating]
+def Picker.take_entries (n : I64) (rows : List BufferEntry) : List BufferEntry :=
+    if n < 1
+    then List.empty
+    else match rows {
+        List.empty => List.empty,
+        List.cons one rest => List.cons one (Picker.take_entries (n - 1) rest)
     }
