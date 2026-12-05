@@ -41,6 +41,19 @@ def test_read_registry_is_the_read_side : Bool :=
     has "read" && has "grep" && has "glob"
         && Bool.not (has "write") && Bool.not (has "edit") && Bool.not (has "shell") && Bool.not (has "task")
 
+/// `task` reaches no write and no command (the child registry is
+/// read/grep/glob), so it must carry `Capability.read`. With `exec` the
+/// tool was refused in plan mode, because `Policy.decide`'s `plan` arm
+/// allows only `read` -- so the one mode whose job is producing a plan
+/// lost its only read-only research tool
+/// (`~/.weaver/sessions/debug/1796241638-1759044.log:57`).
+#[test]
+def test_task_tool_is_tagged_read : IO Bool := do {
+    let spend <- Ref.new usage_zero;
+    let tool := Subagent.task_tool mock_cfg List.empty Option.none Option.none silent_stop spend;
+    return (match tool.cap { Capability.read => true, _ => false })
+}
+
 #[test]
 def test_read_only_precheck_denies_writes : IO Bool := do {
     let g := Gate.read_only;

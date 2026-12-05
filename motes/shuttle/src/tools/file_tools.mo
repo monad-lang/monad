@@ -58,12 +58,25 @@ def read_schema : Json :=
 def write_params : List (Pair String Json) :=
     [str_param "path" "Absolute path of the file to write", str_param "content" "Full contents to write"]
 
+/// `edit`'s two forms. The SNIPPET form is the one to reach for: it names
+/// the text to replace, so a three-line change costs three lines instead of
+/// the whole file, and the match itself proves the caller read the current
+/// content. Only `path` is required by `edit_run` (the forms are sniffed
+/// from the raw JSON), so the schema marks just that one.
 def edit_params : List (Pair String Json) :=
     [
         str_param "path" "Absolute path of the file to edit",
-        str_param "expected_content" "The file content as of your last read; the edit is rejected if the file changed since",
-        str_param "new_content" "The new full contents to write",
+        str_param "old_string" "Snippet form: the exact text to replace (include enough surrounding lines to be unique)",
+        str_param "new_string" "Snippet form: the replacement text",
+        bool_param "replace_all" "Snippet form: replace every occurrence of old_string (default false, which refuses an ambiguous match)",
+        str_param "expected_content" "Whole-file form: the file content as of your last read",
+        str_param "new_content" "Whole-file form: the new full contents",
     ]
+
+def edit_schema : Json :=
+    Json.make_object (Map.insert "type" (Json.make_str "object")
+        (Map.insert "properties" (Json.make_object (params_to_map edit_params BTreeMap.empty))
+            (Map.insert "required" (Json.make_array (List.cons (Json.make_str "path") List.empty)) BTreeMap.empty)))
 
 pub def ReadTool.spec : ToolSpec :=
     { name := "read", description := "Read a file's contents with line numbers. Page a large file with offset (1-based first line) and limit (lines, default 2000).", schema := read_schema }
@@ -78,7 +91,9 @@ pub def WriteTool.impl : ToolImpl :=
     { spec := WriteTool.spec, cap := Capability.write, run := write_run }
 
 pub def EditTool.spec : ToolSpec :=
-    { name := "edit", description := "Replace a file's contents, failing if it changed since last read.", schema := params_schema edit_params }
+    { name := "edit",
+        description := "Replace text in a file. Prefer the snippet form: pass old_string (an exact, unique snippet you read) and new_string, and only that text is rewritten -- the whole file is not resent and an unrelated concurrent change does not invalidate the edit. An absent or ambiguous (multiple-match) snippet is refused with the reason, and replace_all: true opts into every match. The whole-file form (expected_content plus new_content) remains for rewriting a file outright.",
+        schema := edit_schema }
 
 pub def EditTool.impl : ToolImpl :=
     { spec := EditTool.spec, cap := Capability.write, run := edit_run }

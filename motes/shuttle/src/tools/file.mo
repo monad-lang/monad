@@ -1,12 +1,28 @@
 /// `read`/`write`/`edit` -- agent-skills.md Phase 2's file tools.
-/// `edit`'s stale-read check: the caller must supply the content it
-/// last read, compared against the file's CURRENT content before
-/// writing, so a write based on a stale read is rejected rather than
-/// silently clobbering a concurrent change.
+///
+/// `edit` has two forms:
+///
+///  * **snippet** (`old_string`/`new_string`) -- the one an agent should
+///    use. The caller names the exact text to replace and what replaces it,
+///    so changing three lines costs three lines, not the whole file.
+///    Matching the snippet IS the staleness check: if the file changed under
+///    the caller, the snippet no longer matches (or matches a different
+///    count) and the edit is refused with a reason it can act on.
+///  * **whole-file** (`expected_content`/`new_content`) -- the older form,
+///    kept for callers that rewrite a file outright. It compares the whole
+///    current content against `expected_content` before writing, so a write
+///    based on a stale read is rejected rather than silently clobbering a
+///    concurrent change.
+///
+/// The whole-file form was the ONLY form, and it was the dominant source of
+/// tool errors in the field: ~51 `stale read` failures across six logged
+/// runs, because any concurrent touch (a formatter run, a second edit)
+/// invalidated a whole-file `expected_content`, and every retry resent the
+/// entire old and new text.
 use init::transformers {ResultT}
 use shuttle::message_types {Content}
-use shuttle::tools::file_args {ReadArgs, WriteArgs, EditArgs}
-use json::json {Json, Json.get_object, Json.object_get, Json.get_num, Json.get_num_i64}
+use shuttle::tools::file_args {ReadArgs, WriteArgs}
+use json::json {Json, Json.get_object, Json.object_get, Json.get_str, Json.get_bool, Json.get_num, Json.get_num_i64}
 use std::io {IO.read_file, IO.write_file, IO.is_dir}
 use std::process {exec_cmd}
 use std::stream {FdStream, Stream, StreamError}
@@ -58,6 +74,30 @@ def int_of_key (key : String) (j : Json) : Option I64 :=
             Option.some v => match Json.get_num_i64 (Json.get_num v) {
                 Result.ok n => Option.some n,
                 Result.err _ => Option.none,
+            },
+        },
+    }
+
+def str_of_key (key : String) (j : Json) : Option String :=
+    match Json.get_object j {
+        Result.err _ => Option.none,
+        Result.ok o => match Json.object_get key o {
+            Option.none => Option.none,
+            Option.some v => match Json.get_str v {
+                Result.ok s => Option.some s,
+                Result.err _ => Option.none,
+            },
+        },
+    }
+
+def bool_of_key (key : String) (j : Json) : Bool :=
+    match Json.get_object j {
+        Result.err _ => false,
+        Result.ok o => match Json.object_get key o {
+            Option.none => false,
+            Option.some v => match Json.get_bool v {
+                Result.ok b => b,
+                Result.err _ => false,
             },
         },
     }
@@ -337,6 +377,88 @@ def ensure_parent (p : Path) : IO Unit :=
         },
     }
 
+// ── the snippet form (`old_string`/`new_string`) ────────────────────────
+
+/// Replace the FIRST occurrence of `from` with `to`. A missing `from`
+/// returns `s` unchanged; callers check `String.count` first. `slice` is
+/// `(start, len)` and `drop` is `(count, s)`.
+def replace_first (s : String) (from : String) (to : String) : String :=
+    match String.byte_index_of s from {
+        Option.none => s,
+        Option.some i =>
+            String.concat (String.slice s 0 i)
+                (String.concat to (String.drop (i + String.length from) s)),
+    }
+
+/// Replace EVERY non-overlapping occurrence of `from` with `to`.
+#[terminating]
+def replace_all_go (s : String) (from : String) (to : String) (acc : String) : String :=
+    match String.byte_index_of s from {
+        Option.none => String.concat acc s,
+        Option.some i =>
+            let head : String := String.slice s 0 i in
+            let rest : String := String.drop (i + String.length from) s in
+            replace_all_go rest from to (String.concat acc (String.concat head to)),
+    }
+
+/// Replace every non-overlapping occurrence; an empty `from` is a no-op
+/// (a zero-width match would otherwise loop forever).
+pub def replace_all (s : String) (from : String) (to : String) : String :=
+    if String.is_empty from then s else replace_all_go s from to ""
+
+/// The pure snippet edit. `Result.err` is the reason the edit was refused,
+/// phrased so the caller can fix it without guessing: a snippet that is
+/// absent, or one that names more than one site, is not applied.
+pub def snippet_edit (text : String) (old : String) (new : String) (every : Bool)
+    : Result String String :=
+    if String.is_empty old
+    then Result.err "old_string is empty; name the exact text to replace"
+    else
+        let hits : I64 := String.count text old in
+        if hits < 1
+        then Result.err "old_string does not appear in the file; read it and copy an exact snippet"
+        else if Bool.and (I64.gt hits 1) (Bool.not every)
+        then Result.err (String.concat "old_string appears " (String.concat (I64.to_string hits)
+            " times; include more surrounding text to make it unique, or pass replace_all: true"))
+        else Result.ok (if every then replace_all text old new else replace_first text old new)
+
+/// The line on which the edit landed, for the confirmation. `0` when the
+/// snippet is gone by then (a deletion), which simply prints no line.
+def hit_line (text : String) (old : String) : I64 :=
+    match String.byte_index_of text old {
+        Option.none => 0,
+        Option.some i => I64.add 1 (String.count (String.slice text 0 i) "\n"),
+    }
+
+def snippet_note (line : I64) (old : String) (new : String) : String :=
+    let where : String := if I64.lt 0 line then String.concat "line " (I64.to_string line) else "the snippet" in
+    String.concat_list ["edited file at ", where, " (", I64.to_string (String.length old),
+        " -> ", I64.to_string (String.length new), " bytes)"]
+
+/// Apply a snippet edit to `p`. The match itself is the staleness check:
+/// a file changed under the caller either no longer matches or matches a
+/// different count, and the reason says which.
+def snippet_at (id : String) (p : Path) (j : Json) (old : String) (new : String) : IO (Result String Content) := do {
+    let current <- IO.read_file p;
+    match current {
+        Result.err e => return (Result.ok (tool_err id e.message)),
+        Result.ok text =>
+            let line : I64 := hit_line text old in
+            match snippet_edit text old new (bool_of_key "replace_all" j) {
+                Result.err e => return (Result.ok (tool_err id e)),
+                Result.ok out => do {
+                    let w <- IO.write_file p out;
+                    match w {
+                        Result.err e => return (Result.ok (tool_err id e.message)),
+                        Result.ok _ => return (Result.ok (tool_ok id (snippet_note line old new))),
+                    }
+                },
+            },
+    }
+}
+
+// ── the whole-file form (`expected_content`/`new_content`) ──────────────
+
 def edit_with_check (id : String) (p : Path) (expected : String) (new_content : String) : IO (Result String Content) := do {
     let current <- IO.read_file p;
     match current {
@@ -353,12 +475,40 @@ def edit_if_current (id : String) (p : Path) (current : Bool) (new_content : Str
     }
     else return (Result.ok (tool_err id "stale read: file content changed since it was last read"))
 
+/// Both forms behind one tool: the snippet keys win when present, so a
+/// caller that passes `old_string`/`new_string` never has to also ship the
+/// whole file. Decoding the snippet keys from the RAW json (not through
+/// `EditArgs`, whose derived decoder requires every field) is what makes
+/// the two forms mutually exclusive instead of one required shape plus
+/// `missing field: new_content`.
 pub def edit_run (id : String) (j : Json) : ResultT String IO Content :=
-    match EditArgs.deserialize_json j {
-        Result.err e => ResultT.mk (return (Result.ok (tool_err id e))),
-        Result.ok args =>
-            ResultT.mk (match Path.of args.path {
+    let path : Option String := str_of_key "path" j in
+    let snippet : Option (Pair String String) :=
+        match str_of_key "old_string" j {
+            Option.none => Option.none,
+            Option.some old => match str_of_key "new_string" j {
+                Option.none => Option.none,
+                Option.some new => Option.some (Pair.pair old new),
+            },
+        } in
+    match path {
+        Option.none => ResultT.mk (return (Result.ok (tool_err id "edit needs a `path`"))),
+        Option.some raw_path =>
+            ResultT.mk (match Path.of raw_path {
                 Result.err e => return (Result.ok (tool_err id (PathError.to_string e))),
-                Result.ok p => edit_with_check id p args.expected_content args.new_content,
+                Result.ok p => match snippet {
+                    Option.some pr => match pr {
+                        Pair.pair old new => snippet_at id p j old new,
+                    },
+                    Option.none => match str_of_key "expected_content" j {
+                        Option.some expected => match str_of_key "new_content" j {
+                            Option.some new => edit_with_check id p expected new,
+                            Option.none => return (Result.ok (tool_err id
+                                "edit needs `old_string` and `new_string`, or all of `expected_content` and `new_content`")),
+                        },
+                        Option.none => return (Result.ok (tool_err id
+                            "edit needs `old_string` and `new_string`, or all of `expected_content` and `new_content`")),
+                    },
+                },
             })
     }

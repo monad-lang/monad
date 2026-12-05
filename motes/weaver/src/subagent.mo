@@ -219,6 +219,14 @@ def run_summary (r : Result String Session) (c : Content) : String :=
 /// parent's stop predicate, so Esc also ends a child at its boundaries.
 /// `spend` collects the children's usage for `Subagent.drain`; `files`
 /// are the parent's instruction files.
+///
+/// The tag is `read`, NOT `exec`: the child runs `Subagent.read_registry`
+/// (read/grep/glob only) behind `Gate.read_only`, and that registry has no
+/// `task`, so depth is 1 and no write or command can escape through it.
+/// Tagging it `exec` made `Policy.decide` refuse the tool in plan mode, so
+/// the one mode whose whole job is producing a plan lost its only read-only
+/// research affordance -- `denied: plan mode: only read tools run`, seen
+/// live in `~/.weaver/sessions/debug/1796241638-1759044.log:57`.
 pub def Subagent.task_tool (cfg : ProviderConfig) (files : List InstrFile) (log : Option Logger)
     (store : Option StoreState) (stop : Unit -> IO Bool) (spend : Ref Usage) : ToolImpl :=
-    { spec := Subagent.spec, cap := Capability.exec, run := run_task cfg files log store stop spend }
+    { spec := Subagent.spec, cap := Capability.read, run := run_task cfg files log store stop spend }

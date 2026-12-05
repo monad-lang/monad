@@ -601,6 +601,16 @@ def agent_dispatch_run (turn : Turn) (s : RunState) : ResultT String IO (Pair Ru
         }
     })
 
+/// How much of a failed tool's output the LOG keeps. The history is capped
+/// separately (`Context.tool_output_max`, 48 KiB); this is the diagnostic
+/// budget for the debug log, and it must be large enough to hold a real
+/// compiler error verbatim. At 300 bytes every `monad_check` failure was cut
+/// mid-sentence (`... error: expected an identifier at 9:9 --> ...:9:9 8 | 9 |
+/// pub def use (i : Nat) ... ^--- 10 |`), so a post-mortem could not read the
+/// diagnostic it had captured. The sanitizer's own 2000-byte cap is the bound
+/// above this one, so the two agree.
+def tool_error_log_bytes : I64 := 2000
+
 /// One out-of-band event per failed tool call: the name and (capped) error
 /// text, so the log can say WHY a tool failed, not just that it ended.
 #[partial]
@@ -616,7 +626,7 @@ def tool_error_events (names : List String) (cs : List Content) : List String :=
                 Content.tool_result _ out failed =>
                     if failed
                     then List.cons (String.concat "\u{1}toolerror\u{2}" (String.concat n
-                        (String.concat "\u{2}" (Context.cap_text out 300)))) (tool_error_events rest csr)
+                        (String.concat "\u{2}" (Context.cap_text out tool_error_log_bytes)))) (tool_error_events rest csr)
                     else tool_error_events rest csr,
                 _ => tool_error_events rest csr,
             },

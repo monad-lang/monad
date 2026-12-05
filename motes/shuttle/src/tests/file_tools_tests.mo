@@ -1,4 +1,4 @@
-use shuttle::tools::file {read_run, write_run, edit_run, read_up_to}
+use shuttle::tools::file {read_run, write_run, edit_run, read_up_to, snippet_edit, replace_first, replace_all}
 use shuttle::tools::file_tools {ReadTool.spec, WriteTool.spec, EditTool.spec}
 use shuttle::tool {ToolSpec}
 use shuttle::tools::file_args {ReadArgs, WriteArgs, EditArgs}
@@ -274,3 +274,105 @@ def deep_page_verdict (c : Content) : Bool :=
                 && Bool.not (String.contains text "beyond"),
         _ => false,
     }
+
+// ── the snippet form (`old_string`/`new_string`) ────────────────────────
+//
+// The whole-file form above was the only one, and it produced ~51
+// `stale read` failures across six logged runs. These pin the snippet
+// form's semantics: it costs only the changed text, and the match IS the
+// staleness check.
+
+#[test]
+def test_replace_first_rewrites_one_site : Bool :=
+    replace_first "a\nb\na\n" "a" "X" == "X\nb\na\n"
+
+#[test]
+def test_replace_all_rewrites_every_site : Bool :=
+    replace_all "a\nb\na\n" "a" "X" == "X\nb\nX\n"
+
+#[test]
+def test_replace_all_empty_needle_is_a_noop : Bool :=
+    replace_all "abc" "" "X" == "abc"
+
+#[test]
+def test_snippet_edit_replaces_a_unique_snippet : Bool :=
+    match snippet_edit "one two three" "two" "2" false {
+        Result.ok out => out == "one 2 three",
+        Result.err _ => false,
+    }
+
+/// An absent snippet is refused rather than appending blindly: this is the
+/// stale-read case, and it names the fix.
+#[test]
+def test_snippet_edit_refuses_a_missing_snippet : Bool :=
+    match snippet_edit "one two three" "four" "4" false {
+        Result.err e => String.contains e "does not appear",
+        Result.ok _ => false,
+    }
+
+/// Two matches with no `replace_all` is ambiguous, and the reason says how
+/// to disambiguate instead of quietly picking one.
+#[test]
+def test_snippet_edit_refuses_an_ambiguous_snippet : Bool :=
+    match snippet_edit "a x a x a" "a" "b" false {
+        Result.err e => Bool.and (String.contains e "3 times") (String.contains e "replace_all"),
+        Result.ok _ => false,
+    }
+
+#[test]
+def test_snippet_edit_replace_all_opts_into_every_match : Bool :=
+    match snippet_edit "a x a x a" "a" "b" true {
+        Result.ok out => out == "b x b x b",
+        Result.err _ => false,
+    }
+
+#[test]
+def test_snippet_edit_empty_old_is_refused : Bool :=
+    match snippet_edit "abc" "" "X" false {
+        Result.err e => String.contains e "empty",
+        Result.ok _ => false,
+    }
+
+/// The tool-level path: snippet JSON through `edit_run`, no whole file.
+/// Before this form the same edit needed `expected_content` (the entire
+/// old file) and failed with `stale read` on any concurrent change.
+def snippet_json (path : String) (old : String) (new : String) : Json :=
+    Json.make_object (Map.insert "path" (Json.make_str path)
+        (Map.insert "old_string" (Json.make_str old)
+            (Map.insert "new_string" (Json.make_str new) BTreeMap.empty)))
+
+#[test]
+def test_edit_run_snippet_form_edits_without_the_whole_file : IO Bool := do {
+    let _ <- write_tool_result;
+    let r <- ResultT.run (edit_run "s1" (snippet_json (scratch_path "a.txt") "world" "there"));
+    let back <- IO.read_file (Path.path (scratch_path "a.txt"));
+    let _ <- exec_cmd "rm" ["-f", scratch_path "a.txt"];
+    match r {
+        Result.err _ => IO.pure false,
+        Result.ok c =>
+            let said : Bool := is_ok_result c in
+            match back {
+                Result.err _ => IO.pure false,
+                Result.ok text => IO.pure (Bool.and said (String.beq text "hello\nthere")),
+            },
+    }
+}
+
+/// A snippet that does not match the file on disk is refused and the file
+/// is left EXACTLY as it was (no half-write, no append).
+#[test]
+def test_edit_run_snippet_miss_leaves_the_file_alone : IO Bool := do {
+    let _ <- write_tool_result;
+    let r <- ResultT.run (edit_run "s2" (snippet_json (scratch_path "a.txt") "NOT PRESENT" "x"));
+    let back <- IO.read_file (Path.path (scratch_path "a.txt"));
+    let _ <- exec_cmd "rm" ["-f", scratch_path "a.txt"];
+    match r {
+        Result.err _ => IO.pure false,
+        Result.ok c =>
+            let refused : Bool := is_error_result c in
+            match back {
+                Result.err _ => IO.pure false,
+                Result.ok text => IO.pure (Bool.and refused (String.beq text "hello\nworld")),
+            },
+    }
+}

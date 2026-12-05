@@ -21,6 +21,15 @@ pub struct WriteArgs {
 derive_json_serialize! WriteArgs
 derive_json_deserialize! WriteArgs
 
+/// The whole-file form. Kept for callers that rewrite a file outright and
+/// for the historical `expected_content` semantics; `edit` also accepts
+/// the SNIPPET form (`old_string`/`new_string`), which is what an agent
+/// should use: it never has to resend the file to change three lines.
+///
+/// The derive marks every field required, so a snippet-form call decoded
+/// through `EditArgs` reports `missing field: new_content` (three such
+/// errors in one logged run). `file.mo` therefore sniffs the snippet keys
+/// from the raw JSON first and only falls back to this shape.
 pub struct EditArgs {
     path : String,
     expected_content : String,

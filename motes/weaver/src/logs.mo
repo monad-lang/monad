@@ -547,8 +547,14 @@ pub def Logs.debug (log : Option Logger) (msg : String) : IO Unit :=
 pub def Logs.warn (log : Option Logger) (msg : String) : IO Unit :=
     match log { Option.some l => Logger.warn l (Logs.sanitize msg), Option.none => IO.pure unit }
 
+/// The error line's budget. It must hold a whole tool diagnostic: shuttle
+/// caps a failed tool's text at `Loop.tool_error_log_bytes` (2000) before it
+/// reaches here, so a smaller cap silently re-cut every compiler error
+/// mid-sentence. Keep the two equal.
+def error_line_bytes : I64 := 2000
+
 pub def Logs.error (log : Option Logger) (msg : String) : IO Unit :=
-    match log { Option.some l => Logger.error l (Logs.sanitize_n msg 2000), Option.none => IO.pure unit }
+    match log { Option.some l => Logger.error l (Logs.sanitize_n msg error_line_bytes), Option.none => IO.pure unit }
 
 // ── startup phase timing ────────────────────────────────────────────────
 // `ev=boot_phase phase=<name> ms=<n>`: one line per startup boundary, so
