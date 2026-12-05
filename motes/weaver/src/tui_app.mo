@@ -15,7 +15,7 @@
 /// instead, and a full-screen (not diffed) render of the pick. `tui.mo`'s
 /// `Cmd.perform`-fires-a-forced-repaint rule is what cleans the real
 /// screen up again on the next ordinary frame.
-use weaver::place {Place.cwd_of}
+use weaver::place {Place.cwd_of, SessionPlace}
 use shuttle::agent {RunState}
 use shuttle::registry {ToolRegistry}
 use loom::service {Service}
@@ -72,7 +72,7 @@ use weaver::title {Title.generate, Title.needed}
 use weaver::subagent {Subagent.task_tool, Subagent.drain}
 use weaver::instructions {Instructions.take_notes, Instructions.attaching}
 use weaver::todo {TodoItem, TodoTool.impl, Todo.read, Todo.same}
-use weaver::plan_tool {PlanTool.impl}
+use weaver::plan_tool {PlanTool.impl, PlanOrigin}
 use weaver::skills {SkillTool.impl}
 use weaver::plan_file {PlanEntry, PlanDoc, PlanRepo.list, PlanFile.day_of}
 use weaver::procs {Procs.tail, Procs.kill, Procs.log_kill, Procs.log_exit, Procs.root, Procs.enforce_cap, Procs.max_log_bytes}
@@ -2153,7 +2153,7 @@ def drive_tui (log : Option Logger) (st : WeaverState) (text : String) (on_usage
         let _ <- set_cancel st.cancel_slot tok;
         let stop : Unit -> IO Bool := Cancel.as_stop tok;
         let with_task : RunState := { (st.run) with reg := Instructions.attaching st.instr_seen st.place st.trusted
-            (ToolRegistry.register (SkillTool.impl st.skills) (ToolRegistry.register (AskTool.impl st.mode (Option.some (ask_seam st.colors st.store))) (ToolRegistry.register (PlanTool.impl st.store st.plan_repo) (ToolRegistry.register (TodoTool.impl st.store)
+            (ToolRegistry.register (SkillTool.impl st.skills) (ToolRegistry.register (AskTool.impl st.mode (Option.some (ask_seam st.colors st.store))) (ToolRegistry.register (PlanTool.impl st.store st.plan_repo (Place.cwd_of st.place) (Option.some (tui_plan_origin st))) (ToolRegistry.register (TodoTool.impl st.store)
                 (ToolRegistry.register (WeaverShell.impl log stop st.store)
                     (ToolRegistry.register (ReadProcessTool.impl_with stop)
                         (ToolRegistry.register (Subagent.task_tool st.run.session.config st.instructions log st.store stop spend) st.run.reg))))))) };
@@ -2170,6 +2170,28 @@ def drive_tui (log : Option Logger) (st : WeaverState) (text : String) (on_usage
         let ready : RunState := append_user gated text;
         ResultT.run (drive_loop ready)
     })
+
+/// The `plan` tool's writer/project, taken from the live state: the model
+/// the session is actually talking to and the project it is attached to.
+/// The project a plan draft belongs to (the repo the session is attached to).
+def plan_project_of (st : WeaverState) : String :=
+    project_at st.place
+
+def project_at (place : Option SessionPlace) : String :=
+    match place {
+        Option.none => "",
+        Option.some p => Path.to_string p.repo,
+    }
+
+def tui_plan_origin (st : WeaverState) : PlanOrigin :=
+    origin_for st
+
+def origin_for (st : WeaverState) : PlanOrigin :=
+    make_origin st.run.session.config.model (plan_project_of st)
+
+def make_origin (model : String) (project : String) : PlanOrigin :=
+    let o : PlanOrigin := { model := model, project := project } in
+    o
 
 /// Persist every streamed fragment (live.txt). The terminal no longer
 /// gets a raw preview: the live thinking row under the prompt is the

@@ -16,7 +16,11 @@ use std::map {BTreeMap}
 use std::list {List.intercalate}
 use init::transformers {ResultT}
 use weaver::store {StoreState}
-use weaver::plan_file {PlanRepo, PlanDoc, PlanMeta, PlanFile.linked, PlanRepo.update, PlanMeta.with_status, PlanMeta.with_progress}
+use weaver::plan_file {
+    PlanRepo, PlanDoc, PlanMeta, PlanFile.linked, PlanRepo.update, PlanRepo.capture, Stored,
+    PlanMeta.with_status, PlanMeta.with_progress,
+}
+use std::path {Path, Path.to_string}
 
 /// One `plan` call, decoded.
 pub struct PlanCall {
@@ -141,31 +145,80 @@ pub def PlanTool.spec : ToolSpec :=
         description := "Record progress on this session's stored plan: its status (draft, approved, in-progress, done, abandoned), completion 0-100, the next action, and a changelog note. A later session that loads the plan sees it. Use it when a plan step lands, when you stop with work left, and when the plan is done.",
         schema := plan_schema }
 
+/// What a `plan` call needs beyond the store and repo: who is writing, and
+/// which project the draft belongs to. Optional so a headless caller and the
+/// tests can omit them; the auto-created draft then records empty fields.
+pub struct PlanOrigin {
+    model : String,
+    project : String,
+}
+
 /// `read`-tagged like `todo_write`: it changes only the session's own
 /// plan file, so it needs no approval.
-pub def PlanTool.impl (store : Option StoreState) (repo : Option PlanRepo) : ToolImpl :=
-    { spec := PlanTool.spec, cap := Capability.read, run := plan_tool_run store repo }
+///
+/// `place` is the session's working directory: a `plan` call with no linked
+/// plan CREATES a draft from it, because the alternative was worse. The tool
+/// used to refuse -- "no plan is linked to this session" -- which made the
+/// one affordance for recording progress unusable in exactly the sessions
+/// that had not been through plan mode (six logged occurrences). A draft is
+/// cheap, it is linked to the session, and the call's own status/next_action
+/// then fills it in, so the model records progress instead of stalling.
+pub def PlanTool.impl (store : Option StoreState) (repo : Option PlanRepo) (place : Option Path)
+    (origin : Option PlanOrigin) : ToolImpl :=
+    { spec := PlanTool.spec, cap := Capability.read, run := plan_tool_run store repo place origin }
 
 def plan_tool_failed (id : String) (msg : String) : IO (Result String Content) :=
     IO.pure (Result.ok (Content.tool_result id (String.concat "plan: " msg) true))
 
-def plan_tool_run (store : Option StoreState) (repo : Option PlanRepo) (id : String) (j : Json) : ResultT String IO Content :=
+def plan_tool_run (store : Option StoreState) (repo : Option PlanRepo) (place : Option Path)
+    (origin : Option PlanOrigin) (id : String) (j : Json) : ResultT String IO Content :=
     ResultT.mk (match PlanTool.decode j {
         Result.err e => plan_tool_failed id e,
         Result.ok c => match store {
             Option.none => plan_tool_failed id "this session has no store, so no plan file",
             Option.some s => match repo {
                 Option.none => plan_tool_failed id "no plan repo is configured",
-                Option.some r => plan_linked s r id c,
+                Option.some r => plan_linked s r place origin id c,
             },
         },
     })
 
-def plan_linked (s : StoreState) (r : PlanRepo) (id : String) (c : PlanCall) : IO (Result String Content) := do {
+def plan_linked (s : StoreState) (r : PlanRepo) (place : Option Path) (origin : Option PlanOrigin)
+    (id : String) (c : PlanCall) : IO (Result String Content) := do {
     let linked <- PlanFile.linked s;
     match linked {
-        Option.none => plan_tool_failed id "no plan is linked to this session (plan mode captures one; /plans load picks a stored one)",
+        Option.none => plan_created s r place origin id c,
         Option.some path => plan_update r path id c,
+    }
+}
+
+/// No linked plan: make a `draft` in the repo, link it to the session, then
+/// apply the call to it. The body starts as a titled stub; the call's own
+/// `status`/`completion`/`next_action`/`note` are what make it useful.
+def plan_created (s : StoreState) (r : PlanRepo) (place : Option Path) (origin : Option PlanOrigin)
+    (id : String) (c : PlanCall) : IO (Result String Content) := do {
+    let model : String := match origin {
+        Option.none => "",
+        Option.some o => o.model,
+    };
+    let project : String := match origin {
+        Option.none => "",
+        Option.some o => o.project,
+    };
+    let title : String := match place {
+        Option.none => "Session plan",
+        Option.some p => String.concat "Session plan: " (Path.to_string p),
+    };
+    capture_then r s model project title id c
+}
+
+def capture_then (r : PlanRepo) (s : StoreState) (model : String) (project : String)
+    (title : String) (id : String) (c : PlanCall) : IO (Result String Content) := do {
+    let text : String := String.concat "# " (String.concat title "\n");
+    let stored <- PlanRepo.capture r s model project text;
+    match stored.path {
+        Option.some path => plan_update r path id c,
+        Option.none => plan_tool_failed id "could not create a plan in the plan repo",
     }
 }
 

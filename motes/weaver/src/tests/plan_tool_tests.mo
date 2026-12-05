@@ -73,13 +73,30 @@ def tool_errored (r : Result String Content) : Bool :=
         Result.ok c => match c { Content.tool_result _ _ e => e, _ => true },
     }
 
+/// No linked plan: the call CREATES a draft and applies itself to it,
+/// rather than refusing. The tool used to answer "no plan is linked to this
+/// session", which made the one progress-recording affordance unusable in
+/// every session that had not been through plan mode.
 #[test]
-def test_without_a_linked_plan_the_tool_errors : IO Bool := do {
+def test_without_a_linked_plan_the_tool_creates_a_draft : IO Bool := do {
     let base : String := tool_scratch "unlinked";
     let st <- tool_session_in base;
-    let r <- tool_call (PlanTool.impl (Option.some st) (Option.some (tool_repo_in base))) "{\"status\":\"done\"}";
-    IO.pure (tool_errored r)
+    let r <- tool_call (PlanTool.impl (Option.some st) (Option.some (tool_repo_in base)) Option.none Option.none)
+        "{\"status\":\"in-progress\",\"completion\":25,\"next_action\":\"first step\"}";
+    let linked <- PlanFile.linked st;
+    let d <- read_or linked;
+    IO.pure (Bool.not (tool_errored r) && Bool.and (linked_is_some linked) (drafted_ok d))
 }
+
+def linked_is_some (p : Option String) : Bool :=
+    match p { Option.some _ => true, Option.none => false }
+
+def drafted_ok (d : Option PlanDoc) : Bool :=
+    match d {
+        Option.none => false,
+        Option.some doc => doc.meta.status == "in-progress" && doc.meta.completion == 25
+            && doc.meta.next_action == "first step",
+    }
 
 #[test]
 def test_the_tool_updates_the_linked_plan : IO Bool := do {
@@ -87,7 +104,7 @@ def test_the_tool_updates_the_linked_plan : IO Bool := do {
     let st <- tool_session_in base;
     let repo : PlanRepo := tool_repo_in base;
     let _ <- PlanRepo.capture repo st "m" "" "# Tool target\n";
-    let r <- tool_call (PlanTool.impl (Option.some st) (Option.some repo)) "{\"status\":\"in-progress\",\"completion\":30,\"next_action\":\"step 2\",\"note\":\"step 1 landed\"}";
+    let r <- tool_call (PlanTool.impl (Option.some st) (Option.some repo) Option.none Option.none) "{\"status\":\"in-progress\",\"completion\":30,\"next_action\":\"step 2\",\"note\":\"step 1 landed\"}";
     let linked <- PlanFile.linked st;
     let d <- read_or linked;
     IO.pure (Bool.not (tool_errored r) && updated_ok d)

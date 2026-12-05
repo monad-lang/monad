@@ -44,7 +44,7 @@ use weaver::inbox {Inbox.with_notes}
 use weaver::bang {Bang.command, Bang.run, Bang.note, Bang.usage}
 use weaver::procs {Procs.root, Procs.enforce_cap, Procs.max_log_bytes}
 use weaver::todo {TodoTool.impl}
-use weaver::plan_tool {PlanTool.impl}
+use weaver::plan_tool {PlanTool.impl, PlanOrigin}
 use weaver::diff_tool {DiffTool.split}
 use weaver::skills {SkillTool.impl}
 use weaver::usage {UsageTracker.start, UsageTracker.silent, UsageTracker.last}
@@ -53,6 +53,18 @@ use init::transformers {ResultT}
 use std::ref {Ref, Ref.new}
 use shuttle::context {usage_zero}
 use tui::terminal {Terminal.poll}
+use std::path {Path, Path.to_string}
+
+/// The `plan` tool's writer/project for the line UI (see `tui_plan_origin`).
+def line_plan_origin (st : WeaverState) : PlanOrigin :=
+    let o : PlanOrigin := { model := st.run.session.config.model, project := line_project_of st } in
+    o
+
+def line_project_of (st : WeaverState) : String :=
+    match st.place {
+        Option.none => "",
+        Option.some p => Path.to_string p.repo,
+    }
 
 /// The interactive sleep: `Terminal.poll`'s timeout IS a timed wait --
 /// there is no sleep native (no new natives -- the recorded owner
@@ -545,7 +557,7 @@ def drive_spending (read : Unit -> IO (Option String)) (write : String -> IO Uni
         // The shell is re-registered per turn so its task dir and scratch env
         // follow the current session (`/clear`, `/resume`).
         let with_task : RunState := { base with reg := Instructions.attaching st.instr_seen st.place st.trusted
-            (ToolRegistry.register (SkillTool.impl st.skills) (ToolRegistry.register (AskTool.impl st.mode (Option.some (ask_seam_line read write))) (ToolRegistry.register (PlanTool.impl st.store st.plan_repo) (ToolRegistry.register (TodoTool.impl st.store)
+            (ToolRegistry.register (SkillTool.impl st.skills) (ToolRegistry.register (AskTool.impl st.mode (Option.some (ask_seam_line read write))) (ToolRegistry.register (PlanTool.impl st.store st.plan_repo (Place.cwd_of st.place) (Option.some (line_plan_origin st))) (ToolRegistry.register (TodoTool.impl st.store)
                 (ToolRegistry.register (WeaverShell.impl Option.none WeaverShell.never_stop st.store)
                     (ToolRegistry.register (Subagent.task_tool base.session.config st.instructions Option.none Option.none silent_stop spend) base.reg)))))),
             side_spend := Subagent.drain spend };
