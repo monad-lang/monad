@@ -22,3 +22,8 @@ elf/buf
 # payload address. The pinned nightly carries the lowering; the gate stays
 # until the extern call sites are migrated and the declarations un-gated.
 ffi_example/buf-param
+# `Nat`'s arithmetic delegates to `init/src/bigint.mo`'s `BigNat`
+# (`init/mote.toml`'s `bignat`). Rung 2 proves the ON side compiles and that
+# the `Fits` proofs still discharge -- which needs the checker's `NatLit`
+# step (`lang/src/typecheck/nat_literal.mo`), landed in this tree.
+init/bignat

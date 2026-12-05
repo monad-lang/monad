@@ -902,41 +902,45 @@ pub instance {A : Type} Inhabited (Option A) { def default : Option A := Option.
 
 // ── Nat arithmetic: the BigNat fast path (feature `bignat`) ─────────
 //
-// KNOWN LIMITATION, and the reason this is not the default yet. The gated
-// bodies below are ordinary defs, so `whnf` delta-unfolds them. The
-// `Slice` index arithmetic that `Fits` proofs are discharged from
-// (`init/src/view.mo`'s `Slice.split` result type `Nat.sub n k`) relies on
-// the PEANO body reducing to a literal chain; through `nat_to_big` /
-// `BigNat` / `nat_of_big` it does not, so `Nat.sub 4 2` stops being
-// literally `2` and `Fits 0 (Nat.sub 4 2)` cannot be proved. Measured:
-// `init/src/view_tests.mo` fails to typecheck under this feature with
-// "the bound ... is not a literal".
-//
-// The fix is not to patch this file: a definition used in a type index has
-// to REDUCE, and the right place for that is the literal normal form
-// (`NatLit`, the Lean `NatLit` analogue -- reduction of literal arithmetic
-// in one step, independent of which body `Nat.add` has). Until that lands,
-// this feature is for measuring the arithmetic path, not for shipping.
-
-//
 // `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and
 // every operation walks them. `init/src/bigint.mo` implements the same
 // arithmetic over `U64` limbs, so under `MONAD_FEATURES=init/bignat` the
-// operations above delegate to it.
+// `Nat` operations delegate to it. The Peano bodies above carry the
+// matching `#[cfg [not {feature := "bignat"}]]`, so exactly one definition
+// of each name survives a build.
 //
-// This is a FEATURE rather than the default because `Nat` lives in this
-// file, which is compiler-source surface (AGENTS.md's two-step rollout):
-// the tree must still compile with the feature OFF under the pinned
-// nightly, and `monad script bootstrap-next` rung 2 proves the ON side.
-// Both branches are gated so exactly one definition of each name survives
-// a build -- the Peano body under `not`, this one under the feature.
+// A FEATURE rather than the default, because `Nat` lives in this file,
+// which is compiler-source surface (AGENTS.md's two-step rollout): the tree
+// must still compile with the feature OFF under the pinned nightly, and
+// `bootstrap/next-features.txt` names it so `monad script bootstrap-next`
+// rung 2 proves the ON side.
 //
-// Honest scope: converting is a structural walk, so it is O(n) per call.
-// That turns `Nat.add`/`sub`/`mul`/`eq` into limb arithmetic and stops the
-// RESULT from being built as a `succ` chain, but it does not make `Nat`
-// VALUES limb-backed; that needs `Nat` to have a compact representation,
-// which is a separate codegen change.
+// SCOPE. This makes the ARITHMETIC limb-based, not the representation: the
+// conversions below walk a unary chain, so a large `Nat` is still a `succ`
+// chain in memory and each call is O(n) in its value. What the feature
+// removes is the cost of the RESULT -- `Nat.add`/`sub`/`mul` no longer build
+// a fresh `succ` chain per step of their own recursion. Making `Nat`
+// VALUES compact is a separate codegen change.
+//
+// The literal-`Nat` reduction this depends on is in the CHECKER, not here
+// (`lang/src/typecheck/nat_literal.mo`'s `nat_literal_reduce_app`, the Lean
+// `NatLit` step). Without it the gated bodies are unfoldable, so `Nat.sub
+// 4 2` stops being the literal `2` and `Fits` proofs stop discharging --
+// which is exactly why `init/src/view_tests.mo` failed under this feature
+// before that step landed.
 
+/// Peano `Nat` -> `BigNat`, by walking the successor chain once.
+///
+/// O(n) traversal is INHERENT here, not a shortcut taken: the source is a
+/// unary chain, so producing the number means counting to it. What the
+/// feature removes is the cost of the RESULT, not the cost of reading a
+/// unary value once. Making this O(limbs) needs a compact `Nat`
+/// representation -- a codegen change, not a trick available here.
+///
+/// (Tried and wrong, worth recording: "halve instead of walking" as
+/// `succ (succ k) => 2 * f k + 2` is NOT a halving -- `succ (succ k)` is
+/// `k + 2`, so that computes something else entirely. It typechecks and
+/// passes the small-value `Nat` tests, which is what makes it a trap.)
 #[cfg {feature := "bignat"}]
 #[terminating]
 def nat_to_big (n : Nat) : BigNat :=
