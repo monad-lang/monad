@@ -19,7 +19,9 @@
 
 use init::shared {Shared}
 use lib::types {ConfirmKind}
-use tui::widgets::dialog {DialogModel, DialogOption, Dialog.make, Dialog.with_default}
+use lib::keymap {Continuation, Continuation.keys_of, Continuation.command_of}
+use tui::widgets::dialog
+    {DialogModel, DialogOption, Dialog.make, Dialog.with_default}
 
 // ── the confirm dialog ───────────────────────────────────────────────────
 
@@ -97,3 +99,93 @@ pub def hover_dialog (text : String) (scroll : I64) : DialogModel :=
 /// position has its own lowering hazard. The prelude has the operation.
 def dialog_lines (text : String) : List String :=
     String.split text "\n"
+
+// ── the key guide (which-key) ─────────────────────────────────────────────
+//
+// WHAT THE BOX IS FOR: `Space`, `g`, `m` and `Ctrl-w` are prefixes, and a user
+// who has forgotten what follows one of them currently has to read the docs or
+// press a key and see. The guide answers "what can I type next?" without
+// consuming a keystroke, from the bindings the editor actually has.
+//
+// ONE ROW PER CONTINUATION, as `keys   command`. The keys come first because
+// that is what the user is about to type; the command name is what it does, and
+// spelling out a prose description of each would be a second copy of the
+// registry's `doc` strings that could drift from it.
+//
+// IT IS A `tui` DIALOG, so PgUp/PgDn scroll a long table and Enter/Escape
+// dismiss it -- none of that is a row in ply's keymap.
+
+/// The guide's box: the prefix as its title, one body row per continuation.
+///
+/// THE ROWS ARE PASSED IN rather than derived here. The binding table lives on
+/// the `EditorState` and this module deliberately cannot see it -- `dialogs.mo`
+/// is imported by both `view.mo` and `commands.mo` and must stay below them
+/// both (see this file's header). So the caller resolves the continuations and
+/// this def lays them out, which is also what lets a test drive it with a
+/// hand-written table.
+///
+/// ONE OPTION, `dismiss`: the box asks nothing, and a dialog with no options
+/// has no row to show the footer's promise on. `with_default` then makes that
+/// option the highlight, so Enter and Escape mean the same thing.
+pub def key_guide_dialog (from : String) (rows : List Continuation) (scroll : I64)
+    : DialogModel :=
+    let options : List DialogOption :=
+        List.cons (DialogOption.mk "dismiss" "" "q" Option.none) List.empty in
+    let base : DialogModel :=
+        Dialog.with_default
+            (Dialog.make (guide_title from) "" (guide_lines rows List.empty) options) 0 in
+    { base with scroll := scroll }
+
+/// The box's title: the prefix, then what the box is.
+///
+/// A PREFIX IS SPELLED FOR A HUMAN HERE, not by `keymap.mo`, because this def
+/// receives an already-spelled string -- the caller knows which prefix it
+/// opened, and deriving the wording from the keys again would be the second
+/// spelling `keymap.mo`'s `ply_keys_name` exists to be the only one of.
+def guide_title (from : String) : String :=
+    String.concat "keys after " from
+
+/// The body rows: one `keys   command` line per continuation, padded so the
+/// commands line up in a column.
+///
+/// THE WIDTH IS THE LONGEST SPELLED REMAINDER, computed on the way in: a fixed
+/// column would misalign `f` against `ctrl-alt-j`, and this table is short
+/// enough that a second pass to measure it is free.
+def guide_lines (rows : List Continuation) (acc : List String) : List String :=
+    // THE ROWS ARE READ TWICE (the width pass, then the layout pass) and a
+    // `List` is not `Copy`, so one handle serves both -- the same remedy the
+    // rest of this mote uses.
+    let shared : Shared (List Continuation) := Shared.of rows in
+    let width : I64 := guide_width (Shared.get shared) 0 in
+    guide_lines_go (Shared.get shared) width acc
+
+/// The widest spelled remainder in `rows`.
+#[terminating]
+def guide_width (rows : List Continuation) (best : I64) : I64 :=
+    match rows {
+        List.empty => best,
+        List.cons one rest =>
+            let w : I64 := String.length (Continuation.keys_of one) in
+            guide_width rest (if w > best then w else best)
+    }
+
+/// The rows, built right to left so the accumulator needs no reverse.
+#[terminating]
+def guide_lines_go (rows : List Continuation) (width : I64) (acc : List String)
+    : List String :=
+    match rows {
+        List.empty => List.reverse acc,
+        List.cons one rest =>
+            let keys : String := Continuation.keys_of one in
+            let pad : I64 := width - String.length keys in
+            let line : String :=
+                String.concat keys
+                    (String.concat (guide_spaces (pad + 3)) (Continuation.command_of one)) in
+            guide_lines_go rest width (List.cons line acc)
+    }
+
+/// `n` spaces. `String.repeat` is not in the prelude, and a guide column is a
+/// few cells wide.
+#[terminating]
+def guide_spaces (n : I64) : String :=
+    if Bool.not (n > 0) then "" else String.concat " " (guide_spaces (n - 1))

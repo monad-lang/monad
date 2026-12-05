@@ -77,8 +77,12 @@ use toolkit::position {PositionEncoding, WirePosition,
 use std::path {Path}
 use std::list {List.contains_by}
 use std::stream {StreamError}
-use lib::keymap {KeyResult.as_pair, Keymap.resolve, Keymap.mode_table}
-use lib::dialogs {confirm_dialog, hover_dialog}
+use lib::keymap {KeyResult.as_pair, KeyResult, Keymap.resolve, Keymap.mode_table,
+    Keymap.continuations, Continuation, ply_keys_name}
+
+use lib::dialogs {confirm_dialog, hover_dialog, key_guide_dialog}
+use lib::config {Config}
+
 use lib::transaction {Transaction.apply, Rejection}
 use tui::types {Key}
 use tui::text {Text.col_of_byte, Text.byte_at_col}
@@ -159,6 +163,8 @@ pub def Registry.default : List Command :=
         cmd_of "buffer_prev" "focus the previous buffer, wrapping" cmd_buffer_prev,
         cmd_of "buffer_close" "close the focused buffer (asks when unsaved)" cmd_buffer_close,
         cmd_of "clear_status" "clear the status line" cmd_clear_status,
+        cmd_of "key_guide" "show what can follow the pending key prefix" cmd_key_guide,
+
         cmd_of "write" "write the buffer to its file" cmd_write,
         cmd_of "write_quit" "write the buffer, then quit if the write succeeded" cmd_write_quit,
         cmd_of "quit" "exit the editor (asks first when changes are unsaved)" cmd_quit,
@@ -232,8 +238,13 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         // the pure fold has: `last_click` compares two frame numbers to decide whether two
         // presses are a double click, and a counter that never moved would make every click
         // forever "in time".
-        EditorMsg.tick => Pair.pair (EditorState.with_frame st (EditorState.frame_of st + 1))
+        // THE IDLE GUIDE RIDES THE TICK, for the reason the frame counter exists:
+        // "how long has this chord been waiting" is unanswerable without a clock,
+        // and a tick is the only one the fold has. `guide_on_idle` is a no-op for
+        // an empty `pending`, so a state with no chord costs one comparison.
+        EditorMsg.tick => Pair.pair (guide_on_idle (EditorState.with_frame st (EditorState.frame_of st + 1)))
             (lsp_pump st),
+
         // The drain's quiet answer -- a frame that found nothing waiting, or a
         // `didOpen` that was sent. TWO JOBS, and the order matters.
         //
@@ -377,6 +388,13 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // than in the mode.
         Mode.confirm kind sel =>
             confirm_default st (Shared.get shared) kind sel,
+        // THE KEY GUIDE CONTINUES THE CHORD IT EXPLAINS. That is the whole
+        // reason it can exist at all: `Space` must keep working as a prefix
+        // after the box appears, or idling would have broken the very keys it
+        // is describing. `help_key` answers an Option so this def keeps its one
+        // answer shape; the box never claims a key of its own beyond Escape.
+        Mode.help _from _selected _scroll =>
+            Option.some (help_key st (Shared.get shared)),
         _ => Option.none
     }
 
@@ -702,7 +720,8 @@ def resolve_answer (st : EditorState) (seq : List Key) (answer : Pair (Option St
                     run_command (EditorState.with_pending st List.empty) name,
                 Option.none =>
                     if is_wait
-                    then Pair.pair (EditorState.with_pending st seq) Cmd.none
+                    then Pair.pair (pending_started st seq) Cmd.none
+
                     else Pair.pair (EditorState.with_status (EditorState.with_pending st List.empty) "unbound") Cmd.none
             }
     }
@@ -3668,7 +3687,14 @@ def dialog_open (st : EditorState) : Bool :=
         // The editing modes are not modal SURFACES: a click edits, which is the point.
         Mode.insert _count => false,
         Mode.select _unit => false,
-        Mode.command _line _sel => false
+        Mode.command _line _sel => false,
+        // THE KEY GUIDE IS NOT A CLICK TARGET EITHER, and there is deliberately
+        // no `help` key table: the box is a picture of the normal table, so a key
+        // pressed while it is up is ordinary normal-mode input (`help_key`).
+        // Three trailing wildcards would spare these spellings, but this def's
+        // sibling arms spell every payload out, and a wildcard over a multi-field
+        // constructor is the shape the codegen's elim desugar does not cover.
+        Mode.help _from _selected _scroll => false
     }
 
 /// The click, refused: a modal surface is up, so nothing under it moves.
@@ -3764,3 +3790,128 @@ def drag_rows_in_doc (st : EditorState) (doc : Document) (line : I64) (height : 
 /// The resize half: geometry in step.
 def update_resize (st : EditorState) (r : I64) (c : I64) : EditorState :=
     { st with rows := r, cols := c }
+
+// ── the key guide (which-key, Phase 1) ────────────────────────────────────
+//
+// THE CHORD KEEPS RUNNING WHILE THE BOX IS UP. That is what makes a guide-on-idle
+// acceptable at all: binding `Space` outright would have shadowed `Space f`/`w`/`q`
+// (`Keymap.resolve` answers `matched` before `prefix`), so the guide waits for an
+// idle frame instead -- and once it is showing, a user who carries on typing `w`
+// must still get their write.
+//
+// THE BOX IS A PICTURE, NOT A MODE OF KEY DISPATCH. A key pressed while it is up
+// goes through the NORMAL table, so `Space`+`w` reaches `write` exactly as it would
+// have a frame earlier. The one thing the guide itself swallows is Escape: the
+// table's `escape` row would otherwise run `normal_mode` on a state where that is
+// a no-op, leaving the box up and looking stuck.
+
+/// A key pressed while the guide is open: Escape dismisses, everything else is
+/// ordinary normal-mode input.
+///
+/// THE ORDER IS THE POINT. Escape is tested FIRST and by value rather than through
+/// its table row, because `normal_mode` answers the same state it was given when the
+/// editor is already normal -- which it is here, the mode being `help`. Routing it
+/// by name would be a no-op dressed as a command.
+def help_key (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
+    let shared : Shared Key := Shared.of k in
+    if is_escape (Shared.get shared)
+    then Pair.pair (help_closed st) Cmd.none
+    else update_resolve (help_closed st) (Shared.get shared)
+
+/// The state after the guide closes: the mode is back to normal and the box's own
+/// scroll goes with it. `pending` is left exactly as it was -- a user who typed
+/// `Space` and then pressed `w` is mid-chord as far as the next key is concerned,
+/// and `update_resolve` is what appends the `w`.
+def help_closed (st : EditorState) : EditorState :=
+    EditorState.with_mode st Mode.normal
+
+/// Escape, by value. `Key`'s `==` would need a `BEq` instance this def does not
+/// have; one constructor test is cheaper than the dispatch.
+def is_escape (k : Key) : Bool :=
+    match k {
+        Key.escape => true,
+        _ => false
+    }
+
+/// `Space ?` / `?`: open the guide for `Space` right now, without waiting out the
+/// idle timeout. The key that asks is also the one a user would guess.
+pub def cmd_key_guide (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (open_key_guide st "space") Cmd.none
+
+/// The state with the chord `seq` pending, and its start frame STAMPED.
+///
+/// THE STAMP IS WHAT MAKES THE GUIDE'S TIMEOUT RELATIVE TO THE CHORD. Stamping it
+/// when `pending` is already non-empty would restart the clock on every keystroke,
+/// so `Space` `g` held together would never go idle -- and a chord that is extended
+/// genuinely is a new wait, which is what this does: EVERY prefix answer re-stamps,
+/// so the box appears one frame after the LAST key of the chord.
+def pending_started (st : EditorState) (seq : List Key) : EditorState :=
+    EditorState.with_pending_frame (EditorState.with_pending st seq) (EditorState.frame_of st)
+
+/// The state on which the guide is open for `from`, its highlight on the first row.
+
+///
+/// `PENDING` IS CLEARED, because this entry point did not come from a live chord:
+/// `pending` would otherwise still hold whatever was typed before `?`, and the next
+/// key would resolve against the wrong sequence.
+pub def open_key_guide (st : EditorState) (from : String) : EditorState :=
+    let cleared : EditorState := EditorState.with_pending st List.empty in
+    EditorState.with_mode cleared (Mode.help from 0 0)
+
+// ── the idle timeout that opens it ────────────────────────────────────────
+
+/// The frame the loop should call the guide after a chord has sat idle: `ply_tick_ms`
+/// (250 ms), the shortest interval the frame counter can express.
+pub def guide_idle_frames : I64 := 1
+
+/// The prefix a pending chord is a prefix OF, spelled for the guide's title, or
+/// `none` when the chord names no prefix at all.
+///
+/// A CHORD IS GUIDE-WORTHY WHEN SOME BINDING EXTENDS IT. That is `Keymap.resolve`'s
+/// `prefix` answer, which is exactly the condition under which the editor is waiting
+/// for the user -- so a lone `z` (unbound) opens nothing, and `Space` opens the box.
+///
+/// THE SPELLING IS `keymap.mo`'s, so the title and the title-derived prefix keys
+/// cannot disagree.
+pub def pending_prefix_of (st : EditorState) : Option String :=
+    // THE SEQUENCE IS READ TWICE (the emptiness test, then the spelling), and a
+    // `List` is not `Copy`, so one handle serves both.
+    let keys : Shared (List Key) := Shared.of (EditorState.pending_of st) in
+    if List.is_empty (Shared.get keys)
+    then Option.none
+    else pending_spelled st keys
+
+/// The spelled form when the sequence is really a prefix, else `none`.
+def pending_spelled (st : EditorState) (keys : Shared (List Key)) : Option String :=
+    match Keymap.resolve (EditorState.bindings_of st) "normal" (Shared.get keys) {
+
+        // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but a
+        // sequence that already matches has been acted on and `pending` is empty.
+        // Answering it here would flash a box for a key that just did something.
+        KeyResult.matched _ => Option.none,
+        KeyResult.prefix => Option.some (ply_keys_name (Shared.get keys)),
+
+        KeyResult.unbound => Option.none
+    }
+
+/// The tick arm's guide step: open the box when the pending chord has been idle for
+/// `guide_idle_frames`, else leave the state alone.
+///
+/// `st`'s `frame` HAS ALREADY BEEN ADVANCED by the caller, so "idle for one frame"
+/// means the chord began on the previous one.
+pub def guide_on_idle (st : EditorState) : EditorState :=
+    if guide_due st
+    then open_due_guide st
+    else st
+
+/// Has the chord waited long enough?
+def guide_due (st : EditorState) : Bool :=
+    Bool.and (Bool.not (List.is_empty (EditorState.pending_of st)))
+        (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st < guide_idle_frames))
+
+/// The guide for the due chord, or `st` when the chord is not a prefix after all.
+def open_due_guide (st : EditorState) : EditorState :=
+    match pending_prefix_of st {
+        Option.none => st,
+        Option.some from => EditorState.with_mode st (Mode.help from 0 0)
+    }

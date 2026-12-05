@@ -120,7 +120,23 @@ pub type Mode {
     /// `confirm_quit` is the ONLY question today (`Space q` on a dirty buffer);
     /// the variant carries WHICH question rather than the text of one, because
     /// Enter's answer is a command, and a command is chosen by kind.
-    confirm (kind : ConfirmKind) (selected : I64)
+    confirm (kind : ConfirmKind) (selected : I64),
+    /// THE KEY GUIDE: what `Space` (and `g`, `m`, `Ctrl-w`) can be followed by.
+    ///
+    /// IT OPENS ON IDLE, NOT ON THE KEY ITSELF, because `Space` is already a
+    /// PREFIX for `Space f`/`w`/`q`/`Q`. Binding `Space` outright would shadow
+    /// every one of them -- `Keymap.resolve` answers `matched` before `prefix`,
+    /// so an exact row for `Space` wins over the chords below it and `Space w`
+    /// would stop writing. So the chord stays a prefix and the guide appears
+    /// once the prefix has sat idle for a frame: a user typing `Space w` at
+    /// speed fires `write` inside one batch and never sees it.
+    ///
+    /// THE PAYLOAD IS PLAIN `Copy` SCALARS for `hover`'s reason: `from` is the
+    /// PREFIX being explained (`"Space"`), and the rows are rebuilt from the
+    /// binding table every frame (`dialogs.mo`'s `key_guide_dialog`), so a
+    /// rebind in `config.toml` shows up in the guide with no state to update.
+    /// `selected` is the highlighted row and `scroll` the box's offset.
+    help (from : String) (selected : I64) (scroll : I64)
 }
 
 /// Which question a `Mode.confirm` is asking. Its own type so the mode stays

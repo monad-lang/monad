@@ -73,7 +73,9 @@ pub instance Copy Mode {
             Mode.hover text scroll =>
                 Pair.pair (Mode.hover text scroll) (Mode.hover text scroll),
             Mode.confirm kind selected =>
-                Pair.pair (Mode.confirm kind selected) (Mode.confirm kind selected)
+                Pair.pair (Mode.confirm kind selected) (Mode.confirm kind selected),
+            Mode.help from selected scroll =>
+                Pair.pair (Mode.help from selected scroll) (Mode.help from selected scroll)
         }
 }
 

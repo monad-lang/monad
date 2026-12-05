@@ -45,12 +45,15 @@ use lib::model {Document, Document.diagnostics_of, EditorState,
     EditorState.picker_query_of, EditorState.picker_selected_of}
 use lib::picker {Picker.rank, Picker.window_offset, Picker.clamp_selected,
     Picker.take_from}
-use lib::keymap {Keymap.mode_table}
+use lib::keymap {Keymap.mode_table, Keymap.continuations, Continuation}
+
 use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_of,
     LspDiagnostic.stop_of, LspDiagnostic.severity_of}
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
-use lib::dialogs {confirm_dialog, hover_dialog}
+use lib::dialogs {confirm_dialog, hover_dialog, key_guide_dialog}
+use lib::config {Config}
+
 use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
 use lib::types {Pane, SplitTree}
@@ -939,6 +942,11 @@ def ply_view_children (st : EditorState) : List SizedWidget :=
         Mode.hover text scroll => ply_hover_dialog_children st (hover_dialog text scroll),
         Mode.confirm kind selected =>
             ply_confirm_dialog_children st (confirm_dialog kind selected),
+        // THE KEY GUIDE READS THE BINDING TABLE ON EVERY FRAME, which is what
+        // makes it describe the keymap a `config.toml` produced rather than a
+        // table compiled in beside it.
+        Mode.help from selected _scroll =>
+            ply_help_dialog_children st (key_guide_dialog from (guide_rows st from) selected),
         _ => ply_buffer_children st
     }
 
@@ -1821,4 +1829,61 @@ def ply_windowed_segments (doc : Document) (sel : Selections) (row : RowView)
     then Text.slice_spans segs 0 width
     else match ply_window row.text left width {
         Pair.pair lo hi => Text.slice_spans segs lo hi
+    }
+
+// ── the key guide's frame (which-key, Phase 1) ────────────────────────────
+
+/// The guide frame: the buffer, with the continuation table in a box over it.
+///
+/// THE SAME OVERLAY AS EVERY OTHER DIALOG (`ply_dialog_overlay_children`), which
+/// is the reason that def exists: this is the fourth box, and it contributes only
+/// its contents.
+def ply_help_dialog_children (st : EditorState) (dialog : DialogModel) : List SizedWidget :=
+    ply_dialog_overlay_children st (ply_help_dialog st dialog)
+
+/// The guide's box: `tui`'s dialog frame, centered over the body, sized to the
+/// rows it has.
+///
+/// `Dialog.frame_height` TAKES THE HEIGHT ITS ROWS NEED, the rule the confirm box
+/// follows and for the same reason: a box that claimed a share of the screen would
+/// hide the buffer behind a table of five short rows. A long table still scrolls
+/// inside that height, and the box grows only as far as it must.
+def ply_help_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
+    // THE DIALOG IS READ THREE TIMES (its body, the height it needs, then the
+    // layout) and holds an `InputState`, so one handle serves all three.
+    let shared : Shared DialogModel := Shared.of dialog in
+    let rows : I64 := View.text_height (EditorState.rows_of st) in
+    let cols : I64 := EditorState.cols_of st in
+    let frame_w : I64 := Dialog.frame_width cols in
+    let width : I64 := Dialog.content_width frame_w in
+    let body : Shared (List SizedWidget) :=
+        Shared.of (Dialog.body_rows width (Shared.get shared)) in
+    let h : I64 :=
+        Dialog.frame_height rows
+            (Dialog.total_rows_rendered (Shared.get shared) width
+                (List.length (Shared.get body))) in
+    let left : I64 := I64.div (cols - frame_w) 2 in
+    let top : I64 := I64.div (rows - h) 2 in
+    let right : I64 := cols - frame_w - left in
+    let bottom : I64 := rows - h - top in
+    padding left top right bottom
+        (border_titled View.gutter_style BorderStyle.rounded " keys "
+            (padding 1 0 1 1
+                (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
+
+/// The continuations of `from`, read from the live binding table.
+///
+/// THE PREFIX IS A SPELLING, NOT A KEY SEQUENCE, because that is what `Mode.help`
+/// carries (a `Copy` scalar). `Keymap.continuations` needs the sequence, so it is
+/// recovered through the same grammar a `config.toml` row uses. A spelling that
+/// parses to nothing lists the WHOLE normal table, which is a useful answer for a
+/// guide opened without a chord (`?` at rest) and better than an empty box.
+def guide_rows (st : EditorState) (from : String) : List Continuation :=
+    Keymap.continuations (EditorState.bindings_of st) "normal" (guide_prefix_keys from)
+
+/// The keys a guide title names, or the empty sequence.
+def guide_prefix_keys (from : String) : List Key :=
+    match Config.parse_key_spec from {
+        Option.none => List.empty,
+        Option.some ks => ks
     }

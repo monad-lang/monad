@@ -148,7 +148,16 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         // multi-field constructor is what the elim desugar in this position does
         // not cover, and codegen refuses the term rather than miscompiling it.
         Mode.hover _ _ => Option.some "hover",
-        Mode.confirm _ _ => Option.some "confirm"
+        Mode.confirm _ _ => Option.some "confirm",
+        // THE GUIDE USES THE NORMAL TABLE, DELIBERATELY. The box is a PICTURE of
+        // what follows a prefix, not a mode of key dispatch: a key pressed while
+        // it is up must still run the binding it would have run a frame earlier
+        // (`commands.mo`'s `help_key`), and answering `"normal"` is what makes
+        // that true for every path that resolves by mode -- including a
+        // `config.toml` rebinding. There is therefore no `help` key table, and a
+        // spelling of one here would be a table nothing ever consults.
+        Mode.help _ _ _ => Option.some "normal"
+
     }
 
 // ── The default table (the plan's §4) ─────────────────────────────────────
@@ -234,7 +243,15 @@ def km_normal_bindings : List Binding :=
         // direction it ran in and `N` goes the other way (the §4 pair).
         km_bind "normal" (Key.char "n") "search_next",
         km_bind "normal" (Key.char "N") "search_prev",
+        // THE GUIDE IS `Space ?` AND `?`, not `Space` alone: `Space` is a prefix
+        // and binding it outright would shadow every chord below (see
+        // `types.mo`'s `Mode.help`). The idle timeout opens the same box with no
+        // key at all, which is the common way in; these two are for a user who
+        // wants it NOW rather than after a frame.
+        km_bind2 "normal" (Key.char " ") (Key.char "?") "key_guide",
+        km_bind "normal" (Key.char "?") "key_guide",
         km_bind2 "normal" (Key.char " ") (Key.char "f") "file_picker",
+
         km_bind2 "normal" (Key.char " ") (Key.char "w") "write",
         km_bind2 "normal" (Key.char " ") (Key.char "q") "quit",
         // The discard: `q` refuses while changes are unsaved, `Q` quits
@@ -319,4 +336,214 @@ pub def KeyResult.as_pair (r : KeyResult) : Pair (Option String) Bool :=
         KeyResult.matched cmd => Pair.pair (Option.some cmd) false,
         KeyResult.prefix => Pair.pair Option.none true,
         KeyResult.unbound => Pair.pair Option.none false
+    }
+
+// ── The key guide's data (Phase 1's which-key) ────────────────────────────
+//
+// THE ROWS ARE DERIVED FROM THE BINDING TABLE, not written out a second time.
+// A guide that restated the keymap in prose would be wrong the first time a
+// user rebound a key in `config.toml` -- and stale is worse than absent,
+// because the user would trust it. `Keymap.continuations` reads the same rows
+// `Keymap.resolve` does, so the guide and the dispatch cannot disagree.
+
+/// One guide row: the keys that follow the prefix, spelled for the eye, and
+/// the command they run.
+pub struct Continuation {
+    keys : String,
+    command : String
+}
+
+/// `keys` read once.
+pub def Continuation.keys_of (c : Continuation) : String :=
+    match c { { keys, .. } => keys }
+
+/// `command` read once.
+pub def Continuation.command_of (c : Continuation) : String :=
+    match c { { command, .. } => command }
+
+/// A row for `c`'s two fields -- the record literal kept out of argument
+/// position (the two-host inference gotcha).
+def mk_continuation (keys : String) (command : String) : Continuation :=
+    { keys := keys, command := command }
+
+/// Every binding in `mode` that IS `prefix` followed by at least one more key,
+/// as `(remainder, command)` spelled for display, in table order.
+///
+/// THE REMAINDER, NOT THE WHOLE SEQUENCE: the box is titled with the prefix
+/// ("Space"), so a row saying `Space w` under a "Space" title reads as if the
+/// user must type Space twice. The remainder is what the next keystroke adds.
+///
+/// A LATER ROW OVERRIDES AN EARLIER ONE, the keymap's LAST-match rule, so a
+/// `config.toml` rebinding of `Space w` must not appear twice. `guide_dedupe`
+/// keeps the LAST row for each spelled remainder, which is exactly the row
+/// `resolve` would fire.
+///
+/// THE PREFIX IS PRE-SHARED, the shape `resolve_go` uses: it is compared
+/// against every row, and a `List` is deliberately not `Copy`.
+pub def Keymap.continuations (bindings : List Binding) (mode : String) (prefix : List Key)
+    : List Continuation :=
+    guide_dedupe (guide_collect bindings mode (Shared.of prefix) List.empty)
+
+/// The collect pass: every row whose keys extend `prefix`, in table order,
+/// with later rows already winning (that is `guide_dedupe`'s job).
+#[terminating]
+def guide_collect (bindings : List Binding) (mode : String) (prefix : Shared (List Key))
+    (acc : List Continuation) : List Continuation :=
+    match bindings {
+        List.empty => List.reverse acc,
+        List.cons b rest =>
+            if String.beq b.mode mode
+            then guide_row b rest mode prefix acc
+            else guide_collect rest mode prefix acc
+    }
+
+/// One candidate row: it contributes when its keys strictly extend `prefix`.
+///
+/// `Keymap.has_prefix` IS THE TEST AND IT IS ALREADY STRICT -- it answers true
+/// only for a sequence STRICTLY longer than the prefix, which is what the guide
+/// wants: the row that IS the prefix (`Space` itself, were one ever bound) is
+/// not a continuation of it.
+///
+/// `mode` THREADS THROUGH UNCHANGED rather than being rebuilt from `b`: it is
+/// the caller's table name, and restating it from the row would be a second
+/// derivation of the thing being selected on.
+///
+/// THE ROW IS READ THROUGH ONE `Shared` HANDLE and its key list through a
+/// second. A `Binding` holds a `List Key`, and a list is deliberately not
+/// `Copy` (`init/src/copy.mo`), so reading `keys` for the prefix test and again
+/// for the remainder is exactly the two-uses shape the affine rule refuses.
+/// `Binding` cannot simply be given a `Copy` instance either: it would have to
+/// duplicate `Key`, which is RECURSIVE (`Key.shift`), and a recursive instance
+/// is the shape that made the checker diverge here.
+///
+/// `#[terminating]` FOR THE MUTUAL RECURSION with `guide_collect`: the call is
+/// not a structural subterm because it climbs BACK UP to the sibling walk. The
+/// measure is `bindings`, which `guide_collect` consumes one row at a time and
+/// this def only ever passes along.
+#[terminating]
+def guide_row (b : Binding) (rest : List Binding) (mode : String)
+    (prefix : Shared (List Key)) (acc : List Continuation) : List Continuation :=
+    let row_sh : Shared Binding := Shared.of b in
+    let keys : Shared (List Key) := Shared.of (binding_keys (Shared.get row_sh)) in
+    if Keymap.has_prefix (Shared.get keys) (Shared.get prefix)
+    then
+        let tail : I64 := List.length (Shared.get prefix) in
+        let row : Continuation :=
+            mk_continuation (ply_keys_name (ply_drop_keys (Shared.get keys) tail))
+                (binding_command (Shared.get row_sh)) in
+        guide_collect rest mode prefix (List.cons row acc)
+    else guide_collect rest mode prefix acc
+
+/// A binding's key sequence, read once.
+def binding_keys (b : Binding) : List Key :=
+    match b { { keys, .. } => keys }
+
+/// A binding's command name, read once.
+def binding_command (b : Binding) : String :=
+    match b { { command, .. } => command }
+
+/// `xs` after its first `n` keys are removed -- the remainder a guide row shows.
+///
+/// A COUNT, not the prefix sequence: the prefix has already been consulted once
+/// (`has_prefix`) and is behind a `Shared` handle, and re-walking it to count
+/// what to drop would be the second traversal the share exists to avoid.
+#[terminating]
+def ply_drop_keys (xs : List Key) (n : I64) : List Key :=
+    if Bool.not (n > 0)
+    then xs
+    else
+        match xs {
+            List.empty => List.empty,
+            List.cons _ xrest => ply_drop_keys xrest (n - 1)
+        }
+
+/// A key sequence spelled for a human: the keys joined, with a space between
+/// two single characters so `g g` does not read as the two-letter key `gg`.
+///
+/// THE SPELLING IS THIS MODULE'S, not `view.mo`'s `ply_key_name`: that one
+/// names ONE key for the status line's pending-chord display, and this one
+/// joins a sequence. A guide row is read at a glance, which is why the
+/// separator exists at all.
+pub def ply_keys_name (ks : List Key) : String :=
+    match ks {
+        List.empty => "",
+        List.cons one rest => String.concat (ply_key_display one) (ply_keys_tail rest)
+    }
+
+/// The tail of a spelled sequence: each further key preceded by a space.
+#[terminating]
+def ply_keys_tail (ks : List Key) : String :=
+    match ks {
+        List.empty => "",
+        List.cons one rest =>
+            String.concat " " (String.concat (ply_key_display one) (ply_keys_tail rest))
+    }
+
+/// One key's display spelling.
+def ply_key_display (k : Key) : String :=
+    match k {
+        // A SPACE IS SPELLED `space`, not a blank: a guide row is read at a
+        // glance, and a bare space between two words reads as a typo rather
+        // than as a key. The comparison is `String.beq` rather than a literal
+        // pattern -- a string literal is not a pattern this checker accepts.
+        Key.char c => if String.beq c " " then "space" else c,
+        Key.escape => "esc",
+        Key.enter => "enter",
+        Key.tab => "tab",
+        Key.backspace => "backspace",
+        Key.up => "up",
+        Key.down => "down",
+        Key.left => "left",
+        Key.right => "right",
+        Key.home => "home",
+        Key.end => "end",
+        Key.page_up => "pgup",
+        Key.page_down => "pgdn",
+        Key.delete => "del",
+        Key.insert => "ins",
+        Key.function_key n => "F" ++ I64.to_string n,
+        Key.ctrl c => "ctrl-" ++ c,
+        Key.alt c => "alt-" ++ c,
+        Key.shift inner => "shift-" ++ ply_key_display inner
+    }
+
+/// The LAST row for each spelled remainder, in FIRST-appearance order.
+///
+/// WHY THE LAST: `resolve` keeps the last matching row, so the last row is what
+/// the key actually does. Keeping the first would make the guide describe a
+/// binding the editor no longer has -- and because `config.toml` layers append,
+/// the shadowed row is always the default.
+///
+/// ORDER IS FIRST APPEARANCE of each remainder, which keeps a rebind in the
+/// position the default occupied rather than moving it to the end of the box.
+#[terminating]
+def guide_dedupe (rows : List Continuation) : List Continuation :=
+    guide_dedupe_go rows List.empty
+
+/// The dedupe pass. A later row for a met remainder REPLACES the accumulated
+/// one in place, so the box's order never depends on layering.
+/// `guide_put` APPENDS, so `acc` is already in first-appearance order and the base
+/// case returns it as it stands -- a `List.reverse` here would turn the table's own
+/// order into its reverse, which is what `test_space_continuations_are_the_chords`
+/// caught (it listed `Q,q,w,f,?` for a table spelled `?,f,w,q,Q`).
+#[terminating]
+def guide_dedupe_go (rows : List Continuation) (acc : List Continuation) : List Continuation :=
+    match rows {
+        List.empty => acc,
+
+        List.cons one rest =>
+            let key : String := Continuation.keys_of one in
+            guide_dedupe_go rest (guide_put acc key one)
+    }
+
+/// `acc` with `row` placed at the position `key` already occupies, or appended
+/// when it does not.
+#[terminating]
+def guide_put (acc : List Continuation) (key : String) (row : Continuation) : List Continuation :=
+    match acc {
+        List.empty => List.cons row List.empty,
+        List.cons one rest =>
+            if String.beq (Continuation.keys_of one) key
+            then List.cons row rest
+            else List.cons one (guide_put rest key row)
     }

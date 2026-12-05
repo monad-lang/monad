@@ -601,6 +601,21 @@ pub struct EditorState {
     /// A COUNTER ADVANCED ONCE PER TICK. The only clock the pure fold has, and it exists
     /// for `last_click` above: without it "how long ago" is unanswerable.
     frame : I64,
+    /// THE FRAME A PENDING CHORD BEGAN ON, so the key guide can tell a chord
+    /// still being typed from one the user has given up on.
+    ///
+    /// A SECOND USE OF THE FRAME COUNTER rather than a millisecond timer, and
+    /// for the reason the comment above gives: the fold may not read a clock, so
+    /// elapsed time has to be counted in ticks. One frame is `ply_tick_ms`
+    /// (250 ms), which is also the shortest interval the loop can ever measure --
+    /// a finer timeout would need a faster tick and would repaint an idle editor
+    /// four times a second.
+    ///
+    /// MEANINGLESS UNLESS `pending` IS NON-EMPTY; `commands.mo` stamps it exactly
+    /// when the prefix becomes non-empty and the guide clears it, the same
+    /// lifecycle `pending` itself has.
+    pending_frame : I64,
+
     /// The URIs the server has been TOLD about (`textDocument/didOpen`).
     ///
     /// A SET OF ANNOUNCEMENTS, NOT A SET OF BUFFERS. A server's world is made of
@@ -655,6 +670,7 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         drag_anchor := Option.none,
         last_click := Option.none,
         frame := 0,
+        pending_frame := 0,
         announced := List.empty }
 
 /// The active document, or none when the state holds no buffer (the
@@ -1021,6 +1037,14 @@ pub def EditorState.frame_of (st : EditorState) : I64 :=
 pub def EditorState.with_frame (st : EditorState) (n : I64) : EditorState :=
     { st with frame := n }
 
+/// The frame a pending chord began on, read once.
+pub def EditorState.pending_frame_of (st : EditorState) : I64 :=
+    match st { { pending_frame, .. } => pending_frame }
+
+/// The state with the chord's start frame set.
+pub def EditorState.with_pending_frame (st : EditorState) (n : I64) : EditorState :=
+    { st with pending_frame := n }
+
 /// Where a drag started, read once.
 pub def EditorState.drag_anchor_of (st : EditorState) : Option (Pair I64 I64) :=
     match st { { drag_anchor, .. } => drag_anchor }
@@ -1208,7 +1232,8 @@ pub instance Copy EditorState {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
                 search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
-                last_click, frame, announced } =>
+                last_click, frame, pending_frame, announced } =>
+
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
                 // complete by construction, but a field the PATTERN omits can
@@ -1227,7 +1252,8 @@ pub instance Copy EditorState {
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
-                        announced := copy_list announced } in
+                        pending_frame := pending_frame, announced := copy_list announced } in
+
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
                         pending := copy_list pending, bindings := copy_list bindings,
@@ -1239,7 +1265,8 @@ pub instance Copy EditorState {
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
-                        announced := copy_list announced } in
+                        pending_frame := pending_frame, announced := copy_list announced } in
+
                 Pair.pair one two
         }
 }
