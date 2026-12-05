@@ -10,9 +10,34 @@
 /// The second exists because it is what a test can assert on and what a formatter will call;
 /// it is not a convenience wrapper over a hidden stateful parser.
 use lib::error {CssError}
-use lib::value {CssDecl}
+use std::list {}
+use lib::value {CssDecl, Item, Sheet}
 use lib::lex {Cursor, skip_trivia}
 use lib::parse::decl {parse_declaration}
+use lib::parse::rule {parse_sheet, walk_items, sheet_from}
+
+// ═══ Sheets (Phase 2) ═══
+
+/// A whole stylesheet. The entry point `plans/library-ideas/css.md` calls `Css.parse`.
+///
+/// Returns a `Result` and never throws or loops: every loop in the walk decreases on a byte
+/// offset, and the one place the walk recurses through an at-rule body is bounded by
+/// `default_depth_limit`.
+pub def Css.parse (source : String) : Result CssError Sheet :=
+    parse_sheet source
+
+/// A sheet, with the at-rule nesting limit the caller chooses.
+///
+/// The plan's `parse_with`. Threading the limit rather than fixing it is what lets a caller
+/// refuse deep nesting sooner (an LSP validating an untrusted paste) or allow more (a generator
+/// emitting a fixed, known-deep prelude).
+pub def Css.parse_with (depth_limit : I64) (source : String) : Result CssError Sheet :=
+    match walk_items (Cursor.of source) depth_limit List.empty {
+        Result.err e => Result.err e,
+        Result.ok pair => sheet_from pair,
+    }
+
+// ═══ Declarations (Phase 1) ═══
 
 /// One declaration, and the cursor just past its `;`.
 pub def Css.parse_declaration (c : Cursor) : Result CssError (Pair CssDecl Cursor) :=

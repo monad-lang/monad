@@ -218,10 +218,8 @@ pub def Item.render (opts : RenderOpts) (depth : I64) (i : Item) : String :=
     match i {
         Item.item_rule rule => Rule.render opts depth rule,
         Item.item_at_rule name prelude body =>
-            // Each list is consumed ONCE, through a pattern match, and rebuilt from its
-            // own parts -- so `prelude` and `body` are never read twice (the affine rule
-            // would otherwise flag both; a one-`cons` rebuild is cheaper than the copy a
-            // `Clone` would buy).
+            // `body` is affine and read ONCE, in the call below; `prelude` is a `String`
+            // (`Copy`), so handing it on costs nothing. No rebuild is needed here.
             render_at_rule opts depth name prelude body
     }
 
@@ -235,15 +233,12 @@ pub def Item.render (opts : RenderOpts) (depth : I64) (i : Item) : String :=
 #[terminating]
 def render_at_rule
     (opts : RenderOpts) (depth : I64) (name : String)
-    (prelude : List Component) (body : List Item) : String :=
+    (prelude : String) (body : List Item) : String :=
     let pad : String := indent_of opts depth in
     let head : String :=
-        match prelude {
-            List.empty => String.concat "@" name,
-            List.cons first first_rest =>
-                String.concat_list
-                    ["@", name, " ", render_components (List.cons first first_rest)],
-        } in
+        if String.is_empty prelude
+        then String.concat "@" name
+        else String.concat_list ["@", name, " ", prelude] in
     match body {
         List.empty => String.concat_list [pad, head, ";"],
         List.cons first first_rest =>

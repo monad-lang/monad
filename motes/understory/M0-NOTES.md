@@ -349,3 +349,71 @@ early -- and it is what caught the printer bug below.
 - **Monad has no type-alias syntax.** `pub type Cursor := Text` is `expected '('`; the wrapper
   struct above is the answer, and `pub def Cursor.type : Type := Text` is not valid either
   (`expected : return type`).
+
+---
+
+## 8. `motes/css` Phase 2 — the sheet walk (2026-12-05)
+
+`src/parse/rule.mo` (selector text, rule bodies, at-rule bodies) + `Css.parse`/`Css.parse_with` in
+`src/parse.mo`, with `src/tests/oak_ui_sheet.mo` (the corpus) and `src/tests/sheet_tests.mo` (the
+gate). Verified: `monad check motes/css` 0 errors 0 warnings, `monad test motes/css` **105/105**,
+`monad fmt --check` clean, `scripts/check-style-ratchet.sh` ok, `monad test motes/understory`
+30/30, `monad check motes/canopy*` 0 errors.
+
+### The gate is met, on the corpus the plan names
+
+Phase 2 asks that "the whole oak_ui sheet corpus parses ... and re-renders to a fixpoint".
+`oak_ui_sheet.mo` holds the 13 `Ui.css_*` raw strings byte for byte (a Python re-extraction
+compares them chunk for chunk), and `sheet_tests.mo` asserts, over all 13:
+
+- every sheet parses, and the failure report names the sheet and the diagnostic;
+- `to_string (parse (to_string (parse s))) == to_string (parse s)` -- the plan's own property;
+- the printed form re-parses to a sheet that prints identically (the parse half of the same
+  property, which the first alone would not catch);
+- 913 declarations and >100 rules and >5 at-rules actually came out, so a walk that produced
+  almost nothing could not pass;
+- no rule has an empty selector;
+- every at-rule prelude survives the round trip verbatim;
+- pretty and minified prints are the same value (equal once whitespace drops).
+
+913 is also what an independent Python extraction of `prop: value;` runs from `Ui.css_*` counts,
+which is why the floor in the test is 900 and not a rounder number.
+
+### The change the plan does not anticipate: the prelude is a `String`, not a component list
+
+The plan's `Item` sketch carries `prelude : List Component`. **That cannot represent the at-rules
+the tree ships.** `@media (max-width: 640px)` begins with `(`, and `(` is an atom stop in `lex.mo`
+(the open paren is only consumed by the FUNCTION reader, which requires an IDENT before it), so a
+prelude that starts with a parenthesis has no component to read: the list comes out empty and the
+printer emits a bare `@media {`. Phase 1's `:`-is-a-value-stop rule makes the prelude's `:` a
+terminator as well, so even a prelude that got partway would stop.
+
+The field is therefore a verbatim `String`, which is what the plan's own prose says ("Prelude kept
+verbatim") and the only shape that round-trips. `render.mo` prints `@name prelude` with the prelude
+as-is. This is a type change to `Item`, so it also changed `Item.at_rule`/`Item.at_block`'s
+signature; the only call sites were the golden test and one `motes/understory` style test, both
+updated.
+
+### Other decisions
+
+| Question | Answer, and why |
+|---|---|
+| Where does the selector split into a list happen? | **At the walk**, on `,`. `Rule.selectors` is already `List String`, so splitting later would mean re-parsing text the walk just produced. Phase 3 replaces the reader, not the field. |
+| How is selector text normalised? | **One space per trivia run, ends trimmed, nothing else.** `tidy` is `String.trim` and NOT an interior collapse: an attribute value may legitimately hold two spaces (`[title="a  b"]`) and the capture keeps it verbatim, which is the same reason the plan keeps an unmodelled selector's text. |
+| Is `{` inside a selector an error? | **Yes when nothing precedes it.** `{ color: red }` has no subject and would print back as a selector-less rule. `}` and end-of-input in selector position are errors too. |
+| What does `depth_limit` bound? | **At-rule nesting only** (the only form that nests in CSS), checked before recursing. 70 unclosed `@media` gives `err_unsupported`, not a stack overflow -- and there is a test for exactly that. |
+| Is there a `parse_with`? | **Yes**, `Css.parse_with depth_limit source`, per the plan. A caller pasting untrusted text may want a shallower limit; a generator emitting a known-deep prelude may want more. |
+
+### Trap: a `String.concat_list` of long raw strings fights the `lines_over_120` ratchet
+
+The fixture is ~33 KB of CSS. Emitting it as raw strings means some source LINES are long, and the
+ratchet counts source lines, not rendered ones. Two further wrinkles cost three iterations:
+
+1. `monad fmt` re-indents the elements of a `String.concat_list` literal to 24 spaces, so a chunk
+   sized to fit at column 14 does not fit after formatting. The fix is one `def` PER SHEET at top
+   level (`def css_base : String :=`), which keeps the indentation shallow and lets `fmt` leave it
+   alone.
+2. The chunker must keep each newline at the END of the chunk it terminates, or a leading newline
+   (`Ui.css_*` strings all start with one) is lost and every fixture is off by a byte. The
+   generator asserts `"".join(chunks) == text` and a separate Python pass re-extracts the corpus
+   and compares, so the fixture cannot silently drift.

@@ -1,10 +1,11 @@
 // The CSS mote's library root -- bare `use css` resolves here.
 //
 // Explicit re-exports, no `{*}` globs (`parsec`'s `lib.mo` doctrine). Phase 0 shipped the
-// value model, the printer and the error type; Phase 1 adds the lexer (cursor, trivia,
-// token and component scanners) and the declaration grammar (`parse/decl.mo`). The sheet
-// walk is Phase 2, the selector grammar Phase 3, and matching/cascade Phase 4 -- each will
-// add names here rather than rename the ones below.
+// value model, the printer and the error type; Phase 1 added the lexer (cursor, trivia,
+// token and component scanners) and the declaration grammar (`parse/decl.mo`); Phase 2 adds
+// the sheet walk (`parse/rule.mo`: selector text, rule bodies, at-rule bodies). The selector
+// grammar is Phase 3 and matching/cascade Phase 4 -- each will add names here rather than
+// rename the ones below.
 //
 // The three layers, in the order a printer walks them:
 //
@@ -27,7 +28,7 @@ pub use lib::value {
     CssDecl, CssDecl.of, CssDecl.plain, CssDecl.prop, CssDecl.value, CssDecl.important,
     Rule, Rule.of, Rule.one, Rule.selectors, Rule.decls,
     Rule.decl_count, Rule.selector_count,
-    Item, Item.rule, Item.at_rule, Item.at_block,
+    Item, Item.rule, Item.at_rule, Item.at_block, Item.prelude,
     Sheet, Sheet.of, Sheet.empty, Sheet.items, Sheet.item_count,
 }
 
@@ -40,5 +41,7 @@ pub use lib::render {
 // Phase 1: the cursor, so a caller can hold a position across declarations.
 pub use lib::lex {Cursor, Cursor.of, Cursor.at, Cursor.offset, Cursor.remaining, Cursor.at_end}
 
-// Phase 1: the declaration grammar.
-pub use lib::parse {Css.parse_declaration, Css.parse_declaration_text}
+// Phase 1: the declaration grammar. Phase 2: the sheet walk.
+pub use lib::parse {
+    Css.parse, Css.parse_with, Css.parse_declaration, Css.parse_declaration_text,
+}

@@ -145,11 +145,7 @@ def test_a_sheet_with_no_items_renders_to_just_the_trailing_newline : Bool :=
 def test_a_block_less_at_rule_renders_with_a_semicolon : Bool :=
     // `@import url(x);` -- the one at-rule form that is not a block.
     let sheet : Sheet := Sheet.of
-        (List.cons
-            (Item.at_rule "import"
-                (List.cons (Component.call "url" (List.cons (Component.string "a.css") List.empty))
-                    List.empty))
-            List.empty) in
+        (List.cons (Item.at_rule "import" "url(a.css)") List.empty) in
     String.beq (Sheet.to_string sheet) "@import url(a.css);\n"
 
 /// `.x { color: #000; }` -- the rule a nested at-rule wraps, named so the at-rule
@@ -162,12 +158,14 @@ def nested_rule : Rule :=
 def test_a_nested_at_rule_indents_its_body : Bool :=
     let sheet : Sheet := Sheet.of
         (List.cons
-            (Item.at_block "media"
-                (List.cons (Component.ident "(min-width") (List.cons (Component.ident "40em)") List.empty))
+            (Item.at_block "media" "(min-width: 40em)"
                 (List.cons (Item.rule nested_rule) List.empty))
             List.empty) in
+    // The prelude is kept verbatim, colon and all -- which is the property that makes
+    // `@media (max-width: 640px)` round-trip at all. The pre-Phase-2 expectation here was
+    // "@media (min-width 40em)", with the colon lost, because the prelude was a component list.
     String.beq (Sheet.to_string sheet)
-        "@media (min-width 40em) {\n  .x {\n    color: #000;\n  }\n}\n"
+        "@media (min-width: 40em) {\n  .x {\n    color: #000;\n  }\n}\n"
 
 #[test]
 def test_a_value_keeps_its_source_spelling_through_a_round_trip : Bool :=

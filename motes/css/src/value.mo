@@ -73,14 +73,21 @@ pub struct Rule {
 
 /// A sheet item: a rule, or an at-rule with a prelude and a nested body.
 ///
-/// Both at-rule forms fit one constructor: `@import url(x)` is `item_at_rule` with an
-/// empty `body` (block-less), and `@media (min-width: 40em) { ... }` carries its nested
-/// items. A constructor per form would be a second thing to keep in step with the
-/// grammar.
+/// Both at-rule forms fit one constructor: `@import url(x)` is `item_at_rule` with an empty
+/// `body` (block-less), and `@media (min-width: 40em) { ... }` carries its nested items. A
+/// constructor per form would be a second thing to keep in step with the grammar.
+///
+/// `prelude` is a `String`, not a `List Component`, and that is the plan's own wording ("prelude
+/// kept verbatim") taken literally. It has to be: `@media (max-width: 640px)` does not survive a
+/// component list. `(` is an atom stop in `lex.mo` (`calc(...)` is recognised as a FUNCTION, by
+/// scanning an ident and looking for `(`), so a prelude that BEGINS with a parenthesis has no
+/// component to read -- the list would be empty and the printer would emit a bare `@media {`.
+/// Phase 1's `:`-is-a-value-stop rule makes it worse rather than better. A verbatim `String` is
+/// both what the plan says and the only shape that round-trips the at-rules the tree ships.
 #[derive BEq]
 pub type Item {
     item_rule (rule : Rule),
-    item_at_rule (name : String) (prelude : List Component) (body : List Item),
+    item_at_rule (name : String) (prelude : String) (body : List Item),
 }
 
 /// A whole stylesheet, in source order.
@@ -169,12 +176,33 @@ pub def Item.rule (rule : Rule) : Item :=
     Item.item_rule rule
 
 /// A block-less at-rule (`@import x;`).
-pub def Item.at_rule (name : String) (prelude : List Component) : Item :=
+pub def Item.at_rule (name : String) (prelude : String) : Item :=
     Item.item_at_rule name prelude List.empty
 
 /// A nested at-rule (`@media (...) { ... }`).
-pub def Item.at_block (name : String) (prelude : List Component) (body : List Item) : Item :=
+pub def Item.at_block (name : String) (prelude : String) (body : List Item) : Item :=
     Item.item_at_rule name prelude body
+
+/// An at-rule's prelude (`(max-width: 640px)`, `oak-spin`), verbatim. `""` for a rule.
+pub def Item.prelude (i : Item) : String :=
+    match i {
+        Item.item_rule _ => "",
+        Item.item_at_rule _ prelude _ => prelude,
+    }
+
+/// An at-rule's name (`media`, `keyframes`), or `""` for a rule.
+pub def Item.at_name (i : Item) : String :=
+    match i {
+        Item.item_rule _ => "",
+        Item.item_at_rule name _ _ => name,
+    }
+
+/// An at-rule's nested items; empty for a rule and for a block-less at-rule.
+pub def Item.body (i : Item) : List Item :=
+    match i {
+        Item.item_rule _ => List.empty,
+        Item.item_at_rule _ _ body => body,
+    }
 
 /// A sheet over `items`.
 pub def Sheet.of (items : List Item) : Sheet :=

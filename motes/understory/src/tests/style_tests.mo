@@ -88,7 +88,7 @@ def test_a_rule_inside_an_at_rule_is_not_dropped : Bool :=
     // the condition.
     let body : List Item := List.cons (Item.rule color_rule) List.empty in
     let sheet : Sheet :=
-        Sheet.of (List.cons (Item.at_block "media" List.empty body) List.empty) in
+        Sheet.of (List.cons (Item.at_block "media" "(min-width: 40em)" body) List.empty) in
     let tree : StyledTree := style_reference 1i64 (List.cons sheet List.empty) in
     I64.beq (List.length (StyledNode.decls (first_node tree))) 1i64
 
