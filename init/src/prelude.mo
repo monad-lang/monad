@@ -552,12 +552,14 @@ pub type Lt (a : Nat) (b : Nat) : Prop {
     lt_succ (a b : Nat) (p : Lt a b) : Lt (Nat.succ a) (Nat.succ b)
 }
 
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.add (a b : Nat) : Nat :=
     match a {
         zero => b,
         succ n => Nat.succ (Nat.add n b)
     }
 
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.sub (a b : Nat) : Nat :=
     match b {
         zero => a,
@@ -567,6 +569,7 @@ pub def Nat.sub (a b : Nat) : Nat :=
         }
     }
 
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.mul (a b : Nat) : Nat :=
     match a {
         zero => Nat.zero,
@@ -578,6 +581,7 @@ pub def Nat.mul (a b : Nat) : Nat :=
 /// Nat.zero)`, which is what lets a `Slice` bound written two ways unify
 /// (`Slice.min`-shaped signatures such as `split_at`). `Nat.sub` saturates
 /// at `zero`, which is the other half of that arithmetic.
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.min (a b : Nat) : Nat :=
     match a {
         zero => Nat.zero,
@@ -587,6 +591,7 @@ pub def Nat.min (a b : Nat) : Nat :=
         }
     }
 
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.eq (a b : Nat) : Bool :=
     match a {
         zero => match b {
@@ -616,6 +621,7 @@ pub instance Mul Nat {
 }
 
 /// `a <= b`, by structural descent on both.
+#[cfg [not {feature := "bignat"}]]
 pub def Nat.le (a b : Nat) : Bool :=
     match a {
         zero => true,
@@ -893,3 +899,117 @@ pub instance Inhabited Ptr { def default : Ptr := Ptr.null }
 pub instance Inhabited Nat { def default : Nat := Nat.zero }
 pub instance {A : Type} Inhabited (List A) { def default : List A := List.empty }
 pub instance {A : Type} Inhabited (Option A) { def default : Option A := Option.none }
+
+// ── Nat arithmetic: the BigNat fast path (feature `bignat`) ─────────
+//
+// KNOWN LIMITATION, and the reason this is not the default yet. The gated
+// bodies below are ordinary defs, so `whnf` delta-unfolds them. The
+// `Slice` index arithmetic that `Fits` proofs are discharged from
+// (`init/src/view.mo`'s `Slice.split` result type `Nat.sub n k`) relies on
+// the PEANO body reducing to a literal chain; through `nat_to_big` /
+// `BigNat` / `nat_of_big` it does not, so `Nat.sub 4 2` stops being
+// literally `2` and `Fits 0 (Nat.sub 4 2)` cannot be proved. Measured:
+// `init/src/view_tests.mo` fails to typecheck under this feature with
+// "the bound ... is not a literal".
+//
+// The fix is not to patch this file: a definition used in a type index has
+// to REDUCE, and the right place for that is the literal normal form
+// (`NatLit`, the Lean `NatLit` analogue -- reduction of literal arithmetic
+// in one step, independent of which body `Nat.add` has). Until that lands,
+// this feature is for measuring the arithmetic path, not for shipping.
+
+//
+// `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and
+// every operation walks them. `init/src/bigint.mo` implements the same
+// arithmetic over `U64` limbs, so under `MONAD_FEATURES=init/bignat` the
+// operations above delegate to it.
+//
+// This is a FEATURE rather than the default because `Nat` lives in this
+// file, which is compiler-source surface (AGENTS.md's two-step rollout):
+// the tree must still compile with the feature OFF under the pinned
+// nightly, and `monad script bootstrap-next` rung 2 proves the ON side.
+// Both branches are gated so exactly one definition of each name survives
+// a build -- the Peano body under `not`, this one under the feature.
+//
+// Honest scope: converting is a structural walk, so it is O(n) per call.
+// That turns `Nat.add`/`sub`/`mul`/`eq` into limb arithmetic and stops the
+// RESULT from being built as a `succ` chain, but it does not make `Nat`
+// VALUES limb-backed; that needs `Nat` to have a compact representation,
+// which is a separate codegen change.
+
+#[cfg {feature := "bignat"}]
+#[terminating]
+def nat_to_big (n : Nat) : BigNat :=
+    match n {
+        zero => BigNat.zero,
+        succ m => BigNat.add (nat_to_big m) (BigNat.of_i64 1),
+    }
+
+/// `BigNat` back to a Peano `Nat`.
+///
+/// Repeated halving, and the pair order matters: `BigNat.divmod` returns
+/// `Pair quotient remainder`. Reading it as `(remainder, quotient)` gave
+/// `Nat.add 3 4` = 5 and `Nat.mul 6 7` = 11 -- wrong by exactly the bits
+/// the remainder contributes -- so the destructuring below is the whole
+/// correctness of this function.
+#[cfg {feature := "bignat"}]
+#[terminating]
+def nat_of_big (b : BigNat) : Nat :=
+    match BigNat.divmod b (BigNat.of_i64 2) {
+        // `b == 2*quot + rem`, so the result is `2 * nat_of_big quot` plus
+        // one when the remainder is set. TWO THINGS HERE ARE LOAD-BEARING:
+        //
+        //   - the doubling is `nat_double`, NOT `Nat.add half half`: under
+        //     this feature `Nat.add` IS the gated version below, which
+        //     calls `nat_of_big`, so using it here is infinite recursion;
+        //   - it is a DOUBLING. A first attempt used `succ (succ n)` as
+        //     "double", which adds two, and answered 5 for `Nat.add 3 4`.
+        Pair.pair quot rem =>
+            match Copy.copy quot {
+                // The duplicate is read twice: once for the emptiness
+                // test, once for the recursive halving. `BigNat`'s `Copy`
+                // instance is what makes that legal (a `List U64` binder
+                // alone is affine).
+                Pair.pair q1 q2 =>
+                    let odd := Bool.not (BigNat.is_zero rem) in
+                    if BigNat.is_zero q1
+                    then (if odd then Nat.succ Nat.zero else Nat.zero)
+                    else
+                        let d := nat_double (nat_of_big q2) in
+                        if odd then Nat.succ d else d,
+            },
+    }
+
+/// Peano `2 * n` by structural descent. Deliberately not `Nat.add n n` --
+/// see `nat_of_big`'s note on the cycle that creates under this feature.
+#[cfg {feature := "bignat"}]
+#[terminating]
+def nat_double (n : Nat) : Nat :=
+    match n {
+        zero => Nat.zero,
+        succ m => Nat.succ (Nat.succ (nat_double m)),
+    }
+
+#[cfg {feature := "bignat"}]
+pub def Nat.add (a b : Nat) : Nat :=
+    nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))
+
+#[cfg {feature := "bignat"}]
+pub def Nat.sub (a b : Nat) : Nat :=
+    nat_of_big (BigNat.sub (nat_to_big a) (nat_to_big b))
+
+#[cfg {feature := "bignat"}]
+pub def Nat.mul (a b : Nat) : Nat :=
+    nat_of_big (BigNat.mul (nat_to_big a) (nat_to_big b))
+
+#[cfg {feature := "bignat"}]
+pub def Nat.eq (a b : Nat) : Bool :=
+    BigNat.eq (nat_to_big a) (nat_to_big b)
+
+#[cfg {feature := "bignat"}]
+pub def Nat.le (a b : Nat) : Bool :=
+    BigNat.le (nat_to_big a) (nat_to_big b)
+
+#[cfg {feature := "bignat"}]
+pub def Nat.min (a b : Nat) : Nat :=
+    if Nat.le a b then a else b

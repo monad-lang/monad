@@ -24,6 +24,13 @@ pub use lib::clone {*}
 // file must be able to name `Shared`, `Shared.of` and `Shared.get` without
 // an import. A file that never uses one holds no shared read either way.
 pub use lib::shared {*}
+// `BigNat` (`init/src/bigint.mo`) is re-exported because the `Nat` fast paths
+// at the end of `init/src/prelude.mo` (feature `bignat`) name it. The
+// prelude's scope is `prelude.mo`'s own decls plus this hub, so a type the
+// prelude names has to be reachable from here. `bigint.mo` in turn uses the
+// prelude's `List`/`U64`/`Option`: the loader builds one whole-program
+// scope, so the mutual visibility resolves.
+pub use lib::bigint {*}
 
 // `init/src/equiv.mo` is deliberately NOT re-exported. Its `Path` would be
 // ambient in every file, and `std::path`'s `Path` is what most of them mean;
