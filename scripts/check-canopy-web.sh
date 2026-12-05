@@ -30,11 +30,19 @@ echo "== building the wasm fixture"
 "$MONAD" build --target wasm32-unknown-unknown fixtures/wasm/canopy_web_counter.mo \
     -o "$out/canopy_web_counter.wasm" --no-cache
 
-# `web.js` is generated from the runtime's import table; the smoke harness needs it
-# and `gen-web-js.sh` is idempotent.
-if [ ! -f wasm/web/web.js ]; then
-    MONAD="$MONAD" ./scripts/gen-web-js.sh
-fi
+# The smoke harness needs all THREE generated files, and they are gitignored, so a
+# fresh checkout has none of them. The guard used to test `web.js` alone: a partial
+# earlier run that wrote it and then failed left the tree with `web.js` importing a
+# `web_runtime.js` that was never written, and every run after that skipped
+# generation and died at module resolution. Test the whole set -- `gen-web-js.sh`
+# is idempotent and verifies each file's header before installing it.
+for generated in web.js web_runtime.js float_format.js; do
+    if [ ! -s "wasm/web/$generated" ]; then
+        echo "== generating wasm/web/$generated"
+        MONAD="$MONAD" ./scripts/gen-web-js.sh
+        break
+    fi
+done
 
 echo "== driving it against the stub DOM"
 node wasm/web/smoke/canopy_web_smoke.mjs "$out/canopy_web_counter.wasm"
