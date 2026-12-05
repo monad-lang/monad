@@ -4,7 +4,9 @@ use shuttle::tools::search_args {GrepArgs, GlobArgs}
 use shuttle::message_types {Content}
 use init::transformers {ResultT}
 use std::process {exec_cmd, process_id, Proc.capture}
-use json::json {Json}
+use std::io {IO.write_file}
+use std::path {Path}
+use json::json {Json, Json.make_object, Json.make_str, Json.make_bool}
 use std::map {Map, BTreeMap}
 
 /// PID-qualified so two sessions' test runs sharing this filesystem's
@@ -194,3 +196,40 @@ def test_glob_script_walks_a_git_symlinked_directory : IO Bool := do {
         Pair.pair rc out => Bool.and (I64.beq rc 0) (String.contains out "link_dir/b.txt"),
     })
 }
+
+/// A search must reach a SYMLINKED directory. `git grep` and plain `grep`
+/// never descend a link, so a search under one silently answered "no
+/// matches" -- a false negative, the worst answer a search can give. The
+/// shape that fooled a real session: `plans/` in the monad repo is a symlink
+/// to the external plans repo, and grepping through it found nothing.
+///
+/// The assertion is on the FOLLOWING walk only. `/tmp` sits inside a git
+/// work tree on this host, so the `follow_links=false` fallback still finds
+/// the file (git resolves the given path); the fallback's behaviour is
+/// git's, not this tool's, and pinning it here would pin the environment.
+#[test]
+def test_grep_reaches_a_symlinked_directory : IO Bool := do {
+    let base : String := String.concat "/tmp/shuttle_grep_symlink_" (I64.to_string process_id);
+    let _ <- exec_cmd "rm" ["-rf", base];
+    let _ <- exec_cmd "mkdir" ["-p", String.concat base "/real"];
+    let _ <- IO.write_file (Path.path (String.concat base "/real/f.txt")) "needle here\n";
+    let _ <- exec_cmd "ln" ["-s", "real", String.concat base "/link"];
+    let found <- grep_text (String.concat base "/link") "needle";
+    let _ <- exec_cmd "rm" ["-rf", base];
+    IO.pure found
+}
+
+/// The depth bounded walk names the file, not just the match line, so a
+/// caller can tell which of several hits came from where.
+def grep_text (dir : String) (pat : String) : IO Bool := do {
+    let j : Json := Json.make_object (Map.insert "pattern" (Json.make_str pat)
+        (Map.insert "path" (Json.make_str dir) BTreeMap.empty));
+    let r <- ResultT.run (grep_run "g2" j);
+    IO.pure (content_has r "link/f.txt:1:needle here")
+}
+
+def content_has (r : Result String Content) (needle : String) : Bool :=
+    match r {
+        Result.err _ => false,
+        Result.ok c => match c { Content.tool_result _ out is_err => Bool.and (Bool.not is_err) (String.contains out needle), _ => false },
+    }

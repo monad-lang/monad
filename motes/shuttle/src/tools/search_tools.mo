@@ -16,10 +16,12 @@ use json::json {Json}
 /// argument names (live-verified against Ollama, see `file_tools.mo`).
 
 def grep_params : List (Pair String Json) :=
-    [str_param "pattern" "The text pattern to search for", str_param "path" "Absolute path of the file or directory to search"]
+    [str_param "pattern" "The text pattern to search for",
+        str_param "path" "Absolute path of the file or directory to search",
+        bool_param "follow_links" "Follow symlinks (default true). The walk is depth-bounded and loop-safe; pass false to stay on real paths (git grep, which never descends a link)."]
 
 pub def GrepTool.spec : ToolSpec :=
-    { name := "grep", description := "Search file contents recursively for a pattern.", schema := params_schema grep_params }
+    { name := "grep", description := "Search file contents recursively for a pattern. Follows symlinked directories by default, within a bounded depth and with loops detected, so a search under a linked path (e.g. a `plans/` symlink) reaches its files; pass follow_links=false to stay on real paths.", schema := params_schema grep_params }
 
 pub def GrepTool.impl : ToolImpl :=
     { spec := GrepTool.spec, cap := Capability.read, run := grep_run }

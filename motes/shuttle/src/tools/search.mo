@@ -111,9 +111,25 @@ def search_truncate_bytes (id : String) (c : Child) (acc : String) : IO Content 
 /// `.gitignore` respected, binaries skipped); elsewhere, or for a path git
 /// rejects (rc > 1), plain `grep -rnI` with the usual build directories
 /// pruned (`target*` covers `target-rust/` and `target-monad/`).
+///
+/// SYMLINKS. Neither `git grep` nor `grep` descends a symlink, so a search
+/// under a directory that is a link -- `plans/` in this very repo points at
+/// the external plans repo -- silently found nothing, and "no matches" read
+/// as "the term is not there" (a false negative is the worst failure a
+/// search can have). `$3` = 1 (the `follow_links` argument, default true)
+/// walks the tree with `find -L` and greps the FILES it names, bounded
+/// exactly as `glob_script` bounds its walk: `-maxdepth`
+/// (`WEAVER_GREP_MAXDEPTH`, default 24), GNU find's own loop detection, and
+/// the spawn's `timeout` plus the line/byte caps. `$3` = 0 keeps `git grep`
+/// and the plain `grep`, which is faster and never leaves the work tree.
 pub def grep_script : String :=
     String.concat_list [
         "exec 2>&1; ",
+        "if [ \"$3\" = 1 ]; then ",
+        "depth=\"${WEAVER_GREP_MAXDEPTH:-24}\"; ",
+        "find -L \"$2\" -maxdepth \"$depth\" \\( -name .git -o -name 'target*' -o -name node_modules -o -name build \\) -prune -o -type f -print0 ",
+        "| xargs -0 -r grep -HnI -e \"$1\" --; rc=$?; ",
+        "[ $rc -le 1 ] && exit $rc; exit 0; fi; ",
         "git grep -n -I --untracked --exclude-standard -e \"$1\" -- \"$2\" 2>/dev/null; rc=$?; ",
         "[ $rc -le 1 ] && exit $rc; ",
         "exec grep -rnI --exclude-dir=.git --exclude-dir='target*' --exclude-dir=node_modules --exclude-dir=build -- \"$1\" \"$2\""
@@ -152,12 +168,18 @@ pub def glob_script : String :=
         "walk \"$2\" \"$1\" | awk '!seen[$0]++'"
     ]
 
+/// `follow_links` (optional, default true) is read off the raw JSON like
+/// `glob`'s, and is what lets a search reach a symlinked directory.
 pub def grep_run (id : String) (j : Json) : ResultT String IO Content :=
     match GrepArgs.deserialize_json j {
         Result.err e => ResultT.mk (return (Result.ok (tool_err id e))),
         Result.ok args =>
             ResultT.mk (do {
-                let c <- search_spawn id grep_script args.pattern args.path "";
+                let follow : String := match bool_of_key "follow_links" j {
+                    Option.none => "1",
+                    Option.some b => if b then "1" else "0",
+                };
+                let c <- search_spawn id grep_script args.pattern args.path follow;
                 return (Result.ok c)
             }),
     }
