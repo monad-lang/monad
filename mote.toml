@@ -111,6 +111,7 @@ members = [
   "motes/trellis_ui",
   "motes/trellis",
   "motes/lean",
+  "motes/understory",
 ]
 
 # Shared dependency sources, inherited by members with `workspace = true`.
@@ -319,6 +320,14 @@ path = "motes/xml_html"
 
 [workspace.dependencies.yaml]
 path = "motes/yaml"
+
+# A browser engine (plans/products/understory-architecture.md). A CONSUMER
+# mote: nothing in the compiler imports it, so it is not in
+# `scripts/build-self-hosted.sh`'s scan or `nix/monad.nix`'s `compilerSrc`.
+# `docgen` reaching `oak` is what makes those lists non-empty elsewhere; a new
+# consumer mote joins them only when it becomes a compiler input.
+[workspace.dependencies.understory]
+path = "motes/understory"
 
 # The two-rung bootstrap for a feature-gated native -- see
 # scripts/bootstrap_next.mo's header and bootstrap/next-features.txt.

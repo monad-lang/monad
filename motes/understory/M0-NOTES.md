@@ -1,0 +1,211 @@
+# M0 landed — review notes and drift against `plans/products/understory-architecture.md`
+
+The plan document lives in a **separate repo** (`/home/anderscs/src/monad-plans`,
+reachable here as the git-ignored `plans/` symlink). This session could not write
+it, so the corrections and findings from landing M0 are recorded here instead. They
+should be folded into the plan (as a `plan:`-prefixed commit in that repo) the next
+time it is edited.
+
+Landed: `motes/understory/` — `mote.toml`, `src/types.mo`, `src/stage.mo`,
+`src/reference.mo`, `src/lib.mo`, `src/tests/frame_tests.mo`, plus the
+`motes/understory` entry in the root `mote.toml` `[workspace] members` and
+`[workspace.dependencies]`.
+
+Verified on HEAD `74d9b3c` with `monad` (nightly `nightly-2026-12-02-7a9bd5e2`):
+
+- `monad check motes/understory` — 5 files, 0 errors (at the default affine mode,
+  `error`; no `[affine]` exception was needed).
+- `monad test motes/understory` — 20/20.
+- `monad fmt --check motes/understory` — clean.
+- `monad check motes/canopy_layout motes/canopy_paint motes/canopy` — 0 errors,
+  258 warnings (all pre-existing; those motes carry `[affine] mode = "warn"`).
+
+---
+
+## 1. Decisions taken (user, 2026-12-05) — plan §"Repo" and §10 Q2 now answered
+
+| Question | Decision | Where the plan should record it |
+|---|---|---|
+| Where does Understory live? | **`motes/understory/` in the Monad workspace**, not a standalone `../understory` workspace | The header table's `Repo` row |
+| M3 layout vs `motes/canopy_layout`? | **A NEW block/inline solver in Understory, reusing the geometry vocabulary** (`Point`/`Size`/`Rect`/`Edges`), not extending `canopy_layout`'s flex model | §2 and §8's M3 row |
+| M2 CSS? | **A shared `motes/css` mote**, i.e. adopt `library-ideas/css.md` Phases 0–4 rather than a private parser | §10 Q2 — answered **yes, extract it** |
+| First scope? | **M0 only**, then re-plan from what it teaches | §8 |
+
+---
+
+## 2. Drift found against the plan (for §2, §5.4, §6.2, §9)
+
+### §2 substrate table — four rows are stale
+
+The table says box layout, display lists and font metrics are **Absent**. They are
+not, and M3/M5 should align with what exists rather than inventing a second
+vocabulary:
+
+| Plan said | Tree at `74d9b3c` |
+|---|---|
+| **Box layout** absent | `motes/canopy_layout`: a pure measure/arrange solver over a `LayoutSpec` ADT (leaf / flex / overlay / sized / box), with `Point`/`Size`/`Rect`/`Edges`, `Rect.contains`, `Rect.pad`/`expand`/`intersect`, `lines_of` greedy wrapping, and a `TextMetrics` seam. 40+ golden tests. |
+| **Display list / paint** absent | `motes/canopy/src/display.mo`: `DisplayItem` with `draw`/`chrome`/`caret`/`selection`/`push_clip`/`pop_clip`, `DisplayList`, `offset_items`, `scale_items`. P8's nesting property already has a representation. |
+| **Font metrics / text shaping** absent | `motes/canopy_text`: TrueType (`sfnt`/`cmap`/`glyf`/`kern`) parsing, `Font.measure`/`prefix_width`, and word-based greedy `linebreak.wrap`/`breaks`. §6's "fixed-advance approximation" is a *choice*, not a limitation. |
+| **CSS** absent | Still true. `oak_ui/src/css.mo` only *emits* CSS strings. `motes/css` is 0% (`library-ideas/css.md`). |
+
+### §5.4 — OBSOLETE: instance signatures ARE now checked
+
+§5.4 says "an instance method's signature is never compared to its class
+declaration" and calls it a limitation the proof obligations depend on. **It is
+fixed.** On `74d9b3c` this compiles no longer:
+
+```monad,ignore
+pub class Peek A { def peek : A -> Pair A A }
+pub struct Line { used : I64 }
+pub instance Peek Line { def peek (l : Line) (extra : I64) : Line := l }
+```
+
+It now reports
+
+```
+error: instance method `peek` of class `Peek` has type (Line -> (I64 -> Line)),
+but the class declares (Line -> (Pair Line Line)) in Peek.peek
+```
+
+(`lang/src/typecheck/diagnostic.mo:136`, the `instance_method_signature` arm, pinned
+by `lang/src/tests/typecheck_negative_tests.mo:781` under the heading
+"Instance methods against their class (ISSUE-14)"). The proof obligations P3/P4/P7
+are therefore stronger than §5.4 states: the dictionary *is* checked against the
+interface. `implementations/instance-method-signature-unchecked.md` needs closing.
+
+### §1.1 / §6.2 — `BEq` instances are not where the plan says
+
+§6.2 says "`List`, `Pair` and records already have instances". Measured:
+
+- `BEq (List A)` is in **`std/src/list.mo:43`**, not `init`. Without `use std::list`
+  it does not resolve (`no instance of BEq for (List I64)`).
+- **`Pair` has no `BEq` instance at all** (`no instance of BEq for (Pair I64 I64)`).
+- A record needs `#[derive BEq]` (from `std::derive`), and it works over a record
+  whose fields all have instances. `Rect` had none, so `motes/understory` writes one.
+
+Consequence for P6: `Frame` equality needed three hand-written/derived instances
+(`Rect`, `NodeKey`, `Box`) plus derived ones on `Command`/`Frame`, not "records
+already have instances".
+
+### §9 gap 5 — the `derive_copy` failure has TWO causes
+
+The gap records that a missing `use std::derive {derive_copy}` silently no-ops and
+surfaces as an affine error. Reproduced. But `canopy_layout/src/types.mo` records a
+second, independent cause: the derive macro is registered by `std::derive`, so a
+mote that depends on `init` alone cannot use it at all ("no macro named `Copy`" /
+"unknown derive target `Copy`"). `canopy_layout` writes its `Copy` instances by hand
+for exactly this reason, and `motes/understory` does the same.
+
+### §9 gap 8 — still true
+
+`combine.scoped` is still private (`std/src/concurrent/combine.mo:180`, `def scoped`,
+no `pub`). Only `sleepIO`, `all`, `race`, `timeout` are public.
+
+### §6.2 — `Document` needs an arena, and the plan's sketch has none
+
+The plan's `Document` is `{ roots, generation }`, but §6.2's own prose says a
+document is "a flat `List Node`". The landed type carries `nodes : List Node` as
+well, because a `NodeKey` that indexes nothing is not a key.
+
+---
+
+## 3. NEW finding — the affine rule blocks P6 as literally worded
+
+This is the one finding M0 produced that changes a gate's *wording*, and it belongs
+in §7/§9.
+
+A `Frame` and a `Document` are affine, so **a test cannot reuse one binding**. Both
+of these are rejected, the first with "`f` : Frame is used 2 times but is affine":
+
+```monad,ignore
+let f := frame doc sheets vp in
+Bool.and (I64.beq (Frame.box_count f) 0i64) (I64.beq (Frame.command_count f) 0i64)
+```
+
+```monad,ignore
+let d := doc_of 4 in
+let a := frame d no_sheets vp in
+let b := frame d no_sheets vp in
+a == b
+```
+
+That is §1.1's design working as intended — a frame is produced once and consumed
+once — but it means **P6 ("run `frame` at 1/2/4/8 fibers and compare with `==`) is
+not writable as one document fed to several runs.** The honest form of the test is
+*two equal inputs*, which is what `frame_tests.mo` does (`doc_of n` is pure, so
+calling it twice yields two equal values). The alternative, if a genuinely shared
+input is wanted, is to rebuild the document per run through `Shared`, which makes
+the test measure something else.
+
+Two consequences worth stating in the plan:
+
+1. P6's gate should be reworded to "`frame` on *equal* documents at 1/2/4/8 fibers
+   gives equal frames".
+2. **One assertion per test** is a consequence rather than a style preference: a
+   test that asks two questions about one value needs two values. This shows up
+   throughout `frame_tests.mo` and will shape every later test file.
+
+Note also that `#[derive Copy]` does **not** apply to `Frame`/`Document` by design:
+giving a `Document` a `Copy` instance would let two threads each think they own it,
+which is the exact hazard the rule exists to prevent. `motes/understory` gives
+instances only to `NodeKey`, `Viewport`, `Attr`, `Stylesheet` (identifiers and
+geometry, where reading a field twice is ordinary) and to `Stage` (a bundle of
+immutable closures, needed for `Stage.with_paint` and friends to compose).
+
+---
+
+## 4. Minor corrections
+
+- **`I64` has `lt`/`gt` and no `le`** (`init/src/number.mo:217,220`). Code that
+  wants "count reached zero" writes `if I64.lt count 1i64 then ...`, not `le count
+  0i64`. Worth knowing before M3's loops.
+- §5.2's `Specificity` snippet's trailing sentence ("nothing checks that it does,
+  which is §5.4") is obsolete along with §5.4.
+- §9 gap 4 (`String.get_char` decodes per call) is still true; `motes/canopy_text`
+  works around it the way the gap describes.
+- §9 gap 3's citation `runtime/src/runtime_core.c:1255` is correct (re-verified).
+  The comment lives at `:1255`; `monad_release` itself is at
+  `platform_posix.c:87`.
+
+---
+
+## 4b. NEW finding — a bare type name in this mote collides with `canopy`
+
+`motes/canopy/src/headless.mo:36` already declares `pub type Frame (Msg : Type)`,
+a single-constructor parameterised type. M0's frame struct was called `Frame` at
+first, and `scripts/check-style-ratchet.sh` failed with
+`wide_positional_pattern_violation: 421 -> 432 (+11)`: the style metrics key wide
+positional patterns by **bare** type name across the whole corpus, so a second
+`Frame` (a `struct`, i.e. a "named field type") reclassified `canopy`'s eleven
+convertible-struct patterns as violations. Nothing failed to *compile* —
+whole-program qualification kept the two apart — so this is exactly the class of
+problem the plan's §9 gap log should carry: the ratchet is what noticed.
+
+The type is therefore `EngineFrame`. Two things worth carrying into M1–M7:
+
+- The plan's `Frame` name is not available in the workspace scope while `canopy`
+  declares `Frame`. Either this mote's is `EngineFrame` (chosen) or `canopy`'s is
+  renamed; the plan should say which.
+- **Before adding any type to this mote, grep the corpus for the bare name.** The
+  names already taken that matter for a browser engine are `Frame` (canopy),
+  `Command` (oak/trunk and `cli`), `Node` (`xml_html`, `oak`), `Element` (oak/trunk),
+  `Primitive` (canopy), `Size`/`Rect`/`Point`/`Edges` (`canopy_layout` — shared on
+  purpose here). `Command` and `Box` survived only because the corpus's existing
+  ones are multi-constructor sums or already-named types, which is luck rather than
+  design.
+
+---
+
+## 5. What M0 did NOT build, and why (matching the plan's own order)
+
+- **No `StageDescriptor`/`Requires`/`satisfied`** (§4.1). Capability checking is
+  M6's job and it needs Loom's `Loader`, which is landed (`motes/loom/src/loader.mo`)
+  but whose *contract* Understory has not yet needed. Building a capability checker
+  with nothing to check against is the speculation §3.3 argues against.
+- **No `StyledTree` type.** `Stage.style`'s output is a `Document` for now. M2
+  designs the real type; inventing a placeholder would give that change a migration
+  to pay for.
+- **No fibers.** M4. `Stage`'s fields have no `IO` in their types, which is the
+  property M4 relies on.
+- **No P1–P8 proof statements.** They land with the stage each one constrains, so an
+  obligation is never recorded against a function that does not exist.

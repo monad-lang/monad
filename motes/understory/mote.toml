@@ -1,0 +1,65 @@
+# Understory: a browser engine -- parse, style, layout, paint.
+#
+# `plans/products/understory-architecture.md`. The engine turns a byte string of
+# HTML plus a set of stylesheets into a display list, through five PURE
+# functions and one driver:
+#
+#     bytes --parse--> Document --style--> StyledTree --layout--> List Box --paint--> DisplayList
+#
+# The one invariant (the plan's S0): a frame is a pure function of
+# `(Document, List Stylesheet, Viewport)`. No stage reads or writes global
+# state, and no stage's output depends on how many threads ran it. That is what
+# makes layout parallel by construction (S3) and makes the parallelism claim
+# TESTABLE -- run `frame` at 1, 2, 4 and 8 fibers and compare with `==` (P6).
+#
+# M0 is what this manifest declares today: the types, the stage seam, four
+# deliberately trivial reference stages, and the `frame` skeleton that wires
+# them (S8's M0 row; gate: "types check; identity pipeline round-trips"). The
+# CSS parser, the block/inline layout solver, fibers, Loom stage descriptors and
+# the P1-P8 proof obligations are later milestones and are NOT declared as
+# dependencies here yet -- a mote that imports a mote it does not use would make
+# the build pay for a speculation.
+#
+# Where the later milestones get their pieces:
+#
+#   * CSS (M2) is a SHARED mote, `motes/css`, owning the tokenizer, the selector
+#     matcher, the cascade and specificity (plans/library-ideas/css.md Phases
+#     0-4). It is deliberately markup-agnostic and imports neither `understory`
+#     nor `xml_html`, so `oak_ui` can consume it too. Understory's style stage is
+#     a consumer of it, not a copy of it.
+#   * Layout (M3) is a NEW solver in this mote, reusing the GEOMETRY VOCABULARY
+#     (`Point`/`Size`/`Rect`/`Edges`) from `canopy_layout` rather than extending
+#     that mote's flex model with CSS block/inline flow. `canopy_layout` is a
+#     measure/arrange solver for a `LayoutSpec` ADT whose `Rect.contains` and
+#     `lines_of` are exactly the shapes P5 and the v1 inline flow need; the
+#     block/inline semantics are CSS's, not Canopy's, and entangling them would
+#     put a second consumer's requirements into a mote that is already done.
+#   * Markup (M1) is `motes/xml_html`, which owns `Html.Node` and its serializer.
+#     It has no `Html.parse` yet (plan S9 gap 7), so M1 either builds one there
+#     or consumes one that lands there first.
+[mote]
+name = "understory"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[dependencies.init]
+workspace = true
+
+# `std` only for `std::list`'s `BEq (List A)` instance. `init` declares the
+# `BEq` class and the scalar instances but NOT the list one, so a `Frame`
+# comparison -- which is the whole of P6's test and most of this mote's own
+# tests -- does not resolve without it. The same dependency `canopy_layout`
+# carries for the same kind of reason.
+[dependencies.std]
+workspace = true
+
+# The geometry vocabulary (`Point`, `Size`, `Rect`, `Edges`) and their
+# hand-written `Copy` instances. Understory's own solver arrives at M3; M0 needs
+# the types alone, and a second, structurally identical `Rect` would make every
+# conversion between the two explicit for no gain (the argument
+# `motes/canopy_paint/mote.toml` makes for sharing the same vocabulary).
+[dependencies.canopy_layout]
+workspace = true
