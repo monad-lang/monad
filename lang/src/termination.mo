@@ -630,7 +630,7 @@ def body_mentions_cases (cases : List MatchCase) (key : String) : Bool :=
         List.empty => false,
         List.cons c rest =>
             match c {
-                MatchCase.mk _cname _cargs cbody _fp _tn =>
+                MatchCase.mk { body := cbody, .. } =>
                     if body_mentions cbody key then true else body_mentions_cases rest key,
             },
     }
