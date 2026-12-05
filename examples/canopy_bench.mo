@@ -22,6 +22,42 @@
 // the reported number is the TOTAL, so a stage that costs microseconds shows as
 // 0 rather than as rounding noise.
 //
+// ## Two frames, and why they are different
+//
+// `raster_ms` and `warm_ms` are both totals of 20 calls, but they do NOT measure the
+// same thing, and reading them as "the frame is N ms" is wrong in both directions.
+// `time_raster_go` threads the glyph cache across its iterations, so it is ONE cold
+// frame followed by NINETEEN warm ones; and `warm_ms` reuses the first pass's caches,
+// so it is twenty warm ones. The per-frame numbers are therefore
+//
+//     cold frame  ~= mask1_ms                      (build every distinct glyph's mask)
+//     warm frame  ~= blit_ms / iterations
+//
+// and they answer different questions. A WARM frame -- what a running app pays while
+// nothing scrolls -- draws text from cached masks: it shapes nothing, rasterizes
+// nothing, and never calls `coverage.pixel_coverage` at all. A COLD frame pays for
+// one rasterization of each distinct glyph, and THAT is where coverage sits.
+//
+// Attribution, on this workstation (20 iterations unless noted):
+//
+//   stage        ms/iter   what it isolates
+//   ----------   -------   -------------------------------------------------------
+//   layout          1.4    `frame_of`: the solve plus the display list
+//   mask1_ms      238      ONE pass of `glyph_mask` over the distinct glyphs --
+//                          i.e. the coverage integrator, and the cold frame
+//   shape_ms        0.6    `shape` over every run (cold frame only)
+//   blit_ms        31      compositing the cached masks (the warm frame)
+//   clip_ms         3      the same walk with an empty clip: per-GLYPH overhead,
+//                          i.e. the cache lookup plus the traversal
+//   lookup_ms       2.5    `find_shaped` + `find_mask` over the warm caches
+//   clear_ms        0.5    the whole-surface clear
+//   rects_ms        0.5    every `fill_rect`/`stroke_rect` primitive
+//   upload_ms       0.5    the whole-frame texture upload
+//
+// So coverage is ~87% of a COLD frame and ~0% of a warm one, and this benchmark
+// exists because the plan used to assert "text is ~90% of a frame" without saying
+// which frame.
+//
 // Run it with `scripts/check-canopy-bench.sh`, which asserts a budget.
 #![mote {
     name := "canopy_bench",
@@ -30,14 +66,17 @@
 }]
 
 use canopy::types {Element, FontId, Primitive}
-use canopy_layout {Align, Edges, Length, Rect, TextMetrics}
+use canopy_layout {Align, Edges, Length, Point, Rect, TextMetrics}
 use canopy_paint {Color}
-use canopy_raster {Canvas, Canvas.clear, Canvas.new, ImageStore}
+use canopy_raster {
+    Canvas, Canvas.clear, Canvas.new, Clip, Clip.full, ImageStore, MaskEntry, ShapedRun, blit_mask,
+    find_mask, find_shaped, font_key, glyph_mask,
+}
 use canopy_desktop {
     Caches, Painted, area_of, blit, frame_of, paint_font_images_cached, pixel_is,
     pixels_of, show,
 }
-use canopy_text {Font, font, metrics}
+use canopy_text {Font, font, metrics, Glyph, Glyph.gid, Shaped, Shaped.glyphs, shape}
 use sdl3 {
     SdlError, SdlError.message, Window, Window.close, Window.create, close, init, ticks,
 }
@@ -200,6 +239,293 @@ def time_prims_go (c : Canvas) (m : TextMetrics) (face : Font) (prims : List Pri
         time_prims_go c m face prims (I64.sub n 1i64) (I64.add acc spent) kept
     }
 
+// ═══ Attribution ═══
+//
+// `warm_ms` and `raster_ms` say what a frame COSTS but not where the cost sits, and
+// the difference matters: the plan blamed the coverage integrator for text being
+// "~90% of a frame", but a WARM frame draws text from cached glyph masks and so
+// never calls `pixel_coverage` at all. Attributing the frame needs three separate
+// measurements, each isolating one stage:
+//
+//   * `shape_ms`  -- `shape` over every run. What a frame pays to turn its strings
+//                    into positioned glyphs, with no outline touched.
+//   * `mask_ms`   -- `glyph_mask` over every DISTINCT glyph job. This is the one that
+//                    contains `pixel_coverage`, so it is the number the plan's
+//                    scanline-accumulator question is actually about.
+//   * `lookup_ms` -- `find_shaped` + `find_mask` over the warm caches. A warm frame
+//                    pays this INSTEAD of shaping and masking, and both lookups are
+//                    linear scans of association lists, so it is not free.
+//
+// The glyphs are gathered ONCE (`jobs_of`), outside every timed loop, so `mask_ms`
+// cannot silently include the shaping that found them -- the same class of mistake
+// as a benchmark that registers no font and measures placeholder boxes.
+
+/// One text run of the frame, as the timing loops replay it.
+pub struct Run {
+    text : String,
+    px : F64,
+}
+
+/// One glyph to rasterize: the id and the pixel size. `mask_ms` walks these.
+pub struct Job {
+    gid : I64,
+    px : F64,
+}
+
+/// The frame's text runs, gathered once.
+#[terminating]
+def runs_of (prims : List Primitive) (acc : List Run) : List Run :=
+    match prims {
+        List.empty => List.reverse acc,
+        List.cons p rest =>
+            match p {
+                Primitive.text_run o f px t col =>
+                    let _ : Point := o in
+                    let _ : FontId := f in
+                    let _ : Color := col in
+                    runs_of rest (List.cons { text := t, px := px } acc),
+                _ => runs_of rest acc,
+            },
+    }
+
+/// Every glyph of `rs`, flattened -- the jobs `lookup_ms` replays.
+#[terminating]
+def jobs_of (face : Font) (rs : List Run) : List Job :=
+    jobs_go face rs List.empty
+
+/// The DISTINCT glyphs of `rs`: one job per `(gid, px)`.
+///
+/// This is what a cold frame actually rasterizes. `jobs_of` answers one job per glyph
+/// INSTANCE (233 of them in this view, against 23 distinct), and a frame masks the
+/// first instance of each and finds the rest in its cache -- so timing `glyph_mask`
+/// over the instance list measured a cold frame about ten times over. Deduping here
+/// is what makes `mask_ms` and `raster_ms` the same quantity.
+#[terminating]
+pub def distinct_jobs (jobs : List Job) (acc : List Job) : List Job :=
+    match jobs {
+        List.empty => List.reverse acc,
+        List.cons j rest =>
+            if have_job acc j (List.length acc)
+            then distinct_jobs rest acc
+            else distinct_jobs rest (List.cons j acc),
+    }
+
+/// Whether `acc` already holds `j`, by `(gid, px)`.
+#[terminating]
+def have_job (acc : List Job) (j : Job) (fuel : I64) : Bool :=
+    if I64.lt fuel 1i64
+    then false
+    else
+        match acc {
+            List.empty => false,
+            List.cons k rest =>
+                if Bool.and (I64.beq k.gid j.gid) (F64.beq k.px j.px)
+                then true
+                else have_job rest j (I64.sub fuel 1i64),
+        }
+
+#[terminating]
+def jobs_go (face : Font) (rs : List Run) (acc : List Job) : List Job :=
+    match rs {
+        List.empty => List.reverse acc,
+        List.cons r rest =>
+            let sh : Shaped := shape face r.text r.px in
+            jobs_go face rest (jobs_of_run (Shaped.glyphs sh) r.px acc),
+    }
+
+#[terminating]
+def jobs_of_run (gs : List Glyph) (px : F64) (acc : List Job) : List Job :=
+    match gs {
+        List.empty => acc,
+        List.cons g rest =>
+            jobs_of_run rest px (List.cons { gid := Glyph.gid g, px := px } acc),
+    }
+
+/// Time `shape` over every run, `iterations` times.
+def time_shape (face : Font) (rs : List Run) : I64 := time_shape_go face rs iterations 0i64
+
+#[terminating]
+def time_shape_go (face : Font) (rs : List Run) (n : I64) (acc : I64) : I64 :=
+    if I64.lt n 1i64
+    then acc
+    else
+        let t0 : I64 := ticks unit in
+        let width : F64 := shape_all face rs in
+        let spent : I64 := I64.sub (ticks unit) t0 in
+        time_shape_go face rs (I64.sub n 1i64) (I64.add acc (I64.add spent (I64.mul 0i64 (F64.to_i64 width))))
+
+/// The summed width of every run shaped once, so the walk cannot be dropped.
+#[terminating]
+def shape_all (face : Font) (rs : List Run) : F64 :=
+    match rs {
+        List.empty => 0.0,
+        List.cons r rest =>
+            let sh : Shaped := shape face r.text r.px in
+            let here : F64 := sh.width in
+            here + shape_all face rest,
+    }
+
+/// Time `glyph_mask` over every job, `n` times: the coverage integrator.
+def time_masks (face : Font) (jobs : List Job) (n : I64) : IO I64 :=
+    time_masks_go face jobs n 0i64
+
+#[terminating]
+def time_masks_go (face : Font) (jobs : List Job) (n : I64) (acc : I64) : IO I64 :=
+    if I64.lt n 1i64
+    then IO.pure acc
+    else do {
+        let t0 : I64 := ticks unit;
+        let built <- masks_all face jobs 0i64;
+        let spent : I64 := I64.sub (ticks unit) t0;
+        time_masks_go face jobs (I64.sub n 1i64) (I64.add acc (I64.add spent (I64.mul 0i64 built)))
+    }
+
+#[terminating]
+def masks_all (face : Font) (jobs : List Job) (acc : I64) : IO I64 :=
+    match jobs {
+        List.empty => IO.pure acc,
+        List.cons j rest => do {
+            let m <- glyph_mask face j.gid j.px 0.0 0.0;
+            let _ : MaskEntry := m;
+            masks_all face rest (I64.add acc 1i64)
+        },
+    }
+
+/// Time blitting every glyph's ALREADY-BUILT mask, `iterations` times.
+///
+/// This is the other half of a warm frame: the masks are in the cache, so the frame
+/// pays no rasterization and no shaping -- only the per-pixel composite of each mask
+/// onto the canvas. Measured separately because it is the number the plan's
+/// coverage question turns out NOT to be about.
+def time_blits (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry) : IO I64 :=
+    time_blits_go c face jobs cache iterations 0i64
+
+#[terminating]
+def time_blits_go (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry) (n : I64)
+    (acc : I64) : IO I64 :=
+    if I64.lt n 1i64
+    then IO.pure acc
+    else do {
+        let t0 : I64 := ticks unit;
+        let drawn <- blits_all c face jobs cache 0i64;
+        let spent : I64 := I64.sub (ticks unit) t0;
+        time_blits_go c face jobs cache (I64.sub n 1i64) (I64.add acc (I64.add spent (I64.mul 0i64 drawn)))
+    }
+
+/// Blit every job's cached mask, one glyph position apart along a line.
+#[terminating]
+def blits_all (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry) (i : I64)
+    : IO I64 :=
+    match jobs {
+        List.empty => IO.pure i,
+        List.cons j rest =>
+            match find_mask cache face j.gid j.px {
+                Option.none => blits_all c face rest cache i,
+                Option.some m => do {
+                    let x : F64 := I64.to_f64 (I64.mul (I64.sub i (I64.mul (I64.div i 40i64) 40i64)) 16i64);
+                    let y : F64 := I64.to_f64 (I64.mul (I64.div i 40i64) 18i64);
+                    let _ <- blit_mask c m (F64.add x 8.0) (F64.add y 14.0) paper (Clip.full c);
+                    blits_all c face rest cache (I64.add i 1i64)
+                },
+            },
+    }
+
+/// Time the same walk with a clip that admits no pixel: the blit's per-GLYPH cost
+/// (traversal plus cache lookup) with none of its per-PIXEL cost.
+def time_blits_clipped (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry)
+    : IO I64 :=
+    time_blits_clipped_go c face jobs cache iterations 0i64
+
+#[terminating]
+def time_blits_clipped_go (c : Canvas) (face : Font) (jobs : List Job)
+    (cache : List MaskEntry) (n : I64) (acc : I64) : IO I64 :=
+    if I64.lt n 1i64
+    then IO.pure acc
+    else do {
+        let t0 : I64 := ticks unit;
+        let seen <- clipped_all c face jobs cache 0i64;
+        let spent : I64 := I64.sub (ticks unit) t0;
+        time_blits_clipped_go c face jobs cache (I64.sub n 1i64)
+            (I64.add acc (I64.add spent (I64.mul 0i64 seen)))
+    }
+
+#[terminating]
+def clipped_all (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry) (i : I64)
+    : IO I64 :=
+    match jobs {
+        List.empty => IO.pure i,
+        List.cons j rest =>
+            match find_mask cache face j.gid j.px {
+                Option.none => clipped_all c face rest cache i,
+                Option.some m => do {
+                    let _ <- blit_mask c m 8.0 14.0 paper Clip.none;
+                    clipped_all c face rest cache (I64.add i 1i64)
+                },
+            },
+    }
+
+/// The total number of pixels the glyph masks cover, so `mask_ms` can be reported as
+/// a per-pixel cost rather than an opaque total. Uses the warm cache (a mask's own
+/// `w` x `h` is the area the coverage walk visited).
+#[terminating]
+def mask_pixels (face : Font) (jobs : List Job) (cache : List MaskEntry) : I64 :=
+    match jobs {
+        List.empty => 0i64,
+        List.cons j rest =>
+            let here : I64 :=
+                match find_mask cache face j.gid j.px {
+                    Option.some m => I64.mul m.w m.h,
+                    Option.none => 0i64,
+                } in
+            I64.add here (mask_pixels face rest cache),
+    }
+
+/// Time the WARM frame's lookups: `find_shaped` per run, `find_mask` per job.
+def time_lookup (face : Font) (rs : List Run) (jobs : List Job) (caches : Caches) : I64 :=
+    time_lookup_go face rs jobs caches iterations 0i64
+
+#[terminating]
+def time_lookup_go (face : Font) (rs : List Run) (jobs : List Job) (caches : Caches) (n : I64)
+    (acc : I64) : I64 :=
+    if I64.lt n 1i64
+    then acc
+    else
+        let t0 : I64 := ticks unit in
+        let hits : I64 := I64.add (shaped_hits face rs (Caches.shaped caches))
+            (mask_hits face jobs (Caches.masks caches)) in
+        let spent : I64 := I64.sub (ticks unit) t0 in
+        time_lookup_go face rs jobs caches (I64.sub n 1i64)
+            (I64.add acc (I64.add spent (I64.mul 0i64 hits)))
+
+#[terminating]
+def shaped_hits (face : Font) (rs : List Run) (cache : List ShapedRun) : I64 :=
+    match rs {
+        List.empty => 0i64,
+        List.cons r rest =>
+            let key : I64 := font_key face in
+            let hit : Option Shaped := find_shaped cache key r.px r.text in
+            let here : I64 :=
+                match hit {
+                    Option.some sh => I64.add 1i64 (I64.mul 0i64 (List.length (Shaped.glyphs sh))),
+                    Option.none => 0i64,
+                } in
+            I64.add here (shaped_hits face rest cache),
+    }
+
+#[terminating]
+def mask_hits (face : Font) (jobs : List Job) (cache : List MaskEntry) : I64 :=
+    match jobs {
+        List.empty => 0i64,
+        List.cons j rest =>
+            let hit : Option MaskEntry := find_mask cache face j.gid j.px in
+            let here : I64 :=
+                match hit {
+                    Option.some m => I64.add 1i64 (I64.mul 0i64 m.w),
+                    Option.none => 0i64,
+                } in
+            I64.add here (mask_hits face rest cache),
+    }
+
 pub struct Raster {
     ms : I64,
     caches : Caches,
@@ -292,6 +618,20 @@ def stages (w : Window) (m : TextMetrics) (metrics_ms : I64) (face : Font) : IO 
     let text_only : List Primitive := only_text all;
     let rects_ms <- time_prims c rects_only m face first.caches;
     let text_ms <- time_prims c text_only m face first.caches;
+    // Attributed: WHERE inside the text stage the time goes. A warm frame pays
+    // `lookup_ms` instead of `shape_ms + mask_ms`, so those three numbers are mutually
+    // exclusive states of one frame, not additive slices.
+    let rs : List Run := runs_of text_only List.empty;
+    let jobs : List Job := jobs_of face rs;
+    let shape_ms : I64 := time_shape face rs;
+    let uniq : List Job := distinct_jobs jobs List.empty;
+    let mask_ms <- time_masks face uniq iterations;
+    // One iteration as well: if 20 iterations are not ~20x this, the loop itself is
+    // measuring allocation pressure rather than glyph coverage.
+    let mask1_ms <- time_masks face uniq 1i64;
+    let blit_ms <- time_blits c face jobs (Caches.masks first.caches);
+    let clip_ms <- time_blits_clipped c face jobs (Caches.masks first.caches);
+    let lookup_ms : I64 := time_lookup face rs jobs first.caches;
     let upload_ms <- time_upload w c;
     // One probe, timed separately: it is a whole-surface readback, and the pixel
     // gates pay it per sampled pixel.
@@ -307,6 +647,16 @@ def stages (w : Window) (m : TextMetrics) (metrics_ms : I64) (face : Font) : IO 
     IO.println (line "canopy-bench: clear_ms " clear_ms (unit_note " calls, no prims"));
     IO.println (line "canopy-bench: rects_ms " rects_ms (unit_note " calls"));
     IO.println (line "canopy-bench: text_ms " text_ms (unit_note " calls"));
+    IO.println (line "canopy-bench: shape_ms " shape_ms (unit_note " calls, cold frame"));
+    IO.println (line "canopy-bench: mask_ms " mask_ms (unit_note " calls, cold frame"));
+    IO.println (line "canopy-bench: mask1_ms " mask1_ms " (1 call, the same glyphs)");
+    IO.println (line "canopy-bench: blit_ms " blit_ms (unit_note " calls, warm frame"));
+    IO.println (line "canopy-bench: clip_ms " clip_ms (unit_note " calls, empty clip"));
+    IO.println (line "canopy-bench: lookup_ms " lookup_ms (unit_note " calls, warm frame"));
+    IO.println (line "canopy-bench: glyphs " (I64.mul (List.length jobs) 1i64) "( instances)");
+    IO.println (line "canopy-bench: distinct " (I64.mul (List.length uniq) 1i64) " (glyphs)");
+    let pixels : I64 := mask_pixels face uniq (Caches.masks first.caches);
+    IO.println (line "canopy-bench: maskpx " pixels " (glyph pixels)");
     IO.println (line "canopy-bench: readback_ms " readback_ms " (1 probe)");
     Window.close w;
     close unit;

@@ -460,7 +460,7 @@ def shaped_run (font : Font) (px : F64) (text : String) (run : Shaped) : ShapedR
     let e : ShapedRun := { font := font_key font, px := px, text := text, run := run } in e
 
 /// The cached shaping of `text` at `(font, px)`, if this state has one.
-def find_shaped (xs : List ShapedRun) (font : I64) (px : F64) (text : String)
+pub def find_shaped (xs : List ShapedRun) (font : I64) (px : F64) (text : String)
     : Option Shaped :=
     match xs {
         List.empty => Option.none,
@@ -530,7 +530,7 @@ pub def font_key (f : Font) : I64 :=
 
 /// The cached mask for `(font, gid, px)`, if present.
 #[terminating]
-def find_mask (xs : List MaskEntry) (font : Font) (gid : I64) (px : F64) : Option MaskEntry :=
+pub def find_mask (xs : List MaskEntry) (font : Font) (gid : I64) (px : F64) : Option MaskEntry :=
     match xs {
         List.empty => Option.none,
         List.cons m rest =>
@@ -678,36 +678,44 @@ pub def blit_mask (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64) (col 
         let px : ColorBytes := Color.to_bytes col in
         let ox : I64 := I64.add (F64.to_i64 (F64.round pen_x)) m.x0 in
         let oy : I64 := I64.add (F64.to_i64 (F64.round pen_y)) m.y0 in
-        blit_rows c m ox oy px k 0i64
+        // The mask's `Shared` HANDLE is built once, here, and threaded down the walk
+        // rather than rebuilt at every pixel. `init/src/shared.mo` documents that
+        // `Shared.of` lowers to a real `monad_ctor_Shared_of` constructor (erasure is
+        // O2's work), so rebuilding it inside `blit_cols` was per-pixel work for a
+        // loop invariant. MEASURED, honestly: hoisting it changed nothing on this
+        // host (`blit_ms` 699 -> 692 over 20 calls, inside noise), so this is a
+        // clarity fix rather than a speed one -- the blit's cost is in `Canvas.blend`,
+        // not in the handle.
+        blit_rows c m (Shared.of m.mask) ox oy px k 0i64
 
 #[terminating]
-def blit_rows (c : Canvas) (m : MaskEntry) (ox : I64) (oy : I64) (px : ColorBytes) (k : Clip)
-    (dy : I64) : IO Unit :=
+def blit_rows (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (oy : I64)
+    (px : ColorBytes) (k : Clip) (dy : I64) : IO Unit :=
     if I64.lt (I64.sub m.h 1i64) dy
     then IO.pure Unit.unit
     else do {
-        let _ <- blit_cols c m ox oy px k dy 0i64;
-        blit_rows c m ox oy px k (I64.add dy 1i64)
+        let _ <- blit_cols c m mask ox oy px k dy 0i64;
+        blit_rows c m mask ox oy px k (I64.add dy 1i64)
     }
 
 #[terminating]
-def blit_cols (c : Canvas) (m : MaskEntry) (ox : I64) (oy : I64) (px : ColorBytes) (k : Clip)
-    (dy : I64) (dx : I64) : IO Unit :=
+def blit_cols (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (oy : I64)
+    (px : ColorBytes) (k : Clip) (dy : I64) (dx : I64) : IO Unit :=
     if I64.lt (I64.sub m.w 1i64) dx
     then IO.pure Unit.unit
     else
         let i : I64 := I64.add (I64.mul dy m.w) dx in
-        let cov : U8 := Buf.get_u8 (Shared.of m.mask) i in
+        let cov : U8 := Buf.get_u8 mask i in
         let x : I64 := I64.add ox dx in
         let y : I64 := I64.add oy dy in
         if I64.beq (U8.to_i64 cov) 0i64
-        then blit_cols c m ox oy px k dy (I64.add dx 1i64)
+        then blit_cols c m mask ox oy px k dy (I64.add dx 1i64)
         else if Clip.covers k x y
         then do {
             let _ <- Canvas.blend c x y px (U8.to_i64 cov + 0.0 |> coverage_frac);
-            blit_cols c m ox oy px k dy (I64.add dx 1i64)
+            blit_cols c m mask ox oy px k dy (I64.add dx 1i64)
         }
-        else blit_cols c m ox oy px k dy (I64.add dx 1i64)
+        else blit_cols c m mask ox oy px k dy (I64.add dx 1i64)
 
 /// A coverage byte as a `[0, 1]` fraction.
 pub def coverage_frac (by : I64) : F64 :=

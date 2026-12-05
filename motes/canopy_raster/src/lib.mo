@@ -54,7 +54,7 @@ pub use lib::raster {
     State.start_cached, State.shaped,
     damage_rects, damage_one,
     shifted, shifted_point, translate_cmds, bounds_rect, glyph_mask, blit_mask,
-    coverage_byte, coverage_frac, font_key,
+    coverage_byte, coverage_frac, font_key, find_mask, find_shaped,
 }
 
 pub use lib::coverage {

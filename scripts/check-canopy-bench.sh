@@ -12,15 +12,31 @@
 #
 #   stage        before    after
 #   font parse   300/call  ~265 total   (parsed once per process now)
-#   layout       1.1/frame 1.2/frame    (already cheap)
+#   layout       1.1/frame 1.4/frame    (already cheap)
 #   raster       68/frame ~26/frame     (caches + the mask as a Buf)
 #   upload       0.4/frame 0.5/frame    (already cheap)
 #
-# The budgets below are roughly 3x the measured "after" values, so they catch a
+# The budgets below are roughly 3x the measured values, so they catch a
 # REGRESSION (someone dropping a cache, or reintroducing a per-pixel list walk)
-# without failing on a slower CI machine. They are not a performance target: a
-# frame that meets them is still slow enough to notice, and the plan's remaining
-# work -- the scanline coverage accumulator -- is what would move them down.
+# without failing on a slower CI machine. They are not a performance target.
+#
+# ## Why there are two frames in the report
+#
+# `raster_ms` and `warm_ms` are both 20-call totals but they do not measure the same
+# thing: `time_raster_go` threads the glyph cache between iterations, so it is ONE
+# cold frame plus NINETEEN warm ones, while `warm_ms` reuses the first pass's caches
+# and is twenty warm frames. Reading either as "a frame costs N/20 ms" is wrong.
+#
+# The attributed stages make the split explicit, and that split is the whole point:
+#
+#   cold frame  = mask1_ms + shape_ms   (one rasterization of each DISTINCT glyph)
+#   warm frame  = blit_ms / iterations  (cached masks, no shaping, no coverage at all)
+#
+# A WARM frame never calls `coverage.pixel_coverage`. Only a COLD one does, and a cold
+# frame is what an app pays when its text changes -- a counter, a clock, a keystroke.
+# So `mask1_ms` is the coverage integrator's cost and `blit_ms` is the per-pixel
+# composite that a redrawing window pays instead. Both get a budget, because a
+# regression in either is invisible in the other.
 #
 # Usage: scripts/check-canopy-bench.sh [monad-binary]
 set -euo pipefail
@@ -33,6 +49,13 @@ readonly FONT_BUDGET_MS=1200
 readonly LAYOUT_BUDGET_MS=300
 readonly WARM_BUDGET_MS=4000
 readonly UPLOAD_BUDGET_MS=300
+# The attributed stages (see the note above). `MASK1` is a single cold pass and is
+# the coverage integrator; `BLIT` is twenty warm passes and is the per-pixel composite.
+readonly MASK1_BUDGET_MS=900
+readonly BLIT_BUDGET_MS=3000
+readonly SHAPE_BUDGET_MS=300
+readonly CLIP_BUDGET_MS=600
+readonly LOOKUP_BUDGET_MS=600
 
 MONAD="${1:-}"
 if [ -z "$MONAD" ]; then
@@ -119,6 +142,11 @@ check metrics "$FONT_BUDGET_MS"
 check layout "$LAYOUT_BUDGET_MS"
 check warm "$WARM_BUDGET_MS"
 check upload "$UPLOAD_BUDGET_MS"
+check mask1 "$MASK1_BUDGET_MS"
+check blit "$BLIT_BUDGET_MS"
+check shape "$SHAPE_BUDGET_MS"
+check clip "$CLIP_BUDGET_MS"
+check lookup "$LOOKUP_BUDGET_MS"
 
 if [ "$failed" -ne 0 ]; then
     echo "check-canopy-bench: FAILED -- a stage went over budget" >&2
