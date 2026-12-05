@@ -24,7 +24,8 @@ use lib::keymap {Continuation, Continuation.keys_of, Continuation.command_of, Bi
 
 use lib::model {EditorState, EditorState.init, EditorState.with_pending,
     EditorState.with_pending_frame, EditorState.with_frame, EditorState.pending_of,
-    EditorState.mode_of, EditorMsg, Document, Document.of_text}
+    EditorState.mode_of, EditorMsg, EditorState.with_options, Document, Document.of_text}
+use lib::config {Options}
 
 use lib::commands {guide_on_idle, guide_idle_frames, pending_prefix_of,
     open_key_guide, help_key, update}
@@ -316,3 +317,20 @@ def test_immediate_chord_never_opens_the_guide : Bool :=
         Mode.help _ _ _ => false,
         _ => true
     }
+
+/// `[options] help_on_idle = false` TURNS THE GUIDE OFF: the timeout does not fire,
+/// which is what a user who has learned the chords asked for. The chord itself keeps
+/// working (the `Space ?` entry point is a command, not the timeout).
+#[test]
+def test_help_on_idle_false_disables_the_timeout : Bool :=
+    let off : EditorState :=
+        EditorState.with_options kg_state (kg_options_no_help) in
+    let waiting : EditorState := kg_fold_key off kg_space in
+    match EditorState.mode_of (kg_fold_tick waiting) {
+        Mode.help _ _ _ => false,
+        _ => true
+    }
+
+/// The defaults with `help_on_idle` turned off.
+def kg_options_no_help : Options :=
+    { (Options.default) with help_on_idle := false }

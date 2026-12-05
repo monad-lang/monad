@@ -11,7 +11,10 @@
 use init::shared {Shared}
 use lib::types {Selections, Pane, SplitTree}
 use lib::selection {Selections.cursor, Selections.primary_sel}
+use lib::config {Options}
 use lib::model {Document, EditorState, EditorState.init, EditorState.with_split,
+    EditorState.with_options,
+
     EditorState.with_focus, EditorState.focus_of, EditorState.scroll_of,
     EditorState.hscroll_of, EditorState.with_scroll, EditorState.active_of,
     EditorState.split_of, EditorState.with_doc_added, EditorState.with_active,
@@ -103,7 +106,7 @@ def test_two_panes_hscroll_independently : Bool :=
 #[test]
 def test_a_scroll_reaches_the_focused_pane : Bool :=
     let after : EditorState := pv_fold pv_split_state (wheel_msg 11) in
-    I64.beq (pv_scroll (pv_tree after) 1) 11
+    I64.beq (pv_scroll (pv_tree after) 1) 33
 
 /// AND THE UNFOCUSED PANE IS LEFT ALONE by that same fold.
 #[test]
@@ -164,12 +167,25 @@ def pv_key (c : String) : Key := Key.char c
 
 // ── the wheel ───────────────────────────────────────────────────────────
 
-/// A NOTCH DOWN MOVES THE WINDOW THREE ROWS. Until the wheel was wired ply dropped
-/// every mouse event, so a terminal user's first reflex did nothing at all.
+/// ONE NOTCH DOWN MOVES THE WINDOW BY `[options] scroll_lines` ROWS -- three by
+/// default, so one notch lands on line 3. Until the wheel was wired ply dropped every
+/// mouse event, so a terminal user's first reflex did nothing at all.
+///
+/// THE MESSAGE CARRIES NOTCHES, not rows: the multiplication by the option happens in
+/// `wheel_scrolled`, where the state (and therefore the setting) is in hand. This test
+/// is the one that pins that split -- it passes `1` and expects `3`.
 #[test]
 def test_a_wheel_notch_scrolls_down : Bool :=
-    let after : EditorState := pv_fold pv_state (wheel_msg 3) in
+    let after : EditorState := pv_fold pv_state (wheel_msg 1) in
     I64.beq (EditorState.scroll_of after) 3
+
+/// TWO NOTCHES MOVE TWICE AS FAR, and a state whose `scroll_lines` is 1 moves one row
+/// per notch -- the option really is consulted rather than the default baked in.
+#[test]
+def test_scroll_lines_scales_the_notch : Bool :=
+    let two : EditorState := pv_fold pv_state (wheel_msg 2) in
+    let one_row : EditorState := pv_fold (pv_with_scroll_lines pv_state 1) (wheel_msg 2) in
+    Bool.and (I64.beq (EditorState.scroll_of two) 6) (I64.beq (EditorState.scroll_of one_row) 2)
 
 /// A NOTCH UP STOPS AT ZERO rather than storing a negative window.
 #[test]
@@ -245,7 +261,7 @@ def ply_join (stacked : Bool) (l : SplitTree) (r : SplitTree) : SplitTree :=
     if stacked then SplitTree.hsplit l r else SplitTree.vsplit l r
 
 /// A wheel message with `lines` rows.
-def wheel_msg (lines : I64) : EditorMsg := EditorMsg.scroll_rows lines
+def wheel_msg (notches : I64) : EditorMsg := EditorMsg.wheel_notches notches
 
 /// One fold through the public `update`.
 def pv_fold (st : EditorState) (msg : EditorMsg) : EditorState :=
@@ -267,3 +283,7 @@ def pv_pane_doc (st : EditorState) (i : I64) : I64 :=
         Option.none => 0 - 1,
         Option.some pane => pane_doc pane
     }
+
+/// `st` with `[options] scroll_lines` set to `n`.
+def pv_with_scroll_lines (st : EditorState) (n : I64) : EditorState :=
+    EditorState.with_options st { (Options.default) with scroll_lines := n }

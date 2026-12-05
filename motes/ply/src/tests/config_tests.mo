@@ -1,4 +1,4 @@
-// Phase 5's config gate: a `ply.toml` rebinds a key, and the PURE `update`
+// Phase 5's config gate: a `config.toml` rebinds a key, and the PURE `update`
 // honors it (code-editor.md's Phase 5 gate, literally).
 //
 // THE GATE IS THE JOIN, not just the parse. A test that only asserted
@@ -14,16 +14,22 @@
 // `cf_*` accessors hold every read, per this repo's recorded two-host
 // inference hazard.
 
-use lib::config {Config, Config.empty}
+use lib::config {Config, Config.empty, Options, Options.gutter_of, Options.help_on_idle_of,
+    Options.scroll_lines_of, Config.options_of, Config.options_of_all,
+    Config.unknown_commands, Config.parse_key_spec}
+
 use lib::keymap {Binding, Keymap.default_bindings, Keymap.resolve, Keymap.seq_eq,
     KeyResult}
-use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.init,
+use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.init, Command,
+
     EditorState.bindings_of, EditorState.with_bindings}
 use lib::commands {update}
 use lib::rope {Rope.to_string}
 use lib::types {Rope, Selection, Selections}
 use lib::selection {Selections.primary_sel, Selection.start, Selection.stop}
 use tui::types {Key}
+use tui::tui {Cmd}
+
 // `List.length` lives in `init/src/list.mo` (ambient and pure) as of the
 // upstream move, so this import pulls the module's INSTANCES into scope and
 // names nothing -- the empty brace list is the documented form.
@@ -33,7 +39,7 @@ use lib::instances {}
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
 
-/// A `ply.toml` that rebinds `j` from `move_char_down` to `delete`, which is
+/// A `config.toml` that rebinds `j` from `move_char_down` to `delete`, which is
 /// observable on a one-line buffer: `delete` on a bare cursor removes nothing,
 /// while `move_char_down` cannot move. So the fixture rebinds `x` instead --
 /// see `cf_rebind_x`.
@@ -190,7 +196,7 @@ def cf_is_rejected (spec : String) : Bool :=
 /// A file's `[keys.normal]` row becomes a binding with THAT table's mode name.
 #[test]
 def test_parse_one_row : Bool :=
-    let c : Config := Config.parse cf_rebind_x_doc "ply.toml" in
+    let c : Config := Config.parse cf_rebind_x_doc "config.toml" in
     I64.beq (List.length (cf_rows c)) 1
         && String.beq (cf_first_command c) "select_all"
         && String.beq (cf_binding_mode (cf_first_row c)) "normal"
@@ -211,15 +217,15 @@ def cf_no_binding : Binding :=
 /// is not just always-populated noise.
 #[test]
 def test_good_config_has_no_problems : Bool :=
-    I64.beq (List.length (cf_problems (Config.parse cf_rebind_x_doc "ply.toml"))) 0
+    I64.beq (List.length (cf_problems (Config.parse cf_rebind_x_doc "config.toml"))) 0
 
 /// A file that is not TOML is one problem line naming the source, and no rows.
 #[test]
 def test_bad_toml_is_a_problem : Bool :=
-    let c : Config := Config.parse cf_bad_toml "ply.toml" in
+    let c : Config := Config.parse cf_bad_toml "config.toml" in
     I64.beq (List.length (cf_rows c)) 0
         && I64.beq (List.length (cf_problems c)) 1
-        && String.starts_with "ply.toml: " (cf_first_problem c)
+        && String.starts_with "config.toml: " (cf_first_problem c)
 
 /// The first problem line.
 def cf_first_problem (c : Config) : String :=
@@ -231,7 +237,7 @@ def cf_first_problem (c : Config) : String :=
 /// An unknown KEY is a problem line naming the row, and contributes no row.
 #[test]
 def test_bad_key_is_a_problem : Bool :=
-    let c : Config := Config.parse cf_bad_key_doc "ply.toml" in
+    let c : Config := Config.parse cf_bad_key_doc "config.toml" in
     I64.beq (List.length (cf_rows c)) 0
         && String.contains (cf_first_problem c) "notakey"
 
@@ -239,16 +245,18 @@ def test_bad_key_is_a_problem : Bool :=
 /// binding, and saying so is better than binding `x` to "42".
 #[test]
 def test_non_string_command_is_a_problem : Bool :=
-    let c : Config := Config.parse cf_bad_command_doc "ply.toml" in
+    let c : Config := Config.parse cf_bad_command_doc "config.toml" in
     I64.beq (List.length (cf_rows c)) 0
         && String.contains (cf_first_problem c) "must be a string"
 
-/// A file with no `[keys]` table binds nothing and reports nothing: a
-/// `ply.toml` that only holds a future `[options]` table must not look broken.
+/// A FILE WITH ONLY `[options]` BINDS NOTHING AND REPORTS NOTHING. An options-only
+/// config is a perfectly ordinary thing to write -- someone who wants no gutter and
+/// rebinds nothing -- and it must not read as broken.
 #[test]
-def test_no_keys_table_is_empty : Bool :=
-    let c : Config := Config.parse "[options]\ntab_width = 2\n" "ply.toml" in
-    I64.beq (List.length (cf_rows c)) 0 && I64.beq (List.length (cf_problems c)) 0
+def test_options_alone_binds_nothing : Bool :=
+    let c : Config := Config.parse "[options]\ngutter = false\n" "config.toml" in
+    Bool.and (I64.beq (List.length (cf_rows c)) 0)
+        (I64.beq (List.length (cf_problems c)) 0)
 
 // ── Layering: the project file wins, per key ─────────────────────────────
 
@@ -316,7 +324,7 @@ def test_bindings_of_all_orders_layers : Bool :=
 #[test]
 def test_config_rebinds_and_update_honors_it : Bool :=
     let cfg : Config :=
-        Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "ply.toml" in
+        Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "config.toml" in
     cf_rebind_effects cfg
 
 /// The gate's body: `x` then `d` under a table where `x` means `select_all`
@@ -342,7 +350,7 @@ def cf_rebind_effects (cfg : Config) : Bool :=
 /// it into the registers rather than doing nothing.
 #[test]
 def test_config_row_carries_its_table_mode : Bool :=
-    let cfg : Config := Config.parse "[keys.insert]\n\"x\" = \"delete\"\n" "ply.toml" in
+    let cfg : Config := Config.parse "[keys.insert]\n\"x\" = \"delete\"\n" "config.toml" in
     String.beq (cf_binding_mode (cf_first_row cfg)) "insert"
 
 /// A config's chord rebinds a chord: `g-g` re-pointed at `goto_end`, so `gg`
@@ -350,7 +358,7 @@ def test_config_row_carries_its_table_mode : Bool :=
 /// "abc", `g g` with the config leaves the head at 3 (the end) rather than 0.
 #[test]
 def test_config_rebinds_a_chord : Bool :=
-    let cfg : Config := Config.parse "[keys.normal]\n\"g-g\" = \"goto_end\"\n" "ply.toml" in
+    let cfg : Config := Config.parse "[keys.normal]\n\"g-g\" = \"goto_end\"\n" "config.toml" in
     let st : EditorState := cf_state_with "abc" cfg in
     let after : EditorState := cf_type st [cf_key "g", cf_key "g"] in
     String.beq (cf_span_of after) "3..3"
@@ -382,7 +390,139 @@ def cf_doc_sel (st : EditorState) : Selections :=
 #[test]
 def test_problem_row_does_not_void_the_file : Bool :=
     let cfg : Config :=
-        Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n\"nokey\" = \"delete\"\n" "ply.toml" in
+        Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n\"nokey\" = \"delete\"\n" "config.toml" in
     I64.beq (List.length (cf_rows cfg)) 1
         && I64.beq (List.length (cf_problems cfg)) 1
         && String.beq (cf_first_command cfg) "select_all"
+
+// ── [options] ─────────────────────────────────────────────────────────────
+//
+// EVERY OPTION BELOW HAS A READER (see `config.mo`'s note on why `tab_width` was
+// drafted and dropped), so these tests pin the PARSING -- what a file says becomes
+// what the state carries -- and the readers are pinned where they live
+// (`help_tests.mo` for `help_on_idle`).
+
+/// The parsed config's options.
+def cf_options (c : Config) : Options := Config.options_of c
+
+/// A CONFIG WHOSE `[options]` TABLE NAMES NOTHING CARRIES THE DEFAULTS, which is what
+/// makes every reader able to use the field without asking whether a config existed.
+#[test]
+def test_options_default_when_absent : Bool :=
+    let c : Config := Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "config.toml" in
+    Bool.and (Options.gutter_of (cf_options c)) (Options.help_on_idle_of (cf_options c))
+
+/// `gutter = false` reaches the options, and the unset one keeps its default, so a
+/// file that sets one option need not restate the others.
+#[test]
+def test_options_set_one_keeps_the_rest : Bool :=
+    let c : Config := Config.parse "[options]\ngutter = false\n" "config.toml" in
+    Bool.and (Bool.not (Options.gutter_of (cf_options c)))
+        (Options.help_on_idle_of (cf_options c))
+
+/// `scroll_lines` is a number, and the wheel's notch is that many rows.
+#[test]
+def test_scroll_lines_is_read : Bool :=
+    let c : Config := Config.parse "[options]\nscroll_lines = 7\n" "config.toml" in
+    I64.beq (Options.scroll_lines_of (cf_options c)) 7
+
+/// A ZERO SCROLL IS NOT A SETTING WITH A MEANING, so it keeps the default rather
+/// than making the wheel a no-op the user cannot explain.
+#[test]
+def test_zero_scroll_lines_falls_back : Bool :=
+    let c : Config := Config.parse "[options]\nscroll_lines = 0\n" "config.toml" in
+    I64.beq (Options.scroll_lines_of (cf_options c)) 3
+
+/// A NON-BOOLEAN `gutter` IS A PROBLEM LINE, not a silent default: the user wrote a
+/// setting and it did not take.
+#[test]
+def test_wrong_option_type_is_a_problem : Bool :=
+    let c : Config := Config.parse "[options]\ngutter = \"yes\"\n" "config.toml" in
+    Bool.and (I64.beq (List.length (cf_problems c)) 1)
+        (String.contains (cf_first_problem c) "expected true or false")
+
+/// AN UNKNOWN OPTION IS REPORTED, not ignored -- a user who mistypes an option name
+/// would otherwise believe it took effect.
+#[test]
+def test_unknown_option_is_reported : Bool :=
+    let c : Config := Config.parse "[options]\nguttr = false\n" "config.toml" in
+    Bool.and (I64.beq (List.length (cf_problems c)) 1)
+        (String.contains (cf_first_problem c) "not an option")
+
+/// A LATER LAYER'S OPTIONS WIN WHOLE, unlike bindings which append: an option is one
+/// scalar, so there is nothing to override per key.
+#[test]
+def test_options_layer_whole_value : Bool :=
+    let global : Config := Config.parse "[options]\ngutter = false\nscroll_lines = 9\n" "g" in
+    let project : Config := Config.parse "[options]\nscroll_lines = 2\n" "p" in
+    let layer : List Config := List.cons global (List.cons project List.empty) in
+    let merged : Options := Config.options_of_all layer Options.default in
+    Bool.and (Options.gutter_of merged) (I64.beq (Options.scroll_lines_of merged) 2)
+
+// ── command-name validation ───────────────────────────────────────────────
+
+/// A BINDING THAT NAMES A COMMAND THE REGISTRY DOES NOT HAVE IS REPORTED. This is the
+/// check `main.mo` runs with the real registry; here it takes a hand-written list, so
+/// the parser and the check can be tested without one.
+#[test]
+def test_unknown_command_is_reported : Bool :=
+    let c : Config := Config.parse "[keys.normal]\n\"x\" = \"no_such_command\"\n" "config.toml" in
+    let known : List Command := List.cons (cf_command "select_all") List.empty in
+    let problems : Shared (List String) :=
+        Shared.of (Config.unknown_commands (cf_rows c) known "config.toml") in
+    Bool.and (I64.beq (List.length (Shared.get problems)) 1)
+        (String.contains (cf_first_of (Shared.get problems)) "no command: no_such_command")
+
+/// A KNOWN NAME IS NOT REPORTED -- the other half, so the check cannot pass by
+/// reporting everything.
+#[test]
+def test_known_command_is_quiet : Bool :=
+    let c : Config := Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "config.toml" in
+    let known : List Command := List.cons (cf_command "select_all") List.empty in
+    I64.beq (List.length (Config.unknown_commands (cf_rows c) known "config.toml")) 0
+
+/// A command row for the validator's list.
+def cf_command (name : String) : Command :=
+    Command.command name "" cf_noop
+
+/// A step that changes nothing -- the validator never runs a command, so the body is
+/// here only because `Command` requires one.
+def cf_noop (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair st Cmd.none
+
+/// The first of `xs`, or `""`.
+def cf_first_of (xs : List String) : String :=
+    match xs {
+        List.empty => "",
+        List.cons one _ => one
+    }
+
+// ── the shift- spec ──────────────────────────────────────────────────────
+
+/// `shift-enter` IS A KEY THIS EDITOR HAS, and it is the whole reason the `Key.shift`
+/// constructor exists: plain `\r` is Enter, and shift+Enter must be distinguishable.
+#[test]
+def test_shift_enter_parses : Bool :=
+    match Config.parse_key_spec "shift-enter" {
+        Option.none => false,
+        Option.some ks => cf_is_shift_enter ks
+    }
+
+/// The sequence is exactly `[shift enter]`.
+def cf_is_shift_enter (ks : List Key) : Bool :=
+    match ks {
+        List.empty => false,
+        List.cons one rest =>
+            match rest {
+                List.empty =>
+                    match one {
+                        Key.shift inner =>
+                            match inner {
+                                Key.enter => true,
+                                _ => false
+                            },
+                        _ => false
+                    },
+                List.cons _ _ => false
+            }
+    }

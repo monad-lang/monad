@@ -55,7 +55,7 @@ use lib::lsp_client {LspDiagnostic, LspDiagnostic.line_of, LspDiagnostic.start_o
 use tui::widgets::dialog {DialogModel, Dialog.body_rows, Dialog.content_width,
     Dialog.frame_height, Dialog.frame_width, Dialog.rows, Dialog.total_rows_rendered}
 use lib::dialogs {confirm_dialog, hover_dialog, key_guide_dialog}
-use lib::config {Config}
+use lib::config {Config, Options, Options.gutter_of}
 
 use lib::pane {panes_of, pane_at, pane_from_state, pane_selections, pane_scroll,
     pane_hscroll, split_single}
@@ -1438,7 +1438,8 @@ def ply_pane_rows (st : EditorState) (doc : Document) (sel : Selections)
         ply_left_col_from st (Shared.get shared)
             (ply_window_col (Shared.get shared_window)) in
     let rows : List RowView := View.rows (Shared.get shared) first height in
-    Widget.column (ply_row_widgets (Shared.get shared) sel rows left width)
+    Widget.column (ply_row_widgets (Shared.get shared) sel rows left width
+        (Options.gutter_of (EditorState.options_of st)))
 
 /// The line half of a window pair.
 def ply_window_line (w : Pair I64 I64) : I64 :=
@@ -1504,7 +1505,9 @@ def ply_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections)
             let first : I64 := ply_first_visible st (Shared.get shared) in
             let left : I64 := ply_left_col st (Shared.get shared) in
             let rows : List RowView := View.rows (Shared.get shared) first height in
-            Widget.column (ply_row_widgets (Shared.get shared) sel rows left width)
+            Widget.column (ply_row_widgets (Shared.get shared) sel rows left width
+                (Options.gutter_of (EditorState.options_of st)))
+
     }
 
 /// The picker frame: the buffer's own children, plus the dialog stacked over
@@ -1784,12 +1787,12 @@ def ply_status_row (st : EditorState) : SizedWidget :=
 /// wider than the viewport is the renderer's case, not the view's.
 #[partial]
 def ply_row_widgets (doc : Document) (sel : Selections) (rows : List RowView)
-    (left : I64) (width : I64)
+    (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=
-    ply_row_widgets_go (Shared.of doc) sel rows left width
+    ply_row_widgets_go (Shared.of doc) sel rows left width gutter
 
 def ply_row_widgets_go (doc : Shared Document) (sel : Selections) (rows : List RowView)
-    (left : I64) (width : I64)
+    (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=
     // THE CARET IS READ ONCE PER ROW AND ONCE FOR THE REST (two reads of an
     // affine payload), so one `Shared` handle serves the whole recursion -- the
@@ -1798,8 +1801,8 @@ def ply_row_widgets_go (doc : Shared Document) (sel : Selections) (rows : List R
     match rows {
         List.empty => List.empty,
         List.cons one rest =>
-            List.cons (ply_row_widget (Shared.get doc) (Shared.get shared) one left width)
-                (ply_row_widgets_go doc (Shared.get shared) rest left width)
+            List.cons (ply_row_widget (Shared.get doc) (Shared.get shared) one left width gutter)
+                (ply_row_widgets_go doc (Shared.get shared) rest left width gutter)
     }
 
 /// One row's widget: the gutter label and the styled text side by side.
@@ -1811,7 +1814,7 @@ def ply_row_widgets_go (doc : Shared Document) (sel : Selections) (rows : List R
 /// styling is what keeps the caret correct for free: no hardware cursor
 /// has to be moved, because the caret is a reversed cell inside this grid.
 def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I64)
-    (width : I64) : SizedWidget :=
+    (width : I64) (gutter_on : Bool) : SizedWidget :=
     // TWO READS OF THE DOCUMENT (the text segments and the row's diagnostics),
     // and a `Document` is not `Copy`, so one handle serves both -- the same
     // remedy `rows` and `row_segments` take for the same reason.
@@ -1820,10 +1823,19 @@ def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I
     // `View.gutter_label` (which stays a pure line-number formatter, and whose
     // tests pin it).
     let mark : I64 := ply_row_severity (Document.diagnostics_of (Shared.get shared)) row in
+    // THE GUTTER'S CELLS ARE RESERVED WHETHER OR NOT IT IS PAINTED, because the
+    // horizontal scroll, the click geometry and `View.text_width` all measure the
+    // text area from the gutter's edge -- turning it off moves nothing, which is
+    // what keeps `[options] gutter = false` from shifting every caret's column.
+    // The labels become blanks; the width stays.
+    let gutter_text : String :=
+        if gutter_on
+        then View.gutter_label_with_mark row.line mark
+        else ply_spaces View.gutter_width in
     let gutter : SizedWidget :=
         sized (LayoutSize.fixed View.gutter_width)
-            (with_style View.gutter_style
-                (label (View.gutter_label_with_mark row.line mark))) in
+            (with_style View.gutter_style (label gutter_text)) in
+
     let text : SizedWidget :=
         sized (LayoutSize.fill 1)
             (spans (ply_windowed_segments (Shared.get shared) sel row left width)) in

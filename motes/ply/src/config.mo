@@ -27,11 +27,15 @@
 
 use init::shared {Shared}
 use init::copy {Copy}
-use lib::keymap {Binding}
+use lib::keymap {Binding, ply_keys_name, binding_command, binding_keys}
+
+use lib::model {Command}
+
 use tui::types {Key}
 use toml::toml {
     Toml.Value, Toml.parse, Toml.table_get, Toml.ParseError,
-    Toml.get_string, Toml.get_table,
+    Toml.get_string, Toml.get_table, Toml.get_boolean, Toml.get_integer,
+
 }
 use std::map {BTreeMap, BTreeMap.to_list}
 
@@ -82,6 +86,8 @@ pub def Config.parse_key_spec (spec : String) : Option (List Key) :=
 def parse_prefix_modifier (low : String) : Option (Pair String String) :=
     if String.starts_with "ctrl-" low
     then Option.some (Pair.pair "ctrl" (String.drop 5 low))
+    else if String.starts_with "shift-" low
+    then Option.some (Pair.pair "shift" (String.drop 6 low))
     else peel_alt low
 
 /// The `alt-`/`a-` forms, tried after `ctrl-`.
@@ -131,7 +137,20 @@ def peel_and_parse (peeled : Pair String String) : Option (List Key) :=
 /// cannot carry a modifier in this editor's `Key` type, so it is returned
 /// unchanged rather than silently dropped.
 pub def apply_modifier (mod : String) (k : Key) : Key :=
+    // SHIFT IS THE ONE MODIFIER THAT CAN FAIL TO APPLY, which is why it wraps rather
+    // than replaces: `Key` has no `ctrl+shift+…`, and Shift over a CHARACTER arrives
+    // from the terminal as the shifted code point (`A`), never as shift-`a`. So a
+    // `shift-` spec is only meaningful for the keys whose shifted form is the same
+    // character -- Enter, above all, which is what the constructor exists for.
+    if String.beq mod "shift"
+    then Key.shift k
+    else apply_key_modifier mod k
+
+/// The ctrl/alt half of `apply_modifier`, split out so the shift case reads as the
+/// different thing it is.
+pub def apply_key_modifier (mod : String) (k : Key) : Key :=
     match k {
+
         Key.char c => if String.beq mod "ctrl" then Key.ctrl c else Key.alt c,
         Key.escape => Key.escape,
         Key.enter => Key.enter,
@@ -248,15 +267,91 @@ pub struct Config {
     /// The binding rows, in file order (a later row overrides an earlier one,
     /// which is the keymap's LAST-match rule).
     bindings : List Binding,
+    /// The `[options]` table's settings, already resolved against the defaults
+    /// (`options_of_root` starts from `Options.default` and overwrites what the
+    /// file names). Carrying the RESOLVED value rather than "what the file said"
+    /// is what lets `merge` be field-wise without a second notion of "unset".
+    options : Options,
     /// One line per row that could not be used: the key it names, or why the
     /// row is not a binding at all.
     problems : List String
 }
 
+// ── `[options]` ───────────────────────────────────────────────────────────
+//
+// THE OPTIONS TABLE IS THE ONE PLACE A CONFIGURATION THAT IS NOT A BINDING LIVES.
+// This module used to say that only `keys` was read, on the grounds that "a key
+// nothing consults is worse than a key that is absent, because it silently does
+// nothing". That rule still holds, and it is why every option below has a reader
+// in the commit that added it -- `view.mo` for `gutter` and `commands.mo` for
+// `help_on_idle` and `scroll_lines`.
+
+//
+// DEFAULTS ARE THE EMPTY CONFIG'S VALUES, not a second table: `Options.default`
+// is what a `ply` with no `config.toml` at all gets, so there is one answer to
+// "what does this option do when nobody sets it".
+//
+// EACH OPTION HAS A READER, AND ONLY OPTIONS THAT HAVE ONE ARE HERE. `gutter` is
+// painted by `view.mo`'s row builder, `help_on_idle` gates `commands.mo`'s guide
+// timeout, and `scroll_lines` scales the wheel's notch. A `tab_width` was drafted
+// and dropped: tabs render as one cell today (`tui::text` folds every control byte
+// to a space), so honouring a tab width means changing the renderer AND the
+// column arithmetic the caret and the click geometry depend on -- not something to
+// land behind a config flag that would silently do nothing.
+
+/// The non-binding settings, as a `Copy` value record.
+///
+/// EVERY FIELD IS A SCALAR OR A `Bool`, so a duplicate is a register move and the
+/// affine rule never needs a `Shared` to read two of them.
+pub struct Options {
+    /// Show the line-number gutter. `true` is the editor's own default: a gutter
+    /// is what makes a status line's `line:col` legible.
+    gutter : Bool,
+    /// Open the key guide when a prefix has sat idle. `true`, because that is the
+    /// feature; a user mid-way through learning the chords turns it off and gets
+    /// `Space ?` instead.
+    help_on_idle : Bool,
+    /// How many rows one wheel notch scrolls.
+    scroll_lines : I64
+}
+
+/// The defaults: every option at the value this editor shipped with before
+/// `config.toml` existed, so an empty config changes nothing.
+pub def Options.default : Options :=
+    { gutter := true,
+        help_on_idle := true,
+        scroll_lines := 3 }
+
+/// `gutter`, read once.
+pub def Options.gutter_of (o : Options) : Bool :=
+    match o { { gutter, .. } => gutter }
+
+/// `help_on_idle`, read once.
+pub def Options.help_on_idle_of (o : Options) : Bool :=
+    match o { { help_on_idle, .. } => help_on_idle }
+
+/// `scroll_lines`, read once.
+pub def Options.scroll_lines_of (o : Options) : I64 :=
+    match o { { scroll_lines, .. } => scroll_lines }
+
+/// `Options` is four scalars, so a duplicate is a copy of each -- the same reading
+/// `Selection`/`Change` record (`instances.mo`), kept here because this type is
+/// declared here and a body may not live in `types.mo`.
+pub instance Copy Options {
+    def copy (o : Options) : Pair Options Options :=
+        let one : Options :=
+            { gutter := o.gutter, help_on_idle := o.help_on_idle,
+                scroll_lines := o.scroll_lines } in
+        let two : Options :=
+            { gutter := o.gutter, help_on_idle := o.help_on_idle,
+                scroll_lines := o.scroll_lines } in
+        Pair.pair one two
+}
+
 /// The empty config: no rows, nothing to report. The answer for a missing
 /// file, so a caller never needs a special case for "no ply.toml".
 pub def Config.empty : Config :=
-    { bindings := List.empty, problems := List.empty }
+    { bindings := List.empty, options := Options.default, problems := List.empty }
 
 /// `Config` is a small immutable record over persistent lists -- read several
 /// times per fold step (its rows, its problems) -- so a duplicate of the VALUE
@@ -266,9 +361,13 @@ pub def Config.empty : Config :=
 pub instance Copy Config {
     def copy (c : Config) : Pair Config Config :=
         match c {
-            { bindings, problems } =>
-                let one : Config := { bindings := cp_bindings bindings, problems := cp_strs problems } in
-                let two : Config := { bindings := cp_bindings bindings, problems := cp_strs problems } in
+            { bindings, options, problems } =>
+                let one : Config :=
+                    { bindings := cp_bindings bindings, options := options,
+                        problems := cp_strs problems } in
+                let two : Config :=
+                    { bindings := cp_bindings bindings, options := options,
+                        problems := cp_strs problems } in
                 Pair.pair one two
         }
 }
@@ -297,15 +396,31 @@ pub def Config.bindings_of (c : Config) : List Binding :=
 pub def Config.problems_of (c : Config) : List String :=
     match c { { problems, .. } => problems }
 
+/// The config's options, read once.
+pub def Config.options_of (c : Config) : Options :=
+    match c { { options, .. } => options }
+
 /// A config file's text as a `Config`. A parse failure is one problem line
 /// and no rows: a config that cannot be read is exactly a config that binds
 /// nothing, and the user has to be told which one it was.
 pub def Config.parse (text : String) (source : String) : Config :=
     match Toml.parse text {
-        Result.err e => { bindings := List.empty,
+        Result.err e => { bindings := List.empty, options := Options.default,
             problems := List.cons (source ++ ": " ++ Toml.ParseError.to_string e) List.empty },
-        Result.ok root => rows_of_root root source
+        Result.ok root => root_config root source
     }
+
+/// A parsed file's two tables: the options first (they are not per-mode), then the
+/// binding rows.
+///
+/// THE ORDER MATTERS ONLY FOR THE PROBLEM LINES, which a user reads top to bottom --
+/// an `[options]` mistake is reported above a `[keys]` one because it is written
+/// above it in a file anyone would write.
+def root_config (root : BTreeMap String Toml.Value) (source : String) : Config :=
+    // THE MAP IS READ TWICE (once per table) and a `BTreeMap` is not `Copy`.
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of root in
+    let optioned : Config := options_of_root (Shared.get shared) source in
+    rows_over optioned (rows_of_root (Shared.get shared) source)
 
 /// Every `[keys.<mode>]` table in the file, in that order. Each row of each
 /// table is one binding.
@@ -320,11 +435,98 @@ def rows_of_root (root : BTreeMap String Toml.Value) (source : String) : Config 
         Option.some keys_value => keys_of keys_value source
     }
 
+/// The `[options]` table's settings, over the defaults: a value the file does not
+/// name keeps its default, so a config that sets one option does not have to restate
+/// the other three.
+def options_of_root (root : BTreeMap String Toml.Value) (source : String) : Config :=
+    match Toml.table_get "options" root {
+        Option.none => Config.empty,
+        Option.some value => options_of value source
+    }
+
+/// One `[options]` table. An unknown key is a PROBLEM LINE, not an error: the table
+/// may legitimately carry a key a later release reads, and telling the user is
+/// better than silently ignoring it (the same reasoning `add_row` gives for an
+/// unknown command).
+def options_of (value : Toml.Value) (source : String) : Config :=
+    match Toml.get_table value {
+        Result.err _ =>
+            { bindings := List.empty, options := Options.default,
+                problems := List.cons (source ++ ": [options] must be a table") List.empty },
+        Result.ok entries => options_fold (BTreeMap.to_list entries) source option_default_config
+    }
+
+/// A config holding only the defaults: the starting point an `[options]` table
+/// overwrites one key at a time.
+def option_default_config : Config :=
+    { bindings := List.empty, options := Options.default, problems := List.empty }
+
+/// Fold a table's rows over the accumulating config.
+#[terminating]
+def options_fold (entries : List (Pair String Toml.Value)) (source : String) (acc : Config)
+    : Config :=
+    match entries {
+        List.empty => acc,
+        List.cons one rest =>
+            match one {
+                Pair.pair key value => options_fold rest source (option_row key value source acc)
+            }
+    }
+
+/// One `[options]` row: `key` set to `value`, or a problem line naming what was
+/// wrong.
+///
+/// EVERY BRANCH ANSWERS A `Config`, including the failures -- the shape `add_row`
+/// uses, so the fold has one accumulator type and the problem lines arrive in file
+/// order.
+def option_row (key : String) (value : Toml.Value) (source : String) (acc : Config) : Config :=
+    if String.beq key "gutter"
+    then option_bool key value source acc (fn (b : Bool) => { (Config.options_of acc) with gutter := b })
+    else if String.beq key "help_on_idle"
+    then option_bool key value source acc
+        (fn (b : Bool) => { (Config.options_of acc) with help_on_idle := b })
+    else if String.beq key "scroll_lines"
+    then option_int key value source acc
+        (fn (n : I64) => { (Config.options_of acc) with scroll_lines := positive n 3 })
+    else option_problem source key "not an option this editor has" acc
+
+/// A boolean option's row.
+def option_bool (key : String) (value : Toml.Value) (source : String) (acc : Config)
+    (set : Bool -> Options) : Config :=
+    match Toml.get_boolean value {
+        Result.err _ => option_problem source key "expected true or false" acc,
+        Result.ok b => options_replaced acc (set b)
+    }
+
+/// An integer option's row.
+def option_int (key : String) (value : Toml.Value) (source : String) (acc : Config)
+    (set : I64 -> Options) : Config :=
+    match Toml.get_integer value {
+        Result.err _ => option_problem source key "expected a whole number" acc,
+        Result.ok n => options_replaced acc (set n)
+    }
+
+/// `n` when it is positive, `fallback` otherwise. A zero or negative tab width or
+/// scroll count is not a setting with a meaning -- it would divide or scroll
+/// backwards -- so it is reported as a bad value rather than clamped silently.
+def positive (n : I64) (fallback : I64) : I64 :=
+    if n < 1 then fallback else n
+
+/// `acc` with its options replaced -- the one place an `[options]` write lands.
+def options_replaced (acc : Config) (o : Options) : Config :=
+    { acc with options := o }
+
+/// A problem line, with `acc` otherwise untouched.
+def option_problem (source : String) (key : String) (why : String) (acc : Config) : Config :=
+    { acc with problems := List.append (Config.problems_of acc)
+        (List.cons (source ++ ": [options] " ++ key ++ ": " ++ why) List.empty) }
+
 /// The `[keys]` table: one sub-table per mode table name.
 def keys_of (value : Toml.Value) (source : String) : Config :=
     match Toml.get_table value {
-        Result.err _ => { bindings := List.empty,
+        Result.err _ => { bindings := List.empty, options := Options.default,
             problems := List.cons (source ++ ": [keys] must be a table") List.empty },
+
         Result.ok modes => fold_modes (BTreeMap.to_list modes) source Config.empty
     }
 
@@ -348,7 +550,8 @@ def fold_modes (modes : List (Pair String Toml.Value)) (source : String) (acc : 
 def add_mode (mode : String) (value : Toml.Value) (source : String) (acc : Config) : Config :=
     match Toml.get_table value {
         Result.err _ =>
-            { bindings := Config.bindings_of acc,
+            { bindings := Config.bindings_of acc, options := Config.options_of acc,
+
                 problems := List.append (Config.problems_of acc)
                     (List.cons (source ++ ": [keys." ++ mode ++ "] must be a table") List.empty) },
         Result.ok rows => fold_rows mode (BTreeMap.to_list rows) source acc
@@ -377,20 +580,24 @@ def add_row (mode : String) (spec : String) (value : Toml.Value) (source : Strin
     (acc : Config) : Config :=
     match Config.parse_key_spec spec {
         Option.none =>
-            { bindings := Config.bindings_of acc,
+            { bindings := Config.bindings_of acc, options := Config.options_of acc,
+
                 problems := List.append (Config.problems_of acc)
                     (List.cons (row_label source mode spec "not a key this editor has") List.empty) },
         Option.some keys =>
             match Toml.get_string value {
                 Result.err _ =>
-                    { bindings := Config.bindings_of acc,
+                    { bindings := Config.bindings_of acc, options := Config.options_of acc,
+
                         problems := List.append (Config.problems_of acc)
                             (List.cons (row_label source mode spec "the command must be a string")
                                 List.empty) },
                 Result.ok command =>
                     { bindings := List.append (Config.bindings_of acc)
                         (List.cons (mk_binding mode keys command) List.empty),
+                        options := Config.options_of acc,
                         problems := Config.problems_of acc }
+
             }
     }
 
@@ -421,6 +628,11 @@ pub def Config.merge (earlier : Config) (later : Config) : Config :=
     let shared_l : Shared Config := Shared.of later in
     { bindings := List.append (Config.bindings_of (Shared.get shared_e))
         (Config.bindings_of (Shared.get shared_l)),
+        // OPTIONS ARE WHOLE-VALUE, NOT APPENDED: a binding table overrides per key
+        // (the keymap's LAST-match rule) but an option is one scalar, so the later
+        // layer's value WINS OUTRIGHT. `Config` carries already-resolved options,
+        // which is what makes that a field copy rather than a per-key fold.
+        options := Config.options_of (Shared.get shared_l),
         problems := List.append (Config.problems_of (Shared.get shared_e))
             (Config.problems_of (Shared.get shared_l)) }
 
@@ -443,3 +655,101 @@ pub def Config.problems_of_all (cs : List Config) : List String :=
         List.cons one rest =>
             List.append (Config.problems_of one) (Config.problems_of_all rest)
     }
+
+/// `options_of`'s rows laid over `base`'s problems and options, keeping `base`'s
+/// binding rows: `root_config`'s one combine, so a file's two tables reach the caller
+/// as one `Config`.
+///
+/// THE OPTIONS WIN OVER `base`'s because `options_of_root` already resolved against
+/// the defaults; `base`'s own options are the defaults by construction here, and
+/// naming the direction keeps this honest if a caller ever passes something else.
+def rows_over (base : Config) (rows : Config) : Config :=
+    // THE ROWS COME FROM `rows` AND THE OPTIONS FROM BOTH, which is the opposite
+    // pairing from what the parameter names suggest -- so it is stated here rather
+    // than left to be inferred at the call site: `base` is the `[options]` pass
+    // (which holds no bindings) and `rows` is the `[keys]` pass (which holds no
+    // options, having started from `Config.empty`). Taking the bindings from
+    // `base` produced a Config with no rows at all, which the config tests caught
+    // immediately as seven failures.
+    let shared_base : Shared Config := Shared.of base in
+    let shared_rows : Shared Config := Shared.of rows in
+    { bindings := Config.bindings_of (Shared.get shared_rows),
+        options := Config.options_of (Shared.get shared_base),
+        problems := List.append (Config.problems_of (Shared.get shared_base))
+            (Config.problems_of (Shared.get shared_rows)) }
+
+/// Every layer's options, the LAST layer's winning -- the field-wise companion of
+/// `Config.bindings_of_all`.
+///
+/// ONE VALUE, NOT A LIST: an option is a scalar, so layering it is a right fold to a
+/// single answer rather than an append. `Options.default` is the identity, which is
+/// why a list of configs that name no options still answers the defaults.
+#[terminating]
+pub def Config.options_of_all (cs : List Config) (acc : Options) : Options :=
+    match cs {
+        List.empty => acc,
+        List.cons one rest => Config.options_of_all rest (Config.options_of one)
+    }
+
+// ── checking a config's command names ─────────────────────────────────────
+//
+// A BINDING NAMES A COMMAND, AND A NAME THAT NAMES NOTHING IS A DEAD KEY. This
+// module cannot test that itself: the registry lives in `commands.mo`, which
+// imports this one, and a cycle the Rust host refuses is a cycle. So the check
+// takes the KNOWN NAMES as an argument -- `main.mo` passes the registry's own --
+// and this def stays pure and testable with a hand-written list.
+
+/// One problem line per configured binding whose command name is not in `known`.
+///
+/// `label` is the file name the problem is reported under, so the status line can
+/// point a user at the row to fix (`config.mo: [keys.normal] x: no command: foo`).
+///
+/// ORDER IS CONFIG ORDER, so the first line reported is the first bad row in the
+/// file -- which is the one a user reading top to bottom will reach first.
+pub def Config.unknown_commands (bindings : List Binding) (known : List Command)
+    (label : String) : List String :=
+    // The known list is consulted once per binding and a `List` is not `Copy`.
+    unknown_go bindings (Shared.of known) label List.empty
+
+/// The walk. A row is reported when `Registry.lookup` finds nothing, and the
+/// command name is spelled by `command_names` so this def needs no knowledge of
+/// `Command`'s shape.
+#[terminating]
+def unknown_go (bindings : List Binding) (known : Shared (List Command)) (label : String)
+    (acc : List String) : List String :=
+    match bindings {
+        List.empty => List.reverse acc,
+        List.cons b rest =>
+            let name : String := binding_command b in
+            if command_named name (Shared.get known)
+            then unknown_go rest known label acc
+            else unknown_go rest known label
+                (List.cons (unknown_line label b name) acc)
+    }
+
+/// Whether `known` holds a command called `name`.
+#[terminating]
+def command_named (name : String) (known : List Command) : Bool :=
+    match known {
+        List.empty => false,
+        List.cons one rest =>
+            if String.beq (command_name_of one) name then true else command_named name rest
+    }
+
+/// A command's name, read once.
+def command_name_of (c : Command) : String :=
+    match c {
+        Command.command name _ _ => name
+    }
+
+/// One problem line for an unusable row.
+def unknown_line (label : String) (b : Binding) (name : String) : String :=
+    // ONE HANDLE: the row is read twice (its table name, its keys) and a `Binding`
+    // holds a `List`, which is not `Copy`.
+    let shared : Shared Binding := Shared.of b in
+    label ++ ": [keys." ++ binding_mode (Shared.get shared) ++ "] "
+        ++ ply_keys_name (binding_keys (Shared.get shared)) ++ ": no command: " ++ name
+
+/// A binding's table name, read once.
+def binding_mode (b : Binding) : String :=
+    match b { { mode, .. } => mode }

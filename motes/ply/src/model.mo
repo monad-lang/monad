@@ -22,6 +22,8 @@ use lib::rope {Rope.of_string, Rope.to_string}
 use lib::history {History.empty, History.commit, History.mark_saved}
 use lib::selection {Selections.cursor}
 use lib::keymap {Binding, Keymap.default_bindings}
+use lib::config {Options}
+
 use tui::types {Key, Event, MouseEvent, MouseButton}
 use tui::tui {Cmd}
 
@@ -354,15 +356,22 @@ pub type EditorMsg {
     /// So the message is the raw fact and `commands.mo` resolves it, the same split the
     /// wheel follows.
     click (row : I64) (col : I64),
-    /// THE MOUSE WHEEL, as `lines`: NEGATIVE up, POSITIVE down, in ROWS.
+    /// THE MOUSE WHEEL, in NOTCHES: NEGATIVE up, POSITIVE down.
+    ///
+    /// NOTCHES RATHER THAN ROWS, so `[options] scroll_lines` can decide how far one
+    /// travels. The terminal reports a notch and the message carries it verbatim;
+    /// `commands.mo`'s `wheel_scrolled` multiplies by the option, because that is
+    /// where the state (and therefore the setting) is in hand and a message built in
+    /// this module has none.
     ///
     /// A MESSAGE OF ITS OWN RATHER THAN A SYNTHESIZED KEY. A terminal sends
     /// `scroll_up`/`scroll_down` with a row and column, and turning one into a
-    /// `Ctrl-d` would lose BOTH facts: how many rows the wheel reported (one per
-    /// notch, and terminals batch notches into one event) and WHERE the pointer
-    /// was -- which is the pane the user meant to scroll once there is more than
-    /// one. So the wheel keeps its own shape and `commands.mo` decides.
-    scroll_rows (lines : I64),
+    /// `Ctrl-d` would lose BOTH facts: how many notches the wheel reported
+    /// (terminals batch them into one event) and WHERE the pointer was -- which is
+    /// the pane the user meant to scroll once there is more than one. So the wheel
+    /// keeps its own shape and `commands.mo` decides.
+
+    wheel_notches (notches : I64),
     /// The file picker's candidates arrived. THE SAME SPLIT AS
     /// `save_result`, FOR THE SAME REASON: `Cmd.perform`'s action cannot see
     /// or touch the state, so `IO.list_dir`'s answer travels back as a
@@ -396,7 +405,7 @@ pub def on_event (e : Event) : EditorMsg :=
         _ => ply_tick_msg
     }
 
-/// One mouse event as a message: a wheel notch becomes `scroll_rows`, and every
+/// One mouse event as a message: a wheel notch becomes `wheel_notches`, and every
 /// other mouse event is a tick.
 ///
 /// THE OTHER EVENTS ARE DROPPED DELIBERATELY, and this is the place to say why:
@@ -445,10 +454,14 @@ def ply_click_msg (row : I64) (col : I64) : EditorMsg := EditorMsg.click row col
 
 /// One notch up, as a message -- built in its own def so no match arm spells the
 /// constructor inline (the constructor-shadowing risk this file records).
-def ply_scroll_up_msg : EditorMsg := EditorMsg.scroll_rows (-3)
+/// ONE NOTCH UP, not three rows: how far a notch travels is `[options] scroll_lines`,
+/// which is the user's setting and therefore the state's -- a message built here has
+/// no state to read. `commands.mo`'s `wheel_scrolled` does the multiplication, so a
+/// config that sets the option moves the whole wheel rather than a fraction of it.
+def ply_scroll_up_msg : EditorMsg := EditorMsg.wheel_notches (-1)
 
-/// One notch down.
-def ply_scroll_down_msg : EditorMsg := EditorMsg.scroll_rows 3
+/// One notch down, by the same rule.
+def ply_scroll_down_msg : EditorMsg := EditorMsg.wheel_notches 1
 
 /// The tick message, built in its own def so `on_event`'s default arm
 /// never spells the constructor inline.
@@ -636,7 +649,16 @@ pub struct EditorState {
     ///
     /// `List.empty` is the ordinary state: no server attached, or a server that
     /// has been told about nothing yet.
-    announced : List String
+    announced : List String,
+    /// The `[options]` settings from `config.toml`, already resolved against the
+    /// defaults (`Config.options_of_all`).
+    ///
+    /// ON THE STATE, NOT READ PER FRAME: the config file is IO and `view.mo` is a
+    /// pure function of the state, so the resolved options have to be part of the
+    /// state or the view could not consult them at all. `Options.default` is what a
+    /// `ply` with no `config.toml` carries, so every reader can use the field
+    /// without asking whether a config existed.
+    options : Options
 }
 
 /// The one `EditorState` constructor (the plan's two-host struct-literal
@@ -671,7 +693,8 @@ pub def EditorState.init (doc : Document) (rows : I64) (cols : I64) : EditorStat
         last_click := Option.none,
         frame := 0,
         pending_frame := 0,
-        announced := List.empty }
+        announced := List.empty,
+        options := Options.default }
 
 /// The active document, or none when the state holds no buffer (the
 /// editor always has one; the `Option` keeps the accessor total).
@@ -1232,7 +1255,7 @@ pub instance Copy EditorState {
             { docs, active, mode, pending, bindings, status, selections, split, focus,
                 scroll, hscroll, rows, cols, registers, picker_files, picker_dir,
                 search_query, search_forward, transport, lsp, pending_jump, drag_anchor,
-                last_click, frame, pending_frame, announced } =>
+                last_click, frame, pending_frame, announced, options } =>
 
                 // EVERY FIELD MUST BE LISTED, AND A MISSING ONE IS A MALFORMED
                 // STATE RATHER THAN A COMPILE ERROR. The record literal below is
@@ -1252,7 +1275,8 @@ pub instance Copy EditorState {
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
-                        pending_frame := pending_frame, announced := copy_list announced } in
+                        pending_frame := pending_frame, announced := copy_list announced,
+                        options := options } in
 
                 let two : EditorState :=
                     { docs := copy_list docs, active := active, mode := mode,
@@ -1265,7 +1289,8 @@ pub instance Copy EditorState {
                         search_forward := search_forward, transport := transport,
                         lsp := lsp, pending_jump := pending_jump,
                         drag_anchor := drag_anchor, last_click := last_click, frame := frame,
-                        pending_frame := pending_frame, announced := copy_list announced } in
+                        pending_frame := pending_frame, announced := copy_list announced,
+                        options := options } in
 
                 Pair.pair one two
         }
@@ -1392,3 +1417,12 @@ def buffer_entries_go (docs : List Document) (i : I64) : List BufferEntry :=
             List.cons (BufferEntry.mk i name (Document.dirty (Shared.get shared)))
                 (buffer_entries_go rest (i + 1))
     }
+
+/// The state's `[options]` settings, read once.
+pub def EditorState.options_of (st : EditorState) : Options :=
+    match st { { options, .. } => options }
+
+/// The state with its options set -- what `main.mo`'s config pass calls once, after
+/// merging the layers.
+pub def EditorState.with_options (st : EditorState) (o : Options) : EditorState :=
+    { st with options := o }

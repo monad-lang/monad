@@ -25,15 +25,19 @@
 use lib::model {Document, Document.of_text, Document.of_file,
     Document.language_for_path, Document.language_of, Document.text_of,
     Document.path_of, EditorState, EditorState.init, EditorState.with_bindings,
+    EditorState.with_options,
+
     EditorState.with_status, EditorState.with_announced, EditorMsg, on_event}
-use lib::commands {update}
+use lib::commands {update, Registry.default}
+
 use lib::view {View.view}
 use lib::lsp_client {LspSession, LspSession.new}
 use lib::lsp_transport {LspTransport.start, LspTransport.handshake, LspTransport.dispose,
     LspTransport.did_open, LspTransport.close}
 use std::process {Child}
 use lib::config {Config, Config.empty, Config.parse, Config.merge, Config.bindings_of_all,
-    Config.problems_of_all}
+    Config.problems_of_all, Config.options_of_all, Options}
+
 use std::path {Path}
 use toolkit::docstore {docstore_uri_of_path}
 use lib::keymap {Binding, Keymap.default_bindings}
@@ -117,7 +121,7 @@ pub def language_for_path (path : String) : String :=
 /// once: `Pair` is not `Copy`, so reading it twice through two accessors
 /// would spend the affine budget twice.
 ///
-/// THE CONFIG IS READ HERE, after the size, so a `ply.toml` that cannot be
+/// THE CONFIG IS READ HERE, after the size, so a `config.toml` that cannot be
 /// read reports on a status line the user can see (`run_editor` paints one
 /// in the first frame) rather than on a terminal that has not started.
 def run_sized (doc : Document) : IO I64 := do {
@@ -131,21 +135,21 @@ def run_sized (doc : Document) : IO I64 := do {
     }
 }
 
-// ── ply.toml (Phase 5) ────────────────────────────────────────────────────
+// ── config.toml ────────────────────────────────────────────────────
 //
 // TWO LAYERS, GLOBAL THEN PROJECT, and the merge is the keymap's LAST-match
 // rule over appended rows (`Config.merge`, which says so). The DEFAULTS are
-// the first layer, so a `ply.toml` rebinds a key without having to restate
+// the first layer, so a `config.toml` rebinds a key without having to restate
 // the whole table.
 //
 // A MISSING FILE IS NOT AN ERROR and not a problem line: most users have no
-// `ply.toml`, and reporting "no such file" on every start would train them to
+// `config.toml`, and reporting "no such file" on every start would train them to
 // ignore the status line. A file that EXISTS but cannot be parsed or names a
 // key this editor does not have IS reported -- those are mistakes, and the
 // message names the row.
 
-/// The global config's path: `$XDG_CONFIG_HOME/ply/ply.toml`, falling back to
-/// `$HOME/.config/ply/ply.toml`. `none` when neither variable is set, which
+/// The global config's path: `$XDG_CONFIG_HOME/ply/config.toml`, falling back to
+/// `$HOME/.config/ply/config.toml`. `none` when neither variable is set, which
 /// is a headless environment, not an error.
 def global_config_path : IO (Option String) := do {
     let xdg <- IO.get_env "XDG_CONFIG_HOME";
@@ -164,7 +168,7 @@ def global_config_from (xdg : Option String) (home : Option String) : Option Str
             }
     }
 
-/// `<dir>/.config/ply/ply.toml` for `HOME`, `<dir>/ply/ply.toml` for an XDG
+/// `<dir>/.config/ply/config.toml` for `HOME`, `<dir>/ply/config.toml` for an XDG
 /// root -- i.e. the XDG rule applied once. An empty variable is treated as
 /// unset: `HOME=` is a real (if broken) environment, and joining onto it would
 /// give a path rooted at the cwd.
@@ -172,13 +176,13 @@ def ply_nonempty_dir (dir : String) (var : String) : Option String :=
     if String.is_empty dir
     then Option.none
     else if String.beq var "XDG_CONFIG_HOME"
-    then Option.some (String.concat dir "/ply/ply.toml")
-    else Option.some (String.concat dir "/.config/ply/ply.toml")
+    then Option.some (String.concat dir "/ply/config.toml")
+    else Option.some (String.concat dir "/.config/ply/config.toml")
 
-/// The project config's path: `ply.toml` in the process's cwd. One fixed
+/// The project config's path: `config.toml` in the process's cwd. One fixed
 /// name, not a search up the tree -- a project config that a parent directory
 /// supplies is a surprise, and the plan asks for "global, then project".
-def project_config_path : String := "ply.toml"
+def project_config_path : String := "config.toml"
 
 /// Read and apply the config layers to `st`: the global file, then the
 /// project file, then report every problem line the two produced.
@@ -188,7 +192,7 @@ def project_config_path : String := "ply.toml"
 /// match and the layers are appended in precedence order.
 def apply_config (st : EditorState) : IO EditorState := do {
     let global_path <- global_config_path;
-    let global <- read_config_at global_path "ply.toml";
+    let global <- read_config_at global_path label_config;
     let project <- read_config_at (Option.some project_config_path) project_config_path;
     // The layer list is read twice (its rows, its problems), so one
     // `Shared` handle serves both -- the affine rule's own remedy.
@@ -196,8 +200,22 @@ def apply_config (st : EditorState) : IO EditorState := do {
         Shared.of (List.cons global (List.cons project List.empty));
     let bindings : List Binding :=
         List.append Keymap.default_bindings (Config.bindings_of_all (Shared.get layers));
-    let table : EditorState := EditorState.with_bindings st bindings;
-    return (report_config table (Config.problems_of_all (Shared.get layers)))
+    let options : Options := Config.options_of_all (Shared.get layers) Options.default;
+    let table : EditorState := EditorState.with_options (EditorState.with_bindings st bindings) options;
+    // THE LAYERS' PROBLEM LINES, PLUS ONE FOR EACH COMMAND NAME NOBODY CAN RUN.
+    // `config.mo` cannot make that check -- it does not import the registry, because
+    // the registry is the other side of the layering -- so it happens here, where
+    // both are in hand. A name the registry does not have is reported rather than
+    // left to fail silently the first time the key is pressed: that is a dead key,
+    // and a dead key is exactly what `config.mo`'s own doctrine calls the worst
+    // possible config outcome.
+    let unknown : List String :=
+        Config.unknown_commands (Config.bindings_of_all (Shared.get layers))
+            Registry.default label_config;
+    let problems : List String :=
+        List.append (Config.problems_of_all (Shared.get layers)) unknown;
+    return (report_config table problems)
+
 }
 
 /// Read one config file. A path of `none` (no global config location) or a
@@ -218,7 +236,7 @@ def read_config_nothing : IO Config := do {
 }
 
 /// One config file: the empty config when it does not exist (most users have
-/// no `ply.toml`), the parsed config when it does, one problem line when it
+/// no `config.toml`), the parsed config when it does, one problem line when it
 /// exists but will not read.
 def read_config_file (p : String) (label : String) : IO Config := do {
     let exists <- IO.file_exists (Path.path p);
@@ -244,8 +262,13 @@ def read_config_existing (p : String) (label : String) : IO Config := do {
 def config_read_problem (path : String) (e : StreamError) : Config :=
     Config.parse (String.concat "# " (String.concat path (String.concat ": " e.message))) label_problem
 
+/// The config file's name, as problem lines spell it. ONE DEF, so the two layers'
+/// reports, the read-failure label and `project_config_path` cannot drift apart --
+/// a user reading `config.toml: ...` has to be able to find the file it names.
+pub def label_config : String := "config.toml"
+
 /// The label `config_read_problem` reports under.
-def label_problem : String := "ply.toml"
+def label_problem : String := label_config
 
 /// Put the first config problem on the status line, or leave the state alone
 /// when there were none.

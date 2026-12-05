@@ -86,7 +86,7 @@ use lib::keymap {KeyResult.as_pair, KeyResult, Keymap.resolve, Keymap.mode_table
     Keymap.continuations, Continuation, ply_keys_name}
 
 use lib::dialogs {confirm_dialog, hover_dialog, key_guide_dialog}
-use lib::config {Config}
+use lib::config {Config, Options, Options.help_on_idle_of, Options.scroll_lines_of}
 
 use lib::transaction {Transaction.apply, Rejection}
 use tui::types {Key}
@@ -308,14 +308,15 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         // that can split a chunk, so the split happens here rather than in the IO
         // half.
         EditorMsg.lsp_chunk text => Pair.pair (lsp_fold_chunk_state st text) Cmd.none,
-        // THE WHEEL. A notch is `scroll_rows`'s own count, so the fold is the same
-        // arithmetic `Ctrl-d`/`Ctrl-u` use with the wheel's step substituted -- one
-        // implementation of "move the window", reached from two inputs.
+        // THE WHEEL. A notch's travel is `[options] scroll_lines`, so the fold is the
+        // same arithmetic `Ctrl-d`/`Ctrl-u` use with the wheel's step substituted --
+        // one implementation of "move the window", reached from two inputs.
+
         //
         // IT MOVES THE WINDOW WITHOUT MOVING THE CARET unless the caret would fall
         // off-screen, which is `scroll_to_line`'s drag rule and exactly what a wheel
         // should do: look around, and keep the caret visible.
-        EditorMsg.scroll_rows lines => Pair.pair (wheel_scrolled st lines) Cmd.none,
+        EditorMsg.wheel_notches notches => Pair.pair (wheel_scrolled st notches) Cmd.none,
         // A CLICK FOCUSES THE PANE IT LANDED IN AND PUTS THE CARET WHERE IT LANDED.
         // Both halves need the pane RECTANGLES, so `view.mo` answers them (it owns the
         // layout sizes) and this arm only moves the focus and the caret there. A click
@@ -2253,7 +2254,7 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.picker_files _ _ => msg,
         EditorMsg.file_opened _ _ => msg,
         EditorMsg.did_open _ _ _ => msg,
-        EditorMsg.scroll_rows _ => msg,
+        EditorMsg.wheel_notches _ => msg,
         EditorMsg.click _ _ => msg,
         EditorMsg.drag _ _ => msg,
         EditorMsg.release _ _ => msg
@@ -3752,8 +3753,12 @@ def clicked_in (st : EditorState) (tree : SplitTree) (index : I64) (row : I64) (
 /// stored value never has to be an exact bound -- the same reasoning `scroll_down`
 /// records. Clamping at zero on the way UP is not a clamp either: there is no
 /// negative scroll, so the subtraction would otherwise store one.
+/// THE COUNT IS IN NOTCHES, and `[options] scroll_lines` is how many ROWS one notch
+/// travels -- so the multiplication happens here, where the state (and therefore the
+/// option) is in hand, rather than in `model.mo`'s message builder, which has none.
 def wheel_scrolled (st : EditorState) (lines : I64) : EditorState :=
-    let target : I64 := EditorState.scroll_of st + lines in
+    let rows : I64 := I64.mul lines (Options.scroll_lines_of (EditorState.options_of st)) in
+    let target : I64 := EditorState.scroll_of st + rows in
     wheel_to st (if target < 0 then 0 else target)
 
 /// The wheel's window write, once the target line is known.
@@ -3928,9 +3933,16 @@ pub def guide_on_idle (st : EditorState) : EditorState :=
     else st
 
 /// Has the chord waited long enough?
+///
+/// `help_on_idle` IS CONSULTED FIRST, and its check precedes the chord's: a user who
+/// turned the guide off should not pay for the emptiness test either, and -- more to
+/// the point -- `open_due_guide` must never run for them, so the option is a gate on
+/// the whole path rather than a flag the opener remembers to respect.
 def guide_due (st : EditorState) : Bool :=
-    Bool.and (Bool.not (List.is_empty (EditorState.pending_of st)))
-        (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st < guide_idle_frames))
+    Bool.and (Options.help_on_idle_of (EditorState.options_of st))
+        (Bool.and (Bool.not (List.is_empty (EditorState.pending_of st)))
+            (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st
+                < guide_idle_frames)))
 
 /// The guide for the due chord, or `st` when the chord is not a prefix after all.
 def open_due_guide (st : EditorState) : EditorState :=
