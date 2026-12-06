@@ -29,8 +29,8 @@ use canopy_raster {Canvas, State, draw_with, write_ppm}
 use canopy_text {Font, font, metrics}
 use canopy_theme {Theme, Theme.bg, Theme.border, Theme.text, dark_of, light_of, themed}
 use canopy_widgets::widgets {
-    button, card, checkbox, divider, field_row, heading, page, radio, slider_labelled, spaced,
-    paragraph, stack, text_input, toggler,
+    button, card, checkbox, divider, field_row, heading, page, pick_list, pick_menu, radio,
+    slider_labelled, spaced, paragraph, stack, text_input, toggler, tooltip, with_overlay,
 }
 use std::path {Path}
 open IO {println}
@@ -94,6 +94,40 @@ def rows (n : I64) (t : Theme) : List (Element Msg) :=
     else
         List.cons (Element.text (String.concat "row " (I64.to_string n)) 14.0 (Theme.text t))
             (rows (I64.sub n 1i64) t)
+
+/// The overlay scene: a form with a `pick_list` open over what is under it, and a
+/// `tooltip` beside a control.
+///
+/// This is the one scene where PAINT ORDER is the thing being checked. The menu has to
+/// cover the field row and the divider below the trigger, and the tooltip's box has to
+/// sit over the card's own surface -- both of which are only true if a root-level
+/// `stack` paints its later layer last. A regression that turned `stack` into a `row`
+/// would still produce a picture, just the wrong one: the menu would be laid out beside
+/// the form instead of over it, which is exactly what a golden catches and a unit test
+/// on element counts does not.
+def overlay_view (t : Theme) : Element Msg :=
+    let fruits : List String := ["Apple", "Banana", "Cherry", "Date"] in
+    let trigger : Element Msg := pick_list t "fruit" "Fruit: Banana" 15.0 Msg.noop in
+    let form : Element Msg :=
+        page 12.0 16.0 [
+            heading "Pick a fruit" (Theme.text t),
+            card "pick-card" (stack 10.0 [
+                trigger,
+                field_row "Note" 70.0 (text_input t "note" "under the menu" 15.0 on_text)
+                    (Theme.text t),
+                divider "sep" (Theme.border t),
+                button t "ok" "Apply" 15.0 (Length.fixed 120.0) Msg.noop,
+                // Room for the menu to hang down over, so the golden can show it covering
+                // content rather than running off the card.
+                Element.container Edges.zero (Length.fill) (Length.fixed 110.0)
+                    (Element.text "" 1.0 (Theme.text t)),
+            ]),
+        ] in
+    // The menu is a ROOT-LEVEL layer, not a child of the trigger: `with_overlay` is what
+    // gives it the whole window to be positioned in, and what makes it paint last.
+    let menu : Element Msg := pick_menu t "fruit" 15.0 180.0 fruits 1i64 148.0 in
+    let hint : Element Msg := tooltip t "hint" "Cherries are in season" 12.0 190.0 250.0 120.0 in
+    Element.stack [form, menu, hint]
 
 // ═══ Scripted widget state ═══
 
@@ -171,5 +205,7 @@ pub def main : IO I64 := do {
     shot "paragraph" 320i64 200i64 1i64 lt (paragraph_view lt) WidgetStates.empty;
     shot "text_input" 320i64 100i64 1i64 lt (field_view lt) selection_states;
     shot "scroll" 320i64 180i64 1i64 lt (scroll_view lt) scrolled_states;
+    shot "overlays" 480i64 360i64 1i64 lt (overlay_view lt) WidgetStates.empty;
+    shot "overlays_dark" 480i64 360i64 1i64 dt (overlay_view dt) WidgetStates.empty;
     IO.pure 0i64
 }

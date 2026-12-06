@@ -92,6 +92,7 @@ pub def tag_radio : String := "radio"
 pub def tag_slider : String := "slider"
 pub def tag_divider : String := "divider"
 pub def tag_tooltip : String := "tooltip"
+pub def tag_pick_menu : String := "pick-menu"
 
 // ═══ Checkboxes ═══
 
@@ -262,6 +263,129 @@ pub def split_pane (t : Theme) (id : String) (size : F64) (grip : F64) (axis : A
         Element.styled tag_splitter (Element.splitter id axis size grip step on_move first second) in
     let keyed : Element Msg := Element.keyed (key_for id tag_splitter) body in
     keyed
+
+// ═══ Overlays: a list that drops down, and a hint ═══
+//
+// Both of Phase 6's remaining widgets draw OUTSIDE their anchor's rectangle, so they
+// need the two things a popup always needs: they must PAINT after the page, and the
+// pointer must reach them before the page under them. Canopy already has both, and
+// neither needed a change to the core tree:
+//
+//   * PAINT ORDER is a ROOT-LEVEL `Element.stack`. `stack` lowers to
+//     `LayoutSpec.overlay`, and `solver.mo` gives every layer the PARENT's box -- so a
+//     stack at the root gives each layer the whole window, and a layer's own inner
+//     padding pushes its content to an absolute offset inside that window.
+//   * HIT TESTING is already "last matching element wins" (`route.mo`'s `hit_go` keeps
+//     the LAST containing rect in pre-order, and a `stack`'s later layer comes later),
+//     so a popup that is a later layer is also the one the pointer reaches first.
+//
+// ## The constraint that shapes this API, measured rather than assumed
+//
+// A popup CANNOT be built inside the widget that triggers it. The `stack` a `pick_list`
+// would need is at the widget's own position in the tree, so `solver.mo` hands that
+// stack exactly the slot the parent's flex pass gave the widget -- a row's height --
+// and the menu is then laid out INSIDE that slot. The first version of this file did
+// exactly that, and the snapshot scene rendered a dropdown whose rows were crushed into
+// the trigger's row: visible in `fixtures/canopy/overlays.ppm`, invisible to any unit
+// test that only counted elements.
+//
+// So the two halves are separate functions and the app composes them:
+//
+// ```monad,ignore
+// with_overlay page (pick_menu t "fruit" 15.0 fruits selected 30.0)
+// ```
+//
+// `pick_list` is the trigger, `pick_menu` is the layer, `with_overlay` is the root stack
+// that puts one over the other. The offset is the caller's because `canopy_layout` has
+// no absolute positioning and the trigger's height is a MEASURED text height, not a
+// number this module can know.
+
+/// The menu a pick list drops down: `options`, the current one marked.
+///
+/// Tagged `"card"` so it gets the panel surface and rim a floating list wants, and keyed
+/// by `id` so the runtime keeps its scroll offset across a re-render. Put it in a
+/// root-level `with_overlay`, NOT beside the trigger (`open_y` is the offset below the
+/// top of that layer).
+///
+/// ## Why `width` is a parameter
+///
+/// The popup's box has to be a SIZE, and this vocabulary cannot ask the layout for
+/// "only as wide as my options". `solver.sized_area` hands a `shrink` axis the PADDED
+/// PARENT's extent, because `shrink` means "whatever my parent gave me"; only a `flex`
+/// parent's measure/distribute pass decides a child's intrinsic extent, and a `flex`
+/// with one child then distributes the whole line to it. Both spellings were tried and
+/// both painted a full-window panel of card surface over everything below the trigger --
+/// a bug no element count could see and one look at the `overlays` golden could.
+///
+/// So the width is explicit, exactly as `open_y` is: a menu is a floating box the app
+/// sizes, and a caller that wants it to track its options measures them with the same
+/// `TextMetrics` the layout uses.
+pub def pick_menu (t : Theme) (id : String) (px : F64) (width : F64) (options : List String)
+    (selected : I64) (open_y : F64) : Element Msg :=
+    Element.keyed (key_for id tag_pick_menu)
+        (Element.container (Edges.only open_y 0.0 0.0 0.0) (Length.fill) (Length.shrink)
+            (Element.container Edges.zero (Length.fixed width) (Length.shrink)
+                (Element.styled tag_card
+                    (Element.container (Edges.all 4.0) (Length.fixed width) (Length.shrink)
+                        (Element.column 0.0 Align.align_start
+                            (pick_rows t id px options selected 0i64))))))
+
+/// One row per option: a button, so the pointer and Enter both reach it, and the
+/// selected row drawn in the accent colour so the open list shows its own state.
+///
+/// Every row is a `button` because "the row under the pointer is the row that fires" is
+/// exactly what `route.press_message` already guarantees for a button and nothing else.
+/// The row's KEY spells its index (`id#3`), which is how an app maps a press back to an
+/// option without the element carrying a payload.
+#[terminating]
+def pick_rows (t : Theme) (id : String) (px : F64) (options : List String) (selected : I64)
+    (i : I64) : List (Element Msg) :=
+    match options {
+        List.empty => List.empty,
+        List.cons o rest =>
+            let mark : String := if I64.beq i selected then "\u{2713} " else "  " in
+            let ink : Color := if I64.beq i selected then Theme.accent t else Theme.text t in
+            let label : Element Msg := Element.text (String.concat mark o) px ink in
+            let row : Element Msg :=
+                Element.keyed (pick_row_key id i)
+                    (Element.button label (Option.none)) in
+            List.cons row (pick_rows t id px rest selected (I64.add i 1i64)),
+    }
+
+/// The key `pick_rows` gives option `i`, so an app can match a press to an option
+/// without re-deriving the spelling: `pick_row_key "fruit" 3` is `"fruit#3"`.
+pub def pick_row_key (id : String) (i : I64) : String :=
+    String.concat id (String.concat "#" (I64.to_string i))
+
+/// The trigger a pick list shows while it is closed: a button carrying the current
+/// choice, which opens the menu when pressed.
+pub def pick_list (t : Theme) (id : String) (label : String) (px : F64)
+    (on_toggle : Msg) : Element Msg :=
+    button t id label px (Length.shrink) on_toggle
+
+/// A hint that appears near a control: the text in a small card, offset from the top of
+/// the layer it is placed in. `width` is explicit for the reason `pick_menu`'s note
+/// gives -- this vocabulary cannot express "only as wide as my text".
+///
+/// Same shape as `pick_menu` and the same constraint: it must be a layer of a root-level
+/// `with_overlay`, not a child of the control it describes -- a tooltip inside its
+/// anchor's slot is a tooltip the layout can clip.
+pub def tooltip (t : Theme) (id : String) (text : String) (px : F64) (width : F64) (dx : F64)
+    (dy : F64) : Element Msg :=
+    Element.keyed (key_for id tag_tooltip)
+        (Element.container (Edges.only dy dx 0.0 0.0) (Length.fill) (Length.shrink)
+            (Element.container Edges.zero (Length.fixed width) (Length.shrink)
+                (Element.styled tag_tooltip
+                    (Element.container (Edges.all 6.0) (Length.fixed width) (Length.shrink)
+                        (Element.text text px (Theme.text t))))))
+
+/// A page with an overlay layered over it: the composition every popup above expects.
+///
+/// Its own def so an app does not have to know that an overlay is a ROOT-LEVEL `stack`
+/// -- the one detail that makes paint order and hit order agree, and the detail the
+/// first version of these widgets got wrong.
+pub def with_overlay {Msg : Type} (page : Element Msg) (overlay : Element Msg) : Element Msg :=
+    Element.stack [page, overlay]
 
 // ═══ Layout ═══
 

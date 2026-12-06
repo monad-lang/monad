@@ -24,7 +24,8 @@ pub use lib::widgets {
     card, divider, spaced, stack, page, spacer, scroll, field_row,
     split_pane,
     image, icon,
+    pick_list, pick_menu, pick_row_key, tooltip, with_overlay,
     tag_button, tag_primary, tag_text_input, tag_card, tag_checkbox, tag_toggler,
-    tag_radio, tag_slider, tag_divider, tag_tooltip, tag_splitter,
+    tag_radio, tag_slider, tag_divider, tag_tooltip, tag_splitter, tag_pick_menu,
     field_text, edit,
 }

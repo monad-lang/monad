@@ -192,6 +192,13 @@ pub def Edges.zero : Edges := { top := 0.0, right := 0.0, bottom := 0.0, left :=
 /// The same inset on all four sides.
 pub def Edges.all (px : F64) : Edges := { top := px, right := px, bottom := px, left := px }
 
+/// One side inset, the other three zero. The one-inset form is what an OVERLAY
+/// offset needs: a `container` whose box is `fill` in both axes pads its child to an
+/// absolute position inside the parent, so `Edges.only top dy` is "start `dy` units
+/// down from the top of whatever box I am given".
+pub def Edges.only (top : F64) (right : F64) (bottom : F64) (left : F64) : Edges :=
+    let e : Edges := { top := top, right := right, bottom := bottom, left := left } in e
+
 /// An empty rect at the origin.
 pub def Rect.zero : Rect := { x := 0.0, y := 0.0, width := 0.0, height := 0.0 }
 
