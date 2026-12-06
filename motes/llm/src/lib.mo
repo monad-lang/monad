@@ -35,3 +35,12 @@ pub use lib::rows {
     take_row, vadd, dot, vscale, rows_of, flatten, matvec, apply_rows,
     probs_row, attend_row_out, attend_all, scale_of, mask_value,
 }
+
+/// Greedy decoding.
+///
+/// `next_token` reads the LAST position's logits -- the only row that predicts
+/// the token after the prefix. `generate` runs a fixed number of tokens;
+/// `generate_until` stops at a caller-supplied EOS id, because the id belongs to
+/// the TOKENIZER rather than to the model and baking in a guess would make every
+/// model stop at whatever that guess meant.
+pub use lib::sample {next_token, generate, generate_until}
