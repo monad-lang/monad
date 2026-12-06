@@ -24,7 +24,7 @@ def is_ok_result (c : Content) : Bool :=
     match c { Content.tool_result _ _ is_error => Bool.not is_error, _ => false }
 
 def read_back_result : IO (Result String Content) :=
-    let read_args : ReadArgs := { path := scratch_path "a.txt" } in
+    let read_args : ReadArgs := { path := scratch_path "a.txt", offset := Option.none, limit := Option.none } in
     ResultT.run (read_run "r1" (ReadArgs.serialize_json read_args))
 
 def read_content_has_numbered_lines (c : Content) : Bool :=
@@ -138,7 +138,7 @@ def test_read_caps_a_huge_file : IO Bool := do {
     match wr {
         Result.err _ => return false,
         Result.ok _ => do {
-            let read_args : ReadArgs := { path := scratch_path "big.txt" };
+            let read_args : ReadArgs := { path := scratch_path "big.txt", offset := Option.none, limit := Option.none };
             let rr <- ResultT.run (read_run "r2" (ReadArgs.serialize_json read_args));
             match rr {
                 Result.err _ => return false,

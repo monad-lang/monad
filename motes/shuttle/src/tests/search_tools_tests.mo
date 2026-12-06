@@ -21,7 +21,7 @@ def setup_fixture : IO Unit := do {
 }
 
 def grep_fixture_result : IO (Result String Content) :=
-    let args : GrepArgs := { pattern := "needle", path := test_file_path } in
+    let args : GrepArgs := { pattern := "needle", path := test_file_path, follow_links := Option.none } in
     ResultT.run (grep_run "g1" (GrepArgs.serialize_json args))
 
 def content_is_ok_and_contains (c : Content) (needle : String) : Bool :=
@@ -41,7 +41,7 @@ def test_grep_finds_match : IO Bool := do {
 }
 
 def glob_fixture_result : IO (Result String Content) :=
-    let args : GlobArgs := { pattern := "a.txt", path := test_dir } in
+    let args : GlobArgs := { pattern := "a.txt", path := test_dir, follow_links := Option.none } in
     ResultT.run (glob_run "gl1" (GlobArgs.serialize_json args))
 
 #[test]
@@ -59,7 +59,7 @@ def test_glob_finds_file : IO Bool := do {
 #[test]
 def test_grep_without_a_match_is_not_an_error : IO Bool := do {
     setup_fixture;
-    let args : GrepArgs := { pattern := "zz_no_such_text_qq", path := test_dir };
+    let args : GrepArgs := { pattern := "zz_no_such_text_qq", path := test_dir, follow_links := Option.none };
     let r <- ResultT.run (grep_run "g2" (GrepArgs.serialize_json args));
     return (match r {
         Result.ok c => content_is_ok_and_contains c "no matches",
@@ -73,7 +73,7 @@ def test_grep_skips_target_directories : IO Bool := do {
     setup_fixture;
     exec_cmd "mkdir" ["-p", String.concat test_dir "/target-rust"];
     do { let _w <- Test.write_fixture (Path.path (String.concat test_dir "/target-rust/x.txt")) "needle in the build"; return unit };
-    let args : GrepArgs := { pattern := "needle", path := test_dir };
+    let args : GrepArgs := { pattern := "needle", path := test_dir, follow_links := Option.none };
     let r <- ResultT.run (grep_run "g3" (GrepArgs.serialize_json args));
     return (match r {
         Result.ok c => Bool.and (content_is_ok_and_contains c "haystack") (Bool.not (content_is_ok_and_contains c "build")),
