@@ -34,17 +34,11 @@ use lib::forward {logits}
 
 // ─── reading the fixture ─────────────────────────────────────────────
 
-/// The prompt the fixture was generated for, and the numbers to reproduce.
-///
-/// `#[derive Copy]`: every field is `Copy` (`I64` and `List F32`'s ELEMENTS
-/// are, and the derive copies the list handle), and the comparison reads the
-/// same fixture more than once -- the width, then the values, then the argmax.
-#[derive Copy]
-pub struct Expected {
-    prompt : List I64,
-    argmax : I64,
-    logits : List F32,
-}
+// The fixture's VALUE lives in `expected_types.mo`, which holds no defs on
+// purpose: the Rust bootstrap host's meta-capture path fails a file that mixes
+// a `#[derive]` with ordinary defs (`safetensors_types.mo` records the
+// measurement). The self-hosted compiler has no such limitation.
+pub use lib::expected_types {Expected}
 
 /// Parse `expected.txt`. A malformed file is `None` rather than a guess: this
 /// gate's whole value is that the numbers are the generator's, so a parse that
