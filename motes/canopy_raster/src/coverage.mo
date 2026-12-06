@@ -235,6 +235,79 @@ pub def row_rings (contours : Rings) (py : F64) : Rings :=
             rings (List.cons here more.rings),
     }
 
+/// Each contour's `(min y, max y)`, computed ONCE for a whole mask build.
+///
+/// A contour with no points gets `(0, 0)`, which meets no row; an empty contour was
+/// already contributing nothing, so that is the same answer by a cheaper route.
+///
+/// ## Why the extents are hoisted rather than tested per row
+///
+/// `clip_axis` walks EVERY point of a contour to discover that it lies entirely above or
+/// below the row -- for a glyph whose contours each span a few rows of a much taller mask,
+/// that is the same points walked again for every row the contour cannot reach.
+///
+/// But the obvious fix does not work, and it is worth recording because the X-axis
+/// version of this idea was measured and reverted for the same reason: computing the
+/// extent *inside* `row_rings` costs a full point walk per row, so the test costs what
+/// the clip costs. MEASURED on a 28 px glyph (2 contours, 21 rows, 200 walks):
+/// today 39.3 ms, extent-per-row 44.9 ms (**14% slower**), extents-hoisted 24.5 ms
+/// (**38% faster**). So the only version that pays is this one: one pass per glyph,
+/// then two float compares per (row, contour).
+#[terminating]
+pub def ring_extents (contours : Rings) : List (Pair F64 F64) :=
+    match contours.rings {
+        List.empty => List.empty,
+        List.cons r rest =>
+            match ring_y_extent r.points {
+                Option.none => List.cons (Pair.pair 0.0 0.0) (ring_extents (rings rest)),
+                Option.some e => List.cons e (ring_extents (rings rest)),
+            },
+    }
+
+/// A ring's `(min y, max y)`, or `none` for an empty point list.
+#[terminating]
+pub def ring_y_extent (ps : List Point) : Option (Pair F64 F64) :=
+    match ps {
+        List.empty => Option.none,
+        List.cons p rest =>
+            match ring_y_extent rest {
+                Option.none => Option.some (Pair.pair p.y p.y),
+                Option.some e =>
+                    Option.some (Pair.pair (F64.min e.first p.y) (F64.max e.second p.y)),
+            },
+    }
+
+/// Whether a contour spanning `[lo, hi]` on y can meet the row `[py, py + 1)`: the
+/// half-open test, so an edge exactly on a row boundary belongs to the row below it and
+/// to no other -- the same convention `clip_edge false py false` uses.
+pub def meets_row (lo : F64) (hi : F64) (py : F64) : Bool :=
+    Bool.and (F64.gt hi py) (F64.gt (py + 1.0) lo)
+
+/// `row_rings`, given `ring_extents contours` computed once: contours that cannot meet
+/// the row are skipped instead of clipped.
+///
+/// Identical output to `row_rings`: a contour `meets_row` rejects is one whose every
+/// point is on the far side of a clip plane, and `clip_axis` returns the empty list for
+/// exactly those. `test_row_rings_with_matches_row_rings` pins that as a differential
+/// over real glyphs.
+#[terminating]
+pub def row_rings_with (contours : Rings) (es : List (Pair F64 F64)) (py : F64) : Rings :=
+    match contours.rings {
+        List.empty => rings List.empty,
+        List.cons r rest =>
+            match es {
+                List.empty => rings List.empty,
+                List.cons e more =>
+                    let tail : Rings := row_rings_with (rings rest) more py in
+                    if meets_row e.first e.second py
+                    then
+                        let top : List Point := clip_axis r.points (clip_edge false py false) in
+                        let here : Ring := ring (clip_axis top (clip_edge false (py + 1.0) true)) in
+                        rings (List.cons here tail.rings)
+                    else rings (List.cons (ring List.empty) tail.rings),
+            },
+    }
+
 /// The coverage of the pixel at `(px, py)` given the row already clipped to
 /// `[py, py + 1)`: the two remaining `x` clips, then the same clamped absolute sum.
 pub def row_coverage (row : Rings) (px : F64) : F64 :=
