@@ -2,10 +2,23 @@
 ///
 /// A thin re-export hub, like `mlir/src/lib.mo`: consumers name what they
 /// use rather than a wildcard, and the type and its operations come from one
-/// place. The mote is provisional (see `mote.toml`), so this surface is
-/// deliberately small: the host API here is pure, and the kernel-facing
-/// `Tensor.matmul_kernel` (the `Shared`/`IO` ABI the MLIR emitter needs)
-/// is in `lib::kernel`, not re-exported here.
+/// place.
+///
+/// The mote is no longer only the mlir plan's provisional test surface: it
+/// now carries the elementary functions (`math.mo`), the neural-network
+/// primitives (`nn.mo`), the safetensors reader (`safetensors.mo`) and the
+/// model config parser (`config.mo`), and `motes/llm/` is built on them.
+/// `mote.toml`'s header records why the "provisional" label was retired.
+///
+/// What is NOT re-exported, deliberately:
+///
+/// * `lib::libm` -- the fast tier's declarations exist only when the `libm`
+///   feature is on, and re-exporting a gated module would make this hub's own
+///   load depend on the feature. A caller that wants it names `lib::libm`
+///   directly and gets a load error when the feature is off, which is the
+///   honest failure.
+/// * `lib::kernel` -- the kernel-facing `Tensor.matmul_kernel` is the
+///   `Shared`/`IO` ABI the MLIR emitter needs, not a host API.
 pub use lib::tensor {
     Tensor,
     Tensor.fill,
@@ -14,4 +27,12 @@ pub use lib::tensor {
     Tensor.reduce,
     Tensor.matmul,
     Tensor.matmul_into,
+}
+
+/// The elementary functions. Ungated: the pure tier is the reference
+/// semantics and must be reachable on every backend, including under
+/// `monad eval` and inside a `#[kernel]`.
+pub use lib::math {
+    Math.exp, Math.exp_f32, Math.ln, Math.ln_f32, Math.pow, Math.powi,
+    Math.rsqrt, Math.sigmoid, Math.sqrt, Math.sqrt_f32, Math.tanh, Math.tanh_f32,
 }

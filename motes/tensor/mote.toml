@@ -1,10 +1,14 @@
-# The provisional tensor surface for MLIR Phase 6.
+# The provisional tensor surface for MLIR Phase 6, extended by the
+# computational/inference work (plans/library-ideas/computational.md).
 #
-# `motes/tensor/` is deliberately small and explicitly provisional: the real
-# shape-indexed `Tensor (shape : List Nat) A` belongs to
-# `plans/library-ideas/computational.md`, which is at 0%. This mote is the
-# test surface for the `linalg` front door, and it folds into that plan's
-# mote when it starts (the ownership split is in `plans/DEPS.md`).
+# `motes/tensor/` started as the test surface for the `linalg` front door and
+# is still small, but it is no longer throwaway: `motes/tensor/src/` now holds
+# the elementary functions (`math.mo`), the neural-network primitives
+# (`nn.mo`), the safetensors reader (`safetensors.mo`) and the model config
+# parser (`config.mo`), and `motes/llm/` is built on them. The mlir plan's
+# "do not build a library on it" note is therefore EXPIRED by this work --
+# the fold into `computational`'s eventual mote is the remaining step, not a
+# reason to duplicate the API.
 #
 # A LIBRARY with a thin `[[bin]]`: the bin is the Phase 6 benchmark
 # (`scripts/check-mlir-linalg.sh`), not the API. There is no `[affine]`
@@ -27,3 +31,24 @@ workspace = true
 
 [dependencies.std]
 workspace = true
+
+# `serde`/`json` for the safetensors header and the model config: both are
+# real formats with real JSON, and hand-rolling a parser for either would be
+# a second, worse implementation of something the tree already has.
+[dependencies.json]
+workspace = true
+
+# The `libm` fast tier (`libm.mo`). Default OFF: the pure implementations in
+# `math.mo` are the reference semantics and run on every backend, while
+# `#[extern "c"]` is the self-hosted path only (the Rust host ignores the
+# attribute), so an ungated use would make this mote unloadable by the
+# bootstrap host. Enable with `MONAD_FEATURES=tensor/libm`; the differential
+# test in `math_tests.mo` compares the two tiers when it is on.
+[features]
+default = []
+libm = []
+
+# `sin`/`exp`/`tanh`/`sqrt` live in libm, and that is a property of this
+# MOTE, not of the `#[extern "c"]` declaration naming the symbol.
+[link]
+libs = ["m"]
