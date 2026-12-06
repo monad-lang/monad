@@ -972,6 +972,35 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-ptx.sh --require "$MONAD_CI_BIN"
 
+      # Phase 7: the ROCDL measurement gate, hardware-free and emitter-free.
+      # No AMD device and no ROCm toolchain are needed -- this asks the pinned
+      # MLIR 21.1.8 what it can actually do, which Phase 7 cannot be designed
+      # without:
+      #
+      #   * the pass vocabulary (`rocdl-attach-target`, `convert-gpu-to-rocdl`
+      #     and the `use-bare-ptr-memref-call-conv` spelling), so the ROCDL
+      #     pipeline is a target SWAP rather than a second backend;
+      #   * the HSACO route. Phase 4/5's cheapness rests on `format=isa`
+      #     emitting PTX TEXT that `cuModuleLoadData` JITs, and there is NO
+      #     driver-side JIT for AMD. Measured here: `format=bin` fails (its
+      #     in-process lld invocation), while `format=isa` -> `llvm-mc` ->
+      #     `ld.lld` yields a loadable HSACO from the same pinned LLVM, so
+      #     Decision 4 holds -- no ROCm toolchain;
+      #   * that a HSACO's bytes cannot ride in a `String` (2326 of its 4128
+      #     bytes are NUL, and `String.from_list` truncates at the first one),
+      #     which is what forces the `llvm-objcopy` embedding route.
+      #
+      # `--require`, for the reason the toolchain step gives: a gate whose
+      # whole purpose is measurement must not report green having measured
+      # nothing. This step is also what keeps the plan's Phase 7 findings
+      # honest -- they are published there AS measurements, and this is the
+      # command that reproduces them.
+      - name: MLIR ROCDL measurement gate (AMD target, no ROCm)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-mlir-rocdl.sh --require "$MONAD_CI_BIN"
+
       # Phase 5: GPU execution. Skip-clean by design -- no `--require-gpu` --
       # so a runner with no device prints SKIP and exits 0, while a runner
       # that has one builds the example for its own chip and compares device
