@@ -283,7 +283,19 @@ def runs_of (prims : List Primitive) (acc : List Run) : List Run :=
                     let _ : Point := o in
                     let _ : FontId := f in
                     let _ : Color := col in
-                    runs_of rest (List.cons { text := t, px := px } acc),
+                    // The literal is bound with its type rather than written inline: a
+                    // bare struct literal in ARGUMENT position is the one shape the Rust
+                    // bootstrap host mis-resolves (it reads the fields as `List.cons`'s),
+                    // so `List.cons { .. }` is an error there. AGENTS.md names the fix.
+                    //
+                    // The binder is `r` and not `run`: the host's call graph
+                    // (`find_callees` in `rust/core/src/eval/termination.rs`) collects
+                    // `Var` references without tracking local binders, so a binder named
+                    // after a top-level def invents an edge -- here `runs_of -> run`,
+                    // which made this def and `run` look mutually recursive and reported
+                    // the frame walk as non-terminating.
+                    let r : Run := { text := t, px := px } in
+                    runs_of rest (List.cons r acc),
                 _ => runs_of rest acc,
             },
     }
@@ -338,7 +350,8 @@ def jobs_of_run (gs : List Glyph) (px : F64) (acc : List Job) : List Job :=
     match gs {
         List.empty => acc,
         List.cons g rest =>
-            jobs_of_run rest px (List.cons { gid := Glyph.gid g, px := px } acc),
+            let job : Job := { gid := Glyph.gid g, px := px } in
+            jobs_of_run rest px (List.cons job acc),
     }
 
 /// Time `shape` over every run, `iterations` times.

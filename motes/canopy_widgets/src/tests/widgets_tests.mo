@@ -11,7 +11,7 @@ use canopy_paint {Color}
 use canopy_layout {Rect, TextMetrics}
 use canopy::headless {Frame, layout_frame, Frame.elements, Frame.prims, Frame.rect_of, Frame.rects_of}
 use canopy {Drawn}
-use canopy {display_list, Drawn.style, Drawn.key}
+use canopy {display_list, Drawn.style, Drawn.key, Drawn.prim}
 use canopy_theme {Theme, light_of}
 use lib::widgets {
     button, card, checkbox, field_row, key_for, label, pick_menu, pick_row_key, radio, scroll,
@@ -313,19 +313,21 @@ def test_a_pick_menu_paints_only_as_wide_as_it_was_asked : Bool :=
     let menu : Element Unit :=
         pick_menu (light_of unit) "fruit" 14.0 width fruits 0i64 open_y in
     let f : Frame Unit := layout_frame metrics menu (area 480.0 360.0) in
-    let ps : List Primitive := Frame.prims f in
+    // `Frame.prims` answers `List Drawn` (bounds + primitive pairs), not bare
+    // primitives, so the walk unwraps at `prim_fits`.
+    let ps : List Drawn := Frame.prims f in
     fits_within ps open_y width (List.length ps)
 
 /// Whether every rect `ps` draws at or below `y` is inside `[0, width]`.
 #[terminating]
-def fits_within (ps : List Primitive) (y : F64) (width : F64) (fuel : I64) : Bool :=
+def fits_within (ps : List Drawn) (y : F64) (width : F64) (fuel : I64) : Bool :=
     if I64.lt (I64.sub fuel 1i64) 0i64
     then true
     else
         match ps {
             List.empty => true,
-            List.cons p rest =>
-                Bool.and (prim_fits p y width) (fits_within rest y width (I64.sub fuel 1i64)),
+            List.cons d rest =>
+                Bool.and (prim_fits (Drawn.prim d) y width) (fits_within rest y width (I64.sub fuel 1i64)),
         }
 
 def prim_fits (p : Primitive) (y : F64) (width : F64) : Bool :=
