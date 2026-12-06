@@ -164,6 +164,175 @@ def gh_rule (ts : List String) : Option String :=
         List.empty => Option.none,
     }
 
+// ── read-only commands (plan mode) ──────────────────────────────────────
+//
+// Plan mode refuses `exec` outright, which also refused the one thing a plan
+// needs: LOOKING. Reading the history to write a plan meant leaving plan
+// mode, so the mode whose whole job is producing a plan could not `git log`,
+// `git diff` or `gh pr view` (`denied: plan mode: only read tools run`, seen
+// live in this very repo).
+//
+// The rule is an ALLOWLIST, not a denylist: a command is read-only only when
+// it is one of the listed forms, and anything unrecognised fails. A denylist
+// would let every git subcommand nobody thought about through, and git has
+// plenty that write (`git gc`, `git worktree add`, `git submodule update`,
+// `git notes add`, `git tag -d`).
+//
+// `Danger.read_only` judges ONE simple command; composing it across a whole
+// line (pipes, `&&`, redirects, `$(..)` substitutions) is `Assess.read_only`'s
+// job, because only the walk sees the whole script.
+
+/// git subcommands that only read. Anything absent is refused, including
+/// `gc`, `worktree`, `submodule`, `notes`, `config` without `--get`, and
+/// every alias (an alias can name anything).
+def git_read_subs : List String :=
+    [
+        "log", "diff", "show", "status", "blame", "shortlog", "describe",
+        "rev-parse", "rev-list", "merge-base", "ls-files", "ls-tree",
+        "cat-file", "for-each-ref", "grep", "whatchanged", "name-rev",
+        "show-ref", "cherry", "count-objects", "var", "version", "help",
+    ]
+
+/// Flags that may ride on a read subcommand. `-p`/`-U`/`--unified` take a
+/// value in the next word; the composition rule tolerates operands, and none
+/// of these can write on their own.
+def git_read_flags : List String :=
+    [
+        "--stat", "--shortstat", "--numstat", "--dirstat", "--name-only",
+        "--name-status", "--oneline", "--graph", "--decorate",
+        "--abbrev-commit", "--no-color", "--color", "--color=always",
+        "--patch", "-p", "--unified", "-U", "--format", "--pretty", "--date",
+        "--topo-order", "--reverse", "--first-parent", "--root", "--all",
+        "-n", "--since", "--until", "--author", "--grep", "-S", "-G",
+        "--follow", "--no-patch", "-s", "--quiet", "--exit-code", "--cached",
+        "--staged", "--stat-count", "--raw", "--word-diff", "--check",
+        "--summary", "--full-index", "--binary", "--relative", "--find-renames",
+        "-M", "-C", "--find-copies", "--no-renames", "--merge-base",
+        "--left-right", "--cherry-pick", "--not", "--count", "--no-merges",
+        "--merges", "--boundary", "--full-history", "--simplify-by-decoration",
+        "--walk-reflogs", "--abbrev", "--long", "--short", "--branch",
+        "--show-signature", "--no-notes", "--notes", "--ignore-all-space",
+        "-w", "--ignore-space-change", "--ignore-blank-lines",
+    ]
+
+/// A read subcommand with a flag that turns it into a writer or escapes the
+/// repo: `git diff --output=<f>` writes a file, `--no-index` diffs arbitrary
+/// paths, and `-o` is `--output` short.
+def git_read_flag_writes (ts : List String) : Bool :=
+    List.any (fn (t : String) =>
+        Bool.or (String.beq t "--no-index")
+            (Bool.or (String.beq t "-o")
+                (Bool.or (String.beq t "--output") (String.starts_with "--output=" t)))) ts
+
+/// `git <sub> ...` reads and writes nothing.
+pub def Danger.git_read_only (ts : List String) : Bool :=
+    match git_sub ts {
+        List.empty => false,
+        List.cons sub rest =>
+            if Bool.not (one_of sub git_read_subs) then false
+            else if git_read_flag_writes rest then false
+            else if sub_is_writing sub rest then false
+            else true,
+    }
+
+/// Two subcommands are read-shaped but have a writing mode.
+def sub_is_writing (sub : String) (ts : List String) : Bool :=
+    // `git diff --no-index` is covered by the flag; `git show-ref --verify`
+    // and `git tag` do not write, but `git grep -O` runs a pager command.
+    Bool.and (String.beq sub "grep") (one_of "-O" ts)
+
+/// gh areas and the verbs that only read. `gh api` is judged separately
+/// (below): it can do anything, so it is read-only only when the method is
+/// absent or GET.
+def gh_read_verbs : List (Pair String String) :=
+    [
+        Pair.pair "pr" "view", Pair.pair "pr" "list", Pair.pair "pr" "diff",
+        Pair.pair "pr" "checks", Pair.pair "pr" "status", Pair.pair "pr" "comment",
+        Pair.pair "issue" "view", Pair.pair "issue" "list",
+        Pair.pair "repo" "view", Pair.pair "repo" "list",
+        Pair.pair "run" "view", Pair.pair "run" "list",
+        Pair.pair "release" "view", Pair.pair "release" "list",
+        Pair.pair "workflow" "view", Pair.pair "workflow" "list",
+        Pair.pair "label" "list", Pair.pair "search" "issues",
+        Pair.pair "search" "prs", Pair.pair "search" "repos",
+        Pair.pair "auth" "status", Pair.pair "status" "",
+    ]
+
+def gh_pair_is (area : String) (verb : String) (p : Pair String String) : Bool :=
+    match p {
+        Pair.pair a v => Bool.and (String.beq a area) (String.beq v verb),
+    }
+
+/// The HTTP method `gh api` was asked for: `-X POST`, `--method POST`, or
+/// the `-X`/`--method` value in the next word.
+def gh_api_method (ts : List String) : Option String :=
+    match ts {
+        List.empty => Option.none,
+        List.cons t rest =>
+            if String.beq t "-X" then match rest { Option.none => Option.some "", Option.some v => Option.some v }
+            else if String.beq t "--method" then match rest { Option.none => Option.some "", Option.some v => Option.some v }
+            else if String.starts_with "-X" t then Option.some (String.drop 2 t)
+            else if String.starts_with "--method=" t then Option.some (String.drop 9 t)
+            else gh_api_method rest,
+    }
+
+/// `gh <area> <verb> ...` reads. `gh api` reads only on an explicit or
+/// implied GET; `gh pr comment` is the one writing verb kept, because a
+/// comment is additive and reversible -- drop it if you want plan mode
+/// strictly non-mutating.
+pub def Danger.gh_read_only (ts : List String) : Bool :=
+    match ts {
+        List.empty => false,
+        List.cons area rest =>
+            if String.starts_with "-" area then false
+            else if String.beq area "api" then match gh_api_method rest {
+                Option.none => true,
+                Option.some m => Bool.or (String.beq m "GET") (String.beq m "get"),
+            }
+            else match rest {
+                List.empty => false,
+                List.cons verb _ =>
+                    if String.starts_with "-" verb then false
+                    else List.any (gh_pair_is area verb) gh_read_verbs,
+            },
+    }
+
+/// One simple command reads and writes nothing. `name` is the command word
+/// (`/usr/bin/git` reads as `git`); `ts` are its arguments.
+pub def Danger.read_only (name : String) (ts : List String) : Bool :=
+    let n : String := Danger.base_name name in
+    if String.beq n "git" then Danger.git_read_only ts
+    else if String.beq n "gh" then Danger.gh_read_only ts
+    else if one_of n plain_read_names then Bool.not (plain_read_writes n ts)
+    else false
+
+/// The everyday readers. Each is checked by `plain_read_writes` for the
+/// flags that turn it into a writer, because several have one: `find
+/// -delete`, `grep -O` (runs a pager command), `cat >` (a redirect, which
+/// the composition rule catches), `sort -o <file>`, `date -s`, `env -0`
+/// (harmless), `printf` with a format that writes (it cannot).
+def plain_read_names : List String :=
+    [
+        "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "stat",
+        "file", "pwd", "echo", "printf", "which", "type", "sort", "uniq",
+        "cut", "tr", "basename", "dirname", "realpath", "date", "env",
+        "printenv", "test", "true", "false", "column", "jq", "diff", "comm",
+        "nl", "od",
+    ]
+
+/// The writing flags on the otherwise-plain readers. `sort -o` writes a
+/// file, `date -s` sets the clock, `grep -O` runs a pager command, and
+/// `find -delete`/`-exec` do anything at all.
+def plain_read_writes (n : String) (ts : List String) : Bool :=
+    if String.beq n "find" then has_find_write ts
+    else if String.beq n "grep" then has "-O" ts
+    else if String.beq n "sort" then has "-o" ts
+    else if String.beq n "date" then has "-s" ts
+    else false
+
+def has_find_write (ts : List String) : Bool :=
+    Bool.or (has "-delete" ts) (Bool.or (has "-exec" ts) (has "-execdir" ts))
+
 def publish_rule (n : String) (ts : List String) : Option String :=
     if Bool.or (has "publish" ts) (Bool.or (has "upload" ts) (Bool.and (String.beq n "gem") (has "push" ts)))
     then Option.some (String.concat n " publishes a package")

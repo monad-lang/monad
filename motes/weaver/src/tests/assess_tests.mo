@@ -116,3 +116,100 @@ def test_an_assignment_disables_the_scratch_expansion : Bool :=
     String.beq (scmd "WEAVER_SCRATCH=$HOME rm -rf \"$WEAVER_SCRATCH\"/Documents") "unknown"
         && String.beq (scmd "export TMPDIR=/elsewhere; rm -rf \"$TMPDIR\"/x") "unknown"
         && String.beq (scmd "rm -rf \"$WEAVER_SCRATCH\"/build") "scratch"
+
+// ── read-only lines (what plan mode may run) ───────────────────────────
+//
+// `Assess.read_only` is the gate's proof that a command line only LOOKS.
+// It is an allowlist composed over the whole line, so every vector that
+// can turn `git log` into a writer must fail it: an output redirect, a
+// second command chained on, a pipe into a writer, a substitution, a
+// write-shaped flag, a dynamic word, an unparseable line.
+
+def ro (cmd : String) : Bool :=
+    (Assess.command root Option.none cmd).read_only
+
+#[test]
+def test_git_read_commands_are_read_only : Bool :=
+    ro "git log --oneline -5"
+        && ro "git diff HEAD~2"
+        && ro "git show c6f9e5f5"
+        && ro "git status --short"
+        && ro "git blame motes/weaver/src/policy.mo"
+        && ro "git rev-parse HEAD"
+        && ro "git log --stat --all"
+
+#[test]
+def test_gh_read_commands_are_read_only : Bool :=
+    ro "gh pr view 346"
+        && ro "gh pr list"
+        && ro "gh pr diff 346"
+        && ro "gh pr checks 346"
+        && ro "gh issue view 12"
+        && ro "gh api repos/o/r/pulls/1"
+
+/// The writers, and the read-shaped commands with a writing mode.
+#[test]
+def test_writing_commands_are_not_read_only : Bool :=
+    Bool.not (ro "git push origin main")
+        && Bool.not (ro "git commit -m x")
+        && Bool.not (ro "git checkout -b b")
+        && Bool.not (ro "git gc")
+        && Bool.not (ro "git worktree add /tmp/w")
+        && Bool.not (ro "git submodule update --init")
+        && Bool.not (ro "git tag -d v1")
+        && Bool.not (ro "gh pr create --title x")
+        && Bool.not (ro "gh pr merge 1")
+        && Bool.not (ro "gh api -X DELETE repos/o/r")
+        && Bool.not (ro "gh api --method POST repos/o/r")
+
+/// `git diff --output=<f>` writes a file: a read subcommand with a writing
+/// flag must fail, or the allowlist would be a hole.
+#[test]
+def test_git_read_sub_with_a_writing_flag_is_not_read_only : Bool :=
+    Bool.not (ro "git diff --output=/tmp/x HEAD")
+        && Bool.not (ro "git diff --no-index a b")
+        && Bool.not (ro "git grep -O vim pattern")
+
+/// The composition rule: a read-only command cannot carry a writer along.
+#[test]
+def test_a_chained_writer_is_not_read_only : Bool :=
+    Bool.not (ro "git log && rm -rf x")
+        && Bool.not (ro "git log; touch /tmp/x")
+        && Bool.not (ro "git log | sh")
+        && Bool.not (ro "gh pr view 1 && gh pr merge 1")
+
+/// An output redirect writes, whatever the command.
+#[test]
+def test_an_output_redirect_is_not_read_only : Bool :=
+    Bool.not (ro "git log > /tmp/out")
+        && Bool.not (ro "git diff >> /tmp/out")
+        && ro "git diff < /dev/null"
+
+/// A substitution is text the allowlist never saw.
+#[test]
+def test_a_substitution_is_not_read_only : Bool :=
+    Bool.not (ro "git log $(rm -rf x)")
+        && Bool.not (ro "$(which git) log")
+        && Bool.not (ro "git log `whoami`")
+
+/// A dynamic word could expand to a flag at run time, so it ends the claim.
+#[test]
+def test_a_dynamic_word_is_not_read_only : Bool :=
+    Bool.not (ro "git log $BRANCH")
+
+/// A line the tokenizer cannot read is never read-only.
+#[test]
+def test_an_unparseable_line_is_not_read_only : Bool :=
+    Bool.not (ro "git log 'unterminated")
+
+/// Non-git readers still count, and their own writing flags still fail.
+#[test]
+def test_plain_readers_are_read_only : Bool :=
+    ro "ls -la motes/weaver/src"
+        && ro "cat AGENTS.md"
+        && ro "grep -n policy motes/weaver/src/lib.mo"
+        && ro "wc -l motes/weaver/src/policy.mo"
+        && ro "sort -n file"
+        && Bool.not (ro "sort -o /tmp/x file")
+        && Bool.not (ro "find . -delete")
+        && Bool.not (ro "date -s 2020-01-01")

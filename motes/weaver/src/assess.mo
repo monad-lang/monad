@@ -11,7 +11,7 @@ use shuttle::gate {Pick, Capability}
 use json::json {Json, Json.get_object, Json.object_get, Json.get_str}
 use std::path {Path, Path.of, Path.to_string, Path.beq}
 use std::list {List.intercalate, List.any, List.filter}
-use weaver::danger {Danger.command, Danger.base_name, Danger.short_flag}
+use weaver::danger {Danger.command, Danger.base_name, Danger.short_flag, Danger.read_only}
 use weaver::shell_words {ShellWord, ShellRedir, ShellCmd, ShellScript, ShellWords.parse}
 use weaver::permissions {Permissions.within, Permissions.normalize}
 
@@ -35,6 +35,11 @@ pub struct Assessment {
     scope : Reach,
     danger : Option String,
     outside_write : Option String,
+    /// Every simple command in the line is on `Danger.read_only`'s allowlist
+    /// and nothing in it writes (no output redirect, no write-shaped flag, no
+    /// substitution that escapes). Plan mode runs an `exec` pick only when
+    /// this is true; everything else about plan mode is unchanged.
+    read_only : Bool,
 }
 
 /// Commands longer than this are not scanned (the scanner recurses per
@@ -69,7 +74,7 @@ def file_pick (root : Option Path) (scratch : Option Path) (cap : Capability) (p
     }
 
 pub def Assess.unknown : Assessment :=
-    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.none } in
+    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.none, read_only := false } in
     a
 
 /// A file tool's target.
@@ -105,6 +110,38 @@ def plain_word (text : String) : ShellWord :=
 
 // ── the walk ────────────────────────────────────────────────────────────
 
+/// Clear the read-only claim. Every rule below uses this rather than writing
+/// the field, so "something about this pick writes" has one spelling.
+def not_read_only (w : Walk) : Walk :=
+    let w2 : Walk := { w with read_only := false } in
+    w2
+
+/// A substitution makes the COMMAND NAME unknowable (`$(which git) log`,
+/// `$RUNNER status`), so that always ends the claim. An expansion in an
+/// argument is refused too: `git log $BRANCH` would become
+/// `git log --output=x` with one variable, and the allowlist cannot see
+/// the expansion's value. `--grep=$PAT` is the one shape this costs, and a
+/// plan can spell it out.
+#[partial]
+def any_dynamic (ws : List ShellWord) : Bool :=
+    match ws {
+        List.empty => false,
+        List.cons x rest => if x.dynamic then true else any_dynamic rest,
+    }
+
+/// One simple command: is it on the allowlist, and did it write?
+def judge_read_only (n : String) (name : ShellWord) (args : List ShellWord) (w : Walk) : Walk :=
+    if Bool.not w.read_only then w
+    else if Bool.or name.dynamic (any_dynamic args) then not_read_only w
+    else if Danger.read_only n (word_texts args) then w
+    else not_read_only w
+
+/// A dynamic word could be anything at run time, so a command word or an
+/// operand that expands (`git $(echo log)`, `git log $BRANCH`) ends the
+/// claim. A dynamic word in a VALUE position (`--grep=$PAT`) is harmless.
+def word_texts (ws : List ShellWord) : List String :=
+    List.map (fn (x : ShellWord) => x.text) ws
+
 /// `base` is where relative words resolve: the root, moved by `cd`; none
 /// once a `cd` went somewhere unknowable.
 struct Walk {
@@ -127,10 +164,14 @@ struct Walk {
     expand_scratch : Bool,
     /// The previous simple command's name, for `curl .. | sh`.
     prev : String,
+    /// Whether every command seen so far is on the read-only allowlist.
+    /// Starts true and only ever falls; a pick that ran no command keeps it
+    /// (the scope says whether it reached anything).
+    read_only : Bool,
 }
 
 def walk_start (root : Option Path) (scratch : Option Path) (base : Option Path) : Walk :=
-    let w : Walk := { root := root, scratch := scratch, base := base, outside := List.empty, unknown := false, danger := Option.none, outside_write := Option.none, saw_path := false, saw_workspace := false, saw_scratch := false, expand_scratch := true, prev := "" } in
+    let w : Walk := { root := root, scratch := scratch, base := base, outside := List.empty, unknown := false, danger := Option.none, outside_write := Option.none, saw_path := false, saw_workspace := false, saw_scratch := false, expand_scratch := true, prev := "", read_only := true } in
     w
 
 def walk_result (w : Walk) : Assessment :=
@@ -141,7 +182,7 @@ def walk_result (w : Walk) : Assessment :=
         else if Bool.not (List.is_empty w.outside) then Reach.outside (List.reverse w.outside)
         else if only_scratch w then Reach.scratch
         else Reach.inside in
-    let a : Assessment := { scope := scope, danger := w.danger, outside_write := w.outside_write } in
+    let a : Assessment := { scope := scope, danger := w.danger, outside_write := w.outside_write, read_only := w.read_only } in
     a
 
 /// Every path the pick names is in the scratch dir, or none is named and
@@ -210,7 +251,9 @@ def cmds_assign_var (cs : List ShellCmd) : Bool :=
 #[terminating]
 def walk_script (depth : I64) (sc : ShellScript) (w0 : Walk) : Walk :=
     let w0b : Walk := if cmds_assign_var sc.cmds then { w0 with expand_scratch := false } else w0 in
-    let w1 : Walk := if sc.unknown then lost w0b else w0b in
+    // A line the tokenizer could not read is never read-only: the allowlist
+    // cannot vouch for text it did not see.
+    let w1 : Walk := if sc.unknown then not_read_only (lost w0b) else w0b in
     let w2 : Walk := walk_cmds depth sc.cmds w1 in
     walk_nested depth sc.nested w2
 
@@ -240,8 +283,9 @@ def walk_cmd (depth : I64) (c : ShellCmd) (w0 : Walk) : Walk :=
                 then add_danger (String.concat w1.prev " output is piped into a shell") w1
                 else w1 in
             let w3 : Walk := walk_named depth name args w2 in
-            let w4 : Walk := { w3 with prev := n } in
-            w4,
+            let w4 : Walk := judge_read_only n name args w3 in
+            let w5 : Walk := { w4 with prev := n } in
+            w5,
     }
 
 #[terminating]
@@ -273,7 +317,10 @@ def walk_redirs (rs : List ShellRedir) (w : Walk) : Walk :=
         List.empty => w,
         List.cons r rest =>
             let w2 : Walk := note_word w r.target in
-            let w3 : Walk := if r.out then note_outside_write (spot_of w2 true r.target) w2 else w2 in
+            // `git log > f` writes, so an output redirect ends the read-only
+            // claim whatever the command is. An input redirect is fine.
+            let w2b : Walk := if r.out then not_read_only w2 else w2 in
+            let w3 : Walk := if r.out then note_outside_write (spot_of w2b true r.target) w2b else w2b in
             walk_redirs rest w3,
     }
 

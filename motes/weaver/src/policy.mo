@@ -35,6 +35,12 @@ pub type Decision {
 pub def Policy.unguarded (tool : String) : Bool :=
     Bool.or (String.beq tool "todo_write") (String.beq tool "ask")
 
+/// The `exec` refusal in plan mode. It names the two families the allowlist
+/// covers, so a model that typed something else knows what IS available
+/// instead of retrying blind.
+def plan_exec_refusal : String :=
+    "plan mode: only read-only commands run (git log/diff/show/status/blame, gh pr view/list/diff/checks; no redirects, pipes to writers, or substitutions). Produce a plan, then switch with /mode"
+
 /// The decision table, the whole policy in one function. Every cell
 /// of `Capability x Mode`, and each cell the assessment splits, is pinned
 /// by `tests/policy_tests.mo` -- a change here without that file changing
@@ -47,6 +53,14 @@ pub def Policy.decide (cap : Capability) (mode : Mode) (a : Assessment) : Decisi
         Mode.plan =>
             match cap {
                 Capability.read => Decision.allow,
+                // Looking is not changing: `git log`, `git diff`, `gh pr view`
+                // are how a plan gets written, and refusing them made the
+                // mode whose whole job is producing a plan unable to read the
+                // history it plans against (`denied: plan mode: only read
+                // tools run`). The allowlist is `Danger.read_only`, composed
+                // over the whole line by `Assess.read_only`.
+                Capability.exec =>
+                    if a.read_only then Decision.allow else Decision.refuse plan_exec_refusal,
                 _ => Decision.refuse "plan mode: only read tools run; produce a plan, then switch with /mode",
             },
         Mode.allow_edit =>

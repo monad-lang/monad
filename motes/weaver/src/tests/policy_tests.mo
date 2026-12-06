@@ -7,7 +7,7 @@ use weaver::policy {
     Mode.parse, Mode.approve_plan, Mode.resolve, Mode.is_auto, Mode.show, Mode.cycle,
 }
 use shuttle::gate {Capability}
-use weaver::assess {Assessment, Reach}
+use weaver::assess {Assessment, Reach, Assess.command}
 use std::path {Path}
 
 /// Structural equality on `Decision`, payload included: the refusal
@@ -21,11 +21,11 @@ def decision_eq (a : Decision) (b : Decision) : Bool :=
 
 /// A pick inside the workspace, flagged by no rule: the plain cell.
 def plain : Assessment :=
-    let a : Assessment := { scope := Reach.inside, danger := Option.none, outside_write := Option.none } in
+    let a : Assessment := { scope := Reach.inside, danger := Option.none, outside_write := Option.none, read_only := false } in
     a
 
 def reaching (scope : Reach) : Assessment :=
-    let a : Assessment := { scope := scope, danger := Option.none, outside_write := Option.none } in
+    let a : Assessment := { scope := scope, danger := Option.none, outside_write := Option.none, read_only := false } in
     a
 
 /// One cell of the table: the decision for (cap, mode) is `expected`.
@@ -36,9 +36,14 @@ def cell (cap : Capability) (mode : Mode) (expected : Decision) : Bool :=
 def cell_at (cap : Capability) (mode : Mode) (a : Assessment) (expected : Decision) : Bool :=
     decision_eq (Policy.decide cap mode a) expected
 
-/// The plan-mode refusal reason, exactly as `Policy.decide` spells it.
+/// The plan-mode refusal reason for a non-`exec` pick, exactly as
+/// `Policy.decide` spells it.
 def plan_refusal : String :=
     "plan mode: only read tools run; produce a plan, then switch with /mode"
+
+/// The `exec` refusal, which is the one plan mode can now OVERRIDE.
+def plan_exec_refusal : String :=
+    "plan mode: only read-only commands run (git log/diff/show/status/blame, gh pr view/list/diff/checks; no redirects, pipes to writers, or substitutions). Produce a plan, then switch with /mode"
 
 /// The decision table, all 16 cells (Capability x Mode), one test per
 /// mode. Deliberately four short chains instead of one 16-term `&&`: the
@@ -52,12 +57,13 @@ def test_decision_table_manual : Bool :=
         && cell Capability.exec Mode.manual Decision.ask
         && cell Capability.net Mode.manual Decision.ask
 
+/// Plan mode: reads always; a read-only command too (the whole point of the
+/// `read_only` split); writes and the network still refused.
 #[test]
 def test_decision_table_plan : Bool :=
-    // plan allows reads, refuses the rest
     cell Capability.read Mode.plan Decision.allow
         && cell Capability.write Mode.plan (Decision.refuse plan_refusal)
-        && cell Capability.exec Mode.plan (Decision.refuse plan_refusal)
+        && cell Capability.exec Mode.plan (Decision.refuse plan_exec_refusal)
         && cell Capability.net Mode.plan (Decision.refuse plan_refusal)
 
 #[test]
@@ -95,13 +101,15 @@ def test_allow_edit_asks_for_an_edit_outside_the_workspace : Bool :=
 /// would anyway (manual already asks, plan refuses).
 #[test]
 def test_auto_refuses_a_flagged_pick : Bool :=
-    let flagged : Assessment := { scope := Reach.inside, danger := Option.some "git push --force rewrites remote history", outside_write := Option.none } in
-    let writes_out : Assessment := { scope := Reach.outside [Path.path "/etc/motd"], danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/motd" } in
+    let flagged : Assessment := { scope := Reach.inside, danger := Option.some "git push --force rewrites remote history", outside_write := Option.none, read_only := false } in
+    let writes_out : Assessment := { scope := Reach.outside [Path.path "/etc/motd"], danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/motd", read_only := false } in
     cell_at Capability.exec Mode.auto flagged (Decision.refuse "auto mode: refused a dangerous command: git push --force rewrites remote history")
         && cell_at Capability.write Mode.auto writes_out (Decision.refuse "auto mode: refused: writes outside the workspace: /etc/motd")
         && cell_at Capability.write Mode.auto flagged (Decision.refuse "auto mode: refused a dangerous command: git push --force rewrites remote history")
         && cell_at Capability.exec Mode.manual flagged Decision.ask
-        && cell_at Capability.exec Mode.plan flagged (Decision.refuse plan_refusal)
+        // plan refuses a FLAGGED command with the exec refusal (it is not
+        // read-only); the non-exec refusal still names the plan-mode rule.
+        && cell_at Capability.exec Mode.plan flagged (Decision.refuse plan_exec_refusal)
 
 // ── The mode state machine ──────────────────────────────────────────────
 
@@ -204,11 +212,11 @@ def roundtrip (m : Mode) : Bool :=
 // ── auto mode with a classifier verdict ─────────────────────────────────
 
 def flagged : Assessment :=
-    let a : Assessment := { scope := Reach.inside, danger := Option.some "deletes files", outside_write := Option.none } in
+    let a : Assessment := { scope := Reach.inside, danger := Option.some "deletes files", outside_write := Option.none, read_only := false } in
     a
 
 def outside_write : Assessment :=
-    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/x" } in
+    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/x", read_only := false } in
     a
 
 def auto_cell (cap : Capability) (a : Assessment) (v : Option Verdict) (d : AutoDanger) (expected : Decision) : Bool :=
@@ -246,3 +254,66 @@ def test_outside_code_and_the_net_are_classified : Bool :=
         && Policy.classified Capability.exec (reaching Reach.unknown)
         && Policy.classified Capability.net plain
         && Policy.classified Capability.write outside_write
+
+// ── plan mode runs read-only commands ──────────────────────────────────
+//
+// The mode whose whole job is producing a plan could not `git log`: `exec`
+// was refused wholesale, so reading the history meant leaving plan mode.
+// These pin the split: a read-only line runs, everything that can write
+// does not.
+
+/// A read-only pick: the allowlist vouched for every command in it.
+def readonly : Assessment :=
+    let a : Assessment := { scope := Reach.inside, danger := Option.none, outside_write := Option.none, read_only := true } in
+    a
+
+#[test]
+def test_plan_runs_a_read_only_command : Bool :=
+    cell_at Capability.exec Mode.plan readonly Decision.allow
+
+/// A command that is NOT on the allowlist is still refused: the split only
+/// widens plan mode to the allowlist, never to `exec` in general.
+#[test]
+def test_plan_still_refuses_a_command_that_is_not_read_only : Bool :=
+    cell_at Capability.exec Mode.plan plain (Decision.refuse plan_exec_refusal)
+
+/// The read-only flag does not unlock a write: `read_only` widens `exec`
+/// only, and a write stays refused even when the assessment says the line
+/// read.
+#[test]
+def test_plan_read_only_does_not_unlock_write_or_net : Bool :=
+    decision_eq (Policy.decide Capability.write Mode.plan readonly) (Decision.refuse plan_refusal)
+        && decision_eq (Policy.decide Capability.net Mode.plan readonly) (Decision.refuse plan_refusal)
+
+/// And it changes nothing outside plan mode: the flag is consulted only by
+/// the plan arm, so every other mode's cells are unmoved.
+#[test]
+def test_read_only_flag_is_plan_only : Bool :=
+    decision_eq (Policy.decide Capability.exec Mode.allow_edit readonly) Decision.ask
+        && decision_eq (Policy.decide Capability.exec Mode.manual readonly) Decision.ask
+
+/// The end-to-end shape: a real command line through the assessment and the
+/// policy, which is what the gate does for a `shell` pick. This is the test
+/// that would have caught the read-only flag being wired to nothing.
+def plan_allows (cmd : String) : Bool :=
+    let a : Assessment := Assess.command (Option.some (Path.path "/repo")) Option.none cmd in
+    decision_eq (Policy.decide Capability.exec Mode.plan a) Decision.allow
+
+#[test]
+def test_plan_allows_the_read_only_commands_a_plan_needs : Bool :=
+    plan_allows "git log --oneline -5"
+        && plan_allows "git diff HEAD~1"
+        && plan_allows "git show HEAD"
+        && plan_allows "git status --short"
+        && plan_allows "gh pr view 346"
+        && plan_allows "gh pr diff 346"
+        && plan_allows "gh pr checks 346"
+
+#[test]
+def test_plan_refuses_every_write_vector : Bool :=
+    Bool.not (plan_allows "git push origin main")
+        && Bool.not (plan_allows "git log > /tmp/x")
+        && Bool.not (plan_allows "git log && rm -rf src")
+        && Bool.not (plan_allows "git log | sh")
+        && Bool.not (plan_allows "rm -rf src")
+        && Bool.not (plan_allows "gh pr merge 346")
