@@ -22,13 +22,33 @@
 /// `memref<rowsxcolsxf32>` with an identity layout, so a `Tensor`'s buffer
 /// can be handed to a `linalg.matmul` kernel unchanged.
 ///
-/// ## The six operations
+/// ## The operations
 ///
-/// `fill`, `map`, `zip_with`, `reduce`, `matmul`, plus the destination form
-/// `Tensor.matmul_into`. The library is pure: sources are read through a
-/// `Shared` view, destinations are allocated with `Buf.new_f32_own` and
-/// threaded through `Buf.set_f32_own` (the consume-and-return surface
-/// `init::buf` carries; `std::buf` is only a re-export shim).
+/// Phase 6's original six -- `fill`, `map`, `zip_with`, `reduce`, `matmul`
+/// and the destination form `Tensor.matmul_into` -- plus what a transformer
+/// forward pass needs on a flat buffer: `add`/`add_into`, `scale`/`scale_into`,
+/// `slice`, `reshape`, `transpose2`, `row_max`, `row_sum` and `argmax`.
+///
+/// The library is pure: sources are read through a `Shared` view,
+/// destinations are allocated with `Buf.new_f32_own` and threaded through
+/// `Buf.set_f32_own` (the consume-and-return surface `init::buf` carries;
+/// `std::buf` is only a re-export shim).
+///
+/// Two conventions the additions share, and both are deliberate:
+///
+/// * **A shape that cannot be honoured is an `Err`, never a clamp.** `slice`
+///   checks its last read against the source's length, `reshape` refuses an
+///   element-count change, and `add` refuses disagreeing shapes. Silently
+///   reallocating or truncating would turn a call-site shape bug into a
+///   plausible wrong number.
+/// * **`argmax` breaks ties toward the FIRST maximum** (strict `>`). Greedy
+///   decoding has to be deterministic, and `>=` would return the last of
+///   several equal logits -- so two runs of one model would disagree about the
+///   token while every individual step looked correct.
+///
+/// `row_max` seeds from the row's own first element rather than from `0`:
+/// an all-negative row would otherwise report a maximum of zero, which is the
+/// classic silent-softmax failure.
 ///
 /// ## The kernel ABI is separate
 ///
@@ -233,3 +253,272 @@ def matmul_with (m : I64) (k : I64) (adata : Buf F32)
         let r : Tensor := { rows := m, cols := n, data := out } in
         Result.ok r
     else Result.err "Tensor.matmul: inner dimensions disagree"
+
+// ─── elementwise destination forms ───────────────────────────────────
+
+/// `dst += src`, elementwise. Same shape required; `dst` is threaded.
+///
+/// `src` is a `Shared` BORROW rather than an owned `Buf`, so the caller keeps
+/// it: `Tensor.add` below reads the same parameter in the `Shared`-walk shape
+/// that `kernel.mo`'s emitter recognises, and a pure form must not consume
+/// what an owning caller still needs.
+#[terminating]
+pub def Tensor.add_into (src : Shared (Buf F32)) (dst : Buf F32)
+    (i : I64) (n : I64) : Buf F32 :=
+    if I64.lt i n
+    then Tensor.add_into src (Buf.set_f32_own dst i
+        (Buf.get_f32 (Shared.of dst) i + Buf.get_f32 src i)) (i + 1) n
+    else dst
+
+/// The owning form: `a + b`, elementwise. Shapes must agree.
+///
+/// **`a` is COPIED into the destination first**, then `b` is accumulated into
+/// it. `Buf.new_f32_own` zeroes its payload, so accumulating `b` into a fresh
+/// buffer would silently return `0 + b` -- measured here: the first version of
+/// this def did exactly that and `test_add_elementwise` caught it. The shape
+/// is checked before the copy so a mismatch costs no allocation.
+pub def Tensor.add (a : Tensor) (b : Tensor) : Result String Tensor :=
+    match a {
+        { rows, cols, data } => add_row rows cols data b,
+    }
+
+def add_row (rows : I64) (cols : I64) (adata : Buf F32) (b : Tensor) : Result String Tensor :=
+    match b {
+        { rows := brows, cols := bcols, data := bdata } =>
+            if I64.beq rows brows && I64.beq cols bcols
+            then
+                let dst := Buf.new_f32_own (rows * cols) in
+                let copied : Pair (Buf F32) (Buf F32) := Buf.copy_into_own dst 0 adata in
+                match copied {
+                    Pair.pair dst2 _src =>
+                        let out := Tensor.add_into (Shared.of bdata) dst2 0 (rows * cols) in
+                        let r : Tensor := { rows := rows, cols := cols, data := out } in
+                        Result.ok r,
+                }
+            else Result.err "Tensor.add: shapes disagree",
+    }
+
+/// `dst *= k`, elementwise, threaded.
+#[terminating]
+pub def Tensor.scale_into (k : F32) (dst : Buf F32) (i : I64) (n : I64) : Buf F32 :=
+    if I64.lt i n
+    then Tensor.scale_into k (Buf.set_f32_own dst i (Buf.get_f32 (Shared.of dst) i * k)) (i + 1) n
+    else dst
+
+/// The owning form: every element multiplied by `k`.
+///
+/// The source is copied in first for the same reason `Tensor.add` gives:
+/// `Buf.new_f32_own` zeroes, and `scale_into` multiplies what is already
+/// there, so a fresh destination would return all zeroes.
+pub def Tensor.scale (k : F32) (t : Tensor) : Tensor := match t {
+    { rows, cols, data } =>
+        let dst := Buf.new_f32_own (rows * cols) in
+        let copied : Pair (Buf F32) (Buf F32) := Buf.copy_into_own dst 0 data in
+        match copied {
+            Pair.pair dst2 _src =>
+                let out := Tensor.scale_into k dst2 0 (rows * cols) in
+                let r : Tensor := { rows := rows, cols := cols, data := out } in
+                r,
+        },
+}
+
+// ─── shape operations ────────────────────────────────────────────────
+
+/// A `rows x cols` COPY of `t`, starting at flat index `off`.
+///
+/// `slice` is the operation a head-split needs: a `[seq, n_heads * head_dim]`
+/// buffer becomes `n_heads` tensors of `[seq, head_dim]` by slicing at
+/// `h * head_dim` with stride `n_heads * head_dim`. Expressed as
+/// `(rows, cols, off, src_stride)` rather than a rectangle so the head case is
+/// one call rather than an index-arithmetic exercise at every call site.
+///
+/// The length is checked, not trusted: a slice that would read past the
+/// source is an `Err`, because the alternative is reading another tensor's
+/// memory and returning a plausible number.
+pub def Tensor.slice (t : Tensor) (rows : I64) (cols : I64) (off : I64) (stride : I64)
+    : Result String Tensor :=
+    match t {
+        { rows := srows, cols := scols, data := src } =>
+            if I64.lt rows 0 || I64.lt cols 0
+            then Result.err "Tensor.slice: negative extent"
+            else if I64.lt off 0
+            then Result.err "Tensor.slice: negative offset"
+            else
+                let last : I64 := (rows - 1) * stride + (cols - 1) + off in
+                let total : I64 := srows * scols in
+                if I64.gt last (total - 1)
+                then Result.err "Tensor.slice: reads past the source"
+                else
+                    let dst := Buf.new_f32_own (rows * cols) in
+                    let out := slice_loop (Shared.of src) dst rows cols off stride 0 in
+                    let r : Tensor := { rows := rows, cols := cols, data := out } in
+                    Result.ok r,
+    }
+
+/// The copy loop: `r` walks the destination's ROWS, `slice_row` its columns.
+///
+/// `src` is indexed `r * stride + c + off`, which makes the source stride a
+/// PARAMETER rather than `cols`: a contiguous slice has `stride = cols`, and
+/// a head-split has `stride = n_heads * head_dim`.
+#[terminating]
+def slice_loop (src : Shared (Buf F32)) (dst : Buf F32)
+    (rows : I64) (cols : I64) (off : I64) (stride : I64) (r : I64) : Buf F32 :=
+    if I64.lt r rows
+    then slice_loop src (slice_row src dst off stride r 0 cols) rows cols off stride (r + 1)
+    else dst
+
+#[terminating]
+def slice_row (src : Shared (Buf F32)) (dst : Buf F32) (off : I64) (stride : I64)
+    (r : I64) (c : I64) (cols : I64) : Buf F32 :=
+    if I64.lt c cols
+    then
+        let v := Buf.get_f32 src (r * stride + c + off) in
+        slice_row src (Buf.set_f32_own dst (r * cols + c) v) off stride r (c + 1) cols
+    else dst
+
+/// `t` reinterpreted as `rows x cols`, with no data movement.
+///
+/// Row-major means a reshape is legal exactly when the ELEMENT COUNT is
+/// unchanged -- `[2, 6]` and `[4, 3]` are the same twelve values in the same
+/// order. A reshape that would change the count is an `Err` rather than a
+/// reallocation, because silently reallocating would hide a real shape bug at
+/// the call site.
+pub def Tensor.reshape (t : Tensor) (rows : I64) (cols : I64) : Result String Tensor :=
+    match t {
+        { rows := srows, cols := scols, data } =>
+            if I64.beq (srows * scols) (rows * cols)
+            then
+                let r : Tensor := { rows := rows, cols := cols, data := data } in
+                Result.ok r
+            else Result.err "Tensor.reshape: element count changes",
+    }
+
+/// The transpose, as a `cols x rows` tensor. `a[i, j]` becomes `b[j, i]`.
+///
+/// Named `transpose2` because it is the RANK-2 transpose: the general one
+/// needs a permutation argument, which is a different function rather than an
+/// overload of this one.
+pub def Tensor.transpose2 (t : Tensor) : Tensor := match t {
+    { rows, cols, data } =>
+        let dst := Buf.new_f32_own (rows * cols) in
+        let out := transpose_loop (Shared.of data) dst rows cols 0 in
+        let r : Tensor := { rows := cols, cols := rows, data := out } in
+        r,
+}
+
+/// The transpose loop: `r` walks the SOURCE's rows, `transpose_row` its
+/// columns. The destination is `cols x rows`, so a source `(r, c)` lands at
+/// destination index `c * rows + r`.
+#[terminating]
+def transpose_loop (src : Shared (Buf F32)) (dst : Buf F32)
+    (rows : I64) (cols : I64) (r : I64) : Buf F32 :=
+    if I64.lt r rows
+    then transpose_loop src (transpose_row src dst rows cols r 0 cols) rows cols (r + 1)
+    else dst
+
+#[terminating]
+def transpose_row (src : Shared (Buf F32)) (dst : Buf F32)
+    (rows : I64) (cols : I64) (r : I64) (c : I64) (cs : I64) : Buf F32 :=
+    if I64.lt c cols
+    then
+        // Source is `rows x cols`, destination is `cols x rows`, so
+        // `(r, c) -> (c, r)` and the destination index is `c * rows + r`.
+        let v := Buf.get_f32 src (r * cols + c) in
+        transpose_row src (Buf.set_f32_own dst (c * rows + r) v) rows cols r (c + 1) cs
+    else dst
+
+// ─── reductions along a row ──────────────────────────────────────────
+
+/// The maximum of every row, as a `rows x 1` tensor.
+///
+/// A max needs a seeded accumulator, and the seed has to be the row's OWN
+/// first element: seeding with `0` would report `0` for an all-negative row,
+/// which is the classic silent-softmax bug. An empty row (`cols = 0`) has no
+/// element to seed from and is an `Err`.
+pub def Tensor.row_max (t : Tensor) : Result String Tensor := match t {
+    { rows, cols, data } =>
+        if I64.beq cols 0
+        then Result.err "Tensor.row_max: zero-width row has no maximum"
+        else
+            let dst := Buf.new_f32_own rows in
+            let out := row_max_loop (Shared.of data) dst rows cols 0 in
+            let r : Tensor := { rows := rows, cols := 1, data := out } in
+            Result.ok r,
+}
+
+#[terminating]
+def row_max_loop (src : Shared (Buf F32)) (dst : Buf F32)
+    (rows : I64) (cols : I64) (r : I64) : Buf F32 :=
+    if I64.lt r rows
+    then
+        let seed := Buf.get_f32 src (r * cols) in
+        let m := row_max_row src seed r 1 cols in
+        row_max_loop src (Buf.set_f32_own dst r m) rows cols (r + 1)
+    else dst
+
+#[terminating]
+def row_max_row (src : Shared (Buf F32)) (acc : F32) (r : I64) (c : I64) (cols : I64) : F32 :=
+    if I64.lt c cols
+    then
+        let v := Buf.get_f32 src (r * cols + c) in
+        row_max_row src (if F32.gt v acc then v else acc) r (c + 1) cols
+    else acc
+
+/// The sum of every row, as a `rows x 1` tensor.
+///
+/// Accumulated in `F64`, the same choice `nn.mo`'s `list_sum` makes: a
+/// `softmax` over a wide row sums thousands of `F32`s, and an `F32`
+/// accumulator loses the small terms first. The seed is `0.0` here, which is
+/// correct for a sum (unlike a max) and needs no empty-row special case.
+pub def Tensor.row_sum (t : Tensor) : Tensor := match t {
+    { rows, cols, data } =>
+        let dst := Buf.new_f32_own rows in
+        let out := row_sum_loop (Shared.of data) dst rows cols 0 in
+        let r : Tensor := { rows := rows, cols := 1, data := out } in
+        r,
+}
+
+#[terminating]
+def row_sum_loop (src : Shared (Buf F32)) (dst : Buf F32)
+    (rows : I64) (cols : I64) (r : I64) : Buf F32 :=
+    if I64.lt r rows
+    then
+        let s := row_sum_row src 0.0 r 0 cols in
+        row_sum_loop src (Buf.set_f32_own dst r (F64.to_f32 s)) rows cols (r + 1)
+    else dst
+
+#[terminating]
+def row_sum_row (src : Shared (Buf F32)) (acc : F64) (r : I64) (c : I64) (cols : I64) : F64 :=
+    if I64.lt c cols
+    then row_sum_row src (acc + F32.to_f64 (Buf.get_f32 src (r * cols + c))) r (c + 1) cols
+    else acc
+
+// ─── argmax ──────────────────────────────────────────────────────────
+
+/// The flat index of the largest element.
+///
+/// Ties go to the FIRST maximum (strict `>`), which is what makes greedy
+/// decoding deterministic: a `>=` here would return the last of several equal
+/// logits, and two runs of the same model would pick different tokens.
+///
+/// An empty tensor has no maximum and is an `Err` rather than index `0`.
+pub def Tensor.argmax (t : Tensor) : Result String I64 := match t {
+    { rows, cols, data } =>
+        let n : I64 := rows * cols in
+        if I64.beq n 0
+        then Result.err "Tensor.argmax: empty tensor has no maximum"
+        else
+            let src := Shared.of data in
+            let best := argmax_loop src (Buf.get_f32 src 0) 0 1 n in
+            Result.ok best,
+}
+
+#[terminating]
+def argmax_loop (src : Shared (Buf F32)) (best : F32) (best_i : I64) (i : I64) (n : I64) : I64 :=
+    if I64.lt i n
+    then
+        let v := Buf.get_f32 src i in
+        if F32.gt v best
+        then argmax_loop src v i (i + 1) n
+        else argmax_loop src best best_i (i + 1) n
+    else best_i

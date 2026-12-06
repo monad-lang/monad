@@ -19,6 +19,12 @@
 ///   honest failure.
 /// * `lib::kernel` -- the kernel-facing `Tensor.matmul_kernel` is the
 ///   `Shared`/`IO` ABI the MLIR emitter needs, not a host API.
+///
+/// The list is Phase 6's six plus the forward-pass surface B2 added:
+/// elementwise (`add`, `scale`), shape (`slice`, `reshape`, `transpose2`) and
+/// the row reductions (`row_max`, `row_sum`, `argmax`). A comment cannot sit
+/// inside a brace item -- it is a parse error at the `{` -- so this note lives
+/// here.
 pub use lib::tensor {
     Tensor,
     Tensor.fill,
@@ -27,6 +33,16 @@ pub use lib::tensor {
     Tensor.reduce,
     Tensor.matmul,
     Tensor.matmul_into,
+    Tensor.add,
+    Tensor.add_into,
+    Tensor.scale,
+    Tensor.scale_into,
+    Tensor.slice,
+    Tensor.reshape,
+    Tensor.transpose2,
+    Tensor.row_max,
+    Tensor.row_sum,
+    Tensor.argmax,
 }
 
 /// The elementary functions. Ungated: the pure tier is the reference
