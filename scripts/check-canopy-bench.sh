@@ -70,7 +70,10 @@ readonly UPLOAD_BUDGET_MS=300
 # Keeping the old budget would have let a 7x regression through, which is the failure
 # mode a budget exists to prevent; 1000 is still ~11x the measured value, so a slower
 # CI machine has room.
-readonly MASK1_BUDGET_MS=900
+# `MASK1` is the cold frame's coverage stage. Phase 14 took it 131 -> 92 ms by flattening
+# a glyph's outline ONCE for both the rings and the bounds (it had been doing it twice,
+# discarding one result). 500 is ~5x the measured value.
+readonly MASK1_BUDGET_MS=500
 readonly BLIT_BUDGET_MS=400
 readonly SHAPE_BUDGET_MS=300
 readonly CLIP_BUDGET_MS=600
