@@ -310,3 +310,41 @@ def test_a_file_shorter_than_eight_bytes_is_refused : Bool :=
 def test_the_fixture_has_a_plausible_length_prefix : Bool :=
     let hdr_len : I64 := List.length (Shared.get (Shared.of (String.to_list header_one))) in
     I64.gt hdr_len 40 && I64.lt hdr_len 256
+
+// ─── shape ORDER (regression) ────────────────────────────────────────
+
+/// A `[3, 2]` tensor's shape comes back as `[3, 2]`, IN THAT ORDER.
+///
+/// **This test is a regression guard for a real bug.** Shape dimensions were
+/// accumulated with a cons fold and never reversed, so every shape came back
+/// backwards. Nothing caught it, because every other fixture here is SQUARE
+/// (`[2, 2]`) -- and a square shape is its own reverse, so the product, the
+/// element count and the length all still matched. It surfaced only when
+/// `motes/llm` tried to load a `[32, 8]` embedding table and was told the
+/// checkpoint had `[8, 32]`.
+///
+/// A non-square fixture is therefore MANDATORY for any shape test: a square one
+/// cannot distinguish "reads the shape" from "reads the shape backwards".
+#[test]
+def test_shape_order_is_preserved : Bool :=
+    let header : String :=
+        r#"{"w":{"dtype":"F32","shape":[3,2],"data_offsets":[0,24]}}"# in
+    let file : List U8 := whole_file header [1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32] in
+    match Safetensors.parse file {
+        Result.err _ => false,
+        Result.ok f => match Safetensors.shape f "w" {
+            Result.err _ => false,
+            Result.ok dims => is_3x2 dims,
+        },
+    }
+
+/// `[3, 2]`, and NOT `[2, 3]`. The second check is the whole point: a test that
+/// only asserted the product would pass on the reversed shape.
+#[terminating]
+def is_3x2 (dims : List I64) : Bool := match dims {
+    List.cons a rest => match rest {
+        List.cons b more => I64.beq a 3 && I64.beq b 2 && List.length (Shared.get (Shared.of more)) == 0,
+        List.empty => false,
+    },
+    List.empty => false,
+}

@@ -105,6 +105,16 @@ pub def Tensor.cols (t : Tensor) : I64 := match t {
     { cols, .. } => cols,
 }
 
+/// The extents TOGETHER.
+///
+/// `Tensor.rows t` and then `Tensor.cols t` is a use-twice error: a `Tensor`
+/// is LINEAR, so it cannot be read through a `Shared` view either, and each
+/// projection consumes it. One destructure yields both, which is the only way
+/// a caller can ask for the pair.
+pub def Tensor.size (t : Tensor) : Pair I64 I64 := match t {
+    { rows, cols, .. } => Pair.pair rows cols,
+}
+
 /// A `rows x cols` tensor taking OWNERSHIP of `buf`.
 ///
 /// The missing constructor, and the one a checkpoint loader needs: the

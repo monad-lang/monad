@@ -241,7 +241,12 @@ def shape_of (h : Shared (BTreeMap String Json)) : Result Error (List I64) :=
     }
 
 def dims_of (items : List Json) (acc : List I64) : Result Error (List I64) := match items {
-    List.empty => Result.ok acc,
+    // REVERSED on the way out. The cons fold builds the dimensions backwards,
+    // and a shape's ORDER is its meaning: `[vocab, d_model]` and
+    // `[d_model, vocab]` have the same product, so every length check passed
+    // while the loader was told a `[32, 8]` embedding was `[8, 32]`.
+    // `safetensors_tests.mo` missed it because its fixtures were SQUARE.
+    List.empty => Result.ok (List.reverse acc),
     List.cons it rest => match Json.get_num it {
         Result.err e => Result.err (Error.bad_header e),
         Result.ok n => match n {

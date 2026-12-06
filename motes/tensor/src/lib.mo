@@ -37,6 +37,7 @@ pub use lib::tensor {
     Tensor.to_list,
     Tensor.rows,
     Tensor.cols,
+    Tensor.size,
     Tensor.fill,
     Tensor.map,
     Tensor.zip_with,
