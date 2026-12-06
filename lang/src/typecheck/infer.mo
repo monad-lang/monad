@@ -6256,8 +6256,21 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                             // literally (`expected Toml.Line, found Line`). The applied
                                                                             // result exists for the case the expectation does NOT name it
                                                                             // (`some 42` against `F A`).
+                                                                            //
+                                                                            // Test the REDUCED expectation, not the written one. A
+                                                                            // family hidden behind a `def` alias (`OakProgram S Msg E`
+                                                                            // for `Program S Msg E (Oak.Node Msg) ...`) is reached by
+                                                                            // `con_param_bindings` through `whnf`, so `bindings` come
+                                                                            // back solved and `con_call_result_type` would answer with
+                                                                            // the SPELLED-OUT type -- but the written head is
+                                                                            // `OakProgram`, which does not equal `Program`.
+                                                                            // `Program.with_subs` then failed as `expected (OakProgram S
+                                                                            // Msg E), found (Program S Msg E (oak.typed::Oak.Node Msg)
+                                                                            // ...)`. Reducing first sees the alias through to `Program`,
+                                                                            // so the author's spelling wins, which is the whole point of
+                                                                            // `expected_names`.
                                                                             let expected_names : Bool :=
-                                                                                match type_head_name (term_peel expected_type) {
+                                                                                match type_head_name (term_peel (whnf scope locals expected_type)) {
                                                                                     Option.some h => String.beq (identifier_tail h) (identifier_tail (inductive_bare_name ind)),
                                                                                     Option.none => false,
                                                                                 } in
