@@ -65,8 +65,14 @@ pub use lib::math {
 
 /// The transformer primitives: the operations a forward pass is composed of.
 /// `motes/llm/` is built on these, and nothing in them is model-specific.
+///
+/// The list PLUMBING is exported too (`list_len`, `map_f32`, `in_order`): a
+/// consumer composing these per ROW needs to know a list's length and to build
+/// a result backwards, and re-deriving either in another mote would be a second
+/// copy of something this one already tests.
 pub use lib::nn {
     Nn.gelu, Nn.layer_norm, Nn.rms_norm, Nn.silu, Nn.softmax, Nn.swiglu,
+    list_len, map_f32, in_order,
 }
 
 /// The model config: the hyperparameters a checkpoint's `config.json` carries.
