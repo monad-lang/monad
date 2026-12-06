@@ -189,6 +189,19 @@ cargo test --manifest-path rust/Cargo.toml -p monad-core <name>   # one Rust tes
 scripts/bump-nightly-pin.sh [--check|--dry-run]   # move nix/nightly.nix to the newest nightly
 ```
 
+- **`monad check <file>` type-checks only the file(s) named, not their
+  dependencies.** A dependency's broken def is NOT reported: naming a file that
+  imports a mote type-checks that file against the dependency's *declared
+  signatures* and never re-checks the dependency's own bodies. `monad build` is
+  stricter — it elaborates every reachable dependency decl — so a tree can
+  `check` green on a file and fail to build, and the failure names a def you did
+  not touch. MEASURED (2026-12-06, canopy Phase 17): injecting
+  `def is_focusable (n) : Bool := String.length n.name` into `canopy::a11y` left
+  `monad check fixtures/wasm/canopy_web_counter.mo` at 0 errors (and a SIBLING
+  mote that imports `canopy` at 0 errors too — a dependency edge is not enough),
+  while `monad check motes/canopy` — the directory the broken file lives in —
+  reported it. So the remedy is to name the **directory** of anything you
+  changed, or `--workspace`; a single-file check only vouches for that file.
 - `monad fmt` canonicalizes whitespace and indentation; it never reorders or
   rewrites tokens, never moves a comment across a token, and preserves the
   author's line breaks. `--check` exits 1 if anything would change.

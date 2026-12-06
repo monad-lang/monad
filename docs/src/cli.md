@@ -244,6 +244,14 @@ monad check [<path>...] [options]
 
 Parse and typecheck `.mo` source files; no execution.
 
+**Only the paths you name are type-checked — not their dependencies.** A named
+file is checked against each dependency's *declared signatures*; the
+dependency's own def bodies are not re-checked. So a broken def in a module you
+import passes `monad check <your-file>` and fails `monad build`, whose error
+names a def you never touched. When you have changed a shared module, check its
+**directory** (`monad check motes/mymote`) or the whole workspace with
+`--workspace`; a single-file check is for iterating on that file.
+
 | Option | Meaning |
 |---|---|
 | `-w, --workspace` | check every mote in the enclosing workspace |
