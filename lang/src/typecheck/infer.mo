@@ -6149,6 +6149,16 @@ def con_call_resolve_inductive (id : Identifier) (con_mp : NamePath) (scope : Sc
             },
     }
 
+/// A constructor call written as an application (`Program.with_subs ...`).
+///
+/// The RESULT type is the expectation's own spelling whenever the expectation
+/// names this constructor's family, and the applied form otherwise. "Names the
+/// family" is judged on the expectation REDUCED with `whnf`, not as written: a
+/// `def` alias (`OakProgram S Msg E` for `Program S Msg E (Oak.Node Msg) ...`)
+/// is solved through by `con_param_bindings`, so `con_call_result_type` answers
+/// with the spelled-out type, and comparing the WRITTEN head (`OakProgram`)
+/// against the family name (`Program`) would wrongly decide the expectation
+/// does not name it and override the author's spelling.
 #[terminating]
 def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Option (Result TypeError TypedTerm) :=
     match flatten_call_spine app_term {
@@ -6257,18 +6267,7 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                             // result exists for the case the expectation does NOT name it
                                                                             // (`some 42` against `F A`).
                                                                             //
-                                                                            // Test the REDUCED expectation, not the written one. A
-                                                                            // family hidden behind a `def` alias (`OakProgram S Msg E`
-                                                                            // for `Program S Msg E (Oak.Node Msg) ...`) is reached by
-                                                                            // `con_param_bindings` through `whnf`, so `bindings` come
-                                                                            // back solved and `con_call_result_type` would answer with
-                                                                            // the SPELLED-OUT type -- but the written head is
-                                                                            // `OakProgram`, which does not equal `Program`.
-                                                                            // `Program.with_subs` then failed as `expected (OakProgram S
-                                                                            // Msg E), found (Program S Msg E (oak.typed::Oak.Node Msg)
-                                                                            // ...)`. Reducing first sees the alias through to `Program`,
-                                                                            // so the author's spelling wins, which is the whole point of
-                                                                            // `expected_names`.
+                                                                            // Reduce first: see the doc above.
                                                                             let expected_names : Bool :=
                                                                                 match type_head_name (term_peel (whnf scope locals expected_type)) {
                                                                                     Option.some h => String.beq (identifier_tail h) (identifier_tail (inductive_bare_name ind)),
