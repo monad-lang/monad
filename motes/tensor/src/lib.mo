@@ -25,8 +25,18 @@
 /// the row reductions (`row_max`, `row_sum`, `argmax`). A comment cannot sit
 /// inside a brace item -- it is a parse error at the `{` -- so this note lives
 /// here.
+///
+/// The two CONSTRUCTORS are exported as well as the operations: `from_list`
+/// for tests and examples, and `from_buf_own` for a caller that already has a
+/// row-major buffer -- which is exactly what a checkpoint loader has, since
+/// `safetensors.tensor` returns a `Buf F32`.
 pub use lib::tensor {
     Tensor,
+    Tensor.from_list,
+    Tensor.from_buf_own,
+    Tensor.to_list,
+    Tensor.rows,
+    Tensor.cols,
     Tensor.fill,
     Tensor.map,
     Tensor.zip_with,
@@ -57,4 +67,20 @@ pub use lib::math {
 /// `motes/llm/` is built on these, and nothing in them is model-specific.
 pub use lib::nn {
     Nn.gelu, Nn.layer_norm, Nn.rms_norm, Nn.silu, Nn.softmax, Nn.swiglu,
+}
+
+/// The model config: the hyperparameters a checkpoint's `config.json` carries.
+///
+/// `parse_config` is the entry point -- a free function, NOT
+/// `ModelConfig.parse`, for the reason `config.mo` records: a module that
+/// imports the TYPE from `lib::config_types` and one of its methods under the
+/// type's own name from `lib::config` gets the parsed value back as an opaque
+/// type variable, so any two-field check is a use-twice error.
+///
+/// The type itself is re-exported from ITS defining module rather than through
+/// `config.mo`; see `lib::config`'s own note.
+pub use lib::config_types {ModelConfig}
+pub use lib::config {
+    ConfigError, ConfigError.to_string, parse_config,
+    ModelConfig.head_dim, ModelConfig.group_size,
 }

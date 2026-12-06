@@ -91,6 +91,48 @@ pub def Tensor.from_list (rows : I64) (cols : I64) (xs : List F32) : Tensor :=
     let t : Tensor := { rows := rows, cols := cols, data := filled } in
     t
 
+/// How many rows the tensor has.
+///
+/// The extents are read through ACCESSORS rather than by destructuring,
+/// because the fields are private to this module and a consumer (`motes/llm`)
+/// must not need them. Both are `I64`, so repeated reads are free.
+pub def Tensor.rows (t : Tensor) : I64 := match t {
+    { rows, .. } => rows,
+}
+
+/// How many columns the tensor has.
+pub def Tensor.cols (t : Tensor) : I64 := match t {
+    { cols, .. } => cols,
+}
+
+/// A `rows x cols` tensor taking OWNERSHIP of `buf`.
+///
+/// The missing constructor, and the one a checkpoint loader needs: the
+/// `safetensors` reader already hands back a `Buf F32` in row-major order, and
+/// going through `Tensor.from_list` would copy it element by element through a
+/// `List F32` for no reason.
+///
+/// The length is CHECKED. A `Buf` shorter than `rows * cols` would make every
+/// later `Buf.get_f32` an out-of-range read that returns garbage rather than
+/// failing, so this is an `Err` even though it costs a length call.
+pub def Tensor.from_buf_own (rows : I64) (cols : I64) (buf : Buf F32)
+    : Result String Tensor :=
+    match Buf.length_own buf {
+        // `U64.to_i64 n` is read more than once below, and a `Pair.pair` binder
+        // has no written type for the affine checker to see `U64`'s `Copy`
+        // instance through -- so widen ONCE into an `I64` local.
+        Pair.pair n b =>
+            let n64 : I64 := U64.to_i64 n in
+            if I64.beq n64 (rows * cols)
+            then
+                let t : Tensor := { rows := rows, cols := cols, data := b } in
+                Result.ok t
+            else
+                let _ := Buf.free_own b in
+                Result.err ("Tensor.from_buf_own: got " ++ I64.to_string n64
+                    ++ " elements, wanted " ++ I64.to_string (rows * cols)),
+    }
+
 #[terminating]
 def fill_from_list (dst : Buf F32) (i : I64) (xs : List F32) : Buf F32 :=
     match xs {

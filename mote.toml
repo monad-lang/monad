@@ -47,6 +47,7 @@ members = [
   "motes/kernel_example",
   "motes/kernel_gpu_example",
   "motes/tensor",
+  "motes/llm",
   "motes/fmt",
   "motes/http",
   "motes/json",
@@ -240,6 +241,12 @@ path = "motes/toml"
 # `computational`'s mote when that plan starts (plans/DEPS.md).
 [workspace.dependencies.tensor]
 path = "motes/tensor"
+
+# A small transformer's inference path: load a checkpoint, run a forward pass,
+# decode greedily. The first real consumer of `motes/tensor/`, and the reason
+# that mote's "provisional" label was retired.
+[workspace.dependencies.llm]
+path = "motes/llm"
 
 [workspace.dependencies.time]
 path = "motes/time"

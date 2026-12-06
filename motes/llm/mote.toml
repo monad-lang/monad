@@ -1,0 +1,41 @@
+# A small transformer's inference path.
+#
+# `motes/tensor/` is the numerics; this mote is the MODEL -- a forward pass
+# over a checkpoint, a KV cache, and greedy decoding. The split is deliberate:
+# everything in `motes/tensor/` is model-agnostic (a matmul knows nothing about
+# attention), while everything here is the one architecture shape this plan
+# chose, so a second architecture is a new file rather than a rewrite.
+#
+# `computational`'s plan warns that `motes/tensor/` is provisional and says
+# "do not build a library on it". Building `motes/llm/` on it is that warning
+# being retired on purpose, not ignored: the alternative is a second copy of
+# matmul, and the fold into `computational`'s eventual mote is the remaining
+# step. `motes/tensor/mote.toml` and `plans/library-ideas/computational.md`
+# both record the decision.
+[mote]
+name = "llm"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+# A thin CLI so the mote is runnable (`monad run motes/llm`), which is what
+# `scripts/check-llm-inference.sh` drives against the tiny fixture.
+[[bin]]
+name = "llm"
+path = "src/main.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.tensor]
+workspace = true
+
+# The checkpoint's header and the model config are both JSON, read through the
+# same parser `motes/tensor/` already depends on.
+[dependencies.json]
+workspace = true
