@@ -21,8 +21,9 @@ pub struct FmtError {
 
 pub instance Copy FmtError {
     def copy (e : FmtError) : Pair FmtError FmtError :=
-        Pair.pair { offset := e.offset, message := e.message }
-            { offset := e.offset, message := e.message }
+        let a : FmtError := { offset := e.offset, message := e.message } in
+        let b : FmtError := { offset := e.offset, message := e.message } in
+        Pair.pair a b
 }
 
 def result_err (offset : I64) (message : String) : Result FmtError String :=

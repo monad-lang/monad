@@ -36,19 +36,19 @@ pub instance Copy FmtConfig {
     def copy (c : FmtConfig) : Pair FmtConfig FmtConfig :=
         match c {
             { indent_width, use_tabs, max_blank_lines, line_ending } =>
-                Pair.pair
-                    {
-                        indent_width := indent_width,
-                        use_tabs := use_tabs,
-                        max_blank_lines := max_blank_lines,
-                        line_ending := line_ending,
-                    }
-                    {
-                        indent_width := indent_width,
-                        use_tabs := use_tabs,
-                        max_blank_lines := max_blank_lines,
-                        line_ending := line_ending,
-                    },
+                let a : FmtConfig := {
+                    indent_width := indent_width,
+                    use_tabs := use_tabs,
+                    max_blank_lines := max_blank_lines,
+                    line_ending := line_ending,
+                } in
+                let b : FmtConfig := {
+                    indent_width := indent_width,
+                    use_tabs := use_tabs,
+                    max_blank_lines := max_blank_lines,
+                    line_ending := line_ending,
+                } in
+                Pair.pair a b,
         }
 }
 

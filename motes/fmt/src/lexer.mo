@@ -119,16 +119,23 @@ pub instance Copy TokKind {
 
 pub instance Copy Gap {
     def copy (g : Gap) : Pair Gap Gap :=
-        Pair.pair { newlines := g.newlines, spaces := g.spaces, indent := g.indent }
-            { newlines := g.newlines, spaces := g.spaces, indent := g.indent }
+        // The two halves are bound to annotated locals rather than written
+        // as bare struct literals in `Pair.pair`'s argument positions: a
+        // bare literal there self-hosted is the documented gotcha, and the
+        // Rust bootstrap host rejects it outright (`Pair.pair has no field
+        // named ...`).
+        let a : Gap := { newlines := g.newlines, spaces := g.spaces, indent := g.indent } in
+        let b : Gap := { newlines := g.newlines, spaces := g.spaces, indent := g.indent } in
+        Pair.pair a b
 }
 
 pub instance Copy Token {
     def copy (t : Token) : Pair Token Token :=
         match t {
             { kind, text, gap } =>
-                Pair.pair { kind := kind, text := text, gap := gap }
-                    { kind := kind, text := text, gap := gap },
+                let a : Token := { kind := kind, text := text, gap := gap } in
+                let b : Token := { kind := kind, text := text, gap := gap } in
+                Pair.pair a b,
         }
 }
 
@@ -142,8 +149,9 @@ pub struct LexError {
 /// site is not two uses of an affine value.
 pub instance Copy LexError {
     def copy (e : LexError) : Pair LexError LexError :=
-        Pair.pair { offset := e.offset, message := e.message }
-            { offset := e.offset, message := e.message }
+        let a : LexError := { offset := e.offset, message := e.message } in
+        let b : LexError := { offset := e.offset, message := e.message } in
+        Pair.pair a b
 }
 
 /// A token's kind and length in bytes. Text is `String.slice s 0 len`.
