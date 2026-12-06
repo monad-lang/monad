@@ -34,6 +34,26 @@ concurrency:
 jobs:
   # Build job
   build:
+    # ONLY the canonical repository publishes the site -- the same repository
+    # gate `nightly.yml`, `bump-nightly-pin.yml` and `windows-experiment.yml`
+    # already carry, and the one workflow that was missing it.
+    #
+    # Publishing is a property of `monad-lang/monad`, not of this tree: Pages
+    # is enabled there with the `monad-lang.org` CNAME, and a fork or mirror
+    # has no site for `actions/configure-pages` to configure. Ungated, every
+    # push to `main` on a mirror pays the whole self-compile and the site
+    # render on a self-hosted runner and THEN dies at `Setup Pages` --
+    # `Get Pages site failed ... Error: Not Found`, 97 of the last 100 runs
+    # here, while 47574660672 succeeded in the canonical repo on the same
+    # commit (`5775c822`).
+    #
+    # Nothing is lost from a mirror's coverage: the build half still runs
+    # there as `ci.yml`'s "Build the docs site" step
+    # (`scripts/build-docs.sh --skip-try --with-moon`), which is what catches
+    # a broken SUMMARY.md, a chapter that no longer resolves, or a dead
+    # internal link. Only the Pages upload and deploy are canonical-only, and
+    # they cannot work anywhere else.
+    if: github.repository == 'monad-lang/monad'
     runs-on: [self-hosted, linux]
     timeout-minutes: 90
     env:
@@ -76,6 +96,12 @@ jobs:
 
   # Deployment job
   deploy:
+    # Gated for the same reason as `build` above. It already `needs: build`,
+    # so a skipped build skips this -- but the gate is stated here as well
+    # rather than inferred, so the workflow's publishing scope is readable in
+    # one place and a later `needs:` change cannot quietly re-open a fork
+    # deploy.
+    if: github.repository == 'monad-lang/monad'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
