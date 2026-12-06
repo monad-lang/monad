@@ -88,30 +88,35 @@ pub def scale_of (w : Window) : F64 :=
 /// `resized` carries the new logical size, because a layout pass needs it and
 /// the scale is a property of the display rather than of the event.
 pub def to_canopy (w : Window) (ev : SdlEvent) : Option Event :=
+    // The window each variant names is BOUND and DISCARDED (`_window`): `canopy::Event` is
+    // deliberately window-agnostic -- a widget does not care which window it is in -- and
+    // the multi-window loop has already demultiplexed by id before calling this
+    // (`multi.mo`'s `deliver`). Binding it rather than eliding the field keeps every
+    // pattern's arity honest, which is what a missed field breaks.
     match ev {
-        SdlEvent.mouse_moved x y =>
+        SdlEvent.mouse_moved _window x y =>
             let p : Point := at x y in
             Option.some (Event.cursor_moved p),
-        SdlEvent.mouse_button b down x y =>
+        SdlEvent.mouse_button _window b down x y =>
             let p : Point := at x y in
             let btn : MouseButton := button_of b in
             if down
             then Option.some (Event.mouse_down btn p)
             else Option.some (Event.mouse_up btn p),
-        SdlEvent.wheel dx dy =>
+        SdlEvent.wheel _window dx dy =>
             Option.some (Event.wheel dx dy),
-        SdlEvent.key key down rep mods =>
+        SdlEvent.key _window key down rep mods =>
             let m : Modifiers := modifiers_of mods in
             if down
             then Option.some (Event.key_down key m rep)
             else Option.some (Event.key_up key m),
-        SdlEvent.text_input text =>
+        SdlEvent.text_input _window text =>
             Option.some (Event.text_input text),
-        SdlEvent.resized width height =>
+        SdlEvent.resized _window width height =>
             let sz : Size := size_of width height in
             let d : F64 := scale_of w in
             Option.some (Event.resized sz d),
-        SdlEvent.quit =>
+        SdlEvent.quit _window =>
             Option.some Event.close_requested,
     }
 

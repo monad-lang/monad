@@ -22,6 +22,14 @@
 # decoders and recursors that walk de Bruijn terms and mutual-inductive
 # signatures. The three shapes were measured, not assumed:
 #
+# wide_positional_pattern_2plus_wildcards is 226: main's 222 plus FOUR, and they are
+# `canopy_desktop/src/multi.mo`'s `Live` projections (a multi-window registry entry's
+# window/model/focus/frames). They cannot be written any other way: a `struct` cannot be
+# parameterized (`struct Box (S : Type)` is a parse error -- motes/tui/src/frp.mo records
+# it) and a parameterized `type`'s pattern must bind every field (IR lowering peels one
+# lambda per constructor field), so four binders are what the shape requires. The five
+# rows are documented at their definition site too.
+#
 #   * removing them outright gives 58 termination-check errors;
 #   * swapping all 176 to `#[terminating]` type-checks and passes 95/95, so it
 #     is available if the count ever needs to come down -- but it would assert
@@ -46,7 +54,7 @@ wide_positional_pattern_violation	421
 wide_positional_pattern_total	672
 wide_positional_pattern_multi_ctor_ok	188
 wide_positional_pattern_unresolved	63
-wide_positional_pattern_2plus_wildcards	222
+wide_positional_pattern_2plus_wildcards	226
 tab_indent_lines	0
 files_with_tab_indent	0
 files_mixing_tabs_and_spaces	0

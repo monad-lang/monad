@@ -62,7 +62,7 @@
 /// frame, verified on this machine against the offscreen driver's `opengl`
 /// renderer -- which is what lets the gate compare real pixels with no
 /// display, no screenshot tool and no compositor.
-use lib::event {decode, SdlEvent}
+use lib::event {decode, window_of, SdlEvent}
 use lib::ffi {
     button_left, button_middle, button_right, expected_major,
     pixel_format_abgr8888, texture_access_streaming, version_major, version_micro,
@@ -76,7 +76,7 @@ use lib::ffi {
     SDL_RenderPresent, SDL_RenderReadPixels, SDL_RenderTexture, SDL_ReadSurfacePixel,
     SDL_SetClipboardText, SDL_SetRenderDrawColor, SDL_SetWindowTitle, SDL_StartTextInput,
     SDL_StopTextInput,
-    SDL_UpdateTexture, SDL_WaitEventTimeout, video_flag, window_resizable,
+    SDL_GetWindowID, SDL_UpdateTexture, SDL_WaitEventTimeout, video_flag, window_resizable,
 }
 use std::buf {Buf}
 use std::bytebuf {ByteBuf}
@@ -399,6 +399,14 @@ pub def Window.close (w : Window) : IO Unit := do {
 }
 
 /// Retitle the window.
+/// The window's SDL id, which is what an `SdlEvent` names.
+///
+/// The join between an event and the window it came from: `SDL_GetWindowID` and the
+/// `windowID` inside `SDL_Event` are the same namespace, so a loop owning several
+/// windows compares this against `SdlEvent.window_of_event`.
+pub def Window.id (w : Window) : I64 :=
+    U32.to_i64 (SDL_GetWindowID w.handle)
+
 pub def Window.set_title (w : Window) (title : String) : IO Unit :=
     IO.mk (SDL_SetWindowTitle w.handle title)
 
@@ -604,7 +612,7 @@ def decode_text_io (bs : List U8) : IO (Option SdlEvent) := do {
     let pb <- ByteBuf.of_list ptr_bytes;
     let text <- CString.read (ByteBuf.take_ptr pb);
     let _ <- ByteBuf.free pb;
-    IO.pure (Option.some (SdlEvent.text_input text))
+    IO.pure (Option.some (SdlEvent.text_input (window_of bs) text))
 }
 
 #[terminating]

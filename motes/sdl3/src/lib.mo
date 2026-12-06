@@ -25,7 +25,7 @@ pub use lib::window {
     SdlError, SdlError.message, last_error,
     Init, Init.ok, Init.major, Init.minor, Init.micro, Init.version_string,
     init, close, version_ok,
-    Window, Window.width, Window.height, Window.size, Window.size_now,
+    Window, Window.width, Window.height, Window.size, Window.size_now, Window.id,
     Window.pixel_extent, Window.create, Window.close, Window.resize,
     Window.set_title, Window.pixel_density, Window.renderer_name,
     RectI, RectI.of, RectI.x, RectI.y, RectI.w, RectI.h, RectI.is_empty,

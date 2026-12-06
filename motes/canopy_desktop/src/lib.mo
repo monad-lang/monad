@@ -19,6 +19,14 @@ pub use lib::desktop {
     run,
 }
 
+// Multi-window: a registry of open windows drained from one event stream, each event
+// routed by the window id it carries. Separate from `desktop.run` so the single-window
+// loop every gate exercises stays exactly the loop it was.
+pub use lib::multi {
+    Live, Live.window, Live.model, Live.focused, Live.frames, Live.advance,
+    Registry, Registry.count, Registry.frames, run_multi,
+}
+
 pub use lib::probe {
     Once, Once.make, Setup, Setup.title, Setup.width, Setup.height, Setup.metrics,
     Setup.background,

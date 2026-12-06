@@ -54,4 +54,24 @@ if ! grep -q "multi-window: PASS" "$log"; then
     exit 1
 fi
 
-echo "check-canopy-windows: ok -- two windows created at once"
+# ── The FRAMEWORK side ──
+#
+# The probe above proves the PLATFORM allows two windows. This proves `canopy_desktop`'s
+# registry can DRIVE them: two windows opened, both painted, one event stream demultiplexed
+# by window id. The frame count is the assertion -- a loop that opened the second window and
+# never painted it reports 1.
+echo "== driving two windows through canopy_desktop::multi"
+"$MONAD" build fixtures/sdl3/two_window_app.mo -o "$out/two_window_app"
+
+app_log="$out/app.log"
+"$out/two_window_app" 2>&1 | tee "$app_log" | grep -vE "libEGL|pci id|driver \(null\)|^\s*$" || true
+
+# At least 2: the opening draw paints EVERY open window, so two windows means two frames
+# before a single event arrives.
+if ! grep -qE "canopy-two: [2-9][0-9]* frames" "$app_log"; then
+    echo "check-canopy-windows: FAILED -- the app did not paint both windows" >&2
+    grep "canopy-two:" "$app_log" >&2 || echo "  the app printed no frame report at all" >&2
+    exit 1
+fi
+
+echo "check-canopy-windows: ok -- two windows created AND painted"

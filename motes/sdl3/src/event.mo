@@ -64,24 +64,34 @@
 /// The shapes deliberately mirror `canopy::Event`'s rather than SDL's: a
 /// pointer position is `(F64, F64)` in logical units and a key is a NAME,
 /// so a shell's translation is a field copy instead of a lookup table.
+///
+/// ## Every variant carries its `window`
+///
+/// `SDL_Event` has a `windowID` at byte 16 of EVERY variant, and a process may own
+/// several windows (`scripts/check-canopy-windows.sh` proves the platform allows it:
+/// two windows, distinct ids, per-window delivery). A decoder that dropped the id made
+/// every event unattributable, so a multi-window loop could not tell which window a
+/// click belonged to. It is the SDL window id, `0` when the event has none (`SDL_EVENT_
+/// QUIT` is a process-level request and reports 0) -- a sentinel no real window has,
+/// because SDL never allocates 0.
 pub type SdlEvent {
     /// The window's pixel size changed. `(width, height)`.
-    resized (w : I64) (h : I64),
+    resized (window : I64) (w : I64) (h : I64),
     /// A pointer moved to `(x, y)`, relative to the window.
-    mouse_moved (x : F64) (y : F64),
+    mouse_moved (window : I64) (x : F64) (y : F64),
     /// A button went down (`down = true`) or up at `(x, y)`.
     /// `button` is 1 = left, 2 = middle, 3 = right, SDL's own numbering.
-    mouse_button (button : I64) (down : Bool) (x : F64) (y : F64),
+    mouse_button (window : I64) (button : I64) (down : Bool) (x : F64) (y : F64),
     /// The wheel moved; `y` is positive away from the user.
-    wheel (x : F64) (y : F64),
+    wheel (window : I64) (x : F64) (y : F64),
     /// A key went down or up. `key` is `Key.name`'s spelling -- "Return",
     /// "Tab", "a" -- and `mods` is a bit set (`Key.shift` and friends).
-    key (key : String) (down : Bool) (repeat : Bool) (mods : I64),
+    key (window : I64) (key : String) (down : Bool) (repeat : Bool) (mods : I64),
     /// Text input: the characters a key press produced, AFTER composition
     /// and dead-key handling. This is what a text field inserts.
-    text_input (text : String),
+    text_input (window : I64) (text : String),
     /// The user asked to close the window.
-    quit,
+    quit (window : I64),
 }
 
 // ─── The tags ────────────────────────────���───────────────────────────
@@ -164,6 +174,15 @@ pub def bool_at (bs : List U8) (i : I64) : Bool :=
     I64.beq (byte_at bs i) 1i64
 
 // ─── The tags ────────────────────────────────────────────────────────
+
+/// The SDL window id the event names, or `0` for an event with none.
+///
+/// `windowID` is a `Uint32` at byte 16 of EVERY `SDL_Event` variant, which the earlier
+/// decoder read past: it made every event unattributable, so a loop owning more than one
+/// window could not tell which one a click belonged to. `0` is SDL's "no window" (a
+/// process-level `SDL_EVENT_QUIT` reports it) and is never an allocated window id.
+pub def window_of (bs : List U8) : I64 :=
+    if I64.lt (List.length bs) 20i64 then 0i64 else uint_at bs 16i64
 
 /// The event's `type` tag, or `-1` when the buffer is too short to hold one.
 pub def type_of (bs : List U8) : I64 :=
@@ -333,11 +352,11 @@ pub def has_mod (mods : I64) (bit : I64) : Bool :=
 pub def decode (bs : List U8) : Option SdlEvent :=
     let tag : I64 := type_of bs in
     if I64.beq tag tag_quit
-    then Option.some SdlEvent.quit
+    then Option.some (SdlEvent.quit (window_of bs))
     else if I64.beq tag tag_window_close
-    then Option.some SdlEvent.quit
+    then Option.some (SdlEvent.quit (window_of bs))
     else if I64.beq tag tag_window_resized
-    then Option.some (SdlEvent.resized (int_at bs 20i64) (int_at bs 24i64))
+    then Option.some (SdlEvent.resized (window_of bs) (int_at bs 20i64) (int_at bs 24i64))
     // A PIXEL-size change is NOT a resize: `data1`/`data2` here are the new
     // pixel extent, not the logical one, and reporting it as a resize would
     // re-lay the tree out at the display scale (twice the size on a Retina
@@ -346,13 +365,13 @@ pub def decode (bs : List U8) : Option SdlEvent :=
     // SDL sends a WINDOW_RESIZED alongside whenever the logical size changed
     // too. See `event_tests.mo`'s `test_a_pixel_size_change_is_not_a_resize`.
     else if I64.beq tag tag_mouse_motion
-    then Option.some (SdlEvent.mouse_moved (f32_at bs 28i64) (f32_at bs 32i64))
+    then Option.some (SdlEvent.mouse_moved (window_of bs) (f32_at bs 28i64) (f32_at bs 32i64))
     else if I64.beq tag tag_mouse_down
     then decode_button bs true
     else if I64.beq tag tag_mouse_up
     then decode_button bs false
     else if I64.beq tag tag_mouse_wheel
-    then Option.some (SdlEvent.wheel 0.0 (f32_at bs 28i64))
+    then Option.some (SdlEvent.wheel (window_of bs) 0.0 (f32_at bs 28i64))
     else if I64.beq tag tag_key_down
     then decode_key bs true
     else if I64.beq tag (tag_key_down + 1i64)
@@ -364,14 +383,16 @@ pub def decode (bs : List U8) : Option SdlEvent :=
 /// A button event's fields: the button number at 24, `down` at 25, then the
 /// position at 28/32.
 def decode_button (bs : List U8) (down : Bool) : Option SdlEvent :=
-    Option.some (SdlEvent.mouse_button (byte_at bs 24i64) down (f32_at bs 28i64) (f32_at bs 32i64))
+    Option.some (SdlEvent.mouse_button (window_of bs) (byte_at bs 24i64) down
+        (f32_at bs 28i64) (f32_at bs 32i64))
 
 /// A key event's fields: keycode at 28, modifiers at 32, `repeat` at 37.
 /// A keycode this binding has no name for yields `none`.
 def decode_key (bs : List U8) (down : Bool) : Option SdlEvent :=
     match key_name_of (int_at bs 28i64) {
         Option.some name =>
-            Option.some (SdlEvent.key name down (bool_at bs 37i64) (uint16_at bs 32i64)),
+            Option.some (SdlEvent.key (window_of bs) name down (bool_at bs 37i64)
+                (uint16_at bs 32i64)),
         Option.none => Option.none,
     }
 
@@ -385,10 +406,25 @@ def decode_key (bs : List U8) (down : Bool) : Option SdlEvent :=
 def decode_text (bs : List U8) : Option SdlEvent :=
     Option.none
 
+/// The window an event belongs to, read back out of the decoded variant.
+///
+/// The accessor a multi-window loop dispatches on: `0` means "no window" (a
+/// process-level `SDL_EVENT_QUIT`), which a loop answers by closing every window.
+pub def SdlEvent.window_of_event (ev : SdlEvent) : I64 :=
+    match ev {
+        SdlEvent.resized win _ _ => win,
+        SdlEvent.mouse_moved win _ _ => win,
+        SdlEvent.mouse_button win _ _ _ _ => win,
+        SdlEvent.wheel win _ _ => win,
+        SdlEvent.key win _ _ _ _ => win,
+        SdlEvent.text_input win _ => win,
+        SdlEvent.quit win => win,
+    }
+
 /// Whether a decoded event's tag means "the window is gone" -- the loop's
 /// exit condition, in one place so a shell does not re-derive it.
 pub def is_close (ev : SdlEvent) : Bool :=
     match ev {
-        SdlEvent.quit => true,
+        SdlEvent.quit _ => true,
         _ => false,
     }

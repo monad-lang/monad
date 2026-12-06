@@ -33,7 +33,7 @@
 /// vector is a top-level def and every comparison is a hand-rolled walk.
 use sdl3::event {
     decode, has_mod, int_at, key_name_of, mod_alt, mod_ctrl, mod_gui, mod_shift,
-    SdlEvent, tag_key_down, tag_mouse_down, tag_mouse_motion, tag_quit,
+    SdlEvent, tag_key_down, tag_mouse_down, tag_mouse_motion, tag_quit, tag_window_close,
     tag_text_input, tag_window_close, tag_window_pixel_size, tag_window_resized,
     type_of, uint_at,
 }
@@ -139,7 +139,7 @@ def test_decodes_a_resize : Bool :=
     match decode w {
         Option.some ev =>
             match ev {
-                SdlEvent.resized x y => I64.beq x 640i64 && I64.beq y 480i64,
+                SdlEvent.resized _ x y => I64.beq x 640i64 && I64.beq y 480i64,
                 _ => false,
             },
         Option.none => false,
@@ -153,7 +153,7 @@ def test_decodes_mouse_motion : Bool :=
     match decode w {
         Option.some ev =>
             match ev {
-                SdlEvent.mouse_moved x y => F64.beq x 12.0 && F64.beq y 34.0,
+                SdlEvent.mouse_moved _ x y => F64.beq x 12.0 && F64.beq y 34.0,
                 _ => false,
             },
         Option.none => false,
@@ -172,7 +172,7 @@ def test_decodes_a_left_button_press : Bool :=
     match decode y {
         Option.some ev =>
             match ev {
-                SdlEvent.mouse_button b down px py =>
+                SdlEvent.mouse_button _ b down px py =>
                     I64.beq b 1i64 && down && F64.beq px 12.0 && F64.beq py 34.0,
                 _ => false,
             },
@@ -187,7 +187,7 @@ def test_a_key_press_becomes_a_named_key : Bool :=
     match decode v {
         Option.some ev =>
             match ev {
-                SdlEvent.key name down rep mods =>
+                SdlEvent.key _ name down rep mods =>
                     String.beq name "Enter" && down && Bool.not rep && I64.beq mods 0i64,
                 _ => false,
             },
@@ -205,7 +205,7 @@ def test_a_key_press_carries_its_modifiers : Bool :=
     match decode x {
         Option.some ev =>
             match ev {
-                SdlEvent.key name down rep mods =>
+                SdlEvent.key _ name down rep mods =>
                     has_mod mods mod_shift && Bool.not (has_mod mods mod_ctrl) && down,
                 _ => false,
             },
@@ -341,3 +341,59 @@ def test_the_modifier_bits_are_disjoint : Bool :=
     I64.beq (I64.and mod_shift mod_ctrl) 0i64
         && I64.beq (I64.and mod_ctrl mod_alt) 0i64
         && I64.beq (I64.and mod_alt mod_gui) 0i64
+
+// ═══ The window id ═══
+//
+// `SDL_Event` carries a `windowID` (`Uint32`) at byte 16 of EVERY variant, and a process
+// may own more than one window -- `scripts/check-canopy-windows.sh` proves two windows
+// with per-window delivery. The decoder read PAST that field until this was added, which
+// made every event unattributable: a loop owning two windows could not tell which one a
+// click belonged to. These rows pin the id, and pin `0` for the process-level event that
+// genuinely has no window.
+
+#[test]
+def test_every_variant_carries_its_window_id : Bool :=
+    // Two DIFFERENT ids, on two different variants, so a decoder that hard-coded one
+    // (or dropped it into a shared field) cannot pass.
+    let a : List U8 := put_u32 (zeros 128i64) 16i64 7i64 in
+    let down : List U8 := put_u32 a 0i64 tag_mouse_down in
+    let b : List U8 := put_u32 (zeros 128i64) 16i64 9i64 in
+    let motion : List U8 := put_u32 b 0i64 tag_mouse_motion in
+    Bool.and (window_is down 7i64) (window_is motion 9i64)
+
+/// Whether the event decoded from `bs` names window `w`.
+def window_is (bs : List U8) (w : I64) : Bool :=
+    match decode bs {
+        Option.some ev => I64.beq (event_window ev) w,
+        Option.none => false,
+    }
+
+/// The window an event names, read back out of the decoded variant.
+def event_window (ev : SdlEvent) : I64 :=
+    match ev {
+        SdlEvent.resized win _ _ => win,
+        SdlEvent.mouse_moved win _ _ => win,
+        SdlEvent.mouse_button win _ _ _ _ => win,
+        SdlEvent.wheel win _ _ => win,
+        SdlEvent.key win _ _ _ _ => win,
+        SdlEvent.text_input win _ => win,
+        SdlEvent.quit win => win,
+    }
+
+/// The process-level `SDL_EVENT_QUIT` has no window and reports `0`; a
+/// `WINDOW_CLOSE_REQUESTED` names the window it came from. A loop that treated `0` as a
+/// real window would route a global quit to whichever window it happened to pick.
+#[test]
+def test_a_process_quit_has_no_window_and_a_close_names_one : Bool :=
+    let global := put_u32 (zeros 128i64) 0i64 tag_quit in
+    let closing : List U8 := put_u32 (put_u32 (zeros 128i64) 0i64 tag_window_close) 16i64 4i64 in
+    Bool.and (window_is global 0i64) (window_is closing 4i64)
+
+/// A text-input event carries its window too -- it is built by the FFI layer rather than
+/// this decoder, which is exactly why it is worth a row: a field added to the type and to
+/// the pure decoder can still be forgotten in the one variant constructed elsewhere.
+#[test]
+def test_a_text_input_would_carry_its_window : Bool :=
+    // Constructed directly: `decode` cannot produce it (the text is behind a pointer).
+    let ev := SdlEvent.text_input 5i64 "hi" in
+    I64.beq (event_window ev) 5i64

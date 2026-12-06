@@ -102,6 +102,12 @@ def SDL_SetWindowTitle (w : Ptr) (title : String) : RawIO Unit
 #[extern "c"]
 def SDL_GetWindowPixelDensity (w : Ptr) : F32
 
+/// The window's SDL id -- the same value `SdlEvent.window_of_event` reports, so a loop
+/// can match an event to the window it came from. `Uint32` in SDL; answer `U32` so the
+/// comparison is against the id's own width.
+#[extern "c"]
+def SDL_GetWindowID (w : Ptr) : U32
+
 #[extern "c"]
 def SDL_GetWindowFlags (w : Ptr) : U64
 
