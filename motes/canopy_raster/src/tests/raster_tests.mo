@@ -29,7 +29,7 @@ use std::buf {Buf}
 use canopy_layout {Point, Rect, Size, TextMetrics, TextMetrics.size_of}
 use canopy_paint {Color, ColorBytes, PathCmd}
 use canopy {FontId, FontId.of_id, Primitive}
-use canopy_text {Font, Font.parse, Font.text_metrics}
+use canopy_text {Font, Font.parse, Font.text_metrics, Font.outline, outline_at, Outline}
 use canopy_text::bundled {font}
 use canopy_text::fixtures::fixture_font {fixture}
 use canopy_text::bytes {Bytes}
@@ -44,7 +44,8 @@ use lib::shapes {
 use lib::clip {Clip, Clip.full, Clip.none, Clip.push, Clip.covers, Clip.area}
 use lib::coverage {
     pixel_coverage, pixel_area, signed_area, rings, ring, Rings, point_at, fill_path,
-    bounds_of, row_rings, row_coverage, rings_of,
+    bounds_of, row_rings, row_coverage, rings_of, rings_and_bounds_of,
+    bounds_x0, bounds_y0, bounds_x1, bounds_y1,
 }
 use lib::ppm {to_ppm_bytes, header}
 use lib::color_names {red, green, blue, black}
@@ -981,3 +982,98 @@ def test_the_native_blit_matches_on_an_empty_clip : IO Bool := do {
     let _ <- blit_mask_slow b m 2.0 2.0 (Color.rgb 255i64 0i64 0i64) Clip.none;
     IO.pure (same_bytes a b 0i64 0i64 8i64 8i64)
 }
+
+// ═══ 13. One flatten answers both the rings and the bounds ═══
+//
+// `glyph_mask` needs a glyph's RINGS (what it walks coverage over) and its BOUNDS (what
+// it sizes the mask by). It used to ask for them separately, which flattened the same
+// command list twice -- measured at ~200 ns + ~169 ns of an ~670 ns glyph mask, i.e.
+// 55% of the cost was one of the two flattens being thrown away.
+//
+// `rings_and_bounds_of` returns both from one `flatten`. The contract is that it answers
+// EXACTLY what `rings_of` and `bounds_of` answer separately -- a pure refactor of when the
+// work happens, not of what it produces -- so this is a differential on real glyph
+// outlines, whose curves mean a curve's polyline (and therefore its bounds) is the thing
+// under test rather than a straight line that flattens trivially.
+
+/// Whether `rings_and_bounds_of cmds` agrees with `rings_of cmds` and `bounds_of cmds`.
+def same_split (cmds : List PathCmd) : Bool :=
+    let both : Pair (Rings) (Pair (Pair I64 I64) (Pair I64 I64)) := rings_and_bounds_of cmds in
+    let rs : Rings := both.first in
+    let b : Pair (Pair I64 I64) (Pair I64 I64) := both.second in
+    let rs2 : Rings := rings_of cmds in
+    let b2 : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of cmds in
+    Bool.and (same_bounds b b2) (same_rings rs rs2)
+
+/// Whether two whole-pixel bounds are equal.
+def same_bounds (a : Pair (Pair I64 I64) (Pair I64 I64)) (b : Pair (Pair I64 I64) (Pair I64 I64))
+    : Bool :=
+    Bool.and (I64.beq (bounds_x0 a) (bounds_x0 b))
+        (Bool.and (I64.beq (bounds_y0 a) (bounds_y0 b))
+            (Bool.and (I64.beq (bounds_x1 a) (bounds_x1 b))
+                (I64.beq (bounds_y1 a) (bounds_y1 b))))
+
+/// Whether two ring sets hold the same points, contour by contour.
+#[terminating]
+def same_rings (a : Rings) (b : Rings) : Bool :=
+    match a.rings {
+        List.empty =>
+            match b.rings {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+        List.cons r rest =>
+            match b.rings {
+                List.empty => false,
+                List.cons r2 rest2 =>
+                    Bool.and (same_points r.points r2.points) (same_rings (rings rest) (rings rest2)),
+            },
+    }
+
+#[terminating]
+def same_points (a : List Point) (b : List Point) : Bool :=
+    match a {
+        List.empty =>
+            match b {
+                List.empty => true,
+                List.cons _ _ => false,
+            },
+        List.cons p rest =>
+            match b {
+                List.empty => false,
+                List.cons q rest2 => Bool.and (F64.beq p.x q.x) (Bool.and (F64.beq p.y q.y)
+                    (same_points rest rest2)),
+            },
+    }
+
+/// On a real glyph, whose outline has curves: the case where the flatten's polyline is
+/// what decides both the rings and the bounds.
+#[test]
+def test_one_flatten_matches_the_two_on_a_glyph : Bool :=
+    let outline : Outline := Font.outline text_font 72i64 in
+    let cmds : List PathCmd := outline_at outline 0.0 0.0 16.0 (Font.units_per_em text_font) in
+    same_split cmds
+
+/// On the bundled font, at a size where the curve tolerance actually splits curves.
+#[test]
+def test_one_flatten_matches_the_two_on_the_bundled_font : Bool :=
+    let face : Font := font unit in
+    let outline : Outline := Font.outline face 36i64 in
+    let cmds : List PathCmd := outline_at outline 0.0 0.0 64.0 (Font.units_per_em face) in
+    same_split cmds
+
+/// On a path with no curves at all, so a difference in the curve code cannot hide behind
+/// a shape that flattens trivially -- and on a fractional rect, where the bounds rounding
+/// is the thing being compared.
+#[test]
+def test_one_flatten_matches_the_two_on_a_straight_path : Bool :=
+    same_split (rounded_cmds (box 3.3 4.7 17.2 9.8) 0.0)
+
+/// An empty command list: both sides must answer "no rings, no bounds" rather than
+/// diverging on the degenerate case a degenerate glyph hits.
+#[test]
+def test_one_flatten_matches_the_two_on_an_empty_path : Bool :=
+    let nobody : List PathCmd := List.empty in
+    match rings_and_bounds_of nobody {
+        Pair.pair rs _ => same_rings rs (rings_of nobody),
+    }

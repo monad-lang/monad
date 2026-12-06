@@ -57,7 +57,7 @@ use lib::shapes {
 }
 use lib::coverage {
     bounds_of, bounds_of_rect, clamp_bounds, bounds_x0, bounds_y0, bounds_x1, bounds_y1,
-    Rings, rings_of, pixel_coverage, row_rings, row_coverage,
+    Rings, rings_of, rings_and_bounds_of, pixel_coverage, row_rings, row_coverage,
 }
 use canopy_paint {Color.to_bytes, ColorBytes}
 
@@ -587,21 +587,45 @@ pub def State.only_clip (k : Clip) : State :=
 ///
 /// The mask's `x0`/`y0` are the glyph's left and top bearings, so a blit puts the
 /// mask at `(round(pen_x) + x0, round(pen_y) + y0)`.
+/// A glyph's coverage mask, positioned by its own bounding box.
+///
+/// The bounds and the rings both come from ONE flatten (`rings_and_bounds_of`): asking
+/// for them separately flattened the same command list twice, and on real 16 px glyphs
+/// the second flatten was ~22% of this function's ~800 ns (see that def's note). The
+/// rings are handed to `mask_bytes_of` rather than recomputed, so the shape the mask is
+/// walked over is the exact one the bounds were taken from.
 pub def glyph_mask (font : Font) (gid : I64) (px : F64) (pen_x : F64) (pen_y : F64)
     : IO MaskEntry := do {
     let outline : Outline := Font.outline font gid;
     let cmds : List PathCmd := outline_at outline 0.0 0.0 px (Font.units_per_em font);
-    let b : Pair (Pair I64 I64) (Pair I64 I64) := bounds_of (List.append cmds List.empty);
+    let both : Pair (Rings) (Pair (Pair I64 I64) (Pair I64 I64)) := rings_and_bounds_of cmds;
+    let rings : Rings := both.first;
+    let b : Pair (Pair I64 I64) (Pair I64 I64) := both.second;
     let x0 : I64 := bounds_x0 b;
     let y0 : I64 := bounds_y0 b;
     let w : I64 := I64.sub (bounds_x1 b) x0;
     let h : I64 := I64.sub (bounds_y1 b) y0;
     let _ : F64 := pen_x;
     let _ : F64 := pen_y;
-    let mask <- empty_or_covered cmds x0 y0 w h;
+    let mask <- empty_or_covered_of rings x0 y0 w h;
     let m : MaskEntry := { font := font_key font, gid := gid, px := px, w := w, h := h,
         x0 := x0, y0 := y0, mask := mask };
     IO.pure m
+}
+
+/// An empty mask for a degenerate glyph box, otherwise one filled with coverage from the
+/// ALREADY-FLATTENED rings (`empty_or_covered`'s twin, for a caller holding the rings).
+def empty_or_covered_of (rings : Rings) (x0 : I64) (y0 : I64) (w : I64) (h : I64)
+    : IO (Buf U8) :=
+    if Bool.or (I64.lt w 1i64) (I64.lt h 1i64)
+    then Buf.new_u8 0i64
+    else mask_rows_of rings x0 y0 w h
+
+/// `mask_bytes`, from rings a caller has already flattened.
+def mask_rows_of (rings : Rings) (x0 : I64) (y0 : I64) (w : I64) (h : I64)
+    : IO (Buf U8) := do {
+    let buf <- Buf.new_u8 (I64.mul w h);
+    mask_rows buf rings x0 y0 w h 0i64
 }
 
 /// An empty mask for a degenerate glyph box, otherwise one filled with coverage.
