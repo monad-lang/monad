@@ -85,10 +85,14 @@ use std::path {Path}
 use std::list {List.contains_by}
 use std::stream {StreamError}
 use lib::keymap {KeyResult.as_pair, KeyResult, Keymap.resolve, Keymap.mode_table,
-    Keymap.continuations, Continuation, ply_keys_name}
+    Keymap.continuations, Continuation, ply_keys_name, Binding, binding_command,
+    binding_keys}
 
 use lib::dialogs {confirm_dialog, hover_dialog, key_guide_dialog}
 use lib::config {Config, Options, Options.help_on_idle_of, Options.scroll_lines_of}
+// The box's row accessors live in their own module so `view.mo` can read
+// them without importing this file (which imports `view.mo`).
+use lib::completion {live_completions, completion_home, completion_selected}
 
 use lib::transaction {Transaction.apply, Rejection}
 use tui::types {Key}
@@ -115,6 +119,71 @@ pub def Registry.lookup (cmds : List Command) (name : String) : Option Command :
                     if String.beq n name then Option.some c else Registry.lookup rest name
             }
     }
+
+// ── checking a config's command names ─────────────────────────────────────
+//
+// A BINDING NAMES A COMMAND, AND A NAME THAT NAMES NOTHING IS A DEAD KEY. This is
+// the one place it can be checked: the registry is here, and `config.mo` cannot
+// import it (this module imports `config.mo`). `main.mo` calls this with
+// `Registry.default` and reports what it says.
+//
+// THE CHECK TAKES THE KNOWN LIST AS AN ARGUMENT anyway, so it stays pure and a
+// test can pass a two-row list instead of the whole registry.
+
+/// One problem line per configured binding whose command name is not in `known`.
+///
+/// `label` is the file name the problem is reported under, so the status line can
+/// point a user at the row to fix (`config.toml: [keys.normal] x: no command: foo`).
+///
+/// ORDER IS CONFIG ORDER, so the first line reported is the first bad row in the
+/// file -- which is the one a user reading top to bottom will reach first.
+pub def unknown_commands (bindings : List Binding) (known : List Command)
+    (label : String) : List String :=
+    // The known list is consulted once per binding and a `List` is not `Copy`.
+    unknown_go bindings (Shared.of known) label List.empty
+
+/// The walk. A row is reported when `command_named` finds nothing, and the command
+/// name is spelled by `command_name_of` so this def needs no knowledge of
+/// `Command`'s shape.
+#[terminating]
+def unknown_go (bindings : List Binding) (known : Shared (List Command)) (label : String)
+    (acc : List String) : List String :=
+    match bindings {
+        List.empty => List.reverse acc,
+        List.cons b rest =>
+            let name : String := binding_command b in
+            if command_named name (Shared.get known)
+            then unknown_go rest known label acc
+            else unknown_go rest known label
+                (List.cons (unknown_line label b name) acc)
+    }
+
+/// Whether `known` holds a command called `name`.
+#[terminating]
+def command_named (name : String) (known : List Command) : Bool :=
+    match known {
+        List.empty => false,
+        List.cons one rest =>
+            if String.beq (command_name_of one) name then true else command_named name rest
+    }
+
+/// A command's name, read once.
+def command_name_of (c : Command) : String :=
+    match c {
+        Command.command name _ _ => name
+    }
+
+/// One problem line for an unusable row.
+def unknown_line (label : String) (b : Binding) (name : String) : String :=
+    // ONE HANDLE: the row is read twice (its table name, its keys) and a `Binding`
+    // holds a `List`, which is not `Copy`.
+    let shared : Shared Binding := Shared.of b in
+    label ++ ": [keys." ++ binding_mode_of (Shared.get shared) ++ "] "
+        ++ ply_keys_name (binding_keys (Shared.get shared)) ++ ": no command: " ++ name
+
+/// A binding's table name, read once.
+def binding_mode_of (b : Binding) : String :=
+    match b { { mode, .. } => mode }
 
 /// The whole registry: the plan's §4, one `Command` per row, in the
 /// table's order. Phase 6's LSP-backed commands are stubs that report,
@@ -4258,13 +4327,6 @@ def completion_step (doc : Document) (off : I64) (b : Option U8) : I64 :=
 
 // ── opening the box when the answer lands ─────────────────────────────────
 
-/// The completions the session holds, or the empty list without a session.
-pub def live_completions (st : EditorState) : List LspCompletion :=
-    match EditorState.lsp_session_of st {
-        Option.none => List.empty,
-        Option.some session => LspSession.completions_of session
-    }
-
 /// Open the box if the answer that just arrived is a completion with something in it.
 ///
 /// TWO GATES, BOTH NECESSARY. The answer must BE a completion (a hover or a
@@ -4309,28 +4371,6 @@ def completion_box_if_any (st : EditorState) (rows : List LspCompletion) : Edito
     else
         EditorState.with_mode st
             (Mode.complete (EditorState.completion_start_of st) completion_home)
-
-/// The first row's index: always 0, named because "the top of the list" is the
-/// decision an opening box makes and a bare literal would hide it.
-pub def completion_home : I64 := 0
-
-/// The row the highlight names, clamped into the live list.
-pub def completion_selected (st : EditorState) (selected : I64) : Option LspCompletion :=
-    let rows : Shared (List LspCompletion) := Shared.of (live_completions st) in
-    completion_nth (Shared.get rows)
-        (Picker.clamp_selected selected (List.length (Shared.get rows)))
-
-/// The row at `i`, or `none` past the end.
-///
-/// THE LIST IS `lsp_client.mo`'s, so the walk lives beside the type it walks -- the same
-/// reason `LspSession.diagnostics_of` is there and not here.
-#[terminating]
-pub def completion_nth (rows : List LspCompletion) (i : I64) : Option LspCompletion :=
-    match rows {
-        List.empty => Option.none,
-        List.cons one rest =>
-            if I64.beq i 0 then Option.some one else completion_nth rest (i - 1)
-    }
 
 // ── the box's own commands ────────────────────────────────────────────────
 

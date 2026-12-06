@@ -152,7 +152,7 @@ pub def Keymap.mode_table (m : Mode) : Option String :=
         Mode.browser _ _ => Option.some "browser",
         // ITS OWN TABLE, like the browser's: Tab/Enter accept, Escape dismisses and
         // the arrows move the highlight, none of which are normal-mode meanings.
-        Mode.complete _ _ => Option.some "complete"
+        Mode.complete _ _ => Option.some "complete",
 
         // THE GUIDE USES THE NORMAL TABLE, DELIBERATELY. The box is a PICTURE of
         // what follows a prefix, not a mode of key dispatch: a key pressed while

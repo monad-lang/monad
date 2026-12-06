@@ -29,6 +29,8 @@ pub use lib::keymap {KeyResult, Binding, Continuation, Keymap.resolve,
 
 pub use lib::commands {update, parse_command, parse_open, Registry.default,
     Registry.lookup}
+pub use lib::completion {live_completions, completion_home, completion_selected,
+    completion_nth}
 pub use lib::config {Config, Config.empty, Config.parse, Config.merge,
     Config.bindings_of_all, Config.problems_of_all, Config.parse_key_spec}
 pub use lib::search {Search.find_from, Search.last_before, Search.next_match,

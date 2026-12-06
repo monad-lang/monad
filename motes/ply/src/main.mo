@@ -28,7 +28,7 @@ use lib::model {Document, Document.of_text, Document.of_file,
     EditorState.with_options, EditorState.with_lsp_command,
 
     EditorState.with_status, EditorState.with_announced, EditorMsg, on_event}
-use lib::commands {update, Registry.default}
+use lib::commands {update, Registry.default, unknown_commands}
 
 use lib::view {View.view}
 use lib::lsp_client {LspSession, LspSession.new}
@@ -207,14 +207,14 @@ def apply_config (st : EditorState) : IO EditorState := do {
         EditorState.with_lsp_command
             (EditorState.with_options (EditorState.with_bindings st bindings) options) server;
     // THE LAYERS' PROBLEM LINES, PLUS ONE FOR EACH COMMAND NAME NOBODY CAN RUN.
-    // `config.mo` cannot make that check -- it does not import the registry, because
-    // the registry is the other side of the layering -- so it happens here, where
-    // both are in hand. A name the registry does not have is reported rather than
+    // `unknown_commands` lives in `commands.mo`, beside the registry it checks
+    // against, because `config.mo` cannot import the registry (that would be a
+    // module cycle). A name the registry does not have is reported rather than
     // left to fail silently the first time the key is pressed: that is a dead key,
     // and a dead key is exactly what `config.mo`'s own doctrine calls the worst
     // possible config outcome.
     let unknown : List String :=
-        Config.unknown_commands (Config.bindings_of_all (Shared.get layers))
+        unknown_commands (Config.bindings_of_all (Shared.get layers))
             Registry.default label_config;
     let problems : List String :=
         List.append (Config.problems_of_all (Shared.get layers)) unknown;

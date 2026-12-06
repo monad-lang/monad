@@ -27,9 +27,7 @@
 
 use init::shared {Shared}
 use init::copy {Copy}
-use lib::keymap {Binding, ply_keys_name, binding_command, binding_keys}
-
-use lib::model {Command}
+use lib::keymap {Binding, binding_command, binding_keys}
 
 use tui::types {Key}
 use toml::toml {
@@ -760,69 +758,6 @@ pub def Config.options_of_all (cs : List Config) (acc : Options) : Options :=
         List.empty => acc,
         List.cons one rest => Config.options_of_all rest (Config.options_of one)
     }
-
-// ── checking a config's command names ─────────────────────────────────────
-//
-// A BINDING NAMES A COMMAND, AND A NAME THAT NAMES NOTHING IS A DEAD KEY. This
-// module cannot test that itself: the registry lives in `commands.mo`, which
-// imports this one, and a cycle the Rust host refuses is a cycle. So the check
-// takes the KNOWN NAMES as an argument -- `main.mo` passes the registry's own --
-// and this def stays pure and testable with a hand-written list.
-
-/// One problem line per configured binding whose command name is not in `known`.
-///
-/// `label` is the file name the problem is reported under, so the status line can
-/// point a user at the row to fix (`config.mo: [keys.normal] x: no command: foo`).
-///
-/// ORDER IS CONFIG ORDER, so the first line reported is the first bad row in the
-/// file -- which is the one a user reading top to bottom will reach first.
-pub def Config.unknown_commands (bindings : List Binding) (known : List Command)
-    (label : String) : List String :=
-    // The known list is consulted once per binding and a `List` is not `Copy`.
-    unknown_go bindings (Shared.of known) label List.empty
-
-/// The walk. A row is reported when `Registry.lookup` finds nothing, and the
-/// command name is spelled by `command_names` so this def needs no knowledge of
-/// `Command`'s shape.
-#[terminating]
-def unknown_go (bindings : List Binding) (known : Shared (List Command)) (label : String)
-    (acc : List String) : List String :=
-    match bindings {
-        List.empty => List.reverse acc,
-        List.cons b rest =>
-            let name : String := binding_command b in
-            if command_named name (Shared.get known)
-            then unknown_go rest known label acc
-            else unknown_go rest known label
-                (List.cons (unknown_line label b name) acc)
-    }
-
-/// Whether `known` holds a command called `name`.
-#[terminating]
-def command_named (name : String) (known : List Command) : Bool :=
-    match known {
-        List.empty => false,
-        List.cons one rest =>
-            if String.beq (command_name_of one) name then true else command_named name rest
-    }
-
-/// A command's name, read once.
-def command_name_of (c : Command) : String :=
-    match c {
-        Command.command name _ _ => name
-    }
-
-/// One problem line for an unusable row.
-def unknown_line (label : String) (b : Binding) (name : String) : String :=
-    // ONE HANDLE: the row is read twice (its table name, its keys) and a `Binding`
-    // holds a `List`, which is not `Copy`.
-    let shared : Shared Binding := Shared.of b in
-    label ++ ": [keys." ++ binding_mode (Shared.get shared) ++ "] "
-        ++ ply_keys_name (binding_keys (Shared.get shared)) ++ ": no command: " ++ name
-
-/// A binding's table name, read once.
-def binding_mode (b : Binding) : String :=
-    match b { { mode, .. } => mode }
 
 // ── `[lsp]` ───────────────────────────────────────────────────────────────
 //

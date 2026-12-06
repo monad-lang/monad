@@ -48,7 +48,7 @@ use lib::picker {Picker.rank, Picker.window_offset, Picker.clamp_selected,
 use lib::keymap {Keymap.mode_table, Keymap.continuations, Continuation}
 use lib::lsp_client {LspCompletion, LspCompletion.label_of, LspCompletion.detail_of,
     LspCompletion.inserting_of, LspSession, LspSession.completions_of}
-use lib::commands {completion_selected}
+use lib::completion {completion_selected}
 use lib::model {BufferEntry, BufferEntry.name_of, EditorState.buffer_entries}
 
 use lib::picker {Picker.clamp_selected, Picker.window_offset, Picker.window_of, Browser.rank}
@@ -1587,9 +1587,11 @@ def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     let right : I64 := cols - frame_w - left in
     let bottom : I64 := rows - h - top in
     padding left top right bottom
-        (border_titled View.gutter_style BorderStyle.rounded " confirm "
-            (padding 1 0 1 1
-                (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
+        (ply_opaque_box frame_w h
+            (border_titled View.gutter_style BorderStyle.rounded " confirm "
+                (padding 1 0 1 1
+                    (Widget.column
+                        (Dialog.rows width h (Shared.get shared) (Shared.get body))))))
 
 /// The hover frame: the buffer, with the hover's answer in a dialog over it.
 ///
@@ -1635,9 +1637,51 @@ def ply_hover_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     let right : I64 := cols - frame_w - left in
     let bottom : I64 := rows - h - top in
     padding left top right bottom
-        (border_titled View.gutter_style BorderStyle.rounded " hover "
-            (padding 1 0 1 1
-                (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
+        (ply_opaque_box frame_w h
+            (border_titled View.gutter_style BorderStyle.rounded " hover "
+                (padding 1 0 1 1
+                    (Widget.column
+                        (Dialog.rows width h (Shared.get shared) (Shared.get body))))))
+
+// ── the stacked boxes are OPAQUE ──────────────────────────────────────────
+//
+// `Widget.stack` renders every child into the SAME rect and a child paints only the
+// cells it has: `render_label` writes the characters of its string and touches nothing
+// else. A box stacked over the buffer therefore leaves the buffer visible in every cell
+// the box does not itself write -- and a `DialogModel`-backed box (`Dialog.rows`) is a
+// column of labels inside a border, so it writes very little. All three leakages were
+// visible in ONE frame: the interior's own padding column (the buffer's gutter digits
+// down the left edge, inside the border), the cells past each short row (the code's
+// tail, down the right edge), and every row below the footer (a screenful of text in
+// the box's bottom half).
+
+/// `box`'s frame, with its WHOLE INTERIOR painted -- the one way a stacked dialog
+/// becomes opaque.
+///
+/// A FULL INTERIOR OF BLANKS GOES UNDER THE BOX, and the box's own children paint over
+/// it. The frame is then drawn twice; that is harmless (the second pass writes the same
+/// glyphs) and it is what makes an EMPTY interior safe. No per-row repair can do this:
+/// the rows a box does not have are exactly the rows no per-row padding can reach, and
+/// the interior's padding column is never painted by a row at all.
+///
+/// `Widget.blank` IS NOT THE FILLER. `render_with`'s `LeafWidget.blank` arm answers the
+/// screen UNCHANGED -- transparent by design, which is the bug rather than the remedy --
+/// so the filler is a `label` of spaces (`ply_dialog_filler`, which the picker already
+/// used for the same reason).
+///
+/// THE GEOMETRY COMES FROM `width` AND `height`, the box's own, rather than from its
+/// contents: a `LayoutSize` has not been resolved when the widget tree is built, so a
+/// row cannot ask the layout how many cells it got.
+def ply_opaque_box (width : I64) (height : I64) (box : Widget) : Widget :=
+    // THE ONE-CELL INSET IS THE BORDER'S. A filler painted from the box's own corner
+    // loses its first row and column to the frame drawn over it, and leaves the
+    // interior's LAST row and column unpainted -- the buffer one cell in from the right
+    // edge and along the bottom row. Inset, `width - 2` by `height - 2` covers the whole
+    // interior, the border's padding included.
+    let interior : Widget :=
+        padding 1 1 1 1
+            (Widget.column (ply_dialog_filler (width - 2) (height - 2) List.empty)) in
+    Widget.stack (List.cons interior (List.cons box List.empty))
 
 /// The picker as a centered, bordered box, as one widget.
 ///
@@ -1897,9 +1941,11 @@ def ply_help_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     let right : I64 := cols - frame_w - left in
     let bottom : I64 := rows - h - top in
     padding left top right bottom
-        (border_titled View.gutter_style BorderStyle.rounded " keys "
-            (padding 1 0 1 1
-                (Widget.column (Dialog.rows width h (Shared.get shared) (Shared.get body)))))
+        (ply_opaque_box frame_w h
+            (border_titled View.gutter_style BorderStyle.rounded " keys "
+                (padding 1 0 1 1
+                    (Widget.column
+                        (Dialog.rows width h (Shared.get shared) (Shared.get body))))))
 
 /// The continuations of `from`, read from the live binding table.
 ///

@@ -30,7 +30,8 @@ use lib::lsp_client {LspSession, LspSession.new, LspSession.receive, LspSession.
     LspSession.status_of, LspSession.completions_of, LspFeature, LspStatus, LspCompletion,
     LspCompletion.label_of, LspCompletion.text_of, LspCompletion.kind_of,
     LspCompletion.detail_of, LspCompletion.inserting_of}
-use lib::commands {completion_word_start, live_completions, cmd_completion,
+use lib::completion {live_completions}
+use lib::commands {completion_word_start, cmd_completion,
     cmd_completion_accept, cmd_completion_cancel, cmd_completion_next, cmd_completion_prev,
     open_completion_box, cmd_is_done}
 use lib::rope {Rope.of_string, Rope.end_offset, Rope.slice}

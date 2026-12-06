@@ -18,14 +18,14 @@ use init::shared {Shared}
 use lib::config {Config, Config.empty, LspCommand, LspCommand.command_of, LspCommand.args_of,
     Config.lsp_of, Config.lsp_of_all, Options, Options.gutter_of, Options.help_on_idle_of,
     Options.scroll_lines_of, Config.options_of, Config.options_of_all,
-    Config.unknown_commands, Config.parse_key_spec}
+    Config.parse_key_spec}
 
 use lib::keymap {Binding, Keymap.default_bindings, Keymap.resolve, Keymap.seq_eq,
     KeyResult}
 use lib::model {Document, Document.of_text, EditorState, EditorMsg, EditorState.init, Command,
 
     EditorState.bindings_of, EditorState.with_bindings}
-use lib::commands {update}
+use lib::commands {update, unknown_commands}
 use lib::rope {Rope.to_string}
 use lib::types {Rope, Selection, Selections}
 use lib::selection {Selections.primary_sel, Selection.start, Selection.stop}
@@ -471,7 +471,7 @@ def test_unknown_command_is_reported : Bool :=
     let c : Config := Config.parse "[keys.normal]\n\"x\" = \"no_such_command\"\n" "config.toml" in
     let known : List Command := List.cons (cf_command "select_all") List.empty in
     let problems : Shared (List String) :=
-        Shared.of (Config.unknown_commands (cf_rows c) known "config.toml") in
+        Shared.of (unknown_commands (cf_rows c) known "config.toml") in
     Bool.and (I64.beq (List.length (Shared.get problems)) 1)
         (String.contains (cf_first_of (Shared.get problems)) "no command: no_such_command")
 
@@ -481,7 +481,7 @@ def test_unknown_command_is_reported : Bool :=
 def test_known_command_is_quiet : Bool :=
     let c : Config := Config.parse "[keys.normal]\n\"x\" = \"select_all\"\n" "config.toml" in
     let known : List Command := List.cons (cf_command "select_all") List.empty in
-    I64.beq (List.length (Config.unknown_commands (cf_rows c) known "config.toml")) 0
+    I64.beq (List.length (unknown_commands (cf_rows c) known "config.toml")) 0
 
 /// A command row for the validator's list.
 def cf_command (name : String) : Command :=
