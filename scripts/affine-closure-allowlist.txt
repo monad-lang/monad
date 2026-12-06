@@ -28,6 +28,6 @@ cli 85
 codegen 345
 eval 41
 lang 2368
-motes/fmt 34
+motes/fmt 12
 motes/lsp 97
 motes/toolkit 176

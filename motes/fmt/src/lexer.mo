@@ -96,9 +96,54 @@ pub struct Token {
     gap : Gap,
 }
 
+/// `TokKind` is a nullary tag (sharing duplicates nothing) and `Gap` is
+/// three `I64`s, so a `Token` is `Copy` exactly when all three parts are:
+/// a copied `String` duplicates the POINTER to immutable bytes, never the
+/// bytes (`init/src/copy.mo`'s note on why `String` is `Copy`). This is what
+/// lets a renderer hold one token across several rules without threading a
+/// borrow through each.
+pub instance Copy TokKind {
+    def copy (k : TokKind) : Pair TokKind TokKind :=
+        match k {
+            word => Pair.pair TokKind.word TokKind.word,
+            number => Pair.pair TokKind.number TokKind.number,
+            str_lit => Pair.pair TokKind.str_lit TokKind.str_lit,
+            comment => Pair.pair TokKind.comment TokKind.comment,
+            opener => Pair.pair TokKind.opener TokKind.opener,
+            closer => Pair.pair TokKind.closer TokKind.closer,
+            sep => Pair.pair TokKind.sep TokKind.sep,
+            op => Pair.pair TokKind.op TokKind.op,
+            punct => Pair.pair TokKind.punct TokKind.punct,
+        }
+}
+
+pub instance Copy Gap {
+    def copy (g : Gap) : Pair Gap Gap :=
+        Pair.pair { newlines := g.newlines, spaces := g.spaces, indent := g.indent }
+            { newlines := g.newlines, spaces := g.spaces, indent := g.indent }
+}
+
+pub instance Copy Token {
+    def copy (t : Token) : Pair Token Token :=
+        match t {
+            { kind, text, gap } =>
+                Pair.pair { kind := kind, text := text, gap := gap }
+                    { kind := kind, text := text, gap := gap },
+        }
+}
+
 pub struct LexError {
     offset : I64,
     message : String,
+}
+
+/// An error is an offset and a message; both are `Copy` (a copied `String`
+/// shares immutable bytes), so reading `e.offset` and `e.message` at a call
+/// site is not two uses of an affine value.
+pub instance Copy LexError {
+    def copy (e : LexError) : Pair LexError LexError :=
+        Pair.pair { offset := e.offset, message := e.message }
+            { offset := e.offset, message := e.message }
 }
 
 /// A token's kind and length in bytes. Text is `String.slice s 0 len`.

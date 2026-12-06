@@ -88,14 +88,14 @@ def indent_level (frames : List IndentFrame) (orig : I64) : IndentStep :=
                 let lvl : I64 := I64.add top.level 1 in
                 let frame : IndentFrame := { orig := orig, level := lvl } in
                 let s : IndentStep := {
-                    stack := List.cons frame frames,
+                    stack := List.cons frame (List.cons top rest),
                     level := lvl,
                 } in
                 s
             else if I64.beq orig top.orig then
-                let s : IndentStep := { stack := frames, level := top.level } in
+                let s : IndentStep := { stack := List.cons top rest, level := top.level } in
                 s
-            else indent_pop orig frames,
+            else indent_pop orig (List.cons top rest),
     }
 
 #[partial]
@@ -111,14 +111,14 @@ def indent_pop (orig : I64) (frames : List IndentFrame) : IndentStep :=
         List.cons top rest =>
             if I64.gt top.orig orig then indent_pop orig rest
             else if I64.beq top.orig orig then
-                let s : IndentStep := { stack := frames, level := top.level } in
+                let s : IndentStep := { stack := List.cons top rest, level := top.level } in
                 s
             else
                 // `top.orig < orig`: a continuation indent between two frames.
                 let lvl : I64 := I64.add top.level 1 in
                 let frame : IndentFrame := { orig := orig, level := lvl } in
                 let s : IndentStep := {
-                    stack := List.cons frame frames,
+                    stack := List.cons frame (List.cons top rest),
                     level := lvl,
                 } in
                 s,
@@ -126,12 +126,15 @@ def indent_pop (orig : I64) (frames : List IndentFrame) : IndentStep :=
 
 def push_delim (delims : List OpenDelim) (t : Token) (line_level : I64) (in_use : Bool)
     : List OpenDelim :=
-    let d : OpenDelim := {
-        close_text := Rules.matching_closer t.text,
-        open_level := line_level,
-        tight := in_use && String.beq t.text "{",
-    } in
-    List.cons d delims
+    match t {
+        { text, .. } =>
+            let d : OpenDelim := {
+                close_text := Rules.matching_closer text,
+                open_level := line_level,
+                tight := in_use && String.beq text "{",
+            } in
+            List.cons d delims,
+    }
 
 /// A block opened at the end of a continuation line (`(x : T) : IO I64 := do {`
 /// under a wrapped signature) whose next line is no deeper than that line
@@ -186,7 +189,7 @@ def closer_step (delims : List OpenDelim) (t : Token) : CloserStep :=
                     s
                 else
                     let s : CloserStep := {
-                        delims := delims,
+                        delims := List.cons top rest,
                         level := 0,
                         matched := false,
                     } in

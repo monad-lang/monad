@@ -21,6 +21,37 @@ pub struct FmtConfig {
     line_ending : LineEnding,
 }
 
+/// `LineEnding` is a nullary tag and the rest of `FmtConfig` is `I64`/`Bool`,
+/// so the whole record is `Copy`: reading the config in several rules costs
+/// nothing and copies no allocation.
+pub instance Copy LineEnding {
+    def copy (e : LineEnding) : Pair LineEnding LineEnding :=
+        match e {
+            lf => Pair.pair LineEnding.lf LineEnding.lf,
+            crlf => Pair.pair LineEnding.crlf LineEnding.crlf,
+        }
+}
+
+pub instance Copy FmtConfig {
+    def copy (c : FmtConfig) : Pair FmtConfig FmtConfig :=
+        match c {
+            { indent_width, use_tabs, max_blank_lines, line_ending } =>
+                Pair.pair
+                    {
+                        indent_width := indent_width,
+                        use_tabs := use_tabs,
+                        max_blank_lines := max_blank_lines,
+                        line_ending := line_ending,
+                    }
+                    {
+                        indent_width := indent_width,
+                        use_tabs := use_tabs,
+                        max_blank_lines := max_blank_lines,
+                        line_ending := line_ending,
+                    },
+        }
+}
+
 pub def FmtConfig.default : FmtConfig :=
     let c : FmtConfig := {
         indent_width := 4,

@@ -10,7 +10,7 @@
 /// impossible to corrupt silently.
 
 use lib::config {FmtConfig}
-use lib::lexer {Lex.lex}
+use lib::lexer {Lex.lex, LexError}
 use lib::render {Render.render}
 use lib::rules {Rules.tokens_match}
 
@@ -19,26 +19,41 @@ pub struct FmtError {
     message : String,
 }
 
+pub instance Copy FmtError {
+    def copy (e : FmtError) : Pair FmtError FmtError :=
+        Pair.pair { offset := e.offset, message := e.message }
+            { offset := e.offset, message := e.message }
+}
+
 def result_err (offset : I64) (message : String) : Result FmtError String :=
     let e : FmtError := { offset := offset, message := message } in
     Result.err e
+
+/// Turn a `LexError` into the `FmtError` the public surface reports. Takes
+/// the error by value and destructures it once, so the two fields cost one
+/// use of the binder.
+def result_err_of (e : LexError) : Result FmtError String :=
+    match e {
+        { offset, message } => result_err offset message,
+    }
 
 pub def Fmt.default_config : FmtConfig := FmtConfig.default
 
 /// Format a whole module. An empty input stays empty; every non-empty output
 /// ends in exactly one line terminator.
 pub def Fmt.format_source (cfg : FmtConfig) (src : String) : Result FmtError String :=
+    // Each arm reads an error through a PATTERN rather than by projecting
+    // `e.offset`/`e.message` twice: a pattern binder is one use, a repeated
+    // projection is not.
     match Lex.lex src {
-        Result.err e => result_err e.offset e.message,
+        Result.err e => result_err_of e,
         Result.ok tokens =>
             let out : String := Render.render cfg tokens in
             match Lex.lex out {
-                Result.err e =>
-                    result_err e.offset
-                        ("internal: formatted output does not re-lex: " ++ e.message),
+                Result.err e => result_err_of e,
                 Result.ok out_tokens =>
                     match Lex.lex src {
-                        Result.err e => result_err e.offset e.message,
+                        Result.err e => result_err_of e,
                         Result.ok in_tokens =>
                             if Rules.tokens_match in_tokens out_tokens
                             then Result.ok out
