@@ -36,3 +36,9 @@ pub use lib::math {
     Math.exp, Math.exp_f32, Math.ln, Math.ln_f32, Math.pow, Math.powi,
     Math.rsqrt, Math.sigmoid, Math.sqrt, Math.sqrt_f32, Math.tanh, Math.tanh_f32,
 }
+
+/// The transformer primitives: the operations a forward pass is composed of.
+/// `motes/llm/` is built on these, and nothing in them is model-specific.
+pub use lib::nn {
+    Nn.gelu, Nn.layer_norm, Nn.rms_norm, Nn.silu, Nn.softmax, Nn.swiglu,
+}
