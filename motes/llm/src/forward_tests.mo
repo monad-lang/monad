@@ -47,7 +47,9 @@ def t (rows : I64) (cols : I64) (xs : List F32) : Tensor := Tensor.from_list row
 /// dominated by `eps` and the normalisation is easy to compute longhand.
 def tiny_config : Result ConfigError ModelConfig :=
     parse_config
-        r#"{"d_model":2,"n_layers":1,"n_heads":1,"n_kv_heads":1,"d_ff":4,"vocab_size":4,"norm_eps":1.0,"tie_embeddings":true}"#
+r#"{"d_model":2,"n_layers":1,"n_heads":1,"n_kv_heads":1,
+            "d_ff":4,"vocab_size":4,
+            "norm_eps":1.0,"tie_embeddings":true}"#
 
 /// Run a test body with the parsed config. A config that did not parse makes
 /// the test FALSE rather than crashing, so the failure reads as "the fixture is

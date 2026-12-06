@@ -177,7 +177,9 @@ def test_tensor_negative_and_fractional : Bool :=
 #[test]
 def test_metadata_is_skipped : Bool :=
     let hdr : String :=
-        r#"{"__metadata__":{"format":"pt"},"a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"b":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}}"# in
+        r#"{"__metadata__":{"format":"pt"},
+            "a":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},
+            "b":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}}"# in
     let file : List U8 :=
         whole_file hdr [1.0f32, 2.0f32] in
     match Safetensors.parse file {

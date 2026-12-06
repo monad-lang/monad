@@ -9,7 +9,7 @@
 /// the whole point -- a gate that printed a difference and succeeded would be
 /// decoration.
 use std::io {IO.println}
-use std::path {Path}
+use std::path {Path, PathError}
 
 use lib::model {Model, ModelError, Model.load}
 
@@ -44,7 +44,16 @@ def has_flag (args : List String) (flag : String) : Bool := match args {
 /// `inference_check.mo`'s own `#[test]` defs are the machine-checked half;
 /// this is the runnable one.
 def run_check (dir : String) : IO Unit := do {
-    let r <- check (Path.unsafe dir);
+    // `Path.of` at the OUTERMOST boundary, so a bad path is refused where the
+    // string came from rather than surfacing three layers down as an I/O error.
+    match Path.of dir {
+        Result.err e => IO.println ("FAIL " ++ PathError.to_string e),
+        Result.ok p => match_check p,
+    }
+}
+
+def match_check (p : Path) : IO Unit := do {
+    let r <- check p;
     match r {
         Result.ok verdict => IO.println ("PASS " ++ verdict),
         Result.err msg => IO.println ("FAIL " ++ msg),
@@ -52,7 +61,14 @@ def run_check (dir : String) : IO Unit := do {
 }
 
 def load_and_describe (dir : String) : IO Unit := do {
-    let m <- Model.load (Path.unsafe dir);
+    match Path.of dir {
+        Result.err e => IO.println ("llm: " ++ PathError.to_string e),
+        Result.ok p => match_load p,
+    }
+}
+
+def match_load (p : Path) : IO Unit := do {
+    let m <- Model.load p;
     match m {
         Result.err e => IO.println (ModelError.to_string e),
         Result.ok model => describe model,

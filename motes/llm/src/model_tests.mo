@@ -41,7 +41,9 @@ use tensor::lib {
 /// heads of two) and a non-trivial `d_ff`, so a head or MLP shape error is
 /// representable.
 def cfg_json : String :=
-    r#"{"d_model":4,"n_layers":1,"n_heads":2,"n_kv_heads":2,"d_ff":8,"vocab_size":8,"norm_eps":0.00001,"tie_embeddings":false}"#
+r#"{"d_model":4,"n_layers":1,"n_heads":2,"n_kv_heads":2,
+        "d_ff":8,"vocab_size":8,
+        "norm_eps":0.00001,"tie_embeddings":false}"#
 
 /// The config parses, and its derived values are what the fixture assumes.
 ///
@@ -77,10 +79,12 @@ def test_the_fixture_head_geometry : Bool :=
 #[test]
 def test_tie_embeddings_is_honoured : Bool :=
     match parse_config
-        r#"{"d_model":4,"n_layers":1,"n_heads":2,"n_kv_heads":2,"d_ff":8,"vocab_size":8,"norm_eps":0.00001,"tie_embeddings":true}"# {
-        Result.err _ => false,
-        Result.ok c => c.tie_embeddings,
-    }
+r#"{"d_model":4,"n_layers":1,"n_heads":2,"n_kv_heads":2,
+            "d_ff":8,"vocab_size":8,
+            "norm_eps":0.00001,"tie_embeddings":true}"# {
+    Result.err _ => false,
+    Result.ok c => c.tie_embeddings,
+}
 
 /// **A GQA config's KV width is not `d_model`.** `d_model 4`, `n_heads 4`,
 /// `n_kv_heads 2` gives `head_dim` 1 and a KV width of 2 -- so a loader that

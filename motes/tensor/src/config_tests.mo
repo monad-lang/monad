@@ -134,7 +134,8 @@ def test_rope_theta_defaults : Bool :=
 #[test]
 def test_rope_theta_is_read_when_present : Bool :=
     match parse_config
-        r#"{"d_model":64,"n_layers":2,"n_heads":4,"n_kv_heads":4,"d_ff":176,"vocab_size":512,"norm_eps":0.00001,"rope_theta":500000.0}"# {
+        r#"{"d_model":64,"n_layers":2,"n_heads":4,"n_kv_heads":4,"d_ff":176,
+            "vocab_size":512,"norm_eps":0.00001,"rope_theta":500000.0}"# {
         Result.err _ => false,
         Result.ok c => F32.beq c.rope_theta 500000.0f32,
     }
@@ -151,7 +152,8 @@ def test_tie_embeddings_defaults_off : Bool :=
 #[test]
 def test_tie_embeddings_is_read_when_present : Bool :=
     match parse_config
-        r#"{"d_model":64,"n_layers":2,"n_heads":4,"n_kv_heads":4,"d_ff":176,"vocab_size":512,"norm_eps":0.00001,"tie_embeddings":true}"# {
+        r#"{"d_model":64,"n_layers":2,"n_heads":4,"n_kv_heads":4,"d_ff":176,
+            "vocab_size":512,"norm_eps":0.00001,"tie_embeddings":true}"# {
         Result.err _ => false,
         Result.ok c => c.tie_embeddings,
     }

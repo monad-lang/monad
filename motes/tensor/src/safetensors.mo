@@ -114,7 +114,9 @@ pub def Safetensors.parse (bytes : List U8) : Result Error File :=
 /// `Result` and the FIRST failure wins, because a checkpoint with one bad entry
 /// is a bad checkpoint: a reader that skipped it would load a model with a
 /// silently absent weight.
-pub def probe_parse_entries (json : Json) (ps : I64) (pl : I64) (bs : List U8) : Result Error File := parse_entries json ps pl bs
+pub def probe_parse_entries (json : Json) (ps : I64) (pl : I64) (bs : List U8)
+    : Result Error File :=
+    parse_entries json ps pl bs
 
 def parse_entries (json : Json) (payload_start : I64) (payload_len : I64) (bytes : List U8) : Result Error File :=
     match json {
@@ -145,7 +147,8 @@ def finish_file (pairs : List (Pair String Entry)) (payload_start : I64) (payloa
 def entries_of (o : BTreeMap String Json) (acc : List (Pair String Entry)) : Result Error (List (Pair String Entry)) :=
     pairs_of (BTreeMap.to_list (Shared.get (Shared.of o))) acc
 
-def pairs_of (ps : List (Pair String Json)) (acc : List (Pair String Entry)) : Result Error (List (Pair String Entry)) :=
+def pairs_of (ps : List (Pair String Json)) (acc : List (Pair String Entry))
+    : Result Error (List (Pair String Entry)) :=
     match ps {
         List.empty => Result.ok acc,
         List.cons p rest => match p {

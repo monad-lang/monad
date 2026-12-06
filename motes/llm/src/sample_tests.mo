@@ -32,7 +32,9 @@ use lib::sample {next_token, generate, generate_until}
 /// computable by hand.
 def cfg_of : Result ConfigError ModelConfig :=
     parse_config
-        r#"{"d_model":2,"n_layers":1,"n_heads":1,"n_kv_heads":1,"d_ff":4,"vocab_size":4,"norm_eps":1.0,"tie_embeddings":false}"#
+r#"{"d_model":2,"n_layers":1,"n_heads":1,"n_kv_heads":1,
+            "d_ff":4,"vocab_size":4,
+            "norm_eps":1.0,"tie_embeddings":false}"#
 
 /// Embedding row 0 is `[1, 0]`, row 1 is `[0, 1]`, rows 2 and 3 are zero.
 ///

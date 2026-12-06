@@ -265,8 +265,8 @@ def compare_logits (got : List F32) (e : Expected) : IO (Result String String) :
 /// A named triple rather than a bare tuple: this language has no `(a, b, c)`
 /// type or pattern, so a mismatched logit is carried as a small inductive.
 def describe_mismatch (trip : Mismatch) : String := match trip {
-    Mismatch.mismatch i g w => "logit " ++ I64.to_string i ++ " is "
-        ++ F32.to_string g ++ ", expected " ++ F32.to_string w,
+    { index, got, want } => "logit " ++ I64.to_string index ++ " is "
+        ++ F32.to_string got ++ ", expected " ++ F32.to_string want,
 }
 
 def pair_first (p : Pair I64 I64) : I64 := match p {
@@ -306,9 +306,14 @@ def take_n (xs : Shared (List F32)) (n : I64) (i : I64) (acc : List F32) : List 
     }
     else List.reverse acc
 
-/// One disagreement, named rather than positional.
-pub type Mismatch {
-    mismatch (i : I64) (got : F32) (want : F32),
+/// One disagreement.
+///
+/// A `struct`, not a one-constructor `type`: the fields are named and there is
+/// exactly one shape, which is the case the style rule says a `struct` is for.
+pub struct Mismatch {
+    index : I64,
+    got : F32,
+    want : F32,
 }
 
 /// The first index whose values differ by more than `tol`, with both values.
@@ -327,7 +332,7 @@ def first_mismatch (got want : Shared (List F32)) (i : I64) (n : I64) (tol : F32
         } in
         let d : F32 := if F32.gt w g then w - g else g - w in
         if F32.gt d tol
-        then Option.some (Mismatch.mismatch i g w)
+        then Option.some (Mismatch.mk i g w)
         else first_mismatch got want (i + 1) n tol
     else Option.none
 
