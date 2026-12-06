@@ -34,9 +34,21 @@
 #
 # A WARM frame never calls `coverage.pixel_coverage`. Only a COLD one does, and a cold
 # frame is what an app pays when its text changes -- a counter, a clock, a keystroke.
-# So `mask1_ms` is the coverage integrator's cost and `blit_ms` is the per-pixel
-# composite that a redrawing window pays instead. Both get a budget, because a
-# regression in either is invisible in the other.
+# So `mask1_ms` is the coverage integrator's cost and `blit_ms` is the composite that a
+# redrawing window pays instead. Both get a budget, because a regression in either is
+# invisible in the other.
+#
+# ## What moved, and what is left
+#
+# Phase 12 halved the COLD frame (238 -> 123 ms) by clipping each contour row once
+# instead of four times per pixel. Phase 13 took the WARM frame from 33.5 to 4.4 ms by
+# moving the glyph composite into a native (`Buf.blend_mask`): the per-pixel loop was
+# interpreter overhead, not arithmetic, which is why the arithmetic did not change and
+# the goldens stayed byte-identical.
+#
+# So the remaining cost is now the COLD frame's coverage walk (`mask1_ms`), which runs
+# when text CHANGES. The next lever there is the active-edge span accumulator, which
+# walks each edge once per row instead of re-clipping every contour against each pixel.
 #
 # Usage: scripts/check-canopy-bench.sh [monad-binary]
 set -euo pipefail
@@ -47,12 +59,19 @@ cd "$(dirname "$0")/.."
 # `iterations` constant: 20 calls per stage except the font parse and the probe).
 readonly FONT_BUDGET_MS=1200
 readonly LAYOUT_BUDGET_MS=300
-readonly WARM_BUDGET_MS=4000
+readonly WARM_BUDGET_MS=1000
 readonly UPLOAD_BUDGET_MS=300
 # The attributed stages (see the note above). `MASK1` is a single cold pass and is
 # the coverage integrator; `BLIT` is twenty warm passes and is the per-pixel composite.
+#
+# `WARM` fell from 4000 to 1000 when the blit became one `Buf.blend_mask` native call
+# per glyph instead of a Monad loop per pixel -- measured 671 ms -> 88 ms for the same
+# 20 frames (33.5 -> 4.4 ms per warm frame), with all ten goldens byte-identical.
+# Keeping the old budget would have let a 7x regression through, which is the failure
+# mode a budget exists to prevent; 1000 is still ~11x the measured value, so a slower
+# CI machine has room.
 readonly MASK1_BUDGET_MS=900
-readonly BLIT_BUDGET_MS=3000
+readonly BLIT_BUDGET_MS=400
 readonly SHAPE_BUDGET_MS=300
 readonly CLIP_BUDGET_MS=600
 readonly LOOKUP_BUDGET_MS=600

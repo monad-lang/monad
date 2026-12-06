@@ -804,6 +804,14 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "buf_set_u8" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_u8")
             else if String.beq target "buf_data_ptr" then Option.some (NativeWrapKind.passthrough "monad_buf_data_ptr")
             else if String.beq target "buf_copy_into" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_copy_into")
+            // `buf_blend_mask` (`init/buf.mo`): the coverage-mask composite
+            // behind `canopy_raster`'s glyph blit. `RawIO Unit` -- it writes
+            // through a `Shared (Buf U8)`, which is `Copy`, so there is no
+            // linear handle to launder the write through (AGENTS.md's
+            // linear-mutation escape does not apply). Returns the empty
+            // `Unit` constructor, so `raw_io_passthrough` is the right kind.
+            else if String.beq target "buf_blend_mask"
+            then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_blend_mask")
             // The text bridge (`ByteBuf.to_string`/`of_string`): `RawIO`
             // natives behind `.mo` wrappers, so `raw_io_passthrough` --
             // the C side hands back a bare string / `BufObj` pointer.
@@ -1160,6 +1168,12 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d185 := mk_decl "monad_buf_set_u8" ["i64", "i64", "i64"] "i64" in
     // `buf_copy_into` (dst, offset, src) -> dst.
     let d186 := mk_decl "monad_buf_copy_into" ["i64", "i64", "i64"] "i64" in
+    // `init/buf.mo`'s `buf_blend_mask`: sixteen one-word parameters (two buffer
+    // handles, the destination pen, the mask box, the tint bytes, the stride and
+    // height, and the clip rect), returning the empty `Unit` constructor.
+    let d186b := mk_decl "monad_buf_blend_mask"
+        ["i64", "i64", "i64", "i64", "i64", "i64", "i64", "i64", "i64", "i64",
+            "i64", "i64", "i64", "i64", "i64", "i64"] "i64" in
     // `std/src/ref.mo` (runtime_core.c): a Ref handle, value, function and
     // delta are each one i64 word under the uniform boxed convention;
     // `cell_update`'s function is a closure pointer.
@@ -1350,7 +1364,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d142, d143, d144, d145, d146, d147, d148, d149,
         d168, d169, d170, d171, d172, d173, d174, d175,
         d176, d177, d178, d179, d180, d181, d182, d183,
-        d184, d185, d186, d187, d188, d189, d190] ++ (if ownership_on then [d166, d167] else List.empty)
+        d184, d185, d186, d186b, d187, d188, d189, d190] ++ (if ownership_on then [d166, d167] else List.empty)
 
 /// The native target's declaration list -- the historical name, kept for
 /// every existing caller and test.

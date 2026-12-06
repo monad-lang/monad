@@ -2305,6 +2305,119 @@ rt_word monad_buf_get_i32(int64_t b, int64_t i) { return monad_buf_get_i32_impl(
 rt_word monad_buf_set_i32(int64_t b, int64_t i, int64_t v) { return monad_buf_set_i32_impl(b, i, v); }
 rt_word monad_buf_get_u8(int64_t b, int64_t i) { return monad_buf_get_u8_impl(b, i); }
 rt_word monad_buf_set_u8(int64_t b, int64_t i, int64_t v) { return monad_buf_set_u8_impl(b, i, v); }
+
+/* A `[0, 255]` value as a byte, rounded and clamped -- `canopy_raster`'s
+   `buffer.channel_byte`, reproduced here because the runtime has no access to a
+   mote's Monad source. Rounding rather than truncation matters: truncating
+   darkens every blended pixel by up to one step per composite, which a golden
+   over two overlapping shapes shows immediately.
+
+   No `round()` from `<math.h>`: this file is compiled for wasi, web and windows
+   as well as native, none of which include libm here, and pulling one in for a
+   single call would be a portability cost for no gain. Every input is
+   non-negative (a clamped colour composite), where `floor(v + 0.5)` IS
+   ties-away-from-zero, which is the rule `F64.round` implements in
+   `init/math.mo` (`trunc`, then step out on `frac >= 0.5`). */
+static unsigned char channel_byte(double v) {
+    if (v <= 0.0) return 0;
+    if (v >= 255.0) return 255;
+    return (unsigned char)(int64_t)(v + 0.5);
+}
+
+/* `buf_blend_mask` -- composite a coverage mask into a pixel buffer, one C
+   loop per glyph instead of one interpreted loop per pixel.
+
+   The arithmetic is `canopy_raster`'s `Buffer.blend`, term for term, so the
+   two paths draw the same bytes: src-over with STRAIGHT alpha,
+   `out = src * a + dst * (1 - a)` where `a = (tint_a / 255) * (mask / 255)`,
+   and the destination alpha accumulating as `a * 255 + dst_a * (1 - a)`.
+   A mask byte of 0 skips the pixel entirely (not a blend at alpha 0) and a
+   fully covered opaque source overwrites -- the same two fast paths the
+   per-pixel version takes.
+
+   Every intermediate is `double`. `Canvas.blend` computes in `F64` and
+   rounds with `channel_byte`, so an `f32` intermediate here would differ in
+   the last bit on some pixels and put the compiled and interpreted goldens
+   one step apart. Being faster than the Monad loop is the point; being a
+   second implementation of the arithmetic is not.
+
+   A malformed call is a no-op: this runs inside a UI event loop, where a
+   slightly wrong frame beats a dead renderer. */
+static void buf_blend_mask_impl(int64_t dst, int64_t x, int64_t y, int64_t w,
+                                int64_t h, int64_t mask, int64_t sr, int64_t sg,
+                                int64_t sb, int64_t sa_byte, int64_t stride,
+                                int64_t dst_h, int64_t cx0, int64_t cy0,
+                                int64_t cx1, int64_t cy1) {
+    BufObj* d = (BufObj*)RT_PTR(dst);
+    BufObj* m = (BufObj*)RT_PTR(mask);
+    if (!d || d->header.tag != MONAD_BUF_TAG || d->elem_kind != MONAD_ELEM_U8) return;
+    if (!m || m->header.tag != MONAD_BUF_TAG || m->elem_kind != MONAD_ELEM_U8) return;
+    if (w <= 0 || h <= 0 || stride <= 0 || cx1 <= cx0 || cy1 <= cy0) return;
+
+    /* The write window: the clip rect, intersected with the mask's own box and
+       the destination's height. Columns are additionally bounded below by the
+       row's byte budget, so a stride narrower than the canvas cannot write
+       into the next row's pixels. */
+    int64_t clip_x0 = cx0 > x ? cx0 : x;
+    int64_t clip_x1 = cx1 < x + w ? cx1 : x + w;
+    int64_t clip_y0 = cy0 > y ? cy0 : y;
+    int64_t clip_y1 = cy1 < y + h ? cy1 : y + h;
+    if (clip_y1 > dst_h) clip_y1 = dst_h;
+    if (clip_x1 <= clip_x0 || clip_y1 <= clip_y0) return;
+
+    double sa = (double)(sa_byte < 0 ? 0 : (sa_byte > 255 ? 255 : sa_byte)) / 255.0;
+    double tint[3];
+    tint[0] = (double)(sr < 0 ? 0 : (sr > 255 ? 255 : sr));
+    tint[1] = (double)(sg < 0 ? 0 : (sg > 255 ? 255 : sg));
+    tint[2] = (double)(sb < 0 ? 0 : (sb > 255 ? 255 : sb));
+
+    for (int64_t py = clip_y0; py < clip_y1; py++) {
+        int64_t dy = py - y;
+        int64_t row = py * stride;
+        for (int64_t px = clip_x0; px < clip_x1; px++) {
+            int64_t dx = px - x;
+            int64_t mi = dy * w + dx;
+            if (mi < 0 || mi >= m->len) continue;
+            double cov = (double)m->payload[mi] / 255.0;
+            /* The COMBINED alpha, which is what `Canvas.blend` calls `sa`:
+               the tint's own alpha times this pixel's coverage. `keep` is
+               `1 - a`, not `1 - tint_alpha` -- getting that wrong drops the
+               destination's contribution on every partly covered pixel, which
+               is every anti-aliased edge in the frame. */
+            double a = sa * cov;
+            if (a <= 0.0) continue;
+            double keep = 1.0 - a;
+            int64_t i = row + px * 4;
+            if (i < 0 || i + 4 > d->len) continue;
+            if (a > 0.999999) {
+                d->payload[i]     = (unsigned char)tint[0];
+                d->payload[i + 1] = (unsigned char)tint[1];
+                d->payload[i + 2] = (unsigned char)tint[2];
+                d->payload[i + 3] = (unsigned char)sa_byte;
+                continue;
+            }
+            double dr = (double)d->payload[i];
+            double dg = (double)d->payload[i + 1];
+            double db = (double)d->payload[i + 2];
+            double da = (double)d->payload[i + 3];
+            d->payload[i]     = channel_byte(tint[0] * a + dr * keep);
+            d->payload[i + 1] = channel_byte(tint[1] * a + dg * keep);
+            d->payload[i + 2] = channel_byte(tint[2] * a + db * keep);
+            d->payload[i + 3] = channel_byte(a * 255.0 + da * keep);
+        }
+    }
+}
+
+rt_word monad_buf_blend_mask(int64_t dst, int64_t x, int64_t y, int64_t w,
+                             int64_t h, int64_t mask, int64_t sr, int64_t sg,
+                             int64_t sb, int64_t sa, int64_t stride,
+                             int64_t dst_h, int64_t cx0, int64_t cy0,
+                             int64_t cx1, int64_t cy1) {
+    buf_blend_mask_impl(dst, x, y, w, h, mask, sr, sg, sb, sa, stride, dst_h,
+                        cx0, cy0, cx1, cy1);
+    return RT_WORD(0);
+}
+
 int64_t monad_buf_data_ptr(int64_t b) { return monad_buf_data_ptr_impl(b); }
 rt_word monad_buf_copy_into(int64_t dst, int64_t off, int64_t src) { return monad_buf_copy_into_impl(dst, off, src); }
 

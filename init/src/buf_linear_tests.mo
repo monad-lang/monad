@@ -111,3 +111,110 @@ def test_bytebuf_truncate_own : Bool :=
     match ByteBuf.length_own b2 {
         Pair.pair n b3 => let _ := ByteBuf.free_own b3 in I64.beq (U64.to_i64 n) 3,
     }
+
+// ── `Buf.blend_mask`: the coverage-mask composite ─────────────────────
+//
+// `canopy_raster`'s glyph blit is one call to this per glyph instead of a Monad loop
+// per pixel, which took the warm frame from 33.5 to 4.4 ms. It is `IO` (not the pure
+// `_own` surface) because the buffer it writes is a `Shared (Buf U8)`, which is `Copy`
+// and so offers no linear handle to launder the mutation through -- AGENTS.md's
+// linear-mutation rule needs a `#[linear]` owner and there is none here.
+//
+// These are the arithmetic's own pins, next to the definition: the exact blend
+// equation and the two fast paths. `canopy_raster`'s
+// `test_the_native_blit_matches_*` is the differential against the Monad per-pixel
+// path; this is the small hand-checkable version.
+//
+// Each test builds through the PURE `_own` surface (which threads the handle) and only
+// wraps the finished buffer in a `Shared` for the blend and the read, so the affine
+// rule sees one owner throughout.
+
+use init::buf {Buf, Buf.blend_mask}
+use init::shared {Shared}
+
+/// A `w` x `h` mask whose every byte is `v`, plus the `w` x `h` pixel buffer it is
+/// meant to composite into: four opaque bytes per pixel of `col`.
+def mask_all (n : I64) (v : U8) : Buf U8 := mask_fill_own (Buf.new_u8_own n) n v 0i64
+
+#[terminating]
+def mask_fill_own (b : Buf U8) (n : I64) (v : U8) (i : I64) : Buf U8 :=
+    if I64.lt (I64.sub n 1i64) i
+    then b
+    else mask_fill_own (Buf.set_u8_own b i v) n v (I64.add i 1i64)
+
+/// A pixel buffer of `n` pixels, every one `(r, g, b, a)`.
+def pixels_all (n : I64) (r : U8) (g : U8) (bl : U8) (a : U8) : Buf U8 :=
+    pixel_fill_own (Buf.new_u8_own (I64.mul n 4i64)) n r g bl a 0i64
+
+#[terminating]
+def pixel_fill_own (b : Buf U8) (n : I64) (r : U8) (g : U8) (bl : U8) (a : U8)
+    (i : I64) : Buf U8 :=
+    if I64.lt (I64.sub n 1i64) i
+    then b
+    else
+        let k : I64 := I64.mul i 4i64 in
+        let b1 : Buf U8 := Buf.set_u8_own b k r in
+        let b2 : Buf U8 := Buf.set_u8_own b1 (I64.add k 1i64) g in
+        let b3 : Buf U8 := Buf.set_u8_own b2 (I64.add k 2i64) bl in
+        pixel_fill_own (Buf.set_u8_own b3 (I64.add k 3i64) a) n r g bl a (I64.add i 1i64)
+
+/// Byte `i` of the shared buffer.
+///
+/// `ByteBuf.get_u8` on the *own* surface takes the bare handle, and this file already
+/// threads that way; `Buf.get_u8` (the `Shared` read) is what the blend path uses, so
+/// the read here goes through `Shared.get` for symmetry with it.
+def byte_at (s : Shared (Buf U8)) (i : I64) : U8 :=
+    match Buf.get_u8_own (Shared.get s) i { Pair.pair v _ => v }
+
+#[test]
+def test_blend_mask_composites_a_fully_covered_pixel : IO Bool := do {
+    // Coverage 255 with an opaque tint overwrites outright -- the `set_pixel` fast
+    // path -- so the assertion is exact rather than a tolerance.
+    let mask : Buf U8 := mask_all 1i64 255u8;
+    let dst : Buf U8 := pixels_all 1i64 10u8 20u8 30u8 255u8;
+    let d : Shared (Buf U8) := Shared.of dst;
+    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
+        200i64 100i64 50i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
+    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 200u8)
+        (Bool.and (U8.beq (byte_at d 1i64) 100u8)
+            (Bool.and (U8.beq (byte_at d 2i64) 50u8) (U8.beq (byte_at d 3i64) 255u8))))
+}
+
+#[test]
+def test_blend_mask_blends_a_half_covered_pixel : IO Bool := do {
+    // Coverage 128 over an opaque destination, tint alpha 255: `a = 128/255`, so a
+    // source red of 200 over a destination red of 40 gives
+    // `200 * (128/255) + 40 * (1 - 128/255)` = 120.3, rounding to 120. Hand-checked
+    // rather than recorded, so an equation that drifted fails here.
+    let mask : Buf U8 := mask_all 1i64 128u8;
+    let dst : Buf U8 := pixels_all 1i64 40u8 40u8 40u8 255u8;
+    let d : Shared (Buf U8) := Shared.of dst;
+    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
+        200i64 200i64 200i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
+    IO.pure (U8.beq (byte_at d 0i64) 120u8)
+}
+
+#[test]
+def test_blend_mask_leaves_a_zero_coverage_pixel_alone : IO Bool := do {
+    // Coverage 0 means SKIP, not "blend at alpha 0": 41 is a byte the equation would
+    // move, so an untouched 41 is the discriminator.
+    let mask : Buf U8 := mask_all 1i64 0u8;
+    let dst : Buf U8 := pixels_all 1i64 41u8 42u8 43u8 17u8;
+    let d : Shared (Buf U8) := Shared.of dst;
+    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
+        255i64 255i64 255i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
+    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 41u8) (U8.beq (byte_at d 3i64) 17u8))
+}
+
+#[test]
+def test_blend_mask_respects_its_clip : IO Bool := do {
+    // A one-pixel-wide clip at column 1 of a two-wide mask: column 0 must stay
+    // untouched and column 1 must be written. This is what a scrolled viewport relies
+    // on, and it is the case where an off-by-one writes a column it should not.
+    let mask : Buf U8 := mask_all 2i64 255u8;
+    let dst : Buf U8 := pixels_all 2i64 0u8 0u8 0u8 255u8;
+    let d : Shared (Buf U8) := Shared.of dst;
+    let _ <- Buf.blend_mask d 0i64 0i64 2i64 1i64 (Shared.of mask)
+        200i64 0i64 0i64 255i64 8i64 1i64 1i64 0i64 2i64 1i64;
+    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 0u8) (U8.beq (byte_at d 4i64) 200u8))
+}

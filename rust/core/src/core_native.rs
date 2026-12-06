@@ -619,6 +619,7 @@ pub fn exec_native(
     "buf_get_u8" => buf_get(args, natives, BufElem::U8),
     "buf_set_u8" => buf_set(args, natives, BufElem::U8),
     "buf_copy_into" => buf_copy_into(args, natives),
+    "buf_blend_mask" => buf_blend_mask(args, natives),
     // The `_own` targets: the same impls as their `IO`-typed twins with the
     // single `RawIO.io` layer stripped -- the pure, threaded surface
     // (`init/buf-linear`). The compiled backend's `passthrough` wrap kind
@@ -2404,7 +2405,136 @@ fn buf_copy_into(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEva
   raw_io_wrap(natives, buf_pair(natives, handle_value(dst_id), src_id)?)
 }
 
-/// `bytebuf_to_string : ByteBuf -> I64 -> RawIO String` -- the first
+/// `buf_blend_mask : Shared (Buf U8) -> I64 -> I64 -> I64 -> I64 ->
+/// Shared (Buf U8) -> I64 -> I64 -> I64 -> I64 -> I64 -> I64 ->
+/// I64 -> I64 -> I64 -> I64 -> RawIO Unit` -- composite a coverage
+/// mask into a pixel buffer, one native call per glyph instead of one
+/// interpreted loop per pixel.
+///
+/// The arithmetic is `canopy_raster`'s `Buffer.blend`, term for term
+/// (src-over, straight alpha, mask byte 0 = skip, fully covered opaque
+/// source = overwrite), so the compiled and interpreted paths draw the
+/// same bytes. `coverage.rs`-style rounding is done with `f64::round`
+/// and a clamp, matching `channel_byte`.
+///
+/// A malformed call (negative extents, a handle that is not a `U8`
+/// buffer) is a no-op rather than a panic: this runs inside a UI event
+/// loop, where a wrong-looking frame beats a dead renderer.
+fn buf_blend_mask(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  if args.len() < 15 {
+    return Err(CoreEvalError::NativeArgError(
+      "buf_blend_mask needs 15 args".into(),
+    ));
+  }
+  let dst_id = extract_handle_id(&args[0])?;
+  let x = extract_int(&args[1])?;
+  let y = extract_int(&args[2])?;
+  let w = extract_int(&args[3])?;
+  let h = extract_int(&args[4])?;
+  let mask_id = extract_handle_id(&args[5])?;
+  let sr = extract_int(&args[6])?;
+  let sg = extract_int(&args[7])?;
+  let sb = extract_int(&args[8])?;
+  let sa_byte = extract_int(&args[9])?;
+  let stride = extract_int(&args[10])?;
+  let dst_h = extract_int(&args[11])?;
+  let cx0 = extract_int(&args[12])?;
+  let cy0 = extract_int(&args[13])?;
+  let cx1 = extract_int(&args[14])?;
+  let cy1 = args
+    .get(15)
+    .map(extract_int)
+    .transpose()?
+    .unwrap_or(i64::MAX);
+
+  // The mask is copied OUT first so `dst == mask` cannot double-borrow the
+  // registry -- the same reason `buf_copy_into` clones its source.
+  let mask = buf_bytes(mask_id, "buf_blend_mask")?;
+  if w <= 0 || h <= 0 || stride <= 0 || cx1 <= cx0 || cy1 <= cy0 {
+    return raw_io_wrap(natives, unit_value());
+  }
+
+  let sa = sa_byte.max(0).min(255) as f64 / 255.0;
+  // `f64` throughout, not `f32`: `Canvas.blend` computes in `F64` and
+  // `channel_byte` rounds the result, so an `f32` intermediate would differ in
+  // the last bit on some pixels and put the compiled and interpreted goldens
+  // one step apart. The native's job is to be FASTER than the Monad loop, not
+  // to be a second implementation of the arithmetic.
+  crate::runtime::global::with_mut::<InterpretedBuf, _>(dst_id, |dst| {
+    if dst.kind != BufElem::U8 {
+      return;
+    }
+    let dst_len = dst.bytes.len() as i64;
+    // The write window, clipped to the mask, the clip rect and the buffer.
+    let clip_x0 = cx0.max(x);
+    let clip_x1 = cx1.min(x + w);
+    let clip_y0 = cy0.max(y);
+    let clip_y1 = cy1.min(y + h).min(dst_h);
+    if clip_x1 <= clip_x0 || clip_y1 <= clip_y0 {
+      return;
+    }
+    for py in clip_y0..clip_y1 {
+      let dy = py - y;
+      let row = py * stride;
+      for px in clip_x0..clip_x1 {
+        let dx = px - x;
+        // `Canvas.blend`'s own coverage: the mask byte over 255.
+        let cov = mask[(dy * w + dx) as usize] as f64 / 255.0;
+        // The COMBINED alpha, which is what `Canvas.blend` calls `sa`: the
+        // tint's own alpha times this pixel's coverage. `keep` is `1 - a`, not
+        // `1 - tint_alpha` -- getting that wrong drops the destination's
+        // contribution on every partly covered pixel, which is every
+        // anti-aliased edge in the frame.
+        let a = sa * cov;
+        if a <= 0.0 {
+          continue;
+        }
+        let keep = 1.0 - a;
+        let i = (row + px * 4) as usize;
+        if i as i64 + 4 > dst_len {
+          continue;
+        }
+        if a > 0.999999 {
+          // `Canvas.set_pixel`'s path: a fully covered opaque source overwrites.
+          dst.bytes[i] = sr.clamp(0, 255) as u8;
+          dst.bytes[i + 1] = sg.clamp(0, 255) as u8;
+          dst.bytes[i + 2] = sb.clamp(0, 255) as u8;
+          dst.bytes[i + 3] = sa_byte.clamp(0, 255) as u8;
+          continue;
+        }
+        let dr = dst.bytes[i] as i64;
+        let dg = dst.bytes[i + 1] as i64;
+        let db = dst.bytes[i + 2] as i64;
+        let da = dst.bytes[i + 3] as i64;
+        dst.bytes[i] = channel_byte(sr as f64 * a + dr as f64 * keep);
+        dst.bytes[i + 1] = channel_byte(sg as f64 * a + dg as f64 * keep);
+        dst.bytes[i + 2] = channel_byte(sb as f64 * a + db as f64 * keep);
+        dst.bytes[i + 3] = channel_byte(a * 255.0 + da as f64 * keep);
+      }
+    }
+  })
+  .ok_or_else(|| {
+    CoreEvalError::NativeArgError(format!("buf_blend_mask: no buffer for handle {dst_id}"))
+  })?;
+  raw_io_wrap(natives, unit_value())
+}
+
+/// A `[0, 255]` float as a byte, rounded and clamped -- `canopy_raster`'s
+/// `buffer.channel_byte`, reproduced here because the runtime has no access to
+/// a mote's Monad source. Rounding rather than truncation matters: truncating
+/// darkens every blended pixel by up to one step per composite, which a golden
+/// over two overlapping shapes shows immediately.
+fn channel_byte(v: f64) -> u8 {
+  let rounded = v.round();
+  if rounded < 0.0 {
+    0
+  } else if rounded > 255.0 {
+    255
+  } else {
+    rounded as u8
+  }
+}
+
 /// `len` bytes as a `String`, clamped exactly as `bytebuf_to_list`
 /// clamps. A `String` here must be UTF-8, so bytes that are not come
 /// back lossily (U+FFFD); the compiled backend copies them verbatim.

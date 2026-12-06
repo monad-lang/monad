@@ -25,6 +25,7 @@
 // a coverage fraction is involved the expected value is the ROUNDED product, written
 // out.
 use std::list {List.intercalate}
+use std::buf {Buf}
 use canopy_layout {Point, Rect, Size, TextMetrics, TextMetrics.size_of}
 use canopy_paint {Color, ColorBytes, PathCmd}
 use canopy {FontId, FontId.of_id, Primitive}
@@ -47,7 +48,10 @@ use lib::coverage {
 }
 use lib::ppm {to_ppm_bytes, header}
 use lib::color_names {red, green, blue, black}
-use lib::raster {draw, damage_rects, State, State.start, State.with_font, draw_with, coverage_byte}
+use lib::raster {
+    draw, damage_rects, State, State.start, State.with_font, draw_with, coverage_byte,
+    MaskEntry, blit_mask, blit_mask_slow,
+}
 
 // ═══ Helpers ═══
 
@@ -842,3 +846,138 @@ def delta_row (rs : Rings) (row : Rings) (x : I64) (y : I64) (x1 : I64) : Pair I
             Pair.pair rb rm =>
                 Pair.pair (I64.add bump rb) (max_i64 (abs_i64 billionths) rm),
         }
+
+// ═══ 12. The native mask composite agrees with the Monad per-pixel blend ═══
+//
+// `blit_mask` composites a whole glyph mask in ONE `Buf.blend_mask` call (a C loop)
+// instead of walking pixels in Monad. That is a ~600x speed change on the warm frame
+// (`plans/library-ideas/canopy.md`, Phase 13), and it is only sound if the two draw
+// the SAME BYTES -- a speed change, not a rendering change.
+//
+// The contract is therefore a differential equality against `blit_mask_slow`, the
+// per-pixel `Canvas.blend` walk the native replaces: every byte of the canvas must
+// match. Byte equality (not a tolerance) is the right contract here in a way it is
+// not for `row_coverage`: both these paths run the SAME arithmetic in the same
+// order, so there is no legitimate last-bit drift to allow for. If the C and the
+// Monad disagree by one step the goldens would drift too, which is why this is
+// pinned at unit speed rather than left to `check-canopy-snapshots.sh`.
+
+/// A mask `w` x `h` whose byte `i` is `pattern i`: coverage values that exercise the
+/// zero fast path, the opaque fast path and the fractional middle.
+def mask_of (w : I64) (h : I64) : IO (MaskEntry) := do {
+    let buf <- Buf.new_u8 (I64.mul w h);
+    let _ <- mask_fill buf (I64.mul w h) 0i64;
+    let m : MaskEntry := { font := 7i64, gid := 3i64, px := 12.0, w := w, h := h,
+        x0 := 0i64, y0 := 0i64, mask := buf };
+    IO.pure m
+}
+
+/// Fill `buf[0..n)` with a repeating coverage pattern: 0 (skip), 255 (opaque) and
+/// fractional values either side of a rounding tie.
+#[terminating]
+def mask_fill (buf : Buf U8) (n : I64) (i : I64) : IO (Buf U8) :=
+    if I64.lt (I64.sub n 1i64) i
+    then IO.pure buf
+    else do {
+        let _ <- Buf.set_u8 buf i (mask_pattern i);
+        mask_fill buf n (I64.add i 1i64)
+    }
+
+/// The coverage byte for mask position `i`.
+def mask_pattern (i : I64) : U8 :=
+    let k : I64 := I64.rem i 6i64 in
+    if I64.beq k 0i64 then 0u8
+    else if I64.beq k 1i64 then 255u8
+    else if I64.beq k 2i64 then 128u8
+    else if I64.beq k 3i64 then 1u8
+    else if I64.beq k 4i64 then 200u8
+    else 77u8
+
+/// Whether two canvases hold identical bytes over every pixel.
+#[terminating]
+def same_bytes (a : Canvas) (b : Canvas) (x : I64) (y : I64) (w : I64) (h : I64) : Bool :=
+    if I64.lt (I64.sub h 1i64) y
+    then true
+    else Bool.and (same_row_bytes a b x y w)
+        (same_bytes a b x (I64.add y 1i64) w h)
+
+#[terminating]
+def same_row_bytes (a : Canvas) (b : Canvas) (x : I64) (y : I64) (w : I64) : Bool :=
+    if I64.lt (I64.sub w 1i64) x
+    then true
+    else
+        let pa : ColorBytes := Canvas.pixel a x y in
+        let pb : ColorBytes := Canvas.pixel b x y in
+        Bool.and (same_color_bytes pa pb)
+            (same_row_bytes a b (I64.add x 1i64) y w)
+
+def same_color_bytes (a : ColorBytes) (b : ColorBytes) : Bool :=
+    Bool.and (U8.beq a.r b.r)
+        (Bool.and (U8.beq a.g b.g)
+            (Bool.and (U8.beq a.b b.b) (U8.beq a.a b.a)))
+
+/// The native and the per-pixel walk agree on a fractional pen, a partly transparent
+/// tint and a full clip: the ordinary case a frame draws hundreds of times.
+#[test]
+def test_the_native_blit_matches_the_per_pixel_blend : IO Bool := do {
+    let m <- mask_of 5i64 4i64;
+    let a <- blank 20i64 16i64 (Color.with_alpha (Color.rgb 40i64 60i64 90i64) 0.5);
+    let b <- blank 20i64 16i64 (Color.with_alpha (Color.rgb 40i64 60i64 90i64) 0.5);
+    let _ <- blit_mask a m 3.4 5.7 (Color.with_alpha (Color.rgb 200i64 30i64 12i64) 0.7) (Clip.full a);
+    let _ <- blit_mask_slow b m 3.4 5.7 (Color.with_alpha (Color.rgb 200i64 30i64 12i64) 0.7) (Clip.full b);
+    IO.pure (same_bytes a b 0i64 0i64 20i64 16i64)
+}
+
+/// ...and on an OPAQUE tint, which takes the overwrite fast path instead of the
+/// blend: the two paths must agree on which pixels that path claims.
+#[test]
+def test_the_native_blit_matches_on_an_opaque_tint : IO Bool := do {
+    let m <- mask_of 4i64 3i64;
+    let a <- blank 12i64 10i64 (Color.rgb 40i64 60i64 90i64);
+    let b <- blank 12i64 10i64 (Color.rgb 40i64 60i64 90i64);
+    let _ <- blit_mask a m 2.0 3.0 (Color.rgb 250i64 10i64 10i64) (Clip.full a);
+    let _ <- blit_mask_slow b m 2.0 3.0 (Color.rgb 250i64 10i64 10i64) (Clip.full b);
+    IO.pure (same_bytes a b 0i64 0i64 12i64 10i64)
+}
+
+/// ...and on a clip that cuts the glyph in half, which is the case a scrolled viewport
+/// hits: the native must clip to exactly the same pixels, not merely draw fewer.
+#[test]
+def test_the_native_blit_matches_under_a_partial_clip : IO Bool := do {
+    let m <- mask_of 6i64 6i64;
+    let a <- blank 20i64 20i64 (Color.rgb 0i64 0i64 0i64);
+    let b <- blank 20i64 20i64 (Color.rgb 0i64 0i64 0i64);
+    // Half-open on both axes, and OFFSET from the glyph so the clip is what bounds
+    // the write rather than the mask's own extent.
+    let k : Clip := Clip.push (Clip.full a) (box 8.0 9.0 4.0 3.0);
+    let _ <- blit_mask a m 6.0 7.0 (Color.with_alpha (Color.rgb 90i64 200i64 30i64) 0.63) k;
+    let _ <- blit_mask_slow b m 6.0 7.0 (Color.with_alpha (Color.rgb 90i64 200i64 30i64) 0.63) k;
+    IO.pure (same_bytes a b 0i64 0i64 20i64 20i64)
+}
+
+/// The degenerate cases: a glyph wholly off the canvas, and one hanging off the right
+/// and bottom edges. A native that indexes past the row is the failure this catches --
+/// `same_bytes` only compares in-bounds pixels, so the assertion is on the canvas not
+/// being corrupted elsewhere, plus the clipped part still landing.
+#[test]
+def test_the_native_blit_handles_a_glyph_off_the_edge : IO Bool := do {
+    let m <- mask_of 6i64 6i64;
+    let a <- blank 10i64 10i64 (Color.rgb 0i64 0i64 0i64);
+    let b <- blank 10i64 10i64 (Color.rgb 0i64 0i64 0i64);
+    let _ <- blit_mask a m 8.0 8.0 (Color.rgb 255i64 255i64 255i64) (Clip.full a);
+    let _ <- blit_mask_slow b m 8.0 8.0 (Color.rgb 255i64 255i64 255i64) (Clip.full b);
+    let _ <- blit_mask a m 60.0 60.0 (Color.rgb 255i64 255i64 255i64) (Clip.full a);
+    let _ <- blit_mask_slow b m 60.0 60.0 (Color.rgb 255i64 255i64 255i64) (Clip.full b);
+    IO.pure (same_bytes a b 0i64 0i64 10i64 10i64)
+}
+
+/// An EMPTY clip draws nothing through either path.
+#[test]
+def test_the_native_blit_matches_on_an_empty_clip : IO Bool := do {
+    let m <- mask_of 4i64 4i64;
+    let a <- blank 8i64 8i64 (Color.rgb 7i64 8i64 9i64);
+    let b <- blank 8i64 8i64 (Color.rgb 7i64 8i64 9i64);
+    let _ <- blit_mask a m 2.0 2.0 (Color.rgb 255i64 0i64 0i64) Clip.none;
+    let _ <- blit_mask_slow b m 2.0 2.0 (Color.rgb 255i64 0i64 0i64) Clip.none;
+    IO.pure (same_bytes a b 0i64 0i64 8i64 8i64)
+}

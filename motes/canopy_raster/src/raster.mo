@@ -47,8 +47,8 @@ use canopy {FontId, Primitive}
 use canopy_text {Font, Font.outline, outline_at, Outline}
 use canopy_text {Glyph, shape, Shaped, Shaped.glyphs}
 
-use std::buf {Buf}
-use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, Canvas.clear_rect}
+use std::buf {Buf, Buf.blend_mask}
+use lib::buffer {Canvas, Canvas.set_pixel, Canvas.blend, Canvas.clear_rect, Canvas.buffer, Canvas.width, Canvas.height}
 use lib::image {Image, ImageStore, ImageStore.empty, ImageStore.find, blit_image}
 use lib::clip {Clip}
 use lib::shapes {
@@ -678,8 +678,46 @@ pub def coverage_byte (cov : F64) : U8 :=
 /// alternative -- rounding the pen and rasterizing at the rounded position -- would
 /// snap every glyph to the pixel grid, which is visibly worse for a fractional
 /// advance.
+///
+/// ## One native call, not one interpreted loop per pixel
+///
+/// The per-pixel composite is `Buf.blend_mask` (`init/buf.mo`), a C loop. A warm
+/// frame pays this per glyph and 90% of it was the interpreted `Canvas.blend` walk:
+/// the same arithmetic at ~600 ns/px instead of ~1 ns/px (measured; see
+/// `plans/library-ideas/canopy.md`, Phase 13). The native reproduces `Canvas.blend`
+/// term for term, so `scripts/check-canopy-snapshots.sh`'s goldens are the proof
+/// that this is a speed change and not a rendering change. `blit_mask_slow` is the
+/// Monad implementation, kept for the differential test.
 pub def blit_mask (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64) (col : Color)
     (k : Clip) : IO Unit :=
+    if Clip.is_empty k
+    then IO.pure Unit.unit
+    else
+        let px : ColorBytes := Color.to_bytes col in
+        let ox : I64 := I64.add (F64.to_i64 (F64.round pen_x)) m.x0 in
+        let oy : I64 := I64.add (F64.to_i64 (F64.round pen_y)) m.y0 in
+        // The clip as whole pixels, already intersected with the canvas by
+        // `Clip.cols`/`Clip.rows`, so the native never has to think about a
+        // fractional edge. An empty clip was handled above.
+        let bounds : Pair (Pair I64 I64) (Pair I64 I64) :=
+            Pair.pair (Clip.cols k c) (Clip.rows k c) in
+        let cols : Pair I64 I64 := bounds.first in
+        let rows : Pair I64 I64 := bounds.second in
+        let cx0 : I64 := cols.first in
+        let cx1 : I64 := cols.second in
+        let cy0 : I64 := rows.first in
+        let cy1 : I64 := rows.second in
+        Buf.blend_mask (Canvas.buffer c) ox oy m.w m.h (Shared.of m.mask) (U8.to_i64 px.r)
+            (U8.to_i64 px.g) (U8.to_i64 px.b) (U8.to_i64 px.a)
+            (I64.mul (Canvas.width c) 4i64) (Canvas.height c) cx0 cy0 cx1 cy1
+
+/// The Monad per-pixel blit: `Canvas.blend` per covered mask byte, clipped per pixel.
+///
+/// Kept because it is the REFERENCE `blit_mask`'s native is checked against
+/// (`tests/raster_tests.mo`'s differential property), and because it is what a
+/// reader should compare the C to. Slower by two and a half orders of magnitude.
+pub def blit_mask_slow (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64)
+    (col : Color) (k : Clip) : IO Unit :=
     if Clip.is_empty k
     then IO.pure Unit.unit
     else
@@ -720,7 +758,13 @@ def blit_cols (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (
         then blit_cols c m mask ox oy px k dy (I64.add dx 1i64)
         else if Clip.covers k x y
         then do {
-            let _ <- Canvas.blend c x y px (U8.to_i64 cov + 0.0 |> coverage_frac);
+            // `coverage_frac` takes the BYTE, not a fraction: the `+ 0.0` that used to
+            // sit here coerced it to an `F64` first, so this call handed an `F64` to an
+            // `I64 -> F64` def. The self-hosted compiler accepted it and the Rust host
+            // rejected it (`expected an int literal, got ... Float(0.0)`), which is why
+            // it survived until `blit_mask_slow` became an explicit reference path with
+            // a test in front of it.
+            let _ <- Canvas.blend c x y px (coverage_frac (U8.to_i64 cov));
             blit_cols c m mask ox oy px k dy (I64.add dx 1i64)
         }
         else blit_cols c m mask ox oy px k dy (I64.add dx 1i64)

@@ -10,7 +10,7 @@
 // "declares no `Buf`". Add a name here when `init/src/buf.mo` gains one the
 // corpus imports through `std`.
 pub use init::buf {
-    Buf, Buf.copy_into, Buf.copy_into_own, Buf.elem_kind, Buf.elem_kind_own,
+    Buf, Buf.blend_mask, Buf.copy_into, Buf.copy_into_own, Buf.elem_kind, Buf.elem_kind_own,
     Buf.free_own, Buf.from_list_f32, Buf.get_f32, Buf.get_f32_own, Buf.get_f64,
     Buf.get_f64_own, Buf.get_i32, Buf.get_i32_own, Buf.get_i64, Buf.get_i64_own,
     Buf.get_u8, Buf.get_u8_own, Buf.length, Buf.length_own, Buf.new_f32,

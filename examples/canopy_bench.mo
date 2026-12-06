@@ -407,9 +407,16 @@ def masks_all (face : Font) (jobs : List Job) (acc : I64) : IO I64 :=
 /// Time blitting every glyph's ALREADY-BUILT mask, `iterations` times.
 ///
 /// This is the other half of a warm frame: the masks are in the cache, so the frame
-/// pays no rasterization and no shaping -- only the per-pixel composite of each mask
-/// onto the canvas. Measured separately because it is the number the plan's
-/// coverage question turns out NOT to be about.
+/// pays no rasterization and no shaping -- only the composite of each mask onto the
+/// canvas. Measured separately because it is the number the plan's coverage question
+/// turns out NOT to be about.
+///
+/// THIS IS THE STAGE PHASE 13 CHANGED, and the numbers are worth keeping: 651 ms for
+/// 20 passes when the composite was a Monad loop over pixels, 62 ms once it became one
+/// `Buf.blend_mask` native call per glyph. Per warm frame that is 33.5 ms -> 4.4 ms,
+/// which is what "the blit and the coverage walk are both dominated by interpreter
+/// overhead, not by their algorithms" meant: the arithmetic did not change at all (the
+/// ten goldens are byte-identical), only who ran the loop.
 def time_blits (c : Canvas) (face : Font) (jobs : List Job) (cache : List MaskEntry) : IO I64 :=
     time_blits_go c face jobs cache iterations 0i64
 

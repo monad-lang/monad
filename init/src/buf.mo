@@ -471,6 +471,71 @@ priv def buf_copy_into_own_raw (dst : Buf E) (offset : I64) (src : Buf E) : Pair
 pub def Buf.copy_into_own {E : Type} (dst : Buf E) (offset : I64) (src : Buf E) : Pair (Buf E) (Buf E) :=
     buf_copy_into_own_raw dst offset src
 
+// ─── the coverage-mask composite ─────────────────────────────────────
+//
+// ONE blend over a whole glyph mask. The per-pixel alternative is a Monad loop, and
+// a Monad loop over pixels costs ~600 ns per pixel against ~1 ns for the same work
+// in C -- measured, not assumed (see `plans/library-ideas/canopy.md`: `clear_ms` is
+// a `memmove` at 1.2 ns/px while the composite it replaces ran at ~600 ns/px). So
+// this is not an algorithmic change, it is the same arithmetic with the interpreter
+// overhead taken out.
+//
+// It lives in `init` rather than in a mote because it is the one primitive
+// `canopy_raster`'s blit cannot express efficiently, and `init` is where the buffer
+// type it mutates is defined.
+//
+// ## Why `RawIO` and not the bare type
+//
+// AGENTS.md's linear-mutation rule lets a native that writes only through a
+// `#[linear]` handle take its BARE return type -- but the handle it would have to
+// consume is a `Shared (Buf U8)`, which is `Copy`, not linear, and the write is to
+// the buffer, not to the handle. `Shared` exists precisely so a buffer can be read
+// and written from many places; there is no linearity to lean on here. So this is
+// declared `RawIO Unit` with the `IO.mk` wrapper on the user-facing def, which is
+// the rule every other mutating `Buf` native follows.
+
+/// Composite the coverage mask `mask` (row-major, `w` x `h` bytes) into `dst` at
+/// `(x, y)`, tinting with `(r, g, b, a)`.
+///
+/// Src-over with straight alpha, byte for byte what `Buffer.blend` does per pixel:
+/// `out = src * sa + dst * (1 - sa)` with `sa = (a / 255) * (mask_byte / 255)`, and
+/// the destination alpha accumulating as `sa + dst_a * (1 - sa)`. A mask byte of 0
+/// leaves the pixel untouched (not blended at all), and a fully covered opaque
+/// source overwrites -- the two fast paths the per-pixel version takes.
+///
+/// `clip` bounds the write in CANVAS space: `(clip_x0, clip_y0)` to
+/// `(clip_x1, clip_y1)` in whole pixels, already intersected with the canvas by the
+/// caller. The mask is additionally clipped to `dst`'s own extent, so a glyph
+/// hanging off the edge draws its visible part and no more.
+///
+/// `stride` is the destination's bytes per row (`width * 4`). Passed in rather than
+/// derived because a `Buf U8` is a flat byte run with no shape of its own.
+#[native "buf_blend_mask"]
+priv def buf_blend_mask_raw (dst : Buf U8) (x : I64) (y : I64) (w : I64) (h : I64)
+    (mask : Buf U8) (r : I64) (g : I64) (b : I64) (a : I64)
+    (stride : I64) (dst_h : I64) (clip_x0 : I64) (clip_y0 : I64) (clip_x1 : I64) (clip_y1 : I64)
+    : RawIO Unit
+
+/// Composite `mask` into `dst` at `(x, y)`, tinted `(r, g, b, a)`, clipped to the
+/// canvas row span `[clip_x0, clip_x1) x [clip_y0, clip_y1)`.
+///
+/// See `buf_blend_mask_raw`: this is `Canvas.blend` over a whole mask in one native
+/// call, which is what makes a glyph blit cost a C loop instead of an interpreted
+/// one.
+///
+/// The two handles are unwrapped with `Shared.get` at THIS level, the same way
+/// `Buf.get_u8` does: a `#[native]` parameter declared `Shared (Buf E)` is handed the
+/// `Shared.of` box rather than the `BufObj` under it (see `Buf.length`'s note above),
+/// so the native could not dereference it.
+pub def Buf.blend_mask (dst : Shared (Buf U8)) (x : I64) (y : I64) (w : I64) (h : I64)
+    (mask : Shared (Buf U8)) (r : I64) (g : I64) (b : I64) (a : I64)
+    (stride : I64) (dst_h : I64) (clip_x0 : I64) (clip_y0 : I64) (clip_x1 : I64) (clip_y1 : I64)
+    : IO Unit := do {
+    let _ <- IO.mk (buf_blend_mask_raw (Shared.get dst) x y w h (Shared.get mask)
+        r g b a stride dst_h clip_x0 clip_y0 clip_x1 clip_y1);
+    IO.pure Unit.unit
+}
+
 /// Release the buffer; a no-op under the compiled GC backend, and the
 /// handle is consumed so no later use can observe the block.
 #[native "bytebuf_free_own"]
