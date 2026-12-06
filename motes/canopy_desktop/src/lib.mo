@@ -22,9 +22,16 @@ pub use lib::desktop {
 // Multi-window: a registry of open windows drained from one event stream, each event
 // routed by the window id it carries. Separate from `desktop.run` so the single-window
 // loop every gate exercises stays exactly the loop it was.
+//
+// `Registry` is NOT re-exported: it is a plain `List (Live S)` (see `multi.mo`'s note
+// on why there is no bespoke inductive), so the only declarations carrying that prefix
+// are the two projections below. Naming `Registry` itself in a `use` names something no
+// file declares, and the loader rejects it -- which this line did until Phase 21's
+// cross-mote check caught it, with the multi-window gate still green because that gate
+// builds a FIXTURE rather than the mote's own `lib.mo`.
 pub use lib::multi {
     Live, Live.window, Live.model, Live.focused, Live.frames, Live.advance,
-    Registry, Registry.count, Registry.frames, run_multi,
+    Registry.count, Registry.frames, run_multi,
 }
 
 pub use lib::probe {

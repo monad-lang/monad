@@ -1,0 +1,56 @@
+# canopy_shape: complex-script shaping, behind HarfBuzz.
+#
+# `plans/library-ideas/canopy.md` Phase 9 recorded HarfBuzz as needing "an FFI
+# dependency" and left it unbuilt for four phases. Phase 19 TESTED that claim, and
+# Phase 21 acted on the result: the library links and runs, it was only ever
+# unpackaged. This mote is the packaging.
+#
+# What it is FOR, stated as the thing `canopy_text` cannot do: `canopy_text`'s
+# `shape` walks ONE GLYPH PER CODE POINT. It cannot turn `fi` into a single
+# ligature glyph, it cannot join Arabic (a letter takes a different glyph in
+# initial/medial/final form, and a letter pair can collapse into one ligature),
+# and it reorders nothing -- so an RTL run comes back in logical order, at
+# unkerned advances, because the kerning it can read is a legacy format-0 `kern`
+# table and modern faces put kerning in `GPOS`.
+#
+# What it is NOT: a replacement for `canopy_text`. `canopy_text` reads the font
+# file with no C and runs on BOTH hosts; this mote is compiled-backend-only (the
+# Rust host ignores `#[extern "c"]`, like `sqlite`, `tls`, `crypto` and `sdl3`)
+# and links a library the pure paths do not need.
+[mote]
+name = "canopy_shape"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# The `Ptr`/`ByteBuf`/`CString` plumbing the FFI needs, and the `Glyph`/`Shaped`
+# types this mote re-uses rather than redefines: a shaped run is a shaped run, and
+# `canopy_raster` already knows how to draw one.
+[dependencies.canopy_text]
+path = "../canopy_text"
+
+# `Size`, for `shaped_size`.
+[dependencies.canopy_layout]
+path = "../canopy_layout"
+
+# `pkg-config` resolves the `-L`, so no store path appears in this repo; `libs`
+# is the `-l`. Same convention as `sqlite` (`sqlite3`), `tls`/`crypto` (`ssl`,
+# `crypto`) and `sdl3` (`SDL3`).
+[link]
+libs = ["harfbuzz"]
+pkg-config = ["harfbuzz"]
+# Affine-by-default migration exception. Shaping is a foreign-memory walk: a
+# buffer handle is mentioned at every stage of the pipeline (create, add, set up,
+# shape, read, destroy) because each C call CONSUMES and RETURNS it in C's own
+# terms while Monad sees one `Ptr`. Threading it as a linear value would mean
+# encoding HarfBuzz's ownership rules in the type system for no safety gain --
+# the `Ptr` is opaque and cannot be duplicated or freed by mistake, and one
+# `bracket` owns the lifetime. The default (no table) is `mode = "error"`.
+# See plans/type-system/quantitative-types.md.
+[affine]
+mode = "warn"

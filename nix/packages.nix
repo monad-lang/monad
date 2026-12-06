@@ -142,6 +142,30 @@ in
     # compare pixels without a display or a compositor.
     sdl3
 
+    # HarfBuzz for `motes/canopy_shape`'s `#[extern "c"]` binding: complex-script
+    # shaping (Arabic joining, Indic reordering) and the `GSUB`/`GPOS` layout
+    # tables `canopy_text` deliberately does not read.
+    #
+    # `plans/library-ideas/canopy.md` recorded this as "needs an FFI dependency"
+    # for four phases and Phase 19 finally TESTED it: the library links and runs
+    # (a `hb_buffer_create`/`add_utf8` probe prints its length). It was never
+    # impossible, only unpackaged -- the same cc-wrapper story as openssl/sqlite/
+    # sdl3, where the dev output supplies `harfbuzz.pc` for `[link] pkg-config`
+    # and puts the include/lib paths on clang's search path. The plan's Phase 21
+    # note records the correction.
+    #
+    # `harfbuzz`'s version MOVES with nixpkgs (14.5.1 as this is written, and the
+    # plan's probe saw the same), so `canopy_shape`'s gate reads the version back
+    # at runtime via `hb_version_string` rather than pinning a number.
+    harfbuzz
+    # The GATE's font. `canopy_shape`'s fixture is a `hb-subset` of FreeSerif
+    # (GNU FreeFont, GPL-3+ WITH the Font Embedding Exception, which is what makes
+    # embedding a subset in an OFL-agnostic repo lawful -- see the fixture's own
+    # header). It is a build input rather than a checked-in blob for the reason
+    # `harfbuzz` is: the gate must be able to REGENERATE the fixture, and a
+    # developer needs the source face to do it.
+    freefont_ttf
+
     file
 
     # The Canopy visual goldens (`fixtures/canopy/*.ppm`) are stored in Git
