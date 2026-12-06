@@ -791,9 +791,8 @@ def test_roundtrip_nested : Bool :=
 def test_escape_string : Bool :=
     Json.escape_string "a\"b\\c" == "a\\\"b\\\\c"
 
-/// The number grammar accepts fractions and exponents; there is no
-/// String -> F64 conversion in the language, so a fractional literal
-/// parses to its integer truncation (model metadata is display-only).
+/// The exact `I64` an INTEGER literal parses to. `Option.none` for a float, so
+/// a test that wants the integer path cannot accidentally accept a float.
 def parsed_number (text : String) : Option I64 :=
     match Json.parse text {
         Result.err _ => Option.none,
@@ -803,17 +802,62 @@ def parsed_number (text : String) : Option I64 :=
         },
     }
 
+/// The double a fractional or exponent literal parses to.
+def parsed_float (text : String) : Option F64 :=
+    match Json.parse text {
+        Result.err _ => Option.none,
+        Result.ok j => match Json.get_num j {
+            Result.err _ => Option.none,
+            Result.ok n => match n {
+                Json.Number.float f => Option.some f,
+                Json.Number.int _ => Option.none,
+            },
+        },
+    }
+
+/// A float compared with a tolerance: `0.3` is not exactly representable, and
+/// the point of the test is the VALUE, not a bit pattern.
+def near (got : Option F64) (want : F64) : Bool :=
+    match got {
+        Option.none => false,
+        // A `match` binder carries no written type, so two reads of it look
+        // like a use-twice; re-bind with an annotation.
+        Option.some g =>
+            let f : F64 := g in
+            F64.gt 0.0000001 (if F64.gt want f then want - f else f - want),
+    }
+
+/// **A fractional literal parses to its VALUE, not to its truncation.**
+///
+/// This test previously asserted the opposite (`"0.3"` -> `0`), on the premise
+/// that the language has no `String -> F64` conversion. That premise is false:
+/// `F64.bits_of_string` gives the value's IEEE-754 bit pattern and
+/// `F64.of_bits` turns a pattern back into the `F64`. Truncation is also not
+/// the harmless display convenience the old comment claimed --
+/// `{"norm_eps": 0.00001}` became the integer ZERO, which is indistinguishable
+/// from a config that really says zero.
 #[test]
-def test_parse_number_fraction_truncates : Bool :=
-    parsed_number "0.3" == Option.some 0i64
-        && parsed_number "1.9" == Option.some 1i64
-        && parsed_number "-2.5" == Option.some (0i64 - 2i64)
+def test_parse_number_fraction_keeps_its_value : Bool :=
+    near (parsed_float "0.3") 0.3
+        && near (parsed_float "1.9") 1.9
+        && near (parsed_float "-2.5") (0.0 - 2.5)
+        && near (parsed_float "0.00001") 0.00001
 
 #[test]
-def test_parse_number_exponent_scales : Bool :=
-    parsed_number "1.5e2" == Option.some 150i64
-        && parsed_number "2e3" == Option.some 2000i64
-        && parsed_number "5E-1" == Option.some 0i64
+def test_parse_number_exponent_keeps_its_value : Bool :=
+    near (parsed_float "1.5e2") 150.0
+        && near (parsed_float "2e3") 2000.0
+        && near (parsed_float "5E-1") 0.5
+
+/// **An integer literal is still an EXACT integer** -- the property the double
+/// route must not have cost. `9007199254740993` is 2^53 + 1, which a `F64`
+/// cannot hold; it must come back as `Json.Number.int`, exactly.
+#[test]
+def test_parse_integer_stays_exact : Bool :=
+    parsed_number "0" == Option.some 0i64
+        && parsed_number "150" == Option.some 150i64
+        && parsed_number "-42" == Option.some (0i64 - 42i64)
+        && parsed_number "9007199254740993" == Option.some 9007199254740993i64
 
 /// A provider model entry as Mistral returns it: the float field is what
 /// made `/models` fail before the grammar was extended.

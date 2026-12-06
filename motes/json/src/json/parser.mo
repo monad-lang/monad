@@ -204,24 +204,58 @@ def pow10 (n : I64) : I64 :=
     else if I64.gt n 18i64 then 0i64
     else I64.mul 10i64 (pow10 (I64.sub n 1i64))
 
-/// Scan a number literal from `i` (not past a leading '-'). The value is the
-/// integer and fraction digits truncated together, scaled by the exponent:
-/// `2e3` -> 2000, `5E-1` -> 0, `1.5e2` -> 150, which is exactly the old
-/// parser's arithmetic.
-def scan_number (s : String) (i : I64) : Pair I64 I64 :=
+/// Scan a number literal from `i` (not past a leading '-').
+///
+/// ## Integers stay INTEGERS; fractions and exponents keep their VALUE
+///
+/// A literal with neither a fraction nor an exponent takes the exact integer
+/// route (`Json.Number.int`, the accumulated magnitude scaled by `pow10`), so
+/// `9007199254740993` still parses exactly -- the double route would round it
+/// to 2^53.
+///
+/// A literal WITH either becomes `Json.Number.float`, parsed by `strtod` over
+/// the literal's own text. The header's claim that "there is no `String -> F64`
+/// in the language" is not right: `F64.bits_of_string` returns the value's
+/// IEEE-754 bit pattern and `F64.of_bits` turns a pattern back into the `F64`,
+/// so the two chained ARE the conversion. Truncating instead is not a harmless
+/// display convenience -- `{"norm_eps": 1e-05}` became the integer ZERO, so a
+/// model config either rejected a good file or silently normalized with a zero
+/// epsilon.
+def scan_number (s : String) (i : I64) : Pair I64 Json.Number :=
     let neg : Bool := I64.beq (at s i) 45i64 in
     let start : I64 := if neg then I64.add i 1i64 else i in
     match scan_mantissa s start {
-        Pair.pair j m => number_scaled s j neg m,
+        Pair.pair j m => number_scaled s i start j neg m,
     }
 
-/// The exponent and the final scale, from the mantissa's end `j`.
-def number_scaled (s : String) (j : I64) (neg : Bool) (m : Mant) : Pair I64 I64 :=
+/// The exponent, then the value: an integer when the literal is a plain digit
+/// run, a `float` otherwise.
+def number_scaled (s : String) (lit_start : I64) (start : I64) (j : I64)
+    (neg : Bool) (m : Mant) : Pair I64 Json.Number :=
     match scan_exponent s j {
-        Pair.pair k exp => Pair.pair k (number_value neg m exp),
+        // A `Pair` binder carries no written type, so `k` read twice (as the
+        // end index and in the integer test) looks like a use-twice to the
+        // affine checker. Re-bind with an annotation.
+        Pair.pair k_raw exp =>
+            let k : I64 := k_raw in
+            Pair.pair k (number_of s lit_start start j k neg m exp),
     }
 
-/// `int.frac * 10^(exp - flen)`, truncated the way the old parser did.
+/// The literal is a plain integer when it has no fraction digits and no
+/// exponent part; only then is the exact path taken.
+def number_of (s : String) (lit_start : I64) (start : I64) (j : I64) (k : I64)
+    (neg : Bool) (m : Mant) (exp : I64) : Json.Number :=
+    if Bool.and (I64.beq m.flen 0i64) (I64.beq k j)
+    then Json.Number.int (number_value neg m exp)
+    else Json.Number.float (F64.of_bits (F64.bits_of_string (literal_text s lit_start k)))
+
+/// The literal's own bytes, `[-]digits[.digits][e[+-]digits]`, which is exactly
+/// what `strtod` reads -- so the exponent and sign need no separate handling.
+def literal_text (s : String) (from : I64) (to_ : I64) : String :=
+    String.slice s from (I64.sub to_ from)
+
+/// `int.frac * 10^(exp - flen)`, truncated. Used only for the INTEGER path,
+/// where it is exact.
 def number_value (neg : Bool) (m : Mant) (exp : I64) : I64 :=
     let scale : I64 := I64.sub exp m.flen in
     let v : I64 := if I64.lt scale 0i64
@@ -461,7 +495,7 @@ def parse_value_at (s : String) (i : I64) : Result Json.ParseError (Pair Json I6
     else if I64.beq c 110i64 then parse_literal s i "null" Json.null
     else if Bool.or (I64.beq c 45i64) (is_digit_at s i) then
         match scan_number s i {
-            Pair.pair next v => Result.ok (Pair.pair (Json.num (Json.Number.int v)) next),
+            Pair.pair next n => Result.ok (Pair.pair (Json.num n) next),
         }
     else Result.err (expect_err "a JSON value" (found_text s i))
 
