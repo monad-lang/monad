@@ -490,6 +490,7 @@ pub fn exec_native(
     "slice_set_in_bounds" => slice_set_in_bounds(args, natives),
     "slice_split_in_bounds" => slice_split_in_bounds(args, natives),
     "string_get" => string_get(args, natives),
+    "string_byte_at" => string_byte_at(args),
     "string_get_char" => string_get_char(args, natives),
     "string_to_list" => string_to_list(args, natives),
     "string_from_list" => string_from_list(args, natives),
@@ -1601,6 +1602,35 @@ fn string_get(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalEr
   }
   let byte = bytes[idx as usize] as i64;
   make_option(natives, Some(Value::Lit(IrLit::Num(byte, NumSuffix::U8))))
+}
+
+/// `String.byte_at (s : String) (i : I64) : I64` — the byte at `i` with no
+/// bounds check, as an `I64` in 0..255, or -1 when `i` is negative or past the
+/// end. The compiled counterpart is `monad_string_byte_at` in
+/// `runtime/src/runtime_core.c`; this exists because the reference
+/// implementation must agree with it, and because `String.get`'s own bounds
+/// check is an O(i) `memchr` on that side (it is free here — Rust slices carry
+/// their length), which made a byte-by-byte scan quadratic in a compiled
+/// binary.
+///
+/// A `NUL` inside the string reads as 0, exactly as the C does; -1 is
+/// reserved for "there is no such index", which is what lets a scanner stop.
+fn string_byte_at(args: &[Value]) -> Result<Value, CoreEvalError> {
+  if args.len() < 2 {
+    return Err(CoreEvalError::NativeArgError(
+      "string_byte_at needs 2 args".into(),
+    ));
+  }
+  let s = extract_string(&args[0])?;
+  let idx = extract_int(&args[1])?;
+  let bytes = s.as_bytes();
+  if idx < 0 || idx as usize >= bytes.len() {
+    return Ok(Value::Lit(IrLit::Num(-1, NumSuffix::I64)));
+  }
+  Ok(Value::Lit(IrLit::Num(
+    bytes[idx as usize] as i64,
+    NumSuffix::I64,
+  )))
 }
 
 /// `String.get_char (s : String) (i : I64) : Option Char` — indexes by

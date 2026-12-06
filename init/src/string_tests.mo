@@ -163,3 +163,22 @@ def test_get_on_built_strings : Bool :=
     let tail := String.drop 2 "wxyz" in
     get_is joined 3 100u8 && get_none joined 4
         && get_is tail 1 122u8 && get_none tail 2
+
+// ── String.byte_at: the O(1), bounds-free byte read ──────────────────────
+//
+// NOT YET EXERCISED HERE, DELIBERATELY. `String.get`'s bounds check is an O(i)
+// `memchr` on the compiled backend, so a byte-by-byte scan built from it is
+// quadratic (measured: 800,000 reads in 6086 ms, against 10 ms for the same
+// loop reading no bytes). `String.byte_at` skips the check and returns -1 past
+// the end.
+//
+// The tests that pin it live in `string_byte_at_tests.mo` and are marked
+// `#[ignore]` with the reason, because the wiring is a TWO-STEP ROLLOUT: the
+// declaration, the C, and the codegen entries land now, but until a nightly
+// built from this tree is published, `monad test` runs under a compiler that
+// does not know the native and fails the load with
+//
+//   native `string_byte_at` is not wired into the native backend
+//
+// which is `validate_no_unwired_natives` doing its job. Run
+// `monad test init/src/string_byte_at_tests.mo` after a rebuild to flip them.

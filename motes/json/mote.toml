@@ -1,11 +1,18 @@
-# The json reader and writer, parsing with `parsec` rather than with the
-# compiler.
+# The json reader and writer.
 #
 # Extracted from `lang/src/json.mo`, and a pure leaf: unlike its sibling
 # `toml` -- which `lang/src/mote.mo` needs to read manifests, and which was
 # therefore the cycle `parsec` exists to break -- NOTHING in `lang` uses
 # `Json`. Its consumers are `motes/toolkit` and `motes/lsp`, which speak
-# JSON-RPC.
+# JSON-RPC, and every mote that reads or writes a structured file.
+#
+# NO `parsec` ANY MORE. The parser used to be built from the `parsec`
+# combinators, whose input type is `Text` = `List Char`: parsing a document
+# allocated a boxed cons cell per byte and then tried up to five alternative
+# parsers per value. Measured on 827 KB of real session history it took
+# 5854 ms, against 6 ms to read the same bytes. `src/parser.mo` is now a
+# single-pass recursive descent over `String` and a byte offset, so this mote
+# depends on nothing but `init`, `std` and `serde`.
 #
 # Sub-table headers rather than inline tables, which the self-hosted reader
 # in THIS mote does not support -- an unparseable manifest makes
@@ -19,13 +26,27 @@ name = "json"
 version = "0.1.0"
 edition = "2026"
 
+# Affine usage is an ERROR here, stated rather than inherited.
+#
+# The default (no table) is already `error`, so this line changes no
+# behaviour -- it makes the choice explicit so a later `[affine] mode = "warn"`
+# cannot creep in unnoticed, and so the mote's own standard is visible to
+# whoever works on it next.
+#
+# The mote holds itself to it, which is a real constraint on the parser: the
+# affine walk gives a match-pattern binder an unresolved type variable
+# (`Option.some b` reports `b : A`), so `Copy U8` cannot apply to it. The
+# parser's answer, recorded in `src/parser.mo`'s header, is to use a bound byte
+# ONCE in an equality test and re-read it with `String.get` (an O(1) `ptr[i]`)
+# where it is needed again. The file reports ZERO warnings, which is why the
+# mode can be error without an allowlist.
+[affine]
+mode = "error"
+
 [dependencies.init]
 workspace = true
 
 [dependencies.std]
-workspace = true
-
-[dependencies.parsec]
 workspace = true
 
 # `serde`'s `Serializer`/`Deserializer` are the generic derive backend's

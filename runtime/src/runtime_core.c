@@ -1038,6 +1038,27 @@ static int64_t monad_string_has_index_impl(char* s, int64_t i) {
     return s && i >= 0 && memchr(s, '\0', (size_t)i + 1) == NULL;
 }
 
+/* `#[native string_byte_at]` (init/string.mo) -- the byte at `i` with NO
+   bounds check, as an i64 in 0..255, or -1 when `s` is NULL or `i` is
+   negative. This is the O(1) accessor `monad_string_has_index` above cannot
+   be: that one `memchr`s from the start of the string on every call, so a
+   byte-by-byte scan pays O(i) per byte and O(n^2) overall (measured: 800,000
+   `String.get` calls took 6086 ms where the same loop reading no bytes took
+   10 ms).
+
+   Why skipping the check is SAFE here, and only for the callers it is meant
+   for. Every string is NUL-terminated, so `s[i]` for `i == strlen(s)` is a
+   readable ' '. A scanner walks forward from 0 and stops at the first
+   terminator, so it only ever asks about an index it has already proven is
+   inside; the -1 return exists so that a caller which does NOT (a `s[0]` peek
+   on an empty string) can tell. An index far past the terminator reads
+   whatever follows in the allocation -- the same hazard C has, and the reason
+   this is a scanner primitive rather than a replacement for `String.get`. */
+static int64_t monad_string_byte_at_impl(char* s, int64_t i) {
+    if (!s || i < 0) return -1;
+    return (int64_t)(unsigned char)s[i];
+}
+
 /* `#[native string_count_newlines]` / `#[native string_trailing_chars]`
    (init/string.mo) -- the two scans `lang/parser/position.mo`'s bulk
    offset resolver needs in order to walk one step per SPAN rather than
@@ -2023,6 +2044,7 @@ rt_word monad_slice_split_in_bounds(rt_word handle, int64_t i) { return slice_sp
 
 int64_t monad_string_length(rt_str s) { return monad_string_length_impl(RT_STR(s)); }
 int64_t monad_string_has_index(rt_str s, int64_t i) { return monad_string_has_index_impl(RT_STR(s), i); }
+int64_t monad_string_byte_at(rt_str s, int64_t i) { return monad_string_byte_at_impl(RT_STR(s), i); }
 int64_t monad_string_count_newlines(rt_str s, int64_t len) { return monad_string_count_newlines_impl(RT_STR(s), len); }
 int64_t monad_string_trailing_chars(rt_str s, int64_t len) { return monad_string_trailing_chars_impl(RT_STR(s), len); }
 rt_str monad_string_concat(rt_str a, rt_str b) { return RT_STR_WORD(monad_string_concat_impl(RT_STR(a), RT_STR(b))); }

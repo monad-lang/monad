@@ -190,6 +190,13 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // repro (`println (I64.to_string (String.length "abc"))`
             // printed a garbage heap address instead of `3`).
             else if String.beq target "string_length" then Option.some (NativeWrapKind.passthrough "monad_string_length")
+            // `String.byte_at`: the O(1), bounds-free byte read the JSON
+            // scanner needs. `String.get`'s own bounds check is an O(i)
+            // `memchr` on the compiled backend, which made a byte-by-byte
+            // scan quadratic (measured: 800,000 reads in 6086 ms, against
+            // 10 ms for the same loop reading no bytes at all).
+            else if String.beq target "string_byte_at" then
+                Option.some (NativeWrapKind.passthrough "monad_string_byte_at")
             // `String.count_newlines`/`String.trailing_chars`
             // (init/string.mo) -- plain `(char*, i64) -> i64` scans, the
             // same passthrough shape as `string_length` just above. Both
@@ -954,6 +961,9 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     // `monad_string_has_index` (runtime.c): the runtime IR's `String.get`
     // bounds check; generated IR calls it, so it needs a declare too.
     let d23c := mk_decl "monad_string_has_index" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    // `monad_string_byte_at` (runtime_core.c): the O(1), bounds-free byte read
+    // `json`'s scanner uses. Same "no implicit declare" requirement as d23c.
+    let d23d := mk_decl "monad_string_byte_at" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     // Same requirement as `monad_string_length` just above --
     // `compile_native_def_wrapper_ir`'s own `call` (the "native def
     // compiles to a real wrapper" fix) hits the identical "no implicit
