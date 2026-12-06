@@ -24,3 +24,14 @@
 pub use lib::model {
     Model, Layer, ModelError, ModelError.to_string, Model.load,
 }
+
+/// The forward pass. `logits model tokens` produces `[n_tokens, vocab_size]`.
+///
+/// `rows.mo` is exported too: its primitives (`take_row`, `matvec`,
+/// `probs_row`, ...) are the arithmetic a caller measuring part of a pass would
+/// want to reach, and each one has a hand-computed test.
+pub use lib::forward {logits}
+pub use lib::rows {
+    take_row, vadd, dot, vscale, rows_of, flatten, matvec, apply_rows,
+    probs_row, attend_row_out, attend_all, scale_of, mask_value,
+}
