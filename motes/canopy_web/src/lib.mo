@@ -14,6 +14,8 @@ pub use lib::shell {
     present, fit_canvas, area_of, paint_font,
 }
 
+pub use lib::a11y_dom {mirror_of, publish, Open, Open.depth, Open.el}
+
 pub use lib::web_loop {
     WebProgram, WebProgram.start, WebProgram.update, WebProgram.draw,
     WebProgram.on_start, WebProgram.images,

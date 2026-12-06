@@ -2,16 +2,20 @@
 # Canopy in a browser: build the counter example for wasm and drive it against a
 # stub DOM.
 #
-# Two assertions, and both are cheap to state because they are what could go wrong
+# Three assertions, and they are cheap to state because they are what could go wrong
 # ONLY at this boundary -- the element tree, the router, the theme and the
-# rasterizer are covered by `canopy`'s own 420 tests and by the two native window
-# gates:
+# rasterizer are covered by `canopy`'s own tests and by the two native window gates:
 #
 #   1. the fixture BUILDS for `wasm32-unknown-unknown`, so `canopy_web` and
 #      everything it pulls in are wasm-clean (`no Ref`, no `sdl3`, no `IO` shape the
 #      backend cannot lower);
 #   2. it MOUNTS, PAINTS at least three frames through `putImageData`, and TURNS
-#      with no user input -- the startup command queues a self-rescheduling tick.
+#      with no user input -- the startup command queues a self-rescheduling tick;
+#   3. it PUBLISHES the accessibility tree: the canvas is `aria-hidden`, a mirrored
+#      node per a11y node exists under `#canopy-a11y`, every node carries an ARIA
+#      role, and the view's button label crossed the boundary. This is the only gate
+#      the a11y publishing has -- the desktop half needs a real session bus -- so it
+#      is also what stops `canopy::a11y` from drifting back into being unconsumed.
 #
 # A mount that opened a canvas and never turned presents one frame and fails, which
 # is the same `frames >= 2` rule `check-canopy-widgets.sh` uses.

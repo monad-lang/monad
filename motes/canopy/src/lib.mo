@@ -58,10 +58,11 @@ pub use lib::lower {tree_spec, flex_style, layout_of}
 /// The accessibility tree: an `Element` tree with the roles and the state a screen
 /// reader needs. Pure, so a shell publishes it and a test asserts on it.
 pub use lib::a11y {
-    Role, Node, Node.role, Node.name, Node.value, Node.focus_index, Node.focused,
-    Node.checked, Node.range, Node.bounds, Node.children, Node.is_focusable,
+    Role, A11yNode, A11yNode.role, A11yNode.name, A11yNode.value, A11yNode.focus_index, A11yNode.focused,
+    A11yNode.checked, A11yNode.range, A11yNode.bounds, A11yNode.children, A11yNode.is_focusable,
     Tree, Tree.root, Tree.size, Tree.nodes, Tree.at, Tree.focusables, Tree.focused_node,
     build, text_of, describe_node, role_name, Tree.describe,
+    Attr, Attr.name, Attr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
 }
 
 pub use lib::display {

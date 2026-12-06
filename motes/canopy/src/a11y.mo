@@ -71,7 +71,7 @@ pub type Role {
 /// A `struct` rather than a `type`: it has no `Msg` and no type parameter, so named
 /// fields are available -- and an accessibility tree is read field by field by whatever
 /// publishes it.
-pub struct Node {
+pub struct A11yNode {
     /// What this node is.
     role : Role,
     /// What a screen reader reads: a button's label, a field's name, an image's alt text.
@@ -91,67 +91,67 @@ pub struct Node {
     /// Where the node is on screen, in logical pixels.
     bounds : Rect,
     /// The node's children, in pre-order.
-    children : List Node,
+    children : List A11yNode,
 }
 
-pub def Node.role (n : Node) : Role := n.role
-pub def Node.name (n : Node) : String := n.name
-pub def Node.value (n : Node) : String := n.value
-pub def Node.focus_index (n : Node) : I64 := n.focus_index
-pub def Node.focused (n : Node) : Bool := n.focused
-pub def Node.checked (n : Node) : Bool := n.checked
-pub def Node.range (n : Node) : String := n.range
-pub def Node.bounds (n : Node) : Rect := n.bounds
-pub def Node.children (n : Node) : List Node := n.children
+pub def A11yNode.role (n : A11yNode) : Role := n.role
+pub def A11yNode.name (n : A11yNode) : String := n.name
+pub def A11yNode.value (n : A11yNode) : String := n.value
+pub def A11yNode.focus_index (n : A11yNode) : I64 := n.focus_index
+pub def A11yNode.focused (n : A11yNode) : Bool := n.focused
+pub def A11yNode.checked (n : A11yNode) : Bool := n.checked
+pub def A11yNode.range (n : A11yNode) : String := n.range
+pub def A11yNode.bounds (n : A11yNode) : Rect := n.bounds
+pub def A11yNode.children (n : A11yNode) : List A11yNode := n.children
 
 /// Whether a node can be focused, which is what `focus_index` records.
-pub def Node.is_focusable (n : Node) : Bool := Bool.not (I64.lt n.focus_index 0i64)
+pub def A11yNode.is_focusable (n : A11yNode) : Bool := Bool.not (I64.lt n.focus_index 0i64)
 
 /// The tree for a whole view.
 pub struct Tree {
-    root : Node,
+    root : A11yNode,
 }
 
-pub def Tree.root (t : Tree) : Node := t.root
+pub def Tree.root (t : Tree) : A11yNode := t.root
 
 /// The number of nodes, which is what a test asserts on.
 pub def Tree.size (t : Tree) : I64 := count_nodes t.root
 
 #[terminating]
-def count_nodes (n : Node) : I64 :=
+def count_nodes (n : A11yNode) : I64 :=
     match n.children {
         List.empty => 1i64,
         List.cons c rest => I64.add (I64.add 1i64 (count_nodes c)) (count_rest rest),
     }
 
 #[terminating]
-def count_rest (cs : List Node) : I64 :=
+def count_rest (cs : List A11yNode) : I64 :=
     match cs {
         List.empty => 0i64,
         List.cons c rest => I64.add (count_nodes c) (count_rest rest),
     }
 
 /// The nodes in pre-order, which is the order a screen reader walks them.
-pub def Tree.nodes (t : Tree) : List Node :=
+pub def Tree.nodes (t : Tree) : List A11yNode :=
     pre_order t.root
 
 #[terminating]
-def pre_order (n : Node) : List Node :=
+def pre_order (n : A11yNode) : List A11yNode :=
     List.cons n (pre_rest n.children)
 
 #[terminating]
-def pre_rest (cs : List Node) : List Node :=
+def pre_rest (cs : List A11yNode) : List A11yNode :=
     match cs {
         List.empty => List.empty,
         List.cons c rest => List.append (pre_order c) (pre_rest rest),
     }
 
 /// The node at pre-order index `i`, if there is one.
-pub def Tree.at (t : Tree) (i : I64) : Option Node :=
+pub def Tree.at (t : Tree) (i : I64) : Option A11yNode :=
     nth_node (Tree.nodes t) i
 
 #[terminating]
-def nth_node (ns : List Node) (i : I64) : Option Node :=
+def nth_node (ns : List A11yNode) (i : I64) : Option A11yNode :=
     match ns {
         List.empty => Option.none,
         List.cons n rest => if I64.lt i 1i64 then Option.some n else nth_node rest (I64.sub i 1i64),
@@ -159,25 +159,25 @@ def nth_node (ns : List Node) (i : I64) : Option Node :=
 
 /// Every focusable node, in the router's index order. A shell uses this to enumerate
 /// what Tab moves through.
-pub def Tree.focusables (t : Tree) : List Node :=
+pub def Tree.focusables (t : Tree) : List A11yNode :=
     keep_focusable (Tree.nodes t)
 
 #[terminating]
-def keep_focusable (ns : List Node) : List Node :=
+def keep_focusable (ns : List A11yNode) : List A11yNode :=
     match ns {
         List.empty => List.empty,
         List.cons n rest =>
-            if Node.is_focusable n
+            if A11yNode.is_focusable n
             then List.cons n (keep_focusable rest)
             else keep_focusable rest,
     }
 
 /// The node the router's focus is on, if any.
-pub def Tree.focused_node (t : Tree) : Option Node :=
+pub def Tree.focused_node (t : Tree) : Option A11yNode :=
     first_focused (Tree.nodes t)
 
 #[terminating]
-def first_focused (ns : List Node) : Option Node :=
+def first_focused (ns : List A11yNode) : Option A11yNode :=
     match ns {
         List.empty => Option.none,
         List.cons n rest => if n.focused then Option.some n else first_focused rest,
@@ -195,7 +195,7 @@ def first_focused (ns : List Node) : Option Node :=
 /// A view whose layout fails still produces a tree: the root is a group covering `area`
 /// with no children, which is the honest description of "nothing was laid out".
 pub def build (view : Element I64) (area : Rect) (focused : I64) : Tree :=
-    let n : Node := root_of view area focused in
+    let n : A11yNode := root_of view area focused in
     let t : Tree := { root := n } in t
 
 /// The root node: a group over the whole area, with the view as its only child.
@@ -204,10 +204,10 @@ pub def build (view : Element I64) (area : Rect) (focused : I64) : Tree :=
 /// so passing it here would make a row's children the root's siblings -- a screen reader
 /// would read a control list with no relationships. `node_for` recurses into an element's
 /// own children, which is what preserves the nesting.
-def root_of (view : Element I64) (area : Rect) (focused : I64) : Node :=
-    let only : Node := node_for view area focused 0i64 in
-    let kids : List Node := List.cons only List.empty in
-    let root : Node := {
+def root_of (view : Element I64) (area : Rect) (focused : I64) : A11yNode :=
+    let only : A11yNode := node_for view area focused 0i64 in
+    let kids : List A11yNode := List.cons only List.empty in
+    let root : A11yNode := {
         role := Role.group, name := "", value := "", focus_index := -1i64,
         focused := false, checked := false, range := "", bounds := area, children := kids,
     } in root
@@ -219,12 +219,12 @@ def root_of (view : Element I64) (area : Rect) (focused : I64) : Node :=
 /// the router's.
 #[terminating]
 pub def node_list (es : List (Element I64)) (area : Rect) (focused : I64) (start : I64)
-    : List Node :=
+    : List A11yNode :=
     match es {
         List.empty => List.empty,
         List.cons e rest =>
-            let n : Node := node_for e area focused start in
-            let used : I64 := if Node.is_focusable n then 1i64 else 0i64 in
+            let n : A11yNode := node_for e area focused start in
+            let used : I64 := if A11yNode.is_focusable n then 1i64 else 0i64 in
             List.cons n (node_list rest area focused (I64.add start used)),
     }
 
@@ -237,7 +237,7 @@ pub def node_list (es : List (Element I64)) (area : Rect) (focused : I64) (start
 /// which is exactly what `canopy_layout` already computes for the RENDERER -- the
 /// extension point is a `build_with_rects` that takes them.
 #[terminating]
-pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) : Node :=
+pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) : A11yNode :=
     match e {
         Element.text s px c => leaf Role.label s "" area,
         Element.button label on_press => focusable Role.button (text_of label) "" area index focused,
@@ -264,12 +264,12 @@ pub def node_for (e : Element I64) (area : Rect) (focused : I64) (index : I64) :
 
 /// An element that needs no role of its own: its child's node is the answer.
 #[terminating]
-def node_nested (e : Element I64) (area : Rect) (focused : I64) (index : I64) : Node :=
+def node_nested (e : Element I64) (area : Rect) (focused : I64) (index : I64) : A11yNode :=
     node_for e area focused index
 
 /// A read-only node.
-def leaf (role : Role) (name : String) (value : String) (area : Rect) : Node :=
-    let n : Node := {
+def leaf (role : Role) (name : String) (value : String) (area : Rect) : A11yNode :=
+    let n : A11yNode := {
         role := role, name := name, value := value, focus_index := -1i64,
         focused := false, checked := false, range := "", bounds := area,
         children := List.empty,
@@ -277,8 +277,8 @@ def leaf (role : Role) (name : String) (value : String) (area : Rect) : Node :=
 
 /// A node a user can focus, at `index`.
 def focusable (role : Role) (name : String) (value : String) (area : Rect) (index : I64)
-    (focused : I64) : Node :=
-    let n : Node := {
+    (focused : I64) : A11yNode :=
+    let n : A11yNode := {
         role := role, name := name, value := value, focus_index := index,
         focused := I64.beq index focused, checked := false, range := "", bounds := area,
         children := List.empty,
@@ -286,8 +286,8 @@ def focusable (role : Role) (name : String) (value : String) (area : Rect) (inde
 
 /// A node with a value: a field, a slider.
 def value_node (role : Role) (name : String) (value : String) (area : Rect) (index : I64)
-    (focused : I64) : Node :=
-    let n : Node := {
+    (focused : I64) : A11yNode :=
+    let n : A11yNode := {
         role := role, name := name, value := value, focus_index := index,
         focused := I64.beq index focused, checked := false, range := "", bounds := area,
         children := List.empty,
@@ -295,16 +295,16 @@ def value_node (role : Role) (name : String) (value : String) (area : Rect) (ind
 
 /// A checkbox: focusable, with a state.
 def checked_node (label : String) (checked : Bool) (area : Rect) (index : I64) (focused : I64)
-    : Node :=
-    let n : Node := {
+    : A11yNode :=
+    let n : A11yNode := {
         role := Role.check_box, name := label, value := "", focus_index := index,
         focused := I64.beq index focused, checked := checked, range := "", bounds := area,
         children := List.empty,
     } in n
 
 /// A container with children.
-def group_node (kids : List Node) (area : Rect) : Node :=
-    let n : Node := {
+def group_node (kids : List A11yNode) (area : Rect) : A11yNode :=
+    let n : A11yNode := {
         role := Role.group, name := "", value := "", focus_index := -1i64,
         focused := false, checked := false, range := "", bounds := area, children := kids,
     } in n
@@ -354,7 +354,7 @@ def texts_of (es : List (Element I64)) : String :=
 /// document, and a shell that wants JSON can split on the separator and quote. `focus` is
 /// the router's index (-1 for none), so a shell can correlate the tree with the keystroke
 /// stream.
-pub def describe_node (n : Node) : String :=
+pub def describe_node (n : A11yNode) : String :=
     let r : Rect := n.bounds in
     String.concat (role_name n.role)
         (String.concat "|" (String.concat n.name
@@ -394,9 +394,148 @@ pub def Tree.describe (t : Tree) : String :=
     join_described (Tree.nodes t)
 
 #[terminating]
-def join_described (ns : List Node) : String :=
+def join_described (ns : List A11yNode) : String :=
     match ns {
         List.empty => "",
         List.cons n rest =>
             String.concat (describe_node n) (String.concat "\n" (join_described rest)),
+    }
+
+// ═══ Publishing to the browser ═══
+//
+// The desktop half has no gate: AT-SPI and `NSAccessibility` both need a real session
+// bus or an OS accessibility server. The browser half does, which is why the ARIA
+// spelling lives HERE rather than in `canopy_web` -- a wrong `aria-checked` is then a
+// unit test, and the platform boundary only ever has to APPLY an attribute list it was
+// handed, never decide what the list should be.
+//
+// The split is: this module decides WHAT to say (a role name, and which attributes carry
+// the node's state); `canopy_web` decides HOW to say it (a mirrored DOM node per a11y
+// node, and the attributes written onto it).
+
+/// One attribute a publisher should set: `(name, value)`.
+///
+/// A struct rather than a `Pair String String` so a publisher reads `.name`/`.value`
+/// instead of `.first`/`.second`, and so a fourth thing a node wants to say does not
+/// change every signature.
+pub struct Attr {
+    name : String,
+    value : String,
+}
+
+pub def Attr.name (a : Attr) : String := a.name
+pub def Attr.value (a : Attr) : String := a.value
+
+/// A role's ARIA spelling, which is not the neutral vocabulary's.
+///
+/// `Role.check_box` is ARIA's `checkbox` (one word), `Role.label` is `text` (ARIA has no
+/// `label` role -- a label IS text to a screen reader), and `Role.splitter` is
+/// ARIA's `separator` only when it is focusable; a static `splitter` is a decorative
+/// line, which `aria-hidden` says better. The caller passes whether the node is
+/// focusable, which is the one bit of state the ROLE alone does not carry.
+pub def aria_role (r : Role) (focusable : Bool) : String :=
+    match r {
+        Role.button => "button",
+        Role.check_box => "checkbox",
+        Role.text_field => "textbox",
+        Role.slider => "slider",
+        Role.image => "img",
+        Role.label => "text",
+        Role.group => "group",
+        Role.scroll_view => "group",
+        Role.canvas => "img",
+        Role.splitter => if focusable then "separator" else "separator",
+    }
+
+/// Whether a role is DECORATIVE: the browser should not read it at all.
+///
+/// A `group` that names nothing and a `canvas` that reports nothing are structure, not
+/// content, and a screen reader that announces twenty unnamed groups is worse than one
+/// that announces the six controls in them. `aria-hidden` is how the browser is told.
+pub def aria_hidden (n : A11yNode) : Bool :=
+    match n.role {
+        Role.group => String.is_empty n.name,
+        Role.canvas => Bool.and (String.is_empty n.name) (String.is_empty n.value),
+        _ => false,
+    }
+
+/// The attributes that carry `n`'s state, in a fixed order.
+///
+/// `role` and `aria-hidden` are always present, because "this node is a decorative
+/// group" has to be STATED for a publisher that mirrors every node -- omitting the
+/// attribute would leave a stale value from the previous frame on a node the tree now
+/// considers hidden, and `aria-hidden` is exactly the attribute a stale `false` is
+/// worst for. Everything else is present only when the node has something to say, and a
+/// publisher that clears the ones it does not get is what keeps a checkbox from
+/// announcing a value it no longer has.
+pub def aria_attrs (n : A11yNode) : List Attr :=
+    List.cons (attr "role" (aria_role n.role (A11yNode.is_focusable n)))
+        (List.cons (attr "aria-hidden" (bool_text (aria_hidden n)))
+            (state_attrs n))
+
+/// The attributes after `role` and `aria-hidden`.
+def state_attrs (n : A11yNode) : List Attr :=
+    match n.role {
+        Role.button => name_attrs n.name List.empty,
+        Role.check_box =>
+            List.cons (attr "aria-checked" (bool_text n.checked)) (name_attrs n.name List.empty),
+        Role.text_field =>
+            List.cons (attr "aria-value" n.value) (name_attrs n.name List.empty),
+        Role.slider =>
+            List.cons (attr "aria-valuenow" n.value) (name_attrs n.name List.empty),
+        Role.image => name_attrs n.name List.empty,
+        Role.label => text_attrs n,
+        Role.group => name_attrs n.name List.empty,
+        Role.scroll_view => name_attrs n.name List.empty,
+        Role.canvas => name_attrs n.name List.empty,
+        Role.splitter =>
+            List.cons (attr "aria-valuenow" n.value) (name_attrs n.name List.empty),
+    }
+
+/// `aria-label`, when there is a name to give.
+///
+/// A node with an EMPTY name gets no `aria-label` at all rather than an empty one: an
+/// empty `aria-label` on a button is what makes a screen reader announce "button" and
+/// stop, hiding the fact that the author forgot the label.
+def name_attrs (name : String) : (List Attr) -> List Attr :=
+    fn rest => if String.is_empty name then rest else List.cons (attr "aria-label" name) rest
+
+/// A `label`'s text is its CONTENT, not its name: `aria-label` on a `text` role is
+/// ignored, and the string has to be text in the mirrored tree.
+def text_attrs (n : A11yNode) : List Attr :=
+    if String.is_empty n.name then List.empty else List.cons (attr "aria-content" n.name) List.empty
+
+/// One attribute, named and valued.
+def attr (name : String) (value : String) : Attr :=
+    let a : Attr := { name := name, value := value } in a
+
+/// The depth of every node, in the same pre-order `Tree.nodes` uses.
+///
+/// A publisher that mirrors the tree needs to know which node is a child of which, and
+/// a PRE-ORDER list plus depths is enough to rebuild it: a node's parent is the nearest
+/// earlier node one level shallower. That is why `describe` is flat and this is
+/// alongside it rather than a nested structure -- the nesting is recoverable, and a flat
+/// list is what a shell can index into.
+pub def Tree.depths (t : Tree) : List I64 := depths_of t.root 0i64
+
+#[terminating]
+def depths_of (n : A11yNode) (d : I64) : List I64 :=
+    List.cons d (depth_children n.children (I64.add d 1i64))
+
+#[terminating]
+def depth_children (ns : List A11yNode) (d : I64) : List I64 :=
+    match ns {
+        List.empty => List.empty,
+        List.cons n rest => List.append (depths_of n d) (depth_children rest d),
+    }
+
+/// Every node's attributes, in pre-order: one list per node, aligned with `Tree.nodes`.
+pub def Tree.aria (t : Tree) : List (List Attr) :=
+    attrs_of (Tree.nodes t)
+
+#[terminating]
+def attrs_of (ns : List A11yNode) : List (List Attr) :=
+    match ns {
+        List.empty => List.empty,
+        List.cons n rest => List.cons (aria_attrs n) (attrs_of rest),
     }

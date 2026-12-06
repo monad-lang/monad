@@ -93,6 +93,79 @@ if (presented < 3) {
   fail(`the loop turned ${turned} times and presented ${presented} frames; expected at least 3`);
 }
 
+
+// ═══ The accessibility tree ═══
+//
+// Assertion 3, and the reason this gate exists at all: a Canopy app draws into ONE
+// `<canvas>`, which a screen reader cannot read. The accessible structure is therefore a
+// MIRRORED DOM tree beside the canvas, and what could go wrong only at this boundary is
+// whether it is actually published -- the decisions (which role, which attribute, whether
+// a node is hidden) are `canopy::a11y`'s unit tests, and the ARIA spelling is asserted
+// there too.
+//
+// What is asserted HERE, because only a real DOM can answer it:
+//
+//   * the canvas is `aria-hidden`, so a screen reader does not stop at an unnamed region;
+//   * the mirror exists and holds MORE THAN ONE node (a mirror that published only its
+//     root would pass a "is it there" check while announcing nothing);
+//   * every node carries a `role`, and at least one carries the button label the view
+//     actually has -- i.e. the CONTENT crossed the boundary, not just the structure;
+//   * no node carries a role of the neutral vocabulary's spelling: `check_box` leaked
+//     instead of ARIA's `checkbox` is the exact bug a shell translation introduces.
+const canvas = document.querySelector('#canopy');
+if (!canvas) fail('the canvas was not created');
+if (canvas.getAttribute('aria-hidden') !== 'true') {
+  fail(`the canvas is not aria-hidden (got ${canvas.getAttribute('aria-hidden')}); ` +
+    'a screen reader would announce an unnamed region');
+}
+
+const mirror = document.querySelector('#canopy-a11y');
+if (!mirror) fail('no #canopy-a11y mirror was published');
+
+/// Every element under the mirror, depth-first.
+const flatten = (n, out = []) => {
+  for (const child of n.childNodes || []) {
+    if (child.nodeType !== 1) continue;
+    out.push(child);
+    flatten(child, out);
+  }
+  return out;
+};
+const published = flatten(mirror);
+if (published.length < 2) {
+  fail(`the mirror published ${published.length} node(s); a view with a heading, a label ` +
+    'and a button must publish several');
+}
+
+// Every node states its role: an element with no role is invisible to the a11y tree as
+// anything but a generic container, which is not what a mirror is for.
+for (const n of published) {
+  if (!n.getAttribute('role')) {
+    fail(`a published node has no role (tag ${n.tagName}, attrs ${JSON.stringify(n.attrs)})`);
+  }
+}
+
+// The neutral vocabulary's spellings must NOT appear: ARIA has `checkbox`, not `check_box`.
+const NEUTRAL = ['check_box', 'text_field', 'scroll_view', 'splitter'];
+for (const n of published) {
+  const role = n.getAttribute('role');
+  if (NEUTRAL.includes(role)) {
+    fail(`the neutral role spelling "${role}" reached the DOM; a shell must translate it`);
+  }
+}
+
+// The CONTENT crossed: the view's button is labelled "increment".
+const labels = published.map((n) => n.getAttribute('aria-label')).filter(Boolean);
+if (!labels.includes('increment')) {
+  fail(`no published node is labelled "increment"; labels were ${JSON.stringify(labels)}`);
+}
+
+// A button got ARIA's spelling, and its name came from the element tree.
+const buttons = published.filter((n) => n.getAttribute('role') === 'button');
+if (buttons.length === 0) fail('no node published role="button" for the view\'s button');
+
+console.log(`canopy-web: published ${published.length} a11y node(s) into a mirrored tree`);
+
 // A frame with no timer due must present nothing: `WebTurn.fired` is what makes a
 // quiet frame cheap, and a loop that repainted unconditionally would pass every
 // check above while burning a full rasterization per frame.
