@@ -30,6 +30,21 @@ pub struct Logger {
     format : LogFormat,
 }
 
+/// `LogLevel` is a plain tag with no payload, so sharing it duplicates
+/// nothing (the same shape as `std::ansi`'s `Copy Color`). Without this,
+/// every `Logger.log` that ranks both its argument and the minimum counts
+/// two uses of an affine binder.
+pub instance Copy LogLevel {
+    def copy (l : LogLevel) : Pair LogLevel LogLevel :=
+        match l {
+            LogLevel.trace => Pair.pair LogLevel.trace LogLevel.trace,
+            LogLevel.debug => Pair.pair LogLevel.debug LogLevel.debug,
+            LogLevel.info => Pair.pair LogLevel.info LogLevel.info,
+            LogLevel.warn => Pair.pair LogLevel.warn LogLevel.warn,
+            LogLevel.error => Pair.pair LogLevel.error LogLevel.error,
+        }
+}
+
 /// A logger writing to stdout (`write_stdout` does not append a newline;
 /// the formatter supplies it).
 pub def Logger.stdout (min_level : LogLevel) : Logger :=
@@ -55,10 +70,15 @@ def append_line (path : String) (line : String) : IO Unit := do {
     match opened {
         Result.err _ => IO.pure unit,
         Result.ok s => do {
+            // Write then close is two reads of one `FdStream`, which the
+            // affine rule counts as two uses. A `Shared` handle is the
+            // documented idiom for exactly this shape -- `std`'s own
+            // `IO.write_all` shares the stream the same way.
+            let sh := Shared.of s;
             let buf := ByteBuf.of_string_own line;
-            let _ <- Stream.write s buf;
+            let _ <- Stream.write (Shared.get sh) buf;
             let _ := ByteBuf.free_own buf;
-            Stream.close s
+            Stream.close (Shared.get sh)
         },
     }
 }
@@ -72,7 +92,15 @@ pub def Logger.file (min_level : LogLevel) (path : String) : Logger :=
 /// fields added later print later (the formatter walks the reverse of the
 /// prepend list).
 pub def Logger.with_field (logger : Logger) (key : String) (value : String) : Logger :=
-    { logger with fields := List.cons (Pair.pair key value) logger.fields }
+    match logger {
+        { min_level, sink, fields, format } =>
+            {
+                min_level := min_level,
+                sink := sink,
+                format := format,
+                fields := List.cons (Pair.pair key value) fields,
+            },
+    }
 
 /// One field's rendered piece, ` key=value`.
 def field_piece (p : Pair String String) : String :=
@@ -124,15 +152,18 @@ pub def Logger.should_emit (logger : Logger) (level : LogLevel) : Bool :=
 
 /// Filter, format, sink. Below the minimum this is `IO.pure unit`.
 def Logger.log (logger : Logger) (level : LogLevel) (msg : String) : IO Unit :=
-    if Bool.not (Logger.should_emit logger level)
-    then IO.pure unit
-    else do {
-        let ts <- IO.current_time;
-        let line : String := match logger.format {
-            LogFormat.plain_text => Logger.format_line level msg logger.fields ts,
-            LogFormat.json_lines => Logger.format_json_line level msg logger.fields ts,
-        };
-        logger.sink line
+    match logger {
+        { min_level, sink, fields, format } =>
+            if Bool.not (Bool.not (I64.lt (LogLevel.rank level) (LogLevel.rank min_level)))
+            then IO.pure unit
+            else do {
+                let ts <- IO.current_time;
+                let line : String := match format {
+                    LogFormat.plain_text => Logger.format_line level msg fields ts,
+                    LogFormat.json_lines => Logger.format_json_line level msg fields ts,
+                };
+                sink line
+            },
     }
 
 pub def Logger.trace (logger : Logger) (msg : String) : IO Unit := Logger.log logger LogLevel.trace msg

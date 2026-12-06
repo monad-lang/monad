@@ -5,6 +5,7 @@ use log::level {LogLevel}
 use log::logger {LogFormat, Logger}
 use json::json {Json, Json.parse, Json.get_object, Json.get_str, Json.object_get}
 use std::io {IO.read_file}
+use std::map {BTreeMap}
 use std::path {Path}
 use std::process {process_id, exec_cmd}
 
@@ -44,6 +45,16 @@ def str_of (o : Option Json) : String :=
         Option.none => "",
     }
 
+/// `level` and `msg` out of one parsed object. `Json.object_get` takes the
+/// map by value, so two calls are two uses of an affine binder; one
+/// `Shared` handle threads both (the idiom `std`'s own `IO.write_all` uses
+/// for the same shape).
+def level_and_msg (o : BTreeMap String Json) : Pair String String :=
+    let sh := Shared.of o in
+    Pair.pair
+        (str_of (Json.object_get "level" (Shared.get sh)))
+        (str_of (Json.object_get "msg" (Shared.get sh)))
+
 /// The format switch reaches the sink: one parseable JSON object, with
 /// the field carried.
 #[test]
@@ -56,9 +67,12 @@ def test_json_lines_logger_writes_one_object : IO Bool := do {
         Result.err _ => false,
         Result.ok j => match Json.get_object j {
             Result.err _ => false,
-            Result.ok obj => str_of (Json.object_get "level" obj) == "INFO"
-                && str_of (Json.object_get "msg" obj) == "hi"
-                && String.contains out "\"k\":\"v\"",
+            Result.ok obj => match level_and_msg obj {
+                Pair.pair lvl msg =>
+                    String.beq lvl "INFO"
+                        && String.beq msg "hi"
+                        && String.contains out "\"k\":\"v\"",
+            },
         },
     })
 }
