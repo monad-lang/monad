@@ -72,8 +72,10 @@ readonly UPLOAD_BUDGET_MS=300
 # CI machine has room.
 # `MASK1` is the cold frame's coverage stage. Phase 14 took it 131 -> 92 ms by flattening
 # a glyph's outline ONCE for both the rings and the bounds (it had been doing it twice,
-# discarding one result). 500 is ~5x the measured value.
-readonly MASK1_BUDGET_MS=500
+# discarding one result), and Phase 15 took it to 97 by skipping the contours a row cannot
+# reach -- with the extents HOISTED per glyph, because the per-row form measures 14%
+# SLOWER. 400 is ~4x the measured value.
+readonly MASK1_BUDGET_MS=400
 readonly BLIT_BUDGET_MS=400
 readonly SHAPE_BUDGET_MS=300
 readonly CLIP_BUDGET_MS=600
