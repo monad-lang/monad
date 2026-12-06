@@ -683,8 +683,13 @@ def test_a_release_over_an_untouched_region_creates_no_slot : Bool :=
 // `event.unclaimed_key`.
 
 /// The index of the widget under `(x, y)` -- what a click would focus, so a test
-/// names widgets by WHERE THEY ARE rather than by guessing a pre-order index.
-/// `Frame.elements`' flattened order is not part of this module's contract.
+/// names widgets by WHERE THEY ARE rather than by counting pre-order entries.
+///
+/// The pre-order itself IS a contract (`render.elements` states it: later is on top,
+/// and that is what makes `hit_index`'s "last match wins" sound). What is not a
+/// contract is how many entries a widget contributes -- a `styled`, a `keyed` and a
+/// popup all change the count -- so a test that hard-codes an index is asserting
+/// today's lowering rather than the rule. Naming a widget by its position does not.
 def under (e : Element ActMsg) (x : F64) (y : F64) : I64 :=
     topmost (els e) (frame_rects e) (at x y)
 

@@ -28,11 +28,33 @@ use lib::widget {
 
 // ═══ Flattening ═══
 
-/// Every element of `e`, pre-order (an element, then its children).
+/// Every element of `e`, pre-order (an element, then its children, left to right).
 ///
 /// The INDEX in this list is the element's path for the frame: hit-testing,
 /// drawing and focus all address nodes by it. It is derived, not stored, so it
 /// costs no allocation per node and cannot fall out of step with the tree.
+///
+/// ## The order IS the contract
+///
+/// This is not an implementation detail a caller should avoid depending on. The
+/// pre-order is what makes two separate things true, and both would break together:
+///
+///   * **Paint order.** The display list is built in this order, so a later element
+///     draws over an earlier one -- which is how a `stack`'s later layer covers an
+///     earlier one, and how a popup layered over a page is visible.
+///   * **Hit order.** `route.hit_index` keeps the LAST element whose rect contains the
+///     point, precisely because pre-order means "later is on top". That rule is only
+///     sound because paint order and this walk agree.
+///
+/// So a change here is a change to what a click lands on. `event_tests.mo` and
+/// `a11y_tests.mo` derive a widget's index from `event.topmost` rather than assuming a
+/// position, which is the habit to keep for a test; but a caller that needs "the
+/// topmost thing at this point" is entitled to rely on the order this returns, and the
+/// tests in `render_tests`/`widgets_tests` pin it.
+///
+/// What is NOT promised: that a particular widget contributes a particular NUMBER of
+/// entries. A `button` is a button plus its label, a `styled` adds a wrapper, and a
+/// popup adds a layer -- so a count is a fact about today's lowering, not a contract.
 #[terminating]
 pub def elements (e : Element Msg) : List (Element Msg) :=
     List.cons e (element_descendants e)

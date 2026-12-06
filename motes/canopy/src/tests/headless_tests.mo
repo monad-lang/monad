@@ -22,6 +22,7 @@ use lib::widget {
     WidgetId, WidgetState, WidgetState.max_scroll, WidgetStates,
 }
 use lib::route {hits, key_of}
+use lib::event {topmost}
 use lib::types {key_hash}
 
 // ═══ Shared bits ═══
@@ -378,6 +379,86 @@ def all_aligned (shapes : List (Element CounterMsg)) : Bool :=
         List.empty => true,
         List.cons e rest =>
             Frame.aligned (layout_frame metrics e (area 200.0 200.0)) && all_aligned rest,
+    }
+
+// ═══ The pre-order contract ═══
+//
+// `render.elements` states that the walk is pre-order and that later means on top.
+// That single fact is what makes TWO separate things true at once -- the display list
+// paints in this order, and `route.hit_index` keeps the last containing rect -- and if
+// the walk ever stopped being pre-order, a click would land on the wrong widget with
+// nothing else to show for it. So it is asserted directly here, on the smallest tree
+// where "parent, then children, left to right" is a claim a reader can check by eye.
+
+/// A stack's LATER layer is the topmost thing under a point both layers contain:
+/// that is the hit-order half of the contract, and it is the half a popup depends on.
+#[test]
+def test_a_stacks_later_layer_is_the_topmost_hit : Bool :=
+    // Two BUTTONS, because `topmost` answers the topmost INTERACTIVE element and a bare
+    // text is not one -- a popup is made of pressable things, which is why this is the
+    // shape the contract has to hold for.
+    let lower : Element CounterMsg :=
+        Element.button (Element.text "lower" 16.0 black) (Option.some CounterMsg.reset) in
+    let upper : Element CounterMsg :=
+        Element.button (Element.text "upper" 16.0 black) (Option.some CounterMsg.reset) in
+    let v : Element CounterMsg := Element.stack [lower, upper] in
+    let f : Frame CounterMsg := layout_frame metrics v (area 100.0 100.0) in
+    // Both layers span the whole area, so any interior point is inside both, and the
+    // topmost is whichever button's wrapper the walk reports later. The upper button's
+    // wrapper is not the LAST element (its label is), so the assertion is that the hit is
+    // the upper button rather than the lower one: strictly later in the walk.
+    let hit : I64 := topmost (Frame.elements f) (Frame.rects_of f) (at 50.0 50.0) in
+    let lower_at : I64 := button_index (Frame.elements f) "lower" 0i64 in
+    let upper_at : I64 := button_index (Frame.elements f) "upper" 0i64 in
+    Bool.and (I64.beq hit upper_at) (I64.lt lower_at upper_at)
+
+/// The index of the BUTTON whose label is `s`, or -1.
+#[terminating]
+def button_index (es : List (Element CounterMsg)) (s : String) (i : I64) : I64 :=
+    match es {
+        List.empty => -1i64,
+        List.cons e rest =>
+            if is_button_labelled e s then i else button_index rest s (I64.add i 1i64),
+    }
+
+def is_button_labelled (e : Element CounterMsg) (s : String) : Bool :=
+    match e {
+        Element.button label on_press =>
+            let _ : Option CounterMsg := on_press in
+            is_text label s,
+        _ => false,
+    }
+
+/// The walk is the tree, pre-order: the root first, and every descendant after the
+/// ancestor it belongs to. Stated as an index comparison so it cannot pass by accident.
+#[test]
+def test_the_element_walk_is_pre_order : Bool :=
+    let child_a : Element CounterMsg := Element.text "a" 16.0 black in
+    let child_b : Element CounterMsg := Element.text "b" 16.0 black in
+    let inner : Element CounterMsg := Element.row 4.0 Align.align_start [child_a, child_b] in
+    let v : Element CounterMsg := Element.column 4.0 Align.align_start [inner] in
+    let f : Frame CounterMsg := layout_frame metrics v (area 100.0 100.0) in
+    let es : List (Element CounterMsg) := Frame.elements f in
+    // The root, the inner row, then its two texts: four entries, in that order.
+    Bool.and (I64.beq (List.length es) 4i64)
+        (Bool.and (is_text (el_at 2i64 es) "a") (is_text (el_at 3i64 es) "b"))
+
+/// The element list at `i`, or a sentinel that no assertion will match.
+#[terminating]
+def el_at (i : I64) (es : List (Element CounterMsg)) : Element CounterMsg :=
+    match es {
+        List.empty => Element.text "<none>" 1.0 black,
+        List.cons e rest => if I64.beq i 0i64 then e else el_at (I64.sub i 1i64) rest,
+    }
+
+/// Whether `e` draws exactly `s`.
+def is_text (e : Element CounterMsg) (s : String) : Bool :=
+    match e {
+        Element.text t px c =>
+            let _ : F64 := px in
+            let _ : Color := c in
+            String.beq t s,
+        _ => false,
     }
 
 // ═══ Geometry helpers ═══
