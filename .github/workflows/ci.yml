@@ -972,6 +972,22 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-mlir-ptx.sh --require "$MONAD_CI_BIN"
 
+      # The tiny-model inference gate: does `motes/llm` actually run a
+      # transformer end to end? The fixture (a generated checkpoint plus its
+      # expected logits) is committed, `motes/llm` is Monad source in this
+      # tree, and the whole computation is pure -- so unlike the GPU gates this
+      # one CANNOT skip honestly, and it runs with `--require`.
+      #
+      # This is the gate that makes "the model runs" a fact rather than a
+      # claim: it compares the last row's logits AND the argmax against
+      # `expected.txt`, and a mismatch is a failure. Without it, a forward pass
+      # that silently dropped a residual would still look finished.
+      - name: Tiny-model inference (forward pass vs. golden logits)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-llm-inference.sh --require "$MONAD_CI_BIN"
+
       # Phase 7: the ROCDL measurement gate, hardware-free and emitter-free.
       # No AMD device and no ROCm toolchain are needed -- this asks the pinned
       # MLIR 21.1.8 what it can actually do, which Phase 7 cannot be designed

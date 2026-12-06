@@ -1,0 +1,11 @@
+{
+  "d_model": 8,
+  "n_layers": 2,
+  "n_heads": 2,
+  "n_kv_heads": 2,
+  "d_ff": 16,
+  "vocab_size": 32,
+  "norm_eps": 1e-05,
+  "rope_theta": 10000.0,
+  "tie_embeddings": false
+}
