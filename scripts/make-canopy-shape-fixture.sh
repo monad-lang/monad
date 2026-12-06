@@ -121,20 +121,64 @@ header = '''/// The shaping fixture font, as bytes: a FreeSerif subset.
 /// Every number in `../tests/shape_tests.mo` is what `hb-shape <this file>`
 /// printed, so a mismatch means the BINDING is wrong rather than that the font
 /// drifted -- and the script regenerates the fixture and those rows together.
+///
+/// ## Why it is not one literal
+///
+/// The bytes are a chunked, balanced `List.append` tree rather than a single
+/// array: see the generator's `CHUNK` note for the bootstrap host's per-def
+/// ceiling and the corpus check that made it matter.
 '''
 
-body = ["pub def fixture : List U8 := [\n"]
-row = []
-for b in data:
-    row.append("0x%02Xu8," % b)
-    if len(row) == 12:
-        body.append("    " + " ".join(row) + "\n")
-        row = []
-if row:
-    body.append("    " + " ".join(row) + "\n")
-body.append("]\n")
+# The bytes are emitted as a BALANCED TREE of `List U8` chunks, not one long
+# literal, for the reason `scripts/subset-ui-font.py`'s `CHUNK` note gives in
+# full: the Rust bootstrap host's checker is quadratic in how many byte
+# literals ONE def carries, so a flat 17K-element array is uncheckable.
+#
+# This was not theoretical here. The first version of this script emitted
+# `fixture` as a single literal, and `motes/canopy_shape/src/fixtures/
+# free_serif.mo` (17436 elements) made `scripts/check-corpus.sh` -- CI's `Rust
+# corpus check` under an 8G cap -- die before it had checked a single file: the
+# step reported exit 137 and the host aborted with "memory allocation failed".
+# The self-hosted compiler checked the same file happily, and
+# `scripts/check-canopy-shape.sh` defaults to that binary, so the Phase 21 gate
+# stayed green while the host-only step was red. Measured on the host at a 4G
+# cap: 1000/1500/2000 elements per def check; 3000/4000/6000 are killed. That is
+# the same ceiling `subset-ui-font.py` recorded (1450 fine, 1500 killed), and
+# the same remedy: `CHUNK` well inside it, joined by a balanced tree -- a LEFT
+# fold `p0 ++ p1 ++ ...` is just as bad at the top of the spine, while a
+# logarithmic-depth tree checks comfortably.
+CHUNK = 100
+chunks = [data[i:i + CHUNK] for i in range(0, len(data), CHUNK)]
+parts = []
+names = []
+for idx, c in enumerate(chunks):
+    name = "fixture_part_%d" % idx if idx else "fixture_part"
+    rows = ["def %s : List U8 := [" % name]
+    for i in range(0, len(c), 12):
+        rows.append("    " + " ".join("0x%02Xu8," % b for b in c[i:i + 12]))
+    rows.append("]")
+    parts.append("\n".join(rows))
+    names.append(name)
 
-open(out, 'w').write(header.replace("__SIZE__", size) + "".join(body))
+level = 0
+while len(names) > 1:
+    nxt = []
+    for i in range(0, len(names), 2):
+        if i + 1 < len(names):
+            name = "fixture_join_%d_%d" % (level, i // 2)
+            parts.append(
+                "def %s : List U8 := List.append %s %s" % (name, names[i], names[i + 1])
+            )
+            nxt.append(name)
+        else:
+            nxt.append(names[i])
+    names = nxt
+    level += 1
+
+body = "\n\n".join(parts)
+body += "\n\npub def fixture : List U8 := %s\n" % names[0]
+
+open(out, 'w').write(header.replace("__SIZE__", size) + body)
 PY
 
 echo "make-canopy-shape-fixture: wrote $OUT ($size bytes)"
