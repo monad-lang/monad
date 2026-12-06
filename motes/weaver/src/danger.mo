@@ -270,7 +270,10 @@ def gh_api_method (ts : List String) : Option String :=
         List.empty => Option.none,
         List.cons t rest =>
             if String.beq t "-X" then match rest { Option.none => Option.some "", Option.some v => Option.some v }
-            else if String.beq t "--method" then match rest { Option.none => Option.some "", Option.some v => Option.some v }
+            else if String.beq t "--method" then match rest {
+                Option.none => Option.some "",
+                Option.some v => Option.some v,
+            }
             else if String.starts_with "-X" t then Option.some (String.drop 2 t)
             else if String.starts_with "--method=" t then Option.some (String.drop 9 t)
             else gh_api_method rest,

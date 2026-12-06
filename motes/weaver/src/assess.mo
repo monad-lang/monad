@@ -74,7 +74,8 @@ def file_pick (root : Option Path) (scratch : Option Path) (cap : Capability) (p
     }
 
 pub def Assess.unknown : Assessment :=
-    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.none, read_only := false } in
+    let a : Assessment := { scope := Reach.unknown, danger := Option.none,
+        outside_write := Option.none, read_only := false } in
     a
 
 /// A file tool's target.
@@ -171,7 +172,10 @@ struct Walk {
 }
 
 def walk_start (root : Option Path) (scratch : Option Path) (base : Option Path) : Walk :=
-    let w : Walk := { root := root, scratch := scratch, base := base, outside := List.empty, unknown := false, danger := Option.none, outside_write := Option.none, saw_path := false, saw_workspace := false, saw_scratch := false, expand_scratch := true, prev := "", read_only := true } in
+    let w : Walk := { root := root, scratch := scratch, base := base, outside := List.empty,
+        unknown := false, danger := Option.none, outside_write := Option.none, saw_path := false,
+        saw_workspace := false, saw_scratch := false, expand_scratch := true, prev := "",
+        read_only := true } in
     w
 
 def walk_result (w : Walk) : Assessment :=
@@ -182,7 +186,8 @@ def walk_result (w : Walk) : Assessment :=
         else if Bool.not (List.is_empty w.outside) then Reach.outside (List.reverse w.outside)
         else if only_scratch w then Reach.scratch
         else Reach.inside in
-    let a : Assessment := { scope := scope, danger := w.danger, outside_write := w.outside_write, read_only := w.read_only } in
+    let a : Assessment := { scope := scope, danger := w.danger, outside_write := w.outside_write,
+        read_only := w.read_only } in
     a
 
 /// Every path the pick names is in the scratch dir, or none is named and

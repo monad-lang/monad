@@ -21,7 +21,8 @@ def decision_eq (a : Decision) (b : Decision) : Bool :=
 
 /// A pick inside the workspace, flagged by no rule: the plain cell.
 def plain : Assessment :=
-    let a : Assessment := { scope := Reach.inside, danger := Option.none, outside_write := Option.none, read_only := false } in
+    let a : Assessment := { scope := Reach.inside, danger := Option.none,
+        outside_write := Option.none, read_only := false } in
     a
 
 def reaching (scope : Reach) : Assessment :=
@@ -43,7 +44,9 @@ def plan_refusal : String :=
 
 /// The `exec` refusal, which is the one plan mode can now OVERRIDE.
 def plan_exec_refusal : String :=
-    "plan mode: only read-only commands run (git log/diff/show/status/blame, gh pr view/list/diff/checks; no redirects, pipes to writers, or substitutions). Produce a plan, then switch with /mode"
+    String.concat "plan mode: only read-only commands run (git log/diff/show/status/blame, "
+        (String.concat "gh pr view/list/diff/checks; no redirects, pipes to writers, or "
+            "substitutions). Produce a plan, then switch with /mode")
 
 /// The decision table, all 16 cells (Capability x Mode), one test per
 /// mode. Deliberately four short chains instead of one 16-term `&&`: the
@@ -101,8 +104,13 @@ def test_allow_edit_asks_for_an_edit_outside_the_workspace : Bool :=
 /// would anyway (manual already asks, plan refuses).
 #[test]
 def test_auto_refuses_a_flagged_pick : Bool :=
-    let flagged : Assessment := { scope := Reach.inside, danger := Option.some "git push --force rewrites remote history", outside_write := Option.none, read_only := false } in
-    let writes_out : Assessment := { scope := Reach.outside [Path.path "/etc/motd"], danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/motd", read_only := false } in
+    let flagged : Assessment := { scope := Reach.inside,
+        danger := Option.some "git push --force rewrites remote history",
+        outside_write := Option.none, read_only := false } in
+    let writes_out : Assessment := { scope := Reach.outside [Path.path "/etc/motd"],
+        danger := Option.none,
+        outside_write := Option.some "writes outside the workspace: /etc/motd",
+        read_only := false } in
     cell_at Capability.exec Mode.auto flagged (Decision.refuse "auto mode: refused a dangerous command: git push --force rewrites remote history")
         && cell_at Capability.write Mode.auto writes_out (Decision.refuse "auto mode: refused: writes outside the workspace: /etc/motd")
         && cell_at Capability.write Mode.auto flagged (Decision.refuse "auto mode: refused a dangerous command: git push --force rewrites remote history")
@@ -212,11 +220,15 @@ def roundtrip (m : Mode) : Bool :=
 // ── auto mode with a classifier verdict ─────────────────────────────────
 
 def flagged : Assessment :=
-    let a : Assessment := { scope := Reach.inside, danger := Option.some "deletes files", outside_write := Option.none, read_only := false } in
+    let a : Assessment := { scope := Reach.inside,
+        danger := Option.some "deletes files", outside_write := Option.none,
+        read_only := false } in
     a
 
 def outside_write : Assessment :=
-    let a : Assessment := { scope := Reach.unknown, danger := Option.none, outside_write := Option.some "writes outside the workspace: /etc/x", read_only := false } in
+    let a : Assessment := { scope := Reach.unknown, danger := Option.none,
+        outside_write := Option.some "writes outside the workspace: /etc/x",
+        read_only := false } in
     a
 
 def auto_cell (cap : Capability) (a : Assessment) (v : Option Verdict) (d : AutoDanger) (expected : Decision) : Bool :=
@@ -264,7 +276,8 @@ def test_outside_code_and_the_net_are_classified : Bool :=
 
 /// A read-only pick: the allowlist vouched for every command in it.
 def readonly : Assessment :=
-    let a : Assessment := { scope := Reach.inside, danger := Option.none, outside_write := Option.none, read_only := true } in
+    let a : Assessment := { scope := Reach.inside, danger := Option.none,
+        outside_write := Option.none, read_only := true } in
     a
 
 #[test]
