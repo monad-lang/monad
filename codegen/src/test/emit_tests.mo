@@ -100,6 +100,7 @@ use lib::emit {
     compile_db_module_with_debug, compile_db_term_ir, constructor_tag_at,
     dbg_loc_of_body, decls_have_no_i8_star, empty_arities,
     ends_with_terminator, i64_ne, prepend_loc_marker,
+    valid_chip, chip_vendor,
     validate_reachable_elaborated,
 }
 use lang::checked {
@@ -729,3 +730,39 @@ def test_reachable_elaboration_gate_is_unconditional : Bool :=
         Result.err _ => false,
     } in
     hit && miss
+
+// ─── chip spellings, both vendors (Phase 7 A2) ───────────────────────
+
+/// An NVIDIA chip is `sm_` plus digits and nothing else.
+#[test]
+def test_valid_chip_accepts_nvidia : Bool :=
+    valid_chip "sm_80" && valid_chip "sm_90" && valid_chip "sm_100"
+        && Bool.not (valid_chip "sm_")
+        && Bool.not (valid_chip "sm_8a")
+        && Bool.not (valid_chip "sm80")
+
+/// **An AMD chip may carry LETTERS in its model.** `gfx90a` is a real, common
+/// part (MI200); a digits-only rule copied from the NVIDIA path rejects it, and
+/// the build then refuses a device the toolchain supports.
+#[test]
+def test_valid_chip_accepts_amd_including_letters : Bool :=
+    valid_chip "gfx1100" && valid_chip "gfx1101" && valid_chip "gfx90a"
+        && valid_chip "gfx908"
+        && Bool.not (valid_chip "gfx")
+        && Bool.not (valid_chip "gfx_1100")
+
+/// Neither vendor's shape is refused, and the vendor is reported for a
+/// diagnostic -- `""` for a spelling that is not a device at all.
+#[test]
+def test_chip_vendor_names_the_vendor : Bool :=
+    String.beq (chip_vendor "sm_80") "nvidia"
+        && String.beq (chip_vendor "gfx1100") "amd"
+        && String.beq (chip_vendor "core_i9") ""
+        && String.beq (chip_vendor "") ""
+
+/// The two vendors' shapes do not overlap: a chip that passes one is refused by
+/// the other's reading, so no spelling is silently accepted as both.
+#[test]
+def test_a_chip_belongs_to_at_most_one_vendor : Bool :=
+    valid_chip "sm_80" && Bool.not (String.beq (chip_vendor "sm_80") "amd")
+        && valid_chip "gfx1100" && Bool.not (String.beq (chip_vendor "gfx1100") "nvidia")

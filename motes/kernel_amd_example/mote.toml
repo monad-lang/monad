@@ -1,0 +1,13 @@
+# The AMD execution fixture (plans/bootstrapping/mlir-codegen.md, Phase 7 A5).
+#
+# The twin of `kernel_gpu_example`, targeting ROCDL/gfx1100 instead of
+# NVVM/sm_75. Not run by the default test sweep: it has no `#[test]` defs, so
+# `monad test` reports it as "no tests" and the opt-in
+# `scripts/check-gpu-execution.sh --vendor amd` builds and runs it only where a
+# ROCm library and an AMD device exist. `#[cfg]` cannot gate this (there is no
+# hardware predicate), which is why the gate is the script rather than the
+# manifest.
+[mote]
+name = "kernel_amd_example"
+version = "0.1.0"
+edition = "2026"

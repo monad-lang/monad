@@ -279,6 +279,18 @@ pub instance Copy LLVMFunction {
 
 pub type LLVMGlobal {
     mk (name : String) (value : String) (byte_len : I64) (constant : Bool),
+    /// A symbol DEFINED ELSEWHERE: `@name = external global i8, align 1`.
+    ///
+    /// Needed because a module may reference data that another object provides
+    /// -- the AMD kernel path's `_binary_<path>_start/_end/_size` triple, which
+    /// `llvm-objcopy -I binary` defines in a separate object. `llc` rejects a
+    /// reference to an undeclared symbol ("use of undefined value"), and the
+    /// CUDA/PTX path never hit this because its blob is IN the module as a
+    /// `constant`.
+    ///
+    /// `align 1` rather than a wider alignment: the symbols are byte arrays of
+    /// no declared length, and the consumer only ever takes their ADDRESS.
+    external (name : String),
 }
 
 pub type LLVMDeclaration {
@@ -1010,6 +1022,8 @@ def llvm_escape_string (s : String) : String :=
 
 #[partial]
 def show_llvm_global (g : LLVMGlobal) : String := match g {
+    LLVMGlobal.external name =>
+        String.concat (llvm_symbol_ref name) " = external global i8, align 1",
     LLVMGlobal.mk name value byte_len constant =>
         if constant
         then String.concat (llvm_symbol_ref name)

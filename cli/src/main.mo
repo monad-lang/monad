@@ -203,6 +203,7 @@ def link_compiled_module (mod_result : Result CodegenError CompiledProgram) (lin
                 export_syms := export_syms,
                 extra_objects := prog.kernel_objects,
                 cuda := prog.cuda,
+                amd := prog.amd,
                 compiler_commit := build_commit,
                 verbose := verbose, spec := target }
         },
@@ -236,7 +237,7 @@ def compile_parsed_decls (decl_list : List Decl) (base_dir : String) (output_dir
         link_libs := List.empty, link_pkgs := List.empty,
         export_syms := List.empty,
         extra_objects := List.empty,
-        cuda := false,
+        cuda := false, amd := false,
         compiler_commit := build_commit,
         verbose := verbose, spec := target }
 }
@@ -3473,7 +3474,7 @@ def Build.test_tail_build (f : String) (loaded : LoadedModules) (out_dir : Strin
                 link_libs := link_libs, link_pkgs := link_pkgs,
                 export_syms := List.empty,
                 extra_objects := List.empty,
-                cuda := false,
+                cuda := false, amd := false,
                 compiler_commit := build_commit,
                 verbose := verbose, spec := native };
             if not (link_result == 0) then do { return (TestFileOutcome.fail_outcome "compilation failed") }

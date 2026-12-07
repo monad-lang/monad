@@ -33,6 +33,7 @@ pub use lib::print {print_module}
 pub use lib::target {MlirTarget}
 pub use lib::pipeline {
     MlirPipeline, cpu_pipeline_string, gpu_pipeline_string,
+    rocdl_pipeline, rocdl_pipeline_string,
 }
 pub use lib::tool {
     MlirToolRun, mlir_opt_available, mlir_opt_version, run_mlir_opt,

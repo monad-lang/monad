@@ -12,28 +12,57 @@
 # -> sm_75) because Phase 4's PTX goldens pin sm_80, which a Turing device
 # cannot load.
 #
-# Usage: check-gpu-execution.sh [--require] [--require-gpu] [path/to/monad]
+# ## `--vendor amd` (Phase 7 A5)
+#
+# The same script drives the AMD twin. What changes is the fixture
+# (`motes/kernel_amd_example`), the chip source (`rocminfo` instead of
+# `nvidia-smi`, `gfx####` instead of `sm_###`), the shim symbol
+# (`monad_rocm_launch`), the artifact (a HSACO + an embedded object rather than
+# PTX text), and the definitive-library variable (`MONAD_ROCM_LIB` rather than
+# `MONAD_CUDA_LIB`). Everything else -- the reference comparison, the
+# non-vacuity greps, the "the shim is what ran" probe -- is the SAME check,
+# because the point of A5 is one oracle for every vendor rather than one test
+# per backend.
+#
+# Usage: check-gpu-execution.sh [--vendor cuda|amd] [--require] [--require-gpu]
+#                               [path/to/monad]
 set -euo pipefail
 
 require=0
 require_gpu=0
+vendor=cuda
 monad=monad
 
-for arg in "$@"; do
-    case "$arg" in
+while [ $# -gt 0 ]; do
+    case "$1" in
         --require) require=1 ;;
         --require-gpu) require_gpu=1 ;;
+        --vendor)
+            # A separate token: consume it here, or `amd` would fall through to
+            # the positional arm and be taken as the binary path.
+            [ $# -ge 2 ] || { echo "--vendor needs a value (cuda or amd)" >&2; exit 2; }
+            vendor="$2"
+            shift
+            ;;
+        --vendor=*) vendor="${1#--vendor=}" ;;
         -h|--help)
-            echo "usage: $0 [--require] [--require-gpu] [path/to/monad]"
+            echo "usage: $0 [--vendor cuda|amd] [--require] [--require-gpu] [path/to/monad]"
             exit 0
             ;;
         -*)
-            echo "unknown option: $arg" >&2
+            echo "unknown option: $1" >&2
             exit 2
             ;;
-        *) monad="$arg" ;;
+        *) monad="$1" ;;
     esac
+    shift
 done
+
+case "$vendor" in
+    cuda) ;;
+    amd) ;;
+    *) echo "unknown vendor: $vendor (expected cuda or amd)" >&2; exit 2 ;;
+esac
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"
@@ -53,7 +82,11 @@ skip() {
 
 skip_gpu() {
     if [ "$require_gpu" = 1 ]; then
-        fail "$* (this job requires a CUDA device)"
+        # Name the vendor: an AMD run that says "requires a CUDA device" sends
+        # the reader looking at the wrong half of the toolchain.
+        local what="CUDA"
+        [ "${vendor:-cuda}" = "amd" ] && what="ROCm"
+        fail "$* (this job requires a $what device)"
     fi
     echo "SKIP: $*"
     exit 0
@@ -61,6 +94,57 @@ skip_gpu() {
 
 command -v mlir-opt >/dev/null 2>&1 || skip "mlir-opt is not on PATH"
 command -v llc >/dev/null 2>&1 || skip "llc is not on PATH"
+
+# ─── vendor dispatch ────────────────────────────────────────────────────
+#
+# The two vendors differ in the FIXTURE, the CHIP SOURCE, the shim SYMBOL, the
+# artifact shape and the definitive-library variable -- and in nothing else.
+# Those five are set here and the shared body below uses them, so the
+# comparison logic cannot drift between the two runs.
+if [ "$vendor" = "amd" ]; then
+    fixture="motes/kernel_amd_example"
+    shim_symbol="monad_rocm_launch"
+    lib_var="MONAD_ROCM_LIB"
+    lib_bogus="/nonexistent/libamdhip64.so"
+    lib_var_message="no ROCm library found"
+    # The HSACO route needs three tools the CUDA route never touches (A0).
+    for tool in llvm-mc ld.lld llvm-objcopy; do
+        command -v "$tool" >/dev/null 2>&1 || skip "$tool is not on PATH (the HSACO route needs it)"
+    done
+    # A device AND the library: `hipInit` fails on a machine whose ROCm is
+    # installed but whose kernel module is not loaded, so both are required
+    # before a run can be called proof of execution.
+    if ! ls /dev/kfd >/dev/null 2>&1; then
+        skip_gpu "no /dev/kfd device node"
+    fi
+    rocm_lib="${MONAD_ROCM_LIB:-}"
+    if [ -z "$rocm_lib" ]; then
+        for candidate in /opt/rocm/lib/libamdhip64.so \
+            /opt/rocm/lib/libamdhip64.so.6; do
+            [ -f "$candidate" ] && rocm_lib="$candidate" && break
+        done
+    fi
+    if [ -z "$rocm_lib" ]; then
+        skip_gpu "no libamdhip64 and MONAD_ROCM_LIB is unset"
+    fi
+    if [ -n "${MONAD_GPU_CHIP:-}" ]; then
+        chip="$MONAD_GPU_CHIP"
+        echo "device: chip $chip (MONAD_GPU_CHIP)"
+    elif command -v rocminfo >/dev/null 2>&1; then
+        chip=$(rocminfo 2>/dev/null | grep -o 'gfx[0-9a-f]*' | head -n 1 || true)
+        if [ -z "$chip" ]; then
+            skip_gpu "rocminfo did not report a gfx target"
+        fi
+        echo "device: $chip (rocminfo)"
+    else
+        skip_gpu "rocminfo is not on PATH and MONAD_GPU_CHIP is unset"
+    fi
+else
+    fixture="motes/kernel_gpu_example"
+    shim_symbol="monad_cuda_launch"
+    lib_var="MONAD_CUDA_LIB"
+    lib_bogus="/nonexistent/libcuda.so.1"
+    lib_var_message="cannot load the CUDA driver"
 
 # A device is required, not just a driver: `cuInit` succeeds on a machine
 # whose driver is installed but whose GPU is absent, and the launch would
@@ -96,16 +180,17 @@ else
     chip="sm_$cap"
     echo "device: $("$smi" --query-gpu=name --format=csv,noheader | head -n 1) ($chip)"
 fi
+fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 log="$tmp/build.log"
-if ! MONAD_GPU_CHIP="$chip" "$monad" build motes/kernel_gpu_example \
+if ! MONAD_GPU_CHIP="$chip" "$monad" build "$fixture" \
     --no-cache --no-kernel-cache -v --target-dir "$tmp/target" \
     -o "$tmp/gpu_example" >"$log" 2>&1; then
     cat "$log"
-    fail "building motes/kernel_gpu_example with MONAD_GPU_CHIP=$chip failed"
+    fail "building $fixture with MONAD_GPU_CHIP=$chip failed"
 fi
 
 # Non-vacuity: both kernels must have gone through the GPU path, and no
@@ -127,9 +212,9 @@ wrapper="$tmp/target/debug/kernels/main__saxpy.ll"
 lowered="$tmp/target/debug/kernels/main__saxpy.llvm.mlir"
 [ -f "$wrapper" ] || fail "no launch wrapper at $wrapper"
 [ -f "$lowered" ] || fail "no lowered module at $lowered"
-grep -Fq '@monad_cuda_launch' "$wrapper" || fail "the wrapper does not call the shim"
+grep -Fq "@$shim_symbol" "$wrapper" || fail "the wrapper does not call the shim"
 grep -Fq '@"main::saxpy"' "$wrapper" || fail "the wrapper does not define the kernel symbol"
-grep -Fq ".target $chip" "$lowered" || fail "the PTX was not built for $chip"
+grep -Fq "$chip" "$lowered" || fail "the artifact was not built for $chip"
 grep -Fq 'gpu.binary' "$lowered" || fail "the lowered module carries no gpu.binary"
 
 out=$("$tmp/gpu_example") || {
@@ -143,11 +228,10 @@ grep -Fq "matmul ok" <<<"$out" || fail "matmul did not match the reference"
 # Proves the shim is what ran, not a silent CPU fallback: a definitive
 # MONAD_CUDA_LIB points the loader at one path and no fallbacks.
 err_log="$tmp/driver-error.log"
-if MONAD_CUDA_LIB=/nonexistent/libcuda.so.1 "$tmp/gpu_example" \
-    >/dev/null 2>"$err_log"; then
-    fail "the program succeeded with an unusable MONAD_CUDA_LIB"
+if env "$lib_var=$lib_bogus" "$tmp/gpu_example" >/dev/null 2>"$err_log"; then
+    fail "the program succeeded with an unusable $lib_var"
 fi
-grep -Fq "cannot load the CUDA driver" "$err_log" \
+grep -Fq "$lib_var_message" "$err_log" \
     || { cat "$err_log"; fail "the shim did not report the missing driver"; }
 
-echo "PASS: device saxpy and matmul match their reference loops ($chip)"
+echo "PASS: device saxpy and matmul match their reference loops ($vendor $chip)"

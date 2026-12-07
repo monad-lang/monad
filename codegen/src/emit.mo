@@ -7242,18 +7242,38 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
 pub struct CompiledProgram {
     module_ : LLVMModule,
     kernel_objects : List Path,
-    /// True when at least one kernel object launches through
-    /// `runtime/src/cuda_shim.c`. The link compiles and appends the shim
-    /// object only then, so a CPU program never carries a `dlopen`.
+    /// True when at least one kernel object launches through a driver shim.
+    /// The link compiles and appends the shim object only then, so a CPU
+    /// program never carries a `dlopen`.
     cuda : Bool,
+    /// True when that shim is `rocm_shim.c` (AMD) rather than `cuda_shim.c`.
+    /// Phase 7 A4: the two shims are separate files with separate callee
+    /// symbols, and the link picks one. Meaningless unless `cuda`.
+    amd : Bool,
 }
 
-#[partial]
+/// Every link-input object: each kernel's primary object plus its companion,
+/// when it has one.
+#[terminating]
+def companion_appended (ks : List CompiledKernel) : List Path := match ks {
+    List.empty => List.empty,
+    List.cons k_raw rest =>
+        // A `match` binder carries no written type, so field projection on it
+        // does not resolve; re-bind with the annotation.
+        let k : CompiledKernel := k_raw in
+        let own : List Path := [k.object] in
+        let comp : List Path := match k.companion {
+            Option.none => List.empty,
+            Option.some p => [p],
+        } in
+        List.append own (List.append comp (companion_appended rest)),
+}
+
 def program_of (closed : Result CodegenError LLVMModule) (objects : List Path)
-    (cuda : Bool) : Result CodegenError CompiledProgram :=
+    (cuda : Bool) (amd : Bool) : Result CodegenError CompiledProgram :=
     match closed {
         Result.ok m =>
-            let prog : CompiledProgram := { module_ := m, kernel_objects := objects, cuda := cuda } in
+            let prog : CompiledProgram := { module_ := m, kernel_objects := objects, cuda := cuda, amd := amd } in
             Result.ok prog,
         Result.err e => Result.err e,
     }
@@ -7280,7 +7300,7 @@ def gpu_chip_problem (flag : Option String) (env : Option String) (triple : Stri
         Option.some chip =>
             if Bool.not (valid_chip chip) then Option.some (String.concat
                 "gpu: ignoring chip '"
-                (String.concat chip "'; expected sm_<digits>"))
+                (String.concat chip "'; expected sm_<digits> (NVIDIA) or gfx<model> (AMD)"))
             else if Bool.not (native_triple triple) then Option.some (String.concat
                 "gpu: ignoring chip '"
                 (String.concat chip "'; GPU kernels are native-target only"))
@@ -7300,13 +7320,43 @@ def non_blank (s : String) : Option String :=
     let t : String := String.trim s in
     if String.is_empty t then Option.none else Option.some t
 
-/// `sm_` followed by at least one decimal digit. `nvvm-attach-target` takes
-/// the chip verbatim, so a malformed one would otherwise fail deep in a pass
-/// pipeline with a message about an unknown target.
-def valid_chip (chip : String) : Bool :=
-    String.starts_with "sm_" chip
+/// A device chip spelling, for EITHER vendor (Phase 7 A2).
+///
+/// NVIDIA: `sm_` then at least one decimal digit (`sm_80`, `sm_90`).
+/// AMD: `gfx` then a lowercase alphanumeric model (`gfx1100`, `gfx90a`) --
+/// AMD's own spellings include letters, so `all_digits` would reject `gfx90a`,
+/// which is a real and common part.
+///
+/// The check exists because the attach pass takes the chip VERBATIM: a
+/// malformed one fails deep in a pass pipeline with a message about an unknown
+/// target, which reads as a toolchain problem rather than a typo. It is a
+/// spelling check, not a whitelist -- the set of chips is large and grows, and
+/// a build must not be refused because this compiler has not heard of a
+/// device its toolchain supports.
+pub def valid_chip (chip : String) : Bool :=
+    if String.starts_with "gfx" chip
+    then I64.gt (String.length chip) 3 && all_alnum chip 3
+    else String.starts_with "sm_" chip
         && I64.gt (String.length chip) 3
         && all_digits chip 3
+
+/// Lowercase letters or digits, for an AMD model suffix (`1100`, `90a`).
+#[terminating]
+def all_alnum (s : String) (i : I64) : Bool :=
+    if I64.lt i (String.length s)
+    then
+        let c : String := String.slice s i 1 in
+        Bool.and (String.contains "0123456789" c || String.contains "abcdef" c)
+            (all_alnum s (i + 1))
+    else true
+
+/// Which vendor a chip spelling names, for a diagnostic. `""` when it is
+/// neither vendor's shape -- `valid_chip` has already refused it by then, so
+/// this is only ever used on a chip that failed.
+pub def chip_vendor (chip : String) : String :=
+    if String.starts_with "gfx" chip then "amd"
+    else if String.starts_with "sm_" chip then "nvidia"
+    else ""
 
 #[terminating]
 def all_digits (s : String) (i : I64) : Bool :=
@@ -7592,9 +7642,13 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                             Bench.report_since "compile_loaded_modules_to_ir total" total_start;
                                             return unit
                                         } else return unit;
-                                        let objects : List Path := List.map (fn (k : CompiledKernel) => k.object) kernels;
+                                        // The primary object defines each kernel's C
+                                        // symbol. An AMD kernel's HSACO embed is a second
+                                        // link input; see `CompiledKernel.companion`.
+                                        let objects : List Path := companion_appended kernels;
                                         let cuda : Bool := List.any (fn (k : CompiledKernel) => k.gpu) kernels;
-                                        return (program_of closed objects cuda)
+                                        let amd : Bool := List.any (fn (k : CompiledKernel) => k.amd) kernels;
+                                        return (program_of closed objects cuda amd)
                                     },
                                 },
                             },

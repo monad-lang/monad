@@ -27,6 +27,28 @@ pub def kernel_key (mlir_text : String) (pipeline : String) (triple : String)
         (String.concat_all [mlir_text, "\n", pipeline, "\n", triple, "\n",
             mlir_version, "\n", llc_version])
 
+/// The key for an AMD (HSACO) kernel compile.
+///
+/// ## Why this is not `kernel_key` with more arguments
+///
+/// The AMD route runs TWO tools the NVVM route never touches -- `llvm-mc` to
+/// assemble the AMDGPU text and `ld.lld` to link the code object (A0: the
+/// `format=bin` in-process link fails in this toolchain, so the assembly route
+/// is the one that works). Both can change a HSACO's bytes without changing the
+/// MLIR text, the pipeline or `mlir-opt`'s version, so a key that omitted them
+/// would serve a stale code object after a toolchain upgrade -- the same class
+/// of false hit the version lines above exist to prevent.
+///
+/// They are SEPARATE arguments rather than folded into `llc_version` because a
+/// reader debugging a stale hit should be able to see which tool moved. Passing
+/// empty strings is what an NVVM build does; the two key functions stay
+/// distinct so a caller cannot accidentally reuse an NVVM key for a HSACO.
+pub def hsaco_key (mlir_text : String) (pipeline : String) (triple : String)
+    (mlir_version : String) (mc_version : String) (lld_version : String) : String :=
+    Sha256.hash
+        (String.concat_all [mlir_text, "\n", pipeline, "\n", triple, "\n",
+            mlir_version, "\n", mc_version, "\n", lld_version, "\nhsaco"])
+
 /// Every artifact a kernel compile produces, under one hash.
 pub struct KernelArtifacts {
     hash : String,

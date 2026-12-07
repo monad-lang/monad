@@ -289,6 +289,10 @@ pub def gpu_pipeline (target : MlirTarget) (opt_level : I64) : MlirPipeline :=
 pub def gpu_chip (target : MlirTarget) : String := match target {
     MlirTarget.cpu _ _ => "",
     MlirTarget.nvptx chip _ => chip,
+    // An AMD chip is not an NVIDIA chip: answering it here would build an
+    // `nvvm-attach-target{chip=gfx1100}` pipeline, which the toolchain rejects
+    // for the target rather than for the chip.
+    MlirTarget.rocdl _ _ => "",
 }
 
 /// The GPU run list for `chip`.
@@ -311,6 +315,87 @@ def gpu_steps (chip : String) (opt_level : I64) : List MlirPipelineStep := [
 /// The GPU pipeline at the plan's pinned golden chip and `O=3`.
 pub def gpu_pipeline_string_golden : String :=
     render (gpu_pipeline MlirTarget.golden_nvptx 3)
+
+// ─── ROCDL (Phase 7 A2) ──────────────────────────────────────────────
+//
+// The AMD half of the same shape. Four things differ from NVVM, and A0
+// measured every one of them against MLIR 21.1.8 rather than assuming the
+// NVVM pipeline would copy:
+//
+// 1. **The target-attach pass is `rocdl-attach-target`**, taking
+//    `chip=<gfx>` the way `nvvm-attach-target` takes `chip=<sm_>`.
+// 2. **The device lowering is `convert-gpu-to-rocdl`**, and its bare-pointer
+//    option is a SPELLING TRAP: it is `--use-bare-ptr-memref-call-conv` --
+//    the same words as NVVM's -- but a plain LIST flag taking NO `=value`,
+//    where NVVM's is a bool taking `=true`. Writing `=true` here is an
+//    `unknown option` at pipeline construction, not a silent no-op, which is
+//    why the pinned test below asserts the exact spelling with no `=`.
+// 3. **`format=bin` does not work in this toolchain** (A0: `lld invocation
+//    failed` in the pass's in-process lld call), so the artifact is
+//    `format=isa`: AMDGPU assembly text, which `llvm-mc` then assembles.
+//    That keeps Decision 4 -- no ROCm toolchain, no libMLIR.
+// 4. Everything else -- the structured-dialect order, the launch lowering,
+//    the memref finalization -- is identical, because it is about the HOST
+//    side of `gpu.launch_func`, which is the same `!llvm.ptr` ABI on both
+//    vendors. A0 confirmed it: `.amdhsa_kernarg_size 24` for a three-memref
+//    kernel is the bare-pointer collapse, exactly as on PTX.
+
+/// `rocdl-attach-target{chip=<chip> O=<n>}`'s option string. Pinned for the
+/// same reason the NVIDIA one is: an unpinned chip changes target when the
+/// toolchain moves.
+pub def rocdl_attach_options (chip : String) (opt_level : I64) : String :=
+    "chip=" ++ chip ++ " O=" ++ I64.to_string opt_level
+
+/// The AMD device half: `gpu.module(convert-gpu-to-rocdl, ...)`.
+///
+/// The option is spelled `use-bare-ptr-memref-call-conv` with **no
+/// `=value`** -- see the section comment above; this is the single spelling
+/// difference from `nvvm_device_steps`, and it is the one A0 was written to
+/// catch.
+pub def rocdl_device_steps : List MlirPipelineStep := [
+    MlirPipelineStep.step "convert-gpu-to-rocdl{use-bare-ptr-memref-call-conv}",
+    MlirPipelineStep.step "reconcile-unrealized-casts",
+]
+
+/// The ROCDL pipeline for `target` at `opt_level`, mirroring `gpu_pipeline`
+/// with A0's four measured differences.
+#[partial]
+pub def rocdl_pipeline (target : MlirTarget) (opt_level : I64) : MlirPipeline :=
+    { anchor := "builtin.module",
+        steps := rocdl_steps (rocdl_chip target) opt_level,
+        label := "rocdl" }
+
+/// `target`'s AMD chip. `""` for anything that is not an AMD GPU, which
+/// `rocdl_pipeline`'s caller must not reach -- the same discipline
+/// `gpu_chip` states, so a CPU or NVIDIA target cannot be rendered as AMD.
+pub def rocdl_chip (target : MlirTarget) : String := match target {
+    MlirTarget.cpu _ _ => "",
+    MlirTarget.nvptx _ _ => "",
+    MlirTarget.rocdl chip _ => chip,
+}
+
+/// The AMD run list for `chip`.
+#[partial]
+def rocdl_steps (chip : String) (opt_level : I64) : List MlirPipelineStep := [
+    MlirPipelineStep.step "gpu-kernel-outlining",
+    MlirPipelineStep.step "convert-scf-to-cf",
+    MlirPipelineStep.step "convert-arith-to-llvm",
+    MlirPipelineStep.flagged "rocdl-attach-target" (rocdl_attach_options chip opt_level),
+    MlirPipelineStep.nested "gpu.module" rocdl_device_steps,
+    // `format=isa`, NOT `bin`: A0 measured that `bin`'s in-process lld call
+    // fails in this nixpkgs output, and `isa` is what `llvm-mc` consumes.
+    MlirPipelineStep.flagged "gpu-module-to-binary" "format=isa",
+    MlirPipelineStep.flagged "gpu-to-llvm"
+        "use-bare-pointers-for-host=true use-bare-pointers-for-kernels=true",
+    MlirPipelineStep.flagged "convert-func-to-llvm" "use-bare-ptr-memref-call-conv=1",
+    MlirPipelineStep.step "expand-strided-metadata",
+    MlirPipelineStep.step "finalize-memref-to-llvm",
+    MlirPipelineStep.step "reconcile-unrealized-casts",
+]
+
+/// The ROCDL pipeline at the plan's pinned golden AMD chip and `O=3`.
+pub def rocdl_pipeline_string_golden : String :=
+    render (rocdl_pipeline MlirTarget.golden_rocdl 3)
 
 // ─── rendering ───────────────────────────────────────────────────────
 
@@ -406,6 +491,11 @@ pub def structured_pipeline_string : String := render structured_pipeline
 #[partial]
 pub def gpu_pipeline_string (target : MlirTarget) (opt_level : I64) : String :=
     render (gpu_pipeline target opt_level)
+
+/// `rocdl_pipeline` rendered for `mlir-opt --pass-pipeline=`, the AMD twin of
+/// `gpu_pipeline_string`.
+pub def rocdl_pipeline_string (target : MlirTarget) (opt_level : I64) : String :=
+    render (rocdl_pipeline target opt_level)
 
 // ─── tests ───────────────────────────────────────────────────────────
 
@@ -543,4 +633,56 @@ def test_a_pass_without_options_has_no_braces : Bool :=
 #[test]
 def test_a_cpu_target_has_no_gpu_chip : Bool :=
     String.beq (gpu_chip (MlirTarget.cpu_native "x86_64-unknown-linux-gnu")) ""
+        && String.beq (gpu_chip MlirTarget.golden_nvptx) "sm_80"
+
+/// The AMD pipeline string, BYTE-PINNED -- mirroring
+/// `test_gpu_pipeline_string_is_pinned`, because the two must move together:
+/// `scripts/check-mlir-rocdl.sh` runs this same pass list through the real
+/// toolchain, and if the pinned string and the script disagree then one of
+/// them is testing a pipeline nobody ships.
+///
+/// Note what is NOT here: no `=true` after `use-bare-ptr-memref-call-conv` in
+/// the device module. That is the spelling difference A0 measured, and the
+/// whole reason this test exists rather than reusing the NVVM one.
+#[test]
+def test_rocdl_pipeline_string_is_pinned : Bool :=
+    String.beq rocdl_pipeline_string_golden
+        "builtin.module(gpu-kernel-outlining,convert-scf-to-cf,convert-arith-to-llvm,rocdl-attach-target{chip=gfx1100 O=3},gpu.module(convert-gpu-to-rocdl{use-bare-ptr-memref-call-conv},reconcile-unrealized-casts),gpu-module-to-binary{format=isa},gpu-to-llvm{use-bare-pointers-for-host=true use-bare-pointers-for-kernels=true},convert-func-to-llvm{use-bare-ptr-memref-call-conv=1},expand-strided-metadata,finalize-memref-to-llvm,reconcile-unrealized-casts)"
+
+/// **The spelling trap, asserted on its own.** `convert-gpu-to-rocdl`'s
+/// bare-pointer option takes no `=value`; NVVM's takes `=true`. A pipeline
+/// copied between the two vendors fails at construction with `unknown
+/// option`, so the two spellings are pinned separately rather than once.
+#[test]
+def test_rocdl_bare_ptr_option_takes_no_value : Bool :=
+    String.contains rocdl_pipeline_string_golden
+        "convert-gpu-to-rocdl{use-bare-ptr-memref-call-conv}"
+        && Bool.not (String.contains rocdl_pipeline_string_golden
+            "convert-gpu-to-rocdl{use-bare-ptr-memref-call-conv=true}")
+
+/// The artifact is `format=isa`, never `format=bin`: A0 measured that `bin`'s
+/// in-process lld call fails in this toolchain, and `isa` is the AMDGPU
+/// assembly `llvm-mc` assembles. If a future toolchain fixes `bin` this goes
+/// red deliberately, so the route is revisited rather than silently changed.
+#[test]
+def test_rocdl_artifact_is_assembly_not_a_blob : Bool :=
+    String.contains rocdl_pipeline_string_golden "gpu-module-to-binary{format=isa}"
+        && Bool.not (String.contains rocdl_pipeline_string_golden "format=bin")
+
+/// The AMD pipeline attaches the AMD chip and no NVIDIA one -- the failure a
+/// copy-pasted `gpu_steps` would produce.
+#[test]
+def test_rocdl_pipeline_attaches_its_own_chip : Bool :=
+    String.contains rocdl_pipeline_string_golden "rocdl-attach-target{chip=gfx1100"
+        && Bool.not (String.contains rocdl_pipeline_string_golden "nvvm-attach-target")
+        && Bool.not (String.contains rocdl_pipeline_string_golden "chip=sm_")
+
+/// A chip asked for from the WRONG vendor is `""`, not the other vendor's
+/// chip: `rocdl_chip` on an NVIDIA target must not hand an AMD pipeline a
+/// `sm_80` to attach.
+#[test]
+def test_chips_do_not_cross_vendors : Bool :=
+    String.beq (rocdl_chip MlirTarget.golden_rocdl) "gfx1100"
+        && String.beq (rocdl_chip MlirTarget.golden_nvptx) ""
+        && String.beq (gpu_chip MlirTarget.golden_rocdl) ""
         && String.beq (gpu_chip MlirTarget.golden_nvptx) "sm_80"

@@ -41,6 +41,7 @@ use lib::kernel::gpu {GpuKernel, render_gpu_kernel}
 use lib::kernel::gpu_host {host_module}
 use lib::kernel::host {KernelAbi}
 use lib::kernel::plan {KernelPlan}
+use lib::kernel::rocm_host {rocm_host_module}
 use lib::kernel::scalar {GpuLaunch}
 use lib::kernel::symbol {file_stem}
 use llvm::ir {emit_module}
@@ -49,6 +50,7 @@ use lang::module {bench_step}
 use mlir::assembly {extract_assembly}
 use mlir::pipeline {
     MlirPipeline, cpu_pipeline, cpu_pipeline_string, gpu_pipeline, gpu_pipeline_string,
+    rocdl_pipeline, rocdl_pipeline_string,
     structured_pipeline, structured_pipeline_string,
 }
 use mlir::target {MlirTarget}
@@ -62,10 +64,28 @@ pub struct CompiledKernel {
     name : String,
     abi : KernelAbi,
     object : Path,
-    /// True when the object launches device code through `cuda_shim.c`.
-    /// The program link uses this to decide whether the shim object is
-    /// needed at all.
+    /// True when the object launches device code through a shim at all.
+    /// The program link uses this to decide whether a shim object is needed.
+    ///
+    /// Phase 7 A4: the VENDOR decides which shim (`cuda_shim.c` vs
+    /// `rocm_shim.c`). It is carried rather than re-derived from the chip
+    /// because the link step has no chip: the object is what it sees.
     gpu : Bool,
+    /// True when this kernel's shim is `rocm_shim.c` (AMD) rather than
+    /// `cuda_shim.c`. Meaningless unless `gpu`.
+    amd : Bool,
+    /// A SECOND object the link must also take, for the AMD route.
+    ///
+    /// `object` is the launch wrapper, which is what DEFINES the kernel's C
+    /// symbol. The HSACO's bytes live in a separate object (they cannot ride
+    /// in the module; see `rocm_host.mo`), and that object defines only the
+    /// `_binary_*` symbols the wrapper references. Linking one without the
+    /// other fails: the wrapper alone leaves those references undefined, the
+    /// embed alone leaves `main::<kernel>` undefined. Both failure modes were
+    /// hit before this field existed.
+    ///
+    /// `Option.none` on the PTX and CPU paths, which need one object.
+    companion : Option Path,
 }
 
 /// What `compile_db_module_with_kernels` takes.
@@ -128,6 +148,111 @@ def compile_kernel (p : KernelPlan) (dir : Path) (opts : KernelBuildOptions)
         return List.empty
     }
 
+/// The `MlirTarget` a chip spelling names.
+///
+/// The VENDOR is decided here, once, from the spelling -- because that is the
+/// only place a chip string enters this backend. `gfx*` is AMD (RDNA/CDNA use
+/// that prefix throughout: `gfx1100`, `gfx90a`, ...), everything else is
+/// treated as NVIDIA's `sm_*`. `emit.mo`'s `valid_chip` has already rejected
+/// anything that is neither, so the fallback arm is unreachable in practice
+/// and exists only to keep this function total.
+///
+/// A wrong vendor here is not a subtle wrong answer: the pipeline attaches
+/// `nvvm-attach-target` or `rocdl-attach-target`, and the toolchain rejects a
+/// chip from the other vendor's dialect outright.
+pub def target_of_chip (chip : String) : MlirTarget :=
+    if String.starts_with "gfx" chip
+    then MlirTarget.rocdl chip ""
+    else MlirTarget.nvptx chip ""
+
+/// Whether `chip` names an AMD device, i.e. whether this kernel's artifact is a
+/// HSACO rather than PTX text. The caller needs to know because the two need
+/// different downstream tooling (A3: `llvm-mc` then `ld.lld`).
+pub def chip_is_amd (chip : String) : Bool := String.starts_with "gfx" chip
+
+/// The rendered pipeline for `chip` -- one function so the vendor test is
+/// written once. The CPU pipeline is not reachable here: this module's GPU arm
+/// is only entered with a chip.
+pub def pipeline_string_of (chip : String) : String :=
+    if chip_is_amd chip
+    then rocdl_pipeline_string (target_of_chip chip) 3
+    else gpu_pipeline_string (target_of_chip chip) 3
+
+/// The pipeline RECORD for `chip`, for the run that also wants the steps.
+pub def pipeline_of (chip : String) : MlirPipeline :=
+    if chip_is_amd chip
+    then rocdl_pipeline (target_of_chip chip) 3
+    else gpu_pipeline (target_of_chip chip) 3
+
+/// **The HSACO route (Phase 7 A3).** AMDGPU text to a loadable code object.
+///
+/// Three tools, and the count is A0's measurement rather than a preference.
+/// `gpu-module-to-binary{format=bin}` -- the obvious one-step spelling, which
+/// would emit the ELF blob directly -- FAILS in this toolchain: its in-process
+/// lld call does not work in this nixpkgs output, and the pass reports "An
+/// error happened while serializing the module". So the route is:
+///
+/// ```
+///   format=isa        AMDGPU assembly text (what `extract_assembly` returns)
+///   llvm-mc           --triple=amdgcn-amd-amdhsa -mcpu=<chip> -filetype=obj
+///   ld.lld -shared    the HSACO, carrying .note (the HSA metadata a loader
+///                     reads to FIND the kernel descriptor) and <entry>.kd
+///   llvm-objcopy      -I binary -O elf64-x86-64, emitting _binary_*_start/
+///                     _end/_size so the shim can read the bytes
+/// ```
+///
+/// All four come from the pinned LLVM, so Decision 4 holds: no ROCm toolchain,
+/// no libMLIR, no driver-side JIT.
+///
+/// Why `objcopy` at all: a HSACO is 4128 bytes of which 2326 are NUL, and a
+/// Monad `String` TRUNCATES AT THE FIRST NUL (measured in A0's script:
+/// `String.length (String.from_list [65u8, 0u8, 67u8])` is `1`). So the bytes
+/// cannot ride in the emitted module the way PTX can; an object file is the
+/// route, and the shim reads the three symbols it defines.
+///
+/// Returns the exit status of whichever step failed, or 0. Callers report the
+/// failure as a CPU fallback rather than a build error, like every other
+/// kernel-tool failure.
+#[partial]
+pub def hsaco_route (asm_path : Path) (chip : String) (obj_path : Path)
+    (code_path : Path) (embed_path : Path) : IO I64 := do {
+    let mc <- exec_cmd "llvm-mc"
+        ["--triple=amdgcn-amd-amdhsa", "-mcpu=" ++ chip, "-filetype=obj",
+            Path.to_string asm_path, "-o", Path.to_string obj_path];
+    if Bool.not (I64.beq mc 0)
+    then return mc
+    else do {
+        let ld <- exec_cmd "ld.lld"
+            ["-shared", Path.to_string obj_path, "-o", Path.to_string code_path];
+        if Bool.not (I64.beq ld 0)
+        then return ld
+        else do {
+            let cp <- exec_cmd "llvm-objcopy"
+                ["-I", "binary", "-O", "elf64-x86-64", "-B", "i386:x86-64",
+                    Path.to_string code_path, Path.to_string embed_path];
+            return cp
+        }
+    }
+}
+
+/// The stem `objcopy` gives its three symbols for `path`: the file's basename
+/// with every byte that is not alphanumeric replaced by `_`.
+///
+/// `llvm-objcopy -I binary` derives `_binary_<file>_start` from the INPUT
+/// FILENAME, so the shim's symbol is a function of the path the compiler chose
+/// -- which is why the path is built from the entry stem in the first place.
+#[terminating]
+def objcopy_stem (basename : String) (i : I64) (acc : String) : String :=
+    if I64.lt i (String.length basename)
+    then
+        let c : String := String.slice basename i 1 in
+        let safe : String :=
+            if String.contains "abcdefghijklmnopqrstuvwxyz0123456789" c
+            then c
+            else "_" in
+        objcopy_stem basename (i + 1) (String.concat acc safe)
+    else acc
+
 /// The GPU arm: render the device module, lower it to PTX, and wrap it.
 /// Every failure is a CPU fallback with a reason -- a GPU build of a program
 /// with one awkward kernel must still produce a working binary.
@@ -142,7 +267,7 @@ def compile_gpu_kernel (p : KernelPlan) (dir : Path) (opts : KernelBuildOptions)
                 compile_ready_kernel p dir opts mlir_v llc_v
             }
             else do {
-                let pipeline : String := gpu_pipeline_string (MlirTarget.nvptx chip "") 3;
+                let pipeline : String := pipeline_string_of chip;
                 let arts : KernelArtifacts :=
                     gpu_artifact_paths p dir opts text pipeline mlir_v llc_v;
                 compile_gpu_miss p dir stem launch text arts opts chip mlir_v llc_v
@@ -156,6 +281,68 @@ def gpu_artifact_paths (p : KernelPlan) (dir : Path) (opts : KernelBuildOptions)
     if opts.enabled
     then artifact_paths dir (kernel_key gtext pipeline opts.triple mlir_v llc_v)
     else named_as_artifacts (named_artifact_paths dir (file_stem p.name))
+
+/// The AMD device arm: AMDGPU text through `hsaco_route`, then the launch
+/// wrapper that embeds the code object.
+///
+/// The difference from the PTX arm is not cosmetic. PTX is ASCII, so it rides
+/// inside the launch wrapper's LLVM module as a global constant and the shim
+/// reads it as a string. A HSACO is 4128 bytes of mostly NUL (A0 measured
+/// 2326), and a Monad `String` truncates at the first NUL -- so it cannot ride
+/// in the module. `hsaco_route` therefore produces an ELF OBJECT whose
+/// `_binary_*` symbols the shim reads, and `object` here is the link input
+/// that carries it.
+///
+/// Both arms produce `object`, which is what the caller's link consumes, so
+/// nothing above this function needs to know which vendor it built for.
+#[partial]
+def compile_amd_device (p : KernelPlan) (dir : Path) (stem : String) (launch : GpuLaunch)
+    (asm_text : String) (chip : String) (ll : Path) (object : Path)
+    (opts : KernelBuildOptions) (mlir_v : String) (llc_v : String) : IO (List CompiledKernel) := do {
+    let asm : Path := Path.path (String.concat (Path.to_string object) ".s");
+    let amdgpu_obj : Path := Path.path (String.concat (Path.to_string object) ".amdgpu.o");
+    let code : Path := Path.path (String.concat (Path.to_string object) ".hsaco");
+    let embed : Path := Path.path (String.concat (Path.to_string object) ".hsaco.o");
+    let _wa <- IO.write_file asm asm_text;
+    let rc <- hsaco_route asm chip amdgpu_obj code embed;
+    if Bool.not (I64.beq rc 0)
+    then gpu_tool_failed p "llvm-mc / ld.lld / llvm-objcopy failed on the HSACO route"
+        dir opts mlir_v llc_v
+    else do {
+        // The wrapper (which references the `_binary_*` symbols) is what
+        // DEFINES the kernel's C symbol, so it must be the object the caller
+        // links -- exactly as on the PTX path, where `host_module` produces it.
+        // The embed object rides alongside it: dropping the wrapper in favour
+        // of the embed left `main::saxpy` undefined at link time, which is the
+        // bug this comment exists to keep from coming back.
+        // The entry symbol INSIDE the code object is `stem` -- A0 read it
+        // straight out of the assembly (`.amdhsa_kernel main__saxpy`).
+        match rocm_host_module opts.triple p.shape launch stem
+            (embed_symbol_path object) {
+            Option.none => gpu_tool_failed p
+                "the ROCm launch wrapper could not be built" dir opts mlir_v llc_v,
+            Option.some wrapper => do {
+                let _w2 <- IO.write_file ll (emit_module wrapper);
+                // The wrapper references the embed's three symbols; they are
+                // DECLARED `external` in the module (see `LLVMGlobal.external`),
+                // which is what makes `llc` accept them. The two objects are
+                // then BOTH link inputs -- the wrapper defines `main::<k>`, the
+                // embed defines `_binary_*`. Linking one alone fails, and the
+                // failure names a different symbol depending on which.
+                let rcw <- compile_ir_to_obj ll object;
+                if Bool.not (I64.beq rcw 0)
+                then gpu_tool_failed p "llc failed on the ROCm launch wrapper"
+                    dir opts mlir_v llc_v
+                else return [CompiledKernel.mk p.name p.abi object true true (Option.some embed)]
+            },
+        }
+    }
+}
+
+/// The embed object, as the path `objcopy` was handed -- the symbol names are
+/// derived from exactly this string (see `rocm_host.objcopy_symbols`).
+def embed_symbol_path (object : Path) : String :=
+    String.concat (Path.to_string object) ".hsaco.o"
 
 /// `NamedArtifacts` as the cache-shaped record whose `object_tmp` the atomic
 /// rename needs. The hash is unused on the named path.
@@ -172,11 +359,11 @@ def compile_gpu_miss (p : KernelPlan) (dir : Path) (stem : String) (launch : Gpu
             do {
                 let hit <- if opts.enabled then IO.file_exists object else IO.pure false;
                 if hit
-                then return [CompiledKernel.mk p.name p.abi object true]
+                then return [CompiledKernel.mk p.name p.abi object true (chip_is_amd chip) Option.none]
                 else do {
                     let _mk <- mkdir_parent mlir;
                     let _w <- IO.write_file mlir gtext;
-                    let pipeline : MlirPipeline := gpu_pipeline (MlirTarget.nvptx chip "") 3;
+                    let pipeline : MlirPipeline := pipeline_of chip;
                     let opt <- run_mlir_opt_verified pipeline (Path.to_string mlir) (Path.to_string lowered);
                     if Bool.not (MlirToolRun.is_ok opt)
                     then gpu_tool_failed p (MlirToolRun.message opt) dir opts mlir_v llc_v
@@ -192,9 +379,13 @@ def compile_gpu_miss (p : KernelPlan) (dir : Path) (stem : String) (launch : Gpu
                                     if String.is_empty ptx
                                     then gpu_tool_failed p "the gpu.binary carries an empty assembly"
                                         dir opts mlir_v llc_v
-                                    else if Bool.not (String.contains ptx (entry_banner stem))
-                                    then gpu_tool_failed p (String.concat "the PTX has no "
-                                        (String.concat (entry_banner stem) " entry")) dir opts mlir_v llc_v
+                                    else if Bool.not (String.contains ptx (entry_banner_for chip stem))
+                                    then gpu_tool_failed p (String.concat "the assembly has no "
+                                        (String.concat (entry_banner_for chip stem) " entry"))
+                                        dir opts mlir_v llc_v
+                                    else if chip_is_amd chip
+                                    then compile_amd_device p dir stem launch ptx chip ll object
+                                        opts mlir_v llc_v
                                     else match host_module opts.triple p.shape launch ptx stem {
                                         Option.none => gpu_tool_failed p
                                             "the launch wrapper could not be built" dir opts mlir_v llc_v,
@@ -210,7 +401,7 @@ def compile_gpu_miss (p : KernelPlan) (dir : Path) (stem : String) (launch : Gpu
                                                 if Bool.not (I64.beq moved 0)
                                                 then gpu_tool_failed p "could not move the kernel object into place"
                                                     dir opts mlir_v llc_v
-                                                else return [CompiledKernel.mk p.name p.abi object true]
+                                                else return [CompiledKernel.mk p.name p.abi object true (chip_is_amd chip) Option.none]
                                             }
                                         },
                                     },
@@ -227,6 +418,20 @@ def compile_gpu_miss (p : KernelPlan) (dir : Path) (stem : String) (launch : Gpu
 /// `cuModuleGetFunction` failure.
 def entry_banner (stem : String) : String :=
     String.concat ".visible .entry " (String.concat stem "(")
+
+/// The AMDGPU equivalent of `entry_banner`: the kernel descriptor directive.
+///
+/// PTX marks an entry `.visible .entry <name>(`, and AMDGPU assembly marks the
+/// same thing `.amdhsa_kernel <name>` -- measured in A0's script, which greps
+/// exactly this. Checking for the PTX spelling in AMD output would report
+/// "the assembly has no entry" on perfectly good assembly, so the vendor
+/// decides which banner is looked for.
+def amd_entry_banner (stem : String) : String :=
+    String.concat ".amdhsa_kernel " stem
+
+/// The banner `chip`'s assembly should carry for entry `stem`.
+def entry_banner_for (chip : String) (stem : String) : String :=
+    if chip_is_amd chip then amd_entry_banner stem else entry_banner stem
 
 /// A GPU lowering failure: say which kernel and why, then compile the CPU
 /// object under the CPU key.
@@ -302,7 +507,7 @@ def compile_cpu_text (p : KernelPlan) (text : String) (pipeline : MlirPipeline)
         let hit <- IO.file_exists a.object;
         if hit
         then do {
-            let k : CompiledKernel := CompiledKernel.mk p.name p.abi a.object false;
+            let k : CompiledKernel := CompiledKernel.mk p.name p.abi a.object false false Option.none;
             IO.pure (Result.ok [k])
         }
         else compile_cpu_miss p text pipeline a.mlir a.lowered a.ll a.object a.object_tmp
@@ -338,7 +543,7 @@ def compile_cpu_miss (p : KernelPlan) (text : String) (pipeline : MlirPipeline)
                 if Bool.not (I64.beq moved 0)
                 then IO.pure (Result.err "could not move the kernel object into place")
                 else do {
-                    let k : CompiledKernel := CompiledKernel.mk p.name p.abi obj false;
+                    let k : CompiledKernel := CompiledKernel.mk p.name p.abi obj false false Option.none;
                     IO.pure (Result.ok [k])
                 }
             }

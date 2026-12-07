@@ -1028,6 +1028,19 @@ jobs:
             --profile "$HOME/.monad-ci-devshell" \
             -c scripts/check-gpu-execution.sh "$MONAD_CI_BIN"
 
+      # Phase 7 A5: the SAME gate for the AMD twin. Skip-clean for the same
+      # reason (no `--require-gpu`), and the ROCDL codegen step above keeps the
+      # AMD *codegen* covered on every runner either way. What this adds on a
+      # runner WITH an AMD device is the cross-target half of A5: the kernels in
+      # `motes/kernel_amd_example` are byte-identical to the CUDA example's, and
+      # both are compared against the same ordinary Monad reference loop --
+      # so one oracle covers every vendor rather than one test per backend.
+      - name: MLIR AMD execution (skip-clean without a device)
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" \
+            -c scripts/check-gpu-execution.sh --vendor amd "$MONAD_CI_BIN"
+
   # Weaver's terminal suite, its own job because it was 28 of compiler-checks'
   # 68 minutes (run 41624196650). It realizes the same `.#monad` every other
   # post-format job does through `.github/actions/tree-compiler`; building a

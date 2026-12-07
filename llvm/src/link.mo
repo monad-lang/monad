@@ -92,10 +92,19 @@ pub def compile_ir_to_obj_with (target : TargetSpec) (ir_path : Path) (obj_path 
 /// `runtime`), so a sibling is the honest lookup -- and `Path.parent`
 /// preserves the CWD-relative spelling `resolve_runtime_src` deliberately
 /// returns.
-def shim_source (runtime_c : Path) : Option Path :=
+def shim_source (runtime_c : Path) : Option Path := shim_source_for "cuda_shim.c" runtime_c
+
+/// The shim source for a given FILE NAME, beside the runtime source.
+///
+/// Phase 7 A4: there are two shims, `cuda_shim.c` and `rocm_shim.c`, in the same
+/// directory. They are separate files rather than one file with a vendor `#if`
+/// because they `dlopen` different libraries and call different symbol families
+/// -- and because linking the AMD one into an NVIDIA build (or the reverse)
+/// would be a `dlopen` of a library the target machine does not have.
+def shim_source_for (file : String) (runtime_c : Path) : Option Path :=
     match Path.parent runtime_c {
         Option.none => Option.none,
-        Option.some dir => Option.some (Path.child_under dir "cuda_shim.c"),
+        Option.some dir => Option.some (Path.child_under dir file),
     }
 
 /// `clang -c` on the runtime at `level`. `extra_flags` carries anything the
@@ -490,7 +499,7 @@ pub def mkdir_parent (p : Path) : IO I64 :=
 /// where the "compile_file total minus compile_loaded_modules_to_ir total"
 /// remainder actually goes, before guessing at a fix.
 #[partial]
-pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
+pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
     let level <- link_opt_level;
     match level {
         Result.err m => do {
@@ -505,14 +514,14 @@ pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output
                     return 1
                 },
                 Result.ok p =>
-                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda compiler_commit verbose opt_level spec p,
+                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda amd compiler_commit verbose opt_level spec p,
             }
         },
     }
 }
 
 #[partial]
-def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
+def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
     // `Path.join` here is THE fix for the mangled-double-slash bug this
     // whole `Path` type exists to prevent: if `output_name` is already
     // absolute, it replaces `output_dir` outright instead of naively
@@ -530,12 +539,17 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
     // makes those two different places, and only the former is created
     // below.
     let runtime_obj := Path.with_suffix target "_runtime.o";
-    let shim_obj := Path.with_suffix target "_cuda_shim.o";
+    // The vendor picks which shim object the link needs -- and its name, so an
+    // AMD build does not leave a `_cuda_shim.o` behind that a reader would
+    // misread as evidence of a CUDA build.
+    let shim_base : String := if amd then "_rocm_shim.o" else "_cuda_shim.o";
+    let shim_obj := Path.with_suffix target shim_base;
     let ir_path_s := Path.to_string ir_path;
     let runtime_c_path : Path := Path.unsafe runtime_c;
     // The shim sits beside `runtime.c` in every staged layout (the source
     // tarball copies `runtime/src` wholesale; nix's fileset takes every .c).
-    let shim_c_path : Option Path := shim_source runtime_c_path;
+    let shim_file : String := if amd then "rocm_shim.c" else "cuda_shim.c";
+    let shim_c_path : Option Path := shim_source_for shim_file runtime_c_path;
 
     // Nothing creates the directory these artifacts are written into.
     // The CLI's default output dir is `/tmp/monad_out_<pid>` -- a fresh
@@ -635,7 +649,9 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
                         }
                         else IO.pure 0;
                     if not (shim_result == 0) then do {
-                        fail_line "compiling the CUDA shim failed (is runtime/src/cuda_shim.c beside runtime.c?)";
+                        fail_line (String.concat "compiling the "
+                            (String.concat shim_file
+                                " failed (is it beside runtime.c?)"));
                         return 1
                     } else do {
                         stage verbose "link: clang link";
