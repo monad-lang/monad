@@ -328,37 +328,53 @@ pub(crate) fn resolve_match_inductive_atom(
 /// real nesting limit.
 const ALIAS_REDUCTION_FUEL: u32 = 8;
 
-/// Every case of a `match` on `ind_atom` must name one of ITS constructors.
-/// The self-hosted checker enforces this (`validate_cases_against_inductive`,
-/// which `type_check_match` calls on every match), and this checker did not:
-/// `match_case_field_types` returns `None` when the `(inductive, name)` pair
-/// isn't registered, which silently typed the case's fields as `Hole` instead
-/// of rejecting it. That is how `match rest { Option.none => .. }` with
-/// `rest : List String` passed `monad-rs check` while the reference compiler
-/// rejected it -- the failure only surfaced when the mote was checked by
-/// `monad`, with a misleading "ambiguous constructor `none`" message (the
-/// name-scan fallback reporting the same underlying error less precisely).
+/// A `match` whose cases name NO single inductive's constructors is an error;
+/// one whose cases COHERE to a different inductive than the scrutinee's is not.
 ///
-/// Gated on `inductives_with_ctors`: when this checker registered no
-/// constructor for the scrutinee's inductive it has no basis to judge, so it
-/// stays silent rather than refusing a program on incomplete metadata.
+/// This is the reference compiler's actual rule, and it took two wrong versions
+/// to find. `lang/src/typecheck/infer.mo`'s `find_inductive_for_cases` uses
+/// `validate_cases_against_inductive` to CHOOSE which inductive a match belongs
+/// to, not to reject one: on a mismatch it falls through to a constructor-name
+/// scan, and only when every path fails does `validate_match_constructors`
+/// report `constructor not found in inductive`. Measured against `monad`:
 ///
-/// Three case SHAPES carry no constructor to check and are skipped:
-/// a bare `{ x, y } => ..` pattern (`match_case_bare_field_pattern` emits
-/// `id("")` on purpose) and a `Name { x, y } => ..` pattern -- both are named
-/// later by `resolve_field_pattern_case`, which reports its own
-/// `FieldPatternUnknownConstructor` when ambiguous. Rejecting them here
-/// produced a false positive on `sys/src/errno.mo`'s bare patterns.
+///   match xs { Option.none => .., Option.some _ => .. }   xs : List String
+///     -> ACCEPTED: every case is Option's, so the cases cohere
+///   match x { BB.bb1 => .., AA.aa1 => .. }                x : AA
+///     -> rejected: the cases cohere to no single inductive
+///   match x { AA.aa1 => .., nosuchctor => .. }            x : AA
+///     -> rejected, same reason
 ///
-/// The third is the WILDCARD. `_` is not a constructor name at all; it
-/// arrives here spelled `"_"` because the parser reads it as an ordinary
-/// identifier, and `"_"` is precisely how a catch-all case is keyed
-/// (`lower_match` in `lower_core_ir.rs` routes `case.name == "_"` to the
-/// default arm). Checking it against the inductive's constructor set
-/// therefore rejected EVERY wildcard match in the prelude -- `List.is_empty`,
-/// `List.append`, `List.first`, `List.last` and the rest -- so the host could
-/// not check its own prelude. The reference checker exempts it for the same
-/// reason: a wildcard is a valid final case for any inductive.
+/// An earlier version tested each case against the SCRUTINEE's inductive and
+/// rejected the first line, which `monad` accepts -- a false positive in the
+/// host, the wrong direction for a bootstrap checker.
+///
+/// An INCOHERENT match is the shape the reference rejects and this host used to
+/// accept silently: `match_case_field_types` returns `None` for an
+/// unregistered `(inductive, name)` pair, so with no inductive owning every
+/// case nothing was resolved and the binders were typed `Hole`. Rejecting the
+/// shape is the fix; it can only reject what `monad` also rejects, so it is a
+/// verdict-parity change, not a new restriction.
+///
+/// One precision gap is retained deliberately. When the cases cohere to a
+/// DIFFERENT inductive, this function only validates them; the field-type
+/// lookup still goes through `match_case_field_types`, which keys on the
+/// scrutinee's type and therefore still yields `Hole` binders for such a case.
+/// Resolving them would mean re-keying that lookup onto the cohering
+/// inductive's own declared types, which no compiler-source program needs (a
+/// cross-inductive match is a mistake, not a pattern anyone writes on purpose)
+/// and whose GADT handling is not obviously right for a carrier the scrutinee
+/// never had. `Hole` unifies with anything, so an accepted cross-inductive
+/// match stays as permissive here as it was before this check existed.
+///
+/// A WILDCARD is exempt and proves nothing either way: `_` is not a constructor
+/// name (the parser reads it as an ordinary identifier, and `lower_match` in
+/// `lower_core_ir.rs` keys the default arm on `"_"`), so it is compatible with
+/// any inductive. Testing it against the constructor set rejected every
+/// wildcard match in the prelude.
+///
+/// Gated on a registered constructor for the scrutinee's inductive: with no
+/// metadata there is no basis to judge.
 pub(crate) fn validate_match_cases(
   structs: &StructFields,
   ind_atom: Atom,
@@ -367,6 +383,9 @@ pub(crate) fn validate_match_cases(
   if !structs.inductives_with_ctors.contains(&ind_atom) {
     return Ok(());
   }
+  // Every name still to be satisfied. A field-pattern case is named later by
+  // `resolve_field_pattern_case`, and a wildcard is compatible with anything.
+  let mut pending: Vec<Identifier> = Vec::new();
   for case in cases {
     if case.field_pattern.is_some() || case.name.as_str().is_empty() {
       continue;
@@ -374,17 +393,39 @@ pub(crate) fn validate_match_cases(
     if case.name.as_str() == "_" {
       continue;
     }
-    if !structs
-      .constructors
-      .contains_key(&(ind_atom, case.name.clone()))
-    {
-      return Err(InferError::MatchUnknownConstructor {
-        inductive: ind_atom,
-        name: case.name.clone(),
-      });
-    }
+    pending.push(case.name.clone());
   }
-  Ok(())
+  if pending.is_empty() {
+    return Ok(());
+  }
+  // An inductive whose constructors cover EVERY pending name: the scrutinee's
+  // own first, then the rest (so cohesion to a different inductive is
+  // accepted, which is what the reference does). Cohesion to none is the error.
+  let covers = |candidate: Atom| {
+    pending.iter().all(|name| {
+      structs
+        .constructors
+        .contains_key(&(candidate, name.clone()))
+    })
+  };
+  if covers(ind_atom) {
+    return Ok(());
+  }
+  let mut others: Vec<Atom> = structs
+    .inductives_with_ctors
+    .iter()
+    .copied()
+    .filter(|a| *a != ind_atom)
+    .collect();
+  others.sort_unstable();
+  if others.into_iter().any(covers) {
+    return Ok(());
+  }
+  // No inductive owns all of these names: name the first as the offender.
+  Err(InferError::MatchUnknownConstructor {
+    inductive: ind_atom,
+    name: pending.swap_remove(0),
+  })
 }
 
 /// See through a `def` TYPE ALIAS in a type position: unfold an applied or

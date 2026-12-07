@@ -5632,22 +5632,41 @@ mod test {
     print_report("lang/src/typecheck/unify.mo", &report);
   }
 
-  /// A `match` case naming a constructor of some OTHER inductive is an
-  /// ERROR: `match_case_field_types` returns `None` for an unregistered
-  /// `(inductive, name)` pair, so before `validate_match_cases` this was
-  /// silently typed with `Hole` field types and accepted here while the
-  /// reference compiler rejected it. The real-world instance was
-  /// `match rest { Option.none => .. }` on a `List String` in
-  /// `motes/weaver/src/danger.mo`, which passed `monad-rs check` and failed
-  /// only under `monad`, with a less precise "ambiguous constructor" message.
+  /// A `match` whose cases cohere to NO single inductive is an ERROR, and the
+  /// reference agrees: `monad` rejects this shape with `constructor not found
+  /// in inductive`. Before `validate_match_cases` the host accepted it, typing
+  /// the binders `Hole` (an unregistered `(inductive, name)` pair makes
+  /// `match_case_field_types` return `None`).
   #[test]
-  fn test_match_case_from_another_inductive_is_rejected() {
+  fn test_incoherent_match_cases_are_rejected() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "type AA { aa1 }\ntype BB { bb1 }\n\ndef f (x : AA) : I64 :=\n    match x {\n        BB.bb1 => 0,\n        AA.aa1 => 1,\n    }\n",
+    );
+    assert_eq!(report.failed(), 1, "report: {report:?}");
+  }
+
+  /// Cases that cohere to a DIFFERENT inductive than the scrutinee's are
+  /// ACCEPTED, because `monad` accepts them: its
+  /// `validate_cases_against_inductive` is how a match's inductive is CHOSEN,
+  /// and every case here belongs to `Option`, so a resolution exists. An
+  /// earlier version of the host check tested each case against the
+  /// SCRUTINEE's inductive and rejected this -- a false positive in the wrong
+  /// direction for a bootstrap checker. This is the exact shape the weaver's
+  /// `gh_api_method` got wrong, so it must stay diagnosable, not fatal.
+  #[test]
+  fn test_cross_inductive_but_coherent_cases_are_accepted() {
     let env = ModuleCheckEnv::new();
     let report = check_module_source(
       &env,
       "def f (xs : List String) : I64 :=\n    match xs {\n        Option.none => 0,\n        Option.some _ => 1,\n    }\n",
     );
-    assert_eq!(report.failed(), 1, "report: {report:?}");
+    assert_eq!(
+      report.failed(),
+      0,
+      "`monad` accepts a match whose cases cohere to another inductive; report: {report:?}"
+    );
   }
 
   /// ...but a WILDCARD case is always legal, and must stay legal. `_` is not
