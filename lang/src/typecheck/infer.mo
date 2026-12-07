@@ -6149,6 +6149,50 @@ def con_call_resolve_inductive (id : Identifier) (con_mp : NamePath) (scope : Sc
             },
     }
 
+/// Is this argument a bare LITERAL? That is the whole hole: `type_check_lit`
+/// returns the literal's OWN type (`String` for `"str"`) and deliberately
+/// leaves the comparison to its caller, so the ordinary argument check accepts
+/// `t "str"` against `t (a : I64)`. Every other expression's `type_check`
+/// already reports its own mismatch.
+///
+/// Deliberately narrow: comparing heads for arbitrary arguments was measured
+/// to reject correct generic code (`expected DccPair, found TypedTerm` at 34
+/// sites in `lang` alone), because a parameterized inductive's argument type
+/// still names the abstract parameter while `field_typ` may be concrete.
+def con_arg_is_literal (t : Term) : Bool :=
+    match term_peel t {
+        Term.lit _ => true,
+        _ => false,
+    }
+
+/// The BUILT-IN scalar type names -- the representations that are not
+/// interchangeable at run time. A literal's own type is one of these
+/// (`type_check_lit`), so "the field wants a different one" is exactly the
+/// memory-safety case: a `String` pointer stored where an `I64` is loaded.
+///
+/// Deliberately NOT every nominal type: comparing arbitrary heads was measured
+/// to reject correct code (`expected Minor, found DccPair`), because a
+/// constructor's field type and an argument's inferred type can name different
+/// yet compatible types through a path the checker does not follow here.
+def is_scalar_type_name (n : String) : Bool :=
+    String.beq n "I64" || String.beq n "F64" || String.beq n "String"
+        || String.beq n "Bool" || String.beq n "Char" || String.beq n "I32"
+        || String.beq n "U8" || String.beq n "U64" || String.beq n "Unit"
+
+/// Do the two types name DIFFERENT built-in scalars? Only a yes is an error.
+def scalar_heads_clash (got : Term) (want : Term) : Bool :=
+    match type_head_name (term_peel got) {
+        Option.none => false,
+        Option.some g =>
+            match type_head_name (term_peel want) {
+                Option.none => false,
+                Option.some w =>
+                    if is_scalar_type_name (identifier_tail g) && is_scalar_type_name (identifier_tail w)
+                    then Bool.not (String.beq (identifier_tail g) (identifier_tail w))
+                    else false,
+            },
+    }
+
 /// A constructor call written as an application (`Program.with_subs ...`).
 ///
 /// The RESULT type is the expectation's own spelling whenever the expectation
@@ -6230,6 +6274,22 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                             (List.length params)) then Option.none
                                                         else
                                                             let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope locals in
+                                                            // The applied result is only a real answer when the
+                                                            // constructor name is unambiguous, or the source
+                                                            // qualified it: `cons` belongs to both `List` and
+                                                            // `Vec`, and the bare scan can pick either. An
+                                                            // AMBIGUOUS name gives the probe no standing to
+                                                            // report anything -- not the result type (below) and
+                                                            // not an argument error either, since the inductive it
+                                                            // picked may not be the one the source meant.
+                                                            let usable : Bool :=
+                                                                match id {
+                                                                    Identifier.id s =>
+                                                                        match dotted_qualifier s {
+                                                                            Option.some _ => true,
+                                                                            Option.none => I64.beq (List.length (scope_find_all_inductives_by_constructor con_mp scope)) 1,
+                                                                        },
+                                                                } in
                                                             match con_call_check_args_solving ind args params bindings scope local_types locals {
                                                                 // Empty `bindings` is the pre-port DECLINE case
                                                                 // (`con_own_param_bindings` found nothing in the
@@ -6249,28 +6309,14 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                     // Report when the params are CLOSED, keep the old
                                                                     // decline when an abstract parameter may still be
                                                                     // solved elsewhere.
-                                                                    if List.is_empty bindings
+                                                                    if List.is_empty bindings && con_params_are_open ind
+                                                                    then Option.none
+                                                                    else if Bool.not usable
                                                                     then Option.none
                                                                     else Option.some (err e),
                                                                 ok pair =>
                                                                     match pair {
                                                                         Pair.pair elab_args final_bindings =>
-                                                                            // The applied result is only a real answer when the
-                                                                            // constructor name is unambiguous, or the source
-                                                                            // qualified it: `cons` belongs to both `List` and
-                                                                            // `Vec`, and the bare scan can pick either
-                                                                            // (`con_call_resolve_inductive`'s own ambiguity) --
-                                                                            // handing the call a wrong concrete type instead of
-                                                                            // the old hole, which measurably mis-typed
-                                                                            // `cli/src/main.mo`'s list code.
-                                                                            let usable : Bool :=
-                                                                                match id {
-                                                                                    Identifier.id s =>
-                                                                                        match dotted_qualifier s {
-                                                                                            Option.some _ => true,
-                                                                                            Option.none => I64.beq (List.length (scope_find_all_inductives_by_constructor con_mp scope)) 1,
-                                                                                        },
-                                                                                } in
                                                                             // Keep the EXPECTED type whenever it already names this
                                                                             // inductive: its spelling is the one the rest of the term
                                                                             // uses (`Toml.Line`, a dotted declaration name), and the
@@ -6307,6 +6353,11 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
             },
     }
 
+def con_params_are_open (ind : Inductive) : Bool :=
+    match ind {
+        Inductive.mk _ ind_params _ _ _ _ => Bool.not (List.is_empty ind_params),
+    }
+
 /// `try_type_check_con_call`'s argument loop: every argument checked
 /// TOP-DOWN against its own (bindings-substituted) declared param type,
 /// with the constructor's OWN type params bound as each argument's
@@ -6336,6 +6387,33 @@ def con_call_check_args_solving (ind : Inductive) (args : List Term) (params : L
                             match type_check a field_typ scope local_types locals {
                                 err e => err e,
                                 ok a_tt =>
+                                    // `type_check` alone is not enough:
+                                    // `type_check_lit`'s value arms return the
+                                    // literal's OWN type (`String` for `"str"`)
+                                    // and deliberately leave the comparison to
+                                    // the caller. Without this the positional
+                                    // form `t "str" 99 "x"` against
+                                    // `t (a : I64) ...` was accepted, compiled
+                                    // and ran -- the same hole the struct-literal
+                                    // form closed in `check_con_args_against_params`.
+                                    //
+                                    // Deliberately narrow, on two axes:
+                                    //
+                                    //   - `con_arg_is_literal`: only a bare
+                                    //     literal defers its comparison. Comparing
+                                    //     every argument's head was measured to
+                                    //     reject correct generic code (34 sites in
+                                    //     `lang` alone, `expected DccPair, found
+                                    //     TypedTerm`).
+                                    //   - `scalar_heads_clash`: only two DIFFERENT
+                                    //     built-in scalars are a clash, which is
+                                    //     the memory-safety case (a `String`
+                                    //     pointer loaded as `I64`) and never a
+                                    //     nominal-vs-nominal disagreement the
+                                    //     checker resolves elsewhere.
+                                    if con_arg_is_literal a && scalar_heads_clash a_tt.typ field_typ
+                                    then err (TypeError.mismatch field_typ a_tt.typ)
+                                    else
                                     let more : List (Pair Identifier Term) :=
                                         bind_term_vars (inductive_param_names ind) field_typ a_tt.typ bindings in
                                     match con_call_check_args_solving ind rest prest more scope local_types locals {

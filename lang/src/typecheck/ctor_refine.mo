@@ -762,7 +762,7 @@ pub def intro_clash (scope : Scope) (arg_type : Term -> Option Term) (ic : Intro
                 scope := scope,
                 skolem_suffix := "intro",
             } in
-            let wanted : List Term := family_indices ic.ind positions expected in
+            let wanted : List Term := List.map nat_literal_deep (family_indices ic.ind positions expected) in
             let unary : List Term := List.map nat_literal_deep found in
             match match_all env unary wanted (IndexMatch.solved empty_solution) {
                 IndexMatch.impossible => Option.some (with_indices expected positions unary),

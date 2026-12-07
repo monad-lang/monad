@@ -121,3 +121,41 @@ def test_ctor_args_swapped_is_currently_accepted : Bool :=
 #[test]
 def test_ctor_args_in_order_is_accepted : Bool :=
     typecheck_source "type D A B { d (a : A) (b : B) }\ndef f (p : Prop) (q : Type) : D Prop Type := D.d p q"
+
+// ── POSITIONAL, CONCRETE FIELD TYPES ───────────────────────────────────
+//
+// Closed separately from the cases above, and NARROWER than them: the fix
+// fires only when the argument is a bare LITERAL (whose `type_check` returns
+// its own type and defers the comparison) AND the field wants a different
+// BUILT-IN SCALAR. That is the memory-safety case -- a `String` pointer stored
+// where an `I64` is loaded -- and it does not need to solve the parameterized
+// case to be closed.
+//
+// The `D Prop Type` swap above is still ACCEPTED and still asserts the bug:
+// its fields name the inductive's own type parameters, so `bindings` is empty
+// and the probe declines rather than guess.
+
+#[test]
+def test_ctor_positional_string_for_i64_is_rejected : Bool :=
+    Bool.not (typecheck_source "type T { t (a : I64) (b : I64) }\ndef f : T := t \"str\" 99")
+
+#[test]
+def test_ctor_positional_i64_for_string_is_rejected : Bool :=
+    Bool.not (typecheck_source "type T { t (a : String) }\ndef f : T := t 7")
+
+#[test]
+def test_ctor_positional_bool_for_i64_is_rejected : Bool :=
+    Bool.not (typecheck_source "type T { t (a : I64) }\ndef f : T := t true")
+
+// The control: right types keep working, including a multi-field call where
+// only one argument is a literal.
+#[test]
+def test_ctor_positional_right_scalars_are_accepted : Bool :=
+    typecheck_source "type T { t (a : I64) (b : String) }\ndef f : T := t 99 \"str\""
+
+// A non-literal argument is untouched by this check: its own `type_check`
+// already reports a mismatch, and comparing heads here was measured to reject
+// correct generic code.
+#[test]
+def test_ctor_positional_variable_argument_still_accepted : Bool :=
+    typecheck_source "type T { t (a : I64) }\ndef f (n : I64) : T := t n"
