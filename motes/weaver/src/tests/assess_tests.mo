@@ -125,8 +125,15 @@ def test_an_assignment_disables_the_scratch_expansion : Bool :=
 // second command chained on, a pipe into a writer, a substitution, a
 // write-shaped flag, a dynamic word, an unparseable line.
 
+// Field access on a PARENTHESIZED receiver -- `.read_only` on the result of
+// `Assess.command` -- is accepted by the self-hosted compiler but NOT lowered
+// by the Rust host, which reports `infix operator (.) has no entry in the
+// lowering pass's infix table` (there, `.` is not an `infix` declaration but
+// the parser's own field separator). Hence the annotated bind, which is the
+// idiom every other test in this file already uses.
 def ro (cmd : String) : Bool :=
-    (Assess.command root Option.none cmd).read_only
+    let a : Assessment := Assess.command root Option.none cmd in
+    a.read_only
 
 #[test]
 def test_git_read_commands_are_read_only : Bool :=
