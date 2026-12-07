@@ -22,14 +22,14 @@ use crate::term::Term;
 #[cfg(feature = "repl")]
 use crate::term::Term::Hole;
 use crate::term::id;
-#[cfg(feature = "repl")]
-use crate::term::module::ParsedModule;
-#[cfg(feature = "repl")]
-use crate::term::module::module;
+// `ParsedModule`/`module` used to be repl-only (the repl was their one caller).
+// `CheckDependencies::parse_for_provisional` now builds a module's parsed form
+// on the main check path too, so that a `use` closing a cycle has something to
+// resolve against -- see `ensure`. Unconditional, with the rest.
 use crate::term::module::{
-  LoadedModules, Module, default_module_source_files, default_modules,
+  LoadedModules, Module, ParsedModule, default_module_source_files, default_modules,
   load_decls_from_text_with_path, load_module_files, load_module_from_text,
-  load_module_from_text_at, module_warnings, resolve_module_file,
+  load_module_from_text_at, module, module_warnings, resolve_module_file,
 };
 use crate::term::{
   GlobalRef, InductiveVariant, ModulePath, NamePath, Named, SearchPaths, SourceContext,
@@ -1786,11 +1786,19 @@ pub fn check_files(
           // same isolated view, the same type pass -- so reuse it and run
           // only what the dependency pass skipped: the use-completeness
           // gate and this file's own warnings.
-          Some(Ok(module)) => {
+          Some(Ok((module, cached_diagnostics))) => {
             let module = module.with_path(path.clone());
             master_loaded.add_module(module.clone());
-            completeness_diagnostics(&path, file, &decls, &view)
-              .unwrap_or_else(|| module_warnings(&module, Some(file)))
+            // The cached check found ERRORS in this file's bodies. Those, not
+            // the warnings, are the verdict -- this file was first checked as
+            // someone else's dependency (a `use` cycle) and is only now
+            // getting its own pass.
+            if !cached_diagnostics.is_empty() {
+              cached_diagnostics
+            } else {
+              completeness_diagnostics(&path, file, &decls, &view)
+                .unwrap_or_else(|| module_warnings(&module, Some(file)))
+            }
           }
           Some(Err(diagnostics)) => diagnostics,
           None => {
@@ -1844,6 +1852,15 @@ pub fn check_files(
 /// reported once, not once per importer).
 enum DependencyCheck {
   Checked(Module),
+  /// The module is present and usable as a SIGNATURE -- a `use` needs its
+  /// decls -- but the check that produced it reported ERRORS, which are
+  /// carried here. It must never be served as "this file passes": the corpus
+  /// loop reuses the cache wholesale, so treating a broken module as checked
+  /// made the host report 0 errors where `monad` reported 1. Reachable only
+  /// through a `use` cycle, where a dependency is checked before the loop
+  /// reaches its own file (`motes/json`: `json.parser` is first checked as a
+  /// dependency of `json`).
+  CheckedWithErrors(Module, Vec<crate::diag::Diagnostic>),
   Failed(Vec<crate::diag::Diagnostic>),
 }
 
@@ -1870,10 +1887,21 @@ struct CheckDependencies<'a> {
   /// mote-qualified one, and both reach the same checked body. Keys are
   /// canonicalized (see `file_key`).
   by_file: Map<PathBuf, ModulePath>,
-  /// Modules whose check is on the current recursion stack, so `a` using
-  /// `b` using `a` is a cycle error (`load_module_files_inner`'s own rule)
-  /// rather than unbounded recursion.
+  /// Modules whose check is on the current recursion stack. A back-edge to
+  /// one of them is a CYCLE, which the reference compiler tolerates -- see
+  /// `ensure`. This set's job is now to stop the recursion (and to know that
+  /// the module's parsed form is already registered), not to reject the
+  /// program.
   in_progress: Set<ModulePath>,
+  /// Modules whose entry in `checked` is a PROVISIONAL (parsed only) form
+  /// registered by `ensure` so a cycle back-edge has something to resolve
+  /// against. It must never be mistaken for a CHECKED module: `check`
+  /// short-circuits through `cached_for_file`, which reads `checked`, and
+  /// without this set that lookup handed the provisional straight back -- so a
+  /// module inside a cycle was never type-checked at all, and a real error in
+  /// its body went unreported. Measured: `monad` reports 1 error for such a
+  /// module, the host reported 0.
+  provisional: Set<ModulePath>,
 }
 
 impl<'a> CheckDependencies<'a> {
@@ -1884,6 +1912,7 @@ impl<'a> CheckDependencies<'a> {
       checked: Map::new(),
       by_file: Map::new(),
       in_progress: crate::empty_set(),
+      provisional: crate::empty_set(),
     }
   }
 
@@ -1910,10 +1939,21 @@ impl<'a> CheckDependencies<'a> {
 
   /// This file's already-checked module, whichever module path it was first
   /// checked under.
-  fn cached_for_file(&self, file: &Path) -> Option<Result<Module, Vec<crate::diag::Diagnostic>>> {
+  fn cached_for_file(
+    &self,
+    file: &Path,
+  ) -> Option<Result<(Module, Vec<crate::diag::Diagnostic>), Vec<crate::diag::Diagnostic>>> {
     let key = self.by_file.get(&file_key(file))?;
+    // A provisional entry is NOT a check: nothing has type-checked it, so
+    // answering from it would skip the module's own bodies entirely.
+    if self.provisional.contains(key) {
+      return None;
+    }
     match self.checked.get(key)? {
-      DependencyCheck::Checked(module) => Some(Ok(module.clone())),
+      DependencyCheck::Checked(module) => Some(Ok((module.clone(), Vec::new()))),
+      DependencyCheck::CheckedWithErrors(module, diagnostics) => {
+        Some(Ok((module.clone(), diagnostics.clone())))
+      }
       DependencyCheck::Failed(diagnostics) => Some(Err(diagnostics.clone())),
     }
   }
@@ -1959,6 +1999,12 @@ impl<'a> CheckDependencies<'a> {
       if !seen.insert(module_path.clone()) {
         continue;
       }
+      // `add` the module `ensure` returns for THIS stack entry, rather than
+      // re-reading it from `checked` afterwards. On a cycle `ensure` hands back
+      // the ancestor's provisional (parsed) form, and once the ancestor's real
+      // check finishes that form is REPLACED in `checked` -- so looking it up
+      // again here would add the checked form under the ancestor's module path
+      // and silently defeat the cycle allowance.
       let module = self.ensure(&module_path)?;
       for use_ctx in module.get_uses() {
         let use_ = use_ctx.value();
@@ -1974,33 +2020,123 @@ impl<'a> CheckDependencies<'a> {
   fn ensure(&mut self, module_path: &ModulePath) -> Result<Module, Vec<crate::diag::Diagnostic>> {
     if let Some(cached) = self.checked.get(module_path) {
       return match cached {
-        DependencyCheck::Checked(module) => Ok(module.clone()),
+        // A module that checked with errors is still a usable SIGNATURE for
+        // whoever `use`s it; its own diagnostics belong to its own file's pass.
+        DependencyCheck::Checked(module) | DependencyCheck::CheckedWithErrors(module, _) => {
+          Ok(module.clone())
+        }
         DependencyCheck::Failed(diagnostics) => Err(diagnostics.clone()),
       };
     }
+    // A module CYCLE is legal, matching the reference compiler: its own
+    // `extract_all_dependencies_go` (`lang/src/module.mo`) skips a module
+    // already on its `visiting` stack and carries on, and `monad check` accepts
+    // a genuine `a`<->`b` cycle. `motes/json` is exactly that shape --
+    // `json.mo` uses `lib::parser` for `Parser.parse`, `json/parser.mo` uses
+    // `json::json` for the `Json` it builds -- and this used to fail it with
+    // "module cycle detected", 287 errors of them in `scripts/check-corpus.sh`.
+    //
+    // The back-edge is answered from `checked`, which already holds the
+    // ancestor's PARSED form: it is registered below, before the ancestor
+    // descends into its own `use`s, and replaced by the type-checked form when
+    // it finishes. A `Module` carries parsed decls anyway, so that is exactly
+    // what name and signature resolution needs.
+    if self.in_progress.contains(module_path)
+      && let Some(DependencyCheck::Checked(provisional)) = self.checked.get(module_path)
+    {
+      return Ok(provisional.clone());
+    }
     if !self.in_progress.insert(module_path.clone()) {
+      // On the stack with no provisional entry: nothing sane to hand back.
       return Err(vec![synthetic_diagnostic(
         format!("module cycle detected: {module_path}"),
         None,
       )]);
     }
-    let result = self.check(module_path);
+    let (result, registered) = match self.parse_for_provisional(module_path) {
+      Ok(provisional) => {
+        self
+          .checked
+          .insert(module_path.clone(), DependencyCheck::Checked(provisional));
+        // Registered BEFORE `check`, and marked provisional so nothing treats
+        // it as a finished check (see `cached_for_file`). Cleared as soon as
+        // `check` returns, whichever way it went.
+        self.provisional.insert(module_path.clone());
+        let checked = self.check(module_path);
+        self.provisional.remove(module_path);
+        (checked, true)
+      }
+      Err(diagnostics) => (Err(diagnostics), false),
+    };
     self.in_progress.remove(module_path);
-    self.checked.insert(
-      module_path.clone(),
-      match &result {
-        Ok(module) => DependencyCheck::Checked(module.clone()),
-        Err(diagnostics) => DependencyCheck::Failed(diagnostics.clone()),
-      },
-    );
+    // Replace the provisional entry with what is ACTUALLY known: a clean
+    // check, a checked module that still has errors, or a failure. Dropping
+    // the errors here (`Checked(module)` regardless) is what let the corpus
+    // loop report a broken file as passing.
+    let (result, verdict) = match result {
+      Ok((module, diagnostics)) => {
+        let verdict = if diagnostics.is_empty() {
+          DependencyCheck::Checked(module.clone())
+        } else {
+          DependencyCheck::CheckedWithErrors(module.clone(), diagnostics)
+        };
+        (Ok(module), Some(verdict))
+      }
+      // A parse failure never registered a provisional, so there is nothing to
+      // replace; leaving the cache untouched is right.
+      Err(diagnostics) if !registered => (Err(diagnostics), None),
+      Err(diagnostics) => (
+        Err(diagnostics.clone()),
+        Some(DependencyCheck::Failed(diagnostics)),
+      ),
+    };
+    if let Some(verdict) = verdict {
+      self.checked.insert(module_path.clone(), verdict);
+    }
     result
+  }
+
+  /// The PARSED form of a dependency, registered before its own `use`s are
+  /// checked so a cycle back to it resolves (`ensure`). `None`-style failures
+  /// (no file, unreadable, unparseable) are returned as diagnostics, which is
+  /// also what `check` would have reported a moment later -- this only moves
+  /// the parse earlier.
+  fn parse_for_provisional(
+    &self,
+    module_path: &ModulePath,
+  ) -> Result<Module, Vec<crate::diag::Diagnostic>> {
+    let Some(file) = resolve_module_file(module_path, self.search_paths) else {
+      return Err(vec![synthetic_diagnostic(
+        format!("module not found: {module_path}"),
+        None,
+      )]);
+    };
+    let text = fs::read_to_string(&file)
+      .map_err(|e| vec![synthetic_diagnostic(format!("{e}"), Some(file.clone()))])?;
+    let context = ModuleContext::new(module_path.clone(), Some(file.clone()));
+    let decls = load_decls_from_text_with_path(&text, &context).map_err(|e| {
+      vec![synthetic_diagnostic(
+        format!("parse error for {module_path}: {e}"),
+        Some(file.clone()),
+      )]
+    })?;
+    Ok(module(
+      module_path.clone(),
+      ParsedModule {
+        decls,
+        module_doc: None,
+      },
+    ))
   }
 
   /// Check one module in its own isolated view, as a dependency: no
   /// use-completeness gate (`load_module_files_impl` enforces that only
   /// for the module a caller actually asked about; the dependency's own
   /// file gets it on its own pass through the corpus).
-  fn check(&mut self, module_path: &ModulePath) -> Result<Module, Vec<crate::diag::Diagnostic>> {
+  fn check(
+    &mut self,
+    module_path: &ModulePath,
+  ) -> Result<(Module, Vec<crate::diag::Diagnostic>), Vec<crate::diag::Diagnostic>> {
     let Some(file) = resolve_module_file(module_path, self.search_paths) else {
       return Err(vec![synthetic_diagnostic(
         format!("module not found: {module_path}"),
@@ -2011,7 +2147,8 @@ impl<'a> CheckDependencies<'a> {
     // reached first): re-label it instead of reading and type-checking the
     // same source a second time.
     if let Some(cached) = self.cached_for_file(&file) {
-      return cached.map(|module| module.with_path(module_path.clone()));
+      return cached
+        .map(|(module, diagnostics)| (module.with_path(module_path.clone()), diagnostics));
     }
     let text = fs::read_to_string(&file)
       .map_err(|e| vec![synthetic_diagnostic(format!("{e}"), Some(file.clone()))])?;
@@ -2031,7 +2168,13 @@ impl<'a> CheckDependencies<'a> {
           .by_file
           .entry(file_key(&file))
           .or_insert_with(|| module_path.clone());
-        Ok(module.clone())
+        // The module is usable as a SIGNATURE (a `use` needs its decls), but
+        // that is NOT the same as "this file passes" -- so its diagnostics
+        // travel with it, and `ensure` caches them (`CheckedWithErrors`).
+        // Dropping them here is what made a module with a broken body report
+        // as passing, but only inside a cycle: without one, the corpus loop
+        // reaches the file first and checks it directly.
+        Ok((module.clone(), diagnostics))
       }
       None => Err(diagnostics),
     }
@@ -2042,8 +2185,11 @@ impl<'a> CheckDependencies<'a> {
   /// loader used to hand it.
   fn extend_into(self, master_loaded: &mut LoadedModules) {
     for (_, cached) in self.checked {
-      if let DependencyCheck::Checked(module) = cached {
-        master_loaded.add_module(module);
+      match cached {
+        DependencyCheck::Checked(module) | DependencyCheck::CheckedWithErrors(module, _) => {
+          master_loaded.add_module(module);
+        }
+        DependencyCheck::Failed(_) => {}
       }
     }
   }

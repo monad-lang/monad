@@ -514,8 +514,16 @@ fn test_module_path_remove_prefix() {
   assert_eq!(p.remove_prefix(&mp(vec!["a", "b"])), Some(mp(vec!["cfun"])));
 }
 
+/// A cycle is TOLERATED, not an error -- the reference compiler's rule
+/// (`lang/src/module.mo`'s `extract_all_dependencies_go` skips a module on its
+/// `visiting` stack and carries on, and `monad check` accepts a genuine
+/// `a`<->`b` cycle). These two tests asserted the OPPOSITE until the loader was
+/// brought into line, which is why they now assert agreement with the
+/// reference instead of an error message. The real behaviour is covered
+/// end-to-end by `tests/module_cycle_integration_test.rs`, which checks actual
+/// files; these pin the stack handling itself.
 #[test]
-fn test_module_cycle_detection_direct() {
+fn test_module_cycle_is_tolerated_direct() {
   use crate::empty_set;
   use crate::term::module::{LoadedModules, load_module_files_inner};
 
@@ -525,13 +533,20 @@ fn test_module_cycle_detection_direct() {
 
   in_progress.insert(path.clone());
   let result = load_module_files_inner(&path, loaded, &mut in_progress);
-  assert!(result.is_err());
-  let err = result.unwrap_err().to_string();
-  assert!(err.contains("cycle"), "Expected cycle error, got: {err}");
+  // The back-edge returns what it was handed rather than an error. (The module
+  // itself still fails to LOAD -- there is no such file -- but that is a
+  // missing-file error, not a cycle rejection.)
+  match result {
+    Ok(_) => {}
+    Err(e) => assert!(
+      !format!("{e}").contains("cycle"),
+      "a cycle must not be reported as one; got: {e}"
+    ),
+  }
 }
 
 #[test]
-fn test_module_cycle_detection_indirect() {
+fn test_module_cycle_is_tolerated_indirect() {
   use crate::empty_set;
   use crate::term::module::{LoadedModules, load_module_files_inner};
 
@@ -543,9 +558,13 @@ fn test_module_cycle_detection_indirect() {
   in_progress.insert(path_a.clone());
   in_progress.insert(path_b.clone());
   let result = load_module_files_inner(&path_a, loaded, &mut in_progress);
-  assert!(result.is_err());
-  let err = result.unwrap_err().to_string();
-  assert!(err.contains("cycle"), "Expected cycle error, got: {err}");
+  match result {
+    Ok(_) => {}
+    Err(e) => assert!(
+      !format!("{e}").contains("cycle"),
+      "a cycle must not be reported as one; got: {e}"
+    ),
+  }
 }
 
 #[test]

@@ -2023,13 +2023,39 @@ pub fn load_module_files(
   load_module_files_inner(path, loaded, &mut in_progress)
 }
 
+/// Load one module and, transitively, everything it `use`s.
+///
+/// A module CYCLE is tolerated, matching the reference compiler: its own
+/// `extract_all_dependencies_go` (`lang/src/module.mo`) skips a module that is
+/// already on its `visiting` stack and carries on, and `monad check` accepts a
+/// genuine `a`<->`b` cycle. `motes/json` is exactly that shape -- `json.mo`
+/// uses `lib::parser` for `Parser.parse`, and `json/parser.mo` uses
+/// `json::json` for the `Json`/`Json.Number` it builds -- and this used to fail
+/// every cycle with "module cycle detected", 287 errors of them in
+/// `scripts/check-corpus.sh`.
+///
+/// What replaces the error is PROVISIONAL REGISTRATION. On a back-edge the
+/// referenced module is an ancestor that is still being loaded, so its final
+/// (type-checked) form is not ready; but a `Module` is built from PARSED decls,
+/// which are available for it, and that is precisely what the caller needs to
+/// resolve names and signatures against. So `load_module_files_impl` registers
+/// that parsed form the moment it has parsed -- before loading the module's own
+/// `use`s -- and replaces it with the type-checked form when it finishes. A
+/// back-edge then finds a module where the reference finds one too, instead of
+/// an error or a hole.
 pub fn load_module_files_inner(
   path: &ModulePath,
   loaded: LoadedModules,
   in_progress: &mut Set<ModulePath>,
 ) -> Result<LoadedModules, LoadingError> {
+  // `load_module_files_impl`'s own `get_module` short-circuit comes FIRST, so
+  // this insert only ever refuses a path that is genuinely on the stack. An
+  // already-loaded module is not re-entered and cannot spuriously "cycle".
   if !in_progress.insert(path.clone()) {
-    return Err(format!("module cycle detected: {}", path).into());
+    // The back-edge itself needs no work here: the ancestor registered its
+    // parsed decls when it started, so `loaded` already answers for it. This
+    // `Ok` is what makes the cycle legal; it used to be the error.
+    return Ok(loaded);
   }
   let result = load_module_files_impl(path, loaded, in_progress);
   in_progress.remove(path);
@@ -2064,6 +2090,21 @@ fn load_module_files_impl(
   // only once this module has been built and added to `loaded` (so its own
   // decl-gen output counts as its own).
   let written_decls = decls.clone();
+  // Register the PARSED form before descending, so a `use` that closes a cycle
+  // back to this module resolves against it (`load_module_files_inner`'s doc
+  // comment). Deliberately NOT the checked form: a `Module` carries parsed
+  // decls anyway, and this way a cycle partner sees the same thing the
+  // reference's `visiting`-stack skip leaves it with. Replaced by the
+  // type-checked form at the end of this function, so `loaded` never keeps a
+  // provisional module for a module that finished.
+  let mut loaded = loaded;
+  loaded.add_module(module(
+    path.clone(),
+    ParsedModule {
+      decls: decls.clone(),
+      module_doc: None,
+    },
+  ));
   let mut loaded = load_decl_uses_modules(&decls, loaded, in_progress, file.as_deref())?;
   let decls = filter_cfg_test_decls(decls, loaded.config.test_mode);
   validate_open_filters(&decls)?;
