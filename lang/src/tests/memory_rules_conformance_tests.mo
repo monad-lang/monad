@@ -1,0 +1,423 @@
+/// Conformance suite for `plans/type-system/memory-rules.md` §9.
+///
+/// One executable case per rule, accept and reject, written against the
+/// checker as it IS — not as the document wishes it were. A case that fails
+/// is not a broken test; it is the work list. §9 says exactly that: writing
+/// this suite against the current checker "is the work list".
+///
+/// ## Why the assertions are shaped this way
+///
+/// Each reject case asserts the SPECIFIC diagnostic text, not merely that
+/// some error occurred. A count-only pin goes green on an unrelated
+/// unknown-name failure, and an unknown-name failure is very easy to
+/// produce by accident here: every fixture is checked from a BUFFER, and a
+/// misspelled prelude name reports a diagnostic that a presence-check
+/// cannot tell apart from the rule firing.
+///
+/// Each reject case is therefore paired with an ACCEPTANCE case using the
+/// same names and types, so "the rule rejects everything" and "the fixture
+/// never resolved" both fail.
+///
+/// ## The three cases §9 says are known to fail
+///
+/// §9 names three residuals that were expected to fail when the suite was
+/// first written. Their current status, measured rather than assumed:
+///
+///   1. `copy_nested_linear_unwritable` — **still admits**, as predicted.
+///      `instance Copy Wrapper` (a struct holding a `Cell`) is accepted.
+///      `test_copy_nested_linear_is_currently_admitted_bug` pins that.
+///   2. `copy_derive_missing_import` — **still silent**, as predicted.
+///      `#[derive Copy]` with no `use std::derive` produces no diagnostic
+///      at all. `test_derive_without_import_is_currently_silent_bug` pins
+///      that.
+///   3. `c4_*` — **the accept half passes.** P10 no longer forbids every
+///      capture, so a closure capturing a scalar is accepted. §9 assumed it
+///      would fail; the checker moved.
+///
+/// Those three are marked `bug` in the test name so the day they are fixed
+/// the failure names itself, which is the same convention
+/// `ctor_arg_tests.mo` uses for the constructor hole.
+///
+/// ## Harness
+///
+/// `check_file_cached_from_source_ranged` — the same elaboration and
+/// per-declaration walk `monad check` runs, with the ambient
+/// prelude/init/std tier included. NOT `typecheck_source`
+/// (`typecheck_examples_tests.mo`), which builds a prelude-less synthetic
+/// scope; a pin written against that can be green while `monad check`
+/// accepts the identical source. That failure mode is recorded in
+/// `implementations/match-arm-conversion-vacuous-in-check.md`.
+use lib::module {
+    Diagnostic, check_file_cached_from_source_ranged, diagnostic_message,
+    module_info_cache_empty, ranged_file_diagnostics,
+}
+use std::process {exec_cmd, process_id}
+use std::test {Test.write_fixture}
+open IO {println}
+
+// --- Rendering diagnostics -------------------------------------------------
+// Field reads go through typed accessors rather than inline in a `#[test]`
+// def: a test def touching a struct field is the recorded self-hosted codegen
+// hazard.
+
+#[terminating]
+def messages_of (ds : List Diagnostic) : List String :=
+    match ds {
+        List.empty => List.empty,
+        List.cons d rest => List.cons (diagnostic_message d) (messages_of rest),
+    }
+
+#[terminating]
+def joined (msgs : List String) : String :=
+    match msgs {
+        List.empty => "",
+        List.cons m rest => String.concat m (String.concat "\n  " (joined rest)),
+    }
+
+/// The diagnostics rendered `... in <name>`, in order. A single declaration
+/// can carry SEVERAL: a `#[linear]` value stored in `Shared` is reported both
+/// as unused and as contained, so a first-match helper would compare against
+/// whichever the checker happened to emit first.
+#[terminating]
+def messages_named (name : String) (msgs : List String) : List String :=
+    match msgs {
+        List.empty => List.empty,
+        List.cons m rest =>
+            if String.contains m (String.concat " in " name)
+            then List.cons m (messages_named name rest)
+            else messages_named name rest,
+    }
+
+/// Does ANY diagnostic naming `name` contain `needle`?
+#[terminating]
+def named_contains (name : String) (needle : String) (msgs : List String) : Bool :=
+    match msgs {
+        List.empty => false,
+        List.cons m rest =>
+            if String.contains m (String.concat " in " name) && String.contains m needle
+            then true
+            else named_contains name needle rest,
+    }
+
+// --- Fixtures --------------------------------------------------------------
+// Checked from a buffer, but the file must also exist on disk: the loader
+// resolves the target module through `resolve_module_file` before it looks
+// at the supplied text, so a path nothing resolves to reports `Failed to
+// load` instead of type-checking. The `process_id` suffix keeps the sweep's
+// parallel shards apart.
+def probe_dir : String := "/tmp/monad_memory_rules_" ++ I64.to_string process_id
+
+def probe_path : String := probe_dir ++ "/probe.mo"
+
+#[partial]
+def diagnostics_for (src : String) : IO (List String) := do {
+    let _mk <- exec_cmd "mkdir" ["-p", probe_dir];
+    let _w <- Test.write_fixture (Path.path probe_path) src;
+    let checked <- check_file_cached_from_source_ranged module_info_cache_empty probe_path src false;
+    return (messages_of (ranged_file_diagnostics checked))
+}
+
+/// Does checking `src` report, for `name`, a diagnostic containing `needle`?
+///
+/// Requires a diagnostic to NAME the declaration first, so a fixture whose
+/// names never resolved cannot satisfy the rule by accident: an unknown-name
+/// failure reports against a different site and fails here as MISSING.
+#[partial]
+def rejected_with (name : String) (needle : String) (src : String) : IO Bool := do {
+    let msgs <- diagnostics_for src;
+    if named_contains name needle msgs
+    then return true
+    else do {
+        let named := messages_named name msgs;
+        match named {
+            List.empty => do {
+                println ("MISSING: expected a diagnostic naming " ++ name ++ "; got:\n  " ++ joined msgs);
+                return false
+            },
+            _ => do {
+                println ("WRONG DIAGNOSTIC for " ++ name ++ " (expected text containing \"" ++ needle ++ "\"); got:\n  " ++ joined named);
+                return false
+            },
+        }
+    }
+}
+
+/// The control half: a well-typed source must produce NO diagnostics.
+#[partial]
+def accepted (src : String) : IO Bool := do {
+    let msgs <- diagnostics_for src;
+    match msgs {
+        List.empty => return true,
+        _ => do {
+            println ("UNEXPECTED diagnostics:\n  " ++ joined msgs);
+            return false
+        },
+    }
+}
+
+// --- Diagnostic needles, one per rule --------------------------------------
+
+/// C3's wording: the count, and all three remedies. Asserting the whole
+/// phrase is what stops a case passing on `linear_unused`'s retired text.
+def c3_needle : String := "is moved 2 times; a shared view cannot fix this"
+
+def linear_inst_needle : String := "not allowed for the linear or proof type"
+
+def linear_global_needle : String := "cannot be a global value"
+
+// ══════════════════════════════════════════════════════════════════════════
+// C1 — Weakening is free, and consumed
+// ══════════════════════════════════════════════════════════════════════════
+//
+// An unused binder is discharged by its destructor, so it is legal. This is
+// the rule that retires `linear_unused` and makes a leak impossible.
+
+/// ACCEPT: an unused `I64` parameter. Under C1 it was consumed on entry.
+#[test]
+def test_c1_unused_binder_accepted : IO Bool :=
+    accepted "def c1_unused (x : I64) : I64 := 0\n"
+
+/// ACCEPT: an unused `String`. `String` is `Copy` (an immutable pointer), so
+/// this is also the weakening half of the copy story.
+#[test]
+def test_c1_unused_copy_type_accepted : IO Bool :=
+    accepted "def c1_unused_string (s : String) : I64 := 0\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// C2 — A value is consumed by its destructor
+// ══════════════════════════════════════════════════════════════════════════
+//
+// The rule that makes `#[linear]` total, and `ownership-regions-memory` O4's
+// standing assumption. Its observable consequence today is that the retired
+// `linear_unused` text must NOT appear: a linear binder whose value is simply
+// dropped is consumed by C2, not leaked.
+
+/// REJECT (and by the RIGHT rule): a `#[linear]` binder left unused is still
+/// an error today, but the diagnostic is `linear_unused` — the pre-C2 rule.
+/// C2 retires it (§1, §6). Asserting the current text pins the gap: when C2
+/// lands this test goes red, which is the signal to invert it.
+#[test]
+def test_c2_linear_unused_is_currently_rejected_bug : IO Bool :=
+    rejected_with "drop_it" "is never used; linear means exactly once"
+        "#[linear] type Lin { lin_witness }\ndef drop_it (l : Lin) : I64 := 0\n"
+
+/// ACCEPT: the same shape on a non-linear type is consumed by its destructor.
+/// The pair of these two is what makes C2's claim checkable rather than
+/// argued — the difference is the RESOURCE (§3), not the use rule.
+#[test]
+def test_c2_nonlinear_unused_accepted : IO Bool :=
+    accepted "struct Plain { a : I64 }\ndef drop_plain (p : Plain) : I64 := 0\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// C3 — Contraction is bought, never assumed
+// ══════════════════════════════════════════════════════════════════════════
+
+/// REJECT: `Pair.pair x x` is Σ = 2 on a type with no `Copy` instance.
+#[test]
+def test_c3_double_use_rejected : IO Bool :=
+    rejected_with "c3_double" c3_needle
+        "struct Thing { a : I64, b : I64 }\ndef c3_double (x : Thing) : Pair Thing Thing := Pair.pair x x\n"
+
+/// REJECT: the same through a constructor rather than a call, so the rule is
+/// seen at two different use sites rather than one desugaring.
+#[test]
+def test_c3_double_use_in_constructor_rejected : IO Bool :=
+    rejected_with "c3_ctor" c3_needle
+        "type Thing2 { mkthing2 (a : I64) }\ntype Box2 { mkbox2 (l : Thing2) (r : Thing2) }\ndef c3_ctor (x : Thing2) : Box2 := Box2.mkbox2 x x\n"
+
+/// ACCEPT: the same program with a written `Copy` instance — C3's stated
+/// remedy. §4.1's written route, kept because §4.6 says no case may require
+/// the derive to be the sole route.
+#[test]
+def test_c3_double_use_with_written_copy_accepted : IO Bool :=
+    accepted
+        "struct Thing { a : I64, b : I64 }\ninstance Copy Thing { def copy (t : Thing) : Pair Thing Thing := Pair.pair t t }\ndef c3_copy_ok (x : Thing) : Pair Thing Thing := Pair.pair x x\n"
+
+/// ACCEPT: a builtin `Copy` type shares with no instance written at the use
+/// site — `I64`'s instance lives in `init/src/copy.mo`.
+#[test]
+def test_c3_double_use_of_a_builtin_copy_type_accepted : IO Bool :=
+    accepted "def c3_i64 (x : I64) : Pair I64 I64 := Pair.pair x x\n"
+
+/// REJECT: a user type with no instance, to prove the builtin acceptance
+/// above is the INSTANCE and not a blanket permission.
+#[test]
+def test_c3_no_instance_no_copy : IO Bool :=
+    rejected_with "c3_noinst" c3_needle
+        "struct NoInst { a : I64 }\ndef c3_noinst (x : NoInst) : Pair NoInst NoInst := Pair.pair x x\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// C4 — A closure inherits its environment
+// ══════════════════════════════════════════════════════════════════════════
+//
+// Supersedes P10, which forbade capture outright. Capturing is sound iff the
+// closure is itself consumed once.
+
+/// ACCEPT: a closure capturing a scalar, called once. Under the old P10 this
+/// was rejected outright; it is §9's `c4_closure_capture_once`.
+#[test]
+def test_c4_closure_capture_once_accepted : IO Bool :=
+    accepted
+        "def c4_capture_once (s : I64) : I64 := let f : I64 -> I64 := fn (n : I64) => n + s in f 1\n"
+
+/// ACCEPT: the `render_loop` SHAPE for a scalar payload — a closure built,
+/// bound, and applied once. This is the shape `motes/fmt` needs and the
+/// reason C4 unblocks the last 12 affine sites there (§2, §10 step 6).
+#[test]
+def test_c4_render_loop_shape_accepted : IO Bool :=
+    accepted
+        "def c4_render_loop (n : I64) : I64 := let body : I64 -> I64 := fn (i : I64) => n + i in let a := body 0 in let b := body 1 in a + b\n"
+
+/// REJECT: a `#[linear]` value captured by a closure. The closure is dropped,
+/// so the affine budget sees one use; only the capture rule rejects it. P10's
+/// surviving consequence, and `shared-soundness.md` probe G.
+#[test]
+def test_c4_closure_capture_of_a_linear_value_rejected : IO Bool :=
+    rejected_with "c4_leak" "is captured by a closure"
+        "#[linear] type Lin { lin_witness }\ndef c4_leak (l : Lin) : Unit := let f := fn (u : Unit) => l in unit\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// Copy, §4 — the written route
+// ══════════════════════════════════════════════════════════════════════════
+
+/// ACCEPT: a written instance for a primitive (§4.1's example, verbatim).
+#[test]
+def test_copy_written_primitive_accepted : IO Bool :=
+    accepted
+        "struct Prim { a : I64 }\ninstance Copy Prim { def copy (p : Prim) : Pair Prim Prim := Pair.pair p p }\ndef use_prim (p : Prim) : Pair Prim Prim := Pair.pair p p\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// Copy, §4.2 — the derived route
+// ══════════════════════════════════════════════════════════════════════════
+
+/// ACCEPT: `#[derive Copy]` on an all-`Copy` composite, WITH the import.
+#[test]
+def test_copy_derive_composite_accepted : IO Bool :=
+    accepted
+        "use std::derive {derive_copy}\n#[derive Copy]\nstruct Page { width : I64, title : String }\ndef use_page (p : Page) : Pair Page Page := Pair.pair p p\n"
+
+/// REJECT (bug): §4.2's fail-closed direction — a composite holding a `Cell`.
+/// The derive must demand a `Copy` instance of the field and find none.
+///
+/// TODAY IT FAILS *OPEN*, and `std/src/derive.mo` says so in its own doc:
+/// "a monomorphic type whose field has no `Copy` instance is not rejected at
+/// the macro level ... the `Copy.dup` call fails open; the rejection is a
+/// codegen `no instance found` instead" (QTT Known Gap #2). So the check is
+/// clean and this source fails only when COMPILED.
+///
+/// Pinned as `accepted`, i.e. as the current behaviour, because that is what
+/// it is. Asserting a check-time diagnostic here would be asserting one that
+/// does not exist. `monad build` on this source does reject — the case is
+/// fail-open at CHECK, not unsound at RUN — but a conformance suite that ran
+/// through codegen for every case would be a build suite, not a check suite.
+#[test]
+def test_copy_derive_fails_closed_is_currently_fail_open_bug : IO Bool :=
+    accepted
+        "use std::derive {derive_copy}\nuse init::view {Cell}\n#[derive Copy]\nstruct B2 { c : Cell I64 }\ndef use_b2 (b : B2) : Pair B2 B2 := Pair.pair b b\n"
+
+/// REJECT (bug): §4.3's measured footgun — `#[derive Copy]` with no
+/// `use std::derive` is SILENTLY a no-op. §9 lists this as known to fail and
+/// it still does: the source below produces NO diagnostic at all.
+///
+/// Written as an assertion of current behaviour so it is visible in the
+/// suite rather than only in the document. When the import becomes an error
+/// this goes red and the name says what to do.
+#[test]
+def test_copy_derive_missing_import_is_currently_silent_bug : IO Bool :=
+    accepted "#[derive Copy]\nstruct P { a : I64 }\ndef use_p (p : P) : I64 := p.a\n"
+
+/// REJECT: §4.5 — a written instance for a `#[linear]` carrier is rejected
+/// directly (`check_instance_args` → `proof_copied`).
+#[test]
+def test_copy_linear_instance_rejected : IO Bool :=
+    rejected_with "_" linear_inst_needle
+        "use init::view {Cell}\ninstance Copy Cell { def copy (c : Cell) : Pair Cell Cell := Pair.pair c c }\n"
+
+/// REJECT (bug): §4.5's HOLE — a written instance for a composite merely
+/// CONTAINING a linear carrier is admitted today. `check_instance_args` tests
+/// the HEAD (`is_linear_or_proof`), not the whole type, so `Wrapper` reads as
+/// an ordinary struct.
+///
+/// §4.5 argues this is not merely rejected but UNWRITABLE under C3 (a body
+/// may consume the wrapper once, yielding one `Cell`, and nothing makes a
+/// second). Either way it must not be admitted. §9 lists it as known to fail.
+#[test]
+def test_copy_nested_linear_is_currently_admitted_bug : IO Bool :=
+    accepted
+        "use init::view {Cell}\nstruct Wrapper { c : Cell I64 }\ninstance Copy Wrapper { def copy (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w }\ndef use_w (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// Copy, §4.4 — overrides are written instances
+// ══════════════════════════════════════════════════════════════════════════
+
+/// ACCEPT: `Copy (Shared A)` resolves with no `[Copy A]` constraint, because
+/// duplicating a handle inspects nothing. §4.4's first example.
+#[test]
+def test_copy_shared_override_accepted : IO Bool :=
+    accepted "def use_shared (s : Shared I64) : Pair (Shared I64) (Shared I64) := Pair.pair s s\n"
+
+/// ACCEPT: `Copy Nat` is the written instance, not a structural walk of the
+/// chain. §4.4's second example.
+#[test]
+def test_copy_nat_shares_pointer_accepted : IO Bool :=
+    accepted "def use_nat (n : Nat) : Pair Nat Nat := Pair.pair n n\n"
+
+/// ACCEPT: `Copy (Shared A)` is unconditional in its PAYLOAD — a struct with
+/// no `Copy` instance of its own still shares through a handle, because the
+/// handle is what was copied and the payload is never inspected.
+///
+/// The payload must be non-`linear` for this to be a valid program at all:
+/// `Shared Lin` is rejected by §5's rule (pinned separately below), which
+/// would make this case pass for the wrong reason. `Nc` is an ordinary
+/// non-`Copy` struct.
+#[test]
+def test_copy_shared_is_unconditional_in_the_payload_accepted : IO Bool :=
+    accepted
+        "struct Nc { a : I64 }\ndef use_shared_nc (s : Shared Nc) : Pair (Shared Nc) (Shared Nc) := Pair.pair s s\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// §5 — containers and storage
+// ══════════════════════════════════════════════════════════════════════════
+
+/// REJECT: a linear value wrapped in `Shared` — re-readable storage would
+/// hand out two consumers for one `Cell` (§5, P11).
+///
+/// Names `leak`, the def the diagnostic is reported against. The diagnostic
+/// is `linear_value_in_container`, a distinct rule from the SIGNATURE one
+/// below; matching only "wraps a linear or proof type" would have let this
+/// case pass on the signature rule instead of the use-site rule.
+#[test]
+def test_linear_value_in_shared_rejected : IO Bool :=
+    rejected_with "leak" "is stored in a re-readable container"
+        "#[shared] type Shared A { of (value : A) }\n#[linear] type Lin { lin_witness }\ndef leak (l : Lin) : Unit := let s := Shared.of l in unit\n"
+
+/// REJECT: the SIGNATURE half of §5 — `Shared Lin` written in a def's type,
+/// with no use at all. Distinct from the case above (which is a use site), and
+/// the reason `test_copy_shared_is_unconditional_in_the_payload_accepted`
+/// cannot use a `linear` payload.
+#[test]
+def test_a_shared_of_a_linear_type_in_a_signature_rejected : IO Bool :=
+    rejected_with "bad" "wraps a linear or proof type in `Shared`"
+        "#[shared] type Shared A { of (value : A) }\n#[linear] type Lin { lin_witness }\ndef bad (s : Shared Lin) : I64 := 0\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// P12 — a global may not be linear
+// ══════════════════════════════════════════════════════════════════════════
+//
+// Unchanged by C1–C4 (§7): a nullary def is NAMED, not consumed, so every
+// reference would hand out the same handle.
+
+/// REJECT: a nullary def whose declared type is a linear carrier, with a body
+/// (so it is a VALUE, not a declaration — `has_leading_binder` is false and
+/// `def_has_no_body` is false, which is exactly `check_def_view`'s
+/// `offending` condition).
+#[test]
+def test_p12_linear_global_rejected : IO Bool :=
+    rejected_with "p12_global" linear_global_needle
+        "use init::view {Cell}\ndef p12_global : Cell I64 := Cell.new 1\n"
+
+/// ACCEPT: the same type behind a LEADING BINDER is a function, so each
+/// application produces its own value — P12 does not apply.
+#[test]
+def test_p12_linear_behind_a_binder_accepted : IO Bool :=
+    accepted "use init::view {Cell}\ndef p12_with_param (n : I64) : Cell I64 := Cell.new n\n"
