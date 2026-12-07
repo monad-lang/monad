@@ -109,7 +109,6 @@ def probe_dir : String := "/tmp/monad_memory_rules_" ++ I64.to_string process_id
 
 def probe_path : String := probe_dir ++ "/probe.mo"
 
-#[partial]
 def diagnostics_for (src : String) : IO (List String) := do {
     let _mk <- exec_cmd "mkdir" ["-p", probe_dir];
     let _w <- Test.write_fixture (Path.path probe_path) src;
@@ -122,7 +121,6 @@ def diagnostics_for (src : String) : IO (List String) := do {
 /// Requires a diagnostic to NAME the declaration first, so a fixture whose
 /// names never resolved cannot satisfy the rule by accident: an unknown-name
 /// failure reports against a different site and fails here as MISSING.
-#[partial]
 def rejected_with (name : String) (needle : String) (src : String) : IO Bool := do {
     let msgs <- diagnostics_for src;
     if named_contains name needle msgs
@@ -135,7 +133,8 @@ def rejected_with (name : String) (needle : String) (src : String) : IO Bool := 
                 return false
             },
             _ => do {
-                println ("WRONG DIAGNOSTIC for " ++ name ++ " (expected text containing \"" ++ needle ++ "\"); got:\n  " ++ joined named);
+                println ("WRONG DIAGNOSTIC for " ++ name
+                    ++ " (expected: " ++ needle ++ "); got:\n  " ++ joined named);
                 return false
             },
         }
@@ -143,7 +142,6 @@ def rejected_with (name : String) (needle : String) (src : String) : IO Bool := 
 }
 
 /// The control half: a well-typed source must produce NO diagnostics.
-#[partial]
 def accepted (src : String) : IO Bool := do {
     let msgs <- diagnostics_for src;
     match msgs {
@@ -160,6 +158,23 @@ def accepted (src : String) : IO Bool := do {
 /// C3's wording: the count, and all three remedies. Asserting the whole
 /// phrase is what stops a case passing on `linear_unused`'s retired text.
 def c3_needle : String := "is moved 2 times; a shared view cannot fix this"
+
+/// Fixture sources are written in PARTS. A one-line fixture of a realistic
+/// program runs past 120 columns, and the style ratchet counts those; joining
+/// parts keeps each piece inside the limit without shortening what the case
+/// actually tests.
+#[terminating]
+def join_lines (parts : List String) : String :=
+    match parts {
+        List.empty => "",
+        List.cons p rest =>
+            match rest {
+                List.empty => p,
+                _ => String.concat p (String.concat "\n" (join_lines rest)),
+            },
+    }
+
+def fixture (parts : List String) : String := String.concat (join_lines parts) "\n"
 
 def linear_inst_needle : String := "not allowed for the linear or proof type"
 
@@ -223,7 +238,9 @@ def test_c3_double_use_rejected : IO Bool :=
 #[test]
 def test_c3_double_use_in_constructor_rejected : IO Bool :=
     rejected_with "c3_ctor" c3_needle
-        "type Thing2 { mkthing2 (a : I64) }\ntype Box2 { mkbox2 (l : Thing2) (r : Thing2) }\ndef c3_ctor (x : Thing2) : Box2 := Box2.mkbox2 x x\n"
+        (fixture ["type Thing2 { mkthing2 (a : I64) }",
+            "type Box2 { mkbox2 (l : Thing2) (r : Thing2) }",
+            "def c3_ctor (x : Thing2) : Box2 := Box2.mkbox2 x x"])
 
 /// ACCEPT: the same program with a written `Copy` instance — C3's stated
 /// remedy. §4.1's written route, kept because §4.6 says no case may require
@@ -231,7 +248,9 @@ def test_c3_double_use_in_constructor_rejected : IO Bool :=
 #[test]
 def test_c3_double_use_with_written_copy_accepted : IO Bool :=
     accepted
-        "struct Thing { a : I64, b : I64 }\ninstance Copy Thing { def copy (t : Thing) : Pair Thing Thing := Pair.pair t t }\ndef c3_copy_ok (x : Thing) : Pair Thing Thing := Pair.pair x x\n"
+        (fixture ["struct Thing { a : I64, b : I64 }",
+            "instance Copy Thing { def copy (t : Thing) : Pair Thing Thing := Pair.pair t t }",
+            "def c3_copy_ok (x : Thing) : Pair Thing Thing := Pair.pair x x"])
 
 /// ACCEPT: a builtin `Copy` type shares with no instance written at the use
 /// site — `I64`'s instance lives in `init/src/copy.mo`.
@@ -266,7 +285,9 @@ def test_c4_closure_capture_once_accepted : IO Bool :=
 #[test]
 def test_c4_render_loop_shape_accepted : IO Bool :=
     accepted
-        "def c4_render_loop (n : I64) : I64 := let body : I64 -> I64 := fn (i : I64) => n + i in let a := body 0 in let b := body 1 in a + b\n"
+        (fixture ["def c4_render_loop (n : I64) : I64 :=",
+            "    let body : I64 -> I64 := fn (i : I64) => n + i in",
+            "    let a := body 0 in let b := body 1 in a + b"])
 
 /// REJECT: a `#[linear]` value captured by a closure. The closure is dropped,
 /// so the affine budget sees one use; only the capture rule rejects it. P10's
@@ -284,7 +305,9 @@ def test_c4_closure_capture_of_a_linear_value_rejected : IO Bool :=
 #[test]
 def test_copy_written_primitive_accepted : IO Bool :=
     accepted
-        "struct Prim { a : I64 }\ninstance Copy Prim { def copy (p : Prim) : Pair Prim Prim := Pair.pair p p }\ndef use_prim (p : Prim) : Pair Prim Prim := Pair.pair p p\n"
+        (fixture ["struct Prim { a : I64 }",
+            "instance Copy Prim { def copy (p : Prim) : Pair Prim Prim := Pair.pair p p }",
+            "def use_prim (p : Prim) : Pair Prim Prim := Pair.pair p p"])
 
 // ══════════════════════════════════════════════════════════════════════════
 // Copy, §4.2 — the derived route
@@ -294,7 +317,10 @@ def test_copy_written_primitive_accepted : IO Bool :=
 #[test]
 def test_copy_derive_composite_accepted : IO Bool :=
     accepted
-        "use std::derive {derive_copy}\n#[derive Copy]\nstruct Page { width : I64, title : String }\ndef use_page (p : Page) : Pair Page Page := Pair.pair p p\n"
+        (fixture ["use std::derive {derive_copy}",
+            "#[derive Copy]",
+            "struct Page { width : I64, title : String }",
+            "def use_page (p : Page) : Pair Page Page := Pair.pair p p"])
 
 /// REJECT (bug): §4.2's fail-closed direction — a composite holding a `Cell`.
 /// The derive must demand a `Copy` instance of the field and find none.
@@ -313,7 +339,11 @@ def test_copy_derive_composite_accepted : IO Bool :=
 #[test]
 def test_copy_derive_fails_closed_is_currently_fail_open_bug : IO Bool :=
     accepted
-        "use std::derive {derive_copy}\nuse init::view {Cell}\n#[derive Copy]\nstruct B2 { c : Cell I64 }\ndef use_b2 (b : B2) : Pair B2 B2 := Pair.pair b b\n"
+        (fixture ["use std::derive {derive_copy}",
+            "use init::view {Cell}",
+            "#[derive Copy]",
+            "struct B2 { c : Cell I64 }",
+            "def use_b2 (b : B2) : Pair B2 B2 := Pair.pair b b"])
 
 /// REJECT (bug): §4.3's measured footgun — `#[derive Copy]` with no
 /// `use std::derive` is SILENTLY a no-op. §9 lists this as known to fail and
@@ -344,7 +374,11 @@ def test_copy_linear_instance_rejected : IO Bool :=
 #[test]
 def test_copy_nested_linear_is_currently_admitted_bug : IO Bool :=
     accepted
-        "use init::view {Cell}\nstruct Wrapper { c : Cell I64 }\ninstance Copy Wrapper { def copy (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w }\ndef use_w (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w\n"
+        (fixture ["use init::view {Cell}",
+            "struct Wrapper { c : Cell I64 }",
+            "instance Copy Wrapper {",
+            "    def copy (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w }",
+            "def use_w (w : Wrapper) : Pair Wrapper Wrapper := Pair.pair w w"])
 
 // ══════════════════════════════════════════════════════════════════════════
 // Copy, §4.4 — overrides are written instances
@@ -389,7 +423,9 @@ def test_copy_shared_is_unconditional_in_the_payload_accepted : IO Bool :=
 #[test]
 def test_linear_value_in_shared_rejected : IO Bool :=
     rejected_with "leak" "is stored in a re-readable container"
-        "#[shared] type Shared A { of (value : A) }\n#[linear] type Lin { lin_witness }\ndef leak (l : Lin) : Unit := let s := Shared.of l in unit\n"
+        (fixture ["#[shared] type Shared A { of (value : A) }",
+            "#[linear] type Lin { lin_witness }",
+            "def leak (l : Lin) : Unit := let s := Shared.of l in unit"])
 
 /// REJECT: the SIGNATURE half of §5 — `Shared Lin` written in a def's type,
 /// with no use at all. Distinct from the case above (which is a use site), and
@@ -398,7 +434,9 @@ def test_linear_value_in_shared_rejected : IO Bool :=
 #[test]
 def test_a_shared_of_a_linear_type_in_a_signature_rejected : IO Bool :=
     rejected_with "bad" "wraps a linear or proof type in `Shared`"
-        "#[shared] type Shared A { of (value : A) }\n#[linear] type Lin { lin_witness }\ndef bad (s : Shared Lin) : I64 := 0\n"
+        (fixture ["#[shared] type Shared A { of (value : A) }",
+            "#[linear] type Lin { lin_witness }",
+            "def bad (s : Shared Lin) : I64 := 0"])
 
 // ══════════════════════════════════════════════════════════════════════════
 // P12 — a global may not be linear

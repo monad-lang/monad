@@ -6355,7 +6355,7 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
 
 def con_params_are_open (ind : Inductive) : Bool :=
     match ind {
-        Inductive.mk _ ind_params _ _ _ _ => Bool.not (List.is_empty ind_params),
+        { params, .. } => Bool.not (List.is_empty params),
     }
 
 /// `try_type_check_con_call`'s argument loop: every argument checked
