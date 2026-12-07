@@ -7,7150 +7,10487 @@
 // `else if` chain nests on the elaborator's stack.
 //
 
-#[partial]
 def Unicode.is_space_separator_0 (cp : U32) : Bool :=
     (U32.beq cp 32u32)
-#[partial]
 def Unicode.is_space_separator_1 (cp : U32) : Bool :=
     (U32.beq cp 160u32)
-#[partial]
 def Unicode.is_space_separator_2 (cp : U32) : Bool :=
     (U32.beq cp 5760u32)
-#[partial]
 def Unicode.is_space_separator_3 (cp : U32) : Bool :=
     if (U32.lt cp 5760u32) then (Unicode.is_space_separator_1 cp) else (Unicode.is_space_separator_2 cp)
-#[partial]
 def Unicode.is_space_separator_4 (cp : U32) : Bool :=
     if (U32.lt cp 160u32) then (Unicode.is_space_separator_0 cp) else (Unicode.is_space_separator_3 cp)
-#[partial]
 def Unicode.is_space_separator_5 (cp : U32) : Bool :=
     if (U32.lt 8191u32 cp) then (U32.lt cp 8203u32) else false
-#[partial]
 def Unicode.is_space_separator_6 (cp : U32) : Bool :=
     (U32.beq cp 8239u32)
-#[partial]
 def Unicode.is_space_separator_7 (cp : U32) : Bool :=
     if (U32.lt cp 8239u32) then (Unicode.is_space_separator_5 cp) else (Unicode.is_space_separator_6 cp)
-#[partial]
 def Unicode.is_space_separator_8 (cp : U32) : Bool :=
     (U32.beq cp 8287u32)
-#[partial]
 def Unicode.is_space_separator_9 (cp : U32) : Bool :=
     (U32.beq cp 12288u32)
-#[partial]
 def Unicode.is_space_separator_10 (cp : U32) : Bool :=
     if (U32.lt cp 12288u32) then (Unicode.is_space_separator_8 cp) else (Unicode.is_space_separator_9 cp)
-#[partial]
 def Unicode.is_space_separator_11 (cp : U32) : Bool :=
     if (U32.lt cp 8287u32) then (Unicode.is_space_separator_7 cp) else (Unicode.is_space_separator_10 cp)
-#[partial]
 def Unicode.is_space_separator_12 (cp : U32) : Bool :=
     if (U32.lt cp 8192u32) then (Unicode.is_space_separator_4 cp) else (Unicode.is_space_separator_11 cp)
 pub def Unicode.is_space_separator (cp : U32) : Bool :=
     (Unicode.is_space_separator_12 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_0 (cp : U32) : Bool :=
     if (U32.lt 32u32 cp) then (U32.lt cp 48u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_1 (cp : U32) : Bool :=
     if (U32.lt 57u32 cp) then (U32.lt cp 65u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_2 (cp : U32) : Bool :=
     if (U32.lt cp 58u32) then (Unicode.is_punctuation_or_symbol_0 cp) else (Unicode.is_punctuation_or_symbol_1 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_3 (cp : U32) : Bool :=
     if (U32.lt 90u32 cp) then (U32.lt cp 97u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_4 (cp : U32) : Bool :=
     if (U32.lt 122u32 cp) then (U32.lt cp 127u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_5 (cp : U32) : Bool :=
     if (U32.lt 160u32 cp) then (U32.lt cp 170u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_6 (cp : U32) : Bool :=
     if (U32.lt cp 161u32) then (Unicode.is_punctuation_or_symbol_4 cp) else (Unicode.is_punctuation_or_symbol_5 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_7 (cp : U32) : Bool :=
     if (U32.lt cp 123u32) then (Unicode.is_punctuation_or_symbol_3 cp) else (Unicode.is_punctuation_or_symbol_6 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_8 (cp : U32) : Bool :=
     if (U32.lt cp 91u32) then (Unicode.is_punctuation_or_symbol_2 cp) else (Unicode.is_punctuation_or_symbol_7 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_9 (cp : U32) : Bool :=
     if (U32.lt 170u32 cp) then (U32.lt cp 173u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_10 (cp : U32) : Bool :=
     if (U32.lt 173u32 cp) then (U32.lt cp 178u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_11 (cp : U32) : Bool :=
     if (U32.lt cp 174u32) then (Unicode.is_punctuation_or_symbol_9 cp) else (Unicode.is_punctuation_or_symbol_10 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_12 (cp : U32) : Bool :=
     (U32.beq cp 180u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_13 (cp : U32) : Bool :=
     if (U32.lt 181u32 cp) then (U32.lt cp 185u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_14 (cp : U32) : Bool :=
     (U32.beq cp 187u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_15 (cp : U32) : Bool :=
     if (U32.lt cp 187u32) then (Unicode.is_punctuation_or_symbol_13 cp) else (Unicode.is_punctuation_or_symbol_14 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_16 (cp : U32) : Bool :=
     if (U32.lt cp 182u32) then (Unicode.is_punctuation_or_symbol_12 cp) else (Unicode.is_punctuation_or_symbol_15 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_17 (cp : U32) : Bool :=
     if (U32.lt cp 180u32) then (Unicode.is_punctuation_or_symbol_11 cp) else (Unicode.is_punctuation_or_symbol_16 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_18 (cp : U32) : Bool :=
     if (U32.lt cp 171u32) then (Unicode.is_punctuation_or_symbol_8 cp) else (Unicode.is_punctuation_or_symbol_17 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_19 (cp : U32) : Bool :=
     (U32.beq cp 191u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_20 (cp : U32) : Bool :=
     (U32.beq cp 215u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_21 (cp : U32) : Bool :=
     if (U32.lt cp 215u32) then (Unicode.is_punctuation_or_symbol_19 cp) else (Unicode.is_punctuation_or_symbol_20 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_22 (cp : U32) : Bool :=
     (U32.beq cp 247u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_23 (cp : U32) : Bool :=
     if (U32.lt 705u32 cp) then (U32.lt cp 710u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_24 (cp : U32) : Bool :=
     if (U32.lt 721u32 cp) then (U32.lt cp 736u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_25 (cp : U32) : Bool :=
     if (U32.lt cp 722u32) then (Unicode.is_punctuation_or_symbol_23 cp) else (Unicode.is_punctuation_or_symbol_24 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_26 (cp : U32) : Bool :=
     if (U32.lt cp 706u32) then (Unicode.is_punctuation_or_symbol_22 cp) else (Unicode.is_punctuation_or_symbol_25 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_27 (cp : U32) : Bool :=
     if (U32.lt cp 247u32) then (Unicode.is_punctuation_or_symbol_21 cp) else (Unicode.is_punctuation_or_symbol_26 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_28 (cp : U32) : Bool :=
     if (U32.lt 740u32 cp) then (U32.lt cp 748u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_29 (cp : U32) : Bool :=
     (U32.beq cp 749u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_30 (cp : U32) : Bool :=
     if (U32.lt 750u32 cp) then (U32.lt cp 768u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_31 (cp : U32) : Bool :=
     if (U32.lt cp 751u32) then (Unicode.is_punctuation_or_symbol_29 cp) else (Unicode.is_punctuation_or_symbol_30 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_32 (cp : U32) : Bool :=
     if (U32.lt cp 749u32) then (Unicode.is_punctuation_or_symbol_28 cp) else (Unicode.is_punctuation_or_symbol_31 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_33 (cp : U32) : Bool :=
     (U32.beq cp 885u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_34 (cp : U32) : Bool :=
     (U32.beq cp 894u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_35 (cp : U32) : Bool :=
     if (U32.lt 899u32 cp) then (U32.lt cp 902u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_36 (cp : U32) : Bool :=
     if (U32.lt cp 900u32) then (Unicode.is_punctuation_or_symbol_34 cp) else (Unicode.is_punctuation_or_symbol_35 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_37 (cp : U32) : Bool :=
     if (U32.lt cp 894u32) then (Unicode.is_punctuation_or_symbol_33 cp) else (Unicode.is_punctuation_or_symbol_36 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_38 (cp : U32) : Bool :=
     if (U32.lt cp 885u32) then (Unicode.is_punctuation_or_symbol_32 cp) else (Unicode.is_punctuation_or_symbol_37 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_39 (cp : U32) : Bool :=
     if (U32.lt cp 741u32) then (Unicode.is_punctuation_or_symbol_27 cp) else (Unicode.is_punctuation_or_symbol_38 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_40 (cp : U32) : Bool :=
     if (U32.lt cp 191u32) then (Unicode.is_punctuation_or_symbol_18 cp) else (Unicode.is_punctuation_or_symbol_39 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_41 (cp : U32) : Bool :=
     (U32.beq cp 903u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_42 (cp : U32) : Bool :=
     (U32.beq cp 1014u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_43 (cp : U32) : Bool :=
     if (U32.lt cp 1014u32) then (Unicode.is_punctuation_or_symbol_41 cp) else (Unicode.is_punctuation_or_symbol_42 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_44 (cp : U32) : Bool :=
     (U32.beq cp 1154u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_45 (cp : U32) : Bool :=
     if (U32.lt 1369u32 cp) then (U32.lt cp 1376u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_46 (cp : U32) : Bool :=
     if (U32.lt 1416u32 cp) then (U32.lt cp 1419u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_47 (cp : U32) : Bool :=
     if (U32.lt cp 1417u32) then (Unicode.is_punctuation_or_symbol_45 cp) else (Unicode.is_punctuation_or_symbol_46 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_48 (cp : U32) : Bool :=
     if (U32.lt cp 1370u32) then (Unicode.is_punctuation_or_symbol_44 cp) else (Unicode.is_punctuation_or_symbol_47 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_49 (cp : U32) : Bool :=
     if (U32.lt cp 1154u32) then (Unicode.is_punctuation_or_symbol_43 cp) else (Unicode.is_punctuation_or_symbol_48 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_50 (cp : U32) : Bool :=
     if (U32.lt 1420u32 cp) then (U32.lt cp 1424u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_51 (cp : U32) : Bool :=
     (U32.beq cp 1470u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_52 (cp : U32) : Bool :=
     if (U32.lt cp 1470u32) then (Unicode.is_punctuation_or_symbol_50 cp) else (Unicode.is_punctuation_or_symbol_51 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_53 (cp : U32) : Bool :=
     (U32.beq cp 1472u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_54 (cp : U32) : Bool :=
     (U32.beq cp 1475u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_55 (cp : U32) : Bool :=
     (U32.beq cp 1478u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_56 (cp : U32) : Bool :=
     if (U32.lt cp 1478u32) then (Unicode.is_punctuation_or_symbol_54 cp) else (Unicode.is_punctuation_or_symbol_55 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_57 (cp : U32) : Bool :=
     if (U32.lt cp 1475u32) then (Unicode.is_punctuation_or_symbol_53 cp) else (Unicode.is_punctuation_or_symbol_56 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_58 (cp : U32) : Bool :=
     if (U32.lt cp 1472u32) then (Unicode.is_punctuation_or_symbol_52 cp) else (Unicode.is_punctuation_or_symbol_57 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_59 (cp : U32) : Bool :=
     if (U32.lt cp 1421u32) then (Unicode.is_punctuation_or_symbol_49 cp) else (Unicode.is_punctuation_or_symbol_58 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_60 (cp : U32) : Bool :=
     if (U32.lt 1522u32 cp) then (U32.lt cp 1525u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_61 (cp : U32) : Bool :=
     if (U32.lt 1541u32 cp) then (U32.lt cp 1552u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_62 (cp : U32) : Bool :=
     if (U32.lt cp 1542u32) then (Unicode.is_punctuation_or_symbol_60 cp) else (Unicode.is_punctuation_or_symbol_61 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_63 (cp : U32) : Bool :=
     (U32.beq cp 1563u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_64 (cp : U32) : Bool :=
     if (U32.lt 1564u32 cp) then (U32.lt cp 1568u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_65 (cp : U32) : Bool :=
     if (U32.lt 1641u32 cp) then (U32.lt cp 1646u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_66 (cp : U32) : Bool :=
     if (U32.lt cp 1642u32) then (Unicode.is_punctuation_or_symbol_64 cp) else (Unicode.is_punctuation_or_symbol_65 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_67 (cp : U32) : Bool :=
     if (U32.lt cp 1565u32) then (Unicode.is_punctuation_or_symbol_63 cp) else (Unicode.is_punctuation_or_symbol_66 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_68 (cp : U32) : Bool :=
     if (U32.lt cp 1563u32) then (Unicode.is_punctuation_or_symbol_62 cp) else (Unicode.is_punctuation_or_symbol_67 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_69 (cp : U32) : Bool :=
     (U32.beq cp 1748u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_70 (cp : U32) : Bool :=
     (U32.beq cp 1758u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_71 (cp : U32) : Bool :=
     (U32.beq cp 1769u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_72 (cp : U32) : Bool :=
     if (U32.lt cp 1769u32) then (Unicode.is_punctuation_or_symbol_70 cp) else (Unicode.is_punctuation_or_symbol_71 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_73 (cp : U32) : Bool :=
     if (U32.lt cp 1758u32) then (Unicode.is_punctuation_or_symbol_69 cp) else (Unicode.is_punctuation_or_symbol_72 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_74 (cp : U32) : Bool :=
     if (U32.lt 1788u32 cp) then (U32.lt cp 1791u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_75 (cp : U32) : Bool :=
     if (U32.lt 1791u32 cp) then (U32.lt cp 1806u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_76 (cp : U32) : Bool :=
     if (U32.lt 2037u32 cp) then (U32.lt cp 2042u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_77 (cp : U32) : Bool :=
     if (U32.lt cp 2038u32) then (Unicode.is_punctuation_or_symbol_75 cp) else (Unicode.is_punctuation_or_symbol_76 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_78 (cp : U32) : Bool :=
     if (U32.lt cp 1792u32) then (Unicode.is_punctuation_or_symbol_74 cp) else (Unicode.is_punctuation_or_symbol_77 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_79 (cp : U32) : Bool :=
     if (U32.lt cp 1789u32) then (Unicode.is_punctuation_or_symbol_73 cp) else (Unicode.is_punctuation_or_symbol_78 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_80 (cp : U32) : Bool :=
     if (U32.lt cp 1748u32) then (Unicode.is_punctuation_or_symbol_68 cp) else (Unicode.is_punctuation_or_symbol_79 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_81 (cp : U32) : Bool :=
     if (U32.lt cp 1523u32) then (Unicode.is_punctuation_or_symbol_59 cp) else (Unicode.is_punctuation_or_symbol_80 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_82 (cp : U32) : Bool :=
     if (U32.lt cp 903u32) then (Unicode.is_punctuation_or_symbol_40 cp) else (Unicode.is_punctuation_or_symbol_81 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_83 (cp : U32) : Bool :=
     if (U32.lt 2045u32 cp) then (U32.lt cp 2048u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_84 (cp : U32) : Bool :=
     if (U32.lt 2095u32 cp) then (U32.lt cp 2111u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_85 (cp : U32) : Bool :=
     if (U32.lt cp 2096u32) then (Unicode.is_punctuation_or_symbol_83 cp) else (Unicode.is_punctuation_or_symbol_84 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_86 (cp : U32) : Bool :=
     (U32.beq cp 2142u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_87 (cp : U32) : Bool :=
     (U32.beq cp 2184u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_88 (cp : U32) : Bool :=
     if (U32.lt 2403u32 cp) then (U32.lt cp 2406u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_89 (cp : U32) : Bool :=
     if (U32.lt cp 2404u32) then (Unicode.is_punctuation_or_symbol_87 cp) else (Unicode.is_punctuation_or_symbol_88 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_90 (cp : U32) : Bool :=
     if (U32.lt cp 2184u32) then (Unicode.is_punctuation_or_symbol_86 cp) else (Unicode.is_punctuation_or_symbol_89 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_91 (cp : U32) : Bool :=
     if (U32.lt cp 2142u32) then (Unicode.is_punctuation_or_symbol_85 cp) else (Unicode.is_punctuation_or_symbol_90 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_92 (cp : U32) : Bool :=
     (U32.beq cp 2416u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_93 (cp : U32) : Bool :=
     if (U32.lt 2545u32 cp) then (U32.lt cp 2548u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_94 (cp : U32) : Bool :=
     if (U32.lt cp 2546u32) then (Unicode.is_punctuation_or_symbol_92 cp) else (Unicode.is_punctuation_or_symbol_93 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_95 (cp : U32) : Bool :=
     if (U32.lt 2553u32 cp) then (U32.lt cp 2556u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_96 (cp : U32) : Bool :=
     (U32.beq cp 2557u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_97 (cp : U32) : Bool :=
     (U32.beq cp 2678u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_98 (cp : U32) : Bool :=
     if (U32.lt cp 2678u32) then (Unicode.is_punctuation_or_symbol_96 cp) else (Unicode.is_punctuation_or_symbol_97 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_99 (cp : U32) : Bool :=
     if (U32.lt cp 2557u32) then (Unicode.is_punctuation_or_symbol_95 cp) else (Unicode.is_punctuation_or_symbol_98 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_100 (cp : U32) : Bool :=
     if (U32.lt cp 2554u32) then (Unicode.is_punctuation_or_symbol_94 cp) else (Unicode.is_punctuation_or_symbol_99 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_101 (cp : U32) : Bool :=
     if (U32.lt cp 2416u32) then (Unicode.is_punctuation_or_symbol_91 cp) else (Unicode.is_punctuation_or_symbol_100 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_102 (cp : U32) : Bool :=
     if (U32.lt 2799u32 cp) then (U32.lt cp 2802u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_103 (cp : U32) : Bool :=
     (U32.beq cp 2928u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_104 (cp : U32) : Bool :=
     if (U32.lt cp 2928u32) then (Unicode.is_punctuation_or_symbol_102 cp) else (Unicode.is_punctuation_or_symbol_103 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_105 (cp : U32) : Bool :=
     if (U32.lt 3058u32 cp) then (U32.lt cp 3067u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_106 (cp : U32) : Bool :=
     (U32.beq cp 3191u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_107 (cp : U32) : Bool :=
     (U32.beq cp 3199u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_108 (cp : U32) : Bool :=
     if (U32.lt cp 3199u32) then (Unicode.is_punctuation_or_symbol_106 cp) else (Unicode.is_punctuation_or_symbol_107 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_109 (cp : U32) : Bool :=
     if (U32.lt cp 3191u32) then (Unicode.is_punctuation_or_symbol_105 cp) else (Unicode.is_punctuation_or_symbol_108 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_110 (cp : U32) : Bool :=
     if (U32.lt cp 3059u32) then (Unicode.is_punctuation_or_symbol_104 cp) else (Unicode.is_punctuation_or_symbol_109 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_111 (cp : U32) : Bool :=
     (U32.beq cp 3204u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_112 (cp : U32) : Bool :=
     (U32.beq cp 3407u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_113 (cp : U32) : Bool :=
     (U32.beq cp 3449u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_114 (cp : U32) : Bool :=
     if (U32.lt cp 3449u32) then (Unicode.is_punctuation_or_symbol_112 cp) else (Unicode.is_punctuation_or_symbol_113 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_115 (cp : U32) : Bool :=
     if (U32.lt cp 3407u32) then (Unicode.is_punctuation_or_symbol_111 cp) else (Unicode.is_punctuation_or_symbol_114 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_116 (cp : U32) : Bool :=
     (U32.beq cp 3572u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_117 (cp : U32) : Bool :=
     (U32.beq cp 3647u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_118 (cp : U32) : Bool :=
     (U32.beq cp 3663u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_119 (cp : U32) : Bool :=
     if (U32.lt cp 3663u32) then (Unicode.is_punctuation_or_symbol_117 cp) else (Unicode.is_punctuation_or_symbol_118 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_120 (cp : U32) : Bool :=
     if (U32.lt cp 3647u32) then (Unicode.is_punctuation_or_symbol_116 cp) else (Unicode.is_punctuation_or_symbol_119 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_121 (cp : U32) : Bool :=
     if (U32.lt cp 3572u32) then (Unicode.is_punctuation_or_symbol_115 cp) else (Unicode.is_punctuation_or_symbol_120 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_122 (cp : U32) : Bool :=
     if (U32.lt cp 3204u32) then (Unicode.is_punctuation_or_symbol_110 cp) else (Unicode.is_punctuation_or_symbol_121 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_123 (cp : U32) : Bool :=
     if (U32.lt cp 2800u32) then (Unicode.is_punctuation_or_symbol_101 cp) else (Unicode.is_punctuation_or_symbol_122 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_124 (cp : U32) : Bool :=
     if (U32.lt 3673u32 cp) then (U32.lt cp 3676u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_125 (cp : U32) : Bool :=
     if (U32.lt 3840u32 cp) then (U32.lt cp 3864u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_126 (cp : U32) : Bool :=
     if (U32.lt cp 3841u32) then (Unicode.is_punctuation_or_symbol_124 cp) else (Unicode.is_punctuation_or_symbol_125 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_127 (cp : U32) : Bool :=
     if (U32.lt 3865u32 cp) then (U32.lt cp 3872u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_128 (cp : U32) : Bool :=
     (U32.beq cp 3892u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_129 (cp : U32) : Bool :=
     (U32.beq cp 3894u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_130 (cp : U32) : Bool :=
     if (U32.lt cp 3894u32) then (Unicode.is_punctuation_or_symbol_128 cp) else (Unicode.is_punctuation_or_symbol_129 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_131 (cp : U32) : Bool :=
     if (U32.lt cp 3892u32) then (Unicode.is_punctuation_or_symbol_127 cp) else (Unicode.is_punctuation_or_symbol_130 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_132 (cp : U32) : Bool :=
     if (U32.lt cp 3866u32) then (Unicode.is_punctuation_or_symbol_126 cp) else (Unicode.is_punctuation_or_symbol_131 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_133 (cp : U32) : Bool :=
     (U32.beq cp 3896u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_134 (cp : U32) : Bool :=
     if (U32.lt 3897u32 cp) then (U32.lt cp 3902u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_135 (cp : U32) : Bool :=
     if (U32.lt cp 3898u32) then (Unicode.is_punctuation_or_symbol_133 cp) else (Unicode.is_punctuation_or_symbol_134 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_136 (cp : U32) : Bool :=
     (U32.beq cp 3973u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_137 (cp : U32) : Bool :=
     if (U32.lt 4029u32 cp) then (U32.lt cp 4038u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_138 (cp : U32) : Bool :=
     if (U32.lt 4038u32 cp) then (U32.lt cp 4045u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_139 (cp : U32) : Bool :=
     if (U32.lt cp 4039u32) then (Unicode.is_punctuation_or_symbol_137 cp) else (Unicode.is_punctuation_or_symbol_138 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_140 (cp : U32) : Bool :=
     if (U32.lt cp 4030u32) then (Unicode.is_punctuation_or_symbol_136 cp) else (Unicode.is_punctuation_or_symbol_139 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_141 (cp : U32) : Bool :=
     if (U32.lt cp 3973u32) then (Unicode.is_punctuation_or_symbol_135 cp) else (Unicode.is_punctuation_or_symbol_140 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_142 (cp : U32) : Bool :=
     if (U32.lt cp 3896u32) then (Unicode.is_punctuation_or_symbol_132 cp) else (Unicode.is_punctuation_or_symbol_141 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_143 (cp : U32) : Bool :=
     if (U32.lt 4045u32 cp) then (U32.lt cp 4059u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_144 (cp : U32) : Bool :=
     if (U32.lt 4169u32 cp) then (U32.lt cp 4176u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_145 (cp : U32) : Bool :=
     if (U32.lt cp 4170u32) then (Unicode.is_punctuation_or_symbol_143 cp) else (Unicode.is_punctuation_or_symbol_144 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_146 (cp : U32) : Bool :=
     if (U32.lt 4253u32 cp) then (U32.lt cp 4256u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_147 (cp : U32) : Bool :=
     (U32.beq cp 4347u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_148 (cp : U32) : Bool :=
     if (U32.lt 4959u32 cp) then (U32.lt cp 4969u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_149 (cp : U32) : Bool :=
     if (U32.lt cp 4960u32) then (Unicode.is_punctuation_or_symbol_147 cp) else (Unicode.is_punctuation_or_symbol_148 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_150 (cp : U32) : Bool :=
     if (U32.lt cp 4347u32) then (Unicode.is_punctuation_or_symbol_146 cp) else (Unicode.is_punctuation_or_symbol_149 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_151 (cp : U32) : Bool :=
     if (U32.lt cp 4254u32) then (Unicode.is_punctuation_or_symbol_145 cp) else (Unicode.is_punctuation_or_symbol_150 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_152 (cp : U32) : Bool :=
     if (U32.lt 5007u32 cp) then (U32.lt cp 5018u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_153 (cp : U32) : Bool :=
     (U32.beq cp 5120u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_154 (cp : U32) : Bool :=
     if (U32.lt 5740u32 cp) then (U32.lt cp 5743u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_155 (cp : U32) : Bool :=
     if (U32.lt cp 5741u32) then (Unicode.is_punctuation_or_symbol_153 cp) else (Unicode.is_punctuation_or_symbol_154 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_156 (cp : U32) : Bool :=
     if (U32.lt cp 5120u32) then (Unicode.is_punctuation_or_symbol_152 cp) else (Unicode.is_punctuation_or_symbol_155 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_157 (cp : U32) : Bool :=
     if (U32.lt 5786u32 cp) then (U32.lt cp 5789u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_158 (cp : U32) : Bool :=
     if (U32.lt 5866u32 cp) then (U32.lt cp 5870u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_159 (cp : U32) : Bool :=
     if (U32.lt 5940u32 cp) then (U32.lt cp 5943u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_160 (cp : U32) : Bool :=
     if (U32.lt cp 5941u32) then (Unicode.is_punctuation_or_symbol_158 cp) else (Unicode.is_punctuation_or_symbol_159 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_161 (cp : U32) : Bool :=
     if (U32.lt cp 5867u32) then (Unicode.is_punctuation_or_symbol_157 cp) else (Unicode.is_punctuation_or_symbol_160 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_162 (cp : U32) : Bool :=
     if (U32.lt cp 5787u32) then (Unicode.is_punctuation_or_symbol_156 cp) else (Unicode.is_punctuation_or_symbol_161 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_163 (cp : U32) : Bool :=
     if (U32.lt cp 5008u32) then (Unicode.is_punctuation_or_symbol_151 cp) else (Unicode.is_punctuation_or_symbol_162 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_164 (cp : U32) : Bool :=
     if (U32.lt cp 4046u32) then (Unicode.is_punctuation_or_symbol_142 cp) else (Unicode.is_punctuation_or_symbol_163 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_165 (cp : U32) : Bool :=
     if (U32.lt cp 3674u32) then (Unicode.is_punctuation_or_symbol_123 cp) else (Unicode.is_punctuation_or_symbol_164 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_166 (cp : U32) : Bool :=
     if (U32.lt cp 2046u32) then (Unicode.is_punctuation_or_symbol_82 cp) else (Unicode.is_punctuation_or_symbol_165 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_167 (cp : U32) : Bool :=
     if (U32.lt 6099u32 cp) then (U32.lt cp 6103u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_168 (cp : U32) : Bool :=
     if (U32.lt 6103u32 cp) then (U32.lt cp 6108u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_169 (cp : U32) : Bool :=
     if (U32.lt cp 6104u32) then (Unicode.is_punctuation_or_symbol_167 cp) else (Unicode.is_punctuation_or_symbol_168 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_170 (cp : U32) : Bool :=
     if (U32.lt 6143u32 cp) then (U32.lt cp 6155u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_171 (cp : U32) : Bool :=
     (U32.beq cp 6464u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_172 (cp : U32) : Bool :=
     if (U32.lt 6467u32 cp) then (U32.lt cp 6470u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_173 (cp : U32) : Bool :=
     if (U32.lt cp 6468u32) then (Unicode.is_punctuation_or_symbol_171 cp) else (Unicode.is_punctuation_or_symbol_172 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_174 (cp : U32) : Bool :=
     if (U32.lt cp 6464u32) then (Unicode.is_punctuation_or_symbol_170 cp) else (Unicode.is_punctuation_or_symbol_173 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_175 (cp : U32) : Bool :=
     if (U32.lt cp 6144u32) then (Unicode.is_punctuation_or_symbol_169 cp) else (Unicode.is_punctuation_or_symbol_174 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_176 (cp : U32) : Bool :=
     if (U32.lt 6621u32 cp) then (U32.lt cp 6656u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_177 (cp : U32) : Bool :=
     if (U32.lt 6685u32 cp) then (U32.lt cp 6688u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_178 (cp : U32) : Bool :=
     if (U32.lt cp 6686u32) then (Unicode.is_punctuation_or_symbol_176 cp) else (Unicode.is_punctuation_or_symbol_177 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_179 (cp : U32) : Bool :=
     if (U32.lt 6815u32 cp) then (U32.lt cp 6823u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_180 (cp : U32) : Bool :=
     if (U32.lt 6823u32 cp) then (U32.lt cp 6830u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_181 (cp : U32) : Bool :=
     if (U32.lt 7001u32 cp) then (U32.lt cp 7019u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_182 (cp : U32) : Bool :=
     if (U32.lt cp 7002u32) then (Unicode.is_punctuation_or_symbol_180 cp) else (Unicode.is_punctuation_or_symbol_181 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_183 (cp : U32) : Bool :=
     if (U32.lt cp 6824u32) then (Unicode.is_punctuation_or_symbol_179 cp) else (Unicode.is_punctuation_or_symbol_182 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_184 (cp : U32) : Bool :=
     if (U32.lt cp 6816u32) then (Unicode.is_punctuation_or_symbol_178 cp) else (Unicode.is_punctuation_or_symbol_183 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_185 (cp : U32) : Bool :=
     if (U32.lt cp 6622u32) then (Unicode.is_punctuation_or_symbol_175 cp) else (Unicode.is_punctuation_or_symbol_184 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_186 (cp : U32) : Bool :=
     if (U32.lt 7027u32 cp) then (U32.lt cp 7039u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_187 (cp : U32) : Bool :=
     if (U32.lt 7163u32 cp) then (U32.lt cp 7168u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_188 (cp : U32) : Bool :=
     if (U32.lt cp 7164u32) then (Unicode.is_punctuation_or_symbol_186 cp) else (Unicode.is_punctuation_or_symbol_187 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_189 (cp : U32) : Bool :=
     if (U32.lt 7226u32 cp) then (U32.lt cp 7232u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_190 (cp : U32) : Bool :=
     if (U32.lt 7293u32 cp) then (U32.lt cp 7296u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_191 (cp : U32) : Bool :=
     if (U32.lt 7359u32 cp) then (U32.lt cp 7368u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_192 (cp : U32) : Bool :=
     if (U32.lt cp 7360u32) then (Unicode.is_punctuation_or_symbol_190 cp) else (Unicode.is_punctuation_or_symbol_191 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_193 (cp : U32) : Bool :=
     if (U32.lt cp 7294u32) then (Unicode.is_punctuation_or_symbol_189 cp) else (Unicode.is_punctuation_or_symbol_192 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_194 (cp : U32) : Bool :=
     if (U32.lt cp 7227u32) then (Unicode.is_punctuation_or_symbol_188 cp) else (Unicode.is_punctuation_or_symbol_193 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_195 (cp : U32) : Bool :=
     (U32.beq cp 7379u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_196 (cp : U32) : Bool :=
     (U32.beq cp 8125u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_197 (cp : U32) : Bool :=
     if (U32.lt 8126u32 cp) then (U32.lt cp 8130u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_198 (cp : U32) : Bool :=
     if (U32.lt cp 8127u32) then (Unicode.is_punctuation_or_symbol_196 cp) else (Unicode.is_punctuation_or_symbol_197 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_199 (cp : U32) : Bool :=
     if (U32.lt cp 8125u32) then (Unicode.is_punctuation_or_symbol_195 cp) else (Unicode.is_punctuation_or_symbol_198 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_200 (cp : U32) : Bool :=
     if (U32.lt 8140u32 cp) then (U32.lt cp 8144u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_201 (cp : U32) : Bool :=
     if (U32.lt 8156u32 cp) then (U32.lt cp 8160u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_202 (cp : U32) : Bool :=
     if (U32.lt 8172u32 cp) then (U32.lt cp 8176u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_203 (cp : U32) : Bool :=
     if (U32.lt cp 8173u32) then (Unicode.is_punctuation_or_symbol_201 cp) else (Unicode.is_punctuation_or_symbol_202 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_204 (cp : U32) : Bool :=
     if (U32.lt cp 8157u32) then (Unicode.is_punctuation_or_symbol_200 cp) else (Unicode.is_punctuation_or_symbol_203 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_205 (cp : U32) : Bool :=
     if (U32.lt cp 8141u32) then (Unicode.is_punctuation_or_symbol_199 cp) else (Unicode.is_punctuation_or_symbol_204 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_206 (cp : U32) : Bool :=
     if (U32.lt cp 7379u32) then (Unicode.is_punctuation_or_symbol_194 cp) else (Unicode.is_punctuation_or_symbol_205 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_207 (cp : U32) : Bool :=
     if (U32.lt cp 7028u32) then (Unicode.is_punctuation_or_symbol_185 cp) else (Unicode.is_punctuation_or_symbol_206 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_208 (cp : U32) : Bool :=
     if (U32.lt 8188u32 cp) then (U32.lt cp 8191u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_209 (cp : U32) : Bool :=
     if (U32.lt 8207u32 cp) then (U32.lt cp 8232u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_210 (cp : U32) : Bool :=
     if (U32.lt cp 8208u32) then (Unicode.is_punctuation_or_symbol_208 cp) else (Unicode.is_punctuation_or_symbol_209 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_211 (cp : U32) : Bool :=
     if (U32.lt 8239u32 cp) then (U32.lt cp 8287u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_212 (cp : U32) : Bool :=
     if (U32.lt 8313u32 cp) then (U32.lt cp 8319u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_213 (cp : U32) : Bool :=
     if (U32.lt 8329u32 cp) then (U32.lt cp 8335u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_214 (cp : U32) : Bool :=
     if (U32.lt cp 8330u32) then (Unicode.is_punctuation_or_symbol_212 cp) else (Unicode.is_punctuation_or_symbol_213 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_215 (cp : U32) : Bool :=
     if (U32.lt cp 8314u32) then (Unicode.is_punctuation_or_symbol_211 cp) else (Unicode.is_punctuation_or_symbol_214 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_216 (cp : U32) : Bool :=
     if (U32.lt cp 8240u32) then (Unicode.is_punctuation_or_symbol_210 cp) else (Unicode.is_punctuation_or_symbol_215 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_217 (cp : U32) : Bool :=
     if (U32.lt 8351u32 cp) then (U32.lt cp 8385u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_218 (cp : U32) : Bool :=
     if (U32.lt 8447u32 cp) then (U32.lt cp 8450u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_219 (cp : U32) : Bool :=
     if (U32.lt cp 8448u32) then (Unicode.is_punctuation_or_symbol_217 cp) else (Unicode.is_punctuation_or_symbol_218 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_220 (cp : U32) : Bool :=
     if (U32.lt 8450u32 cp) then (U32.lt cp 8455u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_221 (cp : U32) : Bool :=
     if (U32.lt 8455u32 cp) then (U32.lt cp 8458u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_222 (cp : U32) : Bool :=
     (U32.beq cp 8468u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_223 (cp : U32) : Bool :=
     if (U32.lt cp 8468u32) then (Unicode.is_punctuation_or_symbol_221 cp) else (Unicode.is_punctuation_or_symbol_222 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_224 (cp : U32) : Bool :=
     if (U32.lt cp 8456u32) then (Unicode.is_punctuation_or_symbol_220 cp) else (Unicode.is_punctuation_or_symbol_223 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_225 (cp : U32) : Bool :=
     if (U32.lt cp 8451u32) then (Unicode.is_punctuation_or_symbol_219 cp) else (Unicode.is_punctuation_or_symbol_224 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_226 (cp : U32) : Bool :=
     if (U32.lt cp 8352u32) then (Unicode.is_punctuation_or_symbol_216 cp) else (Unicode.is_punctuation_or_symbol_225 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_227 (cp : U32) : Bool :=
     if (U32.lt 8469u32 cp) then (U32.lt cp 8473u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_228 (cp : U32) : Bool :=
     if (U32.lt 8477u32 cp) then (U32.lt cp 8484u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_229 (cp : U32) : Bool :=
     if (U32.lt cp 8478u32) then (Unicode.is_punctuation_or_symbol_227 cp) else (Unicode.is_punctuation_or_symbol_228 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_230 (cp : U32) : Bool :=
     (U32.beq cp 8485u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_231 (cp : U32) : Bool :=
     (U32.beq cp 8487u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_232 (cp : U32) : Bool :=
     (U32.beq cp 8489u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_233 (cp : U32) : Bool :=
     if (U32.lt cp 8489u32) then (Unicode.is_punctuation_or_symbol_231 cp) else (Unicode.is_punctuation_or_symbol_232 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_234 (cp : U32) : Bool :=
     if (U32.lt cp 8487u32) then (Unicode.is_punctuation_or_symbol_230 cp) else (Unicode.is_punctuation_or_symbol_233 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_235 (cp : U32) : Bool :=
     if (U32.lt cp 8485u32) then (Unicode.is_punctuation_or_symbol_229 cp) else (Unicode.is_punctuation_or_symbol_234 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_236 (cp : U32) : Bool :=
     (U32.beq cp 8494u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_237 (cp : U32) : Bool :=
     if (U32.lt 8505u32 cp) then (U32.lt cp 8508u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_238 (cp : U32) : Bool :=
     if (U32.lt 8511u32 cp) then (U32.lt cp 8517u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_239 (cp : U32) : Bool :=
     if (U32.lt cp 8512u32) then (Unicode.is_punctuation_or_symbol_237 cp) else (Unicode.is_punctuation_or_symbol_238 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_240 (cp : U32) : Bool :=
     if (U32.lt cp 8506u32) then (Unicode.is_punctuation_or_symbol_236 cp) else (Unicode.is_punctuation_or_symbol_239 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_241 (cp : U32) : Bool :=
     if (U32.lt 8521u32 cp) then (U32.lt cp 8526u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_242 (cp : U32) : Bool :=
     (U32.beq cp 8527u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_243 (cp : U32) : Bool :=
     if (U32.lt 8585u32 cp) then (U32.lt cp 8588u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_244 (cp : U32) : Bool :=
     if (U32.lt cp 8586u32) then (Unicode.is_punctuation_or_symbol_242 cp) else (Unicode.is_punctuation_or_symbol_243 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_245 (cp : U32) : Bool :=
     if (U32.lt cp 8527u32) then (Unicode.is_punctuation_or_symbol_241 cp) else (Unicode.is_punctuation_or_symbol_244 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_246 (cp : U32) : Bool :=
     if (U32.lt cp 8522u32) then (Unicode.is_punctuation_or_symbol_240 cp) else (Unicode.is_punctuation_or_symbol_245 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_247 (cp : U32) : Bool :=
     if (U32.lt cp 8494u32) then (Unicode.is_punctuation_or_symbol_235 cp) else (Unicode.is_punctuation_or_symbol_246 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_248 (cp : U32) : Bool :=
     if (U32.lt cp 8470u32) then (Unicode.is_punctuation_or_symbol_226 cp) else (Unicode.is_punctuation_or_symbol_247 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_249 (cp : U32) : Bool :=
     if (U32.lt cp 8189u32) then (Unicode.is_punctuation_or_symbol_207 cp) else (Unicode.is_punctuation_or_symbol_248 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_250 (cp : U32) : Bool :=
     if (U32.lt 8591u32 cp) then (U32.lt cp 9255u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_251 (cp : U32) : Bool :=
     if (U32.lt 9279u32 cp) then (U32.lt cp 9291u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_252 (cp : U32) : Bool :=
     if (U32.lt cp 9280u32) then (Unicode.is_punctuation_or_symbol_250 cp) else (Unicode.is_punctuation_or_symbol_251 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_253 (cp : U32) : Bool :=
     if (U32.lt 9371u32 cp) then (U32.lt cp 9450u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_254 (cp : U32) : Bool :=
     if (U32.lt 9471u32 cp) then (U32.lt cp 10102u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_255 (cp : U32) : Bool :=
     if (U32.lt 10131u32 cp) then (U32.lt cp 11124u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_256 (cp : U32) : Bool :=
     if (U32.lt cp 10132u32) then (Unicode.is_punctuation_or_symbol_254 cp) else (Unicode.is_punctuation_or_symbol_255 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_257 (cp : U32) : Bool :=
     if (U32.lt cp 9472u32) then (Unicode.is_punctuation_or_symbol_253 cp) else (Unicode.is_punctuation_or_symbol_256 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_258 (cp : U32) : Bool :=
     if (U32.lt cp 9372u32) then (Unicode.is_punctuation_or_symbol_252 cp) else (Unicode.is_punctuation_or_symbol_257 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_259 (cp : U32) : Bool :=
     if (U32.lt 11125u32 cp) then (U32.lt cp 11158u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_260 (cp : U32) : Bool :=
     if (U32.lt 11158u32 cp) then (U32.lt cp 11264u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_261 (cp : U32) : Bool :=
     if (U32.lt cp 11159u32) then (Unicode.is_punctuation_or_symbol_259 cp) else (Unicode.is_punctuation_or_symbol_260 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_262 (cp : U32) : Bool :=
     if (U32.lt 11492u32 cp) then (U32.lt cp 11499u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_263 (cp : U32) : Bool :=
     if (U32.lt 11512u32 cp) then (U32.lt cp 11517u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_264 (cp : U32) : Bool :=
     if (U32.lt 11517u32 cp) then (U32.lt cp 11520u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_265 (cp : U32) : Bool :=
     if (U32.lt cp 11518u32) then (Unicode.is_punctuation_or_symbol_263 cp) else (Unicode.is_punctuation_or_symbol_264 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_266 (cp : U32) : Bool :=
     if (U32.lt cp 11513u32) then (Unicode.is_punctuation_or_symbol_262 cp) else (Unicode.is_punctuation_or_symbol_265 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_267 (cp : U32) : Bool :=
     if (U32.lt cp 11493u32) then (Unicode.is_punctuation_or_symbol_261 cp) else (Unicode.is_punctuation_or_symbol_266 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_268 (cp : U32) : Bool :=
     if (U32.lt cp 11126u32) then (Unicode.is_punctuation_or_symbol_258 cp) else (Unicode.is_punctuation_or_symbol_267 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_269 (cp : U32) : Bool :=
     (U32.beq cp 11632u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_270 (cp : U32) : Bool :=
     if (U32.lt 11775u32 cp) then (U32.lt cp 11823u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_271 (cp : U32) : Bool :=
     if (U32.lt cp 11776u32) then (Unicode.is_punctuation_or_symbol_269 cp) else (Unicode.is_punctuation_or_symbol_270 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_272 (cp : U32) : Bool :=
     if (U32.lt 11823u32 cp) then (U32.lt cp 11870u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_273 (cp : U32) : Bool :=
     if (U32.lt 11903u32 cp) then (U32.lt cp 11930u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_274 (cp : U32) : Bool :=
     if (U32.lt 11930u32 cp) then (U32.lt cp 12020u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_275 (cp : U32) : Bool :=
     if (U32.lt cp 11931u32) then (Unicode.is_punctuation_or_symbol_273 cp) else (Unicode.is_punctuation_or_symbol_274 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_276 (cp : U32) : Bool :=
     if (U32.lt cp 11904u32) then (Unicode.is_punctuation_or_symbol_272 cp) else (Unicode.is_punctuation_or_symbol_275 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_277 (cp : U32) : Bool :=
     if (U32.lt cp 11824u32) then (Unicode.is_punctuation_or_symbol_271 cp) else (Unicode.is_punctuation_or_symbol_276 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_278 (cp : U32) : Bool :=
     if (U32.lt 12031u32 cp) then (U32.lt cp 12246u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_279 (cp : U32) : Bool :=
     if (U32.lt 12271u32 cp) then (U32.lt cp 12288u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_280 (cp : U32) : Bool :=
     if (U32.lt 12288u32 cp) then (U32.lt cp 12293u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_281 (cp : U32) : Bool :=
     if (U32.lt cp 12289u32) then (Unicode.is_punctuation_or_symbol_279 cp) else (Unicode.is_punctuation_or_symbol_280 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_282 (cp : U32) : Bool :=
     if (U32.lt cp 12272u32) then (Unicode.is_punctuation_or_symbol_278 cp) else (Unicode.is_punctuation_or_symbol_281 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_283 (cp : U32) : Bool :=
     if (U32.lt 12295u32 cp) then (U32.lt cp 12321u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_284 (cp : U32) : Bool :=
     (U32.beq cp 12336u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_285 (cp : U32) : Bool :=
     if (U32.lt 12341u32 cp) then (U32.lt cp 12344u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_286 (cp : U32) : Bool :=
     if (U32.lt cp 12342u32) then (Unicode.is_punctuation_or_symbol_284 cp) else (Unicode.is_punctuation_or_symbol_285 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_287 (cp : U32) : Bool :=
     if (U32.lt cp 12336u32) then (Unicode.is_punctuation_or_symbol_283 cp) else (Unicode.is_punctuation_or_symbol_286 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_288 (cp : U32) : Bool :=
     if (U32.lt cp 12296u32) then (Unicode.is_punctuation_or_symbol_282 cp) else (Unicode.is_punctuation_or_symbol_287 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_289 (cp : U32) : Bool :=
     if (U32.lt cp 12032u32) then (Unicode.is_punctuation_or_symbol_277 cp) else (Unicode.is_punctuation_or_symbol_288 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_290 (cp : U32) : Bool :=
     if (U32.lt cp 11632u32) then (Unicode.is_punctuation_or_symbol_268 cp) else (Unicode.is_punctuation_or_symbol_289 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_291 (cp : U32) : Bool :=
     if (U32.lt 12348u32 cp) then (U32.lt cp 12352u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_292 (cp : U32) : Bool :=
     if (U32.lt 12442u32 cp) then (U32.lt cp 12445u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_293 (cp : U32) : Bool :=
     if (U32.lt cp 12443u32) then (Unicode.is_punctuation_or_symbol_291 cp) else (Unicode.is_punctuation_or_symbol_292 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_294 (cp : U32) : Bool :=
     (U32.beq cp 12448u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_295 (cp : U32) : Bool :=
     (U32.beq cp 12539u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_296 (cp : U32) : Bool :=
     if (U32.lt 12687u32 cp) then (U32.lt cp 12690u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_297 (cp : U32) : Bool :=
     if (U32.lt cp 12688u32) then (Unicode.is_punctuation_or_symbol_295 cp) else (Unicode.is_punctuation_or_symbol_296 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_298 (cp : U32) : Bool :=
     if (U32.lt cp 12539u32) then (Unicode.is_punctuation_or_symbol_294 cp) else (Unicode.is_punctuation_or_symbol_297 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_299 (cp : U32) : Bool :=
     if (U32.lt cp 12448u32) then (Unicode.is_punctuation_or_symbol_293 cp) else (Unicode.is_punctuation_or_symbol_298 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_300 (cp : U32) : Bool :=
     if (U32.lt 12693u32 cp) then (U32.lt cp 12704u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_301 (cp : U32) : Bool :=
     if (U32.lt 12735u32 cp) then (U32.lt cp 12772u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_302 (cp : U32) : Bool :=
     (U32.beq cp 12783u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_303 (cp : U32) : Bool :=
     if (U32.lt cp 12783u32) then (Unicode.is_punctuation_or_symbol_301 cp) else (Unicode.is_punctuation_or_symbol_302 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_304 (cp : U32) : Bool :=
     if (U32.lt cp 12736u32) then (Unicode.is_punctuation_or_symbol_300 cp) else (Unicode.is_punctuation_or_symbol_303 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_305 (cp : U32) : Bool :=
     if (U32.lt 12799u32 cp) then (U32.lt cp 12831u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_306 (cp : U32) : Bool :=
     if (U32.lt 12841u32 cp) then (U32.lt cp 12872u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_307 (cp : U32) : Bool :=
     (U32.beq cp 12880u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_308 (cp : U32) : Bool :=
     if (U32.lt cp 12880u32) then (Unicode.is_punctuation_or_symbol_306 cp) else (Unicode.is_punctuation_or_symbol_307 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_309 (cp : U32) : Bool :=
     if (U32.lt cp 12842u32) then (Unicode.is_punctuation_or_symbol_305 cp) else (Unicode.is_punctuation_or_symbol_308 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_310 (cp : U32) : Bool :=
     if (U32.lt cp 12800u32) then (Unicode.is_punctuation_or_symbol_304 cp) else (Unicode.is_punctuation_or_symbol_309 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_311 (cp : U32) : Bool :=
     if (U32.lt cp 12694u32) then (Unicode.is_punctuation_or_symbol_299 cp) else (Unicode.is_punctuation_or_symbol_310 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_312 (cp : U32) : Bool :=
     if (U32.lt 12895u32 cp) then (U32.lt cp 12928u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_313 (cp : U32) : Bool :=
     if (U32.lt 12937u32 cp) then (U32.lt cp 12977u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_314 (cp : U32) : Bool :=
     if (U32.lt cp 12938u32) then (Unicode.is_punctuation_or_symbol_312 cp) else (Unicode.is_punctuation_or_symbol_313 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_315 (cp : U32) : Bool :=
     if (U32.lt 12991u32 cp) then (U32.lt cp 13312u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_316 (cp : U32) : Bool :=
     if (U32.lt 19903u32 cp) then (U32.lt cp 19968u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_317 (cp : U32) : Bool :=
     if (U32.lt 42127u32 cp) then (U32.lt cp 42183u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_318 (cp : U32) : Bool :=
     if (U32.lt cp 42128u32) then (Unicode.is_punctuation_or_symbol_316 cp) else (Unicode.is_punctuation_or_symbol_317 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_319 (cp : U32) : Bool :=
     if (U32.lt cp 19904u32) then (Unicode.is_punctuation_or_symbol_315 cp) else (Unicode.is_punctuation_or_symbol_318 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_320 (cp : U32) : Bool :=
     if (U32.lt cp 12992u32) then (Unicode.is_punctuation_or_symbol_314 cp) else (Unicode.is_punctuation_or_symbol_319 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_321 (cp : U32) : Bool :=
     if (U32.lt 42237u32 cp) then (U32.lt cp 42240u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_322 (cp : U32) : Bool :=
     if (U32.lt 42508u32 cp) then (U32.lt cp 42512u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_323 (cp : U32) : Bool :=
     (U32.beq cp 42611u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_324 (cp : U32) : Bool :=
     if (U32.lt cp 42611u32) then (Unicode.is_punctuation_or_symbol_322 cp) else (Unicode.is_punctuation_or_symbol_323 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_325 (cp : U32) : Bool :=
     if (U32.lt cp 42509u32) then (Unicode.is_punctuation_or_symbol_321 cp) else (Unicode.is_punctuation_or_symbol_324 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_326 (cp : U32) : Bool :=
     (U32.beq cp 42622u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_327 (cp : U32) : Bool :=
     if (U32.lt 42737u32 cp) then (U32.lt cp 42744u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_328 (cp : U32) : Bool :=
     if (U32.lt 42751u32 cp) then (U32.lt cp 42775u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_329 (cp : U32) : Bool :=
     if (U32.lt cp 42752u32) then (Unicode.is_punctuation_or_symbol_327 cp) else (Unicode.is_punctuation_or_symbol_328 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_330 (cp : U32) : Bool :=
     if (U32.lt cp 42738u32) then (Unicode.is_punctuation_or_symbol_326 cp) else (Unicode.is_punctuation_or_symbol_329 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_331 (cp : U32) : Bool :=
     if (U32.lt cp 42622u32) then (Unicode.is_punctuation_or_symbol_325 cp) else (Unicode.is_punctuation_or_symbol_330 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_332 (cp : U32) : Bool :=
     if (U32.lt cp 42238u32) then (Unicode.is_punctuation_or_symbol_320 cp) else (Unicode.is_punctuation_or_symbol_331 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_333 (cp : U32) : Bool :=
     if (U32.lt cp 12896u32) then (Unicode.is_punctuation_or_symbol_311 cp) else (Unicode.is_punctuation_or_symbol_332 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_334 (cp : U32) : Bool :=
     if (U32.lt cp 12349u32) then (Unicode.is_punctuation_or_symbol_290 cp) else (Unicode.is_punctuation_or_symbol_333 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_335 (cp : U32) : Bool :=
     if (U32.lt cp 8592u32) then (Unicode.is_punctuation_or_symbol_249 cp) else (Unicode.is_punctuation_or_symbol_334 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_336 (cp : U32) : Bool :=
     if (U32.lt cp 6100u32) then (Unicode.is_punctuation_or_symbol_166 cp) else (Unicode.is_punctuation_or_symbol_335 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_337 (cp : U32) : Bool :=
     if (U32.lt 42783u32 cp) then (U32.lt cp 42786u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_338 (cp : U32) : Bool :=
     if (U32.lt 42888u32 cp) then (U32.lt cp 42891u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_339 (cp : U32) : Bool :=
     if (U32.lt cp 42889u32) then (Unicode.is_punctuation_or_symbol_337 cp) else (Unicode.is_punctuation_or_symbol_338 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_340 (cp : U32) : Bool :=
     if (U32.lt 43047u32 cp) then (U32.lt cp 43052u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_341 (cp : U32) : Bool :=
     if (U32.lt 43061u32 cp) then (U32.lt cp 43066u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_342 (cp : U32) : Bool :=
     if (U32.lt 43123u32 cp) then (U32.lt cp 43128u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_343 (cp : U32) : Bool :=
     if (U32.lt cp 43124u32) then (Unicode.is_punctuation_or_symbol_341 cp) else (Unicode.is_punctuation_or_symbol_342 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_344 (cp : U32) : Bool :=
     if (U32.lt cp 43062u32) then (Unicode.is_punctuation_or_symbol_340 cp) else (Unicode.is_punctuation_or_symbol_343 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_345 (cp : U32) : Bool :=
     if (U32.lt cp 43048u32) then (Unicode.is_punctuation_or_symbol_339 cp) else (Unicode.is_punctuation_or_symbol_344 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_346 (cp : U32) : Bool :=
     if (U32.lt 43213u32 cp) then (U32.lt cp 43216u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_347 (cp : U32) : Bool :=
     if (U32.lt 43255u32 cp) then (U32.lt cp 43259u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_348 (cp : U32) : Bool :=
     if (U32.lt cp 43256u32) then (Unicode.is_punctuation_or_symbol_346 cp) else (Unicode.is_punctuation_or_symbol_347 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_349 (cp : U32) : Bool :=
     (U32.beq cp 43260u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_350 (cp : U32) : Bool :=
     if (U32.lt 43309u32 cp) then (U32.lt cp 43312u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_351 (cp : U32) : Bool :=
     (U32.beq cp 43359u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_352 (cp : U32) : Bool :=
     if (U32.lt cp 43359u32) then (Unicode.is_punctuation_or_symbol_350 cp) else (Unicode.is_punctuation_or_symbol_351 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_353 (cp : U32) : Bool :=
     if (U32.lt cp 43310u32) then (Unicode.is_punctuation_or_symbol_349 cp) else (Unicode.is_punctuation_or_symbol_352 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_354 (cp : U32) : Bool :=
     if (U32.lt cp 43260u32) then (Unicode.is_punctuation_or_symbol_348 cp) else (Unicode.is_punctuation_or_symbol_353 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_355 (cp : U32) : Bool :=
     if (U32.lt cp 43214u32) then (Unicode.is_punctuation_or_symbol_345 cp) else (Unicode.is_punctuation_or_symbol_354 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_356 (cp : U32) : Bool :=
     if (U32.lt 43456u32 cp) then (U32.lt cp 43470u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_357 (cp : U32) : Bool :=
     if (U32.lt 43485u32 cp) then (U32.lt cp 43488u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_358 (cp : U32) : Bool :=
     if (U32.lt cp 43486u32) then (Unicode.is_punctuation_or_symbol_356 cp) else (Unicode.is_punctuation_or_symbol_357 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_359 (cp : U32) : Bool :=
     if (U32.lt 43611u32 cp) then (U32.lt cp 43616u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_360 (cp : U32) : Bool :=
     if (U32.lt 43638u32 cp) then (U32.lt cp 43642u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_361 (cp : U32) : Bool :=
     if (U32.lt 43741u32 cp) then (U32.lt cp 43744u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_362 (cp : U32) : Bool :=
     if (U32.lt cp 43742u32) then (Unicode.is_punctuation_or_symbol_360 cp) else (Unicode.is_punctuation_or_symbol_361 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_363 (cp : U32) : Bool :=
     if (U32.lt cp 43639u32) then (Unicode.is_punctuation_or_symbol_359 cp) else (Unicode.is_punctuation_or_symbol_362 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_364 (cp : U32) : Bool :=
     if (U32.lt cp 43612u32) then (Unicode.is_punctuation_or_symbol_358 cp) else (Unicode.is_punctuation_or_symbol_363 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_365 (cp : U32) : Bool :=
     if (U32.lt 43759u32 cp) then (U32.lt cp 43762u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_366 (cp : U32) : Bool :=
     (U32.beq cp 43867u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_367 (cp : U32) : Bool :=
     if (U32.lt 43881u32 cp) then (U32.lt cp 43884u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_368 (cp : U32) : Bool :=
     if (U32.lt cp 43882u32) then (Unicode.is_punctuation_or_symbol_366 cp) else (Unicode.is_punctuation_or_symbol_367 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_369 (cp : U32) : Bool :=
     if (U32.lt cp 43867u32) then (Unicode.is_punctuation_or_symbol_365 cp) else (Unicode.is_punctuation_or_symbol_368 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_370 (cp : U32) : Bool :=
     (U32.beq cp 44011u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_371 (cp : U32) : Bool :=
     (U32.beq cp 64297u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_372 (cp : U32) : Bool :=
     if (U32.lt 64433u32 cp) then (U32.lt cp 64451u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_373 (cp : U32) : Bool :=
     if (U32.lt cp 64434u32) then (Unicode.is_punctuation_or_symbol_371 cp) else (Unicode.is_punctuation_or_symbol_372 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_374 (cp : U32) : Bool :=
     if (U32.lt cp 64297u32) then (Unicode.is_punctuation_or_symbol_370 cp) else (Unicode.is_punctuation_or_symbol_373 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_375 (cp : U32) : Bool :=
     if (U32.lt cp 44011u32) then (Unicode.is_punctuation_or_symbol_369 cp) else (Unicode.is_punctuation_or_symbol_374 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_376 (cp : U32) : Bool :=
     if (U32.lt cp 43760u32) then (Unicode.is_punctuation_or_symbol_364 cp) else (Unicode.is_punctuation_or_symbol_375 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_377 (cp : U32) : Bool :=
     if (U32.lt cp 43457u32) then (Unicode.is_punctuation_or_symbol_355 cp) else (Unicode.is_punctuation_or_symbol_376 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_378 (cp : U32) : Bool :=
     if (U32.lt 64829u32 cp) then (U32.lt cp 64848u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_379 (cp : U32) : Bool :=
     (U32.beq cp 64975u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_380 (cp : U32) : Bool :=
     if (U32.lt cp 64975u32) then (Unicode.is_punctuation_or_symbol_378 cp) else (Unicode.is_punctuation_or_symbol_379 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_381 (cp : U32) : Bool :=
     if (U32.lt 65019u32 cp) then (U32.lt cp 65024u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_382 (cp : U32) : Bool :=
     if (U32.lt 65039u32 cp) then (U32.lt cp 65050u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_383 (cp : U32) : Bool :=
     if (U32.lt 65071u32 cp) then (U32.lt cp 65107u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_384 (cp : U32) : Bool :=
     if (U32.lt cp 65072u32) then (Unicode.is_punctuation_or_symbol_382 cp) else (Unicode.is_punctuation_or_symbol_383 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_385 (cp : U32) : Bool :=
     if (U32.lt cp 65040u32) then (Unicode.is_punctuation_or_symbol_381 cp) else (Unicode.is_punctuation_or_symbol_384 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_386 (cp : U32) : Bool :=
     if (U32.lt cp 65020u32) then (Unicode.is_punctuation_or_symbol_380 cp) else (Unicode.is_punctuation_or_symbol_385 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_387 (cp : U32) : Bool :=
     if (U32.lt 65107u32 cp) then (U32.lt cp 65127u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_388 (cp : U32) : Bool :=
     if (U32.lt 65127u32 cp) then (U32.lt cp 65132u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_389 (cp : U32) : Bool :=
     if (U32.lt cp 65128u32) then (Unicode.is_punctuation_or_symbol_387 cp) else (Unicode.is_punctuation_or_symbol_388 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_390 (cp : U32) : Bool :=
     if (U32.lt 65280u32 cp) then (U32.lt cp 65296u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_391 (cp : U32) : Bool :=
     if (U32.lt 65305u32 cp) then (U32.lt cp 65313u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_392 (cp : U32) : Bool :=
     if (U32.lt 65338u32 cp) then (U32.lt cp 65345u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_393 (cp : U32) : Bool :=
     if (U32.lt cp 65339u32) then (Unicode.is_punctuation_or_symbol_391 cp) else (Unicode.is_punctuation_or_symbol_392 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_394 (cp : U32) : Bool :=
     if (U32.lt cp 65306u32) then (Unicode.is_punctuation_or_symbol_390 cp) else (Unicode.is_punctuation_or_symbol_393 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_395 (cp : U32) : Bool :=
     if (U32.lt cp 65281u32) then (Unicode.is_punctuation_or_symbol_389 cp) else (Unicode.is_punctuation_or_symbol_394 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_396 (cp : U32) : Bool :=
     if (U32.lt cp 65108u32) then (Unicode.is_punctuation_or_symbol_386 cp) else (Unicode.is_punctuation_or_symbol_395 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_397 (cp : U32) : Bool :=
     if (U32.lt 65370u32 cp) then (U32.lt cp 65382u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_398 (cp : U32) : Bool :=
     if (U32.lt 65503u32 cp) then (U32.lt cp 65511u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_399 (cp : U32) : Bool :=
     if (U32.lt cp 65504u32) then (Unicode.is_punctuation_or_symbol_397 cp) else (Unicode.is_punctuation_or_symbol_398 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_400 (cp : U32) : Bool :=
     if (U32.lt 65511u32 cp) then (U32.lt cp 65519u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_401 (cp : U32) : Bool :=
     if (U32.lt 65531u32 cp) then (U32.lt cp 65534u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_402 (cp : U32) : Bool :=
     if (U32.lt 65791u32 cp) then (U32.lt cp 65795u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_403 (cp : U32) : Bool :=
     if (U32.lt cp 65792u32) then (Unicode.is_punctuation_or_symbol_401 cp) else (Unicode.is_punctuation_or_symbol_402 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_404 (cp : U32) : Bool :=
     if (U32.lt cp 65532u32) then (Unicode.is_punctuation_or_symbol_400 cp) else (Unicode.is_punctuation_or_symbol_403 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_405 (cp : U32) : Bool :=
     if (U32.lt cp 65512u32) then (Unicode.is_punctuation_or_symbol_399 cp) else (Unicode.is_punctuation_or_symbol_404 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_406 (cp : U32) : Bool :=
     if (U32.lt 65846u32 cp) then (U32.lt cp 65856u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_407 (cp : U32) : Bool :=
     if (U32.lt 65912u32 cp) then (U32.lt cp 65930u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_408 (cp : U32) : Bool :=
     if (U32.lt 65931u32 cp) then (U32.lt cp 65935u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_409 (cp : U32) : Bool :=
     if (U32.lt cp 65932u32) then (Unicode.is_punctuation_or_symbol_407 cp) else (Unicode.is_punctuation_or_symbol_408 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_410 (cp : U32) : Bool :=
     if (U32.lt cp 65913u32) then (Unicode.is_punctuation_or_symbol_406 cp) else (Unicode.is_punctuation_or_symbol_409 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_411 (cp : U32) : Bool :=
     if (U32.lt 65935u32 cp) then (U32.lt cp 65949u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_412 (cp : U32) : Bool :=
     (U32.beq cp 65952u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_413 (cp : U32) : Bool :=
     if (U32.lt 65999u32 cp) then (U32.lt cp 66045u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_414 (cp : U32) : Bool :=
     if (U32.lt cp 66000u32) then (Unicode.is_punctuation_or_symbol_412 cp) else (Unicode.is_punctuation_or_symbol_413 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_415 (cp : U32) : Bool :=
     if (U32.lt cp 65952u32) then (Unicode.is_punctuation_or_symbol_411 cp) else (Unicode.is_punctuation_or_symbol_414 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_416 (cp : U32) : Bool :=
     if (U32.lt cp 65936u32) then (Unicode.is_punctuation_or_symbol_410 cp) else (Unicode.is_punctuation_or_symbol_415 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_417 (cp : U32) : Bool :=
     if (U32.lt cp 65847u32) then (Unicode.is_punctuation_or_symbol_405 cp) else (Unicode.is_punctuation_or_symbol_416 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_418 (cp : U32) : Bool :=
     if (U32.lt cp 65371u32) then (Unicode.is_punctuation_or_symbol_396 cp) else (Unicode.is_punctuation_or_symbol_417 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_419 (cp : U32) : Bool :=
     if (U32.lt cp 64830u32) then (Unicode.is_punctuation_or_symbol_377 cp) else (Unicode.is_punctuation_or_symbol_418 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_420 (cp : U32) : Bool :=
     (U32.beq cp 66463u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_421 (cp : U32) : Bool :=
     (U32.beq cp 66512u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_422 (cp : U32) : Bool :=
     if (U32.lt cp 66512u32) then (Unicode.is_punctuation_or_symbol_420 cp) else (Unicode.is_punctuation_or_symbol_421 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_423 (cp : U32) : Bool :=
     (U32.beq cp 66927u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_424 (cp : U32) : Bool :=
     (U32.beq cp 67671u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_425 (cp : U32) : Bool :=
     if (U32.lt 67702u32 cp) then (U32.lt cp 67705u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_426 (cp : U32) : Bool :=
     if (U32.lt cp 67703u32) then (Unicode.is_punctuation_or_symbol_424 cp) else (Unicode.is_punctuation_or_symbol_425 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_427 (cp : U32) : Bool :=
     if (U32.lt cp 67671u32) then (Unicode.is_punctuation_or_symbol_423 cp) else (Unicode.is_punctuation_or_symbol_426 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_428 (cp : U32) : Bool :=
     if (U32.lt cp 66927u32) then (Unicode.is_punctuation_or_symbol_422 cp) else (Unicode.is_punctuation_or_symbol_427 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_429 (cp : U32) : Bool :=
     (U32.beq cp 67871u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_430 (cp : U32) : Bool :=
     (U32.beq cp 67903u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_431 (cp : U32) : Bool :=
     if (U32.lt cp 67903u32) then (Unicode.is_punctuation_or_symbol_429 cp) else (Unicode.is_punctuation_or_symbol_430 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_432 (cp : U32) : Bool :=
     if (U32.lt 68175u32 cp) then (U32.lt cp 68185u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_433 (cp : U32) : Bool :=
     (U32.beq cp 68223u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_434 (cp : U32) : Bool :=
     (U32.beq cp 68296u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_435 (cp : U32) : Bool :=
     if (U32.lt cp 68296u32) then (Unicode.is_punctuation_or_symbol_433 cp) else (Unicode.is_punctuation_or_symbol_434 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_436 (cp : U32) : Bool :=
     if (U32.lt cp 68223u32) then (Unicode.is_punctuation_or_symbol_432 cp) else (Unicode.is_punctuation_or_symbol_435 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_437 (cp : U32) : Bool :=
     if (U32.lt cp 68176u32) then (Unicode.is_punctuation_or_symbol_431 cp) else (Unicode.is_punctuation_or_symbol_436 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_438 (cp : U32) : Bool :=
     if (U32.lt cp 67871u32) then (Unicode.is_punctuation_or_symbol_428 cp) else (Unicode.is_punctuation_or_symbol_437 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_439 (cp : U32) : Bool :=
     if (U32.lt 68335u32 cp) then (U32.lt cp 68343u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_440 (cp : U32) : Bool :=
     if (U32.lt 68408u32 cp) then (U32.lt cp 68416u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_441 (cp : U32) : Bool :=
     if (U32.lt cp 68409u32) then (Unicode.is_punctuation_or_symbol_439 cp) else (Unicode.is_punctuation_or_symbol_440 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_442 (cp : U32) : Bool :=
     if (U32.lt 68504u32 cp) then (U32.lt cp 68509u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_443 (cp : U32) : Bool :=
     (U32.beq cp 69293u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_444 (cp : U32) : Bool :=
     if (U32.lt 69460u32 cp) then (U32.lt cp 69466u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_445 (cp : U32) : Bool :=
     if (U32.lt cp 69461u32) then (Unicode.is_punctuation_or_symbol_443 cp) else (Unicode.is_punctuation_or_symbol_444 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_446 (cp : U32) : Bool :=
     if (U32.lt cp 69293u32) then (Unicode.is_punctuation_or_symbol_442 cp) else (Unicode.is_punctuation_or_symbol_445 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_447 (cp : U32) : Bool :=
     if (U32.lt cp 68505u32) then (Unicode.is_punctuation_or_symbol_441 cp) else (Unicode.is_punctuation_or_symbol_446 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_448 (cp : U32) : Bool :=
     if (U32.lt 69509u32 cp) then (U32.lt cp 69514u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_449 (cp : U32) : Bool :=
     if (U32.lt 69702u32 cp) then (U32.lt cp 69710u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_450 (cp : U32) : Bool :=
     if (U32.lt 69818u32 cp) then (U32.lt cp 69821u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_451 (cp : U32) : Bool :=
     if (U32.lt cp 69819u32) then (Unicode.is_punctuation_or_symbol_449 cp) else (Unicode.is_punctuation_or_symbol_450 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_452 (cp : U32) : Bool :=
     if (U32.lt cp 69703u32) then (Unicode.is_punctuation_or_symbol_448 cp) else (Unicode.is_punctuation_or_symbol_451 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_453 (cp : U32) : Bool :=
     if (U32.lt 69821u32 cp) then (U32.lt cp 69826u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_454 (cp : U32) : Bool :=
     if (U32.lt 69951u32 cp) then (U32.lt cp 69956u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_455 (cp : U32) : Bool :=
     if (U32.lt 70003u32 cp) then (U32.lt cp 70006u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_456 (cp : U32) : Bool :=
     if (U32.lt cp 70004u32) then (Unicode.is_punctuation_or_symbol_454 cp) else (Unicode.is_punctuation_or_symbol_455 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_457 (cp : U32) : Bool :=
     if (U32.lt cp 69952u32) then (Unicode.is_punctuation_or_symbol_453 cp) else (Unicode.is_punctuation_or_symbol_456 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_458 (cp : U32) : Bool :=
     if (U32.lt cp 69822u32) then (Unicode.is_punctuation_or_symbol_452 cp) else (Unicode.is_punctuation_or_symbol_457 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_459 (cp : U32) : Bool :=
     if (U32.lt cp 69510u32) then (Unicode.is_punctuation_or_symbol_447 cp) else (Unicode.is_punctuation_or_symbol_458 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_460 (cp : U32) : Bool :=
     if (U32.lt cp 68336u32) then (Unicode.is_punctuation_or_symbol_438 cp) else (Unicode.is_punctuation_or_symbol_459 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_461 (cp : U32) : Bool :=
     if (U32.lt 70084u32 cp) then (U32.lt cp 70089u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_462 (cp : U32) : Bool :=
     (U32.beq cp 70093u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_463 (cp : U32) : Bool :=
     if (U32.lt cp 70093u32) then (Unicode.is_punctuation_or_symbol_461 cp) else (Unicode.is_punctuation_or_symbol_462 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_464 (cp : U32) : Bool :=
     (U32.beq cp 70107u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_465 (cp : U32) : Bool :=
     if (U32.lt 70108u32 cp) then (U32.lt cp 70112u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_466 (cp : U32) : Bool :=
     if (U32.lt 70199u32 cp) then (U32.lt cp 70206u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_467 (cp : U32) : Bool :=
     if (U32.lt cp 70200u32) then (Unicode.is_punctuation_or_symbol_465 cp) else (Unicode.is_punctuation_or_symbol_466 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_468 (cp : U32) : Bool :=
     if (U32.lt cp 70109u32) then (Unicode.is_punctuation_or_symbol_464 cp) else (Unicode.is_punctuation_or_symbol_467 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_469 (cp : U32) : Bool :=
     if (U32.lt cp 70107u32) then (Unicode.is_punctuation_or_symbol_463 cp) else (Unicode.is_punctuation_or_symbol_468 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_470 (cp : U32) : Bool :=
     (U32.beq cp 70313u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_471 (cp : U32) : Bool :=
     if (U32.lt 70730u32 cp) then (U32.lt cp 70736u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_472 (cp : U32) : Bool :=
     if (U32.lt 70745u32 cp) then (U32.lt cp 70748u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_473 (cp : U32) : Bool :=
     if (U32.lt cp 70746u32) then (Unicode.is_punctuation_or_symbol_471 cp) else (Unicode.is_punctuation_or_symbol_472 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_474 (cp : U32) : Bool :=
     if (U32.lt cp 70731u32) then (Unicode.is_punctuation_or_symbol_470 cp) else (Unicode.is_punctuation_or_symbol_473 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_475 (cp : U32) : Bool :=
     (U32.beq cp 70749u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_476 (cp : U32) : Bool :=
     (U32.beq cp 70854u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_477 (cp : U32) : Bool :=
     if (U32.lt 71104u32 cp) then (U32.lt cp 71128u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_478 (cp : U32) : Bool :=
     if (U32.lt cp 71105u32) then (Unicode.is_punctuation_or_symbol_476 cp) else (Unicode.is_punctuation_or_symbol_477 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_479 (cp : U32) : Bool :=
     if (U32.lt cp 70854u32) then (Unicode.is_punctuation_or_symbol_475 cp) else (Unicode.is_punctuation_or_symbol_478 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_480 (cp : U32) : Bool :=
     if (U32.lt cp 70749u32) then (Unicode.is_punctuation_or_symbol_474 cp) else (Unicode.is_punctuation_or_symbol_479 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_481 (cp : U32) : Bool :=
     if (U32.lt cp 70313u32) then (Unicode.is_punctuation_or_symbol_469 cp) else (Unicode.is_punctuation_or_symbol_480 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_482 (cp : U32) : Bool :=
     if (U32.lt 71232u32 cp) then (U32.lt cp 71236u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_483 (cp : U32) : Bool :=
     if (U32.lt 71263u32 cp) then (U32.lt cp 71277u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_484 (cp : U32) : Bool :=
     if (U32.lt cp 71264u32) then (Unicode.is_punctuation_or_symbol_482 cp) else (Unicode.is_punctuation_or_symbol_483 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_485 (cp : U32) : Bool :=
     (U32.beq cp 71353u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_486 (cp : U32) : Bool :=
     if (U32.lt 71483u32 cp) then (U32.lt cp 71488u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_487 (cp : U32) : Bool :=
     (U32.beq cp 71739u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_488 (cp : U32) : Bool :=
     if (U32.lt cp 71739u32) then (Unicode.is_punctuation_or_symbol_486 cp) else (Unicode.is_punctuation_or_symbol_487 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_489 (cp : U32) : Bool :=
     if (U32.lt cp 71484u32) then (Unicode.is_punctuation_or_symbol_485 cp) else (Unicode.is_punctuation_or_symbol_488 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_490 (cp : U32) : Bool :=
     if (U32.lt cp 71353u32) then (Unicode.is_punctuation_or_symbol_484 cp) else (Unicode.is_punctuation_or_symbol_489 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_491 (cp : U32) : Bool :=
     if (U32.lt 72003u32 cp) then (U32.lt cp 72007u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_492 (cp : U32) : Bool :=
     (U32.beq cp 72162u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_493 (cp : U32) : Bool :=
     if (U32.lt 72254u32 cp) then (U32.lt cp 72263u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_494 (cp : U32) : Bool :=
     if (U32.lt cp 72255u32) then (Unicode.is_punctuation_or_symbol_492 cp) else (Unicode.is_punctuation_or_symbol_493 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_495 (cp : U32) : Bool :=
     if (U32.lt cp 72162u32) then (Unicode.is_punctuation_or_symbol_491 cp) else (Unicode.is_punctuation_or_symbol_494 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_496 (cp : U32) : Bool :=
     if (U32.lt 72345u32 cp) then (U32.lt cp 72349u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_497 (cp : U32) : Bool :=
     if (U32.lt 72349u32 cp) then (U32.lt cp 72355u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_498 (cp : U32) : Bool :=
     if (U32.lt 72447u32 cp) then (U32.lt cp 72458u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_499 (cp : U32) : Bool :=
     if (U32.lt cp 72448u32) then (Unicode.is_punctuation_or_symbol_497 cp) else (Unicode.is_punctuation_or_symbol_498 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_500 (cp : U32) : Bool :=
     if (U32.lt cp 72350u32) then (Unicode.is_punctuation_or_symbol_496 cp) else (Unicode.is_punctuation_or_symbol_499 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_501 (cp : U32) : Bool :=
     if (U32.lt cp 72346u32) then (Unicode.is_punctuation_or_symbol_495 cp) else (Unicode.is_punctuation_or_symbol_500 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_502 (cp : U32) : Bool :=
     if (U32.lt cp 72004u32) then (Unicode.is_punctuation_or_symbol_490 cp) else (Unicode.is_punctuation_or_symbol_501 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_503 (cp : U32) : Bool :=
     if (U32.lt cp 71233u32) then (Unicode.is_punctuation_or_symbol_481 cp) else (Unicode.is_punctuation_or_symbol_502 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_504 (cp : U32) : Bool :=
     if (U32.lt cp 70085u32) then (Unicode.is_punctuation_or_symbol_460 cp) else (Unicode.is_punctuation_or_symbol_503 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_505 (cp : U32) : Bool :=
     if (U32.lt cp 66463u32) then (Unicode.is_punctuation_or_symbol_419 cp) else (Unicode.is_punctuation_or_symbol_504 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_506 (cp : U32) : Bool :=
     if (U32.lt 72768u32 cp) then (U32.lt cp 72774u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_507 (cp : U32) : Bool :=
     if (U32.lt 72815u32 cp) then (U32.lt cp 72818u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_508 (cp : U32) : Bool :=
     if (U32.lt cp 72816u32) then (Unicode.is_punctuation_or_symbol_506 cp) else (Unicode.is_punctuation_or_symbol_507 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_509 (cp : U32) : Bool :=
     if (U32.lt 73462u32 cp) then (U32.lt cp 73465u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_510 (cp : U32) : Bool :=
     if (U32.lt 73538u32 cp) then (U32.lt cp 73552u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_511 (cp : U32) : Bool :=
     if (U32.lt 73684u32 cp) then (U32.lt cp 73714u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_512 (cp : U32) : Bool :=
     if (U32.lt cp 73685u32) then (Unicode.is_punctuation_or_symbol_510 cp) else (Unicode.is_punctuation_or_symbol_511 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_513 (cp : U32) : Bool :=
     if (U32.lt cp 73539u32) then (Unicode.is_punctuation_or_symbol_509 cp) else (Unicode.is_punctuation_or_symbol_512 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_514 (cp : U32) : Bool :=
     if (U32.lt cp 73463u32) then (Unicode.is_punctuation_or_symbol_508 cp) else (Unicode.is_punctuation_or_symbol_513 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_515 (cp : U32) : Bool :=
     (U32.beq cp 73727u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_516 (cp : U32) : Bool :=
     if (U32.lt 74863u32 cp) then (U32.lt cp 74869u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_517 (cp : U32) : Bool :=
     if (U32.lt cp 74864u32) then (Unicode.is_punctuation_or_symbol_515 cp) else (Unicode.is_punctuation_or_symbol_516 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_518 (cp : U32) : Bool :=
     if (U32.lt 77808u32 cp) then (U32.lt cp 77811u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_519 (cp : U32) : Bool :=
     if (U32.lt 92781u32 cp) then (U32.lt cp 92784u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_520 (cp : U32) : Bool :=
     (U32.beq cp 92917u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_521 (cp : U32) : Bool :=
     if (U32.lt cp 92917u32) then (Unicode.is_punctuation_or_symbol_519 cp) else (Unicode.is_punctuation_or_symbol_520 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_522 (cp : U32) : Bool :=
     if (U32.lt cp 92782u32) then (Unicode.is_punctuation_or_symbol_518 cp) else (Unicode.is_punctuation_or_symbol_521 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_523 (cp : U32) : Bool :=
     if (U32.lt cp 77809u32) then (Unicode.is_punctuation_or_symbol_517 cp) else (Unicode.is_punctuation_or_symbol_522 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_524 (cp : U32) : Bool :=
     if (U32.lt cp 73727u32) then (Unicode.is_punctuation_or_symbol_514 cp) else (Unicode.is_punctuation_or_symbol_523 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_525 (cp : U32) : Bool :=
     if (U32.lt 92982u32 cp) then (U32.lt cp 92992u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_526 (cp : U32) : Bool :=
     if (U32.lt 92995u32 cp) then (U32.lt cp 92998u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_527 (cp : U32) : Bool :=
     if (U32.lt cp 92996u32) then (Unicode.is_punctuation_or_symbol_525 cp) else (Unicode.is_punctuation_or_symbol_526 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_528 (cp : U32) : Bool :=
     if (U32.lt 93846u32 cp) then (U32.lt cp 93851u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_529 (cp : U32) : Bool :=
     (U32.beq cp 94178u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_530 (cp : U32) : Bool :=
     (U32.beq cp 113820u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_531 (cp : U32) : Bool :=
     if (U32.lt cp 113820u32) then (Unicode.is_punctuation_or_symbol_529 cp) else (Unicode.is_punctuation_or_symbol_530 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_532 (cp : U32) : Bool :=
     if (U32.lt cp 94178u32) then (Unicode.is_punctuation_or_symbol_528 cp) else (Unicode.is_punctuation_or_symbol_531 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_533 (cp : U32) : Bool :=
     if (U32.lt cp 93847u32) then (Unicode.is_punctuation_or_symbol_527 cp) else (Unicode.is_punctuation_or_symbol_532 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_534 (cp : U32) : Bool :=
     (U32.beq cp 113823u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_535 (cp : U32) : Bool :=
     if (U32.lt 118607u32 cp) then (U32.lt cp 118724u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_536 (cp : U32) : Bool :=
     if (U32.lt 118783u32 cp) then (U32.lt cp 119030u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_537 (cp : U32) : Bool :=
     if (U32.lt cp 118784u32) then (Unicode.is_punctuation_or_symbol_535 cp) else (Unicode.is_punctuation_or_symbol_536 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_538 (cp : U32) : Bool :=
     if (U32.lt cp 118608u32) then (Unicode.is_punctuation_or_symbol_534 cp) else (Unicode.is_punctuation_or_symbol_537 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_539 (cp : U32) : Bool :=
     if (U32.lt 119039u32 cp) then (U32.lt cp 119079u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_540 (cp : U32) : Bool :=
     if (U32.lt 119080u32 cp) then (U32.lt cp 119141u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_541 (cp : U32) : Bool :=
     if (U32.lt 119145u32 cp) then (U32.lt cp 119149u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_542 (cp : U32) : Bool :=
     if (U32.lt cp 119146u32) then (Unicode.is_punctuation_or_symbol_540 cp) else (Unicode.is_punctuation_or_symbol_541 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_543 (cp : U32) : Bool :=
     if (U32.lt cp 119081u32) then (Unicode.is_punctuation_or_symbol_539 cp) else (Unicode.is_punctuation_or_symbol_542 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_544 (cp : U32) : Bool :=
     if (U32.lt cp 119040u32) then (Unicode.is_punctuation_or_symbol_538 cp) else (Unicode.is_punctuation_or_symbol_543 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_545 (cp : U32) : Bool :=
     if (U32.lt cp 113823u32) then (Unicode.is_punctuation_or_symbol_533 cp) else (Unicode.is_punctuation_or_symbol_544 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_546 (cp : U32) : Bool :=
     if (U32.lt cp 92983u32) then (Unicode.is_punctuation_or_symbol_524 cp) else (Unicode.is_punctuation_or_symbol_545 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_547 (cp : U32) : Bool :=
     if (U32.lt 119170u32 cp) then (U32.lt cp 119173u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_548 (cp : U32) : Bool :=
     if (U32.lt 119179u32 cp) then (U32.lt cp 119210u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_549 (cp : U32) : Bool :=
     if (U32.lt cp 119180u32) then (Unicode.is_punctuation_or_symbol_547 cp) else (Unicode.is_punctuation_or_symbol_548 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_550 (cp : U32) : Bool :=
     if (U32.lt 119213u32 cp) then (U32.lt cp 119275u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_551 (cp : U32) : Bool :=
     if (U32.lt 119295u32 cp) then (U32.lt cp 119362u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_552 (cp : U32) : Bool :=
     (U32.beq cp 119365u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_553 (cp : U32) : Bool :=
     if (U32.lt cp 119365u32) then (Unicode.is_punctuation_or_symbol_551 cp) else (Unicode.is_punctuation_or_symbol_552 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_554 (cp : U32) : Bool :=
     if (U32.lt cp 119296u32) then (Unicode.is_punctuation_or_symbol_550 cp) else (Unicode.is_punctuation_or_symbol_553 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_555 (cp : U32) : Bool :=
     if (U32.lt cp 119214u32) then (Unicode.is_punctuation_or_symbol_549 cp) else (Unicode.is_punctuation_or_symbol_554 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_556 (cp : U32) : Bool :=
     if (U32.lt 119551u32 cp) then (U32.lt cp 119639u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_557 (cp : U32) : Bool :=
     (U32.beq cp 120513u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_558 (cp : U32) : Bool :=
     if (U32.lt cp 120513u32) then (Unicode.is_punctuation_or_symbol_556 cp) else (Unicode.is_punctuation_or_symbol_557 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_559 (cp : U32) : Bool :=
     (U32.beq cp 120539u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_560 (cp : U32) : Bool :=
     (U32.beq cp 120571u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_561 (cp : U32) : Bool :=
     (U32.beq cp 120597u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_562 (cp : U32) : Bool :=
     if (U32.lt cp 120597u32) then (Unicode.is_punctuation_or_symbol_560 cp) else (Unicode.is_punctuation_or_symbol_561 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_563 (cp : U32) : Bool :=
     if (U32.lt cp 120571u32) then (Unicode.is_punctuation_or_symbol_559 cp) else (Unicode.is_punctuation_or_symbol_562 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_564 (cp : U32) : Bool :=
     if (U32.lt cp 120539u32) then (Unicode.is_punctuation_or_symbol_558 cp) else (Unicode.is_punctuation_or_symbol_563 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_565 (cp : U32) : Bool :=
     if (U32.lt cp 119552u32) then (Unicode.is_punctuation_or_symbol_555 cp) else (Unicode.is_punctuation_or_symbol_564 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_566 (cp : U32) : Bool :=
     (U32.beq cp 120629u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_567 (cp : U32) : Bool :=
     (U32.beq cp 120655u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_568 (cp : U32) : Bool :=
     if (U32.lt cp 120655u32) then (Unicode.is_punctuation_or_symbol_566 cp) else (Unicode.is_punctuation_or_symbol_567 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_569 (cp : U32) : Bool :=
     (U32.beq cp 120687u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_570 (cp : U32) : Bool :=
     (U32.beq cp 120713u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_571 (cp : U32) : Bool :=
     (U32.beq cp 120745u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_572 (cp : U32) : Bool :=
     if (U32.lt cp 120745u32) then (Unicode.is_punctuation_or_symbol_570 cp) else (Unicode.is_punctuation_or_symbol_571 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_573 (cp : U32) : Bool :=
     if (U32.lt cp 120713u32) then (Unicode.is_punctuation_or_symbol_569 cp) else (Unicode.is_punctuation_or_symbol_572 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_574 (cp : U32) : Bool :=
     if (U32.lt cp 120687u32) then (Unicode.is_punctuation_or_symbol_568 cp) else (Unicode.is_punctuation_or_symbol_573 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_575 (cp : U32) : Bool :=
     (U32.beq cp 120771u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_576 (cp : U32) : Bool :=
     if (U32.lt 120831u32 cp) then (U32.lt cp 121344u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_577 (cp : U32) : Bool :=
     if (U32.lt 121398u32 cp) then (U32.lt cp 121403u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_578 (cp : U32) : Bool :=
     if (U32.lt cp 121399u32) then (Unicode.is_punctuation_or_symbol_576 cp) else (Unicode.is_punctuation_or_symbol_577 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_579 (cp : U32) : Bool :=
     if (U32.lt cp 120832u32) then (Unicode.is_punctuation_or_symbol_575 cp) else (Unicode.is_punctuation_or_symbol_578 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_580 (cp : U32) : Bool :=
     if (U32.lt 121452u32 cp) then (U32.lt cp 121461u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_581 (cp : U32) : Bool :=
     if (U32.lt 121461u32 cp) then (U32.lt cp 121476u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_582 (cp : U32) : Bool :=
     if (U32.lt 121476u32 cp) then (U32.lt cp 121484u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_583 (cp : U32) : Bool :=
     if (U32.lt cp 121477u32) then (Unicode.is_punctuation_or_symbol_581 cp) else (Unicode.is_punctuation_or_symbol_582 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_584 (cp : U32) : Bool :=
     if (U32.lt cp 121462u32) then (Unicode.is_punctuation_or_symbol_580 cp) else (Unicode.is_punctuation_or_symbol_583 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_585 (cp : U32) : Bool :=
     if (U32.lt cp 121453u32) then (Unicode.is_punctuation_or_symbol_579 cp) else (Unicode.is_punctuation_or_symbol_584 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_586 (cp : U32) : Bool :=
     if (U32.lt cp 120771u32) then (Unicode.is_punctuation_or_symbol_574 cp) else (Unicode.is_punctuation_or_symbol_585 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_587 (cp : U32) : Bool :=
     if (U32.lt cp 120629u32) then (Unicode.is_punctuation_or_symbol_565 cp) else (Unicode.is_punctuation_or_symbol_586 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_588 (cp : U32) : Bool :=
     if (U32.lt cp 119171u32) then (Unicode.is_punctuation_or_symbol_546 cp) else (Unicode.is_punctuation_or_symbol_587 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_589 (cp : U32) : Bool :=
     (U32.beq cp 123215u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_590 (cp : U32) : Bool :=
     (U32.beq cp 123647u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_591 (cp : U32) : Bool :=
     if (U32.lt cp 123647u32) then (Unicode.is_punctuation_or_symbol_589 cp) else (Unicode.is_punctuation_or_symbol_590 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_592 (cp : U32) : Bool :=
     if (U32.lt 125277u32 cp) then (U32.lt cp 125280u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_593 (cp : U32) : Bool :=
     (U32.beq cp 126124u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_594 (cp : U32) : Bool :=
     (U32.beq cp 126128u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_595 (cp : U32) : Bool :=
     if (U32.lt cp 126128u32) then (Unicode.is_punctuation_or_symbol_593 cp) else (Unicode.is_punctuation_or_symbol_594 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_596 (cp : U32) : Bool :=
     if (U32.lt cp 126124u32) then (Unicode.is_punctuation_or_symbol_592 cp) else (Unicode.is_punctuation_or_symbol_595 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_597 (cp : U32) : Bool :=
     if (U32.lt cp 125278u32) then (Unicode.is_punctuation_or_symbol_591 cp) else (Unicode.is_punctuation_or_symbol_596 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_598 (cp : U32) : Bool :=
     (U32.beq cp 126254u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_599 (cp : U32) : Bool :=
     if (U32.lt 126703u32 cp) then (U32.lt cp 126706u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_600 (cp : U32) : Bool :=
     if (U32.lt cp 126704u32) then (Unicode.is_punctuation_or_symbol_598 cp) else (Unicode.is_punctuation_or_symbol_599 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_601 (cp : U32) : Bool :=
     if (U32.lt 126975u32 cp) then (U32.lt cp 127020u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_602 (cp : U32) : Bool :=
     if (U32.lt 127023u32 cp) then (U32.lt cp 127124u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_603 (cp : U32) : Bool :=
     if (U32.lt 127135u32 cp) then (U32.lt cp 127151u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_604 (cp : U32) : Bool :=
     if (U32.lt cp 127136u32) then (Unicode.is_punctuation_or_symbol_602 cp) else (Unicode.is_punctuation_or_symbol_603 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_605 (cp : U32) : Bool :=
     if (U32.lt cp 127024u32) then (Unicode.is_punctuation_or_symbol_601 cp) else (Unicode.is_punctuation_or_symbol_604 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_606 (cp : U32) : Bool :=
     if (U32.lt cp 126976u32) then (Unicode.is_punctuation_or_symbol_600 cp) else (Unicode.is_punctuation_or_symbol_605 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_607 (cp : U32) : Bool :=
     if (U32.lt cp 126254u32) then (Unicode.is_punctuation_or_symbol_597 cp) else (Unicode.is_punctuation_or_symbol_606 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_608 (cp : U32) : Bool :=
     if (U32.lt 127152u32 cp) then (U32.lt cp 127168u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_609 (cp : U32) : Bool :=
     if (U32.lt 127168u32 cp) then (U32.lt cp 127184u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_610 (cp : U32) : Bool :=
     if (U32.lt cp 127169u32) then (Unicode.is_punctuation_or_symbol_608 cp) else (Unicode.is_punctuation_or_symbol_609 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_611 (cp : U32) : Bool :=
     if (U32.lt 127184u32 cp) then (U32.lt cp 127222u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_612 (cp : U32) : Bool :=
     if (U32.lt 127244u32 cp) then (U32.lt cp 127406u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_613 (cp : U32) : Bool :=
     if (U32.lt 127461u32 cp) then (U32.lt cp 127491u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_614 (cp : U32) : Bool :=
     if (U32.lt cp 127462u32) then (Unicode.is_punctuation_or_symbol_612 cp) else (Unicode.is_punctuation_or_symbol_613 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_615 (cp : U32) : Bool :=
     if (U32.lt cp 127245u32) then (Unicode.is_punctuation_or_symbol_611 cp) else (Unicode.is_punctuation_or_symbol_614 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_616 (cp : U32) : Bool :=
     if (U32.lt cp 127185u32) then (Unicode.is_punctuation_or_symbol_610 cp) else (Unicode.is_punctuation_or_symbol_615 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_617 (cp : U32) : Bool :=
     if (U32.lt 127503u32 cp) then (U32.lt cp 127548u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_618 (cp : U32) : Bool :=
     if (U32.lt 127551u32 cp) then (U32.lt cp 127561u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_619 (cp : U32) : Bool :=
     if (U32.lt 127567u32 cp) then (U32.lt cp 127570u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_620 (cp : U32) : Bool :=
     if (U32.lt cp 127568u32) then (Unicode.is_punctuation_or_symbol_618 cp) else (Unicode.is_punctuation_or_symbol_619 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_621 (cp : U32) : Bool :=
     if (U32.lt cp 127552u32) then (Unicode.is_punctuation_or_symbol_617 cp) else (Unicode.is_punctuation_or_symbol_620 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_622 (cp : U32) : Bool :=
     if (U32.lt 127583u32 cp) then (U32.lt cp 127590u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_623 (cp : U32) : Bool :=
     if (U32.lt 127743u32 cp) then (U32.lt cp 128728u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_624 (cp : U32) : Bool :=
     if (U32.lt 128731u32 cp) then (U32.lt cp 128749u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_625 (cp : U32) : Bool :=
     if (U32.lt cp 128732u32) then (Unicode.is_punctuation_or_symbol_623 cp) else (Unicode.is_punctuation_or_symbol_624 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_626 (cp : U32) : Bool :=
     if (U32.lt cp 127744u32) then (Unicode.is_punctuation_or_symbol_622 cp) else (Unicode.is_punctuation_or_symbol_625 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_627 (cp : U32) : Bool :=
     if (U32.lt cp 127584u32) then (Unicode.is_punctuation_or_symbol_621 cp) else (Unicode.is_punctuation_or_symbol_626 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_628 (cp : U32) : Bool :=
     if (U32.lt cp 127504u32) then (Unicode.is_punctuation_or_symbol_616 cp) else (Unicode.is_punctuation_or_symbol_627 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_629 (cp : U32) : Bool :=
     if (U32.lt cp 127153u32) then (Unicode.is_punctuation_or_symbol_607 cp) else (Unicode.is_punctuation_or_symbol_628 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_630 (cp : U32) : Bool :=
     if (U32.lt 128751u32 cp) then (U32.lt cp 128765u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_631 (cp : U32) : Bool :=
     if (U32.lt 128767u32 cp) then (U32.lt cp 128887u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_632 (cp : U32) : Bool :=
     if (U32.lt cp 128768u32) then (Unicode.is_punctuation_or_symbol_630 cp) else (Unicode.is_punctuation_or_symbol_631 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_633 (cp : U32) : Bool :=
     if (U32.lt 128890u32 cp) then (U32.lt cp 128986u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_634 (cp : U32) : Bool :=
     if (U32.lt 128991u32 cp) then (U32.lt cp 129004u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_635 (cp : U32) : Bool :=
     (U32.beq cp 129008u32)
-#[partial]
 def Unicode.is_punctuation_or_symbol_636 (cp : U32) : Bool :=
     if (U32.lt cp 129008u32) then (Unicode.is_punctuation_or_symbol_634 cp) else (Unicode.is_punctuation_or_symbol_635 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_637 (cp : U32) : Bool :=
     if (U32.lt cp 128992u32) then (Unicode.is_punctuation_or_symbol_633 cp) else (Unicode.is_punctuation_or_symbol_636 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_638 (cp : U32) : Bool :=
     if (U32.lt cp 128891u32) then (Unicode.is_punctuation_or_symbol_632 cp) else (Unicode.is_punctuation_or_symbol_637 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_639 (cp : U32) : Bool :=
     if (U32.lt 129023u32 cp) then (U32.lt cp 129036u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_640 (cp : U32) : Bool :=
     if (U32.lt 129039u32 cp) then (U32.lt cp 129096u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_641 (cp : U32) : Bool :=
     if (U32.lt 129103u32 cp) then (U32.lt cp 129114u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_642 (cp : U32) : Bool :=
     if (U32.lt cp 129104u32) then (Unicode.is_punctuation_or_symbol_640 cp) else (Unicode.is_punctuation_or_symbol_641 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_643 (cp : U32) : Bool :=
     if (U32.lt cp 129040u32) then (Unicode.is_punctuation_or_symbol_639 cp) else (Unicode.is_punctuation_or_symbol_642 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_644 (cp : U32) : Bool :=
     if (U32.lt 129119u32 cp) then (U32.lt cp 129160u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_645 (cp : U32) : Bool :=
     if (U32.lt 129167u32 cp) then (U32.lt cp 129198u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_646 (cp : U32) : Bool :=
     if (U32.lt 129199u32 cp) then (U32.lt cp 129202u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_647 (cp : U32) : Bool :=
     if (U32.lt cp 129200u32) then (Unicode.is_punctuation_or_symbol_645 cp) else (Unicode.is_punctuation_or_symbol_646 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_648 (cp : U32) : Bool :=
     if (U32.lt cp 129168u32) then (Unicode.is_punctuation_or_symbol_644 cp) else (Unicode.is_punctuation_or_symbol_647 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_649 (cp : U32) : Bool :=
     if (U32.lt cp 129120u32) then (Unicode.is_punctuation_or_symbol_643 cp) else (Unicode.is_punctuation_or_symbol_648 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_650 (cp : U32) : Bool :=
     if (U32.lt cp 129024u32) then (Unicode.is_punctuation_or_symbol_638 cp) else (Unicode.is_punctuation_or_symbol_649 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_651 (cp : U32) : Bool :=
     if (U32.lt 129279u32 cp) then (U32.lt cp 129620u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_652 (cp : U32) : Bool :=
     if (U32.lt 129631u32 cp) then (U32.lt cp 129646u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_653 (cp : U32) : Bool :=
     if (U32.lt cp 129632u32) then (Unicode.is_punctuation_or_symbol_651 cp) else (Unicode.is_punctuation_or_symbol_652 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_654 (cp : U32) : Bool :=
     if (U32.lt 129647u32 cp) then (U32.lt cp 129661u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_655 (cp : U32) : Bool :=
     if (U32.lt 129663u32 cp) then (U32.lt cp 129673u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_656 (cp : U32) : Bool :=
     if (U32.lt 129679u32 cp) then (U32.lt cp 129726u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_657 (cp : U32) : Bool :=
     if (U32.lt cp 129680u32) then (Unicode.is_punctuation_or_symbol_655 cp) else (Unicode.is_punctuation_or_symbol_656 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_658 (cp : U32) : Bool :=
     if (U32.lt cp 129664u32) then (Unicode.is_punctuation_or_symbol_654 cp) else (Unicode.is_punctuation_or_symbol_657 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_659 (cp : U32) : Bool :=
     if (U32.lt cp 129648u32) then (Unicode.is_punctuation_or_symbol_653 cp) else (Unicode.is_punctuation_or_symbol_658 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_660 (cp : U32) : Bool :=
     if (U32.lt 129726u32 cp) then (U32.lt cp 129734u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_661 (cp : U32) : Bool :=
     if (U32.lt 129741u32 cp) then (U32.lt cp 129756u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_662 (cp : U32) : Bool :=
     if (U32.lt 129759u32 cp) then (U32.lt cp 129769u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_663 (cp : U32) : Bool :=
     if (U32.lt cp 129760u32) then (Unicode.is_punctuation_or_symbol_661 cp) else (Unicode.is_punctuation_or_symbol_662 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_664 (cp : U32) : Bool :=
     if (U32.lt cp 129742u32) then (Unicode.is_punctuation_or_symbol_660 cp) else (Unicode.is_punctuation_or_symbol_663 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_665 (cp : U32) : Bool :=
     if (U32.lt 129775u32 cp) then (U32.lt cp 129785u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_666 (cp : U32) : Bool :=
     if (U32.lt 129791u32 cp) then (U32.lt cp 129939u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_667 (cp : U32) : Bool :=
     if (U32.lt 129939u32 cp) then (U32.lt cp 129995u32) else false
-#[partial]
 def Unicode.is_punctuation_or_symbol_668 (cp : U32) : Bool :=
     if (U32.lt cp 129940u32) then (Unicode.is_punctuation_or_symbol_666 cp) else (Unicode.is_punctuation_or_symbol_667 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_669 (cp : U32) : Bool :=
     if (U32.lt cp 129792u32) then (Unicode.is_punctuation_or_symbol_665 cp) else (Unicode.is_punctuation_or_symbol_668 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_670 (cp : U32) : Bool :=
     if (U32.lt cp 129776u32) then (Unicode.is_punctuation_or_symbol_664 cp) else (Unicode.is_punctuation_or_symbol_669 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_671 (cp : U32) : Bool :=
     if (U32.lt cp 129727u32) then (Unicode.is_punctuation_or_symbol_659 cp) else (Unicode.is_punctuation_or_symbol_670 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_672 (cp : U32) : Bool :=
     if (U32.lt cp 129280u32) then (Unicode.is_punctuation_or_symbol_650 cp) else (Unicode.is_punctuation_or_symbol_671 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_673 (cp : U32) : Bool :=
     if (U32.lt cp 128752u32) then (Unicode.is_punctuation_or_symbol_629 cp) else (Unicode.is_punctuation_or_symbol_672 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_674 (cp : U32) : Bool :=
     if (U32.lt cp 123215u32) then (Unicode.is_punctuation_or_symbol_588 cp) else (Unicode.is_punctuation_or_symbol_673 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_675 (cp : U32) : Bool :=
     if (U32.lt cp 72769u32) then (Unicode.is_punctuation_or_symbol_505 cp) else (Unicode.is_punctuation_or_symbol_674 cp)
-#[partial]
 def Unicode.is_punctuation_or_symbol_676 (cp : U32) : Bool :=
     if (U32.lt cp 42784u32) then (Unicode.is_punctuation_or_symbol_336 cp) else (Unicode.is_punctuation_or_symbol_675 cp)
 pub def Unicode.is_punctuation_or_symbol (cp : U32) : Bool :=
     (Unicode.is_punctuation_or_symbol_676 cp)
-#[partial]
 def Unicode.is_white_space_0 (cp : U32) : Bool :=
     if (U32.lt 8u32 cp) then (U32.lt cp 14u32) else false
-#[partial]
 def Unicode.is_white_space_1 (cp : U32) : Bool :=
     (U32.beq cp 32u32)
-#[partial]
 def Unicode.is_white_space_2 (cp : U32) : Bool :=
     if (U32.lt cp 32u32) then (Unicode.is_white_space_0 cp) else (Unicode.is_white_space_1 cp)
-#[partial]
 def Unicode.is_white_space_3 (cp : U32) : Bool :=
     (U32.beq cp 133u32)
-#[partial]
 def Unicode.is_white_space_4 (cp : U32) : Bool :=
     (U32.beq cp 160u32)
-#[partial]
 def Unicode.is_white_space_5 (cp : U32) : Bool :=
     (U32.beq cp 5760u32)
-#[partial]
 def Unicode.is_white_space_6 (cp : U32) : Bool :=
     if (U32.lt cp 5760u32) then (Unicode.is_white_space_4 cp) else (Unicode.is_white_space_5 cp)
-#[partial]
 def Unicode.is_white_space_7 (cp : U32) : Bool :=
     if (U32.lt cp 160u32) then (Unicode.is_white_space_3 cp) else (Unicode.is_white_space_6 cp)
-#[partial]
 def Unicode.is_white_space_8 (cp : U32) : Bool :=
     if (U32.lt cp 133u32) then (Unicode.is_white_space_2 cp) else (Unicode.is_white_space_7 cp)
-#[partial]
 def Unicode.is_white_space_9 (cp : U32) : Bool :=
     if (U32.lt 8191u32 cp) then (U32.lt cp 8203u32) else false
-#[partial]
 def Unicode.is_white_space_10 (cp : U32) : Bool :=
     if (U32.lt 8231u32 cp) then (U32.lt cp 8234u32) else false
-#[partial]
 def Unicode.is_white_space_11 (cp : U32) : Bool :=
     if (U32.lt cp 8232u32) then (Unicode.is_white_space_9 cp) else (Unicode.is_white_space_10 cp)
-#[partial]
 def Unicode.is_white_space_12 (cp : U32) : Bool :=
     (U32.beq cp 8239u32)
-#[partial]
 def Unicode.is_white_space_13 (cp : U32) : Bool :=
     (U32.beq cp 8287u32)
-#[partial]
 def Unicode.is_white_space_14 (cp : U32) : Bool :=
     (U32.beq cp 12288u32)
-#[partial]
 def Unicode.is_white_space_15 (cp : U32) : Bool :=
     if (U32.lt cp 12288u32) then (Unicode.is_white_space_13 cp) else (Unicode.is_white_space_14 cp)
-#[partial]
 def Unicode.is_white_space_16 (cp : U32) : Bool :=
     if (U32.lt cp 8287u32) then (Unicode.is_white_space_12 cp) else (Unicode.is_white_space_15 cp)
-#[partial]
 def Unicode.is_white_space_17 (cp : U32) : Bool :=
     if (U32.lt cp 8239u32) then (Unicode.is_white_space_11 cp) else (Unicode.is_white_space_16 cp)
-#[partial]
 def Unicode.is_white_space_18 (cp : U32) : Bool :=
     if (U32.lt cp 8192u32) then (Unicode.is_white_space_8 cp) else (Unicode.is_white_space_17 cp)
 pub def Unicode.is_white_space (cp : U32) : Bool :=
     (Unicode.is_white_space_18 cp)
-#[partial]
 def Unicode.is_word_0 (cp : U32) : Bool :=
     if (U32.lt 47u32 cp) then (U32.lt cp 58u32) else false
-#[partial]
 def Unicode.is_word_1 (cp : U32) : Bool :=
     if (U32.lt 64u32 cp) then (U32.lt cp 91u32) else false
-#[partial]
 def Unicode.is_word_2 (cp : U32) : Bool :=
     (U32.beq cp 95u32)
-#[partial]
 def Unicode.is_word_3 (cp : U32) : Bool :=
     if (U32.lt cp 95u32) then (Unicode.is_word_1 cp) else (Unicode.is_word_2 cp)
-#[partial]
 def Unicode.is_word_4 (cp : U32) : Bool :=
     if (U32.lt cp 65u32) then (Unicode.is_word_0 cp) else (Unicode.is_word_3 cp)
-#[partial]
 def Unicode.is_word_5 (cp : U32) : Bool :=
     if (U32.lt 96u32 cp) then (U32.lt cp 123u32) else false
-#[partial]
 def Unicode.is_word_6 (cp : U32) : Bool :=
     (U32.beq cp 170u32)
-#[partial]
 def Unicode.is_word_7 (cp : U32) : Bool :=
     (U32.beq cp 181u32)
-#[partial]
 def Unicode.is_word_8 (cp : U32) : Bool :=
     if (U32.lt cp 181u32) then (Unicode.is_word_6 cp) else (Unicode.is_word_7 cp)
-#[partial]
 def Unicode.is_word_9 (cp : U32) : Bool :=
     if (U32.lt cp 170u32) then (Unicode.is_word_5 cp) else (Unicode.is_word_8 cp)
-#[partial]
 def Unicode.is_word_10 (cp : U32) : Bool :=
     if (U32.lt cp 97u32) then (Unicode.is_word_4 cp) else (Unicode.is_word_9 cp)
-#[partial]
 def Unicode.is_word_11 (cp : U32) : Bool :=
     (U32.beq cp 186u32)
-#[partial]
 def Unicode.is_word_12 (cp : U32) : Bool :=
     if (U32.lt 191u32 cp) then (U32.lt cp 215u32) else false
-#[partial]
 def Unicode.is_word_13 (cp : U32) : Bool :=
     if (U32.lt 215u32 cp) then (U32.lt cp 247u32) else false
-#[partial]
 def Unicode.is_word_14 (cp : U32) : Bool :=
     if (U32.lt cp 216u32) then (Unicode.is_word_12 cp) else (Unicode.is_word_13 cp)
-#[partial]
 def Unicode.is_word_15 (cp : U32) : Bool :=
     if (U32.lt cp 192u32) then (Unicode.is_word_11 cp) else (Unicode.is_word_14 cp)
-#[partial]
 def Unicode.is_word_16 (cp : U32) : Bool :=
     if (U32.lt 247u32 cp) then (U32.lt cp 706u32) else false
-#[partial]
 def Unicode.is_word_17 (cp : U32) : Bool :=
     if (U32.lt 709u32 cp) then (U32.lt cp 722u32) else false
-#[partial]
 def Unicode.is_word_18 (cp : U32) : Bool :=
     if (U32.lt 735u32 cp) then (U32.lt cp 741u32) else false
-#[partial]
 def Unicode.is_word_19 (cp : U32) : Bool :=
     if (U32.lt cp 736u32) then (Unicode.is_word_17 cp) else (Unicode.is_word_18 cp)
-#[partial]
 def Unicode.is_word_20 (cp : U32) : Bool :=
     if (U32.lt cp 710u32) then (Unicode.is_word_16 cp) else (Unicode.is_word_19 cp)
-#[partial]
 def Unicode.is_word_21 (cp : U32) : Bool :=
     if (U32.lt cp 248u32) then (Unicode.is_word_15 cp) else (Unicode.is_word_20 cp)
-#[partial]
 def Unicode.is_word_22 (cp : U32) : Bool :=
     if (U32.lt cp 186u32) then (Unicode.is_word_10 cp) else (Unicode.is_word_21 cp)
-#[partial]
 def Unicode.is_word_23 (cp : U32) : Bool :=
     (U32.beq cp 748u32)
-#[partial]
 def Unicode.is_word_24 (cp : U32) : Bool :=
     (U32.beq cp 750u32)
-#[partial]
 def Unicode.is_word_25 (cp : U32) : Bool :=
     if (U32.lt 767u32 cp) then (U32.lt cp 885u32) else false
-#[partial]
 def Unicode.is_word_26 (cp : U32) : Bool :=
     if (U32.lt cp 768u32) then (Unicode.is_word_24 cp) else (Unicode.is_word_25 cp)
-#[partial]
 def Unicode.is_word_27 (cp : U32) : Bool :=
     if (U32.lt cp 750u32) then (Unicode.is_word_23 cp) else (Unicode.is_word_26 cp)
-#[partial]
 def Unicode.is_word_28 (cp : U32) : Bool :=
     if (U32.lt 885u32 cp) then (U32.lt cp 888u32) else false
-#[partial]
 def Unicode.is_word_29 (cp : U32) : Bool :=
     if (U32.lt 889u32 cp) then (U32.lt cp 894u32) else false
-#[partial]
 def Unicode.is_word_30 (cp : U32) : Bool :=
     (U32.beq cp 895u32)
-#[partial]
 def Unicode.is_word_31 (cp : U32) : Bool :=
     if (U32.lt cp 895u32) then (Unicode.is_word_29 cp) else (Unicode.is_word_30 cp)
-#[partial]
 def Unicode.is_word_32 (cp : U32) : Bool :=
     if (U32.lt cp 890u32) then (Unicode.is_word_28 cp) else (Unicode.is_word_31 cp)
-#[partial]
 def Unicode.is_word_33 (cp : U32) : Bool :=
     if (U32.lt cp 886u32) then (Unicode.is_word_27 cp) else (Unicode.is_word_32 cp)
-#[partial]
 def Unicode.is_word_34 (cp : U32) : Bool :=
     (U32.beq cp 902u32)
-#[partial]
 def Unicode.is_word_35 (cp : U32) : Bool :=
     if (U32.lt 903u32 cp) then (U32.lt cp 907u32) else false
-#[partial]
 def Unicode.is_word_36 (cp : U32) : Bool :=
     (U32.beq cp 908u32)
-#[partial]
 def Unicode.is_word_37 (cp : U32) : Bool :=
     if (U32.lt cp 908u32) then (Unicode.is_word_35 cp) else (Unicode.is_word_36 cp)
-#[partial]
 def Unicode.is_word_38 (cp : U32) : Bool :=
     if (U32.lt cp 904u32) then (Unicode.is_word_34 cp) else (Unicode.is_word_37 cp)
-#[partial]
 def Unicode.is_word_39 (cp : U32) : Bool :=
     if (U32.lt 909u32 cp) then (U32.lt cp 930u32) else false
-#[partial]
 def Unicode.is_word_40 (cp : U32) : Bool :=
     if (U32.lt 930u32 cp) then (U32.lt cp 1014u32) else false
-#[partial]
 def Unicode.is_word_41 (cp : U32) : Bool :=
     if (U32.lt 1014u32 cp) then (U32.lt cp 1154u32) else false
-#[partial]
 def Unicode.is_word_42 (cp : U32) : Bool :=
     if (U32.lt cp 1015u32) then (Unicode.is_word_40 cp) else (Unicode.is_word_41 cp)
-#[partial]
 def Unicode.is_word_43 (cp : U32) : Bool :=
     if (U32.lt cp 931u32) then (Unicode.is_word_39 cp) else (Unicode.is_word_42 cp)
-#[partial]
 def Unicode.is_word_44 (cp : U32) : Bool :=
     if (U32.lt cp 910u32) then (Unicode.is_word_38 cp) else (Unicode.is_word_43 cp)
-#[partial]
 def Unicode.is_word_45 (cp : U32) : Bool :=
     if (U32.lt cp 902u32) then (Unicode.is_word_33 cp) else (Unicode.is_word_44 cp)
-#[partial]
 def Unicode.is_word_46 (cp : U32) : Bool :=
     if (U32.lt cp 748u32) then (Unicode.is_word_22 cp) else (Unicode.is_word_45 cp)
-#[partial]
 def Unicode.is_word_47 (cp : U32) : Bool :=
     if (U32.lt 1154u32 cp) then (U32.lt cp 1328u32) else false
-#[partial]
 def Unicode.is_word_48 (cp : U32) : Bool :=
     if (U32.lt 1328u32 cp) then (U32.lt cp 1367u32) else false
-#[partial]
 def Unicode.is_word_49 (cp : U32) : Bool :=
     (U32.beq cp 1369u32)
-#[partial]
 def Unicode.is_word_50 (cp : U32) : Bool :=
     if (U32.lt cp 1369u32) then (Unicode.is_word_48 cp) else (Unicode.is_word_49 cp)
-#[partial]
 def Unicode.is_word_51 (cp : U32) : Bool :=
     if (U32.lt cp 1329u32) then (Unicode.is_word_47 cp) else (Unicode.is_word_50 cp)
-#[partial]
 def Unicode.is_word_52 (cp : U32) : Bool :=
     if (U32.lt 1375u32 cp) then (U32.lt cp 1417u32) else false
-#[partial]
 def Unicode.is_word_53 (cp : U32) : Bool :=
     if (U32.lt 1424u32 cp) then (U32.lt cp 1470u32) else false
-#[partial]
 def Unicode.is_word_54 (cp : U32) : Bool :=
     (U32.beq cp 1471u32)
-#[partial]
 def Unicode.is_word_55 (cp : U32) : Bool :=
     if (U32.lt cp 1471u32) then (Unicode.is_word_53 cp) else (Unicode.is_word_54 cp)
-#[partial]
 def Unicode.is_word_56 (cp : U32) : Bool :=
     if (U32.lt cp 1425u32) then (Unicode.is_word_52 cp) else (Unicode.is_word_55 cp)
-#[partial]
 def Unicode.is_word_57 (cp : U32) : Bool :=
     if (U32.lt cp 1376u32) then (Unicode.is_word_51 cp) else (Unicode.is_word_56 cp)
-#[partial]
 def Unicode.is_word_58 (cp : U32) : Bool :=
     if (U32.lt 1472u32 cp) then (U32.lt cp 1475u32) else false
-#[partial]
 def Unicode.is_word_59 (cp : U32) : Bool :=
     if (U32.lt 1475u32 cp) then (U32.lt cp 1478u32) else false
-#[partial]
 def Unicode.is_word_60 (cp : U32) : Bool :=
     (U32.beq cp 1479u32)
-#[partial]
 def Unicode.is_word_61 (cp : U32) : Bool :=
     if (U32.lt cp 1479u32) then (Unicode.is_word_59 cp) else (Unicode.is_word_60 cp)
-#[partial]
 def Unicode.is_word_62 (cp : U32) : Bool :=
     if (U32.lt cp 1476u32) then (Unicode.is_word_58 cp) else (Unicode.is_word_61 cp)
-#[partial]
 def Unicode.is_word_63 (cp : U32) : Bool :=
     if (U32.lt 1487u32 cp) then (U32.lt cp 1515u32) else false
-#[partial]
 def Unicode.is_word_64 (cp : U32) : Bool :=
     if (U32.lt 1518u32 cp) then (U32.lt cp 1523u32) else false
-#[partial]
 def Unicode.is_word_65 (cp : U32) : Bool :=
     if (U32.lt 1551u32 cp) then (U32.lt cp 1563u32) else false
-#[partial]
 def Unicode.is_word_66 (cp : U32) : Bool :=
     if (U32.lt cp 1552u32) then (Unicode.is_word_64 cp) else (Unicode.is_word_65 cp)
-#[partial]
 def Unicode.is_word_67 (cp : U32) : Bool :=
     if (U32.lt cp 1519u32) then (Unicode.is_word_63 cp) else (Unicode.is_word_66 cp)
-#[partial]
 def Unicode.is_word_68 (cp : U32) : Bool :=
     if (U32.lt cp 1488u32) then (Unicode.is_word_62 cp) else (Unicode.is_word_67 cp)
-#[partial]
 def Unicode.is_word_69 (cp : U32) : Bool :=
     if (U32.lt cp 1473u32) then (Unicode.is_word_57 cp) else (Unicode.is_word_68 cp)
-#[partial]
 def Unicode.is_word_70 (cp : U32) : Bool :=
     if (U32.lt 1567u32 cp) then (U32.lt cp 1642u32) else false
-#[partial]
 def Unicode.is_word_71 (cp : U32) : Bool :=
     if (U32.lt 1645u32 cp) then (U32.lt cp 1748u32) else false
-#[partial]
 def Unicode.is_word_72 (cp : U32) : Bool :=
     if (U32.lt 1748u32 cp) then (U32.lt cp 1757u32) else false
-#[partial]
 def Unicode.is_word_73 (cp : U32) : Bool :=
     if (U32.lt cp 1749u32) then (Unicode.is_word_71 cp) else (Unicode.is_word_72 cp)
-#[partial]
 def Unicode.is_word_74 (cp : U32) : Bool :=
     if (U32.lt cp 1646u32) then (Unicode.is_word_70 cp) else (Unicode.is_word_73 cp)
-#[partial]
 def Unicode.is_word_75 (cp : U32) : Bool :=
     if (U32.lt 1758u32 cp) then (U32.lt cp 1769u32) else false
-#[partial]
 def Unicode.is_word_76 (cp : U32) : Bool :=
     if (U32.lt 1769u32 cp) then (U32.lt cp 1789u32) else false
-#[partial]
 def Unicode.is_word_77 (cp : U32) : Bool :=
     (U32.beq cp 1791u32)
-#[partial]
 def Unicode.is_word_78 (cp : U32) : Bool :=
     if (U32.lt cp 1791u32) then (Unicode.is_word_76 cp) else (Unicode.is_word_77 cp)
-#[partial]
 def Unicode.is_word_79 (cp : U32) : Bool :=
     if (U32.lt cp 1770u32) then (Unicode.is_word_75 cp) else (Unicode.is_word_78 cp)
-#[partial]
 def Unicode.is_word_80 (cp : U32) : Bool :=
     if (U32.lt cp 1759u32) then (Unicode.is_word_74 cp) else (Unicode.is_word_79 cp)
-#[partial]
 def Unicode.is_word_81 (cp : U32) : Bool :=
     if (U32.lt 1807u32 cp) then (U32.lt cp 1867u32) else false
-#[partial]
 def Unicode.is_word_82 (cp : U32) : Bool :=
     if (U32.lt 1868u32 cp) then (U32.lt cp 1970u32) else false
-#[partial]
 def Unicode.is_word_83 (cp : U32) : Bool :=
     if (U32.lt 1983u32 cp) then (U32.lt cp 2038u32) else false
-#[partial]
 def Unicode.is_word_84 (cp : U32) : Bool :=
     if (U32.lt cp 1984u32) then (Unicode.is_word_82 cp) else (Unicode.is_word_83 cp)
-#[partial]
 def Unicode.is_word_85 (cp : U32) : Bool :=
     if (U32.lt cp 1869u32) then (Unicode.is_word_81 cp) else (Unicode.is_word_84 cp)
-#[partial]
 def Unicode.is_word_86 (cp : U32) : Bool :=
     (U32.beq cp 2042u32)
-#[partial]
 def Unicode.is_word_87 (cp : U32) : Bool :=
     (U32.beq cp 2045u32)
-#[partial]
 def Unicode.is_word_88 (cp : U32) : Bool :=
     if (U32.lt 2047u32 cp) then (U32.lt cp 2094u32) else false
-#[partial]
 def Unicode.is_word_89 (cp : U32) : Bool :=
     if (U32.lt cp 2048u32) then (Unicode.is_word_87 cp) else (Unicode.is_word_88 cp)
-#[partial]
 def Unicode.is_word_90 (cp : U32) : Bool :=
     if (U32.lt cp 2045u32) then (Unicode.is_word_86 cp) else (Unicode.is_word_89 cp)
-#[partial]
 def Unicode.is_word_91 (cp : U32) : Bool :=
     if (U32.lt cp 2042u32) then (Unicode.is_word_85 cp) else (Unicode.is_word_90 cp)
-#[partial]
 def Unicode.is_word_92 (cp : U32) : Bool :=
     if (U32.lt cp 1808u32) then (Unicode.is_word_80 cp) else (Unicode.is_word_91 cp)
-#[partial]
 def Unicode.is_word_93 (cp : U32) : Bool :=
     if (U32.lt cp 1568u32) then (Unicode.is_word_69 cp) else (Unicode.is_word_92 cp)
-#[partial]
 def Unicode.is_word_94 (cp : U32) : Bool :=
     if (U32.lt cp 1155u32) then (Unicode.is_word_46 cp) else (Unicode.is_word_93 cp)
-#[partial]
 def Unicode.is_word_95 (cp : U32) : Bool :=
     if (U32.lt 2111u32 cp) then (U32.lt cp 2140u32) else false
-#[partial]
 def Unicode.is_word_96 (cp : U32) : Bool :=
     if (U32.lt 2143u32 cp) then (U32.lt cp 2155u32) else false
-#[partial]
 def Unicode.is_word_97 (cp : U32) : Bool :=
     if (U32.lt 2159u32 cp) then (U32.lt cp 2184u32) else false
-#[partial]
 def Unicode.is_word_98 (cp : U32) : Bool :=
     if (U32.lt cp 2160u32) then (Unicode.is_word_96 cp) else (Unicode.is_word_97 cp)
-#[partial]
 def Unicode.is_word_99 (cp : U32) : Bool :=
     if (U32.lt cp 2144u32) then (Unicode.is_word_95 cp) else (Unicode.is_word_98 cp)
-#[partial]
 def Unicode.is_word_100 (cp : U32) : Bool :=
     if (U32.lt 2184u32 cp) then (U32.lt cp 2191u32) else false
-#[partial]
 def Unicode.is_word_101 (cp : U32) : Bool :=
     if (U32.lt 2199u32 cp) then (U32.lt cp 2274u32) else false
-#[partial]
 def Unicode.is_word_102 (cp : U32) : Bool :=
     if (U32.lt 2274u32 cp) then (U32.lt cp 2404u32) else false
-#[partial]
 def Unicode.is_word_103 (cp : U32) : Bool :=
     if (U32.lt cp 2275u32) then (Unicode.is_word_101 cp) else (Unicode.is_word_102 cp)
-#[partial]
 def Unicode.is_word_104 (cp : U32) : Bool :=
     if (U32.lt cp 2200u32) then (Unicode.is_word_100 cp) else (Unicode.is_word_103 cp)
-#[partial]
 def Unicode.is_word_105 (cp : U32) : Bool :=
     if (U32.lt cp 2185u32) then (Unicode.is_word_99 cp) else (Unicode.is_word_104 cp)
-#[partial]
 def Unicode.is_word_106 (cp : U32) : Bool :=
     if (U32.lt 2405u32 cp) then (U32.lt cp 2416u32) else false
-#[partial]
 def Unicode.is_word_107 (cp : U32) : Bool :=
     if (U32.lt 2416u32 cp) then (U32.lt cp 2436u32) else false
-#[partial]
 def Unicode.is_word_108 (cp : U32) : Bool :=
     if (U32.lt 2436u32 cp) then (U32.lt cp 2445u32) else false
-#[partial]
 def Unicode.is_word_109 (cp : U32) : Bool :=
     if (U32.lt cp 2437u32) then (Unicode.is_word_107 cp) else (Unicode.is_word_108 cp)
-#[partial]
 def Unicode.is_word_110 (cp : U32) : Bool :=
     if (U32.lt cp 2417u32) then (Unicode.is_word_106 cp) else (Unicode.is_word_109 cp)
-#[partial]
 def Unicode.is_word_111 (cp : U32) : Bool :=
     if (U32.lt 2446u32 cp) then (U32.lt cp 2449u32) else false
-#[partial]
 def Unicode.is_word_112 (cp : U32) : Bool :=
     if (U32.lt 2450u32 cp) then (U32.lt cp 2473u32) else false
-#[partial]
 def Unicode.is_word_113 (cp : U32) : Bool :=
     if (U32.lt 2473u32 cp) then (U32.lt cp 2481u32) else false
-#[partial]
 def Unicode.is_word_114 (cp : U32) : Bool :=
     if (U32.lt cp 2474u32) then (Unicode.is_word_112 cp) else (Unicode.is_word_113 cp)
-#[partial]
 def Unicode.is_word_115 (cp : U32) : Bool :=
     if (U32.lt cp 2451u32) then (Unicode.is_word_111 cp) else (Unicode.is_word_114 cp)
-#[partial]
 def Unicode.is_word_116 (cp : U32) : Bool :=
     if (U32.lt cp 2447u32) then (Unicode.is_word_110 cp) else (Unicode.is_word_115 cp)
-#[partial]
 def Unicode.is_word_117 (cp : U32) : Bool :=
     if (U32.lt cp 2406u32) then (Unicode.is_word_105 cp) else (Unicode.is_word_116 cp)
-#[partial]
 def Unicode.is_word_118 (cp : U32) : Bool :=
     (U32.beq cp 2482u32)
-#[partial]
 def Unicode.is_word_119 (cp : U32) : Bool :=
     if (U32.lt 2485u32 cp) then (U32.lt cp 2490u32) else false
-#[partial]
 def Unicode.is_word_120 (cp : U32) : Bool :=
     if (U32.lt 2491u32 cp) then (U32.lt cp 2501u32) else false
-#[partial]
 def Unicode.is_word_121 (cp : U32) : Bool :=
     if (U32.lt cp 2492u32) then (Unicode.is_word_119 cp) else (Unicode.is_word_120 cp)
-#[partial]
 def Unicode.is_word_122 (cp : U32) : Bool :=
     if (U32.lt cp 2486u32) then (Unicode.is_word_118 cp) else (Unicode.is_word_121 cp)
-#[partial]
 def Unicode.is_word_123 (cp : U32) : Bool :=
     if (U32.lt 2502u32 cp) then (U32.lt cp 2505u32) else false
-#[partial]
 def Unicode.is_word_124 (cp : U32) : Bool :=
     if (U32.lt 2506u32 cp) then (U32.lt cp 2511u32) else false
-#[partial]
 def Unicode.is_word_125 (cp : U32) : Bool :=
     (U32.beq cp 2519u32)
-#[partial]
 def Unicode.is_word_126 (cp : U32) : Bool :=
     if (U32.lt cp 2519u32) then (Unicode.is_word_124 cp) else (Unicode.is_word_125 cp)
-#[partial]
 def Unicode.is_word_127 (cp : U32) : Bool :=
     if (U32.lt cp 2507u32) then (Unicode.is_word_123 cp) else (Unicode.is_word_126 cp)
-#[partial]
 def Unicode.is_word_128 (cp : U32) : Bool :=
     if (U32.lt cp 2503u32) then (Unicode.is_word_122 cp) else (Unicode.is_word_127 cp)
-#[partial]
 def Unicode.is_word_129 (cp : U32) : Bool :=
     if (U32.lt 2523u32 cp) then (U32.lt cp 2526u32) else false
-#[partial]
 def Unicode.is_word_130 (cp : U32) : Bool :=
     if (U32.lt 2526u32 cp) then (U32.lt cp 2532u32) else false
-#[partial]
 def Unicode.is_word_131 (cp : U32) : Bool :=
     if (U32.lt 2533u32 cp) then (U32.lt cp 2546u32) else false
-#[partial]
 def Unicode.is_word_132 (cp : U32) : Bool :=
     if (U32.lt cp 2534u32) then (Unicode.is_word_130 cp) else (Unicode.is_word_131 cp)
-#[partial]
 def Unicode.is_word_133 (cp : U32) : Bool :=
     if (U32.lt cp 2527u32) then (Unicode.is_word_129 cp) else (Unicode.is_word_132 cp)
-#[partial]
 def Unicode.is_word_134 (cp : U32) : Bool :=
     (U32.beq cp 2556u32)
-#[partial]
 def Unicode.is_word_135 (cp : U32) : Bool :=
     (U32.beq cp 2558u32)
-#[partial]
 def Unicode.is_word_136 (cp : U32) : Bool :=
     if (U32.lt 2560u32 cp) then (U32.lt cp 2564u32) else false
-#[partial]
 def Unicode.is_word_137 (cp : U32) : Bool :=
     if (U32.lt cp 2561u32) then (Unicode.is_word_135 cp) else (Unicode.is_word_136 cp)
-#[partial]
 def Unicode.is_word_138 (cp : U32) : Bool :=
     if (U32.lt cp 2558u32) then (Unicode.is_word_134 cp) else (Unicode.is_word_137 cp)
-#[partial]
 def Unicode.is_word_139 (cp : U32) : Bool :=
     if (U32.lt cp 2556u32) then (Unicode.is_word_133 cp) else (Unicode.is_word_138 cp)
-#[partial]
 def Unicode.is_word_140 (cp : U32) : Bool :=
     if (U32.lt cp 2524u32) then (Unicode.is_word_128 cp) else (Unicode.is_word_139 cp)
-#[partial]
 def Unicode.is_word_141 (cp : U32) : Bool :=
     if (U32.lt cp 2482u32) then (Unicode.is_word_117 cp) else (Unicode.is_word_140 cp)
-#[partial]
 def Unicode.is_word_142 (cp : U32) : Bool :=
     if (U32.lt 2564u32 cp) then (U32.lt cp 2571u32) else false
-#[partial]
 def Unicode.is_word_143 (cp : U32) : Bool :=
     if (U32.lt 2574u32 cp) then (U32.lt cp 2577u32) else false
-#[partial]
 def Unicode.is_word_144 (cp : U32) : Bool :=
     if (U32.lt 2578u32 cp) then (U32.lt cp 2601u32) else false
-#[partial]
 def Unicode.is_word_145 (cp : U32) : Bool :=
     if (U32.lt cp 2579u32) then (Unicode.is_word_143 cp) else (Unicode.is_word_144 cp)
-#[partial]
 def Unicode.is_word_146 (cp : U32) : Bool :=
     if (U32.lt cp 2575u32) then (Unicode.is_word_142 cp) else (Unicode.is_word_145 cp)
-#[partial]
 def Unicode.is_word_147 (cp : U32) : Bool :=
     if (U32.lt 2601u32 cp) then (U32.lt cp 2609u32) else false
-#[partial]
 def Unicode.is_word_148 (cp : U32) : Bool :=
     if (U32.lt 2609u32 cp) then (U32.lt cp 2612u32) else false
-#[partial]
 def Unicode.is_word_149 (cp : U32) : Bool :=
     if (U32.lt 2612u32 cp) then (U32.lt cp 2615u32) else false
-#[partial]
 def Unicode.is_word_150 (cp : U32) : Bool :=
     if (U32.lt cp 2613u32) then (Unicode.is_word_148 cp) else (Unicode.is_word_149 cp)
-#[partial]
 def Unicode.is_word_151 (cp : U32) : Bool :=
     if (U32.lt cp 2610u32) then (Unicode.is_word_147 cp) else (Unicode.is_word_150 cp)
-#[partial]
 def Unicode.is_word_152 (cp : U32) : Bool :=
     if (U32.lt cp 2602u32) then (Unicode.is_word_146 cp) else (Unicode.is_word_151 cp)
-#[partial]
 def Unicode.is_word_153 (cp : U32) : Bool :=
     if (U32.lt 2615u32 cp) then (U32.lt cp 2618u32) else false
-#[partial]
 def Unicode.is_word_154 (cp : U32) : Bool :=
     (U32.beq cp 2620u32)
-#[partial]
 def Unicode.is_word_155 (cp : U32) : Bool :=
     if (U32.lt 2621u32 cp) then (U32.lt cp 2627u32) else false
-#[partial]
 def Unicode.is_word_156 (cp : U32) : Bool :=
     if (U32.lt cp 2622u32) then (Unicode.is_word_154 cp) else (Unicode.is_word_155 cp)
-#[partial]
 def Unicode.is_word_157 (cp : U32) : Bool :=
     if (U32.lt cp 2620u32) then (Unicode.is_word_153 cp) else (Unicode.is_word_156 cp)
-#[partial]
 def Unicode.is_word_158 (cp : U32) : Bool :=
     if (U32.lt 2630u32 cp) then (U32.lt cp 2633u32) else false
-#[partial]
 def Unicode.is_word_159 (cp : U32) : Bool :=
     if (U32.lt 2634u32 cp) then (U32.lt cp 2638u32) else false
-#[partial]
 def Unicode.is_word_160 (cp : U32) : Bool :=
     (U32.beq cp 2641u32)
-#[partial]
 def Unicode.is_word_161 (cp : U32) : Bool :=
     if (U32.lt cp 2641u32) then (Unicode.is_word_159 cp) else (Unicode.is_word_160 cp)
-#[partial]
 def Unicode.is_word_162 (cp : U32) : Bool :=
     if (U32.lt cp 2635u32) then (Unicode.is_word_158 cp) else (Unicode.is_word_161 cp)
-#[partial]
 def Unicode.is_word_163 (cp : U32) : Bool :=
     if (U32.lt cp 2631u32) then (Unicode.is_word_157 cp) else (Unicode.is_word_162 cp)
-#[partial]
 def Unicode.is_word_164 (cp : U32) : Bool :=
     if (U32.lt cp 2616u32) then (Unicode.is_word_152 cp) else (Unicode.is_word_163 cp)
-#[partial]
 def Unicode.is_word_165 (cp : U32) : Bool :=
     if (U32.lt 2648u32 cp) then (U32.lt cp 2653u32) else false
-#[partial]
 def Unicode.is_word_166 (cp : U32) : Bool :=
     (U32.beq cp 2654u32)
-#[partial]
 def Unicode.is_word_167 (cp : U32) : Bool :=
     if (U32.lt 2661u32 cp) then (U32.lt cp 2678u32) else false
-#[partial]
 def Unicode.is_word_168 (cp : U32) : Bool :=
     if (U32.lt cp 2662u32) then (Unicode.is_word_166 cp) else (Unicode.is_word_167 cp)
-#[partial]
 def Unicode.is_word_169 (cp : U32) : Bool :=
     if (U32.lt cp 2654u32) then (Unicode.is_word_165 cp) else (Unicode.is_word_168 cp)
-#[partial]
 def Unicode.is_word_170 (cp : U32) : Bool :=
     if (U32.lt 2688u32 cp) then (U32.lt cp 2692u32) else false
-#[partial]
 def Unicode.is_word_171 (cp : U32) : Bool :=
     if (U32.lt 2692u32 cp) then (U32.lt cp 2702u32) else false
-#[partial]
 def Unicode.is_word_172 (cp : U32) : Bool :=
     if (U32.lt 2702u32 cp) then (U32.lt cp 2706u32) else false
-#[partial]
 def Unicode.is_word_173 (cp : U32) : Bool :=
     if (U32.lt cp 2703u32) then (Unicode.is_word_171 cp) else (Unicode.is_word_172 cp)
-#[partial]
 def Unicode.is_word_174 (cp : U32) : Bool :=
     if (U32.lt cp 2693u32) then (Unicode.is_word_170 cp) else (Unicode.is_word_173 cp)
-#[partial]
 def Unicode.is_word_175 (cp : U32) : Bool :=
     if (U32.lt cp 2689u32) then (Unicode.is_word_169 cp) else (Unicode.is_word_174 cp)
-#[partial]
 def Unicode.is_word_176 (cp : U32) : Bool :=
     if (U32.lt 2706u32 cp) then (U32.lt cp 2729u32) else false
-#[partial]
 def Unicode.is_word_177 (cp : U32) : Bool :=
     if (U32.lt 2729u32 cp) then (U32.lt cp 2737u32) else false
-#[partial]
 def Unicode.is_word_178 (cp : U32) : Bool :=
     if (U32.lt 2737u32 cp) then (U32.lt cp 2740u32) else false
-#[partial]
 def Unicode.is_word_179 (cp : U32) : Bool :=
     if (U32.lt cp 2738u32) then (Unicode.is_word_177 cp) else (Unicode.is_word_178 cp)
-#[partial]
 def Unicode.is_word_180 (cp : U32) : Bool :=
     if (U32.lt cp 2730u32) then (Unicode.is_word_176 cp) else (Unicode.is_word_179 cp)
-#[partial]
 def Unicode.is_word_181 (cp : U32) : Bool :=
     if (U32.lt 2740u32 cp) then (U32.lt cp 2746u32) else false
-#[partial]
 def Unicode.is_word_182 (cp : U32) : Bool :=
     if (U32.lt 2747u32 cp) then (U32.lt cp 2758u32) else false
-#[partial]
 def Unicode.is_word_183 (cp : U32) : Bool :=
     if (U32.lt 2758u32 cp) then (U32.lt cp 2762u32) else false
-#[partial]
 def Unicode.is_word_184 (cp : U32) : Bool :=
     if (U32.lt cp 2759u32) then (Unicode.is_word_182 cp) else (Unicode.is_word_183 cp)
-#[partial]
 def Unicode.is_word_185 (cp : U32) : Bool :=
     if (U32.lt cp 2748u32) then (Unicode.is_word_181 cp) else (Unicode.is_word_184 cp)
-#[partial]
 def Unicode.is_word_186 (cp : U32) : Bool :=
     if (U32.lt cp 2741u32) then (Unicode.is_word_180 cp) else (Unicode.is_word_185 cp)
-#[partial]
 def Unicode.is_word_187 (cp : U32) : Bool :=
     if (U32.lt cp 2707u32) then (Unicode.is_word_175 cp) else (Unicode.is_word_186 cp)
-#[partial]
 def Unicode.is_word_188 (cp : U32) : Bool :=
     if (U32.lt cp 2649u32) then (Unicode.is_word_164 cp) else (Unicode.is_word_187 cp)
-#[partial]
 def Unicode.is_word_189 (cp : U32) : Bool :=
     if (U32.lt cp 2565u32) then (Unicode.is_word_141 cp) else (Unicode.is_word_188 cp)
-#[partial]
 def Unicode.is_word_190 (cp : U32) : Bool :=
     if (U32.lt cp 2112u32) then (Unicode.is_word_94 cp) else (Unicode.is_word_189 cp)
-#[partial]
 def Unicode.is_word_191 (cp : U32) : Bool :=
     if (U32.lt 2762u32 cp) then (U32.lt cp 2766u32) else false
-#[partial]
 def Unicode.is_word_192 (cp : U32) : Bool :=
     (U32.beq cp 2768u32)
-#[partial]
 def Unicode.is_word_193 (cp : U32) : Bool :=
     if (U32.lt 2783u32 cp) then (U32.lt cp 2788u32) else false
-#[partial]
 def Unicode.is_word_194 (cp : U32) : Bool :=
     if (U32.lt cp 2784u32) then (Unicode.is_word_192 cp) else (Unicode.is_word_193 cp)
-#[partial]
 def Unicode.is_word_195 (cp : U32) : Bool :=
     if (U32.lt cp 2768u32) then (Unicode.is_word_191 cp) else (Unicode.is_word_194 cp)
-#[partial]
 def Unicode.is_word_196 (cp : U32) : Bool :=
     if (U32.lt 2789u32 cp) then (U32.lt cp 2800u32) else false
-#[partial]
 def Unicode.is_word_197 (cp : U32) : Bool :=
     if (U32.lt 2808u32 cp) then (U32.lt cp 2816u32) else false
-#[partial]
 def Unicode.is_word_198 (cp : U32) : Bool :=
     if (U32.lt 2816u32 cp) then (U32.lt cp 2820u32) else false
-#[partial]
 def Unicode.is_word_199 (cp : U32) : Bool :=
     if (U32.lt cp 2817u32) then (Unicode.is_word_197 cp) else (Unicode.is_word_198 cp)
-#[partial]
 def Unicode.is_word_200 (cp : U32) : Bool :=
     if (U32.lt cp 2809u32) then (Unicode.is_word_196 cp) else (Unicode.is_word_199 cp)
-#[partial]
 def Unicode.is_word_201 (cp : U32) : Bool :=
     if (U32.lt cp 2790u32) then (Unicode.is_word_195 cp) else (Unicode.is_word_200 cp)
-#[partial]
 def Unicode.is_word_202 (cp : U32) : Bool :=
     if (U32.lt 2820u32 cp) then (U32.lt cp 2829u32) else false
-#[partial]
 def Unicode.is_word_203 (cp : U32) : Bool :=
     if (U32.lt 2830u32 cp) then (U32.lt cp 2833u32) else false
-#[partial]
 def Unicode.is_word_204 (cp : U32) : Bool :=
     if (U32.lt 2834u32 cp) then (U32.lt cp 2857u32) else false
-#[partial]
 def Unicode.is_word_205 (cp : U32) : Bool :=
     if (U32.lt cp 2835u32) then (Unicode.is_word_203 cp) else (Unicode.is_word_204 cp)
-#[partial]
 def Unicode.is_word_206 (cp : U32) : Bool :=
     if (U32.lt cp 2831u32) then (Unicode.is_word_202 cp) else (Unicode.is_word_205 cp)
-#[partial]
 def Unicode.is_word_207 (cp : U32) : Bool :=
     if (U32.lt 2857u32 cp) then (U32.lt cp 2865u32) else false
-#[partial]
 def Unicode.is_word_208 (cp : U32) : Bool :=
     if (U32.lt 2865u32 cp) then (U32.lt cp 2868u32) else false
-#[partial]
 def Unicode.is_word_209 (cp : U32) : Bool :=
     if (U32.lt 2868u32 cp) then (U32.lt cp 2874u32) else false
-#[partial]
 def Unicode.is_word_210 (cp : U32) : Bool :=
     if (U32.lt cp 2869u32) then (Unicode.is_word_208 cp) else (Unicode.is_word_209 cp)
-#[partial]
 def Unicode.is_word_211 (cp : U32) : Bool :=
     if (U32.lt cp 2866u32) then (Unicode.is_word_207 cp) else (Unicode.is_word_210 cp)
-#[partial]
 def Unicode.is_word_212 (cp : U32) : Bool :=
     if (U32.lt cp 2858u32) then (Unicode.is_word_206 cp) else (Unicode.is_word_211 cp)
-#[partial]
 def Unicode.is_word_213 (cp : U32) : Bool :=
     if (U32.lt cp 2821u32) then (Unicode.is_word_201 cp) else (Unicode.is_word_212 cp)
-#[partial]
 def Unicode.is_word_214 (cp : U32) : Bool :=
     if (U32.lt 2875u32 cp) then (U32.lt cp 2885u32) else false
-#[partial]
 def Unicode.is_word_215 (cp : U32) : Bool :=
     if (U32.lt 2886u32 cp) then (U32.lt cp 2889u32) else false
-#[partial]
 def Unicode.is_word_216 (cp : U32) : Bool :=
     if (U32.lt 2890u32 cp) then (U32.lt cp 2894u32) else false
-#[partial]
 def Unicode.is_word_217 (cp : U32) : Bool :=
     if (U32.lt cp 2891u32) then (Unicode.is_word_215 cp) else (Unicode.is_word_216 cp)
-#[partial]
 def Unicode.is_word_218 (cp : U32) : Bool :=
     if (U32.lt cp 2887u32) then (Unicode.is_word_214 cp) else (Unicode.is_word_217 cp)
-#[partial]
 def Unicode.is_word_219 (cp : U32) : Bool :=
     if (U32.lt 2900u32 cp) then (U32.lt cp 2904u32) else false
-#[partial]
 def Unicode.is_word_220 (cp : U32) : Bool :=
     if (U32.lt 2907u32 cp) then (U32.lt cp 2910u32) else false
-#[partial]
 def Unicode.is_word_221 (cp : U32) : Bool :=
     if (U32.lt 2910u32 cp) then (U32.lt cp 2916u32) else false
-#[partial]
 def Unicode.is_word_222 (cp : U32) : Bool :=
     if (U32.lt cp 2911u32) then (Unicode.is_word_220 cp) else (Unicode.is_word_221 cp)
-#[partial]
 def Unicode.is_word_223 (cp : U32) : Bool :=
     if (U32.lt cp 2908u32) then (Unicode.is_word_219 cp) else (Unicode.is_word_222 cp)
-#[partial]
 def Unicode.is_word_224 (cp : U32) : Bool :=
     if (U32.lt cp 2901u32) then (Unicode.is_word_218 cp) else (Unicode.is_word_223 cp)
-#[partial]
 def Unicode.is_word_225 (cp : U32) : Bool :=
     if (U32.lt 2917u32 cp) then (U32.lt cp 2928u32) else false
-#[partial]
 def Unicode.is_word_226 (cp : U32) : Bool :=
     (U32.beq cp 2929u32)
-#[partial]
 def Unicode.is_word_227 (cp : U32) : Bool :=
     if (U32.lt 2945u32 cp) then (U32.lt cp 2948u32) else false
-#[partial]
 def Unicode.is_word_228 (cp : U32) : Bool :=
     if (U32.lt cp 2946u32) then (Unicode.is_word_226 cp) else (Unicode.is_word_227 cp)
-#[partial]
 def Unicode.is_word_229 (cp : U32) : Bool :=
     if (U32.lt cp 2929u32) then (Unicode.is_word_225 cp) else (Unicode.is_word_228 cp)
-#[partial]
 def Unicode.is_word_230 (cp : U32) : Bool :=
     if (U32.lt 2948u32 cp) then (U32.lt cp 2955u32) else false
-#[partial]
 def Unicode.is_word_231 (cp : U32) : Bool :=
     if (U32.lt 2957u32 cp) then (U32.lt cp 2961u32) else false
-#[partial]
 def Unicode.is_word_232 (cp : U32) : Bool :=
     if (U32.lt 2961u32 cp) then (U32.lt cp 2966u32) else false
-#[partial]
 def Unicode.is_word_233 (cp : U32) : Bool :=
     if (U32.lt cp 2962u32) then (Unicode.is_word_231 cp) else (Unicode.is_word_232 cp)
-#[partial]
 def Unicode.is_word_234 (cp : U32) : Bool :=
     if (U32.lt cp 2958u32) then (Unicode.is_word_230 cp) else (Unicode.is_word_233 cp)
-#[partial]
 def Unicode.is_word_235 (cp : U32) : Bool :=
     if (U32.lt cp 2949u32) then (Unicode.is_word_229 cp) else (Unicode.is_word_234 cp)
-#[partial]
 def Unicode.is_word_236 (cp : U32) : Bool :=
     if (U32.lt cp 2918u32) then (Unicode.is_word_224 cp) else (Unicode.is_word_235 cp)
-#[partial]
 def Unicode.is_word_237 (cp : U32) : Bool :=
     if (U32.lt cp 2876u32) then (Unicode.is_word_213 cp) else (Unicode.is_word_236 cp)
-#[partial]
 def Unicode.is_word_238 (cp : U32) : Bool :=
     if (U32.lt 2968u32 cp) then (U32.lt cp 2971u32) else false
-#[partial]
 def Unicode.is_word_239 (cp : U32) : Bool :=
     (U32.beq cp 2972u32)
-#[partial]
 def Unicode.is_word_240 (cp : U32) : Bool :=
     if (U32.lt 2973u32 cp) then (U32.lt cp 2976u32) else false
-#[partial]
 def Unicode.is_word_241 (cp : U32) : Bool :=
     if (U32.lt cp 2974u32) then (Unicode.is_word_239 cp) else (Unicode.is_word_240 cp)
-#[partial]
 def Unicode.is_word_242 (cp : U32) : Bool :=
     if (U32.lt cp 2972u32) then (Unicode.is_word_238 cp) else (Unicode.is_word_241 cp)
-#[partial]
 def Unicode.is_word_243 (cp : U32) : Bool :=
     if (U32.lt 2978u32 cp) then (U32.lt cp 2981u32) else false
-#[partial]
 def Unicode.is_word_244 (cp : U32) : Bool :=
     if (U32.lt 2983u32 cp) then (U32.lt cp 2987u32) else false
-#[partial]
 def Unicode.is_word_245 (cp : U32) : Bool :=
     if (U32.lt 2989u32 cp) then (U32.lt cp 3002u32) else false
-#[partial]
 def Unicode.is_word_246 (cp : U32) : Bool :=
     if (U32.lt cp 2990u32) then (Unicode.is_word_244 cp) else (Unicode.is_word_245 cp)
-#[partial]
 def Unicode.is_word_247 (cp : U32) : Bool :=
     if (U32.lt cp 2984u32) then (Unicode.is_word_243 cp) else (Unicode.is_word_246 cp)
-#[partial]
 def Unicode.is_word_248 (cp : U32) : Bool :=
     if (U32.lt cp 2979u32) then (Unicode.is_word_242 cp) else (Unicode.is_word_247 cp)
-#[partial]
 def Unicode.is_word_249 (cp : U32) : Bool :=
     if (U32.lt 3005u32 cp) then (U32.lt cp 3011u32) else false
-#[partial]
 def Unicode.is_word_250 (cp : U32) : Bool :=
     if (U32.lt 3013u32 cp) then (U32.lt cp 3017u32) else false
-#[partial]
 def Unicode.is_word_251 (cp : U32) : Bool :=
     if (U32.lt 3017u32 cp) then (U32.lt cp 3022u32) else false
-#[partial]
 def Unicode.is_word_252 (cp : U32) : Bool :=
     if (U32.lt cp 3018u32) then (Unicode.is_word_250 cp) else (Unicode.is_word_251 cp)
-#[partial]
 def Unicode.is_word_253 (cp : U32) : Bool :=
     if (U32.lt cp 3014u32) then (Unicode.is_word_249 cp) else (Unicode.is_word_252 cp)
-#[partial]
 def Unicode.is_word_254 (cp : U32) : Bool :=
     (U32.beq cp 3024u32)
-#[partial]
 def Unicode.is_word_255 (cp : U32) : Bool :=
     (U32.beq cp 3031u32)
-#[partial]
 def Unicode.is_word_256 (cp : U32) : Bool :=
     if (U32.lt 3045u32 cp) then (U32.lt cp 3056u32) else false
-#[partial]
 def Unicode.is_word_257 (cp : U32) : Bool :=
     if (U32.lt cp 3046u32) then (Unicode.is_word_255 cp) else (Unicode.is_word_256 cp)
-#[partial]
 def Unicode.is_word_258 (cp : U32) : Bool :=
     if (U32.lt cp 3031u32) then (Unicode.is_word_254 cp) else (Unicode.is_word_257 cp)
-#[partial]
 def Unicode.is_word_259 (cp : U32) : Bool :=
     if (U32.lt cp 3024u32) then (Unicode.is_word_253 cp) else (Unicode.is_word_258 cp)
-#[partial]
 def Unicode.is_word_260 (cp : U32) : Bool :=
     if (U32.lt cp 3006u32) then (Unicode.is_word_248 cp) else (Unicode.is_word_259 cp)
-#[partial]
 def Unicode.is_word_261 (cp : U32) : Bool :=
     if (U32.lt 3071u32 cp) then (U32.lt cp 3085u32) else false
-#[partial]
 def Unicode.is_word_262 (cp : U32) : Bool :=
     if (U32.lt 3085u32 cp) then (U32.lt cp 3089u32) else false
-#[partial]
 def Unicode.is_word_263 (cp : U32) : Bool :=
     if (U32.lt 3089u32 cp) then (U32.lt cp 3113u32) else false
-#[partial]
 def Unicode.is_word_264 (cp : U32) : Bool :=
     if (U32.lt cp 3090u32) then (Unicode.is_word_262 cp) else (Unicode.is_word_263 cp)
-#[partial]
 def Unicode.is_word_265 (cp : U32) : Bool :=
     if (U32.lt cp 3086u32) then (Unicode.is_word_261 cp) else (Unicode.is_word_264 cp)
-#[partial]
 def Unicode.is_word_266 (cp : U32) : Bool :=
     if (U32.lt 3113u32 cp) then (U32.lt cp 3130u32) else false
-#[partial]
 def Unicode.is_word_267 (cp : U32) : Bool :=
     if (U32.lt 3131u32 cp) then (U32.lt cp 3141u32) else false
-#[partial]
 def Unicode.is_word_268 (cp : U32) : Bool :=
     if (U32.lt 3141u32 cp) then (U32.lt cp 3145u32) else false
-#[partial]
 def Unicode.is_word_269 (cp : U32) : Bool :=
     if (U32.lt cp 3142u32) then (Unicode.is_word_267 cp) else (Unicode.is_word_268 cp)
-#[partial]
 def Unicode.is_word_270 (cp : U32) : Bool :=
     if (U32.lt cp 3132u32) then (Unicode.is_word_266 cp) else (Unicode.is_word_269 cp)
-#[partial]
 def Unicode.is_word_271 (cp : U32) : Bool :=
     if (U32.lt cp 3114u32) then (Unicode.is_word_265 cp) else (Unicode.is_word_270 cp)
-#[partial]
 def Unicode.is_word_272 (cp : U32) : Bool :=
     if (U32.lt 3145u32 cp) then (U32.lt cp 3150u32) else false
-#[partial]
 def Unicode.is_word_273 (cp : U32) : Bool :=
     if (U32.lt 3156u32 cp) then (U32.lt cp 3159u32) else false
-#[partial]
 def Unicode.is_word_274 (cp : U32) : Bool :=
     if (U32.lt 3159u32 cp) then (U32.lt cp 3163u32) else false
-#[partial]
 def Unicode.is_word_275 (cp : U32) : Bool :=
     if (U32.lt cp 3160u32) then (Unicode.is_word_273 cp) else (Unicode.is_word_274 cp)
-#[partial]
 def Unicode.is_word_276 (cp : U32) : Bool :=
     if (U32.lt cp 3157u32) then (Unicode.is_word_272 cp) else (Unicode.is_word_275 cp)
-#[partial]
 def Unicode.is_word_277 (cp : U32) : Bool :=
     (U32.beq cp 3165u32)
-#[partial]
 def Unicode.is_word_278 (cp : U32) : Bool :=
     if (U32.lt 3167u32 cp) then (U32.lt cp 3172u32) else false
-#[partial]
 def Unicode.is_word_279 (cp : U32) : Bool :=
     if (U32.lt 3173u32 cp) then (U32.lt cp 3184u32) else false
-#[partial]
 def Unicode.is_word_280 (cp : U32) : Bool :=
     if (U32.lt cp 3174u32) then (Unicode.is_word_278 cp) else (Unicode.is_word_279 cp)
-#[partial]
 def Unicode.is_word_281 (cp : U32) : Bool :=
     if (U32.lt cp 3168u32) then (Unicode.is_word_277 cp) else (Unicode.is_word_280 cp)
-#[partial]
 def Unicode.is_word_282 (cp : U32) : Bool :=
     if (U32.lt cp 3165u32) then (Unicode.is_word_276 cp) else (Unicode.is_word_281 cp)
-#[partial]
 def Unicode.is_word_283 (cp : U32) : Bool :=
     if (U32.lt cp 3146u32) then (Unicode.is_word_271 cp) else (Unicode.is_word_282 cp)
-#[partial]
 def Unicode.is_word_284 (cp : U32) : Bool :=
     if (U32.lt cp 3072u32) then (Unicode.is_word_260 cp) else (Unicode.is_word_283 cp)
-#[partial]
 def Unicode.is_word_285 (cp : U32) : Bool :=
     if (U32.lt cp 2969u32) then (Unicode.is_word_237 cp) else (Unicode.is_word_284 cp)
-#[partial]
 def Unicode.is_word_286 (cp : U32) : Bool :=
     if (U32.lt 3199u32 cp) then (U32.lt cp 3204u32) else false
-#[partial]
 def Unicode.is_word_287 (cp : U32) : Bool :=
     if (U32.lt 3204u32 cp) then (U32.lt cp 3213u32) else false
-#[partial]
 def Unicode.is_word_288 (cp : U32) : Bool :=
     if (U32.lt 3213u32 cp) then (U32.lt cp 3217u32) else false
-#[partial]
 def Unicode.is_word_289 (cp : U32) : Bool :=
     if (U32.lt cp 3214u32) then (Unicode.is_word_287 cp) else (Unicode.is_word_288 cp)
-#[partial]
 def Unicode.is_word_290 (cp : U32) : Bool :=
     if (U32.lt cp 3205u32) then (Unicode.is_word_286 cp) else (Unicode.is_word_289 cp)
-#[partial]
 def Unicode.is_word_291 (cp : U32) : Bool :=
     if (U32.lt 3217u32 cp) then (U32.lt cp 3241u32) else false
-#[partial]
 def Unicode.is_word_292 (cp : U32) : Bool :=
     if (U32.lt 3241u32 cp) then (U32.lt cp 3252u32) else false
-#[partial]
 def Unicode.is_word_293 (cp : U32) : Bool :=
     if (U32.lt 3252u32 cp) then (U32.lt cp 3258u32) else false
-#[partial]
 def Unicode.is_word_294 (cp : U32) : Bool :=
     if (U32.lt cp 3253u32) then (Unicode.is_word_292 cp) else (Unicode.is_word_293 cp)
-#[partial]
 def Unicode.is_word_295 (cp : U32) : Bool :=
     if (U32.lt cp 3242u32) then (Unicode.is_word_291 cp) else (Unicode.is_word_294 cp)
-#[partial]
 def Unicode.is_word_296 (cp : U32) : Bool :=
     if (U32.lt cp 3218u32) then (Unicode.is_word_290 cp) else (Unicode.is_word_295 cp)
-#[partial]
 def Unicode.is_word_297 (cp : U32) : Bool :=
     if (U32.lt 3259u32 cp) then (U32.lt cp 3269u32) else false
-#[partial]
 def Unicode.is_word_298 (cp : U32) : Bool :=
     if (U32.lt 3269u32 cp) then (U32.lt cp 3273u32) else false
-#[partial]
 def Unicode.is_word_299 (cp : U32) : Bool :=
     if (U32.lt 3273u32 cp) then (U32.lt cp 3278u32) else false
-#[partial]
 def Unicode.is_word_300 (cp : U32) : Bool :=
     if (U32.lt cp 3274u32) then (Unicode.is_word_298 cp) else (Unicode.is_word_299 cp)
-#[partial]
 def Unicode.is_word_301 (cp : U32) : Bool :=
     if (U32.lt cp 3270u32) then (Unicode.is_word_297 cp) else (Unicode.is_word_300 cp)
-#[partial]
 def Unicode.is_word_302 (cp : U32) : Bool :=
     if (U32.lt 3284u32 cp) then (U32.lt cp 3287u32) else false
-#[partial]
 def Unicode.is_word_303 (cp : U32) : Bool :=
     if (U32.lt 3292u32 cp) then (U32.lt cp 3295u32) else false
-#[partial]
 def Unicode.is_word_304 (cp : U32) : Bool :=
     if (U32.lt 3295u32 cp) then (U32.lt cp 3300u32) else false
-#[partial]
 def Unicode.is_word_305 (cp : U32) : Bool :=
     if (U32.lt cp 3296u32) then (Unicode.is_word_303 cp) else (Unicode.is_word_304 cp)
-#[partial]
 def Unicode.is_word_306 (cp : U32) : Bool :=
     if (U32.lt cp 3293u32) then (Unicode.is_word_302 cp) else (Unicode.is_word_305 cp)
-#[partial]
 def Unicode.is_word_307 (cp : U32) : Bool :=
     if (U32.lt cp 3285u32) then (Unicode.is_word_301 cp) else (Unicode.is_word_306 cp)
-#[partial]
 def Unicode.is_word_308 (cp : U32) : Bool :=
     if (U32.lt cp 3260u32) then (Unicode.is_word_296 cp) else (Unicode.is_word_307 cp)
-#[partial]
 def Unicode.is_word_309 (cp : U32) : Bool :=
     if (U32.lt 3301u32 cp) then (U32.lt cp 3312u32) else false
-#[partial]
 def Unicode.is_word_310 (cp : U32) : Bool :=
     if (U32.lt 3312u32 cp) then (U32.lt cp 3316u32) else false
-#[partial]
 def Unicode.is_word_311 (cp : U32) : Bool :=
     if (U32.lt 3327u32 cp) then (U32.lt cp 3341u32) else false
-#[partial]
 def Unicode.is_word_312 (cp : U32) : Bool :=
     if (U32.lt cp 3328u32) then (Unicode.is_word_310 cp) else (Unicode.is_word_311 cp)
-#[partial]
 def Unicode.is_word_313 (cp : U32) : Bool :=
     if (U32.lt cp 3313u32) then (Unicode.is_word_309 cp) else (Unicode.is_word_312 cp)
-#[partial]
 def Unicode.is_word_314 (cp : U32) : Bool :=
     if (U32.lt 3341u32 cp) then (U32.lt cp 3345u32) else false
-#[partial]
 def Unicode.is_word_315 (cp : U32) : Bool :=
     if (U32.lt 3345u32 cp) then (U32.lt cp 3397u32) else false
-#[partial]
 def Unicode.is_word_316 (cp : U32) : Bool :=
     if (U32.lt 3397u32 cp) then (U32.lt cp 3401u32) else false
-#[partial]
 def Unicode.is_word_317 (cp : U32) : Bool :=
     if (U32.lt cp 3398u32) then (Unicode.is_word_315 cp) else (Unicode.is_word_316 cp)
-#[partial]
 def Unicode.is_word_318 (cp : U32) : Bool :=
     if (U32.lt cp 3346u32) then (Unicode.is_word_314 cp) else (Unicode.is_word_317 cp)
-#[partial]
 def Unicode.is_word_319 (cp : U32) : Bool :=
     if (U32.lt cp 3342u32) then (Unicode.is_word_313 cp) else (Unicode.is_word_318 cp)
-#[partial]
 def Unicode.is_word_320 (cp : U32) : Bool :=
     if (U32.lt 3401u32 cp) then (U32.lt cp 3407u32) else false
-#[partial]
 def Unicode.is_word_321 (cp : U32) : Bool :=
     if (U32.lt 3411u32 cp) then (U32.lt cp 3416u32) else false
-#[partial]
 def Unicode.is_word_322 (cp : U32) : Bool :=
     if (U32.lt 3422u32 cp) then (U32.lt cp 3428u32) else false
-#[partial]
 def Unicode.is_word_323 (cp : U32) : Bool :=
     if (U32.lt cp 3423u32) then (Unicode.is_word_321 cp) else (Unicode.is_word_322 cp)
-#[partial]
 def Unicode.is_word_324 (cp : U32) : Bool :=
     if (U32.lt cp 3412u32) then (Unicode.is_word_320 cp) else (Unicode.is_word_323 cp)
-#[partial]
 def Unicode.is_word_325 (cp : U32) : Bool :=
     if (U32.lt 3429u32 cp) then (U32.lt cp 3440u32) else false
-#[partial]
 def Unicode.is_word_326 (cp : U32) : Bool :=
     if (U32.lt 3449u32 cp) then (U32.lt cp 3456u32) else false
-#[partial]
 def Unicode.is_word_327 (cp : U32) : Bool :=
     if (U32.lt 3456u32 cp) then (U32.lt cp 3460u32) else false
-#[partial]
 def Unicode.is_word_328 (cp : U32) : Bool :=
     if (U32.lt cp 3457u32) then (Unicode.is_word_326 cp) else (Unicode.is_word_327 cp)
-#[partial]
 def Unicode.is_word_329 (cp : U32) : Bool :=
     if (U32.lt cp 3450u32) then (Unicode.is_word_325 cp) else (Unicode.is_word_328 cp)
-#[partial]
 def Unicode.is_word_330 (cp : U32) : Bool :=
     if (U32.lt cp 3430u32) then (Unicode.is_word_324 cp) else (Unicode.is_word_329 cp)
-#[partial]
 def Unicode.is_word_331 (cp : U32) : Bool :=
     if (U32.lt cp 3402u32) then (Unicode.is_word_319 cp) else (Unicode.is_word_330 cp)
-#[partial]
 def Unicode.is_word_332 (cp : U32) : Bool :=
     if (U32.lt cp 3302u32) then (Unicode.is_word_308 cp) else (Unicode.is_word_331 cp)
-#[partial]
 def Unicode.is_word_333 (cp : U32) : Bool :=
     if (U32.lt 3460u32 cp) then (U32.lt cp 3479u32) else false
-#[partial]
 def Unicode.is_word_334 (cp : U32) : Bool :=
     if (U32.lt 3481u32 cp) then (U32.lt cp 3506u32) else false
-#[partial]
 def Unicode.is_word_335 (cp : U32) : Bool :=
     if (U32.lt 3506u32 cp) then (U32.lt cp 3516u32) else false
-#[partial]
 def Unicode.is_word_336 (cp : U32) : Bool :=
     if (U32.lt cp 3507u32) then (Unicode.is_word_334 cp) else (Unicode.is_word_335 cp)
-#[partial]
 def Unicode.is_word_337 (cp : U32) : Bool :=
     if (U32.lt cp 3482u32) then (Unicode.is_word_333 cp) else (Unicode.is_word_336 cp)
-#[partial]
 def Unicode.is_word_338 (cp : U32) : Bool :=
     (U32.beq cp 3517u32)
-#[partial]
 def Unicode.is_word_339 (cp : U32) : Bool :=
     if (U32.lt 3519u32 cp) then (U32.lt cp 3527u32) else false
-#[partial]
 def Unicode.is_word_340 (cp : U32) : Bool :=
     (U32.beq cp 3530u32)
-#[partial]
 def Unicode.is_word_341 (cp : U32) : Bool :=
     if (U32.lt cp 3530u32) then (Unicode.is_word_339 cp) else (Unicode.is_word_340 cp)
-#[partial]
 def Unicode.is_word_342 (cp : U32) : Bool :=
     if (U32.lt cp 3520u32) then (Unicode.is_word_338 cp) else (Unicode.is_word_341 cp)
-#[partial]
 def Unicode.is_word_343 (cp : U32) : Bool :=
     if (U32.lt cp 3517u32) then (Unicode.is_word_337 cp) else (Unicode.is_word_342 cp)
-#[partial]
 def Unicode.is_word_344 (cp : U32) : Bool :=
     if (U32.lt 3534u32 cp) then (U32.lt cp 3541u32) else false
-#[partial]
 def Unicode.is_word_345 (cp : U32) : Bool :=
     (U32.beq cp 3542u32)
-#[partial]
 def Unicode.is_word_346 (cp : U32) : Bool :=
     if (U32.lt 3543u32 cp) then (U32.lt cp 3552u32) else false
-#[partial]
 def Unicode.is_word_347 (cp : U32) : Bool :=
     if (U32.lt cp 3544u32) then (Unicode.is_word_345 cp) else (Unicode.is_word_346 cp)
-#[partial]
 def Unicode.is_word_348 (cp : U32) : Bool :=
     if (U32.lt cp 3542u32) then (Unicode.is_word_344 cp) else (Unicode.is_word_347 cp)
-#[partial]
 def Unicode.is_word_349 (cp : U32) : Bool :=
     if (U32.lt 3557u32 cp) then (U32.lt cp 3568u32) else false
-#[partial]
 def Unicode.is_word_350 (cp : U32) : Bool :=
     if (U32.lt 3569u32 cp) then (U32.lt cp 3572u32) else false
-#[partial]
 def Unicode.is_word_351 (cp : U32) : Bool :=
     if (U32.lt 3584u32 cp) then (U32.lt cp 3643u32) else false
-#[partial]
 def Unicode.is_word_352 (cp : U32) : Bool :=
     if (U32.lt cp 3585u32) then (Unicode.is_word_350 cp) else (Unicode.is_word_351 cp)
-#[partial]
 def Unicode.is_word_353 (cp : U32) : Bool :=
     if (U32.lt cp 3570u32) then (Unicode.is_word_349 cp) else (Unicode.is_word_352 cp)
-#[partial]
 def Unicode.is_word_354 (cp : U32) : Bool :=
     if (U32.lt cp 3558u32) then (Unicode.is_word_348 cp) else (Unicode.is_word_353 cp)
-#[partial]
 def Unicode.is_word_355 (cp : U32) : Bool :=
     if (U32.lt cp 3535u32) then (Unicode.is_word_343 cp) else (Unicode.is_word_354 cp)
-#[partial]
 def Unicode.is_word_356 (cp : U32) : Bool :=
     if (U32.lt 3647u32 cp) then (U32.lt cp 3663u32) else false
-#[partial]
 def Unicode.is_word_357 (cp : U32) : Bool :=
     if (U32.lt 3663u32 cp) then (U32.lt cp 3674u32) else false
-#[partial]
 def Unicode.is_word_358 (cp : U32) : Bool :=
     if (U32.lt 3712u32 cp) then (U32.lt cp 3715u32) else false
-#[partial]
 def Unicode.is_word_359 (cp : U32) : Bool :=
     if (U32.lt cp 3713u32) then (Unicode.is_word_357 cp) else (Unicode.is_word_358 cp)
-#[partial]
 def Unicode.is_word_360 (cp : U32) : Bool :=
     if (U32.lt cp 3664u32) then (Unicode.is_word_356 cp) else (Unicode.is_word_359 cp)
-#[partial]
 def Unicode.is_word_361 (cp : U32) : Bool :=
     (U32.beq cp 3716u32)
-#[partial]
 def Unicode.is_word_362 (cp : U32) : Bool :=
     if (U32.lt 3717u32 cp) then (U32.lt cp 3723u32) else false
-#[partial]
 def Unicode.is_word_363 (cp : U32) : Bool :=
     if (U32.lt 3723u32 cp) then (U32.lt cp 3748u32) else false
-#[partial]
 def Unicode.is_word_364 (cp : U32) : Bool :=
     if (U32.lt cp 3724u32) then (Unicode.is_word_362 cp) else (Unicode.is_word_363 cp)
-#[partial]
 def Unicode.is_word_365 (cp : U32) : Bool :=
     if (U32.lt cp 3718u32) then (Unicode.is_word_361 cp) else (Unicode.is_word_364 cp)
-#[partial]
 def Unicode.is_word_366 (cp : U32) : Bool :=
     if (U32.lt cp 3716u32) then (Unicode.is_word_360 cp) else (Unicode.is_word_365 cp)
-#[partial]
 def Unicode.is_word_367 (cp : U32) : Bool :=
     (U32.beq cp 3749u32)
-#[partial]
 def Unicode.is_word_368 (cp : U32) : Bool :=
     if (U32.lt 3750u32 cp) then (U32.lt cp 3774u32) else false
-#[partial]
 def Unicode.is_word_369 (cp : U32) : Bool :=
     if (U32.lt 3775u32 cp) then (U32.lt cp 3781u32) else false
-#[partial]
 def Unicode.is_word_370 (cp : U32) : Bool :=
     if (U32.lt cp 3776u32) then (Unicode.is_word_368 cp) else (Unicode.is_word_369 cp)
-#[partial]
 def Unicode.is_word_371 (cp : U32) : Bool :=
     if (U32.lt cp 3751u32) then (Unicode.is_word_367 cp) else (Unicode.is_word_370 cp)
-#[partial]
 def Unicode.is_word_372 (cp : U32) : Bool :=
     (U32.beq cp 3782u32)
-#[partial]
 def Unicode.is_word_373 (cp : U32) : Bool :=
     if (U32.lt 3783u32 cp) then (U32.lt cp 3791u32) else false
-#[partial]
 def Unicode.is_word_374 (cp : U32) : Bool :=
     if (U32.lt cp 3784u32) then (Unicode.is_word_372 cp) else (Unicode.is_word_373 cp)
-#[partial]
 def Unicode.is_word_375 (cp : U32) : Bool :=
     if (U32.lt 3791u32 cp) then (U32.lt cp 3802u32) else false
-#[partial]
 def Unicode.is_word_376 (cp : U32) : Bool :=
     if (U32.lt 3803u32 cp) then (U32.lt cp 3808u32) else false
-#[partial]
 def Unicode.is_word_377 (cp : U32) : Bool :=
     if (U32.lt cp 3804u32) then (Unicode.is_word_375 cp) else (Unicode.is_word_376 cp)
-#[partial]
 def Unicode.is_word_378 (cp : U32) : Bool :=
     if (U32.lt cp 3792u32) then (Unicode.is_word_374 cp) else (Unicode.is_word_377 cp)
-#[partial]
 def Unicode.is_word_379 (cp : U32) : Bool :=
     if (U32.lt cp 3782u32) then (Unicode.is_word_371 cp) else (Unicode.is_word_378 cp)
-#[partial]
 def Unicode.is_word_380 (cp : U32) : Bool :=
     if (U32.lt cp 3749u32) then (Unicode.is_word_366 cp) else (Unicode.is_word_379 cp)
-#[partial]
 def Unicode.is_word_381 (cp : U32) : Bool :=
     if (U32.lt cp 3648u32) then (Unicode.is_word_355 cp) else (Unicode.is_word_380 cp)
-#[partial]
 def Unicode.is_word_382 (cp : U32) : Bool :=
     if (U32.lt cp 3461u32) then (Unicode.is_word_332 cp) else (Unicode.is_word_381 cp)
-#[partial]
 def Unicode.is_word_383 (cp : U32) : Bool :=
     if (U32.lt cp 3200u32) then (Unicode.is_word_285 cp) else (Unicode.is_word_382 cp)
-#[partial]
 def Unicode.is_word_384 (cp : U32) : Bool :=
     if (U32.lt cp 2763u32) then (Unicode.is_word_190 cp) else (Unicode.is_word_383 cp)
-#[partial]
 def Unicode.is_word_385 (cp : U32) : Bool :=
     (U32.beq cp 3840u32)
-#[partial]
 def Unicode.is_word_386 (cp : U32) : Bool :=
     if (U32.lt 3863u32 cp) then (U32.lt cp 3866u32) else false
-#[partial]
 def Unicode.is_word_387 (cp : U32) : Bool :=
     if (U32.lt 3871u32 cp) then (U32.lt cp 3882u32) else false
-#[partial]
 def Unicode.is_word_388 (cp : U32) : Bool :=
     if (U32.lt cp 3872u32) then (Unicode.is_word_386 cp) else (Unicode.is_word_387 cp)
-#[partial]
 def Unicode.is_word_389 (cp : U32) : Bool :=
     if (U32.lt cp 3864u32) then (Unicode.is_word_385 cp) else (Unicode.is_word_388 cp)
-#[partial]
 def Unicode.is_word_390 (cp : U32) : Bool :=
     (U32.beq cp 3893u32)
-#[partial]
 def Unicode.is_word_391 (cp : U32) : Bool :=
     (U32.beq cp 3895u32)
-#[partial]
 def Unicode.is_word_392 (cp : U32) : Bool :=
     (U32.beq cp 3897u32)
-#[partial]
 def Unicode.is_word_393 (cp : U32) : Bool :=
     if (U32.lt cp 3897u32) then (Unicode.is_word_391 cp) else (Unicode.is_word_392 cp)
-#[partial]
 def Unicode.is_word_394 (cp : U32) : Bool :=
     if (U32.lt cp 3895u32) then (Unicode.is_word_390 cp) else (Unicode.is_word_393 cp)
-#[partial]
 def Unicode.is_word_395 (cp : U32) : Bool :=
     if (U32.lt cp 3893u32) then (Unicode.is_word_389 cp) else (Unicode.is_word_394 cp)
-#[partial]
 def Unicode.is_word_396 (cp : U32) : Bool :=
     if (U32.lt 3901u32 cp) then (U32.lt cp 3912u32) else false
-#[partial]
 def Unicode.is_word_397 (cp : U32) : Bool :=
     if (U32.lt 3912u32 cp) then (U32.lt cp 3949u32) else false
-#[partial]
 def Unicode.is_word_398 (cp : U32) : Bool :=
     if (U32.lt 3952u32 cp) then (U32.lt cp 3973u32) else false
-#[partial]
 def Unicode.is_word_399 (cp : U32) : Bool :=
     if (U32.lt cp 3953u32) then (Unicode.is_word_397 cp) else (Unicode.is_word_398 cp)
-#[partial]
 def Unicode.is_word_400 (cp : U32) : Bool :=
     if (U32.lt cp 3913u32) then (Unicode.is_word_396 cp) else (Unicode.is_word_399 cp)
-#[partial]
 def Unicode.is_word_401 (cp : U32) : Bool :=
     if (U32.lt 3973u32 cp) then (U32.lt cp 3992u32) else false
-#[partial]
 def Unicode.is_word_402 (cp : U32) : Bool :=
     if (U32.lt 3992u32 cp) then (U32.lt cp 4029u32) else false
-#[partial]
 def Unicode.is_word_403 (cp : U32) : Bool :=
     (U32.beq cp 4038u32)
-#[partial]
 def Unicode.is_word_404 (cp : U32) : Bool :=
     if (U32.lt cp 4038u32) then (Unicode.is_word_402 cp) else (Unicode.is_word_403 cp)
-#[partial]
 def Unicode.is_word_405 (cp : U32) : Bool :=
     if (U32.lt cp 3993u32) then (Unicode.is_word_401 cp) else (Unicode.is_word_404 cp)
-#[partial]
 def Unicode.is_word_406 (cp : U32) : Bool :=
     if (U32.lt cp 3974u32) then (Unicode.is_word_400 cp) else (Unicode.is_word_405 cp)
-#[partial]
 def Unicode.is_word_407 (cp : U32) : Bool :=
     if (U32.lt cp 3902u32) then (Unicode.is_word_395 cp) else (Unicode.is_word_406 cp)
-#[partial]
 def Unicode.is_word_408 (cp : U32) : Bool :=
     if (U32.lt 4095u32 cp) then (U32.lt cp 4170u32) else false
-#[partial]
 def Unicode.is_word_409 (cp : U32) : Bool :=
     if (U32.lt 4175u32 cp) then (U32.lt cp 4254u32) else false
-#[partial]
 def Unicode.is_word_410 (cp : U32) : Bool :=
     if (U32.lt 4255u32 cp) then (U32.lt cp 4294u32) else false
-#[partial]
 def Unicode.is_word_411 (cp : U32) : Bool :=
     if (U32.lt cp 4256u32) then (Unicode.is_word_409 cp) else (Unicode.is_word_410 cp)
-#[partial]
 def Unicode.is_word_412 (cp : U32) : Bool :=
     if (U32.lt cp 4176u32) then (Unicode.is_word_408 cp) else (Unicode.is_word_411 cp)
-#[partial]
 def Unicode.is_word_413 (cp : U32) : Bool :=
     (U32.beq cp 4295u32)
-#[partial]
 def Unicode.is_word_414 (cp : U32) : Bool :=
     (U32.beq cp 4301u32)
-#[partial]
 def Unicode.is_word_415 (cp : U32) : Bool :=
     if (U32.lt 4303u32 cp) then (U32.lt cp 4347u32) else false
-#[partial]
 def Unicode.is_word_416 (cp : U32) : Bool :=
     if (U32.lt cp 4304u32) then (Unicode.is_word_414 cp) else (Unicode.is_word_415 cp)
-#[partial]
 def Unicode.is_word_417 (cp : U32) : Bool :=
     if (U32.lt cp 4301u32) then (Unicode.is_word_413 cp) else (Unicode.is_word_416 cp)
-#[partial]
 def Unicode.is_word_418 (cp : U32) : Bool :=
     if (U32.lt cp 4295u32) then (Unicode.is_word_412 cp) else (Unicode.is_word_417 cp)
-#[partial]
 def Unicode.is_word_419 (cp : U32) : Bool :=
     if (U32.lt 4347u32 cp) then (U32.lt cp 4681u32) else false
-#[partial]
 def Unicode.is_word_420 (cp : U32) : Bool :=
     if (U32.lt 4681u32 cp) then (U32.lt cp 4686u32) else false
-#[partial]
 def Unicode.is_word_421 (cp : U32) : Bool :=
     if (U32.lt 4687u32 cp) then (U32.lt cp 4695u32) else false
-#[partial]
 def Unicode.is_word_422 (cp : U32) : Bool :=
     if (U32.lt cp 4688u32) then (Unicode.is_word_420 cp) else (Unicode.is_word_421 cp)
-#[partial]
 def Unicode.is_word_423 (cp : U32) : Bool :=
     if (U32.lt cp 4682u32) then (Unicode.is_word_419 cp) else (Unicode.is_word_422 cp)
-#[partial]
 def Unicode.is_word_424 (cp : U32) : Bool :=
     (U32.beq cp 4696u32)
-#[partial]
 def Unicode.is_word_425 (cp : U32) : Bool :=
     if (U32.lt 4697u32 cp) then (U32.lt cp 4702u32) else false
-#[partial]
 def Unicode.is_word_426 (cp : U32) : Bool :=
     if (U32.lt 4703u32 cp) then (U32.lt cp 4745u32) else false
-#[partial]
 def Unicode.is_word_427 (cp : U32) : Bool :=
     if (U32.lt cp 4704u32) then (Unicode.is_word_425 cp) else (Unicode.is_word_426 cp)
-#[partial]
 def Unicode.is_word_428 (cp : U32) : Bool :=
     if (U32.lt cp 4698u32) then (Unicode.is_word_424 cp) else (Unicode.is_word_427 cp)
-#[partial]
 def Unicode.is_word_429 (cp : U32) : Bool :=
     if (U32.lt cp 4696u32) then (Unicode.is_word_423 cp) else (Unicode.is_word_428 cp)
-#[partial]
 def Unicode.is_word_430 (cp : U32) : Bool :=
     if (U32.lt cp 4348u32) then (Unicode.is_word_418 cp) else (Unicode.is_word_429 cp)
-#[partial]
 def Unicode.is_word_431 (cp : U32) : Bool :=
     if (U32.lt cp 4096u32) then (Unicode.is_word_407 cp) else (Unicode.is_word_430 cp)
-#[partial]
 def Unicode.is_word_432 (cp : U32) : Bool :=
     if (U32.lt 4745u32 cp) then (U32.lt cp 4750u32) else false
-#[partial]
 def Unicode.is_word_433 (cp : U32) : Bool :=
     if (U32.lt 4751u32 cp) then (U32.lt cp 4785u32) else false
-#[partial]
 def Unicode.is_word_434 (cp : U32) : Bool :=
     if (U32.lt 4785u32 cp) then (U32.lt cp 4790u32) else false
-#[partial]
 def Unicode.is_word_435 (cp : U32) : Bool :=
     if (U32.lt cp 4786u32) then (Unicode.is_word_433 cp) else (Unicode.is_word_434 cp)
-#[partial]
 def Unicode.is_word_436 (cp : U32) : Bool :=
     if (U32.lt cp 4752u32) then (Unicode.is_word_432 cp) else (Unicode.is_word_435 cp)
-#[partial]
 def Unicode.is_word_437 (cp : U32) : Bool :=
     if (U32.lt 4791u32 cp) then (U32.lt cp 4799u32) else false
-#[partial]
 def Unicode.is_word_438 (cp : U32) : Bool :=
     (U32.beq cp 4800u32)
-#[partial]
 def Unicode.is_word_439 (cp : U32) : Bool :=
     if (U32.lt 4801u32 cp) then (U32.lt cp 4806u32) else false
-#[partial]
 def Unicode.is_word_440 (cp : U32) : Bool :=
     if (U32.lt cp 4802u32) then (Unicode.is_word_438 cp) else (Unicode.is_word_439 cp)
-#[partial]
 def Unicode.is_word_441 (cp : U32) : Bool :=
     if (U32.lt cp 4800u32) then (Unicode.is_word_437 cp) else (Unicode.is_word_440 cp)
-#[partial]
 def Unicode.is_word_442 (cp : U32) : Bool :=
     if (U32.lt cp 4792u32) then (Unicode.is_word_436 cp) else (Unicode.is_word_441 cp)
-#[partial]
 def Unicode.is_word_443 (cp : U32) : Bool :=
     if (U32.lt 4807u32 cp) then (U32.lt cp 4823u32) else false
-#[partial]
 def Unicode.is_word_444 (cp : U32) : Bool :=
     if (U32.lt 4823u32 cp) then (U32.lt cp 4881u32) else false
-#[partial]
 def Unicode.is_word_445 (cp : U32) : Bool :=
     if (U32.lt 4881u32 cp) then (U32.lt cp 4886u32) else false
-#[partial]
 def Unicode.is_word_446 (cp : U32) : Bool :=
     if (U32.lt cp 4882u32) then (Unicode.is_word_444 cp) else (Unicode.is_word_445 cp)
-#[partial]
 def Unicode.is_word_447 (cp : U32) : Bool :=
     if (U32.lt cp 4824u32) then (Unicode.is_word_443 cp) else (Unicode.is_word_446 cp)
-#[partial]
 def Unicode.is_word_448 (cp : U32) : Bool :=
     if (U32.lt 4887u32 cp) then (U32.lt cp 4955u32) else false
-#[partial]
 def Unicode.is_word_449 (cp : U32) : Bool :=
     if (U32.lt 4956u32 cp) then (U32.lt cp 4960u32) else false
-#[partial]
 def Unicode.is_word_450 (cp : U32) : Bool :=
     if (U32.lt 4991u32 cp) then (U32.lt cp 5008u32) else false
-#[partial]
 def Unicode.is_word_451 (cp : U32) : Bool :=
     if (U32.lt cp 4992u32) then (Unicode.is_word_449 cp) else (Unicode.is_word_450 cp)
-#[partial]
 def Unicode.is_word_452 (cp : U32) : Bool :=
     if (U32.lt cp 4957u32) then (Unicode.is_word_448 cp) else (Unicode.is_word_451 cp)
-#[partial]
 def Unicode.is_word_453 (cp : U32) : Bool :=
     if (U32.lt cp 4888u32) then (Unicode.is_word_447 cp) else (Unicode.is_word_452 cp)
-#[partial]
 def Unicode.is_word_454 (cp : U32) : Bool :=
     if (U32.lt cp 4808u32) then (Unicode.is_word_442 cp) else (Unicode.is_word_453 cp)
-#[partial]
 def Unicode.is_word_455 (cp : U32) : Bool :=
     if (U32.lt 5023u32 cp) then (U32.lt cp 5110u32) else false
-#[partial]
 def Unicode.is_word_456 (cp : U32) : Bool :=
     if (U32.lt 5111u32 cp) then (U32.lt cp 5118u32) else false
-#[partial]
 def Unicode.is_word_457 (cp : U32) : Bool :=
     if (U32.lt 5120u32 cp) then (U32.lt cp 5741u32) else false
-#[partial]
 def Unicode.is_word_458 (cp : U32) : Bool :=
     if (U32.lt cp 5121u32) then (Unicode.is_word_456 cp) else (Unicode.is_word_457 cp)
-#[partial]
 def Unicode.is_word_459 (cp : U32) : Bool :=
     if (U32.lt cp 5112u32) then (Unicode.is_word_455 cp) else (Unicode.is_word_458 cp)
-#[partial]
 def Unicode.is_word_460 (cp : U32) : Bool :=
     if (U32.lt 5742u32 cp) then (U32.lt cp 5760u32) else false
-#[partial]
 def Unicode.is_word_461 (cp : U32) : Bool :=
     if (U32.lt 5760u32 cp) then (U32.lt cp 5787u32) else false
-#[partial]
 def Unicode.is_word_462 (cp : U32) : Bool :=
     if (U32.lt 5791u32 cp) then (U32.lt cp 5867u32) else false
-#[partial]
 def Unicode.is_word_463 (cp : U32) : Bool :=
     if (U32.lt cp 5792u32) then (Unicode.is_word_461 cp) else (Unicode.is_word_462 cp)
-#[partial]
 def Unicode.is_word_464 (cp : U32) : Bool :=
     if (U32.lt cp 5761u32) then (Unicode.is_word_460 cp) else (Unicode.is_word_463 cp)
-#[partial]
 def Unicode.is_word_465 (cp : U32) : Bool :=
     if (U32.lt cp 5743u32) then (Unicode.is_word_459 cp) else (Unicode.is_word_464 cp)
-#[partial]
 def Unicode.is_word_466 (cp : U32) : Bool :=
     if (U32.lt 5869u32 cp) then (U32.lt cp 5881u32) else false
-#[partial]
 def Unicode.is_word_467 (cp : U32) : Bool :=
     if (U32.lt 5887u32 cp) then (U32.lt cp 5910u32) else false
-#[partial]
 def Unicode.is_word_468 (cp : U32) : Bool :=
     if (U32.lt 5918u32 cp) then (U32.lt cp 5941u32) else false
-#[partial]
 def Unicode.is_word_469 (cp : U32) : Bool :=
     if (U32.lt cp 5919u32) then (Unicode.is_word_467 cp) else (Unicode.is_word_468 cp)
-#[partial]
 def Unicode.is_word_470 (cp : U32) : Bool :=
     if (U32.lt cp 5888u32) then (Unicode.is_word_466 cp) else (Unicode.is_word_469 cp)
-#[partial]
 def Unicode.is_word_471 (cp : U32) : Bool :=
     if (U32.lt 5951u32 cp) then (U32.lt cp 5972u32) else false
-#[partial]
 def Unicode.is_word_472 (cp : U32) : Bool :=
     if (U32.lt 5983u32 cp) then (U32.lt cp 5997u32) else false
-#[partial]
 def Unicode.is_word_473 (cp : U32) : Bool :=
     if (U32.lt 5997u32 cp) then (U32.lt cp 6001u32) else false
-#[partial]
 def Unicode.is_word_474 (cp : U32) : Bool :=
     if (U32.lt cp 5998u32) then (Unicode.is_word_472 cp) else (Unicode.is_word_473 cp)
-#[partial]
 def Unicode.is_word_475 (cp : U32) : Bool :=
     if (U32.lt cp 5984u32) then (Unicode.is_word_471 cp) else (Unicode.is_word_474 cp)
-#[partial]
 def Unicode.is_word_476 (cp : U32) : Bool :=
     if (U32.lt cp 5952u32) then (Unicode.is_word_470 cp) else (Unicode.is_word_475 cp)
-#[partial]
 def Unicode.is_word_477 (cp : U32) : Bool :=
     if (U32.lt cp 5870u32) then (Unicode.is_word_465 cp) else (Unicode.is_word_476 cp)
-#[partial]
 def Unicode.is_word_478 (cp : U32) : Bool :=
     if (U32.lt cp 5024u32) then (Unicode.is_word_454 cp) else (Unicode.is_word_477 cp)
-#[partial]
 def Unicode.is_word_479 (cp : U32) : Bool :=
     if (U32.lt cp 4746u32) then (Unicode.is_word_431 cp) else (Unicode.is_word_478 cp)
-#[partial]
 def Unicode.is_word_480 (cp : U32) : Bool :=
     if (U32.lt 6001u32 cp) then (U32.lt cp 6004u32) else false
-#[partial]
 def Unicode.is_word_481 (cp : U32) : Bool :=
     if (U32.lt 6015u32 cp) then (U32.lt cp 6100u32) else false
-#[partial]
 def Unicode.is_word_482 (cp : U32) : Bool :=
     (U32.beq cp 6103u32)
-#[partial]
 def Unicode.is_word_483 (cp : U32) : Bool :=
     if (U32.lt cp 6103u32) then (Unicode.is_word_481 cp) else (Unicode.is_word_482 cp)
-#[partial]
 def Unicode.is_word_484 (cp : U32) : Bool :=
     if (U32.lt cp 6016u32) then (Unicode.is_word_480 cp) else (Unicode.is_word_483 cp)
-#[partial]
 def Unicode.is_word_485 (cp : U32) : Bool :=
     if (U32.lt 6107u32 cp) then (U32.lt cp 6110u32) else false
-#[partial]
 def Unicode.is_word_486 (cp : U32) : Bool :=
     if (U32.lt 6111u32 cp) then (U32.lt cp 6122u32) else false
-#[partial]
 def Unicode.is_word_487 (cp : U32) : Bool :=
     if (U32.lt 6154u32 cp) then (U32.lt cp 6158u32) else false
-#[partial]
 def Unicode.is_word_488 (cp : U32) : Bool :=
     if (U32.lt cp 6155u32) then (Unicode.is_word_486 cp) else (Unicode.is_word_487 cp)
-#[partial]
 def Unicode.is_word_489 (cp : U32) : Bool :=
     if (U32.lt cp 6112u32) then (Unicode.is_word_485 cp) else (Unicode.is_word_488 cp)
-#[partial]
 def Unicode.is_word_490 (cp : U32) : Bool :=
     if (U32.lt cp 6108u32) then (Unicode.is_word_484 cp) else (Unicode.is_word_489 cp)
-#[partial]
 def Unicode.is_word_491 (cp : U32) : Bool :=
     if (U32.lt 6158u32 cp) then (U32.lt cp 6170u32) else false
-#[partial]
 def Unicode.is_word_492 (cp : U32) : Bool :=
     if (U32.lt 6175u32 cp) then (U32.lt cp 6265u32) else false
-#[partial]
 def Unicode.is_word_493 (cp : U32) : Bool :=
     if (U32.lt 6271u32 cp) then (U32.lt cp 6315u32) else false
-#[partial]
 def Unicode.is_word_494 (cp : U32) : Bool :=
     if (U32.lt cp 6272u32) then (Unicode.is_word_492 cp) else (Unicode.is_word_493 cp)
-#[partial]
 def Unicode.is_word_495 (cp : U32) : Bool :=
     if (U32.lt cp 6176u32) then (Unicode.is_word_491 cp) else (Unicode.is_word_494 cp)
-#[partial]
 def Unicode.is_word_496 (cp : U32) : Bool :=
     if (U32.lt 6319u32 cp) then (U32.lt cp 6390u32) else false
-#[partial]
 def Unicode.is_word_497 (cp : U32) : Bool :=
     if (U32.lt 6399u32 cp) then (U32.lt cp 6431u32) else false
-#[partial]
 def Unicode.is_word_498 (cp : U32) : Bool :=
     if (U32.lt 6431u32 cp) then (U32.lt cp 6444u32) else false
-#[partial]
 def Unicode.is_word_499 (cp : U32) : Bool :=
     if (U32.lt cp 6432u32) then (Unicode.is_word_497 cp) else (Unicode.is_word_498 cp)
-#[partial]
 def Unicode.is_word_500 (cp : U32) : Bool :=
     if (U32.lt cp 6400u32) then (Unicode.is_word_496 cp) else (Unicode.is_word_499 cp)
-#[partial]
 def Unicode.is_word_501 (cp : U32) : Bool :=
     if (U32.lt cp 6320u32) then (Unicode.is_word_495 cp) else (Unicode.is_word_500 cp)
-#[partial]
 def Unicode.is_word_502 (cp : U32) : Bool :=
     if (U32.lt cp 6159u32) then (Unicode.is_word_490 cp) else (Unicode.is_word_501 cp)
-#[partial]
 def Unicode.is_word_503 (cp : U32) : Bool :=
     if (U32.lt 6447u32 cp) then (U32.lt cp 6460u32) else false
-#[partial]
 def Unicode.is_word_504 (cp : U32) : Bool :=
     if (U32.lt 6469u32 cp) then (U32.lt cp 6510u32) else false
-#[partial]
 def Unicode.is_word_505 (cp : U32) : Bool :=
     if (U32.lt 6511u32 cp) then (U32.lt cp 6517u32) else false
-#[partial]
 def Unicode.is_word_506 (cp : U32) : Bool :=
     if (U32.lt cp 6512u32) then (Unicode.is_word_504 cp) else (Unicode.is_word_505 cp)
-#[partial]
 def Unicode.is_word_507 (cp : U32) : Bool :=
     if (U32.lt cp 6470u32) then (Unicode.is_word_503 cp) else (Unicode.is_word_506 cp)
-#[partial]
 def Unicode.is_word_508 (cp : U32) : Bool :=
     if (U32.lt 6527u32 cp) then (U32.lt cp 6572u32) else false
-#[partial]
 def Unicode.is_word_509 (cp : U32) : Bool :=
     if (U32.lt 6575u32 cp) then (U32.lt cp 6602u32) else false
-#[partial]
 def Unicode.is_word_510 (cp : U32) : Bool :=
     if (U32.lt 6607u32 cp) then (U32.lt cp 6618u32) else false
-#[partial]
 def Unicode.is_word_511 (cp : U32) : Bool :=
     if (U32.lt cp 6608u32) then (Unicode.is_word_509 cp) else (Unicode.is_word_510 cp)
-#[partial]
 def Unicode.is_word_512 (cp : U32) : Bool :=
     if (U32.lt cp 6576u32) then (Unicode.is_word_508 cp) else (Unicode.is_word_511 cp)
-#[partial]
 def Unicode.is_word_513 (cp : U32) : Bool :=
     if (U32.lt cp 6528u32) then (Unicode.is_word_507 cp) else (Unicode.is_word_512 cp)
-#[partial]
 def Unicode.is_word_514 (cp : U32) : Bool :=
     if (U32.lt 6655u32 cp) then (U32.lt cp 6684u32) else false
-#[partial]
 def Unicode.is_word_515 (cp : U32) : Bool :=
     if (U32.lt 6687u32 cp) then (U32.lt cp 6751u32) else false
-#[partial]
 def Unicode.is_word_516 (cp : U32) : Bool :=
     if (U32.lt 6751u32 cp) then (U32.lt cp 6781u32) else false
-#[partial]
 def Unicode.is_word_517 (cp : U32) : Bool :=
     if (U32.lt cp 6752u32) then (Unicode.is_word_515 cp) else (Unicode.is_word_516 cp)
-#[partial]
 def Unicode.is_word_518 (cp : U32) : Bool :=
     if (U32.lt cp 6688u32) then (Unicode.is_word_514 cp) else (Unicode.is_word_517 cp)
-#[partial]
 def Unicode.is_word_519 (cp : U32) : Bool :=
     if (U32.lt 6782u32 cp) then (U32.lt cp 6794u32) else false
-#[partial]
 def Unicode.is_word_520 (cp : U32) : Bool :=
     if (U32.lt 6799u32 cp) then (U32.lt cp 6810u32) else false
-#[partial]
 def Unicode.is_word_521 (cp : U32) : Bool :=
     (U32.beq cp 6823u32)
-#[partial]
 def Unicode.is_word_522 (cp : U32) : Bool :=
     if (U32.lt cp 6823u32) then (Unicode.is_word_520 cp) else (Unicode.is_word_521 cp)
-#[partial]
 def Unicode.is_word_523 (cp : U32) : Bool :=
     if (U32.lt cp 6800u32) then (Unicode.is_word_519 cp) else (Unicode.is_word_522 cp)
-#[partial]
 def Unicode.is_word_524 (cp : U32) : Bool :=
     if (U32.lt cp 6783u32) then (Unicode.is_word_518 cp) else (Unicode.is_word_523 cp)
-#[partial]
 def Unicode.is_word_525 (cp : U32) : Bool :=
     if (U32.lt cp 6656u32) then (Unicode.is_word_513 cp) else (Unicode.is_word_524 cp)
-#[partial]
 def Unicode.is_word_526 (cp : U32) : Bool :=
     if (U32.lt cp 6448u32) then (Unicode.is_word_502 cp) else (Unicode.is_word_525 cp)
-#[partial]
 def Unicode.is_word_527 (cp : U32) : Bool :=
     if (U32.lt 6831u32 cp) then (U32.lt cp 6863u32) else false
-#[partial]
 def Unicode.is_word_528 (cp : U32) : Bool :=
     if (U32.lt 6911u32 cp) then (U32.lt cp 6989u32) else false
-#[partial]
 def Unicode.is_word_529 (cp : U32) : Bool :=
     if (U32.lt 6991u32 cp) then (U32.lt cp 7002u32) else false
-#[partial]
 def Unicode.is_word_530 (cp : U32) : Bool :=
     if (U32.lt cp 6992u32) then (Unicode.is_word_528 cp) else (Unicode.is_word_529 cp)
-#[partial]
 def Unicode.is_word_531 (cp : U32) : Bool :=
     if (U32.lt cp 6912u32) then (Unicode.is_word_527 cp) else (Unicode.is_word_530 cp)
-#[partial]
 def Unicode.is_word_532 (cp : U32) : Bool :=
     if (U32.lt 7018u32 cp) then (U32.lt cp 7028u32) else false
-#[partial]
 def Unicode.is_word_533 (cp : U32) : Bool :=
     if (U32.lt 7039u32 cp) then (U32.lt cp 7156u32) else false
-#[partial]
 def Unicode.is_word_534 (cp : U32) : Bool :=
     if (U32.lt 7167u32 cp) then (U32.lt cp 7224u32) else false
-#[partial]
 def Unicode.is_word_535 (cp : U32) : Bool :=
     if (U32.lt cp 7168u32) then (Unicode.is_word_533 cp) else (Unicode.is_word_534 cp)
-#[partial]
 def Unicode.is_word_536 (cp : U32) : Bool :=
     if (U32.lt cp 7040u32) then (Unicode.is_word_532 cp) else (Unicode.is_word_535 cp)
-#[partial]
 def Unicode.is_word_537 (cp : U32) : Bool :=
     if (U32.lt cp 7019u32) then (Unicode.is_word_531 cp) else (Unicode.is_word_536 cp)
-#[partial]
 def Unicode.is_word_538 (cp : U32) : Bool :=
     if (U32.lt 7231u32 cp) then (U32.lt cp 7242u32) else false
-#[partial]
 def Unicode.is_word_539 (cp : U32) : Bool :=
     if (U32.lt 7244u32 cp) then (U32.lt cp 7294u32) else false
-#[partial]
 def Unicode.is_word_540 (cp : U32) : Bool :=
     if (U32.lt 7295u32 cp) then (U32.lt cp 7305u32) else false
-#[partial]
 def Unicode.is_word_541 (cp : U32) : Bool :=
     if (U32.lt cp 7296u32) then (Unicode.is_word_539 cp) else (Unicode.is_word_540 cp)
-#[partial]
 def Unicode.is_word_542 (cp : U32) : Bool :=
     if (U32.lt cp 7245u32) then (Unicode.is_word_538 cp) else (Unicode.is_word_541 cp)
-#[partial]
 def Unicode.is_word_543 (cp : U32) : Bool :=
     if (U32.lt 7311u32 cp) then (U32.lt cp 7355u32) else false
-#[partial]
 def Unicode.is_word_544 (cp : U32) : Bool :=
     if (U32.lt 7356u32 cp) then (U32.lt cp 7360u32) else false
-#[partial]
 def Unicode.is_word_545 (cp : U32) : Bool :=
     if (U32.lt 7375u32 cp) then (U32.lt cp 7379u32) else false
-#[partial]
 def Unicode.is_word_546 (cp : U32) : Bool :=
     if (U32.lt cp 7376u32) then (Unicode.is_word_544 cp) else (Unicode.is_word_545 cp)
-#[partial]
 def Unicode.is_word_547 (cp : U32) : Bool :=
     if (U32.lt cp 7357u32) then (Unicode.is_word_543 cp) else (Unicode.is_word_546 cp)
-#[partial]
 def Unicode.is_word_548 (cp : U32) : Bool :=
     if (U32.lt cp 7312u32) then (Unicode.is_word_542 cp) else (Unicode.is_word_547 cp)
-#[partial]
 def Unicode.is_word_549 (cp : U32) : Bool :=
     if (U32.lt cp 7232u32) then (Unicode.is_word_537 cp) else (Unicode.is_word_548 cp)
-#[partial]
 def Unicode.is_word_550 (cp : U32) : Bool :=
     if (U32.lt 7379u32 cp) then (U32.lt cp 7419u32) else false
-#[partial]
 def Unicode.is_word_551 (cp : U32) : Bool :=
     if (U32.lt 7423u32 cp) then (U32.lt cp 7958u32) else false
-#[partial]
 def Unicode.is_word_552 (cp : U32) : Bool :=
     if (U32.lt 7959u32 cp) then (U32.lt cp 7966u32) else false
-#[partial]
 def Unicode.is_word_553 (cp : U32) : Bool :=
     if (U32.lt cp 7960u32) then (Unicode.is_word_551 cp) else (Unicode.is_word_552 cp)
-#[partial]
 def Unicode.is_word_554 (cp : U32) : Bool :=
     if (U32.lt cp 7424u32) then (Unicode.is_word_550 cp) else (Unicode.is_word_553 cp)
-#[partial]
 def Unicode.is_word_555 (cp : U32) : Bool :=
     if (U32.lt 7967u32 cp) then (U32.lt cp 8006u32) else false
-#[partial]
 def Unicode.is_word_556 (cp : U32) : Bool :=
     if (U32.lt 8007u32 cp) then (U32.lt cp 8014u32) else false
-#[partial]
 def Unicode.is_word_557 (cp : U32) : Bool :=
     if (U32.lt 8015u32 cp) then (U32.lt cp 8024u32) else false
-#[partial]
 def Unicode.is_word_558 (cp : U32) : Bool :=
     if (U32.lt cp 8016u32) then (Unicode.is_word_556 cp) else (Unicode.is_word_557 cp)
-#[partial]
 def Unicode.is_word_559 (cp : U32) : Bool :=
     if (U32.lt cp 8008u32) then (Unicode.is_word_555 cp) else (Unicode.is_word_558 cp)
-#[partial]
 def Unicode.is_word_560 (cp : U32) : Bool :=
     if (U32.lt cp 7968u32) then (Unicode.is_word_554 cp) else (Unicode.is_word_559 cp)
-#[partial]
 def Unicode.is_word_561 (cp : U32) : Bool :=
     (U32.beq cp 8025u32)
-#[partial]
 def Unicode.is_word_562 (cp : U32) : Bool :=
     (U32.beq cp 8027u32)
-#[partial]
 def Unicode.is_word_563 (cp : U32) : Bool :=
     (U32.beq cp 8029u32)
-#[partial]
 def Unicode.is_word_564 (cp : U32) : Bool :=
     if (U32.lt cp 8029u32) then (Unicode.is_word_562 cp) else (Unicode.is_word_563 cp)
-#[partial]
 def Unicode.is_word_565 (cp : U32) : Bool :=
     if (U32.lt cp 8027u32) then (Unicode.is_word_561 cp) else (Unicode.is_word_564 cp)
-#[partial]
 def Unicode.is_word_566 (cp : U32) : Bool :=
     if (U32.lt 8030u32 cp) then (U32.lt cp 8062u32) else false
-#[partial]
 def Unicode.is_word_567 (cp : U32) : Bool :=
     if (U32.lt 8063u32 cp) then (U32.lt cp 8117u32) else false
-#[partial]
 def Unicode.is_word_568 (cp : U32) : Bool :=
     if (U32.lt 8117u32 cp) then (U32.lt cp 8125u32) else false
-#[partial]
 def Unicode.is_word_569 (cp : U32) : Bool :=
     if (U32.lt cp 8118u32) then (Unicode.is_word_567 cp) else (Unicode.is_word_568 cp)
-#[partial]
 def Unicode.is_word_570 (cp : U32) : Bool :=
     if (U32.lt cp 8064u32) then (Unicode.is_word_566 cp) else (Unicode.is_word_569 cp)
-#[partial]
 def Unicode.is_word_571 (cp : U32) : Bool :=
     if (U32.lt cp 8031u32) then (Unicode.is_word_565 cp) else (Unicode.is_word_570 cp)
-#[partial]
 def Unicode.is_word_572 (cp : U32) : Bool :=
     if (U32.lt cp 8025u32) then (Unicode.is_word_560 cp) else (Unicode.is_word_571 cp)
-#[partial]
 def Unicode.is_word_573 (cp : U32) : Bool :=
     if (U32.lt cp 7380u32) then (Unicode.is_word_549 cp) else (Unicode.is_word_572 cp)
-#[partial]
 def Unicode.is_word_574 (cp : U32) : Bool :=
     if (U32.lt cp 6832u32) then (Unicode.is_word_526 cp) else (Unicode.is_word_573 cp)
-#[partial]
 def Unicode.is_word_575 (cp : U32) : Bool :=
     if (U32.lt cp 6002u32) then (Unicode.is_word_479 cp) else (Unicode.is_word_574 cp)
-#[partial]
 def Unicode.is_word_576 (cp : U32) : Bool :=
     (U32.beq cp 8126u32)
-#[partial]
 def Unicode.is_word_577 (cp : U32) : Bool :=
     if (U32.lt 8129u32 cp) then (U32.lt cp 8133u32) else false
-#[partial]
 def Unicode.is_word_578 (cp : U32) : Bool :=
     if (U32.lt 8133u32 cp) then (U32.lt cp 8141u32) else false
-#[partial]
 def Unicode.is_word_579 (cp : U32) : Bool :=
     if (U32.lt cp 8134u32) then (Unicode.is_word_577 cp) else (Unicode.is_word_578 cp)
-#[partial]
 def Unicode.is_word_580 (cp : U32) : Bool :=
     if (U32.lt cp 8130u32) then (Unicode.is_word_576 cp) else (Unicode.is_word_579 cp)
-#[partial]
 def Unicode.is_word_581 (cp : U32) : Bool :=
     if (U32.lt 8143u32 cp) then (U32.lt cp 8148u32) else false
-#[partial]
 def Unicode.is_word_582 (cp : U32) : Bool :=
     if (U32.lt 8149u32 cp) then (U32.lt cp 8156u32) else false
-#[partial]
 def Unicode.is_word_583 (cp : U32) : Bool :=
     if (U32.lt 8159u32 cp) then (U32.lt cp 8173u32) else false
-#[partial]
 def Unicode.is_word_584 (cp : U32) : Bool :=
     if (U32.lt cp 8160u32) then (Unicode.is_word_582 cp) else (Unicode.is_word_583 cp)
-#[partial]
 def Unicode.is_word_585 (cp : U32) : Bool :=
     if (U32.lt cp 8150u32) then (Unicode.is_word_581 cp) else (Unicode.is_word_584 cp)
-#[partial]
 def Unicode.is_word_586 (cp : U32) : Bool :=
     if (U32.lt cp 8144u32) then (Unicode.is_word_580 cp) else (Unicode.is_word_585 cp)
-#[partial]
 def Unicode.is_word_587 (cp : U32) : Bool :=
     if (U32.lt 8177u32 cp) then (U32.lt cp 8181u32) else false
-#[partial]
 def Unicode.is_word_588 (cp : U32) : Bool :=
     if (U32.lt 8181u32 cp) then (U32.lt cp 8189u32) else false
-#[partial]
 def Unicode.is_word_589 (cp : U32) : Bool :=
     if (U32.lt 8203u32 cp) then (U32.lt cp 8206u32) else false
-#[partial]
 def Unicode.is_word_590 (cp : U32) : Bool :=
     if (U32.lt cp 8204u32) then (Unicode.is_word_588 cp) else (Unicode.is_word_589 cp)
-#[partial]
 def Unicode.is_word_591 (cp : U32) : Bool :=
     if (U32.lt cp 8182u32) then (Unicode.is_word_587 cp) else (Unicode.is_word_590 cp)
-#[partial]
 def Unicode.is_word_592 (cp : U32) : Bool :=
     if (U32.lt 8254u32 cp) then (U32.lt cp 8257u32) else false
-#[partial]
 def Unicode.is_word_593 (cp : U32) : Bool :=
     (U32.beq cp 8276u32)
-#[partial]
 def Unicode.is_word_594 (cp : U32) : Bool :=
     (U32.beq cp 8305u32)
-#[partial]
 def Unicode.is_word_595 (cp : U32) : Bool :=
     if (U32.lt cp 8305u32) then (Unicode.is_word_593 cp) else (Unicode.is_word_594 cp)
-#[partial]
 def Unicode.is_word_596 (cp : U32) : Bool :=
     if (U32.lt cp 8276u32) then (Unicode.is_word_592 cp) else (Unicode.is_word_595 cp)
-#[partial]
 def Unicode.is_word_597 (cp : U32) : Bool :=
     if (U32.lt cp 8255u32) then (Unicode.is_word_591 cp) else (Unicode.is_word_596 cp)
-#[partial]
 def Unicode.is_word_598 (cp : U32) : Bool :=
     if (U32.lt cp 8178u32) then (Unicode.is_word_586 cp) else (Unicode.is_word_597 cp)
-#[partial]
 def Unicode.is_word_599 (cp : U32) : Bool :=
     (U32.beq cp 8319u32)
-#[partial]
 def Unicode.is_word_600 (cp : U32) : Bool :=
     if (U32.lt 8335u32 cp) then (U32.lt cp 8349u32) else false
-#[partial]
 def Unicode.is_word_601 (cp : U32) : Bool :=
     if (U32.lt 8399u32 cp) then (U32.lt cp 8433u32) else false
-#[partial]
 def Unicode.is_word_602 (cp : U32) : Bool :=
     if (U32.lt cp 8400u32) then (Unicode.is_word_600 cp) else (Unicode.is_word_601 cp)
-#[partial]
 def Unicode.is_word_603 (cp : U32) : Bool :=
     if (U32.lt cp 8336u32) then (Unicode.is_word_599 cp) else (Unicode.is_word_602 cp)
-#[partial]
 def Unicode.is_word_604 (cp : U32) : Bool :=
     (U32.beq cp 8450u32)
-#[partial]
 def Unicode.is_word_605 (cp : U32) : Bool :=
     (U32.beq cp 8455u32)
-#[partial]
 def Unicode.is_word_606 (cp : U32) : Bool :=
     if (U32.lt 8457u32 cp) then (U32.lt cp 8468u32) else false
-#[partial]
 def Unicode.is_word_607 (cp : U32) : Bool :=
     if (U32.lt cp 8458u32) then (Unicode.is_word_605 cp) else (Unicode.is_word_606 cp)
-#[partial]
 def Unicode.is_word_608 (cp : U32) : Bool :=
     if (U32.lt cp 8455u32) then (Unicode.is_word_604 cp) else (Unicode.is_word_607 cp)
-#[partial]
 def Unicode.is_word_609 (cp : U32) : Bool :=
     if (U32.lt cp 8450u32) then (Unicode.is_word_603 cp) else (Unicode.is_word_608 cp)
-#[partial]
 def Unicode.is_word_610 (cp : U32) : Bool :=
     (U32.beq cp 8469u32)
-#[partial]
 def Unicode.is_word_611 (cp : U32) : Bool :=
     if (U32.lt 8472u32 cp) then (U32.lt cp 8478u32) else false
-#[partial]
 def Unicode.is_word_612 (cp : U32) : Bool :=
     (U32.beq cp 8484u32)
-#[partial]
 def Unicode.is_word_613 (cp : U32) : Bool :=
     if (U32.lt cp 8484u32) then (Unicode.is_word_611 cp) else (Unicode.is_word_612 cp)
-#[partial]
 def Unicode.is_word_614 (cp : U32) : Bool :=
     if (U32.lt cp 8473u32) then (Unicode.is_word_610 cp) else (Unicode.is_word_613 cp)
-#[partial]
 def Unicode.is_word_615 (cp : U32) : Bool :=
     (U32.beq cp 8486u32)
-#[partial]
 def Unicode.is_word_616 (cp : U32) : Bool :=
     (U32.beq cp 8488u32)
-#[partial]
 def Unicode.is_word_617 (cp : U32) : Bool :=
     if (U32.lt 8489u32 cp) then (U32.lt cp 8494u32) else false
-#[partial]
 def Unicode.is_word_618 (cp : U32) : Bool :=
     if (U32.lt cp 8490u32) then (Unicode.is_word_616 cp) else (Unicode.is_word_617 cp)
-#[partial]
 def Unicode.is_word_619 (cp : U32) : Bool :=
     if (U32.lt cp 8488u32) then (Unicode.is_word_615 cp) else (Unicode.is_word_618 cp)
-#[partial]
 def Unicode.is_word_620 (cp : U32) : Bool :=
     if (U32.lt cp 8486u32) then (Unicode.is_word_614 cp) else (Unicode.is_word_619 cp)
-#[partial]
 def Unicode.is_word_621 (cp : U32) : Bool :=
     if (U32.lt cp 8469u32) then (Unicode.is_word_609 cp) else (Unicode.is_word_620 cp)
-#[partial]
 def Unicode.is_word_622 (cp : U32) : Bool :=
     if (U32.lt cp 8319u32) then (Unicode.is_word_598 cp) else (Unicode.is_word_621 cp)
-#[partial]
 def Unicode.is_word_623 (cp : U32) : Bool :=
     if (U32.lt 8494u32 cp) then (U32.lt cp 8506u32) else false
-#[partial]
 def Unicode.is_word_624 (cp : U32) : Bool :=
     if (U32.lt 8507u32 cp) then (U32.lt cp 8512u32) else false
-#[partial]
 def Unicode.is_word_625 (cp : U32) : Bool :=
     if (U32.lt 8516u32 cp) then (U32.lt cp 8522u32) else false
-#[partial]
 def Unicode.is_word_626 (cp : U32) : Bool :=
     if (U32.lt cp 8517u32) then (Unicode.is_word_624 cp) else (Unicode.is_word_625 cp)
-#[partial]
 def Unicode.is_word_627 (cp : U32) : Bool :=
     if (U32.lt cp 8508u32) then (Unicode.is_word_623 cp) else (Unicode.is_word_626 cp)
-#[partial]
 def Unicode.is_word_628 (cp : U32) : Bool :=
     (U32.beq cp 8526u32)
-#[partial]
 def Unicode.is_word_629 (cp : U32) : Bool :=
     if (U32.lt 8543u32 cp) then (U32.lt cp 8585u32) else false
-#[partial]
 def Unicode.is_word_630 (cp : U32) : Bool :=
     if (U32.lt 9397u32 cp) then (U32.lt cp 9450u32) else false
-#[partial]
 def Unicode.is_word_631 (cp : U32) : Bool :=
     if (U32.lt cp 9398u32) then (Unicode.is_word_629 cp) else (Unicode.is_word_630 cp)
-#[partial]
 def Unicode.is_word_632 (cp : U32) : Bool :=
     if (U32.lt cp 8544u32) then (Unicode.is_word_628 cp) else (Unicode.is_word_631 cp)
-#[partial]
 def Unicode.is_word_633 (cp : U32) : Bool :=
     if (U32.lt cp 8526u32) then (Unicode.is_word_627 cp) else (Unicode.is_word_632 cp)
-#[partial]
 def Unicode.is_word_634 (cp : U32) : Bool :=
     if (U32.lt 11263u32 cp) then (U32.lt cp 11493u32) else false
-#[partial]
 def Unicode.is_word_635 (cp : U32) : Bool :=
     if (U32.lt 11498u32 cp) then (U32.lt cp 11508u32) else false
-#[partial]
 def Unicode.is_word_636 (cp : U32) : Bool :=
     if (U32.lt 11519u32 cp) then (U32.lt cp 11558u32) else false
-#[partial]
 def Unicode.is_word_637 (cp : U32) : Bool :=
     if (U32.lt cp 11520u32) then (Unicode.is_word_635 cp) else (Unicode.is_word_636 cp)
-#[partial]
 def Unicode.is_word_638 (cp : U32) : Bool :=
     if (U32.lt cp 11499u32) then (Unicode.is_word_634 cp) else (Unicode.is_word_637 cp)
-#[partial]
 def Unicode.is_word_639 (cp : U32) : Bool :=
     (U32.beq cp 11559u32)
-#[partial]
 def Unicode.is_word_640 (cp : U32) : Bool :=
     (U32.beq cp 11565u32)
-#[partial]
 def Unicode.is_word_641 (cp : U32) : Bool :=
     if (U32.lt 11567u32 cp) then (U32.lt cp 11624u32) else false
-#[partial]
 def Unicode.is_word_642 (cp : U32) : Bool :=
     if (U32.lt cp 11568u32) then (Unicode.is_word_640 cp) else (Unicode.is_word_641 cp)
-#[partial]
 def Unicode.is_word_643 (cp : U32) : Bool :=
     if (U32.lt cp 11565u32) then (Unicode.is_word_639 cp) else (Unicode.is_word_642 cp)
-#[partial]
 def Unicode.is_word_644 (cp : U32) : Bool :=
     if (U32.lt cp 11559u32) then (Unicode.is_word_638 cp) else (Unicode.is_word_643 cp)
-#[partial]
 def Unicode.is_word_645 (cp : U32) : Bool :=
     if (U32.lt cp 11264u32) then (Unicode.is_word_633 cp) else (Unicode.is_word_644 cp)
-#[partial]
 def Unicode.is_word_646 (cp : U32) : Bool :=
     (U32.beq cp 11631u32)
-#[partial]
 def Unicode.is_word_647 (cp : U32) : Bool :=
     if (U32.lt 11646u32 cp) then (U32.lt cp 11671u32) else false
-#[partial]
 def Unicode.is_word_648 (cp : U32) : Bool :=
     if (U32.lt 11679u32 cp) then (U32.lt cp 11687u32) else false
-#[partial]
 def Unicode.is_word_649 (cp : U32) : Bool :=
     if (U32.lt cp 11680u32) then (Unicode.is_word_647 cp) else (Unicode.is_word_648 cp)
-#[partial]
 def Unicode.is_word_650 (cp : U32) : Bool :=
     if (U32.lt cp 11647u32) then (Unicode.is_word_646 cp) else (Unicode.is_word_649 cp)
-#[partial]
 def Unicode.is_word_651 (cp : U32) : Bool :=
     if (U32.lt 11687u32 cp) then (U32.lt cp 11695u32) else false
-#[partial]
 def Unicode.is_word_652 (cp : U32) : Bool :=
     if (U32.lt 11695u32 cp) then (U32.lt cp 11703u32) else false
-#[partial]
 def Unicode.is_word_653 (cp : U32) : Bool :=
     if (U32.lt 11703u32 cp) then (U32.lt cp 11711u32) else false
-#[partial]
 def Unicode.is_word_654 (cp : U32) : Bool :=
     if (U32.lt cp 11704u32) then (Unicode.is_word_652 cp) else (Unicode.is_word_653 cp)
-#[partial]
 def Unicode.is_word_655 (cp : U32) : Bool :=
     if (U32.lt cp 11696u32) then (Unicode.is_word_651 cp) else (Unicode.is_word_654 cp)
-#[partial]
 def Unicode.is_word_656 (cp : U32) : Bool :=
     if (U32.lt cp 11688u32) then (Unicode.is_word_650 cp) else (Unicode.is_word_655 cp)
-#[partial]
 def Unicode.is_word_657 (cp : U32) : Bool :=
     if (U32.lt 11711u32 cp) then (U32.lt cp 11719u32) else false
-#[partial]
 def Unicode.is_word_658 (cp : U32) : Bool :=
     if (U32.lt 11719u32 cp) then (U32.lt cp 11727u32) else false
-#[partial]
 def Unicode.is_word_659 (cp : U32) : Bool :=
     if (U32.lt 11727u32 cp) then (U32.lt cp 11735u32) else false
-#[partial]
 def Unicode.is_word_660 (cp : U32) : Bool :=
     if (U32.lt cp 11728u32) then (Unicode.is_word_658 cp) else (Unicode.is_word_659 cp)
-#[partial]
 def Unicode.is_word_661 (cp : U32) : Bool :=
     if (U32.lt cp 11720u32) then (Unicode.is_word_657 cp) else (Unicode.is_word_660 cp)
-#[partial]
 def Unicode.is_word_662 (cp : U32) : Bool :=
     if (U32.lt 11735u32 cp) then (U32.lt cp 11743u32) else false
-#[partial]
 def Unicode.is_word_663 (cp : U32) : Bool :=
     if (U32.lt 11743u32 cp) then (U32.lt cp 11776u32) else false
-#[partial]
 def Unicode.is_word_664 (cp : U32) : Bool :=
     (U32.beq cp 11823u32)
-#[partial]
 def Unicode.is_word_665 (cp : U32) : Bool :=
     if (U32.lt cp 11823u32) then (Unicode.is_word_663 cp) else (Unicode.is_word_664 cp)
-#[partial]
 def Unicode.is_word_666 (cp : U32) : Bool :=
     if (U32.lt cp 11744u32) then (Unicode.is_word_662 cp) else (Unicode.is_word_665 cp)
-#[partial]
 def Unicode.is_word_667 (cp : U32) : Bool :=
     if (U32.lt cp 11736u32) then (Unicode.is_word_661 cp) else (Unicode.is_word_666 cp)
-#[partial]
 def Unicode.is_word_668 (cp : U32) : Bool :=
     if (U32.lt cp 11712u32) then (Unicode.is_word_656 cp) else (Unicode.is_word_667 cp)
-#[partial]
 def Unicode.is_word_669 (cp : U32) : Bool :=
     if (U32.lt cp 11631u32) then (Unicode.is_word_645 cp) else (Unicode.is_word_668 cp)
-#[partial]
 def Unicode.is_word_670 (cp : U32) : Bool :=
     if (U32.lt cp 8495u32) then (Unicode.is_word_622 cp) else (Unicode.is_word_669 cp)
-#[partial]
 def Unicode.is_word_671 (cp : U32) : Bool :=
     if (U32.lt 12292u32 cp) then (U32.lt cp 12296u32) else false
-#[partial]
 def Unicode.is_word_672 (cp : U32) : Bool :=
     if (U32.lt 12320u32 cp) then (U32.lt cp 12336u32) else false
-#[partial]
 def Unicode.is_word_673 (cp : U32) : Bool :=
     if (U32.lt 12336u32 cp) then (U32.lt cp 12342u32) else false
-#[partial]
 def Unicode.is_word_674 (cp : U32) : Bool :=
     if (U32.lt cp 12337u32) then (Unicode.is_word_672 cp) else (Unicode.is_word_673 cp)
-#[partial]
 def Unicode.is_word_675 (cp : U32) : Bool :=
     if (U32.lt cp 12321u32) then (Unicode.is_word_671 cp) else (Unicode.is_word_674 cp)
-#[partial]
 def Unicode.is_word_676 (cp : U32) : Bool :=
     if (U32.lt 12343u32 cp) then (U32.lt cp 12349u32) else false
-#[partial]
 def Unicode.is_word_677 (cp : U32) : Bool :=
     if (U32.lt 12352u32 cp) then (U32.lt cp 12439u32) else false
-#[partial]
 def Unicode.is_word_678 (cp : U32) : Bool :=
     if (U32.lt 12440u32 cp) then (U32.lt cp 12443u32) else false
-#[partial]
 def Unicode.is_word_679 (cp : U32) : Bool :=
     if (U32.lt cp 12441u32) then (Unicode.is_word_677 cp) else (Unicode.is_word_678 cp)
-#[partial]
 def Unicode.is_word_680 (cp : U32) : Bool :=
     if (U32.lt cp 12353u32) then (Unicode.is_word_676 cp) else (Unicode.is_word_679 cp)
-#[partial]
 def Unicode.is_word_681 (cp : U32) : Bool :=
     if (U32.lt cp 12344u32) then (Unicode.is_word_675 cp) else (Unicode.is_word_680 cp)
-#[partial]
 def Unicode.is_word_682 (cp : U32) : Bool :=
     if (U32.lt 12444u32 cp) then (U32.lt cp 12448u32) else false
-#[partial]
 def Unicode.is_word_683 (cp : U32) : Bool :=
     if (U32.lt 12448u32 cp) then (U32.lt cp 12539u32) else false
-#[partial]
 def Unicode.is_word_684 (cp : U32) : Bool :=
     if (U32.lt 12539u32 cp) then (U32.lt cp 12544u32) else false
-#[partial]
 def Unicode.is_word_685 (cp : U32) : Bool :=
     if (U32.lt cp 12540u32) then (Unicode.is_word_683 cp) else (Unicode.is_word_684 cp)
-#[partial]
 def Unicode.is_word_686 (cp : U32) : Bool :=
     if (U32.lt cp 12449u32) then (Unicode.is_word_682 cp) else (Unicode.is_word_685 cp)
-#[partial]
 def Unicode.is_word_687 (cp : U32) : Bool :=
     if (U32.lt 12548u32 cp) then (U32.lt cp 12592u32) else false
-#[partial]
 def Unicode.is_word_688 (cp : U32) : Bool :=
     if (U32.lt 12592u32 cp) then (U32.lt cp 12687u32) else false
-#[partial]
 def Unicode.is_word_689 (cp : U32) : Bool :=
     if (U32.lt 12703u32 cp) then (U32.lt cp 12736u32) else false
-#[partial]
 def Unicode.is_word_690 (cp : U32) : Bool :=
     if (U32.lt cp 12704u32) then (Unicode.is_word_688 cp) else (Unicode.is_word_689 cp)
-#[partial]
 def Unicode.is_word_691 (cp : U32) : Bool :=
     if (U32.lt cp 12593u32) then (Unicode.is_word_687 cp) else (Unicode.is_word_690 cp)
-#[partial]
 def Unicode.is_word_692 (cp : U32) : Bool :=
     if (U32.lt cp 12549u32) then (Unicode.is_word_686 cp) else (Unicode.is_word_691 cp)
-#[partial]
 def Unicode.is_word_693 (cp : U32) : Bool :=
     if (U32.lt cp 12445u32) then (Unicode.is_word_681 cp) else (Unicode.is_word_692 cp)
-#[partial]
 def Unicode.is_word_694 (cp : U32) : Bool :=
     if (U32.lt 12783u32 cp) then (U32.lt cp 12800u32) else false
-#[partial]
 def Unicode.is_word_695 (cp : U32) : Bool :=
     if (U32.lt 13311u32 cp) then (U32.lt cp 19904u32) else false
-#[partial]
 def Unicode.is_word_696 (cp : U32) : Bool :=
     if (U32.lt 19967u32 cp) then (U32.lt cp 42125u32) else false
-#[partial]
 def Unicode.is_word_697 (cp : U32) : Bool :=
     if (U32.lt cp 19968u32) then (Unicode.is_word_695 cp) else (Unicode.is_word_696 cp)
-#[partial]
 def Unicode.is_word_698 (cp : U32) : Bool :=
     if (U32.lt cp 13312u32) then (Unicode.is_word_694 cp) else (Unicode.is_word_697 cp)
-#[partial]
 def Unicode.is_word_699 (cp : U32) : Bool :=
     if (U32.lt 42191u32 cp) then (U32.lt cp 42238u32) else false
-#[partial]
 def Unicode.is_word_700 (cp : U32) : Bool :=
     if (U32.lt 42239u32 cp) then (U32.lt cp 42509u32) else false
-#[partial]
 def Unicode.is_word_701 (cp : U32) : Bool :=
     if (U32.lt 42511u32 cp) then (U32.lt cp 42540u32) else false
-#[partial]
 def Unicode.is_word_702 (cp : U32) : Bool :=
     if (U32.lt cp 42512u32) then (Unicode.is_word_700 cp) else (Unicode.is_word_701 cp)
-#[partial]
 def Unicode.is_word_703 (cp : U32) : Bool :=
     if (U32.lt cp 42240u32) then (Unicode.is_word_699 cp) else (Unicode.is_word_702 cp)
-#[partial]
 def Unicode.is_word_704 (cp : U32) : Bool :=
     if (U32.lt cp 42192u32) then (Unicode.is_word_698 cp) else (Unicode.is_word_703 cp)
-#[partial]
 def Unicode.is_word_705 (cp : U32) : Bool :=
     if (U32.lt 42559u32 cp) then (U32.lt cp 42611u32) else false
-#[partial]
 def Unicode.is_word_706 (cp : U32) : Bool :=
     if (U32.lt 42611u32 cp) then (U32.lt cp 42622u32) else false
-#[partial]
 def Unicode.is_word_707 (cp : U32) : Bool :=
     if (U32.lt 42622u32 cp) then (U32.lt cp 42738u32) else false
-#[partial]
 def Unicode.is_word_708 (cp : U32) : Bool :=
     if (U32.lt cp 42623u32) then (Unicode.is_word_706 cp) else (Unicode.is_word_707 cp)
-#[partial]
 def Unicode.is_word_709 (cp : U32) : Bool :=
     if (U32.lt cp 42612u32) then (Unicode.is_word_705 cp) else (Unicode.is_word_708 cp)
-#[partial]
 def Unicode.is_word_710 (cp : U32) : Bool :=
     if (U32.lt 42774u32 cp) then (U32.lt cp 42784u32) else false
-#[partial]
 def Unicode.is_word_711 (cp : U32) : Bool :=
     if (U32.lt 42785u32 cp) then (U32.lt cp 42889u32) else false
-#[partial]
 def Unicode.is_word_712 (cp : U32) : Bool :=
     if (U32.lt 42890u32 cp) then (U32.lt cp 42955u32) else false
-#[partial]
 def Unicode.is_word_713 (cp : U32) : Bool :=
     if (U32.lt cp 42891u32) then (Unicode.is_word_711 cp) else (Unicode.is_word_712 cp)
-#[partial]
 def Unicode.is_word_714 (cp : U32) : Bool :=
     if (U32.lt cp 42786u32) then (Unicode.is_word_710 cp) else (Unicode.is_word_713 cp)
-#[partial]
 def Unicode.is_word_715 (cp : U32) : Bool :=
     if (U32.lt cp 42775u32) then (Unicode.is_word_709 cp) else (Unicode.is_word_714 cp)
-#[partial]
 def Unicode.is_word_716 (cp : U32) : Bool :=
     if (U32.lt cp 42560u32) then (Unicode.is_word_704 cp) else (Unicode.is_word_715 cp)
-#[partial]
 def Unicode.is_word_717 (cp : U32) : Bool :=
     if (U32.lt cp 12784u32) then (Unicode.is_word_693 cp) else (Unicode.is_word_716 cp)
-#[partial]
 def Unicode.is_word_718 (cp : U32) : Bool :=
     if (U32.lt 42959u32 cp) then (U32.lt cp 42962u32) else false
-#[partial]
 def Unicode.is_word_719 (cp : U32) : Bool :=
     (U32.beq cp 42963u32)
-#[partial]
 def Unicode.is_word_720 (cp : U32) : Bool :=
     if (U32.lt 42964u32 cp) then (U32.lt cp 42970u32) else false
-#[partial]
 def Unicode.is_word_721 (cp : U32) : Bool :=
     if (U32.lt cp 42965u32) then (Unicode.is_word_719 cp) else (Unicode.is_word_720 cp)
-#[partial]
 def Unicode.is_word_722 (cp : U32) : Bool :=
     if (U32.lt cp 42963u32) then (Unicode.is_word_718 cp) else (Unicode.is_word_721 cp)
-#[partial]
 def Unicode.is_word_723 (cp : U32) : Bool :=
     if (U32.lt 42993u32 cp) then (U32.lt cp 43048u32) else false
-#[partial]
 def Unicode.is_word_724 (cp : U32) : Bool :=
     (U32.beq cp 43052u32)
-#[partial]
 def Unicode.is_word_725 (cp : U32) : Bool :=
     if (U32.lt 43071u32 cp) then (U32.lt cp 43124u32) else false
-#[partial]
 def Unicode.is_word_726 (cp : U32) : Bool :=
     if (U32.lt cp 43072u32) then (Unicode.is_word_724 cp) else (Unicode.is_word_725 cp)
-#[partial]
 def Unicode.is_word_727 (cp : U32) : Bool :=
     if (U32.lt cp 43052u32) then (Unicode.is_word_723 cp) else (Unicode.is_word_726 cp)
-#[partial]
 def Unicode.is_word_728 (cp : U32) : Bool :=
     if (U32.lt cp 42994u32) then (Unicode.is_word_722 cp) else (Unicode.is_word_727 cp)
-#[partial]
 def Unicode.is_word_729 (cp : U32) : Bool :=
     if (U32.lt 43135u32 cp) then (U32.lt cp 43206u32) else false
-#[partial]
 def Unicode.is_word_730 (cp : U32) : Bool :=
     if (U32.lt 43215u32 cp) then (U32.lt cp 43226u32) else false
-#[partial]
 def Unicode.is_word_731 (cp : U32) : Bool :=
     if (U32.lt 43231u32 cp) then (U32.lt cp 43256u32) else false
-#[partial]
 def Unicode.is_word_732 (cp : U32) : Bool :=
     if (U32.lt cp 43232u32) then (Unicode.is_word_730 cp) else (Unicode.is_word_731 cp)
-#[partial]
 def Unicode.is_word_733 (cp : U32) : Bool :=
     if (U32.lt cp 43216u32) then (Unicode.is_word_729 cp) else (Unicode.is_word_732 cp)
-#[partial]
 def Unicode.is_word_734 (cp : U32) : Bool :=
     (U32.beq cp 43259u32)
-#[partial]
 def Unicode.is_word_735 (cp : U32) : Bool :=
     if (U32.lt 43260u32 cp) then (U32.lt cp 43310u32) else false
-#[partial]
 def Unicode.is_word_736 (cp : U32) : Bool :=
     if (U32.lt 43311u32 cp) then (U32.lt cp 43348u32) else false
-#[partial]
 def Unicode.is_word_737 (cp : U32) : Bool :=
     if (U32.lt cp 43312u32) then (Unicode.is_word_735 cp) else (Unicode.is_word_736 cp)
-#[partial]
 def Unicode.is_word_738 (cp : U32) : Bool :=
     if (U32.lt cp 43261u32) then (Unicode.is_word_734 cp) else (Unicode.is_word_737 cp)
-#[partial]
 def Unicode.is_word_739 (cp : U32) : Bool :=
     if (U32.lt cp 43259u32) then (Unicode.is_word_733 cp) else (Unicode.is_word_738 cp)
-#[partial]
 def Unicode.is_word_740 (cp : U32) : Bool :=
     if (U32.lt cp 43136u32) then (Unicode.is_word_728 cp) else (Unicode.is_word_739 cp)
-#[partial]
 def Unicode.is_word_741 (cp : U32) : Bool :=
     if (U32.lt 43359u32 cp) then (U32.lt cp 43389u32) else false
-#[partial]
 def Unicode.is_word_742 (cp : U32) : Bool :=
     if (U32.lt 43391u32 cp) then (U32.lt cp 43457u32) else false
-#[partial]
 def Unicode.is_word_743 (cp : U32) : Bool :=
     if (U32.lt 43470u32 cp) then (U32.lt cp 43482u32) else false
-#[partial]
 def Unicode.is_word_744 (cp : U32) : Bool :=
     if (U32.lt cp 43471u32) then (Unicode.is_word_742 cp) else (Unicode.is_word_743 cp)
-#[partial]
 def Unicode.is_word_745 (cp : U32) : Bool :=
     if (U32.lt cp 43392u32) then (Unicode.is_word_741 cp) else (Unicode.is_word_744 cp)
-#[partial]
 def Unicode.is_word_746 (cp : U32) : Bool :=
     if (U32.lt 43487u32 cp) then (U32.lt cp 43519u32) else false
-#[partial]
 def Unicode.is_word_747 (cp : U32) : Bool :=
     if (U32.lt 43519u32 cp) then (U32.lt cp 43575u32) else false
-#[partial]
 def Unicode.is_word_748 (cp : U32) : Bool :=
     if (U32.lt 43583u32 cp) then (U32.lt cp 43598u32) else false
-#[partial]
 def Unicode.is_word_749 (cp : U32) : Bool :=
     if (U32.lt cp 43584u32) then (Unicode.is_word_747 cp) else (Unicode.is_word_748 cp)
-#[partial]
 def Unicode.is_word_750 (cp : U32) : Bool :=
     if (U32.lt cp 43520u32) then (Unicode.is_word_746 cp) else (Unicode.is_word_749 cp)
-#[partial]
 def Unicode.is_word_751 (cp : U32) : Bool :=
     if (U32.lt cp 43488u32) then (Unicode.is_word_745 cp) else (Unicode.is_word_750 cp)
-#[partial]
 def Unicode.is_word_752 (cp : U32) : Bool :=
     if (U32.lt 43599u32 cp) then (U32.lt cp 43610u32) else false
-#[partial]
 def Unicode.is_word_753 (cp : U32) : Bool :=
     if (U32.lt 43615u32 cp) then (U32.lt cp 43639u32) else false
-#[partial]
 def Unicode.is_word_754 (cp : U32) : Bool :=
     if (U32.lt 43641u32 cp) then (U32.lt cp 43715u32) else false
-#[partial]
 def Unicode.is_word_755 (cp : U32) : Bool :=
     if (U32.lt cp 43642u32) then (Unicode.is_word_753 cp) else (Unicode.is_word_754 cp)
-#[partial]
 def Unicode.is_word_756 (cp : U32) : Bool :=
     if (U32.lt cp 43616u32) then (Unicode.is_word_752 cp) else (Unicode.is_word_755 cp)
-#[partial]
 def Unicode.is_word_757 (cp : U32) : Bool :=
     if (U32.lt 43738u32 cp) then (U32.lt cp 43742u32) else false
-#[partial]
 def Unicode.is_word_758 (cp : U32) : Bool :=
     if (U32.lt 43743u32 cp) then (U32.lt cp 43760u32) else false
-#[partial]
 def Unicode.is_word_759 (cp : U32) : Bool :=
     if (U32.lt cp 43744u32) then (Unicode.is_word_757 cp) else (Unicode.is_word_758 cp)
-#[partial]
 def Unicode.is_word_760 (cp : U32) : Bool :=
     if (U32.lt 43761u32 cp) then (U32.lt cp 43767u32) else false
-#[partial]
 def Unicode.is_word_761 (cp : U32) : Bool :=
     if (U32.lt 43776u32 cp) then (U32.lt cp 43783u32) else false
-#[partial]
 def Unicode.is_word_762 (cp : U32) : Bool :=
     if (U32.lt cp 43777u32) then (Unicode.is_word_760 cp) else (Unicode.is_word_761 cp)
-#[partial]
 def Unicode.is_word_763 (cp : U32) : Bool :=
     if (U32.lt cp 43762u32) then (Unicode.is_word_759 cp) else (Unicode.is_word_762 cp)
-#[partial]
 def Unicode.is_word_764 (cp : U32) : Bool :=
     if (U32.lt cp 43739u32) then (Unicode.is_word_756 cp) else (Unicode.is_word_763 cp)
-#[partial]
 def Unicode.is_word_765 (cp : U32) : Bool :=
     if (U32.lt cp 43600u32) then (Unicode.is_word_751 cp) else (Unicode.is_word_764 cp)
-#[partial]
 def Unicode.is_word_766 (cp : U32) : Bool :=
     if (U32.lt cp 43360u32) then (Unicode.is_word_740 cp) else (Unicode.is_word_765 cp)
-#[partial]
 def Unicode.is_word_767 (cp : U32) : Bool :=
     if (U32.lt cp 42960u32) then (Unicode.is_word_717 cp) else (Unicode.is_word_766 cp)
-#[partial]
 def Unicode.is_word_768 (cp : U32) : Bool :=
     if (U32.lt cp 12293u32) then (Unicode.is_word_670 cp) else (Unicode.is_word_767 cp)
-#[partial]
 def Unicode.is_word_769 (cp : U32) : Bool :=
     if (U32.lt cp 8126u32) then (Unicode.is_word_575 cp) else (Unicode.is_word_768 cp)
-#[partial]
 def Unicode.is_word_770 (cp : U32) : Bool :=
     if (U32.lt cp 3840u32) then (Unicode.is_word_384 cp) else (Unicode.is_word_769 cp)
-#[partial]
 def Unicode.is_word_771 (cp : U32) : Bool :=
     if (U32.lt 43784u32 cp) then (U32.lt cp 43791u32) else false
-#[partial]
 def Unicode.is_word_772 (cp : U32) : Bool :=
     if (U32.lt 43792u32 cp) then (U32.lt cp 43799u32) else false
-#[partial]
 def Unicode.is_word_773 (cp : U32) : Bool :=
     if (U32.lt 43807u32 cp) then (U32.lt cp 43815u32) else false
-#[partial]
 def Unicode.is_word_774 (cp : U32) : Bool :=
     if (U32.lt cp 43808u32) then (Unicode.is_word_772 cp) else (Unicode.is_word_773 cp)
-#[partial]
 def Unicode.is_word_775 (cp : U32) : Bool :=
     if (U32.lt cp 43793u32) then (Unicode.is_word_771 cp) else (Unicode.is_word_774 cp)
-#[partial]
 def Unicode.is_word_776 (cp : U32) : Bool :=
     if (U32.lt 43815u32 cp) then (U32.lt cp 43823u32) else false
-#[partial]
 def Unicode.is_word_777 (cp : U32) : Bool :=
     if (U32.lt 43823u32 cp) then (U32.lt cp 43867u32) else false
-#[partial]
 def Unicode.is_word_778 (cp : U32) : Bool :=
     if (U32.lt 43867u32 cp) then (U32.lt cp 43882u32) else false
-#[partial]
 def Unicode.is_word_779 (cp : U32) : Bool :=
     if (U32.lt cp 43868u32) then (Unicode.is_word_777 cp) else (Unicode.is_word_778 cp)
-#[partial]
 def Unicode.is_word_780 (cp : U32) : Bool :=
     if (U32.lt cp 43824u32) then (Unicode.is_word_776 cp) else (Unicode.is_word_779 cp)
-#[partial]
 def Unicode.is_word_781 (cp : U32) : Bool :=
     if (U32.lt cp 43816u32) then (Unicode.is_word_775 cp) else (Unicode.is_word_780 cp)
-#[partial]
 def Unicode.is_word_782 (cp : U32) : Bool :=
     if (U32.lt 43887u32 cp) then (U32.lt cp 44011u32) else false
-#[partial]
 def Unicode.is_word_783 (cp : U32) : Bool :=
     if (U32.lt 44011u32 cp) then (U32.lt cp 44014u32) else false
-#[partial]
 def Unicode.is_word_784 (cp : U32) : Bool :=
     if (U32.lt 44015u32 cp) then (U32.lt cp 44026u32) else false
-#[partial]
 def Unicode.is_word_785 (cp : U32) : Bool :=
     if (U32.lt cp 44016u32) then (Unicode.is_word_783 cp) else (Unicode.is_word_784 cp)
-#[partial]
 def Unicode.is_word_786 (cp : U32) : Bool :=
     if (U32.lt cp 44012u32) then (Unicode.is_word_782 cp) else (Unicode.is_word_785 cp)
-#[partial]
 def Unicode.is_word_787 (cp : U32) : Bool :=
     if (U32.lt 44031u32 cp) then (U32.lt cp 55204u32) else false
-#[partial]
 def Unicode.is_word_788 (cp : U32) : Bool :=
     if (U32.lt 55215u32 cp) then (U32.lt cp 55239u32) else false
-#[partial]
 def Unicode.is_word_789 (cp : U32) : Bool :=
     if (U32.lt 55242u32 cp) then (U32.lt cp 55292u32) else false
-#[partial]
 def Unicode.is_word_790 (cp : U32) : Bool :=
     if (U32.lt cp 55243u32) then (Unicode.is_word_788 cp) else (Unicode.is_word_789 cp)
-#[partial]
 def Unicode.is_word_791 (cp : U32) : Bool :=
     if (U32.lt cp 55216u32) then (Unicode.is_word_787 cp) else (Unicode.is_word_790 cp)
-#[partial]
 def Unicode.is_word_792 (cp : U32) : Bool :=
     if (U32.lt cp 44032u32) then (Unicode.is_word_786 cp) else (Unicode.is_word_791 cp)
-#[partial]
 def Unicode.is_word_793 (cp : U32) : Bool :=
     if (U32.lt cp 43888u32) then (Unicode.is_word_781 cp) else (Unicode.is_word_792 cp)
-#[partial]
 def Unicode.is_word_794 (cp : U32) : Bool :=
     if (U32.lt 63743u32 cp) then (U32.lt cp 64110u32) else false
-#[partial]
 def Unicode.is_word_795 (cp : U32) : Bool :=
     if (U32.lt 64111u32 cp) then (U32.lt cp 64218u32) else false
-#[partial]
 def Unicode.is_word_796 (cp : U32) : Bool :=
     if (U32.lt 64255u32 cp) then (U32.lt cp 64263u32) else false
-#[partial]
 def Unicode.is_word_797 (cp : U32) : Bool :=
     if (U32.lt cp 64256u32) then (Unicode.is_word_795 cp) else (Unicode.is_word_796 cp)
-#[partial]
 def Unicode.is_word_798 (cp : U32) : Bool :=
     if (U32.lt cp 64112u32) then (Unicode.is_word_794 cp) else (Unicode.is_word_797 cp)
-#[partial]
 def Unicode.is_word_799 (cp : U32) : Bool :=
     if (U32.lt 64274u32 cp) then (U32.lt cp 64280u32) else false
-#[partial]
 def Unicode.is_word_800 (cp : U32) : Bool :=
     if (U32.lt 64284u32 cp) then (U32.lt cp 64297u32) else false
-#[partial]
 def Unicode.is_word_801 (cp : U32) : Bool :=
     if (U32.lt 64297u32 cp) then (U32.lt cp 64311u32) else false
-#[partial]
 def Unicode.is_word_802 (cp : U32) : Bool :=
     if (U32.lt cp 64298u32) then (Unicode.is_word_800 cp) else (Unicode.is_word_801 cp)
-#[partial]
 def Unicode.is_word_803 (cp : U32) : Bool :=
     if (U32.lt cp 64285u32) then (Unicode.is_word_799 cp) else (Unicode.is_word_802 cp)
-#[partial]
 def Unicode.is_word_804 (cp : U32) : Bool :=
     if (U32.lt cp 64275u32) then (Unicode.is_word_798 cp) else (Unicode.is_word_803 cp)
-#[partial]
 def Unicode.is_word_805 (cp : U32) : Bool :=
     if (U32.lt 64311u32 cp) then (U32.lt cp 64317u32) else false
-#[partial]
 def Unicode.is_word_806 (cp : U32) : Bool :=
     (U32.beq cp 64318u32)
-#[partial]
 def Unicode.is_word_807 (cp : U32) : Bool :=
     if (U32.lt 64319u32 cp) then (U32.lt cp 64322u32) else false
-#[partial]
 def Unicode.is_word_808 (cp : U32) : Bool :=
     if (U32.lt cp 64320u32) then (Unicode.is_word_806 cp) else (Unicode.is_word_807 cp)
-#[partial]
 def Unicode.is_word_809 (cp : U32) : Bool :=
     if (U32.lt cp 64318u32) then (Unicode.is_word_805 cp) else (Unicode.is_word_808 cp)
-#[partial]
 def Unicode.is_word_810 (cp : U32) : Bool :=
     if (U32.lt 64322u32 cp) then (U32.lt cp 64325u32) else false
-#[partial]
 def Unicode.is_word_811 (cp : U32) : Bool :=
     if (U32.lt 64325u32 cp) then (U32.lt cp 64434u32) else false
-#[partial]
 def Unicode.is_word_812 (cp : U32) : Bool :=
     if (U32.lt 64466u32 cp) then (U32.lt cp 64830u32) else false
-#[partial]
 def Unicode.is_word_813 (cp : U32) : Bool :=
     if (U32.lt cp 64467u32) then (Unicode.is_word_811 cp) else (Unicode.is_word_812 cp)
-#[partial]
 def Unicode.is_word_814 (cp : U32) : Bool :=
     if (U32.lt cp 64326u32) then (Unicode.is_word_810 cp) else (Unicode.is_word_813 cp)
-#[partial]
 def Unicode.is_word_815 (cp : U32) : Bool :=
     if (U32.lt cp 64323u32) then (Unicode.is_word_809 cp) else (Unicode.is_word_814 cp)
-#[partial]
 def Unicode.is_word_816 (cp : U32) : Bool :=
     if (U32.lt cp 64312u32) then (Unicode.is_word_804 cp) else (Unicode.is_word_815 cp)
-#[partial]
 def Unicode.is_word_817 (cp : U32) : Bool :=
     if (U32.lt cp 63744u32) then (Unicode.is_word_793 cp) else (Unicode.is_word_816 cp)
-#[partial]
 def Unicode.is_word_818 (cp : U32) : Bool :=
     if (U32.lt 64847u32 cp) then (U32.lt cp 64912u32) else false
-#[partial]
 def Unicode.is_word_819 (cp : U32) : Bool :=
     if (U32.lt 64913u32 cp) then (U32.lt cp 64968u32) else false
-#[partial]
 def Unicode.is_word_820 (cp : U32) : Bool :=
     if (U32.lt 65007u32 cp) then (U32.lt cp 65020u32) else false
-#[partial]
 def Unicode.is_word_821 (cp : U32) : Bool :=
     if (U32.lt cp 65008u32) then (Unicode.is_word_819 cp) else (Unicode.is_word_820 cp)
-#[partial]
 def Unicode.is_word_822 (cp : U32) : Bool :=
     if (U32.lt cp 64914u32) then (Unicode.is_word_818 cp) else (Unicode.is_word_821 cp)
-#[partial]
 def Unicode.is_word_823 (cp : U32) : Bool :=
     if (U32.lt 65023u32 cp) then (U32.lt cp 65040u32) else false
-#[partial]
 def Unicode.is_word_824 (cp : U32) : Bool :=
     if (U32.lt 65055u32 cp) then (U32.lt cp 65072u32) else false
-#[partial]
 def Unicode.is_word_825 (cp : U32) : Bool :=
     if (U32.lt 65074u32 cp) then (U32.lt cp 65077u32) else false
-#[partial]
 def Unicode.is_word_826 (cp : U32) : Bool :=
     if (U32.lt cp 65075u32) then (Unicode.is_word_824 cp) else (Unicode.is_word_825 cp)
-#[partial]
 def Unicode.is_word_827 (cp : U32) : Bool :=
     if (U32.lt cp 65056u32) then (Unicode.is_word_823 cp) else (Unicode.is_word_826 cp)
-#[partial]
 def Unicode.is_word_828 (cp : U32) : Bool :=
     if (U32.lt cp 65024u32) then (Unicode.is_word_822 cp) else (Unicode.is_word_827 cp)
-#[partial]
 def Unicode.is_word_829 (cp : U32) : Bool :=
     if (U32.lt 65100u32 cp) then (U32.lt cp 65104u32) else false
-#[partial]
 def Unicode.is_word_830 (cp : U32) : Bool :=
     if (U32.lt 65135u32 cp) then (U32.lt cp 65141u32) else false
-#[partial]
 def Unicode.is_word_831 (cp : U32) : Bool :=
     if (U32.lt 65141u32 cp) then (U32.lt cp 65277u32) else false
-#[partial]
 def Unicode.is_word_832 (cp : U32) : Bool :=
     if (U32.lt cp 65142u32) then (Unicode.is_word_830 cp) else (Unicode.is_word_831 cp)
-#[partial]
 def Unicode.is_word_833 (cp : U32) : Bool :=
     if (U32.lt cp 65136u32) then (Unicode.is_word_829 cp) else (Unicode.is_word_832 cp)
-#[partial]
 def Unicode.is_word_834 (cp : U32) : Bool :=
     if (U32.lt 65295u32 cp) then (U32.lt cp 65306u32) else false
-#[partial]
 def Unicode.is_word_835 (cp : U32) : Bool :=
     if (U32.lt 65312u32 cp) then (U32.lt cp 65339u32) else false
-#[partial]
 def Unicode.is_word_836 (cp : U32) : Bool :=
     (U32.beq cp 65343u32)
-#[partial]
 def Unicode.is_word_837 (cp : U32) : Bool :=
     if (U32.lt cp 65343u32) then (Unicode.is_word_835 cp) else (Unicode.is_word_836 cp)
-#[partial]
 def Unicode.is_word_838 (cp : U32) : Bool :=
     if (U32.lt cp 65313u32) then (Unicode.is_word_834 cp) else (Unicode.is_word_837 cp)
-#[partial]
 def Unicode.is_word_839 (cp : U32) : Bool :=
     if (U32.lt cp 65296u32) then (Unicode.is_word_833 cp) else (Unicode.is_word_838 cp)
-#[partial]
 def Unicode.is_word_840 (cp : U32) : Bool :=
     if (U32.lt cp 65101u32) then (Unicode.is_word_828 cp) else (Unicode.is_word_839 cp)
-#[partial]
 def Unicode.is_word_841 (cp : U32) : Bool :=
     if (U32.lt 65344u32 cp) then (U32.lt cp 65371u32) else false
-#[partial]
 def Unicode.is_word_842 (cp : U32) : Bool :=
     if (U32.lt 65381u32 cp) then (U32.lt cp 65471u32) else false
-#[partial]
 def Unicode.is_word_843 (cp : U32) : Bool :=
     if (U32.lt 65473u32 cp) then (U32.lt cp 65480u32) else false
-#[partial]
 def Unicode.is_word_844 (cp : U32) : Bool :=
     if (U32.lt cp 65474u32) then (Unicode.is_word_842 cp) else (Unicode.is_word_843 cp)
-#[partial]
 def Unicode.is_word_845 (cp : U32) : Bool :=
     if (U32.lt cp 65382u32) then (Unicode.is_word_841 cp) else (Unicode.is_word_844 cp)
-#[partial]
 def Unicode.is_word_846 (cp : U32) : Bool :=
     if (U32.lt 65481u32 cp) then (U32.lt cp 65488u32) else false
-#[partial]
 def Unicode.is_word_847 (cp : U32) : Bool :=
     if (U32.lt 65489u32 cp) then (U32.lt cp 65496u32) else false
-#[partial]
 def Unicode.is_word_848 (cp : U32) : Bool :=
     if (U32.lt 65497u32 cp) then (U32.lt cp 65501u32) else false
-#[partial]
 def Unicode.is_word_849 (cp : U32) : Bool :=
     if (U32.lt cp 65498u32) then (Unicode.is_word_847 cp) else (Unicode.is_word_848 cp)
-#[partial]
 def Unicode.is_word_850 (cp : U32) : Bool :=
     if (U32.lt cp 65490u32) then (Unicode.is_word_846 cp) else (Unicode.is_word_849 cp)
-#[partial]
 def Unicode.is_word_851 (cp : U32) : Bool :=
     if (U32.lt cp 65482u32) then (Unicode.is_word_845 cp) else (Unicode.is_word_850 cp)
-#[partial]
 def Unicode.is_word_852 (cp : U32) : Bool :=
     if (U32.lt 65535u32 cp) then (U32.lt cp 65548u32) else false
-#[partial]
 def Unicode.is_word_853 (cp : U32) : Bool :=
     if (U32.lt 65548u32 cp) then (U32.lt cp 65575u32) else false
-#[partial]
 def Unicode.is_word_854 (cp : U32) : Bool :=
     if (U32.lt 65575u32 cp) then (U32.lt cp 65595u32) else false
-#[partial]
 def Unicode.is_word_855 (cp : U32) : Bool :=
     if (U32.lt cp 65576u32) then (Unicode.is_word_853 cp) else (Unicode.is_word_854 cp)
-#[partial]
 def Unicode.is_word_856 (cp : U32) : Bool :=
     if (U32.lt cp 65549u32) then (Unicode.is_word_852 cp) else (Unicode.is_word_855 cp)
-#[partial]
 def Unicode.is_word_857 (cp : U32) : Bool :=
     if (U32.lt 65595u32 cp) then (U32.lt cp 65598u32) else false
-#[partial]
 def Unicode.is_word_858 (cp : U32) : Bool :=
     if (U32.lt 65598u32 cp) then (U32.lt cp 65614u32) else false
-#[partial]
 def Unicode.is_word_859 (cp : U32) : Bool :=
     if (U32.lt 65615u32 cp) then (U32.lt cp 65630u32) else false
-#[partial]
 def Unicode.is_word_860 (cp : U32) : Bool :=
     if (U32.lt cp 65616u32) then (Unicode.is_word_858 cp) else (Unicode.is_word_859 cp)
-#[partial]
 def Unicode.is_word_861 (cp : U32) : Bool :=
     if (U32.lt cp 65599u32) then (Unicode.is_word_857 cp) else (Unicode.is_word_860 cp)
-#[partial]
 def Unicode.is_word_862 (cp : U32) : Bool :=
     if (U32.lt cp 65596u32) then (Unicode.is_word_856 cp) else (Unicode.is_word_861 cp)
-#[partial]
 def Unicode.is_word_863 (cp : U32) : Bool :=
     if (U32.lt cp 65536u32) then (Unicode.is_word_851 cp) else (Unicode.is_word_862 cp)
-#[partial]
 def Unicode.is_word_864 (cp : U32) : Bool :=
     if (U32.lt cp 65345u32) then (Unicode.is_word_840 cp) else (Unicode.is_word_863 cp)
-#[partial]
 def Unicode.is_word_865 (cp : U32) : Bool :=
     if (U32.lt cp 64848u32) then (Unicode.is_word_817 cp) else (Unicode.is_word_864 cp)
-#[partial]
 def Unicode.is_word_866 (cp : U32) : Bool :=
     if (U32.lt 65663u32 cp) then (U32.lt cp 65787u32) else false
-#[partial]
 def Unicode.is_word_867 (cp : U32) : Bool :=
     if (U32.lt 65855u32 cp) then (U32.lt cp 65909u32) else false
-#[partial]
 def Unicode.is_word_868 (cp : U32) : Bool :=
     (U32.beq cp 66045u32)
-#[partial]
 def Unicode.is_word_869 (cp : U32) : Bool :=
     if (U32.lt cp 66045u32) then (Unicode.is_word_867 cp) else (Unicode.is_word_868 cp)
-#[partial]
 def Unicode.is_word_870 (cp : U32) : Bool :=
     if (U32.lt cp 65856u32) then (Unicode.is_word_866 cp) else (Unicode.is_word_869 cp)
-#[partial]
 def Unicode.is_word_871 (cp : U32) : Bool :=
     if (U32.lt 66175u32 cp) then (U32.lt cp 66205u32) else false
-#[partial]
 def Unicode.is_word_872 (cp : U32) : Bool :=
     if (U32.lt 66207u32 cp) then (U32.lt cp 66257u32) else false
-#[partial]
 def Unicode.is_word_873 (cp : U32) : Bool :=
     (U32.beq cp 66272u32)
-#[partial]
 def Unicode.is_word_874 (cp : U32) : Bool :=
     if (U32.lt cp 66272u32) then (Unicode.is_word_872 cp) else (Unicode.is_word_873 cp)
-#[partial]
 def Unicode.is_word_875 (cp : U32) : Bool :=
     if (U32.lt cp 66208u32) then (Unicode.is_word_871 cp) else (Unicode.is_word_874 cp)
-#[partial]
 def Unicode.is_word_876 (cp : U32) : Bool :=
     if (U32.lt cp 66176u32) then (Unicode.is_word_870 cp) else (Unicode.is_word_875 cp)
-#[partial]
 def Unicode.is_word_877 (cp : U32) : Bool :=
     if (U32.lt 66303u32 cp) then (U32.lt cp 66336u32) else false
-#[partial]
 def Unicode.is_word_878 (cp : U32) : Bool :=
     if (U32.lt 66348u32 cp) then (U32.lt cp 66379u32) else false
-#[partial]
 def Unicode.is_word_879 (cp : U32) : Bool :=
     if (U32.lt 66383u32 cp) then (U32.lt cp 66427u32) else false
-#[partial]
 def Unicode.is_word_880 (cp : U32) : Bool :=
     if (U32.lt cp 66384u32) then (Unicode.is_word_878 cp) else (Unicode.is_word_879 cp)
-#[partial]
 def Unicode.is_word_881 (cp : U32) : Bool :=
     if (U32.lt cp 66349u32) then (Unicode.is_word_877 cp) else (Unicode.is_word_880 cp)
-#[partial]
 def Unicode.is_word_882 (cp : U32) : Bool :=
     if (U32.lt 66431u32 cp) then (U32.lt cp 66462u32) else false
-#[partial]
 def Unicode.is_word_883 (cp : U32) : Bool :=
     if (U32.lt 66463u32 cp) then (U32.lt cp 66500u32) else false
-#[partial]
 def Unicode.is_word_884 (cp : U32) : Bool :=
     if (U32.lt 66503u32 cp) then (U32.lt cp 66512u32) else false
-#[partial]
 def Unicode.is_word_885 (cp : U32) : Bool :=
     if (U32.lt cp 66504u32) then (Unicode.is_word_883 cp) else (Unicode.is_word_884 cp)
-#[partial]
 def Unicode.is_word_886 (cp : U32) : Bool :=
     if (U32.lt cp 66464u32) then (Unicode.is_word_882 cp) else (Unicode.is_word_885 cp)
-#[partial]
 def Unicode.is_word_887 (cp : U32) : Bool :=
     if (U32.lt cp 66432u32) then (Unicode.is_word_881 cp) else (Unicode.is_word_886 cp)
-#[partial]
 def Unicode.is_word_888 (cp : U32) : Bool :=
     if (U32.lt cp 66304u32) then (Unicode.is_word_876 cp) else (Unicode.is_word_887 cp)
-#[partial]
 def Unicode.is_word_889 (cp : U32) : Bool :=
     if (U32.lt 66512u32 cp) then (U32.lt cp 66518u32) else false
-#[partial]
 def Unicode.is_word_890 (cp : U32) : Bool :=
     if (U32.lt 66559u32 cp) then (U32.lt cp 66718u32) else false
-#[partial]
 def Unicode.is_word_891 (cp : U32) : Bool :=
     if (U32.lt 66719u32 cp) then (U32.lt cp 66730u32) else false
-#[partial]
 def Unicode.is_word_892 (cp : U32) : Bool :=
     if (U32.lt cp 66720u32) then (Unicode.is_word_890 cp) else (Unicode.is_word_891 cp)
-#[partial]
 def Unicode.is_word_893 (cp : U32) : Bool :=
     if (U32.lt cp 66560u32) then (Unicode.is_word_889 cp) else (Unicode.is_word_892 cp)
-#[partial]
 def Unicode.is_word_894 (cp : U32) : Bool :=
     if (U32.lt 66735u32 cp) then (U32.lt cp 66772u32) else false
-#[partial]
 def Unicode.is_word_895 (cp : U32) : Bool :=
     if (U32.lt 66775u32 cp) then (U32.lt cp 66812u32) else false
-#[partial]
 def Unicode.is_word_896 (cp : U32) : Bool :=
     if (U32.lt 66815u32 cp) then (U32.lt cp 66856u32) else false
-#[partial]
 def Unicode.is_word_897 (cp : U32) : Bool :=
     if (U32.lt cp 66816u32) then (Unicode.is_word_895 cp) else (Unicode.is_word_896 cp)
-#[partial]
 def Unicode.is_word_898 (cp : U32) : Bool :=
     if (U32.lt cp 66776u32) then (Unicode.is_word_894 cp) else (Unicode.is_word_897 cp)
-#[partial]
 def Unicode.is_word_899 (cp : U32) : Bool :=
     if (U32.lt cp 66736u32) then (Unicode.is_word_893 cp) else (Unicode.is_word_898 cp)
-#[partial]
 def Unicode.is_word_900 (cp : U32) : Bool :=
     if (U32.lt 66863u32 cp) then (U32.lt cp 66916u32) else false
-#[partial]
 def Unicode.is_word_901 (cp : U32) : Bool :=
     if (U32.lt 66927u32 cp) then (U32.lt cp 66939u32) else false
-#[partial]
 def Unicode.is_word_902 (cp : U32) : Bool :=
     if (U32.lt 66939u32 cp) then (U32.lt cp 66955u32) else false
-#[partial]
 def Unicode.is_word_903 (cp : U32) : Bool :=
     if (U32.lt cp 66940u32) then (Unicode.is_word_901 cp) else (Unicode.is_word_902 cp)
-#[partial]
 def Unicode.is_word_904 (cp : U32) : Bool :=
     if (U32.lt cp 66928u32) then (Unicode.is_word_900 cp) else (Unicode.is_word_903 cp)
-#[partial]
 def Unicode.is_word_905 (cp : U32) : Bool :=
     if (U32.lt 66955u32 cp) then (U32.lt cp 66963u32) else false
-#[partial]
 def Unicode.is_word_906 (cp : U32) : Bool :=
     if (U32.lt 66963u32 cp) then (U32.lt cp 66966u32) else false
-#[partial]
 def Unicode.is_word_907 (cp : U32) : Bool :=
     if (U32.lt 66966u32 cp) then (U32.lt cp 66978u32) else false
-#[partial]
 def Unicode.is_word_908 (cp : U32) : Bool :=
     if (U32.lt cp 66967u32) then (Unicode.is_word_906 cp) else (Unicode.is_word_907 cp)
-#[partial]
 def Unicode.is_word_909 (cp : U32) : Bool :=
     if (U32.lt cp 66964u32) then (Unicode.is_word_905 cp) else (Unicode.is_word_908 cp)
-#[partial]
 def Unicode.is_word_910 (cp : U32) : Bool :=
     if (U32.lt cp 66956u32) then (Unicode.is_word_904 cp) else (Unicode.is_word_909 cp)
-#[partial]
 def Unicode.is_word_911 (cp : U32) : Bool :=
     if (U32.lt cp 66864u32) then (Unicode.is_word_899 cp) else (Unicode.is_word_910 cp)
-#[partial]
 def Unicode.is_word_912 (cp : U32) : Bool :=
     if (U32.lt cp 66513u32) then (Unicode.is_word_888 cp) else (Unicode.is_word_911 cp)
-#[partial]
 def Unicode.is_word_913 (cp : U32) : Bool :=
     if (U32.lt 66978u32 cp) then (U32.lt cp 66994u32) else false
-#[partial]
 def Unicode.is_word_914 (cp : U32) : Bool :=
     if (U32.lt 66994u32 cp) then (U32.lt cp 67002u32) else false
-#[partial]
 def Unicode.is_word_915 (cp : U32) : Bool :=
     if (U32.lt 67002u32 cp) then (U32.lt cp 67005u32) else false
-#[partial]
 def Unicode.is_word_916 (cp : U32) : Bool :=
     if (U32.lt cp 67003u32) then (Unicode.is_word_914 cp) else (Unicode.is_word_915 cp)
-#[partial]
 def Unicode.is_word_917 (cp : U32) : Bool :=
     if (U32.lt cp 66995u32) then (Unicode.is_word_913 cp) else (Unicode.is_word_916 cp)
-#[partial]
 def Unicode.is_word_918 (cp : U32) : Bool :=
     if (U32.lt 67071u32 cp) then (U32.lt cp 67383u32) else false
-#[partial]
 def Unicode.is_word_919 (cp : U32) : Bool :=
     if (U32.lt 67391u32 cp) then (U32.lt cp 67414u32) else false
-#[partial]
 def Unicode.is_word_920 (cp : U32) : Bool :=
     if (U32.lt 67423u32 cp) then (U32.lt cp 67432u32) else false
-#[partial]
 def Unicode.is_word_921 (cp : U32) : Bool :=
     if (U32.lt cp 67424u32) then (Unicode.is_word_919 cp) else (Unicode.is_word_920 cp)
-#[partial]
 def Unicode.is_word_922 (cp : U32) : Bool :=
     if (U32.lt cp 67392u32) then (Unicode.is_word_918 cp) else (Unicode.is_word_921 cp)
-#[partial]
 def Unicode.is_word_923 (cp : U32) : Bool :=
     if (U32.lt cp 67072u32) then (Unicode.is_word_917 cp) else (Unicode.is_word_922 cp)
-#[partial]
 def Unicode.is_word_924 (cp : U32) : Bool :=
     if (U32.lt 67455u32 cp) then (U32.lt cp 67462u32) else false
-#[partial]
 def Unicode.is_word_925 (cp : U32) : Bool :=
     if (U32.lt 67462u32 cp) then (U32.lt cp 67505u32) else false
-#[partial]
 def Unicode.is_word_926 (cp : U32) : Bool :=
     if (U32.lt 67505u32 cp) then (U32.lt cp 67515u32) else false
-#[partial]
 def Unicode.is_word_927 (cp : U32) : Bool :=
     if (U32.lt cp 67506u32) then (Unicode.is_word_925 cp) else (Unicode.is_word_926 cp)
-#[partial]
 def Unicode.is_word_928 (cp : U32) : Bool :=
     if (U32.lt cp 67463u32) then (Unicode.is_word_924 cp) else (Unicode.is_word_927 cp)
-#[partial]
 def Unicode.is_word_929 (cp : U32) : Bool :=
     if (U32.lt 67583u32 cp) then (U32.lt cp 67590u32) else false
-#[partial]
 def Unicode.is_word_930 (cp : U32) : Bool :=
     (U32.beq cp 67592u32)
-#[partial]
 def Unicode.is_word_931 (cp : U32) : Bool :=
     if (U32.lt 67593u32 cp) then (U32.lt cp 67638u32) else false
-#[partial]
 def Unicode.is_word_932 (cp : U32) : Bool :=
     if (U32.lt cp 67594u32) then (Unicode.is_word_930 cp) else (Unicode.is_word_931 cp)
-#[partial]
 def Unicode.is_word_933 (cp : U32) : Bool :=
     if (U32.lt cp 67592u32) then (Unicode.is_word_929 cp) else (Unicode.is_word_932 cp)
-#[partial]
 def Unicode.is_word_934 (cp : U32) : Bool :=
     if (U32.lt cp 67584u32) then (Unicode.is_word_928 cp) else (Unicode.is_word_933 cp)
-#[partial]
 def Unicode.is_word_935 (cp : U32) : Bool :=
     if (U32.lt cp 67456u32) then (Unicode.is_word_923 cp) else (Unicode.is_word_934 cp)
-#[partial]
 def Unicode.is_word_936 (cp : U32) : Bool :=
     if (U32.lt 67638u32 cp) then (U32.lt cp 67641u32) else false
-#[partial]
 def Unicode.is_word_937 (cp : U32) : Bool :=
     (U32.beq cp 67644u32)
-#[partial]
 def Unicode.is_word_938 (cp : U32) : Bool :=
     if (U32.lt 67646u32 cp) then (U32.lt cp 67670u32) else false
-#[partial]
 def Unicode.is_word_939 (cp : U32) : Bool :=
     if (U32.lt cp 67647u32) then (Unicode.is_word_937 cp) else (Unicode.is_word_938 cp)
-#[partial]
 def Unicode.is_word_940 (cp : U32) : Bool :=
     if (U32.lt cp 67644u32) then (Unicode.is_word_936 cp) else (Unicode.is_word_939 cp)
-#[partial]
 def Unicode.is_word_941 (cp : U32) : Bool :=
     if (U32.lt 67679u32 cp) then (U32.lt cp 67703u32) else false
-#[partial]
 def Unicode.is_word_942 (cp : U32) : Bool :=
     if (U32.lt 67711u32 cp) then (U32.lt cp 67743u32) else false
-#[partial]
 def Unicode.is_word_943 (cp : U32) : Bool :=
     if (U32.lt 67807u32 cp) then (U32.lt cp 67827u32) else false
-#[partial]
 def Unicode.is_word_944 (cp : U32) : Bool :=
     if (U32.lt cp 67808u32) then (Unicode.is_word_942 cp) else (Unicode.is_word_943 cp)
-#[partial]
 def Unicode.is_word_945 (cp : U32) : Bool :=
     if (U32.lt cp 67712u32) then (Unicode.is_word_941 cp) else (Unicode.is_word_944 cp)
-#[partial]
 def Unicode.is_word_946 (cp : U32) : Bool :=
     if (U32.lt cp 67680u32) then (Unicode.is_word_940 cp) else (Unicode.is_word_945 cp)
-#[partial]
 def Unicode.is_word_947 (cp : U32) : Bool :=
     if (U32.lt 67827u32 cp) then (U32.lt cp 67830u32) else false
-#[partial]
 def Unicode.is_word_948 (cp : U32) : Bool :=
     if (U32.lt 67839u32 cp) then (U32.lt cp 67862u32) else false
-#[partial]
 def Unicode.is_word_949 (cp : U32) : Bool :=
     if (U32.lt 67871u32 cp) then (U32.lt cp 67898u32) else false
-#[partial]
 def Unicode.is_word_950 (cp : U32) : Bool :=
     if (U32.lt cp 67872u32) then (Unicode.is_word_948 cp) else (Unicode.is_word_949 cp)
-#[partial]
 def Unicode.is_word_951 (cp : U32) : Bool :=
     if (U32.lt cp 67840u32) then (Unicode.is_word_947 cp) else (Unicode.is_word_950 cp)
-#[partial]
 def Unicode.is_word_952 (cp : U32) : Bool :=
     if (U32.lt 67967u32 cp) then (U32.lt cp 68024u32) else false
-#[partial]
 def Unicode.is_word_953 (cp : U32) : Bool :=
     if (U32.lt 68029u32 cp) then (U32.lt cp 68032u32) else false
-#[partial]
 def Unicode.is_word_954 (cp : U32) : Bool :=
     if (U32.lt 68095u32 cp) then (U32.lt cp 68100u32) else false
-#[partial]
 def Unicode.is_word_955 (cp : U32) : Bool :=
     if (U32.lt cp 68096u32) then (Unicode.is_word_953 cp) else (Unicode.is_word_954 cp)
-#[partial]
 def Unicode.is_word_956 (cp : U32) : Bool :=
     if (U32.lt cp 68030u32) then (Unicode.is_word_952 cp) else (Unicode.is_word_955 cp)
-#[partial]
 def Unicode.is_word_957 (cp : U32) : Bool :=
     if (U32.lt cp 67968u32) then (Unicode.is_word_951 cp) else (Unicode.is_word_956 cp)
-#[partial]
 def Unicode.is_word_958 (cp : U32) : Bool :=
     if (U32.lt cp 67828u32) then (Unicode.is_word_946 cp) else (Unicode.is_word_957 cp)
-#[partial]
 def Unicode.is_word_959 (cp : U32) : Bool :=
     if (U32.lt cp 67639u32) then (Unicode.is_word_935 cp) else (Unicode.is_word_958 cp)
-#[partial]
 def Unicode.is_word_960 (cp : U32) : Bool :=
     if (U32.lt cp 66979u32) then (Unicode.is_word_912 cp) else (Unicode.is_word_959 cp)
-#[partial]
 def Unicode.is_word_961 (cp : U32) : Bool :=
     if (U32.lt cp 65664u32) then (Unicode.is_word_865 cp) else (Unicode.is_word_960 cp)
-#[partial]
 def Unicode.is_word_962 (cp : U32) : Bool :=
     if (U32.lt 68100u32 cp) then (U32.lt cp 68103u32) else false
-#[partial]
 def Unicode.is_word_963 (cp : U32) : Bool :=
     if (U32.lt 68107u32 cp) then (U32.lt cp 68116u32) else false
-#[partial]
 def Unicode.is_word_964 (cp : U32) : Bool :=
     if (U32.lt 68116u32 cp) then (U32.lt cp 68120u32) else false
-#[partial]
 def Unicode.is_word_965 (cp : U32) : Bool :=
     if (U32.lt cp 68117u32) then (Unicode.is_word_963 cp) else (Unicode.is_word_964 cp)
-#[partial]
 def Unicode.is_word_966 (cp : U32) : Bool :=
     if (U32.lt cp 68108u32) then (Unicode.is_word_962 cp) else (Unicode.is_word_965 cp)
-#[partial]
 def Unicode.is_word_967 (cp : U32) : Bool :=
     if (U32.lt 68120u32 cp) then (U32.lt cp 68150u32) else false
-#[partial]
 def Unicode.is_word_968 (cp : U32) : Bool :=
     if (U32.lt 68151u32 cp) then (U32.lt cp 68155u32) else false
-#[partial]
 def Unicode.is_word_969 (cp : U32) : Bool :=
     (U32.beq cp 68159u32)
-#[partial]
 def Unicode.is_word_970 (cp : U32) : Bool :=
     if (U32.lt cp 68159u32) then (Unicode.is_word_968 cp) else (Unicode.is_word_969 cp)
-#[partial]
 def Unicode.is_word_971 (cp : U32) : Bool :=
     if (U32.lt cp 68152u32) then (Unicode.is_word_967 cp) else (Unicode.is_word_970 cp)
-#[partial]
 def Unicode.is_word_972 (cp : U32) : Bool :=
     if (U32.lt cp 68121u32) then (Unicode.is_word_966 cp) else (Unicode.is_word_971 cp)
-#[partial]
 def Unicode.is_word_973 (cp : U32) : Bool :=
     if (U32.lt 68191u32 cp) then (U32.lt cp 68221u32) else false
-#[partial]
 def Unicode.is_word_974 (cp : U32) : Bool :=
     if (U32.lt 68223u32 cp) then (U32.lt cp 68253u32) else false
-#[partial]
 def Unicode.is_word_975 (cp : U32) : Bool :=
     if (U32.lt 68287u32 cp) then (U32.lt cp 68296u32) else false
-#[partial]
 def Unicode.is_word_976 (cp : U32) : Bool :=
     if (U32.lt cp 68288u32) then (Unicode.is_word_974 cp) else (Unicode.is_word_975 cp)
-#[partial]
 def Unicode.is_word_977 (cp : U32) : Bool :=
     if (U32.lt cp 68224u32) then (Unicode.is_word_973 cp) else (Unicode.is_word_976 cp)
-#[partial]
 def Unicode.is_word_978 (cp : U32) : Bool :=
     if (U32.lt 68296u32 cp) then (U32.lt cp 68327u32) else false
-#[partial]
 def Unicode.is_word_979 (cp : U32) : Bool :=
     if (U32.lt 68351u32 cp) then (U32.lt cp 68406u32) else false
-#[partial]
 def Unicode.is_word_980 (cp : U32) : Bool :=
     if (U32.lt 68415u32 cp) then (U32.lt cp 68438u32) else false
-#[partial]
 def Unicode.is_word_981 (cp : U32) : Bool :=
     if (U32.lt cp 68416u32) then (Unicode.is_word_979 cp) else (Unicode.is_word_980 cp)
-#[partial]
 def Unicode.is_word_982 (cp : U32) : Bool :=
     if (U32.lt cp 68352u32) then (Unicode.is_word_978 cp) else (Unicode.is_word_981 cp)
-#[partial]
 def Unicode.is_word_983 (cp : U32) : Bool :=
     if (U32.lt cp 68297u32) then (Unicode.is_word_977 cp) else (Unicode.is_word_982 cp)
-#[partial]
 def Unicode.is_word_984 (cp : U32) : Bool :=
     if (U32.lt cp 68192u32) then (Unicode.is_word_972 cp) else (Unicode.is_word_983 cp)
-#[partial]
 def Unicode.is_word_985 (cp : U32) : Bool :=
     if (U32.lt 68447u32 cp) then (U32.lt cp 68467u32) else false
-#[partial]
 def Unicode.is_word_986 (cp : U32) : Bool :=
     if (U32.lt 68479u32 cp) then (U32.lt cp 68498u32) else false
-#[partial]
 def Unicode.is_word_987 (cp : U32) : Bool :=
     if (U32.lt 68607u32 cp) then (U32.lt cp 68681u32) else false
-#[partial]
 def Unicode.is_word_988 (cp : U32) : Bool :=
     if (U32.lt cp 68608u32) then (Unicode.is_word_986 cp) else (Unicode.is_word_987 cp)
-#[partial]
 def Unicode.is_word_989 (cp : U32) : Bool :=
     if (U32.lt cp 68480u32) then (Unicode.is_word_985 cp) else (Unicode.is_word_988 cp)
-#[partial]
 def Unicode.is_word_990 (cp : U32) : Bool :=
     if (U32.lt 68735u32 cp) then (U32.lt cp 68787u32) else false
-#[partial]
 def Unicode.is_word_991 (cp : U32) : Bool :=
     if (U32.lt 68799u32 cp) then (U32.lt cp 68851u32) else false
-#[partial]
 def Unicode.is_word_992 (cp : U32) : Bool :=
     if (U32.lt 68863u32 cp) then (U32.lt cp 68904u32) else false
-#[partial]
 def Unicode.is_word_993 (cp : U32) : Bool :=
     if (U32.lt cp 68864u32) then (Unicode.is_word_991 cp) else (Unicode.is_word_992 cp)
-#[partial]
 def Unicode.is_word_994 (cp : U32) : Bool :=
     if (U32.lt cp 68800u32) then (Unicode.is_word_990 cp) else (Unicode.is_word_993 cp)
-#[partial]
 def Unicode.is_word_995 (cp : U32) : Bool :=
     if (U32.lt cp 68736u32) then (Unicode.is_word_989 cp) else (Unicode.is_word_994 cp)
-#[partial]
 def Unicode.is_word_996 (cp : U32) : Bool :=
     if (U32.lt 68911u32 cp) then (U32.lt cp 68922u32) else false
-#[partial]
 def Unicode.is_word_997 (cp : U32) : Bool :=
     if (U32.lt 69247u32 cp) then (U32.lt cp 69290u32) else false
-#[partial]
 def Unicode.is_word_998 (cp : U32) : Bool :=
     if (U32.lt 69290u32 cp) then (U32.lt cp 69293u32) else false
-#[partial]
 def Unicode.is_word_999 (cp : U32) : Bool :=
     if (U32.lt cp 69291u32) then (Unicode.is_word_997 cp) else (Unicode.is_word_998 cp)
-#[partial]
 def Unicode.is_word_1000 (cp : U32) : Bool :=
     if (U32.lt cp 69248u32) then (Unicode.is_word_996 cp) else (Unicode.is_word_999 cp)
-#[partial]
 def Unicode.is_word_1001 (cp : U32) : Bool :=
     if (U32.lt 69295u32 cp) then (U32.lt cp 69298u32) else false
-#[partial]
 def Unicode.is_word_1002 (cp : U32) : Bool :=
     if (U32.lt 69372u32 cp) then (U32.lt cp 69405u32) else false
-#[partial]
 def Unicode.is_word_1003 (cp : U32) : Bool :=
     (U32.beq cp 69415u32)
-#[partial]
 def Unicode.is_word_1004 (cp : U32) : Bool :=
     if (U32.lt cp 69415u32) then (Unicode.is_word_1002 cp) else (Unicode.is_word_1003 cp)
-#[partial]
 def Unicode.is_word_1005 (cp : U32) : Bool :=
     if (U32.lt cp 69373u32) then (Unicode.is_word_1001 cp) else (Unicode.is_word_1004 cp)
-#[partial]
 def Unicode.is_word_1006 (cp : U32) : Bool :=
     if (U32.lt cp 69296u32) then (Unicode.is_word_1000 cp) else (Unicode.is_word_1005 cp)
-#[partial]
 def Unicode.is_word_1007 (cp : U32) : Bool :=
     if (U32.lt cp 68912u32) then (Unicode.is_word_995 cp) else (Unicode.is_word_1006 cp)
-#[partial]
 def Unicode.is_word_1008 (cp : U32) : Bool :=
     if (U32.lt cp 68448u32) then (Unicode.is_word_984 cp) else (Unicode.is_word_1007 cp)
-#[partial]
 def Unicode.is_word_1009 (cp : U32) : Bool :=
     if (U32.lt 69423u32 cp) then (U32.lt cp 69457u32) else false
-#[partial]
 def Unicode.is_word_1010 (cp : U32) : Bool :=
     if (U32.lt 69487u32 cp) then (U32.lt cp 69510u32) else false
-#[partial]
 def Unicode.is_word_1011 (cp : U32) : Bool :=
     if (U32.lt 69551u32 cp) then (U32.lt cp 69573u32) else false
-#[partial]
 def Unicode.is_word_1012 (cp : U32) : Bool :=
     if (U32.lt cp 69552u32) then (Unicode.is_word_1010 cp) else (Unicode.is_word_1011 cp)
-#[partial]
 def Unicode.is_word_1013 (cp : U32) : Bool :=
     if (U32.lt cp 69488u32) then (Unicode.is_word_1009 cp) else (Unicode.is_word_1012 cp)
-#[partial]
 def Unicode.is_word_1014 (cp : U32) : Bool :=
     if (U32.lt 69599u32 cp) then (U32.lt cp 69623u32) else false
-#[partial]
 def Unicode.is_word_1015 (cp : U32) : Bool :=
     if (U32.lt 69631u32 cp) then (U32.lt cp 69703u32) else false
-#[partial]
 def Unicode.is_word_1016 (cp : U32) : Bool :=
     if (U32.lt 69733u32 cp) then (U32.lt cp 69750u32) else false
-#[partial]
 def Unicode.is_word_1017 (cp : U32) : Bool :=
     if (U32.lt cp 69734u32) then (Unicode.is_word_1015 cp) else (Unicode.is_word_1016 cp)
-#[partial]
 def Unicode.is_word_1018 (cp : U32) : Bool :=
     if (U32.lt cp 69632u32) then (Unicode.is_word_1014 cp) else (Unicode.is_word_1017 cp)
-#[partial]
 def Unicode.is_word_1019 (cp : U32) : Bool :=
     if (U32.lt cp 69600u32) then (Unicode.is_word_1013 cp) else (Unicode.is_word_1018 cp)
-#[partial]
 def Unicode.is_word_1020 (cp : U32) : Bool :=
     if (U32.lt 69758u32 cp) then (U32.lt cp 69819u32) else false
-#[partial]
 def Unicode.is_word_1021 (cp : U32) : Bool :=
     (U32.beq cp 69826u32)
-#[partial]
 def Unicode.is_word_1022 (cp : U32) : Bool :=
     if (U32.lt 69839u32 cp) then (U32.lt cp 69865u32) else false
-#[partial]
 def Unicode.is_word_1023 (cp : U32) : Bool :=
     if (U32.lt cp 69840u32) then (Unicode.is_word_1021 cp) else (Unicode.is_word_1022 cp)
-#[partial]
 def Unicode.is_word_1024 (cp : U32) : Bool :=
     if (U32.lt cp 69826u32) then (Unicode.is_word_1020 cp) else (Unicode.is_word_1023 cp)
-#[partial]
 def Unicode.is_word_1025 (cp : U32) : Bool :=
     if (U32.lt 69871u32 cp) then (U32.lt cp 69882u32) else false
-#[partial]
 def Unicode.is_word_1026 (cp : U32) : Bool :=
     if (U32.lt 69887u32 cp) then (U32.lt cp 69941u32) else false
-#[partial]
 def Unicode.is_word_1027 (cp : U32) : Bool :=
     if (U32.lt 69941u32 cp) then (U32.lt cp 69952u32) else false
-#[partial]
 def Unicode.is_word_1028 (cp : U32) : Bool :=
     if (U32.lt cp 69942u32) then (Unicode.is_word_1026 cp) else (Unicode.is_word_1027 cp)
-#[partial]
 def Unicode.is_word_1029 (cp : U32) : Bool :=
     if (U32.lt cp 69888u32) then (Unicode.is_word_1025 cp) else (Unicode.is_word_1028 cp)
-#[partial]
 def Unicode.is_word_1030 (cp : U32) : Bool :=
     if (U32.lt cp 69872u32) then (Unicode.is_word_1024 cp) else (Unicode.is_word_1029 cp)
-#[partial]
 def Unicode.is_word_1031 (cp : U32) : Bool :=
     if (U32.lt cp 69759u32) then (Unicode.is_word_1019 cp) else (Unicode.is_word_1030 cp)
-#[partial]
 def Unicode.is_word_1032 (cp : U32) : Bool :=
     if (U32.lt 69955u32 cp) then (U32.lt cp 69960u32) else false
-#[partial]
 def Unicode.is_word_1033 (cp : U32) : Bool :=
     if (U32.lt 69967u32 cp) then (U32.lt cp 70004u32) else false
-#[partial]
 def Unicode.is_word_1034 (cp : U32) : Bool :=
     (U32.beq cp 70006u32)
-#[partial]
 def Unicode.is_word_1035 (cp : U32) : Bool :=
     if (U32.lt cp 70006u32) then (Unicode.is_word_1033 cp) else (Unicode.is_word_1034 cp)
-#[partial]
 def Unicode.is_word_1036 (cp : U32) : Bool :=
     if (U32.lt cp 69968u32) then (Unicode.is_word_1032 cp) else (Unicode.is_word_1035 cp)
-#[partial]
 def Unicode.is_word_1037 (cp : U32) : Bool :=
     if (U32.lt 70015u32 cp) then (U32.lt cp 70085u32) else false
-#[partial]
 def Unicode.is_word_1038 (cp : U32) : Bool :=
     if (U32.lt 70088u32 cp) then (U32.lt cp 70093u32) else false
-#[partial]
 def Unicode.is_word_1039 (cp : U32) : Bool :=
     if (U32.lt 70093u32 cp) then (U32.lt cp 70107u32) else false
-#[partial]
 def Unicode.is_word_1040 (cp : U32) : Bool :=
     if (U32.lt cp 70094u32) then (Unicode.is_word_1038 cp) else (Unicode.is_word_1039 cp)
-#[partial]
 def Unicode.is_word_1041 (cp : U32) : Bool :=
     if (U32.lt cp 70089u32) then (Unicode.is_word_1037 cp) else (Unicode.is_word_1040 cp)
-#[partial]
 def Unicode.is_word_1042 (cp : U32) : Bool :=
     if (U32.lt cp 70016u32) then (Unicode.is_word_1036 cp) else (Unicode.is_word_1041 cp)
-#[partial]
 def Unicode.is_word_1043 (cp : U32) : Bool :=
     (U32.beq cp 70108u32)
-#[partial]
 def Unicode.is_word_1044 (cp : U32) : Bool :=
     if (U32.lt 70143u32 cp) then (U32.lt cp 70162u32) else false
-#[partial]
 def Unicode.is_word_1045 (cp : U32) : Bool :=
     if (U32.lt 70162u32 cp) then (U32.lt cp 70200u32) else false
-#[partial]
 def Unicode.is_word_1046 (cp : U32) : Bool :=
     if (U32.lt cp 70163u32) then (Unicode.is_word_1044 cp) else (Unicode.is_word_1045 cp)
-#[partial]
 def Unicode.is_word_1047 (cp : U32) : Bool :=
     if (U32.lt cp 70144u32) then (Unicode.is_word_1043 cp) else (Unicode.is_word_1046 cp)
-#[partial]
 def Unicode.is_word_1048 (cp : U32) : Bool :=
     if (U32.lt 70205u32 cp) then (U32.lt cp 70210u32) else false
-#[partial]
 def Unicode.is_word_1049 (cp : U32) : Bool :=
     if (U32.lt 70271u32 cp) then (U32.lt cp 70279u32) else false
-#[partial]
 def Unicode.is_word_1050 (cp : U32) : Bool :=
     (U32.beq cp 70280u32)
-#[partial]
 def Unicode.is_word_1051 (cp : U32) : Bool :=
     if (U32.lt cp 70280u32) then (Unicode.is_word_1049 cp) else (Unicode.is_word_1050 cp)
-#[partial]
 def Unicode.is_word_1052 (cp : U32) : Bool :=
     if (U32.lt cp 70272u32) then (Unicode.is_word_1048 cp) else (Unicode.is_word_1051 cp)
-#[partial]
 def Unicode.is_word_1053 (cp : U32) : Bool :=
     if (U32.lt cp 70206u32) then (Unicode.is_word_1047 cp) else (Unicode.is_word_1052 cp)
-#[partial]
 def Unicode.is_word_1054 (cp : U32) : Bool :=
     if (U32.lt cp 70108u32) then (Unicode.is_word_1042 cp) else (Unicode.is_word_1053 cp)
-#[partial]
 def Unicode.is_word_1055 (cp : U32) : Bool :=
     if (U32.lt cp 69956u32) then (Unicode.is_word_1031 cp) else (Unicode.is_word_1054 cp)
-#[partial]
 def Unicode.is_word_1056 (cp : U32) : Bool :=
     if (U32.lt cp 69424u32) then (Unicode.is_word_1008 cp) else (Unicode.is_word_1055 cp)
-#[partial]
 def Unicode.is_word_1057 (cp : U32) : Bool :=
     if (U32.lt 70281u32 cp) then (U32.lt cp 70286u32) else false
-#[partial]
 def Unicode.is_word_1058 (cp : U32) : Bool :=
     if (U32.lt 70286u32 cp) then (U32.lt cp 70302u32) else false
-#[partial]
 def Unicode.is_word_1059 (cp : U32) : Bool :=
     if (U32.lt 70302u32 cp) then (U32.lt cp 70313u32) else false
-#[partial]
 def Unicode.is_word_1060 (cp : U32) : Bool :=
     if (U32.lt cp 70303u32) then (Unicode.is_word_1058 cp) else (Unicode.is_word_1059 cp)
-#[partial]
 def Unicode.is_word_1061 (cp : U32) : Bool :=
     if (U32.lt cp 70287u32) then (Unicode.is_word_1057 cp) else (Unicode.is_word_1060 cp)
-#[partial]
 def Unicode.is_word_1062 (cp : U32) : Bool :=
     if (U32.lt 70319u32 cp) then (U32.lt cp 70379u32) else false
-#[partial]
 def Unicode.is_word_1063 (cp : U32) : Bool :=
     if (U32.lt 70383u32 cp) then (U32.lt cp 70394u32) else false
-#[partial]
 def Unicode.is_word_1064 (cp : U32) : Bool :=
     if (U32.lt 70399u32 cp) then (U32.lt cp 70404u32) else false
-#[partial]
 def Unicode.is_word_1065 (cp : U32) : Bool :=
     if (U32.lt cp 70400u32) then (Unicode.is_word_1063 cp) else (Unicode.is_word_1064 cp)
-#[partial]
 def Unicode.is_word_1066 (cp : U32) : Bool :=
     if (U32.lt cp 70384u32) then (Unicode.is_word_1062 cp) else (Unicode.is_word_1065 cp)
-#[partial]
 def Unicode.is_word_1067 (cp : U32) : Bool :=
     if (U32.lt cp 70320u32) then (Unicode.is_word_1061 cp) else (Unicode.is_word_1066 cp)
-#[partial]
 def Unicode.is_word_1068 (cp : U32) : Bool :=
     if (U32.lt 70404u32 cp) then (U32.lt cp 70413u32) else false
-#[partial]
 def Unicode.is_word_1069 (cp : U32) : Bool :=
     if (U32.lt 70414u32 cp) then (U32.lt cp 70417u32) else false
-#[partial]
 def Unicode.is_word_1070 (cp : U32) : Bool :=
     if (U32.lt 70418u32 cp) then (U32.lt cp 70441u32) else false
-#[partial]
 def Unicode.is_word_1071 (cp : U32) : Bool :=
     if (U32.lt cp 70419u32) then (Unicode.is_word_1069 cp) else (Unicode.is_word_1070 cp)
-#[partial]
 def Unicode.is_word_1072 (cp : U32) : Bool :=
     if (U32.lt cp 70415u32) then (Unicode.is_word_1068 cp) else (Unicode.is_word_1071 cp)
-#[partial]
 def Unicode.is_word_1073 (cp : U32) : Bool :=
     if (U32.lt 70441u32 cp) then (U32.lt cp 70449u32) else false
-#[partial]
 def Unicode.is_word_1074 (cp : U32) : Bool :=
     if (U32.lt 70449u32 cp) then (U32.lt cp 70452u32) else false
-#[partial]
 def Unicode.is_word_1075 (cp : U32) : Bool :=
     if (U32.lt 70452u32 cp) then (U32.lt cp 70458u32) else false
-#[partial]
 def Unicode.is_word_1076 (cp : U32) : Bool :=
     if (U32.lt cp 70453u32) then (Unicode.is_word_1074 cp) else (Unicode.is_word_1075 cp)
-#[partial]
 def Unicode.is_word_1077 (cp : U32) : Bool :=
     if (U32.lt cp 70450u32) then (Unicode.is_word_1073 cp) else (Unicode.is_word_1076 cp)
-#[partial]
 def Unicode.is_word_1078 (cp : U32) : Bool :=
     if (U32.lt cp 70442u32) then (Unicode.is_word_1072 cp) else (Unicode.is_word_1077 cp)
-#[partial]
 def Unicode.is_word_1079 (cp : U32) : Bool :=
     if (U32.lt cp 70405u32) then (Unicode.is_word_1067 cp) else (Unicode.is_word_1078 cp)
-#[partial]
 def Unicode.is_word_1080 (cp : U32) : Bool :=
     if (U32.lt 70458u32 cp) then (U32.lt cp 70469u32) else false
-#[partial]
 def Unicode.is_word_1081 (cp : U32) : Bool :=
     if (U32.lt 70470u32 cp) then (U32.lt cp 70473u32) else false
-#[partial]
 def Unicode.is_word_1082 (cp : U32) : Bool :=
     if (U32.lt 70474u32 cp) then (U32.lt cp 70478u32) else false
-#[partial]
 def Unicode.is_word_1083 (cp : U32) : Bool :=
     if (U32.lt cp 70475u32) then (Unicode.is_word_1081 cp) else (Unicode.is_word_1082 cp)
-#[partial]
 def Unicode.is_word_1084 (cp : U32) : Bool :=
     if (U32.lt cp 70471u32) then (Unicode.is_word_1080 cp) else (Unicode.is_word_1083 cp)
-#[partial]
 def Unicode.is_word_1085 (cp : U32) : Bool :=
     (U32.beq cp 70480u32)
-#[partial]
 def Unicode.is_word_1086 (cp : U32) : Bool :=
     (U32.beq cp 70487u32)
-#[partial]
 def Unicode.is_word_1087 (cp : U32) : Bool :=
     if (U32.lt 70492u32 cp) then (U32.lt cp 70500u32) else false
-#[partial]
 def Unicode.is_word_1088 (cp : U32) : Bool :=
     if (U32.lt cp 70493u32) then (Unicode.is_word_1086 cp) else (Unicode.is_word_1087 cp)
-#[partial]
 def Unicode.is_word_1089 (cp : U32) : Bool :=
     if (U32.lt cp 70487u32) then (Unicode.is_word_1085 cp) else (Unicode.is_word_1088 cp)
-#[partial]
 def Unicode.is_word_1090 (cp : U32) : Bool :=
     if (U32.lt cp 70480u32) then (Unicode.is_word_1084 cp) else (Unicode.is_word_1089 cp)
-#[partial]
 def Unicode.is_word_1091 (cp : U32) : Bool :=
     if (U32.lt 70501u32 cp) then (U32.lt cp 70509u32) else false
-#[partial]
 def Unicode.is_word_1092 (cp : U32) : Bool :=
     if (U32.lt 70511u32 cp) then (U32.lt cp 70517u32) else false
-#[partial]
 def Unicode.is_word_1093 (cp : U32) : Bool :=
     if (U32.lt 70655u32 cp) then (U32.lt cp 70731u32) else false
-#[partial]
 def Unicode.is_word_1094 (cp : U32) : Bool :=
     if (U32.lt cp 70656u32) then (Unicode.is_word_1092 cp) else (Unicode.is_word_1093 cp)
-#[partial]
 def Unicode.is_word_1095 (cp : U32) : Bool :=
     if (U32.lt cp 70512u32) then (Unicode.is_word_1091 cp) else (Unicode.is_word_1094 cp)
-#[partial]
 def Unicode.is_word_1096 (cp : U32) : Bool :=
     if (U32.lt 70735u32 cp) then (U32.lt cp 70746u32) else false
-#[partial]
 def Unicode.is_word_1097 (cp : U32) : Bool :=
     if (U32.lt 70749u32 cp) then (U32.lt cp 70754u32) else false
-#[partial]
 def Unicode.is_word_1098 (cp : U32) : Bool :=
     if (U32.lt 70783u32 cp) then (U32.lt cp 70854u32) else false
-#[partial]
 def Unicode.is_word_1099 (cp : U32) : Bool :=
     if (U32.lt cp 70784u32) then (Unicode.is_word_1097 cp) else (Unicode.is_word_1098 cp)
-#[partial]
 def Unicode.is_word_1100 (cp : U32) : Bool :=
     if (U32.lt cp 70750u32) then (Unicode.is_word_1096 cp) else (Unicode.is_word_1099 cp)
-#[partial]
 def Unicode.is_word_1101 (cp : U32) : Bool :=
     if (U32.lt cp 70736u32) then (Unicode.is_word_1095 cp) else (Unicode.is_word_1100 cp)
-#[partial]
 def Unicode.is_word_1102 (cp : U32) : Bool :=
     if (U32.lt cp 70502u32) then (Unicode.is_word_1090 cp) else (Unicode.is_word_1101 cp)
-#[partial]
 def Unicode.is_word_1103 (cp : U32) : Bool :=
     if (U32.lt cp 70459u32) then (Unicode.is_word_1079 cp) else (Unicode.is_word_1102 cp)
-#[partial]
 def Unicode.is_word_1104 (cp : U32) : Bool :=
     (U32.beq cp 70855u32)
-#[partial]
 def Unicode.is_word_1105 (cp : U32) : Bool :=
     if (U32.lt 70863u32 cp) then (U32.lt cp 70874u32) else false
-#[partial]
 def Unicode.is_word_1106 (cp : U32) : Bool :=
     if (U32.lt 71039u32 cp) then (U32.lt cp 71094u32) else false
-#[partial]
 def Unicode.is_word_1107 (cp : U32) : Bool :=
     if (U32.lt cp 71040u32) then (Unicode.is_word_1105 cp) else (Unicode.is_word_1106 cp)
-#[partial]
 def Unicode.is_word_1108 (cp : U32) : Bool :=
     if (U32.lt cp 70864u32) then (Unicode.is_word_1104 cp) else (Unicode.is_word_1107 cp)
-#[partial]
 def Unicode.is_word_1109 (cp : U32) : Bool :=
     if (U32.lt 71095u32 cp) then (U32.lt cp 71105u32) else false
-#[partial]
 def Unicode.is_word_1110 (cp : U32) : Bool :=
     if (U32.lt 71127u32 cp) then (U32.lt cp 71134u32) else false
-#[partial]
 def Unicode.is_word_1111 (cp : U32) : Bool :=
     if (U32.lt 71167u32 cp) then (U32.lt cp 71233u32) else false
-#[partial]
 def Unicode.is_word_1112 (cp : U32) : Bool :=
     if (U32.lt cp 71168u32) then (Unicode.is_word_1110 cp) else (Unicode.is_word_1111 cp)
-#[partial]
 def Unicode.is_word_1113 (cp : U32) : Bool :=
     if (U32.lt cp 71128u32) then (Unicode.is_word_1109 cp) else (Unicode.is_word_1112 cp)
-#[partial]
 def Unicode.is_word_1114 (cp : U32) : Bool :=
     if (U32.lt cp 71096u32) then (Unicode.is_word_1108 cp) else (Unicode.is_word_1113 cp)
-#[partial]
 def Unicode.is_word_1115 (cp : U32) : Bool :=
     (U32.beq cp 71236u32)
-#[partial]
 def Unicode.is_word_1116 (cp : U32) : Bool :=
     if (U32.lt 71247u32 cp) then (U32.lt cp 71258u32) else false
-#[partial]
 def Unicode.is_word_1117 (cp : U32) : Bool :=
     if (U32.lt 71295u32 cp) then (U32.lt cp 71353u32) else false
-#[partial]
 def Unicode.is_word_1118 (cp : U32) : Bool :=
     if (U32.lt cp 71296u32) then (Unicode.is_word_1116 cp) else (Unicode.is_word_1117 cp)
-#[partial]
 def Unicode.is_word_1119 (cp : U32) : Bool :=
     if (U32.lt cp 71248u32) then (Unicode.is_word_1115 cp) else (Unicode.is_word_1118 cp)
-#[partial]
 def Unicode.is_word_1120 (cp : U32) : Bool :=
     if (U32.lt 71359u32 cp) then (U32.lt cp 71370u32) else false
-#[partial]
 def Unicode.is_word_1121 (cp : U32) : Bool :=
     if (U32.lt 71423u32 cp) then (U32.lt cp 71451u32) else false
-#[partial]
 def Unicode.is_word_1122 (cp : U32) : Bool :=
     if (U32.lt 71452u32 cp) then (U32.lt cp 71468u32) else false
-#[partial]
 def Unicode.is_word_1123 (cp : U32) : Bool :=
     if (U32.lt cp 71453u32) then (Unicode.is_word_1121 cp) else (Unicode.is_word_1122 cp)
-#[partial]
 def Unicode.is_word_1124 (cp : U32) : Bool :=
     if (U32.lt cp 71424u32) then (Unicode.is_word_1120 cp) else (Unicode.is_word_1123 cp)
-#[partial]
 def Unicode.is_word_1125 (cp : U32) : Bool :=
     if (U32.lt cp 71360u32) then (Unicode.is_word_1119 cp) else (Unicode.is_word_1124 cp)
-#[partial]
 def Unicode.is_word_1126 (cp : U32) : Bool :=
     if (U32.lt cp 71236u32) then (Unicode.is_word_1114 cp) else (Unicode.is_word_1125 cp)
-#[partial]
 def Unicode.is_word_1127 (cp : U32) : Bool :=
     if (U32.lt 71471u32 cp) then (U32.lt cp 71482u32) else false
-#[partial]
 def Unicode.is_word_1128 (cp : U32) : Bool :=
     if (U32.lt 71487u32 cp) then (U32.lt cp 71495u32) else false
-#[partial]
 def Unicode.is_word_1129 (cp : U32) : Bool :=
     if (U32.lt 71679u32 cp) then (U32.lt cp 71739u32) else false
-#[partial]
 def Unicode.is_word_1130 (cp : U32) : Bool :=
     if (U32.lt cp 71680u32) then (Unicode.is_word_1128 cp) else (Unicode.is_word_1129 cp)
-#[partial]
 def Unicode.is_word_1131 (cp : U32) : Bool :=
     if (U32.lt cp 71488u32) then (Unicode.is_word_1127 cp) else (Unicode.is_word_1130 cp)
-#[partial]
 def Unicode.is_word_1132 (cp : U32) : Bool :=
     if (U32.lt 71839u32 cp) then (U32.lt cp 71914u32) else false
-#[partial]
 def Unicode.is_word_1133 (cp : U32) : Bool :=
     if (U32.lt 71934u32 cp) then (U32.lt cp 71943u32) else false
-#[partial]
 def Unicode.is_word_1134 (cp : U32) : Bool :=
     (U32.beq cp 71945u32)
-#[partial]
 def Unicode.is_word_1135 (cp : U32) : Bool :=
     if (U32.lt cp 71945u32) then (Unicode.is_word_1133 cp) else (Unicode.is_word_1134 cp)
-#[partial]
 def Unicode.is_word_1136 (cp : U32) : Bool :=
     if (U32.lt cp 71935u32) then (Unicode.is_word_1132 cp) else (Unicode.is_word_1135 cp)
-#[partial]
 def Unicode.is_word_1137 (cp : U32) : Bool :=
     if (U32.lt cp 71840u32) then (Unicode.is_word_1131 cp) else (Unicode.is_word_1136 cp)
-#[partial]
 def Unicode.is_word_1138 (cp : U32) : Bool :=
     if (U32.lt 71947u32 cp) then (U32.lt cp 71956u32) else false
-#[partial]
 def Unicode.is_word_1139 (cp : U32) : Bool :=
     if (U32.lt 71956u32 cp) then (U32.lt cp 71959u32) else false
-#[partial]
 def Unicode.is_word_1140 (cp : U32) : Bool :=
     if (U32.lt 71959u32 cp) then (U32.lt cp 71990u32) else false
-#[partial]
 def Unicode.is_word_1141 (cp : U32) : Bool :=
     if (U32.lt cp 71960u32) then (Unicode.is_word_1139 cp) else (Unicode.is_word_1140 cp)
-#[partial]
 def Unicode.is_word_1142 (cp : U32) : Bool :=
     if (U32.lt cp 71957u32) then (Unicode.is_word_1138 cp) else (Unicode.is_word_1141 cp)
-#[partial]
 def Unicode.is_word_1143 (cp : U32) : Bool :=
     if (U32.lt 71990u32 cp) then (U32.lt cp 71993u32) else false
-#[partial]
 def Unicode.is_word_1144 (cp : U32) : Bool :=
     if (U32.lt 71994u32 cp) then (U32.lt cp 72004u32) else false
-#[partial]
 def Unicode.is_word_1145 (cp : U32) : Bool :=
     if (U32.lt cp 71995u32) then (Unicode.is_word_1143 cp) else (Unicode.is_word_1144 cp)
-#[partial]
 def Unicode.is_word_1146 (cp : U32) : Bool :=
     if (U32.lt 72015u32 cp) then (U32.lt cp 72026u32) else false
-#[partial]
 def Unicode.is_word_1147 (cp : U32) : Bool :=
     if (U32.lt 72095u32 cp) then (U32.lt cp 72104u32) else false
-#[partial]
 def Unicode.is_word_1148 (cp : U32) : Bool :=
     if (U32.lt cp 72096u32) then (Unicode.is_word_1146 cp) else (Unicode.is_word_1147 cp)
-#[partial]
 def Unicode.is_word_1149 (cp : U32) : Bool :=
     if (U32.lt cp 72016u32) then (Unicode.is_word_1145 cp) else (Unicode.is_word_1148 cp)
-#[partial]
 def Unicode.is_word_1150 (cp : U32) : Bool :=
     if (U32.lt cp 71991u32) then (Unicode.is_word_1142 cp) else (Unicode.is_word_1149 cp)
-#[partial]
 def Unicode.is_word_1151 (cp : U32) : Bool :=
     if (U32.lt cp 71948u32) then (Unicode.is_word_1137 cp) else (Unicode.is_word_1150 cp)
-#[partial]
 def Unicode.is_word_1152 (cp : U32) : Bool :=
     if (U32.lt cp 71472u32) then (Unicode.is_word_1126 cp) else (Unicode.is_word_1151 cp)
-#[partial]
 def Unicode.is_word_1153 (cp : U32) : Bool :=
     if (U32.lt cp 70855u32) then (Unicode.is_word_1103 cp) else (Unicode.is_word_1152 cp)
-#[partial]
 def Unicode.is_word_1154 (cp : U32) : Bool :=
     if (U32.lt cp 70282u32) then (Unicode.is_word_1056 cp) else (Unicode.is_word_1153 cp)
-#[partial]
 def Unicode.is_word_1155 (cp : U32) : Bool :=
     if (U32.lt cp 68101u32) then (Unicode.is_word_961 cp) else (Unicode.is_word_1154 cp)
-#[partial]
 def Unicode.is_word_1156 (cp : U32) : Bool :=
     if (U32.lt 72105u32 cp) then (U32.lt cp 72152u32) else false
-#[partial]
 def Unicode.is_word_1157 (cp : U32) : Bool :=
     if (U32.lt 72153u32 cp) then (U32.lt cp 72162u32) else false
-#[partial]
 def Unicode.is_word_1158 (cp : U32) : Bool :=
     if (U32.lt 72162u32 cp) then (U32.lt cp 72165u32) else false
-#[partial]
 def Unicode.is_word_1159 (cp : U32) : Bool :=
     if (U32.lt cp 72163u32) then (Unicode.is_word_1157 cp) else (Unicode.is_word_1158 cp)
-#[partial]
 def Unicode.is_word_1160 (cp : U32) : Bool :=
     if (U32.lt cp 72154u32) then (Unicode.is_word_1156 cp) else (Unicode.is_word_1159 cp)
-#[partial]
 def Unicode.is_word_1161 (cp : U32) : Bool :=
     if (U32.lt 72191u32 cp) then (U32.lt cp 72255u32) else false
-#[partial]
 def Unicode.is_word_1162 (cp : U32) : Bool :=
     (U32.beq cp 72263u32)
-#[partial]
 def Unicode.is_word_1163 (cp : U32) : Bool :=
     if (U32.lt 72271u32 cp) then (U32.lt cp 72346u32) else false
-#[partial]
 def Unicode.is_word_1164 (cp : U32) : Bool :=
     if (U32.lt cp 72272u32) then (Unicode.is_word_1162 cp) else (Unicode.is_word_1163 cp)
-#[partial]
 def Unicode.is_word_1165 (cp : U32) : Bool :=
     if (U32.lt cp 72263u32) then (Unicode.is_word_1161 cp) else (Unicode.is_word_1164 cp)
-#[partial]
 def Unicode.is_word_1166 (cp : U32) : Bool :=
     if (U32.lt cp 72192u32) then (Unicode.is_word_1160 cp) else (Unicode.is_word_1165 cp)
-#[partial]
 def Unicode.is_word_1167 (cp : U32) : Bool :=
     (U32.beq cp 72349u32)
-#[partial]
 def Unicode.is_word_1168 (cp : U32) : Bool :=
     if (U32.lt 72367u32 cp) then (U32.lt cp 72441u32) else false
-#[partial]
 def Unicode.is_word_1169 (cp : U32) : Bool :=
     if (U32.lt 72703u32 cp) then (U32.lt cp 72713u32) else false
-#[partial]
 def Unicode.is_word_1170 (cp : U32) : Bool :=
     if (U32.lt cp 72704u32) then (Unicode.is_word_1168 cp) else (Unicode.is_word_1169 cp)
-#[partial]
 def Unicode.is_word_1171 (cp : U32) : Bool :=
     if (U32.lt cp 72368u32) then (Unicode.is_word_1167 cp) else (Unicode.is_word_1170 cp)
-#[partial]
 def Unicode.is_word_1172 (cp : U32) : Bool :=
     if (U32.lt 72713u32 cp) then (U32.lt cp 72759u32) else false
-#[partial]
 def Unicode.is_word_1173 (cp : U32) : Bool :=
     if (U32.lt 72759u32 cp) then (U32.lt cp 72769u32) else false
-#[partial]
 def Unicode.is_word_1174 (cp : U32) : Bool :=
     if (U32.lt 72783u32 cp) then (U32.lt cp 72794u32) else false
-#[partial]
 def Unicode.is_word_1175 (cp : U32) : Bool :=
     if (U32.lt cp 72784u32) then (Unicode.is_word_1173 cp) else (Unicode.is_word_1174 cp)
-#[partial]
 def Unicode.is_word_1176 (cp : U32) : Bool :=
     if (U32.lt cp 72760u32) then (Unicode.is_word_1172 cp) else (Unicode.is_word_1175 cp)
-#[partial]
 def Unicode.is_word_1177 (cp : U32) : Bool :=
     if (U32.lt cp 72714u32) then (Unicode.is_word_1171 cp) else (Unicode.is_word_1176 cp)
-#[partial]
 def Unicode.is_word_1178 (cp : U32) : Bool :=
     if (U32.lt cp 72349u32) then (Unicode.is_word_1166 cp) else (Unicode.is_word_1177 cp)
-#[partial]
 def Unicode.is_word_1179 (cp : U32) : Bool :=
     if (U32.lt 72817u32 cp) then (U32.lt cp 72848u32) else false
-#[partial]
 def Unicode.is_word_1180 (cp : U32) : Bool :=
     if (U32.lt 72849u32 cp) then (U32.lt cp 72872u32) else false
-#[partial]
 def Unicode.is_word_1181 (cp : U32) : Bool :=
     if (U32.lt 72872u32 cp) then (U32.lt cp 72887u32) else false
-#[partial]
 def Unicode.is_word_1182 (cp : U32) : Bool :=
     if (U32.lt cp 72873u32) then (Unicode.is_word_1180 cp) else (Unicode.is_word_1181 cp)
-#[partial]
 def Unicode.is_word_1183 (cp : U32) : Bool :=
     if (U32.lt cp 72850u32) then (Unicode.is_word_1179 cp) else (Unicode.is_word_1182 cp)
-#[partial]
 def Unicode.is_word_1184 (cp : U32) : Bool :=
     if (U32.lt 72959u32 cp) then (U32.lt cp 72967u32) else false
-#[partial]
 def Unicode.is_word_1185 (cp : U32) : Bool :=
     if (U32.lt 72967u32 cp) then (U32.lt cp 72970u32) else false
-#[partial]
 def Unicode.is_word_1186 (cp : U32) : Bool :=
     if (U32.lt 72970u32 cp) then (U32.lt cp 73015u32) else false
-#[partial]
 def Unicode.is_word_1187 (cp : U32) : Bool :=
     if (U32.lt cp 72971u32) then (Unicode.is_word_1185 cp) else (Unicode.is_word_1186 cp)
-#[partial]
 def Unicode.is_word_1188 (cp : U32) : Bool :=
     if (U32.lt cp 72968u32) then (Unicode.is_word_1184 cp) else (Unicode.is_word_1187 cp)
-#[partial]
 def Unicode.is_word_1189 (cp : U32) : Bool :=
     if (U32.lt cp 72960u32) then (Unicode.is_word_1183 cp) else (Unicode.is_word_1188 cp)
-#[partial]
 def Unicode.is_word_1190 (cp : U32) : Bool :=
     (U32.beq cp 73018u32)
-#[partial]
 def Unicode.is_word_1191 (cp : U32) : Bool :=
     if (U32.lt 73019u32 cp) then (U32.lt cp 73022u32) else false
-#[partial]
 def Unicode.is_word_1192 (cp : U32) : Bool :=
     if (U32.lt 73022u32 cp) then (U32.lt cp 73032u32) else false
-#[partial]
 def Unicode.is_word_1193 (cp : U32) : Bool :=
     if (U32.lt cp 73023u32) then (Unicode.is_word_1191 cp) else (Unicode.is_word_1192 cp)
-#[partial]
 def Unicode.is_word_1194 (cp : U32) : Bool :=
     if (U32.lt cp 73020u32) then (Unicode.is_word_1190 cp) else (Unicode.is_word_1193 cp)
-#[partial]
 def Unicode.is_word_1195 (cp : U32) : Bool :=
     if (U32.lt 73039u32 cp) then (U32.lt cp 73050u32) else false
-#[partial]
 def Unicode.is_word_1196 (cp : U32) : Bool :=
     if (U32.lt 73055u32 cp) then (U32.lt cp 73062u32) else false
-#[partial]
 def Unicode.is_word_1197 (cp : U32) : Bool :=
     if (U32.lt 73062u32 cp) then (U32.lt cp 73065u32) else false
-#[partial]
 def Unicode.is_word_1198 (cp : U32) : Bool :=
     if (U32.lt cp 73063u32) then (Unicode.is_word_1196 cp) else (Unicode.is_word_1197 cp)
-#[partial]
 def Unicode.is_word_1199 (cp : U32) : Bool :=
     if (U32.lt cp 73056u32) then (Unicode.is_word_1195 cp) else (Unicode.is_word_1198 cp)
-#[partial]
 def Unicode.is_word_1200 (cp : U32) : Bool :=
     if (U32.lt cp 73040u32) then (Unicode.is_word_1194 cp) else (Unicode.is_word_1199 cp)
-#[partial]
 def Unicode.is_word_1201 (cp : U32) : Bool :=
     if (U32.lt cp 73018u32) then (Unicode.is_word_1189 cp) else (Unicode.is_word_1200 cp)
-#[partial]
 def Unicode.is_word_1202 (cp : U32) : Bool :=
     if (U32.lt cp 72818u32) then (Unicode.is_word_1178 cp) else (Unicode.is_word_1201 cp)
-#[partial]
 def Unicode.is_word_1203 (cp : U32) : Bool :=
     if (U32.lt 73065u32 cp) then (U32.lt cp 73103u32) else false
-#[partial]
 def Unicode.is_word_1204 (cp : U32) : Bool :=
     if (U32.lt 73103u32 cp) then (U32.lt cp 73106u32) else false
-#[partial]
 def Unicode.is_word_1205 (cp : U32) : Bool :=
     if (U32.lt 73106u32 cp) then (U32.lt cp 73113u32) else false
-#[partial]
 def Unicode.is_word_1206 (cp : U32) : Bool :=
     if (U32.lt cp 73107u32) then (Unicode.is_word_1204 cp) else (Unicode.is_word_1205 cp)
-#[partial]
 def Unicode.is_word_1207 (cp : U32) : Bool :=
     if (U32.lt cp 73104u32) then (Unicode.is_word_1203 cp) else (Unicode.is_word_1206 cp)
-#[partial]
 def Unicode.is_word_1208 (cp : U32) : Bool :=
     if (U32.lt 73119u32 cp) then (U32.lt cp 73130u32) else false
-#[partial]
 def Unicode.is_word_1209 (cp : U32) : Bool :=
     if (U32.lt 73439u32 cp) then (U32.lt cp 73463u32) else false
-#[partial]
 def Unicode.is_word_1210 (cp : U32) : Bool :=
     if (U32.lt 73471u32 cp) then (U32.lt cp 73489u32) else false
-#[partial]
 def Unicode.is_word_1211 (cp : U32) : Bool :=
     if (U32.lt cp 73472u32) then (Unicode.is_word_1209 cp) else (Unicode.is_word_1210 cp)
-#[partial]
 def Unicode.is_word_1212 (cp : U32) : Bool :=
     if (U32.lt cp 73440u32) then (Unicode.is_word_1208 cp) else (Unicode.is_word_1211 cp)
-#[partial]
 def Unicode.is_word_1213 (cp : U32) : Bool :=
     if (U32.lt cp 73120u32) then (Unicode.is_word_1207 cp) else (Unicode.is_word_1212 cp)
-#[partial]
 def Unicode.is_word_1214 (cp : U32) : Bool :=
     if (U32.lt 73489u32 cp) then (U32.lt cp 73531u32) else false
-#[partial]
 def Unicode.is_word_1215 (cp : U32) : Bool :=
     if (U32.lt 73533u32 cp) then (U32.lt cp 73539u32) else false
-#[partial]
 def Unicode.is_word_1216 (cp : U32) : Bool :=
     if (U32.lt 73551u32 cp) then (U32.lt cp 73562u32) else false
-#[partial]
 def Unicode.is_word_1217 (cp : U32) : Bool :=
     if (U32.lt cp 73552u32) then (Unicode.is_word_1215 cp) else (Unicode.is_word_1216 cp)
-#[partial]
 def Unicode.is_word_1218 (cp : U32) : Bool :=
     if (U32.lt cp 73534u32) then (Unicode.is_word_1214 cp) else (Unicode.is_word_1217 cp)
-#[partial]
 def Unicode.is_word_1219 (cp : U32) : Bool :=
     (U32.beq cp 73648u32)
-#[partial]
 def Unicode.is_word_1220 (cp : U32) : Bool :=
     if (U32.lt 73727u32 cp) then (U32.lt cp 74650u32) else false
-#[partial]
 def Unicode.is_word_1221 (cp : U32) : Bool :=
     if (U32.lt 74751u32 cp) then (U32.lt cp 74863u32) else false
-#[partial]
 def Unicode.is_word_1222 (cp : U32) : Bool :=
     if (U32.lt cp 74752u32) then (Unicode.is_word_1220 cp) else (Unicode.is_word_1221 cp)
-#[partial]
 def Unicode.is_word_1223 (cp : U32) : Bool :=
     if (U32.lt cp 73728u32) then (Unicode.is_word_1219 cp) else (Unicode.is_word_1222 cp)
-#[partial]
 def Unicode.is_word_1224 (cp : U32) : Bool :=
     if (U32.lt cp 73648u32) then (Unicode.is_word_1218 cp) else (Unicode.is_word_1223 cp)
-#[partial]
 def Unicode.is_word_1225 (cp : U32) : Bool :=
     if (U32.lt cp 73490u32) then (Unicode.is_word_1213 cp) else (Unicode.is_word_1224 cp)
-#[partial]
 def Unicode.is_word_1226 (cp : U32) : Bool :=
     if (U32.lt 74879u32 cp) then (U32.lt cp 75076u32) else false
-#[partial]
 def Unicode.is_word_1227 (cp : U32) : Bool :=
     if (U32.lt 77711u32 cp) then (U32.lt cp 77809u32) else false
-#[partial]
 def Unicode.is_word_1228 (cp : U32) : Bool :=
     if (U32.lt 77823u32 cp) then (U32.lt cp 78896u32) else false
-#[partial]
 def Unicode.is_word_1229 (cp : U32) : Bool :=
     if (U32.lt cp 77824u32) then (Unicode.is_word_1227 cp) else (Unicode.is_word_1228 cp)
-#[partial]
 def Unicode.is_word_1230 (cp : U32) : Bool :=
     if (U32.lt cp 77712u32) then (Unicode.is_word_1226 cp) else (Unicode.is_word_1229 cp)
-#[partial]
 def Unicode.is_word_1231 (cp : U32) : Bool :=
     if (U32.lt 78911u32 cp) then (U32.lt cp 78934u32) else false
-#[partial]
 def Unicode.is_word_1232 (cp : U32) : Bool :=
     if (U32.lt 82943u32 cp) then (U32.lt cp 83527u32) else false
-#[partial]
 def Unicode.is_word_1233 (cp : U32) : Bool :=
     if (U32.lt 92159u32 cp) then (U32.lt cp 92729u32) else false
-#[partial]
 def Unicode.is_word_1234 (cp : U32) : Bool :=
     if (U32.lt cp 92160u32) then (Unicode.is_word_1232 cp) else (Unicode.is_word_1233 cp)
-#[partial]
 def Unicode.is_word_1235 (cp : U32) : Bool :=
     if (U32.lt cp 82944u32) then (Unicode.is_word_1231 cp) else (Unicode.is_word_1234 cp)
-#[partial]
 def Unicode.is_word_1236 (cp : U32) : Bool :=
     if (U32.lt cp 78912u32) then (Unicode.is_word_1230 cp) else (Unicode.is_word_1235 cp)
-#[partial]
 def Unicode.is_word_1237 (cp : U32) : Bool :=
     if (U32.lt 92735u32 cp) then (U32.lt cp 92767u32) else false
-#[partial]
 def Unicode.is_word_1238 (cp : U32) : Bool :=
     if (U32.lt 92767u32 cp) then (U32.lt cp 92778u32) else false
-#[partial]
 def Unicode.is_word_1239 (cp : U32) : Bool :=
     if (U32.lt 92783u32 cp) then (U32.lt cp 92863u32) else false
-#[partial]
 def Unicode.is_word_1240 (cp : U32) : Bool :=
     if (U32.lt cp 92784u32) then (Unicode.is_word_1238 cp) else (Unicode.is_word_1239 cp)
-#[partial]
 def Unicode.is_word_1241 (cp : U32) : Bool :=
     if (U32.lt cp 92768u32) then (Unicode.is_word_1237 cp) else (Unicode.is_word_1240 cp)
-#[partial]
 def Unicode.is_word_1242 (cp : U32) : Bool :=
     if (U32.lt 92863u32 cp) then (U32.lt cp 92874u32) else false
-#[partial]
 def Unicode.is_word_1243 (cp : U32) : Bool :=
     if (U32.lt 92879u32 cp) then (U32.lt cp 92910u32) else false
-#[partial]
 def Unicode.is_word_1244 (cp : U32) : Bool :=
     if (U32.lt 92911u32 cp) then (U32.lt cp 92917u32) else false
-#[partial]
 def Unicode.is_word_1245 (cp : U32) : Bool :=
     if (U32.lt cp 92912u32) then (Unicode.is_word_1243 cp) else (Unicode.is_word_1244 cp)
-#[partial]
 def Unicode.is_word_1246 (cp : U32) : Bool :=
     if (U32.lt cp 92880u32) then (Unicode.is_word_1242 cp) else (Unicode.is_word_1245 cp)
-#[partial]
 def Unicode.is_word_1247 (cp : U32) : Bool :=
     if (U32.lt cp 92864u32) then (Unicode.is_word_1241 cp) else (Unicode.is_word_1246 cp)
-#[partial]
 def Unicode.is_word_1248 (cp : U32) : Bool :=
     if (U32.lt cp 92736u32) then (Unicode.is_word_1236 cp) else (Unicode.is_word_1247 cp)
-#[partial]
 def Unicode.is_word_1249 (cp : U32) : Bool :=
     if (U32.lt cp 74880u32) then (Unicode.is_word_1225 cp) else (Unicode.is_word_1248 cp)
-#[partial]
 def Unicode.is_word_1250 (cp : U32) : Bool :=
     if (U32.lt cp 73066u32) then (Unicode.is_word_1202 cp) else (Unicode.is_word_1249 cp)
-#[partial]
 def Unicode.is_word_1251 (cp : U32) : Bool :=
     if (U32.lt 92927u32 cp) then (U32.lt cp 92983u32) else false
-#[partial]
 def Unicode.is_word_1252 (cp : U32) : Bool :=
     if (U32.lt 92991u32 cp) then (U32.lt cp 92996u32) else false
-#[partial]
 def Unicode.is_word_1253 (cp : U32) : Bool :=
     if (U32.lt 93007u32 cp) then (U32.lt cp 93018u32) else false
-#[partial]
 def Unicode.is_word_1254 (cp : U32) : Bool :=
     if (U32.lt cp 93008u32) then (Unicode.is_word_1252 cp) else (Unicode.is_word_1253 cp)
-#[partial]
 def Unicode.is_word_1255 (cp : U32) : Bool :=
     if (U32.lt cp 92992u32) then (Unicode.is_word_1251 cp) else (Unicode.is_word_1254 cp)
-#[partial]
 def Unicode.is_word_1256 (cp : U32) : Bool :=
     if (U32.lt 93026u32 cp) then (U32.lt cp 93048u32) else false
-#[partial]
 def Unicode.is_word_1257 (cp : U32) : Bool :=
     if (U32.lt 93052u32 cp) then (U32.lt cp 93072u32) else false
-#[partial]
 def Unicode.is_word_1258 (cp : U32) : Bool :=
     if (U32.lt 93759u32 cp) then (U32.lt cp 93824u32) else false
-#[partial]
 def Unicode.is_word_1259 (cp : U32) : Bool :=
     if (U32.lt cp 93760u32) then (Unicode.is_word_1257 cp) else (Unicode.is_word_1258 cp)
-#[partial]
 def Unicode.is_word_1260 (cp : U32) : Bool :=
     if (U32.lt cp 93053u32) then (Unicode.is_word_1256 cp) else (Unicode.is_word_1259 cp)
-#[partial]
 def Unicode.is_word_1261 (cp : U32) : Bool :=
     if (U32.lt cp 93027u32) then (Unicode.is_word_1255 cp) else (Unicode.is_word_1260 cp)
-#[partial]
 def Unicode.is_word_1262 (cp : U32) : Bool :=
     if (U32.lt 93951u32 cp) then (U32.lt cp 94027u32) else false
-#[partial]
 def Unicode.is_word_1263 (cp : U32) : Bool :=
     if (U32.lt 94030u32 cp) then (U32.lt cp 94088u32) else false
-#[partial]
 def Unicode.is_word_1264 (cp : U32) : Bool :=
     if (U32.lt 94094u32 cp) then (U32.lt cp 94112u32) else false
-#[partial]
 def Unicode.is_word_1265 (cp : U32) : Bool :=
     if (U32.lt cp 94095u32) then (Unicode.is_word_1263 cp) else (Unicode.is_word_1264 cp)
-#[partial]
 def Unicode.is_word_1266 (cp : U32) : Bool :=
     if (U32.lt cp 94031u32) then (Unicode.is_word_1262 cp) else (Unicode.is_word_1265 cp)
-#[partial]
 def Unicode.is_word_1267 (cp : U32) : Bool :=
     if (U32.lt 94175u32 cp) then (U32.lt cp 94178u32) else false
-#[partial]
 def Unicode.is_word_1268 (cp : U32) : Bool :=
     if (U32.lt 94178u32 cp) then (U32.lt cp 94181u32) else false
-#[partial]
 def Unicode.is_word_1269 (cp : U32) : Bool :=
     if (U32.lt 94191u32 cp) then (U32.lt cp 94194u32) else false
-#[partial]
 def Unicode.is_word_1270 (cp : U32) : Bool :=
     if (U32.lt cp 94192u32) then (Unicode.is_word_1268 cp) else (Unicode.is_word_1269 cp)
-#[partial]
 def Unicode.is_word_1271 (cp : U32) : Bool :=
     if (U32.lt cp 94179u32) then (Unicode.is_word_1267 cp) else (Unicode.is_word_1270 cp)
-#[partial]
 def Unicode.is_word_1272 (cp : U32) : Bool :=
     if (U32.lt cp 94176u32) then (Unicode.is_word_1266 cp) else (Unicode.is_word_1271 cp)
-#[partial]
 def Unicode.is_word_1273 (cp : U32) : Bool :=
     if (U32.lt cp 93952u32) then (Unicode.is_word_1261 cp) else (Unicode.is_word_1272 cp)
-#[partial]
 def Unicode.is_word_1274 (cp : U32) : Bool :=
     if (U32.lt 94207u32 cp) then (U32.lt cp 100344u32) else false
-#[partial]
 def Unicode.is_word_1275 (cp : U32) : Bool :=
     if (U32.lt 100351u32 cp) then (U32.lt cp 101590u32) else false
-#[partial]
 def Unicode.is_word_1276 (cp : U32) : Bool :=
     if (U32.lt 101631u32 cp) then (U32.lt cp 101641u32) else false
-#[partial]
 def Unicode.is_word_1277 (cp : U32) : Bool :=
     if (U32.lt cp 101632u32) then (Unicode.is_word_1275 cp) else (Unicode.is_word_1276 cp)
-#[partial]
 def Unicode.is_word_1278 (cp : U32) : Bool :=
     if (U32.lt cp 100352u32) then (Unicode.is_word_1274 cp) else (Unicode.is_word_1277 cp)
-#[partial]
 def Unicode.is_word_1279 (cp : U32) : Bool :=
     if (U32.lt 110575u32 cp) then (U32.lt cp 110580u32) else false
-#[partial]
 def Unicode.is_word_1280 (cp : U32) : Bool :=
     if (U32.lt 110580u32 cp) then (U32.lt cp 110588u32) else false
-#[partial]
 def Unicode.is_word_1281 (cp : U32) : Bool :=
     if (U32.lt 110588u32 cp) then (U32.lt cp 110591u32) else false
-#[partial]
 def Unicode.is_word_1282 (cp : U32) : Bool :=
     if (U32.lt cp 110589u32) then (Unicode.is_word_1280 cp) else (Unicode.is_word_1281 cp)
-#[partial]
 def Unicode.is_word_1283 (cp : U32) : Bool :=
     if (U32.lt cp 110581u32) then (Unicode.is_word_1279 cp) else (Unicode.is_word_1282 cp)
-#[partial]
 def Unicode.is_word_1284 (cp : U32) : Bool :=
     if (U32.lt cp 110576u32) then (Unicode.is_word_1278 cp) else (Unicode.is_word_1283 cp)
-#[partial]
 def Unicode.is_word_1285 (cp : U32) : Bool :=
     if (U32.lt 110591u32 cp) then (U32.lt cp 110883u32) else false
-#[partial]
 def Unicode.is_word_1286 (cp : U32) : Bool :=
     (U32.beq cp 110898u32)
-#[partial]
 def Unicode.is_word_1287 (cp : U32) : Bool :=
     if (U32.lt 110927u32 cp) then (U32.lt cp 110931u32) else false
-#[partial]
 def Unicode.is_word_1288 (cp : U32) : Bool :=
     if (U32.lt cp 110928u32) then (Unicode.is_word_1286 cp) else (Unicode.is_word_1287 cp)
-#[partial]
 def Unicode.is_word_1289 (cp : U32) : Bool :=
     if (U32.lt cp 110898u32) then (Unicode.is_word_1285 cp) else (Unicode.is_word_1288 cp)
-#[partial]
 def Unicode.is_word_1290 (cp : U32) : Bool :=
     (U32.beq cp 110933u32)
-#[partial]
 def Unicode.is_word_1291 (cp : U32) : Bool :=
     if (U32.lt 110947u32 cp) then (U32.lt cp 110952u32) else false
-#[partial]
 def Unicode.is_word_1292 (cp : U32) : Bool :=
     if (U32.lt 110959u32 cp) then (U32.lt cp 111356u32) else false
-#[partial]
 def Unicode.is_word_1293 (cp : U32) : Bool :=
     if (U32.lt cp 110960u32) then (Unicode.is_word_1291 cp) else (Unicode.is_word_1292 cp)
-#[partial]
 def Unicode.is_word_1294 (cp : U32) : Bool :=
     if (U32.lt cp 110948u32) then (Unicode.is_word_1290 cp) else (Unicode.is_word_1293 cp)
-#[partial]
 def Unicode.is_word_1295 (cp : U32) : Bool :=
     if (U32.lt cp 110933u32) then (Unicode.is_word_1289 cp) else (Unicode.is_word_1294 cp)
-#[partial]
 def Unicode.is_word_1296 (cp : U32) : Bool :=
     if (U32.lt cp 110592u32) then (Unicode.is_word_1284 cp) else (Unicode.is_word_1295 cp)
-#[partial]
 def Unicode.is_word_1297 (cp : U32) : Bool :=
     if (U32.lt cp 94208u32) then (Unicode.is_word_1273 cp) else (Unicode.is_word_1296 cp)
-#[partial]
 def Unicode.is_word_1298 (cp : U32) : Bool :=
     if (U32.lt 113663u32 cp) then (U32.lt cp 113771u32) else false
-#[partial]
 def Unicode.is_word_1299 (cp : U32) : Bool :=
     if (U32.lt 113775u32 cp) then (U32.lt cp 113789u32) else false
-#[partial]
 def Unicode.is_word_1300 (cp : U32) : Bool :=
     if (U32.lt 113791u32 cp) then (U32.lt cp 113801u32) else false
-#[partial]
 def Unicode.is_word_1301 (cp : U32) : Bool :=
     if (U32.lt cp 113792u32) then (Unicode.is_word_1299 cp) else (Unicode.is_word_1300 cp)
-#[partial]
 def Unicode.is_word_1302 (cp : U32) : Bool :=
     if (U32.lt cp 113776u32) then (Unicode.is_word_1298 cp) else (Unicode.is_word_1301 cp)
-#[partial]
 def Unicode.is_word_1303 (cp : U32) : Bool :=
     if (U32.lt 113807u32 cp) then (U32.lt cp 113818u32) else false
-#[partial]
 def Unicode.is_word_1304 (cp : U32) : Bool :=
     if (U32.lt 113820u32 cp) then (U32.lt cp 113823u32) else false
-#[partial]
 def Unicode.is_word_1305 (cp : U32) : Bool :=
     if (U32.lt 118527u32 cp) then (U32.lt cp 118574u32) else false
-#[partial]
 def Unicode.is_word_1306 (cp : U32) : Bool :=
     if (U32.lt cp 118528u32) then (Unicode.is_word_1304 cp) else (Unicode.is_word_1305 cp)
-#[partial]
 def Unicode.is_word_1307 (cp : U32) : Bool :=
     if (U32.lt cp 113821u32) then (Unicode.is_word_1303 cp) else (Unicode.is_word_1306 cp)
-#[partial]
 def Unicode.is_word_1308 (cp : U32) : Bool :=
     if (U32.lt cp 113808u32) then (Unicode.is_word_1302 cp) else (Unicode.is_word_1307 cp)
-#[partial]
 def Unicode.is_word_1309 (cp : U32) : Bool :=
     if (U32.lt 118575u32 cp) then (U32.lt cp 118599u32) else false
-#[partial]
 def Unicode.is_word_1310 (cp : U32) : Bool :=
     if (U32.lt 119140u32 cp) then (U32.lt cp 119146u32) else false
-#[partial]
 def Unicode.is_word_1311 (cp : U32) : Bool :=
     if (U32.lt 119148u32 cp) then (U32.lt cp 119155u32) else false
-#[partial]
 def Unicode.is_word_1312 (cp : U32) : Bool :=
     if (U32.lt cp 119149u32) then (Unicode.is_word_1310 cp) else (Unicode.is_word_1311 cp)
-#[partial]
 def Unicode.is_word_1313 (cp : U32) : Bool :=
     if (U32.lt cp 119141u32) then (Unicode.is_word_1309 cp) else (Unicode.is_word_1312 cp)
-#[partial]
 def Unicode.is_word_1314 (cp : U32) : Bool :=
     if (U32.lt 119162u32 cp) then (U32.lt cp 119171u32) else false
-#[partial]
 def Unicode.is_word_1315 (cp : U32) : Bool :=
     if (U32.lt 119172u32 cp) then (U32.lt cp 119180u32) else false
-#[partial]
 def Unicode.is_word_1316 (cp : U32) : Bool :=
     if (U32.lt 119209u32 cp) then (U32.lt cp 119214u32) else false
-#[partial]
 def Unicode.is_word_1317 (cp : U32) : Bool :=
     if (U32.lt cp 119210u32) then (Unicode.is_word_1315 cp) else (Unicode.is_word_1316 cp)
-#[partial]
 def Unicode.is_word_1318 (cp : U32) : Bool :=
     if (U32.lt cp 119173u32) then (Unicode.is_word_1314 cp) else (Unicode.is_word_1317 cp)
-#[partial]
 def Unicode.is_word_1319 (cp : U32) : Bool :=
     if (U32.lt cp 119163u32) then (Unicode.is_word_1313 cp) else (Unicode.is_word_1318 cp)
-#[partial]
 def Unicode.is_word_1320 (cp : U32) : Bool :=
     if (U32.lt cp 118576u32) then (Unicode.is_word_1308 cp) else (Unicode.is_word_1319 cp)
-#[partial]
 def Unicode.is_word_1321 (cp : U32) : Bool :=
     if (U32.lt 119361u32 cp) then (U32.lt cp 119365u32) else false
-#[partial]
 def Unicode.is_word_1322 (cp : U32) : Bool :=
     if (U32.lt 119807u32 cp) then (U32.lt cp 119893u32) else false
-#[partial]
 def Unicode.is_word_1323 (cp : U32) : Bool :=
     if (U32.lt 119893u32 cp) then (U32.lt cp 119965u32) else false
-#[partial]
 def Unicode.is_word_1324 (cp : U32) : Bool :=
     if (U32.lt cp 119894u32) then (Unicode.is_word_1322 cp) else (Unicode.is_word_1323 cp)
-#[partial]
 def Unicode.is_word_1325 (cp : U32) : Bool :=
     if (U32.lt cp 119808u32) then (Unicode.is_word_1321 cp) else (Unicode.is_word_1324 cp)
-#[partial]
 def Unicode.is_word_1326 (cp : U32) : Bool :=
     if (U32.lt 119965u32 cp) then (U32.lt cp 119968u32) else false
-#[partial]
 def Unicode.is_word_1327 (cp : U32) : Bool :=
     (U32.beq cp 119970u32)
-#[partial]
 def Unicode.is_word_1328 (cp : U32) : Bool :=
     if (U32.lt 119972u32 cp) then (U32.lt cp 119975u32) else false
-#[partial]
 def Unicode.is_word_1329 (cp : U32) : Bool :=
     if (U32.lt cp 119973u32) then (Unicode.is_word_1327 cp) else (Unicode.is_word_1328 cp)
-#[partial]
 def Unicode.is_word_1330 (cp : U32) : Bool :=
     if (U32.lt cp 119970u32) then (Unicode.is_word_1326 cp) else (Unicode.is_word_1329 cp)
-#[partial]
 def Unicode.is_word_1331 (cp : U32) : Bool :=
     if (U32.lt cp 119966u32) then (Unicode.is_word_1325 cp) else (Unicode.is_word_1330 cp)
-#[partial]
 def Unicode.is_word_1332 (cp : U32) : Bool :=
     if (U32.lt 119976u32 cp) then (U32.lt cp 119981u32) else false
-#[partial]
 def Unicode.is_word_1333 (cp : U32) : Bool :=
     if (U32.lt 119981u32 cp) then (U32.lt cp 119994u32) else false
-#[partial]
 def Unicode.is_word_1334 (cp : U32) : Bool :=
     (U32.beq cp 119995u32)
-#[partial]
 def Unicode.is_word_1335 (cp : U32) : Bool :=
     if (U32.lt cp 119995u32) then (Unicode.is_word_1333 cp) else (Unicode.is_word_1334 cp)
-#[partial]
 def Unicode.is_word_1336 (cp : U32) : Bool :=
     if (U32.lt cp 119982u32) then (Unicode.is_word_1332 cp) else (Unicode.is_word_1335 cp)
-#[partial]
 def Unicode.is_word_1337 (cp : U32) : Bool :=
     if (U32.lt 119996u32 cp) then (U32.lt cp 120004u32) else false
-#[partial]
 def Unicode.is_word_1338 (cp : U32) : Bool :=
     if (U32.lt 120004u32 cp) then (U32.lt cp 120070u32) else false
-#[partial]
 def Unicode.is_word_1339 (cp : U32) : Bool :=
     if (U32.lt 120070u32 cp) then (U32.lt cp 120075u32) else false
-#[partial]
 def Unicode.is_word_1340 (cp : U32) : Bool :=
     if (U32.lt cp 120071u32) then (Unicode.is_word_1338 cp) else (Unicode.is_word_1339 cp)
-#[partial]
 def Unicode.is_word_1341 (cp : U32) : Bool :=
     if (U32.lt cp 120005u32) then (Unicode.is_word_1337 cp) else (Unicode.is_word_1340 cp)
-#[partial]
 def Unicode.is_word_1342 (cp : U32) : Bool :=
     if (U32.lt cp 119997u32) then (Unicode.is_word_1336 cp) else (Unicode.is_word_1341 cp)
-#[partial]
 def Unicode.is_word_1343 (cp : U32) : Bool :=
     if (U32.lt cp 119977u32) then (Unicode.is_word_1331 cp) else (Unicode.is_word_1342 cp)
-#[partial]
 def Unicode.is_word_1344 (cp : U32) : Bool :=
     if (U32.lt cp 119362u32) then (Unicode.is_word_1320 cp) else (Unicode.is_word_1343 cp)
-#[partial]
 def Unicode.is_word_1345 (cp : U32) : Bool :=
     if (U32.lt cp 113664u32) then (Unicode.is_word_1297 cp) else (Unicode.is_word_1344 cp)
-#[partial]
 def Unicode.is_word_1346 (cp : U32) : Bool :=
     if (U32.lt cp 92928u32) then (Unicode.is_word_1250 cp) else (Unicode.is_word_1345 cp)
-#[partial]
 def Unicode.is_word_1347 (cp : U32) : Bool :=
     if (U32.lt 120076u32 cp) then (U32.lt cp 120085u32) else false
-#[partial]
 def Unicode.is_word_1348 (cp : U32) : Bool :=
     if (U32.lt 120085u32 cp) then (U32.lt cp 120093u32) else false
-#[partial]
 def Unicode.is_word_1349 (cp : U32) : Bool :=
     if (U32.lt 120093u32 cp) then (U32.lt cp 120122u32) else false
-#[partial]
 def Unicode.is_word_1350 (cp : U32) : Bool :=
     if (U32.lt cp 120094u32) then (Unicode.is_word_1348 cp) else (Unicode.is_word_1349 cp)
-#[partial]
 def Unicode.is_word_1351 (cp : U32) : Bool :=
     if (U32.lt cp 120086u32) then (Unicode.is_word_1347 cp) else (Unicode.is_word_1350 cp)
-#[partial]
 def Unicode.is_word_1352 (cp : U32) : Bool :=
     if (U32.lt 120122u32 cp) then (U32.lt cp 120127u32) else false
-#[partial]
 def Unicode.is_word_1353 (cp : U32) : Bool :=
     if (U32.lt 120127u32 cp) then (U32.lt cp 120133u32) else false
-#[partial]
 def Unicode.is_word_1354 (cp : U32) : Bool :=
     (U32.beq cp 120134u32)
-#[partial]
 def Unicode.is_word_1355 (cp : U32) : Bool :=
     if (U32.lt cp 120134u32) then (Unicode.is_word_1353 cp) else (Unicode.is_word_1354 cp)
-#[partial]
 def Unicode.is_word_1356 (cp : U32) : Bool :=
     if (U32.lt cp 120128u32) then (Unicode.is_word_1352 cp) else (Unicode.is_word_1355 cp)
-#[partial]
 def Unicode.is_word_1357 (cp : U32) : Bool :=
     if (U32.lt cp 120123u32) then (Unicode.is_word_1351 cp) else (Unicode.is_word_1356 cp)
-#[partial]
 def Unicode.is_word_1358 (cp : U32) : Bool :=
     if (U32.lt 120137u32 cp) then (U32.lt cp 120145u32) else false
-#[partial]
 def Unicode.is_word_1359 (cp : U32) : Bool :=
     if (U32.lt 120145u32 cp) then (U32.lt cp 120486u32) else false
-#[partial]
 def Unicode.is_word_1360 (cp : U32) : Bool :=
     if (U32.lt 120487u32 cp) then (U32.lt cp 120513u32) else false
-#[partial]
 def Unicode.is_word_1361 (cp : U32) : Bool :=
     if (U32.lt cp 120488u32) then (Unicode.is_word_1359 cp) else (Unicode.is_word_1360 cp)
-#[partial]
 def Unicode.is_word_1362 (cp : U32) : Bool :=
     if (U32.lt cp 120146u32) then (Unicode.is_word_1358 cp) else (Unicode.is_word_1361 cp)
-#[partial]
 def Unicode.is_word_1363 (cp : U32) : Bool :=
     if (U32.lt 120513u32 cp) then (U32.lt cp 120539u32) else false
-#[partial]
 def Unicode.is_word_1364 (cp : U32) : Bool :=
     if (U32.lt 120539u32 cp) then (U32.lt cp 120571u32) else false
-#[partial]
 def Unicode.is_word_1365 (cp : U32) : Bool :=
     if (U32.lt 120571u32 cp) then (U32.lt cp 120597u32) else false
-#[partial]
 def Unicode.is_word_1366 (cp : U32) : Bool :=
     if (U32.lt cp 120572u32) then (Unicode.is_word_1364 cp) else (Unicode.is_word_1365 cp)
-#[partial]
 def Unicode.is_word_1367 (cp : U32) : Bool :=
     if (U32.lt cp 120540u32) then (Unicode.is_word_1363 cp) else (Unicode.is_word_1366 cp)
-#[partial]
 def Unicode.is_word_1368 (cp : U32) : Bool :=
     if (U32.lt cp 120514u32) then (Unicode.is_word_1362 cp) else (Unicode.is_word_1367 cp)
-#[partial]
 def Unicode.is_word_1369 (cp : U32) : Bool :=
     if (U32.lt cp 120138u32) then (Unicode.is_word_1357 cp) else (Unicode.is_word_1368 cp)
-#[partial]
 def Unicode.is_word_1370 (cp : U32) : Bool :=
     if (U32.lt 120597u32 cp) then (U32.lt cp 120629u32) else false
-#[partial]
 def Unicode.is_word_1371 (cp : U32) : Bool :=
     if (U32.lt 120629u32 cp) then (U32.lt cp 120655u32) else false
-#[partial]
 def Unicode.is_word_1372 (cp : U32) : Bool :=
     if (U32.lt 120655u32 cp) then (U32.lt cp 120687u32) else false
-#[partial]
 def Unicode.is_word_1373 (cp : U32) : Bool :=
     if (U32.lt cp 120656u32) then (Unicode.is_word_1371 cp) else (Unicode.is_word_1372 cp)
-#[partial]
 def Unicode.is_word_1374 (cp : U32) : Bool :=
     if (U32.lt cp 120630u32) then (Unicode.is_word_1370 cp) else (Unicode.is_word_1373 cp)
-#[partial]
 def Unicode.is_word_1375 (cp : U32) : Bool :=
     if (U32.lt 120687u32 cp) then (U32.lt cp 120713u32) else false
-#[partial]
 def Unicode.is_word_1376 (cp : U32) : Bool :=
     if (U32.lt 120713u32 cp) then (U32.lt cp 120745u32) else false
-#[partial]
 def Unicode.is_word_1377 (cp : U32) : Bool :=
     if (U32.lt 120745u32 cp) then (U32.lt cp 120771u32) else false
-#[partial]
 def Unicode.is_word_1378 (cp : U32) : Bool :=
     if (U32.lt cp 120746u32) then (Unicode.is_word_1376 cp) else (Unicode.is_word_1377 cp)
-#[partial]
 def Unicode.is_word_1379 (cp : U32) : Bool :=
     if (U32.lt cp 120714u32) then (Unicode.is_word_1375 cp) else (Unicode.is_word_1378 cp)
-#[partial]
 def Unicode.is_word_1380 (cp : U32) : Bool :=
     if (U32.lt cp 120688u32) then (Unicode.is_word_1374 cp) else (Unicode.is_word_1379 cp)
-#[partial]
 def Unicode.is_word_1381 (cp : U32) : Bool :=
     if (U32.lt 120771u32 cp) then (U32.lt cp 120780u32) else false
-#[partial]
 def Unicode.is_word_1382 (cp : U32) : Bool :=
     if (U32.lt 120781u32 cp) then (U32.lt cp 120832u32) else false
-#[partial]
 def Unicode.is_word_1383 (cp : U32) : Bool :=
     if (U32.lt 121343u32 cp) then (U32.lt cp 121399u32) else false
-#[partial]
 def Unicode.is_word_1384 (cp : U32) : Bool :=
     if (U32.lt cp 121344u32) then (Unicode.is_word_1382 cp) else (Unicode.is_word_1383 cp)
-#[partial]
 def Unicode.is_word_1385 (cp : U32) : Bool :=
     if (U32.lt cp 120782u32) then (Unicode.is_word_1381 cp) else (Unicode.is_word_1384 cp)
-#[partial]
 def Unicode.is_word_1386 (cp : U32) : Bool :=
     if (U32.lt 121402u32 cp) then (U32.lt cp 121453u32) else false
-#[partial]
 def Unicode.is_word_1387 (cp : U32) : Bool :=
     (U32.beq cp 121461u32)
-#[partial]
 def Unicode.is_word_1388 (cp : U32) : Bool :=
     (U32.beq cp 121476u32)
-#[partial]
 def Unicode.is_word_1389 (cp : U32) : Bool :=
     if (U32.lt cp 121476u32) then (Unicode.is_word_1387 cp) else (Unicode.is_word_1388 cp)
-#[partial]
 def Unicode.is_word_1390 (cp : U32) : Bool :=
     if (U32.lt cp 121461u32) then (Unicode.is_word_1386 cp) else (Unicode.is_word_1389 cp)
-#[partial]
 def Unicode.is_word_1391 (cp : U32) : Bool :=
     if (U32.lt cp 121403u32) then (Unicode.is_word_1385 cp) else (Unicode.is_word_1390 cp)
-#[partial]
 def Unicode.is_word_1392 (cp : U32) : Bool :=
     if (U32.lt cp 120772u32) then (Unicode.is_word_1380 cp) else (Unicode.is_word_1391 cp)
-#[partial]
 def Unicode.is_word_1393 (cp : U32) : Bool :=
     if (U32.lt cp 120598u32) then (Unicode.is_word_1369 cp) else (Unicode.is_word_1392 cp)
-#[partial]
 def Unicode.is_word_1394 (cp : U32) : Bool :=
     if (U32.lt 121498u32 cp) then (U32.lt cp 121504u32) else false
-#[partial]
 def Unicode.is_word_1395 (cp : U32) : Bool :=
     if (U32.lt 121504u32 cp) then (U32.lt cp 121520u32) else false
-#[partial]
 def Unicode.is_word_1396 (cp : U32) : Bool :=
     if (U32.lt 122623u32 cp) then (U32.lt cp 122655u32) else false
-#[partial]
 def Unicode.is_word_1397 (cp : U32) : Bool :=
     if (U32.lt cp 122624u32) then (Unicode.is_word_1395 cp) else (Unicode.is_word_1396 cp)
-#[partial]
 def Unicode.is_word_1398 (cp : U32) : Bool :=
     if (U32.lt cp 121505u32) then (Unicode.is_word_1394 cp) else (Unicode.is_word_1397 cp)
-#[partial]
 def Unicode.is_word_1399 (cp : U32) : Bool :=
     if (U32.lt 122660u32 cp) then (U32.lt cp 122667u32) else false
-#[partial]
 def Unicode.is_word_1400 (cp : U32) : Bool :=
     if (U32.lt 122879u32 cp) then (U32.lt cp 122887u32) else false
-#[partial]
 def Unicode.is_word_1401 (cp : U32) : Bool :=
     if (U32.lt 122887u32 cp) then (U32.lt cp 122905u32) else false
-#[partial]
 def Unicode.is_word_1402 (cp : U32) : Bool :=
     if (U32.lt cp 122888u32) then (Unicode.is_word_1400 cp) else (Unicode.is_word_1401 cp)
-#[partial]
 def Unicode.is_word_1403 (cp : U32) : Bool :=
     if (U32.lt cp 122880u32) then (Unicode.is_word_1399 cp) else (Unicode.is_word_1402 cp)
-#[partial]
 def Unicode.is_word_1404 (cp : U32) : Bool :=
     if (U32.lt cp 122661u32) then (Unicode.is_word_1398 cp) else (Unicode.is_word_1403 cp)
-#[partial]
 def Unicode.is_word_1405 (cp : U32) : Bool :=
     if (U32.lt 122906u32 cp) then (U32.lt cp 122914u32) else false
-#[partial]
 def Unicode.is_word_1406 (cp : U32) : Bool :=
     if (U32.lt 122914u32 cp) then (U32.lt cp 122917u32) else false
-#[partial]
 def Unicode.is_word_1407 (cp : U32) : Bool :=
     if (U32.lt 122917u32 cp) then (U32.lt cp 122923u32) else false
-#[partial]
 def Unicode.is_word_1408 (cp : U32) : Bool :=
     if (U32.lt cp 122918u32) then (Unicode.is_word_1406 cp) else (Unicode.is_word_1407 cp)
-#[partial]
 def Unicode.is_word_1409 (cp : U32) : Bool :=
     if (U32.lt cp 122915u32) then (Unicode.is_word_1405 cp) else (Unicode.is_word_1408 cp)
-#[partial]
 def Unicode.is_word_1410 (cp : U32) : Bool :=
     if (U32.lt 122927u32 cp) then (U32.lt cp 122990u32) else false
-#[partial]
 def Unicode.is_word_1411 (cp : U32) : Bool :=
     (U32.beq cp 123023u32)
-#[partial]
 def Unicode.is_word_1412 (cp : U32) : Bool :=
     if (U32.lt 123135u32 cp) then (U32.lt cp 123181u32) else false
-#[partial]
 def Unicode.is_word_1413 (cp : U32) : Bool :=
     if (U32.lt cp 123136u32) then (Unicode.is_word_1411 cp) else (Unicode.is_word_1412 cp)
-#[partial]
 def Unicode.is_word_1414 (cp : U32) : Bool :=
     if (U32.lt cp 123023u32) then (Unicode.is_word_1410 cp) else (Unicode.is_word_1413 cp)
-#[partial]
 def Unicode.is_word_1415 (cp : U32) : Bool :=
     if (U32.lt cp 122928u32) then (Unicode.is_word_1409 cp) else (Unicode.is_word_1414 cp)
-#[partial]
 def Unicode.is_word_1416 (cp : U32) : Bool :=
     if (U32.lt cp 122907u32) then (Unicode.is_word_1404 cp) else (Unicode.is_word_1415 cp)
-#[partial]
 def Unicode.is_word_1417 (cp : U32) : Bool :=
     if (U32.lt 123183u32 cp) then (U32.lt cp 123198u32) else false
-#[partial]
 def Unicode.is_word_1418 (cp : U32) : Bool :=
     if (U32.lt 123199u32 cp) then (U32.lt cp 123210u32) else false
-#[partial]
 def Unicode.is_word_1419 (cp : U32) : Bool :=
     (U32.beq cp 123214u32)
-#[partial]
 def Unicode.is_word_1420 (cp : U32) : Bool :=
     if (U32.lt cp 123214u32) then (Unicode.is_word_1418 cp) else (Unicode.is_word_1419 cp)
-#[partial]
 def Unicode.is_word_1421 (cp : U32) : Bool :=
     if (U32.lt cp 123200u32) then (Unicode.is_word_1417 cp) else (Unicode.is_word_1420 cp)
-#[partial]
 def Unicode.is_word_1422 (cp : U32) : Bool :=
     if (U32.lt 123535u32 cp) then (U32.lt cp 123567u32) else false
-#[partial]
 def Unicode.is_word_1423 (cp : U32) : Bool :=
     if (U32.lt 123583u32 cp) then (U32.lt cp 123642u32) else false
-#[partial]
 def Unicode.is_word_1424 (cp : U32) : Bool :=
     if (U32.lt 124111u32 cp) then (U32.lt cp 124154u32) else false
-#[partial]
 def Unicode.is_word_1425 (cp : U32) : Bool :=
     if (U32.lt cp 124112u32) then (Unicode.is_word_1423 cp) else (Unicode.is_word_1424 cp)
-#[partial]
 def Unicode.is_word_1426 (cp : U32) : Bool :=
     if (U32.lt cp 123584u32) then (Unicode.is_word_1422 cp) else (Unicode.is_word_1425 cp)
-#[partial]
 def Unicode.is_word_1427 (cp : U32) : Bool :=
     if (U32.lt cp 123536u32) then (Unicode.is_word_1421 cp) else (Unicode.is_word_1426 cp)
-#[partial]
 def Unicode.is_word_1428 (cp : U32) : Bool :=
     if (U32.lt 124895u32 cp) then (U32.lt cp 124903u32) else false
-#[partial]
 def Unicode.is_word_1429 (cp : U32) : Bool :=
     if (U32.lt 124903u32 cp) then (U32.lt cp 124908u32) else false
-#[partial]
 def Unicode.is_word_1430 (cp : U32) : Bool :=
     if (U32.lt 124908u32 cp) then (U32.lt cp 124911u32) else false
-#[partial]
 def Unicode.is_word_1431 (cp : U32) : Bool :=
     if (U32.lt cp 124909u32) then (Unicode.is_word_1429 cp) else (Unicode.is_word_1430 cp)
-#[partial]
 def Unicode.is_word_1432 (cp : U32) : Bool :=
     if (U32.lt cp 124904u32) then (Unicode.is_word_1428 cp) else (Unicode.is_word_1431 cp)
-#[partial]
 def Unicode.is_word_1433 (cp : U32) : Bool :=
     if (U32.lt 124911u32 cp) then (U32.lt cp 124927u32) else false
-#[partial]
 def Unicode.is_word_1434 (cp : U32) : Bool :=
     if (U32.lt 124927u32 cp) then (U32.lt cp 125125u32) else false
-#[partial]
 def Unicode.is_word_1435 (cp : U32) : Bool :=
     if (U32.lt 125135u32 cp) then (U32.lt cp 125143u32) else false
-#[partial]
 def Unicode.is_word_1436 (cp : U32) : Bool :=
     if (U32.lt cp 125136u32) then (Unicode.is_word_1434 cp) else (Unicode.is_word_1435 cp)
-#[partial]
 def Unicode.is_word_1437 (cp : U32) : Bool :=
     if (U32.lt cp 124928u32) then (Unicode.is_word_1433 cp) else (Unicode.is_word_1436 cp)
-#[partial]
 def Unicode.is_word_1438 (cp : U32) : Bool :=
     if (U32.lt cp 124912u32) then (Unicode.is_word_1432 cp) else (Unicode.is_word_1437 cp)
-#[partial]
 def Unicode.is_word_1439 (cp : U32) : Bool :=
     if (U32.lt cp 124896u32) then (Unicode.is_word_1427 cp) else (Unicode.is_word_1438 cp)
-#[partial]
 def Unicode.is_word_1440 (cp : U32) : Bool :=
     if (U32.lt cp 123184u32) then (Unicode.is_word_1416 cp) else (Unicode.is_word_1439 cp)
-#[partial]
 def Unicode.is_word_1441 (cp : U32) : Bool :=
     if (U32.lt cp 121499u32) then (Unicode.is_word_1393 cp) else (Unicode.is_word_1440 cp)
-#[partial]
 def Unicode.is_word_1442 (cp : U32) : Bool :=
     if (U32.lt 125183u32 cp) then (U32.lt cp 125260u32) else false
-#[partial]
 def Unicode.is_word_1443 (cp : U32) : Bool :=
     if (U32.lt 125263u32 cp) then (U32.lt cp 125274u32) else false
-#[partial]
 def Unicode.is_word_1444 (cp : U32) : Bool :=
     if (U32.lt 126463u32 cp) then (U32.lt cp 126468u32) else false
-#[partial]
 def Unicode.is_word_1445 (cp : U32) : Bool :=
     if (U32.lt cp 126464u32) then (Unicode.is_word_1443 cp) else (Unicode.is_word_1444 cp)
-#[partial]
 def Unicode.is_word_1446 (cp : U32) : Bool :=
     if (U32.lt cp 125264u32) then (Unicode.is_word_1442 cp) else (Unicode.is_word_1445 cp)
-#[partial]
 def Unicode.is_word_1447 (cp : U32) : Bool :=
     if (U32.lt 126468u32 cp) then (U32.lt cp 126496u32) else false
-#[partial]
 def Unicode.is_word_1448 (cp : U32) : Bool :=
     if (U32.lt 126496u32 cp) then (U32.lt cp 126499u32) else false
-#[partial]
 def Unicode.is_word_1449 (cp : U32) : Bool :=
     (U32.beq cp 126500u32)
-#[partial]
 def Unicode.is_word_1450 (cp : U32) : Bool :=
     if (U32.lt cp 126500u32) then (Unicode.is_word_1448 cp) else (Unicode.is_word_1449 cp)
-#[partial]
 def Unicode.is_word_1451 (cp : U32) : Bool :=
     if (U32.lt cp 126497u32) then (Unicode.is_word_1447 cp) else (Unicode.is_word_1450 cp)
-#[partial]
 def Unicode.is_word_1452 (cp : U32) : Bool :=
     if (U32.lt cp 126469u32) then (Unicode.is_word_1446 cp) else (Unicode.is_word_1451 cp)
-#[partial]
 def Unicode.is_word_1453 (cp : U32) : Bool :=
     (U32.beq cp 126503u32)
-#[partial]
 def Unicode.is_word_1454 (cp : U32) : Bool :=
     if (U32.lt 126504u32 cp) then (U32.lt cp 126515u32) else false
-#[partial]
 def Unicode.is_word_1455 (cp : U32) : Bool :=
     if (U32.lt 126515u32 cp) then (U32.lt cp 126520u32) else false
-#[partial]
 def Unicode.is_word_1456 (cp : U32) : Bool :=
     if (U32.lt cp 126516u32) then (Unicode.is_word_1454 cp) else (Unicode.is_word_1455 cp)
-#[partial]
 def Unicode.is_word_1457 (cp : U32) : Bool :=
     if (U32.lt cp 126505u32) then (Unicode.is_word_1453 cp) else (Unicode.is_word_1456 cp)
-#[partial]
 def Unicode.is_word_1458 (cp : U32) : Bool :=
     (U32.beq cp 126521u32)
-#[partial]
 def Unicode.is_word_1459 (cp : U32) : Bool :=
     (U32.beq cp 126523u32)
-#[partial]
 def Unicode.is_word_1460 (cp : U32) : Bool :=
     (U32.beq cp 126530u32)
-#[partial]
 def Unicode.is_word_1461 (cp : U32) : Bool :=
     if (U32.lt cp 126530u32) then (Unicode.is_word_1459 cp) else (Unicode.is_word_1460 cp)
-#[partial]
 def Unicode.is_word_1462 (cp : U32) : Bool :=
     if (U32.lt cp 126523u32) then (Unicode.is_word_1458 cp) else (Unicode.is_word_1461 cp)
-#[partial]
 def Unicode.is_word_1463 (cp : U32) : Bool :=
     if (U32.lt cp 126521u32) then (Unicode.is_word_1457 cp) else (Unicode.is_word_1462 cp)
-#[partial]
 def Unicode.is_word_1464 (cp : U32) : Bool :=
     if (U32.lt cp 126503u32) then (Unicode.is_word_1452 cp) else (Unicode.is_word_1463 cp)
-#[partial]
 def Unicode.is_word_1465 (cp : U32) : Bool :=
     (U32.beq cp 126535u32)
-#[partial]
 def Unicode.is_word_1466 (cp : U32) : Bool :=
     (U32.beq cp 126537u32)
-#[partial]
 def Unicode.is_word_1467 (cp : U32) : Bool :=
     (U32.beq cp 126539u32)
-#[partial]
 def Unicode.is_word_1468 (cp : U32) : Bool :=
     if (U32.lt cp 126539u32) then (Unicode.is_word_1466 cp) else (Unicode.is_word_1467 cp)
-#[partial]
 def Unicode.is_word_1469 (cp : U32) : Bool :=
     if (U32.lt cp 126537u32) then (Unicode.is_word_1465 cp) else (Unicode.is_word_1468 cp)
-#[partial]
 def Unicode.is_word_1470 (cp : U32) : Bool :=
     if (U32.lt 126540u32 cp) then (U32.lt cp 126544u32) else false
-#[partial]
 def Unicode.is_word_1471 (cp : U32) : Bool :=
     if (U32.lt 126544u32 cp) then (U32.lt cp 126547u32) else false
-#[partial]
 def Unicode.is_word_1472 (cp : U32) : Bool :=
     (U32.beq cp 126548u32)
-#[partial]
 def Unicode.is_word_1473 (cp : U32) : Bool :=
     if (U32.lt cp 126548u32) then (Unicode.is_word_1471 cp) else (Unicode.is_word_1472 cp)
-#[partial]
 def Unicode.is_word_1474 (cp : U32) : Bool :=
     if (U32.lt cp 126545u32) then (Unicode.is_word_1470 cp) else (Unicode.is_word_1473 cp)
-#[partial]
 def Unicode.is_word_1475 (cp : U32) : Bool :=
     if (U32.lt cp 126541u32) then (Unicode.is_word_1469 cp) else (Unicode.is_word_1474 cp)
-#[partial]
 def Unicode.is_word_1476 (cp : U32) : Bool :=
     (U32.beq cp 126551u32)
-#[partial]
 def Unicode.is_word_1477 (cp : U32) : Bool :=
     (U32.beq cp 126553u32)
-#[partial]
 def Unicode.is_word_1478 (cp : U32) : Bool :=
     (U32.beq cp 126555u32)
-#[partial]
 def Unicode.is_word_1479 (cp : U32) : Bool :=
     if (U32.lt cp 126555u32) then (Unicode.is_word_1477 cp) else (Unicode.is_word_1478 cp)
-#[partial]
 def Unicode.is_word_1480 (cp : U32) : Bool :=
     if (U32.lt cp 126553u32) then (Unicode.is_word_1476 cp) else (Unicode.is_word_1479 cp)
-#[partial]
 def Unicode.is_word_1481 (cp : U32) : Bool :=
     (U32.beq cp 126557u32)
-#[partial]
 def Unicode.is_word_1482 (cp : U32) : Bool :=
     (U32.beq cp 126559u32)
-#[partial]
 def Unicode.is_word_1483 (cp : U32) : Bool :=
     if (U32.lt 126560u32 cp) then (U32.lt cp 126563u32) else false
-#[partial]
 def Unicode.is_word_1484 (cp : U32) : Bool :=
     if (U32.lt cp 126561u32) then (Unicode.is_word_1482 cp) else (Unicode.is_word_1483 cp)
-#[partial]
 def Unicode.is_word_1485 (cp : U32) : Bool :=
     if (U32.lt cp 126559u32) then (Unicode.is_word_1481 cp) else (Unicode.is_word_1484 cp)
-#[partial]
 def Unicode.is_word_1486 (cp : U32) : Bool :=
     if (U32.lt cp 126557u32) then (Unicode.is_word_1480 cp) else (Unicode.is_word_1485 cp)
-#[partial]
 def Unicode.is_word_1487 (cp : U32) : Bool :=
     if (U32.lt cp 126551u32) then (Unicode.is_word_1475 cp) else (Unicode.is_word_1486 cp)
-#[partial]
 def Unicode.is_word_1488 (cp : U32) : Bool :=
     if (U32.lt cp 126535u32) then (Unicode.is_word_1464 cp) else (Unicode.is_word_1487 cp)
-#[partial]
 def Unicode.is_word_1489 (cp : U32) : Bool :=
     (U32.beq cp 126564u32)
-#[partial]
 def Unicode.is_word_1490 (cp : U32) : Bool :=
     if (U32.lt 126566u32 cp) then (U32.lt cp 126571u32) else false
-#[partial]
 def Unicode.is_word_1491 (cp : U32) : Bool :=
     if (U32.lt 126571u32 cp) then (U32.lt cp 126579u32) else false
-#[partial]
 def Unicode.is_word_1492 (cp : U32) : Bool :=
     if (U32.lt cp 126572u32) then (Unicode.is_word_1490 cp) else (Unicode.is_word_1491 cp)
-#[partial]
 def Unicode.is_word_1493 (cp : U32) : Bool :=
     if (U32.lt cp 126567u32) then (Unicode.is_word_1489 cp) else (Unicode.is_word_1492 cp)
-#[partial]
 def Unicode.is_word_1494 (cp : U32) : Bool :=
     if (U32.lt 126579u32 cp) then (U32.lt cp 126584u32) else false
-#[partial]
 def Unicode.is_word_1495 (cp : U32) : Bool :=
     if (U32.lt 126584u32 cp) then (U32.lt cp 126589u32) else false
-#[partial]
 def Unicode.is_word_1496 (cp : U32) : Bool :=
     (U32.beq cp 126590u32)
-#[partial]
 def Unicode.is_word_1497 (cp : U32) : Bool :=
     if (U32.lt cp 126590u32) then (Unicode.is_word_1495 cp) else (Unicode.is_word_1496 cp)
-#[partial]
 def Unicode.is_word_1498 (cp : U32) : Bool :=
     if (U32.lt cp 126585u32) then (Unicode.is_word_1494 cp) else (Unicode.is_word_1497 cp)
-#[partial]
 def Unicode.is_word_1499 (cp : U32) : Bool :=
     if (U32.lt cp 126580u32) then (Unicode.is_word_1493 cp) else (Unicode.is_word_1498 cp)
-#[partial]
 def Unicode.is_word_1500 (cp : U32) : Bool :=
     if (U32.lt 126591u32 cp) then (U32.lt cp 126602u32) else false
-#[partial]
 def Unicode.is_word_1501 (cp : U32) : Bool :=
     if (U32.lt 126602u32 cp) then (U32.lt cp 126620u32) else false
-#[partial]
 def Unicode.is_word_1502 (cp : U32) : Bool :=
     if (U32.lt 126624u32 cp) then (U32.lt cp 126628u32) else false
-#[partial]
 def Unicode.is_word_1503 (cp : U32) : Bool :=
     if (U32.lt cp 126625u32) then (Unicode.is_word_1501 cp) else (Unicode.is_word_1502 cp)
-#[partial]
 def Unicode.is_word_1504 (cp : U32) : Bool :=
     if (U32.lt cp 126603u32) then (Unicode.is_word_1500 cp) else (Unicode.is_word_1503 cp)
-#[partial]
 def Unicode.is_word_1505 (cp : U32) : Bool :=
     if (U32.lt 126628u32 cp) then (U32.lt cp 126634u32) else false
-#[partial]
 def Unicode.is_word_1506 (cp : U32) : Bool :=
     if (U32.lt 126634u32 cp) then (U32.lt cp 126652u32) else false
-#[partial]
 def Unicode.is_word_1507 (cp : U32) : Bool :=
     if (U32.lt 127279u32 cp) then (U32.lt cp 127306u32) else false
-#[partial]
 def Unicode.is_word_1508 (cp : U32) : Bool :=
     if (U32.lt cp 127280u32) then (Unicode.is_word_1506 cp) else (Unicode.is_word_1507 cp)
-#[partial]
 def Unicode.is_word_1509 (cp : U32) : Bool :=
     if (U32.lt cp 126635u32) then (Unicode.is_word_1505 cp) else (Unicode.is_word_1508 cp)
-#[partial]
 def Unicode.is_word_1510 (cp : U32) : Bool :=
     if (U32.lt cp 126629u32) then (Unicode.is_word_1504 cp) else (Unicode.is_word_1509 cp)
-#[partial]
 def Unicode.is_word_1511 (cp : U32) : Bool :=
     if (U32.lt cp 126592u32) then (Unicode.is_word_1499 cp) else (Unicode.is_word_1510 cp)
-#[partial]
 def Unicode.is_word_1512 (cp : U32) : Bool :=
     if (U32.lt 127311u32 cp) then (U32.lt cp 127338u32) else false
-#[partial]
 def Unicode.is_word_1513 (cp : U32) : Bool :=
     if (U32.lt 127343u32 cp) then (U32.lt cp 127370u32) else false
-#[partial]
 def Unicode.is_word_1514 (cp : U32) : Bool :=
     if (U32.lt 130031u32 cp) then (U32.lt cp 130042u32) else false
-#[partial]
 def Unicode.is_word_1515 (cp : U32) : Bool :=
     if (U32.lt cp 130032u32) then (Unicode.is_word_1513 cp) else (Unicode.is_word_1514 cp)
-#[partial]
 def Unicode.is_word_1516 (cp : U32) : Bool :=
     if (U32.lt cp 127344u32) then (Unicode.is_word_1512 cp) else (Unicode.is_word_1515 cp)
-#[partial]
 def Unicode.is_word_1517 (cp : U32) : Bool :=
     if (U32.lt 131071u32 cp) then (U32.lt cp 173792u32) else false
-#[partial]
 def Unicode.is_word_1518 (cp : U32) : Bool :=
     if (U32.lt 173823u32 cp) then (U32.lt cp 177978u32) else false
-#[partial]
 def Unicode.is_word_1519 (cp : U32) : Bool :=
     if (U32.lt 177983u32 cp) then (U32.lt cp 178206u32) else false
-#[partial]
 def Unicode.is_word_1520 (cp : U32) : Bool :=
     if (U32.lt cp 177984u32) then (Unicode.is_word_1518 cp) else (Unicode.is_word_1519 cp)
-#[partial]
 def Unicode.is_word_1521 (cp : U32) : Bool :=
     if (U32.lt cp 173824u32) then (Unicode.is_word_1517 cp) else (Unicode.is_word_1520 cp)
-#[partial]
 def Unicode.is_word_1522 (cp : U32) : Bool :=
     if (U32.lt cp 131072u32) then (Unicode.is_word_1516 cp) else (Unicode.is_word_1521 cp)
-#[partial]
 def Unicode.is_word_1523 (cp : U32) : Bool :=
     if (U32.lt 178207u32 cp) then (U32.lt cp 183970u32) else false
-#[partial]
 def Unicode.is_word_1524 (cp : U32) : Bool :=
     if (U32.lt 183983u32 cp) then (U32.lt cp 191457u32) else false
-#[partial]
 def Unicode.is_word_1525 (cp : U32) : Bool :=
     if (U32.lt 191471u32 cp) then (U32.lt cp 192094u32) else false
-#[partial]
 def Unicode.is_word_1526 (cp : U32) : Bool :=
     if (U32.lt cp 191472u32) then (Unicode.is_word_1524 cp) else (Unicode.is_word_1525 cp)
-#[partial]
 def Unicode.is_word_1527 (cp : U32) : Bool :=
     if (U32.lt cp 183984u32) then (Unicode.is_word_1523 cp) else (Unicode.is_word_1526 cp)
-#[partial]
 def Unicode.is_word_1528 (cp : U32) : Bool :=
     if (U32.lt 194559u32 cp) then (U32.lt cp 195102u32) else false
-#[partial]
 def Unicode.is_word_1529 (cp : U32) : Bool :=
     if (U32.lt 196607u32 cp) then (U32.lt cp 201547u32) else false
-#[partial]
 def Unicode.is_word_1530 (cp : U32) : Bool :=
     if (U32.lt cp 196608u32) then (Unicode.is_word_1528 cp) else (Unicode.is_word_1529 cp)
-#[partial]
 def Unicode.is_word_1531 (cp : U32) : Bool :=
     if (U32.lt 201551u32 cp) then (U32.lt cp 205744u32) else false
-#[partial]
 def Unicode.is_word_1532 (cp : U32) : Bool :=
     if (U32.lt 917759u32 cp) then (U32.lt cp 918000u32) else false
-#[partial]
 def Unicode.is_word_1533 (cp : U32) : Bool :=
     if (U32.lt cp 917760u32) then (Unicode.is_word_1531 cp) else (Unicode.is_word_1532 cp)
-#[partial]
 def Unicode.is_word_1534 (cp : U32) : Bool :=
     if (U32.lt cp 201552u32) then (Unicode.is_word_1530 cp) else (Unicode.is_word_1533 cp)
-#[partial]
 def Unicode.is_word_1535 (cp : U32) : Bool :=
     if (U32.lt cp 194560u32) then (Unicode.is_word_1527 cp) else (Unicode.is_word_1534 cp)
-#[partial]
 def Unicode.is_word_1536 (cp : U32) : Bool :=
     if (U32.lt cp 178208u32) then (Unicode.is_word_1522 cp) else (Unicode.is_word_1535 cp)
-#[partial]
 def Unicode.is_word_1537 (cp : U32) : Bool :=
     if (U32.lt cp 127312u32) then (Unicode.is_word_1511 cp) else (Unicode.is_word_1536 cp)
-#[partial]
 def Unicode.is_word_1538 (cp : U32) : Bool :=
     if (U32.lt cp 126564u32) then (Unicode.is_word_1488 cp) else (Unicode.is_word_1537 cp)
-#[partial]
 def Unicode.is_word_1539 (cp : U32) : Bool :=
     if (U32.lt cp 125184u32) then (Unicode.is_word_1441 cp) else (Unicode.is_word_1538 cp)
-#[partial]
 def Unicode.is_word_1540 (cp : U32) : Bool :=
     if (U32.lt cp 120077u32) then (Unicode.is_word_1346 cp) else (Unicode.is_word_1539 cp)
-#[partial]
 def Unicode.is_word_1541 (cp : U32) : Bool :=
     if (U32.lt cp 72106u32) then (Unicode.is_word_1155 cp) else (Unicode.is_word_1540 cp)
-#[partial]
 def Unicode.is_word_1542 (cp : U32) : Bool :=
     if (U32.lt cp 43785u32) then (Unicode.is_word_770 cp) else (Unicode.is_word_1541 cp)
 pub def Unicode.is_word (cp : U32) : Bool :=
     (Unicode.is_word_1542 cp)
-#[partial]
 def Unicode.is_digit_0 (cp : U32) : Bool :=
     if (U32.lt 47u32 cp) then (U32.lt cp 58u32) else false
-#[partial]
 def Unicode.is_digit_1 (cp : U32) : Bool :=
     if (U32.lt 1631u32 cp) then (U32.lt cp 1642u32) else false
-#[partial]
 def Unicode.is_digit_2 (cp : U32) : Bool :=
     if (U32.lt cp 1632u32) then (Unicode.is_digit_0 cp) else (Unicode.is_digit_1 cp)
-#[partial]
 def Unicode.is_digit_3 (cp : U32) : Bool :=
     if (U32.lt 1775u32 cp) then (U32.lt cp 1786u32) else false
-#[partial]
 def Unicode.is_digit_4 (cp : U32) : Bool :=
     if (U32.lt 1983u32 cp) then (U32.lt cp 1994u32) else false
-#[partial]
 def Unicode.is_digit_5 (cp : U32) : Bool :=
     if (U32.lt cp 1984u32) then (Unicode.is_digit_3 cp) else (Unicode.is_digit_4 cp)
-#[partial]
 def Unicode.is_digit_6 (cp : U32) : Bool :=
     if (U32.lt cp 1776u32) then (Unicode.is_digit_2 cp) else (Unicode.is_digit_5 cp)
-#[partial]
 def Unicode.is_digit_7 (cp : U32) : Bool :=
     if (U32.lt 2405u32 cp) then (U32.lt cp 2416u32) else false
-#[partial]
 def Unicode.is_digit_8 (cp : U32) : Bool :=
     if (U32.lt 2533u32 cp) then (U32.lt cp 2544u32) else false
-#[partial]
 def Unicode.is_digit_9 (cp : U32) : Bool :=
     if (U32.lt cp 2534u32) then (Unicode.is_digit_7 cp) else (Unicode.is_digit_8 cp)
-#[partial]
 def Unicode.is_digit_10 (cp : U32) : Bool :=
     if (U32.lt 2661u32 cp) then (U32.lt cp 2672u32) else false
-#[partial]
 def Unicode.is_digit_11 (cp : U32) : Bool :=
     if (U32.lt 2789u32 cp) then (U32.lt cp 2800u32) else false
-#[partial]
 def Unicode.is_digit_12 (cp : U32) : Bool :=
     if (U32.lt cp 2790u32) then (Unicode.is_digit_10 cp) else (Unicode.is_digit_11 cp)
-#[partial]
 def Unicode.is_digit_13 (cp : U32) : Bool :=
     if (U32.lt cp 2662u32) then (Unicode.is_digit_9 cp) else (Unicode.is_digit_12 cp)
-#[partial]
 def Unicode.is_digit_14 (cp : U32) : Bool :=
     if (U32.lt cp 2406u32) then (Unicode.is_digit_6 cp) else (Unicode.is_digit_13 cp)
-#[partial]
 def Unicode.is_digit_15 (cp : U32) : Bool :=
     if (U32.lt 2917u32 cp) then (U32.lt cp 2928u32) else false
-#[partial]
 def Unicode.is_digit_16 (cp : U32) : Bool :=
     if (U32.lt 3045u32 cp) then (U32.lt cp 3056u32) else false
-#[partial]
 def Unicode.is_digit_17 (cp : U32) : Bool :=
     if (U32.lt cp 3046u32) then (Unicode.is_digit_15 cp) else (Unicode.is_digit_16 cp)
-#[partial]
 def Unicode.is_digit_18 (cp : U32) : Bool :=
     if (U32.lt 3173u32 cp) then (U32.lt cp 3184u32) else false
-#[partial]
 def Unicode.is_digit_19 (cp : U32) : Bool :=
     if (U32.lt 3301u32 cp) then (U32.lt cp 3312u32) else false
-#[partial]
 def Unicode.is_digit_20 (cp : U32) : Bool :=
     if (U32.lt cp 3302u32) then (Unicode.is_digit_18 cp) else (Unicode.is_digit_19 cp)
-#[partial]
 def Unicode.is_digit_21 (cp : U32) : Bool :=
     if (U32.lt cp 3174u32) then (Unicode.is_digit_17 cp) else (Unicode.is_digit_20 cp)
-#[partial]
 def Unicode.is_digit_22 (cp : U32) : Bool :=
     if (U32.lt 3429u32 cp) then (U32.lt cp 3440u32) else false
-#[partial]
 def Unicode.is_digit_23 (cp : U32) : Bool :=
     if (U32.lt 3557u32 cp) then (U32.lt cp 3568u32) else false
-#[partial]
 def Unicode.is_digit_24 (cp : U32) : Bool :=
     if (U32.lt cp 3558u32) then (Unicode.is_digit_22 cp) else (Unicode.is_digit_23 cp)
-#[partial]
 def Unicode.is_digit_25 (cp : U32) : Bool :=
     if (U32.lt 3663u32 cp) then (U32.lt cp 3674u32) else false
-#[partial]
 def Unicode.is_digit_26 (cp : U32) : Bool :=
     if (U32.lt 3791u32 cp) then (U32.lt cp 3802u32) else false
-#[partial]
 def Unicode.is_digit_27 (cp : U32) : Bool :=
     if (U32.lt cp 3792u32) then (Unicode.is_digit_25 cp) else (Unicode.is_digit_26 cp)
-#[partial]
 def Unicode.is_digit_28 (cp : U32) : Bool :=
     if (U32.lt cp 3664u32) then (Unicode.is_digit_24 cp) else (Unicode.is_digit_27 cp)
-#[partial]
 def Unicode.is_digit_29 (cp : U32) : Bool :=
     if (U32.lt cp 3430u32) then (Unicode.is_digit_21 cp) else (Unicode.is_digit_28 cp)
-#[partial]
 def Unicode.is_digit_30 (cp : U32) : Bool :=
     if (U32.lt cp 2918u32) then (Unicode.is_digit_14 cp) else (Unicode.is_digit_29 cp)
-#[partial]
 def Unicode.is_digit_31 (cp : U32) : Bool :=
     if (U32.lt 3871u32 cp) then (U32.lt cp 3882u32) else false
-#[partial]
 def Unicode.is_digit_32 (cp : U32) : Bool :=
     if (U32.lt 4159u32 cp) then (U32.lt cp 4170u32) else false
-#[partial]
 def Unicode.is_digit_33 (cp : U32) : Bool :=
     if (U32.lt cp 4160u32) then (Unicode.is_digit_31 cp) else (Unicode.is_digit_32 cp)
-#[partial]
 def Unicode.is_digit_34 (cp : U32) : Bool :=
     if (U32.lt 4239u32 cp) then (U32.lt cp 4250u32) else false
-#[partial]
 def Unicode.is_digit_35 (cp : U32) : Bool :=
     if (U32.lt 6111u32 cp) then (U32.lt cp 6122u32) else false
-#[partial]
 def Unicode.is_digit_36 (cp : U32) : Bool :=
     if (U32.lt cp 6112u32) then (Unicode.is_digit_34 cp) else (Unicode.is_digit_35 cp)
-#[partial]
 def Unicode.is_digit_37 (cp : U32) : Bool :=
     if (U32.lt cp 4240u32) then (Unicode.is_digit_33 cp) else (Unicode.is_digit_36 cp)
-#[partial]
 def Unicode.is_digit_38 (cp : U32) : Bool :=
     if (U32.lt 6159u32 cp) then (U32.lt cp 6170u32) else false
-#[partial]
 def Unicode.is_digit_39 (cp : U32) : Bool :=
     if (U32.lt 6469u32 cp) then (U32.lt cp 6480u32) else false
-#[partial]
 def Unicode.is_digit_40 (cp : U32) : Bool :=
     if (U32.lt cp 6470u32) then (Unicode.is_digit_38 cp) else (Unicode.is_digit_39 cp)
-#[partial]
 def Unicode.is_digit_41 (cp : U32) : Bool :=
     if (U32.lt 6607u32 cp) then (U32.lt cp 6618u32) else false
-#[partial]
 def Unicode.is_digit_42 (cp : U32) : Bool :=
     if (U32.lt 6783u32 cp) then (U32.lt cp 6794u32) else false
-#[partial]
 def Unicode.is_digit_43 (cp : U32) : Bool :=
     if (U32.lt cp 6784u32) then (Unicode.is_digit_41 cp) else (Unicode.is_digit_42 cp)
-#[partial]
 def Unicode.is_digit_44 (cp : U32) : Bool :=
     if (U32.lt cp 6608u32) then (Unicode.is_digit_40 cp) else (Unicode.is_digit_43 cp)
-#[partial]
 def Unicode.is_digit_45 (cp : U32) : Bool :=
     if (U32.lt cp 6160u32) then (Unicode.is_digit_37 cp) else (Unicode.is_digit_44 cp)
-#[partial]
 def Unicode.is_digit_46 (cp : U32) : Bool :=
     if (U32.lt 6799u32 cp) then (U32.lt cp 6810u32) else false
-#[partial]
 def Unicode.is_digit_47 (cp : U32) : Bool :=
     if (U32.lt 6991u32 cp) then (U32.lt cp 7002u32) else false
-#[partial]
 def Unicode.is_digit_48 (cp : U32) : Bool :=
     if (U32.lt cp 6992u32) then (Unicode.is_digit_46 cp) else (Unicode.is_digit_47 cp)
-#[partial]
 def Unicode.is_digit_49 (cp : U32) : Bool :=
     if (U32.lt 7087u32 cp) then (U32.lt cp 7098u32) else false
-#[partial]
 def Unicode.is_digit_50 (cp : U32) : Bool :=
     if (U32.lt 7231u32 cp) then (U32.lt cp 7242u32) else false
-#[partial]
 def Unicode.is_digit_51 (cp : U32) : Bool :=
     if (U32.lt cp 7232u32) then (Unicode.is_digit_49 cp) else (Unicode.is_digit_50 cp)
-#[partial]
 def Unicode.is_digit_52 (cp : U32) : Bool :=
     if (U32.lt cp 7088u32) then (Unicode.is_digit_48 cp) else (Unicode.is_digit_51 cp)
-#[partial]
 def Unicode.is_digit_53 (cp : U32) : Bool :=
     if (U32.lt 7247u32 cp) then (U32.lt cp 7258u32) else false
-#[partial]
 def Unicode.is_digit_54 (cp : U32) : Bool :=
     if (U32.lt 42527u32 cp) then (U32.lt cp 42538u32) else false
-#[partial]
 def Unicode.is_digit_55 (cp : U32) : Bool :=
     if (U32.lt cp 42528u32) then (Unicode.is_digit_53 cp) else (Unicode.is_digit_54 cp)
-#[partial]
 def Unicode.is_digit_56 (cp : U32) : Bool :=
     if (U32.lt 43215u32 cp) then (U32.lt cp 43226u32) else false
-#[partial]
 def Unicode.is_digit_57 (cp : U32) : Bool :=
     if (U32.lt 43263u32 cp) then (U32.lt cp 43274u32) else false
-#[partial]
 def Unicode.is_digit_58 (cp : U32) : Bool :=
     if (U32.lt cp 43264u32) then (Unicode.is_digit_56 cp) else (Unicode.is_digit_57 cp)
-#[partial]
 def Unicode.is_digit_59 (cp : U32) : Bool :=
     if (U32.lt cp 43216u32) then (Unicode.is_digit_55 cp) else (Unicode.is_digit_58 cp)
-#[partial]
 def Unicode.is_digit_60 (cp : U32) : Bool :=
     if (U32.lt cp 7248u32) then (Unicode.is_digit_52 cp) else (Unicode.is_digit_59 cp)
-#[partial]
 def Unicode.is_digit_61 (cp : U32) : Bool :=
     if (U32.lt cp 6800u32) then (Unicode.is_digit_45 cp) else (Unicode.is_digit_60 cp)
-#[partial]
 def Unicode.is_digit_62 (cp : U32) : Bool :=
     if (U32.lt cp 3872u32) then (Unicode.is_digit_30 cp) else (Unicode.is_digit_61 cp)
-#[partial]
 def Unicode.is_digit_63 (cp : U32) : Bool :=
     if (U32.lt 43471u32 cp) then (U32.lt cp 43482u32) else false
-#[partial]
 def Unicode.is_digit_64 (cp : U32) : Bool :=
     if (U32.lt 43503u32 cp) then (U32.lt cp 43514u32) else false
-#[partial]
 def Unicode.is_digit_65 (cp : U32) : Bool :=
     if (U32.lt cp 43504u32) then (Unicode.is_digit_63 cp) else (Unicode.is_digit_64 cp)
-#[partial]
 def Unicode.is_digit_66 (cp : U32) : Bool :=
     if (U32.lt 43599u32 cp) then (U32.lt cp 43610u32) else false
-#[partial]
 def Unicode.is_digit_67 (cp : U32) : Bool :=
     if (U32.lt 44015u32 cp) then (U32.lt cp 44026u32) else false
-#[partial]
 def Unicode.is_digit_68 (cp : U32) : Bool :=
     if (U32.lt cp 44016u32) then (Unicode.is_digit_66 cp) else (Unicode.is_digit_67 cp)
-#[partial]
 def Unicode.is_digit_69 (cp : U32) : Bool :=
     if (U32.lt cp 43600u32) then (Unicode.is_digit_65 cp) else (Unicode.is_digit_68 cp)
-#[partial]
 def Unicode.is_digit_70 (cp : U32) : Bool :=
     if (U32.lt 65295u32 cp) then (U32.lt cp 65306u32) else false
-#[partial]
 def Unicode.is_digit_71 (cp : U32) : Bool :=
     if (U32.lt 66719u32 cp) then (U32.lt cp 66730u32) else false
-#[partial]
 def Unicode.is_digit_72 (cp : U32) : Bool :=
     if (U32.lt cp 66720u32) then (Unicode.is_digit_70 cp) else (Unicode.is_digit_71 cp)
-#[partial]
 def Unicode.is_digit_73 (cp : U32) : Bool :=
     if (U32.lt 68911u32 cp) then (U32.lt cp 68922u32) else false
-#[partial]
 def Unicode.is_digit_74 (cp : U32) : Bool :=
     if (U32.lt 69733u32 cp) then (U32.lt cp 69744u32) else false
-#[partial]
 def Unicode.is_digit_75 (cp : U32) : Bool :=
     if (U32.lt cp 69734u32) then (Unicode.is_digit_73 cp) else (Unicode.is_digit_74 cp)
-#[partial]
 def Unicode.is_digit_76 (cp : U32) : Bool :=
     if (U32.lt cp 68912u32) then (Unicode.is_digit_72 cp) else (Unicode.is_digit_75 cp)
-#[partial]
 def Unicode.is_digit_77 (cp : U32) : Bool :=
     if (U32.lt cp 65296u32) then (Unicode.is_digit_69 cp) else (Unicode.is_digit_76 cp)
-#[partial]
 def Unicode.is_digit_78 (cp : U32) : Bool :=
     if (U32.lt 69871u32 cp) then (U32.lt cp 69882u32) else false
-#[partial]
 def Unicode.is_digit_79 (cp : U32) : Bool :=
     if (U32.lt 69941u32 cp) then (U32.lt cp 69952u32) else false
-#[partial]
 def Unicode.is_digit_80 (cp : U32) : Bool :=
     if (U32.lt cp 69942u32) then (Unicode.is_digit_78 cp) else (Unicode.is_digit_79 cp)
-#[partial]
 def Unicode.is_digit_81 (cp : U32) : Bool :=
     if (U32.lt 70095u32 cp) then (U32.lt cp 70106u32) else false
-#[partial]
 def Unicode.is_digit_82 (cp : U32) : Bool :=
     if (U32.lt 70383u32 cp) then (U32.lt cp 70394u32) else false
-#[partial]
 def Unicode.is_digit_83 (cp : U32) : Bool :=
     if (U32.lt cp 70384u32) then (Unicode.is_digit_81 cp) else (Unicode.is_digit_82 cp)
-#[partial]
 def Unicode.is_digit_84 (cp : U32) : Bool :=
     if (U32.lt cp 70096u32) then (Unicode.is_digit_80 cp) else (Unicode.is_digit_83 cp)
-#[partial]
 def Unicode.is_digit_85 (cp : U32) : Bool :=
     if (U32.lt 70735u32 cp) then (U32.lt cp 70746u32) else false
-#[partial]
 def Unicode.is_digit_86 (cp : U32) : Bool :=
     if (U32.lt 70863u32 cp) then (U32.lt cp 70874u32) else false
-#[partial]
 def Unicode.is_digit_87 (cp : U32) : Bool :=
     if (U32.lt cp 70864u32) then (Unicode.is_digit_85 cp) else (Unicode.is_digit_86 cp)
-#[partial]
 def Unicode.is_digit_88 (cp : U32) : Bool :=
     if (U32.lt 71247u32 cp) then (U32.lt cp 71258u32) else false
-#[partial]
 def Unicode.is_digit_89 (cp : U32) : Bool :=
     if (U32.lt 71359u32 cp) then (U32.lt cp 71370u32) else false
-#[partial]
 def Unicode.is_digit_90 (cp : U32) : Bool :=
     if (U32.lt cp 71360u32) then (Unicode.is_digit_88 cp) else (Unicode.is_digit_89 cp)
-#[partial]
 def Unicode.is_digit_91 (cp : U32) : Bool :=
     if (U32.lt cp 71248u32) then (Unicode.is_digit_87 cp) else (Unicode.is_digit_90 cp)
-#[partial]
 def Unicode.is_digit_92 (cp : U32) : Bool :=
     if (U32.lt cp 70736u32) then (Unicode.is_digit_84 cp) else (Unicode.is_digit_91 cp)
-#[partial]
 def Unicode.is_digit_93 (cp : U32) : Bool :=
     if (U32.lt cp 69872u32) then (Unicode.is_digit_77 cp) else (Unicode.is_digit_92 cp)
-#[partial]
 def Unicode.is_digit_94 (cp : U32) : Bool :=
     if (U32.lt 71471u32 cp) then (U32.lt cp 71482u32) else false
-#[partial]
 def Unicode.is_digit_95 (cp : U32) : Bool :=
     if (U32.lt 71903u32 cp) then (U32.lt cp 71914u32) else false
-#[partial]
 def Unicode.is_digit_96 (cp : U32) : Bool :=
     if (U32.lt cp 71904u32) then (Unicode.is_digit_94 cp) else (Unicode.is_digit_95 cp)
-#[partial]
 def Unicode.is_digit_97 (cp : U32) : Bool :=
     if (U32.lt 72015u32 cp) then (U32.lt cp 72026u32) else false
-#[partial]
 def Unicode.is_digit_98 (cp : U32) : Bool :=
     if (U32.lt 72783u32 cp) then (U32.lt cp 72794u32) else false
-#[partial]
 def Unicode.is_digit_99 (cp : U32) : Bool :=
     if (U32.lt cp 72784u32) then (Unicode.is_digit_97 cp) else (Unicode.is_digit_98 cp)
-#[partial]
 def Unicode.is_digit_100 (cp : U32) : Bool :=
     if (U32.lt cp 72016u32) then (Unicode.is_digit_96 cp) else (Unicode.is_digit_99 cp)
-#[partial]
 def Unicode.is_digit_101 (cp : U32) : Bool :=
     if (U32.lt 73039u32 cp) then (U32.lt cp 73050u32) else false
-#[partial]
 def Unicode.is_digit_102 (cp : U32) : Bool :=
     if (U32.lt 73119u32 cp) then (U32.lt cp 73130u32) else false
-#[partial]
 def Unicode.is_digit_103 (cp : U32) : Bool :=
     if (U32.lt cp 73120u32) then (Unicode.is_digit_101 cp) else (Unicode.is_digit_102 cp)
-#[partial]
 def Unicode.is_digit_104 (cp : U32) : Bool :=
     if (U32.lt 73551u32 cp) then (U32.lt cp 73562u32) else false
-#[partial]
 def Unicode.is_digit_105 (cp : U32) : Bool :=
     if (U32.lt 92767u32 cp) then (U32.lt cp 92778u32) else false
-#[partial]
 def Unicode.is_digit_106 (cp : U32) : Bool :=
     if (U32.lt cp 92768u32) then (Unicode.is_digit_104 cp) else (Unicode.is_digit_105 cp)
-#[partial]
 def Unicode.is_digit_107 (cp : U32) : Bool :=
     if (U32.lt cp 73552u32) then (Unicode.is_digit_103 cp) else (Unicode.is_digit_106 cp)
-#[partial]
 def Unicode.is_digit_108 (cp : U32) : Bool :=
     if (U32.lt cp 73040u32) then (Unicode.is_digit_100 cp) else (Unicode.is_digit_107 cp)
-#[partial]
 def Unicode.is_digit_109 (cp : U32) : Bool :=
     if (U32.lt 92863u32 cp) then (U32.lt cp 92874u32) else false
-#[partial]
 def Unicode.is_digit_110 (cp : U32) : Bool :=
     if (U32.lt 93007u32 cp) then (U32.lt cp 93018u32) else false
-#[partial]
 def Unicode.is_digit_111 (cp : U32) : Bool :=
     if (U32.lt cp 93008u32) then (Unicode.is_digit_109 cp) else (Unicode.is_digit_110 cp)
-#[partial]
 def Unicode.is_digit_112 (cp : U32) : Bool :=
     if (U32.lt 120781u32 cp) then (U32.lt cp 120832u32) else false
-#[partial]
 def Unicode.is_digit_113 (cp : U32) : Bool :=
     if (U32.lt 123199u32 cp) then (U32.lt cp 123210u32) else false
-#[partial]
 def Unicode.is_digit_114 (cp : U32) : Bool :=
     if (U32.lt cp 123200u32) then (Unicode.is_digit_112 cp) else (Unicode.is_digit_113 cp)
-#[partial]
 def Unicode.is_digit_115 (cp : U32) : Bool :=
     if (U32.lt cp 120782u32) then (Unicode.is_digit_111 cp) else (Unicode.is_digit_114 cp)
-#[partial]
 def Unicode.is_digit_116 (cp : U32) : Bool :=
     if (U32.lt 123631u32 cp) then (U32.lt cp 123642u32) else false
-#[partial]
 def Unicode.is_digit_117 (cp : U32) : Bool :=
     if (U32.lt 124143u32 cp) then (U32.lt cp 124154u32) else false
-#[partial]
 def Unicode.is_digit_118 (cp : U32) : Bool :=
     if (U32.lt cp 124144u32) then (Unicode.is_digit_116 cp) else (Unicode.is_digit_117 cp)
-#[partial]
 def Unicode.is_digit_119 (cp : U32) : Bool :=
     if (U32.lt 125263u32 cp) then (U32.lt cp 125274u32) else false
-#[partial]
 def Unicode.is_digit_120 (cp : U32) : Bool :=
     if (U32.lt 130031u32 cp) then (U32.lt cp 130042u32) else false
-#[partial]
 def Unicode.is_digit_121 (cp : U32) : Bool :=
     if (U32.lt cp 130032u32) then (Unicode.is_digit_119 cp) else (Unicode.is_digit_120 cp)
-#[partial]
 def Unicode.is_digit_122 (cp : U32) : Bool :=
     if (U32.lt cp 125264u32) then (Unicode.is_digit_118 cp) else (Unicode.is_digit_121 cp)
-#[partial]
 def Unicode.is_digit_123 (cp : U32) : Bool :=
     if (U32.lt cp 123632u32) then (Unicode.is_digit_115 cp) else (Unicode.is_digit_122 cp)
-#[partial]
 def Unicode.is_digit_124 (cp : U32) : Bool :=
     if (U32.lt cp 92864u32) then (Unicode.is_digit_108 cp) else (Unicode.is_digit_123 cp)
-#[partial]
 def Unicode.is_digit_125 (cp : U32) : Bool :=
     if (U32.lt cp 71472u32) then (Unicode.is_digit_93 cp) else (Unicode.is_digit_124 cp)
-#[partial]
 def Unicode.is_digit_126 (cp : U32) : Bool :=
     if (U32.lt cp 43472u32) then (Unicode.is_digit_62 cp) else (Unicode.is_digit_125 cp)
 pub def Unicode.is_digit (cp : U32) : Bool :=
     (Unicode.is_digit_126 cp)
+def Unicode.is_id_start_0 (cp : U32) : Bool :=
+    if (U32.lt 64u32 cp) then (U32.lt cp 91u32) else false
+def Unicode.is_id_start_1 (cp : U32) : Bool :=
+    if (U32.lt 96u32 cp) then (U32.lt cp 123u32) else false
+def Unicode.is_id_start_2 (cp : U32) : Bool :=
+    if (U32.lt cp 97u32) then (Unicode.is_id_start_0 cp) else (Unicode.is_id_start_1 cp)
+def Unicode.is_id_start_3 (cp : U32) : Bool :=
+    (U32.beq cp 170u32)
+def Unicode.is_id_start_4 (cp : U32) : Bool :=
+    (U32.beq cp 181u32)
+def Unicode.is_id_start_5 (cp : U32) : Bool :=
+    (U32.beq cp 186u32)
+def Unicode.is_id_start_6 (cp : U32) : Bool :=
+    if (U32.lt cp 186u32) then (Unicode.is_id_start_4 cp) else (Unicode.is_id_start_5 cp)
+def Unicode.is_id_start_7 (cp : U32) : Bool :=
+    if (U32.lt cp 181u32) then (Unicode.is_id_start_3 cp) else (Unicode.is_id_start_6 cp)
+def Unicode.is_id_start_8 (cp : U32) : Bool :=
+    if (U32.lt cp 170u32) then (Unicode.is_id_start_2 cp) else (Unicode.is_id_start_7 cp)
+def Unicode.is_id_start_9 (cp : U32) : Bool :=
+    if (U32.lt 191u32 cp) then (U32.lt cp 215u32) else false
+def Unicode.is_id_start_10 (cp : U32) : Bool :=
+    if (U32.lt 215u32 cp) then (U32.lt cp 247u32) else false
+def Unicode.is_id_start_11 (cp : U32) : Bool :=
+    if (U32.lt cp 216u32) then (Unicode.is_id_start_9 cp) else (Unicode.is_id_start_10 cp)
+def Unicode.is_id_start_12 (cp : U32) : Bool :=
+    if (U32.lt 247u32 cp) then (U32.lt cp 706u32) else false
+def Unicode.is_id_start_13 (cp : U32) : Bool :=
+    if (U32.lt 709u32 cp) then (U32.lt cp 722u32) else false
+def Unicode.is_id_start_14 (cp : U32) : Bool :=
+    if (U32.lt 735u32 cp) then (U32.lt cp 741u32) else false
+def Unicode.is_id_start_15 (cp : U32) : Bool :=
+    if (U32.lt cp 736u32) then (Unicode.is_id_start_13 cp) else (Unicode.is_id_start_14 cp)
+def Unicode.is_id_start_16 (cp : U32) : Bool :=
+    if (U32.lt cp 710u32) then (Unicode.is_id_start_12 cp) else (Unicode.is_id_start_15 cp)
+def Unicode.is_id_start_17 (cp : U32) : Bool :=
+    if (U32.lt cp 248u32) then (Unicode.is_id_start_11 cp) else (Unicode.is_id_start_16 cp)
+def Unicode.is_id_start_18 (cp : U32) : Bool :=
+    if (U32.lt cp 192u32) then (Unicode.is_id_start_8 cp) else (Unicode.is_id_start_17 cp)
+def Unicode.is_id_start_19 (cp : U32) : Bool :=
+    (U32.beq cp 748u32)
+def Unicode.is_id_start_20 (cp : U32) : Bool :=
+    (U32.beq cp 750u32)
+def Unicode.is_id_start_21 (cp : U32) : Bool :=
+    if (U32.lt cp 750u32) then (Unicode.is_id_start_19 cp) else (Unicode.is_id_start_20 cp)
+def Unicode.is_id_start_22 (cp : U32) : Bool :=
+    if (U32.lt 879u32 cp) then (U32.lt cp 885u32) else false
+def Unicode.is_id_start_23 (cp : U32) : Bool :=
+    if (U32.lt 885u32 cp) then (U32.lt cp 888u32) else false
+def Unicode.is_id_start_24 (cp : U32) : Bool :=
+    if (U32.lt 889u32 cp) then (U32.lt cp 894u32) else false
+def Unicode.is_id_start_25 (cp : U32) : Bool :=
+    if (U32.lt cp 890u32) then (Unicode.is_id_start_23 cp) else (Unicode.is_id_start_24 cp)
+def Unicode.is_id_start_26 (cp : U32) : Bool :=
+    if (U32.lt cp 886u32) then (Unicode.is_id_start_22 cp) else (Unicode.is_id_start_25 cp)
+def Unicode.is_id_start_27 (cp : U32) : Bool :=
+    if (U32.lt cp 880u32) then (Unicode.is_id_start_21 cp) else (Unicode.is_id_start_26 cp)
+def Unicode.is_id_start_28 (cp : U32) : Bool :=
+    (U32.beq cp 895u32)
+def Unicode.is_id_start_29 (cp : U32) : Bool :=
+    (U32.beq cp 902u32)
+def Unicode.is_id_start_30 (cp : U32) : Bool :=
+    if (U32.lt cp 902u32) then (Unicode.is_id_start_28 cp) else (Unicode.is_id_start_29 cp)
+def Unicode.is_id_start_31 (cp : U32) : Bool :=
+    if (U32.lt 903u32 cp) then (U32.lt cp 907u32) else false
+def Unicode.is_id_start_32 (cp : U32) : Bool :=
+    (U32.beq cp 908u32)
+def Unicode.is_id_start_33 (cp : U32) : Bool :=
+    if (U32.lt 909u32 cp) then (U32.lt cp 930u32) else false
+def Unicode.is_id_start_34 (cp : U32) : Bool :=
+    if (U32.lt cp 910u32) then (Unicode.is_id_start_32 cp) else (Unicode.is_id_start_33 cp)
+def Unicode.is_id_start_35 (cp : U32) : Bool :=
+    if (U32.lt cp 908u32) then (Unicode.is_id_start_31 cp) else (Unicode.is_id_start_34 cp)
+def Unicode.is_id_start_36 (cp : U32) : Bool :=
+    if (U32.lt cp 904u32) then (Unicode.is_id_start_30 cp) else (Unicode.is_id_start_35 cp)
+def Unicode.is_id_start_37 (cp : U32) : Bool :=
+    if (U32.lt cp 895u32) then (Unicode.is_id_start_27 cp) else (Unicode.is_id_start_36 cp)
+def Unicode.is_id_start_38 (cp : U32) : Bool :=
+    if (U32.lt cp 748u32) then (Unicode.is_id_start_18 cp) else (Unicode.is_id_start_37 cp)
+def Unicode.is_id_start_39 (cp : U32) : Bool :=
+    if (U32.lt 930u32 cp) then (U32.lt cp 1014u32) else false
+def Unicode.is_id_start_40 (cp : U32) : Bool :=
+    if (U32.lt 1014u32 cp) then (U32.lt cp 1154u32) else false
+def Unicode.is_id_start_41 (cp : U32) : Bool :=
+    if (U32.lt cp 1015u32) then (Unicode.is_id_start_39 cp) else (Unicode.is_id_start_40 cp)
+def Unicode.is_id_start_42 (cp : U32) : Bool :=
+    if (U32.lt 1161u32 cp) then (U32.lt cp 1328u32) else false
+def Unicode.is_id_start_43 (cp : U32) : Bool :=
+    if (U32.lt 1328u32 cp) then (U32.lt cp 1367u32) else false
+def Unicode.is_id_start_44 (cp : U32) : Bool :=
+    (U32.beq cp 1369u32)
+def Unicode.is_id_start_45 (cp : U32) : Bool :=
+    if (U32.lt cp 1369u32) then (Unicode.is_id_start_43 cp) else (Unicode.is_id_start_44 cp)
+def Unicode.is_id_start_46 (cp : U32) : Bool :=
+    if (U32.lt cp 1329u32) then (Unicode.is_id_start_42 cp) else (Unicode.is_id_start_45 cp)
+def Unicode.is_id_start_47 (cp : U32) : Bool :=
+    if (U32.lt cp 1162u32) then (Unicode.is_id_start_41 cp) else (Unicode.is_id_start_46 cp)
+def Unicode.is_id_start_48 (cp : U32) : Bool :=
+    if (U32.lt 1375u32 cp) then (U32.lt cp 1417u32) else false
+def Unicode.is_id_start_49 (cp : U32) : Bool :=
+    if (U32.lt 1487u32 cp) then (U32.lt cp 1515u32) else false
+def Unicode.is_id_start_50 (cp : U32) : Bool :=
+    if (U32.lt cp 1488u32) then (Unicode.is_id_start_48 cp) else (Unicode.is_id_start_49 cp)
+def Unicode.is_id_start_51 (cp : U32) : Bool :=
+    if (U32.lt 1518u32 cp) then (U32.lt cp 1523u32) else false
+def Unicode.is_id_start_52 (cp : U32) : Bool :=
+    if (U32.lt 1567u32 cp) then (U32.lt cp 1611u32) else false
+def Unicode.is_id_start_53 (cp : U32) : Bool :=
+    if (U32.lt 1645u32 cp) then (U32.lt cp 1648u32) else false
+def Unicode.is_id_start_54 (cp : U32) : Bool :=
+    if (U32.lt cp 1646u32) then (Unicode.is_id_start_52 cp) else (Unicode.is_id_start_53 cp)
+def Unicode.is_id_start_55 (cp : U32) : Bool :=
+    if (U32.lt cp 1568u32) then (Unicode.is_id_start_51 cp) else (Unicode.is_id_start_54 cp)
+def Unicode.is_id_start_56 (cp : U32) : Bool :=
+    if (U32.lt cp 1519u32) then (Unicode.is_id_start_50 cp) else (Unicode.is_id_start_55 cp)
+def Unicode.is_id_start_57 (cp : U32) : Bool :=
+    if (U32.lt cp 1376u32) then (Unicode.is_id_start_47 cp) else (Unicode.is_id_start_56 cp)
+def Unicode.is_id_start_58 (cp : U32) : Bool :=
+    if (U32.lt 1648u32 cp) then (U32.lt cp 1748u32) else false
+def Unicode.is_id_start_59 (cp : U32) : Bool :=
+    (U32.beq cp 1749u32)
+def Unicode.is_id_start_60 (cp : U32) : Bool :=
+    if (U32.lt cp 1749u32) then (Unicode.is_id_start_58 cp) else (Unicode.is_id_start_59 cp)
+def Unicode.is_id_start_61 (cp : U32) : Bool :=
+    if (U32.lt 1764u32 cp) then (U32.lt cp 1767u32) else false
+def Unicode.is_id_start_62 (cp : U32) : Bool :=
+    if (U32.lt 1773u32 cp) then (U32.lt cp 1776u32) else false
+def Unicode.is_id_start_63 (cp : U32) : Bool :=
+    if (U32.lt 1785u32 cp) then (U32.lt cp 1789u32) else false
+def Unicode.is_id_start_64 (cp : U32) : Bool :=
+    if (U32.lt cp 1786u32) then (Unicode.is_id_start_62 cp) else (Unicode.is_id_start_63 cp)
+def Unicode.is_id_start_65 (cp : U32) : Bool :=
+    if (U32.lt cp 1774u32) then (Unicode.is_id_start_61 cp) else (Unicode.is_id_start_64 cp)
+def Unicode.is_id_start_66 (cp : U32) : Bool :=
+    if (U32.lt cp 1765u32) then (Unicode.is_id_start_60 cp) else (Unicode.is_id_start_65 cp)
+def Unicode.is_id_start_67 (cp : U32) : Bool :=
+    (U32.beq cp 1791u32)
+def Unicode.is_id_start_68 (cp : U32) : Bool :=
+    (U32.beq cp 1808u32)
+def Unicode.is_id_start_69 (cp : U32) : Bool :=
+    if (U32.lt 1809u32 cp) then (U32.lt cp 1840u32) else false
+def Unicode.is_id_start_70 (cp : U32) : Bool :=
+    if (U32.lt cp 1810u32) then (Unicode.is_id_start_68 cp) else (Unicode.is_id_start_69 cp)
+def Unicode.is_id_start_71 (cp : U32) : Bool :=
+    if (U32.lt cp 1808u32) then (Unicode.is_id_start_67 cp) else (Unicode.is_id_start_70 cp)
+def Unicode.is_id_start_72 (cp : U32) : Bool :=
+    if (U32.lt 1868u32 cp) then (U32.lt cp 1958u32) else false
+def Unicode.is_id_start_73 (cp : U32) : Bool :=
+    (U32.beq cp 1969u32)
+def Unicode.is_id_start_74 (cp : U32) : Bool :=
+    if (U32.lt 1993u32 cp) then (U32.lt cp 2027u32) else false
+def Unicode.is_id_start_75 (cp : U32) : Bool :=
+    if (U32.lt cp 1994u32) then (Unicode.is_id_start_73 cp) else (Unicode.is_id_start_74 cp)
+def Unicode.is_id_start_76 (cp : U32) : Bool :=
+    if (U32.lt cp 1969u32) then (Unicode.is_id_start_72 cp) else (Unicode.is_id_start_75 cp)
+def Unicode.is_id_start_77 (cp : U32) : Bool :=
+    if (U32.lt cp 1869u32) then (Unicode.is_id_start_71 cp) else (Unicode.is_id_start_76 cp)
+def Unicode.is_id_start_78 (cp : U32) : Bool :=
+    if (U32.lt cp 1791u32) then (Unicode.is_id_start_66 cp) else (Unicode.is_id_start_77 cp)
+def Unicode.is_id_start_79 (cp : U32) : Bool :=
+    if (U32.lt cp 1649u32) then (Unicode.is_id_start_57 cp) else (Unicode.is_id_start_78 cp)
+def Unicode.is_id_start_80 (cp : U32) : Bool :=
+    if (U32.lt cp 931u32) then (Unicode.is_id_start_38 cp) else (Unicode.is_id_start_79 cp)
+def Unicode.is_id_start_81 (cp : U32) : Bool :=
+    if (U32.lt 2035u32 cp) then (U32.lt cp 2038u32) else false
+def Unicode.is_id_start_82 (cp : U32) : Bool :=
+    (U32.beq cp 2042u32)
+def Unicode.is_id_start_83 (cp : U32) : Bool :=
+    if (U32.lt cp 2042u32) then (Unicode.is_id_start_81 cp) else (Unicode.is_id_start_82 cp)
+def Unicode.is_id_start_84 (cp : U32) : Bool :=
+    if (U32.lt 2047u32 cp) then (U32.lt cp 2070u32) else false
+def Unicode.is_id_start_85 (cp : U32) : Bool :=
+    (U32.beq cp 2074u32)
+def Unicode.is_id_start_86 (cp : U32) : Bool :=
+    (U32.beq cp 2084u32)
+def Unicode.is_id_start_87 (cp : U32) : Bool :=
+    if (U32.lt cp 2084u32) then (Unicode.is_id_start_85 cp) else (Unicode.is_id_start_86 cp)
+def Unicode.is_id_start_88 (cp : U32) : Bool :=
+    if (U32.lt cp 2074u32) then (Unicode.is_id_start_84 cp) else (Unicode.is_id_start_87 cp)
+def Unicode.is_id_start_89 (cp : U32) : Bool :=
+    if (U32.lt cp 2048u32) then (Unicode.is_id_start_83 cp) else (Unicode.is_id_start_88 cp)
+def Unicode.is_id_start_90 (cp : U32) : Bool :=
+    (U32.beq cp 2088u32)
+def Unicode.is_id_start_91 (cp : U32) : Bool :=
+    if (U32.lt 2111u32 cp) then (U32.lt cp 2137u32) else false
+def Unicode.is_id_start_92 (cp : U32) : Bool :=
+    if (U32.lt cp 2112u32) then (Unicode.is_id_start_90 cp) else (Unicode.is_id_start_91 cp)
+def Unicode.is_id_start_93 (cp : U32) : Bool :=
+    if (U32.lt 2143u32 cp) then (U32.lt cp 2155u32) else false
+def Unicode.is_id_start_94 (cp : U32) : Bool :=
+    if (U32.lt 2159u32 cp) then (U32.lt cp 2184u32) else false
+def Unicode.is_id_start_95 (cp : U32) : Bool :=
+    if (U32.lt 2184u32 cp) then (U32.lt cp 2191u32) else false
+def Unicode.is_id_start_96 (cp : U32) : Bool :=
+    if (U32.lt cp 2185u32) then (Unicode.is_id_start_94 cp) else (Unicode.is_id_start_95 cp)
+def Unicode.is_id_start_97 (cp : U32) : Bool :=
+    if (U32.lt cp 2160u32) then (Unicode.is_id_start_93 cp) else (Unicode.is_id_start_96 cp)
+def Unicode.is_id_start_98 (cp : U32) : Bool :=
+    if (U32.lt cp 2144u32) then (Unicode.is_id_start_92 cp) else (Unicode.is_id_start_97 cp)
+def Unicode.is_id_start_99 (cp : U32) : Bool :=
+    if (U32.lt cp 2088u32) then (Unicode.is_id_start_89 cp) else (Unicode.is_id_start_98 cp)
+def Unicode.is_id_start_100 (cp : U32) : Bool :=
+    if (U32.lt 2207u32 cp) then (U32.lt cp 2250u32) else false
+def Unicode.is_id_start_101 (cp : U32) : Bool :=
+    if (U32.lt 2307u32 cp) then (U32.lt cp 2362u32) else false
+def Unicode.is_id_start_102 (cp : U32) : Bool :=
+    if (U32.lt cp 2308u32) then (Unicode.is_id_start_100 cp) else (Unicode.is_id_start_101 cp)
+def Unicode.is_id_start_103 (cp : U32) : Bool :=
+    (U32.beq cp 2365u32)
+def Unicode.is_id_start_104 (cp : U32) : Bool :=
+    (U32.beq cp 2384u32)
+def Unicode.is_id_start_105 (cp : U32) : Bool :=
+    if (U32.lt 2391u32 cp) then (U32.lt cp 2402u32) else false
+def Unicode.is_id_start_106 (cp : U32) : Bool :=
+    if (U32.lt cp 2392u32) then (Unicode.is_id_start_104 cp) else (Unicode.is_id_start_105 cp)
+def Unicode.is_id_start_107 (cp : U32) : Bool :=
+    if (U32.lt cp 2384u32) then (Unicode.is_id_start_103 cp) else (Unicode.is_id_start_106 cp)
+def Unicode.is_id_start_108 (cp : U32) : Bool :=
+    if (U32.lt cp 2365u32) then (Unicode.is_id_start_102 cp) else (Unicode.is_id_start_107 cp)
+def Unicode.is_id_start_109 (cp : U32) : Bool :=
+    if (U32.lt 2416u32 cp) then (U32.lt cp 2433u32) else false
+def Unicode.is_id_start_110 (cp : U32) : Bool :=
+    if (U32.lt 2436u32 cp) then (U32.lt cp 2445u32) else false
+def Unicode.is_id_start_111 (cp : U32) : Bool :=
+    if (U32.lt cp 2437u32) then (Unicode.is_id_start_109 cp) else (Unicode.is_id_start_110 cp)
+def Unicode.is_id_start_112 (cp : U32) : Bool :=
+    if (U32.lt 2446u32 cp) then (U32.lt cp 2449u32) else false
+def Unicode.is_id_start_113 (cp : U32) : Bool :=
+    if (U32.lt 2450u32 cp) then (U32.lt cp 2473u32) else false
+def Unicode.is_id_start_114 (cp : U32) : Bool :=
+    if (U32.lt 2473u32 cp) then (U32.lt cp 2481u32) else false
+def Unicode.is_id_start_115 (cp : U32) : Bool :=
+    if (U32.lt cp 2474u32) then (Unicode.is_id_start_113 cp) else (Unicode.is_id_start_114 cp)
+def Unicode.is_id_start_116 (cp : U32) : Bool :=
+    if (U32.lt cp 2451u32) then (Unicode.is_id_start_112 cp) else (Unicode.is_id_start_115 cp)
+def Unicode.is_id_start_117 (cp : U32) : Bool :=
+    if (U32.lt cp 2447u32) then (Unicode.is_id_start_111 cp) else (Unicode.is_id_start_116 cp)
+def Unicode.is_id_start_118 (cp : U32) : Bool :=
+    if (U32.lt cp 2417u32) then (Unicode.is_id_start_108 cp) else (Unicode.is_id_start_117 cp)
+def Unicode.is_id_start_119 (cp : U32) : Bool :=
+    if (U32.lt cp 2208u32) then (Unicode.is_id_start_99 cp) else (Unicode.is_id_start_118 cp)
+def Unicode.is_id_start_120 (cp : U32) : Bool :=
+    (U32.beq cp 2482u32)
+def Unicode.is_id_start_121 (cp : U32) : Bool :=
+    if (U32.lt 2485u32 cp) then (U32.lt cp 2490u32) else false
+def Unicode.is_id_start_122 (cp : U32) : Bool :=
+    if (U32.lt cp 2486u32) then (Unicode.is_id_start_120 cp) else (Unicode.is_id_start_121 cp)
+def Unicode.is_id_start_123 (cp : U32) : Bool :=
+    (U32.beq cp 2493u32)
+def Unicode.is_id_start_124 (cp : U32) : Bool :=
+    (U32.beq cp 2510u32)
+def Unicode.is_id_start_125 (cp : U32) : Bool :=
+    if (U32.lt 2523u32 cp) then (U32.lt cp 2526u32) else false
+def Unicode.is_id_start_126 (cp : U32) : Bool :=
+    if (U32.lt cp 2524u32) then (Unicode.is_id_start_124 cp) else (Unicode.is_id_start_125 cp)
+def Unicode.is_id_start_127 (cp : U32) : Bool :=
+    if (U32.lt cp 2510u32) then (Unicode.is_id_start_123 cp) else (Unicode.is_id_start_126 cp)
+def Unicode.is_id_start_128 (cp : U32) : Bool :=
+    if (U32.lt cp 2493u32) then (Unicode.is_id_start_122 cp) else (Unicode.is_id_start_127 cp)
+def Unicode.is_id_start_129 (cp : U32) : Bool :=
+    if (U32.lt 2526u32 cp) then (U32.lt cp 2530u32) else false
+def Unicode.is_id_start_130 (cp : U32) : Bool :=
+    if (U32.lt 2543u32 cp) then (U32.lt cp 2546u32) else false
+def Unicode.is_id_start_131 (cp : U32) : Bool :=
+    if (U32.lt cp 2544u32) then (Unicode.is_id_start_129 cp) else (Unicode.is_id_start_130 cp)
+def Unicode.is_id_start_132 (cp : U32) : Bool :=
+    (U32.beq cp 2556u32)
+def Unicode.is_id_start_133 (cp : U32) : Bool :=
+    if (U32.lt 2564u32 cp) then (U32.lt cp 2571u32) else false
+def Unicode.is_id_start_134 (cp : U32) : Bool :=
+    if (U32.lt 2574u32 cp) then (U32.lt cp 2577u32) else false
+def Unicode.is_id_start_135 (cp : U32) : Bool :=
+    if (U32.lt cp 2575u32) then (Unicode.is_id_start_133 cp) else (Unicode.is_id_start_134 cp)
+def Unicode.is_id_start_136 (cp : U32) : Bool :=
+    if (U32.lt cp 2565u32) then (Unicode.is_id_start_132 cp) else (Unicode.is_id_start_135 cp)
+def Unicode.is_id_start_137 (cp : U32) : Bool :=
+    if (U32.lt cp 2556u32) then (Unicode.is_id_start_131 cp) else (Unicode.is_id_start_136 cp)
+def Unicode.is_id_start_138 (cp : U32) : Bool :=
+    if (U32.lt cp 2527u32) then (Unicode.is_id_start_128 cp) else (Unicode.is_id_start_137 cp)
+def Unicode.is_id_start_139 (cp : U32) : Bool :=
+    if (U32.lt 2578u32 cp) then (U32.lt cp 2601u32) else false
+def Unicode.is_id_start_140 (cp : U32) : Bool :=
+    if (U32.lt 2601u32 cp) then (U32.lt cp 2609u32) else false
+def Unicode.is_id_start_141 (cp : U32) : Bool :=
+    if (U32.lt cp 2602u32) then (Unicode.is_id_start_139 cp) else (Unicode.is_id_start_140 cp)
+def Unicode.is_id_start_142 (cp : U32) : Bool :=
+    if (U32.lt 2609u32 cp) then (U32.lt cp 2612u32) else false
+def Unicode.is_id_start_143 (cp : U32) : Bool :=
+    if (U32.lt 2612u32 cp) then (U32.lt cp 2615u32) else false
+def Unicode.is_id_start_144 (cp : U32) : Bool :=
+    if (U32.lt 2615u32 cp) then (U32.lt cp 2618u32) else false
+def Unicode.is_id_start_145 (cp : U32) : Bool :=
+    if (U32.lt cp 2616u32) then (Unicode.is_id_start_143 cp) else (Unicode.is_id_start_144 cp)
+def Unicode.is_id_start_146 (cp : U32) : Bool :=
+    if (U32.lt cp 2613u32) then (Unicode.is_id_start_142 cp) else (Unicode.is_id_start_145 cp)
+def Unicode.is_id_start_147 (cp : U32) : Bool :=
+    if (U32.lt cp 2610u32) then (Unicode.is_id_start_141 cp) else (Unicode.is_id_start_146 cp)
+def Unicode.is_id_start_148 (cp : U32) : Bool :=
+    if (U32.lt 2648u32 cp) then (U32.lt cp 2653u32) else false
+def Unicode.is_id_start_149 (cp : U32) : Bool :=
+    (U32.beq cp 2654u32)
+def Unicode.is_id_start_150 (cp : U32) : Bool :=
+    if (U32.lt 2673u32 cp) then (U32.lt cp 2677u32) else false
+def Unicode.is_id_start_151 (cp : U32) : Bool :=
+    if (U32.lt cp 2674u32) then (Unicode.is_id_start_149 cp) else (Unicode.is_id_start_150 cp)
+def Unicode.is_id_start_152 (cp : U32) : Bool :=
+    if (U32.lt cp 2654u32) then (Unicode.is_id_start_148 cp) else (Unicode.is_id_start_151 cp)
+def Unicode.is_id_start_153 (cp : U32) : Bool :=
+    if (U32.lt 2692u32 cp) then (U32.lt cp 2702u32) else false
+def Unicode.is_id_start_154 (cp : U32) : Bool :=
+    if (U32.lt 2702u32 cp) then (U32.lt cp 2706u32) else false
+def Unicode.is_id_start_155 (cp : U32) : Bool :=
+    if (U32.lt 2706u32 cp) then (U32.lt cp 2729u32) else false
+def Unicode.is_id_start_156 (cp : U32) : Bool :=
+    if (U32.lt cp 2707u32) then (Unicode.is_id_start_154 cp) else (Unicode.is_id_start_155 cp)
+def Unicode.is_id_start_157 (cp : U32) : Bool :=
+    if (U32.lt cp 2703u32) then (Unicode.is_id_start_153 cp) else (Unicode.is_id_start_156 cp)
+def Unicode.is_id_start_158 (cp : U32) : Bool :=
+    if (U32.lt cp 2693u32) then (Unicode.is_id_start_152 cp) else (Unicode.is_id_start_157 cp)
+def Unicode.is_id_start_159 (cp : U32) : Bool :=
+    if (U32.lt cp 2649u32) then (Unicode.is_id_start_147 cp) else (Unicode.is_id_start_158 cp)
+def Unicode.is_id_start_160 (cp : U32) : Bool :=
+    if (U32.lt cp 2579u32) then (Unicode.is_id_start_138 cp) else (Unicode.is_id_start_159 cp)
+def Unicode.is_id_start_161 (cp : U32) : Bool :=
+    if (U32.lt cp 2482u32) then (Unicode.is_id_start_119 cp) else (Unicode.is_id_start_160 cp)
+def Unicode.is_id_start_162 (cp : U32) : Bool :=
+    if (U32.lt cp 2036u32) then (Unicode.is_id_start_80 cp) else (Unicode.is_id_start_161 cp)
+def Unicode.is_id_start_163 (cp : U32) : Bool :=
+    if (U32.lt 2729u32 cp) then (U32.lt cp 2737u32) else false
+def Unicode.is_id_start_164 (cp : U32) : Bool :=
+    if (U32.lt 2737u32 cp) then (U32.lt cp 2740u32) else false
+def Unicode.is_id_start_165 (cp : U32) : Bool :=
+    if (U32.lt cp 2738u32) then (Unicode.is_id_start_163 cp) else (Unicode.is_id_start_164 cp)
+def Unicode.is_id_start_166 (cp : U32) : Bool :=
+    if (U32.lt 2740u32 cp) then (U32.lt cp 2746u32) else false
+def Unicode.is_id_start_167 (cp : U32) : Bool :=
+    (U32.beq cp 2749u32)
+def Unicode.is_id_start_168 (cp : U32) : Bool :=
+    (U32.beq cp 2768u32)
+def Unicode.is_id_start_169 (cp : U32) : Bool :=
+    if (U32.lt cp 2768u32) then (Unicode.is_id_start_167 cp) else (Unicode.is_id_start_168 cp)
+def Unicode.is_id_start_170 (cp : U32) : Bool :=
+    if (U32.lt cp 2749u32) then (Unicode.is_id_start_166 cp) else (Unicode.is_id_start_169 cp)
+def Unicode.is_id_start_171 (cp : U32) : Bool :=
+    if (U32.lt cp 2741u32) then (Unicode.is_id_start_165 cp) else (Unicode.is_id_start_170 cp)
+def Unicode.is_id_start_172 (cp : U32) : Bool :=
+    if (U32.lt 2783u32 cp) then (U32.lt cp 2786u32) else false
+def Unicode.is_id_start_173 (cp : U32) : Bool :=
+    (U32.beq cp 2809u32)
+def Unicode.is_id_start_174 (cp : U32) : Bool :=
+    if (U32.lt cp 2809u32) then (Unicode.is_id_start_172 cp) else (Unicode.is_id_start_173 cp)
+def Unicode.is_id_start_175 (cp : U32) : Bool :=
+    if (U32.lt 2820u32 cp) then (U32.lt cp 2829u32) else false
+def Unicode.is_id_start_176 (cp : U32) : Bool :=
+    if (U32.lt 2830u32 cp) then (U32.lt cp 2833u32) else false
+def Unicode.is_id_start_177 (cp : U32) : Bool :=
+    if (U32.lt 2834u32 cp) then (U32.lt cp 2857u32) else false
+def Unicode.is_id_start_178 (cp : U32) : Bool :=
+    if (U32.lt cp 2835u32) then (Unicode.is_id_start_176 cp) else (Unicode.is_id_start_177 cp)
+def Unicode.is_id_start_179 (cp : U32) : Bool :=
+    if (U32.lt cp 2831u32) then (Unicode.is_id_start_175 cp) else (Unicode.is_id_start_178 cp)
+def Unicode.is_id_start_180 (cp : U32) : Bool :=
+    if (U32.lt cp 2821u32) then (Unicode.is_id_start_174 cp) else (Unicode.is_id_start_179 cp)
+def Unicode.is_id_start_181 (cp : U32) : Bool :=
+    if (U32.lt cp 2784u32) then (Unicode.is_id_start_171 cp) else (Unicode.is_id_start_180 cp)
+def Unicode.is_id_start_182 (cp : U32) : Bool :=
+    if (U32.lt 2857u32 cp) then (U32.lt cp 2865u32) else false
+def Unicode.is_id_start_183 (cp : U32) : Bool :=
+    if (U32.lt 2865u32 cp) then (U32.lt cp 2868u32) else false
+def Unicode.is_id_start_184 (cp : U32) : Bool :=
+    if (U32.lt cp 2866u32) then (Unicode.is_id_start_182 cp) else (Unicode.is_id_start_183 cp)
+def Unicode.is_id_start_185 (cp : U32) : Bool :=
+    if (U32.lt 2868u32 cp) then (U32.lt cp 2874u32) else false
+def Unicode.is_id_start_186 (cp : U32) : Bool :=
+    (U32.beq cp 2877u32)
+def Unicode.is_id_start_187 (cp : U32) : Bool :=
+    if (U32.lt 2907u32 cp) then (U32.lt cp 2910u32) else false
+def Unicode.is_id_start_188 (cp : U32) : Bool :=
+    if (U32.lt cp 2908u32) then (Unicode.is_id_start_186 cp) else (Unicode.is_id_start_187 cp)
+def Unicode.is_id_start_189 (cp : U32) : Bool :=
+    if (U32.lt cp 2877u32) then (Unicode.is_id_start_185 cp) else (Unicode.is_id_start_188 cp)
+def Unicode.is_id_start_190 (cp : U32) : Bool :=
+    if (U32.lt cp 2869u32) then (Unicode.is_id_start_184 cp) else (Unicode.is_id_start_189 cp)
+def Unicode.is_id_start_191 (cp : U32) : Bool :=
+    if (U32.lt 2910u32 cp) then (U32.lt cp 2914u32) else false
+def Unicode.is_id_start_192 (cp : U32) : Bool :=
+    (U32.beq cp 2929u32)
+def Unicode.is_id_start_193 (cp : U32) : Bool :=
+    if (U32.lt cp 2929u32) then (Unicode.is_id_start_191 cp) else (Unicode.is_id_start_192 cp)
+def Unicode.is_id_start_194 (cp : U32) : Bool :=
+    (U32.beq cp 2947u32)
+def Unicode.is_id_start_195 (cp : U32) : Bool :=
+    if (U32.lt 2948u32 cp) then (U32.lt cp 2955u32) else false
+def Unicode.is_id_start_196 (cp : U32) : Bool :=
+    if (U32.lt 2957u32 cp) then (U32.lt cp 2961u32) else false
+def Unicode.is_id_start_197 (cp : U32) : Bool :=
+    if (U32.lt cp 2958u32) then (Unicode.is_id_start_195 cp) else (Unicode.is_id_start_196 cp)
+def Unicode.is_id_start_198 (cp : U32) : Bool :=
+    if (U32.lt cp 2949u32) then (Unicode.is_id_start_194 cp) else (Unicode.is_id_start_197 cp)
+def Unicode.is_id_start_199 (cp : U32) : Bool :=
+    if (U32.lt cp 2947u32) then (Unicode.is_id_start_193 cp) else (Unicode.is_id_start_198 cp)
+def Unicode.is_id_start_200 (cp : U32) : Bool :=
+    if (U32.lt cp 2911u32) then (Unicode.is_id_start_190 cp) else (Unicode.is_id_start_199 cp)
+def Unicode.is_id_start_201 (cp : U32) : Bool :=
+    if (U32.lt cp 2858u32) then (Unicode.is_id_start_181 cp) else (Unicode.is_id_start_200 cp)
+def Unicode.is_id_start_202 (cp : U32) : Bool :=
+    if (U32.lt 2961u32 cp) then (U32.lt cp 2966u32) else false
+def Unicode.is_id_start_203 (cp : U32) : Bool :=
+    if (U32.lt 2968u32 cp) then (U32.lt cp 2971u32) else false
+def Unicode.is_id_start_204 (cp : U32) : Bool :=
+    if (U32.lt cp 2969u32) then (Unicode.is_id_start_202 cp) else (Unicode.is_id_start_203 cp)
+def Unicode.is_id_start_205 (cp : U32) : Bool :=
+    (U32.beq cp 2972u32)
+def Unicode.is_id_start_206 (cp : U32) : Bool :=
+    if (U32.lt 2973u32 cp) then (U32.lt cp 2976u32) else false
+def Unicode.is_id_start_207 (cp : U32) : Bool :=
+    if (U32.lt 2978u32 cp) then (U32.lt cp 2981u32) else false
+def Unicode.is_id_start_208 (cp : U32) : Bool :=
+    if (U32.lt cp 2979u32) then (Unicode.is_id_start_206 cp) else (Unicode.is_id_start_207 cp)
+def Unicode.is_id_start_209 (cp : U32) : Bool :=
+    if (U32.lt cp 2974u32) then (Unicode.is_id_start_205 cp) else (Unicode.is_id_start_208 cp)
+def Unicode.is_id_start_210 (cp : U32) : Bool :=
+    if (U32.lt cp 2972u32) then (Unicode.is_id_start_204 cp) else (Unicode.is_id_start_209 cp)
+def Unicode.is_id_start_211 (cp : U32) : Bool :=
+    if (U32.lt 2983u32 cp) then (U32.lt cp 2987u32) else false
+def Unicode.is_id_start_212 (cp : U32) : Bool :=
+    if (U32.lt 2989u32 cp) then (U32.lt cp 3002u32) else false
+def Unicode.is_id_start_213 (cp : U32) : Bool :=
+    if (U32.lt cp 2990u32) then (Unicode.is_id_start_211 cp) else (Unicode.is_id_start_212 cp)
+def Unicode.is_id_start_214 (cp : U32) : Bool :=
+    (U32.beq cp 3024u32)
+def Unicode.is_id_start_215 (cp : U32) : Bool :=
+    if (U32.lt 3076u32 cp) then (U32.lt cp 3085u32) else false
+def Unicode.is_id_start_216 (cp : U32) : Bool :=
+    if (U32.lt 3085u32 cp) then (U32.lt cp 3089u32) else false
+def Unicode.is_id_start_217 (cp : U32) : Bool :=
+    if (U32.lt cp 3086u32) then (Unicode.is_id_start_215 cp) else (Unicode.is_id_start_216 cp)
+def Unicode.is_id_start_218 (cp : U32) : Bool :=
+    if (U32.lt cp 3077u32) then (Unicode.is_id_start_214 cp) else (Unicode.is_id_start_217 cp)
+def Unicode.is_id_start_219 (cp : U32) : Bool :=
+    if (U32.lt cp 3024u32) then (Unicode.is_id_start_213 cp) else (Unicode.is_id_start_218 cp)
+def Unicode.is_id_start_220 (cp : U32) : Bool :=
+    if (U32.lt cp 2984u32) then (Unicode.is_id_start_210 cp) else (Unicode.is_id_start_219 cp)
+def Unicode.is_id_start_221 (cp : U32) : Bool :=
+    if (U32.lt 3089u32 cp) then (U32.lt cp 3113u32) else false
+def Unicode.is_id_start_222 (cp : U32) : Bool :=
+    if (U32.lt 3113u32 cp) then (U32.lt cp 3130u32) else false
+def Unicode.is_id_start_223 (cp : U32) : Bool :=
+    if (U32.lt cp 3114u32) then (Unicode.is_id_start_221 cp) else (Unicode.is_id_start_222 cp)
+def Unicode.is_id_start_224 (cp : U32) : Bool :=
+    (U32.beq cp 3133u32)
+def Unicode.is_id_start_225 (cp : U32) : Bool :=
+    if (U32.lt 3159u32 cp) then (U32.lt cp 3163u32) else false
+def Unicode.is_id_start_226 (cp : U32) : Bool :=
+    (U32.beq cp 3165u32)
+def Unicode.is_id_start_227 (cp : U32) : Bool :=
+    if (U32.lt cp 3165u32) then (Unicode.is_id_start_225 cp) else (Unicode.is_id_start_226 cp)
+def Unicode.is_id_start_228 (cp : U32) : Bool :=
+    if (U32.lt cp 3160u32) then (Unicode.is_id_start_224 cp) else (Unicode.is_id_start_227 cp)
+def Unicode.is_id_start_229 (cp : U32) : Bool :=
+    if (U32.lt cp 3133u32) then (Unicode.is_id_start_223 cp) else (Unicode.is_id_start_228 cp)
+def Unicode.is_id_start_230 (cp : U32) : Bool :=
+    if (U32.lt 3167u32 cp) then (U32.lt cp 3170u32) else false
+def Unicode.is_id_start_231 (cp : U32) : Bool :=
+    (U32.beq cp 3200u32)
+def Unicode.is_id_start_232 (cp : U32) : Bool :=
+    if (U32.lt 3204u32 cp) then (U32.lt cp 3213u32) else false
+def Unicode.is_id_start_233 (cp : U32) : Bool :=
+    if (U32.lt cp 3205u32) then (Unicode.is_id_start_231 cp) else (Unicode.is_id_start_232 cp)
+def Unicode.is_id_start_234 (cp : U32) : Bool :=
+    if (U32.lt cp 3200u32) then (Unicode.is_id_start_230 cp) else (Unicode.is_id_start_233 cp)
+def Unicode.is_id_start_235 (cp : U32) : Bool :=
+    if (U32.lt 3213u32 cp) then (U32.lt cp 3217u32) else false
+def Unicode.is_id_start_236 (cp : U32) : Bool :=
+    if (U32.lt 3217u32 cp) then (U32.lt cp 3241u32) else false
+def Unicode.is_id_start_237 (cp : U32) : Bool :=
+    if (U32.lt 3241u32 cp) then (U32.lt cp 3252u32) else false
+def Unicode.is_id_start_238 (cp : U32) : Bool :=
+    if (U32.lt cp 3242u32) then (Unicode.is_id_start_236 cp) else (Unicode.is_id_start_237 cp)
+def Unicode.is_id_start_239 (cp : U32) : Bool :=
+    if (U32.lt cp 3218u32) then (Unicode.is_id_start_235 cp) else (Unicode.is_id_start_238 cp)
+def Unicode.is_id_start_240 (cp : U32) : Bool :=
+    if (U32.lt cp 3214u32) then (Unicode.is_id_start_234 cp) else (Unicode.is_id_start_239 cp)
+def Unicode.is_id_start_241 (cp : U32) : Bool :=
+    if (U32.lt cp 3168u32) then (Unicode.is_id_start_229 cp) else (Unicode.is_id_start_240 cp)
+def Unicode.is_id_start_242 (cp : U32) : Bool :=
+    if (U32.lt cp 3090u32) then (Unicode.is_id_start_220 cp) else (Unicode.is_id_start_241 cp)
+def Unicode.is_id_start_243 (cp : U32) : Bool :=
+    if (U32.lt cp 2962u32) then (Unicode.is_id_start_201 cp) else (Unicode.is_id_start_242 cp)
+def Unicode.is_id_start_244 (cp : U32) : Bool :=
+    if (U32.lt 3252u32 cp) then (U32.lt cp 3258u32) else false
+def Unicode.is_id_start_245 (cp : U32) : Bool :=
+    (U32.beq cp 3261u32)
+def Unicode.is_id_start_246 (cp : U32) : Bool :=
+    if (U32.lt cp 3261u32) then (Unicode.is_id_start_244 cp) else (Unicode.is_id_start_245 cp)
+def Unicode.is_id_start_247 (cp : U32) : Bool :=
+    if (U32.lt 3292u32 cp) then (U32.lt cp 3295u32) else false
+def Unicode.is_id_start_248 (cp : U32) : Bool :=
+    if (U32.lt 3295u32 cp) then (U32.lt cp 3298u32) else false
+def Unicode.is_id_start_249 (cp : U32) : Bool :=
+    if (U32.lt 3312u32 cp) then (U32.lt cp 3315u32) else false
+def Unicode.is_id_start_250 (cp : U32) : Bool :=
+    if (U32.lt cp 3313u32) then (Unicode.is_id_start_248 cp) else (Unicode.is_id_start_249 cp)
+def Unicode.is_id_start_251 (cp : U32) : Bool :=
+    if (U32.lt cp 3296u32) then (Unicode.is_id_start_247 cp) else (Unicode.is_id_start_250 cp)
+def Unicode.is_id_start_252 (cp : U32) : Bool :=
+    if (U32.lt cp 3293u32) then (Unicode.is_id_start_246 cp) else (Unicode.is_id_start_251 cp)
+def Unicode.is_id_start_253 (cp : U32) : Bool :=
+    if (U32.lt 3331u32 cp) then (U32.lt cp 3341u32) else false
+def Unicode.is_id_start_254 (cp : U32) : Bool :=
+    if (U32.lt 3341u32 cp) then (U32.lt cp 3345u32) else false
+def Unicode.is_id_start_255 (cp : U32) : Bool :=
+    if (U32.lt cp 3342u32) then (Unicode.is_id_start_253 cp) else (Unicode.is_id_start_254 cp)
+def Unicode.is_id_start_256 (cp : U32) : Bool :=
+    if (U32.lt 3345u32 cp) then (U32.lt cp 3387u32) else false
+def Unicode.is_id_start_257 (cp : U32) : Bool :=
+    (U32.beq cp 3389u32)
+def Unicode.is_id_start_258 (cp : U32) : Bool :=
+    (U32.beq cp 3406u32)
+def Unicode.is_id_start_259 (cp : U32) : Bool :=
+    if (U32.lt cp 3406u32) then (Unicode.is_id_start_257 cp) else (Unicode.is_id_start_258 cp)
+def Unicode.is_id_start_260 (cp : U32) : Bool :=
+    if (U32.lt cp 3389u32) then (Unicode.is_id_start_256 cp) else (Unicode.is_id_start_259 cp)
+def Unicode.is_id_start_261 (cp : U32) : Bool :=
+    if (U32.lt cp 3346u32) then (Unicode.is_id_start_255 cp) else (Unicode.is_id_start_260 cp)
+def Unicode.is_id_start_262 (cp : U32) : Bool :=
+    if (U32.lt cp 3332u32) then (Unicode.is_id_start_252 cp) else (Unicode.is_id_start_261 cp)
+def Unicode.is_id_start_263 (cp : U32) : Bool :=
+    if (U32.lt 3411u32 cp) then (U32.lt cp 3415u32) else false
+def Unicode.is_id_start_264 (cp : U32) : Bool :=
+    if (U32.lt 3422u32 cp) then (U32.lt cp 3426u32) else false
+def Unicode.is_id_start_265 (cp : U32) : Bool :=
+    if (U32.lt cp 3423u32) then (Unicode.is_id_start_263 cp) else (Unicode.is_id_start_264 cp)
+def Unicode.is_id_start_266 (cp : U32) : Bool :=
+    if (U32.lt 3449u32 cp) then (U32.lt cp 3456u32) else false
+def Unicode.is_id_start_267 (cp : U32) : Bool :=
+    if (U32.lt 3460u32 cp) then (U32.lt cp 3479u32) else false
+def Unicode.is_id_start_268 (cp : U32) : Bool :=
+    if (U32.lt 3481u32 cp) then (U32.lt cp 3506u32) else false
+def Unicode.is_id_start_269 (cp : U32) : Bool :=
+    if (U32.lt cp 3482u32) then (Unicode.is_id_start_267 cp) else (Unicode.is_id_start_268 cp)
+def Unicode.is_id_start_270 (cp : U32) : Bool :=
+    if (U32.lt cp 3461u32) then (Unicode.is_id_start_266 cp) else (Unicode.is_id_start_269 cp)
+def Unicode.is_id_start_271 (cp : U32) : Bool :=
+    if (U32.lt cp 3450u32) then (Unicode.is_id_start_265 cp) else (Unicode.is_id_start_270 cp)
+def Unicode.is_id_start_272 (cp : U32) : Bool :=
+    if (U32.lt 3506u32 cp) then (U32.lt cp 3516u32) else false
+def Unicode.is_id_start_273 (cp : U32) : Bool :=
+    (U32.beq cp 3517u32)
+def Unicode.is_id_start_274 (cp : U32) : Bool :=
+    if (U32.lt 3519u32 cp) then (U32.lt cp 3527u32) else false
+def Unicode.is_id_start_275 (cp : U32) : Bool :=
+    if (U32.lt cp 3520u32) then (Unicode.is_id_start_273 cp) else (Unicode.is_id_start_274 cp)
+def Unicode.is_id_start_276 (cp : U32) : Bool :=
+    if (U32.lt cp 3517u32) then (Unicode.is_id_start_272 cp) else (Unicode.is_id_start_275 cp)
+def Unicode.is_id_start_277 (cp : U32) : Bool :=
+    if (U32.lt 3584u32 cp) then (U32.lt cp 3633u32) else false
+def Unicode.is_id_start_278 (cp : U32) : Bool :=
+    if (U32.lt 3633u32 cp) then (U32.lt cp 3636u32) else false
+def Unicode.is_id_start_279 (cp : U32) : Bool :=
+    if (U32.lt 3647u32 cp) then (U32.lt cp 3655u32) else false
+def Unicode.is_id_start_280 (cp : U32) : Bool :=
+    if (U32.lt cp 3648u32) then (Unicode.is_id_start_278 cp) else (Unicode.is_id_start_279 cp)
+def Unicode.is_id_start_281 (cp : U32) : Bool :=
+    if (U32.lt cp 3634u32) then (Unicode.is_id_start_277 cp) else (Unicode.is_id_start_280 cp)
+def Unicode.is_id_start_282 (cp : U32) : Bool :=
+    if (U32.lt cp 3585u32) then (Unicode.is_id_start_276 cp) else (Unicode.is_id_start_281 cp)
+def Unicode.is_id_start_283 (cp : U32) : Bool :=
+    if (U32.lt cp 3507u32) then (Unicode.is_id_start_271 cp) else (Unicode.is_id_start_282 cp)
+def Unicode.is_id_start_284 (cp : U32) : Bool :=
+    if (U32.lt cp 3412u32) then (Unicode.is_id_start_262 cp) else (Unicode.is_id_start_283 cp)
+def Unicode.is_id_start_285 (cp : U32) : Bool :=
+    if (U32.lt 3712u32 cp) then (U32.lt cp 3715u32) else false
+def Unicode.is_id_start_286 (cp : U32) : Bool :=
+    (U32.beq cp 3716u32)
+def Unicode.is_id_start_287 (cp : U32) : Bool :=
+    if (U32.lt cp 3716u32) then (Unicode.is_id_start_285 cp) else (Unicode.is_id_start_286 cp)
+def Unicode.is_id_start_288 (cp : U32) : Bool :=
+    if (U32.lt 3717u32 cp) then (U32.lt cp 3723u32) else false
+def Unicode.is_id_start_289 (cp : U32) : Bool :=
+    if (U32.lt 3723u32 cp) then (U32.lt cp 3748u32) else false
+def Unicode.is_id_start_290 (cp : U32) : Bool :=
+    (U32.beq cp 3749u32)
+def Unicode.is_id_start_291 (cp : U32) : Bool :=
+    if (U32.lt cp 3749u32) then (Unicode.is_id_start_289 cp) else (Unicode.is_id_start_290 cp)
+def Unicode.is_id_start_292 (cp : U32) : Bool :=
+    if (U32.lt cp 3724u32) then (Unicode.is_id_start_288 cp) else (Unicode.is_id_start_291 cp)
+def Unicode.is_id_start_293 (cp : U32) : Bool :=
+    if (U32.lt cp 3718u32) then (Unicode.is_id_start_287 cp) else (Unicode.is_id_start_292 cp)
+def Unicode.is_id_start_294 (cp : U32) : Bool :=
+    if (U32.lt 3750u32 cp) then (U32.lt cp 3761u32) else false
+def Unicode.is_id_start_295 (cp : U32) : Bool :=
+    if (U32.lt 3761u32 cp) then (U32.lt cp 3764u32) else false
+def Unicode.is_id_start_296 (cp : U32) : Bool :=
+    if (U32.lt cp 3762u32) then (Unicode.is_id_start_294 cp) else (Unicode.is_id_start_295 cp)
+def Unicode.is_id_start_297 (cp : U32) : Bool :=
+    (U32.beq cp 3773u32)
+def Unicode.is_id_start_298 (cp : U32) : Bool :=
+    if (U32.lt 3775u32 cp) then (U32.lt cp 3781u32) else false
+def Unicode.is_id_start_299 (cp : U32) : Bool :=
+    (U32.beq cp 3782u32)
+def Unicode.is_id_start_300 (cp : U32) : Bool :=
+    if (U32.lt cp 3782u32) then (Unicode.is_id_start_298 cp) else (Unicode.is_id_start_299 cp)
+def Unicode.is_id_start_301 (cp : U32) : Bool :=
+    if (U32.lt cp 3776u32) then (Unicode.is_id_start_297 cp) else (Unicode.is_id_start_300 cp)
+def Unicode.is_id_start_302 (cp : U32) : Bool :=
+    if (U32.lt cp 3773u32) then (Unicode.is_id_start_296 cp) else (Unicode.is_id_start_301 cp)
+def Unicode.is_id_start_303 (cp : U32) : Bool :=
+    if (U32.lt cp 3751u32) then (Unicode.is_id_start_293 cp) else (Unicode.is_id_start_302 cp)
+def Unicode.is_id_start_304 (cp : U32) : Bool :=
+    if (U32.lt 3803u32 cp) then (U32.lt cp 3808u32) else false
+def Unicode.is_id_start_305 (cp : U32) : Bool :=
+    (U32.beq cp 3840u32)
+def Unicode.is_id_start_306 (cp : U32) : Bool :=
+    if (U32.lt cp 3840u32) then (Unicode.is_id_start_304 cp) else (Unicode.is_id_start_305 cp)
+def Unicode.is_id_start_307 (cp : U32) : Bool :=
+    if (U32.lt 3903u32 cp) then (U32.lt cp 3912u32) else false
+def Unicode.is_id_start_308 (cp : U32) : Bool :=
+    if (U32.lt 3912u32 cp) then (U32.lt cp 3949u32) else false
+def Unicode.is_id_start_309 (cp : U32) : Bool :=
+    if (U32.lt 3975u32 cp) then (U32.lt cp 3981u32) else false
+def Unicode.is_id_start_310 (cp : U32) : Bool :=
+    if (U32.lt cp 3976u32) then (Unicode.is_id_start_308 cp) else (Unicode.is_id_start_309 cp)
+def Unicode.is_id_start_311 (cp : U32) : Bool :=
+    if (U32.lt cp 3913u32) then (Unicode.is_id_start_307 cp) else (Unicode.is_id_start_310 cp)
+def Unicode.is_id_start_312 (cp : U32) : Bool :=
+    if (U32.lt cp 3904u32) then (Unicode.is_id_start_306 cp) else (Unicode.is_id_start_311 cp)
+def Unicode.is_id_start_313 (cp : U32) : Bool :=
+    if (U32.lt 4095u32 cp) then (U32.lt cp 4139u32) else false
+def Unicode.is_id_start_314 (cp : U32) : Bool :=
+    (U32.beq cp 4159u32)
+def Unicode.is_id_start_315 (cp : U32) : Bool :=
+    if (U32.lt 4175u32 cp) then (U32.lt cp 4182u32) else false
+def Unicode.is_id_start_316 (cp : U32) : Bool :=
+    if (U32.lt cp 4176u32) then (Unicode.is_id_start_314 cp) else (Unicode.is_id_start_315 cp)
+def Unicode.is_id_start_317 (cp : U32) : Bool :=
+    if (U32.lt cp 4159u32) then (Unicode.is_id_start_313 cp) else (Unicode.is_id_start_316 cp)
+def Unicode.is_id_start_318 (cp : U32) : Bool :=
+    if (U32.lt 4185u32 cp) then (U32.lt cp 4190u32) else false
+def Unicode.is_id_start_319 (cp : U32) : Bool :=
+    (U32.beq cp 4193u32)
+def Unicode.is_id_start_320 (cp : U32) : Bool :=
+    if (U32.lt 4196u32 cp) then (U32.lt cp 4199u32) else false
+def Unicode.is_id_start_321 (cp : U32) : Bool :=
+    if (U32.lt cp 4197u32) then (Unicode.is_id_start_319 cp) else (Unicode.is_id_start_320 cp)
+def Unicode.is_id_start_322 (cp : U32) : Bool :=
+    if (U32.lt cp 4193u32) then (Unicode.is_id_start_318 cp) else (Unicode.is_id_start_321 cp)
+def Unicode.is_id_start_323 (cp : U32) : Bool :=
+    if (U32.lt cp 4186u32) then (Unicode.is_id_start_317 cp) else (Unicode.is_id_start_322 cp)
+def Unicode.is_id_start_324 (cp : U32) : Bool :=
+    if (U32.lt cp 4096u32) then (Unicode.is_id_start_312 cp) else (Unicode.is_id_start_323 cp)
+def Unicode.is_id_start_325 (cp : U32) : Bool :=
+    if (U32.lt cp 3804u32) then (Unicode.is_id_start_303 cp) else (Unicode.is_id_start_324 cp)
+def Unicode.is_id_start_326 (cp : U32) : Bool :=
+    if (U32.lt cp 3713u32) then (Unicode.is_id_start_284 cp) else (Unicode.is_id_start_325 cp)
+def Unicode.is_id_start_327 (cp : U32) : Bool :=
+    if (U32.lt cp 3253u32) then (Unicode.is_id_start_243 cp) else (Unicode.is_id_start_326 cp)
+def Unicode.is_id_start_328 (cp : U32) : Bool :=
+    if (U32.lt cp 2730u32) then (Unicode.is_id_start_162 cp) else (Unicode.is_id_start_327 cp)
+def Unicode.is_id_start_329 (cp : U32) : Bool :=
+    if (U32.lt 4205u32 cp) then (U32.lt cp 4209u32) else false
+def Unicode.is_id_start_330 (cp : U32) : Bool :=
+    if (U32.lt 4212u32 cp) then (U32.lt cp 4226u32) else false
+def Unicode.is_id_start_331 (cp : U32) : Bool :=
+    if (U32.lt cp 4213u32) then (Unicode.is_id_start_329 cp) else (Unicode.is_id_start_330 cp)
+def Unicode.is_id_start_332 (cp : U32) : Bool :=
+    (U32.beq cp 4238u32)
+def Unicode.is_id_start_333 (cp : U32) : Bool :=
+    if (U32.lt 4255u32 cp) then (U32.lt cp 4294u32) else false
+def Unicode.is_id_start_334 (cp : U32) : Bool :=
+    (U32.beq cp 4295u32)
+def Unicode.is_id_start_335 (cp : U32) : Bool :=
+    if (U32.lt cp 4295u32) then (Unicode.is_id_start_333 cp) else (Unicode.is_id_start_334 cp)
+def Unicode.is_id_start_336 (cp : U32) : Bool :=
+    if (U32.lt cp 4256u32) then (Unicode.is_id_start_332 cp) else (Unicode.is_id_start_335 cp)
+def Unicode.is_id_start_337 (cp : U32) : Bool :=
+    if (U32.lt cp 4238u32) then (Unicode.is_id_start_331 cp) else (Unicode.is_id_start_336 cp)
+def Unicode.is_id_start_338 (cp : U32) : Bool :=
+    (U32.beq cp 4301u32)
+def Unicode.is_id_start_339 (cp : U32) : Bool :=
+    if (U32.lt 4303u32 cp) then (U32.lt cp 4347u32) else false
+def Unicode.is_id_start_340 (cp : U32) : Bool :=
+    if (U32.lt cp 4304u32) then (Unicode.is_id_start_338 cp) else (Unicode.is_id_start_339 cp)
+def Unicode.is_id_start_341 (cp : U32) : Bool :=
+    if (U32.lt 4347u32 cp) then (U32.lt cp 4681u32) else false
+def Unicode.is_id_start_342 (cp : U32) : Bool :=
+    if (U32.lt 4681u32 cp) then (U32.lt cp 4686u32) else false
+def Unicode.is_id_start_343 (cp : U32) : Bool :=
+    if (U32.lt 4687u32 cp) then (U32.lt cp 4695u32) else false
+def Unicode.is_id_start_344 (cp : U32) : Bool :=
+    if (U32.lt cp 4688u32) then (Unicode.is_id_start_342 cp) else (Unicode.is_id_start_343 cp)
+def Unicode.is_id_start_345 (cp : U32) : Bool :=
+    if (U32.lt cp 4682u32) then (Unicode.is_id_start_341 cp) else (Unicode.is_id_start_344 cp)
+def Unicode.is_id_start_346 (cp : U32) : Bool :=
+    if (U32.lt cp 4348u32) then (Unicode.is_id_start_340 cp) else (Unicode.is_id_start_345 cp)
+def Unicode.is_id_start_347 (cp : U32) : Bool :=
+    if (U32.lt cp 4301u32) then (Unicode.is_id_start_337 cp) else (Unicode.is_id_start_346 cp)
+def Unicode.is_id_start_348 (cp : U32) : Bool :=
+    (U32.beq cp 4696u32)
+def Unicode.is_id_start_349 (cp : U32) : Bool :=
+    if (U32.lt 4697u32 cp) then (U32.lt cp 4702u32) else false
+def Unicode.is_id_start_350 (cp : U32) : Bool :=
+    if (U32.lt cp 4698u32) then (Unicode.is_id_start_348 cp) else (Unicode.is_id_start_349 cp)
+def Unicode.is_id_start_351 (cp : U32) : Bool :=
+    if (U32.lt 4703u32 cp) then (U32.lt cp 4745u32) else false
+def Unicode.is_id_start_352 (cp : U32) : Bool :=
+    if (U32.lt 4745u32 cp) then (U32.lt cp 4750u32) else false
+def Unicode.is_id_start_353 (cp : U32) : Bool :=
+    if (U32.lt 4751u32 cp) then (U32.lt cp 4785u32) else false
+def Unicode.is_id_start_354 (cp : U32) : Bool :=
+    if (U32.lt cp 4752u32) then (Unicode.is_id_start_352 cp) else (Unicode.is_id_start_353 cp)
+def Unicode.is_id_start_355 (cp : U32) : Bool :=
+    if (U32.lt cp 4746u32) then (Unicode.is_id_start_351 cp) else (Unicode.is_id_start_354 cp)
+def Unicode.is_id_start_356 (cp : U32) : Bool :=
+    if (U32.lt cp 4704u32) then (Unicode.is_id_start_350 cp) else (Unicode.is_id_start_355 cp)
+def Unicode.is_id_start_357 (cp : U32) : Bool :=
+    if (U32.lt 4785u32 cp) then (U32.lt cp 4790u32) else false
+def Unicode.is_id_start_358 (cp : U32) : Bool :=
+    if (U32.lt 4791u32 cp) then (U32.lt cp 4799u32) else false
+def Unicode.is_id_start_359 (cp : U32) : Bool :=
+    if (U32.lt cp 4792u32) then (Unicode.is_id_start_357 cp) else (Unicode.is_id_start_358 cp)
+def Unicode.is_id_start_360 (cp : U32) : Bool :=
+    (U32.beq cp 4800u32)
+def Unicode.is_id_start_361 (cp : U32) : Bool :=
+    if (U32.lt 4801u32 cp) then (U32.lt cp 4806u32) else false
+def Unicode.is_id_start_362 (cp : U32) : Bool :=
+    if (U32.lt 4807u32 cp) then (U32.lt cp 4823u32) else false
+def Unicode.is_id_start_363 (cp : U32) : Bool :=
+    if (U32.lt cp 4808u32) then (Unicode.is_id_start_361 cp) else (Unicode.is_id_start_362 cp)
+def Unicode.is_id_start_364 (cp : U32) : Bool :=
+    if (U32.lt cp 4802u32) then (Unicode.is_id_start_360 cp) else (Unicode.is_id_start_363 cp)
+def Unicode.is_id_start_365 (cp : U32) : Bool :=
+    if (U32.lt cp 4800u32) then (Unicode.is_id_start_359 cp) else (Unicode.is_id_start_364 cp)
+def Unicode.is_id_start_366 (cp : U32) : Bool :=
+    if (U32.lt cp 4786u32) then (Unicode.is_id_start_356 cp) else (Unicode.is_id_start_365 cp)
+def Unicode.is_id_start_367 (cp : U32) : Bool :=
+    if (U32.lt cp 4696u32) then (Unicode.is_id_start_347 cp) else (Unicode.is_id_start_366 cp)
+def Unicode.is_id_start_368 (cp : U32) : Bool :=
+    if (U32.lt 4823u32 cp) then (U32.lt cp 4881u32) else false
+def Unicode.is_id_start_369 (cp : U32) : Bool :=
+    if (U32.lt 4881u32 cp) then (U32.lt cp 4886u32) else false
+def Unicode.is_id_start_370 (cp : U32) : Bool :=
+    if (U32.lt cp 4882u32) then (Unicode.is_id_start_368 cp) else (Unicode.is_id_start_369 cp)
+def Unicode.is_id_start_371 (cp : U32) : Bool :=
+    if (U32.lt 4887u32 cp) then (U32.lt cp 4955u32) else false
+def Unicode.is_id_start_372 (cp : U32) : Bool :=
+    if (U32.lt 4991u32 cp) then (U32.lt cp 5008u32) else false
+def Unicode.is_id_start_373 (cp : U32) : Bool :=
+    if (U32.lt 5023u32 cp) then (U32.lt cp 5110u32) else false
+def Unicode.is_id_start_374 (cp : U32) : Bool :=
+    if (U32.lt cp 5024u32) then (Unicode.is_id_start_372 cp) else (Unicode.is_id_start_373 cp)
+def Unicode.is_id_start_375 (cp : U32) : Bool :=
+    if (U32.lt cp 4992u32) then (Unicode.is_id_start_371 cp) else (Unicode.is_id_start_374 cp)
+def Unicode.is_id_start_376 (cp : U32) : Bool :=
+    if (U32.lt cp 4888u32) then (Unicode.is_id_start_370 cp) else (Unicode.is_id_start_375 cp)
+def Unicode.is_id_start_377 (cp : U32) : Bool :=
+    if (U32.lt 5111u32 cp) then (U32.lt cp 5118u32) else false
+def Unicode.is_id_start_378 (cp : U32) : Bool :=
+    if (U32.lt 5120u32 cp) then (U32.lt cp 5741u32) else false
+def Unicode.is_id_start_379 (cp : U32) : Bool :=
+    if (U32.lt cp 5121u32) then (Unicode.is_id_start_377 cp) else (Unicode.is_id_start_378 cp)
+def Unicode.is_id_start_380 (cp : U32) : Bool :=
+    if (U32.lt 5742u32 cp) then (U32.lt cp 5760u32) else false
+def Unicode.is_id_start_381 (cp : U32) : Bool :=
+    if (U32.lt 5760u32 cp) then (U32.lt cp 5787u32) else false
+def Unicode.is_id_start_382 (cp : U32) : Bool :=
+    if (U32.lt 5791u32 cp) then (U32.lt cp 5867u32) else false
+def Unicode.is_id_start_383 (cp : U32) : Bool :=
+    if (U32.lt cp 5792u32) then (Unicode.is_id_start_381 cp) else (Unicode.is_id_start_382 cp)
+def Unicode.is_id_start_384 (cp : U32) : Bool :=
+    if (U32.lt cp 5761u32) then (Unicode.is_id_start_380 cp) else (Unicode.is_id_start_383 cp)
+def Unicode.is_id_start_385 (cp : U32) : Bool :=
+    if (U32.lt cp 5743u32) then (Unicode.is_id_start_379 cp) else (Unicode.is_id_start_384 cp)
+def Unicode.is_id_start_386 (cp : U32) : Bool :=
+    if (U32.lt cp 5112u32) then (Unicode.is_id_start_376 cp) else (Unicode.is_id_start_385 cp)
+def Unicode.is_id_start_387 (cp : U32) : Bool :=
+    if (U32.lt 5869u32 cp) then (U32.lt cp 5881u32) else false
+def Unicode.is_id_start_388 (cp : U32) : Bool :=
+    if (U32.lt 5887u32 cp) then (U32.lt cp 5906u32) else false
+def Unicode.is_id_start_389 (cp : U32) : Bool :=
+    if (U32.lt cp 5888u32) then (Unicode.is_id_start_387 cp) else (Unicode.is_id_start_388 cp)
+def Unicode.is_id_start_390 (cp : U32) : Bool :=
+    if (U32.lt 5918u32 cp) then (U32.lt cp 5938u32) else false
+def Unicode.is_id_start_391 (cp : U32) : Bool :=
+    if (U32.lt 5951u32 cp) then (U32.lt cp 5970u32) else false
+def Unicode.is_id_start_392 (cp : U32) : Bool :=
+    if (U32.lt 5983u32 cp) then (U32.lt cp 5997u32) else false
+def Unicode.is_id_start_393 (cp : U32) : Bool :=
+    if (U32.lt cp 5984u32) then (Unicode.is_id_start_391 cp) else (Unicode.is_id_start_392 cp)
+def Unicode.is_id_start_394 (cp : U32) : Bool :=
+    if (U32.lt cp 5952u32) then (Unicode.is_id_start_390 cp) else (Unicode.is_id_start_393 cp)
+def Unicode.is_id_start_395 (cp : U32) : Bool :=
+    if (U32.lt cp 5919u32) then (Unicode.is_id_start_389 cp) else (Unicode.is_id_start_394 cp)
+def Unicode.is_id_start_396 (cp : U32) : Bool :=
+    if (U32.lt 5997u32 cp) then (U32.lt cp 6001u32) else false
+def Unicode.is_id_start_397 (cp : U32) : Bool :=
+    if (U32.lt 6015u32 cp) then (U32.lt cp 6068u32) else false
+def Unicode.is_id_start_398 (cp : U32) : Bool :=
+    (U32.beq cp 6103u32)
+def Unicode.is_id_start_399 (cp : U32) : Bool :=
+    if (U32.lt cp 6103u32) then (Unicode.is_id_start_397 cp) else (Unicode.is_id_start_398 cp)
+def Unicode.is_id_start_400 (cp : U32) : Bool :=
+    if (U32.lt cp 6016u32) then (Unicode.is_id_start_396 cp) else (Unicode.is_id_start_399 cp)
+def Unicode.is_id_start_401 (cp : U32) : Bool :=
+    (U32.beq cp 6108u32)
+def Unicode.is_id_start_402 (cp : U32) : Bool :=
+    if (U32.lt 6175u32 cp) then (U32.lt cp 6265u32) else false
+def Unicode.is_id_start_403 (cp : U32) : Bool :=
+    if (U32.lt 6271u32 cp) then (U32.lt cp 6313u32) else false
+def Unicode.is_id_start_404 (cp : U32) : Bool :=
+    if (U32.lt cp 6272u32) then (Unicode.is_id_start_402 cp) else (Unicode.is_id_start_403 cp)
+def Unicode.is_id_start_405 (cp : U32) : Bool :=
+    if (U32.lt cp 6176u32) then (Unicode.is_id_start_401 cp) else (Unicode.is_id_start_404 cp)
+def Unicode.is_id_start_406 (cp : U32) : Bool :=
+    if (U32.lt cp 6108u32) then (Unicode.is_id_start_400 cp) else (Unicode.is_id_start_405 cp)
+def Unicode.is_id_start_407 (cp : U32) : Bool :=
+    if (U32.lt cp 5998u32) then (Unicode.is_id_start_395 cp) else (Unicode.is_id_start_406 cp)
+def Unicode.is_id_start_408 (cp : U32) : Bool :=
+    if (U32.lt cp 5870u32) then (Unicode.is_id_start_386 cp) else (Unicode.is_id_start_407 cp)
+def Unicode.is_id_start_409 (cp : U32) : Bool :=
+    if (U32.lt cp 4824u32) then (Unicode.is_id_start_367 cp) else (Unicode.is_id_start_408 cp)
+def Unicode.is_id_start_410 (cp : U32) : Bool :=
+    (U32.beq cp 6314u32)
+def Unicode.is_id_start_411 (cp : U32) : Bool :=
+    if (U32.lt 6319u32 cp) then (U32.lt cp 6390u32) else false
+def Unicode.is_id_start_412 (cp : U32) : Bool :=
+    if (U32.lt cp 6320u32) then (Unicode.is_id_start_410 cp) else (Unicode.is_id_start_411 cp)
+def Unicode.is_id_start_413 (cp : U32) : Bool :=
+    if (U32.lt 6399u32 cp) then (U32.lt cp 6431u32) else false
+def Unicode.is_id_start_414 (cp : U32) : Bool :=
+    if (U32.lt 6479u32 cp) then (U32.lt cp 6510u32) else false
+def Unicode.is_id_start_415 (cp : U32) : Bool :=
+    if (U32.lt 6511u32 cp) then (U32.lt cp 6517u32) else false
+def Unicode.is_id_start_416 (cp : U32) : Bool :=
+    if (U32.lt cp 6512u32) then (Unicode.is_id_start_414 cp) else (Unicode.is_id_start_415 cp)
+def Unicode.is_id_start_417 (cp : U32) : Bool :=
+    if (U32.lt cp 6480u32) then (Unicode.is_id_start_413 cp) else (Unicode.is_id_start_416 cp)
+def Unicode.is_id_start_418 (cp : U32) : Bool :=
+    if (U32.lt cp 6400u32) then (Unicode.is_id_start_412 cp) else (Unicode.is_id_start_417 cp)
+def Unicode.is_id_start_419 (cp : U32) : Bool :=
+    if (U32.lt 6527u32 cp) then (U32.lt cp 6572u32) else false
+def Unicode.is_id_start_420 (cp : U32) : Bool :=
+    if (U32.lt 6575u32 cp) then (U32.lt cp 6602u32) else false
+def Unicode.is_id_start_421 (cp : U32) : Bool :=
+    if (U32.lt cp 6576u32) then (Unicode.is_id_start_419 cp) else (Unicode.is_id_start_420 cp)
+def Unicode.is_id_start_422 (cp : U32) : Bool :=
+    if (U32.lt 6655u32 cp) then (U32.lt cp 6679u32) else false
+def Unicode.is_id_start_423 (cp : U32) : Bool :=
+    if (U32.lt 6687u32 cp) then (U32.lt cp 6741u32) else false
+def Unicode.is_id_start_424 (cp : U32) : Bool :=
+    (U32.beq cp 6823u32)
+def Unicode.is_id_start_425 (cp : U32) : Bool :=
+    if (U32.lt cp 6823u32) then (Unicode.is_id_start_423 cp) else (Unicode.is_id_start_424 cp)
+def Unicode.is_id_start_426 (cp : U32) : Bool :=
+    if (U32.lt cp 6688u32) then (Unicode.is_id_start_422 cp) else (Unicode.is_id_start_425 cp)
+def Unicode.is_id_start_427 (cp : U32) : Bool :=
+    if (U32.lt cp 6656u32) then (Unicode.is_id_start_421 cp) else (Unicode.is_id_start_426 cp)
+def Unicode.is_id_start_428 (cp : U32) : Bool :=
+    if (U32.lt cp 6528u32) then (Unicode.is_id_start_418 cp) else (Unicode.is_id_start_427 cp)
+def Unicode.is_id_start_429 (cp : U32) : Bool :=
+    if (U32.lt 6916u32 cp) then (U32.lt cp 6964u32) else false
+def Unicode.is_id_start_430 (cp : U32) : Bool :=
+    if (U32.lt 6980u32 cp) then (U32.lt cp 6989u32) else false
+def Unicode.is_id_start_431 (cp : U32) : Bool :=
+    if (U32.lt cp 6981u32) then (Unicode.is_id_start_429 cp) else (Unicode.is_id_start_430 cp)
+def Unicode.is_id_start_432 (cp : U32) : Bool :=
+    if (U32.lt 7042u32 cp) then (U32.lt cp 7073u32) else false
+def Unicode.is_id_start_433 (cp : U32) : Bool :=
+    if (U32.lt 7085u32 cp) then (U32.lt cp 7088u32) else false
+def Unicode.is_id_start_434 (cp : U32) : Bool :=
+    if (U32.lt 7097u32 cp) then (U32.lt cp 7142u32) else false
+def Unicode.is_id_start_435 (cp : U32) : Bool :=
+    if (U32.lt cp 7098u32) then (Unicode.is_id_start_433 cp) else (Unicode.is_id_start_434 cp)
+def Unicode.is_id_start_436 (cp : U32) : Bool :=
+    if (U32.lt cp 7086u32) then (Unicode.is_id_start_432 cp) else (Unicode.is_id_start_435 cp)
+def Unicode.is_id_start_437 (cp : U32) : Bool :=
+    if (U32.lt cp 7043u32) then (Unicode.is_id_start_431 cp) else (Unicode.is_id_start_436 cp)
+def Unicode.is_id_start_438 (cp : U32) : Bool :=
+    if (U32.lt 7167u32 cp) then (U32.lt cp 7204u32) else false
+def Unicode.is_id_start_439 (cp : U32) : Bool :=
+    if (U32.lt 7244u32 cp) then (U32.lt cp 7248u32) else false
+def Unicode.is_id_start_440 (cp : U32) : Bool :=
+    if (U32.lt cp 7245u32) then (Unicode.is_id_start_438 cp) else (Unicode.is_id_start_439 cp)
+def Unicode.is_id_start_441 (cp : U32) : Bool :=
+    if (U32.lt 7257u32 cp) then (U32.lt cp 7294u32) else false
+def Unicode.is_id_start_442 (cp : U32) : Bool :=
+    if (U32.lt 7295u32 cp) then (U32.lt cp 7305u32) else false
+def Unicode.is_id_start_443 (cp : U32) : Bool :=
+    if (U32.lt 7311u32 cp) then (U32.lt cp 7355u32) else false
+def Unicode.is_id_start_444 (cp : U32) : Bool :=
+    if (U32.lt cp 7312u32) then (Unicode.is_id_start_442 cp) else (Unicode.is_id_start_443 cp)
+def Unicode.is_id_start_445 (cp : U32) : Bool :=
+    if (U32.lt cp 7296u32) then (Unicode.is_id_start_441 cp) else (Unicode.is_id_start_444 cp)
+def Unicode.is_id_start_446 (cp : U32) : Bool :=
+    if (U32.lt cp 7258u32) then (Unicode.is_id_start_440 cp) else (Unicode.is_id_start_445 cp)
+def Unicode.is_id_start_447 (cp : U32) : Bool :=
+    if (U32.lt cp 7168u32) then (Unicode.is_id_start_437 cp) else (Unicode.is_id_start_446 cp)
+def Unicode.is_id_start_448 (cp : U32) : Bool :=
+    if (U32.lt cp 6917u32) then (Unicode.is_id_start_428 cp) else (Unicode.is_id_start_447 cp)
+def Unicode.is_id_start_449 (cp : U32) : Bool :=
+    if (U32.lt 7356u32 cp) then (U32.lt cp 7360u32) else false
+def Unicode.is_id_start_450 (cp : U32) : Bool :=
+    if (U32.lt 7400u32 cp) then (U32.lt cp 7405u32) else false
+def Unicode.is_id_start_451 (cp : U32) : Bool :=
+    if (U32.lt cp 7401u32) then (Unicode.is_id_start_449 cp) else (Unicode.is_id_start_450 cp)
+def Unicode.is_id_start_452 (cp : U32) : Bool :=
+    if (U32.lt 7405u32 cp) then (U32.lt cp 7412u32) else false
+def Unicode.is_id_start_453 (cp : U32) : Bool :=
+    if (U32.lt 7412u32 cp) then (U32.lt cp 7415u32) else false
+def Unicode.is_id_start_454 (cp : U32) : Bool :=
+    (U32.beq cp 7418u32)
+def Unicode.is_id_start_455 (cp : U32) : Bool :=
+    if (U32.lt cp 7418u32) then (Unicode.is_id_start_453 cp) else (Unicode.is_id_start_454 cp)
+def Unicode.is_id_start_456 (cp : U32) : Bool :=
+    if (U32.lt cp 7413u32) then (Unicode.is_id_start_452 cp) else (Unicode.is_id_start_455 cp)
+def Unicode.is_id_start_457 (cp : U32) : Bool :=
+    if (U32.lt cp 7406u32) then (Unicode.is_id_start_451 cp) else (Unicode.is_id_start_456 cp)
+def Unicode.is_id_start_458 (cp : U32) : Bool :=
+    if (U32.lt 7423u32 cp) then (U32.lt cp 7616u32) else false
+def Unicode.is_id_start_459 (cp : U32) : Bool :=
+    if (U32.lt 7679u32 cp) then (U32.lt cp 7958u32) else false
+def Unicode.is_id_start_460 (cp : U32) : Bool :=
+    if (U32.lt cp 7680u32) then (Unicode.is_id_start_458 cp) else (Unicode.is_id_start_459 cp)
+def Unicode.is_id_start_461 (cp : U32) : Bool :=
+    if (U32.lt 7959u32 cp) then (U32.lt cp 7966u32) else false
+def Unicode.is_id_start_462 (cp : U32) : Bool :=
+    if (U32.lt 7967u32 cp) then (U32.lt cp 8006u32) else false
+def Unicode.is_id_start_463 (cp : U32) : Bool :=
+    if (U32.lt 8007u32 cp) then (U32.lt cp 8014u32) else false
+def Unicode.is_id_start_464 (cp : U32) : Bool :=
+    if (U32.lt cp 8008u32) then (Unicode.is_id_start_462 cp) else (Unicode.is_id_start_463 cp)
+def Unicode.is_id_start_465 (cp : U32) : Bool :=
+    if (U32.lt cp 7968u32) then (Unicode.is_id_start_461 cp) else (Unicode.is_id_start_464 cp)
+def Unicode.is_id_start_466 (cp : U32) : Bool :=
+    if (U32.lt cp 7960u32) then (Unicode.is_id_start_460 cp) else (Unicode.is_id_start_465 cp)
+def Unicode.is_id_start_467 (cp : U32) : Bool :=
+    if (U32.lt cp 7424u32) then (Unicode.is_id_start_457 cp) else (Unicode.is_id_start_466 cp)
+def Unicode.is_id_start_468 (cp : U32) : Bool :=
+    if (U32.lt 8015u32 cp) then (U32.lt cp 8024u32) else false
+def Unicode.is_id_start_469 (cp : U32) : Bool :=
+    (U32.beq cp 8025u32)
+def Unicode.is_id_start_470 (cp : U32) : Bool :=
+    if (U32.lt cp 8025u32) then (Unicode.is_id_start_468 cp) else (Unicode.is_id_start_469 cp)
+def Unicode.is_id_start_471 (cp : U32) : Bool :=
+    (U32.beq cp 8027u32)
+def Unicode.is_id_start_472 (cp : U32) : Bool :=
+    (U32.beq cp 8029u32)
+def Unicode.is_id_start_473 (cp : U32) : Bool :=
+    if (U32.lt 8030u32 cp) then (U32.lt cp 8062u32) else false
+def Unicode.is_id_start_474 (cp : U32) : Bool :=
+    if (U32.lt cp 8031u32) then (Unicode.is_id_start_472 cp) else (Unicode.is_id_start_473 cp)
+def Unicode.is_id_start_475 (cp : U32) : Bool :=
+    if (U32.lt cp 8029u32) then (Unicode.is_id_start_471 cp) else (Unicode.is_id_start_474 cp)
+def Unicode.is_id_start_476 (cp : U32) : Bool :=
+    if (U32.lt cp 8027u32) then (Unicode.is_id_start_470 cp) else (Unicode.is_id_start_475 cp)
+def Unicode.is_id_start_477 (cp : U32) : Bool :=
+    if (U32.lt 8063u32 cp) then (U32.lt cp 8117u32) else false
+def Unicode.is_id_start_478 (cp : U32) : Bool :=
+    if (U32.lt 8117u32 cp) then (U32.lt cp 8125u32) else false
+def Unicode.is_id_start_479 (cp : U32) : Bool :=
+    (U32.beq cp 8126u32)
+def Unicode.is_id_start_480 (cp : U32) : Bool :=
+    if (U32.lt cp 8126u32) then (Unicode.is_id_start_478 cp) else (Unicode.is_id_start_479 cp)
+def Unicode.is_id_start_481 (cp : U32) : Bool :=
+    if (U32.lt cp 8118u32) then (Unicode.is_id_start_477 cp) else (Unicode.is_id_start_480 cp)
+def Unicode.is_id_start_482 (cp : U32) : Bool :=
+    if (U32.lt 8129u32 cp) then (U32.lt cp 8133u32) else false
+def Unicode.is_id_start_483 (cp : U32) : Bool :=
+    if (U32.lt 8133u32 cp) then (U32.lt cp 8141u32) else false
+def Unicode.is_id_start_484 (cp : U32) : Bool :=
+    if (U32.lt 8143u32 cp) then (U32.lt cp 8148u32) else false
+def Unicode.is_id_start_485 (cp : U32) : Bool :=
+    if (U32.lt cp 8144u32) then (Unicode.is_id_start_483 cp) else (Unicode.is_id_start_484 cp)
+def Unicode.is_id_start_486 (cp : U32) : Bool :=
+    if (U32.lt cp 8134u32) then (Unicode.is_id_start_482 cp) else (Unicode.is_id_start_485 cp)
+def Unicode.is_id_start_487 (cp : U32) : Bool :=
+    if (U32.lt cp 8130u32) then (Unicode.is_id_start_481 cp) else (Unicode.is_id_start_486 cp)
+def Unicode.is_id_start_488 (cp : U32) : Bool :=
+    if (U32.lt cp 8064u32) then (Unicode.is_id_start_476 cp) else (Unicode.is_id_start_487 cp)
+def Unicode.is_id_start_489 (cp : U32) : Bool :=
+    if (U32.lt cp 8016u32) then (Unicode.is_id_start_467 cp) else (Unicode.is_id_start_488 cp)
+def Unicode.is_id_start_490 (cp : U32) : Bool :=
+    if (U32.lt cp 7357u32) then (Unicode.is_id_start_448 cp) else (Unicode.is_id_start_489 cp)
+def Unicode.is_id_start_491 (cp : U32) : Bool :=
+    if (U32.lt cp 6314u32) then (Unicode.is_id_start_409 cp) else (Unicode.is_id_start_490 cp)
+def Unicode.is_id_start_492 (cp : U32) : Bool :=
+    if (U32.lt 8149u32 cp) then (U32.lt cp 8156u32) else false
+def Unicode.is_id_start_493 (cp : U32) : Bool :=
+    if (U32.lt 8159u32 cp) then (U32.lt cp 8173u32) else false
+def Unicode.is_id_start_494 (cp : U32) : Bool :=
+    if (U32.lt cp 8160u32) then (Unicode.is_id_start_492 cp) else (Unicode.is_id_start_493 cp)
+def Unicode.is_id_start_495 (cp : U32) : Bool :=
+    if (U32.lt 8177u32 cp) then (U32.lt cp 8181u32) else false
+def Unicode.is_id_start_496 (cp : U32) : Bool :=
+    if (U32.lt 8181u32 cp) then (U32.lt cp 8189u32) else false
+def Unicode.is_id_start_497 (cp : U32) : Bool :=
+    (U32.beq cp 8305u32)
+def Unicode.is_id_start_498 (cp : U32) : Bool :=
+    if (U32.lt cp 8305u32) then (Unicode.is_id_start_496 cp) else (Unicode.is_id_start_497 cp)
+def Unicode.is_id_start_499 (cp : U32) : Bool :=
+    if (U32.lt cp 8182u32) then (Unicode.is_id_start_495 cp) else (Unicode.is_id_start_498 cp)
+def Unicode.is_id_start_500 (cp : U32) : Bool :=
+    if (U32.lt cp 8178u32) then (Unicode.is_id_start_494 cp) else (Unicode.is_id_start_499 cp)
+def Unicode.is_id_start_501 (cp : U32) : Bool :=
+    (U32.beq cp 8319u32)
+def Unicode.is_id_start_502 (cp : U32) : Bool :=
+    if (U32.lt 8335u32 cp) then (U32.lt cp 8349u32) else false
+def Unicode.is_id_start_503 (cp : U32) : Bool :=
+    if (U32.lt cp 8336u32) then (Unicode.is_id_start_501 cp) else (Unicode.is_id_start_502 cp)
+def Unicode.is_id_start_504 (cp : U32) : Bool :=
+    (U32.beq cp 8450u32)
+def Unicode.is_id_start_505 (cp : U32) : Bool :=
+    (U32.beq cp 8455u32)
+def Unicode.is_id_start_506 (cp : U32) : Bool :=
+    if (U32.lt 8457u32 cp) then (U32.lt cp 8468u32) else false
+def Unicode.is_id_start_507 (cp : U32) : Bool :=
+    if (U32.lt cp 8458u32) then (Unicode.is_id_start_505 cp) else (Unicode.is_id_start_506 cp)
+def Unicode.is_id_start_508 (cp : U32) : Bool :=
+    if (U32.lt cp 8455u32) then (Unicode.is_id_start_504 cp) else (Unicode.is_id_start_507 cp)
+def Unicode.is_id_start_509 (cp : U32) : Bool :=
+    if (U32.lt cp 8450u32) then (Unicode.is_id_start_503 cp) else (Unicode.is_id_start_508 cp)
+def Unicode.is_id_start_510 (cp : U32) : Bool :=
+    if (U32.lt cp 8319u32) then (Unicode.is_id_start_500 cp) else (Unicode.is_id_start_509 cp)
+def Unicode.is_id_start_511 (cp : U32) : Bool :=
+    (U32.beq cp 8469u32)
+def Unicode.is_id_start_512 (cp : U32) : Bool :=
+    if (U32.lt 8471u32 cp) then (U32.lt cp 8478u32) else false
+def Unicode.is_id_start_513 (cp : U32) : Bool :=
+    if (U32.lt cp 8472u32) then (Unicode.is_id_start_511 cp) else (Unicode.is_id_start_512 cp)
+def Unicode.is_id_start_514 (cp : U32) : Bool :=
+    (U32.beq cp 8484u32)
+def Unicode.is_id_start_515 (cp : U32) : Bool :=
+    (U32.beq cp 8486u32)
+def Unicode.is_id_start_516 (cp : U32) : Bool :=
+    (U32.beq cp 8488u32)
+def Unicode.is_id_start_517 (cp : U32) : Bool :=
+    if (U32.lt cp 8488u32) then (Unicode.is_id_start_515 cp) else (Unicode.is_id_start_516 cp)
+def Unicode.is_id_start_518 (cp : U32) : Bool :=
+    if (U32.lt cp 8486u32) then (Unicode.is_id_start_514 cp) else (Unicode.is_id_start_517 cp)
+def Unicode.is_id_start_519 (cp : U32) : Bool :=
+    if (U32.lt cp 8484u32) then (Unicode.is_id_start_513 cp) else (Unicode.is_id_start_518 cp)
+def Unicode.is_id_start_520 (cp : U32) : Bool :=
+    if (U32.lt 8489u32 cp) then (U32.lt cp 8506u32) else false
+def Unicode.is_id_start_521 (cp : U32) : Bool :=
+    if (U32.lt 8507u32 cp) then (U32.lt cp 8512u32) else false
+def Unicode.is_id_start_522 (cp : U32) : Bool :=
+    if (U32.lt cp 8508u32) then (Unicode.is_id_start_520 cp) else (Unicode.is_id_start_521 cp)
+def Unicode.is_id_start_523 (cp : U32) : Bool :=
+    if (U32.lt 8516u32 cp) then (U32.lt cp 8522u32) else false
+def Unicode.is_id_start_524 (cp : U32) : Bool :=
+    (U32.beq cp 8526u32)
+def Unicode.is_id_start_525 (cp : U32) : Bool :=
+    if (U32.lt 8543u32 cp) then (U32.lt cp 8585u32) else false
+def Unicode.is_id_start_526 (cp : U32) : Bool :=
+    if (U32.lt cp 8544u32) then (Unicode.is_id_start_524 cp) else (Unicode.is_id_start_525 cp)
+def Unicode.is_id_start_527 (cp : U32) : Bool :=
+    if (U32.lt cp 8526u32) then (Unicode.is_id_start_523 cp) else (Unicode.is_id_start_526 cp)
+def Unicode.is_id_start_528 (cp : U32) : Bool :=
+    if (U32.lt cp 8517u32) then (Unicode.is_id_start_522 cp) else (Unicode.is_id_start_527 cp)
+def Unicode.is_id_start_529 (cp : U32) : Bool :=
+    if (U32.lt cp 8490u32) then (Unicode.is_id_start_519 cp) else (Unicode.is_id_start_528 cp)
+def Unicode.is_id_start_530 (cp : U32) : Bool :=
+    if (U32.lt cp 8469u32) then (Unicode.is_id_start_510 cp) else (Unicode.is_id_start_529 cp)
+def Unicode.is_id_start_531 (cp : U32) : Bool :=
+    if (U32.lt 11263u32 cp) then (U32.lt cp 11493u32) else false
+def Unicode.is_id_start_532 (cp : U32) : Bool :=
+    if (U32.lt 11498u32 cp) then (U32.lt cp 11503u32) else false
+def Unicode.is_id_start_533 (cp : U32) : Bool :=
+    if (U32.lt cp 11499u32) then (Unicode.is_id_start_531 cp) else (Unicode.is_id_start_532 cp)
+def Unicode.is_id_start_534 (cp : U32) : Bool :=
+    if (U32.lt 11505u32 cp) then (U32.lt cp 11508u32) else false
+def Unicode.is_id_start_535 (cp : U32) : Bool :=
+    if (U32.lt 11519u32 cp) then (U32.lt cp 11558u32) else false
+def Unicode.is_id_start_536 (cp : U32) : Bool :=
+    (U32.beq cp 11559u32)
+def Unicode.is_id_start_537 (cp : U32) : Bool :=
+    if (U32.lt cp 11559u32) then (Unicode.is_id_start_535 cp) else (Unicode.is_id_start_536 cp)
+def Unicode.is_id_start_538 (cp : U32) : Bool :=
+    if (U32.lt cp 11520u32) then (Unicode.is_id_start_534 cp) else (Unicode.is_id_start_537 cp)
+def Unicode.is_id_start_539 (cp : U32) : Bool :=
+    if (U32.lt cp 11506u32) then (Unicode.is_id_start_533 cp) else (Unicode.is_id_start_538 cp)
+def Unicode.is_id_start_540 (cp : U32) : Bool :=
+    (U32.beq cp 11565u32)
+def Unicode.is_id_start_541 (cp : U32) : Bool :=
+    if (U32.lt 11567u32 cp) then (U32.lt cp 11624u32) else false
+def Unicode.is_id_start_542 (cp : U32) : Bool :=
+    if (U32.lt cp 11568u32) then (Unicode.is_id_start_540 cp) else (Unicode.is_id_start_541 cp)
+def Unicode.is_id_start_543 (cp : U32) : Bool :=
+    (U32.beq cp 11631u32)
+def Unicode.is_id_start_544 (cp : U32) : Bool :=
+    if (U32.lt 11647u32 cp) then (U32.lt cp 11671u32) else false
+def Unicode.is_id_start_545 (cp : U32) : Bool :=
+    if (U32.lt 11679u32 cp) then (U32.lt cp 11687u32) else false
+def Unicode.is_id_start_546 (cp : U32) : Bool :=
+    if (U32.lt cp 11680u32) then (Unicode.is_id_start_544 cp) else (Unicode.is_id_start_545 cp)
+def Unicode.is_id_start_547 (cp : U32) : Bool :=
+    if (U32.lt cp 11648u32) then (Unicode.is_id_start_543 cp) else (Unicode.is_id_start_546 cp)
+def Unicode.is_id_start_548 (cp : U32) : Bool :=
+    if (U32.lt cp 11631u32) then (Unicode.is_id_start_542 cp) else (Unicode.is_id_start_547 cp)
+def Unicode.is_id_start_549 (cp : U32) : Bool :=
+    if (U32.lt cp 11565u32) then (Unicode.is_id_start_539 cp) else (Unicode.is_id_start_548 cp)
+def Unicode.is_id_start_550 (cp : U32) : Bool :=
+    if (U32.lt 11687u32 cp) then (U32.lt cp 11695u32) else false
+def Unicode.is_id_start_551 (cp : U32) : Bool :=
+    if (U32.lt 11695u32 cp) then (U32.lt cp 11703u32) else false
+def Unicode.is_id_start_552 (cp : U32) : Bool :=
+    if (U32.lt cp 11696u32) then (Unicode.is_id_start_550 cp) else (Unicode.is_id_start_551 cp)
+def Unicode.is_id_start_553 (cp : U32) : Bool :=
+    if (U32.lt 11703u32 cp) then (U32.lt cp 11711u32) else false
+def Unicode.is_id_start_554 (cp : U32) : Bool :=
+    if (U32.lt 11711u32 cp) then (U32.lt cp 11719u32) else false
+def Unicode.is_id_start_555 (cp : U32) : Bool :=
+    if (U32.lt 11719u32 cp) then (U32.lt cp 11727u32) else false
+def Unicode.is_id_start_556 (cp : U32) : Bool :=
+    if (U32.lt cp 11720u32) then (Unicode.is_id_start_554 cp) else (Unicode.is_id_start_555 cp)
+def Unicode.is_id_start_557 (cp : U32) : Bool :=
+    if (U32.lt cp 11712u32) then (Unicode.is_id_start_553 cp) else (Unicode.is_id_start_556 cp)
+def Unicode.is_id_start_558 (cp : U32) : Bool :=
+    if (U32.lt cp 11704u32) then (Unicode.is_id_start_552 cp) else (Unicode.is_id_start_557 cp)
+def Unicode.is_id_start_559 (cp : U32) : Bool :=
+    if (U32.lt 11727u32 cp) then (U32.lt cp 11735u32) else false
+def Unicode.is_id_start_560 (cp : U32) : Bool :=
+    if (U32.lt 11735u32 cp) then (U32.lt cp 11743u32) else false
+def Unicode.is_id_start_561 (cp : U32) : Bool :=
+    if (U32.lt 12292u32 cp) then (U32.lt cp 12296u32) else false
+def Unicode.is_id_start_562 (cp : U32) : Bool :=
+    if (U32.lt cp 12293u32) then (Unicode.is_id_start_560 cp) else (Unicode.is_id_start_561 cp)
+def Unicode.is_id_start_563 (cp : U32) : Bool :=
+    if (U32.lt cp 11736u32) then (Unicode.is_id_start_559 cp) else (Unicode.is_id_start_562 cp)
+def Unicode.is_id_start_564 (cp : U32) : Bool :=
+    if (U32.lt 12320u32 cp) then (U32.lt cp 12330u32) else false
+def Unicode.is_id_start_565 (cp : U32) : Bool :=
+    if (U32.lt 12336u32 cp) then (U32.lt cp 12342u32) else false
+def Unicode.is_id_start_566 (cp : U32) : Bool :=
+    if (U32.lt 12343u32 cp) then (U32.lt cp 12349u32) else false
+def Unicode.is_id_start_567 (cp : U32) : Bool :=
+    if (U32.lt cp 12344u32) then (Unicode.is_id_start_565 cp) else (Unicode.is_id_start_566 cp)
+def Unicode.is_id_start_568 (cp : U32) : Bool :=
+    if (U32.lt cp 12337u32) then (Unicode.is_id_start_564 cp) else (Unicode.is_id_start_567 cp)
+def Unicode.is_id_start_569 (cp : U32) : Bool :=
+    if (U32.lt cp 12321u32) then (Unicode.is_id_start_563 cp) else (Unicode.is_id_start_568 cp)
+def Unicode.is_id_start_570 (cp : U32) : Bool :=
+    if (U32.lt cp 11728u32) then (Unicode.is_id_start_558 cp) else (Unicode.is_id_start_569 cp)
+def Unicode.is_id_start_571 (cp : U32) : Bool :=
+    if (U32.lt cp 11688u32) then (Unicode.is_id_start_549 cp) else (Unicode.is_id_start_570 cp)
+def Unicode.is_id_start_572 (cp : U32) : Bool :=
+    if (U32.lt cp 11264u32) then (Unicode.is_id_start_530 cp) else (Unicode.is_id_start_571 cp)
+def Unicode.is_id_start_573 (cp : U32) : Bool :=
+    if (U32.lt 12352u32 cp) then (U32.lt cp 12439u32) else false
+def Unicode.is_id_start_574 (cp : U32) : Bool :=
+    if (U32.lt 12442u32 cp) then (U32.lt cp 12448u32) else false
+def Unicode.is_id_start_575 (cp : U32) : Bool :=
+    if (U32.lt cp 12443u32) then (Unicode.is_id_start_573 cp) else (Unicode.is_id_start_574 cp)
+def Unicode.is_id_start_576 (cp : U32) : Bool :=
+    if (U32.lt 12448u32 cp) then (U32.lt cp 12539u32) else false
+def Unicode.is_id_start_577 (cp : U32) : Bool :=
+    if (U32.lt 12539u32 cp) then (U32.lt cp 12544u32) else false
+def Unicode.is_id_start_578 (cp : U32) : Bool :=
+    if (U32.lt 12548u32 cp) then (U32.lt cp 12592u32) else false
+def Unicode.is_id_start_579 (cp : U32) : Bool :=
+    if (U32.lt cp 12549u32) then (Unicode.is_id_start_577 cp) else (Unicode.is_id_start_578 cp)
+def Unicode.is_id_start_580 (cp : U32) : Bool :=
+    if (U32.lt cp 12540u32) then (Unicode.is_id_start_576 cp) else (Unicode.is_id_start_579 cp)
+def Unicode.is_id_start_581 (cp : U32) : Bool :=
+    if (U32.lt cp 12449u32) then (Unicode.is_id_start_575 cp) else (Unicode.is_id_start_580 cp)
+def Unicode.is_id_start_582 (cp : U32) : Bool :=
+    if (U32.lt 12592u32 cp) then (U32.lt cp 12687u32) else false
+def Unicode.is_id_start_583 (cp : U32) : Bool :=
+    if (U32.lt 12703u32 cp) then (U32.lt cp 12736u32) else false
+def Unicode.is_id_start_584 (cp : U32) : Bool :=
+    if (U32.lt cp 12704u32) then (Unicode.is_id_start_582 cp) else (Unicode.is_id_start_583 cp)
+def Unicode.is_id_start_585 (cp : U32) : Bool :=
+    if (U32.lt 12783u32 cp) then (U32.lt cp 12800u32) else false
+def Unicode.is_id_start_586 (cp : U32) : Bool :=
+    if (U32.lt 13311u32 cp) then (U32.lt cp 19904u32) else false
+def Unicode.is_id_start_587 (cp : U32) : Bool :=
+    if (U32.lt 19967u32 cp) then (U32.lt cp 42125u32) else false
+def Unicode.is_id_start_588 (cp : U32) : Bool :=
+    if (U32.lt cp 19968u32) then (Unicode.is_id_start_586 cp) else (Unicode.is_id_start_587 cp)
+def Unicode.is_id_start_589 (cp : U32) : Bool :=
+    if (U32.lt cp 13312u32) then (Unicode.is_id_start_585 cp) else (Unicode.is_id_start_588 cp)
+def Unicode.is_id_start_590 (cp : U32) : Bool :=
+    if (U32.lt cp 12784u32) then (Unicode.is_id_start_584 cp) else (Unicode.is_id_start_589 cp)
+def Unicode.is_id_start_591 (cp : U32) : Bool :=
+    if (U32.lt cp 12593u32) then (Unicode.is_id_start_581 cp) else (Unicode.is_id_start_590 cp)
+def Unicode.is_id_start_592 (cp : U32) : Bool :=
+    if (U32.lt 42191u32 cp) then (U32.lt cp 42238u32) else false
+def Unicode.is_id_start_593 (cp : U32) : Bool :=
+    if (U32.lt 42239u32 cp) then (U32.lt cp 42509u32) else false
+def Unicode.is_id_start_594 (cp : U32) : Bool :=
+    if (U32.lt cp 42240u32) then (Unicode.is_id_start_592 cp) else (Unicode.is_id_start_593 cp)
+def Unicode.is_id_start_595 (cp : U32) : Bool :=
+    if (U32.lt 42511u32 cp) then (U32.lt cp 42528u32) else false
+def Unicode.is_id_start_596 (cp : U32) : Bool :=
+    if (U32.lt 42537u32 cp) then (U32.lt cp 42540u32) else false
+def Unicode.is_id_start_597 (cp : U32) : Bool :=
+    if (U32.lt 42559u32 cp) then (U32.lt cp 42607u32) else false
+def Unicode.is_id_start_598 (cp : U32) : Bool :=
+    if (U32.lt cp 42560u32) then (Unicode.is_id_start_596 cp) else (Unicode.is_id_start_597 cp)
+def Unicode.is_id_start_599 (cp : U32) : Bool :=
+    if (U32.lt cp 42538u32) then (Unicode.is_id_start_595 cp) else (Unicode.is_id_start_598 cp)
+def Unicode.is_id_start_600 (cp : U32) : Bool :=
+    if (U32.lt cp 42512u32) then (Unicode.is_id_start_594 cp) else (Unicode.is_id_start_599 cp)
+def Unicode.is_id_start_601 (cp : U32) : Bool :=
+    if (U32.lt 42622u32 cp) then (U32.lt cp 42654u32) else false
+def Unicode.is_id_start_602 (cp : U32) : Bool :=
+    if (U32.lt 42655u32 cp) then (U32.lt cp 42736u32) else false
+def Unicode.is_id_start_603 (cp : U32) : Bool :=
+    if (U32.lt 42774u32 cp) then (U32.lt cp 42784u32) else false
+def Unicode.is_id_start_604 (cp : U32) : Bool :=
+    if (U32.lt cp 42775u32) then (Unicode.is_id_start_602 cp) else (Unicode.is_id_start_603 cp)
+def Unicode.is_id_start_605 (cp : U32) : Bool :=
+    if (U32.lt cp 42656u32) then (Unicode.is_id_start_601 cp) else (Unicode.is_id_start_604 cp)
+def Unicode.is_id_start_606 (cp : U32) : Bool :=
+    if (U32.lt 42785u32 cp) then (U32.lt cp 42889u32) else false
+def Unicode.is_id_start_607 (cp : U32) : Bool :=
+    if (U32.lt 42890u32 cp) then (U32.lt cp 42955u32) else false
+def Unicode.is_id_start_608 (cp : U32) : Bool :=
+    if (U32.lt 42959u32 cp) then (U32.lt cp 42962u32) else false
+def Unicode.is_id_start_609 (cp : U32) : Bool :=
+    if (U32.lt cp 42960u32) then (Unicode.is_id_start_607 cp) else (Unicode.is_id_start_608 cp)
+def Unicode.is_id_start_610 (cp : U32) : Bool :=
+    if (U32.lt cp 42891u32) then (Unicode.is_id_start_606 cp) else (Unicode.is_id_start_609 cp)
+def Unicode.is_id_start_611 (cp : U32) : Bool :=
+    if (U32.lt cp 42786u32) then (Unicode.is_id_start_605 cp) else (Unicode.is_id_start_610 cp)
+def Unicode.is_id_start_612 (cp : U32) : Bool :=
+    if (U32.lt cp 42623u32) then (Unicode.is_id_start_600 cp) else (Unicode.is_id_start_611 cp)
+def Unicode.is_id_start_613 (cp : U32) : Bool :=
+    if (U32.lt cp 42192u32) then (Unicode.is_id_start_591 cp) else (Unicode.is_id_start_612 cp)
+def Unicode.is_id_start_614 (cp : U32) : Bool :=
+    (U32.beq cp 42963u32)
+def Unicode.is_id_start_615 (cp : U32) : Bool :=
+    if (U32.lt 42964u32 cp) then (U32.lt cp 42970u32) else false
+def Unicode.is_id_start_616 (cp : U32) : Bool :=
+    if (U32.lt cp 42965u32) then (Unicode.is_id_start_614 cp) else (Unicode.is_id_start_615 cp)
+def Unicode.is_id_start_617 (cp : U32) : Bool :=
+    if (U32.lt 42993u32 cp) then (U32.lt cp 43010u32) else false
+def Unicode.is_id_start_618 (cp : U32) : Bool :=
+    if (U32.lt 43010u32 cp) then (U32.lt cp 43014u32) else false
+def Unicode.is_id_start_619 (cp : U32) : Bool :=
+    if (U32.lt 43014u32 cp) then (U32.lt cp 43019u32) else false
+def Unicode.is_id_start_620 (cp : U32) : Bool :=
+    if (U32.lt cp 43015u32) then (Unicode.is_id_start_618 cp) else (Unicode.is_id_start_619 cp)
+def Unicode.is_id_start_621 (cp : U32) : Bool :=
+    if (U32.lt cp 43011u32) then (Unicode.is_id_start_617 cp) else (Unicode.is_id_start_620 cp)
+def Unicode.is_id_start_622 (cp : U32) : Bool :=
+    if (U32.lt cp 42994u32) then (Unicode.is_id_start_616 cp) else (Unicode.is_id_start_621 cp)
+def Unicode.is_id_start_623 (cp : U32) : Bool :=
+    if (U32.lt 43019u32 cp) then (U32.lt cp 43043u32) else false
+def Unicode.is_id_start_624 (cp : U32) : Bool :=
+    if (U32.lt 43071u32 cp) then (U32.lt cp 43124u32) else false
+def Unicode.is_id_start_625 (cp : U32) : Bool :=
+    if (U32.lt cp 43072u32) then (Unicode.is_id_start_623 cp) else (Unicode.is_id_start_624 cp)
+def Unicode.is_id_start_626 (cp : U32) : Bool :=
+    if (U32.lt 43137u32 cp) then (U32.lt cp 43188u32) else false
+def Unicode.is_id_start_627 (cp : U32) : Bool :=
+    if (U32.lt 43249u32 cp) then (U32.lt cp 43256u32) else false
+def Unicode.is_id_start_628 (cp : U32) : Bool :=
+    (U32.beq cp 43259u32)
+def Unicode.is_id_start_629 (cp : U32) : Bool :=
+    if (U32.lt cp 43259u32) then (Unicode.is_id_start_627 cp) else (Unicode.is_id_start_628 cp)
+def Unicode.is_id_start_630 (cp : U32) : Bool :=
+    if (U32.lt cp 43250u32) then (Unicode.is_id_start_626 cp) else (Unicode.is_id_start_629 cp)
+def Unicode.is_id_start_631 (cp : U32) : Bool :=
+    if (U32.lt cp 43138u32) then (Unicode.is_id_start_625 cp) else (Unicode.is_id_start_630 cp)
+def Unicode.is_id_start_632 (cp : U32) : Bool :=
+    if (U32.lt cp 43020u32) then (Unicode.is_id_start_622 cp) else (Unicode.is_id_start_631 cp)
+def Unicode.is_id_start_633 (cp : U32) : Bool :=
+    if (U32.lt 43260u32 cp) then (U32.lt cp 43263u32) else false
+def Unicode.is_id_start_634 (cp : U32) : Bool :=
+    if (U32.lt 43273u32 cp) then (U32.lt cp 43302u32) else false
+def Unicode.is_id_start_635 (cp : U32) : Bool :=
+    if (U32.lt cp 43274u32) then (Unicode.is_id_start_633 cp) else (Unicode.is_id_start_634 cp)
+def Unicode.is_id_start_636 (cp : U32) : Bool :=
+    if (U32.lt 43311u32 cp) then (U32.lt cp 43335u32) else false
+def Unicode.is_id_start_637 (cp : U32) : Bool :=
+    if (U32.lt 43359u32 cp) then (U32.lt cp 43389u32) else false
+def Unicode.is_id_start_638 (cp : U32) : Bool :=
+    if (U32.lt 43395u32 cp) then (U32.lt cp 43443u32) else false
+def Unicode.is_id_start_639 (cp : U32) : Bool :=
+    if (U32.lt cp 43396u32) then (Unicode.is_id_start_637 cp) else (Unicode.is_id_start_638 cp)
+def Unicode.is_id_start_640 (cp : U32) : Bool :=
+    if (U32.lt cp 43360u32) then (Unicode.is_id_start_636 cp) else (Unicode.is_id_start_639 cp)
+def Unicode.is_id_start_641 (cp : U32) : Bool :=
+    if (U32.lt cp 43312u32) then (Unicode.is_id_start_635 cp) else (Unicode.is_id_start_640 cp)
+def Unicode.is_id_start_642 (cp : U32) : Bool :=
+    (U32.beq cp 43471u32)
+def Unicode.is_id_start_643 (cp : U32) : Bool :=
+    if (U32.lt 43487u32 cp) then (U32.lt cp 43493u32) else false
+def Unicode.is_id_start_644 (cp : U32) : Bool :=
+    if (U32.lt 43493u32 cp) then (U32.lt cp 43504u32) else false
+def Unicode.is_id_start_645 (cp : U32) : Bool :=
+    if (U32.lt cp 43494u32) then (Unicode.is_id_start_643 cp) else (Unicode.is_id_start_644 cp)
+def Unicode.is_id_start_646 (cp : U32) : Bool :=
+    if (U32.lt cp 43488u32) then (Unicode.is_id_start_642 cp) else (Unicode.is_id_start_645 cp)
+def Unicode.is_id_start_647 (cp : U32) : Bool :=
+    if (U32.lt 43513u32 cp) then (U32.lt cp 43519u32) else false
+def Unicode.is_id_start_648 (cp : U32) : Bool :=
+    if (U32.lt 43519u32 cp) then (U32.lt cp 43561u32) else false
+def Unicode.is_id_start_649 (cp : U32) : Bool :=
+    if (U32.lt 43583u32 cp) then (U32.lt cp 43587u32) else false
+def Unicode.is_id_start_650 (cp : U32) : Bool :=
+    if (U32.lt cp 43584u32) then (Unicode.is_id_start_648 cp) else (Unicode.is_id_start_649 cp)
+def Unicode.is_id_start_651 (cp : U32) : Bool :=
+    if (U32.lt cp 43520u32) then (Unicode.is_id_start_647 cp) else (Unicode.is_id_start_650 cp)
+def Unicode.is_id_start_652 (cp : U32) : Bool :=
+    if (U32.lt cp 43514u32) then (Unicode.is_id_start_646 cp) else (Unicode.is_id_start_651 cp)
+def Unicode.is_id_start_653 (cp : U32) : Bool :=
+    if (U32.lt cp 43471u32) then (Unicode.is_id_start_641 cp) else (Unicode.is_id_start_652 cp)
+def Unicode.is_id_start_654 (cp : U32) : Bool :=
+    if (U32.lt cp 43261u32) then (Unicode.is_id_start_632 cp) else (Unicode.is_id_start_653 cp)
+def Unicode.is_id_start_655 (cp : U32) : Bool :=
+    if (U32.lt cp 42963u32) then (Unicode.is_id_start_613 cp) else (Unicode.is_id_start_654 cp)
+def Unicode.is_id_start_656 (cp : U32) : Bool :=
+    if (U32.lt cp 12353u32) then (Unicode.is_id_start_572 cp) else (Unicode.is_id_start_655 cp)
+def Unicode.is_id_start_657 (cp : U32) : Bool :=
+    if (U32.lt cp 8150u32) then (Unicode.is_id_start_491 cp) else (Unicode.is_id_start_656 cp)
+def Unicode.is_id_start_658 (cp : U32) : Bool :=
+    if (U32.lt cp 4206u32) then (Unicode.is_id_start_328 cp) else (Unicode.is_id_start_657 cp)
+def Unicode.is_id_start_659 (cp : U32) : Bool :=
+    if (U32.lt 43587u32 cp) then (U32.lt cp 43596u32) else false
+def Unicode.is_id_start_660 (cp : U32) : Bool :=
+    if (U32.lt 43615u32 cp) then (U32.lt cp 43639u32) else false
+def Unicode.is_id_start_661 (cp : U32) : Bool :=
+    if (U32.lt cp 43616u32) then (Unicode.is_id_start_659 cp) else (Unicode.is_id_start_660 cp)
+def Unicode.is_id_start_662 (cp : U32) : Bool :=
+    (U32.beq cp 43642u32)
+def Unicode.is_id_start_663 (cp : U32) : Bool :=
+    if (U32.lt 43645u32 cp) then (U32.lt cp 43696u32) else false
+def Unicode.is_id_start_664 (cp : U32) : Bool :=
+    (U32.beq cp 43697u32)
+def Unicode.is_id_start_665 (cp : U32) : Bool :=
+    if (U32.lt cp 43697u32) then (Unicode.is_id_start_663 cp) else (Unicode.is_id_start_664 cp)
+def Unicode.is_id_start_666 (cp : U32) : Bool :=
+    if (U32.lt cp 43646u32) then (Unicode.is_id_start_662 cp) else (Unicode.is_id_start_665 cp)
+def Unicode.is_id_start_667 (cp : U32) : Bool :=
+    if (U32.lt cp 43642u32) then (Unicode.is_id_start_661 cp) else (Unicode.is_id_start_666 cp)
+def Unicode.is_id_start_668 (cp : U32) : Bool :=
+    if (U32.lt 43700u32 cp) then (U32.lt cp 43703u32) else false
+def Unicode.is_id_start_669 (cp : U32) : Bool :=
+    if (U32.lt 43704u32 cp) then (U32.lt cp 43710u32) else false
+def Unicode.is_id_start_670 (cp : U32) : Bool :=
+    if (U32.lt cp 43705u32) then (Unicode.is_id_start_668 cp) else (Unicode.is_id_start_669 cp)
+def Unicode.is_id_start_671 (cp : U32) : Bool :=
+    (U32.beq cp 43712u32)
+def Unicode.is_id_start_672 (cp : U32) : Bool :=
+    (U32.beq cp 43714u32)
+def Unicode.is_id_start_673 (cp : U32) : Bool :=
+    if (U32.lt 43738u32 cp) then (U32.lt cp 43742u32) else false
+def Unicode.is_id_start_674 (cp : U32) : Bool :=
+    if (U32.lt cp 43739u32) then (Unicode.is_id_start_672 cp) else (Unicode.is_id_start_673 cp)
+def Unicode.is_id_start_675 (cp : U32) : Bool :=
+    if (U32.lt cp 43714u32) then (Unicode.is_id_start_671 cp) else (Unicode.is_id_start_674 cp)
+def Unicode.is_id_start_676 (cp : U32) : Bool :=
+    if (U32.lt cp 43712u32) then (Unicode.is_id_start_670 cp) else (Unicode.is_id_start_675 cp)
+def Unicode.is_id_start_677 (cp : U32) : Bool :=
+    if (U32.lt cp 43701u32) then (Unicode.is_id_start_667 cp) else (Unicode.is_id_start_676 cp)
+def Unicode.is_id_start_678 (cp : U32) : Bool :=
+    if (U32.lt 43743u32 cp) then (U32.lt cp 43755u32) else false
+def Unicode.is_id_start_679 (cp : U32) : Bool :=
+    if (U32.lt 43761u32 cp) then (U32.lt cp 43765u32) else false
+def Unicode.is_id_start_680 (cp : U32) : Bool :=
+    if (U32.lt cp 43762u32) then (Unicode.is_id_start_678 cp) else (Unicode.is_id_start_679 cp)
+def Unicode.is_id_start_681 (cp : U32) : Bool :=
+    if (U32.lt 43776u32 cp) then (U32.lt cp 43783u32) else false
+def Unicode.is_id_start_682 (cp : U32) : Bool :=
+    if (U32.lt 43784u32 cp) then (U32.lt cp 43791u32) else false
+def Unicode.is_id_start_683 (cp : U32) : Bool :=
+    if (U32.lt 43792u32 cp) then (U32.lt cp 43799u32) else false
+def Unicode.is_id_start_684 (cp : U32) : Bool :=
+    if (U32.lt cp 43793u32) then (Unicode.is_id_start_682 cp) else (Unicode.is_id_start_683 cp)
+def Unicode.is_id_start_685 (cp : U32) : Bool :=
+    if (U32.lt cp 43785u32) then (Unicode.is_id_start_681 cp) else (Unicode.is_id_start_684 cp)
+def Unicode.is_id_start_686 (cp : U32) : Bool :=
+    if (U32.lt cp 43777u32) then (Unicode.is_id_start_680 cp) else (Unicode.is_id_start_685 cp)
+def Unicode.is_id_start_687 (cp : U32) : Bool :=
+    if (U32.lt 43807u32 cp) then (U32.lt cp 43815u32) else false
+def Unicode.is_id_start_688 (cp : U32) : Bool :=
+    if (U32.lt 43815u32 cp) then (U32.lt cp 43823u32) else false
+def Unicode.is_id_start_689 (cp : U32) : Bool :=
+    if (U32.lt cp 43816u32) then (Unicode.is_id_start_687 cp) else (Unicode.is_id_start_688 cp)
+def Unicode.is_id_start_690 (cp : U32) : Bool :=
+    if (U32.lt 43823u32 cp) then (U32.lt cp 43867u32) else false
+def Unicode.is_id_start_691 (cp : U32) : Bool :=
+    if (U32.lt 43867u32 cp) then (U32.lt cp 43882u32) else false
+def Unicode.is_id_start_692 (cp : U32) : Bool :=
+    if (U32.lt 43887u32 cp) then (U32.lt cp 44003u32) else false
+def Unicode.is_id_start_693 (cp : U32) : Bool :=
+    if (U32.lt cp 43888u32) then (Unicode.is_id_start_691 cp) else (Unicode.is_id_start_692 cp)
+def Unicode.is_id_start_694 (cp : U32) : Bool :=
+    if (U32.lt cp 43868u32) then (Unicode.is_id_start_690 cp) else (Unicode.is_id_start_693 cp)
+def Unicode.is_id_start_695 (cp : U32) : Bool :=
+    if (U32.lt cp 43824u32) then (Unicode.is_id_start_689 cp) else (Unicode.is_id_start_694 cp)
+def Unicode.is_id_start_696 (cp : U32) : Bool :=
+    if (U32.lt cp 43808u32) then (Unicode.is_id_start_686 cp) else (Unicode.is_id_start_695 cp)
+def Unicode.is_id_start_697 (cp : U32) : Bool :=
+    if (U32.lt cp 43744u32) then (Unicode.is_id_start_677 cp) else (Unicode.is_id_start_696 cp)
+def Unicode.is_id_start_698 (cp : U32) : Bool :=
+    if (U32.lt 44031u32 cp) then (U32.lt cp 55204u32) else false
+def Unicode.is_id_start_699 (cp : U32) : Bool :=
+    if (U32.lt 55215u32 cp) then (U32.lt cp 55239u32) else false
+def Unicode.is_id_start_700 (cp : U32) : Bool :=
+    if (U32.lt cp 55216u32) then (Unicode.is_id_start_698 cp) else (Unicode.is_id_start_699 cp)
+def Unicode.is_id_start_701 (cp : U32) : Bool :=
+    if (U32.lt 55242u32 cp) then (U32.lt cp 55292u32) else false
+def Unicode.is_id_start_702 (cp : U32) : Bool :=
+    if (U32.lt 63743u32 cp) then (U32.lt cp 64110u32) else false
+def Unicode.is_id_start_703 (cp : U32) : Bool :=
+    if (U32.lt 64111u32 cp) then (U32.lt cp 64218u32) else false
+def Unicode.is_id_start_704 (cp : U32) : Bool :=
+    if (U32.lt cp 64112u32) then (Unicode.is_id_start_702 cp) else (Unicode.is_id_start_703 cp)
+def Unicode.is_id_start_705 (cp : U32) : Bool :=
+    if (U32.lt cp 63744u32) then (Unicode.is_id_start_701 cp) else (Unicode.is_id_start_704 cp)
+def Unicode.is_id_start_706 (cp : U32) : Bool :=
+    if (U32.lt cp 55243u32) then (Unicode.is_id_start_700 cp) else (Unicode.is_id_start_705 cp)
+def Unicode.is_id_start_707 (cp : U32) : Bool :=
+    if (U32.lt 64255u32 cp) then (U32.lt cp 64263u32) else false
+def Unicode.is_id_start_708 (cp : U32) : Bool :=
+    if (U32.lt 64274u32 cp) then (U32.lt cp 64280u32) else false
+def Unicode.is_id_start_709 (cp : U32) : Bool :=
+    if (U32.lt cp 64275u32) then (Unicode.is_id_start_707 cp) else (Unicode.is_id_start_708 cp)
+def Unicode.is_id_start_710 (cp : U32) : Bool :=
+    (U32.beq cp 64285u32)
+def Unicode.is_id_start_711 (cp : U32) : Bool :=
+    if (U32.lt 64286u32 cp) then (U32.lt cp 64297u32) else false
+def Unicode.is_id_start_712 (cp : U32) : Bool :=
+    if (U32.lt 64297u32 cp) then (U32.lt cp 64311u32) else false
+def Unicode.is_id_start_713 (cp : U32) : Bool :=
+    if (U32.lt cp 64298u32) then (Unicode.is_id_start_711 cp) else (Unicode.is_id_start_712 cp)
+def Unicode.is_id_start_714 (cp : U32) : Bool :=
+    if (U32.lt cp 64287u32) then (Unicode.is_id_start_710 cp) else (Unicode.is_id_start_713 cp)
+def Unicode.is_id_start_715 (cp : U32) : Bool :=
+    if (U32.lt cp 64285u32) then (Unicode.is_id_start_709 cp) else (Unicode.is_id_start_714 cp)
+def Unicode.is_id_start_716 (cp : U32) : Bool :=
+    if (U32.lt cp 64256u32) then (Unicode.is_id_start_706 cp) else (Unicode.is_id_start_715 cp)
+def Unicode.is_id_start_717 (cp : U32) : Bool :=
+    if (U32.lt 64311u32 cp) then (U32.lt cp 64317u32) else false
+def Unicode.is_id_start_718 (cp : U32) : Bool :=
+    (U32.beq cp 64318u32)
+def Unicode.is_id_start_719 (cp : U32) : Bool :=
+    if (U32.lt cp 64318u32) then (Unicode.is_id_start_717 cp) else (Unicode.is_id_start_718 cp)
+def Unicode.is_id_start_720 (cp : U32) : Bool :=
+    if (U32.lt 64319u32 cp) then (U32.lt cp 64322u32) else false
+def Unicode.is_id_start_721 (cp : U32) : Bool :=
+    if (U32.lt 64322u32 cp) then (U32.lt cp 64325u32) else false
+def Unicode.is_id_start_722 (cp : U32) : Bool :=
+    if (U32.lt 64325u32 cp) then (U32.lt cp 64434u32) else false
+def Unicode.is_id_start_723 (cp : U32) : Bool :=
+    if (U32.lt cp 64326u32) then (Unicode.is_id_start_721 cp) else (Unicode.is_id_start_722 cp)
+def Unicode.is_id_start_724 (cp : U32) : Bool :=
+    if (U32.lt cp 64323u32) then (Unicode.is_id_start_720 cp) else (Unicode.is_id_start_723 cp)
+def Unicode.is_id_start_725 (cp : U32) : Bool :=
+    if (U32.lt cp 64320u32) then (Unicode.is_id_start_719 cp) else (Unicode.is_id_start_724 cp)
+def Unicode.is_id_start_726 (cp : U32) : Bool :=
+    if (U32.lt 64466u32 cp) then (U32.lt cp 64830u32) else false
+def Unicode.is_id_start_727 (cp : U32) : Bool :=
+    if (U32.lt 64847u32 cp) then (U32.lt cp 64912u32) else false
+def Unicode.is_id_start_728 (cp : U32) : Bool :=
+    if (U32.lt 64913u32 cp) then (U32.lt cp 64968u32) else false
+def Unicode.is_id_start_729 (cp : U32) : Bool :=
+    if (U32.lt cp 64914u32) then (Unicode.is_id_start_727 cp) else (Unicode.is_id_start_728 cp)
+def Unicode.is_id_start_730 (cp : U32) : Bool :=
+    if (U32.lt cp 64848u32) then (Unicode.is_id_start_726 cp) else (Unicode.is_id_start_729 cp)
+def Unicode.is_id_start_731 (cp : U32) : Bool :=
+    if (U32.lt 65007u32 cp) then (U32.lt cp 65020u32) else false
+def Unicode.is_id_start_732 (cp : U32) : Bool :=
+    if (U32.lt 65135u32 cp) then (U32.lt cp 65141u32) else false
+def Unicode.is_id_start_733 (cp : U32) : Bool :=
+    if (U32.lt 65141u32 cp) then (U32.lt cp 65277u32) else false
+def Unicode.is_id_start_734 (cp : U32) : Bool :=
+    if (U32.lt cp 65142u32) then (Unicode.is_id_start_732 cp) else (Unicode.is_id_start_733 cp)
+def Unicode.is_id_start_735 (cp : U32) : Bool :=
+    if (U32.lt cp 65136u32) then (Unicode.is_id_start_731 cp) else (Unicode.is_id_start_734 cp)
+def Unicode.is_id_start_736 (cp : U32) : Bool :=
+    if (U32.lt cp 65008u32) then (Unicode.is_id_start_730 cp) else (Unicode.is_id_start_735 cp)
+def Unicode.is_id_start_737 (cp : U32) : Bool :=
+    if (U32.lt cp 64467u32) then (Unicode.is_id_start_725 cp) else (Unicode.is_id_start_736 cp)
+def Unicode.is_id_start_738 (cp : U32) : Bool :=
+    if (U32.lt cp 64312u32) then (Unicode.is_id_start_716 cp) else (Unicode.is_id_start_737 cp)
+def Unicode.is_id_start_739 (cp : U32) : Bool :=
+    if (U32.lt cp 44032u32) then (Unicode.is_id_start_697 cp) else (Unicode.is_id_start_738 cp)
+def Unicode.is_id_start_740 (cp : U32) : Bool :=
+    if (U32.lt 65312u32 cp) then (U32.lt cp 65339u32) else false
+def Unicode.is_id_start_741 (cp : U32) : Bool :=
+    if (U32.lt 65344u32 cp) then (U32.lt cp 65371u32) else false
+def Unicode.is_id_start_742 (cp : U32) : Bool :=
+    if (U32.lt cp 65345u32) then (Unicode.is_id_start_740 cp) else (Unicode.is_id_start_741 cp)
+def Unicode.is_id_start_743 (cp : U32) : Bool :=
+    if (U32.lt 65381u32 cp) then (U32.lt cp 65471u32) else false
+def Unicode.is_id_start_744 (cp : U32) : Bool :=
+    if (U32.lt 65473u32 cp) then (U32.lt cp 65480u32) else false
+def Unicode.is_id_start_745 (cp : U32) : Bool :=
+    if (U32.lt 65481u32 cp) then (U32.lt cp 65488u32) else false
+def Unicode.is_id_start_746 (cp : U32) : Bool :=
+    if (U32.lt cp 65482u32) then (Unicode.is_id_start_744 cp) else (Unicode.is_id_start_745 cp)
+def Unicode.is_id_start_747 (cp : U32) : Bool :=
+    if (U32.lt cp 65474u32) then (Unicode.is_id_start_743 cp) else (Unicode.is_id_start_746 cp)
+def Unicode.is_id_start_748 (cp : U32) : Bool :=
+    if (U32.lt cp 65382u32) then (Unicode.is_id_start_742 cp) else (Unicode.is_id_start_747 cp)
+def Unicode.is_id_start_749 (cp : U32) : Bool :=
+    if (U32.lt 65489u32 cp) then (U32.lt cp 65496u32) else false
+def Unicode.is_id_start_750 (cp : U32) : Bool :=
+    if (U32.lt 65497u32 cp) then (U32.lt cp 65501u32) else false
+def Unicode.is_id_start_751 (cp : U32) : Bool :=
+    if (U32.lt cp 65498u32) then (Unicode.is_id_start_749 cp) else (Unicode.is_id_start_750 cp)
+def Unicode.is_id_start_752 (cp : U32) : Bool :=
+    if (U32.lt 65535u32 cp) then (U32.lt cp 65548u32) else false
+def Unicode.is_id_start_753 (cp : U32) : Bool :=
+    if (U32.lt 65548u32 cp) then (U32.lt cp 65575u32) else false
+def Unicode.is_id_start_754 (cp : U32) : Bool :=
+    if (U32.lt 65575u32 cp) then (U32.lt cp 65595u32) else false
+def Unicode.is_id_start_755 (cp : U32) : Bool :=
+    if (U32.lt cp 65576u32) then (Unicode.is_id_start_753 cp) else (Unicode.is_id_start_754 cp)
+def Unicode.is_id_start_756 (cp : U32) : Bool :=
+    if (U32.lt cp 65549u32) then (Unicode.is_id_start_752 cp) else (Unicode.is_id_start_755 cp)
+def Unicode.is_id_start_757 (cp : U32) : Bool :=
+    if (U32.lt cp 65536u32) then (Unicode.is_id_start_751 cp) else (Unicode.is_id_start_756 cp)
+def Unicode.is_id_start_758 (cp : U32) : Bool :=
+    if (U32.lt cp 65490u32) then (Unicode.is_id_start_748 cp) else (Unicode.is_id_start_757 cp)
+def Unicode.is_id_start_759 (cp : U32) : Bool :=
+    if (U32.lt 65595u32 cp) then (U32.lt cp 65598u32) else false
+def Unicode.is_id_start_760 (cp : U32) : Bool :=
+    if (U32.lt 65598u32 cp) then (U32.lt cp 65614u32) else false
+def Unicode.is_id_start_761 (cp : U32) : Bool :=
+    if (U32.lt cp 65599u32) then (Unicode.is_id_start_759 cp) else (Unicode.is_id_start_760 cp)
+def Unicode.is_id_start_762 (cp : U32) : Bool :=
+    if (U32.lt 65615u32 cp) then (U32.lt cp 65630u32) else false
+def Unicode.is_id_start_763 (cp : U32) : Bool :=
+    if (U32.lt 65663u32 cp) then (U32.lt cp 65787u32) else false
+def Unicode.is_id_start_764 (cp : U32) : Bool :=
+    if (U32.lt 65855u32 cp) then (U32.lt cp 65909u32) else false
+def Unicode.is_id_start_765 (cp : U32) : Bool :=
+    if (U32.lt cp 65856u32) then (Unicode.is_id_start_763 cp) else (Unicode.is_id_start_764 cp)
+def Unicode.is_id_start_766 (cp : U32) : Bool :=
+    if (U32.lt cp 65664u32) then (Unicode.is_id_start_762 cp) else (Unicode.is_id_start_765 cp)
+def Unicode.is_id_start_767 (cp : U32) : Bool :=
+    if (U32.lt cp 65616u32) then (Unicode.is_id_start_761 cp) else (Unicode.is_id_start_766 cp)
+def Unicode.is_id_start_768 (cp : U32) : Bool :=
+    if (U32.lt 66175u32 cp) then (U32.lt cp 66205u32) else false
+def Unicode.is_id_start_769 (cp : U32) : Bool :=
+    if (U32.lt 66207u32 cp) then (U32.lt cp 66257u32) else false
+def Unicode.is_id_start_770 (cp : U32) : Bool :=
+    if (U32.lt cp 66208u32) then (Unicode.is_id_start_768 cp) else (Unicode.is_id_start_769 cp)
+def Unicode.is_id_start_771 (cp : U32) : Bool :=
+    if (U32.lt 66303u32 cp) then (U32.lt cp 66336u32) else false
+def Unicode.is_id_start_772 (cp : U32) : Bool :=
+    if (U32.lt 66348u32 cp) then (U32.lt cp 66379u32) else false
+def Unicode.is_id_start_773 (cp : U32) : Bool :=
+    if (U32.lt 66383u32 cp) then (U32.lt cp 66422u32) else false
+def Unicode.is_id_start_774 (cp : U32) : Bool :=
+    if (U32.lt cp 66384u32) then (Unicode.is_id_start_772 cp) else (Unicode.is_id_start_773 cp)
+def Unicode.is_id_start_775 (cp : U32) : Bool :=
+    if (U32.lt cp 66349u32) then (Unicode.is_id_start_771 cp) else (Unicode.is_id_start_774 cp)
+def Unicode.is_id_start_776 (cp : U32) : Bool :=
+    if (U32.lt cp 66304u32) then (Unicode.is_id_start_770 cp) else (Unicode.is_id_start_775 cp)
+def Unicode.is_id_start_777 (cp : U32) : Bool :=
+    if (U32.lt cp 66176u32) then (Unicode.is_id_start_767 cp) else (Unicode.is_id_start_776 cp)
+def Unicode.is_id_start_778 (cp : U32) : Bool :=
+    if (U32.lt cp 65596u32) then (Unicode.is_id_start_758 cp) else (Unicode.is_id_start_777 cp)
+def Unicode.is_id_start_779 (cp : U32) : Bool :=
+    if (U32.lt 66431u32 cp) then (U32.lt cp 66462u32) else false
+def Unicode.is_id_start_780 (cp : U32) : Bool :=
+    if (U32.lt 66463u32 cp) then (U32.lt cp 66500u32) else false
+def Unicode.is_id_start_781 (cp : U32) : Bool :=
+    if (U32.lt cp 66464u32) then (Unicode.is_id_start_779 cp) else (Unicode.is_id_start_780 cp)
+def Unicode.is_id_start_782 (cp : U32) : Bool :=
+    if (U32.lt 66503u32 cp) then (U32.lt cp 66512u32) else false
+def Unicode.is_id_start_783 (cp : U32) : Bool :=
+    if (U32.lt 66512u32 cp) then (U32.lt cp 66518u32) else false
+def Unicode.is_id_start_784 (cp : U32) : Bool :=
+    if (U32.lt 66559u32 cp) then (U32.lt cp 66718u32) else false
+def Unicode.is_id_start_785 (cp : U32) : Bool :=
+    if (U32.lt cp 66560u32) then (Unicode.is_id_start_783 cp) else (Unicode.is_id_start_784 cp)
+def Unicode.is_id_start_786 (cp : U32) : Bool :=
+    if (U32.lt cp 66513u32) then (Unicode.is_id_start_782 cp) else (Unicode.is_id_start_785 cp)
+def Unicode.is_id_start_787 (cp : U32) : Bool :=
+    if (U32.lt cp 66504u32) then (Unicode.is_id_start_781 cp) else (Unicode.is_id_start_786 cp)
+def Unicode.is_id_start_788 (cp : U32) : Bool :=
+    if (U32.lt 66735u32 cp) then (U32.lt cp 66772u32) else false
+def Unicode.is_id_start_789 (cp : U32) : Bool :=
+    if (U32.lt 66775u32 cp) then (U32.lt cp 66812u32) else false
+def Unicode.is_id_start_790 (cp : U32) : Bool :=
+    if (U32.lt cp 66776u32) then (Unicode.is_id_start_788 cp) else (Unicode.is_id_start_789 cp)
+def Unicode.is_id_start_791 (cp : U32) : Bool :=
+    if (U32.lt 66815u32 cp) then (U32.lt cp 66856u32) else false
+def Unicode.is_id_start_792 (cp : U32) : Bool :=
+    if (U32.lt 66863u32 cp) then (U32.lt cp 66916u32) else false
+def Unicode.is_id_start_793 (cp : U32) : Bool :=
+    if (U32.lt 66927u32 cp) then (U32.lt cp 66939u32) else false
+def Unicode.is_id_start_794 (cp : U32) : Bool :=
+    if (U32.lt cp 66928u32) then (Unicode.is_id_start_792 cp) else (Unicode.is_id_start_793 cp)
+def Unicode.is_id_start_795 (cp : U32) : Bool :=
+    if (U32.lt cp 66864u32) then (Unicode.is_id_start_791 cp) else (Unicode.is_id_start_794 cp)
+def Unicode.is_id_start_796 (cp : U32) : Bool :=
+    if (U32.lt cp 66816u32) then (Unicode.is_id_start_790 cp) else (Unicode.is_id_start_795 cp)
+def Unicode.is_id_start_797 (cp : U32) : Bool :=
+    if (U32.lt cp 66736u32) then (Unicode.is_id_start_787 cp) else (Unicode.is_id_start_796 cp)
+def Unicode.is_id_start_798 (cp : U32) : Bool :=
+    if (U32.lt 66939u32 cp) then (U32.lt cp 66955u32) else false
+def Unicode.is_id_start_799 (cp : U32) : Bool :=
+    if (U32.lt 66955u32 cp) then (U32.lt cp 66963u32) else false
+def Unicode.is_id_start_800 (cp : U32) : Bool :=
+    if (U32.lt cp 66956u32) then (Unicode.is_id_start_798 cp) else (Unicode.is_id_start_799 cp)
+def Unicode.is_id_start_801 (cp : U32) : Bool :=
+    if (U32.lt 66963u32 cp) then (U32.lt cp 66966u32) else false
+def Unicode.is_id_start_802 (cp : U32) : Bool :=
+    if (U32.lt 66966u32 cp) then (U32.lt cp 66978u32) else false
+def Unicode.is_id_start_803 (cp : U32) : Bool :=
+    if (U32.lt 66978u32 cp) then (U32.lt cp 66994u32) else false
+def Unicode.is_id_start_804 (cp : U32) : Bool :=
+    if (U32.lt cp 66979u32) then (Unicode.is_id_start_802 cp) else (Unicode.is_id_start_803 cp)
+def Unicode.is_id_start_805 (cp : U32) : Bool :=
+    if (U32.lt cp 66967u32) then (Unicode.is_id_start_801 cp) else (Unicode.is_id_start_804 cp)
+def Unicode.is_id_start_806 (cp : U32) : Bool :=
+    if (U32.lt cp 66964u32) then (Unicode.is_id_start_800 cp) else (Unicode.is_id_start_805 cp)
+def Unicode.is_id_start_807 (cp : U32) : Bool :=
+    if (U32.lt 66994u32 cp) then (U32.lt cp 67002u32) else false
+def Unicode.is_id_start_808 (cp : U32) : Bool :=
+    if (U32.lt 67002u32 cp) then (U32.lt cp 67005u32) else false
+def Unicode.is_id_start_809 (cp : U32) : Bool :=
+    if (U32.lt 67071u32 cp) then (U32.lt cp 67383u32) else false
+def Unicode.is_id_start_810 (cp : U32) : Bool :=
+    if (U32.lt cp 67072u32) then (Unicode.is_id_start_808 cp) else (Unicode.is_id_start_809 cp)
+def Unicode.is_id_start_811 (cp : U32) : Bool :=
+    if (U32.lt cp 67003u32) then (Unicode.is_id_start_807 cp) else (Unicode.is_id_start_810 cp)
+def Unicode.is_id_start_812 (cp : U32) : Bool :=
+    if (U32.lt 67391u32 cp) then (U32.lt cp 67414u32) else false
+def Unicode.is_id_start_813 (cp : U32) : Bool :=
+    if (U32.lt 67423u32 cp) then (U32.lt cp 67432u32) else false
+def Unicode.is_id_start_814 (cp : U32) : Bool :=
+    if (U32.lt 67455u32 cp) then (U32.lt cp 67462u32) else false
+def Unicode.is_id_start_815 (cp : U32) : Bool :=
+    if (U32.lt cp 67456u32) then (Unicode.is_id_start_813 cp) else (Unicode.is_id_start_814 cp)
+def Unicode.is_id_start_816 (cp : U32) : Bool :=
+    if (U32.lt cp 67424u32) then (Unicode.is_id_start_812 cp) else (Unicode.is_id_start_815 cp)
+def Unicode.is_id_start_817 (cp : U32) : Bool :=
+    if (U32.lt cp 67392u32) then (Unicode.is_id_start_811 cp) else (Unicode.is_id_start_816 cp)
+def Unicode.is_id_start_818 (cp : U32) : Bool :=
+    if (U32.lt cp 66995u32) then (Unicode.is_id_start_806 cp) else (Unicode.is_id_start_817 cp)
+def Unicode.is_id_start_819 (cp : U32) : Bool :=
+    if (U32.lt cp 66940u32) then (Unicode.is_id_start_797 cp) else (Unicode.is_id_start_818 cp)
+def Unicode.is_id_start_820 (cp : U32) : Bool :=
+    if (U32.lt cp 66432u32) then (Unicode.is_id_start_778 cp) else (Unicode.is_id_start_819 cp)
+def Unicode.is_id_start_821 (cp : U32) : Bool :=
+    if (U32.lt cp 65313u32) then (Unicode.is_id_start_739 cp) else (Unicode.is_id_start_820 cp)
+def Unicode.is_id_start_822 (cp : U32) : Bool :=
+    if (U32.lt 67462u32 cp) then (U32.lt cp 67505u32) else false
+def Unicode.is_id_start_823 (cp : U32) : Bool :=
+    if (U32.lt 67505u32 cp) then (U32.lt cp 67515u32) else false
+def Unicode.is_id_start_824 (cp : U32) : Bool :=
+    if (U32.lt cp 67506u32) then (Unicode.is_id_start_822 cp) else (Unicode.is_id_start_823 cp)
+def Unicode.is_id_start_825 (cp : U32) : Bool :=
+    if (U32.lt 67583u32 cp) then (U32.lt cp 67590u32) else false
+def Unicode.is_id_start_826 (cp : U32) : Bool :=
+    (U32.beq cp 67592u32)
+def Unicode.is_id_start_827 (cp : U32) : Bool :=
+    if (U32.lt 67593u32 cp) then (U32.lt cp 67638u32) else false
+def Unicode.is_id_start_828 (cp : U32) : Bool :=
+    if (U32.lt cp 67594u32) then (Unicode.is_id_start_826 cp) else (Unicode.is_id_start_827 cp)
+def Unicode.is_id_start_829 (cp : U32) : Bool :=
+    if (U32.lt cp 67592u32) then (Unicode.is_id_start_825 cp) else (Unicode.is_id_start_828 cp)
+def Unicode.is_id_start_830 (cp : U32) : Bool :=
+    if (U32.lt cp 67584u32) then (Unicode.is_id_start_824 cp) else (Unicode.is_id_start_829 cp)
+def Unicode.is_id_start_831 (cp : U32) : Bool :=
+    if (U32.lt 67638u32 cp) then (U32.lt cp 67641u32) else false
+def Unicode.is_id_start_832 (cp : U32) : Bool :=
+    (U32.beq cp 67644u32)
+def Unicode.is_id_start_833 (cp : U32) : Bool :=
+    if (U32.lt cp 67644u32) then (Unicode.is_id_start_831 cp) else (Unicode.is_id_start_832 cp)
+def Unicode.is_id_start_834 (cp : U32) : Bool :=
+    if (U32.lt 67646u32 cp) then (U32.lt cp 67670u32) else false
+def Unicode.is_id_start_835 (cp : U32) : Bool :=
+    if (U32.lt 67679u32 cp) then (U32.lt cp 67703u32) else false
+def Unicode.is_id_start_836 (cp : U32) : Bool :=
+    if (U32.lt 67711u32 cp) then (U32.lt cp 67743u32) else false
+def Unicode.is_id_start_837 (cp : U32) : Bool :=
+    if (U32.lt cp 67712u32) then (Unicode.is_id_start_835 cp) else (Unicode.is_id_start_836 cp)
+def Unicode.is_id_start_838 (cp : U32) : Bool :=
+    if (U32.lt cp 67680u32) then (Unicode.is_id_start_834 cp) else (Unicode.is_id_start_837 cp)
+def Unicode.is_id_start_839 (cp : U32) : Bool :=
+    if (U32.lt cp 67647u32) then (Unicode.is_id_start_833 cp) else (Unicode.is_id_start_838 cp)
+def Unicode.is_id_start_840 (cp : U32) : Bool :=
+    if (U32.lt cp 67639u32) then (Unicode.is_id_start_830 cp) else (Unicode.is_id_start_839 cp)
+def Unicode.is_id_start_841 (cp : U32) : Bool :=
+    if (U32.lt 67807u32 cp) then (U32.lt cp 67827u32) else false
+def Unicode.is_id_start_842 (cp : U32) : Bool :=
+    if (U32.lt 67827u32 cp) then (U32.lt cp 67830u32) else false
+def Unicode.is_id_start_843 (cp : U32) : Bool :=
+    if (U32.lt cp 67828u32) then (Unicode.is_id_start_841 cp) else (Unicode.is_id_start_842 cp)
+def Unicode.is_id_start_844 (cp : U32) : Bool :=
+    if (U32.lt 67839u32 cp) then (U32.lt cp 67862u32) else false
+def Unicode.is_id_start_845 (cp : U32) : Bool :=
+    if (U32.lt 67871u32 cp) then (U32.lt cp 67898u32) else false
+def Unicode.is_id_start_846 (cp : U32) : Bool :=
+    if (U32.lt 67967u32 cp) then (U32.lt cp 68024u32) else false
+def Unicode.is_id_start_847 (cp : U32) : Bool :=
+    if (U32.lt cp 67968u32) then (Unicode.is_id_start_845 cp) else (Unicode.is_id_start_846 cp)
+def Unicode.is_id_start_848 (cp : U32) : Bool :=
+    if (U32.lt cp 67872u32) then (Unicode.is_id_start_844 cp) else (Unicode.is_id_start_847 cp)
+def Unicode.is_id_start_849 (cp : U32) : Bool :=
+    if (U32.lt cp 67840u32) then (Unicode.is_id_start_843 cp) else (Unicode.is_id_start_848 cp)
+def Unicode.is_id_start_850 (cp : U32) : Bool :=
+    if (U32.lt 68029u32 cp) then (U32.lt cp 68032u32) else false
+def Unicode.is_id_start_851 (cp : U32) : Bool :=
+    (U32.beq cp 68096u32)
+def Unicode.is_id_start_852 (cp : U32) : Bool :=
+    if (U32.lt cp 68096u32) then (Unicode.is_id_start_850 cp) else (Unicode.is_id_start_851 cp)
+def Unicode.is_id_start_853 (cp : U32) : Bool :=
+    if (U32.lt 68111u32 cp) then (U32.lt cp 68116u32) else false
+def Unicode.is_id_start_854 (cp : U32) : Bool :=
+    if (U32.lt 68116u32 cp) then (U32.lt cp 68120u32) else false
+def Unicode.is_id_start_855 (cp : U32) : Bool :=
+    if (U32.lt 68120u32 cp) then (U32.lt cp 68150u32) else false
+def Unicode.is_id_start_856 (cp : U32) : Bool :=
+    if (U32.lt cp 68121u32) then (Unicode.is_id_start_854 cp) else (Unicode.is_id_start_855 cp)
+def Unicode.is_id_start_857 (cp : U32) : Bool :=
+    if (U32.lt cp 68117u32) then (Unicode.is_id_start_853 cp) else (Unicode.is_id_start_856 cp)
+def Unicode.is_id_start_858 (cp : U32) : Bool :=
+    if (U32.lt cp 68112u32) then (Unicode.is_id_start_852 cp) else (Unicode.is_id_start_857 cp)
+def Unicode.is_id_start_859 (cp : U32) : Bool :=
+    if (U32.lt cp 68030u32) then (Unicode.is_id_start_849 cp) else (Unicode.is_id_start_858 cp)
+def Unicode.is_id_start_860 (cp : U32) : Bool :=
+    if (U32.lt cp 67808u32) then (Unicode.is_id_start_840 cp) else (Unicode.is_id_start_859 cp)
+def Unicode.is_id_start_861 (cp : U32) : Bool :=
+    if (U32.lt 68191u32 cp) then (U32.lt cp 68221u32) else false
+def Unicode.is_id_start_862 (cp : U32) : Bool :=
+    if (U32.lt 68223u32 cp) then (U32.lt cp 68253u32) else false
+def Unicode.is_id_start_863 (cp : U32) : Bool :=
+    if (U32.lt cp 68224u32) then (Unicode.is_id_start_861 cp) else (Unicode.is_id_start_862 cp)
+def Unicode.is_id_start_864 (cp : U32) : Bool :=
+    if (U32.lt 68287u32 cp) then (U32.lt cp 68296u32) else false
+def Unicode.is_id_start_865 (cp : U32) : Bool :=
+    if (U32.lt 68296u32 cp) then (U32.lt cp 68325u32) else false
+def Unicode.is_id_start_866 (cp : U32) : Bool :=
+    if (U32.lt 68351u32 cp) then (U32.lt cp 68406u32) else false
+def Unicode.is_id_start_867 (cp : U32) : Bool :=
+    if (U32.lt cp 68352u32) then (Unicode.is_id_start_865 cp) else (Unicode.is_id_start_866 cp)
+def Unicode.is_id_start_868 (cp : U32) : Bool :=
+    if (U32.lt cp 68297u32) then (Unicode.is_id_start_864 cp) else (Unicode.is_id_start_867 cp)
+def Unicode.is_id_start_869 (cp : U32) : Bool :=
+    if (U32.lt cp 68288u32) then (Unicode.is_id_start_863 cp) else (Unicode.is_id_start_868 cp)
+def Unicode.is_id_start_870 (cp : U32) : Bool :=
+    if (U32.lt 68415u32 cp) then (U32.lt cp 68438u32) else false
+def Unicode.is_id_start_871 (cp : U32) : Bool :=
+    if (U32.lt 68447u32 cp) then (U32.lt cp 68467u32) else false
+def Unicode.is_id_start_872 (cp : U32) : Bool :=
+    if (U32.lt cp 68448u32) then (Unicode.is_id_start_870 cp) else (Unicode.is_id_start_871 cp)
+def Unicode.is_id_start_873 (cp : U32) : Bool :=
+    if (U32.lt 68479u32 cp) then (U32.lt cp 68498u32) else false
+def Unicode.is_id_start_874 (cp : U32) : Bool :=
+    if (U32.lt 68607u32 cp) then (U32.lt cp 68681u32) else false
+def Unicode.is_id_start_875 (cp : U32) : Bool :=
+    if (U32.lt 68735u32 cp) then (U32.lt cp 68787u32) else false
+def Unicode.is_id_start_876 (cp : U32) : Bool :=
+    if (U32.lt cp 68736u32) then (Unicode.is_id_start_874 cp) else (Unicode.is_id_start_875 cp)
+def Unicode.is_id_start_877 (cp : U32) : Bool :=
+    if (U32.lt cp 68608u32) then (Unicode.is_id_start_873 cp) else (Unicode.is_id_start_876 cp)
+def Unicode.is_id_start_878 (cp : U32) : Bool :=
+    if (U32.lt cp 68480u32) then (Unicode.is_id_start_872 cp) else (Unicode.is_id_start_877 cp)
+def Unicode.is_id_start_879 (cp : U32) : Bool :=
+    if (U32.lt cp 68416u32) then (Unicode.is_id_start_869 cp) else (Unicode.is_id_start_878 cp)
+def Unicode.is_id_start_880 (cp : U32) : Bool :=
+    if (U32.lt 68799u32 cp) then (U32.lt cp 68851u32) else false
+def Unicode.is_id_start_881 (cp : U32) : Bool :=
+    if (U32.lt 68863u32 cp) then (U32.lt cp 68900u32) else false
+def Unicode.is_id_start_882 (cp : U32) : Bool :=
+    if (U32.lt cp 68864u32) then (Unicode.is_id_start_880 cp) else (Unicode.is_id_start_881 cp)
+def Unicode.is_id_start_883 (cp : U32) : Bool :=
+    if (U32.lt 69247u32 cp) then (U32.lt cp 69290u32) else false
+def Unicode.is_id_start_884 (cp : U32) : Bool :=
+    if (U32.lt 69295u32 cp) then (U32.lt cp 69298u32) else false
+def Unicode.is_id_start_885 (cp : U32) : Bool :=
+    if (U32.lt 69375u32 cp) then (U32.lt cp 69405u32) else false
+def Unicode.is_id_start_886 (cp : U32) : Bool :=
+    if (U32.lt cp 69376u32) then (Unicode.is_id_start_884 cp) else (Unicode.is_id_start_885 cp)
+def Unicode.is_id_start_887 (cp : U32) : Bool :=
+    if (U32.lt cp 69296u32) then (Unicode.is_id_start_883 cp) else (Unicode.is_id_start_886 cp)
+def Unicode.is_id_start_888 (cp : U32) : Bool :=
+    if (U32.lt cp 69248u32) then (Unicode.is_id_start_882 cp) else (Unicode.is_id_start_887 cp)
+def Unicode.is_id_start_889 (cp : U32) : Bool :=
+    (U32.beq cp 69415u32)
+def Unicode.is_id_start_890 (cp : U32) : Bool :=
+    if (U32.lt 69423u32 cp) then (U32.lt cp 69446u32) else false
+def Unicode.is_id_start_891 (cp : U32) : Bool :=
+    if (U32.lt 69487u32 cp) then (U32.lt cp 69506u32) else false
+def Unicode.is_id_start_892 (cp : U32) : Bool :=
+    if (U32.lt cp 69488u32) then (Unicode.is_id_start_890 cp) else (Unicode.is_id_start_891 cp)
+def Unicode.is_id_start_893 (cp : U32) : Bool :=
+    if (U32.lt cp 69424u32) then (Unicode.is_id_start_889 cp) else (Unicode.is_id_start_892 cp)
+def Unicode.is_id_start_894 (cp : U32) : Bool :=
+    if (U32.lt 69551u32 cp) then (U32.lt cp 69573u32) else false
+def Unicode.is_id_start_895 (cp : U32) : Bool :=
+    if (U32.lt 69599u32 cp) then (U32.lt cp 69623u32) else false
+def Unicode.is_id_start_896 (cp : U32) : Bool :=
+    if (U32.lt 69634u32 cp) then (U32.lt cp 69688u32) else false
+def Unicode.is_id_start_897 (cp : U32) : Bool :=
+    if (U32.lt cp 69635u32) then (Unicode.is_id_start_895 cp) else (Unicode.is_id_start_896 cp)
+def Unicode.is_id_start_898 (cp : U32) : Bool :=
+    if (U32.lt cp 69600u32) then (Unicode.is_id_start_894 cp) else (Unicode.is_id_start_897 cp)
+def Unicode.is_id_start_899 (cp : U32) : Bool :=
+    if (U32.lt cp 69552u32) then (Unicode.is_id_start_893 cp) else (Unicode.is_id_start_898 cp)
+def Unicode.is_id_start_900 (cp : U32) : Bool :=
+    if (U32.lt cp 69415u32) then (Unicode.is_id_start_888 cp) else (Unicode.is_id_start_899 cp)
+def Unicode.is_id_start_901 (cp : U32) : Bool :=
+    if (U32.lt cp 68800u32) then (Unicode.is_id_start_879 cp) else (Unicode.is_id_start_900 cp)
+def Unicode.is_id_start_902 (cp : U32) : Bool :=
+    if (U32.lt cp 68192u32) then (Unicode.is_id_start_860 cp) else (Unicode.is_id_start_901 cp)
+def Unicode.is_id_start_903 (cp : U32) : Bool :=
+    if (U32.lt 69744u32 cp) then (U32.lt cp 69747u32) else false
+def Unicode.is_id_start_904 (cp : U32) : Bool :=
+    (U32.beq cp 69749u32)
+def Unicode.is_id_start_905 (cp : U32) : Bool :=
+    if (U32.lt cp 69749u32) then (Unicode.is_id_start_903 cp) else (Unicode.is_id_start_904 cp)
+def Unicode.is_id_start_906 (cp : U32) : Bool :=
+    if (U32.lt 69762u32 cp) then (U32.lt cp 69808u32) else false
+def Unicode.is_id_start_907 (cp : U32) : Bool :=
+    if (U32.lt 69839u32 cp) then (U32.lt cp 69865u32) else false
+def Unicode.is_id_start_908 (cp : U32) : Bool :=
+    if (U32.lt 69890u32 cp) then (U32.lt cp 69927u32) else false
+def Unicode.is_id_start_909 (cp : U32) : Bool :=
+    if (U32.lt cp 69891u32) then (Unicode.is_id_start_907 cp) else (Unicode.is_id_start_908 cp)
+def Unicode.is_id_start_910 (cp : U32) : Bool :=
+    if (U32.lt cp 69840u32) then (Unicode.is_id_start_906 cp) else (Unicode.is_id_start_909 cp)
+def Unicode.is_id_start_911 (cp : U32) : Bool :=
+    if (U32.lt cp 69763u32) then (Unicode.is_id_start_905 cp) else (Unicode.is_id_start_910 cp)
+def Unicode.is_id_start_912 (cp : U32) : Bool :=
+    (U32.beq cp 69956u32)
+def Unicode.is_id_start_913 (cp : U32) : Bool :=
+    (U32.beq cp 69959u32)
+def Unicode.is_id_start_914 (cp : U32) : Bool :=
+    if (U32.lt cp 69959u32) then (Unicode.is_id_start_912 cp) else (Unicode.is_id_start_913 cp)
+def Unicode.is_id_start_915 (cp : U32) : Bool :=
+    if (U32.lt 69967u32 cp) then (U32.lt cp 70003u32) else false
+def Unicode.is_id_start_916 (cp : U32) : Bool :=
+    (U32.beq cp 70006u32)
+def Unicode.is_id_start_917 (cp : U32) : Bool :=
+    if (U32.lt 70018u32 cp) then (U32.lt cp 70067u32) else false
+def Unicode.is_id_start_918 (cp : U32) : Bool :=
+    if (U32.lt cp 70019u32) then (Unicode.is_id_start_916 cp) else (Unicode.is_id_start_917 cp)
+def Unicode.is_id_start_919 (cp : U32) : Bool :=
+    if (U32.lt cp 70006u32) then (Unicode.is_id_start_915 cp) else (Unicode.is_id_start_918 cp)
+def Unicode.is_id_start_920 (cp : U32) : Bool :=
+    if (U32.lt cp 69968u32) then (Unicode.is_id_start_914 cp) else (Unicode.is_id_start_919 cp)
+def Unicode.is_id_start_921 (cp : U32) : Bool :=
+    if (U32.lt cp 69956u32) then (Unicode.is_id_start_911 cp) else (Unicode.is_id_start_920 cp)
+def Unicode.is_id_start_922 (cp : U32) : Bool :=
+    if (U32.lt 70080u32 cp) then (U32.lt cp 70085u32) else false
+def Unicode.is_id_start_923 (cp : U32) : Bool :=
+    (U32.beq cp 70106u32)
+def Unicode.is_id_start_924 (cp : U32) : Bool :=
+    if (U32.lt cp 70106u32) then (Unicode.is_id_start_922 cp) else (Unicode.is_id_start_923 cp)
+def Unicode.is_id_start_925 (cp : U32) : Bool :=
+    (U32.beq cp 70108u32)
+def Unicode.is_id_start_926 (cp : U32) : Bool :=
+    if (U32.lt 70143u32 cp) then (U32.lt cp 70162u32) else false
+def Unicode.is_id_start_927 (cp : U32) : Bool :=
+    if (U32.lt 70162u32 cp) then (U32.lt cp 70188u32) else false
+def Unicode.is_id_start_928 (cp : U32) : Bool :=
+    if (U32.lt cp 70163u32) then (Unicode.is_id_start_926 cp) else (Unicode.is_id_start_927 cp)
+def Unicode.is_id_start_929 (cp : U32) : Bool :=
+    if (U32.lt cp 70144u32) then (Unicode.is_id_start_925 cp) else (Unicode.is_id_start_928 cp)
+def Unicode.is_id_start_930 (cp : U32) : Bool :=
+    if (U32.lt cp 70108u32) then (Unicode.is_id_start_924 cp) else (Unicode.is_id_start_929 cp)
+def Unicode.is_id_start_931 (cp : U32) : Bool :=
+    if (U32.lt 70206u32 cp) then (U32.lt cp 70209u32) else false
+def Unicode.is_id_start_932 (cp : U32) : Bool :=
+    if (U32.lt 70271u32 cp) then (U32.lt cp 70279u32) else false
+def Unicode.is_id_start_933 (cp : U32) : Bool :=
+    (U32.beq cp 70280u32)
+def Unicode.is_id_start_934 (cp : U32) : Bool :=
+    if (U32.lt cp 70280u32) then (Unicode.is_id_start_932 cp) else (Unicode.is_id_start_933 cp)
+def Unicode.is_id_start_935 (cp : U32) : Bool :=
+    if (U32.lt cp 70272u32) then (Unicode.is_id_start_931 cp) else (Unicode.is_id_start_934 cp)
+def Unicode.is_id_start_936 (cp : U32) : Bool :=
+    if (U32.lt 70281u32 cp) then (U32.lt cp 70286u32) else false
+def Unicode.is_id_start_937 (cp : U32) : Bool :=
+    if (U32.lt 70286u32 cp) then (U32.lt cp 70302u32) else false
+def Unicode.is_id_start_938 (cp : U32) : Bool :=
+    if (U32.lt 70302u32 cp) then (U32.lt cp 70313u32) else false
+def Unicode.is_id_start_939 (cp : U32) : Bool :=
+    if (U32.lt cp 70303u32) then (Unicode.is_id_start_937 cp) else (Unicode.is_id_start_938 cp)
+def Unicode.is_id_start_940 (cp : U32) : Bool :=
+    if (U32.lt cp 70287u32) then (Unicode.is_id_start_936 cp) else (Unicode.is_id_start_939 cp)
+def Unicode.is_id_start_941 (cp : U32) : Bool :=
+    if (U32.lt cp 70282u32) then (Unicode.is_id_start_935 cp) else (Unicode.is_id_start_940 cp)
+def Unicode.is_id_start_942 (cp : U32) : Bool :=
+    if (U32.lt cp 70207u32) then (Unicode.is_id_start_930 cp) else (Unicode.is_id_start_941 cp)
+def Unicode.is_id_start_943 (cp : U32) : Bool :=
+    if (U32.lt cp 70081u32) then (Unicode.is_id_start_921 cp) else (Unicode.is_id_start_942 cp)
+def Unicode.is_id_start_944 (cp : U32) : Bool :=
+    if (U32.lt 70319u32 cp) then (U32.lt cp 70367u32) else false
+def Unicode.is_id_start_945 (cp : U32) : Bool :=
+    if (U32.lt 70404u32 cp) then (U32.lt cp 70413u32) else false
+def Unicode.is_id_start_946 (cp : U32) : Bool :=
+    if (U32.lt cp 70405u32) then (Unicode.is_id_start_944 cp) else (Unicode.is_id_start_945 cp)
+def Unicode.is_id_start_947 (cp : U32) : Bool :=
+    if (U32.lt 70414u32 cp) then (U32.lt cp 70417u32) else false
+def Unicode.is_id_start_948 (cp : U32) : Bool :=
+    if (U32.lt 70418u32 cp) then (U32.lt cp 70441u32) else false
+def Unicode.is_id_start_949 (cp : U32) : Bool :=
+    if (U32.lt 70441u32 cp) then (U32.lt cp 70449u32) else false
+def Unicode.is_id_start_950 (cp : U32) : Bool :=
+    if (U32.lt cp 70442u32) then (Unicode.is_id_start_948 cp) else (Unicode.is_id_start_949 cp)
+def Unicode.is_id_start_951 (cp : U32) : Bool :=
+    if (U32.lt cp 70419u32) then (Unicode.is_id_start_947 cp) else (Unicode.is_id_start_950 cp)
+def Unicode.is_id_start_952 (cp : U32) : Bool :=
+    if (U32.lt cp 70415u32) then (Unicode.is_id_start_946 cp) else (Unicode.is_id_start_951 cp)
+def Unicode.is_id_start_953 (cp : U32) : Bool :=
+    if (U32.lt 70449u32 cp) then (U32.lt cp 70452u32) else false
+def Unicode.is_id_start_954 (cp : U32) : Bool :=
+    if (U32.lt 70452u32 cp) then (U32.lt cp 70458u32) else false
+def Unicode.is_id_start_955 (cp : U32) : Bool :=
+    if (U32.lt cp 70453u32) then (Unicode.is_id_start_953 cp) else (Unicode.is_id_start_954 cp)
+def Unicode.is_id_start_956 (cp : U32) : Bool :=
+    (U32.beq cp 70461u32)
+def Unicode.is_id_start_957 (cp : U32) : Bool :=
+    (U32.beq cp 70480u32)
+def Unicode.is_id_start_958 (cp : U32) : Bool :=
+    if (U32.lt 70492u32 cp) then (U32.lt cp 70498u32) else false
+def Unicode.is_id_start_959 (cp : U32) : Bool :=
+    if (U32.lt cp 70493u32) then (Unicode.is_id_start_957 cp) else (Unicode.is_id_start_958 cp)
+def Unicode.is_id_start_960 (cp : U32) : Bool :=
+    if (U32.lt cp 70480u32) then (Unicode.is_id_start_956 cp) else (Unicode.is_id_start_959 cp)
+def Unicode.is_id_start_961 (cp : U32) : Bool :=
+    if (U32.lt cp 70461u32) then (Unicode.is_id_start_955 cp) else (Unicode.is_id_start_960 cp)
+def Unicode.is_id_start_962 (cp : U32) : Bool :=
+    if (U32.lt cp 70450u32) then (Unicode.is_id_start_952 cp) else (Unicode.is_id_start_961 cp)
+def Unicode.is_id_start_963 (cp : U32) : Bool :=
+    if (U32.lt 70655u32 cp) then (U32.lt cp 70709u32) else false
+def Unicode.is_id_start_964 (cp : U32) : Bool :=
+    if (U32.lt 70726u32 cp) then (U32.lt cp 70731u32) else false
+def Unicode.is_id_start_965 (cp : U32) : Bool :=
+    if (U32.lt cp 70727u32) then (Unicode.is_id_start_963 cp) else (Unicode.is_id_start_964 cp)
+def Unicode.is_id_start_966 (cp : U32) : Bool :=
+    if (U32.lt 70750u32 cp) then (U32.lt cp 70754u32) else false
+def Unicode.is_id_start_967 (cp : U32) : Bool :=
+    if (U32.lt 70783u32 cp) then (U32.lt cp 70832u32) else false
+def Unicode.is_id_start_968 (cp : U32) : Bool :=
+    if (U32.lt 70851u32 cp) then (U32.lt cp 70854u32) else false
+def Unicode.is_id_start_969 (cp : U32) : Bool :=
+    if (U32.lt cp 70852u32) then (Unicode.is_id_start_967 cp) else (Unicode.is_id_start_968 cp)
+def Unicode.is_id_start_970 (cp : U32) : Bool :=
+    if (U32.lt cp 70784u32) then (Unicode.is_id_start_966 cp) else (Unicode.is_id_start_969 cp)
+def Unicode.is_id_start_971 (cp : U32) : Bool :=
+    if (U32.lt cp 70751u32) then (Unicode.is_id_start_965 cp) else (Unicode.is_id_start_970 cp)
+def Unicode.is_id_start_972 (cp : U32) : Bool :=
+    (U32.beq cp 70855u32)
+def Unicode.is_id_start_973 (cp : U32) : Bool :=
+    if (U32.lt 71039u32 cp) then (U32.lt cp 71087u32) else false
+def Unicode.is_id_start_974 (cp : U32) : Bool :=
+    if (U32.lt 71127u32 cp) then (U32.lt cp 71132u32) else false
+def Unicode.is_id_start_975 (cp : U32) : Bool :=
+    if (U32.lt cp 71128u32) then (Unicode.is_id_start_973 cp) else (Unicode.is_id_start_974 cp)
+def Unicode.is_id_start_976 (cp : U32) : Bool :=
+    if (U32.lt cp 71040u32) then (Unicode.is_id_start_972 cp) else (Unicode.is_id_start_975 cp)
+def Unicode.is_id_start_977 (cp : U32) : Bool :=
+    if (U32.lt 71167u32 cp) then (U32.lt cp 71216u32) else false
+def Unicode.is_id_start_978 (cp : U32) : Bool :=
+    (U32.beq cp 71236u32)
+def Unicode.is_id_start_979 (cp : U32) : Bool :=
+    if (U32.lt 71295u32 cp) then (U32.lt cp 71339u32) else false
+def Unicode.is_id_start_980 (cp : U32) : Bool :=
+    if (U32.lt cp 71296u32) then (Unicode.is_id_start_978 cp) else (Unicode.is_id_start_979 cp)
+def Unicode.is_id_start_981 (cp : U32) : Bool :=
+    if (U32.lt cp 71236u32) then (Unicode.is_id_start_977 cp) else (Unicode.is_id_start_980 cp)
+def Unicode.is_id_start_982 (cp : U32) : Bool :=
+    if (U32.lt cp 71168u32) then (Unicode.is_id_start_976 cp) else (Unicode.is_id_start_981 cp)
+def Unicode.is_id_start_983 (cp : U32) : Bool :=
+    if (U32.lt cp 70855u32) then (Unicode.is_id_start_971 cp) else (Unicode.is_id_start_982 cp)
+def Unicode.is_id_start_984 (cp : U32) : Bool :=
+    if (U32.lt cp 70656u32) then (Unicode.is_id_start_962 cp) else (Unicode.is_id_start_983 cp)
+def Unicode.is_id_start_985 (cp : U32) : Bool :=
+    if (U32.lt cp 70320u32) then (Unicode.is_id_start_943 cp) else (Unicode.is_id_start_984 cp)
+def Unicode.is_id_start_986 (cp : U32) : Bool :=
+    if (U32.lt cp 69745u32) then (Unicode.is_id_start_902 cp) else (Unicode.is_id_start_985 cp)
+def Unicode.is_id_start_987 (cp : U32) : Bool :=
+    if (U32.lt cp 67463u32) then (Unicode.is_id_start_821 cp) else (Unicode.is_id_start_986 cp)
+def Unicode.is_id_start_988 (cp : U32) : Bool :=
+    (U32.beq cp 71352u32)
+def Unicode.is_id_start_989 (cp : U32) : Bool :=
+    if (U32.lt 71423u32 cp) then (U32.lt cp 71451u32) else false
+def Unicode.is_id_start_990 (cp : U32) : Bool :=
+    if (U32.lt cp 71424u32) then (Unicode.is_id_start_988 cp) else (Unicode.is_id_start_989 cp)
+def Unicode.is_id_start_991 (cp : U32) : Bool :=
+    if (U32.lt 71487u32 cp) then (U32.lt cp 71495u32) else false
+def Unicode.is_id_start_992 (cp : U32) : Bool :=
+    if (U32.lt 71679u32 cp) then (U32.lt cp 71724u32) else false
+def Unicode.is_id_start_993 (cp : U32) : Bool :=
+    if (U32.lt 71839u32 cp) then (U32.lt cp 71904u32) else false
+def Unicode.is_id_start_994 (cp : U32) : Bool :=
+    if (U32.lt cp 71840u32) then (Unicode.is_id_start_992 cp) else (Unicode.is_id_start_993 cp)
+def Unicode.is_id_start_995 (cp : U32) : Bool :=
+    if (U32.lt cp 71680u32) then (Unicode.is_id_start_991 cp) else (Unicode.is_id_start_994 cp)
+def Unicode.is_id_start_996 (cp : U32) : Bool :=
+    if (U32.lt cp 71488u32) then (Unicode.is_id_start_990 cp) else (Unicode.is_id_start_995 cp)
+def Unicode.is_id_start_997 (cp : U32) : Bool :=
+    if (U32.lt 71934u32 cp) then (U32.lt cp 71943u32) else false
+def Unicode.is_id_start_998 (cp : U32) : Bool :=
+    (U32.beq cp 71945u32)
+def Unicode.is_id_start_999 (cp : U32) : Bool :=
+    if (U32.lt cp 71945u32) then (Unicode.is_id_start_997 cp) else (Unicode.is_id_start_998 cp)
+def Unicode.is_id_start_1000 (cp : U32) : Bool :=
+    if (U32.lt 71947u32 cp) then (U32.lt cp 71956u32) else false
+def Unicode.is_id_start_1001 (cp : U32) : Bool :=
+    if (U32.lt 71956u32 cp) then (U32.lt cp 71959u32) else false
+def Unicode.is_id_start_1002 (cp : U32) : Bool :=
+    if (U32.lt 71959u32 cp) then (U32.lt cp 71984u32) else false
+def Unicode.is_id_start_1003 (cp : U32) : Bool :=
+    if (U32.lt cp 71960u32) then (Unicode.is_id_start_1001 cp) else (Unicode.is_id_start_1002 cp)
+def Unicode.is_id_start_1004 (cp : U32) : Bool :=
+    if (U32.lt cp 71957u32) then (Unicode.is_id_start_1000 cp) else (Unicode.is_id_start_1003 cp)
+def Unicode.is_id_start_1005 (cp : U32) : Bool :=
+    if (U32.lt cp 71948u32) then (Unicode.is_id_start_999 cp) else (Unicode.is_id_start_1004 cp)
+def Unicode.is_id_start_1006 (cp : U32) : Bool :=
+    if (U32.lt cp 71935u32) then (Unicode.is_id_start_996 cp) else (Unicode.is_id_start_1005 cp)
+def Unicode.is_id_start_1007 (cp : U32) : Bool :=
+    (U32.beq cp 71999u32)
+def Unicode.is_id_start_1008 (cp : U32) : Bool :=
+    (U32.beq cp 72001u32)
+def Unicode.is_id_start_1009 (cp : U32) : Bool :=
+    if (U32.lt cp 72001u32) then (Unicode.is_id_start_1007 cp) else (Unicode.is_id_start_1008 cp)
+def Unicode.is_id_start_1010 (cp : U32) : Bool :=
+    if (U32.lt 72095u32 cp) then (U32.lt cp 72104u32) else false
+def Unicode.is_id_start_1011 (cp : U32) : Bool :=
+    if (U32.lt 72105u32 cp) then (U32.lt cp 72145u32) else false
+def Unicode.is_id_start_1012 (cp : U32) : Bool :=
+    (U32.beq cp 72161u32)
+def Unicode.is_id_start_1013 (cp : U32) : Bool :=
+    if (U32.lt cp 72161u32) then (Unicode.is_id_start_1011 cp) else (Unicode.is_id_start_1012 cp)
+def Unicode.is_id_start_1014 (cp : U32) : Bool :=
+    if (U32.lt cp 72106u32) then (Unicode.is_id_start_1010 cp) else (Unicode.is_id_start_1013 cp)
+def Unicode.is_id_start_1015 (cp : U32) : Bool :=
+    if (U32.lt cp 72096u32) then (Unicode.is_id_start_1009 cp) else (Unicode.is_id_start_1014 cp)
+def Unicode.is_id_start_1016 (cp : U32) : Bool :=
+    (U32.beq cp 72163u32)
+def Unicode.is_id_start_1017 (cp : U32) : Bool :=
+    (U32.beq cp 72192u32)
+def Unicode.is_id_start_1018 (cp : U32) : Bool :=
+    if (U32.lt cp 72192u32) then (Unicode.is_id_start_1016 cp) else (Unicode.is_id_start_1017 cp)
+def Unicode.is_id_start_1019 (cp : U32) : Bool :=
+    if (U32.lt 72202u32 cp) then (U32.lt cp 72243u32) else false
+def Unicode.is_id_start_1020 (cp : U32) : Bool :=
+    (U32.beq cp 72250u32)
+def Unicode.is_id_start_1021 (cp : U32) : Bool :=
+    (U32.beq cp 72272u32)
+def Unicode.is_id_start_1022 (cp : U32) : Bool :=
+    if (U32.lt cp 72272u32) then (Unicode.is_id_start_1020 cp) else (Unicode.is_id_start_1021 cp)
+def Unicode.is_id_start_1023 (cp : U32) : Bool :=
+    if (U32.lt cp 72250u32) then (Unicode.is_id_start_1019 cp) else (Unicode.is_id_start_1022 cp)
+def Unicode.is_id_start_1024 (cp : U32) : Bool :=
+    if (U32.lt cp 72203u32) then (Unicode.is_id_start_1018 cp) else (Unicode.is_id_start_1023 cp)
+def Unicode.is_id_start_1025 (cp : U32) : Bool :=
+    if (U32.lt cp 72163u32) then (Unicode.is_id_start_1015 cp) else (Unicode.is_id_start_1024 cp)
+def Unicode.is_id_start_1026 (cp : U32) : Bool :=
+    if (U32.lt cp 71999u32) then (Unicode.is_id_start_1006 cp) else (Unicode.is_id_start_1025 cp)
+def Unicode.is_id_start_1027 (cp : U32) : Bool :=
+    if (U32.lt 72283u32 cp) then (U32.lt cp 72330u32) else false
+def Unicode.is_id_start_1028 (cp : U32) : Bool :=
+    (U32.beq cp 72349u32)
+def Unicode.is_id_start_1029 (cp : U32) : Bool :=
+    if (U32.lt cp 72349u32) then (Unicode.is_id_start_1027 cp) else (Unicode.is_id_start_1028 cp)
+def Unicode.is_id_start_1030 (cp : U32) : Bool :=
+    if (U32.lt 72367u32 cp) then (U32.lt cp 72441u32) else false
+def Unicode.is_id_start_1031 (cp : U32) : Bool :=
+    if (U32.lt 72703u32 cp) then (U32.lt cp 72713u32) else false
+def Unicode.is_id_start_1032 (cp : U32) : Bool :=
+    if (U32.lt 72713u32 cp) then (U32.lt cp 72751u32) else false
+def Unicode.is_id_start_1033 (cp : U32) : Bool :=
+    if (U32.lt cp 72714u32) then (Unicode.is_id_start_1031 cp) else (Unicode.is_id_start_1032 cp)
+def Unicode.is_id_start_1034 (cp : U32) : Bool :=
+    if (U32.lt cp 72704u32) then (Unicode.is_id_start_1030 cp) else (Unicode.is_id_start_1033 cp)
+def Unicode.is_id_start_1035 (cp : U32) : Bool :=
+    if (U32.lt cp 72368u32) then (Unicode.is_id_start_1029 cp) else (Unicode.is_id_start_1034 cp)
+def Unicode.is_id_start_1036 (cp : U32) : Bool :=
+    (U32.beq cp 72768u32)
+def Unicode.is_id_start_1037 (cp : U32) : Bool :=
+    if (U32.lt 72817u32 cp) then (U32.lt cp 72848u32) else false
+def Unicode.is_id_start_1038 (cp : U32) : Bool :=
+    if (U32.lt cp 72818u32) then (Unicode.is_id_start_1036 cp) else (Unicode.is_id_start_1037 cp)
+def Unicode.is_id_start_1039 (cp : U32) : Bool :=
+    if (U32.lt 72959u32 cp) then (U32.lt cp 72967u32) else false
+def Unicode.is_id_start_1040 (cp : U32) : Bool :=
+    if (U32.lt 72967u32 cp) then (U32.lt cp 72970u32) else false
+def Unicode.is_id_start_1041 (cp : U32) : Bool :=
+    if (U32.lt 72970u32 cp) then (U32.lt cp 73009u32) else false
+def Unicode.is_id_start_1042 (cp : U32) : Bool :=
+    if (U32.lt cp 72971u32) then (Unicode.is_id_start_1040 cp) else (Unicode.is_id_start_1041 cp)
+def Unicode.is_id_start_1043 (cp : U32) : Bool :=
+    if (U32.lt cp 72968u32) then (Unicode.is_id_start_1039 cp) else (Unicode.is_id_start_1042 cp)
+def Unicode.is_id_start_1044 (cp : U32) : Bool :=
+    if (U32.lt cp 72960u32) then (Unicode.is_id_start_1038 cp) else (Unicode.is_id_start_1043 cp)
+def Unicode.is_id_start_1045 (cp : U32) : Bool :=
+    if (U32.lt cp 72768u32) then (Unicode.is_id_start_1035 cp) else (Unicode.is_id_start_1044 cp)
+def Unicode.is_id_start_1046 (cp : U32) : Bool :=
+    (U32.beq cp 73030u32)
+def Unicode.is_id_start_1047 (cp : U32) : Bool :=
+    if (U32.lt 73055u32 cp) then (U32.lt cp 73062u32) else false
+def Unicode.is_id_start_1048 (cp : U32) : Bool :=
+    if (U32.lt cp 73056u32) then (Unicode.is_id_start_1046 cp) else (Unicode.is_id_start_1047 cp)
+def Unicode.is_id_start_1049 (cp : U32) : Bool :=
+    if (U32.lt 73062u32 cp) then (U32.lt cp 73065u32) else false
+def Unicode.is_id_start_1050 (cp : U32) : Bool :=
+    if (U32.lt 73065u32 cp) then (U32.lt cp 73098u32) else false
+def Unicode.is_id_start_1051 (cp : U32) : Bool :=
+    (U32.beq cp 73112u32)
+def Unicode.is_id_start_1052 (cp : U32) : Bool :=
+    if (U32.lt cp 73112u32) then (Unicode.is_id_start_1050 cp) else (Unicode.is_id_start_1051 cp)
+def Unicode.is_id_start_1053 (cp : U32) : Bool :=
+    if (U32.lt cp 73066u32) then (Unicode.is_id_start_1049 cp) else (Unicode.is_id_start_1052 cp)
+def Unicode.is_id_start_1054 (cp : U32) : Bool :=
+    if (U32.lt cp 73063u32) then (Unicode.is_id_start_1048 cp) else (Unicode.is_id_start_1053 cp)
+def Unicode.is_id_start_1055 (cp : U32) : Bool :=
+    if (U32.lt 73439u32 cp) then (U32.lt cp 73459u32) else false
+def Unicode.is_id_start_1056 (cp : U32) : Bool :=
+    (U32.beq cp 73474u32)
+def Unicode.is_id_start_1057 (cp : U32) : Bool :=
+    if (U32.lt 73475u32 cp) then (U32.lt cp 73489u32) else false
+def Unicode.is_id_start_1058 (cp : U32) : Bool :=
+    if (U32.lt cp 73476u32) then (Unicode.is_id_start_1056 cp) else (Unicode.is_id_start_1057 cp)
+def Unicode.is_id_start_1059 (cp : U32) : Bool :=
+    if (U32.lt cp 73474u32) then (Unicode.is_id_start_1055 cp) else (Unicode.is_id_start_1058 cp)
+def Unicode.is_id_start_1060 (cp : U32) : Bool :=
+    if (U32.lt 73489u32 cp) then (U32.lt cp 73524u32) else false
+def Unicode.is_id_start_1061 (cp : U32) : Bool :=
+    (U32.beq cp 73648u32)
+def Unicode.is_id_start_1062 (cp : U32) : Bool :=
+    if (U32.lt 73727u32 cp) then (U32.lt cp 74650u32) else false
+def Unicode.is_id_start_1063 (cp : U32) : Bool :=
+    if (U32.lt cp 73728u32) then (Unicode.is_id_start_1061 cp) else (Unicode.is_id_start_1062 cp)
+def Unicode.is_id_start_1064 (cp : U32) : Bool :=
+    if (U32.lt cp 73648u32) then (Unicode.is_id_start_1060 cp) else (Unicode.is_id_start_1063 cp)
+def Unicode.is_id_start_1065 (cp : U32) : Bool :=
+    if (U32.lt cp 73490u32) then (Unicode.is_id_start_1059 cp) else (Unicode.is_id_start_1064 cp)
+def Unicode.is_id_start_1066 (cp : U32) : Bool :=
+    if (U32.lt cp 73440u32) then (Unicode.is_id_start_1054 cp) else (Unicode.is_id_start_1065 cp)
+def Unicode.is_id_start_1067 (cp : U32) : Bool :=
+    if (U32.lt cp 73030u32) then (Unicode.is_id_start_1045 cp) else (Unicode.is_id_start_1066 cp)
+def Unicode.is_id_start_1068 (cp : U32) : Bool :=
+    if (U32.lt cp 72284u32) then (Unicode.is_id_start_1026 cp) else (Unicode.is_id_start_1067 cp)
+def Unicode.is_id_start_1069 (cp : U32) : Bool :=
+    if (U32.lt 74751u32 cp) then (U32.lt cp 74863u32) else false
+def Unicode.is_id_start_1070 (cp : U32) : Bool :=
+    if (U32.lt 74879u32 cp) then (U32.lt cp 75076u32) else false
+def Unicode.is_id_start_1071 (cp : U32) : Bool :=
+    if (U32.lt cp 74880u32) then (Unicode.is_id_start_1069 cp) else (Unicode.is_id_start_1070 cp)
+def Unicode.is_id_start_1072 (cp : U32) : Bool :=
+    if (U32.lt 77711u32 cp) then (U32.lt cp 77809u32) else false
+def Unicode.is_id_start_1073 (cp : U32) : Bool :=
+    if (U32.lt 77823u32 cp) then (U32.lt cp 78896u32) else false
+def Unicode.is_id_start_1074 (cp : U32) : Bool :=
+    if (U32.lt 78912u32 cp) then (U32.lt cp 78919u32) else false
+def Unicode.is_id_start_1075 (cp : U32) : Bool :=
+    if (U32.lt cp 78913u32) then (Unicode.is_id_start_1073 cp) else (Unicode.is_id_start_1074 cp)
+def Unicode.is_id_start_1076 (cp : U32) : Bool :=
+    if (U32.lt cp 77824u32) then (Unicode.is_id_start_1072 cp) else (Unicode.is_id_start_1075 cp)
+def Unicode.is_id_start_1077 (cp : U32) : Bool :=
+    if (U32.lt cp 77712u32) then (Unicode.is_id_start_1071 cp) else (Unicode.is_id_start_1076 cp)
+def Unicode.is_id_start_1078 (cp : U32) : Bool :=
+    if (U32.lt 82943u32 cp) then (U32.lt cp 83527u32) else false
+def Unicode.is_id_start_1079 (cp : U32) : Bool :=
+    if (U32.lt 92159u32 cp) then (U32.lt cp 92729u32) else false
+def Unicode.is_id_start_1080 (cp : U32) : Bool :=
+    if (U32.lt cp 92160u32) then (Unicode.is_id_start_1078 cp) else (Unicode.is_id_start_1079 cp)
+def Unicode.is_id_start_1081 (cp : U32) : Bool :=
+    if (U32.lt 92735u32 cp) then (U32.lt cp 92767u32) else false
+def Unicode.is_id_start_1082 (cp : U32) : Bool :=
+    if (U32.lt 92783u32 cp) then (U32.lt cp 92863u32) else false
+def Unicode.is_id_start_1083 (cp : U32) : Bool :=
+    if (U32.lt 92879u32 cp) then (U32.lt cp 92910u32) else false
+def Unicode.is_id_start_1084 (cp : U32) : Bool :=
+    if (U32.lt cp 92880u32) then (Unicode.is_id_start_1082 cp) else (Unicode.is_id_start_1083 cp)
+def Unicode.is_id_start_1085 (cp : U32) : Bool :=
+    if (U32.lt cp 92784u32) then (Unicode.is_id_start_1081 cp) else (Unicode.is_id_start_1084 cp)
+def Unicode.is_id_start_1086 (cp : U32) : Bool :=
+    if (U32.lt cp 92736u32) then (Unicode.is_id_start_1080 cp) else (Unicode.is_id_start_1085 cp)
+def Unicode.is_id_start_1087 (cp : U32) : Bool :=
+    if (U32.lt cp 82944u32) then (Unicode.is_id_start_1077 cp) else (Unicode.is_id_start_1086 cp)
+def Unicode.is_id_start_1088 (cp : U32) : Bool :=
+    if (U32.lt 92927u32 cp) then (U32.lt cp 92976u32) else false
+def Unicode.is_id_start_1089 (cp : U32) : Bool :=
+    if (U32.lt 92991u32 cp) then (U32.lt cp 92996u32) else false
+def Unicode.is_id_start_1090 (cp : U32) : Bool :=
+    if (U32.lt cp 92992u32) then (Unicode.is_id_start_1088 cp) else (Unicode.is_id_start_1089 cp)
+def Unicode.is_id_start_1091 (cp : U32) : Bool :=
+    if (U32.lt 93026u32 cp) then (U32.lt cp 93048u32) else false
+def Unicode.is_id_start_1092 (cp : U32) : Bool :=
+    if (U32.lt 93052u32 cp) then (U32.lt cp 93072u32) else false
+def Unicode.is_id_start_1093 (cp : U32) : Bool :=
+    if (U32.lt 93759u32 cp) then (U32.lt cp 93824u32) else false
+def Unicode.is_id_start_1094 (cp : U32) : Bool :=
+    if (U32.lt cp 93760u32) then (Unicode.is_id_start_1092 cp) else (Unicode.is_id_start_1093 cp)
+def Unicode.is_id_start_1095 (cp : U32) : Bool :=
+    if (U32.lt cp 93053u32) then (Unicode.is_id_start_1091 cp) else (Unicode.is_id_start_1094 cp)
+def Unicode.is_id_start_1096 (cp : U32) : Bool :=
+    if (U32.lt cp 93027u32) then (Unicode.is_id_start_1090 cp) else (Unicode.is_id_start_1095 cp)
+def Unicode.is_id_start_1097 (cp : U32) : Bool :=
+    if (U32.lt 93951u32 cp) then (U32.lt cp 94027u32) else false
+def Unicode.is_id_start_1098 (cp : U32) : Bool :=
+    (U32.beq cp 94032u32)
+def Unicode.is_id_start_1099 (cp : U32) : Bool :=
+    if (U32.lt cp 94032u32) then (Unicode.is_id_start_1097 cp) else (Unicode.is_id_start_1098 cp)
+def Unicode.is_id_start_1100 (cp : U32) : Bool :=
+    if (U32.lt 94098u32 cp) then (U32.lt cp 94112u32) else false
+def Unicode.is_id_start_1101 (cp : U32) : Bool :=
+    if (U32.lt 94175u32 cp) then (U32.lt cp 94178u32) else false
+def Unicode.is_id_start_1102 (cp : U32) : Bool :=
+    (U32.beq cp 94179u32)
+def Unicode.is_id_start_1103 (cp : U32) : Bool :=
+    if (U32.lt cp 94179u32) then (Unicode.is_id_start_1101 cp) else (Unicode.is_id_start_1102 cp)
+def Unicode.is_id_start_1104 (cp : U32) : Bool :=
+    if (U32.lt cp 94176u32) then (Unicode.is_id_start_1100 cp) else (Unicode.is_id_start_1103 cp)
+def Unicode.is_id_start_1105 (cp : U32) : Bool :=
+    if (U32.lt cp 94099u32) then (Unicode.is_id_start_1099 cp) else (Unicode.is_id_start_1104 cp)
+def Unicode.is_id_start_1106 (cp : U32) : Bool :=
+    if (U32.lt cp 93952u32) then (Unicode.is_id_start_1096 cp) else (Unicode.is_id_start_1105 cp)
+def Unicode.is_id_start_1107 (cp : U32) : Bool :=
+    if (U32.lt cp 92928u32) then (Unicode.is_id_start_1087 cp) else (Unicode.is_id_start_1106 cp)
+def Unicode.is_id_start_1108 (cp : U32) : Bool :=
+    if (U32.lt 94207u32 cp) then (U32.lt cp 100344u32) else false
+def Unicode.is_id_start_1109 (cp : U32) : Bool :=
+    if (U32.lt 100351u32 cp) then (U32.lt cp 101590u32) else false
+def Unicode.is_id_start_1110 (cp : U32) : Bool :=
+    if (U32.lt cp 100352u32) then (Unicode.is_id_start_1108 cp) else (Unicode.is_id_start_1109 cp)
+def Unicode.is_id_start_1111 (cp : U32) : Bool :=
+    if (U32.lt 101631u32 cp) then (U32.lt cp 101641u32) else false
+def Unicode.is_id_start_1112 (cp : U32) : Bool :=
+    if (U32.lt 110575u32 cp) then (U32.lt cp 110580u32) else false
+def Unicode.is_id_start_1113 (cp : U32) : Bool :=
+    if (U32.lt 110580u32 cp) then (U32.lt cp 110588u32) else false
+def Unicode.is_id_start_1114 (cp : U32) : Bool :=
+    if (U32.lt cp 110581u32) then (Unicode.is_id_start_1112 cp) else (Unicode.is_id_start_1113 cp)
+def Unicode.is_id_start_1115 (cp : U32) : Bool :=
+    if (U32.lt cp 110576u32) then (Unicode.is_id_start_1111 cp) else (Unicode.is_id_start_1114 cp)
+def Unicode.is_id_start_1116 (cp : U32) : Bool :=
+    if (U32.lt cp 101632u32) then (Unicode.is_id_start_1110 cp) else (Unicode.is_id_start_1115 cp)
+def Unicode.is_id_start_1117 (cp : U32) : Bool :=
+    if (U32.lt 110588u32 cp) then (U32.lt cp 110591u32) else false
+def Unicode.is_id_start_1118 (cp : U32) : Bool :=
+    if (U32.lt 110591u32 cp) then (U32.lt cp 110883u32) else false
+def Unicode.is_id_start_1119 (cp : U32) : Bool :=
+    if (U32.lt cp 110592u32) then (Unicode.is_id_start_1117 cp) else (Unicode.is_id_start_1118 cp)
+def Unicode.is_id_start_1120 (cp : U32) : Bool :=
+    (U32.beq cp 110898u32)
+def Unicode.is_id_start_1121 (cp : U32) : Bool :=
+    if (U32.lt 110927u32 cp) then (U32.lt cp 110931u32) else false
+def Unicode.is_id_start_1122 (cp : U32) : Bool :=
+    (U32.beq cp 110933u32)
+def Unicode.is_id_start_1123 (cp : U32) : Bool :=
+    if (U32.lt cp 110933u32) then (Unicode.is_id_start_1121 cp) else (Unicode.is_id_start_1122 cp)
+def Unicode.is_id_start_1124 (cp : U32) : Bool :=
+    if (U32.lt cp 110928u32) then (Unicode.is_id_start_1120 cp) else (Unicode.is_id_start_1123 cp)
+def Unicode.is_id_start_1125 (cp : U32) : Bool :=
+    if (U32.lt cp 110898u32) then (Unicode.is_id_start_1119 cp) else (Unicode.is_id_start_1124 cp)
+def Unicode.is_id_start_1126 (cp : U32) : Bool :=
+    if (U32.lt cp 110589u32) then (Unicode.is_id_start_1116 cp) else (Unicode.is_id_start_1125 cp)
+def Unicode.is_id_start_1127 (cp : U32) : Bool :=
+    if (U32.lt 110947u32 cp) then (U32.lt cp 110952u32) else false
+def Unicode.is_id_start_1128 (cp : U32) : Bool :=
+    if (U32.lt 110959u32 cp) then (U32.lt cp 111356u32) else false
+def Unicode.is_id_start_1129 (cp : U32) : Bool :=
+    if (U32.lt cp 110960u32) then (Unicode.is_id_start_1127 cp) else (Unicode.is_id_start_1128 cp)
+def Unicode.is_id_start_1130 (cp : U32) : Bool :=
+    if (U32.lt 113663u32 cp) then (U32.lt cp 113771u32) else false
+def Unicode.is_id_start_1131 (cp : U32) : Bool :=
+    if (U32.lt 113775u32 cp) then (U32.lt cp 113789u32) else false
+def Unicode.is_id_start_1132 (cp : U32) : Bool :=
+    if (U32.lt 113791u32 cp) then (U32.lt cp 113801u32) else false
+def Unicode.is_id_start_1133 (cp : U32) : Bool :=
+    if (U32.lt cp 113792u32) then (Unicode.is_id_start_1131 cp) else (Unicode.is_id_start_1132 cp)
+def Unicode.is_id_start_1134 (cp : U32) : Bool :=
+    if (U32.lt cp 113776u32) then (Unicode.is_id_start_1130 cp) else (Unicode.is_id_start_1133 cp)
+def Unicode.is_id_start_1135 (cp : U32) : Bool :=
+    if (U32.lt cp 113664u32) then (Unicode.is_id_start_1129 cp) else (Unicode.is_id_start_1134 cp)
+def Unicode.is_id_start_1136 (cp : U32) : Bool :=
+    if (U32.lt 113807u32 cp) then (U32.lt cp 113818u32) else false
+def Unicode.is_id_start_1137 (cp : U32) : Bool :=
+    if (U32.lt 119807u32 cp) then (U32.lt cp 119893u32) else false
+def Unicode.is_id_start_1138 (cp : U32) : Bool :=
+    if (U32.lt 119893u32 cp) then (U32.lt cp 119965u32) else false
+def Unicode.is_id_start_1139 (cp : U32) : Bool :=
+    if (U32.lt cp 119894u32) then (Unicode.is_id_start_1137 cp) else (Unicode.is_id_start_1138 cp)
+def Unicode.is_id_start_1140 (cp : U32) : Bool :=
+    if (U32.lt cp 119808u32) then (Unicode.is_id_start_1136 cp) else (Unicode.is_id_start_1139 cp)
+def Unicode.is_id_start_1141 (cp : U32) : Bool :=
+    if (U32.lt 119965u32 cp) then (U32.lt cp 119968u32) else false
+def Unicode.is_id_start_1142 (cp : U32) : Bool :=
+    (U32.beq cp 119970u32)
+def Unicode.is_id_start_1143 (cp : U32) : Bool :=
+    if (U32.lt 119972u32 cp) then (U32.lt cp 119975u32) else false
+def Unicode.is_id_start_1144 (cp : U32) : Bool :=
+    if (U32.lt cp 119973u32) then (Unicode.is_id_start_1142 cp) else (Unicode.is_id_start_1143 cp)
+def Unicode.is_id_start_1145 (cp : U32) : Bool :=
+    if (U32.lt cp 119970u32) then (Unicode.is_id_start_1141 cp) else (Unicode.is_id_start_1144 cp)
+def Unicode.is_id_start_1146 (cp : U32) : Bool :=
+    if (U32.lt cp 119966u32) then (Unicode.is_id_start_1140 cp) else (Unicode.is_id_start_1145 cp)
+def Unicode.is_id_start_1147 (cp : U32) : Bool :=
+    if (U32.lt cp 113808u32) then (Unicode.is_id_start_1135 cp) else (Unicode.is_id_start_1146 cp)
+def Unicode.is_id_start_1148 (cp : U32) : Bool :=
+    if (U32.lt cp 110948u32) then (Unicode.is_id_start_1126 cp) else (Unicode.is_id_start_1147 cp)
+def Unicode.is_id_start_1149 (cp : U32) : Bool :=
+    if (U32.lt cp 94208u32) then (Unicode.is_id_start_1107 cp) else (Unicode.is_id_start_1148 cp)
+def Unicode.is_id_start_1150 (cp : U32) : Bool :=
+    if (U32.lt cp 74752u32) then (Unicode.is_id_start_1068 cp) else (Unicode.is_id_start_1149 cp)
+def Unicode.is_id_start_1151 (cp : U32) : Bool :=
+    if (U32.lt 119976u32 cp) then (U32.lt cp 119981u32) else false
+def Unicode.is_id_start_1152 (cp : U32) : Bool :=
+    if (U32.lt 119981u32 cp) then (U32.lt cp 119994u32) else false
+def Unicode.is_id_start_1153 (cp : U32) : Bool :=
+    if (U32.lt cp 119982u32) then (Unicode.is_id_start_1151 cp) else (Unicode.is_id_start_1152 cp)
+def Unicode.is_id_start_1154 (cp : U32) : Bool :=
+    (U32.beq cp 119995u32)
+def Unicode.is_id_start_1155 (cp : U32) : Bool :=
+    if (U32.lt 119996u32 cp) then (U32.lt cp 120004u32) else false
+def Unicode.is_id_start_1156 (cp : U32) : Bool :=
+    if (U32.lt 120004u32 cp) then (U32.lt cp 120070u32) else false
+def Unicode.is_id_start_1157 (cp : U32) : Bool :=
+    if (U32.lt cp 120005u32) then (Unicode.is_id_start_1155 cp) else (Unicode.is_id_start_1156 cp)
+def Unicode.is_id_start_1158 (cp : U32) : Bool :=
+    if (U32.lt cp 119997u32) then (Unicode.is_id_start_1154 cp) else (Unicode.is_id_start_1157 cp)
+def Unicode.is_id_start_1159 (cp : U32) : Bool :=
+    if (U32.lt cp 119995u32) then (Unicode.is_id_start_1153 cp) else (Unicode.is_id_start_1158 cp)
+def Unicode.is_id_start_1160 (cp : U32) : Bool :=
+    if (U32.lt 120070u32 cp) then (U32.lt cp 120075u32) else false
+def Unicode.is_id_start_1161 (cp : U32) : Bool :=
+    if (U32.lt 120076u32 cp) then (U32.lt cp 120085u32) else false
+def Unicode.is_id_start_1162 (cp : U32) : Bool :=
+    if (U32.lt cp 120077u32) then (Unicode.is_id_start_1160 cp) else (Unicode.is_id_start_1161 cp)
+def Unicode.is_id_start_1163 (cp : U32) : Bool :=
+    if (U32.lt 120085u32 cp) then (U32.lt cp 120093u32) else false
+def Unicode.is_id_start_1164 (cp : U32) : Bool :=
+    if (U32.lt 120093u32 cp) then (U32.lt cp 120122u32) else false
+def Unicode.is_id_start_1165 (cp : U32) : Bool :=
+    if (U32.lt 120122u32 cp) then (U32.lt cp 120127u32) else false
+def Unicode.is_id_start_1166 (cp : U32) : Bool :=
+    if (U32.lt cp 120123u32) then (Unicode.is_id_start_1164 cp) else (Unicode.is_id_start_1165 cp)
+def Unicode.is_id_start_1167 (cp : U32) : Bool :=
+    if (U32.lt cp 120094u32) then (Unicode.is_id_start_1163 cp) else (Unicode.is_id_start_1166 cp)
+def Unicode.is_id_start_1168 (cp : U32) : Bool :=
+    if (U32.lt cp 120086u32) then (Unicode.is_id_start_1162 cp) else (Unicode.is_id_start_1167 cp)
+def Unicode.is_id_start_1169 (cp : U32) : Bool :=
+    if (U32.lt cp 120071u32) then (Unicode.is_id_start_1159 cp) else (Unicode.is_id_start_1168 cp)
+def Unicode.is_id_start_1170 (cp : U32) : Bool :=
+    if (U32.lt 120127u32 cp) then (U32.lt cp 120133u32) else false
+def Unicode.is_id_start_1171 (cp : U32) : Bool :=
+    (U32.beq cp 120134u32)
+def Unicode.is_id_start_1172 (cp : U32) : Bool :=
+    if (U32.lt cp 120134u32) then (Unicode.is_id_start_1170 cp) else (Unicode.is_id_start_1171 cp)
+def Unicode.is_id_start_1173 (cp : U32) : Bool :=
+    if (U32.lt 120137u32 cp) then (U32.lt cp 120145u32) else false
+def Unicode.is_id_start_1174 (cp : U32) : Bool :=
+    if (U32.lt 120145u32 cp) then (U32.lt cp 120486u32) else false
+def Unicode.is_id_start_1175 (cp : U32) : Bool :=
+    if (U32.lt 120487u32 cp) then (U32.lt cp 120513u32) else false
+def Unicode.is_id_start_1176 (cp : U32) : Bool :=
+    if (U32.lt cp 120488u32) then (Unicode.is_id_start_1174 cp) else (Unicode.is_id_start_1175 cp)
+def Unicode.is_id_start_1177 (cp : U32) : Bool :=
+    if (U32.lt cp 120146u32) then (Unicode.is_id_start_1173 cp) else (Unicode.is_id_start_1176 cp)
+def Unicode.is_id_start_1178 (cp : U32) : Bool :=
+    if (U32.lt cp 120138u32) then (Unicode.is_id_start_1172 cp) else (Unicode.is_id_start_1177 cp)
+def Unicode.is_id_start_1179 (cp : U32) : Bool :=
+    if (U32.lt 120513u32 cp) then (U32.lt cp 120539u32) else false
+def Unicode.is_id_start_1180 (cp : U32) : Bool :=
+    if (U32.lt 120539u32 cp) then (U32.lt cp 120571u32) else false
+def Unicode.is_id_start_1181 (cp : U32) : Bool :=
+    if (U32.lt cp 120540u32) then (Unicode.is_id_start_1179 cp) else (Unicode.is_id_start_1180 cp)
+def Unicode.is_id_start_1182 (cp : U32) : Bool :=
+    if (U32.lt 120571u32 cp) then (U32.lt cp 120597u32) else false
+def Unicode.is_id_start_1183 (cp : U32) : Bool :=
+    if (U32.lt 120597u32 cp) then (U32.lt cp 120629u32) else false
+def Unicode.is_id_start_1184 (cp : U32) : Bool :=
+    if (U32.lt 120629u32 cp) then (U32.lt cp 120655u32) else false
+def Unicode.is_id_start_1185 (cp : U32) : Bool :=
+    if (U32.lt cp 120630u32) then (Unicode.is_id_start_1183 cp) else (Unicode.is_id_start_1184 cp)
+def Unicode.is_id_start_1186 (cp : U32) : Bool :=
+    if (U32.lt cp 120598u32) then (Unicode.is_id_start_1182 cp) else (Unicode.is_id_start_1185 cp)
+def Unicode.is_id_start_1187 (cp : U32) : Bool :=
+    if (U32.lt cp 120572u32) then (Unicode.is_id_start_1181 cp) else (Unicode.is_id_start_1186 cp)
+def Unicode.is_id_start_1188 (cp : U32) : Bool :=
+    if (U32.lt cp 120514u32) then (Unicode.is_id_start_1178 cp) else (Unicode.is_id_start_1187 cp)
+def Unicode.is_id_start_1189 (cp : U32) : Bool :=
+    if (U32.lt cp 120128u32) then (Unicode.is_id_start_1169 cp) else (Unicode.is_id_start_1188 cp)
+def Unicode.is_id_start_1190 (cp : U32) : Bool :=
+    if (U32.lt 120655u32 cp) then (U32.lt cp 120687u32) else false
+def Unicode.is_id_start_1191 (cp : U32) : Bool :=
+    if (U32.lt 120687u32 cp) then (U32.lt cp 120713u32) else false
+def Unicode.is_id_start_1192 (cp : U32) : Bool :=
+    if (U32.lt cp 120688u32) then (Unicode.is_id_start_1190 cp) else (Unicode.is_id_start_1191 cp)
+def Unicode.is_id_start_1193 (cp : U32) : Bool :=
+    if (U32.lt 120713u32 cp) then (U32.lt cp 120745u32) else false
+def Unicode.is_id_start_1194 (cp : U32) : Bool :=
+    if (U32.lt 120745u32 cp) then (U32.lt cp 120771u32) else false
+def Unicode.is_id_start_1195 (cp : U32) : Bool :=
+    if (U32.lt 120771u32 cp) then (U32.lt cp 120780u32) else false
+def Unicode.is_id_start_1196 (cp : U32) : Bool :=
+    if (U32.lt cp 120772u32) then (Unicode.is_id_start_1194 cp) else (Unicode.is_id_start_1195 cp)
+def Unicode.is_id_start_1197 (cp : U32) : Bool :=
+    if (U32.lt cp 120746u32) then (Unicode.is_id_start_1193 cp) else (Unicode.is_id_start_1196 cp)
+def Unicode.is_id_start_1198 (cp : U32) : Bool :=
+    if (U32.lt cp 120714u32) then (Unicode.is_id_start_1192 cp) else (Unicode.is_id_start_1197 cp)
+def Unicode.is_id_start_1199 (cp : U32) : Bool :=
+    if (U32.lt 122623u32 cp) then (U32.lt cp 122655u32) else false
+def Unicode.is_id_start_1200 (cp : U32) : Bool :=
+    if (U32.lt 122660u32 cp) then (U32.lt cp 122667u32) else false
+def Unicode.is_id_start_1201 (cp : U32) : Bool :=
+    if (U32.lt cp 122661u32) then (Unicode.is_id_start_1199 cp) else (Unicode.is_id_start_1200 cp)
+def Unicode.is_id_start_1202 (cp : U32) : Bool :=
+    if (U32.lt 122927u32 cp) then (U32.lt cp 122990u32) else false
+def Unicode.is_id_start_1203 (cp : U32) : Bool :=
+    if (U32.lt 123135u32 cp) then (U32.lt cp 123181u32) else false
+def Unicode.is_id_start_1204 (cp : U32) : Bool :=
+    if (U32.lt 123190u32 cp) then (U32.lt cp 123198u32) else false
+def Unicode.is_id_start_1205 (cp : U32) : Bool :=
+    if (U32.lt cp 123191u32) then (Unicode.is_id_start_1203 cp) else (Unicode.is_id_start_1204 cp)
+def Unicode.is_id_start_1206 (cp : U32) : Bool :=
+    if (U32.lt cp 123136u32) then (Unicode.is_id_start_1202 cp) else (Unicode.is_id_start_1205 cp)
+def Unicode.is_id_start_1207 (cp : U32) : Bool :=
+    if (U32.lt cp 122928u32) then (Unicode.is_id_start_1201 cp) else (Unicode.is_id_start_1206 cp)
+def Unicode.is_id_start_1208 (cp : U32) : Bool :=
+    if (U32.lt cp 122624u32) then (Unicode.is_id_start_1198 cp) else (Unicode.is_id_start_1207 cp)
+def Unicode.is_id_start_1209 (cp : U32) : Bool :=
+    (U32.beq cp 123214u32)
+def Unicode.is_id_start_1210 (cp : U32) : Bool :=
+    if (U32.lt 123535u32 cp) then (U32.lt cp 123566u32) else false
+def Unicode.is_id_start_1211 (cp : U32) : Bool :=
+    if (U32.lt cp 123536u32) then (Unicode.is_id_start_1209 cp) else (Unicode.is_id_start_1210 cp)
+def Unicode.is_id_start_1212 (cp : U32) : Bool :=
+    if (U32.lt 123583u32 cp) then (U32.lt cp 123628u32) else false
+def Unicode.is_id_start_1213 (cp : U32) : Bool :=
+    if (U32.lt 124111u32 cp) then (U32.lt cp 124140u32) else false
+def Unicode.is_id_start_1214 (cp : U32) : Bool :=
+    if (U32.lt 124895u32 cp) then (U32.lt cp 124903u32) else false
+def Unicode.is_id_start_1215 (cp : U32) : Bool :=
+    if (U32.lt cp 124896u32) then (Unicode.is_id_start_1213 cp) else (Unicode.is_id_start_1214 cp)
+def Unicode.is_id_start_1216 (cp : U32) : Bool :=
+    if (U32.lt cp 124112u32) then (Unicode.is_id_start_1212 cp) else (Unicode.is_id_start_1215 cp)
+def Unicode.is_id_start_1217 (cp : U32) : Bool :=
+    if (U32.lt cp 123584u32) then (Unicode.is_id_start_1211 cp) else (Unicode.is_id_start_1216 cp)
+def Unicode.is_id_start_1218 (cp : U32) : Bool :=
+    if (U32.lt 124903u32 cp) then (U32.lt cp 124908u32) else false
+def Unicode.is_id_start_1219 (cp : U32) : Bool :=
+    if (U32.lt 124908u32 cp) then (U32.lt cp 124911u32) else false
+def Unicode.is_id_start_1220 (cp : U32) : Bool :=
+    if (U32.lt 124911u32 cp) then (U32.lt cp 124927u32) else false
+def Unicode.is_id_start_1221 (cp : U32) : Bool :=
+    if (U32.lt cp 124912u32) then (Unicode.is_id_start_1219 cp) else (Unicode.is_id_start_1220 cp)
+def Unicode.is_id_start_1222 (cp : U32) : Bool :=
+    if (U32.lt cp 124909u32) then (Unicode.is_id_start_1218 cp) else (Unicode.is_id_start_1221 cp)
+def Unicode.is_id_start_1223 (cp : U32) : Bool :=
+    if (U32.lt 124927u32 cp) then (U32.lt cp 125125u32) else false
+def Unicode.is_id_start_1224 (cp : U32) : Bool :=
+    if (U32.lt 125183u32 cp) then (U32.lt cp 125252u32) else false
+def Unicode.is_id_start_1225 (cp : U32) : Bool :=
+    (U32.beq cp 125259u32)
+def Unicode.is_id_start_1226 (cp : U32) : Bool :=
+    if (U32.lt cp 125259u32) then (Unicode.is_id_start_1224 cp) else (Unicode.is_id_start_1225 cp)
+def Unicode.is_id_start_1227 (cp : U32) : Bool :=
+    if (U32.lt cp 125184u32) then (Unicode.is_id_start_1223 cp) else (Unicode.is_id_start_1226 cp)
+def Unicode.is_id_start_1228 (cp : U32) : Bool :=
+    if (U32.lt cp 124928u32) then (Unicode.is_id_start_1222 cp) else (Unicode.is_id_start_1227 cp)
+def Unicode.is_id_start_1229 (cp : U32) : Bool :=
+    if (U32.lt cp 124904u32) then (Unicode.is_id_start_1217 cp) else (Unicode.is_id_start_1228 cp)
+def Unicode.is_id_start_1230 (cp : U32) : Bool :=
+    if (U32.lt cp 123214u32) then (Unicode.is_id_start_1208 cp) else (Unicode.is_id_start_1229 cp)
+def Unicode.is_id_start_1231 (cp : U32) : Bool :=
+    if (U32.lt cp 120656u32) then (Unicode.is_id_start_1189 cp) else (Unicode.is_id_start_1230 cp)
+def Unicode.is_id_start_1232 (cp : U32) : Bool :=
+    if (U32.lt 126463u32 cp) then (U32.lt cp 126468u32) else false
+def Unicode.is_id_start_1233 (cp : U32) : Bool :=
+    if (U32.lt 126468u32 cp) then (U32.lt cp 126496u32) else false
+def Unicode.is_id_start_1234 (cp : U32) : Bool :=
+    if (U32.lt cp 126469u32) then (Unicode.is_id_start_1232 cp) else (Unicode.is_id_start_1233 cp)
+def Unicode.is_id_start_1235 (cp : U32) : Bool :=
+    if (U32.lt 126496u32 cp) then (U32.lt cp 126499u32) else false
+def Unicode.is_id_start_1236 (cp : U32) : Bool :=
+    (U32.beq cp 126500u32)
+def Unicode.is_id_start_1237 (cp : U32) : Bool :=
+    (U32.beq cp 126503u32)
+def Unicode.is_id_start_1238 (cp : U32) : Bool :=
+    if (U32.lt cp 126503u32) then (Unicode.is_id_start_1236 cp) else (Unicode.is_id_start_1237 cp)
+def Unicode.is_id_start_1239 (cp : U32) : Bool :=
+    if (U32.lt cp 126500u32) then (Unicode.is_id_start_1235 cp) else (Unicode.is_id_start_1238 cp)
+def Unicode.is_id_start_1240 (cp : U32) : Bool :=
+    if (U32.lt cp 126497u32) then (Unicode.is_id_start_1234 cp) else (Unicode.is_id_start_1239 cp)
+def Unicode.is_id_start_1241 (cp : U32) : Bool :=
+    if (U32.lt 126504u32 cp) then (U32.lt cp 126515u32) else false
+def Unicode.is_id_start_1242 (cp : U32) : Bool :=
+    if (U32.lt 126515u32 cp) then (U32.lt cp 126520u32) else false
+def Unicode.is_id_start_1243 (cp : U32) : Bool :=
+    if (U32.lt cp 126516u32) then (Unicode.is_id_start_1241 cp) else (Unicode.is_id_start_1242 cp)
+def Unicode.is_id_start_1244 (cp : U32) : Bool :=
+    (U32.beq cp 126521u32)
+def Unicode.is_id_start_1245 (cp : U32) : Bool :=
+    (U32.beq cp 126523u32)
+def Unicode.is_id_start_1246 (cp : U32) : Bool :=
+    (U32.beq cp 126530u32)
+def Unicode.is_id_start_1247 (cp : U32) : Bool :=
+    if (U32.lt cp 126530u32) then (Unicode.is_id_start_1245 cp) else (Unicode.is_id_start_1246 cp)
+def Unicode.is_id_start_1248 (cp : U32) : Bool :=
+    if (U32.lt cp 126523u32) then (Unicode.is_id_start_1244 cp) else (Unicode.is_id_start_1247 cp)
+def Unicode.is_id_start_1249 (cp : U32) : Bool :=
+    if (U32.lt cp 126521u32) then (Unicode.is_id_start_1243 cp) else (Unicode.is_id_start_1248 cp)
+def Unicode.is_id_start_1250 (cp : U32) : Bool :=
+    if (U32.lt cp 126505u32) then (Unicode.is_id_start_1240 cp) else (Unicode.is_id_start_1249 cp)
+def Unicode.is_id_start_1251 (cp : U32) : Bool :=
+    (U32.beq cp 126535u32)
+def Unicode.is_id_start_1252 (cp : U32) : Bool :=
+    (U32.beq cp 126537u32)
+def Unicode.is_id_start_1253 (cp : U32) : Bool :=
+    if (U32.lt cp 126537u32) then (Unicode.is_id_start_1251 cp) else (Unicode.is_id_start_1252 cp)
+def Unicode.is_id_start_1254 (cp : U32) : Bool :=
+    (U32.beq cp 126539u32)
+def Unicode.is_id_start_1255 (cp : U32) : Bool :=
+    if (U32.lt 126540u32 cp) then (U32.lt cp 126544u32) else false
+def Unicode.is_id_start_1256 (cp : U32) : Bool :=
+    if (U32.lt 126544u32 cp) then (U32.lt cp 126547u32) else false
+def Unicode.is_id_start_1257 (cp : U32) : Bool :=
+    if (U32.lt cp 126545u32) then (Unicode.is_id_start_1255 cp) else (Unicode.is_id_start_1256 cp)
+def Unicode.is_id_start_1258 (cp : U32) : Bool :=
+    if (U32.lt cp 126541u32) then (Unicode.is_id_start_1254 cp) else (Unicode.is_id_start_1257 cp)
+def Unicode.is_id_start_1259 (cp : U32) : Bool :=
+    if (U32.lt cp 126539u32) then (Unicode.is_id_start_1253 cp) else (Unicode.is_id_start_1258 cp)
+def Unicode.is_id_start_1260 (cp : U32) : Bool :=
+    (U32.beq cp 126548u32)
+def Unicode.is_id_start_1261 (cp : U32) : Bool :=
+    (U32.beq cp 126551u32)
+def Unicode.is_id_start_1262 (cp : U32) : Bool :=
+    (U32.beq cp 126553u32)
+def Unicode.is_id_start_1263 (cp : U32) : Bool :=
+    if (U32.lt cp 126553u32) then (Unicode.is_id_start_1261 cp) else (Unicode.is_id_start_1262 cp)
+def Unicode.is_id_start_1264 (cp : U32) : Bool :=
+    if (U32.lt cp 126551u32) then (Unicode.is_id_start_1260 cp) else (Unicode.is_id_start_1263 cp)
+def Unicode.is_id_start_1265 (cp : U32) : Bool :=
+    (U32.beq cp 126555u32)
+def Unicode.is_id_start_1266 (cp : U32) : Bool :=
+    (U32.beq cp 126557u32)
+def Unicode.is_id_start_1267 (cp : U32) : Bool :=
+    (U32.beq cp 126559u32)
+def Unicode.is_id_start_1268 (cp : U32) : Bool :=
+    if (U32.lt cp 126559u32) then (Unicode.is_id_start_1266 cp) else (Unicode.is_id_start_1267 cp)
+def Unicode.is_id_start_1269 (cp : U32) : Bool :=
+    if (U32.lt cp 126557u32) then (Unicode.is_id_start_1265 cp) else (Unicode.is_id_start_1268 cp)
+def Unicode.is_id_start_1270 (cp : U32) : Bool :=
+    if (U32.lt cp 126555u32) then (Unicode.is_id_start_1264 cp) else (Unicode.is_id_start_1269 cp)
+def Unicode.is_id_start_1271 (cp : U32) : Bool :=
+    if (U32.lt cp 126548u32) then (Unicode.is_id_start_1259 cp) else (Unicode.is_id_start_1270 cp)
+def Unicode.is_id_start_1272 (cp : U32) : Bool :=
+    if (U32.lt cp 126535u32) then (Unicode.is_id_start_1250 cp) else (Unicode.is_id_start_1271 cp)
+def Unicode.is_id_start_1273 (cp : U32) : Bool :=
+    if (U32.lt 126560u32 cp) then (U32.lt cp 126563u32) else false
+def Unicode.is_id_start_1274 (cp : U32) : Bool :=
+    (U32.beq cp 126564u32)
+def Unicode.is_id_start_1275 (cp : U32) : Bool :=
+    if (U32.lt cp 126564u32) then (Unicode.is_id_start_1273 cp) else (Unicode.is_id_start_1274 cp)
+def Unicode.is_id_start_1276 (cp : U32) : Bool :=
+    if (U32.lt 126566u32 cp) then (U32.lt cp 126571u32) else false
+def Unicode.is_id_start_1277 (cp : U32) : Bool :=
+    if (U32.lt 126571u32 cp) then (U32.lt cp 126579u32) else false
+def Unicode.is_id_start_1278 (cp : U32) : Bool :=
+    if (U32.lt 126579u32 cp) then (U32.lt cp 126584u32) else false
+def Unicode.is_id_start_1279 (cp : U32) : Bool :=
+    if (U32.lt cp 126580u32) then (Unicode.is_id_start_1277 cp) else (Unicode.is_id_start_1278 cp)
+def Unicode.is_id_start_1280 (cp : U32) : Bool :=
+    if (U32.lt cp 126572u32) then (Unicode.is_id_start_1276 cp) else (Unicode.is_id_start_1279 cp)
+def Unicode.is_id_start_1281 (cp : U32) : Bool :=
+    if (U32.lt cp 126567u32) then (Unicode.is_id_start_1275 cp) else (Unicode.is_id_start_1280 cp)
+def Unicode.is_id_start_1282 (cp : U32) : Bool :=
+    if (U32.lt 126584u32 cp) then (U32.lt cp 126589u32) else false
+def Unicode.is_id_start_1283 (cp : U32) : Bool :=
+    (U32.beq cp 126590u32)
+def Unicode.is_id_start_1284 (cp : U32) : Bool :=
+    if (U32.lt cp 126590u32) then (Unicode.is_id_start_1282 cp) else (Unicode.is_id_start_1283 cp)
+def Unicode.is_id_start_1285 (cp : U32) : Bool :=
+    if (U32.lt 126591u32 cp) then (U32.lt cp 126602u32) else false
+def Unicode.is_id_start_1286 (cp : U32) : Bool :=
+    if (U32.lt 126602u32 cp) then (U32.lt cp 126620u32) else false
+def Unicode.is_id_start_1287 (cp : U32) : Bool :=
+    if (U32.lt 126624u32 cp) then (U32.lt cp 126628u32) else false
+def Unicode.is_id_start_1288 (cp : U32) : Bool :=
+    if (U32.lt cp 126625u32) then (Unicode.is_id_start_1286 cp) else (Unicode.is_id_start_1287 cp)
+def Unicode.is_id_start_1289 (cp : U32) : Bool :=
+    if (U32.lt cp 126603u32) then (Unicode.is_id_start_1285 cp) else (Unicode.is_id_start_1288 cp)
+def Unicode.is_id_start_1290 (cp : U32) : Bool :=
+    if (U32.lt cp 126592u32) then (Unicode.is_id_start_1284 cp) else (Unicode.is_id_start_1289 cp)
+def Unicode.is_id_start_1291 (cp : U32) : Bool :=
+    if (U32.lt cp 126585u32) then (Unicode.is_id_start_1281 cp) else (Unicode.is_id_start_1290 cp)
+def Unicode.is_id_start_1292 (cp : U32) : Bool :=
+    if (U32.lt 126628u32 cp) then (U32.lt cp 126634u32) else false
+def Unicode.is_id_start_1293 (cp : U32) : Bool :=
+    if (U32.lt 126634u32 cp) then (U32.lt cp 126652u32) else false
+def Unicode.is_id_start_1294 (cp : U32) : Bool :=
+    if (U32.lt cp 126635u32) then (Unicode.is_id_start_1292 cp) else (Unicode.is_id_start_1293 cp)
+def Unicode.is_id_start_1295 (cp : U32) : Bool :=
+    if (U32.lt 131071u32 cp) then (U32.lt cp 173792u32) else false
+def Unicode.is_id_start_1296 (cp : U32) : Bool :=
+    if (U32.lt 173823u32 cp) then (U32.lt cp 177978u32) else false
+def Unicode.is_id_start_1297 (cp : U32) : Bool :=
+    if (U32.lt 177983u32 cp) then (U32.lt cp 178206u32) else false
+def Unicode.is_id_start_1298 (cp : U32) : Bool :=
+    if (U32.lt cp 177984u32) then (Unicode.is_id_start_1296 cp) else (Unicode.is_id_start_1297 cp)
+def Unicode.is_id_start_1299 (cp : U32) : Bool :=
+    if (U32.lt cp 173824u32) then (Unicode.is_id_start_1295 cp) else (Unicode.is_id_start_1298 cp)
+def Unicode.is_id_start_1300 (cp : U32) : Bool :=
+    if (U32.lt cp 131072u32) then (Unicode.is_id_start_1294 cp) else (Unicode.is_id_start_1299 cp)
+def Unicode.is_id_start_1301 (cp : U32) : Bool :=
+    if (U32.lt 178207u32 cp) then (U32.lt cp 183970u32) else false
+def Unicode.is_id_start_1302 (cp : U32) : Bool :=
+    if (U32.lt 183983u32 cp) then (U32.lt cp 191457u32) else false
+def Unicode.is_id_start_1303 (cp : U32) : Bool :=
+    if (U32.lt 191471u32 cp) then (U32.lt cp 192094u32) else false
+def Unicode.is_id_start_1304 (cp : U32) : Bool :=
+    if (U32.lt cp 191472u32) then (Unicode.is_id_start_1302 cp) else (Unicode.is_id_start_1303 cp)
+def Unicode.is_id_start_1305 (cp : U32) : Bool :=
+    if (U32.lt cp 183984u32) then (Unicode.is_id_start_1301 cp) else (Unicode.is_id_start_1304 cp)
+def Unicode.is_id_start_1306 (cp : U32) : Bool :=
+    if (U32.lt 194559u32 cp) then (U32.lt cp 195102u32) else false
+def Unicode.is_id_start_1307 (cp : U32) : Bool :=
+    if (U32.lt 196607u32 cp) then (U32.lt cp 201547u32) else false
+def Unicode.is_id_start_1308 (cp : U32) : Bool :=
+    if (U32.lt 201551u32 cp) then (U32.lt cp 205744u32) else false
+def Unicode.is_id_start_1309 (cp : U32) : Bool :=
+    if (U32.lt cp 201552u32) then (Unicode.is_id_start_1307 cp) else (Unicode.is_id_start_1308 cp)
+def Unicode.is_id_start_1310 (cp : U32) : Bool :=
+    if (U32.lt cp 196608u32) then (Unicode.is_id_start_1306 cp) else (Unicode.is_id_start_1309 cp)
+def Unicode.is_id_start_1311 (cp : U32) : Bool :=
+    if (U32.lt cp 194560u32) then (Unicode.is_id_start_1305 cp) else (Unicode.is_id_start_1310 cp)
+def Unicode.is_id_start_1312 (cp : U32) : Bool :=
+    if (U32.lt cp 178208u32) then (Unicode.is_id_start_1300 cp) else (Unicode.is_id_start_1311 cp)
+def Unicode.is_id_start_1313 (cp : U32) : Bool :=
+    if (U32.lt cp 126629u32) then (Unicode.is_id_start_1291 cp) else (Unicode.is_id_start_1312 cp)
+def Unicode.is_id_start_1314 (cp : U32) : Bool :=
+    if (U32.lt cp 126561u32) then (Unicode.is_id_start_1272 cp) else (Unicode.is_id_start_1313 cp)
+def Unicode.is_id_start_1315 (cp : U32) : Bool :=
+    if (U32.lt cp 126464u32) then (Unicode.is_id_start_1231 cp) else (Unicode.is_id_start_1314 cp)
+def Unicode.is_id_start_1316 (cp : U32) : Bool :=
+    if (U32.lt cp 119977u32) then (Unicode.is_id_start_1150 cp) else (Unicode.is_id_start_1315 cp)
+def Unicode.is_id_start_1317 (cp : U32) : Bool :=
+    if (U32.lt cp 71352u32) then (Unicode.is_id_start_987 cp) else (Unicode.is_id_start_1316 cp)
+def Unicode.is_id_start_1318 (cp : U32) : Bool :=
+    if (U32.lt cp 43588u32) then (Unicode.is_id_start_658 cp) else (Unicode.is_id_start_1317 cp)
+pub def Unicode.is_id_start (cp : U32) : Bool :=
+    (Unicode.is_id_start_1318 cp)
+def Unicode.is_id_continue_0 (cp : U32) : Bool :=
+    if (U32.lt 47u32 cp) then (U32.lt cp 58u32) else false
+def Unicode.is_id_continue_1 (cp : U32) : Bool :=
+    if (U32.lt 64u32 cp) then (U32.lt cp 91u32) else false
+def Unicode.is_id_continue_2 (cp : U32) : Bool :=
+    (U32.beq cp 95u32)
+def Unicode.is_id_continue_3 (cp : U32) : Bool :=
+    if (U32.lt cp 95u32) then (Unicode.is_id_continue_1 cp) else (Unicode.is_id_continue_2 cp)
+def Unicode.is_id_continue_4 (cp : U32) : Bool :=
+    if (U32.lt cp 65u32) then (Unicode.is_id_continue_0 cp) else (Unicode.is_id_continue_3 cp)
+def Unicode.is_id_continue_5 (cp : U32) : Bool :=
+    if (U32.lt 96u32 cp) then (U32.lt cp 123u32) else false
+def Unicode.is_id_continue_6 (cp : U32) : Bool :=
+    (U32.beq cp 170u32)
+def Unicode.is_id_continue_7 (cp : U32) : Bool :=
+    (U32.beq cp 181u32)
+def Unicode.is_id_continue_8 (cp : U32) : Bool :=
+    if (U32.lt cp 181u32) then (Unicode.is_id_continue_6 cp) else (Unicode.is_id_continue_7 cp)
+def Unicode.is_id_continue_9 (cp : U32) : Bool :=
+    if (U32.lt cp 170u32) then (Unicode.is_id_continue_5 cp) else (Unicode.is_id_continue_8 cp)
+def Unicode.is_id_continue_10 (cp : U32) : Bool :=
+    if (U32.lt cp 97u32) then (Unicode.is_id_continue_4 cp) else (Unicode.is_id_continue_9 cp)
+def Unicode.is_id_continue_11 (cp : U32) : Bool :=
+    (U32.beq cp 183u32)
+def Unicode.is_id_continue_12 (cp : U32) : Bool :=
+    (U32.beq cp 186u32)
+def Unicode.is_id_continue_13 (cp : U32) : Bool :=
+    if (U32.lt 191u32 cp) then (U32.lt cp 215u32) else false
+def Unicode.is_id_continue_14 (cp : U32) : Bool :=
+    if (U32.lt cp 192u32) then (Unicode.is_id_continue_12 cp) else (Unicode.is_id_continue_13 cp)
+def Unicode.is_id_continue_15 (cp : U32) : Bool :=
+    if (U32.lt cp 186u32) then (Unicode.is_id_continue_11 cp) else (Unicode.is_id_continue_14 cp)
+def Unicode.is_id_continue_16 (cp : U32) : Bool :=
+    if (U32.lt 215u32 cp) then (U32.lt cp 247u32) else false
+def Unicode.is_id_continue_17 (cp : U32) : Bool :=
+    if (U32.lt 247u32 cp) then (U32.lt cp 706u32) else false
+def Unicode.is_id_continue_18 (cp : U32) : Bool :=
+    if (U32.lt 709u32 cp) then (U32.lt cp 722u32) else false
+def Unicode.is_id_continue_19 (cp : U32) : Bool :=
+    if (U32.lt cp 710u32) then (Unicode.is_id_continue_17 cp) else (Unicode.is_id_continue_18 cp)
+def Unicode.is_id_continue_20 (cp : U32) : Bool :=
+    if (U32.lt cp 248u32) then (Unicode.is_id_continue_16 cp) else (Unicode.is_id_continue_19 cp)
+def Unicode.is_id_continue_21 (cp : U32) : Bool :=
+    if (U32.lt cp 216u32) then (Unicode.is_id_continue_15 cp) else (Unicode.is_id_continue_20 cp)
+def Unicode.is_id_continue_22 (cp : U32) : Bool :=
+    if (U32.lt cp 183u32) then (Unicode.is_id_continue_10 cp) else (Unicode.is_id_continue_21 cp)
+def Unicode.is_id_continue_23 (cp : U32) : Bool :=
+    if (U32.lt 735u32 cp) then (U32.lt cp 741u32) else false
+def Unicode.is_id_continue_24 (cp : U32) : Bool :=
+    (U32.beq cp 748u32)
+def Unicode.is_id_continue_25 (cp : U32) : Bool :=
+    (U32.beq cp 750u32)
+def Unicode.is_id_continue_26 (cp : U32) : Bool :=
+    if (U32.lt cp 750u32) then (Unicode.is_id_continue_24 cp) else (Unicode.is_id_continue_25 cp)
+def Unicode.is_id_continue_27 (cp : U32) : Bool :=
+    if (U32.lt cp 748u32) then (Unicode.is_id_continue_23 cp) else (Unicode.is_id_continue_26 cp)
+def Unicode.is_id_continue_28 (cp : U32) : Bool :=
+    if (U32.lt 767u32 cp) then (U32.lt cp 885u32) else false
+def Unicode.is_id_continue_29 (cp : U32) : Bool :=
+    if (U32.lt 885u32 cp) then (U32.lt cp 888u32) else false
+def Unicode.is_id_continue_30 (cp : U32) : Bool :=
+    if (U32.lt 889u32 cp) then (U32.lt cp 894u32) else false
+def Unicode.is_id_continue_31 (cp : U32) : Bool :=
+    if (U32.lt cp 890u32) then (Unicode.is_id_continue_29 cp) else (Unicode.is_id_continue_30 cp)
+def Unicode.is_id_continue_32 (cp : U32) : Bool :=
+    if (U32.lt cp 886u32) then (Unicode.is_id_continue_28 cp) else (Unicode.is_id_continue_31 cp)
+def Unicode.is_id_continue_33 (cp : U32) : Bool :=
+    if (U32.lt cp 768u32) then (Unicode.is_id_continue_27 cp) else (Unicode.is_id_continue_32 cp)
+def Unicode.is_id_continue_34 (cp : U32) : Bool :=
+    (U32.beq cp 895u32)
+def Unicode.is_id_continue_35 (cp : U32) : Bool :=
+    if (U32.lt 901u32 cp) then (U32.lt cp 907u32) else false
+def Unicode.is_id_continue_36 (cp : U32) : Bool :=
+    (U32.beq cp 908u32)
+def Unicode.is_id_continue_37 (cp : U32) : Bool :=
+    if (U32.lt cp 908u32) then (Unicode.is_id_continue_35 cp) else (Unicode.is_id_continue_36 cp)
+def Unicode.is_id_continue_38 (cp : U32) : Bool :=
+    if (U32.lt cp 902u32) then (Unicode.is_id_continue_34 cp) else (Unicode.is_id_continue_37 cp)
+def Unicode.is_id_continue_39 (cp : U32) : Bool :=
+    if (U32.lt 909u32 cp) then (U32.lt cp 930u32) else false
+def Unicode.is_id_continue_40 (cp : U32) : Bool :=
+    if (U32.lt 930u32 cp) then (U32.lt cp 1014u32) else false
+def Unicode.is_id_continue_41 (cp : U32) : Bool :=
+    if (U32.lt 1014u32 cp) then (U32.lt cp 1154u32) else false
+def Unicode.is_id_continue_42 (cp : U32) : Bool :=
+    if (U32.lt cp 1015u32) then (Unicode.is_id_continue_40 cp) else (Unicode.is_id_continue_41 cp)
+def Unicode.is_id_continue_43 (cp : U32) : Bool :=
+    if (U32.lt cp 931u32) then (Unicode.is_id_continue_39 cp) else (Unicode.is_id_continue_42 cp)
+def Unicode.is_id_continue_44 (cp : U32) : Bool :=
+    if (U32.lt cp 910u32) then (Unicode.is_id_continue_38 cp) else (Unicode.is_id_continue_43 cp)
+def Unicode.is_id_continue_45 (cp : U32) : Bool :=
+    if (U32.lt cp 895u32) then (Unicode.is_id_continue_33 cp) else (Unicode.is_id_continue_44 cp)
+def Unicode.is_id_continue_46 (cp : U32) : Bool :=
+    if (U32.lt cp 736u32) then (Unicode.is_id_continue_22 cp) else (Unicode.is_id_continue_45 cp)
+def Unicode.is_id_continue_47 (cp : U32) : Bool :=
+    if (U32.lt 1154u32 cp) then (U32.lt cp 1160u32) else false
+def Unicode.is_id_continue_48 (cp : U32) : Bool :=
+    if (U32.lt 1161u32 cp) then (U32.lt cp 1328u32) else false
+def Unicode.is_id_continue_49 (cp : U32) : Bool :=
+    if (U32.lt 1328u32 cp) then (U32.lt cp 1367u32) else false
+def Unicode.is_id_continue_50 (cp : U32) : Bool :=
+    if (U32.lt cp 1329u32) then (Unicode.is_id_continue_48 cp) else (Unicode.is_id_continue_49 cp)
+def Unicode.is_id_continue_51 (cp : U32) : Bool :=
+    if (U32.lt cp 1162u32) then (Unicode.is_id_continue_47 cp) else (Unicode.is_id_continue_50 cp)
+def Unicode.is_id_continue_52 (cp : U32) : Bool :=
+    (U32.beq cp 1369u32)
+def Unicode.is_id_continue_53 (cp : U32) : Bool :=
+    if (U32.lt 1375u32 cp) then (U32.lt cp 1417u32) else false
+def Unicode.is_id_continue_54 (cp : U32) : Bool :=
+    if (U32.lt 1424u32 cp) then (U32.lt cp 1470u32) else false
+def Unicode.is_id_continue_55 (cp : U32) : Bool :=
+    if (U32.lt cp 1425u32) then (Unicode.is_id_continue_53 cp) else (Unicode.is_id_continue_54 cp)
+def Unicode.is_id_continue_56 (cp : U32) : Bool :=
+    if (U32.lt cp 1376u32) then (Unicode.is_id_continue_52 cp) else (Unicode.is_id_continue_55 cp)
+def Unicode.is_id_continue_57 (cp : U32) : Bool :=
+    if (U32.lt cp 1369u32) then (Unicode.is_id_continue_51 cp) else (Unicode.is_id_continue_56 cp)
+def Unicode.is_id_continue_58 (cp : U32) : Bool :=
+    (U32.beq cp 1471u32)
+def Unicode.is_id_continue_59 (cp : U32) : Bool :=
+    if (U32.lt 1472u32 cp) then (U32.lt cp 1475u32) else false
+def Unicode.is_id_continue_60 (cp : U32) : Bool :=
+    if (U32.lt 1475u32 cp) then (U32.lt cp 1478u32) else false
+def Unicode.is_id_continue_61 (cp : U32) : Bool :=
+    if (U32.lt cp 1476u32) then (Unicode.is_id_continue_59 cp) else (Unicode.is_id_continue_60 cp)
+def Unicode.is_id_continue_62 (cp : U32) : Bool :=
+    if (U32.lt cp 1473u32) then (Unicode.is_id_continue_58 cp) else (Unicode.is_id_continue_61 cp)
+def Unicode.is_id_continue_63 (cp : U32) : Bool :=
+    (U32.beq cp 1479u32)
+def Unicode.is_id_continue_64 (cp : U32) : Bool :=
+    if (U32.lt 1487u32 cp) then (U32.lt cp 1515u32) else false
+def Unicode.is_id_continue_65 (cp : U32) : Bool :=
+    if (U32.lt 1518u32 cp) then (U32.lt cp 1523u32) else false
+def Unicode.is_id_continue_66 (cp : U32) : Bool :=
+    if (U32.lt cp 1519u32) then (Unicode.is_id_continue_64 cp) else (Unicode.is_id_continue_65 cp)
+def Unicode.is_id_continue_67 (cp : U32) : Bool :=
+    if (U32.lt cp 1488u32) then (Unicode.is_id_continue_63 cp) else (Unicode.is_id_continue_66 cp)
+def Unicode.is_id_continue_68 (cp : U32) : Bool :=
+    if (U32.lt cp 1479u32) then (Unicode.is_id_continue_62 cp) else (Unicode.is_id_continue_67 cp)
+def Unicode.is_id_continue_69 (cp : U32) : Bool :=
+    if (U32.lt cp 1471u32) then (Unicode.is_id_continue_57 cp) else (Unicode.is_id_continue_68 cp)
+def Unicode.is_id_continue_70 (cp : U32) : Bool :=
+    if (U32.lt 1551u32 cp) then (U32.lt cp 1563u32) else false
+def Unicode.is_id_continue_71 (cp : U32) : Bool :=
+    if (U32.lt 1567u32 cp) then (U32.lt cp 1642u32) else false
+def Unicode.is_id_continue_72 (cp : U32) : Bool :=
+    if (U32.lt 1645u32 cp) then (U32.lt cp 1748u32) else false
+def Unicode.is_id_continue_73 (cp : U32) : Bool :=
+    if (U32.lt cp 1646u32) then (Unicode.is_id_continue_71 cp) else (Unicode.is_id_continue_72 cp)
+def Unicode.is_id_continue_74 (cp : U32) : Bool :=
+    if (U32.lt cp 1568u32) then (Unicode.is_id_continue_70 cp) else (Unicode.is_id_continue_73 cp)
+def Unicode.is_id_continue_75 (cp : U32) : Bool :=
+    if (U32.lt 1748u32 cp) then (U32.lt cp 1757u32) else false
+def Unicode.is_id_continue_76 (cp : U32) : Bool :=
+    if (U32.lt 1758u32 cp) then (U32.lt cp 1769u32) else false
+def Unicode.is_id_continue_77 (cp : U32) : Bool :=
+    if (U32.lt 1769u32 cp) then (U32.lt cp 1789u32) else false
+def Unicode.is_id_continue_78 (cp : U32) : Bool :=
+    if (U32.lt cp 1770u32) then (Unicode.is_id_continue_76 cp) else (Unicode.is_id_continue_77 cp)
+def Unicode.is_id_continue_79 (cp : U32) : Bool :=
+    if (U32.lt cp 1759u32) then (Unicode.is_id_continue_75 cp) else (Unicode.is_id_continue_78 cp)
+def Unicode.is_id_continue_80 (cp : U32) : Bool :=
+    if (U32.lt cp 1749u32) then (Unicode.is_id_continue_74 cp) else (Unicode.is_id_continue_79 cp)
+def Unicode.is_id_continue_81 (cp : U32) : Bool :=
+    (U32.beq cp 1791u32)
+def Unicode.is_id_continue_82 (cp : U32) : Bool :=
+    if (U32.lt 1807u32 cp) then (U32.lt cp 1867u32) else false
+def Unicode.is_id_continue_83 (cp : U32) : Bool :=
+    if (U32.lt 1868u32 cp) then (U32.lt cp 1970u32) else false
+def Unicode.is_id_continue_84 (cp : U32) : Bool :=
+    if (U32.lt cp 1869u32) then (Unicode.is_id_continue_82 cp) else (Unicode.is_id_continue_83 cp)
+def Unicode.is_id_continue_85 (cp : U32) : Bool :=
+    if (U32.lt cp 1808u32) then (Unicode.is_id_continue_81 cp) else (Unicode.is_id_continue_84 cp)
+def Unicode.is_id_continue_86 (cp : U32) : Bool :=
+    if (U32.lt 1983u32 cp) then (U32.lt cp 2038u32) else false
+def Unicode.is_id_continue_87 (cp : U32) : Bool :=
+    (U32.beq cp 2042u32)
+def Unicode.is_id_continue_88 (cp : U32) : Bool :=
+    (U32.beq cp 2045u32)
+def Unicode.is_id_continue_89 (cp : U32) : Bool :=
+    if (U32.lt cp 2045u32) then (Unicode.is_id_continue_87 cp) else (Unicode.is_id_continue_88 cp)
+def Unicode.is_id_continue_90 (cp : U32) : Bool :=
+    if (U32.lt cp 2042u32) then (Unicode.is_id_continue_86 cp) else (Unicode.is_id_continue_89 cp)
+def Unicode.is_id_continue_91 (cp : U32) : Bool :=
+    if (U32.lt cp 1984u32) then (Unicode.is_id_continue_85 cp) else (Unicode.is_id_continue_90 cp)
+def Unicode.is_id_continue_92 (cp : U32) : Bool :=
+    if (U32.lt cp 1791u32) then (Unicode.is_id_continue_80 cp) else (Unicode.is_id_continue_91 cp)
+def Unicode.is_id_continue_93 (cp : U32) : Bool :=
+    if (U32.lt cp 1552u32) then (Unicode.is_id_continue_69 cp) else (Unicode.is_id_continue_92 cp)
+def Unicode.is_id_continue_94 (cp : U32) : Bool :=
+    if (U32.lt cp 1155u32) then (Unicode.is_id_continue_46 cp) else (Unicode.is_id_continue_93 cp)
+def Unicode.is_id_continue_95 (cp : U32) : Bool :=
+    if (U32.lt 2047u32 cp) then (U32.lt cp 2094u32) else false
+def Unicode.is_id_continue_96 (cp : U32) : Bool :=
+    if (U32.lt 2111u32 cp) then (U32.lt cp 2140u32) else false
+def Unicode.is_id_continue_97 (cp : U32) : Bool :=
+    if (U32.lt 2143u32 cp) then (U32.lt cp 2155u32) else false
+def Unicode.is_id_continue_98 (cp : U32) : Bool :=
+    if (U32.lt cp 2144u32) then (Unicode.is_id_continue_96 cp) else (Unicode.is_id_continue_97 cp)
+def Unicode.is_id_continue_99 (cp : U32) : Bool :=
+    if (U32.lt cp 2112u32) then (Unicode.is_id_continue_95 cp) else (Unicode.is_id_continue_98 cp)
+def Unicode.is_id_continue_100 (cp : U32) : Bool :=
+    if (U32.lt 2159u32 cp) then (U32.lt cp 2184u32) else false
+def Unicode.is_id_continue_101 (cp : U32) : Bool :=
+    if (U32.lt 2184u32 cp) then (U32.lt cp 2191u32) else false
+def Unicode.is_id_continue_102 (cp : U32) : Bool :=
+    if (U32.lt 2199u32 cp) then (U32.lt cp 2274u32) else false
+def Unicode.is_id_continue_103 (cp : U32) : Bool :=
+    if (U32.lt cp 2200u32) then (Unicode.is_id_continue_101 cp) else (Unicode.is_id_continue_102 cp)
+def Unicode.is_id_continue_104 (cp : U32) : Bool :=
+    if (U32.lt cp 2185u32) then (Unicode.is_id_continue_100 cp) else (Unicode.is_id_continue_103 cp)
+def Unicode.is_id_continue_105 (cp : U32) : Bool :=
+    if (U32.lt cp 2160u32) then (Unicode.is_id_continue_99 cp) else (Unicode.is_id_continue_104 cp)
+def Unicode.is_id_continue_106 (cp : U32) : Bool :=
+    if (U32.lt 2274u32 cp) then (U32.lt cp 2404u32) else false
+def Unicode.is_id_continue_107 (cp : U32) : Bool :=
+    if (U32.lt 2405u32 cp) then (U32.lt cp 2416u32) else false
+def Unicode.is_id_continue_108 (cp : U32) : Bool :=
+    if (U32.lt 2416u32 cp) then (U32.lt cp 2436u32) else false
+def Unicode.is_id_continue_109 (cp : U32) : Bool :=
+    if (U32.lt cp 2417u32) then (Unicode.is_id_continue_107 cp) else (Unicode.is_id_continue_108 cp)
+def Unicode.is_id_continue_110 (cp : U32) : Bool :=
+    if (U32.lt cp 2406u32) then (Unicode.is_id_continue_106 cp) else (Unicode.is_id_continue_109 cp)
+def Unicode.is_id_continue_111 (cp : U32) : Bool :=
+    if (U32.lt 2436u32 cp) then (U32.lt cp 2445u32) else false
+def Unicode.is_id_continue_112 (cp : U32) : Bool :=
+    if (U32.lt 2446u32 cp) then (U32.lt cp 2449u32) else false
+def Unicode.is_id_continue_113 (cp : U32) : Bool :=
+    if (U32.lt 2450u32 cp) then (U32.lt cp 2473u32) else false
+def Unicode.is_id_continue_114 (cp : U32) : Bool :=
+    if (U32.lt cp 2451u32) then (Unicode.is_id_continue_112 cp) else (Unicode.is_id_continue_113 cp)
+def Unicode.is_id_continue_115 (cp : U32) : Bool :=
+    if (U32.lt cp 2447u32) then (Unicode.is_id_continue_111 cp) else (Unicode.is_id_continue_114 cp)
+def Unicode.is_id_continue_116 (cp : U32) : Bool :=
+    if (U32.lt cp 2437u32) then (Unicode.is_id_continue_110 cp) else (Unicode.is_id_continue_115 cp)
+def Unicode.is_id_continue_117 (cp : U32) : Bool :=
+    if (U32.lt cp 2275u32) then (Unicode.is_id_continue_105 cp) else (Unicode.is_id_continue_116 cp)
+def Unicode.is_id_continue_118 (cp : U32) : Bool :=
+    if (U32.lt 2473u32 cp) then (U32.lt cp 2481u32) else false
+def Unicode.is_id_continue_119 (cp : U32) : Bool :=
+    (U32.beq cp 2482u32)
+def Unicode.is_id_continue_120 (cp : U32) : Bool :=
+    if (U32.lt 2485u32 cp) then (U32.lt cp 2490u32) else false
+def Unicode.is_id_continue_121 (cp : U32) : Bool :=
+    if (U32.lt cp 2486u32) then (Unicode.is_id_continue_119 cp) else (Unicode.is_id_continue_120 cp)
+def Unicode.is_id_continue_122 (cp : U32) : Bool :=
+    if (U32.lt cp 2482u32) then (Unicode.is_id_continue_118 cp) else (Unicode.is_id_continue_121 cp)
+def Unicode.is_id_continue_123 (cp : U32) : Bool :=
+    if (U32.lt 2491u32 cp) then (U32.lt cp 2501u32) else false
+def Unicode.is_id_continue_124 (cp : U32) : Bool :=
+    if (U32.lt 2502u32 cp) then (U32.lt cp 2505u32) else false
+def Unicode.is_id_continue_125 (cp : U32) : Bool :=
+    if (U32.lt 2506u32 cp) then (U32.lt cp 2511u32) else false
+def Unicode.is_id_continue_126 (cp : U32) : Bool :=
+    if (U32.lt cp 2507u32) then (Unicode.is_id_continue_124 cp) else (Unicode.is_id_continue_125 cp)
+def Unicode.is_id_continue_127 (cp : U32) : Bool :=
+    if (U32.lt cp 2503u32) then (Unicode.is_id_continue_123 cp) else (Unicode.is_id_continue_126 cp)
+def Unicode.is_id_continue_128 (cp : U32) : Bool :=
+    if (U32.lt cp 2492u32) then (Unicode.is_id_continue_122 cp) else (Unicode.is_id_continue_127 cp)
+def Unicode.is_id_continue_129 (cp : U32) : Bool :=
+    (U32.beq cp 2519u32)
+def Unicode.is_id_continue_130 (cp : U32) : Bool :=
+    if (U32.lt 2523u32 cp) then (U32.lt cp 2526u32) else false
+def Unicode.is_id_continue_131 (cp : U32) : Bool :=
+    if (U32.lt 2526u32 cp) then (U32.lt cp 2532u32) else false
+def Unicode.is_id_continue_132 (cp : U32) : Bool :=
+    if (U32.lt cp 2527u32) then (Unicode.is_id_continue_130 cp) else (Unicode.is_id_continue_131 cp)
+def Unicode.is_id_continue_133 (cp : U32) : Bool :=
+    if (U32.lt cp 2524u32) then (Unicode.is_id_continue_129 cp) else (Unicode.is_id_continue_132 cp)
+def Unicode.is_id_continue_134 (cp : U32) : Bool :=
+    if (U32.lt 2533u32 cp) then (U32.lt cp 2546u32) else false
+def Unicode.is_id_continue_135 (cp : U32) : Bool :=
+    (U32.beq cp 2556u32)
+def Unicode.is_id_continue_136 (cp : U32) : Bool :=
+    (U32.beq cp 2558u32)
+def Unicode.is_id_continue_137 (cp : U32) : Bool :=
+    if (U32.lt cp 2558u32) then (Unicode.is_id_continue_135 cp) else (Unicode.is_id_continue_136 cp)
+def Unicode.is_id_continue_138 (cp : U32) : Bool :=
+    if (U32.lt cp 2556u32) then (Unicode.is_id_continue_134 cp) else (Unicode.is_id_continue_137 cp)
+def Unicode.is_id_continue_139 (cp : U32) : Bool :=
+    if (U32.lt cp 2534u32) then (Unicode.is_id_continue_133 cp) else (Unicode.is_id_continue_138 cp)
+def Unicode.is_id_continue_140 (cp : U32) : Bool :=
+    if (U32.lt cp 2519u32) then (Unicode.is_id_continue_128 cp) else (Unicode.is_id_continue_139 cp)
+def Unicode.is_id_continue_141 (cp : U32) : Bool :=
+    if (U32.lt cp 2474u32) then (Unicode.is_id_continue_117 cp) else (Unicode.is_id_continue_140 cp)
+def Unicode.is_id_continue_142 (cp : U32) : Bool :=
+    if (U32.lt 2560u32 cp) then (U32.lt cp 2564u32) else false
+def Unicode.is_id_continue_143 (cp : U32) : Bool :=
+    if (U32.lt 2564u32 cp) then (U32.lt cp 2571u32) else false
+def Unicode.is_id_continue_144 (cp : U32) : Bool :=
+    if (U32.lt 2574u32 cp) then (U32.lt cp 2577u32) else false
+def Unicode.is_id_continue_145 (cp : U32) : Bool :=
+    if (U32.lt cp 2575u32) then (Unicode.is_id_continue_143 cp) else (Unicode.is_id_continue_144 cp)
+def Unicode.is_id_continue_146 (cp : U32) : Bool :=
+    if (U32.lt cp 2565u32) then (Unicode.is_id_continue_142 cp) else (Unicode.is_id_continue_145 cp)
+def Unicode.is_id_continue_147 (cp : U32) : Bool :=
+    if (U32.lt 2578u32 cp) then (U32.lt cp 2601u32) else false
+def Unicode.is_id_continue_148 (cp : U32) : Bool :=
+    if (U32.lt 2601u32 cp) then (U32.lt cp 2609u32) else false
+def Unicode.is_id_continue_149 (cp : U32) : Bool :=
+    if (U32.lt 2609u32 cp) then (U32.lt cp 2612u32) else false
+def Unicode.is_id_continue_150 (cp : U32) : Bool :=
+    if (U32.lt cp 2610u32) then (Unicode.is_id_continue_148 cp) else (Unicode.is_id_continue_149 cp)
+def Unicode.is_id_continue_151 (cp : U32) : Bool :=
+    if (U32.lt cp 2602u32) then (Unicode.is_id_continue_147 cp) else (Unicode.is_id_continue_150 cp)
+def Unicode.is_id_continue_152 (cp : U32) : Bool :=
+    if (U32.lt cp 2579u32) then (Unicode.is_id_continue_146 cp) else (Unicode.is_id_continue_151 cp)
+def Unicode.is_id_continue_153 (cp : U32) : Bool :=
+    if (U32.lt 2612u32 cp) then (U32.lt cp 2615u32) else false
+def Unicode.is_id_continue_154 (cp : U32) : Bool :=
+    if (U32.lt 2615u32 cp) then (U32.lt cp 2618u32) else false
+def Unicode.is_id_continue_155 (cp : U32) : Bool :=
+    (U32.beq cp 2620u32)
+def Unicode.is_id_continue_156 (cp : U32) : Bool :=
+    if (U32.lt cp 2620u32) then (Unicode.is_id_continue_154 cp) else (Unicode.is_id_continue_155 cp)
+def Unicode.is_id_continue_157 (cp : U32) : Bool :=
+    if (U32.lt cp 2616u32) then (Unicode.is_id_continue_153 cp) else (Unicode.is_id_continue_156 cp)
+def Unicode.is_id_continue_158 (cp : U32) : Bool :=
+    if (U32.lt 2621u32 cp) then (U32.lt cp 2627u32) else false
+def Unicode.is_id_continue_159 (cp : U32) : Bool :=
+    if (U32.lt 2630u32 cp) then (U32.lt cp 2633u32) else false
+def Unicode.is_id_continue_160 (cp : U32) : Bool :=
+    if (U32.lt 2634u32 cp) then (U32.lt cp 2638u32) else false
+def Unicode.is_id_continue_161 (cp : U32) : Bool :=
+    if (U32.lt cp 2635u32) then (Unicode.is_id_continue_159 cp) else (Unicode.is_id_continue_160 cp)
+def Unicode.is_id_continue_162 (cp : U32) : Bool :=
+    if (U32.lt cp 2631u32) then (Unicode.is_id_continue_158 cp) else (Unicode.is_id_continue_161 cp)
+def Unicode.is_id_continue_163 (cp : U32) : Bool :=
+    if (U32.lt cp 2622u32) then (Unicode.is_id_continue_157 cp) else (Unicode.is_id_continue_162 cp)
+def Unicode.is_id_continue_164 (cp : U32) : Bool :=
+    if (U32.lt cp 2613u32) then (Unicode.is_id_continue_152 cp) else (Unicode.is_id_continue_163 cp)
+def Unicode.is_id_continue_165 (cp : U32) : Bool :=
+    (U32.beq cp 2641u32)
+def Unicode.is_id_continue_166 (cp : U32) : Bool :=
+    if (U32.lt 2648u32 cp) then (U32.lt cp 2653u32) else false
+def Unicode.is_id_continue_167 (cp : U32) : Bool :=
+    (U32.beq cp 2654u32)
+def Unicode.is_id_continue_168 (cp : U32) : Bool :=
+    if (U32.lt cp 2654u32) then (Unicode.is_id_continue_166 cp) else (Unicode.is_id_continue_167 cp)
+def Unicode.is_id_continue_169 (cp : U32) : Bool :=
+    if (U32.lt cp 2649u32) then (Unicode.is_id_continue_165 cp) else (Unicode.is_id_continue_168 cp)
+def Unicode.is_id_continue_170 (cp : U32) : Bool :=
+    if (U32.lt 2661u32 cp) then (U32.lt cp 2678u32) else false
+def Unicode.is_id_continue_171 (cp : U32) : Bool :=
+    if (U32.lt 2688u32 cp) then (U32.lt cp 2692u32) else false
+def Unicode.is_id_continue_172 (cp : U32) : Bool :=
+    if (U32.lt 2692u32 cp) then (U32.lt cp 2702u32) else false
+def Unicode.is_id_continue_173 (cp : U32) : Bool :=
+    if (U32.lt cp 2693u32) then (Unicode.is_id_continue_171 cp) else (Unicode.is_id_continue_172 cp)
+def Unicode.is_id_continue_174 (cp : U32) : Bool :=
+    if (U32.lt cp 2689u32) then (Unicode.is_id_continue_170 cp) else (Unicode.is_id_continue_173 cp)
+def Unicode.is_id_continue_175 (cp : U32) : Bool :=
+    if (U32.lt cp 2662u32) then (Unicode.is_id_continue_169 cp) else (Unicode.is_id_continue_174 cp)
+def Unicode.is_id_continue_176 (cp : U32) : Bool :=
+    if (U32.lt 2702u32 cp) then (U32.lt cp 2706u32) else false
+def Unicode.is_id_continue_177 (cp : U32) : Bool :=
+    if (U32.lt 2706u32 cp) then (U32.lt cp 2729u32) else false
+def Unicode.is_id_continue_178 (cp : U32) : Bool :=
+    if (U32.lt 2729u32 cp) then (U32.lt cp 2737u32) else false
+def Unicode.is_id_continue_179 (cp : U32) : Bool :=
+    if (U32.lt cp 2730u32) then (Unicode.is_id_continue_177 cp) else (Unicode.is_id_continue_178 cp)
+def Unicode.is_id_continue_180 (cp : U32) : Bool :=
+    if (U32.lt cp 2707u32) then (Unicode.is_id_continue_176 cp) else (Unicode.is_id_continue_179 cp)
+def Unicode.is_id_continue_181 (cp : U32) : Bool :=
+    if (U32.lt 2737u32 cp) then (U32.lt cp 2740u32) else false
+def Unicode.is_id_continue_182 (cp : U32) : Bool :=
+    if (U32.lt 2740u32 cp) then (U32.lt cp 2746u32) else false
+def Unicode.is_id_continue_183 (cp : U32) : Bool :=
+    if (U32.lt 2747u32 cp) then (U32.lt cp 2758u32) else false
+def Unicode.is_id_continue_184 (cp : U32) : Bool :=
+    if (U32.lt cp 2748u32) then (Unicode.is_id_continue_182 cp) else (Unicode.is_id_continue_183 cp)
+def Unicode.is_id_continue_185 (cp : U32) : Bool :=
+    if (U32.lt cp 2741u32) then (Unicode.is_id_continue_181 cp) else (Unicode.is_id_continue_184 cp)
+def Unicode.is_id_continue_186 (cp : U32) : Bool :=
+    if (U32.lt cp 2738u32) then (Unicode.is_id_continue_180 cp) else (Unicode.is_id_continue_185 cp)
+def Unicode.is_id_continue_187 (cp : U32) : Bool :=
+    if (U32.lt cp 2703u32) then (Unicode.is_id_continue_175 cp) else (Unicode.is_id_continue_186 cp)
+def Unicode.is_id_continue_188 (cp : U32) : Bool :=
+    if (U32.lt cp 2641u32) then (Unicode.is_id_continue_164 cp) else (Unicode.is_id_continue_187 cp)
+def Unicode.is_id_continue_189 (cp : U32) : Bool :=
+    if (U32.lt cp 2561u32) then (Unicode.is_id_continue_141 cp) else (Unicode.is_id_continue_188 cp)
+def Unicode.is_id_continue_190 (cp : U32) : Bool :=
+    if (U32.lt cp 2048u32) then (Unicode.is_id_continue_94 cp) else (Unicode.is_id_continue_189 cp)
+def Unicode.is_id_continue_191 (cp : U32) : Bool :=
+    if (U32.lt 2758u32 cp) then (U32.lt cp 2762u32) else false
+def Unicode.is_id_continue_192 (cp : U32) : Bool :=
+    if (U32.lt 2762u32 cp) then (U32.lt cp 2766u32) else false
+def Unicode.is_id_continue_193 (cp : U32) : Bool :=
+    (U32.beq cp 2768u32)
+def Unicode.is_id_continue_194 (cp : U32) : Bool :=
+    if (U32.lt cp 2768u32) then (Unicode.is_id_continue_192 cp) else (Unicode.is_id_continue_193 cp)
+def Unicode.is_id_continue_195 (cp : U32) : Bool :=
+    if (U32.lt cp 2763u32) then (Unicode.is_id_continue_191 cp) else (Unicode.is_id_continue_194 cp)
+def Unicode.is_id_continue_196 (cp : U32) : Bool :=
+    if (U32.lt 2783u32 cp) then (U32.lt cp 2788u32) else false
+def Unicode.is_id_continue_197 (cp : U32) : Bool :=
+    if (U32.lt 2789u32 cp) then (U32.lt cp 2800u32) else false
+def Unicode.is_id_continue_198 (cp : U32) : Bool :=
+    if (U32.lt 2808u32 cp) then (U32.lt cp 2816u32) else false
+def Unicode.is_id_continue_199 (cp : U32) : Bool :=
+    if (U32.lt cp 2809u32) then (Unicode.is_id_continue_197 cp) else (Unicode.is_id_continue_198 cp)
+def Unicode.is_id_continue_200 (cp : U32) : Bool :=
+    if (U32.lt cp 2790u32) then (Unicode.is_id_continue_196 cp) else (Unicode.is_id_continue_199 cp)
+def Unicode.is_id_continue_201 (cp : U32) : Bool :=
+    if (U32.lt cp 2784u32) then (Unicode.is_id_continue_195 cp) else (Unicode.is_id_continue_200 cp)
+def Unicode.is_id_continue_202 (cp : U32) : Bool :=
+    if (U32.lt 2816u32 cp) then (U32.lt cp 2820u32) else false
+def Unicode.is_id_continue_203 (cp : U32) : Bool :=
+    if (U32.lt 2820u32 cp) then (U32.lt cp 2829u32) else false
+def Unicode.is_id_continue_204 (cp : U32) : Bool :=
+    if (U32.lt 2830u32 cp) then (U32.lt cp 2833u32) else false
+def Unicode.is_id_continue_205 (cp : U32) : Bool :=
+    if (U32.lt cp 2831u32) then (Unicode.is_id_continue_203 cp) else (Unicode.is_id_continue_204 cp)
+def Unicode.is_id_continue_206 (cp : U32) : Bool :=
+    if (U32.lt cp 2821u32) then (Unicode.is_id_continue_202 cp) else (Unicode.is_id_continue_205 cp)
+def Unicode.is_id_continue_207 (cp : U32) : Bool :=
+    if (U32.lt 2834u32 cp) then (U32.lt cp 2857u32) else false
+def Unicode.is_id_continue_208 (cp : U32) : Bool :=
+    if (U32.lt 2857u32 cp) then (U32.lt cp 2865u32) else false
+def Unicode.is_id_continue_209 (cp : U32) : Bool :=
+    if (U32.lt 2865u32 cp) then (U32.lt cp 2868u32) else false
+def Unicode.is_id_continue_210 (cp : U32) : Bool :=
+    if (U32.lt cp 2866u32) then (Unicode.is_id_continue_208 cp) else (Unicode.is_id_continue_209 cp)
+def Unicode.is_id_continue_211 (cp : U32) : Bool :=
+    if (U32.lt cp 2858u32) then (Unicode.is_id_continue_207 cp) else (Unicode.is_id_continue_210 cp)
+def Unicode.is_id_continue_212 (cp : U32) : Bool :=
+    if (U32.lt cp 2835u32) then (Unicode.is_id_continue_206 cp) else (Unicode.is_id_continue_211 cp)
+def Unicode.is_id_continue_213 (cp : U32) : Bool :=
+    if (U32.lt cp 2817u32) then (Unicode.is_id_continue_201 cp) else (Unicode.is_id_continue_212 cp)
+def Unicode.is_id_continue_214 (cp : U32) : Bool :=
+    if (U32.lt 2868u32 cp) then (U32.lt cp 2874u32) else false
+def Unicode.is_id_continue_215 (cp : U32) : Bool :=
+    if (U32.lt 2875u32 cp) then (U32.lt cp 2885u32) else false
+def Unicode.is_id_continue_216 (cp : U32) : Bool :=
+    if (U32.lt 2886u32 cp) then (U32.lt cp 2889u32) else false
+def Unicode.is_id_continue_217 (cp : U32) : Bool :=
+    if (U32.lt cp 2887u32) then (Unicode.is_id_continue_215 cp) else (Unicode.is_id_continue_216 cp)
+def Unicode.is_id_continue_218 (cp : U32) : Bool :=
+    if (U32.lt cp 2876u32) then (Unicode.is_id_continue_214 cp) else (Unicode.is_id_continue_217 cp)
+def Unicode.is_id_continue_219 (cp : U32) : Bool :=
+    if (U32.lt 2890u32 cp) then (U32.lt cp 2894u32) else false
+def Unicode.is_id_continue_220 (cp : U32) : Bool :=
+    if (U32.lt 2900u32 cp) then (U32.lt cp 2904u32) else false
+def Unicode.is_id_continue_221 (cp : U32) : Bool :=
+    if (U32.lt 2907u32 cp) then (U32.lt cp 2910u32) else false
+def Unicode.is_id_continue_222 (cp : U32) : Bool :=
+    if (U32.lt cp 2908u32) then (Unicode.is_id_continue_220 cp) else (Unicode.is_id_continue_221 cp)
+def Unicode.is_id_continue_223 (cp : U32) : Bool :=
+    if (U32.lt cp 2901u32) then (Unicode.is_id_continue_219 cp) else (Unicode.is_id_continue_222 cp)
+def Unicode.is_id_continue_224 (cp : U32) : Bool :=
+    if (U32.lt cp 2891u32) then (Unicode.is_id_continue_218 cp) else (Unicode.is_id_continue_223 cp)
+def Unicode.is_id_continue_225 (cp : U32) : Bool :=
+    if (U32.lt 2910u32 cp) then (U32.lt cp 2916u32) else false
+def Unicode.is_id_continue_226 (cp : U32) : Bool :=
+    if (U32.lt 2917u32 cp) then (U32.lt cp 2928u32) else false
+def Unicode.is_id_continue_227 (cp : U32) : Bool :=
+    (U32.beq cp 2929u32)
+def Unicode.is_id_continue_228 (cp : U32) : Bool :=
+    if (U32.lt cp 2929u32) then (Unicode.is_id_continue_226 cp) else (Unicode.is_id_continue_227 cp)
+def Unicode.is_id_continue_229 (cp : U32) : Bool :=
+    if (U32.lt cp 2918u32) then (Unicode.is_id_continue_225 cp) else (Unicode.is_id_continue_228 cp)
+def Unicode.is_id_continue_230 (cp : U32) : Bool :=
+    if (U32.lt 2945u32 cp) then (U32.lt cp 2948u32) else false
+def Unicode.is_id_continue_231 (cp : U32) : Bool :=
+    if (U32.lt 2948u32 cp) then (U32.lt cp 2955u32) else false
+def Unicode.is_id_continue_232 (cp : U32) : Bool :=
+    if (U32.lt 2957u32 cp) then (U32.lt cp 2961u32) else false
+def Unicode.is_id_continue_233 (cp : U32) : Bool :=
+    if (U32.lt cp 2958u32) then (Unicode.is_id_continue_231 cp) else (Unicode.is_id_continue_232 cp)
+def Unicode.is_id_continue_234 (cp : U32) : Bool :=
+    if (U32.lt cp 2949u32) then (Unicode.is_id_continue_230 cp) else (Unicode.is_id_continue_233 cp)
+def Unicode.is_id_continue_235 (cp : U32) : Bool :=
+    if (U32.lt cp 2946u32) then (Unicode.is_id_continue_229 cp) else (Unicode.is_id_continue_234 cp)
+def Unicode.is_id_continue_236 (cp : U32) : Bool :=
+    if (U32.lt cp 2911u32) then (Unicode.is_id_continue_224 cp) else (Unicode.is_id_continue_235 cp)
+def Unicode.is_id_continue_237 (cp : U32) : Bool :=
+    if (U32.lt cp 2869u32) then (Unicode.is_id_continue_213 cp) else (Unicode.is_id_continue_236 cp)
+def Unicode.is_id_continue_238 (cp : U32) : Bool :=
+    if (U32.lt 2961u32 cp) then (U32.lt cp 2966u32) else false
+def Unicode.is_id_continue_239 (cp : U32) : Bool :=
+    if (U32.lt 2968u32 cp) then (U32.lt cp 2971u32) else false
+def Unicode.is_id_continue_240 (cp : U32) : Bool :=
+    (U32.beq cp 2972u32)
+def Unicode.is_id_continue_241 (cp : U32) : Bool :=
+    if (U32.lt cp 2972u32) then (Unicode.is_id_continue_239 cp) else (Unicode.is_id_continue_240 cp)
+def Unicode.is_id_continue_242 (cp : U32) : Bool :=
+    if (U32.lt cp 2969u32) then (Unicode.is_id_continue_238 cp) else (Unicode.is_id_continue_241 cp)
+def Unicode.is_id_continue_243 (cp : U32) : Bool :=
+    if (U32.lt 2973u32 cp) then (U32.lt cp 2976u32) else false
+def Unicode.is_id_continue_244 (cp : U32) : Bool :=
+    if (U32.lt 2978u32 cp) then (U32.lt cp 2981u32) else false
+def Unicode.is_id_continue_245 (cp : U32) : Bool :=
+    if (U32.lt 2983u32 cp) then (U32.lt cp 2987u32) else false
+def Unicode.is_id_continue_246 (cp : U32) : Bool :=
+    if (U32.lt cp 2984u32) then (Unicode.is_id_continue_244 cp) else (Unicode.is_id_continue_245 cp)
+def Unicode.is_id_continue_247 (cp : U32) : Bool :=
+    if (U32.lt cp 2979u32) then (Unicode.is_id_continue_243 cp) else (Unicode.is_id_continue_246 cp)
+def Unicode.is_id_continue_248 (cp : U32) : Bool :=
+    if (U32.lt cp 2974u32) then (Unicode.is_id_continue_242 cp) else (Unicode.is_id_continue_247 cp)
+def Unicode.is_id_continue_249 (cp : U32) : Bool :=
+    if (U32.lt 2989u32 cp) then (U32.lt cp 3002u32) else false
+def Unicode.is_id_continue_250 (cp : U32) : Bool :=
+    if (U32.lt 3005u32 cp) then (U32.lt cp 3011u32) else false
+def Unicode.is_id_continue_251 (cp : U32) : Bool :=
+    if (U32.lt 3013u32 cp) then (U32.lt cp 3017u32) else false
+def Unicode.is_id_continue_252 (cp : U32) : Bool :=
+    if (U32.lt cp 3014u32) then (Unicode.is_id_continue_250 cp) else (Unicode.is_id_continue_251 cp)
+def Unicode.is_id_continue_253 (cp : U32) : Bool :=
+    if (U32.lt cp 3006u32) then (Unicode.is_id_continue_249 cp) else (Unicode.is_id_continue_252 cp)
+def Unicode.is_id_continue_254 (cp : U32) : Bool :=
+    if (U32.lt 3017u32 cp) then (U32.lt cp 3022u32) else false
+def Unicode.is_id_continue_255 (cp : U32) : Bool :=
+    (U32.beq cp 3024u32)
+def Unicode.is_id_continue_256 (cp : U32) : Bool :=
+    (U32.beq cp 3031u32)
+def Unicode.is_id_continue_257 (cp : U32) : Bool :=
+    if (U32.lt cp 3031u32) then (Unicode.is_id_continue_255 cp) else (Unicode.is_id_continue_256 cp)
+def Unicode.is_id_continue_258 (cp : U32) : Bool :=
+    if (U32.lt cp 3024u32) then (Unicode.is_id_continue_254 cp) else (Unicode.is_id_continue_257 cp)
+def Unicode.is_id_continue_259 (cp : U32) : Bool :=
+    if (U32.lt cp 3018u32) then (Unicode.is_id_continue_253 cp) else (Unicode.is_id_continue_258 cp)
+def Unicode.is_id_continue_260 (cp : U32) : Bool :=
+    if (U32.lt cp 2990u32) then (Unicode.is_id_continue_248 cp) else (Unicode.is_id_continue_259 cp)
+def Unicode.is_id_continue_261 (cp : U32) : Bool :=
+    if (U32.lt 3045u32 cp) then (U32.lt cp 3056u32) else false
+def Unicode.is_id_continue_262 (cp : U32) : Bool :=
+    if (U32.lt 3071u32 cp) then (U32.lt cp 3085u32) else false
+def Unicode.is_id_continue_263 (cp : U32) : Bool :=
+    if (U32.lt 3085u32 cp) then (U32.lt cp 3089u32) else false
+def Unicode.is_id_continue_264 (cp : U32) : Bool :=
+    if (U32.lt cp 3086u32) then (Unicode.is_id_continue_262 cp) else (Unicode.is_id_continue_263 cp)
+def Unicode.is_id_continue_265 (cp : U32) : Bool :=
+    if (U32.lt cp 3072u32) then (Unicode.is_id_continue_261 cp) else (Unicode.is_id_continue_264 cp)
+def Unicode.is_id_continue_266 (cp : U32) : Bool :=
+    if (U32.lt 3089u32 cp) then (U32.lt cp 3113u32) else false
+def Unicode.is_id_continue_267 (cp : U32) : Bool :=
+    if (U32.lt 3113u32 cp) then (U32.lt cp 3130u32) else false
+def Unicode.is_id_continue_268 (cp : U32) : Bool :=
+    if (U32.lt 3131u32 cp) then (U32.lt cp 3141u32) else false
+def Unicode.is_id_continue_269 (cp : U32) : Bool :=
+    if (U32.lt cp 3132u32) then (Unicode.is_id_continue_267 cp) else (Unicode.is_id_continue_268 cp)
+def Unicode.is_id_continue_270 (cp : U32) : Bool :=
+    if (U32.lt cp 3114u32) then (Unicode.is_id_continue_266 cp) else (Unicode.is_id_continue_269 cp)
+def Unicode.is_id_continue_271 (cp : U32) : Bool :=
+    if (U32.lt cp 3090u32) then (Unicode.is_id_continue_265 cp) else (Unicode.is_id_continue_270 cp)
+def Unicode.is_id_continue_272 (cp : U32) : Bool :=
+    if (U32.lt 3141u32 cp) then (U32.lt cp 3145u32) else false
+def Unicode.is_id_continue_273 (cp : U32) : Bool :=
+    if (U32.lt 3145u32 cp) then (U32.lt cp 3150u32) else false
+def Unicode.is_id_continue_274 (cp : U32) : Bool :=
+    if (U32.lt 3156u32 cp) then (U32.lt cp 3159u32) else false
+def Unicode.is_id_continue_275 (cp : U32) : Bool :=
+    if (U32.lt cp 3157u32) then (Unicode.is_id_continue_273 cp) else (Unicode.is_id_continue_274 cp)
+def Unicode.is_id_continue_276 (cp : U32) : Bool :=
+    if (U32.lt cp 3146u32) then (Unicode.is_id_continue_272 cp) else (Unicode.is_id_continue_275 cp)
+def Unicode.is_id_continue_277 (cp : U32) : Bool :=
+    if (U32.lt 3159u32 cp) then (U32.lt cp 3163u32) else false
+def Unicode.is_id_continue_278 (cp : U32) : Bool :=
+    (U32.beq cp 3165u32)
+def Unicode.is_id_continue_279 (cp : U32) : Bool :=
+    if (U32.lt 3167u32 cp) then (U32.lt cp 3172u32) else false
+def Unicode.is_id_continue_280 (cp : U32) : Bool :=
+    if (U32.lt cp 3168u32) then (Unicode.is_id_continue_278 cp) else (Unicode.is_id_continue_279 cp)
+def Unicode.is_id_continue_281 (cp : U32) : Bool :=
+    if (U32.lt cp 3165u32) then (Unicode.is_id_continue_277 cp) else (Unicode.is_id_continue_280 cp)
+def Unicode.is_id_continue_282 (cp : U32) : Bool :=
+    if (U32.lt cp 3160u32) then (Unicode.is_id_continue_276 cp) else (Unicode.is_id_continue_281 cp)
+def Unicode.is_id_continue_283 (cp : U32) : Bool :=
+    if (U32.lt cp 3142u32) then (Unicode.is_id_continue_271 cp) else (Unicode.is_id_continue_282 cp)
+def Unicode.is_id_continue_284 (cp : U32) : Bool :=
+    if (U32.lt cp 3046u32) then (Unicode.is_id_continue_260 cp) else (Unicode.is_id_continue_283 cp)
+def Unicode.is_id_continue_285 (cp : U32) : Bool :=
+    if (U32.lt cp 2962u32) then (Unicode.is_id_continue_237 cp) else (Unicode.is_id_continue_284 cp)
+def Unicode.is_id_continue_286 (cp : U32) : Bool :=
+    if (U32.lt 3173u32 cp) then (U32.lt cp 3184u32) else false
+def Unicode.is_id_continue_287 (cp : U32) : Bool :=
+    if (U32.lt 3199u32 cp) then (U32.lt cp 3204u32) else false
+def Unicode.is_id_continue_288 (cp : U32) : Bool :=
+    if (U32.lt 3204u32 cp) then (U32.lt cp 3213u32) else false
+def Unicode.is_id_continue_289 (cp : U32) : Bool :=
+    if (U32.lt cp 3205u32) then (Unicode.is_id_continue_287 cp) else (Unicode.is_id_continue_288 cp)
+def Unicode.is_id_continue_290 (cp : U32) : Bool :=
+    if (U32.lt cp 3200u32) then (Unicode.is_id_continue_286 cp) else (Unicode.is_id_continue_289 cp)
+def Unicode.is_id_continue_291 (cp : U32) : Bool :=
+    if (U32.lt 3213u32 cp) then (U32.lt cp 3217u32) else false
+def Unicode.is_id_continue_292 (cp : U32) : Bool :=
+    if (U32.lt 3217u32 cp) then (U32.lt cp 3241u32) else false
+def Unicode.is_id_continue_293 (cp : U32) : Bool :=
+    if (U32.lt 3241u32 cp) then (U32.lt cp 3252u32) else false
+def Unicode.is_id_continue_294 (cp : U32) : Bool :=
+    if (U32.lt cp 3242u32) then (Unicode.is_id_continue_292 cp) else (Unicode.is_id_continue_293 cp)
+def Unicode.is_id_continue_295 (cp : U32) : Bool :=
+    if (U32.lt cp 3218u32) then (Unicode.is_id_continue_291 cp) else (Unicode.is_id_continue_294 cp)
+def Unicode.is_id_continue_296 (cp : U32) : Bool :=
+    if (U32.lt cp 3214u32) then (Unicode.is_id_continue_290 cp) else (Unicode.is_id_continue_295 cp)
+def Unicode.is_id_continue_297 (cp : U32) : Bool :=
+    if (U32.lt 3252u32 cp) then (U32.lt cp 3258u32) else false
+def Unicode.is_id_continue_298 (cp : U32) : Bool :=
+    if (U32.lt 3259u32 cp) then (U32.lt cp 3269u32) else false
+def Unicode.is_id_continue_299 (cp : U32) : Bool :=
+    if (U32.lt 3269u32 cp) then (U32.lt cp 3273u32) else false
+def Unicode.is_id_continue_300 (cp : U32) : Bool :=
+    if (U32.lt cp 3270u32) then (Unicode.is_id_continue_298 cp) else (Unicode.is_id_continue_299 cp)
+def Unicode.is_id_continue_301 (cp : U32) : Bool :=
+    if (U32.lt cp 3260u32) then (Unicode.is_id_continue_297 cp) else (Unicode.is_id_continue_300 cp)
+def Unicode.is_id_continue_302 (cp : U32) : Bool :=
+    if (U32.lt 3273u32 cp) then (U32.lt cp 3278u32) else false
+def Unicode.is_id_continue_303 (cp : U32) : Bool :=
+    if (U32.lt 3284u32 cp) then (U32.lt cp 3287u32) else false
+def Unicode.is_id_continue_304 (cp : U32) : Bool :=
+    if (U32.lt 3292u32 cp) then (U32.lt cp 3295u32) else false
+def Unicode.is_id_continue_305 (cp : U32) : Bool :=
+    if (U32.lt cp 3293u32) then (Unicode.is_id_continue_303 cp) else (Unicode.is_id_continue_304 cp)
+def Unicode.is_id_continue_306 (cp : U32) : Bool :=
+    if (U32.lt cp 3285u32) then (Unicode.is_id_continue_302 cp) else (Unicode.is_id_continue_305 cp)
+def Unicode.is_id_continue_307 (cp : U32) : Bool :=
+    if (U32.lt cp 3274u32) then (Unicode.is_id_continue_301 cp) else (Unicode.is_id_continue_306 cp)
+def Unicode.is_id_continue_308 (cp : U32) : Bool :=
+    if (U32.lt cp 3253u32) then (Unicode.is_id_continue_296 cp) else (Unicode.is_id_continue_307 cp)
+def Unicode.is_id_continue_309 (cp : U32) : Bool :=
+    if (U32.lt 3295u32 cp) then (U32.lt cp 3300u32) else false
+def Unicode.is_id_continue_310 (cp : U32) : Bool :=
+    if (U32.lt 3301u32 cp) then (U32.lt cp 3312u32) else false
+def Unicode.is_id_continue_311 (cp : U32) : Bool :=
+    if (U32.lt 3312u32 cp) then (U32.lt cp 3316u32) else false
+def Unicode.is_id_continue_312 (cp : U32) : Bool :=
+    if (U32.lt cp 3313u32) then (Unicode.is_id_continue_310 cp) else (Unicode.is_id_continue_311 cp)
+def Unicode.is_id_continue_313 (cp : U32) : Bool :=
+    if (U32.lt cp 3302u32) then (Unicode.is_id_continue_309 cp) else (Unicode.is_id_continue_312 cp)
+def Unicode.is_id_continue_314 (cp : U32) : Bool :=
+    if (U32.lt 3327u32 cp) then (U32.lt cp 3341u32) else false
+def Unicode.is_id_continue_315 (cp : U32) : Bool :=
+    if (U32.lt 3341u32 cp) then (U32.lt cp 3345u32) else false
+def Unicode.is_id_continue_316 (cp : U32) : Bool :=
+    if (U32.lt 3345u32 cp) then (U32.lt cp 3397u32) else false
+def Unicode.is_id_continue_317 (cp : U32) : Bool :=
+    if (U32.lt cp 3346u32) then (Unicode.is_id_continue_315 cp) else (Unicode.is_id_continue_316 cp)
+def Unicode.is_id_continue_318 (cp : U32) : Bool :=
+    if (U32.lt cp 3342u32) then (Unicode.is_id_continue_314 cp) else (Unicode.is_id_continue_317 cp)
+def Unicode.is_id_continue_319 (cp : U32) : Bool :=
+    if (U32.lt cp 3328u32) then (Unicode.is_id_continue_313 cp) else (Unicode.is_id_continue_318 cp)
+def Unicode.is_id_continue_320 (cp : U32) : Bool :=
+    if (U32.lt 3397u32 cp) then (U32.lt cp 3401u32) else false
+def Unicode.is_id_continue_321 (cp : U32) : Bool :=
+    if (U32.lt 3401u32 cp) then (U32.lt cp 3407u32) else false
+def Unicode.is_id_continue_322 (cp : U32) : Bool :=
+    if (U32.lt 3411u32 cp) then (U32.lt cp 3416u32) else false
+def Unicode.is_id_continue_323 (cp : U32) : Bool :=
+    if (U32.lt cp 3412u32) then (Unicode.is_id_continue_321 cp) else (Unicode.is_id_continue_322 cp)
+def Unicode.is_id_continue_324 (cp : U32) : Bool :=
+    if (U32.lt cp 3402u32) then (Unicode.is_id_continue_320 cp) else (Unicode.is_id_continue_323 cp)
+def Unicode.is_id_continue_325 (cp : U32) : Bool :=
+    if (U32.lt 3422u32 cp) then (U32.lt cp 3428u32) else false
+def Unicode.is_id_continue_326 (cp : U32) : Bool :=
+    if (U32.lt 3429u32 cp) then (U32.lt cp 3440u32) else false
+def Unicode.is_id_continue_327 (cp : U32) : Bool :=
+    if (U32.lt 3449u32 cp) then (U32.lt cp 3456u32) else false
+def Unicode.is_id_continue_328 (cp : U32) : Bool :=
+    if (U32.lt cp 3450u32) then (Unicode.is_id_continue_326 cp) else (Unicode.is_id_continue_327 cp)
+def Unicode.is_id_continue_329 (cp : U32) : Bool :=
+    if (U32.lt cp 3430u32) then (Unicode.is_id_continue_325 cp) else (Unicode.is_id_continue_328 cp)
+def Unicode.is_id_continue_330 (cp : U32) : Bool :=
+    if (U32.lt cp 3423u32) then (Unicode.is_id_continue_324 cp) else (Unicode.is_id_continue_329 cp)
+def Unicode.is_id_continue_331 (cp : U32) : Bool :=
+    if (U32.lt cp 3398u32) then (Unicode.is_id_continue_319 cp) else (Unicode.is_id_continue_330 cp)
+def Unicode.is_id_continue_332 (cp : U32) : Bool :=
+    if (U32.lt cp 3296u32) then (Unicode.is_id_continue_308 cp) else (Unicode.is_id_continue_331 cp)
+def Unicode.is_id_continue_333 (cp : U32) : Bool :=
+    if (U32.lt 3456u32 cp) then (U32.lt cp 3460u32) else false
+def Unicode.is_id_continue_334 (cp : U32) : Bool :=
+    if (U32.lt 3460u32 cp) then (U32.lt cp 3479u32) else false
+def Unicode.is_id_continue_335 (cp : U32) : Bool :=
+    if (U32.lt 3481u32 cp) then (U32.lt cp 3506u32) else false
+def Unicode.is_id_continue_336 (cp : U32) : Bool :=
+    if (U32.lt cp 3482u32) then (Unicode.is_id_continue_334 cp) else (Unicode.is_id_continue_335 cp)
+def Unicode.is_id_continue_337 (cp : U32) : Bool :=
+    if (U32.lt cp 3461u32) then (Unicode.is_id_continue_333 cp) else (Unicode.is_id_continue_336 cp)
+def Unicode.is_id_continue_338 (cp : U32) : Bool :=
+    if (U32.lt 3506u32 cp) then (U32.lt cp 3516u32) else false
+def Unicode.is_id_continue_339 (cp : U32) : Bool :=
+    (U32.beq cp 3517u32)
+def Unicode.is_id_continue_340 (cp : U32) : Bool :=
+    if (U32.lt 3519u32 cp) then (U32.lt cp 3527u32) else false
+def Unicode.is_id_continue_341 (cp : U32) : Bool :=
+    if (U32.lt cp 3520u32) then (Unicode.is_id_continue_339 cp) else (Unicode.is_id_continue_340 cp)
+def Unicode.is_id_continue_342 (cp : U32) : Bool :=
+    if (U32.lt cp 3517u32) then (Unicode.is_id_continue_338 cp) else (Unicode.is_id_continue_341 cp)
+def Unicode.is_id_continue_343 (cp : U32) : Bool :=
+    if (U32.lt cp 3507u32) then (Unicode.is_id_continue_337 cp) else (Unicode.is_id_continue_342 cp)
+def Unicode.is_id_continue_344 (cp : U32) : Bool :=
+    (U32.beq cp 3530u32)
+def Unicode.is_id_continue_345 (cp : U32) : Bool :=
+    if (U32.lt 3534u32 cp) then (U32.lt cp 3541u32) else false
+def Unicode.is_id_continue_346 (cp : U32) : Bool :=
+    (U32.beq cp 3542u32)
+def Unicode.is_id_continue_347 (cp : U32) : Bool :=
+    if (U32.lt cp 3542u32) then (Unicode.is_id_continue_345 cp) else (Unicode.is_id_continue_346 cp)
+def Unicode.is_id_continue_348 (cp : U32) : Bool :=
+    if (U32.lt cp 3535u32) then (Unicode.is_id_continue_344 cp) else (Unicode.is_id_continue_347 cp)
+def Unicode.is_id_continue_349 (cp : U32) : Bool :=
+    if (U32.lt 3543u32 cp) then (U32.lt cp 3552u32) else false
+def Unicode.is_id_continue_350 (cp : U32) : Bool :=
+    if (U32.lt 3557u32 cp) then (U32.lt cp 3568u32) else false
+def Unicode.is_id_continue_351 (cp : U32) : Bool :=
+    if (U32.lt 3569u32 cp) then (U32.lt cp 3572u32) else false
+def Unicode.is_id_continue_352 (cp : U32) : Bool :=
+    if (U32.lt cp 3570u32) then (Unicode.is_id_continue_350 cp) else (Unicode.is_id_continue_351 cp)
+def Unicode.is_id_continue_353 (cp : U32) : Bool :=
+    if (U32.lt cp 3558u32) then (Unicode.is_id_continue_349 cp) else (Unicode.is_id_continue_352 cp)
+def Unicode.is_id_continue_354 (cp : U32) : Bool :=
+    if (U32.lt cp 3544u32) then (Unicode.is_id_continue_348 cp) else (Unicode.is_id_continue_353 cp)
+def Unicode.is_id_continue_355 (cp : U32) : Bool :=
+    if (U32.lt cp 3530u32) then (Unicode.is_id_continue_343 cp) else (Unicode.is_id_continue_354 cp)
+def Unicode.is_id_continue_356 (cp : U32) : Bool :=
+    if (U32.lt 3584u32 cp) then (U32.lt cp 3643u32) else false
+def Unicode.is_id_continue_357 (cp : U32) : Bool :=
+    if (U32.lt 3647u32 cp) then (U32.lt cp 3663u32) else false
+def Unicode.is_id_continue_358 (cp : U32) : Bool :=
+    if (U32.lt 3663u32 cp) then (U32.lt cp 3674u32) else false
+def Unicode.is_id_continue_359 (cp : U32) : Bool :=
+    if (U32.lt cp 3664u32) then (Unicode.is_id_continue_357 cp) else (Unicode.is_id_continue_358 cp)
+def Unicode.is_id_continue_360 (cp : U32) : Bool :=
+    if (U32.lt cp 3648u32) then (Unicode.is_id_continue_356 cp) else (Unicode.is_id_continue_359 cp)
+def Unicode.is_id_continue_361 (cp : U32) : Bool :=
+    if (U32.lt 3712u32 cp) then (U32.lt cp 3715u32) else false
+def Unicode.is_id_continue_362 (cp : U32) : Bool :=
+    (U32.beq cp 3716u32)
+def Unicode.is_id_continue_363 (cp : U32) : Bool :=
+    if (U32.lt 3717u32 cp) then (U32.lt cp 3723u32) else false
+def Unicode.is_id_continue_364 (cp : U32) : Bool :=
+    if (U32.lt cp 3718u32) then (Unicode.is_id_continue_362 cp) else (Unicode.is_id_continue_363 cp)
+def Unicode.is_id_continue_365 (cp : U32) : Bool :=
+    if (U32.lt cp 3716u32) then (Unicode.is_id_continue_361 cp) else (Unicode.is_id_continue_364 cp)
+def Unicode.is_id_continue_366 (cp : U32) : Bool :=
+    if (U32.lt cp 3713u32) then (Unicode.is_id_continue_360 cp) else (Unicode.is_id_continue_365 cp)
+def Unicode.is_id_continue_367 (cp : U32) : Bool :=
+    if (U32.lt 3723u32 cp) then (U32.lt cp 3748u32) else false
+def Unicode.is_id_continue_368 (cp : U32) : Bool :=
+    (U32.beq cp 3749u32)
+def Unicode.is_id_continue_369 (cp : U32) : Bool :=
+    if (U32.lt 3750u32 cp) then (U32.lt cp 3774u32) else false
+def Unicode.is_id_continue_370 (cp : U32) : Bool :=
+    if (U32.lt cp 3751u32) then (Unicode.is_id_continue_368 cp) else (Unicode.is_id_continue_369 cp)
+def Unicode.is_id_continue_371 (cp : U32) : Bool :=
+    if (U32.lt cp 3749u32) then (Unicode.is_id_continue_367 cp) else (Unicode.is_id_continue_370 cp)
+def Unicode.is_id_continue_372 (cp : U32) : Bool :=
+    if (U32.lt 3775u32 cp) then (U32.lt cp 3781u32) else false
+def Unicode.is_id_continue_373 (cp : U32) : Bool :=
+    (U32.beq cp 3782u32)
+def Unicode.is_id_continue_374 (cp : U32) : Bool :=
+    if (U32.lt 3783u32 cp) then (U32.lt cp 3791u32) else false
+def Unicode.is_id_continue_375 (cp : U32) : Bool :=
+    if (U32.lt cp 3784u32) then (Unicode.is_id_continue_373 cp) else (Unicode.is_id_continue_374 cp)
+def Unicode.is_id_continue_376 (cp : U32) : Bool :=
+    if (U32.lt cp 3782u32) then (Unicode.is_id_continue_372 cp) else (Unicode.is_id_continue_375 cp)
+def Unicode.is_id_continue_377 (cp : U32) : Bool :=
+    if (U32.lt cp 3776u32) then (Unicode.is_id_continue_371 cp) else (Unicode.is_id_continue_376 cp)
+def Unicode.is_id_continue_378 (cp : U32) : Bool :=
+    if (U32.lt cp 3724u32) then (Unicode.is_id_continue_366 cp) else (Unicode.is_id_continue_377 cp)
+def Unicode.is_id_continue_379 (cp : U32) : Bool :=
+    if (U32.lt cp 3585u32) then (Unicode.is_id_continue_355 cp) else (Unicode.is_id_continue_378 cp)
+def Unicode.is_id_continue_380 (cp : U32) : Bool :=
+    if (U32.lt cp 3457u32) then (Unicode.is_id_continue_332 cp) else (Unicode.is_id_continue_379 cp)
+def Unicode.is_id_continue_381 (cp : U32) : Bool :=
+    if (U32.lt cp 3174u32) then (Unicode.is_id_continue_285 cp) else (Unicode.is_id_continue_380 cp)
+def Unicode.is_id_continue_382 (cp : U32) : Bool :=
+    if (U32.lt cp 2759u32) then (Unicode.is_id_continue_190 cp) else (Unicode.is_id_continue_381 cp)
+def Unicode.is_id_continue_383 (cp : U32) : Bool :=
+    if (U32.lt 3791u32 cp) then (U32.lt cp 3802u32) else false
+def Unicode.is_id_continue_384 (cp : U32) : Bool :=
+    if (U32.lt 3803u32 cp) then (U32.lt cp 3808u32) else false
+def Unicode.is_id_continue_385 (cp : U32) : Bool :=
+    (U32.beq cp 3840u32)
+def Unicode.is_id_continue_386 (cp : U32) : Bool :=
+    if (U32.lt cp 3840u32) then (Unicode.is_id_continue_384 cp) else (Unicode.is_id_continue_385 cp)
+def Unicode.is_id_continue_387 (cp : U32) : Bool :=
+    if (U32.lt cp 3804u32) then (Unicode.is_id_continue_383 cp) else (Unicode.is_id_continue_386 cp)
+def Unicode.is_id_continue_388 (cp : U32) : Bool :=
+    if (U32.lt 3863u32 cp) then (U32.lt cp 3866u32) else false
+def Unicode.is_id_continue_389 (cp : U32) : Bool :=
+    if (U32.lt 3871u32 cp) then (U32.lt cp 3882u32) else false
+def Unicode.is_id_continue_390 (cp : U32) : Bool :=
+    (U32.beq cp 3893u32)
+def Unicode.is_id_continue_391 (cp : U32) : Bool :=
+    if (U32.lt cp 3893u32) then (Unicode.is_id_continue_389 cp) else (Unicode.is_id_continue_390 cp)
+def Unicode.is_id_continue_392 (cp : U32) : Bool :=
+    if (U32.lt cp 3872u32) then (Unicode.is_id_continue_388 cp) else (Unicode.is_id_continue_391 cp)
+def Unicode.is_id_continue_393 (cp : U32) : Bool :=
+    if (U32.lt cp 3864u32) then (Unicode.is_id_continue_387 cp) else (Unicode.is_id_continue_392 cp)
+def Unicode.is_id_continue_394 (cp : U32) : Bool :=
+    (U32.beq cp 3895u32)
+def Unicode.is_id_continue_395 (cp : U32) : Bool :=
+    (U32.beq cp 3897u32)
+def Unicode.is_id_continue_396 (cp : U32) : Bool :=
+    if (U32.lt 3901u32 cp) then (U32.lt cp 3912u32) else false
+def Unicode.is_id_continue_397 (cp : U32) : Bool :=
+    if (U32.lt cp 3902u32) then (Unicode.is_id_continue_395 cp) else (Unicode.is_id_continue_396 cp)
+def Unicode.is_id_continue_398 (cp : U32) : Bool :=
+    if (U32.lt cp 3897u32) then (Unicode.is_id_continue_394 cp) else (Unicode.is_id_continue_397 cp)
+def Unicode.is_id_continue_399 (cp : U32) : Bool :=
+    if (U32.lt 3912u32 cp) then (U32.lt cp 3949u32) else false
+def Unicode.is_id_continue_400 (cp : U32) : Bool :=
+    if (U32.lt 3952u32 cp) then (U32.lt cp 3973u32) else false
+def Unicode.is_id_continue_401 (cp : U32) : Bool :=
+    if (U32.lt 3973u32 cp) then (U32.lt cp 3992u32) else false
+def Unicode.is_id_continue_402 (cp : U32) : Bool :=
+    if (U32.lt cp 3974u32) then (Unicode.is_id_continue_400 cp) else (Unicode.is_id_continue_401 cp)
+def Unicode.is_id_continue_403 (cp : U32) : Bool :=
+    if (U32.lt cp 3953u32) then (Unicode.is_id_continue_399 cp) else (Unicode.is_id_continue_402 cp)
+def Unicode.is_id_continue_404 (cp : U32) : Bool :=
+    if (U32.lt cp 3913u32) then (Unicode.is_id_continue_398 cp) else (Unicode.is_id_continue_403 cp)
+def Unicode.is_id_continue_405 (cp : U32) : Bool :=
+    if (U32.lt cp 3895u32) then (Unicode.is_id_continue_393 cp) else (Unicode.is_id_continue_404 cp)
+def Unicode.is_id_continue_406 (cp : U32) : Bool :=
+    if (U32.lt 3992u32 cp) then (U32.lt cp 4029u32) else false
+def Unicode.is_id_continue_407 (cp : U32) : Bool :=
+    (U32.beq cp 4038u32)
+def Unicode.is_id_continue_408 (cp : U32) : Bool :=
+    if (U32.lt 4095u32 cp) then (U32.lt cp 4170u32) else false
+def Unicode.is_id_continue_409 (cp : U32) : Bool :=
+    if (U32.lt cp 4096u32) then (Unicode.is_id_continue_407 cp) else (Unicode.is_id_continue_408 cp)
+def Unicode.is_id_continue_410 (cp : U32) : Bool :=
+    if (U32.lt cp 4038u32) then (Unicode.is_id_continue_406 cp) else (Unicode.is_id_continue_409 cp)
+def Unicode.is_id_continue_411 (cp : U32) : Bool :=
+    if (U32.lt 4175u32 cp) then (U32.lt cp 4254u32) else false
+def Unicode.is_id_continue_412 (cp : U32) : Bool :=
+    if (U32.lt 4255u32 cp) then (U32.lt cp 4294u32) else false
+def Unicode.is_id_continue_413 (cp : U32) : Bool :=
+    (U32.beq cp 4295u32)
+def Unicode.is_id_continue_414 (cp : U32) : Bool :=
+    if (U32.lt cp 4295u32) then (Unicode.is_id_continue_412 cp) else (Unicode.is_id_continue_413 cp)
+def Unicode.is_id_continue_415 (cp : U32) : Bool :=
+    if (U32.lt cp 4256u32) then (Unicode.is_id_continue_411 cp) else (Unicode.is_id_continue_414 cp)
+def Unicode.is_id_continue_416 (cp : U32) : Bool :=
+    if (U32.lt cp 4176u32) then (Unicode.is_id_continue_410 cp) else (Unicode.is_id_continue_415 cp)
+def Unicode.is_id_continue_417 (cp : U32) : Bool :=
+    (U32.beq cp 4301u32)
+def Unicode.is_id_continue_418 (cp : U32) : Bool :=
+    if (U32.lt 4303u32 cp) then (U32.lt cp 4347u32) else false
+def Unicode.is_id_continue_419 (cp : U32) : Bool :=
+    if (U32.lt 4347u32 cp) then (U32.lt cp 4681u32) else false
+def Unicode.is_id_continue_420 (cp : U32) : Bool :=
+    if (U32.lt cp 4348u32) then (Unicode.is_id_continue_418 cp) else (Unicode.is_id_continue_419 cp)
+def Unicode.is_id_continue_421 (cp : U32) : Bool :=
+    if (U32.lt cp 4304u32) then (Unicode.is_id_continue_417 cp) else (Unicode.is_id_continue_420 cp)
+def Unicode.is_id_continue_422 (cp : U32) : Bool :=
+    if (U32.lt 4681u32 cp) then (U32.lt cp 4686u32) else false
+def Unicode.is_id_continue_423 (cp : U32) : Bool :=
+    if (U32.lt 4687u32 cp) then (U32.lt cp 4695u32) else false
+def Unicode.is_id_continue_424 (cp : U32) : Bool :=
+    (U32.beq cp 4696u32)
+def Unicode.is_id_continue_425 (cp : U32) : Bool :=
+    if (U32.lt cp 4696u32) then (Unicode.is_id_continue_423 cp) else (Unicode.is_id_continue_424 cp)
+def Unicode.is_id_continue_426 (cp : U32) : Bool :=
+    if (U32.lt cp 4688u32) then (Unicode.is_id_continue_422 cp) else (Unicode.is_id_continue_425 cp)
+def Unicode.is_id_continue_427 (cp : U32) : Bool :=
+    if (U32.lt cp 4682u32) then (Unicode.is_id_continue_421 cp) else (Unicode.is_id_continue_426 cp)
+def Unicode.is_id_continue_428 (cp : U32) : Bool :=
+    if (U32.lt cp 4301u32) then (Unicode.is_id_continue_416 cp) else (Unicode.is_id_continue_427 cp)
+def Unicode.is_id_continue_429 (cp : U32) : Bool :=
+    if (U32.lt cp 3993u32) then (Unicode.is_id_continue_405 cp) else (Unicode.is_id_continue_428 cp)
+def Unicode.is_id_continue_430 (cp : U32) : Bool :=
+    if (U32.lt 4697u32 cp) then (U32.lt cp 4702u32) else false
+def Unicode.is_id_continue_431 (cp : U32) : Bool :=
+    if (U32.lt 4703u32 cp) then (U32.lt cp 4745u32) else false
+def Unicode.is_id_continue_432 (cp : U32) : Bool :=
+    if (U32.lt 4745u32 cp) then (U32.lt cp 4750u32) else false
+def Unicode.is_id_continue_433 (cp : U32) : Bool :=
+    if (U32.lt cp 4746u32) then (Unicode.is_id_continue_431 cp) else (Unicode.is_id_continue_432 cp)
+def Unicode.is_id_continue_434 (cp : U32) : Bool :=
+    if (U32.lt cp 4704u32) then (Unicode.is_id_continue_430 cp) else (Unicode.is_id_continue_433 cp)
+def Unicode.is_id_continue_435 (cp : U32) : Bool :=
+    if (U32.lt 4751u32 cp) then (U32.lt cp 4785u32) else false
+def Unicode.is_id_continue_436 (cp : U32) : Bool :=
+    if (U32.lt 4785u32 cp) then (U32.lt cp 4790u32) else false
+def Unicode.is_id_continue_437 (cp : U32) : Bool :=
+    if (U32.lt 4791u32 cp) then (U32.lt cp 4799u32) else false
+def Unicode.is_id_continue_438 (cp : U32) : Bool :=
+    if (U32.lt cp 4792u32) then (Unicode.is_id_continue_436 cp) else (Unicode.is_id_continue_437 cp)
+def Unicode.is_id_continue_439 (cp : U32) : Bool :=
+    if (U32.lt cp 4786u32) then (Unicode.is_id_continue_435 cp) else (Unicode.is_id_continue_438 cp)
+def Unicode.is_id_continue_440 (cp : U32) : Bool :=
+    if (U32.lt cp 4752u32) then (Unicode.is_id_continue_434 cp) else (Unicode.is_id_continue_439 cp)
+def Unicode.is_id_continue_441 (cp : U32) : Bool :=
+    (U32.beq cp 4800u32)
+def Unicode.is_id_continue_442 (cp : U32) : Bool :=
+    if (U32.lt 4801u32 cp) then (U32.lt cp 4806u32) else false
+def Unicode.is_id_continue_443 (cp : U32) : Bool :=
+    if (U32.lt 4807u32 cp) then (U32.lt cp 4823u32) else false
+def Unicode.is_id_continue_444 (cp : U32) : Bool :=
+    if (U32.lt cp 4808u32) then (Unicode.is_id_continue_442 cp) else (Unicode.is_id_continue_443 cp)
+def Unicode.is_id_continue_445 (cp : U32) : Bool :=
+    if (U32.lt cp 4802u32) then (Unicode.is_id_continue_441 cp) else (Unicode.is_id_continue_444 cp)
+def Unicode.is_id_continue_446 (cp : U32) : Bool :=
+    if (U32.lt 4823u32 cp) then (U32.lt cp 4881u32) else false
+def Unicode.is_id_continue_447 (cp : U32) : Bool :=
+    if (U32.lt 4881u32 cp) then (U32.lt cp 4886u32) else false
+def Unicode.is_id_continue_448 (cp : U32) : Bool :=
+    if (U32.lt 4887u32 cp) then (U32.lt cp 4955u32) else false
+def Unicode.is_id_continue_449 (cp : U32) : Bool :=
+    if (U32.lt cp 4888u32) then (Unicode.is_id_continue_447 cp) else (Unicode.is_id_continue_448 cp)
+def Unicode.is_id_continue_450 (cp : U32) : Bool :=
+    if (U32.lt cp 4882u32) then (Unicode.is_id_continue_446 cp) else (Unicode.is_id_continue_449 cp)
+def Unicode.is_id_continue_451 (cp : U32) : Bool :=
+    if (U32.lt cp 4824u32) then (Unicode.is_id_continue_445 cp) else (Unicode.is_id_continue_450 cp)
+def Unicode.is_id_continue_452 (cp : U32) : Bool :=
+    if (U32.lt cp 4800u32) then (Unicode.is_id_continue_440 cp) else (Unicode.is_id_continue_451 cp)
+def Unicode.is_id_continue_453 (cp : U32) : Bool :=
+    if (U32.lt 4956u32 cp) then (U32.lt cp 4960u32) else false
+def Unicode.is_id_continue_454 (cp : U32) : Bool :=
+    if (U32.lt 4968u32 cp) then (U32.lt cp 4978u32) else false
+def Unicode.is_id_continue_455 (cp : U32) : Bool :=
+    if (U32.lt 4991u32 cp) then (U32.lt cp 5008u32) else false
+def Unicode.is_id_continue_456 (cp : U32) : Bool :=
+    if (U32.lt cp 4992u32) then (Unicode.is_id_continue_454 cp) else (Unicode.is_id_continue_455 cp)
+def Unicode.is_id_continue_457 (cp : U32) : Bool :=
+    if (U32.lt cp 4969u32) then (Unicode.is_id_continue_453 cp) else (Unicode.is_id_continue_456 cp)
+def Unicode.is_id_continue_458 (cp : U32) : Bool :=
+    if (U32.lt 5023u32 cp) then (U32.lt cp 5110u32) else false
+def Unicode.is_id_continue_459 (cp : U32) : Bool :=
+    if (U32.lt 5111u32 cp) then (U32.lt cp 5118u32) else false
+def Unicode.is_id_continue_460 (cp : U32) : Bool :=
+    if (U32.lt 5120u32 cp) then (U32.lt cp 5741u32) else false
+def Unicode.is_id_continue_461 (cp : U32) : Bool :=
+    if (U32.lt cp 5121u32) then (Unicode.is_id_continue_459 cp) else (Unicode.is_id_continue_460 cp)
+def Unicode.is_id_continue_462 (cp : U32) : Bool :=
+    if (U32.lt cp 5112u32) then (Unicode.is_id_continue_458 cp) else (Unicode.is_id_continue_461 cp)
+def Unicode.is_id_continue_463 (cp : U32) : Bool :=
+    if (U32.lt cp 5024u32) then (Unicode.is_id_continue_457 cp) else (Unicode.is_id_continue_462 cp)
+def Unicode.is_id_continue_464 (cp : U32) : Bool :=
+    if (U32.lt 5742u32 cp) then (U32.lt cp 5760u32) else false
+def Unicode.is_id_continue_465 (cp : U32) : Bool :=
+    if (U32.lt 5760u32 cp) then (U32.lt cp 5787u32) else false
+def Unicode.is_id_continue_466 (cp : U32) : Bool :=
+    if (U32.lt 5791u32 cp) then (U32.lt cp 5867u32) else false
+def Unicode.is_id_continue_467 (cp : U32) : Bool :=
+    if (U32.lt cp 5792u32) then (Unicode.is_id_continue_465 cp) else (Unicode.is_id_continue_466 cp)
+def Unicode.is_id_continue_468 (cp : U32) : Bool :=
+    if (U32.lt cp 5761u32) then (Unicode.is_id_continue_464 cp) else (Unicode.is_id_continue_467 cp)
+def Unicode.is_id_continue_469 (cp : U32) : Bool :=
+    if (U32.lt 5869u32 cp) then (U32.lt cp 5881u32) else false
+def Unicode.is_id_continue_470 (cp : U32) : Bool :=
+    if (U32.lt 5887u32 cp) then (U32.lt cp 5910u32) else false
+def Unicode.is_id_continue_471 (cp : U32) : Bool :=
+    if (U32.lt 5918u32 cp) then (U32.lt cp 5941u32) else false
+def Unicode.is_id_continue_472 (cp : U32) : Bool :=
+    if (U32.lt cp 5919u32) then (Unicode.is_id_continue_470 cp) else (Unicode.is_id_continue_471 cp)
+def Unicode.is_id_continue_473 (cp : U32) : Bool :=
+    if (U32.lt cp 5888u32) then (Unicode.is_id_continue_469 cp) else (Unicode.is_id_continue_472 cp)
+def Unicode.is_id_continue_474 (cp : U32) : Bool :=
+    if (U32.lt cp 5870u32) then (Unicode.is_id_continue_468 cp) else (Unicode.is_id_continue_473 cp)
+def Unicode.is_id_continue_475 (cp : U32) : Bool :=
+    if (U32.lt cp 5743u32) then (Unicode.is_id_continue_463 cp) else (Unicode.is_id_continue_474 cp)
+def Unicode.is_id_continue_476 (cp : U32) : Bool :=
+    if (U32.lt cp 4957u32) then (Unicode.is_id_continue_452 cp) else (Unicode.is_id_continue_475 cp)
+def Unicode.is_id_continue_477 (cp : U32) : Bool :=
+    if (U32.lt cp 4698u32) then (Unicode.is_id_continue_429 cp) else (Unicode.is_id_continue_476 cp)
+def Unicode.is_id_continue_478 (cp : U32) : Bool :=
+    if (U32.lt 5951u32 cp) then (U32.lt cp 5972u32) else false
+def Unicode.is_id_continue_479 (cp : U32) : Bool :=
+    if (U32.lt 5983u32 cp) then (U32.lt cp 5997u32) else false
+def Unicode.is_id_continue_480 (cp : U32) : Bool :=
+    if (U32.lt 5997u32 cp) then (U32.lt cp 6001u32) else false
+def Unicode.is_id_continue_481 (cp : U32) : Bool :=
+    if (U32.lt cp 5998u32) then (Unicode.is_id_continue_479 cp) else (Unicode.is_id_continue_480 cp)
+def Unicode.is_id_continue_482 (cp : U32) : Bool :=
+    if (U32.lt cp 5984u32) then (Unicode.is_id_continue_478 cp) else (Unicode.is_id_continue_481 cp)
+def Unicode.is_id_continue_483 (cp : U32) : Bool :=
+    if (U32.lt 6001u32 cp) then (U32.lt cp 6004u32) else false
+def Unicode.is_id_continue_484 (cp : U32) : Bool :=
+    if (U32.lt 6015u32 cp) then (U32.lt cp 6100u32) else false
+def Unicode.is_id_continue_485 (cp : U32) : Bool :=
+    (U32.beq cp 6103u32)
+def Unicode.is_id_continue_486 (cp : U32) : Bool :=
+    if (U32.lt cp 6103u32) then (Unicode.is_id_continue_484 cp) else (Unicode.is_id_continue_485 cp)
+def Unicode.is_id_continue_487 (cp : U32) : Bool :=
+    if (U32.lt cp 6016u32) then (Unicode.is_id_continue_483 cp) else (Unicode.is_id_continue_486 cp)
+def Unicode.is_id_continue_488 (cp : U32) : Bool :=
+    if (U32.lt cp 6002u32) then (Unicode.is_id_continue_482 cp) else (Unicode.is_id_continue_487 cp)
+def Unicode.is_id_continue_489 (cp : U32) : Bool :=
+    if (U32.lt 6107u32 cp) then (U32.lt cp 6110u32) else false
+def Unicode.is_id_continue_490 (cp : U32) : Bool :=
+    if (U32.lt 6111u32 cp) then (U32.lt cp 6122u32) else false
+def Unicode.is_id_continue_491 (cp : U32) : Bool :=
+    if (U32.lt 6154u32 cp) then (U32.lt cp 6158u32) else false
+def Unicode.is_id_continue_492 (cp : U32) : Bool :=
+    if (U32.lt cp 6155u32) then (Unicode.is_id_continue_490 cp) else (Unicode.is_id_continue_491 cp)
+def Unicode.is_id_continue_493 (cp : U32) : Bool :=
+    if (U32.lt cp 6112u32) then (Unicode.is_id_continue_489 cp) else (Unicode.is_id_continue_492 cp)
+def Unicode.is_id_continue_494 (cp : U32) : Bool :=
+    if (U32.lt 6158u32 cp) then (U32.lt cp 6170u32) else false
+def Unicode.is_id_continue_495 (cp : U32) : Bool :=
+    if (U32.lt 6175u32 cp) then (U32.lt cp 6265u32) else false
+def Unicode.is_id_continue_496 (cp : U32) : Bool :=
+    if (U32.lt 6271u32 cp) then (U32.lt cp 6315u32) else false
+def Unicode.is_id_continue_497 (cp : U32) : Bool :=
+    if (U32.lt cp 6272u32) then (Unicode.is_id_continue_495 cp) else (Unicode.is_id_continue_496 cp)
+def Unicode.is_id_continue_498 (cp : U32) : Bool :=
+    if (U32.lt cp 6176u32) then (Unicode.is_id_continue_494 cp) else (Unicode.is_id_continue_497 cp)
+def Unicode.is_id_continue_499 (cp : U32) : Bool :=
+    if (U32.lt cp 6159u32) then (Unicode.is_id_continue_493 cp) else (Unicode.is_id_continue_498 cp)
+def Unicode.is_id_continue_500 (cp : U32) : Bool :=
+    if (U32.lt cp 6108u32) then (Unicode.is_id_continue_488 cp) else (Unicode.is_id_continue_499 cp)
+def Unicode.is_id_continue_501 (cp : U32) : Bool :=
+    if (U32.lt 6319u32 cp) then (U32.lt cp 6390u32) else false
+def Unicode.is_id_continue_502 (cp : U32) : Bool :=
+    if (U32.lt 6399u32 cp) then (U32.lt cp 6431u32) else false
+def Unicode.is_id_continue_503 (cp : U32) : Bool :=
+    if (U32.lt 6431u32 cp) then (U32.lt cp 6444u32) else false
+def Unicode.is_id_continue_504 (cp : U32) : Bool :=
+    if (U32.lt cp 6432u32) then (Unicode.is_id_continue_502 cp) else (Unicode.is_id_continue_503 cp)
+def Unicode.is_id_continue_505 (cp : U32) : Bool :=
+    if (U32.lt cp 6400u32) then (Unicode.is_id_continue_501 cp) else (Unicode.is_id_continue_504 cp)
+def Unicode.is_id_continue_506 (cp : U32) : Bool :=
+    if (U32.lt 6447u32 cp) then (U32.lt cp 6460u32) else false
+def Unicode.is_id_continue_507 (cp : U32) : Bool :=
+    if (U32.lt 6469u32 cp) then (U32.lt cp 6510u32) else false
+def Unicode.is_id_continue_508 (cp : U32) : Bool :=
+    if (U32.lt 6511u32 cp) then (U32.lt cp 6517u32) else false
+def Unicode.is_id_continue_509 (cp : U32) : Bool :=
+    if (U32.lt cp 6512u32) then (Unicode.is_id_continue_507 cp) else (Unicode.is_id_continue_508 cp)
+def Unicode.is_id_continue_510 (cp : U32) : Bool :=
+    if (U32.lt cp 6470u32) then (Unicode.is_id_continue_506 cp) else (Unicode.is_id_continue_509 cp)
+def Unicode.is_id_continue_511 (cp : U32) : Bool :=
+    if (U32.lt cp 6448u32) then (Unicode.is_id_continue_505 cp) else (Unicode.is_id_continue_510 cp)
+def Unicode.is_id_continue_512 (cp : U32) : Bool :=
+    if (U32.lt 6527u32 cp) then (U32.lt cp 6572u32) else false
+def Unicode.is_id_continue_513 (cp : U32) : Bool :=
+    if (U32.lt 6575u32 cp) then (U32.lt cp 6602u32) else false
+def Unicode.is_id_continue_514 (cp : U32) : Bool :=
+    if (U32.lt 6607u32 cp) then (U32.lt cp 6619u32) else false
+def Unicode.is_id_continue_515 (cp : U32) : Bool :=
+    if (U32.lt cp 6608u32) then (Unicode.is_id_continue_513 cp) else (Unicode.is_id_continue_514 cp)
+def Unicode.is_id_continue_516 (cp : U32) : Bool :=
+    if (U32.lt cp 6576u32) then (Unicode.is_id_continue_512 cp) else (Unicode.is_id_continue_515 cp)
+def Unicode.is_id_continue_517 (cp : U32) : Bool :=
+    if (U32.lt 6655u32 cp) then (U32.lt cp 6684u32) else false
+def Unicode.is_id_continue_518 (cp : U32) : Bool :=
+    if (U32.lt 6687u32 cp) then (U32.lt cp 6751u32) else false
+def Unicode.is_id_continue_519 (cp : U32) : Bool :=
+    if (U32.lt 6751u32 cp) then (U32.lt cp 6781u32) else false
+def Unicode.is_id_continue_520 (cp : U32) : Bool :=
+    if (U32.lt cp 6752u32) then (Unicode.is_id_continue_518 cp) else (Unicode.is_id_continue_519 cp)
+def Unicode.is_id_continue_521 (cp : U32) : Bool :=
+    if (U32.lt cp 6688u32) then (Unicode.is_id_continue_517 cp) else (Unicode.is_id_continue_520 cp)
+def Unicode.is_id_continue_522 (cp : U32) : Bool :=
+    if (U32.lt cp 6656u32) then (Unicode.is_id_continue_516 cp) else (Unicode.is_id_continue_521 cp)
+def Unicode.is_id_continue_523 (cp : U32) : Bool :=
+    if (U32.lt cp 6528u32) then (Unicode.is_id_continue_511 cp) else (Unicode.is_id_continue_522 cp)
+def Unicode.is_id_continue_524 (cp : U32) : Bool :=
+    if (U32.lt cp 6320u32) then (Unicode.is_id_continue_500 cp) else (Unicode.is_id_continue_523 cp)
+def Unicode.is_id_continue_525 (cp : U32) : Bool :=
+    if (U32.lt 6782u32 cp) then (U32.lt cp 6794u32) else false
+def Unicode.is_id_continue_526 (cp : U32) : Bool :=
+    if (U32.lt 6799u32 cp) then (U32.lt cp 6810u32) else false
+def Unicode.is_id_continue_527 (cp : U32) : Bool :=
+    (U32.beq cp 6823u32)
+def Unicode.is_id_continue_528 (cp : U32) : Bool :=
+    if (U32.lt cp 6823u32) then (Unicode.is_id_continue_526 cp) else (Unicode.is_id_continue_527 cp)
+def Unicode.is_id_continue_529 (cp : U32) : Bool :=
+    if (U32.lt cp 6800u32) then (Unicode.is_id_continue_525 cp) else (Unicode.is_id_continue_528 cp)
+def Unicode.is_id_continue_530 (cp : U32) : Bool :=
+    if (U32.lt 6831u32 cp) then (U32.lt cp 6846u32) else false
+def Unicode.is_id_continue_531 (cp : U32) : Bool :=
+    if (U32.lt 6846u32 cp) then (U32.lt cp 6863u32) else false
+def Unicode.is_id_continue_532 (cp : U32) : Bool :=
+    if (U32.lt 6911u32 cp) then (U32.lt cp 6989u32) else false
+def Unicode.is_id_continue_533 (cp : U32) : Bool :=
+    if (U32.lt cp 6912u32) then (Unicode.is_id_continue_531 cp) else (Unicode.is_id_continue_532 cp)
+def Unicode.is_id_continue_534 (cp : U32) : Bool :=
+    if (U32.lt cp 6847u32) then (Unicode.is_id_continue_530 cp) else (Unicode.is_id_continue_533 cp)
+def Unicode.is_id_continue_535 (cp : U32) : Bool :=
+    if (U32.lt cp 6832u32) then (Unicode.is_id_continue_529 cp) else (Unicode.is_id_continue_534 cp)
+def Unicode.is_id_continue_536 (cp : U32) : Bool :=
+    if (U32.lt 6991u32 cp) then (U32.lt cp 7002u32) else false
+def Unicode.is_id_continue_537 (cp : U32) : Bool :=
+    if (U32.lt 7018u32 cp) then (U32.lt cp 7028u32) else false
+def Unicode.is_id_continue_538 (cp : U32) : Bool :=
+    if (U32.lt 7039u32 cp) then (U32.lt cp 7156u32) else false
+def Unicode.is_id_continue_539 (cp : U32) : Bool :=
+    if (U32.lt cp 7040u32) then (Unicode.is_id_continue_537 cp) else (Unicode.is_id_continue_538 cp)
+def Unicode.is_id_continue_540 (cp : U32) : Bool :=
+    if (U32.lt cp 7019u32) then (Unicode.is_id_continue_536 cp) else (Unicode.is_id_continue_539 cp)
+def Unicode.is_id_continue_541 (cp : U32) : Bool :=
+    if (U32.lt 7167u32 cp) then (U32.lt cp 7224u32) else false
+def Unicode.is_id_continue_542 (cp : U32) : Bool :=
+    if (U32.lt 7231u32 cp) then (U32.lt cp 7242u32) else false
+def Unicode.is_id_continue_543 (cp : U32) : Bool :=
+    if (U32.lt 7244u32 cp) then (U32.lt cp 7294u32) else false
+def Unicode.is_id_continue_544 (cp : U32) : Bool :=
+    if (U32.lt cp 7245u32) then (Unicode.is_id_continue_542 cp) else (Unicode.is_id_continue_543 cp)
+def Unicode.is_id_continue_545 (cp : U32) : Bool :=
+    if (U32.lt cp 7232u32) then (Unicode.is_id_continue_541 cp) else (Unicode.is_id_continue_544 cp)
+def Unicode.is_id_continue_546 (cp : U32) : Bool :=
+    if (U32.lt cp 7168u32) then (Unicode.is_id_continue_540 cp) else (Unicode.is_id_continue_545 cp)
+def Unicode.is_id_continue_547 (cp : U32) : Bool :=
+    if (U32.lt cp 6992u32) then (Unicode.is_id_continue_535 cp) else (Unicode.is_id_continue_546 cp)
+def Unicode.is_id_continue_548 (cp : U32) : Bool :=
+    if (U32.lt 7295u32 cp) then (U32.lt cp 7305u32) else false
+def Unicode.is_id_continue_549 (cp : U32) : Bool :=
+    if (U32.lt 7311u32 cp) then (U32.lt cp 7355u32) else false
+def Unicode.is_id_continue_550 (cp : U32) : Bool :=
+    if (U32.lt 7356u32 cp) then (U32.lt cp 7360u32) else false
+def Unicode.is_id_continue_551 (cp : U32) : Bool :=
+    if (U32.lt cp 7357u32) then (Unicode.is_id_continue_549 cp) else (Unicode.is_id_continue_550 cp)
+def Unicode.is_id_continue_552 (cp : U32) : Bool :=
+    if (U32.lt cp 7312u32) then (Unicode.is_id_continue_548 cp) else (Unicode.is_id_continue_551 cp)
+def Unicode.is_id_continue_553 (cp : U32) : Bool :=
+    if (U32.lt 7375u32 cp) then (U32.lt cp 7379u32) else false
+def Unicode.is_id_continue_554 (cp : U32) : Bool :=
+    if (U32.lt 7379u32 cp) then (U32.lt cp 7419u32) else false
+def Unicode.is_id_continue_555 (cp : U32) : Bool :=
+    if (U32.lt 7423u32 cp) then (U32.lt cp 7958u32) else false
+def Unicode.is_id_continue_556 (cp : U32) : Bool :=
+    if (U32.lt cp 7424u32) then (Unicode.is_id_continue_554 cp) else (Unicode.is_id_continue_555 cp)
+def Unicode.is_id_continue_557 (cp : U32) : Bool :=
+    if (U32.lt cp 7380u32) then (Unicode.is_id_continue_553 cp) else (Unicode.is_id_continue_556 cp)
+def Unicode.is_id_continue_558 (cp : U32) : Bool :=
+    if (U32.lt cp 7376u32) then (Unicode.is_id_continue_552 cp) else (Unicode.is_id_continue_557 cp)
+def Unicode.is_id_continue_559 (cp : U32) : Bool :=
+    if (U32.lt 7959u32 cp) then (U32.lt cp 7966u32) else false
+def Unicode.is_id_continue_560 (cp : U32) : Bool :=
+    if (U32.lt 7967u32 cp) then (U32.lt cp 8006u32) else false
+def Unicode.is_id_continue_561 (cp : U32) : Bool :=
+    if (U32.lt 8007u32 cp) then (U32.lt cp 8014u32) else false
+def Unicode.is_id_continue_562 (cp : U32) : Bool :=
+    if (U32.lt cp 8008u32) then (Unicode.is_id_continue_560 cp) else (Unicode.is_id_continue_561 cp)
+def Unicode.is_id_continue_563 (cp : U32) : Bool :=
+    if (U32.lt cp 7968u32) then (Unicode.is_id_continue_559 cp) else (Unicode.is_id_continue_562 cp)
+def Unicode.is_id_continue_564 (cp : U32) : Bool :=
+    if (U32.lt 8015u32 cp) then (U32.lt cp 8024u32) else false
+def Unicode.is_id_continue_565 (cp : U32) : Bool :=
+    (U32.beq cp 8025u32)
+def Unicode.is_id_continue_566 (cp : U32) : Bool :=
+    (U32.beq cp 8027u32)
+def Unicode.is_id_continue_567 (cp : U32) : Bool :=
+    if (U32.lt cp 8027u32) then (Unicode.is_id_continue_565 cp) else (Unicode.is_id_continue_566 cp)
+def Unicode.is_id_continue_568 (cp : U32) : Bool :=
+    if (U32.lt cp 8025u32) then (Unicode.is_id_continue_564 cp) else (Unicode.is_id_continue_567 cp)
+def Unicode.is_id_continue_569 (cp : U32) : Bool :=
+    if (U32.lt cp 8016u32) then (Unicode.is_id_continue_563 cp) else (Unicode.is_id_continue_568 cp)
+def Unicode.is_id_continue_570 (cp : U32) : Bool :=
+    if (U32.lt cp 7960u32) then (Unicode.is_id_continue_558 cp) else (Unicode.is_id_continue_569 cp)
+def Unicode.is_id_continue_571 (cp : U32) : Bool :=
+    if (U32.lt cp 7296u32) then (Unicode.is_id_continue_547 cp) else (Unicode.is_id_continue_570 cp)
+def Unicode.is_id_continue_572 (cp : U32) : Bool :=
+    if (U32.lt cp 6783u32) then (Unicode.is_id_continue_524 cp) else (Unicode.is_id_continue_571 cp)
+def Unicode.is_id_continue_573 (cp : U32) : Bool :=
+    if (U32.lt cp 5952u32) then (Unicode.is_id_continue_477 cp) else (Unicode.is_id_continue_572 cp)
+def Unicode.is_id_continue_574 (cp : U32) : Bool :=
+    (U32.beq cp 8029u32)
+def Unicode.is_id_continue_575 (cp : U32) : Bool :=
+    if (U32.lt 8030u32 cp) then (U32.lt cp 8062u32) else false
+def Unicode.is_id_continue_576 (cp : U32) : Bool :=
+    if (U32.lt 8063u32 cp) then (U32.lt cp 8117u32) else false
+def Unicode.is_id_continue_577 (cp : U32) : Bool :=
+    if (U32.lt cp 8064u32) then (Unicode.is_id_continue_575 cp) else (Unicode.is_id_continue_576 cp)
+def Unicode.is_id_continue_578 (cp : U32) : Bool :=
+    if (U32.lt cp 8031u32) then (Unicode.is_id_continue_574 cp) else (Unicode.is_id_continue_577 cp)
+def Unicode.is_id_continue_579 (cp : U32) : Bool :=
+    if (U32.lt 8117u32 cp) then (U32.lt cp 8125u32) else false
+def Unicode.is_id_continue_580 (cp : U32) : Bool :=
+    (U32.beq cp 8126u32)
+def Unicode.is_id_continue_581 (cp : U32) : Bool :=
+    if (U32.lt 8129u32 cp) then (U32.lt cp 8133u32) else false
+def Unicode.is_id_continue_582 (cp : U32) : Bool :=
+    if (U32.lt cp 8130u32) then (Unicode.is_id_continue_580 cp) else (Unicode.is_id_continue_581 cp)
+def Unicode.is_id_continue_583 (cp : U32) : Bool :=
+    if (U32.lt cp 8126u32) then (Unicode.is_id_continue_579 cp) else (Unicode.is_id_continue_582 cp)
+def Unicode.is_id_continue_584 (cp : U32) : Bool :=
+    if (U32.lt cp 8118u32) then (Unicode.is_id_continue_578 cp) else (Unicode.is_id_continue_583 cp)
+def Unicode.is_id_continue_585 (cp : U32) : Bool :=
+    if (U32.lt 8133u32 cp) then (U32.lt cp 8141u32) else false
+def Unicode.is_id_continue_586 (cp : U32) : Bool :=
+    if (U32.lt 8143u32 cp) then (U32.lt cp 8148u32) else false
+def Unicode.is_id_continue_587 (cp : U32) : Bool :=
+    if (U32.lt 8149u32 cp) then (U32.lt cp 8156u32) else false
+def Unicode.is_id_continue_588 (cp : U32) : Bool :=
+    if (U32.lt cp 8150u32) then (Unicode.is_id_continue_586 cp) else (Unicode.is_id_continue_587 cp)
+def Unicode.is_id_continue_589 (cp : U32) : Bool :=
+    if (U32.lt cp 8144u32) then (Unicode.is_id_continue_585 cp) else (Unicode.is_id_continue_588 cp)
+def Unicode.is_id_continue_590 (cp : U32) : Bool :=
+    if (U32.lt 8159u32 cp) then (U32.lt cp 8173u32) else false
+def Unicode.is_id_continue_591 (cp : U32) : Bool :=
+    if (U32.lt 8177u32 cp) then (U32.lt cp 8181u32) else false
+def Unicode.is_id_continue_592 (cp : U32) : Bool :=
+    if (U32.lt 8181u32 cp) then (U32.lt cp 8189u32) else false
+def Unicode.is_id_continue_593 (cp : U32) : Bool :=
+    if (U32.lt cp 8182u32) then (Unicode.is_id_continue_591 cp) else (Unicode.is_id_continue_592 cp)
+def Unicode.is_id_continue_594 (cp : U32) : Bool :=
+    if (U32.lt cp 8178u32) then (Unicode.is_id_continue_590 cp) else (Unicode.is_id_continue_593 cp)
+def Unicode.is_id_continue_595 (cp : U32) : Bool :=
+    if (U32.lt cp 8160u32) then (Unicode.is_id_continue_589 cp) else (Unicode.is_id_continue_594 cp)
+def Unicode.is_id_continue_596 (cp : U32) : Bool :=
+    if (U32.lt cp 8134u32) then (Unicode.is_id_continue_584 cp) else (Unicode.is_id_continue_595 cp)
+def Unicode.is_id_continue_597 (cp : U32) : Bool :=
+    if (U32.lt 8203u32 cp) then (U32.lt cp 8206u32) else false
+def Unicode.is_id_continue_598 (cp : U32) : Bool :=
+    if (U32.lt 8254u32 cp) then (U32.lt cp 8257u32) else false
+def Unicode.is_id_continue_599 (cp : U32) : Bool :=
+    (U32.beq cp 8276u32)
+def Unicode.is_id_continue_600 (cp : U32) : Bool :=
+    if (U32.lt cp 8276u32) then (Unicode.is_id_continue_598 cp) else (Unicode.is_id_continue_599 cp)
+def Unicode.is_id_continue_601 (cp : U32) : Bool :=
+    if (U32.lt cp 8255u32) then (Unicode.is_id_continue_597 cp) else (Unicode.is_id_continue_600 cp)
+def Unicode.is_id_continue_602 (cp : U32) : Bool :=
+    (U32.beq cp 8305u32)
+def Unicode.is_id_continue_603 (cp : U32) : Bool :=
+    (U32.beq cp 8319u32)
+def Unicode.is_id_continue_604 (cp : U32) : Bool :=
+    if (U32.lt 8335u32 cp) then (U32.lt cp 8349u32) else false
+def Unicode.is_id_continue_605 (cp : U32) : Bool :=
+    if (U32.lt cp 8336u32) then (Unicode.is_id_continue_603 cp) else (Unicode.is_id_continue_604 cp)
+def Unicode.is_id_continue_606 (cp : U32) : Bool :=
+    if (U32.lt cp 8319u32) then (Unicode.is_id_continue_602 cp) else (Unicode.is_id_continue_605 cp)
+def Unicode.is_id_continue_607 (cp : U32) : Bool :=
+    if (U32.lt cp 8305u32) then (Unicode.is_id_continue_601 cp) else (Unicode.is_id_continue_606 cp)
+def Unicode.is_id_continue_608 (cp : U32) : Bool :=
+    if (U32.lt 8399u32 cp) then (U32.lt cp 8413u32) else false
+def Unicode.is_id_continue_609 (cp : U32) : Bool :=
+    (U32.beq cp 8417u32)
+def Unicode.is_id_continue_610 (cp : U32) : Bool :=
+    if (U32.lt 8420u32 cp) then (U32.lt cp 8433u32) else false
+def Unicode.is_id_continue_611 (cp : U32) : Bool :=
+    if (U32.lt cp 8421u32) then (Unicode.is_id_continue_609 cp) else (Unicode.is_id_continue_610 cp)
+def Unicode.is_id_continue_612 (cp : U32) : Bool :=
+    if (U32.lt cp 8417u32) then (Unicode.is_id_continue_608 cp) else (Unicode.is_id_continue_611 cp)
+def Unicode.is_id_continue_613 (cp : U32) : Bool :=
+    (U32.beq cp 8450u32)
+def Unicode.is_id_continue_614 (cp : U32) : Bool :=
+    (U32.beq cp 8455u32)
+def Unicode.is_id_continue_615 (cp : U32) : Bool :=
+    if (U32.lt 8457u32 cp) then (U32.lt cp 8468u32) else false
+def Unicode.is_id_continue_616 (cp : U32) : Bool :=
+    if (U32.lt cp 8458u32) then (Unicode.is_id_continue_614 cp) else (Unicode.is_id_continue_615 cp)
+def Unicode.is_id_continue_617 (cp : U32) : Bool :=
+    if (U32.lt cp 8455u32) then (Unicode.is_id_continue_613 cp) else (Unicode.is_id_continue_616 cp)
+def Unicode.is_id_continue_618 (cp : U32) : Bool :=
+    if (U32.lt cp 8450u32) then (Unicode.is_id_continue_612 cp) else (Unicode.is_id_continue_617 cp)
+def Unicode.is_id_continue_619 (cp : U32) : Bool :=
+    if (U32.lt cp 8400u32) then (Unicode.is_id_continue_607 cp) else (Unicode.is_id_continue_618 cp)
+def Unicode.is_id_continue_620 (cp : U32) : Bool :=
+    if (U32.lt cp 8204u32) then (Unicode.is_id_continue_596 cp) else (Unicode.is_id_continue_619 cp)
+def Unicode.is_id_continue_621 (cp : U32) : Bool :=
+    (U32.beq cp 8469u32)
+def Unicode.is_id_continue_622 (cp : U32) : Bool :=
+    if (U32.lt 8471u32 cp) then (U32.lt cp 8478u32) else false
+def Unicode.is_id_continue_623 (cp : U32) : Bool :=
+    (U32.beq cp 8484u32)
+def Unicode.is_id_continue_624 (cp : U32) : Bool :=
+    if (U32.lt cp 8484u32) then (Unicode.is_id_continue_622 cp) else (Unicode.is_id_continue_623 cp)
+def Unicode.is_id_continue_625 (cp : U32) : Bool :=
+    if (U32.lt cp 8472u32) then (Unicode.is_id_continue_621 cp) else (Unicode.is_id_continue_624 cp)
+def Unicode.is_id_continue_626 (cp : U32) : Bool :=
+    (U32.beq cp 8486u32)
+def Unicode.is_id_continue_627 (cp : U32) : Bool :=
+    (U32.beq cp 8488u32)
+def Unicode.is_id_continue_628 (cp : U32) : Bool :=
+    if (U32.lt 8489u32 cp) then (U32.lt cp 8506u32) else false
+def Unicode.is_id_continue_629 (cp : U32) : Bool :=
+    if (U32.lt cp 8490u32) then (Unicode.is_id_continue_627 cp) else (Unicode.is_id_continue_628 cp)
+def Unicode.is_id_continue_630 (cp : U32) : Bool :=
+    if (U32.lt cp 8488u32) then (Unicode.is_id_continue_626 cp) else (Unicode.is_id_continue_629 cp)
+def Unicode.is_id_continue_631 (cp : U32) : Bool :=
+    if (U32.lt cp 8486u32) then (Unicode.is_id_continue_625 cp) else (Unicode.is_id_continue_630 cp)
+def Unicode.is_id_continue_632 (cp : U32) : Bool :=
+    if (U32.lt 8507u32 cp) then (U32.lt cp 8512u32) else false
+def Unicode.is_id_continue_633 (cp : U32) : Bool :=
+    if (U32.lt 8516u32 cp) then (U32.lt cp 8522u32) else false
+def Unicode.is_id_continue_634 (cp : U32) : Bool :=
+    (U32.beq cp 8526u32)
+def Unicode.is_id_continue_635 (cp : U32) : Bool :=
+    if (U32.lt cp 8526u32) then (Unicode.is_id_continue_633 cp) else (Unicode.is_id_continue_634 cp)
+def Unicode.is_id_continue_636 (cp : U32) : Bool :=
+    if (U32.lt cp 8517u32) then (Unicode.is_id_continue_632 cp) else (Unicode.is_id_continue_635 cp)
+def Unicode.is_id_continue_637 (cp : U32) : Bool :=
+    if (U32.lt 8543u32 cp) then (U32.lt cp 8585u32) else false
+def Unicode.is_id_continue_638 (cp : U32) : Bool :=
+    if (U32.lt 11263u32 cp) then (U32.lt cp 11493u32) else false
+def Unicode.is_id_continue_639 (cp : U32) : Bool :=
+    if (U32.lt 11498u32 cp) then (U32.lt cp 11508u32) else false
+def Unicode.is_id_continue_640 (cp : U32) : Bool :=
+    if (U32.lt cp 11499u32) then (Unicode.is_id_continue_638 cp) else (Unicode.is_id_continue_639 cp)
+def Unicode.is_id_continue_641 (cp : U32) : Bool :=
+    if (U32.lt cp 11264u32) then (Unicode.is_id_continue_637 cp) else (Unicode.is_id_continue_640 cp)
+def Unicode.is_id_continue_642 (cp : U32) : Bool :=
+    if (U32.lt cp 8544u32) then (Unicode.is_id_continue_636 cp) else (Unicode.is_id_continue_641 cp)
+def Unicode.is_id_continue_643 (cp : U32) : Bool :=
+    if (U32.lt cp 8508u32) then (Unicode.is_id_continue_631 cp) else (Unicode.is_id_continue_642 cp)
+def Unicode.is_id_continue_644 (cp : U32) : Bool :=
+    if (U32.lt 11519u32 cp) then (U32.lt cp 11558u32) else false
+def Unicode.is_id_continue_645 (cp : U32) : Bool :=
+    (U32.beq cp 11559u32)
+def Unicode.is_id_continue_646 (cp : U32) : Bool :=
+    (U32.beq cp 11565u32)
+def Unicode.is_id_continue_647 (cp : U32) : Bool :=
+    if (U32.lt cp 11565u32) then (Unicode.is_id_continue_645 cp) else (Unicode.is_id_continue_646 cp)
+def Unicode.is_id_continue_648 (cp : U32) : Bool :=
+    if (U32.lt cp 11559u32) then (Unicode.is_id_continue_644 cp) else (Unicode.is_id_continue_647 cp)
+def Unicode.is_id_continue_649 (cp : U32) : Bool :=
+    if (U32.lt 11567u32 cp) then (U32.lt cp 11624u32) else false
+def Unicode.is_id_continue_650 (cp : U32) : Bool :=
+    (U32.beq cp 11631u32)
+def Unicode.is_id_continue_651 (cp : U32) : Bool :=
+    if (U32.lt 11646u32 cp) then (U32.lt cp 11671u32) else false
+def Unicode.is_id_continue_652 (cp : U32) : Bool :=
+    if (U32.lt cp 11647u32) then (Unicode.is_id_continue_650 cp) else (Unicode.is_id_continue_651 cp)
+def Unicode.is_id_continue_653 (cp : U32) : Bool :=
+    if (U32.lt cp 11631u32) then (Unicode.is_id_continue_649 cp) else (Unicode.is_id_continue_652 cp)
+def Unicode.is_id_continue_654 (cp : U32) : Bool :=
+    if (U32.lt cp 11568u32) then (Unicode.is_id_continue_648 cp) else (Unicode.is_id_continue_653 cp)
+def Unicode.is_id_continue_655 (cp : U32) : Bool :=
+    if (U32.lt 11679u32 cp) then (U32.lt cp 11687u32) else false
+def Unicode.is_id_continue_656 (cp : U32) : Bool :=
+    if (U32.lt 11687u32 cp) then (U32.lt cp 11695u32) else false
+def Unicode.is_id_continue_657 (cp : U32) : Bool :=
+    if (U32.lt 11695u32 cp) then (U32.lt cp 11703u32) else false
+def Unicode.is_id_continue_658 (cp : U32) : Bool :=
+    if (U32.lt cp 11696u32) then (Unicode.is_id_continue_656 cp) else (Unicode.is_id_continue_657 cp)
+def Unicode.is_id_continue_659 (cp : U32) : Bool :=
+    if (U32.lt cp 11688u32) then (Unicode.is_id_continue_655 cp) else (Unicode.is_id_continue_658 cp)
+def Unicode.is_id_continue_660 (cp : U32) : Bool :=
+    if (U32.lt 11703u32 cp) then (U32.lt cp 11711u32) else false
+def Unicode.is_id_continue_661 (cp : U32) : Bool :=
+    if (U32.lt 11711u32 cp) then (U32.lt cp 11719u32) else false
+def Unicode.is_id_continue_662 (cp : U32) : Bool :=
+    if (U32.lt 11719u32 cp) then (U32.lt cp 11727u32) else false
+def Unicode.is_id_continue_663 (cp : U32) : Bool :=
+    if (U32.lt cp 11720u32) then (Unicode.is_id_continue_661 cp) else (Unicode.is_id_continue_662 cp)
+def Unicode.is_id_continue_664 (cp : U32) : Bool :=
+    if (U32.lt cp 11712u32) then (Unicode.is_id_continue_660 cp) else (Unicode.is_id_continue_663 cp)
+def Unicode.is_id_continue_665 (cp : U32) : Bool :=
+    if (U32.lt cp 11704u32) then (Unicode.is_id_continue_659 cp) else (Unicode.is_id_continue_664 cp)
+def Unicode.is_id_continue_666 (cp : U32) : Bool :=
+    if (U32.lt cp 11680u32) then (Unicode.is_id_continue_654 cp) else (Unicode.is_id_continue_665 cp)
+def Unicode.is_id_continue_667 (cp : U32) : Bool :=
+    if (U32.lt cp 11520u32) then (Unicode.is_id_continue_643 cp) else (Unicode.is_id_continue_666 cp)
+def Unicode.is_id_continue_668 (cp : U32) : Bool :=
+    if (U32.lt cp 8469u32) then (Unicode.is_id_continue_620 cp) else (Unicode.is_id_continue_667 cp)
+def Unicode.is_id_continue_669 (cp : U32) : Bool :=
+    if (U32.lt 11727u32 cp) then (U32.lt cp 11735u32) else false
+def Unicode.is_id_continue_670 (cp : U32) : Bool :=
+    if (U32.lt 11735u32 cp) then (U32.lt cp 11743u32) else false
+def Unicode.is_id_continue_671 (cp : U32) : Bool :=
+    if (U32.lt 11743u32 cp) then (U32.lt cp 11776u32) else false
+def Unicode.is_id_continue_672 (cp : U32) : Bool :=
+    if (U32.lt cp 11744u32) then (Unicode.is_id_continue_670 cp) else (Unicode.is_id_continue_671 cp)
+def Unicode.is_id_continue_673 (cp : U32) : Bool :=
+    if (U32.lt cp 11736u32) then (Unicode.is_id_continue_669 cp) else (Unicode.is_id_continue_672 cp)
+def Unicode.is_id_continue_674 (cp : U32) : Bool :=
+    if (U32.lt 12292u32 cp) then (U32.lt cp 12296u32) else false
+def Unicode.is_id_continue_675 (cp : U32) : Bool :=
+    if (U32.lt 12320u32 cp) then (U32.lt cp 12336u32) else false
+def Unicode.is_id_continue_676 (cp : U32) : Bool :=
+    if (U32.lt 12336u32 cp) then (U32.lt cp 12342u32) else false
+def Unicode.is_id_continue_677 (cp : U32) : Bool :=
+    if (U32.lt cp 12337u32) then (Unicode.is_id_continue_675 cp) else (Unicode.is_id_continue_676 cp)
+def Unicode.is_id_continue_678 (cp : U32) : Bool :=
+    if (U32.lt cp 12321u32) then (Unicode.is_id_continue_674 cp) else (Unicode.is_id_continue_677 cp)
+def Unicode.is_id_continue_679 (cp : U32) : Bool :=
+    if (U32.lt cp 12293u32) then (Unicode.is_id_continue_673 cp) else (Unicode.is_id_continue_678 cp)
+def Unicode.is_id_continue_680 (cp : U32) : Bool :=
+    if (U32.lt 12343u32 cp) then (U32.lt cp 12349u32) else false
+def Unicode.is_id_continue_681 (cp : U32) : Bool :=
+    if (U32.lt 12352u32 cp) then (U32.lt cp 12439u32) else false
+def Unicode.is_id_continue_682 (cp : U32) : Bool :=
+    if (U32.lt 12440u32 cp) then (U32.lt cp 12448u32) else false
+def Unicode.is_id_continue_683 (cp : U32) : Bool :=
+    if (U32.lt cp 12441u32) then (Unicode.is_id_continue_681 cp) else (Unicode.is_id_continue_682 cp)
+def Unicode.is_id_continue_684 (cp : U32) : Bool :=
+    if (U32.lt cp 12353u32) then (Unicode.is_id_continue_680 cp) else (Unicode.is_id_continue_683 cp)
+def Unicode.is_id_continue_685 (cp : U32) : Bool :=
+    if (U32.lt 12448u32 cp) then (U32.lt cp 12544u32) else false
+def Unicode.is_id_continue_686 (cp : U32) : Bool :=
+    if (U32.lt 12548u32 cp) then (U32.lt cp 12592u32) else false
+def Unicode.is_id_continue_687 (cp : U32) : Bool :=
+    if (U32.lt 12592u32 cp) then (U32.lt cp 12687u32) else false
+def Unicode.is_id_continue_688 (cp : U32) : Bool :=
+    if (U32.lt cp 12593u32) then (Unicode.is_id_continue_686 cp) else (Unicode.is_id_continue_687 cp)
+def Unicode.is_id_continue_689 (cp : U32) : Bool :=
+    if (U32.lt cp 12549u32) then (Unicode.is_id_continue_685 cp) else (Unicode.is_id_continue_688 cp)
+def Unicode.is_id_continue_690 (cp : U32) : Bool :=
+    if (U32.lt cp 12449u32) then (Unicode.is_id_continue_684 cp) else (Unicode.is_id_continue_689 cp)
+def Unicode.is_id_continue_691 (cp : U32) : Bool :=
+    if (U32.lt cp 12344u32) then (Unicode.is_id_continue_679 cp) else (Unicode.is_id_continue_690 cp)
+def Unicode.is_id_continue_692 (cp : U32) : Bool :=
+    if (U32.lt 12703u32 cp) then (U32.lt cp 12736u32) else false
+def Unicode.is_id_continue_693 (cp : U32) : Bool :=
+    if (U32.lt 12783u32 cp) then (U32.lt cp 12800u32) else false
+def Unicode.is_id_continue_694 (cp : U32) : Bool :=
+    if (U32.lt 13311u32 cp) then (U32.lt cp 19904u32) else false
+def Unicode.is_id_continue_695 (cp : U32) : Bool :=
+    if (U32.lt cp 13312u32) then (Unicode.is_id_continue_693 cp) else (Unicode.is_id_continue_694 cp)
+def Unicode.is_id_continue_696 (cp : U32) : Bool :=
+    if (U32.lt cp 12784u32) then (Unicode.is_id_continue_692 cp) else (Unicode.is_id_continue_695 cp)
+def Unicode.is_id_continue_697 (cp : U32) : Bool :=
+    if (U32.lt 19967u32 cp) then (U32.lt cp 42125u32) else false
+def Unicode.is_id_continue_698 (cp : U32) : Bool :=
+    if (U32.lt 42191u32 cp) then (U32.lt cp 42238u32) else false
+def Unicode.is_id_continue_699 (cp : U32) : Bool :=
+    if (U32.lt 42239u32 cp) then (U32.lt cp 42509u32) else false
+def Unicode.is_id_continue_700 (cp : U32) : Bool :=
+    if (U32.lt cp 42240u32) then (Unicode.is_id_continue_698 cp) else (Unicode.is_id_continue_699 cp)
+def Unicode.is_id_continue_701 (cp : U32) : Bool :=
+    if (U32.lt cp 42192u32) then (Unicode.is_id_continue_697 cp) else (Unicode.is_id_continue_700 cp)
+def Unicode.is_id_continue_702 (cp : U32) : Bool :=
+    if (U32.lt cp 19968u32) then (Unicode.is_id_continue_696 cp) else (Unicode.is_id_continue_701 cp)
+def Unicode.is_id_continue_703 (cp : U32) : Bool :=
+    if (U32.lt 42511u32 cp) then (U32.lt cp 42540u32) else false
+def Unicode.is_id_continue_704 (cp : U32) : Bool :=
+    if (U32.lt 42559u32 cp) then (U32.lt cp 42608u32) else false
+def Unicode.is_id_continue_705 (cp : U32) : Bool :=
+    if (U32.lt 42611u32 cp) then (U32.lt cp 42622u32) else false
+def Unicode.is_id_continue_706 (cp : U32) : Bool :=
+    if (U32.lt cp 42612u32) then (Unicode.is_id_continue_704 cp) else (Unicode.is_id_continue_705 cp)
+def Unicode.is_id_continue_707 (cp : U32) : Bool :=
+    if (U32.lt cp 42560u32) then (Unicode.is_id_continue_703 cp) else (Unicode.is_id_continue_706 cp)
+def Unicode.is_id_continue_708 (cp : U32) : Bool :=
+    if (U32.lt 42622u32 cp) then (U32.lt cp 42738u32) else false
+def Unicode.is_id_continue_709 (cp : U32) : Bool :=
+    if (U32.lt 42774u32 cp) then (U32.lt cp 42784u32) else false
+def Unicode.is_id_continue_710 (cp : U32) : Bool :=
+    if (U32.lt 42785u32 cp) then (U32.lt cp 42889u32) else false
+def Unicode.is_id_continue_711 (cp : U32) : Bool :=
+    if (U32.lt cp 42786u32) then (Unicode.is_id_continue_709 cp) else (Unicode.is_id_continue_710 cp)
+def Unicode.is_id_continue_712 (cp : U32) : Bool :=
+    if (U32.lt cp 42775u32) then (Unicode.is_id_continue_708 cp) else (Unicode.is_id_continue_711 cp)
+def Unicode.is_id_continue_713 (cp : U32) : Bool :=
+    if (U32.lt cp 42623u32) then (Unicode.is_id_continue_707 cp) else (Unicode.is_id_continue_712 cp)
+def Unicode.is_id_continue_714 (cp : U32) : Bool :=
+    if (U32.lt cp 42512u32) then (Unicode.is_id_continue_702 cp) else (Unicode.is_id_continue_713 cp)
+def Unicode.is_id_continue_715 (cp : U32) : Bool :=
+    if (U32.lt cp 12704u32) then (Unicode.is_id_continue_691 cp) else (Unicode.is_id_continue_714 cp)
+def Unicode.is_id_continue_716 (cp : U32) : Bool :=
+    if (U32.lt 42890u32 cp) then (U32.lt cp 42955u32) else false
+def Unicode.is_id_continue_717 (cp : U32) : Bool :=
+    if (U32.lt 42959u32 cp) then (U32.lt cp 42962u32) else false
+def Unicode.is_id_continue_718 (cp : U32) : Bool :=
+    (U32.beq cp 42963u32)
+def Unicode.is_id_continue_719 (cp : U32) : Bool :=
+    if (U32.lt cp 42963u32) then (Unicode.is_id_continue_717 cp) else (Unicode.is_id_continue_718 cp)
+def Unicode.is_id_continue_720 (cp : U32) : Bool :=
+    if (U32.lt cp 42960u32) then (Unicode.is_id_continue_716 cp) else (Unicode.is_id_continue_719 cp)
+def Unicode.is_id_continue_721 (cp : U32) : Bool :=
+    if (U32.lt 42964u32 cp) then (U32.lt cp 42970u32) else false
+def Unicode.is_id_continue_722 (cp : U32) : Bool :=
+    if (U32.lt 42993u32 cp) then (U32.lt cp 43048u32) else false
+def Unicode.is_id_continue_723 (cp : U32) : Bool :=
+    (U32.beq cp 43052u32)
+def Unicode.is_id_continue_724 (cp : U32) : Bool :=
+    if (U32.lt cp 43052u32) then (Unicode.is_id_continue_722 cp) else (Unicode.is_id_continue_723 cp)
+def Unicode.is_id_continue_725 (cp : U32) : Bool :=
+    if (U32.lt cp 42994u32) then (Unicode.is_id_continue_721 cp) else (Unicode.is_id_continue_724 cp)
+def Unicode.is_id_continue_726 (cp : U32) : Bool :=
+    if (U32.lt cp 42965u32) then (Unicode.is_id_continue_720 cp) else (Unicode.is_id_continue_725 cp)
+def Unicode.is_id_continue_727 (cp : U32) : Bool :=
+    if (U32.lt 43071u32 cp) then (U32.lt cp 43124u32) else false
+def Unicode.is_id_continue_728 (cp : U32) : Bool :=
+    if (U32.lt 43135u32 cp) then (U32.lt cp 43206u32) else false
+def Unicode.is_id_continue_729 (cp : U32) : Bool :=
+    if (U32.lt 43215u32 cp) then (U32.lt cp 43226u32) else false
+def Unicode.is_id_continue_730 (cp : U32) : Bool :=
+    if (U32.lt cp 43216u32) then (Unicode.is_id_continue_728 cp) else (Unicode.is_id_continue_729 cp)
+def Unicode.is_id_continue_731 (cp : U32) : Bool :=
+    if (U32.lt cp 43136u32) then (Unicode.is_id_continue_727 cp) else (Unicode.is_id_continue_730 cp)
+def Unicode.is_id_continue_732 (cp : U32) : Bool :=
+    if (U32.lt 43231u32 cp) then (U32.lt cp 43256u32) else false
+def Unicode.is_id_continue_733 (cp : U32) : Bool :=
+    (U32.beq cp 43259u32)
+def Unicode.is_id_continue_734 (cp : U32) : Bool :=
+    if (U32.lt 43260u32 cp) then (U32.lt cp 43310u32) else false
+def Unicode.is_id_continue_735 (cp : U32) : Bool :=
+    if (U32.lt cp 43261u32) then (Unicode.is_id_continue_733 cp) else (Unicode.is_id_continue_734 cp)
+def Unicode.is_id_continue_736 (cp : U32) : Bool :=
+    if (U32.lt cp 43259u32) then (Unicode.is_id_continue_732 cp) else (Unicode.is_id_continue_735 cp)
+def Unicode.is_id_continue_737 (cp : U32) : Bool :=
+    if (U32.lt cp 43232u32) then (Unicode.is_id_continue_731 cp) else (Unicode.is_id_continue_736 cp)
+def Unicode.is_id_continue_738 (cp : U32) : Bool :=
+    if (U32.lt cp 43072u32) then (Unicode.is_id_continue_726 cp) else (Unicode.is_id_continue_737 cp)
+def Unicode.is_id_continue_739 (cp : U32) : Bool :=
+    if (U32.lt 43311u32 cp) then (U32.lt cp 43348u32) else false
+def Unicode.is_id_continue_740 (cp : U32) : Bool :=
+    if (U32.lt 43359u32 cp) then (U32.lt cp 43389u32) else false
+def Unicode.is_id_continue_741 (cp : U32) : Bool :=
+    if (U32.lt 43391u32 cp) then (U32.lt cp 43457u32) else false
+def Unicode.is_id_continue_742 (cp : U32) : Bool :=
+    if (U32.lt cp 43392u32) then (Unicode.is_id_continue_740 cp) else (Unicode.is_id_continue_741 cp)
+def Unicode.is_id_continue_743 (cp : U32) : Bool :=
+    if (U32.lt cp 43360u32) then (Unicode.is_id_continue_739 cp) else (Unicode.is_id_continue_742 cp)
+def Unicode.is_id_continue_744 (cp : U32) : Bool :=
+    if (U32.lt 43470u32 cp) then (U32.lt cp 43482u32) else false
+def Unicode.is_id_continue_745 (cp : U32) : Bool :=
+    if (U32.lt 43487u32 cp) then (U32.lt cp 43519u32) else false
+def Unicode.is_id_continue_746 (cp : U32) : Bool :=
+    if (U32.lt 43519u32 cp) then (U32.lt cp 43575u32) else false
+def Unicode.is_id_continue_747 (cp : U32) : Bool :=
+    if (U32.lt cp 43520u32) then (Unicode.is_id_continue_745 cp) else (Unicode.is_id_continue_746 cp)
+def Unicode.is_id_continue_748 (cp : U32) : Bool :=
+    if (U32.lt cp 43488u32) then (Unicode.is_id_continue_744 cp) else (Unicode.is_id_continue_747 cp)
+def Unicode.is_id_continue_749 (cp : U32) : Bool :=
+    if (U32.lt cp 43471u32) then (Unicode.is_id_continue_743 cp) else (Unicode.is_id_continue_748 cp)
+def Unicode.is_id_continue_750 (cp : U32) : Bool :=
+    if (U32.lt 43583u32 cp) then (U32.lt cp 43598u32) else false
+def Unicode.is_id_continue_751 (cp : U32) : Bool :=
+    if (U32.lt 43599u32 cp) then (U32.lt cp 43610u32) else false
+def Unicode.is_id_continue_752 (cp : U32) : Bool :=
+    if (U32.lt 43615u32 cp) then (U32.lt cp 43639u32) else false
+def Unicode.is_id_continue_753 (cp : U32) : Bool :=
+    if (U32.lt cp 43616u32) then (Unicode.is_id_continue_751 cp) else (Unicode.is_id_continue_752 cp)
+def Unicode.is_id_continue_754 (cp : U32) : Bool :=
+    if (U32.lt cp 43600u32) then (Unicode.is_id_continue_750 cp) else (Unicode.is_id_continue_753 cp)
+def Unicode.is_id_continue_755 (cp : U32) : Bool :=
+    if (U32.lt 43641u32 cp) then (U32.lt cp 43715u32) else false
+def Unicode.is_id_continue_756 (cp : U32) : Bool :=
+    if (U32.lt 43738u32 cp) then (U32.lt cp 43742u32) else false
+def Unicode.is_id_continue_757 (cp : U32) : Bool :=
+    if (U32.lt 43743u32 cp) then (U32.lt cp 43760u32) else false
+def Unicode.is_id_continue_758 (cp : U32) : Bool :=
+    if (U32.lt cp 43744u32) then (Unicode.is_id_continue_756 cp) else (Unicode.is_id_continue_757 cp)
+def Unicode.is_id_continue_759 (cp : U32) : Bool :=
+    if (U32.lt cp 43739u32) then (Unicode.is_id_continue_755 cp) else (Unicode.is_id_continue_758 cp)
+def Unicode.is_id_continue_760 (cp : U32) : Bool :=
+    if (U32.lt cp 43642u32) then (Unicode.is_id_continue_754 cp) else (Unicode.is_id_continue_759 cp)
+def Unicode.is_id_continue_761 (cp : U32) : Bool :=
+    if (U32.lt cp 43584u32) then (Unicode.is_id_continue_749 cp) else (Unicode.is_id_continue_760 cp)
+def Unicode.is_id_continue_762 (cp : U32) : Bool :=
+    if (U32.lt cp 43312u32) then (Unicode.is_id_continue_738 cp) else (Unicode.is_id_continue_761 cp)
+def Unicode.is_id_continue_763 (cp : U32) : Bool :=
+    if (U32.lt cp 42891u32) then (Unicode.is_id_continue_715 cp) else (Unicode.is_id_continue_762 cp)
+def Unicode.is_id_continue_764 (cp : U32) : Bool :=
+    if (U32.lt cp 11728u32) then (Unicode.is_id_continue_668 cp) else (Unicode.is_id_continue_763 cp)
+def Unicode.is_id_continue_765 (cp : U32) : Bool :=
+    if (U32.lt cp 8029u32) then (Unicode.is_id_continue_573 cp) else (Unicode.is_id_continue_764 cp)
+def Unicode.is_id_continue_766 (cp : U32) : Bool :=
+    if (U32.lt cp 3792u32) then (Unicode.is_id_continue_382 cp) else (Unicode.is_id_continue_765 cp)
+def Unicode.is_id_continue_767 (cp : U32) : Bool :=
+    if (U32.lt 43761u32 cp) then (U32.lt cp 43767u32) else false
+def Unicode.is_id_continue_768 (cp : U32) : Bool :=
+    if (U32.lt 43776u32 cp) then (U32.lt cp 43783u32) else false
+def Unicode.is_id_continue_769 (cp : U32) : Bool :=
+    if (U32.lt 43784u32 cp) then (U32.lt cp 43791u32) else false
+def Unicode.is_id_continue_770 (cp : U32) : Bool :=
+    if (U32.lt cp 43785u32) then (Unicode.is_id_continue_768 cp) else (Unicode.is_id_continue_769 cp)
+def Unicode.is_id_continue_771 (cp : U32) : Bool :=
+    if (U32.lt cp 43777u32) then (Unicode.is_id_continue_767 cp) else (Unicode.is_id_continue_770 cp)
+def Unicode.is_id_continue_772 (cp : U32) : Bool :=
+    if (U32.lt 43792u32 cp) then (U32.lt cp 43799u32) else false
+def Unicode.is_id_continue_773 (cp : U32) : Bool :=
+    if (U32.lt 43807u32 cp) then (U32.lt cp 43815u32) else false
+def Unicode.is_id_continue_774 (cp : U32) : Bool :=
+    if (U32.lt 43815u32 cp) then (U32.lt cp 43823u32) else false
+def Unicode.is_id_continue_775 (cp : U32) : Bool :=
+    if (U32.lt cp 43816u32) then (Unicode.is_id_continue_773 cp) else (Unicode.is_id_continue_774 cp)
+def Unicode.is_id_continue_776 (cp : U32) : Bool :=
+    if (U32.lt cp 43808u32) then (Unicode.is_id_continue_772 cp) else (Unicode.is_id_continue_775 cp)
+def Unicode.is_id_continue_777 (cp : U32) : Bool :=
+    if (U32.lt cp 43793u32) then (Unicode.is_id_continue_771 cp) else (Unicode.is_id_continue_776 cp)
+def Unicode.is_id_continue_778 (cp : U32) : Bool :=
+    if (U32.lt 43823u32 cp) then (U32.lt cp 43867u32) else false
+def Unicode.is_id_continue_779 (cp : U32) : Bool :=
+    if (U32.lt 43867u32 cp) then (U32.lt cp 43882u32) else false
+def Unicode.is_id_continue_780 (cp : U32) : Bool :=
+    if (U32.lt 43887u32 cp) then (U32.lt cp 44011u32) else false
+def Unicode.is_id_continue_781 (cp : U32) : Bool :=
+    if (U32.lt cp 43888u32) then (Unicode.is_id_continue_779 cp) else (Unicode.is_id_continue_780 cp)
+def Unicode.is_id_continue_782 (cp : U32) : Bool :=
+    if (U32.lt cp 43868u32) then (Unicode.is_id_continue_778 cp) else (Unicode.is_id_continue_781 cp)
+def Unicode.is_id_continue_783 (cp : U32) : Bool :=
+    if (U32.lt 44011u32 cp) then (U32.lt cp 44014u32) else false
+def Unicode.is_id_continue_784 (cp : U32) : Bool :=
+    if (U32.lt 44015u32 cp) then (U32.lt cp 44026u32) else false
+def Unicode.is_id_continue_785 (cp : U32) : Bool :=
+    if (U32.lt 44031u32 cp) then (U32.lt cp 55204u32) else false
+def Unicode.is_id_continue_786 (cp : U32) : Bool :=
+    if (U32.lt cp 44032u32) then (Unicode.is_id_continue_784 cp) else (Unicode.is_id_continue_785 cp)
+def Unicode.is_id_continue_787 (cp : U32) : Bool :=
+    if (U32.lt cp 44016u32) then (Unicode.is_id_continue_783 cp) else (Unicode.is_id_continue_786 cp)
+def Unicode.is_id_continue_788 (cp : U32) : Bool :=
+    if (U32.lt cp 44012u32) then (Unicode.is_id_continue_782 cp) else (Unicode.is_id_continue_787 cp)
+def Unicode.is_id_continue_789 (cp : U32) : Bool :=
+    if (U32.lt cp 43824u32) then (Unicode.is_id_continue_777 cp) else (Unicode.is_id_continue_788 cp)
+def Unicode.is_id_continue_790 (cp : U32) : Bool :=
+    if (U32.lt 55215u32 cp) then (U32.lt cp 55239u32) else false
+def Unicode.is_id_continue_791 (cp : U32) : Bool :=
+    if (U32.lt 55242u32 cp) then (U32.lt cp 55292u32) else false
+def Unicode.is_id_continue_792 (cp : U32) : Bool :=
+    if (U32.lt 63743u32 cp) then (U32.lt cp 64110u32) else false
+def Unicode.is_id_continue_793 (cp : U32) : Bool :=
+    if (U32.lt cp 63744u32) then (Unicode.is_id_continue_791 cp) else (Unicode.is_id_continue_792 cp)
+def Unicode.is_id_continue_794 (cp : U32) : Bool :=
+    if (U32.lt cp 55243u32) then (Unicode.is_id_continue_790 cp) else (Unicode.is_id_continue_793 cp)
+def Unicode.is_id_continue_795 (cp : U32) : Bool :=
+    if (U32.lt 64111u32 cp) then (U32.lt cp 64218u32) else false
+def Unicode.is_id_continue_796 (cp : U32) : Bool :=
+    if (U32.lt 64255u32 cp) then (U32.lt cp 64263u32) else false
+def Unicode.is_id_continue_797 (cp : U32) : Bool :=
+    if (U32.lt 64274u32 cp) then (U32.lt cp 64280u32) else false
+def Unicode.is_id_continue_798 (cp : U32) : Bool :=
+    if (U32.lt cp 64275u32) then (Unicode.is_id_continue_796 cp) else (Unicode.is_id_continue_797 cp)
+def Unicode.is_id_continue_799 (cp : U32) : Bool :=
+    if (U32.lt cp 64256u32) then (Unicode.is_id_continue_795 cp) else (Unicode.is_id_continue_798 cp)
+def Unicode.is_id_continue_800 (cp : U32) : Bool :=
+    if (U32.lt cp 64112u32) then (Unicode.is_id_continue_794 cp) else (Unicode.is_id_continue_799 cp)
+def Unicode.is_id_continue_801 (cp : U32) : Bool :=
+    if (U32.lt 64284u32 cp) then (U32.lt cp 64297u32) else false
+def Unicode.is_id_continue_802 (cp : U32) : Bool :=
+    if (U32.lt 64297u32 cp) then (U32.lt cp 64311u32) else false
+def Unicode.is_id_continue_803 (cp : U32) : Bool :=
+    if (U32.lt 64311u32 cp) then (U32.lt cp 64317u32) else false
+def Unicode.is_id_continue_804 (cp : U32) : Bool :=
+    if (U32.lt cp 64312u32) then (Unicode.is_id_continue_802 cp) else (Unicode.is_id_continue_803 cp)
+def Unicode.is_id_continue_805 (cp : U32) : Bool :=
+    if (U32.lt cp 64298u32) then (Unicode.is_id_continue_801 cp) else (Unicode.is_id_continue_804 cp)
+def Unicode.is_id_continue_806 (cp : U32) : Bool :=
+    (U32.beq cp 64318u32)
+def Unicode.is_id_continue_807 (cp : U32) : Bool :=
+    if (U32.lt 64319u32 cp) then (U32.lt cp 64322u32) else false
+def Unicode.is_id_continue_808 (cp : U32) : Bool :=
+    if (U32.lt 64322u32 cp) then (U32.lt cp 64325u32) else false
+def Unicode.is_id_continue_809 (cp : U32) : Bool :=
+    if (U32.lt cp 64323u32) then (Unicode.is_id_continue_807 cp) else (Unicode.is_id_continue_808 cp)
+def Unicode.is_id_continue_810 (cp : U32) : Bool :=
+    if (U32.lt cp 64320u32) then (Unicode.is_id_continue_806 cp) else (Unicode.is_id_continue_809 cp)
+def Unicode.is_id_continue_811 (cp : U32) : Bool :=
+    if (U32.lt cp 64318u32) then (Unicode.is_id_continue_805 cp) else (Unicode.is_id_continue_810 cp)
+def Unicode.is_id_continue_812 (cp : U32) : Bool :=
+    if (U32.lt cp 64285u32) then (Unicode.is_id_continue_800 cp) else (Unicode.is_id_continue_811 cp)
+def Unicode.is_id_continue_813 (cp : U32) : Bool :=
+    if (U32.lt cp 55216u32) then (Unicode.is_id_continue_789 cp) else (Unicode.is_id_continue_812 cp)
+def Unicode.is_id_continue_814 (cp : U32) : Bool :=
+    if (U32.lt 64325u32 cp) then (U32.lt cp 64434u32) else false
+def Unicode.is_id_continue_815 (cp : U32) : Bool :=
+    if (U32.lt 64466u32 cp) then (U32.lt cp 64830u32) else false
+def Unicode.is_id_continue_816 (cp : U32) : Bool :=
+    if (U32.lt 64847u32 cp) then (U32.lt cp 64912u32) else false
+def Unicode.is_id_continue_817 (cp : U32) : Bool :=
+    if (U32.lt cp 64848u32) then (Unicode.is_id_continue_815 cp) else (Unicode.is_id_continue_816 cp)
+def Unicode.is_id_continue_818 (cp : U32) : Bool :=
+    if (U32.lt cp 64467u32) then (Unicode.is_id_continue_814 cp) else (Unicode.is_id_continue_817 cp)
+def Unicode.is_id_continue_819 (cp : U32) : Bool :=
+    if (U32.lt 64913u32 cp) then (U32.lt cp 64968u32) else false
+def Unicode.is_id_continue_820 (cp : U32) : Bool :=
+    if (U32.lt 65007u32 cp) then (U32.lt cp 65020u32) else false
+def Unicode.is_id_continue_821 (cp : U32) : Bool :=
+    if (U32.lt 65023u32 cp) then (U32.lt cp 65040u32) else false
+def Unicode.is_id_continue_822 (cp : U32) : Bool :=
+    if (U32.lt cp 65024u32) then (Unicode.is_id_continue_820 cp) else (Unicode.is_id_continue_821 cp)
+def Unicode.is_id_continue_823 (cp : U32) : Bool :=
+    if (U32.lt cp 65008u32) then (Unicode.is_id_continue_819 cp) else (Unicode.is_id_continue_822 cp)
+def Unicode.is_id_continue_824 (cp : U32) : Bool :=
+    if (U32.lt cp 64914u32) then (Unicode.is_id_continue_818 cp) else (Unicode.is_id_continue_823 cp)
+def Unicode.is_id_continue_825 (cp : U32) : Bool :=
+    if (U32.lt 65055u32 cp) then (U32.lt cp 65072u32) else false
+def Unicode.is_id_continue_826 (cp : U32) : Bool :=
+    if (U32.lt 65074u32 cp) then (U32.lt cp 65077u32) else false
+def Unicode.is_id_continue_827 (cp : U32) : Bool :=
+    if (U32.lt 65100u32 cp) then (U32.lt cp 65104u32) else false
+def Unicode.is_id_continue_828 (cp : U32) : Bool :=
+    if (U32.lt cp 65101u32) then (Unicode.is_id_continue_826 cp) else (Unicode.is_id_continue_827 cp)
+def Unicode.is_id_continue_829 (cp : U32) : Bool :=
+    if (U32.lt cp 65075u32) then (Unicode.is_id_continue_825 cp) else (Unicode.is_id_continue_828 cp)
+def Unicode.is_id_continue_830 (cp : U32) : Bool :=
+    if (U32.lt 65135u32 cp) then (U32.lt cp 65141u32) else false
+def Unicode.is_id_continue_831 (cp : U32) : Bool :=
+    if (U32.lt 65141u32 cp) then (U32.lt cp 65277u32) else false
+def Unicode.is_id_continue_832 (cp : U32) : Bool :=
+    if (U32.lt 65295u32 cp) then (U32.lt cp 65306u32) else false
+def Unicode.is_id_continue_833 (cp : U32) : Bool :=
+    if (U32.lt cp 65296u32) then (Unicode.is_id_continue_831 cp) else (Unicode.is_id_continue_832 cp)
+def Unicode.is_id_continue_834 (cp : U32) : Bool :=
+    if (U32.lt cp 65142u32) then (Unicode.is_id_continue_830 cp) else (Unicode.is_id_continue_833 cp)
+def Unicode.is_id_continue_835 (cp : U32) : Bool :=
+    if (U32.lt cp 65136u32) then (Unicode.is_id_continue_829 cp) else (Unicode.is_id_continue_834 cp)
+def Unicode.is_id_continue_836 (cp : U32) : Bool :=
+    if (U32.lt cp 65056u32) then (Unicode.is_id_continue_824 cp) else (Unicode.is_id_continue_835 cp)
+def Unicode.is_id_continue_837 (cp : U32) : Bool :=
+    if (U32.lt 65312u32 cp) then (U32.lt cp 65339u32) else false
+def Unicode.is_id_continue_838 (cp : U32) : Bool :=
+    (U32.beq cp 65343u32)
+def Unicode.is_id_continue_839 (cp : U32) : Bool :=
+    if (U32.lt 65344u32 cp) then (U32.lt cp 65371u32) else false
+def Unicode.is_id_continue_840 (cp : U32) : Bool :=
+    if (U32.lt cp 65345u32) then (Unicode.is_id_continue_838 cp) else (Unicode.is_id_continue_839 cp)
+def Unicode.is_id_continue_841 (cp : U32) : Bool :=
+    if (U32.lt cp 65343u32) then (Unicode.is_id_continue_837 cp) else (Unicode.is_id_continue_840 cp)
+def Unicode.is_id_continue_842 (cp : U32) : Bool :=
+    if (U32.lt 65380u32 cp) then (U32.lt cp 65471u32) else false
+def Unicode.is_id_continue_843 (cp : U32) : Bool :=
+    if (U32.lt 65473u32 cp) then (U32.lt cp 65480u32) else false
+def Unicode.is_id_continue_844 (cp : U32) : Bool :=
+    if (U32.lt 65481u32 cp) then (U32.lt cp 65488u32) else false
+def Unicode.is_id_continue_845 (cp : U32) : Bool :=
+    if (U32.lt cp 65482u32) then (Unicode.is_id_continue_843 cp) else (Unicode.is_id_continue_844 cp)
+def Unicode.is_id_continue_846 (cp : U32) : Bool :=
+    if (U32.lt cp 65474u32) then (Unicode.is_id_continue_842 cp) else (Unicode.is_id_continue_845 cp)
+def Unicode.is_id_continue_847 (cp : U32) : Bool :=
+    if (U32.lt cp 65381u32) then (Unicode.is_id_continue_841 cp) else (Unicode.is_id_continue_846 cp)
+def Unicode.is_id_continue_848 (cp : U32) : Bool :=
+    if (U32.lt 65489u32 cp) then (U32.lt cp 65496u32) else false
+def Unicode.is_id_continue_849 (cp : U32) : Bool :=
+    if (U32.lt 65497u32 cp) then (U32.lt cp 65501u32) else false
+def Unicode.is_id_continue_850 (cp : U32) : Bool :=
+    if (U32.lt 65535u32 cp) then (U32.lt cp 65548u32) else false
+def Unicode.is_id_continue_851 (cp : U32) : Bool :=
+    if (U32.lt cp 65536u32) then (Unicode.is_id_continue_849 cp) else (Unicode.is_id_continue_850 cp)
+def Unicode.is_id_continue_852 (cp : U32) : Bool :=
+    if (U32.lt cp 65498u32) then (Unicode.is_id_continue_848 cp) else (Unicode.is_id_continue_851 cp)
+def Unicode.is_id_continue_853 (cp : U32) : Bool :=
+    if (U32.lt 65548u32 cp) then (U32.lt cp 65575u32) else false
+def Unicode.is_id_continue_854 (cp : U32) : Bool :=
+    if (U32.lt 65575u32 cp) then (U32.lt cp 65595u32) else false
+def Unicode.is_id_continue_855 (cp : U32) : Bool :=
+    if (U32.lt 65595u32 cp) then (U32.lt cp 65598u32) else false
+def Unicode.is_id_continue_856 (cp : U32) : Bool :=
+    if (U32.lt cp 65596u32) then (Unicode.is_id_continue_854 cp) else (Unicode.is_id_continue_855 cp)
+def Unicode.is_id_continue_857 (cp : U32) : Bool :=
+    if (U32.lt cp 65576u32) then (Unicode.is_id_continue_853 cp) else (Unicode.is_id_continue_856 cp)
+def Unicode.is_id_continue_858 (cp : U32) : Bool :=
+    if (U32.lt cp 65549u32) then (Unicode.is_id_continue_852 cp) else (Unicode.is_id_continue_857 cp)
+def Unicode.is_id_continue_859 (cp : U32) : Bool :=
+    if (U32.lt cp 65490u32) then (Unicode.is_id_continue_847 cp) else (Unicode.is_id_continue_858 cp)
+def Unicode.is_id_continue_860 (cp : U32) : Bool :=
+    if (U32.lt cp 65313u32) then (Unicode.is_id_continue_836 cp) else (Unicode.is_id_continue_859 cp)
+def Unicode.is_id_continue_861 (cp : U32) : Bool :=
+    if (U32.lt cp 64326u32) then (Unicode.is_id_continue_813 cp) else (Unicode.is_id_continue_860 cp)
+def Unicode.is_id_continue_862 (cp : U32) : Bool :=
+    if (U32.lt 65598u32 cp) then (U32.lt cp 65614u32) else false
+def Unicode.is_id_continue_863 (cp : U32) : Bool :=
+    if (U32.lt 65615u32 cp) then (U32.lt cp 65630u32) else false
+def Unicode.is_id_continue_864 (cp : U32) : Bool :=
+    if (U32.lt 65663u32 cp) then (U32.lt cp 65787u32) else false
+def Unicode.is_id_continue_865 (cp : U32) : Bool :=
+    if (U32.lt cp 65664u32) then (Unicode.is_id_continue_863 cp) else (Unicode.is_id_continue_864 cp)
+def Unicode.is_id_continue_866 (cp : U32) : Bool :=
+    if (U32.lt cp 65616u32) then (Unicode.is_id_continue_862 cp) else (Unicode.is_id_continue_865 cp)
+def Unicode.is_id_continue_867 (cp : U32) : Bool :=
+    if (U32.lt 65855u32 cp) then (U32.lt cp 65909u32) else false
+def Unicode.is_id_continue_868 (cp : U32) : Bool :=
+    (U32.beq cp 66045u32)
+def Unicode.is_id_continue_869 (cp : U32) : Bool :=
+    if (U32.lt 66175u32 cp) then (U32.lt cp 66205u32) else false
+def Unicode.is_id_continue_870 (cp : U32) : Bool :=
+    if (U32.lt cp 66176u32) then (Unicode.is_id_continue_868 cp) else (Unicode.is_id_continue_869 cp)
+def Unicode.is_id_continue_871 (cp : U32) : Bool :=
+    if (U32.lt cp 66045u32) then (Unicode.is_id_continue_867 cp) else (Unicode.is_id_continue_870 cp)
+def Unicode.is_id_continue_872 (cp : U32) : Bool :=
+    if (U32.lt cp 65856u32) then (Unicode.is_id_continue_866 cp) else (Unicode.is_id_continue_871 cp)
+def Unicode.is_id_continue_873 (cp : U32) : Bool :=
+    if (U32.lt 66207u32 cp) then (U32.lt cp 66257u32) else false
+def Unicode.is_id_continue_874 (cp : U32) : Bool :=
+    (U32.beq cp 66272u32)
+def Unicode.is_id_continue_875 (cp : U32) : Bool :=
+    if (U32.lt 66303u32 cp) then (U32.lt cp 66336u32) else false
+def Unicode.is_id_continue_876 (cp : U32) : Bool :=
+    if (U32.lt cp 66304u32) then (Unicode.is_id_continue_874 cp) else (Unicode.is_id_continue_875 cp)
+def Unicode.is_id_continue_877 (cp : U32) : Bool :=
+    if (U32.lt cp 66272u32) then (Unicode.is_id_continue_873 cp) else (Unicode.is_id_continue_876 cp)
+def Unicode.is_id_continue_878 (cp : U32) : Bool :=
+    if (U32.lt 66348u32 cp) then (U32.lt cp 66379u32) else false
+def Unicode.is_id_continue_879 (cp : U32) : Bool :=
+    if (U32.lt 66383u32 cp) then (U32.lt cp 66427u32) else false
+def Unicode.is_id_continue_880 (cp : U32) : Bool :=
+    if (U32.lt 66431u32 cp) then (U32.lt cp 66462u32) else false
+def Unicode.is_id_continue_881 (cp : U32) : Bool :=
+    if (U32.lt cp 66432u32) then (Unicode.is_id_continue_879 cp) else (Unicode.is_id_continue_880 cp)
+def Unicode.is_id_continue_882 (cp : U32) : Bool :=
+    if (U32.lt cp 66384u32) then (Unicode.is_id_continue_878 cp) else (Unicode.is_id_continue_881 cp)
+def Unicode.is_id_continue_883 (cp : U32) : Bool :=
+    if (U32.lt cp 66349u32) then (Unicode.is_id_continue_877 cp) else (Unicode.is_id_continue_882 cp)
+def Unicode.is_id_continue_884 (cp : U32) : Bool :=
+    if (U32.lt cp 66208u32) then (Unicode.is_id_continue_872 cp) else (Unicode.is_id_continue_883 cp)
+def Unicode.is_id_continue_885 (cp : U32) : Bool :=
+    if (U32.lt 66463u32 cp) then (U32.lt cp 66500u32) else false
+def Unicode.is_id_continue_886 (cp : U32) : Bool :=
+    if (U32.lt 66503u32 cp) then (U32.lt cp 66512u32) else false
+def Unicode.is_id_continue_887 (cp : U32) : Bool :=
+    if (U32.lt 66512u32 cp) then (U32.lt cp 66518u32) else false
+def Unicode.is_id_continue_888 (cp : U32) : Bool :=
+    if (U32.lt cp 66513u32) then (Unicode.is_id_continue_886 cp) else (Unicode.is_id_continue_887 cp)
+def Unicode.is_id_continue_889 (cp : U32) : Bool :=
+    if (U32.lt cp 66504u32) then (Unicode.is_id_continue_885 cp) else (Unicode.is_id_continue_888 cp)
+def Unicode.is_id_continue_890 (cp : U32) : Bool :=
+    if (U32.lt 66559u32 cp) then (U32.lt cp 66718u32) else false
+def Unicode.is_id_continue_891 (cp : U32) : Bool :=
+    if (U32.lt 66719u32 cp) then (U32.lt cp 66730u32) else false
+def Unicode.is_id_continue_892 (cp : U32) : Bool :=
+    if (U32.lt 66735u32 cp) then (U32.lt cp 66772u32) else false
+def Unicode.is_id_continue_893 (cp : U32) : Bool :=
+    if (U32.lt cp 66736u32) then (Unicode.is_id_continue_891 cp) else (Unicode.is_id_continue_892 cp)
+def Unicode.is_id_continue_894 (cp : U32) : Bool :=
+    if (U32.lt cp 66720u32) then (Unicode.is_id_continue_890 cp) else (Unicode.is_id_continue_893 cp)
+def Unicode.is_id_continue_895 (cp : U32) : Bool :=
+    if (U32.lt cp 66560u32) then (Unicode.is_id_continue_889 cp) else (Unicode.is_id_continue_894 cp)
+def Unicode.is_id_continue_896 (cp : U32) : Bool :=
+    if (U32.lt 66775u32 cp) then (U32.lt cp 66812u32) else false
+def Unicode.is_id_continue_897 (cp : U32) : Bool :=
+    if (U32.lt 66815u32 cp) then (U32.lt cp 66856u32) else false
+def Unicode.is_id_continue_898 (cp : U32) : Bool :=
+    if (U32.lt 66863u32 cp) then (U32.lt cp 66916u32) else false
+def Unicode.is_id_continue_899 (cp : U32) : Bool :=
+    if (U32.lt cp 66864u32) then (Unicode.is_id_continue_897 cp) else (Unicode.is_id_continue_898 cp)
+def Unicode.is_id_continue_900 (cp : U32) : Bool :=
+    if (U32.lt cp 66816u32) then (Unicode.is_id_continue_896 cp) else (Unicode.is_id_continue_899 cp)
+def Unicode.is_id_continue_901 (cp : U32) : Bool :=
+    if (U32.lt 66927u32 cp) then (U32.lt cp 66939u32) else false
+def Unicode.is_id_continue_902 (cp : U32) : Bool :=
+    if (U32.lt 66939u32 cp) then (U32.lt cp 66955u32) else false
+def Unicode.is_id_continue_903 (cp : U32) : Bool :=
+    if (U32.lt 66955u32 cp) then (U32.lt cp 66963u32) else false
+def Unicode.is_id_continue_904 (cp : U32) : Bool :=
+    if (U32.lt cp 66956u32) then (Unicode.is_id_continue_902 cp) else (Unicode.is_id_continue_903 cp)
+def Unicode.is_id_continue_905 (cp : U32) : Bool :=
+    if (U32.lt cp 66940u32) then (Unicode.is_id_continue_901 cp) else (Unicode.is_id_continue_904 cp)
+def Unicode.is_id_continue_906 (cp : U32) : Bool :=
+    if (U32.lt cp 66928u32) then (Unicode.is_id_continue_900 cp) else (Unicode.is_id_continue_905 cp)
+def Unicode.is_id_continue_907 (cp : U32) : Bool :=
+    if (U32.lt cp 66776u32) then (Unicode.is_id_continue_895 cp) else (Unicode.is_id_continue_906 cp)
+def Unicode.is_id_continue_908 (cp : U32) : Bool :=
+    if (U32.lt cp 66464u32) then (Unicode.is_id_continue_884 cp) else (Unicode.is_id_continue_907 cp)
+def Unicode.is_id_continue_909 (cp : U32) : Bool :=
+    if (U32.lt 66963u32 cp) then (U32.lt cp 66966u32) else false
+def Unicode.is_id_continue_910 (cp : U32) : Bool :=
+    if (U32.lt 66966u32 cp) then (U32.lt cp 66978u32) else false
+def Unicode.is_id_continue_911 (cp : U32) : Bool :=
+    if (U32.lt 66978u32 cp) then (U32.lt cp 66994u32) else false
+def Unicode.is_id_continue_912 (cp : U32) : Bool :=
+    if (U32.lt cp 66979u32) then (Unicode.is_id_continue_910 cp) else (Unicode.is_id_continue_911 cp)
+def Unicode.is_id_continue_913 (cp : U32) : Bool :=
+    if (U32.lt cp 66967u32) then (Unicode.is_id_continue_909 cp) else (Unicode.is_id_continue_912 cp)
+def Unicode.is_id_continue_914 (cp : U32) : Bool :=
+    if (U32.lt 66994u32 cp) then (U32.lt cp 67002u32) else false
+def Unicode.is_id_continue_915 (cp : U32) : Bool :=
+    if (U32.lt 67002u32 cp) then (U32.lt cp 67005u32) else false
+def Unicode.is_id_continue_916 (cp : U32) : Bool :=
+    if (U32.lt 67071u32 cp) then (U32.lt cp 67383u32) else false
+def Unicode.is_id_continue_917 (cp : U32) : Bool :=
+    if (U32.lt cp 67072u32) then (Unicode.is_id_continue_915 cp) else (Unicode.is_id_continue_916 cp)
+def Unicode.is_id_continue_918 (cp : U32) : Bool :=
+    if (U32.lt cp 67003u32) then (Unicode.is_id_continue_914 cp) else (Unicode.is_id_continue_917 cp)
+def Unicode.is_id_continue_919 (cp : U32) : Bool :=
+    if (U32.lt cp 66995u32) then (Unicode.is_id_continue_913 cp) else (Unicode.is_id_continue_918 cp)
+def Unicode.is_id_continue_920 (cp : U32) : Bool :=
+    if (U32.lt 67391u32 cp) then (U32.lt cp 67414u32) else false
+def Unicode.is_id_continue_921 (cp : U32) : Bool :=
+    if (U32.lt 67423u32 cp) then (U32.lt cp 67432u32) else false
+def Unicode.is_id_continue_922 (cp : U32) : Bool :=
+    if (U32.lt 67455u32 cp) then (U32.lt cp 67462u32) else false
+def Unicode.is_id_continue_923 (cp : U32) : Bool :=
+    if (U32.lt cp 67456u32) then (Unicode.is_id_continue_921 cp) else (Unicode.is_id_continue_922 cp)
+def Unicode.is_id_continue_924 (cp : U32) : Bool :=
+    if (U32.lt cp 67424u32) then (Unicode.is_id_continue_920 cp) else (Unicode.is_id_continue_923 cp)
+def Unicode.is_id_continue_925 (cp : U32) : Bool :=
+    if (U32.lt 67462u32 cp) then (U32.lt cp 67505u32) else false
+def Unicode.is_id_continue_926 (cp : U32) : Bool :=
+    if (U32.lt 67505u32 cp) then (U32.lt cp 67515u32) else false
+def Unicode.is_id_continue_927 (cp : U32) : Bool :=
+    if (U32.lt 67583u32 cp) then (U32.lt cp 67590u32) else false
+def Unicode.is_id_continue_928 (cp : U32) : Bool :=
+    if (U32.lt cp 67584u32) then (Unicode.is_id_continue_926 cp) else (Unicode.is_id_continue_927 cp)
+def Unicode.is_id_continue_929 (cp : U32) : Bool :=
+    if (U32.lt cp 67506u32) then (Unicode.is_id_continue_925 cp) else (Unicode.is_id_continue_928 cp)
+def Unicode.is_id_continue_930 (cp : U32) : Bool :=
+    if (U32.lt cp 67463u32) then (Unicode.is_id_continue_924 cp) else (Unicode.is_id_continue_929 cp)
+def Unicode.is_id_continue_931 (cp : U32) : Bool :=
+    if (U32.lt cp 67392u32) then (Unicode.is_id_continue_919 cp) else (Unicode.is_id_continue_930 cp)
+def Unicode.is_id_continue_932 (cp : U32) : Bool :=
+    (U32.beq cp 67592u32)
+def Unicode.is_id_continue_933 (cp : U32) : Bool :=
+    if (U32.lt 67593u32 cp) then (U32.lt cp 67638u32) else false
+def Unicode.is_id_continue_934 (cp : U32) : Bool :=
+    if (U32.lt 67638u32 cp) then (U32.lt cp 67641u32) else false
+def Unicode.is_id_continue_935 (cp : U32) : Bool :=
+    if (U32.lt cp 67639u32) then (Unicode.is_id_continue_933 cp) else (Unicode.is_id_continue_934 cp)
+def Unicode.is_id_continue_936 (cp : U32) : Bool :=
+    if (U32.lt cp 67594u32) then (Unicode.is_id_continue_932 cp) else (Unicode.is_id_continue_935 cp)
+def Unicode.is_id_continue_937 (cp : U32) : Bool :=
+    (U32.beq cp 67644u32)
+def Unicode.is_id_continue_938 (cp : U32) : Bool :=
+    if (U32.lt 67646u32 cp) then (U32.lt cp 67670u32) else false
+def Unicode.is_id_continue_939 (cp : U32) : Bool :=
+    if (U32.lt 67679u32 cp) then (U32.lt cp 67703u32) else false
+def Unicode.is_id_continue_940 (cp : U32) : Bool :=
+    if (U32.lt cp 67680u32) then (Unicode.is_id_continue_938 cp) else (Unicode.is_id_continue_939 cp)
+def Unicode.is_id_continue_941 (cp : U32) : Bool :=
+    if (U32.lt cp 67647u32) then (Unicode.is_id_continue_937 cp) else (Unicode.is_id_continue_940 cp)
+def Unicode.is_id_continue_942 (cp : U32) : Bool :=
+    if (U32.lt cp 67644u32) then (Unicode.is_id_continue_936 cp) else (Unicode.is_id_continue_941 cp)
+def Unicode.is_id_continue_943 (cp : U32) : Bool :=
+    if (U32.lt 67711u32 cp) then (U32.lt cp 67743u32) else false
+def Unicode.is_id_continue_944 (cp : U32) : Bool :=
+    if (U32.lt 67807u32 cp) then (U32.lt cp 67827u32) else false
+def Unicode.is_id_continue_945 (cp : U32) : Bool :=
+    if (U32.lt 67827u32 cp) then (U32.lt cp 67830u32) else false
+def Unicode.is_id_continue_946 (cp : U32) : Bool :=
+    if (U32.lt cp 67828u32) then (Unicode.is_id_continue_944 cp) else (Unicode.is_id_continue_945 cp)
+def Unicode.is_id_continue_947 (cp : U32) : Bool :=
+    if (U32.lt cp 67808u32) then (Unicode.is_id_continue_943 cp) else (Unicode.is_id_continue_946 cp)
+def Unicode.is_id_continue_948 (cp : U32) : Bool :=
+    if (U32.lt 67839u32 cp) then (U32.lt cp 67862u32) else false
+def Unicode.is_id_continue_949 (cp : U32) : Bool :=
+    if (U32.lt 67871u32 cp) then (U32.lt cp 67898u32) else false
+def Unicode.is_id_continue_950 (cp : U32) : Bool :=
+    if (U32.lt 67967u32 cp) then (U32.lt cp 68024u32) else false
+def Unicode.is_id_continue_951 (cp : U32) : Bool :=
+    if (U32.lt cp 67968u32) then (Unicode.is_id_continue_949 cp) else (Unicode.is_id_continue_950 cp)
+def Unicode.is_id_continue_952 (cp : U32) : Bool :=
+    if (U32.lt cp 67872u32) then (Unicode.is_id_continue_948 cp) else (Unicode.is_id_continue_951 cp)
+def Unicode.is_id_continue_953 (cp : U32) : Bool :=
+    if (U32.lt cp 67840u32) then (Unicode.is_id_continue_947 cp) else (Unicode.is_id_continue_952 cp)
+def Unicode.is_id_continue_954 (cp : U32) : Bool :=
+    if (U32.lt cp 67712u32) then (Unicode.is_id_continue_942 cp) else (Unicode.is_id_continue_953 cp)
+def Unicode.is_id_continue_955 (cp : U32) : Bool :=
+    if (U32.lt cp 67592u32) then (Unicode.is_id_continue_931 cp) else (Unicode.is_id_continue_954 cp)
+def Unicode.is_id_continue_956 (cp : U32) : Bool :=
+    if (U32.lt cp 66964u32) then (Unicode.is_id_continue_908 cp) else (Unicode.is_id_continue_955 cp)
+def Unicode.is_id_continue_957 (cp : U32) : Bool :=
+    if (U32.lt cp 65599u32) then (Unicode.is_id_continue_861 cp) else (Unicode.is_id_continue_956 cp)
+def Unicode.is_id_continue_958 (cp : U32) : Bool :=
+    if (U32.lt 68029u32 cp) then (U32.lt cp 68032u32) else false
+def Unicode.is_id_continue_959 (cp : U32) : Bool :=
+    if (U32.lt 68095u32 cp) then (U32.lt cp 68100u32) else false
+def Unicode.is_id_continue_960 (cp : U32) : Bool :=
+    if (U32.lt 68100u32 cp) then (U32.lt cp 68103u32) else false
+def Unicode.is_id_continue_961 (cp : U32) : Bool :=
+    if (U32.lt cp 68101u32) then (Unicode.is_id_continue_959 cp) else (Unicode.is_id_continue_960 cp)
+def Unicode.is_id_continue_962 (cp : U32) : Bool :=
+    if (U32.lt cp 68096u32) then (Unicode.is_id_continue_958 cp) else (Unicode.is_id_continue_961 cp)
+def Unicode.is_id_continue_963 (cp : U32) : Bool :=
+    if (U32.lt 68107u32 cp) then (U32.lt cp 68116u32) else false
+def Unicode.is_id_continue_964 (cp : U32) : Bool :=
+    if (U32.lt 68116u32 cp) then (U32.lt cp 68120u32) else false
+def Unicode.is_id_continue_965 (cp : U32) : Bool :=
+    if (U32.lt 68120u32 cp) then (U32.lt cp 68150u32) else false
+def Unicode.is_id_continue_966 (cp : U32) : Bool :=
+    if (U32.lt cp 68121u32) then (Unicode.is_id_continue_964 cp) else (Unicode.is_id_continue_965 cp)
+def Unicode.is_id_continue_967 (cp : U32) : Bool :=
+    if (U32.lt cp 68117u32) then (Unicode.is_id_continue_963 cp) else (Unicode.is_id_continue_966 cp)
+def Unicode.is_id_continue_968 (cp : U32) : Bool :=
+    if (U32.lt cp 68108u32) then (Unicode.is_id_continue_962 cp) else (Unicode.is_id_continue_967 cp)
+def Unicode.is_id_continue_969 (cp : U32) : Bool :=
+    if (U32.lt 68151u32 cp) then (U32.lt cp 68155u32) else false
+def Unicode.is_id_continue_970 (cp : U32) : Bool :=
+    (U32.beq cp 68159u32)
+def Unicode.is_id_continue_971 (cp : U32) : Bool :=
+    if (U32.lt 68191u32 cp) then (U32.lt cp 68221u32) else false
+def Unicode.is_id_continue_972 (cp : U32) : Bool :=
+    if (U32.lt cp 68192u32) then (Unicode.is_id_continue_970 cp) else (Unicode.is_id_continue_971 cp)
+def Unicode.is_id_continue_973 (cp : U32) : Bool :=
+    if (U32.lt cp 68159u32) then (Unicode.is_id_continue_969 cp) else (Unicode.is_id_continue_972 cp)
+def Unicode.is_id_continue_974 (cp : U32) : Bool :=
+    if (U32.lt 68223u32 cp) then (U32.lt cp 68253u32) else false
+def Unicode.is_id_continue_975 (cp : U32) : Bool :=
+    if (U32.lt 68287u32 cp) then (U32.lt cp 68296u32) else false
+def Unicode.is_id_continue_976 (cp : U32) : Bool :=
+    if (U32.lt 68296u32 cp) then (U32.lt cp 68327u32) else false
+def Unicode.is_id_continue_977 (cp : U32) : Bool :=
+    if (U32.lt cp 68297u32) then (Unicode.is_id_continue_975 cp) else (Unicode.is_id_continue_976 cp)
+def Unicode.is_id_continue_978 (cp : U32) : Bool :=
+    if (U32.lt cp 68288u32) then (Unicode.is_id_continue_974 cp) else (Unicode.is_id_continue_977 cp)
+def Unicode.is_id_continue_979 (cp : U32) : Bool :=
+    if (U32.lt cp 68224u32) then (Unicode.is_id_continue_973 cp) else (Unicode.is_id_continue_978 cp)
+def Unicode.is_id_continue_980 (cp : U32) : Bool :=
+    if (U32.lt cp 68152u32) then (Unicode.is_id_continue_968 cp) else (Unicode.is_id_continue_979 cp)
+def Unicode.is_id_continue_981 (cp : U32) : Bool :=
+    if (U32.lt 68351u32 cp) then (U32.lt cp 68406u32) else false
+def Unicode.is_id_continue_982 (cp : U32) : Bool :=
+    if (U32.lt 68415u32 cp) then (U32.lt cp 68438u32) else false
+def Unicode.is_id_continue_983 (cp : U32) : Bool :=
+    if (U32.lt 68447u32 cp) then (U32.lt cp 68467u32) else false
+def Unicode.is_id_continue_984 (cp : U32) : Bool :=
+    if (U32.lt cp 68448u32) then (Unicode.is_id_continue_982 cp) else (Unicode.is_id_continue_983 cp)
+def Unicode.is_id_continue_985 (cp : U32) : Bool :=
+    if (U32.lt cp 68416u32) then (Unicode.is_id_continue_981 cp) else (Unicode.is_id_continue_984 cp)
+def Unicode.is_id_continue_986 (cp : U32) : Bool :=
+    if (U32.lt 68479u32 cp) then (U32.lt cp 68498u32) else false
+def Unicode.is_id_continue_987 (cp : U32) : Bool :=
+    if (U32.lt 68607u32 cp) then (U32.lt cp 68681u32) else false
+def Unicode.is_id_continue_988 (cp : U32) : Bool :=
+    if (U32.lt 68735u32 cp) then (U32.lt cp 68787u32) else false
+def Unicode.is_id_continue_989 (cp : U32) : Bool :=
+    if (U32.lt cp 68736u32) then (Unicode.is_id_continue_987 cp) else (Unicode.is_id_continue_988 cp)
+def Unicode.is_id_continue_990 (cp : U32) : Bool :=
+    if (U32.lt cp 68608u32) then (Unicode.is_id_continue_986 cp) else (Unicode.is_id_continue_989 cp)
+def Unicode.is_id_continue_991 (cp : U32) : Bool :=
+    if (U32.lt cp 68480u32) then (Unicode.is_id_continue_985 cp) else (Unicode.is_id_continue_990 cp)
+def Unicode.is_id_continue_992 (cp : U32) : Bool :=
+    if (U32.lt 68799u32 cp) then (U32.lt cp 68851u32) else false
+def Unicode.is_id_continue_993 (cp : U32) : Bool :=
+    if (U32.lt 68863u32 cp) then (U32.lt cp 68904u32) else false
+def Unicode.is_id_continue_994 (cp : U32) : Bool :=
+    if (U32.lt 68911u32 cp) then (U32.lt cp 68922u32) else false
+def Unicode.is_id_continue_995 (cp : U32) : Bool :=
+    if (U32.lt cp 68912u32) then (Unicode.is_id_continue_993 cp) else (Unicode.is_id_continue_994 cp)
+def Unicode.is_id_continue_996 (cp : U32) : Bool :=
+    if (U32.lt cp 68864u32) then (Unicode.is_id_continue_992 cp) else (Unicode.is_id_continue_995 cp)
+def Unicode.is_id_continue_997 (cp : U32) : Bool :=
+    if (U32.lt 69247u32 cp) then (U32.lt cp 69290u32) else false
+def Unicode.is_id_continue_998 (cp : U32) : Bool :=
+    if (U32.lt 69290u32 cp) then (U32.lt cp 69293u32) else false
+def Unicode.is_id_continue_999 (cp : U32) : Bool :=
+    if (U32.lt 69295u32 cp) then (U32.lt cp 69298u32) else false
+def Unicode.is_id_continue_1000 (cp : U32) : Bool :=
+    if (U32.lt cp 69296u32) then (Unicode.is_id_continue_998 cp) else (Unicode.is_id_continue_999 cp)
+def Unicode.is_id_continue_1001 (cp : U32) : Bool :=
+    if (U32.lt cp 69291u32) then (Unicode.is_id_continue_997 cp) else (Unicode.is_id_continue_1000 cp)
+def Unicode.is_id_continue_1002 (cp : U32) : Bool :=
+    if (U32.lt cp 69248u32) then (Unicode.is_id_continue_996 cp) else (Unicode.is_id_continue_1001 cp)
+def Unicode.is_id_continue_1003 (cp : U32) : Bool :=
+    if (U32.lt cp 68800u32) then (Unicode.is_id_continue_991 cp) else (Unicode.is_id_continue_1002 cp)
+def Unicode.is_id_continue_1004 (cp : U32) : Bool :=
+    if (U32.lt cp 68352u32) then (Unicode.is_id_continue_980 cp) else (Unicode.is_id_continue_1003 cp)
+def Unicode.is_id_continue_1005 (cp : U32) : Bool :=
+    if (U32.lt 69372u32 cp) then (U32.lt cp 69405u32) else false
+def Unicode.is_id_continue_1006 (cp : U32) : Bool :=
+    (U32.beq cp 69415u32)
+def Unicode.is_id_continue_1007 (cp : U32) : Bool :=
+    if (U32.lt 69423u32 cp) then (U32.lt cp 69457u32) else false
+def Unicode.is_id_continue_1008 (cp : U32) : Bool :=
+    if (U32.lt cp 69424u32) then (Unicode.is_id_continue_1006 cp) else (Unicode.is_id_continue_1007 cp)
+def Unicode.is_id_continue_1009 (cp : U32) : Bool :=
+    if (U32.lt cp 69415u32) then (Unicode.is_id_continue_1005 cp) else (Unicode.is_id_continue_1008 cp)
+def Unicode.is_id_continue_1010 (cp : U32) : Bool :=
+    if (U32.lt 69487u32 cp) then (U32.lt cp 69510u32) else false
+def Unicode.is_id_continue_1011 (cp : U32) : Bool :=
+    if (U32.lt 69551u32 cp) then (U32.lt cp 69573u32) else false
+def Unicode.is_id_continue_1012 (cp : U32) : Bool :=
+    if (U32.lt 69599u32 cp) then (U32.lt cp 69623u32) else false
+def Unicode.is_id_continue_1013 (cp : U32) : Bool :=
+    if (U32.lt cp 69600u32) then (Unicode.is_id_continue_1011 cp) else (Unicode.is_id_continue_1012 cp)
+def Unicode.is_id_continue_1014 (cp : U32) : Bool :=
+    if (U32.lt cp 69552u32) then (Unicode.is_id_continue_1010 cp) else (Unicode.is_id_continue_1013 cp)
+def Unicode.is_id_continue_1015 (cp : U32) : Bool :=
+    if (U32.lt cp 69488u32) then (Unicode.is_id_continue_1009 cp) else (Unicode.is_id_continue_1014 cp)
+def Unicode.is_id_continue_1016 (cp : U32) : Bool :=
+    if (U32.lt 69631u32 cp) then (U32.lt cp 69703u32) else false
+def Unicode.is_id_continue_1017 (cp : U32) : Bool :=
+    if (U32.lt 69733u32 cp) then (U32.lt cp 69750u32) else false
+def Unicode.is_id_continue_1018 (cp : U32) : Bool :=
+    if (U32.lt 69758u32 cp) then (U32.lt cp 69819u32) else false
+def Unicode.is_id_continue_1019 (cp : U32) : Bool :=
+    if (U32.lt cp 69759u32) then (Unicode.is_id_continue_1017 cp) else (Unicode.is_id_continue_1018 cp)
+def Unicode.is_id_continue_1020 (cp : U32) : Bool :=
+    if (U32.lt cp 69734u32) then (Unicode.is_id_continue_1016 cp) else (Unicode.is_id_continue_1019 cp)
+def Unicode.is_id_continue_1021 (cp : U32) : Bool :=
+    (U32.beq cp 69826u32)
+def Unicode.is_id_continue_1022 (cp : U32) : Bool :=
+    if (U32.lt 69839u32 cp) then (U32.lt cp 69865u32) else false
+def Unicode.is_id_continue_1023 (cp : U32) : Bool :=
+    if (U32.lt 69871u32 cp) then (U32.lt cp 69882u32) else false
+def Unicode.is_id_continue_1024 (cp : U32) : Bool :=
+    if (U32.lt cp 69872u32) then (Unicode.is_id_continue_1022 cp) else (Unicode.is_id_continue_1023 cp)
+def Unicode.is_id_continue_1025 (cp : U32) : Bool :=
+    if (U32.lt cp 69840u32) then (Unicode.is_id_continue_1021 cp) else (Unicode.is_id_continue_1024 cp)
+def Unicode.is_id_continue_1026 (cp : U32) : Bool :=
+    if (U32.lt cp 69826u32) then (Unicode.is_id_continue_1020 cp) else (Unicode.is_id_continue_1025 cp)
+def Unicode.is_id_continue_1027 (cp : U32) : Bool :=
+    if (U32.lt cp 69632u32) then (Unicode.is_id_continue_1015 cp) else (Unicode.is_id_continue_1026 cp)
+def Unicode.is_id_continue_1028 (cp : U32) : Bool :=
+    if (U32.lt 69887u32 cp) then (U32.lt cp 69941u32) else false
+def Unicode.is_id_continue_1029 (cp : U32) : Bool :=
+    if (U32.lt 69941u32 cp) then (U32.lt cp 69952u32) else false
+def Unicode.is_id_continue_1030 (cp : U32) : Bool :=
+    if (U32.lt 69955u32 cp) then (U32.lt cp 69960u32) else false
+def Unicode.is_id_continue_1031 (cp : U32) : Bool :=
+    if (U32.lt cp 69956u32) then (Unicode.is_id_continue_1029 cp) else (Unicode.is_id_continue_1030 cp)
+def Unicode.is_id_continue_1032 (cp : U32) : Bool :=
+    if (U32.lt cp 69942u32) then (Unicode.is_id_continue_1028 cp) else (Unicode.is_id_continue_1031 cp)
+def Unicode.is_id_continue_1033 (cp : U32) : Bool :=
+    if (U32.lt 69967u32 cp) then (U32.lt cp 70004u32) else false
+def Unicode.is_id_continue_1034 (cp : U32) : Bool :=
+    (U32.beq cp 70006u32)
+def Unicode.is_id_continue_1035 (cp : U32) : Bool :=
+    if (U32.lt 70015u32 cp) then (U32.lt cp 70085u32) else false
+def Unicode.is_id_continue_1036 (cp : U32) : Bool :=
+    if (U32.lt cp 70016u32) then (Unicode.is_id_continue_1034 cp) else (Unicode.is_id_continue_1035 cp)
+def Unicode.is_id_continue_1037 (cp : U32) : Bool :=
+    if (U32.lt cp 70006u32) then (Unicode.is_id_continue_1033 cp) else (Unicode.is_id_continue_1036 cp)
+def Unicode.is_id_continue_1038 (cp : U32) : Bool :=
+    if (U32.lt cp 69968u32) then (Unicode.is_id_continue_1032 cp) else (Unicode.is_id_continue_1037 cp)
+def Unicode.is_id_continue_1039 (cp : U32) : Bool :=
+    if (U32.lt 70088u32 cp) then (U32.lt cp 70093u32) else false
+def Unicode.is_id_continue_1040 (cp : U32) : Bool :=
+    if (U32.lt 70093u32 cp) then (U32.lt cp 70107u32) else false
+def Unicode.is_id_continue_1041 (cp : U32) : Bool :=
+    (U32.beq cp 70108u32)
+def Unicode.is_id_continue_1042 (cp : U32) : Bool :=
+    if (U32.lt cp 70108u32) then (Unicode.is_id_continue_1040 cp) else (Unicode.is_id_continue_1041 cp)
+def Unicode.is_id_continue_1043 (cp : U32) : Bool :=
+    if (U32.lt cp 70094u32) then (Unicode.is_id_continue_1039 cp) else (Unicode.is_id_continue_1042 cp)
+def Unicode.is_id_continue_1044 (cp : U32) : Bool :=
+    if (U32.lt 70143u32 cp) then (U32.lt cp 70162u32) else false
+def Unicode.is_id_continue_1045 (cp : U32) : Bool :=
+    if (U32.lt 70162u32 cp) then (U32.lt cp 70200u32) else false
+def Unicode.is_id_continue_1046 (cp : U32) : Bool :=
+    if (U32.lt 70205u32 cp) then (U32.lt cp 70210u32) else false
+def Unicode.is_id_continue_1047 (cp : U32) : Bool :=
+    if (U32.lt cp 70206u32) then (Unicode.is_id_continue_1045 cp) else (Unicode.is_id_continue_1046 cp)
+def Unicode.is_id_continue_1048 (cp : U32) : Bool :=
+    if (U32.lt cp 70163u32) then (Unicode.is_id_continue_1044 cp) else (Unicode.is_id_continue_1047 cp)
+def Unicode.is_id_continue_1049 (cp : U32) : Bool :=
+    if (U32.lt cp 70144u32) then (Unicode.is_id_continue_1043 cp) else (Unicode.is_id_continue_1048 cp)
+def Unicode.is_id_continue_1050 (cp : U32) : Bool :=
+    if (U32.lt cp 70089u32) then (Unicode.is_id_continue_1038 cp) else (Unicode.is_id_continue_1049 cp)
+def Unicode.is_id_continue_1051 (cp : U32) : Bool :=
+    if (U32.lt cp 69888u32) then (Unicode.is_id_continue_1027 cp) else (Unicode.is_id_continue_1050 cp)
+def Unicode.is_id_continue_1052 (cp : U32) : Bool :=
+    if (U32.lt cp 69373u32) then (Unicode.is_id_continue_1004 cp) else (Unicode.is_id_continue_1051 cp)
+def Unicode.is_id_continue_1053 (cp : U32) : Bool :=
+    if (U32.lt 70271u32 cp) then (U32.lt cp 70279u32) else false
+def Unicode.is_id_continue_1054 (cp : U32) : Bool :=
+    (U32.beq cp 70280u32)
+def Unicode.is_id_continue_1055 (cp : U32) : Bool :=
+    if (U32.lt 70281u32 cp) then (U32.lt cp 70286u32) else false
+def Unicode.is_id_continue_1056 (cp : U32) : Bool :=
+    if (U32.lt cp 70282u32) then (Unicode.is_id_continue_1054 cp) else (Unicode.is_id_continue_1055 cp)
+def Unicode.is_id_continue_1057 (cp : U32) : Bool :=
+    if (U32.lt cp 70280u32) then (Unicode.is_id_continue_1053 cp) else (Unicode.is_id_continue_1056 cp)
+def Unicode.is_id_continue_1058 (cp : U32) : Bool :=
+    if (U32.lt 70286u32 cp) then (U32.lt cp 70302u32) else false
+def Unicode.is_id_continue_1059 (cp : U32) : Bool :=
+    if (U32.lt 70302u32 cp) then (U32.lt cp 70313u32) else false
+def Unicode.is_id_continue_1060 (cp : U32) : Bool :=
+    if (U32.lt 70319u32 cp) then (U32.lt cp 70379u32) else false
+def Unicode.is_id_continue_1061 (cp : U32) : Bool :=
+    if (U32.lt cp 70320u32) then (Unicode.is_id_continue_1059 cp) else (Unicode.is_id_continue_1060 cp)
+def Unicode.is_id_continue_1062 (cp : U32) : Bool :=
+    if (U32.lt cp 70303u32) then (Unicode.is_id_continue_1058 cp) else (Unicode.is_id_continue_1061 cp)
+def Unicode.is_id_continue_1063 (cp : U32) : Bool :=
+    if (U32.lt cp 70287u32) then (Unicode.is_id_continue_1057 cp) else (Unicode.is_id_continue_1062 cp)
+def Unicode.is_id_continue_1064 (cp : U32) : Bool :=
+    if (U32.lt 70383u32 cp) then (U32.lt cp 70394u32) else false
+def Unicode.is_id_continue_1065 (cp : U32) : Bool :=
+    if (U32.lt 70399u32 cp) then (U32.lt cp 70404u32) else false
+def Unicode.is_id_continue_1066 (cp : U32) : Bool :=
+    if (U32.lt 70404u32 cp) then (U32.lt cp 70413u32) else false
+def Unicode.is_id_continue_1067 (cp : U32) : Bool :=
+    if (U32.lt cp 70405u32) then (Unicode.is_id_continue_1065 cp) else (Unicode.is_id_continue_1066 cp)
+def Unicode.is_id_continue_1068 (cp : U32) : Bool :=
+    if (U32.lt cp 70400u32) then (Unicode.is_id_continue_1064 cp) else (Unicode.is_id_continue_1067 cp)
+def Unicode.is_id_continue_1069 (cp : U32) : Bool :=
+    if (U32.lt 70414u32 cp) then (U32.lt cp 70417u32) else false
+def Unicode.is_id_continue_1070 (cp : U32) : Bool :=
+    if (U32.lt 70418u32 cp) then (U32.lt cp 70441u32) else false
+def Unicode.is_id_continue_1071 (cp : U32) : Bool :=
+    if (U32.lt 70441u32 cp) then (U32.lt cp 70449u32) else false
+def Unicode.is_id_continue_1072 (cp : U32) : Bool :=
+    if (U32.lt cp 70442u32) then (Unicode.is_id_continue_1070 cp) else (Unicode.is_id_continue_1071 cp)
+def Unicode.is_id_continue_1073 (cp : U32) : Bool :=
+    if (U32.lt cp 70419u32) then (Unicode.is_id_continue_1069 cp) else (Unicode.is_id_continue_1072 cp)
+def Unicode.is_id_continue_1074 (cp : U32) : Bool :=
+    if (U32.lt cp 70415u32) then (Unicode.is_id_continue_1068 cp) else (Unicode.is_id_continue_1073 cp)
+def Unicode.is_id_continue_1075 (cp : U32) : Bool :=
+    if (U32.lt cp 70384u32) then (Unicode.is_id_continue_1063 cp) else (Unicode.is_id_continue_1074 cp)
+def Unicode.is_id_continue_1076 (cp : U32) : Bool :=
+    if (U32.lt 70449u32 cp) then (U32.lt cp 70452u32) else false
+def Unicode.is_id_continue_1077 (cp : U32) : Bool :=
+    if (U32.lt 70452u32 cp) then (U32.lt cp 70458u32) else false
+def Unicode.is_id_continue_1078 (cp : U32) : Bool :=
+    if (U32.lt 70458u32 cp) then (U32.lt cp 70469u32) else false
+def Unicode.is_id_continue_1079 (cp : U32) : Bool :=
+    if (U32.lt cp 70459u32) then (Unicode.is_id_continue_1077 cp) else (Unicode.is_id_continue_1078 cp)
+def Unicode.is_id_continue_1080 (cp : U32) : Bool :=
+    if (U32.lt cp 70453u32) then (Unicode.is_id_continue_1076 cp) else (Unicode.is_id_continue_1079 cp)
+def Unicode.is_id_continue_1081 (cp : U32) : Bool :=
+    if (U32.lt 70470u32 cp) then (U32.lt cp 70473u32) else false
+def Unicode.is_id_continue_1082 (cp : U32) : Bool :=
+    if (U32.lt 70474u32 cp) then (U32.lt cp 70478u32) else false
+def Unicode.is_id_continue_1083 (cp : U32) : Bool :=
+    (U32.beq cp 70480u32)
+def Unicode.is_id_continue_1084 (cp : U32) : Bool :=
+    if (U32.lt cp 70480u32) then (Unicode.is_id_continue_1082 cp) else (Unicode.is_id_continue_1083 cp)
+def Unicode.is_id_continue_1085 (cp : U32) : Bool :=
+    if (U32.lt cp 70475u32) then (Unicode.is_id_continue_1081 cp) else (Unicode.is_id_continue_1084 cp)
+def Unicode.is_id_continue_1086 (cp : U32) : Bool :=
+    if (U32.lt cp 70471u32) then (Unicode.is_id_continue_1080 cp) else (Unicode.is_id_continue_1085 cp)
+def Unicode.is_id_continue_1087 (cp : U32) : Bool :=
+    (U32.beq cp 70487u32)
+def Unicode.is_id_continue_1088 (cp : U32) : Bool :=
+    if (U32.lt 70492u32 cp) then (U32.lt cp 70500u32) else false
+def Unicode.is_id_continue_1089 (cp : U32) : Bool :=
+    if (U32.lt 70501u32 cp) then (U32.lt cp 70509u32) else false
+def Unicode.is_id_continue_1090 (cp : U32) : Bool :=
+    if (U32.lt cp 70502u32) then (Unicode.is_id_continue_1088 cp) else (Unicode.is_id_continue_1089 cp)
+def Unicode.is_id_continue_1091 (cp : U32) : Bool :=
+    if (U32.lt cp 70493u32) then (Unicode.is_id_continue_1087 cp) else (Unicode.is_id_continue_1090 cp)
+def Unicode.is_id_continue_1092 (cp : U32) : Bool :=
+    if (U32.lt 70511u32 cp) then (U32.lt cp 70517u32) else false
+def Unicode.is_id_continue_1093 (cp : U32) : Bool :=
+    if (U32.lt 70655u32 cp) then (U32.lt cp 70731u32) else false
+def Unicode.is_id_continue_1094 (cp : U32) : Bool :=
+    if (U32.lt 70735u32 cp) then (U32.lt cp 70746u32) else false
+def Unicode.is_id_continue_1095 (cp : U32) : Bool :=
+    if (U32.lt cp 70736u32) then (Unicode.is_id_continue_1093 cp) else (Unicode.is_id_continue_1094 cp)
+def Unicode.is_id_continue_1096 (cp : U32) : Bool :=
+    if (U32.lt cp 70656u32) then (Unicode.is_id_continue_1092 cp) else (Unicode.is_id_continue_1095 cp)
+def Unicode.is_id_continue_1097 (cp : U32) : Bool :=
+    if (U32.lt cp 70512u32) then (Unicode.is_id_continue_1091 cp) else (Unicode.is_id_continue_1096 cp)
+def Unicode.is_id_continue_1098 (cp : U32) : Bool :=
+    if (U32.lt cp 70487u32) then (Unicode.is_id_continue_1086 cp) else (Unicode.is_id_continue_1097 cp)
+def Unicode.is_id_continue_1099 (cp : U32) : Bool :=
+    if (U32.lt cp 70450u32) then (Unicode.is_id_continue_1075 cp) else (Unicode.is_id_continue_1098 cp)
+def Unicode.is_id_continue_1100 (cp : U32) : Bool :=
+    if (U32.lt 70749u32 cp) then (U32.lt cp 70754u32) else false
+def Unicode.is_id_continue_1101 (cp : U32) : Bool :=
+    if (U32.lt 70783u32 cp) then (U32.lt cp 70854u32) else false
+def Unicode.is_id_continue_1102 (cp : U32) : Bool :=
+    (U32.beq cp 70855u32)
+def Unicode.is_id_continue_1103 (cp : U32) : Bool :=
+    if (U32.lt cp 70855u32) then (Unicode.is_id_continue_1101 cp) else (Unicode.is_id_continue_1102 cp)
+def Unicode.is_id_continue_1104 (cp : U32) : Bool :=
+    if (U32.lt cp 70784u32) then (Unicode.is_id_continue_1100 cp) else (Unicode.is_id_continue_1103 cp)
+def Unicode.is_id_continue_1105 (cp : U32) : Bool :=
+    if (U32.lt 70863u32 cp) then (U32.lt cp 70874u32) else false
+def Unicode.is_id_continue_1106 (cp : U32) : Bool :=
+    if (U32.lt 71039u32 cp) then (U32.lt cp 71094u32) else false
+def Unicode.is_id_continue_1107 (cp : U32) : Bool :=
+    if (U32.lt 71095u32 cp) then (U32.lt cp 71105u32) else false
+def Unicode.is_id_continue_1108 (cp : U32) : Bool :=
+    if (U32.lt cp 71096u32) then (Unicode.is_id_continue_1106 cp) else (Unicode.is_id_continue_1107 cp)
+def Unicode.is_id_continue_1109 (cp : U32) : Bool :=
+    if (U32.lt cp 71040u32) then (Unicode.is_id_continue_1105 cp) else (Unicode.is_id_continue_1108 cp)
+def Unicode.is_id_continue_1110 (cp : U32) : Bool :=
+    if (U32.lt cp 70864u32) then (Unicode.is_id_continue_1104 cp) else (Unicode.is_id_continue_1109 cp)
+def Unicode.is_id_continue_1111 (cp : U32) : Bool :=
+    if (U32.lt 71127u32 cp) then (U32.lt cp 71134u32) else false
+def Unicode.is_id_continue_1112 (cp : U32) : Bool :=
+    if (U32.lt 71167u32 cp) then (U32.lt cp 71233u32) else false
+def Unicode.is_id_continue_1113 (cp : U32) : Bool :=
+    (U32.beq cp 71236u32)
+def Unicode.is_id_continue_1114 (cp : U32) : Bool :=
+    if (U32.lt cp 71236u32) then (Unicode.is_id_continue_1112 cp) else (Unicode.is_id_continue_1113 cp)
+def Unicode.is_id_continue_1115 (cp : U32) : Bool :=
+    if (U32.lt cp 71168u32) then (Unicode.is_id_continue_1111 cp) else (Unicode.is_id_continue_1114 cp)
+def Unicode.is_id_continue_1116 (cp : U32) : Bool :=
+    if (U32.lt 71247u32 cp) then (U32.lt cp 71258u32) else false
+def Unicode.is_id_continue_1117 (cp : U32) : Bool :=
+    if (U32.lt 71295u32 cp) then (U32.lt cp 71353u32) else false
+def Unicode.is_id_continue_1118 (cp : U32) : Bool :=
+    if (U32.lt 71359u32 cp) then (U32.lt cp 71370u32) else false
+def Unicode.is_id_continue_1119 (cp : U32) : Bool :=
+    if (U32.lt cp 71360u32) then (Unicode.is_id_continue_1117 cp) else (Unicode.is_id_continue_1118 cp)
+def Unicode.is_id_continue_1120 (cp : U32) : Bool :=
+    if (U32.lt cp 71296u32) then (Unicode.is_id_continue_1116 cp) else (Unicode.is_id_continue_1119 cp)
+def Unicode.is_id_continue_1121 (cp : U32) : Bool :=
+    if (U32.lt cp 71248u32) then (Unicode.is_id_continue_1115 cp) else (Unicode.is_id_continue_1120 cp)
+def Unicode.is_id_continue_1122 (cp : U32) : Bool :=
+    if (U32.lt cp 71128u32) then (Unicode.is_id_continue_1110 cp) else (Unicode.is_id_continue_1121 cp)
+def Unicode.is_id_continue_1123 (cp : U32) : Bool :=
+    if (U32.lt 71423u32 cp) then (U32.lt cp 71451u32) else false
+def Unicode.is_id_continue_1124 (cp : U32) : Bool :=
+    if (U32.lt 71452u32 cp) then (U32.lt cp 71468u32) else false
+def Unicode.is_id_continue_1125 (cp : U32) : Bool :=
+    if (U32.lt 71471u32 cp) then (U32.lt cp 71482u32) else false
+def Unicode.is_id_continue_1126 (cp : U32) : Bool :=
+    if (U32.lt cp 71472u32) then (Unicode.is_id_continue_1124 cp) else (Unicode.is_id_continue_1125 cp)
+def Unicode.is_id_continue_1127 (cp : U32) : Bool :=
+    if (U32.lt cp 71453u32) then (Unicode.is_id_continue_1123 cp) else (Unicode.is_id_continue_1126 cp)
+def Unicode.is_id_continue_1128 (cp : U32) : Bool :=
+    if (U32.lt 71487u32 cp) then (U32.lt cp 71495u32) else false
+def Unicode.is_id_continue_1129 (cp : U32) : Bool :=
+    if (U32.lt 71679u32 cp) then (U32.lt cp 71739u32) else false
+def Unicode.is_id_continue_1130 (cp : U32) : Bool :=
+    if (U32.lt 71839u32 cp) then (U32.lt cp 71914u32) else false
+def Unicode.is_id_continue_1131 (cp : U32) : Bool :=
+    if (U32.lt cp 71840u32) then (Unicode.is_id_continue_1129 cp) else (Unicode.is_id_continue_1130 cp)
+def Unicode.is_id_continue_1132 (cp : U32) : Bool :=
+    if (U32.lt cp 71680u32) then (Unicode.is_id_continue_1128 cp) else (Unicode.is_id_continue_1131 cp)
+def Unicode.is_id_continue_1133 (cp : U32) : Bool :=
+    if (U32.lt cp 71488u32) then (Unicode.is_id_continue_1127 cp) else (Unicode.is_id_continue_1132 cp)
+def Unicode.is_id_continue_1134 (cp : U32) : Bool :=
+    if (U32.lt 71934u32 cp) then (U32.lt cp 71943u32) else false
+def Unicode.is_id_continue_1135 (cp : U32) : Bool :=
+    (U32.beq cp 71945u32)
+def Unicode.is_id_continue_1136 (cp : U32) : Bool :=
+    if (U32.lt 71947u32 cp) then (U32.lt cp 71956u32) else false
+def Unicode.is_id_continue_1137 (cp : U32) : Bool :=
+    if (U32.lt cp 71948u32) then (Unicode.is_id_continue_1135 cp) else (Unicode.is_id_continue_1136 cp)
+def Unicode.is_id_continue_1138 (cp : U32) : Bool :=
+    if (U32.lt cp 71945u32) then (Unicode.is_id_continue_1134 cp) else (Unicode.is_id_continue_1137 cp)
+def Unicode.is_id_continue_1139 (cp : U32) : Bool :=
+    if (U32.lt 71956u32 cp) then (U32.lt cp 71959u32) else false
+def Unicode.is_id_continue_1140 (cp : U32) : Bool :=
+    if (U32.lt 71959u32 cp) then (U32.lt cp 71990u32) else false
+def Unicode.is_id_continue_1141 (cp : U32) : Bool :=
+    if (U32.lt 71990u32 cp) then (U32.lt cp 71993u32) else false
+def Unicode.is_id_continue_1142 (cp : U32) : Bool :=
+    if (U32.lt cp 71991u32) then (Unicode.is_id_continue_1140 cp) else (Unicode.is_id_continue_1141 cp)
+def Unicode.is_id_continue_1143 (cp : U32) : Bool :=
+    if (U32.lt cp 71960u32) then (Unicode.is_id_continue_1139 cp) else (Unicode.is_id_continue_1142 cp)
+def Unicode.is_id_continue_1144 (cp : U32) : Bool :=
+    if (U32.lt cp 71957u32) then (Unicode.is_id_continue_1138 cp) else (Unicode.is_id_continue_1143 cp)
+def Unicode.is_id_continue_1145 (cp : U32) : Bool :=
+    if (U32.lt cp 71935u32) then (Unicode.is_id_continue_1133 cp) else (Unicode.is_id_continue_1144 cp)
+def Unicode.is_id_continue_1146 (cp : U32) : Bool :=
+    if (U32.lt cp 71424u32) then (Unicode.is_id_continue_1122 cp) else (Unicode.is_id_continue_1145 cp)
+def Unicode.is_id_continue_1147 (cp : U32) : Bool :=
+    if (U32.lt cp 70750u32) then (Unicode.is_id_continue_1099 cp) else (Unicode.is_id_continue_1146 cp)
+def Unicode.is_id_continue_1148 (cp : U32) : Bool :=
+    if (U32.lt cp 70272u32) then (Unicode.is_id_continue_1052 cp) else (Unicode.is_id_continue_1147 cp)
+def Unicode.is_id_continue_1149 (cp : U32) : Bool :=
+    if (U32.lt cp 68030u32) then (Unicode.is_id_continue_957 cp) else (Unicode.is_id_continue_1148 cp)
+def Unicode.is_id_continue_1150 (cp : U32) : Bool :=
+    if (U32.lt 71994u32 cp) then (U32.lt cp 72004u32) else false
+def Unicode.is_id_continue_1151 (cp : U32) : Bool :=
+    if (U32.lt 72015u32 cp) then (U32.lt cp 72026u32) else false
+def Unicode.is_id_continue_1152 (cp : U32) : Bool :=
+    if (U32.lt 72095u32 cp) then (U32.lt cp 72104u32) else false
+def Unicode.is_id_continue_1153 (cp : U32) : Bool :=
+    if (U32.lt cp 72096u32) then (Unicode.is_id_continue_1151 cp) else (Unicode.is_id_continue_1152 cp)
+def Unicode.is_id_continue_1154 (cp : U32) : Bool :=
+    if (U32.lt cp 72016u32) then (Unicode.is_id_continue_1150 cp) else (Unicode.is_id_continue_1153 cp)
+def Unicode.is_id_continue_1155 (cp : U32) : Bool :=
+    if (U32.lt 72105u32 cp) then (U32.lt cp 72152u32) else false
+def Unicode.is_id_continue_1156 (cp : U32) : Bool :=
+    if (U32.lt 72153u32 cp) then (U32.lt cp 72162u32) else false
+def Unicode.is_id_continue_1157 (cp : U32) : Bool :=
+    if (U32.lt 72162u32 cp) then (U32.lt cp 72165u32) else false
+def Unicode.is_id_continue_1158 (cp : U32) : Bool :=
+    if (U32.lt cp 72163u32) then (Unicode.is_id_continue_1156 cp) else (Unicode.is_id_continue_1157 cp)
+def Unicode.is_id_continue_1159 (cp : U32) : Bool :=
+    if (U32.lt cp 72154u32) then (Unicode.is_id_continue_1155 cp) else (Unicode.is_id_continue_1158 cp)
+def Unicode.is_id_continue_1160 (cp : U32) : Bool :=
+    if (U32.lt cp 72106u32) then (Unicode.is_id_continue_1154 cp) else (Unicode.is_id_continue_1159 cp)
+def Unicode.is_id_continue_1161 (cp : U32) : Bool :=
+    if (U32.lt 72191u32 cp) then (U32.lt cp 72255u32) else false
+def Unicode.is_id_continue_1162 (cp : U32) : Bool :=
+    (U32.beq cp 72263u32)
+def Unicode.is_id_continue_1163 (cp : U32) : Bool :=
+    if (U32.lt 72271u32 cp) then (U32.lt cp 72346u32) else false
+def Unicode.is_id_continue_1164 (cp : U32) : Bool :=
+    if (U32.lt cp 72272u32) then (Unicode.is_id_continue_1162 cp) else (Unicode.is_id_continue_1163 cp)
+def Unicode.is_id_continue_1165 (cp : U32) : Bool :=
+    if (U32.lt cp 72263u32) then (Unicode.is_id_continue_1161 cp) else (Unicode.is_id_continue_1164 cp)
+def Unicode.is_id_continue_1166 (cp : U32) : Bool :=
+    (U32.beq cp 72349u32)
+def Unicode.is_id_continue_1167 (cp : U32) : Bool :=
+    if (U32.lt 72367u32 cp) then (U32.lt cp 72441u32) else false
+def Unicode.is_id_continue_1168 (cp : U32) : Bool :=
+    if (U32.lt 72703u32 cp) then (U32.lt cp 72713u32) else false
+def Unicode.is_id_continue_1169 (cp : U32) : Bool :=
+    if (U32.lt cp 72704u32) then (Unicode.is_id_continue_1167 cp) else (Unicode.is_id_continue_1168 cp)
+def Unicode.is_id_continue_1170 (cp : U32) : Bool :=
+    if (U32.lt cp 72368u32) then (Unicode.is_id_continue_1166 cp) else (Unicode.is_id_continue_1169 cp)
+def Unicode.is_id_continue_1171 (cp : U32) : Bool :=
+    if (U32.lt cp 72349u32) then (Unicode.is_id_continue_1165 cp) else (Unicode.is_id_continue_1170 cp)
+def Unicode.is_id_continue_1172 (cp : U32) : Bool :=
+    if (U32.lt cp 72192u32) then (Unicode.is_id_continue_1160 cp) else (Unicode.is_id_continue_1171 cp)
+def Unicode.is_id_continue_1173 (cp : U32) : Bool :=
+    if (U32.lt 72713u32 cp) then (U32.lt cp 72759u32) else false
+def Unicode.is_id_continue_1174 (cp : U32) : Bool :=
+    if (U32.lt 72759u32 cp) then (U32.lt cp 72769u32) else false
+def Unicode.is_id_continue_1175 (cp : U32) : Bool :=
+    if (U32.lt 72783u32 cp) then (U32.lt cp 72794u32) else false
+def Unicode.is_id_continue_1176 (cp : U32) : Bool :=
+    if (U32.lt cp 72784u32) then (Unicode.is_id_continue_1174 cp) else (Unicode.is_id_continue_1175 cp)
+def Unicode.is_id_continue_1177 (cp : U32) : Bool :=
+    if (U32.lt cp 72760u32) then (Unicode.is_id_continue_1173 cp) else (Unicode.is_id_continue_1176 cp)
+def Unicode.is_id_continue_1178 (cp : U32) : Bool :=
+    if (U32.lt 72817u32 cp) then (U32.lt cp 72848u32) else false
+def Unicode.is_id_continue_1179 (cp : U32) : Bool :=
+    if (U32.lt 72849u32 cp) then (U32.lt cp 72872u32) else false
+def Unicode.is_id_continue_1180 (cp : U32) : Bool :=
+    if (U32.lt 72872u32 cp) then (U32.lt cp 72887u32) else false
+def Unicode.is_id_continue_1181 (cp : U32) : Bool :=
+    if (U32.lt cp 72873u32) then (Unicode.is_id_continue_1179 cp) else (Unicode.is_id_continue_1180 cp)
+def Unicode.is_id_continue_1182 (cp : U32) : Bool :=
+    if (U32.lt cp 72850u32) then (Unicode.is_id_continue_1178 cp) else (Unicode.is_id_continue_1181 cp)
+def Unicode.is_id_continue_1183 (cp : U32) : Bool :=
+    if (U32.lt cp 72818u32) then (Unicode.is_id_continue_1177 cp) else (Unicode.is_id_continue_1182 cp)
+def Unicode.is_id_continue_1184 (cp : U32) : Bool :=
+    if (U32.lt 72959u32 cp) then (U32.lt cp 72967u32) else false
+def Unicode.is_id_continue_1185 (cp : U32) : Bool :=
+    if (U32.lt 72967u32 cp) then (U32.lt cp 72970u32) else false
+def Unicode.is_id_continue_1186 (cp : U32) : Bool :=
+    if (U32.lt 72970u32 cp) then (U32.lt cp 73015u32) else false
+def Unicode.is_id_continue_1187 (cp : U32) : Bool :=
+    if (U32.lt cp 72971u32) then (Unicode.is_id_continue_1185 cp) else (Unicode.is_id_continue_1186 cp)
+def Unicode.is_id_continue_1188 (cp : U32) : Bool :=
+    if (U32.lt cp 72968u32) then (Unicode.is_id_continue_1184 cp) else (Unicode.is_id_continue_1187 cp)
+def Unicode.is_id_continue_1189 (cp : U32) : Bool :=
+    (U32.beq cp 73018u32)
+def Unicode.is_id_continue_1190 (cp : U32) : Bool :=
+    if (U32.lt 73019u32 cp) then (U32.lt cp 73022u32) else false
+def Unicode.is_id_continue_1191 (cp : U32) : Bool :=
+    if (U32.lt 73022u32 cp) then (U32.lt cp 73032u32) else false
+def Unicode.is_id_continue_1192 (cp : U32) : Bool :=
+    if (U32.lt cp 73023u32) then (Unicode.is_id_continue_1190 cp) else (Unicode.is_id_continue_1191 cp)
+def Unicode.is_id_continue_1193 (cp : U32) : Bool :=
+    if (U32.lt cp 73020u32) then (Unicode.is_id_continue_1189 cp) else (Unicode.is_id_continue_1192 cp)
+def Unicode.is_id_continue_1194 (cp : U32) : Bool :=
+    if (U32.lt cp 73018u32) then (Unicode.is_id_continue_1188 cp) else (Unicode.is_id_continue_1193 cp)
+def Unicode.is_id_continue_1195 (cp : U32) : Bool :=
+    if (U32.lt cp 72960u32) then (Unicode.is_id_continue_1183 cp) else (Unicode.is_id_continue_1194 cp)
+def Unicode.is_id_continue_1196 (cp : U32) : Bool :=
+    if (U32.lt cp 72714u32) then (Unicode.is_id_continue_1172 cp) else (Unicode.is_id_continue_1195 cp)
+def Unicode.is_id_continue_1197 (cp : U32) : Bool :=
+    if (U32.lt 73039u32 cp) then (U32.lt cp 73050u32) else false
+def Unicode.is_id_continue_1198 (cp : U32) : Bool :=
+    if (U32.lt 73055u32 cp) then (U32.lt cp 73062u32) else false
+def Unicode.is_id_continue_1199 (cp : U32) : Bool :=
+    if (U32.lt 73062u32 cp) then (U32.lt cp 73065u32) else false
+def Unicode.is_id_continue_1200 (cp : U32) : Bool :=
+    if (U32.lt cp 73063u32) then (Unicode.is_id_continue_1198 cp) else (Unicode.is_id_continue_1199 cp)
+def Unicode.is_id_continue_1201 (cp : U32) : Bool :=
+    if (U32.lt cp 73056u32) then (Unicode.is_id_continue_1197 cp) else (Unicode.is_id_continue_1200 cp)
+def Unicode.is_id_continue_1202 (cp : U32) : Bool :=
+    if (U32.lt 73065u32 cp) then (U32.lt cp 73103u32) else false
+def Unicode.is_id_continue_1203 (cp : U32) : Bool :=
+    if (U32.lt 73103u32 cp) then (U32.lt cp 73106u32) else false
+def Unicode.is_id_continue_1204 (cp : U32) : Bool :=
+    if (U32.lt 73106u32 cp) then (U32.lt cp 73113u32) else false
+def Unicode.is_id_continue_1205 (cp : U32) : Bool :=
+    if (U32.lt cp 73107u32) then (Unicode.is_id_continue_1203 cp) else (Unicode.is_id_continue_1204 cp)
+def Unicode.is_id_continue_1206 (cp : U32) : Bool :=
+    if (U32.lt cp 73104u32) then (Unicode.is_id_continue_1202 cp) else (Unicode.is_id_continue_1205 cp)
+def Unicode.is_id_continue_1207 (cp : U32) : Bool :=
+    if (U32.lt cp 73066u32) then (Unicode.is_id_continue_1201 cp) else (Unicode.is_id_continue_1206 cp)
+def Unicode.is_id_continue_1208 (cp : U32) : Bool :=
+    if (U32.lt 73119u32 cp) then (U32.lt cp 73130u32) else false
+def Unicode.is_id_continue_1209 (cp : U32) : Bool :=
+    if (U32.lt 73439u32 cp) then (U32.lt cp 73463u32) else false
+def Unicode.is_id_continue_1210 (cp : U32) : Bool :=
+    if (U32.lt 73471u32 cp) then (U32.lt cp 73489u32) else false
+def Unicode.is_id_continue_1211 (cp : U32) : Bool :=
+    if (U32.lt cp 73472u32) then (Unicode.is_id_continue_1209 cp) else (Unicode.is_id_continue_1210 cp)
+def Unicode.is_id_continue_1212 (cp : U32) : Bool :=
+    if (U32.lt cp 73440u32) then (Unicode.is_id_continue_1208 cp) else (Unicode.is_id_continue_1211 cp)
+def Unicode.is_id_continue_1213 (cp : U32) : Bool :=
+    if (U32.lt 73489u32 cp) then (U32.lt cp 73531u32) else false
+def Unicode.is_id_continue_1214 (cp : U32) : Bool :=
+    if (U32.lt 73533u32 cp) then (U32.lt cp 73539u32) else false
+def Unicode.is_id_continue_1215 (cp : U32) : Bool :=
+    if (U32.lt 73551u32 cp) then (U32.lt cp 73562u32) else false
+def Unicode.is_id_continue_1216 (cp : U32) : Bool :=
+    if (U32.lt cp 73552u32) then (Unicode.is_id_continue_1214 cp) else (Unicode.is_id_continue_1215 cp)
+def Unicode.is_id_continue_1217 (cp : U32) : Bool :=
+    if (U32.lt cp 73534u32) then (Unicode.is_id_continue_1213 cp) else (Unicode.is_id_continue_1216 cp)
+def Unicode.is_id_continue_1218 (cp : U32) : Bool :=
+    if (U32.lt cp 73490u32) then (Unicode.is_id_continue_1212 cp) else (Unicode.is_id_continue_1217 cp)
+def Unicode.is_id_continue_1219 (cp : U32) : Bool :=
+    if (U32.lt cp 73120u32) then (Unicode.is_id_continue_1207 cp) else (Unicode.is_id_continue_1218 cp)
+def Unicode.is_id_continue_1220 (cp : U32) : Bool :=
+    (U32.beq cp 73648u32)
+def Unicode.is_id_continue_1221 (cp : U32) : Bool :=
+    if (U32.lt 73727u32 cp) then (U32.lt cp 74650u32) else false
+def Unicode.is_id_continue_1222 (cp : U32) : Bool :=
+    if (U32.lt 74751u32 cp) then (U32.lt cp 74863u32) else false
+def Unicode.is_id_continue_1223 (cp : U32) : Bool :=
+    if (U32.lt cp 74752u32) then (Unicode.is_id_continue_1221 cp) else (Unicode.is_id_continue_1222 cp)
+def Unicode.is_id_continue_1224 (cp : U32) : Bool :=
+    if (U32.lt cp 73728u32) then (Unicode.is_id_continue_1220 cp) else (Unicode.is_id_continue_1223 cp)
+def Unicode.is_id_continue_1225 (cp : U32) : Bool :=
+    if (U32.lt 74879u32 cp) then (U32.lt cp 75076u32) else false
+def Unicode.is_id_continue_1226 (cp : U32) : Bool :=
+    if (U32.lt 77711u32 cp) then (U32.lt cp 77809u32) else false
+def Unicode.is_id_continue_1227 (cp : U32) : Bool :=
+    if (U32.lt 77823u32 cp) then (U32.lt cp 78896u32) else false
+def Unicode.is_id_continue_1228 (cp : U32) : Bool :=
+    if (U32.lt cp 77824u32) then (Unicode.is_id_continue_1226 cp) else (Unicode.is_id_continue_1227 cp)
+def Unicode.is_id_continue_1229 (cp : U32) : Bool :=
+    if (U32.lt cp 77712u32) then (Unicode.is_id_continue_1225 cp) else (Unicode.is_id_continue_1228 cp)
+def Unicode.is_id_continue_1230 (cp : U32) : Bool :=
+    if (U32.lt cp 74880u32) then (Unicode.is_id_continue_1224 cp) else (Unicode.is_id_continue_1229 cp)
+def Unicode.is_id_continue_1231 (cp : U32) : Bool :=
+    if (U32.lt 78911u32 cp) then (U32.lt cp 78934u32) else false
+def Unicode.is_id_continue_1232 (cp : U32) : Bool :=
+    if (U32.lt 82943u32 cp) then (U32.lt cp 83527u32) else false
+def Unicode.is_id_continue_1233 (cp : U32) : Bool :=
+    if (U32.lt 92159u32 cp) then (U32.lt cp 92729u32) else false
+def Unicode.is_id_continue_1234 (cp : U32) : Bool :=
+    if (U32.lt cp 92160u32) then (Unicode.is_id_continue_1232 cp) else (Unicode.is_id_continue_1233 cp)
+def Unicode.is_id_continue_1235 (cp : U32) : Bool :=
+    if (U32.lt cp 82944u32) then (Unicode.is_id_continue_1231 cp) else (Unicode.is_id_continue_1234 cp)
+def Unicode.is_id_continue_1236 (cp : U32) : Bool :=
+    if (U32.lt 92735u32 cp) then (U32.lt cp 92767u32) else false
+def Unicode.is_id_continue_1237 (cp : U32) : Bool :=
+    if (U32.lt 92767u32 cp) then (U32.lt cp 92778u32) else false
+def Unicode.is_id_continue_1238 (cp : U32) : Bool :=
+    if (U32.lt 92783u32 cp) then (U32.lt cp 92863u32) else false
+def Unicode.is_id_continue_1239 (cp : U32) : Bool :=
+    if (U32.lt cp 92784u32) then (Unicode.is_id_continue_1237 cp) else (Unicode.is_id_continue_1238 cp)
+def Unicode.is_id_continue_1240 (cp : U32) : Bool :=
+    if (U32.lt cp 92768u32) then (Unicode.is_id_continue_1236 cp) else (Unicode.is_id_continue_1239 cp)
+def Unicode.is_id_continue_1241 (cp : U32) : Bool :=
+    if (U32.lt cp 92736u32) then (Unicode.is_id_continue_1235 cp) else (Unicode.is_id_continue_1240 cp)
+def Unicode.is_id_continue_1242 (cp : U32) : Bool :=
+    if (U32.lt cp 78912u32) then (Unicode.is_id_continue_1230 cp) else (Unicode.is_id_continue_1241 cp)
+def Unicode.is_id_continue_1243 (cp : U32) : Bool :=
+    if (U32.lt cp 73648u32) then (Unicode.is_id_continue_1219 cp) else (Unicode.is_id_continue_1242 cp)
+def Unicode.is_id_continue_1244 (cp : U32) : Bool :=
+    if (U32.lt cp 73040u32) then (Unicode.is_id_continue_1196 cp) else (Unicode.is_id_continue_1243 cp)
+def Unicode.is_id_continue_1245 (cp : U32) : Bool :=
+    if (U32.lt 92863u32 cp) then (U32.lt cp 92874u32) else false
+def Unicode.is_id_continue_1246 (cp : U32) : Bool :=
+    if (U32.lt 92879u32 cp) then (U32.lt cp 92910u32) else false
+def Unicode.is_id_continue_1247 (cp : U32) : Bool :=
+    if (U32.lt 92911u32 cp) then (U32.lt cp 92917u32) else false
+def Unicode.is_id_continue_1248 (cp : U32) : Bool :=
+    if (U32.lt cp 92912u32) then (Unicode.is_id_continue_1246 cp) else (Unicode.is_id_continue_1247 cp)
+def Unicode.is_id_continue_1249 (cp : U32) : Bool :=
+    if (U32.lt cp 92880u32) then (Unicode.is_id_continue_1245 cp) else (Unicode.is_id_continue_1248 cp)
+def Unicode.is_id_continue_1250 (cp : U32) : Bool :=
+    if (U32.lt 92927u32 cp) then (U32.lt cp 92983u32) else false
+def Unicode.is_id_continue_1251 (cp : U32) : Bool :=
+    if (U32.lt 92991u32 cp) then (U32.lt cp 92996u32) else false
+def Unicode.is_id_continue_1252 (cp : U32) : Bool :=
+    if (U32.lt 93007u32 cp) then (U32.lt cp 93018u32) else false
+def Unicode.is_id_continue_1253 (cp : U32) : Bool :=
+    if (U32.lt cp 93008u32) then (Unicode.is_id_continue_1251 cp) else (Unicode.is_id_continue_1252 cp)
+def Unicode.is_id_continue_1254 (cp : U32) : Bool :=
+    if (U32.lt cp 92992u32) then (Unicode.is_id_continue_1250 cp) else (Unicode.is_id_continue_1253 cp)
+def Unicode.is_id_continue_1255 (cp : U32) : Bool :=
+    if (U32.lt cp 92928u32) then (Unicode.is_id_continue_1249 cp) else (Unicode.is_id_continue_1254 cp)
+def Unicode.is_id_continue_1256 (cp : U32) : Bool :=
+    if (U32.lt 93026u32 cp) then (U32.lt cp 93048u32) else false
+def Unicode.is_id_continue_1257 (cp : U32) : Bool :=
+    if (U32.lt 93052u32 cp) then (U32.lt cp 93072u32) else false
+def Unicode.is_id_continue_1258 (cp : U32) : Bool :=
+    if (U32.lt 93759u32 cp) then (U32.lt cp 93824u32) else false
+def Unicode.is_id_continue_1259 (cp : U32) : Bool :=
+    if (U32.lt cp 93760u32) then (Unicode.is_id_continue_1257 cp) else (Unicode.is_id_continue_1258 cp)
+def Unicode.is_id_continue_1260 (cp : U32) : Bool :=
+    if (U32.lt cp 93053u32) then (Unicode.is_id_continue_1256 cp) else (Unicode.is_id_continue_1259 cp)
+def Unicode.is_id_continue_1261 (cp : U32) : Bool :=
+    if (U32.lt 93951u32 cp) then (U32.lt cp 94027u32) else false
+def Unicode.is_id_continue_1262 (cp : U32) : Bool :=
+    if (U32.lt 94030u32 cp) then (U32.lt cp 94088u32) else false
+def Unicode.is_id_continue_1263 (cp : U32) : Bool :=
+    if (U32.lt 94094u32 cp) then (U32.lt cp 94112u32) else false
+def Unicode.is_id_continue_1264 (cp : U32) : Bool :=
+    if (U32.lt cp 94095u32) then (Unicode.is_id_continue_1262 cp) else (Unicode.is_id_continue_1263 cp)
+def Unicode.is_id_continue_1265 (cp : U32) : Bool :=
+    if (U32.lt cp 94031u32) then (Unicode.is_id_continue_1261 cp) else (Unicode.is_id_continue_1264 cp)
+def Unicode.is_id_continue_1266 (cp : U32) : Bool :=
+    if (U32.lt cp 93952u32) then (Unicode.is_id_continue_1260 cp) else (Unicode.is_id_continue_1265 cp)
+def Unicode.is_id_continue_1267 (cp : U32) : Bool :=
+    if (U32.lt cp 93027u32) then (Unicode.is_id_continue_1255 cp) else (Unicode.is_id_continue_1266 cp)
+def Unicode.is_id_continue_1268 (cp : U32) : Bool :=
+    if (U32.lt 94175u32 cp) then (U32.lt cp 94178u32) else false
+def Unicode.is_id_continue_1269 (cp : U32) : Bool :=
+    if (U32.lt 94178u32 cp) then (U32.lt cp 94181u32) else false
+def Unicode.is_id_continue_1270 (cp : U32) : Bool :=
+    if (U32.lt 94191u32 cp) then (U32.lt cp 94194u32) else false
+def Unicode.is_id_continue_1271 (cp : U32) : Bool :=
+    if (U32.lt cp 94192u32) then (Unicode.is_id_continue_1269 cp) else (Unicode.is_id_continue_1270 cp)
+def Unicode.is_id_continue_1272 (cp : U32) : Bool :=
+    if (U32.lt cp 94179u32) then (Unicode.is_id_continue_1268 cp) else (Unicode.is_id_continue_1271 cp)
+def Unicode.is_id_continue_1273 (cp : U32) : Bool :=
+    if (U32.lt 94207u32 cp) then (U32.lt cp 100344u32) else false
+def Unicode.is_id_continue_1274 (cp : U32) : Bool :=
+    if (U32.lt 100351u32 cp) then (U32.lt cp 101590u32) else false
+def Unicode.is_id_continue_1275 (cp : U32) : Bool :=
+    if (U32.lt 101631u32 cp) then (U32.lt cp 101641u32) else false
+def Unicode.is_id_continue_1276 (cp : U32) : Bool :=
+    if (U32.lt cp 101632u32) then (Unicode.is_id_continue_1274 cp) else (Unicode.is_id_continue_1275 cp)
+def Unicode.is_id_continue_1277 (cp : U32) : Bool :=
+    if (U32.lt cp 100352u32) then (Unicode.is_id_continue_1273 cp) else (Unicode.is_id_continue_1276 cp)
+def Unicode.is_id_continue_1278 (cp : U32) : Bool :=
+    if (U32.lt cp 94208u32) then (Unicode.is_id_continue_1272 cp) else (Unicode.is_id_continue_1277 cp)
+def Unicode.is_id_continue_1279 (cp : U32) : Bool :=
+    if (U32.lt 110575u32 cp) then (U32.lt cp 110580u32) else false
+def Unicode.is_id_continue_1280 (cp : U32) : Bool :=
+    if (U32.lt 110580u32 cp) then (U32.lt cp 110588u32) else false
+def Unicode.is_id_continue_1281 (cp : U32) : Bool :=
+    if (U32.lt 110588u32 cp) then (U32.lt cp 110591u32) else false
+def Unicode.is_id_continue_1282 (cp : U32) : Bool :=
+    if (U32.lt cp 110589u32) then (Unicode.is_id_continue_1280 cp) else (Unicode.is_id_continue_1281 cp)
+def Unicode.is_id_continue_1283 (cp : U32) : Bool :=
+    if (U32.lt cp 110581u32) then (Unicode.is_id_continue_1279 cp) else (Unicode.is_id_continue_1282 cp)
+def Unicode.is_id_continue_1284 (cp : U32) : Bool :=
+    if (U32.lt 110591u32 cp) then (U32.lt cp 110883u32) else false
+def Unicode.is_id_continue_1285 (cp : U32) : Bool :=
+    (U32.beq cp 110898u32)
+def Unicode.is_id_continue_1286 (cp : U32) : Bool :=
+    if (U32.lt 110927u32 cp) then (U32.lt cp 110931u32) else false
+def Unicode.is_id_continue_1287 (cp : U32) : Bool :=
+    if (U32.lt cp 110928u32) then (Unicode.is_id_continue_1285 cp) else (Unicode.is_id_continue_1286 cp)
+def Unicode.is_id_continue_1288 (cp : U32) : Bool :=
+    if (U32.lt cp 110898u32) then (Unicode.is_id_continue_1284 cp) else (Unicode.is_id_continue_1287 cp)
+def Unicode.is_id_continue_1289 (cp : U32) : Bool :=
+    if (U32.lt cp 110592u32) then (Unicode.is_id_continue_1283 cp) else (Unicode.is_id_continue_1288 cp)
+def Unicode.is_id_continue_1290 (cp : U32) : Bool :=
+    if (U32.lt cp 110576u32) then (Unicode.is_id_continue_1278 cp) else (Unicode.is_id_continue_1289 cp)
+def Unicode.is_id_continue_1291 (cp : U32) : Bool :=
+    if (U32.lt cp 94176u32) then (Unicode.is_id_continue_1267 cp) else (Unicode.is_id_continue_1290 cp)
+def Unicode.is_id_continue_1292 (cp : U32) : Bool :=
+    (U32.beq cp 110933u32)
+def Unicode.is_id_continue_1293 (cp : U32) : Bool :=
+    if (U32.lt 110947u32 cp) then (U32.lt cp 110952u32) else false
+def Unicode.is_id_continue_1294 (cp : U32) : Bool :=
+    if (U32.lt 110959u32 cp) then (U32.lt cp 111356u32) else false
+def Unicode.is_id_continue_1295 (cp : U32) : Bool :=
+    if (U32.lt cp 110960u32) then (Unicode.is_id_continue_1293 cp) else (Unicode.is_id_continue_1294 cp)
+def Unicode.is_id_continue_1296 (cp : U32) : Bool :=
+    if (U32.lt cp 110948u32) then (Unicode.is_id_continue_1292 cp) else (Unicode.is_id_continue_1295 cp)
+def Unicode.is_id_continue_1297 (cp : U32) : Bool :=
+    if (U32.lt 113663u32 cp) then (U32.lt cp 113771u32) else false
+def Unicode.is_id_continue_1298 (cp : U32) : Bool :=
+    if (U32.lt 113775u32 cp) then (U32.lt cp 113789u32) else false
+def Unicode.is_id_continue_1299 (cp : U32) : Bool :=
+    if (U32.lt 113791u32 cp) then (U32.lt cp 113801u32) else false
+def Unicode.is_id_continue_1300 (cp : U32) : Bool :=
+    if (U32.lt cp 113792u32) then (Unicode.is_id_continue_1298 cp) else (Unicode.is_id_continue_1299 cp)
+def Unicode.is_id_continue_1301 (cp : U32) : Bool :=
+    if (U32.lt cp 113776u32) then (Unicode.is_id_continue_1297 cp) else (Unicode.is_id_continue_1300 cp)
+def Unicode.is_id_continue_1302 (cp : U32) : Bool :=
+    if (U32.lt cp 113664u32) then (Unicode.is_id_continue_1296 cp) else (Unicode.is_id_continue_1301 cp)
+def Unicode.is_id_continue_1303 (cp : U32) : Bool :=
+    if (U32.lt 113807u32 cp) then (U32.lt cp 113818u32) else false
+def Unicode.is_id_continue_1304 (cp : U32) : Bool :=
+    if (U32.lt 113820u32 cp) then (U32.lt cp 113823u32) else false
+def Unicode.is_id_continue_1305 (cp : U32) : Bool :=
+    if (U32.lt 118527u32 cp) then (U32.lt cp 118574u32) else false
+def Unicode.is_id_continue_1306 (cp : U32) : Bool :=
+    if (U32.lt cp 118528u32) then (Unicode.is_id_continue_1304 cp) else (Unicode.is_id_continue_1305 cp)
+def Unicode.is_id_continue_1307 (cp : U32) : Bool :=
+    if (U32.lt cp 113821u32) then (Unicode.is_id_continue_1303 cp) else (Unicode.is_id_continue_1306 cp)
+def Unicode.is_id_continue_1308 (cp : U32) : Bool :=
+    if (U32.lt 118575u32 cp) then (U32.lt cp 118599u32) else false
+def Unicode.is_id_continue_1309 (cp : U32) : Bool :=
+    if (U32.lt 119140u32 cp) then (U32.lt cp 119146u32) else false
+def Unicode.is_id_continue_1310 (cp : U32) : Bool :=
+    if (U32.lt 119148u32 cp) then (U32.lt cp 119155u32) else false
+def Unicode.is_id_continue_1311 (cp : U32) : Bool :=
+    if (U32.lt cp 119149u32) then (Unicode.is_id_continue_1309 cp) else (Unicode.is_id_continue_1310 cp)
+def Unicode.is_id_continue_1312 (cp : U32) : Bool :=
+    if (U32.lt cp 119141u32) then (Unicode.is_id_continue_1308 cp) else (Unicode.is_id_continue_1311 cp)
+def Unicode.is_id_continue_1313 (cp : U32) : Bool :=
+    if (U32.lt cp 118576u32) then (Unicode.is_id_continue_1307 cp) else (Unicode.is_id_continue_1312 cp)
+def Unicode.is_id_continue_1314 (cp : U32) : Bool :=
+    if (U32.lt cp 113808u32) then (Unicode.is_id_continue_1302 cp) else (Unicode.is_id_continue_1313 cp)
+def Unicode.is_id_continue_1315 (cp : U32) : Bool :=
+    if (U32.lt 119162u32 cp) then (U32.lt cp 119171u32) else false
+def Unicode.is_id_continue_1316 (cp : U32) : Bool :=
+    if (U32.lt 119172u32 cp) then (U32.lt cp 119180u32) else false
+def Unicode.is_id_continue_1317 (cp : U32) : Bool :=
+    if (U32.lt 119209u32 cp) then (U32.lt cp 119214u32) else false
+def Unicode.is_id_continue_1318 (cp : U32) : Bool :=
+    if (U32.lt cp 119210u32) then (Unicode.is_id_continue_1316 cp) else (Unicode.is_id_continue_1317 cp)
+def Unicode.is_id_continue_1319 (cp : U32) : Bool :=
+    if (U32.lt cp 119173u32) then (Unicode.is_id_continue_1315 cp) else (Unicode.is_id_continue_1318 cp)
+def Unicode.is_id_continue_1320 (cp : U32) : Bool :=
+    if (U32.lt 119361u32 cp) then (U32.lt cp 119365u32) else false
+def Unicode.is_id_continue_1321 (cp : U32) : Bool :=
+    if (U32.lt 119807u32 cp) then (U32.lt cp 119893u32) else false
+def Unicode.is_id_continue_1322 (cp : U32) : Bool :=
+    if (U32.lt 119893u32 cp) then (U32.lt cp 119965u32) else false
+def Unicode.is_id_continue_1323 (cp : U32) : Bool :=
+    if (U32.lt cp 119894u32) then (Unicode.is_id_continue_1321 cp) else (Unicode.is_id_continue_1322 cp)
+def Unicode.is_id_continue_1324 (cp : U32) : Bool :=
+    if (U32.lt cp 119808u32) then (Unicode.is_id_continue_1320 cp) else (Unicode.is_id_continue_1323 cp)
+def Unicode.is_id_continue_1325 (cp : U32) : Bool :=
+    if (U32.lt cp 119362u32) then (Unicode.is_id_continue_1319 cp) else (Unicode.is_id_continue_1324 cp)
+def Unicode.is_id_continue_1326 (cp : U32) : Bool :=
+    if (U32.lt 119965u32 cp) then (U32.lt cp 119968u32) else false
+def Unicode.is_id_continue_1327 (cp : U32) : Bool :=
+    (U32.beq cp 119970u32)
+def Unicode.is_id_continue_1328 (cp : U32) : Bool :=
+    if (U32.lt 119972u32 cp) then (U32.lt cp 119975u32) else false
+def Unicode.is_id_continue_1329 (cp : U32) : Bool :=
+    if (U32.lt cp 119973u32) then (Unicode.is_id_continue_1327 cp) else (Unicode.is_id_continue_1328 cp)
+def Unicode.is_id_continue_1330 (cp : U32) : Bool :=
+    if (U32.lt cp 119970u32) then (Unicode.is_id_continue_1326 cp) else (Unicode.is_id_continue_1329 cp)
+def Unicode.is_id_continue_1331 (cp : U32) : Bool :=
+    if (U32.lt 119976u32 cp) then (U32.lt cp 119981u32) else false
+def Unicode.is_id_continue_1332 (cp : U32) : Bool :=
+    if (U32.lt 119981u32 cp) then (U32.lt cp 119994u32) else false
+def Unicode.is_id_continue_1333 (cp : U32) : Bool :=
+    (U32.beq cp 119995u32)
+def Unicode.is_id_continue_1334 (cp : U32) : Bool :=
+    if (U32.lt cp 119995u32) then (Unicode.is_id_continue_1332 cp) else (Unicode.is_id_continue_1333 cp)
+def Unicode.is_id_continue_1335 (cp : U32) : Bool :=
+    if (U32.lt cp 119982u32) then (Unicode.is_id_continue_1331 cp) else (Unicode.is_id_continue_1334 cp)
+def Unicode.is_id_continue_1336 (cp : U32) : Bool :=
+    if (U32.lt cp 119977u32) then (Unicode.is_id_continue_1330 cp) else (Unicode.is_id_continue_1335 cp)
+def Unicode.is_id_continue_1337 (cp : U32) : Bool :=
+    if (U32.lt cp 119966u32) then (Unicode.is_id_continue_1325 cp) else (Unicode.is_id_continue_1336 cp)
+def Unicode.is_id_continue_1338 (cp : U32) : Bool :=
+    if (U32.lt cp 119163u32) then (Unicode.is_id_continue_1314 cp) else (Unicode.is_id_continue_1337 cp)
+def Unicode.is_id_continue_1339 (cp : U32) : Bool :=
+    if (U32.lt cp 110933u32) then (Unicode.is_id_continue_1291 cp) else (Unicode.is_id_continue_1338 cp)
+def Unicode.is_id_continue_1340 (cp : U32) : Bool :=
+    if (U32.lt cp 92864u32) then (Unicode.is_id_continue_1244 cp) else (Unicode.is_id_continue_1339 cp)
+def Unicode.is_id_continue_1341 (cp : U32) : Bool :=
+    if (U32.lt 119996u32 cp) then (U32.lt cp 120004u32) else false
+def Unicode.is_id_continue_1342 (cp : U32) : Bool :=
+    if (U32.lt 120004u32 cp) then (U32.lt cp 120070u32) else false
+def Unicode.is_id_continue_1343 (cp : U32) : Bool :=
+    if (U32.lt 120070u32 cp) then (U32.lt cp 120075u32) else false
+def Unicode.is_id_continue_1344 (cp : U32) : Bool :=
+    if (U32.lt cp 120071u32) then (Unicode.is_id_continue_1342 cp) else (Unicode.is_id_continue_1343 cp)
+def Unicode.is_id_continue_1345 (cp : U32) : Bool :=
+    if (U32.lt cp 120005u32) then (Unicode.is_id_continue_1341 cp) else (Unicode.is_id_continue_1344 cp)
+def Unicode.is_id_continue_1346 (cp : U32) : Bool :=
+    if (U32.lt 120076u32 cp) then (U32.lt cp 120085u32) else false
+def Unicode.is_id_continue_1347 (cp : U32) : Bool :=
+    if (U32.lt 120085u32 cp) then (U32.lt cp 120093u32) else false
+def Unicode.is_id_continue_1348 (cp : U32) : Bool :=
+    if (U32.lt 120093u32 cp) then (U32.lt cp 120122u32) else false
+def Unicode.is_id_continue_1349 (cp : U32) : Bool :=
+    if (U32.lt cp 120094u32) then (Unicode.is_id_continue_1347 cp) else (Unicode.is_id_continue_1348 cp)
+def Unicode.is_id_continue_1350 (cp : U32) : Bool :=
+    if (U32.lt cp 120086u32) then (Unicode.is_id_continue_1346 cp) else (Unicode.is_id_continue_1349 cp)
+def Unicode.is_id_continue_1351 (cp : U32) : Bool :=
+    if (U32.lt cp 120077u32) then (Unicode.is_id_continue_1345 cp) else (Unicode.is_id_continue_1350 cp)
+def Unicode.is_id_continue_1352 (cp : U32) : Bool :=
+    if (U32.lt 120122u32 cp) then (U32.lt cp 120127u32) else false
+def Unicode.is_id_continue_1353 (cp : U32) : Bool :=
+    if (U32.lt 120127u32 cp) then (U32.lt cp 120133u32) else false
+def Unicode.is_id_continue_1354 (cp : U32) : Bool :=
+    (U32.beq cp 120134u32)
+def Unicode.is_id_continue_1355 (cp : U32) : Bool :=
+    if (U32.lt cp 120134u32) then (Unicode.is_id_continue_1353 cp) else (Unicode.is_id_continue_1354 cp)
+def Unicode.is_id_continue_1356 (cp : U32) : Bool :=
+    if (U32.lt cp 120128u32) then (Unicode.is_id_continue_1352 cp) else (Unicode.is_id_continue_1355 cp)
+def Unicode.is_id_continue_1357 (cp : U32) : Bool :=
+    if (U32.lt 120137u32 cp) then (U32.lt cp 120145u32) else false
+def Unicode.is_id_continue_1358 (cp : U32) : Bool :=
+    if (U32.lt 120145u32 cp) then (U32.lt cp 120486u32) else false
+def Unicode.is_id_continue_1359 (cp : U32) : Bool :=
+    if (U32.lt 120487u32 cp) then (U32.lt cp 120513u32) else false
+def Unicode.is_id_continue_1360 (cp : U32) : Bool :=
+    if (U32.lt cp 120488u32) then (Unicode.is_id_continue_1358 cp) else (Unicode.is_id_continue_1359 cp)
+def Unicode.is_id_continue_1361 (cp : U32) : Bool :=
+    if (U32.lt cp 120146u32) then (Unicode.is_id_continue_1357 cp) else (Unicode.is_id_continue_1360 cp)
+def Unicode.is_id_continue_1362 (cp : U32) : Bool :=
+    if (U32.lt cp 120138u32) then (Unicode.is_id_continue_1356 cp) else (Unicode.is_id_continue_1361 cp)
+def Unicode.is_id_continue_1363 (cp : U32) : Bool :=
+    if (U32.lt cp 120123u32) then (Unicode.is_id_continue_1351 cp) else (Unicode.is_id_continue_1362 cp)
+def Unicode.is_id_continue_1364 (cp : U32) : Bool :=
+    if (U32.lt 120513u32 cp) then (U32.lt cp 120539u32) else false
+def Unicode.is_id_continue_1365 (cp : U32) : Bool :=
+    if (U32.lt 120539u32 cp) then (U32.lt cp 120571u32) else false
+def Unicode.is_id_continue_1366 (cp : U32) : Bool :=
+    if (U32.lt 120571u32 cp) then (U32.lt cp 120597u32) else false
+def Unicode.is_id_continue_1367 (cp : U32) : Bool :=
+    if (U32.lt cp 120572u32) then (Unicode.is_id_continue_1365 cp) else (Unicode.is_id_continue_1366 cp)
+def Unicode.is_id_continue_1368 (cp : U32) : Bool :=
+    if (U32.lt cp 120540u32) then (Unicode.is_id_continue_1364 cp) else (Unicode.is_id_continue_1367 cp)
+def Unicode.is_id_continue_1369 (cp : U32) : Bool :=
+    if (U32.lt 120597u32 cp) then (U32.lt cp 120629u32) else false
+def Unicode.is_id_continue_1370 (cp : U32) : Bool :=
+    if (U32.lt 120629u32 cp) then (U32.lt cp 120655u32) else false
+def Unicode.is_id_continue_1371 (cp : U32) : Bool :=
+    if (U32.lt 120655u32 cp) then (U32.lt cp 120687u32) else false
+def Unicode.is_id_continue_1372 (cp : U32) : Bool :=
+    if (U32.lt cp 120656u32) then (Unicode.is_id_continue_1370 cp) else (Unicode.is_id_continue_1371 cp)
+def Unicode.is_id_continue_1373 (cp : U32) : Bool :=
+    if (U32.lt cp 120630u32) then (Unicode.is_id_continue_1369 cp) else (Unicode.is_id_continue_1372 cp)
+def Unicode.is_id_continue_1374 (cp : U32) : Bool :=
+    if (U32.lt cp 120598u32) then (Unicode.is_id_continue_1368 cp) else (Unicode.is_id_continue_1373 cp)
+def Unicode.is_id_continue_1375 (cp : U32) : Bool :=
+    if (U32.lt 120687u32 cp) then (U32.lt cp 120713u32) else false
+def Unicode.is_id_continue_1376 (cp : U32) : Bool :=
+    if (U32.lt 120713u32 cp) then (U32.lt cp 120745u32) else false
+def Unicode.is_id_continue_1377 (cp : U32) : Bool :=
+    if (U32.lt 120745u32 cp) then (U32.lt cp 120771u32) else false
+def Unicode.is_id_continue_1378 (cp : U32) : Bool :=
+    if (U32.lt cp 120746u32) then (Unicode.is_id_continue_1376 cp) else (Unicode.is_id_continue_1377 cp)
+def Unicode.is_id_continue_1379 (cp : U32) : Bool :=
+    if (U32.lt cp 120714u32) then (Unicode.is_id_continue_1375 cp) else (Unicode.is_id_continue_1378 cp)
+def Unicode.is_id_continue_1380 (cp : U32) : Bool :=
+    if (U32.lt 120771u32 cp) then (U32.lt cp 120780u32) else false
+def Unicode.is_id_continue_1381 (cp : U32) : Bool :=
+    if (U32.lt 120781u32 cp) then (U32.lt cp 120832u32) else false
+def Unicode.is_id_continue_1382 (cp : U32) : Bool :=
+    if (U32.lt 121343u32 cp) then (U32.lt cp 121399u32) else false
+def Unicode.is_id_continue_1383 (cp : U32) : Bool :=
+    if (U32.lt cp 121344u32) then (Unicode.is_id_continue_1381 cp) else (Unicode.is_id_continue_1382 cp)
+def Unicode.is_id_continue_1384 (cp : U32) : Bool :=
+    if (U32.lt cp 120782u32) then (Unicode.is_id_continue_1380 cp) else (Unicode.is_id_continue_1383 cp)
+def Unicode.is_id_continue_1385 (cp : U32) : Bool :=
+    if (U32.lt cp 120772u32) then (Unicode.is_id_continue_1379 cp) else (Unicode.is_id_continue_1384 cp)
+def Unicode.is_id_continue_1386 (cp : U32) : Bool :=
+    if (U32.lt cp 120688u32) then (Unicode.is_id_continue_1374 cp) else (Unicode.is_id_continue_1385 cp)
+def Unicode.is_id_continue_1387 (cp : U32) : Bool :=
+    if (U32.lt cp 120514u32) then (Unicode.is_id_continue_1363 cp) else (Unicode.is_id_continue_1386 cp)
+def Unicode.is_id_continue_1388 (cp : U32) : Bool :=
+    if (U32.lt 121402u32 cp) then (U32.lt cp 121453u32) else false
+def Unicode.is_id_continue_1389 (cp : U32) : Bool :=
+    (U32.beq cp 121461u32)
+def Unicode.is_id_continue_1390 (cp : U32) : Bool :=
+    (U32.beq cp 121476u32)
+def Unicode.is_id_continue_1391 (cp : U32) : Bool :=
+    if (U32.lt cp 121476u32) then (Unicode.is_id_continue_1389 cp) else (Unicode.is_id_continue_1390 cp)
+def Unicode.is_id_continue_1392 (cp : U32) : Bool :=
+    if (U32.lt cp 121461u32) then (Unicode.is_id_continue_1388 cp) else (Unicode.is_id_continue_1391 cp)
+def Unicode.is_id_continue_1393 (cp : U32) : Bool :=
+    if (U32.lt 121498u32 cp) then (U32.lt cp 121504u32) else false
+def Unicode.is_id_continue_1394 (cp : U32) : Bool :=
+    if (U32.lt 121504u32 cp) then (U32.lt cp 121520u32) else false
+def Unicode.is_id_continue_1395 (cp : U32) : Bool :=
+    if (U32.lt 122623u32 cp) then (U32.lt cp 122655u32) else false
+def Unicode.is_id_continue_1396 (cp : U32) : Bool :=
+    if (U32.lt cp 122624u32) then (Unicode.is_id_continue_1394 cp) else (Unicode.is_id_continue_1395 cp)
+def Unicode.is_id_continue_1397 (cp : U32) : Bool :=
+    if (U32.lt cp 121505u32) then (Unicode.is_id_continue_1393 cp) else (Unicode.is_id_continue_1396 cp)
+def Unicode.is_id_continue_1398 (cp : U32) : Bool :=
+    if (U32.lt cp 121499u32) then (Unicode.is_id_continue_1392 cp) else (Unicode.is_id_continue_1397 cp)
+def Unicode.is_id_continue_1399 (cp : U32) : Bool :=
+    if (U32.lt 122660u32 cp) then (U32.lt cp 122667u32) else false
+def Unicode.is_id_continue_1400 (cp : U32) : Bool :=
+    if (U32.lt 122879u32 cp) then (U32.lt cp 122887u32) else false
+def Unicode.is_id_continue_1401 (cp : U32) : Bool :=
+    if (U32.lt 122887u32 cp) then (U32.lt cp 122905u32) else false
+def Unicode.is_id_continue_1402 (cp : U32) : Bool :=
+    if (U32.lt cp 122888u32) then (Unicode.is_id_continue_1400 cp) else (Unicode.is_id_continue_1401 cp)
+def Unicode.is_id_continue_1403 (cp : U32) : Bool :=
+    if (U32.lt cp 122880u32) then (Unicode.is_id_continue_1399 cp) else (Unicode.is_id_continue_1402 cp)
+def Unicode.is_id_continue_1404 (cp : U32) : Bool :=
+    if (U32.lt 122906u32 cp) then (U32.lt cp 122914u32) else false
+def Unicode.is_id_continue_1405 (cp : U32) : Bool :=
+    if (U32.lt 122914u32 cp) then (U32.lt cp 122917u32) else false
+def Unicode.is_id_continue_1406 (cp : U32) : Bool :=
+    if (U32.lt 122917u32 cp) then (U32.lt cp 122923u32) else false
+def Unicode.is_id_continue_1407 (cp : U32) : Bool :=
+    if (U32.lt cp 122918u32) then (Unicode.is_id_continue_1405 cp) else (Unicode.is_id_continue_1406 cp)
+def Unicode.is_id_continue_1408 (cp : U32) : Bool :=
+    if (U32.lt cp 122915u32) then (Unicode.is_id_continue_1404 cp) else (Unicode.is_id_continue_1407 cp)
+def Unicode.is_id_continue_1409 (cp : U32) : Bool :=
+    if (U32.lt cp 122907u32) then (Unicode.is_id_continue_1403 cp) else (Unicode.is_id_continue_1408 cp)
+def Unicode.is_id_continue_1410 (cp : U32) : Bool :=
+    if (U32.lt cp 122661u32) then (Unicode.is_id_continue_1398 cp) else (Unicode.is_id_continue_1409 cp)
+def Unicode.is_id_continue_1411 (cp : U32) : Bool :=
+    if (U32.lt 122927u32 cp) then (U32.lt cp 122990u32) else false
+def Unicode.is_id_continue_1412 (cp : U32) : Bool :=
+    (U32.beq cp 123023u32)
+def Unicode.is_id_continue_1413 (cp : U32) : Bool :=
+    if (U32.lt 123135u32 cp) then (U32.lt cp 123181u32) else false
+def Unicode.is_id_continue_1414 (cp : U32) : Bool :=
+    if (U32.lt cp 123136u32) then (Unicode.is_id_continue_1412 cp) else (Unicode.is_id_continue_1413 cp)
+def Unicode.is_id_continue_1415 (cp : U32) : Bool :=
+    if (U32.lt cp 123023u32) then (Unicode.is_id_continue_1411 cp) else (Unicode.is_id_continue_1414 cp)
+def Unicode.is_id_continue_1416 (cp : U32) : Bool :=
+    if (U32.lt 123183u32 cp) then (U32.lt cp 123198u32) else false
+def Unicode.is_id_continue_1417 (cp : U32) : Bool :=
+    if (U32.lt 123199u32 cp) then (U32.lt cp 123210u32) else false
+def Unicode.is_id_continue_1418 (cp : U32) : Bool :=
+    (U32.beq cp 123214u32)
+def Unicode.is_id_continue_1419 (cp : U32) : Bool :=
+    if (U32.lt cp 123214u32) then (Unicode.is_id_continue_1417 cp) else (Unicode.is_id_continue_1418 cp)
+def Unicode.is_id_continue_1420 (cp : U32) : Bool :=
+    if (U32.lt cp 123200u32) then (Unicode.is_id_continue_1416 cp) else (Unicode.is_id_continue_1419 cp)
+def Unicode.is_id_continue_1421 (cp : U32) : Bool :=
+    if (U32.lt cp 123184u32) then (Unicode.is_id_continue_1415 cp) else (Unicode.is_id_continue_1420 cp)
+def Unicode.is_id_continue_1422 (cp : U32) : Bool :=
+    if (U32.lt 123535u32 cp) then (U32.lt cp 123567u32) else false
+def Unicode.is_id_continue_1423 (cp : U32) : Bool :=
+    if (U32.lt 123583u32 cp) then (U32.lt cp 123642u32) else false
+def Unicode.is_id_continue_1424 (cp : U32) : Bool :=
+    if (U32.lt 124111u32 cp) then (U32.lt cp 124154u32) else false
+def Unicode.is_id_continue_1425 (cp : U32) : Bool :=
+    if (U32.lt cp 124112u32) then (Unicode.is_id_continue_1423 cp) else (Unicode.is_id_continue_1424 cp)
+def Unicode.is_id_continue_1426 (cp : U32) : Bool :=
+    if (U32.lt cp 123584u32) then (Unicode.is_id_continue_1422 cp) else (Unicode.is_id_continue_1425 cp)
+def Unicode.is_id_continue_1427 (cp : U32) : Bool :=
+    if (U32.lt 124895u32 cp) then (U32.lt cp 124903u32) else false
+def Unicode.is_id_continue_1428 (cp : U32) : Bool :=
+    if (U32.lt 124903u32 cp) then (U32.lt cp 124908u32) else false
+def Unicode.is_id_continue_1429 (cp : U32) : Bool :=
+    if (U32.lt 124908u32 cp) then (U32.lt cp 124911u32) else false
+def Unicode.is_id_continue_1430 (cp : U32) : Bool :=
+    if (U32.lt cp 124909u32) then (Unicode.is_id_continue_1428 cp) else (Unicode.is_id_continue_1429 cp)
+def Unicode.is_id_continue_1431 (cp : U32) : Bool :=
+    if (U32.lt cp 124904u32) then (Unicode.is_id_continue_1427 cp) else (Unicode.is_id_continue_1430 cp)
+def Unicode.is_id_continue_1432 (cp : U32) : Bool :=
+    if (U32.lt cp 124896u32) then (Unicode.is_id_continue_1426 cp) else (Unicode.is_id_continue_1431 cp)
+def Unicode.is_id_continue_1433 (cp : U32) : Bool :=
+    if (U32.lt cp 123536u32) then (Unicode.is_id_continue_1421 cp) else (Unicode.is_id_continue_1432 cp)
+def Unicode.is_id_continue_1434 (cp : U32) : Bool :=
+    if (U32.lt cp 122928u32) then (Unicode.is_id_continue_1410 cp) else (Unicode.is_id_continue_1433 cp)
+def Unicode.is_id_continue_1435 (cp : U32) : Bool :=
+    if (U32.lt cp 121403u32) then (Unicode.is_id_continue_1387 cp) else (Unicode.is_id_continue_1434 cp)
+def Unicode.is_id_continue_1436 (cp : U32) : Bool :=
+    if (U32.lt 124911u32 cp) then (U32.lt cp 124927u32) else false
+def Unicode.is_id_continue_1437 (cp : U32) : Bool :=
+    if (U32.lt 124927u32 cp) then (U32.lt cp 125125u32) else false
+def Unicode.is_id_continue_1438 (cp : U32) : Bool :=
+    if (U32.lt 125135u32 cp) then (U32.lt cp 125143u32) else false
+def Unicode.is_id_continue_1439 (cp : U32) : Bool :=
+    if (U32.lt cp 125136u32) then (Unicode.is_id_continue_1437 cp) else (Unicode.is_id_continue_1438 cp)
+def Unicode.is_id_continue_1440 (cp : U32) : Bool :=
+    if (U32.lt cp 124928u32) then (Unicode.is_id_continue_1436 cp) else (Unicode.is_id_continue_1439 cp)
+def Unicode.is_id_continue_1441 (cp : U32) : Bool :=
+    if (U32.lt 125183u32 cp) then (U32.lt cp 125260u32) else false
+def Unicode.is_id_continue_1442 (cp : U32) : Bool :=
+    if (U32.lt 125263u32 cp) then (U32.lt cp 125274u32) else false
+def Unicode.is_id_continue_1443 (cp : U32) : Bool :=
+    if (U32.lt 126463u32 cp) then (U32.lt cp 126468u32) else false
+def Unicode.is_id_continue_1444 (cp : U32) : Bool :=
+    if (U32.lt cp 126464u32) then (Unicode.is_id_continue_1442 cp) else (Unicode.is_id_continue_1443 cp)
+def Unicode.is_id_continue_1445 (cp : U32) : Bool :=
+    if (U32.lt cp 125264u32) then (Unicode.is_id_continue_1441 cp) else (Unicode.is_id_continue_1444 cp)
+def Unicode.is_id_continue_1446 (cp : U32) : Bool :=
+    if (U32.lt cp 125184u32) then (Unicode.is_id_continue_1440 cp) else (Unicode.is_id_continue_1445 cp)
+def Unicode.is_id_continue_1447 (cp : U32) : Bool :=
+    if (U32.lt 126468u32 cp) then (U32.lt cp 126496u32) else false
+def Unicode.is_id_continue_1448 (cp : U32) : Bool :=
+    if (U32.lt 126496u32 cp) then (U32.lt cp 126499u32) else false
+def Unicode.is_id_continue_1449 (cp : U32) : Bool :=
+    (U32.beq cp 126500u32)
+def Unicode.is_id_continue_1450 (cp : U32) : Bool :=
+    if (U32.lt cp 126500u32) then (Unicode.is_id_continue_1448 cp) else (Unicode.is_id_continue_1449 cp)
+def Unicode.is_id_continue_1451 (cp : U32) : Bool :=
+    if (U32.lt cp 126497u32) then (Unicode.is_id_continue_1447 cp) else (Unicode.is_id_continue_1450 cp)
+def Unicode.is_id_continue_1452 (cp : U32) : Bool :=
+    (U32.beq cp 126503u32)
+def Unicode.is_id_continue_1453 (cp : U32) : Bool :=
+    if (U32.lt 126504u32 cp) then (U32.lt cp 126515u32) else false
+def Unicode.is_id_continue_1454 (cp : U32) : Bool :=
+    if (U32.lt 126515u32 cp) then (U32.lt cp 126520u32) else false
+def Unicode.is_id_continue_1455 (cp : U32) : Bool :=
+    if (U32.lt cp 126516u32) then (Unicode.is_id_continue_1453 cp) else (Unicode.is_id_continue_1454 cp)
+def Unicode.is_id_continue_1456 (cp : U32) : Bool :=
+    if (U32.lt cp 126505u32) then (Unicode.is_id_continue_1452 cp) else (Unicode.is_id_continue_1455 cp)
+def Unicode.is_id_continue_1457 (cp : U32) : Bool :=
+    if (U32.lt cp 126503u32) then (Unicode.is_id_continue_1451 cp) else (Unicode.is_id_continue_1456 cp)
+def Unicode.is_id_continue_1458 (cp : U32) : Bool :=
+    if (U32.lt cp 126469u32) then (Unicode.is_id_continue_1446 cp) else (Unicode.is_id_continue_1457 cp)
+def Unicode.is_id_continue_1459 (cp : U32) : Bool :=
+    (U32.beq cp 126521u32)
+def Unicode.is_id_continue_1460 (cp : U32) : Bool :=
+    (U32.beq cp 126523u32)
+def Unicode.is_id_continue_1461 (cp : U32) : Bool :=
+    (U32.beq cp 126530u32)
+def Unicode.is_id_continue_1462 (cp : U32) : Bool :=
+    if (U32.lt cp 126530u32) then (Unicode.is_id_continue_1460 cp) else (Unicode.is_id_continue_1461 cp)
+def Unicode.is_id_continue_1463 (cp : U32) : Bool :=
+    if (U32.lt cp 126523u32) then (Unicode.is_id_continue_1459 cp) else (Unicode.is_id_continue_1462 cp)
+def Unicode.is_id_continue_1464 (cp : U32) : Bool :=
+    (U32.beq cp 126535u32)
+def Unicode.is_id_continue_1465 (cp : U32) : Bool :=
+    (U32.beq cp 126537u32)
+def Unicode.is_id_continue_1466 (cp : U32) : Bool :=
+    (U32.beq cp 126539u32)
+def Unicode.is_id_continue_1467 (cp : U32) : Bool :=
+    if (U32.lt cp 126539u32) then (Unicode.is_id_continue_1465 cp) else (Unicode.is_id_continue_1466 cp)
+def Unicode.is_id_continue_1468 (cp : U32) : Bool :=
+    if (U32.lt cp 126537u32) then (Unicode.is_id_continue_1464 cp) else (Unicode.is_id_continue_1467 cp)
+def Unicode.is_id_continue_1469 (cp : U32) : Bool :=
+    if (U32.lt cp 126535u32) then (Unicode.is_id_continue_1463 cp) else (Unicode.is_id_continue_1468 cp)
+def Unicode.is_id_continue_1470 (cp : U32) : Bool :=
+    if (U32.lt 126540u32 cp) then (U32.lt cp 126544u32) else false
+def Unicode.is_id_continue_1471 (cp : U32) : Bool :=
+    if (U32.lt 126544u32 cp) then (U32.lt cp 126547u32) else false
+def Unicode.is_id_continue_1472 (cp : U32) : Bool :=
+    (U32.beq cp 126548u32)
+def Unicode.is_id_continue_1473 (cp : U32) : Bool :=
+    if (U32.lt cp 126548u32) then (Unicode.is_id_continue_1471 cp) else (Unicode.is_id_continue_1472 cp)
+def Unicode.is_id_continue_1474 (cp : U32) : Bool :=
+    if (U32.lt cp 126545u32) then (Unicode.is_id_continue_1470 cp) else (Unicode.is_id_continue_1473 cp)
+def Unicode.is_id_continue_1475 (cp : U32) : Bool :=
+    (U32.beq cp 126551u32)
+def Unicode.is_id_continue_1476 (cp : U32) : Bool :=
+    (U32.beq cp 126553u32)
+def Unicode.is_id_continue_1477 (cp : U32) : Bool :=
+    (U32.beq cp 126555u32)
+def Unicode.is_id_continue_1478 (cp : U32) : Bool :=
+    if (U32.lt cp 126555u32) then (Unicode.is_id_continue_1476 cp) else (Unicode.is_id_continue_1477 cp)
+def Unicode.is_id_continue_1479 (cp : U32) : Bool :=
+    if (U32.lt cp 126553u32) then (Unicode.is_id_continue_1475 cp) else (Unicode.is_id_continue_1478 cp)
+def Unicode.is_id_continue_1480 (cp : U32) : Bool :=
+    if (U32.lt cp 126551u32) then (Unicode.is_id_continue_1474 cp) else (Unicode.is_id_continue_1479 cp)
+def Unicode.is_id_continue_1481 (cp : U32) : Bool :=
+    if (U32.lt cp 126541u32) then (Unicode.is_id_continue_1469 cp) else (Unicode.is_id_continue_1480 cp)
+def Unicode.is_id_continue_1482 (cp : U32) : Bool :=
+    if (U32.lt cp 126521u32) then (Unicode.is_id_continue_1458 cp) else (Unicode.is_id_continue_1481 cp)
+def Unicode.is_id_continue_1483 (cp : U32) : Bool :=
+    (U32.beq cp 126557u32)
+def Unicode.is_id_continue_1484 (cp : U32) : Bool :=
+    (U32.beq cp 126559u32)
+def Unicode.is_id_continue_1485 (cp : U32) : Bool :=
+    if (U32.lt 126560u32 cp) then (U32.lt cp 126563u32) else false
+def Unicode.is_id_continue_1486 (cp : U32) : Bool :=
+    if (U32.lt cp 126561u32) then (Unicode.is_id_continue_1484 cp) else (Unicode.is_id_continue_1485 cp)
+def Unicode.is_id_continue_1487 (cp : U32) : Bool :=
+    if (U32.lt cp 126559u32) then (Unicode.is_id_continue_1483 cp) else (Unicode.is_id_continue_1486 cp)
+def Unicode.is_id_continue_1488 (cp : U32) : Bool :=
+    (U32.beq cp 126564u32)
+def Unicode.is_id_continue_1489 (cp : U32) : Bool :=
+    if (U32.lt 126566u32 cp) then (U32.lt cp 126571u32) else false
+def Unicode.is_id_continue_1490 (cp : U32) : Bool :=
+    if (U32.lt 126571u32 cp) then (U32.lt cp 126579u32) else false
+def Unicode.is_id_continue_1491 (cp : U32) : Bool :=
+    if (U32.lt cp 126572u32) then (Unicode.is_id_continue_1489 cp) else (Unicode.is_id_continue_1490 cp)
+def Unicode.is_id_continue_1492 (cp : U32) : Bool :=
+    if (U32.lt cp 126567u32) then (Unicode.is_id_continue_1488 cp) else (Unicode.is_id_continue_1491 cp)
+def Unicode.is_id_continue_1493 (cp : U32) : Bool :=
+    if (U32.lt cp 126564u32) then (Unicode.is_id_continue_1487 cp) else (Unicode.is_id_continue_1492 cp)
+def Unicode.is_id_continue_1494 (cp : U32) : Bool :=
+    if (U32.lt 126579u32 cp) then (U32.lt cp 126584u32) else false
+def Unicode.is_id_continue_1495 (cp : U32) : Bool :=
+    if (U32.lt 126584u32 cp) then (U32.lt cp 126589u32) else false
+def Unicode.is_id_continue_1496 (cp : U32) : Bool :=
+    (U32.beq cp 126590u32)
+def Unicode.is_id_continue_1497 (cp : U32) : Bool :=
+    if (U32.lt cp 126590u32) then (Unicode.is_id_continue_1495 cp) else (Unicode.is_id_continue_1496 cp)
+def Unicode.is_id_continue_1498 (cp : U32) : Bool :=
+    if (U32.lt cp 126585u32) then (Unicode.is_id_continue_1494 cp) else (Unicode.is_id_continue_1497 cp)
+def Unicode.is_id_continue_1499 (cp : U32) : Bool :=
+    if (U32.lt 126591u32 cp) then (U32.lt cp 126602u32) else false
+def Unicode.is_id_continue_1500 (cp : U32) : Bool :=
+    if (U32.lt 126602u32 cp) then (U32.lt cp 126620u32) else false
+def Unicode.is_id_continue_1501 (cp : U32) : Bool :=
+    if (U32.lt 126624u32 cp) then (U32.lt cp 126628u32) else false
+def Unicode.is_id_continue_1502 (cp : U32) : Bool :=
+    if (U32.lt cp 126625u32) then (Unicode.is_id_continue_1500 cp) else (Unicode.is_id_continue_1501 cp)
+def Unicode.is_id_continue_1503 (cp : U32) : Bool :=
+    if (U32.lt cp 126603u32) then (Unicode.is_id_continue_1499 cp) else (Unicode.is_id_continue_1502 cp)
+def Unicode.is_id_continue_1504 (cp : U32) : Bool :=
+    if (U32.lt cp 126592u32) then (Unicode.is_id_continue_1498 cp) else (Unicode.is_id_continue_1503 cp)
+def Unicode.is_id_continue_1505 (cp : U32) : Bool :=
+    if (U32.lt cp 126580u32) then (Unicode.is_id_continue_1493 cp) else (Unicode.is_id_continue_1504 cp)
+def Unicode.is_id_continue_1506 (cp : U32) : Bool :=
+    if (U32.lt 126628u32 cp) then (U32.lt cp 126634u32) else false
+def Unicode.is_id_continue_1507 (cp : U32) : Bool :=
+    if (U32.lt 126634u32 cp) then (U32.lt cp 126652u32) else false
+def Unicode.is_id_continue_1508 (cp : U32) : Bool :=
+    if (U32.lt 130031u32 cp) then (U32.lt cp 130042u32) else false
+def Unicode.is_id_continue_1509 (cp : U32) : Bool :=
+    if (U32.lt cp 130032u32) then (Unicode.is_id_continue_1507 cp) else (Unicode.is_id_continue_1508 cp)
+def Unicode.is_id_continue_1510 (cp : U32) : Bool :=
+    if (U32.lt cp 126635u32) then (Unicode.is_id_continue_1506 cp) else (Unicode.is_id_continue_1509 cp)
+def Unicode.is_id_continue_1511 (cp : U32) : Bool :=
+    if (U32.lt 131071u32 cp) then (U32.lt cp 173792u32) else false
+def Unicode.is_id_continue_1512 (cp : U32) : Bool :=
+    if (U32.lt 173823u32 cp) then (U32.lt cp 177978u32) else false
+def Unicode.is_id_continue_1513 (cp : U32) : Bool :=
+    if (U32.lt 177983u32 cp) then (U32.lt cp 178206u32) else false
+def Unicode.is_id_continue_1514 (cp : U32) : Bool :=
+    if (U32.lt cp 177984u32) then (Unicode.is_id_continue_1512 cp) else (Unicode.is_id_continue_1513 cp)
+def Unicode.is_id_continue_1515 (cp : U32) : Bool :=
+    if (U32.lt cp 173824u32) then (Unicode.is_id_continue_1511 cp) else (Unicode.is_id_continue_1514 cp)
+def Unicode.is_id_continue_1516 (cp : U32) : Bool :=
+    if (U32.lt cp 131072u32) then (Unicode.is_id_continue_1510 cp) else (Unicode.is_id_continue_1515 cp)
+def Unicode.is_id_continue_1517 (cp : U32) : Bool :=
+    if (U32.lt 178207u32 cp) then (U32.lt cp 183970u32) else false
+def Unicode.is_id_continue_1518 (cp : U32) : Bool :=
+    if (U32.lt 183983u32 cp) then (U32.lt cp 191457u32) else false
+def Unicode.is_id_continue_1519 (cp : U32) : Bool :=
+    if (U32.lt 191471u32 cp) then (U32.lt cp 192094u32) else false
+def Unicode.is_id_continue_1520 (cp : U32) : Bool :=
+    if (U32.lt cp 191472u32) then (Unicode.is_id_continue_1518 cp) else (Unicode.is_id_continue_1519 cp)
+def Unicode.is_id_continue_1521 (cp : U32) : Bool :=
+    if (U32.lt cp 183984u32) then (Unicode.is_id_continue_1517 cp) else (Unicode.is_id_continue_1520 cp)
+def Unicode.is_id_continue_1522 (cp : U32) : Bool :=
+    if (U32.lt 194559u32 cp) then (U32.lt cp 195102u32) else false
+def Unicode.is_id_continue_1523 (cp : U32) : Bool :=
+    if (U32.lt 196607u32 cp) then (U32.lt cp 201547u32) else false
+def Unicode.is_id_continue_1524 (cp : U32) : Bool :=
+    if (U32.lt cp 196608u32) then (Unicode.is_id_continue_1522 cp) else (Unicode.is_id_continue_1523 cp)
+def Unicode.is_id_continue_1525 (cp : U32) : Bool :=
+    if (U32.lt 201551u32 cp) then (U32.lt cp 205744u32) else false
+def Unicode.is_id_continue_1526 (cp : U32) : Bool :=
+    if (U32.lt 917759u32 cp) then (U32.lt cp 918000u32) else false
+def Unicode.is_id_continue_1527 (cp : U32) : Bool :=
+    if (U32.lt cp 917760u32) then (Unicode.is_id_continue_1525 cp) else (Unicode.is_id_continue_1526 cp)
+def Unicode.is_id_continue_1528 (cp : U32) : Bool :=
+    if (U32.lt cp 201552u32) then (Unicode.is_id_continue_1524 cp) else (Unicode.is_id_continue_1527 cp)
+def Unicode.is_id_continue_1529 (cp : U32) : Bool :=
+    if (U32.lt cp 194560u32) then (Unicode.is_id_continue_1521 cp) else (Unicode.is_id_continue_1528 cp)
+def Unicode.is_id_continue_1530 (cp : U32) : Bool :=
+    if (U32.lt cp 178208u32) then (Unicode.is_id_continue_1516 cp) else (Unicode.is_id_continue_1529 cp)
+def Unicode.is_id_continue_1531 (cp : U32) : Bool :=
+    if (U32.lt cp 126629u32) then (Unicode.is_id_continue_1505 cp) else (Unicode.is_id_continue_1530 cp)
+def Unicode.is_id_continue_1532 (cp : U32) : Bool :=
+    if (U32.lt cp 126557u32) then (Unicode.is_id_continue_1482 cp) else (Unicode.is_id_continue_1531 cp)
+def Unicode.is_id_continue_1533 (cp : U32) : Bool :=
+    if (U32.lt cp 124912u32) then (Unicode.is_id_continue_1435 cp) else (Unicode.is_id_continue_1532 cp)
+def Unicode.is_id_continue_1534 (cp : U32) : Bool :=
+    if (U32.lt cp 119997u32) then (Unicode.is_id_continue_1340 cp) else (Unicode.is_id_continue_1533 cp)
+def Unicode.is_id_continue_1535 (cp : U32) : Bool :=
+    if (U32.lt cp 71995u32) then (Unicode.is_id_continue_1149 cp) else (Unicode.is_id_continue_1534 cp)
+def Unicode.is_id_continue_1536 (cp : U32) : Bool :=
+    if (U32.lt cp 43762u32) then (Unicode.is_id_continue_766 cp) else (Unicode.is_id_continue_1535 cp)
+pub def Unicode.is_id_continue (cp : U32) : Bool :=
+    (Unicode.is_id_continue_1536 cp)

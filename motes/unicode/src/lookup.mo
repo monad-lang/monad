@@ -12,6 +12,7 @@
 use lib::ranges {
     Unicode.gc_data, Unicode.script_data, Unicode.white_space_data, Unicode.word_data,
     Unicode.digit_data, Unicode.simple_fold_data,
+    Unicode.id_start_data, Unicode.id_continue_data,
 }
 use std::list {List.filter}
 
@@ -199,6 +200,17 @@ pub def Unicode.word_ranges : List (Pair I64 I64) := Unicode.decode_ranges Unico
 
 /// Decimal_Number (`Nd`): `\d`.
 pub def Unicode.digit_ranges : List (Pair I64 I64) := Unicode.decode_ranges Unicode.digit_data
+
+/// ID_Start (UAX#31): the code points an identifier may BEGIN with.
+/// `Unicode.is_id_start` is the same set as a generated predicate; this is
+/// the form a consumer that builds its own structure (a lexer with its own
+/// ASCII fast path, say) walks once.
+pub def Unicode.id_start_ranges : List (Pair I64 I64) := Unicode.decode_ranges Unicode.id_start_data
+
+/// ID_Continue (UAX#31): the code points an identifier may CONTINUE with.
+/// ID_Start is a proper subset, so a scanner tests `is_id_continue` only
+/// after the first code point.
+pub def Unicode.id_continue_ranges : List (Pair I64 I64) := Unicode.decode_ranges Unicode.id_continue_data
 
 // ─── Simple case folding ───
 

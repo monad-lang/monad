@@ -47,3 +47,22 @@ def test_pivot_is_the_first_key_of_the_right_half : Bool :=
 def test_empty_tree_returns_the_fallback : Bool :=
     let text := Gen.emit (spec_of "t") List.empty in
     String.beq text "pub def t (name : String) : (Option String) :=\n    Option.none\n"
+
+/// The emitted helpers form a DAG, not a recursion: a node calls only the
+/// two ids BELOW it, so no helper calls itself and none needs the
+/// termination checker's `#[partial]` escape hatch. Emitting the attribute
+/// anyway is what put 4,249 pointless `#[partial]`s in markdown's entity
+/// table and 2,848 more in unicode's classifiers -- a ratcheted style
+/// counter rising for no reason at all.
+#[test]
+def test_helpers_are_not_annotated_partial : Bool :=
+    let text := Gen.emit (spec_of "t") [entry_leaf "a", entry_leaf "b", entry_leaf "c"] in
+    Bool.not (String.contains text "#[partial]")
+
+/// And the absence is only safe because of the direction: `t_1` (a child)
+/// never mentions `t_2` (its parent).
+#[test]
+def test_a_helper_calls_only_lower_ids : Bool :=
+    let text := Gen.emit (spec_of "t") [entry_leaf "a", entry_leaf "b", entry_leaf "c"] in
+    Bool.not (String.contains text "(t_0 (t_1 name))")
+        && String.contains text "(t_2 name)"

@@ -13,12751 +13,8502 @@
 pub def Markdown.entity_count : I64 :=
     2125i64
 
-#[partial]
 def Markdown.entity_lookup_0 (name : String) : (Option String) :=
     if (String.beq name "AElig") then (Option.some "Æ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1 (name : String) : (Option String) :=
     if (String.beq name "AMP") then (Option.some "&") else Option.none
-#[partial]
 def Markdown.entity_lookup_2 (name : String) : (Option String) :=
     if (String.lt name "AMP") then (Markdown.entity_lookup_0 name) else (Markdown.entity_lookup_1 name)
-#[partial]
 def Markdown.entity_lookup_3 (name : String) : (Option String) :=
     if (String.beq name "Aacute") then (Option.some "Á") else Option.none
-#[partial]
 def Markdown.entity_lookup_4 (name : String) : (Option String) :=
     if (String.beq name "Abreve") then (Option.some "Ă") else Option.none
-#[partial]
 def Markdown.entity_lookup_5 (name : String) : (Option String) :=
     if (String.lt name "Abreve") then (Markdown.entity_lookup_3 name) else (Markdown.entity_lookup_4 name)
-#[partial]
 def Markdown.entity_lookup_6 (name : String) : (Option String) :=
     if (String.lt name "Aacute") then (Markdown.entity_lookup_2 name) else (Markdown.entity_lookup_5 name)
-#[partial]
 def Markdown.entity_lookup_7 (name : String) : (Option String) :=
     if (String.beq name "Acirc") then (Option.some "Â") else Option.none
-#[partial]
 def Markdown.entity_lookup_8 (name : String) : (Option String) :=
     if (String.beq name "Acy") then (Option.some "А") else Option.none
-#[partial]
 def Markdown.entity_lookup_9 (name : String) : (Option String) :=
     if (String.lt name "Acy") then (Markdown.entity_lookup_7 name) else (Markdown.entity_lookup_8 name)
-#[partial]
 def Markdown.entity_lookup_10 (name : String) : (Option String) :=
     if (String.beq name "Afr") then (Option.some "𝔄") else Option.none
-#[partial]
 def Markdown.entity_lookup_11 (name : String) : (Option String) :=
     if (String.beq name "Agrave") then (Option.some "À") else Option.none
-#[partial]
 def Markdown.entity_lookup_12 (name : String) : (Option String) :=
     if (String.lt name "Agrave") then (Markdown.entity_lookup_10 name) else (Markdown.entity_lookup_11 name)
-#[partial]
 def Markdown.entity_lookup_13 (name : String) : (Option String) :=
     if (String.lt name "Afr") then (Markdown.entity_lookup_9 name) else (Markdown.entity_lookup_12 name)
-#[partial]
 def Markdown.entity_lookup_14 (name : String) : (Option String) :=
     if (String.lt name "Acirc") then (Markdown.entity_lookup_6 name) else (Markdown.entity_lookup_13 name)
-#[partial]
 def Markdown.entity_lookup_15 (name : String) : (Option String) :=
     if (String.beq name "Alpha") then (Option.some "Α") else Option.none
-#[partial]
 def Markdown.entity_lookup_16 (name : String) : (Option String) :=
     if (String.beq name "Amacr") then (Option.some "Ā") else Option.none
-#[partial]
 def Markdown.entity_lookup_17 (name : String) : (Option String) :=
     if (String.lt name "Amacr") then (Markdown.entity_lookup_15 name) else (Markdown.entity_lookup_16 name)
-#[partial]
 def Markdown.entity_lookup_18 (name : String) : (Option String) :=
     if (String.beq name "And") then (Option.some "⩓") else Option.none
-#[partial]
 def Markdown.entity_lookup_19 (name : String) : (Option String) :=
     if (String.beq name "Aogon") then (Option.some "Ą") else Option.none
-#[partial]
 def Markdown.entity_lookup_20 (name : String) : (Option String) :=
     if (String.lt name "Aogon") then (Markdown.entity_lookup_18 name) else (Markdown.entity_lookup_19 name)
-#[partial]
 def Markdown.entity_lookup_21 (name : String) : (Option String) :=
     if (String.lt name "And") then (Markdown.entity_lookup_17 name) else (Markdown.entity_lookup_20 name)
-#[partial]
 def Markdown.entity_lookup_22 (name : String) : (Option String) :=
     if (String.beq name "Aopf") then (Option.some "𝔸") else Option.none
-#[partial]
 def Markdown.entity_lookup_23 (name : String) : (Option String) :=
     if (String.beq name "ApplyFunction") then (Option.some "⁡") else Option.none
-#[partial]
 def Markdown.entity_lookup_24 (name : String) : (Option String) :=
     if (String.lt name "ApplyFunction") then (Markdown.entity_lookup_22 name) else (Markdown.entity_lookup_23 name)
-#[partial]
 def Markdown.entity_lookup_25 (name : String) : (Option String) :=
     if (String.beq name "Aring") then (Option.some "Å") else Option.none
-#[partial]
 def Markdown.entity_lookup_26 (name : String) : (Option String) :=
     if (String.beq name "Ascr") then (Option.some "𝒜") else Option.none
-#[partial]
 def Markdown.entity_lookup_27 (name : String) : (Option String) :=
     if (String.lt name "Ascr") then (Markdown.entity_lookup_25 name) else (Markdown.entity_lookup_26 name)
-#[partial]
 def Markdown.entity_lookup_28 (name : String) : (Option String) :=
     if (String.lt name "Aring") then (Markdown.entity_lookup_24 name) else (Markdown.entity_lookup_27 name)
-#[partial]
 def Markdown.entity_lookup_29 (name : String) : (Option String) :=
     if (String.lt name "Aopf") then (Markdown.entity_lookup_21 name) else (Markdown.entity_lookup_28 name)
-#[partial]
 def Markdown.entity_lookup_30 (name : String) : (Option String) :=
     if (String.lt name "Alpha") then (Markdown.entity_lookup_14 name) else (Markdown.entity_lookup_29 name)
-#[partial]
 def Markdown.entity_lookup_31 (name : String) : (Option String) :=
     if (String.beq name "Assign") then (Option.some "≔") else Option.none
-#[partial]
 def Markdown.entity_lookup_32 (name : String) : (Option String) :=
     if (String.beq name "Atilde") then (Option.some "Ã") else Option.none
-#[partial]
 def Markdown.entity_lookup_33 (name : String) : (Option String) :=
     if (String.lt name "Atilde") then (Markdown.entity_lookup_31 name) else (Markdown.entity_lookup_32 name)
-#[partial]
 def Markdown.entity_lookup_34 (name : String) : (Option String) :=
     if (String.beq name "Auml") then (Option.some "Ä") else Option.none
-#[partial]
 def Markdown.entity_lookup_35 (name : String) : (Option String) :=
     if (String.beq name "Backslash") then (Option.some "∖") else Option.none
-#[partial]
 def Markdown.entity_lookup_36 (name : String) : (Option String) :=
     if (String.lt name "Backslash") then (Markdown.entity_lookup_34 name) else (Markdown.entity_lookup_35 name)
-#[partial]
 def Markdown.entity_lookup_37 (name : String) : (Option String) :=
     if (String.lt name "Auml") then (Markdown.entity_lookup_33 name) else (Markdown.entity_lookup_36 name)
-#[partial]
 def Markdown.entity_lookup_38 (name : String) : (Option String) :=
     if (String.beq name "Barv") then (Option.some "⫧") else Option.none
-#[partial]
 def Markdown.entity_lookup_39 (name : String) : (Option String) :=
     if (String.beq name "Barwed") then (Option.some "⌆") else Option.none
-#[partial]
 def Markdown.entity_lookup_40 (name : String) : (Option String) :=
     if (String.lt name "Barwed") then (Markdown.entity_lookup_38 name) else (Markdown.entity_lookup_39 name)
-#[partial]
 def Markdown.entity_lookup_41 (name : String) : (Option String) :=
     if (String.beq name "Bcy") then (Option.some "Б") else Option.none
-#[partial]
 def Markdown.entity_lookup_42 (name : String) : (Option String) :=
     if (String.beq name "Because") then (Option.some "∵") else Option.none
-#[partial]
 def Markdown.entity_lookup_43 (name : String) : (Option String) :=
     if (String.lt name "Because") then (Markdown.entity_lookup_41 name) else (Markdown.entity_lookup_42 name)
-#[partial]
 def Markdown.entity_lookup_44 (name : String) : (Option String) :=
     if (String.lt name "Bcy") then (Markdown.entity_lookup_40 name) else (Markdown.entity_lookup_43 name)
-#[partial]
 def Markdown.entity_lookup_45 (name : String) : (Option String) :=
     if (String.lt name "Barv") then (Markdown.entity_lookup_37 name) else (Markdown.entity_lookup_44 name)
-#[partial]
 def Markdown.entity_lookup_46 (name : String) : (Option String) :=
     if (String.beq name "Bernoullis") then (Option.some "ℬ") else Option.none
-#[partial]
 def Markdown.entity_lookup_47 (name : String) : (Option String) :=
     if (String.beq name "Beta") then (Option.some "Β") else Option.none
-#[partial]
 def Markdown.entity_lookup_48 (name : String) : (Option String) :=
     if (String.lt name "Beta") then (Markdown.entity_lookup_46 name) else (Markdown.entity_lookup_47 name)
-#[partial]
 def Markdown.entity_lookup_49 (name : String) : (Option String) :=
     if (String.beq name "Bfr") then (Option.some "𝔅") else Option.none
-#[partial]
 def Markdown.entity_lookup_50 (name : String) : (Option String) :=
     if (String.beq name "Bopf") then (Option.some "𝔹") else Option.none
-#[partial]
 def Markdown.entity_lookup_51 (name : String) : (Option String) :=
     if (String.lt name "Bopf") then (Markdown.entity_lookup_49 name) else (Markdown.entity_lookup_50 name)
-#[partial]
 def Markdown.entity_lookup_52 (name : String) : (Option String) :=
     if (String.lt name "Bfr") then (Markdown.entity_lookup_48 name) else (Markdown.entity_lookup_51 name)
-#[partial]
 def Markdown.entity_lookup_53 (name : String) : (Option String) :=
     if (String.beq name "Breve") then (Option.some "˘") else Option.none
-#[partial]
 def Markdown.entity_lookup_54 (name : String) : (Option String) :=
     if (String.beq name "Bscr") then (Option.some "ℬ") else Option.none
-#[partial]
 def Markdown.entity_lookup_55 (name : String) : (Option String) :=
     if (String.lt name "Bscr") then (Markdown.entity_lookup_53 name) else (Markdown.entity_lookup_54 name)
-#[partial]
 def Markdown.entity_lookup_56 (name : String) : (Option String) :=
     if (String.beq name "Bumpeq") then (Option.some "≎") else Option.none
-#[partial]
 def Markdown.entity_lookup_57 (name : String) : (Option String) :=
     if (String.beq name "CHcy") then (Option.some "Ч") else Option.none
-#[partial]
 def Markdown.entity_lookup_58 (name : String) : (Option String) :=
     if (String.beq name "COPY") then (Option.some "©") else Option.none
-#[partial]
 def Markdown.entity_lookup_59 (name : String) : (Option String) :=
     if (String.lt name "COPY") then (Markdown.entity_lookup_57 name) else (Markdown.entity_lookup_58 name)
-#[partial]
 def Markdown.entity_lookup_60 (name : String) : (Option String) :=
     if (String.lt name "CHcy") then (Markdown.entity_lookup_56 name) else (Markdown.entity_lookup_59 name)
-#[partial]
 def Markdown.entity_lookup_61 (name : String) : (Option String) :=
     if (String.lt name "Bumpeq") then (Markdown.entity_lookup_55 name) else (Markdown.entity_lookup_60 name)
-#[partial]
 def Markdown.entity_lookup_62 (name : String) : (Option String) :=
     if (String.lt name "Breve") then (Markdown.entity_lookup_52 name) else (Markdown.entity_lookup_61 name)
-#[partial]
 def Markdown.entity_lookup_63 (name : String) : (Option String) :=
     if (String.lt name "Bernoullis") then (Markdown.entity_lookup_45 name) else (Markdown.entity_lookup_62 name)
-#[partial]
 def Markdown.entity_lookup_64 (name : String) : (Option String) :=
     if (String.lt name "Assign") then (Markdown.entity_lookup_30 name) else (Markdown.entity_lookup_63 name)
-#[partial]
 def Markdown.entity_lookup_65 (name : String) : (Option String) :=
     if (String.beq name "Cacute") then (Option.some "Ć") else Option.none
-#[partial]
 def Markdown.entity_lookup_66 (name : String) : (Option String) :=
     if (String.beq name "Cap") then (Option.some "⋒") else Option.none
-#[partial]
 def Markdown.entity_lookup_67 (name : String) : (Option String) :=
     if (String.lt name "Cap") then (Markdown.entity_lookup_65 name) else (Markdown.entity_lookup_66 name)
-#[partial]
 def Markdown.entity_lookup_68 (name : String) : (Option String) :=
     if (String.beq name "CapitalDifferentialD") then (Option.some "ⅅ") else Option.none
-#[partial]
 def Markdown.entity_lookup_69 (name : String) : (Option String) :=
     if (String.beq name "Cayleys") then (Option.some "ℭ") else Option.none
-#[partial]
 def Markdown.entity_lookup_70 (name : String) : (Option String) :=
     if (String.lt name "Cayleys") then (Markdown.entity_lookup_68 name) else (Markdown.entity_lookup_69 name)
-#[partial]
 def Markdown.entity_lookup_71 (name : String) : (Option String) :=
     if (String.lt name "CapitalDifferentialD") then (Markdown.entity_lookup_67 name) else (Markdown.entity_lookup_70 name)
-#[partial]
 def Markdown.entity_lookup_72 (name : String) : (Option String) :=
     if (String.beq name "Ccaron") then (Option.some "Č") else Option.none
-#[partial]
 def Markdown.entity_lookup_73 (name : String) : (Option String) :=
     if (String.beq name "Ccedil") then (Option.some "Ç") else Option.none
-#[partial]
 def Markdown.entity_lookup_74 (name : String) : (Option String) :=
     if (String.lt name "Ccedil") then (Markdown.entity_lookup_72 name) else (Markdown.entity_lookup_73 name)
-#[partial]
 def Markdown.entity_lookup_75 (name : String) : (Option String) :=
     if (String.beq name "Ccirc") then (Option.some "Ĉ") else Option.none
-#[partial]
 def Markdown.entity_lookup_76 (name : String) : (Option String) :=
     if (String.beq name "Cconint") then (Option.some "∰") else Option.none
-#[partial]
 def Markdown.entity_lookup_77 (name : String) : (Option String) :=
     if (String.lt name "Cconint") then (Markdown.entity_lookup_75 name) else (Markdown.entity_lookup_76 name)
-#[partial]
 def Markdown.entity_lookup_78 (name : String) : (Option String) :=
     if (String.lt name "Ccirc") then (Markdown.entity_lookup_74 name) else (Markdown.entity_lookup_77 name)
-#[partial]
 def Markdown.entity_lookup_79 (name : String) : (Option String) :=
     if (String.lt name "Ccaron") then (Markdown.entity_lookup_71 name) else (Markdown.entity_lookup_78 name)
-#[partial]
 def Markdown.entity_lookup_80 (name : String) : (Option String) :=
     if (String.beq name "Cdot") then (Option.some "Ċ") else Option.none
-#[partial]
 def Markdown.entity_lookup_81 (name : String) : (Option String) :=
     if (String.beq name "Cedilla") then (Option.some "¸") else Option.none
-#[partial]
 def Markdown.entity_lookup_82 (name : String) : (Option String) :=
     if (String.lt name "Cedilla") then (Markdown.entity_lookup_80 name) else (Markdown.entity_lookup_81 name)
-#[partial]
 def Markdown.entity_lookup_83 (name : String) : (Option String) :=
     if (String.beq name "CenterDot") then (Option.some "·") else Option.none
-#[partial]
 def Markdown.entity_lookup_84 (name : String) : (Option String) :=
     if (String.beq name "Cfr") then (Option.some "ℭ") else Option.none
-#[partial]
 def Markdown.entity_lookup_85 (name : String) : (Option String) :=
     if (String.lt name "Cfr") then (Markdown.entity_lookup_83 name) else (Markdown.entity_lookup_84 name)
-#[partial]
 def Markdown.entity_lookup_86 (name : String) : (Option String) :=
     if (String.lt name "CenterDot") then (Markdown.entity_lookup_82 name) else (Markdown.entity_lookup_85 name)
-#[partial]
 def Markdown.entity_lookup_87 (name : String) : (Option String) :=
     if (String.beq name "Chi") then (Option.some "Χ") else Option.none
-#[partial]
 def Markdown.entity_lookup_88 (name : String) : (Option String) :=
     if (String.beq name "CircleDot") then (Option.some "⊙") else Option.none
-#[partial]
 def Markdown.entity_lookup_89 (name : String) : (Option String) :=
     if (String.lt name "CircleDot") then (Markdown.entity_lookup_87 name) else (Markdown.entity_lookup_88 name)
-#[partial]
 def Markdown.entity_lookup_90 (name : String) : (Option String) :=
     if (String.beq name "CircleMinus") then (Option.some "⊖") else Option.none
-#[partial]
 def Markdown.entity_lookup_91 (name : String) : (Option String) :=
     if (String.beq name "CirclePlus") then (Option.some "⊕") else Option.none
-#[partial]
 def Markdown.entity_lookup_92 (name : String) : (Option String) :=
     if (String.lt name "CirclePlus") then (Markdown.entity_lookup_90 name) else (Markdown.entity_lookup_91 name)
-#[partial]
 def Markdown.entity_lookup_93 (name : String) : (Option String) :=
     if (String.lt name "CircleMinus") then (Markdown.entity_lookup_89 name) else (Markdown.entity_lookup_92 name)
-#[partial]
 def Markdown.entity_lookup_94 (name : String) : (Option String) :=
     if (String.lt name "Chi") then (Markdown.entity_lookup_86 name) else (Markdown.entity_lookup_93 name)
-#[partial]
 def Markdown.entity_lookup_95 (name : String) : (Option String) :=
     if (String.lt name "Cdot") then (Markdown.entity_lookup_79 name) else (Markdown.entity_lookup_94 name)
-#[partial]
 def Markdown.entity_lookup_96 (name : String) : (Option String) :=
     if (String.beq name "CircleTimes") then (Option.some "⊗") else Option.none
-#[partial]
 def Markdown.entity_lookup_97 (name : String) : (Option String) :=
     if (String.beq name "ClockwiseContourIntegral") then (Option.some "∲") else Option.none
-#[partial]
 def Markdown.entity_lookup_98 (name : String) : (Option String) :=
     if (String.lt name "ClockwiseContourIntegral") then (Markdown.entity_lookup_96 name) else (Markdown.entity_lookup_97 name)
-#[partial]
 def Markdown.entity_lookup_99 (name : String) : (Option String) :=
     if (String.beq name "CloseCurlyDoubleQuote") then (Option.some "”") else Option.none
-#[partial]
 def Markdown.entity_lookup_100 (name : String) : (Option String) :=
     if (String.beq name "CloseCurlyQuote") then (Option.some "’") else Option.none
-#[partial]
 def Markdown.entity_lookup_101 (name : String) : (Option String) :=
     if (String.lt name "CloseCurlyQuote") then (Markdown.entity_lookup_99 name) else (Markdown.entity_lookup_100 name)
-#[partial]
 def Markdown.entity_lookup_102 (name : String) : (Option String) :=
     if (String.lt name "CloseCurlyDoubleQuote") then (Markdown.entity_lookup_98 name) else (Markdown.entity_lookup_101 name)
-#[partial]
 def Markdown.entity_lookup_103 (name : String) : (Option String) :=
     if (String.beq name "Colon") then (Option.some "∷") else Option.none
-#[partial]
 def Markdown.entity_lookup_104 (name : String) : (Option String) :=
     if (String.beq name "Colone") then (Option.some "⩴") else Option.none
-#[partial]
 def Markdown.entity_lookup_105 (name : String) : (Option String) :=
     if (String.lt name "Colone") then (Markdown.entity_lookup_103 name) else (Markdown.entity_lookup_104 name)
-#[partial]
 def Markdown.entity_lookup_106 (name : String) : (Option String) :=
     if (String.beq name "Congruent") then (Option.some "≡") else Option.none
-#[partial]
 def Markdown.entity_lookup_107 (name : String) : (Option String) :=
     if (String.beq name "Conint") then (Option.some "∯") else Option.none
-#[partial]
 def Markdown.entity_lookup_108 (name : String) : (Option String) :=
     if (String.lt name "Conint") then (Markdown.entity_lookup_106 name) else (Markdown.entity_lookup_107 name)
-#[partial]
 def Markdown.entity_lookup_109 (name : String) : (Option String) :=
     if (String.lt name "Congruent") then (Markdown.entity_lookup_105 name) else (Markdown.entity_lookup_108 name)
-#[partial]
 def Markdown.entity_lookup_110 (name : String) : (Option String) :=
     if (String.lt name "Colon") then (Markdown.entity_lookup_102 name) else (Markdown.entity_lookup_109 name)
-#[partial]
 def Markdown.entity_lookup_111 (name : String) : (Option String) :=
     if (String.beq name "ContourIntegral") then (Option.some "∮") else Option.none
-#[partial]
 def Markdown.entity_lookup_112 (name : String) : (Option String) :=
     if (String.beq name "Copf") then (Option.some "ℂ") else Option.none
-#[partial]
 def Markdown.entity_lookup_113 (name : String) : (Option String) :=
     if (String.lt name "Copf") then (Markdown.entity_lookup_111 name) else (Markdown.entity_lookup_112 name)
-#[partial]
 def Markdown.entity_lookup_114 (name : String) : (Option String) :=
     if (String.beq name "Coproduct") then (Option.some "∐") else Option.none
-#[partial]
 def Markdown.entity_lookup_115 (name : String) : (Option String) :=
     if (String.beq name "CounterClockwiseContourIntegral") then (Option.some "∳") else Option.none
-#[partial]
 def Markdown.entity_lookup_116 (name : String) : (Option String) :=
     if (String.lt name "CounterClockwiseContourIntegral") then (Markdown.entity_lookup_114 name) else (Markdown.entity_lookup_115 name)
-#[partial]
 def Markdown.entity_lookup_117 (name : String) : (Option String) :=
     if (String.lt name "Coproduct") then (Markdown.entity_lookup_113 name) else (Markdown.entity_lookup_116 name)
-#[partial]
 def Markdown.entity_lookup_118 (name : String) : (Option String) :=
     if (String.beq name "Cross") then (Option.some "⨯") else Option.none
-#[partial]
 def Markdown.entity_lookup_119 (name : String) : (Option String) :=
     if (String.beq name "Cscr") then (Option.some "𝒞") else Option.none
-#[partial]
 def Markdown.entity_lookup_120 (name : String) : (Option String) :=
     if (String.lt name "Cscr") then (Markdown.entity_lookup_118 name) else (Markdown.entity_lookup_119 name)
-#[partial]
 def Markdown.entity_lookup_121 (name : String) : (Option String) :=
     if (String.beq name "Cup") then (Option.some "⋓") else Option.none
-#[partial]
 def Markdown.entity_lookup_122 (name : String) : (Option String) :=
     if (String.beq name "CupCap") then (Option.some "≍") else Option.none
-#[partial]
 def Markdown.entity_lookup_123 (name : String) : (Option String) :=
     if (String.beq name "DD") then (Option.some "ⅅ") else Option.none
-#[partial]
 def Markdown.entity_lookup_124 (name : String) : (Option String) :=
     if (String.lt name "DD") then (Markdown.entity_lookup_122 name) else (Markdown.entity_lookup_123 name)
-#[partial]
 def Markdown.entity_lookup_125 (name : String) : (Option String) :=
     if (String.lt name "CupCap") then (Markdown.entity_lookup_121 name) else (Markdown.entity_lookup_124 name)
-#[partial]
 def Markdown.entity_lookup_126 (name : String) : (Option String) :=
     if (String.lt name "Cup") then (Markdown.entity_lookup_120 name) else (Markdown.entity_lookup_125 name)
-#[partial]
 def Markdown.entity_lookup_127 (name : String) : (Option String) :=
     if (String.lt name "Cross") then (Markdown.entity_lookup_117 name) else (Markdown.entity_lookup_126 name)
-#[partial]
 def Markdown.entity_lookup_128 (name : String) : (Option String) :=
     if (String.lt name "ContourIntegral") then (Markdown.entity_lookup_110 name) else (Markdown.entity_lookup_127 name)
-#[partial]
 def Markdown.entity_lookup_129 (name : String) : (Option String) :=
     if (String.lt name "CircleTimes") then (Markdown.entity_lookup_95 name) else (Markdown.entity_lookup_128 name)
-#[partial]
 def Markdown.entity_lookup_130 (name : String) : (Option String) :=
     if (String.lt name "Cacute") then (Markdown.entity_lookup_64 name) else (Markdown.entity_lookup_129 name)
-#[partial]
 def Markdown.entity_lookup_131 (name : String) : (Option String) :=
     if (String.beq name "DDotrahd") then (Option.some "⤑") else Option.none
-#[partial]
 def Markdown.entity_lookup_132 (name : String) : (Option String) :=
     if (String.beq name "DJcy") then (Option.some "Ђ") else Option.none
-#[partial]
 def Markdown.entity_lookup_133 (name : String) : (Option String) :=
     if (String.lt name "DJcy") then (Markdown.entity_lookup_131 name) else (Markdown.entity_lookup_132 name)
-#[partial]
 def Markdown.entity_lookup_134 (name : String) : (Option String) :=
     if (String.beq name "DScy") then (Option.some "Ѕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_135 (name : String) : (Option String) :=
     if (String.beq name "DZcy") then (Option.some "Џ") else Option.none
-#[partial]
 def Markdown.entity_lookup_136 (name : String) : (Option String) :=
     if (String.lt name "DZcy") then (Markdown.entity_lookup_134 name) else (Markdown.entity_lookup_135 name)
-#[partial]
 def Markdown.entity_lookup_137 (name : String) : (Option String) :=
     if (String.lt name "DScy") then (Markdown.entity_lookup_133 name) else (Markdown.entity_lookup_136 name)
-#[partial]
 def Markdown.entity_lookup_138 (name : String) : (Option String) :=
     if (String.beq name "Dagger") then (Option.some "‡") else Option.none
-#[partial]
 def Markdown.entity_lookup_139 (name : String) : (Option String) :=
     if (String.beq name "Darr") then (Option.some "↡") else Option.none
-#[partial]
 def Markdown.entity_lookup_140 (name : String) : (Option String) :=
     if (String.lt name "Darr") then (Markdown.entity_lookup_138 name) else (Markdown.entity_lookup_139 name)
-#[partial]
 def Markdown.entity_lookup_141 (name : String) : (Option String) :=
     if (String.beq name "Dashv") then (Option.some "⫤") else Option.none
-#[partial]
 def Markdown.entity_lookup_142 (name : String) : (Option String) :=
     if (String.beq name "Dcaron") then (Option.some "Ď") else Option.none
-#[partial]
 def Markdown.entity_lookup_143 (name : String) : (Option String) :=
     if (String.lt name "Dcaron") then (Markdown.entity_lookup_141 name) else (Markdown.entity_lookup_142 name)
-#[partial]
 def Markdown.entity_lookup_144 (name : String) : (Option String) :=
     if (String.lt name "Dashv") then (Markdown.entity_lookup_140 name) else (Markdown.entity_lookup_143 name)
-#[partial]
 def Markdown.entity_lookup_145 (name : String) : (Option String) :=
     if (String.lt name "Dagger") then (Markdown.entity_lookup_137 name) else (Markdown.entity_lookup_144 name)
-#[partial]
 def Markdown.entity_lookup_146 (name : String) : (Option String) :=
     if (String.beq name "Dcy") then (Option.some "Д") else Option.none
-#[partial]
 def Markdown.entity_lookup_147 (name : String) : (Option String) :=
     if (String.beq name "Del") then (Option.some "∇") else Option.none
-#[partial]
 def Markdown.entity_lookup_148 (name : String) : (Option String) :=
     if (String.lt name "Del") then (Markdown.entity_lookup_146 name) else (Markdown.entity_lookup_147 name)
-#[partial]
 def Markdown.entity_lookup_149 (name : String) : (Option String) :=
     if (String.beq name "Delta") then (Option.some "Δ") else Option.none
-#[partial]
 def Markdown.entity_lookup_150 (name : String) : (Option String) :=
     if (String.beq name "Dfr") then (Option.some "𝔇") else Option.none
-#[partial]
 def Markdown.entity_lookup_151 (name : String) : (Option String) :=
     if (String.lt name "Dfr") then (Markdown.entity_lookup_149 name) else (Markdown.entity_lookup_150 name)
-#[partial]
 def Markdown.entity_lookup_152 (name : String) : (Option String) :=
     if (String.lt name "Delta") then (Markdown.entity_lookup_148 name) else (Markdown.entity_lookup_151 name)
-#[partial]
 def Markdown.entity_lookup_153 (name : String) : (Option String) :=
     if (String.beq name "DiacriticalAcute") then (Option.some "´") else Option.none
-#[partial]
 def Markdown.entity_lookup_154 (name : String) : (Option String) :=
     if (String.beq name "DiacriticalDot") then (Option.some "˙") else Option.none
-#[partial]
 def Markdown.entity_lookup_155 (name : String) : (Option String) :=
     if (String.lt name "DiacriticalDot") then (Markdown.entity_lookup_153 name) else (Markdown.entity_lookup_154 name)
-#[partial]
 def Markdown.entity_lookup_156 (name : String) : (Option String) :=
     if (String.beq name "DiacriticalDoubleAcute") then (Option.some "˝") else Option.none
-#[partial]
 def Markdown.entity_lookup_157 (name : String) : (Option String) :=
     if (String.beq name "DiacriticalGrave") then (Option.some "`") else Option.none
-#[partial]
 def Markdown.entity_lookup_158 (name : String) : (Option String) :=
     if (String.lt name "DiacriticalGrave") then (Markdown.entity_lookup_156 name) else (Markdown.entity_lookup_157 name)
-#[partial]
 def Markdown.entity_lookup_159 (name : String) : (Option String) :=
     if (String.lt name "DiacriticalDoubleAcute") then (Markdown.entity_lookup_155 name) else (Markdown.entity_lookup_158 name)
-#[partial]
 def Markdown.entity_lookup_160 (name : String) : (Option String) :=
     if (String.lt name "DiacriticalAcute") then (Markdown.entity_lookup_152 name) else (Markdown.entity_lookup_159 name)
-#[partial]
 def Markdown.entity_lookup_161 (name : String) : (Option String) :=
     if (String.lt name "Dcy") then (Markdown.entity_lookup_145 name) else (Markdown.entity_lookup_160 name)
-#[partial]
 def Markdown.entity_lookup_162 (name : String) : (Option String) :=
     if (String.beq name "DiacriticalTilde") then (Option.some "˜") else Option.none
-#[partial]
 def Markdown.entity_lookup_163 (name : String) : (Option String) :=
     if (String.beq name "Diamond") then (Option.some "⋄") else Option.none
-#[partial]
 def Markdown.entity_lookup_164 (name : String) : (Option String) :=
     if (String.lt name "Diamond") then (Markdown.entity_lookup_162 name) else (Markdown.entity_lookup_163 name)
-#[partial]
 def Markdown.entity_lookup_165 (name : String) : (Option String) :=
     if (String.beq name "DifferentialD") then (Option.some "ⅆ") else Option.none
-#[partial]
 def Markdown.entity_lookup_166 (name : String) : (Option String) :=
     if (String.beq name "Dopf") then (Option.some "𝔻") else Option.none
-#[partial]
 def Markdown.entity_lookup_167 (name : String) : (Option String) :=
     if (String.lt name "Dopf") then (Markdown.entity_lookup_165 name) else (Markdown.entity_lookup_166 name)
-#[partial]
 def Markdown.entity_lookup_168 (name : String) : (Option String) :=
     if (String.lt name "DifferentialD") then (Markdown.entity_lookup_164 name) else (Markdown.entity_lookup_167 name)
-#[partial]
 def Markdown.entity_lookup_169 (name : String) : (Option String) :=
     if (String.beq name "Dot") then (Option.some "¨") else Option.none
-#[partial]
 def Markdown.entity_lookup_170 (name : String) : (Option String) :=
     if (String.beq name "DotDot") then (Option.some "⃜") else Option.none
-#[partial]
 def Markdown.entity_lookup_171 (name : String) : (Option String) :=
     if (String.lt name "DotDot") then (Markdown.entity_lookup_169 name) else (Markdown.entity_lookup_170 name)
-#[partial]
 def Markdown.entity_lookup_172 (name : String) : (Option String) :=
     if (String.beq name "DotEqual") then (Option.some "≐") else Option.none
-#[partial]
 def Markdown.entity_lookup_173 (name : String) : (Option String) :=
     if (String.beq name "DoubleContourIntegral") then (Option.some "∯") else Option.none
-#[partial]
 def Markdown.entity_lookup_174 (name : String) : (Option String) :=
     if (String.lt name "DoubleContourIntegral") then (Markdown.entity_lookup_172 name) else (Markdown.entity_lookup_173 name)
-#[partial]
 def Markdown.entity_lookup_175 (name : String) : (Option String) :=
     if (String.lt name "DotEqual") then (Markdown.entity_lookup_171 name) else (Markdown.entity_lookup_174 name)
-#[partial]
 def Markdown.entity_lookup_176 (name : String) : (Option String) :=
     if (String.lt name "Dot") then (Markdown.entity_lookup_168 name) else (Markdown.entity_lookup_175 name)
-#[partial]
 def Markdown.entity_lookup_177 (name : String) : (Option String) :=
     if (String.beq name "DoubleDot") then (Option.some "¨") else Option.none
-#[partial]
 def Markdown.entity_lookup_178 (name : String) : (Option String) :=
     if (String.beq name "DoubleDownArrow") then (Option.some "⇓") else Option.none
-#[partial]
 def Markdown.entity_lookup_179 (name : String) : (Option String) :=
     if (String.lt name "DoubleDownArrow") then (Markdown.entity_lookup_177 name) else (Markdown.entity_lookup_178 name)
-#[partial]
 def Markdown.entity_lookup_180 (name : String) : (Option String) :=
     if (String.beq name "DoubleLeftArrow") then (Option.some "⇐") else Option.none
-#[partial]
 def Markdown.entity_lookup_181 (name : String) : (Option String) :=
     if (String.beq name "DoubleLeftRightArrow") then (Option.some "⇔") else Option.none
-#[partial]
 def Markdown.entity_lookup_182 (name : String) : (Option String) :=
     if (String.lt name "DoubleLeftRightArrow") then (Markdown.entity_lookup_180 name) else (Markdown.entity_lookup_181 name)
-#[partial]
 def Markdown.entity_lookup_183 (name : String) : (Option String) :=
     if (String.lt name "DoubleLeftArrow") then (Markdown.entity_lookup_179 name) else (Markdown.entity_lookup_182 name)
-#[partial]
 def Markdown.entity_lookup_184 (name : String) : (Option String) :=
     if (String.beq name "DoubleLeftTee") then (Option.some "⫤") else Option.none
-#[partial]
 def Markdown.entity_lookup_185 (name : String) : (Option String) :=
     if (String.beq name "DoubleLongLeftArrow") then (Option.some "⟸") else Option.none
-#[partial]
 def Markdown.entity_lookup_186 (name : String) : (Option String) :=
     if (String.lt name "DoubleLongLeftArrow") then (Markdown.entity_lookup_184 name) else (Markdown.entity_lookup_185 name)
-#[partial]
 def Markdown.entity_lookup_187 (name : String) : (Option String) :=
     if (String.beq name "DoubleLongLeftRightArrow") then (Option.some "⟺") else Option.none
-#[partial]
 def Markdown.entity_lookup_188 (name : String) : (Option String) :=
     if (String.beq name "DoubleLongRightArrow") then (Option.some "⟹") else Option.none
-#[partial]
 def Markdown.entity_lookup_189 (name : String) : (Option String) :=
     if (String.beq name "DoubleRightArrow") then (Option.some "⇒") else Option.none
-#[partial]
 def Markdown.entity_lookup_190 (name : String) : (Option String) :=
     if (String.lt name "DoubleRightArrow") then (Markdown.entity_lookup_188 name) else (Markdown.entity_lookup_189 name)
-#[partial]
 def Markdown.entity_lookup_191 (name : String) : (Option String) :=
     if (String.lt name "DoubleLongRightArrow") then (Markdown.entity_lookup_187 name) else (Markdown.entity_lookup_190 name)
-#[partial]
 def Markdown.entity_lookup_192 (name : String) : (Option String) :=
     if (String.lt name "DoubleLongLeftRightArrow") then (Markdown.entity_lookup_186 name) else (Markdown.entity_lookup_191 name)
-#[partial]
 def Markdown.entity_lookup_193 (name : String) : (Option String) :=
     if (String.lt name "DoubleLeftTee") then (Markdown.entity_lookup_183 name) else (Markdown.entity_lookup_192 name)
-#[partial]
 def Markdown.entity_lookup_194 (name : String) : (Option String) :=
     if (String.lt name "DoubleDot") then (Markdown.entity_lookup_176 name) else (Markdown.entity_lookup_193 name)
-#[partial]
 def Markdown.entity_lookup_195 (name : String) : (Option String) :=
     if (String.lt name "DiacriticalTilde") then (Markdown.entity_lookup_161 name) else (Markdown.entity_lookup_194 name)
-#[partial]
 def Markdown.entity_lookup_196 (name : String) : (Option String) :=
     if (String.beq name "DoubleRightTee") then (Option.some "⊨") else Option.none
-#[partial]
 def Markdown.entity_lookup_197 (name : String) : (Option String) :=
     if (String.beq name "DoubleUpArrow") then (Option.some "⇑") else Option.none
-#[partial]
 def Markdown.entity_lookup_198 (name : String) : (Option String) :=
     if (String.lt name "DoubleUpArrow") then (Markdown.entity_lookup_196 name) else (Markdown.entity_lookup_197 name)
-#[partial]
 def Markdown.entity_lookup_199 (name : String) : (Option String) :=
     if (String.beq name "DoubleUpDownArrow") then (Option.some "⇕") else Option.none
-#[partial]
 def Markdown.entity_lookup_200 (name : String) : (Option String) :=
     if (String.beq name "DoubleVerticalBar") then (Option.some "∥") else Option.none
-#[partial]
 def Markdown.entity_lookup_201 (name : String) : (Option String) :=
     if (String.lt name "DoubleVerticalBar") then (Markdown.entity_lookup_199 name) else (Markdown.entity_lookup_200 name)
-#[partial]
 def Markdown.entity_lookup_202 (name : String) : (Option String) :=
     if (String.lt name "DoubleUpDownArrow") then (Markdown.entity_lookup_198 name) else (Markdown.entity_lookup_201 name)
-#[partial]
 def Markdown.entity_lookup_203 (name : String) : (Option String) :=
     if (String.beq name "DownArrow") then (Option.some "↓") else Option.none
-#[partial]
 def Markdown.entity_lookup_204 (name : String) : (Option String) :=
     if (String.beq name "DownArrowBar") then (Option.some "⤓") else Option.none
-#[partial]
 def Markdown.entity_lookup_205 (name : String) : (Option String) :=
     if (String.lt name "DownArrowBar") then (Markdown.entity_lookup_203 name) else (Markdown.entity_lookup_204 name)
-#[partial]
 def Markdown.entity_lookup_206 (name : String) : (Option String) :=
     if (String.beq name "DownArrowUpArrow") then (Option.some "⇵") else Option.none
-#[partial]
 def Markdown.entity_lookup_207 (name : String) : (Option String) :=
     if (String.beq name "DownBreve") then (Option.some "̑") else Option.none
-#[partial]
 def Markdown.entity_lookup_208 (name : String) : (Option String) :=
     if (String.lt name "DownBreve") then (Markdown.entity_lookup_206 name) else (Markdown.entity_lookup_207 name)
-#[partial]
 def Markdown.entity_lookup_209 (name : String) : (Option String) :=
     if (String.lt name "DownArrowUpArrow") then (Markdown.entity_lookup_205 name) else (Markdown.entity_lookup_208 name)
-#[partial]
 def Markdown.entity_lookup_210 (name : String) : (Option String) :=
     if (String.lt name "DownArrow") then (Markdown.entity_lookup_202 name) else (Markdown.entity_lookup_209 name)
-#[partial]
 def Markdown.entity_lookup_211 (name : String) : (Option String) :=
     if (String.beq name "DownLeftRightVector") then (Option.some "⥐") else Option.none
-#[partial]
 def Markdown.entity_lookup_212 (name : String) : (Option String) :=
     if (String.beq name "DownLeftTeeVector") then (Option.some "⥞") else Option.none
-#[partial]
 def Markdown.entity_lookup_213 (name : String) : (Option String) :=
     if (String.lt name "DownLeftTeeVector") then (Markdown.entity_lookup_211 name) else (Markdown.entity_lookup_212 name)
-#[partial]
 def Markdown.entity_lookup_214 (name : String) : (Option String) :=
     if (String.beq name "DownLeftVector") then (Option.some "↽") else Option.none
-#[partial]
 def Markdown.entity_lookup_215 (name : String) : (Option String) :=
     if (String.beq name "DownLeftVectorBar") then (Option.some "⥖") else Option.none
-#[partial]
 def Markdown.entity_lookup_216 (name : String) : (Option String) :=
     if (String.lt name "DownLeftVectorBar") then (Markdown.entity_lookup_214 name) else (Markdown.entity_lookup_215 name)
-#[partial]
 def Markdown.entity_lookup_217 (name : String) : (Option String) :=
     if (String.lt name "DownLeftVector") then (Markdown.entity_lookup_213 name) else (Markdown.entity_lookup_216 name)
-#[partial]
 def Markdown.entity_lookup_218 (name : String) : (Option String) :=
     if (String.beq name "DownRightTeeVector") then (Option.some "⥟") else Option.none
-#[partial]
 def Markdown.entity_lookup_219 (name : String) : (Option String) :=
     if (String.beq name "DownRightVector") then (Option.some "⇁") else Option.none
-#[partial]
 def Markdown.entity_lookup_220 (name : String) : (Option String) :=
     if (String.lt name "DownRightVector") then (Markdown.entity_lookup_218 name) else (Markdown.entity_lookup_219 name)
-#[partial]
 def Markdown.entity_lookup_221 (name : String) : (Option String) :=
     if (String.beq name "DownRightVectorBar") then (Option.some "⥗") else Option.none
-#[partial]
 def Markdown.entity_lookup_222 (name : String) : (Option String) :=
     if (String.beq name "DownTee") then (Option.some "⊤") else Option.none
-#[partial]
 def Markdown.entity_lookup_223 (name : String) : (Option String) :=
     if (String.lt name "DownTee") then (Markdown.entity_lookup_221 name) else (Markdown.entity_lookup_222 name)
-#[partial]
 def Markdown.entity_lookup_224 (name : String) : (Option String) :=
     if (String.lt name "DownRightVectorBar") then (Markdown.entity_lookup_220 name) else (Markdown.entity_lookup_223 name)
-#[partial]
 def Markdown.entity_lookup_225 (name : String) : (Option String) :=
     if (String.lt name "DownRightTeeVector") then (Markdown.entity_lookup_217 name) else (Markdown.entity_lookup_224 name)
-#[partial]
 def Markdown.entity_lookup_226 (name : String) : (Option String) :=
     if (String.lt name "DownLeftRightVector") then (Markdown.entity_lookup_210 name) else (Markdown.entity_lookup_225 name)
-#[partial]
 def Markdown.entity_lookup_227 (name : String) : (Option String) :=
     if (String.beq name "DownTeeArrow") then (Option.some "↧") else Option.none
-#[partial]
 def Markdown.entity_lookup_228 (name : String) : (Option String) :=
     if (String.beq name "Downarrow") then (Option.some "⇓") else Option.none
-#[partial]
 def Markdown.entity_lookup_229 (name : String) : (Option String) :=
     if (String.lt name "Downarrow") then (Markdown.entity_lookup_227 name) else (Markdown.entity_lookup_228 name)
-#[partial]
 def Markdown.entity_lookup_230 (name : String) : (Option String) :=
     if (String.beq name "Dscr") then (Option.some "𝒟") else Option.none
-#[partial]
 def Markdown.entity_lookup_231 (name : String) : (Option String) :=
     if (String.beq name "Dstrok") then (Option.some "Đ") else Option.none
-#[partial]
 def Markdown.entity_lookup_232 (name : String) : (Option String) :=
     if (String.lt name "Dstrok") then (Markdown.entity_lookup_230 name) else (Markdown.entity_lookup_231 name)
-#[partial]
 def Markdown.entity_lookup_233 (name : String) : (Option String) :=
     if (String.lt name "Dscr") then (Markdown.entity_lookup_229 name) else (Markdown.entity_lookup_232 name)
-#[partial]
 def Markdown.entity_lookup_234 (name : String) : (Option String) :=
     if (String.beq name "ENG") then (Option.some "Ŋ") else Option.none
-#[partial]
 def Markdown.entity_lookup_235 (name : String) : (Option String) :=
     if (String.beq name "ETH") then (Option.some "Ð") else Option.none
-#[partial]
 def Markdown.entity_lookup_236 (name : String) : (Option String) :=
     if (String.lt name "ETH") then (Markdown.entity_lookup_234 name) else (Markdown.entity_lookup_235 name)
-#[partial]
 def Markdown.entity_lookup_237 (name : String) : (Option String) :=
     if (String.beq name "Eacute") then (Option.some "É") else Option.none
-#[partial]
 def Markdown.entity_lookup_238 (name : String) : (Option String) :=
     if (String.beq name "Ecaron") then (Option.some "Ě") else Option.none
-#[partial]
 def Markdown.entity_lookup_239 (name : String) : (Option String) :=
     if (String.lt name "Ecaron") then (Markdown.entity_lookup_237 name) else (Markdown.entity_lookup_238 name)
-#[partial]
 def Markdown.entity_lookup_240 (name : String) : (Option String) :=
     if (String.lt name "Eacute") then (Markdown.entity_lookup_236 name) else (Markdown.entity_lookup_239 name)
-#[partial]
 def Markdown.entity_lookup_241 (name : String) : (Option String) :=
     if (String.lt name "ENG") then (Markdown.entity_lookup_233 name) else (Markdown.entity_lookup_240 name)
-#[partial]
 def Markdown.entity_lookup_242 (name : String) : (Option String) :=
     if (String.beq name "Ecirc") then (Option.some "Ê") else Option.none
-#[partial]
 def Markdown.entity_lookup_243 (name : String) : (Option String) :=
     if (String.beq name "Ecy") then (Option.some "Э") else Option.none
-#[partial]
 def Markdown.entity_lookup_244 (name : String) : (Option String) :=
     if (String.lt name "Ecy") then (Markdown.entity_lookup_242 name) else (Markdown.entity_lookup_243 name)
-#[partial]
 def Markdown.entity_lookup_245 (name : String) : (Option String) :=
     if (String.beq name "Edot") then (Option.some "Ė") else Option.none
-#[partial]
 def Markdown.entity_lookup_246 (name : String) : (Option String) :=
     if (String.beq name "Efr") then (Option.some "𝔈") else Option.none
-#[partial]
 def Markdown.entity_lookup_247 (name : String) : (Option String) :=
     if (String.lt name "Efr") then (Markdown.entity_lookup_245 name) else (Markdown.entity_lookup_246 name)
-#[partial]
 def Markdown.entity_lookup_248 (name : String) : (Option String) :=
     if (String.lt name "Edot") then (Markdown.entity_lookup_244 name) else (Markdown.entity_lookup_247 name)
-#[partial]
 def Markdown.entity_lookup_249 (name : String) : (Option String) :=
     if (String.beq name "Egrave") then (Option.some "È") else Option.none
-#[partial]
 def Markdown.entity_lookup_250 (name : String) : (Option String) :=
     if (String.beq name "Element") then (Option.some "∈") else Option.none
-#[partial]
 def Markdown.entity_lookup_251 (name : String) : (Option String) :=
     if (String.lt name "Element") then (Markdown.entity_lookup_249 name) else (Markdown.entity_lookup_250 name)
-#[partial]
 def Markdown.entity_lookup_252 (name : String) : (Option String) :=
     if (String.beq name "Emacr") then (Option.some "Ē") else Option.none
-#[partial]
 def Markdown.entity_lookup_253 (name : String) : (Option String) :=
     if (String.beq name "EmptySmallSquare") then (Option.some "◻") else Option.none
-#[partial]
 def Markdown.entity_lookup_254 (name : String) : (Option String) :=
     if (String.beq name "EmptyVerySmallSquare") then (Option.some "▫") else Option.none
-#[partial]
 def Markdown.entity_lookup_255 (name : String) : (Option String) :=
     if (String.lt name "EmptyVerySmallSquare") then (Markdown.entity_lookup_253 name) else (Markdown.entity_lookup_254 name)
-#[partial]
 def Markdown.entity_lookup_256 (name : String) : (Option String) :=
     if (String.lt name "EmptySmallSquare") then (Markdown.entity_lookup_252 name) else (Markdown.entity_lookup_255 name)
-#[partial]
 def Markdown.entity_lookup_257 (name : String) : (Option String) :=
     if (String.lt name "Emacr") then (Markdown.entity_lookup_251 name) else (Markdown.entity_lookup_256 name)
-#[partial]
 def Markdown.entity_lookup_258 (name : String) : (Option String) :=
     if (String.lt name "Egrave") then (Markdown.entity_lookup_248 name) else (Markdown.entity_lookup_257 name)
-#[partial]
 def Markdown.entity_lookup_259 (name : String) : (Option String) :=
     if (String.lt name "Ecirc") then (Markdown.entity_lookup_241 name) else (Markdown.entity_lookup_258 name)
-#[partial]
 def Markdown.entity_lookup_260 (name : String) : (Option String) :=
     if (String.lt name "DownTeeArrow") then (Markdown.entity_lookup_226 name) else (Markdown.entity_lookup_259 name)
-#[partial]
 def Markdown.entity_lookup_261 (name : String) : (Option String) :=
     if (String.lt name "DoubleRightTee") then (Markdown.entity_lookup_195 name) else (Markdown.entity_lookup_260 name)
-#[partial]
 def Markdown.entity_lookup_262 (name : String) : (Option String) :=
     if (String.lt name "DDotrahd") then (Markdown.entity_lookup_130 name) else (Markdown.entity_lookup_261 name)
-#[partial]
 def Markdown.entity_lookup_263 (name : String) : (Option String) :=
     if (String.beq name "Eogon") then (Option.some "Ę") else Option.none
-#[partial]
 def Markdown.entity_lookup_264 (name : String) : (Option String) :=
     if (String.beq name "Eopf") then (Option.some "𝔼") else Option.none
-#[partial]
 def Markdown.entity_lookup_265 (name : String) : (Option String) :=
     if (String.lt name "Eopf") then (Markdown.entity_lookup_263 name) else (Markdown.entity_lookup_264 name)
-#[partial]
 def Markdown.entity_lookup_266 (name : String) : (Option String) :=
     if (String.beq name "Epsilon") then (Option.some "Ε") else Option.none
-#[partial]
 def Markdown.entity_lookup_267 (name : String) : (Option String) :=
     if (String.beq name "Equal") then (Option.some "⩵") else Option.none
-#[partial]
 def Markdown.entity_lookup_268 (name : String) : (Option String) :=
     if (String.lt name "Equal") then (Markdown.entity_lookup_266 name) else (Markdown.entity_lookup_267 name)
-#[partial]
 def Markdown.entity_lookup_269 (name : String) : (Option String) :=
     if (String.lt name "Epsilon") then (Markdown.entity_lookup_265 name) else (Markdown.entity_lookup_268 name)
-#[partial]
 def Markdown.entity_lookup_270 (name : String) : (Option String) :=
     if (String.beq name "EqualTilde") then (Option.some "≂") else Option.none
-#[partial]
 def Markdown.entity_lookup_271 (name : String) : (Option String) :=
     if (String.beq name "Equilibrium") then (Option.some "⇌") else Option.none
-#[partial]
 def Markdown.entity_lookup_272 (name : String) : (Option String) :=
     if (String.lt name "Equilibrium") then (Markdown.entity_lookup_270 name) else (Markdown.entity_lookup_271 name)
-#[partial]
 def Markdown.entity_lookup_273 (name : String) : (Option String) :=
     if (String.beq name "Escr") then (Option.some "ℰ") else Option.none
-#[partial]
 def Markdown.entity_lookup_274 (name : String) : (Option String) :=
     if (String.beq name "Esim") then (Option.some "⩳") else Option.none
-#[partial]
 def Markdown.entity_lookup_275 (name : String) : (Option String) :=
     if (String.lt name "Esim") then (Markdown.entity_lookup_273 name) else (Markdown.entity_lookup_274 name)
-#[partial]
 def Markdown.entity_lookup_276 (name : String) : (Option String) :=
     if (String.lt name "Escr") then (Markdown.entity_lookup_272 name) else (Markdown.entity_lookup_275 name)
-#[partial]
 def Markdown.entity_lookup_277 (name : String) : (Option String) :=
     if (String.lt name "EqualTilde") then (Markdown.entity_lookup_269 name) else (Markdown.entity_lookup_276 name)
-#[partial]
 def Markdown.entity_lookup_278 (name : String) : (Option String) :=
     if (String.beq name "Eta") then (Option.some "Η") else Option.none
-#[partial]
 def Markdown.entity_lookup_279 (name : String) : (Option String) :=
     if (String.beq name "Euml") then (Option.some "Ë") else Option.none
-#[partial]
 def Markdown.entity_lookup_280 (name : String) : (Option String) :=
     if (String.lt name "Euml") then (Markdown.entity_lookup_278 name) else (Markdown.entity_lookup_279 name)
-#[partial]
 def Markdown.entity_lookup_281 (name : String) : (Option String) :=
     if (String.beq name "Exists") then (Option.some "∃") else Option.none
-#[partial]
 def Markdown.entity_lookup_282 (name : String) : (Option String) :=
     if (String.beq name "ExponentialE") then (Option.some "ⅇ") else Option.none
-#[partial]
 def Markdown.entity_lookup_283 (name : String) : (Option String) :=
     if (String.lt name "ExponentialE") then (Markdown.entity_lookup_281 name) else (Markdown.entity_lookup_282 name)
-#[partial]
 def Markdown.entity_lookup_284 (name : String) : (Option String) :=
     if (String.lt name "Exists") then (Markdown.entity_lookup_280 name) else (Markdown.entity_lookup_283 name)
-#[partial]
 def Markdown.entity_lookup_285 (name : String) : (Option String) :=
     if (String.beq name "Fcy") then (Option.some "Ф") else Option.none
-#[partial]
 def Markdown.entity_lookup_286 (name : String) : (Option String) :=
     if (String.beq name "Ffr") then (Option.some "𝔉") else Option.none
-#[partial]
 def Markdown.entity_lookup_287 (name : String) : (Option String) :=
     if (String.lt name "Ffr") then (Markdown.entity_lookup_285 name) else (Markdown.entity_lookup_286 name)
-#[partial]
 def Markdown.entity_lookup_288 (name : String) : (Option String) :=
     if (String.beq name "FilledSmallSquare") then (Option.some "◼") else Option.none
-#[partial]
 def Markdown.entity_lookup_289 (name : String) : (Option String) :=
     if (String.beq name "FilledVerySmallSquare") then (Option.some "▪") else Option.none
-#[partial]
 def Markdown.entity_lookup_290 (name : String) : (Option String) :=
     if (String.lt name "FilledVerySmallSquare") then (Markdown.entity_lookup_288 name) else (Markdown.entity_lookup_289 name)
-#[partial]
 def Markdown.entity_lookup_291 (name : String) : (Option String) :=
     if (String.lt name "FilledSmallSquare") then (Markdown.entity_lookup_287 name) else (Markdown.entity_lookup_290 name)
-#[partial]
 def Markdown.entity_lookup_292 (name : String) : (Option String) :=
     if (String.lt name "Fcy") then (Markdown.entity_lookup_284 name) else (Markdown.entity_lookup_291 name)
-#[partial]
 def Markdown.entity_lookup_293 (name : String) : (Option String) :=
     if (String.lt name "Eta") then (Markdown.entity_lookup_277 name) else (Markdown.entity_lookup_292 name)
-#[partial]
 def Markdown.entity_lookup_294 (name : String) : (Option String) :=
     if (String.beq name "Fopf") then (Option.some "𝔽") else Option.none
-#[partial]
 def Markdown.entity_lookup_295 (name : String) : (Option String) :=
     if (String.beq name "ForAll") then (Option.some "∀") else Option.none
-#[partial]
 def Markdown.entity_lookup_296 (name : String) : (Option String) :=
     if (String.lt name "ForAll") then (Markdown.entity_lookup_294 name) else (Markdown.entity_lookup_295 name)
-#[partial]
 def Markdown.entity_lookup_297 (name : String) : (Option String) :=
     if (String.beq name "Fouriertrf") then (Option.some "ℱ") else Option.none
-#[partial]
 def Markdown.entity_lookup_298 (name : String) : (Option String) :=
     if (String.beq name "Fscr") then (Option.some "ℱ") else Option.none
-#[partial]
 def Markdown.entity_lookup_299 (name : String) : (Option String) :=
     if (String.lt name "Fscr") then (Markdown.entity_lookup_297 name) else (Markdown.entity_lookup_298 name)
-#[partial]
 def Markdown.entity_lookup_300 (name : String) : (Option String) :=
     if (String.lt name "Fouriertrf") then (Markdown.entity_lookup_296 name) else (Markdown.entity_lookup_299 name)
-#[partial]
 def Markdown.entity_lookup_301 (name : String) : (Option String) :=
     if (String.beq name "GJcy") then (Option.some "Ѓ") else Option.none
-#[partial]
 def Markdown.entity_lookup_302 (name : String) : (Option String) :=
     if (String.beq name "GT") then (Option.some ">") else Option.none
-#[partial]
 def Markdown.entity_lookup_303 (name : String) : (Option String) :=
     if (String.lt name "GT") then (Markdown.entity_lookup_301 name) else (Markdown.entity_lookup_302 name)
-#[partial]
 def Markdown.entity_lookup_304 (name : String) : (Option String) :=
     if (String.beq name "Gamma") then (Option.some "Γ") else Option.none
-#[partial]
 def Markdown.entity_lookup_305 (name : String) : (Option String) :=
     if (String.beq name "Gammad") then (Option.some "Ϝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_306 (name : String) : (Option String) :=
     if (String.lt name "Gammad") then (Markdown.entity_lookup_304 name) else (Markdown.entity_lookup_305 name)
-#[partial]
 def Markdown.entity_lookup_307 (name : String) : (Option String) :=
     if (String.lt name "Gamma") then (Markdown.entity_lookup_303 name) else (Markdown.entity_lookup_306 name)
-#[partial]
 def Markdown.entity_lookup_308 (name : String) : (Option String) :=
     if (String.lt name "GJcy") then (Markdown.entity_lookup_300 name) else (Markdown.entity_lookup_307 name)
-#[partial]
 def Markdown.entity_lookup_309 (name : String) : (Option String) :=
     if (String.beq name "Gbreve") then (Option.some "Ğ") else Option.none
-#[partial]
 def Markdown.entity_lookup_310 (name : String) : (Option String) :=
     if (String.beq name "Gcedil") then (Option.some "Ģ") else Option.none
-#[partial]
 def Markdown.entity_lookup_311 (name : String) : (Option String) :=
     if (String.lt name "Gcedil") then (Markdown.entity_lookup_309 name) else (Markdown.entity_lookup_310 name)
-#[partial]
 def Markdown.entity_lookup_312 (name : String) : (Option String) :=
     if (String.beq name "Gcirc") then (Option.some "Ĝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_313 (name : String) : (Option String) :=
     if (String.beq name "Gcy") then (Option.some "Г") else Option.none
-#[partial]
 def Markdown.entity_lookup_314 (name : String) : (Option String) :=
     if (String.lt name "Gcy") then (Markdown.entity_lookup_312 name) else (Markdown.entity_lookup_313 name)
-#[partial]
 def Markdown.entity_lookup_315 (name : String) : (Option String) :=
     if (String.lt name "Gcirc") then (Markdown.entity_lookup_311 name) else (Markdown.entity_lookup_314 name)
-#[partial]
 def Markdown.entity_lookup_316 (name : String) : (Option String) :=
     if (String.beq name "Gdot") then (Option.some "Ġ") else Option.none
-#[partial]
 def Markdown.entity_lookup_317 (name : String) : (Option String) :=
     if (String.beq name "Gfr") then (Option.some "𝔊") else Option.none
-#[partial]
 def Markdown.entity_lookup_318 (name : String) : (Option String) :=
     if (String.lt name "Gfr") then (Markdown.entity_lookup_316 name) else (Markdown.entity_lookup_317 name)
-#[partial]
 def Markdown.entity_lookup_319 (name : String) : (Option String) :=
     if (String.beq name "Gg") then (Option.some "⋙") else Option.none
-#[partial]
 def Markdown.entity_lookup_320 (name : String) : (Option String) :=
     if (String.beq name "Gopf") then (Option.some "𝔾") else Option.none
-#[partial]
 def Markdown.entity_lookup_321 (name : String) : (Option String) :=
     if (String.beq name "GreaterEqual") then (Option.some "≥") else Option.none
-#[partial]
 def Markdown.entity_lookup_322 (name : String) : (Option String) :=
     if (String.lt name "GreaterEqual") then (Markdown.entity_lookup_320 name) else (Markdown.entity_lookup_321 name)
-#[partial]
 def Markdown.entity_lookup_323 (name : String) : (Option String) :=
     if (String.lt name "Gopf") then (Markdown.entity_lookup_319 name) else (Markdown.entity_lookup_322 name)
-#[partial]
 def Markdown.entity_lookup_324 (name : String) : (Option String) :=
     if (String.lt name "Gg") then (Markdown.entity_lookup_318 name) else (Markdown.entity_lookup_323 name)
-#[partial]
 def Markdown.entity_lookup_325 (name : String) : (Option String) :=
     if (String.lt name "Gdot") then (Markdown.entity_lookup_315 name) else (Markdown.entity_lookup_324 name)
-#[partial]
 def Markdown.entity_lookup_326 (name : String) : (Option String) :=
     if (String.lt name "Gbreve") then (Markdown.entity_lookup_308 name) else (Markdown.entity_lookup_325 name)
-#[partial]
 def Markdown.entity_lookup_327 (name : String) : (Option String) :=
     if (String.lt name "Fopf") then (Markdown.entity_lookup_293 name) else (Markdown.entity_lookup_326 name)
-#[partial]
 def Markdown.entity_lookup_328 (name : String) : (Option String) :=
     if (String.beq name "GreaterEqualLess") then (Option.some "⋛") else Option.none
-#[partial]
 def Markdown.entity_lookup_329 (name : String) : (Option String) :=
     if (String.beq name "GreaterFullEqual") then (Option.some "≧") else Option.none
-#[partial]
 def Markdown.entity_lookup_330 (name : String) : (Option String) :=
     if (String.lt name "GreaterFullEqual") then (Markdown.entity_lookup_328 name) else (Markdown.entity_lookup_329 name)
-#[partial]
 def Markdown.entity_lookup_331 (name : String) : (Option String) :=
     if (String.beq name "GreaterGreater") then (Option.some "⪢") else Option.none
-#[partial]
 def Markdown.entity_lookup_332 (name : String) : (Option String) :=
     if (String.beq name "GreaterLess") then (Option.some "≷") else Option.none
-#[partial]
 def Markdown.entity_lookup_333 (name : String) : (Option String) :=
     if (String.lt name "GreaterLess") then (Markdown.entity_lookup_331 name) else (Markdown.entity_lookup_332 name)
-#[partial]
 def Markdown.entity_lookup_334 (name : String) : (Option String) :=
     if (String.lt name "GreaterGreater") then (Markdown.entity_lookup_330 name) else (Markdown.entity_lookup_333 name)
-#[partial]
 def Markdown.entity_lookup_335 (name : String) : (Option String) :=
     if (String.beq name "GreaterSlantEqual") then (Option.some "⩾") else Option.none
-#[partial]
 def Markdown.entity_lookup_336 (name : String) : (Option String) :=
     if (String.beq name "GreaterTilde") then (Option.some "≳") else Option.none
-#[partial]
 def Markdown.entity_lookup_337 (name : String) : (Option String) :=
     if (String.lt name "GreaterTilde") then (Markdown.entity_lookup_335 name) else (Markdown.entity_lookup_336 name)
-#[partial]
 def Markdown.entity_lookup_338 (name : String) : (Option String) :=
     if (String.beq name "Gscr") then (Option.some "𝒢") else Option.none
-#[partial]
 def Markdown.entity_lookup_339 (name : String) : (Option String) :=
     if (String.beq name "Gt") then (Option.some "≫") else Option.none
-#[partial]
 def Markdown.entity_lookup_340 (name : String) : (Option String) :=
     if (String.lt name "Gt") then (Markdown.entity_lookup_338 name) else (Markdown.entity_lookup_339 name)
-#[partial]
 def Markdown.entity_lookup_341 (name : String) : (Option String) :=
     if (String.lt name "Gscr") then (Markdown.entity_lookup_337 name) else (Markdown.entity_lookup_340 name)
-#[partial]
 def Markdown.entity_lookup_342 (name : String) : (Option String) :=
     if (String.lt name "GreaterSlantEqual") then (Markdown.entity_lookup_334 name) else (Markdown.entity_lookup_341 name)
-#[partial]
 def Markdown.entity_lookup_343 (name : String) : (Option String) :=
     if (String.beq name "HARDcy") then (Option.some "Ъ") else Option.none
-#[partial]
 def Markdown.entity_lookup_344 (name : String) : (Option String) :=
     if (String.beq name "Hacek") then (Option.some "ˇ") else Option.none
-#[partial]
 def Markdown.entity_lookup_345 (name : String) : (Option String) :=
     if (String.lt name "Hacek") then (Markdown.entity_lookup_343 name) else (Markdown.entity_lookup_344 name)
-#[partial]
 def Markdown.entity_lookup_346 (name : String) : (Option String) :=
     if (String.beq name "Hat") then (Option.some "^") else Option.none
-#[partial]
 def Markdown.entity_lookup_347 (name : String) : (Option String) :=
     if (String.beq name "Hcirc") then (Option.some "Ĥ") else Option.none
-#[partial]
 def Markdown.entity_lookup_348 (name : String) : (Option String) :=
     if (String.lt name "Hcirc") then (Markdown.entity_lookup_346 name) else (Markdown.entity_lookup_347 name)
-#[partial]
 def Markdown.entity_lookup_349 (name : String) : (Option String) :=
     if (String.lt name "Hat") then (Markdown.entity_lookup_345 name) else (Markdown.entity_lookup_348 name)
-#[partial]
 def Markdown.entity_lookup_350 (name : String) : (Option String) :=
     if (String.beq name "Hfr") then (Option.some "ℌ") else Option.none
-#[partial]
 def Markdown.entity_lookup_351 (name : String) : (Option String) :=
     if (String.beq name "HilbertSpace") then (Option.some "ℋ") else Option.none
-#[partial]
 def Markdown.entity_lookup_352 (name : String) : (Option String) :=
     if (String.lt name "HilbertSpace") then (Markdown.entity_lookup_350 name) else (Markdown.entity_lookup_351 name)
-#[partial]
 def Markdown.entity_lookup_353 (name : String) : (Option String) :=
     if (String.beq name "Hopf") then (Option.some "ℍ") else Option.none
-#[partial]
 def Markdown.entity_lookup_354 (name : String) : (Option String) :=
     if (String.beq name "HorizontalLine") then (Option.some "─") else Option.none
-#[partial]
 def Markdown.entity_lookup_355 (name : String) : (Option String) :=
     if (String.lt name "HorizontalLine") then (Markdown.entity_lookup_353 name) else (Markdown.entity_lookup_354 name)
-#[partial]
 def Markdown.entity_lookup_356 (name : String) : (Option String) :=
     if (String.lt name "Hopf") then (Markdown.entity_lookup_352 name) else (Markdown.entity_lookup_355 name)
-#[partial]
 def Markdown.entity_lookup_357 (name : String) : (Option String) :=
     if (String.lt name "Hfr") then (Markdown.entity_lookup_349 name) else (Markdown.entity_lookup_356 name)
-#[partial]
 def Markdown.entity_lookup_358 (name : String) : (Option String) :=
     if (String.lt name "HARDcy") then (Markdown.entity_lookup_342 name) else (Markdown.entity_lookup_357 name)
-#[partial]
 def Markdown.entity_lookup_359 (name : String) : (Option String) :=
     if (String.beq name "Hscr") then (Option.some "ℋ") else Option.none
-#[partial]
 def Markdown.entity_lookup_360 (name : String) : (Option String) :=
     if (String.beq name "Hstrok") then (Option.some "Ħ") else Option.none
-#[partial]
 def Markdown.entity_lookup_361 (name : String) : (Option String) :=
     if (String.lt name "Hstrok") then (Markdown.entity_lookup_359 name) else (Markdown.entity_lookup_360 name)
-#[partial]
 def Markdown.entity_lookup_362 (name : String) : (Option String) :=
     if (String.beq name "HumpDownHump") then (Option.some "≎") else Option.none
-#[partial]
 def Markdown.entity_lookup_363 (name : String) : (Option String) :=
     if (String.beq name "HumpEqual") then (Option.some "≏") else Option.none
-#[partial]
 def Markdown.entity_lookup_364 (name : String) : (Option String) :=
     if (String.lt name "HumpEqual") then (Markdown.entity_lookup_362 name) else (Markdown.entity_lookup_363 name)
-#[partial]
 def Markdown.entity_lookup_365 (name : String) : (Option String) :=
     if (String.lt name "HumpDownHump") then (Markdown.entity_lookup_361 name) else (Markdown.entity_lookup_364 name)
-#[partial]
 def Markdown.entity_lookup_366 (name : String) : (Option String) :=
     if (String.beq name "IEcy") then (Option.some "Е") else Option.none
-#[partial]
 def Markdown.entity_lookup_367 (name : String) : (Option String) :=
     if (String.beq name "IJlig") then (Option.some "Ĳ") else Option.none
-#[partial]
 def Markdown.entity_lookup_368 (name : String) : (Option String) :=
     if (String.lt name "IJlig") then (Markdown.entity_lookup_366 name) else (Markdown.entity_lookup_367 name)
-#[partial]
 def Markdown.entity_lookup_369 (name : String) : (Option String) :=
     if (String.beq name "IOcy") then (Option.some "Ё") else Option.none
-#[partial]
 def Markdown.entity_lookup_370 (name : String) : (Option String) :=
     if (String.beq name "Iacute") then (Option.some "Í") else Option.none
-#[partial]
 def Markdown.entity_lookup_371 (name : String) : (Option String) :=
     if (String.lt name "Iacute") then (Markdown.entity_lookup_369 name) else (Markdown.entity_lookup_370 name)
-#[partial]
 def Markdown.entity_lookup_372 (name : String) : (Option String) :=
     if (String.lt name "IOcy") then (Markdown.entity_lookup_368 name) else (Markdown.entity_lookup_371 name)
-#[partial]
 def Markdown.entity_lookup_373 (name : String) : (Option String) :=
     if (String.lt name "IEcy") then (Markdown.entity_lookup_365 name) else (Markdown.entity_lookup_372 name)
-#[partial]
 def Markdown.entity_lookup_374 (name : String) : (Option String) :=
     if (String.beq name "Icirc") then (Option.some "Î") else Option.none
-#[partial]
 def Markdown.entity_lookup_375 (name : String) : (Option String) :=
     if (String.beq name "Icy") then (Option.some "И") else Option.none
-#[partial]
 def Markdown.entity_lookup_376 (name : String) : (Option String) :=
     if (String.lt name "Icy") then (Markdown.entity_lookup_374 name) else (Markdown.entity_lookup_375 name)
-#[partial]
 def Markdown.entity_lookup_377 (name : String) : (Option String) :=
     if (String.beq name "Idot") then (Option.some "İ") else Option.none
-#[partial]
 def Markdown.entity_lookup_378 (name : String) : (Option String) :=
     if (String.beq name "Ifr") then (Option.some "ℑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_379 (name : String) : (Option String) :=
     if (String.lt name "Ifr") then (Markdown.entity_lookup_377 name) else (Markdown.entity_lookup_378 name)
-#[partial]
 def Markdown.entity_lookup_380 (name : String) : (Option String) :=
     if (String.lt name "Idot") then (Markdown.entity_lookup_376 name) else (Markdown.entity_lookup_379 name)
-#[partial]
 def Markdown.entity_lookup_381 (name : String) : (Option String) :=
     if (String.beq name "Igrave") then (Option.some "Ì") else Option.none
-#[partial]
 def Markdown.entity_lookup_382 (name : String) : (Option String) :=
     if (String.beq name "Im") then (Option.some "ℑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_383 (name : String) : (Option String) :=
     if (String.lt name "Im") then (Markdown.entity_lookup_381 name) else (Markdown.entity_lookup_382 name)
-#[partial]
 def Markdown.entity_lookup_384 (name : String) : (Option String) :=
     if (String.beq name "Imacr") then (Option.some "Ī") else Option.none
-#[partial]
 def Markdown.entity_lookup_385 (name : String) : (Option String) :=
     if (String.beq name "ImaginaryI") then (Option.some "ⅈ") else Option.none
-#[partial]
 def Markdown.entity_lookup_386 (name : String) : (Option String) :=
     if (String.beq name "Implies") then (Option.some "⇒") else Option.none
-#[partial]
 def Markdown.entity_lookup_387 (name : String) : (Option String) :=
     if (String.lt name "Implies") then (Markdown.entity_lookup_385 name) else (Markdown.entity_lookup_386 name)
-#[partial]
 def Markdown.entity_lookup_388 (name : String) : (Option String) :=
     if (String.lt name "ImaginaryI") then (Markdown.entity_lookup_384 name) else (Markdown.entity_lookup_387 name)
-#[partial]
 def Markdown.entity_lookup_389 (name : String) : (Option String) :=
     if (String.lt name "Imacr") then (Markdown.entity_lookup_383 name) else (Markdown.entity_lookup_388 name)
-#[partial]
 def Markdown.entity_lookup_390 (name : String) : (Option String) :=
     if (String.lt name "Igrave") then (Markdown.entity_lookup_380 name) else (Markdown.entity_lookup_389 name)
-#[partial]
 def Markdown.entity_lookup_391 (name : String) : (Option String) :=
     if (String.lt name "Icirc") then (Markdown.entity_lookup_373 name) else (Markdown.entity_lookup_390 name)
-#[partial]
 def Markdown.entity_lookup_392 (name : String) : (Option String) :=
     if (String.lt name "Hscr") then (Markdown.entity_lookup_358 name) else (Markdown.entity_lookup_391 name)
-#[partial]
 def Markdown.entity_lookup_393 (name : String) : (Option String) :=
     if (String.lt name "GreaterEqualLess") then (Markdown.entity_lookup_327 name) else (Markdown.entity_lookup_392 name)
-#[partial]
 def Markdown.entity_lookup_394 (name : String) : (Option String) :=
     if (String.beq name "Int") then (Option.some "∬") else Option.none
-#[partial]
 def Markdown.entity_lookup_395 (name : String) : (Option String) :=
     if (String.beq name "Integral") then (Option.some "∫") else Option.none
-#[partial]
 def Markdown.entity_lookup_396 (name : String) : (Option String) :=
     if (String.lt name "Integral") then (Markdown.entity_lookup_394 name) else (Markdown.entity_lookup_395 name)
-#[partial]
 def Markdown.entity_lookup_397 (name : String) : (Option String) :=
     if (String.beq name "Intersection") then (Option.some "⋂") else Option.none
-#[partial]
 def Markdown.entity_lookup_398 (name : String) : (Option String) :=
     if (String.beq name "InvisibleComma") then (Option.some "⁣") else Option.none
-#[partial]
 def Markdown.entity_lookup_399 (name : String) : (Option String) :=
     if (String.lt name "InvisibleComma") then (Markdown.entity_lookup_397 name) else (Markdown.entity_lookup_398 name)
-#[partial]
 def Markdown.entity_lookup_400 (name : String) : (Option String) :=
     if (String.lt name "Intersection") then (Markdown.entity_lookup_396 name) else (Markdown.entity_lookup_399 name)
-#[partial]
 def Markdown.entity_lookup_401 (name : String) : (Option String) :=
     if (String.beq name "InvisibleTimes") then (Option.some "⁢") else Option.none
-#[partial]
 def Markdown.entity_lookup_402 (name : String) : (Option String) :=
     if (String.beq name "Iogon") then (Option.some "Į") else Option.none
-#[partial]
 def Markdown.entity_lookup_403 (name : String) : (Option String) :=
     if (String.lt name "Iogon") then (Markdown.entity_lookup_401 name) else (Markdown.entity_lookup_402 name)
-#[partial]
 def Markdown.entity_lookup_404 (name : String) : (Option String) :=
     if (String.beq name "Iopf") then (Option.some "𝕀") else Option.none
-#[partial]
 def Markdown.entity_lookup_405 (name : String) : (Option String) :=
     if (String.beq name "Iota") then (Option.some "Ι") else Option.none
-#[partial]
 def Markdown.entity_lookup_406 (name : String) : (Option String) :=
     if (String.lt name "Iota") then (Markdown.entity_lookup_404 name) else (Markdown.entity_lookup_405 name)
-#[partial]
 def Markdown.entity_lookup_407 (name : String) : (Option String) :=
     if (String.lt name "Iopf") then (Markdown.entity_lookup_403 name) else (Markdown.entity_lookup_406 name)
-#[partial]
 def Markdown.entity_lookup_408 (name : String) : (Option String) :=
     if (String.lt name "InvisibleTimes") then (Markdown.entity_lookup_400 name) else (Markdown.entity_lookup_407 name)
-#[partial]
 def Markdown.entity_lookup_409 (name : String) : (Option String) :=
     if (String.beq name "Iscr") then (Option.some "ℐ") else Option.none
-#[partial]
 def Markdown.entity_lookup_410 (name : String) : (Option String) :=
     if (String.beq name "Itilde") then (Option.some "Ĩ") else Option.none
-#[partial]
 def Markdown.entity_lookup_411 (name : String) : (Option String) :=
     if (String.lt name "Itilde") then (Markdown.entity_lookup_409 name) else (Markdown.entity_lookup_410 name)
-#[partial]
 def Markdown.entity_lookup_412 (name : String) : (Option String) :=
     if (String.beq name "Iukcy") then (Option.some "І") else Option.none
-#[partial]
 def Markdown.entity_lookup_413 (name : String) : (Option String) :=
     if (String.beq name "Iuml") then (Option.some "Ï") else Option.none
-#[partial]
 def Markdown.entity_lookup_414 (name : String) : (Option String) :=
     if (String.lt name "Iuml") then (Markdown.entity_lookup_412 name) else (Markdown.entity_lookup_413 name)
-#[partial]
 def Markdown.entity_lookup_415 (name : String) : (Option String) :=
     if (String.lt name "Iukcy") then (Markdown.entity_lookup_411 name) else (Markdown.entity_lookup_414 name)
-#[partial]
 def Markdown.entity_lookup_416 (name : String) : (Option String) :=
     if (String.beq name "Jcirc") then (Option.some "Ĵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_417 (name : String) : (Option String) :=
     if (String.beq name "Jcy") then (Option.some "Й") else Option.none
-#[partial]
 def Markdown.entity_lookup_418 (name : String) : (Option String) :=
     if (String.lt name "Jcy") then (Markdown.entity_lookup_416 name) else (Markdown.entity_lookup_417 name)
-#[partial]
 def Markdown.entity_lookup_419 (name : String) : (Option String) :=
     if (String.beq name "Jfr") then (Option.some "𝔍") else Option.none
-#[partial]
 def Markdown.entity_lookup_420 (name : String) : (Option String) :=
     if (String.beq name "Jopf") then (Option.some "𝕁") else Option.none
-#[partial]
 def Markdown.entity_lookup_421 (name : String) : (Option String) :=
     if (String.lt name "Jopf") then (Markdown.entity_lookup_419 name) else (Markdown.entity_lookup_420 name)
-#[partial]
 def Markdown.entity_lookup_422 (name : String) : (Option String) :=
     if (String.lt name "Jfr") then (Markdown.entity_lookup_418 name) else (Markdown.entity_lookup_421 name)
-#[partial]
 def Markdown.entity_lookup_423 (name : String) : (Option String) :=
     if (String.lt name "Jcirc") then (Markdown.entity_lookup_415 name) else (Markdown.entity_lookup_422 name)
-#[partial]
 def Markdown.entity_lookup_424 (name : String) : (Option String) :=
     if (String.lt name "Iscr") then (Markdown.entity_lookup_408 name) else (Markdown.entity_lookup_423 name)
-#[partial]
 def Markdown.entity_lookup_425 (name : String) : (Option String) :=
     if (String.beq name "Jscr") then (Option.some "𝒥") else Option.none
-#[partial]
 def Markdown.entity_lookup_426 (name : String) : (Option String) :=
     if (String.beq name "Jsercy") then (Option.some "Ј") else Option.none
-#[partial]
 def Markdown.entity_lookup_427 (name : String) : (Option String) :=
     if (String.lt name "Jsercy") then (Markdown.entity_lookup_425 name) else (Markdown.entity_lookup_426 name)
-#[partial]
 def Markdown.entity_lookup_428 (name : String) : (Option String) :=
     if (String.beq name "Jukcy") then (Option.some "Є") else Option.none
-#[partial]
 def Markdown.entity_lookup_429 (name : String) : (Option String) :=
     if (String.beq name "KHcy") then (Option.some "Х") else Option.none
-#[partial]
 def Markdown.entity_lookup_430 (name : String) : (Option String) :=
     if (String.lt name "KHcy") then (Markdown.entity_lookup_428 name) else (Markdown.entity_lookup_429 name)
-#[partial]
 def Markdown.entity_lookup_431 (name : String) : (Option String) :=
     if (String.lt name "Jukcy") then (Markdown.entity_lookup_427 name) else (Markdown.entity_lookup_430 name)
-#[partial]
 def Markdown.entity_lookup_432 (name : String) : (Option String) :=
     if (String.beq name "KJcy") then (Option.some "Ќ") else Option.none
-#[partial]
 def Markdown.entity_lookup_433 (name : String) : (Option String) :=
     if (String.beq name "Kappa") then (Option.some "Κ") else Option.none
-#[partial]
 def Markdown.entity_lookup_434 (name : String) : (Option String) :=
     if (String.lt name "Kappa") then (Markdown.entity_lookup_432 name) else (Markdown.entity_lookup_433 name)
-#[partial]
 def Markdown.entity_lookup_435 (name : String) : (Option String) :=
     if (String.beq name "Kcedil") then (Option.some "Ķ") else Option.none
-#[partial]
 def Markdown.entity_lookup_436 (name : String) : (Option String) :=
     if (String.beq name "Kcy") then (Option.some "К") else Option.none
-#[partial]
 def Markdown.entity_lookup_437 (name : String) : (Option String) :=
     if (String.lt name "Kcy") then (Markdown.entity_lookup_435 name) else (Markdown.entity_lookup_436 name)
-#[partial]
 def Markdown.entity_lookup_438 (name : String) : (Option String) :=
     if (String.lt name "Kcedil") then (Markdown.entity_lookup_434 name) else (Markdown.entity_lookup_437 name)
-#[partial]
 def Markdown.entity_lookup_439 (name : String) : (Option String) :=
     if (String.lt name "KJcy") then (Markdown.entity_lookup_431 name) else (Markdown.entity_lookup_438 name)
-#[partial]
 def Markdown.entity_lookup_440 (name : String) : (Option String) :=
     if (String.beq name "Kfr") then (Option.some "𝔎") else Option.none
-#[partial]
 def Markdown.entity_lookup_441 (name : String) : (Option String) :=
     if (String.beq name "Kopf") then (Option.some "𝕂") else Option.none
-#[partial]
 def Markdown.entity_lookup_442 (name : String) : (Option String) :=
     if (String.lt name "Kopf") then (Markdown.entity_lookup_440 name) else (Markdown.entity_lookup_441 name)
-#[partial]
 def Markdown.entity_lookup_443 (name : String) : (Option String) :=
     if (String.beq name "Kscr") then (Option.some "𝒦") else Option.none
-#[partial]
 def Markdown.entity_lookup_444 (name : String) : (Option String) :=
     if (String.beq name "LJcy") then (Option.some "Љ") else Option.none
-#[partial]
 def Markdown.entity_lookup_445 (name : String) : (Option String) :=
     if (String.lt name "LJcy") then (Markdown.entity_lookup_443 name) else (Markdown.entity_lookup_444 name)
-#[partial]
 def Markdown.entity_lookup_446 (name : String) : (Option String) :=
     if (String.lt name "Kscr") then (Markdown.entity_lookup_442 name) else (Markdown.entity_lookup_445 name)
-#[partial]
 def Markdown.entity_lookup_447 (name : String) : (Option String) :=
     if (String.beq name "LT") then (Option.some "<") else Option.none
-#[partial]
 def Markdown.entity_lookup_448 (name : String) : (Option String) :=
     if (String.beq name "Lacute") then (Option.some "Ĺ") else Option.none
-#[partial]
 def Markdown.entity_lookup_449 (name : String) : (Option String) :=
     if (String.lt name "Lacute") then (Markdown.entity_lookup_447 name) else (Markdown.entity_lookup_448 name)
-#[partial]
 def Markdown.entity_lookup_450 (name : String) : (Option String) :=
     if (String.beq name "Lambda") then (Option.some "Λ") else Option.none
-#[partial]
 def Markdown.entity_lookup_451 (name : String) : (Option String) :=
     if (String.beq name "Lang") then (Option.some "⟪") else Option.none
-#[partial]
 def Markdown.entity_lookup_452 (name : String) : (Option String) :=
     if (String.beq name "Laplacetrf") then (Option.some "ℒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_453 (name : String) : (Option String) :=
     if (String.lt name "Laplacetrf") then (Markdown.entity_lookup_451 name) else (Markdown.entity_lookup_452 name)
-#[partial]
 def Markdown.entity_lookup_454 (name : String) : (Option String) :=
     if (String.lt name "Lang") then (Markdown.entity_lookup_450 name) else (Markdown.entity_lookup_453 name)
-#[partial]
 def Markdown.entity_lookup_455 (name : String) : (Option String) :=
     if (String.lt name "Lambda") then (Markdown.entity_lookup_449 name) else (Markdown.entity_lookup_454 name)
-#[partial]
 def Markdown.entity_lookup_456 (name : String) : (Option String) :=
     if (String.lt name "LT") then (Markdown.entity_lookup_446 name) else (Markdown.entity_lookup_455 name)
-#[partial]
 def Markdown.entity_lookup_457 (name : String) : (Option String) :=
     if (String.lt name "Kfr") then (Markdown.entity_lookup_439 name) else (Markdown.entity_lookup_456 name)
-#[partial]
 def Markdown.entity_lookup_458 (name : String) : (Option String) :=
     if (String.lt name "Jscr") then (Markdown.entity_lookup_424 name) else (Markdown.entity_lookup_457 name)
-#[partial]
 def Markdown.entity_lookup_459 (name : String) : (Option String) :=
     if (String.beq name "Larr") then (Option.some "↞") else Option.none
-#[partial]
 def Markdown.entity_lookup_460 (name : String) : (Option String) :=
     if (String.beq name "Lcaron") then (Option.some "Ľ") else Option.none
-#[partial]
 def Markdown.entity_lookup_461 (name : String) : (Option String) :=
     if (String.lt name "Lcaron") then (Markdown.entity_lookup_459 name) else (Markdown.entity_lookup_460 name)
-#[partial]
 def Markdown.entity_lookup_462 (name : String) : (Option String) :=
     if (String.beq name "Lcedil") then (Option.some "Ļ") else Option.none
-#[partial]
 def Markdown.entity_lookup_463 (name : String) : (Option String) :=
     if (String.beq name "Lcy") then (Option.some "Л") else Option.none
-#[partial]
 def Markdown.entity_lookup_464 (name : String) : (Option String) :=
     if (String.lt name "Lcy") then (Markdown.entity_lookup_462 name) else (Markdown.entity_lookup_463 name)
-#[partial]
 def Markdown.entity_lookup_465 (name : String) : (Option String) :=
     if (String.lt name "Lcedil") then (Markdown.entity_lookup_461 name) else (Markdown.entity_lookup_464 name)
-#[partial]
 def Markdown.entity_lookup_466 (name : String) : (Option String) :=
     if (String.beq name "LeftAngleBracket") then (Option.some "⟨") else Option.none
-#[partial]
 def Markdown.entity_lookup_467 (name : String) : (Option String) :=
     if (String.beq name "LeftArrow") then (Option.some "←") else Option.none
-#[partial]
 def Markdown.entity_lookup_468 (name : String) : (Option String) :=
     if (String.lt name "LeftArrow") then (Markdown.entity_lookup_466 name) else (Markdown.entity_lookup_467 name)
-#[partial]
 def Markdown.entity_lookup_469 (name : String) : (Option String) :=
     if (String.beq name "LeftArrowBar") then (Option.some "⇤") else Option.none
-#[partial]
 def Markdown.entity_lookup_470 (name : String) : (Option String) :=
     if (String.beq name "LeftArrowRightArrow") then (Option.some "⇆") else Option.none
-#[partial]
 def Markdown.entity_lookup_471 (name : String) : (Option String) :=
     if (String.lt name "LeftArrowRightArrow") then (Markdown.entity_lookup_469 name) else (Markdown.entity_lookup_470 name)
-#[partial]
 def Markdown.entity_lookup_472 (name : String) : (Option String) :=
     if (String.lt name "LeftArrowBar") then (Markdown.entity_lookup_468 name) else (Markdown.entity_lookup_471 name)
-#[partial]
 def Markdown.entity_lookup_473 (name : String) : (Option String) :=
     if (String.lt name "LeftAngleBracket") then (Markdown.entity_lookup_465 name) else (Markdown.entity_lookup_472 name)
-#[partial]
 def Markdown.entity_lookup_474 (name : String) : (Option String) :=
     if (String.beq name "LeftCeiling") then (Option.some "⌈") else Option.none
-#[partial]
 def Markdown.entity_lookup_475 (name : String) : (Option String) :=
     if (String.beq name "LeftDoubleBracket") then (Option.some "⟦") else Option.none
-#[partial]
 def Markdown.entity_lookup_476 (name : String) : (Option String) :=
     if (String.lt name "LeftDoubleBracket") then (Markdown.entity_lookup_474 name) else (Markdown.entity_lookup_475 name)
-#[partial]
 def Markdown.entity_lookup_477 (name : String) : (Option String) :=
     if (String.beq name "LeftDownTeeVector") then (Option.some "⥡") else Option.none
-#[partial]
 def Markdown.entity_lookup_478 (name : String) : (Option String) :=
     if (String.beq name "LeftDownVector") then (Option.some "⇃") else Option.none
-#[partial]
 def Markdown.entity_lookup_479 (name : String) : (Option String) :=
     if (String.lt name "LeftDownVector") then (Markdown.entity_lookup_477 name) else (Markdown.entity_lookup_478 name)
-#[partial]
 def Markdown.entity_lookup_480 (name : String) : (Option String) :=
     if (String.lt name "LeftDownTeeVector") then (Markdown.entity_lookup_476 name) else (Markdown.entity_lookup_479 name)
-#[partial]
 def Markdown.entity_lookup_481 (name : String) : (Option String) :=
     if (String.beq name "LeftDownVectorBar") then (Option.some "⥙") else Option.none
-#[partial]
 def Markdown.entity_lookup_482 (name : String) : (Option String) :=
     if (String.beq name "LeftFloor") then (Option.some "⌊") else Option.none
-#[partial]
 def Markdown.entity_lookup_483 (name : String) : (Option String) :=
     if (String.lt name "LeftFloor") then (Markdown.entity_lookup_481 name) else (Markdown.entity_lookup_482 name)
-#[partial]
 def Markdown.entity_lookup_484 (name : String) : (Option String) :=
     if (String.beq name "LeftRightArrow") then (Option.some "↔") else Option.none
-#[partial]
 def Markdown.entity_lookup_485 (name : String) : (Option String) :=
     if (String.beq name "LeftRightVector") then (Option.some "⥎") else Option.none
-#[partial]
 def Markdown.entity_lookup_486 (name : String) : (Option String) :=
     if (String.beq name "LeftTee") then (Option.some "⊣") else Option.none
-#[partial]
 def Markdown.entity_lookup_487 (name : String) : (Option String) :=
     if (String.lt name "LeftTee") then (Markdown.entity_lookup_485 name) else (Markdown.entity_lookup_486 name)
-#[partial]
 def Markdown.entity_lookup_488 (name : String) : (Option String) :=
     if (String.lt name "LeftRightVector") then (Markdown.entity_lookup_484 name) else (Markdown.entity_lookup_487 name)
-#[partial]
 def Markdown.entity_lookup_489 (name : String) : (Option String) :=
     if (String.lt name "LeftRightArrow") then (Markdown.entity_lookup_483 name) else (Markdown.entity_lookup_488 name)
-#[partial]
 def Markdown.entity_lookup_490 (name : String) : (Option String) :=
     if (String.lt name "LeftDownVectorBar") then (Markdown.entity_lookup_480 name) else (Markdown.entity_lookup_489 name)
-#[partial]
 def Markdown.entity_lookup_491 (name : String) : (Option String) :=
     if (String.lt name "LeftCeiling") then (Markdown.entity_lookup_473 name) else (Markdown.entity_lookup_490 name)
-#[partial]
 def Markdown.entity_lookup_492 (name : String) : (Option String) :=
     if (String.beq name "LeftTeeArrow") then (Option.some "↤") else Option.none
-#[partial]
 def Markdown.entity_lookup_493 (name : String) : (Option String) :=
     if (String.beq name "LeftTeeVector") then (Option.some "⥚") else Option.none
-#[partial]
 def Markdown.entity_lookup_494 (name : String) : (Option String) :=
     if (String.lt name "LeftTeeVector") then (Markdown.entity_lookup_492 name) else (Markdown.entity_lookup_493 name)
-#[partial]
 def Markdown.entity_lookup_495 (name : String) : (Option String) :=
     if (String.beq name "LeftTriangle") then (Option.some "⊲") else Option.none
-#[partial]
 def Markdown.entity_lookup_496 (name : String) : (Option String) :=
     if (String.beq name "LeftTriangleBar") then (Option.some "⧏") else Option.none
-#[partial]
 def Markdown.entity_lookup_497 (name : String) : (Option String) :=
     if (String.lt name "LeftTriangleBar") then (Markdown.entity_lookup_495 name) else (Markdown.entity_lookup_496 name)
-#[partial]
 def Markdown.entity_lookup_498 (name : String) : (Option String) :=
     if (String.lt name "LeftTriangle") then (Markdown.entity_lookup_494 name) else (Markdown.entity_lookup_497 name)
-#[partial]
 def Markdown.entity_lookup_499 (name : String) : (Option String) :=
     if (String.beq name "LeftTriangleEqual") then (Option.some "⊴") else Option.none
-#[partial]
 def Markdown.entity_lookup_500 (name : String) : (Option String) :=
     if (String.beq name "LeftUpDownVector") then (Option.some "⥑") else Option.none
-#[partial]
 def Markdown.entity_lookup_501 (name : String) : (Option String) :=
     if (String.lt name "LeftUpDownVector") then (Markdown.entity_lookup_499 name) else (Markdown.entity_lookup_500 name)
-#[partial]
 def Markdown.entity_lookup_502 (name : String) : (Option String) :=
     if (String.beq name "LeftUpTeeVector") then (Option.some "⥠") else Option.none
-#[partial]
 def Markdown.entity_lookup_503 (name : String) : (Option String) :=
     if (String.beq name "LeftUpVector") then (Option.some "↿") else Option.none
-#[partial]
 def Markdown.entity_lookup_504 (name : String) : (Option String) :=
     if (String.lt name "LeftUpVector") then (Markdown.entity_lookup_502 name) else (Markdown.entity_lookup_503 name)
-#[partial]
 def Markdown.entity_lookup_505 (name : String) : (Option String) :=
     if (String.lt name "LeftUpTeeVector") then (Markdown.entity_lookup_501 name) else (Markdown.entity_lookup_504 name)
-#[partial]
 def Markdown.entity_lookup_506 (name : String) : (Option String) :=
     if (String.lt name "LeftTriangleEqual") then (Markdown.entity_lookup_498 name) else (Markdown.entity_lookup_505 name)
-#[partial]
 def Markdown.entity_lookup_507 (name : String) : (Option String) :=
     if (String.beq name "LeftUpVectorBar") then (Option.some "⥘") else Option.none
-#[partial]
 def Markdown.entity_lookup_508 (name : String) : (Option String) :=
     if (String.beq name "LeftVector") then (Option.some "↼") else Option.none
-#[partial]
 def Markdown.entity_lookup_509 (name : String) : (Option String) :=
     if (String.lt name "LeftVector") then (Markdown.entity_lookup_507 name) else (Markdown.entity_lookup_508 name)
-#[partial]
 def Markdown.entity_lookup_510 (name : String) : (Option String) :=
     if (String.beq name "LeftVectorBar") then (Option.some "⥒") else Option.none
-#[partial]
 def Markdown.entity_lookup_511 (name : String) : (Option String) :=
     if (String.beq name "Leftarrow") then (Option.some "⇐") else Option.none
-#[partial]
 def Markdown.entity_lookup_512 (name : String) : (Option String) :=
     if (String.lt name "Leftarrow") then (Markdown.entity_lookup_510 name) else (Markdown.entity_lookup_511 name)
-#[partial]
 def Markdown.entity_lookup_513 (name : String) : (Option String) :=
     if (String.lt name "LeftVectorBar") then (Markdown.entity_lookup_509 name) else (Markdown.entity_lookup_512 name)
-#[partial]
 def Markdown.entity_lookup_514 (name : String) : (Option String) :=
     if (String.beq name "Leftrightarrow") then (Option.some "⇔") else Option.none
-#[partial]
 def Markdown.entity_lookup_515 (name : String) : (Option String) :=
     if (String.beq name "LessEqualGreater") then (Option.some "⋚") else Option.none
-#[partial]
 def Markdown.entity_lookup_516 (name : String) : (Option String) :=
     if (String.lt name "LessEqualGreater") then (Markdown.entity_lookup_514 name) else (Markdown.entity_lookup_515 name)
-#[partial]
 def Markdown.entity_lookup_517 (name : String) : (Option String) :=
     if (String.beq name "LessFullEqual") then (Option.some "≦") else Option.none
-#[partial]
 def Markdown.entity_lookup_518 (name : String) : (Option String) :=
     if (String.beq name "LessGreater") then (Option.some "≶") else Option.none
-#[partial]
 def Markdown.entity_lookup_519 (name : String) : (Option String) :=
     if (String.beq name "LessLess") then (Option.some "⪡") else Option.none
-#[partial]
 def Markdown.entity_lookup_520 (name : String) : (Option String) :=
     if (String.lt name "LessLess") then (Markdown.entity_lookup_518 name) else (Markdown.entity_lookup_519 name)
-#[partial]
 def Markdown.entity_lookup_521 (name : String) : (Option String) :=
     if (String.lt name "LessGreater") then (Markdown.entity_lookup_517 name) else (Markdown.entity_lookup_520 name)
-#[partial]
 def Markdown.entity_lookup_522 (name : String) : (Option String) :=
     if (String.lt name "LessFullEqual") then (Markdown.entity_lookup_516 name) else (Markdown.entity_lookup_521 name)
-#[partial]
 def Markdown.entity_lookup_523 (name : String) : (Option String) :=
     if (String.lt name "Leftrightarrow") then (Markdown.entity_lookup_513 name) else (Markdown.entity_lookup_522 name)
-#[partial]
 def Markdown.entity_lookup_524 (name : String) : (Option String) :=
     if (String.lt name "LeftUpVectorBar") then (Markdown.entity_lookup_506 name) else (Markdown.entity_lookup_523 name)
-#[partial]
 def Markdown.entity_lookup_525 (name : String) : (Option String) :=
     if (String.lt name "LeftTeeArrow") then (Markdown.entity_lookup_491 name) else (Markdown.entity_lookup_524 name)
-#[partial]
 def Markdown.entity_lookup_526 (name : String) : (Option String) :=
     if (String.lt name "Larr") then (Markdown.entity_lookup_458 name) else (Markdown.entity_lookup_525 name)
-#[partial]
 def Markdown.entity_lookup_527 (name : String) : (Option String) :=
     if (String.lt name "Int") then (Markdown.entity_lookup_393 name) else (Markdown.entity_lookup_526 name)
-#[partial]
 def Markdown.entity_lookup_528 (name : String) : (Option String) :=
     if (String.lt name "Eogon") then (Markdown.entity_lookup_262 name) else (Markdown.entity_lookup_527 name)
-#[partial]
 def Markdown.entity_lookup_529 (name : String) : (Option String) :=
     if (String.beq name "LessSlantEqual") then (Option.some "⩽") else Option.none
-#[partial]
 def Markdown.entity_lookup_530 (name : String) : (Option String) :=
     if (String.beq name "LessTilde") then (Option.some "≲") else Option.none
-#[partial]
 def Markdown.entity_lookup_531 (name : String) : (Option String) :=
     if (String.lt name "LessTilde") then (Markdown.entity_lookup_529 name) else (Markdown.entity_lookup_530 name)
-#[partial]
 def Markdown.entity_lookup_532 (name : String) : (Option String) :=
     if (String.beq name "Lfr") then (Option.some "𝔏") else Option.none
-#[partial]
 def Markdown.entity_lookup_533 (name : String) : (Option String) :=
     if (String.beq name "Ll") then (Option.some "⋘") else Option.none
-#[partial]
 def Markdown.entity_lookup_534 (name : String) : (Option String) :=
     if (String.lt name "Ll") then (Markdown.entity_lookup_532 name) else (Markdown.entity_lookup_533 name)
-#[partial]
 def Markdown.entity_lookup_535 (name : String) : (Option String) :=
     if (String.lt name "Lfr") then (Markdown.entity_lookup_531 name) else (Markdown.entity_lookup_534 name)
-#[partial]
 def Markdown.entity_lookup_536 (name : String) : (Option String) :=
     if (String.beq name "Lleftarrow") then (Option.some "⇚") else Option.none
-#[partial]
 def Markdown.entity_lookup_537 (name : String) : (Option String) :=
     if (String.beq name "Lmidot") then (Option.some "Ŀ") else Option.none
-#[partial]
 def Markdown.entity_lookup_538 (name : String) : (Option String) :=
     if (String.lt name "Lmidot") then (Markdown.entity_lookup_536 name) else (Markdown.entity_lookup_537 name)
-#[partial]
 def Markdown.entity_lookup_539 (name : String) : (Option String) :=
     if (String.beq name "LongLeftArrow") then (Option.some "⟵") else Option.none
-#[partial]
 def Markdown.entity_lookup_540 (name : String) : (Option String) :=
     if (String.beq name "LongLeftRightArrow") then (Option.some "⟷") else Option.none
-#[partial]
 def Markdown.entity_lookup_541 (name : String) : (Option String) :=
     if (String.lt name "LongLeftRightArrow") then (Markdown.entity_lookup_539 name) else (Markdown.entity_lookup_540 name)
-#[partial]
 def Markdown.entity_lookup_542 (name : String) : (Option String) :=
     if (String.lt name "LongLeftArrow") then (Markdown.entity_lookup_538 name) else (Markdown.entity_lookup_541 name)
-#[partial]
 def Markdown.entity_lookup_543 (name : String) : (Option String) :=
     if (String.lt name "Lleftarrow") then (Markdown.entity_lookup_535 name) else (Markdown.entity_lookup_542 name)
-#[partial]
 def Markdown.entity_lookup_544 (name : String) : (Option String) :=
     if (String.beq name "LongRightArrow") then (Option.some "⟶") else Option.none
-#[partial]
 def Markdown.entity_lookup_545 (name : String) : (Option String) :=
     if (String.beq name "Longleftarrow") then (Option.some "⟸") else Option.none
-#[partial]
 def Markdown.entity_lookup_546 (name : String) : (Option String) :=
     if (String.lt name "Longleftarrow") then (Markdown.entity_lookup_544 name) else (Markdown.entity_lookup_545 name)
-#[partial]
 def Markdown.entity_lookup_547 (name : String) : (Option String) :=
     if (String.beq name "Longleftrightarrow") then (Option.some "⟺") else Option.none
-#[partial]
 def Markdown.entity_lookup_548 (name : String) : (Option String) :=
     if (String.beq name "Longrightarrow") then (Option.some "⟹") else Option.none
-#[partial]
 def Markdown.entity_lookup_549 (name : String) : (Option String) :=
     if (String.lt name "Longrightarrow") then (Markdown.entity_lookup_547 name) else (Markdown.entity_lookup_548 name)
-#[partial]
 def Markdown.entity_lookup_550 (name : String) : (Option String) :=
     if (String.lt name "Longleftrightarrow") then (Markdown.entity_lookup_546 name) else (Markdown.entity_lookup_549 name)
-#[partial]
 def Markdown.entity_lookup_551 (name : String) : (Option String) :=
     if (String.beq name "Lopf") then (Option.some "𝕃") else Option.none
-#[partial]
 def Markdown.entity_lookup_552 (name : String) : (Option String) :=
     if (String.beq name "LowerLeftArrow") then (Option.some "↙") else Option.none
-#[partial]
 def Markdown.entity_lookup_553 (name : String) : (Option String) :=
     if (String.lt name "LowerLeftArrow") then (Markdown.entity_lookup_551 name) else (Markdown.entity_lookup_552 name)
-#[partial]
 def Markdown.entity_lookup_554 (name : String) : (Option String) :=
     if (String.beq name "LowerRightArrow") then (Option.some "↘") else Option.none
-#[partial]
 def Markdown.entity_lookup_555 (name : String) : (Option String) :=
     if (String.beq name "Lscr") then (Option.some "ℒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_556 (name : String) : (Option String) :=
     if (String.lt name "Lscr") then (Markdown.entity_lookup_554 name) else (Markdown.entity_lookup_555 name)
-#[partial]
 def Markdown.entity_lookup_557 (name : String) : (Option String) :=
     if (String.lt name "LowerRightArrow") then (Markdown.entity_lookup_553 name) else (Markdown.entity_lookup_556 name)
-#[partial]
 def Markdown.entity_lookup_558 (name : String) : (Option String) :=
     if (String.lt name "Lopf") then (Markdown.entity_lookup_550 name) else (Markdown.entity_lookup_557 name)
-#[partial]
 def Markdown.entity_lookup_559 (name : String) : (Option String) :=
     if (String.lt name "LongRightArrow") then (Markdown.entity_lookup_543 name) else (Markdown.entity_lookup_558 name)
-#[partial]
 def Markdown.entity_lookup_560 (name : String) : (Option String) :=
     if (String.beq name "Lsh") then (Option.some "↰") else Option.none
-#[partial]
 def Markdown.entity_lookup_561 (name : String) : (Option String) :=
     if (String.beq name "Lstrok") then (Option.some "Ł") else Option.none
-#[partial]
 def Markdown.entity_lookup_562 (name : String) : (Option String) :=
     if (String.lt name "Lstrok") then (Markdown.entity_lookup_560 name) else (Markdown.entity_lookup_561 name)
-#[partial]
 def Markdown.entity_lookup_563 (name : String) : (Option String) :=
     if (String.beq name "Lt") then (Option.some "≪") else Option.none
-#[partial]
 def Markdown.entity_lookup_564 (name : String) : (Option String) :=
     if (String.beq name "Map") then (Option.some "⤅") else Option.none
-#[partial]
 def Markdown.entity_lookup_565 (name : String) : (Option String) :=
     if (String.lt name "Map") then (Markdown.entity_lookup_563 name) else (Markdown.entity_lookup_564 name)
-#[partial]
 def Markdown.entity_lookup_566 (name : String) : (Option String) :=
     if (String.lt name "Lt") then (Markdown.entity_lookup_562 name) else (Markdown.entity_lookup_565 name)
-#[partial]
 def Markdown.entity_lookup_567 (name : String) : (Option String) :=
     if (String.beq name "Mcy") then (Option.some "М") else Option.none
-#[partial]
 def Markdown.entity_lookup_568 (name : String) : (Option String) :=
     if (String.beq name "MediumSpace") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_569 (name : String) : (Option String) :=
     if (String.lt name "MediumSpace") then (Markdown.entity_lookup_567 name) else (Markdown.entity_lookup_568 name)
-#[partial]
 def Markdown.entity_lookup_570 (name : String) : (Option String) :=
     if (String.beq name "Mellintrf") then (Option.some "ℳ") else Option.none
-#[partial]
 def Markdown.entity_lookup_571 (name : String) : (Option String) :=
     if (String.beq name "Mfr") then (Option.some "𝔐") else Option.none
-#[partial]
 def Markdown.entity_lookup_572 (name : String) : (Option String) :=
     if (String.lt name "Mfr") then (Markdown.entity_lookup_570 name) else (Markdown.entity_lookup_571 name)
-#[partial]
 def Markdown.entity_lookup_573 (name : String) : (Option String) :=
     if (String.lt name "Mellintrf") then (Markdown.entity_lookup_569 name) else (Markdown.entity_lookup_572 name)
-#[partial]
 def Markdown.entity_lookup_574 (name : String) : (Option String) :=
     if (String.lt name "Mcy") then (Markdown.entity_lookup_566 name) else (Markdown.entity_lookup_573 name)
-#[partial]
 def Markdown.entity_lookup_575 (name : String) : (Option String) :=
     if (String.beq name "MinusPlus") then (Option.some "∓") else Option.none
-#[partial]
 def Markdown.entity_lookup_576 (name : String) : (Option String) :=
     if (String.beq name "Mopf") then (Option.some "𝕄") else Option.none
-#[partial]
 def Markdown.entity_lookup_577 (name : String) : (Option String) :=
     if (String.lt name "Mopf") then (Markdown.entity_lookup_575 name) else (Markdown.entity_lookup_576 name)
-#[partial]
 def Markdown.entity_lookup_578 (name : String) : (Option String) :=
     if (String.beq name "Mscr") then (Option.some "ℳ") else Option.none
-#[partial]
 def Markdown.entity_lookup_579 (name : String) : (Option String) :=
     if (String.beq name "Mu") then (Option.some "Μ") else Option.none
-#[partial]
 def Markdown.entity_lookup_580 (name : String) : (Option String) :=
     if (String.lt name "Mu") then (Markdown.entity_lookup_578 name) else (Markdown.entity_lookup_579 name)
-#[partial]
 def Markdown.entity_lookup_581 (name : String) : (Option String) :=
     if (String.lt name "Mscr") then (Markdown.entity_lookup_577 name) else (Markdown.entity_lookup_580 name)
-#[partial]
 def Markdown.entity_lookup_582 (name : String) : (Option String) :=
     if (String.beq name "NJcy") then (Option.some "Њ") else Option.none
-#[partial]
 def Markdown.entity_lookup_583 (name : String) : (Option String) :=
     if (String.beq name "Nacute") then (Option.some "Ń") else Option.none
-#[partial]
 def Markdown.entity_lookup_584 (name : String) : (Option String) :=
     if (String.lt name "Nacute") then (Markdown.entity_lookup_582 name) else (Markdown.entity_lookup_583 name)
-#[partial]
 def Markdown.entity_lookup_585 (name : String) : (Option String) :=
     if (String.beq name "Ncaron") then (Option.some "Ň") else Option.none
-#[partial]
 def Markdown.entity_lookup_586 (name : String) : (Option String) :=
     if (String.beq name "Ncedil") then (Option.some "Ņ") else Option.none
-#[partial]
 def Markdown.entity_lookup_587 (name : String) : (Option String) :=
     if (String.beq name "Ncy") then (Option.some "Н") else Option.none
-#[partial]
 def Markdown.entity_lookup_588 (name : String) : (Option String) :=
     if (String.lt name "Ncy") then (Markdown.entity_lookup_586 name) else (Markdown.entity_lookup_587 name)
-#[partial]
 def Markdown.entity_lookup_589 (name : String) : (Option String) :=
     if (String.lt name "Ncedil") then (Markdown.entity_lookup_585 name) else (Markdown.entity_lookup_588 name)
-#[partial]
 def Markdown.entity_lookup_590 (name : String) : (Option String) :=
     if (String.lt name "Ncaron") then (Markdown.entity_lookup_584 name) else (Markdown.entity_lookup_589 name)
-#[partial]
 def Markdown.entity_lookup_591 (name : String) : (Option String) :=
     if (String.lt name "NJcy") then (Markdown.entity_lookup_581 name) else (Markdown.entity_lookup_590 name)
-#[partial]
 def Markdown.entity_lookup_592 (name : String) : (Option String) :=
     if (String.lt name "MinusPlus") then (Markdown.entity_lookup_574 name) else (Markdown.entity_lookup_591 name)
-#[partial]
 def Markdown.entity_lookup_593 (name : String) : (Option String) :=
     if (String.lt name "Lsh") then (Markdown.entity_lookup_559 name) else (Markdown.entity_lookup_592 name)
-#[partial]
 def Markdown.entity_lookup_594 (name : String) : (Option String) :=
     if (String.beq name "NegativeMediumSpace") then (Option.some "​") else Option.none
-#[partial]
 def Markdown.entity_lookup_595 (name : String) : (Option String) :=
     if (String.beq name "NegativeThickSpace") then (Option.some "​") else Option.none
-#[partial]
 def Markdown.entity_lookup_596 (name : String) : (Option String) :=
     if (String.lt name "NegativeThickSpace") then (Markdown.entity_lookup_594 name) else (Markdown.entity_lookup_595 name)
-#[partial]
 def Markdown.entity_lookup_597 (name : String) : (Option String) :=
     if (String.beq name "NegativeThinSpace") then (Option.some "​") else Option.none
-#[partial]
 def Markdown.entity_lookup_598 (name : String) : (Option String) :=
     if (String.beq name "NegativeVeryThinSpace") then (Option.some "​") else Option.none
-#[partial]
 def Markdown.entity_lookup_599 (name : String) : (Option String) :=
     if (String.lt name "NegativeVeryThinSpace") then (Markdown.entity_lookup_597 name) else (Markdown.entity_lookup_598 name)
-#[partial]
 def Markdown.entity_lookup_600 (name : String) : (Option String) :=
     if (String.lt name "NegativeThinSpace") then (Markdown.entity_lookup_596 name) else (Markdown.entity_lookup_599 name)
-#[partial]
 def Markdown.entity_lookup_601 (name : String) : (Option String) :=
     if (String.beq name "NestedGreaterGreater") then (Option.some "≫") else Option.none
-#[partial]
 def Markdown.entity_lookup_602 (name : String) : (Option String) :=
     if (String.beq name "NestedLessLess") then (Option.some "≪") else Option.none
-#[partial]
 def Markdown.entity_lookup_603 (name : String) : (Option String) :=
     if (String.lt name "NestedLessLess") then (Markdown.entity_lookup_601 name) else (Markdown.entity_lookup_602 name)
-#[partial]
 def Markdown.entity_lookup_604 (name : String) : (Option String) :=
     if (String.beq name "NewLine") then (Option.some "\n") else Option.none
-#[partial]
 def Markdown.entity_lookup_605 (name : String) : (Option String) :=
     if (String.beq name "Nfr") then (Option.some "𝔑") else Option.none
-#[partial]
 def Markdown.entity_lookup_606 (name : String) : (Option String) :=
     if (String.lt name "Nfr") then (Markdown.entity_lookup_604 name) else (Markdown.entity_lookup_605 name)
-#[partial]
 def Markdown.entity_lookup_607 (name : String) : (Option String) :=
     if (String.lt name "NewLine") then (Markdown.entity_lookup_603 name) else (Markdown.entity_lookup_606 name)
-#[partial]
 def Markdown.entity_lookup_608 (name : String) : (Option String) :=
     if (String.lt name "NestedGreaterGreater") then (Markdown.entity_lookup_600 name) else (Markdown.entity_lookup_607 name)
-#[partial]
 def Markdown.entity_lookup_609 (name : String) : (Option String) :=
     if (String.beq name "NoBreak") then (Option.some "⁠") else Option.none
-#[partial]
 def Markdown.entity_lookup_610 (name : String) : (Option String) :=
     if (String.beq name "NonBreakingSpace") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_611 (name : String) : (Option String) :=
     if (String.lt name "NonBreakingSpace") then (Markdown.entity_lookup_609 name) else (Markdown.entity_lookup_610 name)
-#[partial]
 def Markdown.entity_lookup_612 (name : String) : (Option String) :=
     if (String.beq name "Nopf") then (Option.some "ℕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_613 (name : String) : (Option String) :=
     if (String.beq name "Not") then (Option.some "⫬") else Option.none
-#[partial]
 def Markdown.entity_lookup_614 (name : String) : (Option String) :=
     if (String.lt name "Not") then (Markdown.entity_lookup_612 name) else (Markdown.entity_lookup_613 name)
-#[partial]
 def Markdown.entity_lookup_615 (name : String) : (Option String) :=
     if (String.lt name "Nopf") then (Markdown.entity_lookup_611 name) else (Markdown.entity_lookup_614 name)
-#[partial]
 def Markdown.entity_lookup_616 (name : String) : (Option String) :=
     if (String.beq name "NotCongruent") then (Option.some "≢") else Option.none
-#[partial]
 def Markdown.entity_lookup_617 (name : String) : (Option String) :=
     if (String.beq name "NotCupCap") then (Option.some "≭") else Option.none
-#[partial]
 def Markdown.entity_lookup_618 (name : String) : (Option String) :=
     if (String.lt name "NotCupCap") then (Markdown.entity_lookup_616 name) else (Markdown.entity_lookup_617 name)
-#[partial]
 def Markdown.entity_lookup_619 (name : String) : (Option String) :=
     if (String.beq name "NotDoubleVerticalBar") then (Option.some "∦") else Option.none
-#[partial]
 def Markdown.entity_lookup_620 (name : String) : (Option String) :=
     if (String.beq name "NotElement") then (Option.some "∉") else Option.none
-#[partial]
 def Markdown.entity_lookup_621 (name : String) : (Option String) :=
     if (String.lt name "NotElement") then (Markdown.entity_lookup_619 name) else (Markdown.entity_lookup_620 name)
-#[partial]
 def Markdown.entity_lookup_622 (name : String) : (Option String) :=
     if (String.lt name "NotDoubleVerticalBar") then (Markdown.entity_lookup_618 name) else (Markdown.entity_lookup_621 name)
-#[partial]
 def Markdown.entity_lookup_623 (name : String) : (Option String) :=
     if (String.lt name "NotCongruent") then (Markdown.entity_lookup_615 name) else (Markdown.entity_lookup_622 name)
-#[partial]
 def Markdown.entity_lookup_624 (name : String) : (Option String) :=
     if (String.lt name "NoBreak") then (Markdown.entity_lookup_608 name) else (Markdown.entity_lookup_623 name)
-#[partial]
 def Markdown.entity_lookup_625 (name : String) : (Option String) :=
     if (String.beq name "NotEqual") then (Option.some "≠") else Option.none
-#[partial]
 def Markdown.entity_lookup_626 (name : String) : (Option String) :=
     if (String.beq name "NotEqualTilde") then (Option.some "≂̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_627 (name : String) : (Option String) :=
     if (String.lt name "NotEqualTilde") then (Markdown.entity_lookup_625 name) else (Markdown.entity_lookup_626 name)
-#[partial]
 def Markdown.entity_lookup_628 (name : String) : (Option String) :=
     if (String.beq name "NotExists") then (Option.some "∄") else Option.none
-#[partial]
 def Markdown.entity_lookup_629 (name : String) : (Option String) :=
     if (String.beq name "NotGreater") then (Option.some "≯") else Option.none
-#[partial]
 def Markdown.entity_lookup_630 (name : String) : (Option String) :=
     if (String.lt name "NotGreater") then (Markdown.entity_lookup_628 name) else (Markdown.entity_lookup_629 name)
-#[partial]
 def Markdown.entity_lookup_631 (name : String) : (Option String) :=
     if (String.lt name "NotExists") then (Markdown.entity_lookup_627 name) else (Markdown.entity_lookup_630 name)
-#[partial]
 def Markdown.entity_lookup_632 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterEqual") then (Option.some "≱") else Option.none
-#[partial]
 def Markdown.entity_lookup_633 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterFullEqual") then (Option.some "≧̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_634 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterFullEqual") then (Markdown.entity_lookup_632 name) else (Markdown.entity_lookup_633 name)
-#[partial]
 def Markdown.entity_lookup_635 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterGreater") then (Option.some "≫̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_636 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterLess") then (Option.some "≹") else Option.none
-#[partial]
 def Markdown.entity_lookup_637 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterLess") then (Markdown.entity_lookup_635 name) else (Markdown.entity_lookup_636 name)
-#[partial]
 def Markdown.entity_lookup_638 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterGreater") then (Markdown.entity_lookup_634 name) else (Markdown.entity_lookup_637 name)
-#[partial]
 def Markdown.entity_lookup_639 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterEqual") then (Markdown.entity_lookup_631 name) else (Markdown.entity_lookup_638 name)
-#[partial]
 def Markdown.entity_lookup_640 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterSlantEqual") then (Option.some "⩾̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_641 (name : String) : (Option String) :=
     if (String.beq name "NotGreaterTilde") then (Option.some "≵") else Option.none
-#[partial]
 def Markdown.entity_lookup_642 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterTilde") then (Markdown.entity_lookup_640 name) else (Markdown.entity_lookup_641 name)
-#[partial]
 def Markdown.entity_lookup_643 (name : String) : (Option String) :=
     if (String.beq name "NotHumpDownHump") then (Option.some "≎̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_644 (name : String) : (Option String) :=
     if (String.beq name "NotHumpEqual") then (Option.some "≏̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_645 (name : String) : (Option String) :=
     if (String.lt name "NotHumpEqual") then (Markdown.entity_lookup_643 name) else (Markdown.entity_lookup_644 name)
-#[partial]
 def Markdown.entity_lookup_646 (name : String) : (Option String) :=
     if (String.lt name "NotHumpDownHump") then (Markdown.entity_lookup_642 name) else (Markdown.entity_lookup_645 name)
-#[partial]
 def Markdown.entity_lookup_647 (name : String) : (Option String) :=
     if (String.beq name "NotLeftTriangle") then (Option.some "⋪") else Option.none
-#[partial]
 def Markdown.entity_lookup_648 (name : String) : (Option String) :=
     if (String.beq name "NotLeftTriangleBar") then (Option.some "⧏̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_649 (name : String) : (Option String) :=
     if (String.lt name "NotLeftTriangleBar") then (Markdown.entity_lookup_647 name) else (Markdown.entity_lookup_648 name)
-#[partial]
 def Markdown.entity_lookup_650 (name : String) : (Option String) :=
     if (String.beq name "NotLeftTriangleEqual") then (Option.some "⋬") else Option.none
-#[partial]
 def Markdown.entity_lookup_651 (name : String) : (Option String) :=
     if (String.beq name "NotLess") then (Option.some "≮") else Option.none
-#[partial]
 def Markdown.entity_lookup_652 (name : String) : (Option String) :=
     if (String.beq name "NotLessEqual") then (Option.some "≰") else Option.none
-#[partial]
 def Markdown.entity_lookup_653 (name : String) : (Option String) :=
     if (String.lt name "NotLessEqual") then (Markdown.entity_lookup_651 name) else (Markdown.entity_lookup_652 name)
-#[partial]
 def Markdown.entity_lookup_654 (name : String) : (Option String) :=
     if (String.lt name "NotLess") then (Markdown.entity_lookup_650 name) else (Markdown.entity_lookup_653 name)
-#[partial]
 def Markdown.entity_lookup_655 (name : String) : (Option String) :=
     if (String.lt name "NotLeftTriangleEqual") then (Markdown.entity_lookup_649 name) else (Markdown.entity_lookup_654 name)
-#[partial]
 def Markdown.entity_lookup_656 (name : String) : (Option String) :=
     if (String.lt name "NotLeftTriangle") then (Markdown.entity_lookup_646 name) else (Markdown.entity_lookup_655 name)
-#[partial]
 def Markdown.entity_lookup_657 (name : String) : (Option String) :=
     if (String.lt name "NotGreaterSlantEqual") then (Markdown.entity_lookup_639 name) else (Markdown.entity_lookup_656 name)
-#[partial]
 def Markdown.entity_lookup_658 (name : String) : (Option String) :=
     if (String.lt name "NotEqual") then (Markdown.entity_lookup_624 name) else (Markdown.entity_lookup_657 name)
-#[partial]
 def Markdown.entity_lookup_659 (name : String) : (Option String) :=
     if (String.lt name "NegativeMediumSpace") then (Markdown.entity_lookup_593 name) else (Markdown.entity_lookup_658 name)
-#[partial]
 def Markdown.entity_lookup_660 (name : String) : (Option String) :=
     if (String.beq name "NotLessGreater") then (Option.some "≸") else Option.none
-#[partial]
 def Markdown.entity_lookup_661 (name : String) : (Option String) :=
     if (String.beq name "NotLessLess") then (Option.some "≪̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_662 (name : String) : (Option String) :=
     if (String.lt name "NotLessLess") then (Markdown.entity_lookup_660 name) else (Markdown.entity_lookup_661 name)
-#[partial]
 def Markdown.entity_lookup_663 (name : String) : (Option String) :=
     if (String.beq name "NotLessSlantEqual") then (Option.some "⩽̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_664 (name : String) : (Option String) :=
     if (String.beq name "NotLessTilde") then (Option.some "≴") else Option.none
-#[partial]
 def Markdown.entity_lookup_665 (name : String) : (Option String) :=
     if (String.lt name "NotLessTilde") then (Markdown.entity_lookup_663 name) else (Markdown.entity_lookup_664 name)
-#[partial]
 def Markdown.entity_lookup_666 (name : String) : (Option String) :=
     if (String.lt name "NotLessSlantEqual") then (Markdown.entity_lookup_662 name) else (Markdown.entity_lookup_665 name)
-#[partial]
 def Markdown.entity_lookup_667 (name : String) : (Option String) :=
     if (String.beq name "NotNestedGreaterGreater") then (Option.some "⪢̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_668 (name : String) : (Option String) :=
     if (String.beq name "NotNestedLessLess") then (Option.some "⪡̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_669 (name : String) : (Option String) :=
     if (String.lt name "NotNestedLessLess") then (Markdown.entity_lookup_667 name) else (Markdown.entity_lookup_668 name)
-#[partial]
 def Markdown.entity_lookup_670 (name : String) : (Option String) :=
     if (String.beq name "NotPrecedes") then (Option.some "⊀") else Option.none
-#[partial]
 def Markdown.entity_lookup_671 (name : String) : (Option String) :=
     if (String.beq name "NotPrecedesEqual") then (Option.some "⪯̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_672 (name : String) : (Option String) :=
     if (String.lt name "NotPrecedesEqual") then (Markdown.entity_lookup_670 name) else (Markdown.entity_lookup_671 name)
-#[partial]
 def Markdown.entity_lookup_673 (name : String) : (Option String) :=
     if (String.lt name "NotPrecedes") then (Markdown.entity_lookup_669 name) else (Markdown.entity_lookup_672 name)
-#[partial]
 def Markdown.entity_lookup_674 (name : String) : (Option String) :=
     if (String.lt name "NotNestedGreaterGreater") then (Markdown.entity_lookup_666 name) else (Markdown.entity_lookup_673 name)
-#[partial]
 def Markdown.entity_lookup_675 (name : String) : (Option String) :=
     if (String.beq name "NotPrecedesSlantEqual") then (Option.some "⋠") else Option.none
-#[partial]
 def Markdown.entity_lookup_676 (name : String) : (Option String) :=
     if (String.beq name "NotReverseElement") then (Option.some "∌") else Option.none
-#[partial]
 def Markdown.entity_lookup_677 (name : String) : (Option String) :=
     if (String.lt name "NotReverseElement") then (Markdown.entity_lookup_675 name) else (Markdown.entity_lookup_676 name)
-#[partial]
 def Markdown.entity_lookup_678 (name : String) : (Option String) :=
     if (String.beq name "NotRightTriangle") then (Option.some "⋫") else Option.none
-#[partial]
 def Markdown.entity_lookup_679 (name : String) : (Option String) :=
     if (String.beq name "NotRightTriangleBar") then (Option.some "⧐̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_680 (name : String) : (Option String) :=
     if (String.lt name "NotRightTriangleBar") then (Markdown.entity_lookup_678 name) else (Markdown.entity_lookup_679 name)
-#[partial]
 def Markdown.entity_lookup_681 (name : String) : (Option String) :=
     if (String.lt name "NotRightTriangle") then (Markdown.entity_lookup_677 name) else (Markdown.entity_lookup_680 name)
-#[partial]
 def Markdown.entity_lookup_682 (name : String) : (Option String) :=
     if (String.beq name "NotRightTriangleEqual") then (Option.some "⋭") else Option.none
-#[partial]
 def Markdown.entity_lookup_683 (name : String) : (Option String) :=
     if (String.beq name "NotSquareSubset") then (Option.some "⊏̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_684 (name : String) : (Option String) :=
     if (String.lt name "NotSquareSubset") then (Markdown.entity_lookup_682 name) else (Markdown.entity_lookup_683 name)
-#[partial]
 def Markdown.entity_lookup_685 (name : String) : (Option String) :=
     if (String.beq name "NotSquareSubsetEqual") then (Option.some "⋢") else Option.none
-#[partial]
 def Markdown.entity_lookup_686 (name : String) : (Option String) :=
     if (String.beq name "NotSquareSuperset") then (Option.some "⊐̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_687 (name : String) : (Option String) :=
     if (String.lt name "NotSquareSuperset") then (Markdown.entity_lookup_685 name) else (Markdown.entity_lookup_686 name)
-#[partial]
 def Markdown.entity_lookup_688 (name : String) : (Option String) :=
     if (String.lt name "NotSquareSubsetEqual") then (Markdown.entity_lookup_684 name) else (Markdown.entity_lookup_687 name)
-#[partial]
 def Markdown.entity_lookup_689 (name : String) : (Option String) :=
     if (String.lt name "NotRightTriangleEqual") then (Markdown.entity_lookup_681 name) else (Markdown.entity_lookup_688 name)
-#[partial]
 def Markdown.entity_lookup_690 (name : String) : (Option String) :=
     if (String.lt name "NotPrecedesSlantEqual") then (Markdown.entity_lookup_674 name) else (Markdown.entity_lookup_689 name)
-#[partial]
 def Markdown.entity_lookup_691 (name : String) : (Option String) :=
     if (String.beq name "NotSquareSupersetEqual") then (Option.some "⋣") else Option.none
-#[partial]
 def Markdown.entity_lookup_692 (name : String) : (Option String) :=
     if (String.beq name "NotSubset") then (Option.some "⊂⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_693 (name : String) : (Option String) :=
     if (String.lt name "NotSubset") then (Markdown.entity_lookup_691 name) else (Markdown.entity_lookup_692 name)
-#[partial]
 def Markdown.entity_lookup_694 (name : String) : (Option String) :=
     if (String.beq name "NotSubsetEqual") then (Option.some "⊈") else Option.none
-#[partial]
 def Markdown.entity_lookup_695 (name : String) : (Option String) :=
     if (String.beq name "NotSucceeds") then (Option.some "⊁") else Option.none
-#[partial]
 def Markdown.entity_lookup_696 (name : String) : (Option String) :=
     if (String.lt name "NotSucceeds") then (Markdown.entity_lookup_694 name) else (Markdown.entity_lookup_695 name)
-#[partial]
 def Markdown.entity_lookup_697 (name : String) : (Option String) :=
     if (String.lt name "NotSubsetEqual") then (Markdown.entity_lookup_693 name) else (Markdown.entity_lookup_696 name)
-#[partial]
 def Markdown.entity_lookup_698 (name : String) : (Option String) :=
     if (String.beq name "NotSucceedsEqual") then (Option.some "⪰̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_699 (name : String) : (Option String) :=
     if (String.beq name "NotSucceedsSlantEqual") then (Option.some "⋡") else Option.none
-#[partial]
 def Markdown.entity_lookup_700 (name : String) : (Option String) :=
     if (String.lt name "NotSucceedsSlantEqual") then (Markdown.entity_lookup_698 name) else (Markdown.entity_lookup_699 name)
-#[partial]
 def Markdown.entity_lookup_701 (name : String) : (Option String) :=
     if (String.beq name "NotSucceedsTilde") then (Option.some "≿̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_702 (name : String) : (Option String) :=
     if (String.beq name "NotSuperset") then (Option.some "⊃⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_703 (name : String) : (Option String) :=
     if (String.lt name "NotSuperset") then (Markdown.entity_lookup_701 name) else (Markdown.entity_lookup_702 name)
-#[partial]
 def Markdown.entity_lookup_704 (name : String) : (Option String) :=
     if (String.lt name "NotSucceedsTilde") then (Markdown.entity_lookup_700 name) else (Markdown.entity_lookup_703 name)
-#[partial]
 def Markdown.entity_lookup_705 (name : String) : (Option String) :=
     if (String.lt name "NotSucceedsEqual") then (Markdown.entity_lookup_697 name) else (Markdown.entity_lookup_704 name)
-#[partial]
 def Markdown.entity_lookup_706 (name : String) : (Option String) :=
     if (String.beq name "NotSupersetEqual") then (Option.some "⊉") else Option.none
-#[partial]
 def Markdown.entity_lookup_707 (name : String) : (Option String) :=
     if (String.beq name "NotTilde") then (Option.some "≁") else Option.none
-#[partial]
 def Markdown.entity_lookup_708 (name : String) : (Option String) :=
     if (String.lt name "NotTilde") then (Markdown.entity_lookup_706 name) else (Markdown.entity_lookup_707 name)
-#[partial]
 def Markdown.entity_lookup_709 (name : String) : (Option String) :=
     if (String.beq name "NotTildeEqual") then (Option.some "≄") else Option.none
-#[partial]
 def Markdown.entity_lookup_710 (name : String) : (Option String) :=
     if (String.beq name "NotTildeFullEqual") then (Option.some "≇") else Option.none
-#[partial]
 def Markdown.entity_lookup_711 (name : String) : (Option String) :=
     if (String.lt name "NotTildeFullEqual") then (Markdown.entity_lookup_709 name) else (Markdown.entity_lookup_710 name)
-#[partial]
 def Markdown.entity_lookup_712 (name : String) : (Option String) :=
     if (String.lt name "NotTildeEqual") then (Markdown.entity_lookup_708 name) else (Markdown.entity_lookup_711 name)
-#[partial]
 def Markdown.entity_lookup_713 (name : String) : (Option String) :=
     if (String.beq name "NotTildeTilde") then (Option.some "≉") else Option.none
-#[partial]
 def Markdown.entity_lookup_714 (name : String) : (Option String) :=
     if (String.beq name "NotVerticalBar") then (Option.some "∤") else Option.none
-#[partial]
 def Markdown.entity_lookup_715 (name : String) : (Option String) :=
     if (String.lt name "NotVerticalBar") then (Markdown.entity_lookup_713 name) else (Markdown.entity_lookup_714 name)
-#[partial]
 def Markdown.entity_lookup_716 (name : String) : (Option String) :=
     if (String.beq name "Nscr") then (Option.some "𝒩") else Option.none
-#[partial]
 def Markdown.entity_lookup_717 (name : String) : (Option String) :=
     if (String.beq name "Ntilde") then (Option.some "Ñ") else Option.none
-#[partial]
 def Markdown.entity_lookup_718 (name : String) : (Option String) :=
     if (String.beq name "Nu") then (Option.some "Ν") else Option.none
-#[partial]
 def Markdown.entity_lookup_719 (name : String) : (Option String) :=
     if (String.lt name "Nu") then (Markdown.entity_lookup_717 name) else (Markdown.entity_lookup_718 name)
-#[partial]
 def Markdown.entity_lookup_720 (name : String) : (Option String) :=
     if (String.lt name "Ntilde") then (Markdown.entity_lookup_716 name) else (Markdown.entity_lookup_719 name)
-#[partial]
 def Markdown.entity_lookup_721 (name : String) : (Option String) :=
     if (String.lt name "Nscr") then (Markdown.entity_lookup_715 name) else (Markdown.entity_lookup_720 name)
-#[partial]
 def Markdown.entity_lookup_722 (name : String) : (Option String) :=
     if (String.lt name "NotTildeTilde") then (Markdown.entity_lookup_712 name) else (Markdown.entity_lookup_721 name)
-#[partial]
 def Markdown.entity_lookup_723 (name : String) : (Option String) :=
     if (String.lt name "NotSupersetEqual") then (Markdown.entity_lookup_705 name) else (Markdown.entity_lookup_722 name)
-#[partial]
 def Markdown.entity_lookup_724 (name : String) : (Option String) :=
     if (String.lt name "NotSquareSupersetEqual") then (Markdown.entity_lookup_690 name) else (Markdown.entity_lookup_723 name)
-#[partial]
 def Markdown.entity_lookup_725 (name : String) : (Option String) :=
     if (String.beq name "OElig") then (Option.some "Œ") else Option.none
-#[partial]
 def Markdown.entity_lookup_726 (name : String) : (Option String) :=
     if (String.beq name "Oacute") then (Option.some "Ó") else Option.none
-#[partial]
 def Markdown.entity_lookup_727 (name : String) : (Option String) :=
     if (String.lt name "Oacute") then (Markdown.entity_lookup_725 name) else (Markdown.entity_lookup_726 name)
-#[partial]
 def Markdown.entity_lookup_728 (name : String) : (Option String) :=
     if (String.beq name "Ocirc") then (Option.some "Ô") else Option.none
-#[partial]
 def Markdown.entity_lookup_729 (name : String) : (Option String) :=
     if (String.beq name "Ocy") then (Option.some "О") else Option.none
-#[partial]
 def Markdown.entity_lookup_730 (name : String) : (Option String) :=
     if (String.lt name "Ocy") then (Markdown.entity_lookup_728 name) else (Markdown.entity_lookup_729 name)
-#[partial]
 def Markdown.entity_lookup_731 (name : String) : (Option String) :=
     if (String.lt name "Ocirc") then (Markdown.entity_lookup_727 name) else (Markdown.entity_lookup_730 name)
-#[partial]
 def Markdown.entity_lookup_732 (name : String) : (Option String) :=
     if (String.beq name "Odblac") then (Option.some "Ő") else Option.none
-#[partial]
 def Markdown.entity_lookup_733 (name : String) : (Option String) :=
     if (String.beq name "Ofr") then (Option.some "𝔒") else Option.none
-#[partial]
 def Markdown.entity_lookup_734 (name : String) : (Option String) :=
     if (String.lt name "Ofr") then (Markdown.entity_lookup_732 name) else (Markdown.entity_lookup_733 name)
-#[partial]
 def Markdown.entity_lookup_735 (name : String) : (Option String) :=
     if (String.beq name "Ograve") then (Option.some "Ò") else Option.none
-#[partial]
 def Markdown.entity_lookup_736 (name : String) : (Option String) :=
     if (String.beq name "Omacr") then (Option.some "Ō") else Option.none
-#[partial]
 def Markdown.entity_lookup_737 (name : String) : (Option String) :=
     if (String.lt name "Omacr") then (Markdown.entity_lookup_735 name) else (Markdown.entity_lookup_736 name)
-#[partial]
 def Markdown.entity_lookup_738 (name : String) : (Option String) :=
     if (String.lt name "Ograve") then (Markdown.entity_lookup_734 name) else (Markdown.entity_lookup_737 name)
-#[partial]
 def Markdown.entity_lookup_739 (name : String) : (Option String) :=
     if (String.lt name "Odblac") then (Markdown.entity_lookup_731 name) else (Markdown.entity_lookup_738 name)
-#[partial]
 def Markdown.entity_lookup_740 (name : String) : (Option String) :=
     if (String.beq name "Omega") then (Option.some "Ω") else Option.none
-#[partial]
 def Markdown.entity_lookup_741 (name : String) : (Option String) :=
     if (String.beq name "Omicron") then (Option.some "Ο") else Option.none
-#[partial]
 def Markdown.entity_lookup_742 (name : String) : (Option String) :=
     if (String.lt name "Omicron") then (Markdown.entity_lookup_740 name) else (Markdown.entity_lookup_741 name)
-#[partial]
 def Markdown.entity_lookup_743 (name : String) : (Option String) :=
     if (String.beq name "Oopf") then (Option.some "𝕆") else Option.none
-#[partial]
 def Markdown.entity_lookup_744 (name : String) : (Option String) :=
     if (String.beq name "OpenCurlyDoubleQuote") then (Option.some "“") else Option.none
-#[partial]
 def Markdown.entity_lookup_745 (name : String) : (Option String) :=
     if (String.lt name "OpenCurlyDoubleQuote") then (Markdown.entity_lookup_743 name) else (Markdown.entity_lookup_744 name)
-#[partial]
 def Markdown.entity_lookup_746 (name : String) : (Option String) :=
     if (String.lt name "Oopf") then (Markdown.entity_lookup_742 name) else (Markdown.entity_lookup_745 name)
-#[partial]
 def Markdown.entity_lookup_747 (name : String) : (Option String) :=
     if (String.beq name "OpenCurlyQuote") then (Option.some "‘") else Option.none
-#[partial]
 def Markdown.entity_lookup_748 (name : String) : (Option String) :=
     if (String.beq name "Or") then (Option.some "⩔") else Option.none
-#[partial]
 def Markdown.entity_lookup_749 (name : String) : (Option String) :=
     if (String.lt name "Or") then (Markdown.entity_lookup_747 name) else (Markdown.entity_lookup_748 name)
-#[partial]
 def Markdown.entity_lookup_750 (name : String) : (Option String) :=
     if (String.beq name "Oscr") then (Option.some "𝒪") else Option.none
-#[partial]
 def Markdown.entity_lookup_751 (name : String) : (Option String) :=
     if (String.beq name "Oslash") then (Option.some "Ø") else Option.none
-#[partial]
 def Markdown.entity_lookup_752 (name : String) : (Option String) :=
     if (String.beq name "Otilde") then (Option.some "Õ") else Option.none
-#[partial]
 def Markdown.entity_lookup_753 (name : String) : (Option String) :=
     if (String.lt name "Otilde") then (Markdown.entity_lookup_751 name) else (Markdown.entity_lookup_752 name)
-#[partial]
 def Markdown.entity_lookup_754 (name : String) : (Option String) :=
     if (String.lt name "Oslash") then (Markdown.entity_lookup_750 name) else (Markdown.entity_lookup_753 name)
-#[partial]
 def Markdown.entity_lookup_755 (name : String) : (Option String) :=
     if (String.lt name "Oscr") then (Markdown.entity_lookup_749 name) else (Markdown.entity_lookup_754 name)
-#[partial]
 def Markdown.entity_lookup_756 (name : String) : (Option String) :=
     if (String.lt name "OpenCurlyQuote") then (Markdown.entity_lookup_746 name) else (Markdown.entity_lookup_755 name)
-#[partial]
 def Markdown.entity_lookup_757 (name : String) : (Option String) :=
     if (String.lt name "Omega") then (Markdown.entity_lookup_739 name) else (Markdown.entity_lookup_756 name)
-#[partial]
 def Markdown.entity_lookup_758 (name : String) : (Option String) :=
     if (String.beq name "Otimes") then (Option.some "⨷") else Option.none
-#[partial]
 def Markdown.entity_lookup_759 (name : String) : (Option String) :=
     if (String.beq name "Ouml") then (Option.some "Ö") else Option.none
-#[partial]
 def Markdown.entity_lookup_760 (name : String) : (Option String) :=
     if (String.lt name "Ouml") then (Markdown.entity_lookup_758 name) else (Markdown.entity_lookup_759 name)
-#[partial]
 def Markdown.entity_lookup_761 (name : String) : (Option String) :=
     if (String.beq name "OverBar") then (Option.some "‾") else Option.none
-#[partial]
 def Markdown.entity_lookup_762 (name : String) : (Option String) :=
     if (String.beq name "OverBrace") then (Option.some "⏞") else Option.none
-#[partial]
 def Markdown.entity_lookup_763 (name : String) : (Option String) :=
     if (String.lt name "OverBrace") then (Markdown.entity_lookup_761 name) else (Markdown.entity_lookup_762 name)
-#[partial]
 def Markdown.entity_lookup_764 (name : String) : (Option String) :=
     if (String.lt name "OverBar") then (Markdown.entity_lookup_760 name) else (Markdown.entity_lookup_763 name)
-#[partial]
 def Markdown.entity_lookup_765 (name : String) : (Option String) :=
     if (String.beq name "OverBracket") then (Option.some "⎴") else Option.none
-#[partial]
 def Markdown.entity_lookup_766 (name : String) : (Option String) :=
     if (String.beq name "OverParenthesis") then (Option.some "⏜") else Option.none
-#[partial]
 def Markdown.entity_lookup_767 (name : String) : (Option String) :=
     if (String.lt name "OverParenthesis") then (Markdown.entity_lookup_765 name) else (Markdown.entity_lookup_766 name)
-#[partial]
 def Markdown.entity_lookup_768 (name : String) : (Option String) :=
     if (String.beq name "PartialD") then (Option.some "∂") else Option.none
-#[partial]
 def Markdown.entity_lookup_769 (name : String) : (Option String) :=
     if (String.beq name "Pcy") then (Option.some "П") else Option.none
-#[partial]
 def Markdown.entity_lookup_770 (name : String) : (Option String) :=
     if (String.lt name "Pcy") then (Markdown.entity_lookup_768 name) else (Markdown.entity_lookup_769 name)
-#[partial]
 def Markdown.entity_lookup_771 (name : String) : (Option String) :=
     if (String.lt name "PartialD") then (Markdown.entity_lookup_767 name) else (Markdown.entity_lookup_770 name)
-#[partial]
 def Markdown.entity_lookup_772 (name : String) : (Option String) :=
     if (String.lt name "OverBracket") then (Markdown.entity_lookup_764 name) else (Markdown.entity_lookup_771 name)
-#[partial]
 def Markdown.entity_lookup_773 (name : String) : (Option String) :=
     if (String.beq name "Pfr") then (Option.some "𝔓") else Option.none
-#[partial]
 def Markdown.entity_lookup_774 (name : String) : (Option String) :=
     if (String.beq name "Phi") then (Option.some "Φ") else Option.none
-#[partial]
 def Markdown.entity_lookup_775 (name : String) : (Option String) :=
     if (String.lt name "Phi") then (Markdown.entity_lookup_773 name) else (Markdown.entity_lookup_774 name)
-#[partial]
 def Markdown.entity_lookup_776 (name : String) : (Option String) :=
     if (String.beq name "Pi") then (Option.some "Π") else Option.none
-#[partial]
 def Markdown.entity_lookup_777 (name : String) : (Option String) :=
     if (String.beq name "PlusMinus") then (Option.some "±") else Option.none
-#[partial]
 def Markdown.entity_lookup_778 (name : String) : (Option String) :=
     if (String.lt name "PlusMinus") then (Markdown.entity_lookup_776 name) else (Markdown.entity_lookup_777 name)
-#[partial]
 def Markdown.entity_lookup_779 (name : String) : (Option String) :=
     if (String.lt name "Pi") then (Markdown.entity_lookup_775 name) else (Markdown.entity_lookup_778 name)
-#[partial]
 def Markdown.entity_lookup_780 (name : String) : (Option String) :=
     if (String.beq name "Poincareplane") then (Option.some "ℌ") else Option.none
-#[partial]
 def Markdown.entity_lookup_781 (name : String) : (Option String) :=
     if (String.beq name "Popf") then (Option.some "ℙ") else Option.none
-#[partial]
 def Markdown.entity_lookup_782 (name : String) : (Option String) :=
     if (String.lt name "Popf") then (Markdown.entity_lookup_780 name) else (Markdown.entity_lookup_781 name)
-#[partial]
 def Markdown.entity_lookup_783 (name : String) : (Option String) :=
     if (String.beq name "Pr") then (Option.some "⪻") else Option.none
-#[partial]
 def Markdown.entity_lookup_784 (name : String) : (Option String) :=
     if (String.beq name "Precedes") then (Option.some "≺") else Option.none
-#[partial]
 def Markdown.entity_lookup_785 (name : String) : (Option String) :=
     if (String.beq name "PrecedesEqual") then (Option.some "⪯") else Option.none
-#[partial]
 def Markdown.entity_lookup_786 (name : String) : (Option String) :=
     if (String.lt name "PrecedesEqual") then (Markdown.entity_lookup_784 name) else (Markdown.entity_lookup_785 name)
-#[partial]
 def Markdown.entity_lookup_787 (name : String) : (Option String) :=
     if (String.lt name "Precedes") then (Markdown.entity_lookup_783 name) else (Markdown.entity_lookup_786 name)
-#[partial]
 def Markdown.entity_lookup_788 (name : String) : (Option String) :=
     if (String.lt name "Pr") then (Markdown.entity_lookup_782 name) else (Markdown.entity_lookup_787 name)
-#[partial]
 def Markdown.entity_lookup_789 (name : String) : (Option String) :=
     if (String.lt name "Poincareplane") then (Markdown.entity_lookup_779 name) else (Markdown.entity_lookup_788 name)
-#[partial]
 def Markdown.entity_lookup_790 (name : String) : (Option String) :=
     if (String.lt name "Pfr") then (Markdown.entity_lookup_772 name) else (Markdown.entity_lookup_789 name)
-#[partial]
 def Markdown.entity_lookup_791 (name : String) : (Option String) :=
     if (String.lt name "Otimes") then (Markdown.entity_lookup_757 name) else (Markdown.entity_lookup_790 name)
-#[partial]
 def Markdown.entity_lookup_792 (name : String) : (Option String) :=
     if (String.lt name "OElig") then (Markdown.entity_lookup_724 name) else (Markdown.entity_lookup_791 name)
-#[partial]
 def Markdown.entity_lookup_793 (name : String) : (Option String) :=
     if (String.lt name "NotLessGreater") then (Markdown.entity_lookup_659 name) else (Markdown.entity_lookup_792 name)
-#[partial]
 def Markdown.entity_lookup_794 (name : String) : (Option String) :=
     if (String.beq name "PrecedesSlantEqual") then (Option.some "≼") else Option.none
-#[partial]
 def Markdown.entity_lookup_795 (name : String) : (Option String) :=
     if (String.beq name "PrecedesTilde") then (Option.some "≾") else Option.none
-#[partial]
 def Markdown.entity_lookup_796 (name : String) : (Option String) :=
     if (String.lt name "PrecedesTilde") then (Markdown.entity_lookup_794 name) else (Markdown.entity_lookup_795 name)
-#[partial]
 def Markdown.entity_lookup_797 (name : String) : (Option String) :=
     if (String.beq name "Prime") then (Option.some "″") else Option.none
-#[partial]
 def Markdown.entity_lookup_798 (name : String) : (Option String) :=
     if (String.beq name "Product") then (Option.some "∏") else Option.none
-#[partial]
 def Markdown.entity_lookup_799 (name : String) : (Option String) :=
     if (String.lt name "Product") then (Markdown.entity_lookup_797 name) else (Markdown.entity_lookup_798 name)
-#[partial]
 def Markdown.entity_lookup_800 (name : String) : (Option String) :=
     if (String.lt name "Prime") then (Markdown.entity_lookup_796 name) else (Markdown.entity_lookup_799 name)
-#[partial]
 def Markdown.entity_lookup_801 (name : String) : (Option String) :=
     if (String.beq name "Proportion") then (Option.some "∷") else Option.none
-#[partial]
 def Markdown.entity_lookup_802 (name : String) : (Option String) :=
     if (String.beq name "Proportional") then (Option.some "∝") else Option.none
-#[partial]
 def Markdown.entity_lookup_803 (name : String) : (Option String) :=
     if (String.lt name "Proportional") then (Markdown.entity_lookup_801 name) else (Markdown.entity_lookup_802 name)
-#[partial]
 def Markdown.entity_lookup_804 (name : String) : (Option String) :=
     if (String.beq name "Pscr") then (Option.some "𝒫") else Option.none
-#[partial]
 def Markdown.entity_lookup_805 (name : String) : (Option String) :=
     if (String.beq name "Psi") then (Option.some "Ψ") else Option.none
-#[partial]
 def Markdown.entity_lookup_806 (name : String) : (Option String) :=
     if (String.lt name "Psi") then (Markdown.entity_lookup_804 name) else (Markdown.entity_lookup_805 name)
-#[partial]
 def Markdown.entity_lookup_807 (name : String) : (Option String) :=
     if (String.lt name "Pscr") then (Markdown.entity_lookup_803 name) else (Markdown.entity_lookup_806 name)
-#[partial]
 def Markdown.entity_lookup_808 (name : String) : (Option String) :=
     if (String.lt name "Proportion") then (Markdown.entity_lookup_800 name) else (Markdown.entity_lookup_807 name)
-#[partial]
 def Markdown.entity_lookup_809 (name : String) : (Option String) :=
     if (String.beq name "QUOT") then (Option.some "\"") else Option.none
-#[partial]
 def Markdown.entity_lookup_810 (name : String) : (Option String) :=
     if (String.beq name "Qfr") then (Option.some "𝔔") else Option.none
-#[partial]
 def Markdown.entity_lookup_811 (name : String) : (Option String) :=
     if (String.lt name "Qfr") then (Markdown.entity_lookup_809 name) else (Markdown.entity_lookup_810 name)
-#[partial]
 def Markdown.entity_lookup_812 (name : String) : (Option String) :=
     if (String.beq name "Qopf") then (Option.some "ℚ") else Option.none
-#[partial]
 def Markdown.entity_lookup_813 (name : String) : (Option String) :=
     if (String.beq name "Qscr") then (Option.some "𝒬") else Option.none
-#[partial]
 def Markdown.entity_lookup_814 (name : String) : (Option String) :=
     if (String.lt name "Qscr") then (Markdown.entity_lookup_812 name) else (Markdown.entity_lookup_813 name)
-#[partial]
 def Markdown.entity_lookup_815 (name : String) : (Option String) :=
     if (String.lt name "Qopf") then (Markdown.entity_lookup_811 name) else (Markdown.entity_lookup_814 name)
-#[partial]
 def Markdown.entity_lookup_816 (name : String) : (Option String) :=
     if (String.beq name "RBarr") then (Option.some "⤐") else Option.none
-#[partial]
 def Markdown.entity_lookup_817 (name : String) : (Option String) :=
     if (String.beq name "REG") then (Option.some "®") else Option.none
-#[partial]
 def Markdown.entity_lookup_818 (name : String) : (Option String) :=
     if (String.lt name "REG") then (Markdown.entity_lookup_816 name) else (Markdown.entity_lookup_817 name)
-#[partial]
 def Markdown.entity_lookup_819 (name : String) : (Option String) :=
     if (String.beq name "Racute") then (Option.some "Ŕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_820 (name : String) : (Option String) :=
     if (String.beq name "Rang") then (Option.some "⟫") else Option.none
-#[partial]
 def Markdown.entity_lookup_821 (name : String) : (Option String) :=
     if (String.lt name "Rang") then (Markdown.entity_lookup_819 name) else (Markdown.entity_lookup_820 name)
-#[partial]
 def Markdown.entity_lookup_822 (name : String) : (Option String) :=
     if (String.lt name "Racute") then (Markdown.entity_lookup_818 name) else (Markdown.entity_lookup_821 name)
-#[partial]
 def Markdown.entity_lookup_823 (name : String) : (Option String) :=
     if (String.lt name "RBarr") then (Markdown.entity_lookup_815 name) else (Markdown.entity_lookup_822 name)
-#[partial]
 def Markdown.entity_lookup_824 (name : String) : (Option String) :=
     if (String.lt name "QUOT") then (Markdown.entity_lookup_808 name) else (Markdown.entity_lookup_823 name)
-#[partial]
 def Markdown.entity_lookup_825 (name : String) : (Option String) :=
     if (String.beq name "Rarr") then (Option.some "↠") else Option.none
-#[partial]
 def Markdown.entity_lookup_826 (name : String) : (Option String) :=
     if (String.beq name "Rarrtl") then (Option.some "⤖") else Option.none
-#[partial]
 def Markdown.entity_lookup_827 (name : String) : (Option String) :=
     if (String.lt name "Rarrtl") then (Markdown.entity_lookup_825 name) else (Markdown.entity_lookup_826 name)
-#[partial]
 def Markdown.entity_lookup_828 (name : String) : (Option String) :=
     if (String.beq name "Rcaron") then (Option.some "Ř") else Option.none
-#[partial]
 def Markdown.entity_lookup_829 (name : String) : (Option String) :=
     if (String.beq name "Rcedil") then (Option.some "Ŗ") else Option.none
-#[partial]
 def Markdown.entity_lookup_830 (name : String) : (Option String) :=
     if (String.lt name "Rcedil") then (Markdown.entity_lookup_828 name) else (Markdown.entity_lookup_829 name)
-#[partial]
 def Markdown.entity_lookup_831 (name : String) : (Option String) :=
     if (String.lt name "Rcaron") then (Markdown.entity_lookup_827 name) else (Markdown.entity_lookup_830 name)
-#[partial]
 def Markdown.entity_lookup_832 (name : String) : (Option String) :=
     if (String.beq name "Rcy") then (Option.some "Р") else Option.none
-#[partial]
 def Markdown.entity_lookup_833 (name : String) : (Option String) :=
     if (String.beq name "Re") then (Option.some "ℜ") else Option.none
-#[partial]
 def Markdown.entity_lookup_834 (name : String) : (Option String) :=
     if (String.lt name "Re") then (Markdown.entity_lookup_832 name) else (Markdown.entity_lookup_833 name)
-#[partial]
 def Markdown.entity_lookup_835 (name : String) : (Option String) :=
     if (String.beq name "ReverseElement") then (Option.some "∋") else Option.none
-#[partial]
 def Markdown.entity_lookup_836 (name : String) : (Option String) :=
     if (String.beq name "ReverseEquilibrium") then (Option.some "⇋") else Option.none
-#[partial]
 def Markdown.entity_lookup_837 (name : String) : (Option String) :=
     if (String.lt name "ReverseEquilibrium") then (Markdown.entity_lookup_835 name) else (Markdown.entity_lookup_836 name)
-#[partial]
 def Markdown.entity_lookup_838 (name : String) : (Option String) :=
     if (String.lt name "ReverseElement") then (Markdown.entity_lookup_834 name) else (Markdown.entity_lookup_837 name)
-#[partial]
 def Markdown.entity_lookup_839 (name : String) : (Option String) :=
     if (String.lt name "Rcy") then (Markdown.entity_lookup_831 name) else (Markdown.entity_lookup_838 name)
-#[partial]
 def Markdown.entity_lookup_840 (name : String) : (Option String) :=
     if (String.beq name "ReverseUpEquilibrium") then (Option.some "⥯") else Option.none
-#[partial]
 def Markdown.entity_lookup_841 (name : String) : (Option String) :=
     if (String.beq name "Rfr") then (Option.some "ℜ") else Option.none
-#[partial]
 def Markdown.entity_lookup_842 (name : String) : (Option String) :=
     if (String.lt name "Rfr") then (Markdown.entity_lookup_840 name) else (Markdown.entity_lookup_841 name)
-#[partial]
 def Markdown.entity_lookup_843 (name : String) : (Option String) :=
     if (String.beq name "Rho") then (Option.some "Ρ") else Option.none
-#[partial]
 def Markdown.entity_lookup_844 (name : String) : (Option String) :=
     if (String.beq name "RightAngleBracket") then (Option.some "⟩") else Option.none
-#[partial]
 def Markdown.entity_lookup_845 (name : String) : (Option String) :=
     if (String.lt name "RightAngleBracket") then (Markdown.entity_lookup_843 name) else (Markdown.entity_lookup_844 name)
-#[partial]
 def Markdown.entity_lookup_846 (name : String) : (Option String) :=
     if (String.lt name "Rho") then (Markdown.entity_lookup_842 name) else (Markdown.entity_lookup_845 name)
-#[partial]
 def Markdown.entity_lookup_847 (name : String) : (Option String) :=
     if (String.beq name "RightArrow") then (Option.some "→") else Option.none
-#[partial]
 def Markdown.entity_lookup_848 (name : String) : (Option String) :=
     if (String.beq name "RightArrowBar") then (Option.some "⇥") else Option.none
-#[partial]
 def Markdown.entity_lookup_849 (name : String) : (Option String) :=
     if (String.lt name "RightArrowBar") then (Markdown.entity_lookup_847 name) else (Markdown.entity_lookup_848 name)
-#[partial]
 def Markdown.entity_lookup_850 (name : String) : (Option String) :=
     if (String.beq name "RightArrowLeftArrow") then (Option.some "⇄") else Option.none
-#[partial]
 def Markdown.entity_lookup_851 (name : String) : (Option String) :=
     if (String.beq name "RightCeiling") then (Option.some "⌉") else Option.none
-#[partial]
 def Markdown.entity_lookup_852 (name : String) : (Option String) :=
     if (String.beq name "RightDoubleBracket") then (Option.some "⟧") else Option.none
-#[partial]
 def Markdown.entity_lookup_853 (name : String) : (Option String) :=
     if (String.lt name "RightDoubleBracket") then (Markdown.entity_lookup_851 name) else (Markdown.entity_lookup_852 name)
-#[partial]
 def Markdown.entity_lookup_854 (name : String) : (Option String) :=
     if (String.lt name "RightCeiling") then (Markdown.entity_lookup_850 name) else (Markdown.entity_lookup_853 name)
-#[partial]
 def Markdown.entity_lookup_855 (name : String) : (Option String) :=
     if (String.lt name "RightArrowLeftArrow") then (Markdown.entity_lookup_849 name) else (Markdown.entity_lookup_854 name)
-#[partial]
 def Markdown.entity_lookup_856 (name : String) : (Option String) :=
     if (String.lt name "RightArrow") then (Markdown.entity_lookup_846 name) else (Markdown.entity_lookup_855 name)
-#[partial]
 def Markdown.entity_lookup_857 (name : String) : (Option String) :=
     if (String.lt name "ReverseUpEquilibrium") then (Markdown.entity_lookup_839 name) else (Markdown.entity_lookup_856 name)
-#[partial]
 def Markdown.entity_lookup_858 (name : String) : (Option String) :=
     if (String.lt name "Rarr") then (Markdown.entity_lookup_824 name) else (Markdown.entity_lookup_857 name)
-#[partial]
 def Markdown.entity_lookup_859 (name : String) : (Option String) :=
     if (String.beq name "RightDownTeeVector") then (Option.some "⥝") else Option.none
-#[partial]
 def Markdown.entity_lookup_860 (name : String) : (Option String) :=
     if (String.beq name "RightDownVector") then (Option.some "⇂") else Option.none
-#[partial]
 def Markdown.entity_lookup_861 (name : String) : (Option String) :=
     if (String.lt name "RightDownVector") then (Markdown.entity_lookup_859 name) else (Markdown.entity_lookup_860 name)
-#[partial]
 def Markdown.entity_lookup_862 (name : String) : (Option String) :=
     if (String.beq name "RightDownVectorBar") then (Option.some "⥕") else Option.none
-#[partial]
 def Markdown.entity_lookup_863 (name : String) : (Option String) :=
     if (String.beq name "RightFloor") then (Option.some "⌋") else Option.none
-#[partial]
 def Markdown.entity_lookup_864 (name : String) : (Option String) :=
     if (String.lt name "RightFloor") then (Markdown.entity_lookup_862 name) else (Markdown.entity_lookup_863 name)
-#[partial]
 def Markdown.entity_lookup_865 (name : String) : (Option String) :=
     if (String.lt name "RightDownVectorBar") then (Markdown.entity_lookup_861 name) else (Markdown.entity_lookup_864 name)
-#[partial]
 def Markdown.entity_lookup_866 (name : String) : (Option String) :=
     if (String.beq name "RightTee") then (Option.some "⊢") else Option.none
-#[partial]
 def Markdown.entity_lookup_867 (name : String) : (Option String) :=
     if (String.beq name "RightTeeArrow") then (Option.some "↦") else Option.none
-#[partial]
 def Markdown.entity_lookup_868 (name : String) : (Option String) :=
     if (String.lt name "RightTeeArrow") then (Markdown.entity_lookup_866 name) else (Markdown.entity_lookup_867 name)
-#[partial]
 def Markdown.entity_lookup_869 (name : String) : (Option String) :=
     if (String.beq name "RightTeeVector") then (Option.some "⥛") else Option.none
-#[partial]
 def Markdown.entity_lookup_870 (name : String) : (Option String) :=
     if (String.beq name "RightTriangle") then (Option.some "⊳") else Option.none
-#[partial]
 def Markdown.entity_lookup_871 (name : String) : (Option String) :=
     if (String.lt name "RightTriangle") then (Markdown.entity_lookup_869 name) else (Markdown.entity_lookup_870 name)
-#[partial]
 def Markdown.entity_lookup_872 (name : String) : (Option String) :=
     if (String.lt name "RightTeeVector") then (Markdown.entity_lookup_868 name) else (Markdown.entity_lookup_871 name)
-#[partial]
 def Markdown.entity_lookup_873 (name : String) : (Option String) :=
     if (String.lt name "RightTee") then (Markdown.entity_lookup_865 name) else (Markdown.entity_lookup_872 name)
-#[partial]
 def Markdown.entity_lookup_874 (name : String) : (Option String) :=
     if (String.beq name "RightTriangleBar") then (Option.some "⧐") else Option.none
-#[partial]
 def Markdown.entity_lookup_875 (name : String) : (Option String) :=
     if (String.beq name "RightTriangleEqual") then (Option.some "⊵") else Option.none
-#[partial]
 def Markdown.entity_lookup_876 (name : String) : (Option String) :=
     if (String.lt name "RightTriangleEqual") then (Markdown.entity_lookup_874 name) else (Markdown.entity_lookup_875 name)
-#[partial]
 def Markdown.entity_lookup_877 (name : String) : (Option String) :=
     if (String.beq name "RightUpDownVector") then (Option.some "⥏") else Option.none
-#[partial]
 def Markdown.entity_lookup_878 (name : String) : (Option String) :=
     if (String.beq name "RightUpTeeVector") then (Option.some "⥜") else Option.none
-#[partial]
 def Markdown.entity_lookup_879 (name : String) : (Option String) :=
     if (String.lt name "RightUpTeeVector") then (Markdown.entity_lookup_877 name) else (Markdown.entity_lookup_878 name)
-#[partial]
 def Markdown.entity_lookup_880 (name : String) : (Option String) :=
     if (String.lt name "RightUpDownVector") then (Markdown.entity_lookup_876 name) else (Markdown.entity_lookup_879 name)
-#[partial]
 def Markdown.entity_lookup_881 (name : String) : (Option String) :=
     if (String.beq name "RightUpVector") then (Option.some "↾") else Option.none
-#[partial]
 def Markdown.entity_lookup_882 (name : String) : (Option String) :=
     if (String.beq name "RightUpVectorBar") then (Option.some "⥔") else Option.none
-#[partial]
 def Markdown.entity_lookup_883 (name : String) : (Option String) :=
     if (String.lt name "RightUpVectorBar") then (Markdown.entity_lookup_881 name) else (Markdown.entity_lookup_882 name)
-#[partial]
 def Markdown.entity_lookup_884 (name : String) : (Option String) :=
     if (String.beq name "RightVector") then (Option.some "⇀") else Option.none
-#[partial]
 def Markdown.entity_lookup_885 (name : String) : (Option String) :=
     if (String.beq name "RightVectorBar") then (Option.some "⥓") else Option.none
-#[partial]
 def Markdown.entity_lookup_886 (name : String) : (Option String) :=
     if (String.lt name "RightVectorBar") then (Markdown.entity_lookup_884 name) else (Markdown.entity_lookup_885 name)
-#[partial]
 def Markdown.entity_lookup_887 (name : String) : (Option String) :=
     if (String.lt name "RightVector") then (Markdown.entity_lookup_883 name) else (Markdown.entity_lookup_886 name)
-#[partial]
 def Markdown.entity_lookup_888 (name : String) : (Option String) :=
     if (String.lt name "RightUpVector") then (Markdown.entity_lookup_880 name) else (Markdown.entity_lookup_887 name)
-#[partial]
 def Markdown.entity_lookup_889 (name : String) : (Option String) :=
     if (String.lt name "RightTriangleBar") then (Markdown.entity_lookup_873 name) else (Markdown.entity_lookup_888 name)
-#[partial]
 def Markdown.entity_lookup_890 (name : String) : (Option String) :=
     if (String.beq name "Rightarrow") then (Option.some "⇒") else Option.none
-#[partial]
 def Markdown.entity_lookup_891 (name : String) : (Option String) :=
     if (String.beq name "Ropf") then (Option.some "ℝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_892 (name : String) : (Option String) :=
     if (String.lt name "Ropf") then (Markdown.entity_lookup_890 name) else (Markdown.entity_lookup_891 name)
-#[partial]
 def Markdown.entity_lookup_893 (name : String) : (Option String) :=
     if (String.beq name "RoundImplies") then (Option.some "⥰") else Option.none
-#[partial]
 def Markdown.entity_lookup_894 (name : String) : (Option String) :=
     if (String.beq name "Rrightarrow") then (Option.some "⇛") else Option.none
-#[partial]
 def Markdown.entity_lookup_895 (name : String) : (Option String) :=
     if (String.lt name "Rrightarrow") then (Markdown.entity_lookup_893 name) else (Markdown.entity_lookup_894 name)
-#[partial]
 def Markdown.entity_lookup_896 (name : String) : (Option String) :=
     if (String.lt name "RoundImplies") then (Markdown.entity_lookup_892 name) else (Markdown.entity_lookup_895 name)
-#[partial]
 def Markdown.entity_lookup_897 (name : String) : (Option String) :=
     if (String.beq name "Rscr") then (Option.some "ℛ") else Option.none
-#[partial]
 def Markdown.entity_lookup_898 (name : String) : (Option String) :=
     if (String.beq name "Rsh") then (Option.some "↱") else Option.none
-#[partial]
 def Markdown.entity_lookup_899 (name : String) : (Option String) :=
     if (String.lt name "Rsh") then (Markdown.entity_lookup_897 name) else (Markdown.entity_lookup_898 name)
-#[partial]
 def Markdown.entity_lookup_900 (name : String) : (Option String) :=
     if (String.beq name "RuleDelayed") then (Option.some "⧴") else Option.none
-#[partial]
 def Markdown.entity_lookup_901 (name : String) : (Option String) :=
     if (String.beq name "SHCHcy") then (Option.some "Щ") else Option.none
-#[partial]
 def Markdown.entity_lookup_902 (name : String) : (Option String) :=
     if (String.lt name "SHCHcy") then (Markdown.entity_lookup_900 name) else (Markdown.entity_lookup_901 name)
-#[partial]
 def Markdown.entity_lookup_903 (name : String) : (Option String) :=
     if (String.lt name "RuleDelayed") then (Markdown.entity_lookup_899 name) else (Markdown.entity_lookup_902 name)
-#[partial]
 def Markdown.entity_lookup_904 (name : String) : (Option String) :=
     if (String.lt name "Rscr") then (Markdown.entity_lookup_896 name) else (Markdown.entity_lookup_903 name)
-#[partial]
 def Markdown.entity_lookup_905 (name : String) : (Option String) :=
     if (String.beq name "SHcy") then (Option.some "Ш") else Option.none
-#[partial]
 def Markdown.entity_lookup_906 (name : String) : (Option String) :=
     if (String.beq name "SOFTcy") then (Option.some "Ь") else Option.none
-#[partial]
 def Markdown.entity_lookup_907 (name : String) : (Option String) :=
     if (String.lt name "SOFTcy") then (Markdown.entity_lookup_905 name) else (Markdown.entity_lookup_906 name)
-#[partial]
 def Markdown.entity_lookup_908 (name : String) : (Option String) :=
     if (String.beq name "Sacute") then (Option.some "Ś") else Option.none
-#[partial]
 def Markdown.entity_lookup_909 (name : String) : (Option String) :=
     if (String.beq name "Sc") then (Option.some "⪼") else Option.none
-#[partial]
 def Markdown.entity_lookup_910 (name : String) : (Option String) :=
     if (String.lt name "Sc") then (Markdown.entity_lookup_908 name) else (Markdown.entity_lookup_909 name)
-#[partial]
 def Markdown.entity_lookup_911 (name : String) : (Option String) :=
     if (String.lt name "Sacute") then (Markdown.entity_lookup_907 name) else (Markdown.entity_lookup_910 name)
-#[partial]
 def Markdown.entity_lookup_912 (name : String) : (Option String) :=
     if (String.beq name "Scaron") then (Option.some "Š") else Option.none
-#[partial]
 def Markdown.entity_lookup_913 (name : String) : (Option String) :=
     if (String.beq name "Scedil") then (Option.some "Ş") else Option.none
-#[partial]
 def Markdown.entity_lookup_914 (name : String) : (Option String) :=
     if (String.lt name "Scedil") then (Markdown.entity_lookup_912 name) else (Markdown.entity_lookup_913 name)
-#[partial]
 def Markdown.entity_lookup_915 (name : String) : (Option String) :=
     if (String.beq name "Scirc") then (Option.some "Ŝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_916 (name : String) : (Option String) :=
     if (String.beq name "Scy") then (Option.some "С") else Option.none
-#[partial]
 def Markdown.entity_lookup_917 (name : String) : (Option String) :=
     if (String.beq name "Sfr") then (Option.some "𝔖") else Option.none
-#[partial]
 def Markdown.entity_lookup_918 (name : String) : (Option String) :=
     if (String.lt name "Sfr") then (Markdown.entity_lookup_916 name) else (Markdown.entity_lookup_917 name)
-#[partial]
 def Markdown.entity_lookup_919 (name : String) : (Option String) :=
     if (String.lt name "Scy") then (Markdown.entity_lookup_915 name) else (Markdown.entity_lookup_918 name)
-#[partial]
 def Markdown.entity_lookup_920 (name : String) : (Option String) :=
     if (String.lt name "Scirc") then (Markdown.entity_lookup_914 name) else (Markdown.entity_lookup_919 name)
-#[partial]
 def Markdown.entity_lookup_921 (name : String) : (Option String) :=
     if (String.lt name "Scaron") then (Markdown.entity_lookup_911 name) else (Markdown.entity_lookup_920 name)
-#[partial]
 def Markdown.entity_lookup_922 (name : String) : (Option String) :=
     if (String.lt name "SHcy") then (Markdown.entity_lookup_904 name) else (Markdown.entity_lookup_921 name)
-#[partial]
 def Markdown.entity_lookup_923 (name : String) : (Option String) :=
     if (String.lt name "Rightarrow") then (Markdown.entity_lookup_889 name) else (Markdown.entity_lookup_922 name)
-#[partial]
 def Markdown.entity_lookup_924 (name : String) : (Option String) :=
     if (String.lt name "RightDownTeeVector") then (Markdown.entity_lookup_858 name) else (Markdown.entity_lookup_923 name)
-#[partial]
 def Markdown.entity_lookup_925 (name : String) : (Option String) :=
     if (String.beq name "ShortDownArrow") then (Option.some "↓") else Option.none
-#[partial]
 def Markdown.entity_lookup_926 (name : String) : (Option String) :=
     if (String.beq name "ShortLeftArrow") then (Option.some "←") else Option.none
-#[partial]
 def Markdown.entity_lookup_927 (name : String) : (Option String) :=
     if (String.lt name "ShortLeftArrow") then (Markdown.entity_lookup_925 name) else (Markdown.entity_lookup_926 name)
-#[partial]
 def Markdown.entity_lookup_928 (name : String) : (Option String) :=
     if (String.beq name "ShortRightArrow") then (Option.some "→") else Option.none
-#[partial]
 def Markdown.entity_lookup_929 (name : String) : (Option String) :=
     if (String.beq name "ShortUpArrow") then (Option.some "↑") else Option.none
-#[partial]
 def Markdown.entity_lookup_930 (name : String) : (Option String) :=
     if (String.lt name "ShortUpArrow") then (Markdown.entity_lookup_928 name) else (Markdown.entity_lookup_929 name)
-#[partial]
 def Markdown.entity_lookup_931 (name : String) : (Option String) :=
     if (String.lt name "ShortRightArrow") then (Markdown.entity_lookup_927 name) else (Markdown.entity_lookup_930 name)
-#[partial]
 def Markdown.entity_lookup_932 (name : String) : (Option String) :=
     if (String.beq name "Sigma") then (Option.some "Σ") else Option.none
-#[partial]
 def Markdown.entity_lookup_933 (name : String) : (Option String) :=
     if (String.beq name "SmallCircle") then (Option.some "∘") else Option.none
-#[partial]
 def Markdown.entity_lookup_934 (name : String) : (Option String) :=
     if (String.lt name "SmallCircle") then (Markdown.entity_lookup_932 name) else (Markdown.entity_lookup_933 name)
-#[partial]
 def Markdown.entity_lookup_935 (name : String) : (Option String) :=
     if (String.beq name "Sopf") then (Option.some "𝕊") else Option.none
-#[partial]
 def Markdown.entity_lookup_936 (name : String) : (Option String) :=
     if (String.beq name "Sqrt") then (Option.some "√") else Option.none
-#[partial]
 def Markdown.entity_lookup_937 (name : String) : (Option String) :=
     if (String.lt name "Sqrt") then (Markdown.entity_lookup_935 name) else (Markdown.entity_lookup_936 name)
-#[partial]
 def Markdown.entity_lookup_938 (name : String) : (Option String) :=
     if (String.lt name "Sopf") then (Markdown.entity_lookup_934 name) else (Markdown.entity_lookup_937 name)
-#[partial]
 def Markdown.entity_lookup_939 (name : String) : (Option String) :=
     if (String.lt name "Sigma") then (Markdown.entity_lookup_931 name) else (Markdown.entity_lookup_938 name)
-#[partial]
 def Markdown.entity_lookup_940 (name : String) : (Option String) :=
     if (String.beq name "Square") then (Option.some "□") else Option.none
-#[partial]
 def Markdown.entity_lookup_941 (name : String) : (Option String) :=
     if (String.beq name "SquareIntersection") then (Option.some "⊓") else Option.none
-#[partial]
 def Markdown.entity_lookup_942 (name : String) : (Option String) :=
     if (String.lt name "SquareIntersection") then (Markdown.entity_lookup_940 name) else (Markdown.entity_lookup_941 name)
-#[partial]
 def Markdown.entity_lookup_943 (name : String) : (Option String) :=
     if (String.beq name "SquareSubset") then (Option.some "⊏") else Option.none
-#[partial]
 def Markdown.entity_lookup_944 (name : String) : (Option String) :=
     if (String.beq name "SquareSubsetEqual") then (Option.some "⊑") else Option.none
-#[partial]
 def Markdown.entity_lookup_945 (name : String) : (Option String) :=
     if (String.lt name "SquareSubsetEqual") then (Markdown.entity_lookup_943 name) else (Markdown.entity_lookup_944 name)
-#[partial]
 def Markdown.entity_lookup_946 (name : String) : (Option String) :=
     if (String.lt name "SquareSubset") then (Markdown.entity_lookup_942 name) else (Markdown.entity_lookup_945 name)
-#[partial]
 def Markdown.entity_lookup_947 (name : String) : (Option String) :=
     if (String.beq name "SquareSuperset") then (Option.some "⊐") else Option.none
-#[partial]
 def Markdown.entity_lookup_948 (name : String) : (Option String) :=
     if (String.beq name "SquareSupersetEqual") then (Option.some "⊒") else Option.none
-#[partial]
 def Markdown.entity_lookup_949 (name : String) : (Option String) :=
     if (String.lt name "SquareSupersetEqual") then (Markdown.entity_lookup_947 name) else (Markdown.entity_lookup_948 name)
-#[partial]
 def Markdown.entity_lookup_950 (name : String) : (Option String) :=
     if (String.beq name "SquareUnion") then (Option.some "⊔") else Option.none
-#[partial]
 def Markdown.entity_lookup_951 (name : String) : (Option String) :=
     if (String.beq name "Sscr") then (Option.some "𝒮") else Option.none
-#[partial]
 def Markdown.entity_lookup_952 (name : String) : (Option String) :=
     if (String.lt name "Sscr") then (Markdown.entity_lookup_950 name) else (Markdown.entity_lookup_951 name)
-#[partial]
 def Markdown.entity_lookup_953 (name : String) : (Option String) :=
     if (String.lt name "SquareUnion") then (Markdown.entity_lookup_949 name) else (Markdown.entity_lookup_952 name)
-#[partial]
 def Markdown.entity_lookup_954 (name : String) : (Option String) :=
     if (String.lt name "SquareSuperset") then (Markdown.entity_lookup_946 name) else (Markdown.entity_lookup_953 name)
-#[partial]
 def Markdown.entity_lookup_955 (name : String) : (Option String) :=
     if (String.lt name "Square") then (Markdown.entity_lookup_939 name) else (Markdown.entity_lookup_954 name)
-#[partial]
 def Markdown.entity_lookup_956 (name : String) : (Option String) :=
     if (String.beq name "Star") then (Option.some "⋆") else Option.none
-#[partial]
 def Markdown.entity_lookup_957 (name : String) : (Option String) :=
     if (String.beq name "Sub") then (Option.some "⋐") else Option.none
-#[partial]
 def Markdown.entity_lookup_958 (name : String) : (Option String) :=
     if (String.lt name "Sub") then (Markdown.entity_lookup_956 name) else (Markdown.entity_lookup_957 name)
-#[partial]
 def Markdown.entity_lookup_959 (name : String) : (Option String) :=
     if (String.beq name "Subset") then (Option.some "⋐") else Option.none
-#[partial]
 def Markdown.entity_lookup_960 (name : String) : (Option String) :=
     if (String.beq name "SubsetEqual") then (Option.some "⊆") else Option.none
-#[partial]
 def Markdown.entity_lookup_961 (name : String) : (Option String) :=
     if (String.lt name "SubsetEqual") then (Markdown.entity_lookup_959 name) else (Markdown.entity_lookup_960 name)
-#[partial]
 def Markdown.entity_lookup_962 (name : String) : (Option String) :=
     if (String.lt name "Subset") then (Markdown.entity_lookup_958 name) else (Markdown.entity_lookup_961 name)
-#[partial]
 def Markdown.entity_lookup_963 (name : String) : (Option String) :=
     if (String.beq name "Succeeds") then (Option.some "≻") else Option.none
-#[partial]
 def Markdown.entity_lookup_964 (name : String) : (Option String) :=
     if (String.beq name "SucceedsEqual") then (Option.some "⪰") else Option.none
-#[partial]
 def Markdown.entity_lookup_965 (name : String) : (Option String) :=
     if (String.lt name "SucceedsEqual") then (Markdown.entity_lookup_963 name) else (Markdown.entity_lookup_964 name)
-#[partial]
 def Markdown.entity_lookup_966 (name : String) : (Option String) :=
     if (String.beq name "SucceedsSlantEqual") then (Option.some "≽") else Option.none
-#[partial]
 def Markdown.entity_lookup_967 (name : String) : (Option String) :=
     if (String.beq name "SucceedsTilde") then (Option.some "≿") else Option.none
-#[partial]
 def Markdown.entity_lookup_968 (name : String) : (Option String) :=
     if (String.lt name "SucceedsTilde") then (Markdown.entity_lookup_966 name) else (Markdown.entity_lookup_967 name)
-#[partial]
 def Markdown.entity_lookup_969 (name : String) : (Option String) :=
     if (String.lt name "SucceedsSlantEqual") then (Markdown.entity_lookup_965 name) else (Markdown.entity_lookup_968 name)
-#[partial]
 def Markdown.entity_lookup_970 (name : String) : (Option String) :=
     if (String.lt name "Succeeds") then (Markdown.entity_lookup_962 name) else (Markdown.entity_lookup_969 name)
-#[partial]
 def Markdown.entity_lookup_971 (name : String) : (Option String) :=
     if (String.beq name "SuchThat") then (Option.some "∋") else Option.none
-#[partial]
 def Markdown.entity_lookup_972 (name : String) : (Option String) :=
     if (String.beq name "Sum") then (Option.some "∑") else Option.none
-#[partial]
 def Markdown.entity_lookup_973 (name : String) : (Option String) :=
     if (String.lt name "Sum") then (Markdown.entity_lookup_971 name) else (Markdown.entity_lookup_972 name)
-#[partial]
 def Markdown.entity_lookup_974 (name : String) : (Option String) :=
     if (String.beq name "Sup") then (Option.some "⋑") else Option.none
-#[partial]
 def Markdown.entity_lookup_975 (name : String) : (Option String) :=
     if (String.beq name "Superset") then (Option.some "⊃") else Option.none
-#[partial]
 def Markdown.entity_lookup_976 (name : String) : (Option String) :=
     if (String.lt name "Superset") then (Markdown.entity_lookup_974 name) else (Markdown.entity_lookup_975 name)
-#[partial]
 def Markdown.entity_lookup_977 (name : String) : (Option String) :=
     if (String.lt name "Sup") then (Markdown.entity_lookup_973 name) else (Markdown.entity_lookup_976 name)
-#[partial]
 def Markdown.entity_lookup_978 (name : String) : (Option String) :=
     if (String.beq name "SupersetEqual") then (Option.some "⊇") else Option.none
-#[partial]
 def Markdown.entity_lookup_979 (name : String) : (Option String) :=
     if (String.beq name "Supset") then (Option.some "⋑") else Option.none
-#[partial]
 def Markdown.entity_lookup_980 (name : String) : (Option String) :=
     if (String.lt name "Supset") then (Markdown.entity_lookup_978 name) else (Markdown.entity_lookup_979 name)
-#[partial]
 def Markdown.entity_lookup_981 (name : String) : (Option String) :=
     if (String.beq name "THORN") then (Option.some "Þ") else Option.none
-#[partial]
 def Markdown.entity_lookup_982 (name : String) : (Option String) :=
     if (String.beq name "TRADE") then (Option.some "™") else Option.none
-#[partial]
 def Markdown.entity_lookup_983 (name : String) : (Option String) :=
     if (String.beq name "TSHcy") then (Option.some "Ћ") else Option.none
-#[partial]
 def Markdown.entity_lookup_984 (name : String) : (Option String) :=
     if (String.lt name "TSHcy") then (Markdown.entity_lookup_982 name) else (Markdown.entity_lookup_983 name)
-#[partial]
 def Markdown.entity_lookup_985 (name : String) : (Option String) :=
     if (String.lt name "TRADE") then (Markdown.entity_lookup_981 name) else (Markdown.entity_lookup_984 name)
-#[partial]
 def Markdown.entity_lookup_986 (name : String) : (Option String) :=
     if (String.lt name "THORN") then (Markdown.entity_lookup_980 name) else (Markdown.entity_lookup_985 name)
-#[partial]
 def Markdown.entity_lookup_987 (name : String) : (Option String) :=
     if (String.lt name "SupersetEqual") then (Markdown.entity_lookup_977 name) else (Markdown.entity_lookup_986 name)
-#[partial]
 def Markdown.entity_lookup_988 (name : String) : (Option String) :=
     if (String.lt name "SuchThat") then (Markdown.entity_lookup_970 name) else (Markdown.entity_lookup_987 name)
-#[partial]
 def Markdown.entity_lookup_989 (name : String) : (Option String) :=
     if (String.lt name "Star") then (Markdown.entity_lookup_955 name) else (Markdown.entity_lookup_988 name)
-#[partial]
 def Markdown.entity_lookup_990 (name : String) : (Option String) :=
     if (String.beq name "TScy") then (Option.some "Ц") else Option.none
-#[partial]
 def Markdown.entity_lookup_991 (name : String) : (Option String) :=
     if (String.beq name "Tab") then (Option.some "\t") else Option.none
-#[partial]
 def Markdown.entity_lookup_992 (name : String) : (Option String) :=
     if (String.lt name "Tab") then (Markdown.entity_lookup_990 name) else (Markdown.entity_lookup_991 name)
-#[partial]
 def Markdown.entity_lookup_993 (name : String) : (Option String) :=
     if (String.beq name "Tau") then (Option.some "Τ") else Option.none
-#[partial]
 def Markdown.entity_lookup_994 (name : String) : (Option String) :=
     if (String.beq name "Tcaron") then (Option.some "Ť") else Option.none
-#[partial]
 def Markdown.entity_lookup_995 (name : String) : (Option String) :=
     if (String.lt name "Tcaron") then (Markdown.entity_lookup_993 name) else (Markdown.entity_lookup_994 name)
-#[partial]
 def Markdown.entity_lookup_996 (name : String) : (Option String) :=
     if (String.lt name "Tau") then (Markdown.entity_lookup_992 name) else (Markdown.entity_lookup_995 name)
-#[partial]
 def Markdown.entity_lookup_997 (name : String) : (Option String) :=
     if (String.beq name "Tcedil") then (Option.some "Ţ") else Option.none
-#[partial]
 def Markdown.entity_lookup_998 (name : String) : (Option String) :=
     if (String.beq name "Tcy") then (Option.some "Т") else Option.none
-#[partial]
 def Markdown.entity_lookup_999 (name : String) : (Option String) :=
     if (String.lt name "Tcy") then (Markdown.entity_lookup_997 name) else (Markdown.entity_lookup_998 name)
-#[partial]
 def Markdown.entity_lookup_1000 (name : String) : (Option String) :=
     if (String.beq name "Tfr") then (Option.some "𝔗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1001 (name : String) : (Option String) :=
     if (String.beq name "Therefore") then (Option.some "∴") else Option.none
-#[partial]
 def Markdown.entity_lookup_1002 (name : String) : (Option String) :=
     if (String.lt name "Therefore") then (Markdown.entity_lookup_1000 name) else (Markdown.entity_lookup_1001 name)
-#[partial]
 def Markdown.entity_lookup_1003 (name : String) : (Option String) :=
     if (String.lt name "Tfr") then (Markdown.entity_lookup_999 name) else (Markdown.entity_lookup_1002 name)
-#[partial]
 def Markdown.entity_lookup_1004 (name : String) : (Option String) :=
     if (String.lt name "Tcedil") then (Markdown.entity_lookup_996 name) else (Markdown.entity_lookup_1003 name)
-#[partial]
 def Markdown.entity_lookup_1005 (name : String) : (Option String) :=
     if (String.beq name "Theta") then (Option.some "Θ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1006 (name : String) : (Option String) :=
     if (String.beq name "ThickSpace") then (Option.some "  ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1007 (name : String) : (Option String) :=
     if (String.lt name "ThickSpace") then (Markdown.entity_lookup_1005 name) else (Markdown.entity_lookup_1006 name)
-#[partial]
 def Markdown.entity_lookup_1008 (name : String) : (Option String) :=
     if (String.beq name "ThinSpace") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1009 (name : String) : (Option String) :=
     if (String.beq name "Tilde") then (Option.some "∼") else Option.none
-#[partial]
 def Markdown.entity_lookup_1010 (name : String) : (Option String) :=
     if (String.lt name "Tilde") then (Markdown.entity_lookup_1008 name) else (Markdown.entity_lookup_1009 name)
-#[partial]
 def Markdown.entity_lookup_1011 (name : String) : (Option String) :=
     if (String.lt name "ThinSpace") then (Markdown.entity_lookup_1007 name) else (Markdown.entity_lookup_1010 name)
-#[partial]
 def Markdown.entity_lookup_1012 (name : String) : (Option String) :=
     if (String.beq name "TildeEqual") then (Option.some "≃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1013 (name : String) : (Option String) :=
     if (String.beq name "TildeFullEqual") then (Option.some "≅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1014 (name : String) : (Option String) :=
     if (String.lt name "TildeFullEqual") then (Markdown.entity_lookup_1012 name) else (Markdown.entity_lookup_1013 name)
-#[partial]
 def Markdown.entity_lookup_1015 (name : String) : (Option String) :=
     if (String.beq name "TildeTilde") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1016 (name : String) : (Option String) :=
     if (String.beq name "Topf") then (Option.some "𝕋") else Option.none
-#[partial]
 def Markdown.entity_lookup_1017 (name : String) : (Option String) :=
     if (String.beq name "TripleDot") then (Option.some "⃛") else Option.none
-#[partial]
 def Markdown.entity_lookup_1018 (name : String) : (Option String) :=
     if (String.lt name "TripleDot") then (Markdown.entity_lookup_1016 name) else (Markdown.entity_lookup_1017 name)
-#[partial]
 def Markdown.entity_lookup_1019 (name : String) : (Option String) :=
     if (String.lt name "Topf") then (Markdown.entity_lookup_1015 name) else (Markdown.entity_lookup_1018 name)
-#[partial]
 def Markdown.entity_lookup_1020 (name : String) : (Option String) :=
     if (String.lt name "TildeTilde") then (Markdown.entity_lookup_1014 name) else (Markdown.entity_lookup_1019 name)
-#[partial]
 def Markdown.entity_lookup_1021 (name : String) : (Option String) :=
     if (String.lt name "TildeEqual") then (Markdown.entity_lookup_1011 name) else (Markdown.entity_lookup_1020 name)
-#[partial]
 def Markdown.entity_lookup_1022 (name : String) : (Option String) :=
     if (String.lt name "Theta") then (Markdown.entity_lookup_1004 name) else (Markdown.entity_lookup_1021 name)
-#[partial]
 def Markdown.entity_lookup_1023 (name : String) : (Option String) :=
     if (String.beq name "Tscr") then (Option.some "𝒯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1024 (name : String) : (Option String) :=
     if (String.beq name "Tstrok") then (Option.some "Ŧ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1025 (name : String) : (Option String) :=
     if (String.lt name "Tstrok") then (Markdown.entity_lookup_1023 name) else (Markdown.entity_lookup_1024 name)
-#[partial]
 def Markdown.entity_lookup_1026 (name : String) : (Option String) :=
     if (String.beq name "Uacute") then (Option.some "Ú") else Option.none
-#[partial]
 def Markdown.entity_lookup_1027 (name : String) : (Option String) :=
     if (String.beq name "Uarr") then (Option.some "↟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1028 (name : String) : (Option String) :=
     if (String.lt name "Uarr") then (Markdown.entity_lookup_1026 name) else (Markdown.entity_lookup_1027 name)
-#[partial]
 def Markdown.entity_lookup_1029 (name : String) : (Option String) :=
     if (String.lt name "Uacute") then (Markdown.entity_lookup_1025 name) else (Markdown.entity_lookup_1028 name)
-#[partial]
 def Markdown.entity_lookup_1030 (name : String) : (Option String) :=
     if (String.beq name "Uarrocir") then (Option.some "⥉") else Option.none
-#[partial]
 def Markdown.entity_lookup_1031 (name : String) : (Option String) :=
     if (String.beq name "Ubrcy") then (Option.some "Ў") else Option.none
-#[partial]
 def Markdown.entity_lookup_1032 (name : String) : (Option String) :=
     if (String.lt name "Ubrcy") then (Markdown.entity_lookup_1030 name) else (Markdown.entity_lookup_1031 name)
-#[partial]
 def Markdown.entity_lookup_1033 (name : String) : (Option String) :=
     if (String.beq name "Ubreve") then (Option.some "Ŭ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1034 (name : String) : (Option String) :=
     if (String.beq name "Ucirc") then (Option.some "Û") else Option.none
-#[partial]
 def Markdown.entity_lookup_1035 (name : String) : (Option String) :=
     if (String.lt name "Ucirc") then (Markdown.entity_lookup_1033 name) else (Markdown.entity_lookup_1034 name)
-#[partial]
 def Markdown.entity_lookup_1036 (name : String) : (Option String) :=
     if (String.lt name "Ubreve") then (Markdown.entity_lookup_1032 name) else (Markdown.entity_lookup_1035 name)
-#[partial]
 def Markdown.entity_lookup_1037 (name : String) : (Option String) :=
     if (String.lt name "Uarrocir") then (Markdown.entity_lookup_1029 name) else (Markdown.entity_lookup_1036 name)
-#[partial]
 def Markdown.entity_lookup_1038 (name : String) : (Option String) :=
     if (String.beq name "Ucy") then (Option.some "У") else Option.none
-#[partial]
 def Markdown.entity_lookup_1039 (name : String) : (Option String) :=
     if (String.beq name "Udblac") then (Option.some "Ű") else Option.none
-#[partial]
 def Markdown.entity_lookup_1040 (name : String) : (Option String) :=
     if (String.lt name "Udblac") then (Markdown.entity_lookup_1038 name) else (Markdown.entity_lookup_1039 name)
-#[partial]
 def Markdown.entity_lookup_1041 (name : String) : (Option String) :=
     if (String.beq name "Ufr") then (Option.some "𝔘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1042 (name : String) : (Option String) :=
     if (String.beq name "Ugrave") then (Option.some "Ù") else Option.none
-#[partial]
 def Markdown.entity_lookup_1043 (name : String) : (Option String) :=
     if (String.lt name "Ugrave") then (Markdown.entity_lookup_1041 name) else (Markdown.entity_lookup_1042 name)
-#[partial]
 def Markdown.entity_lookup_1044 (name : String) : (Option String) :=
     if (String.lt name "Ufr") then (Markdown.entity_lookup_1040 name) else (Markdown.entity_lookup_1043 name)
-#[partial]
 def Markdown.entity_lookup_1045 (name : String) : (Option String) :=
     if (String.beq name "Umacr") then (Option.some "Ū") else Option.none
-#[partial]
 def Markdown.entity_lookup_1046 (name : String) : (Option String) :=
     if (String.beq name "UnderBar") then (Option.some "_") else Option.none
-#[partial]
 def Markdown.entity_lookup_1047 (name : String) : (Option String) :=
     if (String.lt name "UnderBar") then (Markdown.entity_lookup_1045 name) else (Markdown.entity_lookup_1046 name)
-#[partial]
 def Markdown.entity_lookup_1048 (name : String) : (Option String) :=
     if (String.beq name "UnderBrace") then (Option.some "⏟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1049 (name : String) : (Option String) :=
     if (String.beq name "UnderBracket") then (Option.some "⎵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1050 (name : String) : (Option String) :=
     if (String.beq name "UnderParenthesis") then (Option.some "⏝") else Option.none
-#[partial]
 def Markdown.entity_lookup_1051 (name : String) : (Option String) :=
     if (String.lt name "UnderParenthesis") then (Markdown.entity_lookup_1049 name) else (Markdown.entity_lookup_1050 name)
-#[partial]
 def Markdown.entity_lookup_1052 (name : String) : (Option String) :=
     if (String.lt name "UnderBracket") then (Markdown.entity_lookup_1048 name) else (Markdown.entity_lookup_1051 name)
-#[partial]
 def Markdown.entity_lookup_1053 (name : String) : (Option String) :=
     if (String.lt name "UnderBrace") then (Markdown.entity_lookup_1047 name) else (Markdown.entity_lookup_1052 name)
-#[partial]
 def Markdown.entity_lookup_1054 (name : String) : (Option String) :=
     if (String.lt name "Umacr") then (Markdown.entity_lookup_1044 name) else (Markdown.entity_lookup_1053 name)
-#[partial]
 def Markdown.entity_lookup_1055 (name : String) : (Option String) :=
     if (String.lt name "Ucy") then (Markdown.entity_lookup_1037 name) else (Markdown.entity_lookup_1054 name)
-#[partial]
 def Markdown.entity_lookup_1056 (name : String) : (Option String) :=
     if (String.lt name "Tscr") then (Markdown.entity_lookup_1022 name) else (Markdown.entity_lookup_1055 name)
-#[partial]
 def Markdown.entity_lookup_1057 (name : String) : (Option String) :=
     if (String.lt name "TScy") then (Markdown.entity_lookup_989 name) else (Markdown.entity_lookup_1056 name)
-#[partial]
 def Markdown.entity_lookup_1058 (name : String) : (Option String) :=
     if (String.lt name "ShortDownArrow") then (Markdown.entity_lookup_924 name) else (Markdown.entity_lookup_1057 name)
-#[partial]
 def Markdown.entity_lookup_1059 (name : String) : (Option String) :=
     if (String.lt name "PrecedesSlantEqual") then (Markdown.entity_lookup_793 name) else (Markdown.entity_lookup_1058 name)
-#[partial]
 def Markdown.entity_lookup_1060 (name : String) : (Option String) :=
     if (String.lt name "LessSlantEqual") then (Markdown.entity_lookup_528 name) else (Markdown.entity_lookup_1059 name)
-#[partial]
 def Markdown.entity_lookup_1061 (name : String) : (Option String) :=
     if (String.beq name "Union") then (Option.some "⋃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1062 (name : String) : (Option String) :=
     if (String.beq name "UnionPlus") then (Option.some "⊎") else Option.none
-#[partial]
 def Markdown.entity_lookup_1063 (name : String) : (Option String) :=
     if (String.lt name "UnionPlus") then (Markdown.entity_lookup_1061 name) else (Markdown.entity_lookup_1062 name)
-#[partial]
 def Markdown.entity_lookup_1064 (name : String) : (Option String) :=
     if (String.beq name "Uogon") then (Option.some "Ų") else Option.none
-#[partial]
 def Markdown.entity_lookup_1065 (name : String) : (Option String) :=
     if (String.beq name "Uopf") then (Option.some "𝕌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1066 (name : String) : (Option String) :=
     if (String.lt name "Uopf") then (Markdown.entity_lookup_1064 name) else (Markdown.entity_lookup_1065 name)
-#[partial]
 def Markdown.entity_lookup_1067 (name : String) : (Option String) :=
     if (String.lt name "Uogon") then (Markdown.entity_lookup_1063 name) else (Markdown.entity_lookup_1066 name)
-#[partial]
 def Markdown.entity_lookup_1068 (name : String) : (Option String) :=
     if (String.beq name "UpArrow") then (Option.some "↑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1069 (name : String) : (Option String) :=
     if (String.beq name "UpArrowBar") then (Option.some "⤒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1070 (name : String) : (Option String) :=
     if (String.lt name "UpArrowBar") then (Markdown.entity_lookup_1068 name) else (Markdown.entity_lookup_1069 name)
-#[partial]
 def Markdown.entity_lookup_1071 (name : String) : (Option String) :=
     if (String.beq name "UpArrowDownArrow") then (Option.some "⇅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1072 (name : String) : (Option String) :=
     if (String.beq name "UpDownArrow") then (Option.some "↕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1073 (name : String) : (Option String) :=
     if (String.lt name "UpDownArrow") then (Markdown.entity_lookup_1071 name) else (Markdown.entity_lookup_1072 name)
-#[partial]
 def Markdown.entity_lookup_1074 (name : String) : (Option String) :=
     if (String.lt name "UpArrowDownArrow") then (Markdown.entity_lookup_1070 name) else (Markdown.entity_lookup_1073 name)
-#[partial]
 def Markdown.entity_lookup_1075 (name : String) : (Option String) :=
     if (String.lt name "UpArrow") then (Markdown.entity_lookup_1067 name) else (Markdown.entity_lookup_1074 name)
-#[partial]
 def Markdown.entity_lookup_1076 (name : String) : (Option String) :=
     if (String.beq name "UpEquilibrium") then (Option.some "⥮") else Option.none
-#[partial]
 def Markdown.entity_lookup_1077 (name : String) : (Option String) :=
     if (String.beq name "UpTee") then (Option.some "⊥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1078 (name : String) : (Option String) :=
     if (String.lt name "UpTee") then (Markdown.entity_lookup_1076 name) else (Markdown.entity_lookup_1077 name)
-#[partial]
 def Markdown.entity_lookup_1079 (name : String) : (Option String) :=
     if (String.beq name "UpTeeArrow") then (Option.some "↥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1080 (name : String) : (Option String) :=
     if (String.beq name "Uparrow") then (Option.some "⇑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1081 (name : String) : (Option String) :=
     if (String.lt name "Uparrow") then (Markdown.entity_lookup_1079 name) else (Markdown.entity_lookup_1080 name)
-#[partial]
 def Markdown.entity_lookup_1082 (name : String) : (Option String) :=
     if (String.lt name "UpTeeArrow") then (Markdown.entity_lookup_1078 name) else (Markdown.entity_lookup_1081 name)
-#[partial]
 def Markdown.entity_lookup_1083 (name : String) : (Option String) :=
     if (String.beq name "Updownarrow") then (Option.some "⇕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1084 (name : String) : (Option String) :=
     if (String.beq name "UpperLeftArrow") then (Option.some "↖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1085 (name : String) : (Option String) :=
     if (String.lt name "UpperLeftArrow") then (Markdown.entity_lookup_1083 name) else (Markdown.entity_lookup_1084 name)
-#[partial]
 def Markdown.entity_lookup_1086 (name : String) : (Option String) :=
     if (String.beq name "UpperRightArrow") then (Option.some "↗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1087 (name : String) : (Option String) :=
     if (String.beq name "Upsi") then (Option.some "ϒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1088 (name : String) : (Option String) :=
     if (String.lt name "Upsi") then (Markdown.entity_lookup_1086 name) else (Markdown.entity_lookup_1087 name)
-#[partial]
 def Markdown.entity_lookup_1089 (name : String) : (Option String) :=
     if (String.lt name "UpperRightArrow") then (Markdown.entity_lookup_1085 name) else (Markdown.entity_lookup_1088 name)
-#[partial]
 def Markdown.entity_lookup_1090 (name : String) : (Option String) :=
     if (String.lt name "Updownarrow") then (Markdown.entity_lookup_1082 name) else (Markdown.entity_lookup_1089 name)
-#[partial]
 def Markdown.entity_lookup_1091 (name : String) : (Option String) :=
     if (String.lt name "UpEquilibrium") then (Markdown.entity_lookup_1075 name) else (Markdown.entity_lookup_1090 name)
-#[partial]
 def Markdown.entity_lookup_1092 (name : String) : (Option String) :=
     if (String.beq name "Upsilon") then (Option.some "Υ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1093 (name : String) : (Option String) :=
     if (String.beq name "Uring") then (Option.some "Ů") else Option.none
-#[partial]
 def Markdown.entity_lookup_1094 (name : String) : (Option String) :=
     if (String.lt name "Uring") then (Markdown.entity_lookup_1092 name) else (Markdown.entity_lookup_1093 name)
-#[partial]
 def Markdown.entity_lookup_1095 (name : String) : (Option String) :=
     if (String.beq name "Uscr") then (Option.some "𝒰") else Option.none
-#[partial]
 def Markdown.entity_lookup_1096 (name : String) : (Option String) :=
     if (String.beq name "Utilde") then (Option.some "Ũ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1097 (name : String) : (Option String) :=
     if (String.lt name "Utilde") then (Markdown.entity_lookup_1095 name) else (Markdown.entity_lookup_1096 name)
-#[partial]
 def Markdown.entity_lookup_1098 (name : String) : (Option String) :=
     if (String.lt name "Uscr") then (Markdown.entity_lookup_1094 name) else (Markdown.entity_lookup_1097 name)
-#[partial]
 def Markdown.entity_lookup_1099 (name : String) : (Option String) :=
     if (String.beq name "Uuml") then (Option.some "Ü") else Option.none
-#[partial]
 def Markdown.entity_lookup_1100 (name : String) : (Option String) :=
     if (String.beq name "VDash") then (Option.some "⊫") else Option.none
-#[partial]
 def Markdown.entity_lookup_1101 (name : String) : (Option String) :=
     if (String.lt name "VDash") then (Markdown.entity_lookup_1099 name) else (Markdown.entity_lookup_1100 name)
-#[partial]
 def Markdown.entity_lookup_1102 (name : String) : (Option String) :=
     if (String.beq name "Vbar") then (Option.some "⫫") else Option.none
-#[partial]
 def Markdown.entity_lookup_1103 (name : String) : (Option String) :=
     if (String.beq name "Vcy") then (Option.some "В") else Option.none
-#[partial]
 def Markdown.entity_lookup_1104 (name : String) : (Option String) :=
     if (String.lt name "Vcy") then (Markdown.entity_lookup_1102 name) else (Markdown.entity_lookup_1103 name)
-#[partial]
 def Markdown.entity_lookup_1105 (name : String) : (Option String) :=
     if (String.lt name "Vbar") then (Markdown.entity_lookup_1101 name) else (Markdown.entity_lookup_1104 name)
-#[partial]
 def Markdown.entity_lookup_1106 (name : String) : (Option String) :=
     if (String.lt name "Uuml") then (Markdown.entity_lookup_1098 name) else (Markdown.entity_lookup_1105 name)
-#[partial]
 def Markdown.entity_lookup_1107 (name : String) : (Option String) :=
     if (String.beq name "Vdash") then (Option.some "⊩") else Option.none
-#[partial]
 def Markdown.entity_lookup_1108 (name : String) : (Option String) :=
     if (String.beq name "Vdashl") then (Option.some "⫦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1109 (name : String) : (Option String) :=
     if (String.lt name "Vdashl") then (Markdown.entity_lookup_1107 name) else (Markdown.entity_lookup_1108 name)
-#[partial]
 def Markdown.entity_lookup_1110 (name : String) : (Option String) :=
     if (String.beq name "Vee") then (Option.some "⋁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1111 (name : String) : (Option String) :=
     if (String.beq name "Verbar") then (Option.some "‖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1112 (name : String) : (Option String) :=
     if (String.lt name "Verbar") then (Markdown.entity_lookup_1110 name) else (Markdown.entity_lookup_1111 name)
-#[partial]
 def Markdown.entity_lookup_1113 (name : String) : (Option String) :=
     if (String.lt name "Vee") then (Markdown.entity_lookup_1109 name) else (Markdown.entity_lookup_1112 name)
-#[partial]
 def Markdown.entity_lookup_1114 (name : String) : (Option String) :=
     if (String.beq name "Vert") then (Option.some "‖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1115 (name : String) : (Option String) :=
     if (String.beq name "VerticalBar") then (Option.some "∣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1116 (name : String) : (Option String) :=
     if (String.lt name "VerticalBar") then (Markdown.entity_lookup_1114 name) else (Markdown.entity_lookup_1115 name)
-#[partial]
 def Markdown.entity_lookup_1117 (name : String) : (Option String) :=
     if (String.beq name "VerticalLine") then (Option.some "|") else Option.none
-#[partial]
 def Markdown.entity_lookup_1118 (name : String) : (Option String) :=
     if (String.beq name "VerticalSeparator") then (Option.some "❘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1119 (name : String) : (Option String) :=
     if (String.beq name "VerticalTilde") then (Option.some "≀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1120 (name : String) : (Option String) :=
     if (String.lt name "VerticalTilde") then (Markdown.entity_lookup_1118 name) else (Markdown.entity_lookup_1119 name)
-#[partial]
 def Markdown.entity_lookup_1121 (name : String) : (Option String) :=
     if (String.lt name "VerticalSeparator") then (Markdown.entity_lookup_1117 name) else (Markdown.entity_lookup_1120 name)
-#[partial]
 def Markdown.entity_lookup_1122 (name : String) : (Option String) :=
     if (String.lt name "VerticalLine") then (Markdown.entity_lookup_1116 name) else (Markdown.entity_lookup_1121 name)
-#[partial]
 def Markdown.entity_lookup_1123 (name : String) : (Option String) :=
     if (String.lt name "Vert") then (Markdown.entity_lookup_1113 name) else (Markdown.entity_lookup_1122 name)
-#[partial]
 def Markdown.entity_lookup_1124 (name : String) : (Option String) :=
     if (String.lt name "Vdash") then (Markdown.entity_lookup_1106 name) else (Markdown.entity_lookup_1123 name)
-#[partial]
 def Markdown.entity_lookup_1125 (name : String) : (Option String) :=
     if (String.lt name "Upsilon") then (Markdown.entity_lookup_1091 name) else (Markdown.entity_lookup_1124 name)
-#[partial]
 def Markdown.entity_lookup_1126 (name : String) : (Option String) :=
     if (String.beq name "VeryThinSpace") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1127 (name : String) : (Option String) :=
     if (String.beq name "Vfr") then (Option.some "𝔙") else Option.none
-#[partial]
 def Markdown.entity_lookup_1128 (name : String) : (Option String) :=
     if (String.lt name "Vfr") then (Markdown.entity_lookup_1126 name) else (Markdown.entity_lookup_1127 name)
-#[partial]
 def Markdown.entity_lookup_1129 (name : String) : (Option String) :=
     if (String.beq name "Vopf") then (Option.some "𝕍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1130 (name : String) : (Option String) :=
     if (String.beq name "Vscr") then (Option.some "𝒱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1131 (name : String) : (Option String) :=
     if (String.lt name "Vscr") then (Markdown.entity_lookup_1129 name) else (Markdown.entity_lookup_1130 name)
-#[partial]
 def Markdown.entity_lookup_1132 (name : String) : (Option String) :=
     if (String.lt name "Vopf") then (Markdown.entity_lookup_1128 name) else (Markdown.entity_lookup_1131 name)
-#[partial]
 def Markdown.entity_lookup_1133 (name : String) : (Option String) :=
     if (String.beq name "Vvdash") then (Option.some "⊪") else Option.none
-#[partial]
 def Markdown.entity_lookup_1134 (name : String) : (Option String) :=
     if (String.beq name "Wcirc") then (Option.some "Ŵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1135 (name : String) : (Option String) :=
     if (String.lt name "Wcirc") then (Markdown.entity_lookup_1133 name) else (Markdown.entity_lookup_1134 name)
-#[partial]
 def Markdown.entity_lookup_1136 (name : String) : (Option String) :=
     if (String.beq name "Wedge") then (Option.some "⋀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1137 (name : String) : (Option String) :=
     if (String.beq name "Wfr") then (Option.some "𝔚") else Option.none
-#[partial]
 def Markdown.entity_lookup_1138 (name : String) : (Option String) :=
     if (String.lt name "Wfr") then (Markdown.entity_lookup_1136 name) else (Markdown.entity_lookup_1137 name)
-#[partial]
 def Markdown.entity_lookup_1139 (name : String) : (Option String) :=
     if (String.lt name "Wedge") then (Markdown.entity_lookup_1135 name) else (Markdown.entity_lookup_1138 name)
-#[partial]
 def Markdown.entity_lookup_1140 (name : String) : (Option String) :=
     if (String.lt name "Vvdash") then (Markdown.entity_lookup_1132 name) else (Markdown.entity_lookup_1139 name)
-#[partial]
 def Markdown.entity_lookup_1141 (name : String) : (Option String) :=
     if (String.beq name "Wopf") then (Option.some "𝕎") else Option.none
-#[partial]
 def Markdown.entity_lookup_1142 (name : String) : (Option String) :=
     if (String.beq name "Wscr") then (Option.some "𝒲") else Option.none
-#[partial]
 def Markdown.entity_lookup_1143 (name : String) : (Option String) :=
     if (String.lt name "Wscr") then (Markdown.entity_lookup_1141 name) else (Markdown.entity_lookup_1142 name)
-#[partial]
 def Markdown.entity_lookup_1144 (name : String) : (Option String) :=
     if (String.beq name "Xfr") then (Option.some "𝔛") else Option.none
-#[partial]
 def Markdown.entity_lookup_1145 (name : String) : (Option String) :=
     if (String.beq name "Xi") then (Option.some "Ξ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1146 (name : String) : (Option String) :=
     if (String.lt name "Xi") then (Markdown.entity_lookup_1144 name) else (Markdown.entity_lookup_1145 name)
-#[partial]
 def Markdown.entity_lookup_1147 (name : String) : (Option String) :=
     if (String.lt name "Xfr") then (Markdown.entity_lookup_1143 name) else (Markdown.entity_lookup_1146 name)
-#[partial]
 def Markdown.entity_lookup_1148 (name : String) : (Option String) :=
     if (String.beq name "Xopf") then (Option.some "𝕏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1149 (name : String) : (Option String) :=
     if (String.beq name "Xscr") then (Option.some "𝒳") else Option.none
-#[partial]
 def Markdown.entity_lookup_1150 (name : String) : (Option String) :=
     if (String.lt name "Xscr") then (Markdown.entity_lookup_1148 name) else (Markdown.entity_lookup_1149 name)
-#[partial]
 def Markdown.entity_lookup_1151 (name : String) : (Option String) :=
     if (String.beq name "YAcy") then (Option.some "Я") else Option.none
-#[partial]
 def Markdown.entity_lookup_1152 (name : String) : (Option String) :=
     if (String.beq name "YIcy") then (Option.some "Ї") else Option.none
-#[partial]
 def Markdown.entity_lookup_1153 (name : String) : (Option String) :=
     if (String.lt name "YIcy") then (Markdown.entity_lookup_1151 name) else (Markdown.entity_lookup_1152 name)
-#[partial]
 def Markdown.entity_lookup_1154 (name : String) : (Option String) :=
     if (String.lt name "YAcy") then (Markdown.entity_lookup_1150 name) else (Markdown.entity_lookup_1153 name)
-#[partial]
 def Markdown.entity_lookup_1155 (name : String) : (Option String) :=
     if (String.lt name "Xopf") then (Markdown.entity_lookup_1147 name) else (Markdown.entity_lookup_1154 name)
-#[partial]
 def Markdown.entity_lookup_1156 (name : String) : (Option String) :=
     if (String.lt name "Wopf") then (Markdown.entity_lookup_1140 name) else (Markdown.entity_lookup_1155 name)
-#[partial]
 def Markdown.entity_lookup_1157 (name : String) : (Option String) :=
     if (String.beq name "YUcy") then (Option.some "Ю") else Option.none
-#[partial]
 def Markdown.entity_lookup_1158 (name : String) : (Option String) :=
     if (String.beq name "Yacute") then (Option.some "Ý") else Option.none
-#[partial]
 def Markdown.entity_lookup_1159 (name : String) : (Option String) :=
     if (String.lt name "Yacute") then (Markdown.entity_lookup_1157 name) else (Markdown.entity_lookup_1158 name)
-#[partial]
 def Markdown.entity_lookup_1160 (name : String) : (Option String) :=
     if (String.beq name "Ycirc") then (Option.some "Ŷ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1161 (name : String) : (Option String) :=
     if (String.beq name "Ycy") then (Option.some "Ы") else Option.none
-#[partial]
 def Markdown.entity_lookup_1162 (name : String) : (Option String) :=
     if (String.lt name "Ycy") then (Markdown.entity_lookup_1160 name) else (Markdown.entity_lookup_1161 name)
-#[partial]
 def Markdown.entity_lookup_1163 (name : String) : (Option String) :=
     if (String.lt name "Ycirc") then (Markdown.entity_lookup_1159 name) else (Markdown.entity_lookup_1162 name)
-#[partial]
 def Markdown.entity_lookup_1164 (name : String) : (Option String) :=
     if (String.beq name "Yfr") then (Option.some "𝔜") else Option.none
-#[partial]
 def Markdown.entity_lookup_1165 (name : String) : (Option String) :=
     if (String.beq name "Yopf") then (Option.some "𝕐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1166 (name : String) : (Option String) :=
     if (String.lt name "Yopf") then (Markdown.entity_lookup_1164 name) else (Markdown.entity_lookup_1165 name)
-#[partial]
 def Markdown.entity_lookup_1167 (name : String) : (Option String) :=
     if (String.beq name "Yscr") then (Option.some "𝒴") else Option.none
-#[partial]
 def Markdown.entity_lookup_1168 (name : String) : (Option String) :=
     if (String.beq name "Yuml") then (Option.some "Ÿ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1169 (name : String) : (Option String) :=
     if (String.lt name "Yuml") then (Markdown.entity_lookup_1167 name) else (Markdown.entity_lookup_1168 name)
-#[partial]
 def Markdown.entity_lookup_1170 (name : String) : (Option String) :=
     if (String.lt name "Yscr") then (Markdown.entity_lookup_1166 name) else (Markdown.entity_lookup_1169 name)
-#[partial]
 def Markdown.entity_lookup_1171 (name : String) : (Option String) :=
     if (String.lt name "Yfr") then (Markdown.entity_lookup_1163 name) else (Markdown.entity_lookup_1170 name)
-#[partial]
 def Markdown.entity_lookup_1172 (name : String) : (Option String) :=
     if (String.beq name "ZHcy") then (Option.some "Ж") else Option.none
-#[partial]
 def Markdown.entity_lookup_1173 (name : String) : (Option String) :=
     if (String.beq name "Zacute") then (Option.some "Ź") else Option.none
-#[partial]
 def Markdown.entity_lookup_1174 (name : String) : (Option String) :=
     if (String.lt name "Zacute") then (Markdown.entity_lookup_1172 name) else (Markdown.entity_lookup_1173 name)
-#[partial]
 def Markdown.entity_lookup_1175 (name : String) : (Option String) :=
     if (String.beq name "Zcaron") then (Option.some "Ž") else Option.none
-#[partial]
 def Markdown.entity_lookup_1176 (name : String) : (Option String) :=
     if (String.beq name "Zcy") then (Option.some "З") else Option.none
-#[partial]
 def Markdown.entity_lookup_1177 (name : String) : (Option String) :=
     if (String.lt name "Zcy") then (Markdown.entity_lookup_1175 name) else (Markdown.entity_lookup_1176 name)
-#[partial]
 def Markdown.entity_lookup_1178 (name : String) : (Option String) :=
     if (String.lt name "Zcaron") then (Markdown.entity_lookup_1174 name) else (Markdown.entity_lookup_1177 name)
-#[partial]
 def Markdown.entity_lookup_1179 (name : String) : (Option String) :=
     if (String.beq name "Zdot") then (Option.some "Ż") else Option.none
-#[partial]
 def Markdown.entity_lookup_1180 (name : String) : (Option String) :=
     if (String.beq name "ZeroWidthSpace") then (Option.some "​") else Option.none
-#[partial]
 def Markdown.entity_lookup_1181 (name : String) : (Option String) :=
     if (String.lt name "ZeroWidthSpace") then (Markdown.entity_lookup_1179 name) else (Markdown.entity_lookup_1180 name)
-#[partial]
 def Markdown.entity_lookup_1182 (name : String) : (Option String) :=
     if (String.beq name "Zeta") then (Option.some "Ζ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1183 (name : String) : (Option String) :=
     if (String.beq name "Zfr") then (Option.some "ℨ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1184 (name : String) : (Option String) :=
     if (String.beq name "Zopf") then (Option.some "ℤ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1185 (name : String) : (Option String) :=
     if (String.lt name "Zopf") then (Markdown.entity_lookup_1183 name) else (Markdown.entity_lookup_1184 name)
-#[partial]
 def Markdown.entity_lookup_1186 (name : String) : (Option String) :=
     if (String.lt name "Zfr") then (Markdown.entity_lookup_1182 name) else (Markdown.entity_lookup_1185 name)
-#[partial]
 def Markdown.entity_lookup_1187 (name : String) : (Option String) :=
     if (String.lt name "Zeta") then (Markdown.entity_lookup_1181 name) else (Markdown.entity_lookup_1186 name)
-#[partial]
 def Markdown.entity_lookup_1188 (name : String) : (Option String) :=
     if (String.lt name "Zdot") then (Markdown.entity_lookup_1178 name) else (Markdown.entity_lookup_1187 name)
-#[partial]
 def Markdown.entity_lookup_1189 (name : String) : (Option String) :=
     if (String.lt name "ZHcy") then (Markdown.entity_lookup_1171 name) else (Markdown.entity_lookup_1188 name)
-#[partial]
 def Markdown.entity_lookup_1190 (name : String) : (Option String) :=
     if (String.lt name "YUcy") then (Markdown.entity_lookup_1156 name) else (Markdown.entity_lookup_1189 name)
-#[partial]
 def Markdown.entity_lookup_1191 (name : String) : (Option String) :=
     if (String.lt name "VeryThinSpace") then (Markdown.entity_lookup_1125 name) else (Markdown.entity_lookup_1190 name)
-#[partial]
 def Markdown.entity_lookup_1192 (name : String) : (Option String) :=
     if (String.beq name "Zscr") then (Option.some "𝒵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1193 (name : String) : (Option String) :=
     if (String.beq name "aacute") then (Option.some "á") else Option.none
-#[partial]
 def Markdown.entity_lookup_1194 (name : String) : (Option String) :=
     if (String.lt name "aacute") then (Markdown.entity_lookup_1192 name) else (Markdown.entity_lookup_1193 name)
-#[partial]
 def Markdown.entity_lookup_1195 (name : String) : (Option String) :=
     if (String.beq name "abreve") then (Option.some "ă") else Option.none
-#[partial]
 def Markdown.entity_lookup_1196 (name : String) : (Option String) :=
     if (String.beq name "ac") then (Option.some "∾") else Option.none
-#[partial]
 def Markdown.entity_lookup_1197 (name : String) : (Option String) :=
     if (String.lt name "ac") then (Markdown.entity_lookup_1195 name) else (Markdown.entity_lookup_1196 name)
-#[partial]
 def Markdown.entity_lookup_1198 (name : String) : (Option String) :=
     if (String.lt name "abreve") then (Markdown.entity_lookup_1194 name) else (Markdown.entity_lookup_1197 name)
-#[partial]
 def Markdown.entity_lookup_1199 (name : String) : (Option String) :=
     if (String.beq name "acE") then (Option.some "∾̳") else Option.none
-#[partial]
 def Markdown.entity_lookup_1200 (name : String) : (Option String) :=
     if (String.beq name "acd") then (Option.some "∿") else Option.none
-#[partial]
 def Markdown.entity_lookup_1201 (name : String) : (Option String) :=
     if (String.lt name "acd") then (Markdown.entity_lookup_1199 name) else (Markdown.entity_lookup_1200 name)
-#[partial]
 def Markdown.entity_lookup_1202 (name : String) : (Option String) :=
     if (String.beq name "acirc") then (Option.some "â") else Option.none
-#[partial]
 def Markdown.entity_lookup_1203 (name : String) : (Option String) :=
     if (String.beq name "acute") then (Option.some "´") else Option.none
-#[partial]
 def Markdown.entity_lookup_1204 (name : String) : (Option String) :=
     if (String.lt name "acute") then (Markdown.entity_lookup_1202 name) else (Markdown.entity_lookup_1203 name)
-#[partial]
 def Markdown.entity_lookup_1205 (name : String) : (Option String) :=
     if (String.lt name "acirc") then (Markdown.entity_lookup_1201 name) else (Markdown.entity_lookup_1204 name)
-#[partial]
 def Markdown.entity_lookup_1206 (name : String) : (Option String) :=
     if (String.lt name "acE") then (Markdown.entity_lookup_1198 name) else (Markdown.entity_lookup_1205 name)
-#[partial]
 def Markdown.entity_lookup_1207 (name : String) : (Option String) :=
     if (String.beq name "acy") then (Option.some "а") else Option.none
-#[partial]
 def Markdown.entity_lookup_1208 (name : String) : (Option String) :=
     if (String.beq name "aelig") then (Option.some "æ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1209 (name : String) : (Option String) :=
     if (String.lt name "aelig") then (Markdown.entity_lookup_1207 name) else (Markdown.entity_lookup_1208 name)
-#[partial]
 def Markdown.entity_lookup_1210 (name : String) : (Option String) :=
     if (String.beq name "af") then (Option.some "⁡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1211 (name : String) : (Option String) :=
     if (String.beq name "afr") then (Option.some "𝔞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1212 (name : String) : (Option String) :=
     if (String.lt name "afr") then (Markdown.entity_lookup_1210 name) else (Markdown.entity_lookup_1211 name)
-#[partial]
 def Markdown.entity_lookup_1213 (name : String) : (Option String) :=
     if (String.lt name "af") then (Markdown.entity_lookup_1209 name) else (Markdown.entity_lookup_1212 name)
-#[partial]
 def Markdown.entity_lookup_1214 (name : String) : (Option String) :=
     if (String.beq name "agrave") then (Option.some "à") else Option.none
-#[partial]
 def Markdown.entity_lookup_1215 (name : String) : (Option String) :=
     if (String.beq name "alefsym") then (Option.some "ℵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1216 (name : String) : (Option String) :=
     if (String.lt name "alefsym") then (Markdown.entity_lookup_1214 name) else (Markdown.entity_lookup_1215 name)
-#[partial]
 def Markdown.entity_lookup_1217 (name : String) : (Option String) :=
     if (String.beq name "aleph") then (Option.some "ℵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1218 (name : String) : (Option String) :=
     if (String.beq name "alpha") then (Option.some "α") else Option.none
-#[partial]
 def Markdown.entity_lookup_1219 (name : String) : (Option String) :=
     if (String.lt name "alpha") then (Markdown.entity_lookup_1217 name) else (Markdown.entity_lookup_1218 name)
-#[partial]
 def Markdown.entity_lookup_1220 (name : String) : (Option String) :=
     if (String.lt name "aleph") then (Markdown.entity_lookup_1216 name) else (Markdown.entity_lookup_1219 name)
-#[partial]
 def Markdown.entity_lookup_1221 (name : String) : (Option String) :=
     if (String.lt name "agrave") then (Markdown.entity_lookup_1213 name) else (Markdown.entity_lookup_1220 name)
-#[partial]
 def Markdown.entity_lookup_1222 (name : String) : (Option String) :=
     if (String.lt name "acy") then (Markdown.entity_lookup_1206 name) else (Markdown.entity_lookup_1221 name)
-#[partial]
 def Markdown.entity_lookup_1223 (name : String) : (Option String) :=
     if (String.beq name "amacr") then (Option.some "ā") else Option.none
-#[partial]
 def Markdown.entity_lookup_1224 (name : String) : (Option String) :=
     if (String.beq name "amalg") then (Option.some "⨿") else Option.none
-#[partial]
 def Markdown.entity_lookup_1225 (name : String) : (Option String) :=
     if (String.lt name "amalg") then (Markdown.entity_lookup_1223 name) else (Markdown.entity_lookup_1224 name)
-#[partial]
 def Markdown.entity_lookup_1226 (name : String) : (Option String) :=
     if (String.beq name "amp") then (Option.some "&") else Option.none
-#[partial]
 def Markdown.entity_lookup_1227 (name : String) : (Option String) :=
     if (String.beq name "and") then (Option.some "∧") else Option.none
-#[partial]
 def Markdown.entity_lookup_1228 (name : String) : (Option String) :=
     if (String.lt name "and") then (Markdown.entity_lookup_1226 name) else (Markdown.entity_lookup_1227 name)
-#[partial]
 def Markdown.entity_lookup_1229 (name : String) : (Option String) :=
     if (String.lt name "amp") then (Markdown.entity_lookup_1225 name) else (Markdown.entity_lookup_1228 name)
-#[partial]
 def Markdown.entity_lookup_1230 (name : String) : (Option String) :=
     if (String.beq name "andand") then (Option.some "⩕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1231 (name : String) : (Option String) :=
     if (String.beq name "andd") then (Option.some "⩜") else Option.none
-#[partial]
 def Markdown.entity_lookup_1232 (name : String) : (Option String) :=
     if (String.lt name "andd") then (Markdown.entity_lookup_1230 name) else (Markdown.entity_lookup_1231 name)
-#[partial]
 def Markdown.entity_lookup_1233 (name : String) : (Option String) :=
     if (String.beq name "andslope") then (Option.some "⩘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1234 (name : String) : (Option String) :=
     if (String.beq name "andv") then (Option.some "⩚") else Option.none
-#[partial]
 def Markdown.entity_lookup_1235 (name : String) : (Option String) :=
     if (String.lt name "andv") then (Markdown.entity_lookup_1233 name) else (Markdown.entity_lookup_1234 name)
-#[partial]
 def Markdown.entity_lookup_1236 (name : String) : (Option String) :=
     if (String.lt name "andslope") then (Markdown.entity_lookup_1232 name) else (Markdown.entity_lookup_1235 name)
-#[partial]
 def Markdown.entity_lookup_1237 (name : String) : (Option String) :=
     if (String.lt name "andand") then (Markdown.entity_lookup_1229 name) else (Markdown.entity_lookup_1236 name)
-#[partial]
 def Markdown.entity_lookup_1238 (name : String) : (Option String) :=
     if (String.beq name "ang") then (Option.some "∠") else Option.none
-#[partial]
 def Markdown.entity_lookup_1239 (name : String) : (Option String) :=
     if (String.beq name "ange") then (Option.some "⦤") else Option.none
-#[partial]
 def Markdown.entity_lookup_1240 (name : String) : (Option String) :=
     if (String.lt name "ange") then (Markdown.entity_lookup_1238 name) else (Markdown.entity_lookup_1239 name)
-#[partial]
 def Markdown.entity_lookup_1241 (name : String) : (Option String) :=
     if (String.beq name "angle") then (Option.some "∠") else Option.none
-#[partial]
 def Markdown.entity_lookup_1242 (name : String) : (Option String) :=
     if (String.beq name "angmsd") then (Option.some "∡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1243 (name : String) : (Option String) :=
     if (String.lt name "angmsd") then (Markdown.entity_lookup_1241 name) else (Markdown.entity_lookup_1242 name)
-#[partial]
 def Markdown.entity_lookup_1244 (name : String) : (Option String) :=
     if (String.lt name "angle") then (Markdown.entity_lookup_1240 name) else (Markdown.entity_lookup_1243 name)
-#[partial]
 def Markdown.entity_lookup_1245 (name : String) : (Option String) :=
     if (String.beq name "angmsdaa") then (Option.some "⦨") else Option.none
-#[partial]
 def Markdown.entity_lookup_1246 (name : String) : (Option String) :=
     if (String.beq name "angmsdab") then (Option.some "⦩") else Option.none
-#[partial]
 def Markdown.entity_lookup_1247 (name : String) : (Option String) :=
     if (String.lt name "angmsdab") then (Markdown.entity_lookup_1245 name) else (Markdown.entity_lookup_1246 name)
-#[partial]
 def Markdown.entity_lookup_1248 (name : String) : (Option String) :=
     if (String.beq name "angmsdac") then (Option.some "⦪") else Option.none
-#[partial]
 def Markdown.entity_lookup_1249 (name : String) : (Option String) :=
     if (String.beq name "angmsdad") then (Option.some "⦫") else Option.none
-#[partial]
 def Markdown.entity_lookup_1250 (name : String) : (Option String) :=
     if (String.beq name "angmsdae") then (Option.some "⦬") else Option.none
-#[partial]
 def Markdown.entity_lookup_1251 (name : String) : (Option String) :=
     if (String.lt name "angmsdae") then (Markdown.entity_lookup_1249 name) else (Markdown.entity_lookup_1250 name)
-#[partial]
 def Markdown.entity_lookup_1252 (name : String) : (Option String) :=
     if (String.lt name "angmsdad") then (Markdown.entity_lookup_1248 name) else (Markdown.entity_lookup_1251 name)
-#[partial]
 def Markdown.entity_lookup_1253 (name : String) : (Option String) :=
     if (String.lt name "angmsdac") then (Markdown.entity_lookup_1247 name) else (Markdown.entity_lookup_1252 name)
-#[partial]
 def Markdown.entity_lookup_1254 (name : String) : (Option String) :=
     if (String.lt name "angmsdaa") then (Markdown.entity_lookup_1244 name) else (Markdown.entity_lookup_1253 name)
-#[partial]
 def Markdown.entity_lookup_1255 (name : String) : (Option String) :=
     if (String.lt name "ang") then (Markdown.entity_lookup_1237 name) else (Markdown.entity_lookup_1254 name)
-#[partial]
 def Markdown.entity_lookup_1256 (name : String) : (Option String) :=
     if (String.lt name "amacr") then (Markdown.entity_lookup_1222 name) else (Markdown.entity_lookup_1255 name)
-#[partial]
 def Markdown.entity_lookup_1257 (name : String) : (Option String) :=
     if (String.beq name "angmsdaf") then (Option.some "⦭") else Option.none
-#[partial]
 def Markdown.entity_lookup_1258 (name : String) : (Option String) :=
     if (String.beq name "angmsdag") then (Option.some "⦮") else Option.none
-#[partial]
 def Markdown.entity_lookup_1259 (name : String) : (Option String) :=
     if (String.lt name "angmsdag") then (Markdown.entity_lookup_1257 name) else (Markdown.entity_lookup_1258 name)
-#[partial]
 def Markdown.entity_lookup_1260 (name : String) : (Option String) :=
     if (String.beq name "angmsdah") then (Option.some "⦯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1261 (name : String) : (Option String) :=
     if (String.beq name "angrt") then (Option.some "∟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1262 (name : String) : (Option String) :=
     if (String.lt name "angrt") then (Markdown.entity_lookup_1260 name) else (Markdown.entity_lookup_1261 name)
-#[partial]
 def Markdown.entity_lookup_1263 (name : String) : (Option String) :=
     if (String.lt name "angmsdah") then (Markdown.entity_lookup_1259 name) else (Markdown.entity_lookup_1262 name)
-#[partial]
 def Markdown.entity_lookup_1264 (name : String) : (Option String) :=
     if (String.beq name "angrtvb") then (Option.some "⊾") else Option.none
-#[partial]
 def Markdown.entity_lookup_1265 (name : String) : (Option String) :=
     if (String.beq name "angrtvbd") then (Option.some "⦝") else Option.none
-#[partial]
 def Markdown.entity_lookup_1266 (name : String) : (Option String) :=
     if (String.lt name "angrtvbd") then (Markdown.entity_lookup_1264 name) else (Markdown.entity_lookup_1265 name)
-#[partial]
 def Markdown.entity_lookup_1267 (name : String) : (Option String) :=
     if (String.beq name "angsph") then (Option.some "∢") else Option.none
-#[partial]
 def Markdown.entity_lookup_1268 (name : String) : (Option String) :=
     if (String.beq name "angst") then (Option.some "Å") else Option.none
-#[partial]
 def Markdown.entity_lookup_1269 (name : String) : (Option String) :=
     if (String.lt name "angst") then (Markdown.entity_lookup_1267 name) else (Markdown.entity_lookup_1268 name)
-#[partial]
 def Markdown.entity_lookup_1270 (name : String) : (Option String) :=
     if (String.lt name "angsph") then (Markdown.entity_lookup_1266 name) else (Markdown.entity_lookup_1269 name)
-#[partial]
 def Markdown.entity_lookup_1271 (name : String) : (Option String) :=
     if (String.lt name "angrtvb") then (Markdown.entity_lookup_1263 name) else (Markdown.entity_lookup_1270 name)
-#[partial]
 def Markdown.entity_lookup_1272 (name : String) : (Option String) :=
     if (String.beq name "angzarr") then (Option.some "⍼") else Option.none
-#[partial]
 def Markdown.entity_lookup_1273 (name : String) : (Option String) :=
     if (String.beq name "aogon") then (Option.some "ą") else Option.none
-#[partial]
 def Markdown.entity_lookup_1274 (name : String) : (Option String) :=
     if (String.lt name "aogon") then (Markdown.entity_lookup_1272 name) else (Markdown.entity_lookup_1273 name)
-#[partial]
 def Markdown.entity_lookup_1275 (name : String) : (Option String) :=
     if (String.beq name "aopf") then (Option.some "𝕒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1276 (name : String) : (Option String) :=
     if (String.beq name "ap") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1277 (name : String) : (Option String) :=
     if (String.lt name "ap") then (Markdown.entity_lookup_1275 name) else (Markdown.entity_lookup_1276 name)
-#[partial]
 def Markdown.entity_lookup_1278 (name : String) : (Option String) :=
     if (String.lt name "aopf") then (Markdown.entity_lookup_1274 name) else (Markdown.entity_lookup_1277 name)
-#[partial]
 def Markdown.entity_lookup_1279 (name : String) : (Option String) :=
     if (String.beq name "apE") then (Option.some "⩰") else Option.none
-#[partial]
 def Markdown.entity_lookup_1280 (name : String) : (Option String) :=
     if (String.beq name "apacir") then (Option.some "⩯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1281 (name : String) : (Option String) :=
     if (String.lt name "apacir") then (Markdown.entity_lookup_1279 name) else (Markdown.entity_lookup_1280 name)
-#[partial]
 def Markdown.entity_lookup_1282 (name : String) : (Option String) :=
     if (String.beq name "ape") then (Option.some "≊") else Option.none
-#[partial]
 def Markdown.entity_lookup_1283 (name : String) : (Option String) :=
     if (String.beq name "apid") then (Option.some "≋") else Option.none
-#[partial]
 def Markdown.entity_lookup_1284 (name : String) : (Option String) :=
     if (String.lt name "apid") then (Markdown.entity_lookup_1282 name) else (Markdown.entity_lookup_1283 name)
-#[partial]
 def Markdown.entity_lookup_1285 (name : String) : (Option String) :=
     if (String.lt name "ape") then (Markdown.entity_lookup_1281 name) else (Markdown.entity_lookup_1284 name)
-#[partial]
 def Markdown.entity_lookup_1286 (name : String) : (Option String) :=
     if (String.lt name "apE") then (Markdown.entity_lookup_1278 name) else (Markdown.entity_lookup_1285 name)
-#[partial]
 def Markdown.entity_lookup_1287 (name : String) : (Option String) :=
     if (String.lt name "angzarr") then (Markdown.entity_lookup_1271 name) else (Markdown.entity_lookup_1286 name)
-#[partial]
 def Markdown.entity_lookup_1288 (name : String) : (Option String) :=
     if (String.beq name "apos") then (Option.some "'") else Option.none
-#[partial]
 def Markdown.entity_lookup_1289 (name : String) : (Option String) :=
     if (String.beq name "approx") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1290 (name : String) : (Option String) :=
     if (String.lt name "approx") then (Markdown.entity_lookup_1288 name) else (Markdown.entity_lookup_1289 name)
-#[partial]
 def Markdown.entity_lookup_1291 (name : String) : (Option String) :=
     if (String.beq name "approxeq") then (Option.some "≊") else Option.none
-#[partial]
 def Markdown.entity_lookup_1292 (name : String) : (Option String) :=
     if (String.beq name "aring") then (Option.some "å") else Option.none
-#[partial]
 def Markdown.entity_lookup_1293 (name : String) : (Option String) :=
     if (String.lt name "aring") then (Markdown.entity_lookup_1291 name) else (Markdown.entity_lookup_1292 name)
-#[partial]
 def Markdown.entity_lookup_1294 (name : String) : (Option String) :=
     if (String.lt name "approxeq") then (Markdown.entity_lookup_1290 name) else (Markdown.entity_lookup_1293 name)
-#[partial]
 def Markdown.entity_lookup_1295 (name : String) : (Option String) :=
     if (String.beq name "ascr") then (Option.some "𝒶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1296 (name : String) : (Option String) :=
     if (String.beq name "ast") then (Option.some "*") else Option.none
-#[partial]
 def Markdown.entity_lookup_1297 (name : String) : (Option String) :=
     if (String.lt name "ast") then (Markdown.entity_lookup_1295 name) else (Markdown.entity_lookup_1296 name)
-#[partial]
 def Markdown.entity_lookup_1298 (name : String) : (Option String) :=
     if (String.beq name "asymp") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1299 (name : String) : (Option String) :=
     if (String.beq name "asympeq") then (Option.some "≍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1300 (name : String) : (Option String) :=
     if (String.lt name "asympeq") then (Markdown.entity_lookup_1298 name) else (Markdown.entity_lookup_1299 name)
-#[partial]
 def Markdown.entity_lookup_1301 (name : String) : (Option String) :=
     if (String.lt name "asymp") then (Markdown.entity_lookup_1297 name) else (Markdown.entity_lookup_1300 name)
-#[partial]
 def Markdown.entity_lookup_1302 (name : String) : (Option String) :=
     if (String.lt name "ascr") then (Markdown.entity_lookup_1294 name) else (Markdown.entity_lookup_1301 name)
-#[partial]
 def Markdown.entity_lookup_1303 (name : String) : (Option String) :=
     if (String.beq name "atilde") then (Option.some "ã") else Option.none
-#[partial]
 def Markdown.entity_lookup_1304 (name : String) : (Option String) :=
     if (String.beq name "auml") then (Option.some "ä") else Option.none
-#[partial]
 def Markdown.entity_lookup_1305 (name : String) : (Option String) :=
     if (String.lt name "auml") then (Markdown.entity_lookup_1303 name) else (Markdown.entity_lookup_1304 name)
-#[partial]
 def Markdown.entity_lookup_1306 (name : String) : (Option String) :=
     if (String.beq name "awconint") then (Option.some "∳") else Option.none
-#[partial]
 def Markdown.entity_lookup_1307 (name : String) : (Option String) :=
     if (String.beq name "awint") then (Option.some "⨑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1308 (name : String) : (Option String) :=
     if (String.lt name "awint") then (Markdown.entity_lookup_1306 name) else (Markdown.entity_lookup_1307 name)
-#[partial]
 def Markdown.entity_lookup_1309 (name : String) : (Option String) :=
     if (String.lt name "awconint") then (Markdown.entity_lookup_1305 name) else (Markdown.entity_lookup_1308 name)
-#[partial]
 def Markdown.entity_lookup_1310 (name : String) : (Option String) :=
     if (String.beq name "bNot") then (Option.some "⫭") else Option.none
-#[partial]
 def Markdown.entity_lookup_1311 (name : String) : (Option String) :=
     if (String.beq name "backcong") then (Option.some "≌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1312 (name : String) : (Option String) :=
     if (String.lt name "backcong") then (Markdown.entity_lookup_1310 name) else (Markdown.entity_lookup_1311 name)
-#[partial]
 def Markdown.entity_lookup_1313 (name : String) : (Option String) :=
     if (String.beq name "backepsilon") then (Option.some "϶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1314 (name : String) : (Option String) :=
     if (String.beq name "backprime") then (Option.some "‵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1315 (name : String) : (Option String) :=
     if (String.beq name "backsim") then (Option.some "∽") else Option.none
-#[partial]
 def Markdown.entity_lookup_1316 (name : String) : (Option String) :=
     if (String.lt name "backsim") then (Markdown.entity_lookup_1314 name) else (Markdown.entity_lookup_1315 name)
-#[partial]
 def Markdown.entity_lookup_1317 (name : String) : (Option String) :=
     if (String.lt name "backprime") then (Markdown.entity_lookup_1313 name) else (Markdown.entity_lookup_1316 name)
-#[partial]
 def Markdown.entity_lookup_1318 (name : String) : (Option String) :=
     if (String.lt name "backepsilon") then (Markdown.entity_lookup_1312 name) else (Markdown.entity_lookup_1317 name)
-#[partial]
 def Markdown.entity_lookup_1319 (name : String) : (Option String) :=
     if (String.lt name "bNot") then (Markdown.entity_lookup_1309 name) else (Markdown.entity_lookup_1318 name)
-#[partial]
 def Markdown.entity_lookup_1320 (name : String) : (Option String) :=
     if (String.lt name "atilde") then (Markdown.entity_lookup_1302 name) else (Markdown.entity_lookup_1319 name)
-#[partial]
 def Markdown.entity_lookup_1321 (name : String) : (Option String) :=
     if (String.lt name "apos") then (Markdown.entity_lookup_1287 name) else (Markdown.entity_lookup_1320 name)
-#[partial]
 def Markdown.entity_lookup_1322 (name : String) : (Option String) :=
     if (String.lt name "angmsdaf") then (Markdown.entity_lookup_1256 name) else (Markdown.entity_lookup_1321 name)
-#[partial]
 def Markdown.entity_lookup_1323 (name : String) : (Option String) :=
     if (String.lt name "Zscr") then (Markdown.entity_lookup_1191 name) else (Markdown.entity_lookup_1322 name)
-#[partial]
 def Markdown.entity_lookup_1324 (name : String) : (Option String) :=
     if (String.beq name "backsimeq") then (Option.some "⋍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1325 (name : String) : (Option String) :=
     if (String.beq name "barvee") then (Option.some "⊽") else Option.none
-#[partial]
 def Markdown.entity_lookup_1326 (name : String) : (Option String) :=
     if (String.lt name "barvee") then (Markdown.entity_lookup_1324 name) else (Markdown.entity_lookup_1325 name)
-#[partial]
 def Markdown.entity_lookup_1327 (name : String) : (Option String) :=
     if (String.beq name "barwed") then (Option.some "⌅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1328 (name : String) : (Option String) :=
     if (String.beq name "barwedge") then (Option.some "⌅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1329 (name : String) : (Option String) :=
     if (String.lt name "barwedge") then (Markdown.entity_lookup_1327 name) else (Markdown.entity_lookup_1328 name)
-#[partial]
 def Markdown.entity_lookup_1330 (name : String) : (Option String) :=
     if (String.lt name "barwed") then (Markdown.entity_lookup_1326 name) else (Markdown.entity_lookup_1329 name)
-#[partial]
 def Markdown.entity_lookup_1331 (name : String) : (Option String) :=
     if (String.beq name "bbrk") then (Option.some "⎵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1332 (name : String) : (Option String) :=
     if (String.beq name "bbrktbrk") then (Option.some "⎶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1333 (name : String) : (Option String) :=
     if (String.lt name "bbrktbrk") then (Markdown.entity_lookup_1331 name) else (Markdown.entity_lookup_1332 name)
-#[partial]
 def Markdown.entity_lookup_1334 (name : String) : (Option String) :=
     if (String.beq name "bcong") then (Option.some "≌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1335 (name : String) : (Option String) :=
     if (String.beq name "bcy") then (Option.some "б") else Option.none
-#[partial]
 def Markdown.entity_lookup_1336 (name : String) : (Option String) :=
     if (String.lt name "bcy") then (Markdown.entity_lookup_1334 name) else (Markdown.entity_lookup_1335 name)
-#[partial]
 def Markdown.entity_lookup_1337 (name : String) : (Option String) :=
     if (String.lt name "bcong") then (Markdown.entity_lookup_1333 name) else (Markdown.entity_lookup_1336 name)
-#[partial]
 def Markdown.entity_lookup_1338 (name : String) : (Option String) :=
     if (String.lt name "bbrk") then (Markdown.entity_lookup_1330 name) else (Markdown.entity_lookup_1337 name)
-#[partial]
 def Markdown.entity_lookup_1339 (name : String) : (Option String) :=
     if (String.beq name "bdquo") then (Option.some "„") else Option.none
-#[partial]
 def Markdown.entity_lookup_1340 (name : String) : (Option String) :=
     if (String.beq name "becaus") then (Option.some "∵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1341 (name : String) : (Option String) :=
     if (String.lt name "becaus") then (Markdown.entity_lookup_1339 name) else (Markdown.entity_lookup_1340 name)
-#[partial]
 def Markdown.entity_lookup_1342 (name : String) : (Option String) :=
     if (String.beq name "because") then (Option.some "∵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1343 (name : String) : (Option String) :=
     if (String.beq name "bemptyv") then (Option.some "⦰") else Option.none
-#[partial]
 def Markdown.entity_lookup_1344 (name : String) : (Option String) :=
     if (String.lt name "bemptyv") then (Markdown.entity_lookup_1342 name) else (Markdown.entity_lookup_1343 name)
-#[partial]
 def Markdown.entity_lookup_1345 (name : String) : (Option String) :=
     if (String.lt name "because") then (Markdown.entity_lookup_1341 name) else (Markdown.entity_lookup_1344 name)
-#[partial]
 def Markdown.entity_lookup_1346 (name : String) : (Option String) :=
     if (String.beq name "bepsi") then (Option.some "϶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1347 (name : String) : (Option String) :=
     if (String.beq name "bernou") then (Option.some "ℬ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1348 (name : String) : (Option String) :=
     if (String.lt name "bernou") then (Markdown.entity_lookup_1346 name) else (Markdown.entity_lookup_1347 name)
-#[partial]
 def Markdown.entity_lookup_1349 (name : String) : (Option String) :=
     if (String.beq name "beta") then (Option.some "β") else Option.none
-#[partial]
 def Markdown.entity_lookup_1350 (name : String) : (Option String) :=
     if (String.beq name "beth") then (Option.some "ℶ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1351 (name : String) : (Option String) :=
     if (String.lt name "beth") then (Markdown.entity_lookup_1349 name) else (Markdown.entity_lookup_1350 name)
-#[partial]
 def Markdown.entity_lookup_1352 (name : String) : (Option String) :=
     if (String.lt name "beta") then (Markdown.entity_lookup_1348 name) else (Markdown.entity_lookup_1351 name)
-#[partial]
 def Markdown.entity_lookup_1353 (name : String) : (Option String) :=
     if (String.lt name "bepsi") then (Markdown.entity_lookup_1345 name) else (Markdown.entity_lookup_1352 name)
-#[partial]
 def Markdown.entity_lookup_1354 (name : String) : (Option String) :=
     if (String.lt name "bdquo") then (Markdown.entity_lookup_1338 name) else (Markdown.entity_lookup_1353 name)
-#[partial]
 def Markdown.entity_lookup_1355 (name : String) : (Option String) :=
     if (String.beq name "between") then (Option.some "≬") else Option.none
-#[partial]
 def Markdown.entity_lookup_1356 (name : String) : (Option String) :=
     if (String.beq name "bfr") then (Option.some "𝔟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1357 (name : String) : (Option String) :=
     if (String.lt name "bfr") then (Markdown.entity_lookup_1355 name) else (Markdown.entity_lookup_1356 name)
-#[partial]
 def Markdown.entity_lookup_1358 (name : String) : (Option String) :=
     if (String.beq name "bigcap") then (Option.some "⋂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1359 (name : String) : (Option String) :=
     if (String.beq name "bigcirc") then (Option.some "◯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1360 (name : String) : (Option String) :=
     if (String.lt name "bigcirc") then (Markdown.entity_lookup_1358 name) else (Markdown.entity_lookup_1359 name)
-#[partial]
 def Markdown.entity_lookup_1361 (name : String) : (Option String) :=
     if (String.lt name "bigcap") then (Markdown.entity_lookup_1357 name) else (Markdown.entity_lookup_1360 name)
-#[partial]
 def Markdown.entity_lookup_1362 (name : String) : (Option String) :=
     if (String.beq name "bigcup") then (Option.some "⋃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1363 (name : String) : (Option String) :=
     if (String.beq name "bigodot") then (Option.some "⨀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1364 (name : String) : (Option String) :=
     if (String.lt name "bigodot") then (Markdown.entity_lookup_1362 name) else (Markdown.entity_lookup_1363 name)
-#[partial]
 def Markdown.entity_lookup_1365 (name : String) : (Option String) :=
     if (String.beq name "bigoplus") then (Option.some "⨁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1366 (name : String) : (Option String) :=
     if (String.beq name "bigotimes") then (Option.some "⨂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1367 (name : String) : (Option String) :=
     if (String.lt name "bigotimes") then (Markdown.entity_lookup_1365 name) else (Markdown.entity_lookup_1366 name)
-#[partial]
 def Markdown.entity_lookup_1368 (name : String) : (Option String) :=
     if (String.lt name "bigoplus") then (Markdown.entity_lookup_1364 name) else (Markdown.entity_lookup_1367 name)
-#[partial]
 def Markdown.entity_lookup_1369 (name : String) : (Option String) :=
     if (String.lt name "bigcup") then (Markdown.entity_lookup_1361 name) else (Markdown.entity_lookup_1368 name)
-#[partial]
 def Markdown.entity_lookup_1370 (name : String) : (Option String) :=
     if (String.beq name "bigsqcup") then (Option.some "⨆") else Option.none
-#[partial]
 def Markdown.entity_lookup_1371 (name : String) : (Option String) :=
     if (String.beq name "bigstar") then (Option.some "★") else Option.none
-#[partial]
 def Markdown.entity_lookup_1372 (name : String) : (Option String) :=
     if (String.lt name "bigstar") then (Markdown.entity_lookup_1370 name) else (Markdown.entity_lookup_1371 name)
-#[partial]
 def Markdown.entity_lookup_1373 (name : String) : (Option String) :=
     if (String.beq name "bigtriangledown") then (Option.some "▽") else Option.none
-#[partial]
 def Markdown.entity_lookup_1374 (name : String) : (Option String) :=
     if (String.beq name "bigtriangleup") then (Option.some "△") else Option.none
-#[partial]
 def Markdown.entity_lookup_1375 (name : String) : (Option String) :=
     if (String.lt name "bigtriangleup") then (Markdown.entity_lookup_1373 name) else (Markdown.entity_lookup_1374 name)
-#[partial]
 def Markdown.entity_lookup_1376 (name : String) : (Option String) :=
     if (String.lt name "bigtriangledown") then (Markdown.entity_lookup_1372 name) else (Markdown.entity_lookup_1375 name)
-#[partial]
 def Markdown.entity_lookup_1377 (name : String) : (Option String) :=
     if (String.beq name "biguplus") then (Option.some "⨄") else Option.none
-#[partial]
 def Markdown.entity_lookup_1378 (name : String) : (Option String) :=
     if (String.beq name "bigvee") then (Option.some "⋁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1379 (name : String) : (Option String) :=
     if (String.lt name "bigvee") then (Markdown.entity_lookup_1377 name) else (Markdown.entity_lookup_1378 name)
-#[partial]
 def Markdown.entity_lookup_1380 (name : String) : (Option String) :=
     if (String.beq name "bigwedge") then (Option.some "⋀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1381 (name : String) : (Option String) :=
     if (String.beq name "bkarow") then (Option.some "⤍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1382 (name : String) : (Option String) :=
     if (String.beq name "blacklozenge") then (Option.some "⧫") else Option.none
-#[partial]
 def Markdown.entity_lookup_1383 (name : String) : (Option String) :=
     if (String.lt name "blacklozenge") then (Markdown.entity_lookup_1381 name) else (Markdown.entity_lookup_1382 name)
-#[partial]
 def Markdown.entity_lookup_1384 (name : String) : (Option String) :=
     if (String.lt name "bkarow") then (Markdown.entity_lookup_1380 name) else (Markdown.entity_lookup_1383 name)
-#[partial]
 def Markdown.entity_lookup_1385 (name : String) : (Option String) :=
     if (String.lt name "bigwedge") then (Markdown.entity_lookup_1379 name) else (Markdown.entity_lookup_1384 name)
-#[partial]
 def Markdown.entity_lookup_1386 (name : String) : (Option String) :=
     if (String.lt name "biguplus") then (Markdown.entity_lookup_1376 name) else (Markdown.entity_lookup_1385 name)
-#[partial]
 def Markdown.entity_lookup_1387 (name : String) : (Option String) :=
     if (String.lt name "bigsqcup") then (Markdown.entity_lookup_1369 name) else (Markdown.entity_lookup_1386 name)
-#[partial]
 def Markdown.entity_lookup_1388 (name : String) : (Option String) :=
     if (String.lt name "between") then (Markdown.entity_lookup_1354 name) else (Markdown.entity_lookup_1387 name)
-#[partial]
 def Markdown.entity_lookup_1389 (name : String) : (Option String) :=
     if (String.beq name "blacksquare") then (Option.some "▪") else Option.none
-#[partial]
 def Markdown.entity_lookup_1390 (name : String) : (Option String) :=
     if (String.beq name "blacktriangle") then (Option.some "▴") else Option.none
-#[partial]
 def Markdown.entity_lookup_1391 (name : String) : (Option String) :=
     if (String.lt name "blacktriangle") then (Markdown.entity_lookup_1389 name) else (Markdown.entity_lookup_1390 name)
-#[partial]
 def Markdown.entity_lookup_1392 (name : String) : (Option String) :=
     if (String.beq name "blacktriangledown") then (Option.some "▾") else Option.none
-#[partial]
 def Markdown.entity_lookup_1393 (name : String) : (Option String) :=
     if (String.beq name "blacktriangleleft") then (Option.some "◂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1394 (name : String) : (Option String) :=
     if (String.lt name "blacktriangleleft") then (Markdown.entity_lookup_1392 name) else (Markdown.entity_lookup_1393 name)
-#[partial]
 def Markdown.entity_lookup_1395 (name : String) : (Option String) :=
     if (String.lt name "blacktriangledown") then (Markdown.entity_lookup_1391 name) else (Markdown.entity_lookup_1394 name)
-#[partial]
 def Markdown.entity_lookup_1396 (name : String) : (Option String) :=
     if (String.beq name "blacktriangleright") then (Option.some "▸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1397 (name : String) : (Option String) :=
     if (String.beq name "blank") then (Option.some "␣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1398 (name : String) : (Option String) :=
     if (String.lt name "blank") then (Markdown.entity_lookup_1396 name) else (Markdown.entity_lookup_1397 name)
-#[partial]
 def Markdown.entity_lookup_1399 (name : String) : (Option String) :=
     if (String.beq name "blk12") then (Option.some "▒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1400 (name : String) : (Option String) :=
     if (String.beq name "blk14") then (Option.some "░") else Option.none
-#[partial]
 def Markdown.entity_lookup_1401 (name : String) : (Option String) :=
     if (String.lt name "blk14") then (Markdown.entity_lookup_1399 name) else (Markdown.entity_lookup_1400 name)
-#[partial]
 def Markdown.entity_lookup_1402 (name : String) : (Option String) :=
     if (String.lt name "blk12") then (Markdown.entity_lookup_1398 name) else (Markdown.entity_lookup_1401 name)
-#[partial]
 def Markdown.entity_lookup_1403 (name : String) : (Option String) :=
     if (String.lt name "blacktriangleright") then (Markdown.entity_lookup_1395 name) else (Markdown.entity_lookup_1402 name)
-#[partial]
 def Markdown.entity_lookup_1404 (name : String) : (Option String) :=
     if (String.beq name "blk34") then (Option.some "▓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1405 (name : String) : (Option String) :=
     if (String.beq name "block") then (Option.some "█") else Option.none
-#[partial]
 def Markdown.entity_lookup_1406 (name : String) : (Option String) :=
     if (String.lt name "block") then (Markdown.entity_lookup_1404 name) else (Markdown.entity_lookup_1405 name)
-#[partial]
 def Markdown.entity_lookup_1407 (name : String) : (Option String) :=
     if (String.beq name "bne") then (Option.some "=⃥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1408 (name : String) : (Option String) :=
     if (String.beq name "bnequiv") then (Option.some "≡⃥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1409 (name : String) : (Option String) :=
     if (String.lt name "bnequiv") then (Markdown.entity_lookup_1407 name) else (Markdown.entity_lookup_1408 name)
-#[partial]
 def Markdown.entity_lookup_1410 (name : String) : (Option String) :=
     if (String.lt name "bne") then (Markdown.entity_lookup_1406 name) else (Markdown.entity_lookup_1409 name)
-#[partial]
 def Markdown.entity_lookup_1411 (name : String) : (Option String) :=
     if (String.beq name "bnot") then (Option.some "⌐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1412 (name : String) : (Option String) :=
     if (String.beq name "bopf") then (Option.some "𝕓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1413 (name : String) : (Option String) :=
     if (String.lt name "bopf") then (Markdown.entity_lookup_1411 name) else (Markdown.entity_lookup_1412 name)
-#[partial]
 def Markdown.entity_lookup_1414 (name : String) : (Option String) :=
     if (String.beq name "bot") then (Option.some "⊥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1415 (name : String) : (Option String) :=
     if (String.beq name "bottom") then (Option.some "⊥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1416 (name : String) : (Option String) :=
     if (String.lt name "bottom") then (Markdown.entity_lookup_1414 name) else (Markdown.entity_lookup_1415 name)
-#[partial]
 def Markdown.entity_lookup_1417 (name : String) : (Option String) :=
     if (String.lt name "bot") then (Markdown.entity_lookup_1413 name) else (Markdown.entity_lookup_1416 name)
-#[partial]
 def Markdown.entity_lookup_1418 (name : String) : (Option String) :=
     if (String.lt name "bnot") then (Markdown.entity_lookup_1410 name) else (Markdown.entity_lookup_1417 name)
-#[partial]
 def Markdown.entity_lookup_1419 (name : String) : (Option String) :=
     if (String.lt name "blk34") then (Markdown.entity_lookup_1403 name) else (Markdown.entity_lookup_1418 name)
-#[partial]
 def Markdown.entity_lookup_1420 (name : String) : (Option String) :=
     if (String.beq name "bowtie") then (Option.some "⋈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1421 (name : String) : (Option String) :=
     if (String.beq name "boxDL") then (Option.some "╗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1422 (name : String) : (Option String) :=
     if (String.lt name "boxDL") then (Markdown.entity_lookup_1420 name) else (Markdown.entity_lookup_1421 name)
-#[partial]
 def Markdown.entity_lookup_1423 (name : String) : (Option String) :=
     if (String.beq name "boxDR") then (Option.some "╔") else Option.none
-#[partial]
 def Markdown.entity_lookup_1424 (name : String) : (Option String) :=
     if (String.beq name "boxDl") then (Option.some "╖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1425 (name : String) : (Option String) :=
     if (String.lt name "boxDl") then (Markdown.entity_lookup_1423 name) else (Markdown.entity_lookup_1424 name)
-#[partial]
 def Markdown.entity_lookup_1426 (name : String) : (Option String) :=
     if (String.lt name "boxDR") then (Markdown.entity_lookup_1422 name) else (Markdown.entity_lookup_1425 name)
-#[partial]
 def Markdown.entity_lookup_1427 (name : String) : (Option String) :=
     if (String.beq name "boxDr") then (Option.some "╓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1428 (name : String) : (Option String) :=
     if (String.beq name "boxH") then (Option.some "═") else Option.none
-#[partial]
 def Markdown.entity_lookup_1429 (name : String) : (Option String) :=
     if (String.lt name "boxH") then (Markdown.entity_lookup_1427 name) else (Markdown.entity_lookup_1428 name)
-#[partial]
 def Markdown.entity_lookup_1430 (name : String) : (Option String) :=
     if (String.beq name "boxHD") then (Option.some "╦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1431 (name : String) : (Option String) :=
     if (String.beq name "boxHU") then (Option.some "╩") else Option.none
-#[partial]
 def Markdown.entity_lookup_1432 (name : String) : (Option String) :=
     if (String.lt name "boxHU") then (Markdown.entity_lookup_1430 name) else (Markdown.entity_lookup_1431 name)
-#[partial]
 def Markdown.entity_lookup_1433 (name : String) : (Option String) :=
     if (String.lt name "boxHD") then (Markdown.entity_lookup_1429 name) else (Markdown.entity_lookup_1432 name)
-#[partial]
 def Markdown.entity_lookup_1434 (name : String) : (Option String) :=
     if (String.lt name "boxDr") then (Markdown.entity_lookup_1426 name) else (Markdown.entity_lookup_1433 name)
-#[partial]
 def Markdown.entity_lookup_1435 (name : String) : (Option String) :=
     if (String.beq name "boxHd") then (Option.some "╤") else Option.none
-#[partial]
 def Markdown.entity_lookup_1436 (name : String) : (Option String) :=
     if (String.beq name "boxHu") then (Option.some "╧") else Option.none
-#[partial]
 def Markdown.entity_lookup_1437 (name : String) : (Option String) :=
     if (String.lt name "boxHu") then (Markdown.entity_lookup_1435 name) else (Markdown.entity_lookup_1436 name)
-#[partial]
 def Markdown.entity_lookup_1438 (name : String) : (Option String) :=
     if (String.beq name "boxUL") then (Option.some "╝") else Option.none
-#[partial]
 def Markdown.entity_lookup_1439 (name : String) : (Option String) :=
     if (String.beq name "boxUR") then (Option.some "╚") else Option.none
-#[partial]
 def Markdown.entity_lookup_1440 (name : String) : (Option String) :=
     if (String.lt name "boxUR") then (Markdown.entity_lookup_1438 name) else (Markdown.entity_lookup_1439 name)
-#[partial]
 def Markdown.entity_lookup_1441 (name : String) : (Option String) :=
     if (String.lt name "boxUL") then (Markdown.entity_lookup_1437 name) else (Markdown.entity_lookup_1440 name)
-#[partial]
 def Markdown.entity_lookup_1442 (name : String) : (Option String) :=
     if (String.beq name "boxUl") then (Option.some "╜") else Option.none
-#[partial]
 def Markdown.entity_lookup_1443 (name : String) : (Option String) :=
     if (String.beq name "boxUr") then (Option.some "╙") else Option.none
-#[partial]
 def Markdown.entity_lookup_1444 (name : String) : (Option String) :=
     if (String.lt name "boxUr") then (Markdown.entity_lookup_1442 name) else (Markdown.entity_lookup_1443 name)
-#[partial]
 def Markdown.entity_lookup_1445 (name : String) : (Option String) :=
     if (String.beq name "boxV") then (Option.some "║") else Option.none
-#[partial]
 def Markdown.entity_lookup_1446 (name : String) : (Option String) :=
     if (String.beq name "boxVH") then (Option.some "╬") else Option.none
-#[partial]
 def Markdown.entity_lookup_1447 (name : String) : (Option String) :=
     if (String.beq name "boxVL") then (Option.some "╣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1448 (name : String) : (Option String) :=
     if (String.lt name "boxVL") then (Markdown.entity_lookup_1446 name) else (Markdown.entity_lookup_1447 name)
-#[partial]
 def Markdown.entity_lookup_1449 (name : String) : (Option String) :=
     if (String.lt name "boxVH") then (Markdown.entity_lookup_1445 name) else (Markdown.entity_lookup_1448 name)
-#[partial]
 def Markdown.entity_lookup_1450 (name : String) : (Option String) :=
     if (String.lt name "boxV") then (Markdown.entity_lookup_1444 name) else (Markdown.entity_lookup_1449 name)
-#[partial]
 def Markdown.entity_lookup_1451 (name : String) : (Option String) :=
     if (String.lt name "boxUl") then (Markdown.entity_lookup_1441 name) else (Markdown.entity_lookup_1450 name)
-#[partial]
 def Markdown.entity_lookup_1452 (name : String) : (Option String) :=
     if (String.lt name "boxHd") then (Markdown.entity_lookup_1434 name) else (Markdown.entity_lookup_1451 name)
-#[partial]
 def Markdown.entity_lookup_1453 (name : String) : (Option String) :=
     if (String.lt name "bowtie") then (Markdown.entity_lookup_1419 name) else (Markdown.entity_lookup_1452 name)
-#[partial]
 def Markdown.entity_lookup_1454 (name : String) : (Option String) :=
     if (String.lt name "blacksquare") then (Markdown.entity_lookup_1388 name) else (Markdown.entity_lookup_1453 name)
-#[partial]
 def Markdown.entity_lookup_1455 (name : String) : (Option String) :=
     if (String.beq name "boxVR") then (Option.some "╠") else Option.none
-#[partial]
 def Markdown.entity_lookup_1456 (name : String) : (Option String) :=
     if (String.beq name "boxVh") then (Option.some "╫") else Option.none
-#[partial]
 def Markdown.entity_lookup_1457 (name : String) : (Option String) :=
     if (String.lt name "boxVh") then (Markdown.entity_lookup_1455 name) else (Markdown.entity_lookup_1456 name)
-#[partial]
 def Markdown.entity_lookup_1458 (name : String) : (Option String) :=
     if (String.beq name "boxVl") then (Option.some "╢") else Option.none
-#[partial]
 def Markdown.entity_lookup_1459 (name : String) : (Option String) :=
     if (String.beq name "boxVr") then (Option.some "╟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1460 (name : String) : (Option String) :=
     if (String.lt name "boxVr") then (Markdown.entity_lookup_1458 name) else (Markdown.entity_lookup_1459 name)
-#[partial]
 def Markdown.entity_lookup_1461 (name : String) : (Option String) :=
     if (String.lt name "boxVl") then (Markdown.entity_lookup_1457 name) else (Markdown.entity_lookup_1460 name)
-#[partial]
 def Markdown.entity_lookup_1462 (name : String) : (Option String) :=
     if (String.beq name "boxbox") then (Option.some "⧉") else Option.none
-#[partial]
 def Markdown.entity_lookup_1463 (name : String) : (Option String) :=
     if (String.beq name "boxdL") then (Option.some "╕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1464 (name : String) : (Option String) :=
     if (String.lt name "boxdL") then (Markdown.entity_lookup_1462 name) else (Markdown.entity_lookup_1463 name)
-#[partial]
 def Markdown.entity_lookup_1465 (name : String) : (Option String) :=
     if (String.beq name "boxdR") then (Option.some "╒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1466 (name : String) : (Option String) :=
     if (String.beq name "boxdl") then (Option.some "┐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1467 (name : String) : (Option String) :=
     if (String.lt name "boxdl") then (Markdown.entity_lookup_1465 name) else (Markdown.entity_lookup_1466 name)
-#[partial]
 def Markdown.entity_lookup_1468 (name : String) : (Option String) :=
     if (String.lt name "boxdR") then (Markdown.entity_lookup_1464 name) else (Markdown.entity_lookup_1467 name)
-#[partial]
 def Markdown.entity_lookup_1469 (name : String) : (Option String) :=
     if (String.lt name "boxbox") then (Markdown.entity_lookup_1461 name) else (Markdown.entity_lookup_1468 name)
-#[partial]
 def Markdown.entity_lookup_1470 (name : String) : (Option String) :=
     if (String.beq name "boxdr") then (Option.some "┌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1471 (name : String) : (Option String) :=
     if (String.beq name "boxh") then (Option.some "─") else Option.none
-#[partial]
 def Markdown.entity_lookup_1472 (name : String) : (Option String) :=
     if (String.lt name "boxh") then (Markdown.entity_lookup_1470 name) else (Markdown.entity_lookup_1471 name)
-#[partial]
 def Markdown.entity_lookup_1473 (name : String) : (Option String) :=
     if (String.beq name "boxhD") then (Option.some "╥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1474 (name : String) : (Option String) :=
     if (String.beq name "boxhU") then (Option.some "╨") else Option.none
-#[partial]
 def Markdown.entity_lookup_1475 (name : String) : (Option String) :=
     if (String.lt name "boxhU") then (Markdown.entity_lookup_1473 name) else (Markdown.entity_lookup_1474 name)
-#[partial]
 def Markdown.entity_lookup_1476 (name : String) : (Option String) :=
     if (String.lt name "boxhD") then (Markdown.entity_lookup_1472 name) else (Markdown.entity_lookup_1475 name)
-#[partial]
 def Markdown.entity_lookup_1477 (name : String) : (Option String) :=
     if (String.beq name "boxhd") then (Option.some "┬") else Option.none
-#[partial]
 def Markdown.entity_lookup_1478 (name : String) : (Option String) :=
     if (String.beq name "boxhu") then (Option.some "┴") else Option.none
-#[partial]
 def Markdown.entity_lookup_1479 (name : String) : (Option String) :=
     if (String.lt name "boxhu") then (Markdown.entity_lookup_1477 name) else (Markdown.entity_lookup_1478 name)
-#[partial]
 def Markdown.entity_lookup_1480 (name : String) : (Option String) :=
     if (String.beq name "boxminus") then (Option.some "⊟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1481 (name : String) : (Option String) :=
     if (String.beq name "boxplus") then (Option.some "⊞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1482 (name : String) : (Option String) :=
     if (String.lt name "boxplus") then (Markdown.entity_lookup_1480 name) else (Markdown.entity_lookup_1481 name)
-#[partial]
 def Markdown.entity_lookup_1483 (name : String) : (Option String) :=
     if (String.lt name "boxminus") then (Markdown.entity_lookup_1479 name) else (Markdown.entity_lookup_1482 name)
-#[partial]
 def Markdown.entity_lookup_1484 (name : String) : (Option String) :=
     if (String.lt name "boxhd") then (Markdown.entity_lookup_1476 name) else (Markdown.entity_lookup_1483 name)
-#[partial]
 def Markdown.entity_lookup_1485 (name : String) : (Option String) :=
     if (String.lt name "boxdr") then (Markdown.entity_lookup_1469 name) else (Markdown.entity_lookup_1484 name)
-#[partial]
 def Markdown.entity_lookup_1486 (name : String) : (Option String) :=
     if (String.beq name "boxtimes") then (Option.some "⊠") else Option.none
-#[partial]
 def Markdown.entity_lookup_1487 (name : String) : (Option String) :=
     if (String.beq name "boxuL") then (Option.some "╛") else Option.none
-#[partial]
 def Markdown.entity_lookup_1488 (name : String) : (Option String) :=
     if (String.lt name "boxuL") then (Markdown.entity_lookup_1486 name) else (Markdown.entity_lookup_1487 name)
-#[partial]
 def Markdown.entity_lookup_1489 (name : String) : (Option String) :=
     if (String.beq name "boxuR") then (Option.some "╘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1490 (name : String) : (Option String) :=
     if (String.beq name "boxul") then (Option.some "┘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1491 (name : String) : (Option String) :=
     if (String.lt name "boxul") then (Markdown.entity_lookup_1489 name) else (Markdown.entity_lookup_1490 name)
-#[partial]
 def Markdown.entity_lookup_1492 (name : String) : (Option String) :=
     if (String.lt name "boxuR") then (Markdown.entity_lookup_1488 name) else (Markdown.entity_lookup_1491 name)
-#[partial]
 def Markdown.entity_lookup_1493 (name : String) : (Option String) :=
     if (String.beq name "boxur") then (Option.some "└") else Option.none
-#[partial]
 def Markdown.entity_lookup_1494 (name : String) : (Option String) :=
     if (String.beq name "boxv") then (Option.some "│") else Option.none
-#[partial]
 def Markdown.entity_lookup_1495 (name : String) : (Option String) :=
     if (String.lt name "boxv") then (Markdown.entity_lookup_1493 name) else (Markdown.entity_lookup_1494 name)
-#[partial]
 def Markdown.entity_lookup_1496 (name : String) : (Option String) :=
     if (String.beq name "boxvH") then (Option.some "╪") else Option.none
-#[partial]
 def Markdown.entity_lookup_1497 (name : String) : (Option String) :=
     if (String.beq name "boxvL") then (Option.some "╡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1498 (name : String) : (Option String) :=
     if (String.lt name "boxvL") then (Markdown.entity_lookup_1496 name) else (Markdown.entity_lookup_1497 name)
-#[partial]
 def Markdown.entity_lookup_1499 (name : String) : (Option String) :=
     if (String.lt name "boxvH") then (Markdown.entity_lookup_1495 name) else (Markdown.entity_lookup_1498 name)
-#[partial]
 def Markdown.entity_lookup_1500 (name : String) : (Option String) :=
     if (String.lt name "boxur") then (Markdown.entity_lookup_1492 name) else (Markdown.entity_lookup_1499 name)
-#[partial]
 def Markdown.entity_lookup_1501 (name : String) : (Option String) :=
     if (String.beq name "boxvR") then (Option.some "╞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1502 (name : String) : (Option String) :=
     if (String.beq name "boxvh") then (Option.some "┼") else Option.none
-#[partial]
 def Markdown.entity_lookup_1503 (name : String) : (Option String) :=
     if (String.lt name "boxvh") then (Markdown.entity_lookup_1501 name) else (Markdown.entity_lookup_1502 name)
-#[partial]
 def Markdown.entity_lookup_1504 (name : String) : (Option String) :=
     if (String.beq name "boxvl") then (Option.some "┤") else Option.none
-#[partial]
 def Markdown.entity_lookup_1505 (name : String) : (Option String) :=
     if (String.beq name "boxvr") then (Option.some "├") else Option.none
-#[partial]
 def Markdown.entity_lookup_1506 (name : String) : (Option String) :=
     if (String.lt name "boxvr") then (Markdown.entity_lookup_1504 name) else (Markdown.entity_lookup_1505 name)
-#[partial]
 def Markdown.entity_lookup_1507 (name : String) : (Option String) :=
     if (String.lt name "boxvl") then (Markdown.entity_lookup_1503 name) else (Markdown.entity_lookup_1506 name)
-#[partial]
 def Markdown.entity_lookup_1508 (name : String) : (Option String) :=
     if (String.beq name "bprime") then (Option.some "‵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1509 (name : String) : (Option String) :=
     if (String.beq name "breve") then (Option.some "˘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1510 (name : String) : (Option String) :=
     if (String.lt name "breve") then (Markdown.entity_lookup_1508 name) else (Markdown.entity_lookup_1509 name)
-#[partial]
 def Markdown.entity_lookup_1511 (name : String) : (Option String) :=
     if (String.beq name "brvbar") then (Option.some "¦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1512 (name : String) : (Option String) :=
     if (String.beq name "bscr") then (Option.some "𝒷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1513 (name : String) : (Option String) :=
     if (String.beq name "bsemi") then (Option.some "⁏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1514 (name : String) : (Option String) :=
     if (String.lt name "bsemi") then (Markdown.entity_lookup_1512 name) else (Markdown.entity_lookup_1513 name)
-#[partial]
 def Markdown.entity_lookup_1515 (name : String) : (Option String) :=
     if (String.lt name "bscr") then (Markdown.entity_lookup_1511 name) else (Markdown.entity_lookup_1514 name)
-#[partial]
 def Markdown.entity_lookup_1516 (name : String) : (Option String) :=
     if (String.lt name "brvbar") then (Markdown.entity_lookup_1510 name) else (Markdown.entity_lookup_1515 name)
-#[partial]
 def Markdown.entity_lookup_1517 (name : String) : (Option String) :=
     if (String.lt name "bprime") then (Markdown.entity_lookup_1507 name) else (Markdown.entity_lookup_1516 name)
-#[partial]
 def Markdown.entity_lookup_1518 (name : String) : (Option String) :=
     if (String.lt name "boxvR") then (Markdown.entity_lookup_1500 name) else (Markdown.entity_lookup_1517 name)
-#[partial]
 def Markdown.entity_lookup_1519 (name : String) : (Option String) :=
     if (String.lt name "boxtimes") then (Markdown.entity_lookup_1485 name) else (Markdown.entity_lookup_1518 name)
-#[partial]
 def Markdown.entity_lookup_1520 (name : String) : (Option String) :=
     if (String.beq name "bsim") then (Option.some "∽") else Option.none
-#[partial]
 def Markdown.entity_lookup_1521 (name : String) : (Option String) :=
     if (String.beq name "bsime") then (Option.some "⋍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1522 (name : String) : (Option String) :=
     if (String.lt name "bsime") then (Markdown.entity_lookup_1520 name) else (Markdown.entity_lookup_1521 name)
-#[partial]
 def Markdown.entity_lookup_1523 (name : String) : (Option String) :=
     if (String.beq name "bsol") then (Option.some "\\") else Option.none
-#[partial]
 def Markdown.entity_lookup_1524 (name : String) : (Option String) :=
     if (String.beq name "bsolb") then (Option.some "⧅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1525 (name : String) : (Option String) :=
     if (String.lt name "bsolb") then (Markdown.entity_lookup_1523 name) else (Markdown.entity_lookup_1524 name)
-#[partial]
 def Markdown.entity_lookup_1526 (name : String) : (Option String) :=
     if (String.lt name "bsol") then (Markdown.entity_lookup_1522 name) else (Markdown.entity_lookup_1525 name)
-#[partial]
 def Markdown.entity_lookup_1527 (name : String) : (Option String) :=
     if (String.beq name "bsolhsub") then (Option.some "⟈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1528 (name : String) : (Option String) :=
     if (String.beq name "bull") then (Option.some "•") else Option.none
-#[partial]
 def Markdown.entity_lookup_1529 (name : String) : (Option String) :=
     if (String.lt name "bull") then (Markdown.entity_lookup_1527 name) else (Markdown.entity_lookup_1528 name)
-#[partial]
 def Markdown.entity_lookup_1530 (name : String) : (Option String) :=
     if (String.beq name "bullet") then (Option.some "•") else Option.none
-#[partial]
 def Markdown.entity_lookup_1531 (name : String) : (Option String) :=
     if (String.beq name "bump") then (Option.some "≎") else Option.none
-#[partial]
 def Markdown.entity_lookup_1532 (name : String) : (Option String) :=
     if (String.lt name "bump") then (Markdown.entity_lookup_1530 name) else (Markdown.entity_lookup_1531 name)
-#[partial]
 def Markdown.entity_lookup_1533 (name : String) : (Option String) :=
     if (String.lt name "bullet") then (Markdown.entity_lookup_1529 name) else (Markdown.entity_lookup_1532 name)
-#[partial]
 def Markdown.entity_lookup_1534 (name : String) : (Option String) :=
     if (String.lt name "bsolhsub") then (Markdown.entity_lookup_1526 name) else (Markdown.entity_lookup_1533 name)
-#[partial]
 def Markdown.entity_lookup_1535 (name : String) : (Option String) :=
     if (String.beq name "bumpE") then (Option.some "⪮") else Option.none
-#[partial]
 def Markdown.entity_lookup_1536 (name : String) : (Option String) :=
     if (String.beq name "bumpe") then (Option.some "≏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1537 (name : String) : (Option String) :=
     if (String.lt name "bumpe") then (Markdown.entity_lookup_1535 name) else (Markdown.entity_lookup_1536 name)
-#[partial]
 def Markdown.entity_lookup_1538 (name : String) : (Option String) :=
     if (String.beq name "bumpeq") then (Option.some "≏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1539 (name : String) : (Option String) :=
     if (String.beq name "cacute") then (Option.some "ć") else Option.none
-#[partial]
 def Markdown.entity_lookup_1540 (name : String) : (Option String) :=
     if (String.lt name "cacute") then (Markdown.entity_lookup_1538 name) else (Markdown.entity_lookup_1539 name)
-#[partial]
 def Markdown.entity_lookup_1541 (name : String) : (Option String) :=
     if (String.lt name "bumpeq") then (Markdown.entity_lookup_1537 name) else (Markdown.entity_lookup_1540 name)
-#[partial]
 def Markdown.entity_lookup_1542 (name : String) : (Option String) :=
     if (String.beq name "cap") then (Option.some "∩") else Option.none
-#[partial]
 def Markdown.entity_lookup_1543 (name : String) : (Option String) :=
     if (String.beq name "capand") then (Option.some "⩄") else Option.none
-#[partial]
 def Markdown.entity_lookup_1544 (name : String) : (Option String) :=
     if (String.lt name "capand") then (Markdown.entity_lookup_1542 name) else (Markdown.entity_lookup_1543 name)
-#[partial]
 def Markdown.entity_lookup_1545 (name : String) : (Option String) :=
     if (String.beq name "capbrcup") then (Option.some "⩉") else Option.none
-#[partial]
 def Markdown.entity_lookup_1546 (name : String) : (Option String) :=
     if (String.beq name "capcap") then (Option.some "⩋") else Option.none
-#[partial]
 def Markdown.entity_lookup_1547 (name : String) : (Option String) :=
     if (String.beq name "capcup") then (Option.some "⩇") else Option.none
-#[partial]
 def Markdown.entity_lookup_1548 (name : String) : (Option String) :=
     if (String.lt name "capcup") then (Markdown.entity_lookup_1546 name) else (Markdown.entity_lookup_1547 name)
-#[partial]
 def Markdown.entity_lookup_1549 (name : String) : (Option String) :=
     if (String.lt name "capcap") then (Markdown.entity_lookup_1545 name) else (Markdown.entity_lookup_1548 name)
-#[partial]
 def Markdown.entity_lookup_1550 (name : String) : (Option String) :=
     if (String.lt name "capbrcup") then (Markdown.entity_lookup_1544 name) else (Markdown.entity_lookup_1549 name)
-#[partial]
 def Markdown.entity_lookup_1551 (name : String) : (Option String) :=
     if (String.lt name "cap") then (Markdown.entity_lookup_1541 name) else (Markdown.entity_lookup_1550 name)
-#[partial]
 def Markdown.entity_lookup_1552 (name : String) : (Option String) :=
     if (String.lt name "bumpE") then (Markdown.entity_lookup_1534 name) else (Markdown.entity_lookup_1551 name)
-#[partial]
 def Markdown.entity_lookup_1553 (name : String) : (Option String) :=
     if (String.beq name "capdot") then (Option.some "⩀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1554 (name : String) : (Option String) :=
     if (String.beq name "caps") then (Option.some "∩︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1555 (name : String) : (Option String) :=
     if (String.lt name "caps") then (Markdown.entity_lookup_1553 name) else (Markdown.entity_lookup_1554 name)
-#[partial]
 def Markdown.entity_lookup_1556 (name : String) : (Option String) :=
     if (String.beq name "caret") then (Option.some "⁁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1557 (name : String) : (Option String) :=
     if (String.beq name "caron") then (Option.some "ˇ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1558 (name : String) : (Option String) :=
     if (String.lt name "caron") then (Markdown.entity_lookup_1556 name) else (Markdown.entity_lookup_1557 name)
-#[partial]
 def Markdown.entity_lookup_1559 (name : String) : (Option String) :=
     if (String.lt name "caret") then (Markdown.entity_lookup_1555 name) else (Markdown.entity_lookup_1558 name)
-#[partial]
 def Markdown.entity_lookup_1560 (name : String) : (Option String) :=
     if (String.beq name "ccaps") then (Option.some "⩍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1561 (name : String) : (Option String) :=
     if (String.beq name "ccaron") then (Option.some "č") else Option.none
-#[partial]
 def Markdown.entity_lookup_1562 (name : String) : (Option String) :=
     if (String.lt name "ccaron") then (Markdown.entity_lookup_1560 name) else (Markdown.entity_lookup_1561 name)
-#[partial]
 def Markdown.entity_lookup_1563 (name : String) : (Option String) :=
     if (String.beq name "ccedil") then (Option.some "ç") else Option.none
-#[partial]
 def Markdown.entity_lookup_1564 (name : String) : (Option String) :=
     if (String.beq name "ccirc") then (Option.some "ĉ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1565 (name : String) : (Option String) :=
     if (String.lt name "ccirc") then (Markdown.entity_lookup_1563 name) else (Markdown.entity_lookup_1564 name)
-#[partial]
 def Markdown.entity_lookup_1566 (name : String) : (Option String) :=
     if (String.lt name "ccedil") then (Markdown.entity_lookup_1562 name) else (Markdown.entity_lookup_1565 name)
-#[partial]
 def Markdown.entity_lookup_1567 (name : String) : (Option String) :=
     if (String.lt name "ccaps") then (Markdown.entity_lookup_1559 name) else (Markdown.entity_lookup_1566 name)
-#[partial]
 def Markdown.entity_lookup_1568 (name : String) : (Option String) :=
     if (String.beq name "ccups") then (Option.some "⩌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1569 (name : String) : (Option String) :=
     if (String.beq name "ccupssm") then (Option.some "⩐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1570 (name : String) : (Option String) :=
     if (String.lt name "ccupssm") then (Markdown.entity_lookup_1568 name) else (Markdown.entity_lookup_1569 name)
-#[partial]
 def Markdown.entity_lookup_1571 (name : String) : (Option String) :=
     if (String.beq name "cdot") then (Option.some "ċ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1572 (name : String) : (Option String) :=
     if (String.beq name "cedil") then (Option.some "¸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1573 (name : String) : (Option String) :=
     if (String.lt name "cedil") then (Markdown.entity_lookup_1571 name) else (Markdown.entity_lookup_1572 name)
-#[partial]
 def Markdown.entity_lookup_1574 (name : String) : (Option String) :=
     if (String.lt name "cdot") then (Markdown.entity_lookup_1570 name) else (Markdown.entity_lookup_1573 name)
-#[partial]
 def Markdown.entity_lookup_1575 (name : String) : (Option String) :=
     if (String.beq name "cemptyv") then (Option.some "⦲") else Option.none
-#[partial]
 def Markdown.entity_lookup_1576 (name : String) : (Option String) :=
     if (String.beq name "cent") then (Option.some "¢") else Option.none
-#[partial]
 def Markdown.entity_lookup_1577 (name : String) : (Option String) :=
     if (String.lt name "cent") then (Markdown.entity_lookup_1575 name) else (Markdown.entity_lookup_1576 name)
-#[partial]
 def Markdown.entity_lookup_1578 (name : String) : (Option String) :=
     if (String.beq name "centerdot") then (Option.some "·") else Option.none
-#[partial]
 def Markdown.entity_lookup_1579 (name : String) : (Option String) :=
     if (String.beq name "cfr") then (Option.some "𝔠") else Option.none
-#[partial]
 def Markdown.entity_lookup_1580 (name : String) : (Option String) :=
     if (String.beq name "chcy") then (Option.some "ч") else Option.none
-#[partial]
 def Markdown.entity_lookup_1581 (name : String) : (Option String) :=
     if (String.lt name "chcy") then (Markdown.entity_lookup_1579 name) else (Markdown.entity_lookup_1580 name)
-#[partial]
 def Markdown.entity_lookup_1582 (name : String) : (Option String) :=
     if (String.lt name "cfr") then (Markdown.entity_lookup_1578 name) else (Markdown.entity_lookup_1581 name)
-#[partial]
 def Markdown.entity_lookup_1583 (name : String) : (Option String) :=
     if (String.lt name "centerdot") then (Markdown.entity_lookup_1577 name) else (Markdown.entity_lookup_1582 name)
-#[partial]
 def Markdown.entity_lookup_1584 (name : String) : (Option String) :=
     if (String.lt name "cemptyv") then (Markdown.entity_lookup_1574 name) else (Markdown.entity_lookup_1583 name)
-#[partial]
 def Markdown.entity_lookup_1585 (name : String) : (Option String) :=
     if (String.lt name "ccups") then (Markdown.entity_lookup_1567 name) else (Markdown.entity_lookup_1584 name)
-#[partial]
 def Markdown.entity_lookup_1586 (name : String) : (Option String) :=
     if (String.lt name "capdot") then (Markdown.entity_lookup_1552 name) else (Markdown.entity_lookup_1585 name)
-#[partial]
 def Markdown.entity_lookup_1587 (name : String) : (Option String) :=
     if (String.lt name "bsim") then (Markdown.entity_lookup_1519 name) else (Markdown.entity_lookup_1586 name)
-#[partial]
 def Markdown.entity_lookup_1588 (name : String) : (Option String) :=
     if (String.lt name "boxVR") then (Markdown.entity_lookup_1454 name) else (Markdown.entity_lookup_1587 name)
-#[partial]
 def Markdown.entity_lookup_1589 (name : String) : (Option String) :=
     if (String.lt name "backsimeq") then (Markdown.entity_lookup_1323 name) else (Markdown.entity_lookup_1588 name)
-#[partial]
 def Markdown.entity_lookup_1590 (name : String) : (Option String) :=
     if (String.beq name "check") then (Option.some "✓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1591 (name : String) : (Option String) :=
     if (String.beq name "checkmark") then (Option.some "✓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1592 (name : String) : (Option String) :=
     if (String.lt name "checkmark") then (Markdown.entity_lookup_1590 name) else (Markdown.entity_lookup_1591 name)
-#[partial]
 def Markdown.entity_lookup_1593 (name : String) : (Option String) :=
     if (String.beq name "chi") then (Option.some "χ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1594 (name : String) : (Option String) :=
     if (String.beq name "cir") then (Option.some "○") else Option.none
-#[partial]
 def Markdown.entity_lookup_1595 (name : String) : (Option String) :=
     if (String.lt name "cir") then (Markdown.entity_lookup_1593 name) else (Markdown.entity_lookup_1594 name)
-#[partial]
 def Markdown.entity_lookup_1596 (name : String) : (Option String) :=
     if (String.lt name "chi") then (Markdown.entity_lookup_1592 name) else (Markdown.entity_lookup_1595 name)
-#[partial]
 def Markdown.entity_lookup_1597 (name : String) : (Option String) :=
     if (String.beq name "cirE") then (Option.some "⧃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1598 (name : String) : (Option String) :=
     if (String.beq name "circ") then (Option.some "ˆ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1599 (name : String) : (Option String) :=
     if (String.lt name "circ") then (Markdown.entity_lookup_1597 name) else (Markdown.entity_lookup_1598 name)
-#[partial]
 def Markdown.entity_lookup_1600 (name : String) : (Option String) :=
     if (String.beq name "circeq") then (Option.some "≗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1601 (name : String) : (Option String) :=
     if (String.beq name "circlearrowleft") then (Option.some "↺") else Option.none
-#[partial]
 def Markdown.entity_lookup_1602 (name : String) : (Option String) :=
     if (String.lt name "circlearrowleft") then (Markdown.entity_lookup_1600 name) else (Markdown.entity_lookup_1601 name)
-#[partial]
 def Markdown.entity_lookup_1603 (name : String) : (Option String) :=
     if (String.lt name "circeq") then (Markdown.entity_lookup_1599 name) else (Markdown.entity_lookup_1602 name)
-#[partial]
 def Markdown.entity_lookup_1604 (name : String) : (Option String) :=
     if (String.lt name "cirE") then (Markdown.entity_lookup_1596 name) else (Markdown.entity_lookup_1603 name)
-#[partial]
 def Markdown.entity_lookup_1605 (name : String) : (Option String) :=
     if (String.beq name "circlearrowright") then (Option.some "↻") else Option.none
-#[partial]
 def Markdown.entity_lookup_1606 (name : String) : (Option String) :=
     if (String.beq name "circledR") then (Option.some "®") else Option.none
-#[partial]
 def Markdown.entity_lookup_1607 (name : String) : (Option String) :=
     if (String.lt name "circledR") then (Markdown.entity_lookup_1605 name) else (Markdown.entity_lookup_1606 name)
-#[partial]
 def Markdown.entity_lookup_1608 (name : String) : (Option String) :=
     if (String.beq name "circledS") then (Option.some "Ⓢ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1609 (name : String) : (Option String) :=
     if (String.beq name "circledast") then (Option.some "⊛") else Option.none
-#[partial]
 def Markdown.entity_lookup_1610 (name : String) : (Option String) :=
     if (String.lt name "circledast") then (Markdown.entity_lookup_1608 name) else (Markdown.entity_lookup_1609 name)
-#[partial]
 def Markdown.entity_lookup_1611 (name : String) : (Option String) :=
     if (String.lt name "circledS") then (Markdown.entity_lookup_1607 name) else (Markdown.entity_lookup_1610 name)
-#[partial]
 def Markdown.entity_lookup_1612 (name : String) : (Option String) :=
     if (String.beq name "circledcirc") then (Option.some "⊚") else Option.none
-#[partial]
 def Markdown.entity_lookup_1613 (name : String) : (Option String) :=
     if (String.beq name "circleddash") then (Option.some "⊝") else Option.none
-#[partial]
 def Markdown.entity_lookup_1614 (name : String) : (Option String) :=
     if (String.lt name "circleddash") then (Markdown.entity_lookup_1612 name) else (Markdown.entity_lookup_1613 name)
-#[partial]
 def Markdown.entity_lookup_1615 (name : String) : (Option String) :=
     if (String.beq name "cire") then (Option.some "≗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1616 (name : String) : (Option String) :=
     if (String.beq name "cirfnint") then (Option.some "⨐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1617 (name : String) : (Option String) :=
     if (String.lt name "cirfnint") then (Markdown.entity_lookup_1615 name) else (Markdown.entity_lookup_1616 name)
-#[partial]
 def Markdown.entity_lookup_1618 (name : String) : (Option String) :=
     if (String.lt name "cire") then (Markdown.entity_lookup_1614 name) else (Markdown.entity_lookup_1617 name)
-#[partial]
 def Markdown.entity_lookup_1619 (name : String) : (Option String) :=
     if (String.lt name "circledcirc") then (Markdown.entity_lookup_1611 name) else (Markdown.entity_lookup_1618 name)
-#[partial]
 def Markdown.entity_lookup_1620 (name : String) : (Option String) :=
     if (String.lt name "circlearrowright") then (Markdown.entity_lookup_1604 name) else (Markdown.entity_lookup_1619 name)
-#[partial]
 def Markdown.entity_lookup_1621 (name : String) : (Option String) :=
     if (String.beq name "cirmid") then (Option.some "⫯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1622 (name : String) : (Option String) :=
     if (String.beq name "cirscir") then (Option.some "⧂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1623 (name : String) : (Option String) :=
     if (String.lt name "cirscir") then (Markdown.entity_lookup_1621 name) else (Markdown.entity_lookup_1622 name)
-#[partial]
 def Markdown.entity_lookup_1624 (name : String) : (Option String) :=
     if (String.beq name "clubs") then (Option.some "♣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1625 (name : String) : (Option String) :=
     if (String.beq name "clubsuit") then (Option.some "♣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1626 (name : String) : (Option String) :=
     if (String.lt name "clubsuit") then (Markdown.entity_lookup_1624 name) else (Markdown.entity_lookup_1625 name)
-#[partial]
 def Markdown.entity_lookup_1627 (name : String) : (Option String) :=
     if (String.lt name "clubs") then (Markdown.entity_lookup_1623 name) else (Markdown.entity_lookup_1626 name)
-#[partial]
 def Markdown.entity_lookup_1628 (name : String) : (Option String) :=
     if (String.beq name "colon") then (Option.some ":") else Option.none
-#[partial]
 def Markdown.entity_lookup_1629 (name : String) : (Option String) :=
     if (String.beq name "colone") then (Option.some "≔") else Option.none
-#[partial]
 def Markdown.entity_lookup_1630 (name : String) : (Option String) :=
     if (String.lt name "colone") then (Markdown.entity_lookup_1628 name) else (Markdown.entity_lookup_1629 name)
-#[partial]
 def Markdown.entity_lookup_1631 (name : String) : (Option String) :=
     if (String.beq name "coloneq") then (Option.some "≔") else Option.none
-#[partial]
 def Markdown.entity_lookup_1632 (name : String) : (Option String) :=
     if (String.beq name "comma") then (Option.some ",") else Option.none
-#[partial]
 def Markdown.entity_lookup_1633 (name : String) : (Option String) :=
     if (String.lt name "comma") then (Markdown.entity_lookup_1631 name) else (Markdown.entity_lookup_1632 name)
-#[partial]
 def Markdown.entity_lookup_1634 (name : String) : (Option String) :=
     if (String.lt name "coloneq") then (Markdown.entity_lookup_1630 name) else (Markdown.entity_lookup_1633 name)
-#[partial]
 def Markdown.entity_lookup_1635 (name : String) : (Option String) :=
     if (String.lt name "colon") then (Markdown.entity_lookup_1627 name) else (Markdown.entity_lookup_1634 name)
-#[partial]
 def Markdown.entity_lookup_1636 (name : String) : (Option String) :=
     if (String.beq name "commat") then (Option.some "@") else Option.none
-#[partial]
 def Markdown.entity_lookup_1637 (name : String) : (Option String) :=
     if (String.beq name "comp") then (Option.some "∁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1638 (name : String) : (Option String) :=
     if (String.lt name "comp") then (Markdown.entity_lookup_1636 name) else (Markdown.entity_lookup_1637 name)
-#[partial]
 def Markdown.entity_lookup_1639 (name : String) : (Option String) :=
     if (String.beq name "compfn") then (Option.some "∘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1640 (name : String) : (Option String) :=
     if (String.beq name "complement") then (Option.some "∁") else Option.none
-#[partial]
 def Markdown.entity_lookup_1641 (name : String) : (Option String) :=
     if (String.lt name "complement") then (Markdown.entity_lookup_1639 name) else (Markdown.entity_lookup_1640 name)
-#[partial]
 def Markdown.entity_lookup_1642 (name : String) : (Option String) :=
     if (String.lt name "compfn") then (Markdown.entity_lookup_1638 name) else (Markdown.entity_lookup_1641 name)
-#[partial]
 def Markdown.entity_lookup_1643 (name : String) : (Option String) :=
     if (String.beq name "complexes") then (Option.some "ℂ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1644 (name : String) : (Option String) :=
     if (String.beq name "cong") then (Option.some "≅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1645 (name : String) : (Option String) :=
     if (String.lt name "cong") then (Markdown.entity_lookup_1643 name) else (Markdown.entity_lookup_1644 name)
-#[partial]
 def Markdown.entity_lookup_1646 (name : String) : (Option String) :=
     if (String.beq name "congdot") then (Option.some "⩭") else Option.none
-#[partial]
 def Markdown.entity_lookup_1647 (name : String) : (Option String) :=
     if (String.beq name "conint") then (Option.some "∮") else Option.none
-#[partial]
 def Markdown.entity_lookup_1648 (name : String) : (Option String) :=
     if (String.beq name "copf") then (Option.some "𝕔") else Option.none
-#[partial]
 def Markdown.entity_lookup_1649 (name : String) : (Option String) :=
     if (String.lt name "copf") then (Markdown.entity_lookup_1647 name) else (Markdown.entity_lookup_1648 name)
-#[partial]
 def Markdown.entity_lookup_1650 (name : String) : (Option String) :=
     if (String.lt name "conint") then (Markdown.entity_lookup_1646 name) else (Markdown.entity_lookup_1649 name)
-#[partial]
 def Markdown.entity_lookup_1651 (name : String) : (Option String) :=
     if (String.lt name "congdot") then (Markdown.entity_lookup_1645 name) else (Markdown.entity_lookup_1650 name)
-#[partial]
 def Markdown.entity_lookup_1652 (name : String) : (Option String) :=
     if (String.lt name "complexes") then (Markdown.entity_lookup_1642 name) else (Markdown.entity_lookup_1651 name)
-#[partial]
 def Markdown.entity_lookup_1653 (name : String) : (Option String) :=
     if (String.lt name "commat") then (Markdown.entity_lookup_1635 name) else (Markdown.entity_lookup_1652 name)
-#[partial]
 def Markdown.entity_lookup_1654 (name : String) : (Option String) :=
     if (String.lt name "cirmid") then (Markdown.entity_lookup_1620 name) else (Markdown.entity_lookup_1653 name)
-#[partial]
 def Markdown.entity_lookup_1655 (name : String) : (Option String) :=
     if (String.beq name "coprod") then (Option.some "∐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1656 (name : String) : (Option String) :=
     if (String.beq name "copy") then (Option.some "©") else Option.none
-#[partial]
 def Markdown.entity_lookup_1657 (name : String) : (Option String) :=
     if (String.lt name "copy") then (Markdown.entity_lookup_1655 name) else (Markdown.entity_lookup_1656 name)
-#[partial]
 def Markdown.entity_lookup_1658 (name : String) : (Option String) :=
     if (String.beq name "copysr") then (Option.some "℗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1659 (name : String) : (Option String) :=
     if (String.beq name "crarr") then (Option.some "↵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1660 (name : String) : (Option String) :=
     if (String.lt name "crarr") then (Markdown.entity_lookup_1658 name) else (Markdown.entity_lookup_1659 name)
-#[partial]
 def Markdown.entity_lookup_1661 (name : String) : (Option String) :=
     if (String.lt name "copysr") then (Markdown.entity_lookup_1657 name) else (Markdown.entity_lookup_1660 name)
-#[partial]
 def Markdown.entity_lookup_1662 (name : String) : (Option String) :=
     if (String.beq name "cross") then (Option.some "✗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1663 (name : String) : (Option String) :=
     if (String.beq name "cscr") then (Option.some "𝒸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1664 (name : String) : (Option String) :=
     if (String.lt name "cscr") then (Markdown.entity_lookup_1662 name) else (Markdown.entity_lookup_1663 name)
-#[partial]
 def Markdown.entity_lookup_1665 (name : String) : (Option String) :=
     if (String.beq name "csub") then (Option.some "⫏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1666 (name : String) : (Option String) :=
     if (String.beq name "csube") then (Option.some "⫑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1667 (name : String) : (Option String) :=
     if (String.lt name "csube") then (Markdown.entity_lookup_1665 name) else (Markdown.entity_lookup_1666 name)
-#[partial]
 def Markdown.entity_lookup_1668 (name : String) : (Option String) :=
     if (String.lt name "csub") then (Markdown.entity_lookup_1664 name) else (Markdown.entity_lookup_1667 name)
-#[partial]
 def Markdown.entity_lookup_1669 (name : String) : (Option String) :=
     if (String.lt name "cross") then (Markdown.entity_lookup_1661 name) else (Markdown.entity_lookup_1668 name)
-#[partial]
 def Markdown.entity_lookup_1670 (name : String) : (Option String) :=
     if (String.beq name "csup") then (Option.some "⫐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1671 (name : String) : (Option String) :=
     if (String.beq name "csupe") then (Option.some "⫒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1672 (name : String) : (Option String) :=
     if (String.lt name "csupe") then (Markdown.entity_lookup_1670 name) else (Markdown.entity_lookup_1671 name)
-#[partial]
 def Markdown.entity_lookup_1673 (name : String) : (Option String) :=
     if (String.beq name "ctdot") then (Option.some "⋯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1674 (name : String) : (Option String) :=
     if (String.beq name "cudarrl") then (Option.some "⤸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1675 (name : String) : (Option String) :=
     if (String.lt name "cudarrl") then (Markdown.entity_lookup_1673 name) else (Markdown.entity_lookup_1674 name)
-#[partial]
 def Markdown.entity_lookup_1676 (name : String) : (Option String) :=
     if (String.lt name "ctdot") then (Markdown.entity_lookup_1672 name) else (Markdown.entity_lookup_1675 name)
-#[partial]
 def Markdown.entity_lookup_1677 (name : String) : (Option String) :=
     if (String.beq name "cudarrr") then (Option.some "⤵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1678 (name : String) : (Option String) :=
     if (String.beq name "cuepr") then (Option.some "⋞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1679 (name : String) : (Option String) :=
     if (String.lt name "cuepr") then (Markdown.entity_lookup_1677 name) else (Markdown.entity_lookup_1678 name)
-#[partial]
 def Markdown.entity_lookup_1680 (name : String) : (Option String) :=
     if (String.beq name "cuesc") then (Option.some "⋟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1681 (name : String) : (Option String) :=
     if (String.beq name "cularr") then (Option.some "↶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1682 (name : String) : (Option String) :=
     if (String.lt name "cularr") then (Markdown.entity_lookup_1680 name) else (Markdown.entity_lookup_1681 name)
-#[partial]
 def Markdown.entity_lookup_1683 (name : String) : (Option String) :=
     if (String.lt name "cuesc") then (Markdown.entity_lookup_1679 name) else (Markdown.entity_lookup_1682 name)
-#[partial]
 def Markdown.entity_lookup_1684 (name : String) : (Option String) :=
     if (String.lt name "cudarrr") then (Markdown.entity_lookup_1676 name) else (Markdown.entity_lookup_1683 name)
-#[partial]
 def Markdown.entity_lookup_1685 (name : String) : (Option String) :=
     if (String.lt name "csup") then (Markdown.entity_lookup_1669 name) else (Markdown.entity_lookup_1684 name)
-#[partial]
 def Markdown.entity_lookup_1686 (name : String) : (Option String) :=
     if (String.beq name "cularrp") then (Option.some "⤽") else Option.none
-#[partial]
 def Markdown.entity_lookup_1687 (name : String) : (Option String) :=
     if (String.beq name "cup") then (Option.some "∪") else Option.none
-#[partial]
 def Markdown.entity_lookup_1688 (name : String) : (Option String) :=
     if (String.lt name "cup") then (Markdown.entity_lookup_1686 name) else (Markdown.entity_lookup_1687 name)
-#[partial]
 def Markdown.entity_lookup_1689 (name : String) : (Option String) :=
     if (String.beq name "cupbrcap") then (Option.some "⩈") else Option.none
-#[partial]
 def Markdown.entity_lookup_1690 (name : String) : (Option String) :=
     if (String.beq name "cupcap") then (Option.some "⩆") else Option.none
-#[partial]
 def Markdown.entity_lookup_1691 (name : String) : (Option String) :=
     if (String.lt name "cupcap") then (Markdown.entity_lookup_1689 name) else (Markdown.entity_lookup_1690 name)
-#[partial]
 def Markdown.entity_lookup_1692 (name : String) : (Option String) :=
     if (String.lt name "cupbrcap") then (Markdown.entity_lookup_1688 name) else (Markdown.entity_lookup_1691 name)
-#[partial]
 def Markdown.entity_lookup_1693 (name : String) : (Option String) :=
     if (String.beq name "cupcup") then (Option.some "⩊") else Option.none
-#[partial]
 def Markdown.entity_lookup_1694 (name : String) : (Option String) :=
     if (String.beq name "cupdot") then (Option.some "⊍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1695 (name : String) : (Option String) :=
     if (String.lt name "cupdot") then (Markdown.entity_lookup_1693 name) else (Markdown.entity_lookup_1694 name)
-#[partial]
 def Markdown.entity_lookup_1696 (name : String) : (Option String) :=
     if (String.beq name "cupor") then (Option.some "⩅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1697 (name : String) : (Option String) :=
     if (String.beq name "cups") then (Option.some "∪︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1698 (name : String) : (Option String) :=
     if (String.lt name "cups") then (Markdown.entity_lookup_1696 name) else (Markdown.entity_lookup_1697 name)
-#[partial]
 def Markdown.entity_lookup_1699 (name : String) : (Option String) :=
     if (String.lt name "cupor") then (Markdown.entity_lookup_1695 name) else (Markdown.entity_lookup_1698 name)
-#[partial]
 def Markdown.entity_lookup_1700 (name : String) : (Option String) :=
     if (String.lt name "cupcup") then (Markdown.entity_lookup_1692 name) else (Markdown.entity_lookup_1699 name)
-#[partial]
 def Markdown.entity_lookup_1701 (name : String) : (Option String) :=
     if (String.beq name "curarr") then (Option.some "↷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1702 (name : String) : (Option String) :=
     if (String.beq name "curarrm") then (Option.some "⤼") else Option.none
-#[partial]
 def Markdown.entity_lookup_1703 (name : String) : (Option String) :=
     if (String.lt name "curarrm") then (Markdown.entity_lookup_1701 name) else (Markdown.entity_lookup_1702 name)
-#[partial]
 def Markdown.entity_lookup_1704 (name : String) : (Option String) :=
     if (String.beq name "curlyeqprec") then (Option.some "⋞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1705 (name : String) : (Option String) :=
     if (String.beq name "curlyeqsucc") then (Option.some "⋟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1706 (name : String) : (Option String) :=
     if (String.lt name "curlyeqsucc") then (Markdown.entity_lookup_1704 name) else (Markdown.entity_lookup_1705 name)
-#[partial]
 def Markdown.entity_lookup_1707 (name : String) : (Option String) :=
     if (String.lt name "curlyeqprec") then (Markdown.entity_lookup_1703 name) else (Markdown.entity_lookup_1706 name)
-#[partial]
 def Markdown.entity_lookup_1708 (name : String) : (Option String) :=
     if (String.beq name "curlyvee") then (Option.some "⋎") else Option.none
-#[partial]
 def Markdown.entity_lookup_1709 (name : String) : (Option String) :=
     if (String.beq name "curlywedge") then (Option.some "⋏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1710 (name : String) : (Option String) :=
     if (String.lt name "curlywedge") then (Markdown.entity_lookup_1708 name) else (Markdown.entity_lookup_1709 name)
-#[partial]
 def Markdown.entity_lookup_1711 (name : String) : (Option String) :=
     if (String.beq name "curren") then (Option.some "¤") else Option.none
-#[partial]
 def Markdown.entity_lookup_1712 (name : String) : (Option String) :=
     if (String.beq name "curvearrowleft") then (Option.some "↶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1713 (name : String) : (Option String) :=
     if (String.beq name "curvearrowright") then (Option.some "↷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1714 (name : String) : (Option String) :=
     if (String.lt name "curvearrowright") then (Markdown.entity_lookup_1712 name) else (Markdown.entity_lookup_1713 name)
-#[partial]
 def Markdown.entity_lookup_1715 (name : String) : (Option String) :=
     if (String.lt name "curvearrowleft") then (Markdown.entity_lookup_1711 name) else (Markdown.entity_lookup_1714 name)
-#[partial]
 def Markdown.entity_lookup_1716 (name : String) : (Option String) :=
     if (String.lt name "curren") then (Markdown.entity_lookup_1710 name) else (Markdown.entity_lookup_1715 name)
-#[partial]
 def Markdown.entity_lookup_1717 (name : String) : (Option String) :=
     if (String.lt name "curlyvee") then (Markdown.entity_lookup_1707 name) else (Markdown.entity_lookup_1716 name)
-#[partial]
 def Markdown.entity_lookup_1718 (name : String) : (Option String) :=
     if (String.lt name "curarr") then (Markdown.entity_lookup_1700 name) else (Markdown.entity_lookup_1717 name)
-#[partial]
 def Markdown.entity_lookup_1719 (name : String) : (Option String) :=
     if (String.lt name "cularrp") then (Markdown.entity_lookup_1685 name) else (Markdown.entity_lookup_1718 name)
-#[partial]
 def Markdown.entity_lookup_1720 (name : String) : (Option String) :=
     if (String.lt name "coprod") then (Markdown.entity_lookup_1654 name) else (Markdown.entity_lookup_1719 name)
-#[partial]
 def Markdown.entity_lookup_1721 (name : String) : (Option String) :=
     if (String.beq name "cuvee") then (Option.some "⋎") else Option.none
-#[partial]
 def Markdown.entity_lookup_1722 (name : String) : (Option String) :=
     if (String.beq name "cuwed") then (Option.some "⋏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1723 (name : String) : (Option String) :=
     if (String.lt name "cuwed") then (Markdown.entity_lookup_1721 name) else (Markdown.entity_lookup_1722 name)
-#[partial]
 def Markdown.entity_lookup_1724 (name : String) : (Option String) :=
     if (String.beq name "cwconint") then (Option.some "∲") else Option.none
-#[partial]
 def Markdown.entity_lookup_1725 (name : String) : (Option String) :=
     if (String.beq name "cwint") then (Option.some "∱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1726 (name : String) : (Option String) :=
     if (String.lt name "cwint") then (Markdown.entity_lookup_1724 name) else (Markdown.entity_lookup_1725 name)
-#[partial]
 def Markdown.entity_lookup_1727 (name : String) : (Option String) :=
     if (String.lt name "cwconint") then (Markdown.entity_lookup_1723 name) else (Markdown.entity_lookup_1726 name)
-#[partial]
 def Markdown.entity_lookup_1728 (name : String) : (Option String) :=
     if (String.beq name "cylcty") then (Option.some "⌭") else Option.none
-#[partial]
 def Markdown.entity_lookup_1729 (name : String) : (Option String) :=
     if (String.beq name "dArr") then (Option.some "⇓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1730 (name : String) : (Option String) :=
     if (String.lt name "dArr") then (Markdown.entity_lookup_1728 name) else (Markdown.entity_lookup_1729 name)
-#[partial]
 def Markdown.entity_lookup_1731 (name : String) : (Option String) :=
     if (String.beq name "dHar") then (Option.some "⥥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1732 (name : String) : (Option String) :=
     if (String.beq name "dagger") then (Option.some "†") else Option.none
-#[partial]
 def Markdown.entity_lookup_1733 (name : String) : (Option String) :=
     if (String.lt name "dagger") then (Markdown.entity_lookup_1731 name) else (Markdown.entity_lookup_1732 name)
-#[partial]
 def Markdown.entity_lookup_1734 (name : String) : (Option String) :=
     if (String.lt name "dHar") then (Markdown.entity_lookup_1730 name) else (Markdown.entity_lookup_1733 name)
-#[partial]
 def Markdown.entity_lookup_1735 (name : String) : (Option String) :=
     if (String.lt name "cylcty") then (Markdown.entity_lookup_1727 name) else (Markdown.entity_lookup_1734 name)
-#[partial]
 def Markdown.entity_lookup_1736 (name : String) : (Option String) :=
     if (String.beq name "daleth") then (Option.some "ℸ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1737 (name : String) : (Option String) :=
     if (String.beq name "darr") then (Option.some "↓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1738 (name : String) : (Option String) :=
     if (String.lt name "darr") then (Markdown.entity_lookup_1736 name) else (Markdown.entity_lookup_1737 name)
-#[partial]
 def Markdown.entity_lookup_1739 (name : String) : (Option String) :=
     if (String.beq name "dash") then (Option.some "‐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1740 (name : String) : (Option String) :=
     if (String.beq name "dashv") then (Option.some "⊣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1741 (name : String) : (Option String) :=
     if (String.lt name "dashv") then (Markdown.entity_lookup_1739 name) else (Markdown.entity_lookup_1740 name)
-#[partial]
 def Markdown.entity_lookup_1742 (name : String) : (Option String) :=
     if (String.lt name "dash") then (Markdown.entity_lookup_1738 name) else (Markdown.entity_lookup_1741 name)
-#[partial]
 def Markdown.entity_lookup_1743 (name : String) : (Option String) :=
     if (String.beq name "dbkarow") then (Option.some "⤏") else Option.none
-#[partial]
 def Markdown.entity_lookup_1744 (name : String) : (Option String) :=
     if (String.beq name "dblac") then (Option.some "˝") else Option.none
-#[partial]
 def Markdown.entity_lookup_1745 (name : String) : (Option String) :=
     if (String.lt name "dblac") then (Markdown.entity_lookup_1743 name) else (Markdown.entity_lookup_1744 name)
-#[partial]
 def Markdown.entity_lookup_1746 (name : String) : (Option String) :=
     if (String.beq name "dcaron") then (Option.some "ď") else Option.none
-#[partial]
 def Markdown.entity_lookup_1747 (name : String) : (Option String) :=
     if (String.beq name "dcy") then (Option.some "д") else Option.none
-#[partial]
 def Markdown.entity_lookup_1748 (name : String) : (Option String) :=
     if (String.lt name "dcy") then (Markdown.entity_lookup_1746 name) else (Markdown.entity_lookup_1747 name)
-#[partial]
 def Markdown.entity_lookup_1749 (name : String) : (Option String) :=
     if (String.lt name "dcaron") then (Markdown.entity_lookup_1745 name) else (Markdown.entity_lookup_1748 name)
-#[partial]
 def Markdown.entity_lookup_1750 (name : String) : (Option String) :=
     if (String.lt name "dbkarow") then (Markdown.entity_lookup_1742 name) else (Markdown.entity_lookup_1749 name)
-#[partial]
 def Markdown.entity_lookup_1751 (name : String) : (Option String) :=
     if (String.lt name "daleth") then (Markdown.entity_lookup_1735 name) else (Markdown.entity_lookup_1750 name)
-#[partial]
 def Markdown.entity_lookup_1752 (name : String) : (Option String) :=
     if (String.beq name "dd") then (Option.some "ⅆ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1753 (name : String) : (Option String) :=
     if (String.beq name "ddagger") then (Option.some "‡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1754 (name : String) : (Option String) :=
     if (String.lt name "ddagger") then (Markdown.entity_lookup_1752 name) else (Markdown.entity_lookup_1753 name)
-#[partial]
 def Markdown.entity_lookup_1755 (name : String) : (Option String) :=
     if (String.beq name "ddarr") then (Option.some "⇊") else Option.none
-#[partial]
 def Markdown.entity_lookup_1756 (name : String) : (Option String) :=
     if (String.beq name "ddotseq") then (Option.some "⩷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1757 (name : String) : (Option String) :=
     if (String.lt name "ddotseq") then (Markdown.entity_lookup_1755 name) else (Markdown.entity_lookup_1756 name)
-#[partial]
 def Markdown.entity_lookup_1758 (name : String) : (Option String) :=
     if (String.lt name "ddarr") then (Markdown.entity_lookup_1754 name) else (Markdown.entity_lookup_1757 name)
-#[partial]
 def Markdown.entity_lookup_1759 (name : String) : (Option String) :=
     if (String.beq name "deg") then (Option.some "°") else Option.none
-#[partial]
 def Markdown.entity_lookup_1760 (name : String) : (Option String) :=
     if (String.beq name "delta") then (Option.some "δ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1761 (name : String) : (Option String) :=
     if (String.lt name "delta") then (Markdown.entity_lookup_1759 name) else (Markdown.entity_lookup_1760 name)
-#[partial]
 def Markdown.entity_lookup_1762 (name : String) : (Option String) :=
     if (String.beq name "demptyv") then (Option.some "⦱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1763 (name : String) : (Option String) :=
     if (String.beq name "dfisht") then (Option.some "⥿") else Option.none
-#[partial]
 def Markdown.entity_lookup_1764 (name : String) : (Option String) :=
     if (String.lt name "dfisht") then (Markdown.entity_lookup_1762 name) else (Markdown.entity_lookup_1763 name)
-#[partial]
 def Markdown.entity_lookup_1765 (name : String) : (Option String) :=
     if (String.lt name "demptyv") then (Markdown.entity_lookup_1761 name) else (Markdown.entity_lookup_1764 name)
-#[partial]
 def Markdown.entity_lookup_1766 (name : String) : (Option String) :=
     if (String.lt name "deg") then (Markdown.entity_lookup_1758 name) else (Markdown.entity_lookup_1765 name)
-#[partial]
 def Markdown.entity_lookup_1767 (name : String) : (Option String) :=
     if (String.beq name "dfr") then (Option.some "𝔡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1768 (name : String) : (Option String) :=
     if (String.beq name "dharl") then (Option.some "⇃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1769 (name : String) : (Option String) :=
     if (String.lt name "dharl") then (Markdown.entity_lookup_1767 name) else (Markdown.entity_lookup_1768 name)
-#[partial]
 def Markdown.entity_lookup_1770 (name : String) : (Option String) :=
     if (String.beq name "dharr") then (Option.some "⇂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1771 (name : String) : (Option String) :=
     if (String.beq name "diam") then (Option.some "⋄") else Option.none
-#[partial]
 def Markdown.entity_lookup_1772 (name : String) : (Option String) :=
     if (String.lt name "diam") then (Markdown.entity_lookup_1770 name) else (Markdown.entity_lookup_1771 name)
-#[partial]
 def Markdown.entity_lookup_1773 (name : String) : (Option String) :=
     if (String.lt name "dharr") then (Markdown.entity_lookup_1769 name) else (Markdown.entity_lookup_1772 name)
-#[partial]
 def Markdown.entity_lookup_1774 (name : String) : (Option String) :=
     if (String.beq name "diamond") then (Option.some "⋄") else Option.none
-#[partial]
 def Markdown.entity_lookup_1775 (name : String) : (Option String) :=
     if (String.beq name "diamondsuit") then (Option.some "♦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1776 (name : String) : (Option String) :=
     if (String.lt name "diamondsuit") then (Markdown.entity_lookup_1774 name) else (Markdown.entity_lookup_1775 name)
-#[partial]
 def Markdown.entity_lookup_1777 (name : String) : (Option String) :=
     if (String.beq name "diams") then (Option.some "♦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1778 (name : String) : (Option String) :=
     if (String.beq name "die") then (Option.some "¨") else Option.none
-#[partial]
 def Markdown.entity_lookup_1779 (name : String) : (Option String) :=
     if (String.beq name "digamma") then (Option.some "ϝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1780 (name : String) : (Option String) :=
     if (String.lt name "digamma") then (Markdown.entity_lookup_1778 name) else (Markdown.entity_lookup_1779 name)
-#[partial]
 def Markdown.entity_lookup_1781 (name : String) : (Option String) :=
     if (String.lt name "die") then (Markdown.entity_lookup_1777 name) else (Markdown.entity_lookup_1780 name)
-#[partial]
 def Markdown.entity_lookup_1782 (name : String) : (Option String) :=
     if (String.lt name "diams") then (Markdown.entity_lookup_1776 name) else (Markdown.entity_lookup_1781 name)
-#[partial]
 def Markdown.entity_lookup_1783 (name : String) : (Option String) :=
     if (String.lt name "diamond") then (Markdown.entity_lookup_1773 name) else (Markdown.entity_lookup_1782 name)
-#[partial]
 def Markdown.entity_lookup_1784 (name : String) : (Option String) :=
     if (String.lt name "dfr") then (Markdown.entity_lookup_1766 name) else (Markdown.entity_lookup_1783 name)
-#[partial]
 def Markdown.entity_lookup_1785 (name : String) : (Option String) :=
     if (String.lt name "dd") then (Markdown.entity_lookup_1751 name) else (Markdown.entity_lookup_1784 name)
-#[partial]
 def Markdown.entity_lookup_1786 (name : String) : (Option String) :=
     if (String.beq name "disin") then (Option.some "⋲") else Option.none
-#[partial]
 def Markdown.entity_lookup_1787 (name : String) : (Option String) :=
     if (String.beq name "div") then (Option.some "÷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1788 (name : String) : (Option String) :=
     if (String.lt name "div") then (Markdown.entity_lookup_1786 name) else (Markdown.entity_lookup_1787 name)
-#[partial]
 def Markdown.entity_lookup_1789 (name : String) : (Option String) :=
     if (String.beq name "divide") then (Option.some "÷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1790 (name : String) : (Option String) :=
     if (String.beq name "divideontimes") then (Option.some "⋇") else Option.none
-#[partial]
 def Markdown.entity_lookup_1791 (name : String) : (Option String) :=
     if (String.lt name "divideontimes") then (Markdown.entity_lookup_1789 name) else (Markdown.entity_lookup_1790 name)
-#[partial]
 def Markdown.entity_lookup_1792 (name : String) : (Option String) :=
     if (String.lt name "divide") then (Markdown.entity_lookup_1788 name) else (Markdown.entity_lookup_1791 name)
-#[partial]
 def Markdown.entity_lookup_1793 (name : String) : (Option String) :=
     if (String.beq name "divonx") then (Option.some "⋇") else Option.none
-#[partial]
 def Markdown.entity_lookup_1794 (name : String) : (Option String) :=
     if (String.beq name "djcy") then (Option.some "ђ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1795 (name : String) : (Option String) :=
     if (String.lt name "djcy") then (Markdown.entity_lookup_1793 name) else (Markdown.entity_lookup_1794 name)
-#[partial]
 def Markdown.entity_lookup_1796 (name : String) : (Option String) :=
     if (String.beq name "dlcorn") then (Option.some "⌞") else Option.none
-#[partial]
 def Markdown.entity_lookup_1797 (name : String) : (Option String) :=
     if (String.beq name "dlcrop") then (Option.some "⌍") else Option.none
-#[partial]
 def Markdown.entity_lookup_1798 (name : String) : (Option String) :=
     if (String.lt name "dlcrop") then (Markdown.entity_lookup_1796 name) else (Markdown.entity_lookup_1797 name)
-#[partial]
 def Markdown.entity_lookup_1799 (name : String) : (Option String) :=
     if (String.lt name "dlcorn") then (Markdown.entity_lookup_1795 name) else (Markdown.entity_lookup_1798 name)
-#[partial]
 def Markdown.entity_lookup_1800 (name : String) : (Option String) :=
     if (String.lt name "divonx") then (Markdown.entity_lookup_1792 name) else (Markdown.entity_lookup_1799 name)
-#[partial]
 def Markdown.entity_lookup_1801 (name : String) : (Option String) :=
     if (String.beq name "dollar") then (Option.some "$") else Option.none
-#[partial]
 def Markdown.entity_lookup_1802 (name : String) : (Option String) :=
     if (String.beq name "dopf") then (Option.some "𝕕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1803 (name : String) : (Option String) :=
     if (String.lt name "dopf") then (Markdown.entity_lookup_1801 name) else (Markdown.entity_lookup_1802 name)
-#[partial]
 def Markdown.entity_lookup_1804 (name : String) : (Option String) :=
     if (String.beq name "dot") then (Option.some "˙") else Option.none
-#[partial]
 def Markdown.entity_lookup_1805 (name : String) : (Option String) :=
     if (String.beq name "doteq") then (Option.some "≐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1806 (name : String) : (Option String) :=
     if (String.lt name "doteq") then (Markdown.entity_lookup_1804 name) else (Markdown.entity_lookup_1805 name)
-#[partial]
 def Markdown.entity_lookup_1807 (name : String) : (Option String) :=
     if (String.lt name "dot") then (Markdown.entity_lookup_1803 name) else (Markdown.entity_lookup_1806 name)
-#[partial]
 def Markdown.entity_lookup_1808 (name : String) : (Option String) :=
     if (String.beq name "doteqdot") then (Option.some "≑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1809 (name : String) : (Option String) :=
     if (String.beq name "dotminus") then (Option.some "∸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1810 (name : String) : (Option String) :=
     if (String.lt name "dotminus") then (Markdown.entity_lookup_1808 name) else (Markdown.entity_lookup_1809 name)
-#[partial]
 def Markdown.entity_lookup_1811 (name : String) : (Option String) :=
     if (String.beq name "dotplus") then (Option.some "∔") else Option.none
-#[partial]
 def Markdown.entity_lookup_1812 (name : String) : (Option String) :=
     if (String.beq name "dotsquare") then (Option.some "⊡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1813 (name : String) : (Option String) :=
     if (String.beq name "doublebarwedge") then (Option.some "⌆") else Option.none
-#[partial]
 def Markdown.entity_lookup_1814 (name : String) : (Option String) :=
     if (String.lt name "doublebarwedge") then (Markdown.entity_lookup_1812 name) else (Markdown.entity_lookup_1813 name)
-#[partial]
 def Markdown.entity_lookup_1815 (name : String) : (Option String) :=
     if (String.lt name "dotsquare") then (Markdown.entity_lookup_1811 name) else (Markdown.entity_lookup_1814 name)
-#[partial]
 def Markdown.entity_lookup_1816 (name : String) : (Option String) :=
     if (String.lt name "dotplus") then (Markdown.entity_lookup_1810 name) else (Markdown.entity_lookup_1815 name)
-#[partial]
 def Markdown.entity_lookup_1817 (name : String) : (Option String) :=
     if (String.lt name "doteqdot") then (Markdown.entity_lookup_1807 name) else (Markdown.entity_lookup_1816 name)
-#[partial]
 def Markdown.entity_lookup_1818 (name : String) : (Option String) :=
     if (String.lt name "dollar") then (Markdown.entity_lookup_1800 name) else (Markdown.entity_lookup_1817 name)
-#[partial]
 def Markdown.entity_lookup_1819 (name : String) : (Option String) :=
     if (String.beq name "downarrow") then (Option.some "↓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1820 (name : String) : (Option String) :=
     if (String.beq name "downdownarrows") then (Option.some "⇊") else Option.none
-#[partial]
 def Markdown.entity_lookup_1821 (name : String) : (Option String) :=
     if (String.lt name "downdownarrows") then (Markdown.entity_lookup_1819 name) else (Markdown.entity_lookup_1820 name)
-#[partial]
 def Markdown.entity_lookup_1822 (name : String) : (Option String) :=
     if (String.beq name "downharpoonleft") then (Option.some "⇃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1823 (name : String) : (Option String) :=
     if (String.beq name "downharpoonright") then (Option.some "⇂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1824 (name : String) : (Option String) :=
     if (String.lt name "downharpoonright") then (Markdown.entity_lookup_1822 name) else (Markdown.entity_lookup_1823 name)
-#[partial]
 def Markdown.entity_lookup_1825 (name : String) : (Option String) :=
     if (String.lt name "downharpoonleft") then (Markdown.entity_lookup_1821 name) else (Markdown.entity_lookup_1824 name)
-#[partial]
 def Markdown.entity_lookup_1826 (name : String) : (Option String) :=
     if (String.beq name "drbkarow") then (Option.some "⤐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1827 (name : String) : (Option String) :=
     if (String.beq name "drcorn") then (Option.some "⌟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1828 (name : String) : (Option String) :=
     if (String.lt name "drcorn") then (Markdown.entity_lookup_1826 name) else (Markdown.entity_lookup_1827 name)
-#[partial]
 def Markdown.entity_lookup_1829 (name : String) : (Option String) :=
     if (String.beq name "drcrop") then (Option.some "⌌") else Option.none
-#[partial]
 def Markdown.entity_lookup_1830 (name : String) : (Option String) :=
     if (String.beq name "dscr") then (Option.some "𝒹") else Option.none
-#[partial]
 def Markdown.entity_lookup_1831 (name : String) : (Option String) :=
     if (String.lt name "dscr") then (Markdown.entity_lookup_1829 name) else (Markdown.entity_lookup_1830 name)
-#[partial]
 def Markdown.entity_lookup_1832 (name : String) : (Option String) :=
     if (String.lt name "drcrop") then (Markdown.entity_lookup_1828 name) else (Markdown.entity_lookup_1831 name)
-#[partial]
 def Markdown.entity_lookup_1833 (name : String) : (Option String) :=
     if (String.lt name "drbkarow") then (Markdown.entity_lookup_1825 name) else (Markdown.entity_lookup_1832 name)
-#[partial]
 def Markdown.entity_lookup_1834 (name : String) : (Option String) :=
     if (String.beq name "dscy") then (Option.some "ѕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1835 (name : String) : (Option String) :=
     if (String.beq name "dsol") then (Option.some "⧶") else Option.none
-#[partial]
 def Markdown.entity_lookup_1836 (name : String) : (Option String) :=
     if (String.lt name "dsol") then (Markdown.entity_lookup_1834 name) else (Markdown.entity_lookup_1835 name)
-#[partial]
 def Markdown.entity_lookup_1837 (name : String) : (Option String) :=
     if (String.beq name "dstrok") then (Option.some "đ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1838 (name : String) : (Option String) :=
     if (String.beq name "dtdot") then (Option.some "⋱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1839 (name : String) : (Option String) :=
     if (String.lt name "dtdot") then (Markdown.entity_lookup_1837 name) else (Markdown.entity_lookup_1838 name)
-#[partial]
 def Markdown.entity_lookup_1840 (name : String) : (Option String) :=
     if (String.lt name "dstrok") then (Markdown.entity_lookup_1836 name) else (Markdown.entity_lookup_1839 name)
-#[partial]
 def Markdown.entity_lookup_1841 (name : String) : (Option String) :=
     if (String.beq name "dtri") then (Option.some "▿") else Option.none
-#[partial]
 def Markdown.entity_lookup_1842 (name : String) : (Option String) :=
     if (String.beq name "dtrif") then (Option.some "▾") else Option.none
-#[partial]
 def Markdown.entity_lookup_1843 (name : String) : (Option String) :=
     if (String.lt name "dtrif") then (Markdown.entity_lookup_1841 name) else (Markdown.entity_lookup_1842 name)
-#[partial]
 def Markdown.entity_lookup_1844 (name : String) : (Option String) :=
     if (String.beq name "duarr") then (Option.some "⇵") else Option.none
-#[partial]
 def Markdown.entity_lookup_1845 (name : String) : (Option String) :=
     if (String.beq name "duhar") then (Option.some "⥯") else Option.none
-#[partial]
 def Markdown.entity_lookup_1846 (name : String) : (Option String) :=
     if (String.beq name "dwangle") then (Option.some "⦦") else Option.none
-#[partial]
 def Markdown.entity_lookup_1847 (name : String) : (Option String) :=
     if (String.lt name "dwangle") then (Markdown.entity_lookup_1845 name) else (Markdown.entity_lookup_1846 name)
-#[partial]
 def Markdown.entity_lookup_1848 (name : String) : (Option String) :=
     if (String.lt name "duhar") then (Markdown.entity_lookup_1844 name) else (Markdown.entity_lookup_1847 name)
-#[partial]
 def Markdown.entity_lookup_1849 (name : String) : (Option String) :=
     if (String.lt name "duarr") then (Markdown.entity_lookup_1843 name) else (Markdown.entity_lookup_1848 name)
-#[partial]
 def Markdown.entity_lookup_1850 (name : String) : (Option String) :=
     if (String.lt name "dtri") then (Markdown.entity_lookup_1840 name) else (Markdown.entity_lookup_1849 name)
-#[partial]
 def Markdown.entity_lookup_1851 (name : String) : (Option String) :=
     if (String.lt name "dscy") then (Markdown.entity_lookup_1833 name) else (Markdown.entity_lookup_1850 name)
-#[partial]
 def Markdown.entity_lookup_1852 (name : String) : (Option String) :=
     if (String.lt name "downarrow") then (Markdown.entity_lookup_1818 name) else (Markdown.entity_lookup_1851 name)
-#[partial]
 def Markdown.entity_lookup_1853 (name : String) : (Option String) :=
     if (String.lt name "disin") then (Markdown.entity_lookup_1785 name) else (Markdown.entity_lookup_1852 name)
-#[partial]
 def Markdown.entity_lookup_1854 (name : String) : (Option String) :=
     if (String.lt name "cuvee") then (Markdown.entity_lookup_1720 name) else (Markdown.entity_lookup_1853 name)
-#[partial]
 def Markdown.entity_lookup_1855 (name : String) : (Option String) :=
     if (String.beq name "dzcy") then (Option.some "џ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1856 (name : String) : (Option String) :=
     if (String.beq name "dzigrarr") then (Option.some "⟿") else Option.none
-#[partial]
 def Markdown.entity_lookup_1857 (name : String) : (Option String) :=
     if (String.lt name "dzigrarr") then (Markdown.entity_lookup_1855 name) else (Markdown.entity_lookup_1856 name)
-#[partial]
 def Markdown.entity_lookup_1858 (name : String) : (Option String) :=
     if (String.beq name "eDDot") then (Option.some "⩷") else Option.none
-#[partial]
 def Markdown.entity_lookup_1859 (name : String) : (Option String) :=
     if (String.beq name "eDot") then (Option.some "≑") else Option.none
-#[partial]
 def Markdown.entity_lookup_1860 (name : String) : (Option String) :=
     if (String.lt name "eDot") then (Markdown.entity_lookup_1858 name) else (Markdown.entity_lookup_1859 name)
-#[partial]
 def Markdown.entity_lookup_1861 (name : String) : (Option String) :=
     if (String.lt name "eDDot") then (Markdown.entity_lookup_1857 name) else (Markdown.entity_lookup_1860 name)
-#[partial]
 def Markdown.entity_lookup_1862 (name : String) : (Option String) :=
     if (String.beq name "eacute") then (Option.some "é") else Option.none
-#[partial]
 def Markdown.entity_lookup_1863 (name : String) : (Option String) :=
     if (String.beq name "easter") then (Option.some "⩮") else Option.none
-#[partial]
 def Markdown.entity_lookup_1864 (name : String) : (Option String) :=
     if (String.lt name "easter") then (Markdown.entity_lookup_1862 name) else (Markdown.entity_lookup_1863 name)
-#[partial]
 def Markdown.entity_lookup_1865 (name : String) : (Option String) :=
     if (String.beq name "ecaron") then (Option.some "ě") else Option.none
-#[partial]
 def Markdown.entity_lookup_1866 (name : String) : (Option String) :=
     if (String.beq name "ecir") then (Option.some "≖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1867 (name : String) : (Option String) :=
     if (String.lt name "ecir") then (Markdown.entity_lookup_1865 name) else (Markdown.entity_lookup_1866 name)
-#[partial]
 def Markdown.entity_lookup_1868 (name : String) : (Option String) :=
     if (String.lt name "ecaron") then (Markdown.entity_lookup_1864 name) else (Markdown.entity_lookup_1867 name)
-#[partial]
 def Markdown.entity_lookup_1869 (name : String) : (Option String) :=
     if (String.lt name "eacute") then (Markdown.entity_lookup_1861 name) else (Markdown.entity_lookup_1868 name)
-#[partial]
 def Markdown.entity_lookup_1870 (name : String) : (Option String) :=
     if (String.beq name "ecirc") then (Option.some "ê") else Option.none
-#[partial]
 def Markdown.entity_lookup_1871 (name : String) : (Option String) :=
     if (String.beq name "ecolon") then (Option.some "≕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1872 (name : String) : (Option String) :=
     if (String.lt name "ecolon") then (Markdown.entity_lookup_1870 name) else (Markdown.entity_lookup_1871 name)
-#[partial]
 def Markdown.entity_lookup_1873 (name : String) : (Option String) :=
     if (String.beq name "ecy") then (Option.some "э") else Option.none
-#[partial]
 def Markdown.entity_lookup_1874 (name : String) : (Option String) :=
     if (String.beq name "edot") then (Option.some "ė") else Option.none
-#[partial]
 def Markdown.entity_lookup_1875 (name : String) : (Option String) :=
     if (String.lt name "edot") then (Markdown.entity_lookup_1873 name) else (Markdown.entity_lookup_1874 name)
-#[partial]
 def Markdown.entity_lookup_1876 (name : String) : (Option String) :=
     if (String.lt name "ecy") then (Markdown.entity_lookup_1872 name) else (Markdown.entity_lookup_1875 name)
-#[partial]
 def Markdown.entity_lookup_1877 (name : String) : (Option String) :=
     if (String.beq name "ee") then (Option.some "ⅇ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1878 (name : String) : (Option String) :=
     if (String.beq name "efDot") then (Option.some "≒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1879 (name : String) : (Option String) :=
     if (String.lt name "efDot") then (Markdown.entity_lookup_1877 name) else (Markdown.entity_lookup_1878 name)
-#[partial]
 def Markdown.entity_lookup_1880 (name : String) : (Option String) :=
     if (String.beq name "efr") then (Option.some "𝔢") else Option.none
-#[partial]
 def Markdown.entity_lookup_1881 (name : String) : (Option String) :=
     if (String.beq name "eg") then (Option.some "⪚") else Option.none
-#[partial]
 def Markdown.entity_lookup_1882 (name : String) : (Option String) :=
     if (String.lt name "eg") then (Markdown.entity_lookup_1880 name) else (Markdown.entity_lookup_1881 name)
-#[partial]
 def Markdown.entity_lookup_1883 (name : String) : (Option String) :=
     if (String.lt name "efr") then (Markdown.entity_lookup_1879 name) else (Markdown.entity_lookup_1882 name)
-#[partial]
 def Markdown.entity_lookup_1884 (name : String) : (Option String) :=
     if (String.lt name "ee") then (Markdown.entity_lookup_1876 name) else (Markdown.entity_lookup_1883 name)
-#[partial]
 def Markdown.entity_lookup_1885 (name : String) : (Option String) :=
     if (String.lt name "ecirc") then (Markdown.entity_lookup_1869 name) else (Markdown.entity_lookup_1884 name)
-#[partial]
 def Markdown.entity_lookup_1886 (name : String) : (Option String) :=
     if (String.beq name "egrave") then (Option.some "è") else Option.none
-#[partial]
 def Markdown.entity_lookup_1887 (name : String) : (Option String) :=
     if (String.beq name "egs") then (Option.some "⪖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1888 (name : String) : (Option String) :=
     if (String.lt name "egs") then (Markdown.entity_lookup_1886 name) else (Markdown.entity_lookup_1887 name)
-#[partial]
 def Markdown.entity_lookup_1889 (name : String) : (Option String) :=
     if (String.beq name "egsdot") then (Option.some "⪘") else Option.none
-#[partial]
 def Markdown.entity_lookup_1890 (name : String) : (Option String) :=
     if (String.beq name "el") then (Option.some "⪙") else Option.none
-#[partial]
 def Markdown.entity_lookup_1891 (name : String) : (Option String) :=
     if (String.lt name "el") then (Markdown.entity_lookup_1889 name) else (Markdown.entity_lookup_1890 name)
-#[partial]
 def Markdown.entity_lookup_1892 (name : String) : (Option String) :=
     if (String.lt name "egsdot") then (Markdown.entity_lookup_1888 name) else (Markdown.entity_lookup_1891 name)
-#[partial]
 def Markdown.entity_lookup_1893 (name : String) : (Option String) :=
     if (String.beq name "elinters") then (Option.some "⏧") else Option.none
-#[partial]
 def Markdown.entity_lookup_1894 (name : String) : (Option String) :=
     if (String.beq name "ell") then (Option.some "ℓ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1895 (name : String) : (Option String) :=
     if (String.lt name "ell") then (Markdown.entity_lookup_1893 name) else (Markdown.entity_lookup_1894 name)
-#[partial]
 def Markdown.entity_lookup_1896 (name : String) : (Option String) :=
     if (String.beq name "els") then (Option.some "⪕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1897 (name : String) : (Option String) :=
     if (String.beq name "elsdot") then (Option.some "⪗") else Option.none
-#[partial]
 def Markdown.entity_lookup_1898 (name : String) : (Option String) :=
     if (String.lt name "elsdot") then (Markdown.entity_lookup_1896 name) else (Markdown.entity_lookup_1897 name)
-#[partial]
 def Markdown.entity_lookup_1899 (name : String) : (Option String) :=
     if (String.lt name "els") then (Markdown.entity_lookup_1895 name) else (Markdown.entity_lookup_1898 name)
-#[partial]
 def Markdown.entity_lookup_1900 (name : String) : (Option String) :=
     if (String.lt name "elinters") then (Markdown.entity_lookup_1892 name) else (Markdown.entity_lookup_1899 name)
-#[partial]
 def Markdown.entity_lookup_1901 (name : String) : (Option String) :=
     if (String.beq name "emacr") then (Option.some "ē") else Option.none
-#[partial]
 def Markdown.entity_lookup_1902 (name : String) : (Option String) :=
     if (String.beq name "empty") then (Option.some "∅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1903 (name : String) : (Option String) :=
     if (String.lt name "empty") then (Markdown.entity_lookup_1901 name) else (Markdown.entity_lookup_1902 name)
-#[partial]
 def Markdown.entity_lookup_1904 (name : String) : (Option String) :=
     if (String.beq name "emptyset") then (Option.some "∅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1905 (name : String) : (Option String) :=
     if (String.beq name "emptyv") then (Option.some "∅") else Option.none
-#[partial]
 def Markdown.entity_lookup_1906 (name : String) : (Option String) :=
     if (String.lt name "emptyv") then (Markdown.entity_lookup_1904 name) else (Markdown.entity_lookup_1905 name)
-#[partial]
 def Markdown.entity_lookup_1907 (name : String) : (Option String) :=
     if (String.lt name "emptyset") then (Markdown.entity_lookup_1903 name) else (Markdown.entity_lookup_1906 name)
-#[partial]
 def Markdown.entity_lookup_1908 (name : String) : (Option String) :=
     if (String.beq name "emsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1909 (name : String) : (Option String) :=
     if (String.beq name "emsp13") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1910 (name : String) : (Option String) :=
     if (String.lt name "emsp13") then (Markdown.entity_lookup_1908 name) else (Markdown.entity_lookup_1909 name)
-#[partial]
 def Markdown.entity_lookup_1911 (name : String) : (Option String) :=
     if (String.beq name "emsp14") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1912 (name : String) : (Option String) :=
     if (String.beq name "eng") then (Option.some "ŋ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1913 (name : String) : (Option String) :=
     if (String.beq name "ensp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1914 (name : String) : (Option String) :=
     if (String.lt name "ensp") then (Markdown.entity_lookup_1912 name) else (Markdown.entity_lookup_1913 name)
-#[partial]
 def Markdown.entity_lookup_1915 (name : String) : (Option String) :=
     if (String.lt name "eng") then (Markdown.entity_lookup_1911 name) else (Markdown.entity_lookup_1914 name)
-#[partial]
 def Markdown.entity_lookup_1916 (name : String) : (Option String) :=
     if (String.lt name "emsp14") then (Markdown.entity_lookup_1910 name) else (Markdown.entity_lookup_1915 name)
-#[partial]
 def Markdown.entity_lookup_1917 (name : String) : (Option String) :=
     if (String.lt name "emsp") then (Markdown.entity_lookup_1907 name) else (Markdown.entity_lookup_1916 name)
-#[partial]
 def Markdown.entity_lookup_1918 (name : String) : (Option String) :=
     if (String.lt name "emacr") then (Markdown.entity_lookup_1900 name) else (Markdown.entity_lookup_1917 name)
-#[partial]
 def Markdown.entity_lookup_1919 (name : String) : (Option String) :=
     if (String.lt name "egrave") then (Markdown.entity_lookup_1885 name) else (Markdown.entity_lookup_1918 name)
-#[partial]
 def Markdown.entity_lookup_1920 (name : String) : (Option String) :=
     if (String.beq name "eogon") then (Option.some "ę") else Option.none
-#[partial]
 def Markdown.entity_lookup_1921 (name : String) : (Option String) :=
     if (String.beq name "eopf") then (Option.some "𝕖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1922 (name : String) : (Option String) :=
     if (String.lt name "eopf") then (Markdown.entity_lookup_1920 name) else (Markdown.entity_lookup_1921 name)
-#[partial]
 def Markdown.entity_lookup_1923 (name : String) : (Option String) :=
     if (String.beq name "epar") then (Option.some "⋕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1924 (name : String) : (Option String) :=
     if (String.beq name "eparsl") then (Option.some "⧣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1925 (name : String) : (Option String) :=
     if (String.lt name "eparsl") then (Markdown.entity_lookup_1923 name) else (Markdown.entity_lookup_1924 name)
-#[partial]
 def Markdown.entity_lookup_1926 (name : String) : (Option String) :=
     if (String.lt name "epar") then (Markdown.entity_lookup_1922 name) else (Markdown.entity_lookup_1925 name)
-#[partial]
 def Markdown.entity_lookup_1927 (name : String) : (Option String) :=
     if (String.beq name "eplus") then (Option.some "⩱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1928 (name : String) : (Option String) :=
     if (String.beq name "epsi") then (Option.some "ε") else Option.none
-#[partial]
 def Markdown.entity_lookup_1929 (name : String) : (Option String) :=
     if (String.lt name "epsi") then (Markdown.entity_lookup_1927 name) else (Markdown.entity_lookup_1928 name)
-#[partial]
 def Markdown.entity_lookup_1930 (name : String) : (Option String) :=
     if (String.beq name "epsilon") then (Option.some "ε") else Option.none
-#[partial]
 def Markdown.entity_lookup_1931 (name : String) : (Option String) :=
     if (String.beq name "epsiv") then (Option.some "ϵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1932 (name : String) : (Option String) :=
     if (String.lt name "epsiv") then (Markdown.entity_lookup_1930 name) else (Markdown.entity_lookup_1931 name)
-#[partial]
 def Markdown.entity_lookup_1933 (name : String) : (Option String) :=
     if (String.lt name "epsilon") then (Markdown.entity_lookup_1929 name) else (Markdown.entity_lookup_1932 name)
-#[partial]
 def Markdown.entity_lookup_1934 (name : String) : (Option String) :=
     if (String.lt name "eplus") then (Markdown.entity_lookup_1926 name) else (Markdown.entity_lookup_1933 name)
-#[partial]
 def Markdown.entity_lookup_1935 (name : String) : (Option String) :=
     if (String.beq name "eqcirc") then (Option.some "≖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1936 (name : String) : (Option String) :=
     if (String.beq name "eqcolon") then (Option.some "≕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1937 (name : String) : (Option String) :=
     if (String.lt name "eqcolon") then (Markdown.entity_lookup_1935 name) else (Markdown.entity_lookup_1936 name)
-#[partial]
 def Markdown.entity_lookup_1938 (name : String) : (Option String) :=
     if (String.beq name "eqsim") then (Option.some "≂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1939 (name : String) : (Option String) :=
     if (String.beq name "eqslantgtr") then (Option.some "⪖") else Option.none
-#[partial]
 def Markdown.entity_lookup_1940 (name : String) : (Option String) :=
     if (String.lt name "eqslantgtr") then (Markdown.entity_lookup_1938 name) else (Markdown.entity_lookup_1939 name)
-#[partial]
 def Markdown.entity_lookup_1941 (name : String) : (Option String) :=
     if (String.lt name "eqsim") then (Markdown.entity_lookup_1937 name) else (Markdown.entity_lookup_1940 name)
-#[partial]
 def Markdown.entity_lookup_1942 (name : String) : (Option String) :=
     if (String.beq name "eqslantless") then (Option.some "⪕") else Option.none
-#[partial]
 def Markdown.entity_lookup_1943 (name : String) : (Option String) :=
     if (String.beq name "equals") then (Option.some "=") else Option.none
-#[partial]
 def Markdown.entity_lookup_1944 (name : String) : (Option String) :=
     if (String.lt name "equals") then (Markdown.entity_lookup_1942 name) else (Markdown.entity_lookup_1943 name)
-#[partial]
 def Markdown.entity_lookup_1945 (name : String) : (Option String) :=
     if (String.beq name "equest") then (Option.some "≟") else Option.none
-#[partial]
 def Markdown.entity_lookup_1946 (name : String) : (Option String) :=
     if (String.beq name "equiv") then (Option.some "≡") else Option.none
-#[partial]
 def Markdown.entity_lookup_1947 (name : String) : (Option String) :=
     if (String.lt name "equiv") then (Markdown.entity_lookup_1945 name) else (Markdown.entity_lookup_1946 name)
-#[partial]
 def Markdown.entity_lookup_1948 (name : String) : (Option String) :=
     if (String.lt name "equest") then (Markdown.entity_lookup_1944 name) else (Markdown.entity_lookup_1947 name)
-#[partial]
 def Markdown.entity_lookup_1949 (name : String) : (Option String) :=
     if (String.lt name "eqslantless") then (Markdown.entity_lookup_1941 name) else (Markdown.entity_lookup_1948 name)
-#[partial]
 def Markdown.entity_lookup_1950 (name : String) : (Option String) :=
     if (String.lt name "eqcirc") then (Markdown.entity_lookup_1934 name) else (Markdown.entity_lookup_1949 name)
-#[partial]
 def Markdown.entity_lookup_1951 (name : String) : (Option String) :=
     if (String.beq name "equivDD") then (Option.some "⩸") else Option.none
-#[partial]
 def Markdown.entity_lookup_1952 (name : String) : (Option String) :=
     if (String.beq name "eqvparsl") then (Option.some "⧥") else Option.none
-#[partial]
 def Markdown.entity_lookup_1953 (name : String) : (Option String) :=
     if (String.lt name "eqvparsl") then (Markdown.entity_lookup_1951 name) else (Markdown.entity_lookup_1952 name)
-#[partial]
 def Markdown.entity_lookup_1954 (name : String) : (Option String) :=
     if (String.beq name "erDot") then (Option.some "≓") else Option.none
-#[partial]
 def Markdown.entity_lookup_1955 (name : String) : (Option String) :=
     if (String.beq name "erarr") then (Option.some "⥱") else Option.none
-#[partial]
 def Markdown.entity_lookup_1956 (name : String) : (Option String) :=
     if (String.lt name "erarr") then (Markdown.entity_lookup_1954 name) else (Markdown.entity_lookup_1955 name)
-#[partial]
 def Markdown.entity_lookup_1957 (name : String) : (Option String) :=
     if (String.lt name "erDot") then (Markdown.entity_lookup_1953 name) else (Markdown.entity_lookup_1956 name)
-#[partial]
 def Markdown.entity_lookup_1958 (name : String) : (Option String) :=
     if (String.beq name "escr") then (Option.some "ℯ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1959 (name : String) : (Option String) :=
     if (String.beq name "esdot") then (Option.some "≐") else Option.none
-#[partial]
 def Markdown.entity_lookup_1960 (name : String) : (Option String) :=
     if (String.lt name "esdot") then (Markdown.entity_lookup_1958 name) else (Markdown.entity_lookup_1959 name)
-#[partial]
 def Markdown.entity_lookup_1961 (name : String) : (Option String) :=
     if (String.beq name "esim") then (Option.some "≂") else Option.none
-#[partial]
 def Markdown.entity_lookup_1962 (name : String) : (Option String) :=
     if (String.beq name "eta") then (Option.some "η") else Option.none
-#[partial]
 def Markdown.entity_lookup_1963 (name : String) : (Option String) :=
     if (String.lt name "eta") then (Markdown.entity_lookup_1961 name) else (Markdown.entity_lookup_1962 name)
-#[partial]
 def Markdown.entity_lookup_1964 (name : String) : (Option String) :=
     if (String.lt name "esim") then (Markdown.entity_lookup_1960 name) else (Markdown.entity_lookup_1963 name)
-#[partial]
 def Markdown.entity_lookup_1965 (name : String) : (Option String) :=
     if (String.lt name "escr") then (Markdown.entity_lookup_1957 name) else (Markdown.entity_lookup_1964 name)
-#[partial]
 def Markdown.entity_lookup_1966 (name : String) : (Option String) :=
     if (String.beq name "eth") then (Option.some "ð") else Option.none
-#[partial]
 def Markdown.entity_lookup_1967 (name : String) : (Option String) :=
     if (String.beq name "euml") then (Option.some "ë") else Option.none
-#[partial]
 def Markdown.entity_lookup_1968 (name : String) : (Option String) :=
     if (String.lt name "euml") then (Markdown.entity_lookup_1966 name) else (Markdown.entity_lookup_1967 name)
-#[partial]
 def Markdown.entity_lookup_1969 (name : String) : (Option String) :=
     if (String.beq name "euro") then (Option.some "€") else Option.none
-#[partial]
 def Markdown.entity_lookup_1970 (name : String) : (Option String) :=
     if (String.beq name "excl") then (Option.some "!") else Option.none
-#[partial]
 def Markdown.entity_lookup_1971 (name : String) : (Option String) :=
     if (String.lt name "excl") then (Markdown.entity_lookup_1969 name) else (Markdown.entity_lookup_1970 name)
-#[partial]
 def Markdown.entity_lookup_1972 (name : String) : (Option String) :=
     if (String.lt name "euro") then (Markdown.entity_lookup_1968 name) else (Markdown.entity_lookup_1971 name)
-#[partial]
 def Markdown.entity_lookup_1973 (name : String) : (Option String) :=
     if (String.beq name "exist") then (Option.some "∃") else Option.none
-#[partial]
 def Markdown.entity_lookup_1974 (name : String) : (Option String) :=
     if (String.beq name "expectation") then (Option.some "ℰ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1975 (name : String) : (Option String) :=
     if (String.lt name "expectation") then (Markdown.entity_lookup_1973 name) else (Markdown.entity_lookup_1974 name)
-#[partial]
 def Markdown.entity_lookup_1976 (name : String) : (Option String) :=
     if (String.beq name "exponentiale") then (Option.some "ⅇ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1977 (name : String) : (Option String) :=
     if (String.beq name "fallingdotseq") then (Option.some "≒") else Option.none
-#[partial]
 def Markdown.entity_lookup_1978 (name : String) : (Option String) :=
     if (String.beq name "fcy") then (Option.some "ф") else Option.none
-#[partial]
 def Markdown.entity_lookup_1979 (name : String) : (Option String) :=
     if (String.lt name "fcy") then (Markdown.entity_lookup_1977 name) else (Markdown.entity_lookup_1978 name)
-#[partial]
 def Markdown.entity_lookup_1980 (name : String) : (Option String) :=
     if (String.lt name "fallingdotseq") then (Markdown.entity_lookup_1976 name) else (Markdown.entity_lookup_1979 name)
-#[partial]
 def Markdown.entity_lookup_1981 (name : String) : (Option String) :=
     if (String.lt name "exponentiale") then (Markdown.entity_lookup_1975 name) else (Markdown.entity_lookup_1980 name)
-#[partial]
 def Markdown.entity_lookup_1982 (name : String) : (Option String) :=
     if (String.lt name "exist") then (Markdown.entity_lookup_1972 name) else (Markdown.entity_lookup_1981 name)
-#[partial]
 def Markdown.entity_lookup_1983 (name : String) : (Option String) :=
     if (String.lt name "eth") then (Markdown.entity_lookup_1965 name) else (Markdown.entity_lookup_1982 name)
-#[partial]
 def Markdown.entity_lookup_1984 (name : String) : (Option String) :=
     if (String.lt name "equivDD") then (Markdown.entity_lookup_1950 name) else (Markdown.entity_lookup_1983 name)
-#[partial]
 def Markdown.entity_lookup_1985 (name : String) : (Option String) :=
     if (String.lt name "eogon") then (Markdown.entity_lookup_1919 name) else (Markdown.entity_lookup_1984 name)
-#[partial]
 def Markdown.entity_lookup_1986 (name : String) : (Option String) :=
     if (String.beq name "female") then (Option.some "♀") else Option.none
-#[partial]
 def Markdown.entity_lookup_1987 (name : String) : (Option String) :=
     if (String.beq name "ffilig") then (Option.some "ﬃ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1988 (name : String) : (Option String) :=
     if (String.lt name "ffilig") then (Markdown.entity_lookup_1986 name) else (Markdown.entity_lookup_1987 name)
-#[partial]
 def Markdown.entity_lookup_1989 (name : String) : (Option String) :=
     if (String.beq name "fflig") then (Option.some "ﬀ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1990 (name : String) : (Option String) :=
     if (String.beq name "ffllig") then (Option.some "ﬄ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1991 (name : String) : (Option String) :=
     if (String.lt name "ffllig") then (Markdown.entity_lookup_1989 name) else (Markdown.entity_lookup_1990 name)
-#[partial]
 def Markdown.entity_lookup_1992 (name : String) : (Option String) :=
     if (String.lt name "fflig") then (Markdown.entity_lookup_1988 name) else (Markdown.entity_lookup_1991 name)
-#[partial]
 def Markdown.entity_lookup_1993 (name : String) : (Option String) :=
     if (String.beq name "ffr") then (Option.some "𝔣") else Option.none
-#[partial]
 def Markdown.entity_lookup_1994 (name : String) : (Option String) :=
     if (String.beq name "filig") then (Option.some "ﬁ") else Option.none
-#[partial]
 def Markdown.entity_lookup_1995 (name : String) : (Option String) :=
     if (String.lt name "filig") then (Markdown.entity_lookup_1993 name) else (Markdown.entity_lookup_1994 name)
-#[partial]
 def Markdown.entity_lookup_1996 (name : String) : (Option String) :=
     if (String.beq name "fjlig") then (Option.some "fj") else Option.none
-#[partial]
 def Markdown.entity_lookup_1997 (name : String) : (Option String) :=
     if (String.beq name "flat") then (Option.some "♭") else Option.none
-#[partial]
 def Markdown.entity_lookup_1998 (name : String) : (Option String) :=
     if (String.lt name "flat") then (Markdown.entity_lookup_1996 name) else (Markdown.entity_lookup_1997 name)
-#[partial]
 def Markdown.entity_lookup_1999 (name : String) : (Option String) :=
     if (String.lt name "fjlig") then (Markdown.entity_lookup_1995 name) else (Markdown.entity_lookup_1998 name)
-#[partial]
 def Markdown.entity_lookup_2000 (name : String) : (Option String) :=
     if (String.lt name "ffr") then (Markdown.entity_lookup_1992 name) else (Markdown.entity_lookup_1999 name)
-#[partial]
 def Markdown.entity_lookup_2001 (name : String) : (Option String) :=
     if (String.beq name "fllig") then (Option.some "ﬂ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2002 (name : String) : (Option String) :=
     if (String.beq name "fltns") then (Option.some "▱") else Option.none
-#[partial]
 def Markdown.entity_lookup_2003 (name : String) : (Option String) :=
     if (String.lt name "fltns") then (Markdown.entity_lookup_2001 name) else (Markdown.entity_lookup_2002 name)
-#[partial]
 def Markdown.entity_lookup_2004 (name : String) : (Option String) :=
     if (String.beq name "fnof") then (Option.some "ƒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2005 (name : String) : (Option String) :=
     if (String.beq name "fopf") then (Option.some "𝕗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2006 (name : String) : (Option String) :=
     if (String.lt name "fopf") then (Markdown.entity_lookup_2004 name) else (Markdown.entity_lookup_2005 name)
-#[partial]
 def Markdown.entity_lookup_2007 (name : String) : (Option String) :=
     if (String.lt name "fnof") then (Markdown.entity_lookup_2003 name) else (Markdown.entity_lookup_2006 name)
-#[partial]
 def Markdown.entity_lookup_2008 (name : String) : (Option String) :=
     if (String.beq name "forall") then (Option.some "∀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2009 (name : String) : (Option String) :=
     if (String.beq name "fork") then (Option.some "⋔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2010 (name : String) : (Option String) :=
     if (String.lt name "fork") then (Markdown.entity_lookup_2008 name) else (Markdown.entity_lookup_2009 name)
-#[partial]
 def Markdown.entity_lookup_2011 (name : String) : (Option String) :=
     if (String.beq name "forkv") then (Option.some "⫙") else Option.none
-#[partial]
 def Markdown.entity_lookup_2012 (name : String) : (Option String) :=
     if (String.beq name "fpartint") then (Option.some "⨍") else Option.none
-#[partial]
 def Markdown.entity_lookup_2013 (name : String) : (Option String) :=
     if (String.lt name "fpartint") then (Markdown.entity_lookup_2011 name) else (Markdown.entity_lookup_2012 name)
-#[partial]
 def Markdown.entity_lookup_2014 (name : String) : (Option String) :=
     if (String.lt name "forkv") then (Markdown.entity_lookup_2010 name) else (Markdown.entity_lookup_2013 name)
-#[partial]
 def Markdown.entity_lookup_2015 (name : String) : (Option String) :=
     if (String.lt name "forall") then (Markdown.entity_lookup_2007 name) else (Markdown.entity_lookup_2014 name)
-#[partial]
 def Markdown.entity_lookup_2016 (name : String) : (Option String) :=
     if (String.lt name "fllig") then (Markdown.entity_lookup_2000 name) else (Markdown.entity_lookup_2015 name)
-#[partial]
 def Markdown.entity_lookup_2017 (name : String) : (Option String) :=
     if (String.beq name "frac12") then (Option.some "½") else Option.none
-#[partial]
 def Markdown.entity_lookup_2018 (name : String) : (Option String) :=
     if (String.beq name "frac13") then (Option.some "⅓") else Option.none
-#[partial]
 def Markdown.entity_lookup_2019 (name : String) : (Option String) :=
     if (String.lt name "frac13") then (Markdown.entity_lookup_2017 name) else (Markdown.entity_lookup_2018 name)
-#[partial]
 def Markdown.entity_lookup_2020 (name : String) : (Option String) :=
     if (String.beq name "frac14") then (Option.some "¼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2021 (name : String) : (Option String) :=
     if (String.beq name "frac15") then (Option.some "⅕") else Option.none
-#[partial]
 def Markdown.entity_lookup_2022 (name : String) : (Option String) :=
     if (String.lt name "frac15") then (Markdown.entity_lookup_2020 name) else (Markdown.entity_lookup_2021 name)
-#[partial]
 def Markdown.entity_lookup_2023 (name : String) : (Option String) :=
     if (String.lt name "frac14") then (Markdown.entity_lookup_2019 name) else (Markdown.entity_lookup_2022 name)
-#[partial]
 def Markdown.entity_lookup_2024 (name : String) : (Option String) :=
     if (String.beq name "frac16") then (Option.some "⅙") else Option.none
-#[partial]
 def Markdown.entity_lookup_2025 (name : String) : (Option String) :=
     if (String.beq name "frac18") then (Option.some "⅛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2026 (name : String) : (Option String) :=
     if (String.lt name "frac18") then (Markdown.entity_lookup_2024 name) else (Markdown.entity_lookup_2025 name)
-#[partial]
 def Markdown.entity_lookup_2027 (name : String) : (Option String) :=
     if (String.beq name "frac23") then (Option.some "⅔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2028 (name : String) : (Option String) :=
     if (String.beq name "frac25") then (Option.some "⅖") else Option.none
-#[partial]
 def Markdown.entity_lookup_2029 (name : String) : (Option String) :=
     if (String.lt name "frac25") then (Markdown.entity_lookup_2027 name) else (Markdown.entity_lookup_2028 name)
-#[partial]
 def Markdown.entity_lookup_2030 (name : String) : (Option String) :=
     if (String.lt name "frac23") then (Markdown.entity_lookup_2026 name) else (Markdown.entity_lookup_2029 name)
-#[partial]
 def Markdown.entity_lookup_2031 (name : String) : (Option String) :=
     if (String.lt name "frac16") then (Markdown.entity_lookup_2023 name) else (Markdown.entity_lookup_2030 name)
-#[partial]
 def Markdown.entity_lookup_2032 (name : String) : (Option String) :=
     if (String.beq name "frac34") then (Option.some "¾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2033 (name : String) : (Option String) :=
     if (String.beq name "frac35") then (Option.some "⅗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2034 (name : String) : (Option String) :=
     if (String.lt name "frac35") then (Markdown.entity_lookup_2032 name) else (Markdown.entity_lookup_2033 name)
-#[partial]
 def Markdown.entity_lookup_2035 (name : String) : (Option String) :=
     if (String.beq name "frac38") then (Option.some "⅜") else Option.none
-#[partial]
 def Markdown.entity_lookup_2036 (name : String) : (Option String) :=
     if (String.beq name "frac45") then (Option.some "⅘") else Option.none
-#[partial]
 def Markdown.entity_lookup_2037 (name : String) : (Option String) :=
     if (String.lt name "frac45") then (Markdown.entity_lookup_2035 name) else (Markdown.entity_lookup_2036 name)
-#[partial]
 def Markdown.entity_lookup_2038 (name : String) : (Option String) :=
     if (String.lt name "frac38") then (Markdown.entity_lookup_2034 name) else (Markdown.entity_lookup_2037 name)
-#[partial]
 def Markdown.entity_lookup_2039 (name : String) : (Option String) :=
     if (String.beq name "frac56") then (Option.some "⅚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2040 (name : String) : (Option String) :=
     if (String.beq name "frac58") then (Option.some "⅝") else Option.none
-#[partial]
 def Markdown.entity_lookup_2041 (name : String) : (Option String) :=
     if (String.lt name "frac58") then (Markdown.entity_lookup_2039 name) else (Markdown.entity_lookup_2040 name)
-#[partial]
 def Markdown.entity_lookup_2042 (name : String) : (Option String) :=
     if (String.beq name "frac78") then (Option.some "⅞") else Option.none
-#[partial]
 def Markdown.entity_lookup_2043 (name : String) : (Option String) :=
     if (String.beq name "frasl") then (Option.some "⁄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2044 (name : String) : (Option String) :=
     if (String.beq name "frown") then (Option.some "⌢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2045 (name : String) : (Option String) :=
     if (String.lt name "frown") then (Markdown.entity_lookup_2043 name) else (Markdown.entity_lookup_2044 name)
-#[partial]
 def Markdown.entity_lookup_2046 (name : String) : (Option String) :=
     if (String.lt name "frasl") then (Markdown.entity_lookup_2042 name) else (Markdown.entity_lookup_2045 name)
-#[partial]
 def Markdown.entity_lookup_2047 (name : String) : (Option String) :=
     if (String.lt name "frac78") then (Markdown.entity_lookup_2041 name) else (Markdown.entity_lookup_2046 name)
-#[partial]
 def Markdown.entity_lookup_2048 (name : String) : (Option String) :=
     if (String.lt name "frac56") then (Markdown.entity_lookup_2038 name) else (Markdown.entity_lookup_2047 name)
-#[partial]
 def Markdown.entity_lookup_2049 (name : String) : (Option String) :=
     if (String.lt name "frac34") then (Markdown.entity_lookup_2031 name) else (Markdown.entity_lookup_2048 name)
-#[partial]
 def Markdown.entity_lookup_2050 (name : String) : (Option String) :=
     if (String.lt name "frac12") then (Markdown.entity_lookup_2016 name) else (Markdown.entity_lookup_2049 name)
-#[partial]
 def Markdown.entity_lookup_2051 (name : String) : (Option String) :=
     if (String.beq name "fscr") then (Option.some "𝒻") else Option.none
-#[partial]
 def Markdown.entity_lookup_2052 (name : String) : (Option String) :=
     if (String.beq name "gE") then (Option.some "≧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2053 (name : String) : (Option String) :=
     if (String.lt name "gE") then (Markdown.entity_lookup_2051 name) else (Markdown.entity_lookup_2052 name)
-#[partial]
 def Markdown.entity_lookup_2054 (name : String) : (Option String) :=
     if (String.beq name "gEl") then (Option.some "⪌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2055 (name : String) : (Option String) :=
     if (String.beq name "gacute") then (Option.some "ǵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2056 (name : String) : (Option String) :=
     if (String.lt name "gacute") then (Markdown.entity_lookup_2054 name) else (Markdown.entity_lookup_2055 name)
-#[partial]
 def Markdown.entity_lookup_2057 (name : String) : (Option String) :=
     if (String.lt name "gEl") then (Markdown.entity_lookup_2053 name) else (Markdown.entity_lookup_2056 name)
-#[partial]
 def Markdown.entity_lookup_2058 (name : String) : (Option String) :=
     if (String.beq name "gamma") then (Option.some "γ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2059 (name : String) : (Option String) :=
     if (String.beq name "gammad") then (Option.some "ϝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2060 (name : String) : (Option String) :=
     if (String.lt name "gammad") then (Markdown.entity_lookup_2058 name) else (Markdown.entity_lookup_2059 name)
-#[partial]
 def Markdown.entity_lookup_2061 (name : String) : (Option String) :=
     if (String.beq name "gap") then (Option.some "⪆") else Option.none
-#[partial]
 def Markdown.entity_lookup_2062 (name : String) : (Option String) :=
     if (String.beq name "gbreve") then (Option.some "ğ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2063 (name : String) : (Option String) :=
     if (String.lt name "gbreve") then (Markdown.entity_lookup_2061 name) else (Markdown.entity_lookup_2062 name)
-#[partial]
 def Markdown.entity_lookup_2064 (name : String) : (Option String) :=
     if (String.lt name "gap") then (Markdown.entity_lookup_2060 name) else (Markdown.entity_lookup_2063 name)
-#[partial]
 def Markdown.entity_lookup_2065 (name : String) : (Option String) :=
     if (String.lt name "gamma") then (Markdown.entity_lookup_2057 name) else (Markdown.entity_lookup_2064 name)
-#[partial]
 def Markdown.entity_lookup_2066 (name : String) : (Option String) :=
     if (String.beq name "gcirc") then (Option.some "ĝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2067 (name : String) : (Option String) :=
     if (String.beq name "gcy") then (Option.some "г") else Option.none
-#[partial]
 def Markdown.entity_lookup_2068 (name : String) : (Option String) :=
     if (String.lt name "gcy") then (Markdown.entity_lookup_2066 name) else (Markdown.entity_lookup_2067 name)
-#[partial]
 def Markdown.entity_lookup_2069 (name : String) : (Option String) :=
     if (String.beq name "gdot") then (Option.some "ġ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2070 (name : String) : (Option String) :=
     if (String.beq name "ge") then (Option.some "≥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2071 (name : String) : (Option String) :=
     if (String.lt name "ge") then (Markdown.entity_lookup_2069 name) else (Markdown.entity_lookup_2070 name)
-#[partial]
 def Markdown.entity_lookup_2072 (name : String) : (Option String) :=
     if (String.lt name "gdot") then (Markdown.entity_lookup_2068 name) else (Markdown.entity_lookup_2071 name)
-#[partial]
 def Markdown.entity_lookup_2073 (name : String) : (Option String) :=
     if (String.beq name "gel") then (Option.some "⋛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2074 (name : String) : (Option String) :=
     if (String.beq name "geq") then (Option.some "≥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2075 (name : String) : (Option String) :=
     if (String.lt name "geq") then (Markdown.entity_lookup_2073 name) else (Markdown.entity_lookup_2074 name)
-#[partial]
 def Markdown.entity_lookup_2076 (name : String) : (Option String) :=
     if (String.beq name "geqq") then (Option.some "≧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2077 (name : String) : (Option String) :=
     if (String.beq name "geqslant") then (Option.some "⩾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2078 (name : String) : (Option String) :=
     if (String.beq name "ges") then (Option.some "⩾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2079 (name : String) : (Option String) :=
     if (String.lt name "ges") then (Markdown.entity_lookup_2077 name) else (Markdown.entity_lookup_2078 name)
-#[partial]
 def Markdown.entity_lookup_2080 (name : String) : (Option String) :=
     if (String.lt name "geqslant") then (Markdown.entity_lookup_2076 name) else (Markdown.entity_lookup_2079 name)
-#[partial]
 def Markdown.entity_lookup_2081 (name : String) : (Option String) :=
     if (String.lt name "geqq") then (Markdown.entity_lookup_2075 name) else (Markdown.entity_lookup_2080 name)
-#[partial]
 def Markdown.entity_lookup_2082 (name : String) : (Option String) :=
     if (String.lt name "gel") then (Markdown.entity_lookup_2072 name) else (Markdown.entity_lookup_2081 name)
-#[partial]
 def Markdown.entity_lookup_2083 (name : String) : (Option String) :=
     if (String.lt name "gcirc") then (Markdown.entity_lookup_2065 name) else (Markdown.entity_lookup_2082 name)
-#[partial]
 def Markdown.entity_lookup_2084 (name : String) : (Option String) :=
     if (String.beq name "gescc") then (Option.some "⪩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2085 (name : String) : (Option String) :=
     if (String.beq name "gesdot") then (Option.some "⪀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2086 (name : String) : (Option String) :=
     if (String.lt name "gesdot") then (Markdown.entity_lookup_2084 name) else (Markdown.entity_lookup_2085 name)
-#[partial]
 def Markdown.entity_lookup_2087 (name : String) : (Option String) :=
     if (String.beq name "gesdoto") then (Option.some "⪂") else Option.none
-#[partial]
 def Markdown.entity_lookup_2088 (name : String) : (Option String) :=
     if (String.beq name "gesdotol") then (Option.some "⪄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2089 (name : String) : (Option String) :=
     if (String.lt name "gesdotol") then (Markdown.entity_lookup_2087 name) else (Markdown.entity_lookup_2088 name)
-#[partial]
 def Markdown.entity_lookup_2090 (name : String) : (Option String) :=
     if (String.lt name "gesdoto") then (Markdown.entity_lookup_2086 name) else (Markdown.entity_lookup_2089 name)
-#[partial]
 def Markdown.entity_lookup_2091 (name : String) : (Option String) :=
     if (String.beq name "gesl") then (Option.some "⋛︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2092 (name : String) : (Option String) :=
     if (String.beq name "gesles") then (Option.some "⪔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2093 (name : String) : (Option String) :=
     if (String.lt name "gesles") then (Markdown.entity_lookup_2091 name) else (Markdown.entity_lookup_2092 name)
-#[partial]
 def Markdown.entity_lookup_2094 (name : String) : (Option String) :=
     if (String.beq name "gfr") then (Option.some "𝔤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2095 (name : String) : (Option String) :=
     if (String.beq name "gg") then (Option.some "≫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2096 (name : String) : (Option String) :=
     if (String.lt name "gg") then (Markdown.entity_lookup_2094 name) else (Markdown.entity_lookup_2095 name)
-#[partial]
 def Markdown.entity_lookup_2097 (name : String) : (Option String) :=
     if (String.lt name "gfr") then (Markdown.entity_lookup_2093 name) else (Markdown.entity_lookup_2096 name)
-#[partial]
 def Markdown.entity_lookup_2098 (name : String) : (Option String) :=
     if (String.lt name "gesl") then (Markdown.entity_lookup_2090 name) else (Markdown.entity_lookup_2097 name)
-#[partial]
 def Markdown.entity_lookup_2099 (name : String) : (Option String) :=
     if (String.beq name "ggg") then (Option.some "⋙") else Option.none
-#[partial]
 def Markdown.entity_lookup_2100 (name : String) : (Option String) :=
     if (String.beq name "gimel") then (Option.some "ℷ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2101 (name : String) : (Option String) :=
     if (String.lt name "gimel") then (Markdown.entity_lookup_2099 name) else (Markdown.entity_lookup_2100 name)
-#[partial]
 def Markdown.entity_lookup_2102 (name : String) : (Option String) :=
     if (String.beq name "gjcy") then (Option.some "ѓ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2103 (name : String) : (Option String) :=
     if (String.beq name "gl") then (Option.some "≷") else Option.none
-#[partial]
 def Markdown.entity_lookup_2104 (name : String) : (Option String) :=
     if (String.lt name "gl") then (Markdown.entity_lookup_2102 name) else (Markdown.entity_lookup_2103 name)
-#[partial]
 def Markdown.entity_lookup_2105 (name : String) : (Option String) :=
     if (String.lt name "gjcy") then (Markdown.entity_lookup_2101 name) else (Markdown.entity_lookup_2104 name)
-#[partial]
 def Markdown.entity_lookup_2106 (name : String) : (Option String) :=
     if (String.beq name "glE") then (Option.some "⪒") else Option.none
-#[partial]
 def Markdown.entity_lookup_2107 (name : String) : (Option String) :=
     if (String.beq name "gla") then (Option.some "⪥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2108 (name : String) : (Option String) :=
     if (String.lt name "gla") then (Markdown.entity_lookup_2106 name) else (Markdown.entity_lookup_2107 name)
-#[partial]
 def Markdown.entity_lookup_2109 (name : String) : (Option String) :=
     if (String.beq name "glj") then (Option.some "⪤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2110 (name : String) : (Option String) :=
     if (String.beq name "gnE") then (Option.some "≩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2111 (name : String) : (Option String) :=
     if (String.beq name "gnap") then (Option.some "⪊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2112 (name : String) : (Option String) :=
     if (String.lt name "gnap") then (Markdown.entity_lookup_2110 name) else (Markdown.entity_lookup_2111 name)
-#[partial]
 def Markdown.entity_lookup_2113 (name : String) : (Option String) :=
     if (String.lt name "gnE") then (Markdown.entity_lookup_2109 name) else (Markdown.entity_lookup_2112 name)
-#[partial]
 def Markdown.entity_lookup_2114 (name : String) : (Option String) :=
     if (String.lt name "glj") then (Markdown.entity_lookup_2108 name) else (Markdown.entity_lookup_2113 name)
-#[partial]
 def Markdown.entity_lookup_2115 (name : String) : (Option String) :=
     if (String.lt name "glE") then (Markdown.entity_lookup_2105 name) else (Markdown.entity_lookup_2114 name)
-#[partial]
 def Markdown.entity_lookup_2116 (name : String) : (Option String) :=
     if (String.lt name "ggg") then (Markdown.entity_lookup_2098 name) else (Markdown.entity_lookup_2115 name)
-#[partial]
 def Markdown.entity_lookup_2117 (name : String) : (Option String) :=
     if (String.lt name "gescc") then (Markdown.entity_lookup_2083 name) else (Markdown.entity_lookup_2116 name)
-#[partial]
 def Markdown.entity_lookup_2118 (name : String) : (Option String) :=
     if (String.lt name "fscr") then (Markdown.entity_lookup_2050 name) else (Markdown.entity_lookup_2117 name)
-#[partial]
 def Markdown.entity_lookup_2119 (name : String) : (Option String) :=
     if (String.lt name "female") then (Markdown.entity_lookup_1985 name) else (Markdown.entity_lookup_2118 name)
-#[partial]
 def Markdown.entity_lookup_2120 (name : String) : (Option String) :=
     if (String.lt name "dzcy") then (Markdown.entity_lookup_1854 name) else (Markdown.entity_lookup_2119 name)
-#[partial]
 def Markdown.entity_lookup_2121 (name : String) : (Option String) :=
     if (String.lt name "check") then (Markdown.entity_lookup_1589 name) else (Markdown.entity_lookup_2120 name)
-#[partial]
 def Markdown.entity_lookup_2122 (name : String) : (Option String) :=
     if (String.lt name "Union") then (Markdown.entity_lookup_1060 name) else (Markdown.entity_lookup_2121 name)
-#[partial]
 def Markdown.entity_lookup_2123 (name : String) : (Option String) :=
     if (String.beq name "gnapprox") then (Option.some "⪊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2124 (name : String) : (Option String) :=
     if (String.beq name "gne") then (Option.some "⪈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2125 (name : String) : (Option String) :=
     if (String.lt name "gne") then (Markdown.entity_lookup_2123 name) else (Markdown.entity_lookup_2124 name)
-#[partial]
 def Markdown.entity_lookup_2126 (name : String) : (Option String) :=
     if (String.beq name "gneq") then (Option.some "⪈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2127 (name : String) : (Option String) :=
     if (String.beq name "gneqq") then (Option.some "≩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2128 (name : String) : (Option String) :=
     if (String.lt name "gneqq") then (Markdown.entity_lookup_2126 name) else (Markdown.entity_lookup_2127 name)
-#[partial]
 def Markdown.entity_lookup_2129 (name : String) : (Option String) :=
     if (String.lt name "gneq") then (Markdown.entity_lookup_2125 name) else (Markdown.entity_lookup_2128 name)
-#[partial]
 def Markdown.entity_lookup_2130 (name : String) : (Option String) :=
     if (String.beq name "gnsim") then (Option.some "⋧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2131 (name : String) : (Option String) :=
     if (String.beq name "gopf") then (Option.some "𝕘") else Option.none
-#[partial]
 def Markdown.entity_lookup_2132 (name : String) : (Option String) :=
     if (String.lt name "gopf") then (Markdown.entity_lookup_2130 name) else (Markdown.entity_lookup_2131 name)
-#[partial]
 def Markdown.entity_lookup_2133 (name : String) : (Option String) :=
     if (String.beq name "grave") then (Option.some "`") else Option.none
-#[partial]
 def Markdown.entity_lookup_2134 (name : String) : (Option String) :=
     if (String.beq name "gscr") then (Option.some "ℊ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2135 (name : String) : (Option String) :=
     if (String.lt name "gscr") then (Markdown.entity_lookup_2133 name) else (Markdown.entity_lookup_2134 name)
-#[partial]
 def Markdown.entity_lookup_2136 (name : String) : (Option String) :=
     if (String.lt name "grave") then (Markdown.entity_lookup_2132 name) else (Markdown.entity_lookup_2135 name)
-#[partial]
 def Markdown.entity_lookup_2137 (name : String) : (Option String) :=
     if (String.lt name "gnsim") then (Markdown.entity_lookup_2129 name) else (Markdown.entity_lookup_2136 name)
-#[partial]
 def Markdown.entity_lookup_2138 (name : String) : (Option String) :=
     if (String.beq name "gsim") then (Option.some "≳") else Option.none
-#[partial]
 def Markdown.entity_lookup_2139 (name : String) : (Option String) :=
     if (String.beq name "gsime") then (Option.some "⪎") else Option.none
-#[partial]
 def Markdown.entity_lookup_2140 (name : String) : (Option String) :=
     if (String.lt name "gsime") then (Markdown.entity_lookup_2138 name) else (Markdown.entity_lookup_2139 name)
-#[partial]
 def Markdown.entity_lookup_2141 (name : String) : (Option String) :=
     if (String.beq name "gsiml") then (Option.some "⪐") else Option.none
-#[partial]
 def Markdown.entity_lookup_2142 (name : String) : (Option String) :=
     if (String.beq name "gt") then (Option.some ">") else Option.none
-#[partial]
 def Markdown.entity_lookup_2143 (name : String) : (Option String) :=
     if (String.lt name "gt") then (Markdown.entity_lookup_2141 name) else (Markdown.entity_lookup_2142 name)
-#[partial]
 def Markdown.entity_lookup_2144 (name : String) : (Option String) :=
     if (String.lt name "gsiml") then (Markdown.entity_lookup_2140 name) else (Markdown.entity_lookup_2143 name)
-#[partial]
 def Markdown.entity_lookup_2145 (name : String) : (Option String) :=
     if (String.beq name "gtcc") then (Option.some "⪧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2146 (name : String) : (Option String) :=
     if (String.beq name "gtcir") then (Option.some "⩺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2147 (name : String) : (Option String) :=
     if (String.lt name "gtcir") then (Markdown.entity_lookup_2145 name) else (Markdown.entity_lookup_2146 name)
-#[partial]
 def Markdown.entity_lookup_2148 (name : String) : (Option String) :=
     if (String.beq name "gtdot") then (Option.some "⋗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2149 (name : String) : (Option String) :=
     if (String.beq name "gtlPar") then (Option.some "⦕") else Option.none
-#[partial]
 def Markdown.entity_lookup_2150 (name : String) : (Option String) :=
     if (String.lt name "gtlPar") then (Markdown.entity_lookup_2148 name) else (Markdown.entity_lookup_2149 name)
-#[partial]
 def Markdown.entity_lookup_2151 (name : String) : (Option String) :=
     if (String.lt name "gtdot") then (Markdown.entity_lookup_2147 name) else (Markdown.entity_lookup_2150 name)
-#[partial]
 def Markdown.entity_lookup_2152 (name : String) : (Option String) :=
     if (String.lt name "gtcc") then (Markdown.entity_lookup_2144 name) else (Markdown.entity_lookup_2151 name)
-#[partial]
 def Markdown.entity_lookup_2153 (name : String) : (Option String) :=
     if (String.lt name "gsim") then (Markdown.entity_lookup_2137 name) else (Markdown.entity_lookup_2152 name)
-#[partial]
 def Markdown.entity_lookup_2154 (name : String) : (Option String) :=
     if (String.beq name "gtquest") then (Option.some "⩼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2155 (name : String) : (Option String) :=
     if (String.beq name "gtrapprox") then (Option.some "⪆") else Option.none
-#[partial]
 def Markdown.entity_lookup_2156 (name : String) : (Option String) :=
     if (String.lt name "gtrapprox") then (Markdown.entity_lookup_2154 name) else (Markdown.entity_lookup_2155 name)
-#[partial]
 def Markdown.entity_lookup_2157 (name : String) : (Option String) :=
     if (String.beq name "gtrarr") then (Option.some "⥸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2158 (name : String) : (Option String) :=
     if (String.beq name "gtrdot") then (Option.some "⋗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2159 (name : String) : (Option String) :=
     if (String.lt name "gtrdot") then (Markdown.entity_lookup_2157 name) else (Markdown.entity_lookup_2158 name)
-#[partial]
 def Markdown.entity_lookup_2160 (name : String) : (Option String) :=
     if (String.lt name "gtrarr") then (Markdown.entity_lookup_2156 name) else (Markdown.entity_lookup_2159 name)
-#[partial]
 def Markdown.entity_lookup_2161 (name : String) : (Option String) :=
     if (String.beq name "gtreqless") then (Option.some "⋛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2162 (name : String) : (Option String) :=
     if (String.beq name "gtreqqless") then (Option.some "⪌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2163 (name : String) : (Option String) :=
     if (String.lt name "gtreqqless") then (Markdown.entity_lookup_2161 name) else (Markdown.entity_lookup_2162 name)
-#[partial]
 def Markdown.entity_lookup_2164 (name : String) : (Option String) :=
     if (String.beq name "gtrless") then (Option.some "≷") else Option.none
-#[partial]
 def Markdown.entity_lookup_2165 (name : String) : (Option String) :=
     if (String.beq name "gtrsim") then (Option.some "≳") else Option.none
-#[partial]
 def Markdown.entity_lookup_2166 (name : String) : (Option String) :=
     if (String.lt name "gtrsim") then (Markdown.entity_lookup_2164 name) else (Markdown.entity_lookup_2165 name)
-#[partial]
 def Markdown.entity_lookup_2167 (name : String) : (Option String) :=
     if (String.lt name "gtrless") then (Markdown.entity_lookup_2163 name) else (Markdown.entity_lookup_2166 name)
-#[partial]
 def Markdown.entity_lookup_2168 (name : String) : (Option String) :=
     if (String.lt name "gtreqless") then (Markdown.entity_lookup_2160 name) else (Markdown.entity_lookup_2167 name)
-#[partial]
 def Markdown.entity_lookup_2169 (name : String) : (Option String) :=
     if (String.beq name "gvertneqq") then (Option.some "≩︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2170 (name : String) : (Option String) :=
     if (String.beq name "gvnE") then (Option.some "≩︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2171 (name : String) : (Option String) :=
     if (String.lt name "gvnE") then (Markdown.entity_lookup_2169 name) else (Markdown.entity_lookup_2170 name)
-#[partial]
 def Markdown.entity_lookup_2172 (name : String) : (Option String) :=
     if (String.beq name "hArr") then (Option.some "⇔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2173 (name : String) : (Option String) :=
     if (String.beq name "hairsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2174 (name : String) : (Option String) :=
     if (String.lt name "hairsp") then (Markdown.entity_lookup_2172 name) else (Markdown.entity_lookup_2173 name)
-#[partial]
 def Markdown.entity_lookup_2175 (name : String) : (Option String) :=
     if (String.lt name "hArr") then (Markdown.entity_lookup_2171 name) else (Markdown.entity_lookup_2174 name)
-#[partial]
 def Markdown.entity_lookup_2176 (name : String) : (Option String) :=
     if (String.beq name "half") then (Option.some "½") else Option.none
-#[partial]
 def Markdown.entity_lookup_2177 (name : String) : (Option String) :=
     if (String.beq name "hamilt") then (Option.some "ℋ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2178 (name : String) : (Option String) :=
     if (String.lt name "hamilt") then (Markdown.entity_lookup_2176 name) else (Markdown.entity_lookup_2177 name)
-#[partial]
 def Markdown.entity_lookup_2179 (name : String) : (Option String) :=
     if (String.beq name "hardcy") then (Option.some "ъ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2180 (name : String) : (Option String) :=
     if (String.beq name "harr") then (Option.some "↔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2181 (name : String) : (Option String) :=
     if (String.beq name "harrcir") then (Option.some "⥈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2182 (name : String) : (Option String) :=
     if (String.lt name "harrcir") then (Markdown.entity_lookup_2180 name) else (Markdown.entity_lookup_2181 name)
-#[partial]
 def Markdown.entity_lookup_2183 (name : String) : (Option String) :=
     if (String.lt name "harr") then (Markdown.entity_lookup_2179 name) else (Markdown.entity_lookup_2182 name)
-#[partial]
 def Markdown.entity_lookup_2184 (name : String) : (Option String) :=
     if (String.lt name "hardcy") then (Markdown.entity_lookup_2178 name) else (Markdown.entity_lookup_2183 name)
-#[partial]
 def Markdown.entity_lookup_2185 (name : String) : (Option String) :=
     if (String.lt name "half") then (Markdown.entity_lookup_2175 name) else (Markdown.entity_lookup_2184 name)
-#[partial]
 def Markdown.entity_lookup_2186 (name : String) : (Option String) :=
     if (String.lt name "gvertneqq") then (Markdown.entity_lookup_2168 name) else (Markdown.entity_lookup_2185 name)
-#[partial]
 def Markdown.entity_lookup_2187 (name : String) : (Option String) :=
     if (String.lt name "gtquest") then (Markdown.entity_lookup_2153 name) else (Markdown.entity_lookup_2186 name)
-#[partial]
 def Markdown.entity_lookup_2188 (name : String) : (Option String) :=
     if (String.beq name "harrw") then (Option.some "↭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2189 (name : String) : (Option String) :=
     if (String.beq name "hbar") then (Option.some "ℏ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2190 (name : String) : (Option String) :=
     if (String.lt name "hbar") then (Markdown.entity_lookup_2188 name) else (Markdown.entity_lookup_2189 name)
-#[partial]
 def Markdown.entity_lookup_2191 (name : String) : (Option String) :=
     if (String.beq name "hcirc") then (Option.some "ĥ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2192 (name : String) : (Option String) :=
     if (String.beq name "hearts") then (Option.some "♥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2193 (name : String) : (Option String) :=
     if (String.lt name "hearts") then (Markdown.entity_lookup_2191 name) else (Markdown.entity_lookup_2192 name)
-#[partial]
 def Markdown.entity_lookup_2194 (name : String) : (Option String) :=
     if (String.lt name "hcirc") then (Markdown.entity_lookup_2190 name) else (Markdown.entity_lookup_2193 name)
-#[partial]
 def Markdown.entity_lookup_2195 (name : String) : (Option String) :=
     if (String.beq name "heartsuit") then (Option.some "♥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2196 (name : String) : (Option String) :=
     if (String.beq name "hellip") then (Option.some "…") else Option.none
-#[partial]
 def Markdown.entity_lookup_2197 (name : String) : (Option String) :=
     if (String.lt name "hellip") then (Markdown.entity_lookup_2195 name) else (Markdown.entity_lookup_2196 name)
-#[partial]
 def Markdown.entity_lookup_2198 (name : String) : (Option String) :=
     if (String.beq name "hercon") then (Option.some "⊹") else Option.none
-#[partial]
 def Markdown.entity_lookup_2199 (name : String) : (Option String) :=
     if (String.beq name "hfr") then (Option.some "𝔥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2200 (name : String) : (Option String) :=
     if (String.lt name "hfr") then (Markdown.entity_lookup_2198 name) else (Markdown.entity_lookup_2199 name)
-#[partial]
 def Markdown.entity_lookup_2201 (name : String) : (Option String) :=
     if (String.lt name "hercon") then (Markdown.entity_lookup_2197 name) else (Markdown.entity_lookup_2200 name)
-#[partial]
 def Markdown.entity_lookup_2202 (name : String) : (Option String) :=
     if (String.lt name "heartsuit") then (Markdown.entity_lookup_2194 name) else (Markdown.entity_lookup_2201 name)
-#[partial]
 def Markdown.entity_lookup_2203 (name : String) : (Option String) :=
     if (String.beq name "hksearow") then (Option.some "⤥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2204 (name : String) : (Option String) :=
     if (String.beq name "hkswarow") then (Option.some "⤦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2205 (name : String) : (Option String) :=
     if (String.lt name "hkswarow") then (Markdown.entity_lookup_2203 name) else (Markdown.entity_lookup_2204 name)
-#[partial]
 def Markdown.entity_lookup_2206 (name : String) : (Option String) :=
     if (String.beq name "hoarr") then (Option.some "⇿") else Option.none
-#[partial]
 def Markdown.entity_lookup_2207 (name : String) : (Option String) :=
     if (String.beq name "homtht") then (Option.some "∻") else Option.none
-#[partial]
 def Markdown.entity_lookup_2208 (name : String) : (Option String) :=
     if (String.lt name "homtht") then (Markdown.entity_lookup_2206 name) else (Markdown.entity_lookup_2207 name)
-#[partial]
 def Markdown.entity_lookup_2209 (name : String) : (Option String) :=
     if (String.lt name "hoarr") then (Markdown.entity_lookup_2205 name) else (Markdown.entity_lookup_2208 name)
-#[partial]
 def Markdown.entity_lookup_2210 (name : String) : (Option String) :=
     if (String.beq name "hookleftarrow") then (Option.some "↩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2211 (name : String) : (Option String) :=
     if (String.beq name "hookrightarrow") then (Option.some "↪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2212 (name : String) : (Option String) :=
     if (String.lt name "hookrightarrow") then (Markdown.entity_lookup_2210 name) else (Markdown.entity_lookup_2211 name)
-#[partial]
 def Markdown.entity_lookup_2213 (name : String) : (Option String) :=
     if (String.beq name "hopf") then (Option.some "𝕙") else Option.none
-#[partial]
 def Markdown.entity_lookup_2214 (name : String) : (Option String) :=
     if (String.beq name "horbar") then (Option.some "―") else Option.none
-#[partial]
 def Markdown.entity_lookup_2215 (name : String) : (Option String) :=
     if (String.lt name "horbar") then (Markdown.entity_lookup_2213 name) else (Markdown.entity_lookup_2214 name)
-#[partial]
 def Markdown.entity_lookup_2216 (name : String) : (Option String) :=
     if (String.lt name "hopf") then (Markdown.entity_lookup_2212 name) else (Markdown.entity_lookup_2215 name)
-#[partial]
 def Markdown.entity_lookup_2217 (name : String) : (Option String) :=
     if (String.lt name "hookleftarrow") then (Markdown.entity_lookup_2209 name) else (Markdown.entity_lookup_2216 name)
-#[partial]
 def Markdown.entity_lookup_2218 (name : String) : (Option String) :=
     if (String.lt name "hksearow") then (Markdown.entity_lookup_2202 name) else (Markdown.entity_lookup_2217 name)
-#[partial]
 def Markdown.entity_lookup_2219 (name : String) : (Option String) :=
     if (String.beq name "hscr") then (Option.some "𝒽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2220 (name : String) : (Option String) :=
     if (String.beq name "hslash") then (Option.some "ℏ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2221 (name : String) : (Option String) :=
     if (String.lt name "hslash") then (Markdown.entity_lookup_2219 name) else (Markdown.entity_lookup_2220 name)
-#[partial]
 def Markdown.entity_lookup_2222 (name : String) : (Option String) :=
     if (String.beq name "hstrok") then (Option.some "ħ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2223 (name : String) : (Option String) :=
     if (String.beq name "hybull") then (Option.some "⁃") else Option.none
-#[partial]
 def Markdown.entity_lookup_2224 (name : String) : (Option String) :=
     if (String.lt name "hybull") then (Markdown.entity_lookup_2222 name) else (Markdown.entity_lookup_2223 name)
-#[partial]
 def Markdown.entity_lookup_2225 (name : String) : (Option String) :=
     if (String.lt name "hstrok") then (Markdown.entity_lookup_2221 name) else (Markdown.entity_lookup_2224 name)
-#[partial]
 def Markdown.entity_lookup_2226 (name : String) : (Option String) :=
     if (String.beq name "hyphen") then (Option.some "‐") else Option.none
-#[partial]
 def Markdown.entity_lookup_2227 (name : String) : (Option String) :=
     if (String.beq name "iacute") then (Option.some "í") else Option.none
-#[partial]
 def Markdown.entity_lookup_2228 (name : String) : (Option String) :=
     if (String.lt name "iacute") then (Markdown.entity_lookup_2226 name) else (Markdown.entity_lookup_2227 name)
-#[partial]
 def Markdown.entity_lookup_2229 (name : String) : (Option String) :=
     if (String.beq name "ic") then (Option.some "⁣") else Option.none
-#[partial]
 def Markdown.entity_lookup_2230 (name : String) : (Option String) :=
     if (String.beq name "icirc") then (Option.some "î") else Option.none
-#[partial]
 def Markdown.entity_lookup_2231 (name : String) : (Option String) :=
     if (String.lt name "icirc") then (Markdown.entity_lookup_2229 name) else (Markdown.entity_lookup_2230 name)
-#[partial]
 def Markdown.entity_lookup_2232 (name : String) : (Option String) :=
     if (String.lt name "ic") then (Markdown.entity_lookup_2228 name) else (Markdown.entity_lookup_2231 name)
-#[partial]
 def Markdown.entity_lookup_2233 (name : String) : (Option String) :=
     if (String.lt name "hyphen") then (Markdown.entity_lookup_2225 name) else (Markdown.entity_lookup_2232 name)
-#[partial]
 def Markdown.entity_lookup_2234 (name : String) : (Option String) :=
     if (String.beq name "icy") then (Option.some "и") else Option.none
-#[partial]
 def Markdown.entity_lookup_2235 (name : String) : (Option String) :=
     if (String.beq name "iecy") then (Option.some "е") else Option.none
-#[partial]
 def Markdown.entity_lookup_2236 (name : String) : (Option String) :=
     if (String.lt name "iecy") then (Markdown.entity_lookup_2234 name) else (Markdown.entity_lookup_2235 name)
-#[partial]
 def Markdown.entity_lookup_2237 (name : String) : (Option String) :=
     if (String.beq name "iexcl") then (Option.some "¡") else Option.none
-#[partial]
 def Markdown.entity_lookup_2238 (name : String) : (Option String) :=
     if (String.beq name "iff") then (Option.some "⇔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2239 (name : String) : (Option String) :=
     if (String.lt name "iff") then (Markdown.entity_lookup_2237 name) else (Markdown.entity_lookup_2238 name)
-#[partial]
 def Markdown.entity_lookup_2240 (name : String) : (Option String) :=
     if (String.lt name "iexcl") then (Markdown.entity_lookup_2236 name) else (Markdown.entity_lookup_2239 name)
-#[partial]
 def Markdown.entity_lookup_2241 (name : String) : (Option String) :=
     if (String.beq name "ifr") then (Option.some "𝔦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2242 (name : String) : (Option String) :=
     if (String.beq name "igrave") then (Option.some "ì") else Option.none
-#[partial]
 def Markdown.entity_lookup_2243 (name : String) : (Option String) :=
     if (String.lt name "igrave") then (Markdown.entity_lookup_2241 name) else (Markdown.entity_lookup_2242 name)
-#[partial]
 def Markdown.entity_lookup_2244 (name : String) : (Option String) :=
     if (String.beq name "ii") then (Option.some "ⅈ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2245 (name : String) : (Option String) :=
     if (String.beq name "iiiint") then (Option.some "⨌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2246 (name : String) : (Option String) :=
     if (String.beq name "iiint") then (Option.some "∭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2247 (name : String) : (Option String) :=
     if (String.lt name "iiint") then (Markdown.entity_lookup_2245 name) else (Markdown.entity_lookup_2246 name)
-#[partial]
 def Markdown.entity_lookup_2248 (name : String) : (Option String) :=
     if (String.lt name "iiiint") then (Markdown.entity_lookup_2244 name) else (Markdown.entity_lookup_2247 name)
-#[partial]
 def Markdown.entity_lookup_2249 (name : String) : (Option String) :=
     if (String.lt name "ii") then (Markdown.entity_lookup_2243 name) else (Markdown.entity_lookup_2248 name)
-#[partial]
 def Markdown.entity_lookup_2250 (name : String) : (Option String) :=
     if (String.lt name "ifr") then (Markdown.entity_lookup_2240 name) else (Markdown.entity_lookup_2249 name)
-#[partial]
 def Markdown.entity_lookup_2251 (name : String) : (Option String) :=
     if (String.lt name "icy") then (Markdown.entity_lookup_2233 name) else (Markdown.entity_lookup_2250 name)
-#[partial]
 def Markdown.entity_lookup_2252 (name : String) : (Option String) :=
     if (String.lt name "hscr") then (Markdown.entity_lookup_2218 name) else (Markdown.entity_lookup_2251 name)
-#[partial]
 def Markdown.entity_lookup_2253 (name : String) : (Option String) :=
     if (String.lt name "harrw") then (Markdown.entity_lookup_2187 name) else (Markdown.entity_lookup_2252 name)
-#[partial]
 def Markdown.entity_lookup_2254 (name : String) : (Option String) :=
     if (String.beq name "iinfin") then (Option.some "⧜") else Option.none
-#[partial]
 def Markdown.entity_lookup_2255 (name : String) : (Option String) :=
     if (String.beq name "iiota") then (Option.some "℩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2256 (name : String) : (Option String) :=
     if (String.lt name "iiota") then (Markdown.entity_lookup_2254 name) else (Markdown.entity_lookup_2255 name)
-#[partial]
 def Markdown.entity_lookup_2257 (name : String) : (Option String) :=
     if (String.beq name "ijlig") then (Option.some "ĳ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2258 (name : String) : (Option String) :=
     if (String.beq name "imacr") then (Option.some "ī") else Option.none
-#[partial]
 def Markdown.entity_lookup_2259 (name : String) : (Option String) :=
     if (String.lt name "imacr") then (Markdown.entity_lookup_2257 name) else (Markdown.entity_lookup_2258 name)
-#[partial]
 def Markdown.entity_lookup_2260 (name : String) : (Option String) :=
     if (String.lt name "ijlig") then (Markdown.entity_lookup_2256 name) else (Markdown.entity_lookup_2259 name)
-#[partial]
 def Markdown.entity_lookup_2261 (name : String) : (Option String) :=
     if (String.beq name "image") then (Option.some "ℑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2262 (name : String) : (Option String) :=
     if (String.beq name "imagline") then (Option.some "ℐ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2263 (name : String) : (Option String) :=
     if (String.lt name "imagline") then (Markdown.entity_lookup_2261 name) else (Markdown.entity_lookup_2262 name)
-#[partial]
 def Markdown.entity_lookup_2264 (name : String) : (Option String) :=
     if (String.beq name "imagpart") then (Option.some "ℑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2265 (name : String) : (Option String) :=
     if (String.beq name "imath") then (Option.some "ı") else Option.none
-#[partial]
 def Markdown.entity_lookup_2266 (name : String) : (Option String) :=
     if (String.lt name "imath") then (Markdown.entity_lookup_2264 name) else (Markdown.entity_lookup_2265 name)
-#[partial]
 def Markdown.entity_lookup_2267 (name : String) : (Option String) :=
     if (String.lt name "imagpart") then (Markdown.entity_lookup_2263 name) else (Markdown.entity_lookup_2266 name)
-#[partial]
 def Markdown.entity_lookup_2268 (name : String) : (Option String) :=
     if (String.lt name "image") then (Markdown.entity_lookup_2260 name) else (Markdown.entity_lookup_2267 name)
-#[partial]
 def Markdown.entity_lookup_2269 (name : String) : (Option String) :=
     if (String.beq name "imof") then (Option.some "⊷") else Option.none
-#[partial]
 def Markdown.entity_lookup_2270 (name : String) : (Option String) :=
     if (String.beq name "imped") then (Option.some "Ƶ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2271 (name : String) : (Option String) :=
     if (String.lt name "imped") then (Markdown.entity_lookup_2269 name) else (Markdown.entity_lookup_2270 name)
-#[partial]
 def Markdown.entity_lookup_2272 (name : String) : (Option String) :=
     if (String.beq name "in") then (Option.some "∈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2273 (name : String) : (Option String) :=
     if (String.beq name "incare") then (Option.some "℅") else Option.none
-#[partial]
 def Markdown.entity_lookup_2274 (name : String) : (Option String) :=
     if (String.lt name "incare") then (Markdown.entity_lookup_2272 name) else (Markdown.entity_lookup_2273 name)
-#[partial]
 def Markdown.entity_lookup_2275 (name : String) : (Option String) :=
     if (String.lt name "in") then (Markdown.entity_lookup_2271 name) else (Markdown.entity_lookup_2274 name)
-#[partial]
 def Markdown.entity_lookup_2276 (name : String) : (Option String) :=
     if (String.beq name "infin") then (Option.some "∞") else Option.none
-#[partial]
 def Markdown.entity_lookup_2277 (name : String) : (Option String) :=
     if (String.beq name "infintie") then (Option.some "⧝") else Option.none
-#[partial]
 def Markdown.entity_lookup_2278 (name : String) : (Option String) :=
     if (String.lt name "infintie") then (Markdown.entity_lookup_2276 name) else (Markdown.entity_lookup_2277 name)
-#[partial]
 def Markdown.entity_lookup_2279 (name : String) : (Option String) :=
     if (String.beq name "inodot") then (Option.some "ı") else Option.none
-#[partial]
 def Markdown.entity_lookup_2280 (name : String) : (Option String) :=
     if (String.beq name "int") then (Option.some "∫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2281 (name : String) : (Option String) :=
     if (String.lt name "int") then (Markdown.entity_lookup_2279 name) else (Markdown.entity_lookup_2280 name)
-#[partial]
 def Markdown.entity_lookup_2282 (name : String) : (Option String) :=
     if (String.lt name "inodot") then (Markdown.entity_lookup_2278 name) else (Markdown.entity_lookup_2281 name)
-#[partial]
 def Markdown.entity_lookup_2283 (name : String) : (Option String) :=
     if (String.lt name "infin") then (Markdown.entity_lookup_2275 name) else (Markdown.entity_lookup_2282 name)
-#[partial]
 def Markdown.entity_lookup_2284 (name : String) : (Option String) :=
     if (String.lt name "imof") then (Markdown.entity_lookup_2268 name) else (Markdown.entity_lookup_2283 name)
-#[partial]
 def Markdown.entity_lookup_2285 (name : String) : (Option String) :=
     if (String.beq name "intcal") then (Option.some "⊺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2286 (name : String) : (Option String) :=
     if (String.beq name "integers") then (Option.some "ℤ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2287 (name : String) : (Option String) :=
     if (String.lt name "integers") then (Markdown.entity_lookup_2285 name) else (Markdown.entity_lookup_2286 name)
-#[partial]
 def Markdown.entity_lookup_2288 (name : String) : (Option String) :=
     if (String.beq name "intercal") then (Option.some "⊺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2289 (name : String) : (Option String) :=
     if (String.beq name "intlarhk") then (Option.some "⨗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2290 (name : String) : (Option String) :=
     if (String.lt name "intlarhk") then (Markdown.entity_lookup_2288 name) else (Markdown.entity_lookup_2289 name)
-#[partial]
 def Markdown.entity_lookup_2291 (name : String) : (Option String) :=
     if (String.lt name "intercal") then (Markdown.entity_lookup_2287 name) else (Markdown.entity_lookup_2290 name)
-#[partial]
 def Markdown.entity_lookup_2292 (name : String) : (Option String) :=
     if (String.beq name "intprod") then (Option.some "⨼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2293 (name : String) : (Option String) :=
     if (String.beq name "iocy") then (Option.some "ё") else Option.none
-#[partial]
 def Markdown.entity_lookup_2294 (name : String) : (Option String) :=
     if (String.lt name "iocy") then (Markdown.entity_lookup_2292 name) else (Markdown.entity_lookup_2293 name)
-#[partial]
 def Markdown.entity_lookup_2295 (name : String) : (Option String) :=
     if (String.beq name "iogon") then (Option.some "į") else Option.none
-#[partial]
 def Markdown.entity_lookup_2296 (name : String) : (Option String) :=
     if (String.beq name "iopf") then (Option.some "𝕚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2297 (name : String) : (Option String) :=
     if (String.lt name "iopf") then (Markdown.entity_lookup_2295 name) else (Markdown.entity_lookup_2296 name)
-#[partial]
 def Markdown.entity_lookup_2298 (name : String) : (Option String) :=
     if (String.lt name "iogon") then (Markdown.entity_lookup_2294 name) else (Markdown.entity_lookup_2297 name)
-#[partial]
 def Markdown.entity_lookup_2299 (name : String) : (Option String) :=
     if (String.lt name "intprod") then (Markdown.entity_lookup_2291 name) else (Markdown.entity_lookup_2298 name)
-#[partial]
 def Markdown.entity_lookup_2300 (name : String) : (Option String) :=
     if (String.beq name "iota") then (Option.some "ι") else Option.none
-#[partial]
 def Markdown.entity_lookup_2301 (name : String) : (Option String) :=
     if (String.beq name "iprod") then (Option.some "⨼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2302 (name : String) : (Option String) :=
     if (String.lt name "iprod") then (Markdown.entity_lookup_2300 name) else (Markdown.entity_lookup_2301 name)
-#[partial]
 def Markdown.entity_lookup_2303 (name : String) : (Option String) :=
     if (String.beq name "iquest") then (Option.some "¿") else Option.none
-#[partial]
 def Markdown.entity_lookup_2304 (name : String) : (Option String) :=
     if (String.beq name "iscr") then (Option.some "𝒾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2305 (name : String) : (Option String) :=
     if (String.lt name "iscr") then (Markdown.entity_lookup_2303 name) else (Markdown.entity_lookup_2304 name)
-#[partial]
 def Markdown.entity_lookup_2306 (name : String) : (Option String) :=
     if (String.lt name "iquest") then (Markdown.entity_lookup_2302 name) else (Markdown.entity_lookup_2305 name)
-#[partial]
 def Markdown.entity_lookup_2307 (name : String) : (Option String) :=
     if (String.beq name "isin") then (Option.some "∈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2308 (name : String) : (Option String) :=
     if (String.beq name "isinE") then (Option.some "⋹") else Option.none
-#[partial]
 def Markdown.entity_lookup_2309 (name : String) : (Option String) :=
     if (String.lt name "isinE") then (Markdown.entity_lookup_2307 name) else (Markdown.entity_lookup_2308 name)
-#[partial]
 def Markdown.entity_lookup_2310 (name : String) : (Option String) :=
     if (String.beq name "isindot") then (Option.some "⋵") else Option.none
-#[partial]
 def Markdown.entity_lookup_2311 (name : String) : (Option String) :=
     if (String.beq name "isins") then (Option.some "⋴") else Option.none
-#[partial]
 def Markdown.entity_lookup_2312 (name : String) : (Option String) :=
     if (String.beq name "isinsv") then (Option.some "⋳") else Option.none
-#[partial]
 def Markdown.entity_lookup_2313 (name : String) : (Option String) :=
     if (String.lt name "isinsv") then (Markdown.entity_lookup_2311 name) else (Markdown.entity_lookup_2312 name)
-#[partial]
 def Markdown.entity_lookup_2314 (name : String) : (Option String) :=
     if (String.lt name "isins") then (Markdown.entity_lookup_2310 name) else (Markdown.entity_lookup_2313 name)
-#[partial]
 def Markdown.entity_lookup_2315 (name : String) : (Option String) :=
     if (String.lt name "isindot") then (Markdown.entity_lookup_2309 name) else (Markdown.entity_lookup_2314 name)
-#[partial]
 def Markdown.entity_lookup_2316 (name : String) : (Option String) :=
     if (String.lt name "isin") then (Markdown.entity_lookup_2306 name) else (Markdown.entity_lookup_2315 name)
-#[partial]
 def Markdown.entity_lookup_2317 (name : String) : (Option String) :=
     if (String.lt name "iota") then (Markdown.entity_lookup_2299 name) else (Markdown.entity_lookup_2316 name)
-#[partial]
 def Markdown.entity_lookup_2318 (name : String) : (Option String) :=
     if (String.lt name "intcal") then (Markdown.entity_lookup_2284 name) else (Markdown.entity_lookup_2317 name)
-#[partial]
 def Markdown.entity_lookup_2319 (name : String) : (Option String) :=
     if (String.beq name "isinv") then (Option.some "∈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2320 (name : String) : (Option String) :=
     if (String.beq name "it") then (Option.some "⁢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2321 (name : String) : (Option String) :=
     if (String.lt name "it") then (Markdown.entity_lookup_2319 name) else (Markdown.entity_lookup_2320 name)
-#[partial]
 def Markdown.entity_lookup_2322 (name : String) : (Option String) :=
     if (String.beq name "itilde") then (Option.some "ĩ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2323 (name : String) : (Option String) :=
     if (String.beq name "iukcy") then (Option.some "і") else Option.none
-#[partial]
 def Markdown.entity_lookup_2324 (name : String) : (Option String) :=
     if (String.lt name "iukcy") then (Markdown.entity_lookup_2322 name) else (Markdown.entity_lookup_2323 name)
-#[partial]
 def Markdown.entity_lookup_2325 (name : String) : (Option String) :=
     if (String.lt name "itilde") then (Markdown.entity_lookup_2321 name) else (Markdown.entity_lookup_2324 name)
-#[partial]
 def Markdown.entity_lookup_2326 (name : String) : (Option String) :=
     if (String.beq name "iuml") then (Option.some "ï") else Option.none
-#[partial]
 def Markdown.entity_lookup_2327 (name : String) : (Option String) :=
     if (String.beq name "jcirc") then (Option.some "ĵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2328 (name : String) : (Option String) :=
     if (String.lt name "jcirc") then (Markdown.entity_lookup_2326 name) else (Markdown.entity_lookup_2327 name)
-#[partial]
 def Markdown.entity_lookup_2329 (name : String) : (Option String) :=
     if (String.beq name "jcy") then (Option.some "й") else Option.none
-#[partial]
 def Markdown.entity_lookup_2330 (name : String) : (Option String) :=
     if (String.beq name "jfr") then (Option.some "𝔧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2331 (name : String) : (Option String) :=
     if (String.lt name "jfr") then (Markdown.entity_lookup_2329 name) else (Markdown.entity_lookup_2330 name)
-#[partial]
 def Markdown.entity_lookup_2332 (name : String) : (Option String) :=
     if (String.lt name "jcy") then (Markdown.entity_lookup_2328 name) else (Markdown.entity_lookup_2331 name)
-#[partial]
 def Markdown.entity_lookup_2333 (name : String) : (Option String) :=
     if (String.lt name "iuml") then (Markdown.entity_lookup_2325 name) else (Markdown.entity_lookup_2332 name)
-#[partial]
 def Markdown.entity_lookup_2334 (name : String) : (Option String) :=
     if (String.beq name "jmath") then (Option.some "ȷ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2335 (name : String) : (Option String) :=
     if (String.beq name "jopf") then (Option.some "𝕛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2336 (name : String) : (Option String) :=
     if (String.lt name "jopf") then (Markdown.entity_lookup_2334 name) else (Markdown.entity_lookup_2335 name)
-#[partial]
 def Markdown.entity_lookup_2337 (name : String) : (Option String) :=
     if (String.beq name "jscr") then (Option.some "𝒿") else Option.none
-#[partial]
 def Markdown.entity_lookup_2338 (name : String) : (Option String) :=
     if (String.beq name "jsercy") then (Option.some "ј") else Option.none
-#[partial]
 def Markdown.entity_lookup_2339 (name : String) : (Option String) :=
     if (String.lt name "jsercy") then (Markdown.entity_lookup_2337 name) else (Markdown.entity_lookup_2338 name)
-#[partial]
 def Markdown.entity_lookup_2340 (name : String) : (Option String) :=
     if (String.lt name "jscr") then (Markdown.entity_lookup_2336 name) else (Markdown.entity_lookup_2339 name)
-#[partial]
 def Markdown.entity_lookup_2341 (name : String) : (Option String) :=
     if (String.beq name "jukcy") then (Option.some "є") else Option.none
-#[partial]
 def Markdown.entity_lookup_2342 (name : String) : (Option String) :=
     if (String.beq name "kappa") then (Option.some "κ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2343 (name : String) : (Option String) :=
     if (String.lt name "kappa") then (Markdown.entity_lookup_2341 name) else (Markdown.entity_lookup_2342 name)
-#[partial]
 def Markdown.entity_lookup_2344 (name : String) : (Option String) :=
     if (String.beq name "kappav") then (Option.some "ϰ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2345 (name : String) : (Option String) :=
     if (String.beq name "kcedil") then (Option.some "ķ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2346 (name : String) : (Option String) :=
     if (String.lt name "kcedil") then (Markdown.entity_lookup_2344 name) else (Markdown.entity_lookup_2345 name)
-#[partial]
 def Markdown.entity_lookup_2347 (name : String) : (Option String) :=
     if (String.lt name "kappav") then (Markdown.entity_lookup_2343 name) else (Markdown.entity_lookup_2346 name)
-#[partial]
 def Markdown.entity_lookup_2348 (name : String) : (Option String) :=
     if (String.lt name "jukcy") then (Markdown.entity_lookup_2340 name) else (Markdown.entity_lookup_2347 name)
-#[partial]
 def Markdown.entity_lookup_2349 (name : String) : (Option String) :=
     if (String.lt name "jmath") then (Markdown.entity_lookup_2333 name) else (Markdown.entity_lookup_2348 name)
-#[partial]
 def Markdown.entity_lookup_2350 (name : String) : (Option String) :=
     if (String.beq name "kcy") then (Option.some "к") else Option.none
-#[partial]
 def Markdown.entity_lookup_2351 (name : String) : (Option String) :=
     if (String.beq name "kfr") then (Option.some "𝔨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2352 (name : String) : (Option String) :=
     if (String.lt name "kfr") then (Markdown.entity_lookup_2350 name) else (Markdown.entity_lookup_2351 name)
-#[partial]
 def Markdown.entity_lookup_2353 (name : String) : (Option String) :=
     if (String.beq name "kgreen") then (Option.some "ĸ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2354 (name : String) : (Option String) :=
     if (String.beq name "khcy") then (Option.some "х") else Option.none
-#[partial]
 def Markdown.entity_lookup_2355 (name : String) : (Option String) :=
     if (String.lt name "khcy") then (Markdown.entity_lookup_2353 name) else (Markdown.entity_lookup_2354 name)
-#[partial]
 def Markdown.entity_lookup_2356 (name : String) : (Option String) :=
     if (String.lt name "kgreen") then (Markdown.entity_lookup_2352 name) else (Markdown.entity_lookup_2355 name)
-#[partial]
 def Markdown.entity_lookup_2357 (name : String) : (Option String) :=
     if (String.beq name "kjcy") then (Option.some "ќ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2358 (name : String) : (Option String) :=
     if (String.beq name "kopf") then (Option.some "𝕜") else Option.none
-#[partial]
 def Markdown.entity_lookup_2359 (name : String) : (Option String) :=
     if (String.lt name "kopf") then (Markdown.entity_lookup_2357 name) else (Markdown.entity_lookup_2358 name)
-#[partial]
 def Markdown.entity_lookup_2360 (name : String) : (Option String) :=
     if (String.beq name "kscr") then (Option.some "𝓀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2361 (name : String) : (Option String) :=
     if (String.beq name "lAarr") then (Option.some "⇚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2362 (name : String) : (Option String) :=
     if (String.lt name "lAarr") then (Markdown.entity_lookup_2360 name) else (Markdown.entity_lookup_2361 name)
-#[partial]
 def Markdown.entity_lookup_2363 (name : String) : (Option String) :=
     if (String.lt name "kscr") then (Markdown.entity_lookup_2359 name) else (Markdown.entity_lookup_2362 name)
-#[partial]
 def Markdown.entity_lookup_2364 (name : String) : (Option String) :=
     if (String.lt name "kjcy") then (Markdown.entity_lookup_2356 name) else (Markdown.entity_lookup_2363 name)
-#[partial]
 def Markdown.entity_lookup_2365 (name : String) : (Option String) :=
     if (String.beq name "lArr") then (Option.some "⇐") else Option.none
-#[partial]
 def Markdown.entity_lookup_2366 (name : String) : (Option String) :=
     if (String.beq name "lAtail") then (Option.some "⤛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2367 (name : String) : (Option String) :=
     if (String.lt name "lAtail") then (Markdown.entity_lookup_2365 name) else (Markdown.entity_lookup_2366 name)
-#[partial]
 def Markdown.entity_lookup_2368 (name : String) : (Option String) :=
     if (String.beq name "lBarr") then (Option.some "⤎") else Option.none
-#[partial]
 def Markdown.entity_lookup_2369 (name : String) : (Option String) :=
     if (String.beq name "lE") then (Option.some "≦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2370 (name : String) : (Option String) :=
     if (String.lt name "lE") then (Markdown.entity_lookup_2368 name) else (Markdown.entity_lookup_2369 name)
-#[partial]
 def Markdown.entity_lookup_2371 (name : String) : (Option String) :=
     if (String.lt name "lBarr") then (Markdown.entity_lookup_2367 name) else (Markdown.entity_lookup_2370 name)
-#[partial]
 def Markdown.entity_lookup_2372 (name : String) : (Option String) :=
     if (String.beq name "lEg") then (Option.some "⪋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2373 (name : String) : (Option String) :=
     if (String.beq name "lHar") then (Option.some "⥢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2374 (name : String) : (Option String) :=
     if (String.lt name "lHar") then (Markdown.entity_lookup_2372 name) else (Markdown.entity_lookup_2373 name)
-#[partial]
 def Markdown.entity_lookup_2375 (name : String) : (Option String) :=
     if (String.beq name "lacute") then (Option.some "ĺ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2376 (name : String) : (Option String) :=
     if (String.beq name "laemptyv") then (Option.some "⦴") else Option.none
-#[partial]
 def Markdown.entity_lookup_2377 (name : String) : (Option String) :=
     if (String.beq name "lagran") then (Option.some "ℒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2378 (name : String) : (Option String) :=
     if (String.lt name "lagran") then (Markdown.entity_lookup_2376 name) else (Markdown.entity_lookup_2377 name)
-#[partial]
 def Markdown.entity_lookup_2379 (name : String) : (Option String) :=
     if (String.lt name "laemptyv") then (Markdown.entity_lookup_2375 name) else (Markdown.entity_lookup_2378 name)
-#[partial]
 def Markdown.entity_lookup_2380 (name : String) : (Option String) :=
     if (String.lt name "lacute") then (Markdown.entity_lookup_2374 name) else (Markdown.entity_lookup_2379 name)
-#[partial]
 def Markdown.entity_lookup_2381 (name : String) : (Option String) :=
     if (String.lt name "lEg") then (Markdown.entity_lookup_2371 name) else (Markdown.entity_lookup_2380 name)
-#[partial]
 def Markdown.entity_lookup_2382 (name : String) : (Option String) :=
     if (String.lt name "lArr") then (Markdown.entity_lookup_2364 name) else (Markdown.entity_lookup_2381 name)
-#[partial]
 def Markdown.entity_lookup_2383 (name : String) : (Option String) :=
     if (String.lt name "kcy") then (Markdown.entity_lookup_2349 name) else (Markdown.entity_lookup_2382 name)
-#[partial]
 def Markdown.entity_lookup_2384 (name : String) : (Option String) :=
     if (String.lt name "isinv") then (Markdown.entity_lookup_2318 name) else (Markdown.entity_lookup_2383 name)
-#[partial]
 def Markdown.entity_lookup_2385 (name : String) : (Option String) :=
     if (String.lt name "iinfin") then (Markdown.entity_lookup_2253 name) else (Markdown.entity_lookup_2384 name)
-#[partial]
 def Markdown.entity_lookup_2386 (name : String) : (Option String) :=
     if (String.beq name "lambda") then (Option.some "λ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2387 (name : String) : (Option String) :=
     if (String.beq name "lang") then (Option.some "⟨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2388 (name : String) : (Option String) :=
     if (String.lt name "lang") then (Markdown.entity_lookup_2386 name) else (Markdown.entity_lookup_2387 name)
-#[partial]
 def Markdown.entity_lookup_2389 (name : String) : (Option String) :=
     if (String.beq name "langd") then (Option.some "⦑") else Option.none
-#[partial]
 def Markdown.entity_lookup_2390 (name : String) : (Option String) :=
     if (String.beq name "langle") then (Option.some "⟨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2391 (name : String) : (Option String) :=
     if (String.lt name "langle") then (Markdown.entity_lookup_2389 name) else (Markdown.entity_lookup_2390 name)
-#[partial]
 def Markdown.entity_lookup_2392 (name : String) : (Option String) :=
     if (String.lt name "langd") then (Markdown.entity_lookup_2388 name) else (Markdown.entity_lookup_2391 name)
-#[partial]
 def Markdown.entity_lookup_2393 (name : String) : (Option String) :=
     if (String.beq name "lap") then (Option.some "⪅") else Option.none
-#[partial]
 def Markdown.entity_lookup_2394 (name : String) : (Option String) :=
     if (String.beq name "laquo") then (Option.some "«") else Option.none
-#[partial]
 def Markdown.entity_lookup_2395 (name : String) : (Option String) :=
     if (String.lt name "laquo") then (Markdown.entity_lookup_2393 name) else (Markdown.entity_lookup_2394 name)
-#[partial]
 def Markdown.entity_lookup_2396 (name : String) : (Option String) :=
     if (String.beq name "larr") then (Option.some "←") else Option.none
-#[partial]
 def Markdown.entity_lookup_2397 (name : String) : (Option String) :=
     if (String.beq name "larrb") then (Option.some "⇤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2398 (name : String) : (Option String) :=
     if (String.lt name "larrb") then (Markdown.entity_lookup_2396 name) else (Markdown.entity_lookup_2397 name)
-#[partial]
 def Markdown.entity_lookup_2399 (name : String) : (Option String) :=
     if (String.lt name "larr") then (Markdown.entity_lookup_2395 name) else (Markdown.entity_lookup_2398 name)
-#[partial]
 def Markdown.entity_lookup_2400 (name : String) : (Option String) :=
     if (String.lt name "lap") then (Markdown.entity_lookup_2392 name) else (Markdown.entity_lookup_2399 name)
-#[partial]
 def Markdown.entity_lookup_2401 (name : String) : (Option String) :=
     if (String.beq name "larrbfs") then (Option.some "⤟") else Option.none
-#[partial]
 def Markdown.entity_lookup_2402 (name : String) : (Option String) :=
     if (String.beq name "larrfs") then (Option.some "⤝") else Option.none
-#[partial]
 def Markdown.entity_lookup_2403 (name : String) : (Option String) :=
     if (String.lt name "larrfs") then (Markdown.entity_lookup_2401 name) else (Markdown.entity_lookup_2402 name)
-#[partial]
 def Markdown.entity_lookup_2404 (name : String) : (Option String) :=
     if (String.beq name "larrhk") then (Option.some "↩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2405 (name : String) : (Option String) :=
     if (String.beq name "larrlp") then (Option.some "↫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2406 (name : String) : (Option String) :=
     if (String.lt name "larrlp") then (Markdown.entity_lookup_2404 name) else (Markdown.entity_lookup_2405 name)
-#[partial]
 def Markdown.entity_lookup_2407 (name : String) : (Option String) :=
     if (String.lt name "larrhk") then (Markdown.entity_lookup_2403 name) else (Markdown.entity_lookup_2406 name)
-#[partial]
 def Markdown.entity_lookup_2408 (name : String) : (Option String) :=
     if (String.beq name "larrpl") then (Option.some "⤹") else Option.none
-#[partial]
 def Markdown.entity_lookup_2409 (name : String) : (Option String) :=
     if (String.beq name "larrsim") then (Option.some "⥳") else Option.none
-#[partial]
 def Markdown.entity_lookup_2410 (name : String) : (Option String) :=
     if (String.lt name "larrsim") then (Markdown.entity_lookup_2408 name) else (Markdown.entity_lookup_2409 name)
-#[partial]
 def Markdown.entity_lookup_2411 (name : String) : (Option String) :=
     if (String.beq name "larrtl") then (Option.some "↢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2412 (name : String) : (Option String) :=
     if (String.beq name "lat") then (Option.some "⪫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2413 (name : String) : (Option String) :=
     if (String.lt name "lat") then (Markdown.entity_lookup_2411 name) else (Markdown.entity_lookup_2412 name)
-#[partial]
 def Markdown.entity_lookup_2414 (name : String) : (Option String) :=
     if (String.lt name "larrtl") then (Markdown.entity_lookup_2410 name) else (Markdown.entity_lookup_2413 name)
-#[partial]
 def Markdown.entity_lookup_2415 (name : String) : (Option String) :=
     if (String.lt name "larrpl") then (Markdown.entity_lookup_2407 name) else (Markdown.entity_lookup_2414 name)
-#[partial]
 def Markdown.entity_lookup_2416 (name : String) : (Option String) :=
     if (String.lt name "larrbfs") then (Markdown.entity_lookup_2400 name) else (Markdown.entity_lookup_2415 name)
-#[partial]
 def Markdown.entity_lookup_2417 (name : String) : (Option String) :=
     if (String.beq name "latail") then (Option.some "⤙") else Option.none
-#[partial]
 def Markdown.entity_lookup_2418 (name : String) : (Option String) :=
     if (String.beq name "late") then (Option.some "⪭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2419 (name : String) : (Option String) :=
     if (String.lt name "late") then (Markdown.entity_lookup_2417 name) else (Markdown.entity_lookup_2418 name)
-#[partial]
 def Markdown.entity_lookup_2420 (name : String) : (Option String) :=
     if (String.beq name "lates") then (Option.some "⪭︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2421 (name : String) : (Option String) :=
     if (String.beq name "lbarr") then (Option.some "⤌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2422 (name : String) : (Option String) :=
     if (String.lt name "lbarr") then (Markdown.entity_lookup_2420 name) else (Markdown.entity_lookup_2421 name)
-#[partial]
 def Markdown.entity_lookup_2423 (name : String) : (Option String) :=
     if (String.lt name "lates") then (Markdown.entity_lookup_2419 name) else (Markdown.entity_lookup_2422 name)
-#[partial]
 def Markdown.entity_lookup_2424 (name : String) : (Option String) :=
     if (String.beq name "lbbrk") then (Option.some "❲") else Option.none
-#[partial]
 def Markdown.entity_lookup_2425 (name : String) : (Option String) :=
     if (String.beq name "lbrace") then (Option.some "{") else Option.none
-#[partial]
 def Markdown.entity_lookup_2426 (name : String) : (Option String) :=
     if (String.lt name "lbrace") then (Markdown.entity_lookup_2424 name) else (Markdown.entity_lookup_2425 name)
-#[partial]
 def Markdown.entity_lookup_2427 (name : String) : (Option String) :=
     if (String.beq name "lbrack") then (Option.some "[") else Option.none
-#[partial]
 def Markdown.entity_lookup_2428 (name : String) : (Option String) :=
     if (String.beq name "lbrke") then (Option.some "⦋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2429 (name : String) : (Option String) :=
     if (String.lt name "lbrke") then (Markdown.entity_lookup_2427 name) else (Markdown.entity_lookup_2428 name)
-#[partial]
 def Markdown.entity_lookup_2430 (name : String) : (Option String) :=
     if (String.lt name "lbrack") then (Markdown.entity_lookup_2426 name) else (Markdown.entity_lookup_2429 name)
-#[partial]
 def Markdown.entity_lookup_2431 (name : String) : (Option String) :=
     if (String.lt name "lbbrk") then (Markdown.entity_lookup_2423 name) else (Markdown.entity_lookup_2430 name)
-#[partial]
 def Markdown.entity_lookup_2432 (name : String) : (Option String) :=
     if (String.beq name "lbrksld") then (Option.some "⦏") else Option.none
-#[partial]
 def Markdown.entity_lookup_2433 (name : String) : (Option String) :=
     if (String.beq name "lbrkslu") then (Option.some "⦍") else Option.none
-#[partial]
 def Markdown.entity_lookup_2434 (name : String) : (Option String) :=
     if (String.lt name "lbrkslu") then (Markdown.entity_lookup_2432 name) else (Markdown.entity_lookup_2433 name)
-#[partial]
 def Markdown.entity_lookup_2435 (name : String) : (Option String) :=
     if (String.beq name "lcaron") then (Option.some "ľ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2436 (name : String) : (Option String) :=
     if (String.beq name "lcedil") then (Option.some "ļ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2437 (name : String) : (Option String) :=
     if (String.lt name "lcedil") then (Markdown.entity_lookup_2435 name) else (Markdown.entity_lookup_2436 name)
-#[partial]
 def Markdown.entity_lookup_2438 (name : String) : (Option String) :=
     if (String.lt name "lcaron") then (Markdown.entity_lookup_2434 name) else (Markdown.entity_lookup_2437 name)
-#[partial]
 def Markdown.entity_lookup_2439 (name : String) : (Option String) :=
     if (String.beq name "lceil") then (Option.some "⌈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2440 (name : String) : (Option String) :=
     if (String.beq name "lcub") then (Option.some "{") else Option.none
-#[partial]
 def Markdown.entity_lookup_2441 (name : String) : (Option String) :=
     if (String.lt name "lcub") then (Markdown.entity_lookup_2439 name) else (Markdown.entity_lookup_2440 name)
-#[partial]
 def Markdown.entity_lookup_2442 (name : String) : (Option String) :=
     if (String.beq name "lcy") then (Option.some "л") else Option.none
-#[partial]
 def Markdown.entity_lookup_2443 (name : String) : (Option String) :=
     if (String.beq name "ldca") then (Option.some "⤶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2444 (name : String) : (Option String) :=
     if (String.beq name "ldquo") then (Option.some "“") else Option.none
-#[partial]
 def Markdown.entity_lookup_2445 (name : String) : (Option String) :=
     if (String.lt name "ldquo") then (Markdown.entity_lookup_2443 name) else (Markdown.entity_lookup_2444 name)
-#[partial]
 def Markdown.entity_lookup_2446 (name : String) : (Option String) :=
     if (String.lt name "ldca") then (Markdown.entity_lookup_2442 name) else (Markdown.entity_lookup_2445 name)
-#[partial]
 def Markdown.entity_lookup_2447 (name : String) : (Option String) :=
     if (String.lt name "lcy") then (Markdown.entity_lookup_2441 name) else (Markdown.entity_lookup_2446 name)
-#[partial]
 def Markdown.entity_lookup_2448 (name : String) : (Option String) :=
     if (String.lt name "lceil") then (Markdown.entity_lookup_2438 name) else (Markdown.entity_lookup_2447 name)
-#[partial]
 def Markdown.entity_lookup_2449 (name : String) : (Option String) :=
     if (String.lt name "lbrksld") then (Markdown.entity_lookup_2431 name) else (Markdown.entity_lookup_2448 name)
-#[partial]
 def Markdown.entity_lookup_2450 (name : String) : (Option String) :=
     if (String.lt name "latail") then (Markdown.entity_lookup_2416 name) else (Markdown.entity_lookup_2449 name)
-#[partial]
 def Markdown.entity_lookup_2451 (name : String) : (Option String) :=
     if (String.beq name "ldquor") then (Option.some "„") else Option.none
-#[partial]
 def Markdown.entity_lookup_2452 (name : String) : (Option String) :=
     if (String.beq name "ldrdhar") then (Option.some "⥧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2453 (name : String) : (Option String) :=
     if (String.lt name "ldrdhar") then (Markdown.entity_lookup_2451 name) else (Markdown.entity_lookup_2452 name)
-#[partial]
 def Markdown.entity_lookup_2454 (name : String) : (Option String) :=
     if (String.beq name "ldrushar") then (Option.some "⥋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2455 (name : String) : (Option String) :=
     if (String.beq name "ldsh") then (Option.some "↲") else Option.none
-#[partial]
 def Markdown.entity_lookup_2456 (name : String) : (Option String) :=
     if (String.lt name "ldsh") then (Markdown.entity_lookup_2454 name) else (Markdown.entity_lookup_2455 name)
-#[partial]
 def Markdown.entity_lookup_2457 (name : String) : (Option String) :=
     if (String.lt name "ldrushar") then (Markdown.entity_lookup_2453 name) else (Markdown.entity_lookup_2456 name)
-#[partial]
 def Markdown.entity_lookup_2458 (name : String) : (Option String) :=
     if (String.beq name "le") then (Option.some "≤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2459 (name : String) : (Option String) :=
     if (String.beq name "leftarrow") then (Option.some "←") else Option.none
-#[partial]
 def Markdown.entity_lookup_2460 (name : String) : (Option String) :=
     if (String.lt name "leftarrow") then (Markdown.entity_lookup_2458 name) else (Markdown.entity_lookup_2459 name)
-#[partial]
 def Markdown.entity_lookup_2461 (name : String) : (Option String) :=
     if (String.beq name "leftarrowtail") then (Option.some "↢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2462 (name : String) : (Option String) :=
     if (String.beq name "leftharpoondown") then (Option.some "↽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2463 (name : String) : (Option String) :=
     if (String.lt name "leftharpoondown") then (Markdown.entity_lookup_2461 name) else (Markdown.entity_lookup_2462 name)
-#[partial]
 def Markdown.entity_lookup_2464 (name : String) : (Option String) :=
     if (String.lt name "leftarrowtail") then (Markdown.entity_lookup_2460 name) else (Markdown.entity_lookup_2463 name)
-#[partial]
 def Markdown.entity_lookup_2465 (name : String) : (Option String) :=
     if (String.lt name "le") then (Markdown.entity_lookup_2457 name) else (Markdown.entity_lookup_2464 name)
-#[partial]
 def Markdown.entity_lookup_2466 (name : String) : (Option String) :=
     if (String.beq name "leftharpoonup") then (Option.some "↼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2467 (name : String) : (Option String) :=
     if (String.beq name "leftleftarrows") then (Option.some "⇇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2468 (name : String) : (Option String) :=
     if (String.lt name "leftleftarrows") then (Markdown.entity_lookup_2466 name) else (Markdown.entity_lookup_2467 name)
-#[partial]
 def Markdown.entity_lookup_2469 (name : String) : (Option String) :=
     if (String.beq name "leftrightarrow") then (Option.some "↔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2470 (name : String) : (Option String) :=
     if (String.beq name "leftrightarrows") then (Option.some "⇆") else Option.none
-#[partial]
 def Markdown.entity_lookup_2471 (name : String) : (Option String) :=
     if (String.lt name "leftrightarrows") then (Markdown.entity_lookup_2469 name) else (Markdown.entity_lookup_2470 name)
-#[partial]
 def Markdown.entity_lookup_2472 (name : String) : (Option String) :=
     if (String.lt name "leftrightarrow") then (Markdown.entity_lookup_2468 name) else (Markdown.entity_lookup_2471 name)
-#[partial]
 def Markdown.entity_lookup_2473 (name : String) : (Option String) :=
     if (String.beq name "leftrightharpoons") then (Option.some "⇋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2474 (name : String) : (Option String) :=
     if (String.beq name "leftrightsquigarrow") then (Option.some "↭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2475 (name : String) : (Option String) :=
     if (String.lt name "leftrightsquigarrow") then (Markdown.entity_lookup_2473 name) else (Markdown.entity_lookup_2474 name)
-#[partial]
 def Markdown.entity_lookup_2476 (name : String) : (Option String) :=
     if (String.beq name "leftthreetimes") then (Option.some "⋋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2477 (name : String) : (Option String) :=
     if (String.beq name "leg") then (Option.some "⋚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2478 (name : String) : (Option String) :=
     if (String.lt name "leg") then (Markdown.entity_lookup_2476 name) else (Markdown.entity_lookup_2477 name)
-#[partial]
 def Markdown.entity_lookup_2479 (name : String) : (Option String) :=
     if (String.lt name "leftthreetimes") then (Markdown.entity_lookup_2475 name) else (Markdown.entity_lookup_2478 name)
-#[partial]
 def Markdown.entity_lookup_2480 (name : String) : (Option String) :=
     if (String.lt name "leftrightharpoons") then (Markdown.entity_lookup_2472 name) else (Markdown.entity_lookup_2479 name)
-#[partial]
 def Markdown.entity_lookup_2481 (name : String) : (Option String) :=
     if (String.lt name "leftharpoonup") then (Markdown.entity_lookup_2465 name) else (Markdown.entity_lookup_2480 name)
-#[partial]
 def Markdown.entity_lookup_2482 (name : String) : (Option String) :=
     if (String.beq name "leq") then (Option.some "≤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2483 (name : String) : (Option String) :=
     if (String.beq name "leqq") then (Option.some "≦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2484 (name : String) : (Option String) :=
     if (String.lt name "leqq") then (Markdown.entity_lookup_2482 name) else (Markdown.entity_lookup_2483 name)
-#[partial]
 def Markdown.entity_lookup_2485 (name : String) : (Option String) :=
     if (String.beq name "leqslant") then (Option.some "⩽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2486 (name : String) : (Option String) :=
     if (String.beq name "les") then (Option.some "⩽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2487 (name : String) : (Option String) :=
     if (String.lt name "les") then (Markdown.entity_lookup_2485 name) else (Markdown.entity_lookup_2486 name)
-#[partial]
 def Markdown.entity_lookup_2488 (name : String) : (Option String) :=
     if (String.lt name "leqslant") then (Markdown.entity_lookup_2484 name) else (Markdown.entity_lookup_2487 name)
-#[partial]
 def Markdown.entity_lookup_2489 (name : String) : (Option String) :=
     if (String.beq name "lescc") then (Option.some "⪨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2490 (name : String) : (Option String) :=
     if (String.beq name "lesdot") then (Option.some "⩿") else Option.none
-#[partial]
 def Markdown.entity_lookup_2491 (name : String) : (Option String) :=
     if (String.lt name "lesdot") then (Markdown.entity_lookup_2489 name) else (Markdown.entity_lookup_2490 name)
-#[partial]
 def Markdown.entity_lookup_2492 (name : String) : (Option String) :=
     if (String.beq name "lesdoto") then (Option.some "⪁") else Option.none
-#[partial]
 def Markdown.entity_lookup_2493 (name : String) : (Option String) :=
     if (String.beq name "lesdotor") then (Option.some "⪃") else Option.none
-#[partial]
 def Markdown.entity_lookup_2494 (name : String) : (Option String) :=
     if (String.lt name "lesdotor") then (Markdown.entity_lookup_2492 name) else (Markdown.entity_lookup_2493 name)
-#[partial]
 def Markdown.entity_lookup_2495 (name : String) : (Option String) :=
     if (String.lt name "lesdoto") then (Markdown.entity_lookup_2491 name) else (Markdown.entity_lookup_2494 name)
-#[partial]
 def Markdown.entity_lookup_2496 (name : String) : (Option String) :=
     if (String.lt name "lescc") then (Markdown.entity_lookup_2488 name) else (Markdown.entity_lookup_2495 name)
-#[partial]
 def Markdown.entity_lookup_2497 (name : String) : (Option String) :=
     if (String.beq name "lesg") then (Option.some "⋚︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2498 (name : String) : (Option String) :=
     if (String.beq name "lesges") then (Option.some "⪓") else Option.none
-#[partial]
 def Markdown.entity_lookup_2499 (name : String) : (Option String) :=
     if (String.lt name "lesges") then (Markdown.entity_lookup_2497 name) else (Markdown.entity_lookup_2498 name)
-#[partial]
 def Markdown.entity_lookup_2500 (name : String) : (Option String) :=
     if (String.beq name "lessapprox") then (Option.some "⪅") else Option.none
-#[partial]
 def Markdown.entity_lookup_2501 (name : String) : (Option String) :=
     if (String.beq name "lessdot") then (Option.some "⋖") else Option.none
-#[partial]
 def Markdown.entity_lookup_2502 (name : String) : (Option String) :=
     if (String.lt name "lessdot") then (Markdown.entity_lookup_2500 name) else (Markdown.entity_lookup_2501 name)
-#[partial]
 def Markdown.entity_lookup_2503 (name : String) : (Option String) :=
     if (String.lt name "lessapprox") then (Markdown.entity_lookup_2499 name) else (Markdown.entity_lookup_2502 name)
-#[partial]
 def Markdown.entity_lookup_2504 (name : String) : (Option String) :=
     if (String.beq name "lesseqgtr") then (Option.some "⋚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2505 (name : String) : (Option String) :=
     if (String.beq name "lesseqqgtr") then (Option.some "⪋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2506 (name : String) : (Option String) :=
     if (String.lt name "lesseqqgtr") then (Markdown.entity_lookup_2504 name) else (Markdown.entity_lookup_2505 name)
-#[partial]
 def Markdown.entity_lookup_2507 (name : String) : (Option String) :=
     if (String.beq name "lessgtr") then (Option.some "≶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2508 (name : String) : (Option String) :=
     if (String.beq name "lesssim") then (Option.some "≲") else Option.none
-#[partial]
 def Markdown.entity_lookup_2509 (name : String) : (Option String) :=
     if (String.beq name "lfisht") then (Option.some "⥼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2510 (name : String) : (Option String) :=
     if (String.lt name "lfisht") then (Markdown.entity_lookup_2508 name) else (Markdown.entity_lookup_2509 name)
-#[partial]
 def Markdown.entity_lookup_2511 (name : String) : (Option String) :=
     if (String.lt name "lesssim") then (Markdown.entity_lookup_2507 name) else (Markdown.entity_lookup_2510 name)
-#[partial]
 def Markdown.entity_lookup_2512 (name : String) : (Option String) :=
     if (String.lt name "lessgtr") then (Markdown.entity_lookup_2506 name) else (Markdown.entity_lookup_2511 name)
-#[partial]
 def Markdown.entity_lookup_2513 (name : String) : (Option String) :=
     if (String.lt name "lesseqgtr") then (Markdown.entity_lookup_2503 name) else (Markdown.entity_lookup_2512 name)
-#[partial]
 def Markdown.entity_lookup_2514 (name : String) : (Option String) :=
     if (String.lt name "lesg") then (Markdown.entity_lookup_2496 name) else (Markdown.entity_lookup_2513 name)
-#[partial]
 def Markdown.entity_lookup_2515 (name : String) : (Option String) :=
     if (String.lt name "leq") then (Markdown.entity_lookup_2481 name) else (Markdown.entity_lookup_2514 name)
-#[partial]
 def Markdown.entity_lookup_2516 (name : String) : (Option String) :=
     if (String.lt name "ldquor") then (Markdown.entity_lookup_2450 name) else (Markdown.entity_lookup_2515 name)
-#[partial]
 def Markdown.entity_lookup_2517 (name : String) : (Option String) :=
     if (String.beq name "lfloor") then (Option.some "⌊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2518 (name : String) : (Option String) :=
     if (String.beq name "lfr") then (Option.some "𝔩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2519 (name : String) : (Option String) :=
     if (String.lt name "lfr") then (Markdown.entity_lookup_2517 name) else (Markdown.entity_lookup_2518 name)
-#[partial]
 def Markdown.entity_lookup_2520 (name : String) : (Option String) :=
     if (String.beq name "lg") then (Option.some "≶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2521 (name : String) : (Option String) :=
     if (String.beq name "lgE") then (Option.some "⪑") else Option.none
-#[partial]
 def Markdown.entity_lookup_2522 (name : String) : (Option String) :=
     if (String.lt name "lgE") then (Markdown.entity_lookup_2520 name) else (Markdown.entity_lookup_2521 name)
-#[partial]
 def Markdown.entity_lookup_2523 (name : String) : (Option String) :=
     if (String.lt name "lg") then (Markdown.entity_lookup_2519 name) else (Markdown.entity_lookup_2522 name)
-#[partial]
 def Markdown.entity_lookup_2524 (name : String) : (Option String) :=
     if (String.beq name "lhard") then (Option.some "↽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2525 (name : String) : (Option String) :=
     if (String.beq name "lharu") then (Option.some "↼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2526 (name : String) : (Option String) :=
     if (String.lt name "lharu") then (Markdown.entity_lookup_2524 name) else (Markdown.entity_lookup_2525 name)
-#[partial]
 def Markdown.entity_lookup_2527 (name : String) : (Option String) :=
     if (String.beq name "lharul") then (Option.some "⥪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2528 (name : String) : (Option String) :=
     if (String.beq name "lhblk") then (Option.some "▄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2529 (name : String) : (Option String) :=
     if (String.lt name "lhblk") then (Markdown.entity_lookup_2527 name) else (Markdown.entity_lookup_2528 name)
-#[partial]
 def Markdown.entity_lookup_2530 (name : String) : (Option String) :=
     if (String.lt name "lharul") then (Markdown.entity_lookup_2526 name) else (Markdown.entity_lookup_2529 name)
-#[partial]
 def Markdown.entity_lookup_2531 (name : String) : (Option String) :=
     if (String.lt name "lhard") then (Markdown.entity_lookup_2523 name) else (Markdown.entity_lookup_2530 name)
-#[partial]
 def Markdown.entity_lookup_2532 (name : String) : (Option String) :=
     if (String.beq name "ljcy") then (Option.some "љ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2533 (name : String) : (Option String) :=
     if (String.beq name "ll") then (Option.some "≪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2534 (name : String) : (Option String) :=
     if (String.lt name "ll") then (Markdown.entity_lookup_2532 name) else (Markdown.entity_lookup_2533 name)
-#[partial]
 def Markdown.entity_lookup_2535 (name : String) : (Option String) :=
     if (String.beq name "llarr") then (Option.some "⇇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2536 (name : String) : (Option String) :=
     if (String.beq name "llcorner") then (Option.some "⌞") else Option.none
-#[partial]
 def Markdown.entity_lookup_2537 (name : String) : (Option String) :=
     if (String.lt name "llcorner") then (Markdown.entity_lookup_2535 name) else (Markdown.entity_lookup_2536 name)
-#[partial]
 def Markdown.entity_lookup_2538 (name : String) : (Option String) :=
     if (String.lt name "llarr") then (Markdown.entity_lookup_2534 name) else (Markdown.entity_lookup_2537 name)
-#[partial]
 def Markdown.entity_lookup_2539 (name : String) : (Option String) :=
     if (String.beq name "llhard") then (Option.some "⥫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2540 (name : String) : (Option String) :=
     if (String.beq name "lltri") then (Option.some "◺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2541 (name : String) : (Option String) :=
     if (String.lt name "lltri") then (Markdown.entity_lookup_2539 name) else (Markdown.entity_lookup_2540 name)
-#[partial]
 def Markdown.entity_lookup_2542 (name : String) : (Option String) :=
     if (String.beq name "lmidot") then (Option.some "ŀ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2543 (name : String) : (Option String) :=
     if (String.beq name "lmoust") then (Option.some "⎰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2544 (name : String) : (Option String) :=
     if (String.lt name "lmoust") then (Markdown.entity_lookup_2542 name) else (Markdown.entity_lookup_2543 name)
-#[partial]
 def Markdown.entity_lookup_2545 (name : String) : (Option String) :=
     if (String.lt name "lmidot") then (Markdown.entity_lookup_2541 name) else (Markdown.entity_lookup_2544 name)
-#[partial]
 def Markdown.entity_lookup_2546 (name : String) : (Option String) :=
     if (String.lt name "llhard") then (Markdown.entity_lookup_2538 name) else (Markdown.entity_lookup_2545 name)
-#[partial]
 def Markdown.entity_lookup_2547 (name : String) : (Option String) :=
     if (String.lt name "ljcy") then (Markdown.entity_lookup_2531 name) else (Markdown.entity_lookup_2546 name)
-#[partial]
 def Markdown.entity_lookup_2548 (name : String) : (Option String) :=
     if (String.beq name "lmoustache") then (Option.some "⎰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2549 (name : String) : (Option String) :=
     if (String.beq name "lnE") then (Option.some "≨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2550 (name : String) : (Option String) :=
     if (String.lt name "lnE") then (Markdown.entity_lookup_2548 name) else (Markdown.entity_lookup_2549 name)
-#[partial]
 def Markdown.entity_lookup_2551 (name : String) : (Option String) :=
     if (String.beq name "lnap") then (Option.some "⪉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2552 (name : String) : (Option String) :=
     if (String.beq name "lnapprox") then (Option.some "⪉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2553 (name : String) : (Option String) :=
     if (String.lt name "lnapprox") then (Markdown.entity_lookup_2551 name) else (Markdown.entity_lookup_2552 name)
-#[partial]
 def Markdown.entity_lookup_2554 (name : String) : (Option String) :=
     if (String.lt name "lnap") then (Markdown.entity_lookup_2550 name) else (Markdown.entity_lookup_2553 name)
-#[partial]
 def Markdown.entity_lookup_2555 (name : String) : (Option String) :=
     if (String.beq name "lne") then (Option.some "⪇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2556 (name : String) : (Option String) :=
     if (String.beq name "lneq") then (Option.some "⪇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2557 (name : String) : (Option String) :=
     if (String.lt name "lneq") then (Markdown.entity_lookup_2555 name) else (Markdown.entity_lookup_2556 name)
-#[partial]
 def Markdown.entity_lookup_2558 (name : String) : (Option String) :=
     if (String.beq name "lneqq") then (Option.some "≨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2559 (name : String) : (Option String) :=
     if (String.beq name "lnsim") then (Option.some "⋦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2560 (name : String) : (Option String) :=
     if (String.lt name "lnsim") then (Markdown.entity_lookup_2558 name) else (Markdown.entity_lookup_2559 name)
-#[partial]
 def Markdown.entity_lookup_2561 (name : String) : (Option String) :=
     if (String.lt name "lneqq") then (Markdown.entity_lookup_2557 name) else (Markdown.entity_lookup_2560 name)
-#[partial]
 def Markdown.entity_lookup_2562 (name : String) : (Option String) :=
     if (String.lt name "lne") then (Markdown.entity_lookup_2554 name) else (Markdown.entity_lookup_2561 name)
-#[partial]
 def Markdown.entity_lookup_2563 (name : String) : (Option String) :=
     if (String.beq name "loang") then (Option.some "⟬") else Option.none
-#[partial]
 def Markdown.entity_lookup_2564 (name : String) : (Option String) :=
     if (String.beq name "loarr") then (Option.some "⇽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2565 (name : String) : (Option String) :=
     if (String.lt name "loarr") then (Markdown.entity_lookup_2563 name) else (Markdown.entity_lookup_2564 name)
-#[partial]
 def Markdown.entity_lookup_2566 (name : String) : (Option String) :=
     if (String.beq name "lobrk") then (Option.some "⟦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2567 (name : String) : (Option String) :=
     if (String.beq name "longleftarrow") then (Option.some "⟵") else Option.none
-#[partial]
 def Markdown.entity_lookup_2568 (name : String) : (Option String) :=
     if (String.lt name "longleftarrow") then (Markdown.entity_lookup_2566 name) else (Markdown.entity_lookup_2567 name)
-#[partial]
 def Markdown.entity_lookup_2569 (name : String) : (Option String) :=
     if (String.lt name "lobrk") then (Markdown.entity_lookup_2565 name) else (Markdown.entity_lookup_2568 name)
-#[partial]
 def Markdown.entity_lookup_2570 (name : String) : (Option String) :=
     if (String.beq name "longleftrightarrow") then (Option.some "⟷") else Option.none
-#[partial]
 def Markdown.entity_lookup_2571 (name : String) : (Option String) :=
     if (String.beq name "longmapsto") then (Option.some "⟼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2572 (name : String) : (Option String) :=
     if (String.lt name "longmapsto") then (Markdown.entity_lookup_2570 name) else (Markdown.entity_lookup_2571 name)
-#[partial]
 def Markdown.entity_lookup_2573 (name : String) : (Option String) :=
     if (String.beq name "longrightarrow") then (Option.some "⟶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2574 (name : String) : (Option String) :=
     if (String.beq name "looparrowleft") then (Option.some "↫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2575 (name : String) : (Option String) :=
     if (String.beq name "looparrowright") then (Option.some "↬") else Option.none
-#[partial]
 def Markdown.entity_lookup_2576 (name : String) : (Option String) :=
     if (String.lt name "looparrowright") then (Markdown.entity_lookup_2574 name) else (Markdown.entity_lookup_2575 name)
-#[partial]
 def Markdown.entity_lookup_2577 (name : String) : (Option String) :=
     if (String.lt name "looparrowleft") then (Markdown.entity_lookup_2573 name) else (Markdown.entity_lookup_2576 name)
-#[partial]
 def Markdown.entity_lookup_2578 (name : String) : (Option String) :=
     if (String.lt name "longrightarrow") then (Markdown.entity_lookup_2572 name) else (Markdown.entity_lookup_2577 name)
-#[partial]
 def Markdown.entity_lookup_2579 (name : String) : (Option String) :=
     if (String.lt name "longleftrightarrow") then (Markdown.entity_lookup_2569 name) else (Markdown.entity_lookup_2578 name)
-#[partial]
 def Markdown.entity_lookup_2580 (name : String) : (Option String) :=
     if (String.lt name "loang") then (Markdown.entity_lookup_2562 name) else (Markdown.entity_lookup_2579 name)
-#[partial]
 def Markdown.entity_lookup_2581 (name : String) : (Option String) :=
     if (String.lt name "lmoustache") then (Markdown.entity_lookup_2547 name) else (Markdown.entity_lookup_2580 name)
-#[partial]
 def Markdown.entity_lookup_2582 (name : String) : (Option String) :=
     if (String.beq name "lopar") then (Option.some "⦅") else Option.none
-#[partial]
 def Markdown.entity_lookup_2583 (name : String) : (Option String) :=
     if (String.beq name "lopf") then (Option.some "𝕝") else Option.none
-#[partial]
 def Markdown.entity_lookup_2584 (name : String) : (Option String) :=
     if (String.lt name "lopf") then (Markdown.entity_lookup_2582 name) else (Markdown.entity_lookup_2583 name)
-#[partial]
 def Markdown.entity_lookup_2585 (name : String) : (Option String) :=
     if (String.beq name "loplus") then (Option.some "⨭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2586 (name : String) : (Option String) :=
     if (String.beq name "lotimes") then (Option.some "⨴") else Option.none
-#[partial]
 def Markdown.entity_lookup_2587 (name : String) : (Option String) :=
     if (String.lt name "lotimes") then (Markdown.entity_lookup_2585 name) else (Markdown.entity_lookup_2586 name)
-#[partial]
 def Markdown.entity_lookup_2588 (name : String) : (Option String) :=
     if (String.lt name "loplus") then (Markdown.entity_lookup_2584 name) else (Markdown.entity_lookup_2587 name)
-#[partial]
 def Markdown.entity_lookup_2589 (name : String) : (Option String) :=
     if (String.beq name "lowast") then (Option.some "∗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2590 (name : String) : (Option String) :=
     if (String.beq name "lowbar") then (Option.some "_") else Option.none
-#[partial]
 def Markdown.entity_lookup_2591 (name : String) : (Option String) :=
     if (String.lt name "lowbar") then (Markdown.entity_lookup_2589 name) else (Markdown.entity_lookup_2590 name)
-#[partial]
 def Markdown.entity_lookup_2592 (name : String) : (Option String) :=
     if (String.beq name "loz") then (Option.some "◊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2593 (name : String) : (Option String) :=
     if (String.beq name "lozenge") then (Option.some "◊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2594 (name : String) : (Option String) :=
     if (String.lt name "lozenge") then (Markdown.entity_lookup_2592 name) else (Markdown.entity_lookup_2593 name)
-#[partial]
 def Markdown.entity_lookup_2595 (name : String) : (Option String) :=
     if (String.lt name "loz") then (Markdown.entity_lookup_2591 name) else (Markdown.entity_lookup_2594 name)
-#[partial]
 def Markdown.entity_lookup_2596 (name : String) : (Option String) :=
     if (String.lt name "lowast") then (Markdown.entity_lookup_2588 name) else (Markdown.entity_lookup_2595 name)
-#[partial]
 def Markdown.entity_lookup_2597 (name : String) : (Option String) :=
     if (String.beq name "lozf") then (Option.some "⧫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2598 (name : String) : (Option String) :=
     if (String.beq name "lpar") then (Option.some "(") else Option.none
-#[partial]
 def Markdown.entity_lookup_2599 (name : String) : (Option String) :=
     if (String.lt name "lpar") then (Markdown.entity_lookup_2597 name) else (Markdown.entity_lookup_2598 name)
-#[partial]
 def Markdown.entity_lookup_2600 (name : String) : (Option String) :=
     if (String.beq name "lparlt") then (Option.some "⦓") else Option.none
-#[partial]
 def Markdown.entity_lookup_2601 (name : String) : (Option String) :=
     if (String.beq name "lrarr") then (Option.some "⇆") else Option.none
-#[partial]
 def Markdown.entity_lookup_2602 (name : String) : (Option String) :=
     if (String.lt name "lrarr") then (Markdown.entity_lookup_2600 name) else (Markdown.entity_lookup_2601 name)
-#[partial]
 def Markdown.entity_lookup_2603 (name : String) : (Option String) :=
     if (String.lt name "lparlt") then (Markdown.entity_lookup_2599 name) else (Markdown.entity_lookup_2602 name)
-#[partial]
 def Markdown.entity_lookup_2604 (name : String) : (Option String) :=
     if (String.beq name "lrcorner") then (Option.some "⌟") else Option.none
-#[partial]
 def Markdown.entity_lookup_2605 (name : String) : (Option String) :=
     if (String.beq name "lrhar") then (Option.some "⇋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2606 (name : String) : (Option String) :=
     if (String.lt name "lrhar") then (Markdown.entity_lookup_2604 name) else (Markdown.entity_lookup_2605 name)
-#[partial]
 def Markdown.entity_lookup_2607 (name : String) : (Option String) :=
     if (String.beq name "lrhard") then (Option.some "⥭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2608 (name : String) : (Option String) :=
     if (String.beq name "lrm") then (Option.some "‎") else Option.none
-#[partial]
 def Markdown.entity_lookup_2609 (name : String) : (Option String) :=
     if (String.beq name "lrtri") then (Option.some "⊿") else Option.none
-#[partial]
 def Markdown.entity_lookup_2610 (name : String) : (Option String) :=
     if (String.lt name "lrtri") then (Markdown.entity_lookup_2608 name) else (Markdown.entity_lookup_2609 name)
-#[partial]
 def Markdown.entity_lookup_2611 (name : String) : (Option String) :=
     if (String.lt name "lrm") then (Markdown.entity_lookup_2607 name) else (Markdown.entity_lookup_2610 name)
-#[partial]
 def Markdown.entity_lookup_2612 (name : String) : (Option String) :=
     if (String.lt name "lrhard") then (Markdown.entity_lookup_2606 name) else (Markdown.entity_lookup_2611 name)
-#[partial]
 def Markdown.entity_lookup_2613 (name : String) : (Option String) :=
     if (String.lt name "lrcorner") then (Markdown.entity_lookup_2603 name) else (Markdown.entity_lookup_2612 name)
-#[partial]
 def Markdown.entity_lookup_2614 (name : String) : (Option String) :=
     if (String.lt name "lozf") then (Markdown.entity_lookup_2596 name) else (Markdown.entity_lookup_2613 name)
-#[partial]
 def Markdown.entity_lookup_2615 (name : String) : (Option String) :=
     if (String.beq name "lsaquo") then (Option.some "‹") else Option.none
-#[partial]
 def Markdown.entity_lookup_2616 (name : String) : (Option String) :=
     if (String.beq name "lscr") then (Option.some "𝓁") else Option.none
-#[partial]
 def Markdown.entity_lookup_2617 (name : String) : (Option String) :=
     if (String.lt name "lscr") then (Markdown.entity_lookup_2615 name) else (Markdown.entity_lookup_2616 name)
-#[partial]
 def Markdown.entity_lookup_2618 (name : String) : (Option String) :=
     if (String.beq name "lsh") then (Option.some "↰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2619 (name : String) : (Option String) :=
     if (String.beq name "lsim") then (Option.some "≲") else Option.none
-#[partial]
 def Markdown.entity_lookup_2620 (name : String) : (Option String) :=
     if (String.lt name "lsim") then (Markdown.entity_lookup_2618 name) else (Markdown.entity_lookup_2619 name)
-#[partial]
 def Markdown.entity_lookup_2621 (name : String) : (Option String) :=
     if (String.lt name "lsh") then (Markdown.entity_lookup_2617 name) else (Markdown.entity_lookup_2620 name)
-#[partial]
 def Markdown.entity_lookup_2622 (name : String) : (Option String) :=
     if (String.beq name "lsime") then (Option.some "⪍") else Option.none
-#[partial]
 def Markdown.entity_lookup_2623 (name : String) : (Option String) :=
     if (String.beq name "lsimg") then (Option.some "⪏") else Option.none
-#[partial]
 def Markdown.entity_lookup_2624 (name : String) : (Option String) :=
     if (String.lt name "lsimg") then (Markdown.entity_lookup_2622 name) else (Markdown.entity_lookup_2623 name)
-#[partial]
 def Markdown.entity_lookup_2625 (name : String) : (Option String) :=
     if (String.beq name "lsqb") then (Option.some "[") else Option.none
-#[partial]
 def Markdown.entity_lookup_2626 (name : String) : (Option String) :=
     if (String.beq name "lsquo") then (Option.some "‘") else Option.none
-#[partial]
 def Markdown.entity_lookup_2627 (name : String) : (Option String) :=
     if (String.lt name "lsquo") then (Markdown.entity_lookup_2625 name) else (Markdown.entity_lookup_2626 name)
-#[partial]
 def Markdown.entity_lookup_2628 (name : String) : (Option String) :=
     if (String.lt name "lsqb") then (Markdown.entity_lookup_2624 name) else (Markdown.entity_lookup_2627 name)
-#[partial]
 def Markdown.entity_lookup_2629 (name : String) : (Option String) :=
     if (String.lt name "lsime") then (Markdown.entity_lookup_2621 name) else (Markdown.entity_lookup_2628 name)
-#[partial]
 def Markdown.entity_lookup_2630 (name : String) : (Option String) :=
     if (String.beq name "lsquor") then (Option.some "‚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2631 (name : String) : (Option String) :=
     if (String.beq name "lstrok") then (Option.some "ł") else Option.none
-#[partial]
 def Markdown.entity_lookup_2632 (name : String) : (Option String) :=
     if (String.lt name "lstrok") then (Markdown.entity_lookup_2630 name) else (Markdown.entity_lookup_2631 name)
-#[partial]
 def Markdown.entity_lookup_2633 (name : String) : (Option String) :=
     if (String.beq name "lt") then (Option.some "<") else Option.none
-#[partial]
 def Markdown.entity_lookup_2634 (name : String) : (Option String) :=
     if (String.beq name "ltcc") then (Option.some "⪦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2635 (name : String) : (Option String) :=
     if (String.lt name "ltcc") then (Markdown.entity_lookup_2633 name) else (Markdown.entity_lookup_2634 name)
-#[partial]
 def Markdown.entity_lookup_2636 (name : String) : (Option String) :=
     if (String.lt name "lt") then (Markdown.entity_lookup_2632 name) else (Markdown.entity_lookup_2635 name)
-#[partial]
 def Markdown.entity_lookup_2637 (name : String) : (Option String) :=
     if (String.beq name "ltcir") then (Option.some "⩹") else Option.none
-#[partial]
 def Markdown.entity_lookup_2638 (name : String) : (Option String) :=
     if (String.beq name "ltdot") then (Option.some "⋖") else Option.none
-#[partial]
 def Markdown.entity_lookup_2639 (name : String) : (Option String) :=
     if (String.lt name "ltdot") then (Markdown.entity_lookup_2637 name) else (Markdown.entity_lookup_2638 name)
-#[partial]
 def Markdown.entity_lookup_2640 (name : String) : (Option String) :=
     if (String.beq name "lthree") then (Option.some "⋋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2641 (name : String) : (Option String) :=
     if (String.beq name "ltimes") then (Option.some "⋉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2642 (name : String) : (Option String) :=
     if (String.beq name "ltlarr") then (Option.some "⥶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2643 (name : String) : (Option String) :=
     if (String.lt name "ltlarr") then (Markdown.entity_lookup_2641 name) else (Markdown.entity_lookup_2642 name)
-#[partial]
 def Markdown.entity_lookup_2644 (name : String) : (Option String) :=
     if (String.lt name "ltimes") then (Markdown.entity_lookup_2640 name) else (Markdown.entity_lookup_2643 name)
-#[partial]
 def Markdown.entity_lookup_2645 (name : String) : (Option String) :=
     if (String.lt name "lthree") then (Markdown.entity_lookup_2639 name) else (Markdown.entity_lookup_2644 name)
-#[partial]
 def Markdown.entity_lookup_2646 (name : String) : (Option String) :=
     if (String.lt name "ltcir") then (Markdown.entity_lookup_2636 name) else (Markdown.entity_lookup_2645 name)
-#[partial]
 def Markdown.entity_lookup_2647 (name : String) : (Option String) :=
     if (String.lt name "lsquor") then (Markdown.entity_lookup_2629 name) else (Markdown.entity_lookup_2646 name)
-#[partial]
 def Markdown.entity_lookup_2648 (name : String) : (Option String) :=
     if (String.lt name "lsaquo") then (Markdown.entity_lookup_2614 name) else (Markdown.entity_lookup_2647 name)
-#[partial]
 def Markdown.entity_lookup_2649 (name : String) : (Option String) :=
     if (String.lt name "lopar") then (Markdown.entity_lookup_2581 name) else (Markdown.entity_lookup_2648 name)
-#[partial]
 def Markdown.entity_lookup_2650 (name : String) : (Option String) :=
     if (String.lt name "lfloor") then (Markdown.entity_lookup_2516 name) else (Markdown.entity_lookup_2649 name)
-#[partial]
 def Markdown.entity_lookup_2651 (name : String) : (Option String) :=
     if (String.lt name "lambda") then (Markdown.entity_lookup_2385 name) else (Markdown.entity_lookup_2650 name)
-#[partial]
 def Markdown.entity_lookup_2652 (name : String) : (Option String) :=
     if (String.beq name "ltquest") then (Option.some "⩻") else Option.none
-#[partial]
 def Markdown.entity_lookup_2653 (name : String) : (Option String) :=
     if (String.beq name "ltrPar") then (Option.some "⦖") else Option.none
-#[partial]
 def Markdown.entity_lookup_2654 (name : String) : (Option String) :=
     if (String.lt name "ltrPar") then (Markdown.entity_lookup_2652 name) else (Markdown.entity_lookup_2653 name)
-#[partial]
 def Markdown.entity_lookup_2655 (name : String) : (Option String) :=
     if (String.beq name "ltri") then (Option.some "◃") else Option.none
-#[partial]
 def Markdown.entity_lookup_2656 (name : String) : (Option String) :=
     if (String.beq name "ltrie") then (Option.some "⊴") else Option.none
-#[partial]
 def Markdown.entity_lookup_2657 (name : String) : (Option String) :=
     if (String.lt name "ltrie") then (Markdown.entity_lookup_2655 name) else (Markdown.entity_lookup_2656 name)
-#[partial]
 def Markdown.entity_lookup_2658 (name : String) : (Option String) :=
     if (String.lt name "ltri") then (Markdown.entity_lookup_2654 name) else (Markdown.entity_lookup_2657 name)
-#[partial]
 def Markdown.entity_lookup_2659 (name : String) : (Option String) :=
     if (String.beq name "ltrif") then (Option.some "◂") else Option.none
-#[partial]
 def Markdown.entity_lookup_2660 (name : String) : (Option String) :=
     if (String.beq name "lurdshar") then (Option.some "⥊") else Option.none
-#[partial]
 def Markdown.entity_lookup_2661 (name : String) : (Option String) :=
     if (String.lt name "lurdshar") then (Markdown.entity_lookup_2659 name) else (Markdown.entity_lookup_2660 name)
-#[partial]
 def Markdown.entity_lookup_2662 (name : String) : (Option String) :=
     if (String.beq name "luruhar") then (Option.some "⥦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2663 (name : String) : (Option String) :=
     if (String.beq name "lvertneqq") then (Option.some "≨︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2664 (name : String) : (Option String) :=
     if (String.lt name "lvertneqq") then (Markdown.entity_lookup_2662 name) else (Markdown.entity_lookup_2663 name)
-#[partial]
 def Markdown.entity_lookup_2665 (name : String) : (Option String) :=
     if (String.lt name "luruhar") then (Markdown.entity_lookup_2661 name) else (Markdown.entity_lookup_2664 name)
-#[partial]
 def Markdown.entity_lookup_2666 (name : String) : (Option String) :=
     if (String.lt name "ltrif") then (Markdown.entity_lookup_2658 name) else (Markdown.entity_lookup_2665 name)
-#[partial]
 def Markdown.entity_lookup_2667 (name : String) : (Option String) :=
     if (String.beq name "lvnE") then (Option.some "≨︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2668 (name : String) : (Option String) :=
     if (String.beq name "mDDot") then (Option.some "∺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2669 (name : String) : (Option String) :=
     if (String.lt name "mDDot") then (Markdown.entity_lookup_2667 name) else (Markdown.entity_lookup_2668 name)
-#[partial]
 def Markdown.entity_lookup_2670 (name : String) : (Option String) :=
     if (String.beq name "macr") then (Option.some "¯") else Option.none
-#[partial]
 def Markdown.entity_lookup_2671 (name : String) : (Option String) :=
     if (String.beq name "male") then (Option.some "♂") else Option.none
-#[partial]
 def Markdown.entity_lookup_2672 (name : String) : (Option String) :=
     if (String.lt name "male") then (Markdown.entity_lookup_2670 name) else (Markdown.entity_lookup_2671 name)
-#[partial]
 def Markdown.entity_lookup_2673 (name : String) : (Option String) :=
     if (String.lt name "macr") then (Markdown.entity_lookup_2669 name) else (Markdown.entity_lookup_2672 name)
-#[partial]
 def Markdown.entity_lookup_2674 (name : String) : (Option String) :=
     if (String.beq name "malt") then (Option.some "✠") else Option.none
-#[partial]
 def Markdown.entity_lookup_2675 (name : String) : (Option String) :=
     if (String.beq name "maltese") then (Option.some "✠") else Option.none
-#[partial]
 def Markdown.entity_lookup_2676 (name : String) : (Option String) :=
     if (String.lt name "maltese") then (Markdown.entity_lookup_2674 name) else (Markdown.entity_lookup_2675 name)
-#[partial]
 def Markdown.entity_lookup_2677 (name : String) : (Option String) :=
     if (String.beq name "map") then (Option.some "↦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2678 (name : String) : (Option String) :=
     if (String.beq name "mapsto") then (Option.some "↦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2679 (name : String) : (Option String) :=
     if (String.lt name "mapsto") then (Markdown.entity_lookup_2677 name) else (Markdown.entity_lookup_2678 name)
-#[partial]
 def Markdown.entity_lookup_2680 (name : String) : (Option String) :=
     if (String.lt name "map") then (Markdown.entity_lookup_2676 name) else (Markdown.entity_lookup_2679 name)
-#[partial]
 def Markdown.entity_lookup_2681 (name : String) : (Option String) :=
     if (String.lt name "malt") then (Markdown.entity_lookup_2673 name) else (Markdown.entity_lookup_2680 name)
-#[partial]
 def Markdown.entity_lookup_2682 (name : String) : (Option String) :=
     if (String.lt name "lvnE") then (Markdown.entity_lookup_2666 name) else (Markdown.entity_lookup_2681 name)
-#[partial]
 def Markdown.entity_lookup_2683 (name : String) : (Option String) :=
     if (String.beq name "mapstodown") then (Option.some "↧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2684 (name : String) : (Option String) :=
     if (String.beq name "mapstoleft") then (Option.some "↤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2685 (name : String) : (Option String) :=
     if (String.lt name "mapstoleft") then (Markdown.entity_lookup_2683 name) else (Markdown.entity_lookup_2684 name)
-#[partial]
 def Markdown.entity_lookup_2686 (name : String) : (Option String) :=
     if (String.beq name "mapstoup") then (Option.some "↥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2687 (name : String) : (Option String) :=
     if (String.beq name "marker") then (Option.some "▮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2688 (name : String) : (Option String) :=
     if (String.lt name "marker") then (Markdown.entity_lookup_2686 name) else (Markdown.entity_lookup_2687 name)
-#[partial]
 def Markdown.entity_lookup_2689 (name : String) : (Option String) :=
     if (String.lt name "mapstoup") then (Markdown.entity_lookup_2685 name) else (Markdown.entity_lookup_2688 name)
-#[partial]
 def Markdown.entity_lookup_2690 (name : String) : (Option String) :=
     if (String.beq name "mcomma") then (Option.some "⨩") else Option.none
-#[partial]
 def Markdown.entity_lookup_2691 (name : String) : (Option String) :=
     if (String.beq name "mcy") then (Option.some "м") else Option.none
-#[partial]
 def Markdown.entity_lookup_2692 (name : String) : (Option String) :=
     if (String.lt name "mcy") then (Markdown.entity_lookup_2690 name) else (Markdown.entity_lookup_2691 name)
-#[partial]
 def Markdown.entity_lookup_2693 (name : String) : (Option String) :=
     if (String.beq name "mdash") then (Option.some "—") else Option.none
-#[partial]
 def Markdown.entity_lookup_2694 (name : String) : (Option String) :=
     if (String.beq name "measuredangle") then (Option.some "∡") else Option.none
-#[partial]
 def Markdown.entity_lookup_2695 (name : String) : (Option String) :=
     if (String.lt name "measuredangle") then (Markdown.entity_lookup_2693 name) else (Markdown.entity_lookup_2694 name)
-#[partial]
 def Markdown.entity_lookup_2696 (name : String) : (Option String) :=
     if (String.lt name "mdash") then (Markdown.entity_lookup_2692 name) else (Markdown.entity_lookup_2695 name)
-#[partial]
 def Markdown.entity_lookup_2697 (name : String) : (Option String) :=
     if (String.lt name "mcomma") then (Markdown.entity_lookup_2689 name) else (Markdown.entity_lookup_2696 name)
-#[partial]
 def Markdown.entity_lookup_2698 (name : String) : (Option String) :=
     if (String.beq name "mfr") then (Option.some "𝔪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2699 (name : String) : (Option String) :=
     if (String.beq name "mho") then (Option.some "℧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2700 (name : String) : (Option String) :=
     if (String.lt name "mho") then (Markdown.entity_lookup_2698 name) else (Markdown.entity_lookup_2699 name)
-#[partial]
 def Markdown.entity_lookup_2701 (name : String) : (Option String) :=
     if (String.beq name "micro") then (Option.some "µ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2702 (name : String) : (Option String) :=
     if (String.beq name "mid") then (Option.some "∣") else Option.none
-#[partial]
 def Markdown.entity_lookup_2703 (name : String) : (Option String) :=
     if (String.lt name "mid") then (Markdown.entity_lookup_2701 name) else (Markdown.entity_lookup_2702 name)
-#[partial]
 def Markdown.entity_lookup_2704 (name : String) : (Option String) :=
     if (String.lt name "micro") then (Markdown.entity_lookup_2700 name) else (Markdown.entity_lookup_2703 name)
-#[partial]
 def Markdown.entity_lookup_2705 (name : String) : (Option String) :=
     if (String.beq name "midast") then (Option.some "*") else Option.none
-#[partial]
 def Markdown.entity_lookup_2706 (name : String) : (Option String) :=
     if (String.beq name "midcir") then (Option.some "⫰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2707 (name : String) : (Option String) :=
     if (String.lt name "midcir") then (Markdown.entity_lookup_2705 name) else (Markdown.entity_lookup_2706 name)
-#[partial]
 def Markdown.entity_lookup_2708 (name : String) : (Option String) :=
     if (String.beq name "middot") then (Option.some "·") else Option.none
-#[partial]
 def Markdown.entity_lookup_2709 (name : String) : (Option String) :=
     if (String.beq name "minus") then (Option.some "−") else Option.none
-#[partial]
 def Markdown.entity_lookup_2710 (name : String) : (Option String) :=
     if (String.beq name "minusb") then (Option.some "⊟") else Option.none
-#[partial]
 def Markdown.entity_lookup_2711 (name : String) : (Option String) :=
     if (String.lt name "minusb") then (Markdown.entity_lookup_2709 name) else (Markdown.entity_lookup_2710 name)
-#[partial]
 def Markdown.entity_lookup_2712 (name : String) : (Option String) :=
     if (String.lt name "minus") then (Markdown.entity_lookup_2708 name) else (Markdown.entity_lookup_2711 name)
-#[partial]
 def Markdown.entity_lookup_2713 (name : String) : (Option String) :=
     if (String.lt name "middot") then (Markdown.entity_lookup_2707 name) else (Markdown.entity_lookup_2712 name)
-#[partial]
 def Markdown.entity_lookup_2714 (name : String) : (Option String) :=
     if (String.lt name "midast") then (Markdown.entity_lookup_2704 name) else (Markdown.entity_lookup_2713 name)
-#[partial]
 def Markdown.entity_lookup_2715 (name : String) : (Option String) :=
     if (String.lt name "mfr") then (Markdown.entity_lookup_2697 name) else (Markdown.entity_lookup_2714 name)
-#[partial]
 def Markdown.entity_lookup_2716 (name : String) : (Option String) :=
     if (String.lt name "mapstodown") then (Markdown.entity_lookup_2682 name) else (Markdown.entity_lookup_2715 name)
-#[partial]
 def Markdown.entity_lookup_2717 (name : String) : (Option String) :=
     if (String.beq name "minusd") then (Option.some "∸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2718 (name : String) : (Option String) :=
     if (String.beq name "minusdu") then (Option.some "⨪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2719 (name : String) : (Option String) :=
     if (String.lt name "minusdu") then (Markdown.entity_lookup_2717 name) else (Markdown.entity_lookup_2718 name)
-#[partial]
 def Markdown.entity_lookup_2720 (name : String) : (Option String) :=
     if (String.beq name "mlcp") then (Option.some "⫛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2721 (name : String) : (Option String) :=
     if (String.beq name "mldr") then (Option.some "…") else Option.none
-#[partial]
 def Markdown.entity_lookup_2722 (name : String) : (Option String) :=
     if (String.lt name "mldr") then (Markdown.entity_lookup_2720 name) else (Markdown.entity_lookup_2721 name)
-#[partial]
 def Markdown.entity_lookup_2723 (name : String) : (Option String) :=
     if (String.lt name "mlcp") then (Markdown.entity_lookup_2719 name) else (Markdown.entity_lookup_2722 name)
-#[partial]
 def Markdown.entity_lookup_2724 (name : String) : (Option String) :=
     if (String.beq name "mnplus") then (Option.some "∓") else Option.none
-#[partial]
 def Markdown.entity_lookup_2725 (name : String) : (Option String) :=
     if (String.beq name "models") then (Option.some "⊧") else Option.none
-#[partial]
 def Markdown.entity_lookup_2726 (name : String) : (Option String) :=
     if (String.lt name "models") then (Markdown.entity_lookup_2724 name) else (Markdown.entity_lookup_2725 name)
-#[partial]
 def Markdown.entity_lookup_2727 (name : String) : (Option String) :=
     if (String.beq name "mopf") then (Option.some "𝕞") else Option.none
-#[partial]
 def Markdown.entity_lookup_2728 (name : String) : (Option String) :=
     if (String.beq name "mp") then (Option.some "∓") else Option.none
-#[partial]
 def Markdown.entity_lookup_2729 (name : String) : (Option String) :=
     if (String.lt name "mp") then (Markdown.entity_lookup_2727 name) else (Markdown.entity_lookup_2728 name)
-#[partial]
 def Markdown.entity_lookup_2730 (name : String) : (Option String) :=
     if (String.lt name "mopf") then (Markdown.entity_lookup_2726 name) else (Markdown.entity_lookup_2729 name)
-#[partial]
 def Markdown.entity_lookup_2731 (name : String) : (Option String) :=
     if (String.lt name "mnplus") then (Markdown.entity_lookup_2723 name) else (Markdown.entity_lookup_2730 name)
-#[partial]
 def Markdown.entity_lookup_2732 (name : String) : (Option String) :=
     if (String.beq name "mscr") then (Option.some "𝓂") else Option.none
-#[partial]
 def Markdown.entity_lookup_2733 (name : String) : (Option String) :=
     if (String.beq name "mstpos") then (Option.some "∾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2734 (name : String) : (Option String) :=
     if (String.lt name "mstpos") then (Markdown.entity_lookup_2732 name) else (Markdown.entity_lookup_2733 name)
-#[partial]
 def Markdown.entity_lookup_2735 (name : String) : (Option String) :=
     if (String.beq name "mu") then (Option.some "μ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2736 (name : String) : (Option String) :=
     if (String.beq name "multimap") then (Option.some "⊸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2737 (name : String) : (Option String) :=
     if (String.lt name "multimap") then (Markdown.entity_lookup_2735 name) else (Markdown.entity_lookup_2736 name)
-#[partial]
 def Markdown.entity_lookup_2738 (name : String) : (Option String) :=
     if (String.lt name "mu") then (Markdown.entity_lookup_2734 name) else (Markdown.entity_lookup_2737 name)
-#[partial]
 def Markdown.entity_lookup_2739 (name : String) : (Option String) :=
     if (String.beq name "mumap") then (Option.some "⊸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2740 (name : String) : (Option String) :=
     if (String.beq name "nGg") then (Option.some "⋙̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2741 (name : String) : (Option String) :=
     if (String.lt name "nGg") then (Markdown.entity_lookup_2739 name) else (Markdown.entity_lookup_2740 name)
-#[partial]
 def Markdown.entity_lookup_2742 (name : String) : (Option String) :=
     if (String.beq name "nGt") then (Option.some "≫⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_2743 (name : String) : (Option String) :=
     if (String.beq name "nGtv") then (Option.some "≫̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2744 (name : String) : (Option String) :=
     if (String.lt name "nGtv") then (Markdown.entity_lookup_2742 name) else (Markdown.entity_lookup_2743 name)
-#[partial]
 def Markdown.entity_lookup_2745 (name : String) : (Option String) :=
     if (String.lt name "nGt") then (Markdown.entity_lookup_2741 name) else (Markdown.entity_lookup_2744 name)
-#[partial]
 def Markdown.entity_lookup_2746 (name : String) : (Option String) :=
     if (String.lt name "mumap") then (Markdown.entity_lookup_2738 name) else (Markdown.entity_lookup_2745 name)
-#[partial]
 def Markdown.entity_lookup_2747 (name : String) : (Option String) :=
     if (String.lt name "mscr") then (Markdown.entity_lookup_2731 name) else (Markdown.entity_lookup_2746 name)
-#[partial]
 def Markdown.entity_lookup_2748 (name : String) : (Option String) :=
     if (String.beq name "nLeftarrow") then (Option.some "⇍") else Option.none
-#[partial]
 def Markdown.entity_lookup_2749 (name : String) : (Option String) :=
     if (String.beq name "nLeftrightarrow") then (Option.some "⇎") else Option.none
-#[partial]
 def Markdown.entity_lookup_2750 (name : String) : (Option String) :=
     if (String.lt name "nLeftrightarrow") then (Markdown.entity_lookup_2748 name) else (Markdown.entity_lookup_2749 name)
-#[partial]
 def Markdown.entity_lookup_2751 (name : String) : (Option String) :=
     if (String.beq name "nLl") then (Option.some "⋘̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2752 (name : String) : (Option String) :=
     if (String.beq name "nLt") then (Option.some "≪⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_2753 (name : String) : (Option String) :=
     if (String.lt name "nLt") then (Markdown.entity_lookup_2751 name) else (Markdown.entity_lookup_2752 name)
-#[partial]
 def Markdown.entity_lookup_2754 (name : String) : (Option String) :=
     if (String.lt name "nLl") then (Markdown.entity_lookup_2750 name) else (Markdown.entity_lookup_2753 name)
-#[partial]
 def Markdown.entity_lookup_2755 (name : String) : (Option String) :=
     if (String.beq name "nLtv") then (Option.some "≪̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2756 (name : String) : (Option String) :=
     if (String.beq name "nRightarrow") then (Option.some "⇏") else Option.none
-#[partial]
 def Markdown.entity_lookup_2757 (name : String) : (Option String) :=
     if (String.lt name "nRightarrow") then (Markdown.entity_lookup_2755 name) else (Markdown.entity_lookup_2756 name)
-#[partial]
 def Markdown.entity_lookup_2758 (name : String) : (Option String) :=
     if (String.beq name "nVDash") then (Option.some "⊯") else Option.none
-#[partial]
 def Markdown.entity_lookup_2759 (name : String) : (Option String) :=
     if (String.beq name "nVdash") then (Option.some "⊮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2760 (name : String) : (Option String) :=
     if (String.lt name "nVdash") then (Markdown.entity_lookup_2758 name) else (Markdown.entity_lookup_2759 name)
-#[partial]
 def Markdown.entity_lookup_2761 (name : String) : (Option String) :=
     if (String.lt name "nVDash") then (Markdown.entity_lookup_2757 name) else (Markdown.entity_lookup_2760 name)
-#[partial]
 def Markdown.entity_lookup_2762 (name : String) : (Option String) :=
     if (String.lt name "nLtv") then (Markdown.entity_lookup_2754 name) else (Markdown.entity_lookup_2761 name)
-#[partial]
 def Markdown.entity_lookup_2763 (name : String) : (Option String) :=
     if (String.beq name "nabla") then (Option.some "∇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2764 (name : String) : (Option String) :=
     if (String.beq name "nacute") then (Option.some "ń") else Option.none
-#[partial]
 def Markdown.entity_lookup_2765 (name : String) : (Option String) :=
     if (String.lt name "nacute") then (Markdown.entity_lookup_2763 name) else (Markdown.entity_lookup_2764 name)
-#[partial]
 def Markdown.entity_lookup_2766 (name : String) : (Option String) :=
     if (String.beq name "nang") then (Option.some "∠⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_2767 (name : String) : (Option String) :=
     if (String.beq name "nap") then (Option.some "≉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2768 (name : String) : (Option String) :=
     if (String.lt name "nap") then (Markdown.entity_lookup_2766 name) else (Markdown.entity_lookup_2767 name)
-#[partial]
 def Markdown.entity_lookup_2769 (name : String) : (Option String) :=
     if (String.lt name "nang") then (Markdown.entity_lookup_2765 name) else (Markdown.entity_lookup_2768 name)
-#[partial]
 def Markdown.entity_lookup_2770 (name : String) : (Option String) :=
     if (String.beq name "napE") then (Option.some "⩰̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2771 (name : String) : (Option String) :=
     if (String.beq name "napid") then (Option.some "≋̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2772 (name : String) : (Option String) :=
     if (String.lt name "napid") then (Markdown.entity_lookup_2770 name) else (Markdown.entity_lookup_2771 name)
-#[partial]
 def Markdown.entity_lookup_2773 (name : String) : (Option String) :=
     if (String.beq name "napos") then (Option.some "ŉ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2774 (name : String) : (Option String) :=
     if (String.beq name "napprox") then (Option.some "≉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2775 (name : String) : (Option String) :=
     if (String.beq name "natur") then (Option.some "♮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2776 (name : String) : (Option String) :=
     if (String.lt name "natur") then (Markdown.entity_lookup_2774 name) else (Markdown.entity_lookup_2775 name)
-#[partial]
 def Markdown.entity_lookup_2777 (name : String) : (Option String) :=
     if (String.lt name "napprox") then (Markdown.entity_lookup_2773 name) else (Markdown.entity_lookup_2776 name)
-#[partial]
 def Markdown.entity_lookup_2778 (name : String) : (Option String) :=
     if (String.lt name "napos") then (Markdown.entity_lookup_2772 name) else (Markdown.entity_lookup_2777 name)
-#[partial]
 def Markdown.entity_lookup_2779 (name : String) : (Option String) :=
     if (String.lt name "napE") then (Markdown.entity_lookup_2769 name) else (Markdown.entity_lookup_2778 name)
-#[partial]
 def Markdown.entity_lookup_2780 (name : String) : (Option String) :=
     if (String.lt name "nabla") then (Markdown.entity_lookup_2762 name) else (Markdown.entity_lookup_2779 name)
-#[partial]
 def Markdown.entity_lookup_2781 (name : String) : (Option String) :=
     if (String.lt name "nLeftarrow") then (Markdown.entity_lookup_2747 name) else (Markdown.entity_lookup_2780 name)
-#[partial]
 def Markdown.entity_lookup_2782 (name : String) : (Option String) :=
     if (String.lt name "minusd") then (Markdown.entity_lookup_2716 name) else (Markdown.entity_lookup_2781 name)
-#[partial]
 def Markdown.entity_lookup_2783 (name : String) : (Option String) :=
     if (String.beq name "natural") then (Option.some "♮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2784 (name : String) : (Option String) :=
     if (String.beq name "naturals") then (Option.some "ℕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2785 (name : String) : (Option String) :=
     if (String.lt name "naturals") then (Markdown.entity_lookup_2783 name) else (Markdown.entity_lookup_2784 name)
-#[partial]
 def Markdown.entity_lookup_2786 (name : String) : (Option String) :=
     if (String.beq name "nbsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2787 (name : String) : (Option String) :=
     if (String.beq name "nbump") then (Option.some "≎̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2788 (name : String) : (Option String) :=
     if (String.lt name "nbump") then (Markdown.entity_lookup_2786 name) else (Markdown.entity_lookup_2787 name)
-#[partial]
 def Markdown.entity_lookup_2789 (name : String) : (Option String) :=
     if (String.lt name "nbsp") then (Markdown.entity_lookup_2785 name) else (Markdown.entity_lookup_2788 name)
-#[partial]
 def Markdown.entity_lookup_2790 (name : String) : (Option String) :=
     if (String.beq name "nbumpe") then (Option.some "≏̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2791 (name : String) : (Option String) :=
     if (String.beq name "ncap") then (Option.some "⩃") else Option.none
-#[partial]
 def Markdown.entity_lookup_2792 (name : String) : (Option String) :=
     if (String.lt name "ncap") then (Markdown.entity_lookup_2790 name) else (Markdown.entity_lookup_2791 name)
-#[partial]
 def Markdown.entity_lookup_2793 (name : String) : (Option String) :=
     if (String.beq name "ncaron") then (Option.some "ň") else Option.none
-#[partial]
 def Markdown.entity_lookup_2794 (name : String) : (Option String) :=
     if (String.beq name "ncedil") then (Option.some "ņ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2795 (name : String) : (Option String) :=
     if (String.lt name "ncedil") then (Markdown.entity_lookup_2793 name) else (Markdown.entity_lookup_2794 name)
-#[partial]
 def Markdown.entity_lookup_2796 (name : String) : (Option String) :=
     if (String.lt name "ncaron") then (Markdown.entity_lookup_2792 name) else (Markdown.entity_lookup_2795 name)
-#[partial]
 def Markdown.entity_lookup_2797 (name : String) : (Option String) :=
     if (String.lt name "nbumpe") then (Markdown.entity_lookup_2789 name) else (Markdown.entity_lookup_2796 name)
-#[partial]
 def Markdown.entity_lookup_2798 (name : String) : (Option String) :=
     if (String.beq name "ncong") then (Option.some "≇") else Option.none
-#[partial]
 def Markdown.entity_lookup_2799 (name : String) : (Option String) :=
     if (String.beq name "ncongdot") then (Option.some "⩭̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2800 (name : String) : (Option String) :=
     if (String.lt name "ncongdot") then (Markdown.entity_lookup_2798 name) else (Markdown.entity_lookup_2799 name)
-#[partial]
 def Markdown.entity_lookup_2801 (name : String) : (Option String) :=
     if (String.beq name "ncup") then (Option.some "⩂") else Option.none
-#[partial]
 def Markdown.entity_lookup_2802 (name : String) : (Option String) :=
     if (String.beq name "ncy") then (Option.some "н") else Option.none
-#[partial]
 def Markdown.entity_lookup_2803 (name : String) : (Option String) :=
     if (String.lt name "ncy") then (Markdown.entity_lookup_2801 name) else (Markdown.entity_lookup_2802 name)
-#[partial]
 def Markdown.entity_lookup_2804 (name : String) : (Option String) :=
     if (String.lt name "ncup") then (Markdown.entity_lookup_2800 name) else (Markdown.entity_lookup_2803 name)
-#[partial]
 def Markdown.entity_lookup_2805 (name : String) : (Option String) :=
     if (String.beq name "ndash") then (Option.some "–") else Option.none
-#[partial]
 def Markdown.entity_lookup_2806 (name : String) : (Option String) :=
     if (String.beq name "ne") then (Option.some "≠") else Option.none
-#[partial]
 def Markdown.entity_lookup_2807 (name : String) : (Option String) :=
     if (String.lt name "ne") then (Markdown.entity_lookup_2805 name) else (Markdown.entity_lookup_2806 name)
-#[partial]
 def Markdown.entity_lookup_2808 (name : String) : (Option String) :=
     if (String.beq name "neArr") then (Option.some "⇗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2809 (name : String) : (Option String) :=
     if (String.beq name "nearhk") then (Option.some "⤤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2810 (name : String) : (Option String) :=
     if (String.lt name "nearhk") then (Markdown.entity_lookup_2808 name) else (Markdown.entity_lookup_2809 name)
-#[partial]
 def Markdown.entity_lookup_2811 (name : String) : (Option String) :=
     if (String.lt name "neArr") then (Markdown.entity_lookup_2807 name) else (Markdown.entity_lookup_2810 name)
-#[partial]
 def Markdown.entity_lookup_2812 (name : String) : (Option String) :=
     if (String.lt name "ndash") then (Markdown.entity_lookup_2804 name) else (Markdown.entity_lookup_2811 name)
-#[partial]
 def Markdown.entity_lookup_2813 (name : String) : (Option String) :=
     if (String.lt name "ncong") then (Markdown.entity_lookup_2797 name) else (Markdown.entity_lookup_2812 name)
-#[partial]
 def Markdown.entity_lookup_2814 (name : String) : (Option String) :=
     if (String.beq name "nearr") then (Option.some "↗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2815 (name : String) : (Option String) :=
     if (String.beq name "nearrow") then (Option.some "↗") else Option.none
-#[partial]
 def Markdown.entity_lookup_2816 (name : String) : (Option String) :=
     if (String.lt name "nearrow") then (Markdown.entity_lookup_2814 name) else (Markdown.entity_lookup_2815 name)
-#[partial]
 def Markdown.entity_lookup_2817 (name : String) : (Option String) :=
     if (String.beq name "nedot") then (Option.some "≐̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2818 (name : String) : (Option String) :=
     if (String.beq name "nequiv") then (Option.some "≢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2819 (name : String) : (Option String) :=
     if (String.lt name "nequiv") then (Markdown.entity_lookup_2817 name) else (Markdown.entity_lookup_2818 name)
-#[partial]
 def Markdown.entity_lookup_2820 (name : String) : (Option String) :=
     if (String.lt name "nedot") then (Markdown.entity_lookup_2816 name) else (Markdown.entity_lookup_2819 name)
-#[partial]
 def Markdown.entity_lookup_2821 (name : String) : (Option String) :=
     if (String.beq name "nesear") then (Option.some "⤨") else Option.none
-#[partial]
 def Markdown.entity_lookup_2822 (name : String) : (Option String) :=
     if (String.beq name "nesim") then (Option.some "≂̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2823 (name : String) : (Option String) :=
     if (String.lt name "nesim") then (Markdown.entity_lookup_2821 name) else (Markdown.entity_lookup_2822 name)
-#[partial]
 def Markdown.entity_lookup_2824 (name : String) : (Option String) :=
     if (String.beq name "nexist") then (Option.some "∄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2825 (name : String) : (Option String) :=
     if (String.beq name "nexists") then (Option.some "∄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2826 (name : String) : (Option String) :=
     if (String.lt name "nexists") then (Markdown.entity_lookup_2824 name) else (Markdown.entity_lookup_2825 name)
-#[partial]
 def Markdown.entity_lookup_2827 (name : String) : (Option String) :=
     if (String.lt name "nexist") then (Markdown.entity_lookup_2823 name) else (Markdown.entity_lookup_2826 name)
-#[partial]
 def Markdown.entity_lookup_2828 (name : String) : (Option String) :=
     if (String.lt name "nesear") then (Markdown.entity_lookup_2820 name) else (Markdown.entity_lookup_2827 name)
-#[partial]
 def Markdown.entity_lookup_2829 (name : String) : (Option String) :=
     if (String.beq name "nfr") then (Option.some "𝔫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2830 (name : String) : (Option String) :=
     if (String.beq name "ngE") then (Option.some "≧̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2831 (name : String) : (Option String) :=
     if (String.lt name "ngE") then (Markdown.entity_lookup_2829 name) else (Markdown.entity_lookup_2830 name)
-#[partial]
 def Markdown.entity_lookup_2832 (name : String) : (Option String) :=
     if (String.beq name "nge") then (Option.some "≱") else Option.none
-#[partial]
 def Markdown.entity_lookup_2833 (name : String) : (Option String) :=
     if (String.beq name "ngeq") then (Option.some "≱") else Option.none
-#[partial]
 def Markdown.entity_lookup_2834 (name : String) : (Option String) :=
     if (String.lt name "ngeq") then (Markdown.entity_lookup_2832 name) else (Markdown.entity_lookup_2833 name)
-#[partial]
 def Markdown.entity_lookup_2835 (name : String) : (Option String) :=
     if (String.lt name "nge") then (Markdown.entity_lookup_2831 name) else (Markdown.entity_lookup_2834 name)
-#[partial]
 def Markdown.entity_lookup_2836 (name : String) : (Option String) :=
     if (String.beq name "ngeqq") then (Option.some "≧̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2837 (name : String) : (Option String) :=
     if (String.beq name "ngeqslant") then (Option.some "⩾̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2838 (name : String) : (Option String) :=
     if (String.lt name "ngeqslant") then (Markdown.entity_lookup_2836 name) else (Markdown.entity_lookup_2837 name)
-#[partial]
 def Markdown.entity_lookup_2839 (name : String) : (Option String) :=
     if (String.beq name "nges") then (Option.some "⩾̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2840 (name : String) : (Option String) :=
     if (String.beq name "ngsim") then (Option.some "≵") else Option.none
-#[partial]
 def Markdown.entity_lookup_2841 (name : String) : (Option String) :=
     if (String.beq name "ngt") then (Option.some "≯") else Option.none
-#[partial]
 def Markdown.entity_lookup_2842 (name : String) : (Option String) :=
     if (String.lt name "ngt") then (Markdown.entity_lookup_2840 name) else (Markdown.entity_lookup_2841 name)
-#[partial]
 def Markdown.entity_lookup_2843 (name : String) : (Option String) :=
     if (String.lt name "ngsim") then (Markdown.entity_lookup_2839 name) else (Markdown.entity_lookup_2842 name)
-#[partial]
 def Markdown.entity_lookup_2844 (name : String) : (Option String) :=
     if (String.lt name "nges") then (Markdown.entity_lookup_2838 name) else (Markdown.entity_lookup_2843 name)
-#[partial]
 def Markdown.entity_lookup_2845 (name : String) : (Option String) :=
     if (String.lt name "ngeqq") then (Markdown.entity_lookup_2835 name) else (Markdown.entity_lookup_2844 name)
-#[partial]
 def Markdown.entity_lookup_2846 (name : String) : (Option String) :=
     if (String.lt name "nfr") then (Markdown.entity_lookup_2828 name) else (Markdown.entity_lookup_2845 name)
-#[partial]
 def Markdown.entity_lookup_2847 (name : String) : (Option String) :=
     if (String.lt name "nearr") then (Markdown.entity_lookup_2813 name) else (Markdown.entity_lookup_2846 name)
-#[partial]
 def Markdown.entity_lookup_2848 (name : String) : (Option String) :=
     if (String.beq name "ngtr") then (Option.some "≯") else Option.none
-#[partial]
 def Markdown.entity_lookup_2849 (name : String) : (Option String) :=
     if (String.beq name "nhArr") then (Option.some "⇎") else Option.none
-#[partial]
 def Markdown.entity_lookup_2850 (name : String) : (Option String) :=
     if (String.lt name "nhArr") then (Markdown.entity_lookup_2848 name) else (Markdown.entity_lookup_2849 name)
-#[partial]
 def Markdown.entity_lookup_2851 (name : String) : (Option String) :=
     if (String.beq name "nharr") then (Option.some "↮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2852 (name : String) : (Option String) :=
     if (String.beq name "nhpar") then (Option.some "⫲") else Option.none
-#[partial]
 def Markdown.entity_lookup_2853 (name : String) : (Option String) :=
     if (String.lt name "nhpar") then (Markdown.entity_lookup_2851 name) else (Markdown.entity_lookup_2852 name)
-#[partial]
 def Markdown.entity_lookup_2854 (name : String) : (Option String) :=
     if (String.lt name "nharr") then (Markdown.entity_lookup_2850 name) else (Markdown.entity_lookup_2853 name)
-#[partial]
 def Markdown.entity_lookup_2855 (name : String) : (Option String) :=
     if (String.beq name "ni") then (Option.some "∋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2856 (name : String) : (Option String) :=
     if (String.beq name "nis") then (Option.some "⋼") else Option.none
-#[partial]
 def Markdown.entity_lookup_2857 (name : String) : (Option String) :=
     if (String.lt name "nis") then (Markdown.entity_lookup_2855 name) else (Markdown.entity_lookup_2856 name)
-#[partial]
 def Markdown.entity_lookup_2858 (name : String) : (Option String) :=
     if (String.beq name "nisd") then (Option.some "⋺") else Option.none
-#[partial]
 def Markdown.entity_lookup_2859 (name : String) : (Option String) :=
     if (String.beq name "niv") then (Option.some "∋") else Option.none
-#[partial]
 def Markdown.entity_lookup_2860 (name : String) : (Option String) :=
     if (String.lt name "niv") then (Markdown.entity_lookup_2858 name) else (Markdown.entity_lookup_2859 name)
-#[partial]
 def Markdown.entity_lookup_2861 (name : String) : (Option String) :=
     if (String.lt name "nisd") then (Markdown.entity_lookup_2857 name) else (Markdown.entity_lookup_2860 name)
-#[partial]
 def Markdown.entity_lookup_2862 (name : String) : (Option String) :=
     if (String.lt name "ni") then (Markdown.entity_lookup_2854 name) else (Markdown.entity_lookup_2861 name)
-#[partial]
 def Markdown.entity_lookup_2863 (name : String) : (Option String) :=
     if (String.beq name "njcy") then (Option.some "њ") else Option.none
-#[partial]
 def Markdown.entity_lookup_2864 (name : String) : (Option String) :=
     if (String.beq name "nlArr") then (Option.some "⇍") else Option.none
-#[partial]
 def Markdown.entity_lookup_2865 (name : String) : (Option String) :=
     if (String.lt name "nlArr") then (Markdown.entity_lookup_2863 name) else (Markdown.entity_lookup_2864 name)
-#[partial]
 def Markdown.entity_lookup_2866 (name : String) : (Option String) :=
     if (String.beq name "nlE") then (Option.some "≦̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2867 (name : String) : (Option String) :=
     if (String.beq name "nlarr") then (Option.some "↚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2868 (name : String) : (Option String) :=
     if (String.lt name "nlarr") then (Markdown.entity_lookup_2866 name) else (Markdown.entity_lookup_2867 name)
-#[partial]
 def Markdown.entity_lookup_2869 (name : String) : (Option String) :=
     if (String.lt name "nlE") then (Markdown.entity_lookup_2865 name) else (Markdown.entity_lookup_2868 name)
-#[partial]
 def Markdown.entity_lookup_2870 (name : String) : (Option String) :=
     if (String.beq name "nldr") then (Option.some "‥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2871 (name : String) : (Option String) :=
     if (String.beq name "nle") then (Option.some "≰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2872 (name : String) : (Option String) :=
     if (String.lt name "nle") then (Markdown.entity_lookup_2870 name) else (Markdown.entity_lookup_2871 name)
-#[partial]
 def Markdown.entity_lookup_2873 (name : String) : (Option String) :=
     if (String.beq name "nleftarrow") then (Option.some "↚") else Option.none
-#[partial]
 def Markdown.entity_lookup_2874 (name : String) : (Option String) :=
     if (String.beq name "nleftrightarrow") then (Option.some "↮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2875 (name : String) : (Option String) :=
     if (String.beq name "nleq") then (Option.some "≰") else Option.none
-#[partial]
 def Markdown.entity_lookup_2876 (name : String) : (Option String) :=
     if (String.lt name "nleq") then (Markdown.entity_lookup_2874 name) else (Markdown.entity_lookup_2875 name)
-#[partial]
 def Markdown.entity_lookup_2877 (name : String) : (Option String) :=
     if (String.lt name "nleftrightarrow") then (Markdown.entity_lookup_2873 name) else (Markdown.entity_lookup_2876 name)
-#[partial]
 def Markdown.entity_lookup_2878 (name : String) : (Option String) :=
     if (String.lt name "nleftarrow") then (Markdown.entity_lookup_2872 name) else (Markdown.entity_lookup_2877 name)
-#[partial]
 def Markdown.entity_lookup_2879 (name : String) : (Option String) :=
     if (String.lt name "nldr") then (Markdown.entity_lookup_2869 name) else (Markdown.entity_lookup_2878 name)
-#[partial]
 def Markdown.entity_lookup_2880 (name : String) : (Option String) :=
     if (String.lt name "njcy") then (Markdown.entity_lookup_2862 name) else (Markdown.entity_lookup_2879 name)
-#[partial]
 def Markdown.entity_lookup_2881 (name : String) : (Option String) :=
     if (String.beq name "nleqq") then (Option.some "≦̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2882 (name : String) : (Option String) :=
     if (String.beq name "nleqslant") then (Option.some "⩽̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2883 (name : String) : (Option String) :=
     if (String.lt name "nleqslant") then (Markdown.entity_lookup_2881 name) else (Markdown.entity_lookup_2882 name)
-#[partial]
 def Markdown.entity_lookup_2884 (name : String) : (Option String) :=
     if (String.beq name "nles") then (Option.some "⩽̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2885 (name : String) : (Option String) :=
     if (String.beq name "nless") then (Option.some "≮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2886 (name : String) : (Option String) :=
     if (String.lt name "nless") then (Markdown.entity_lookup_2884 name) else (Markdown.entity_lookup_2885 name)
-#[partial]
 def Markdown.entity_lookup_2887 (name : String) : (Option String) :=
     if (String.lt name "nles") then (Markdown.entity_lookup_2883 name) else (Markdown.entity_lookup_2886 name)
-#[partial]
 def Markdown.entity_lookup_2888 (name : String) : (Option String) :=
     if (String.beq name "nlsim") then (Option.some "≴") else Option.none
-#[partial]
 def Markdown.entity_lookup_2889 (name : String) : (Option String) :=
     if (String.beq name "nlt") then (Option.some "≮") else Option.none
-#[partial]
 def Markdown.entity_lookup_2890 (name : String) : (Option String) :=
     if (String.lt name "nlt") then (Markdown.entity_lookup_2888 name) else (Markdown.entity_lookup_2889 name)
-#[partial]
 def Markdown.entity_lookup_2891 (name : String) : (Option String) :=
     if (String.beq name "nltri") then (Option.some "⋪") else Option.none
-#[partial]
 def Markdown.entity_lookup_2892 (name : String) : (Option String) :=
     if (String.beq name "nltrie") then (Option.some "⋬") else Option.none
-#[partial]
 def Markdown.entity_lookup_2893 (name : String) : (Option String) :=
     if (String.lt name "nltrie") then (Markdown.entity_lookup_2891 name) else (Markdown.entity_lookup_2892 name)
-#[partial]
 def Markdown.entity_lookup_2894 (name : String) : (Option String) :=
     if (String.lt name "nltri") then (Markdown.entity_lookup_2890 name) else (Markdown.entity_lookup_2893 name)
-#[partial]
 def Markdown.entity_lookup_2895 (name : String) : (Option String) :=
     if (String.lt name "nlsim") then (Markdown.entity_lookup_2887 name) else (Markdown.entity_lookup_2894 name)
-#[partial]
 def Markdown.entity_lookup_2896 (name : String) : (Option String) :=
     if (String.beq name "nmid") then (Option.some "∤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2897 (name : String) : (Option String) :=
     if (String.beq name "nopf") then (Option.some "𝕟") else Option.none
-#[partial]
 def Markdown.entity_lookup_2898 (name : String) : (Option String) :=
     if (String.lt name "nopf") then (Markdown.entity_lookup_2896 name) else (Markdown.entity_lookup_2897 name)
-#[partial]
 def Markdown.entity_lookup_2899 (name : String) : (Option String) :=
     if (String.beq name "not") then (Option.some "¬") else Option.none
-#[partial]
 def Markdown.entity_lookup_2900 (name : String) : (Option String) :=
     if (String.beq name "notin") then (Option.some "∉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2901 (name : String) : (Option String) :=
     if (String.lt name "notin") then (Markdown.entity_lookup_2899 name) else (Markdown.entity_lookup_2900 name)
-#[partial]
 def Markdown.entity_lookup_2902 (name : String) : (Option String) :=
     if (String.lt name "not") then (Markdown.entity_lookup_2898 name) else (Markdown.entity_lookup_2901 name)
-#[partial]
 def Markdown.entity_lookup_2903 (name : String) : (Option String) :=
     if (String.beq name "notinE") then (Option.some "⋹̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2904 (name : String) : (Option String) :=
     if (String.beq name "notindot") then (Option.some "⋵̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2905 (name : String) : (Option String) :=
     if (String.lt name "notindot") then (Markdown.entity_lookup_2903 name) else (Markdown.entity_lookup_2904 name)
-#[partial]
 def Markdown.entity_lookup_2906 (name : String) : (Option String) :=
     if (String.beq name "notinva") then (Option.some "∉") else Option.none
-#[partial]
 def Markdown.entity_lookup_2907 (name : String) : (Option String) :=
     if (String.beq name "notinvb") then (Option.some "⋷") else Option.none
-#[partial]
 def Markdown.entity_lookup_2908 (name : String) : (Option String) :=
     if (String.beq name "notinvc") then (Option.some "⋶") else Option.none
-#[partial]
 def Markdown.entity_lookup_2909 (name : String) : (Option String) :=
     if (String.lt name "notinvc") then (Markdown.entity_lookup_2907 name) else (Markdown.entity_lookup_2908 name)
-#[partial]
 def Markdown.entity_lookup_2910 (name : String) : (Option String) :=
     if (String.lt name "notinvb") then (Markdown.entity_lookup_2906 name) else (Markdown.entity_lookup_2909 name)
-#[partial]
 def Markdown.entity_lookup_2911 (name : String) : (Option String) :=
     if (String.lt name "notinva") then (Markdown.entity_lookup_2905 name) else (Markdown.entity_lookup_2910 name)
-#[partial]
 def Markdown.entity_lookup_2912 (name : String) : (Option String) :=
     if (String.lt name "notinE") then (Markdown.entity_lookup_2902 name) else (Markdown.entity_lookup_2911 name)
-#[partial]
 def Markdown.entity_lookup_2913 (name : String) : (Option String) :=
     if (String.lt name "nmid") then (Markdown.entity_lookup_2895 name) else (Markdown.entity_lookup_2912 name)
-#[partial]
 def Markdown.entity_lookup_2914 (name : String) : (Option String) :=
     if (String.lt name "nleqq") then (Markdown.entity_lookup_2880 name) else (Markdown.entity_lookup_2913 name)
-#[partial]
 def Markdown.entity_lookup_2915 (name : String) : (Option String) :=
     if (String.lt name "ngtr") then (Markdown.entity_lookup_2847 name) else (Markdown.entity_lookup_2914 name)
-#[partial]
 def Markdown.entity_lookup_2916 (name : String) : (Option String) :=
     if (String.lt name "natural") then (Markdown.entity_lookup_2782 name) else (Markdown.entity_lookup_2915 name)
-#[partial]
 def Markdown.entity_lookup_2917 (name : String) : (Option String) :=
     if (String.beq name "notni") then (Option.some "∌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2918 (name : String) : (Option String) :=
     if (String.beq name "notniva") then (Option.some "∌") else Option.none
-#[partial]
 def Markdown.entity_lookup_2919 (name : String) : (Option String) :=
     if (String.lt name "notniva") then (Markdown.entity_lookup_2917 name) else (Markdown.entity_lookup_2918 name)
-#[partial]
 def Markdown.entity_lookup_2920 (name : String) : (Option String) :=
     if (String.beq name "notnivb") then (Option.some "⋾") else Option.none
-#[partial]
 def Markdown.entity_lookup_2921 (name : String) : (Option String) :=
     if (String.beq name "notnivc") then (Option.some "⋽") else Option.none
-#[partial]
 def Markdown.entity_lookup_2922 (name : String) : (Option String) :=
     if (String.lt name "notnivc") then (Markdown.entity_lookup_2920 name) else (Markdown.entity_lookup_2921 name)
-#[partial]
 def Markdown.entity_lookup_2923 (name : String) : (Option String) :=
     if (String.lt name "notnivb") then (Markdown.entity_lookup_2919 name) else (Markdown.entity_lookup_2922 name)
-#[partial]
 def Markdown.entity_lookup_2924 (name : String) : (Option String) :=
     if (String.beq name "npar") then (Option.some "∦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2925 (name : String) : (Option String) :=
     if (String.beq name "nparallel") then (Option.some "∦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2926 (name : String) : (Option String) :=
     if (String.lt name "nparallel") then (Markdown.entity_lookup_2924 name) else (Markdown.entity_lookup_2925 name)
-#[partial]
 def Markdown.entity_lookup_2927 (name : String) : (Option String) :=
     if (String.beq name "nparsl") then (Option.some "⫽⃥") else Option.none
-#[partial]
 def Markdown.entity_lookup_2928 (name : String) : (Option String) :=
     if (String.beq name "npart") then (Option.some "∂̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2929 (name : String) : (Option String) :=
     if (String.lt name "npart") then (Markdown.entity_lookup_2927 name) else (Markdown.entity_lookup_2928 name)
-#[partial]
 def Markdown.entity_lookup_2930 (name : String) : (Option String) :=
     if (String.lt name "nparsl") then (Markdown.entity_lookup_2926 name) else (Markdown.entity_lookup_2929 name)
-#[partial]
 def Markdown.entity_lookup_2931 (name : String) : (Option String) :=
     if (String.lt name "npar") then (Markdown.entity_lookup_2923 name) else (Markdown.entity_lookup_2930 name)
-#[partial]
 def Markdown.entity_lookup_2932 (name : String) : (Option String) :=
     if (String.beq name "npolint") then (Option.some "⨔") else Option.none
-#[partial]
 def Markdown.entity_lookup_2933 (name : String) : (Option String) :=
     if (String.beq name "npr") then (Option.some "⊀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2934 (name : String) : (Option String) :=
     if (String.lt name "npr") then (Markdown.entity_lookup_2932 name) else (Markdown.entity_lookup_2933 name)
-#[partial]
 def Markdown.entity_lookup_2935 (name : String) : (Option String) :=
     if (String.beq name "nprcue") then (Option.some "⋠") else Option.none
-#[partial]
 def Markdown.entity_lookup_2936 (name : String) : (Option String) :=
     if (String.beq name "npre") then (Option.some "⪯̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2937 (name : String) : (Option String) :=
     if (String.lt name "npre") then (Markdown.entity_lookup_2935 name) else (Markdown.entity_lookup_2936 name)
-#[partial]
 def Markdown.entity_lookup_2938 (name : String) : (Option String) :=
     if (String.lt name "nprcue") then (Markdown.entity_lookup_2934 name) else (Markdown.entity_lookup_2937 name)
-#[partial]
 def Markdown.entity_lookup_2939 (name : String) : (Option String) :=
     if (String.beq name "nprec") then (Option.some "⊀") else Option.none
-#[partial]
 def Markdown.entity_lookup_2940 (name : String) : (Option String) :=
     if (String.beq name "npreceq") then (Option.some "⪯̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2941 (name : String) : (Option String) :=
     if (String.lt name "npreceq") then (Markdown.entity_lookup_2939 name) else (Markdown.entity_lookup_2940 name)
-#[partial]
 def Markdown.entity_lookup_2942 (name : String) : (Option String) :=
     if (String.beq name "nrArr") then (Option.some "⇏") else Option.none
-#[partial]
 def Markdown.entity_lookup_2943 (name : String) : (Option String) :=
     if (String.beq name "nrarr") then (Option.some "↛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2944 (name : String) : (Option String) :=
     if (String.lt name "nrarr") then (Markdown.entity_lookup_2942 name) else (Markdown.entity_lookup_2943 name)
-#[partial]
 def Markdown.entity_lookup_2945 (name : String) : (Option String) :=
     if (String.lt name "nrArr") then (Markdown.entity_lookup_2941 name) else (Markdown.entity_lookup_2944 name)
-#[partial]
 def Markdown.entity_lookup_2946 (name : String) : (Option String) :=
     if (String.lt name "nprec") then (Markdown.entity_lookup_2938 name) else (Markdown.entity_lookup_2945 name)
-#[partial]
 def Markdown.entity_lookup_2947 (name : String) : (Option String) :=
     if (String.lt name "npolint") then (Markdown.entity_lookup_2931 name) else (Markdown.entity_lookup_2946 name)
-#[partial]
 def Markdown.entity_lookup_2948 (name : String) : (Option String) :=
     if (String.beq name "nrarrc") then (Option.some "⤳̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2949 (name : String) : (Option String) :=
     if (String.beq name "nrarrw") then (Option.some "↝̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2950 (name : String) : (Option String) :=
     if (String.lt name "nrarrw") then (Markdown.entity_lookup_2948 name) else (Markdown.entity_lookup_2949 name)
-#[partial]
 def Markdown.entity_lookup_2951 (name : String) : (Option String) :=
     if (String.beq name "nrightarrow") then (Option.some "↛") else Option.none
-#[partial]
 def Markdown.entity_lookup_2952 (name : String) : (Option String) :=
     if (String.beq name "nrtri") then (Option.some "⋫") else Option.none
-#[partial]
 def Markdown.entity_lookup_2953 (name : String) : (Option String) :=
     if (String.lt name "nrtri") then (Markdown.entity_lookup_2951 name) else (Markdown.entity_lookup_2952 name)
-#[partial]
 def Markdown.entity_lookup_2954 (name : String) : (Option String) :=
     if (String.lt name "nrightarrow") then (Markdown.entity_lookup_2950 name) else (Markdown.entity_lookup_2953 name)
-#[partial]
 def Markdown.entity_lookup_2955 (name : String) : (Option String) :=
     if (String.beq name "nrtrie") then (Option.some "⋭") else Option.none
-#[partial]
 def Markdown.entity_lookup_2956 (name : String) : (Option String) :=
     if (String.beq name "nsc") then (Option.some "⊁") else Option.none
-#[partial]
 def Markdown.entity_lookup_2957 (name : String) : (Option String) :=
     if (String.lt name "nsc") then (Markdown.entity_lookup_2955 name) else (Markdown.entity_lookup_2956 name)
-#[partial]
 def Markdown.entity_lookup_2958 (name : String) : (Option String) :=
     if (String.beq name "nsccue") then (Option.some "⋡") else Option.none
-#[partial]
 def Markdown.entity_lookup_2959 (name : String) : (Option String) :=
     if (String.beq name "nsce") then (Option.some "⪰̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2960 (name : String) : (Option String) :=
     if (String.lt name "nsce") then (Markdown.entity_lookup_2958 name) else (Markdown.entity_lookup_2959 name)
-#[partial]
 def Markdown.entity_lookup_2961 (name : String) : (Option String) :=
     if (String.lt name "nsccue") then (Markdown.entity_lookup_2957 name) else (Markdown.entity_lookup_2960 name)
-#[partial]
 def Markdown.entity_lookup_2962 (name : String) : (Option String) :=
     if (String.lt name "nrtrie") then (Markdown.entity_lookup_2954 name) else (Markdown.entity_lookup_2961 name)
-#[partial]
 def Markdown.entity_lookup_2963 (name : String) : (Option String) :=
     if (String.beq name "nscr") then (Option.some "𝓃") else Option.none
-#[partial]
 def Markdown.entity_lookup_2964 (name : String) : (Option String) :=
     if (String.beq name "nshortmid") then (Option.some "∤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2965 (name : String) : (Option String) :=
     if (String.lt name "nshortmid") then (Markdown.entity_lookup_2963 name) else (Markdown.entity_lookup_2964 name)
-#[partial]
 def Markdown.entity_lookup_2966 (name : String) : (Option String) :=
     if (String.beq name "nshortparallel") then (Option.some "∦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2967 (name : String) : (Option String) :=
     if (String.beq name "nsim") then (Option.some "≁") else Option.none
-#[partial]
 def Markdown.entity_lookup_2968 (name : String) : (Option String) :=
     if (String.lt name "nsim") then (Markdown.entity_lookup_2966 name) else (Markdown.entity_lookup_2967 name)
-#[partial]
 def Markdown.entity_lookup_2969 (name : String) : (Option String) :=
     if (String.lt name "nshortparallel") then (Markdown.entity_lookup_2965 name) else (Markdown.entity_lookup_2968 name)
-#[partial]
 def Markdown.entity_lookup_2970 (name : String) : (Option String) :=
     if (String.beq name "nsime") then (Option.some "≄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2971 (name : String) : (Option String) :=
     if (String.beq name "nsimeq") then (Option.some "≄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2972 (name : String) : (Option String) :=
     if (String.lt name "nsimeq") then (Markdown.entity_lookup_2970 name) else (Markdown.entity_lookup_2971 name)
-#[partial]
 def Markdown.entity_lookup_2973 (name : String) : (Option String) :=
     if (String.beq name "nsmid") then (Option.some "∤") else Option.none
-#[partial]
 def Markdown.entity_lookup_2974 (name : String) : (Option String) :=
     if (String.beq name "nspar") then (Option.some "∦") else Option.none
-#[partial]
 def Markdown.entity_lookup_2975 (name : String) : (Option String) :=
     if (String.beq name "nsqsube") then (Option.some "⋢") else Option.none
-#[partial]
 def Markdown.entity_lookup_2976 (name : String) : (Option String) :=
     if (String.lt name "nsqsube") then (Markdown.entity_lookup_2974 name) else (Markdown.entity_lookup_2975 name)
-#[partial]
 def Markdown.entity_lookup_2977 (name : String) : (Option String) :=
     if (String.lt name "nspar") then (Markdown.entity_lookup_2973 name) else (Markdown.entity_lookup_2976 name)
-#[partial]
 def Markdown.entity_lookup_2978 (name : String) : (Option String) :=
     if (String.lt name "nsmid") then (Markdown.entity_lookup_2972 name) else (Markdown.entity_lookup_2977 name)
-#[partial]
 def Markdown.entity_lookup_2979 (name : String) : (Option String) :=
     if (String.lt name "nsime") then (Markdown.entity_lookup_2969 name) else (Markdown.entity_lookup_2978 name)
-#[partial]
 def Markdown.entity_lookup_2980 (name : String) : (Option String) :=
     if (String.lt name "nscr") then (Markdown.entity_lookup_2962 name) else (Markdown.entity_lookup_2979 name)
-#[partial]
 def Markdown.entity_lookup_2981 (name : String) : (Option String) :=
     if (String.lt name "nrarrc") then (Markdown.entity_lookup_2947 name) else (Markdown.entity_lookup_2980 name)
-#[partial]
 def Markdown.entity_lookup_2982 (name : String) : (Option String) :=
     if (String.beq name "nsqsupe") then (Option.some "⋣") else Option.none
-#[partial]
 def Markdown.entity_lookup_2983 (name : String) : (Option String) :=
     if (String.beq name "nsub") then (Option.some "⊄") else Option.none
-#[partial]
 def Markdown.entity_lookup_2984 (name : String) : (Option String) :=
     if (String.lt name "nsub") then (Markdown.entity_lookup_2982 name) else (Markdown.entity_lookup_2983 name)
-#[partial]
 def Markdown.entity_lookup_2985 (name : String) : (Option String) :=
     if (String.beq name "nsubE") then (Option.some "⫅̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2986 (name : String) : (Option String) :=
     if (String.beq name "nsube") then (Option.some "⊈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2987 (name : String) : (Option String) :=
     if (String.lt name "nsube") then (Markdown.entity_lookup_2985 name) else (Markdown.entity_lookup_2986 name)
-#[partial]
 def Markdown.entity_lookup_2988 (name : String) : (Option String) :=
     if (String.lt name "nsubE") then (Markdown.entity_lookup_2984 name) else (Markdown.entity_lookup_2987 name)
-#[partial]
 def Markdown.entity_lookup_2989 (name : String) : (Option String) :=
     if (String.beq name "nsubset") then (Option.some "⊂⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_2990 (name : String) : (Option String) :=
     if (String.beq name "nsubseteq") then (Option.some "⊈") else Option.none
-#[partial]
 def Markdown.entity_lookup_2991 (name : String) : (Option String) :=
     if (String.lt name "nsubseteq") then (Markdown.entity_lookup_2989 name) else (Markdown.entity_lookup_2990 name)
-#[partial]
 def Markdown.entity_lookup_2992 (name : String) : (Option String) :=
     if (String.beq name "nsubseteqq") then (Option.some "⫅̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2993 (name : String) : (Option String) :=
     if (String.beq name "nsucc") then (Option.some "⊁") else Option.none
-#[partial]
 def Markdown.entity_lookup_2994 (name : String) : (Option String) :=
     if (String.lt name "nsucc") then (Markdown.entity_lookup_2992 name) else (Markdown.entity_lookup_2993 name)
-#[partial]
 def Markdown.entity_lookup_2995 (name : String) : (Option String) :=
     if (String.lt name "nsubseteqq") then (Markdown.entity_lookup_2991 name) else (Markdown.entity_lookup_2994 name)
-#[partial]
 def Markdown.entity_lookup_2996 (name : String) : (Option String) :=
     if (String.lt name "nsubset") then (Markdown.entity_lookup_2988 name) else (Markdown.entity_lookup_2995 name)
-#[partial]
 def Markdown.entity_lookup_2997 (name : String) : (Option String) :=
     if (String.beq name "nsucceq") then (Option.some "⪰̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_2998 (name : String) : (Option String) :=
     if (String.beq name "nsup") then (Option.some "⊅") else Option.none
-#[partial]
 def Markdown.entity_lookup_2999 (name : String) : (Option String) :=
     if (String.lt name "nsup") then (Markdown.entity_lookup_2997 name) else (Markdown.entity_lookup_2998 name)
-#[partial]
 def Markdown.entity_lookup_3000 (name : String) : (Option String) :=
     if (String.beq name "nsupE") then (Option.some "⫆̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3001 (name : String) : (Option String) :=
     if (String.beq name "nsupe") then (Option.some "⊉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3002 (name : String) : (Option String) :=
     if (String.lt name "nsupe") then (Markdown.entity_lookup_3000 name) else (Markdown.entity_lookup_3001 name)
-#[partial]
 def Markdown.entity_lookup_3003 (name : String) : (Option String) :=
     if (String.lt name "nsupE") then (Markdown.entity_lookup_2999 name) else (Markdown.entity_lookup_3002 name)
-#[partial]
 def Markdown.entity_lookup_3004 (name : String) : (Option String) :=
     if (String.beq name "nsupset") then (Option.some "⊃⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3005 (name : String) : (Option String) :=
     if (String.beq name "nsupseteq") then (Option.some "⊉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3006 (name : String) : (Option String) :=
     if (String.lt name "nsupseteq") then (Markdown.entity_lookup_3004 name) else (Markdown.entity_lookup_3005 name)
-#[partial]
 def Markdown.entity_lookup_3007 (name : String) : (Option String) :=
     if (String.beq name "nsupseteqq") then (Option.some "⫆̸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3008 (name : String) : (Option String) :=
     if (String.beq name "ntgl") then (Option.some "≹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3009 (name : String) : (Option String) :=
     if (String.lt name "ntgl") then (Markdown.entity_lookup_3007 name) else (Markdown.entity_lookup_3008 name)
-#[partial]
 def Markdown.entity_lookup_3010 (name : String) : (Option String) :=
     if (String.lt name "nsupseteqq") then (Markdown.entity_lookup_3006 name) else (Markdown.entity_lookup_3009 name)
-#[partial]
 def Markdown.entity_lookup_3011 (name : String) : (Option String) :=
     if (String.lt name "nsupset") then (Markdown.entity_lookup_3003 name) else (Markdown.entity_lookup_3010 name)
-#[partial]
 def Markdown.entity_lookup_3012 (name : String) : (Option String) :=
     if (String.lt name "nsucceq") then (Markdown.entity_lookup_2996 name) else (Markdown.entity_lookup_3011 name)
-#[partial]
 def Markdown.entity_lookup_3013 (name : String) : (Option String) :=
     if (String.beq name "ntilde") then (Option.some "ñ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3014 (name : String) : (Option String) :=
     if (String.beq name "ntlg") then (Option.some "≸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3015 (name : String) : (Option String) :=
     if (String.lt name "ntlg") then (Markdown.entity_lookup_3013 name) else (Markdown.entity_lookup_3014 name)
-#[partial]
 def Markdown.entity_lookup_3016 (name : String) : (Option String) :=
     if (String.beq name "ntriangleleft") then (Option.some "⋪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3017 (name : String) : (Option String) :=
     if (String.beq name "ntrianglelefteq") then (Option.some "⋬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3018 (name : String) : (Option String) :=
     if (String.lt name "ntrianglelefteq") then (Markdown.entity_lookup_3016 name) else (Markdown.entity_lookup_3017 name)
-#[partial]
 def Markdown.entity_lookup_3019 (name : String) : (Option String) :=
     if (String.lt name "ntriangleleft") then (Markdown.entity_lookup_3015 name) else (Markdown.entity_lookup_3018 name)
-#[partial]
 def Markdown.entity_lookup_3020 (name : String) : (Option String) :=
     if (String.beq name "ntriangleright") then (Option.some "⋫") else Option.none
-#[partial]
 def Markdown.entity_lookup_3021 (name : String) : (Option String) :=
     if (String.beq name "ntrianglerighteq") then (Option.some "⋭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3022 (name : String) : (Option String) :=
     if (String.lt name "ntrianglerighteq") then (Markdown.entity_lookup_3020 name) else (Markdown.entity_lookup_3021 name)
-#[partial]
 def Markdown.entity_lookup_3023 (name : String) : (Option String) :=
     if (String.beq name "nu") then (Option.some "ν") else Option.none
-#[partial]
 def Markdown.entity_lookup_3024 (name : String) : (Option String) :=
     if (String.beq name "num") then (Option.some "#") else Option.none
-#[partial]
 def Markdown.entity_lookup_3025 (name : String) : (Option String) :=
     if (String.lt name "num") then (Markdown.entity_lookup_3023 name) else (Markdown.entity_lookup_3024 name)
-#[partial]
 def Markdown.entity_lookup_3026 (name : String) : (Option String) :=
     if (String.lt name "nu") then (Markdown.entity_lookup_3022 name) else (Markdown.entity_lookup_3025 name)
-#[partial]
 def Markdown.entity_lookup_3027 (name : String) : (Option String) :=
     if (String.lt name "ntriangleright") then (Markdown.entity_lookup_3019 name) else (Markdown.entity_lookup_3026 name)
-#[partial]
 def Markdown.entity_lookup_3028 (name : String) : (Option String) :=
     if (String.beq name "numero") then (Option.some "№") else Option.none
-#[partial]
 def Markdown.entity_lookup_3029 (name : String) : (Option String) :=
     if (String.beq name "numsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3030 (name : String) : (Option String) :=
     if (String.lt name "numsp") then (Markdown.entity_lookup_3028 name) else (Markdown.entity_lookup_3029 name)
-#[partial]
 def Markdown.entity_lookup_3031 (name : String) : (Option String) :=
     if (String.beq name "nvDash") then (Option.some "⊭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3032 (name : String) : (Option String) :=
     if (String.beq name "nvHarr") then (Option.some "⤄") else Option.none
-#[partial]
 def Markdown.entity_lookup_3033 (name : String) : (Option String) :=
     if (String.lt name "nvHarr") then (Markdown.entity_lookup_3031 name) else (Markdown.entity_lookup_3032 name)
-#[partial]
 def Markdown.entity_lookup_3034 (name : String) : (Option String) :=
     if (String.lt name "nvDash") then (Markdown.entity_lookup_3030 name) else (Markdown.entity_lookup_3033 name)
-#[partial]
 def Markdown.entity_lookup_3035 (name : String) : (Option String) :=
     if (String.beq name "nvap") then (Option.some "≍⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3036 (name : String) : (Option String) :=
     if (String.beq name "nvdash") then (Option.some "⊬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3037 (name : String) : (Option String) :=
     if (String.lt name "nvdash") then (Markdown.entity_lookup_3035 name) else (Markdown.entity_lookup_3036 name)
-#[partial]
 def Markdown.entity_lookup_3038 (name : String) : (Option String) :=
     if (String.beq name "nvge") then (Option.some "≥⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3039 (name : String) : (Option String) :=
     if (String.beq name "nvgt") then (Option.some ">⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3040 (name : String) : (Option String) :=
     if (String.beq name "nvinfin") then (Option.some "⧞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3041 (name : String) : (Option String) :=
     if (String.lt name "nvinfin") then (Markdown.entity_lookup_3039 name) else (Markdown.entity_lookup_3040 name)
-#[partial]
 def Markdown.entity_lookup_3042 (name : String) : (Option String) :=
     if (String.lt name "nvgt") then (Markdown.entity_lookup_3038 name) else (Markdown.entity_lookup_3041 name)
-#[partial]
 def Markdown.entity_lookup_3043 (name : String) : (Option String) :=
     if (String.lt name "nvge") then (Markdown.entity_lookup_3037 name) else (Markdown.entity_lookup_3042 name)
-#[partial]
 def Markdown.entity_lookup_3044 (name : String) : (Option String) :=
     if (String.lt name "nvap") then (Markdown.entity_lookup_3034 name) else (Markdown.entity_lookup_3043 name)
-#[partial]
 def Markdown.entity_lookup_3045 (name : String) : (Option String) :=
     if (String.lt name "numero") then (Markdown.entity_lookup_3027 name) else (Markdown.entity_lookup_3044 name)
-#[partial]
 def Markdown.entity_lookup_3046 (name : String) : (Option String) :=
     if (String.lt name "ntilde") then (Markdown.entity_lookup_3012 name) else (Markdown.entity_lookup_3045 name)
-#[partial]
 def Markdown.entity_lookup_3047 (name : String) : (Option String) :=
     if (String.lt name "nsqsupe") then (Markdown.entity_lookup_2981 name) else (Markdown.entity_lookup_3046 name)
-#[partial]
 def Markdown.entity_lookup_3048 (name : String) : (Option String) :=
     if (String.beq name "nvlArr") then (Option.some "⤂") else Option.none
-#[partial]
 def Markdown.entity_lookup_3049 (name : String) : (Option String) :=
     if (String.beq name "nvle") then (Option.some "≤⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3050 (name : String) : (Option String) :=
     if (String.lt name "nvle") then (Markdown.entity_lookup_3048 name) else (Markdown.entity_lookup_3049 name)
-#[partial]
 def Markdown.entity_lookup_3051 (name : String) : (Option String) :=
     if (String.beq name "nvlt") then (Option.some "<⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3052 (name : String) : (Option String) :=
     if (String.beq name "nvltrie") then (Option.some "⊴⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3053 (name : String) : (Option String) :=
     if (String.lt name "nvltrie") then (Markdown.entity_lookup_3051 name) else (Markdown.entity_lookup_3052 name)
-#[partial]
 def Markdown.entity_lookup_3054 (name : String) : (Option String) :=
     if (String.lt name "nvlt") then (Markdown.entity_lookup_3050 name) else (Markdown.entity_lookup_3053 name)
-#[partial]
 def Markdown.entity_lookup_3055 (name : String) : (Option String) :=
     if (String.beq name "nvrArr") then (Option.some "⤃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3056 (name : String) : (Option String) :=
     if (String.beq name "nvrtrie") then (Option.some "⊵⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3057 (name : String) : (Option String) :=
     if (String.lt name "nvrtrie") then (Markdown.entity_lookup_3055 name) else (Markdown.entity_lookup_3056 name)
-#[partial]
 def Markdown.entity_lookup_3058 (name : String) : (Option String) :=
     if (String.beq name "nvsim") then (Option.some "∼⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3059 (name : String) : (Option String) :=
     if (String.beq name "nwArr") then (Option.some "⇖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3060 (name : String) : (Option String) :=
     if (String.lt name "nwArr") then (Markdown.entity_lookup_3058 name) else (Markdown.entity_lookup_3059 name)
-#[partial]
 def Markdown.entity_lookup_3061 (name : String) : (Option String) :=
     if (String.lt name "nvsim") then (Markdown.entity_lookup_3057 name) else (Markdown.entity_lookup_3060 name)
-#[partial]
 def Markdown.entity_lookup_3062 (name : String) : (Option String) :=
     if (String.lt name "nvrArr") then (Markdown.entity_lookup_3054 name) else (Markdown.entity_lookup_3061 name)
-#[partial]
 def Markdown.entity_lookup_3063 (name : String) : (Option String) :=
     if (String.beq name "nwarhk") then (Option.some "⤣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3064 (name : String) : (Option String) :=
     if (String.beq name "nwarr") then (Option.some "↖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3065 (name : String) : (Option String) :=
     if (String.lt name "nwarr") then (Markdown.entity_lookup_3063 name) else (Markdown.entity_lookup_3064 name)
-#[partial]
 def Markdown.entity_lookup_3066 (name : String) : (Option String) :=
     if (String.beq name "nwarrow") then (Option.some "↖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3067 (name : String) : (Option String) :=
     if (String.beq name "nwnear") then (Option.some "⤧") else Option.none
-#[partial]
 def Markdown.entity_lookup_3068 (name : String) : (Option String) :=
     if (String.lt name "nwnear") then (Markdown.entity_lookup_3066 name) else (Markdown.entity_lookup_3067 name)
-#[partial]
 def Markdown.entity_lookup_3069 (name : String) : (Option String) :=
     if (String.lt name "nwarrow") then (Markdown.entity_lookup_3065 name) else (Markdown.entity_lookup_3068 name)
-#[partial]
 def Markdown.entity_lookup_3070 (name : String) : (Option String) :=
     if (String.beq name "oS") then (Option.some "Ⓢ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3071 (name : String) : (Option String) :=
     if (String.beq name "oacute") then (Option.some "ó") else Option.none
-#[partial]
 def Markdown.entity_lookup_3072 (name : String) : (Option String) :=
     if (String.lt name "oacute") then (Markdown.entity_lookup_3070 name) else (Markdown.entity_lookup_3071 name)
-#[partial]
 def Markdown.entity_lookup_3073 (name : String) : (Option String) :=
     if (String.beq name "oast") then (Option.some "⊛") else Option.none
-#[partial]
 def Markdown.entity_lookup_3074 (name : String) : (Option String) :=
     if (String.beq name "ocir") then (Option.some "⊚") else Option.none
-#[partial]
 def Markdown.entity_lookup_3075 (name : String) : (Option String) :=
     if (String.lt name "ocir") then (Markdown.entity_lookup_3073 name) else (Markdown.entity_lookup_3074 name)
-#[partial]
 def Markdown.entity_lookup_3076 (name : String) : (Option String) :=
     if (String.lt name "oast") then (Markdown.entity_lookup_3072 name) else (Markdown.entity_lookup_3075 name)
-#[partial]
 def Markdown.entity_lookup_3077 (name : String) : (Option String) :=
     if (String.lt name "oS") then (Markdown.entity_lookup_3069 name) else (Markdown.entity_lookup_3076 name)
-#[partial]
 def Markdown.entity_lookup_3078 (name : String) : (Option String) :=
     if (String.lt name "nwarhk") then (Markdown.entity_lookup_3062 name) else (Markdown.entity_lookup_3077 name)
-#[partial]
 def Markdown.entity_lookup_3079 (name : String) : (Option String) :=
     if (String.beq name "ocirc") then (Option.some "ô") else Option.none
-#[partial]
 def Markdown.entity_lookup_3080 (name : String) : (Option String) :=
     if (String.beq name "ocy") then (Option.some "о") else Option.none
-#[partial]
 def Markdown.entity_lookup_3081 (name : String) : (Option String) :=
     if (String.lt name "ocy") then (Markdown.entity_lookup_3079 name) else (Markdown.entity_lookup_3080 name)
-#[partial]
 def Markdown.entity_lookup_3082 (name : String) : (Option String) :=
     if (String.beq name "odash") then (Option.some "⊝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3083 (name : String) : (Option String) :=
     if (String.beq name "odblac") then (Option.some "ő") else Option.none
-#[partial]
 def Markdown.entity_lookup_3084 (name : String) : (Option String) :=
     if (String.lt name "odblac") then (Markdown.entity_lookup_3082 name) else (Markdown.entity_lookup_3083 name)
-#[partial]
 def Markdown.entity_lookup_3085 (name : String) : (Option String) :=
     if (String.lt name "odash") then (Markdown.entity_lookup_3081 name) else (Markdown.entity_lookup_3084 name)
-#[partial]
 def Markdown.entity_lookup_3086 (name : String) : (Option String) :=
     if (String.beq name "odiv") then (Option.some "⨸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3087 (name : String) : (Option String) :=
     if (String.beq name "odot") then (Option.some "⊙") else Option.none
-#[partial]
 def Markdown.entity_lookup_3088 (name : String) : (Option String) :=
     if (String.lt name "odot") then (Markdown.entity_lookup_3086 name) else (Markdown.entity_lookup_3087 name)
-#[partial]
 def Markdown.entity_lookup_3089 (name : String) : (Option String) :=
     if (String.beq name "odsold") then (Option.some "⦼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3090 (name : String) : (Option String) :=
     if (String.beq name "oelig") then (Option.some "œ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3091 (name : String) : (Option String) :=
     if (String.lt name "oelig") then (Markdown.entity_lookup_3089 name) else (Markdown.entity_lookup_3090 name)
-#[partial]
 def Markdown.entity_lookup_3092 (name : String) : (Option String) :=
     if (String.lt name "odsold") then (Markdown.entity_lookup_3088 name) else (Markdown.entity_lookup_3091 name)
-#[partial]
 def Markdown.entity_lookup_3093 (name : String) : (Option String) :=
     if (String.lt name "odiv") then (Markdown.entity_lookup_3085 name) else (Markdown.entity_lookup_3092 name)
-#[partial]
 def Markdown.entity_lookup_3094 (name : String) : (Option String) :=
     if (String.beq name "ofcir") then (Option.some "⦿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3095 (name : String) : (Option String) :=
     if (String.beq name "ofr") then (Option.some "𝔬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3096 (name : String) : (Option String) :=
     if (String.lt name "ofr") then (Markdown.entity_lookup_3094 name) else (Markdown.entity_lookup_3095 name)
-#[partial]
 def Markdown.entity_lookup_3097 (name : String) : (Option String) :=
     if (String.beq name "ogon") then (Option.some "˛") else Option.none
-#[partial]
 def Markdown.entity_lookup_3098 (name : String) : (Option String) :=
     if (String.beq name "ograve") then (Option.some "ò") else Option.none
-#[partial]
 def Markdown.entity_lookup_3099 (name : String) : (Option String) :=
     if (String.lt name "ograve") then (Markdown.entity_lookup_3097 name) else (Markdown.entity_lookup_3098 name)
-#[partial]
 def Markdown.entity_lookup_3100 (name : String) : (Option String) :=
     if (String.lt name "ogon") then (Markdown.entity_lookup_3096 name) else (Markdown.entity_lookup_3099 name)
-#[partial]
 def Markdown.entity_lookup_3101 (name : String) : (Option String) :=
     if (String.beq name "ogt") then (Option.some "⧁") else Option.none
-#[partial]
 def Markdown.entity_lookup_3102 (name : String) : (Option String) :=
     if (String.beq name "ohbar") then (Option.some "⦵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3103 (name : String) : (Option String) :=
     if (String.lt name "ohbar") then (Markdown.entity_lookup_3101 name) else (Markdown.entity_lookup_3102 name)
-#[partial]
 def Markdown.entity_lookup_3104 (name : String) : (Option String) :=
     if (String.beq name "ohm") then (Option.some "Ω") else Option.none
-#[partial]
 def Markdown.entity_lookup_3105 (name : String) : (Option String) :=
     if (String.beq name "oint") then (Option.some "∮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3106 (name : String) : (Option String) :=
     if (String.beq name "olarr") then (Option.some "↺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3107 (name : String) : (Option String) :=
     if (String.lt name "olarr") then (Markdown.entity_lookup_3105 name) else (Markdown.entity_lookup_3106 name)
-#[partial]
 def Markdown.entity_lookup_3108 (name : String) : (Option String) :=
     if (String.lt name "oint") then (Markdown.entity_lookup_3104 name) else (Markdown.entity_lookup_3107 name)
-#[partial]
 def Markdown.entity_lookup_3109 (name : String) : (Option String) :=
     if (String.lt name "ohm") then (Markdown.entity_lookup_3103 name) else (Markdown.entity_lookup_3108 name)
-#[partial]
 def Markdown.entity_lookup_3110 (name : String) : (Option String) :=
     if (String.lt name "ogt") then (Markdown.entity_lookup_3100 name) else (Markdown.entity_lookup_3109 name)
-#[partial]
 def Markdown.entity_lookup_3111 (name : String) : (Option String) :=
     if (String.lt name "ofcir") then (Markdown.entity_lookup_3093 name) else (Markdown.entity_lookup_3110 name)
-#[partial]
 def Markdown.entity_lookup_3112 (name : String) : (Option String) :=
     if (String.lt name "ocirc") then (Markdown.entity_lookup_3078 name) else (Markdown.entity_lookup_3111 name)
-#[partial]
 def Markdown.entity_lookup_3113 (name : String) : (Option String) :=
     if (String.beq name "olcir") then (Option.some "⦾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3114 (name : String) : (Option String) :=
     if (String.beq name "olcross") then (Option.some "⦻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3115 (name : String) : (Option String) :=
     if (String.lt name "olcross") then (Markdown.entity_lookup_3113 name) else (Markdown.entity_lookup_3114 name)
-#[partial]
 def Markdown.entity_lookup_3116 (name : String) : (Option String) :=
     if (String.beq name "oline") then (Option.some "‾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3117 (name : String) : (Option String) :=
     if (String.beq name "olt") then (Option.some "⧀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3118 (name : String) : (Option String) :=
     if (String.lt name "olt") then (Markdown.entity_lookup_3116 name) else (Markdown.entity_lookup_3117 name)
-#[partial]
 def Markdown.entity_lookup_3119 (name : String) : (Option String) :=
     if (String.lt name "oline") then (Markdown.entity_lookup_3115 name) else (Markdown.entity_lookup_3118 name)
-#[partial]
 def Markdown.entity_lookup_3120 (name : String) : (Option String) :=
     if (String.beq name "omacr") then (Option.some "ō") else Option.none
-#[partial]
 def Markdown.entity_lookup_3121 (name : String) : (Option String) :=
     if (String.beq name "omega") then (Option.some "ω") else Option.none
-#[partial]
 def Markdown.entity_lookup_3122 (name : String) : (Option String) :=
     if (String.lt name "omega") then (Markdown.entity_lookup_3120 name) else (Markdown.entity_lookup_3121 name)
-#[partial]
 def Markdown.entity_lookup_3123 (name : String) : (Option String) :=
     if (String.beq name "omicron") then (Option.some "ο") else Option.none
-#[partial]
 def Markdown.entity_lookup_3124 (name : String) : (Option String) :=
     if (String.beq name "omid") then (Option.some "⦶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3125 (name : String) : (Option String) :=
     if (String.lt name "omid") then (Markdown.entity_lookup_3123 name) else (Markdown.entity_lookup_3124 name)
-#[partial]
 def Markdown.entity_lookup_3126 (name : String) : (Option String) :=
     if (String.lt name "omicron") then (Markdown.entity_lookup_3122 name) else (Markdown.entity_lookup_3125 name)
-#[partial]
 def Markdown.entity_lookup_3127 (name : String) : (Option String) :=
     if (String.lt name "omacr") then (Markdown.entity_lookup_3119 name) else (Markdown.entity_lookup_3126 name)
-#[partial]
 def Markdown.entity_lookup_3128 (name : String) : (Option String) :=
     if (String.beq name "ominus") then (Option.some "⊖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3129 (name : String) : (Option String) :=
     if (String.beq name "oopf") then (Option.some "𝕠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3130 (name : String) : (Option String) :=
     if (String.lt name "oopf") then (Markdown.entity_lookup_3128 name) else (Markdown.entity_lookup_3129 name)
-#[partial]
 def Markdown.entity_lookup_3131 (name : String) : (Option String) :=
     if (String.beq name "opar") then (Option.some "⦷") else Option.none
-#[partial]
 def Markdown.entity_lookup_3132 (name : String) : (Option String) :=
     if (String.beq name "operp") then (Option.some "⦹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3133 (name : String) : (Option String) :=
     if (String.lt name "operp") then (Markdown.entity_lookup_3131 name) else (Markdown.entity_lookup_3132 name)
-#[partial]
 def Markdown.entity_lookup_3134 (name : String) : (Option String) :=
     if (String.lt name "opar") then (Markdown.entity_lookup_3130 name) else (Markdown.entity_lookup_3133 name)
-#[partial]
 def Markdown.entity_lookup_3135 (name : String) : (Option String) :=
     if (String.beq name "oplus") then (Option.some "⊕") else Option.none
-#[partial]
 def Markdown.entity_lookup_3136 (name : String) : (Option String) :=
     if (String.beq name "or") then (Option.some "∨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3137 (name : String) : (Option String) :=
     if (String.lt name "or") then (Markdown.entity_lookup_3135 name) else (Markdown.entity_lookup_3136 name)
-#[partial]
 def Markdown.entity_lookup_3138 (name : String) : (Option String) :=
     if (String.beq name "orarr") then (Option.some "↻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3139 (name : String) : (Option String) :=
     if (String.beq name "ord") then (Option.some "⩝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3140 (name : String) : (Option String) :=
     if (String.beq name "order") then (Option.some "ℴ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3141 (name : String) : (Option String) :=
     if (String.lt name "order") then (Markdown.entity_lookup_3139 name) else (Markdown.entity_lookup_3140 name)
-#[partial]
 def Markdown.entity_lookup_3142 (name : String) : (Option String) :=
     if (String.lt name "ord") then (Markdown.entity_lookup_3138 name) else (Markdown.entity_lookup_3141 name)
-#[partial]
 def Markdown.entity_lookup_3143 (name : String) : (Option String) :=
     if (String.lt name "orarr") then (Markdown.entity_lookup_3137 name) else (Markdown.entity_lookup_3142 name)
-#[partial]
 def Markdown.entity_lookup_3144 (name : String) : (Option String) :=
     if (String.lt name "oplus") then (Markdown.entity_lookup_3134 name) else (Markdown.entity_lookup_3143 name)
-#[partial]
 def Markdown.entity_lookup_3145 (name : String) : (Option String) :=
     if (String.lt name "ominus") then (Markdown.entity_lookup_3127 name) else (Markdown.entity_lookup_3144 name)
-#[partial]
 def Markdown.entity_lookup_3146 (name : String) : (Option String) :=
     if (String.beq name "orderof") then (Option.some "ℴ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3147 (name : String) : (Option String) :=
     if (String.beq name "ordf") then (Option.some "ª") else Option.none
-#[partial]
 def Markdown.entity_lookup_3148 (name : String) : (Option String) :=
     if (String.lt name "ordf") then (Markdown.entity_lookup_3146 name) else (Markdown.entity_lookup_3147 name)
-#[partial]
 def Markdown.entity_lookup_3149 (name : String) : (Option String) :=
     if (String.beq name "ordm") then (Option.some "º") else Option.none
-#[partial]
 def Markdown.entity_lookup_3150 (name : String) : (Option String) :=
     if (String.beq name "origof") then (Option.some "⊶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3151 (name : String) : (Option String) :=
     if (String.lt name "origof") then (Markdown.entity_lookup_3149 name) else (Markdown.entity_lookup_3150 name)
-#[partial]
 def Markdown.entity_lookup_3152 (name : String) : (Option String) :=
     if (String.lt name "ordm") then (Markdown.entity_lookup_3148 name) else (Markdown.entity_lookup_3151 name)
-#[partial]
 def Markdown.entity_lookup_3153 (name : String) : (Option String) :=
     if (String.beq name "oror") then (Option.some "⩖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3154 (name : String) : (Option String) :=
     if (String.beq name "orslope") then (Option.some "⩗") else Option.none
-#[partial]
 def Markdown.entity_lookup_3155 (name : String) : (Option String) :=
     if (String.lt name "orslope") then (Markdown.entity_lookup_3153 name) else (Markdown.entity_lookup_3154 name)
-#[partial]
 def Markdown.entity_lookup_3156 (name : String) : (Option String) :=
     if (String.beq name "orv") then (Option.some "⩛") else Option.none
-#[partial]
 def Markdown.entity_lookup_3157 (name : String) : (Option String) :=
     if (String.beq name "oscr") then (Option.some "ℴ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3158 (name : String) : (Option String) :=
     if (String.lt name "oscr") then (Markdown.entity_lookup_3156 name) else (Markdown.entity_lookup_3157 name)
-#[partial]
 def Markdown.entity_lookup_3159 (name : String) : (Option String) :=
     if (String.lt name "orv") then (Markdown.entity_lookup_3155 name) else (Markdown.entity_lookup_3158 name)
-#[partial]
 def Markdown.entity_lookup_3160 (name : String) : (Option String) :=
     if (String.lt name "oror") then (Markdown.entity_lookup_3152 name) else (Markdown.entity_lookup_3159 name)
-#[partial]
 def Markdown.entity_lookup_3161 (name : String) : (Option String) :=
     if (String.beq name "oslash") then (Option.some "ø") else Option.none
-#[partial]
 def Markdown.entity_lookup_3162 (name : String) : (Option String) :=
     if (String.beq name "osol") then (Option.some "⊘") else Option.none
-#[partial]
 def Markdown.entity_lookup_3163 (name : String) : (Option String) :=
     if (String.lt name "osol") then (Markdown.entity_lookup_3161 name) else (Markdown.entity_lookup_3162 name)
-#[partial]
 def Markdown.entity_lookup_3164 (name : String) : (Option String) :=
     if (String.beq name "otilde") then (Option.some "õ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3165 (name : String) : (Option String) :=
     if (String.beq name "otimes") then (Option.some "⊗") else Option.none
-#[partial]
 def Markdown.entity_lookup_3166 (name : String) : (Option String) :=
     if (String.lt name "otimes") then (Markdown.entity_lookup_3164 name) else (Markdown.entity_lookup_3165 name)
-#[partial]
 def Markdown.entity_lookup_3167 (name : String) : (Option String) :=
     if (String.lt name "otilde") then (Markdown.entity_lookup_3163 name) else (Markdown.entity_lookup_3166 name)
-#[partial]
 def Markdown.entity_lookup_3168 (name : String) : (Option String) :=
     if (String.beq name "otimesas") then (Option.some "⨶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3169 (name : String) : (Option String) :=
     if (String.beq name "ouml") then (Option.some "ö") else Option.none
-#[partial]
 def Markdown.entity_lookup_3170 (name : String) : (Option String) :=
     if (String.lt name "ouml") then (Markdown.entity_lookup_3168 name) else (Markdown.entity_lookup_3169 name)
-#[partial]
 def Markdown.entity_lookup_3171 (name : String) : (Option String) :=
     if (String.beq name "ovbar") then (Option.some "⌽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3172 (name : String) : (Option String) :=
     if (String.beq name "par") then (Option.some "∥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3173 (name : String) : (Option String) :=
     if (String.beq name "para") then (Option.some "¶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3174 (name : String) : (Option String) :=
     if (String.lt name "para") then (Markdown.entity_lookup_3172 name) else (Markdown.entity_lookup_3173 name)
-#[partial]
 def Markdown.entity_lookup_3175 (name : String) : (Option String) :=
     if (String.lt name "par") then (Markdown.entity_lookup_3171 name) else (Markdown.entity_lookup_3174 name)
-#[partial]
 def Markdown.entity_lookup_3176 (name : String) : (Option String) :=
     if (String.lt name "ovbar") then (Markdown.entity_lookup_3170 name) else (Markdown.entity_lookup_3175 name)
-#[partial]
 def Markdown.entity_lookup_3177 (name : String) : (Option String) :=
     if (String.lt name "otimesas") then (Markdown.entity_lookup_3167 name) else (Markdown.entity_lookup_3176 name)
-#[partial]
 def Markdown.entity_lookup_3178 (name : String) : (Option String) :=
     if (String.lt name "oslash") then (Markdown.entity_lookup_3160 name) else (Markdown.entity_lookup_3177 name)
-#[partial]
 def Markdown.entity_lookup_3179 (name : String) : (Option String) :=
     if (String.lt name "orderof") then (Markdown.entity_lookup_3145 name) else (Markdown.entity_lookup_3178 name)
-#[partial]
 def Markdown.entity_lookup_3180 (name : String) : (Option String) :=
     if (String.lt name "olcir") then (Markdown.entity_lookup_3112 name) else (Markdown.entity_lookup_3179 name)
-#[partial]
 def Markdown.entity_lookup_3181 (name : String) : (Option String) :=
     if (String.lt name "nvlArr") then (Markdown.entity_lookup_3047 name) else (Markdown.entity_lookup_3180 name)
-#[partial]
 def Markdown.entity_lookup_3182 (name : String) : (Option String) :=
     if (String.lt name "notni") then (Markdown.entity_lookup_2916 name) else (Markdown.entity_lookup_3181 name)
-#[partial]
 def Markdown.entity_lookup_3183 (name : String) : (Option String) :=
     if (String.lt name "ltquest") then (Markdown.entity_lookup_2651 name) else (Markdown.entity_lookup_3182 name)
-#[partial]
 def Markdown.entity_lookup_3184 (name : String) : (Option String) :=
     if (String.beq name "parallel") then (Option.some "∥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3185 (name : String) : (Option String) :=
     if (String.beq name "parsim") then (Option.some "⫳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3186 (name : String) : (Option String) :=
     if (String.lt name "parsim") then (Markdown.entity_lookup_3184 name) else (Markdown.entity_lookup_3185 name)
-#[partial]
 def Markdown.entity_lookup_3187 (name : String) : (Option String) :=
     if (String.beq name "parsl") then (Option.some "⫽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3188 (name : String) : (Option String) :=
     if (String.beq name "part") then (Option.some "∂") else Option.none
-#[partial]
 def Markdown.entity_lookup_3189 (name : String) : (Option String) :=
     if (String.lt name "part") then (Markdown.entity_lookup_3187 name) else (Markdown.entity_lookup_3188 name)
-#[partial]
 def Markdown.entity_lookup_3190 (name : String) : (Option String) :=
     if (String.lt name "parsl") then (Markdown.entity_lookup_3186 name) else (Markdown.entity_lookup_3189 name)
-#[partial]
 def Markdown.entity_lookup_3191 (name : String) : (Option String) :=
     if (String.beq name "pcy") then (Option.some "п") else Option.none
-#[partial]
 def Markdown.entity_lookup_3192 (name : String) : (Option String) :=
     if (String.beq name "percnt") then (Option.some "%") else Option.none
-#[partial]
 def Markdown.entity_lookup_3193 (name : String) : (Option String) :=
     if (String.lt name "percnt") then (Markdown.entity_lookup_3191 name) else (Markdown.entity_lookup_3192 name)
-#[partial]
 def Markdown.entity_lookup_3194 (name : String) : (Option String) :=
     if (String.beq name "period") then (Option.some ".") else Option.none
-#[partial]
 def Markdown.entity_lookup_3195 (name : String) : (Option String) :=
     if (String.beq name "permil") then (Option.some "‰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3196 (name : String) : (Option String) :=
     if (String.lt name "permil") then (Markdown.entity_lookup_3194 name) else (Markdown.entity_lookup_3195 name)
-#[partial]
 def Markdown.entity_lookup_3197 (name : String) : (Option String) :=
     if (String.lt name "period") then (Markdown.entity_lookup_3193 name) else (Markdown.entity_lookup_3196 name)
-#[partial]
 def Markdown.entity_lookup_3198 (name : String) : (Option String) :=
     if (String.lt name "pcy") then (Markdown.entity_lookup_3190 name) else (Markdown.entity_lookup_3197 name)
-#[partial]
 def Markdown.entity_lookup_3199 (name : String) : (Option String) :=
     if (String.beq name "perp") then (Option.some "⊥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3200 (name : String) : (Option String) :=
     if (String.beq name "pertenk") then (Option.some "‱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3201 (name : String) : (Option String) :=
     if (String.lt name "pertenk") then (Markdown.entity_lookup_3199 name) else (Markdown.entity_lookup_3200 name)
-#[partial]
 def Markdown.entity_lookup_3202 (name : String) : (Option String) :=
     if (String.beq name "pfr") then (Option.some "𝔭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3203 (name : String) : (Option String) :=
     if (String.beq name "phi") then (Option.some "φ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3204 (name : String) : (Option String) :=
     if (String.lt name "phi") then (Markdown.entity_lookup_3202 name) else (Markdown.entity_lookup_3203 name)
-#[partial]
 def Markdown.entity_lookup_3205 (name : String) : (Option String) :=
     if (String.lt name "pfr") then (Markdown.entity_lookup_3201 name) else (Markdown.entity_lookup_3204 name)
-#[partial]
 def Markdown.entity_lookup_3206 (name : String) : (Option String) :=
     if (String.beq name "phiv") then (Option.some "ϕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3207 (name : String) : (Option String) :=
     if (String.beq name "phmmat") then (Option.some "ℳ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3208 (name : String) : (Option String) :=
     if (String.lt name "phmmat") then (Markdown.entity_lookup_3206 name) else (Markdown.entity_lookup_3207 name)
-#[partial]
 def Markdown.entity_lookup_3209 (name : String) : (Option String) :=
     if (String.beq name "phone") then (Option.some "☎") else Option.none
-#[partial]
 def Markdown.entity_lookup_3210 (name : String) : (Option String) :=
     if (String.beq name "pi") then (Option.some "π") else Option.none
-#[partial]
 def Markdown.entity_lookup_3211 (name : String) : (Option String) :=
     if (String.lt name "pi") then (Markdown.entity_lookup_3209 name) else (Markdown.entity_lookup_3210 name)
-#[partial]
 def Markdown.entity_lookup_3212 (name : String) : (Option String) :=
     if (String.lt name "phone") then (Markdown.entity_lookup_3208 name) else (Markdown.entity_lookup_3211 name)
-#[partial]
 def Markdown.entity_lookup_3213 (name : String) : (Option String) :=
     if (String.lt name "phiv") then (Markdown.entity_lookup_3205 name) else (Markdown.entity_lookup_3212 name)
-#[partial]
 def Markdown.entity_lookup_3214 (name : String) : (Option String) :=
     if (String.lt name "perp") then (Markdown.entity_lookup_3198 name) else (Markdown.entity_lookup_3213 name)
-#[partial]
 def Markdown.entity_lookup_3215 (name : String) : (Option String) :=
     if (String.beq name "pitchfork") then (Option.some "⋔") else Option.none
-#[partial]
 def Markdown.entity_lookup_3216 (name : String) : (Option String) :=
     if (String.beq name "piv") then (Option.some "ϖ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3217 (name : String) : (Option String) :=
     if (String.lt name "piv") then (Markdown.entity_lookup_3215 name) else (Markdown.entity_lookup_3216 name)
-#[partial]
 def Markdown.entity_lookup_3218 (name : String) : (Option String) :=
     if (String.beq name "planck") then (Option.some "ℏ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3219 (name : String) : (Option String) :=
     if (String.beq name "planckh") then (Option.some "ℎ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3220 (name : String) : (Option String) :=
     if (String.lt name "planckh") then (Markdown.entity_lookup_3218 name) else (Markdown.entity_lookup_3219 name)
-#[partial]
 def Markdown.entity_lookup_3221 (name : String) : (Option String) :=
     if (String.lt name "planck") then (Markdown.entity_lookup_3217 name) else (Markdown.entity_lookup_3220 name)
-#[partial]
 def Markdown.entity_lookup_3222 (name : String) : (Option String) :=
     if (String.beq name "plankv") then (Option.some "ℏ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3223 (name : String) : (Option String) :=
     if (String.beq name "plus") then (Option.some "+") else Option.none
-#[partial]
 def Markdown.entity_lookup_3224 (name : String) : (Option String) :=
     if (String.lt name "plus") then (Markdown.entity_lookup_3222 name) else (Markdown.entity_lookup_3223 name)
-#[partial]
 def Markdown.entity_lookup_3225 (name : String) : (Option String) :=
     if (String.beq name "plusacir") then (Option.some "⨣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3226 (name : String) : (Option String) :=
     if (String.beq name "plusb") then (Option.some "⊞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3227 (name : String) : (Option String) :=
     if (String.lt name "plusb") then (Markdown.entity_lookup_3225 name) else (Markdown.entity_lookup_3226 name)
-#[partial]
 def Markdown.entity_lookup_3228 (name : String) : (Option String) :=
     if (String.lt name "plusacir") then (Markdown.entity_lookup_3224 name) else (Markdown.entity_lookup_3227 name)
-#[partial]
 def Markdown.entity_lookup_3229 (name : String) : (Option String) :=
     if (String.lt name "plankv") then (Markdown.entity_lookup_3221 name) else (Markdown.entity_lookup_3228 name)
-#[partial]
 def Markdown.entity_lookup_3230 (name : String) : (Option String) :=
     if (String.beq name "pluscir") then (Option.some "⨢") else Option.none
-#[partial]
 def Markdown.entity_lookup_3231 (name : String) : (Option String) :=
     if (String.beq name "plusdo") then (Option.some "∔") else Option.none
-#[partial]
 def Markdown.entity_lookup_3232 (name : String) : (Option String) :=
     if (String.lt name "plusdo") then (Markdown.entity_lookup_3230 name) else (Markdown.entity_lookup_3231 name)
-#[partial]
 def Markdown.entity_lookup_3233 (name : String) : (Option String) :=
     if (String.beq name "plusdu") then (Option.some "⨥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3234 (name : String) : (Option String) :=
     if (String.beq name "pluse") then (Option.some "⩲") else Option.none
-#[partial]
 def Markdown.entity_lookup_3235 (name : String) : (Option String) :=
     if (String.lt name "pluse") then (Markdown.entity_lookup_3233 name) else (Markdown.entity_lookup_3234 name)
-#[partial]
 def Markdown.entity_lookup_3236 (name : String) : (Option String) :=
     if (String.lt name "plusdu") then (Markdown.entity_lookup_3232 name) else (Markdown.entity_lookup_3235 name)
-#[partial]
 def Markdown.entity_lookup_3237 (name : String) : (Option String) :=
     if (String.beq name "plusmn") then (Option.some "±") else Option.none
-#[partial]
 def Markdown.entity_lookup_3238 (name : String) : (Option String) :=
     if (String.beq name "plussim") then (Option.some "⨦") else Option.none
-#[partial]
 def Markdown.entity_lookup_3239 (name : String) : (Option String) :=
     if (String.lt name "plussim") then (Markdown.entity_lookup_3237 name) else (Markdown.entity_lookup_3238 name)
-#[partial]
 def Markdown.entity_lookup_3240 (name : String) : (Option String) :=
     if (String.beq name "plustwo") then (Option.some "⨧") else Option.none
-#[partial]
 def Markdown.entity_lookup_3241 (name : String) : (Option String) :=
     if (String.beq name "pm") then (Option.some "±") else Option.none
-#[partial]
 def Markdown.entity_lookup_3242 (name : String) : (Option String) :=
     if (String.beq name "pointint") then (Option.some "⨕") else Option.none
-#[partial]
 def Markdown.entity_lookup_3243 (name : String) : (Option String) :=
     if (String.lt name "pointint") then (Markdown.entity_lookup_3241 name) else (Markdown.entity_lookup_3242 name)
-#[partial]
 def Markdown.entity_lookup_3244 (name : String) : (Option String) :=
     if (String.lt name "pm") then (Markdown.entity_lookup_3240 name) else (Markdown.entity_lookup_3243 name)
-#[partial]
 def Markdown.entity_lookup_3245 (name : String) : (Option String) :=
     if (String.lt name "plustwo") then (Markdown.entity_lookup_3239 name) else (Markdown.entity_lookup_3244 name)
-#[partial]
 def Markdown.entity_lookup_3246 (name : String) : (Option String) :=
     if (String.lt name "plusmn") then (Markdown.entity_lookup_3236 name) else (Markdown.entity_lookup_3245 name)
-#[partial]
 def Markdown.entity_lookup_3247 (name : String) : (Option String) :=
     if (String.lt name "pluscir") then (Markdown.entity_lookup_3229 name) else (Markdown.entity_lookup_3246 name)
-#[partial]
 def Markdown.entity_lookup_3248 (name : String) : (Option String) :=
     if (String.lt name "pitchfork") then (Markdown.entity_lookup_3214 name) else (Markdown.entity_lookup_3247 name)
-#[partial]
 def Markdown.entity_lookup_3249 (name : String) : (Option String) :=
     if (String.beq name "popf") then (Option.some "𝕡") else Option.none
-#[partial]
 def Markdown.entity_lookup_3250 (name : String) : (Option String) :=
     if (String.beq name "pound") then (Option.some "£") else Option.none
-#[partial]
 def Markdown.entity_lookup_3251 (name : String) : (Option String) :=
     if (String.lt name "pound") then (Markdown.entity_lookup_3249 name) else (Markdown.entity_lookup_3250 name)
-#[partial]
 def Markdown.entity_lookup_3252 (name : String) : (Option String) :=
     if (String.beq name "pr") then (Option.some "≺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3253 (name : String) : (Option String) :=
     if (String.beq name "prE") then (Option.some "⪳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3254 (name : String) : (Option String) :=
     if (String.lt name "prE") then (Markdown.entity_lookup_3252 name) else (Markdown.entity_lookup_3253 name)
-#[partial]
 def Markdown.entity_lookup_3255 (name : String) : (Option String) :=
     if (String.lt name "pr") then (Markdown.entity_lookup_3251 name) else (Markdown.entity_lookup_3254 name)
-#[partial]
 def Markdown.entity_lookup_3256 (name : String) : (Option String) :=
     if (String.beq name "prap") then (Option.some "⪷") else Option.none
-#[partial]
 def Markdown.entity_lookup_3257 (name : String) : (Option String) :=
     if (String.beq name "prcue") then (Option.some "≼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3258 (name : String) : (Option String) :=
     if (String.lt name "prcue") then (Markdown.entity_lookup_3256 name) else (Markdown.entity_lookup_3257 name)
-#[partial]
 def Markdown.entity_lookup_3259 (name : String) : (Option String) :=
     if (String.beq name "pre") then (Option.some "⪯") else Option.none
-#[partial]
 def Markdown.entity_lookup_3260 (name : String) : (Option String) :=
     if (String.beq name "prec") then (Option.some "≺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3261 (name : String) : (Option String) :=
     if (String.lt name "prec") then (Markdown.entity_lookup_3259 name) else (Markdown.entity_lookup_3260 name)
-#[partial]
 def Markdown.entity_lookup_3262 (name : String) : (Option String) :=
     if (String.lt name "pre") then (Markdown.entity_lookup_3258 name) else (Markdown.entity_lookup_3261 name)
-#[partial]
 def Markdown.entity_lookup_3263 (name : String) : (Option String) :=
     if (String.lt name "prap") then (Markdown.entity_lookup_3255 name) else (Markdown.entity_lookup_3262 name)
-#[partial]
 def Markdown.entity_lookup_3264 (name : String) : (Option String) :=
     if (String.beq name "precapprox") then (Option.some "⪷") else Option.none
-#[partial]
 def Markdown.entity_lookup_3265 (name : String) : (Option String) :=
     if (String.beq name "preccurlyeq") then (Option.some "≼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3266 (name : String) : (Option String) :=
     if (String.lt name "preccurlyeq") then (Markdown.entity_lookup_3264 name) else (Markdown.entity_lookup_3265 name)
-#[partial]
 def Markdown.entity_lookup_3267 (name : String) : (Option String) :=
     if (String.beq name "preceq") then (Option.some "⪯") else Option.none
-#[partial]
 def Markdown.entity_lookup_3268 (name : String) : (Option String) :=
     if (String.beq name "precnapprox") then (Option.some "⪹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3269 (name : String) : (Option String) :=
     if (String.lt name "precnapprox") then (Markdown.entity_lookup_3267 name) else (Markdown.entity_lookup_3268 name)
-#[partial]
 def Markdown.entity_lookup_3270 (name : String) : (Option String) :=
     if (String.lt name "preceq") then (Markdown.entity_lookup_3266 name) else (Markdown.entity_lookup_3269 name)
-#[partial]
 def Markdown.entity_lookup_3271 (name : String) : (Option String) :=
     if (String.beq name "precneqq") then (Option.some "⪵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3272 (name : String) : (Option String) :=
     if (String.beq name "precnsim") then (Option.some "⋨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3273 (name : String) : (Option String) :=
     if (String.lt name "precnsim") then (Markdown.entity_lookup_3271 name) else (Markdown.entity_lookup_3272 name)
-#[partial]
 def Markdown.entity_lookup_3274 (name : String) : (Option String) :=
     if (String.beq name "precsim") then (Option.some "≾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3275 (name : String) : (Option String) :=
     if (String.beq name "prime") then (Option.some "′") else Option.none
-#[partial]
 def Markdown.entity_lookup_3276 (name : String) : (Option String) :=
     if (String.lt name "prime") then (Markdown.entity_lookup_3274 name) else (Markdown.entity_lookup_3275 name)
-#[partial]
 def Markdown.entity_lookup_3277 (name : String) : (Option String) :=
     if (String.lt name "precsim") then (Markdown.entity_lookup_3273 name) else (Markdown.entity_lookup_3276 name)
-#[partial]
 def Markdown.entity_lookup_3278 (name : String) : (Option String) :=
     if (String.lt name "precneqq") then (Markdown.entity_lookup_3270 name) else (Markdown.entity_lookup_3277 name)
-#[partial]
 def Markdown.entity_lookup_3279 (name : String) : (Option String) :=
     if (String.lt name "precapprox") then (Markdown.entity_lookup_3263 name) else (Markdown.entity_lookup_3278 name)
-#[partial]
 def Markdown.entity_lookup_3280 (name : String) : (Option String) :=
     if (String.beq name "primes") then (Option.some "ℙ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3281 (name : String) : (Option String) :=
     if (String.beq name "prnE") then (Option.some "⪵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3282 (name : String) : (Option String) :=
     if (String.lt name "prnE") then (Markdown.entity_lookup_3280 name) else (Markdown.entity_lookup_3281 name)
-#[partial]
 def Markdown.entity_lookup_3283 (name : String) : (Option String) :=
     if (String.beq name "prnap") then (Option.some "⪹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3284 (name : String) : (Option String) :=
     if (String.beq name "prnsim") then (Option.some "⋨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3285 (name : String) : (Option String) :=
     if (String.lt name "prnsim") then (Markdown.entity_lookup_3283 name) else (Markdown.entity_lookup_3284 name)
-#[partial]
 def Markdown.entity_lookup_3286 (name : String) : (Option String) :=
     if (String.lt name "prnap") then (Markdown.entity_lookup_3282 name) else (Markdown.entity_lookup_3285 name)
-#[partial]
 def Markdown.entity_lookup_3287 (name : String) : (Option String) :=
     if (String.beq name "prod") then (Option.some "∏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3288 (name : String) : (Option String) :=
     if (String.beq name "profalar") then (Option.some "⌮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3289 (name : String) : (Option String) :=
     if (String.lt name "profalar") then (Markdown.entity_lookup_3287 name) else (Markdown.entity_lookup_3288 name)
-#[partial]
 def Markdown.entity_lookup_3290 (name : String) : (Option String) :=
     if (String.beq name "profline") then (Option.some "⌒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3291 (name : String) : (Option String) :=
     if (String.beq name "profsurf") then (Option.some "⌓") else Option.none
-#[partial]
 def Markdown.entity_lookup_3292 (name : String) : (Option String) :=
     if (String.lt name "profsurf") then (Markdown.entity_lookup_3290 name) else (Markdown.entity_lookup_3291 name)
-#[partial]
 def Markdown.entity_lookup_3293 (name : String) : (Option String) :=
     if (String.lt name "profline") then (Markdown.entity_lookup_3289 name) else (Markdown.entity_lookup_3292 name)
-#[partial]
 def Markdown.entity_lookup_3294 (name : String) : (Option String) :=
     if (String.lt name "prod") then (Markdown.entity_lookup_3286 name) else (Markdown.entity_lookup_3293 name)
-#[partial]
 def Markdown.entity_lookup_3295 (name : String) : (Option String) :=
     if (String.beq name "prop") then (Option.some "∝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3296 (name : String) : (Option String) :=
     if (String.beq name "propto") then (Option.some "∝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3297 (name : String) : (Option String) :=
     if (String.lt name "propto") then (Markdown.entity_lookup_3295 name) else (Markdown.entity_lookup_3296 name)
-#[partial]
 def Markdown.entity_lookup_3298 (name : String) : (Option String) :=
     if (String.beq name "prsim") then (Option.some "≾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3299 (name : String) : (Option String) :=
     if (String.beq name "prurel") then (Option.some "⊰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3300 (name : String) : (Option String) :=
     if (String.lt name "prurel") then (Markdown.entity_lookup_3298 name) else (Markdown.entity_lookup_3299 name)
-#[partial]
 def Markdown.entity_lookup_3301 (name : String) : (Option String) :=
     if (String.lt name "prsim") then (Markdown.entity_lookup_3297 name) else (Markdown.entity_lookup_3300 name)
-#[partial]
 def Markdown.entity_lookup_3302 (name : String) : (Option String) :=
     if (String.beq name "pscr") then (Option.some "𝓅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3303 (name : String) : (Option String) :=
     if (String.beq name "psi") then (Option.some "ψ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3304 (name : String) : (Option String) :=
     if (String.lt name "psi") then (Markdown.entity_lookup_3302 name) else (Markdown.entity_lookup_3303 name)
-#[partial]
 def Markdown.entity_lookup_3305 (name : String) : (Option String) :=
     if (String.beq name "puncsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3306 (name : String) : (Option String) :=
     if (String.beq name "qfr") then (Option.some "𝔮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3307 (name : String) : (Option String) :=
     if (String.beq name "qint") then (Option.some "⨌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3308 (name : String) : (Option String) :=
     if (String.lt name "qint") then (Markdown.entity_lookup_3306 name) else (Markdown.entity_lookup_3307 name)
-#[partial]
 def Markdown.entity_lookup_3309 (name : String) : (Option String) :=
     if (String.lt name "qfr") then (Markdown.entity_lookup_3305 name) else (Markdown.entity_lookup_3308 name)
-#[partial]
 def Markdown.entity_lookup_3310 (name : String) : (Option String) :=
     if (String.lt name "puncsp") then (Markdown.entity_lookup_3304 name) else (Markdown.entity_lookup_3309 name)
-#[partial]
 def Markdown.entity_lookup_3311 (name : String) : (Option String) :=
     if (String.lt name "pscr") then (Markdown.entity_lookup_3301 name) else (Markdown.entity_lookup_3310 name)
-#[partial]
 def Markdown.entity_lookup_3312 (name : String) : (Option String) :=
     if (String.lt name "prop") then (Markdown.entity_lookup_3294 name) else (Markdown.entity_lookup_3311 name)
-#[partial]
 def Markdown.entity_lookup_3313 (name : String) : (Option String) :=
     if (String.lt name "primes") then (Markdown.entity_lookup_3279 name) else (Markdown.entity_lookup_3312 name)
-#[partial]
 def Markdown.entity_lookup_3314 (name : String) : (Option String) :=
     if (String.lt name "popf") then (Markdown.entity_lookup_3248 name) else (Markdown.entity_lookup_3313 name)
-#[partial]
 def Markdown.entity_lookup_3315 (name : String) : (Option String) :=
     if (String.beq name "qopf") then (Option.some "𝕢") else Option.none
-#[partial]
 def Markdown.entity_lookup_3316 (name : String) : (Option String) :=
     if (String.beq name "qprime") then (Option.some "⁗") else Option.none
-#[partial]
 def Markdown.entity_lookup_3317 (name : String) : (Option String) :=
     if (String.lt name "qprime") then (Markdown.entity_lookup_3315 name) else (Markdown.entity_lookup_3316 name)
-#[partial]
 def Markdown.entity_lookup_3318 (name : String) : (Option String) :=
     if (String.beq name "qscr") then (Option.some "𝓆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3319 (name : String) : (Option String) :=
     if (String.beq name "quaternions") then (Option.some "ℍ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3320 (name : String) : (Option String) :=
     if (String.lt name "quaternions") then (Markdown.entity_lookup_3318 name) else (Markdown.entity_lookup_3319 name)
-#[partial]
 def Markdown.entity_lookup_3321 (name : String) : (Option String) :=
     if (String.lt name "qscr") then (Markdown.entity_lookup_3317 name) else (Markdown.entity_lookup_3320 name)
-#[partial]
 def Markdown.entity_lookup_3322 (name : String) : (Option String) :=
     if (String.beq name "quatint") then (Option.some "⨖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3323 (name : String) : (Option String) :=
     if (String.beq name "quest") then (Option.some "?") else Option.none
-#[partial]
 def Markdown.entity_lookup_3324 (name : String) : (Option String) :=
     if (String.lt name "quest") then (Markdown.entity_lookup_3322 name) else (Markdown.entity_lookup_3323 name)
-#[partial]
 def Markdown.entity_lookup_3325 (name : String) : (Option String) :=
     if (String.beq name "questeq") then (Option.some "≟") else Option.none
-#[partial]
 def Markdown.entity_lookup_3326 (name : String) : (Option String) :=
     if (String.beq name "quot") then (Option.some "\"") else Option.none
-#[partial]
 def Markdown.entity_lookup_3327 (name : String) : (Option String) :=
     if (String.lt name "quot") then (Markdown.entity_lookup_3325 name) else (Markdown.entity_lookup_3326 name)
-#[partial]
 def Markdown.entity_lookup_3328 (name : String) : (Option String) :=
     if (String.lt name "questeq") then (Markdown.entity_lookup_3324 name) else (Markdown.entity_lookup_3327 name)
-#[partial]
 def Markdown.entity_lookup_3329 (name : String) : (Option String) :=
     if (String.lt name "quatint") then (Markdown.entity_lookup_3321 name) else (Markdown.entity_lookup_3328 name)
-#[partial]
 def Markdown.entity_lookup_3330 (name : String) : (Option String) :=
     if (String.beq name "rAarr") then (Option.some "⇛") else Option.none
-#[partial]
 def Markdown.entity_lookup_3331 (name : String) : (Option String) :=
     if (String.beq name "rArr") then (Option.some "⇒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3332 (name : String) : (Option String) :=
     if (String.lt name "rArr") then (Markdown.entity_lookup_3330 name) else (Markdown.entity_lookup_3331 name)
-#[partial]
 def Markdown.entity_lookup_3333 (name : String) : (Option String) :=
     if (String.beq name "rAtail") then (Option.some "⤜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3334 (name : String) : (Option String) :=
     if (String.beq name "rBarr") then (Option.some "⤏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3335 (name : String) : (Option String) :=
     if (String.lt name "rBarr") then (Markdown.entity_lookup_3333 name) else (Markdown.entity_lookup_3334 name)
-#[partial]
 def Markdown.entity_lookup_3336 (name : String) : (Option String) :=
     if (String.lt name "rAtail") then (Markdown.entity_lookup_3332 name) else (Markdown.entity_lookup_3335 name)
-#[partial]
 def Markdown.entity_lookup_3337 (name : String) : (Option String) :=
     if (String.beq name "rHar") then (Option.some "⥤") else Option.none
-#[partial]
 def Markdown.entity_lookup_3338 (name : String) : (Option String) :=
     if (String.beq name "race") then (Option.some "∽̱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3339 (name : String) : (Option String) :=
     if (String.lt name "race") then (Markdown.entity_lookup_3337 name) else (Markdown.entity_lookup_3338 name)
-#[partial]
 def Markdown.entity_lookup_3340 (name : String) : (Option String) :=
     if (String.beq name "racute") then (Option.some "ŕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3341 (name : String) : (Option String) :=
     if (String.beq name "radic") then (Option.some "√") else Option.none
-#[partial]
 def Markdown.entity_lookup_3342 (name : String) : (Option String) :=
     if (String.lt name "radic") then (Markdown.entity_lookup_3340 name) else (Markdown.entity_lookup_3341 name)
-#[partial]
 def Markdown.entity_lookup_3343 (name : String) : (Option String) :=
     if (String.lt name "racute") then (Markdown.entity_lookup_3339 name) else (Markdown.entity_lookup_3342 name)
-#[partial]
 def Markdown.entity_lookup_3344 (name : String) : (Option String) :=
     if (String.lt name "rHar") then (Markdown.entity_lookup_3336 name) else (Markdown.entity_lookup_3343 name)
-#[partial]
 def Markdown.entity_lookup_3345 (name : String) : (Option String) :=
     if (String.lt name "rAarr") then (Markdown.entity_lookup_3329 name) else (Markdown.entity_lookup_3344 name)
-#[partial]
 def Markdown.entity_lookup_3346 (name : String) : (Option String) :=
     if (String.beq name "raemptyv") then (Option.some "⦳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3347 (name : String) : (Option String) :=
     if (String.beq name "rang") then (Option.some "⟩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3348 (name : String) : (Option String) :=
     if (String.lt name "rang") then (Markdown.entity_lookup_3346 name) else (Markdown.entity_lookup_3347 name)
-#[partial]
 def Markdown.entity_lookup_3349 (name : String) : (Option String) :=
     if (String.beq name "rangd") then (Option.some "⦒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3350 (name : String) : (Option String) :=
     if (String.beq name "range") then (Option.some "⦥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3351 (name : String) : (Option String) :=
     if (String.lt name "range") then (Markdown.entity_lookup_3349 name) else (Markdown.entity_lookup_3350 name)
-#[partial]
 def Markdown.entity_lookup_3352 (name : String) : (Option String) :=
     if (String.lt name "rangd") then (Markdown.entity_lookup_3348 name) else (Markdown.entity_lookup_3351 name)
-#[partial]
 def Markdown.entity_lookup_3353 (name : String) : (Option String) :=
     if (String.beq name "rangle") then (Option.some "⟩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3354 (name : String) : (Option String) :=
     if (String.beq name "raquo") then (Option.some "»") else Option.none
-#[partial]
 def Markdown.entity_lookup_3355 (name : String) : (Option String) :=
     if (String.lt name "raquo") then (Markdown.entity_lookup_3353 name) else (Markdown.entity_lookup_3354 name)
-#[partial]
 def Markdown.entity_lookup_3356 (name : String) : (Option String) :=
     if (String.beq name "rarr") then (Option.some "→") else Option.none
-#[partial]
 def Markdown.entity_lookup_3357 (name : String) : (Option String) :=
     if (String.beq name "rarrap") then (Option.some "⥵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3358 (name : String) : (Option String) :=
     if (String.lt name "rarrap") then (Markdown.entity_lookup_3356 name) else (Markdown.entity_lookup_3357 name)
-#[partial]
 def Markdown.entity_lookup_3359 (name : String) : (Option String) :=
     if (String.lt name "rarr") then (Markdown.entity_lookup_3355 name) else (Markdown.entity_lookup_3358 name)
-#[partial]
 def Markdown.entity_lookup_3360 (name : String) : (Option String) :=
     if (String.lt name "rangle") then (Markdown.entity_lookup_3352 name) else (Markdown.entity_lookup_3359 name)
-#[partial]
 def Markdown.entity_lookup_3361 (name : String) : (Option String) :=
     if (String.beq name "rarrb") then (Option.some "⇥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3362 (name : String) : (Option String) :=
     if (String.beq name "rarrbfs") then (Option.some "⤠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3363 (name : String) : (Option String) :=
     if (String.lt name "rarrbfs") then (Markdown.entity_lookup_3361 name) else (Markdown.entity_lookup_3362 name)
-#[partial]
 def Markdown.entity_lookup_3364 (name : String) : (Option String) :=
     if (String.beq name "rarrc") then (Option.some "⤳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3365 (name : String) : (Option String) :=
     if (String.beq name "rarrfs") then (Option.some "⤞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3366 (name : String) : (Option String) :=
     if (String.lt name "rarrfs") then (Markdown.entity_lookup_3364 name) else (Markdown.entity_lookup_3365 name)
-#[partial]
 def Markdown.entity_lookup_3367 (name : String) : (Option String) :=
     if (String.lt name "rarrc") then (Markdown.entity_lookup_3363 name) else (Markdown.entity_lookup_3366 name)
-#[partial]
 def Markdown.entity_lookup_3368 (name : String) : (Option String) :=
     if (String.beq name "rarrhk") then (Option.some "↪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3369 (name : String) : (Option String) :=
     if (String.beq name "rarrlp") then (Option.some "↬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3370 (name : String) : (Option String) :=
     if (String.lt name "rarrlp") then (Markdown.entity_lookup_3368 name) else (Markdown.entity_lookup_3369 name)
-#[partial]
 def Markdown.entity_lookup_3371 (name : String) : (Option String) :=
     if (String.beq name "rarrpl") then (Option.some "⥅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3372 (name : String) : (Option String) :=
     if (String.beq name "rarrsim") then (Option.some "⥴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3373 (name : String) : (Option String) :=
     if (String.beq name "rarrtl") then (Option.some "↣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3374 (name : String) : (Option String) :=
     if (String.lt name "rarrtl") then (Markdown.entity_lookup_3372 name) else (Markdown.entity_lookup_3373 name)
-#[partial]
 def Markdown.entity_lookup_3375 (name : String) : (Option String) :=
     if (String.lt name "rarrsim") then (Markdown.entity_lookup_3371 name) else (Markdown.entity_lookup_3374 name)
-#[partial]
 def Markdown.entity_lookup_3376 (name : String) : (Option String) :=
     if (String.lt name "rarrpl") then (Markdown.entity_lookup_3370 name) else (Markdown.entity_lookup_3375 name)
-#[partial]
 def Markdown.entity_lookup_3377 (name : String) : (Option String) :=
     if (String.lt name "rarrhk") then (Markdown.entity_lookup_3367 name) else (Markdown.entity_lookup_3376 name)
-#[partial]
 def Markdown.entity_lookup_3378 (name : String) : (Option String) :=
     if (String.lt name "rarrb") then (Markdown.entity_lookup_3360 name) else (Markdown.entity_lookup_3377 name)
-#[partial]
 def Markdown.entity_lookup_3379 (name : String) : (Option String) :=
     if (String.lt name "raemptyv") then (Markdown.entity_lookup_3345 name) else (Markdown.entity_lookup_3378 name)
-#[partial]
 def Markdown.entity_lookup_3380 (name : String) : (Option String) :=
     if (String.beq name "rarrw") then (Option.some "↝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3381 (name : String) : (Option String) :=
     if (String.beq name "ratail") then (Option.some "⤚") else Option.none
-#[partial]
 def Markdown.entity_lookup_3382 (name : String) : (Option String) :=
     if (String.lt name "ratail") then (Markdown.entity_lookup_3380 name) else (Markdown.entity_lookup_3381 name)
-#[partial]
 def Markdown.entity_lookup_3383 (name : String) : (Option String) :=
     if (String.beq name "ratio") then (Option.some "∶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3384 (name : String) : (Option String) :=
     if (String.beq name "rationals") then (Option.some "ℚ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3385 (name : String) : (Option String) :=
     if (String.lt name "rationals") then (Markdown.entity_lookup_3383 name) else (Markdown.entity_lookup_3384 name)
-#[partial]
 def Markdown.entity_lookup_3386 (name : String) : (Option String) :=
     if (String.lt name "ratio") then (Markdown.entity_lookup_3382 name) else (Markdown.entity_lookup_3385 name)
-#[partial]
 def Markdown.entity_lookup_3387 (name : String) : (Option String) :=
     if (String.beq name "rbarr") then (Option.some "⤍") else Option.none
-#[partial]
 def Markdown.entity_lookup_3388 (name : String) : (Option String) :=
     if (String.beq name "rbbrk") then (Option.some "❳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3389 (name : String) : (Option String) :=
     if (String.lt name "rbbrk") then (Markdown.entity_lookup_3387 name) else (Markdown.entity_lookup_3388 name)
-#[partial]
 def Markdown.entity_lookup_3390 (name : String) : (Option String) :=
     if (String.beq name "rbrace") then (Option.some "}") else Option.none
-#[partial]
 def Markdown.entity_lookup_3391 (name : String) : (Option String) :=
     if (String.beq name "rbrack") then (Option.some "]") else Option.none
-#[partial]
 def Markdown.entity_lookup_3392 (name : String) : (Option String) :=
     if (String.lt name "rbrack") then (Markdown.entity_lookup_3390 name) else (Markdown.entity_lookup_3391 name)
-#[partial]
 def Markdown.entity_lookup_3393 (name : String) : (Option String) :=
     if (String.lt name "rbrace") then (Markdown.entity_lookup_3389 name) else (Markdown.entity_lookup_3392 name)
-#[partial]
 def Markdown.entity_lookup_3394 (name : String) : (Option String) :=
     if (String.lt name "rbarr") then (Markdown.entity_lookup_3386 name) else (Markdown.entity_lookup_3393 name)
-#[partial]
 def Markdown.entity_lookup_3395 (name : String) : (Option String) :=
     if (String.beq name "rbrke") then (Option.some "⦌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3396 (name : String) : (Option String) :=
     if (String.beq name "rbrksld") then (Option.some "⦎") else Option.none
-#[partial]
 def Markdown.entity_lookup_3397 (name : String) : (Option String) :=
     if (String.lt name "rbrksld") then (Markdown.entity_lookup_3395 name) else (Markdown.entity_lookup_3396 name)
-#[partial]
 def Markdown.entity_lookup_3398 (name : String) : (Option String) :=
     if (String.beq name "rbrkslu") then (Option.some "⦐") else Option.none
-#[partial]
 def Markdown.entity_lookup_3399 (name : String) : (Option String) :=
     if (String.beq name "rcaron") then (Option.some "ř") else Option.none
-#[partial]
 def Markdown.entity_lookup_3400 (name : String) : (Option String) :=
     if (String.lt name "rcaron") then (Markdown.entity_lookup_3398 name) else (Markdown.entity_lookup_3399 name)
-#[partial]
 def Markdown.entity_lookup_3401 (name : String) : (Option String) :=
     if (String.lt name "rbrkslu") then (Markdown.entity_lookup_3397 name) else (Markdown.entity_lookup_3400 name)
-#[partial]
 def Markdown.entity_lookup_3402 (name : String) : (Option String) :=
     if (String.beq name "rcedil") then (Option.some "ŗ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3403 (name : String) : (Option String) :=
     if (String.beq name "rceil") then (Option.some "⌉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3404 (name : String) : (Option String) :=
     if (String.lt name "rceil") then (Markdown.entity_lookup_3402 name) else (Markdown.entity_lookup_3403 name)
-#[partial]
 def Markdown.entity_lookup_3405 (name : String) : (Option String) :=
     if (String.beq name "rcub") then (Option.some "}") else Option.none
-#[partial]
 def Markdown.entity_lookup_3406 (name : String) : (Option String) :=
     if (String.beq name "rcy") then (Option.some "р") else Option.none
-#[partial]
 def Markdown.entity_lookup_3407 (name : String) : (Option String) :=
     if (String.beq name "rdca") then (Option.some "⤷") else Option.none
-#[partial]
 def Markdown.entity_lookup_3408 (name : String) : (Option String) :=
     if (String.lt name "rdca") then (Markdown.entity_lookup_3406 name) else (Markdown.entity_lookup_3407 name)
-#[partial]
 def Markdown.entity_lookup_3409 (name : String) : (Option String) :=
     if (String.lt name "rcy") then (Markdown.entity_lookup_3405 name) else (Markdown.entity_lookup_3408 name)
-#[partial]
 def Markdown.entity_lookup_3410 (name : String) : (Option String) :=
     if (String.lt name "rcub") then (Markdown.entity_lookup_3404 name) else (Markdown.entity_lookup_3409 name)
-#[partial]
 def Markdown.entity_lookup_3411 (name : String) : (Option String) :=
     if (String.lt name "rcedil") then (Markdown.entity_lookup_3401 name) else (Markdown.entity_lookup_3410 name)
-#[partial]
 def Markdown.entity_lookup_3412 (name : String) : (Option String) :=
     if (String.lt name "rbrke") then (Markdown.entity_lookup_3394 name) else (Markdown.entity_lookup_3411 name)
-#[partial]
 def Markdown.entity_lookup_3413 (name : String) : (Option String) :=
     if (String.beq name "rdldhar") then (Option.some "⥩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3414 (name : String) : (Option String) :=
     if (String.beq name "rdquo") then (Option.some "”") else Option.none
-#[partial]
 def Markdown.entity_lookup_3415 (name : String) : (Option String) :=
     if (String.lt name "rdquo") then (Markdown.entity_lookup_3413 name) else (Markdown.entity_lookup_3414 name)
-#[partial]
 def Markdown.entity_lookup_3416 (name : String) : (Option String) :=
     if (String.beq name "rdquor") then (Option.some "”") else Option.none
-#[partial]
 def Markdown.entity_lookup_3417 (name : String) : (Option String) :=
     if (String.beq name "rdsh") then (Option.some "↳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3418 (name : String) : (Option String) :=
     if (String.lt name "rdsh") then (Markdown.entity_lookup_3416 name) else (Markdown.entity_lookup_3417 name)
-#[partial]
 def Markdown.entity_lookup_3419 (name : String) : (Option String) :=
     if (String.lt name "rdquor") then (Markdown.entity_lookup_3415 name) else (Markdown.entity_lookup_3418 name)
-#[partial]
 def Markdown.entity_lookup_3420 (name : String) : (Option String) :=
     if (String.beq name "real") then (Option.some "ℜ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3421 (name : String) : (Option String) :=
     if (String.beq name "realine") then (Option.some "ℛ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3422 (name : String) : (Option String) :=
     if (String.lt name "realine") then (Markdown.entity_lookup_3420 name) else (Markdown.entity_lookup_3421 name)
-#[partial]
 def Markdown.entity_lookup_3423 (name : String) : (Option String) :=
     if (String.beq name "realpart") then (Option.some "ℜ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3424 (name : String) : (Option String) :=
     if (String.beq name "reals") then (Option.some "ℝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3425 (name : String) : (Option String) :=
     if (String.lt name "reals") then (Markdown.entity_lookup_3423 name) else (Markdown.entity_lookup_3424 name)
-#[partial]
 def Markdown.entity_lookup_3426 (name : String) : (Option String) :=
     if (String.lt name "realpart") then (Markdown.entity_lookup_3422 name) else (Markdown.entity_lookup_3425 name)
-#[partial]
 def Markdown.entity_lookup_3427 (name : String) : (Option String) :=
     if (String.lt name "real") then (Markdown.entity_lookup_3419 name) else (Markdown.entity_lookup_3426 name)
-#[partial]
 def Markdown.entity_lookup_3428 (name : String) : (Option String) :=
     if (String.beq name "rect") then (Option.some "▭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3429 (name : String) : (Option String) :=
     if (String.beq name "reg") then (Option.some "®") else Option.none
-#[partial]
 def Markdown.entity_lookup_3430 (name : String) : (Option String) :=
     if (String.lt name "reg") then (Markdown.entity_lookup_3428 name) else (Markdown.entity_lookup_3429 name)
-#[partial]
 def Markdown.entity_lookup_3431 (name : String) : (Option String) :=
     if (String.beq name "rfisht") then (Option.some "⥽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3432 (name : String) : (Option String) :=
     if (String.beq name "rfloor") then (Option.some "⌋") else Option.none
-#[partial]
 def Markdown.entity_lookup_3433 (name : String) : (Option String) :=
     if (String.lt name "rfloor") then (Markdown.entity_lookup_3431 name) else (Markdown.entity_lookup_3432 name)
-#[partial]
 def Markdown.entity_lookup_3434 (name : String) : (Option String) :=
     if (String.lt name "rfisht") then (Markdown.entity_lookup_3430 name) else (Markdown.entity_lookup_3433 name)
-#[partial]
 def Markdown.entity_lookup_3435 (name : String) : (Option String) :=
     if (String.beq name "rfr") then (Option.some "𝔯") else Option.none
-#[partial]
 def Markdown.entity_lookup_3436 (name : String) : (Option String) :=
     if (String.beq name "rhard") then (Option.some "⇁") else Option.none
-#[partial]
 def Markdown.entity_lookup_3437 (name : String) : (Option String) :=
     if (String.lt name "rhard") then (Markdown.entity_lookup_3435 name) else (Markdown.entity_lookup_3436 name)
-#[partial]
 def Markdown.entity_lookup_3438 (name : String) : (Option String) :=
     if (String.beq name "rharu") then (Option.some "⇀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3439 (name : String) : (Option String) :=
     if (String.beq name "rharul") then (Option.some "⥬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3440 (name : String) : (Option String) :=
     if (String.beq name "rho") then (Option.some "ρ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3441 (name : String) : (Option String) :=
     if (String.lt name "rho") then (Markdown.entity_lookup_3439 name) else (Markdown.entity_lookup_3440 name)
-#[partial]
 def Markdown.entity_lookup_3442 (name : String) : (Option String) :=
     if (String.lt name "rharul") then (Markdown.entity_lookup_3438 name) else (Markdown.entity_lookup_3441 name)
-#[partial]
 def Markdown.entity_lookup_3443 (name : String) : (Option String) :=
     if (String.lt name "rharu") then (Markdown.entity_lookup_3437 name) else (Markdown.entity_lookup_3442 name)
-#[partial]
 def Markdown.entity_lookup_3444 (name : String) : (Option String) :=
     if (String.lt name "rfr") then (Markdown.entity_lookup_3434 name) else (Markdown.entity_lookup_3443 name)
-#[partial]
 def Markdown.entity_lookup_3445 (name : String) : (Option String) :=
     if (String.lt name "rect") then (Markdown.entity_lookup_3427 name) else (Markdown.entity_lookup_3444 name)
-#[partial]
 def Markdown.entity_lookup_3446 (name : String) : (Option String) :=
     if (String.lt name "rdldhar") then (Markdown.entity_lookup_3412 name) else (Markdown.entity_lookup_3445 name)
-#[partial]
 def Markdown.entity_lookup_3447 (name : String) : (Option String) :=
     if (String.lt name "rarrw") then (Markdown.entity_lookup_3379 name) else (Markdown.entity_lookup_3446 name)
-#[partial]
 def Markdown.entity_lookup_3448 (name : String) : (Option String) :=
     if (String.lt name "qopf") then (Markdown.entity_lookup_3314 name) else (Markdown.entity_lookup_3447 name)
-#[partial]
 def Markdown.entity_lookup_3449 (name : String) : (Option String) :=
     if (String.beq name "rhov") then (Option.some "ϱ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3450 (name : String) : (Option String) :=
     if (String.beq name "rightarrow") then (Option.some "→") else Option.none
-#[partial]
 def Markdown.entity_lookup_3451 (name : String) : (Option String) :=
     if (String.lt name "rightarrow") then (Markdown.entity_lookup_3449 name) else (Markdown.entity_lookup_3450 name)
-#[partial]
 def Markdown.entity_lookup_3452 (name : String) : (Option String) :=
     if (String.beq name "rightarrowtail") then (Option.some "↣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3453 (name : String) : (Option String) :=
     if (String.beq name "rightharpoondown") then (Option.some "⇁") else Option.none
-#[partial]
 def Markdown.entity_lookup_3454 (name : String) : (Option String) :=
     if (String.lt name "rightharpoondown") then (Markdown.entity_lookup_3452 name) else (Markdown.entity_lookup_3453 name)
-#[partial]
 def Markdown.entity_lookup_3455 (name : String) : (Option String) :=
     if (String.lt name "rightarrowtail") then (Markdown.entity_lookup_3451 name) else (Markdown.entity_lookup_3454 name)
-#[partial]
 def Markdown.entity_lookup_3456 (name : String) : (Option String) :=
     if (String.beq name "rightharpoonup") then (Option.some "⇀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3457 (name : String) : (Option String) :=
     if (String.beq name "rightleftarrows") then (Option.some "⇄") else Option.none
-#[partial]
 def Markdown.entity_lookup_3458 (name : String) : (Option String) :=
     if (String.lt name "rightleftarrows") then (Markdown.entity_lookup_3456 name) else (Markdown.entity_lookup_3457 name)
-#[partial]
 def Markdown.entity_lookup_3459 (name : String) : (Option String) :=
     if (String.beq name "rightleftharpoons") then (Option.some "⇌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3460 (name : String) : (Option String) :=
     if (String.beq name "rightrightarrows") then (Option.some "⇉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3461 (name : String) : (Option String) :=
     if (String.lt name "rightrightarrows") then (Markdown.entity_lookup_3459 name) else (Markdown.entity_lookup_3460 name)
-#[partial]
 def Markdown.entity_lookup_3462 (name : String) : (Option String) :=
     if (String.lt name "rightleftharpoons") then (Markdown.entity_lookup_3458 name) else (Markdown.entity_lookup_3461 name)
-#[partial]
 def Markdown.entity_lookup_3463 (name : String) : (Option String) :=
     if (String.lt name "rightharpoonup") then (Markdown.entity_lookup_3455 name) else (Markdown.entity_lookup_3462 name)
-#[partial]
 def Markdown.entity_lookup_3464 (name : String) : (Option String) :=
     if (String.beq name "rightsquigarrow") then (Option.some "↝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3465 (name : String) : (Option String) :=
     if (String.beq name "rightthreetimes") then (Option.some "⋌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3466 (name : String) : (Option String) :=
     if (String.lt name "rightthreetimes") then (Markdown.entity_lookup_3464 name) else (Markdown.entity_lookup_3465 name)
-#[partial]
 def Markdown.entity_lookup_3467 (name : String) : (Option String) :=
     if (String.beq name "ring") then (Option.some "˚") else Option.none
-#[partial]
 def Markdown.entity_lookup_3468 (name : String) : (Option String) :=
     if (String.beq name "risingdotseq") then (Option.some "≓") else Option.none
-#[partial]
 def Markdown.entity_lookup_3469 (name : String) : (Option String) :=
     if (String.lt name "risingdotseq") then (Markdown.entity_lookup_3467 name) else (Markdown.entity_lookup_3468 name)
-#[partial]
 def Markdown.entity_lookup_3470 (name : String) : (Option String) :=
     if (String.lt name "ring") then (Markdown.entity_lookup_3466 name) else (Markdown.entity_lookup_3469 name)
-#[partial]
 def Markdown.entity_lookup_3471 (name : String) : (Option String) :=
     if (String.beq name "rlarr") then (Option.some "⇄") else Option.none
-#[partial]
 def Markdown.entity_lookup_3472 (name : String) : (Option String) :=
     if (String.beq name "rlhar") then (Option.some "⇌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3473 (name : String) : (Option String) :=
     if (String.lt name "rlhar") then (Markdown.entity_lookup_3471 name) else (Markdown.entity_lookup_3472 name)
-#[partial]
 def Markdown.entity_lookup_3474 (name : String) : (Option String) :=
     if (String.beq name "rlm") then (Option.some "‏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3475 (name : String) : (Option String) :=
     if (String.beq name "rmoust") then (Option.some "⎱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3476 (name : String) : (Option String) :=
     if (String.lt name "rmoust") then (Markdown.entity_lookup_3474 name) else (Markdown.entity_lookup_3475 name)
-#[partial]
 def Markdown.entity_lookup_3477 (name : String) : (Option String) :=
     if (String.lt name "rlm") then (Markdown.entity_lookup_3473 name) else (Markdown.entity_lookup_3476 name)
-#[partial]
 def Markdown.entity_lookup_3478 (name : String) : (Option String) :=
     if (String.lt name "rlarr") then (Markdown.entity_lookup_3470 name) else (Markdown.entity_lookup_3477 name)
-#[partial]
 def Markdown.entity_lookup_3479 (name : String) : (Option String) :=
     if (String.lt name "rightsquigarrow") then (Markdown.entity_lookup_3463 name) else (Markdown.entity_lookup_3478 name)
-#[partial]
 def Markdown.entity_lookup_3480 (name : String) : (Option String) :=
     if (String.beq name "rmoustache") then (Option.some "⎱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3481 (name : String) : (Option String) :=
     if (String.beq name "rnmid") then (Option.some "⫮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3482 (name : String) : (Option String) :=
     if (String.lt name "rnmid") then (Markdown.entity_lookup_3480 name) else (Markdown.entity_lookup_3481 name)
-#[partial]
 def Markdown.entity_lookup_3483 (name : String) : (Option String) :=
     if (String.beq name "roang") then (Option.some "⟭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3484 (name : String) : (Option String) :=
     if (String.beq name "roarr") then (Option.some "⇾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3485 (name : String) : (Option String) :=
     if (String.lt name "roarr") then (Markdown.entity_lookup_3483 name) else (Markdown.entity_lookup_3484 name)
-#[partial]
 def Markdown.entity_lookup_3486 (name : String) : (Option String) :=
     if (String.lt name "roang") then (Markdown.entity_lookup_3482 name) else (Markdown.entity_lookup_3485 name)
-#[partial]
 def Markdown.entity_lookup_3487 (name : String) : (Option String) :=
     if (String.beq name "robrk") then (Option.some "⟧") else Option.none
-#[partial]
 def Markdown.entity_lookup_3488 (name : String) : (Option String) :=
     if (String.beq name "ropar") then (Option.some "⦆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3489 (name : String) : (Option String) :=
     if (String.lt name "ropar") then (Markdown.entity_lookup_3487 name) else (Markdown.entity_lookup_3488 name)
-#[partial]
 def Markdown.entity_lookup_3490 (name : String) : (Option String) :=
     if (String.beq name "ropf") then (Option.some "𝕣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3491 (name : String) : (Option String) :=
     if (String.beq name "roplus") then (Option.some "⨮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3492 (name : String) : (Option String) :=
     if (String.lt name "roplus") then (Markdown.entity_lookup_3490 name) else (Markdown.entity_lookup_3491 name)
-#[partial]
 def Markdown.entity_lookup_3493 (name : String) : (Option String) :=
     if (String.lt name "ropf") then (Markdown.entity_lookup_3489 name) else (Markdown.entity_lookup_3492 name)
-#[partial]
 def Markdown.entity_lookup_3494 (name : String) : (Option String) :=
     if (String.lt name "robrk") then (Markdown.entity_lookup_3486 name) else (Markdown.entity_lookup_3493 name)
-#[partial]
 def Markdown.entity_lookup_3495 (name : String) : (Option String) :=
     if (String.beq name "rotimes") then (Option.some "⨵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3496 (name : String) : (Option String) :=
     if (String.beq name "rpar") then (Option.some ")") else Option.none
-#[partial]
 def Markdown.entity_lookup_3497 (name : String) : (Option String) :=
     if (String.lt name "rpar") then (Markdown.entity_lookup_3495 name) else (Markdown.entity_lookup_3496 name)
-#[partial]
 def Markdown.entity_lookup_3498 (name : String) : (Option String) :=
     if (String.beq name "rpargt") then (Option.some "⦔") else Option.none
-#[partial]
 def Markdown.entity_lookup_3499 (name : String) : (Option String) :=
     if (String.beq name "rppolint") then (Option.some "⨒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3500 (name : String) : (Option String) :=
     if (String.lt name "rppolint") then (Markdown.entity_lookup_3498 name) else (Markdown.entity_lookup_3499 name)
-#[partial]
 def Markdown.entity_lookup_3501 (name : String) : (Option String) :=
     if (String.lt name "rpargt") then (Markdown.entity_lookup_3497 name) else (Markdown.entity_lookup_3500 name)
-#[partial]
 def Markdown.entity_lookup_3502 (name : String) : (Option String) :=
     if (String.beq name "rrarr") then (Option.some "⇉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3503 (name : String) : (Option String) :=
     if (String.beq name "rsaquo") then (Option.some "›") else Option.none
-#[partial]
 def Markdown.entity_lookup_3504 (name : String) : (Option String) :=
     if (String.lt name "rsaquo") then (Markdown.entity_lookup_3502 name) else (Markdown.entity_lookup_3503 name)
-#[partial]
 def Markdown.entity_lookup_3505 (name : String) : (Option String) :=
     if (String.beq name "rscr") then (Option.some "𝓇") else Option.none
-#[partial]
 def Markdown.entity_lookup_3506 (name : String) : (Option String) :=
     if (String.beq name "rsh") then (Option.some "↱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3507 (name : String) : (Option String) :=
     if (String.beq name "rsqb") then (Option.some "]") else Option.none
-#[partial]
 def Markdown.entity_lookup_3508 (name : String) : (Option String) :=
     if (String.lt name "rsqb") then (Markdown.entity_lookup_3506 name) else (Markdown.entity_lookup_3507 name)
-#[partial]
 def Markdown.entity_lookup_3509 (name : String) : (Option String) :=
     if (String.lt name "rsh") then (Markdown.entity_lookup_3505 name) else (Markdown.entity_lookup_3508 name)
-#[partial]
 def Markdown.entity_lookup_3510 (name : String) : (Option String) :=
     if (String.lt name "rscr") then (Markdown.entity_lookup_3504 name) else (Markdown.entity_lookup_3509 name)
-#[partial]
 def Markdown.entity_lookup_3511 (name : String) : (Option String) :=
     if (String.lt name "rrarr") then (Markdown.entity_lookup_3501 name) else (Markdown.entity_lookup_3510 name)
-#[partial]
 def Markdown.entity_lookup_3512 (name : String) : (Option String) :=
     if (String.lt name "rotimes") then (Markdown.entity_lookup_3494 name) else (Markdown.entity_lookup_3511 name)
-#[partial]
 def Markdown.entity_lookup_3513 (name : String) : (Option String) :=
     if (String.lt name "rmoustache") then (Markdown.entity_lookup_3479 name) else (Markdown.entity_lookup_3512 name)
-#[partial]
 def Markdown.entity_lookup_3514 (name : String) : (Option String) :=
     if (String.beq name "rsquo") then (Option.some "’") else Option.none
-#[partial]
 def Markdown.entity_lookup_3515 (name : String) : (Option String) :=
     if (String.beq name "rsquor") then (Option.some "’") else Option.none
-#[partial]
 def Markdown.entity_lookup_3516 (name : String) : (Option String) :=
     if (String.lt name "rsquor") then (Markdown.entity_lookup_3514 name) else (Markdown.entity_lookup_3515 name)
-#[partial]
 def Markdown.entity_lookup_3517 (name : String) : (Option String) :=
     if (String.beq name "rthree") then (Option.some "⋌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3518 (name : String) : (Option String) :=
     if (String.beq name "rtimes") then (Option.some "⋊") else Option.none
-#[partial]
 def Markdown.entity_lookup_3519 (name : String) : (Option String) :=
     if (String.lt name "rtimes") then (Markdown.entity_lookup_3517 name) else (Markdown.entity_lookup_3518 name)
-#[partial]
 def Markdown.entity_lookup_3520 (name : String) : (Option String) :=
     if (String.lt name "rthree") then (Markdown.entity_lookup_3516 name) else (Markdown.entity_lookup_3519 name)
-#[partial]
 def Markdown.entity_lookup_3521 (name : String) : (Option String) :=
     if (String.beq name "rtri") then (Option.some "▹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3522 (name : String) : (Option String) :=
     if (String.beq name "rtrie") then (Option.some "⊵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3523 (name : String) : (Option String) :=
     if (String.lt name "rtrie") then (Markdown.entity_lookup_3521 name) else (Markdown.entity_lookup_3522 name)
-#[partial]
 def Markdown.entity_lookup_3524 (name : String) : (Option String) :=
     if (String.beq name "rtrif") then (Option.some "▸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3525 (name : String) : (Option String) :=
     if (String.beq name "rtriltri") then (Option.some "⧎") else Option.none
-#[partial]
 def Markdown.entity_lookup_3526 (name : String) : (Option String) :=
     if (String.lt name "rtriltri") then (Markdown.entity_lookup_3524 name) else (Markdown.entity_lookup_3525 name)
-#[partial]
 def Markdown.entity_lookup_3527 (name : String) : (Option String) :=
     if (String.lt name "rtrif") then (Markdown.entity_lookup_3523 name) else (Markdown.entity_lookup_3526 name)
-#[partial]
 def Markdown.entity_lookup_3528 (name : String) : (Option String) :=
     if (String.lt name "rtri") then (Markdown.entity_lookup_3520 name) else (Markdown.entity_lookup_3527 name)
-#[partial]
 def Markdown.entity_lookup_3529 (name : String) : (Option String) :=
     if (String.beq name "ruluhar") then (Option.some "⥨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3530 (name : String) : (Option String) :=
     if (String.beq name "rx") then (Option.some "℞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3531 (name : String) : (Option String) :=
     if (String.lt name "rx") then (Markdown.entity_lookup_3529 name) else (Markdown.entity_lookup_3530 name)
-#[partial]
 def Markdown.entity_lookup_3532 (name : String) : (Option String) :=
     if (String.beq name "sacute") then (Option.some "ś") else Option.none
-#[partial]
 def Markdown.entity_lookup_3533 (name : String) : (Option String) :=
     if (String.beq name "sbquo") then (Option.some "‚") else Option.none
-#[partial]
 def Markdown.entity_lookup_3534 (name : String) : (Option String) :=
     if (String.lt name "sbquo") then (Markdown.entity_lookup_3532 name) else (Markdown.entity_lookup_3533 name)
-#[partial]
 def Markdown.entity_lookup_3535 (name : String) : (Option String) :=
     if (String.lt name "sacute") then (Markdown.entity_lookup_3531 name) else (Markdown.entity_lookup_3534 name)
-#[partial]
 def Markdown.entity_lookup_3536 (name : String) : (Option String) :=
     if (String.beq name "sc") then (Option.some "≻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3537 (name : String) : (Option String) :=
     if (String.beq name "scE") then (Option.some "⪴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3538 (name : String) : (Option String) :=
     if (String.lt name "scE") then (Markdown.entity_lookup_3536 name) else (Markdown.entity_lookup_3537 name)
-#[partial]
 def Markdown.entity_lookup_3539 (name : String) : (Option String) :=
     if (String.beq name "scap") then (Option.some "⪸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3540 (name : String) : (Option String) :=
     if (String.beq name "scaron") then (Option.some "š") else Option.none
-#[partial]
 def Markdown.entity_lookup_3541 (name : String) : (Option String) :=
     if (String.lt name "scaron") then (Markdown.entity_lookup_3539 name) else (Markdown.entity_lookup_3540 name)
-#[partial]
 def Markdown.entity_lookup_3542 (name : String) : (Option String) :=
     if (String.lt name "scap") then (Markdown.entity_lookup_3538 name) else (Markdown.entity_lookup_3541 name)
-#[partial]
 def Markdown.entity_lookup_3543 (name : String) : (Option String) :=
     if (String.lt name "sc") then (Markdown.entity_lookup_3535 name) else (Markdown.entity_lookup_3542 name)
-#[partial]
 def Markdown.entity_lookup_3544 (name : String) : (Option String) :=
     if (String.lt name "ruluhar") then (Markdown.entity_lookup_3528 name) else (Markdown.entity_lookup_3543 name)
-#[partial]
 def Markdown.entity_lookup_3545 (name : String) : (Option String) :=
     if (String.beq name "sccue") then (Option.some "≽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3546 (name : String) : (Option String) :=
     if (String.beq name "sce") then (Option.some "⪰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3547 (name : String) : (Option String) :=
     if (String.lt name "sce") then (Markdown.entity_lookup_3545 name) else (Markdown.entity_lookup_3546 name)
-#[partial]
 def Markdown.entity_lookup_3548 (name : String) : (Option String) :=
     if (String.beq name "scedil") then (Option.some "ş") else Option.none
-#[partial]
 def Markdown.entity_lookup_3549 (name : String) : (Option String) :=
     if (String.beq name "scirc") then (Option.some "ŝ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3550 (name : String) : (Option String) :=
     if (String.lt name "scirc") then (Markdown.entity_lookup_3548 name) else (Markdown.entity_lookup_3549 name)
-#[partial]
 def Markdown.entity_lookup_3551 (name : String) : (Option String) :=
     if (String.lt name "scedil") then (Markdown.entity_lookup_3547 name) else (Markdown.entity_lookup_3550 name)
-#[partial]
 def Markdown.entity_lookup_3552 (name : String) : (Option String) :=
     if (String.beq name "scnE") then (Option.some "⪶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3553 (name : String) : (Option String) :=
     if (String.beq name "scnap") then (Option.some "⪺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3554 (name : String) : (Option String) :=
     if (String.lt name "scnap") then (Markdown.entity_lookup_3552 name) else (Markdown.entity_lookup_3553 name)
-#[partial]
 def Markdown.entity_lookup_3555 (name : String) : (Option String) :=
     if (String.beq name "scnsim") then (Option.some "⋩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3556 (name : String) : (Option String) :=
     if (String.beq name "scpolint") then (Option.some "⨓") else Option.none
-#[partial]
 def Markdown.entity_lookup_3557 (name : String) : (Option String) :=
     if (String.lt name "scpolint") then (Markdown.entity_lookup_3555 name) else (Markdown.entity_lookup_3556 name)
-#[partial]
 def Markdown.entity_lookup_3558 (name : String) : (Option String) :=
     if (String.lt name "scnsim") then (Markdown.entity_lookup_3554 name) else (Markdown.entity_lookup_3557 name)
-#[partial]
 def Markdown.entity_lookup_3559 (name : String) : (Option String) :=
     if (String.lt name "scnE") then (Markdown.entity_lookup_3551 name) else (Markdown.entity_lookup_3558 name)
-#[partial]
 def Markdown.entity_lookup_3560 (name : String) : (Option String) :=
     if (String.beq name "scsim") then (Option.some "≿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3561 (name : String) : (Option String) :=
     if (String.beq name "scy") then (Option.some "с") else Option.none
-#[partial]
 def Markdown.entity_lookup_3562 (name : String) : (Option String) :=
     if (String.lt name "scy") then (Markdown.entity_lookup_3560 name) else (Markdown.entity_lookup_3561 name)
-#[partial]
 def Markdown.entity_lookup_3563 (name : String) : (Option String) :=
     if (String.beq name "sdot") then (Option.some "⋅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3564 (name : String) : (Option String) :=
     if (String.beq name "sdotb") then (Option.some "⊡") else Option.none
-#[partial]
 def Markdown.entity_lookup_3565 (name : String) : (Option String) :=
     if (String.lt name "sdotb") then (Markdown.entity_lookup_3563 name) else (Markdown.entity_lookup_3564 name)
-#[partial]
 def Markdown.entity_lookup_3566 (name : String) : (Option String) :=
     if (String.lt name "sdot") then (Markdown.entity_lookup_3562 name) else (Markdown.entity_lookup_3565 name)
-#[partial]
 def Markdown.entity_lookup_3567 (name : String) : (Option String) :=
     if (String.beq name "sdote") then (Option.some "⩦") else Option.none
-#[partial]
 def Markdown.entity_lookup_3568 (name : String) : (Option String) :=
     if (String.beq name "seArr") then (Option.some "⇘") else Option.none
-#[partial]
 def Markdown.entity_lookup_3569 (name : String) : (Option String) :=
     if (String.lt name "seArr") then (Markdown.entity_lookup_3567 name) else (Markdown.entity_lookup_3568 name)
-#[partial]
 def Markdown.entity_lookup_3570 (name : String) : (Option String) :=
     if (String.beq name "searhk") then (Option.some "⤥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3571 (name : String) : (Option String) :=
     if (String.beq name "searr") then (Option.some "↘") else Option.none
-#[partial]
 def Markdown.entity_lookup_3572 (name : String) : (Option String) :=
     if (String.beq name "searrow") then (Option.some "↘") else Option.none
-#[partial]
 def Markdown.entity_lookup_3573 (name : String) : (Option String) :=
     if (String.lt name "searrow") then (Markdown.entity_lookup_3571 name) else (Markdown.entity_lookup_3572 name)
-#[partial]
 def Markdown.entity_lookup_3574 (name : String) : (Option String) :=
     if (String.lt name "searr") then (Markdown.entity_lookup_3570 name) else (Markdown.entity_lookup_3573 name)
-#[partial]
 def Markdown.entity_lookup_3575 (name : String) : (Option String) :=
     if (String.lt name "searhk") then (Markdown.entity_lookup_3569 name) else (Markdown.entity_lookup_3574 name)
-#[partial]
 def Markdown.entity_lookup_3576 (name : String) : (Option String) :=
     if (String.lt name "sdote") then (Markdown.entity_lookup_3566 name) else (Markdown.entity_lookup_3575 name)
-#[partial]
 def Markdown.entity_lookup_3577 (name : String) : (Option String) :=
     if (String.lt name "scsim") then (Markdown.entity_lookup_3559 name) else (Markdown.entity_lookup_3576 name)
-#[partial]
 def Markdown.entity_lookup_3578 (name : String) : (Option String) :=
     if (String.lt name "sccue") then (Markdown.entity_lookup_3544 name) else (Markdown.entity_lookup_3577 name)
-#[partial]
 def Markdown.entity_lookup_3579 (name : String) : (Option String) :=
     if (String.lt name "rsquo") then (Markdown.entity_lookup_3513 name) else (Markdown.entity_lookup_3578 name)
-#[partial]
 def Markdown.entity_lookup_3580 (name : String) : (Option String) :=
     if (String.beq name "sect") then (Option.some "§") else Option.none
-#[partial]
 def Markdown.entity_lookup_3581 (name : String) : (Option String) :=
     if (String.beq name "semi") then (Option.some ";") else Option.none
-#[partial]
 def Markdown.entity_lookup_3582 (name : String) : (Option String) :=
     if (String.lt name "semi") then (Markdown.entity_lookup_3580 name) else (Markdown.entity_lookup_3581 name)
-#[partial]
 def Markdown.entity_lookup_3583 (name : String) : (Option String) :=
     if (String.beq name "seswar") then (Option.some "⤩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3584 (name : String) : (Option String) :=
     if (String.beq name "setminus") then (Option.some "∖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3585 (name : String) : (Option String) :=
     if (String.lt name "setminus") then (Markdown.entity_lookup_3583 name) else (Markdown.entity_lookup_3584 name)
-#[partial]
 def Markdown.entity_lookup_3586 (name : String) : (Option String) :=
     if (String.lt name "seswar") then (Markdown.entity_lookup_3582 name) else (Markdown.entity_lookup_3585 name)
-#[partial]
 def Markdown.entity_lookup_3587 (name : String) : (Option String) :=
     if (String.beq name "setmn") then (Option.some "∖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3588 (name : String) : (Option String) :=
     if (String.beq name "sext") then (Option.some "✶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3589 (name : String) : (Option String) :=
     if (String.lt name "sext") then (Markdown.entity_lookup_3587 name) else (Markdown.entity_lookup_3588 name)
-#[partial]
 def Markdown.entity_lookup_3590 (name : String) : (Option String) :=
     if (String.beq name "sfr") then (Option.some "𝔰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3591 (name : String) : (Option String) :=
     if (String.beq name "sfrown") then (Option.some "⌢") else Option.none
-#[partial]
 def Markdown.entity_lookup_3592 (name : String) : (Option String) :=
     if (String.lt name "sfrown") then (Markdown.entity_lookup_3590 name) else (Markdown.entity_lookup_3591 name)
-#[partial]
 def Markdown.entity_lookup_3593 (name : String) : (Option String) :=
     if (String.lt name "sfr") then (Markdown.entity_lookup_3589 name) else (Markdown.entity_lookup_3592 name)
-#[partial]
 def Markdown.entity_lookup_3594 (name : String) : (Option String) :=
     if (String.lt name "setmn") then (Markdown.entity_lookup_3586 name) else (Markdown.entity_lookup_3593 name)
-#[partial]
 def Markdown.entity_lookup_3595 (name : String) : (Option String) :=
     if (String.beq name "sharp") then (Option.some "♯") else Option.none
-#[partial]
 def Markdown.entity_lookup_3596 (name : String) : (Option String) :=
     if (String.beq name "shchcy") then (Option.some "щ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3597 (name : String) : (Option String) :=
     if (String.lt name "shchcy") then (Markdown.entity_lookup_3595 name) else (Markdown.entity_lookup_3596 name)
-#[partial]
 def Markdown.entity_lookup_3598 (name : String) : (Option String) :=
     if (String.beq name "shcy") then (Option.some "ш") else Option.none
-#[partial]
 def Markdown.entity_lookup_3599 (name : String) : (Option String) :=
     if (String.beq name "shortmid") then (Option.some "∣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3600 (name : String) : (Option String) :=
     if (String.lt name "shortmid") then (Markdown.entity_lookup_3598 name) else (Markdown.entity_lookup_3599 name)
-#[partial]
 def Markdown.entity_lookup_3601 (name : String) : (Option String) :=
     if (String.lt name "shcy") then (Markdown.entity_lookup_3597 name) else (Markdown.entity_lookup_3600 name)
-#[partial]
 def Markdown.entity_lookup_3602 (name : String) : (Option String) :=
     if (String.beq name "shortparallel") then (Option.some "∥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3603 (name : String) : (Option String) :=
     if (String.beq name "shy") then (Option.some "­") else Option.none
-#[partial]
 def Markdown.entity_lookup_3604 (name : String) : (Option String) :=
     if (String.lt name "shy") then (Markdown.entity_lookup_3602 name) else (Markdown.entity_lookup_3603 name)
-#[partial]
 def Markdown.entity_lookup_3605 (name : String) : (Option String) :=
     if (String.beq name "sigma") then (Option.some "σ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3606 (name : String) : (Option String) :=
     if (String.beq name "sigmaf") then (Option.some "ς") else Option.none
-#[partial]
 def Markdown.entity_lookup_3607 (name : String) : (Option String) :=
     if (String.lt name "sigmaf") then (Markdown.entity_lookup_3605 name) else (Markdown.entity_lookup_3606 name)
-#[partial]
 def Markdown.entity_lookup_3608 (name : String) : (Option String) :=
     if (String.lt name "sigma") then (Markdown.entity_lookup_3604 name) else (Markdown.entity_lookup_3607 name)
-#[partial]
 def Markdown.entity_lookup_3609 (name : String) : (Option String) :=
     if (String.lt name "shortparallel") then (Markdown.entity_lookup_3601 name) else (Markdown.entity_lookup_3608 name)
-#[partial]
 def Markdown.entity_lookup_3610 (name : String) : (Option String) :=
     if (String.lt name "sharp") then (Markdown.entity_lookup_3594 name) else (Markdown.entity_lookup_3609 name)
-#[partial]
 def Markdown.entity_lookup_3611 (name : String) : (Option String) :=
     if (String.beq name "sigmav") then (Option.some "ς") else Option.none
-#[partial]
 def Markdown.entity_lookup_3612 (name : String) : (Option String) :=
     if (String.beq name "sim") then (Option.some "∼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3613 (name : String) : (Option String) :=
     if (String.lt name "sim") then (Markdown.entity_lookup_3611 name) else (Markdown.entity_lookup_3612 name)
-#[partial]
 def Markdown.entity_lookup_3614 (name : String) : (Option String) :=
     if (String.beq name "simdot") then (Option.some "⩪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3615 (name : String) : (Option String) :=
     if (String.beq name "sime") then (Option.some "≃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3616 (name : String) : (Option String) :=
     if (String.lt name "sime") then (Markdown.entity_lookup_3614 name) else (Markdown.entity_lookup_3615 name)
-#[partial]
 def Markdown.entity_lookup_3617 (name : String) : (Option String) :=
     if (String.lt name "simdot") then (Markdown.entity_lookup_3613 name) else (Markdown.entity_lookup_3616 name)
-#[partial]
 def Markdown.entity_lookup_3618 (name : String) : (Option String) :=
     if (String.beq name "simeq") then (Option.some "≃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3619 (name : String) : (Option String) :=
     if (String.beq name "simg") then (Option.some "⪞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3620 (name : String) : (Option String) :=
     if (String.lt name "simg") then (Markdown.entity_lookup_3618 name) else (Markdown.entity_lookup_3619 name)
-#[partial]
 def Markdown.entity_lookup_3621 (name : String) : (Option String) :=
     if (String.beq name "simgE") then (Option.some "⪠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3622 (name : String) : (Option String) :=
     if (String.beq name "siml") then (Option.some "⪝") else Option.none
-#[partial]
 def Markdown.entity_lookup_3623 (name : String) : (Option String) :=
     if (String.lt name "siml") then (Markdown.entity_lookup_3621 name) else (Markdown.entity_lookup_3622 name)
-#[partial]
 def Markdown.entity_lookup_3624 (name : String) : (Option String) :=
     if (String.lt name "simgE") then (Markdown.entity_lookup_3620 name) else (Markdown.entity_lookup_3623 name)
-#[partial]
 def Markdown.entity_lookup_3625 (name : String) : (Option String) :=
     if (String.lt name "simeq") then (Markdown.entity_lookup_3617 name) else (Markdown.entity_lookup_3624 name)
-#[partial]
 def Markdown.entity_lookup_3626 (name : String) : (Option String) :=
     if (String.beq name "simlE") then (Option.some "⪟") else Option.none
-#[partial]
 def Markdown.entity_lookup_3627 (name : String) : (Option String) :=
     if (String.beq name "simne") then (Option.some "≆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3628 (name : String) : (Option String) :=
     if (String.lt name "simne") then (Markdown.entity_lookup_3626 name) else (Markdown.entity_lookup_3627 name)
-#[partial]
 def Markdown.entity_lookup_3629 (name : String) : (Option String) :=
     if (String.beq name "simplus") then (Option.some "⨤") else Option.none
-#[partial]
 def Markdown.entity_lookup_3630 (name : String) : (Option String) :=
     if (String.beq name "simrarr") then (Option.some "⥲") else Option.none
-#[partial]
 def Markdown.entity_lookup_3631 (name : String) : (Option String) :=
     if (String.lt name "simrarr") then (Markdown.entity_lookup_3629 name) else (Markdown.entity_lookup_3630 name)
-#[partial]
 def Markdown.entity_lookup_3632 (name : String) : (Option String) :=
     if (String.lt name "simplus") then (Markdown.entity_lookup_3628 name) else (Markdown.entity_lookup_3631 name)
-#[partial]
 def Markdown.entity_lookup_3633 (name : String) : (Option String) :=
     if (String.beq name "slarr") then (Option.some "←") else Option.none
-#[partial]
 def Markdown.entity_lookup_3634 (name : String) : (Option String) :=
     if (String.beq name "smallsetminus") then (Option.some "∖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3635 (name : String) : (Option String) :=
     if (String.lt name "smallsetminus") then (Markdown.entity_lookup_3633 name) else (Markdown.entity_lookup_3634 name)
-#[partial]
 def Markdown.entity_lookup_3636 (name : String) : (Option String) :=
     if (String.beq name "smashp") then (Option.some "⨳") else Option.none
-#[partial]
 def Markdown.entity_lookup_3637 (name : String) : (Option String) :=
     if (String.beq name "smeparsl") then (Option.some "⧤") else Option.none
-#[partial]
 def Markdown.entity_lookup_3638 (name : String) : (Option String) :=
     if (String.beq name "smid") then (Option.some "∣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3639 (name : String) : (Option String) :=
     if (String.lt name "smid") then (Markdown.entity_lookup_3637 name) else (Markdown.entity_lookup_3638 name)
-#[partial]
 def Markdown.entity_lookup_3640 (name : String) : (Option String) :=
     if (String.lt name "smeparsl") then (Markdown.entity_lookup_3636 name) else (Markdown.entity_lookup_3639 name)
-#[partial]
 def Markdown.entity_lookup_3641 (name : String) : (Option String) :=
     if (String.lt name "smashp") then (Markdown.entity_lookup_3635 name) else (Markdown.entity_lookup_3640 name)
-#[partial]
 def Markdown.entity_lookup_3642 (name : String) : (Option String) :=
     if (String.lt name "slarr") then (Markdown.entity_lookup_3632 name) else (Markdown.entity_lookup_3641 name)
-#[partial]
 def Markdown.entity_lookup_3643 (name : String) : (Option String) :=
     if (String.lt name "simlE") then (Markdown.entity_lookup_3625 name) else (Markdown.entity_lookup_3642 name)
-#[partial]
 def Markdown.entity_lookup_3644 (name : String) : (Option String) :=
     if (String.lt name "sigmav") then (Markdown.entity_lookup_3610 name) else (Markdown.entity_lookup_3643 name)
-#[partial]
 def Markdown.entity_lookup_3645 (name : String) : (Option String) :=
     if (String.beq name "smile") then (Option.some "⌣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3646 (name : String) : (Option String) :=
     if (String.beq name "smt") then (Option.some "⪪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3647 (name : String) : (Option String) :=
     if (String.lt name "smt") then (Markdown.entity_lookup_3645 name) else (Markdown.entity_lookup_3646 name)
-#[partial]
 def Markdown.entity_lookup_3648 (name : String) : (Option String) :=
     if (String.beq name "smte") then (Option.some "⪬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3649 (name : String) : (Option String) :=
     if (String.beq name "smtes") then (Option.some "⪬︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3650 (name : String) : (Option String) :=
     if (String.lt name "smtes") then (Markdown.entity_lookup_3648 name) else (Markdown.entity_lookup_3649 name)
-#[partial]
 def Markdown.entity_lookup_3651 (name : String) : (Option String) :=
     if (String.lt name "smte") then (Markdown.entity_lookup_3647 name) else (Markdown.entity_lookup_3650 name)
-#[partial]
 def Markdown.entity_lookup_3652 (name : String) : (Option String) :=
     if (String.beq name "softcy") then (Option.some "ь") else Option.none
-#[partial]
 def Markdown.entity_lookup_3653 (name : String) : (Option String) :=
     if (String.beq name "sol") then (Option.some "/") else Option.none
-#[partial]
 def Markdown.entity_lookup_3654 (name : String) : (Option String) :=
     if (String.lt name "sol") then (Markdown.entity_lookup_3652 name) else (Markdown.entity_lookup_3653 name)
-#[partial]
 def Markdown.entity_lookup_3655 (name : String) : (Option String) :=
     if (String.beq name "solb") then (Option.some "⧄") else Option.none
-#[partial]
 def Markdown.entity_lookup_3656 (name : String) : (Option String) :=
     if (String.beq name "solbar") then (Option.some "⌿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3657 (name : String) : (Option String) :=
     if (String.lt name "solbar") then (Markdown.entity_lookup_3655 name) else (Markdown.entity_lookup_3656 name)
-#[partial]
 def Markdown.entity_lookup_3658 (name : String) : (Option String) :=
     if (String.lt name "solb") then (Markdown.entity_lookup_3654 name) else (Markdown.entity_lookup_3657 name)
-#[partial]
 def Markdown.entity_lookup_3659 (name : String) : (Option String) :=
     if (String.lt name "softcy") then (Markdown.entity_lookup_3651 name) else (Markdown.entity_lookup_3658 name)
-#[partial]
 def Markdown.entity_lookup_3660 (name : String) : (Option String) :=
     if (String.beq name "sopf") then (Option.some "𝕤") else Option.none
-#[partial]
 def Markdown.entity_lookup_3661 (name : String) : (Option String) :=
     if (String.beq name "spades") then (Option.some "♠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3662 (name : String) : (Option String) :=
     if (String.lt name "spades") then (Markdown.entity_lookup_3660 name) else (Markdown.entity_lookup_3661 name)
-#[partial]
 def Markdown.entity_lookup_3663 (name : String) : (Option String) :=
     if (String.beq name "spadesuit") then (Option.some "♠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3664 (name : String) : (Option String) :=
     if (String.beq name "spar") then (Option.some "∥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3665 (name : String) : (Option String) :=
     if (String.lt name "spar") then (Markdown.entity_lookup_3663 name) else (Markdown.entity_lookup_3664 name)
-#[partial]
 def Markdown.entity_lookup_3666 (name : String) : (Option String) :=
     if (String.lt name "spadesuit") then (Markdown.entity_lookup_3662 name) else (Markdown.entity_lookup_3665 name)
-#[partial]
 def Markdown.entity_lookup_3667 (name : String) : (Option String) :=
     if (String.beq name "sqcap") then (Option.some "⊓") else Option.none
-#[partial]
 def Markdown.entity_lookup_3668 (name : String) : (Option String) :=
     if (String.beq name "sqcaps") then (Option.some "⊓︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3669 (name : String) : (Option String) :=
     if (String.lt name "sqcaps") then (Markdown.entity_lookup_3667 name) else (Markdown.entity_lookup_3668 name)
-#[partial]
 def Markdown.entity_lookup_3670 (name : String) : (Option String) :=
     if (String.beq name "sqcup") then (Option.some "⊔") else Option.none
-#[partial]
 def Markdown.entity_lookup_3671 (name : String) : (Option String) :=
     if (String.beq name "sqcups") then (Option.some "⊔︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3672 (name : String) : (Option String) :=
     if (String.beq name "sqsub") then (Option.some "⊏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3673 (name : String) : (Option String) :=
     if (String.lt name "sqsub") then (Markdown.entity_lookup_3671 name) else (Markdown.entity_lookup_3672 name)
-#[partial]
 def Markdown.entity_lookup_3674 (name : String) : (Option String) :=
     if (String.lt name "sqcups") then (Markdown.entity_lookup_3670 name) else (Markdown.entity_lookup_3673 name)
-#[partial]
 def Markdown.entity_lookup_3675 (name : String) : (Option String) :=
     if (String.lt name "sqcup") then (Markdown.entity_lookup_3669 name) else (Markdown.entity_lookup_3674 name)
-#[partial]
 def Markdown.entity_lookup_3676 (name : String) : (Option String) :=
     if (String.lt name "sqcap") then (Markdown.entity_lookup_3666 name) else (Markdown.entity_lookup_3675 name)
-#[partial]
 def Markdown.entity_lookup_3677 (name : String) : (Option String) :=
     if (String.lt name "sopf") then (Markdown.entity_lookup_3659 name) else (Markdown.entity_lookup_3676 name)
-#[partial]
 def Markdown.entity_lookup_3678 (name : String) : (Option String) :=
     if (String.beq name "sqsube") then (Option.some "⊑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3679 (name : String) : (Option String) :=
     if (String.beq name "sqsubset") then (Option.some "⊏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3680 (name : String) : (Option String) :=
     if (String.lt name "sqsubset") then (Markdown.entity_lookup_3678 name) else (Markdown.entity_lookup_3679 name)
-#[partial]
 def Markdown.entity_lookup_3681 (name : String) : (Option String) :=
     if (String.beq name "sqsubseteq") then (Option.some "⊑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3682 (name : String) : (Option String) :=
     if (String.beq name "sqsup") then (Option.some "⊐") else Option.none
-#[partial]
 def Markdown.entity_lookup_3683 (name : String) : (Option String) :=
     if (String.lt name "sqsup") then (Markdown.entity_lookup_3681 name) else (Markdown.entity_lookup_3682 name)
-#[partial]
 def Markdown.entity_lookup_3684 (name : String) : (Option String) :=
     if (String.lt name "sqsubseteq") then (Markdown.entity_lookup_3680 name) else (Markdown.entity_lookup_3683 name)
-#[partial]
 def Markdown.entity_lookup_3685 (name : String) : (Option String) :=
     if (String.beq name "sqsupe") then (Option.some "⊒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3686 (name : String) : (Option String) :=
     if (String.beq name "sqsupset") then (Option.some "⊐") else Option.none
-#[partial]
 def Markdown.entity_lookup_3687 (name : String) : (Option String) :=
     if (String.lt name "sqsupset") then (Markdown.entity_lookup_3685 name) else (Markdown.entity_lookup_3686 name)
-#[partial]
 def Markdown.entity_lookup_3688 (name : String) : (Option String) :=
     if (String.beq name "sqsupseteq") then (Option.some "⊒") else Option.none
-#[partial]
 def Markdown.entity_lookup_3689 (name : String) : (Option String) :=
     if (String.beq name "squ") then (Option.some "□") else Option.none
-#[partial]
 def Markdown.entity_lookup_3690 (name : String) : (Option String) :=
     if (String.lt name "squ") then (Markdown.entity_lookup_3688 name) else (Markdown.entity_lookup_3689 name)
-#[partial]
 def Markdown.entity_lookup_3691 (name : String) : (Option String) :=
     if (String.lt name "sqsupseteq") then (Markdown.entity_lookup_3687 name) else (Markdown.entity_lookup_3690 name)
-#[partial]
 def Markdown.entity_lookup_3692 (name : String) : (Option String) :=
     if (String.lt name "sqsupe") then (Markdown.entity_lookup_3684 name) else (Markdown.entity_lookup_3691 name)
-#[partial]
 def Markdown.entity_lookup_3693 (name : String) : (Option String) :=
     if (String.beq name "square") then (Option.some "□") else Option.none
-#[partial]
 def Markdown.entity_lookup_3694 (name : String) : (Option String) :=
     if (String.beq name "squarf") then (Option.some "▪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3695 (name : String) : (Option String) :=
     if (String.lt name "squarf") then (Markdown.entity_lookup_3693 name) else (Markdown.entity_lookup_3694 name)
-#[partial]
 def Markdown.entity_lookup_3696 (name : String) : (Option String) :=
     if (String.beq name "squf") then (Option.some "▪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3697 (name : String) : (Option String) :=
     if (String.beq name "srarr") then (Option.some "→") else Option.none
-#[partial]
 def Markdown.entity_lookup_3698 (name : String) : (Option String) :=
     if (String.lt name "srarr") then (Markdown.entity_lookup_3696 name) else (Markdown.entity_lookup_3697 name)
-#[partial]
 def Markdown.entity_lookup_3699 (name : String) : (Option String) :=
     if (String.lt name "squf") then (Markdown.entity_lookup_3695 name) else (Markdown.entity_lookup_3698 name)
-#[partial]
 def Markdown.entity_lookup_3700 (name : String) : (Option String) :=
     if (String.beq name "sscr") then (Option.some "𝓈") else Option.none
-#[partial]
 def Markdown.entity_lookup_3701 (name : String) : (Option String) :=
     if (String.beq name "ssetmn") then (Option.some "∖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3702 (name : String) : (Option String) :=
     if (String.lt name "ssetmn") then (Markdown.entity_lookup_3700 name) else (Markdown.entity_lookup_3701 name)
-#[partial]
 def Markdown.entity_lookup_3703 (name : String) : (Option String) :=
     if (String.beq name "ssmile") then (Option.some "⌣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3704 (name : String) : (Option String) :=
     if (String.beq name "sstarf") then (Option.some "⋆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3705 (name : String) : (Option String) :=
     if (String.beq name "star") then (Option.some "☆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3706 (name : String) : (Option String) :=
     if (String.lt name "star") then (Markdown.entity_lookup_3704 name) else (Markdown.entity_lookup_3705 name)
-#[partial]
 def Markdown.entity_lookup_3707 (name : String) : (Option String) :=
     if (String.lt name "sstarf") then (Markdown.entity_lookup_3703 name) else (Markdown.entity_lookup_3706 name)
-#[partial]
 def Markdown.entity_lookup_3708 (name : String) : (Option String) :=
     if (String.lt name "ssmile") then (Markdown.entity_lookup_3702 name) else (Markdown.entity_lookup_3707 name)
-#[partial]
 def Markdown.entity_lookup_3709 (name : String) : (Option String) :=
     if (String.lt name "sscr") then (Markdown.entity_lookup_3699 name) else (Markdown.entity_lookup_3708 name)
-#[partial]
 def Markdown.entity_lookup_3710 (name : String) : (Option String) :=
     if (String.lt name "square") then (Markdown.entity_lookup_3692 name) else (Markdown.entity_lookup_3709 name)
-#[partial]
 def Markdown.entity_lookup_3711 (name : String) : (Option String) :=
     if (String.lt name "sqsube") then (Markdown.entity_lookup_3677 name) else (Markdown.entity_lookup_3710 name)
-#[partial]
 def Markdown.entity_lookup_3712 (name : String) : (Option String) :=
     if (String.lt name "smile") then (Markdown.entity_lookup_3644 name) else (Markdown.entity_lookup_3711 name)
-#[partial]
 def Markdown.entity_lookup_3713 (name : String) : (Option String) :=
     if (String.lt name "sect") then (Markdown.entity_lookup_3579 name) else (Markdown.entity_lookup_3712 name)
-#[partial]
 def Markdown.entity_lookup_3714 (name : String) : (Option String) :=
     if (String.lt name "rhov") then (Markdown.entity_lookup_3448 name) else (Markdown.entity_lookup_3713 name)
-#[partial]
 def Markdown.entity_lookup_3715 (name : String) : (Option String) :=
     if (String.beq name "starf") then (Option.some "★") else Option.none
-#[partial]
 def Markdown.entity_lookup_3716 (name : String) : (Option String) :=
     if (String.beq name "straightepsilon") then (Option.some "ϵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3717 (name : String) : (Option String) :=
     if (String.lt name "straightepsilon") then (Markdown.entity_lookup_3715 name) else (Markdown.entity_lookup_3716 name)
-#[partial]
 def Markdown.entity_lookup_3718 (name : String) : (Option String) :=
     if (String.beq name "straightphi") then (Option.some "ϕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3719 (name : String) : (Option String) :=
     if (String.beq name "strns") then (Option.some "¯") else Option.none
-#[partial]
 def Markdown.entity_lookup_3720 (name : String) : (Option String) :=
     if (String.lt name "strns") then (Markdown.entity_lookup_3718 name) else (Markdown.entity_lookup_3719 name)
-#[partial]
 def Markdown.entity_lookup_3721 (name : String) : (Option String) :=
     if (String.lt name "straightphi") then (Markdown.entity_lookup_3717 name) else (Markdown.entity_lookup_3720 name)
-#[partial]
 def Markdown.entity_lookup_3722 (name : String) : (Option String) :=
     if (String.beq name "sub") then (Option.some "⊂") else Option.none
-#[partial]
 def Markdown.entity_lookup_3723 (name : String) : (Option String) :=
     if (String.beq name "subE") then (Option.some "⫅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3724 (name : String) : (Option String) :=
     if (String.lt name "subE") then (Markdown.entity_lookup_3722 name) else (Markdown.entity_lookup_3723 name)
-#[partial]
 def Markdown.entity_lookup_3725 (name : String) : (Option String) :=
     if (String.beq name "subdot") then (Option.some "⪽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3726 (name : String) : (Option String) :=
     if (String.beq name "sube") then (Option.some "⊆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3727 (name : String) : (Option String) :=
     if (String.lt name "sube") then (Markdown.entity_lookup_3725 name) else (Markdown.entity_lookup_3726 name)
-#[partial]
 def Markdown.entity_lookup_3728 (name : String) : (Option String) :=
     if (String.lt name "subdot") then (Markdown.entity_lookup_3724 name) else (Markdown.entity_lookup_3727 name)
-#[partial]
 def Markdown.entity_lookup_3729 (name : String) : (Option String) :=
     if (String.lt name "sub") then (Markdown.entity_lookup_3721 name) else (Markdown.entity_lookup_3728 name)
-#[partial]
 def Markdown.entity_lookup_3730 (name : String) : (Option String) :=
     if (String.beq name "subedot") then (Option.some "⫃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3731 (name : String) : (Option String) :=
     if (String.beq name "submult") then (Option.some "⫁") else Option.none
-#[partial]
 def Markdown.entity_lookup_3732 (name : String) : (Option String) :=
     if (String.lt name "submult") then (Markdown.entity_lookup_3730 name) else (Markdown.entity_lookup_3731 name)
-#[partial]
 def Markdown.entity_lookup_3733 (name : String) : (Option String) :=
     if (String.beq name "subnE") then (Option.some "⫋") else Option.none
-#[partial]
 def Markdown.entity_lookup_3734 (name : String) : (Option String) :=
     if (String.beq name "subne") then (Option.some "⊊") else Option.none
-#[partial]
 def Markdown.entity_lookup_3735 (name : String) : (Option String) :=
     if (String.lt name "subne") then (Markdown.entity_lookup_3733 name) else (Markdown.entity_lookup_3734 name)
-#[partial]
 def Markdown.entity_lookup_3736 (name : String) : (Option String) :=
     if (String.lt name "subnE") then (Markdown.entity_lookup_3732 name) else (Markdown.entity_lookup_3735 name)
-#[partial]
 def Markdown.entity_lookup_3737 (name : String) : (Option String) :=
     if (String.beq name "subplus") then (Option.some "⪿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3738 (name : String) : (Option String) :=
     if (String.beq name "subrarr") then (Option.some "⥹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3739 (name : String) : (Option String) :=
     if (String.lt name "subrarr") then (Markdown.entity_lookup_3737 name) else (Markdown.entity_lookup_3738 name)
-#[partial]
 def Markdown.entity_lookup_3740 (name : String) : (Option String) :=
     if (String.beq name "subset") then (Option.some "⊂") else Option.none
-#[partial]
 def Markdown.entity_lookup_3741 (name : String) : (Option String) :=
     if (String.beq name "subseteq") then (Option.some "⊆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3742 (name : String) : (Option String) :=
     if (String.lt name "subseteq") then (Markdown.entity_lookup_3740 name) else (Markdown.entity_lookup_3741 name)
-#[partial]
 def Markdown.entity_lookup_3743 (name : String) : (Option String) :=
     if (String.lt name "subset") then (Markdown.entity_lookup_3739 name) else (Markdown.entity_lookup_3742 name)
-#[partial]
 def Markdown.entity_lookup_3744 (name : String) : (Option String) :=
     if (String.lt name "subplus") then (Markdown.entity_lookup_3736 name) else (Markdown.entity_lookup_3743 name)
-#[partial]
 def Markdown.entity_lookup_3745 (name : String) : (Option String) :=
     if (String.lt name "subedot") then (Markdown.entity_lookup_3729 name) else (Markdown.entity_lookup_3744 name)
-#[partial]
 def Markdown.entity_lookup_3746 (name : String) : (Option String) :=
     if (String.beq name "subseteqq") then (Option.some "⫅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3747 (name : String) : (Option String) :=
     if (String.beq name "subsetneq") then (Option.some "⊊") else Option.none
-#[partial]
 def Markdown.entity_lookup_3748 (name : String) : (Option String) :=
     if (String.lt name "subsetneq") then (Markdown.entity_lookup_3746 name) else (Markdown.entity_lookup_3747 name)
-#[partial]
 def Markdown.entity_lookup_3749 (name : String) : (Option String) :=
     if (String.beq name "subsetneqq") then (Option.some "⫋") else Option.none
-#[partial]
 def Markdown.entity_lookup_3750 (name : String) : (Option String) :=
     if (String.beq name "subsim") then (Option.some "⫇") else Option.none
-#[partial]
 def Markdown.entity_lookup_3751 (name : String) : (Option String) :=
     if (String.lt name "subsim") then (Markdown.entity_lookup_3749 name) else (Markdown.entity_lookup_3750 name)
-#[partial]
 def Markdown.entity_lookup_3752 (name : String) : (Option String) :=
     if (String.lt name "subsetneqq") then (Markdown.entity_lookup_3748 name) else (Markdown.entity_lookup_3751 name)
-#[partial]
 def Markdown.entity_lookup_3753 (name : String) : (Option String) :=
     if (String.beq name "subsub") then (Option.some "⫕") else Option.none
-#[partial]
 def Markdown.entity_lookup_3754 (name : String) : (Option String) :=
     if (String.beq name "subsup") then (Option.some "⫓") else Option.none
-#[partial]
 def Markdown.entity_lookup_3755 (name : String) : (Option String) :=
     if (String.lt name "subsup") then (Markdown.entity_lookup_3753 name) else (Markdown.entity_lookup_3754 name)
-#[partial]
 def Markdown.entity_lookup_3756 (name : String) : (Option String) :=
     if (String.beq name "succ") then (Option.some "≻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3757 (name : String) : (Option String) :=
     if (String.beq name "succapprox") then (Option.some "⪸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3758 (name : String) : (Option String) :=
     if (String.lt name "succapprox") then (Markdown.entity_lookup_3756 name) else (Markdown.entity_lookup_3757 name)
-#[partial]
 def Markdown.entity_lookup_3759 (name : String) : (Option String) :=
     if (String.lt name "succ") then (Markdown.entity_lookup_3755 name) else (Markdown.entity_lookup_3758 name)
-#[partial]
 def Markdown.entity_lookup_3760 (name : String) : (Option String) :=
     if (String.lt name "subsub") then (Markdown.entity_lookup_3752 name) else (Markdown.entity_lookup_3759 name)
-#[partial]
 def Markdown.entity_lookup_3761 (name : String) : (Option String) :=
     if (String.beq name "succcurlyeq") then (Option.some "≽") else Option.none
-#[partial]
 def Markdown.entity_lookup_3762 (name : String) : (Option String) :=
     if (String.beq name "succeq") then (Option.some "⪰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3763 (name : String) : (Option String) :=
     if (String.lt name "succeq") then (Markdown.entity_lookup_3761 name) else (Markdown.entity_lookup_3762 name)
-#[partial]
 def Markdown.entity_lookup_3764 (name : String) : (Option String) :=
     if (String.beq name "succnapprox") then (Option.some "⪺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3765 (name : String) : (Option String) :=
     if (String.beq name "succneqq") then (Option.some "⪶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3766 (name : String) : (Option String) :=
     if (String.lt name "succneqq") then (Markdown.entity_lookup_3764 name) else (Markdown.entity_lookup_3765 name)
-#[partial]
 def Markdown.entity_lookup_3767 (name : String) : (Option String) :=
     if (String.lt name "succnapprox") then (Markdown.entity_lookup_3763 name) else (Markdown.entity_lookup_3766 name)
-#[partial]
 def Markdown.entity_lookup_3768 (name : String) : (Option String) :=
     if (String.beq name "succnsim") then (Option.some "⋩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3769 (name : String) : (Option String) :=
     if (String.beq name "succsim") then (Option.some "≿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3770 (name : String) : (Option String) :=
     if (String.lt name "succsim") then (Markdown.entity_lookup_3768 name) else (Markdown.entity_lookup_3769 name)
-#[partial]
 def Markdown.entity_lookup_3771 (name : String) : (Option String) :=
     if (String.beq name "sum") then (Option.some "∑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3772 (name : String) : (Option String) :=
     if (String.beq name "sung") then (Option.some "♪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3773 (name : String) : (Option String) :=
     if (String.beq name "sup") then (Option.some "⊃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3774 (name : String) : (Option String) :=
     if (String.lt name "sup") then (Markdown.entity_lookup_3772 name) else (Markdown.entity_lookup_3773 name)
-#[partial]
 def Markdown.entity_lookup_3775 (name : String) : (Option String) :=
     if (String.lt name "sung") then (Markdown.entity_lookup_3771 name) else (Markdown.entity_lookup_3774 name)
-#[partial]
 def Markdown.entity_lookup_3776 (name : String) : (Option String) :=
     if (String.lt name "sum") then (Markdown.entity_lookup_3770 name) else (Markdown.entity_lookup_3775 name)
-#[partial]
 def Markdown.entity_lookup_3777 (name : String) : (Option String) :=
     if (String.lt name "succnsim") then (Markdown.entity_lookup_3767 name) else (Markdown.entity_lookup_3776 name)
-#[partial]
 def Markdown.entity_lookup_3778 (name : String) : (Option String) :=
     if (String.lt name "succcurlyeq") then (Markdown.entity_lookup_3760 name) else (Markdown.entity_lookup_3777 name)
-#[partial]
 def Markdown.entity_lookup_3779 (name : String) : (Option String) :=
     if (String.lt name "subseteqq") then (Markdown.entity_lookup_3745 name) else (Markdown.entity_lookup_3778 name)
-#[partial]
 def Markdown.entity_lookup_3780 (name : String) : (Option String) :=
     if (String.beq name "sup1") then (Option.some "¹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3781 (name : String) : (Option String) :=
     if (String.beq name "sup2") then (Option.some "²") else Option.none
-#[partial]
 def Markdown.entity_lookup_3782 (name : String) : (Option String) :=
     if (String.lt name "sup2") then (Markdown.entity_lookup_3780 name) else (Markdown.entity_lookup_3781 name)
-#[partial]
 def Markdown.entity_lookup_3783 (name : String) : (Option String) :=
     if (String.beq name "sup3") then (Option.some "³") else Option.none
-#[partial]
 def Markdown.entity_lookup_3784 (name : String) : (Option String) :=
     if (String.beq name "supE") then (Option.some "⫆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3785 (name : String) : (Option String) :=
     if (String.lt name "supE") then (Markdown.entity_lookup_3783 name) else (Markdown.entity_lookup_3784 name)
-#[partial]
 def Markdown.entity_lookup_3786 (name : String) : (Option String) :=
     if (String.lt name "sup3") then (Markdown.entity_lookup_3782 name) else (Markdown.entity_lookup_3785 name)
-#[partial]
 def Markdown.entity_lookup_3787 (name : String) : (Option String) :=
     if (String.beq name "supdot") then (Option.some "⪾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3788 (name : String) : (Option String) :=
     if (String.beq name "supdsub") then (Option.some "⫘") else Option.none
-#[partial]
 def Markdown.entity_lookup_3789 (name : String) : (Option String) :=
     if (String.lt name "supdsub") then (Markdown.entity_lookup_3787 name) else (Markdown.entity_lookup_3788 name)
-#[partial]
 def Markdown.entity_lookup_3790 (name : String) : (Option String) :=
     if (String.beq name "supe") then (Option.some "⊇") else Option.none
-#[partial]
 def Markdown.entity_lookup_3791 (name : String) : (Option String) :=
     if (String.beq name "supedot") then (Option.some "⫄") else Option.none
-#[partial]
 def Markdown.entity_lookup_3792 (name : String) : (Option String) :=
     if (String.lt name "supedot") then (Markdown.entity_lookup_3790 name) else (Markdown.entity_lookup_3791 name)
-#[partial]
 def Markdown.entity_lookup_3793 (name : String) : (Option String) :=
     if (String.lt name "supe") then (Markdown.entity_lookup_3789 name) else (Markdown.entity_lookup_3792 name)
-#[partial]
 def Markdown.entity_lookup_3794 (name : String) : (Option String) :=
     if (String.lt name "supdot") then (Markdown.entity_lookup_3786 name) else (Markdown.entity_lookup_3793 name)
-#[partial]
 def Markdown.entity_lookup_3795 (name : String) : (Option String) :=
     if (String.beq name "suphsol") then (Option.some "⟉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3796 (name : String) : (Option String) :=
     if (String.beq name "suphsub") then (Option.some "⫗") else Option.none
-#[partial]
 def Markdown.entity_lookup_3797 (name : String) : (Option String) :=
     if (String.lt name "suphsub") then (Markdown.entity_lookup_3795 name) else (Markdown.entity_lookup_3796 name)
-#[partial]
 def Markdown.entity_lookup_3798 (name : String) : (Option String) :=
     if (String.beq name "suplarr") then (Option.some "⥻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3799 (name : String) : (Option String) :=
     if (String.beq name "supmult") then (Option.some "⫂") else Option.none
-#[partial]
 def Markdown.entity_lookup_3800 (name : String) : (Option String) :=
     if (String.lt name "supmult") then (Markdown.entity_lookup_3798 name) else (Markdown.entity_lookup_3799 name)
-#[partial]
 def Markdown.entity_lookup_3801 (name : String) : (Option String) :=
     if (String.lt name "suplarr") then (Markdown.entity_lookup_3797 name) else (Markdown.entity_lookup_3800 name)
-#[partial]
 def Markdown.entity_lookup_3802 (name : String) : (Option String) :=
     if (String.beq name "supnE") then (Option.some "⫌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3803 (name : String) : (Option String) :=
     if (String.beq name "supne") then (Option.some "⊋") else Option.none
-#[partial]
 def Markdown.entity_lookup_3804 (name : String) : (Option String) :=
     if (String.lt name "supne") then (Markdown.entity_lookup_3802 name) else (Markdown.entity_lookup_3803 name)
-#[partial]
 def Markdown.entity_lookup_3805 (name : String) : (Option String) :=
     if (String.beq name "supplus") then (Option.some "⫀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3806 (name : String) : (Option String) :=
     if (String.beq name "supset") then (Option.some "⊃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3807 (name : String) : (Option String) :=
     if (String.lt name "supset") then (Markdown.entity_lookup_3805 name) else (Markdown.entity_lookup_3806 name)
-#[partial]
 def Markdown.entity_lookup_3808 (name : String) : (Option String) :=
     if (String.lt name "supplus") then (Markdown.entity_lookup_3804 name) else (Markdown.entity_lookup_3807 name)
-#[partial]
 def Markdown.entity_lookup_3809 (name : String) : (Option String) :=
     if (String.lt name "supnE") then (Markdown.entity_lookup_3801 name) else (Markdown.entity_lookup_3808 name)
-#[partial]
 def Markdown.entity_lookup_3810 (name : String) : (Option String) :=
     if (String.lt name "suphsol") then (Markdown.entity_lookup_3794 name) else (Markdown.entity_lookup_3809 name)
-#[partial]
 def Markdown.entity_lookup_3811 (name : String) : (Option String) :=
     if (String.beq name "supseteq") then (Option.some "⊇") else Option.none
-#[partial]
 def Markdown.entity_lookup_3812 (name : String) : (Option String) :=
     if (String.beq name "supseteqq") then (Option.some "⫆") else Option.none
-#[partial]
 def Markdown.entity_lookup_3813 (name : String) : (Option String) :=
     if (String.lt name "supseteqq") then (Markdown.entity_lookup_3811 name) else (Markdown.entity_lookup_3812 name)
-#[partial]
 def Markdown.entity_lookup_3814 (name : String) : (Option String) :=
     if (String.beq name "supsetneq") then (Option.some "⊋") else Option.none
-#[partial]
 def Markdown.entity_lookup_3815 (name : String) : (Option String) :=
     if (String.beq name "supsetneqq") then (Option.some "⫌") else Option.none
-#[partial]
 def Markdown.entity_lookup_3816 (name : String) : (Option String) :=
     if (String.lt name "supsetneqq") then (Markdown.entity_lookup_3814 name) else (Markdown.entity_lookup_3815 name)
-#[partial]
 def Markdown.entity_lookup_3817 (name : String) : (Option String) :=
     if (String.lt name "supsetneq") then (Markdown.entity_lookup_3813 name) else (Markdown.entity_lookup_3816 name)
-#[partial]
 def Markdown.entity_lookup_3818 (name : String) : (Option String) :=
     if (String.beq name "supsim") then (Option.some "⫈") else Option.none
-#[partial]
 def Markdown.entity_lookup_3819 (name : String) : (Option String) :=
     if (String.beq name "supsub") then (Option.some "⫔") else Option.none
-#[partial]
 def Markdown.entity_lookup_3820 (name : String) : (Option String) :=
     if (String.lt name "supsub") then (Markdown.entity_lookup_3818 name) else (Markdown.entity_lookup_3819 name)
-#[partial]
 def Markdown.entity_lookup_3821 (name : String) : (Option String) :=
     if (String.beq name "supsup") then (Option.some "⫖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3822 (name : String) : (Option String) :=
     if (String.beq name "swArr") then (Option.some "⇙") else Option.none
-#[partial]
 def Markdown.entity_lookup_3823 (name : String) : (Option String) :=
     if (String.lt name "swArr") then (Markdown.entity_lookup_3821 name) else (Markdown.entity_lookup_3822 name)
-#[partial]
 def Markdown.entity_lookup_3824 (name : String) : (Option String) :=
     if (String.lt name "supsup") then (Markdown.entity_lookup_3820 name) else (Markdown.entity_lookup_3823 name)
-#[partial]
 def Markdown.entity_lookup_3825 (name : String) : (Option String) :=
     if (String.lt name "supsim") then (Markdown.entity_lookup_3817 name) else (Markdown.entity_lookup_3824 name)
-#[partial]
 def Markdown.entity_lookup_3826 (name : String) : (Option String) :=
     if (String.beq name "swarhk") then (Option.some "⤦") else Option.none
-#[partial]
 def Markdown.entity_lookup_3827 (name : String) : (Option String) :=
     if (String.beq name "swarr") then (Option.some "↙") else Option.none
-#[partial]
 def Markdown.entity_lookup_3828 (name : String) : (Option String) :=
     if (String.lt name "swarr") then (Markdown.entity_lookup_3826 name) else (Markdown.entity_lookup_3827 name)
-#[partial]
 def Markdown.entity_lookup_3829 (name : String) : (Option String) :=
     if (String.beq name "swarrow") then (Option.some "↙") else Option.none
-#[partial]
 def Markdown.entity_lookup_3830 (name : String) : (Option String) :=
     if (String.beq name "swnwar") then (Option.some "⤪") else Option.none
-#[partial]
 def Markdown.entity_lookup_3831 (name : String) : (Option String) :=
     if (String.lt name "swnwar") then (Markdown.entity_lookup_3829 name) else (Markdown.entity_lookup_3830 name)
-#[partial]
 def Markdown.entity_lookup_3832 (name : String) : (Option String) :=
     if (String.lt name "swarrow") then (Markdown.entity_lookup_3828 name) else (Markdown.entity_lookup_3831 name)
-#[partial]
 def Markdown.entity_lookup_3833 (name : String) : (Option String) :=
     if (String.beq name "szlig") then (Option.some "ß") else Option.none
-#[partial]
 def Markdown.entity_lookup_3834 (name : String) : (Option String) :=
     if (String.beq name "target") then (Option.some "⌖") else Option.none
-#[partial]
 def Markdown.entity_lookup_3835 (name : String) : (Option String) :=
     if (String.lt name "target") then (Markdown.entity_lookup_3833 name) else (Markdown.entity_lookup_3834 name)
-#[partial]
 def Markdown.entity_lookup_3836 (name : String) : (Option String) :=
     if (String.beq name "tau") then (Option.some "τ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3837 (name : String) : (Option String) :=
     if (String.beq name "tbrk") then (Option.some "⎴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3838 (name : String) : (Option String) :=
     if (String.beq name "tcaron") then (Option.some "ť") else Option.none
-#[partial]
 def Markdown.entity_lookup_3839 (name : String) : (Option String) :=
     if (String.lt name "tcaron") then (Markdown.entity_lookup_3837 name) else (Markdown.entity_lookup_3838 name)
-#[partial]
 def Markdown.entity_lookup_3840 (name : String) : (Option String) :=
     if (String.lt name "tbrk") then (Markdown.entity_lookup_3836 name) else (Markdown.entity_lookup_3839 name)
-#[partial]
 def Markdown.entity_lookup_3841 (name : String) : (Option String) :=
     if (String.lt name "tau") then (Markdown.entity_lookup_3835 name) else (Markdown.entity_lookup_3840 name)
-#[partial]
 def Markdown.entity_lookup_3842 (name : String) : (Option String) :=
     if (String.lt name "szlig") then (Markdown.entity_lookup_3832 name) else (Markdown.entity_lookup_3841 name)
-#[partial]
 def Markdown.entity_lookup_3843 (name : String) : (Option String) :=
     if (String.lt name "swarhk") then (Markdown.entity_lookup_3825 name) else (Markdown.entity_lookup_3842 name)
-#[partial]
 def Markdown.entity_lookup_3844 (name : String) : (Option String) :=
     if (String.lt name "supseteq") then (Markdown.entity_lookup_3810 name) else (Markdown.entity_lookup_3843 name)
-#[partial]
 def Markdown.entity_lookup_3845 (name : String) : (Option String) :=
     if (String.lt name "sup1") then (Markdown.entity_lookup_3779 name) else (Markdown.entity_lookup_3844 name)
-#[partial]
 def Markdown.entity_lookup_3846 (name : String) : (Option String) :=
     if (String.beq name "tcedil") then (Option.some "ţ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3847 (name : String) : (Option String) :=
     if (String.beq name "tcy") then (Option.some "т") else Option.none
-#[partial]
 def Markdown.entity_lookup_3848 (name : String) : (Option String) :=
     if (String.lt name "tcy") then (Markdown.entity_lookup_3846 name) else (Markdown.entity_lookup_3847 name)
-#[partial]
 def Markdown.entity_lookup_3849 (name : String) : (Option String) :=
     if (String.beq name "tdot") then (Option.some "⃛") else Option.none
-#[partial]
 def Markdown.entity_lookup_3850 (name : String) : (Option String) :=
     if (String.beq name "telrec") then (Option.some "⌕") else Option.none
-#[partial]
 def Markdown.entity_lookup_3851 (name : String) : (Option String) :=
     if (String.lt name "telrec") then (Markdown.entity_lookup_3849 name) else (Markdown.entity_lookup_3850 name)
-#[partial]
 def Markdown.entity_lookup_3852 (name : String) : (Option String) :=
     if (String.lt name "tdot") then (Markdown.entity_lookup_3848 name) else (Markdown.entity_lookup_3851 name)
-#[partial]
 def Markdown.entity_lookup_3853 (name : String) : (Option String) :=
     if (String.beq name "tfr") then (Option.some "𝔱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3854 (name : String) : (Option String) :=
     if (String.beq name "there4") then (Option.some "∴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3855 (name : String) : (Option String) :=
     if (String.lt name "there4") then (Markdown.entity_lookup_3853 name) else (Markdown.entity_lookup_3854 name)
-#[partial]
 def Markdown.entity_lookup_3856 (name : String) : (Option String) :=
     if (String.beq name "therefore") then (Option.some "∴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3857 (name : String) : (Option String) :=
     if (String.beq name "theta") then (Option.some "θ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3858 (name : String) : (Option String) :=
     if (String.lt name "theta") then (Markdown.entity_lookup_3856 name) else (Markdown.entity_lookup_3857 name)
-#[partial]
 def Markdown.entity_lookup_3859 (name : String) : (Option String) :=
     if (String.lt name "therefore") then (Markdown.entity_lookup_3855 name) else (Markdown.entity_lookup_3858 name)
-#[partial]
 def Markdown.entity_lookup_3860 (name : String) : (Option String) :=
     if (String.lt name "tfr") then (Markdown.entity_lookup_3852 name) else (Markdown.entity_lookup_3859 name)
-#[partial]
 def Markdown.entity_lookup_3861 (name : String) : (Option String) :=
     if (String.beq name "thetasym") then (Option.some "ϑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3862 (name : String) : (Option String) :=
     if (String.beq name "thetav") then (Option.some "ϑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3863 (name : String) : (Option String) :=
     if (String.lt name "thetav") then (Markdown.entity_lookup_3861 name) else (Markdown.entity_lookup_3862 name)
-#[partial]
 def Markdown.entity_lookup_3864 (name : String) : (Option String) :=
     if (String.beq name "thickapprox") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_3865 (name : String) : (Option String) :=
     if (String.beq name "thicksim") then (Option.some "∼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3866 (name : String) : (Option String) :=
     if (String.lt name "thicksim") then (Markdown.entity_lookup_3864 name) else (Markdown.entity_lookup_3865 name)
-#[partial]
 def Markdown.entity_lookup_3867 (name : String) : (Option String) :=
     if (String.lt name "thickapprox") then (Markdown.entity_lookup_3863 name) else (Markdown.entity_lookup_3866 name)
-#[partial]
 def Markdown.entity_lookup_3868 (name : String) : (Option String) :=
     if (String.beq name "thinsp") then (Option.some " ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3869 (name : String) : (Option String) :=
     if (String.beq name "thkap") then (Option.some "≈") else Option.none
-#[partial]
 def Markdown.entity_lookup_3870 (name : String) : (Option String) :=
     if (String.lt name "thkap") then (Markdown.entity_lookup_3868 name) else (Markdown.entity_lookup_3869 name)
-#[partial]
 def Markdown.entity_lookup_3871 (name : String) : (Option String) :=
     if (String.beq name "thksim") then (Option.some "∼") else Option.none
-#[partial]
 def Markdown.entity_lookup_3872 (name : String) : (Option String) :=
     if (String.beq name "thorn") then (Option.some "þ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3873 (name : String) : (Option String) :=
     if (String.lt name "thorn") then (Markdown.entity_lookup_3871 name) else (Markdown.entity_lookup_3872 name)
-#[partial]
 def Markdown.entity_lookup_3874 (name : String) : (Option String) :=
     if (String.lt name "thksim") then (Markdown.entity_lookup_3870 name) else (Markdown.entity_lookup_3873 name)
-#[partial]
 def Markdown.entity_lookup_3875 (name : String) : (Option String) :=
     if (String.lt name "thinsp") then (Markdown.entity_lookup_3867 name) else (Markdown.entity_lookup_3874 name)
-#[partial]
 def Markdown.entity_lookup_3876 (name : String) : (Option String) :=
     if (String.lt name "thetasym") then (Markdown.entity_lookup_3860 name) else (Markdown.entity_lookup_3875 name)
-#[partial]
 def Markdown.entity_lookup_3877 (name : String) : (Option String) :=
     if (String.beq name "tilde") then (Option.some "˜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3878 (name : String) : (Option String) :=
     if (String.beq name "times") then (Option.some "×") else Option.none
-#[partial]
 def Markdown.entity_lookup_3879 (name : String) : (Option String) :=
     if (String.lt name "times") then (Markdown.entity_lookup_3877 name) else (Markdown.entity_lookup_3878 name)
-#[partial]
 def Markdown.entity_lookup_3880 (name : String) : (Option String) :=
     if (String.beq name "timesb") then (Option.some "⊠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3881 (name : String) : (Option String) :=
     if (String.beq name "timesbar") then (Option.some "⨱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3882 (name : String) : (Option String) :=
     if (String.lt name "timesbar") then (Markdown.entity_lookup_3880 name) else (Markdown.entity_lookup_3881 name)
-#[partial]
 def Markdown.entity_lookup_3883 (name : String) : (Option String) :=
     if (String.lt name "timesb") then (Markdown.entity_lookup_3879 name) else (Markdown.entity_lookup_3882 name)
-#[partial]
 def Markdown.entity_lookup_3884 (name : String) : (Option String) :=
     if (String.beq name "timesd") then (Option.some "⨰") else Option.none
-#[partial]
 def Markdown.entity_lookup_3885 (name : String) : (Option String) :=
     if (String.beq name "tint") then (Option.some "∭") else Option.none
-#[partial]
 def Markdown.entity_lookup_3886 (name : String) : (Option String) :=
     if (String.lt name "tint") then (Markdown.entity_lookup_3884 name) else (Markdown.entity_lookup_3885 name)
-#[partial]
 def Markdown.entity_lookup_3887 (name : String) : (Option String) :=
     if (String.beq name "toea") then (Option.some "⤨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3888 (name : String) : (Option String) :=
     if (String.beq name "top") then (Option.some "⊤") else Option.none
-#[partial]
 def Markdown.entity_lookup_3889 (name : String) : (Option String) :=
     if (String.lt name "top") then (Markdown.entity_lookup_3887 name) else (Markdown.entity_lookup_3888 name)
-#[partial]
 def Markdown.entity_lookup_3890 (name : String) : (Option String) :=
     if (String.lt name "toea") then (Markdown.entity_lookup_3886 name) else (Markdown.entity_lookup_3889 name)
-#[partial]
 def Markdown.entity_lookup_3891 (name : String) : (Option String) :=
     if (String.lt name "timesd") then (Markdown.entity_lookup_3883 name) else (Markdown.entity_lookup_3890 name)
-#[partial]
 def Markdown.entity_lookup_3892 (name : String) : (Option String) :=
     if (String.beq name "topbot") then (Option.some "⌶") else Option.none
-#[partial]
 def Markdown.entity_lookup_3893 (name : String) : (Option String) :=
     if (String.beq name "topcir") then (Option.some "⫱") else Option.none
-#[partial]
 def Markdown.entity_lookup_3894 (name : String) : (Option String) :=
     if (String.lt name "topcir") then (Markdown.entity_lookup_3892 name) else (Markdown.entity_lookup_3893 name)
-#[partial]
 def Markdown.entity_lookup_3895 (name : String) : (Option String) :=
     if (String.beq name "topf") then (Option.some "𝕥") else Option.none
-#[partial]
 def Markdown.entity_lookup_3896 (name : String) : (Option String) :=
     if (String.beq name "topfork") then (Option.some "⫚") else Option.none
-#[partial]
 def Markdown.entity_lookup_3897 (name : String) : (Option String) :=
     if (String.lt name "topfork") then (Markdown.entity_lookup_3895 name) else (Markdown.entity_lookup_3896 name)
-#[partial]
 def Markdown.entity_lookup_3898 (name : String) : (Option String) :=
     if (String.lt name "topf") then (Markdown.entity_lookup_3894 name) else (Markdown.entity_lookup_3897 name)
-#[partial]
 def Markdown.entity_lookup_3899 (name : String) : (Option String) :=
     if (String.beq name "tosa") then (Option.some "⤩") else Option.none
-#[partial]
 def Markdown.entity_lookup_3900 (name : String) : (Option String) :=
     if (String.beq name "tprime") then (Option.some "‴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3901 (name : String) : (Option String) :=
     if (String.lt name "tprime") then (Markdown.entity_lookup_3899 name) else (Markdown.entity_lookup_3900 name)
-#[partial]
 def Markdown.entity_lookup_3902 (name : String) : (Option String) :=
     if (String.beq name "trade") then (Option.some "™") else Option.none
-#[partial]
 def Markdown.entity_lookup_3903 (name : String) : (Option String) :=
     if (String.beq name "triangle") then (Option.some "▵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3904 (name : String) : (Option String) :=
     if (String.beq name "triangledown") then (Option.some "▿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3905 (name : String) : (Option String) :=
     if (String.lt name "triangledown") then (Markdown.entity_lookup_3903 name) else (Markdown.entity_lookup_3904 name)
-#[partial]
 def Markdown.entity_lookup_3906 (name : String) : (Option String) :=
     if (String.lt name "triangle") then (Markdown.entity_lookup_3902 name) else (Markdown.entity_lookup_3905 name)
-#[partial]
 def Markdown.entity_lookup_3907 (name : String) : (Option String) :=
     if (String.lt name "trade") then (Markdown.entity_lookup_3901 name) else (Markdown.entity_lookup_3906 name)
-#[partial]
 def Markdown.entity_lookup_3908 (name : String) : (Option String) :=
     if (String.lt name "tosa") then (Markdown.entity_lookup_3898 name) else (Markdown.entity_lookup_3907 name)
-#[partial]
 def Markdown.entity_lookup_3909 (name : String) : (Option String) :=
     if (String.lt name "topbot") then (Markdown.entity_lookup_3891 name) else (Markdown.entity_lookup_3908 name)
-#[partial]
 def Markdown.entity_lookup_3910 (name : String) : (Option String) :=
     if (String.lt name "tilde") then (Markdown.entity_lookup_3876 name) else (Markdown.entity_lookup_3909 name)
-#[partial]
 def Markdown.entity_lookup_3911 (name : String) : (Option String) :=
     if (String.beq name "triangleleft") then (Option.some "◃") else Option.none
-#[partial]
 def Markdown.entity_lookup_3912 (name : String) : (Option String) :=
     if (String.beq name "trianglelefteq") then (Option.some "⊴") else Option.none
-#[partial]
 def Markdown.entity_lookup_3913 (name : String) : (Option String) :=
     if (String.lt name "trianglelefteq") then (Markdown.entity_lookup_3911 name) else (Markdown.entity_lookup_3912 name)
-#[partial]
 def Markdown.entity_lookup_3914 (name : String) : (Option String) :=
     if (String.beq name "triangleq") then (Option.some "≜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3915 (name : String) : (Option String) :=
     if (String.beq name "triangleright") then (Option.some "▹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3916 (name : String) : (Option String) :=
     if (String.lt name "triangleright") then (Markdown.entity_lookup_3914 name) else (Markdown.entity_lookup_3915 name)
-#[partial]
 def Markdown.entity_lookup_3917 (name : String) : (Option String) :=
     if (String.lt name "triangleq") then (Markdown.entity_lookup_3913 name) else (Markdown.entity_lookup_3916 name)
-#[partial]
 def Markdown.entity_lookup_3918 (name : String) : (Option String) :=
     if (String.beq name "trianglerighteq") then (Option.some "⊵") else Option.none
-#[partial]
 def Markdown.entity_lookup_3919 (name : String) : (Option String) :=
     if (String.beq name "tridot") then (Option.some "◬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3920 (name : String) : (Option String) :=
     if (String.lt name "tridot") then (Markdown.entity_lookup_3918 name) else (Markdown.entity_lookup_3919 name)
-#[partial]
 def Markdown.entity_lookup_3921 (name : String) : (Option String) :=
     if (String.beq name "trie") then (Option.some "≜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3922 (name : String) : (Option String) :=
     if (String.beq name "triminus") then (Option.some "⨺") else Option.none
-#[partial]
 def Markdown.entity_lookup_3923 (name : String) : (Option String) :=
     if (String.lt name "triminus") then (Markdown.entity_lookup_3921 name) else (Markdown.entity_lookup_3922 name)
-#[partial]
 def Markdown.entity_lookup_3924 (name : String) : (Option String) :=
     if (String.lt name "trie") then (Markdown.entity_lookup_3920 name) else (Markdown.entity_lookup_3923 name)
-#[partial]
 def Markdown.entity_lookup_3925 (name : String) : (Option String) :=
     if (String.lt name "trianglerighteq") then (Markdown.entity_lookup_3917 name) else (Markdown.entity_lookup_3924 name)
-#[partial]
 def Markdown.entity_lookup_3926 (name : String) : (Option String) :=
     if (String.beq name "triplus") then (Option.some "⨹") else Option.none
-#[partial]
 def Markdown.entity_lookup_3927 (name : String) : (Option String) :=
     if (String.beq name "trisb") then (Option.some "⧍") else Option.none
-#[partial]
 def Markdown.entity_lookup_3928 (name : String) : (Option String) :=
     if (String.lt name "trisb") then (Markdown.entity_lookup_3926 name) else (Markdown.entity_lookup_3927 name)
-#[partial]
 def Markdown.entity_lookup_3929 (name : String) : (Option String) :=
     if (String.beq name "tritime") then (Option.some "⨻") else Option.none
-#[partial]
 def Markdown.entity_lookup_3930 (name : String) : (Option String) :=
     if (String.beq name "trpezium") then (Option.some "⏢") else Option.none
-#[partial]
 def Markdown.entity_lookup_3931 (name : String) : (Option String) :=
     if (String.lt name "trpezium") then (Markdown.entity_lookup_3929 name) else (Markdown.entity_lookup_3930 name)
-#[partial]
 def Markdown.entity_lookup_3932 (name : String) : (Option String) :=
     if (String.lt name "tritime") then (Markdown.entity_lookup_3928 name) else (Markdown.entity_lookup_3931 name)
-#[partial]
 def Markdown.entity_lookup_3933 (name : String) : (Option String) :=
     if (String.beq name "tscr") then (Option.some "𝓉") else Option.none
-#[partial]
 def Markdown.entity_lookup_3934 (name : String) : (Option String) :=
     if (String.beq name "tscy") then (Option.some "ц") else Option.none
-#[partial]
 def Markdown.entity_lookup_3935 (name : String) : (Option String) :=
     if (String.lt name "tscy") then (Markdown.entity_lookup_3933 name) else (Markdown.entity_lookup_3934 name)
-#[partial]
 def Markdown.entity_lookup_3936 (name : String) : (Option String) :=
     if (String.beq name "tshcy") then (Option.some "ћ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3937 (name : String) : (Option String) :=
     if (String.beq name "tstrok") then (Option.some "ŧ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3938 (name : String) : (Option String) :=
     if (String.beq name "twixt") then (Option.some "≬") else Option.none
-#[partial]
 def Markdown.entity_lookup_3939 (name : String) : (Option String) :=
     if (String.lt name "twixt") then (Markdown.entity_lookup_3937 name) else (Markdown.entity_lookup_3938 name)
-#[partial]
 def Markdown.entity_lookup_3940 (name : String) : (Option String) :=
     if (String.lt name "tstrok") then (Markdown.entity_lookup_3936 name) else (Markdown.entity_lookup_3939 name)
-#[partial]
 def Markdown.entity_lookup_3941 (name : String) : (Option String) :=
     if (String.lt name "tshcy") then (Markdown.entity_lookup_3935 name) else (Markdown.entity_lookup_3940 name)
-#[partial]
 def Markdown.entity_lookup_3942 (name : String) : (Option String) :=
     if (String.lt name "tscr") then (Markdown.entity_lookup_3932 name) else (Markdown.entity_lookup_3941 name)
-#[partial]
 def Markdown.entity_lookup_3943 (name : String) : (Option String) :=
     if (String.lt name "triplus") then (Markdown.entity_lookup_3925 name) else (Markdown.entity_lookup_3942 name)
-#[partial]
 def Markdown.entity_lookup_3944 (name : String) : (Option String) :=
     if (String.beq name "twoheadleftarrow") then (Option.some "↞") else Option.none
-#[partial]
 def Markdown.entity_lookup_3945 (name : String) : (Option String) :=
     if (String.beq name "twoheadrightarrow") then (Option.some "↠") else Option.none
-#[partial]
 def Markdown.entity_lookup_3946 (name : String) : (Option String) :=
     if (String.lt name "twoheadrightarrow") then (Markdown.entity_lookup_3944 name) else (Markdown.entity_lookup_3945 name)
-#[partial]
 def Markdown.entity_lookup_3947 (name : String) : (Option String) :=
     if (String.beq name "uArr") then (Option.some "⇑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3948 (name : String) : (Option String) :=
     if (String.beq name "uHar") then (Option.some "⥣") else Option.none
-#[partial]
 def Markdown.entity_lookup_3949 (name : String) : (Option String) :=
     if (String.lt name "uHar") then (Markdown.entity_lookup_3947 name) else (Markdown.entity_lookup_3948 name)
-#[partial]
 def Markdown.entity_lookup_3950 (name : String) : (Option String) :=
     if (String.lt name "uArr") then (Markdown.entity_lookup_3946 name) else (Markdown.entity_lookup_3949 name)
-#[partial]
 def Markdown.entity_lookup_3951 (name : String) : (Option String) :=
     if (String.beq name "uacute") then (Option.some "ú") else Option.none
-#[partial]
 def Markdown.entity_lookup_3952 (name : String) : (Option String) :=
     if (String.beq name "uarr") then (Option.some "↑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3953 (name : String) : (Option String) :=
     if (String.lt name "uarr") then (Markdown.entity_lookup_3951 name) else (Markdown.entity_lookup_3952 name)
-#[partial]
 def Markdown.entity_lookup_3954 (name : String) : (Option String) :=
     if (String.beq name "ubrcy") then (Option.some "ў") else Option.none
-#[partial]
 def Markdown.entity_lookup_3955 (name : String) : (Option String) :=
     if (String.beq name "ubreve") then (Option.some "ŭ") else Option.none
-#[partial]
 def Markdown.entity_lookup_3956 (name : String) : (Option String) :=
     if (String.lt name "ubreve") then (Markdown.entity_lookup_3954 name) else (Markdown.entity_lookup_3955 name)
-#[partial]
 def Markdown.entity_lookup_3957 (name : String) : (Option String) :=
     if (String.lt name "ubrcy") then (Markdown.entity_lookup_3953 name) else (Markdown.entity_lookup_3956 name)
-#[partial]
 def Markdown.entity_lookup_3958 (name : String) : (Option String) :=
     if (String.lt name "uacute") then (Markdown.entity_lookup_3950 name) else (Markdown.entity_lookup_3957 name)
-#[partial]
 def Markdown.entity_lookup_3959 (name : String) : (Option String) :=
     if (String.beq name "ucirc") then (Option.some "û") else Option.none
-#[partial]
 def Markdown.entity_lookup_3960 (name : String) : (Option String) :=
     if (String.beq name "ucy") then (Option.some "у") else Option.none
-#[partial]
 def Markdown.entity_lookup_3961 (name : String) : (Option String) :=
     if (String.lt name "ucy") then (Markdown.entity_lookup_3959 name) else (Markdown.entity_lookup_3960 name)
-#[partial]
 def Markdown.entity_lookup_3962 (name : String) : (Option String) :=
     if (String.beq name "udarr") then (Option.some "⇅") else Option.none
-#[partial]
 def Markdown.entity_lookup_3963 (name : String) : (Option String) :=
     if (String.beq name "udblac") then (Option.some "ű") else Option.none
-#[partial]
 def Markdown.entity_lookup_3964 (name : String) : (Option String) :=
     if (String.lt name "udblac") then (Markdown.entity_lookup_3962 name) else (Markdown.entity_lookup_3963 name)
-#[partial]
 def Markdown.entity_lookup_3965 (name : String) : (Option String) :=
     if (String.lt name "udarr") then (Markdown.entity_lookup_3961 name) else (Markdown.entity_lookup_3964 name)
-#[partial]
 def Markdown.entity_lookup_3966 (name : String) : (Option String) :=
     if (String.beq name "udhar") then (Option.some "⥮") else Option.none
-#[partial]
 def Markdown.entity_lookup_3967 (name : String) : (Option String) :=
     if (String.beq name "ufisht") then (Option.some "⥾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3968 (name : String) : (Option String) :=
     if (String.lt name "ufisht") then (Markdown.entity_lookup_3966 name) else (Markdown.entity_lookup_3967 name)
-#[partial]
 def Markdown.entity_lookup_3969 (name : String) : (Option String) :=
     if (String.beq name "ufr") then (Option.some "𝔲") else Option.none
-#[partial]
 def Markdown.entity_lookup_3970 (name : String) : (Option String) :=
     if (String.beq name "ugrave") then (Option.some "ù") else Option.none
-#[partial]
 def Markdown.entity_lookup_3971 (name : String) : (Option String) :=
     if (String.beq name "uharl") then (Option.some "↿") else Option.none
-#[partial]
 def Markdown.entity_lookup_3972 (name : String) : (Option String) :=
     if (String.lt name "uharl") then (Markdown.entity_lookup_3970 name) else (Markdown.entity_lookup_3971 name)
-#[partial]
 def Markdown.entity_lookup_3973 (name : String) : (Option String) :=
     if (String.lt name "ugrave") then (Markdown.entity_lookup_3969 name) else (Markdown.entity_lookup_3972 name)
-#[partial]
 def Markdown.entity_lookup_3974 (name : String) : (Option String) :=
     if (String.lt name "ufr") then (Markdown.entity_lookup_3968 name) else (Markdown.entity_lookup_3973 name)
-#[partial]
 def Markdown.entity_lookup_3975 (name : String) : (Option String) :=
     if (String.lt name "udhar") then (Markdown.entity_lookup_3965 name) else (Markdown.entity_lookup_3974 name)
-#[partial]
 def Markdown.entity_lookup_3976 (name : String) : (Option String) :=
     if (String.lt name "ucirc") then (Markdown.entity_lookup_3958 name) else (Markdown.entity_lookup_3975 name)
-#[partial]
 def Markdown.entity_lookup_3977 (name : String) : (Option String) :=
     if (String.lt name "twoheadleftarrow") then (Markdown.entity_lookup_3943 name) else (Markdown.entity_lookup_3976 name)
-#[partial]
 def Markdown.entity_lookup_3978 (name : String) : (Option String) :=
     if (String.lt name "triangleleft") then (Markdown.entity_lookup_3910 name) else (Markdown.entity_lookup_3977 name)
-#[partial]
 def Markdown.entity_lookup_3979 (name : String) : (Option String) :=
     if (String.lt name "tcedil") then (Markdown.entity_lookup_3845 name) else (Markdown.entity_lookup_3978 name)
-#[partial]
 def Markdown.entity_lookup_3980 (name : String) : (Option String) :=
     if (String.beq name "uharr") then (Option.some "↾") else Option.none
-#[partial]
 def Markdown.entity_lookup_3981 (name : String) : (Option String) :=
     if (String.beq name "uhblk") then (Option.some "▀") else Option.none
-#[partial]
 def Markdown.entity_lookup_3982 (name : String) : (Option String) :=
     if (String.lt name "uhblk") then (Markdown.entity_lookup_3980 name) else (Markdown.entity_lookup_3981 name)
-#[partial]
 def Markdown.entity_lookup_3983 (name : String) : (Option String) :=
     if (String.beq name "ulcorn") then (Option.some "⌜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3984 (name : String) : (Option String) :=
     if (String.beq name "ulcorner") then (Option.some "⌜") else Option.none
-#[partial]
 def Markdown.entity_lookup_3985 (name : String) : (Option String) :=
     if (String.lt name "ulcorner") then (Markdown.entity_lookup_3983 name) else (Markdown.entity_lookup_3984 name)
-#[partial]
 def Markdown.entity_lookup_3986 (name : String) : (Option String) :=
     if (String.lt name "ulcorn") then (Markdown.entity_lookup_3982 name) else (Markdown.entity_lookup_3985 name)
-#[partial]
 def Markdown.entity_lookup_3987 (name : String) : (Option String) :=
     if (String.beq name "ulcrop") then (Option.some "⌏") else Option.none
-#[partial]
 def Markdown.entity_lookup_3988 (name : String) : (Option String) :=
     if (String.beq name "ultri") then (Option.some "◸") else Option.none
-#[partial]
 def Markdown.entity_lookup_3989 (name : String) : (Option String) :=
     if (String.lt name "ultri") then (Markdown.entity_lookup_3987 name) else (Markdown.entity_lookup_3988 name)
-#[partial]
 def Markdown.entity_lookup_3990 (name : String) : (Option String) :=
     if (String.beq name "umacr") then (Option.some "ū") else Option.none
-#[partial]
 def Markdown.entity_lookup_3991 (name : String) : (Option String) :=
     if (String.beq name "uml") then (Option.some "¨") else Option.none
-#[partial]
 def Markdown.entity_lookup_3992 (name : String) : (Option String) :=
     if (String.lt name "uml") then (Markdown.entity_lookup_3990 name) else (Markdown.entity_lookup_3991 name)
-#[partial]
 def Markdown.entity_lookup_3993 (name : String) : (Option String) :=
     if (String.lt name "umacr") then (Markdown.entity_lookup_3989 name) else (Markdown.entity_lookup_3992 name)
-#[partial]
 def Markdown.entity_lookup_3994 (name : String) : (Option String) :=
     if (String.lt name "ulcrop") then (Markdown.entity_lookup_3986 name) else (Markdown.entity_lookup_3993 name)
-#[partial]
 def Markdown.entity_lookup_3995 (name : String) : (Option String) :=
     if (String.beq name "uogon") then (Option.some "ų") else Option.none
-#[partial]
 def Markdown.entity_lookup_3996 (name : String) : (Option String) :=
     if (String.beq name "uopf") then (Option.some "𝕦") else Option.none
-#[partial]
 def Markdown.entity_lookup_3997 (name : String) : (Option String) :=
     if (String.lt name "uopf") then (Markdown.entity_lookup_3995 name) else (Markdown.entity_lookup_3996 name)
-#[partial]
 def Markdown.entity_lookup_3998 (name : String) : (Option String) :=
     if (String.beq name "uparrow") then (Option.some "↑") else Option.none
-#[partial]
 def Markdown.entity_lookup_3999 (name : String) : (Option String) :=
     if (String.beq name "updownarrow") then (Option.some "↕") else Option.none
-#[partial]
 def Markdown.entity_lookup_4000 (name : String) : (Option String) :=
     if (String.lt name "updownarrow") then (Markdown.entity_lookup_3998 name) else (Markdown.entity_lookup_3999 name)
-#[partial]
 def Markdown.entity_lookup_4001 (name : String) : (Option String) :=
     if (String.lt name "uparrow") then (Markdown.entity_lookup_3997 name) else (Markdown.entity_lookup_4000 name)
-#[partial]
 def Markdown.entity_lookup_4002 (name : String) : (Option String) :=
     if (String.beq name "upharpoonleft") then (Option.some "↿") else Option.none
-#[partial]
 def Markdown.entity_lookup_4003 (name : String) : (Option String) :=
     if (String.beq name "upharpoonright") then (Option.some "↾") else Option.none
-#[partial]
 def Markdown.entity_lookup_4004 (name : String) : (Option String) :=
     if (String.lt name "upharpoonright") then (Markdown.entity_lookup_4002 name) else (Markdown.entity_lookup_4003 name)
-#[partial]
 def Markdown.entity_lookup_4005 (name : String) : (Option String) :=
     if (String.beq name "uplus") then (Option.some "⊎") else Option.none
-#[partial]
 def Markdown.entity_lookup_4006 (name : String) : (Option String) :=
     if (String.beq name "upsi") then (Option.some "υ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4007 (name : String) : (Option String) :=
     if (String.lt name "upsi") then (Markdown.entity_lookup_4005 name) else (Markdown.entity_lookup_4006 name)
-#[partial]
 def Markdown.entity_lookup_4008 (name : String) : (Option String) :=
     if (String.lt name "uplus") then (Markdown.entity_lookup_4004 name) else (Markdown.entity_lookup_4007 name)
-#[partial]
 def Markdown.entity_lookup_4009 (name : String) : (Option String) :=
     if (String.lt name "upharpoonleft") then (Markdown.entity_lookup_4001 name) else (Markdown.entity_lookup_4008 name)
-#[partial]
 def Markdown.entity_lookup_4010 (name : String) : (Option String) :=
     if (String.lt name "uogon") then (Markdown.entity_lookup_3994 name) else (Markdown.entity_lookup_4009 name)
-#[partial]
 def Markdown.entity_lookup_4011 (name : String) : (Option String) :=
     if (String.beq name "upsih") then (Option.some "ϒ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4012 (name : String) : (Option String) :=
     if (String.beq name "upsilon") then (Option.some "υ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4013 (name : String) : (Option String) :=
     if (String.lt name "upsilon") then (Markdown.entity_lookup_4011 name) else (Markdown.entity_lookup_4012 name)
-#[partial]
 def Markdown.entity_lookup_4014 (name : String) : (Option String) :=
     if (String.beq name "upuparrows") then (Option.some "⇈") else Option.none
-#[partial]
 def Markdown.entity_lookup_4015 (name : String) : (Option String) :=
     if (String.beq name "urcorn") then (Option.some "⌝") else Option.none
-#[partial]
 def Markdown.entity_lookup_4016 (name : String) : (Option String) :=
     if (String.lt name "urcorn") then (Markdown.entity_lookup_4014 name) else (Markdown.entity_lookup_4015 name)
-#[partial]
 def Markdown.entity_lookup_4017 (name : String) : (Option String) :=
     if (String.lt name "upuparrows") then (Markdown.entity_lookup_4013 name) else (Markdown.entity_lookup_4016 name)
-#[partial]
 def Markdown.entity_lookup_4018 (name : String) : (Option String) :=
     if (String.beq name "urcorner") then (Option.some "⌝") else Option.none
-#[partial]
 def Markdown.entity_lookup_4019 (name : String) : (Option String) :=
     if (String.beq name "urcrop") then (Option.some "⌎") else Option.none
-#[partial]
 def Markdown.entity_lookup_4020 (name : String) : (Option String) :=
     if (String.lt name "urcrop") then (Markdown.entity_lookup_4018 name) else (Markdown.entity_lookup_4019 name)
-#[partial]
 def Markdown.entity_lookup_4021 (name : String) : (Option String) :=
     if (String.beq name "uring") then (Option.some "ů") else Option.none
-#[partial]
 def Markdown.entity_lookup_4022 (name : String) : (Option String) :=
     if (String.beq name "urtri") then (Option.some "◹") else Option.none
-#[partial]
 def Markdown.entity_lookup_4023 (name : String) : (Option String) :=
     if (String.lt name "urtri") then (Markdown.entity_lookup_4021 name) else (Markdown.entity_lookup_4022 name)
-#[partial]
 def Markdown.entity_lookup_4024 (name : String) : (Option String) :=
     if (String.lt name "uring") then (Markdown.entity_lookup_4020 name) else (Markdown.entity_lookup_4023 name)
-#[partial]
 def Markdown.entity_lookup_4025 (name : String) : (Option String) :=
     if (String.lt name "urcorner") then (Markdown.entity_lookup_4017 name) else (Markdown.entity_lookup_4024 name)
-#[partial]
 def Markdown.entity_lookup_4026 (name : String) : (Option String) :=
     if (String.beq name "uscr") then (Option.some "𝓊") else Option.none
-#[partial]
 def Markdown.entity_lookup_4027 (name : String) : (Option String) :=
     if (String.beq name "utdot") then (Option.some "⋰") else Option.none
-#[partial]
 def Markdown.entity_lookup_4028 (name : String) : (Option String) :=
     if (String.lt name "utdot") then (Markdown.entity_lookup_4026 name) else (Markdown.entity_lookup_4027 name)
-#[partial]
 def Markdown.entity_lookup_4029 (name : String) : (Option String) :=
     if (String.beq name "utilde") then (Option.some "ũ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4030 (name : String) : (Option String) :=
     if (String.beq name "utri") then (Option.some "▵") else Option.none
-#[partial]
 def Markdown.entity_lookup_4031 (name : String) : (Option String) :=
     if (String.lt name "utri") then (Markdown.entity_lookup_4029 name) else (Markdown.entity_lookup_4030 name)
-#[partial]
 def Markdown.entity_lookup_4032 (name : String) : (Option String) :=
     if (String.lt name "utilde") then (Markdown.entity_lookup_4028 name) else (Markdown.entity_lookup_4031 name)
-#[partial]
 def Markdown.entity_lookup_4033 (name : String) : (Option String) :=
     if (String.beq name "utrif") then (Option.some "▴") else Option.none
-#[partial]
 def Markdown.entity_lookup_4034 (name : String) : (Option String) :=
     if (String.beq name "uuarr") then (Option.some "⇈") else Option.none
-#[partial]
 def Markdown.entity_lookup_4035 (name : String) : (Option String) :=
     if (String.lt name "uuarr") then (Markdown.entity_lookup_4033 name) else (Markdown.entity_lookup_4034 name)
-#[partial]
 def Markdown.entity_lookup_4036 (name : String) : (Option String) :=
     if (String.beq name "uuml") then (Option.some "ü") else Option.none
-#[partial]
 def Markdown.entity_lookup_4037 (name : String) : (Option String) :=
     if (String.beq name "uwangle") then (Option.some "⦧") else Option.none
-#[partial]
 def Markdown.entity_lookup_4038 (name : String) : (Option String) :=
     if (String.beq name "vArr") then (Option.some "⇕") else Option.none
-#[partial]
 def Markdown.entity_lookup_4039 (name : String) : (Option String) :=
     if (String.lt name "vArr") then (Markdown.entity_lookup_4037 name) else (Markdown.entity_lookup_4038 name)
-#[partial]
 def Markdown.entity_lookup_4040 (name : String) : (Option String) :=
     if (String.lt name "uwangle") then (Markdown.entity_lookup_4036 name) else (Markdown.entity_lookup_4039 name)
-#[partial]
 def Markdown.entity_lookup_4041 (name : String) : (Option String) :=
     if (String.lt name "uuml") then (Markdown.entity_lookup_4035 name) else (Markdown.entity_lookup_4040 name)
-#[partial]
 def Markdown.entity_lookup_4042 (name : String) : (Option String) :=
     if (String.lt name "utrif") then (Markdown.entity_lookup_4032 name) else (Markdown.entity_lookup_4041 name)
-#[partial]
 def Markdown.entity_lookup_4043 (name : String) : (Option String) :=
     if (String.lt name "uscr") then (Markdown.entity_lookup_4025 name) else (Markdown.entity_lookup_4042 name)
-#[partial]
 def Markdown.entity_lookup_4044 (name : String) : (Option String) :=
     if (String.lt name "upsih") then (Markdown.entity_lookup_4010 name) else (Markdown.entity_lookup_4043 name)
-#[partial]
 def Markdown.entity_lookup_4045 (name : String) : (Option String) :=
     if (String.beq name "vBar") then (Option.some "⫨") else Option.none
-#[partial]
 def Markdown.entity_lookup_4046 (name : String) : (Option String) :=
     if (String.beq name "vBarv") then (Option.some "⫩") else Option.none
-#[partial]
 def Markdown.entity_lookup_4047 (name : String) : (Option String) :=
     if (String.lt name "vBarv") then (Markdown.entity_lookup_4045 name) else (Markdown.entity_lookup_4046 name)
-#[partial]
 def Markdown.entity_lookup_4048 (name : String) : (Option String) :=
     if (String.beq name "vDash") then (Option.some "⊨") else Option.none
-#[partial]
 def Markdown.entity_lookup_4049 (name : String) : (Option String) :=
     if (String.beq name "vangrt") then (Option.some "⦜") else Option.none
-#[partial]
 def Markdown.entity_lookup_4050 (name : String) : (Option String) :=
     if (String.lt name "vangrt") then (Markdown.entity_lookup_4048 name) else (Markdown.entity_lookup_4049 name)
-#[partial]
 def Markdown.entity_lookup_4051 (name : String) : (Option String) :=
     if (String.lt name "vDash") then (Markdown.entity_lookup_4047 name) else (Markdown.entity_lookup_4050 name)
-#[partial]
 def Markdown.entity_lookup_4052 (name : String) : (Option String) :=
     if (String.beq name "varepsilon") then (Option.some "ϵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4053 (name : String) : (Option String) :=
     if (String.beq name "varkappa") then (Option.some "ϰ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4054 (name : String) : (Option String) :=
     if (String.lt name "varkappa") then (Markdown.entity_lookup_4052 name) else (Markdown.entity_lookup_4053 name)
-#[partial]
 def Markdown.entity_lookup_4055 (name : String) : (Option String) :=
     if (String.beq name "varnothing") then (Option.some "∅") else Option.none
-#[partial]
 def Markdown.entity_lookup_4056 (name : String) : (Option String) :=
     if (String.beq name "varphi") then (Option.some "ϕ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4057 (name : String) : (Option String) :=
     if (String.lt name "varphi") then (Markdown.entity_lookup_4055 name) else (Markdown.entity_lookup_4056 name)
-#[partial]
 def Markdown.entity_lookup_4058 (name : String) : (Option String) :=
     if (String.lt name "varnothing") then (Markdown.entity_lookup_4054 name) else (Markdown.entity_lookup_4057 name)
-#[partial]
 def Markdown.entity_lookup_4059 (name : String) : (Option String) :=
     if (String.lt name "varepsilon") then (Markdown.entity_lookup_4051 name) else (Markdown.entity_lookup_4058 name)
-#[partial]
 def Markdown.entity_lookup_4060 (name : String) : (Option String) :=
     if (String.beq name "varpi") then (Option.some "ϖ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4061 (name : String) : (Option String) :=
     if (String.beq name "varpropto") then (Option.some "∝") else Option.none
-#[partial]
 def Markdown.entity_lookup_4062 (name : String) : (Option String) :=
     if (String.lt name "varpropto") then (Markdown.entity_lookup_4060 name) else (Markdown.entity_lookup_4061 name)
-#[partial]
 def Markdown.entity_lookup_4063 (name : String) : (Option String) :=
     if (String.beq name "varr") then (Option.some "↕") else Option.none
-#[partial]
 def Markdown.entity_lookup_4064 (name : String) : (Option String) :=
     if (String.beq name "varrho") then (Option.some "ϱ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4065 (name : String) : (Option String) :=
     if (String.lt name "varrho") then (Markdown.entity_lookup_4063 name) else (Markdown.entity_lookup_4064 name)
-#[partial]
 def Markdown.entity_lookup_4066 (name : String) : (Option String) :=
     if (String.lt name "varr") then (Markdown.entity_lookup_4062 name) else (Markdown.entity_lookup_4065 name)
-#[partial]
 def Markdown.entity_lookup_4067 (name : String) : (Option String) :=
     if (String.beq name "varsigma") then (Option.some "ς") else Option.none
-#[partial]
 def Markdown.entity_lookup_4068 (name : String) : (Option String) :=
     if (String.beq name "varsubsetneq") then (Option.some "⊊︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4069 (name : String) : (Option String) :=
     if (String.lt name "varsubsetneq") then (Markdown.entity_lookup_4067 name) else (Markdown.entity_lookup_4068 name)
-#[partial]
 def Markdown.entity_lookup_4070 (name : String) : (Option String) :=
     if (String.beq name "varsubsetneqq") then (Option.some "⫋︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4071 (name : String) : (Option String) :=
     if (String.beq name "varsupsetneq") then (Option.some "⊋︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4072 (name : String) : (Option String) :=
     if (String.lt name "varsupsetneq") then (Markdown.entity_lookup_4070 name) else (Markdown.entity_lookup_4071 name)
-#[partial]
 def Markdown.entity_lookup_4073 (name : String) : (Option String) :=
     if (String.lt name "varsubsetneqq") then (Markdown.entity_lookup_4069 name) else (Markdown.entity_lookup_4072 name)
-#[partial]
 def Markdown.entity_lookup_4074 (name : String) : (Option String) :=
     if (String.lt name "varsigma") then (Markdown.entity_lookup_4066 name) else (Markdown.entity_lookup_4073 name)
-#[partial]
 def Markdown.entity_lookup_4075 (name : String) : (Option String) :=
     if (String.lt name "varpi") then (Markdown.entity_lookup_4059 name) else (Markdown.entity_lookup_4074 name)
-#[partial]
 def Markdown.entity_lookup_4076 (name : String) : (Option String) :=
     if (String.beq name "varsupsetneqq") then (Option.some "⫌︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4077 (name : String) : (Option String) :=
     if (String.beq name "vartheta") then (Option.some "ϑ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4078 (name : String) : (Option String) :=
     if (String.lt name "vartheta") then (Markdown.entity_lookup_4076 name) else (Markdown.entity_lookup_4077 name)
-#[partial]
 def Markdown.entity_lookup_4079 (name : String) : (Option String) :=
     if (String.beq name "vartriangleleft") then (Option.some "⊲") else Option.none
-#[partial]
 def Markdown.entity_lookup_4080 (name : String) : (Option String) :=
     if (String.beq name "vartriangleright") then (Option.some "⊳") else Option.none
-#[partial]
 def Markdown.entity_lookup_4081 (name : String) : (Option String) :=
     if (String.lt name "vartriangleright") then (Markdown.entity_lookup_4079 name) else (Markdown.entity_lookup_4080 name)
-#[partial]
 def Markdown.entity_lookup_4082 (name : String) : (Option String) :=
     if (String.lt name "vartriangleleft") then (Markdown.entity_lookup_4078 name) else (Markdown.entity_lookup_4081 name)
-#[partial]
 def Markdown.entity_lookup_4083 (name : String) : (Option String) :=
     if (String.beq name "vcy") then (Option.some "в") else Option.none
-#[partial]
 def Markdown.entity_lookup_4084 (name : String) : (Option String) :=
     if (String.beq name "vdash") then (Option.some "⊢") else Option.none
-#[partial]
 def Markdown.entity_lookup_4085 (name : String) : (Option String) :=
     if (String.lt name "vdash") then (Markdown.entity_lookup_4083 name) else (Markdown.entity_lookup_4084 name)
-#[partial]
 def Markdown.entity_lookup_4086 (name : String) : (Option String) :=
     if (String.beq name "vee") then (Option.some "∨") else Option.none
-#[partial]
 def Markdown.entity_lookup_4087 (name : String) : (Option String) :=
     if (String.beq name "veebar") then (Option.some "⊻") else Option.none
-#[partial]
 def Markdown.entity_lookup_4088 (name : String) : (Option String) :=
     if (String.lt name "veebar") then (Markdown.entity_lookup_4086 name) else (Markdown.entity_lookup_4087 name)
-#[partial]
 def Markdown.entity_lookup_4089 (name : String) : (Option String) :=
     if (String.lt name "vee") then (Markdown.entity_lookup_4085 name) else (Markdown.entity_lookup_4088 name)
-#[partial]
 def Markdown.entity_lookup_4090 (name : String) : (Option String) :=
     if (String.lt name "vcy") then (Markdown.entity_lookup_4082 name) else (Markdown.entity_lookup_4089 name)
-#[partial]
 def Markdown.entity_lookup_4091 (name : String) : (Option String) :=
     if (String.beq name "veeeq") then (Option.some "≚") else Option.none
-#[partial]
 def Markdown.entity_lookup_4092 (name : String) : (Option String) :=
     if (String.beq name "vellip") then (Option.some "⋮") else Option.none
-#[partial]
 def Markdown.entity_lookup_4093 (name : String) : (Option String) :=
     if (String.lt name "vellip") then (Markdown.entity_lookup_4091 name) else (Markdown.entity_lookup_4092 name)
-#[partial]
 def Markdown.entity_lookup_4094 (name : String) : (Option String) :=
     if (String.beq name "verbar") then (Option.some "|") else Option.none
-#[partial]
 def Markdown.entity_lookup_4095 (name : String) : (Option String) :=
     if (String.beq name "vert") then (Option.some "|") else Option.none
-#[partial]
 def Markdown.entity_lookup_4096 (name : String) : (Option String) :=
     if (String.lt name "vert") then (Markdown.entity_lookup_4094 name) else (Markdown.entity_lookup_4095 name)
-#[partial]
 def Markdown.entity_lookup_4097 (name : String) : (Option String) :=
     if (String.lt name "verbar") then (Markdown.entity_lookup_4093 name) else (Markdown.entity_lookup_4096 name)
-#[partial]
 def Markdown.entity_lookup_4098 (name : String) : (Option String) :=
     if (String.beq name "vfr") then (Option.some "𝔳") else Option.none
-#[partial]
 def Markdown.entity_lookup_4099 (name : String) : (Option String) :=
     if (String.beq name "vltri") then (Option.some "⊲") else Option.none
-#[partial]
 def Markdown.entity_lookup_4100 (name : String) : (Option String) :=
     if (String.lt name "vltri") then (Markdown.entity_lookup_4098 name) else (Markdown.entity_lookup_4099 name)
-#[partial]
 def Markdown.entity_lookup_4101 (name : String) : (Option String) :=
     if (String.beq name "vnsub") then (Option.some "⊂⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_4102 (name : String) : (Option String) :=
     if (String.beq name "vnsup") then (Option.some "⊃⃒") else Option.none
-#[partial]
 def Markdown.entity_lookup_4103 (name : String) : (Option String) :=
     if (String.beq name "vopf") then (Option.some "𝕧") else Option.none
-#[partial]
 def Markdown.entity_lookup_4104 (name : String) : (Option String) :=
     if (String.lt name "vopf") then (Markdown.entity_lookup_4102 name) else (Markdown.entity_lookup_4103 name)
-#[partial]
 def Markdown.entity_lookup_4105 (name : String) : (Option String) :=
     if (String.lt name "vnsup") then (Markdown.entity_lookup_4101 name) else (Markdown.entity_lookup_4104 name)
-#[partial]
 def Markdown.entity_lookup_4106 (name : String) : (Option String) :=
     if (String.lt name "vnsub") then (Markdown.entity_lookup_4100 name) else (Markdown.entity_lookup_4105 name)
-#[partial]
 def Markdown.entity_lookup_4107 (name : String) : (Option String) :=
     if (String.lt name "vfr") then (Markdown.entity_lookup_4097 name) else (Markdown.entity_lookup_4106 name)
-#[partial]
 def Markdown.entity_lookup_4108 (name : String) : (Option String) :=
     if (String.lt name "veeeq") then (Markdown.entity_lookup_4090 name) else (Markdown.entity_lookup_4107 name)
-#[partial]
 def Markdown.entity_lookup_4109 (name : String) : (Option String) :=
     if (String.lt name "varsupsetneqq") then (Markdown.entity_lookup_4075 name) else (Markdown.entity_lookup_4108 name)
-#[partial]
 def Markdown.entity_lookup_4110 (name : String) : (Option String) :=
     if (String.lt name "vBar") then (Markdown.entity_lookup_4044 name) else (Markdown.entity_lookup_4109 name)
-#[partial]
 def Markdown.entity_lookup_4111 (name : String) : (Option String) :=
     if (String.beq name "vprop") then (Option.some "∝") else Option.none
-#[partial]
 def Markdown.entity_lookup_4112 (name : String) : (Option String) :=
     if (String.beq name "vrtri") then (Option.some "⊳") else Option.none
-#[partial]
 def Markdown.entity_lookup_4113 (name : String) : (Option String) :=
     if (String.lt name "vrtri") then (Markdown.entity_lookup_4111 name) else (Markdown.entity_lookup_4112 name)
-#[partial]
 def Markdown.entity_lookup_4114 (name : String) : (Option String) :=
     if (String.beq name "vscr") then (Option.some "𝓋") else Option.none
-#[partial]
 def Markdown.entity_lookup_4115 (name : String) : (Option String) :=
     if (String.beq name "vsubnE") then (Option.some "⫋︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4116 (name : String) : (Option String) :=
     if (String.lt name "vsubnE") then (Markdown.entity_lookup_4114 name) else (Markdown.entity_lookup_4115 name)
-#[partial]
 def Markdown.entity_lookup_4117 (name : String) : (Option String) :=
     if (String.lt name "vscr") then (Markdown.entity_lookup_4113 name) else (Markdown.entity_lookup_4116 name)
-#[partial]
 def Markdown.entity_lookup_4118 (name : String) : (Option String) :=
     if (String.beq name "vsubne") then (Option.some "⊊︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4119 (name : String) : (Option String) :=
     if (String.beq name "vsupnE") then (Option.some "⫌︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4120 (name : String) : (Option String) :=
     if (String.lt name "vsupnE") then (Markdown.entity_lookup_4118 name) else (Markdown.entity_lookup_4119 name)
-#[partial]
 def Markdown.entity_lookup_4121 (name : String) : (Option String) :=
     if (String.beq name "vsupne") then (Option.some "⊋︀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4122 (name : String) : (Option String) :=
     if (String.beq name "vzigzag") then (Option.some "⦚") else Option.none
-#[partial]
 def Markdown.entity_lookup_4123 (name : String) : (Option String) :=
     if (String.lt name "vzigzag") then (Markdown.entity_lookup_4121 name) else (Markdown.entity_lookup_4122 name)
-#[partial]
 def Markdown.entity_lookup_4124 (name : String) : (Option String) :=
     if (String.lt name "vsupne") then (Markdown.entity_lookup_4120 name) else (Markdown.entity_lookup_4123 name)
-#[partial]
 def Markdown.entity_lookup_4125 (name : String) : (Option String) :=
     if (String.lt name "vsubne") then (Markdown.entity_lookup_4117 name) else (Markdown.entity_lookup_4124 name)
-#[partial]
 def Markdown.entity_lookup_4126 (name : String) : (Option String) :=
     if (String.beq name "wcirc") then (Option.some "ŵ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4127 (name : String) : (Option String) :=
     if (String.beq name "wedbar") then (Option.some "⩟") else Option.none
-#[partial]
 def Markdown.entity_lookup_4128 (name : String) : (Option String) :=
     if (String.lt name "wedbar") then (Markdown.entity_lookup_4126 name) else (Markdown.entity_lookup_4127 name)
-#[partial]
 def Markdown.entity_lookup_4129 (name : String) : (Option String) :=
     if (String.beq name "wedge") then (Option.some "∧") else Option.none
-#[partial]
 def Markdown.entity_lookup_4130 (name : String) : (Option String) :=
     if (String.beq name "wedgeq") then (Option.some "≙") else Option.none
-#[partial]
 def Markdown.entity_lookup_4131 (name : String) : (Option String) :=
     if (String.lt name "wedgeq") then (Markdown.entity_lookup_4129 name) else (Markdown.entity_lookup_4130 name)
-#[partial]
 def Markdown.entity_lookup_4132 (name : String) : (Option String) :=
     if (String.lt name "wedge") then (Markdown.entity_lookup_4128 name) else (Markdown.entity_lookup_4131 name)
-#[partial]
 def Markdown.entity_lookup_4133 (name : String) : (Option String) :=
     if (String.beq name "weierp") then (Option.some "℘") else Option.none
-#[partial]
 def Markdown.entity_lookup_4134 (name : String) : (Option String) :=
     if (String.beq name "wfr") then (Option.some "𝔴") else Option.none
-#[partial]
 def Markdown.entity_lookup_4135 (name : String) : (Option String) :=
     if (String.lt name "wfr") then (Markdown.entity_lookup_4133 name) else (Markdown.entity_lookup_4134 name)
-#[partial]
 def Markdown.entity_lookup_4136 (name : String) : (Option String) :=
     if (String.beq name "wopf") then (Option.some "𝕨") else Option.none
-#[partial]
 def Markdown.entity_lookup_4137 (name : String) : (Option String) :=
     if (String.beq name "wp") then (Option.some "℘") else Option.none
-#[partial]
 def Markdown.entity_lookup_4138 (name : String) : (Option String) :=
     if (String.lt name "wp") then (Markdown.entity_lookup_4136 name) else (Markdown.entity_lookup_4137 name)
-#[partial]
 def Markdown.entity_lookup_4139 (name : String) : (Option String) :=
     if (String.lt name "wopf") then (Markdown.entity_lookup_4135 name) else (Markdown.entity_lookup_4138 name)
-#[partial]
 def Markdown.entity_lookup_4140 (name : String) : (Option String) :=
     if (String.lt name "weierp") then (Markdown.entity_lookup_4132 name) else (Markdown.entity_lookup_4139 name)
-#[partial]
 def Markdown.entity_lookup_4141 (name : String) : (Option String) :=
     if (String.lt name "wcirc") then (Markdown.entity_lookup_4125 name) else (Markdown.entity_lookup_4140 name)
-#[partial]
 def Markdown.entity_lookup_4142 (name : String) : (Option String) :=
     if (String.beq name "wr") then (Option.some "≀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4143 (name : String) : (Option String) :=
     if (String.beq name "wreath") then (Option.some "≀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4144 (name : String) : (Option String) :=
     if (String.lt name "wreath") then (Markdown.entity_lookup_4142 name) else (Markdown.entity_lookup_4143 name)
-#[partial]
 def Markdown.entity_lookup_4145 (name : String) : (Option String) :=
     if (String.beq name "wscr") then (Option.some "𝓌") else Option.none
-#[partial]
 def Markdown.entity_lookup_4146 (name : String) : (Option String) :=
     if (String.beq name "xcap") then (Option.some "⋂") else Option.none
-#[partial]
 def Markdown.entity_lookup_4147 (name : String) : (Option String) :=
     if (String.lt name "xcap") then (Markdown.entity_lookup_4145 name) else (Markdown.entity_lookup_4146 name)
-#[partial]
 def Markdown.entity_lookup_4148 (name : String) : (Option String) :=
     if (String.lt name "wscr") then (Markdown.entity_lookup_4144 name) else (Markdown.entity_lookup_4147 name)
-#[partial]
 def Markdown.entity_lookup_4149 (name : String) : (Option String) :=
     if (String.beq name "xcirc") then (Option.some "◯") else Option.none
-#[partial]
 def Markdown.entity_lookup_4150 (name : String) : (Option String) :=
     if (String.beq name "xcup") then (Option.some "⋃") else Option.none
-#[partial]
 def Markdown.entity_lookup_4151 (name : String) : (Option String) :=
     if (String.lt name "xcup") then (Markdown.entity_lookup_4149 name) else (Markdown.entity_lookup_4150 name)
-#[partial]
 def Markdown.entity_lookup_4152 (name : String) : (Option String) :=
     if (String.beq name "xdtri") then (Option.some "▽") else Option.none
-#[partial]
 def Markdown.entity_lookup_4153 (name : String) : (Option String) :=
     if (String.beq name "xfr") then (Option.some "𝔵") else Option.none
-#[partial]
 def Markdown.entity_lookup_4154 (name : String) : (Option String) :=
     if (String.lt name "xfr") then (Markdown.entity_lookup_4152 name) else (Markdown.entity_lookup_4153 name)
-#[partial]
 def Markdown.entity_lookup_4155 (name : String) : (Option String) :=
     if (String.lt name "xdtri") then (Markdown.entity_lookup_4151 name) else (Markdown.entity_lookup_4154 name)
-#[partial]
 def Markdown.entity_lookup_4156 (name : String) : (Option String) :=
     if (String.lt name "xcirc") then (Markdown.entity_lookup_4148 name) else (Markdown.entity_lookup_4155 name)
-#[partial]
 def Markdown.entity_lookup_4157 (name : String) : (Option String) :=
     if (String.beq name "xhArr") then (Option.some "⟺") else Option.none
-#[partial]
 def Markdown.entity_lookup_4158 (name : String) : (Option String) :=
     if (String.beq name "xharr") then (Option.some "⟷") else Option.none
-#[partial]
 def Markdown.entity_lookup_4159 (name : String) : (Option String) :=
     if (String.lt name "xharr") then (Markdown.entity_lookup_4157 name) else (Markdown.entity_lookup_4158 name)
-#[partial]
 def Markdown.entity_lookup_4160 (name : String) : (Option String) :=
     if (String.beq name "xi") then (Option.some "ξ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4161 (name : String) : (Option String) :=
     if (String.beq name "xlArr") then (Option.some "⟸") else Option.none
-#[partial]
 def Markdown.entity_lookup_4162 (name : String) : (Option String) :=
     if (String.lt name "xlArr") then (Markdown.entity_lookup_4160 name) else (Markdown.entity_lookup_4161 name)
-#[partial]
 def Markdown.entity_lookup_4163 (name : String) : (Option String) :=
     if (String.lt name "xi") then (Markdown.entity_lookup_4159 name) else (Markdown.entity_lookup_4162 name)
-#[partial]
 def Markdown.entity_lookup_4164 (name : String) : (Option String) :=
     if (String.beq name "xlarr") then (Option.some "⟵") else Option.none
-#[partial]
 def Markdown.entity_lookup_4165 (name : String) : (Option String) :=
     if (String.beq name "xmap") then (Option.some "⟼") else Option.none
-#[partial]
 def Markdown.entity_lookup_4166 (name : String) : (Option String) :=
     if (String.lt name "xmap") then (Markdown.entity_lookup_4164 name) else (Markdown.entity_lookup_4165 name)
-#[partial]
 def Markdown.entity_lookup_4167 (name : String) : (Option String) :=
     if (String.beq name "xnis") then (Option.some "⋻") else Option.none
-#[partial]
 def Markdown.entity_lookup_4168 (name : String) : (Option String) :=
     if (String.beq name "xodot") then (Option.some "⨀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4169 (name : String) : (Option String) :=
     if (String.beq name "xopf") then (Option.some "𝕩") else Option.none
-#[partial]
 def Markdown.entity_lookup_4170 (name : String) : (Option String) :=
     if (String.lt name "xopf") then (Markdown.entity_lookup_4168 name) else (Markdown.entity_lookup_4169 name)
-#[partial]
 def Markdown.entity_lookup_4171 (name : String) : (Option String) :=
     if (String.lt name "xodot") then (Markdown.entity_lookup_4167 name) else (Markdown.entity_lookup_4170 name)
-#[partial]
 def Markdown.entity_lookup_4172 (name : String) : (Option String) :=
     if (String.lt name "xnis") then (Markdown.entity_lookup_4166 name) else (Markdown.entity_lookup_4171 name)
-#[partial]
 def Markdown.entity_lookup_4173 (name : String) : (Option String) :=
     if (String.lt name "xlarr") then (Markdown.entity_lookup_4163 name) else (Markdown.entity_lookup_4172 name)
-#[partial]
 def Markdown.entity_lookup_4174 (name : String) : (Option String) :=
     if (String.lt name "xhArr") then (Markdown.entity_lookup_4156 name) else (Markdown.entity_lookup_4173 name)
-#[partial]
 def Markdown.entity_lookup_4175 (name : String) : (Option String) :=
     if (String.lt name "wr") then (Markdown.entity_lookup_4141 name) else (Markdown.entity_lookup_4174 name)
-#[partial]
 def Markdown.entity_lookup_4176 (name : String) : (Option String) :=
     if (String.beq name "xoplus") then (Option.some "⨁") else Option.none
-#[partial]
 def Markdown.entity_lookup_4177 (name : String) : (Option String) :=
     if (String.beq name "xotime") then (Option.some "⨂") else Option.none
-#[partial]
 def Markdown.entity_lookup_4178 (name : String) : (Option String) :=
     if (String.lt name "xotime") then (Markdown.entity_lookup_4176 name) else (Markdown.entity_lookup_4177 name)
-#[partial]
 def Markdown.entity_lookup_4179 (name : String) : (Option String) :=
     if (String.beq name "xrArr") then (Option.some "⟹") else Option.none
-#[partial]
 def Markdown.entity_lookup_4180 (name : String) : (Option String) :=
     if (String.beq name "xrarr") then (Option.some "⟶") else Option.none
-#[partial]
 def Markdown.entity_lookup_4181 (name : String) : (Option String) :=
     if (String.lt name "xrarr") then (Markdown.entity_lookup_4179 name) else (Markdown.entity_lookup_4180 name)
-#[partial]
 def Markdown.entity_lookup_4182 (name : String) : (Option String) :=
     if (String.lt name "xrArr") then (Markdown.entity_lookup_4178 name) else (Markdown.entity_lookup_4181 name)
-#[partial]
 def Markdown.entity_lookup_4183 (name : String) : (Option String) :=
     if (String.beq name "xscr") then (Option.some "𝓍") else Option.none
-#[partial]
 def Markdown.entity_lookup_4184 (name : String) : (Option String) :=
     if (String.beq name "xsqcup") then (Option.some "⨆") else Option.none
-#[partial]
 def Markdown.entity_lookup_4185 (name : String) : (Option String) :=
     if (String.lt name "xsqcup") then (Markdown.entity_lookup_4183 name) else (Markdown.entity_lookup_4184 name)
-#[partial]
 def Markdown.entity_lookup_4186 (name : String) : (Option String) :=
     if (String.beq name "xuplus") then (Option.some "⨄") else Option.none
-#[partial]
 def Markdown.entity_lookup_4187 (name : String) : (Option String) :=
     if (String.beq name "xutri") then (Option.some "△") else Option.none
-#[partial]
 def Markdown.entity_lookup_4188 (name : String) : (Option String) :=
     if (String.lt name "xutri") then (Markdown.entity_lookup_4186 name) else (Markdown.entity_lookup_4187 name)
-#[partial]
 def Markdown.entity_lookup_4189 (name : String) : (Option String) :=
     if (String.lt name "xuplus") then (Markdown.entity_lookup_4185 name) else (Markdown.entity_lookup_4188 name)
-#[partial]
 def Markdown.entity_lookup_4190 (name : String) : (Option String) :=
     if (String.lt name "xscr") then (Markdown.entity_lookup_4182 name) else (Markdown.entity_lookup_4189 name)
-#[partial]
 def Markdown.entity_lookup_4191 (name : String) : (Option String) :=
     if (String.beq name "xvee") then (Option.some "⋁") else Option.none
-#[partial]
 def Markdown.entity_lookup_4192 (name : String) : (Option String) :=
     if (String.beq name "xwedge") then (Option.some "⋀") else Option.none
-#[partial]
 def Markdown.entity_lookup_4193 (name : String) : (Option String) :=
     if (String.lt name "xwedge") then (Markdown.entity_lookup_4191 name) else (Markdown.entity_lookup_4192 name)
-#[partial]
 def Markdown.entity_lookup_4194 (name : String) : (Option String) :=
     if (String.beq name "yacute") then (Option.some "ý") else Option.none
-#[partial]
 def Markdown.entity_lookup_4195 (name : String) : (Option String) :=
     if (String.beq name "yacy") then (Option.some "я") else Option.none
-#[partial]
 def Markdown.entity_lookup_4196 (name : String) : (Option String) :=
     if (String.lt name "yacy") then (Markdown.entity_lookup_4194 name) else (Markdown.entity_lookup_4195 name)
-#[partial]
 def Markdown.entity_lookup_4197 (name : String) : (Option String) :=
     if (String.lt name "yacute") then (Markdown.entity_lookup_4193 name) else (Markdown.entity_lookup_4196 name)
-#[partial]
 def Markdown.entity_lookup_4198 (name : String) : (Option String) :=
     if (String.beq name "ycirc") then (Option.some "ŷ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4199 (name : String) : (Option String) :=
     if (String.beq name "ycy") then (Option.some "ы") else Option.none
-#[partial]
 def Markdown.entity_lookup_4200 (name : String) : (Option String) :=
     if (String.lt name "ycy") then (Markdown.entity_lookup_4198 name) else (Markdown.entity_lookup_4199 name)
-#[partial]
 def Markdown.entity_lookup_4201 (name : String) : (Option String) :=
     if (String.beq name "yen") then (Option.some "¥") else Option.none
-#[partial]
 def Markdown.entity_lookup_4202 (name : String) : (Option String) :=
     if (String.beq name "yfr") then (Option.some "𝔶") else Option.none
-#[partial]
 def Markdown.entity_lookup_4203 (name : String) : (Option String) :=
     if (String.beq name "yicy") then (Option.some "ї") else Option.none
-#[partial]
 def Markdown.entity_lookup_4204 (name : String) : (Option String) :=
     if (String.lt name "yicy") then (Markdown.entity_lookup_4202 name) else (Markdown.entity_lookup_4203 name)
-#[partial]
 def Markdown.entity_lookup_4205 (name : String) : (Option String) :=
     if (String.lt name "yfr") then (Markdown.entity_lookup_4201 name) else (Markdown.entity_lookup_4204 name)
-#[partial]
 def Markdown.entity_lookup_4206 (name : String) : (Option String) :=
     if (String.lt name "yen") then (Markdown.entity_lookup_4200 name) else (Markdown.entity_lookup_4205 name)
-#[partial]
 def Markdown.entity_lookup_4207 (name : String) : (Option String) :=
     if (String.lt name "ycirc") then (Markdown.entity_lookup_4197 name) else (Markdown.entity_lookup_4206 name)
-#[partial]
 def Markdown.entity_lookup_4208 (name : String) : (Option String) :=
     if (String.lt name "xvee") then (Markdown.entity_lookup_4190 name) else (Markdown.entity_lookup_4207 name)
-#[partial]
 def Markdown.entity_lookup_4209 (name : String) : (Option String) :=
     if (String.beq name "yopf") then (Option.some "𝕪") else Option.none
-#[partial]
 def Markdown.entity_lookup_4210 (name : String) : (Option String) :=
     if (String.beq name "yscr") then (Option.some "𝓎") else Option.none
-#[partial]
 def Markdown.entity_lookup_4211 (name : String) : (Option String) :=
     if (String.lt name "yscr") then (Markdown.entity_lookup_4209 name) else (Markdown.entity_lookup_4210 name)
-#[partial]
 def Markdown.entity_lookup_4212 (name : String) : (Option String) :=
     if (String.beq name "yucy") then (Option.some "ю") else Option.none
-#[partial]
 def Markdown.entity_lookup_4213 (name : String) : (Option String) :=
     if (String.beq name "yuml") then (Option.some "ÿ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4214 (name : String) : (Option String) :=
     if (String.lt name "yuml") then (Markdown.entity_lookup_4212 name) else (Markdown.entity_lookup_4213 name)
-#[partial]
 def Markdown.entity_lookup_4215 (name : String) : (Option String) :=
     if (String.lt name "yucy") then (Markdown.entity_lookup_4211 name) else (Markdown.entity_lookup_4214 name)
-#[partial]
 def Markdown.entity_lookup_4216 (name : String) : (Option String) :=
     if (String.beq name "zacute") then (Option.some "ź") else Option.none
-#[partial]
 def Markdown.entity_lookup_4217 (name : String) : (Option String) :=
     if (String.beq name "zcaron") then (Option.some "ž") else Option.none
-#[partial]
 def Markdown.entity_lookup_4218 (name : String) : (Option String) :=
     if (String.lt name "zcaron") then (Markdown.entity_lookup_4216 name) else (Markdown.entity_lookup_4217 name)
-#[partial]
 def Markdown.entity_lookup_4219 (name : String) : (Option String) :=
     if (String.beq name "zcy") then (Option.some "з") else Option.none
-#[partial]
 def Markdown.entity_lookup_4220 (name : String) : (Option String) :=
     if (String.beq name "zdot") then (Option.some "ż") else Option.none
-#[partial]
 def Markdown.entity_lookup_4221 (name : String) : (Option String) :=
     if (String.lt name "zdot") then (Markdown.entity_lookup_4219 name) else (Markdown.entity_lookup_4220 name)
-#[partial]
 def Markdown.entity_lookup_4222 (name : String) : (Option String) :=
     if (String.lt name "zcy") then (Markdown.entity_lookup_4218 name) else (Markdown.entity_lookup_4221 name)
-#[partial]
 def Markdown.entity_lookup_4223 (name : String) : (Option String) :=
     if (String.lt name "zacute") then (Markdown.entity_lookup_4215 name) else (Markdown.entity_lookup_4222 name)
-#[partial]
 def Markdown.entity_lookup_4224 (name : String) : (Option String) :=
     if (String.beq name "zeetrf") then (Option.some "ℨ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4225 (name : String) : (Option String) :=
     if (String.beq name "zeta") then (Option.some "ζ") else Option.none
-#[partial]
 def Markdown.entity_lookup_4226 (name : String) : (Option String) :=
     if (String.lt name "zeta") then (Markdown.entity_lookup_4224 name) else (Markdown.entity_lookup_4225 name)
-#[partial]
 def Markdown.entity_lookup_4227 (name : String) : (Option String) :=
     if (String.beq name "zfr") then (Option.some "𝔷") else Option.none
-#[partial]
 def Markdown.entity_lookup_4228 (name : String) : (Option String) :=
     if (String.beq name "zhcy") then (Option.some "ж") else Option.none
-#[partial]
 def Markdown.entity_lookup_4229 (name : String) : (Option String) :=
     if (String.lt name "zhcy") then (Markdown.entity_lookup_4227 name) else (Markdown.entity_lookup_4228 name)
-#[partial]
 def Markdown.entity_lookup_4230 (name : String) : (Option String) :=
     if (String.lt name "zfr") then (Markdown.entity_lookup_4226 name) else (Markdown.entity_lookup_4229 name)
-#[partial]
 def Markdown.entity_lookup_4231 (name : String) : (Option String) :=
     if (String.beq name "zigrarr") then (Option.some "⇝") else Option.none
-#[partial]
 def Markdown.entity_lookup_4232 (name : String) : (Option String) :=
     if (String.beq name "zopf") then (Option.some "𝕫") else Option.none
-#[partial]
 def Markdown.entity_lookup_4233 (name : String) : (Option String) :=
     if (String.lt name "zopf") then (Markdown.entity_lookup_4231 name) else (Markdown.entity_lookup_4232 name)
-#[partial]
 def Markdown.entity_lookup_4234 (name : String) : (Option String) :=
     if (String.beq name "zscr") then (Option.some "𝓏") else Option.none
-#[partial]
 def Markdown.entity_lookup_4235 (name : String) : (Option String) :=
     if (String.beq name "zwj") then (Option.some "‍") else Option.none
-#[partial]
 def Markdown.entity_lookup_4236 (name : String) : (Option String) :=
     if (String.beq name "zwnj") then (Option.some "‌") else Option.none
-#[partial]
 def Markdown.entity_lookup_4237 (name : String) : (Option String) :=
     if (String.lt name "zwnj") then (Markdown.entity_lookup_4235 name) else (Markdown.entity_lookup_4236 name)
-#[partial]
 def Markdown.entity_lookup_4238 (name : String) : (Option String) :=
     if (String.lt name "zwj") then (Markdown.entity_lookup_4234 name) else (Markdown.entity_lookup_4237 name)
-#[partial]
 def Markdown.entity_lookup_4239 (name : String) : (Option String) :=
     if (String.lt name "zscr") then (Markdown.entity_lookup_4233 name) else (Markdown.entity_lookup_4238 name)
-#[partial]
 def Markdown.entity_lookup_4240 (name : String) : (Option String) :=
     if (String.lt name "zigrarr") then (Markdown.entity_lookup_4230 name) else (Markdown.entity_lookup_4239 name)
-#[partial]
 def Markdown.entity_lookup_4241 (name : String) : (Option String) :=
     if (String.lt name "zeetrf") then (Markdown.entity_lookup_4223 name) else (Markdown.entity_lookup_4240 name)
-#[partial]
 def Markdown.entity_lookup_4242 (name : String) : (Option String) :=
     if (String.lt name "yopf") then (Markdown.entity_lookup_4208 name) else (Markdown.entity_lookup_4241 name)
-#[partial]
 def Markdown.entity_lookup_4243 (name : String) : (Option String) :=
     if (String.lt name "xoplus") then (Markdown.entity_lookup_4175 name) else (Markdown.entity_lookup_4242 name)
-#[partial]
 def Markdown.entity_lookup_4244 (name : String) : (Option String) :=
     if (String.lt name "vprop") then (Markdown.entity_lookup_4110 name) else (Markdown.entity_lookup_4243 name)
-#[partial]
 def Markdown.entity_lookup_4245 (name : String) : (Option String) :=
     if (String.lt name "uharr") then (Markdown.entity_lookup_3979 name) else (Markdown.entity_lookup_4244 name)
-#[partial]
 def Markdown.entity_lookup_4246 (name : String) : (Option String) :=
     if (String.lt name "starf") then (Markdown.entity_lookup_3714 name) else (Markdown.entity_lookup_4245 name)
-#[partial]
 def Markdown.entity_lookup_4247 (name : String) : (Option String) :=
     if (String.lt name "parallel") then (Markdown.entity_lookup_3183 name) else (Markdown.entity_lookup_4246 name)
-#[partial]
 def Markdown.entity_lookup_4248 (name : String) : (Option String) :=
     if (String.lt name "gnapprox") then (Markdown.entity_lookup_2122 name) else (Markdown.entity_lookup_4247 name)
 pub def Markdown.entity_lookup (name : String) : (Option String) :=

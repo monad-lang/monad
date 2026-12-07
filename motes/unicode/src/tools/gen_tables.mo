@@ -338,6 +338,12 @@ struct Tables {
     word : List (Pair I64 I64),
     digit : List (Pair I64 I64),
     punct_or_symbol : List (Pair I64 I64),
+    /// Identifier starts and continuations (DerivedCoreProperties, UAX#31).
+    /// A JavaScript lexer needs both: an identifier may begin with any
+    /// ID_Start plus `$` and `_`, and continue with any ID_Continue plus
+    /// ZWNJ/ZWJ.
+    id_start : List (Pair I64 I64),
+    id_continue : List (Pair I64 I64),
     folding : Folding,
     orbits : List (Pair I64 (List I64)),
 }
@@ -365,6 +371,8 @@ def build (ud : String) (cf : String) (sc : String) (pl : String) (dc : String) 
         digit := lookup "Nd" gc,
         punct_or_symbol := union_all (List.map (fn (c : String) => lookup c gc)
             ["Pc", "Pd", "Ps", "Pe", "Pi", "Pf", "Po", "Sm", "Sc", "Sk", "So"]),
+        id_start := union_all [lookup "ID_Start" derived, lookup "Other_ID_Start" props],
+        id_continue := union_all [lookup "ID_Continue" derived, lookup "Other_ID_Continue" props],
         folding := folding,
         orbits := orbit_entries folding.simple,
     }
@@ -404,7 +412,9 @@ def render_classify (t : Tables) : String :=
             Gen.emit (pred_spec "Unicode.is_punctuation_or_symbol") (range_leaves t.punct_or_symbol),
             Gen.emit (pred_spec "Unicode.is_white_space") (range_leaves t.white_space),
             Gen.emit (pred_spec "Unicode.is_word") (range_leaves t.word),
-            Gen.emit (pred_spec "Unicode.is_digit") (range_leaves t.digit)]
+            Gen.emit (pred_spec "Unicode.is_digit") (range_leaves t.digit),
+            Gen.emit (pred_spec "Unicode.is_id_start") (range_leaves t.id_start),
+            Gen.emit (pred_spec "Unicode.is_id_continue") (range_leaves t.id_continue)]
 
 // ─── fold.mo ───
 
@@ -513,6 +523,10 @@ def ranges_text (t : Tables) : String :=
             ranges_def "Unicode.word_data"
                 "/// Alphabetic, Mark, Decimal_Number, Connector_Punctuation and Join_Control.\n" t.word,
             ranges_def "Unicode.digit_data" "/// Decimal_Number.\n" t.digit,
+            ranges_def "Unicode.id_start_data"
+                "/// ID_Start (UAX#31): what an identifier may begin with.\n" t.id_start,
+            ranges_def "Unicode.id_continue_data"
+                "/// ID_Continue (UAX#31): what an identifier may continue with.\n" t.id_continue,
             string_def "Unicode.simple_fold_data"
                 "/// Simple case-fold orbits (statuses C and S): per scalar, 6 hex digits,\n/// a 1-digit count, then the other orbit members at 6 digits each.\n"
                 (List.map orbit_hex t.orbits)]

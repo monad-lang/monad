@@ -9,6 +9,8 @@ pub use lib::classify {
     Unicode.is_white_space,
     Unicode.is_word,
     Unicode.is_digit,
+    Unicode.is_id_start,
+    Unicode.is_id_continue,
 }
 pub use lib::fold {Unicode.case_fold_cp}
 pub use lib::lookup {

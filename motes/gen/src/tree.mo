@@ -128,7 +128,7 @@ def render_nodes (spec : Spec) (nodes : List Node) (id : I64) : String :=
     }
 
 def render_node (spec : Spec) (node : Node) (id : I64) : String :=
-    def_text [attr "partial"] Vis.vis_package (helper_name spec id)
+    def_text [] Vis.vis_package (helper_name spec id)
         [param spec.param spec.key_type] spec.result_type (node_body spec node)
 
 def node_body (spec : Spec) (node : Node) : Term :=
