@@ -1,5 +1,5 @@
-/// One bounded retry policy, shared by every provider call that is not the
-/// main turn loop.
+/// The BUDGET half of the one bounded retry policy shared by every provider
+/// call that is not the main turn loop.
 ///
 /// The main loop already retries through `Loop.retry_send`, which counts a
 /// TOTAL attempt budget and sleeps between attempts. Two provider requests sit
@@ -9,15 +9,27 @@
 /// and reporting it as a compaction failure (or as an absent verdict) is the
 /// wrong answer to "the network was slow once".
 ///
-/// This is deliberately the SAME policy `retry_send` applies, not a second
-/// opinion: `worth_resend` is the classification, and the budget/sleep are the
-/// caller's. Keeping the classification in one place is what stops the two
-/// paths from drifting into different ideas of what is retryable.
+/// This module holds only the ATTEMPT BUDGET and the backoff ladder the caller
+/// feeds to its own sleep seam: `default_attempts`, `default_backoff_ms` and
+/// `delay_at`. The DRIVER and the retryability CLASSIFICATION live in
+/// `shuttle::loop` (`Loop.retry_call`, `Loop.worth_resend`), and callers import
+/// them from there.
 ///
-/// The sleep is a SEAM, exactly as in `retry_send`: `silent_sleep` costs
-/// nothing (shuttle's CLI and every test), `Dumb.poll_sleep` keeps the
-/// terminal responsive (weaver), and nothing here blocks a fiber's turn.
-pub use shuttle::loop {Loop.worth_resend, Loop.retry_call}
+/// It is deliberately NOT a second opinion: the numbers here are what
+/// `retry_send` itself uses, so the two paths cannot drift into different
+/// ideas of what a retry budget is.
+///
+/// WHY THE SPLIT IS MANDATORY, NOT STYLISTIC. This module used to re-export
+/// `Loop.retry_call`/`Loop.worth_resend` for convenience, which made
+/// `shuttle::retry` and `shuttle::loop` mutually importing -- a module cycle.
+/// Both compilers now REJECT module cycles, so the re-export is gone and the
+/// direction of the single edge is fixed: `loop.mo` uses `retry.mo` for its
+/// budget constants, and nothing in `retry.mo` uses `loop.mo`.
+///
+/// A cycle is not a style problem: a loader cannot give either module a settled
+/// interface before the other exists, so whatever it hands the first one is
+/// provisional. Rejecting is the honest answer, and this split is the fix for
+/// the one instance the compiler source's own closure had.
 
 /// The default attempt budget for a non-loop provider call: one send plus two
 /// resends. Three is the number the main loop's own `retries` uses.

@@ -1955,6 +1955,7 @@ fn load_decl_uses_modules(
   decls: &[SourceContext<Decl>],
   loaded: LoadedModules,
   in_progress: &mut Set<ModulePath>,
+  ancestry: &mut Vec<ModulePath>,
   file: Option<&std::path::Path>,
 ) -> Result<LoadedModules, LoadingError> {
   // Before resolution, and before the `get_module` shortcut below, which
@@ -1970,7 +1971,7 @@ fn load_decl_uses_modules(
     loaded,
     |loaded, use_| -> Result<LoadedModules, LoadingError> {
       let loaded = if loaded.get_module(&use_.module_path).is_none() {
-        load_module_files_inner(&use_.module_path, loaded, in_progress)?
+        load_module_files_inner_tracked(&use_.module_path, loaded, in_progress, ancestry)?
       } else {
         loaded
       };
@@ -2025,47 +2026,74 @@ pub fn load_module_files(
 
 /// Load one module and, transitively, everything it `use`s.
 ///
-/// A module CYCLE is tolerated, matching the reference compiler: its own
-/// `extract_all_dependencies_go` (`lang/src/module.mo`) skips a module that is
-/// already on its `visiting` stack and carries on, and `monad check` accepts a
-/// genuine `a`<->`b` cycle. `motes/json` is exactly that shape -- `json.mo`
-/// uses `lib::parser` for `Parser.parse`, and `json/parser.mo` uses
-/// `json::json` for the `Json`/`Json.Number` it builds -- and this used to fail
-/// every cycle with "module cycle detected", 287 errors of them in
-/// `scripts/check-corpus.sh`.
+/// A module CYCLE is an ERROR. `motes/json` used to be the standing example --
+/// `json.mo` used `lib::parser` for `Parser.parse` while `json/parser.mo` used
+/// `json::json` for the `Json`/`Json.Number` it builds -- and that 2-cycle is
+/// gone: the shared value types now live in `json`'s `types.mo`, a leaf both
+/// sides depend on. A cycle is a real defect (the two modules cannot be
+/// type-checked in dependency order, so at least one name is resolved against a
+/// partially-built module), so it is reported rather than papered over.
 ///
-/// What replaces the error is PROVISIONAL REGISTRATION. On a back-edge the
-/// referenced module is an ancestor that is still being loaded, so its final
-/// (type-checked) form is not ready; but a `Module` is built from PARSED decls,
-/// which are available for it, and that is precisely what the caller needs to
-/// resolve names and signatures against. So `load_module_files_impl` registers
-/// that parsed form the moment it has parsed -- before loading the module's own
-/// `use`s -- and replaces it with the type-checked form when it finishes. A
-/// back-edge then finds a module where the reference finds one too, instead of
-/// an error or a hole.
+/// Note the two different sets, which is the whole subtlety: this function is
+/// only ever entered for a path that is NOT already registered, so a module
+/// reached twice by ordinary DAG sharing (a diamond dependency) is served by
+/// `load_module_files_impl`'s `get_module` short-circuit and never gets here.
+/// `in_progress` is the caller's own ANCESTRY -- the chain of modules whose
+/// `use`s are being walked -- so a hit on it means this module (transitively)
+/// uses itself. That is the definition of a cycle, and `in_progress` is exactly
+/// the chain to print.
 pub fn load_module_files_inner(
   path: &ModulePath,
   loaded: LoadedModules,
   in_progress: &mut Set<ModulePath>,
 ) -> Result<LoadedModules, LoadingError> {
-  // `load_module_files_impl`'s own `get_module` short-circuit comes FIRST, so
-  // this insert only ever refuses a path that is genuinely on the stack. An
-  // already-loaded module is not re-entered and cannot spuriously "cycle".
+  let mut ancestry: Vec<ModulePath> = Vec::new();
+  load_module_files_inner_tracked(path, loaded, in_progress, &mut ancestry)
+}
+
+/// `load_module_files_inner` with the real ancestor STACK threaded through, so a
+/// cycle can be reported as a path instead of a set of names.
+///
+/// `in_progress` and `ancestry` hold the same modules; the set answers "is this
+/// a back-edge" in O(1) and the stack answers "what is the chain" in order.
+fn load_module_files_inner_tracked(
+  path: &ModulePath,
+  loaded: LoadedModules,
+  in_progress: &mut Set<ModulePath>,
+  ancestry: &mut Vec<ModulePath>,
+) -> Result<LoadedModules, LoadingError> {
   if !in_progress.insert(path.clone()) {
-    // The back-edge itself needs no work here: the ancestor registered its
-    // parsed decls when it started, so `loaded` already answers for it. This
-    // `Ok` is what makes the cycle legal; it used to be the error.
-    return Ok(loaded);
+    return Err(LoadingError::Generic(module_cycle_message(ancestry, path)));
   }
-  let result = load_module_files_impl(path, loaded, in_progress);
+  ancestry.push(path.clone());
+  let result = load_module_files_impl(path, loaded, in_progress, ancestry);
+  ancestry.pop();
   in_progress.remove(path);
   result
+}
+
+/// Render a module cycle the way the reference compiler does: the ancestry in
+/// discovery order, with the module that closed the loop repeated at the end.
+///
+/// `stack` is the real chain, outermost first, so the message names the path the
+/// user has to break. It is NOT a sorted `HashSet`: sorting an ancestry set
+/// yields a stable but WRONG chain (`fx.b -> fx.b` for an `a`<->`b` cycle, since
+/// the closing module's only surviving neighbour was itself), which is worse
+/// than useless in a diagnostic.
+///
+/// No `error: ` prefix here. `synthetic_diagnostic` + `render_diagnostic` add
+/// one, so including it produced `error: error: module cycle: ...`.
+fn module_cycle_message(stack: &[ModulePath], closing: &ModulePath) -> String {
+  let mut chain: Vec<String> = stack.iter().map(|p| p.to_string()).collect();
+  chain.push(closing.to_string());
+  format!("module cycle: {}", chain.join(" -> "))
 }
 
 fn load_module_files_impl(
   path: &ModulePath,
   loaded: LoadedModules,
   in_progress: &mut Set<ModulePath>,
+  ancestry: &mut Vec<ModulePath>,
 ) -> Result<LoadedModules, LoadingError> {
   if let Some(_) = loaded.get_module(path) {
     return Ok(loaded);
@@ -2090,22 +2118,14 @@ fn load_module_files_impl(
   // only once this module has been built and added to `loaded` (so its own
   // decl-gen output counts as its own).
   let written_decls = decls.clone();
-  // Register the PARSED form before descending, so a `use` that closes a cycle
-  // back to this module resolves against it (`load_module_files_inner`'s doc
-  // comment). Deliberately NOT the checked form: a `Module` carries parsed
-  // decls anyway, and this way a cycle partner sees the same thing the
-  // reference's `visiting`-stack skip leaves it with. Replaced by the
-  // type-checked form at the end of this function, so `loaded` never keeps a
-  // provisional module for a module that finished.
-  let mut loaded = loaded;
-  loaded.add_module(module(
-    path.clone(),
-    ParsedModule {
-      decls: decls.clone(),
-      module_doc: None,
-    },
-  ));
-  let mut loaded = load_decl_uses_modules(&decls, loaded, in_progress, file.as_deref())?;
+  // NO provisional registration here. This used to register the parsed form
+  // before descending, so a `use` closing a cycle back to this module resolved
+  // against it. That existed only to make a module cycle work, and it now
+  // actively HIDES one: `load_decl_uses_modules` skips any `use` whose module
+  // is already in `loaded`, so a registered ancestor looks loaded and the
+  // back-edge never reaches `load_module_files_inner`'s cycle check. Cycles are
+  // rejected now, so the module is registered once, type-checked, at the end.
+  let mut loaded = load_decl_uses_modules(&decls, loaded, in_progress, ancestry, file.as_deref())?;
   let decls = filter_cfg_test_decls(decls, loaded.config.test_mode);
   validate_open_filters(&decls)?;
   let tc_start = Instant::now();
@@ -3619,6 +3639,10 @@ pub fn load_module_from_text_at(
     .map_err(|e| format!("parse error for {}: {e}", path))?;
   let parse_dur = parse_start.elapsed();
   let mut in_progress = crate::empty_set();
+  // The chain of modules whose `use`s are being walked, for the cycle
+  // message. This entry point seeds it with the module under check, so a
+  // `use` that reaches back here reports a real chain.
+  let mut ancestry: Vec<ModulePath> = vec![path.clone()];
   // A caller-supplied source is always the module being asked about, never
   // a dependency the loader reached on its own — so it is checked for
   // completeness once built, below. `written_decls` is kept parsed for
@@ -3628,6 +3652,7 @@ pub fn load_module_from_text_at(
     &init_decls,
     loaded.clone(),
     &mut in_progress,
+    &mut ancestry,
     Some(&file_path),
   )?;
   let init_decls = filter_cfg_test_decls(init_decls, loaded.config.test_mode);
@@ -3722,6 +3747,8 @@ pub fn load_module_from_text_typed_at_opts(
   let init_decls = load_decls_from_text_with_path(text, &module_context)
     .map_err(|e| format!("parse error for {}: {e}", path))?;
   let mut in_progress = crate::empty_set();
+  // See `load_module_from_text_at`: same ancestry seed, same reason.
+  let mut ancestry: Vec<ModulePath> = vec![path.clone()];
   // See `load_module_from_text_at`: a caller-supplied source is checked for
   // completeness once built, and `written_decls` is the parsed set it needs.
   let written_decls = init_decls.clone();
@@ -3729,6 +3756,7 @@ pub fn load_module_from_text_typed_at_opts(
     &init_decls,
     loaded.clone(),
     &mut in_progress,
+    &mut ancestry,
     Some(&file_path),
   )?;
   let init_decls = filter_cfg_test_decls(init_decls, loaded.config.test_mode);

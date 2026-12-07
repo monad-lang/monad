@@ -514,16 +514,15 @@ fn test_module_path_remove_prefix() {
   assert_eq!(p.remove_prefix(&mp(vec!["a", "b"])), Some(mp(vec!["cfun"])));
 }
 
-/// A cycle is TOLERATED, not an error -- the reference compiler's rule
-/// (`lang/src/module.mo`'s `extract_all_dependencies_go` skips a module on its
-/// `visiting` stack and carries on, and `monad check` accepts a genuine
-/// `a`<->`b` cycle). These two tests asserted the OPPOSITE until the loader was
-/// brought into line, which is why they now assert agreement with the
-/// reference instead of an error message. The real behaviour is covered
+/// A cycle is an ERROR, in both compilers. These two tests asserted the
+/// OPPOSITE until cycles were made illegal (the reference used to skip a
+/// module already on its `visiting` stack). The real behaviour is covered
 /// end-to-end by `tests/module_cycle_integration_test.rs`, which checks actual
-/// files; these pin the stack handling itself.
+/// files; these pin the stack handling itself -- specifically that a path
+/// already on the ancestor stack is REFUSED before any file is read, so the
+/// verdict cannot depend on whether the file happens to exist.
 #[test]
-fn test_module_cycle_is_tolerated_direct() {
+fn test_module_cycle_is_rejected_direct() {
   use crate::empty_set;
   use crate::term::module::{LoadedModules, load_module_files_inner};
 
@@ -531,22 +530,21 @@ fn test_module_cycle_is_tolerated_direct() {
   let loaded = LoadedModules::empty();
   let mut in_progress: crate::Set<ModulePath> = empty_set();
 
+  // Pretend `self_cycle` is already being loaded, which is exactly the state a
+  // module that uses itself reaches.
   in_progress.insert(path.clone());
   let result = load_module_files_inner(&path, loaded, &mut in_progress);
-  // The back-edge returns what it was handed rather than an error. (The module
-  // itself still fails to LOAD -- there is no such file -- but that is a
-  // missing-file error, not a cycle rejection.)
   match result {
-    Ok(_) => {}
+    Ok(_) => panic!("a self-cycle must be rejected"),
     Err(e) => assert!(
-      !format!("{e}").contains("cycle"),
-      "a cycle must not be reported as one; got: {e}"
+      format!("{e}").contains("module cycle"),
+      "the error must name the cycle; got: {e}"
     ),
   }
 }
 
 #[test]
-fn test_module_cycle_is_tolerated_indirect() {
+fn test_module_cycle_is_rejected_indirect() {
   use crate::empty_set;
   use crate::term::module::{LoadedModules, load_module_files_inner};
 
@@ -559,10 +557,34 @@ fn test_module_cycle_is_tolerated_indirect() {
   in_progress.insert(path_b.clone());
   let result = load_module_files_inner(&path_a, loaded, &mut in_progress);
   match result {
-    Ok(_) => {}
+    Ok(_) => panic!("a two-module cycle must be rejected"),
     Err(e) => assert!(
-      !format!("{e}").contains("cycle"),
-      "a cycle must not be reported as one; got: {e}"
+      format!("{e}").contains("module cycle"),
+      "the error must name the cycle; got: {e}"
+    ),
+  }
+}
+
+/// The other half of the rule: a path that is NOT on the stack is entered
+/// normally, so ordinary DAG sharing is unaffected. Without this the two tests
+/// above would pass for a loader that rejected everything.
+#[test]
+fn test_a_fresh_module_is_not_a_cycle() {
+  use crate::empty_set;
+  use crate::term::module::{LoadedModules, load_module_files_inner};
+
+  let path = ModulePath::top("no_such_module_anywhere");
+  let loaded = LoadedModules::empty();
+  let mut in_progress: crate::Set<ModulePath> = empty_set();
+
+  let result = load_module_files_inner(&path, loaded, &mut in_progress);
+  // It fails -- there is no such file -- but for the file's absence, NOT as a
+  // cycle. That distinction is the whole point.
+  match result {
+    Ok(_) => panic!("a missing module must not load"),
+    Err(e) => assert!(
+      !format!("{e}").contains("module cycle"),
+      "a missing file is not a cycle; got: {e}"
     ),
   }
 }

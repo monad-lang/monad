@@ -1,13 +1,21 @@
-//! A module CYCLE must type-check, because the reference compiler accepts one.
+//! A module CYCLE is an ERROR in both compilers.
 //!
-//! `lang/src/module.mo`'s `extract_all_dependencies_go` skips a module that is
-//! already on its `visiting` stack and carries on, so `monad check` accepts a
-//! genuine `a` using `b` using `a`. The Rust host used to fail it with
-//! "module cycle detected". That divergence is not academic: `motes/json` is
-//! exactly that shape -- `json.mo` uses `lib::parser` for `Parser.parse`, and
-//! `json/parser.mo` uses `json::json` for the `Json`/`Json.Number` values it
-//! builds -- so `scripts/check-corpus.sh` reported 287 errors across the
-//! corpus, all of them that one cycle.
+//! This file asserted the OPPOSITE until cycles were made illegal. The history
+//! matters, because "tolerate the cycle" looked reasonable and was not:
+//!
+//! `motes/json` used to be a genuine 2-cycle -- `json.mo` used `lib::parser`
+//! for `Parser.parse`, and `json/parser.mo` used `json::json` for the
+//! `Json`/`Json.Number` values it builds. The reference compiler skipped the
+//! closing edge ("Circular dependency - skip to avoid infinite loop") and the
+//! Rust host was brought into line with it, which is why
+//! `scripts/check-corpus.sh` went from 287 errors to 0 by *allowing* the cycle.
+//!
+//! But a skip is not a check. The module whose edge was skipped is type-checked
+//! against a PARTIALLY-BUILT dependency, so a name it needs from the other
+//! side can resolve to nothing and surface later as an unrelated `unknown
+//! variable`. The cycle was the defect; `json` now shares its value types
+//! through `types.mo`, a leaf both sides depend on, so there is no cycle to
+//! tolerate and both compilers reject one.
 //!
 //! `check_files` is the entry point CI's corpus sweep uses, so that is what
 //! these tests drive. Each writes real modules to a temporary directory:
@@ -59,9 +67,8 @@ fn problems(dir: &Path, entry: &str) -> Vec<String> {
     .and_then(Path::parent)
     .expect("mote root above src")
     .to_path_buf();
-  let results =
-    check_files(vec![dir.join(entry)], vec![mote_root]).expect("check_files must return a report");
-  results
+  check_files(vec![dir.join(entry)], vec![mote_root])
+    .expect("check_files must return a report")
     .iter()
     .filter(|r| !r.diagnostics.is_empty())
     .map(|r| {
@@ -78,11 +85,9 @@ fn problems(dir: &Path, entry: &str) -> Vec<String> {
     .collect()
 }
 
-/// `a` uses `b`, `b` uses `a`. Both must check: the back-edge resolves against
-/// `a`'s already-parsed form, exactly as the reference's `visiting`-stack skip
-/// leaves it.
+/// `a` uses `b`, `b` uses `a`: rejected, and the message says so.
 #[test]
-fn test_module_cycle_checks_like_the_reference() {
+fn test_module_cycle_is_rejected() {
   let dir = scratch_dir("two_module");
   write_module(
     &dir,
@@ -96,16 +101,15 @@ fn test_module_cycle_checks_like_the_reference() {
   );
   let failures = problems(&dir, "a.mo");
   assert!(
-    failures.is_empty(),
-    "a module cycle must check like the reference; got: {failures:?}"
+    failures.iter().any(|f| f.contains("module cycle")),
+    "a module cycle must be reported as one; got: {failures:?}"
   );
 }
 
-/// The cycle may also be entered from a hub that imports both members, which is
-/// how `motes/json` is laid out (`lib.mo` re-exports `json.parser` and
-/// `json.json`). Entering from either member must not change the verdict.
+/// Entering from a hub that imports both members must not change the verdict:
+/// the cycle is a property of the reachable graph, not of the entry point.
 #[test]
-fn test_module_cycle_checks_from_a_hub() {
+fn test_module_cycle_is_rejected_from_a_hub() {
   let dir = scratch_dir("hub");
   write_module(
     &dir,
@@ -124,42 +128,56 @@ fn test_module_cycle_checks_from_a_hub() {
   );
   let failures = problems(&dir, "hub.mo");
   assert!(
-    failures.is_empty(),
-    "a cycle entered from a hub must check; got: {failures:?}"
+    failures.iter().any(|f| f.contains("module cycle")),
+    "a cycle entered from a hub must still be rejected; got: {failures:?}"
   );
 }
 
-/// The allowance must not become a hole: a genuine error in a cycle member is
-/// still reported. This is the guard that keeps the fix from being "stop
-/// checking cycles".
+/// The guard that keeps this from being too strict: ordinary DAG SHARING is
+/// not a cycle. `top` uses `left` and `right`, and both use `shared`; nothing
+/// uses itself, so this must check clean.
+///
+/// This is the case a naive "already seen => cycle" check breaks, because
+/// `shared` is legitimately reached twice.
 #[test]
-fn test_a_cycle_member_with_a_real_error_still_fails() {
-  let dir = scratch_dir("error_in_cycle");
+fn test_shared_dependency_is_not_a_cycle() {
+  let dir = scratch_dir("diamond");
+  write_module(&dir, "shared", "pub def S.n : I64 := 7\n");
+  write_module(
+    &dir,
+    "left",
+    "use lib::shared {S.n}\n\npub def L.n : I64 := S.n\n",
+  );
+  write_module(
+    &dir,
+    "right",
+    "use lib::shared {S.n}\n\npub def R.n : I64 := S.n\n",
+  );
+  write_module(
+    &dir,
+    "top",
+    "use lib::left {L.n}\nuse lib::right {R.n}\n\npub def T.n : I64 := L.n + R.n\n",
+  );
+  let failures = problems(&dir, "top.mo");
+  assert!(
+    failures.is_empty(),
+    "a diamond dependency is not a cycle and must check; got: {failures:?}"
+  );
+}
+
+/// A genuine error in a module is still reported, so rejection did not become
+/// "stop checking the bodies".
+#[test]
+fn test_a_real_error_is_still_reported() {
+  let dir = scratch_dir("real_error");
   write_module(
     &dir,
     "a",
-    "use lib::b {B.bump}\n\npub def A.total : I64 := B.bump\n",
+    "/// `undefined_name` resolves to nothing.\npub def A.total : I64 := undefined_name\n",
   );
-  write_module(
-    &dir,
-    "b",
-    "use lib::a {A.total}\n\n/// `undefined_name` resolves to nothing, so this member is broken even\n/// though the cycle itself is legal.\npub def B.bump : I64 := undefined_name\n",
-  );
-  // Check the BROKEN member, not its partner. Neither compiler surfaces a
-  // dependency's body error while checking a file that merely imports it --
-  // `monad check a.mo` reports 0 errors here too, because `b`'s bodies are not
-  // re-type-checked as part of `a`'s check. Asserting on `a.mo` would have
-  // asserted something the reference does not do either, which is how this
-  // test failed its first time.
-  let failures = problems(&dir, "b.mo");
+  let failures = problems(&dir, "a.mo");
   assert!(
     failures.iter().any(|f| f.contains("undefined_name")),
-    "an unknown name inside a cycle member must still be an error; got: {failures:?}"
-  );
-  // ...and the partner must still check clean, so the error is `b`'s own and
-  // not a cycle artefact.
-  assert!(
-    problems(&dir, "a.mo").is_empty(),
-    "the cycle itself must not add errors to the healthy member"
+    "an unknown name must still be an error; got: {failures:?}"
   );
 }

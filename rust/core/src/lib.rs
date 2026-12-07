@@ -2000,11 +2000,9 @@ impl<'a> CheckDependencies<'a> {
         continue;
       }
       // `add` the module `ensure` returns for THIS stack entry, rather than
-      // re-reading it from `checked` afterwards. On a cycle `ensure` hands back
-      // the ancestor's provisional (parsed) form, and once the ancestor's real
-      // check finishes that form is REPLACED in `checked` -- so looking it up
-      // again here would add the checked form under the ancestor's module path
-      // and silently defeat the cycle allowance.
+      // re-reading it from `checked` afterwards: `ensure` is what decided the
+      // verdict (including rejecting a cycle), and a second lookup could
+      // disagree with the module it just handed back.
       let module = self.ensure(&module_path)?;
       for use_ctx in module.get_uses() {
         let use_ = use_ctx.value();
@@ -2018,38 +2016,66 @@ impl<'a> CheckDependencies<'a> {
   }
 
   fn ensure(&mut self, module_path: &ModulePath) -> Result<Module, Vec<crate::diag::Diagnostic>> {
-    if let Some(cached) = self.checked.get(module_path) {
-      return match cached {
-        // A module that checked with errors is still a usable SIGNATURE for
-        // whoever `use`s it; its own diagnostics belong to its own file's pass.
-        DependencyCheck::Checked(module) | DependencyCheck::CheckedWithErrors(module, _) => {
-          Ok(module.clone())
-        }
-        DependencyCheck::Failed(diagnostics) => Err(diagnostics.clone()),
-      };
-    }
-    // A module CYCLE is legal, matching the reference compiler: its own
-    // `extract_all_dependencies_go` (`lang/src/module.mo`) skips a module
-    // already on its `visiting` stack and carries on, and `monad check` accepts
-    // a genuine `a`<->`b` cycle. `motes/json` is exactly that shape --
-    // `json.mo` uses `lib::parser` for `Parser.parse`, `json/parser.mo` uses
-    // `json::json` for the `Json` it builds -- and this used to fail it with
-    // "module cycle detected", 287 errors of them in `scripts/check-corpus.sh`.
+    // The CYCLE check must come BEFORE the cache lookup, and the order is the
+    // whole subtlety. `ensure` registers the ancestor's PARSED form in
+    // `checked` before descending into its own `use`s (see
+    // `parse_for_provisional` below), precisely so a back-edge finds
+    // *something* there. Consulting `checked` first therefore answers a
+    // back-edge from that provisional entry and returns `Ok` -- the cycle is
+    // silently allowed, which is exactly the bug this change exists to remove.
+    // This was a real bug in the first version of the fix: the check sat AFTER
+    // the lookup, and two integration tests caught it reporting no failure.
     //
-    // The back-edge is answered from `checked`, which already holds the
-    // ancestor's PARSED form: it is registered below, before the ancestor
-    // descends into its own `use`s, and replaced by the type-checked form when
-    // it finishes. A `Module` carries parsed decls anyway, so that is exactly
-    // what name and signature resolution needs.
-    if self.in_progress.contains(module_path)
-      && let Some(DependencyCheck::Checked(provisional)) = self.checked.get(module_path)
-    {
-      return Ok(provisional.clone());
+    // `provisional` marks exactly those not-yet-checked entries, so the cache
+    // is only trusted when it holds a FINISHED verdict. A provisional hit falls
+    // through to the cycle check below, which owns the back-edge: `in_progress`
+    // is this module's own ancestry, so a hit there means the module
+    // (transitively) uses itself.
+    if let Some(cached) = self.checked.get(module_path) {
+      if !self.provisional.contains(module_path) {
+        return match cached {
+          // A module that checked with errors is still a usable SIGNATURE for
+          // whoever `use`s it; its own diagnostics belong to its own file's pass.
+          DependencyCheck::Checked(module) | DependencyCheck::CheckedWithErrors(module, _) => {
+            Ok(module.clone())
+          }
+          DependencyCheck::Failed(diagnostics) => Err(diagnostics.clone()),
+        };
+      }
     }
+    // Reached only for a path with no FINISHED verdict: either brand new, or a
+    // back-edge (provisional). The cycle check below owns the back-edge case.
+    //
+    // A skip is not a check: a module whose skipped edge is type-checked
+    // against a partially-built dependency can have a name resolve to nothing
+    // and surface later as an unrelated `unknown variable`. `json` now shares
+    // its value types through `types.mo`, so it needs no allowance.
     if !self.in_progress.insert(module_path.clone()) {
-      // On the stack with no provisional entry: nothing sane to hand back.
+      // No `error: ` prefix: `synthetic_diagnostic` + `render_diagnostic` add
+      // one, and including it here printed `error: error: module cycle: ...`.
+      //
+      // `in_progress` is a `HashSet`, so its iteration order is arbitrary;
+      // sorting keeps the message stable across runs. Exact chain ORDER is not
+      // recoverable from a set -- only its membership -- so this reports a
+      // stable, complete chain. (`load_module_files_inner_tracked` in
+      // `term/module.rs` threads a real ancestry `Vec` and can name the path
+      // exactly; this second entry point into the same rule is fed by the
+      // corpus sweep, where a stable chain is enough.)
+      let closing = module_path.to_string();
+      let mut chain: Vec<String> = self
+        .in_progress
+        .iter()
+        .map(|p| p.to_string())
+        .filter(|p| *p != closing)
+        .collect();
+      chain.sort();
+      // `closing` is on the stack by definition (that is what makes this a
+      // cycle), so it has to be dropped from the sorted part before being
+      // appended once. Pushing blindly printed `fx.b -> fx.b`, which reads as a
+      // SELF-cycle -- a different bug from the one being reported.
+      chain.push(closing.clone());
       return Err(vec![synthetic_diagnostic(
-        format!("module cycle detected: {module_path}"),
+        format!("module cycle: {}", chain.join(" -> ")),
         None,
       )]);
     }

@@ -42,7 +42,7 @@ use init::string {}
 use init::number {}
 use init::copy {}
 use std::map {Map, BTreeMap}
-use json::json {Json, Json.Number, Json.ParseError}
+use lib::types {Json, Json.Number, Json.ParseError}
 
 // ─── errors ─────────────────────────────────────────────────────────────
 

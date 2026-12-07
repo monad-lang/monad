@@ -1763,6 +1763,29 @@ pub struct PendingModule {
     base_dir : Path,
 }
 
+/// Render a module cycle for the user: the `visiting` stack in discovery order
+/// with the module that closed it repeated at the end.
+///
+/// `visiting` holds the chain innermost-first, so reversing it gives the order
+/// the user wrote it in. `::`-joined, the spelling they typed; `Show
+/// ModulePath` renders the dot-joined internal form.
+/// Everything but the first element. `std/list.mo` has no `List.tail`.
+def cycle_stack_tail (stack : List ModulePath) : List ModulePath :=
+    match stack {
+        List.empty => List.empty,
+        List.cons _ rest => rest,
+    }
+
+def module_cycle_message (visiting : List ModulePath) (closing : ModulePath) : String :=
+    let reversed : List ModulePath := List.reverse visiting in
+    let chain : List String :=
+        List.append (List.map module_path_to_string_colon reversed)
+            [module_path_to_string_colon closing]
+    in
+    // No `error: ` prefix -- the diagnostic renderer adds one, and including
+    // it here printed `error: error: module cycle: ...`.
+    "module cycle: " ++ List.intercalate " -> " chain
+
 /// Queue every one of `paths` against the same importer directory.
 def pending_from (base_dir : Path) (paths : List ModulePath) : List PendingModule :=
     match paths {
@@ -1770,6 +1793,67 @@ def pending_from (base_dir : Path) (paths : List ModulePath) : List PendingModul
         List.cons p rest =>
             let entry : PendingModule := { path := p, base_dir := base_dir } in
             List.cons entry (pending_from base_dir rest)
+    }
+
+/// The module CYCLE in `infos`, if any, as a rendered chain.
+///
+/// A PASS OF ITS OWN over the finished graph, not a check inside the walk. The
+/// walk is a worklist and interleaves siblings, so one `visiting` list threaded
+/// through it cannot express "this entry's ancestry" -- and that is the bug this
+/// replaces: `shared` queues `copy` and `clone`, `copy` is popped (pushed on the
+/// shared list, no deps of its own), and `clone` was then compared against a
+/// list that still held `copy`, reporting `shared -> copy -> clone -> shared`
+/// for the STOCK prelude. Per-entry ancestry is not expressible either:
+/// `List ModulePath` is affine, so N siblings cannot each hold the importer's
+/// chain.
+///
+/// A depth-first search has ancestry as a real parameter -- pushed on descent,
+/// gone on return -- which is exactly the semantics wanted. It runs after the
+/// walk, when every `ModuleInfo` is in `infos` with its own `use` list.
+#[partial]
+def module_cycle_go (infos : List ModuleInfo) (frame : List ModulePath)
+    (done : List ModulePath) (path : ModulePath) : Option String :=
+    if list_contains frame path then
+        // `path` is on our own descent stack: a genuine cycle.
+        Option.some (module_cycle_message frame path)
+    else
+        match find_module_info infos path {
+            // Outside the graph (a stdlib module, or one the walk could not
+            // resolve -- reported on its own elsewhere), or already fully
+            // explored with no cycle below it.
+            Option.none => Option.none,
+            Option.some info =>
+                if list_contains done path then
+                    Option.none
+                else
+                    let deps : List ModulePath := module_decl_uses info.decl_list in
+                    let new_frame : List ModulePath := List.cons path frame in
+                    module_cycle_deps infos new_frame done deps
+        }
+
+/// Try each dependency in turn, returning the first cycle found.
+#[partial]
+def module_cycle_deps (infos : List ModuleInfo) (frame : List ModulePath)
+    (done : List ModulePath) (deps : List ModulePath) : Option String :=
+    match deps {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match module_cycle_go infos frame done d {
+                Option.some msg => Option.some msg,
+                Option.none => module_cycle_deps infos frame done rest
+            }
+    }
+
+/// The first cycle reachable from `roots`, or none.
+#[partial]
+def module_cycle_from (infos : List ModuleInfo) (roots : List ModulePath) : Option String :=
+    match roots {
+        List.empty => Option.none,
+        List.cons r rest =>
+            match module_cycle_go infos List.empty List.empty r {
+                Option.some msg => Option.some msg,
+                Option.none => module_cycle_from infos rest
+            }
     }
 
 #[partial]
@@ -1787,10 +1871,7 @@ def collect_dep_module_infos (to_visit : List PendingModule) (visiting : List Mo
         },
         List.cons pending tail =>
             let head : ModulePath := pending.path in
-            if list_contains visiting head then
-                // Circular dependency - skip to avoid infinite loop
-                collect_dep_module_infos tail visiting visited cache verbose
-            else if list_contains_module_info visited head then
+            if list_contains_module_info visited head then
                 // Already loaded - skip
                 collect_dep_module_infos tail visiting visited cache verbose
             else do {
@@ -4483,17 +4564,28 @@ def lookup_module_source (mp : ModulePath) (sources : List ModuleSource) : Optio
 /// browser REPL, `lib` without a mote). Matches the filesystem walker's
 /// order and error vocabulary.
 #[terminating]
-def load_sources_go (pending : List ModulePath) (seen : List ModulePath)
+def load_sources_go (pending : List PendingModule) (stack : List ModulePath)
+    (seen : List ModulePath)
     (visited : List ModuleInfo) (sources : List ModuleSource)
     (reject : ModulePath -> Option String) : Result String (List ModuleInfo) :=
     match pending {
         List.empty => Result.ok visited,
-        List.cons mp rest =>
+        List.cons entry rest =>
+            let mp : ModulePath := entry.path in
             match reject mp {
                 Option.some message => Result.err message,
                 Option.none =>
-                    if source_list_contains mp seen
-                    then load_sources_go rest seen visited sources reject
+                    // A cycle, not a dedup hit. `seen` is flat and
+                    // order-free, so it also contains modules already
+                    // FINISHED elsewhere in the walk -- following those again
+                    // is ordinary DAG sharing and must stay allowed. Only a
+                    // module on `stack` (this entry's own ancestry) uses
+                    // itself, so only that is a cycle. This is the same test
+                    // `collect_dep_module_infos` makes on `visiting`.
+                    if source_list_contains mp stack
+                    then Result.err (module_cycle_message (cycle_stack_tail stack) mp)
+                    else if source_list_contains mp seen
+                    then load_sources_go rest stack seen visited sources reject
                     else match lookup_module_source mp sources {
                         Option.none =>
                             Result.err (String.concat "unresolved module: " (show_module_path mp)),
@@ -4503,8 +4595,10 @@ def load_sources_go (pending : List ModulePath) (seen : List ModulePath)
                                 Result.ok info =>
                                     let deps : List ModulePath := module_decl_uses info.decl_list
                                     in
-                                    load_sources_go (List.append deps rest)
-                                        (List.cons mp seen) (List.cons info visited) sources reject,
+                                    let child_stack : List ModulePath := List.cons mp stack in
+                                    load_sources_go (List.append (pending_from entry.base_dir deps) rest)
+                                        child_stack (List.cons mp seen) (List.cons info visited)
+                                        sources reject,
                             },
                     },
             },
@@ -4520,9 +4614,11 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
     : Result String LoadedModules :=
     match main {
         ModuleInfo.mk mp_path file_path decl_list =>
-            let pending : List ModulePath := List.append seeds (module_decl_uses decl_list)
+            let pending : List PendingModule :=
+                pending_from (directory_of_path file_path)
+                    (List.append seeds (module_decl_uses decl_list))
             in
-            match load_sources_go pending List.empty List.empty sources reject {
+            match load_sources_go pending List.empty List.empty List.empty sources reject {
                 Result.err e => Result.err e,
                 Result.ok infos =>
                     let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
@@ -6408,15 +6504,43 @@ pub def load_modules_from_main (main : ModuleInfo) (cache : ModuleInfoCache) (ve
             let no_visited : List ModuleInfo := List.empty;
             let no_visiting : List ModulePath := List.empty;
             let walked <- collect_dep_module_infos (pending_from main_base_dir direct_deps_with_prelude) no_visiting no_visited cache verbose;
-            // Annotated locals, never inlined `Result.ok { ... }` --
-            // same constructor-argument struct-literal pitfall documented
-            // at `load_module_with_info`'s own `Option.some info`.
-            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
-            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
-            let all_modules : List ModuleInfo := List.cons main_again walked.infos;
-            let loaded : LoadedModules := { main_module := main_info, all_modules := all_modules };
-            let result : LoadedAndCache := { loaded := Result.ok loaded, cache := walked.cache };
-            return result
+            // Cycles are judged on the FINISHED graph, by a depth-first pass
+            // (`module_cycle_from`) -- not inside the walk, whose worklist
+            // interleaves siblings and cannot carry per-entry ancestry. The
+            // walk itself still skips a module already in `visited`, which is
+            // how it terminates in the presence of a cycle; this is what
+            // turns that into the ERROR the compilers must report.
+            //
+            // `LoadedAndCache.loaded` is already
+            // `Result String LoadedModules` and every CLI call site already
+            // renders the `err` arm, so reporting needs no signature change.
+            match module_cycle_from walked.infos direct_deps_with_prelude {
+                Option.some msg => do {
+                    let failed : LoadedAndCache := {
+                        loaded := Result.err msg,
+                        cache := walked.cache,
+                    };
+                    return failed
+                },
+                Option.none => do {
+                    // Annotated locals, never inlined `Result.ok { ... }` --
+                    // same constructor-argument struct-literal pitfall
+                    // documented at `load_module_with_info`'s own
+                    // `Option.some info`.
+                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
+                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list;
+                    let all_modules : List ModuleInfo := List.cons main_again walked.infos;
+                    let loaded : LoadedModules := {
+                        main_module := main_info,
+                        all_modules := all_modules,
+                    };
+                    let result : LoadedAndCache := {
+                        loaded := Result.ok loaded,
+                        cache := walked.cache,
+                    };
+                    return result
+                },
+            }
         }
     }
 

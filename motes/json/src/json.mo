@@ -9,6 +9,8 @@ use std::list {List.intercalate, Show}
 use init::string {}
 use init::number {}
 use lib::parser {Parser.parse, Parser.char_width}
+// The value types live in `types.mo` -- see the `Types` section below.
+use lib::types {Json, Json.Number, Json.ParseError}
 open Json {
     Deserializer, Number, ParseError, Serializer, array, array_beq, array_to_string,
     beq, bool, bool_to_string, deserialize_field, deserialize_list, escape_char,
@@ -21,42 +23,29 @@ open Json {
 open Json.Number {beq, float, int, to_string}
 
 // ─── Types ───
-
-/// JSON number: either an integer or a float.
-/// NOTE: the parser currently only ever produces `int` (see Json.parse_number below) —
-/// float parsing needs an I64/String -> F64 native conversion that doesn't exist yet.
-/// The `float` variant and its serialization exist so callers can construct/serialize
-/// floats manually with Json.make_num_float.
-pub type Json.Number {
-    int I64,
-    float F64,
-}
-
-def Json.Number.beq (a b : Json.Number) : Bool :=
-    match a {
-        int ia => match b {
-            int ib => ia == ib,
-            _ => false,
-        },
-        float fa => match b {
-            float fb => fa == fb,
-            _ => false,
-        }
-    }
-
-pub instance BEq Json.Number {
-    def beq (a b : Json.Number) : Bool := Json.Number.beq a b
-}
-
-/// JSON value type
-pub type Json {
-    null,
-    num (n : Json.Number),
-    str (s : String),
-    bool (b : Bool),
-    array (a : List Json),
-    object (o : BTreeMap String Json),
-}
+//
+// `Json`, `Json.Number` and `Json.ParseError` are declared in `types.mo`,
+// together with their `BEq` instances and `ParseError.to_string`. They are
+// VALUE TYPES that `json/parser.mo` also needs, and declaring them here made
+// `json.mo <-> json/parser.mo` a module cycle -- now rejected by both
+// compilers. `types.mo` is a leaf (no intra-mote imports), so both sides depend
+// on it instead of on each other.
+//
+// Re-exported so `use json::json {Json}` keeps resolving for every consumer
+// (`toolkit`, `lsp`, `serde_backend`). What stays in THIS file is the writer,
+// the accessors, the `make_*` builders, the serde classes and the `Json.parse`
+// wrapper.
+//
+// `Json.ParseError.to_string` is in this list because moving `ParseError` to
+// `types.mo` moved its `to_string` with it (they are one declaration pair), and
+// plenty of consumers import the RENDERER from HERE:
+// `use json::json {Json, Json.ParseError.to_string}` appears in `motes/openai`,
+// `motes/anthropic`, `motes/shuttle` (`session.mo`, `wire/openai.mo`,
+// `wire/mock.mo`) and `motes/monadup`. Leaving it out made every one of those a
+// `json::json declares no Json.ParseError.to_string` error. Re-exporting the
+// name keeps `json::json` the surface it always was, which is the point of the
+// split: the FILE moved, the PUBLIC API did not.
+pub use lib::types {Json, Json.Number, Json.ParseError, Json.ParseError.to_string}
 
 // NOTE: array/object equality is hand-rolled below (Json.array_beq / Json.object_beq)
 // instead of going through the generic `[BEq A] BEq (List A)` / `BEq (Option A)`
@@ -135,36 +124,6 @@ pub instance BEq Json {
 pub instance BEq (BTreeMap String Json) {
     def beq (a b : BTreeMap String Json) : Bool := Json.object_beq a b
 }
-
-/// JSON ParseError type
-pub type Json.ParseError {
-    expected (e : String) (found : String),
-    generic String,
-}
-
-def Json.ParseError.beq (a b : Json.ParseError) : Bool :=
-    match a {
-        expected e f => match b {
-            expected eb fb => e == eb && f == fb,
-            _ => false,
-        },
-        generic sa => match b {
-            generic sb => sa == sb,
-            _ => false
-        },
-        _ => false,
-    }
-
-pub instance BEq Json.ParseError {
-    def beq (a b : Json.ParseError) : Bool := Json.ParseError.beq a b
-}
-
-/// ParseError to string
-pub def Json.ParseError.to_string (e : Json.ParseError) : String :=
-    match e {
-        expected e f => "expected: " ++ e ++ " found: " ++ f,
-        generic s => s
-    }
 
 // ─── Parser ───
 //
