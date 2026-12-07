@@ -297,6 +297,29 @@ pub fn lower_term(ctx: &mut LowerContext, term: &Term) -> Result<CoreTerm, Lower
     },
 
     Term::App { fun, arg } => {
+      // `(expr).f g` -- the parser's precedence-12 right-associative `.` over a
+      // NON-variable receiver. `p.f` on a plain variable is parsed as one
+      // dotted `NameRef::Np` path and lowers to a field-access chain above;
+      // every other receiver takes the ordinary infix route and arrives here
+      // as `App(App(Var(Op(".")), receiver), field...)`, where the operator has
+      // no infix-table entry and used to fail with "infix operator (.) has no
+      // entry in the lowering pass's infix table".
+      //
+      // The reference compiler accepts `(p).x` and `(mk a a).x`, so the host
+      // must too (AGENTS.md: the self-hosted answer is the authority). The two
+      // shapes lower to the SAME field-access chain, which is the point -- a
+      // parenthesized receiver is a grouping, not a different operation.
+      //
+      // The rhs is required to be a plain dotted name (`x`, `x.y`): that is
+      // exactly what the parser produces for a well-formed field access, and
+      // it is the only shape with an unambiguous reading as a field list.
+      // Anything else is a genuine misuse of `.` and keeps the old, honest
+      // error -- notably `(mk a a).x + 1`, which `.`'s precedence makes
+      // `(mk a a).(x + 1)`. The reference rejects that spelling too.
+      if let Some((receiver, fields)) = paren_dot_access(fun, arg) {
+        let scrutinee = lower_term(ctx, receiver)?;
+        return Ok(lower_field_access_chain(scrutinee, &fields));
+      }
       let fun_c = lower_term(ctx, fun)?;
       let arg_c = lower_term(ctx, arg)?;
       Ok(CoreTerm::App {
@@ -597,6 +620,59 @@ fn lower_var(ctx: &mut LowerContext, name: &NameRef) -> Result<CoreTerm, LowerEr
       ))),
     },
     NameRef::Macro(_) => Err(LowerError::Unsupported(format!("{name}"))),
+  }
+}
+
+/// The receiver and field list of a parenthesized-receiver field access, or
+/// `None` when this `App` is not one.
+///
+/// `.` is precedence-12 right-associative, so `(expr).x` parses as
+/// `App(App(Var(Op(".")), expr), x)`: the OUTER application's `fun` is
+/// `App(Var(Op(".")), expr)`, whose own `fun` is the operator and whose `arg`
+/// is the receiver. The `arg` must be a plain dotted name (`x`, `x.y`) -- the
+/// shape the parser produces for a well-formed field access, and the only one
+/// that reads unambiguously as a field list. Anything else (`(mk a a).x + 1`,
+/// where `.`'s precedence makes the right-hand side `x + 1`) is a genuine
+/// misuse and keeps the old error; the reference rejects that spelling too.
+fn paren_dot_access<'a>(fun: &'a Term, arg: &Term) -> Option<(&'a Term, Vec<Identifier>)> {
+  let Term::App {
+    fun: op_term,
+    arg: receiver,
+  } = strip_ctx_term(fun)
+  else {
+    return None;
+  };
+  let Term::Var {
+    name: NameRef::Op(op),
+  } = strip_ctx_term(op_term)
+  else {
+    return None;
+  };
+  if op.as_str() != "." {
+    return None;
+  }
+  // The field list. A single field arrives as a plain identifier (`Id`), a
+  // chain as a dotted name path (`Np`) -- `p.x` on a variable receiver is the
+  // latter, but after a parenthesized receiver the parser emits the former for
+  // one segment, so both spellings must be accepted.
+  match strip_ctx_term(arg) {
+    Term::Var {
+      name: NameRef::Id(field),
+    } => Some((receiver, vec![field.clone()])),
+    Term::Var {
+      name: NameRef::Np(path),
+    } => Some((receiver, path.clone().to_vec())),
+    _ => None,
+  }
+}
+
+/// `Term::Ctx` is transparent to every consumer (see `strip_ctx`'s doc
+/// comment on `CoreTerm`; the parser wraps a def body in one), so the shape
+/// tests above must see through it.
+fn strip_ctx_term(term: &Term) -> &Term {
+  match term {
+    Term::Ctx { term, .. } => strip_ctx_term(term),
+    other => other,
   }
 }
 
