@@ -8,7 +8,9 @@
 /// verdict is cached per pick and intent, so a repeated command in the
 /// same task pays once. A failed call is `none`, and the policy falls back
 /// to the static rule (`Policy.decide_auto`).
-use shuttle::loop {Loop.run}
+use shuttle::loop {Loop.run, Loop.retry_call}
+use std::concurrent::combine {sleepIO}
+use shuttle::retry {default_attempts}
 use shuttle::registry {ToolRegistry}
 use shuttle::gate {Gate, Pick, Capability}
 use shuttle::provider {ProviderConfig}
@@ -189,13 +191,39 @@ def first_line_at (s : String) (i : I64) : String :=
 def first_line (s : String) : String := first_line_at s 0
 
 /// Ask the classifier model once.
+/// The classifier's request, retried on a transient failure.
+///
+/// `Loop.run` builds its run state through `Loop.initial_state`, whose
+/// `retries` is 1 -- so EVERY send through that entry point gets one attempt
+/// and no resend, and this small request was the one place it mattered: a
+/// `request timed out` returned `None`, and `None` is not "the classifier could
+/// not answer", it is "this pick has no verdict" -- which the policy then reads
+/// as nothing to object to, and the pick runs. A single slow gateway response
+/// silently disabled the safety check for that turn.
+///
+/// The retry is bounded and shared (`shuttle::retry::default_attempts`) and
+/// sleeps through the fiber-aware `sleepIO`, so a backoff does not block the
+/// reactor. `Loop.run`'s own budget is left alone: this is the non-loop call
+/// path, and changing the entry point's default would move every other caller
+/// with it.
 pub def Classify.run (cfg : ProviderConfig) (prompt : String) : IO (Option Verdict) := do {
     let msg : Message := { role := Role.user, content := List.cons (Content.text prompt) List.empty };
     let cfg2 : ProviderConfig := { cfg with max_tokens := Classify.max_reply_tokens, thinking := false };
-    let r <- ResultT.run (Loop.run cfg2 ToolRegistry.empty Classify.system_prompt (List.cons msg List.empty) 1 Title.silent_emit Gate.auto);
+    let send : Unit -> IO (Result String Verdict) :=
+        fn (_ : Unit) => do {
+            let r <- ResultT.run (Loop.run cfg2 ToolRegistry.empty Classify.system_prompt (List.cons msg List.empty) 1 Title.silent_emit Gate.auto);
+            match r {
+                Result.err e => IO.pure (Result.err e),
+                Result.ok s => match Classify.parse (Title.last_text s) {
+                    Option.none => IO.pure (Result.err "classifier: unparseable reply"),
+                    Option.some v => IO.pure (Result.ok v),
+                },
+            }
+        };
+    let r <- Loop.retry_call send sleepIO default_attempts;
     match r {
         Result.err _ => IO.pure Option.none,
-        Result.ok s => IO.pure (Classify.parse (Title.last_text s)),
+        Result.ok v => IO.pure (Option.some v),
     }
 }
 

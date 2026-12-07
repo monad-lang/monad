@@ -38,6 +38,7 @@ use shuttle::context {usage_zero, usage_add, Context.cap_text, Context.tool_outp
 use std::list {List.intercalate, List.filter}
 use shuttle::gate {Capability, Pick, Approval, Gate}
 use json::json {Json}
+use shuttle::retry {default_backoff_ms, delay_at}
 
 /// A tool failure (the implementation's own `ResultT` erring) becomes
 /// an `is_error := true` tool_result, not a short-circuit of the whole
@@ -494,6 +495,42 @@ pub def Loop.retry_send
         }
     })
 
+/// Retry a non-loop provider call: `attempts` TOTAL tries of `send`, sleeping
+/// `delay_at` between them, stopping early on a success and on an error that is
+/// not worth retrying (see `Loop.worth_resend`). Returns the LAST result, so a
+/// caller reports the final failure rather than the first one -- the first is
+/// usually the timeout that the retry then recovered from.
+///
+/// `send` is a `Unit ->` seam for the same reason `retry_send`'s is: a naked
+/// `IO` value is evaluated where it is bound, so a retried call must be rebuilt
+/// per attempt.
+pub def Loop.retry_call
+    (send : Unit -> IO (Result String a))
+    (sleep_ms : I64 -> IO Unit)
+    (attempts : I64)
+    : IO (Result String a) :=
+    retry_call_go send sleep_ms (if I64.lt attempts 1 then 1 else attempts) 1
+
+#[terminating]
+def retry_call_go
+    (send : Unit -> IO (Result String a))
+    (sleep_ms : I64 -> IO Unit)
+    (attempts : I64)
+    (attempt : I64)
+    : IO (Result String a) := do {
+    let r <- send unit;
+    match r {
+        Result.ok a => return (Result.ok a),
+        Result.err e =>
+            if Bool.or (Bool.not (I64.lt attempt attempts)) (Bool.not (Loop.worth_resend e))
+            then return (Result.err e)
+            else do {
+                let _ <- sleep_ms (delay_at default_backoff_ms attempt);
+                retry_call_go send sleep_ms attempts (attempt + 1)
+            },
+    }
+}
+
 /// Whether a wire error is worth a resend: the clients surface the HTTP
 /// status in their error text (`openai: HTTP 429: ...`). A `4`xx is a
 /// request error and fails identically on every resend -- EXCEPT 429,
@@ -510,6 +547,17 @@ def retry_worth_error (e : String) : Bool :=
     else if Bool.and (retry_contains head 0 "HTTP 4") (Bool.not (retry_contains head 0 "429"))
     then false
     else true
+
+/// Whether an error is worth ONE MORE attempt -- the shared policy, published
+/// so a provider call that is NOT on the turn loop can apply the same rule
+/// without a second copy of it (`shuttle::retry`). `retry_worth_error` and
+/// this are the same predicate: that name says "worth a RESEND", this one says
+/// "worth retrying", and both mean a transient transport failure -- a dropped
+/// connection, a slow gateway, a `request timed out after 30000 ms`, a 5xx, or
+/// a 429. What is never retried: a send the user interrupted
+/// (`Provider.stopped_error`) and any other 4xx, which fails identically on
+/// every resend.
+pub def Loop.worth_resend (e : String) : Bool := retry_worth_error e
 
 /// The bounded contains: at most scan_to_scan... `i` runs to
 /// `String.length head` only, so this is linear in the marker's

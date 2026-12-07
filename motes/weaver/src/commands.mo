@@ -68,6 +68,7 @@ use std::map {Map, BTreeMap}
 use std::list {List.intercalate, List.any, List.filter}
 use std::ref {Ref, Ref.get, Ref.modify, Ref.set}
 use std::concurrent::cancel {Cancel}
+use std::concurrent::combine {sleepIO}
 use loom::strand {Active, Strand, Strand.bracket}
 use parsec::number {parse_i64}
 use weaver::permissions {
@@ -1583,7 +1584,7 @@ def clear_rebuilt (st : WeaverState) (ns : StoreState) (fresh : Session) : IO (R
 /// the visible transcript is untouched.
 def cmd_compact (arg : String) (st : WeaverState) : IO (Result WeaverError Effect) := do {
     let threshold : I64 := Compact.threshold st.context_window st.compact_at;
-    let r <- Compact.compact st.run.session.config st.run.session threshold arg;
+    let r <- Compact.compact st.run.session.config st.run.session threshold arg sleepIO;
     match r {
         Result.err e => return (Result.err (WeaverError.of_shuttle e)),
         Result.ok out => do {
@@ -1660,7 +1661,7 @@ pub def Commands.autocompact (st : WeaverState) : IO (Pair WeaverState (Option S
         (I64.lt used (st.compact_failed_at + Compact.keep_budget threshold))
     then return (Pair.pair st Option.none)
     else do {
-        let r <- Compact.compact st.run.session.config st.run.session threshold "";
+        let r <- Compact.compact st.run.session.config st.run.session threshold "" sleepIO;
         match r {
             Result.err e => do {
                 let st_f : WeaverState := { st with compact_failed_at := used };
