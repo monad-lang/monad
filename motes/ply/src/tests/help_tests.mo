@@ -28,7 +28,8 @@ use lib::model {EditorState, EditorState.init, EditorState.with_pending,
 use lib::config {Options}
 
 use lib::commands {guide_on_idle, guide_idle_frames, pending_prefix_of,
-    open_key_guide, help_key, update}
+    open_key_guide, help_key, update, chord_timeout_frames, chord_dropped_status,
+    EditorState.in_help}
 
 use tui::types {Key}
 use tui::tui {Cmd}
@@ -206,44 +207,77 @@ def kg_pending (st : EditorState) (keys : List Key) (at : I64) : EditorState :=
     EditorState.with_pending_frame (EditorState.with_pending st keys) at
 
 // ── 3. the chord keeps working while the box is up ────────────────────────
+//
+// THIS IS THE SECTION THE WHOLE IDLE DESIGN RESTS ON, and it was asserting the wrong
+// thing: the test that used to live here asked only whether the mode came back to
+// `normal` after `w`, which a BARE `w` -- `select_next_word` -- satisfies just as well
+// as `Space w`. It passed while `open_due_guide` was clearing `pending`, i.e. while
+// `Space w` had in fact stopped writing. The tests below read the STATUS ROW that
+// `cmd_write` leaves, which is the only cheap witness that tells the two apart --
+// `kg_pressed_wrote` says why the obvious two do not work.
 
-/// `Space w` AFTER THE BOX APPEARED still resolves to `write`. This is the whole
-/// reason the guide waits for an idle frame instead of taking `Space` for itself.
+/// `Space w` AFTER THE BOX APPEARED still writes: the chord outlived the box.
 #[test]
 def test_chord_still_resolves_while_guide_is_open : Bool :=
     let opened : EditorState := kg_pending kg_state [kg_space] 3 in
     let guided : EditorState := guide_on_idle (EditorState.with_frame opened 4) in
     match EditorState.mode_of guided {
-        Mode.help _ _ _ =>
-            match kg_help_answer guided (kg_char "w") {
-                Option.some name => String.beq name "write",
-                Option.none => false
-            },
+        Mode.help _ _ _ => kg_pressed_wrote guided (kg_char "w"),
         _ => false
     }
 
-/// The command a key resolves to when pressed while the guide is open.
-def kg_help_answer (st : EditorState) (k : Key) : Option String :=
-    match help_key st k {
-        Pair.pair next _ =>
-            let shared : Shared EditorState := Shared.of next in
-            match EditorState.pending_of (Shared.get shared) {
-
-                // `write` is issued as a `Cmd.perform`, so the state's own answer is
-                // that the chord was CONSUMED: nothing is pending any more and the
-                // mode is back to normal. The command name itself is pinned by
-                // `test_write_chord_is_a_command` below, through `resolve`.
-                List.empty => kg_normal_after (Shared.get shared),
-
-                List.cons _ _ => Option.none
-            }
+/// THE BOX DOES NOT EAT THE CHORD IT EXPLAINS: after opening, `pending` is still the
+/// prefix. This is the state-level half of the test above -- it fails if
+/// `open_due_guide` ever goes back to `EditorState.with_mode`.
+#[test]
+def test_guide_keeps_the_chord_pending : Bool :=
+    let opened : EditorState := kg_pending kg_state [kg_space] 3 in
+    let guided : EditorState := guide_on_idle (EditorState.with_frame opened 4) in
+    match EditorState.pending_of guided {
+        List.cons one rest =>
+            match rest {
+                List.empty => List.length (EditorState.pending_of guided) == 1,
+                _ => false
+            },
+        List.empty => false
     }
 
-/// `some "write"` when the state came back to normal mode with no chord pending.
-def kg_normal_after (st : EditorState) : Option String :=
-    match EditorState.mode_of st {
-        Mode.normal => Option.some "write",
-        _ => Option.none
+/// YOUR REPORT, EXACTLY: `Space`, the box appears, then a LONG pause, then `w`. The
+/// `w` is still the second key of the chord, so it writes -- the guide must not turn
+/// into a box that has quietly stopped listening to the chord it describes.
+///
+/// The pause is `chord_timeout_frames - 1` ticks: `Space` landed on frame 0, so after
+/// `n` ticks the chord is `n` frames old, and `n = budget - 1` is the LAST age that
+/// still completes. One tick more is the test below.
+#[test]
+def test_late_key_is_still_a_chord : Bool :=
+    let opened : EditorState := kg_pending kg_state [kg_space] 0 in
+    let guided : EditorState := kg_guide_ticks opened (chord_timeout_frames - 1) in
+    match EditorState.mode_of guided {
+        Mode.help _ _ _ => kg_pressed_wrote guided (kg_char "w"),
+        _ => false
+    }
+
+/// `n` ticks folded through `update`, which is the loop's own path.
+#[terminating]
+def kg_guide_ticks (st : EditorState) (n : I64) : EditorState :=
+    if Bool.not (0 < n)
+    then st
+    else kg_guide_ticks (kg_fold_tick st) (n - 1)
+
+/// Whether the key pressed under the guide ran `Space w` -- i.e. whether `write`
+/// reached `cmd_write` -- read off the STATUS LINE.
+///
+/// THE STATUS LINE IS THE WITNESS, and this took two attempts to get right. The mode
+/// is not one: `key_name` re-enters normal for both `write` and the bare
+/// `select_next_word`, which is how the original test passed while `Space w` had
+/// stopped writing. Neither is `pending`: it is empty either way, because a completed
+/// chord is consumed. `cmd_write` on this fixture (`Document.of_text`, no path) sets
+/// `no_path_status`, and NOTHING a bare `w` does touches the status row -- so the two
+/// readings are distinguishable without inventing a field for the test's benefit.
+def kg_pressed_wrote (st : EditorState) (k : Key) : Bool :=
+    match help_key st k {
+        Pair.pair next _ => String.beq (EditorState.status_of next) EditorState.no_path_status
     }
 
 /// The table's own answer for the chord, so the sentence above has a witness that
@@ -334,3 +368,72 @@ def test_help_on_idle_false_disables_the_timeout : Bool :=
 /// The defaults with `help_on_idle` turned off.
 def kg_options_no_help : Options :=
     { (Options.default) with help_on_idle := false }
+
+// ── 5. the chord's own deadline ───────────────────────────────────────────
+//
+// THE GUIDE'S TIMEOUT OPENS THE BOX; THIS ONE ENDS THE CHORD. Without it a prefix
+// pressed and abandoned stayed armed forever -- the box sat there with no way out but
+// Escape, and a key pressed a minute later was still read as the second key of a chord
+// the user had long forgotten. Ten seconds (`chord_timeout_frames` at 250 ms) is the
+// compromise the plan records: long enough to read the guide, short enough to bound.
+
+/// A CHORD LEFT ALONE LONG ENOUGH IS DROPPED, and the box goes with it: the mode is
+/// back to normal, nothing is pending, and the status row says why.
+#[test]
+def test_the_guide_expires_the_chord : Bool :=
+    let waiting : EditorState := kg_fold_key kg_state kg_space in
+    let abandoned : EditorState := kg_guide_ticks waiting chord_timeout_frames in
+    Bool.and (Bool.not (EditorState.in_help abandoned))
+        (List.is_empty (EditorState.pending_of abandoned))
+
+/// THE TIMEOUT IS ANNOUNCED, not silent: an expired chord puts its reason on the status
+/// row, so a key that did nothing says why. Escape is the deliberate cancel and stays
+/// quiet; this is the editor giving up, and a mystery is worse than a message.
+#[test]
+def test_the_dropped_chord_says_so : Bool :=
+    let waiting : EditorState := kg_fold_key kg_state kg_space in
+    let abandoned : EditorState := kg_guide_ticks waiting chord_timeout_frames in
+    String.beq (EditorState.status_of abandoned) chord_dropped_status
+
+/// THE DEADLINE IS EXACT: one tick short of the budget keeps the chord and the box, and
+/// the tick that reaches the budget drops both. The boundary is pinned from both sides,
+/// because an off-by-one here is invisible until a user waits exactly the wrong amount.
+///
+/// THE ARITHMETIC, stated once so no reader has to reconstruct it: `Space` landed on
+/// frame 0, so after `n` ticks the chord is `n` frames old. `chord_expired` fires when
+/// `frame - pending_frame` is NOT less than the budget, i.e. at age `budget`.
+#[test]
+def test_expiry_waits_for_the_whole_budget : Bool :=
+    let waiting : EditorState := kg_fold_key kg_state kg_space in
+    let under : EditorState := kg_guide_ticks waiting (chord_timeout_frames - 1) in
+    let at_budget : EditorState := kg_fold_tick under in
+    Bool.and
+        (Bool.and (EditorState.in_help under)
+            (Bool.not (List.is_empty (EditorState.pending_of under))))
+        (List.is_empty (EditorState.pending_of at_budget))
+
+/// THE BOX DOES NOT RE-OPEN ON ITS OWN CLOCK: once open, further ticks leave the mode
+/// alone. With the chord now surviving the box, an unguarded `guide_due` would rebuild
+/// `Mode.help` every tick and reset the scroll under a reader.
+#[test]
+def test_the_open_box_is_not_reopened : Bool :=
+    let waiting : EditorState := kg_fold_key kg_state kg_space in
+    let guided : EditorState := kg_fold_tick waiting in
+    match EditorState.mode_of guided {
+        Mode.help from _ _ =>
+            match EditorState.mode_of (kg_guide_ticks guided 3) {
+                // The same `from`, and still `help` -- not rebuilt to the home row.
+                Mode.help from_again _ _ => String.beq from from_again,
+                _ => false
+            },
+        _ => false
+    }
+
+/// EXPIRY APPLIES EVEN WHEN THE GUIDE IS OFF: `help_on_idle = false` hides the box, it
+/// does not make a forgotten prefix live forever.
+#[test]
+def test_a_stale_chord_expires_with_the_guide_off : Bool :=
+    let off : EditorState :=
+        EditorState.with_options kg_state (kg_options_no_help) in
+    let waiting : EditorState := kg_fold_key off kg_space in
+    List.is_empty (EditorState.pending_of (kg_guide_ticks waiting chord_timeout_frames))

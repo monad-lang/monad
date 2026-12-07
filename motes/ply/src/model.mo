@@ -910,8 +910,25 @@ pub def EditorState.with_docs (st : EditorState) (docs : List Document) : Editor
 
 /// The state with the mode set and the pending prefix cleared -- the
 /// common end of every mode-switching command.
+///
+/// A MODE CHANGE IS THE END OF A CHORD, and that is right for almost every caller:
+/// `:` and `/` and the picker all begin from a chord the user has finished with.
+/// The one exception is `with_mode_keeping_pending`, below.
 pub def EditorState.with_mode (st : EditorState) (m : Mode) : EditorState :=
     { st with mode := m, pending := List.empty }
+
+/// The state with the mode set and the pending chord KEPT -- for the one mode that
+/// exists to EXPLAIN a chord rather than consume it.
+///
+/// `Mode.help` is a picture of what follows a prefix, so the prefix has to outlive
+/// it: `types.mo` states the contract ("`Space` must keep working as a prefix after
+/// the box appears, or idling would have broken the very keys it is describing").
+/// Opening the box through `with_mode` cleared `pending` and broke exactly that --
+/// after the box appeared, `w` resolved as a bare `w` (`select_next_word`) rather
+/// than `Space w` (`write`), and with nothing pending no timeout could ever expire
+/// it. `commands.mo`'s `open_due_guide` is the only caller.
+pub def EditorState.with_mode_keeping_pending (st : EditorState) (m : Mode) : EditorState :=
+    { st with mode := m }
 
 /// The state with a status line, for the commands that report.
 pub def EditorState.with_status (st : EditorState) (msg : String) : EditorState :=

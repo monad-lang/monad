@@ -330,8 +330,14 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         // "how long has this chord been waiting" is unanswerable without a clock,
         // and a tick is the only one the fold has. `guide_on_idle` is a no-op for
         // an empty `pending`, so a state with no chord costs one comparison.
-        EditorMsg.tick => Pair.pair (guide_on_idle (EditorState.with_frame st (EditorState.frame_of st + 1)))
-            (lsp_pump st),
+        //
+        // EXPIRY COMES FIRST, so the two rules cannot fight over one frame: a chord
+        // that has outlived `chord_timeout_frames` is dropped (and its box closed),
+        // and the opener then sees an empty `pending` and opens nothing. The other
+        // order would open a box on the same frame it was meant to die on.
+        EditorMsg.tick =>
+            Pair.pair (guide_on_idle (expire_stale_chord (EditorState.with_frame st (EditorState.frame_of st + 1))))
+                (lsp_pump st),
 
         // The drain's quiet answer -- a frame that found nothing waiting, or a
         // `didOpen` that was sent. TWO JOBS, and the order matters.
@@ -3956,12 +3962,26 @@ def help_key (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
     let shared : Shared Key := Shared.of k in
     if is_escape (Shared.get shared)
     then Pair.pair (help_closed st) Cmd.none
-    else update_resolve (help_closed st) (Shared.get shared)
+    else update_resolve (left_help st) (Shared.get shared)
+
+/// The state a NON-Escape key is resolved against: normal mode, CHORD KEPT.
+///
+/// THE TWO EXITS FROM THE BOX DIFFER ON PURPOSE. Escape cancels (`help_closed`), so the
+/// chord goes too. Any other key continues it, so the chord has to be still there when
+/// `update_resolve` appends the key -- `help_closed` here would resolve `w` as a bare
+/// `w`, which is the same regression from the other end.
+def left_help (st : EditorState) : EditorState :=
+    EditorState.with_mode_keeping_pending st Mode.normal
 
 /// The state after the guide closes: the mode is back to normal and the box's own
-/// scroll goes with it. `pending` is left exactly as it was -- a user who typed
-/// `Space` and then pressed `w` is mid-chord as far as the next key is concerned,
-/// and `update_resolve` is what appends the `w`.
+/// scroll goes with it.
+///
+/// `PENDING` IS CLEARED HERE, and this doc comment used to claim otherwise. Escape
+/// means CANCEL (`help_key` is the only caller), so the chord goes with the box -- a
+/// user who wanted `Space w` and pressed Escape wanted out of the whole thing. The
+/// case the old comment described, `Space` then `w`, goes through `help_key`'s other
+/// arm: it re-enters NORMAL mode first and resolves there, appending `w` to the chord
+/// that `with_mode_keeping_pending` kept alive.
 def help_closed (st : EditorState) : EditorState :=
     EditorState.with_mode st Mode.normal
 
@@ -4004,6 +4024,56 @@ pub def open_key_guide (st : EditorState) (from : String) : EditorState :=
 /// (250 ms), the shortest interval the frame counter can express.
 pub def guide_idle_frames : I64 := 1
 
+/// HOW LONG A CHORD STAYS LIVE. At `ply_tick_ms` (250 ms) 40 frames is ten seconds:
+/// long enough to read the guide the chord opened, short enough that a key pressed
+/// after walking away is not silently swallowed into a chord the user has forgotten.
+///
+/// THE SAME CLOCK AS THE GUIDE, because it is the same question about the same state.
+/// `pending_frame` is re-stamped on every prefix answer, so `frame - pending_frame` is
+/// "frames since the last key of this chord" -- idle time, which is exactly what both
+/// thresholds measure. The guide opens at `guide_idle_frames`; the chord dies here.
+///
+/// IT APPLIES WHETHER OR NOT THE GUIDE IS UP, and regardless of `help_on_idle`: the
+/// box is a display, and a stale chord is a trap either way. `help_on_idle = false`
+/// changes what you SEE, not how long a forgotten prefix stays armed.
+pub def chord_timeout_frames : I64 := 40
+
+/// The tick arm's expiry step: drop a chord that has outlived `chord_timeout_frames`,
+/// closing the guide if it is up and saying why on the status row.
+///
+/// THE TICK ARM CALLS THIS BEFORE `guide_on_idle`, so a chord that expires on a frame
+/// cannot also be opened on it -- the expiry empties `pending`, and `guide_due` asks
+/// about a non-empty one.
+///
+/// THE STATUS LINE IS THE POINT. Escape is a deliberate cancel and says nothing;
+/// expiry is the editor giving up on a key the user pressed, and a silently dropped
+/// key is the kind of thing that reads as a bug in the editor rather than a timeout.
+pub def expire_stale_chord (st : EditorState) : EditorState :=
+    if chord_expired st
+    then dropped_chord st
+    else st
+
+/// Has the chord been idle for longer than the budget?
+///
+/// THE EMPTINESS TEST COMES FIRST: with nothing pending there is nothing to expire,
+/// and `pending_frame` is meaningless then (`update`'s own contract), so this def must
+/// not read it on that path.
+def chord_expired (st : EditorState) : Bool :=
+    Bool.and (Bool.not (List.is_empty (EditorState.pending_of st)))
+        (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st
+            < chord_timeout_frames))
+
+/// The state after the chord was given up on: back to normal, nothing pending, and the
+/// reason on the status row.
+///
+/// `with_mode` DOES THE CLEARING (`pending` is the field it exists for), so this is one
+/// call rather than two writes that could drift apart.
+def dropped_chord (st : EditorState) : EditorState :=
+    EditorState.with_status (EditorState.with_mode st Mode.normal) chord_dropped_status
+
+/// What the status row says when a chord times out.
+def chord_dropped_status : String := "chord timed out -- keys cleared"
+
 /// The prefix a pending chord is a prefix OF, spelled for the guide's title, or
 /// `none` when the chord names no prefix at all.
 ///
@@ -4044,23 +4114,46 @@ pub def guide_on_idle (st : EditorState) : EditorState :=
     then open_due_guide st
     else st
 
-/// Has the chord waited long enough?
+/// Has the chord waited long enough to be explained?
 ///
 /// `help_on_idle` IS CONSULTED FIRST, and its check precedes the chord's: a user who
 /// turned the guide off should not pay for the emptiness test either, and -- more to
 /// the point -- `open_due_guide` must never run for them, so the option is a gate on
 /// the whole path rather than a flag the opener remembers to respect.
+///
+/// THE BOX DOES NOT RE-OPEN. The chord now SURVIVES the box (`open_due_guide` keeps
+/// it), so without this arm every tick while the guide was up would answer `due` and
+/// rebuild the mode -- resetting the highlight and the scroll under a user who is
+/// reading the list. "Idle enough to explain" is a question about a chord that is not
+/// being explained yet.
 def guide_due (st : EditorState) : Bool :=
     Bool.and (Options.help_on_idle_of (EditorState.options_of st))
         (Bool.and (Bool.not (List.is_empty (EditorState.pending_of st)))
-            (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st
-                < guide_idle_frames)))
+            (Bool.and (Bool.not (EditorState.frame_of st - EditorState.pending_frame_of st
+                < guide_idle_frames))
+                (Bool.not (EditorState.in_help st))))
+
+/// Whether the guide is the mode -- the "already explaining it" half of `guide_due`.
+///
+/// PUBLIC BECAUSE `Keymap.mode_table` CANNOT ANSWER IT: `Mode.help` resolves in the
+/// normal table on purpose, so a test asking the table would read the guide as normal
+/// mode and pass whatever happened. This is the constructor question.
+pub def EditorState.in_help (st : EditorState) : Bool :=
+    match EditorState.mode_of st {
+        Mode.help _ _ _ => true,
+        _ => false
+    }
 
 /// The guide for the due chord, or `st` when the chord is not a prefix after all.
+///
+/// THE CHORD IS KEPT (`with_mode_keeping_pending`, not `with_mode`). The box exists to
+/// describe a prefix, so the prefix has to still be there when the next key arrives:
+/// with it cleared, `w` under the box resolved as a bare `w` and not `Space w -- the
+/// one regression the whole idle design exists to avoid.
 def open_due_guide (st : EditorState) : EditorState :=
     match pending_prefix_of st {
         Option.none => st,
-        Option.some from => EditorState.with_mode st (Mode.help from 0 0)
+        Option.some from => EditorState.with_mode_keeping_pending st (Mode.help from 0 0)
     }
 
 // ── the buffer browser (`Space b`, Phase 2) ───────────────────────────────
