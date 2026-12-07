@@ -26,22 +26,21 @@ name = "json"
 version = "0.1.0"
 edition = "2026"
 
-# Affine usage is an ERROR here, stated rather than inherited.
+# Affine usage is an ERROR here -- the default, and deliberately NOT declared.
 #
-# The default (no table) is already `error`, so this line changes no
-# behaviour -- it makes the choice explicit so a later `[affine] mode = "warn"`
-# cannot creep in unnoticed, and so the mote's own standard is visible to
-# whoever works on it next.
+# `error` is what an absent `[affine]` table already means, and
+# `scripts/check-affine-closure.sh --static` REJECTS an explicit
+# `mode = "error"` table on a closure mote: the table exists to record a
+# migration, so a mote at the standard has nothing to record. Writing it out
+# to be explicit fails the gate (this mote learned that the hard way).
 #
-# The mote holds itself to it, which is a real constraint on the parser: the
-# affine walk gives a match-pattern binder an unresolved type variable
-# (`Option.some b` reports `b : A`), so `Copy U8` cannot apply to it. The
-# parser's answer, recorded in `src/parser.mo`'s header, is to use a bound byte
-# ONCE in an equality test and re-read it with `String.get` (an O(1) `ptr[i]`)
-# where it is needed again. The file reports ZERO warnings, which is why the
-# mode can be error without an allowlist.
-[affine]
-mode = "error"
+# The mote still holds itself to the rule, which is a real constraint on the
+# parser: the affine walk gives a match-pattern binder an unresolved type
+# variable (`Option.some b` reports `b : A`), so `Copy U8` cannot apply to it.
+# The parser's answer, recorded in `src/parser.mo`'s header, is to use a bound
+# byte ONCE in an equality test and re-read it where it is needed again. The
+# mote reports ZERO affine warnings, which is why it can sit at the default
+# with no allowlist entry.
 
 [dependencies.init]
 workspace = true
