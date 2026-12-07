@@ -353,6 +353,33 @@ pub type NameMap V {
 pub def name_map_empty {V : Type} : NameMap V :=
     NameMap.name_map (HashMap.map HashMap.empty_buckets)
 
+/// MONOMORPHIC empties for `ScopeData`'s two maps.
+///
+/// `name_map_empty`/`bare_name_map_empty` are polymorphic, and a struct
+/// literal's field is now checked by unifying the field's INFERRED type
+/// against its DECLARED one. `name_map_empty` infers `NameMap <meta>`, and a
+/// fresh metavariable in the ARGUMENT position is not solved by unifying it
+/// against the rigid `NameMap ScopeDef` the field wants -- so the literal is
+/// reported as a mismatch. Naming the instantiation at the declaration makes
+/// the empty's own type concrete, which is the honest fix: `scope_data_empty`
+/// means exactly these two instantiations.
+pub def name_map_empty_for_defs : NameMap ScopeDef := name_map_empty
+
+pub def name_map_empty_for_inductives : NameMap Inductive := name_map_empty
+
+pub def name_map_empty_for_checked_params : NameMap (List Checked.Param) := name_map_empty
+// Monomorphic empties for the REMAINING `ScopeData` fields. Those fields carry
+// `:= name_map_empty` DEFAULTS, and a struct literal that omits them (every
+// `scope_data_empty`-shaped builder does) has the default spliced in -- so the
+// same fresh-metavariable problem reaches them through the default rather than
+// through a written field. Naming each instantiation at its declaration fixes
+// it at the source.
+pub def name_map_empty_for_term : NameMap Term := name_map_empty
+
+pub def name_map_empty_for_cubical_prim : NameMap CubicalPrim := name_map_empty
+
+pub def name_map_empty_for_constraints : NameMap (List TypeConstraint) := name_map_empty
+
 pub def name_map_insert {V : Type} (key : NamePath) (val : V) (m : NameMap V) : NameMap V :=
     match m {
         NameMap.name_map hm =>
@@ -4444,7 +4471,7 @@ pub struct ScopeData {
     // default-value expression doesn't get the same way an ordinary call
     // site does (confirmed: `Map.empty` here fails at evaluation with
     // "unresolved global: Map.empty").
-    def_params : NameMap (List Checked.Param) := name_map_empty,
+    def_params : NameMap (List Checked.Param) := name_map_empty_for_checked_params,
     // A def's own DECLARED return type (the final non-`Pi`/`Forall` type
     // at the end of its signature's own Pi-chain, `Def.typ` -- NOT its
     // body's inferred type, and NOT `ScopeDef.sig`, which stays
@@ -4462,7 +4489,7 @@ pub struct ScopeData {
     // fail loudly. Mirrors `def_params`'s own precedent exactly (added
     // for the analogous "recover param types without touching the
     // load-bearing `sig`/`body` hole sentinel" need).
-    def_return_types : NameMap Term := name_map_empty,
+    def_return_types : NameMap Term := name_map_empty_for_term,
     // A def's own FULL declared signature (`Def.typ` itself, e.g.
     // `forall V. Pi (xs : List V) (Option V)` for `def get_first {V :
     // Type} ...`) -- unlike `def_return_types` just above (the Pi-chain
@@ -4474,7 +4501,7 @@ pub struct ScopeData {
     // `sig`-hole rule) as `def_params`/`def_return_types`; populated by
     // `build_scope_def`, consumed by `type_check_app`'s signature-driven
     // path (`lang/typecheck/infer.mo`).
-    def_sigs : NameMap Term := name_map_empty,
+    def_sigs : NameMap Term := name_map_empty_for_term,
     // A def's own BODY (`Def.term`), kept for DELTA REDUCTION --
     // unfolding a global reference during conversion checking
     // (`lang/typecheck/whnf.mo`). Without it there is no name -> body
@@ -4488,7 +4515,7 @@ pub struct ScopeData {
     // PRE-elaboration, and still `Term.lam`-chain shaped for a def with
     // parameters, which is exactly what beta reduction then consumes
     // one argument at a time.
-    def_bodies : NameMap Term := name_map_empty,
+    def_bodies : NameMap Term := name_map_empty_for_term,
     // A def marked `#[cubical "..."]` (the `with Cubical` block in
     // `init/src/prelude.mo`) bound to
     // the `CubicalPrim` the marker names -- the name-binding half of the
@@ -4499,19 +4526,19 @@ pub struct ScopeData {
     // Keyed by the resolved `ScopeDef.name` exactly like `def_bodies`
     // above, and for the same reason: the lookup happens after
     // `scope_resolve_name`, under the qualified name it returns.
-    cubical_prims : NameMap CubicalPrim := name_map_empty,
+    cubical_prims : NameMap CubicalPrim := name_map_empty_for_cubical_prim,
     // A def's declared `[Class V]` constraints (`Def.constraints`) -- the
     // `#Named.Instance` hint checker (`validate_dict_hints`,
     // lang/scope.mo) validates each hint against the callee's class
     // constraints, so the checker needs them by name. Side-table pattern
     // of `def_params`/`def_sigs` above; keyed by the resolved name.
-    def_constraints : NameMap (List TypeConstraint) := name_map_empty,
+    def_constraints : NameMap (List TypeConstraint) := name_map_empty_for_constraints,
     // The subset of `def_constraints` that became dictionary PARAMETERS
     // (`qualifying_dict_constraints`, computed once at registration from
     // the same declaration Phase 3 read). The checker's
     // ordinary-call reification reads this instead of re-walking the
     // callee's body at every call site.
-    def_dict_constraints : NameMap (List TypeConstraint) := name_map_empty,
+    def_dict_constraints : NameMap (List TypeConstraint) := name_map_empty_for_constraints,
     // Every class that carries a dictionary (has at least one method), by
     // bare name (`collect_dict_classes`, lang/scope.mo) -- the class half
     // of `qualifying_dict_constraints`. Seeded once per whole-graph scope

@@ -14,7 +14,7 @@ use lang::types {Minor, map_minors, minor_bodies, type_alias_map_insert, type_al
     i64, i8, id_eq, id_member,
     many, module_mote_of, module_path_is_empty, name_path_similar, open_all, open_only, package_private, param_many,
     priv_, pub_, sentinel, show_identifier, show_module_path, show_name_path, show_operator,
-    name_map_empty, name_map_insert, name_map_lookup, name_map_values,
+    name_map_empty, name_map_empty_for_defs, name_map_empty_for_inductives, name_map_insert, name_map_lookup, name_map_values,
     bare_name_map_empty, bare_name_map_lookup, bare_name_map_note,
     ClassIndex, class_index_add, class_index_bucket, class_index_empty, class_index_of,
     name_set_empty, name_set_insert, name_set_member,
@@ -161,10 +161,10 @@ def build_alias_map (aliases : List OpenAlias) (acc : HashMap String String) : H
 // crossing that boundary, and the checker warns about it today.
 
 pub def scope_data_empty : ScopeData := {
-    def_refs := name_map_empty,
+    def_refs := name_map_empty_for_defs,
     class_defs := List.empty,
     instances := List.empty,
-    inductives := name_map_empty,
+    inductives := name_map_empty_for_inductives,
     classes := List.empty,
     class_index := class_index_empty,
     infixes := List.empty,

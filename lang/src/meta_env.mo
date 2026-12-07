@@ -465,6 +465,13 @@ def emit_in_order_s (decls : List DeclS) (pos : I64) (chosen : HashMap String De
 /// through `elab`, every other declaration embedded verbatim, original
 /// order preserved.
 pub def meta_env_decls_s (elab : DeclS -> Result String Decl) (decls : List DeclS) (roots : List String) : List Decl :=
+    // `chosen` and `close_s`'s accumulator are `HashMap String Decl`, but
+    // `str_map_empty` is generic. A struct literal's field is now checked by
+    // unifying the field's inferred type against its declared one, so a fresh
+    // metavariable from the polymorphic empty is not solved by the rigid
+    // `Decl` -- these two locals name the instantiation instead.
+    let chosen : HashMap String Decl := str_map_empty in
+    let seen : HashMap String Bool := str_map_empty in
     let idx := build_index_s decls 0 str_map_empty in
-    let start : MetaEnvClosureS := { work := roots, chosen := str_map_empty } in
-    emit_in_order_s decls 0 (close_s elab idx str_map_empty start)
+    let start : MetaEnvClosureS := { work := roots, chosen := chosen } in
+    emit_in_order_s decls 0 (close_s elab idx seen start)

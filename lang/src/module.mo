@@ -4310,8 +4310,14 @@ pub struct ModuleInfoCache {
     misses : I64,
 }
 
+/// `entries` goes through a MONOMORPHIC empty: `module_map_empty` is generic,
+/// and a struct literal's field is now checked by unifying the field's
+/// inferred type against its declared one, so a fresh metavariable from the
+/// polymorphic empty is not solved by the rigid `ModuleInfo` the field wants.
+pub def module_map_empty_for_module_info : ModuleMap ModuleInfo := module_map_empty
+
 pub def module_info_cache_empty : ModuleInfoCache := {
-    entries := module_map_empty,
+    entries := module_map_empty_for_module_info,
     hits := 0,
     misses := 0,
 }

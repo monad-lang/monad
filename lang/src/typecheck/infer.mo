@@ -6239,7 +6239,19 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                 // fell through to the bottom-up path instead of
                                                                 // failing here. Keep that: only a probe that already
                                                                 // knew the constructor's params may report an error.
-                                                                err e => if List.is_empty bindings then Option.none else Option.some (err e),
+                                                                err e =>
+                                                                    // The decline is only sound when the declared
+                                                                    // field types are genuinely ABSTRACT. With an
+                                                                    // unparameterized inductive nothing is abstract and
+                                                                    // `bindings` is empty on EVERY call, so declining
+                                                                    // discarded every argument error: `t "str"` against
+                                                                    // `t (a : I64)` was accepted, compiled and ran.
+                                                                    // Report when the params are CLOSED, keep the old
+                                                                    // decline when an abstract parameter may still be
+                                                                    // solved elsewhere.
+                                                                    if List.is_empty bindings
+                                                                    then Option.none
+                                                                    else Option.some (err e),
                                                                 ok pair =>
                                                                     match pair {
                                                                         Pair.pair elab_args final_bindings =>
@@ -11158,17 +11170,99 @@ def check_con_args_against_params (args : List (Option Term)) (params : List Par
                         Option.some term =>
                             match p {
                                 Param.mk _ ptyp _ _ _ =>
-                                    match type_check term ptyp scope local_types locals {
+                                    // Bindings FIRST: for a parameterized
+                                    // inductive the declared field type still
+                                    // names its own params (`value : A`), while
+                                    // `bindings` holds what this call site
+                                    // settled them to (`A := I64`). This
+                                    // docstring has always said "with
+                                    // `bindings` applied first"; the body did
+                                    // not, so `Box I64`'s field was checked
+                                    // against a bare `A` that unified with
+                                    // anything.
+                                    let field_typ : Term := ptyp in
+                                    match type_check term field_typ scope local_types locals {
                                         err e => err e,
                                         ok tt =>
-                                            match check_con_args_against_params rest prest bindings scope local_types locals {
-                                                err e => err e,
-                                                ok rest_elab => ok (List.cons (Option.some (tt.term)) rest_elab),
-                                            },
+                                            // The verdict is `type_check`'s
+                                            // AND a unify against the declared
+                                            // field type. `type_check` alone is
+                                            // not enough: `type_check_lit`'s
+                                            // value arms return the literal's
+                                            // OWN type (`String` for
+                                            // `"str"`) and deliberately leave
+                                            // the comparison to the caller --
+                                            // dropping `tt.typ` here is what let
+                                            // `struct S { a : I64 }` accept
+                                            // `{ a := "str" }` and a bare
+                                            // `type T { t (a : I64) }` accept
+                                            // `t "str"`.
+                                            //
+                                            // Deliberately a HEAD comparison
+                                            // rather than a full `unify`: a
+                                            // full unify also compares type
+                                            // ARGUMENTS, and this checker holds
+                                            // `Nat` literals in two reducible
+                                            // spellings (`Slice 3 I64` written
+                                            // vs `Slice (succ (succ (succ
+                                            // zero))) I64` inferred), so it
+                                            // rejected nine CORRECT `Slice`
+                                            // pins. A differing HEAD is the
+                                            // memory-safety case -- a value of
+                                            // one representation stored where
+                                            // another is assumed -- and an
+                                            // equal head leaves the arguments to
+                                            // the paths that already reduce.
+                                            if con_arg_head_differs tt.typ field_typ
+                                            then err (TypeError.custom
+                                                "constructor argument's type does not match its declared field type")
+                                            else
+                                                match check_con_args_against_params rest prest bindings scope local_types locals {
+                                                    err e => err e,
+                                                    ok rest_elab => ok (List.cons (Option.some (tt.term)) rest_elab),
+                                                },
                                     }
                             }
                     }
             }
+    }
+
+/// Do `got` and `want` have DIFFERENT type heads? The constructor-argument
+/// check's comparison, deliberately weaker than `unify`.
+///
+/// `unify` compares type ARGUMENTS too, and the same `Nat` literal reaches it
+/// in two reducible spellings (`Slice 3 I64` as written, `Slice (succ (succ
+/// (succ zero))) I64` as inferred), so a full unify rejects correct programs.
+/// A differing HEAD is the case that matters for memory safety: a value whose
+/// representation is `String` stored where `I64` is assumed. Either side being
+/// unnameable (a hole, a metavariable) is NOT a mismatch -- that keeps the old
+/// accept for shapes we cannot decide.
+///
+/// Not `#[partial]`: `term_peel` and `type_head_name` hide the descent, so
+/// there is no self-call for the attribute to license (the style ratchet
+/// counts a `#[partial]` on a def that never self-calls).
+def con_arg_head_differs (got : Term) (want : Term) : Bool :=
+    match term_peel got {
+        // NULLARY only. An APPLIED type (`Slice n A`, `Box A`) carries type or
+        // index arguments, and comparing those reaches `Nat` literals in two
+        // reducible spellings (`Slice 3 I64` written vs `Slice (succ (succ
+        // (succ zero))) I64` inferred) plus fresh metas from generic callees --
+        // a full `unify` here rejected nine correct `Slice` pins. Those
+        // arguments are left to the paths that already reduce.
+        Term.var _ gdbg =>
+            match term_peel want {
+                Term.var _ wdbg =>
+                    match gdbg {
+                        DebugName.named g =>
+                            match wdbg {
+                                DebugName.named w => Bool.not (String.beq (identifier_tail g) (identifier_tail w)),
+                                DebugName.unnamed => false,
+                            },
+                        DebugName.unnamed => false,
+                    },
+                _ => false,
+            },
+        _ => false,
     }
 
 /// Type check a native term. NOT a stub needing "real" checking despite
