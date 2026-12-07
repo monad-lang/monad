@@ -22,7 +22,7 @@ use crate::core_term::{
 };
 use crate::core_unify::{MetaContext, UnifyError, force, instantiate, open_n, unify, zonk};
 use crate::term::{GlobalRef, Identifier, NamePath, NumSuffix, TypeConstraint};
-use crate::{AtomPathMap, Map};
+use crate::{AtomPathMap, Map, Set};
 use std::sync::Arc;
 
 /// Typing context: which type each currently-open `Free` atom has. Bound
@@ -224,6 +224,14 @@ pub struct ConstructorInfo {
 pub struct StructFields {
   pub structs: Map<Atom, StructInfo>,
   pub constructors: Map<(Atom, Identifier), ConstructorInfo>,
+  /// Every inductive atom that owns at least one registered constructor.
+  /// `constructors` is keyed by `(inductive, name)` and cannot answer "does
+  /// this inductive own ANY constructor?" without a full scan, which a
+  /// per-`Match` validation must not do. A `match` case is checked for
+  /// membership only when its scrutinee's inductive is in here, so an
+  /// inductive whose constructors this checker never registered (a type it
+  /// lacks metadata for) is never rejected on a false negative.
+  pub inductives_with_ctors: Set<Atom>,
   /// Every ORDINARY (non-Class) inductive's own bare-name atom
   /// (`List`/`Option`, as opposed to their constructors' own atoms) mapped
   /// back to its `ModulePath` — deliberately kept SEPARATE from
@@ -319,6 +327,65 @@ pub(crate) fn resolve_match_inductive_atom(
 /// the bound exists to make a self-referential alias terminate, and is not a
 /// real nesting limit.
 const ALIAS_REDUCTION_FUEL: u32 = 8;
+
+/// Every case of a `match` on `ind_atom` must name one of ITS constructors.
+/// The self-hosted checker enforces this (`validate_cases_against_inductive`,
+/// which `type_check_match` calls on every match), and this checker did not:
+/// `match_case_field_types` returns `None` when the `(inductive, name)` pair
+/// isn't registered, which silently typed the case's fields as `Hole` instead
+/// of rejecting it. That is how `match rest { Option.none => .. }` with
+/// `rest : List String` passed `monad-rs check` while the reference compiler
+/// rejected it -- the failure only surfaced when the mote was checked by
+/// `monad`, with a misleading "ambiguous constructor `none`" message (the
+/// name-scan fallback reporting the same underlying error less precisely).
+///
+/// Gated on `inductives_with_ctors`: when this checker registered no
+/// constructor for the scrutinee's inductive it has no basis to judge, so it
+/// stays silent rather than refusing a program on incomplete metadata.
+///
+/// Three case SHAPES carry no constructor to check and are skipped:
+/// a bare `{ x, y } => ..` pattern (`match_case_bare_field_pattern` emits
+/// `id("")` on purpose) and a `Name { x, y } => ..` pattern -- both are named
+/// later by `resolve_field_pattern_case`, which reports its own
+/// `FieldPatternUnknownConstructor` when ambiguous. Rejecting them here
+/// produced a false positive on `sys/src/errno.mo`'s bare patterns.
+///
+/// The third is the WILDCARD. `_` is not a constructor name at all; it
+/// arrives here spelled `"_"` because the parser reads it as an ordinary
+/// identifier, and `"_"` is precisely how a catch-all case is keyed
+/// (`lower_match` in `lower_core_ir.rs` routes `case.name == "_"` to the
+/// default arm). Checking it against the inductive's constructor set
+/// therefore rejected EVERY wildcard match in the prelude -- `List.is_empty`,
+/// `List.append`, `List.first`, `List.last` and the rest -- so the host could
+/// not check its own prelude. The reference checker exempts it for the same
+/// reason: a wildcard is a valid final case for any inductive.
+pub(crate) fn validate_match_cases(
+  structs: &StructFields,
+  ind_atom: Atom,
+  cases: &[CoreMatchCase],
+) -> Result<(), InferError> {
+  if !structs.inductives_with_ctors.contains(&ind_atom) {
+    return Ok(());
+  }
+  for case in cases {
+    if case.field_pattern.is_some() || case.name.as_str().is_empty() {
+      continue;
+    }
+    if case.name.as_str() == "_" {
+      continue;
+    }
+    if !structs
+      .constructors
+      .contains_key(&(ind_atom, case.name.clone()))
+    {
+      return Err(InferError::MatchUnknownConstructor {
+        inductive: ind_atom,
+        name: case.name.clone(),
+      });
+    }
+  }
+  Ok(())
+}
 
 /// See through a `def` TYPE ALIAS in a type position: unfold an applied or
 /// bare `Free(atom)` whose `def_bodies` entry is a `Lam` chain (or a plain
@@ -1034,6 +1101,26 @@ pub enum InferError {
     inductive: Atom,
     name: Identifier,
   },
+  /// A `match` case names a constructor that isn't one of the scrutinee's
+  /// resolved inductive's. The self-hosted checker rejects this
+  /// (`validate_cases_against_inductive` in the type checker), so the host
+  /// must too -- and for a stronger reason than parity: without it, a case
+  /// naming a constructor of some OTHER inductive is silently accepted and
+  /// typed with `Hole` field types, because `match_case_field_types`
+  /// returns `None` when the `(inductive, name)` pair isn't registered.
+  /// That is how a genuine type error (`match rest { Option.none => .. }`
+  /// where `rest : List String`) passes this checker and then fails only
+  /// under the self-hosted compiler.
+  ///
+  /// Deliberately NOT raised when the scrutinee's inductive is unknown
+  /// (`resolve_match_inductive_atom` returned `None`), and not when that
+  /// inductive has NO registered constructors at all: both are cases where
+  /// this checker lacks the metadata, and inventing a rejection there would
+  /// refuse programs the reference accepts.
+  MatchUnknownConstructor {
+    inductive: Atom,
+    name: Identifier,
+  },
   /// The resolved constructor has at least one anonymous (unnamed) param
   /// — `{ .. }` patterns require every param to be named; use the
   /// existing positional pattern instead.
@@ -1701,6 +1788,16 @@ fn infer_lit(
         {
           return Err(InferError::OpaqueMatch(ind_atom));
         }
+        // Every case must name one of THIS inductive's constructors. The
+        // self-hosted checker enforces this (`validate_cases_against_inductive`)
+        // and this one did not, so a case naming another inductive's
+        // constructor was silently typed with `Hole` fields instead of being
+        // rejected -- `match rest { Option.none => .. }` with
+        // `rest : List String` passed `monad-rs check` and failed only under
+        // the reference compiler. Gated on the inductive actually owning a
+        // registered constructor, so an unknown-metadata inductive is left
+        // alone rather than rejected on incomplete information.
+        validate_match_cases(structs, ind_atom, cases)?;
       }
       // Phase 0 capture happens in `desugar_struct_literals`'s own
       // `Match` arm, not here — see that function's doc comment on why:
@@ -2214,6 +2311,10 @@ pub fn check(
       {
         return Err(InferError::OpaqueMatch(ind_atom));
       }
+      // Same rule as `infer_lit`'s arm -- `check` has its own copy of the
+      // `Match` handling, so both need it (`check` is the path a def body
+      // annotated with a return type takes, which is most of them).
+      validate_match_cases(structs, ind_atom, cases)?;
     }
     // Phase 0 capture happens in `desugar_struct_literals`'s own `Match`
     // arm, not here — see `infer`'s own `Match` arm for the rationale.

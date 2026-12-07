@@ -162,6 +162,32 @@ def test_writing_commands_are_not_read_only : Bool :=
         && Bool.not (ro "gh api -X DELETE repos/o/r")
         && Bool.not (ro "gh api --method POST repos/o/r")
 
+/// `gh api`'s method may arrive as `-X POST` (value in the next word),
+/// `--method POST`, and the glued `-XPOST`/`--method=POST`. All four name the
+/// same method and all four must land on the writing side; the explicit GET
+/// forms must stay read-only. The glued forms are the ones a `-X`-only scan
+/// would miss.
+#[test]
+def test_gh_api_method_is_read_in_every_spelling : Bool :=
+    ro "gh api -X GET repos/o/r"
+        && ro "gh api --method GET repos/o/r"
+        && ro "gh api -XGET repos/o/r"
+        && ro "gh api --method=GET repos/o/r"
+        && ro "gh api repos/o/r"
+        && Bool.not (ro "gh api -X DELETE repos/o/r")
+        && Bool.not (ro "gh api --method DELETE repos/o/r")
+        && Bool.not (ro "gh api -XDELETE repos/o/r")
+        && Bool.not (ro "gh api --method=DELETE repos/o/r")
+
+/// A `-X`/`--method` flag with NO value after it reads as an unknown method,
+/// which must fall to the writing side rather than the reading one: `gh api
+/// -X` alone cannot be proven a read, and guessing "read" is the unsafe
+/// direction. (This is the branch `gh_method_value`'s `""` result feeds.)
+#[test]
+def test_gh_api_flag_with_no_value_is_not_read_only : Bool :=
+    Bool.not (ro "gh api -X")
+        && Bool.not (ro "gh api --method")
+
 /// `git diff --output=<f>` writes a file: a read subcommand with a writing
 /// flag must fail, or the allowlist would be a hole.
 #[test]

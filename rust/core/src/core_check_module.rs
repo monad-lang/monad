@@ -1014,6 +1014,7 @@ fn register_inductive(
       // silently failing `try_resolve_class_method`'s later resolution
       // and leaving the call site un-desugared (evaluated via `eval.rs`'s
       // runtime class-dispatch fallback instead of the real instance).
+      structs.inductives_with_ctors.insert(class_atom);
       structs.constructors.insert(
         (class_atom, ind.name().last().clone()),
         ConstructorInfo {
@@ -1169,6 +1170,7 @@ fn register_inductive(
         structs
           .ctor_owner
           .insert(ctor_atom, (inductive_atom, ctor.name().last().clone()));
+        structs.inductives_with_ctors.insert(inductive_atom);
         structs.constructors.insert(
           (inductive_atom, ctor.name().last().clone()),
           ConstructorInfo {
@@ -2346,6 +2348,7 @@ fn infer_error_location(e: &InferError) -> Option<SourceRange> {
     | InferError::FieldPatternUnresolvedScrutinee
     | InferError::FieldPatternAmbiguousConstructor { .. }
     | InferError::FieldPatternUnknownConstructor { .. }
+    | InferError::MatchUnknownConstructor { .. }
     | InferError::FieldPatternConstructorNotAllNamed { .. }
     | InferError::FieldPatternUnknownField { .. }
     | InferError::FieldPatternDuplicateField { .. }
@@ -2419,6 +2422,14 @@ fn infer_error_to_type_error(e: InferError, atoms: &AtomTable) -> TypeError {
       }
     }
     InferError::FieldPatternUnknownConstructor { inductive, name } => format!(
+      "`{}` is not a constructor of `{}`",
+      name.as_str(),
+      render_atom(*inductive, atoms)
+    ),
+    // The self-hosted checker's own wording for this rule
+    // (`ambiguous constructor`/`is not a constructor of`), so a program
+    // rejected by both compilers reads the same either way.
+    InferError::MatchUnknownConstructor { inductive, name } => format!(
       "`{}` is not a constructor of `{}`",
       name.as_str(),
       render_atom(*inductive, atoms)
@@ -5619,5 +5630,45 @@ mod test {
     let source = include_str!("../../../lang/src/typecheck/unify.mo");
     let report = check_module_source(&env, source);
     print_report("lang/src/typecheck/unify.mo", &report);
+  }
+
+  /// A `match` case naming a constructor of some OTHER inductive is an
+  /// ERROR: `match_case_field_types` returns `None` for an unregistered
+  /// `(inductive, name)` pair, so before `validate_match_cases` this was
+  /// silently typed with `Hole` field types and accepted here while the
+  /// reference compiler rejected it. The real-world instance was
+  /// `match rest { Option.none => .. }` on a `List String` in
+  /// `motes/weaver/src/danger.mo`, which passed `monad-rs check` and failed
+  /// only under `monad`, with a less precise "ambiguous constructor" message.
+  #[test]
+  fn test_match_case_from_another_inductive_is_rejected() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def f (xs : List String) : I64 :=\n    match xs {\n        Option.none => 0,\n        Option.some _ => 1,\n    }\n",
+    );
+    assert_eq!(report.failed(), 1, "report: {report:?}");
+  }
+
+  /// ...but a WILDCARD case is always legal, and must stay legal. `_` is not
+  /// a constructor name; the parser reads it as an ordinary identifier, so a
+  /// catch-all case reaches `validate_match_cases` spelled `"_"`. The first
+  /// version of that check tested it against the inductive's constructor set
+  /// and therefore rejected EVERY wildcard match -- the host could not check
+  /// its own prelude (`List.is_empty`, `List.append`, `List.first`,
+  /// `List.last`, ...), which broke `check init std sys` wholesale. This test
+  /// is the guard against reintroducing that.
+  #[test]
+  fn test_wildcard_match_case_is_accepted() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def f (xs : List String) : I64 :=\n    match xs {\n        List.cons _ _ => 1,\n        _ => 0,\n    }\n",
+    );
+    assert_eq!(
+      report.failed(),
+      0,
+      "a wildcard case must never be rejected; report: {report:?}"
+    );
   }
 }

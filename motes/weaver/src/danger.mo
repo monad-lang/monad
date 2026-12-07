@@ -263,17 +263,27 @@ def gh_pair_is (area : String) (verb : String) (p : Pair String String) : Bool :
         Pair.pair a v => Bool.and (String.beq a area) (String.beq v verb),
     }
 
+/// The method a `-X`/`--method` flag names: the word after it, or `""` when
+/// the flag ends the command. `""` matches neither `GET` nor `get`, so a
+/// bare `-X` with no method falls to the writing side and needs approval.
+/// Takes the REMAINDER of the words, not an `Option`: `rest` is a
+/// `List String`, so matching it against `Option` patterns is a type error
+/// (which the checker can only report as an ambiguous `none`, since its
+/// fallback resolves the inductive by constructor name).
+def gh_method_value (rest : List String) : Option String :=
+    match rest {
+        List.empty => Option.some "",
+        List.cons v _ => Option.some v,
+    }
+
 /// The HTTP method `gh api` was asked for: `-X POST`, `--method POST`, or
 /// the `-X`/`--method` value in the next word.
 def gh_api_method (ts : List String) : Option String :=
     match ts {
         List.empty => Option.none,
         List.cons t rest =>
-            if String.beq t "-X" then match rest { Option.none => Option.some "", Option.some v => Option.some v }
-            else if String.beq t "--method" then match rest {
-                Option.none => Option.some "",
-                Option.some v => Option.some v,
-            }
+            if String.beq t "-X" then gh_method_value rest
+            else if String.beq t "--method" then gh_method_value rest
             else if String.starts_with "-X" t then Option.some (String.drop 2 t)
             else if String.starts_with "--method=" t then Option.some (String.drop 9 t)
             else gh_api_method rest,
