@@ -155,9 +155,14 @@ def accepted (src : String) : IO Bool := do {
 
 // --- Diagnostic needles, one per rule --------------------------------------
 
-/// C3's wording: the count, and all three remedies. Asserting the whole
-/// phrase is what stops a case passing on `linear_unused`'s retired text.
-def c3_needle : String := "is moved 2 times; a shared view cannot fix this"
+/// C3's wording: the count, and the remedy. Asserting the whole phrase is
+/// what stops a case passing on `linear_unused`'s retired text.
+///
+/// "a view cannot fix this" is the half that matters: a contraction has
+/// already spent the binder's one owner, so only a fresh owner (`Clone`) or
+/// a rewrite helps. A future edit that re-offers `Shared` here would be
+/// recommending the one thing this case proves cannot work.
+def c3_needle : String := "is moved 2 times; a view cannot fix this"
 
 /// Fixture sources are written in PARTS. A one-line fixture of a realistic
 /// program runs past 120 columns, and the style ratchet counts those; joining

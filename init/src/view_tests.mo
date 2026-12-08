@@ -90,8 +90,10 @@ def test_slot_peek_keeps_the_value : Bool :=
             },
     }
 
-/// The point of `Slot` over `Cell`: a NON-`Copy` payload moves in and out.
-/// `List I64` has no `Copy` instance, so `Cell` cannot hold it.
+/// A NON-`Copy` payload moves in and out. `List I64` has no `Copy`
+/// instance. `Cell` can now hold one too (see
+/// `test_cell_moves_a_non_copy_payload`); `Slot` is still what makes a
+/// move OUT expressible, which `Cell.get` cannot do without `Copy`.
 #[test]
 def test_slot_moves_a_non_copy_payload : Bool :=
     let xs : List I64 := [1, 2, 3] in
@@ -105,6 +107,20 @@ def test_slot_moves_a_non_copy_payload : Bool :=
                 Option.none => false,
             },
     }
+
+/// `Cell.new`/`Cell.set`/`Cell.free` MOVE the payload, so they take any
+/// `A`. They used to carry `[Copy A]`, which bought nothing (no duplicate
+/// happens) and rejected every linear payload -- `Cell (List I64)` was
+/// unconstructible, even though `Slot Full (List I64)` was not. This pins
+/// the corrected constraint: only `Cell.get`, which duplicates a payload
+/// out of the cell, still needs `Copy`.
+#[test]
+def test_cell_moves_a_non_copy_payload : Bool :=
+    let xs : List I64 := [1, 2, 3] in
+    let c0 := Cell.new xs in
+    let c1 := Cell.set c0 [9] in
+    let _ := Cell.free c1 in
+    true
 
 /// A fresh empty slot can be consumed directly; this is the shape
 /// `Slot.empty`'s `A` annotation is for.

@@ -83,24 +83,32 @@ pub type Cell (A : Type) { cell_witness }
 // `view_get` returns a `Pair` built in C with the builtin `pair` tag (15):
 // a handle plus its payload must travel as one value, or the wrapper would
 // have to use `c` twice.
+//
+// `[Copy A]` is carried by exactly those natives that DUPLICATE a payload:
+// `view_get` reads a value out while leaving the cell holding one. The
+// others (`view_new`, `view_set`, `view_free`) only MOVE the payload or
+// drop it with the handle, so they take any `A` -- the same rule `Slot`'s
+// natives already follow, and the reason `Slot.new` accepts a `List I64`
+// while `Cell.new` used to reject one. A constraint on a moving operation
+// buys nothing and silently forbids every linear payload.
 
 #[native view_new]
-priv def view_new_raw [Copy A] (a : A) : Cell A
+priv def view_new_raw (a : A) : Cell A
 
 #[native view_get]
 priv def view_get_raw [Copy A] (c : Cell A) : Pair A (Cell A)
 
 #[native view_set]
-priv def view_set_raw [Copy A] (c : Cell A) (a : A) : Cell A
+priv def view_set_raw (c : Cell A) (a : A) : Cell A
 
 #[native view_free]
-priv def view_free_raw [Copy A] (c : Cell A) : Unit
+priv def view_free_raw (c : Cell A) : Unit
 
 // ── The user-facing operations ──────────────────────────────────────
 
 /// Allocate a cell holding `a`. Allocation is pure: the fresh handle is the
-/// only route to the new block.
-pub def Cell.new [Copy A] (a : A) : Cell A :=
+/// only route to the new block. Any type moves in; no `Copy` needed.
+pub def Cell.new (a : A) : Cell A :=
     view_new_raw a
 
 /// Read the payload, returning it with the same handle. Consumes and
@@ -109,13 +117,14 @@ pub def Cell.new [Copy A] (a : A) : Cell A :=
 pub def Cell.get [Copy A] (c : Cell A) : Pair A (Cell A) :=
     view_get_raw c
 
-/// Overwrite the payload, leaving the cell intact.
-pub def Cell.set [Copy A] (c : Cell A) (a : A) : Cell A :=
+/// Overwrite the payload, leaving the cell intact. No `Copy` needed: the
+/// new value moves in.
+pub def Cell.set (c : Cell A) (a : A) : Cell A :=
     view_set_raw c a
 
 /// Consume the cell and release its storage. In v1 this poisons the block
 /// (the collector owns it; see this file's header).
-pub def Cell.free [Copy A] (c : Cell A) : Unit :=
+pub def Cell.free (c : Cell A) : Unit :=
     view_free_raw c
 
 // ── Slot: the empty/full view ───────────────────────────────────────

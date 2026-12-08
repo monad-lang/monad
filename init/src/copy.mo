@@ -7,6 +7,25 @@
 /// consult, and `lang/src/typecheck/copy_class.mo` is the side that
 /// consults it.
 ///
+/// ## `Copy` is a commitment, not a convenience
+///
+/// An instance is a STANDING permission: from the moment it exists, every
+/// two-use site on that type anywhere in the program duplicates silently,
+/// with nothing at the call site to show it happened. `Clone.clone` is the
+/// opposite — one visible call, one fresh owner, cost on the line that
+/// pays it. So when the checker reports an over-used binder it names the
+/// explicit routes first and offers an instance last
+/// (`lang/typecheck/diagnostic.mo`'s `copy_required` message).
+///
+/// The cost is genuinely different per route, which is why the ordering is
+/// not cosmetic. `Clone.clone` on a `List A` rebuilds the spine. `Copy`
+/// on a heap-allocated type duplicates the POINTER, and stays sound only
+/// because a `Copy`-typed allocation is Region-classified and never freed
+/// individually (see "`Nat` IS `Copy`" below). Granting an instance to a
+/// type whose duplicates are large is how a borrow-shaped workload quietly
+/// becomes a copying one — the reason `List`, `Map`, `ByteBuf` and
+/// `HashMap` deliberately have none.
+///
 /// ## Why this lives in `init`
 ///
 /// `init` is the pure, portable core — it "depends on nothing: it must

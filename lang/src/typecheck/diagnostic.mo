@@ -76,12 +76,13 @@ pub def type_error_message (e : TypeError) : String :=
             String.concat "`" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
                     (String.concat " is used " (String.concat (I64.to_string uses)
-                        " times but is affine; share it with `Shared`, give its type a Copy instance, or copy it with `Clone.clone`"))))),
+                        (String.concat " times but is affine; `Clone.clone (Shared.of x)` gives a fresh owner,"
+                            " a view (`Shared`) reads it without owning, or give its type a Copy instance if a duplicate is really wanted -- Copy is a commitment, not a convenience")))))),
         TypeError.value_used_after_move name typ owning =>
             String.concat "`" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
                     (String.concat " is moved " (String.concat (I64.to_string owning)
-                        " times; a shared view cannot fix this -- it needs Copy, Clone, or a rewrite"))))),
+                        " times; a view cannot fix this -- it needs `Clone.clone` for an explicit fresh owner, or a rewrite"))))),
         TypeError.linear_unused name typ =>
             String.concat "linear `" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
@@ -355,14 +356,18 @@ def test_plain_dotted_name_is_unchanged : Bool :=
 #[test]
 def test_type_error_message_copy_required : Bool :=
     // The message must name the remedy, not just the count -- the
-    // whole point of splitting this from `value_used_after_move`.
+    // whole point of splitting this from `value_used_after_move`. The
+    // EXPLICIT routes come first and `Copy` last: `Copy` is a standing
+    // commitment every future two-use site on the type inherits, while
+    // `Clone.clone` is a visible call at the site that needs it. Listing
+    // the instance first would recommend the expensive, invisible one.
     let e : TypeError := TypeError.copy_required (Identifier.id "s") (Term.sort (SortLevel.concrete 1)) 3 in
-    String.contains (type_error_message e) "share it with `Shared`, give its type a Copy instance, or copy it with `Clone.clone`"
+    String.contains (type_error_message e) "`Clone.clone (Shared.of x)` gives a fresh owner"
 
 #[test]
 def test_type_error_message_value_used_after_move : Bool :=
     let e : TypeError := TypeError.value_used_after_move (Identifier.id "t") (Term.sort (SortLevel.concrete 1)) 2 in
-    String.contains (type_error_message e) "a shared view cannot fix this"
+    String.contains (type_error_message e) "it needs `Clone.clone` for an explicit fresh owner"
 
 #[test]
 def test_type_error_message_linear_unused : Bool :=
