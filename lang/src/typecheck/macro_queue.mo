@@ -273,6 +273,85 @@ def check_one_use (table : List MacroUseInfo) (d : Decl) : Option String :=
 pub def check_macro_uses (decls : List Decl) : Option String :=
     check_macro_uses_go (build_macro_use_table decls) decls
 
+/// A `#[derive X]` that resolves to NO macro at all.
+///
+/// This is §4.3's footgun, and it is the worst kind: `#[derive Copy]` in a
+/// file that never imports `std::derive` used to produce NO diagnostic at
+/// all. The attribute was a silent no-op, so the type simply had no
+/// instance and the failure surfaced much later as "no instance of `Copy`"
+/// at some unrelated call site -- or at codegen, or not at all.
+///
+/// `derive_macro_names_of_targets` drops an unregistered target by design
+/// ("unresolved is not an error"), which is right for the DISPATCH path:
+/// expansion must not invent a macro it does not have. But the USE is almost
+/// never intentional, so the drop is reported here instead of being silent.
+/// `#[derive]` is not an open namespace: a target nobody handles is a
+/// mistake.
+///
+/// The test is on the RESOLVED macro -- `derive_handler_for_target` against
+/// the decl-gen registry that expansion actually reads -- not on the raw
+/// `#[derive_handler]` registrations. Those are not the same set: a target
+/// can be registered graph-wide while its macro is unreachable from this
+/// file, which is precisely the missing-import case. Checking the resolver
+/// catches both "no handler anywhere" and "handler exists but is not
+/// imported here", which share one fix.
+#[partial]
+pub def check_derive_targets_registered (registry : List DeclGenEntry) (decls : List Decl) : Option String :=
+    check_derive_targets_go registry decls
+
+#[partial]
+def check_derive_targets_go (registry : List DeclGenEntry) (decls : List Decl) : Option String :=
+    match decls {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match check_one_derive_registered registry d {
+                Option.some e => Option.some e,
+                Option.none => check_derive_targets_go registry rest,
+            },
+    }
+
+#[partial]
+def check_one_derive_registered (registry : List DeclGenEntry) (d : Decl) : Option String :=
+    match unregistered_derive_target registry (decl_type_attrs d) {
+        Option.some t =>
+            Option.some ("`#[derive " ++ show_identifier t ++ "]` generates nothing: no reachable"
+                ++ " `#[derive_handler " ++ show_identifier t ++ "]` macro claims it, so the attribute"
+                ++ " is silently a no-op and the type gets no instance"
+                ++ " -- import the handler's macro (for the std derives,"
+                ++ " `use std::derive {derive_" ++ String.to_lowercase (show_identifier t) ++ "}`)"),
+        Option.none => Option.none,
+    }
+
+/// The first target in a `#[derive ...]` attribute that resolves to no
+/// macro. Attributes are walked one at a time so the message can name the
+/// specific target that failed.
+#[partial]
+def unregistered_derive_target (registry : List DeclGenEntry) (attrs : List Attribute) : Option Identifier :=
+    match attrs {
+        List.empty => Option.none,
+        List.cons a rest =>
+            match a {
+                Attribute.mk name args =>
+                    if id_eq name (Identifier.id "derive") then
+                        match first_unresolved_target registry (derive_targets_of_args args) {
+                            Option.some t => Option.some t,
+                            Option.none => unregistered_derive_target registry rest,
+                        }
+                    else unregistered_derive_target registry rest,
+            },
+    }
+
+#[partial]
+def first_unresolved_target (registry : List DeclGenEntry) (targets : List Identifier) : Option Identifier :=
+    match targets {
+        List.empty => Option.none,
+        List.cons t rest =>
+            match derive_handler_for_target registry t {
+                Option.some _ => first_unresolved_target registry rest,
+                Option.none => Option.some t,
+            },
+    }
+
 #[partial]
 def check_macro_uses_go (table : List MacroUseInfo) (decls : List Decl) : Option String :=
     match decls {
@@ -1333,6 +1412,58 @@ pub def derive_handler_for_target_s (registry : List DeclGenEntryS) (target : Id
                     if List.any (fn (t : Identifier) => id_eq t target) targets
                     then Option.some name
                     else derive_handler_for_target_s rest target,
+            },
+    }
+
+/// `check_derive_targets_registered`'s surface twin (§4.3).
+#[partial]
+pub def check_derive_targets_registered_s (registry : List DeclGenEntryS) (decls : List DeclS) : Option String :=
+    match decls {
+        List.empty => Option.none,
+        List.cons d rest =>
+            match check_one_derive_registered_s registry d {
+                Option.some e => Option.some e,
+                Option.none => check_derive_targets_registered_s registry rest,
+            },
+    }
+
+#[partial]
+def check_one_derive_registered_s (registry : List DeclGenEntryS) (d : DeclS) : Option String :=
+    match first_unresolved_target_s registry (derive_targets_of_attrs_s (decl_type_attrs_s d)) {
+        Option.some t =>
+            Option.some ("`#[derive " ++ show_identifier t ++ "]` generates nothing: no reachable"
+                ++ " `#[derive_handler " ++ show_identifier t ++ "]` macro claims it, so the attribute"
+                ++ " is silently a no-op and the type gets no instance"
+                ++ " -- import the handler's macro (for the std derives,"
+                ++ " `use std::derive {derive_" ++ String.to_lowercase (show_identifier t) ++ "}`)"),
+        Option.none => Option.none,
+    }
+
+#[partial]
+def first_unresolved_target_s (registry : List DeclGenEntryS) (targets : List Identifier) : Option Identifier :=
+    match targets {
+        List.empty => Option.none,
+        List.cons t rest =>
+            match derive_handler_for_target_s registry t {
+                Option.some _ => first_unresolved_target_s registry rest,
+                Option.none => Option.some t,
+            },
+    }
+
+/// Every `#[derive ...]` target named by a surface decl's attributes, in
+/// source order. Unlike the elaboration-side twin this returns ALL targets
+/// rather than the first bad one, because `first_unresolved_target_s` does
+/// the filtering and an empty list means "nothing to check".
+#[partial]
+def derive_targets_of_attrs_s (attrs : List Attribute) : List Identifier :=
+    match attrs {
+        List.empty => List.empty,
+        List.cons a rest =>
+            match a {
+                Attribute.mk name args =>
+                    if id_eq name (Identifier.id "derive") then
+                        List.append (derive_targets_of_args args) (derive_targets_of_attrs_s rest)
+                    else derive_targets_of_attrs_s rest,
             },
     }
 

@@ -238,10 +238,18 @@ pub def check_binder_with (kinds : TypeKinds) (scope : Scope) (copy_vars : List 
     match effective_mult_with_kinds kinds scope copy_vars declared typ {
         // Unrestricted: nothing to check.
         Multiplicity.many => Option.none,
-        // Exactly once.
+        // Exactly once -- except WEAKENING, which C2 makes free.
+        //
+        // `linear_unused` used to fire here, and C2 retires it: "a value is
+        // consumed by its destructor". A linear binder left unused is
+        // discharged by dropping its value, exactly as an affine one is, so
+        // it is legal and `budget 0` is not an error. That is what makes a
+        // leak impossible -- the destructor is the one consumer -- and it is
+        // `ownership-regions-memory` O4's standing assumption.
+        //
+        // What remains linear-specific is the OVER-use, unchanged.
         Multiplicity.linear =>
-            if I64.beq budget 0 then Option.some (TypeError.linear_unused name typ)
-            else if I64.gt budget 1 then Option.some (over_use_error name typ budget owning)
+            if I64.gt budget 1 then Option.some (over_use_error name typ budget owning)
             else Option.none,
         // At most once. Zero uses is fine -- weakening is admissible,
         // and that binder becomes a release at scope exit under M3.
@@ -351,7 +359,7 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
     // `is_proof_type` in `type_kinds.mo`, which is unchanged). `#[proof]`
     // on a DEF was only ever an ACCEPTANCE POLICY: a way to make the
     // checker skip a body it found inconvenient. It leaked into
-    // compiler-source surface, where `init/src/equiv.mo` relied on it so
+    // compiler-source surface, where `proofs/src/equiv.mo` relied on it so
     // that the Rust bootstrap host would not try to type a cubical `Path`
     // -- which is exactly the compiler-source escape AGENTS.md forbids
     // (`proofs/` may be declaration-only, and says so in its own
@@ -801,15 +809,15 @@ def test_a_view_with_an_unnamable_payload_fails_closed : Bool :=
     }
 
 #[test]
-def test_linear_unused_is_an_error : Bool :=
-    // The one case affine's weakening does not excuse.
+def test_linear_unused_is_consumed_by_its_destructor : Bool :=
+    // C2: weakening is free even for a linear binder. An unused linear
+    // value is discharged by its destructor, which is what makes a leak
+    // impossible -- so this is NOT an error. This test used to assert the
+    // opposite (`linear_unused`); it is inverted because the rule changed,
+    // and it exists to keep the retired reading from coming back.
     match check_binder probe_scope Multiplicity.linear (binder 0 0) {
-        Option.some e =>
-            match e {
-                TypeError.linear_unused _n _t => true,
-                _ => false,
-            },
-        Option.none => false,
+        Option.none => true,
+        Option.some _ => false,
     }
 
 #[test]
@@ -904,16 +912,14 @@ def test_a_borrow_does_not_hide_a_real_over_use : Bool :=
 
 #[test]
 def test_a_linear_binder_only_ever_borrowed_is_unused : Bool :=
-    // Linear means consumed EXACTLY once, and a borrow does not
-    // consume. Only ever borrowed is never consumed — the weakening
-    // affine allows is exactly what linear forbids.
+    // A borrow does not CONSUME. Under C2 that is no longer an error --
+    // the destructor consumes the value -- so a linear binder that is only
+    // ever borrowed is legal. (It used to report `linear_unused`.) The
+    // distinction that still matters is the opposite direction: two
+    // CONSUMING uses, covered by `test_a_linear_binder_used_twice...`.
     match check_binder probe_scope Multiplicity.linear (borrowable 2 2 0) {
-        Option.some e =>
-            match e {
-                TypeError.linear_unused _n _t => true,
-                _ => false,
-            },
-        Option.none => false,
+        Option.none => true,
+        Option.some _ => false,
     }
 
 #[test]

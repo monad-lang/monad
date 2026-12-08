@@ -212,14 +212,16 @@ def test_c1_unused_copy_type_accepted : IO Bool :=
 // `linear_unused` text must NOT appear: a linear binder whose value is simply
 // dropped is consumed by C2, not leaked.
 
-/// REJECT (and by the RIGHT rule): a `#[linear]` binder left unused is still
-/// an error today, but the diagnostic is `linear_unused` — the pre-C2 rule.
-/// C2 retires it (§1, §6). Asserting the current text pins the gap: when C2
-/// lands this test goes red, which is the signal to invert it.
+/// ACCEPT: a `#[linear]` binder left unused, which is C2's whole point — the
+/// value is consumed by its destructor, so weakening is free even for a
+/// linear binder and no leak is possible.
+///
+/// Was `test_c2_linear_unused_is_currently_rejected_bug`, asserting the
+/// retired `linear_unused` text. C2 landed, so it inverted, exactly as its
+/// own comment predicted it would.
 #[test]
-def test_c2_linear_unused_is_currently_rejected_bug : IO Bool :=
-    rejected_with "drop_it" "is never used; linear means exactly once"
-        "#[linear] type Lin { lin_witness }\ndef drop_it (l : Lin) : I64 := 0\n"
+def test_c2_linear_unused_is_consumed_by_its_destructor : IO Bool :=
+    accepted "#[linear] type Lin { lin_witness }\ndef drop_it (l : Lin) : I64 := 0\n"
 
 /// ACCEPT: the same shape on a non-linear type is consumed by its destructor.
 /// The pair of these two is what makes C2's claim checkable rather than
@@ -327,39 +329,77 @@ def test_copy_derive_composite_accepted : IO Bool :=
             "struct Page { width : I64, title : String }",
             "def use_page (p : Page) : Pair Page Page := Pair.pair p p"])
 
-/// REJECT (bug): §4.2's fail-closed direction — a composite holding a `Cell`.
-/// The derive must demand a `Copy` instance of the field and find none.
+/// REJECT: §4.2's fail-closed direction — a composite holding a `Cell`. The
+/// derive must demand a `Copy` instance of the carried linear type and find
+/// none.
 ///
-/// TODAY IT FAILS *OPEN*, and `std/src/derive.mo` says so in its own doc:
-/// "a monomorphic type whose field has no `Copy` instance is not rejected at
+/// This FAILED OPEN before: `std/src/derive.mo` recorded it in its own doc
+/// ("a monomorphic type whose field has no `Copy` instance is not rejected at
 /// the macro level ... the `Copy.dup` call fails open; the rejection is a
-/// codegen `no instance found` instead" (QTT Known Gap #2). So the check is
-/// clean and this source fails only when COMPILED.
+/// codegen `no instance found` instead", QTT Known Gap #2), so the source
+/// checked clean and failed only when COMPILED.
 ///
-/// Pinned as `accepted`, i.e. as the current behaviour, because that is what
-/// it is. Asserting a check-time diagnostic here would be asserting one that
-/// does not exist. `monad build` on this source does reject — the case is
-/// fail-open at CHECK, not unsound at RUN — but a conformance suite that ran
-/// through codegen for every case would be a build suite, not a check suite.
+/// It is closed by the same `mentions_linear_or_proof` / carrier-walk change
+/// that closed §4.5, and for the same reason: the derive generates a real
+/// `instance Copy B2`, and `check_instance_args` now walks `B2`'s fields and
+/// finds the `Cell`. So the derive's fail-open hole and the written-instance
+/// hole were one hole, reached by two routes.
+///
+/// Was `test_copy_derive_fails_closed_is_currently_fail_open_bug`.
 #[test]
-def test_copy_derive_fails_closed_is_currently_fail_open_bug : IO Bool :=
-    accepted
+def test_copy_derive_fails_closed : IO Bool :=
+    rejected_with "_" linear_inst_needle
         (fixture ["use std::derive {derive_copy}",
             "use init::view {Cell}",
             "#[derive Copy]",
             "struct B2 { c : Cell I64 }",
             "def use_b2 (b : B2) : Pair B2 B2 := Pair.pair b b"])
 
-/// REJECT (bug): §4.3's measured footgun — `#[derive Copy]` with no
-/// `use std::derive` is SILENTLY a no-op. §9 lists this as known to fail and
-/// it still does: the source below produces NO diagnostic at all.
+/// REJECT: §4.3's measured footgun, now closed — `#[derive Copy]` with no
+/// `use std::derive` used to be SILENTLY a no-op.
 ///
-/// Written as an assertion of current behaviour so it is visible in the
-/// suite rather than only in the document. When the import becomes an error
-/// this goes red and the name says what to do.
+/// The attribute produced no diagnostic at all, so the type simply had no
+/// instance and the failure surfaced much later as "no instance of `Copy`"
+/// at some unrelated call site, or at codegen, or not at all. The dispatch
+/// path still drops an unresolved target ("unresolved is not an error" is
+/// right for EXPANSION), but a USE that resolves to nothing is now reported:
+/// `#[derive]` is not an open namespace.
+///
+/// Was `test_copy_derive_missing_import_is_currently_silent_bug`.
+///
+/// The message carries NO `in <name>` context (it is a graph-expansion
+/// error, reported before any declaration is attributable), so the harness
+/// is `diagnostics_for` + a contains check rather than `rejected_with`,
+/// which requires a diagnostic to name a declaration.
+#[terminating]
+def any_contains (needle : String) (msgs : List String) : Bool :=
+    match msgs {
+        List.empty => false,
+        List.cons m rest =>
+            if String.contains m needle then true else any_contains needle rest,
+    }
+
 #[test]
-def test_copy_derive_missing_import_is_currently_silent_bug : IO Bool :=
-    accepted "#[derive Copy]\nstruct P { a : I64 }\ndef use_p (p : P) : I64 := p.a\n"
+def test_copy_derive_missing_import_rejected : IO Bool := do {
+    let msgs <- diagnostics_for "#[derive Copy]\nstruct P { a : I64 }\ndef use_p (p : P) : I64 := p.a\n";
+    match msgs {
+        List.empty => do {
+            println "MISSING: expected a 'generates nothing' diagnostic; got none";
+            return false
+        },
+        _ => return (any_contains "generates nothing: no reachable" msgs),
+    }
+}
+
+/// ACCEPT: the same derive WITH the import resolves, and is silent. Paired
+/// with the case above so "the checker rejects every derive" fails.
+#[test]
+def test_copy_derive_with_import_accepted : IO Bool :=
+    accepted
+        (fixture ["use std::derive {derive_copy}",
+            "#[derive Copy]",
+            "struct R { a : I64 }",
+            "def use_r (r : R) : Pair R R := Pair.pair r r"])
 
 /// REJECT: §4.5 — a written instance for a `#[linear]` carrier is rejected
 /// directly (`check_instance_args` → `proof_copied`).
@@ -368,17 +408,23 @@ def test_copy_linear_instance_rejected : IO Bool :=
     rejected_with "_" linear_inst_needle
         "use init::view {Cell}\ninstance Copy Cell { def copy (c : Cell) : Pair Cell Cell := Pair.pair c c }\n"
 
-/// REJECT (bug): §4.5's HOLE — a written instance for a composite merely
-/// CONTAINING a linear carrier is admitted today. `check_instance_args` tests
-/// the HEAD (`is_linear_or_proof`), not the whole type, so `Wrapper` reads as
-/// an ordinary struct.
+/// REJECT: §4.5's HOLE, now closed — a written instance for a composite
+/// merely CONTAINING a linear carrier used to be admitted, because
+/// `check_instance_args` tested the HEAD (`is_linear_or_proof`) rather than
+/// the whole type, so `Wrapper` read as an ordinary struct.
 ///
-/// §4.5 argues this is not merely rejected but UNWRITABLE under C3 (a body
-/// may consume the wrapper once, yielding one `Cell`, and nothing makes a
-/// second). Either way it must not be admitted. §9 lists it as known to fail.
+/// §4.5 argues it is not merely rejected but UNWRITABLE under C3 (a body may
+/// consume the wrapper once, yielding one `Cell`, and nothing makes a
+/// second). Either way it must not be admitted, and it no longer is:
+/// `check_instance_args` now walks the whole type with
+/// `mentions_linear_or_proof` -- the same predicate the `Shared`/`Ref`/`Array`
+/// rule already used.
+///
+/// Was `test_copy_nested_linear_is_currently_admitted_bug`; the failure
+/// named itself when the hole closed, as intended.
 #[test]
-def test_copy_nested_linear_is_currently_admitted_bug : IO Bool :=
-    accepted
+def test_copy_nested_linear_instance_rejected : IO Bool :=
+    rejected_with "_" linear_inst_needle
         (fixture ["use init::view {Cell}",
             "struct Wrapper { c : Cell I64 }",
             "instance Copy Wrapper {",
@@ -472,7 +518,7 @@ def test_p12_linear_behind_a_binder_accepted : IO Bool :=
 // `#[proof]` on a TYPE is a kernel property (an erased value has no run-time
 // representation) and is untouched. On a DEF it was only an acceptance
 // policy — "do not check this body" — and it leaked onto compiler-source
-// surface: `init/src/equiv.mo` used it so the Rust bootstrap host would skip
+// surface: `proofs/src/equiv.mo` used it so the Rust bootstrap host would skip
 // cubical `Path` bodies, which is the escape AGENTS.md forbids for `init`.
 //
 // The removal does NOT silently drop the flag. Each remaining site earns a
@@ -503,7 +549,7 @@ def test_proof_attr_on_def_earns_a_retirement_warning : IO Bool :=
         "#[proof]\ndef tidy (x : I64) : I64 := x\n"
 
 /// ACCEPT: the same def with the attribute REMOVED is clean — the migration
-/// `init/src/equiv.mo` took. Paired with the two above so "the checker
+/// `proofs/src/equiv.mo` took. Paired with the two above so "the checker
 /// rejects `#[proof]` defs" and "the checker accepts everything" both fail.
 #[test]
 def test_def_without_the_retired_attribute_accepted : IO Bool :=

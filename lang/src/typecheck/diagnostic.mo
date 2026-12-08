@@ -97,9 +97,9 @@ pub def type_error_message (e : TypeError) : String :=
                     "` no longer exempts its body from the affine rule;",
                     " `#[proof]` is a TYPE property (an erased value has no run-time",
                     " representation) and is unchanged on type declarations. This body",
-                    " is now checked like any other -- make it `Copy`-clean, mark it",
-                    " `#[allow_non_affine \"<reason>\"]`, or, if a whole MOTE wants",
-                    " declaration-only verification, set `[host] verify = \"declarations\"`",
+                    " is now checked like any other -- make it `Copy`-clean, add an",
+                    " `allow_non_affine` attribute with a reason, or, if a whole MOTE",
+                    " wants declaration-only verification, set `[host] verify = \"declarations\"`",
                     " in its `mote.toml` (what `proofs/` does)",
                 ])),
         // The view rule. Named for the fix: the payload has an owner

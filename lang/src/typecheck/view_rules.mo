@@ -34,8 +34,8 @@
 /// QTT Known Gap 12) and is documented as a residual.
 use lib::types {
     Decl, Def, Identifier, InductConstructor, Inductive, Instance, NamePath,
-    Param, Scope, Struct, StructField, Term, TypeError, show_identifier, show_name_path,
-    term_peel,
+    Param, Scope, Struct, StructField, Term, TypeError, name_map_values,
+    show_identifier, show_name_path, term_peel,
 }
 use lib::typecheck::usage {
     BinderUse, attribute_binder_types, collect_binder_uses_with_params,
@@ -43,10 +43,12 @@ use lib::typecheck::usage {
 }
 use lib::typecheck::type_kinds {
     TypeKinds, container_wraps_linear, is_linear_or_proof, is_proof_type,
-    mentions_linear_or_proof, type_kinds,
+    kind_head_name, last_segment, mentions_linear_or_proof, type_kinds,
 }
 use lib::typecheck::affine {def_body, def_has_no_body}
 use std::map {HashMap}
+use lib::scope {scope_globals}
+use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use lib::typecheck::diagnostic {render_type_error}
 
 /// Every view/proof diagnostic a module earns. Built once per module:
@@ -118,7 +120,7 @@ def check_decl_view (kinds : TypeKinds) (ctors : HashMap String Bool) (borrows :
             else check_def_view kinds ctors borrows scope df,
         Decl.inductive_d ind => check_inductive_shapes kinds ind,
         Decl.struct_d s => check_struct_shapes kinds s,
-        Decl.instance_d ins => check_instance_kinds kinds ins,
+        Decl.instance_d ins => check_instance_kinds kinds scope ins,
         Decl.scoped_open_d _path _filter inner =>
             check_decl_view kinds ctors borrows scope inner,
         _ => List.empty,
@@ -333,10 +335,10 @@ def check_field_shapes (kinds : TypeKinds) (fields : List StructField) : List Ty
     }
 
 #[partial]
-def check_instance_kinds (kinds : TypeKinds) (ins : Instance) : List TypeError :=
+def check_instance_kinds (kinds : TypeKinds) (scope : Scope) (ins : Instance) : List TypeError :=
     match ins {
         Instance.mk _name cls _constraints args _vis _implicit _defs =>
-            if is_copy_or_clone cls then check_instance_args kinds args
+            if is_copy_or_clone cls then check_instance_args kinds scope args
             else List.empty,
     }
 
@@ -349,14 +351,134 @@ def is_copy_or_clone (cls : NamePath) : Bool :=
         List.empty => false,
     }
 
+/// Reject a `Copy`/`Clone` instance whose carrier is, or CONTAINS, a
+/// `#[linear]`/`#[proof]` type.
+///
+/// The check has two halves, and BOTH are needed:
+///
+/// 1. **Syntactic** (`mentions_linear_or_proof`): catches a carrier with the
+///    kinded type written out -- `instance Copy (Shared Lin)`, `instance Copy
+///    (List Cell)`. This replaced `is_linear_or_proof`, which inspected only
+///    `kind_head_name` (`type_kinds.mo`) -- the HEAD of the type term -- so
+///    `instance Copy (Wrapper Cell)` never reached it.
+///
+/// 2. **Structural** (`carrier_reaches_linear_inductive`): catches a carrier
+///    that names a COMPOSITE whose FIELDS reach a linear type. This is the
+///    §4.5 hole proper. An instance's carrier arrives as the bare type name
+///    (`Wrapper`), not as a type expression with its fields spelled out, so
+///    no walk over that term can see the `Cell` inside. Without this half
+///    `instance Copy Wrapper` for `struct Wrapper { c : Cell I64 }` is
+///    admitted -- measured: the syntactic half alone changed nothing.
+///
+/// §4.5 argues such an instance is not merely rejectable but UNWRITABLE: no
+/// body can exist, since duplicating the wrapper means duplicating the
+/// `Cell` inside it. Rejecting it directly is stronger, and does not wait for
+/// C3 enforcement to make the body fail to type.
 #[partial]
-def check_instance_args (kinds : TypeKinds) (args : List Term) : List TypeError :=
+def check_instance_args (kinds : TypeKinds) (scope : Scope) (args : List Term) : List TypeError :=
     match args {
         List.empty => List.empty,
         List.cons t rest =>
             let here : List TypeError :=
-                if is_linear_or_proof kinds t
+                if mentions_linear_or_proof kinds t
+                then List.cons (TypeError.proof_copied t) List.empty
+                else if carrier_reaches_linear_inductive kinds scope t
                 then List.cons (TypeError.proof_copied t) List.empty
                 else List.empty in
-            List.append here (check_instance_args kinds rest),
+            List.append here (check_instance_args kinds scope rest),
+    }
+
+/// Does the named composite `t` reach a linear/proof type through its FIELDS?
+///
+/// Resolves the carrier's head name against the scope's inductives and walks
+/// that inductive's constructor field types with `mentions_linear_or_proof`.
+/// Depth-bounded by `visited` (a type-name set) so a recursive type
+/// (`struct Node { next : Option Node }`) terminates; a type already being
+/// examined contributes nothing new.
+///
+/// Unresolvable names answer `false`, the fail-open direction the rest of
+/// this module already takes for an unattributable type: a false positive
+/// here rejects a legitimate instance, and the structural walk cannot resolve
+/// a head declared in a module this scope has not merged.
+def carrier_reaches_linear_inductive (kinds : TypeKinds) (scope : Scope) (t : Term) : Bool :=
+    match kind_head_name t {
+        Option.none => false,
+        Option.some n => ind_reaches_linear kinds scope n str_map_empty
+
+    }
+
+/// Has this type name already been examined on the current descent? The
+/// cycle guard: a recursive type (`struct Node { next : Option Node }`)
+/// would otherwise walk forever.
+def visited_name (visited : HashMap String Bool) (name : String) : Bool :=
+    match str_map_lookup name visited {
+        Option.some b => b,
+        Option.none => false,
+    }
+
+#[terminating]
+def ind_reaches_linear (kinds : TypeKinds) (scope : Scope) (name : String) (visited : HashMap String Bool) : Bool :=
+    if visited_name visited name
+    then false
+    else
+        let visited2 : HashMap String Bool := str_map_insert name true visited in
+        match find_inductive_by_name scope name {
+            Option.none => false,
+            Option.some ind =>
+                match ind {
+                    { constructors, .. } =>
+                        ctor_params_reach_linear kinds scope visited2 constructors,
+                },
+        }
+
+#[partial]
+def ctor_params_reach_linear (kinds : TypeKinds) (scope : Scope) (visited : HashMap String Bool) (ctors : List InductConstructor) : Bool :=
+    match ctors {
+        List.empty => false,
+        List.cons c rest =>
+            match c {
+                InductConstructor.mk _n params _typ =>
+                    if param_types_reach_linear kinds scope visited params
+                    then true
+                    else ctor_params_reach_linear kinds scope visited rest,
+            },
+    }
+
+#[partial]
+def param_types_reach_linear (kinds : TypeKinds) (scope : Scope) (visited : HashMap String Bool) (params : List Param) : Bool :=
+    match params {
+        List.empty => false,
+        List.cons p rest =>
+            if mentions_linear_or_proof kinds p.type_
+            then true
+            else match kind_head_name p.type_ {
+                Option.none => param_types_reach_linear kinds scope visited rest,
+                Option.some n =>
+                    if ind_reaches_linear kinds scope n visited
+                    then true
+                    else param_types_reach_linear kinds scope visited rest,
+            },
+    }
+
+/// The inductive `name` declares, by either spelling `type_kinds` registers
+/// (full rendered path, or bare last segment). Mirrors `insert_kind_names`.
+def find_inductive_by_name (scope : Scope) (name : String) : Option Inductive :=
+    let sd := scope_globals scope in
+    find_ind_go (name_map_values sd.inductives) name
+
+#[partial]
+def find_ind_go (inds : List Inductive) (name : String) : Option Inductive :=
+    match inds {
+        List.empty => Option.none,
+        List.cons ind rest =>
+            match ind {
+                { name := np, .. } =>
+                    if String.beq (show_name_path np) name then Option.some ind
+                    else match last_segment np.segments {
+                        Option.some id =>
+                            if String.beq (show_identifier id) name then Option.some ind
+                            else find_ind_go rest name,
+                        Option.none => find_ind_go rest name,
+                    },
+            },
     }

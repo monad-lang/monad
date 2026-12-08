@@ -1,5 +1,18 @@
 // Equivalence and contractibility (univalence.md Stage 6a).
 //
+// MOVED HERE FROM `init/src/equiv.mo`. These defs were `#[proof]` while they
+// lived in `init`, and that attribute was doing an ACCEPTANCE job rather than
+// a kernel one: it was what made the Rust bootstrap host skip the cubical
+// `Path` body, which it cannot type. `init` is compiler-source surface, where
+// that escape is forbidden (AGENTS.md); `proofs/` is a mote whose own
+// `mote.toml` declares `[host] verify = "declarations"`, which is the
+// sanctioned way to say the same thing.
+//
+// The move is honest because nothing in `init` needed this file: it was not
+// re-exported from `init/src/lib.mo` (its `Path` would be ambient and collide
+// with `std::path`'s), and no file in `init` or `std` imported it. Only
+// `proofs/` does -- eight modules via `use lib::equiv`.
+//
 // Ordinary library defs -- no new `CubicalPrim` tag -- because the standard
 // HoTT statements are pure `Sigma`/`Pi`/`Path` compositions and none of them
 // ever unfolds `Path`'s own body; only its signature is needed. `Path`
@@ -8,14 +21,12 @@
 // Universe-polymorphic like `Sigma`: each def takes its own level(s), so the
 // same statements serve `Prop`- and `Type`-level carriers.
 //
-// These were `#[proof]` until the attribute stopped exempting a def's body
-// from the affine rule. The attribute was doing an ACCEPTANCE job -- keeping
-// the Rust bootstrap host from trying to type a cubical `Path` -- and `init`
-// is compiler-source surface, where that escape is forbidden (a mote wanting
-// declaration-only verification says so in its `mote.toml`; `proofs/` does).
-// Measured before removing: every def below is already affine-clean, since a
-// type former mentions each parameter once. `#[proof]` on a TYPE is a
-// different thing and is untouched -- see `view.mo`'s `At`.
+// The `#[proof]` attributes these carried in `init` are gone rather than
+// moved: this mote is declaration-only already, so the attribute would be
+// redundant. Every def below is affine-clean regardless -- a type former
+// mentions each parameter once -- so nothing here relies on either escape.
+// `#[proof]` on a TYPE is a different thing and is untouched; see
+// `init/src/view.mo`'s `At`.
 
 pub def Path {u : Universe} (A : Sort u) (a : A) (b : A) : Sort u :=
     Cubical.PathP (fn _ => A) a b

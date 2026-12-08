@@ -32,10 +32,13 @@ pub use lib::shared {*}
 // scope, so the mutual visibility resolves.
 pub use lib::bigint {*}
 
-// `init/src/equiv.mo` is deliberately NOT re-exported. Its `Path` would be
-// ambient in every file, and `std::path`'s `Path` is what most of them mean;
-// an import ("`use init::equiv {Path}`") keeps the two apart, and only the
-// cubical proofs need the HoTT one.
+// The HoTT `Path` (`equiv.mo`) used to live here and is now in `proofs/`.
+// It was never re-exported: its `Path` would be ambient in every file, and
+// `std::path`'s `Path` is what most of them mean. It moved because its
+// cubical `Path` body needs the Rust host to skip the body, and the
+// `#[proof]` attribute that did that is not available on compiler-source
+// surface -- `proofs/` declares `[host] verify = "declarations"` in its own
+// `mote.toml` instead. Only the cubical proofs need the HoTT one.
 
 // No `infix (+)` override here: `init/src/prelude.mo`'s own
 // `infix (+) := HAdd.add` is what `+` resolves to, through the

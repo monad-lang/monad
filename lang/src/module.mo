@@ -56,14 +56,14 @@ use lib::typecheck::macro_expand {
 use lib::typecheck::macro_queue {
     DeclGenEntry, DeclGenEntryS, DeriveHandlerReg, TermMacroEntry, TermMacroEntryS,
     build_decl_gen_registry, build_decl_gen_registry_s, build_term_macro_registry,
-    build_term_macro_registry_s, check_macro_declarations, check_macro_declarations_s,
-    check_macro_uses, check_macro_uses_s, decls_have_live_term_call, decls_have_live_term_call_s,
-    derive_bridge_decls, derive_bridge_decls_s, derive_handler_regs_of_decls,
-    derive_handler_regs_of_decls_s, expand_decls_s, expand_decls_terms_res, expand_decls_terms_res_s,
+    build_term_macro_registry_s, check_derive_targets_registered, check_derive_targets_registered_s,
+    check_macro_declarations, check_macro_declarations_s, check_macro_uses, check_macro_uses_s,
+    decls_have_live_term_call, decls_have_live_term_call_s, derive_bridge_decls,
+    derive_bridge_decls_s, derive_handler_regs_of_decls, derive_handler_regs_of_decls_s,
+    expand_decls_s, expand_decls_terms_res, expand_decls_terms_res_s,
     find_duplicate_derive_target, lookup_decl_gen, lookup_decl_gen_s, lookup_term_macro,
     lookup_term_macro_s,
-}
-use lib::typecheck::meta_eval {meta_eval_invoke}
+} use lib::typecheck::meta_eval {meta_eval_invoke}
 use lib::meta_env {
     decl_all_ref_names, decl_all_ref_names_s, decls_all_ref_names, decls_all_ref_names_s,
     meta_env_decls, meta_env_decls_s, surface_ref_names, term_ref_names,
@@ -7283,6 +7283,12 @@ def expand_decls_graph_checked (scope : Scope) (whole_graph_decls : List Decl) (
     let regs : List DeriveHandlerReg :=
         list_append (derive_handler_regs_of_decls scope.module_id raw_target)
             (dep_module_derive_handler_regs dep_modules) in
+    // The decl-gen registry expansion actually dispatches through -- the same
+    // one `derive_macro_names_of_targets` resolves against. §4.3's check keys
+    // on THIS, not on `regs`: a target can be registered graph-wide while its
+    // macro is unreachable from this file, which is the missing-import case.
+    let gen_registry : List DeclGenEntry :=
+        build_decl_gen_registry whole_graph_decls in
     match find_duplicate_derive_target regs {
         Option.some dup =>
             match dup {
@@ -7294,7 +7300,14 @@ def expand_decls_graph_checked (scope : Scope) (whole_graph_decls : List Decl) (
                             ++ "` and macro `" ++ show_identifier second.dr_macro
                             ++ "` in module `" ++ show_module_path second.dr_module ++ "`"),
             },
-        Option.none => expand_decls_graph_go scope whole_graph_decls target raw_target dep_modules,
+        // §4.3: a `#[derive X]` that resolves to no macro is reported rather
+        // than silently generating nothing. This runs AFTER the duplicate
+        // check so a genuine registration conflict is still reported as one.
+        Option.none =>
+            match check_derive_targets_registered gen_registry raw_target {
+                Option.some e => Result.err e,
+                Option.none => expand_decls_graph_go scope whole_graph_decls target raw_target dep_modules,
+            },
     }
 
 /// The term pass, the reflect pass and the dependency pass of a graph
@@ -7712,7 +7725,13 @@ def expand_decls_graph_checked_s
                             ++ "` and macro `" ++ show_identifier second.dr_macro
                             ++ "` in module `" ++ show_module_path second.dr_module ++ "`"),
             },
-        Option.none => expand_decls_graph_go_s scope whole_graph_decls target raw_target dep_modules,
+        Option.none =>
+            // §4.3, surface twin: a `#[derive X]` that resolves to no macro
+            // is reported rather than silently generating nothing.
+            match check_derive_targets_registered_s (build_decl_gen_registry_s whole_graph_decls) raw_target {
+                Option.some e => Result.err e,
+                Option.none => expand_decls_graph_go_s scope whole_graph_decls target raw_target dep_modules,
+            },
     }
 
 /// The term, reflect and dependency passes over `DeclS`, with the same
