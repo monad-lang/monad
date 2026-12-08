@@ -1,0 +1,130 @@
+/// `canebrake` -- run a JavaScript file.
+///
+/// Phase 0's binary: it reads the file, compiles it through the (currently
+/// identity-shaped) pipeline, runs it, and exits with the class's code. The
+/// argument surface is the one the plan fixes (§Phase 6):
+///
+///     canebrake run FILE [--fuel N]
+///     canebrake lex FILE          (Phase 1)
+///
+/// Exit codes are `CbError.exit_code`'s: `0` success, `1` usage/trap, `2` lex,
+/// `3` parse, `4` link, `5` throw, `6` out of fuel, `7` unsupported feature.
+use std::io {IO.println, IO.read_file}
+use std::path {Path}
+use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
+use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
+
+def usage : String :=
+    "usage: canebrake run FILE [--fuel N]"
+
+def main (args : List String) : IO I64 :=
+    match args {
+        List.empty => refuse usage,
+        List.cons verb rest => dispatch verb rest,
+    }
+
+/// A usage error: the message, then exit 1. `1` rather than `2` because `2`
+/// is a LEX error, and a shell script that distinguishes them must not see a
+/// typo as a bad program.
+def refuse (message : String) : IO I64 := do {
+    let _w <- IO.println message;
+    return 1i64
+}
+
+def dispatch (verb : String) (rest : List String) : IO I64 :=
+    if String.beq verb "run" then run_file rest
+    else if String.beq verb "help" then refuse usage
+    else if String.beq verb "--help" then refuse usage
+    else refuse (String.concat "unknown command: " (String.concat verb (String.concat "\n" usage)))
+
+/// `run FILE [--fuel N]`.
+def run_file (args : List String) : IO I64 :=
+    match args {
+        List.empty => refuse usage,
+        List.cons path rest => do {
+            let fuel : I64 := cb_fuel_arg rest;
+            // A path from ARGV is validated rather than wrapped: `Path.of`
+            // rejects the empty string, and a caller that typed nothing
+            // should hear that here rather than from `open("")`.
+            match Path.of path {
+                Result.err _ => refuse (String.concat "empty path\n" usage),
+                Result.ok valid => load_and_run valid path fuel,
+            }
+        },
+    }
+
+/// Run the compiled program, or report why it did not compile.
+///
+/// The two stages are separate defs rather than one `do` block with a
+/// `match`, because a `return` nested inside a match arm in a `do` block is
+/// a shape this checker mishandles (AGENTS.md's "nested `return` is not
+/// supported": it surfaced here as an empty-message trap at run time).
+/// Read `valid`, then compile and run it. A separate def so the read error
+/// and the compile error are each reported at their own site.
+def load_and_run (valid : Path) (path : String) (fuel : I64) : IO I64 := do {
+    let read <- IO.read_file valid;
+    match read {
+        Result.err e => refuse (String.concat "cannot read " (String.concat path
+            (String.concat ": " e.message))),
+        Result.ok source => execute source path fuel,
+    }
+}
+
+def execute (source : String) (path : String) (fuel : I64) : IO I64 := do {
+    let compiled <- cb_compile source;
+    match compiled {
+        Result.err e => refuse (prefixed path (CbError.render_message e)),
+        Result.ok program => run_program program fuel,
+    }
+}
+
+def run_program (program : CbProgram) (fuel : I64) : IO I64 :=
+    cb_run_reporting program (cb_host_stdout fuel)
+
+def prefixed (path : String) (message : String) : String :=
+    String.concat path (String.concat ": " message)
+
+/// `--fuel N`, defaulting to the deny host's finite budget. A missing or
+/// unparseable value keeps the default rather than failing: the budget is a
+/// host PROTECTION, and refusing to run because it was misspelled would be
+/// the protection working against the user.
+def cb_fuel_arg (args : List String) : I64 :=
+    cb_fuel_go args
+
+#[partial]
+def cb_fuel_go (args : List String) : I64 :=
+    match args {
+        List.empty => 10000000i64,
+        List.cons a rest =>
+            if String.beq a "--fuel" then cb_fuel_value rest
+            else cb_fuel_go rest,
+    }
+
+def cb_fuel_value (args : List String) : I64 :=
+    match args {
+        List.cons v _ => cb_parse_i64 v,
+        List.empty => 10000000i64,
+    }
+
+/// A decimal `I64`, or the default. Deliberately local: `cli` has one
+/// (`Cli.parse_i64`), but a JavaScript engine must not depend on the
+/// argument parser of the compiler that embeds it -- that is the whole point
+/// of §2 keeping this mote out of the compiler's closure.
+def cb_parse_i64 (s : String) : I64 :=
+    cb_parse_i64_go (String.to_list s) 0i64
+
+/// Consumes `bytes` element by element, so no binder is named twice.
+#[terminating]
+def cb_parse_i64_go (bytes : List U8) (acc : I64) : I64 :=
+    match bytes {
+        List.empty => acc,
+        List.cons b rest => cb_parse_digit b rest acc,
+    }
+
+/// `digits` rather than `b`: a pattern binder is affine, and both the reject
+/// arm and the arithmetic would otherwise mention it.
+#[terminating]
+def cb_parse_digit (b : U8) (rest : List U8) (acc : I64) : I64 :=
+    let d : I64 := U8.to_i64 b in
+    if Bool.or (I64.lt d 48i64) (I64.gt d 57i64) then 10000000i64
+    else cb_parse_i64_go rest (acc * 10i64 + (d - 48i64))

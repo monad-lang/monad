@@ -1,0 +1,153 @@
+/// The pipeline seam: source in, a `Chunk`, then a `CbStop`.
+///
+/// This module is what the phases attach to, and it exists in Phase 0 with
+/// nothing in it on purpose. `cb_compile` is `String -> Result CbError
+/// CbProgram` and `cb_run` is `CbProgram -> IO CbStop`; a caller writes
+/// against those two signatures today and does not change when Phase 1 fills
+/// `cb_compile` with a lexer and Phase 2 fills it with a parser.
+///
+/// ## Fuel is a host decision, and the default is finite
+///
+/// `cb_run` takes a `CbHost`, and the host carries the step budget. The
+/// default (`cb_host_deny`) has no clock, no input and no output, which is
+/// what makes the differential harness deterministic (plan §7): the same
+/// program run twice from the same realm produces the same bytes because
+/// there is nothing else it could depend on.
+use std::io {IO.println}
+use lib::error {
+    CbError, CbErrorKind, CbSpan, cb_error, CbError.render, CbError.render_message,
+}
+use lib::chunk {CbChunk, CbStop, cb_op_halt, cb_chunk_of_words, cb_step}
+use lib::value {CbVal}
+
+/// Everything that can perform an effect, as a record. A host that omits a
+/// field cannot be handed a program that uses it: this is the capability
+/// seam, and the default is DENY (every field a no-op).
+///
+/// The fields are functions rather than an abstract `Host` class because a
+/// host adapter is a value the embedder constructs and passes; there is no
+/// ambient authority anywhere for a script to reach.
+pub struct CbHost {
+    /// `console.log` and friends. Buffered by a test host, so a test asserts
+    /// on bytes rather than on a terminal.
+    write_stdout : String -> IO Unit,
+    /// One line of stdin, or `none` at end of input.
+    read_line : Unit -> IO (Option String),
+    /// Milliseconds since an arbitrary epoch. A denying host answers `0`.
+    now_ms : Unit -> IO I64,
+    /// The step budget. `-1` means unlimited, and only a trusted caller
+    /// passes it: an unlimited default turns a runaway script into a hang
+    /// instead of a diagnostic (§6.1).
+    fuel_steps : I64,
+}
+
+/// A host is read by several stages (`cb_run` reads the budget,
+/// `cb_run_reporting` reads both the budget and the writer), and every field
+/// is a function or an integer, so sharing one is honest.
+pub instance Copy CbHost {
+    def copy (h : CbHost) : Pair CbHost CbHost := Pair.pair h h
+}
+
+pub def CbHost.write (h : CbHost) (s : String) : IO Unit := h.write_stdout s
+
+pub def CbHost.fuel (h : CbHost) : I64 := h.fuel_steps
+
+/// Nothing: no output, no input, no clock, a FINITE budget.
+pub def cb_host_deny : CbHost :=
+    { write_stdout := fn (_s : String) => IO.pure unit,
+        read_line := fn (_u : Unit) => IO.pure Option.none,
+        now_ms := fn (_u : Unit) => IO.pure 0i64,
+        fuel_steps := 10000000i64 }
+
+/// A host that writes to stdout and inherits a finite budget: what the
+/// `canebrake` binary runs with.
+pub def cb_host_stdout (fuel : I64) : CbHost :=
+    { write_stdout := fn (s : String) => IO.println s,
+        read_line := fn (_u : Unit) => IO.pure Option.none,
+        now_ms := fn (_u : Unit) => IO.pure 0i64,
+        fuel_steps := fuel }
+
+/// A compiled program: the realm-level chunk plus the source it came from,
+/// kept for diagnostics (a runtime error renders a `line:column` from it).
+pub struct CbProgram {
+    chunk : CbChunk,
+    source : String,
+}
+
+pub def CbProgram.chunk (p : CbProgram) : CbChunk := p.chunk
+
+pub def CbProgram.source (p : CbProgram) : String := p.source
+
+/// Source -> a program, or a positioned error.
+///
+/// Phase 0 parses nothing, so this cannot fail: it returns a one-instruction
+/// chunk (`halt`) and the source it was given. That is not a stub in the
+/// sense of `unimplemented` -- it is a TOTAL function with the final
+/// signature, which is what lets the caller, the binary, the tests and the
+/// harness be written and green before the lexer exists.
+pub def cb_compile (source : String) : IO (Result CbError CbProgram) := do {
+    // `:=`, not `<-`: `cb_chunk_of_words` is PURE (it is a `Buf` allocation
+    // through the `_own` surface, not an effect). Binding a pure value with
+    // `<-` makes the generated code read the chunk's fields out of an `IO`
+    // action's payload, which is not what any of this means.
+    let chunk : CbChunk := cb_chunk_of_words [cb_op_halt] 0i64;
+    return Result.ok (cb_program chunk source)
+}
+
+/// A `CbProgram` from its parts. A separate def with a DECLARED return type
+/// rather than a struct literal at the construction site: a bare literal in
+/// argument position can compile to garbage self-hosted (AGENTS.md's
+/// "bare struct literals" note), and `Result.ok { ... }` is exactly that
+/// shape.
+pub def cb_program (chunk : CbChunk) (source : String) : CbProgram :=
+    let p : CbProgram := { chunk := chunk, source := source } in
+    p
+
+/// The same, but rejecting input this phase cannot honour: a source with a
+/// byte the lexer will have to handle is still accepted (Phase 0 lexes
+/// nothing), so the only rejection is the empty program, which is a
+/// deliberate `lex` error so the error path is exercised by a real case
+/// rather than by a test-only hook.
+pub def cb_compile_strict (source : String) : IO (Result CbError CbProgram) :=
+    if String.is_empty source then
+        IO.pure (Result.err (cb_error CbErrorKind.cb_err_lex (CbSpan.zero 0i64) "empty program"))
+    else cb_compile source
+
+/// A program -> the value it computes, or why it stopped.
+///
+/// The budget is read OUTSIDE the destructuring `match`: `host` is used once
+/// (for its fuel) and must not be mentioned inside a match arm, where a
+/// second mention is the affine error rather than a copy -- `CbHost`'s `Copy`
+/// instance licenses `let` reuse, not a mention the arm binder has already
+/// consumed.
+pub def cb_run (p : CbProgram) (host : CbHost) : IO CbStop :=
+    let budget : I64 := CbHost.fuel host in
+    let stop : CbStop := cb_step (CbProgram.chunk p) 0i64 budget in
+    IO.pure stop
+
+/// `cb_run`, rendering any failure to the host's stdout first. The binary's
+/// one call: it does not need to distinguish the four answers, only to exit
+/// with the right code.
+pub def cb_run_reporting (p : CbProgram) (host : CbHost) : IO I64 := do {
+    let stop <- cb_run p host;
+    report_stop stop host
+}
+
+/// Report a stop and answer its exit code. Split from `cb_run_reporting` so
+/// the stop is named exactly once: `match` on it yields the code AND the
+/// message, and the message is printed only when there is one.
+def report_stop (stop : CbStop) (host : CbHost) : IO I64 :=
+    match stop {
+        CbStop.cb_halted _ => IO.pure 0i64,
+        CbStop.cb_threw v => announce host (String.concat "uncaught " (CbVal.type_of v)) 5i64,
+        CbStop.cb_out_of_fuel => announce host "out of fuel" 6i64,
+        CbStop.cb_trapped msg => announce host (String.concat "trap: " msg) 1i64,
+    }
+
+/// Say one line, then answer `code`. The `write` is bound to `_` because a
+/// `do` block's last statement has to be the `return`; naming the result and
+/// then returning a DIFFERENT value is the shape that miscompiles here.
+def announce (host : CbHost) (line : String) (code : I64) : IO I64 := do {
+    let _w <- CbHost.write host line;
+    return code
+}

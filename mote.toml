@@ -64,6 +64,7 @@ members = [
   "motes/png",
   "motes/zlib",
   "motes/regex",
+  "motes/canebrake",
   "motes/wasmonad",
   "motes/unicode",
   "motes/toml",
@@ -213,6 +214,9 @@ path = "motes/png"
 
 [workspace.dependencies.zlib]
 path = "motes/zlib"
+
+[workspace.dependencies.canebrake]
+path = "motes/canebrake"
 
 [workspace.dependencies.regex]
 path = "motes/regex"

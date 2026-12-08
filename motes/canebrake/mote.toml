@@ -1,0 +1,45 @@
+# Canebrake -- a JavaScript engine in Monad: lexer, parser, bytecode compiler
+# and an arena-based VM. Library (`canebrake`) and binary (`canebrake`).
+#
+# A canebrake is the thicket under the canopy: under the browser engine,
+# doing the work nobody looks at. See
+# `plans/library-ideas/javascript-engine.md`.
+#
+# `init` and `std` are ambient; declared anyway, as every manifest here does.
+# `parsec` supplies the byte cursor the lexer reads through, `unicode`
+# supplies ID_Start/ID_Continue (a JavaScript identifier is UAX#31 plus `$`
+# and `_`), and `regex` is where a regex literal's grammar is delegated.
+#
+# Deliberately NO dependency on `lang`, `codegen` or `llvm`: a consumer of
+# JavaScript is not part of the compiler, and staying out of the compiler's
+# dependency closure is what lets this be a library any host embeds (the same
+# rule `motes/wasmonad` follows).
+#
+# NO `[affine]` table, on purpose. New motes are born under the default
+# `mode = "error"`; the migration escape hatch (`[affine] mode = "warn"`) is
+# being removed, and a mote added today has no debt to declare. See
+# plans/type-system/quantitative-types.md, and the note in AGENTS.md.
+#
+# Sub-table headers rather than inline tables: the self-hosted TOML reader
+# supports headers, and an unparseable manifest silently disables the
+# declared-dependency check rather than failing (see the repo root
+# `mote.toml`).
+[mote]
+name = "canebrake"
+version = "0.1.0"
+edition = "2026"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.parsec]
+workspace = true
+
+[dependencies.unicode]
+workspace = true
+
+[dependencies.regex]
+workspace = true
