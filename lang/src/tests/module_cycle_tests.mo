@@ -126,7 +126,11 @@ def test_diamond_sharing_is_not_a_cycle : Bool :=
                     (List.cons (source "cyclefx" "top" top_body) List.empty))) in
     let m : ModuleInfo := entry "cyclefx" "entry" (uses "cyclefx" "top" "T.n") in
     match load_modules_from_sources m List.empty sources reject_none {
-        Result.err e => String.contains e "module cycle",
+        // A diamond is NOT a cycle: `Result.ok` is the pass. This assertion was
+        // inverted, which is how the worklist bug that broke the /try prelude
+        // (`shared -> copy -> shared`) shipped green -- a test asserting
+        // "rejected" for a legal graph locks the bug in.
+        Result.err _ => false,
         Result.ok _ => true,
     }
 

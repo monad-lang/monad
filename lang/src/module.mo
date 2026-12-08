@@ -1769,13 +1769,6 @@ pub struct PendingModule {
 /// `visiting` holds the chain innermost-first, so reversing it gives the order
 /// the user wrote it in. `::`-joined, the spelling they typed; `Show
 /// ModulePath` renders the dot-joined internal form.
-/// Everything but the first element. `std/list.mo` has no `List.tail`.
-def cycle_stack_tail (stack : List ModulePath) : List ModulePath :=
-    match stack {
-        List.empty => List.empty,
-        List.cons _ rest => rest,
-    }
-
 def module_cycle_message (visiting : List ModulePath) (closing : ModulePath) : String :=
     let reversed : List ModulePath := List.reverse visiting in
     let chain : List String :=
@@ -4563,8 +4556,20 @@ def lookup_module_source (mp : ModulePath) (sources : List ModuleSource) : Optio
 /// keeps its own message for a module it does not serve (`std` in the
 /// browser REPL, `lib` without a mote). Matches the filesystem walker's
 /// order and error vocabulary.
+///
+/// NO CYCLE CHECK HERE. This is a worklist, so it interleaves siblings: a
+/// module's dependencies are APPENDED behind whatever is already waiting, and
+/// one `stack` threaded through that queue is nobody's ancestry in particular.
+/// An earlier version did exactly that and reported a cycle on the STOCK
+/// PRELUDE -- `shared -> copy -> shared`, where `copy` has no `use` line at
+/// all -- because `copy` was reached as a cousin while `shared` was still on
+/// the shared stack. Cycles are judged on the FINISHED graph by
+/// `module_cycle_from`, a real depth-first search, which therefore has
+/// ancestry as a genuine recursion parameter. Termination is still guaranteed
+/// without the check: `seen` refuses to re-queue a module, so a cycle simply
+/// stops growing the worklist.
 #[terminating]
-def load_sources_go (pending : List PendingModule) (stack : List ModulePath)
+def load_sources_go (pending : List PendingModule)
     (seen : List ModulePath)
     (visited : List ModuleInfo) (sources : List ModuleSource)
     (reject : ModulePath -> Option String) : Result String (List ModuleInfo) :=
@@ -4575,17 +4580,8 @@ def load_sources_go (pending : List PendingModule) (stack : List ModulePath)
             match reject mp {
                 Option.some message => Result.err message,
                 Option.none =>
-                    // A cycle, not a dedup hit. `seen` is flat and
-                    // order-free, so it also contains modules already
-                    // FINISHED elsewhere in the walk -- following those again
-                    // is ordinary DAG sharing and must stay allowed. Only a
-                    // module on `stack` (this entry's own ancestry) uses
-                    // itself, so only that is a cycle. This is the same test
-                    // `collect_dep_module_infos` makes on `visiting`.
-                    if source_list_contains mp stack
-                    then Result.err (module_cycle_message (cycle_stack_tail stack) mp)
-                    else if source_list_contains mp seen
-                    then load_sources_go rest stack seen visited sources reject
+                    if source_list_contains mp seen
+                    then load_sources_go rest seen visited sources reject
                     else match lookup_module_source mp sources {
                         Option.none =>
                             Result.err (String.concat "unresolved module: " (show_module_path mp)),
@@ -4593,11 +4589,9 @@ def load_sources_go (pending : List PendingModule) (stack : List ModulePath)
                             match module_info_of_source ms {
                                 Result.err e => Result.err e,
                                 Result.ok info =>
-                                    let deps : List ModulePath := module_decl_uses info.decl_list
-                                    in
-                                    let child_stack : List ModulePath := List.cons mp stack in
+                                    let deps : List ModulePath := module_decl_uses info.decl_list in
                                     load_sources_go (List.append (pending_from entry.base_dir deps) rest)
-                                        child_stack (List.cons mp seen) (List.cons info visited)
+                                        (List.cons mp seen) (List.cons info visited)
                                         sources reject,
                             },
                     },
@@ -4618,12 +4612,20 @@ pub def load_modules_from_sources (main : ModuleInfo) (seeds : List ModulePath)
                 pending_from (directory_of_path file_path)
                     (List.append seeds (module_decl_uses decl_list))
             in
-            match load_sources_go pending List.empty List.empty List.empty sources reject {
+            match load_sources_go pending List.empty List.empty sources reject {
                 Result.err e => Result.err e,
+                // Cycles are judged on the FINISHED graph (see
+                // `load_sources_go`). The walk above stops growing in their
+                // presence; this is what turns that into the error both
+                // compilers must report.
                 Result.ok infos =>
-                    let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
-                    let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
-                    Result.ok (make_loaded_modules main_info (List.cons main_again infos)),
+                    match module_cycle_from infos (module_decl_uses decl_list) {
+                        Option.some message => Result.err message,
+                        Option.none =>
+                            let main_info : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
+                            let main_again : ModuleInfo := ModuleInfo.mk mp_path file_path decl_list in
+                            Result.ok (make_loaded_modules main_info (List.cons main_again infos)),
+                    },
             },
     }
 
