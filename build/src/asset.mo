@@ -36,7 +36,7 @@
 /// reserved since the store was designed and nothing had written.
 use std::list {List.intercalate}
 use std::sha256 {Sha256.hash}
-use json {Json}
+use json::json {Json}
 use build::store {Build.store_asset_dir, Build.store_entry_root_named}
 
 /// Which of the two address formulas applies. Carried through the plan so a

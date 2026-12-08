@@ -7,7 +7,7 @@
 /// moves it, and the name does not (two names for one artifact are one
 /// artifact).
 
-use json {Json}
+use json::json {Json}
 use build::asset {
     AssetKind, AssetPlan, AssetPlan.plan_key, AssetPlan.plan_kind,
     AssetPlan.plan_meta_path, AssetPlan.plan_name, AssetPlan.plan_outputs,
