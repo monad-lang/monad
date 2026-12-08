@@ -6,13 +6,17 @@
 // itself carries the body `Cubical.PathP (fn _ => A) a b`.
 //
 // Universe-polymorphic like `Sigma`: each def takes its own level(s), so the
-// same statements serve `Prop`- and `Type`-level carriers. `#[proof]` on each
-// because `init` is compiler-source surface and the Rust host cannot type a
-// cubical `Path`; the attribute is what makes the host skip the body, exactly
-// as `proofs/`'s declaration-only host policy does for that mote. The
-// self-hosted checker still checks every body.
+// same statements serve `Prop`- and `Type`-level carriers.
+//
+// These were `#[proof]` until the attribute stopped exempting a def's body
+// from the affine rule. The attribute was doing an ACCEPTANCE job -- keeping
+// the Rust bootstrap host from trying to type a cubical `Path` -- and `init`
+// is compiler-source surface, where that escape is forbidden (a mote wanting
+// declaration-only verification says so in its `mote.toml`; `proofs/` does).
+// Measured before removing: every def below is already affine-clean, since a
+// type former mentions each parameter once. `#[proof]` on a TYPE is a
+// different thing and is untouched -- see `view.mo`'s `At`.
 
-#[proof]
 pub def Path {u : Universe} (A : Sort u) (a : A) (b : A) : Sort u :=
     Cubical.PathP (fn _ => A) a b
 
@@ -33,24 +37,20 @@ pub instance {u : Universe} {A : Sort u} {a : A} {b : A} Copy (Path A a b) {
 }
 
 /// `isContr A` -- a point of `A` with every point equal to it.
-#[proof]
 pub def isContr {u : Universe} (A : Sort u) : Sort u :=
     Sigma A (fn center => ((x : A) -> Path A x center))
 
 /// The homotopy fiber of `f` over `b`: a preimage together with a path from
 /// its image to `b`.
-#[proof]
 pub def fiber {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) (b : B) : Sort (max u v) :=
     Sigma A (fn a => Path B (f a) b)
 
 /// `isEquiv f` -- every fiber is contractible.
-#[proof]
 pub def isEquiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) : Sort (max u v) :=
     (b : B) -> isContr (fiber A B f b)
 
 /// An equivalence is a map with a proof that it is one.
-#[proof]
 pub def Equiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v) : Sort (max u v) :=
     Sigma (A -> B) (fn f => isEquiv A B f)

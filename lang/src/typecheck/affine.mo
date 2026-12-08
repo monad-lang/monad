@@ -338,25 +338,35 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
     // Its `!`/`%` prefixes describe the call ABI, not a body obligation,
     // so `linear_unused` must not fire on it.
     if def_has_no_body (def_body d) then List.empty
-    // A `#[proof]` def produces an ERASED value: its body is proof code that
-    // never runs, so every binder in it may be used freely. This is the
-    // structural exemption the cubical proofs need -- a contraction writes
-    // `Sigma.dpair b (refl b)`, duplicating a DATA value `b : A`, which no
-    // `Copy` instance can license for a type variable (measured 2026-11-04).
-    //
-    // The marker sits on the proof DEF rather than being derived from its
-    // result type because `ScopeDef` (`lang/src/types.mo`) carries no
-    // attributes, so the checker cannot ask whether the type former a def
-    // returns is itself `#[proof]`. Deriving it would mean adding attrs to
-    // `ScopeDef`; recorded in plans/type-system/univalence.md.
-    //
     // `#[allow_non_affine "<reason>"]` is the migration escape hatch: a
     // body that is correct but not yet `Copy`-clean can opt out locally
-    // instead of burying the file in warnings. It is deliberately NOT
-    // structural like `#[proof]` -- the author's reason is part of the
-    // declaration.
-    else if has_attr (Identifier.id "proof") d.attrs
-        || has_attr (Identifier.id "allow_non_affine") d.attrs then List.empty
+    // instead of burying the file in warnings. The author's reason is part
+    // of the declaration, so it is a deliberate written choice rather than
+    // a silent structural rule.
+    //
+    // `#[proof]` USED to sit here too, exempting a whole def body on the
+    // reasoning that proof code never runs. That conflated two different
+    // things. `#[proof]` on a TYPE is a kernel property -- an erased value
+    // has no run-time representation (`init/src/view.mo`'s `At`, and
+    // `is_proof_type` in `type_kinds.mo`, which is unchanged). `#[proof]`
+    // on a DEF was only ever an ACCEPTANCE POLICY: a way to make the
+    // checker skip a body it found inconvenient. It leaked into
+    // compiler-source surface, where `init/src/equiv.mo` relied on it so
+    // that the Rust bootstrap host would not try to type a cubical `Path`
+    // -- which is exactly the compiler-source escape AGENTS.md forbids
+    // (`proofs/` may be declaration-only, and says so in its own
+    // `mote.toml`; `init/` may not).
+    //
+    // It is retired: a def carrying it earns `proof_attr_on_def_retired`
+    // below, which PINS the phase-out rather than pretending the flag is
+    // gone -- a silent drop would have turned `equiv.mo`'s exemption into
+    // nothing with no diagnostic, and the cubical bodies would then fail
+    // for a reason unrelated to the removal.
+    //
+    // Once every site is migrated the diagnostic becomes an error and the
+    // `TypeError` variant is deleted; see `plans/type-system/memory-rules.md`
+    // §11 for the schedule.
+    else if has_attr (Identifier.id "allow_non_affine") d.attrs then List.empty
     else
         // `Def.params` carries the source's `!`/`?`/`%`; the parameter-aware
         // walker aligns it with the leading lambda chain (skipping generated
@@ -376,6 +386,20 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
         let inline_errors : List TypeError :=
             inline_escape_errors kinds scope copy_vars strict (inline_view_escapes ctors borrows (def_body d)) in
         List.append binder_errors inline_errors
+
+/// `#[proof]`-on-a-def retirement notices for one def.
+///
+/// Separate from `check_def` on purpose: this is a MIGRATION warning that
+/// must be reported in a `warn` mote AND an `error` mote alike, whereas
+/// everything `check_def` returns is severity-classified by the mote's
+/// policy. Folding it in would have made it an error in every `error`-mode
+/// mote -- i.e. it would fail `proofs/` outright rather than warn while
+/// that mote migrates, which is the opposite of a phase-out.
+#[partial]
+pub def retired_attr_errors (d : Def) : List TypeError :=
+    if has_attr (Identifier.id "proof") d.attrs
+    then List.cons (TypeError.proof_attr_on_def_retired (def_name_last d) d.typ) List.empty
+    else List.empty
 
 /// The `borrowed_value_escapes` diagnostics among the inline views.
 ///
@@ -478,6 +502,26 @@ def type_var_name (t : Term) : Option Identifier :=
 
 #[partial]
 def def_body (d : Def) : Term := d.term
+
+/// The def's own (last) name segment, for diagnostics that report `in <name>`.
+/// `Def.name` is a full `NamePath`; `TypeError` takes an `Identifier`.
+#[partial]
+def def_name_last (d : Def) : Identifier :=
+    match d.name.segments {
+        List.empty => Identifier.id "",
+        List.cons s rest =>
+            match rest {
+                List.empty => s,
+                _ => def_name_last_seg rest s,
+            },
+    }
+
+#[partial]
+def def_name_last_seg (segs : List Identifier) (last : Identifier) : Identifier :=
+    match segs {
+        List.empty => last,
+        List.cons s rest => def_name_last_seg rest s,
+    }
 
 #[partial]
 def check_binders_go (kinds : TypeKinds) (scope : Scope) (copy_vars : List Identifier) (strict : Bool) (us : List BinderUse) (acc : List TypeError) : List TypeError :=

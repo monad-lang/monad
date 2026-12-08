@@ -115,7 +115,7 @@ use lib::typecheck::infer {
 // real diagnostics. Built once per module by the affine walk below,
 // exactly how `affine.mo`'s own doc on `check_def` prescribes.
 use lib::typecheck::usage {shared_name_set, ctor_name_set}
-use lib::typecheck::affine {check_def}
+use lib::typecheck::affine {check_def, retired_attr_errors}
 use lib::typecheck::type_kinds {TypeKinds, type_kinds}
 // View/proof safety rules (`view-types` Phase 1). These are ERRORS in
 // every mode -- `lang/mote.toml` is `warn`, and a safety rule a warn mote
@@ -2680,15 +2680,19 @@ pub def check_module_with_scope_classified (mode : AffineMode) (scope : Scope) (
     // Safety rules are errors in BOTH modes.
     let view_diags : List String := check_module_view_diags path scope decl_list;
     let opaque_diags : List String := check_module_opaque_diags path scope decl_list;
+    // The `#[proof]`-on-a-def retirement is a WARNING in both modes: it is a
+    // migration notice for a flag whose effect is already gone, so failing an
+    // `error`-mode mote on it would block the very migration it asks for.
+    let retired_diags : List String := check_module_retired_attr_warnings decl_list path;
     match mode {
         AffineMode.affine_error => do {
             let affine_diags : List String := check_module_decls_affine_only false ctors borrows scope decl_list path;
-            let d : CheckDiagnostics := { errors := list_append (list_append (list_append ordinary affine_diags) view_diags) opaque_diags, warnings := List.empty };
+            let d : CheckDiagnostics := { errors := list_append (list_append (list_append ordinary affine_diags) view_diags) opaque_diags, warnings := retired_diags };
             return d
         },
         AffineMode.affine_warn => do {
             let affine_diags : List String := check_module_decls_affine_only true ctors borrows scope decl_list path;
-            let d : CheckDiagnostics := { errors := list_append (list_append ordinary view_diags) opaque_diags, warnings := affine_diags };
+            let d : CheckDiagnostics := { errors := list_append (list_append ordinary view_diags) opaque_diags, warnings := list_append affine_diags retired_diags };
             return d
         },
     }
@@ -2741,6 +2745,30 @@ def check_decl_affine_only (warning : Bool) (kinds : TypeKinds) (d : Decl) (ctor
             else render_affine_diags warning (check_def kinds scope ctors borrows df) (show_name_path df.name) path,
         Decl.scoped_open_d _ _ inner =>
             check_decl_affine_only warning kinds inner ctors borrows scope path,
+        _ => List.empty,
+    }
+
+/// The `#[proof]`-on-a-def retirement notices for a whole module, ALWAYS
+/// rendered as warnings. Not routed through the affine channel: that one is
+/// severity-classified per mote, and this notice must warn in a `warn` mote
+/// and an `error` mote alike while the remaining sites migrate.
+#[partial]
+pub def check_module_retired_attr_warnings (decl_list : List Decl) (path : Option String) : List String :=
+    match decl_list {
+        List.empty => List.empty,
+        List.cons d rest =>
+            list_append (check_decl_retired_attr d path)
+                (check_module_retired_attr_warnings rest path),
+    }
+
+#[partial]
+def check_decl_retired_attr (d : Decl) (path : Option String) : List String :=
+    match d {
+        Decl.def_d df =>
+            if is_dict_value_def df then List.empty
+            else if List.is_empty (retired_attr_errors df) then List.empty
+            else render_affine_diags true (retired_attr_errors df) (show_name_path df.name) path,
+        Decl.scoped_open_d _ _ inner => check_decl_retired_attr inner path,
         _ => List.empty,
     }
 
@@ -3947,8 +3975,19 @@ def check_buffer_ranged (cache : ModuleInfoCache) (file_path : String) (source :
             let opaque : List Diagnostic :=
                 attach_range no_range
                     (check_module_opaque_diags (Option.some file_path) em.scope target);
+            // The `#[proof]`-on-a-def retirement notice, in EVERY mode and
+            // therefore also in the editor: it reports that a flag the author
+            // can still see has stopped doing anything, which is precisely
+            // the kind of finding an editor is for. It is a warning in the
+            // ordinary pipeline, but `RangedFileCheck` has no warning channel
+            // (see above), so it rides the diagnostics list -- the message
+            // itself says "no longer", so it cannot be misread as an error
+            // the code did not have before.
+            let retired : List Diagnostic :=
+                attach_range no_range
+                    (check_module_retired_attr_warnings target (Option.some file_path));
             let all_diags : List Diagnostic :=
-                list_append diags (list_append affine (list_append view opaque));
+                list_append diags (list_append affine (list_append view (list_append opaque retired)));
             let warm : Option Scope := Option.some em.scope;
             let ok : RangedFileCheck := {
                 path := Path.unsafe file_path,

@@ -464,3 +464,47 @@ def test_p12_linear_global_rejected : IO Bool :=
 #[test]
 def test_p12_linear_behind_a_binder_accepted : IO Bool :=
     accepted "use init::view {Cell}\ndef p12_with_param (n : I64) : Cell I64 := Cell.new n\n"
+
+// ══════════════════════════════════════════════════════════════════════════
+// §11 — `#[proof]` on a DEF is retired
+// ══════════════════════════════════════════════════════════════════════════
+//
+// `#[proof]` on a TYPE is a kernel property (an erased value has no run-time
+// representation) and is untouched. On a DEF it was only an acceptance
+// policy — "do not check this body" — and it leaked onto compiler-source
+// surface: `init/src/equiv.mo` used it so the Rust bootstrap host would skip
+// cubical `Path` bodies, which is the escape AGENTS.md forbids for `init`.
+//
+// The removal does NOT silently drop the flag. Each remaining site earns a
+// retirement warning, and its body is checked like any other. Both halves
+// are pinned here, because either one alone can regress invisibly: dropping
+// the body check would restore the exemption under a new name, and dropping
+// the warning would leave an author staring at a flag that does nothing.
+
+/// REJECT: a `#[proof]` def whose body is NOT affine-clean now reports the
+/// body diagnostic. The fixture's `Thing2r` has no `Copy` instance, so
+/// `Pair.pair x x` is two owning uses.
+///
+/// This is the case that proves the exemption is GONE rather than merely
+/// announced: before the change this source checked clean.
+#[test]
+def test_proof_attr_no_longer_exempts_the_body : IO Bool :=
+    rejected_with "dirty" c3_needle
+        (fixture ["struct Thing2r { a : I64 }",
+            "#[proof]",
+            "def dirty (x : Thing2r) : Pair Thing2r Thing2r := Pair.pair x x"])
+
+/// The retirement notice itself, on a body that is perfectly fine. A case
+/// that only tested the rejecting shape above could pass while the notice
+/// was silent everywhere, so this one asserts the warning in isolation.
+#[test]
+def test_proof_attr_on_def_earns_a_retirement_warning : IO Bool :=
+    rejected_with "tidy" "no longer exempts its body from the affine rule"
+        "#[proof]\ndef tidy (x : I64) : I64 := x\n"
+
+/// ACCEPT: the same def with the attribute REMOVED is clean — the migration
+/// `init/src/equiv.mo` took. Paired with the two above so "the checker
+/// rejects `#[proof]` defs" and "the checker accepts everything" both fail.
+#[test]
+def test_def_without_the_retired_attribute_accepted : IO Bool :=
+    accepted "def tidy2 (x : I64) : I64 := x\n"

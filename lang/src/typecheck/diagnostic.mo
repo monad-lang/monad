@@ -87,6 +87,21 @@ pub def type_error_message (e : TypeError) : String :=
             String.concat "linear `" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
                     " is never used; linear means exactly once"))),
+        // The `#[proof]`-on-a-DEF retirement. Worded to say what changed and
+        // what to do, because the flag silently doing nothing is the failure
+        // mode this diagnostic exists to prevent -- the author needs to know
+        // the body is now checked, not merely that the attribute is stale.
+        TypeError.proof_attr_on_def_retired name typ =>
+            String.concat "`#[proof]` on def `" (String.concat (show_identifier name)
+                (String.concat_all [
+                    "` no longer exempts its body from the affine rule;",
+                    " `#[proof]` is a TYPE property (an erased value has no run-time",
+                    " representation) and is unchanged on type declarations. This body",
+                    " is now checked like any other -- make it `Copy`-clean, mark it",
+                    " `#[allow_non_affine \"<reason>\"]`, or, if a whole MOTE wants",
+                    " declaration-only verification, set `[host] verify = \"declarations\"`",
+                    " in its `mote.toml` (what `proofs/` does)",
+                ])),
         // The view rule. Named for the fix: the payload has an owner
         // already, so either read the view or copy it deliberately.
         TypeError.borrowed_value_escapes name typ =>
