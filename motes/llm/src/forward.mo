@@ -40,17 +40,17 @@ use lib::rows {
 // ─── weights, opened once ────────────────────────────────────────────
 
 /// A `Tensor` as `[n_rows][n_cols]`. CONSUMES the tensor.
-def weight_rows (t : Tensor) (n_rows : I64) (n_cols : I64) : List (List F32) :=
+pub def weight_rows (t : Tensor) (n_rows : I64) (n_cols : I64) : List (List F32) :=
     rows_of (Shared.of (Tensor.to_list t)) n_cols n_rows 0 List.empty
 
 /// A `Tensor` as one flat list. CONSUMES the tensor.
-def weight_flat (t : Tensor) : List F32 := Tensor.to_list t
+pub def weight_flat (t : Tensor) : List F32 := Tensor.to_list t
 
 // ─── row maps ────────────────────────────────────────────────────────
 
 /// `map f` over rows, keeping ORDER.
 #[terminating]
-def map_rows (f : List F32 -> List F32) (xs : Shared (List (List F32))) (i : I64)
+pub def map_rows (f : List F32 -> List F32) (xs : Shared (List (List F32))) (i : I64)
     (n : I64) (acc : List (List F32)) : List (List F32) :=
     if I64.lt i n
     then
@@ -244,7 +244,7 @@ def heads (cfg : ModelConfig) (q k v : List (List F32)) (g : I64) (n_heads : I64
 /// Append each row of `out` to the matching row of `acc`, so head blocks
 /// accumulate ROW-WISE rather than as separate groups.
 #[terminating]
-def zip_append (acc out : List (List F32)) (i : I64) (n : I64) (hd : I64)
+pub def zip_append (acc out : List (List F32)) (i : I64) (n : I64) (hd : I64)
     (result : List (List F32)) : List (List F32) :=
     if I64.lt i n
     then
@@ -262,7 +262,7 @@ def zip_append (acc out : List (List F32)) (i : I64) (n : I64) (hd : I64)
 
 /// Columns `[g*hd, g*hd + hd)` of every row.
 #[terminating]
-def head_cols (xs : Shared (List (List F32))) (g : I64) (hd : I64) (seq : I64)
+pub def head_cols (xs : Shared (List (List F32))) (g : I64) (hd : I64) (seq : I64)
     (i : I64) (acc : List (List F32)) : List (List F32) :=
     if I64.lt i seq
     then

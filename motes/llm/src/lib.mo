@@ -30,7 +30,14 @@ pub use lib::model {
 /// `rows.mo` is exported too: its primitives (`take_row`, `matvec`,
 /// `probs_row`, ...) are the arithmetic a caller measuring part of a pass would
 /// want to reach, and each one has a hand-computed test.
-pub use lib::forward {logits}
+pub use lib::forward {logits, weight_flat, weight_rows, head_cols, zip_append}
+
+/// The incremental (cached) path. `forward.logits` stays the uncached oracle
+/// and the golden fixture pins it; this is the optimisation, checked against
+/// that oracle rather than instead of it.
+pub use lib::kv {
+    KvCache, LayerCache, append_row, empty, layer_count, len_of, scores,
+}
 pub use lib::rows {
     take_row, vadd, dot, vscale, rows_of, flatten, matvec, apply_rows,
     probs_row, attend_row_out, attend_all, scale_of, mask_value,
