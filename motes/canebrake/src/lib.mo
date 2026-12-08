@@ -13,7 +13,7 @@ pub use lib::error {
 }
 pub use lib::string {
     CbStr, CbStr.length, CbStr.unit_at, CbStr.to_units,
-    cb_units_of_text, cb_text_of_units, cb_str_new, cb_str_empty,
+    cb_units_of_text, cb_text_of_units, cb_units_of_cp, cb_str_new, cb_str_empty,
 }
 pub use lib::value {
     CbVal, cb_bool_of, cb_number, cb_number_of_i64, cb_string, cb_object,
@@ -28,10 +28,25 @@ pub use lib::token {
     CbTok.kind, CbTok.span, CbTok.newline_before, CbTok.escaped, CbTok.is_eof,
     CbTokKind.name, CbTokKind.ends_expression, CbTokKind.is_eof,
 }
+pub use lib::char {
+    CbCp, cb_cp, CbCp.cp, CbCp.width, cb_decode_at,
+    cb_is_digit, cb_is_hex, cb_is_nonzero_digit, cb_is_ascii_space, cb_is_crlf,
+    cb_is_ascii_id_start, cb_is_ascii_id_part, cb_is_letter, cb_hex_value, cb_radix_value,
+    cb_cp_is_id_start, cb_cp_is_id_continue, cb_is_line_terminator_cp, cb_is_unicode_space,
+    cb_is_trivia_cp, cb_cp_name, cb_cp_text,
+}
+pub use lib::lexer {
+    CbLex, cb_lex, cb_lex_new, CbLex.pos, CbLex.saw_newline,
+    cb_is_keyword, cb_keywords, cb_punctuators,
+    cb_is_identifier_start_cp, cb_is_identifier_part_cp, cb_ident_kind_of,
+    cb_ident_finish, cb_codepoint_escape, cb_is_line_terminator_at, cb_crlf_end,
+    cb_scan_punct, cb_unexpected_text, cb_number_is_int,
+}
 pub use lib::source {
     CbSrc, cb_src_of_text, CbSrc.length, CbSrc.byte_at, CbSrc.at, CbSrc.has, CbSrc.text,
 }
 pub use lib::pipeline {
-    CbProgram, CbHost, cb_compile, cb_compile_strict, cb_run, cb_run_reporting,
+    CbProgram, CbHost, cb_compile, cb_compile_pure, cb_compile_strict, cb_run,
+    cb_run_reporting,
     cb_host_deny, cb_host_stdout, CbHost.write, CbHost.fuel,
 }

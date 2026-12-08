@@ -103,6 +103,19 @@ def cb_units_push (cp : I64) (rest : List U8) (acc : List I64) : List I64 :=
         }
     else cb_units_go rest (List.cons cp acc)
 
+/// The code units one CODEPOINT becomes: itself below the BMP, a surrogate pair
+/// above it. A value already in the surrogate range stays one unit, which is
+/// what makes `"\uD800"` a legal one-unit string.
+///
+/// This is the lexer's route for a literal's escapes and for a raw non-ASCII
+/// character: `\u{1F600}` and a literal emoji are the same two units.
+pub def cb_units_of_cp (cp : I64) : List I64 :=
+    if Bool.or (I64.lt cp 65536i64) (I64.gt cp 1114111i64) then List.cons cp List.empty
+    else
+        match cb_surrogates cp {
+            Pair.pair hi lo => List.cons hi (List.cons lo List.empty),
+        }
+
 /// The UTF-16 surrogate pair for a scalar above the BMP: `0x10000` maps to
 /// `0xD800 0xDC00`, which is what `ToUint16(cp - 0x10000) >> 10 + 0xD800` says.
 def cb_surrogates (cp : I64) : Pair I64 I64 :=
@@ -172,7 +185,6 @@ def cb_text_go (units : List I64) (acc : List String) : List String :=
                     List.empty => List.cons (Unicode.utf8_of_codepoint 65533i64) acc,
                 },
     }
-
 // ─── the buffer, which is the only place a `Buf` appears ───
 
 /// The units in a fresh buffer: the one place a `CbStr` is built from a list.

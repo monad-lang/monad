@@ -30,7 +30,17 @@
 /// can point at the exact byte. A JavaScript string's LENGTH is code units
 /// (§4.1) but a token's SPAN is bytes, and conflating the two is how caret
 /// placement goes wrong on non-ASCII input.
+///
+/// ## A literal's payload is `CbStr`, not `String`
+///
+/// A string or template literal's VALUE is a sequence of UTF-16 code units
+/// (§4.1), and a Monad `String` is UTF-8, which cannot hold a lone surrogate.
+/// `"\uD800"` is a legal one-unit JavaScript string, so decoding the literal
+/// into a `String` at the lexer would either lose it (U+FFFD) or need a second
+/// pass to recover. The lexer decodes straight into `CbStr`, and the payload is
+/// what the AST will carry.
 use lib::error {CbSpan}
+use lib::string {CbStr, cb_text_of_units, CbStr.to_units}
 
 /// What sort of token this is.
 pub type CbTokKind {
@@ -44,21 +54,21 @@ pub type CbTokKind {
     /// A numeric literal: its `F64` value, and whether the source said
     /// integer (no `.`, no exponent) so `1` and `1.0` stay distinguishable.
     cb_tk_number (value : F64) (is_int : Bool),
-    /// A string literal: its decoded text. Template literals without
-    /// substitutions arrive as this too.
-    cb_tk_string (text : String),
+    /// A string literal: its decoded value as UTF-16 code units. A template
+    /// literal without substitutions arrives as this too.
+    cb_tk_string (text : CbStr),
     /// A punctuator: its byte string (`"==="`, `">>="`), longest match first.
     cb_tk_punct (text : String),
     /// A regular-expression literal: pattern and flags, undecoded (the
     /// grammar belongs to `motes/regex`, not here).
     cb_tk_regex (pattern : String) (flags : String),
-    /// A template literal's head (`\`abc${`), as decoded text.
-    cb_tk_template_head (text : String),
+    /// A template literal's head (`` `abc${ ``), as decoded code units.
+    cb_tk_template_head (text : CbStr),
     /// A template literal's middle: the text after a `}` and up to the next
     /// `${`, which is lexed by RESUMING the lexer.
-    cb_tk_template_middle (text : String),
-    /// A template literal's tail (`` }` ``), as decoded text.
-    cb_tk_template_tail (text : String),
+    cb_tk_template_middle (text : CbStr),
+    /// A template literal's tail (`` }` ``), as decoded code units.
+    cb_tk_template_tail (text : CbStr),
 }
 
 /// A token: what, where, and the two parser-facing flags.
@@ -106,6 +116,10 @@ pub def CbTokKind.is_eof (k : CbTokKind) : Bool :=
 
 /// The kind's name, for a diagnostic. Deliberately terse: a token dump is
 /// what a lexer test prints, and `punct "=>"` reads better than a paragraph.
+///
+/// A string payload renders through `cb_text_of_units`, which replaces a lone
+/// surrogate with U+FFFD: a diagnostic is text for a reader, and a token dump
+/// whose payload cannot be spelled is not worth a second spelling for.
 pub def CbTokKind.name (k : CbTokKind) : String :=
     match k {
         CbTokKind.cb_tk_eof => "eof",
@@ -113,16 +127,20 @@ pub def CbTokKind.name (k : CbTokKind) : String :=
         CbTokKind.cb_tk_keyword word => String.concat "keyword " word,
         CbTokKind.cb_tk_number value is_int =>
             String.concat "number " (F64.to_string value),
-        CbTokKind.cb_tk_string text => String.concat "string \"" (String.concat text "\""),
+        CbTokKind.cb_tk_string text =>
+            String.concat "string \"" (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
         CbTokKind.cb_tk_punct text => String.concat "punct " text,
         CbTokKind.cb_tk_regex pattern flags =>
             String.concat "regex /" (String.concat pattern (String.concat "/" flags)),
         CbTokKind.cb_tk_template_head text =>
-            String.concat "template-head \"" (String.concat text "\""),
+            String.concat "template-head \""
+                (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
         CbTokKind.cb_tk_template_middle text =>
-            String.concat "template-middle \"" (String.concat text "\""),
+            String.concat "template-middle \""
+                (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
         CbTokKind.cb_tk_template_tail text =>
-            String.concat "template-tail \"" (String.concat text "\""),
+            String.concat "template-tail \""
+                (String.concat (cb_text_of_units (CbStr.to_units text)) "\""),
     }
 
 /// Whether this token can END an expression, which is what decides a `/`'s

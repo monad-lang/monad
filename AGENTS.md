@@ -119,8 +119,11 @@ The **affine usage rule** (an unannotated binder may be used at most once
 unless `Copy A` resolves) is enforced by the self-hosted compiler, on every
 check/compile path. `monad-rs check` does not enforce it, and is not required
 to: the Rust host only bootstraps.
-A mote's `mote.toml` may carry `[affine] mode = "warn"` while it migrates;
-the default (no table) is `error`, and there is no off switch. `String` is
+A mote's `mote.toml` may carry `[affine] mode = "warn"` only as **migration
+debt**: the linear rules are the standard, the default (no table) is `error`,
+there is no off switch, and the escape hatch is being removed. **A new mote is
+born affine-clean and must not add a table** — `motes/monadup`'s templates
+already refuse to scaffold one (`src/template.mo:21-24`). `String` is
 `Copy` (an immutable pointer); `ByteBuf` is not (it is mutable).
 
 A def's declared single-variable constraints are its **dictionary

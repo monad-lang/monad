@@ -19,6 +19,7 @@ use lib::error {
 }
 use lib::chunk {CbChunk, CbStop, cb_op_halt, cb_chunk_of_words, cb_step}
 use lib::value {CbVal}
+use lib::lexer {cb_lex}
 
 /// Everything that can perform an effect, as a record. A host that omits a
 /// field cannot be handed a program that uses it: this is the capability
@@ -85,14 +86,36 @@ pub def CbProgram.source (p : CbProgram) : String := p.source
 /// sense of `unimplemented` -- it is a TOTAL function with the final
 /// signature, which is what lets the caller, the binary, the tests and the
 /// harness be written and green before the lexer exists.
-pub def cb_compile (source : String) : IO (Result CbError CbProgram) := do {
-    // `:=`, not `<-`: `cb_chunk_of_words` is PURE (it is a `Buf` allocation
-    // through the `_own` surface, not an effect). Binding a pure value with
-    // `<-` makes the generated code read the chunk's fields out of an `IO`
-    // action's payload, which is not what any of this means.
-    let chunk : CbChunk := cb_chunk_of_words [cb_op_halt] 0i64;
-    return Result.ok (cb_program chunk source)
-}
+pub def cb_compile (source : String) : IO (Result CbError CbProgram) :=
+    IO.pure (cb_compile_pure source)
+
+/// The compile pipeline, as a PURE function.
+///
+/// It is pure because every stage is: the lexer reads a `Buf U8` through `Shared`
+/// and allocates token payloads through the ungated `_own` surface, and the chunk
+/// builder does the same. Nothing here can observe the world, so making the
+/// pipeline an `IO` action would be a type-level lie that also forces every test
+/// of it to be an effect.
+///
+/// Phase 1 checks the source's TOKENS before shaping the chunk: a program that
+/// does not lex is a positioned `lex` error rather than an identity chunk, which
+/// is what makes "a truncated or invalid input is a positioned error, never a
+/// crash" true end to end and not only inside the lexer.
+pub def cb_compile_pure (source : String) : Result CbError CbProgram :=
+    match cb_lex source {
+        Result.err e => Result.err e,
+        Result.ok _tokens => cb_compile_tokens source,
+    }
+
+/// The token-checked half: build the identity chunk.
+///
+/// The tokens are discarded rather than carried, because Phase 1 has no parser to
+/// consume them and an unused payload in `CbProgram` would be a field every later
+/// phase has to keep honest. Phase 2 replaces this def's body with the parser's
+/// output; nothing else in the pipeline changes shape.
+#[terminating]
+def cb_compile_tokens (source : String) : Result CbError CbProgram :=
+    Result.ok (cb_program (cb_chunk_of_words [cb_op_halt] 0i64) source)
 
 /// A `CbProgram` from its parts. A separate def with a DECLARED return type
 /// rather than a struct literal at the construction site: a bare literal in
