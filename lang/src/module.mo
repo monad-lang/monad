@@ -9010,8 +9010,11 @@ def test_affine_check_rejects_a_double_store : IO Bool := do {
     let src : String := "type T { mk }\ntype P { mkp (l : T) (r : T) }\ndef pair (a : T) : P := P.mkp a a";
     let ordinary : List String <- check_diags_of_source src "probe";
     let affine : List String <- check_affine_diags_of_source src "probe";
+    // The needle follows `9b5d706f`, which reworded `value_used_after_move` to
+    // lead with the fix and state that a view is not one.
     return (I64.beq (List.length ordinary) 0
-        && diags_contain "is moved 2 times; a shared view cannot fix this" affine
+        && diags_contain "is moved 2 times" affine
+        && diags_contain "a view cannot fix this" affine
         && I64.beq (List.length affine) 1)
 }
 
@@ -11541,20 +11544,36 @@ def test_a_copy_instance_for_a_linear_type_is_rejected : IO Bool := do {
     return (diags_contain "not allowed for the linear or proof type" (CheckDiagnostics.errors d))
 }
 
+/// C2 INVERTED THIS. Weakening is free even for a linear binder: an unused
+/// linear value is discharged by its destructor, which is what makes a leak
+/// impossible -- so dropping one is NOT an error. The test used to assert the
+/// opposite (`linear_unused`), which is why it failed after C2 retired the
+/// rule (`affine.mo`'s `test_linear_unused_is_consumed_by_its_destructor`
+/// carries the same inversion; this pair was missed).
 #[test]
-def test_a_linear_type_may_not_be_dropped : IO Bool := do {
+def test_a_linear_type_may_be_dropped : IO Bool := do {
     let d <- classified_probe AffineMode.affine_error
         "#[linear] type Cell { }\ndef drop_it (c : Cell) : I64 := 0";
-    return (diags_contain "is never used; linear means exactly once" (CheckDiagnostics.errors d))
+    return (I64.beq (List.length (CheckDiagnostics.errors d)) 0)
 }
 
+/// The struct half of the marker rule, tested where it can actually be seen.
+///
+/// The fixture's scope is built from the source's OWN decls (no prelude), so a
+/// field typed `I64` reports `unknown variable 'I64' in fd` and never reaches
+/// the affine judgement at all -- which is what the previous version of this
+/// test was silently doing. It uses a locally-declared field type instead, and
+/// pins the marker by the one thing it still does under C2: a `Copy` instance
+/// for the struct is rejected. (Dropping an unused linear struct is now LEGAL
+/// -- C2 -- so that half is pinned by `test_a_linear_type_may_be_dropped`.)
 #[test]
 def test_a_linear_struct_keeps_its_marker : IO Bool := do {
-    // A struct's synthetic inductive must carry the declaration's attrs
-    // (`build_scope_struct`); without that the kind silently vanishes.
-    let d <- classified_probe AffineMode.affine_error
-        "#[linear] struct Handle { fd : I64 }\ndef drop_h (h : Handle) : I64 := 0";
-    return (diags_contain "is never used; linear means exactly once" (CheckDiagnostics.errors d))
+    let src : String :=
+        "type T { mk }\n"
+        ++ "#[linear] struct Handle { fd : T }\n"
+        ++ "instance Copy Handle { def copy (h : Handle) : Pair Handle Handle := Pair.pair h h }";
+    let d <- classified_probe AffineMode.affine_error src;
+    return (diags_contain "not allowed for the linear or proof type" (CheckDiagnostics.errors d))
 }
 
 #[test]
