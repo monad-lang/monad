@@ -15,6 +15,7 @@ pub def list_elim {A : Type} (P : List A -> Type) (hn : P List.empty)
     }
 
 /// `xs ++ [] = xs`.
+#[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
 #[proof]
 pub def append_nil_fam {A : Type} (xs : List A) : Type :=
     Path (List A) (List.append xs List.empty) xs
@@ -32,11 +33,13 @@ pub def nil_append {A : Type} (xs : List A) :
     refl xs
 
 /// Append is associative.
+#[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
 #[proof]
 pub def append_assoc_fam {A : Type} (ys : List A) (zs : List A) (xs : List A) : Type :=
     Path (List A) (List.append (List.append xs ys) zs)
         (List.append xs (List.append ys zs))
 
+#[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
 #[proof]
 pub def append_assoc {A : Type} (xs : List A) (ys : List A) (zs : List A) :
     Path (List A) (List.append (List.append xs ys) zs)
