@@ -2472,21 +2472,6 @@ pub type TypeError {
     /// weakening does not excuse: linear means exactly once, so
     /// dropping it is as wrong as using it twice.
     linear_unused (name : Identifier) (typ : Term),
-    /// A DEF still carries `#[proof]`, which no longer exempts its body.
-    ///
-    /// `#[proof]` on a TYPE is a real kernel property (an erased value has
-    /// no run-time representation) and is unaffected. On a DEF it was only
-    /// an acceptance policy -- "do not check this body" -- and it leaked
-    /// onto compiler-source surface (`init/src/equiv.mo`) as a way to make
-    /// the Rust bootstrap host skip cubical bodies. That is the escape
-    /// AGENTS.md forbids for `init`/`std`; a mote that needs
-    /// declaration-only verification says so in its `mote.toml` instead
-    /// (`proofs/` does).
-    ///
-    /// Reported as a WARNING while the remaining sites migrate, then
-    /// turned into an error and deleted. See `plans/type-system/memory-rules.md`
-    /// §11.
-    proof_attr_on_def_retired (name : Identifier) (typ : Term),
     /// A borrowed view of a `Shared` payload used where an OWNER is
     /// required: stored into a constructor/struct, returned from the def,
     /// or passed to an owning parameter. A view aliases the payload its

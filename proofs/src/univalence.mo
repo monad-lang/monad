@@ -35,13 +35,11 @@ pub def eqToEquiv {A B : Type} (p : Path Type A B) : Equiv A B :=
 /// `ua`'s left endpoint computes to `A` definitionally. This is the S1
 /// reduction end to end: the path body is a `Glue` whose partial type is a
 /// `system`, and `whnf` selects the `i0` clause.
-#[proof]
 pub def ua_endpoint_i0 {A B : Type} (e : Equiv A B) :
     Path Type (ua e Cubical.i0) A :=
     fn (i : Cubical.I) => A
 
 /// The right endpoint computes to `B`.
-#[proof]
 pub def ua_endpoint_i1 {A B : Type} (e : Equiv A B) :
     Path Type (ua e Cubical.i1) B :=
     fn (i : Cubical.I) => B

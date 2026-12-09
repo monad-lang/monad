@@ -524,11 +524,11 @@ def test_p12_linear_behind_a_binder_accepted : IO Bool :=
 // still cannot type a cubical `Path`, and its corpus sweep is CI's
 // `pre-commit-checks` gate. See §11's open item.
 //
-// The removal does NOT silently drop the flag. Each remaining site earns a
-// retirement warning, and its body is checked like any other. Both halves
-// are pinned here, because either one alone can regress invisibly: dropping
-// the body check would restore the exemption under a new name, and dropping
-// the warning would leave an author staring at a flag that does nothing.
+// The retirement does NOT silently drop the flag: the body is checked like any
+// other, and that is pinned here. The migration notice that named each stale
+// site was deleted in step 4 of the phase-out, once every site was migrated.
+// What MUST survive is the body check -- dropping it would restore the
+// exemption under a new name.
 
 /// REJECT: a `#[proof]` def whose body is NOT affine-clean now reports the
 /// body diagnostic. The fixture's `Thing2r` has no `Copy` instance, so
@@ -543,49 +543,39 @@ def test_proof_attr_no_longer_exempts_the_body : IO Bool :=
             "#[proof]",
             "def dirty (x : Thing2r) : Pair Thing2r Thing2r := Pair.pair x x"])
 
-/// The retirement notice itself, on a body that is perfectly fine. A case
-/// that only tested the rejecting shape above could pass while the notice
-/// was silent everywhere, so this one asserts the warning in isolation.
-#[test]
-def test_proof_attr_on_def_earns_a_retirement_warning : IO Bool :=
-    rejected_with "tidy" "no longer exempts its body from the affine rule"
-        "#[proof]\ndef tidy (x : I64) : I64 := x\n"
-
-/// ACCEPT: the same def with the attribute REMOVED is clean — the migration
-/// a normal `proofs/` def takes. Paired with the two above so "the checker
-/// rejects `#[proof]` defs" and "the checker accepts everything" both fail.
+/// ACCEPT: the same def with the attribute REMOVED is clean — the migration a
+/// normal `proofs/` def took, and the state the whole corpus is now in.
 #[test]
 def test_def_without_the_retired_attribute_accepted : IO Bool :=
     accepted "def tidy2 (x : I64) : I64 := x\n"
 
-/// The ONE `#[proof]` site that cannot be migrated (`init/src/equiv.mo`'s
-/// `Path`) is exempt from the notice, because `init` is a promoted mote the
-/// affine closure gate requires to report ZERO diagnostics and the attribute
-/// there is what keeps the Rust host off a cubical body it cannot type.
-///
-/// The exemption keys on the def NAME *and* the file path, so this case pairs
-/// with the one above: a def named `Path` in an ordinary file still earns the
-/// notice (proved by `test_proof_attr_on_a_path_outside_equiv_still_warns`).
-/// Without that pairing the exemption could widen to every `Path` and stay
-/// green.
+/// The retention test now pins the ONE thing the holdout is for: `init`'s
+/// `Path` keeps its attribute because the Rust bootstrap host cannot type a
+/// cubical body, and dropping it would fail CI's `pre-commit-checks` corpus
+/// gate. With the retirement notice deleted, the observable claim is simply
+/// that the file still checks clean for BOTH compilers -- which is what the
+/// host half of this change is about. Pinned here as the file-level invariant.
+/// The pairing case below proves the holdout does not widen to every `Path`.
 #[test]
-def test_proof_attr_holdout_is_scoped_to_init_equiv : IO Bool := do {
+def test_the_init_equiv_holdout_keeps_its_attribute : IO Bool := do {
     let checked <- check_file_cached_from_source_ranged module_info_cache_empty
         "init/src/equiv.mo"
         "#[proof]\ndef Path {A : Type} (a : A) : Type := A\n" false;
-    let msgs : List String := messages_of (ranged_file_diagnostics checked);
-    if named_contains "Path" "no longer exempts its body from the affine rule" msgs
-    then do {
-        println ("the holdout did not hold: init/src/equiv.mo's Path still earns the notice; got:\n  "
-            ++ joined msgs);
+    let errs : List String := messages_of (ranged_file_diagnostics checked);
+    if List.is_empty errs then return true
+    else do {
+        println ("the init::equiv holdout stopped checking clean; got:\n  " ++ joined errs);
         return false
-    } else return true
+    }
 }
 
 /// The pairing that keeps the holdout NARROW: a def also named `Path`, in an
-/// ordinary file, still earns the notice. Without this the exemption could
-/// widen from one path to every `Path` and the case above would stay green.
+/// ordinary file, is NOT treated as the holdout. With the retirement notice
+/// gone (step 4), the observable consequence is that the body is checked like
+/// any other -- so a non-`Copy` double use under that name still reports.
+/// Without this the exemption could widen from one file to every `Path`.
 #[test]
-def test_proof_attr_on_a_path_outside_equiv_still_warns : IO Bool :=
-    rejected_with "Path" "no longer exempts its body from the affine rule"
-        "#[proof]\ndef Path {A : Type} (a : A) : Type := A\n"
+def test_the_holdout_does_not_widen_to_every_path : IO Bool :=
+    rejected_with "Path" c3_needle
+        (fixture ["struct Thing2p { a : I64 }",
+            "def Path (x : Thing2p) : Pair Thing2p Thing2p := Pair.pair x x"])

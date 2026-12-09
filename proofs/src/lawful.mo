@@ -57,13 +57,11 @@ pub def Id.elim {A : Type} (P : Id A -> Type) (h : (a : A) -> P (Id.id a))
 
 /// The right-identity family (`#[proof]`: it mentions `m` twice).
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def Id.right_fam {A : Type} (m : Id A) : Type :=
     Path (Id A) (Id.bind A A m (Id.pure A)) m
 
 /// The associativity family (`#[proof]`: it mentions `m`/`g` twice).
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def Id.assoc_fam {A B C : Type} (f : A -> Id B) (g : B -> Id C) (m : Id A) : Type :=
     Path (Id C) (Id.bind B C (Id.bind A B m f) g)
         (Id.bind A C m (fn x => Id.bind B C (f x) g))
@@ -71,7 +69,6 @@ pub def Id.assoc_fam {A B C : Type} (f : A -> Id B) (g : B -> Id C) (m : Id A) :
 /// Associativity for `Id`, through the eliminator. `#[proof]` licenses
 /// reading `f`/`g` twice (family + step).
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def Id.assoc {A B C : Type} (m : Id A) (f : A -> Id B) (g : B -> Id C) :
     Path (Id C) (Id.bind B C (Id.bind A B m f) g)
         (Id.bind A C m (fn x => Id.bind B C (f x) g)) :=
@@ -119,18 +116,15 @@ pub def Option.elim {A : Type} (P : Option A -> Type) (hs : (a : A) -> P (Option
     }
 
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def option_right_fam {A : Type} (m : Option A) : Type :=
     Path (Option A) (option_bind A A m (option_pure A)) m
 
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def option_assoc_fam {A B C : Type} (f : A -> Option B) (g : B -> Option C) (m : Option A) : Type :=
     Path (Option C) (option_bind B C (option_bind A B m f) g)
         (option_bind A C m (fn x => option_bind B C (f x) g))
 
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def option_assoc {A B C : Type} (m : Option A) (f : A -> Option B) (g : B -> Option C) :
     Path (Option C) (option_bind B C (option_bind A B m f) g)
         (option_bind A C m (fn x => option_bind B C (f x) g)) :=
@@ -166,7 +160,6 @@ pub def list_bind (A : Type) (B : Type) (m : List A) (f : A -> List B) : List B 
 
 /// `xs ++ bind [] f = xs`: `append_nil` with the tail left as `bind [] f`.
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def list_left_fam {A B : Type} (f : A -> List B) (xs : List B) : Type :=
     Path (List B) (List.append xs (list_bind A B List.empty f)) xs
 
@@ -176,20 +169,17 @@ pub def list_left_fam {A B : Type} (f : A -> List B) (xs : List B) : Type :=
 /// `f a ++ []` as equal, because `whnf` unfolds `List.append` to a match
 /// stuck on `f a` and the stuck arms are then compared without reduction (a
 /// known conversion limitation; `plans/type-system/std-monad-instances-and-laws.md`).
-#[proof]
 pub def list_left_identity {A B : Type} (a : A) (f : A -> List B) :
     Path (List B) (list_bind A B (list_pure A a) f) (f a) :=
     list_elim (list_left_fam f) (refl List.empty)
         (fn x t ih => ap (fn tl => List.cons x tl) ih) (f a)
 
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def list_right_fam {A : Type} (m : List A) : Type :=
     Path (List A) (list_bind A A m (list_pure A)) m
 
 /// Right identity for `List`, by induction: `bind (x :: t) pure` reduces to
 /// `x :: bind t pure`.
-#[proof]
 pub def list_right_identity {A : Type} (m : List A) :
     Path (List A) (list_bind A A m (list_pure A)) m :=
     list_elim list_right_fam (refl List.empty)

@@ -32,7 +32,6 @@ pub def fiber_step {A : Type} (b : A) (a : A) (p : Path A a b) :
 
 /// The fiber of the identity over `b` is contractible: center `(b, refl b)`.
 #[allow_non_affine "proof: a HoTT statement over a type VARIABLE, which cannot have a Copy instance"]
-#[proof]
 pub def fiber_id_contr {A : Type} (b : A) : isContr (fiber A A (fn x => x) b) :=
     Sigma.dpair (Sigma.dpair b (refl b))
         (fn (x : fiber A A (fn x => x) b) =>

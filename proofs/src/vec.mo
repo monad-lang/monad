@@ -27,12 +27,10 @@ pub def vlength {n : Nat} {A : Type} (v : Vec n A) : Nat :=
 /// the element type and `Path`'s universe under-determined in this position
 /// (measured: `Path Prop Vec.nil Vec.nil`), while the lambda is checked
 /// against the declared line and boundaries directly.
-#[proof]
 pub def nil_refl {A : Type} : Path (Vec Nat.zero A) Vec.nil Vec.nil :=
     fn (i : Cubical.I) => Vec.nil
 
 /// A constructed vector's path is `refl`.
-#[proof]
 pub def cons_refl {n : Nat} {A : Type} (a : A) (v : Vec n A) :
     Path (Vec (Nat.succ n) A) (Vec.cons a v) (Vec.cons a v) :=
     refl (Vec.cons a v)
@@ -44,13 +42,11 @@ pub def vec_nil (A : Type) : Vec Nat.zero A := Vec.nil
 
 /// `vlength` of the empty vector is zero, definitionally. A path lambda for
 /// the same reason as `nil_refl` (the boundary is a delta/iota redex).
-#[proof]
 pub def vlength_nil {A : Type} :
     Path Nat (vlength (vec_nil A)) Nat.zero :=
     fn (i : Cubical.I) => Nat.zero
 
 /// `vlength` of a cons is the successor of the tail's length, definitionally.
-#[proof]
 pub def vlength_cons {n : Nat} {A : Type} (a : A) (v : Vec n A) :
     Path Nat (vlength (Vec.cons a v)) (Nat.succ (vlength v)) :=
     refl (Nat.succ (vlength v))
@@ -66,7 +62,6 @@ pub def vhead {n : Nat} {A : Type} (v : Vec (Nat.succ n) A) : A :=
 def test_vhead_cons : Bool :=
     I64.beq (vhead (Vec.cons 7 (Vec.nil : Vec Nat.zero I64))) 7
 
-#[proof]
 pub def vhead_cons {n : Nat} {A : Type} (a : A) (v : Vec n A) :
     Path A (vhead (Vec.cons a v)) a :=
     refl a
@@ -95,14 +90,12 @@ pub def vappend {m : Nat} {n : Nat} {A : Type} (v : Vec m A) (w : Vec n A) : Vec
 /// do not check yet (a binder-depth error under the path binder; the endpoint
 /// does not reduce through the match) and are recorded in
 /// `dependent-elimination-refinement.md`.
-#[proof]
 pub def vtail_cons {n : Nat} {A : Type} (a : A) (v : Vec n A) :
     Path (Vec n A) (vtail (Vec.cons a v)) v :=
     fn (i : Cubical.I) => v
 
 /// Appending to the empty vector is the identity: the length `Nat.add Nat.zero
 /// n` reduces to `n` (`zero_add` is `refl` too).
-#[proof]
 pub def vappend_nil {n : Nat} {A : Type} (w : Vec n A) :
     Path (Vec n A) (vappend (vec_nil A) w) w :=
     fn (i : Cubical.I) => w

@@ -41,7 +41,6 @@ def drop_bin (path : String) : IO Unit := do {
 pub def no_main_source : String := r#"use init::equiv {Path}
 
 // Nothing here has a runtime representation, and nothing is an entry point.
-#[proof]
 pub def a_theorem (n : I64) : Path I64 n n :=
     fn (i : Cubical.I) => n
 "#

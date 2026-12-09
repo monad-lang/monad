@@ -368,15 +368,13 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
     // a cubical `Path` and its corpus sweep is CI's `pre-commit-checks` gate;
     // the exception is a known open item, not a resolved one.
     //
-    // It is retired: a def carrying it earns `proof_attr_on_def_retired`
-    // below, which PINS the phase-out rather than pretending the flag is
-    // gone -- a silent drop would have turned `equiv.mo`'s exemption into
-    // nothing with no diagnostic, and the cubical bodies would then fail
-    // for a reason unrelated to the removal.
-    //
-    // Once every site is migrated the diagnostic becomes an error and the
-    // `TypeError` variant is deleted; see `plans/type-system/memory-rules.md`
-    // §11 for the schedule.
+    // It is now fully retired: the attribute does nothing here, the
+    // migration notice that named each stale site is deleted along with its
+    // `TypeError` variant, and every site in the corpus is migrated. The ONE
+    // remaining `#[proof]` on a def is `init/src/equiv.mo`'s `Path`, which
+    // keeps it because the Rust bootstrap host cannot type a cubical body --
+    // an unrelated, host-facing reason that this rule no longer consults.
+    // See `plans/type-system/memory-rules.md` §11 for the record.
     else if has_attr (Identifier.id "allow_non_affine") d.attrs then List.empty
     else
         // `Def.params` carries the source's `!`/`?`/`%`; the parameter-aware
@@ -425,42 +423,6 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
 /// The exemption is deliberately narrow: it matches one def name AND the
 /// `init` prefix of its module path, so it cannot silence a `Path` anywhere
 /// else and stops applying on its own the moment those two conditions part.
-#[partial]
-pub def retired_attr_errors (d : Def) : List TypeError :=
-    if has_attr (Identifier.id "proof") d.attrs
-    then List.cons (TypeError.proof_attr_on_def_retired (def_name_last d) d.typ) List.empty
-    else List.empty
-
-/// The `init::equiv` `Path` holdout: the one `#[proof]` site that CANNOT be
-/// migrated yet.
-///
-/// `Path`'s body is `Cubical.PathP (fn _ => A) a b`. The Rust bootstrap host
-/// parses no cubical forms and cannot apply `PathP` dependently, so it fails
-/// on that body (`type mismatch: <unknown> vs. (_ Cubical.i0)`) unless
-/// `#[proof]` makes it skip. `init` may not declare `[host] verify =
-/// "declarations"` -- that is the compiler-source escape AGENTS.md forbids --
-/// so the attribute is the only thing keeping `monad-rs check init`, CI's
-/// `pre-commit-checks` corpus gate, green.
-///
-/// Without this exemption the notice fires in `init`, a PROMOTED mote that
-/// `scripts/check-affine-closure.sh` requires to report ZERO diagnostics, so
-/// an unactionable notice would fail the closure gate.
-///
-/// Keyed on the FILE PATH (which the caller holds) rather than on the def's
-/// module path, because the path is unambiguous while a `Def`'s `NamePath`
-/// spelling is not visible here. It is narrow on purpose: the file must be
-/// `init/src/equiv.mo` AND the def must be named `Path`, so no other `Path`
-/// anywhere can be silenced, and the exemption lapses by itself if either
-/// condition parts.
-#[partial]
-pub def is_equiv_path_holdout (d : Def) (path : Option String) : Bool :=
-    if String.beq (show_identifier (def_name_last d)) "Path"
-    then match path {
-        Option.none => false,
-        Option.some p => String.ends_with p "init/src/equiv.mo",
-    }
-    else false
-
 /// The `borrowed_value_escapes` diagnostics among the inline views.
 ///
 /// The payload exemption is the binder rule's own judgement: a payload

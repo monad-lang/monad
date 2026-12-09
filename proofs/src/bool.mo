@@ -15,7 +15,6 @@ use init::equiv {Path}
 use proofs::paths {refl}
 
 /// Double negation is the identity.
-#[proof]
 pub def not_not (b : Bool) : Path Bool (Bool.not (Bool.not b)) b :=
     match b {
         Bool.true => refl Bool.true,
@@ -23,7 +22,6 @@ pub def not_not (b : Bool) : Path Bool (Bool.not (Bool.not b)) b :=
     }
 
 /// Case analysis over `Bool` into an arbitrary type family.
-#[proof]
 pub def bool_elim (P : Bool -> Type) (t : P Bool.true) (f : P Bool.false)
     (b : Bool) : P b :=
     match b {
@@ -32,11 +30,9 @@ pub def bool_elim (P : Bool -> Type) (t : P Bool.true) (f : P Bool.false)
     }
 
 /// The family for `and_true` (`#[proof]`: `b` is mentioned twice).
-#[proof]
 pub def and_true_fam (b : Bool) : Type :=
     Path Bool (Bool.and b Bool.true) b
 
 /// `true` is a right identity for `&&`.
-#[proof]
 pub def and_true (b : Bool) : Path Bool (Bool.and b Bool.true) b :=
     bool_elim and_true_fam (refl Bool.true) (refl Bool.false) b

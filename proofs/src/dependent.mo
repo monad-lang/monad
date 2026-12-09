@@ -94,7 +94,6 @@ pub def sigma_case (A : Type) (B : A -> Type) (C : (p : Sigma A B) -> Type)
 
 /// `a < b` implies `succ a < succ b`: constructor introduction against the
 /// declared return `Lt (Nat.succ a) (Nat.succ b)`.
-#[proof]
 def lt_succ_of_lt {a : Nat} {b : Nat} (p : Lt a b) : Lt (Nat.succ a) (Nat.succ b) :=
     Lt.lt_succ a b p
 

@@ -18,7 +18,6 @@ use init::equiv {Path}
 use proofs::paths {refl, ap}
 
 /// Structural induction over `Nat`, into an arbitrary type family.
-#[proof]
 pub def nat_elim (P : Nat -> Type) (hz : P Nat.zero)
     (hs : (k : Nat) -> P k -> P (Nat.succ k)) (n : Nat) : P n :=
     match n {
@@ -27,25 +26,20 @@ pub def nat_elim (P : Nat -> Type) (hz : P Nat.zero)
     }
 
 /// `n + 0 = n`.
-#[proof]
 pub def add_zero_fam (n : Nat) : Type :=
     Path Nat (Nat.add n Nat.zero) n
 
-#[proof]
 pub def add_zero (n : Nat) : Path Nat (Nat.add n Nat.zero) n :=
     nat_elim add_zero_fam (refl Nat.zero) (fn k ih => ap Nat.succ ih) n
 
 /// `0 + n = n` holds definitionally.
-#[proof]
 pub def zero_add (n : Nat) : Path Nat (Nat.add Nat.zero n) n :=
     refl n
 
 /// Addition is associative.
-#[proof]
 pub def add_assoc_fam (b : Nat) (c : Nat) (a : Nat) : Type :=
     Path Nat (Nat.add (Nat.add a b) c) (Nat.add a (Nat.add b c))
 
-#[proof]
 pub def add_assoc (a : Nat) (b : Nat) (c : Nat) :
     Path Nat (Nat.add (Nat.add a b) c) (Nat.add a (Nat.add b c)) :=
     nat_elim (add_assoc_fam b c) (refl (Nat.add b c))
