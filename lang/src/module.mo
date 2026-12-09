@@ -17,10 +17,11 @@ use lang::types {
     show_identifier, show_module_path, show_name_path, sort_level_of, term_peel, union_ids,
     name_map_merge, bare_name_map_merge, name_set_union,
     module_map_empty, module_map_insert, module_map_lookup, module_map_values,
+    module_set_empty, module_set_insert, module_set_member,
     name_path_set_empty, name_path_set_insert, name_path_set_member,
     type_alias_map_merge,
     use_bare, use_glob, use_items, use_name, use_rename, use_sub, use_sub_rename,
-    visibility_beq, ModuleMap, NamePathSet, module_path_as_npath, name_path_similar,
+    visibility_beq, ModuleMap, ModuleSet, NamePathSet, module_path_as_npath, name_path_similar,
 }
 use lib::typecheck::subst {term_subst}
 use lib::name_text {unqualify_def_name}
@@ -1803,49 +1804,92 @@ def pending_from (base_dir : Path) (paths : List ModulePath) : List PendingModul
 /// A depth-first search has ancestry as a real parameter -- pushed on descent,
 /// gone on return -- which is exactly the semantics wanted. It runs after the
 /// walk, when every `ModuleInfo` is in `infos` with its own `use` list.
+///
+/// THE `done` MEMO IS WHAT MAKES THIS LINEAR, and it must be THREADED, not
+/// passed. Each call returns the set it has finished with, and each caller
+/// folds that into the set its next sibling starts from: "already fully
+/// explored with no cycle below it". Without that the walk enumerates every
+/// PATH through the import DAG instead of every MODULE, which on a real corpus
+/// is exponential. A 60-module lattice of 10 layers x 6 takes 80s without the
+/// memo and 32ms with it (measured 2026-12-09), so the guard below is real.
+///
+/// It is NOT, however, a measurable cost on this tree's own import graph: the
+/// same file checked both ways (isolated cache, `motes/weaver/src/tui_app.mo`)
+/// came out 88s fixed / 90s broken, because the real graph's modules rarely
+/// have more than a few in-tree children and the prelude is a narrow chain. The
+/// exponential is a property of the ALGORITHM, one `use` line away from being
+/// paid for; it is not evidence that some measured CI slowdown came from here.
+///
+/// An earlier version declared `done` and never inserted into it, so the
+/// memoised lookup below was dead code; the fold is the fix, and
+/// `test_a_dense_lattice_is_not_a_cycle` is the guard against it returning.
+///
+/// `frame` stays the only thing that can REPORT a cycle: `done` never contains
+/// a module that is still on the stack (it is inserted as the descent returns
+/// past it), so the ancestry check above is unaffected.
 #[partial]
 def module_cycle_go (infos : List ModuleInfo) (frame : List ModulePath)
-    (done : List ModulePath) (path : ModulePath) : Option String :=
+    (done : ModuleSet) (path : ModulePath)
+    : Pair (Option String) ModuleSet :=
     if list_contains frame path then
         // `path` is on our own descent stack: a genuine cycle.
-        Option.some (module_cycle_message frame path)
+        Pair.pair (Option.some (module_cycle_message frame path)) done
+    else if module_set_member path done then
+        // Already fully explored with no cycle below it (or outside the
+        // graph). Nothing to find twice.
+        Pair.pair Option.none done
     else
         match find_module_info infos path {
             // Outside the graph (a stdlib module, or one the walk could not
             // resolve -- reported on its own elsewhere), or already fully
             // explored with no cycle below it.
-            Option.none => Option.none,
+            Option.none => Pair.pair Option.none (module_set_insert path done),
             Option.some info =>
-                if list_contains done path then
-                    Option.none
-                else
-                    let deps : List ModulePath := module_decl_uses info.decl_list in
-                    let new_frame : List ModulePath := List.cons path frame in
-                    module_cycle_deps infos new_frame done deps
+                let deps : List ModulePath := module_decl_uses info.decl_list in
+                let new_frame : List ModulePath := List.cons path frame in
+                // Insert BEFORE descending, so a module reached twice at the
+                // same depth is walked once.
+                module_cycle_deps infos new_frame (module_set_insert path done) deps
         }
 
-/// Try each dependency in turn, returning the first cycle found.
+/// Try each dependency in turn, returning the first cycle found and the
+/// memo extended by everything explored on the way.
 #[partial]
 def module_cycle_deps (infos : List ModuleInfo) (frame : List ModulePath)
-    (done : List ModulePath) (deps : List ModulePath) : Option String :=
+    (done : ModuleSet) (deps : List ModulePath)
+    : Pair (Option String) ModuleSet :=
     match deps {
-        List.empty => Option.none,
+        List.empty => Pair.pair Option.none done,
         List.cons d rest =>
-            match module_cycle_go infos frame done d {
-                Option.some msg => Option.some msg,
-                Option.none => module_cycle_deps infos frame done rest
+            let step : Pair (Option String) ModuleSet := module_cycle_go infos frame done d in
+            match step {
+                Pair.pair found done2 =>
+                    match found {
+                        // A cycle ends the walk; the caller only renders it.
+                        Option.some msg => Pair.pair (Option.some msg) done,
+                        Option.none => module_cycle_deps infos frame done2 rest,
+                    },
             }
     }
 
 /// The first cycle reachable from `roots`, or none.
 #[partial]
 def module_cycle_from (infos : List ModuleInfo) (roots : List ModulePath) : Option String :=
+    module_cycle_roots infos roots module_set_empty
+
+#[partial]
+def module_cycle_roots (infos : List ModuleInfo) (roots : List ModulePath)
+    (done : ModuleSet) : Option String :=
     match roots {
         List.empty => Option.none,
         List.cons r rest =>
-            match module_cycle_go infos List.empty List.empty r {
-                Option.some msg => Option.some msg,
-                Option.none => module_cycle_from infos rest
+            let step : Pair (Option String) ModuleSet := module_cycle_go infos List.empty done r in
+            match step {
+                Pair.pair found done2 =>
+                    match found {
+                        Option.some msg => Option.some msg,
+                        Option.none => module_cycle_roots infos rest done2,
+                    },
             }
     }
 

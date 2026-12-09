@@ -134,6 +134,67 @@ def test_diamond_sharing_is_not_a_cycle : Bool :=
         Result.ok _ => true,
     }
 
+// --- The guard against exponential blowup ------------------------------
+
+/// `mote::l<layer>s<slot>`: one module of a lattice.
+def lattice_name (l : I64) (s : I64) : String :=
+    String.concat "l" (String.concat (I64.to_string l) (String.concat "s" (I64.to_string s)))
+
+/// The `use` lines from one module to every module of `layer`, newest last.
+#[partial]
+def lattice_uses (mote : String) (layer : I64) (s : I64) (width : I64) (acc : String) : String :=
+    if Bool.not (I64.lt s width)
+    then acc
+    else lattice_uses mote layer (s + 1) width
+        (String.concat acc (String.concat (uses mote (lattice_name layer s) "N.n") "\n"))
+
+/// A lattice module: it imports every module of the next layer, or (on the
+/// last layer) nothing.
+#[partial]
+def lattice_body (mote : String) (layer : I64) (layers : I64) (width : I64) : String :=
+    if Bool.not (I64.lt (layer + 1) layers)
+    then "pub def N.n : I64 := 1\n"
+    else String.concat (lattice_uses mote (layer + 1) 0 width "") "pub def N.n : I64 := 1\n"
+
+#[partial]
+def lattice_row (mote : String) (layer : I64) (layers : I64) (width : I64) (s : I64)
+    (acc : List ModuleSource) : List ModuleSource :=
+    if Bool.not (I64.lt s width)
+    then acc
+    else lattice_row mote layer layers width (s + 1)
+        (List.cons (source mote (lattice_name layer s) (lattice_body mote layer layers width)) acc)
+
+#[partial]
+def lattice_sources (mote : String) (layer : I64) (layers : I64) (width : I64)
+    (acc : List ModuleSource) : List ModuleSource :=
+    if Bool.not (I64.lt layer layers)
+    then acc
+    else lattice_sources mote (layer + 1) layers width (lattice_row mote layer layers width 0 acc)
+
+/// A DENSE DAG, not a cycle: `layers` layers of `width` modules, every module
+/// importing every module of the next layer. `layers*width` modules but
+/// `width^(layers-1)` distinct paths from the first to the last.
+///
+/// This is the shape that made the cycle check unusable on the real corpus.
+/// It is a plain depth-first search, so it must visit each MODULE once -- the
+/// answer here is `ok`, and the only way to get it quickly is a memo of
+/// already-explored modules. Without one the walk enumerates PATHS instead:
+/// at 10 layers x 6 wide that is 6^9 (~10 million) descents over 60 modules,
+/// each paying a linear `find_module_info` and a full `use` re-extraction,
+/// which does not finish. A smaller lattice cannot tell the two apart, so this
+/// is also the regression test for the memo.
+#[test]
+def test_a_dense_lattice_is_not_a_cycle : Bool :=
+    let mote : String := "latticefx" in
+    let layers : I64 := 10 in
+    let width : I64 := 6 in
+    let sources : List ModuleSource := lattice_sources mote 0 layers width List.empty in
+    let m : ModuleInfo := entry mote "entry" (uses mote (lattice_name 0 0) "N.n") in
+    match load_modules_from_sources m List.empty sources reject_none {
+        Result.err e => String.contains e "unresolved",
+        Result.ok _ => true,
+    }
+
 // --- `reject` still wins, and is not confused with a cycle --------------
 
 #[test]
