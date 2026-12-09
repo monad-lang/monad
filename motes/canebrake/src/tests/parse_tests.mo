@@ -1,0 +1,507 @@
+/// Phase 2's gate: every fixture parses to the RIGHT TREE or reports a positioned
+/// error, and a corpus of truncated and mutated inputs never aborts.
+///
+/// Tree tests rather than kind-sequence tests, because a kind sequence cannot see a
+/// precedence bug: `a + b * c` and `(a + b) * c` produce the same tokens.
+use canebrake::ast {CbScript, CbStmt, CbStmtNode, CbExpr, CbExprNode, CbScript.render,
+    CbStmt.render, CbExpr.render, CbBindKind}
+use canebrake::error {CbError, CbError.exit_code, CbError.span, CbSpan}
+use canebrake::lexer {cb_lex}
+use canebrake::parse {cb_parse_tokens, cb_max_nest}
+use canebrake::token {CbTok}
+
+// ─── helpers ───
+
+/// `src` parsed, or the error.
+def parse_of (src : String) : Result CbError CbScript :=
+    match cb_lex src {
+        Result.err e => Result.err e,
+        Result.ok toks => cb_parse_tokens toks,
+    }
+
+/// The program's render, or `!<error>`.
+def tree (src : String) : String :=
+    match parse_of src {
+        Result.err e => String.concat "!" (CbError.render e),
+        Result.ok s => CbScript.render s,
+    }
+
+/// Whether `src` renders exactly this, ignoring surrounding whitespace.
+def is_tree (src : String) (want : String) : Bool :=
+    String.beq (String.trim (tree src)) (String.trim want)
+
+/// The FIRST statement's expression render, which is what a precedence test wants.
+def expr_tree (src : String) : String :=
+    match parse_of src {
+        Result.err e => String.concat "!" (CbError.render e),
+        Result.ok s => cb_first_expr s
+    }
+
+#[terminating]
+def cb_first_expr (s : CbScript) : String :=
+    cb_first_in (cb_body_of s)
+
+def cb_body_of (s : CbScript) : List CbStmt :=
+    match s {
+        { body, .. } => body,
+    }
+
+#[terminating]
+def cb_first_in (body : List CbStmt) : String :=
+    match body {
+        List.empty => "<none>",
+        List.cons st rest => cb_first_of_stmt st,
+    }
+
+#[terminating]
+def cb_first_of_stmt (st : CbStmt) : String :=
+    match CbStmt.node st {
+        CbStmtNode.st_expr e _ => CbExpr.render e,
+        _ => "<not an expression>",
+    }
+
+/// Whether `src`'s first statement is this expression tree.
+def is_expr (src : String) (want : String) : Bool :=
+    String.beq (expr_tree src) want
+
+/// Whether `src` parses.
+def parses (src : String) : Bool :=
+    match parse_of src {
+        Result.err _ => false,
+        Result.ok _ => true,
+    }
+
+/// The exit code a failure carries, 0 for success.
+def code_of (src : String) : I64 :=
+    match parse_of src {
+        Result.err e => CbError.exit_code e,
+        Result.ok _ => 0i64,
+    }
+
+/// A parse error (exit 3).
+def is_parse_error (src : String) : Bool := I64.beq (code_of src) 3i64
+
+/// A refusal of an unimplemented construct (exit 7).
+def is_unsupported (src : String) : Bool := I64.beq (code_of src) 7i64
+
+// ─── shapes ───
+
+#[test]
+def test_empty_program : Bool := parses ""
+
+#[test]
+def test_a_declaration : Bool :=
+    is_tree "var x = 1;" "(var x=int 1 )"
+
+#[test]
+def test_two_statements : Bool :=
+    is_tree "var x = 1; var y = 2;" "(var x=int 1 )\n(var y=int 2 )"
+
+#[test]
+def test_a_block : Bool := parses "{ }" && parses "{ a; }"
+
+#[test]
+def test_an_if_without_else : Bool :=
+    is_tree "if (a) b;" "(if ident a expr ident b _)"
+
+#[test]
+def test_an_if_with_else : Bool :=
+    is_tree "if (a) b; else c;" "(if ident a expr ident b expr ident c)"
+
+#[test]
+def test_an_else_if_chain : Bool :=
+    is_tree "if (a) b; else if (c) d; else e;"
+        "(if ident a expr ident b (if ident c expr ident d expr ident e))"
+
+#[test]
+def test_a_while : Bool :=
+    is_tree "while (a) b;" "(while ident a expr ident b)"
+
+#[test]
+def test_a_do_while : Bool :=
+    is_tree "do a; while (b);" "(do expr ident a ident b)"
+
+#[test]
+def test_a_switch : Bool :=
+    parses "switch (x) { case 1: a(); break; default: b(); }"
+
+#[test]
+def test_a_try_with_catch : Bool :=
+    parses "try { a(); } catch (e) { b(e); }"
+
+#[test]
+def test_a_try_with_finally : Bool :=
+    parses "try { a(); } finally { b(); }"
+
+#[test]
+def test_throw_return_break_continue : Bool :=
+    parses "function f() { if (a) return 1; throw e; }" &&
+    parses "while (a) { break; continue; }" &&
+    parses "while (a) { if (b) break; }"
+
+#[test]
+def test_a_function_declaration : Bool :=
+    parses "function f(a, b) { return a; }" &&
+    is_tree "function f() { }" "(func f [] )"
+
+// ─── precedence and associativity: what a kind-only test cannot see ───
+
+#[test]
+def test_multiplication_binds_tighter_than_addition : Bool :=
+    is_expr "a + b * c;" "(bin + ident a (bin * ident b ident c))"
+
+#[test]
+def test_parentheses_override_precedence : Bool :=
+    is_expr "(a + b) * c;" "(bin * (paren (bin + ident a ident b)) ident c)"
+
+/// `-` is left-associative: `a - b - c` is `(a - b) - c`.
+#[test]
+def test_subtraction_is_left_associative : Bool :=
+    is_expr "a - b - c;" "(bin - (bin - ident a ident b) ident c)"
+
+/// `**` is RIGHT-associative: the one operator whose recursion goes the other way.
+#[test]
+def test_exponent_is_right_associative : Bool :=
+    is_expr "a ** b ** c;" "(bin ** ident a (bin ** ident b ident c))"
+
+#[test]
+def test_equality_is_looser_than_relational : Bool :=
+    is_expr "a < b == c;" "(bin == (bin < ident a ident b) ident c)"
+
+#[test]
+def test_logical_and_binds_tighter_than_or : Bool :=
+    is_expr "a || b && c;" "(log || ident a (log && ident b ident c))"
+
+/// `??` may not mix with `||`/`&&` without parens: the spec makes it a SyntaxError so
+/// the grouping cannot be silently wrong.
+#[test]
+def test_nullish_does_not_mix : Bool :=
+    is_parse_error "a ?? b || c;" && is_parse_error "a && b ?? c;" &&
+    parses "(a ?? b) || c;" && parses "a ?? (b || c);"
+
+#[test]
+def test_unary_binds_tighter_than_binary : Bool :=
+    is_expr "-a * b;" "(bin * (un - ident a) ident b)"
+
+#[test]
+def test_a_conditional_sits_between_assignment_and_or : Bool :=
+    is_expr "a || b ? c : d;" "(cond (log || ident a ident b) ident c ident d)"
+
+#[test]
+def test_assignment_nests_to_the_right : Bool :=
+    is_expr "a = b = c;" "(assign = ident a (assign = ident b ident c))"
+
+#[test]
+def test_a_sequence_from_the_comma_operator : Bool :=
+    is_expr "a, b, c;" "(seq ident a ident b ident c )"
+
+#[test]
+def test_a_comma_is_not_a_sequence_inside_a_call : Bool :=
+    is_expr "f(a, b);" "(call ident f ident a ident b )"
+
+// ─── member access and calls ───
+
+#[test]
+def test_dot_and_index_are_distinguished : Bool :=
+    is_expr "a.b;" "(dot ident a ident b)" &&
+    is_expr "a[b];" "(idx ident a ident b)"
+
+#[test]
+def test_a_chain_of_calls_and_members : Bool :=
+    is_expr "a.b(c).d;" "(dot (call (dot ident a ident b) ident c ) ident d)"
+
+#[test]
+def test_a_keyword_is_a_legal_property_name : Bool :=
+    is_expr "a.if;" "(dot ident a ident if)"
+
+// ─── literals ───
+
+#[test]
+def test_literals : Bool :=
+    is_expr "1;" "int 1" && is_expr "1.5;" "num 1.5" &&
+    is_expr "null;" "null" && is_expr "true;" "true" && is_expr "'a';" "str"
+
+#[test]
+def test_an_array_literal : Bool :=
+    is_expr "[a, b];" "(arr ident a ident b )"
+
+#[test]
+def test_an_object_literal : Bool :=
+    is_expr "({a: 1});" "(paren (obj a:int 1 ))"
+
+#[test]
+def test_an_object_shorthand : Bool :=
+    is_expr "({a});" "(paren (obj a:ident a sh ))"
+
+// ─── ASI: the three rules ───
+
+/// Rule 1: a newline before a token that cannot continue the statement inserts a
+/// semicolon.
+#[test]
+def test_asi_splits_two_expressions : Bool :=
+    is_tree "a\nb" "expr ident a\nexpr ident b"
+
+/// The case a "skip whitespace then look for a newline" lexer gets WRONG: `a \n (b)` is
+/// a CALL, because ASI never inserts where the grammar can continue.
+#[test]
+def test_asi_does_not_split_a_call : Bool :=
+    is_expr "a\n(b);" "(call ident a ident b )"
+
+/// Rule 1 applies before `}` with no newline at all.
+#[test]
+def test_asi_before_a_closing_brace : Bool :=
+    parses "{ a }"
+
+#[test]
+def test_asi_at_end_of_input : Bool :=
+    parses "a" && parses "var x = 1"
+
+/// Rule 3: `return` takes no argument across a newline, so `return\n1` is `return;`
+/// then `1`.
+#[test]
+def test_asi_return_ends_at_a_newline : Bool :=
+    is_tree "function f() { return\n1 }" "(func f [] (return _) expr int 1 )"
+
+#[test]
+def test_asi_return_keeps_a_value_on_the_same_line : Bool :=
+    is_tree "function f() { return 1 }" "(func f [] (return int 1) )"
+
+/// A postfix `++` must be on its operand's line; across one it becomes a prefix on the
+/// next statement.
+#[test]
+def test_a_postfix_update_across_a_newline_is_prefix : Bool :=
+    is_tree "a\n++b" "expr ident a\nexpr (upd ++ pre ident b)"
+
+#[test]
+def test_a_postfix_update_on_one_line_stays_postfix : Bool :=
+    is_expr "a++;" "(upd ++ post ident a)"
+
+/// `throw` may not be followed by a newline at all: that is a SyntaxError, not an
+/// insertion.
+#[test]
+def test_throw_across_a_newline_is_an_error : Bool :=
+    is_parse_error "throw\n1;"
+
+// ─── early errors ───
+
+#[test]
+def test_a_duplicate_let_is_an_early_error : Bool :=
+    is_parse_error "let x = 1, x = 2;"
+
+/// The other half of the rule: `var x; var x;` is legal.
+#[test]
+def test_a_duplicate_var_is_legal : Bool :=
+    parses "var x = 1, x = 2;" && parses "var x; var x;"
+
+#[test]
+def test_an_invalid_assignment_target_is_an_error : Bool :=
+    is_parse_error "a + b = 1;" && is_parse_error "1 = 2;" &&
+    parses "a.b = 1;" && parses "a[b] = 1;"
+
+#[test]
+def test_an_invalid_update_target_is_an_error : Bool :=
+    is_parse_error "(a + b)++;" && parses "a.b++;" && parses "a + b++;"
+
+/// §7.2 makes `with` a rejected CONSTRUCT in every mode, not an incidental strict-mode
+/// error.
+#[test]
+def test_with_is_refused : Bool :=
+    is_unsupported "with (a) b;"
+
+// ─── deferred constructs are refused BY NAME ───
+
+#[test]
+def test_a_class_is_refused : Bool :=
+    is_unsupported "class C { }" && is_unsupported "var C = class { };"
+
+#[test]
+def test_a_module_is_refused : Bool :=
+    is_unsupported "import x from 'y';" && is_unsupported "export var x = 1;"
+
+#[test]
+def test_optional_chaining_is_refused : Bool :=
+    is_unsupported "a?.b;"
+
+#[test]
+def test_a_for_statement_is_refused : Bool :=
+    is_unsupported "for (;;) { }"
+
+#[test]
+def test_a_generator_is_refused : Bool :=
+    is_unsupported "function* g() { }"
+
+#[test]
+def test_a_destructuring_pattern_is_refused : Bool :=
+    is_unsupported "var [a] = b;" && is_unsupported "var {a} = b;"
+
+// ─── the depth cap ───
+
+/// 300 nested parens exceeds the cap and must be a POSITIONED error, not a stack
+/// overflow. This is the shape that would crash without the cap.
+#[test]
+def test_the_depth_cap_refuses_deep_nesting : Bool :=
+    is_parse_error (cb_nest_source 300)
+
+#[test]
+def test_the_depth_cap_allows_ordinary_nesting : Bool :=
+    parses (cb_nest_source 40)
+
+/// `((( ... 1 ... )))` with `n` levels.
+def cb_nest_source (n : I64) : String :=
+    String.concat (cb_repeat "(" n) (String.concat "1" (cb_repeat ")" n))
+
+#[terminating]
+def cb_repeat (s : String) (n : I64) : String :=
+    if I64.lt n 1i64 then "" else String.concat s (cb_repeat s (I64.sub n 1i64))
+
+// ─── the fuzz leg ───
+
+/// A corpus that reaches every statement and expression form the parser has.
+def corpus : List String :=
+    ["var x = 1 + 2 * 3;",
+        "function f(a, b) { return a + b; }",
+        "if (a) { b(); } else { c(); }",
+        "while (a) { break; }",
+        "do { n--; } while (n > 0);",
+        "switch (x) { case 1: a(); break; default: b(); }",
+        "try { a(); } catch (e) { b(e); } finally { c(); }",
+        "throw new Error('x');",
+        "var o = { a: 1, b: 2 };",
+        "var arr = [1, 2, 3];",
+        "a = b ? c : d, e;",
+        "outer: while (a) { continue outer; }"]
+
+/// Every PREFIX of every corpus entry must produce an ANSWER -- a tree or a positioned
+/// error, never a crash. `monad test` aborts the whole file on an abort, so a parser
+/// whose error path faults fails here rather than passing silently.
+#[test]
+def test_truncated_corpus_never_crashes : Bool :=
+    all_prefixes_ok corpus
+
+#[terminating]
+def all_prefixes_ok (srcs : List String) : Bool :=
+    match srcs {
+        List.empty => true,
+        List.cons s rest => Bool.and (prefixes_ok s) (all_prefixes_ok rest),
+    }
+
+#[terminating]
+def prefixes_ok (s : String) : Bool :=
+    prefixes_from s 0i64
+
+#[terminating]
+def prefixes_from (s : String) (n : I64) : Bool :=
+    if I64.gt n (String.length s) then true
+    else if answers (String.slice s 0i64 n) then prefixes_from s (I64.add n 1i64)
+    else false
+
+/// Whether any input produces an answer: a tree or an error, and either way a parse that
+/// returned.
+def answers (src : String) : Bool :=
+    match parse_of src {
+        Result.err _ => true,
+        Result.ok s => script_ok s (String.length src),
+    }
+
+/// Every statement's span is in bounds and not inverted; that is what a caret-placement
+/// bug looks like, and it is cheap to check.
+#[terminating]
+def script_ok (s : CbScript) (len : I64) : Bool :=
+    stmts_ok (cb_body_of s) len
+
+#[terminating]
+def stmts_ok (body : List CbStmt) (len : I64) : Bool :=
+    match body {
+        List.empty => true,
+        List.cons st rest => Bool.and (span_ok (CbStmt.span st) len) (stmts_ok rest len),
+    }
+
+def span_ok (s : CbSpan) (len : I64) : Bool :=
+    Bool.and (Bool.not (I64.lt (CbSpan.start s) 0i64))
+        (Bool.and (Bool.not (I64.lt len (CbSpan.end s)))
+            (Bool.not (I64.gt (CbSpan.start s) (CbSpan.end s))))
+
+/// Every single-byte MUTATION of the corpus must also answer. A prefix corpus only sees
+/// truncations; this puts an unbalanced `)` or a lone backtick in the MIDDLE, which is
+/// the input shape a parser's error path chokes on.
+#[test]
+def test_mutated_corpus_never_crashes : Bool :=
+    all_mutations_ok corpus mutation_bytes
+
+def mutation_bytes : List U8 :=
+    [0u8, 34u8, 39u8, 40u8, 41u8, 92u8, 96u8, 36u8, 123u8, 125u8, 47u8, 10u8, 59u8]
+
+#[terminating]
+def all_mutations_ok (srcs : List String) (bs : List U8) : Bool :=
+    all_mutations_shared srcs (Shared.of bs)
+
+#[terminating]
+def all_mutations_shared (srcs : List String) (bs : Shared (List U8)) : Bool :=
+    match srcs {
+        List.empty => true,
+        List.cons s rest => Bool.and (mutations_ok s bs) (all_mutations_shared rest bs),
+    }
+
+#[terminating]
+def mutations_ok (s : String) (bs : Shared (List U8)) : Bool :=
+    mutations_at s bs 0i64
+
+#[terminating]
+def mutations_at (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
+    if Bool.not (I64.lt i (String.length s)) then true
+    else if mutations_byte_ok s bs i then mutations_at s bs (I64.add i 1i64)
+    else false
+
+#[terminating]
+def mutations_byte_ok (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
+    match Shared.get bs {
+        List.empty => true,
+        List.cons b rest =>
+            if answers (mutate s i b) then mutations_byte_tail s (Shared.of rest) i else false,
+    }
+
+#[terminating]
+def mutations_byte_tail (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
+    mutations_byte_ok s bs i
+
+/// `s` with byte `i` replaced by `b`.
+def mutate (s : String) (i : I64) (b : U8) : String :=
+    String.from_list (mutate_bytes (String.to_list s) i b)
+
+#[terminating]
+def mutate_bytes (bytes : List U8) (i : I64) (b : U8) : List U8 :=
+    match bytes {
+        List.empty => List.empty,
+        List.cons x rest =>
+            if I64.beq i 0i64 then List.cons b rest
+            else List.cons x (mutate_bytes rest (I64.sub i 1i64) b),
+    }
+
+/// Every failure is POSITIONED and classified: a parse error (3) or an unsupported
+/// construct (7), with a span inside the source.
+#[test]
+def test_every_failure_is_positioned : Bool :=
+    failures_positioned corpus
+
+#[terminating]
+def failures_positioned (srcs : List String) : Bool :=
+    match srcs {
+        List.empty => true,
+        List.cons s rest => Bool.and (failure_positioned s) (failures_positioned rest),
+    }
+
+def failure_positioned (s : String) : Bool :=
+    match parse_of s {
+        Result.err e => failure_of e (String.length s),
+        Result.ok _ => true,
+    }
+
+/// A failure, read twice (a span and a code) through one `Shared` handle.
+def failure_of (e : CbError) (len : I64) : Bool :=
+    failure_shared (Shared.of e) len
+
+def failure_shared (e : Shared CbError) (len : I64) : Bool :=
+    failure_parts (CbError.span (Shared.get e)) (CbError.exit_code (Shared.get e)) len
+
+def failure_parts (span : CbSpan) (code : I64) (len : I64) : Bool :=
+    Bool.and (span_ok span len) (Bool.or (I64.beq code 3i64) (I64.beq code 7i64))

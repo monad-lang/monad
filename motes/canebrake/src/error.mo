@@ -59,6 +59,17 @@ pub struct CbError {
     message : String,
 }
 
+/// An error is immutable and read more than once wherever it is reported (a span
+/// for the caret, a kind for the exit code, a message for the reader), so duplicating
+/// it is a pointer duplicate rather than a copy of the message.
+pub instance Copy CbError {
+    def copy (e : CbError) : Pair CbError CbError := Pair.pair e e
+}
+
+pub instance Copy CbErrorKind {
+    def copy (k : CbErrorKind) : Pair CbErrorKind CbErrorKind := Pair.pair k k
+}
+
 pub def cb_error (kind : CbErrorKind) (span : CbSpan) (message : String) : CbError :=
     let e : CbError := { kind := kind, span := span, message := message } in e
 

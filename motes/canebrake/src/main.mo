@@ -5,7 +5,8 @@
 /// argument surface is the one the plan fixes (§Phase 6):
 ///
 ///     canebrake run FILE [--fuel N]
-///     canebrake lex FILE          (Phase 1)
+///     canebrake lex FILE
+///     canebrake parse FILE
 ///
 /// Exit codes are `CbError.exit_code`'s: `0` success, `1` usage/trap, `2` lex,
 /// `3` parse, `4` link, `5` throw, `6` out of fuel, `7` unsupported feature.
@@ -13,9 +14,15 @@ use std::io {IO.println, IO.read_file}
 use std::path {Path}
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
 use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
+use lib::lexer {cb_lex}
+use lib::token {CbTok}
+use lib::parse {cb_tok_text}
+use lib::error {CbError.render_message}
+use lib::parse {cb_parse_tokens, cb_tok_text}
+use lib::ast {CbScript.render}
 
 def usage : String :=
-    "usage: canebrake run FILE [--fuel N]"
+    "usage: canebrake run FILE [--fuel N]\n       canebrake lex FILE\n       canebrake parse FILE"
 
 def main (args : List String) : IO I64 :=
     match args {
@@ -33,9 +40,84 @@ def refuse (message : String) : IO I64 := do {
 
 def dispatch (verb : String) (rest : List String) : IO I64 :=
     if String.beq verb "run" then run_file rest
+    else if String.beq verb "lex" then show_file rest lex_source
+    else if String.beq verb "parse" then show_file rest parse_source
     else if String.beq verb "help" then refuse usage
     else if String.beq verb "--help" then refuse usage
     else refuse (String.concat "unknown command: " (String.concat verb (String.concat "\n" usage)))
+
+/// `lex FILE` / `parse FILE`: a FILE, then a pure `String -> String` renderer.
+///
+/// The renderer is a parameter rather than two near-identical defs, and it is PURE, so
+/// it can be handed to a helper that only reads the file -- the effect stays at one
+/// place, which is what keeps the two verbs from drifting.
+def show_file (args : List String) (render : String -> CbShown) : IO I64 :=
+    match args {
+        List.empty => refuse usage,
+        List.cons path rest => do {
+            match Path.of path {
+                Result.err _ => refuse (String.concat "empty path\n" usage),
+                Result.ok valid => read_and_show valid path render,
+            }
+        },
+    }
+
+def read_and_show (valid : Path) (path : String) (render : String -> CbShown) : IO I64 := do {
+    let read <- IO.read_file valid;
+    match read {
+        Result.err e => refuse (String.concat "cannot read " (String.concat path
+            (String.concat ": " e.message))),
+        Result.ok source => show_rendered source path render,
+    }
+}
+
+def show_rendered (source : String) (path : String) (render : String -> CbShown) : IO I64 := do {
+    let shown := render source;
+    let _w <- IO.println shown.text;
+    return (if shown.ok then 0i64 else 2i64)
+}
+
+/// A rendered result and whether it SUCCEEDED, so a diagnostic still exits non-zero:
+/// a `lex` or `parse` failure that exited 0 would be indistinguishable from a pass to
+/// any script that checks the code.
+pub struct CbShown {
+    text : String,
+    ok : Bool,
+}
+
+/// The token list, one per line, then the EOF sentinel's kind. A lex failure is
+/// rendered with its position and reported at exit code 2.
+def lex_source (source : String) : CbShown :=
+    match cb_lex source {
+        Result.err e => cb_shown_err (CbError.render_message e),
+        Result.ok toks => cb_shown_ok (cb_render_tokens toks List.empty),
+    }
+
+def cb_shown_ok (text : String) : CbShown :=
+    let s : CbShown := { text := text, ok := true } in s
+
+def cb_shown_err (text : String) : CbShown :=
+    let s : CbShown := { text := text, ok := false } in s
+
+/// The token list with its separators, in source order.
+#[terminating]
+def cb_render_tokens (toks : List CbTok) (acc : List String) : String :=
+    match toks {
+        List.empty => String.concat_list (List.reverse acc),
+        List.cons t rest => cb_render_tokens rest (List.cons (String.concat (cb_tok_text t) " ") acc),
+    }
+
+/// The parse tree, one statement per line. A parse failure is rendered with its
+/// position.
+def parse_source (source : String) : CbShown :=
+    match cb_lex source {
+        Result.err e => cb_shown_err (CbError.render_message e),
+        Result.ok toks =>
+            match cb_parse_tokens toks {
+                Result.err e => cb_shown_err (CbError.render_message e),
+                Result.ok script => cb_shown_ok (CbScript.render script),
+            },
+    }
 
 /// `run FILE [--fuel N]`.
 def run_file (args : List String) : IO I64 :=

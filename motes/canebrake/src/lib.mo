@@ -45,6 +45,22 @@ pub use lib::lexer {
 pub use lib::source {
     CbSrc, cb_src_of_text, CbSrc.length, CbSrc.byte_at, CbSrc.at, CbSrc.has, CbSrc.text,
 }
+pub use lib::ast {
+    CbBindKind, CbPat, CbAssignOp, CbBinOp, CbLogicOp, CbUnOp, CbUpdateOp,
+    CbExprNode, CbExpr, CbStmtNode, CbStmt, CbProp, CbParam, CbCase, CbForHead,
+    CbDeclarator, CbScript, cb_ex, cb_stmt,
+    CbExpr.span, CbExpr.node, CbStmt.span, CbStmt.node,
+    CbExpr.render, CbStmt.render, CbScript.render, CbPat.name,
+    CbBindKind.name, CbBindKind.is_lexical, CbBinOp.name, CbLogicOp.name,
+    CbUnOp.name, CbUpdateOp.name, CbAssignOp.name,
+}
+pub use lib::parse {
+    CbP, cb_max_nest, cb_parse_tokens, cb_parse_error, cb_unsupported_error,
+    cb_p_of_tokens, cb_peek, cb_parse_expr, cb_tok_text,
+    ExStep, ExStep.ex_ok, ExStep.ex_err,
+    StStep, StStep.st_ok, StStep.st_err,
+    StmtStep, StmtStep.stmt_ok, StmtStep.stmt_err,
+}
 pub use lib::pipeline {
     CbProgram, CbHost, cb_compile, cb_compile_pure, cb_compile_strict, cb_run,
     cb_run_reporting,

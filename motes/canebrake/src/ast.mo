@@ -278,6 +278,14 @@ pub type CbExprNode {
     ex_arrow (params : List CbParam) (expr_body : Option CbExpr) (block_body : List CbStmt),
     /// `...x`, in an argument list or an array literal.
     ex_spread (value : CbExpr),
+    /// `( e )`, kept as a node rather than dropped.
+    ///
+    /// The spec's `??` rule ("may not be mixed with `||`/`&&` WITHOUT PARENTHESES") is
+    /// unenforceable if a parenthesised group leaves no trace: `(a ?? b) || c` and
+    /// `a ?? b || c` would be indistinguishable by then. A node makes the check
+    /// expressible, and a render that shows it makes a golden file catch the grouping
+    /// rather than only the tree's leaves.
+    ex_paren (value : CbExpr),
 }
 
 /// An expression: the span it covers and what it is.
@@ -454,6 +462,7 @@ pub def CbExpr.render (e : CbExpr) : String :=
             String.concat_list ["(arrow [", render_list render_param params, "] ",
                 render_opt_expr expr_body, " ", render_list CbStmt.render block_body, ")"],
         CbExprNode.ex_spread value => String.concat_list ["(spread ", CbExpr.render value, ")"],
+        CbExprNode.ex_paren value => String.concat_list ["(paren ", CbExpr.render value, ")"],
     }
 
 #[terminating]
@@ -523,11 +532,13 @@ def render_opt_stmts (b : Option (List CbStmt)) : String :=
 def render_list {A : Type} (f : A -> String) (xs : List A) : String :=
     cb_render_list f xs List.empty
 
+/// A list rendered with single spaces between elements, so `[a, b]` reads `a b` and never
+/// `ab`: the separator is what makes a golden file catch a missing element.
 #[terminating]
 def cb_render_list {A : Type} (f : A -> String) (xs : List A) (acc : List String) : String :=
     match xs {
         List.empty => String.concat_list (List.reverse acc),
-        List.cons x rest => cb_render_list f rest (List.cons (f x) acc),
+        List.cons x rest => cb_render_list f rest (List.cons (String.concat (f x) " ") acc),
     }
 
 #[terminating]
@@ -721,3 +732,15 @@ pub instance Clone CbProp {
 pub instance Clone CbCase {
     def clone (c : Shared CbCase) : CbCase := Shared.get c
 }
+
+/// `Copy` for the small pairs the PARSER threads through its climb (a precedence and
+/// an associativity). `init` declares no instance for `Pair`, and the parser reads
+/// both halves at one site, so the instance lives here rather than as a `let` dance
+/// at every use.
+pub instance Copy (Pair I64 Bool) {
+    def copy (p : Pair I64 Bool) : Pair (Pair I64 Bool) (Pair I64 Bool) := Pair.pair p p
+}
+
+/// `Copy` for the property lists and parameter lists the parser builds and then reads
+/// twice (once for its span, once for its payload). `init` has no instance for `List A`
+/// at a non-`Copy` element, and `CbProp` holds a `CbExpr`, so the instance is here.

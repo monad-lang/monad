@@ -20,6 +20,9 @@ use lib::error {
 use lib::chunk {CbChunk, CbStop, cb_op_halt, cb_chunk_of_words, cb_step}
 use lib::value {CbVal}
 use lib::lexer {cb_lex}
+use lib::token {CbTok}
+use lib::parse {cb_parse_tokens}
+use lib::ast {CbScript, CbScript.render}
 
 /// Everything that can perform an effect, as a record. A host that omits a
 /// field cannot be handed a program that uses it: this is the capability
@@ -70,12 +73,19 @@ pub def cb_host_stdout (fuel : I64) : CbHost :=
 
 /// A compiled program: the realm-level chunk plus the source it came from,
 /// kept for diagnostics (a runtime error renders a `line:column` from it).
+/// The AST is CARRIED rather than discarded: a later phase walks it, and re-parsing
+/// to recover it would make the parse a cost paid twice per program. The chunk and the
+/// script coexist because the chunk is what runs today and the script is what the next
+/// phase compiles.
 pub struct CbProgram {
     chunk : CbChunk,
+    script : CbScript,
     source : String,
 }
 
 pub def CbProgram.chunk (p : CbProgram) : CbChunk := p.chunk
+
+pub def CbProgram.script (p : CbProgram) : CbScript := p.script
 
 pub def CbProgram.source (p : CbProgram) : String := p.source
 
@@ -104,18 +114,27 @@ pub def cb_compile (source : String) : IO (Result CbError CbProgram) :=
 pub def cb_compile_pure (source : String) : Result CbError CbProgram :=
     match cb_lex source {
         Result.err e => Result.err e,
-        Result.ok _tokens => cb_compile_tokens source,
+        Result.ok tokens => cb_compile_tokens source tokens,
     }
 
-/// The token-checked half: build the identity chunk.
-///
-/// The tokens are discarded rather than carried, because Phase 1 has no parser to
-/// consume them and an unused payload in `CbProgram` would be a field every later
-/// phase has to keep honest. Phase 2 replaces this def's body with the parser's
-/// output; nothing else in the pipeline changes shape.
+/// The parsed half: a source that does not parse is a positioned `parse` error here,
+/// rather than at first run.
 #[terminating]
-def cb_compile_tokens (source : String) : Result CbError CbProgram :=
-    Result.ok (cb_program (cb_chunk_of_words [cb_op_halt] 0i64) source)
+def cb_compile_tokens (source : String) (tokens : List CbTok) : Result CbError CbProgram :=
+    match cb_parse_tokens tokens {
+        Result.err e => Result.err e,
+        Result.ok script => cb_compile_ast source script,
+    }
+
+/// Build the program from a parsed AST. The chunk is still the identity chunk until a
+/// later phase compiles the script.
+#[terminating]
+def cb_compile_ast (source : String) (script : CbScript) : Result CbError CbProgram :=
+    Result.ok (cb_program_of (cb_chunk_of_words [cb_op_halt] 0i64) script source)
+
+/// A `CbProgram` from its parts.
+pub def cb_program_of (chunk : CbChunk) (script : CbScript) (source : String) : CbProgram :=
+    let p : CbProgram := { chunk := chunk, script := script, source := source } in p
 
 /// A `CbProgram` from its parts. A separate def with a DECLARED return type
 /// rather than a struct literal at the construction site: a bare literal in
@@ -123,8 +142,8 @@ def cb_compile_tokens (source : String) : Result CbError CbProgram :=
 /// "bare struct literals" note), and `Result.ok { ... }` is exactly that
 /// shape.
 pub def cb_program (chunk : CbChunk) (source : String) : CbProgram :=
-    let p : CbProgram := { chunk := chunk, source := source } in
-    p
+    let empty : CbScript := { body := List.empty, span := CbSpan.zero 0i64, strict := false } in
+    cb_program_of chunk empty source
 
 /// The same, but rejecting input this phase cannot honour: a source with a
 /// byte the lexer will have to handle is still accepted (Phase 0 lexes
