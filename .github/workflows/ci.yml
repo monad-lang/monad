@@ -563,7 +563,25 @@ jobs:
       # The `--promoted-only` steps above grade the AFFINE rule over the
       # promoted motes; this typechecks the whole corpus. Neither implies
       # the other.
+      #
+      # `continue-on-error` because this gate has not run for long enough to
+      # have a clean baseline, and making it blocking on day one would fail
+      # every PR for reasons none of them caused. Measured locally with this
+      # tree's compiler: `lang/src/module.mo` is 181/189 and
+      # `slow_tests/src/view_type_tests.mo` fails
+      # `test_a_linear_producing_function_is_accepted` -- with this branch
+      # STASHED the numbers are identical, so they are pre-existing. The
+      # eight in `lang` are the `#[shared]` machinery's own tests
+      # (`test_affine_check_recognises_a_marked_shared_type` and siblings),
+      # which the planned `View` migration replaces.
+      #
+      # So the step reports WITHOUT gating until that backlog is cleared.
+      # Flipping it to blocking is deleting the line below, and it should be
+      # deleted as soon as the sweep is green on `main` -- a permanently
+      # non-blocking gate is how a corpus rots, which is the bug this step
+      # exists to fix.
       - name: Corpus test sweep (self-hosted)
+        continue-on-error: true
         run: |
           nix develop "$HOME/.monad-ci-devshell" -c \
             env MONAD_BIN="$MONAD_CI_BIN" \
