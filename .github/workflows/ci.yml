@@ -538,6 +538,38 @@ jobs:
                  "${MONAD_HOME:-$HOME/.monad}/bin/monad" \
                  --promoted-only --no-commit-check --affine-only
 
+      # THE CORPUS TEST SWEEP. This is the only gate that runs the
+      # SELF-HOSTED checker over every `.mo` file in
+      # `scripts/check-monad-tests.sh`'s `corpus_dirs`, and nothing else in
+      # this workflow does:
+      #
+      #   * `compiler-checks` ends at building and pushing `.#monad`; the
+      #     sweep used to be among its last steps and moved out with the
+      #     ladder.
+      #   * `pre-commit-checks` runs `scripts/check-corpus.sh`, which is the
+      #     RUST HOST. The host does not enforce the affine usage rule at
+      #     all, so it cannot see a violation of it -- measured: 0 errors
+      #     over 1385 files there while the self-hosted checker reported 17
+      #     in `proofs/`.
+      #
+      # Without this step a rule only the self-hosted checker enforces is
+      # unenforced in CI, which is how `proofs/` sat red on a green branch.
+      # It rides HERE because the job already realized the tree's own
+      # compiler (`MONAD_CI_BIN`, from `tree-compiler` above) -- no second
+      # self-compile, and `MONAD_BIN` is the hook that skips the sweep's own
+      # build. `MONAD_BOOTSTRAP_DIR` (NOT `MONAD_TARGET_DIR`, which the
+      # sweep ignores) gives it a target dir of its own, off the ladder's.
+      #
+      # The `--promoted-only` steps above grade the AFFINE rule over the
+      # promoted motes; this typechecks the whole corpus. Neither implies
+      # the other.
+      - name: Corpus test sweep (self-hosted)
+        run: |
+          nix develop "$HOME/.monad-ci-devshell" -c \
+            env MONAD_BIN="$MONAD_CI_BIN" \
+                MONAD_BOOTSTRAP_DIR="$PWD/target-monad/sweep-ci" \
+                scripts/check-monad-tests.sh
+
   # The two-rung bootstrap for a feature-gated native (M1 of
   # plans/library-ideas/system.md). Rung 1 is the latest nightly compiling
   # this tree with features OFF; rung 2 is THAT binary compiling it again
