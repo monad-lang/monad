@@ -557,3 +557,35 @@ def test_proof_attr_on_def_earns_a_retirement_warning : IO Bool :=
 #[test]
 def test_def_without_the_retired_attribute_accepted : IO Bool :=
     accepted "def tidy2 (x : I64) : I64 := x\n"
+
+/// The ONE `#[proof]` site that cannot be migrated (`init/src/equiv.mo`'s
+/// `Path`) is exempt from the notice, because `init` is a promoted mote the
+/// affine closure gate requires to report ZERO diagnostics and the attribute
+/// there is what keeps the Rust host off a cubical body it cannot type.
+///
+/// The exemption keys on the def NAME *and* the file path, so this case pairs
+/// with the one above: a def named `Path` in an ordinary file still earns the
+/// notice (proved by `test_proof_attr_on_a_path_outside_equiv_still_warns`).
+/// Without that pairing the exemption could widen to every `Path` and stay
+/// green.
+#[test]
+def test_proof_attr_holdout_is_scoped_to_init_equiv : IO Bool := do {
+    let checked <- check_file_cached_from_source_ranged module_info_cache_empty
+        "init/src/equiv.mo"
+        "#[proof]\ndef Path {A : Type} (a : A) : Type := A\n" false;
+    let msgs : List String := messages_of (ranged_file_diagnostics checked);
+    if named_contains "Path" "no longer exempts its body from the affine rule" msgs
+    then do {
+        println ("the holdout did not hold: init/src/equiv.mo's Path still earns the notice; got:\n  "
+            ++ joined msgs);
+        return false
+    } else return true
+}
+
+/// The pairing that keeps the holdout NARROW: a def also named `Path`, in an
+/// ordinary file, still earns the notice. Without this the exemption could
+/// widen from one path to every `Path` and the case above would stay green.
+#[test]
+def test_proof_attr_on_a_path_outside_equiv_still_warns : IO Bool :=
+    rejected_with "Path" "no longer exempts its body from the affine rule"
+        "#[proof]\ndef Path {A : Type} (a : A) : Type := A\n"

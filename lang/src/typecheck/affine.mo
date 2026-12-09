@@ -406,11 +406,60 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
 /// policy. Folding it in would have made it an error in every `error`-mode
 /// mote -- i.e. it would fail `proofs/` outright rather than warn while
 /// that mote migrates, which is the opposite of a phase-out.
+///
+/// ## The `init::equiv` holdout
+///
+/// One site is exempt on purpose. `init/src/equiv.mo`'s `Path` is
+/// `Cubical.PathP (fn _ => A) a b`, and the Rust bootstrap host parses no
+/// cubical forms and cannot apply `PathP` dependently, so the host fails on
+/// that body with `type mismatch: <unknown> vs. (_ Cubical.i0)` unless
+/// `#[proof]` makes it skip. `init` may not declare `[host] verify =
+/// "declarations"` (the escape AGENTS.md forbids on compiler-source
+/// surface), so the attribute is the only thing keeping
+/// `monad-rs check init` -- CI's `pre-commit-checks` corpus gate -- green,
+/// and it must stay until the host can type a cubical `Path`.
+///
+/// Without this exemption the notice fires in `init`, which is a PROMOTED
+/// mote that `scripts/check-affine-closure.sh` requires to report ZERO
+/// diagnostics, so a notice nobody can act on would fail the closure gate.
+/// The exemption is deliberately narrow: it matches one def name AND the
+/// `init` prefix of its module path, so it cannot silence a `Path` anywhere
+/// else and stops applying on its own the moment those two conditions part.
 #[partial]
 pub def retired_attr_errors (d : Def) : List TypeError :=
     if has_attr (Identifier.id "proof") d.attrs
     then List.cons (TypeError.proof_attr_on_def_retired (def_name_last d) d.typ) List.empty
     else List.empty
+
+/// The `init::equiv` `Path` holdout: the one `#[proof]` site that CANNOT be
+/// migrated yet.
+///
+/// `Path`'s body is `Cubical.PathP (fn _ => A) a b`. The Rust bootstrap host
+/// parses no cubical forms and cannot apply `PathP` dependently, so it fails
+/// on that body (`type mismatch: <unknown> vs. (_ Cubical.i0)`) unless
+/// `#[proof]` makes it skip. `init` may not declare `[host] verify =
+/// "declarations"` -- that is the compiler-source escape AGENTS.md forbids --
+/// so the attribute is the only thing keeping `monad-rs check init`, CI's
+/// `pre-commit-checks` corpus gate, green.
+///
+/// Without this exemption the notice fires in `init`, a PROMOTED mote that
+/// `scripts/check-affine-closure.sh` requires to report ZERO diagnostics, so
+/// an unactionable notice would fail the closure gate.
+///
+/// Keyed on the FILE PATH (which the caller holds) rather than on the def's
+/// module path, because the path is unambiguous while a `Def`'s `NamePath`
+/// spelling is not visible here. It is narrow on purpose: the file must be
+/// `init/src/equiv.mo` AND the def must be named `Path`, so no other `Path`
+/// anywhere can be silenced, and the exemption lapses by itself if either
+/// condition parts.
+#[partial]
+pub def is_equiv_path_holdout (d : Def) (path : Option String) : Bool :=
+    if String.beq (show_identifier (def_name_last d)) "Path"
+    then match path {
+        Option.none => false,
+        Option.some p => String.ends_with p "init/src/equiv.mo",
+    }
+    else false
 
 /// The `borrowed_value_escapes` diagnostics among the inline views.
 ///

@@ -1,17 +1,29 @@
 // Equivalence and contractibility (univalence.md Stage 6a).
 //
 // These defs live in `init` (they moved back from `proofs/src/equiv.mo`).
-// `#[proof]` here is an ACCEPTANCE policy for the Rust bootstrap host rather
-// than a kernel property: the host has no cubical support at all (it parses
-// neither `Cubical.PathP` nor the primitives), so it cannot type the body of
-// `Path`, which is `Cubical.PathP (fn _ => A) a b`. `#[proof]` is what makes
-// the host skip that body. AGENTS.md says `init` may not take that escape --
-// `proofs/` may, via `[host] verify = "declarations"` in its own mote.toml --
-// so this file is a KNOWN, DELIBERATE exception and is pinned by
-// `lang/src/tests/memory_rules_conformance_tests.mo`. It is retired by giving
-// the Rust host cubical support, not by dropping the attribute: without it
-// `monad-rs check init` fails at `Path`, and that sweep is CI's
-// `pre-commit-checks` corpus gate.
+//
+// `#[proof]` is on `Path` ALONE, and it is an ACCEPTANCE policy for the Rust
+// bootstrap host rather than a kernel property: the host parses no cubical
+// forms and cannot apply `Cubical.PathP` dependently, so it fails on `Path`'s
+// body -- `Cubical.PathP (fn _ => A) a b` -- with `type mismatch: <unknown>
+// vs. (_ Cubical.i0)`. `#[proof]` is what makes the host skip that body.
+//
+// The other four defs (`isContr`, `fiber`, `isEquiv`, `Equiv`) carried it too
+// and do NOT need it: they only MENTION `Path` in a signature, and the host
+// types those fine without the attribute. Measured -- with `#[proof]` on all
+// five the host reported 0 errors, and with it on `Path` alone it still
+// reports 0. The redundant four are gone, so the exception is as small as it
+// can be.
+//
+// AGENTS.md says `init` may not take that escape -- `proofs/` may, via
+// `[host] verify = "declarations"` in its own mote.toml -- so this one site is
+// a KNOWN, DELIBERATE exception. It is exempted from the retirement notice by
+// `lang/src/typecheck/affine.mo`'s `is_equiv_path_holdout` (matched on this
+// file's path AND the def name, so no other `Path` is silenced), because
+// `init` is a promoted mote that the affine closure gate requires to report
+// zero diagnostics. It is retired by giving the Rust host cubical support, not
+// by dropping the attribute: without it `monad-rs check init` fails at `Path`,
+// and that sweep is CI's `pre-commit-checks` corpus gate.
 //
 // `Path` is deliberately NOT re-exported from `init/src/lib.mo`: its `Path`
 // would be ambient and collide with `std::path`'s (`slow_tests/src/
@@ -52,24 +64,20 @@ pub instance {u : Universe} {A : Sort u} {a : A} {b : A} Copy (Path A a b) {
 }
 
 /// `isContr A` -- a point of `A` with every point equal to it.
-#[proof]
 pub def isContr {u : Universe} (A : Sort u) : Sort u :=
     Sigma A (fn center => ((x : A) -> Path A x center))
 
 /// The homotopy fiber of `f` over `b`: a preimage together with a path from
 /// its image to `b`.
-#[proof]
 pub def fiber {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) (b : B) : Sort (max u v) :=
     Sigma A (fn a => Path B (f a) b)
 
 /// `isEquiv f` -- every fiber is contractible.
-#[proof]
 pub def isEquiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) : Sort (max u v) :=
     (b : B) -> isContr (fiber A B f b)
 
 /// An equivalence is a map with a proof that it is one.
-#[proof]
 pub def Equiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v) : Sort (max u v) :=
     Sigma (A -> B) (fn f => isEquiv A B f)

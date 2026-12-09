@@ -115,7 +115,7 @@ use lib::typecheck::infer {
 // real diagnostics. Built once per module by the affine walk below,
 // exactly how `affine.mo`'s own doc on `check_def` prescribes.
 use lib::typecheck::usage {shared_name_set, ctor_name_set}
-use lib::typecheck::affine {check_def, retired_attr_errors}
+use lib::typecheck::affine {check_def, is_equiv_path_holdout, retired_attr_errors}
 use lib::typecheck::type_kinds {TypeKinds, type_kinds}
 // View/proof safety rules (`view-types` Phase 1). These are ERRORS in
 // every mode -- `lang/mote.toml` is `warn`, and a safety rule a warn mote
@@ -2765,7 +2765,11 @@ pub def check_module_retired_attr_warnings (decl_list : List Decl) (path : Optio
 def check_decl_retired_attr (d : Decl) (path : Option String) : List String :=
     match d {
         Decl.def_d df =>
-            if is_dict_value_def df then List.empty
+            // The `init::equiv` `Path` holdout: its `#[proof]` is the only
+            // thing that keeps the Rust host from failing on a cubical body
+            // it cannot type, and `init` must report zero diagnostics for the
+            // closure gate. See `affine.mo`'s `is_equiv_path_holdout`.
+            if is_dict_value_def df || is_equiv_path_holdout df path then List.empty
             else if List.is_empty (retired_attr_errors df) then List.empty
             else render_affine_diags true (retired_attr_errors df) (show_name_path df.name) path,
         Decl.scoped_open_d _ _ inner => check_decl_retired_attr inner path,
