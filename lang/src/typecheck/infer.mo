@@ -9621,7 +9621,7 @@ def equiv_arrow (a : Term) (b : Term) : Term :=
     Term.pi binder_anon a (term_shift 1 b)
 
 /// `Path A x y`, spelled as the primitive line `PathP (fn _ => A) x y` --
-/// exactly the body `proofs/src/equiv.mo` gives `Path`.
+/// exactly the body `init/src/equiv.mo` gives `Path`.
 def equiv_path (a_ty : Term) (a_left : Term) (a_right : Term) : Term :=
     cub_pathp (Term.lam binder_anon cub_interval (term_shift 1 a_ty)) a_left a_right
 
@@ -9631,7 +9631,7 @@ def equiv_sigma (a_ty : Term) (a_body : Term) : Term :=
 
 /// `isContr A := Sigma A (fn center => (x : A) -> Path A x center)`.
 ///
-/// The bound variables carry the NAMES `proofs/src/equiv.mo` gives them.
+/// The bound variables carry the NAMES `init/src/equiv.mo` gives them.
 /// `Similar` compares a bound variable's debug name, and the drift pin
 /// (`proofs/src/checker/cubical_props.mo`) requires this inlined expansion
 /// and the library's own unfolding to be convertible, not merely shaped

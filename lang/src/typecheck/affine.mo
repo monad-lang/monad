@@ -359,11 +359,14 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
     // `is_proof_type` in `type_kinds.mo`, which is unchanged). `#[proof]`
     // on a DEF was only ever an ACCEPTANCE POLICY: a way to make the
     // checker skip a body it found inconvenient. It leaked into
-    // compiler-source surface, where `proofs/src/equiv.mo` relied on it so
+    // compiler-source surface: `init/src/equiv.mo` relied on it so
     // that the Rust bootstrap host would not try to type a cubical `Path`
     // -- which is exactly the compiler-source escape AGENTS.md forbids
     // (`proofs/` may be declaration-only, and says so in its own
-    // `mote.toml`; `init/` may not).
+    // `mote.toml`; `init/` may not). That file has since been moved BACK to
+    // `init` with the attribute restored, because the host STILL cannot type
+    // a cubical `Path` and its corpus sweep is CI's `pre-commit-checks` gate;
+    // the exception is a known open item, not a resolved one.
     //
     // It is retired: a def carrying it earns `proof_attr_on_def_retired`
     // below, which PINS the phase-out rather than pretending the flag is

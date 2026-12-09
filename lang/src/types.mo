@@ -2477,7 +2477,7 @@ pub type TypeError {
     /// `#[proof]` on a TYPE is a real kernel property (an erased value has
     /// no run-time representation) and is unaffected. On a DEF it was only
     /// an acceptance policy -- "do not check this body" -- and it leaked
-    /// onto compiler-source surface (`proofs/src/equiv.mo`) as a way to make
+    /// onto compiler-source surface (`init/src/equiv.mo`) as a way to make
     /// the Rust bootstrap host skip cubical bodies. That is the escape
     /// AGENTS.md forbids for `init`/`std`; a mote that needs
     /// declaration-only verification says so in its `mote.toml` instead

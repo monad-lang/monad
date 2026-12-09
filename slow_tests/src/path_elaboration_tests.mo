@@ -183,7 +183,7 @@ def test_an_exports_only_native_module_is_still_reported : IO Bool := do {
 // ── the documented reproduction: Path's load-order dependence ───────────
 //
 // NOT asserted here, because it is not fixed. `Path A a b` is an ordinary
-// `def` in `proofs/src/equiv.mo` whose body is `Cubical.PathP (fn _ => A) a b`;
+// `def` in `init/src/equiv.mo` whose body is `Cubical.PathP (fn _ => A) a b`;
 // every path rule recognizes only a `Term.cubical`, so each reduces the
 // expected type first, and delta unfolds a named def only if the module
 // holding its BODY was loaded. `init/src/lib.mo` deliberately does not

@@ -100,7 +100,7 @@ def mismatch : String := "type mismatch"
 /// endpoint" -- the correct reason for that shape, not a generic mismatch.
 def boundary_failure : String := "boundary"
 
-/// The local path vocabulary the fixture needs (`proofs/src/equiv.mo` and
+/// The local path vocabulary the fixture needs (`init/src/equiv.mo` and
 /// `paths.mo` are not importable from a source-buffer fixture).
 ///
 /// MONOMORPHIC on purpose: the real `Path` is level-polymorphic, and in this

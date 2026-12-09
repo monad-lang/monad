@@ -518,8 +518,11 @@ def test_p12_linear_behind_a_binder_accepted : IO Bool :=
 // `#[proof]` on a TYPE is a kernel property (an erased value has no run-time
 // representation) and is untouched. On a DEF it was only an acceptance
 // policy — "do not check this body" — and it leaked onto compiler-source
-// surface: `proofs/src/equiv.mo` used it so the Rust bootstrap host would skip
+// surface: `init/src/equiv.mo` used it so the Rust bootstrap host would skip
 // cubical `Path` bodies, which is the escape AGENTS.md forbids for `init`.
+// That file now lives BACK in `init` with the attribute restored: the host
+// still cannot type a cubical `Path`, and its corpus sweep is CI's
+// `pre-commit-checks` gate. See §11's open item.
 //
 // The removal does NOT silently drop the flag. Each remaining site earns a
 // retirement warning, and its body is checked like any other. Both halves
@@ -549,7 +552,7 @@ def test_proof_attr_on_def_earns_a_retirement_warning : IO Bool :=
         "#[proof]\ndef tidy (x : I64) : I64 := x\n"
 
 /// ACCEPT: the same def with the attribute REMOVED is clean — the migration
-/// `proofs/src/equiv.mo` took. Paired with the two above so "the checker
+/// a normal `proofs/` def takes. Paired with the two above so "the checker
 /// rejects `#[proof]` defs" and "the checker accepts everything" both fail.
 #[test]
 def test_def_without_the_retired_attribute_accepted : IO Bool :=

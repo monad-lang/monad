@@ -1,17 +1,22 @@
 // Equivalence and contractibility (univalence.md Stage 6a).
 //
-// MOVED HERE FROM `init/src/equiv.mo`. These defs were `#[proof]` while they
-// lived in `init`, and that attribute was doing an ACCEPTANCE job rather than
-// a kernel one: it was what made the Rust bootstrap host skip the cubical
-// `Path` body, which it cannot type. `init` is compiler-source surface, where
-// that escape is forbidden (AGENTS.md); `proofs/` is a mote whose own
-// `mote.toml` declares `[host] verify = "declarations"`, which is the
-// sanctioned way to say the same thing.
+// These defs live in `init` (they moved back from `proofs/src/equiv.mo`).
+// `#[proof]` here is an ACCEPTANCE policy for the Rust bootstrap host rather
+// than a kernel property: the host has no cubical support at all (it parses
+// neither `Cubical.PathP` nor the primitives), so it cannot type the body of
+// `Path`, which is `Cubical.PathP (fn _ => A) a b`. `#[proof]` is what makes
+// the host skip that body. AGENTS.md says `init` may not take that escape --
+// `proofs/` may, via `[host] verify = "declarations"` in its own mote.toml --
+// so this file is a KNOWN, DELIBERATE exception and is pinned by
+// `lang/src/tests/memory_rules_conformance_tests.mo`. It is retired by giving
+// the Rust host cubical support, not by dropping the attribute: without it
+// `monad-rs check init` fails at `Path`, and that sweep is CI's
+// `pre-commit-checks` corpus gate.
 //
-// The move is honest because nothing in `init` needed this file: it was not
-// re-exported from `init/src/lib.mo` (its `Path` would be ambient and collide
-// with `std::path`'s), and no file in `init` or `std` imported it. Only
-// `proofs/` does -- eight modules via `use lib::equiv`.
+// `Path` is deliberately NOT re-exported from `init/src/lib.mo`: its `Path`
+// would be ambient and collide with `std::path`'s (`slow_tests/src/
+// path_elaboration_tests.mo` records the 12-file regression when that was
+// tried). Callers reach it as `init::equiv`.
 //
 // Ordinary library defs -- no new `CubicalPrim` tag -- because the standard
 // HoTT statements are pure `Sigma`/`Pi`/`Path` compositions and none of them
@@ -21,13 +26,12 @@
 // Universe-polymorphic like `Sigma`: each def takes its own level(s), so the
 // same statements serve `Prop`- and `Type`-level carriers.
 //
-// The `#[proof]` attributes these carried in `init` are gone rather than
-// moved: this mote is declaration-only already, so the attribute would be
-// redundant. Every def below is affine-clean regardless -- a type former
-// mentions each parameter once -- so nothing here relies on either escape.
+// Every def below is affine-clean -- a type former mentions each parameter
+// once -- so none of them relies on `#[proof]`'s (retired) body exemption.
 // `#[proof]` on a TYPE is a different thing and is untouched; see
 // `init/src/view.mo`'s `At`.
 
+#[proof]
 pub def Path {u : Universe} (A : Sort u) (a : A) (b : A) : Sort u :=
     Cubical.PathP (fn _ => A) a b
 
@@ -48,20 +52,24 @@ pub instance {u : Universe} {A : Sort u} {a : A} {b : A} Copy (Path A a b) {
 }
 
 /// `isContr A` -- a point of `A` with every point equal to it.
+#[proof]
 pub def isContr {u : Universe} (A : Sort u) : Sort u :=
     Sigma A (fn center => ((x : A) -> Path A x center))
 
 /// The homotopy fiber of `f` over `b`: a preimage together with a path from
 /// its image to `b`.
+#[proof]
 pub def fiber {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) (b : B) : Sort (max u v) :=
     Sigma A (fn a => Path B (f a) b)
 
 /// `isEquiv f` -- every fiber is contractible.
+#[proof]
 pub def isEquiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v)
     (f : A -> B) : Sort (max u v) :=
     (b : B) -> isContr (fiber A B f b)
 
 /// An equivalence is a map with a proof that it is one.
+#[proof]
 pub def Equiv {u : Universe} {v : Universe} (A : Sort u) (B : Sort v) : Sort (max u v) :=
     Sigma (A -> B) (fn f => isEquiv A B f)

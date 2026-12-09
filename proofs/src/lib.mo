@@ -9,12 +9,13 @@
 // the expensive half.
 //
 // The cubical primitives' declarations moved to the prelude
-// (`with Cubical { ... }` in init/src/prelude.mo), and the HoTT type formers
-// (`Path`/`isContr`/`fiber`/`isEquiv`/`Equiv`) to `proofs/src/equiv.mo`; nothing
-// under proofs/ declares either any more. The mathematical proof modules
-// (`paths`, `nat`, `list`, `vec` follow) get re-exported here as they land.
+// (`with Cubical { ... }` in init/src/prelude.mo). The HoTT type formers
+// (`Path`/`isContr`/`fiber`/`isEquiv`/`Equiv`) live in `init/src/equiv.mo`
+// and are reached as `init::equiv`; they are NOT re-exported here, because
+// `init`'s `Path` and `std::path`'s would collide. The mathematical proof
+// modules (`paths`, `nat`, `list`, `vec` follow) get re-exported here as
+// they land.
 
-pub use lib::equiv {*}
 pub use lib::paths {*}
 pub use lib::dependent {*}
 pub use lib::contract {*}

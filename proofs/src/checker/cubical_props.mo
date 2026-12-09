@@ -62,7 +62,7 @@ def cubical_decls_source : String :=
 
 /// `Sigma` and the library's own `Path`/`isContr`/`fiber`/`isEquiv`/
 /// `Equiv`, spelled as `init/src/prelude.mo` and (`Sigma`) as
-/// `proofs/src/equiv.mo` spell them.
+/// `init/src/equiv.mo` spell them.
 ///
 /// The `Glue` rule builds `w`'s type as the `Sigma`/`Pi`/`PathP` UNFOLDING
 /// of `Equiv` (it cannot name `Equiv` -- `proofs` is above the checker), so
@@ -1491,7 +1491,7 @@ def test_glue_w_type_has_the_shape_of_equiv : Bool :=
 /// (K2) and `whnf`'s delta left a def parameter unsubstituted under a
 /// `Term.pi` (K1). A third surfaced while writing it: `Similar` compares a
 /// bound variable's `DebugName`, so the kernel's inlined expansion names its
-/// variables exactly as `proofs/src/equiv.mo` does (`f`, `b`, `center`, `x`,
+/// variables exactly as `init/src/equiv.mo` does (`f`, `b`, `center`, `x`,
 /// `a`) -- see `equiv_is_contr`/`equiv_fiber`/`equiv_type`.
 #[test]
 def test_glue_w_type_matches_the_library_equiv_unfolding : Bool :=
