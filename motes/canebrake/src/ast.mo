@@ -1,0 +1,723 @@
+/// The surface AST: what a program says, with a byte span on every node.
+///
+/// This is SYNTAX, not semantics. There is no scope resolution here, no binding
+/// identifier, no distinction between a reference and a declaration name beyond
+/// what the grammar itself makes: `x = 1` and `var y = 1` both hold a `String`,
+/// and which one binds what is Phase 3's question. Keeping the AST free of
+/// resolution is what lets the parser be a pure function of the token list.
+///
+/// ## A node is a span PAIR, not a span-less constructor
+///
+/// `CbExpr` and `CbStmt` are structs holding `span` and `node`, rather than each
+/// constructor carrying a span argument. The reason is that every diagnostic
+/// needs a span and almost every construction site would have to thread it:
+/// `ex_binary`'s span is its left operand's start to its right operand's end, and
+/// getting that wrong at one of thirty sites is the likeliest bug in a parser.
+/// With the pair shape, `cb_ex` takes the node and the span at the ONE place a
+/// node is made, and `CbExpr.span` is a field read.
+///
+/// ## Why the shapes are what they are
+///
+/// * `ex_logical` is distinct from `ex_binary` even though `&&`/`||`/`??` are
+///   binary operators: they SHORT-CIRCUIT, so an evaluator must not evaluate the
+///   right operand eagerly.
+/// * `ex_num` carries `is_int` because the lexer already knows it: `typeof 1` is
+///   `"number"` either way, but `Object.prototype.toString` and the integer fast
+///   paths care.
+/// * `ex_member` carries `computed` rather than being two constructors: `a[b]`
+///   and `a.b` are the same operation with a different KEY SYNTAX.
+/// * `st_var`'s `kind` is `CbBindKind`, so a `for (const x of xs)` reuses the
+///   declarator shape a `const x = 1` builds.
+/// * A pattern is NOT an expression: declarations, parameters and `for`-heads
+///   hold `CbPat`, which is the restricted grammar. Conflating them would let the
+///   parser accept `var [a.b] = c`, which the spec rejects at parse time.
+///
+/// ## What is deliberately absent
+///
+/// Classes, modules, generators, `async`/`await`, destructuring patterns and
+/// optional chaining are Phase 2b. `src/parse.mo` refuses them at their own token
+/// as a positioned `cb_err_unsupported`, so no node for them is ever built and
+/// this file grows constructors rather than changing shape.
+use lib::error {CbSpan, CbSpan.span, CbSpan.start, CbSpan.end}
+use lib::string {CbStr}
+
+// ─── small enums ───
+
+/// `var`, `let` or `const`.
+pub type CbBindKind {
+    cb_bind_var,
+    cb_bind_let,
+    cb_bind_const,
+}
+
+pub def CbBindKind.name (k : CbBindKind) : String :=
+    match k {
+        CbBindKind.cb_bind_var => "var",
+        CbBindKind.cb_bind_let => "let",
+        CbBindKind.cb_bind_const => "const",
+    }
+
+/// Whether this kind is lexical (`let`/`const`), which is what the
+/// duplicate-declaration early error keys on: `var x; var x` is legal, `let x;
+/// let x` in one block is not.
+pub def CbBindKind.is_lexical (k : CbBindKind) : Bool :=
+    match k {
+        CbBindKind.cb_bind_var => false,
+        CbBindKind.cb_bind_let => true,
+        CbBindKind.cb_bind_const => true,
+    }
+
+/// An assignment (or compound-assignment) operator, `=` included.
+pub type CbAssignOp {
+    cb_assign_set,
+    cb_assign_add,
+    cb_assign_sub,
+    cb_assign_mul,
+    cb_assign_div,
+    cb_assign_mod,
+    cb_assign_exp,
+    cb_assign_shl,
+    cb_assign_shr,
+    cb_assign_ushr,
+    cb_assign_and,
+    cb_assign_or,
+    cb_assign_xor,
+    cb_assign_andand,
+    cb_assign_oror,
+    cb_assign_nullish,
+}
+
+pub def CbAssignOp.name (o : CbAssignOp) : String :=
+    match o {
+        CbAssignOp.cb_assign_set => "=",
+        CbAssignOp.cb_assign_add => "+=",
+        CbAssignOp.cb_assign_sub => "-=",
+        CbAssignOp.cb_assign_mul => "*=",
+        CbAssignOp.cb_assign_div => "/=",
+        CbAssignOp.cb_assign_mod => "%=",
+        CbAssignOp.cb_assign_exp => "**=",
+        CbAssignOp.cb_assign_shl => "<<=",
+        CbAssignOp.cb_assign_shr => ">>=",
+        CbAssignOp.cb_assign_ushr => ">>>=",
+        CbAssignOp.cb_assign_and => "&=",
+        CbAssignOp.cb_assign_or => "|=",
+        CbAssignOp.cb_assign_xor => "^=",
+        CbAssignOp.cb_assign_andand => "&&=",
+        CbAssignOp.cb_assign_oror => "||=",
+        CbAssignOp.cb_assign_nullish => "??=",
+    }
+
+/// A binary operator. `in` and `instanceof` are here rather than being special
+/// forms: they are relational for grouping, and the ONE place their identity
+/// matters (a `for..in` head may not be an `in` expression) is checked by the
+/// `for` parser reading the head's shape.
+pub type CbBinOp {
+    cb_bin_add,
+    cb_bin_sub,
+    cb_bin_mul,
+    cb_bin_div,
+    cb_bin_mod,
+    cb_bin_exp,
+    cb_bin_shl,
+    cb_bin_shr,
+    cb_bin_ushr,
+    cb_bin_and,
+    cb_bin_or,
+    cb_bin_xor,
+    cb_bin_eq,
+    cb_bin_ne,
+    cb_bin_strict_eq,
+    cb_bin_strict_ne,
+    cb_bin_lt,
+    cb_bin_gt,
+    cb_bin_le,
+    cb_bin_ge,
+    cb_bin_in,
+    cb_bin_instanceof,
+}
+
+pub def CbBinOp.name (o : CbBinOp) : String :=
+    match o {
+        CbBinOp.cb_bin_add => "+",
+        CbBinOp.cb_bin_sub => "-",
+        CbBinOp.cb_bin_mul => "*",
+        CbBinOp.cb_bin_div => "/",
+        CbBinOp.cb_bin_mod => "%",
+        CbBinOp.cb_bin_exp => "**",
+        CbBinOp.cb_bin_shl => "<<",
+        CbBinOp.cb_bin_shr => ">>",
+        CbBinOp.cb_bin_ushr => ">>>",
+        CbBinOp.cb_bin_and => "&",
+        CbBinOp.cb_bin_or => "|",
+        CbBinOp.cb_bin_xor => "^",
+        CbBinOp.cb_bin_eq => "==",
+        CbBinOp.cb_bin_ne => "!=",
+        CbBinOp.cb_bin_strict_eq => "===",
+        CbBinOp.cb_bin_strict_ne => "!==",
+        CbBinOp.cb_bin_lt => "<",
+        CbBinOp.cb_bin_gt => ">",
+        CbBinOp.cb_bin_le => "<=",
+        CbBinOp.cb_bin_ge => ">=",
+        CbBinOp.cb_bin_in => "in",
+        CbBinOp.cb_bin_instanceof => "instanceof",
+    }
+
+/// The short-circuiting operators, kept apart from `CbBinOp` because an
+/// evaluator must not evaluate their right operand unconditionally.
+pub type CbLogicOp {
+    cb_logic_and,
+    cb_logic_or,
+    /// `??`, which is NOT `||`: `0 ?? 1` is `0`.
+    cb_logic_nullish,
+}
+
+pub def CbLogicOp.name (o : CbLogicOp) : String :=
+    match o {
+        CbLogicOp.cb_logic_and => "&&",
+        CbLogicOp.cb_logic_or => "||",
+        CbLogicOp.cb_logic_nullish => "??",
+    }
+
+/// A prefix operator.
+pub type CbUnOp {
+    cb_un_typeof,
+    cb_un_void,
+    cb_un_delete,
+    cb_un_plus,
+    cb_un_neg,
+    cb_un_not,
+    cb_un_bitnot,
+}
+
+pub def CbUnOp.name (o : CbUnOp) : String :=
+    match o {
+        CbUnOp.cb_un_typeof => "typeof",
+        CbUnOp.cb_un_void => "void",
+        CbUnOp.cb_un_delete => "delete",
+        CbUnOp.cb_un_plus => "+",
+        CbUnOp.cb_un_neg => "-",
+        CbUnOp.cb_un_not => "!",
+        CbUnOp.cb_un_bitnot => "~",
+    }
+
+/// `++` or `--`, which exist as both a prefix and a postfix operator.
+pub type CbUpdateOp {
+    cb_update_inc,
+    cb_update_dec,
+}
+
+pub def CbUpdateOp.name (o : CbUpdateOp) : String :=
+    match o {
+        CbUpdateOp.cb_update_inc => "++",
+        CbUpdateOp.cb_update_dec => "--",
+    }
+
+// ─── patterns ───
+
+/// A BINDING target: what may appear to the left of `=` in a declaration, in a
+/// parameter list, and in a `for..in`/`of` head.
+///
+/// Distinct from `CbExpr` on purpose: conflating the two would let the parser
+/// accept `var [a.b] = c`, which the spec rejects at parse time. v1 has the
+/// identifier form; the array and object forms are Phase 2b, and
+/// `cb_pat_unsupported` exists so that phase grows this type rather than
+/// replacing it.
+pub type CbPat {
+    cb_pat_ident (name : String),
+    cb_pat_unsupported,
+}
+
+/// The name a simple pattern binds, if it binds one.
+pub def CbPat.name (p : CbPat) : String :=
+    match p {
+        CbPat.cb_pat_ident name => name,
+        CbPat.cb_pat_unsupported => "?",
+    }
+
+// ─── the expression node ───
+
+/// What an expression IS. The span lives on `CbExpr`, not here (see the module
+/// doc).
+pub type CbExprNode {
+    ex_ident (name : String),
+    ex_this,
+    ex_null,
+    ex_bool (value : Bool),
+    /// A numeric literal. `is_int` is the lexer's "no `.`, no exponent".
+    ex_num (value : F64) (is_int : Bool),
+    /// A string literal. The payload is code units (plan §4.1), so `"\uD800"` is
+    /// a legal one-unit string.
+    ex_str (value : CbStr),
+    /// A regex literal: pattern and flags undecoded. `motes/regex` owns the
+    /// grammar, not this AST.
+    ex_regex (pattern : String) (flags : String),
+    /// A template literal, tagged or not. `tag` is `none` for an untagged
+    /// template; the QUASIS are `n + 1` and the EXPRS are `n`.
+    ex_template (tag : Option CbExpr) (quasis : List CbStr) (exprs : List CbExpr),
+    ex_array (items : List CbExpr),
+    ex_object (props : List CbProp),
+    ex_unary (op : CbUnOp) (operand : CbExpr),
+    ex_update (op : CbUpdateOp) (prefix : Bool) (target : CbExpr),
+    ex_binary (op : CbBinOp) (lhs : CbExpr) (rhs : CbExpr),
+    ex_logical (op : CbLogicOp) (lhs : CbExpr) (rhs : CbExpr),
+    /// `cond ? then : else`
+    ex_cond (cond : CbExpr) (then_ : CbExpr) (else_ : CbExpr),
+    ex_assign (op : CbAssignOp) (target : CbExpr) (value : CbExpr),
+    /// `a, b`, from the comma operator.
+    ex_seq (items : List CbExpr),
+    /// `obj.key` (`computed` false) or `obj[key]` (`computed` true).
+    ex_member (obj : CbExpr) (key : CbExpr) (computed : Bool),
+    ex_call (callee : CbExpr) (args : List CbExpr),
+    /// `new F(args)`, and `new F` with no argument list: `args` is then empty and
+    /// `parens` false, which keeps `new F()` from rendering as `new F`.
+    ex_new (callee : CbExpr) (args : List CbExpr) (parens : Bool),
+    /// A function expression. `name` is `none` for an anonymous one.
+    ex_function (name : Option String) (params : List CbParam) (body : List CbStmt),
+    /// An arrow function. The body is an EXPRESSION for `x => x + 1` and a
+    /// statement list for `x => { return x; }`.
+    ex_arrow (params : List CbParam) (expr_body : Option CbExpr) (block_body : List CbStmt),
+    /// `...x`, in an argument list or an array literal.
+    ex_spread (value : CbExpr),
+}
+
+/// An expression: the span it covers and what it is.
+pub struct CbExpr {
+    span : CbSpan,
+    node : CbExprNode,
+}
+
+pub def CbExpr.span (e : CbExpr) : CbSpan := e.span
+
+pub def CbExpr.node (e : CbExpr) : CbExprNode := e.node
+
+pub def cb_ex (node : CbExprNode) (span : CbSpan) : CbExpr :=
+    let e : CbExpr := { span := span, node := node } in e
+
+// ─── the statement node ───
+
+/// What a statement IS.
+pub type CbStmtNode {
+    /// An expression statement. `directive` is `some` for a directive-prologue
+    /// entry (`"use strict"`), which is the one place an expression statement is
+    /// not really an expression.
+    st_expr (expr : CbExpr) (directive : Option String),
+    st_var (kind : CbBindKind) (decls : List CbDeclarator),
+    st_func (name : String) (params : List CbParam) (body : List CbStmt),
+    st_block (body : List CbStmt),
+    st_if (cond : CbExpr) (then_ : CbStmt) (else_ : Option CbStmt),
+    st_while (cond : CbExpr) (body : CbStmt),
+    st_do (body : CbStmt) (cond : CbExpr),
+    st_for (head : CbForHead) (body : CbStmt),
+    st_switch (disc : CbExpr) (cases : List CbCase),
+    st_try (block : List CbStmt) (param : Option CbPat) (handler : Option (List CbStmt))
+        (finalizer : Option (List CbStmt)),
+    st_throw (value : CbExpr),
+    st_return (value : Option CbExpr),
+    st_break (label : Option String),
+    st_continue (label : Option String),
+    st_labeled (label : String) (body : CbStmt),
+    st_empty,
+    st_debugger,
+}
+
+/// A statement: the span it covers and what it is.
+pub struct CbStmt {
+    span : CbSpan,
+    node : CbStmtNode,
+}
+
+pub def CbStmt.span (s : CbStmt) : CbSpan := s.span
+
+pub def CbStmt.node (s : CbStmt) : CbStmtNode := s.node
+
+pub def cb_stmt (node : CbStmtNode) (span : CbSpan) : CbStmt :=
+    let s : CbStmt := { span := span, node := node } in s
+
+// ─── the pieces of a statement ───
+
+/// One `key: value` member of an object literal.
+///
+/// `key` is the name a dot-writable member has; `key_expr` is set instead for a
+/// computed key (`{ [k]: v }`). Exactly one is present.
+pub struct CbProp {
+    key : Option String,
+    key_expr : Option CbExpr,
+    value : CbExpr,
+    /// `true` for a shorthand `{ x }`.
+    shorthand : Bool,
+    span : CbSpan,
+}
+
+/// One parameter. `default` is its initializer; `rest` marks `...xs`.
+pub struct CbParam {
+    pat : CbPat,
+    default : Option CbExpr,
+    rest : Bool,
+    span : CbSpan,
+}
+
+/// One `case` arm of a `switch`.
+pub struct CbCase {
+    /// `none` for `default:`.
+    test : Option CbExpr,
+    body : List CbStmt,
+    span : CbSpan,
+}
+
+/// A `for` head: the three shapes the grammar has.
+pub type CbForHead {
+    /// `for (init; test; update)`. `init_var` is the declaration form, which
+    /// shares `CbDeclarator` with `st_var`; `init_expr` is the expression form.
+    /// At most one of the two is present, which is an invariant the `for` parser
+    /// keeps by construction.
+    cb_for_classic (init_var : Option (Pair CbBindKind (List CbDeclarator)))
+        (init_expr : Option CbExpr)
+        (test : Option CbExpr)
+        (update : Option CbExpr),
+    /// `for (x in obj)` / `for (var x in obj)`
+    cb_for_in (kind : Option CbBindKind) (target : CbPat) (object : CbExpr),
+    /// `for (x of xs)`
+    cb_for_of (kind : Option CbBindKind) (target : CbPat) (iterable : CbExpr),
+}
+
+/// One `name = init` in a declaration list.
+pub struct CbDeclarator {
+    pat : CbPat,
+    init : Option CbExpr,
+    span : CbSpan,
+}
+
+/// A whole program: the statements and the span they cover.
+pub struct CbScript {
+    body : List CbStmt,
+    span : CbSpan,
+    /// Whether the whole program is strict code: a `"use strict"` directive
+    /// makes it so. Every strict-mode early error reads this flag.
+    strict : Bool,
+}
+
+// ─── rendering, for golden tests ───
+
+/// A compact S-expression for the parser's golden tests, in the spirit of
+/// `RxAst.render`: `(bin + (ident a) (num 1))`. Parentheses are spelled `(paren
+/// e)` only where the parse TREE differs from the unparenthesised one, which is
+/// what makes a golden file catch a precedence bug.
+#[terminating]
+pub def CbExpr.render (e : CbExpr) : String :=
+    match e.node {
+        CbExprNode.ex_ident name => String.concat "ident " name,
+        CbExprNode.ex_this => "this",
+        CbExprNode.ex_null => "null",
+        CbExprNode.ex_bool b => if b then "true" else "false",
+        CbExprNode.ex_num v is_int =>
+            if is_int then String.concat "int " (F64.to_string v)
+            else String.concat "num " (F64.to_string v),
+        CbExprNode.ex_str s => "str",
+        CbExprNode.ex_regex p f => String.concat "/" (String.concat p (String.concat "/" f)),
+        CbExprNode.ex_template tag quasis exprs =>
+            String.concat "(tmpl "
+                (String.concat (render_opt_expr tag)
+                    (String.concat " " (render_list CbExpr.render exprs))),
+        CbExprNode.ex_array items => String.concat_list ["(arr ", render_list CbExpr.render items, ")"],
+        CbExprNode.ex_object props => String.concat_list ["(obj ", render_list render_prop props, ")"],
+        CbExprNode.ex_unary op operand =>
+            String.concat_list ["(un ", CbUnOp.name op, " ", CbExpr.render operand, ")"],
+        CbExprNode.ex_update op prefix target =>
+            String.concat_list ["(upd ", CbUpdateOp.name op, if prefix then " pre " else " post ",
+                CbExpr.render target, ")"],
+        CbExprNode.ex_binary op lhs rhs =>
+            String.concat_list ["(bin ", CbBinOp.name op, " ", CbExpr.render lhs, " ",
+                CbExpr.render rhs, ")"],
+        CbExprNode.ex_logical op lhs rhs =>
+            String.concat_list ["(log ", CbLogicOp.name op, " ", CbExpr.render lhs, " ",
+                CbExpr.render rhs, ")"],
+        CbExprNode.ex_cond c t f =>
+            String.concat_list ["(cond ", CbExpr.render c, " ", CbExpr.render t, " ",
+                CbExpr.render f, ")"],
+        CbExprNode.ex_assign op target value =>
+            String.concat_list ["(assign ", CbAssignOp.name op, " ", CbExpr.render target, " ",
+                CbExpr.render value, ")"],
+        CbExprNode.ex_seq items => String.concat_list ["(seq ", render_list CbExpr.render items, ")"],
+        CbExprNode.ex_member obj key computed =>
+            String.concat_list ["(", if computed then "idx " else "dot ", CbExpr.render obj, " ",
+                CbExpr.render key, ")"],
+        CbExprNode.ex_call callee args =>
+            String.concat_list ["(call ", CbExpr.render callee, " ", render_list CbExpr.render args,
+                ")"],
+        CbExprNode.ex_new callee args parens =>
+            String.concat_list ["(new ", CbExpr.render callee, " ",
+                render_list CbExpr.render args, if parens then " )" else " noargs)"],
+        CbExprNode.ex_function name params body =>
+            String.concat_list ["(fn ", render_opt_name name, " [", render_list render_param params,
+                "] ", render_list CbStmt.render body, ")"],
+        CbExprNode.ex_arrow params expr_body block_body =>
+            String.concat_list ["(arrow [", render_list render_param params, "] ",
+                render_opt_expr expr_body, " ", render_list CbStmt.render block_body, ")"],
+        CbExprNode.ex_spread value => String.concat_list ["(spread ", CbExpr.render value, ")"],
+    }
+
+#[terminating]
+pub def CbStmt.render (s : CbStmt) : String :=
+    match s.node {
+        CbStmtNode.st_expr expr directive =>
+            String.concat_list ["expr ", CbExpr.render expr,
+                (match directive { Option.some d => String.concat " dir:" d, Option.none => "" })],
+        CbStmtNode.st_var kind decls =>
+            String.concat_list ["(", CbBindKind.name kind, " ",
+                render_list render_declarator decls, ")"],
+        CbStmtNode.st_func name params body =>
+            String.concat_list ["(func ", name, " [", render_list render_param params, "] ",
+                render_list CbStmt.render body, ")"],
+        CbStmtNode.st_block body => String.concat_list ["(block ", render_list CbStmt.render body, ")"],
+        CbStmtNode.st_if c t f =>
+            String.concat_list ["(if ", CbExpr.render c, " ", CbStmt.render t, " ",
+                match f { Option.some e => CbStmt.render e, Option.none => "_" }, ")"],
+        CbStmtNode.st_while c b =>
+            String.concat_list ["(while ", CbExpr.render c, " ", CbStmt.render b, ")"],
+        CbStmtNode.st_do b c =>
+            String.concat_list ["(do ", CbStmt.render b, " ", CbExpr.render c, ")"],
+        CbStmtNode.st_for head body =>
+            String.concat_list ["(for ", render_head head, " ", CbStmt.render body, ")"],
+        CbStmtNode.st_switch d cases =>
+            String.concat_list ["(switch ", CbExpr.render d, " ", render_list render_case cases, ")"],
+        CbStmtNode.st_try block param handler finalizer =>
+            String.concat_list ["(try ", render_list CbStmt.render block, " ",
+                render_opt_pat param, " ", render_opt_stmts handler, " ",
+                render_opt_stmts finalizer, ")"],
+        CbStmtNode.st_throw v => String.concat_list ["(throw ", CbExpr.render v, ")"],
+        CbStmtNode.st_return v => String.concat_list ["(return ", render_opt_expr v, ")"],
+        CbStmtNode.st_break l => String.concat_list ["(break ", render_opt_name l, ")"],
+        CbStmtNode.st_continue l => String.concat_list ["(continue ", render_opt_name l, ")"],
+        CbStmtNode.st_labeled l b =>
+            String.concat_list ["(label ", l, " ", CbStmt.render b, ")"],
+        CbStmtNode.st_empty => "empty",
+        CbStmtNode.st_debugger => "debugger",
+    }
+
+def render_opt_name (n : Option String) : String :=
+    match n {
+        Option.some s => s,
+        Option.none => "_",
+    }
+
+def render_opt_pat (p : Option CbPat) : String :=
+    match p {
+        Option.some pat => CbPat.name pat,
+        Option.none => "_",
+    }
+
+#[terminating]
+def render_opt_expr (e : Option CbExpr) : String :=
+    match e {
+        Option.some x => CbExpr.render x,
+        Option.none => "_",
+    }
+
+#[terminating]
+def render_opt_stmts (b : Option (List CbStmt)) : String :=
+    match b {
+        Option.some ss => String.concat_list ["[", render_list CbStmt.render ss, "]"],
+        Option.none => "_",
+    }
+
+def render_list {A : Type} (f : A -> String) (xs : List A) : String :=
+    cb_render_list f xs List.empty
+
+#[terminating]
+def cb_render_list {A : Type} (f : A -> String) (xs : List A) (acc : List String) : String :=
+    match xs {
+        List.empty => String.concat_list (List.reverse acc),
+        List.cons x rest => cb_render_list f rest (List.cons (f x) acc),
+    }
+
+#[terminating]
+def render_prop (p : CbProp) : String :=
+    match p {
+        { key, value, shorthand, .. } =>
+            String.concat_list [render_opt_name key, ":", CbExpr.render value,
+                if shorthand then " sh" else ""],
+    }
+
+#[terminating]
+def render_param (p : CbParam) : String :=
+    match p {
+        { pat, default, rest, .. } =>
+            String.concat_list [if rest then "..." else "", CbPat.name pat,
+                match default {
+                    Option.some d => String.concat "=" (CbExpr.render d),
+                    Option.none => "",
+                }],
+    }
+
+#[terminating]
+def render_declarator (d : CbDeclarator) : String :=
+    match d {
+        { pat, init, .. } =>
+            String.concat_list [CbPat.name pat,
+                match init {
+                    Option.some i => String.concat "=" (CbExpr.render i),
+                    Option.none => "",
+                }],
+    }
+
+#[terminating]
+def render_case (c : CbCase) : String :=
+    match c {
+        { test, body, .. } =>
+            String.concat_list ["case ", render_opt_expr test, " ", render_list CbStmt.render body],
+    }
+
+#[terminating]
+def render_head (h : CbForHead) : String :=
+    match h {
+        CbForHead.cb_for_classic iv ie t u =>
+            String.concat_list ["classic ", render_opt_var iv, " ", render_opt_expr ie, " ",
+                render_opt_expr t, " ", render_opt_expr u],
+        CbForHead.cb_for_in kind target obj =>
+            String.concat_list ["in ", render_opt_kind kind, CbPat.name target, " ",
+                CbExpr.render obj],
+        CbForHead.cb_for_of kind target it =>
+            String.concat_list ["of ", render_opt_kind kind, CbPat.name target, " ",
+                CbExpr.render it],
+    }
+
+def render_opt_kind (k : Option CbBindKind) : String :=
+    match k {
+        Option.some b => String.concat (CbBindKind.name b) " ",
+        Option.none => "",
+    }
+
+def render_opt_var (v : Option (Pair CbBindKind (List CbDeclarator))) : String :=
+    match v {
+        Option.some p => render_var_pair p,
+        Option.none => "_",
+    }
+
+/// The pair arrives as a parameter so its halves are named once each (a pattern
+/// binder is affine).
+def render_var_pair (p : Pair CbBindKind (List CbDeclarator)) : String :=
+    match p {
+        Pair.pair kind decls =>
+            String.concat (CbBindKind.name kind)
+                (String.concat " " (render_list render_declarator decls)),
+    }
+
+/// A whole program, one statement per line.
+#[terminating]
+pub def CbScript.render (s : CbScript) : String :=
+    String.concat_list (List.map (fn (st : CbStmt) => String.concat (CbStmt.render st) "\n") s.body)
+
+// ─── Copy ───
+//
+// The AST is immutable and routinely aliased: a node is read to build its parent
+// and then read again to record its span, a statement's body is walked by the
+// early-error pass and again by Phase 3. So every node type is `Copy`, and the
+// duplicate is the same pointer rather than a deep copy -- the type is
+// Region-classified (it holds `List`s and `CbStr`, both of which are handles), so
+// the alias is never freed individually. This is the same argument
+// `init/src/meta.mo` makes for its `Expr`, and `#[derive Copy]` cannot be used for
+// exactly that reason: its body needs `Copy` on the recursive and list fields.
+
+pub instance Copy CbExpr {
+    def copy (e : CbExpr) : Pair CbExpr CbExpr := Pair.pair e e
+}
+
+pub instance Copy CbStmt {
+    def copy (s : CbStmt) : Pair CbStmt CbStmt := Pair.pair s s
+}
+
+pub instance Copy CbExprNode {
+    def copy (n : CbExprNode) : Pair CbExprNode CbExprNode := Pair.pair n n
+}
+
+pub instance Copy CbStmtNode {
+    def copy (n : CbStmtNode) : Pair CbStmtNode CbStmtNode := Pair.pair n n
+}
+
+pub instance Copy CbPat {
+    def copy (p : CbPat) : Pair CbPat CbPat := Pair.pair p p
+}
+
+pub instance Copy CbBindKind {
+    def copy (k : CbBindKind) : Pair CbBindKind CbBindKind := Pair.pair k k
+}
+
+pub instance Copy CbAssignOp {
+    def copy (o : CbAssignOp) : Pair CbAssignOp CbAssignOp := Pair.pair o o
+}
+
+pub instance Copy CbBinOp {
+    def copy (o : CbBinOp) : Pair CbBinOp CbBinOp := Pair.pair o o
+}
+
+pub instance Copy CbLogicOp {
+    def copy (o : CbLogicOp) : Pair CbLogicOp CbLogicOp := Pair.pair o o
+}
+
+pub instance Copy CbUnOp {
+    def copy (o : CbUnOp) : Pair CbUnOp CbUnOp := Pair.pair o o
+}
+
+pub instance Copy CbUpdateOp {
+    def copy (o : CbUpdateOp) : Pair CbUpdateOp CbUpdateOp := Pair.pair o o
+}
+
+pub instance Copy CbProp {
+    def copy (p : CbProp) : Pair CbProp CbProp := Pair.pair p p
+}
+
+pub instance Copy CbParam {
+    def copy (p : CbParam) : Pair CbParam CbParam := Pair.pair p p
+}
+
+pub instance Copy CbCase {
+    def copy (c : CbCase) : Pair CbCase CbCase := Pair.pair c c
+}
+
+pub instance Copy CbForHead {
+    def copy (h : CbForHead) : Pair CbForHead CbForHead := Pair.pair h h
+}
+
+pub instance Copy CbDeclarator {
+    def copy (d : CbDeclarator) : Pair CbDeclarator CbDeclarator := Pair.pair d d
+}
+
+pub instance Copy CbScript {
+    def copy (s : CbScript) : Pair CbScript CbScript := Pair.pair s s
+}
+
+/// `Clone` alongside `Copy`: a few call sites hold an `Option CbExpr` or a
+/// `List CbStmt` and need a value they can name twice, and `Clone (Option A)` is
+/// the standard route. The clone is the same pointer for the same reason `Copy`'s
+/// duplicate is -- this tree is immutable and Region-classified.
+pub instance Clone CbExpr {
+    def clone (e : Shared CbExpr) : CbExpr := Shared.get e
+}
+
+pub instance Clone CbStmt {
+    def clone (s : Shared CbStmt) : CbStmt := Shared.get s
+}
+
+pub instance Clone CbPat {
+    def clone (p : Shared CbPat) : CbPat := Shared.get p
+}
+
+pub instance Clone CbBindKind {
+    def clone (k : Shared CbBindKind) : CbBindKind := Shared.get k
+}
+
+pub instance Clone CbDeclarator {
+    def clone (d : Shared CbDeclarator) : CbDeclarator := Shared.get d
+}
+
+pub instance Clone CbParam {
+    def clone (p : Shared CbParam) : CbParam := Shared.get p
+}
+
+pub instance Clone CbProp {
+    def clone (p : Shared CbProp) : CbProp := Shared.get p
+}
+
+pub instance Clone CbCase {
+    def clone (c : Shared CbCase) : CbCase := Shared.get c
+}
