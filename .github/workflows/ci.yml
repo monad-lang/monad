@@ -581,11 +581,14 @@ jobs:
     runs-on: [self-hosted, linux, monad-heavy]
     needs: changes
     if: needs.changes.outputs.compiler == 'true'
-    # The sweep is ~40 minutes over the full corpus at the CI shard count, plus
-    # the checkout and the compiler store hit. 75 keeps headroom for a loaded
-    # runner without becoming a deadline, the same trade `compiler-checks`
-    # makes at 120 for a strictly larger job.
-    timeout-minutes: 75
+    # MEASURED, not guessed. On run 48447200437 the eight shards' walls were
+    # 387s 387s 3627s 698s 3953s 698s 332s 698s -- and the 3627s/3953s pair were
+    # shards that got SIGKILLed, so they are floors, not durations. The first
+    # number I chose here was 75 and the sweep used ~67 before finishing its
+    # shards; `compiler-checks` (which hosted this sweep before it was
+    # extracted) carries 120. 120 is the one duration this job has actually
+    # been measured against end to end.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
         with:
@@ -598,8 +601,36 @@ jobs:
           nix develop --no-pure-eval --accept-flake-config \
             --profile "$HOME/.monad-ci-devshell" -c scripts/monadup default
 
+      # MEASURE, do not assume. `ci-cpu-budget.sh` is the documented way CI
+      # decides MONAD_SWEEP_JOBS, and it exports it through GITHUB_ENV, so this
+      # step's answer reaches the sweep step below. `compiler-checks` runs it
+      # for the same reason; the first version of THIS job did not, so it fell
+      # back to the script's own default and nothing in the log said what the
+      # runner's budget was.
+      - name: Settle the CPU budget
+        run: |
+          echo "host nproc (affinity-aware, outside the dev shell): $(nproc)"
+          nix develop --no-pure-eval --accept-flake-config -c \
+            scripts/ci-cpu-budget.sh
+
       - name: Corpus test sweep (self-hosted)
         continue-on-error: true
+        env:
+          # THE SHARDS x JOBS OVERSHIPSCRIPTION IS THE BUG. `check-monad-tests.sh`
+          # runs `MONAD_SWEEP_JOBS` shard PROCESSES, each running up to
+          # `MONAD_TEST_JOBS` test FIBERS, so the sweep's concurrency is the
+          # product. Its own header says the two knobs are "ALTERNATIVES, not
+          # multipliers" and names `4 x 4` (16-way on 4-8 cores) as "the shape
+          # to avoid". The first run of this job left MONAD_TEST_JOBS at its
+          # default of 4 while `ci-cpu-budget.sh` set 8 shards -- 32-way
+          # co-tenancy -- and 6 of the 8 shards were SIGKILLed (`exit 137`),
+          # each at a DIFFERENT file (192, 193, 194, 197 of ~193), which is why
+          # this is concurrency and not one pathological file.
+          #
+          # One fiber per shard is the documented shape: one process per core,
+          # no fiber co-tenancy on top. It costs the intra-process warm-cache
+          # sharing, which the shard split already gives up.
+          MONAD_TEST_JOBS: "1"
         run: |
           nix develop "$HOME/.monad-ci-devshell" -c \
             env MONAD_BIN="$MONAD_CI_BIN" \
