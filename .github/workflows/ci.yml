@@ -565,15 +565,19 @@ jobs:
   # `MONAD_BOOTSTRAP_DIR` -- NOT `MONAD_TARGET_DIR`, which the sweep silently
   # ignores -- gives it a target dir of its own.
   #
-  # `continue-on-error` because the gate has no clean baseline yet: it has not
-  # run for long enough, and making it blocking on day one would fail every PR
-  # for reasons none of them caused. Measured locally with this tree's
-  # compiler: `lang/src/module.mo` 181/189 (before this branch repaired four of
-  # those) and `slow_tests/src/view_type_tests.mo` fails
-  # `test_a_linear_producing_function_is_accepted`. Deleting the line flips it
-  # to blocking, and that should happen once the sweep is green on `main` --
-  # a permanently non-blocking gate is how a corpus rots, which is the bug this
-  # job exists to fix.
+  # `continue-on-error` because the gate has no clean baseline yet. Two runs
+  # with the full corpus report 2853/2876 tests passing, and the failures are
+  # NOT this branch's: verified against the installed nightly (which predates
+  # the branch) as a control, `codegen/src/validate.mo` reports the same 3
+  # "expected String, found Identifier" errors, `infer_tests` the same 7
+  # unelaboratable decls, and `affine::test_check_binders_go_uses_declared`
+  # 37/38. Some are also context-dependent rather than wrong: the four
+  # `core_eval_lang_tests` if-without-`do` failures are ZERO when that file is
+  # run on its own with either compiler, so they need triage, not a fix.
+  #
+  # Deleting the `continue-on-error` line flips it to blocking, and that should
+  # happen once the sweep is green on `main` -- a permanently non-blocking gate
+  # is how a corpus rots, which is the bug this job exists to fix.
   #
   # REQUIRED CHECKS: while it is non-blocking it must NOT be added to branch
   # protection. Once flipped, add it.
@@ -581,13 +585,11 @@ jobs:
     runs-on: [self-hosted, linux, monad-heavy]
     needs: changes
     if: needs.changes.outputs.compiler == 'true'
-    # MEASURED, not guessed. On run 48447200437 the eight shards' walls were
-    # 387s 387s 3627s 698s 3953s 698s 332s 698s -- and the 3627s/3953s pair were
-    # shards that got SIGKILLed, so they are floors, not durations. The first
-    # number I chose here was 75 and the sweep used ~67 before finishing its
-    # shards; `compiler-checks` (which hosted this sweep before it was
-    # extracted) carries 120. 120 is the one duration this job has actually
-    # been measured against end to end.
+    # MEASURED. Two runs with the full corpus: 75 minutes was too tight (the
+    # sweep alone used ~67), and the shard walls reach 4458s = 74 minutes on a
+    # loaded runner. `compiler-checks`, which hosted this sweep before it was
+    # extracted, carries 120; that is the only duration this corpus has been
+    # measured against end to end, so it is the one used here.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -616,20 +618,24 @@ jobs:
       - name: Corpus test sweep (self-hosted)
         continue-on-error: true
         env:
-          # THE SHARDS x JOBS OVERSHIPSCRIPTION IS THE BUG. `check-monad-tests.sh`
-          # runs `MONAD_SWEEP_JOBS` shard PROCESSES, each running up to
-          # `MONAD_TEST_JOBS` test FIBERS, so the sweep's concurrency is the
-          # product. Its own header says the two knobs are "ALTERNATIVES, not
-          # multipliers" and names `4 x 4` (16-way on 4-8 cores) as "the shape
-          # to avoid". The first run of this job left MONAD_TEST_JOBS at its
-          # default of 4 while `ci-cpu-budget.sh` set 8 shards -- 32-way
-          # co-tenancy -- and 6 of the 8 shards were SIGKILLed (`exit 137`),
-          # each at a DIFFERENT file (192, 193, 194, 197 of ~193), which is why
-          # this is concurrency and not one pathological file.
+          # The sweep's concurrency is `MONAD_SWEEP_JOBS` shard PROCESSES each
+          # running up to `MONAD_TEST_JOBS` fibers, i.e. the PRODUCT.
+          # `check-monad-tests.sh`'s header calls the two knobs "ALTERNATIVES,
+          # not multipliers" and names `4 x 4` as the shape to avoid; the first
+          # version of this job left this at its default 4 on top of 8 shards.
+          # One fiber per shard is the documented shape.
           #
-          # One fiber per shard is the documented shape: one process per core,
-          # no fiber co-tenancy on top. It costs the intra-process warm-cache
-          # sharing, which the shard split already gives up.
+          # CORRECTION (2026-12-10, second run): that change did NOT stop the
+          # `exit 137` shards -- run 48447200437 and the next one are
+          # IDENTICAL, shard for shard and status for status. So `137` is not
+          # oversubscription, and the earlier claim that it was an OOM kill is
+          # also wrong: the biggest file (`cli/src/main.mo`) peaks at 984 MB
+          # and eight concurrent ones sample at ~1.5 GB on a 32 GB runner.
+          # What the transcript actually shows is that the shards COMPLETED
+          # their file lists (progress reached `193/193`) and the whole corpus
+          # ran (2853/2876 tests), so `137` is the runner's own exit status
+          # after a red file, not a kill. One fibre per shard stays because it
+          # is the documented shape either way -- not because it fixed that.
           MONAD_TEST_JOBS: "1"
         run: |
           nix develop "$HOME/.monad-ci-devshell" -c \
