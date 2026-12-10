@@ -17,13 +17,13 @@
 //
 // AGENTS.md says `init` may not take that escape -- `proofs/` may, via
 // `[host] verify = "declarations"` in its own mote.toml -- so this one site is
-// a KNOWN, DELIBERATE exception. It is exempted from the retirement notice by
-// `lang/src/typecheck/affine.mo`'s `is_equiv_path_holdout` (matched on this
-// file's path AND the def name, so no other `Path` is silenced), because
-// `init` is a promoted mote that the affine closure gate requires to report
-// zero diagnostics. It is retired by giving the Rust host cubical support, not
-// by dropping the attribute: without it `monad-rs check init` fails at `Path`,
-// and that sweep is CI's `pre-commit-checks` corpus gate.
+// a KNOWN, DELIBERATE exception. It is invisible to the affine rule now: the
+// `#[proof]`-on-a-def retirement notice and the `is_equiv_path_holdout`
+// exemption that suppressed it were both deleted once the corpus migrated, so
+// nothing in `lang/typecheck/affine.mo` reads the attribute any more. What
+// still needs it is the HOST. It is retired by giving the Rust host cubical
+// support, not by dropping the attribute: without it `monad-rs check init`
+// fails at `Path`, and that sweep is CI's `pre-commit-checks` corpus gate.
 //
 // `Path` is deliberately NOT re-exported from `init/src/lib.mo`: its `Path`
 // would be ambient and collide with `std::path`'s (`slow_tests/src/
