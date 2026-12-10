@@ -207,7 +207,12 @@ def cb_skip_trivia (l : CbLex) : Result CbError CbLex :=
 
 #[terminating]
 def cb_skip_trivia_byte (l : CbLex) (b : U8) : Result CbError CbLex :=
-    if cb_is_ascii_space b then cb_skip_trivia (cb_lex_move l (l.pos + 1i64))
+    // A SPACE must not forget a newline already crossed: `return\n  1` has a line
+    // terminator before the `1`, and whether the parser inserts a semicolon there
+    // decides between `return;` and `return 1`. `cb_lex_move` clears the flag
+    // because it belongs to the token just built, so the trivia loop carries it
+    // forward explicitly instead.
+    if cb_is_ascii_space b then cb_skip_trivia (cb_lex_to l (l.pos + 1i64) l.newline)
     else if U8.beq b 10u8 then cb_skip_trivia (cb_lex_cross l (l.pos + 1i64))
     else if U8.beq b 13u8 then cb_skip_trivia (cb_lex_cross l (cb_crlf_end l.src l.pos))
     else if U8.beq b 47u8 then cb_skip_slash l

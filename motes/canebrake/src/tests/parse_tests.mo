@@ -266,6 +266,14 @@ def test_asi_return_ends_at_a_newline : Bool :=
 def test_asi_return_keeps_a_value_on_the_same_line : Bool :=
     is_tree "function f() { return 1 }" "(func f [] (return int 1) )"
 
+/// The same rule with INDENTATION after the newline, which is what real code looks
+/// like. A trivia loop that skips a space by clearing the newline flag parses this as
+/// `return 1`, so the indented form is pinned separately from the flush one above.
+#[test]
+def test_asi_return_ends_at_an_indented_newline : Bool :=
+    is_tree "function f() { return\n    1 }" "(func f [] (return _) expr int 1 )" &&
+    is_tree "function f() { return\n  1 }" "(func f [] (return _) expr int 1 )"
+
 /// A postfix `++` must be on its operand's line; across one it becomes a prefix on the
 /// next statement.
 #[test]
@@ -333,6 +341,31 @@ def test_a_generator_is_refused : Bool :=
 #[test]
 def test_a_destructuring_pattern_is_refused : Bool :=
     is_unsupported "var [a] = b;" && is_unsupported "var {a} = b;"
+
+// `async` is context-sensitive: the lexer leaves it an identifier, so the parser is
+// the only place that can name the construct. Both forms must be refused as
+// `unsupported` (7), not as a stray "expected `;`" (3).
+#[test]
+def test_an_async_function_is_refused : Bool :=
+    is_unsupported "async function f() { }"
+
+#[test]
+def test_an_async_arrow_is_refused : Bool :=
+    is_unsupported "var f = async () => 1;" && is_unsupported "var f = async x => x;"
+
+/// And the other half: `async` NOT followed by a function or arrow is an ordinary
+/// identifier, which is why it cannot simply be refused at the token.
+#[test]
+def test_async_remains_a_legal_identifier : Bool :=
+    I64.beq (code_of "var async = 1;") 0i64
+        && I64.beq (code_of "async;") 0i64
+        && I64.beq (code_of "async = 1;") 0i64
+
+/// A line terminator after `async` ends the statement (ASI), so `async \n function`
+/// is an identifier statement followed by a function declaration -- not one construct.
+#[test]
+def test_a_newline_after_async_ends_the_statement : Bool :=
+    I64.beq (code_of "async \n function f() { }") 0i64
 
 // ─── the depth cap ───
 

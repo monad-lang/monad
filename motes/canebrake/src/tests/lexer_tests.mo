@@ -276,6 +276,16 @@ def test_a_block_comment_with_a_newline_sets_the_flag : Bool :=
 def test_a_line_comment_leaves_the_newline_for_the_next_token : Bool :=
     String.beq (newlines "a//x\nb") "ftf"
 
+/// INDENTATION after a line terminator must not erase it: `return\n  1` has a line
+/// terminator before the `1`, which is the difference between `return;` and
+/// `return 1`. The trivia loop skips a space without clearing the flag, so the case
+/// that separates "newline then indent" from "newline then token" is pinned here.
+#[test]
+def test_a_space_after_a_newline_keeps_the_flag : Bool :=
+    String.beq (newlines "a\n   b") "ftf" &&
+    String.beq (newlines "a\n\tb") "ftf" &&
+    String.beq (newlines "a\r\n  b") "ftf"
+
 #[test]
 def test_crlf_counts_once_and_still_sets_the_flag : Bool :=
     String.beq (newlines "a\r\nb") "ftf" && is_spans "a\r\nb" ["0..1", "3..4", "4..4"]

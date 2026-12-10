@@ -1116,12 +1116,45 @@ def cb_primary_kind (k : CbTokKind) (p : CbP) : ExStep :=
 def cb_primary_lit (node : CbExprNode) (p : CbP) : ExStep :=
     ExStep.ex_ok (cb_ex node (cb_peek_span p)) (cb_advance p)
 
-/// An identifier: a name, or an arrow's single parameter (`x => x`).
+/// An identifier: a name, an arrow's single parameter (`x => x`), or `async`
+/// introducing one of its two deferred forms.
+///
+/// `async` is NOT a keyword: the lexer leaves it an ordinary identifier because it
+/// is context-sensitive (`lexer.mo`), so the two constructs it can introduce are
+/// recognised HERE, where the following token is visible. Refusing it in
+/// `cb_primary_keyword` would be wrong, and refusing it unconditionally here would
+/// reject `var async = 1`, which is legal.
 #[terminating]
 def cb_primary_ident (name : String) (p : CbP) : ExStep :=
     if cb_tok_is_punct (cb_peek2 p) "=>" then
         ExStep.ex_err (cb_deferred_at (cb_peek_span p) "an arrow function")
+    else if cb_ident_starts_async name p then
+        ExStep.ex_err (cb_deferred_at (cb_peek_span p) cb_async_what)
     else cb_primary_lit (CbExprNode.ex_ident name) p
+
+/// The two forms `async` introduces, named once so the parser and its test agree.
+pub def cb_async_what : String := "an `async` function or arrow"
+
+/// Whether `name` is `async` used as the PREFIX of a function or arrow, which is the
+/// one position where it is not an ordinary identifier: `async function`, `async x =>
+/// ...`, `async (x) => ...`. `newline_before` is checked because ASI forbids a line
+/// terminator here -- `async \n function` is two statements, not one construct.
+#[terminating]
+def cb_ident_starts_async (name : String) (p : CbP) : Bool :=
+    if Bool.not (String.beq name "async") then false
+    else if CbTok.newline_before (cb_peek2 p) then false
+    else cb_tok_starts_async_operand (cb_peek2 p)
+
+/// Whether `t` can follow `async` in one of its two forms: the `function` keyword, or
+/// a parameter list / single parameter beginning an arrow.
+#[terminating]
+def cb_tok_starts_async_operand (t : CbTok) : Bool :=
+    match CbTok.kind t {
+        CbTokKind.cb_tk_keyword w => String.beq w "function",
+        CbTokKind.cb_tk_ident _ => true,
+        CbTokKind.cb_tk_punct s => String.beq s "(",
+        _ => false,
+    }
 
 /// A keyword that starts an expression, or a construct a later phase owns.
 #[terminating]

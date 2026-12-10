@@ -71,14 +71,52 @@ printf 'var x = 1 + 2;\n' >"$tmp/hello.js"
 [ -s "$tmp/run.out" ] && fail "a halting script printed to stdout: $(cat "$tmp/run.out")"
 
 echo "== canebrake: exit codes are per class =="
-"$tmp/canebrake" >"$tmp/usage.out" 2>&1 && fail "an empty invocation should be a usage error"
+# `|| code=$?` rather than `cmd; code=$?`: the script runs under `set -e`, so a bare
+# non-zero invocation would abort the run before the code could be read -- and every
+# invocation below is DELIBERATELY non-zero. `1` is the usage/trap class, and `2` is
+# reserved for LEX, so a typo must not read as a bad program (`main.mo`'s `refuse`).
+code=0
+"$tmp/canebrake" >"$tmp/usage.out" 2>&1 || code=$?
+[ "$code" -eq 1 ] || fail "an empty invocation should exit 1, got $code"
 grep -q 'usage:' "$tmp/usage.out" || fail "usage text missing: $(cat "$tmp/usage.out")"
 
-"$tmp/canebrake" bogus >"$tmp/bogus.out" 2>&1 && fail "an unknown verb should fail"
+code=0
+"$tmp/canebrake" bogus >"$tmp/bogus.out" 2>&1 || code=$?
+[ "$code" -eq 1 ] || fail "an unknown verb should exit 1, got $code"
 
-"$tmp/canebrake" run "$tmp/does-not-exist.js" >"$tmp/missing.out" 2>&1 \
-    && fail "a missing file should fail"
+code=0
+"$tmp/canebrake" run "$tmp/does-not-exist.js" >"$tmp/missing.out" 2>&1 || code=$?
+[ "$code" -eq 1 ] || fail "a missing file should exit 1, got $code"
 grep -q 'cannot read' "$tmp/missing.out" || fail "missing-file message: $(cat "$tmp/missing.out")"
+
+# The DIAGNOSTIC classes, which is the distinction the codes exist for: "your program
+# is wrong" (parse, 3) must not be reported as "this engine cannot run it" (unsupported,
+# 7). Both verbs that compile must agree on the code, and neither may answer 2 (lex) or
+# 1 (usage).
+printf 'var x = ;\n' >"$tmp/parse-error.js"
+for verb in parse run; do
+    code=0
+    "$tmp/canebrake" "$verb" "$tmp/parse-error.js" >"$tmp/pe.out" 2>&1 || code=$?
+    [ "$code" -eq 3 ] || fail "$verb: a parse error should exit 3, got $code: $(cat "$tmp/pe.out")"
+    grep -q 'parse error' "$tmp/pe.out" || fail "$verb: parse-error message: $(cat "$tmp/pe.out")"
+done
+
+printf 'class A {}\n' >"$tmp/deferred.js"
+for verb in parse run; do
+    code=0
+    "$tmp/canebrake" "$verb" "$tmp/deferred.js" >"$tmp/df.out" 2>&1 || code=$?
+    [ "$code" -eq 7 ] || fail "$verb: an unsupported construct should exit 7, got $code: $(cat "$tmp/df.out")"
+    grep -q 'not supported yet' "$tmp/df.out" || fail "$verb: deferred message: $(cat "$tmp/df.out")"
+done
+
+# A LEX error is 2, and must not be reachable from the classes above -- the point of the
+# distinct codes.
+printf 'var x = "unterminated\n' >"$tmp/lex-error.js"
+for verb in lex parse; do
+    code=0
+    "$tmp/canebrake" "$verb" "$tmp/lex-error.js" >"$tmp/lx.out" 2>&1 || code=$?
+    [ "$code" -eq 2 ] || fail "$verb: a lex error should exit 2, got $code: $(cat "$tmp/lx.out")"
+done
 
 echo "== canebrake: fuel is a bound, not a crash =="
 "$tmp/canebrake" run "$tmp/hello.js" --fuel 500 >/dev/null \

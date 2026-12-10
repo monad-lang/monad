@@ -38,6 +38,21 @@ def refuse (message : String) : IO I64 := do {
     return 1i64
 }
 
+/// A DIAGNOSTIC: the message, then the exit code its class owns.
+///
+/// This is the def that makes the header's contract true. A compile or lex failure is
+/// not a usage error, and a caller that only reads the code (`error.mo`'s whole point)
+/// must be able to tell a parse error (3) from an unsupported construct (7) -- which is
+/// the distinction `cb_err_unsupported` exists for.
+///
+/// The path is a parameter rather than a `String.concat` at the call site so the message
+/// and the code are decided together: `run` names a file, but the code must still be the
+/// CLASS's, not `refuse`'s blanket 1.
+def diagnosed (path : String) (e : CbError) : IO I64 := do {
+    let _w <- IO.println (prefixed path (CbError.render_message e));
+    return (CbError.exit_code e)
+}
+
 def dispatch (verb : String) (rest : List String) : IO I64 :=
     if String.beq verb "run" then run_file rest
     else if String.beq verb "lex" then show_file rest lex_source
@@ -74,30 +89,33 @@ def read_and_show (valid : Path) (path : String) (render : String -> CbShown) : 
 def show_rendered (source : String) (path : String) (render : String -> CbShown) : IO I64 := do {
     let shown := render source;
     let _w <- IO.println shown.text;
-    return (if shown.ok then 0i64 else 2i64)
+    return shown.code
 }
 
-/// A rendered result and whether it SUCCEEDED, so a diagnostic still exits non-zero:
-/// a `lex` or `parse` failure that exited 0 would be indistinguishable from a pass to
-/// any script that checks the code.
+/// A rendered result and whether it SUCCEEDED, plus the failure's exit code when it
+/// did not, so a `lex` or `parse` failure reports its own class rather than one
+/// catch-all code. A `lex` or `parse` failure that exited 0 would be indistinguishable
+/// from a pass to any script that checks the code.
 pub struct CbShown {
     text : String,
     ok : Bool,
+    code : I64,
 }
 
 /// The token list, one per line, then the EOF sentinel's kind. A lex failure is
-/// rendered with its position and reported at exit code 2.
+/// rendered with its position and reported at ITS class's exit code.
 def lex_source (source : String) : CbShown :=
     match cb_lex source {
-        Result.err e => cb_shown_err (CbError.render_message e),
+        Result.err e => cb_shown_err e,
         Result.ok toks => cb_shown_ok (cb_render_tokens toks List.empty),
     }
 
 def cb_shown_ok (text : String) : CbShown :=
-    let s : CbShown := { text := text, ok := true } in s
+    let s : CbShown := { text := text, ok := true, code := 0i64 } in s
 
-def cb_shown_err (text : String) : CbShown :=
-    let s : CbShown := { text := text, ok := false } in s
+/// A failure, carrying the class's exit code rather than a constant.
+def cb_shown_err (e : CbError) : CbShown :=
+    let s : CbShown := { text := CbError.render_message e, ok := false, code := CbError.exit_code e } in s
 
 /// The token list with its separators, in source order.
 #[terminating]
@@ -108,13 +126,14 @@ def cb_render_tokens (toks : List CbTok) (acc : List String) : String :=
     }
 
 /// The parse tree, one statement per line. A parse failure is rendered with its
-/// position.
+/// position, and reports the code its class owns (3 for a parse error, 7 for a
+/// construct a later phase owns).
 def parse_source (source : String) : CbShown :=
     match cb_lex source {
-        Result.err e => cb_shown_err (CbError.render_message e),
+        Result.err e => cb_shown_err e,
         Result.ok toks =>
             match cb_parse_tokens toks {
-                Result.err e => cb_shown_err (CbError.render_message e),
+                Result.err e => cb_shown_err e,
                 Result.ok script => cb_shown_ok (CbScript.render script),
             },
     }
@@ -155,7 +174,7 @@ def load_and_run (valid : Path) (path : String) (fuel : I64) : IO I64 := do {
 def execute (source : String) (path : String) (fuel : I64) : IO I64 := do {
     let compiled <- cb_compile source;
     match compiled {
-        Result.err e => refuse (prefixed path (CbError.render_message e)),
+        Result.err e => diagnosed path e,
         Result.ok program => run_program program fuel,
     }
 }
