@@ -121,7 +121,7 @@ env:
 #
 # `pre-commit-checks` needs only `changes`, and no ANSWER gates the job: every
 # run is still linted, rustfmt'd, clippy'd and doc-checked, so no required check
-# is left pending. The whole-corpus sweeps run in `compiler-checks`
+# is left pending. The whole-corpus sweeps run in `corpus-sweep`
 # (self-hosted) and `pre-commit-checks` (the Rust reference host).
 #
 # `compiler-checks` ENDS at building and pushing `.#monad`. The affine closure
@@ -538,48 +538,66 @@ jobs:
                  "${MONAD_HOME:-$HOME/.monad}/bin/monad" \
                  --promoted-only --no-commit-check --affine-only
 
-      # THE CORPUS TEST SWEEP. This is the only gate that runs the
-      # SELF-HOSTED checker over every `.mo` file in
-      # `scripts/check-monad-tests.sh`'s `corpus_dirs`, and nothing else in
-      # this workflow does:
-      #
-      #   * `compiler-checks` ends at building and pushing `.#monad`; the
-      #     sweep used to be among its last steps and moved out with the
-      #     ladder.
-      #   * `pre-commit-checks` runs `scripts/check-corpus.sh`, which is the
-      #     RUST HOST. The host does not enforce the affine usage rule at
-      #     all, so it cannot see a violation of it -- measured: 0 errors
-      #     over 1385 files there while the self-hosted checker reported 17
-      #     in `proofs/`.
-      #
-      # Without this step a rule only the self-hosted checker enforces is
-      # unenforced in CI, which is how `proofs/` sat red on a green branch.
-      # It rides HERE because the job already realized the tree's own
-      # compiler (`MONAD_CI_BIN`, from `tree-compiler` above) -- no second
-      # self-compile, and `MONAD_BIN` is the hook that skips the sweep's own
-      # build. `MONAD_BOOTSTRAP_DIR` (NOT `MONAD_TARGET_DIR`, which the
-      # sweep ignores) gives it a target dir of its own, off the ladder's.
-      #
-      # The `--promoted-only` steps above grade the AFFINE rule over the
-      # promoted motes; this typechecks the whole corpus. Neither implies
-      # the other.
-      #
-      # `continue-on-error` because this gate has not run for long enough to
-      # have a clean baseline, and making it blocking on day one would fail
-      # every PR for reasons none of them caused. Measured locally with this
-      # tree's compiler: `lang/src/module.mo` is 181/189 and
-      # `slow_tests/src/view_type_tests.mo` fails
-      # `test_a_linear_producing_function_is_accepted` -- with this branch
-      # STASHED the numbers are identical, so they are pre-existing. The
-      # eight in `lang` are the `#[shared]` machinery's own tests
-      # (`test_affine_check_recognises_a_marked_shared_type` and siblings),
-      # which the planned `View` migration replaces.
-      #
-      # So the step reports WITHOUT gating until that backlog is cleared.
-      # Flipping it to blocking is deleting the line below, and it should be
-      # deleted as soon as the sweep is green on `main` -- a permanently
-      # non-blocking gate is how a corpus rots, which is the bug this step
-      # exists to fix.
+      # The CORPUS TEST SWEEP is the separate `corpus-sweep` job below, NOT a
+      # step here. This job's own gates already consume ~49 of its 60
+      # minutes, and the sweep needs 40+ on top -- on 2026-12-10 it started at
+      # 01:04:34 and was CANCELLED at 01:15:36 by the ceiling. It is the only
+      # gate that runs the self-hosted checker over every `.mo` file;
+      # `compiler-checks` ends at building `.#monad`, and `pre-commit-checks`
+      # sweeps with the RUST HOST, which does not enforce the affine rule at
+      # all (0 errors over 1385 files there while the self-hosted checker
+      # reported 17 in `proofs/`).
+
+  # The self-hosted corpus sweep: `monad test` over every `.mo` file in
+  # `scripts/check-monad-tests.sh`'s `corpus_dirs`. It is the ONLY gate that
+  # runs the SELF-HOSTED runner over the corpus, and it is why `proofs/`'s
+  # 17 affine errors were invisible on a green branch.
+  #
+  # ITS OWN JOB, with its own budget, because it does not fit anywhere else:
+  # `compiler-checks` ends at building `.#monad`, and `affine-closure-gates`
+  # already spends ~49 of its 60 minutes on the closure gates. Tried there
+  # first -- started 01:04:34, CANCELLED 01:15:36 by the ceiling -- and a gate
+  # that is always cancelled is not a gate.
+  #
+  # `needs: changes` only, and it realizes `.#monad` through `tree-compiler`
+  # (a store hit once `compiler-checks` has built it). `MONAD_BIN` is the
+  # documented hook that skips the sweep's own build;
+  # `MONAD_BOOTSTRAP_DIR` -- NOT `MONAD_TARGET_DIR`, which the sweep silently
+  # ignores -- gives it a target dir of its own.
+  #
+  # `continue-on-error` because the gate has no clean baseline yet: it has not
+  # run for long enough, and making it blocking on day one would fail every PR
+  # for reasons none of them caused. Measured locally with this tree's
+  # compiler: `lang/src/module.mo` 181/189 (before this branch repaired four of
+  # those) and `slow_tests/src/view_type_tests.mo` fails
+  # `test_a_linear_producing_function_is_accepted`. Deleting the line flips it
+  # to blocking, and that should happen once the sweep is green on `main` --
+  # a permanently non-blocking gate is how a corpus rots, which is the bug this
+  # job exists to fix.
+  #
+  # REQUIRED CHECKS: while it is non-blocking it must NOT be added to branch
+  # protection. Once flipped, add it.
+  corpus-sweep:
+    runs-on: [self-hosted, linux, monad-heavy]
+    needs: changes
+    if: needs.changes.outputs.compiler == 'true'
+    # The sweep is ~40 minutes over the full corpus at the CI shard count, plus
+    # the checkout and the compiler store hit. 75 keeps headroom for a loaded
+    # runner without becoming a deadline, the same trade `compiler-checks`
+    # makes at 120 for a strictly larger job.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: ./.github/actions/tree-compiler
+
+      - name: Install the latest nightly
+        run: |
+          nix develop --no-pure-eval --accept-flake-config \
+            --profile "$HOME/.monad-ci-devshell" -c scripts/monadup default
+
       - name: Corpus test sweep (self-hosted)
         continue-on-error: true
         run: |
