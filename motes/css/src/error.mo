@@ -13,7 +13,6 @@
 /// line counter, and an error stays the same two words whether it came from a
 /// one-line declaration or a megabyte sheet.
 use std::list {}
-use std::derive {derive_copy}
 use std::derive {derive_beq}
 
 /// What went wrong, and where.

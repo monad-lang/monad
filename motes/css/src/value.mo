@@ -18,7 +18,6 @@
 ///     selector this mote cannot model is still reproduced verbatim, which is what
 ///     keeps the printer total before the grammar exists.
 use std::list {}
-use std::derive {derive_copy}
 use std::derive {derive_beq}
 
 /// A value component: one of the atoms a declaration's value is made of.

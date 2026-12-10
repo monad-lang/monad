@@ -66,7 +66,8 @@ pub use lib::cascade {
 }
 pub use lib::matching {
     matches, match_simple, match_attr, match_pseudo, supports_pseudo,
-    matched_declarations, best_selector_specificity, cascade, cascade_property,
+    matched_declarations, matched_declarations_parsed, parse_sheet_selectors, ParsedItem,
+    best_selector_specificity, cascade, cascade_property,
     append_matched, prefix_of, suffix_of, contains,
 }
 

@@ -2799,24 +2799,37 @@ fn use_selection_map(uses: Vec<&Use>, test_mode: bool) -> Map<ModulePath, Select
 /// owner, so a selection through the re-exporter must also select the name
 /// under the owner path. Mirrors `sel_map_of_reexports`
 /// (`lang/src/use_completeness.mo`).
+///
+/// The re-export is followed through EVERY hop, not one. A mote facade
+/// routinely re-exports twice — `parsec/src/lib.mo`'s
+/// `pub use lib::core {Text}` names `parsec::core`, whose own
+/// `pub use lib::input {Text}` is where `Text` is actually declared — so a
+/// single hop selects the middle module, not the owner, and the judge then
+/// reports the name as unimported. Measured: `use parsec {Text}` in
+/// `motes/css/src/lex.mo` was `Text is not imported` (declared in
+/// `parsec::input`) even though the self-hosted compiler accepted it. Matches
+/// `select_reexport_chain`'s own walk, including its depth bound, which is
+/// what stops a re-export cycle.
 fn reexport_selection(
   uses: Vec<&Use>,
   loaded: &LoadedModules,
   mut selection: Map<ModulePath, Selection>,
 ) -> Map<ModulePath, Selection> {
-  let only_name = |name: &Identifier| {
-    let mut names: Set<Identifier> = Set::default();
-    names.insert(name.clone());
-    Selection {
-      bare: AllowedNames::Only(names.clone()),
-      qual: AllowedNames::Only(names),
-    }
-  };
+  /// One re-export hop: does `module`'s public `use` list name `name`?
+  fn reexport_owner_of<'m>(module: &'m Module, name: &Identifier) -> Option<&'m Use> {
+    module.get_pub_uses().into_iter().find(|public| {
+      let UseFilter::Items(owner_items) = &public.filter else {
+        return false;
+      };
+      owner_items.iter().any(|owner_item| match owner_item {
+        UseItem::Name(n) | UseItem::Rename(n, _) => n.as_str() == name.as_str(),
+        _ => false,
+      })
+    })
+  }
+
   for use_decl in &uses {
     let UseFilter::Items(items) = &use_decl.filter else {
-      continue;
-    };
-    let Some(module) = loaded.get_module(&use_decl.module_path) else {
       continue;
     };
     for item in items {
@@ -2824,22 +2837,33 @@ fn reexport_selection(
         UseItem::Name(n) | UseItem::Rename(n, _) => n,
         _ => continue,
       };
-      for public in module.get_pub_uses() {
-        let UseFilter::Items(owner_items) = &public.filter else {
-          continue;
-        };
-        let has = owner_items.iter().any(|owner_item| match owner_item {
-          UseItem::Name(n) | UseItem::Rename(n, _) => n.as_str() == name.as_str(),
-          _ => false,
-        });
-        if has {
-          merge_selection(&mut selection, public.module_path.clone(), only_name(name));
+      let mut at = use_decl.module_path.clone();
+      // The depth bound `select_reexport_chain` uses, for the same reason: a
+      // re-export cycle must terminate rather than loop.
+      for _ in 0..16 {
+        let Some(module) = loaded.get_module(&at) else {
           break;
-        }
+        };
+        let Some(public) = reexport_owner_of(module, name) else {
+          break;
+        };
+        at = public.module_path.clone();
+        merge_selection(&mut selection, at.clone(), only_name(name));
       }
     }
   }
+
   selection
+}
+
+/// `Selection` with both spellings restricted to exactly `name`.
+fn only_name(name: &Identifier) -> Selection {
+  let mut names: Set<Identifier> = Set::default();
+  names.insert(name.clone());
+  Selection {
+    bare: AllowedNames::Only(names.clone()),
+    qual: AllowedNames::Only(names),
+  }
 }
 
 /// Every module every file sees WHOLE, without a `use`: the ambient trio

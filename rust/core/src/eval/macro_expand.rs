@@ -720,16 +720,57 @@ fn reflect_subject(
 /// by definition at this point, so such a def cannot be checked (or be a
 /// meta FUNCTION, which `current_decls` exists for) until the outer
 /// expansion finishes.
+///
+/// `Decl::Type` is kept (with its `#[derive ...]` attribute stripped — see
+/// `without_derive_attr`). The capture exists to give the meta function a
+/// CHECKABLE program, and a kept def that names one of its own file's
+/// constructors cannot be checked without the file's inductives: measured,
+/// `motes/css`'s `pub def Component.ident (name : String) : Component :=
+/// Component.comp_ident name` failed every `#[derive BEq]`-using file in the
+/// mote with `unbound variable Component.comp_ident`, and the `Component` /
+/// `CssError` builders' struct literals with `cannot infer the type of
+/// { .. }`. Dropping the types made a constructor reference resolve only
+/// when the inductive happened to live in a `use`d module (captured from
+/// disk by `build_core_program`) rather than in the file being expanded.
+///
+/// This is the self-hosted rule, not a new one: `lang/src/meta_env.mo`'s
+/// `emit_in_order` keeps "every non-def plus the defs reachable from
+/// `roots`", so a file's inductives are in the environment its meta defs are
+/// elaborated and run in. The host's def-only narrowing was the divergence.
 fn meta_capture_decls(decls: &[SourceContext<Decl>]) -> Vec<SourceContext<Decl>> {
   decls
     .iter()
-    .filter(|ctx| match ctx.value() {
-      Decl::Def(def) => !def.has_test_attr() && !term_has_macro_call(&def.term),
-      Decl::Use(_) | Decl::Open(_) | Decl::Infix(_) => true,
-      _ => false,
+    .filter_map(|ctx| match ctx.value() {
+      Decl::Def(def) if !def.has_test_attr() && !term_has_macro_call(&def.term) => {
+        Some(ctx.clone())
+      }
+      Decl::Use(_) | Decl::Open(_) | Decl::Infix(_) => Some(ctx.clone()),
+      Decl::Type(_) => Some(ctx.clone().map(|d| match d {
+        Decl::Type(ind) => Decl::Type(without_derive_attr(ind)),
+        other => other,
+      })),
+      _ => None,
     })
-    .cloned()
     .collect()
+}
+
+/// `induct` with every `#[derive ...]` attribute removed.
+///
+/// The capture pass (`meta_compile::MetaEvalContext::build` ->
+/// `build_core_program` -> `check_all_modules_capturing_core`) runs the REAL
+/// checker, hence the REAL `expand_macros`, over the decls it is handed. A
+/// captured type that still carries `#[derive BEq]` would therefore dispatch
+/// its derive macro again inside the capture — and `derive_beq`'s body is
+/// `reflect_type_info!`, which needs a meta context, which is the capture
+/// being built. That is unbounded recursion (the same shape the macro-call
+/// filter above guards against), so the attribute is stripped: the capture
+/// needs the type's SHAPE (its constructors and params, to check a def that
+/// names them), never its derives. Every other attribute is preserved —
+/// `#[opaque]` in particular changes the rules `check_opaque_and_native_returns`
+/// applies, so it must survive.
+fn without_derive_attr(mut induct: Inductive) -> Inductive {
+  induct.attributes.retain(|a| a.name.as_str() != "derive");
+  induct
 }
 
 /// Whether `term` contains a macro call (`name! ...`, built-in or not) at

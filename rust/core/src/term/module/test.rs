@@ -658,9 +658,7 @@ fn test_organize_imports_use_minimal_names() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -676,9 +674,7 @@ fn test_organize_imports_use_minimal_names() {
     path_a.as_str().unwrap()
   );
   let parsed_b = parse_file(source_b.as_str().into()).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -717,9 +713,7 @@ fn test_organize_imports_emits_a_dotted_spelling() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -735,9 +729,7 @@ fn test_organize_imports_emits_a_dotted_spelling() {
     path_a.as_str().unwrap()
   );
   let parsed_b = parse_file(source_b.as_str().into()).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -775,9 +767,7 @@ fn test_organize_imports_deletes_fully_unused_use() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -790,9 +780,7 @@ fn test_organize_imports_deletes_fully_unused_use() {
   let path_b = ModulePath::top("test_organize_unused_b");
   let source_b = format!("use {}\n\ndef f : I64 := 1\n", path_a.as_str().unwrap());
   let parsed_b = parse_file(source_b.as_str().into()).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -870,9 +858,7 @@ fn test_organize_imports_open_and_use_together() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -892,9 +878,7 @@ fn test_organize_imports_open_and_use_together() {
     path_a.as_str().unwrap()
   );
   let parsed_b = parse_file(source_b.as_str().into()).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -944,9 +928,7 @@ def is_warm (c: Color) : Bool :=
   }
 "#;
   let parsed = parse_file(source.into()).unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path.clone(),
@@ -1003,9 +985,7 @@ fn test_simple_instance() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &mut loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &mut loaded).unwrap();
   let modu = module(
     path.clone(),
     ParsedModule {
@@ -1042,9 +1022,7 @@ fn test_loaded_scopes_builds_all_scopes() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   loaded.add_module(module(
     path.clone(),
     ParsedModule {
@@ -1075,9 +1053,7 @@ fn test_global_scope_data_includes_implicit_modules() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path.clone(),
@@ -1111,9 +1087,7 @@ fn test_global_scope_data_applies_opens() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path.clone(),
@@ -1145,9 +1119,7 @@ fn test_get_module_scope_returns_correct_scope() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path.clone(),
@@ -1186,9 +1158,7 @@ fn test_instance_resolution_module_restricted() {
     .into(),
   )
   .unwrap();
-  let decls = type_check_module_decls(&path, parsed.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls = type_check_module_decls(&path, parsed.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path.clone(),
@@ -1219,9 +1189,7 @@ fn test_module_conflict_detection_bare_name_ambiguous() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1238,9 +1206,7 @@ fn test_module_conflict_detection_bare_name_ambiguous() {
     .into(),
   )
   .unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -1262,9 +1228,7 @@ fn test_module_conflict_detection_bare_name_ambiguous() {
     path_b.as_str().unwrap(),
   ))
   .unwrap();
-  let decls_c = type_check_module_decls(&path_c, parsed_c.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_c = type_check_module_decls(&path_c, parsed_c.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_c.clone(),
     ParsedModule {
@@ -1331,9 +1295,7 @@ fn test_priv_def_invisible_from_other_module() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1345,9 +1307,7 @@ fn test_priv_def_invisible_from_other_module() {
 
   let path_b = ModulePath::top("test_vis_b");
   let parsed_b = parse_file(&format!(r#"use {} {{*}}"#, path_a.as_str().unwrap())).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -1384,9 +1344,7 @@ fn test_selective_use_only_filter() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1398,9 +1356,7 @@ fn test_selective_use_only_filter() {
 
   let path_b = ModulePath::top("test_sel_b");
   let parsed_b = parse_file(&format!("use {} {{foo}}", path_a.as_str().unwrap())).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -1435,9 +1391,7 @@ fn test_unimported_name_fails_the_load_and_importing_it_clears_it() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1500,9 +1454,7 @@ fn test_own_struct_constructor_is_not_an_unimported_name() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1554,9 +1506,7 @@ fn test_use_glob_binds_bare_names() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1568,9 +1518,7 @@ fn test_use_glob_binds_bare_names() {
 
   let path_b = ModulePath::top("test_glob_b");
   let parsed_b = parse_file(&format!("use {} {{*}}", path_a.as_str().unwrap())).unwrap();
-  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_b.clone(),
     ParsedModule {
@@ -1605,9 +1553,7 @@ fn test_use_empty_braces_bind_nothing_bare() {
     .into(),
   )
   .unwrap();
-  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_a.clone(),
@@ -1628,9 +1574,7 @@ fn test_use_empty_braces_bind_nothing_bare() {
     ),
   ] {
     let parsed_b = parse_file(spelling.as_str().into()).unwrap();
-    let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded)
-      .inspect_err(|e| eprintln!("{e}"))
-      .unwrap();
+    let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
     loaded.add_module(module(
       path_b.clone(),
       ParsedModule {
@@ -1661,9 +1605,7 @@ fn test_use_nested_submodule_makes_bare_name_and_qualified_access_available() {
     .into(),
   )
   .unwrap();
-  let decls_sub = type_check_module_decls(&path_sub, parsed_sub.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_sub = type_check_module_decls(&path_sub, parsed_sub.decls, &loaded).unwrap();
   let mut loaded = loaded;
   loaded.add_module(module(
     path_sub.clone(),
@@ -1675,9 +1617,7 @@ fn test_use_nested_submodule_makes_bare_name_and_qualified_access_available() {
 
   let path_top = ModulePath::top("test_nest_c");
   let parsed_top = parse_file("def marker : I64 := 0".into()).unwrap();
-  let decls_top = type_check_module_decls(&path_top, parsed_top.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_top = type_check_module_decls(&path_top, parsed_top.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_top.clone(),
     ParsedModule {
@@ -1688,9 +1628,7 @@ fn test_use_nested_submodule_makes_bare_name_and_qualified_access_available() {
 
   let path_d = ModulePath::top("test_nest_d");
   let parsed_d = parse_file("use test_nest_c {sub {read}}".into()).unwrap();
-  let decls_d = type_check_module_decls(&path_d, parsed_d.decls, &loaded)
-    .inspect_err(|e| eprintln!("{e}"))
-    .unwrap();
+  let decls_d = type_check_module_decls(&path_d, parsed_d.decls, &loaded).unwrap();
   loaded.add_module(module(
     path_d.clone(),
     ParsedModule {
@@ -1926,4 +1864,68 @@ fn test_no_consumer_mote_means_no_boundary() {
     &["http", "types"],
   );
   assert!(findings.is_empty(), "unexpected: {findings:?}");
+}
+
+// ─── A re-export is followed through EVERY hop ───────────────────────
+//
+// `use parsec {Text}` names a name `parsec/src/lib.mo` re-exports from
+// `parsec::core`, which re-exports it again from `parsec::input`. The gate's
+// selection used to follow ONE hop, so it selected `parsec::core` -- a module
+// that declares no `Text` -- and reported the name as unimported. Measured:
+// `motes/css/src/lex.mo` failed the Rust corpus check on exactly this line
+// while the self-hosted compiler accepted it. The self-hosted rule
+// (`lang/src/use_completeness.mo`'s `select_reexport_chain`) walks every hop,
+// bounded at depth 16; this mirrors it.
+//
+// The fixture's module paths are single-segment (`mpt` is `ModulePath::top`),
+// which keeps the three modules' `pub use` lines nameable without the loader's
+// mote-file resolution: `pub use middle {Text}` is a path the chain walk can
+// follow from `facade`, which is all this test needs.
+
+fn chained_reexport_world() -> LoadedModules {
+  let mut loaded = default_modules().unwrap();
+  loaded.add_module(module_at(mpt("leaf"), "pub struct Text { len : I64 }\n"));
+  loaded.add_module(module_at(mpt("middle"), "pub use leaf {Text}\n"));
+  loaded.add_module(module_at(mpt("facade"), "pub use middle {Text}\n"));
+  loaded
+}
+
+#[test]
+fn test_reexport_chain_is_followed_to_the_declaring_module() {
+  let loaded = chained_reexport_world();
+  let parsed = parse_file("use facade {Text}\n\ndef f (t : Text) : I64 := 0\n".into()).unwrap();
+  let findings = unimported_names_from(&mpt("consumer"), Some("consumer"), &parsed.decls, &loaded);
+  assert!(
+    findings.is_empty(),
+    "`use facade {{Text}}` must reach `leaf` through two re-exports: {findings:?}"
+  );
+}
+
+#[test]
+fn test_reexport_chain_selects_the_declaring_module_not_the_middle_one() {
+  // The finding is empty for the right REASON: the selection must name `leaf`,
+  // the module that actually declares `Text`. Asserting the map directly keeps
+  // that true if the chain logic is ever "fixed" by widening the selection to
+  // everything.
+  let loaded = chained_reexport_world();
+  use crate::term::Selection;
+  let parsed = parse_file("use facade {Text}\n".into()).unwrap();
+  let uses: Vec<&crate::term::Use> = parsed
+    .decls
+    .iter()
+    .filter_map(|ctx| match ctx.value() {
+      Decl::Use(u) => Some(u),
+      _ => None,
+    })
+    .collect();
+  let base = use_selection_map(uses.clone(), true);
+  let selection: Map<ModulePath, Selection> = reexport_selection(uses, &loaded, base);
+  assert!(
+    selection.contains_key(&mpt("leaf")),
+    "`leaf` (the declaring module) must be selected: {selection:?}"
+  );
+  assert!(
+    selection.contains_key(&mpt("middle")),
+    "`middle` (the first hop) must be selected too: {selection:?}"
+  );
 }

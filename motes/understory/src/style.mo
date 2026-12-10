@@ -48,10 +48,10 @@ use init::clone {Clone}
 // `Item` in this program any more: `canopy_layout::solver`'s private one was renamed `LineItem`,
 // which was what made a hub import of `Item` ambiguous for the test driver's whole-program
 // qualifier. `M0-NOTES.md` S10 is the same class of hazard.)
-use css::lib {CssDecl, CssElement, Item, Origin, Rule, Sheet}
+use css::lib {CssDecl, CssElement, Item, Origin, ParsedItem, Rule, Sheet}
 use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
 use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
-use css::lib {append_matched, matched_declarations, cascade}
+use css::lib {append_matched, cascade, matched_declarations_parsed, parse_sheet_selectors}
 use lib::types {
     Attr, Document, Document.nodes, Node, NodeKey, NodeKey.index, Node.node_element,
 }
@@ -118,40 +118,63 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
     // 2 times but is affine"). The handle is `Copy` unconditionally, so the walk may carry
     // it and the count may be taken through it.
     let arena : Shared (List Node) := Shared.of (Document.nodes doc) in
-    StyledTree.of (style_walk arena (Shared.of sheets) 0i64 (arena_count arena))
+    // The selectors are parsed ONCE here, not once per (node, rule) pair. That is the
+    // whole difference between this and the obvious walk: `matching.mo`'s string entry
+    // point re-parses a rule's selector text on every element it tests, which measured
+    // as 116 ms per 1000-node cascade pass against a 20-rule sheet -- all of it
+    // `parse_selector` (`bench/src/style_bench.mo`). `parse_sheet_selectors` returns the
+    // sheet with each selector parsed exactly once, and `matched_declarations_parsed`
+    // walks that. Same answers: `matching.mo`'s own suite diffs the two entry points.
+    let parsed : Shared (List (List ParsedItem)) := Shared.of (parse_sheets sheets) in
+    // ONE pass over the arena, carrying the tail as it goes. The `List.get`-per-slot
+    // spelling (`element_slot arena i` inside a counter) is quadratic: `List.get` walks
+    // from the head every time, so a 1000-node frame walked the arena 1000 times and
+    // read about a million cons cells. Measured as the empty-sheet floor of
+    // `bench/src/style_bench.mo` (3.9 ms per 1000-node pass, against 0.12 ms for the
+    // reference stage, which walks once). A flat counter plus `List.get` also reads
+    // worse than it needs to for the affine rule -- this shape reads the arena exactly
+    // once, which is the same rule's preferred spelling.
+    StyledTree.of (style_pass arena parsed 0i64)
 
-/// How many slots the arena holds, read through the handle.
+/// Every sheet's items with their selectors parsed once. One list per sheet, so the
+/// cascade's per-sheet `Origin` and the cross-sheet ordering stay visible to `gather`.
 #[terminating]
-def arena_count (arena : Shared (List Node)) : I64 :=
-    match Shared.get arena {
-        List.empty => 0i64,
-        List.cons _ rest => I64.add 1i64 (arena_count (Shared.of rest)),
+def parse_sheets (sheets : List Sheet) : List (List ParsedItem) :=
+    match sheets {
+        List.empty => List.empty,
+        List.cons head tail => List.cons (parse_sheet_selectors head) (parse_sheets tail),
     }
 
-/// Fold the arena from slot `i` up to `count`, consing each slot's styled node.
+/// One styled node per arena slot, in arena order.
 ///
-/// `#[terminating]` rather than structural: the recursion descends on a native integer
-/// (`I64.add i 1i64`), which the structural check cannot follow. The measure is real --
-/// `i` starts at 0 and stops at `count`, and `count` is a parameter.
+/// Structural recursion on the arena list, carrying `i` as the slot's index. The arena
+/// still arrives through a `Shared` handle so the element view can be rebuilt from it
+/// (`element_of` needs the whole list for the ancestor and sibling walks); only the
+/// NODE AT THE CURRENT SLOT comes from this walk.
 #[terminating]
-def style_walk (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) (count : I64)
+def style_pass (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (i : I64)
     : List StyledNode :=
-    if I64.beq i count then List.empty
-    else List.cons (styled_at arena sheets i) (style_walk arena sheets (I64.add i 1i64) count)
+    match Shared.get arena {
+        List.empty => List.empty,
+        List.cons head tail =>
+            List.cons (styled_node arena parsed head i) (style_pass (Shared.of tail) parsed (I64.add i 1i64)),
+    }
 
-/// Slot `i`'s styled node.
-def styled_at (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) : StyledNode :=
-    { index := i, decls := decls_at arena sheets i }
+/// One node's styled node.
+def styled_node (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (n : Node)
+    (i : I64) : StyledNode :=
+    { index := i, decls := decls_of_node arena parsed n i }
 
-/// Every declaration selecting arena slot `i`, cascaded across `sheets` in order.
+/// Every declaration selecting the node at slot `i`, cascaded across `sheets` in order.
 ///
 /// A slot that is not an element (a text run, or the document root) has no tag for a
 /// selector to match, so it resolves to nothing -- which is CSS's own answer: those nodes
 /// inherit, and inheritance is not part of this milestone.
-pub def decls_at (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i : I64) : List CssDecl :=
-    match element_slot arena i {
+def decls_of_node (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (n : Node)
+    (i : I64) : List CssDecl :=
+    match slot_of n i {
         Option.none => List.empty,
-        Option.some slot => winners_of (collect_all sheets (element_of arena slot)),
+        Option.some slot => winners_of (collect_all parsed (element_of arena slot)),
     }
 
 /// Every matching declaration across ALL sheets, in source order, with a GLOBAL order index.
@@ -169,16 +192,16 @@ pub def decls_at (arena : Shared (List Node)) (sheets : Shared (List Sheet)) (i 
 /// simply overwritten. (`motes/css`'s `matched_declarations` does the same inside one sheet;
 /// this is the same two-step across a list of them.)
 #[terminating]
-def collect_all (sheets : Shared (List Sheet)) (element : CssElement) : List Matched :=
-    number_from 0i64 (gather sheets element)
+def collect_all (parsed : Shared (List (List ParsedItem))) (element : CssElement) : List Matched :=
+    number_from 0i64 (gather parsed element)
 
 /// Every sheet's matches, concatenated in input order.
 #[terminating]
-def gather (sheets : Shared (List Sheet)) (element : CssElement) : List Matched :=
-    match Shared.get sheets {
+def gather (parsed : Shared (List (List ParsedItem))) (element : CssElement) : List Matched :=
+    match Shared.get parsed {
         List.empty => List.empty,
         List.cons s rest =>
-            append_matched (matched_declarations s element Origin.origin_author)
+            append_matched (matched_declarations_parsed s element Origin.origin_author)
                 (gather (Shared.of rest) element),
     }
 

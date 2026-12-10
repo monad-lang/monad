@@ -22,6 +22,21 @@ pub instance Copy OakSheet {
     def copy (s : OakSheet) : Pair OakSheet OakSheet := Pair.pair s s
 }
 
+/// A sheet under its oak_ui name.
+///
+/// A named builder rather than a bare `{ name := ..., source := ... }` at the one
+/// call site that builds thirteen of them: a bare struct literal as a LIST
+/// element (`[{ ... }, { ... }]`) is not checkable by the Rust host, which
+/// infers a list literal's elements through `FromListLiteral.cons` instead of
+/// checking them against the element type -- so the host reported `cannot
+/// infer the type of { .. }` for this def while the self-hosted compiler
+/// accepted it. This is the workaround AGENTS.md already prescribes, and the
+/// shape `motes/css/src/value.mo`'s own `Component.ident`/`CssDecl.of` family
+/// takes for the same reason; the element type is named here rather than
+/// repeated thirteen times.
+pub def OakSheet.of (name : String) (source : String) : OakSheet :=
+    { name := name, source := source }
+
 /// `Ui.css_base`, verbatim.
 def css_base : String :=
     (String.concat_list
@@ -1282,17 +1297,17 @@ def css_overlay : String :=
 /// Every sheet `motes/oak_ui/src/css*.mo` declares, in source order.
 pub def oak_ui_sheets : List OakSheet :=
     [
-        { name := "css_base", source := css_base },
-        { name := "css_reset", source := css_reset },
-        { name := "css_layout", source := css_layout },
-        { name := "css_typography", source := css_typography },
-        { name := "css_tones", source := css_tones },
-        { name := "css_button", source := css_button },
-        { name := "css_form", source := css_form },
-        { name := "css_feedback", source := css_feedback },
-        { name := "css_data", source := css_data },
-        { name := "css_graph", source := css_graph },
-        { name := "css_nav", source := css_nav },
-        { name := "css_disclosure", source := css_disclosure },
-        { name := "css_overlay", source := css_overlay }
+        OakSheet.of "css_base" css_base,
+        OakSheet.of "css_reset" css_reset,
+        OakSheet.of "css_layout" css_layout,
+        OakSheet.of "css_typography" css_typography,
+        OakSheet.of "css_tones" css_tones,
+        OakSheet.of "css_button" css_button,
+        OakSheet.of "css_form" css_form,
+        OakSheet.of "css_feedback" css_feedback,
+        OakSheet.of "css_data" css_data,
+        OakSheet.of "css_graph" css_graph,
+        OakSheet.of "css_nav" css_nav,
+        OakSheet.of "css_disclosure" css_disclosure,
+        OakSheet.of "css_overlay" css_overlay
     ]

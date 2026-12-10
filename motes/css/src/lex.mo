@@ -48,6 +48,7 @@
 /// `#[partial]`: the measure is a byte offset towards the end of the input, or a list
 /// tail, and it is real.
 use std::list {}
+use std::derive {derive_beq}
 use parsec {Text}
 use parsec::input {Input}
 use parsec::input {Text.of_string, Text.at_offset}

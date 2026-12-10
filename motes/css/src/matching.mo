@@ -482,7 +482,77 @@ def drop_space_byte (s : String) : String :=
 /// at-rule body and the items after it simply concatenate, and the numbering follows the concatenation.
 #[terminating]
 pub def matched_declarations (sheet : Sheet) (element : CssElement) (origin : Origin) : List Matched :=
-    number 0i64 (collect_matches (Sheet.items sheet) origin element)
+    matched_declarations_parsed (parse_sheet_selectors sheet) element origin
+
+/// `matched_declarations` against a sheet whose selectors are ALREADY parsed.
+///
+/// The split exists because `parse_selector` is the expensive half of a match and the
+/// cheap half is per-ELEMENT: one cascade pass over a 1000-node document against a
+/// 20-rule sheet re-parsed the same 20 selector strings 1000 times each, which measured
+/// as 116 ms of entirely avoidable work per pass
+/// (`bench/src/style_bench.mo`, 2026-12-09). A caller that walks a sheet over many
+/// elements -- which is every real cascade -- should parse once and call THIS, in a
+/// loop; the string entry point above stays for the one-shot case.
+#[terminating]
+pub def matched_declarations_parsed
+    (parsed : List ParsedItem) (element : CssElement) (origin : Origin)
+    : List Matched :=
+    number 0i64 (collect_matches_parsed parsed origin element)
+
+/// One sheet item with its selectors already parsed.
+pub type ParsedItem {
+    parsed_rule (selectors : List Selector) (decls : List CssDecl),
+    parsed_at_rule (body : List ParsedItem),
+}
+
+/// Every item in `sheet`, with every selector parsed exactly once.
+#[terminating]
+pub def parse_sheet_selectors (sheet : Sheet) : List ParsedItem :=
+    parse_items (Sheet.items sheet)
+
+/// One item list, parsed.
+#[terminating]
+def parse_items (items : List Item) : List ParsedItem :=
+    match items {
+        List.empty => List.empty,
+        List.cons head tail => List.cons (parse_item head) (parse_items tail),
+    }
+
+/// One item, parsed. An at-rule keeps its nested body (its own prelude and name are not
+/// read by the cascade) so a `@media` block's rules still match.
+def parse_item (item : Item) : ParsedItem :=
+    match item {
+        Item.item_rule rule =>
+            parsed_rule (List.map parse_selector (Rule.selectors rule)) (Rule.decls rule),
+        Item.item_at_rule _ _ body => parsed_at_rule (parse_items body),
+    }
+
+/// Every match in a parsed item list, in source order.
+#[terminating]
+def collect_matches_parsed
+    (parsed : List ParsedItem) (origin : Origin) (element : CssElement)
+    : List Matched :=
+    match parsed {
+        List.empty => List.empty,
+        List.cons head tail =>
+            append_matched
+                (parsed_item_collect head origin element)
+                (collect_matches_parsed tail origin element),
+    }
+
+/// One parsed item's matches.
+#[terminating]
+def parsed_item_collect
+    (item : ParsedItem) (origin : Origin) (element : CssElement)
+    : List Matched :=
+    match item {
+        ParsedItem.parsed_rule selectors decls =>
+            match best_spec_over selectors element Option.none {
+                Option.none => List.empty,
+                Option.some spec => decl_matches decls spec origin,
+            },
+        ParsedItem.parsed_at_rule body => collect_matches_parsed body origin element,
+    }
 
 /// Assign each match its source-order index.
 #[terminating]
@@ -538,26 +608,29 @@ pub def best_selector_specificity (selectors : List String) (element : CssElemen
     best_spec_in selectors element Option.none
 
 /// The maximum over `selectors`, starting from `best`.
+///
+/// The selector is parsed ONCE per call, into a list that is then walked — the
+/// shape `best_selector_specificity` below uses to avoid re-parsing per ELEMENT.
+/// Kept as the parse-then-walk pair rather than inlined so the two entry points
+/// below share it.
 #[terminating]
 def best_spec_in
     (selectors : List String) (element : CssElement) (best : Option Specificity)
     : Option Specificity :=
-    match selectors {
-        List.empty => best,
-        List.cons head tail => consider_selector head tail element best,
-    }
+    best_spec_over (List.map parse_selector selectors) element best
 
-/// One selector considered, then the rest.
+/// `best` upgraded by every selector in `parsed` that selects `element`.
 #[terminating]
-def consider_selector
-    (text : String) (rest : List String) (element : CssElement) (best : Option Specificity)
+def best_spec_over
+    (parsed : List Selector) (element : CssElement) (best : Option Specificity)
     : Option Specificity :=
-    let sel : Selector := parse_selector text in
-    if matches sel element
-    then
-        let here : Specificity := Selector.specificity sel in
-        best_spec_in rest element (Option.some (take_max best here))
-    else best_spec_in rest element best
+    match parsed {
+        List.empty => best,
+        List.cons sel tail =>
+            if matches sel element
+            then best_spec_over tail element (Option.some (take_max best (Selector.specificity sel)))
+            else best_spec_over tail element best,
+    }
 
 /// The greater of `best` and `here`.
 #[terminating]

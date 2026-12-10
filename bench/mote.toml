@@ -25,6 +25,14 @@ workspace = true
 [dependencies.regex]
 workspace = true
 
+# `bench/src/style_bench.mo` measures the Understory style stage, and the cascade it
+# runs IS `motes/css` -- so the bench consumes the same value model a real embedder
+# does rather than a copy of it.
+[dependencies.understory]
+workspace = true
+[dependencies.css]
+workspace = true
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.

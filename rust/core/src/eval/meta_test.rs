@@ -257,3 +257,74 @@ fn test_derive_lens_end_to_end_against_the_real_std_derive_mo() {
     );
   }
 }
+
+/// A same-file def that names one of its OWN file's constructors must be
+/// checkable inside the meta capture.
+///
+/// The capture is a whole-program check of the file's decls (see
+/// `meta_capture_decls`), so a def kept in it needs the inductives that make
+/// its body resolvable. The filter used to keep only `Def`/`Use`/`Open`/
+/// `Infix`, dropping every `Decl::Type` — so `pub def Component.ident (name :
+/// String) : Component := Component.comp_ident name` was `unbound variable
+/// Component.comp_ident` for every `#[derive BEq]`-using file in
+/// `motes/css`, and `{ prop := ..., value := ... }` builders were `cannot
+/// infer the type of { .. }`. Constructor references resolved only when the
+/// inductive happened to live in a `use`d module (captured from disk) rather
+/// than in the file being expanded. Measured: `monad-rs check motes/css`
+/// reported 18 errors, all of them this.
+///
+/// The self-hosted rule keeps every non-def decl and the defs reachable from
+/// the meta roots (`lang/src/meta_env.mo`'s `emit_in_order`), so a file's
+/// inductives are in the environment its meta defs are elaborated in.
+///
+/// The assertion is that EXPANSION SUCCEEDS. A marker-def check would be
+/// about the intrinsic's own reification, which other tests here cover; what
+/// this one pins is that the capture's CHECK does not reject the file first.
+#[test]
+fn test_meta_capture_keeps_the_files_own_inductives() {
+  let loaded = loaded_with_init_meta();
+  let parsed = parse_file(
+    r#"
+    use init::meta {TypeInfo, MetaDecl, Expr}
+
+    pub type Component {
+        comp_ident (name : String),
+        comp_comma,
+    }
+
+    pub struct CssDecl {
+        prop : String,
+        value : List Component,
+    }
+
+    /// A builder naming its own file's constructor — the `unbound variable`
+    /// half of the bug.
+    pub def Component.ident (name : String) : Component :=
+        Component.comp_ident name
+
+    /// A builder with a bare struct literal — the `cannot infer the type of
+    /// { .. }` half.
+    pub def CssDecl.of (prop : String) (value : List Component) : CssDecl :=
+        { prop := prop, value := value }
+
+    def my_meta (info : TypeInfo) : List MetaDecl :=
+        match info {
+            type_info name _ctors =>
+                [MetaDecl.d_def (String.concat name "_marker") [] (Expr.e_var "String") (Expr.e_str name)]
+            type_info_params _ _ _ => List.empty
+        }
+
+    reflect_type_info! Component my_meta
+    "#
+    .into(),
+  )
+  .unwrap();
+  let elaborated = elaborate_decls(parsed.decls, &loaded);
+  let path = ModulePath::top("test_meta");
+  let expanded = expand_macros(elaborated, &loaded, &path);
+  assert!(
+    expanded.is_ok(),
+    "a def naming its own file's constructors must be checkable inside the capture: {:?}",
+    expanded.err()
+  );
+}

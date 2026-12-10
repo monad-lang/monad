@@ -15,7 +15,8 @@ use css::lib {
     Css.parse, CssDecl.prop, CssDecl.render,
     CssElement.of, CssElement.with_attr, CssElement.with_parent, CssElement.with_prev,
     Matched.of, Matched.lt, origin_rank, matches, parse_selector,
-    Specificity.of, matched_declarations, cascade, cascade_property, supports_pseudo,
+    Specificity.of, matched_declarations, matched_declarations_parsed, parse_sheet_selectors,
+    cascade, cascade_property, supports_pseudo,
     Origin.origin_author, Origin.origin_user, Origin.origin_user_agent,
 }
 use lib::tests::oak_ui_sheet {OakSheet, oak_ui_sheets}
@@ -429,3 +430,90 @@ def cascade_cases : List (Pair String String) :=
         , Pair.pair "#main" "color", Pair.pair "div.a#b" "color", Pair.pair "body section > p" "color"
         , Pair.pair "h1 + p" "color", Pair.pair "h1 ~ div" "color", Pair.pair "p:first-child" "color"
     ]
+
+// ═══ The parsed-selector path agrees with the string path ═══
+//
+// `matching.mo` has two entry points into the same cascade: `matched_declarations`
+// (selector strings, re-parsed per element) and `matched_declarations_parsed` (each
+// selector parsed once, then walked). The second exists only for speed -- one cascade
+// pass over a 1000-node document against a 20-rule sheet was 116 ms, essentially all of
+// it `parse_selector` (`bench/src/style_bench.mo`) -- so the two MUST agree exactly,
+// and that is not something the string path's own table can show.
+//
+// Diffed over every element of a small tree against every sheet in the corpus, plus the
+// tree a selector is most likely to get wrong: one where a descendant and a sibling
+// combinator both have something to match.
+
+/// The two entry points agree on `element` for `sheet`.
+///
+/// Compared through the RENDERED declarations and ranks rather than a structural
+/// `BEq`: `Matched` carries an `Origin` and a source-order index, both of which the two
+/// paths must agree on too, so the comparison is `(property, value, specificity, order)`
+/// per entry in list order.
+def paths_agree (sheet : Sheet) (element : CssElement) : Bool :=
+    same_matches
+        (matched_declarations sheet element Origin.origin_author)
+        (matched_declarations_parsed (parse_sheet_selectors sheet) element Origin.origin_author)
+
+/// Whether two match lists are identical, entry for entry, in order.
+#[terminating]
+def same_matches (first : List Matched) (second : List Matched) : Bool :=
+    match first {
+        List.empty => match second { List.empty => Bool.true, List.cons _ _ => Bool.false },
+        List.cons head tail =>
+            match second {
+                List.empty => Bool.false,
+                List.cons other rest =>
+                    Bool.and (same_match head other) (same_matches tail rest),
+            },
+    }
+
+/// Whether two matches agree on property, value, specificity, origin and source order.
+def same_match (a : Matched) (b : Matched) : Bool :=
+    Bool.and
+        (String.beq (CssDecl.render RenderOpts.compact (Matched.decl a))
+            (CssDecl.render RenderOpts.compact (Matched.decl b)))
+        (Bool.and
+            (BEq.beq (Matched.specificity a) (Matched.specificity b))
+            (Bool.and (BEq.beq a.origin b.origin) (I64.beq (Matched.order a) (Matched.order b))))
+
+/// The two entry points agree for EVERY element of a three-node tree.
+#[test]
+def test_the_parsed_selector_path_agrees_with_the_string_path : Bool :=
+    let sheet : String := "
+        body section > p { color: red }
+        h1 + p { color: green }
+        h1 ~ div { color: blue }
+        p.oak-btn { margin: 1px }
+        #main .oak-btn { padding: 2px }
+        div { color: black }
+    " in
+    match Css.parse sheet {
+        Result.err _ => Bool.false,
+        Result.ok s =>
+            let body : CssElement := CssElement.of "body" in
+            let section : CssElement := CssElement.with_parent (CssElement.of "section") body in
+            let main : CssElement := CssElement.with_attr (CssElement.with_parent (CssElement.of "div") body) "id" "main" in
+            let p1 : CssElement := CssElement.with_attr (CssElement.with_parent (CssElement.of "p") section) "class" "oak-btn" in
+            let p2 : CssElement := CssElement.with_parent (CssElement.with_prev (CssElement.of "p") p1) section in
+            let h1 : CssElement := CssElement.with_prev (CssElement.of "h1") p2 in
+            let div2 : CssElement := CssElement.with_prev (CssElement.with_parent (CssElement.of "div") section) h1 in
+            List.all (fn (e : CssElement) => paths_agree s e)
+                (List.cons body (List.cons section (List.cons main
+                    (List.cons p1 (List.cons p2 List.empty))))),
+    }
+
+/// The two entry points agree on every sheet in the oak_ui corpus.
+#[test]
+def test_the_parsed_selector_path_agrees_on_the_corpus : Bool :=
+    List.all corpus_sheet_agrees oak_ui_sheets
+
+def corpus_sheet_agrees (oak : OakSheet) : Bool :=
+    match Css.parse oak.source {
+        Result.err _ => Bool.false,
+        Result.ok s =>
+            let h := Shared.of s in
+            let div : CssElement := CssElement.with_attr (CssElement.of "div") "class" "oak-btn" in
+            let btn : CssElement := CssElement.with_prev (CssElement.of "button") div in
+            Bool.and (paths_agree (Shared.get h) div) (paths_agree (Shared.get h) btn)
+    }

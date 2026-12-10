@@ -14,7 +14,6 @@
 /// Pretty and minified output differ only in whitespace, which is what lets the golden
 /// test pin both from one value.
 use std::list {List.intercalate}
-use std::derive {derive_copy}
 use std::derive {derive_beq}
 use lib::value {Component, CssDecl, Item, Rule, Sheet}
 
