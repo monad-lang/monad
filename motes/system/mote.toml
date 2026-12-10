@@ -1,0 +1,58 @@
+# `system` -- Layer 2 over the `sys` floor: the /proc and /sys parsers.
+#
+# The architecture in plans/library-ideas/system.md puts a pure layer above the
+# floor: `sys` owns every OS native and answers `String`s, this mote owns the
+# /proc grammar and answers typed values. `/proc/<pid>/stat` is one line of
+# space-separated fields with a parenthesised, possibly space-and-paren
+# containing `comm` in the middle; parsing it is pure work, and doing it here
+# is what lets a test assert on captured text instead of on whatever machine
+# CI happens to run on.
+#
+# NOT a top-level mote, unlike `init`, `std` and `sys`. The toolchain layering
+# rule says `std`, `build` and `monadup` may not depend on `motes/`, and
+# nothing in the compiler does: the only consumers are `mon` and, later, other
+# monitoring tools. So this joins the ordinary library motes, and the
+# compiler-source surface (`scripts/lib/compiler-closure.txt`,
+# `scripts/build-self-hosted.sh`'s scan) is untouched -- no nightly gate
+# applies to it.
+#
+# Sub-table headers rather than inline tables, like every manifest in this
+# repo: the self-hosted TOML reader supports headers and not inline tables,
+# and a manifest it cannot parse makes `Mote.discover` return none -- which
+# SILENTLY disables the declared-dependency check rather than failing.
+#
+# `init` and `std` are ambient (documentation rather than requirement); `sys`
+# is NOT -- `std` does not re-export the floor, so naming `Sys.*` requires
+# this edge. `build/mote.toml` and `motes/monadup/mote.toml` are the
+# precedent.
+[mote]
+name = "system"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+# Affine usage is an ERROR here -- the default, and deliberately NOT declared.
+#
+# `error` is what an absent `[affine]` table already means, and
+# `scripts/check-affine-closure.sh --static` REJECTS an explicit
+# `mode = "error"` table (the table exists to record a migration). Writing one
+# out fails that gate; `motes/json/mote.toml` records the same lesson.
+#
+# The rule is a real constraint on the parsers, because the affine walk gives
+# a match-pattern binder an unresolved type variable, so `Copy U8`/`Copy
+# String` cannot apply to it. The answer is the one `motes/json` and
+# `sys/src/text.mo` both use: a bound value is tested once and re-read where
+# it is needed again, rather than read twice.
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+# The floor. `Sys.list_dir`, `Sys.read_small` (the zero-size /proc reader) and
+# `Sys.stat` are the whole impure surface this mote needs.
+[dependencies.sys]
+workspace = true

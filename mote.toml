@@ -114,6 +114,7 @@ members = [
   "motes/docgen",
   "motes/ply",
   "motes/mon",
+  "motes/system",
   "motes/trellis_ui",
   "motes/trellis",
   "motes/lean",
@@ -276,6 +277,14 @@ path = "motes/weaver"
 # rather than a relative path that breaks when the mote moves.
 [workspace.dependencies.sqlite]
 path = "motes/sqlite"
+
+# Layer 2 over the `sys` floor: the pure /proc and /sys parsers
+# (`plans/library-ideas/system.md`). A library mote, not a toolchain one:
+# nothing in the compiler depends on it, so it is outside the closure in
+# `scripts/lib/compiler-closure.txt`. Its consumers are `mon` and other
+# monitoring tools.
+[workspace.dependencies.system]
+path = "motes/system"
 
 [workspace.dependencies.std]
 path = "std"
