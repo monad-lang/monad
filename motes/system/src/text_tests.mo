@@ -15,7 +15,7 @@
 /// `[65u8, 0u8, 66u8]` has length 1. See `text.mo`'s header for what that
 /// means for `cmdline`.
 
-use system::text {Field, Split.count_fields, Split.field, Split.field_end, Split.is_sep, Split.key_value, Split.line_end, Split.rest, Split.trim_left}
+use system::text {Field, Split.count_fields, Split.field, Split.field_end, Split.is_sep, Split.key_value, Split.line_end, Split.rest, Split.trim_left, Split.trim_right}
 
 /// TAB (9) and newline (10), which no string literal can spell.
 def tab : String := String.from_list [9u8]
@@ -213,3 +213,31 @@ def test_trim_left_keeps_trailing : Bool :=
 #[test]
 def test_trim_left_all_whitespace : Bool :=
     String.beq (Split.trim_left "   ") ""
+
+// ─── trim_right ──────────────────────────────────────────────────────
+
+/// The `stat` case this exists for: the text before `(` is `<pid> `, and the
+/// pid parser needs it without that separating space.
+#[test]
+def test_trim_right_drops_the_trailing_space : Bool :=
+    String.beq (Split.trim_right "2409292 ") "2409292"
+
+/// Trailing TAB and newline go too, so a line read out of a file is usable
+/// without a second pass.
+#[test]
+def test_trim_right_drops_tab_and_newline : Bool :=
+    String.beq (Split.trim_right ("x" ++ tab ++ newline)) "x"
+
+/// It keeps LEADING separators: it is the complement of `trim_left`, not a
+/// second `String.trim`. A `status` value's leading tab is what `trim_left`
+/// removes, and a caller composes the two in the order it needs.
+#[test]
+def test_trim_right_keeps_leading : Bool :=
+    String.beq (Split.trim_right "  x  ") "  x"
+
+/// Nothing to strip is the identity, and an all-separator text is empty.
+#[test]
+def test_trim_right_edges : Bool :=
+    String.beq (Split.trim_right "abc") "abc"
+    && (String.beq (Split.trim_right "") ""
+        && String.beq (Split.trim_right "   ") "")

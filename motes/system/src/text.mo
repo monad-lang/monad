@@ -197,3 +197,34 @@ pub def Split.trim_left (s : String) : String :=
         if Split.is_sep (Split.byte_at s 0)
         then Split.trim_left (String.drop 1 s)
         else s
+
+/// Drop trailing spaces and tabs.
+///
+/// The complement of `trim_left`, and needed by the ONE caller that reads text
+/// from before a delimiter rather than after it: `stat`'s pid is
+/// `<pid> (comm) ...`, so the text before the `(` carries the separating
+/// space and `Pid.of_string` (which requires every byte to be a digit) would
+/// otherwise reject a perfectly good pid.
+///
+/// Walks from the end for the first byte that is not a separator, then slices
+/// once: `String.slice`/`drop` are byte-oriented, so this is O(length) with a
+/// single allocation rather than one per stripped byte.
+#[terminating]
+pub def Split.trim_right (s : String) : String :=
+    let n : I64 := String.length s in
+    if I64.lt n 1
+    then s
+    else Split.trim_right_at s (n - 1)
+
+/// The end index of `s` with its trailing separators removed.
+///
+/// `n - 1` is the LAST byte; an all-separator text walks to -1, and
+/// `String.slice s 0 0` is the empty string, which is the right answer.
+#[terminating]
+def Split.trim_right_at (s : String) (end : I64) : String :=
+    if I64.lt end 0
+    then ""
+    else
+        if Split.is_sep (Split.byte_at s end)
+        then Split.trim_right_at s (end - 1)
+        else String.slice s 0 (end + 1)

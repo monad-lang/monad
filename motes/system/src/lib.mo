@@ -10,3 +10,4 @@
 /// rather than write a fourth splitter. Its namespace is `Split`, not
 /// `Text`, so it composes with `sys::text`'s `Text.*` instead of colliding.
 pub use lib::text {*}
+pub use lib::proc {*}
