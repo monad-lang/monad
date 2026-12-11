@@ -5405,6 +5405,48 @@ def type_check_lam_explicit (bnd : Binder) (t : Term) (body : Term) (expected_ty
         _ => err (TypeError.custom "type_check_lam_explicit: expected a function type"),
     }
 
+/// **A1.1 and A1.2 are ONE hole at ONE site, and its blocker is measured
+/// (2026-12-11) rather than guessed at.**
+///
+/// Both reach this function, which is why the plan's "three holes" is really
+/// two: `let x : T := e in body` desugars (`lower_parse.mo`,
+/// `DoStmt.let_s`) to `Surface.app (Surface.lam x T body) e`, and
+/// `(fn (x : I64) => …) "a"` is that same term written out. `type_check_app`
+/// checks the argument against `app_arg_expected_type f` -- the lambda's
+/// written `T` -- so the argument IS checked against the annotation and the
+/// slot gets `T`'s representation. What is missing is the other direction:
+/// this arm checks the lambda against `Term.pi binder_anon a_typ …`, a Pi
+/// synthesized FROM the argument's inferred type
+/// (`type_check_app_ordinary`'s `f_expected`), and it compares its written
+/// domain `t` with nothing. `let s : I64 := "a" in s == 1` checks cleanly
+/// and emits an `I64` slot holding a `String` pointer.
+///
+/// The plan's proposed fix -- compare `pi_arg` with `a_typ` at
+/// `extract_pi_ret_explicit` -- was BUILT and measured: it does NOT close
+/// the hole, because the Pi that reaches that function is the one built from
+/// `a_typ` itself, so `pi_arg` and `a_typ` are the same term and the
+/// comparison is vacuous. That is a useful negative result: the check
+/// belongs HERE, where the written `t` still exists.
+///
+/// Comparing `t` with `arg_typ` here is the obvious fix, and it is a
+/// FALSE-POSITIVE MACHINE on a shape that is not the hole at all:
+/// `init/src/copy.mo`'s `Copy.dup_with [Copy A] (x : A) (k : A -> A -> B)`
+/// is rejected (`the annotated type's initializer does not match it`). A
+/// bare `[Copy A]` constraint makes the parameter's ambient domain a FRESH
+/// type-variable instance distinct from the written `A`, so `unify A
+/// <fresh>` fails; the `body_type_error` guards do not neutralise it (the
+/// instance is neither a hole, a loose bound variable, nor an uninstantiated
+/// name), and moving the comparison ahead of the Pi-promise guard does not
+/// help either -- the rejection is in the domain.
+///
+/// So the fix needs the ambient domain INSTANTIATED with the written one
+/// before any comparison -- `solve_typevars` against the callee's own
+/// signature, the step `extract_pi_ret_explicit` already performs for the
+/// RETURN. That is A1's real prerequisite, it is A2-shaped (one conversion
+/// discipline rather than a fourth per-site comparison), and it is recorded
+/// HERE because the next attempt reaches this line first. Reverted rather
+/// than landed because on the measured evidence it makes the corpus worse.
+
 /// The non-explicit arm of `type_check_lam`: a quantified-type-variable or
 /// level binder is the SAME lambda check with the binder stripped, exactly
 /// as `unify_go` strips one before comparing. Without this arm such an

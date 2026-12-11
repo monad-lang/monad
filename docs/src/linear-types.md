@@ -43,7 +43,7 @@ the enclosing def's constraints — never by a source annotation:
 | Multiplicity | When | Meaning |
 |-------------|------|---------|
 | `Many` (ω) | `Copy A` resolves; or `A` is named in the def's `[Copy A]` constraints; or the type is a sort (`Prop`, `Type`, `Sort n`), which is erased at run time | Shared: usable any number of times |
-| `Linear` (1) | the type is `#[linear]` or `#[proof]` | Exactly once — cannot be copied or discarded |
+| `Linear` (1) | the type is `#[linear]` or `#[proof]` | At most once — cannot be copied; **dropping is allowed** (weakening is free) |
 | `Affine` (≤1) | everything else (the default) | At most once; dropping is allowed |
 
 A `Copy` instance is the only *instance* route to unrestricted sharing; a
@@ -102,10 +102,17 @@ arms of a match may use a value once without it counting as a double use.
 `String` is `Copy`: it is an immutable pointer to bytes, so duplication shares
 the bytes rather than copying them. `ByteBuf` is not — it is mutable.
 
-Three diagnostics come out of it, named for the fix rather than the count: a
+Two diagnostics come out of it, named for the fix rather than the count: a
 binder used more than once but *owned* at most once wants a borrow or a `Copy`
-instance; a binder owned twice really is moved twice and wants a rewrite; and
-a linear binder never used is the one case affine's weakening does not excuse.
+instance, and a binder owned twice really is moved twice and wants a rewrite.
+
+There is no third diagnostic for a linear binder that is never used.
+`8ad91501` retired `linear_unused`, on the argument that a value is consumed by
+its destructor — so weakening costs nothing and no leak is possible. A
+`#[linear]` type is therefore checked for **at most once** use, never *exactly*
+once: Monad's discipline is affine with a linear fragment, which is what the
+`linear-logic` plan (`plans/type-system/linear-logic.md`) states as checked
+code rather than as prose.
 
 ## Inherently linear types
 

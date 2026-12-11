@@ -117,3 +117,49 @@ pub def sym_sym {A : Type} {a : A} {b : A} (p : Path A a b) :
     Path (Path A a b) (sym (sym p)) p :=
     fn (k : Cubical.I) => fn (i : Cubical.I) =>
         p (Cubical.ineg (Cubical.ineg i))
+
+// ── Transport (univalence.md Stage 3's deferred half) ────────────────
+//
+// `transp` itself landed in Stage 3 with only its CONSTANT-family reduction
+// rule, and the library-level `transport`/`subst` pair was deferred with
+// this file. What unblocked them is the def-body signature checking that
+// `paths.mo` landed against: these are ordinary parameterised defs, and the
+// checker now compares a body against its declared type, so the pins below
+// assert something.
+//
+// The reduction is still the constant-family rule ONLY, and that is what
+// `transport_const` pins: for a genuinely varying family `transp` stays
+// STUCK (deliberate -- see `whnf_transp`), which makes conversion less
+// defined, never wrong. `transport`/`subst` therefore state the
+// TRANSPORTATION LAW rather than computing it, which is the honest form
+// available today.
+
+/// `transport`: a path between types moves a value across it.
+///
+/// `l` is the line, written out rather than built from `p` because
+/// `transp` takes an `I -> Type` family and `p` is a `Path Type A B`. The
+/// two agree by construction at the endpoints (`l i0` is `A`, `l i1` is
+/// `B`), which is what the declaration states.
+pub def transport {A : Type} {B : Type} (l : (i : Cubical.I) -> Type)
+    (p : Path Type A B) (a : l Cubical.i0) : l Cubical.i1 :=
+    Cubical.transp l a
+
+/// `transport` over a CONSTANT family is the identity -- the one case the
+/// reducer decides. This is the computation rule, not an axiom: `whnf`
+/// substitutes both endpoints and compares them, so it holds by reduction.
+pub def transport_const {A : Type} {B : Type} (b : B) (a : A) : Path B b b :=
+    fn (i : Cubical.I) => Cubical.transp (fn (_j : Cubical.I) => B) b
+
+/// `subst`: transport along a path IN an index, not in the universe.
+///
+/// The dependent-elimination workhorse -- `P x` to `P y` given `Path A x y`.
+/// `P` applied to the path is the line `transp` needs, and it is genuinely
+/// varying, so this is the shape that stays stuck when applied.
+pub def subst {A : Type} {x : A} {y : A} (P : A -> Type) (p : Path A x y)
+    (px : P x) : P y :=
+    Cubical.transp (fn (i : Cubical.I) => P (p i)) px
+
+/// `subst` along `refl` is the identity: the line is constant, so the
+/// constant-family rule fires.
+pub def subst_refl {A : Type} {x : A} (P : A -> Type) (px : P x) : P x :=
+    Cubical.transp (fn (i : Cubical.I) => P x) px

@@ -5,8 +5,10 @@
 /// constructors and no `Copy`/`Clone` instance, so:
 ///
 /// - duplicating it is untypable (`Copy` has no instance for it);
-/// - dropping it is `linear_unused` (`#[linear]` forces every binder of
-///   this type to be used exactly once);
+/// - dropping it is LEGAL: `#[linear]` means at most once, and `8ad91501`
+///   retired the `linear_unused` diagnostic that used to refuse a dropped
+///   binder (a value is consumed by its destructor, so weakening leaks
+///   nothing). This bullet used to say the opposite;
 /// - its operations take the handle as an ordinary affine binder and
 ///   return it, so a use-after-free or double-free requires two uses of
 ///   one binder, which the affine rule rejects.

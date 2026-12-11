@@ -904,16 +904,16 @@ pub instance {A : Type} Inhabited (Option A) { def default : Option A := Option.
 //
 // `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and
 // every operation walks them. `init/src/bigint.mo` implements the same
-// arithmetic over `U64` limbs, so under `MONAD_FEATURES=init/bignat` the
-// `Nat` operations delegate to it. The Peano bodies above carry the
-// matching `#[cfg [not {feature := "bignat"}]]`, so exactly one definition
-// of each name survives a build.
+// arithmetic over `U64` limbs, so with `bignat` enabled (DEFAULT -- see
+// `init/mote.toml`) the `Nat` operations delegate to it. The Peano bodies
+// above carry the matching `#[cfg [not {feature := "bignat"}]]`, so exactly
+// one definition of each name survives a build.
 //
-// A FEATURE rather than the default, because `Nat` lives in this file,
-// which is compiler-source surface (AGENTS.md's two-step rollout): the tree
-// must still compile with the feature OFF under the pinned nightly, and
-// `bootstrap/next-features.txt` names it so `monad script bootstrap-next`
-// rung 2 proves the ON side.
+// It is still a FEATURE rather than unconditional code, because `Nat` lives
+// in this file, which is compiler-source surface (AGENTS.md's two-step
+// rollout): the bootstrap ladder's rung 1 compiles the tree with features
+// OFF under the pinned nightly, and must keep working. Turning it off by hand
+// is `MONAD_FEATURES="not init/bignat"`.
 //
 // SCOPE. This makes the ARITHMETIC limb-based, not the representation: the
 // conversions below walk a unary chain, so a large `Nat` is still a `succ`

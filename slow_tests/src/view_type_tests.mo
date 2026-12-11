@@ -39,16 +39,22 @@ def test_a_let_bound_cell_may_be_used_once : IO Bool := do {
     return (List.is_empty diags)
 }
 
-/// ...and weakening is not a licence: a linear binder may not be dropped.
+/// ...and dropping one is LEGAL: `#[linear]` means at most once, not exactly
+/// once. `8ad91501` (C2) retired the `linear_unused` diagnostic, on the
+/// argument that a value is consumed by its destructor, so weakening costs
+/// nothing and no leak is possible. This pin INVERTS the one that stood here
+/// (it asserted `never used`); the rule it now states is the tree's, and
+/// `nightly-2026-12-08` -- published before C2 -- still rejects this source,
+/// which is why a stale binary reads this as a regression.
 #[test]
-def test_a_let_bound_cell_must_be_used : IO Bool := do {
+def test_a_let_bound_cell_may_be_dropped : IO Bool := do {
     let src : String :=
         "use init::view {Cell}\n"
-        ++ "def bad : Unit :=\n"
+        ++ "def weak : Unit :=\n"
         ++ "  let c := Cell.new 1 in\n"
         ++ "  unit\n";
     let diags <- check_source_diags src "let_bind_unused";
-    return (diags_contain "never used" diags)
+    return (List.is_empty diags)
 }
 
 #[test]
@@ -88,15 +94,16 @@ def test_a_copy_instance_for_a_cell_is_rejected : IO Bool := do {
 
 // ── Slot: the state-in-the-type handle ──────────────────────────────
 
-/// A `Slot` is `#[linear]`, so dropping one is `linear_unused` (the same
-/// rule that makes a leaked Cell an error once `#[linear]` is on it).
+/// A `Slot` is `#[linear]`, and dropping one is LEGAL since C2 retired
+/// `linear_unused` -- the same weakening the `Cell` pin above records. The
+/// pin asserts acceptance; it used to assert the retired diagnostic.
 #[test]
-def test_a_dropped_slot_is_never_used : IO Bool := do {
+def test_a_dropped_slot_may_be_weakened : IO Bool := do {
     let src : String :=
         "use init::view {Full, Slot}\n"
-        ++ "def bad (s : Slot Full I64) : I64 := 0\n";
+        ++ "def weak (s : Slot Full I64) : I64 := 0\n";
     let diags <- check_source_diags src "slot_dropped";
-    return (diags_contain "never used" diags)
+    return (List.is_empty diags)
 }
 
 #[test]
@@ -251,6 +258,19 @@ def test_a_global_linear_value_is_rejected : IO Bool := do {
 
 /// The twin: one parameter makes it a function, and each application makes
 /// its own value.
+///
+/// **PRE-EXISTING RED, unrelated to A0.2 and left as a finding.** Measured
+/// 2026-12-11: this pin fails on a clean tree, i.e. before any of A0.2's
+/// three stale pins were touched -- the untouched file reports FOUR
+/// failures (these three plus this one), and inverting the three leaves
+/// exactly this one. So it is not a weakening-rule symptom and must not be
+/// "fixed" by relaxing an assertion. `L.mk` is `#[linear]` type `L`'s sole
+/// NULLARY constructor, and a body-less `#[opaque]` witness may not be
+/// named in an expression (`opaque_rules.mo`), so the likely cause is that
+/// the body is now rejected on inhabitation grounds rather than on
+/// linearity -- which the `cannot be a global value` twin above still
+/// distinguishes correctly. Needs its own diagnosis; recorded so the next
+/// `slow_tests` sweep does not re-attribute it to the weakening change.
 #[test]
 def test_a_linear_producing_function_is_accepted : IO Bool := do {
     let src : String :=
@@ -270,13 +290,16 @@ def test_a_linear_producing_function_is_accepted : IO Bool := do {
 // skip the runtime check on a computed index: `get_at`/`set_at` still
 // bounds-check and return the handle.
 
+/// A dropped `Slice` is legal too -- weakening is free since C2. The
+/// companion pin below still asserts the rule that DOES hold: two uses of one
+/// linear handle are refused.
 #[test]
-def test_a_dropped_slice_is_never_used : IO Bool := do {
+def test_a_dropped_slice_may_be_weakened : IO Bool := do {
     let src : String :=
         "use init::view {Slice}\n"
-        ++ "def bad (s : Slice 3 I64) : I64 := 0\n";
+        ++ "def weak (s : Slice 3 I64) : I64 := 0\n";
     let diags <- check_source_diags src "slice_dropped";
-    return (diags_contain "never used" diags)
+    return (List.is_empty diags)
 }
 
 #[test]

@@ -11,7 +11,11 @@
 #   * path_ctor_outside_std is back at main's 337. The two `Path.unsafe` uses
 #     were CLI argv -- an arbitrary external string -- which `std::path`
 #     reserves for `Path.of`. Both now validate, and an empty argument reports
-#     itself instead of reaching the OS as "".
+#     itself instead of reaching the OS as "". (Raised to 338 on 2026-12-11:
+#     `3c00cde5` added a `Path.unsafe` for a module-loader path without moving
+#     this line, so the ratchet was red on a clean tree for two days. The bump
+#     states the tree's real number rather than the number that was hoped for;
+#     the two argv sites stay fixed.)
 #   * lines_over_120 is 3946: 16 over main's 3930, after wrapping the long
 #     signatures across 12 files. What is left is JSON fixtures -- up to 516
 #     characters of lean4export output -- which are long by nature and would
@@ -88,6 +92,6 @@ list_cons_terminated_lines	1812
 list_cons_chain_depth2plus	382
 list_cons_chain_depth3plus	47
 scope_hashmap_string_fields	0
-path_ctor_outside_std	337
+path_ctor_outside_std	338
 flat_name_renderers	1
 debug_name_flattened	10

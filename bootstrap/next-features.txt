@@ -23,15 +23,21 @@ elf/buf
 # until the extern call sites are migrated and the declarations un-gated.
 ffi_example/buf-param
 # `Nat`'s arithmetic delegates to `init/src/bigint.mo`'s `BigNat`
-# (`init/mote.toml`'s `bignat`). Rung 2 proves the ON side compiles and that
-# the `Fits` proofs still discharge -- which needs the checker's `NatLit`
-# step (`lang/src/typecheck/nat_literal.mo`), landed in this tree.
+# (`init/mote.toml`'s `bignat`). **DROPPED 2026-12-11 -- the feature is now
+# DEFAULT.** It was waiting on two things the last published nightly carries:
+# the checker's `NatLit` step (`lang/src/typecheck/nat_literal.mo`) and the
+# `BigNat` wiring. Rung 2 proved the ON side end to end first (`monad script
+# bootstrap-next -- --test init`): rung 1 = the nightly compiling the tree
+# with features OFF, rung 2 = that binary compiling it again with it ON, then
+# the `init` suite through rung 2 -- 588/588, `monad check init` 47 files clean
+# on BOTH rungs under BOTH settings.
 #
-# VERIFIED END TO END (`monad script bootstrap-next -- --out ... --test
-# init`): rung 1 = the nightly compiling the tree with features OFF, rung 2
-# = that binary compiling it again with `init/bignat` ON, then the `init`
-# suite through rung 2 -- 588/588, and `monad check init` is 47 files clean
-# on BOTH rungs under BOTH feature settings. Drop this line once a nightly
-# carries the `NatLit` step and the wiring; then flip
-# `init/mote.toml`'s default to include `bignat`.
-init/bignat
+# Re-measured 2026-12-11 on the flipped tree with a tree-built `monad`:
+# `monad test init` 593/593 and `monad check init` 47 files / 0 errors with
+# `bignat` ON (the new default) AND with `MONAD_FEATURES="not init/bignat"`.
+# That OFF measurement is now a MANUAL one, not something rung 1 gives you:
+# rung 1 sets `MONAD_FEATURES=` EMPTY, and an empty spec means "manifest
+# `default`, nothing subtracted" (CfgEnv.for_mote), so rung 1 compiles with
+# `bignat` ON too. The OFF side that rung 1 used to guarantee is therefore no
+# longer exercised by the ladder -- it is a feature flag now, not a bootstrap
+# risk, which is exactly what `default` means.
