@@ -94,5 +94,5 @@ pub use lib::interp {
 pub use lib::pipeline {
     CbProgram, CbHost, cb_compile, cb_compile_pure, cb_compile_strict, cb_run,
     cb_run_reporting,
-    cb_host_deny, cb_host_stdout, CbHost.write, CbHost.fuel,
+    cb_host_deny, cb_host_stdout, CbHost.write, CbHost.diagnose, CbHost.fuel,
 }

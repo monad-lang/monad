@@ -677,17 +677,42 @@ def cb_scan_exp_sign (l : CbLex) (start : I64) (i : I64)
     if Bool.or (U8.beq b 43u8) (U8.beq b 45u8) then cb_scan_exp_digits l start (i + 1i64)
     else cb_scan_exp_digits l start i
 
-/// The exponent's digits: at least one.
+/// The exponent's digits: at least one, then as many as follow.
+///
+/// The first digit is checked here (an exponent needs one, and the literal's `start`
+/// index is still in scope, so the error span is the `e`); the REST are scanned by
+/// `cb_scan_exp_more`, because taking exactly one digit made `1e21` lex as TWO number
+/// tokens -- `1e2` and then `1` -- which a program sees as `1e2 1`, a parse error.
+/// Every exponent of two or more digits was affected.
 #[terminating]
 def cb_scan_exp_digits (l : CbLex) (start : I64) (i : I64)
     : Result CbError (Pair CbTok CbLex) :=
     let b : U8 := CbSrc.at l.src i in
-    if cb_is_digit b then cb_number_token l start (i + 1i64)
+    if cb_is_digit b then cb_scan_exp_more l start (i + 1i64)
     else if U8.beq b 95u8 then
         cb_lex_error start (i + 1i64) "a `_` separator may not appear in an exponent"
-    else if I64.beq i start then
-        cb_lex_error start (i + 1i64) "an exponent needs at least one digit"
     else cb_lex_error start (i + 1i64) "an exponent needs at least one digit"
+
+/// The exponent's remaining digits, which is where an exponent ENDS.
+///
+/// A `_` is legal between two digits here, exactly as in the integer part: the spec
+/// permits separators anywhere a digit group is, so refusing them only in the exponent
+/// would reject `1e1_0` while accepting `1_0`.
+#[terminating]
+def cb_scan_exp_more (l : CbLex) (start : I64) (i : I64)
+    : Result CbError (Pair CbTok CbLex) :=
+    let b : U8 := CbSrc.at l.src i in
+    if cb_is_digit b then cb_scan_exp_more l start (i + 1i64)
+    else if U8.beq b 95u8 then cb_scan_exp_sep l start i
+    else cb_number_token l start i
+
+/// A `_` in the exponent: legal only between two digits.
+#[terminating]
+def cb_scan_exp_sep (l : CbLex) (start : I64) (i : I64)
+    : Result CbError (Pair CbTok CbLex) :=
+    if cb_is_digit (CbSrc.at l.src (i + 1i64)) then
+        cb_scan_exp_more l start (i + 1i64)
+    else cb_lex_error start (i + 1i64) "a `_` separator must sit between two digits"
 
 /// Turn `[start, end)` into a number token. `is_int` is true when the source
 /// spelled no `.` and no exponent, which is what keeps `1` and `1.0` apart for

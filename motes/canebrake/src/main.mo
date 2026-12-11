@@ -10,7 +10,7 @@
 ///
 /// Exit codes are `CbError.exit_code`'s: `0` success, `1` usage/trap, `2` lex,
 /// `3` parse, `4` link, `5` throw, `6` out of fuel, `7` unsupported feature.
-use std::io {IO.println, IO.read_file}
+use std::io {IO.println, IO.read_file, IO.write_stderr}
 use std::path {Path}
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error, CbError.render_message, CbError.exit_code}
 use lib::pipeline {CbProgram, cb_host_stdout, cb_compile, cb_run_reporting}
@@ -33,8 +33,11 @@ def main (args : List String) : IO I64 :=
 /// A usage error: the message, then exit 1. `1` rather than `2` because `2`
 /// is a LEX error, and a shell script that distinguishes them must not see a
 /// typo as a bad program.
+///
+/// To STDERR, like every diagnostic: `canebrake run f.js > out.txt` must capture the
+/// program's output alone, which is what §8's differential harness relies on.
 def refuse (message : String) : IO I64 := do {
-    let _w <- IO.println message;
+    let _w <- IO.write_stderr (String.concat message "\n");
     return 1i64
 }
 
@@ -47,9 +50,11 @@ def refuse (message : String) : IO I64 := do {
 ///
 /// The path is a parameter rather than a `String.concat` at the call site so the message
 /// and the code are decided together: `run` names a file, but the code must still be the
-/// CLASS's, not `refuse`'s blanket 1.
+/// CLASS's, not `refuse`'s blanket 1. The line goes to STDERR for the same reason
+/// `refuse`'s does, and here it is load-bearing: a REFUSED program prints nothing on
+/// stdout, which is exactly what `node` does for a program it cannot parse.
 def diagnosed (path : String) (e : CbError) : IO I64 := do {
-    let _w <- IO.println (prefixed path (CbError.render_message e));
+    let _w <- IO.write_stderr (String.concat (prefixed path (CbError.render_message e)) "\n");
     return (CbError.exit_code e)
 }
 

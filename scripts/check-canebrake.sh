@@ -10,10 +10,14 @@
 #   * its unit tests pass (`monad test motes/canebrake`);
 #   * the `canebrake` binary builds, runs a script, and reports each failure
 #     class with its own exit code;
+#   * the STREAMS are split the way a differential needs: a program's output on
+#     stdout, every diagnostic on stderr;
+#   * the differential leg (`scripts/canebrake-diff.sh`) agrees with `node` on
+#     `fixtures/canebrake/*.js`, byte for byte, recording the Node version;
 #   * the Rust bootstrap host accepts the mote too, because
 #     `scripts/check-corpus.sh` sweeps `motes/` through it.
 #
-# See plans/library-ideas/javascript-engine.md Phase 0 and Phase 1.
+# See plans/library-ideas/javascript-engine.md Phase 0, Phase 1 and Phase 3.
 
 set -euo pipefail
 
@@ -121,6 +125,29 @@ done
 echo "== canebrake: fuel is a bound, not a crash =="
 "$tmp/canebrake" run "$tmp/hello.js" --fuel 500 >/dev/null \
     || fail "--fuel N should still run a halting script"
+
+echo "== canebrake: diagnostics are on stderr, so stdout is the program's =="
+# The differential leg below compares STDOUT against node's, and node keeps its own
+# complaints on stderr. An engine that put `uncaught number` on stdout would make a
+# throwing program look like one that printed that word, so the split is asserted here
+# rather than trusted.
+printf 'throw 1;\n' >"$tmp/throws.js"
+"$tmp/canebrake" run "$tmp/throws.js" >"$tmp/throws.out" 2>"$tmp/throws.err" || true
+[ -s "$tmp/throws.out" ] && fail "a throwing program wrote to stdout: $(cat "$tmp/throws.out")"
+[ -s "$tmp/throws.err" ] || fail "a throwing program wrote no diagnostic to stderr"
+printf 'console.log("x");\n' >"$tmp/prints.js"
+err=$("$tmp/canebrake" run "$tmp/prints.js" 2>&1 >/dev/null)
+[ -z "$err" ] || fail "a printing program wrote to stderr: $err"
+
+echo "== canebrake: the differential leg against node =="
+# A skipped leg is not a passed leg, so the skip is loud (wasmonad's cross-target leg
+# is skipped the same way when wasmtime is absent).
+if command -v node >/dev/null 2>&1; then
+    bash scripts/canebrake-diff.sh "$tmp/canebrake" \
+        || fail "the differential leg disagreed with node"
+else
+    echo "SKIP canebrake: node is not installed, so the differential leg cannot run"
+fi
 
 echo "== canebrake: the Rust host accepts the mote =="
 if command -v monad-rs >/dev/null 2>&1; then

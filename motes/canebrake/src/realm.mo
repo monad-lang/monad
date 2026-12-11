@@ -81,6 +81,10 @@ pub def CbRealm.str_proto (r : CbRealm) : I64 := r.str_proto
 
 pub def CbRealm.num_proto (r : CbRealm) : I64 := r.num_proto
 
+/// The Function prototype. Read when a FUNCTION value's property is not its own: `call`
+/// and `toString` live here, not on each closure.
+pub def CbRealm.fn_proto (r : CbRealm) : I64 := r.fn_proto
+
 pub def CbRealm.err_proto (r : CbRealm) : I64 := r.err_proto
 
 /// The prototype a fresh error of `kind` gets: `1` TypeError, `2` RangeError, `3`
@@ -285,7 +289,14 @@ def cb_proto_methods (s : CbStore) (obj_id : I64) (ids : CbProtoIds) : CbStore :
     let s12 : CbStore := cb_heap_put s11 ids.str "toLowerCase"
         (cb_builtin "toLowerCase" "string.toLowerCase") in
     let s13 : CbStore := cb_heap_put s12 ids.num "toFixed" (cb_builtin "toFixed" "number.toFixed") in
-    cb_error_names s13 ids
+    // `toString` on Number and Function: both are OWN methods in the spec, and without
+    // them the lookup fell through to `Object.prototype.toString`, so `(255).toString(16)`
+    // answered `[object Object]`.
+    let s14 : CbStore := cb_heap_put s13 ids.num "toString"
+        (cb_builtin "toString" "number.toString") in
+    let s15 : CbStore := cb_heap_put s14 ids.fnp "toString"
+        (cb_builtin "toString" "function.toString") in
+    cb_error_names s15 ids
 
 /// Each error prototype's `name`, and `message` on the base one. `instanceof`
 /// reads the prototype chain, and a `catch` that prints `e.name` reads this.

@@ -459,17 +459,63 @@ def cb_use_exponent (n : F64) : Bool :=
 
 /// Exponent form: one leading digit, then `.` and the rest, then `e+`/`e-` and
 /// the exponent with no leading zeros.
+///
+/// `F64.to_string` renders the EXACT decimal and never uses exponent form (measured:
+/// `1e308` prints as 309 digits), so the exponential branch cannot delegate to it. It
+/// scales by a power of ten instead, which is why the power has to be representable --
+/// `cb_pow10_abs` used to build 10^-309 as `1.0 / (F64.pow 10.0 309)`, and `10^309`
+/// overflows to infinity, so its reciprocal was ZERO and `1e-308` printed as
+/// `infe-309`.
+///
+/// ## What is still approximate, and why
+///
+/// The spec wants the SHORTEST digits that round-trip (`1e308`, not
+/// `9.999999999999996e+308`). `F64.to_string` gives the exact expansion, so scaling by
+/// a power of ten leaves the scaling error visible in the last digit for magnitudes
+/// beyond about 10^307 or below 10^-100. Producing the shortest form needs a
+/// Ryu/Grisu-style shortest-repr over the double's bits, which is its own library (§9);
+/// until then this is exact for every ordinary magnitude (measured: `0.1`, `1/3`,
+/// `0.1+0.2`, `1.005`, `1e21`, `1e-7` all match V8) and off in the last digit for the
+/// extremes. The rounding correction below at least keeps the mantissa in `[1, 10)`.
 def cb_exponential_text (n : F64) : String :=
     let a : F64 := F64.abs n in
     let e : I64 := cb_exp10 a in
-    let scaled : F64 := a / (cb_pow10_abs e) in
+    let scaled : F64 := cb_scale_by_pow10 a e in
     // The division can land a hair under 1.0 (10^-7's reciprocal is not exact),
     // so a value below one is nudged into range rather than printing as
-    // `0.9…e-7`.
+    // `0.9…e-7`. A mantissa at or above 10 is the same error at the top, and is
+    // corrected by borrowing a factor of ten from the exponent.
     let m : F64 := (if scaled < 1.0 then scaled * 10.0 else scaled) in
+    let m2 : F64 := (if m >= 10.0 then m / 10.0 else m) in
+    let e2 : I64 := (if m >= 10.0 then I64.add e 1i64 else e) in
     let sign : String := (if n < 0.0 then "-" else "") in
     String.concat sign
-        (String.concat (F64.to_string m) (String.concat "e" (cb_exp_suffix e)))
+        (String.concat (cb_mantissa_text m2) (String.concat "e" (cb_exp_suffix e2)))
+
+/// `a / 10^e`, computed as a MULTIPLICATION when `e` is negative.
+///
+/// `F64.pow`'s negative-exponent path is not exact (measured: it made `1e-307` scale to
+/// `10.000000000000007`, a mantissa of ten), and `10^309` overflows, so neither a
+/// negative power nor a single division by an underflowed reciprocal is usable. `e ≥ 0`
+/// divides by a representable power (`a ≤ 1.8e308` bounds `e` at 308); `e < 0`
+/// multiplies by `10^-e`, split at 308 because a denormal's exponent reaches -324.
+def cb_scale_by_pow10 (a : F64) (e : I64) : F64 :=
+    if I64.lt e 0i64 then cb_scale_up a (I64.sub 0i64 e)
+    else a / (F64.pow 10.0 e)
+
+/// `a * 10^p` for `p ≥ 0`, in one step when `10^p` is representable and two otherwise.
+def cb_scale_up (a : F64) (p : I64) : F64 :=
+    if I64.gt p 308i64 then
+        (a * (F64.pow 10.0 308i64)) * (F64.pow 10.0 (I64.sub p 308i64))
+    else a * (F64.pow 10.0 p)
+
+/// The mantissa's digits.
+///
+/// `F64.to_string` is the shortest round-trip spelling for ordinary magnitudes, and the
+/// exponential branch only sees `[1, 10)`, where it is right. It is routed through a
+/// def so the one place the spelling is chosen is visible, and so a future
+/// shortest-repr fix has a single call site.
+def cb_mantissa_text (m : F64) : String := F64.to_string m
 
 /// The base-10 exponent of `a` (a positive, finite, non-zero double): the `k`
 /// with `10^k <= a < 10^(k+1)`.
@@ -477,17 +523,16 @@ def cb_exp10 (a : F64) : I64 := cb_exp10_scan a 0i64
 
 /// A bounded scan: the denormal range bottoms out near `5e-324` and the top is
 /// about `1.8e308`, so 340 steps covers every double.
+///
+/// The multiply-down step must stop before it UNDERFLOWS: `a * 10.0` for a denormal
+/// loses precision and, at the very bottom, reaches zero -- and `0.0 < 1.0` is true
+/// forever, so an unguarded scan would not terminate. A non-positive `a` is the
+/// fixpoint that ends it.
 #[terminating]
 def cb_exp10_scan (a : F64) (k : I64) : I64 :=
     if a >= 10.0 then cb_exp10_scan (a / 10.0) (k + 1i64)
-    else if a < 1.0 then cb_exp10_scan (a * 10.0) (k - 1i64)
+    else if Bool.and (a < 1.0) (a > 0.0) then cb_exp10_scan (a * 10.0) (k - 1i64)
     else k
-
-/// `10^|k|`. `F64.pow` takes an `I64` exponent and does repeated multiplication,
-/// which is exact for the powers of ten below 2^53.
-def cb_pow10_abs (k : I64) : F64 :=
-    if k < 0i64 then 1.0 / (F64.pow 10.0 (0i64 - k))
-    else F64.pow 10.0 k
 
 /// `e+21` / `e-7`: the spec writes a sign always and no leading zeros.
 def cb_exp_suffix (k : I64) : String :=

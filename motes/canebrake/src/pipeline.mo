@@ -37,8 +37,15 @@ use lib::interp {
 /// ambient authority anywhere for a script to reach.
 pub struct CbHost {
     /// `console.log` and friends. Buffered by a test host, so a test asserts
-    /// on bytes rather than on a terminal.
+    /// on bytes rather than on a terminal. This is the program's STDOUT.
     write_stdout : String -> IO Unit,
+    /// Diagnostics: an uncaught throw, exhausted fuel, a trap. Kept apart from
+    /// `write_stdout` because it is a different stream in every real engine: `node
+    /// fixture.js` prints the program's output on stdout and its own complaint on
+    /// stderr, so a differential harness that compared stdout would compare a
+    /// program's bytes against a diagnosis of the same program. §8's comparison
+    /// reads stdout, so the two must not share a writer.
+    write_stderr : String -> IO Unit,
     /// One line of stdin, or `none` at end of input.
     read_line : Unit -> IO (Option String),
     /// Milliseconds since an arbitrary epoch. A denying host answers `0`.
@@ -58,22 +65,47 @@ pub instance Copy CbHost {
 
 pub def CbHost.write (h : CbHost) (s : String) : IO Unit := h.write_stdout s
 
+/// A diagnostic line. Separate from `CbHost.write` so a caller cannot mistake the
+/// two streams: `announce` is the only reader.
+pub def CbHost.diagnose (h : CbHost) (s : String) : IO Unit := h.write_stderr s
+
 pub def CbHost.fuel (h : CbHost) : I64 := h.fuel_steps
 
 /// Nothing: no output, no input, no clock, a FINITE budget.
 pub def cb_host_deny : CbHost :=
     { write_stdout := fn (_s : String) => IO.pure unit,
+        write_stderr := fn (_s : String) => IO.pure unit,
         read_line := fn (_u : Unit) => IO.pure Option.none,
         now_ms := fn (_u : Unit) => IO.pure 0i64,
         fuel_steps := 10000000i64 }
 
 /// A host that writes to stdout and inherits a finite budget: what the
 /// `canebrake` binary runs with.
+///
+/// Diagnostics go to STDERR, which is what makes §8's comparison meaningful: the
+/// fixture harness diffs stdout against `node fixture.js`, and a diagnosis is not
+/// program output. `IO.println` on the diagnostic path would put `uncaught number`
+/// in the same stream as the program's own `console.log`, so a program that threw
+/// would look like one that printed the word "uncaught".
 pub def cb_host_stdout (fuel : I64) : CbHost :=
-    { write_stdout := fn (s : String) => IO.println s,
+    { write_stdout := fn (s : String) => cb_write_raw s,
+        write_stderr := fn (s : String) => IO.write_stderr s,
         read_line := fn (_u : Unit) => IO.pure Option.none,
         now_ms := fn (_u : Unit) => IO.pure 0i64,
         fuel_steps := fuel }
+
+/// Write the program's output VERBATIM.
+///
+/// `IO.write_stdout`, not `IO.println`: the captured text already carries its newlines
+/// (`heap.mo`'s `cb_store_output_text` terminates every line), so `println` added a
+/// second one and every fixture ended with a blank line that Node does not print.
+/// `IO.println` also splits on an empty string, so a single write cannot be spelled
+/// with it.
+def cb_write_raw (text : String) : IO Unit :=
+    cb_write_raw_if text (String.is_empty text)
+
+def cb_write_raw_if (text : String) (empty : Bool) : IO Unit :=
+    if empty then IO.pure unit else IO.write_stdout text
 
 /// A compiled program: the realm-level chunk plus the source it came from,
 /// kept for diagnostics (a runtime error renders a `line:column` from it).
@@ -190,11 +222,14 @@ def report_stop (stop : CbStop) (host : CbHost) : IO I64 :=
         CbStop.cb_trapped msg => announce host (String.concat "trap: " msg) 1i64,
     }
 
-/// Say one line, then answer `code`. The `write` is bound to `_` because a
-/// `do` block's last statement has to be the `return`; naming the result and
-/// then returning a DIFFERENT value is the shape that miscompiles here.
+/// Say one diagnostic line, then answer `code`.
+///
+/// The write goes to the host's STDERR (`CbHost.diagnose`), not its stdout: a
+/// diagnostic is not program output, and §8's differential harness compares the
+/// program's stdout against Node's. A `do` block's last statement has to be the
+/// `return`, so the write is bound to `_`.
 def announce (host : CbHost) (line : String) (code : I64) : IO I64 := do {
-    let _w <- CbHost.write host line;
+    let _w <- CbHost.diagnose host (String.concat line "\n");
     return code
 }
 

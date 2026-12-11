@@ -72,7 +72,7 @@ use lib::realm {
     CbRealm.arr_proto, CbRealm.str_proto, CbRealm.num_proto, CbRealm.error_proto,
     CbRealm.with_store, cb_get_prop, cb_has_prop, cb_set_prop, cb_array_from,
     cb_array_items, cb_array_length, cb_units_str, cb_text_val, cb_str_text,
-    cb_join_text, cb_join_item,
+    cb_join_text, CbRealm.fn_proto,
 }
 use lib::ast {
     CbExpr, CbExprNode, CbStmt, CbStmtNode, CbPat, CbBindKind, CbBinOp, CbLogicOp,
@@ -388,13 +388,57 @@ pub def cb_to_primitive (r : CbRun) (v : CbVal) : CbVal :=
 
 def cb_prim_of_obj (r : CbRun) (v : CbVal) : CbVal :=
     match v {
-        CbVal.cb_obj id shape =>
-            (if cb_is_array r id then cb_text_val (cb_join_text (CbRun.store r) id)
-                else cb_text_val "[object Object]"),
+        // An array's `toString` is `join(",")`, and join RECURSES into nested elements.
+        // `cb_text_of_array` is that one path, so `String([1,[2,3]])` and
+        // `[1,[2,3]].join()` cannot disagree.
+        CbVal.cb_obj id shape => cb_text_val (cb_text_of_obj r id shape),
         // A function's string form is its source, which `coerce.mo` shortens.
         CbVal.cb_fn f => cb_text_val (cb_to_string_prim v),
         _ => cb_text_val (cb_to_string_prim v),
     }
+
+def cb_text_of_obj (r : CbRun) (id : I64) (shape : I64) : String :=
+    let _sh : I64 := shape in
+    cb_text_of_obj_if r (cb_is_array r id) id
+
+/// An array joins; a plain object is its tag.
+def cb_text_of_obj_if (r : CbRun) (is_arr : Bool) (id : I64) : String :=
+    if is_arr then cb_array_text r id else "[object Object]"
+
+/// An array's text, by `join(",")` over its ELEMENT VALUES.
+///
+/// The elements come from `cb_array_nested_text`, which for a nested array reads the
+/// elements already joined and wraps them in brackets ([1,[2,3]] is `1,2,3`) -- so a
+/// nested array's text never re-enters `cb_to_string`, which is what keeps this
+/// terminating. `cb_array_text_from` is where a cycle WOULD be, and the spec's answer is
+/// the empty string for an element that reaches itself; §5 gives arrays a depth cap and
+/// this def has no such input today.
+#[terminating]
+def cb_array_text (r : CbRun) (id : I64) : String :=
+    List.intercalate "," (List.map (fn (v : CbVal) => cb_element_text r v) (cb_array_items (CbRun.store r) id))
+
+/// One element's text: nullish is empty, and an OBJECT is its tag or its joined elements
+/// -- never a re-entry into ToString, which is the cycle the termination checker found.
+#[terminating]
+def cb_element_text (r : CbRun) (v : CbVal) : String :=
+    if CbVal.is_nullish v then "" else cb_element_value_text r v
+
+#[terminating]
+def cb_element_value_text (r : CbRun) (v : CbVal) : String :=
+    match v {
+        CbVal.cb_obj id shape => cb_element_obj_text r id shape,
+        _ => cb_to_string_prim v,
+    }
+
+/// A nested array contributes its own joined text; a non-array object its tag.
+#[terminating]
+def cb_element_obj_text (r : CbRun) (id : I64) (shape : I64) : String :=
+    let _sh : I64 := shape in
+    cb_element_obj_text_if r (cb_is_array r id) id
+
+#[terminating]
+def cb_element_obj_text_if (r : CbRun) (is_arr : Bool) (id : I64) : String :=
+    if is_arr then cb_array_text r id else "[object Object]"
 
 /// Is this handle an array? An array is an object whose prototype is
 /// `Array.prototype`, which is the one thing that distinguishes it here.
@@ -1334,21 +1378,57 @@ def cb_parse_index (name : String) (n : I64) : I64 :=
 
 /// `acc` is the value so far and `n` the bound. A non-digit is `-1`, and a value at or
 /// above `n` is `-1`, which is what makes an out-of-range index answer `undefined`.
+/// The fold, with the canonical-index rule applied as the FIRST digit is read.
+///
+/// A canonical index is `0` alone, or a digit `1`-`9` followed by any digits: `"01"`,
+/// `"007"` and `"00"` are all ordinary property names, not indices. Testing the folded
+/// VALUE cannot express that (it rejects `"00"`, whose value is also 0, while accepting
+/// `"01"`, whose value is 1), so the first character decides and the rest are scanned.
 #[terminating]
 def cb_index_go (bytes : List U8) (acc : I64) (n : I64) : I64 :=
+    let _a : I64 := acc in
     match bytes {
-        List.empty => cb_index_finish acc n,
-        List.cons b rest => cb_index_step acc n (U8.to_i64 b) rest,
+        List.empty => -1i64,
+        List.cons b rest => cb_index_first (U8.to_i64 b) rest n,
     }
 
-/// One character: a digit folds in, anything else fails.
+/// The first character: a lone `0` is index 0, `1`-`9` starts a number, and `0` followed
+/// by anything is not an index at all.
 #[terminating]
-def cb_index_step (acc : I64) (n : I64) (d : I64) (rest : List U8) : I64 :=
-    cb_index_step_if acc n d rest (Bool.and (I64.lt 47i64 d) (I64.lt d 58i64))
+def cb_index_first (d : I64) (rest : List U8) (n : I64) : I64 :=
+    if I64.beq d 48i64 then cb_index_after_zero rest n
+    else if cb_index_is_digit d then cb_index_scan rest n (I64.sub d 48i64)
+    else -1i64
+
+/// A leading `0` is canonical only when nothing follows it.
+#[terminating]
+def cb_index_after_zero (rest : List U8) (n : I64) : I64 :=
+    match rest {
+        List.empty => cb_index_finish 0i64 n,
+        List.cons _ _ => -1i64,
+    }
+
+/// The remaining digits, folding into `acc` (which starts as the FIRST digit's value).
+/// A value at or above `n` is out of range, which is what makes `"abc"[3]` `undefined`.
+#[terminating]
+def cb_index_scan (bytes : List U8) (n : I64) (acc : I64) : I64 :=
+    match bytes {
+        List.empty => cb_index_finish acc n,
+        List.cons b rest => cb_index_scan_step (U8.to_i64 b) rest n acc,
+    }
 
 #[terminating]
-def cb_index_step_if (acc : I64) (n : I64) (d : I64) (rest : List U8) (is_digit : Bool) : I64 :=
-    if is_digit then cb_index_go rest (cb_index_fold acc d) n else -1i64
+def cb_index_scan_step (d : I64) (rest : List U8) (n : I64) (acc : I64) : I64 :=
+    cb_index_scan_take rest n (cb_index_fold acc d) (cb_index_is_digit d)
+
+/// A non-digit ends the scan with `-1`; a digit continues from the folded value.
+#[terminating]
+def cb_index_scan_take (rest : List U8) (n : I64) (folded : I64) (ok : Bool) : I64 :=
+    if ok then cb_index_scan rest n folded else -1i64
+
+/// Is `d` an ASCII digit's code unit?
+def cb_index_is_digit (d : I64) : Bool :=
+    Bool.and (I64.lt 47i64 d) (I64.lt d 58i64)
 
 /// `acc * 10 + (d - '0')`, bounded so a hostile name cannot overflow.
 def cb_index_fold (acc : I64) (d : I64) : I64 :=
@@ -1357,7 +1437,7 @@ def cb_index_fold (acc : I64) (d : I64) : I64 :=
 def cb_index_bound (v : I64) : I64 :=
     if I64.gt v 9007199254740991i64 then -1i64 else v
 
-/// The value, unless it is out of range or a non-canonical zero form.
+/// The value, or `-1` when it is out of range for a string of length `n`.
 def cb_index_finish (acc : I64) (n : I64) : I64 :=
     if I64.lt acc 0i64 then -1i64
     else if Bool.not (I64.lt acc n) then -1i64
@@ -1383,9 +1463,19 @@ def cb_member_read_fn (r : CbRun) (f : CbFn) (name : String) : CbValue :=
     cb_member_read_fn_at r f name
 
 def cb_member_read_fn_at (r : CbRun) (f : CbFn) (name : String) : CbValue :=
+    cb_member_read_fn_own r f name
+
+/// `.name`, `.length`, then whatever `Function.prototype` has.
+///
+/// The prototype step is what makes `typeof f.call` a function and `typeof f.toString` a
+/// function for a user function: they are inherited, not own, and without the walk every
+/// such read answered `undefined`. A closure is a value rather than a handle, so no USER
+/// property can be set on one; §3 defers that with the rest of the constructor surface.
+def cb_member_read_fn_own (r : CbRun) (f : CbFn) (name : String) : CbValue :=
     if String.beq name "name" then CbValue.cb_value (cb_text_val f.name) r
-    else if String.beq name "length" then CbValue.cb_value (cb_number_of_i64 (cb_param_count f.params)) r
-    else CbValue.cb_value CbVal.cb_undefined r
+    else if String.beq name "length" then
+        CbValue.cb_value (cb_number_of_i64 (cb_param_count f.params)) r
+    else CbValue.cb_value (cb_get_prop (CbRun.store r) (CbRealm.fn_proto r.realm) name) r
 
 def cb_param_count (params : List CbParam) : I64 := cb_list_len params
 
@@ -2046,6 +2136,8 @@ pub def cb_call_native (r : CbRun) (key : String) (this_ : CbVal) (args : List C
     else if String.beq key "parseInt" then cb_native_parse_int r args
     else if String.beq key "isNaN" then cb_native_is_nan r args
     else if String.beq key "number.toFixed" then cb_native_to_fixed r this_ args
+    else if String.beq key "number.toString" then cb_native_number_to_string r this_ args
+    else if String.beq key "function.toString" then cb_native_fn_to_string r this_
     else if String.beq key "Error" then cb_native_error_ctor r args 0i64 "Error"
     else if String.beq key "TypeError" then cb_native_error_ctor r args 1i64 "TypeError"
     else if String.beq key "RangeError" then cb_native_error_ctor r args 2i64 "RangeError"
@@ -2144,8 +2236,72 @@ def cb_obj_tag_at (r : CbRun) (id : I64) (shape : I64) : String :=
     let _sh : I64 := shape in
     cb_obj_tag_if (cb_is_array r id)
 
+/// The tag: an array says so, everything else is a plain object.
 def cb_obj_tag_if (is_arr : Bool) : String :=
     if is_arr then "[object Array]" else "[object Object]"
+
+/// `Function.prototype.toString`: a source-text spelling of the function.
+///
+/// The spec returns the function's SOURCE, which this engine does not keep on a closure
+/// (the AST is what it has). The value is therefore a shape-preserving placeholder rather
+/// than a guess at the source: a user function prints `function name() { … }` and a
+/// builtin `function name() { [native code] }`. No fixture compares the body.
+def cb_native_fn_to_string (r : CbRun) (this_ : CbVal) : CbValue :=
+    CbValue.cb_value (cb_text_val (cb_fn_text this_)) r
+
+def cb_fn_text (v : CbVal) : String :=
+    match v {
+        CbVal.cb_fn f => cb_fn_text_of f.name (cb_native_is f.native),
+        _ => "function () { … }",
+    }
+
+def cb_fn_text_of (name : String) (native : Bool) : String :=
+    String.concat "function " (String.concat name
+        (String.concat "() { " (if native then "[native code] }" else "… }")))
+
+/// Is this closure a BUILTIN? `Option String` has no `is_some` in the surface this mote
+/// imports, and a match here would be a binder read twice.
+def cb_native_is (key : Option String) : Bool :=
+    match key {
+        Option.some _ => true,
+        Option.none => false,
+    }
+
+/// `Number.prototype.toString(radix)`.
+///
+/// A number's `toString` is its OWN, and the receiver must reach it BEFORE the inherited
+/// `Object.prototype.toString` -- otherwise `(255).toString(16)` answered
+/// `[object Object]`, the tell that the lookup never consulted Number's prototype.
+/// A radix of 10 (or omitted, or anything outside `[2, 36]`) is the ordinary decimal
+/// spelling; any other radix is the integer form.
+#[partial]
+def cb_native_number_to_string (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
+    let n : F64 := cb_number_of_val this_ in
+    let radix : I64 := cb_radix_of (cb_to_i64 (cb_to_number r (cb_arg args 0i64))) in
+    CbValue.cb_value (cb_text_val (cb_number_text_in n radix)) r
+
+/// The receiver as a double. A non-number is `NaN`, which is what `ToString` of a
+/// misused receiver would report.
+def cb_number_of_val (v : CbVal) : F64 :=
+    match v {
+        CbVal.cb_number n => n,
+        _ => F64.nan,
+    }
+
+/// `0` (no argument, or `undefined`'s `ToInteger`) means ten; a radix outside `[2, 36]`
+/// falls back to ten rather than failing, because the RangeError the spec asks for
+/// belongs with the rest of the builtin surface in Phase 5.
+def cb_radix_of (n : I64) : I64 :=
+    if Bool.and (I64.gt n 1i64) (I64.lt n 37i64) then n else 10i64
+
+/// The number's text in `radix`: decimal through the standard spelling, otherwise the
+/// INTEGER form. A non-integral value keeps the decimal spelling, which is a recorded
+/// limit -- the spec has a fraction form for other radixes and no fixture needs it.
+def cb_number_text_in (n : F64) (radix : I64) : String :=
+    cb_number_text_if (cb_number_to_text n) n radix (I64.beq radix 10i64)
+
+def cb_number_text_if (decimal : String) (n : F64) (radix : I64) (is_ten : Bool) : String :=
+    if is_ten then decimal else cb_int_in_radix (F64.to_i64 n) radix
 
 /// `hasOwnProperty`, which asks the STORE rather than the prototype chain.
 def cb_native_has_own (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbValue :=
@@ -3065,7 +3221,9 @@ def cb_native_array_to_string (r : CbRun) (this_ : CbVal) : CbValue :=
 
 def cb_array_to_string_at (r : CbRun) (id : I64) (shape : I64) : CbValue :=
     let _sh : I64 := shape in
-    CbValue.cb_value (cb_text_val (cb_join_text (CbRun.store r) id)) r
+    // The SAME def `String(array)` uses: an array's `toString` is `join(",")`, and both
+    // spell it one way so they cannot disagree on a nested element.
+    CbValue.cb_value (cb_text_val (cb_array_text r id)) r
 
 /// `Array.prototype.push`, answering the new length.
 #[partial]
@@ -3130,13 +3288,23 @@ def cb_native_array_join (r : CbRun) (this_ : CbVal) (args : List CbVal) : CbVal
 def cb_join_sep (r : CbRun) (v : CbVal) : String :=
     if CbVal.is_undefined v then "," else cb_to_string r v
 
-def cb_array_join_at (r : CbRun) (id : I64) (shape : I64) (sep : String) : CbValue :=
+pub def cb_array_join_at (r : CbRun) (id : I64) (shape : I64) (sep : String) : CbValue :=
     let _sh : I64 := shape in
-    CbValue.cb_value (cb_text_val (cb_join_with (CbRun.store r) id sep)) r
+    CbValue.cb_value (cb_text_val (cb_join_with r id sep)) r
 
 /// The elements joined with a caller-supplied separator.
-pub def cb_join_with (s : CbStore) (id : I64) (sep : String) : String :=
-    List.intercalate sep (List.map cb_join_item (cb_array_items s id))
+/// `Array.prototype.join`: each element through ToString, `,` when no separator is given.
+///
+/// The elements go through `cb_to_string`, which RECURSES into an object's own
+/// `toString`. Using the primitive coercion here answered `[object Object]` for a nested
+/// array, so `[1, [2, 3]].join(";")` gave `1;[object Object]` where the spec says
+/// `1;2,3` -- an array's `toString` is `join(",")`, so nesting has to re-enter.
+pub def cb_join_with (r : CbRun) (id : I64) (sep : String) : String :=
+    List.intercalate sep (List.map (fn (v : CbVal) => cb_join_item r v) (cb_array_items (CbRun.store r) id))
+
+/// One element: a nullish one joins as the empty string, anything else is its ToString.
+pub def cb_join_item (r : CbRun) (v : CbVal) : String :=
+    if CbVal.is_nullish v then "" else cb_to_string r v
 
 /// `Array.prototype.indexOf`: the first `===` match, or `-1`.
 #[partial]
