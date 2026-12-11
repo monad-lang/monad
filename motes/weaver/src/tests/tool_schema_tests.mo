@@ -39,6 +39,14 @@ def test_monad_eval_schema_spec : ToolSpec := MonadEval.spec
 def same_json (j : Json) (expected : String) : Bool :=
     String.beq (Json.to_string j) expected
 
+/// `spec.schema` for a spec passed as an ARGUMENT. The projection cannot be
+/// written at the call site as `SomeDef.spec.schema`: the bootstrap host
+/// resolves field access through a binder, so a dotted path chained onto a
+/// `def` name is `unbound variable` (measured on `1a615b74` -- one error per
+/// spec read). Binding the spec to a parameter here is the same fix a `let`
+/// would be, in one place.
+def schema_of_spec (s : ToolSpec) : Json := s.schema
+
 /// AN OPTIONAL FIELD REFLECTS AS `type: [T, "null"]`, not as a missing
 /// `required` entry alone: `JsonSchema!` reads `Option I64` as `s_nullable
 /// s_integer`, which is `shale`'s 3.1-style nullability. Both halves matter --
@@ -47,12 +55,12 @@ def same_json (j : Json) (expected : String) : Bool :=
 /// "absent"). The goldens below pin both.
 #[test]
 def test_read_process_schema : Bool :=
-    same_json test_read_process_schema_spec.schema
+    same_json (schema_of_spec test_read_process_schema_spec)
         "{\"properties\":{\"id\":{\"type\":\"string\"},\"wait_seconds\":{\"type\":[\"integer\",\"null\"]}},\"required\":[\"id\"],\"type\":\"object\"}"
 
 #[test]
 def test_kill_process_schema : Bool :=
-    same_json test_kill_process_schema_spec.schema
+    same_json (schema_of_spec test_kill_process_schema_spec)
         "{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}"
 
 /// `list_processes` takes no arguments, so the schema says only that it is an
@@ -60,27 +68,27 @@ def test_kill_process_schema : Bool :=
 /// constrains nothing.
 #[test]
 def test_list_processes_schema : Bool :=
-    same_json test_list_processes_schema_spec.schema "{\"type\":\"object\"}"
+    same_json (schema_of_spec test_list_processes_schema_spec) "{\"type\":\"object\"}"
 
 #[test]
 def test_shell_schema : Bool :=
-    same_json test_shell_schema_spec.schema
+    same_json (schema_of_spec test_shell_schema_spec)
         "{\"properties\":{\"command\":{\"type\":\"string\"},\"wait_seconds\":{\"type\":[\"integer\",\"null\"]}},\"required\":[\"command\"],\"type\":\"object\"}"
 
 #[test]
 def test_task_schema : Bool :=
-    same_json test_task_schema_spec.schema
+    same_json (schema_of_spec test_task_schema_spec)
         "{\"properties\":{\"max_turns\":{\"type\":[\"integer\",\"null\"]},\"prompt\":{\"type\":\"string\"}},\"required\":[\"prompt\"],\"type\":\"object\"}"
 
 /// `monad_check` takes `path` OR `source`, so NEITHER is required.
 #[test]
 def test_monad_check_schema : Bool :=
-    same_json test_monad_check_schema_spec.schema
+    same_json (schema_of_spec test_monad_check_schema_spec)
         "{\"properties\":{\"path\":{\"type\":[\"string\",\"null\"]},\"source\":{\"type\":[\"string\",\"null\"]}},\"type\":\"object\"}"
 
 #[test]
 def test_monad_eval_schema : Bool :=
-    same_json test_monad_eval_schema_spec.schema
+    same_json (schema_of_spec test_monad_eval_schema_spec)
         "{\"properties\":{\"reset\":{\"type\":[\"boolean\",\"null\"]},\"source\":{\"type\":\"string\"}},\"required\":[\"source\"],\"type\":\"object\"}"
 
 // ─── The prose that moved into `description` ───
