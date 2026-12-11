@@ -511,3 +511,106 @@ def test_elim_over_three_constructors_runs_each_arm : Bool :=
     opt_value_num_is (lower_and_run (build_ctx (tri_decls (tri_con "ta" List.empty))) "main") 1
         && opt_value_num_is (lower_and_run (build_ctx (tri_decls (tri_con "tb" [num 7]))) "main") 7
         && opt_value_num_is (lower_and_run (build_ctx (tri_decls (tri_con "tc" [num 8, num 9]))) "main") 9
+
+// ─── Test: a qualified constructor spelling names its OWN inductive ──
+//
+// Regression for a real miscompile. `find_ctor_tag_arity` used to resolve
+// a point-free constructor reference by its BARE name alone, across every
+// inductive in scope, taking the lowest-sorting owner. 29 constructor
+// names in this tree are owned by more than one inductive, so a
+// `SameSite { lax, strict, none }` (`motes/http/src/cookie.mo`) anywhere
+// in the loaded program captured every `Option.none` in it: `none` sorted
+// below `Option`, the lowered `con` carried `SameSite.none`'s tag 2, and
+// the evaluator reported `ce_case_index_out_of_bounds 2` when the `Option`
+// match dispatched on it.
+//
+// That one collision blocked every module importing BOTH a `moon` surface
+// and the `weaver` chain (both reach `http::cookie` through different
+// paths), with no diagnostic naming the constructor -- it surfaced as
+// `meta_eval_invoke: ... ce_case_index_out_of_bounds 2` on a derive two
+// motes away. The fix reads the spelling's own qualifier first, exactly
+// as the type checker's `con_owner_name` already does for a match
+// scrutinee.
+//
+// The fixture: `Option` and `SameSite`-alike share a constructor name
+// `none`, `Option`'s tag for it is 1 and the decoy's is 2, so resolving by
+// bare name alone is a visible miscompile rather than a hidden one.
+
+/// `Option`'s own two constructors, in `init/prelude.mo`'s order.
+def option_path : NamePath := np1 "Option"
+def option_none_ctor : InductConstructor := InductConstructor.mk (np1 "none") List.empty Term.hole
+def v_param : Param := Param.mk (Identifier.id "v") Term.hole Multiplicity.many Option.none List.empty
+def option_some_ctor : InductConstructor := InductConstructor.mk (np1 "some") [v_param] Term.hole
+
+def option_decl : Decl :=
+    Decl.inductive_d (Inductive.mk option_path List.empty Term.hole
+        [option_none_ctor, option_some_ctor] List.empty Visibility.package_private)
+
+/// The decoy: a three-constructor enum whose `none` is tag 2. Its path
+/// (`AAA`, so it sorts FIRST) is what used to win the bare-name scan.
+def decoy_path : NamePath := np1 "AAA"
+def decoy_decl : Decl :=
+    Decl.inductive_d (Inductive.mk decoy_path List.empty Term.hole
+        [InductConstructor.mk (np1 "lax") List.empty Term.hole,
+            InductConstructor.mk (np1 "strict") List.empty Term.hole,
+            InductConstructor.mk (np1 "none") List.empty Term.hole]
+        List.empty Visibility.package_private)
+
+/// `fn o => elim o { none => 0, some x => x }` -- a two-arm `Option`
+/// elimination, the shape the real collision broke. Minors are POSITIONAL
+/// in constructor-declaration order (`Option` declares `none` then `some`),
+/// so arm 0 is the `none` body and arm 1 binds `x`.
+def option_case_term : Term :=
+    let minors : List Term := [
+        num 0,
+        Term.lam (binder_explicit (named "x")) Term.hole (Term.var 0 (named "x")),
+    ] in
+    let e : Elim := Elim.mk option_path List.empty List.empty List.empty Term.hole (case_minors minors) (Term.var 0 (named "o")) in
+    Term.lam (binder_explicit (named "o")) Term.hole (Term.elim e)
+
+/// The scrutinee is the QUALIFIED point-free reference `Option.none` --
+/// the spelling whose qualifier the fix reads. `Term.con` cannot be used
+/// here: a `Term.con` carries its owner in `typ_name`, so only the free
+/// `Term.var` shape exercises the bug.
+def qualified_none_test_decls : List Decl :=
+    [option_decl, decoy_decl, def_decl "pick" option_case_term,
+        def_decl "main" (Term.app (free_var "pick") (free_var "Option.none"))]
+
+#[test]
+def test_qualified_constructor_spelling_resolves_to_its_own_inductive : Bool :=
+    // Resolving by bare name lands on the decoy's tag 2, which the two-arm
+    // `Option` match cannot dispatch: the old code raised
+    // `ce_case_index_out_of_bounds 2` here, not a wrong number.
+    opt_value_num_is (lower_and_run (build_ctx qualified_none_test_decls) "main") 0
+
+/// The same scope, with the qualifier DROPPED. A bare `none` has no owner
+/// to read, so it keeps the old whole-scope scan -- and in this scope that
+/// scan lands on the decoy. `core_eval` reports the out-of-bounds tag
+/// instead of a value, which is exactly the failure a caller that spells
+/// the constructor unqualified gets today. Pinning it keeps the fix's
+/// scope honest: this changes what a QUALIFIED spelling means, nothing
+/// else.
+def bare_none_test_decls : List Decl :=
+    [option_decl, decoy_decl, def_decl "pick" option_case_term,
+        def_decl "main" (Term.app (free_var "pick") (free_var "none"))]
+
+#[test]
+def test_unqualified_constructor_spelling_keeps_the_bare_scan : Bool :=
+    match lower_root (build_ctx bare_none_test_decls) (np1 "main") {
+        Result.err _ => false,
+        Result.ok pr => match pr {
+            Pair.pair ir globals => eval_expecting_error ir globals,
+        },
+    }
+
+/// `eval` the lowered `main`, reporting whether it errored. Split out so
+/// the `globals` value is not named twice in the test's own body (the
+/// affine rule, which this mote enforces at `error`).
+def eval_expecting_error (ir : CoreIr) (globals : GlobalTable) : Bool :=
+    match eval ir Env.env_nil globals basic_native_table (global_cache_new (global_table_len globals)) {
+        Pair.pair r _ =>
+            match r {
+                Result.ok _ => false,
+                Result.err _ => true,
+            },
+    }

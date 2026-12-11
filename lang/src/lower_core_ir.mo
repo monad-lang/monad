@@ -14,7 +14,7 @@ use lang::types {
     ScopeDef, Term, i64, id_eq, name_map_values, nid, sentinel, show_identifier,
     show_module_path, show_name_path,
 }
-use lib::typecheck::infer {empty_locals, last_dotted_segment}
+use lib::typecheck::infer {dotted_qualifier, empty_locals, last_dotted_segment}
 use lib::elim_lower {ElimArm, elim_arms_in}
 
 /// Lowers Monad's checked, de-Bruijn `Term` (`lang/types.mo`) to
@@ -291,7 +291,7 @@ def lower_free_var (ctx : LowerCtx) (dbg : DebugName) (acc : LowerAcc) : Pair (R
 /// the ordinary `le_unresolved_name` error, unchanged, if the
 /// constructor-owner search doesn't find a match either.
 def lower_free_var_fallback (ctx : LowerCtx) (id : Identifier) (acc : LowerAcc) : Pair (Result LowerError CoreIr) LowerAcc :=
-    match lower_point_free_ctor ctx (identifier_bare_ctor_name id) {
+    match lower_point_free_ctor ctx id {
         Option.some ir => lower_ok ir acc,
         Option.none => lower_err (LowerError.le_unresolved_name id) acc,
     }
@@ -299,31 +299,95 @@ def lower_free_var_fallback (ctx : LowerCtx) (id : Identifier) (acc : LowerAcc) 
 def identifier_bare_ctor_name (id : Identifier) : String :=
     match id { Identifier.id s => last_dotted_segment s }
 
-def name_path_last_segment (path : NamePath) : String :=
-    identifier_bare_ctor_name (npath_last_id path)
+/// The type name a DOTTED constructor spelling qualifies with: `Option`
+/// for `Option.none`, `SameSite` for `SameSite.none`. `Option.none` when
+/// the spelling has no dot -- a bare `none` names no owner and must keep
+/// going through the constructor-name scan.
+def identifier_ctor_owner_name (id : Identifier) : Option String :=
+    match id { Identifier.id s => dotted_qualifier s }
 
-/// The named constructor's own (tag, arity), searched by BARE name
-/// alone across every inductive in scope (same "if ambiguous, first
-/// match wins" tradeoff `find_inductive_by_case_name` makes) -- shared
-/// by both `lower_point_free_ctor` (a free-
-/// variable OCCURRENCE, needs a `CoreIr`) and `lower_one_global` (a
-/// GLOBAL SLOT with no ordinary `Def`, needs a `GlobalDef`).
-def find_ctor_tag_arity (ctx : LowerCtx) (bare_name : String) : Option (Pair I64 I64) :=
-    let con_mp : NamePath := single_segment_npath (Identifier.id bare_name) in
-    match scope_find_inductive_by_constructor con_mp (ctx_scope ctx) {
-        Option.none => Option.none,
-        Option.some ind =>
-            match ind {
-                Inductive.mk _ _ _ constructors _ _ =>
-                    match find_ctor_tag constructors (Identifier.id bare_name) {
+/// The constructor SPELLING a global-slot `path` names: its last two
+/// segments joined with a dot (`mod::Option.none` -> `Option.none`), so
+/// `find_ctor_tag_arity` can read the owner. A one-segment path (or a
+/// two-segment path whose head is a mote, not a type) yields a bare
+/// spelling, which falls through to the same scan as before.
+def name_path_ctor_spelling (path : NamePath) : Identifier :=
+    match path {
+        NamePath.mk ids =>
+            match List.reverse ids {
+                List.cons last_id rest =>
+                    match rest {
+                        List.cons owner _ => Identifier.id (String.concat (show_identifier owner) (String.concat "." (show_identifier last_id))),
+                        List.empty => last_id,
+                    },
+                List.empty => Identifier.id "",
+            },
+    }
+
+/// The `(tag, arity)` of `ctor_name` on `ind`, when `ind` declares it.
+///
+/// A field pattern, not `Inductive.mk _ _ _ constructors _ _`: a wide
+/// positional pattern over a named-field type is a style-ratchet violation
+/// (and it is what the ratchet caught when this helper was first written).
+def ctor_tag_arity_in (ind : Inductive) (ctor_name : Identifier) : Option (Pair I64 I64) :=
+    match ind {
+        { constructors, .. } =>
+            match find_ctor_tag constructors ctor_name {
+                Option.none => Option.none,
+                Option.some tag =>
+                    match find_ctor_arity constructors ctor_name {
                         Option.none => Option.none,
-                        Option.some tag =>
-                            match find_ctor_arity constructors (Identifier.id bare_name) {
-                                Option.none => Option.none,
-                                Option.some arity => Option.some (Pair.pair tag arity),
-                            },
+                        Option.some arity => Option.some (Pair.pair tag arity),
                     },
             },
+    }
+
+/// The named constructor's own (tag, arity) on the inductive its spelling
+/// NAMES, searching by BARE name only when the spelling names no owner.
+///
+/// The owner-first order is what makes a qualified constructor mean what it
+/// says. The bare-name scan alone is ambiguous -- 29 constructor names in
+/// this tree are owned by more than one inductive -- and it resolves to the
+/// lowest-sorting path, so a `SameSite { lax, strict, none }` anywhere in
+/// the loaded program used to capture every `Option.none` in it: `none`
+/// sorted below `Option`, and the resulting `con` carried `SameSite.none`'s
+/// tag 2 into a context expecting `Option`'s two constructors, which the
+/// evaluator then reports as `ce_case_index_out_of_bounds 2`. Reading the
+/// qualifier first is exactly what the type checker already does for a match
+/// scrutinee (`find_inductive_for_cases`'s `con_owner_name`, which fires on
+/// a dotted `Term.var` for precisely this reason), so lowering and checking
+/// now agree on which inductive a qualified constructor belongs to. A bare
+/// (`unqualified`) spelling keeps the old scan, unchanged: it genuinely has
+/// no owner to read.
+///
+/// A qualified spelling whose owner does not declare that constructor falls
+/// back to the scan rather than failing, so nothing that resolved before
+/// stops resolving.
+def find_ctor_tag_arity (ctx : LowerCtx) (ctor_spelling : Identifier) : Option (Pair I64 I64) :=
+    let bare : Identifier := Identifier.id (identifier_bare_ctor_name ctor_spelling) in
+    match scope_ctor_owner (ctx_scope ctx) ctor_spelling bare {
+        Option.none => scope_find_ctor_by_bare_name (ctx_scope ctx) bare,
+        Option.some pr => Option.some pr,
+    }
+
+/// The qualified path's own inductive, when the spelling qualifies: only
+/// then is there an owner to trust.
+def scope_ctor_owner (scope : Scope) (ctor_spelling : Identifier) (bare : Identifier) : Option (Pair I64 I64) :=
+    match identifier_ctor_owner_name ctor_spelling {
+        Option.none => Option.none,
+        Option.some owner =>
+            match scope_find_inductive (single_segment_npath (Identifier.id owner)) scope {
+                Result.err _ => Option.none,
+                Result.ok ind => ctor_tag_arity_in ind bare,
+            },
+    }
+
+/// The whole-scope bare-name scan, the pre-existing fallback.
+def scope_find_ctor_by_bare_name (scope : Scope) (bare : Identifier) : Option (Pair I64 I64) :=
+    let con_mp : NamePath := single_segment_npath bare in
+    match scope_find_inductive_by_constructor con_mp scope {
+        Option.none => Option.none,
+        Option.some ind => ctor_tag_arity_in ind bare,
     }
 
 /// A bare (unapplied) `CoreIr.con tag arity []` for the named
@@ -332,8 +396,12 @@ def find_ctor_tag_arity (ctx : LowerCtx) (bare_name : String) : Option (Pair I64
 /// supplied at the `con` site itself, so an empty `args` list here is
 /// exactly the correct "constructor value, ready to be (partially)
 /// applied later" shape, matching `CoreIr.con`'s own doc comment.
-def lower_point_free_ctor (ctx : LowerCtx) (bare_name : String) : Option CoreIr :=
-    match find_ctor_tag_arity ctx bare_name {
+///
+/// Takes the SOURCE SPELLING, not a bare name: `find_ctor_tag_arity`
+/// needs the qualifier (`Option.none` vs `SameSite.none`) to pick the
+/// right inductive.
+def lower_point_free_ctor (ctx : LowerCtx) (ctor_spelling : Identifier) : Option CoreIr :=
+    match find_ctor_tag_arity ctx ctor_spelling {
         Option.none => Option.none,
         Option.some pr => match pr { Pair.pair tag arity => Option.some (CoreIr.con tag arity List.empty) },
     }
@@ -812,7 +880,7 @@ def lower_missing_global (ctx : LowerCtx) (path : NamePath) (acc : LowerAcc) : R
         Result.ok _ind =>
             Result.ok (push_done acc (GlobalDef.gd_def (CoreIr.lit (IrLit.ir_sort 0)))),
         Result.err _ =>
-            match find_ctor_tag_arity ctx (name_path_last_segment path) {
+            match find_ctor_tag_arity ctx (name_path_ctor_spelling path) {
                 Option.some pr =>
                     match pr { Pair.pair tag arity => Result.ok (push_done acc (GlobalDef.gd_constructor tag arity)) },
                 Option.none => Result.ok (push_done acc (GlobalDef.gd_unresolved (modpath_of path))),
