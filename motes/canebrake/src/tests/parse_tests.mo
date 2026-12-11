@@ -342,6 +342,61 @@ def test_a_generator_is_refused : Bool :=
 def test_a_destructuring_pattern_is_refused : Bool :=
     is_unsupported "var [a] = b;" && is_unsupported "var {a} = b;"
 
+// ─── arrows and function expressions (landed with Phase 3) ───
+
+/// The single-identifier arrow, which is the form a callback is usually written
+/// in: `x => x + 1`.
+#[test]
+def test_a_single_identifier_arrow_parses : Bool :=
+    I64.beq (code_of "var f = x => x + 1;") 0i64
+
+/// An empty parameter list, and one with several: both need the parameter
+/// grammar, and `(a, b) => …` is the form that would otherwise be read as a
+/// comma EXPRESSION.
+#[test]
+def test_a_parenthesised_arrow_parses : Bool :=
+    I64.beq (code_of "var f = () => 1;") 0i64
+
+#[test]
+def test_a_single_param_parenthesised_arrow_parses : Bool :=
+    I64.beq (code_of "var f = (x) => x;") 0i64
+
+#[test]
+def test_a_two_param_parenthesised_arrow_parses : Bool :=
+    I64.beq (code_of "var f = (a, b) => a + b;") 0i64
+
+/// A block body is a statement list, and its `{` is NOT an object literal.
+#[test]
+def test_an_arrow_with_a_block_body_parses : Bool :=
+    I64.beq (code_of "var f = (x) => { return x; };") 0i64
+
+/// Arrows nest and curry: `x => y => x + y`.
+#[test]
+def test_arrows_associate_to_the_right : Bool :=
+    I64.beq (code_of "var f = x => y => x + y;") 0i64
+
+/// A function EXPRESSION, with and without a name.
+#[test]
+def test_a_function_expression_parses : Bool :=
+    Bool.and (I64.beq (code_of "var f = function (x) { return x; };") 0i64)
+        (I64.beq (code_of "var f = function g() { return g; };") 0i64)
+
+/// The parenthesised-arrow lookahead must not swallow ordinary grouping: `(1)`,
+/// `(a + b)` and `(a.b)` are all expressions, and a call's argument list is a
+/// call.
+#[test]
+def test_grouping_after_the_arrow_lookahead_still_parses : Bool :=
+    Bool.and (I64.beq (code_of "var a = (1);") 0i64)
+        (Bool.and (I64.beq (code_of "var b = (x + 1) * 2;") 0i64)
+            (Bool.and (I64.beq (code_of "f(a, b);") 0i64)
+                (I64.beq (code_of "var c = (a.b);") 0i64)))
+
+/// A `function` expression is a VALUE, so it can be an argument and a method
+/// argument -- but a statement-position `function` is still a declaration.
+#[test]
+def test_a_function_expression_in_argument_position_parses : Bool :=
+    I64.beq (code_of "f(function (x) { return x; });") 0i64
+
 // `async` is context-sensitive: the lexer leaves it an identifier, so the parser is
 // the only place that can name the construct. Both forms must be refused as
 // `unsupported` (7), not as a stray "expected `;`" (3).

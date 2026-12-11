@@ -19,6 +19,20 @@ pub use lib::value {
     CbVal, cb_bool_of, cb_number, cb_number_of_i64, cb_string, cb_object,
     cb_to_int32, cb_to_uint32, cb_to_int8, cb_to_int16, cb_to_uint8, cb_to_uint16,
     cb_to_uint8_clamp, cb_strict_equals, cb_loose_equals, cb_str_equals, cb_type_error,
+    CbVal.is_undefined, CbVal.is_null, CbVal.is_nullish, CbVal.is_number, CbVal.is_string,
+    CbVal.is_object, CbVal.is_function, CbVal.is_callable, CbVal.as_number, CbVal.as_string,
+    CbVal.as_object, CbVal.type_of, CbVal.primitive_tag,
+}
+pub use lib::heap {
+    CbCell, CbObj, CbStore, cb_store_empty, cb_store_next, cb_store_alloc, cb_store_get,
+    cb_store_set, cb_store_obj, cb_store_parent, cb_store_keys, cb_store_size,
+    cb_heap_object, cb_own, cb_heap_put, cb_heap_put_cell, cb_heap_delete,
+    cb_heap_env, cb_env_parent, cb_env_own, cb_env_bind, cb_env_declare,
+}
+pub use lib::coerce {
+    cb_truthy, cb_primitive_or_none, cb_to_number_prim, cb_string_to_number,
+    cb_to_string_prim, cb_number_to_text, cb_int_in_radix, cb_trim_units,
+    cb_loose_equals_prim, cb_normalize_text,
 }
 pub use lib::chunk {
     CbChunk, CbStop, cb_op_halt, cb_chunk_of_words, cb_step,

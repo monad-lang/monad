@@ -25,13 +25,68 @@
 /// small integer is an `F64` that happens to be integral.
 use lib::error {CbError, CbErrorKind, CbSpan, cb_error}
 use lib::string {CbStr, CbStr.length}
+use lib::ast {CbParam, CbStmt}
 use init::math {F64.floor, F64.is_finite, F64.trunc}
+
+/// A closure's payload.
+///
+/// A NAMED struct rather than four positional fields on `cb_fn`, for two
+/// reasons: a four-wildcard positional pattern (`cb_fn _ _ _ _`) is a style
+/// ratchet violation in this repo, and a caller building a closure should say
+/// `env :=` rather than count arguments. It mirrors `heap.mo`'s `CbObj`.
+pub struct CbFn {
+    /// `.name`, and what a stack trace would print. Empty for an anonymous
+    /// function.
+    name : String,
+    params : List CbParam,
+    body : List CbStmt,
+    /// The environment handle the closure captured.
+    env : I64,
+}
+
+pub instance Copy CbFn {
+    def copy (f : CbFn) : Pair CbFn CbFn := Pair.pair f f
+}
+
+/// Build a closure value.
+pub def cb_fn_of (name : String) (params : List CbParam) (body : List CbStmt) (env : I64)
+    : CbVal :=
+    let f : CbFn := { name := name, params := params, body := body, env := env } in
+    CbVal.cb_fn f
+
+/// The closure payload, or `none` when the value is not a function.
+pub def CbVal.as_fn (v : CbVal) : Option CbFn :=
+    match v {
+        CbVal.cb_fn f => Option.some f,
+        _ => Option.none,
+    }
 
 /// A JavaScript value.
 ///
 /// `cb_obj` carries the object handle AND its shape id, because that is what
 /// an inline cache compares (plan §4.3/§5.1): one compare against the cached
 /// shape instead of a heap read followed by a compare.
+///
+/// ## The two reference constructors
+///
+/// Phase 0's five constructors are all IMMUTABLE, which is not enough to model
+/// JavaScript. Two things need a reference:
+///
+/// * `var a = {}; var b = a; a.x = 1;` — the write through `a` must be visible
+///   through `b`, so an object has to have an identity that survives copying
+///   the value. That is `cb_obj`'s handle into `heap.mo`'s store. Phase 3 is
+///   the first phase that can mint one; before it, nothing ever did.
+/// * `function () { return n; }` — a closure keeps the `n` it was defined
+///   under, after the defining call has returned. That is `cb_fn`'s `env`.
+///
+/// `cb_fn` is a constructor of its own rather than a `cb_obj` whose slots hold
+/// a body, because a function's payload is STRUCTURAL: every call reads the
+/// parameter list and the body, and routing that through a property lookup
+/// would charge the oracle's hottest path for a name that no program can
+/// observe. `.name`/`.length` are served from the same fields.
+///
+/// The environment is an `I64` HANDLE, not a value: environments live in the
+/// same store as objects, so capturing one is capturing an integer.
 pub type CbVal {
     cb_undefined,
     cb_null,
@@ -39,6 +94,8 @@ pub type CbVal {
     cb_number (n : F64),
     cb_str (s : CbStr),
     cb_obj (obj : I64) (shape : I64),
+    /// A function value: see `CbFn` for its payload.
+    cb_fn (f : CbFn),
 }
 
 /// A JS value is a TAG plus a payload, and every payload is `Copy` (an
@@ -101,6 +158,23 @@ pub def CbVal.is_object (v : CbVal) : Bool :=
         _ => false,
     }
 
+/// A function value, which is the one object-like value whose payload is
+/// structural (`CbVal`'s module doc).
+pub def CbVal.is_function (v : CbVal) : Bool :=
+    match v {
+        CbVal.cb_fn _ => true,
+        _ => false,
+    }
+
+/// `typeof` reports `"function"` for a function and `"object"` for an object,
+/// which is why this is asked separately from `is_object`: `typeof` is the one
+/// place the two are told apart before `typeof null`'s own quirk.
+pub def CbVal.is_callable (v : CbVal) : Bool :=
+    match v {
+        CbVal.cb_fn _ => true,
+        _ => false,
+    }
+
 /// The number payload, or `none`. The eliminator the VM's arithmetic uses.
 pub def CbVal.as_number (v : CbVal) : Option F64 :=
     match v {
@@ -133,6 +207,7 @@ pub def CbVal.type_of (v : CbVal) : String :=
         CbVal.cb_number _ => "number",
         CbVal.cb_str _ => "string",
         CbVal.cb_obj _ _ => "object",
+        CbVal.cb_fn _ => "function",
     }
 
 /// Which primitive a value already is, for `ToPrimitive`'s first step.
@@ -145,6 +220,7 @@ pub def CbVal.primitive_tag (v : CbVal) : Option I64 :=
         CbVal.cb_number _ => Option.some 3i64,
         CbVal.cb_str _ => Option.some 4i64,
         CbVal.cb_obj _ _ => Option.none,
+        CbVal.cb_fn _ => Option.none,
     }
 
 // ─── the numeric conversions of §4.2 ───
@@ -261,6 +337,13 @@ pub def cb_strict_equals (a : CbVal) (b : CbVal) : Bool :=
                 CbVal.cb_obj y ys => Bool.and (I64.beq x y) (I64.beq xs ys),
                 _ => false,
             },
+        // Every function value is its OWN object in JavaScript
+        // (`function f(){} === function f(){}` is false), so two closures are
+        // never `===` -- not even one that closed over the same environment,
+        // because the two evaluation sites minted two values. That is what
+        // makes `cb_fn` a value rather than a handle: two spellings of the
+        // same code are still two distinct functions.
+        CbVal.cb_fn _ => false,
     }
 
 /// `x != y` for two `Bool`s, spelled without a `beq` that does not exist.

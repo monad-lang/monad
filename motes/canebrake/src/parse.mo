@@ -24,6 +24,30 @@
 /// a `let` before each match. The benefit is that every def is a plain
 /// recursive-descent rule that the checker and the code generator both accept.
 ///
+/// ## Two further traps Phase 3 hit, both of them silent
+///
+/// The rule above is not the whole discipline. Adding arrows and function
+/// expressions surfaced two MORE shapes that type-check and then miscompile:
+///
+/// 4. **Never derive two arguments from one affine cursor.** `cb_p_with_toks p
+///    (cb_rest_of_list p.toks)` compiles the second use as a read of the MOVED
+///    value. `cb_advance` itself had exactly this shape and therefore did not
+///    advance -- every cursor in the parser answered its first token, which made
+///    the arrow lookahead always FALSE. `cb_paren_inner` taking the cursor twice
+///    had the same effect. The fix is one binding, one derivation, usually by
+///    destructuring and rebuilding.
+/// 5. **A `let` bound from a value, then that value used again**, has the same
+///    effect: `let at := cb_peek_span p` followed by `cb_parse_params p` reads a
+///    moved `p`. Compute it in the branch that needs it, or thread it as a
+///    parameter.
+///
+/// Both are invisible to the affine checker, because a PARAMETER may be named
+/// more than once (`heap.mo` and `interp.mo` rely on that deliberately). What
+/// catches them is a test that asserts the ORDINARY path still works, not only
+/// the new one: `parse_tests.mo` pins `(a + b) * c` alongside `(a, b) => …`,
+/// because the failure mode of trap 4 is a misparse, not an error.
+
+///
 /// ## Recursive descent for statements, precedence climbing for expressions
 ///
 /// Statements are a fixed grammar over a small vocabulary, so one def per form is
@@ -120,7 +144,17 @@ pub def cb_peek (p : CbP) : CbTok := cb_head p.toks
 pub def cb_peek2 (p : CbP) : CbTok := cb_head (cb_rest_of_list p.toks)
 
 /// Advance past one token.
-pub def cb_advance (p : CbP) : CbP := cb_p_with_toks p (cb_rest_of_list p.toks)
+///
+/// The cursor is destructured ONCE and rebuilt from its parts: `cb_p_with_toks p
+/// (cb_rest_of_list p.toks)` names `p` twice (a field read and an argument), and
+/// under the affine rules that second use compiles to reading the MOVED value --
+/// which showed up here as "advance does not advance" (every cursor answered the
+/// first token's span). One destructure is both the sanctioned spelling and the
+/// correct one.
+#[terminating]
+pub def cb_advance (p : CbP) : CbP :=
+    let toks : List CbTok := cb_rest_of_list p.toks in
+    let q : CbP := { toks := toks, nest := p.nest, strict := p.strict } in q
 
 /// A parser over `toks`, keeping every other field.
 #[terminating]
@@ -1126,11 +1160,63 @@ def cb_primary_lit (node : CbExprNode) (p : CbP) : ExStep :=
 /// reject `var async = 1`, which is legal.
 #[terminating]
 def cb_primary_ident (name : String) (p : CbP) : ExStep :=
-    if cb_tok_is_punct (cb_peek2 p) "=>" then
-        ExStep.ex_err (cb_deferred_at (cb_peek_span p) "an arrow function")
+    if cb_tok_is_punct (cb_peek2 p) "=>" then cb_arrow_single name p
     else if cb_ident_starts_async name p then
         ExStep.ex_err (cb_deferred_at (cb_peek_span p) cb_async_what)
     else cb_primary_lit (CbExprNode.ex_ident name) p
+
+/// `x => body`: the single-parameter arrow.
+///
+/// The parameter is a `CbPat`, not an expression, so `x => x` and `x.y => x` are
+/// told apart at parse time -- the latter is a SyntaxError in the spec, not a
+/// semantic question.
+///
+/// The body is either an expression (`x => x + 1`) or a block (`x => { … }`),
+/// and which one it is decides where the arrow's span ends and whether the
+/// result can be an assignment target. `expr_body` carries the expression form
+/// and `block_body` the statement form, exactly as `ex_arrow` is shaped.
+#[terminating]
+def cb_arrow_single (name : String) (p : CbP) : ExStep :=
+    let at : CbSpan := cb_peek_span p in
+    let param : CbParam := { pat := CbPat.cb_pat_ident name, default := Option.none,
+        rest := false, span := at } in
+    // Skip the name and the `=>`.
+    let p2 : CbP := cb_advance (cb_advance p) in
+    cb_arrow_body (List.cons param List.empty) at p2
+
+/// The `=>` has been consumed: an expression body or a block body.
+#[terminating]
+def cb_arrow_body (params : List CbParam) (at : CbSpan) (p : CbP) : ExStep :=
+    if cb_is_punct p "{" then cb_arrow_block params at p
+    else cb_arrow_expr_body params at (cb_parse_assign p true)
+
+/// `x => { … }`: a statement list, which is NOT an object literal. The
+/// distinction is made by the position (a block is a statement context), which
+/// is why this is decided here rather than in the expression parser.
+#[terminating]
+def cb_arrow_block (params : List CbParam) (at : CbSpan) (p : CbP) : ExStep :=
+    match cb_eat_punct p "{" {
+        StStep.st_err e => ExStep.ex_err e,
+        StStep.st_ok q => cb_arrow_block_of params at (cb_parse_block_stmts q List.empty),
+    }
+
+#[terminating]
+def cb_arrow_block_of (params : List CbParam) (at : CbSpan) (step : StmtsStep) : ExStep :=
+    match step {
+        StmtsStep.stmts_err e => ExStep.ex_err e,
+        StmtsStep.stmts_ok body q =>
+            ExStep.ex_ok (cb_ex (CbExprNode.ex_arrow params Option.none body)
+                (cb_span_from at (cb_end_here q))) (cb_unnest q),
+    }
+
+#[terminating]
+def cb_arrow_expr_body (params : List CbParam) (at : CbSpan) (step : ExStep) : ExStep :=
+    match step {
+        ExStep.ex_err e => ExStep.ex_err e,
+        ExStep.ex_ok value q =>
+            ExStep.ex_ok (cb_ex (CbExprNode.ex_arrow params (Option.some value) List.empty)
+                (cb_span_from at (CbExpr.span value))) q,
+    }
 
 /// The two forms `async` introduces, named once so the parser and its test agree.
 pub def cb_async_what : String := "an `async` function or arrow"
@@ -1164,13 +1250,64 @@ def cb_primary_keyword (w : String) (p : CbP) : ExStep :=
     else if String.beq w "true" then cb_primary_lit (CbExprNode.ex_bool true) p
     else if String.beq w "false" then cb_primary_lit (CbExprNode.ex_bool false) p
     else if String.beq w "new" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`new`")
-    else if String.beq w "function" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a function expression")
+    else if String.beq w "function" then cb_primary_function p
     else if String.beq w "class" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a class expression")
     else if String.beq w "await" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`await`")
     else if String.beq w "yield" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`yield`")
     else if String.beq w "super" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "`super`")
     else if String.beq w "import" then ExStep.ex_err (cb_deferred_at (cb_peek_span p) "a module `import`")
     else cb_expect_ex p "an expression"
+
+/// A `function` EXPRESSION: `function name?(params) { body }`, with the name
+/// optional (and, when present, scoped to the function itself).
+#[terminating]
+def cb_primary_function (p : CbP) : ExStep :=
+    let at : CbSpan := cb_peek_span p in
+    let after_kw : CbP := cb_advance p in
+    if cb_is_punct after_kw "*" then
+        ExStep.ex_err (cb_deferred_at (cb_span_from at (cb_peek_span after_kw)) "a generator")
+    else cb_fn_expr_name at after_kw
+
+/// The optional name, then `(`.
+#[terminating]
+def cb_fn_expr_name (at : CbSpan) (p : CbP) : ExStep :=
+    let id : Option String := cb_ident_of (cb_peek p) in
+    match id {
+        Option.some name => cb_fn_expr_params at (Option.some name) (cb_advance p),
+        Option.none => cb_fn_expr_params at Option.none p,
+    }
+
+#[terminating]
+def cb_fn_expr_params (at : CbSpan) (name : Option String) (p : CbP) : ExStep :=
+    match cb_eat_punct p "(" {
+        StStep.st_err e => ExStep.ex_err e,
+        StStep.st_ok q => cb_fn_expr_params_of at name (cb_parse_params q List.empty),
+    }
+
+#[terminating]
+def cb_fn_expr_params_of (at : CbSpan) (name : Option String) (step : ParamsStep) : ExStep :=
+    match step {
+        ParamsStep.params_err e => ExStep.ex_err e,
+        ParamsStep.params_ok params q => cb_fn_expr_body at name params q,
+    }
+
+#[terminating]
+def cb_fn_expr_body (at : CbSpan) (name : Option String) (params : List CbParam) (p : CbP)
+    : ExStep :=
+    match cb_eat_punct p "{" {
+        StStep.st_err e => ExStep.ex_err e,
+        StStep.st_ok q => cb_fn_expr_body_of at name params (cb_parse_block_stmts q List.empty),
+    }
+
+#[terminating]
+def cb_fn_expr_body_of (at : CbSpan) (name : Option String) (params : List CbParam)
+    (step : StmtsStep) : ExStep :=
+    match step {
+        StmtsStep.stmts_err e => ExStep.ex_err e,
+        StmtsStep.stmts_ok body q =>
+            ExStep.ex_ok (cb_ex (CbExprNode.ex_function name params body)
+                (cb_span_from at (cb_end_here q))) (cb_unnest q),
+    }
 
 /// A punctuator that starts an expression.
 #[terminating]
@@ -1180,26 +1317,59 @@ def cb_primary_punct (p : CbP) : ExStep :=
     else if cb_is_punct p "{" then cb_primary_object p
     else cb_expect_ex p "an expression"
 
-/// `( e )`, or a parenthesised arrow's parameter list (a later phase).
+/// `( … )`: a parenthesised expression, or an arrow's parameter list.
 ///
-/// `(a, b) => c` needs the parameter-list grammar a destructuring pattern will share,
-/// so the multi-parameter form is refused; `(x) => ...` is accepted, because it is one
-/// identifier and needs no more grammar than `x => ...`.
+/// The two are not distinguishable until the `)` is reached, so the group is
+/// re-read as a PARAMETER LIST whenever the tokens ahead form
+/// `ident{, ident} ) =>`. That lookahead is what keeps `(a, b) => …` from being
+/// parsed as the comma EXPRESSION `a, b`; every other group falls through to the
+/// ordinary expression rule.
+///
+/// `inner_at` (`p` past the `(`) is not carried: `CbP` is a token list with no
+/// index, so the arrow case reads the parameters from `p` itself, which is
+/// exactly the cursor the `(` opened.
+/// The `advance` happens INSIDE the match arm, off the descended cursor `q`.
+///
+/// Binding `let inner_at := cb_advance p` before the match looks cleaner and is
+/// wrong: `d` was computed from `p`, so the arm's `q` and the `inner_at` binding
+/// then both derive from one affine `p` and the second read sees the moved value.
+/// The symptom is the parameter lookahead answering FALSE, i.e. every
+/// parenthesised arrow falling through to "must be names".
 #[terminating]
 def cb_primary_paren (p : CbP) : ExStep :=
+    let open_at : CbSpan := cb_peek_span p in
     let d := cb_descend p in
     match d {
         StStep.st_err e => ExStep.ex_err e,
-        StStep.st_ok q => cb_paren_inner q,
+        StStep.st_ok q => cb_paren_inner q open_at,
     }
 
+/// `p` is the cursor ON the `(`: the ordinary path re-enters `cb_parse_expr` from
+/// `p`, which is the token the group opens with.
+///
+/// Only ONE `CbP` parameter. An earlier version took the cursor twice (`p` and
+/// `cb_advance p`); when two arguments both derive from one affine cursor the
+/// second compiles as a read of the MOVED value, so the arrow lookahead answered
+/// FALSE and every parenthesised arrow fell through to "must be names".
 #[terminating]
-def cb_paren_inner (p : CbP) : ExStep :=
-    if cb_is_punct p ")" then
-        ExStep.ex_err (cb_deferred_at (cb_peek_span p) "an arrow with a parenthesised parameter list")
-    else if cb_tok_is_punct (cb_peek2 p) "=>" then
-        ExStep.ex_err (cb_deferred_at (cb_peek_span p) "an arrow with a parenthesised parameter list")
+def cb_paren_inner (p : CbP) (open_at : CbSpan) : ExStep :=
+    if cb_group_is_arrow_params (cb_advance p) then
+        // The parameters are read from the token after the `(`.
+        cb_arrow_after_group open_at (cb_parse_params (cb_advance p) List.empty)
     else cb_paren_expr p
+
+/// The parameter list has been read, so the cursor is already past its `)`: one
+/// more advance steps over the `=>` and leaves it at the body.
+///
+/// `cb_parse_params` consumes the `)` itself, which is why this does NOT call
+/// `cb_skip_group` -- doing both would step one token too far and start the body
+/// at the token after the arrow's first token.
+#[terminating]
+def cb_arrow_after_group (at : CbSpan) (step : ParamsStep) : ExStep :=
+    match step {
+        ParamsStep.params_err e => ExStep.ex_err e,
+        ParamsStep.params_ok params q => cb_arrow_body params at (cb_advance q),
+    }
 
 #[terminating]
 def cb_paren_expr (p : CbP) : ExStep :=
@@ -1222,21 +1392,78 @@ def cb_paren_close (open_at : CbSpan) (inner : CbExpr) (p : CbP) : ExStep :=
 
 #[terminating]
 def cb_paren_after (open_at : CbSpan) (inner : CbExpr) (p : CbP) : ExStep :=
-    if cb_is_punct p "=>" then cb_paren_arrow open_at inner p
+    if cb_is_punct p "=>" then
+        // A group that the lookahead did not recognise but that is followed by
+        // `=>` is a parameter list the pattern grammar will grow into; name the
+        // one form it cannot be.
+        ExStep.ex_err (cb_parse_error (cb_span_from open_at (cb_peek_span p))
+            "an arrow's parameter list must be names")
     else ExStep.ex_ok (cb_ex (CbExprNode.ex_paren inner)
         (cb_span_from open_at (cb_end_here p))) (cb_unnest p)
 
-/// `(x) => body`: the one parenthesised arrow form that needs no parameter grammar.
+/// The parameter list has been read; wrap it as an arrow whose body starts at
+/// `p` (which is past the `=>`).
+///
+/// A block body is a STATEMENT LIST, not an object literal, because the position
+/// after `=>` is a statement context.
 #[terminating]
-def cb_paren_arrow (open_at : CbSpan) (inner : CbExpr) (p : CbP) : ExStep :=
-    match cb_node_of_expr inner {
-        CbExprNode.ex_ident name =>
-            ExStep.ex_err (cb_deferred_at (cb_span_from open_at (cb_peek_span p))
-                "an arrow function"),
-        _ => ExStep.ex_err (cb_deferred_at (cb_span_from open_at (cb_peek_span p))
-            "an arrow with a parenthesised parameter list"),
+def cb_arrow_from_params (step : ParamsStep) (at : CbSpan) (p : CbP) : ExStep :=
+    match step {
+        ParamsStep.params_err e => ExStep.ex_err e,
+        ParamsStep.params_ok params q => cb_arrow_body params at q,
     }
 
+/// Whether the tokens from `p` form `params ) =>`: an identifier or `,` up to a
+/// `)`, and then `=>`.
+///
+/// A bounded lookahead over the punctuation and names a parameter list can
+/// contain. Anything else (`(a.b)`, `(1)`, `(a + b)`) is not a parameter list,
+/// and returns false at the first token it cannot be.
+#[terminating]
+def cb_group_is_arrow_params (p : CbP) : Bool :=
+    cb_scan_params (cb_peek p) p
+
+/// Walk the candidate list. `t` is the token at `p`; the recursion stops at the
+/// first disqualifying token, so a group like `(a + b)` costs two tokens.
+///
+/// The `=>` test uses `cb_peek p`, NOT `cb_peek2 p`: `p` IS the cursor on `t`,
+/// so the token after `)` is the one `cb_advance p` leads to. Testing
+/// `cb_peek2` here looks one token too far and never sees the arrow, which is
+/// how the first version of this def failed to compile at all.
+#[terminating]
+def cb_scan_params (t : CbTok) (p : CbP) : Bool :=
+    if cb_tok_is_punct t ")" then cb_tok_is_punct (cb_peek (cb_advance p)) "=>"
+    else if cb_tok_is_punct t "(" then false
+    else if CbTok.is_eof t then false
+    else cb_scan_params_next t p
+
+#[terminating]
+def cb_scan_params_next (t : CbTok) (p : CbP) : Bool :=
+    if cb_ident_is_name t then cb_scan_after_token p
+    else if cb_tok_is_punct t "," then cb_scan_after_token p
+    else false
+
+/// Whether the token names a binding, i.e. whether it is an identifier.
+#[terminating]
+def cb_ident_is_name (t : CbTok) : Bool :=
+    match CbTok.kind t {
+        CbTokKind.cb_tk_ident _ => true,
+        _ => false,
+    }
+
+/// Continue the scan with the NEXT token: `t` is at `p`, so the walk advances
+/// and reads the head there.
+#[terminating]
+def cb_scan_after_token (p : CbP) : Bool := cb_scan_params (cb_peek (cb_advance p)) (cb_advance p)
+
+/// Skip to just past the group's `)`, given that `cb_group_is_arrow_params` held.
+#[terminating]
+def cb_skip_group (p : CbP) : CbP := cb_skip_to_close p
+
+#[terminating]
+def cb_skip_to_close (p : CbP) : CbP :=
+    if cb_is_punct p ")" then cb_advance p
+    else cb_skip_to_close (cb_advance p)
 /// An expression's node, for a `match` (whose scrutinee must be a name).
 #[terminating]
 def cb_node_of_expr (e : CbExpr) : CbExprNode := CbExpr.node e
