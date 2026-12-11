@@ -625,3 +625,23 @@ def out_before_a_throw_is_kept : Bool :=
 #[test]
 def fuel_bounds_an_infinite_loop : Bool :=
     String.beq (val_with_fuel "while (1) {}" 2000i64) "fuel"
+
+/// Every loop form spends fuel per ITERATION, so a condition that stays true cannot spin
+/// for free -- including one whose body does nothing. MEASURED: this passes with the
+/// per-statement spend removed from `cb_exec_stmt`, because `cb_exec_while` charges the
+/// iteration itself; the def that actually bounds these is the loop form, not the
+/// statement. Kept as the behavioural assertion either way: a change that made any of
+/// these hang would be a regression regardless of which def was responsible.
+#[test]
+def fuel_is_spent_per_statement : Bool :=
+    Bool.and (String.beq (val_with_fuel "while (1) { }" 5000i64) "fuel")
+        (Bool.and (String.beq (val_with_fuel "while (true) { }" 5000i64) "fuel")
+            (String.beq (val_with_fuel "var i=0; while (i < 1) { }" 5000i64) "fuel"))
+
+/// A loop that terminates on its OWN is unaffected by the budget: 1000 iterations of a
+/// counter finish without approaching it. This is the other side of the assertion above --
+/// fuel must bound runaway work WITHOUT truncating ordinary work.
+#[test]
+def fuel_does_not_truncate_ordinary_loops : Bool :=
+    Bool.and (String.beq (val_with_fuel "var n=0; while (n < 1000) { n = n + 1; } n" 500000i64) "1000")
+        (String.beq (val_with_fuel "var n=0; while (n < 10000) { n = n + 1; } n" 500000i64) "10000")

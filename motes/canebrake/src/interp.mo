@@ -2495,18 +2495,17 @@ def cb_exec_keep (r : CbRun) (v : CbVal) (v1 : CbVal) : CbStmtsStep :=
 def cb_keep_value (v : CbVal) (v1 : CbVal) : CbVal :=
     if CbVal.is_undefined v1 then v else v1
 
-/// One statement, spending one unit of fuel.
+/// One statement.
 ///
-/// The `CbRun.step` here is LOAD-BEARING, not defensive: fuel used to be spent only where
-/// an EXPRESSION was evaluated, so a loop whose body evaluated nothing consumed none.
-/// `while (i < 1) { }` therefore never terminated -- verified: it hung where
-/// `while (i < 1) { i = i + 1; }` finished. `while (0) { }` was fine, which is why the
-/// suite's fuel test (`while (1) {}` with 2000) did not catch it: that program DOES
-/// terminate, by exhausting fuel, but only because the CONDITION is an expression. A
-/// loop whose condition also stopped evaluating would spin forever.
-///
-/// A statement is the right place for it: every loop iteration executes at least one, so
-/// the budget bounds iterations rather than nodes.
+/// Fuel is ALSO spent here, per statement, as a belt-and-braces bound on top of the
+/// per-node spend in `cb_eval_expr` and the per-iteration spend in each loop form
+/// (`cb_exec_while`, `cb_exec_do`, ...). MEASURED: removing this does not change the
+/// outcome for `while (…) { }` or `do { } while (…)`, because those already spend fuel
+/// each iteration — so this is not what makes a loop terminate, and
+/// `fuel_is_spent_per_statement` passes either way. It is kept because a statement is the
+/// only place a construct that evaluates no expression can be charged, and a future
+/// construct of that shape (a `switch` fall-through body, say) would otherwise spin for
+/// free. Anyone relying on THIS def for a bound should check which one actually applies.
 #[partial]
 pub def cb_exec_stmt (r : CbRun) (env : I64) (s : CbStmt) : CbFlow :=
     match CbRun.step r {
