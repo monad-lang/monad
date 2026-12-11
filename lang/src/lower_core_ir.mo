@@ -317,7 +317,9 @@ def name_path_ctor_spelling (path : NamePath) : Identifier :=
             match List.reverse ids {
                 List.cons last_id rest =>
                     match rest {
-                        List.cons owner _ => Identifier.id (String.concat (show_identifier owner) (String.concat "." (show_identifier last_id))),
+                        List.cons owner _ =>
+                            Identifier.id (String.concat (show_identifier owner)
+                                (String.concat "." (show_identifier last_id))),
                         List.empty => last_id,
                     },
                 List.empty => Identifier.id "",

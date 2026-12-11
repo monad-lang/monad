@@ -565,7 +565,9 @@ def option_case_term : Term :=
         num 0,
         Term.lam (binder_explicit (named "x")) Term.hole (Term.var 0 (named "x")),
     ] in
-    let e : Elim := Elim.mk option_path List.empty List.empty List.empty Term.hole (case_minors minors) (Term.var 0 (named "o")) in
+    let e : Elim :=
+        Elim.mk option_path List.empty List.empty List.empty Term.hole
+            (case_minors minors) (Term.var 0 (named "o")) in
     Term.lam (binder_explicit (named "o")) Term.hole (Term.elim e)
 
 /// The scrutinee is the QUALIFIED point-free reference `Option.none` --

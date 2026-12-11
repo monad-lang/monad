@@ -146,13 +146,17 @@ def test_a_plan_becomes_a_row_with_its_frontmatter : IO Bool := do {
 def row_is_demo (got : Option WebBoardRow) : Bool :=
     match got {
         Option.none => false,
-        Option.some r => row_matches r "2026-01-01-demo-plan.md" "Demo Plan" "in-progress" "42" "2026-01-01" "finish the demo",
+        Option.some r =>
+            row_matches r "2026-01-01-demo-plan.md" "Demo Plan" "in-progress" "42" "2026-01-01"
+                "finish the demo",
     }
 
 /// Destructured ONCE, then each field compared once: `WebBoardRow` is affine
 /// until a `Copy` instance resolves for the BINDER, and reading `r.key` six
 /// times is six uses of `r`. One pattern binds each field as its own value.
-def row_matches (r : WebBoardRow) (key : String) (title : String) (status : String) (completion : String) (updated : String) (next_action : String) : Bool :=
+def row_matches
+    (r : WebBoardRow) (key : String) (title : String) (status : String) (completion : String)
+    (updated : String) (next_action : String) : Bool :=
     match r {
         { key := k, title := t, status := s, completion := c, updated := u, next_action := n } =>
             Bool.and (String.beq k key)
@@ -230,7 +234,9 @@ struct KeyScan {
 }
 
 #[partial]
-def scan_keys (traversal : String) (absolute : String) (other : String) (real : String) (es : List PlanEntry) (acc : KeyScan) : KeyScan :=
+def scan_keys
+    (traversal : String) (absolute : String) (other : String) (real : String)
+    (es : List PlanEntry) (acc : KeyScan) : KeyScan :=
     match es {
         List.empty => acc,
         List.cons e rest =>
@@ -241,7 +247,9 @@ def scan_keys (traversal : String) (absolute : String) (other : String) (real : 
             },
     }
 
-def note_key (traversal : String) (absolute : String) (other : String) (real : String) (k : String) (acc : KeyScan) : KeyScan :=
+def note_key
+    (traversal : String) (absolute : String) (other : String) (real : String) (k : String)
+    (acc : KeyScan) : KeyScan :=
     match acc {
         KeyScan.mk t a o r =>
             KeyScan.mk (Bool.or t (String.beq k traversal))
@@ -495,7 +503,9 @@ def with_bearer (bearer : Option String) (req : Request) : Request :=
 def set_authorization (req : Request) (h : String) : Request :=
     match req {
         { method, uri, version, body, .. } =>
-            let out : Request := { method := method, uri := uri, version := version, headers := Headers.set "authorization" h Headers.empty, body := body } in
+            let headers : Headers := Headers.set "authorization" h Headers.empty in
+            let out : Request :=
+                { method := method, uri := uri, version := version, headers := headers, body := body } in
             out,
     }
 
