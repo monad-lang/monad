@@ -101,7 +101,8 @@ pub def Openapi.param (name : String) (loc : Openapi.ParamLoc) (schema : Shale.S
 pub def Openapi.optional_param (name : String) (loc : Openapi.ParamLoc) (schema : Shale.Schema) : Openapi.Param :=
     Openapi.mk_param name loc false "" schema
 
-pub def Openapi.mk_param (name : String) (loc : Openapi.ParamLoc) (required : Bool) (description : String) (schema : Shale.Schema) : Openapi.Param :=
+pub def Openapi.mk_param (name : String) (loc : Openapi.ParamLoc) (required : Bool)
+    (description : String) (schema : Shale.Schema) : Openapi.Param :=
     let p : Openapi.Param :=
         { name := name, loc := loc, required := required, description := description, schema := schema } in
     p
@@ -123,7 +124,8 @@ pub def Openapi.response (status : String) (description : String) (schema : Shal
 pub def Openapi.empty_response (status : String) (description : String) : Openapi.ResponseSpec :=
     Openapi.mk_response status description "" Shale.Schema.s_any
 
-pub def Openapi.mk_response (status : String) (description : String) (content_type : String) (schema : Shale.Schema) : Openapi.ResponseSpec :=
+pub def Openapi.mk_response (status : String) (description : String) (content_type : String)
+    (schema : Shale.Schema) : Openapi.ResponseSpec :=
     let r : Openapi.ResponseSpec :=
         { status := status, description := description, content_type := content_type, schema := schema } in
     r

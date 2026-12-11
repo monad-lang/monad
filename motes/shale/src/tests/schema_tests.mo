@@ -90,7 +90,8 @@ def test_required_keeps_declaration_order : Bool :=
 #[test]
 def test_required_names_filters_and_orders : Bool :=
     let fields : List Shale.Field :=
-        [Shale.field "b" Shale.Schema.s_string, Shale.optional "a" Shale.Schema.s_string, Shale.field "c" Shale.Schema.s_string] in
+        [Shale.field "b" Shale.Schema.s_string, Shale.optional "a" Shale.Schema.s_string,
+            Shale.field "c" Shale.Schema.s_string] in
     String.beq (String.concat_list (Shale.required_names fields)) "bc"
 
 #[test]

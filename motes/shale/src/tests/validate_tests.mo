@@ -40,7 +40,9 @@ def rejects_because (s : Shale.Schema) (j : Json) (needle : String) : Bool :=
 def test_validate_primitives_accept : Bool :=
     Bool.and (accepts Shale.Schema.s_string (Json.make_str "x"))
         (Bool.and (accepts Shale.Schema.s_integer (Json.make_num_int 3))
-            (Bool.and (accepts Shale.Schema.s_boolean (Json.make_bool Bool.true)) (accepts Shale.Schema.s_null Json.make_null)))
+            (Bool.and
+                (accepts Shale.Schema.s_boolean (Json.make_bool Bool.true))
+                (accepts Shale.Schema.s_null Json.make_null)))
 
 #[test]
 def test_validate_primitives_reject : Bool :=

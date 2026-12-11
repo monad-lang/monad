@@ -60,7 +60,8 @@ pub struct Openapi.Info {
 pub def Openapi.info (title : String) (version : String) : Openapi.Info :=
     Openapi.mk_info title version "" List.empty
 
-pub def Openapi.mk_info (title : String) (version : String) (description : String) (servers : List String) : Openapi.Info :=
+pub def Openapi.mk_info (title : String) (version : String) (description : String)
+    (servers : List String) : Openapi.Info :=
     let i : Openapi.Info :=
         { title := title, version := version, description := description, servers := servers } in
     i
@@ -73,7 +74,8 @@ pub struct Openapi.Document {
     components : List (Pair String Shale.Schema),
 }
 
-pub def Openapi.document_of (info : Openapi.Info) (endpoints : List Openapi.Endpoint) (components : List (Pair String Shale.Schema)) : Openapi.Document :=
+pub def Openapi.document_of (info : Openapi.Info) (endpoints : List Openapi.Endpoint)
+    (components : List (Pair String Shale.Schema)) : Openapi.Document :=
     let d : Openapi.Document :=
         { info := info, endpoints := endpoints, components := components } in
     d
