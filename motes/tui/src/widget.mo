@@ -16,6 +16,7 @@ use lib::core {style_default}
 // those modules never import this one.
 use lib::widgets::input {InputState}
 use lib::widgets::list {ListState}
+use lib::widgets::table {TableState}
 
 /// Box-drawing style for the `border` decorator. The actual glyphs live in
 /// `render.mo` (`border_chars`) — this type only carries the choice.
@@ -49,7 +50,13 @@ pub type LeafWidget {
     list (state : ListState),
     blank,
     /// A run of styled segments, painted left to right on one line.
-    spans (spans : List TextSegment)
+    spans (spans : List TextSegment),
+    /// A columned table: a header row, a scrolling body window and a selected
+    /// row. Its cells are `List TextSegment` (not `String`) because the body
+    /// is where a selection bar and a fuzzy-match highlight land, and a leaf
+    /// that could only paint one style for the whole cell could not show
+    /// either. `TableState` owns the view state; see widgets/table.mo.
+    table (state : TableState)
 }
 
 /// A `Widget` paired with the `LayoutSize` that governs its share of a
@@ -120,6 +127,11 @@ pub def text_input (st : InputState) : Widget :=
 /// marked `"> "` and bolded -- render.mo's `list` arm).
 pub def list (st : ListState) : Widget :=
     Widget.leaf (LeafWidget.list st)
+
+/// A table showing `st`'s visible window (header from `st.columns`, body from
+/// `st.rows`, selection and sort indicator per the state).
+pub def table (st : TableState) : Widget :=
+    Widget.leaf (LeafWidget.table st)
 
 /// Draw a box of `bs` around `child` (renderer insets the child by 1).
 pub def border (bs : BorderStyle) (child : Widget) : Widget :=

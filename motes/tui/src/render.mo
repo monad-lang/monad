@@ -31,6 +31,10 @@ use lib::widgets::input {
     InputState.selection_cols, InputState.press, InputState.drag,
 }
 use lib::widgets::list {ListState}
+use lib::widgets::table {
+    ColumnAlign, ColumnSpec, TableRow, TableState, align_of, row_cells,
+    TableState.header_text, TableState.widths,
+}
 // `LeafWidget`/`DecoratorKind` are matched on, never named in a term, so the
 // unused-import analysis reports them as unused -- the same blind spot
 // `docs/src/macros.md` records for macro-name dispatch. Removing them makes
@@ -38,7 +42,7 @@ use lib::widgets::list {ListState}
 // patterns.
 use lib::widget {
     Widget, BorderStyle, SizedWidget, LeafWidget, DecoratorKind,
-    label, spans, sized, border, border_with, border_titled, padding, with_style, blank, text_input, list
+    label, spans, sized, border, border_with, border_titled, padding, with_style, blank, text_input, list, table,
 }
 
 // ==================== Cells ====================
@@ -439,6 +443,155 @@ def drop_strings (n : I64) (xs : List String) : List String :=
 def render_list (st : ListState) (area : Rect) (screen : Screen) (active : TextStyle) : Screen :=
     render_list_rows (drop_strings st.offset st.items) st.selected st.offset area area.y screen active
 
+// ==================== Table ====================
+
+/// `text` padded or clipped to exactly `width` CELLS for alignment `a`.
+///
+/// Clipping uses `Text.take_width`, which stops before a glyph that would not
+/// fit -- a byte slice would cut a multi-byte character in half and paint a
+/// replacement box. Padding is the other half of alignment: without it a
+/// right-aligned column is just ragged text.
+def pad_cell (text : String) (a : ColumnAlign) (width : I64) : String :=
+    let w : I64 := Text.width text in
+    if I64.lt w width
+    then
+        let gap : String := String.repeat " " (I64.sub width w) in
+        match a {
+            ColumnAlign.left => String.concat text gap,
+            ColumnAlign.right => String.concat gap text
+        }
+    else Text.take_width text width
+
+/// Paint one row's cells into its per-column rects, padding each to its
+/// column's width.
+///
+/// The padding is done HERE rather than in the state module because it depends
+/// on the resolved column WIDTH, which is a layout question: a `fill 1` column
+/// is as wide as the terminal leaves it, and only `layout_row` knows that.
+#[partial]
+def table_cells
+    (texts : List String)
+    (aligns : List ColumnAlign)
+    (rects : List Rect)
+    (screen : Screen)
+    (style : TextStyle) : Screen :=
+    match texts {
+        List.empty => screen,
+        List.cons t trest =>
+            match aligns {
+                List.empty => screen,
+                List.cons a arest =>
+                    match rects {
+                        List.empty => screen,
+                        List.cons r rrest =>
+                            let painted : Screen := render_label (pad_cell t a r.width) r screen style in
+                            table_cells trest arest rrest painted style,
+                    },
+            },
+    }
+
+/// The header strings, in column order: each title plus its sort marker.
+#[terminating]
+def header_texts (st : TableState) (i : I64) (n : I64) : List String :=
+    if Bool.not (I64.lt i n)
+    then List.empty
+    else List.cons (TableState.header_text st i) (header_texts st (I64.add i 1) n)
+
+/// The column alignments, in column order.
+#[terminating]
+def column_aligns (cs : List ColumnSpec) : List ColumnAlign :=
+    match cs {
+        List.empty => List.empty,
+        List.cons c rest => List.cons (align_of c) (column_aligns rest)
+    }
+
+/// The rows in the visible window: `offset` through `offset + height - 1`.
+#[terminating]
+def table_window
+    (rows : List TableRow)
+    (index : I64)
+    (offset : I64)
+    (height : I64)
+    (acc : List TableRow) : List TableRow :=
+    match rows {
+        List.empty => List.reverse acc,
+        List.cons r rest =>
+            if I64.lt index offset
+            then table_window rest (I64.add index 1) offset height acc
+            else if Bool.not (I64.lt index (I64.add offset height))
+            then List.reverse acc
+            else table_window rest (I64.add index 1) offset height (List.cons r acc)
+    }
+
+/// Body rects: one single-row `Rect` per visible row at row `y`, then `height`
+/// rects from `layout_row` for each. Built one row at a time so a table of a
+/// thousand rows costs exactly the visible ones.
+#[terminating]
+def table_row_rects (count : I64) (area : Rect) (widths : List LayoutSize) (i : I64) (y : I64) : List (List Rect) :=
+    if Bool.not (I64.lt i count)
+    then List.empty
+    else
+        let line : Rect := { x := area.x, y := y, width := area.width, height := 1 } in
+        List.cons (layout_row line widths) (table_row_rects count area widths (I64.add i 1) (I64.add y 1))
+
+/// Paint the body rows, marking row `selected` with `sel_style`.
+///
+/// The whole row takes `sel_style`, not just the cursor cell, so a
+/// reverse-video bar reads as one unit rather than per-cell blocks with the
+/// gaps between them left un-inverted.
+#[partial]
+def table_body
+    (rows : List TableRow)
+    (selected : I64)
+    (index : I64)
+    (aligns : List ColumnAlign)
+    (rows_rects : List (List Rect))
+    (screen : Screen)
+    (active : TextStyle)
+    (sel_style : TextStyle) : Screen :=
+    match rows {
+        List.empty => screen,
+        List.cons r rest =>
+            match rows_rects {
+                List.empty => screen,
+                List.cons rects rrest =>
+                    let style : TextStyle :=
+                        if I64.beq index selected then sel_style else active in
+                    let painted : Screen := table_cells (row_cells r) aligns rects screen style in
+                    table_body rest selected (I64.add index 1) aligns rrest painted active sel_style,
+            },
+    }
+
+/// A table: a header row, then the visible body window.
+///
+/// The header takes the first row and the body the rest; a one-row area draws
+/// the header alone, which is more useful than an unlabelled body.
+#[terminating]
+pub def render_table (st : TableState) (area : Rect) (screen : Screen) (active : TextStyle) : Screen :=
+    if Bool.not (I64.lt 0 area.height)
+    then screen
+    else
+        let widths : List LayoutSize := TableState.widths st in
+        let header_rect : Rect := { x := area.x, y := area.y, width := area.width, height := 1 } in
+        let headers : List String := header_texts st 0 (TableState.column_count st) in
+        let aligns : List ColumnAlign := column_aligns (TableState.columns st) in
+        // Annotated: a bare record literal in argument position is the
+        // documented miscompile, and this one is also style_merge's argument.
+        let bold : TextStyle := { style_default with bold := true } in
+        let head_style : TextStyle := style_merge active bold in
+        let painted : Screen := table_cells headers aligns (layout_row header_rect widths) screen head_style in
+        let body_h : I64 := I64.sub area.height 1 in
+        // Reverse video rather than a colour: it works on any terminal and
+        // against any theme, and it is what every terminal file manager uses
+        // for the same job.
+        let sel_style : TextStyle := { style_default with reverse := true } in
+        if Bool.not (I64.lt 0 body_h)
+        then painted
+        else
+            let visible : List TableRow := table_window st.rows 0 (TableState.offset_of st) body_h List.empty in
+            let rects : List (List Rect) := table_row_rects (List.length visible) area widths 0 (I64.add area.y 1) in
+            table_body visible (TableState.selected_index st) 0 aligns rects painted active sel_style
+
 // ==================== Renderer ====================
 
 /// Render `w` into `area` of `screen` with the default style.
@@ -463,6 +616,7 @@ pub def render_with (w : Widget) (area : Rect) (screen : Screen) (active : TextS
                 LeafWidget.spacer _ => screen,
                 LeafWidget.text_input st => render_text_input st area screen active,
                 LeafWidget.list st => render_list st area screen active,
+                LeafWidget.table st => render_table st area screen active,
                 LeafWidget.blank => screen
             },
         Widget.decorator kind child =>

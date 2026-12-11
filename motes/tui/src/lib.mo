@@ -25,7 +25,11 @@ pub use lib::component {Subs}
 pub use lib::tuit {Cooked, Raw, Closed, Term, TuiT}
 pub use lib::widgets::input {InputState, input_state, handle_input_key}
 pub use lib::widgets::list {ListState, list_state, handle_list_key}
+pub use lib::widgets::table {
+    ColumnAlign, ColumnSpec, TableRow, TableState, table_state, handle_table_key,
+}
+pub use lib::widgets::statusbar {Hint, StatusBar, status_bar, status_bar_idle}
 pub use lib::widgets::picker {PickerModel, PickerStep}
 pub use lib::widgets::dialog {DialogModel, DialogOption, DialogStep}
-pub use lib::widget {BorderStyle, LeafWidget, SizedWidget, DecoratorKind, Widget, text_input, list}
+pub use lib::widget {BorderStyle, LeafWidget, SizedWidget, DecoratorKind, Widget, text_input, list, table}
 pub use lib::render {BorderChars}
