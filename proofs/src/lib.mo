@@ -25,3 +25,7 @@ pub use lib::list {*}
 pub use lib::vec {*}
 pub use lib::univalence {*}
 pub use lib::lawful {*}
+// The linear-logic connectives and the laws the checker can prove about
+// them. Pure and `init`-only like the rest of this half, so it costs nothing
+// on the cheap side of the mote's split (see this file's header).
+pub use lib::linear {*}
