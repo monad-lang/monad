@@ -145,6 +145,20 @@ pub def Selections.cursor (off : I64) : Selections :=
     { ranges := List.cons sel List.empty,
         primary := 0 }
 
+/// A `Selections` over a whole list of ranges, the primary being the LAST one.
+///
+/// THE PRIMARY IS THE LAST RANGE because that is the rule the caller that needs
+/// this follows: a bracketed paste rebuilds one collapsed cursor per selection
+/// head, and the caret a user sees afterwards is the one at the furthest head
+/// (the last in buffer order), which is the same end-of-the-group the user was
+/// working in. Ranges are kept in the order given -- the motions that build
+/// them already hold buffer order, so re-sorting here would be a second opinion
+/// about an invariant this def does not own.
+pub def Selections.at_ranges (rs : List Selection) : Selections :=
+    let shared : Shared (List Selection) := Shared.of rs in
+    let n : I64 := List.length (Shared.get shared) in
+    { ranges := rs, primary := (if n < 1 then 0 else n - 1) }
+
 /// The primary selection, for the callers (status line, goto) that only
 /// want the one the user is driving. A `Selections` always has at least one
 /// range -- an editor with none is a view concern, and `primary` names an

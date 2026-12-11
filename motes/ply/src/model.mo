@@ -385,7 +385,24 @@ pub type EditorMsg {
     /// A file finished reading for `:e <path>` / `picker_accept`. Same split,
     /// same reason: the read is a `Cmd.perform` action, so its answer comes
     /// back as a message and the pure `update` adds the buffer.
-    file_opened (path : String) (text : String)
+    file_opened (path : String) (text : String),
+    /// A BRACKETED PASTE, verbatim: the terminal's whole paste between
+    /// `ESC[200~` and `ESC[201~`, newlines included.
+    ///
+    /// A MESSAGE OF ITS OWN RATHER THAN A LIST OF KEY MESSAGES, and this is
+    /// the whole reason it exists. `tui`'s decoder already refuses to break a
+    /// paste into keystrokes (`Input.decode` emits one `Event.paste` with the
+    /// content verbatim, and its `InputReader` accumulates one that arrives in
+    /// pieces), because a pasted `\n` is text, not Enter, and a pasted Escape
+    /// must not leave insert mode. Re-synthesising keys here would undo that
+    /// decision one layer up: a pasted `:` would open the command line and a
+    /// pasted `dd` would delete a line.
+    ///
+    /// Before this constructor existed, `on_event`'s catch-all folded a paste
+    /// into `EditorMsg.tick` -- so pasting into ply did nothing at all while
+    /// the terminal happily reported it. The arm in `update_step` is the other
+    /// half of the fix.
+    pasted (text : String)
 }
 
 /// `tui::App`'s `on_event : Event -> EditorMsg` (the plan's §3): keys and
@@ -402,8 +419,21 @@ pub def on_event (e : Event) : EditorMsg :=
         // wheel did nothing at all -- the one input a terminal user reaches for
         // without thinking.
         Event.mouse m => ply_mouse_msg m,
+        // A PASTE IS TEXT, AND IT USED TO BE A TICK. The decoder has been
+        // producing `Event.paste` since the tui paste work landed, and this
+        // catch-all was folding it into nothing: the terminal reported the
+        // paste, the editor dropped it, and the only visible effect was the
+        // absence of one. The arm is one line because the message carries the
+        // content verbatim -- see `EditorMsg.pasted` on why it must not be
+        // turned back into keys.
+        Event.paste text => ply_pasted_msg text,
         _ => ply_tick_msg
     }
+
+/// A pasted block, as a message -- built in its own def so no arm spells the
+/// constructor inline (the constructor-shadowing rule this file follows for
+/// every other message builder).
+def ply_pasted_msg (text : String) : EditorMsg := EditorMsg.pasted text
 
 /// One mouse event as a message: a wheel notch becomes `wheel_notches`, and every
 /// other mouse event is a tick.

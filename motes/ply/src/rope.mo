@@ -355,19 +355,50 @@ pub def Rope.char_start (r : Rope) (off : I64) : Bool :=
 
 /// Is the byte AT `off` a character START (ASCII or a lead byte)?
 def Rope.byte_is_boundary (r : Rope) (off : I64) : Bool :=
-    match String.get (Rope.slice r off 4) 0 {
+    match Rope.byte_at r off {
         Option.none => false,
         Option.some b => rope_is_boundary_byte b
     }
 
-/// The byte AT `off`, or `none` when `off` is outside the rope. One
-/// descent and one byte read -- the primitive every text motion in
-/// `commands.mo` walks with, because a `String.get` needs a flat string
-/// and the rope must not flatten for the sake of one byte.
+/// The byte AT `off`, or `none` when `off` is outside the rope. One descent,
+/// then a raw byte read on the leaf's own text.
+///
+/// A RAW READ, NOT `String.slice`. `String.slice` has a UTF-8 boundary rule: a
+/// slice whose START or END lands inside a multi-byte character answers `""`
+/// rather than bytes, so `String.get (Rope.slice r off 1) 0` could only ever
+/// see ASCII -- the byte at a multi-byte character's start read as `none` too,
+/// which is what made `Rope.char_start` reject every non-ASCII boundary and
+/// made insert-mode Backspace and `h`/`l` refuse an `é`. Widening the probe
+/// does not fix it: the slice's END is a boundary only by luck, so any fixed
+/// width reads `none` at some offsets of some characters.
+///
+/// `String.get` on a FLAT string has no boundary rule (it is an indexed byte
+/// read), and every leaf's own text BEGINS on a character boundary -- the
+/// chunker cuts only at non-continuation bytes, and `Rope.replace`/
+/// `Rope.split_at` are boundary-checked by their callers -- so a leaf-local
+/// offset names exactly the byte the document offset names, continuation bytes
+/// included.
+///
+/// THE BOUNDS CHECK DOES NOT MAKE THIS QUADRATIC, and that is why `String.get`
+/// is the right primitive despite the `String.byte_at` cost warning
+/// (`init/src/string.mo`: its check is a `memchr` from the start of the
+/// string). The string it scans is ONE LEAF, bounded by `Rope.chunk_bytes`
+/// (1 KiB), not the whole document: the walk stops at the leaf, so per-call
+/// cost is bounded by the chunk size no matter how large the buffer is. What
+/// would be quadratic is a scan over a flattened document, which this is not.
+/// (`String.byte_at` would be the O(1) read, and `codegen/src/natives.mo` now
+/// declares it, but it is off-limits in a mote until a published nightly
+/// carries that declare -- AGENTS.md's two-step rollout.)
 pub def Rope.byte_at (r : Rope) (off : I64) : Option U8 :=
-    match String.get (Rope.slice r off 1) 0 {
-        Option.some b => Option.some b,
-        Option.none => Option.none
+    if off < 0
+    then Option.none
+    else if Bool.not (off < Rope.bytes r)
+    then Option.none
+    else match r {
+        Rope.leaf t => String.get t off,
+        Rope.node l rt _ _ _ =>
+            let lb := Rope.bytes l in
+            if off < lb then Rope.byte_at l off else Rope.byte_at rt (off - lb)
     }
 
 /// The rope's byte count, the bound every motion clamps to.

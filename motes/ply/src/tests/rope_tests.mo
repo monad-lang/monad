@@ -18,7 +18,7 @@ use lib::types {Rope}
 use lib::rope {Rope.bytes, Rope.of_string, Rope.to_string, Rope.slice, Rope.split_at,
     Rope.replace, Rope.line_start, Rope.line_content_end, Rope.line_of,
     Rope.newlines, Rope.leaf_count,
-    Rope.needs_balance, Rope.balance, Rope.concat, Rope.char_start}
+    Rope.needs_balance, Rope.balance, Rope.concat, Rope.char_start, Rope.byte_at}
 
 // --- Accessors: one read, one binding, each used once ---
 
@@ -529,6 +529,46 @@ def test_char_start_rejects_continuation : Bool :=
 #[test]
 def test_char_start_accepts_lead : Bool :=
     Rope.char_start (Rope.of_string "café") 3
+
+// ── byte_at: a RAW byte, continuation bytes included ──────────────────────
+//
+// THE PRIMITIVE THE MOTIONS ARE BUILT ON, pinned at the level the bug was.
+// `String.slice` refuses a range whose ends are not both character
+// boundaries, so the obvious `String.get (Rope.slice r off 1) 0` could only
+// ever see ASCII -- the byte at a multi-byte character's start read as `none`
+// as well, which made `char_start` reject every non-ASCII boundary and made
+// insert-mode Backspace reject an `é`. These assertions are BYTE VALUES, so a
+// probe that has to slice cannot satisfy them.
+
+/// "café" is c(0x63) a(0x61) f(0x66) then é = 0xC3 0xA9 at offsets 3 and 4.
+#[test]
+def test_byte_at_reads_a_lead_byte : Bool :=
+    Rope.byte_at (Rope.of_string "café") 3 == Option.some 0xC3u8
+
+/// The CONTINUATION byte is readable too -- this is the assertion a slicing
+/// probe cannot pass, because a one-byte slice starting at a continuation is
+/// `""` by the boundary rule.
+#[test]
+def test_byte_at_reads_a_continuation_byte : Bool :=
+    Rope.byte_at (Rope.of_string "café") 4 == Option.some 0xA9u8
+
+/// Past the end is `none`, not a terminator byte read as `0x00`.
+#[test]
+def test_byte_at_past_the_end_is_none : Bool :=
+    Rope.byte_at (Rope.of_string "café") 5 == Option.none
+
+/// A negative offset is `none` rather than an index the rope has to defend.
+#[test]
+def test_byte_at_negative_is_none : Bool :=
+    Rope.byte_at (Rope.of_string "café") (0 - 1) == Option.none
+
+/// THE CROSS-LEAF CASE, which is why the descent exists: a leaf boundary must
+/// not be a character boundary, so a rope cut in two still answers the byte at
+/// a document offset that lives in its right half.
+#[test]
+def test_byte_at_across_a_leaf_boundary : Bool :=
+    let r : Rope := Rope.concat (Rope.leaf "caf") (Rope.of_string "é") in
+    Rope.byte_at r 4 == Option.some 0xA9u8
 
 // ── balance ───────────────────────────────────────────────────────────────
 

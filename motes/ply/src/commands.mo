@@ -38,8 +38,8 @@ use lib::types {Rope}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.byte_at, Rope.end_offset, Rope.slice, Rope.to_string,
     Rope.bytes}
-use lib::selection {Selection.start, Selection.stop, Selections.cursor,
-    Selections.collapse, Selections.primary_sel, Selections.span}
+use lib::selection {Selection.start, Selection.stop, Selection.cursor, Selections.cursor,
+    Selections.at_ranges, Selections.collapse, Selections.primary_sel, Selections.span}
 use lib::history {History.undo, History.redo, History.current_rope, History.current_selections}
 use lib::model {Document, EditorState, EditorMsg, Command,
     EditorState.active_doc, EditorState.with_active_doc, EditorState.with_mode,
@@ -368,6 +368,10 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
         EditorMsg.picker_files dir files => Pair.pair (fold_picker_files st dir files) Cmd.none,
         // The open's fold, likewise.
         EditorMsg.file_opened path text => Pair.pair (fold_file_opened st path text) Cmd.none,
+        // A BRACKETED PASTE: text, not keys. Which modes accept it, and where
+        // it lands, is `cmd_paste_text`'s decision -- this arm only routes the
+        // message there, the same way `EditorMsg.key` routes to `update_key`.
+        EditorMsg.pasted text => cmd_paste_text st text,
         // THE ANNOUNCEMENT: the URI is now on its way to the server, so record it
         // and send it. `Cmd.perform` because the send is IO whose answer decides
         // whether the URI really is known -- a failure answers an `lsp_frame`
@@ -1011,12 +1015,26 @@ def primary_head (st : EditorState) : I64 :=
         Option.none => 0
     }
 
-/// One byte left, collapsing to the head first (the §4 `h` rule).
+/// One CHARACTER left, collapsing to the head first (the §4 `h` rule).
+///
+/// A CHARACTER, NOT A BYTE. The buffer is UTF-8 and every offset an edit uses
+/// must land on a character boundary (`Transaction.validate` rejects one that
+/// does not), so a one-byte `h` into the middle of `é` leaves the caret
+/// somewhere no command can act on: Backspace and `d` from there are rejected,
+/// and typing inserts into the middle of a character. `skip_char_back` is the
+/// same walk `skip_char_forward` does, in the other direction.
 def cmd_move_char_left (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    Pair.pair (move_head st (primary_head st - 1)) Cmd.none
+    match EditorState.active_doc st {
+        Option.some doc => Pair.pair (move_head st (skip_char_back (doc_rope doc) (primary_head st))) Cmd.none,
+        Option.none => Pair.pair st Cmd.none
+    }
 
+/// One CHARACTER right, by `skip_char_forward`'s width rule.
 def cmd_move_char_right (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
-    Pair.pair (move_head st (primary_head st + 1)) Cmd.none
+    match EditorState.active_doc st {
+        Option.some doc => Pair.pair (move_head st (skip_char_forward (doc_rope doc) (primary_head st))) Cmd.none,
+        Option.none => Pair.pair st Cmd.none
+    }
 
 def cmd_move_char_down (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     Pair.pair (move_head st (line_step st 1)) Cmd.none
@@ -1348,6 +1366,268 @@ def cmd_paste (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def paste_change (head : I64) (text : String) : Change :=
     { start := head, stop := head, text := text }
 
+// ── bracketed paste ────────────────────────────────────────────────────────
+//
+// A PASTE IS ONE UNDO STEP, ONE REVISION AND ONE `didChange`, exactly like a
+// multi-selection `d` -- that is what pasting a block should feel like, and it
+// falls out of the transaction funnel for free if every insertion goes into a
+// single `List Change`.
+//
+// THE TEXT IS INSERTED AT EACH SELECTION'S HEAD, not replacing the selection.
+// Replacing is `c`'s job and a paste is not a change command; a user who
+// selected something and then pasted has, in every editor that does not
+// replace, asked for the text to go in. `Rope.replace` with `start == stop` is
+// the insert, so the changes are `paste_change` rows and the funnel's
+// non-overlap check passes trivially when the heads are distinct -- and
+// `Transaction.validate` rejects a pair that is not, which is the honest
+// failure for two heads at one offset.
+
+/// A bracketed paste, folded by the current mode.
+///
+/// WHICH MODES TAKE IT IS A DECISION, NOT AN ACCIDENT OF THE `_` ARM:
+///
+///   * `insert`, `normal` and `select` insert the whole block at the caret(s).
+///     Insert mode is the obvious one; normal mode pasting is what a terminal
+///     user expects when they yank a path in and press `i` is not needed (the
+///     head does not move into insert mode behind their back -- a paste is not
+///     a mode change).
+///   * the LINE modes (`:`, `/`, the picker's filter, the browser's filter)
+///     take the FIRST LINE only. A command line is one row: appending a
+///     newline to it would put a character in the payload the `Enter` handler
+///     then has to guess at, and a filter with a newline in it matches
+///     nothing.
+///   * `hover`, `confirm` and `complete` IGNORE it. The first is read-only,
+///     the other two are choice lists whose answers are indices -- and `tui`'s
+///     `Dialog.paste` already owns the "edit the open note field" case, which
+///     ply never builds a dialog for.
+///
+/// A PASTE NEVER CHANGES THE MODE. Typing `i` to paste would be a surprise,
+/// and leaving insert mode on a paste would break the common case of pasting
+/// several things while typing.
+def cmd_paste_text (st : EditorState) (text : String) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.mode_of st {
+        // THE THREE BUFFER MODES ARE THE SAME RULE, and grouping them says so
+        // with one arm instead of three copies. A mode added to `Mode` still
+        // has to be listed here -- the match is exhaustive on purpose, so the
+        // compiler asks the question rather than a `_` arm guessing the answer.
+        Mode.normal => paste_into_buffer st text,
+        Mode.insert => paste_into_buffer st text,
+        Mode.select => paste_into_buffer st text,
+        Mode.command line => paste_into_line st line text,
+        Mode.search query => paste_into_line st query text,
+        Mode.picker query _sel => paste_into_picker st query text,
+        Mode.browser query _sel => paste_into_browser st query text,
+        Mode.hover _text _scroll => Pair.pair st Cmd.none,
+        Mode.confirm _kind _sel => Pair.pair st Cmd.none,
+        Mode.help _from _selected _scroll => Pair.pair st Cmd.none,
+        Mode.complete _prefix_start _selected => Pair.pair st Cmd.none
+    }
+
+/// The paste into the buffer: one change per selection head, one transaction,
+/// and every head advanced past its own inserted text.
+///
+/// THE HEADS MOVE TO `head + len(text)`, WHICH IS EXACTLY `insert_at`'s RULE
+/// applied to a block. `Transaction` would otherwise leave each caret at the
+/// insert point (the selection-mapping rule for an edit arriving from
+/// outside), so without this the caret would sit before the text it just
+/// inserted and a second paste would land in front of the first.
+///
+/// CRLF BECOMES LF FIRST, and every other control byte but tab is dropped --
+/// see `paste_clean`. A terminal on Windows carries CRLF; inserting it
+/// verbatim would put a stray `\r` at the end of every pasted line, which the
+/// renderer paints as a space and no motion understands, and would make the
+/// file's line endings depend on where the text came from.
+def paste_into_buffer (st : EditorState) (text : String) : Pair EditorState (Cmd EditorMsg) :=
+    match EditorState.active_doc st {
+        Option.none => Pair.pair st Cmd.none,
+        Option.some _doc =>
+            let normal : String := paste_clean text in
+            let heads : List I64 := selection_heads (doc_selections st) in
+            // ONE HANDLE FOR TWO WALKS: the change list and the caret rebuild
+            // each read the same head list, and a `List` is not `Copy`, so it
+            // travels as a `Shared` whose view both walks read.
+            let shared : Shared (List I64) := Shared.of heads in
+            let changes : List Change := paste_changes shared normal in
+            match apply_changes st changes {
+                Pair.pair after cmd =>
+                    // The registers take the pasted block as well, so `p`
+                    // repeats it: a paste the registers do not know about
+                    // would be the one yank-shaped edit `p` cannot repeat.
+                    paste_advance after shared normal cmd
+            }
+    }
+
+/// The registers and the carets, once the text is in the buffer: one def so
+/// `after` (which is not `Copy`) is read exactly once.
+///
+/// THE HEADS COME BACK FROM THE SAME LIST the changes were built from, so the
+/// two cannot disagree about which caret gets which text.
+def paste_advance (st : EditorState) (shared : Shared (List I64)) (text : String)
+    (cmd : Cmd EditorMsg) : Pair EditorState (Cmd EditorMsg) :=
+    let kept : EditorState := EditorState.with_registers st
+        (List.cons text (EditorState.registers_of st)) in
+    let ranges : List Selection := paste_ranges (Shared.get shared) text 0 List.empty in
+    // MATCHED ONCE THROUGH A SHARED VIEW: the emptiness test and the range
+    // list are two reads of one affine list, so the list rides a handle and
+    // the owning value is what leaves.
+    let probe : Shared (List Selection) := Shared.of ranges in
+    if List.is_empty (Shared.get probe)
+    then Pair.pair kept cmd
+    else Pair.pair (with_selections kept (Selections.at_ranges ranges)) cmd
+
+/// Every selection's head, in selection order.
+#[terminating]
+def selection_heads (sel : Selections) : List I64 :=
+    selection_heads_go (sel_ranges sel)
+
+#[terminating]
+def selection_heads_go (rs : List Selection) : List I64 :=
+    match rs {
+        List.empty => List.empty,
+        // `Selection.cursor` is the accessor for this field; a bare `one.head`
+        // on a struct literal's binding is the shape the Rust host mis-reads on
+        // a `Copy`-carrying type (the mote's recorded two-host hazard).
+        List.cons one rest => List.cons (Selection.cursor one) (selection_heads_go rest)
+    }
+
+/// One insert per head: `[head, head)` becomes `text`.
+///
+/// THE LIST MUST BE SORTED BY `start`, because that is the order the funnel
+/// validates in (`Transaction.validate` walks the list carrying the previous
+/// `stop`). Selections are kept in buffer order by the motions that make them,
+/// so the list already is; this relies on that invariant rather than
+/// re-sorting a list whose order is already fixed.
+///
+/// ONE HANDLE FOR TWO WALKS: the same head list is walked once here and once
+/// in `paste_advance`, and a `List` is not `Copy`, so it travels as a `Shared`
+/// whose view both walks read.
+#[terminating]
+def paste_changes (shared : Shared (List I64)) (text : String) : List Change :=
+    paste_changes_go (Shared.get shared) text
+
+#[terminating]
+def paste_changes_go (heads : List I64) (text : String) : List Change :=
+    match heads {
+        List.empty => List.empty,
+        List.cons head rest => List.cons (paste_change head text) (paste_changes_go rest text)
+    }
+
+/// Each head moved past its own inserted block, plus the registers and the
+/// command the edit produced.
+///
+/// THE SHIFT ACCUMULATES, and that is the whole subtlety. `Transaction` applies
+/// the changes right-to-left, so after the edit every LATER head has been moved
+/// by the text inserted at it AND by every insertion before it: with heads 0
+/// and 5 and pasted `"XY"`, the second caret is at 5 + 4 = 9, not 5 + 2 = 7.
+/// `applied` carries that running total, the same fold
+/// `selection.mo`'s `selection_map_point` performs -- and for the same reason.
+#[terminating]
+def paste_ranges (heads : List I64) (text : String) (applied : I64)
+    (acc : List Selection) : List Selection :=
+    paste_ranges_go heads (String.length text) applied acc
+
+#[terminating]
+def paste_ranges_go (heads : List I64) (width : I64) (applied : I64)
+    (acc : List Selection) : List Selection :=
+    match heads {
+        List.empty => List.reverse acc,
+        List.cons head rest =>
+            let shifted : I64 := applied + width in
+            let end_off : I64 := head + shifted in
+            paste_ranges_go rest width shifted (List.cons (cursor_at end_off) acc)
+    }
+
+/// A bare cursor at `off`, as one `Selection`.
+def cursor_at (off : I64) : Selection := { anchor := off, head := off }
+
+/// `text` with CRLF and lone CR turned into LF, and every other control byte
+/// but tab dropped.
+///
+/// THE CONTROL-BYTE DROP IS NOT COSMETIC. A paste is arbitrary bytes: a
+/// clipboard carrying an ANSI colour sequence or a stray `\b` would put bytes
+/// into the buffer that the renderer paints as spaces and no motion can
+/// traverse, and the file would no longer be what the user pasted. Tab is kept
+/// because it is legitimate text and the renderer has a rule for it.
+#[terminating]
+def paste_clean (text : String) : String :=
+    String.concat_all (paste_clean_pieces (String.to_list text) List.empty List.empty)
+
+/// The byte fold: `run` collects kept bytes, `acc` collects finished pieces,
+/// so one control byte ends a run and the `String` is built once per run
+/// rather than once per byte.
+#[terminating]
+def paste_clean_pieces (bs : List U8) (run : List U8) (acc : List String)
+    : List String :=
+    match bs {
+        List.empty => List.reverse (paste_finish run acc),
+        List.cons b rest =>
+            if paste_keep_byte b
+            then paste_clean_pieces rest (List.cons b run) acc
+            else paste_clean_pieces rest List.empty (paste_finish run acc)
+    }
+
+/// Close the current run onto `acc` (nothing when the run is empty).
+///
+/// THE RUN RIDES ONE `Shared` because it is read twice -- once by the
+/// emptiness test and once by the reversal that builds the string -- and a
+/// `List` is not `Copy`. `String.from_list` consumes the REVERSED copy, never
+/// the borrowed view.
+def paste_finish (run : List U8) (acc : List String) : List String :=
+    let shared : Shared (List U8) := Shared.of run in
+    if List.is_empty (Shared.get shared)
+    then acc
+    else List.cons (String.from_list (List.reverse (Shared.get shared))) acc
+
+/// Is a pasted byte kept?
+///
+/// TAB, NEWLINE AND EVERYTHING ABOVE 31 ARE KEPT; a CR is dropped because it
+/// is half of a line ending whose other half (`\n`) is already kept; the rest
+/// of 0..32 and DEL are dropped for `paste_clean`'s reason. THE NEWLINE IS THE
+/// ONE THAT BITES: a first draft kept only tab, so a pasted block lost its line
+/// breaks and `a\nb` arrived as `ab` -- the tests pinned it immediately, which
+/// is why `paste_keeps_newlines` exists.
+def paste_keep_byte (b : U8) : Bool :=
+    let sh : Shared U8 := Shared.of b in
+    if U8.beq (Shared.get sh) 13u8 then false
+    else if Bool.not (U8.gt (Shared.get sh) 31u8)
+    then Bool.or (U8.beq (Shared.get sh) 9u8) (U8.beq (Shared.get sh) 10u8)
+    else Bool.not (U8.beq (Shared.get sh) 127u8)
+
+/// The paste into a one-line mode: its FIRST LINE, appended to `line`.
+///
+/// THE FIRST LINE RATHER THAN THE WHOLE BLOCK, because the payload is one row.
+/// A paste of three lines into `:` runs nothing -- it puts a newline in the
+/// line, and `run_command_line` then trims and reports a command name nobody
+/// typed. Taking the first line is what every editor's single-line prompt
+/// does, and it makes `:e` + a pasted path work.
+def paste_into_line (st : EditorState) (line : String) (text : String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    Pair.pair (line_replacing st (String.concat line (paste_first_line (paste_clean text))))
+        Cmd.none
+
+/// The paste into the picker's filter: the first line, appended, the
+/// highlight reset the way a typed character resets it (`picker_default`).
+def paste_into_picker (st : EditorState) (query : String) (text : String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    let next : String :=
+        String.concat query (paste_first_line (paste_clean text)) in
+    Pair.pair (EditorState.with_mode st (Mode.picker next 0)) Cmd.none
+
+/// The paste into the buffer browser's filter, resetting the highlight by the
+/// same rule and for the same reason (`browser_filtered`).
+def paste_into_browser (st : EditorState) (query : String) (text : String)
+    : Pair EditorState (Cmd EditorMsg) :=
+    browser_filtered st (String.concat query (paste_first_line (paste_clean text)))
+
+/// `text` up to its first newline: what a one-line payload can hold. A CRLF
+/// already reads as a bare LF by now (`paste_clean` dropped the CR), so one
+/// terminator is the whole test.
+def paste_first_line (text : String) : String :=
+    match String.byte_index_of text "\n" {
+        Option.none => text,
+        Option.some at => String.slice text 0 at
+    }
+
 // ── insert mode ────────────────────────────────────────────────────────────
 
 /// A typed character, inserted at the head through the funnel, and the
@@ -1382,23 +1662,31 @@ def cmd_insert_newline (st : EditorState) (k : Key) : Pair EditorState (Cmd Edit
         Option.none => Pair.pair st Cmd.none
     }
 
-/// Backspace: delete one byte back, through the funnel (so the boundary
+/// Backspace: delete one CHARACTER back, through the funnel (so the boundary
 /// rule and the version discipline both hold).
+///
+/// ONE CHARACTER, NOT ONE BYTE, and this is the difference between a working
+/// editor and a stuck one. The old `[head-1, head)` was rejected by
+/// `Transaction.validate` the moment the character before the caret was
+/// multi-byte -- `splits_char`, reported in the status line -- so after typing
+/// `é` a Backspace did NOTHING and said so. The start is `skip_char_back`'s
+/// answer, which is a character boundary by construction.
 def cmd_insert_backspace (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
             let head : I64 := primary_head st in
             if head < 1
             then Pair.pair st Cmd.none
-            else apply_changes st (List.cons (backspace_change head) List.empty),
+            else apply_changes st (List.cons (backspace_change (doc_rope doc) head) List.empty),
         Option.none => Pair.pair st Cmd.none
     }
 
-/// The delete-back change: `[head-1, head)` becomes empty. The byte
-/// before an insert-mode head is always a character boundary (the head
-/// only ever moved onto one), so the funnel's boundary check holds.
-def backspace_change (head : I64) : Change :=
-    { start := head - 1, stop := head, text := "" }
+/// The delete-back change: `[start, head)` becomes empty, where `start` is the
+/// character boundary below the head. `skip_char_back` walks back over the
+/// continuation bytes of whatever character ends at `head`, so the funnel's
+/// boundary check holds for ASCII and for UTF-8 alike.
+def backspace_change (rope : Rope) (head : I64) : Change :=
+    { start := skip_char_back rope head, stop := head, text := "" }
 
 /// The registry's `insert_char` row: the fast path in `insert_default`
 /// runs the real body with the key in hand; this row exists so the name
@@ -2350,7 +2638,8 @@ def quit_msg_or (msg : EditorMsg) : EditorMsg :=
         EditorMsg.wheel_notches _ => msg,
         EditorMsg.click _ _ => msg,
         EditorMsg.drag _ _ => msg,
-        EditorMsg.release _ _ => msg
+        EditorMsg.release _ _ => msg,
+        EditorMsg.pasted _ => msg
     }
 
 /// The quit message, built in its own def so the constructor is never
@@ -2381,6 +2670,34 @@ def skip_char_forward (rope : Rope) (off : I64) : I64 :=
             else if U8.gt (Shared.get shared) 223u8 then off + 3
             else if U8.gt (Shared.get shared) 191u8 then off + 2
             else off + 1
+    }
+
+/// One character BACK: the largest character boundary strictly below `off`.
+///
+/// THE MIRROR OF `skip_char_forward`, AND THE RULE `line_drop_point` ALREADY
+/// STATES FOR THE ONE-LINE MODES: walk back over UTF-8 continuation bytes
+/// (`0x80..=0xbf`) until a byte that is not one -- ASCII or a lead byte -- and
+/// stop there, that byte being where the character starts. A `\n` is ASCII, so
+/// this crosses a line ending as one byte, which is what `h` should do.
+///
+/// `0` IS THE FLOOR and it is a boundary, so a head at the buffer's start
+/// answers `0` rather than walking off the front. `Rope.byte_at` answers
+/// `none` past the end, which is also the floor.
+#[terminating]
+def skip_char_back (rope : Rope) (off : I64) : I64 :=
+    if Bool.not (0 < off)
+    then 0
+    else skip_char_back_go rope (off - 1)
+
+/// The walk: step back while the byte is a continuation.
+#[terminating]
+def skip_char_back_go (rope : Rope) (at : I64) : I64 :=
+    match Rope.byte_at rope at {
+        Option.none => 0,
+        Option.some b =>
+            if is_continuation_byte b
+            then skip_char_back_go rope (at - 1)
+            else at
     }
 
 /// `o`: open a line below the head's line and enter insert mode there.
@@ -4224,12 +4541,17 @@ pub def browser_default (st : EditorState) (k : Key) (query : String) (selected 
 def browser_filtered (st : EditorState) (query : String) : Pair EditorState (Cmd EditorMsg) :=
     Pair.pair (EditorState.with_mode st (Mode.browser query 0)) Cmd.none
 
-/// `query` without its last BYTE. Byte-wise on purpose: the filter is a byte
-/// sequence either way (`picker.mo`'s note), and a Backspace that removed a whole
-/// UTF-8 character would need a decode this editor does not do for a filter.
+/// `query` without its last CHARACTER.
+///
+/// BYTES ARE DECODED, not stepped over: the filter is a byte string, but a
+/// Backspace that removed one byte of a multi-byte character would leave
+/// invalid UTF-8 in the payload -- and a pasted filter is exactly how that
+/// byte got there. `line_drop_point` is the decode this needs, and
+/// `picker_default` already uses it, so this is the same rule as the picker's
+/// rather than a second opinion about where a character ends.
 def browser_drop_last (query : String) : String :=
-    let n : I64 := String.length query in
-    if Bool.not (n > 0) then query else String.slice query 0 (n - 1)
+    let kept : I64 := line_drop_point query (String.length query - 1) in
+    String.slice query 0 kept
 
 /// The state with the browser's filter set and the highlight moved.
 def browser_with_selection (st : EditorState) (query : String) (selected : I64) : EditorState :=
