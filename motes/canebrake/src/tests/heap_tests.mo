@@ -2,7 +2,7 @@ use canebrake::heap {
     CbStore, CbCell, CbObj, cb_store_empty, cb_store_next, cb_store_get, cb_store_set,
     cb_heap_object, cb_store_obj, cb_store_parent, cb_store_keys, cb_store_size,
     cb_own, cb_heap_put, cb_heap_put_cell, cb_heap_delete, cb_heap_env,
-    cb_env_parent, cb_env_own, cb_env_bind, cb_env_declare,
+    cb_env_parent, cb_env_own, cb_env_bind, cb_env_declare, cb_store_cell_count,
 }
 use canebrake::value {CbVal, cb_number_of_i64, cb_object}
 
@@ -256,4 +256,45 @@ def is_tdz (c : CbCell) : Bool :=
     match c {
         CbCell.cb_slot_tdz => true,
         _ => false,
+    }
+
+// ─── a write must not grow the store ───
+
+/// A repeated write to ONE id must not lengthen the spine.
+///
+/// This is the property that makes a long-running script possible at all. The store used
+/// to shadow: every write consed a new cell and kept every earlier one, so a binding
+/// assigned in a loop retained one cell per iteration and every lookup walked the whole
+/// history. `cb_store_set` now REPLACES, and this is the assertion that it still does --
+/// it fails against the shadowing version, which is how it was checked.
+#[test]
+def test_a_repeated_write_does_not_grow_the_store : Bool :=
+    match cb_heap_object cb_store_empty (-1i64) {
+        Pair.pair id s0 =>
+            let start : Pair I64 CbStore := Pair.pair id s0 in
+            let after : Pair I64 CbStore := cb_rewrite start 1010i64 0i64 in
+            cb_spine_small after,
+    }
+
+/// Rewrite one id `n` times. The id and the store travel as a `Pair` because a def's
+/// parameters are affine and the id would otherwise be a second use of an arm binder.
+#[terminating]
+def cb_rewrite (state : Pair I64 CbStore) (n : I64) (i : I64) : Pair I64 CbStore :=
+    if I64.lt i n then cb_rewrite (cb_rewrite_once state i) n (i + 1i64) else state
+
+/// One write, re-pairing the id. Split out so `id` is a PARAMETER (which may be named
+/// twice) rather than an arm binder (which may not).
+def cb_rewrite_once (state : Pair I64 CbStore) (i : I64) : Pair I64 CbStore :=
+    match state {
+        Pair.pair id s => cb_write_and_keep id s i,
+    }
+
+def cb_write_and_keep (id : I64) (s : CbStore) (i : I64) : Pair I64 CbStore :=
+    Pair.pair id (cb_heap_put s id "x" (cb_number_of_i64 i))
+
+/// After 1010 writes to one id the spine holds the object plus one cell, so "small" is
+/// generous at 10. Under the old shadowing write this was 1011.
+def cb_spine_small (state : Pair I64 CbStore) : Bool :=
+    match state {
+        Pair.pair _ s => I64.lt (cb_store_cell_count s) 10i64,
     }
