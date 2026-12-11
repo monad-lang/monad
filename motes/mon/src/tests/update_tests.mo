@@ -15,17 +15,20 @@
 /// are not cosmetic.
 ///
 /// The render cases call `Model.view` -- also pure -- and walk the widget
-/// tree for its labels. Asserting on the TREE rather than on a rendered
-/// `Screen` is deliberate for Phase 0: the placeholder is three labels, so
-/// a tree walk tests exactly what is written, and the screen-level
-/// assertions the plan asks for arrive with the real panels (where layout
-/// and width matter).
+/// tree. What a walk can assert is the TEXT the tree carries: the title's
+/// sample count, the status line's hints, and the table's column headers.
+/// Asserting on a rendered `Screen` instead would additionally pin layout
+/// (column widths, clipping), which is `table_tests.mo`'s job in `tui` --
+/// duplicating it here would fail twice for one defect and in the less
+/// informative place.
 
 use std::list {List.any}
 use tui::tui {Cmd}
 use tui::types {Event, Key, LayoutSize}
 use tui::widget {Widget, SizedWidget, LeafWidget}
-use lib::model {Dialog, Model, Msg, Snapshot}
+use tui::widgets::table {TableState}
+use system::proc {Comm, Pid, ProcStat, Process}
+use lib::model {Dialog, Model, Msg, Snapshot, SortKey, rows_of, sort_procs}
 use lib::view {Model.view}
 
 /// Fold a list of messages through `update`, returning the final model and
@@ -102,27 +105,29 @@ def test_ordinary_key_does_not_quit : Bool :=
 
 // ─── tick ────────────────────────────────────────────────────────────
 
-/// Each tick increments the counter -- the plan's other Phase 0 case, and
-/// the only evidence the frame clock is running.
+/// A tick asks for a SAMPLE: the model is unchanged and the answer is a
+/// `Cmd.perform`, which is the whole point of the pure-step design -- the
+/// read is described here and performed by the loop.
 #[test]
-def test_tick_increments : Bool :=
+def test_tick_asks_for_a_sample : Bool :=
     match Model.update initial (Msg.event Event.tick) {
-        Pair.pair m _ => I64.beq m.ticks 1
+        Pair.pair m c => I64.beq m.samples 0 && is_perform c
     }
 
-/// Folding three ticks lands on 3, so the counter composes rather than
-/// being reset by each step.
-#[test]
-def test_three_ticks_fold_to_three : Bool :=
-    match fold initial [Msg.event Event.tick, Msg.event Event.tick, Msg.event Event.tick] {
-        Pair.pair m _ => I64.beq m.ticks 3
+/// `Cmd.perform` and `Cmd.inspect` are the two IO-carrying commands, and a
+/// sample must be `perform`: `inspect` is the cheap-poll variant that skips
+/// the repaint, which would leave the table showing the previous sample.
+def is_perform (c : Cmd Msg) : Bool :=
+    match c {
+        Cmd.perform _ => true,
+        _ => false
     }
 
 /// A tick does not quit.
 #[test]
 def test_tick_does_not_quit : Bool :=
     match Model.update initial (Msg.event Event.tick) {
-        Pair.pair _ c => is_none c
+        Pair.pair _ c => Bool.not (is_quit c)
     }
 
 // ─── resize ──────────────────────────────────────────────────────────
@@ -142,28 +147,52 @@ def test_resize_records_the_size : Bool :=
 
 // ─── sampling ────────────────────────────────────────────────────────
 
-/// A sample lands in the model, so the view can stop drawing "no sample
-/// yet". The payload is empty in Phase 0; what is being tested is that the
-/// message is stored rather than dropped.
+/// A sample lands in the model and counts once, so the title can prove the
+/// loop is running.
 #[test]
 def test_sampled_is_stored : Bool :=
-    match Model.update initial (Msg.sampled (snapshot_at 7)) {
+    match Model.update initial (Msg.sampled (snapshot_at 7 [p1])) {
         Pair.pair m _ =>
-            match m.snapshot {
+            let mm : Model := m in
+            I64.beq mm.samples 1 && (match mm.snapshot {
                 Option.none => false,
                 Option.some s => match s { { taken_ns, .. } => I64.beq taken_ns 7 }
-            }
+            })
     }
-
-def snapshot_at (ns : I64) : Snapshot :=
-    let s : Snapshot := { taken_ns := ns } in
-    s
 
 /// A sample does not quit.
 #[test]
 def test_sampled_does_not_quit : Bool :=
-    match Model.update initial (Msg.sampled (snapshot_at 7)) {
+    match Model.update initial (Msg.sampled (snapshot_at 7 [p1])) {
         Pair.pair _ c => is_none c
+    }
+
+/// A FAILED sample is a status line, not a panic and not an empty snapshot:
+/// a machine with one vanished pid is not a machine with no processes.
+#[test]
+def test_a_failed_sample_is_reported_and_keeps_the_old_one : Bool :=
+    match Model.update (Model.apply_sample initial (Msg.sampled (snapshot_at 7 [p1])))
+        (Msg.sample_failed "sampler: read /proc/1/stat: read") {
+        Pair.pair m _ =>
+            let mm : Model := m in
+            I64.beq mm.samples 1
+                && (match mm.status { Option.none => false, Option.some t => String.contains t "sampler" })
+    }
+
+/// A sample builds one table row per process, and the row's KEY is the pid
+/// -- that is what makes the selection survive a re-sort. The default sort is
+/// CPU descending, so the busiest (`p2`, 50 ticks) leads and the table's
+/// selection starts on it.
+#[test]
+def test_a_sample_builds_a_row_per_process : Bool :=
+    match Model.update initial (Msg.sampled (snapshot_at 7 [p1, p2])) {
+        Pair.pair m _ =>
+            let mm : Model := m in
+            I64.beq (TableState.row_count mm.table) 2
+                && (match TableState.key mm.table {
+                    Option.some k => String.beq k "200",
+                    Option.none => false
+                })
     }
 
 // ─── dialogs ─────────────────────────────────────────────────────────
@@ -253,31 +282,156 @@ def child_labels (children : List SizedWidget) : List String :=
             List.append (labels sw.widget) (child_labels rest)
     }
 
-/// Only the `label` leaf is used by this view; the others contribute no
-/// text, which keeps the walk total rather than partial.
+/// Every leaf the view can put on screen contributes its text. The `table`
+/// arm yields its column HEADERS, which is what a tree walk can honestly
+/// assert about a table -- the body is the widget's business and
+/// `tui`'s `table_tests.mo` owns it.
 def leaf_labels (kind : LeafWidget) : List String :=
     match kind {
         LeafWidget.label text => [text],
+        LeafWidget.table st => column_titles st 0,
         _ => List.empty
     }
 
-/// The title carries the tick count, so a screenshot shows the loop is
-/// alive.
-#[test]
-def test_the_title_shows_the_tick_count : Bool :=
-    let m := fold initial [Msg.event Event.tick, Msg.event Event.tick] in
-    match m {
-        Pair.pair m2 _ => List.any (fn (s : String) => String.contains s "2 ticks") (labels (Model.view m2))
-    }
+/// The header of each column, in order.
+#[terminating]
+def column_titles (st : TableState) (i : I64) : List String :=
+    if I64.lt i (TableState.column_count st)
+    then List.cons (TableState.header_text st i) (column_titles st (I64.add i 1))
+    else List.empty
 
-/// With no sample, the body says so instead of drawing zeroes as if they
-/// were measurements.
+/// The title carries the SAMPLE count, so a screenshot shows the loop is
+/// alive and how much it has read.
 #[test]
-def test_the_body_says_there_is_no_sample_yet : Bool :=
-    List.any (fn (s : String) => String.contains s "no sample yet") (labels (Model.view initial))
+def test_the_title_shows_the_sample_count : Bool :=
+    let m := Model.apply_sample initial (Msg.sampled (snapshot_at 7 [p1])) in
+    List.any (fn (s : String) => String.contains s "1 samples") (labels (Model.view m))
 
-/// The status line defaults to the quit hint, which is the one key a new
-/// user needs.
+/// Before any sample the table still draws its HEADER, so the user sees the
+/// columns they are waiting for rather than an error or a blank box.
+#[test]
+def test_the_table_header_is_drawn_before_any_sample : Bool :=
+    List.any (fn (s : String) => String.contains s "COMMAND") (labels (Model.view initial))
+
+/// The status line carries the key hints, which is the one thing a new user
+/// needs. `StatusBar` renders a hint as `key:what` (short enough that four
+/// fit on an 80-column bar), so the assertion names that form rather than the
+/// prose it reads as.
 #[test]
 def test_the_status_hints_at_quitting : Bool :=
-    List.any (fn (s : String) => String.contains s "q quit") (labels (Model.view initial))
+    List.any (fn (s : String) => String.contains s "q:quit") (labels (Model.view initial))
+
+// ─── fixtures ────────────────────────────────────────────────────────
+//
+// Built by hand rather than parsed from /proc: these tests are about the
+// MODEL's decisions (sorting, selection, row building), and a real capture
+// would make them depend on what the CI machine happens to be running.
+// `motes/system/src/proc_tests.mo` is where the parser is held to real text.
+
+/// A process with just enough set for the columns and the sort keys.
+def proc_of (pid : I64) (comm : String) (utime : I64) (rss : I64) (threads : I64) : Process :=
+    let st : ProcStat := {
+        pid := mk_pid pid,
+        comm := comm,
+        state := "R",
+        ppid := mk_pid 1,
+        utime := utime,
+        stime := 0,
+        cutime := 0,
+        cstime := 0,
+        priority := 20,
+        nice := 0,
+        threads := threads,
+        starttime := 0,
+        vsize := 0,
+        rss := rss
+    } in
+    let p : Process := { pid := mk_pid pid, stat := st, status := Option.none } in
+    p
+
+/// A `Pid` for a fixture. `system::proc`'s `Pid` is a newtype over `I64` with
+/// no public named constructor, but its field is reachable from another module
+/// by a struct literal, which is the shortest honest route: the parse path
+/// (`Pid.of_string`) exists to REJECT non-numeric text, and a fixture has
+/// nothing to reject.
+def mk_pid (v : I64) : Pid :=
+    let p : Pid := { value := v } in
+    p
+
+def p1 : Process := proc_of 100 "alpha" 5 2000 3
+
+def p2 : Process := proc_of 200 "beta" 50 100 1
+
+def p3 : Process := proc_of 50 "gamma" 1 900 7
+
+def snapshot_at (ns : I64) (procs : List Process) : Snapshot :=
+    let s : Snapshot := { taken_ns := ns, procs := procs } in
+    s
+
+// ─── sorting ─────────────────────────────────────────────────────────
+
+/// Descending CPU ticks puts the busiest first -- the default `htop` has, and
+/// the one a user looking for what is burning the machine expects.
+#[test]
+def test_cpu_sorts_busiest_first : Bool :=
+    let sorted : List Process := sort_procs SortKey.cpu false [p1, p2, p3] in
+    match sorted {
+        List.cons first _ => String.beq (Comm.text (Process.name first)) "beta",
+        List.empty => false
+    }
+
+/// Ascending inverts the whole comparator rather than just the top row, so
+/// the quietest comes first and the busiest last.
+#[test]
+def test_ascending_cpu_puts_the_quietest_first : Bool :=
+    let sorted : List Process := sort_procs SortKey.cpu true [p1, p2, p3] in
+    match sorted {
+        List.cons first _ => String.beq (Comm.text (Process.name first)) "gamma",
+        List.empty => false
+    }
+
+/// Memory sorts on the resident-page count.
+#[test]
+def test_mem_sorts_on_rss : Bool :=
+    let sorted : List Process := sort_procs SortKey.mem false [p1, p2, p3] in
+    match sorted {
+        List.cons first _ => String.beq (Comm.text (Process.name first)) "alpha",
+        List.empty => false
+    }
+
+/// Name sorts on the comm text.
+#[test]
+def test_name_sorts_alphabetically : Bool :=
+    let sorted : List Process := sort_procs SortKey.name true [p1, p2, p3] in
+    match sorted {
+        List.cons first _ => String.beq (Comm.text (Process.name first)) "alpha",
+        List.empty => false
+    }
+
+/// The sort is STABLE: two processes with equal CPU ticks keep their incoming
+/// order. Without this a tie would reorder the table every frame, which
+/// flickers.
+#[test]
+def test_equal_keys_keep_their_order : Bool :=
+    let a : Process := proc_of 10 "first" 7 0 1 in
+    let b : Process := proc_of 20 "second" 7 0 1 in
+    let sorted : List Process := sort_procs SortKey.cpu false [a, b] in
+    match sorted {
+        List.cons one rest =>
+            match rest {
+                List.cons two _ =>
+                    String.beq (Comm.text (Process.name one)) "first"
+                        && String.beq (Comm.text (Process.name two)) "second",
+                List.empty => false
+            },
+        List.empty => false
+    }
+
+/// A row per process, in sorted order, with the pid as the KEY.
+#[test]
+def test_rows_follow_the_sort : Bool :=
+    let rows := rows_of SortKey.cpu false [p1, p2, p3] in
+    match rows {
+        List.cons first _ => String.beq first.key "200",
+        List.empty => false
+    }

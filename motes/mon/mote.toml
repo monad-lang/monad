@@ -6,10 +6,10 @@
 # only composes: the widgets live in `motes/tui`, the /proc parsers in
 # `motes/system`.
 #
-# Phase 0 is a scaffold: the Elm loop is real (a `tui` `App` over
-# `run_app`), the state and `update` are real and pure, and the view is a
-# placeholder naming what will fill it. No sampling yet -- that needs
-# `motes/system`, which does not exist.
+# Phase 1 samples real processes: `Event.tick` returns a `Cmd.perform` whose
+# closure calls `Proc.list`, and the result folds back as `Msg.sampled`. The
+# view is a `Table` (a `tui` Phase 1 deliverable) in a titled border under a
+# title line, over a `StatusBar`.
 
 [mote]
 name = "mon"
@@ -38,10 +38,16 @@ path = "../../std"
 
 # The terminal-UI library: the Elm-architecture loop (`run_app`), the
 # key/mouse decoder, the widget tree and its renderer. Every widget `mon`
-# needs beyond a label is a `tui` deliverable (Table, Canvas, Series,
-# Gauge, ...), so this dependency is the plan's second job.
+# needs beyond a label is a `tui` deliverable (Table, StatusBar, Canvas,
+# Series, Gauge, ...), so this dependency is the plan's second job.
 [dependencies.tui]
 path = "../tui"
+
+# Layer 2: the /proc parsers. Declared explicitly because a dependence on
+# another mote's NAMES is not inferred -- `std` re-exports the `sys` floor's
+# names but not the floor itself, and the same is true one level up.
+[dependencies.system]
+path = "../system"
 
 # Until this mote is migrated, its UNVERIFIED termination exemptions are
 # warnings instead of errors. `warn` demotes exactly one verdict -- a bare
