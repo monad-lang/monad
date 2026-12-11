@@ -1049,7 +1049,7 @@ def Shale.required_fields_cons (n : String) (sch : Json) (tail : Result String (
         err e => err e,
         ok s => match tail {
             err e => err e,
-            ok ts => ok (List.cons (Shale.Schema.Field.mk n s Bool.true) ts),
+            ok ts => ok (List.cons (Shale.mk_field n s Bool.true) ts),
         },
     }
 
@@ -1071,7 +1071,7 @@ def Shale.optional_fields_one (k : String) (v : Json) (tail : Result String (Lis
         err e => err e,
         ok s => match tail {
             err e => err e,
-            ok ts => ok (List.cons (Shale.Schema.Field.mk k s Bool.false) ts),
+            ok ts => ok (List.cons (Shale.mk_field k s Bool.false) ts),
         },
     }
 

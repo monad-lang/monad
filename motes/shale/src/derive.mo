@@ -44,11 +44,20 @@
 /// an object discriminated by a `type` property constrained to the
 /// constructor's name.
 ///
-/// THE GENERATED CODE NAMES MODULE PATHS, never a bare imported global:
-/// `shale::schema::Shale.mk_field`, not `mk_field`. That keeps the expansion
+/// THE GENERATED CODE NAMES THE TYPE PATH, never a bare imported global:
+/// `Shale.Schema.s_object`, not `s_object`. That keeps the expansion
 /// independent of what the deriving file imported -- the half of
 /// `cli/mote.toml`'s gated-`use` caveat a macro MUST honour, since a consumer
 /// that names neither `shale` nor `shale::schema` still expands.
+///
+/// TWO SEGMENTS, NOT THREE. `shale::schema::Shale.s_object` (the mote-qualified
+/// path, which resolves fine as a RETURN TYPE above) is UNBOUND inside a
+/// generated def: the bootstrap host resolves a constructor reference through
+/// the meta-eval capture, and a mote-qualified spelling is not in it. Measured
+/// on `1a615b74`: three `unbound variable shale::schema::Shale.s_object` in
+/// each generated `json_schema`, and `Shale.Schema.s_object` clean. The
+/// self-hosted compiler accepts both, so only the host's run of
+/// `scripts/check-corpus.sh` sees the difference.
 use init::meta {TypeInfo, CtorInfo, FieldInfo, Expr, MetaDecl, MetaParam}
 use json::json {Json}
 
@@ -122,8 +131,8 @@ def is_head (e : Expr) (name : String) : Bool :=
 def schema_of_type (e : Expr) : Expr :=
     match type_arg e {
         Option.some inner =>
-            if is_head e "List" then e_app (sq "shale::schema::Shale.s_array") (schema_of_type inner)
-            else if is_head e "Option" then e_app (sq "shale::schema::Shale.s_nullable") (schema_of_type inner)
+            if is_head e "List" then e_app (sq "Shale.Schema.s_array") (schema_of_type inner)
+            else if is_head e "Option" then e_app (sq "Shale.Schema.s_nullable") (schema_of_type inner)
             else primitive_expr e,
         Option.none => primitive_expr e,
     }
@@ -133,13 +142,13 @@ def primitive_expr (e : Expr) : Expr :=
         Option.some n =>
             // Six comparisons, so share the one `String`.
             let sh := Shared.of n in
-            if String.beq (Shared.get sh) "String" then sq "shale::schema::Shale.s_string"
-            else if String.beq (Shared.get sh) "I64" then sq "shale::schema::Shale.s_integer"
-            else if String.beq (Shared.get sh) "U8" then sq "shale::schema::Shale.s_integer"
-            else if String.beq (Shared.get sh) "F64" then sq "shale::schema::Shale.s_number"
-            else if String.beq (Shared.get sh) "Bool" then sq "shale::schema::Shale.s_boolean"
-            else sq "shale::schema::Shale.s_any",
-        Option.none => sq "shale::schema::Shale.s_any",
+            if String.beq (Shared.get sh) "String" then sq "Shale.Schema.s_string"
+            else if String.beq (Shared.get sh) "I64" then sq "Shale.Schema.s_integer"
+            else if String.beq (Shared.get sh) "U8" then sq "Shale.Schema.s_integer"
+            else if String.beq (Shared.get sh) "F64" then sq "Shale.Schema.s_number"
+            else if String.beq (Shared.get sh) "Bool" then sq "Shale.Schema.s_boolean"
+            else sq "Shale.Schema.s_any",
+        Option.none => sq "Shale.Schema.s_any",
     }
 
 /// Optional when the field's type IS `Option X`, or when it declares a
@@ -170,14 +179,14 @@ def field_exprs (fields : List FieldInfo) : List Expr :=
 /// is what tells the alternatives apart inside `oneOf`.
 def ctor_object_expr (name : String) (fields : List FieldInfo) (discriminated : Bool) : Expr :=
     if discriminated
-    then e_app (sq "shale::schema::Shale.s_object") (list_expr (tag_field_exprs name fields))
-    else e_app (sq "shale::schema::Shale.s_object") (list_expr (field_exprs fields))
+    then e_app (sq "Shale.Schema.s_object") (list_expr (tag_field_exprs name fields))
+    else e_app (sq "Shale.Schema.s_object") (list_expr (field_exprs fields))
 
 /// The discriminant FIRST, then the constructor's own fields: `type` names the
 /// alternative inside `oneOf`.
 def tag_field_exprs (name : String) (fields : List FieldInfo) : List Expr :=
     List.cons
-        (field_expr "type" (e_app (sq "shale::schema::Shale.s_const") (e_str name)) Bool.true)
+        (field_expr "type" (e_app (sq "Shale.Schema.s_const") (e_str name)) Bool.true)
         (field_exprs fields)
 
 def ctor_exprs (ctors : List CtorInfo) : List Expr :=
@@ -195,7 +204,7 @@ def ctor_exprs (ctors : List CtorInfo) : List Expr :=
 /// native-backed type, whose representation the reflection cannot see).
 def type_schema_expr (ctors : List CtorInfo) : Expr :=
     match ctors {
-        List.empty => sq "shale::schema::Shale.s_any",
+        List.empty => sq "Shale.Schema.s_any",
         List.cons c rest =>
             let sh := Shared.of ctors in
             match c {
@@ -203,7 +212,7 @@ def type_schema_expr (ctors : List CtorInfo) : Expr :=
                     match rest {
                         List.empty => ctor_object_expr name fields Bool.false,
                         List.cons _ _ =>
-                            e_app (sq "shale::schema::Shale.s_one_of") (list_expr (ctor_exprs (Shared.get sh))),
+                            e_app (sq "Shale.Schema.s_one_of") (list_expr (ctor_exprs (Shared.get sh))),
                     },
             },
     }
