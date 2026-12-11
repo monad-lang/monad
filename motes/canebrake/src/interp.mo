@@ -927,7 +927,6 @@ def cb_handle_keep (id : I64) (shape : I64) : I64 :=
     let _sh : I64 := shape in
     id
 
-
 def cb_update_member_at (r : CbRun) (ov : CbVal) (op : CbUpdateOp) (prefix : Bool)
     (name : String) : CbValue :=
     cb_update_member_do r ov op prefix name (cb_to_number r (cb_member_get r ov name))
@@ -1706,8 +1705,6 @@ def cb_assign_found (r : CbRun) (env : I64) (name : String) (nv : CbVal) : CbVal
     match cb_assign_existing r env name nv {
         Pair.pair _ r1 => CbValue.cb_value nv r1,
     }
-
-
 
 // ─── member assignment ───
 

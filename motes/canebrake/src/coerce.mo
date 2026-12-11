@@ -388,7 +388,7 @@ def cb_eq_text_go (units : List I64) (bytes : List U8) : Bool :=
         List.empty =>
             match bytes {
                 List.empty => true,
-                List.cons first rest => cb_not_empty_bytes first rest,            },
+                List.cons first rest => cb_not_empty_bytes first rest, },
         List.cons u rest =>
             match bytes {
                 List.empty => false,
