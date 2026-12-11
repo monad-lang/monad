@@ -33,13 +33,36 @@ pub use lib::stage {
     Stage, Stage.identity, Stage.of, Stage.frame, sheets_of,
     Stage.with_parse, Stage.with_style, Stage.with_layout, Stage.with_paint,
     Stage.parse, Stage.style, Stage.layout, Stage.paint,
-    frame_identity,
+    Stage.real,
+    frame_identity, frame_real,
 }
 
 pub use lib::style {
-    StyledNode, StyledNode.decls, StyledNode.index,
-    StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count,
+    StyledNode, StyledNode.decls, StyledNode.index, StyledNode.children, StyledNode.parent,
+    StyledNode.text, styled_from_node,
+    StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count, StyledTree.roots,
+    roots_of,
     style_reference, style_cascade,
+}
+
+/// The computed-value layer: declarations resolved to the numbers a solver reads.
+pub use lib::computed {
+    CssLength, CssLength.is_auto, CssLength.px_or, CssLength.of_component,
+    CssDisplay, CssDisplay.of_name, CssDisplay.is_none,
+    ComputedStyle, ComputedStyle.initial, ComputedStyle.of_decls,
+    ComputedStyle.of_decls_inheriting,
+    ComputedStyle.display, ComputedStyle.width, ComputedStyle.height,
+    ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
+    default_font_size, numeric_part, unit_part,
+}
+
+/// The block/inline solver: M3.
+pub use lib::layout {
+    layout_block, paint_nothing,
+    LayoutMetrics, LayoutMetrics.monospace, LayoutMetrics.default,
+    LayoutMetrics.width_of, LayoutMetrics.height_at,
+    LayoutEnv, generates_no_box,
+    f_add, f_sub, f_mul, f_max, f_lt, f_gt, f_at_least_zero,
 }
 
 pub use lib::reference {

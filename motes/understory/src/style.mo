@@ -58,11 +58,45 @@ use lib::types {
 
 // ═══ The styled tree ═══
 
-/// One node's resolved style: which node, and the property/values that won.
+/// One node's resolved style: which node, the property/values that won, and where the
+/// node sits in the document.
+///
+/// ## Why the tree links live HERE rather than as a `Document` on `StyledTree`
+///
+/// `layout` needs the styles AND the shape (children, parents, siblings). The obvious
+/// carrier is a second field on `StyledTree` -- but `Document` is deliberately not
+/// `Copy` (`types.mo`'s header), so `StyledTree { nodes, doc }` could only be read in a
+/// single record pattern, and every consumer that wanted `node_count` and then the walk
+/// would have to restructure around that. Carrying the links per NODE costs one
+/// `Option NodeKey` and one `List NodeKey` per entry (both `Copy`: a key is a two-field
+/// record, and a key list is rebuilt by the reader rather than stored) and leaves the
+/// tree one owned field, so `StyledTree`'s shape is unchanged for `node_count`,
+/// `nodes`, the bench and every existing test.
+///
+/// The links are read out of the arena by the style walk, which already visits every
+/// slot in order -- so this costs that walk one extra pattern field and nothing else.
+///
+/// `children` and `parent` carry DEFAULTS, and that is load-bearing rather than
+/// cosmetic: a named struct literal may omit a field that has one, so `{ index, decls }`
+/// still type-checks. Every literal that predates the field (the two sentinels in the
+/// test files, `style_reference`'s `repeat_node`) therefore keeps working, and a node
+/// with no children and no parent is exactly what those literals mean.
 #[derive BEq]
 pub struct StyledNode {
     index : I64,
     decls : List CssDecl,
+    /// The element's children, in document order. Empty for a text run, which cannot
+    /// have any.
+    children : List NodeKey := List.empty,
+    /// The element's parent, when it has one. `none` for a root.
+    parent : Option NodeKey := Option.none,
+    /// A TEXT run's content, and `none` for anything else.
+    ///
+    /// This field is why layout needs no `Document` at all: the solver has to measure a
+    /// run's text and paint (M5) has to draw it, and both would otherwise have to walk
+    /// back into the markup. With it, the whole layout input is the styled tree, which is
+    /// what S4.1's stage signature already claims (`StyledTree -> Viewport -> List Box`).
+    text : Option String := Option.none,
 }
 
 /// The styled tree the style stage hands to layout.
@@ -88,12 +122,59 @@ pub instance Clone CssDecl {
     def clone (x : Shared CssDecl) : CssDecl := Shared.get x
 }
 
+/// `StyledNode` is immutable data (an index, a `List CssDecl`, two links and a text run), so
+/// its clone is itself. Needed by any caller that has to take a node OUT of a `Shared` view --
+/// a test fixture rebuilding an owned tree, for instance -- because a view may not be stored
+/// or handed to an owning parameter. `CssDecl` above is the same instance one level down.
+pub instance Clone StyledNode {
+    def clone (x : Shared StyledNode) : StyledNode := Shared.get x
+}
+
 /// A styled tree over `nodes`.
 pub def StyledTree.of (nodes : List StyledNode) : StyledTree :=
     { nodes := nodes }
 
 /// The tree's nodes, in document order.
 pub def StyledTree.nodes (t : StyledTree) : List StyledNode := t.nodes
+
+/// The tree's roots: every styled node that has no parent, in document order.
+///
+/// DERIVED rather than carried, and that is the point: the style walk already records each
+/// node's `parent`, so the roots are a pure function of the data this value holds. Carrying a
+/// second `List NodeKey` field would mean reading `Document.roots` in `style_cascade` -- a
+/// second read of an affine `Document`, the exact cost `style.mo`'s header describes
+/// restructuring around. It also means `Reference.style`, which never sees a
+/// `Document.roots`, produces a tree layout can walk.
+///
+/// A text run with no parent is a root too, which is correct: a bare text document lays out
+/// as one line.
+#[terminating]
+pub def StyledTree.roots (t : StyledTree) : List NodeKey :=
+    match t {
+        { nodes, .. } => roots_of nodes,
+    }
+
+/// The indices in a node list with no parent, as keys.
+///
+/// The list form exists so a caller that has ALREADY destructured the tree can ask for the
+/// roots without a second read of the binder (`StyledTree` is affine). `layout_block` is
+/// that caller.
+#[terminating]
+pub def roots_of (nodes : List StyledNode) : List NodeKey :=
+    parentless nodes
+
+/// The indices in `nodes` with no parent, as keys.
+#[terminating]
+def parentless (nodes : List StyledNode) : List NodeKey :=
+    match nodes {
+        List.empty => List.empty,
+        List.cons n rest =>
+            match StyledNode.parent n {
+                Option.some _ => parentless rest,
+                Option.none =>
+                    List.cons (NodeKey.of 0i64 (StyledNode.index n)) (parentless rest),
+            },
+    }
 
 /// How many nodes got a style.
 pub def StyledTree.node_count (t : StyledTree) : I64 :=
@@ -160,19 +241,90 @@ def style_pass (arena : Shared (List Node)) (parsed : Shared (List (List ParsedI
             List.cons (styled_node arena parsed head i) (style_pass (Shared.of tail) parsed (I64.add i 1i64)),
     }
 
-/// One node's styled node.
+/// One node's styled node: its index, its declarations, and its place in the tree.
+///
+/// The node is matched ONCE, into a `SlotInfo` that carries the links AND the optional
+/// element view. That single match is what keeps this inside the affine rule: the walk
+/// now wants the declarations, the children and the parent, and three reads of one
+/// `Node` binder is an error ("`n` is used 3 times but is affine"). A struct's fields
+/// destructured together are one use; three accessor calls are three.
 def styled_node (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (n : Node)
     (i : I64) : StyledNode :=
-    { index := i, decls := decls_of_node arena parsed n i }
+    let info : SlotInfo := slot_info n i in
+    { index := i,
+        decls := decls_for info arena parsed,
+        children := info.children,
+        parent := info.parent }
 
-/// Every declaration selecting the node at slot `i`, cascaded across `sheets` in order.
+/// Everything the style walk reads from one node, from one pattern match.
 ///
-/// A slot that is not an element (a text run, or the document root) has no tag for a
-/// selector to match, so it resolves to nothing -- which is CSS's own answer: those nodes
-/// inherit, and inheritance is not part of this milestone.
-def decls_of_node (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (n : Node)
-    (i : I64) : List CssDecl :=
-    match slot_of n i {
+/// `Copy`, like `ArenaSlot` and for the same reason: the walk reads the links for its own
+/// `StyledNode` and the element view for the cascade, and both come out of this record.
+struct SlotInfo {
+    children : List NodeKey,
+    parent : Option NodeKey,
+    element : Option ArenaSlot,
+    /// A text run's content, and `none` for an element or a root.
+    text : Option String,
+}
+
+pub instance Copy SlotInfo {
+    def copy (s : SlotInfo) : Pair SlotInfo SlotInfo := Pair.pair s s
+}
+
+/// A node's links, element view and text run, in one match.
+///
+/// The document ROOT carries children: a root is not an element (it has no tag for a
+/// selector to match) but it certainly has a subtree, and layout walks it.
+def slot_info (n : Node) (i : I64) : SlotInfo :=
+    match n {
+        Node.node_element { tag, attrs, children, parent, .. } =>
+            // The fields go into the `ArenaSlot` ONCE and the links are read back out of
+            // it: a pattern binder is moved by its first use, so mentioning `children`
+            // both here and in the slot is "moved 2 times". `ArenaSlot` is `Copy`, so
+            // reading three of its fields costs nothing.
+            let slot : ArenaSlot :=
+                { index := i, tag := tag, attrs := pairs_of attrs, children := children,
+                    parent := parent } in
+            { children := slot.children, parent := slot.parent, element := Option.some slot,
+                text := Option.none },
+        Node.node_text { text, parent, .. } =>
+            { children := List.empty, parent := parent, element := Option.none,
+                text := Option.some text },
+        Node.node_root children =>
+            { children := children, parent := Option.none, element := Option.none,
+                text := Option.none },
+    }
+
+/// A styled node for arena slot `i` with NO declarations but real tree links.
+///
+/// The reference style stage's building block (`reference.mo`'s `Reference.style`): it
+/// styles every node with nothing, and layout still has to walk the tree, so the links
+/// are the one thing it cannot skip. One read of `n`, which is what keeps the reference
+/// walk inside the affine rule.
+pub def styled_from_node (i : I64) (n : Node) : StyledNode :=
+    let info : SlotInfo := slot_info n i in
+    { index := i, decls := List.empty, children := info.children, parent := info.parent,
+        text := info.text }
+
+/// A node's children, in document order.
+pub def StyledNode.children (n : StyledNode) : List NodeKey := n.children
+
+/// A node's parent, when it has one.
+pub def StyledNode.parent (n : StyledNode) : Option NodeKey := n.parent
+
+/// A text run's content, or `none` for an element.
+pub def StyledNode.text (n : StyledNode) : Option String := n.text
+
+/// Every declaration selecting the node described by `info`, cascaded across `sheets` in
+/// order.
+///
+/// A node with no element view (a text run, or the document root) has no tag for a
+/// selector to match, so it resolves to nothing -- CSS's own answer, except that those
+/// nodes inherit, and inheritance is M3's job in `layout.mo` rather than the cascade's.
+def decls_for (info : SlotInfo) (arena : Shared (List Node))
+    (parsed : Shared (List (List ParsedItem))) : List CssDecl :=
+    match info.element {
         Option.none => List.empty,
         Option.some slot => winners_of (collect_all parsed (element_of arena slot)),
     }

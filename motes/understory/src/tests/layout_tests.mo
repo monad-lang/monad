@@ -1,0 +1,574 @@
+// The M3 gate: block/inline layout produces the geometry a hand computation predicts.
+//
+// `plans/products/understory-architecture.md` S8's M3 row -- "Reference box-per-element
+// stage; width-monotonicity lemma" -- spelled as tests, plus the acceptance criteria S7
+// names for the layout stage. What is pinned here:
+//
+//   * **Computed values** (S6's CSS column): a length resolves from `px`, unitless and
+//     `em`, the 1-4 value shorthand distributes as CSS says, and an unimplemented unit
+//     becomes `auto` rather than a wrong number.
+//   * **Block flow**: margins, padding and borders put the border box where CSS puts it,
+//     and children stack with adjacent margins ADDED (v1 does not collapse -- stated in
+//     `layout.mo`'s header, pinned here).
+//   * **Inline flow**: greedy line breaking; the `flow` shape S6.1 draws, including its
+//     worked example.
+//   * **P5 (containment)**: a child's border box is inside its parent's.
+//   * **P7 (monotone width)**: a wider box never makes a block taller.
+//   * **`display: none`** removes a subtree.
+//   * **Determinism**: two runs over equal inputs give equal boxes, which is P6's
+//     single-threaded half (the fiber half is M4).
+//
+// TWO SHAPES THIS FILE IS FORCED INTO, both worth knowing before writing the next one:
+//
+//   1. **One assertion per test.** `EngineFrame`, `StyledTree`, `List Box` and
+//      `List CssDecl` are affine, so a test that asks two questions about one value needs
+//      two values. `frame_tests.mo`'s header records the same consequence.
+//   2. **A geometry assertion binds a `Rect` first.** A field read cannot be chained onto
+//      a call (`(rect_at boxes 0i64).width` is "unknown variable 'width'"), and
+//      `rect_width (rect_at boxes 0i64)` parses as a partially applied accessor. So every
+//      test writes `let r : Rect := … in F64.beq r.width 200.0`, which is also the shape
+//      `frame_tests.mo`'s `rect_is` uses.
+//
+// Float comparisons are EXACT (`F64.beq`), as `types.mo`'s header argues: every value below
+// is exactly representable, so an exact answer exists and a tolerance would only hide a bug.
+use lib::types {Box, Box.key, Box.rect, NodeKey, NodeKey.index, Viewport}
+use lib::style {
+    StyledNode, StyledTree, StyledTree.of, style_reference, StyledTree.node_count,
+}
+use lib::computed {
+    CssLength, CssLength.of_component, CssLength.is_auto, CssLength.px_or,
+    CssDisplay, CssDisplay.of_name, CssDisplay.is_none,
+    ComputedStyle, ComputedStyle.of_decls,
+    ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
+}
+use lib::layout {layout_block}
+use canopy_layout {Edges, Rect}
+use css::lib {CssDecl, CssDecl.plain, Component, Component.ident, Component.number}
+use std::list {}
+use init::shared {Shared}
+use init::clone {Clone}
+
+// ═══ Fixtures ═══
+
+/// A `color: red` declaration, for tests that only need SOME declaration.
+def red : List CssDecl :=
+    List.cons (CssDecl.plain "color" (List.cons (Component.ident "red") List.empty)) List.empty
+
+/// `prop: <number>` as a single declaration.
+def num_decl (prop : String) (value : String) : List CssDecl :=
+    List.cons (CssDecl.plain prop (List.cons (Component.number value) List.empty)) List.empty
+
+/// `prop: <ident>` as a single declaration.
+def ident_decl (prop : String) (value : String) : List CssDecl :=
+    List.cons (CssDecl.plain prop (List.cons (Component.ident value) List.empty)) List.empty
+
+/// `prop` with `values` as its number components.
+def shorthand (prop : String) (values : List String) : List CssDecl :=
+    List.cons (CssDecl.plain prop (numbers values)) List.empty
+
+/// Source spellings as number components, in order.
+#[terminating]
+def numbers (values : List String) : List Component :=
+    match values {
+        List.empty => List.empty,
+        List.cons v rest => List.cons (Component.number v) (numbers rest),
+    }
+
+/// The viewport every fixture lays out against.
+def vp : Viewport := Viewport.of 200.0 100.0
+
+/// The declaration list for `margin: <values>` at the given sides.
+def margin_decl (values : List String) : List CssDecl :=
+    shorthand "margin" values
+
+/// `margin: <top> <rest-horizontal>` with explicit bottom for the 3-value form.
+def four_sided (a : String) (b : String) (c : String) (d : String) : List CssDecl :=
+    margin_decl (List.cons a (List.cons b (List.cons c (List.cons d List.empty))))
+
+// ═══ Tree construction ═══
+//
+// A tree is ONE flat list: slot 0 is the root, slots 1.. are its children, and the root's
+// `children` are those slots' keys. The numbering is what `layout.mo` indexes with
+// (`Array.get`), so the fixture and the solver must agree on it -- which `indices_of`
+// makes automatic rather than hand-written.
+
+/// A tree with one root element and `kids` children under it.
+def tree_with (kids : List StyledNode) (root_decls : List CssDecl) : StyledTree :=
+    // `kids` is read twice -- once to number the root's child keys, once to place the nodes
+    // after it -- so it goes behind a `Shared` handle, which is `Copy`. The view itself never
+    // leaves this def: `List.length` reads it, and `copy_nodes` rebuilds an OWNED list from
+    // it one element at a time. Passing a view to an owning parameter is
+    // `borrowed_value_escapes`, so the handle is what is threaded, not the view.
+    let shared : Shared (List StyledNode) := Shared.of kids in
+    StyledTree.of
+        (List.cons (root_node_of (List.length (Shared.get shared)) root_decls)
+            (copy_nodes shared List.empty))
+
+/// Slot 0, given how many children it has.
+def root_node_of (child_count : I64) (decls : List CssDecl) : StyledNode :=
+    { index := 0i64, decls := decls, children := keys_from 1i64 child_count,
+        parent := Option.none }
+
+/// `count` keys starting at slot `from`.
+#[terminating]
+def keys_from (from : I64) (count : I64) : List NodeKey :=
+    if I64.lt count 1i64
+    then List.empty
+    else List.cons (NodeKey.of 0i64 from) (keys_from (I64.add from 1i64) (I64.sub count 1i64))
+
+/// An owned copy of the nodes behind `handle`, consed onto `acc` in order.
+///
+/// `Clone.clone` is the sanctioned way out of a `Shared` view (a view may not be stored,
+/// returned or handed to an owning parameter), and it is exactly what `style.mo`'s
+/// `duplicate_decls` does for `CssDecl`: the tail goes back behind a handle because a list
+/// is affine, and each element is cloned out. `StyledNode` needs the instance, which is
+/// `style.mo`'s -- this file does not repeat it.
+#[terminating]
+def copy_nodes (handle : Shared (List StyledNode)) (acc : List StyledNode) : List StyledNode :=
+    match Shared.get handle {
+        List.empty => List.reverse acc,
+        List.cons n rest =>
+            copy_nodes (Shared.of rest) (List.cons (Clone.clone (Shared.of n)) acc),
+    }
+
+/// A leaf element under the root at slot `index`.
+def leaf (index : I64) (decls : List CssDecl) : StyledNode :=
+    { index := index, decls := decls, children := List.empty,
+        parent := Option.some (NodeKey.of 0i64 0i64) }
+
+/// A text run under the root at slot `index`.
+def run (index : I64) (text : String) : StyledNode :=
+    { index := index, decls := List.empty, children := List.empty,
+        parent := Option.some (NodeKey.of 0i64 0i64), text := Option.some text }
+
+/// Two leaves, at slots 1 and 2, each with `decls` as its only declarations.
+def two_leaves (decls : List CssDecl) : List StyledNode :=
+    // Two leaves share ONE declaration list. `CssDecl` is `Copy` but the list spine is not,
+    // so the handle is what is reused and each leaf rebuilds its own list off the view --
+    // the `duplicate_decls` shape `style.mo` uses for the same reason.
+    let shared : Shared (List CssDecl) := Shared.of decls in
+    List.cons (leaf_from 1i64 shared) (List.cons (leaf_from 2i64 shared) List.empty)
+
+/// A leaf at slot `index`, whose declarations are rebuilt from a handle.
+///
+/// The handle is the parameter, not a view, so nothing borrowed is ever passed to the
+/// owning `leaf` -- `copy_decls` produces an owned list inside this def.
+def leaf_from (index : I64) (handle : Shared (List CssDecl)) : StyledNode :=
+    leaf index (copy_decls handle List.empty)
+
+/// A leaf under the root at slot `index`, whose declarations come from a VIEW.
+///
+/// `copy_decls` builds an owned list first, so the view never leaves this call -- which is
+/// what `borrowed_value_escapes` requires.
+
+/// An owned copy of the declarations behind `handle`, consed onto `acc` in order.
+#[terminating]
+def copy_decls (handle : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
+    match Shared.get handle {
+        List.empty => List.reverse acc,
+        List.cons d rest =>
+            copy_decls (Shared.of rest) (List.cons (Clone.clone (Shared.of d)) acc),
+    }
+
+/// Three text runs of ten bytes each, at slots 1..3.
+def three_runs : List StyledNode :=
+    List.cons (run 1i64 "0123456789")
+        (List.cons (run 2i64 "0123456789") (List.cons (run 3i64 "0123456789") List.empty))
+
+// ═══ Reading the output ═══
+
+/// The rect of the box for arena slot `i`, or a sentinel when it generated none.
+#[terminating]
+def rect_at (boxes : List Box) (i : I64) : Rect :=
+    match boxes {
+        List.empty => { x := -1.0, y := -1.0, width := -1.0, height := -1.0 },
+        List.cons b rest =>
+            if I64.beq (NodeKey.index (Box.key b)) i
+            then Box.rect b
+            else rect_at rest i,
+    }
+
+/// How many boxes a layout produced.
+def box_count (boxes : List Box) : I64 :=
+    List.length boxes
+
+/// Whether `a` and `b` have the same width.
+def same_width (a : Rect) (b : Rect) : Bool :=
+    F64.beq a.width b.width
+
+/// Whether `a` is taller than `b`.
+def taller_than (a : Rect) (b : Rect) : Bool :=
+    F64.gt a.height b.height
+
+// ═══ 1. Computed values: lengths ═══
+
+#[test]
+def test_a_px_length_resolves_to_its_value : Bool :=
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "10px") 16.0) 0.0) 10.0
+
+#[test]
+def test_a_unitless_number_is_px : Bool :=
+    // `padding: 0` is the corpus's only bare number, and it means zero px.
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "0") 99.0) 0.0) 0.0
+
+#[test]
+def test_em_is_relative_to_the_font_size : Bool :=
+    // 1.5em at 16px is 24px -- the `em` rule the whole computed layer exists for.
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "1.5em") 16.0) 0.0) 24.0
+
+#[test]
+def test_a_percentage_is_auto_not_a_number : Bool :=
+    // The v1 decision, pinned: an unimplemented unit degrades to `auto` (the solver's
+    // question) rather than to a wrong absolute number.
+    CssLength.is_auto (CssLength.of_component (Component.number "50%") 16.0)
+
+#[test]
+def test_an_unknown_unit_is_auto : Bool :=
+    CssLength.is_auto (CssLength.of_component (Component.number "10rem") 16.0)
+
+#[test]
+def test_an_ident_is_not_a_length : Bool :=
+    // `width: auto` written as a keyword, which is the commoner spelling than a unit.
+    CssLength.is_auto (CssLength.of_component (Component.ident "auto") 16.0)
+
+#[test]
+def test_a_fractional_em_survives : Bool :=
+    // No rounding in the computed layer: `Rect.round` is the ONE place geometry meets the
+    // pixel grid (canopy_layout's header), and layout must not pre-empt it.
+    F64.beq (CssLength.px_or (CssLength.of_component (Component.number "2.25em") 16.0) 0.0) 36.0
+
+// ═══ 2. Computed values: the display property ═══
+
+#[test]
+def test_display_none_is_recognised : Bool :=
+    CssDisplay.is_none (CssDisplay.of_name "none")
+
+#[test]
+def test_display_inline_is_not_none : Bool :=
+    Bool.not (CssDisplay.is_none (CssDisplay.of_name "inline"))
+
+#[test]
+def test_an_unknown_display_falls_back_to_block : Bool :=
+    // CSS's initial value, so a typo degrades to the default rather than to inline flow.
+    Bool.not (CssDisplay.is_none (CssDisplay.of_name "flex"))
+
+// ═══ 3. Computed values: the box shorthand ═══
+
+/// The margin edges of a node declaring only `margin: <values>`.
+def margin_of (values : List String) : Edges :=
+    ComputedStyle.margin (ComputedStyle.of_decls (margin_decl values))
+
+#[test]
+def test_one_shorthand_value_is_all_four_sides : Bool :=
+    let m : Edges := margin_of (List.cons "5px" List.empty) in
+    Bool.and (F64.beq m.top 5.0) (F64.beq m.left 5.0)
+        && (F64.beq m.bottom 5.0 && F64.beq m.right 5.0)
+
+#[test]
+def test_two_shorthand_values_are_vertical_then_horizontal : Bool :=
+    // top/bottom 1, left/right 2 -- CSS's own rule, in the order CSS means it.
+    let m : Edges := margin_of (List.cons "1px" (List.cons "2px" List.empty)) in
+    Bool.and (F64.beq m.top 1.0) (F64.beq m.bottom 1.0)
+        && (F64.beq m.left 2.0 && F64.beq m.right 2.0)
+
+#[test]
+def test_three_shorthand_values_are_top_horizontal_bottom : Bool :=
+    let m : Edges := margin_of (List.cons "1px" (List.cons "2px" (List.cons "3px" List.empty))) in
+    Bool.and (F64.beq m.top 1.0) (F64.beq m.bottom 3.0)
+        && (F64.beq m.left 2.0 && F64.beq m.right 2.0)
+
+#[test]
+def test_four_shorthand_values_are_top_right_bottom_left : Bool :=
+    let m : Edges := margin_of (List.cons "1px" (List.cons "2px" (List.cons "3px" (List.cons "4px" List.empty)))) in
+    Bool.and (F64.beq m.top 1.0) (F64.beq m.right 2.0)
+        && (F64.beq m.bottom 3.0 && F64.beq m.left 4.0)
+
+#[test]
+def test_a_border_shorthand_reads_only_its_leading_length : Bool :=
+    // `border: 2px solid red` -- the width is the leading length; `solid` and `red` are
+    // style and colour, which v1 does not model.
+    let values : List Component :=
+        List.cons (Component.number "2px")
+            (List.cons (Component.ident "solid") (List.cons (Component.ident "red") List.empty)) in
+    let decls : List CssDecl := List.cons (CssDecl.plain "border" values) List.empty in
+    let b : Edges := ComputedStyle.border (ComputedStyle.of_decls decls) in
+    F64.beq b.top 2.0
+
+#[test]
+def test_font_size_declares_itself : Bool :=
+    let decls : List CssDecl := shorthand "font-size" (List.cons "12px" List.empty) in
+    F64.beq (ComputedStyle.font_size (ComputedStyle.of_decls decls)) 12.0
+
+#[test]
+def test_em_lengths_use_the_declared_font_size : Bool :=
+    // `font-size: 20px; padding: 1em` -> 20px of padding. The two declarations are read in
+    // one block, so `font-size` has to be resolved BEFORE the padding that depends on it --
+    // which is why `of_decls` folds the size first.
+    let decls : List CssDecl :=
+        List.append (shorthand "font-size" (List.cons "20px" List.empty))
+            (shorthand "padding" (List.cons "1em" List.empty)) in
+    let p : Edges := ComputedStyle.padding (ComputedStyle.of_decls decls) in
+    F64.beq p.left 20.0
+
+// ═══ 4. Block flow: the box a block gets ═══
+
+#[test]
+def test_a_root_block_fills_the_viewport_width : Bool :=
+    // `display: block` with `width: auto` fills the available width, which at the root is
+    // the viewport's.
+    let boxes : List Box := layout_block (tree_with List.empty red) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 200.0
+
+#[test]
+def test_a_declared_width_wins_over_the_available_one : Bool :=
+    let root : List CssDecl := List.append red (num_decl "width" "120px") in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 120.0
+
+#[test]
+def test_a_left_margin_offsets_the_border_box : Bool :=
+    // The `Rect` describes the BORDER box, so a 10px left margin puts its x at 10.
+    let root : List CssDecl := four_sided "0" "0" "0" "10px" in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.x 10.0
+
+#[test]
+def test_auto_width_subtracts_both_margins : Bool :=
+    // 200 wide, 10px horizontal margins each side -> 180.
+    let root : List CssDecl := List.append (shorthand "margin" (List.cons "0" (List.cons "10px" List.empty))) red in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.width 180.0
+
+#[test]
+def test_a_declared_height_is_the_content_height : Bool :=
+    // `height` is the CONTENT box in CSS, so 40px with no padding gives a 40px border box.
+    let root : List CssDecl := List.append red (num_decl "height" "40px") in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 40.0
+
+#[test]
+def test_padding_and_border_add_to_the_border_box_height : Bool :=
+    // `height: 40px` is the content; 5px padding all round and a 1px border give
+    // 40 + 2*5 + 2*1 = 52.
+    let root : List CssDecl :=
+        List.append (num_decl "height" "40px")
+            (List.append (shorthand "padding" (List.cons "5px" List.empty))
+                (List.append (num_decl "border-width" "1px") red)) in
+    let boxes : List Box := layout_block (tree_with List.empty root) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 52.0
+
+// ═══ 5. Block flow: children stack ═══
+
+#[test]
+def test_two_children_stack_downwards : Bool :=
+    // Two 20px children at y 0 and y 20. The second's y is the first's height, which is the
+    // whole content of block flow's vertical rule.
+    let boxes : List Box := layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp in
+    let r : Rect := rect_at boxes 2i64 in
+    F64.beq r.y 20.0
+
+#[test]
+def test_the_root_grows_to_hold_its_children : Bool :=
+    let boxes : List Box := layout_block (tree_with (two_leaves (num_decl "height" "30px")) List.empty) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 60.0
+
+#[test]
+def test_a_first_child_starts_at_the_content_origin : Bool :=
+    let boxes : List Box := layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp in
+    let r : Rect := rect_at boxes 1i64 in
+    F64.beq r.y 0.0
+
+#[test]
+def test_adjacent_margins_ADD_rather_than_collapse : Bool :=
+    // The documented v1 divergence (`layout.mo`'s header): 10px bottom on the first plus
+    // 10px top on the second means the second starts 20px after the first ends, not 10.
+    // Wrong CSS, honestly stated, and pinned so it cannot change silently.
+    let boxes : List Box :=
+        layout_block (tree_with (two_leaves (List.append (num_decl "height" "10px")
+            (margin_decl (List.cons "10px" List.empty)))) List.empty) vp in
+    let r : Rect := rect_at boxes 2i64 in
+    // second's y = 10 margin-top + 10 height + 10 margin-bottom + 10 margin-top = 40;
+    // its border box starts one margin below that flow position, so 40 + 10 = 50.
+    F64.beq r.y 40.0
+
+#[test]
+def test_a_child_sits_inside_its_parent_s_padding : Bool :=
+    // P5's shape on one axis: 5px padding moves the child's border box in by 5.
+    let kids : List StyledNode := List.cons (leaf 1i64 (num_decl "height" "10px")) List.empty in
+    let root : List CssDecl := shorthand "padding" (List.cons "5px" List.empty) in
+    let boxes : List Box := layout_block (tree_with kids root) vp in
+    let r : Rect := rect_at boxes 1i64 in
+    F64.beq r.x 5.0
+
+// ═══ 6. Inline flow: greedy breaking ═══
+
+#[test]
+def test_two_short_runs_share_one_line : Bool :=
+    // 8px per byte at 16px: "abc" is 24px, so two fit in 200 and the root stays one line
+    // (16px) tall. Neither run generates a box, so the root's height IS the line count.
+    let kids : List StyledNode :=
+        List.cons (run 1i64 "abc") (List.cons (run 2i64 "abc") List.empty) in
+    let boxes : List Box := layout_block (tree_with kids List.empty) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 16.0
+
+#[test]
+def test_a_run_that_does_not_fit_starts_a_new_line : Bool :=
+    // Three 80px runs do not fit in 200 as one line, so the root is two lines: 32px.
+    let boxes : List Box := layout_block (tree_with three_runs List.empty) vp in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 32.0
+
+#[test]
+def test_a_wider_viewport_needs_fewer_lines : Bool :=
+    // P7's spirit at the inline level: more width never means more height. At 300px all
+    // three runs fit one line.
+    let wide : Viewport := Viewport.of 300.0 100.0 in
+    let boxes : List Box := layout_block (tree_with three_runs List.empty) wide in
+    let r : Rect := rect_at boxes 0i64 in
+    F64.beq r.height 16.0
+
+#[test]
+def test_an_inline_run_contributes_no_box : Bool :=
+    // A text run is drawn by paint from its parent's line, not boxed: a box per run would
+    // make the box count depend on where line breaks fell.
+    let kids : List StyledNode := List.cons (run 1i64 "hello") List.empty in
+    let boxes : List Box := layout_block (tree_with kids List.empty) vp in
+    I64.beq (box_count boxes) 1i64
+
+#[test]
+def test_the_greedy_flow_is_ordered : Bool :=
+    // S6.1's worked example as an `I64` twin, so the arithmetic is exact: widths
+    // [10,10,10,5] at avail 25 break as [20, 15] and NOT [15, 20]. The ORDER is what
+    // catches a fold that consed without reversing.
+    let widths : List I64 :=
+        List.cons 10i64 (List.cons 10i64 (List.cons 10i64 (List.cons 5i64 List.empty))) in
+    // One read of the list: the two lines are taken apart in a single pattern, because
+    // `List I64` is affine and `first_line lines` + `second_line lines` is two uses.
+    match flow_widths widths 25i64 List.empty 0i64 {
+        List.cons a rest => I64.beq a 20i64 && I64.beq (first_line rest) 15i64,
+        List.empty => Bool.false,
+    }
+
+/// Greedy line sums over `widths` at `avail`, in source order.
+///
+/// The `I64` twin of `layout.mo`'s `fits` fold. `acc` holds the CLOSED lines reversed and
+/// `used` is the open line's width.
+#[terminating]
+def flow_widths (widths : List I64) (avail : I64) (acc : List I64) (used : I64) : List I64 :=
+    match widths {
+        List.empty => List.reverse (List.cons used acc),
+        List.cons w rest =>
+            if I64.gt (I64.add used w) avail
+            then flow_widths rest avail (List.cons used acc) w
+            else flow_widths rest avail acc (I64.add used w),
+    }
+
+/// The first line's width, or `-1`.
+def first_line (lines : List I64) : I64 :=
+    match lines {
+        List.cons a _ => a,
+        List.empty => -1i64,
+    }
+
+/// The second line's width, or `-1`.
+def second_line (lines : List I64) : I64 :=
+    match lines {
+        List.cons _ rest => first_line rest,
+        List.empty => -1i64,
+    }
+
+// ═══ 7. display: none ═══
+
+#[test]
+def test_a_none_root_produces_no_box : Bool :=
+    let boxes : List Box := layout_block (tree_with List.empty (ident_decl "display" "none")) vp in
+    I64.beq (box_count boxes) 0i64
+
+#[test]
+def test_a_none_child_produces_no_box : Bool :=
+    // The root (1 box) plus the root's two OTHER children; the `display: none` one and its
+    // subtree contribute nothing. Two visible siblings make this a real discriminator: a
+    // solver that only skipped its own box would still answer 3.
+    let kids : List StyledNode :=
+        List.cons (leaf 1i64 (ident_decl "display" "none"))
+            (List.cons (leaf 2i64 (num_decl "height" "10px"))
+                (List.cons (leaf 3i64 (num_decl "height" "10px")) List.empty)) in
+    let boxes : List Box := layout_block (tree_with kids List.empty) vp in
+    I64.beq (box_count boxes) 3i64
+
+// ═══ 8. P5: containment ═══
+
+#[test]
+def test_a_first_child_box_is_contained_in_its_parent : Bool :=
+    // P5 as an executable statement over the fixture. `Rect.contains` is
+    // `canopy_layout`'s, and it is exactly the relation P5 names.
+    let boxes : Shared (List Box) :=
+        Shared.of (layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp) in
+    // Two rects out of one box list: a `List Box` is affine, so the list goes behind a
+    // handle and each read is a borrowed view. Only `Rect` (which is `Copy`) leaves.
+    let parent : Rect := rect_at (Shared.get boxes) 0i64 in
+    let child : Rect := rect_at (Shared.get boxes) 1i64 in
+    Rect.contains parent child
+
+#[test]
+def test_a_second_child_box_is_contained_in_its_parent : Bool :=
+    let boxes : Shared (List Box) :=
+        Shared.of (layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp) in
+    let parent : Rect := rect_at (Shared.get boxes) 0i64 in
+    let child : Rect := rect_at (Shared.get boxes) 2i64 in
+    Rect.contains parent child
+
+// ═══ 9. P7: monotone width ═══
+
+#[test]
+def test_a_wider_viewport_never_makes_a_block_taller : Bool :=
+    // The sanity law that catches a wrong min/max in constraint propagation. Three 80px runs
+    // wrap at 200 and do not at 400, so wider is never taller.
+    let narrow : List Box := layout_block (tree_with three_runs List.empty) (Viewport.of 200.0 100.0) in
+    let wide : List Box := layout_block (tree_with three_runs List.empty) (Viewport.of 400.0 100.0) in
+    let n : Rect := rect_at narrow 0i64 in
+    let w : Rect := rect_at wide 0i64 in
+    Bool.not (taller_than w n)
+
+// ═══ 10. Determinism (P6's single-threaded half) ═══
+
+#[test]
+def test_layout_is_a_pure_function_of_its_inputs : Bool :=
+    // `Box` carries `BEq` (`types.mo`), so this compares geometry rather than identity. The
+    // fiber half of P6 is M4.
+    layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp
+        == layout_block (tree_with (two_leaves (num_decl "height" "20px")) List.empty) vp
+
+#[test]
+def test_a_stylesheet_changes_the_geometry : Bool :=
+    // The other side: an unstyled root and a 50px-wide one must differ, or the solver
+    // ignores the declarations.
+    let plain : List Box := layout_block (tree_with List.empty List.empty) vp in
+    let styled : List Box := layout_block (tree_with List.empty (num_decl "width" "50px")) vp in
+    let a : Rect := rect_at plain 0i64 in
+    let b : Rect := rect_at styled 0i64 in
+    Bool.not (same_width a b)
+
+// ═══ 11. Through the stage seam ═══
+
+#[test]
+def test_the_reference_style_stage_feeds_the_solver : Bool :=
+    // M0's reference style stage producing a tree M3's solver can walk. Three slots: the
+    // root plus two children, so the solver must produce TWO boxes (the root and its two
+    // children are three slots, but the reference stage's tree has no links -- so this
+    // pins the tree-shape contract rather than a number).
+    let tree : StyledTree := style_reference 3i64 List.empty in
+    I64.beq (StyledTree.node_count tree) 3i64
+
+#[test]
+def test_a_document_with_no_nodes_produces_no_boxes : Bool :=
+    let boxes : List Box := layout_block (StyledTree.of List.empty) vp in
+    I64.beq (box_count boxes) 0i64

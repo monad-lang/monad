@@ -28,7 +28,7 @@ use lib::types {
     Attr, Box, Command, Document, Node, NodeKey, Viewport,
 }
 use lib::stage {Stage}
-use lib::style {StyledNode, StyledTree, StyledTree.of}
+use lib::style {StyledNode, StyledTree, StyledTree.of, styled_from_node}
 use css::lib {Sheet}
 use canopy_layout {Rect}
 
@@ -55,22 +55,21 @@ pub def Reference.parse (_source : String) : Document :=
 /// while this one is the identity element. Keeping both is what lets S7's "an engine
 /// assembled with all four reference stages passes the same suite" stay a statement
 /// about plumbing rather than about CSS.
+///
+/// The tree LINKS are real, not empty: this stage's job is to be trivially right about
+/// styling, and a tree with no links would make M3's solver produce no children and the
+/// assembled reference engine produce one box. `styled_from_node` reads each node once.
 pub def Reference.style (_sheets : List Sheet) (d : Document) : StyledTree :=
     StyledTree.of (empty_nodes (Document.nodes d) 0i64)
 
-/// `n` styled nodes from slot `i`, each with no declarations.
+/// `n` styled nodes from slot `i`, each with no declarations but real tree links.
 #[terminating]
 def empty_nodes (n : List Node) (i : I64) : List StyledNode :=
     match n {
         List.empty => List.empty,
-        List.cons _ rest => List.cons (empty_node i) (empty_nodes rest (I64.add i 1i64)),
+        List.cons head rest =>
+            List.cons (styled_from_node i head) (empty_nodes rest (I64.add i 1i64)),
     }
-
-/// Slot `i` with no declarations. A named builder with a declared return type, not a bear
-/// struct literal in argument position: `canopy_layout`'s `mk_item` records the same
-/// workaround for the same compiler shape.
-def empty_node (i : I64) : StyledNode :=
-    { index := i, decls := List.empty }
 
 // ═══ layout: one box per element at (0,0) ═══
 

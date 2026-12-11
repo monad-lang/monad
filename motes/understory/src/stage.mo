@@ -29,7 +29,9 @@ use lib::types {
     Box, Command, Document, EngineFrame, Stylesheet, Stylesheet.text, Viewport,
 }
 use css::lib {Sheet, Css.parse}
-use lib::style {StyledTree}
+use lib::style {StyledTree, style_cascade}
+use lib::layout {layout_block, paint_nothing}
+use lib::reference {Reference.parse}
 
 /// The four stages, each a pure function of the previous stage's output.
 ///
@@ -137,7 +139,23 @@ pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Vie
     let cmds := s.paint styled boxes in
     EngineFrame.of boxes cmds
 
+/// The real stage set: the cascade for style, block/inline flow for layout, and no paint
+/// yet (M5).
+///
+/// `Stage.parse` is still the reference (M1's HTML parser is not written), so this is
+/// "everything M2 and M3 built, wired" rather than a finished engine. It exists so a caller
+/// has one value to name, and so the difference between it and `Reference.stage` is
+/// measurable.
+pub def Stage.real : Stage :=
+    Stage.of Reference.parse style_cascade layout_block paint_nothing
+
+/// Run the real pipeline over a parsed document.
+pub def frame_real (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=
+    Stage.frame Stage.real doc sheets vp
+
 /// `frame` against the identity pipeline: the M0 gate's subject.
+///
+/// The all-reference engine, which S7 requires to pass the same suite as a real one.
 pub def frame_identity (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=
     Stage.frame Stage.identity doc sheets vp
 
