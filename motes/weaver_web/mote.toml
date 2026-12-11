@@ -1,0 +1,70 @@
+# Weaver Web -- the browser face of weaver fleets: read, review and manage
+# the plans repo, and later start/control/approve sessions
+# (plans/implementations/2026-12-04-weaver-web.md).
+#
+# W1 is READ-ONLY and this manifest says so: the only motes listed are the
+# ones a board that lists plans and renders one needs. `sqlite` (the
+# registry, W2), `oak`/`oak_ui` (the views, W2) and `toolkit` (the MCP face,
+# W4) are deliberately absent rather than declared-and-unused -- the
+# declared-deps gate in the self-hosted loader refuses an import that this
+# file does not name, and a stale name here would hide a real one later.
+#
+# Sub-table dependency headers, not inline tables: the self-hosted TOML
+# reader supports headers, and a manifest it cannot parse makes
+# `Mote.discover` return none -- which silently disables the declared-deps
+# check for this mote rather than failing loudly (the note in the repo
+# root's mote.toml and motes/moon/mote.toml).
+[mote]
+name = "weaver_web"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+# The plan repo, the plan frontmatter and the plan renderer. Weaver's
+# `plan_file.mo` is the board's single source of truth -- this mote adds
+# presentation over it, never a second parser.
+[dependencies.weaver]
+workspace = true
+
+# The HTTP server: `Server.run_t` with a loopback `ServerConfig` (NOT
+# `serve_concurrent`, which binds 0.0.0.0 and takes no host), the router,
+# and the session/CSRF middleware the auth seam composes with.
+[dependencies.moon]
+workspace = true
+
+# `Request`/`Response`/`Status` -- the vocabulary every handler here has in
+# its signature, so a caller of this mote does not need `moon` to name it.
+[dependencies.http]
+workspace = true
+
+# Plan bodies are Markdown and are rendered through the same renderer the
+# TUI's transcript and plan dialog use.
+[dependencies.markdown]
+workspace = true
+
+# `Html.Node` is what `Markdown.to_html` produces; `Html.to_string` turns it
+# into the page body.
+[dependencies.xml_html]
+workspace = true
+
+# The token file is JSON (`{"token": "...", "minted": "..."}`), and the
+# index page's machine-readable form is JSON.
+[dependencies.json]
+workspace = true
+
+# `Random.token` (std) needs an OS-backed source; `crypto` supplies the
+# only one, and `Ct.eq` is the constant-time compare the token check uses.
+# Both are OpenSSL FFI, i.e. COMPILED-ONLY -- see src/auth.mo's header for
+# the seam that keeps this mote's tests runnable without them.
+[dependencies.crypto]
+workspace = true
+
+# Plan timestamps (`PlanEntry` ordering) come from the `time` mote through
+# `weaver::plan_file` already; this mote reads no clock of its own, so it is
+# NOT a dependency here. If W1.4's sorting needs one, name it then.
+
+# Affine-by-default migration exception: a NEW mote, so this starts at the
+# default (`error`) rather than inheriting weaver's `warn`. If the first
+# draft trips the rule, fix the draft -- do not widen this table.

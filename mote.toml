@@ -94,6 +94,7 @@ members = [
   "motes/anthropic",
   "motes/shuttle",
   "motes/weaver",
+  "motes/weaver_web",
   "motes/loom",
   "motes/xml_html",
   "motes/oak",
@@ -245,6 +246,19 @@ path = "motes/shuttle"
 
 [workspace.dependencies.mon]
 path = "motes/mon"
+
+# The interactive coding agent (plans/implementations/weaver.md). Its plan
+# repo, session store and process registry ARE the coordination substrate
+# `weaver_web` builds on, so the web app depends on the library, never on
+# the binary.
+[workspace.dependencies.weaver]
+path = "motes/weaver"
+
+# Registry state for `weaver_web` (sessions, worktrees, event cursors) --
+# W2 onward. Declared here so a member reaches it with `workspace = true`
+# rather than a relative path that breaks when the mote moves.
+[workspace.dependencies.sqlite]
+path = "motes/sqlite"
 
 [workspace.dependencies.std]
 path = "std"
