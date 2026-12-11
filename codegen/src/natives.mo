@@ -1346,7 +1346,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d187 := mk_decl "monad_export_enter" List.empty "i64" in
     let d188 := mk_decl "monad_export_leave" ["i64"] "i64" in
     [d1, d2, d3, d7c, d7d, d7e, d7f, d8, d9, d10, d11, d12, d13,
-        d14, d15, d16, d17, d18, d19, d20, d21, d22, d23, d23a, d23b, d23c, d24, d24b, d25, d26, d27, d28, d29, d30, d31,
+        d14, d15, d16, d17, d18, d19, d20, d21, d22, d23, d23a, d23b, d23c, d23d, d24, d24b, d25, d26, d27, d28, d29, d30, d31,
         d32, d33, d34, d35b, d37, d38, d38b, d39, dSysInt, dSysStr, dSysStat, dSysDirOpen, dSysDirNext, dSysDirClose, d40, d41, d42, d43, d43b, d44,
         d45, d46,
         d48, d49, d50, d51, d52, d53, d54, d55, d56,
