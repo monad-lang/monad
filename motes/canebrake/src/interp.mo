@@ -2640,56 +2640,18 @@ def cb_exec_func_go (r : CbRun) (env : I64) (name : String) (params : List CbPar
     CbFlow.cb_normal CbVal.cb_undefined
         (cb_bind_one_name r env name (cb_fn_of name params body env) false)
 
-/// A block: a fresh scope IFF it declares something lexical.
+/// A block: a fresh scope, so a `let` inside it does not leak.
 ///
-/// A block that declares no `let`/`const`/function adds no binding, so giving it its own
-/// environment allocates an object that nothing can ever read from -- pure garbage, one per
-/// entry. In a loop body that is one object per iteration, which is the other half of the
-/// leak `cb_store_set` was fixed for: measured on this tree, `while (n < 180000) { n = n + 1; }`
-/// segfaulted, and a bare `{ }` body leaked just as fast.
-///
-/// Reusing the parent env is not an approximation: a `var` in the block hoists to the
-/// enclosing FUNCTION already, and with nothing lexical declared there is no other name the
-/// block could introduce. `cb_block_declares_lexical` is the test, and it must be
-/// conservative -- answering `true` when unsure costs an allocation, never correctness.
+/// The allocation is real (one object per block entry) and a loop body pays it every
+/// iteration, so it is a candidate for reuse when the block declares nothing lexical.
+/// MEASURED, that reuse is worth about 7% of a tight loop's time (1508ms vs 1612ms over
+/// 100,000 iterations), which does not pay for changing which environment a block sees.
+/// Left as the straightforward correct version; the speed is Phase 4's bytecode VM to
+/// win, and the store's per-write growth -- the unbounded problem -- is fixed in `heap.mo`.
 #[partial]
 def cb_exec_block (r : CbRun) (env : I64) (body : List CbStmt) : CbFlow :=
-    let shared : Shared (List CbStmt) := Shared.of body in
-    cb_exec_block_if r env (Shared.get shared) (cb_block_declares_lexical (Shared.get shared))
-
-#[partial]
-def cb_exec_block_if (r : CbRun) (env : I64) (body : List CbStmt) (fresh : Bool) : CbFlow :=
-    if fresh then
-        match cb_env_child r env {
-            Pair.pair inner r1 => cb_exec_block_at r1 inner body,
-        }
-    else cb_exec_block_at r env body
-
-/// Does this statement list declare any LEXICAL binding (`let`, `const`, or a function
-/// declaration, which is function-scoped but hoisted into the block it appears in)?
-///
-/// `var` deliberately does not count: it belongs to the enclosing function's scope, so a
-/// block containing only `var` needs no scope of its own. The walk is shallow for the same
-/// reason hoisting is -- a nested block makes its own decision when it is entered.
-#[terminating]
-def cb_block_declares_lexical (body : List CbStmt) : Bool :=
-    match body {
-        List.empty => false,
-        List.cons s rest => cb_block_lexical_any (CbStmt.node s) (cb_block_declares_lexical rest),
-    }
-
-/// `inner` is already computed, so the recursion happens once per statement rather than
-/// once per branch; a match arm may not re-evaluate it.
-def cb_block_lexical_any (n : CbStmtNode) (inner : Bool) : Bool :=
-    Bool.or (cb_stmt_lexical n) inner
-
-/// A single statement's own lexical declaration, without looking at nested blocks.
-#[partial]
-def cb_stmt_lexical (n : CbStmtNode) : Bool :=
-    match n {
-        CbStmtNode.st_var kind _ => CbBindKind.is_lexical kind,
-        CbStmtNode.st_func _ _ _ => true,
-        _ => false,
+    match cb_env_child r env {
+        Pair.pair inner r1 => cb_exec_block_at r1 inner body,
     }
 
 #[partial]
