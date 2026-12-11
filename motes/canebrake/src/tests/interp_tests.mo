@@ -7,6 +7,8 @@ use canebrake::value {CbVal, CbVal.type_of}
 use canebrake::string {CbStr, CbStr.to_units, cb_text_of_units}
 use canebrake::coerce {cb_number_to_text}
 use canebrake::error {CbError, CbError.message, CbErrorKind, CbErrorKind.name}
+use canebrake::heap {CbStore}
+use canebrake::realm {cb_get_prop}
 
 /// Run `src` and answer what it PRINTED, or a marker naming the failure.
 ///
@@ -56,7 +58,10 @@ def cb_val_of_if (e : CbExit) (fuel : Bool) : String :=
             Option.some msg => String.concat "broken: " msg,
             Option.none =>
                 match CbExit.threw e {
-                    Option.some v => String.concat "threw: " (cb_error_name v),
+                    // The value is read against the exit's OWN store: a handle is an index
+                    // into one store, so looking it up in a freshly built realm found no
+                    // object at all and every name answered `undefined`.
+                    Option.some v => String.concat "threw: " (cb_error_name v (CbExit.store e)),
                     Option.none => cb_exit_text e,
                 },
         }
@@ -74,16 +79,49 @@ def cb_exit_text_of (e : CbExit) (v : CbVal) : String :=
     }
 
 /// A thrown value's `name`, reached the way a program would: `thrown.name`.
-def cb_error_name (v : CbVal) : String :=
+///
+/// The value is an ERROR OBJECT whose prototype carries `name` (`realm.mo` installs it on
+/// each error prototype), so this reads the property through a realm rather than guessing
+/// from the constructor. An earlier version answered the literal `"Error"` for every
+/// object, which made all five `"threw: Error"` assertions in this file VACUOUS -- they
+/// would have passed for a `TypeError`, a `ReferenceError`, or any object at all. The
+/// `err_*` tests now name the class they mean, so this def is what lets them fail.
+///
+/// The STORE is a parameter, and that is load-bearing rather than tidy: a `CbVal` object
+/// carries a handle that indexes one store, so rebuilding a realm and looking the handle up
+/// there finds nothing and answers `undefined` for every name. `CbExit.store` is the store
+/// the program actually ran in.
+def cb_error_name (v : CbVal) (s : CbStore) : String :=
+    cb_error_name_at v s (cb_val_id v)
+
+/// The handle of an object value, or `-1`. Split out so `cb_error_name_at` takes it as a
+/// PARAMETER: a match-arm binder is affine, and `v` is read again for its `shape`.
+def cb_val_id (v : CbVal) : I64 :=
     match v {
-        CbVal.cb_obj id shape => cb_error_name_at id shape,
-        _ => CbVal.type_of v,
+        CbVal.cb_obj id shape =>
+            let _sh : I64 := shape in
+            id,
+        _ => -1i64,
     }
 
-def cb_error_name_at (id : I64) (shape : I64) : String :=
-    let _sh : I64 := shape in
-    let _id : I64 := id in
-    "Error"
+def cb_error_name_at (v : CbVal) (s : CbStore) (id : I64) : String :=
+    cb_error_name_if v s id (I64.lt id 0i64)
+
+/// A non-object throws a primitive, whose "name" is its `typeof`.
+def cb_error_name_if (v : CbVal) (s : CbStore) (id : I64) (not_obj : Bool) : String :=
+    if not_obj then CbVal.type_of v else cb_err_named s id
+
+/// The `name` property through the prototype chain, in the store the value belongs to.
+def cb_err_named (s : CbStore) (id : I64) : String :=
+    cb_val_text (cb_get_prop s id "name")
+
+/// A property value as text: a string by content, anything else by `typeof` (`undefined`
+/// when the prototype chain had no `name`, which is itself the signal a test wants).
+def cb_val_text (v : CbVal) : String :=
+    match v {
+        CbVal.cb_str s => cb_text_of_units (CbStr.to_units s),
+        _ => CbVal.type_of v,
+    }
 
 /// The compile stage's answer for `src`: `"ok"` if it compiled, otherwise the kind and
 /// message of the refusal.
@@ -256,7 +294,8 @@ def obj_in_operator : Bool := String.beq (val "var o = { a: 1 }; (\"a\" in o) ? 
 def obj_to_string : Bool := String.beq (val "String({})") "[object Object]"
 
 #[test]
-def obj_null_member_read_throws : Bool := String.beq (val "var o = null; o.a") "threw: Error"
+def obj_null_member_read_throws : Bool :=
+    String.beq (val "var o = null; o.a") "threw: TypeError"
 
 #[test]
 def obj_array_literal : Bool := String.beq (val "[1, 2, 3].length") "3"
@@ -340,7 +379,7 @@ def var_is_undefined_before_init : Bool :=
     String.beq (out "var x = 1; console.log(x); var x;") "1\n"
 
 #[test]
-def let_tdz_is_reference_error : Bool := String.beq (val "let y = y") "threw: Error"
+def let_tdz_is_reference_error : Bool := String.beq (val "let y = y") "threw: ReferenceError"
 
 #[test]
 def const_value : Bool := String.beq (val "const k = 4; k") "4"
@@ -549,13 +588,13 @@ def err_catch_scope_does_not_leak : Bool :=
     String.beq (val "try { throw 1; } catch (e) {} typeof e") "undefined"
 
 #[test]
-def err_reference_error_on_missing : Bool := String.beq (val "missingName") "threw: Error"
+def err_reference_error_on_missing : Bool := String.beq (val "missingName") "threw: ReferenceError"
 
 #[test]
-def err_call_non_function : Bool := String.beq (val "var n = 1; n()") "threw: Error"
+def err_call_non_function : Bool := String.beq (val "var n = 1; n()") "threw: TypeError"
 
 #[test]
-def err_reading_null_property : Bool := String.beq (val "null.x") "threw: Error"
+def err_reading_null_property : Bool := String.beq (val "null.x") "threw: TypeError"
 
 // ─── output ───
 

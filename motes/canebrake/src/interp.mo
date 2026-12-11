@@ -28,6 +28,21 @@
 /// `match` arm delegates to a def taking its binder as a parameter**, because a
 /// parameter may be named again and an arm binder may not.
 ///
+/// ## Why most of this file is `#[partial]`
+///
+/// 221 defs here are `#[partial]`, which SUPPRESSES the termination check, and that is
+/// safe only because the recursion is bounded by the AST's depth rather than by the
+/// program's data. `parse.mo` refuses a source whose nesting exceeds `cb_max_nest`
+/// (256) with a positioned diagnostic, so a tree reaching the interpreter is at most 256
+/// levels deep and every walk over it terminates.
+///
+/// The bound is on the TREE, not on run time: a loop re-evaluates its body node each
+/// iteration, and THAT is what the fuel budget is for (§6.1 -- `while(1)` must exhaust
+/// fuel rather than hang). So the two guarantees are complementary and neither is
+/// implied by the other: the depth cap bounds recursion depth, the fuel bounds work.
+/// `#[terminating]` is used where the recursion is over a LIST rather than the tree
+/// (string scans, index folds), which the checker can verify on its own.
+///
 /// ## Abrupt completion
 ///
 /// `CbFlow` answers "did this statement complete normally, and if not, why": a
@@ -2480,10 +2495,28 @@ def cb_exec_keep (r : CbRun) (v : CbVal) (v1 : CbVal) : CbStmtsStep :=
 def cb_keep_value (v : CbVal) (v1 : CbVal) : CbVal :=
     if CbVal.is_undefined v1 then v else v1
 
-/// One statement.
+/// One statement, spending one unit of fuel.
+///
+/// The `CbRun.step` here is LOAD-BEARING, not defensive: fuel used to be spent only where
+/// an EXPRESSION was evaluated, so a loop whose body evaluated nothing consumed none.
+/// `while (i < 1) { }` therefore never terminated -- verified: it hung where
+/// `while (i < 1) { i = i + 1; }` finished. `while (0) { }` was fine, which is why the
+/// suite's fuel test (`while (1) {}` with 2000) did not catch it: that program DOES
+/// terminate, by exhausting fuel, but only because the CONDITION is an expression. A
+/// loop whose condition also stopped evaluating would spin forever.
+///
+/// A statement is the right place for it: every loop iteration executes at least one, so
+/// the budget bounds iterations rather than nodes.
 #[partial]
 pub def cb_exec_stmt (r : CbRun) (env : I64) (s : CbStmt) : CbFlow :=
-    match CbStmt.node s {
+    match CbRun.step r {
+        Option.none => CbFlow.cb_stopped r,
+        Option.some r1 => cb_exec_stmt_node r1 env (CbStmt.node s),
+    }
+
+#[partial]
+def cb_exec_stmt_node (r : CbRun) (env : I64) (n : CbStmtNode) : CbFlow :=
+    match n {
         CbStmtNode.st_expr e _ => cb_exec_expr_stmt r env e,
         CbStmtNode.st_var kind decls => cb_exec_var r env kind decls,
         CbStmtNode.st_func name params body => cb_exec_func r env name params body,
