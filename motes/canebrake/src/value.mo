@@ -42,6 +42,18 @@ pub struct CbFn {
     body : List CbStmt,
     /// The environment handle the closure captured.
     env : I64,
+    /// `some key` for a BUILTIN: the interpreter dispatches a call by looking the
+    /// key up in its native table rather than by walking `body`.
+    ///
+    /// A `String` rather than a Monad function value because `realm.mo` and
+    /// `interp.mo` would otherwise have to import each other: the payload type
+    /// here is fixed, and only the interpreter's table has to grow.
+    native : Option String,
+    /// Whether this is an ARROW, which is the one function kind that ignores the
+    /// `this` of its call site and uses the one it captured.
+    arrow : Bool,
+    /// The `this` an arrow captured. Unused for every other function.
+    this_ : CbVal,
 }
 
 pub instance Copy CbFn {
@@ -51,8 +63,50 @@ pub instance Copy CbFn {
 /// Build a closure value.
 pub def cb_fn_of (name : String) (params : List CbParam) (body : List CbStmt) (env : I64)
     : CbVal :=
-    let f : CbFn := { name := name, params := params, body := body, env := env } in
+    let f : CbFn :=
+        { name := name, params := params, body := body, env := env,
+            native := Option.none, arrow := false, this_ := CbVal.cb_undefined } in
     CbVal.cb_fn f
+
+/// An arrow: same payload, but it carries the `this` of its DEFINITION site and
+/// no `this` of its own.
+pub def cb_arrow_of (params : List CbParam) (body : List CbStmt) (env : I64) (this_ : CbVal)
+    : CbVal :=
+    let f : CbFn :=
+        { name := "", params := params, body := body, env := env,
+            native := Option.none, arrow := true, this_ := this_ } in
+    CbVal.cb_fn f
+
+/// A builtin, identified by the key the interpreter's native table knows it by.
+/// A builtin has no parameters and no body: `native` is what a call reads.
+pub def cb_fn_native (name : String) (key : String) : CbVal :=
+    let f : CbFn :=
+        { name := name, params := List.empty, body := List.empty, env := -1i64,
+            native := Option.some key, arrow := false, this_ := CbVal.cb_undefined } in
+    CbVal.cb_fn f
+
+/// The builtin key, or `none` when this function is user code.
+pub def CbVal.native_key (v : CbVal) : Option String :=
+    match v {
+        CbVal.cb_fn f => f.native,
+        _ => Option.none,
+    }
+
+/// Whether this function is an arrow. An arrow that reaches a call does not take
+/// the call's `this`, which `cb_run_call` has to know before it builds the frame.
+pub def CbVal.fn_is_arrow (v : CbVal) : Bool :=
+    match v {
+        CbVal.cb_fn f => f.arrow,
+        _ => false,
+    }
+
+/// The `this` a function's body sees. For an arrow it is the captured one; for
+/// anything else it is what the caller passed.
+pub def CbVal.fn_this (v : CbVal) (given : CbVal) : CbVal :=
+    match v {
+        CbVal.cb_fn f => if f.arrow then f.this_ else given,
+        _ => given,
+    }
 
 /// The closure payload, or `none` when the value is not a function.
 pub def CbVal.as_fn (v : CbVal) : Option CbFn :=

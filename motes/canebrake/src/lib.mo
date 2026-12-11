@@ -75,6 +75,22 @@ pub use lib::parse {
     StStep, StStep.st_ok, StStep.st_err,
     StmtStep, StmtStep.stmt_ok, StmtStep.stmt_err,
 }
+pub use lib::realm {
+    CbRealm, cb_realm_new, CbRealm.store, CbRealm.global, CbRealm.obj_proto,
+    CbRealm.arr_proto, CbRealm.str_proto, CbRealm.num_proto, CbRealm.error_proto,
+    CbRealm.with_store, cb_get_prop, cb_has_prop, cb_set_prop,
+    cb_array_from, cb_array_items, cb_array_length, cb_units_str, cb_text_val,
+    cb_str_text, cb_join_text, cb_join_item,
+}
+pub use lib::interp {
+    CbRun, CbExit, cb_run_init, cb_interp_script, cb_interp_realm,
+    CbRun.store, CbRun.realm, CbRun.fuel, CbRun.this_, CbRun.var_env,
+    CbRun.with_store, CbRun.with_var_env, CbRun.with_this, CbRun.step,
+    CbExit.value, CbExit.store, CbExit.threw, CbExit.broke, CbExit.out_of_fuel,
+    CbExit.output, cb_exit_ok, cb_exit_threw, cb_env_global, cb_env_child, cb_lookup,
+    CbLookup, cb_declare, cb_to_number, cb_to_string, cb_to_key, cb_to_primitive,
+    cb_parse_int_text,
+}
 pub use lib::pipeline {
     CbProgram, CbHost, cb_compile, cb_compile_pure, cb_compile_strict, cb_run,
     cb_run_reporting,

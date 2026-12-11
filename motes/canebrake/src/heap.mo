@@ -87,6 +87,14 @@ pub instance Copy (List (Pair I64 CbCell)) {
 pub struct CbStore {
     head : List (Pair I64 CbCell),
     next : I64,
+    /// The lines `console.log` has written, newest LAST.
+    ///
+    /// Output is captured HERE rather than performed as an effect, because the
+    /// interpreter is a pure function (§4.3) and because §7's differential harness
+    /// compares bytes: a test asserts on this list, and the host drains it to real
+    /// stdout once `cb_run` answers. Putting it in the store is what lets a builtin
+    /// write without the interpreter gaining an `IO` in its type.
+    out : List String,
 }
 
 pub instance Copy CbStore {
@@ -96,24 +104,45 @@ pub instance Copy CbStore {
 /// The empty store. Ids start at 0; `-1` is reserved as "no handle", so a
 /// `parent` of `-1` means "chain ends here" without a second flag.
 pub def cb_store_empty : CbStore :=
-    let s : CbStore := { head := List.empty, next := 0i64 } in s
+    let s : CbStore := { head := List.empty, next := 0i64, out := List.empty } in s
 
 pub def cb_store_next (s : CbStore) : I64 := s.next
+
+/// The captured output lines, oldest first.
+pub def cb_store_out (s : CbStore) : List String := List.reverse s.out
+
+/// Append one line of output.
+pub def cb_store_say (s : CbStore) (line : String) : CbStore :=
+    match s {
+        { head, next, out } => { head := head, next := next, out := List.cons line out }
+    }
+
+/// The captured output as text, one newline per line and one at the end. A host
+/// writes this verbatim, so a fixture's expected bytes are the fixture file.
+pub def cb_store_output_text (s : CbStore) : String :=
+    cb_output_join (List.reverse s.out) List.empty
+
+#[terminating]
+def cb_output_join (lines : List String) (acc : List String) : String :=
+    match lines {
+        List.empty => String.concat_list (List.reverse acc),
+        List.cons l rest => cb_output_join rest (List.cons (String.concat l "\n") acc),
+    }
 
 /// Allocate an id. The caller gets the id and the store with the counter
 /// advanced; the cell itself is written immediately after, so there is never a
 /// window in which an id names nothing.
 pub def cb_store_alloc (s : CbStore) : Pair I64 CbStore :=
     match s {
-        { head, next } =>
-            let t : CbStore := { head := head, next := next + 1i64 } in
+        { head, next, out } =>
+            let t : CbStore := { head := head, next := next + 1i64, out := out } in
             Pair.pair next t,
     }
 
 /// The cell named by `id`, or `none`. Newest-first, so the LATEST binding wins.
 pub def cb_store_get (s : CbStore) (id : I64) : Option CbCell :=
     match s {
-        { head, next } => cb_store_get_go head id,
+        { head, next, .. } => cb_store_get_go head id,
     }
 
 #[terminating]
@@ -137,8 +166,9 @@ def cb_store_get_cell (p : Pair I64 CbCell) (rest : List (Pair I64 CbCell)) (id 
 /// keep one without the write being visible through it.
 pub def cb_store_set (s : CbStore) (id : I64) (cell : CbCell) : CbStore :=
     match s {
-        { head, next } =>
-            let t : CbStore := { head := List.cons (Pair.pair id cell) head, next := next } in
+        { head, next, out } =>
+            let t : CbStore :=
+                { head := List.cons (Pair.pair id cell) head, next := next, out := out } in
             t
     }
 

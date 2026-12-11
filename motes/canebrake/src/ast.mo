@@ -744,3 +744,31 @@ pub instance Copy (Pair I64 Bool) {
 /// `Copy` for the property lists and parameter lists the parser builds and then reads
 /// twice (once for its span, once for its payload). `init` has no instance for `List A`
 /// at a non-`Copy` element, and `CbProp` holds a `CbExpr`, so the instance is here.
+
+/// `Copy` for the `Option` wrappers a node carries, and for the `for` head's
+/// declaration pair.
+///
+/// `init` deliberately has no `Copy (Option A)`: a general instance would share any
+/// option at all, and `Option`'s payload is not always immutable. These are
+/// AST-specific and every payload is `Copy` already, so the instance is sound here
+/// and nowhere else. Without them the interpreter's `for` loops cannot thread a
+/// `test`/`update` expression through two arms -- an arm binder is affine, and the
+/// `Option` is what is being matched.
+pub instance Copy (Option CbExpr) {
+    def copy (o : Option CbExpr) : Pair (Option CbExpr) (Option CbExpr) := Pair.pair o o
+}
+
+pub instance Copy (Option CbBindKind) {
+    def copy (o : Option CbBindKind) : Pair (Option CbBindKind) (Option CbBindKind) :=
+        Pair.pair o o
+}
+
+pub instance Copy (Option String) {
+    def copy (o : Option String) : Pair (Option String) (Option String) := Pair.pair o o
+}
+
+pub instance Copy (Option (Pair CbBindKind (List CbDeclarator))) {
+    def copy (o : Option (Pair CbBindKind (List CbDeclarator)))
+        : Pair (Option (Pair CbBindKind (List CbDeclarator)))
+            (Option (Pair CbBindKind (List CbDeclarator))) := Pair.pair o o
+}

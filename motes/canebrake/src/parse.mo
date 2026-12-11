@@ -1696,7 +1696,33 @@ def cb_stmt_by_kind (k : CbTokKind) (p : CbP) : StmtStep :=
     match k {
         CbTokKind.cb_tk_punct s => cb_stmt_punct s p,
         CbTokKind.cb_tk_keyword w => cb_stmt_keyword w p,
+        CbTokKind.cb_tk_ident _ => cb_stmt_ident p,
         _ => cb_expr_stmt p,
+    }
+
+/// A statement starting with an identifier is either a labelled statement
+/// (`outer: while …`) or an expression statement.
+///
+/// A label is REFUSED BY NAME instead of falling through to the expression parser,
+/// which reports `expected ';', found ':'` -- a message saying the program is wrong
+/// when the truth is that Phase 2b has not built labels yet. That distinction is
+/// `cb_deferred_at`'s whole purpose: exit 7 ("this engine cannot run it"), not exit 3
+/// ("your program is wrong"), so a feature test can tell the two apart.
+#[terminating]
+def cb_stmt_ident (p : CbP) : StmtStep :=
+    cb_stmt_ident_at (cb_peek_span p) (cb_tok_is_colon (CbTok.kind (cb_peek2 p))) p
+
+#[terminating]
+def cb_stmt_ident_at (at : CbSpan) (labelled : Bool) (p : CbP) : StmtStep :=
+    if labelled then StmtStep.stmt_err (cb_deferred_at at "a labelled statement")
+    else cb_expr_stmt p
+
+/// Is the token kind the `:` punctuator?
+#[terminating]
+def cb_tok_is_colon (k : CbTokKind) : Bool :=
+    match k {
+        CbTokKind.cb_tk_punct s => String.beq s ":",
+        _ => false,
     }
 
 #[terminating]

@@ -23,6 +23,10 @@ use lib::lexer {cb_lex}
 use lib::token {CbTok}
 use lib::parse {cb_parse_tokens}
 use lib::ast {CbScript, CbScript.render}
+use lib::interp {
+    CbExit, CbExit.value, CbExit.threw, CbExit.output, CbExit.out_of_fuel, CbExit.broke,
+    cb_interp_script,
+}
 
 /// Everything that can perform an effect, as a record. A host that omits a
 /// field cannot be handed a program that uses it: this is the capability
@@ -164,14 +168,14 @@ pub def cb_compile_strict (source : String) : IO (Result CbError CbProgram) :=
 /// consumed.
 pub def cb_run (p : CbProgram) (host : CbHost) : IO CbStop :=
     let budget : I64 := CbHost.fuel host in
-    let stop : CbStop := cb_step (CbProgram.chunk p) 0i64 budget in
-    IO.pure stop
+    let exit : CbExit := cb_interp_script (CbProgram.script p) budget in
+    IO.pure (cb_stop_of exit)
 
 /// `cb_run`, rendering any failure to the host's stdout first. The binary's
 /// one call: it does not need to distinguish the four answers, only to exit
 /// with the right code.
 pub def cb_run_reporting (p : CbProgram) (host : CbHost) : IO I64 := do {
-    let stop <- cb_run p host;
+    let stop <- cb_run_output p host;
     report_stop stop host
 }
 
@@ -193,3 +197,49 @@ def announce (host : CbHost) (line : String) (code : I64) : IO I64 := do {
     let _w <- CbHost.write host line;
     return code
 }
+
+/// The interpreter's answer as the `CbStop` a caller already understands.
+///
+/// The four answers line up one-for-one, which is why the interpreter reports them the
+/// way it does: a normal completion is `cb_halted` with the program's completion value,
+/// an uncaught throw is `cb_threw`, exhausted fuel is `cb_out_of_fuel` (NOT a throw,
+/// per §6.1 law J6), and an engine failure is `cb_trapped`.
+pub def cb_stop_of (exit : CbExit) : CbStop :=
+    cb_stop_of_if exit
+
+def cb_stop_of_if (exit : CbExit) : CbStop :=
+    if exit.out_of_fuel then CbStop.cb_out_of_fuel
+    else cb_stop_of_broke exit
+
+def cb_stop_of_broke (exit : CbExit) : CbStop :=
+    match CbExit.broke exit {
+        Option.some msg => CbStop.cb_trapped msg,
+        Option.none => cb_stop_of_threw exit,
+    }
+
+def cb_stop_of_threw (exit : CbExit) : CbStop :=
+    match CbExit.threw exit {
+        Option.some v => CbStop.cb_threw v,
+        Option.none => CbStop.cb_halted (CbExit.value exit),
+    }
+
+/// Run a program and write what it printed to the host's stdout, then report the stop.
+///
+/// The interpreter CAPTURES `console.log`'s output in the store (`heap.mo`), so draining
+/// it is the host's job and this is the one place it happens. The bytes are written
+/// before the stop is reported, because a program that throws still printed.
+pub def cb_run_output (p : CbProgram) (host : CbHost) : IO CbStop := do {
+    let budget := CbHost.fuel host;
+    let exit : CbExit := cb_interp_script (CbProgram.script p) budget;
+    let _w <- cb_write_output host (CbExit.output exit);
+    return (cb_stop_of exit)
+}
+
+/// Write captured output, one `write` per line already newline-terminated. The text
+/// arrives with its newlines, so this is one call: a host that buffers gets one
+/// buffer, not one per line.
+def cb_write_output (host : CbHost) (text : String) : IO Unit :=
+    cb_write_output_if host text (String.is_empty text)
+
+def cb_write_output_if (host : CbHost) (text : String) (empty : Bool) : IO Unit :=
+    if empty then IO.pure unit else CbHost.write host text
