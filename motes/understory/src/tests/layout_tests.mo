@@ -36,7 +36,7 @@ use lib::style {
     StyledNode, StyledTree, StyledTree.of, style_reference, StyledTree.node_count,
 }
 use lib::computed {
-    CssLength, CssLength.of_component, CssLength.is_auto, CssLength.px_or,
+    CssLength, CssLength.of_component, CssLength.px_or,
     CssDisplay, CssDisplay.of_name, CssDisplay.is_none,
     ComputedStyle, ComputedStyle.of_decls,
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,

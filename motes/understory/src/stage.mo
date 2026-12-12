@@ -31,7 +31,6 @@ use lib::types {
 use css::lib {Sheet, Css.parse}
 use lib::style {StyledTree, style_cascade}
 use lib::layout {layout_block, paint_nothing}
-use lib::reference {Reference.parse}
 
 /// The four stages, each a pure function of the previous stage's output.
 ///
@@ -142,12 +141,26 @@ pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Vie
 /// The real stage set: the cascade for style, block/inline flow for layout, and no paint
 /// yet (M5).
 ///
-/// `Stage.parse` is still the reference (M1's HTML parser is not written), so this is
-/// "everything M2 and M3 built, wired" rather than a finished engine. It exists so a caller
-/// has one value to name, and so the difference between it and `Reference.stage` is
-/// measurable.
+/// `parse` is the IDENTITY stage, not `Reference.parse`, and that is a module-layering
+/// requirement rather than a stylistic choice: `reference.mo` imports `lib::stage` (it
+/// assembles `Reference.stage`), so `stage.mo` importing `lib::reference` is a CYCLE
+/// (`understory.stage -> understory.reference`). The identity parse is two lines, so it is
+/// duplicated here rather than inverted; the two must stay equal, which
+/// `Stage.identity`'s and `Reference.parse`'s doc comments both state.
+///
+/// M1's HTML parser is not written, so this is "everything M2 and M3 built, wired" rather
+/// than a finished engine. It exists so a caller has one value to name, and so the
+/// difference between it and `Reference.stage` is measurable.
 pub def Stage.real : Stage :=
-    Stage.of Reference.parse style_cascade layout_block paint_nothing
+    Stage.of identity_parse style_cascade layout_block paint_nothing
+
+/// The identity parse: the empty document, for any source.
+///
+/// Equal to `Reference.parse` on purpose (see `Stage.real`): until M1 lands there is no
+/// parser to be an identity over, and a document with no nodes is the identity element the
+/// layout walk needs.
+pub def identity_parse (_source : String) : Document :=
+    Document.empty
 
 /// Run the real pipeline over a parsed document.
 pub def frame_real (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=

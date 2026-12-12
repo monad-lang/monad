@@ -48,7 +48,7 @@ use init::clone {Clone}
 // `Item` in this program any more: `canopy_layout::solver`'s private one was renamed `LineItem`,
 // which was what made a hub import of `Item` ambiguous for the test driver's whole-program
 // qualifier. `M0-NOTES.md` S10 is the same class of hazard.)
-use css::lib {CssDecl, CssElement, Item, Origin, ParsedItem, Rule, Sheet}
+use css::lib {CssDecl, CssElement, Item, Origin, ParsedItem, Sheet}
 use css::lib {CssDecl.prop, Rule.decls, Sheet.items}
 use css::lib {Matched, Matched.decl, Matched.lt, Matched.of, Matched.order, Matched.specificity}
 use css::lib {append_matched, cascade, matched_declarations_parsed, parse_sheet_selectors}
