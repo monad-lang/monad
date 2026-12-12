@@ -18,7 +18,7 @@ use std::path {Path}
 use std::map {
     HashMap, HashMap.bucket_insert, HashMap.bucket_insert_str, HashMap.bucket_lookup,
     HashMap.bucket_lookup_str, HashMap.bucket_of, HashMap.empty_buckets, HashMap.get_bucket,
-    HashMap.merge_buckets, HashMap.set_bucket, HashMap.to_list, map,
+    Bucket16, HashMap.merge_buckets, HashMap.set_bucket, HashMap.to_list, map,
 }
 use std::list {List.intercalate}
 use init::copy {Copy}
@@ -885,51 +885,60 @@ def qn_lt (a : QualifiedName) (b : QualifiedName) : Bool :=
 def qn_gt (a : QualifiedName) (b : QualifiedName) : Bool :=
     String.gt (show_qualified_name a) (show_qualified_name b)
 
-pub def qn_map_insert {V : Type} (key : QualifiedName) (val : V) (m : HashMap QualifiedName V) : HashMap QualifiedName V :=
+pub def qn_map_insert {V : Type} (key : QualifiedName) (val : V) (m : HashMap QualifiedName V)
+    : HashMap QualifiedName V :=
     match m {
-        HashMap.map buckets =>
-            let bs := buckets in
-            let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
-            let bucket := HashMap.get_bucket (bs) idx in
-            let new_bucket := HashMap.bucket_insert (qn_lt) (qn_gt) key val bucket in
-            HashMap.map (HashMap.set_bucket (bs) idx new_bucket)
+        HashMap.map buckets => qn_insert_go key val buckets
     }
+
+/// The insert proper. `key` is a PARAMETER, so `Copy QualifiedName` licenses the
+/// two reads it needs (the hash, then the keyed bucket insert), which a bind
+/// named twice could not get.
+def qn_insert_go {V : Type} (key : QualifiedName) (val : V)
+    (buckets : Bucket16 (Bucket16 (List (Pair QualifiedName V))))
+    : HashMap QualifiedName V :=
+    let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
+    let bucket := HashMap.get_bucket buckets idx in
+    let new_bucket := HashMap.bucket_insert key val bucket in
+    HashMap.map (HashMap.set_bucket buckets idx new_bucket)
 
 pub def qn_map_lookup {V : Type} (key : QualifiedName) (m : HashMap QualifiedName V) : Option V :=
     match m {
-        HashMap.map buckets =>
-            let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
-            let bucket := HashMap.get_bucket buckets idx in
-            HashMap.bucket_lookup (qn_lt) (qn_gt) (key) bucket
+        HashMap.map buckets => qn_lookup_go key buckets
     }
+
+def qn_lookup_go {V : Type} (key : QualifiedName)
+    (buckets : Bucket16 (Bucket16 (List (Pair QualifiedName V)))) : Option V :=
+    let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
+    HashMap.bucket_lookup key (HashMap.get_bucket buckets idx)
 
 /// The `ModulePath` twin of `qn_map_*`, for the checked table's `by_module`
 /// bucket. Keyed on `show_module_path` (the dotted rendering).
 pub def modpath_map_empty {V : Type} : HashMap ModulePath V := HashMap.map HashMap.empty_buckets
 
-def modpath_m_lt (a : ModulePath) (b : ModulePath) : Bool :=
-    String.lt (show_module_path a) (show_module_path b)
-
-def modpath_m_gt (a : ModulePath) (b : ModulePath) : Bool :=
-    String.gt (show_module_path a) (show_module_path b)
-
-pub def modpath_map_insert {V : Type} (key : ModulePath) (val : V) (m : HashMap ModulePath V) : HashMap ModulePath V :=
+pub def modpath_map_insert {V : Type} (key : ModulePath) (val : V) (m : HashMap ModulePath V)
+    : HashMap ModulePath V :=
     match m {
-        HashMap.map buckets =>
-            let bs := buckets in
-            let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
-            let bucket := HashMap.get_bucket (bs) idx in
-            let new_bucket := HashMap.bucket_insert (modpath_m_lt) (modpath_m_gt) key val bucket in
-            HashMap.map (HashMap.set_bucket (bs) idx new_bucket)
+        HashMap.map buckets => modpath_insert_go key val buckets
     }
+
+def modpath_insert_go {V : Type} (key : ModulePath) (val : V)
+    (buckets : Bucket16 (Bucket16 (List (Pair ModulePath V))))
+    : HashMap ModulePath V :=
+    let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
+    let bucket := HashMap.get_bucket buckets idx in
+    let new_bucket := HashMap.bucket_insert key val bucket in
+    HashMap.map (HashMap.set_bucket buckets idx new_bucket)
 
 pub def modpath_map_lookup {V : Type} (key : ModulePath) (m : HashMap ModulePath V) : Option V :=
     match m {
-        HashMap.map buckets =>
-            let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
-            let bucket := HashMap.get_bucket buckets idx in
-            HashMap.bucket_lookup (modpath_m_lt) (modpath_m_gt) (key) bucket
+        HashMap.map buckets => modpath_lookup_go key buckets
     }
+
+def modpath_lookup_go {V : Type} (key : ModulePath)
+    (buckets : Bucket16 (Bucket16 (List (Pair ModulePath V)))) : Option V :=
+    let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
+    HashMap.bucket_lookup key (HashMap.get_bucket buckets idx)
 
 pub instance Show ModulePath {
     def show (mp : ModulePath) : String := show_module_path mp
@@ -957,6 +966,16 @@ pub instance BOrd Identifier {
     def gt (a b : Identifier) : Bool := BOrd.gt (show_identifier a) (show_identifier b)
     def lte (a b : Identifier) : Bool := Bool.not (BOrd.gt (show_identifier a) (show_identifier b))
     def gte (a b : Identifier) : Bool := Bool.not (BOrd.lt (show_identifier a) (show_identifier b))
+}
+
+/// `ModulePath` is a list of `Identifier` (a `String`), and every component is
+/// immutable, so a duplicate is a fresh spine over shared text. `HashMap`'s
+/// keyed operations need it.
+pub instance Copy ModulePath {
+    def copy (m : ModulePath) : Pair ModulePath ModulePath :=
+        match Clone.clone m.segments {
+            Pair.pair a b => Pair.pair (ModulePath.mk a) (ModulePath.mk b),
+        }
 }
 
 pub instance BOrd ModulePath {
@@ -1010,6 +1029,12 @@ pub instance BOrd NamePath {
     def gt (a : NamePath) (b : NamePath) : Bool := BOrd.gt (show_name_path a) (show_name_path b)
     def lte (a : NamePath) (b : NamePath) : Bool := Bool.not (BOrd.gt (show_name_path a) (show_name_path b))
     def gte (a : NamePath) (b : NamePath) : Bool := Bool.not (BOrd.lt (show_name_path a) (show_name_path b))
+}
+
+/// `QualifiedName` is two `String`s (an immutable pointer each), so a duplicate
+/// names the same text and costs nothing. `HashMap`'s keyed operations need it.
+pub instance Copy QualifiedName {
+    def copy (q : QualifiedName) : Pair QualifiedName QualifiedName := Pair.pair q q
 }
 
 pub instance BOrd QualifiedName {
