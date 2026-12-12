@@ -4,7 +4,7 @@ use lang::types {Minor,
     Binder, Class, ClassIndex, Con, Cubical, CubicalPrim, DebugName, Def, Elim, FieldPattern,
     FieldPatternEntry, Identifier, InductConstructor, Inductive, Instance, Literal,
     LocalScope, LocalVar, Location, MatchCase, ModulePath, NamePath, NameRef,
-    Native, NumSuffix, Param, Scope, ScopeClassDef, ScopeData, ScopeDef,
+    Native, NumSuffix, Param, QualifiedName, Scope, ScopeClassDef, ScopeData, ScopeDef,
     ScopeError, Similar, SortLevel, StructLitField, Term, TypeConstraint,
     TypeError, binder_anon, binder_is_explicit, binder_is_level, binder_name,
     binder_named,
@@ -36,6 +36,7 @@ use lang::scope {
     scope_find_def_dict_constraints,
     scope_find_def_params, scope_find_def_return_type,
     scope_find_def_sig, scope_find_inductive, scope_find_inductive_by_constructor,
+    scope_find_inductive_qualified, split_qualified_identifier,
     scope_find_instance_by_name, scope_find_local, scope_globals,
     scope_all_instances_in, scope_instance_candidates_in, scope_push_local,
     scope_find_cubical_prim, scope_resolve_name, strip_all_leading_binders,
@@ -2969,6 +2970,57 @@ pub def type_head_name (t : Term) : Option Identifier :=
 /// never changes the shared fallback's behavior, so it can't regress
 /// any case that previously worked.
 def find_inductive_for_cases (cases : List MatchCase) (scrutinee_term : Term) (scrutinee_typ : Term) (scope : Scope) : Result TypeError (Option Inductive) :=
+    // The cases' OWN written qualifier wins, ahead of anything derived from
+    // the scrutinee: `match v { a::AType.mk x => x }` names its type
+    // outright, and it is the only spelling that can tell two modules'
+    // same-named types apart. Both callers (this path and
+    // `validate_cases_against_inductive`) see `MatchCase.typ_name`, which
+    // the parser fills from the written qualifier and the checker from
+    // whatever it resolved -- see `type_check_case_body_checked`.
+    match case_written_owner cases {
+        Option.some owner =>
+            match find_inductive_by_owner owner scope {
+                ok ind =>
+                    match validate_cases_against_inductive cases ind {
+                        ok _ => ok (Option.some ind),
+                        err _ => find_inductive_by_scrutinee cases scrutinee_term scrutinee_typ scope,
+                    },
+                err _ => find_inductive_by_scrutinee cases scrutinee_term scrutinee_typ scope,
+            },
+        Option.none => find_inductive_by_scrutinee cases scrutinee_term scrutinee_typ scope,
+    }
+
+/// Resolve a pattern's written owner to its inductive: the ordinary lookup
+/// first, then -- for a `::`-written owner (`a::AType`) -- the
+/// module-path-suffix rule, because the registered inductive is
+/// `m.a::AType` while the source writes the short form.
+def find_inductive_by_owner (owner : NamePath) (scope : Scope) : Result ScopeError Inductive :=
+    match scope_find_inductive owner scope {
+        ok ind => ok ind,
+        err e =>
+            match split_qualified_npath owner {
+                Option.some qn => scope_find_inductive_qualified qn (scope_globals scope),
+                Option.none => err e,
+            },
+    }
+
+/// The owner named by the first case that carries one, if any.
+#[partial]
+def case_written_owner (cases : List MatchCase) : Option NamePath :=
+    match cases {
+        List.empty => Option.none,
+        List.cons hd rest =>
+            match hd {
+                MatchCase.mk _name _args _body _fp typ_name =>
+                    match typ_name {
+                        Option.some owner => Option.some owner,
+                        Option.none => case_written_owner rest,
+                    },
+            },
+    }
+
+#[partial]
+def find_inductive_by_scrutinee (cases : List MatchCase) (scrutinee_term : Term) (scrutinee_typ : Term) (scope : Scope) : Result TypeError (Option Inductive) :=
     match con_owner_name scrutinee_term {
         Option.some typ_name =>
             match scope_find_inductive typ_name scope {
@@ -5026,6 +5078,89 @@ def ref_names_class_method (id : Identifier) (scope : Scope) : Bool :=
 /// resolve -- this is the same fix on the path a real qualified
 /// constructor reference actually takes.
 def free_var_declared_typ (resolved_name : NamePath) (sig : Term) (dbg : DebugName) (scope : Scope) : Term :=
+    // A `::`-qualified NAME (`a::AType`) arrives here as one flat dotted
+    // path, because lowering renders a `NameRef.nqn` to a string. Re-split
+    // it and retry through the unique-suffix lookup, so a qualified type
+    // in an annotation position resolves the same way a def reference
+    // does. Without this, `def f (v : a::AType)` was "unknown variable"
+    // even after defs started resolving -- and a qualified constructor
+    // PATTERN (`a::AType.mk x`) needs the type to resolve to reach its own
+    // owner.
+    match split_qualified_npath resolved_name {
+        Option.some qn => free_var_declared_typ_qualified resolved_name qn sig dbg scope,
+        Option.none => free_var_declared_typ_plain resolved_name sig dbg scope,
+    }
+
+/// `free_var_declared_typ`'s qualified tier: try the whole-closure suffix
+/// lookup for the re-split name before falling back to the ordinary path.
+def free_var_declared_typ_qualified (resolved_name : NamePath) (qn : QualifiedName)
+    (sig : Term) (dbg : DebugName) (scope : Scope) : Term :=
+    match scope_find_inductive_qualified qn (scope_globals scope) {
+        ok ind => inductive_declared_kind ind,
+        err _ => free_var_declared_typ_plain resolved_name sig dbg scope,
+    }
+
+/// Re-split a `::`-written name path into its module and name halves.
+///
+/// The name path is ONE segment holding the whole `a::AType` spelling (a
+/// parsed `NameRef.nqn` is rendered flat before it reaches the checker),
+/// so this splits on the last `::` exactly as `split_qualified_identifier`
+/// does for an `Identifier`.
+pub def split_qualified_npath (np : NamePath) : Option QualifiedName :=
+    match np {
+        NamePath.mk ids =>
+            match ids {
+                List.empty => Option.none,
+                List.cons only rest =>
+                    match rest {
+                        List.empty => split_qualified_identifier only,
+                        List.cons _ _ => Option.none,
+                    },
+            },
+    }
+
+/// Whether two spellings of an inductive name denote the SAME declaration:
+/// their last (owner) segment must match, since one side may be the bare
+/// declared name (`AType`) and the other a qualified resolution
+/// (`a::AType`, or the def-side `a.AType`). Comparing the whole rendered
+/// path made one type fail to match itself -- the shape
+/// `check_con_ref_typ` already works around for `ArgKind`/`Cli.ArgKind`
+/// and `test_qualified_and_bare_are_one_type` pins for `Ordering`.
+#[partial]
+def same_inductive_name (a : NamePath) (b : NamePath) : Bool :=
+    match npath_last_identifier a {
+        Option.none => String.beq (show_name_path a) (show_name_path b),
+        Option.some ai => match npath_last_identifier b {
+            Option.none => String.beq (show_name_path a) (show_name_path b),
+            Option.some bi => String.beq (show_identifier ai) (show_identifier bi),
+        },
+    }
+
+#[partial]
+def npath_last_identifier (np : NamePath) : Option Identifier :=
+    match np {
+        NamePath.mk ids => list_last_identifier ids,
+    }
+
+#[partial]
+def list_last_identifier (ids : List Identifier) : Option Identifier :=
+    match ids {
+        List.empty => Option.none,
+        List.cons hd rest => match rest {
+            List.empty => Option.some hd,
+            List.cons _ _ => list_last_identifier rest,
+        },
+    }
+
+/// An inductive's own declared kind (its `Sort`/`Type`), for the type
+/// former's declared type.
+def inductive_declared_kind (ind : Inductive) : Term :=
+    match ind {
+        Inductive.mk _name _params typ _constructors _attrs _vis => typ,
+    }
+
+/// `free_var_declared_typ`'s ordinary (unqualified) tier.
+def free_var_declared_typ_plain (resolved_name : NamePath) (sig : Term) (dbg : DebugName) (scope : Scope) : Term :=
     // A BARE inductive name is a type former, and its type is its declared
     // kind (`Sort 1`, `Sigma`'s `Sort w`). Before this, only applied forms
     // were typed (the app probe); the bare form fell through to the
@@ -5041,7 +5176,7 @@ def free_var_declared_typ (resolved_name : NamePath) (sig : Term) (dbg : DebugNa
                     // giving it the inductive's kind would type `Bool.true`
                     // as a TYPE, which is how `t : F Bool.true` became
                     // `expected Bool, found Prop` in every proofs module.
-                    if String.beq (show_name_path ind_name) (show_name_path resolved_name)
+                    if same_inductive_name ind_name resolved_name
                     then typ
                     else
                         match scope_find_def_sig resolved_name scope {

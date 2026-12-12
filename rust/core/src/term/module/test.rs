@@ -11,6 +11,7 @@ use super::*;
 use crate::core_check_module::type_check_module_decls_new as type_check_module_decls;
 use crate::diag::Severity;
 use crate::parser::parse_file;
+use crate::term::QualifiedName;
 use crate::term::organize_imports::{apply_text_edits, compute_organize_import_edits};
 
 /// Term-level name shorthand — scope keys are `NamePath`s since the
@@ -1261,6 +1262,359 @@ fn test_module_conflict_detection_bare_name_ambiguous() {
   assert!(global.find_ref(&prefixed_a).is_some());
   let prefixed_b = crate::term::NamePath::from(path_b.clone()).append(vec![id("shared_name")]);
   assert!(global.find_ref(&prefixed_b).is_some());
+}
+
+// ─── Two modules, one constructor name: the pattern must name its OWNER ──
+//
+// Two modules may each declare a type, and both types' constructors may
+// share a bare name (`mk` is universal, and any pair of types can collide).
+// `a::AType.mk x` is the spelling that tells them apart, so it has to
+// PARSE and it has to carry its owner into `MatchCase.typ_name` -- a bare
+// `mk` there is indistinguishable between the two types.
+
+/// Every `MatchCase` anywhere in a term, so a test can read the pattern
+/// owners the parser recorded without depending on the term's exact nest.
+fn all_match_cases(term: &crate::term::Term) -> Vec<crate::term::MatchCase> {
+  use crate::term::{Literal, Term};
+  let mut out: Vec<crate::term::MatchCase> = Vec::new();
+  match term {
+    Term::Lit { value } => match value {
+      Literal::Match { value, cases } => {
+        out.extend(cases.iter().cloned());
+        out.extend(all_match_cases(value));
+        for c in cases {
+          out.extend(all_match_cases(&c.value));
+        }
+      }
+      Literal::If { value, then, els } => {
+        out.extend(all_match_cases(value));
+        out.extend(all_match_cases(then));
+        out.extend(all_match_cases(els));
+      }
+      _ => {}
+    },
+    Term::App { fun, arg } => {
+      out.extend(all_match_cases(fun));
+      out.extend(all_match_cases(arg));
+    }
+    Term::Lam { body, .. } => out.extend(all_match_cases(body)),
+    Term::Ann { term, .. } => out.extend(all_match_cases(term)),
+    // A parsed term is wrapped in a `Ctx` at every expression node, so the
+    // walk must see through it or it stops at the def's own outer wrapper.
+    Term::Ctx { term, .. } => out.extend(all_match_cases(term)),
+    _ => {}
+  }
+  out
+}
+
+fn pattern_owners(source: &str) -> Vec<String> {
+  let parsed = parse_file(source.into()).unwrap();
+  let mut owners: Vec<String> = Vec::new();
+  for decl in &parsed.decls {
+    if let crate::term::Decl::Def(d) = &**decl {
+      for c in all_match_cases(&d.term) {
+        if let Some(tn) = &c.typ_name {
+          owners.push(tn.to_string());
+        }
+      }
+    }
+  }
+  owners
+}
+
+/// A qualified constructor PATTERN parses and records its owner.
+///
+/// This is the parse-level half: before the fix `constructor_name` stopped
+/// at the first `::`, so `a::AType.mk x => ...` failed with "expected `(`"
+/// and the qualifier was lost when a dotted `AType.mk` did parse.
+#[test]
+fn test_qualified_constructor_pattern_records_its_owner() {
+  let owners = pattern_owners(
+    r#"
+    def pick (v : I64) : I64 :=
+      match v { a::AType.mk x => x, b::AType.mk _ n => n }
+    "#,
+  );
+  assert!(
+    owners
+      .iter()
+      .any(|o| o.contains("a") && o.contains("AType")),
+    "expected a's AType among the pattern owners: {owners:?}"
+  );
+  assert!(
+    owners
+      .iter()
+      .any(|o| o.contains("b") && o.contains("AType")),
+    "expected b's AType among the pattern owners: {owners:?}"
+  );
+}
+
+/// The BARE pattern still records no owner, so the ordinary single-type
+/// shape is unchanged (`MatchCase.typ_name` stays `Option::none` until the
+/// checker resolves it).
+#[test]
+fn test_bare_constructor_pattern_has_no_owner() {
+  let owners = pattern_owners("def pick (v : I64) : I64 := match v { mk x => x }");
+  assert!(
+    owners.is_empty(),
+    "a bare pattern must carry no owner: {owners:?}"
+  );
+}
+
+// ─── Two modules, one bare def name: each resolves by its OWN path ──────
+//
+// Every declaration has a unique qualified name, so two modules may each
+// declare `only_here` and a consumer may reach either one. This is the
+// ACCEPTING sibling of `test_module_conflict_detection_bare_name_ambiguous`
+// below: that row pins the (documented) case where a THIRD file reaches the
+// shared bare name with no qualification, this one pins that qualifying the
+// name resolves each module's own declaration and does not report
+// `AmbiguousName`.
+
+/// Two modules declaring the same bare def name are both reachable by their
+/// qualified paths, with no ambiguity between them.
+#[test]
+fn test_same_def_name_in_two_modules_resolves_by_path() {
+  let path_a = ModulePath::new(vec![id("mote"), id("a")]);
+  let path_b = ModulePath::new(vec![id("mote"), id("b")]);
+  let consumer = ModulePath::new(vec![id("mote"), id("c")]);
+  let mut loaded = default_modules().unwrap();
+  loaded.add_module(module_at(path_a.clone(), "pub def only_here : I64 := 1"));
+  loaded.add_module(module_at(path_b.clone(), "pub def only_here : I64 := 2"));
+  // The CONSUMER imports both modules. `qualified_refs` is populated from a
+  // module's own `use` lines (see `Module::find_qualified_ref`), which is
+  // the only way a qualified reference is supposed to resolve -- naming an
+  // unimported module's path is not a licence.
+  loaded.add_module(module_at(
+    consumer.clone(),
+    "use mote::a {only_here}\nuse mote::b {only_here}\n",
+  ));
+
+  // Each qualified path resolves to ITS OWN module's declaration -- not to
+  // the other's, and not to `AmbiguousName`.
+  let loaded_scopes = loaded.scopes();
+  let global = loaded_scopes
+    .global(&consumer)
+    .expect("consumer scope should exist");
+  // A `NameRef::Qn` is `module::name`, so `find_qualified_ref` is the
+  // lookup a qualified reference actually takes.
+  let qa = QualifiedName::new(path_a.clone(), npt("only_here"));
+  let qb = QualifiedName::new(path_b.clone(), npt("only_here"));
+  let found_a = global.find_qualified_ref(&qa);
+  let found_b = global.find_qualified_ref(&qb);
+  assert!(found_a.is_some(), "a::only_here must resolve: {qa}");
+  assert!(found_b.is_some(), "b::only_here must resolve: {qb}");
+  // Distinctness: each ref carries the module it was declared in, so a
+  // resolution that silently picked the other module's def would show the
+  // wrong owner here.
+  assert_eq!(
+    found_a.unwrap().declared_in(),
+    &path_a,
+    "a::only_here came from a"
+  );
+  assert_eq!(
+    found_b.unwrap().declared_in(),
+    &path_b,
+    "b::only_here came from b"
+  );
+}
+
+/// The ACCEPTING half of the pair above: two modules may declare the same
+/// bare name as long as each reference is unambiguous.
+///
+/// This is the shape the compiler's own corpus is full of (`list_contains`
+/// declared in both `lang::module` and `string`) and the one qualification
+/// exists to make safe: each declaration keeps a unique `module::name`, so
+/// the bare-name collision is only a problem for a reference that cannot be
+/// attributed. The test above pins that a THIRD file naming the ambiguous
+/// bare spelling is rejected; this one pins that the two DECLARING files
+/// still resolve their own `shared_name` -- a name each of them reaches
+/// with no `use` line at all, because it is local.
+#[test]
+fn test_same_bare_name_in_two_modules_each_resolves_its_own() {
+  let loaded = default_modules().unwrap();
+
+  let path_a = ModulePath::top("test_samename_a");
+  let parsed_a = parse_file(
+    r#"
+    pub def shared_name : I64 := 1
+    pub def from_a : I64 := shared_name
+    "#
+    .into(),
+  )
+  .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
+  let mut loaded = loaded;
+  loaded.add_module(module(
+    path_a.clone(),
+    ParsedModule {
+      decls: decls_a,
+      module_doc: None,
+    },
+  ));
+
+  let path_b = ModulePath::top("test_samename_b");
+  let parsed_b = parse_file(
+    r#"
+    pub def shared_name : I64 := 2
+    pub def from_b : I64 := shared_name
+    "#
+    .into(),
+  )
+  .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
+  loaded.add_module(module(
+    path_b.clone(),
+    ParsedModule {
+      decls: decls_b,
+      module_doc: None,
+    },
+  ));
+
+  let loaded_scopes = loaded.scopes();
+
+  // Within its OWN module, the bare spelling is not ambiguous: it names the
+  // local declaration, so both modules' bodies type-check against their own
+  // value. This is what makes the pair legal in the first place.
+  let global_a = loaded_scopes.global(&path_a).expect("scope should exist");
+  let global_b = loaded_scopes.global(&path_b).expect("scope should exist");
+  assert!(global_a.find_any_ref(&npt("shared_name"), &sort1()).is_ok());
+  assert!(global_b.find_any_ref(&npt("shared_name"), &sort1()).is_ok());
+
+  // A module's own scope holds its own declarations plus the modules it
+  // `use`s, so the two-declarer view belongs to a CONSUMER: `c` uses both by
+  // module (no brace item, which would be the ambiguity pinned above) and
+  // reaches each through the `::`-qualified spelling. Both must resolve, to
+  // DISTINCT definitions.
+  let path_c = ModulePath::top("test_samename_c");
+  let parsed_c = parse_file(&format!(
+    r#"
+    use {a}
+    use {b}
+    pub def sum_both : I64 := 0
+    "#,
+    a = path_a.as_str().unwrap(),
+    b = path_b.as_str().unwrap(),
+  ))
+  .unwrap();
+  let decls_c = type_check_module_decls(&path_c, parsed_c.decls, &loaded).unwrap();
+  loaded.add_module(module(
+    path_c.clone(),
+    ParsedModule {
+      decls: decls_c,
+      module_doc: None,
+    },
+  ));
+
+  let loaded_scopes = loaded.scopes();
+  let global_c = loaded_scopes.global(&path_c).expect("scope should exist");
+  let qn_a = QualifiedName {
+    module: path_a.clone(),
+    name: npt("shared_name"),
+  };
+  let qn_b = QualifiedName {
+    module: path_b.clone(),
+    name: npt("shared_name"),
+  };
+  let def_a = global_c.find_qualified_ref(&qn_a).expect("a's own def");
+  let def_b = global_c.find_qualified_ref(&qn_b).expect("b's own def");
+  // The two are distinct definitions, not one shared entry: their bodies are
+  // the literals each module wrote.
+  assert_ne!(
+    format!("{:?}", def_a.term),
+    format!("{:?}", def_b.term),
+    "the two same-named defs must keep their own bodies"
+  );
+}
+
+/// A same-named TYPE in two modules, each module constructing and matching
+/// its own -- the shape that produced `type mismatch: expected
+/// pair::alpha::Shape, found Shape` before the spellings were compared by
+/// resolution rather than by last dotted segment.
+///
+/// The host has its own scope model, so this pins the same invariant on this
+/// side: two modules' `Holder` types are two distinct inductives, each
+/// reachable by its own qualified name, and neither shadows the other.
+#[test]
+fn test_same_named_type_in_two_modules_stays_distinct() {
+  let loaded = default_modules().unwrap();
+
+  let path_a = ModulePath::top("test_sametype_a");
+  let parsed_a = parse_file(
+    r#"
+    pub type Holder { mk (x : I64) }
+    pub def make_a : Holder := Holder.mk 1
+    "#
+    .into(),
+  )
+  .unwrap();
+  let decls_a = type_check_module_decls(&path_a, parsed_a.decls, &loaded).unwrap();
+  let mut loaded = loaded;
+  loaded.add_module(module(
+    path_a.clone(),
+    ParsedModule {
+      decls: decls_a,
+      module_doc: None,
+    },
+  ));
+
+  let path_b = ModulePath::top("test_sametype_b");
+  let parsed_b = parse_file(
+    r#"
+    pub type Holder { mk (y : String) }
+    pub def make_b : Holder := Holder.mk "b"
+    "#
+    .into(),
+  )
+  .unwrap();
+  let decls_b = type_check_module_decls(&path_b, parsed_b.decls, &loaded).unwrap();
+  loaded.add_module(module(
+    path_b.clone(),
+    ParsedModule {
+      decls: decls_b,
+      module_doc: None,
+    },
+  ));
+
+  let loaded_scopes = loaded.scopes();
+  let global_a = loaded_scopes.global(&path_a).expect("scope should exist");
+  let global_b = loaded_scopes.global(&path_b).expect("scope should exist");
+
+  // Each module resolves its OWN `Holder` -- the bare spelling is local, so
+  // neither shadows the other, and each keeps its own constructor fields.
+  // A merge or an overwrite (the failure mode when two declarers share a
+  // bare key) would show up as one of these field lists.
+  let holder_a = global_a
+    .find_inductive(&npt("Holder"))
+    .expect("a's own Holder");
+  let holder_b = global_b
+    .find_inductive(&npt("Holder"))
+    .expect("b's own Holder");
+  assert_eq!(holder_a.constructors().len(), 1);
+  assert_eq!(holder_b.constructors().len(), 1);
+  let fields = |ind: &crate::term::Inductive| -> Vec<String> {
+    ind.constructors()[0]
+      .params
+      .iter()
+      .map(|p| p.name.to_string())
+      .collect()
+  };
+  assert_eq!(
+    fields(holder_a),
+    vec!["x"],
+    "a's Holder keeps its own field"
+  );
+  assert_eq!(
+    fields(holder_b),
+    vec!["y"],
+    "b's Holder keeps its own field"
+  );
+
+  // Both modules' own `make_*` values type-checked above, which is the
+  // end-to-end statement: constructing `Holder.mk` in a module that declares
+  // one resolves to that module's type even when a sibling declares another.
+  assert!(global_a.find_any_ref(&npt("make_a"), &sort1()).is_ok());
+  assert!(global_b.find_any_ref(&npt("make_b"), &sort1()).is_ok());
 }
 
 // --- Visibility (`pub`/`priv`) enforcement ---

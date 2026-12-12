@@ -1191,6 +1191,82 @@ pub def scope_find_inductive (name : NamePath) (s : Scope) : Result ScopeError I
             }
     }
 
+/// Look an inductive up under a `::`-qualified spelling whose module half
+/// may be a SUFFIX of the declaring module (`a::AType` for
+/// `atypes.a::AType`), with the same unique-only rule
+/// `resolve_def_in_scope_by_module` applies to defs.
+///
+/// Separate from `scope_find_inductive` because a `let` cannot sit inside a
+/// `match … with { … }` arm; the caller re-splits and calls this.
+pub def scope_find_inductive_qualified (qn : QualifiedName) (g : ScopeData) : Result ScopeError Inductive :=
+    match find_inductives_by_module_suffix (name_map_values g.inductives) qn {
+        List.empty =>
+            err (ScopeError.inductive_not_found (NamePath.mk (List.append (module_ids_of qn.qmod) (npath_ids_of qn.qname)))),
+        List.cons only more =>
+            match more {
+                List.empty => ok only,
+                List.cons _ _ =>
+                    err (ScopeError.ambiguous_name (NameRef.nqn qn)
+                        (List.map inductive_name_of (List.cons only more))),
+            },
+    }
+
+#[partial]
+def find_inductives_by_module_suffix (inds : List Inductive) (qn : QualifiedName) : List Inductive :=
+    match inds {
+        List.empty => List.empty,
+        List.cons ind rest =>
+            match ind {
+                Inductive.mk name _params _typ _constructors _attrs _vis =>
+                    let hit := if String.beq (show_name_path name) (show_name_path qn.qname)
+                        && inductive_module_is_suffix qn.qmod name
+                        then List.cons ind List.empty
+                        else List.empty in
+                    List.append hit (find_inductives_by_module_suffix rest qn),
+            },
+    }
+
+/// Whether `name`'s leading segments (everything but the final name
+/// segment) end with `short`. `Inductive.name` is the full path the
+/// inductive registered under.
+def inductive_module_is_suffix (short : ModulePath) (name : NamePath) : Bool :=
+    match name {
+        NamePath.mk ids =>
+            match ids {
+                List.empty => false,
+                List.cons _ _ =>
+                    let mod_ids : List Identifier := npath_init_of ids in
+                    module_path_is_suffix short (ModulePath.mk mod_ids),
+            },
+    }
+
+#[partial]
+def module_ids_of (mp : ModulePath) : List Identifier :=
+    match mp { ModulePath.mk ids => ids }
+
+#[partial]
+def npath_ids_of (np : NamePath) : List Identifier :=
+    match np { NamePath.mk ids => ids }
+
+/// Every segment but the last, in order.
+#[partial]
+def npath_init_of (ids : List Identifier) : List Identifier :=
+    match ids {
+        List.empty => List.empty,
+        List.cons _ rest => match rest {
+            List.empty => List.empty,
+            List.cons _ _ => List.cons (list_head_of ids) (npath_init_of rest),
+        },
+    }
+
+#[partial]
+def list_head_of (ids : List Identifier) : Identifier :=
+    match ids { List.empty => Identifier.id "", List.cons hd _ => hd }
+
+#[partial]
+def inductive_name_of (ind : Inductive) : NamePath :=
+    match ind { Inductive.mk name _ _ _ _ _ => name }
+
 // --- scope_find_class: the real `Class` (params/constraints/ordered
 // methods), by name -- distinct from `scope_find_class_def_by_name`
 // below, which finds one already-flattened `ScopeClassDef` (a single
@@ -1597,7 +1673,132 @@ def resolve_def_in_scope_by_module (qn : QualifiedName) (s : Scope) : Result Sco
     let g : ScopeData := scope_globals s in
     match find_def_by_module_and_name (name_map_values g.def_refs) qn {
         Option.some d => ok d,
-        Option.none => err (ScopeError.name_not_found (NameRef.nqn qn)),
+        Option.none => resolve_by_module_suffix (name_map_values g.def_refs) qn,
+    }
+
+/// The suffix tier of `resolve_def_in_scope_by_module`. Split out because
+/// a `match … with { … }` arm cannot carry a `let` of its own here.
+///
+/// The module half of a qualified reference may be a SUFFIX of the real
+/// path: `a::AType` is how a caller names `atypes::a`'s `AType`, and a
+/// qualified constructor pattern (`a::AType.mk`) inherits the same
+/// spelling. Requiring the exact path made the short spelling "unknown
+/// variable" while the long one worked, so two same-named types could be
+/// declared but not referred to by the name the source writes.
+///
+/// Unique-only, deliberately: two motes both exporting `a::x` make the
+/// suffix genuinely ambiguous, and guessing one would be a silent
+/// wrong-target resolution -- the exact failure mode the by-module tier
+/// exists to prevent. An ambiguous suffix reports the candidates.
+def resolve_by_module_suffix (defs : List ScopeDef) (qn : QualifiedName) : Result ScopeError ScopeDef :=
+    match find_defs_by_module_suffix defs qn {
+        List.empty => err (ScopeError.name_not_found (NameRef.nqn qn)),
+        List.cons only more =>
+            match more {
+                List.empty => ok only,
+                List.cons _ _ =>
+                    err (ScopeError.ambiguous_name (NameRef.nqn qn)
+                        (List.map scope_def_module_npath (List.cons only more))),
+            },
+    }
+
+/// A module path in `NamePath` form, for the ambiguity candidates (the
+/// error type carries `NamePath`s, not module paths).
+def scope_def_module_npath (d : ScopeDef) : NamePath :=
+    match d {
+        { module := mp, .. } => match mp { ModulePath.mk ids => NamePath.mk ids },
+    }
+
+#[partial]
+def npath_last_identifier (np : NamePath) : Option Identifier :=
+    match np {
+        NamePath.mk ids => list_last_identifier_of ids,
+    }
+
+#[partial]
+def list_last_identifier_of (ids : List Identifier) : Option Identifier :=
+    match ids {
+        List.empty => Option.none,
+        List.cons hd rest => match rest {
+            List.empty => Option.some hd,
+            List.cons _ _ => list_last_identifier_of rest,
+        },
+    }
+
+/// A module path is a SUFFIX of another when it is a proper tail of it:
+/// `[a]` of `[atypes, a]`, `[atypes, a]` of itself. Not "equal", because
+/// the exact case is `find_def_by_module_and_name`'s tier.
+def module_path_is_suffix (short : ModulePath) (long_ : ModulePath) : Bool :=
+    match short {
+        ModulePath.mk sids =>
+            match long_ {
+                ModulePath.mk lids =>
+                    let slen := List.length sids in
+                    let llen := List.length lids in
+                    if I64.gt slen llen
+                    then false
+                    else identifier_lists_suffix sids lids (llen - slen),
+            },
+    }
+
+/// Whether `sids` appears as the TAIL of `lids`, starting `offset`
+/// segments in. Written by walking both lists rather than `List.drop`
+/// (which this prelude does not have) and comparing, so it costs one pass.
+#[partial]
+def identifier_lists_suffix (sids : List Identifier) (lids : List Identifier) (offset : I64) : Bool :=
+    if I64.lt offset 1
+    then identifiers_equal sids lids
+    else match lids {
+        List.empty => false,
+        List.cons _ rest => identifier_lists_suffix sids rest (offset - 1),
+    }
+
+#[partial]
+def identifiers_equal (a : List Identifier) (b : List Identifier) : Bool :=
+    match a {
+        List.empty => match b { List.empty => true, List.cons _ _ => false },
+        List.cons ah at => match b {
+            List.empty => false,
+            List.cons bh bt => if String.beq (show_identifier ah) (show_identifier bh)
+                then identifiers_equal at bt
+                else false,
+        },
+    }
+
+/// Every def whose (module, name) matches `qn`, with the module matched by
+/// SUFFIX (see `resolve_def_in_scope_by_module`).
+///
+/// The name half compares on the LAST segment, because a registered name is
+/// the module-QUALIFIED spelling (`m::a::only_here`, from
+/// `qualify_modules`) while a reference's name half is the bare
+/// `only_here`. The exact-path tier above compares rendered paths and is
+/// reached first; this tier exists for the short MODULE half, so it must not
+/// also require the long NAME half.
+#[partial]
+def find_defs_by_module_suffix (defs : List ScopeDef) (qn : QualifiedName) : List ScopeDef :=
+    match defs {
+        List.empty => List.empty,
+        List.cons sd rest =>
+            let here := if scope_def_name_matches sd qn
+                && module_path_is_suffix qn.qmod sd.module
+                then List.cons sd List.empty
+                else List.empty in
+            List.append here (find_defs_by_module_suffix rest qn),
+    }
+
+/// Whether a registered def's name ends with the reference's name half,
+/// compared on the LAST segment (`m::a::only_here` vs `only_here`).
+def scope_def_name_matches (sd : ScopeDef) (qn : QualifiedName) : Bool :=
+    match sd {
+        { name := np, .. } =>
+            match npath_last_identifier np {
+                Option.none => String.beq (show_name_path sd.name) (show_name_path qn.qname),
+                Option.some last_ =>
+                    match npath_last_identifier qn.qname {
+                        Option.none => String.beq (show_name_path sd.name) (show_name_path qn.qname),
+                        Option.some want => String.beq (show_identifier last_) (show_identifier want),
+                    },
+            },
     }
 
 /// Linear scan over the rendered-key entries -- the flat-scope model

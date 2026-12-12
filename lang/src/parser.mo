@@ -881,7 +881,7 @@ def lam_parsed_params_loop (pps : List ParsedParam) (body : ParseTerm) : ParseTe
                             let bare_name : Identifier := Identifier.id "" in
                             let binders : List Identifier := field_pattern_binder_names fp in
                             let some_fp : Option FieldPattern := Option.some fp in
-                            let case_ : ParseMatchCase := ParseMatchCase.mk bare_name binders body some_fp in
+                            let case_ : ParseMatchCase := ParseMatchCase.mk bare_name binders body some_fp Option.none in
                             let cases : List ParseMatchCase := List.cons case_ List.empty in
                             let scrutinee : ParseTerm := pt_var (NameRef.nid name) in
                             let wrapped : ParseTerm := pt_lit (ParseLiteral.match_ scrutinee cases) in
@@ -7352,42 +7352,131 @@ def match_case_try_bare_field_pattern (r : ParseResult Text FieldPattern) (orig 
         success rem fp =>
             let bare_name : Identifier := Identifier.id "" in
             match_case_field_pattern_arrow (tag "=>" (skip_docstrings (skip_spaces rem))) bare_name fp,
-        fail _ => match_case_name (dotted_identifier (skip_docstrings (skip_spaces orig)))
+        fail _ => match_case_name (match_case_name_parts (skip_docstrings (skip_spaces orig)))
+    }
+
+/// `a::AType.mk` / `a::AType` as a qualified path: the `::`-chain split at
+/// its last segment (module half first), each half re-split on `.`.
+pub def parse_qualified_path_test (s : String) : Option (Pair ModulePath NamePath) :=
+    match qualified_variable (Text.of_string s) {
+        success rem nref =>
+            match nref {
+                NameRef.nqn qn => Option.some (Pair.pair qn.qmod qn.qname),
+                _ => Option.none,
+            },
+        fail _ => Option.none,
     }
 
 #[partial]
 def match_case_field_pattern_arrow (r : ParseResult Text String) (name : Identifier) (fp : FieldPattern) : ParseResult Text ParseMatchCase :=
+    match_case_field_pattern_arrow_typed r name fp Option.none
+
+#[partial]
+def match_case_field_pattern_arrow_typed (r : ParseResult Text String) (name : Identifier) (fp : FieldPattern)
+    (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
         success rem _ =>
             let binders : List Identifier := field_pattern_binder_names fp in
-            match_case_field_pattern_body (expression (skip_docstrings (skip_spaces rem))) name binders fp,
+            match_case_field_pattern_body_typed (expression (skip_docstrings (skip_spaces rem))) name binders fp owner,
         fail e => fail e
     }
 
 #[partial]
 def match_case_field_pattern_body (r : ParseResult Text ParseTerm) (name : Identifier) (binders : List Identifier) (fp : FieldPattern) : ParseResult Text ParseMatchCase :=
+    match_case_field_pattern_body_typed r name binders fp Option.none
+
+#[partial]
+def match_case_field_pattern_body_typed (r : ParseResult Text ParseTerm) (name : Identifier) (binders : List Identifier)
+    (fp : FieldPattern) (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
         success rem body =>
             let some_fp : Option FieldPattern := Option.some fp in
-            success (match_case_tail rem) (ParseMatchCase.mk name binders body some_fp),
+            success (match_case_tail rem) (ParseMatchCase.mk name binders body some_fp owner),
         fail e => fail e
     }
 
-/// A match case's constructor may be written qualified with its type name
-/// (`Identifier.id as => ...`) or bare (`id as => ...`) — both are common
-/// in practice. Constructors are stored and looked up by their bare name
-/// alone (`InductConstructor.mk`'s own `name` is never type-prefixed, see
-/// `type_cons_*`), so only the last dotted segment is kept; the type-name
-/// qualifier, if present, is accepted but not otherwise meaningful here.
-/// Previously a bare `identifier` was used, so ANY qualified constructor
-/// pattern failed to parse at all — this blocked lang/types.mo itself
-/// (`match a { Identifier.id as => ... }`), a self-hosting blocker.
+/// A match case's constructor name, in either spelling:
+///
+///   * `AType.mk`    -- dotted, owner-qualified
+///   * `a::AType.mk` -- module- AND owner-qualified
+///   * `mk`          -- bare
+///
+/// Returns the constructor's own names plus its OWNER (the type, with any
+/// written module qualifier) when a qualifier was written. A `::` prefix is
+/// the ONLY way to name the owner across modules: `dotted_identifier` stops
+/// at the first `::` and the whole dotted chain is read first, so
+/// `a::AType.mk` used to fail here with "expected `(`", and the dotted
+/// qualifier was dropped -- two modules declaring the same type name could
+/// not be destructured at all.
+///
+/// The owner EXCLUDES the constructor's own name: `a::AType.mk`'s owner is
+/// `a::AType`, matching what `MatchCase.typ_name` holds everywhere else.
 #[partial]
-def match_case_name (r : ParseResult Text (List String)) : ParseResult Text ParseMatchCase :=
+def match_case_name_parts (input : Text) : ParseResult Text (Pair (List String) (Option NamePath)) :=
+    // A DOTTED chain is tried first, but only if no `::` follows it: the
+    // dotted reader succeeds greedily on the FIRST segment of
+    // `a::AType.mk`, leaving `::AType.mk` unparsed behind it (which then
+    // surfaced as "expected `(`" at the leftover). A `::` after the chain
+    // means the source is qualified, so hand it to the qualified reader.
+    match dotted_identifier input {
+        success rem ids =>
+            match tag "::" rem {
+                success _ _ => match_qualified_case_name input,
+                fail _ => success rem (Pair.pair ids Option.none),
+            },
+        fail _ => match_qualified_case_name input,
+    }
+
+#[partial]
+def match_qualified_case_name (input : Text) : ParseResult Text (Pair (List String) (Option NamePath)) :=
+    match qualified_variable input {
+        success rem nref =>
+            match nref {
+                NameRef.nqn qn =>
+                    // The last segment of the `::` chain leads the NAME half,
+                    // and the dotted tail after it is part of that name
+                    // (`a::AType.mk` -> qname `[AType, mk]`), which
+                    // `qualified_variable` itself already consumed.
+                    match qn.qname {
+                        NamePath.mk nids =>
+                            let owner : NamePath :=
+                                NamePath.mk (List.append (module_ids_of qn.qmod) (npath_init_of nids)) in
+                            success rem (Pair.pair (List.map show_identifier nids) (Option.some owner)),
+                    },
+                _ => fail (ParseError.custom "not a qualified constructor" rem),
+            },
+        fail e => fail e,
+    }
+
+/// A `ModulePath`'s segments, for splicing onto a name path.
+#[partial]
+def module_ids_of (mp : ModulePath) : List Identifier :=
+    match mp { ModulePath.mk ids => ids }
+
+#[partial]
+def npath_ids_of (np : NamePath) : List Identifier :=
+    match np { NamePath.mk ids => ids }
+
+/// Every segment but the last, in order.
+#[partial]
+def npath_init_of (ids : List Identifier) : List Identifier :=
+    match ids {
+        List.empty => List.empty,
+        List.cons hd rest => match rest {
+            List.empty => List.empty,
+            List.cons _ _ => List.cons hd (npath_init_of rest),
+        },
+    }
+
+#[partial]
+def match_case_name (r : ParseResult Text (Pair (List String) (Option NamePath))) : ParseResult Text ParseMatchCase :=
     match r {
-        success rem names =>
-            let name : Identifier := Identifier.id (list_last_or "" names) in
-            match_case_try_named_field_pattern (field_pattern_parser rem) rem name,
+        success rem parts =>
+            match parts {
+                Pair.pair names owner =>
+                    let name : Identifier := Identifier.id (list_last_or "" names) in
+                    match_case_try_named_field_pattern_typed (field_pattern_parser rem) rem name owner,
+            },
         fail e => fail e
     }
 
@@ -7399,15 +7488,25 @@ def match_case_name (r : ParseResult Text (List String)) : ParseResult Text Pars
 /// always safe.
 #[partial]
 def match_case_try_named_field_pattern (r : ParseResult Text FieldPattern) (orig : Text) (name : Identifier) : ParseResult Text ParseMatchCase :=
+    match_case_try_named_field_pattern_typed r orig name Option.none
+
+/// `match_case_try_named_field_pattern` carrying the constructor's written
+/// owner (`a::AType` from `a::AType.mk`) through to the case it builds.
+/// The owner is what tells two same-named types' constructors apart, so
+/// dropping it here is what made a qualified pattern useless even once it
+/// parsed.
+#[partial]
+def match_case_try_named_field_pattern_typed (r : ParseResult Text FieldPattern) (orig : Text)
+    (name : Identifier) (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
-        success rem fp => match_case_field_pattern_arrow (tag "=>" (skip_docstrings (skip_spaces rem))) name fp,
+        success rem fp => match_case_field_pattern_arrow_typed (tag "=>" (skip_docstrings (skip_spaces rem))) name fp owner,
         fail _ =>
             // A guard's `if` sits exactly here, before the positional
             // binder list would try to parse it as an identifier. Report
             // it at the guard, not as a later `=>` failure.
             if is_guard_start (skip_spaces orig)
             then fail (ParseError.custom "match guards are not supported (write an `if` before the match, or a helper def)" (skip_spaces orig))
-            else match_case_args (match_case_arg_names orig) name
+            else match_case_args_typed (match_case_arg_names orig) name owner
     }
 
 /// Last element of a non-empty `List String`, or `default` if empty.
@@ -7457,6 +7556,11 @@ def is_guard_start (input : Text) : Bool :=
 
 #[partial]
 def match_case_args (r : ParseResult Text (List String)) (name : Identifier) : ParseResult Text ParseMatchCase :=
+    match_case_args_typed r name Option.none
+
+#[partial]
+def match_case_args_typed (r : ParseResult Text (List String)) (name : Identifier)
+    (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
         // `skip_docstrings (skip_spaces rem)` -- a comment can sit right
         // before `=>` too (documenting a case's binder args), not only
@@ -7464,7 +7568,7 @@ def match_case_args (r : ParseResult Text (List String)) (name : Identifier) : P
         success rem names =>
             if is_guard_start rem
             then fail (ParseError.custom "match guards are not supported (write an `if` before the match, or a helper def)" rem)
-            else match_case_arrow (tag "=>" (skip_docstrings (skip_spaces rem))) name (id_list_of names),
+            else match_case_arrow_typed (tag "=>" (skip_docstrings (skip_spaces rem))) name (id_list_of names) owner,
         fail e => fail e
     }
 
@@ -7490,6 +7594,11 @@ def id_list_of (names : List String) : List Identifier :=
 /// never a parse error), but fails to self-hosted-typecheck.
 #[partial]
 def match_case_arrow (r : ParseResult Text String) (name : Identifier) (args : List Identifier) : ParseResult Text ParseMatchCase :=
+    match_case_arrow_typed r name args Option.none
+
+#[partial]
+def match_case_arrow_typed (r : ParseResult Text String) (name : Identifier) (args : List Identifier)
+    (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
         // `skip_docstrings (skip_spaces rem)`, not bare `skip_spaces rem`
         // -- a `//`/`///` comment right after `=>`, before the arm's body
@@ -7497,7 +7606,7 @@ def match_case_arrow (r : ParseResult Text String) (name : Identifier) (args : L
         // to be taken), must be skipped like whitespace here too, same as
         // `match_cases_parse`'s own comment-between-arms fix elsewhere in
         // this file.
-        success rem _ => match_case_body (expression (skip_docstrings (skip_spaces rem))) name args,
+        success rem _ => match_case_body_typed (expression (skip_docstrings (skip_spaces rem))) name args owner,
         fail e => fail e
     }
 
@@ -7509,10 +7618,15 @@ def match_case_arrow (r : ParseResult Text String) (name : Identifier) (args : L
 /// bind them as locals, and by `lang/pretty.mo`'s printer).
 #[partial]
 def match_case_body (r : ParseResult Text ParseTerm) (name : Identifier) (args : List Identifier) : ParseResult Text ParseMatchCase :=
+    match_case_body_typed r name args Option.none
+
+#[partial]
+def match_case_body_typed (r : ParseResult Text ParseTerm) (name : Identifier) (args : List Identifier)
+    (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
         success rem body =>
             let no_fp : Option FieldPattern := Option.none in
-            success (match_case_tail rem) (ParseMatchCase.mk name args body no_fp),
+            success (match_case_tail rem) (ParseMatchCase.mk name args body no_fp owner),
         fail e => fail e
     }
 
@@ -9714,7 +9828,7 @@ def test_match_case_arg_names_captured : Bool :=
 #[partial]
 def match_case_has_two_args (mc : ParseMatchCase) : Bool :=
     match mc {
-        ParseMatchCase.mk _name args _body _fp =>
+        ParseMatchCase.mk { args, .. } =>
             match args {
                 List.cons a1 rest1 =>
                     match rest1 {
@@ -9745,7 +9859,7 @@ def test_match_case_body_resolves_bound_name : Bool :=
 #[partial]
 def match_case_body_var_is_bound (mc : ParseMatchCase) : Bool :=
     match mc {
-        ParseMatchCase.mk _name args body _fp =>
+        ParseMatchCase.mk { args, body, .. } =>
             // A name-resolution assertion: lower under the arm's own
             // pattern binders, exactly as `lower_parse_match_case` does.
             match (lower_parse_term (lower_ctx_bind_all args lower_ctx_bare) body) {
@@ -9772,8 +9886,9 @@ def test_match_case_bare_field_pattern : Bool :=
 #[partial]
 def match_case_is_bare_with_two_fields (mc : ParseMatchCase) : Bool :=
     match mc {
-        ParseMatchCase.mk name args _body fp =>
+        ParseMatchCase.mk { name, args, field_pattern, .. } =>
             Similar.similar name (Identifier.id "")
+                && (match field_pattern { Option.none => true, Option.some _ => false })
                 && match args {
                     List.cons a1 rest1 =>
                         match rest1 {
@@ -9785,9 +9900,9 @@ def match_case_is_bare_with_two_fields (mc : ParseMatchCase) : Bool :=
                         },
                     List.empty => false,
                 }
-                && match fp {
-                    Option.some field_pattern =>
-                        match field_pattern {
+                && match field_pattern {
+                    Option.some fp =>
+                        match fp {
                             FieldPattern.mk fields rest =>
                                 Bool.not rest
                                     && match fields {
@@ -9822,8 +9937,8 @@ def test_match_case_bare_field_pattern_rename_and_rest : Bool :=
 #[partial]
 def match_case_field_pattern_rename_and_rest (mc : ParseMatchCase) : Bool :=
     match mc {
-        ParseMatchCase.mk _name _args _body fp =>
-            match fp {
+        ParseMatchCase.mk { field_pattern, .. } =>
+            match field_pattern {
                 Option.some field_pattern =>
                     match field_pattern {
                         FieldPattern.mk fields rest =>
@@ -9845,11 +9960,11 @@ def test_match_case_bare_field_pattern_empty : Bool :=
         success rem out =>
             String.beq (Text.rest rem) "" &&
             match out {
-                ParseMatchCase.mk _name args _body fp =>
+                ParseMatchCase.mk { args, field_pattern, .. } =>
                     (match args { List.empty => true, _ => false })
-                        && match fp {
-                            Option.some field_pattern =>
-                                match field_pattern {
+                        && match field_pattern {
+                            Option.some fp =>
+                                match fp {
                                     FieldPattern.mk fields rest =>
                                         Bool.not rest && (match fields { List.empty => true, _ => false }),
                                 },
@@ -9879,10 +9994,10 @@ def test_match_case_positional_still_unaffected_by_field_pattern_grammar : Bool 
 #[partial]
 def match_case_positional_has_no_field_pattern (mc : ParseMatchCase) : Bool :=
     match mc {
-        ParseMatchCase.mk name args _body fp =>
+        ParseMatchCase.mk { name, args, field_pattern, .. } =>
             Similar.similar name (Identifier.id "some")
                 && (match args { List.cons a1 rest => Similar.similar a1 (Identifier.id "a") && (match rest { List.empty => true, _ => false }), List.empty => false })
-                && (match fp { Option.none => true, Option.some _ => false })
+                && (match field_pattern { Option.none => true, Option.some _ => false })
     }
 
 // -------------------------------------------------------------------

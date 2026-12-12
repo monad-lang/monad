@@ -947,7 +947,85 @@ def test_a_flat_qualified_spelling_with_the_wrong_module_does_not_fall_back : Bo
         err _ => true
     }
 
-// --- A placeholder is a WEAK carrier, never a dropped one ---
+// --- A qualified reference may name a module-path SUFFIX ---
+//
+// `a::AType` is how a caller in another module names `m::a`'s `AType`, and
+// the same spelling appears in a qualified constructor pattern
+// (`a::AType.mk x => ...`). Requiring the EXACT module path made the short
+// spelling "unknown variable" while the long one worked, so two modules
+// declaring the same type name could be declared but never referred to by
+// the name the source writes.
+
+/// The suffix tests' shared fixture builders.
+///
+/// The name is QUALIFIED (`m::a::only_here`), which is what the loader
+/// produces: `qualify_modules` rewrites every declaration to its
+/// module-qualified spelling before the scope is built, and `def_refs` is
+/// keyed by that qualified name. Two modules' same-named defs therefore
+/// occupy distinct keys; registering them under one bare name would model a
+/// collision the real loader never creates.
+def suffix_mk_path (owner : List String) : ModulePath :=
+    ModulePath.mk (List.map (fn (s : String) => Identifier.id s) owner)
+
+def suffix_qualified_name (owner : List String) (name : String) : NamePath :=
+    NamePath.mk (List.map (fn (s : String) => Identifier.id s) (List.append owner (List.cons name List.empty)))
+
+def suffix_def_in (owner : List String) (name : String) : ScopeDef := {
+    name := suffix_qualified_name owner name,
+    module := suffix_mk_path owner,
+    sig := Term.hole,
+    body := Term.hole,
+    vis := Visibility.package_private,
+}
+
+def suffix_scope_of (sd : ScopeData) : Scope := {
+    module_id := ModulePath.mk (List.cons (Identifier.id "Main") List.empty),
+    scope := sd,
+    parent := Option.none,
+    elaboration_pass := false,
+}
+
+def suffix_qn (mod_segs : List String) (name : String) : QualifiedName := {
+    qmod := suffix_mk_path mod_segs,
+    qname := NamePath.mk (List.cons (Identifier.id name) List.empty),
+}
+
+def suffix_locals : LocalScope := { vars := List.empty, parent := Option.none }
+
+/// The short spelling resolves against a two-segment owner.
+#[test]
+def test_qualified_suffix_resolves_the_short_module_half : Bool :=
+    let sd : ScopeData := scope_data_add_def scope_data_empty (suffix_def_in ["m", "a"] "only_here") in
+    match scope_resolve_name (NameRef.nqn (suffix_qn ["a"] "only_here")) (suffix_scope_of sd) suffix_locals {
+        ok _ => true,
+        err _ => false,
+    }
+
+/// The module half stays LOAD-BEARING: a suffix naming a module that
+/// declares nothing must not resolve. Without this, the suffix rule would
+/// make the qualifier decoration and a typo a working reference.
+#[test]
+def test_qualified_suffix_wrong_module_does_not_resolve : Bool :=
+    let sd : ScopeData := scope_data_add_def scope_data_empty (suffix_def_in ["m", "a"] "only_here") in
+    match scope_resolve_name (NameRef.nqn (suffix_qn ["nosuch"] "only_here")) (suffix_scope_of sd) suffix_locals {
+        ok _ => false,
+        err _ => true,
+    }
+
+/// Two modules that BOTH end in `a` (two motes' `a`) make the short
+/// spelling genuinely ambiguous: guessing one would be a silent
+/// wrong-target resolution, so it must be reported, not resolved.
+#[test]
+def test_qualified_suffix_ambiguous_between_two_motes_is_an_error : Bool :=
+    let sd : ScopeData :=
+        scope_data_add_def
+            (scope_data_add_def scope_data_empty (suffix_def_in ["mote_one", "a"] "only_here"))
+            (suffix_def_in ["mote_two", "a"] "only_here") in
+    match scope_resolve_name (NameRef.nqn (suffix_qn ["a"] "only_here")) (suffix_scope_of sd) suffix_locals {
+        ok _ => false,
+        err _ => true,
+    }
+
 //
 // `infer_carrier_type`'s `Term.var` arm reads a local's declared type out of
 // the env. An un-annotated binding's desugared binder holds a placeholder --

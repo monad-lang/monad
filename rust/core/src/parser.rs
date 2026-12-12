@@ -17,10 +17,10 @@ use crate::{
     NamePath, NameRef, NumSuffix, Open, OpenFilter, Operator, Param, QualifiedName, SourceContext,
     SourceRange, StructField,
     Term::{self, Hole, Var},
-    TypeConstraint, Use, UseFilter, UseItem, Visibility, app, apps, case, case_with_field_pattern,
-    class, class_def, ctx, def, def_with_native, fields_to_cons_params, float_suffix, forall,
-    foralls, id, if_term, induct_constructor, inductive, infix, instance, ivar, lam, lams, lets,
-    match_term,
+    TypeConstraint, Use, UseFilter, UseItem, Visibility, app, apps, case, case_owned,
+    case_with_field_pattern, case_with_field_pattern_owned, class, class_def, ctx, def,
+    def_with_native, fields_to_cons_params, float_suffix, forall, foralls, id, if_term,
+    induct_constructor, inductive, infix, instance, ivar, lam, lams, lets, match_term,
     module::ParsedModule,
     mpvar, num_suffix, opr, param, param_with_attrs, param_with_default, pi_name, pi_named,
     pi_typs, pvar, stru, stru_field, stru_field_to_def_param, type_constraint, var_id,
@@ -1111,13 +1111,44 @@ fn desugar_tuple_literal(elements: Vec<Term>) -> Term {
   acc
 }
 
-fn constructor_name<X: Clone>(input: Span<X>) -> Res<Identifier, X> {
-  let (input, first) = identifier(input)?;
-  let (input, rest) = many0(preceded((ws0, char('.'), ws0), identifier)).parse(input)?;
-  if rest.is_empty() {
-    Ok((input, first))
-  } else {
-    Ok((input, rest.last().unwrap().clone()))
+/// A match case's constructor name: `mk`, `AType.mk`, or `a::AType.mk`.
+///
+/// Returns the constructor's BARE last segment plus its OWNER when the
+/// source qualified it. The owner excludes the constructor's own name
+/// (`a::AType.mk` -> `a::AType`), matching `MatchCase.typ_name`.
+///
+/// The `::` form is what names a type across modules, and it is the only
+/// spelling that can tell two modules' same-named types apart -- dropping
+/// it (as a plain identifier chain did) left a qualified pattern
+/// unparseable and the qualifier discarded when it did parse.
+fn constructor_name<X: Clone>(input: Span<X>) -> Res<(Identifier, Option<NamePath>), X> {
+  match qualified_name_expression(input.clone()) {
+    Ok((rest, qn)) => {
+      // The LAST name segment is the constructor; everything before it is
+      // the owner, carried together with its written module half.
+      let con = qn.name.last().clone();
+      let mut owner_segs: Vec<Identifier> = qn.module.segments().to_vec();
+      owner_segs.extend(qn.name.segments().iter().take(qn.name.len() - 1).cloned());
+      Ok((rest, (con, Some(NamePath::new(owner_segs)))))
+    }
+    Err(_) => {
+      let (rest, first) = identifier(input)?;
+      let (rest, more) = many0(preceded((ws0, char('.'), ws0), identifier)).parse(rest)?;
+      if more.is_empty() {
+        Ok((rest, (first, None)))
+      } else {
+        let con = more.last().unwrap().clone();
+        // Every dotted segment but the last is the owner.
+        let owner_tail: Vec<Identifier> = more[..more.len() - 1].to_vec();
+        if owner_tail.is_empty() {
+          Ok((rest, (con, None)))
+        } else {
+          let mut owner: Vec<Identifier> = vec![first];
+          owner.extend(owner_tail);
+          Ok((rest, (con, Some(NamePath::new(owner)))))
+        }
+      }
+    }
   }
 }
 
@@ -1186,7 +1217,7 @@ fn match_case_named_field_pattern<X: Clone>(input: Span<X>) -> Res<MatchCase, X>
       (ws0, tag("=>"), ws0),
       term,
     ),
-    |((name, fp), value)| case_with_field_pattern(name, fp, value),
+    |(((name, owner), fp), value)| case_with_field_pattern_owned(name, fp, owner, value),
   )
   .parse(input)
 }
@@ -1200,7 +1231,7 @@ fn match_case_positional<X: Clone>(input: Span<X>) -> Res<MatchCase, X> {
       (ws0, tag("=>"), ws0),
       term,
     ),
-    |((name, args), value)| case(name, args, value),
+    |(((name, owner), args), value)| case_owned(name, args, owner, value),
   )
   .parse(input)
 }

@@ -1978,6 +1978,17 @@ pub struct ParseMatchCase {
     args : List Identifier,
     body : ParseTerm,
     field_pattern : Option FieldPattern,
+    /// The constructor's OWNER, when the source wrote a module-qualified
+    /// prefix (`a::AType.mk` -> `[a, AType]`), else `Option.none`.
+    ///
+    /// The mirror of `MatchCase.typ_name` (stage 11.4), which the checker
+    /// fills in for the dotted spelling (`AType.mk`); a `::` prefix is
+    /// strictly more specific -- it names the MODULE as well as the type
+    /// -- and two modules may declare the same type name, so it cannot be
+    /// recovered from `name` after the fact. Dropping it made every
+    /// qualified constructor pattern unparseable and left two same-named
+    /// types undestructurable.
+    typ_name : Option NamePath,
 }
 
 type ParseLiteral {

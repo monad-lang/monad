@@ -1115,6 +1115,15 @@ pub struct MatchCase {
   /// `lower.rs`, `eval/termination.rs`) only ever sees `None` here and
   /// needs no changes.
   pub(crate) field_pattern: Option<FieldPattern>,
+  /// The constructor's written OWNER (`a::AType` from `a::AType.mk`), when
+  /// the source qualified the pattern. Mirrors the self-hosted
+  /// `MatchCase.typ_name`.
+  ///
+  /// Load-bearing for two modules that declare the same type name: the
+  /// bare constructor is identical (`mk`) in both, so without the owner a
+  /// `match` has nothing to pick the right inductive by and falls into the
+  /// whole-closure constructor-name scan.
+  pub(crate) typ_name: Option<NamePath>,
   pub(crate) value: Box<Term>,
 }
 
@@ -1156,6 +1165,24 @@ pub fn case(name: Identifier, args: Vec<Identifier>, value: Term) -> MatchCase {
     name,
     args,
     field_pattern: None,
+    typ_name: None,
+    value: Box::new(value),
+  }
+}
+
+/// `case`, plus the constructor's written owner (`a::AType` from
+/// `a::AType.mk`). See `MatchCase.typ_name` for why the owner matters.
+pub fn case_owned(
+  name: Identifier,
+  args: Vec<Identifier>,
+  typ_name: Option<NamePath>,
+  value: Term,
+) -> MatchCase {
+  MatchCase {
+    name,
+    args,
+    field_pattern: None,
+    typ_name,
     value: Box::new(value),
   }
 }
@@ -1169,6 +1196,22 @@ pub fn case_with_field_pattern(
     name,
     args: Vec::new(),
     field_pattern: Some(field_pattern),
+    typ_name: None,
+    value: Box::new(value),
+  }
+}
+
+pub fn case_with_field_pattern_owned(
+  name: Identifier,
+  field_pattern: FieldPattern,
+  typ_name: Option<NamePath>,
+  value: Term,
+) -> MatchCase {
+  MatchCase {
+    name,
+    args: Vec::new(),
+    field_pattern: Some(field_pattern),
+    typ_name,
     value: Box::new(value),
   }
 }
@@ -1192,6 +1235,7 @@ pub fn case_with_optional_field_pattern(
     name,
     args,
     field_pattern,
+    typ_name: None,
     value: Box::new(value),
   }
 }
@@ -3255,6 +3299,16 @@ impl<'a> DefRef<'a> {
 
   pub fn vis(&self) -> Visibility {
     self.vis
+  }
+
+  /// The module this declaration was declared in.
+  ///
+  /// Load-bearing for two modules that declare the SAME bare name: the
+  /// resolution must answer each module's own declaration, and comparing
+  /// `full_path` alone cannot tell "this module's def" from "the other
+  /// module's def of the same name" once both are registered.
+  pub fn declared_in(&self) -> &ModulePath {
+    self.module
   }
 
   pub fn to_var_ref(&self) -> VarRef<'_> {

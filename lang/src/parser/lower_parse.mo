@@ -811,7 +811,7 @@ def lower_parse_match_cases (ctx : ParseLowerCtx) (cases : List ParseMatchCase) 
 
 #[partial]
 def lower_parse_match_case (ctx : ParseLowerCtx) (c : ParseMatchCase) : SMatchCase :=
-    SMatchCase.mk c.name c.args (lower_parse_term_s (lower_ctx_bind_all c.args ctx) c.body) c.field_pattern Option.none
+    SMatchCase.mk c.name c.args (lower_parse_term_s (lower_ctx_bind_all c.args ctx) c.body) c.field_pattern c.typ_name
 
 #[partial]
 def lower_parse_opt (ctx : ParseLowerCtx) (t : Option ParseTerm) : Option Surface :=
