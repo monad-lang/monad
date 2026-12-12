@@ -32,7 +32,7 @@ use weaver::procs {
     Procs.discard, Procs.kill, Procs.status_of, Procs.log_start, Procs.log_detach, Procs.max_log_bytes,
 }
 use weaver::process_tools {int_arg}
-use weaver::shell_args {ShellArgs}
+use weaver::shell_args {WeaverShellArgs}
 use shale::schema {Shale.to_json}
 use weaver::store {StoreState, Store.child, Store.scratch_of}
 
@@ -102,7 +102,7 @@ pub def WeaverShell.never_stop : Unit -> IO Bool := fn (_ : Unit) => IO.pure fal
 pub def WeaverShell.spec : ToolSpec :=
     { name := "shell",
         description := "Run a shell command as a task and return its output. Long commands are not killed: past the wait they continue in the background (see wait_seconds). Use read_process / kill_process / list_processes for background tasks.",
-        schema := Shale.to_json ShellArgs.json_schema }
+        schema := Shale.to_json WeaverShellArgs.json_schema }
 
 /// The tool against the real task store. The fg marker and the scratch
 /// dir both follow the session, so a `/clear` or `/resume` gets the right
