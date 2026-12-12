@@ -35,7 +35,7 @@ use codegen::errors {CodegenError}
 use llvm::link {compile_ir_to_obj, compile_runtime_obj, link_objects, map_dash_l}
 use runtime {Runtime.c_path}
 use contract::contract {Contract, Assumptions, Identity, Contract.render}
-use contract::shape {SymSig, TypeShape}
+use contract::shape {SymSig, AbiShape}
 
 /// The C fixture: two symbols and the contract entry point.
 ///
@@ -107,7 +107,7 @@ use dl::load {Contracted, Dl.mount, Dl.shutdown, Dl.lookup, MountError, MountErr
 use dl::sym {Sym, Signature.i64_to_i64, LookupError, LookupError.show}
 use dl::call {Sym.call1_i}
 use contract::contract {Contract, Assumptions, Identity, Contract.render, Contract.digest}
-use contract::shape {SymSig, TypeShape}
+use contract::shape {SymSig, AbiShape}
 open IO {println}
 
 /// The export this library promises: `fixture_double : I64 -> I64`, recorded
@@ -116,8 +116,8 @@ def fixture_sig : SymSig :=
     let s : SymSig := {
         plain := "fixture_double",
         qualified := "fixture_double",
-        params := [TypeShape.ts_i64],
-        ret := TypeShape.ts_i64,
+        params := [AbiShape.ts_i64],
+        ret := AbiShape.ts_i64,
     } in s
 
 def zero_sig : SymSig :=
@@ -125,7 +125,7 @@ def zero_sig : SymSig :=
         plain := "fixture_zero",
         qualified := "fixture_zero",
         params := List.empty,
-        ret := TypeShape.ts_i64,
+        ret := AbiShape.ts_i64,
     } in s
 
 def expect_sig : SymSig :=
@@ -133,7 +133,7 @@ def expect_sig : SymSig :=
         plain := "monad_contract_v1",
         qualified := "monad_contract_v1",
         params := List.empty,
-        ret := TypeShape.ts_ptr,
+        ret := AbiShape.ts_ptr,
     } in s
 
 def assumptions : Assumptions :=
@@ -169,7 +169,7 @@ def wrong_export : SymSig :=
         plain := "fixture_double",
         qualified := "fixture_double",
         params := List.empty,
-        ret := TypeShape.ts_i64,
+        ret := AbiShape.ts_i64,
     } in s
 
 def wrong : Contract :=
@@ -232,7 +232,7 @@ def main (args : List String) : IO I64 :=
 def wrong_contract_program : String := r#"
 use dl::load {Contracted, Dl.mount, MountError, MountError.show}
 use contract::contract {Contract, Assumptions, Identity, Contract.render}
-use contract::shape {SymSig, TypeShape}
+use contract::shape {SymSig, AbiShape}
 open IO {println}
 
 def fixture_sig : SymSig :=
@@ -240,7 +240,7 @@ def fixture_sig : SymSig :=
         plain := "fixture_double",
         qualified := "fixture_double",
         params := List.empty,
-        ret := TypeShape.ts_i64,
+        ret := AbiShape.ts_i64,
     } in s
 
 def assumptions : Assumptions :=
@@ -436,20 +436,20 @@ def expected_contract_text : String :=
     let sig_work : SymSig := {
         plain := "fixture_double",
         qualified := "fixture_double",
-        params := [TypeShape.ts_i64],
-        ret := TypeShape.ts_i64,
+        params := [AbiShape.ts_i64],
+        ret := AbiShape.ts_i64,
     } in
     let sig_zero : SymSig := {
         plain := "fixture_zero",
         qualified := "fixture_zero",
         params := List.empty,
-        ret := TypeShape.ts_i64,
+        ret := AbiShape.ts_i64,
     } in
     let sig_ctr : SymSig := {
         plain := "monad_contract_v1",
         qualified := "monad_contract_v1",
         params := List.empty,
-        ret := TypeShape.ts_ptr,
+        ret := AbiShape.ts_ptr,
     } in
     let a : Assumptions := {
         triple := "x86_64-unknown-linux-gnu",

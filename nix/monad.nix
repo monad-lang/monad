@@ -305,6 +305,13 @@
                 "motes/log"
                 "motes/lsp"
                 "motes/parsec"
+                # `contract` backs the cdylib ABI contract entry point
+                # (`codegen/src/contract_emit.mo`, which renders the text a
+                # built artifact embeds and a loader compares). It arrives
+                # through `codegen`, like `toml` arrives through `lang`, and it
+                # is a LEAF (deps: init + std only), so it brings nothing with
+                # it.
+                "motes/contract"
                 "motes/toml"
                 "motes/toolkit"
                 # `linter` backs `monad lint` and arrives through `cli`, like

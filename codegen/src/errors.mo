@@ -22,6 +22,11 @@ pub type CodegenDiagnostic {
     export_no_body (name : String),
     export_implicit (name : String),
     export_constraints (name : String),
+    /// An export whose plain name is the cdylib contract entry point. That symbol
+    /// is EMITTED by `contract_emit`, so a source def claiming it would either
+    /// collide with the emitted thunk or replace it with something a loader cannot
+    /// compare -- and the second failure is silent.
+    export_reserved (name : String) (symbol : String),
     surface_form_survived (def_name : String),
     ill_formed_elim (def_name : String) (reason : String),
     duplicate_symbol (symbol : String),
@@ -77,6 +82,9 @@ pub def CodegenDiagnostic.render (d : CodegenDiagnostic) : String :=
             String.concat (export_label name) " cannot have implicit parameters: the export ABI passes only explicit i64 words",
         CodegenDiagnostic.export_constraints name =>
             String.concat (export_label name) " cannot have type-class constraints: no dictionary can cross the export ABI",
+        CodegenDiagnostic.export_reserved name symbol =>
+            export_label name ++ " must not be `" ++ symbol
+                ++ "`: a cdylib's contract entry point is emitted by the compiler, and a source def claiming it would replace the contract a loader compares",
         CodegenDiagnostic.surface_form_survived def_name =>
             String.concat "def `" (String.concat def_name
                 "` contains a surface form (`match`, `if` or a struct literal/update) the checker did not turn into an elimination or a constructor -- it would silently compile to a placeholder; for a struct literal, give it an explicit `: StructName` annotation or bind it to an annotated local before passing it"),

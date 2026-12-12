@@ -34,7 +34,7 @@
 // set difference it actually is.
 use std::list {List.sort_by, List.intercalate, List.any, List.filter, List.filter_map}
 use std::sha256 {Sha256.hash}
-use lib::shape {TypeShape, SymSig, SymSig.render, SymSig.lt, SymSig.eq}
+use lib::shape {AbiShape, SymSig, SymSig.render, SymSig.lt, SymSig.eq}
 
 /// The canonical-text format version. Bumping it is a format change, which the
 /// leading header line makes detectable rather than misparsed.
@@ -123,7 +123,7 @@ pub type ContractMismatch {
 }
 
 /// One line for a diagnostic; never empty. Shapes are rendered with
-/// `TypeShape`'s canonical grammar so the message names the marshal, not an
+/// `AbiShape`'s canonical grammar so the message names the marshal, not an
 /// internal representation.
 #[partial]
 pub def ContractMismatch.show (m : ContractMismatch) : String := match m {

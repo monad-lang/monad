@@ -1,18 +1,30 @@
-// contract / shape -- `TypeShape`, the canonical STRUCTURAL shape of one ABI
+// contract / shape -- `AbiShape`, the canonical STRUCTURAL shape of one ABI
 // type, and the signature records built from it.
+//
+// WHY `AbiShape` AND NOT `TypeShape`: `init/src/meta.mo:83` already declares a
+// `TypeShape` (the meta-evaluator's normalized view of a `TypeInfo`), and the
+// prelude is AMBIENT in every module. Two declarations of one name meet at
+// elaboration, where a bare constructor becomes
+//
+//   cannot resolve `{ .. }`: the matched value's type isn't known here
+//
+// -- an error with no mention of the collision, in a file that looks correct, on a
+// path `monad check` on one file passes (measured 2026-12-12: three decls, none of
+// them touched). Renaming ours is the fix, and the `Abi` prefix says which shape
+// this is: the one at an artifact boundary.
 //
 // WHY STRUCTURAL AND NOT `show_term`: `lang/src/pretty.mo`'s pretty printer
 // emits presentation syntax (`" : "`, `.`-vs-`::` spellings) and is used for
 // diagnostics. Its output is not a function of the type alone, so hashing it
 // would make a cosmetic reformat an ABI break. Two motes can also spell ONE
 // type differently, and two motes can spell two DIFFERENT types identically;
-// both cases must be decided by shape, which is what `TypeShape` is for.
+// both cases must be decided by shape, which is what `AbiShape` is for.
 //
 // A DELIBERATE CONSEQUENCE, stated rather than discovered later: structural
 // comparison is not semantic. Two types equal up to a `newtype` are different
 // contracts, because the marshal differs.
 //
-// `Copy` IS REQUIRED, on both `TypeShape` and `SymSig`. `render` and a
+// `Copy` IS REQUIRED, on both `AbiShape` and `SymSig`. `render` and a
 // structural comparison each walk one value more than once, and the affine
 // rule counts that as two uses. The instance is a genuine no-op (an immutable
 // two-word record sharing one list), not an escape hatch: it is what says
@@ -38,7 +50,7 @@ use std::list {List.intercalate}
 ///
 /// Field order in `ts_struct` is SIGNIFICANT and recorded as written: a struct
 /// reordering is an ABI break and must not hash the same.
-pub type TypeShape {
+pub type AbiShape {
     ts_i64,
     ts_i32,
     ts_u32,
@@ -49,14 +61,14 @@ pub type TypeShape {
     ts_bytes,
     ts_ptr,
     ts_opaque (name : String),
-    ts_list (element : TypeShape),
-    ts_option (element : TypeShape),
-    ts_struct (name : String) (fields : List (Pair String TypeShape)),
-    ts_fn (params : List TypeShape) (ret : TypeShape),
+    ts_list (element : AbiShape),
+    ts_option (element : AbiShape),
+    ts_struct (name : String) (fields : List (Pair String AbiShape)),
+    ts_fn (params : List AbiShape) (ret : AbiShape),
 }
 
-pub instance Copy TypeShape {
-    def copy (s : TypeShape) : Pair TypeShape TypeShape := Pair.pair s s
+pub instance Copy AbiShape {
+    def copy (s : AbiShape) : Pair AbiShape AbiShape := Pair.pair s s
 }
 
 /// `shape`'s canonical text. THE ONLY RENDERER THE HASH MAY USE; anything else
@@ -66,24 +78,24 @@ pub instance Copy TypeShape {
 /// parentheses, struct fields are `name:shape` in declared order, and nothing
 /// carries whitespace that a reformat could change.
 #[partial]
-pub def TypeShape.render (s : TypeShape) : String := match s {
-    TypeShape.ts_i64 => "i64",
-    TypeShape.ts_i32 => "i32",
-    TypeShape.ts_u32 => "u32",
-    TypeShape.ts_f64 => "f64",
-    TypeShape.ts_f32 => "f32",
-    TypeShape.ts_bool => "bool",
-    TypeShape.ts_unit => "unit",
-    TypeShape.ts_bytes => "bytes",
-    TypeShape.ts_ptr => "ptr",
-    TypeShape.ts_opaque name => "opaque(" ++ name ++ ")",
-    TypeShape.ts_list element => "list(" ++ TypeShape.render element ++ ")",
-    TypeShape.ts_option element => "option(" ++ TypeShape.render element ++ ")",
-    TypeShape.ts_struct name fields =>
+pub def AbiShape.render (s : AbiShape) : String := match s {
+    AbiShape.ts_i64 => "i64",
+    AbiShape.ts_i32 => "i32",
+    AbiShape.ts_u32 => "u32",
+    AbiShape.ts_f64 => "f64",
+    AbiShape.ts_f32 => "f32",
+    AbiShape.ts_bool => "bool",
+    AbiShape.ts_unit => "unit",
+    AbiShape.ts_bytes => "bytes",
+    AbiShape.ts_ptr => "ptr",
+    AbiShape.ts_opaque name => "opaque(" ++ name ++ ")",
+    AbiShape.ts_list element => "list(" ++ AbiShape.render element ++ ")",
+    AbiShape.ts_option element => "option(" ++ AbiShape.render element ++ ")",
+    AbiShape.ts_struct name fields =>
         "struct(" ++ name ++ ";"
             ++ render_fields fields ++ ")",
-    TypeShape.ts_fn params ret =>
-        "fn(" ++ render_shapes params ++ ")->" ++ TypeShape.render ret,
+    AbiShape.ts_fn params ret =>
+        "fn(" ++ render_shapes params ++ ")->" ++ AbiShape.render ret,
 }
 
 /// One field as `name:shape`.
@@ -91,12 +103,12 @@ pub def TypeShape.render (s : TypeShape) : String := match s {
 /// `match p { Pair.pair n s => ... }` at the TOP of the body, destructuring
 /// both halves in one pattern: reading `p` twice through two accessor defs is
 /// the affine rule's "used 2 times" (a `Copy` instance does not help -- it is
-/// resolved by type HEAD, so an instance on `Pair String TypeShape` does not
+/// resolved by type HEAD, so an instance on `Pair String AbiShape` does not
 /// reach the generic `Pair A B` the rule is looking at). One destructure binds
 /// both halves from a single use, which is the shape that actually works.
 #[partial]
-def render_field (p : Pair String TypeShape) : String :=
-    match p { Pair.pair n s => n ++ ":" ++ TypeShape.render s }
+def render_field (p : Pair String AbiShape) : String :=
+    match p { Pair.pair n s => n ++ ":" ++ AbiShape.render s }
 
 /// `name:shape` joined by `,`, in declared order.
 ///
@@ -104,21 +116,21 @@ def render_field (p : Pair String TypeShape) : String :=
 /// recursive join: the recursive version needs `rest` twice (as the match
 /// scrutinee and as the recursive argument), which the affine rule rejects.
 #[partial]
-def render_fields (fields : List (Pair String TypeShape)) : String :=
+def render_fields (fields : List (Pair String AbiShape)) : String :=
     List.intercalate "," (List.map render_field fields)
 
 /// The same for a parameter list.
 #[partial]
-def render_shapes (shapes : List TypeShape) : String :=
-    List.intercalate "," (List.map TypeShape.render shapes)
+def render_shapes (shapes : List AbiShape) : String :=
+    List.intercalate "," (List.map AbiShape.render shapes)
 
 /// Structural equality, by the SAME grammar `render` prints. Two shapes are
 /// equal exactly when they render identically, which is the property that lets
 /// the digest be trusted: `render` is canonical, so equal digests mean equal
 /// shapes.
 #[partial]
-pub def TypeShape.eq (a : TypeShape) (b : TypeShape) : Bool :=
-    String.beq (TypeShape.render a) (TypeShape.render b)
+pub def AbiShape.eq (a : AbiShape) (b : AbiShape) : Bool :=
+    String.beq (AbiShape.render a) (AbiShape.render b)
 
 /// One exported or required symbol: its plain name, its qualified symbol, and
 /// its marshalled ABI signature.
@@ -130,8 +142,8 @@ pub def TypeShape.eq (a : TypeShape) (b : TypeShape) : Bool :=
 pub struct SymSig {
     plain : String,
     qualified : String,
-    params : List TypeShape,
-    ret : TypeShape,
+    params : List AbiShape,
+    ret : AbiShape,
 }
 
 /// `SymSig` is read by `render` (three fields), by `Contract.compare`
@@ -166,20 +178,20 @@ pub def SymSig.render (s : SymSig) : String :=
 /// match is a second use, so the `List.cons` arm renders the tail from `rest`
 /// rather than from the whole list.
 #[partial]
-def signature_tail (params : List TypeShape) (ret : TypeShape) : String :=
+def signature_tail (params : List AbiShape) (ret : AbiShape) : String :=
     match params {
-        List.empty => " -> " ++ TypeShape.render ret,
-        List.cons head rest => " " ++ shape_join (TypeShape.render head) rest
-            ++ " -> " ++ TypeShape.render ret,
+        List.empty => " -> " ++ AbiShape.render ret,
+        List.cons head rest => " " ++ shape_join (AbiShape.render head) rest
+            ++ " -> " ++ AbiShape.render ret,
     }
 
 /// `head`, then `rest` comma-joined. `List.intercalate` is skipped here for the
 /// same reason: it would want `rest` a second time, and this arm already has it.
 #[partial]
-def shape_join (head : String) (rest : List TypeShape) : String :=
+def shape_join (head : String) (rest : List AbiShape) : String :=
     match rest {
         List.empty => head,
-        List.cons next more => head ++ "," ++ shape_join (TypeShape.render next) more,
+        List.cons next more => head ++ "," ++ shape_join (AbiShape.render next) more,
     }
 
 /// `a` sorts before `b` by plain name, then by full rendered signature.

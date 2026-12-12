@@ -46,7 +46,7 @@ use lib::natives {
     native_op_table, native_runtime_fn_name, runtime_declarations,
     runtime_declarations_for, runtime_declarations_for_with_ownership,
 }
-use llvm::target {TargetKind, CrateType}
+use llvm::target {TargetKind, CrateType, pointer_bits_of}
 use lib::decls {
     build_def_name_map, def_name_str, export_names,
     elim_inductives, export_pairs, export_roots, extract_classes, extract_defs, extract_inductives,
@@ -85,6 +85,13 @@ use lib::symbols {
 }
 use lang::name_text {unqualify_def_name}
 use lib::attrs {find_attr_args, find_named_arg}
+// The cdylib contract emitter (`plans/implementations/abi-contract.md` Phase 4).
+// Imported by its BRACE items, never as `contract_emit.contract_of` at a use
+// site: this tree does not resolve qualified term references (`AGENTS.md`).
+use lib::contract_emit {add_contract_export, contract_of}
+// The two pieces of the contract algebra this file itself names: the type the
+// helper returns, and the renderer whose output is the text the artifact embeds.
+use contract::contract {Contract, Contract.render}
 use lang::elaborate {names_of_decls}
 use lib::errors {CodegenError}
 use lang::checked {
@@ -7299,6 +7306,32 @@ pub def plan_loaded_kernels (loaded : LoadedModules) (verbose : Bool) : IO (Resu
     }
 }
 
+/// The contract a cdylib states about itself, built from the decls the build is
+/// about to emit.
+///
+/// `mote` is the MAIN MODULE's own name -- `fixture_lib` for a mote of that name,
+/// not the file it lives in -- because that is the prefix every def's qualified
+/// symbol carries, and a contract's `identity.mote` should name the thing the
+/// export set belongs to. It comes from the loaded main module rather than a
+/// re-read manifest: `Identity` is outside the interface hash by design, so a
+/// manifest read here would be work no consumer can observe, and `version` is
+/// therefore empty rather than invented.
+///
+/// `pointer_bits` is derived from the triple with the SAME `llvm::target` table
+/// the emitter and the linker read, so the recorded assumption cannot disagree
+/// with the code it describes.
+#[partial]
+def cdylib_contract (decls : List Checked.Decl) (triple : String) (mode : OwnershipMode)
+    (mote : String) : Contract :=
+    contract_of decls mote ""
+        triple (OwnershipMode.name mode) (pointer_bits_of triple)
+
+/// The loaded main module's own name: the last segment of its module path, which
+/// is the mote's name for a module declared in that mote (`fixture_lib`).
+#[partial]
+def main_module_name (mi : ModuleInfo) : String :=
+    show_module_path mi.path
+
 /// A compiled program: its module, and the `#[kernel]` objects the link
 /// must take beside it (empty unless kernels were compiled).
 pub struct CompiledProgram {
@@ -7671,7 +7704,25 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
                                         then export_pairs dispatched_decls
                                         else List.empty;
-                                        let mod_ : LLVMModule := add_export_shims shim_pairs mod_raw;
+                                        // A cdylib must state its own contract: `Dl.mount`
+                                        // resolves `monad_contract_v1` FIRST and refuses a
+                                        // library that reports no contract or a different one
+                                        // (`plans/implementations/pure-libdl.md` Phase 2), so a
+                                        // plugin that does not export it can never be loaded by
+                                        // a Monad host. Emitted HERE, after the shims and before
+                                        // the call-target gate, because the gate must see the
+                                        // thunk's own call target (`monad::contract_v1_text`)
+                                        // as defined -- and it does, since `add_contract_export`
+                                        // appends both functions to the module.
+                                        //
+                                        // Only for a cdylib: a `bin` is run, not loaded, and
+                                        // emitting the entry point there would export a symbol
+                                        // no loader will ever ask it for.
+                                        let mod_shimmed : LLVMModule := add_export_shims shim_pairs mod_raw;
+                                        let mod_ : LLVMModule :=
+                                        if CrateType.is_bin crate then mod_shimmed
+                                        else add_contract_export
+                                            (Contract.render (cdylib_contract dispatched_decls triple own_mode (main_module_name main_mi))) mod_shimmed;
                                         if verbose then do {
                                             Bench.report_since "compile_db_module" t_llvm;
                                             return unit

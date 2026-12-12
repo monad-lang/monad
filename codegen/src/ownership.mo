@@ -85,6 +85,22 @@ pub def ownership_mode_of_env (v : Option String) : OwnershipMode :=
             else OwnershipMode.ownership_on,
     }
 
+/// The mode's CANONICAL spelling: what a contract records in its `ownership`
+/// assumption (`plans/implementations/abi-contract.md`).
+///
+/// It is the value `MONAD_OWNERSHIP` would carry for this mode -- `0`, `1`,
+/// `poison` -- rather than the constructor's own name, because that is the string
+/// a build already records elsewhere and a second spelling of one fact is how two
+/// facts drift apart. `ownership_off` is `0` and NOT the empty string: an empty
+/// assumption value renders as a trailing space in the canonical contract text,
+/// which is exactly the defect `SymSig.render`'s empty-parameter-list arm fixes.
+pub def OwnershipMode.name (m : OwnershipMode) : String :=
+    match m {
+        OwnershipMode.ownership_off => "0",
+        OwnershipMode.ownership_on => "1",
+        OwnershipMode.ownership_poison => "poison",
+    }
+
 pub def ownership_mode_on (m : OwnershipMode) : Bool :=
     match m {
         OwnershipMode.ownership_off => false,

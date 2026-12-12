@@ -29,6 +29,10 @@ use lang::scope {find_unresolved_class_calls_decls}
 use lib::ctors {CtorClaim, collect_ctor_claims_inds}
 use std::list {List.contains_by}
 use lib::errors {CodegenDiagnostic, CodegenError}
+// The ONE spelling of the cdylib contract entry point: `contract_emit` emits it
+// and this gate refuses a source def that claims it, so both read one def rather
+// than two literals that could drift.
+use lib::contract_emit {contract_export_name}
 open IO {get_env, println}
 use llvm::ir {
     LLVMBasicBlock, LLVMDeclaration, LLVMFunction, LLVMInstruction, LLVMModule,
@@ -673,7 +677,15 @@ def export_def_problems (plain : String) (d : Checked.Def) : List CodegenDiagnos
             let constraint_problem := if List.is_empty constraints
                 then List.empty
                 else List.cons (CodegenDiagnostic.export_constraints plain) List.empty in
-            List.append main_problem (List.append shape_problem (List.append abi_problem (List.append body_problem (List.append implicit_problem constraint_problem)))),
+            // A cdylib's contract entry point is EMITTED (`contract_emit.mo`), so a
+            // source def of that name would silently replace the artifact's own
+            // contract with whatever the def returns -- and a loader would compare
+            // against text no one rendered. Rejected for every non-`bin` target,
+            // which is exactly the set the emitter runs for.
+            let reserved_problem := if String.beq plain contract_export_name
+                then List.cons (CodegenDiagnostic.export_reserved plain contract_export_name) List.empty
+                else List.empty in
+            List.append main_problem (List.append shape_problem (List.append abi_problem (List.append body_problem (List.append implicit_problem (List.append constraint_problem reserved_problem))))),
     }
 
 /// Whether the def's `#[export ...]` attribute names the C ABI. Mirrors the

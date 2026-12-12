@@ -17,7 +17,7 @@
 /// 6. `compare` reports EVERY mismatch, and reports `cm_abi_version` alone.
 use std::test {}
 use std::list {List.any}
-use contract::shape {TypeShape, SymSig}
+use contract::shape {AbiShape, SymSig}
 use contract::contract {
     Contract, Assumptions, Identity, ContractMismatch,
     Contract.render, Contract.digest, Contract.source_text,
@@ -50,7 +50,7 @@ def answer_sig : SymSig :=
         plain := "answer",
         qualified := "fixture::answer",
         params := List.empty,
-        ret := TypeShape.ts_i64,
+        ret := AbiShape.ts_i64,
     } in s
 
 /// `double : I64 -> I64` -- a one-argument export.
@@ -58,8 +58,8 @@ def double_sig : SymSig :=
     let s : SymSig := {
         plain := "double",
         qualified := "fixture::double",
-        params := [TypeShape.ts_i64],
-        ret := TypeShape.ts_i64,
+        params := [AbiShape.ts_i64],
+        ret := AbiShape.ts_i64,
     } in s
 
 /// A contract with both exports, in the order `double, answer`.
@@ -86,7 +86,7 @@ def answer_i32_contract : Contract :=
         plain := "answer",
         qualified := "fixture::answer",
         params := List.empty,
-        ret := TypeShape.ts_i32,
+        ret := AbiShape.ts_i32,
     } in
     let c : Contract := {
         identity := identity,
@@ -98,24 +98,24 @@ def answer_i32_contract : Contract :=
 // ─── 1. One type, two spellings, one digest ──────────────────────────────
 
 /// A `List` of `I64` rendered two ways is one shape. The "spelling" here is the
-/// two ways a type can reach `TypeShape`: as a `ts_list` element and as the
+/// two ways a type can reach `AbiShape`: as a `ts_list` element and as the
 /// same element again. Structural equality is what makes it one answer.
 #[test]
 def test_one_shape_is_itself : Bool :=
-    TypeShape.eq (TypeShape.ts_list TypeShape.ts_i64) (TypeShape.ts_list TypeShape.ts_i64)
+    AbiShape.eq (AbiShape.ts_list AbiShape.ts_i64) (AbiShape.ts_list AbiShape.ts_i64)
 
 /// The canonical grammar has no whitespace that a reformat could change, which
 /// is the property that makes the digest stable across a source reformat.
 #[test]
 def test_a_nested_shape_renders_canonically : Bool :=
-    String.beq (TypeShape.render (TypeShape.ts_fn [TypeShape.ts_i64] (TypeShape.ts_bool)))
+    String.beq (AbiShape.render (AbiShape.ts_fn [AbiShape.ts_i64] (AbiShape.ts_bool)))
         "fn(i64)->bool"
 
 /// A struct's fields render in DECLARED order with no padding.
 #[test]
 def test_a_struct_renders_its_fields_in_order : Bool :=
-    let fields : List (Pair String TypeShape) := [Pair.pair "x" TypeShape.ts_i64, Pair.pair "y" TypeShape.ts_f64] in
-    String.beq (TypeShape.render (TypeShape.ts_struct "Point" fields)) "struct(Point;x:i64,y:f64)"
+    let fields : List (Pair String AbiShape) := [Pair.pair "x" AbiShape.ts_i64, Pair.pair "y" AbiShape.ts_f64] in
+    String.beq (AbiShape.render (AbiShape.ts_struct "Point" fields)) "struct(Point;x:i64,y:f64)"
 
 // ─── 2. Different shapes, same name, different digest ────────────────────
 
@@ -123,32 +123,32 @@ def test_a_struct_renders_its_fields_in_order : Bool :=
 /// contract, whatever they are called.
 #[test]
 def test_same_name_different_fields_differ : Bool :=
-    let a : List (Pair String TypeShape) := [Pair.pair "x" TypeShape.ts_i64] in
-    let b : List (Pair String TypeShape) := [Pair.pair "x" TypeShape.ts_f64] in
-    Bool.not (TypeShape.eq (TypeShape.ts_struct "Point" a) (TypeShape.ts_struct "Point" b))
+    let a : List (Pair String AbiShape) := [Pair.pair "x" AbiShape.ts_i64] in
+    let b : List (Pair String AbiShape) := [Pair.pair "x" AbiShape.ts_f64] in
+    Bool.not (AbiShape.eq (AbiShape.ts_struct "Point" a) (AbiShape.ts_struct "Point" b))
 
 /// `bytes` and `ptr` are different shapes even though both marshal as one word:
 /// the `(ptr, len)` pair is not a bare pointer, and that is an ABI fact.
 #[test]
 def test_bytes_is_not_ptr : Bool :=
-    Bool.not (TypeShape.eq TypeShape.ts_bytes TypeShape.ts_ptr)
+    Bool.not (AbiShape.eq AbiShape.ts_bytes AbiShape.ts_ptr)
 
 // ─── 3. Field order matters ──────────────────────────────────────────────
 
 /// Swapping two fields is a reordering of bytes, so the digest must move.
 #[test]
 def test_struct_field_order_changes_the_digest : Bool :=
-    let ab : List (Pair String TypeShape) := [Pair.pair "a" TypeShape.ts_i64, Pair.pair "b" TypeShape.ts_bool] in
-    let ba : List (Pair String TypeShape) := [Pair.pair "b" TypeShape.ts_bool, Pair.pair "a" TypeShape.ts_i64] in
-    Bool.not (TypeShape.eq (TypeShape.ts_struct "S" ab) (TypeShape.ts_struct "S" ba))
+    let ab : List (Pair String AbiShape) := [Pair.pair "a" AbiShape.ts_i64, Pair.pair "b" AbiShape.ts_bool] in
+    let ba : List (Pair String AbiShape) := [Pair.pair "b" AbiShape.ts_bool, Pair.pair "a" AbiShape.ts_i64] in
+    Bool.not (AbiShape.eq (AbiShape.ts_struct "S" ab) (AbiShape.ts_struct "S" ba))
 
 /// A field RENAME changes it too: the name is part of the contract's readable
 /// surface, and a `ts_struct` name is compared as text.
 #[test]
 def test_struct_field_rename_changes_the_digest : Bool :=
-    let a : List (Pair String TypeShape) := [Pair.pair "x" TypeShape.ts_i64] in
-    let b : List (Pair String TypeShape) := [Pair.pair "y" TypeShape.ts_i64] in
-    Bool.not (TypeShape.eq (TypeShape.ts_struct "S" a) (TypeShape.ts_struct "S" b))
+    let a : List (Pair String AbiShape) := [Pair.pair "x" AbiShape.ts_i64] in
+    let b : List (Pair String AbiShape) := [Pair.pair "y" AbiShape.ts_i64] in
+    Bool.not (AbiShape.eq (AbiShape.ts_struct "S" a) (AbiShape.ts_struct "S" b))
 
 // ─── 4. Declaration order does NOT change the digest ─────────────────────
 

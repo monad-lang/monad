@@ -59,7 +59,7 @@ use std::dl {
     Dl.call0_i, Dl.call1_i, Dl.call1_s, Dl.call1_v, Dl.call1_sv, Dl.call0_v, Dl.call0_s,
 }
 use std::cstring {CString.read}
-use contract::shape {TypeShape, SymSig}
+use contract::shape {AbiShape, SymSig}
 
 // ─── The runtime signature ───────────────────────────────────────────────
 
@@ -73,13 +73,13 @@ use contract::shape {TypeShape, SymSig}
 /// answer: a symbol whose shape the host cannot marshal is not usable, and
 /// saying so beats a caller reaching for `lookup_unchecked`.
 pub type Marshal {
-    ss0_i,    // Unit -> I64
-    ss0_s,    // Unit -> bytes
-    ss1_i_i,  // I64 -> I64
-    ss1_s_i,  // String -> I64
-    ss1_i_v,  // I64 -> Unit
-    ss1_s_v,  // String -> Unit
-    ss0_v,    // Unit -> Unit
+    ss0_i, // Unit -> I64
+    ss0_s, // Unit -> bytes
+    ss1_i_i, // I64 -> I64
+    ss1_s_i, // String -> I64
+    ss1_i_v, // I64 -> Unit
+    ss1_s_v, // String -> Unit
+    ss0_v, // Unit -> Unit
     ss_unknown,
 }
 
@@ -92,7 +92,7 @@ pub instance Copy Marshal {
     def copy (m : Marshal) : Pair Marshal Marshal := Pair.pair m m
 }
 
-/// `s`'s canonical text, in the SAME grammar `contract`'s `TypeShape` uses, so
+/// `s`'s canonical text, in the SAME grammar `contract`'s `AbiShape` uses, so
 /// a contract built from these and a contract read from a DSO compare equal
 /// when they describe the same marshal.
 #[partial]
@@ -134,13 +134,13 @@ pub def Marshal.marshallable (s : Marshal) : Bool := match s {
 /// `Marshal` generically because the two live on different sides of the boundary
 /// and the mapping is the interesting part.
 #[partial]
-pub def param_shape (s : Marshal) : List TypeShape := match s {
+pub def param_shape (s : Marshal) : List AbiShape := match s {
     Marshal.ss0_i => List.empty,
     Marshal.ss0_s => List.empty,
-    Marshal.ss1_i_i => [TypeShape.ts_i64],
-    Marshal.ss1_s_i => [TypeShape.ts_bytes],
-    Marshal.ss1_i_v => [TypeShape.ts_i64],
-    Marshal.ss1_s_v => [TypeShape.ts_bytes],
+    Marshal.ss1_i_i => [AbiShape.ts_i64],
+    Marshal.ss1_s_i => [AbiShape.ts_bytes],
+    Marshal.ss1_i_v => [AbiShape.ts_i64],
+    Marshal.ss1_s_v => [AbiShape.ts_bytes],
     Marshal.ss0_v => List.empty,
     Marshal.ss_unknown => List.empty,
 }
@@ -151,15 +151,15 @@ pub def param_shape (s : Marshal) : List TypeShape := match s {
 /// pointer that `CString.read` copies, and it returns no length. Recording it
 /// as `ts_bytes` would claim a `(ptr, len)` pair the bridge does not produce.
 #[partial]
-pub def ret_shape (s : Marshal) : TypeShape := match s {
-    Marshal.ss0_i => TypeShape.ts_i64,
-    Marshal.ss0_s => TypeShape.ts_ptr,
-    Marshal.ss1_i_i => TypeShape.ts_i64,
-    Marshal.ss1_s_i => TypeShape.ts_i64,
-    Marshal.ss1_i_v => TypeShape.ts_unit,
-    Marshal.ss1_s_v => TypeShape.ts_unit,
-    Marshal.ss0_v => TypeShape.ts_unit,
-    Marshal.ss_unknown => TypeShape.ts_unit,
+pub def ret_shape (s : Marshal) : AbiShape := match s {
+    Marshal.ss0_i => AbiShape.ts_i64,
+    Marshal.ss0_s => AbiShape.ts_ptr,
+    Marshal.ss1_i_i => AbiShape.ts_i64,
+    Marshal.ss1_s_i => AbiShape.ts_i64,
+    Marshal.ss1_i_v => AbiShape.ts_unit,
+    Marshal.ss1_s_v => AbiShape.ts_unit,
+    Marshal.ss0_v => AbiShape.ts_unit,
+    Marshal.ss_unknown => AbiShape.ts_unit,
 }
 
 /// The `contract` `Marshal` a symbol with this marshal shape and this plain name
@@ -171,7 +171,7 @@ pub def ret_shape (s : Marshal) : TypeShape := match s {
 /// `param_shape s` then `ret_shape s` is two uses of one binder. Binding the
 /// constructor's payload once is the shape that spends it once.
 pub def contract_sig (plain : String) (qualified : String) (s : Marshal) : SymSig :=
-    let shapes : Pair (List TypeShape) TypeShape := Marshal.shapes_of s in
+    let shapes : Pair (List AbiShape) AbiShape := Marshal.shapes_of s in
     match shapes {
         Pair.pair ps r =>
             let c : SymSig := {
@@ -184,15 +184,15 @@ pub def contract_sig (plain : String) (qualified : String) (s : Marshal) : SymSi
 
 /// One `Marshal`, both shapes, from a single read.
 #[partial]
-pub def Marshal.shapes_of (s : Marshal) : Pair (List TypeShape) TypeShape := match s {
-    Marshal.ss0_i => Pair.pair List.empty TypeShape.ts_i64,
-    Marshal.ss0_s => Pair.pair List.empty TypeShape.ts_ptr,
-    Marshal.ss1_i_i => Pair.pair [TypeShape.ts_i64] TypeShape.ts_i64,
-    Marshal.ss1_s_i => Pair.pair [TypeShape.ts_bytes] TypeShape.ts_i64,
-    Marshal.ss1_i_v => Pair.pair [TypeShape.ts_i64] TypeShape.ts_unit,
-    Marshal.ss1_s_v => Pair.pair [TypeShape.ts_bytes] TypeShape.ts_unit,
-    Marshal.ss0_v => Pair.pair List.empty TypeShape.ts_unit,
-    Marshal.ss_unknown => Pair.pair List.empty TypeShape.ts_unit,
+pub def Marshal.shapes_of (s : Marshal) : Pair (List AbiShape) AbiShape := match s {
+    Marshal.ss0_i => Pair.pair List.empty AbiShape.ts_i64,
+    Marshal.ss0_s => Pair.pair List.empty AbiShape.ts_ptr,
+    Marshal.ss1_i_i => Pair.pair [AbiShape.ts_i64] AbiShape.ts_i64,
+    Marshal.ss1_s_i => Pair.pair [AbiShape.ts_bytes] AbiShape.ts_i64,
+    Marshal.ss1_i_v => Pair.pair [AbiShape.ts_i64] AbiShape.ts_unit,
+    Marshal.ss1_s_v => Pair.pair [AbiShape.ts_bytes] AbiShape.ts_unit,
+    Marshal.ss0_v => Pair.pair List.empty AbiShape.ts_unit,
+    Marshal.ss_unknown => Pair.pair List.empty AbiShape.ts_unit,
 }
 
 // ─── The type-level descriptor ───────────────────────────────────────────

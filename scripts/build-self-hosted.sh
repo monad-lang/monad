@@ -122,6 +122,7 @@ if [ ! -x "$out/monad" ]; then
   needs_build=1
 else
   newer="$(find init std sys lang codegen cli llvm mlir runtime build eval \
+    motes/contract \
     motes/clap motes/fmt motes/json motes/log motes/lsp motes/parsec motes/toml motes/toolkit \
     motes/linter motes/serde \
     motes/docgen motes/acorn motes/markdown motes/unicode motes/xml_html motes/oak motes/http motes/web_event \

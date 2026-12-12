@@ -42,8 +42,9 @@ use std::cstring {CString.read}
 use std::list {List.any}
 use contract::contract {
     Contract, Contract.compare, Contract.render, Contract.digest, Contract.export_lines,
-    ContractMismatch, ContractMismatch.show,
+    Contract.explain, ContractMismatch, ContractMismatch.show,
 }
+use contract::parse {Contract.parse, ContractError, ContractError.show}
 use contract::shape {SymSig, SymSig.render}
 use lib::sym {
     SymSignature, Sym, Marshal, Marshal.marshallable, LookupError, LookupError.show,
@@ -105,6 +106,10 @@ pub type Load (I : Type) (J : Type) (A : Type) {
 /// re-check a single symbol's signature against the SAME text the gate compared.
 pub struct Contracted {
     lib : Library,
+    /// The caller's expectation as a VALUE, so a per-symbol check can reuse the
+    /// qualified spelling the contract records (`module::name`) rather than the
+    /// plain `dlsym` name it is handed.
+    expected_contract : Contract,
     /// The contract text the CALLER expected, in `Contract.render`'s canonical
     /// form. Kept as text rather than as a `Contract` because `Dl.lookup`'s
     /// per-symbol check is a substring-free presence test over the EXPORT SET,
@@ -199,6 +204,17 @@ def Dl.read_contract (lib : Library) (expected : Contract) : IO (Result MountErr
 }
 
 /// The comparison, split out so the do-block above stays flat.
+///
+/// The reported text is PARSED and compared field by field when it parses, so a
+/// refusal names the first differing fact rather than two digests. A text the
+/// parser cannot read is still refused -- but with the parser's own diagnostic,
+/// which is the honest report for a library whose entry point returned something
+/// that is not a contract at all.
+///
+/// The round-trip check is still what decides ACCEPTANCE: `text_agrees` compares
+/// the rendered forms, so a text that merely parses to an equal-shaped contract
+/// while spelling it differently is refused. That is deliberate and unchanged --
+/// see `text_agrees`' own comment.
 def Dl.compare_contract (lib : Library) (expected : Contract) (text : String)
     : IO (Result MountError Contracted) := do {
     let ok := Dl.text_agrees expected text;
@@ -206,6 +222,7 @@ def Dl.compare_contract (lib : Library) (expected : Contract) (text : String)
     then do {
         let c : Contracted := {
             lib := lib,
+            expected_contract := expected,
             expected_text := Contract.render expected,
             expected_exports := Contract.export_lines expected,
             actual_text := text,
@@ -213,22 +230,53 @@ def Dl.compare_contract (lib : Library) (expected : Contract) (text : String)
         IO.pure (Result.ok c)
     } else do {
         let _ <- Dl.close lib;
-        let err : MountError := MountError.contract_mismatch (Dl.explain_text expected text);
+        let err : MountError := MountError.contract_mismatch (Dl.explain_contract expected text);
         IO.pure (Result.err err)
     }
 }
 
 /// The mismatch lines for a refusal.
 ///
-/// `Contract.compare` needs a second `Contract`, and a DSO that reported
-/// different-or-unparseable text gives us only text -- so the precise per-field
-/// diagnostics are available in the `abi-contract.md` Phase 4 case, where both
-/// sides are parsed contracts. Here the honest report is the digest plus the
-/// text: it names exactly what was expected rather than inventing a field-level
-/// delta that was never computed.
-def Dl.explain_text (expected : Contract) (actual : String) : List String :=
+/// TWO answers, because the reported side is either readable or it is not:
+///
+///   * it PARSES, so both sides are `Contract` values and `Contract.compare` runs.
+///     The refusal then names every differing fact (`export signature
+///     fixture_double: want fn(i64)->i64, got fn()->i64`), which is the diagnostic
+///     `abi-contract.md` Phase 4 promised and the reason `motes/contract/src/parse.mo`
+///     exists.
+///   * it does NOT parse -- the DSO's entry point returned something that is not a
+///     contract. Inventing a field-level delta for that would be a fiction, so the
+///     report is the parser's own diagnostic plus the digest and the raw text.
+///
+/// Note that a text which parses to a DIFFERENT-SHAPED contract still gets the
+/// field-level report even though it may also merely be spelled differently: the
+/// acceptance decision is `text_agrees`'s byte comparison (see its own comment), so
+/// this def only ever explains a refusal that has already been made.
+def Dl.explain_contract (expected : Contract) (actual : String) : List String :=
+    match Contract.parse actual {
+        Result.err e => Dl.explain_text expected actual (ContractError.show e),
+        Result.ok got => Dl.explain_parsed expected got,
+    }
+
+/// The per-field delta, when the reported text parsed.
+///
+/// `Contract.compare` reports EVERY difference and `abi_version` alone; the list is
+/// prefixed with one line naming what was being compared, so a caller reading only
+/// the first line still knows which question was answered.
+#[partial]
+def Dl.explain_parsed (expected : Contract) (got : Contract) : List String :=
+    List.cons
+        ("the library's " ++ contract_symbol ++ " describes a different interface")
+        (Contract.explain expected got)
+
+/// The unparseable case: the digest plus the raw text plus the parser's reason.
+///
+/// `Contract.digest expected` rather than the text, because the text is what the
+/// LIBRARY should have produced and printing it back would be one long line in a
+/// refusal; the parser's message already names the offending line.
+def Dl.explain_text (expected : Contract) (actual : String) (why : String) : List String :=
     [
-        "the library records a different " ++ contract_symbol,
+        "the library records something other than a " ++ contract_symbol ++ " contract (" ++ why ++ ")",
         "expected " ++ Contract.digest expected,
         "reported " ++ actual,
     ]
@@ -313,9 +361,23 @@ def Dl.lookup_present (c : Contracted) (name : String) (shape : Marshal)
 }
 
 /// Build the typed symbol, or refuse it against the expected interface.
+///
+/// The expectation's `qualified` half comes from the CONTRACT, not from the name
+/// the caller passed, and that is the whole point: `dlsym` takes the PLAIN name
+/// while codegen emits every def under `module::name`, so a `SymSig` built as
+/// `contract_sig name name shape` describes a symbol that has no qualified part at
+/// all. Measured 2026-12-12 against a real Monad cdylib: the mount agreed and then
+/// every lookup was refused, because the library's contract says
+/// `fixture_double fixture_lib::fixture_double i64 -> i64` and the check looked for
+/// `fixture_double fixture_double i64 -> i64`.
+///
+/// `qualified_of_contract` finds the recorded line for `name` and reuses its
+/// qualified spelling. A name the contract does not record is refused with the
+/// shape comparison anyway (the empty qualified half simply cannot match), which is
+/// the honest answer: the caller's expected interface does not describe this symbol.
 def Dl.make_sym (c : Contracted) (sym : DlSym) (name : String) (shape : Marshal)
     : IO (Result LookupError (Sym A)) := do {
-    let want : SymSig := contract_sig name name shape;
+    let want : SymSig := contract_sig name (Dl.qualified_of_contract c name) shape;
     let ok := Dl.contract_covers c want;
     if ok
     then do {
@@ -324,6 +386,36 @@ def Dl.make_sym (c : Contracted) (sym : DlSym) (name : String) (shape : Marshal)
     } else do {
         Dl.refuse_shape name want
     }
+}
+
+/// The QUALIFIED symbol the expected contract records for `plain`, or `plain`
+/// itself when it records none.
+///
+/// The fallback is the caller's own spelling rather than the empty string, so a
+/// refusal message quotes something a reader can act on (`fixture_double
+/// fixture_double i64 -> i64` says the contract has no qualified form) instead of a
+/// trailing space.
+def Dl.qualified_of_contract (c : Contracted) (plain : String) : String :=
+    qualified_from plain (find_qualified plain c.expected_contract.exports)
+
+/// `found`, or `plain` when the contract records no qualified form.
+///
+/// Split out so the `match` is on a PARAMETER: a `match` on a call result is the
+/// shape the compiled backend rejects (`cannot resolve `{ .. }`), while `monad
+/// check` accepts it.
+#[partial]
+def qualified_from (plain : String) (found : Option String) : String :=
+    match found {
+        Option.none => plain,
+        Option.some q => q,
+    }
+
+/// `plain`'s qualified spelling in `sigs`.
+#[partial]
+def find_qualified (plain : String) (sigs : List SymSig) : Option String := match sigs {
+    List.empty => Option.none,
+    List.cons s rest =>
+        if String.beq s.plain plain then Option.some s.qualified else find_qualified plain rest,
 }
 
 /// The refusal for a symbol the expected interface does not describe this way.
