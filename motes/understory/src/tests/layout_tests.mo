@@ -572,3 +572,69 @@ def test_the_reference_style_stage_feeds_the_solver : Bool :=
 def test_a_document_with_no_nodes_produces_no_boxes : Bool :=
     let boxes : List Box := layout_block (StyledTree.of List.empty) vp in
     I64.beq (box_count boxes) 0i64
+
+// ═══ 12. P5 at DEPTH: a grandchild's containing block ═══
+//
+// The first version of `block_box` used the VIEWPORT width for every box (`env.available`)
+// while `element_height` threaded the parent's content width, so the two passes disagreed
+// below depth 1 and a nested box could exceed its parent. P5 at depth 1 cannot see it: at
+// the root's own children the parent's content width EQUALS the viewport width whenever
+// there is no padding, border or margin. This fixture pads the root so the two differ.
+
+/// Slot 0 (root, 20px padding) -> slot 1 (child) -> slot 2 (grandchild, 10px tall).
+///
+/// The root is padded so its content width is 160, not the viewport's 200. Any box that
+/// reads the viewport instead of its containing block comes out 40px too wide.
+def nested_tree : StyledTree :=
+    let grandchild : StyledNode :=
+        { index := 2i64, decls := num_decl "height" "10px", children := List.empty,
+            parent := Option.some (NodeKey.of 0i64 1i64) } in
+    let child : StyledNode :=
+        { index := 1i64, decls := List.empty,
+            children := List.cons (NodeKey.of 0i64 2i64) List.empty,
+            parent := Option.some (NodeKey.of 0i64 0i64) } in
+    let root : StyledNode :=
+        { index := 0i64, decls := shorthand "padding" (List.cons "20px" List.empty),
+            children := List.cons (NodeKey.of 0i64 1i64) List.empty, parent := Option.none } in
+    StyledTree.of (List.cons root (List.cons child (List.cons grandchild List.empty)))
+
+#[test]
+def test_a_child_uses_its_parent_s_content_width : Bool :=
+    // Root content width = 200 - 2*20 = 160, so the child's border box is 160 wide.
+    let boxes : List Box := layout_block nested_tree vp in
+    let r : Rect := rect_at boxes 1i64 in
+    F64.beq r.width 160.0
+
+#[test]
+def test_a_grandchild_is_contained_in_its_parent : Bool :=
+    // P5 one level deeper than section 8 reaches. With the viewport threaded instead of the
+    // containing block, the grandchild is 200 wide inside a 160-wide parent.
+    let boxes : Shared (List Box) := Shared.of (layout_block nested_tree vp) in
+    let parent : Rect := rect_at (Shared.get boxes) 1i64 in
+    let grandchild : Rect := rect_at (Shared.get boxes) 2i64 in
+    Rect.contains parent grandchild
+
+#[test]
+def test_every_padded_ancestor_contains_its_child : Bool :=
+    // The property form of the bug above, over three padding values: whatever the padding,
+    // a child never exceeds its parent's box. The depth-2 fixture catches the specific
+    // regression; this one catches the CLASS of it, which is why it sweeps a value.
+    let p5 : Rect := rect_at (layout_block (padded_tree "5px") vp) 1i64 in
+    let p20 : Rect := rect_at (layout_block (padded_tree "20px") vp) 1i64 in
+    let root5 : Rect := rect_at (layout_block (padded_tree "5px") vp) 0i64 in
+    let root20 : Rect := rect_at (layout_block (padded_tree "20px") vp) 0i64 in
+    Rect.contains root5 p5 && Rect.contains root20 p20
+
+/// Root padded by `pad`, one child, one grandchild.
+def padded_tree (pad : String) : StyledTree :=
+    let grandchild : StyledNode :=
+        { index := 2i64, decls := num_decl "height" "10px", children := List.empty,
+            parent := Option.some (NodeKey.of 0i64 1i64) } in
+    let child : StyledNode :=
+        { index := 1i64, decls := List.empty,
+            children := List.cons (NodeKey.of 0i64 2i64) List.empty,
+            parent := Option.some (NodeKey.of 0i64 0i64) } in
+    let root : StyledNode :=
+        { index := 0i64, decls := shorthand "padding" (List.cons pad List.empty),
+            children := List.cons (NodeKey.of 0i64 1i64) List.empty, parent := Option.none } in
+    StyledTree.of (List.cons root (List.cons child (List.cons grandchild List.empty)))

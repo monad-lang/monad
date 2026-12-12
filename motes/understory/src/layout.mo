@@ -415,7 +415,7 @@ def item_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :=
 def arrange_at (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I64) : List Box :=
     match node_at env key {
         Option.none => List.empty,
-        Option.some node => arrange_node env node x y depth,
+        Option.some node => arrange_node env node x y depth env.available,
     }
 
 /// One node's box and its children's.
@@ -425,7 +425,7 @@ def arrange_at (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I6
 /// place the box count is not one-per-element, which `layout.mo`'s header states.
 #[terminating]
 def arrange_node (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    : List Box :=
+    (available : F64) : List Box :=
     if generates_no_box env node
     then List.empty
     else
@@ -437,20 +437,24 @@ def arrange_node (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (dept
             Option.some _ => List.empty,
             Option.none =>
                 if is_inline env node
-                then inline_box env node x y depth
-                else block_box env node x y depth,
+                then inline_box env node x y depth available
+                else block_box env node x y depth available,
         }
 
 /// An element box: its border box at `(x, y)`, then its children arranged inside it.
 #[terminating]
 def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    : List Box :=
+    (available : F64) : List Box :=
     let cs : ComputedStyle := style_of_node env node in
     let margins : Edges := ComputedStyle.margin cs in
     let padding : Edges := ComputedStyle.padding cs in
     let border : Edges := ComputedStyle.border cs in
-    let width : F64 := block_width cs env.available in
-    let height : F64 := element_height env node env.available in
+    // `available` is the CONTAINING BLOCK's content width, threaded from the caller -- not
+    // `env.available`, which is only the viewport. Using the viewport here made a nested
+    // box ignore its parent's padding, so measure and arrange disagreed below depth 1
+    // (`test_a_child_uses_its_parent_s_content_width`).
+    let width : F64 := block_width cs available in
+    let height : F64 := element_height env node available in
     // The BORDER box starts one margin down/right of the flow position. `Rect` describes
     // the border box, so P5's containment relates two of these directly.
     let bx : F64 := f_add x margins.left in
@@ -473,12 +477,12 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
 /// one line or pushes it to the next. S6's inline flow is about TEXT runs, which do wrap.
 #[terminating]
 def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    : List Box :=
+    (available : F64) : List Box :=
     let cs : ComputedStyle := style_of_node env node in
     let padding : Edges := ComputedStyle.padding cs in
     let border : Edges := ComputedStyle.border cs in
-    let width : F64 := inline_width env node env.available in
-    let height : F64 := element_height env node env.available in
+    let width : F64 := inline_width env node available in
+    let height : F64 := element_height env node available in
     let content_x : F64 := f_add x (f_add border.left padding.left) in
     let content_y : F64 := f_add y (f_add border.top padding.top) in
     let content_width : F64 :=
@@ -557,13 +561,13 @@ def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) 
             then
                 let width : F64 := inline_width env node available in
                 let height : F64 := element_height env node available in
-                let here : List Box := inline_box env node (f_add x line_used) y depth in
+                let here : List Box := inline_box env node (f_add x line_used) y depth available in
                 if fits env.metrics width available line_used
                 then
                     arrange_flow env rest x y available depth (append_rev here acc)
                         (f_add line_used width) (f_max line_tallest height)
                 else
-                    let wrapped : List Box := inline_box env node x (f_add y line_tallest) depth in
+                    let wrapped : List Box := inline_box env node x (f_add y line_tallest) depth available in
                     arrange_flow env rest x (f_add y line_tallest) available depth
                         (append_rev wrapped acc) width height
             else
@@ -571,7 +575,7 @@ def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) 
                 // already been banked into `y` by the caller of this fold).
                 let band_y : F64 := f_add y line_tallest in
                 let height : F64 := element_height env node available in
-                let here : List Box := block_box env node x band_y depth in
+                let here : List Box := block_box env node x band_y depth available in
                 arrange_flow env rest x (f_add band_y height) available depth
                     (append_rev here acc) 0.0 0.0,
     }
