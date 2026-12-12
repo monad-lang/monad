@@ -149,4 +149,4 @@ pub def Search.line_number_of (rope : Rope) (off : I64) : I64 :=
 /// `model.mo`) so the search stays a function of a rope, and shared through
 /// one handle where the caller reads it twice -- `commands.mo`'s job.
 pub def Search.text_of (rope : Shared Rope) : String :=
-    Rope.slice (Shared.get rope) 0 (Rope.end_offset (Shared.get rope))
+    Rope.slice (rope) 0 (Rope.end_offset (rope))

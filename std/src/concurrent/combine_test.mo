@@ -157,9 +157,9 @@ def err_is_cancelled (r : Result FiberError A) : Bool :=
 def test_all_reports_a_cancelled_fiber : IO Bool {
     let f1 <- forkIO io_10_action;
     let f2 <- forkIO slow_10_action;
-    let sf2 := Shared.of f2;
-    cancel_fiber (Shared.get sf2);
-    let results <- all [f1, Shared.get sf2];
+    let sf2 := f2;
+    cancel_fiber (sf2);
+    let results <- all [f1, sf2];
     return (err_is_cancelled results)
 }
 
@@ -168,9 +168,9 @@ def test_all_reports_a_cancelled_fiber : IO Bool {
 #[test]
 def test_race_of_a_cancelled_fiber_is_err : IO Bool {
     let f <- forkIO slow_10_action;
-    let sf := Shared.of f;
-    cancel_fiber (Shared.get sf);
-    let result <- race [Shared.get sf];
+    let sf := f;
+    cancel_fiber (sf);
+    let result <- race [sf];
     return (err_is_cancelled result)
 }
 
@@ -188,7 +188,7 @@ def slow_10_action (_ : Unit) : IO I64 := do {
 ///   1. `monad_cancel_fiber` pushed a wake into the channel registry (P2)
 ///      but not into `wait_any`'s condvar, so the racer only noticed on a
 ///      20 ms tick. The wake is now pushed.
-///   2. With the continuation spelled `race_pick (Shared.of fibers)` (a
+///   2. With the continuation spelled `race_pick (fibers)` (a
 ///      partial application) codegen declined to fuse the bind, so
 ///      `IO.bind`'s reference body matched the cancellation SENTINEL and
 ///      SEGFAULTED. `race` now eta-expands it -- see that line's comment.
@@ -203,17 +203,17 @@ def slow_10_action (_ : Unit) : IO I64 := do {
 def test_race_waiter_cancelled : IO Bool := do {
     let c1 <- forkIO slow_10_action;
     let c2 <- forkIO slow_10_action;
-    let contestants := Shared.of (List.cons c1 (List.cons c2 List.empty));
+    let contestants := (List.cons c1 (List.cons c2 List.empty));
     let racer <- forkIO (fn (_ : Unit) => do {
-        let _ <- race (Shared.get contestants);
+        let _ <- race (contestants);
         return 1i64
     });
-    let sracer := Shared.of racer;
+    let sracer := racer;
     // Let the racer reach the park before cancelling it, or the cancel
     // lands on a thread that has not got there yet.
     sleepIO 20;
-    cancel_fiber (Shared.get sracer);
-    let r <- await_fiber (Shared.get sracer);
+    cancel_fiber (sracer);
+    let r <- await_fiber (sracer);
     return (err_is_cancelled r)
 }
 

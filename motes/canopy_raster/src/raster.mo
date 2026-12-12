@@ -742,7 +742,7 @@ pub def blit_mask (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64) (col 
         let cx1 : I64 := cols.second in
         let cy0 : I64 := rows.first in
         let cy1 : I64 := rows.second in
-        Buf.blend_mask (Canvas.buffer c) ox oy m.w m.h (Shared.of m.mask) (U8.to_i64 px.r)
+        Buf.blend_mask (Canvas.buffer c) ox oy m.w m.h (m.mask) (U8.to_i64 px.r)
             (U8.to_i64 px.g) (U8.to_i64 px.b) (U8.to_i64 px.a)
             (I64.mul (Canvas.width c) 4i64) (Canvas.height c) cx0 cy0 cx1 cy1
 
@@ -767,7 +767,7 @@ pub def blit_mask_slow (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64)
         // host (`blit_ms` 699 -> 692 over 20 calls, inside noise), so this is a
         // clarity fix rather than a speed one -- the blit's cost is in `Canvas.blend`,
         // not in the handle.
-        blit_rows c m (Shared.of m.mask) ox oy px k 0i64
+        blit_rows c m (m.mask) ox oy px k 0i64
 
 #[terminating]
 def blit_rows (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (oy : I64)

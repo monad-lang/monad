@@ -671,7 +671,7 @@ pub def damage (before : List Drawn) (after : List Drawn) : List Rect :=
 /// Every entry of `xs` with no counterpart in `ys`, as the rect it occupies.
 #[terminating]
 def missing_from (xs : List Drawn) (ys : List Drawn) : List Rect :=
-    missing_sh (Shared.of ys) xs
+    missing_sh (ys) xs
 
 /// `missing_from` with the other list as a handle, since every entry scans it.
 #[terminating]
@@ -679,7 +679,7 @@ def missing_sh (ys : Shared (List Drawn)) (xs : List Drawn) : List Rect :=
     match xs {
         List.empty => List.empty,
         List.cons x rest =>
-            if present_in (Shared.get ys) x
+            if present_in (ys) x
             then missing_sh ys rest
             else List.cons x.bounds (missing_sh ys rest),
     }
@@ -687,13 +687,13 @@ def missing_sh (ys : Shared (List Drawn)) (xs : List Drawn) : List Rect :=
 /// Whether `d` has a counterpart in `ds`.
 #[terminating]
 pub def present_in (ds : List Drawn) (d : Drawn) : Bool :=
-    present_sh ds (Shared.of d)
+    present_sh ds (d)
 
 #[terminating]
 def present_sh (ds : List Drawn) (h : Shared Drawn) : Bool :=
     match ds {
         List.empty => false,
-        List.cons y rest => if same_drawn (Shared.get h) y then true else present_sh rest h,
+        List.cons y rest => if same_drawn (h) y then true else present_sh rest h,
     }
 
 /// Whether two display-list entries are the same drawing in the same place, with

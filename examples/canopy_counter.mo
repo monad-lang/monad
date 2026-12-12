@@ -210,10 +210,10 @@ def verdict_of (result : ProbeResult) : IO I64 :=
 /// which is what makes `scripts/check-canopy-desktop.sh` a gate rather than a
 /// smoke test.
 def verdict (r : Summary) : IO I64 := do {
-    let h := Shared.of r;
-    let ok : Bool := Summary.ok (Shared.get h);
-    let bad : I64 := Summary.bad (Shared.get h);
-    let lines : List String := Summary.lines (Shared.get h);
+    let h := r;
+    let ok : Bool := Summary.ok (h);
+    let bad : I64 := Summary.bad (h);
+    let lines : List String := Summary.lines (h);
     verdict_run ok bad lines
 }
 

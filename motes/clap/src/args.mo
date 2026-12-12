@@ -249,7 +249,7 @@ pub def cli_is_positional (k : Cli.ArgKind) : Bool :=
 ///   `Bool` -> flag and everything else -> positional;
 /// - otherwise positional (the historical unannotated form).
 pub def cli_field_kind (struct_form : Bool) (f : FieldInfo) : Cli.ArgKind :=
-    let attrs : List String := Shared.get (Shared.of (cli_field_attrs f)) in
+    let attrs : List String := ((cli_field_attrs f)) in
     if Cli.attr_has "arg" attrs then Cli.ArgKind.arg_flag
     else if Cli.attr_has "opt" attrs then Cli.ArgKind.arg_option
     else if Cli.attr_has "pos" attrs then Cli.ArgKind.arg_positional
@@ -762,7 +762,7 @@ pub def derive_cli_meta (info : TypeInfo) : List MetaDecl :=
             // One read handle for the constructor list: validation, spec and
             // decoder construction all read the same list, and a `List` is
             // not `Copy`.
-            let cs : List CtorInfo := Shared.get (Shared.of ctors) in
+            let cs : List CtorInfo := (ctors) in
             match cs {
                 List.empty =>
                     [d_error (String.concat_all ["#[derive Cli]: `", type_name, "` has no constructors"])],
@@ -839,38 +839,52 @@ pub def Cli.nth (n : I64) (l : List String) : String :=
     }
 
 #[test]
+/// The two list assertions these `take_*` tests make, reading `rs` ONCE.
+/// A `List` has no `Copy`, so two separate reads of one binder are two uses.
+def one_left_named (rs : List String) (name : String) : Bool :=
+    let a := rs in
+    let n : I64 := List.length a in
+    n == 1 && Cli.nth 0 a == name
+
+/// Two elements left, the first being `name`.
+def two_left_named (rs : List String) (name : String) : Bool :=
+    let a := rs in
+    let n : I64 := List.length a in
+    n == 2 && Cli.nth 0 a == name
+
+/// Two elements left, the second being `name`.
+def two_left_second (rs : List String) (name : String) : Bool :=
+    let a := rs in
+    let n : I64 := List.length a in
+    n == 2 && Cli.nth 1 a == name
+
 pub def test_take_flag_found : Bool :=
     match Cli.take_flag "verbose" "" ["--verbose", "file.mo"] {
         Cli.FlagResult.flag_result found rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            found == true && List.length rs == 1 && Cli.nth 0 rs == "file.mo",
+            found == true && one_left_named rest "file.mo",
     }
 
 #[test]
 pub def test_take_flag_not_found : Bool :=
     match Cli.take_flag "verbose" "" ["file.mo"] {
         Cli.FlagResult.flag_result found rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            found == false && List.length rs == 1 && Cli.nth 0 rs == "file.mo",
+            found == false && one_left_named rest "file.mo",
     }
 
 #[test]
 pub def test_take_flag_short_form : Bool :=
     match Cli.take_flag "verbose" "v" ["-v", "file.mo"] {
         Cli.FlagResult.flag_result found rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            found == true && List.length rs == 1 && Cli.nth 0 rs == "file.mo",
+            found == true && one_left_named rest "file.mo",
     }
 
 #[test]
 pub def test_take_flag_position_independent : Bool :=
     match Cli.take_flag "v" "" ["a", "--v", "b"] {
         Cli.FlagResult.flag_result found rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
             found == true
-                && List.length rs == 2
-                && Cli.nth 0 rs == "a"
-                && Cli.nth 1 rs == "b",
+                && two_left_named rest "a"
+                && two_left_second rest "b",
     }
 
 #[test]
@@ -884,9 +898,8 @@ pub def test_take_flag_empty_args : Bool :=
 pub def test_take_positional_some : Bool :=
     match Cli.take_positional ["a", "b"] {
         Cli.PosResult.pos_result value rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
             match value {
-                Option.some v => v == "a" && List.length rs == 1 && Cli.nth 0 rs == "b",
+                Option.some v => v == "a" && one_left_named rest "b",
                 Option.none => false,
             },
     }
@@ -905,24 +918,21 @@ pub def test_take_positional_none : Bool :=
 pub def test_take_opt_found : Bool :=
     match Cli.take_opt "output" "" "source" ["--output", "out", "a.mo"] {
         Cli.OptResult.opt_result value rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            value == "out" && List.length rs == 1 && Cli.nth 0 rs == "a.mo",
+            value == "out" && one_left_named rest "a.mo",
     }
 
 #[test]
 pub def test_take_opt_short_form : Bool :=
     match Cli.take_opt "output" "o" "source" ["-o", "out", "a.mo"] {
         Cli.OptResult.opt_result value rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            value == "out" && List.length rs == 1 && Cli.nth 0 rs == "a.mo",
+            value == "out" && one_left_named rest "a.mo",
     }
 
 #[test]
 pub def test_take_opt_default_when_absent : Bool :=
     match Cli.take_opt "output" "" "source" ["a.mo"] {
         Cli.OptResult.opt_result value rest =>
-            let rs : List String := Shared.get (Shared.of rest) in
-            value == "source" && List.length rs == 1 && Cli.nth 0 rs == "a.mo",
+            value == "source" && one_left_named rest "a.mo",
     }
 
 #[test]

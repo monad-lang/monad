@@ -18,10 +18,10 @@ use proofs::contract {idEquiv}
 /// because the affine rule sees its two value positions (the base and the
 /// system's second clause).
 def ua_glue (A B : Type) (w : Equiv A B) (i : Cubical.I) : Type :=
-    let bs := Shared.of B in
-    Cubical.Glue (Shared.get bs)
+    let bs := B in
+    Cubical.Glue (bs)
         (Cubical.ijoin (Cubical.face_eq0 i) (Cubical.face_eq1 i))
-        (Cubical.system (Cubical.face_eq0 i) A (Cubical.face_eq1 i) (Shared.get bs))
+        (Cubical.system (Cubical.face_eq0 i) A (Cubical.face_eq1 i) (bs))
         w
 
 /// Univalence: an equivalence `A ≃ B` gives a path between the types.

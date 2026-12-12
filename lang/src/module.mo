@@ -11554,7 +11554,7 @@ def test_a_linear_value_stored_in_shared_is_rejected : IO Bool := do {
     // A local `#[shared]` type, so the probe scope resolves the borrow
     // without loading init.
     let d <- classified_probe AffineMode.affine_error
-        "#[shared] type Shared A { of (value : A) }\n#[linear] type Cell { }\ndef leak (c : Cell) : Unit := let s := Shared.of c in unit";
+        "#[shared] type Shared A { of (value : A) }\n#[linear] type Cell { }\ndef leak (c : Cell) : Unit := let s := c in unit";
     return (diags_contain "is stored in a re-readable container" (CheckDiagnostics.errors d))
 }
 

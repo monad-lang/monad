@@ -76,6 +76,6 @@ def unfilter_row (buf : Shared (Buf U8)) (y : I64) (base : I64) (ft : I64)
             if Bool.and has_up has_left then U8.to_i64 (Buf.get_u8 buf (I64.sub up_idx bpp)) else 0i64;
         let pred : I64 := pred_for ft left above upleft;
         let out : U8 := U32.to_u8 (I64.to_u32 (I64.add raw pred));
-        let _ <- Buf.set_u8 (Shared.get buf) idx out;
+        let _ <- Buf.set_u8 (buf) idx out;
         unfilter_row buf y base ft row_bytes bpp (I64.add x 1i64)
     }

@@ -98,8 +98,8 @@ def test_undo_restores_rope_and_selections : Bool :=
 /// The undone revision is exactly the first one: rope AND cursor. A
 /// helper so the `Option.some` bind is used once.
 def hist_back_matches (back : History) : Bool :=
-    let shared : Shared History := Shared.of back in
-    hist_back_text (Shared.get shared) && hist_back_cursor (Shared.get shared)
+    let shared : Shared History := back in
+    hist_back_text (shared) && hist_back_cursor (shared)
 
 /// The text half, split so `back` is used once per def.
 def hist_back_text (back : History) : Bool :=

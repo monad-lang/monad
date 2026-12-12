@@ -22,7 +22,7 @@ pub instance Serializer Toy {
 
 pub instance Deserializer Toy {
     def de_is_null (d : Shared Toy) : Bool :=
-        match Shared.get d { Toy.t_null => true, _ => false }
+        match d { Toy.t_null => true, _ => false }
     def de_get_bool (d : Toy) : Result String Bool :=
         match d { Toy.t_bool b => Result.ok b, _ => Result.err "expected a bool" }
     def de_get_int (d : Toy) : Result String I64 :=
@@ -32,7 +32,7 @@ pub instance Deserializer Toy {
     def de_get_list (d : Toy) : Result String (List Toy) :=
         match d { Toy.t_list xs => Result.ok xs, _ => Result.err "expected a list" }
     def de_get_field (d : Shared Toy) (name : String) : Result String (Option Toy) :=
-        match Shared.get d {
+        match d {
             Toy.t_object fields => Result.ok (toy_field_lookup fields name),
             _ => Result.err "expected an object",
         }

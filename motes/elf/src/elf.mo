@@ -86,7 +86,7 @@ pub struct SectionHeader {
 /// value itself. Needed because a section looked up through the shared list
 /// handle is a VIEW, and a view cannot be returned by index lookup.
 pub instance Clone SectionHeader {
-    def clone (x : Shared SectionHeader) : SectionHeader := Shared.get x
+    def clone (x : Shared SectionHeader) : SectionHeader := x
 }
 
 pub instance Copy SectionHeader {

@@ -102,7 +102,7 @@ def test_bytes_of_a_string_roundtrip_through_a_list : Bool :=
 #[test]
 def test_a_byte_list_keeps_nuls_and_high_bytes : Bool :=
     let raw : List U8 := [0u8, 65u8, 0u8, 200u8, 255u8, 10u8] in
-    I64.beq (List.length (Shared.get (Shared.of raw))) 6
+    I64.beq (List.length ((raw))) 6
 
 /// The high byte survives at index 4. A separate test from the length check
 /// above because a `match` as the RIGHT operand of `&&` in a test body
@@ -203,7 +203,7 @@ def test_buf_u8_roundtrip_keeps_every_byte : Bool :=
     match Buf.length_own b {
         Pair.pair n rest =>
             I64.beq (U64.to_i64 n) 6
-                && U8.beq (Buf.get_u8 (Shared.of rest) 0) 0u8
-                && U8.beq (Buf.get_u8 (Shared.of rest) 3) 200u8
-                && U8.beq (Buf.get_u8 (Shared.of rest) 4) 255u8,
+                && U8.beq (Buf.get_u8 (rest) 0) 0u8
+                && U8.beq (Buf.get_u8 (rest) 3) 200u8
+                && U8.beq (Buf.get_u8 (rest) 4) 255u8,
     }

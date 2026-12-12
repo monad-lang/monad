@@ -152,8 +152,8 @@ def decode_ppm_body (bytes : List U8) (w : I64) (h : I64) (maxval : I64) (start 
 def widen_into (bytes : List U8) (w : I64) (h : I64) (pixels : I64) (at : I64)
     : IO (Result String Image) := do {
     let buf <- Buf.new_u8 (I64.mul pixels 4i64);
-    let _ <- widen_ppm (Shared.of buf) bytes at pixels 0i64;
-    IO.pure (Result.ok (Image.of_parts w h (Shared.of buf)))
+    let _ <- widen_ppm (buf) bytes at pixels 0i64;
+    IO.pure (Result.ok (Image.of_parts w h (buf)))
 }
 
 /// Copy the RGB triples into RGBA, a fully opaque alpha per pixel.
@@ -165,10 +165,10 @@ def widen_ppm (dst : Shared (Buf U8)) (src : List U8) (start : I64) (n : I64) (i
     else do {
         let s : I64 := I64.add start (I64.mul i 3i64);
         let d : I64 := I64.mul i 4i64;
-        let _ <- Buf.set_u8 (Shared.get dst) d (byte_at src s);
-        let _ <- Buf.set_u8 (Shared.get dst) (I64.add d 1i64) (byte_at src (I64.add s 1i64));
-        let _ <- Buf.set_u8 (Shared.get dst) (I64.add d 2i64) (byte_at src (I64.add s 2i64));
-        let _ <- Buf.set_u8 (Shared.get dst) (I64.add d 3i64) 255u8;
+        let _ <- Buf.set_u8 (dst) d (byte_at src s);
+        let _ <- Buf.set_u8 (dst) (I64.add d 1i64) (byte_at src (I64.add s 1i64));
+        let _ <- Buf.set_u8 (dst) (I64.add d 2i64) (byte_at src (I64.add s 2i64));
+        let _ <- Buf.set_u8 (dst) (I64.add d 3i64) 255u8;
         widen_ppm dst src start n (I64.add i 1i64)
     }
 
@@ -223,7 +223,7 @@ def decode_qoi_check (bytes : List U8) (w : I64) (h : I64) : IO (Result String I
     then reject "QOI image is larger than 16384x16384"
     else do {
         let buf <- Buf.new_u8 (I64.mul (I64.mul w h) 4i64);
-        let px <- decode_qoi_stream bytes w h (Shared.of buf);
+        let px <- decode_qoi_stream bytes w h (buf);
         IO.pure (Result.ok px)
     }
 }
@@ -518,10 +518,10 @@ def rgba_of (bytes : List U8) (at : I64) : QoiRgba :=
 def put_pixel (buf : Shared (Buf U8)) (n : I64) (c : QoiRgba) : IO Unit :=
     let i : I64 := I64.mul n 4i64 in
     do {
-        let _ <- Buf.set_u8 (Shared.get buf) i (byte_of c.r);
-        let _ <- Buf.set_u8 (Shared.get buf) (I64.add i 1i64) (byte_of c.g);
-        let _ <- Buf.set_u8 (Shared.get buf) (I64.add i 2i64) (byte_of c.b);
-        Buf.set_u8 (Shared.get buf) (I64.add i 3i64) (byte_of c.a)
+        let _ <- Buf.set_u8 (buf) i (byte_of c.r);
+        let _ <- Buf.set_u8 (buf) (I64.add i 1i64) (byte_of c.g);
+        let _ <- Buf.set_u8 (buf) (I64.add i 2i64) (byte_of c.b);
+        Buf.set_u8 (buf) (I64.add i 3i64) (byte_of c.a)
     }
 
 /// An `I64` in `[0, 255]` as a `U8`.

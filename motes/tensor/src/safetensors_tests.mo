@@ -119,7 +119,7 @@ def is_2x2 (dims : List I64) : Bool := match dims {
 #[test]
 def test_fixture_layout : Bool :=
     let hdr_len : I64 := String.length header_one in
-    let total : I64 := List.length (Shared.get (Shared.of fixture)) in
+    let total : I64 := List.length ((fixture)) in
     I64.beq total (8 + hdr_len + 16)
 
 // ─── the happy path ──────────────────────────────────────────────────
@@ -148,10 +148,10 @@ def test_tensor_values_round_trip : Bool :=
         Result.ok f => match Safetensors.tensor f "w" {
             Result.err e => false,
             Result.ok b =>
-                F32.beq (Buf.get_f32 (Shared.of b) 0) 1.0f32
-                    && F32.beq (Buf.get_f32 (Shared.of b) 1) 2.0f32
-                    && F32.beq (Buf.get_f32 (Shared.of b) 2) 3.0f32
-                    && F32.beq (Buf.get_f32 (Shared.of b) 3) 4.0f32,
+                F32.beq (Buf.get_f32 (b) 0) 1.0f32
+                    && F32.beq (Buf.get_f32 (b) 1) 2.0f32
+                    && F32.beq (Buf.get_f32 (b) 2) 3.0f32
+                    && F32.beq (Buf.get_f32 (b) 3) 4.0f32,
         },
     }
 
@@ -168,8 +168,8 @@ def test_tensor_negative_and_fractional : Bool :=
         Result.ok f => match Safetensors.tensor f "w" {
             Result.err e => false,
             Result.ok b =>
-                F32.beq (Buf.get_f32 (Shared.of b) 0) (0.0f32 - 2.5f32)
-                    && F32.beq (Buf.get_f32 (Shared.of b) 1) 0.125f32,
+                F32.beq (Buf.get_f32 (b) 0) (0.0f32 - 2.5f32)
+                    && F32.beq (Buf.get_f32 (b) 1) 0.125f32,
         },
     }
 
@@ -190,10 +190,10 @@ def test_metadata_is_skipped : Bool :=
 /// The three name assertions in one def, so `names` is called ONCE: a `File` is
 /// `Copy` but a `List String` is not, and the affine rule counts uses.
 def names_are_right (ns : List String) : Bool :=
-    I64.beq (List.length (Shared.get (Shared.of ns))) 2
-        && has_name (Shared.get (Shared.of ns)) "a"
-        && has_name (Shared.get (Shared.of ns)) "b"
-        && Bool.not (has_name (Shared.get (Shared.of ns)) "__metadata__")
+    I64.beq (List.length ((ns))) 2
+        && has_name ((ns)) "a"
+        && has_name ((ns)) "b"
+        && Bool.not (has_name ((ns)) "__metadata__")
 
 #[terminating]
 def has_name (ns : List String) (want : String) : Bool := match ns {
@@ -310,7 +310,7 @@ def test_a_file_shorter_than_eight_bytes_is_refused : Bool :=
 /// happens to parse.
 #[test]
 def test_the_fixture_has_a_plausible_length_prefix : Bool :=
-    let hdr_len : I64 := List.length (Shared.get (Shared.of (String.to_list header_one))) in
+    let hdr_len : I64 := List.length (((String.to_list header_one))) in
     I64.gt hdr_len 40 && I64.lt hdr_len 256
 
 // ─── shape ORDER (regression) ────────────────────────────────────────
@@ -345,7 +345,7 @@ def test_shape_order_is_preserved : Bool :=
 #[terminating]
 def is_3x2 (dims : List I64) : Bool := match dims {
     List.cons a rest => match rest {
-        List.cons b more => I64.beq a 3 && I64.beq b 2 && List.length (Shared.get (Shared.of more)) == 0,
+        List.cons b more => I64.beq a 3 && I64.beq b 2 && List.length ((more)) == 0,
         List.empty => false,
     },
     List.empty => false,

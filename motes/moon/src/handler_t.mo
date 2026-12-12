@@ -277,7 +277,7 @@ pub def HandlerT.run_io {A : Type} (h : HandlerT IO A) (req : Request) :
     IO (Result HttpError A) := do {
     let slot : SessionSlot := SessionSlot.absent;
     let up <- UpgradeSlot.new;
-    HandlerT.run h (Ctx.make req (Shared.of slot) up)
+    HandlerT.run h (Ctx.make req (slot) up)
 }
 
 /// Run a handler and hand back the response *and* the connection's upgrade
@@ -287,7 +287,7 @@ pub def HandlerT.run_io_upgrade {A : Type} (h : HandlerT IO A) (req : Request) :
     IO (Pair (Result HttpError A) UpgradeSlot) := do {
     let slot : SessionSlot := SessionSlot.absent;
     let up <- UpgradeSlot.new;
-    let ctx := Ctx.make req (Shared.of slot) up;
+    let ctx := Ctx.make req (slot) up;
     let r <- HandlerT.run h ctx;
     IO.pure (Pair.pair r (Ctx.upgrade_slot ctx))
 }

@@ -540,12 +540,13 @@ def main (args : List String) : IO I64 := do {
 "# in
     compile_source_run_expect source "c_tcp_error_kinds" 7
 
-/// `std::ref`'s registry-backed slots, compiled and run: `cell_new`/
-/// `cell_get`/`cell_add_i64` are ordinary native wrappers, while
-/// `cell_update` calls back into a Monad closure under the runtime lock.
-/// This is the only check that catches a missing `monad_cell_*` in
-/// `runtime_core.c` (the compile succeeds without it and the link fails, or
-/// an unwired name silently becomes a Unit stub).
+/// `std::ref`'s shared slots, compiled and run. `Ref` rides the view
+/// family (`view_new`/`view_copy`/`view_set`), and the two atomic
+/// read-modify-writes are ordinary native wrappers; `view_update` calls back
+/// into a Monad closure between a load and a CAS. This is the only check that
+/// catches a missing `monad_view_*` in `runtime_core.c` (the compile succeeds
+/// without it and the link fails, or an unwired name silently becomes a Unit
+/// stub).
 #[test]
 def test_cell_ref_roundtrip : IO Bool :=
     let source := r#"use std::ref {Ref, Ref.get, Ref.update, Ref.add_i64}

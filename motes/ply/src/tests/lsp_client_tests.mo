@@ -120,9 +120,9 @@ def two_frames : String := String.concat (framed lsp_diag_body) (framed lsp_def_
 def test_feed_one_frame : Bool :=
     match (LspSession.feed (LspSession.new 80 24) (framed lsp_diag_body)) {
         Pair.pair session bodies =>
-            let shared : Shared (List String) := Shared.of bodies in
-            I64.beq (lsp_frame_count (Shared.get shared)) 1
-                && String.beq (lsp_body_of (Shared.get shared)) lsp_diag_body
+            let shared : Shared (List String) := bodies in
+            I64.beq (lsp_frame_count (shared)) 1
+                && String.beq (lsp_body_of (shared)) lsp_diag_body
                 && String.is_empty (LspSession.buf_of session)
     }
 
@@ -134,9 +134,9 @@ def test_feed_one_frame : Bool :=
 def test_feed_two_frames_in_one_read : Bool :=
     match (LspSession.feed (LspSession.new 80 24) two_frames) {
         Pair.pair session bodies =>
-            let shared : Shared (List String) := Shared.of bodies in
-            I64.beq (lsp_frame_count (Shared.get shared)) 2
-                && String.beq (lsp_body_of (Shared.get shared)) lsp_diag_body
+            let shared : Shared (List String) := bodies in
+            I64.beq (lsp_frame_count (shared)) 2
+                && String.beq (lsp_body_of (shared)) lsp_diag_body
                 && String.is_empty (LspSession.buf_of session)
     }
 
@@ -150,19 +150,19 @@ def test_feed_split_mid_header : Bool :=
     let rest : String := String.drop 10 whole in
     match (LspSession.feed (LspSession.new 80 24) half) {
         Pair.pair session bodies =>
-            let shared_session : Shared LspSession := Shared.of session in
+            let shared_session : Shared LspSession := session in
             I64.beq (lsp_frame_count bodies) 0
-                && I64.beq (String.length (LspSession.buf_of (Shared.get shared_session))) 10
-                && lsp_feed_rest (Shared.get shared_session) rest
+                && I64.beq (String.length (LspSession.buf_of (shared_session))) 10
+                && lsp_feed_rest (shared_session) rest
     }
 
 /// The second read of the split-frame case: it completes the frame.
 def lsp_feed_rest (session : LspSession) (rest : String) : Bool :=
     match (LspSession.feed session rest) {
         Pair.pair after out =>
-            let shared : Shared (List String) := Shared.of out in
-            I64.beq (lsp_frame_count (Shared.get shared)) 1
-                && String.beq (lsp_body_of (Shared.get shared)) lsp_diag_body
+            let shared : Shared (List String) := out in
+            I64.beq (lsp_frame_count (shared)) 1
+                && String.beq (lsp_body_of (shared)) lsp_diag_body
                 && String.is_empty (LspSession.buf_of after)
     }
 
@@ -186,9 +186,9 @@ def test_feed_one_byte_at_a_time : Bool :=
     let whole : String := framed lsp_diag_body in
     match lsp_feed_bytes (LspSession.new 80 24) whole 0 {
         Pair.pair session bodies =>
-            let shared : Shared (List String) := Shared.of bodies in
-            I64.beq (lsp_frame_count (Shared.get shared)) 1
-                && String.beq (lsp_body_of (Shared.get shared)) lsp_diag_body
+            let shared : Shared (List String) := bodies in
+            I64.beq (lsp_frame_count (shared)) 1
+                && String.beq (lsp_body_of (shared)) lsp_diag_body
                 && String.is_empty (LspSession.buf_of session)
     }
 
@@ -462,9 +462,9 @@ def lsp_span_of (text : String) (body : String) (lo : I64) (hi : I64) : Bool :=
     let rope : Rope := Rope.of_string text in
     match (lsp_diag_of_text rope body) {
         Option.some d =>
-            let shared : Shared LspDiagnostic := Shared.of d in
-            I64.beq (LspDiagnostic.start_of (Shared.get shared)) lo
-                && I64.beq (LspDiagnostic.stop_of (Shared.get shared)) hi,
+            let shared : Shared LspDiagnostic := d in
+            I64.beq (LspDiagnostic.start_of (shared)) lo
+                && I64.beq (LspDiagnostic.stop_of (shared)) hi,
         Option.none => false
     }
 
@@ -488,10 +488,10 @@ def test_definition_response_is_a_jump : Bool :=
     let after : LspSession := (LspSession.receive waiting lsp_def_body) in
         match LspSession.jump_of after {
             Option.some j =>
-                let shared : Shared LspJump := Shared.of j in
-                String.contains (LspSession.jump_uri (Shared.get shared)) "other.mo"
-                    && I64.beq (LspSession.jump_line (Shared.get shared)) 5
-                    && I64.beq (LspSession.jump_offset (Shared.get shared)) 2,
+                let shared : Shared LspJump := j in
+                String.contains (LspSession.jump_uri (shared)) "other.mo"
+                    && I64.beq (LspSession.jump_line (shared)) 5
+                    && I64.beq (LspSession.jump_offset (shared)) 2,
             Option.none => false
         }
 
@@ -537,12 +537,12 @@ def test_feature_methods : Bool :=
 #[test]
 def test_initialize_params_offer_utf8_first : Bool :=
     let params : Json := LspSession.initialize_params (LspSession.new 80 24) "file:///w" in
-    let shared : Shared Json := Shared.of params in
-    match (rpc_field "capabilities" (Shared.get shared)) {
+    let shared : Shared Json := params in
+    match (rpc_field "capabilities" (shared)) {
         Option.none => false,
         Option.some caps =>
             String.contains (Json.to_string caps) "utf-8"
-                && String.contains (Json.to_string (Shared.get shared)) "file:///w"
+                && String.contains (Json.to_string (shared)) "file:///w"
     }
 
 /// `didOpen` names the URI, the language id and the FULL text, which is what
@@ -551,19 +551,19 @@ def test_initialize_params_offer_utf8_first : Bool :=
 def test_did_open_params : Bool :=
     let params : Json :=
         LspSession.did_open_params (LspSession.new 80 24) "file:///t.mo" "monad" "def x : I64\n" in
-    let shared : Shared Json := Shared.of params in
-    String.contains (Json.to_string (Shared.get shared)) "file:///t.mo"
-        && String.contains (Json.to_string (Shared.get shared)) "monad"
-        && String.contains (Json.to_string (Shared.get shared)) "def x"
+    let shared : Shared Json := params in
+    String.contains (Json.to_string (shared)) "file:///t.mo"
+        && String.contains (Json.to_string (shared)) "monad"
+        && String.contains (Json.to_string (shared)) "def x"
 
 /// `didChange` sends the whole document again (full sync), not a range.
 #[test]
 def test_did_change_params_are_full_text : Bool :=
     let params : Json :=
         LspSession.did_change_params (LspSession.new 80 24) "file:///t.mo" "def y : I64\n" 2 in
-    let shared : Shared Json := Shared.of params in
-    String.contains (Json.to_string (Shared.get shared)) "def y"
-        && String.contains (Json.to_string (Shared.get shared)) "\"version\""
+    let shared : Shared Json := params in
+    String.contains (Json.to_string (shared)) "def y"
+        && String.contains (Json.to_string (shared)) "\"version\""
 
 /// `lsp_encode_frame` writes the header a server expects: the byte length of
 /// the UTF-8 body, then `\r\n\r\n`, then the body.
@@ -589,9 +589,9 @@ def test_commands_without_a_session_report : Bool :=
     let st : EditorState := lsp_state "def x : I64 := 1" in
     match cmd_goto_definition st {
         Pair.pair after _ =>
-            let shared : Shared EditorState := Shared.of after in
-            String.contains (EditorState.status_of (Shared.get shared)) "requires an LSP server"
-                && String.contains (EditorState.status_of (Shared.get shared)) "spawns yet"
+            let shared : Shared EditorState := after in
+            String.contains (EditorState.status_of (shared)) "requires an LSP server"
+                && String.contains (EditorState.status_of (shared)) "spawns yet"
     }
 
 /// The same for hover and references -- all three go through one check.
@@ -631,10 +631,10 @@ def test_goto_definition_with_a_session_sends : Bool :=
     match cmd_goto_definition st {
         Pair.pair after cmd =>
             let line : String := EditorState.status_of after in
-            let shared : Shared String := Shared.of line in
-            String.contains (Shared.get shared) "definition"
-                && String.contains (Shared.get shared) "request"
-                && Bool.not (String.contains (Shared.get shared) "asked the server")
+            let shared : Shared String := line in
+            String.contains (shared) "definition"
+                && String.contains (shared) "request"
+                && Bool.not (String.contains (shared) "asked the server")
                 && Bool.not (is_cmd_none cmd)
     }
 
@@ -648,13 +648,13 @@ def test_goto_definition_with_a_session_sends : Bool :=
 #[test]
 def test_transport_gate_reports_the_missing_pipe : Bool :=
     let msg : String := lsp_transport_report "definition" "Content-Length: 2\r\n\r\n{}" in
-    let shared : Shared String := Shared.of msg in
-    String.contains (Shared.get shared) "no LSP server is running"
-        && String.contains (Shared.get shared) "spawn"
+    let shared : Shared String := msg in
+    String.contains (shared) "no LSP server is running"
+        && String.contains (shared) "spawn"
         // THE BODY'S OWN BYTE COUNT, not the `Content-Length` header's: the
         // sentence measures the frame actually built, so this pins that the
         // number comes from the body rather than from anything parsed out of it.
-        && String.contains (Shared.get shared) "23 bytes ready"
+        && String.contains (shared) "23 bytes ready"
 
 /// `cmd` is `none` (the inverse of the check above, spelled once).
 def is_cmd_none (cmd : Cmd EditorMsg) : Bool :=
@@ -858,13 +858,13 @@ def lsp_ref_summary (refs : List LspJump) : String :=
     match refs {
         List.empty => "",
         List.cons one rest =>
-            let shared : Shared LspJump := Shared.of one in
+            let shared : Shared LspJump := one in
             let path : String :=
                 ply_last_segments
-                    (ply_strip_uri_scheme (LspSession.jump_uri (Shared.get shared))) 2 in
+                    (ply_strip_uri_scheme (LspSession.jump_uri (shared))) 2 in
             let head : String :=
                 String.concat path
-                    (String.concat "#" (I64.to_string (LspSession.jump_line (Shared.get shared)))) in
+                    (String.concat "#" (I64.to_string (LspSession.jump_line (shared)))) in
             let tail : String := lsp_ref_summary rest in
             if String.is_empty tail then head else String.concat head (String.concat "|" tail)
     }
@@ -891,9 +891,9 @@ def test_references_report_names_the_count_and_a_location : Bool :=
     match (update st (EditorMsg.lsp_frame lsp_refs_body)) {
         Pair.pair after _ =>
             // Two reads of the status line, so one handle serves them.
-            let line : Shared String := Shared.of (EditorState.status_of after) in
-            Bool.and (String.contains (Shared.get line) "references: 3")
-                (String.contains (Shared.get line) "one.mo")
+            let line : Shared String := (EditorState.status_of after) in
+            Bool.and (String.contains (line) "references: 3")
+                (String.contains (line) "one.mo")
     }
 
 /// A reference frame must NOT be mistaken for a hover: the session's `hover_of`
@@ -926,10 +926,10 @@ def lsp_refs_picker_ok (r : Pair EditorState (Cmd EditorMsg)) : Bool :=
     match r {
         Pair.pair after _ =>
             // Three reads of the candidate list, so one handle serves them.
-            let files : Shared (List String) := Shared.of (EditorState.picker_files_of after) in
-            Bool.and (List.length (Shared.get files) == 3)
-                (Bool.and (lsp_has_path (Shared.get files) "/a/one.mo")
-                    (lsp_has_path (Shared.get files) "/b/two.mo"))
+            let files : Shared (List String) := (EditorState.picker_files_of after) in
+            Bool.and (List.length (files) == 3)
+                (Bool.and (lsp_has_path (files) "/a/one.mo")
+                    (lsp_has_path (files) "/b/two.mo"))
     }
 
 /// Does the list contain `want`?

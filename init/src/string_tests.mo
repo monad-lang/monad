@@ -107,20 +107,28 @@ def test_split_basic : Bool :=
 #[test]
 def test_split_keeps_empty_pieces : Bool :=
     let parts : List String := String.split "a," "," in
-    I64.beq (List.length parts) 2i64
-        && (match List.get 1 (Shared.get (Shared.of parts)) {
-            Option.some p => String.is_empty p,
-            Option.none => false,
-        })
+    // `parts` is read twice (its length, then an element), and a `List` has no
+    // `Copy` instance, so the two reads are two owners: destructure once.
+    match Clone.clone parts {
+        Pair.pair p1 p2 =>
+            I64.beq (List.length p1) 2i64
+                && (match List.get 1 p2 {
+                    Option.some p => String.is_empty p,
+                    Option.none => false,
+                }),
+    }
 
 #[test]
 def test_split_empty_separator_is_the_whole_string : Bool :=
     let parts : List String := String.split "abc" "" in
-    I64.beq (List.length parts) 1i64
-        && (match List.get 0 (Shared.get (Shared.of parts)) {
-            Option.some p => String.beq p "abc",
-            Option.none => false,
-        })
+    match Clone.clone parts {
+        Pair.pair p1 p2 =>
+            I64.beq (List.length p1) 1i64
+                && (match List.get 0 p2 {
+                    Option.some p => String.beq p "abc",
+                    Option.none => false,
+                }),
+    }
 
 #[test]
 def test_split_multibyte_pieces : Bool :=

@@ -1540,11 +1540,11 @@ def resolve_name_in_locals (nref : NameRef) (locals : LocalScope) : Option Scope
 /// once per character.
 #[partial]
 def last_colon_colon (s : Shared String) (i : I64) (best : I64) : I64 :=
-    if i + 1 < String.length (Shared.get s) then
-        match String.get (Shared.get s) i {
+    if i + 1 < String.length (s) then
+        match String.get (s) i {
             Option.some b =>
                 if U8.beq b 58u8 then
-                    match String.get (Shared.get s) (i + 1) {
+                    match String.get (s) (i + 1) {
                         Option.some b2 =>
                             if U8.beq b2 58u8
                             then last_colon_colon s (i + 2) (i + 2)
@@ -1602,7 +1602,7 @@ pub def split_qualified_identifier (i : Identifier) : Option QualifiedName :=
 /// segment) reaches the same rule without a second entry point into the
 /// flattened-name helpers.
 def split_qualified_text (text : String) : Option QualifiedName :=
-    let cut : I64 := last_colon_colon (Shared.of text) 0 (0 - 1) in
+    let cut : I64 := last_colon_colon (text) 0 (0 - 1) in
     if cut < 3 then Option.none
     else
         // `String.slice` takes a LENGTH, not an end index; `cut` is the

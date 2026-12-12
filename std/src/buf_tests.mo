@@ -54,7 +54,7 @@ def f32_zeros : List F32 := [0.0f32, 0.0f32, 0.0f32, 0.0f32]
 #[test]
 def test_new_f32_length_and_kind : IO Bool := do {
     let b <- Buf.new_f32 4;
-    let s := Shared.of b;
+    let s := b;
     return (I64.beq (Buf.length s) 4 && I64.beq (Buf.elem_kind s) elem_f32)
 }
 
@@ -84,7 +84,7 @@ def test_new_f32_is_zero_filled : IO Bool := do {
 #[test]
 def test_f32_out_of_range_reads_zero : IO Bool := do {
     let b <- Buf.from_list_f32 f32_values;
-    let s := Shared.of b;
+    let s := b;
     let past := Buf.get_f32 s 99;
     let under := Buf.get_f32 s (-1);
     return (F32.beq past 0.0f32 && F32.beq under 0.0f32)
@@ -95,9 +95,9 @@ def test_f32_out_of_range_reads_zero : IO Bool := do {
 #[test]
 def test_f32_out_of_range_write_is_noop : IO Bool := do {
     let b <- Buf.from_list_f32 f32_values;
-    let s := Shared.of b;
-    let _w <- Buf.set_f32 (Shared.get s) 99 42.0f32;
-    let xs <- Buf.to_list_f32 (Shared.get s);
+    let s := b;
+    let _w <- Buf.set_f32 (s) 99 42.0f32;
+    let xs <- Buf.to_list_f32 (s);
     return (f32_eq xs f32_values)
 }
 
@@ -106,9 +106,10 @@ def test_f32_out_of_range_write_is_noop : IO Bool := do {
 #[test]
 def test_f32_set_then_get : IO Bool := do {
     let b <- Buf.new_f32 4;
-    let _w <- Buf.set_f32 b 2 (-3.75f32);
-    let s := Shared.of b;
-    let v := Buf.get_f32 s 2;
+    // `Buf.set_f32_own` THREADS the handle (`Buf F32` in, `Buf F32` out), so the
+    // read below uses the buffer the write handed back, not a second read of `b`.
+    let w := Buf.set_f32_own b 2 (-3.75f32);
+    let v := Buf.get_f32 w 2;
     return (F32.beq v (-3.75f32))
 }
 
@@ -120,11 +121,11 @@ def test_f32_set_then_get : IO Bool := do {
 #[test]
 def test_i64_round_trips : IO Bool := do {
     let b <- Buf.new_i64 4;
-    let s := Shared.of b;
-    let _a <- Buf.set_i64 (Shared.get s) 0 7;
-    let _c <- Buf.set_i64 (Shared.get s) 1 (-7);
-    let _d <- Buf.set_i64 (Shared.get s) 2 0;
-    let _e <- Buf.set_i64 (Shared.get s) 3 4611686018427387904;
+    let s := b;
+    let _a <- Buf.set_i64 (s) 0 7;
+    let _c <- Buf.set_i64 (s) 1 (-7);
+    let _d <- Buf.set_i64 (s) 2 0;
+    let _e <- Buf.set_i64 (s) 3 4611686018427387904;
     return (I64.beq (Buf.get_i64 s 0) 7
         && I64.beq (Buf.get_i64 s 1) (-7)
         && I64.beq (Buf.get_i64 s 2) 0
@@ -134,7 +135,7 @@ def test_i64_round_trips : IO Bool := do {
 #[test]
 def test_new_i64_length_and_kind : IO Bool := do {
     let b <- Buf.new_i64 5;
-    let s := Shared.of b;
+    let s := b;
     return (I64.beq (Buf.length s) 5 && I64.beq (Buf.elem_kind s) elem_i64)
 }
 
@@ -145,10 +146,10 @@ def test_new_i64_length_and_kind : IO Bool := do {
 #[test]
 def test_u8_round_trips : IO Bool := do {
     let b <- Buf.new_u8 3;
-    let s := Shared.of b;
-    let _a <- Buf.set_u8 (Shared.get s) 0 0u8;
-    let _c <- Buf.set_u8 (Shared.get s) 1 65u8;
-    let _d <- Buf.set_u8 (Shared.get s) 2 255u8;
+    let s := b;
+    let _a <- Buf.set_u8 (s) 0 0u8;
+    let _c <- Buf.set_u8 (s) 1 65u8;
+    let _d <- Buf.set_u8 (s) 2 255u8;
     return (U8.beq (Buf.get_u8 s 0) 0u8
         && U8.beq (Buf.get_u8 s 1) 65u8
         && U8.beq (Buf.get_u8 s 2) 255u8)
@@ -157,7 +158,7 @@ def test_u8_round_trips : IO Bool := do {
 #[test]
 def test_new_u8_length_and_kind : IO Bool := do {
     let b <- Buf.new_u8 8;
-    let s := Shared.of b;
+    let s := b;
     return (I64.beq (Buf.length s) 8 && I64.beq (Buf.elem_kind s) elem_u8)
 }
 
@@ -168,7 +169,7 @@ def test_new_u8_length_and_kind : IO Bool := do {
 #[test]
 def test_u8_length_is_element_count_not_bytes : IO Bool := do {
     let b <- Buf.new_u8 8;
-    let s := Shared.of b;
+    let s := b;
     return (I64.beq (Buf.length s) 8)
 }
 
@@ -180,7 +181,7 @@ def test_u8_length_is_element_count_not_bytes : IO Bool := do {
 #[test]
 def test_new_f32_negative_length_is_empty : IO Bool := do {
     let b <- Buf.new_f32 (-1);
-    let s := Shared.of b;
+    let s := b;
     return (I64.beq (Buf.length s) 0)
 }
 
@@ -189,8 +190,8 @@ def test_new_f32_negative_length_is_empty : IO Bool := do {
 #[test]
 def test_from_list_empty : IO Bool := do {
     let b <- Buf.from_list_f32 List.empty;
-    let s := Shared.of b;
-    let xs <- Buf.to_list_f32 (Shared.get s);
+    let s := b;
+    let xs <- Buf.to_list_f32 (s);
     return (I64.beq (List.length xs) 0 && I64.beq (Buf.length s) 0)
 }
 
@@ -201,8 +202,10 @@ def test_from_list_empty : IO Bool := do {
 #[test]
 def test_f32_large_set_and_get : IO Bool := do {
     let b <- Buf.new_f32 100;
-    let _w <- Buf.set_f32 b 99 42.0f32;
-    let s := Shared.of b;
+    let w := Buf.set_f32_own b 99 42.0f32;
+    // `s` is an alias of the SAME owner `w`; a `Buf` has no `Copy`, and the
+    // length probe plus the element read are two reads of it.
+    let s := w;
     return (F32.beq (Buf.get_f32 s 99) 42.0f32 && I64.beq (Buf.length s) 100)
 }
 
@@ -245,17 +248,17 @@ def test_copy_into_bad_offset_is_noop : IO Bool := do {
 #[test]
 def test_copy_into_u8_at_offset : IO Bool := do {
     let src0 <- Buf.new_u8 2;
-    let src := Shared.of src0;
-    let _ <- Buf.set_u8 (Shared.get src) 0 1u8;
-    let _ <- Buf.set_u8 (Shared.get src) 1 2u8;
+    let src := src0;
+    let _ <- Buf.set_u8 (src) 0 1u8;
+    let _ <- Buf.set_u8 (src) 1 2u8;
     let dst0 <- Buf.new_u8 4;
     // Both buffers through `Shared` handles: each is written and then read
     // by the copy, so each is mentioned more than once (the same shape
     // `test_u8_round_trips` uses for its single buffer).
-    let dst := Shared.of dst0;
-    let _ <- Buf.set_u8 (Shared.get dst) 3 9u8;
-    let d2 <- Buf.copy_into (Shared.get dst) 1 (Shared.get src);
-    let s := Shared.of d2;
+    let dst := dst0;
+    let _ <- Buf.set_u8 (dst) 3 9u8;
+    let d2 <- Buf.copy_into (dst) 1 (src);
+    let s := d2;
     return (U8.beq (Buf.get_u8 s 0) 0u8
         && U8.beq (Buf.get_u8 s 1) 1u8
         && U8.beq (Buf.get_u8 s 2) 2u8
@@ -271,7 +274,7 @@ def test_copy_into_u8_at_offset : IO Bool := do {
 // owning use of the buffer).
 //
 // The regression this pins has a precise history. `data_ptr` was declared
-// `(b : Shared (Buf E))` at the native boundary, so the runtime was handed
+// `(b : (Buf E))` at the native boundary, so the runtime was handed
 // the `Shared.of` CONSTRUCTOR BOX instead of the `BufObj*`, failed its tag
 // check, and returned 0. Every `with_ptr` caller then got a NULL address --
 // silently, because nothing about a `Ptr` says which address it is, and a
@@ -285,18 +288,20 @@ def buf_memset (p : Ptr) (c : I32) (n : U64) : RawIO Ptr
 #[test]
 def test_with_ptr_reaches_the_payload : IO Bool := do {
     let b <- Buf.new_u8 16;
-    let s := Shared.of b;
-    let _ <- Buf.set_u8 (Shared.get s) 0 9u8;
-    let _ <- Buf.set_u8 (Shared.get s) 1 9u8;
-    Buf.with_ptr (Shared.get s) (fn (p : Ptr) => zero_and_read p s)
+    let s := b;
+    let _ <- Buf.set_u8 (s) 0 9u8;
+    let _ <- Buf.set_u8 (s) 1 9u8;
+    Buf.with_ptr (s) (fn (p : Ptr) => zero_and_read p s)
 }
 
 /// Zero 16 bytes through `p`, then report whether the first two arrived as
 /// zero. A NULL `p` segfaults here, which is exactly what the bug produced
 /// -- a NULL address rather than a wrong one.
-def zero_and_read (p : Ptr) (s : Shared (Buf U8)) : IO Bool := do {
+def zero_and_read (p : Ptr) (s : (Buf U8)) : IO Bool := do {
     let _ <- IO.mk (buf_memset p 0i32 16u64);
-    IO.pure (U8.beq (Buf.get_u8 s 0) 0u8 && U8.beq (Buf.get_u8 s 1) 0u8)
+    // Two element reads of one buffer: one alias serves both.
+    let bs := s;
+    IO.pure (U8.beq (Buf.get_u8 bs 0) 0u8 && U8.beq (Buf.get_u8 bs 1) 0u8)
 }
 
 // ─── the ByteBuf / Buf U8 cast ───────────────────────────────────────
@@ -321,7 +326,7 @@ def cast_probe_bytes : List U8 := [1u8, 2u8, 3u8]
 def test_of_bytebuf_preserves_length : IO Bool := do {
     let bb <- ByteBuf.of_list cast_probe_bytes;
     let b <- Buf.of_bytebuf bb;
-    let s := Shared.of b;
+    let s := b;
     // `cast_probe_bytes` holds three elements, so the cast may not change
     // the count in either direction.
     return (I64.beq (Buf.length s) 3)
@@ -338,8 +343,8 @@ def test_of_bytebuf_preserves_length : IO Bool := do {
 def test_of_bytebuf_keeps_one_buffer : IO Bool := do {
     let bb <- ByteBuf.of_list cast_probe_bytes;
     let b <- Buf.of_bytebuf bb;
-    let s := Shared.of b;
-    let _w <- Buf.set_u8 (Shared.get s) 1 65u8;
+    let s := b;
+    let _w <- Buf.set_u8 (s) 1 65u8;
     return (U8.beq (Buf.get_u8 s 1) 65u8)
 }
 

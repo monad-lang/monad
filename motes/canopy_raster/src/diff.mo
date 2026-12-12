@@ -83,7 +83,7 @@ def same_rect (a : Rect) (b : Rect) : Bool :=
 /// state, no id and no handle to be equal-but-different.
 #[partial]
 pub def same_prim (a : Primitive) (b : Primitive) : Bool :=
-    same_prim_sh (Shared.of a) (Shared.of b)
+    same_prim_sh (a) (b)
 
 /// `same_prim` with both primitives as handles.
 ///
@@ -95,15 +95,15 @@ pub def same_prim (a : Primitive) (b : Primitive) : Bool :=
 /// matches per comparison is the shape it compiles.
 #[partial]
 def same_prim_sh (a : Shared Primitive) (b : Shared Primitive) : Bool :=
-    match Shared.get a {
-        Primitive.fill_rect ar arad ac => same_fill (Shared.get b) ar arad ac,
-        Primitive.stroke_rect ar arad aw ac => same_stroke (Shared.get b) ar arad aw ac,
-        Primitive.fill_path acmds ac => same_fill_path (Shared.get b) acmds ac,
-        Primitive.text_run ao af apx atxt ac => same_text (Shared.get b) ao af apx atxt ac,
-        Primitive.image ar ahandle => same_image (Shared.get b) ar ahandle,
-        Primitive.push_clip ar => same_push (Shared.get b) ar,
-        Primitive.pop_clip => same_pop (Shared.get b),
-        Primitive.translate adx ady abody => same_translate (Shared.get b) adx ady abody,
+    match a {
+        Primitive.fill_rect ar arad ac => same_fill (b) ar arad ac,
+        Primitive.stroke_rect ar arad aw ac => same_stroke (b) ar arad aw ac,
+        Primitive.fill_path acmds ac => same_fill_path (b) acmds ac,
+        Primitive.text_run ao af apx atxt ac => same_text (b) ao af apx atxt ac,
+        Primitive.image ar ahandle => same_image (b) ar ahandle,
+        Primitive.push_clip ar => same_push (b) ar,
+        Primitive.pop_clip => same_pop (b),
+        Primitive.translate adx ady abody => same_translate (b) adx ady abody,
     }
 
 /// `same_prim`'s `fill_rect` arm.

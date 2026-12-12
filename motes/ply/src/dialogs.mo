@@ -39,13 +39,13 @@ use tui::widgets::dialog
 pub def confirm_dialog (kind : ConfirmKind) (selected : I64) : DialogModel :=
     // THE KIND IS READ TWICE (its title and its body), and a payload-carrying
     // mode value is affine, so one handle serves both.
-    let shared : Shared ConfirmKind := Shared.of kind in
+    let shared : Shared ConfirmKind := kind in
     let options : List DialogOption :=
         List.cons (DialogOption.mk "cancel" "" "q" Option.none)
             (List.cons (DialogOption.mk "discard changes" "" "d" Option.none) List.empty) in
     let base : DialogModel :=
         Dialog.with_default
-            (Dialog.make (confirm_title (Shared.get shared)) (confirm_body (Shared.get shared))
+            (Dialog.make (confirm_title (shared)) (confirm_body (shared))
                 List.empty options) selected in
     { base with footer := "↑/↓ select · Enter confirm · Esc cancel" }
 
@@ -155,9 +155,9 @@ def guide_lines (rows : List Continuation) (acc : List String) : List String :=
     // THE ROWS ARE READ TWICE (the width pass, then the layout pass) and a
     // `List` is not `Copy`, so one handle serves both -- the same remedy the
     // rest of this mote uses.
-    let shared : Shared (List Continuation) := Shared.of rows in
-    let width : I64 := guide_width (Shared.get shared) 0 in
-    guide_lines_go (Shared.get shared) width acc
+    let shared : Shared (List Continuation) := rows in
+    let width : I64 := guide_width (shared) 0 in
+    guide_lines_go (shared) width acc
 
 /// The widest spelled remainder in `rows`.
 #[terminating]

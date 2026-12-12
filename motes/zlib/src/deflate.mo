@@ -35,19 +35,19 @@ def high_byte (v : I64) : I64 := I64.and (I64.div v 256i64) 0xFFi64
 pub def zlib_stored (raw : Shared (Buf U8)) (n : I64) : IO (Shared (Buf U8)) := do {
     let size : I64 := zlib_stored_size n;
     let out <- Buf.new_u8 size;
-    let s := Shared.of out;
-    let _ <- Buf.set_u8 (Shared.get s) 0i64 0x78u8;
-    let _ <- Buf.set_u8 (Shared.get s) 1i64 0x01u8;
+    let s := out;
+    let _ <- Buf.set_u8 (s) 0i64 0x78u8;
+    let _ <- Buf.set_u8 (s) 1i64 0x01u8;
     let blocks : I64 := stored_block_count n;
     let _ <- write_blocks s raw n blocks 0i64 2i64;
     let adler : U32 := adler32_buf raw 0i64 n;
     let base : I64 := I64.sub size 4i64;
-    let _ <- Buf.set_u8 (Shared.get s) base (byte_of (U32.to_i64 (U32.shr adler 24u32)));
-    let _ <- Buf.set_u8 (Shared.get s) (I64.add base 1i64)
+    let _ <- Buf.set_u8 (s) base (byte_of (U32.to_i64 (U32.shr adler 24u32)));
+    let _ <- Buf.set_u8 (s) (I64.add base 1i64)
         (byte_of (U32.to_i64 (U32.shr adler 16u32)));
-    let _ <- Buf.set_u8 (Shared.get s) (I64.add base 2i64)
+    let _ <- Buf.set_u8 (s) (I64.add base 2i64)
         (byte_of (U32.to_i64 (U32.shr adler 8u32)));
-    let _ <- Buf.set_u8 (Shared.get s) (I64.add base 3i64) (byte_of (U32.to_i64 adler));
+    let _ <- Buf.set_u8 (s) (I64.add base 3i64) (byte_of (U32.to_i64 adler));
     IO.pure s
 }
 
@@ -67,11 +67,11 @@ def write_blocks (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (n : I64) (bloc
         let len : I64 := if I64.lt remain max_stored then remain else max_stored;
         let final : I64 := if I64.beq (I64.add b 1i64) blocks then 1i64 else 0i64;
         let nl : I64 := I64.and (I64.xor len 0xFFFFi64) 0xFFFFi64;
-        let _ <- Buf.set_u8 (Shared.get out) at (byte_of final);
-        let _ <- Buf.set_u8 (Shared.get out) (I64.add at 1i64) (byte_of (low_byte len));
-        let _ <- Buf.set_u8 (Shared.get out) (I64.add at 2i64) (byte_of (high_byte len));
-        let _ <- Buf.set_u8 (Shared.get out) (I64.add at 3i64) (byte_of (low_byte nl));
-        let _ <- Buf.set_u8 (Shared.get out) (I64.add at 4i64) (byte_of (high_byte nl));
+        let _ <- Buf.set_u8 (out) at (byte_of final);
+        let _ <- Buf.set_u8 (out) (I64.add at 1i64) (byte_of (low_byte len));
+        let _ <- Buf.set_u8 (out) (I64.add at 2i64) (byte_of (high_byte len));
+        let _ <- Buf.set_u8 (out) (I64.add at 3i64) (byte_of (low_byte nl));
+        let _ <- Buf.set_u8 (out) (I64.add at 4i64) (byte_of (high_byte nl));
         let _ <- copy_block out raw start (I64.add at 5i64) len 0i64;
         write_blocks out raw n blocks (I64.add b 1i64) (I64.add at (I64.add 5i64 len))
     }
@@ -83,7 +83,7 @@ def copy_block (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (src_from : I64) 
     if I64.lt (I64.sub len 1i64) i
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_u8 (Shared.get out) (I64.add dst_from i)
+        let _ <- Buf.set_u8 (out) (I64.add dst_from i)
             (Buf.get_u8 raw (I64.add src_from i));
         copy_block out raw src_from dst_from len (I64.add i 1i64)
     }

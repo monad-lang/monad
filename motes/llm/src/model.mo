@@ -180,7 +180,7 @@ def load_out (f : File) (cfg : ModelConfig) (embed : Tensor)
         // stored.
         match embed {
             { rows, cols, data } =>
-                let copied : Buf F32 := copy_buf (Shared.of data) rows cols in
+                let copied : Buf F32 := copy_buf (data) rows cols in
                 match Tensor.from_buf_own rows cols copied {
                     Result.err e => Result.err (ModelError.bad_shape e),
                     Result.ok head => store_tied cfg rows cols data layers norm head,
@@ -321,15 +321,15 @@ def weight (f : File) (name : String) (want : List I64)
 
 def check_weight_shape (f : File) (name : String) (dims : List I64)
     (want : List I64) : Result ModelError Tensor :=
-    if same_shape (Shared.get (Shared.of dims)) (Shared.get (Shared.of want))
+    if same_shape ((dims)) ((want))
     then match Safetensors.tensor f name {
         Result.err e =>
             Result.err (ModelError.bad_weight name (Safetensors.Error.to_string e)),
         Result.ok b => shape_into name want b,
     }
     else Result.err (ModelError.bad_weight name
-        ("has shape " ++ shape_text (Shared.get (Shared.of dims))
-            ++ ", the model needs " ++ shape_text (Shared.get (Shared.of want))))
+        ("has shape " ++ shape_text ((dims))
+            ++ ", the model needs " ++ shape_text ((want))))
 
 /// A flat `Buf F32` as a `[rows, cols]` tensor. A 1-D weight (a norm vector)
 /// is stored as `[n, 1]`: it is used elementwise, so its row count is what the
@@ -375,13 +375,13 @@ def same_shape (a : List I64) (b : List I64) : Bool := match a {
 }
 
 def shape_text (dims : List I64) : String :=
-    "[" ++ shape_text_go (Shared.of dims) 0 (List.length (Shared.get (Shared.of dims))) ++ "]"
+    "[" ++ shape_text_go (dims) 0 (List.length ((dims))) ++ "]"
 
 #[terminating]
 def shape_text_go (dims : Shared (List I64)) (i : I64) (n : I64) : String :=
     if I64.lt i n
     then
-        let d : I64 := match List.get i (Shared.get dims) {
+        let d : I64 := match List.get i (dims) {
             Option.some v => v,
             Option.none => 0,
         } in

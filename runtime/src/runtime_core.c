@@ -59,10 +59,11 @@ int64_t monad_export_leave(int64_t result) { return result; }
    `BufObj` has no Constructor slot to read. */
 #define MONAD_BUF_TAG 20
 /* A `Ref` slot (`std/src/ref.mo`): a GC-scanned cell holding one Monad word,
-   with a pthread mutex on native targets. 21 is the next free slot after
-   `MONAD_BUF_TAG`. A `Ref` has no Constructor slot, so `monad_get_tag` names
-   its kind too; matching on a `Ref` is documented as unsupported, and the
-   interpreter rejects it with "value is not a constructor". */
+   accessed with `__atomic` load/store/CAS. A `Ref` is the SHARED sibling of
+   `Cell` (`init/src/view.mo`), so it uses the same block layout AND the same
+   tag: `Ref` is a `Copy` handle whose payload may be non-`Copy`, which is
+   exactly the difference the type system tracks, not the runtime. 21 stays
+   reserved so a stale 21 handle is not mistaken for a live Cell. */
 #define MONAD_REF_TAG 21
 /* A channel (`std/src/concurrent/channel.mo`): an MVar whose value word is
    GC-traced, with pthread mutex/condvar on native targets. 22 is the next
@@ -91,7 +92,7 @@ int64_t monad_export_leave(int64_t result) { return result; }
 #define MONAD_RESULT_ERR_TAG 11
 #define MONAD_LIST_CONS_TAG 6
 /* `Pair.pair`'s builtin tag (`lang/src/codegen/ctors.mo`'s
-   `builtin_ctor_tags`). `monad_view_get` builds the pair in C because a
+   `builtin_ctor_tags`). `monad_view_copy` builds the pair in C because a
    Cell handle and its payload must travel as one value; a fixed tag is
    available for exactly the constructors `builtin_ctor_tags` names. */
 #define MONAD_PAIR_TAG 15
@@ -620,15 +621,16 @@ static int64_t monad_io_bind_guard_impl(int64_t io_val) {
    A shared mutable slot, lock-free: native fibers are OS threads, so every
    access to the value word is atomic (the `__atomic` builtins, as for
    `g_nullary`, so wasi/web compile them to plain accesses).
-   `monad_cell_update` reads the word, applies the closure with nothing
+   `monad_view_update` reads the word, applies the closure with nothing
    held, and compare-and-swaps the result in, retrying from the new word if
    another fiber got there first. Holding a lock across the closure used to
    deadlock when the closure touched the same Ref (compiled IO natives run
    when evaluated), and stalled every other fiber on a slow one. `f` is
    pure, so running it more than once is invisible; comparing words is
    enough because a word names an immutable value. The value word is
-   stored in a GC-scanned block (`monad_alloc`), so the collector traces
-   it. Slots are never freed: a Ref has no drop operation. */
+   stored in a GC-scanned block, so the collector traces it. A `Ref` has no
+   destructor and is never freed: it is `Copy`, so there is no one owner to
+   run one at. */
 
 typedef struct {
     Header header;
@@ -637,7 +639,7 @@ typedef struct {
 
 static RefObj* ref_of(rt_word handle) {
     RefObj* r = (RefObj*)RT_PTR(handle);
-    if (!r || r->header.tag != MONAD_REF_TAG) return NULL;
+    if (!r || r->header.tag != MONAD_CELL_TAG) return NULL;
     return r;
 }
 
@@ -645,7 +647,7 @@ static rt_word ref_new_impl(rt_word init) {
     MONAD_STAT(MONAD_STAT_REF, sizeof(RefObj));
     RefObj* r = (RefObj*)RT_PTR(monad_region_alloc((rt_size)sizeof(RefObj)));
     if (!r) return 0;
-    r->header.tag = MONAD_REF_TAG;
+    r->header.tag = MONAD_CELL_TAG;
     __atomic_store_n(&r->value, init, __ATOMIC_RELEASE);
     return RT_WORD(r);
 }
@@ -724,7 +726,7 @@ static rt_word view_new_impl(rt_word init) {
 /* Returns `Pair A (Cell A)` as a real constructor: the payload and the
    same handle must travel together, and the `.mo` wrapper may not use the
    handle twice (it is linear). */
-static rt_word view_get_impl(rt_word handle) {
+static rt_word view_copy_impl(rt_word handle) {
     CellObj* c = cell_of(handle);
     if (!c) return 0;
     Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
@@ -733,17 +735,41 @@ static rt_word view_get_impl(rt_word handle) {
     return RT_WORD(pair);
 }
 
+/* `Cell.view` / `Cell.view_mut` (memory-rules M4/M6): split a view off a
+   cell. A view is the SAME handle, distinguished by its TYPE (View is Copy,
+   MutView is linear), so this allocates nothing and copies no payload. The
+   Pair is built in C because the `.mo` side may not use a linear handle
+   twice. A poisoned or foreign handle yields 0, the same fail-closed answer
+   `view_copy_impl` gives. */
+static rt_word view_split_impl(rt_word handle) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    pair->fields[0] = handle;
+    pair->fields[1] = handle;
+    return RT_WORD(pair);
+}
+
 /* The fused do-bind's read half (`try_compile_view_bind_db`,
    lang/src/codegen/emit.mo). When the continuation destructures the pair
-   immediately, codegen emits this instead of `monad_view_get`, so no
+   immediately, codegen emits this instead of `monad_view_copy`, so no
    `Pair` is allocated; the handle half is passed through separately,
-   which is exactly what `view_get_impl` would have put in field 1 -- it
+   which is exactly what `view_copy_impl` would have put in field 1 -- it
    returns the SAME word it was given. A poisoned or foreign handle reads
-   0, the same answer `view_get_impl`'s failed tag check gives. */
+   0, the same answer `view_copy_impl`'s failed tag check gives. */
 static rt_word view_payload_impl(rt_word handle) {
     CellObj* c = cell_of(handle);
     if (!c) return 0;
     return c->payload;
+}
+
+/* Scoped observation (`View.scope`): hand the payload to a continuation and
+   return its result. The payload is never copied or stored, which is what
+   makes it the lawful way to read a non-`Copy` one. */
+static rt_word view_scope_impl(rt_word handle, rt_word f) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
 }
 
 static rt_word view_set_impl(rt_word handle, rt_word v) {
@@ -2088,14 +2114,17 @@ rt_word monad_io_pure(int64_t a) { return monad_io_pure_impl(a); }
 int64_t monad_io_bind(int64_t io_val, int64_t f) { return monad_io_bind_impl(io_val, f); }
 int64_t monad_io_bind_guard(int64_t io_val) { return monad_io_bind_guard_impl(io_val); }
 
-rt_word monad_cell_new(rt_word init) { return ref_new_impl(init); }
-rt_word monad_cell_get(rt_word handle) { return ref_get_impl(handle); }
-rt_word monad_cell_set(rt_word handle, rt_word v) { return ref_set_impl(handle, v); }
-rt_word monad_cell_update(rt_word handle, rt_word f) { return ref_update_impl(handle, f); }
-int64_t monad_cell_add_i64(rt_word handle, int64_t delta) { return ref_add_i64_impl(handle, delta); }
+/* `Ref` rides the view family: `Ref.new`/`Ref.get`/`Ref.set` are `view_new`/
+   `view_copy`/`view_set` (one layout, one tag). Only the two ATOMIC
+   read-modify-writes stay their own natives -- no `view_*` op is atomic, and
+   `Ref` is shared across fibers (see `ref_update_impl`). */
+rt_word monad_view_scope(rt_word handle, rt_word f) { return view_scope_impl(handle, f); }
+rt_word monad_view_update(rt_word handle, rt_word f) { return ref_update_impl(handle, f); }
+int64_t monad_view_add_i64(rt_word handle, int64_t delta) { return ref_add_i64_impl(handle, delta); }
 
 rt_word monad_view_new(rt_word init) { return view_new_impl(init); }
-rt_word monad_view_get(rt_word handle) { return view_get_impl(handle); }
+rt_word monad_view_copy(rt_word handle) { return view_copy_impl(handle); }
+rt_word monad_view_split(rt_word handle) { return view_split_impl(handle); }
 rt_word monad_view_payload(rt_word handle) { return view_payload_impl(handle); }
 rt_word monad_view_set(rt_word handle, rt_word v) { return view_set_impl(handle, v); }
 rt_word monad_view_free(rt_word handle) { return view_free_impl(handle); }
@@ -2175,7 +2204,7 @@ rt_str monad_string_from_list(rt_word list) { return RT_STR_WORD(monad_string_fr
 
 /* Build the builtin `Pair` (tag 15) that every read/bulk accessor returns:
    `Pair value handle` for a read, `Pair dst src` for a copy. Same shape
-   `slice_length_impl`/`monad_view_get` build, so a linear Monad wrapper can
+   `slice_length_impl`/`monad_view_copy` build, so a linear Monad wrapper can
    thread the handle without naming it twice (the affine/linear rule would
    reject `Pair.pair (get b) b`). */
 static rt_word buf_pair_words(rt_field a, rt_field b) {
@@ -2504,7 +2533,10 @@ rt_word monad_buf_blend_mask(int64_t dst, int64_t x, int64_t y, int64_t w,
                              int64_t cx1, int64_t cy1) {
     buf_blend_mask_impl(dst, x, y, w, h, mask, sr, sg, sb, sa, stride, dst_h,
                         cx0, cy0, cx1, cy1);
-    return RT_WORD(0);
+    /* Consume-and-return (P2): the caller keeps the handle, so a mutation is a
+       threading step rather than a use that spends the buffer. The handle is a
+       raw payload word, so it has to be wrapped as an `rt_word`. */
+    return RT_PTR(dst);
 }
 
 int64_t monad_buf_data_ptr(int64_t b) { return monad_buf_data_ptr_impl(b); }

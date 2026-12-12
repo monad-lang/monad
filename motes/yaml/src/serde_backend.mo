@@ -44,13 +44,13 @@ pub instance Serializer Yaml {
 
 pub instance Deserializer Yaml {
     def de_is_null (d : Shared Yaml) : Bool :=
-        match Shared.get d { Yaml.null => true, _ => false }
+        match d { Yaml.null => true, _ => false }
     def de_get_bool (d : Yaml) : Result String Bool := Yaml.get_bool d
     def de_get_int (d : Yaml) : Result String I64 := Yaml.get_int d
     def de_get_string (d : Yaml) : Result String String := Yaml.get_str d
     def de_get_list (d : Yaml) : Result String (List Yaml) := Yaml.get_seq d
     def de_get_field (d : Shared Yaml) (name : String) : Result String (Option Yaml) :=
-        match Yaml.get_mapping (Shared.get d) {
+        match Yaml.get_mapping (d) {
             Result.err e => Result.err e,
             Result.ok m => Result.ok (Yaml.mapping_get name m),
         }

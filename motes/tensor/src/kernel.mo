@@ -10,7 +10,7 @@
 ///
 /// `codegen/src/kernel/structured.mo` recognises a kernel body of exactly
 ///
-///     do { let _u <- Tensor.matmul_kernel a b (Shared.of c) m k n;
+///     do { let _u <- Tensor.matmul_kernel a b (c) m k n;
 ///          IO.pure c }
 ///
 /// and lowers it as a rank-2 tiled `linalg.matmul`. The scalar fallback uses
@@ -19,7 +19,7 @@ use init::buf {Buf, Buf.get_f32, Buf.set_f32}
 
 pub def Tensor.matmul_kernel (a : Buf F32) (b : Buf F32) (c : Shared (Buf F32))
     (m : I64) (k : I64) (n : I64) : IO Unit := do {
-    let _u <- matmul_kernel_i (Shared.of a) (Shared.of b) c 0 m k n;
+    let _u <- matmul_kernel_i (a) (b) c 0 m k n;
     IO.pure Unit.unit
 }
 
@@ -51,7 +51,7 @@ def matmul_kernel_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (B
         let idx := i * n + j;
         let v := Buf.get_f32 c idx
             + Buf.get_f32 a (i * k + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (Shared.get c) idx v;
+        let _w <- Buf.set_f32 (c) idx v;
         matmul_kernel_p a b c i j (p + 1) k n
     }
     else IO.pure Unit.unit

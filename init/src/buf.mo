@@ -1,60 +1,17 @@
-/// Init: `Buf E` -- a flat, unboxed, element-typed buffer.
+/// `Buf E` -- a flat, unboxed, element-typed buffer.
 ///
-/// Portable memory, not an OS side effect, so it lives in `init/` (`std/`
-/// re-exports it so `use std::buf` keeps resolving during migration).
+/// The polymorphic generalisation of `ByteBuf`, sharing ONE heap kind
+/// (`BufObj`): an element kind, a count, and a 64-byte-aligned atomic payload.
+/// `ByteBuf` is the `u8` case, `Buf F32` the case that matters for kernels --
+/// it genuinely is `memref<Nxf32>`, so launching one needs no conversion.
 ///
-/// This is the polymorphic generalisation of `ByteBuf`, and the two share
-/// ONE heap kind (`BufObj`, `MONAD_BUF_TAG` in `runtime/src/runtime_core.c`):
-/// an element kind, an element count, and a 64-byte-aligned atomic payload.
-/// `ByteBuf` is the `u8` case; `Buf F32` is the case that matters here.
-///
-/// ## Why it is not `Array`
-///
-/// An `Array A` IS its backing constructor: one boxed 8-byte word per
-/// element, from a `GC_malloc`'d block the collector scans for pointers
-/// (`std/src/array.mo`'s representation note). That is the right shape for
-/// a general-purpose sequence and the wrong one for a kernel argument: an
-/// `F32` would occupy eight bytes instead of four, the collector would scan
-/// float bit patterns as candidate addresses, and the address of the first
-/// element would not be 64-byte aligned.
-///
-/// A `Buf E` is the other shape -- packed, typed, aligned, and invisible to
-/// the collector -- so `Buf F32` genuinely IS `memref<Nxf32>` and a kernel
-/// can take its payload address as a bare pointer with no conversion
-/// (`plans/bootstrapping/mlir-codegen.md` Decision 3).
-///
-/// ## What is safe and what is not
-///
-/// Everything in this module except `data_ptr` is total: every index is
-/// bounds-checked and an out-of-range access reads or writes nothing,
-/// returning a zero element or leaving the buffer unchanged. That is
-/// deliberately the same clamp the interpreter applies (`core_native.rs`),
-/// so the two backends agree even on a wrong index -- which is the whole
-/// point of having two.
-///
-/// `data_ptr` is the one unsafe primitive, and it is **not `pub`**. Raw
-/// memory is reached only through `with_ptr`, which is the single place a
-/// kernel launch can obtain an address; an escape hatch left open in a
-/// dependently-typed language is a permanent hole. `with_ptr` needs a
-/// kernel call to be useful, so the whole launch story arrives at once in
-/// `plans/bootstrapping/mlir-codegen.md` Phase 2 -- until then `data_ptr`
-/// is exercised only by the test that proves it returns the payload.
-///
-/// ## Element kinds, and the F32/U8 asymmetry
-///
-/// `I64`, `F64` and `F32` buffers are eight, eight and four bytes per
-/// element; `I32` and `U8` are four and one. `get_f32`/`set_f32` store the
-/// single-precision value in the payload and move it through the runtime's
-/// `F32` boundary convention (an f32-rounded value held in a double), so
-/// what a kernel reads from a `Buf F32` is exactly what Monad wrote.
-///
-/// `U8` is spelled as its own type here rather than reusing `ByteBuf`: one
-/// heap kind, two surfaces, no conversion between them. Converting is
-/// `Buf.copy_into` within a kind, or `to_list`/`from_list` across.
+/// Every operation except `data_ptr` is total (bounds-checked, clamp like the
+/// interpreter). `data_ptr` is the one unsafe primitive and is deliberately not
+/// `pub`; raw memory is reachable only through `with_ptr`.
 ///
 /// Values are opaque like `ByteBuf` and `FdStream`: never pattern-match,
-/// compare or print one.
-
+/// compare or print one. See `plans/bootstrapping/mlir-codegen.md` for the
+/// representation and the `Array` contrast.
 use lib::bytebuf {ByteBuf}
 
 /// A flat buffer of `len` elements, each of the kind its constructor
@@ -128,26 +85,26 @@ pub def Buf.new_u8 (n : I64) : IO (Buf U8) := IO.mk (buf_new_u8_raw n)
 
 // The natives take the BARE buffer and the public surface takes `Shared`.
 // That split is not cosmetic and it is not optional: a `#[native]` whose
-// parameter is declared `Shared (Buf E)` is handed the `Shared.of`
+// parameter is declared `(Buf E)` is handed the `Shared.of`
 // CONSTRUCTOR BOX, not the `BufObj*` inside it, because `Shared` is an
 // ordinary boxed single-constructor type with no unwrapping at the native
 // boundary (`codegen/src/ctors.mo` has no builtin tag for it, and
 // `parm_values_for` passes `LLVMValue.parm_` straight through). The first
-// version of this module declared `buf_len (b : Shared (Buf E))` and every
+// version of this module declared `buf_len (b : (Buf E))` and every
 // length read as 0 and every kind as -1 -- measured 2026-11-10, and it is
-// why `std/src/io.mo`'s `ByteBuf` call sites all spell `Shared.get src`.
+// why `std/src/io.mo`'s `ByteBuf` call sites all spell `src`.
 // So: unwrap in Monad, hand the native the payload.
 //
 // `Shared.get` is a no-op at run time (one field read), so this costs
 // nothing, and it keeps the affine story intact -- a `Buf E` parameter
-// could be read once, a `Shared (Buf E)` parameter any number of times.
+// could be read once, a `(Buf E)` parameter any number of times.
 #[native "buf_len"]
 priv def buf_len_raw (b : Buf E) : Pair U64 (Buf E)
 
 /// How many elements the buffer holds (its element count, not its byte
 /// size -- `test_u8_length_is_element_count_not_bytes` pins that).
-pub def Buf.length (b : Shared (Buf E)) : I64 :=
-    match buf_len_raw (Shared.get b) { Pair.pair n _ => U64.to_i64 n }
+pub def Buf.length (b : (Buf E)) : I64 :=
+    match buf_len_raw (b) { Pair.pair n _ => U64.to_i64 n }
 
 /// Which element kind this buffer holds, as the runtime's
 /// `MONAD_ELEM_*` code (0=I64 1=F64 2=F32 3=I32 4=U8; -1 for something
@@ -157,8 +114,8 @@ pub def Buf.length (b : Shared (Buf E)) : I64 :=
 #[native "buf_elem_kind"]
 priv def buf_elem_kind_raw (b : Buf E) : Pair I64 (Buf E)
 
-pub def Buf.elem_kind (b : Shared (Buf E)) : I64 :=
-    match buf_elem_kind_raw (Shared.get b) { Pair.pair k _ => k }
+pub def Buf.elem_kind (b : (Buf E)) : I64 :=
+    match buf_elem_kind_raw (b) { Pair.pair k _ => k }
 
 // ─── element access ──────────────────────────────────────────────────
 //
@@ -168,7 +125,7 @@ pub def Buf.elem_kind (b : Shared (Buf E)) : I64 :=
 // (the signature says `Buf F32`) and a forged wrong-kind value reads
 // zero rather than two packed floats.
 
-// The `get` accessors take `Shared (Buf E)`, not `Buf E`: a buffer is a
+// The `get` accessors take `(Buf E)`, not `Buf E`: a buffer is a
 // mutable handle and therefore affine, so a bare `Buf E` parameter could
 // be read exactly ONCE. "Read element 0, then read element 3" is the
 // most ordinary thing a caller does with a buffer, and requiring
@@ -184,8 +141,8 @@ pub def Buf.elem_kind (b : Shared (Buf E)) : I64 :=
 #[native "buf_get_i64"]
 priv def buf_get_i64_raw (b : Buf I64) (i : I64) : Pair I64 (Buf I64)
 
-pub def Buf.get_i64 (b : Shared (Buf I64)) (i : I64) : I64 :=
-    match buf_get_i64_raw (Shared.get b) i { Pair.pair v _ => v }
+pub def Buf.get_i64 (b : (Buf I64)) (i : I64) : I64 :=
+    match buf_get_i64_raw (b) i { Pair.pair v _ => v }
 
 #[native "buf_set_i64"]
 priv def buf_set_i64_raw (b : Buf I64) (i : I64) (v : I64) : RawIO (Buf I64)
@@ -193,8 +150,8 @@ priv def buf_set_i64_raw (b : Buf I64) (i : I64) (v : I64) : RawIO (Buf I64)
 #[native "buf_get_f64"]
 priv def buf_get_f64_raw (b : Buf F64) (i : I64) : Pair F64 (Buf F64)
 
-pub def Buf.get_f64 (b : Shared (Buf F64)) (i : I64) : F64 :=
-    match buf_get_f64_raw (Shared.get b) i { Pair.pair v _ => v }
+pub def Buf.get_f64 (b : (Buf F64)) (i : I64) : F64 :=
+    match buf_get_f64_raw (b) i { Pair.pair v _ => v }
 
 #[native "buf_set_f64"]
 priv def buf_set_f64_raw (b : Buf F64) (i : I64) (v : F64) : RawIO (Buf F64)
@@ -202,8 +159,8 @@ priv def buf_set_f64_raw (b : Buf F64) (i : I64) (v : F64) : RawIO (Buf F64)
 #[native "buf_get_f32"]
 priv def buf_get_f32_raw (b : Buf F32) (i : I64) : Pair F32 (Buf F32)
 
-pub def Buf.get_f32 (b : Shared (Buf F32)) (i : I64) : F32 :=
-    match buf_get_f32_raw (Shared.get b) i { Pair.pair v _ => v }
+pub def Buf.get_f32 (b : (Buf F32)) (i : I64) : F32 :=
+    match buf_get_f32_raw (b) i { Pair.pair v _ => v }
 
 #[native "buf_set_f32"]
 priv def buf_set_f32_raw (b : Buf F32) (i : I64) (v : F32) : RawIO (Buf F32)
@@ -211,8 +168,8 @@ priv def buf_set_f32_raw (b : Buf F32) (i : I64) (v : F32) : RawIO (Buf F32)
 #[native "buf_get_i32"]
 priv def buf_get_i32_raw (b : Buf I32) (i : I64) : Pair I32 (Buf I32)
 
-pub def Buf.get_i32 (b : Shared (Buf I32)) (i : I64) : I32 :=
-    match buf_get_i32_raw (Shared.get b) i { Pair.pair v _ => v }
+pub def Buf.get_i32 (b : (Buf I32)) (i : I64) : I32 :=
+    match buf_get_i32_raw (b) i { Pair.pair v _ => v }
 
 #[native "buf_set_i32"]
 priv def buf_set_i32_raw (b : Buf I32) (i : I64) (v : I32) : RawIO (Buf I32)
@@ -220,8 +177,8 @@ priv def buf_set_i32_raw (b : Buf I32) (i : I64) (v : I32) : RawIO (Buf I32)
 #[native "buf_get_u8"]
 priv def buf_get_u8_raw (b : Buf U8) (i : I64) : Pair U8 (Buf U8)
 
-pub def Buf.get_u8 (b : Shared (Buf U8)) (i : I64) : U8 :=
-    match buf_get_u8_raw (Shared.get b) i { Pair.pair v _ => v }
+pub def Buf.get_u8 (b : (Buf U8)) (i : I64) : U8 :=
+    match buf_get_u8_raw (b) i { Pair.pair v _ => v }
 
 #[native "buf_set_u8"]
 priv def buf_set_u8_raw (b : Buf U8) (i : I64) (v : U8) : RawIO (Buf U8)
@@ -284,10 +241,16 @@ pub def Buf.copy_into (dst : Buf E) (offset : I64) (src : Buf E) : IO (Buf E) :=
 ///
 /// `List` is affine too, but its own `List.cons` carries no constraint,
 /// so the recursion below passes `xs` once per step.
-pub def Buf.from_list_f32 (xs : List F32) : IO (Buf F32) := do {
-    let n := List.length (Shared.get (Shared.of xs));
-    let b <- Buf.new_f32 n;
-    fill_f32 (Shared.of b) 0 xs
+pub def Buf.from_list_f32 (xs : List F32) : IO (Buf F32) :=
+    // `xs` is both measured and walked, and a `List` has no `Copy` instance, so
+    // ask for two owned halves explicitly: one is measured, the other filled.
+    match Clone.clone xs {
+        Pair.pair measured walked => from_list_f32_go measured walked,
+    }
+
+def from_list_f32_go (measured : List F32) (walked : List F32) : IO (Buf F32) := do {
+    let b <- Buf.new_f32 (List.length measured);
+    fill_f32 b 0 walked
 }
 
 /// `#[shared]`-threaded, not `b` twice: `fill_f32 b i (List.cons x more)`
@@ -295,20 +258,19 @@ pub def Buf.from_list_f32 (xs : List F32) : IO (Buf F32) := do {
 /// double-use the affine rule refuses. Taking the buffer as a `Shared`
 /// handle costs one box for the whole walk and keeps the write path
 /// linear -- the same shape `std/src/io.mo`'s chunk gatherer uses.
-def fill_f32 (bs : Shared (Buf F32)) (i : I64) (rest : List F32) : IO (Buf F32) :=
+def fill_f32 (bs : Buf F32) (i : I64) (rest : List F32) : IO (Buf F32) :=
     match rest {
-        List.empty => IO.pure (Shared.get bs),
-        List.cons x more => do {
-            let _w <- Buf.set_f32 (Shared.get bs) i x;
-            fill_f32 bs (i + 1) more
-        },
+        List.empty => IO.pure bs,
+        // `set_f32_own` THREADS the handle (`Buf F32` in, `Buf F32` out), which
+        // is what lets `bs` be used once per step under the affine rule.
+        List.cons x more => fill_f32 (Buf.set_f32_own bs i x) (i + 1) more,
     }
 
 /// `Buf F32` -> `List F32`, one element per index. The buffer travels as
 /// a `Shared` handle for the same affine reason `from_list_f32` gives:
 /// every read is a separate use of the same buffer.
 pub def Buf.to_list_f32 (b : Buf F32) : IO (List F32) := do {
-    let s := Shared.of b;
+    let s := b;
     let n := Buf.length s;
     to_list_f32_from s 0 n
 }
@@ -318,17 +280,22 @@ pub def Buf.to_list_f32 (b : Buf F32) : IO (List F32) := do {
 /// the checker cannot see it -- the corpus standard for an index walk
 /// (`std/src/map.mo` is full of them; 969 uses repo-wide).
 #[terminating]
-def to_list_f32_from (s : Shared (Buf F32)) (i : I64) (n : I64) : IO (List F32) :=
+def to_list_f32_from (s : Buf F32) (i : I64) (n : I64) : IO (List F32) :=
     if I64.lt i n
-    then do {
-        let rest <- to_list_f32_from s (i + 1) n;
-        IO.pure (List.cons (Buf.get_f32 s i) rest)
-    }
+    then
+        // Thread the handle: read the element, then recur with the handle the
+        // read handed back. `s` is used exactly once on each path.
+        match Buf.get_f32_own s i {
+            Pair.pair v s1 => do {
+                let rest <- to_list_f32_from s1 (i + 1) n;
+                IO.pure (List.cons v rest)
+            },
+        }
     else IO.pure List.empty
 
 // The "natives take the BARE buffer" rule stated above applies here too,
 // and this one used to break it: `data_ptr` was declared
-// `(b : Shared (Buf E))`, so `monad_buf_data_ptr` was handed the
+// `(b : (Buf E))`, so `monad_buf_data_ptr` was handed the
 // `Shared.of` constructor box, failed its tag test, and returned 0. Every
 // `Buf.with_ptr` caller therefore got a NULL payload address -- found
 // building the `sdl3` binding, where `SDL_UpdateTexture` rejected the
@@ -345,8 +312,8 @@ priv def Buf.data_ptr_raw (b : Buf E) : Ptr
 /// Unwraps `Shared` in Monad (`Shared.get`) rather than in the native, per
 /// the rule above; the view is then owned for the length of this def,
 /// which is why `with_ptr` takes the handle by value.
-priv def Buf.data_ptr (b : Shared (Buf E)) : Ptr :=
-    Buf.data_ptr_raw (Shared.get b)
+priv def Buf.data_ptr (b : (Buf E)) : Ptr :=
+    Buf.data_ptr_raw (b)
 
 /// Run `f` with the buffer's payload address, for a kernel call or a C
 /// FFI function that writes into it. The address is valid only for the
@@ -358,7 +325,7 @@ priv def Buf.data_ptr (b : Shared (Buf E)) : Ptr :=
 /// through; `data_ptr` itself stays private so there is no way to obtain
 /// an address that outlives its scope by accident.
 pub def Buf.with_ptr {A : Type} (b : Buf E) (f : Ptr -> A) : A :=
-    f (Buf.data_ptr (Shared.of b))
+    f (Buf.data_ptr (b))
 
 // ─── pure threaded surface (`_own`) ──────────────────────────────────
 //
@@ -488,7 +455,7 @@ pub def Buf.copy_into_own {E : Type} (dst : Buf E) (offset : I64) (src : Buf E) 
 //
 // AGENTS.md's linear-mutation rule lets a native that writes only through a
 // `#[linear]` handle take its BARE return type -- but the handle it would have to
-// consume is a `Shared (Buf U8)`, which is `Copy`, not linear, and the write is to
+// consume is a `(Buf U8)`, which is `Copy`, not linear, and the write is to
 // the buffer, not to the handle. `Shared` exists precisely so a buffer can be read
 // and written from many places; there is no linearity to lean on here. So this is
 // declared `RawIO Unit` with the `IO.mk` wrapper on the user-facing def, which is
@@ -514,7 +481,7 @@ pub def Buf.copy_into_own {E : Type} (dst : Buf E) (offset : I64) (src : Buf E) 
 priv def buf_blend_mask_raw (dst : Buf U8) (x : I64) (y : I64) (w : I64) (h : I64)
     (mask : Buf U8) (r : I64) (g : I64) (b : I64) (a : I64)
     (stride : I64) (dst_h : I64) (clip_x0 : I64) (clip_y0 : I64) (clip_x1 : I64) (clip_y1 : I64)
-    : RawIO Unit
+    : RawIO (Buf U8)
 
 /// Composite `mask` into `dst` at `(x, y)`, tinted `(r, g, b, a)`, clipped to the
 /// canvas row span `[clip_x0, clip_x1) x [clip_y0, clip_y1)`.
@@ -524,17 +491,17 @@ priv def buf_blend_mask_raw (dst : Buf U8) (x : I64) (y : I64) (w : I64) (h : I6
 /// one.
 ///
 /// The two handles are unwrapped with `Shared.get` at THIS level, the same way
-/// `Buf.get_u8` does: a `#[native]` parameter declared `Shared (Buf E)` is handed the
+/// `Buf.get_u8` does: a `#[native]` parameter declared `(Buf E)` is handed the
 /// `Shared.of` box rather than the `BufObj` under it (see `Buf.length`'s note above),
 /// so the native could not dereference it.
-pub def Buf.blend_mask (dst : Shared (Buf U8)) (x : I64) (y : I64) (w : I64) (h : I64)
-    (mask : Shared (Buf U8)) (r : I64) (g : I64) (b : I64) (a : I64)
+pub def Buf.blend_mask (dst : Buf U8) (x : I64) (y : I64) (w : I64) (h : I64)
+    (mask : Buf U8) (r : I64) (g : I64) (b : I64) (a : I64)
     (stride : I64) (dst_h : I64) (clip_x0 : I64) (clip_y0 : I64) (clip_x1 : I64) (clip_y1 : I64)
-    : IO Unit := do {
-    let _ <- IO.mk (buf_blend_mask_raw (Shared.get dst) x y w h (Shared.get mask)
-        r g b a stride dst_h clip_x0 clip_y0 clip_x1 clip_y1);
-    IO.pure Unit.unit
-}
+    : IO (Buf U8) :=
+    // Consume-and-return: the handle comes back, so a caller may blend and then
+    // read without mentioning one binder twice (M1).
+    IO.mk (buf_blend_mask_raw dst x y w h mask
+        r g b a stride dst_h clip_x0 clip_y0 clip_x1 clip_y1)
 
 /// Release the buffer; a no-op under the compiled GC backend, and the
 /// handle is consumed so no later use can observe the block.

@@ -244,10 +244,10 @@ def pixel_of (raw : Shared (Buf U8)) (h : PngHeader) (plte : PngSpan) (trns : Pn
     else Result.err "unsupported color type"
 
 def write_px (out : Shared (Buf U8)) (idx : I64) (p : PngRgba) : IO Unit := do {
-    let _ <- Buf.set_u8 (Shared.get out) idx p.r;
-    let _ <- Buf.set_u8 (Shared.get out) (I64.add idx 1i64) p.g;
-    let _ <- Buf.set_u8 (Shared.get out) (I64.add idx 2i64) p.b;
-    Buf.set_u8 (Shared.get out) (I64.add idx 3i64) p.a
+    let _ <- Buf.set_u8 (out) idx p.r;
+    let _ <- Buf.set_u8 (out) (I64.add idx 1i64) p.g;
+    let _ <- Buf.set_u8 (out) (I64.add idx 2i64) p.b;
+    Buf.set_u8 (out) (I64.add idx 3i64) p.a
 }
 
 #[partial]
@@ -287,7 +287,7 @@ pub def expand (raw : Shared (Buf U8)) (h : PngHeader) (plte : Option Bytes) (tr
     let trns_s : PngSpan := span_of trns fallback;
     let n : I64 := I64.mul (I64.mul h.width h.height) 4i64;
     let out_b <- Buf.new_u8 n;
-    let out : Shared (Buf U8) := Shared.of out_b;
+    let out : Shared (Buf U8) := out_b;
     let r <- expand_rows out raw h plte_s trns_s 0i64;
     match r {
         Result.err e => IO.pure (Result.err e),

@@ -119,15 +119,15 @@ def History.undo_from (revisions : BTreeMap I64 Revision) (current : I64) (next_
     // The map is read twice (lookup, then the rebuilt history), so it is
     // shared -- the affine rule's own remedy, and the honest one for a
     // persistent tree both sides only read.
-    let shared : Shared (BTreeMap I64 Revision) := Shared.of revisions in
-    match Map.lookup current (Shared.get shared) {
+    let shared : Shared (BTreeMap I64 Revision) := revisions in
+    match Map.lookup current (shared) {
         Option.some rev =>
             match rev {
                 { parent, .. } =>
                     if I64.beq parent (0 - 1)
                     then Option.none
                     else
-                        // The rebuilt history OWNS the map; `Shared.get shared`
+                        // The rebuilt history OWNS the map; `shared`
                         // would store a view of it (`borrowed_value_escapes`).
                         let rebuilt : History :=
                             { revisions := revisions, current := parent,

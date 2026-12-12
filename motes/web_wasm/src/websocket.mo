@@ -66,8 +66,8 @@ pub def WebSocket.send (w : WebSocket) (d : WsData) : IO (Result String Unit) :=
 /// Send raw bytes (`is_binary` 0 sends them as the UTF-8 text they are).
 pub def WebSocket.send_bytes (w : WebSocket) (bytes : List U8) (is_binary : I64) : IO (Result String Unit) := do {
     let buf <- ByteBuf.of_list bytes;
-    let sb := Shared.of buf;
-    let ok <- IO.mk (ws_send_raw w (Shared.get sb) is_binary);
+    let sb := buf;
+    let ok <- IO.mk (ws_send_raw w (sb) is_binary);
     let _ <- ByteBuf.free buf;
     if I64.beq ok 0i64
     then IO.pure (Result.err "websocket is not open")
@@ -113,9 +113,9 @@ def WebSocket.read_bytes (w : WebSocket) : IO (List U8) := do {
     }
     else do {
         let buf <- ByteBuf.alloc n;
-        let sb := Shared.of buf;
-        let _ <- IO.mk (ws_read_raw w (Shared.get sb));
-        let bytes <- ByteBuf.to_list (Shared.get sb) n;
+        let sb := buf;
+        let _ <- IO.mk (ws_read_raw w (sb));
+        let bytes <- ByteBuf.to_list (sb) n;
         let _ <- ByteBuf.free buf;
         IO.pure bytes
     }
@@ -127,8 +127,8 @@ def WebSocket.skip_empty (w : WebSocket) : IO Unit :=
 
 def WebSocket.pop (w : WebSocket) : IO Unit := do {
     let buf <- ByteBuf.alloc 1i64;
-    let sb := Shared.of buf;
-    let _ <- IO.mk (ws_read_raw w (Shared.get sb));
+    let sb := buf;
+    let _ <- IO.mk (ws_read_raw w (sb));
     ByteBuf.free buf
 }
 

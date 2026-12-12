@@ -116,7 +116,7 @@ def test_bytebuf_truncate_own : Bool :=
 //
 // `canopy_raster`'s glyph blit is one call to this per glyph instead of a Monad loop
 // per pixel, which took the warm frame from 33.5 to 4.4 ms. It is `IO` (not the pure
-// `_own` surface) because the buffer it writes is a `Shared (Buf U8)`, which is `Copy`
+// `_own` surface) because the buffer it writes is a `(Buf U8)`, which is `Copy`
 // and so offers no linear handle to launder the mutation through -- AGENTS.md's
 // linear-mutation rule needs a `#[linear]` owner and there is none here.
 //
@@ -158,13 +158,40 @@ def pixel_fill_own (b : Buf U8) (n : I64) (r : U8) (g : U8) (bl : U8) (a : U8)
         let b3 : Buf U8 := Buf.set_u8_own b2 (I64.add k 2i64) bl in
         pixel_fill_own (Buf.set_u8_own b3 (I64.add k 3i64) a) n r g bl a (I64.add i 1i64)
 
-/// Byte `i` of the shared buffer.
+/// Byte `i` of the buffer, and the handle back.
 ///
-/// `ByteBuf.get_u8` on the *own* surface takes the bare handle, and this file already
-/// threads that way; `Buf.get_u8` (the `Shared` read) is what the blend path uses, so
-/// the read here goes through `Shared.get` for symmetry with it.
-def byte_at (s : Shared (Buf U8)) (i : I64) : U8 :=
-    match Buf.get_u8_own (Shared.get s) i { Pair.pair v _ => v }
+/// A `Buf` is affine and has no `Copy`, so reading four bytes means threading
+/// the handle through four reads -- `get_u8_own` is the accessor that does
+/// that (`Buf U8` in, `Buf U8` out).
+def byte_at (s : Buf U8) (i : I64) : Pair U8 (Buf U8) :=
+    Buf.get_u8_own s i
+
+/// Blend a 1x1 mask over `d`, then read four bytes from the result.
+///
+/// Written as ONE def so the handle is threaded: under M1 a `Buf` binder is
+/// used exactly once, so "blend, then read" must hand `d` from the write to
+/// the read rather than mention it twice in the caller.
+def blend_then_bytes4 (d : Buf U8) (mask : Buf U8) (r : I64) (g : I64) (bl : I64)
+    (a : I64) : IO (Pair (Pair U8 (Pair U8 (Pair U8 U8))) (Buf U8)) := do {
+    // `blend_mask` hands the handle back (consume-and-return), so the read below
+    // reuses the SAME binder it returned rather than the one it consumed.
+    let d1 <- Buf.blend_mask d 0i64 0i64 1i64 1i64 mask r g bl a
+        4i64 1i64 0i64 0i64 1i64 1i64;
+    IO.pure (bytes4 d1)
+}
+
+/// Read four consecutive bytes, giving the handle back once at the end.
+def bytes4 (s : Buf U8) : Pair (Pair U8 (Pair U8 (Pair U8 U8))) (Buf U8) :=
+    match byte_at s 0i64 {
+        Pair.pair b0 s1 => match byte_at s1 1i64 {
+            Pair.pair b1 s2 => match byte_at s2 2i64 {
+                Pair.pair b2 s3 => match byte_at s3 3i64 {
+                    Pair.pair b3 s4 =>
+                    Pair.pair (Pair.pair b0 (Pair.pair b1 (Pair.pair b2 b3))) s4,
+                },
+            },
+        },
+    }
 
 #[test]
 def test_blend_mask_composites_a_fully_covered_pixel : IO Bool := do {
@@ -172,13 +199,29 @@ def test_blend_mask_composites_a_fully_covered_pixel : IO Bool := do {
     // path -- so the assertion is exact rather than a tolerance.
     let mask : Buf U8 := mask_all 1i64 255u8;
     let dst : Buf U8 := pixels_all 1i64 10u8 20u8 30u8 255u8;
-    let d : Shared (Buf U8) := Shared.of dst;
-    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
-        200i64 100i64 50i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
-    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 200u8)
-        (Bool.and (U8.beq (byte_at d 1i64) 100u8)
-            (Bool.and (U8.beq (byte_at d 2i64) 50u8) (U8.beq (byte_at d 3i64) 255u8))))
+    // One def owns the handle end to end: blend, then read, threading `d`.
+    let r <- blend_then_bytes4 dst mask 200i64 100i64 50i64 255i64;
+    IO.pure (bytes4_are r 200u8 100u8 50u8 255u8)
 }
+
+/// The four bytes a `bytes4` result carries, compared against expected values.
+def bytes4_are (got : Pair (Pair U8 (Pair U8 (Pair U8 U8))) (Buf U8))
+    (e0 : U8) (e1 : U8) (e2 : U8) (e3 : U8) : Bool :=
+    match got {
+        Pair.pair px _ =>
+            match px {
+                Pair.pair b0 rest =>
+                    match rest {
+                        Pair.pair b1 rest2 =>
+                            match rest2 {
+                                Pair.pair b2 b3 =>
+                                    Bool.and (U8.beq b0 e0)
+                                        (Bool.and (U8.beq b1 e1)
+                                            (Bool.and (U8.beq b2 e2) (U8.beq b3 e3))),
+                            },
+                    },
+            },
+    }
 
 #[test]
 def test_blend_mask_blends_a_half_covered_pixel : IO Bool := do {
@@ -188,10 +231,11 @@ def test_blend_mask_blends_a_half_covered_pixel : IO Bool := do {
     // rather than recorded, so an equation that drifted fails here.
     let mask : Buf U8 := mask_all 1i64 128u8;
     let dst : Buf U8 := pixels_all 1i64 40u8 40u8 40u8 255u8;
-    let d : Shared (Buf U8) := Shared.of dst;
-    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
+    let d <- Buf.blend_mask dst 0i64 0i64 1i64 1i64 mask
         200i64 200i64 200i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
-    IO.pure (U8.beq (byte_at d 0i64) 120u8)
+    match byte_at d 0i64 {
+        Pair.pair b0 _ => IO.pure (U8.beq b0 120u8),
+    }
 }
 
 #[test]
@@ -200,10 +244,14 @@ def test_blend_mask_leaves_a_zero_coverage_pixel_alone : IO Bool := do {
     // move, so an untouched 41 is the discriminator.
     let mask : Buf U8 := mask_all 1i64 0u8;
     let dst : Buf U8 := pixels_all 1i64 41u8 42u8 43u8 17u8;
-    let d : Shared (Buf U8) := Shared.of dst;
-    let _ <- Buf.blend_mask d 0i64 0i64 1i64 1i64 (Shared.of mask)
+    let d <- Buf.blend_mask dst 0i64 0i64 1i64 1i64 mask
         255i64 255i64 255i64 255i64 4i64 1i64 0i64 0i64 1i64 1i64;
-    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 41u8) (U8.beq (byte_at d 3i64) 17u8))
+    match byte_at d 0i64 {
+        Pair.pair b0 s1 =>
+            match byte_at s1 3i64 {
+                Pair.pair b3 _ => IO.pure (Bool.and (U8.beq b0 41u8) (U8.beq b3 17u8)),
+            },
+    }
 }
 
 #[test]
@@ -213,8 +261,12 @@ def test_blend_mask_respects_its_clip : IO Bool := do {
     // on, and it is the case where an off-by-one writes a column it should not.
     let mask : Buf U8 := mask_all 2i64 255u8;
     let dst : Buf U8 := pixels_all 2i64 0u8 0u8 0u8 255u8;
-    let d : Shared (Buf U8) := Shared.of dst;
-    let _ <- Buf.blend_mask d 0i64 0i64 2i64 1i64 (Shared.of mask)
+    let d <- Buf.blend_mask dst 0i64 0i64 2i64 1i64 mask
         200i64 0i64 0i64 255i64 8i64 1i64 1i64 0i64 2i64 1i64;
-    IO.pure (Bool.and (U8.beq (byte_at d 0i64) 0u8) (U8.beq (byte_at d 4i64) 200u8))
+    match byte_at d 0i64 {
+        Pair.pair b0 s1 =>
+            match byte_at s1 4i64 {
+                Pair.pair b4 _ => IO.pure (Bool.and (U8.beq b0 0u8) (U8.beq b4 200u8)),
+            },
+    }
 }

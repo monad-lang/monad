@@ -38,7 +38,7 @@ open IO {println}
 #[kernel]
 def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (n : I64) (xn : I64) (yn : I64) (a : F32) : IO (Buf F32) := do {
-    let _u <- saxpy_loop (Shared.of dst) x y 0 n a;
+    let _u <- saxpy_loop (dst) x y 0 n a;
     IO.pure dst
 }
 
@@ -47,8 +47,8 @@ def saxpy_loop (dst : Shared (Buf F32)) (x : Buf F32) (y : Buf F32)
     (i : I64) (n : I64) (a : F32) : IO Unit :=
     if I64.lt i n
     then do {
-        let _w <- Buf.set_f32 (Shared.get dst) i
-            (a * Buf.get_f32 (Shared.of x) i + Buf.get_f32 (Shared.of y) i);
+        let _w <- Buf.set_f32 (dst) i
+            (a * Buf.get_f32 (x) i + Buf.get_f32 (y) i);
         saxpy_loop dst x y (i + 1) n a
     }
     else IO.pure Unit.unit
@@ -59,7 +59,7 @@ def saxpy_loop (dst : Shared (Buf F32)) (x : Buf F32) (y : Buf F32)
 def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64)
     (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) := do {
-    let _u <- matmul_i (Shared.of a) (Shared.of b) (Shared.of c) 0 m n kdim;
+    let _u <- matmul_i (a) (b) (c) 0 m n kdim;
     IO.pure c
 }
 
@@ -96,7 +96,7 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32)
         let idx := i * n + j;
         let v := Buf.get_f32 c idx
             + Buf.get_f32 a (i * kdim + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (Shared.get c) idx v;
+        let _w <- Buf.set_f32 (c) idx v;
         matmul_k a b c i j (p + 1) n kdim
     }
     else IO.pure Unit.unit
@@ -111,7 +111,7 @@ def ref_saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     if I64.lt i n
     then ref_saxpy
         (Buf.set_f32_own dst i
-            (a * Buf.get_f32 (Shared.of x) i + Buf.get_f32 (Shared.of y) i))
+            (a * Buf.get_f32 (x) i + Buf.get_f32 (y) i))
         x y (i + 1) n a
     else dst
 
@@ -135,7 +135,7 @@ def ref_matmul_cell (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     if I64.lt p kdim
     then
         let idx := i * n + j in
-        let v := Buf.get_f32 (Shared.of c) idx
+        let v := Buf.get_f32 (c) idx
             + Buf.get_f32 a (i * kdim + p) * Buf.get_f32 b (p * n + j) in
         ref_matmul_cell a b (Buf.set_f32_own c idx v) i j (p + 1) n kdim
     else c
@@ -165,7 +165,7 @@ def close_enough (a b : F32) : Bool :=
 def same_buffer (a : Buf F32) (b : Buf F32) (i : I64) (n : I64) : IO Bool :=
     if I64.lt i n
     then
-        if close_enough (Buf.get_f32 (Shared.of a) i) (Buf.get_f32 (Shared.of b) i)
+        if close_enough (Buf.get_f32 (a) i) (Buf.get_f32 (b) i)
         then same_buffer a b (i + 1) n
         else IO.pure false
     else IO.pure true
@@ -207,7 +207,7 @@ def main : IO I64 := do {
     let ra <- Buf.from_list_f32 (repeat_f32 64 1.0f32);
     let rb <- Buf.from_list_f32 (repeat_f32 64 2.0f32);
     let m_want := Buf.new_f32_own 64;
-    let m_want_done := ref_matmul (Shared.of ra) (Shared.of rb) m_want 0 8 8 8;
+    let m_want_done := ref_matmul (ra) (rb) m_want 0 8 8 8;
     let ok2 <- same_buffer m_got m_want_done 0 64;
     let ok_b <- report "matmul" ok2;
 

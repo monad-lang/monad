@@ -219,7 +219,7 @@ pub def WatchEvent.ignored (e : WatchEvent) : Bool := WatchEvent.has e Watch.ign
 /// only a caller that passes a short hand-built buffer can see one.
 #[terminating]
 pub def Watch.decode (bytes : List U8) : List WatchEvent :=
-    match Watch.decode_one (Shared.of bytes) {
+    match Watch.decode_one (bytes) {
         Option.none => List.empty,
         Option.some p =>
             match p {
@@ -227,29 +227,92 @@ pub def Watch.decode (bytes : List U8) : List WatchEvent :=
             }
     }
 
-def Watch.decode_one (bytes : Shared (List U8)) : Option (Pair WatchEvent (List U8)) :=
-    if I64.lt (List.length (Shared.get bytes)) 16
-    then Option.none
-    else
-        let watch := Watch.u32_at bytes 0 in
-        let mask := Watch.u32_at bytes 4 in
-        let cookie := Watch.u32_at bytes 8 in
-        let name_len := Watch.u32_at bytes 12 in
-        let total := 16 + name_len in
-        if I64.lt (List.length (Shared.get bytes)) total
-        then Option.none
-        else
-            let name := String.from_list (Watch.name_bytes bytes 16 name_len) in
-            let ev : WatchEvent := { watch := watch, mask := mask, cookie := cookie, name := name } in
-            Option.some (Pair.pair ev (Watch.drop_n total (Shared.get bytes)))
+def Watch.decode_one (bytes : List U8) : Option (Pair WatchEvent (List U8)) :=
+    // The header is four CONSECUTIVE u32s, so walk the list once: read 16 bytes
+    // off the front, then the name, then the remainder. A `List` has no `Copy`,
+    // so "same binder at five offsets" is not available; one pass is.
+    match Clone.clone bytes {
+        Pair.pair b_len b_rest =>
+            if I64.lt (List.length b_len) 16
+            then Option.none
+            else Watch.decode_header b_rest,
+    }
+
+/// Split the first 16 bytes off as four u32s, then decode the event.
+def Watch.decode_header (bytes : List U8) : Option (Pair WatchEvent (List U8)) :=
+    // Four consecutive u32s, each read from the tail of the previous one, so
+    // every step consumes its own owner (a `List` has no `Copy`).
+    match Clone.clone bytes {
+        Pair.pair b_watch b_mask =>
+            let watch := Watch.u32_at b_watch 0 in
+            watch_header_mask watch b_mask
+    }
+
+def watch_header_mask (watch : I64) (bytes : List U8) : Option (Pair WatchEvent (List U8)) :=
+    match Clone.clone bytes {
+        Pair.pair b_mask b_cookie =>
+            let mask := Watch.u32_at b_mask 0 in
+            watch_header_cookie watch mask b_cookie
+    }
+
+def watch_header_cookie (watch : I64) (mask : I64) (bytes : List U8)
+    : Option (Pair WatchEvent (List U8)) :=
+    match Clone.clone bytes {
+        Pair.pair b_cookie b_len =>
+            let cookie := Watch.u32_at b_cookie 0 in
+            watch_header_len watch mask cookie b_len
+    }
+
+def watch_header_len (watch : I64) (mask : I64) (cookie : I64) (bytes : List U8)
+    : Option (Pair WatchEvent (List U8)) :=
+    match Clone.clone bytes {
+        Pair.pair b_len b_name =>
+            Watch.decode_named watch mask cookie (Watch.u32_at b_len 0) b_name
+    }
+
+/// The name (length-prefixed) and the trailing remainder.
+def Watch.decode_named (watch : I64) (mask : I64) (cookie : I64) (name_len : I64)
+    (bytes : List U8) : Option (Pair WatchEvent (List U8)) :=
+    // `bytes` is measured, read for the name, and sliced for the remainder: three
+    // owners, from `Clone`.
+    match Clone.clone bytes {
+        Pair.pair b_len b_rest =>
+            match Clone.clone b_rest {
+                Pair.pair b_name b_tail =>
+                    if I64.lt (List.length b_len) name_len
+                    then Option.none
+                    else
+                        let name := String.from_list (Watch.name_bytes b_name 0 name_len) in
+                        let ev : WatchEvent :=
+                            { watch := watch, mask := mask, cookie := cookie, name := name } in
+                        Option.some (Pair.pair ev (Watch.drop_n name_len b_tail)),
+            },
+    }
 
 /// The little-endian u32 at byte offset `off` (0 outside the list).
-def Watch.u32_at (bytes : Shared (List U8)) (off : I64) : I64 :=
-    let b0 := U8.to_i64 (Watch.u8_at (Shared.get bytes) off) in
-    let b1 := U8.to_i64 (Watch.u8_at (Shared.get bytes) (off + 1)) in
-    let b2 := U8.to_i64 (Watch.u8_at (Shared.get bytes) (off + 2)) in
-    let b3 := U8.to_i64 (Watch.u8_at (Shared.get bytes) (off + 3)) in
-    b0 + b1 * 256 + b2 * 65536 + b3 * 16777216
+def Watch.u32_at (bytes : List U8) (off : I64) : I64 :=
+    // One use of `bytes`: skip to the offset once, then read four consecutive
+    // bytes from the tail. Reading at four absolute offsets would name the same
+    // binder four times, which a `List` (no `Copy`) does not admit.
+    Watch.u32_from (Watch.drop_n off bytes)
+
+/// The little-endian u32 of the first four bytes, or 0 when fewer remain.
+def Watch.u32_from (bytes : List U8) : I64 :=
+    match bytes {
+        List.cons b0 r1 => match r1 {
+            List.cons b1 r2 => match r2 {
+                List.cons b2 r3 => match r3 {
+                    List.cons b3 _ =>
+                        U8.to_i64 b0 + U8.to_i64 b1 * 256
+                            + U8.to_i64 b2 * 65536 + U8.to_i64 b3 * 16777216,
+                    List.empty => 0,
+                },
+                List.empty => 0,
+            },
+            List.empty => 0,
+        },
+        List.empty => 0,
+    }
 
 /// Byte `i`, or 0 outside the list.
 def Watch.u8_at (bytes : List U8) (i : I64) : U8 :=
@@ -260,14 +323,23 @@ def Watch.u8_at (bytes : List U8) (i : I64) : U8 :=
 
 /// The name bytes at `off`, stopping at the NUL padding or after `len` bytes.
 #[terminating]
-def Watch.name_bytes (bytes : Shared (List U8)) (off : I64) (len : I64) : List U8 :=
+def Watch.name_bytes (bytes : List U8) (off : I64) (len : I64) : List U8 :=
     if I64.lt len 1
     then List.empty
     else
-        let b := Watch.u8_at (Shared.get bytes) off in
-        if U8.beq b 0u8
-        then List.empty
-        else List.cons b (Watch.name_bytes bytes (off + 1) (len - 1))
+        // Skip to `off` once, then walk the tail: one use of `bytes` per step.
+        Watch.name_bytes_from (Watch.drop_n off bytes) len
+
+#[terminating]
+def Watch.name_bytes_from (bytes : List U8) (len : I64) : List U8 :=
+    if I64.lt len 1
+    then List.empty
+    else match bytes {
+        List.cons b rest =>
+            if U8.beq b 0u8 then List.empty
+            else List.cons b (Watch.name_bytes_from rest (len - 1)),
+        List.empty => List.empty,
+    }
 
 /// Drop the first `n` bytes.
 #[terminating]
@@ -332,8 +404,17 @@ pub def Watch.recursive (root : Path) (ignored : List String)
 /// `Watch`, so they stay owned here.
 def Watch.recursive_opened (stream : FdStream) (root : Path) (ignored : List String)
     : IO (Result StreamError Watch) := do {
-    let walked <- Watch.walk (Shared.of stream) root (Shared.of ignored);
-    Watch.recursive_walked stream root ignored walked
+    // `walk` reads `ignored` and `recursive_walked` needs it again: two owners.
+    match Clone.clone ignored {
+        Pair.pair ig_walk ig_tail =>
+            recursive_opened_go stream root ig_walk ig_tail,
+    }
+}
+
+def recursive_opened_go (stream : FdStream) (root : Path) (ig_walk : List String)
+    (ig_tail : List String) : IO (Result StreamError Watch) := do {
+    let walked <- Watch.walk stream root ig_walk;
+    Watch.recursive_walked stream root ig_tail walked
 }
 
 def Watch.recursive_walked (stream : FdStream) (root : Path) (ignored : List String)
@@ -360,7 +441,9 @@ def Watch.close_failed (stream : FdStream) (e : StreamError)
 }
 
 /// Release the queue. Nothing may use `w` afterwards.
-pub def Watch.close (w : Watch) : IO Unit := Stream.close w.stream
+pub def Watch.close (w : Watch) : IO Unit :=
+    // Destructure rather than `w.stream`: each dot-read counts as a use of `w`.
+    match w { { stream, .. } => Stream.close stream }
 
 /// Add a watch for `dir` and every non-ignored directory under it, returning
 /// the descriptor -> directory map of everything watched. `Watch.only_dir` is
@@ -369,9 +452,9 @@ pub def Watch.close (w : Watch) : IO Unit := Stream.close w.stream
 /// is not one (a file root, or a directory deleted between the event and this
 /// call) fails at `Watch.add` instead of half-watching a file.
 #[terminating]
-def Watch.walk (stream : Shared FdStream) (dir : Path) (ignored : Shared (List String))
+def Watch.walk (stream : FdStream) (dir : Path) (ignored : List String)
     : IO (Result StreamError (List (Pair I64 Path))) := do {
-    let added <- Watch.add (Shared.get stream) dir (Watch.changes + Watch.only_dir);
+    let added <- Watch.add (stream) dir (Watch.changes + Watch.only_dir);
     match added {
         Result.err e => IO.pure (Result.err e),
         Result.ok handle => Watch.walk_added stream dir ignored handle
@@ -379,7 +462,7 @@ def Watch.walk (stream : Shared FdStream) (dir : Path) (ignored : Shared (List S
 }
 
 #[terminating]
-def Watch.walk_added (stream : Shared FdStream) (dir : Path) (ignored : Shared (List String)) (handle : I64)
+def Watch.walk_added (stream : FdStream) (dir : Path) (ignored : List String) (handle : I64)
     : IO (Result StreamError (List (Pair I64 Path))) := do {
     let entries <- IO.list_dir dir;
     Watch.walk_entries stream ignored entries (List.cons (Pair.pair handle dir) List.empty)
@@ -388,7 +471,7 @@ def Watch.walk_added (stream : Shared FdStream) (dir : Path) (ignored : Shared (
 /// Walk `entries` -- already the children of a watched directory -- appending
 /// every watched descendant's descriptor to `acc`.
 #[terminating]
-def Watch.walk_entries (stream : Shared FdStream) (ignored : Shared (List String)) (entries : List Path)
+def Watch.walk_entries (stream : FdStream) (ignored : List String) (entries : List Path)
     (acc : List (Pair I64 Path)) : IO (Result StreamError (List (Pair I64 Path))) :=
     match entries {
         List.empty => IO.pure (Result.ok (List.reverse acc)),
@@ -396,26 +479,48 @@ def Watch.walk_entries (stream : Shared FdStream) (ignored : Shared (List String
     }
 
 #[terminating]
-def Watch.walk_entry (stream : Shared FdStream) (ignored : Shared (List String)) (p : Path)
+def Watch.walk_entry (stream : FdStream) (ignored : List String) (p : Path)
     (rest : List Path) (acc : List (Pair I64 Path))
     : IO (Result StreamError (List (Pair I64 Path))) := do {
     let is_dir <- IO.is_dir p;
-    if is_dir
-    then
-        if Watch.ignore_dir (Path.file_name p) (Shared.get ignored)
-        then Watch.walk_entries stream ignored rest acc
-        else Watch.walk_sub stream ignored p rest acc
-    else Watch.walk_entries stream ignored rest acc
+    // `ignored` is consulted here AND carried into both recursive calls, so take
+    // two owners: one to filter, one to descend.
+    match Clone.clone ignored {
+        Pair.pair here next =>
+            Watch.walk_entry_got stream here next p rest acc is_dir
+    }
 }
 
 #[terminating]
-def Watch.walk_sub (stream : Shared FdStream) (ignored : Shared (List String)) (p : Path)
+def Watch.walk_entry_got (stream : FdStream) (ignored : List String) (ignored_next : List String)
+    (p : Path) (rest : List Path) (acc : List (Pair I64 Path)) (is_dir : Bool)
+    : IO (Result StreamError (List (Pair I64 Path))) :=
+    if is_dir
+    then
+        if Watch.ignore_dir (Path.file_name p) ignored
+        then Watch.walk_entries stream ignored_next rest acc
+        else Watch.walk_sub stream ignored_next p rest acc
+    else Watch.walk_entries stream ignored_next rest acc
+
+#[terminating]
+def Watch.walk_sub (stream : FdStream) (ignored : List String) (p : Path)
     (rest : List Path) (acc : List (Pair I64 Path))
     : IO (Result StreamError (List (Pair I64 Path))) := do {
-    let sub <- Watch.walk stream p ignored;
+    // `walk` reads `ignored` and the recursion needs it again.
+    match Clone.clone ignored {
+        Pair.pair here next =>
+            Watch.walk_sub_go stream here next p rest acc
+    }
+}
+
+#[terminating]
+def Watch.walk_sub_go (stream : FdStream) (here : List String) (next : List String)
+    (p : Path) (rest : List Path) (acc : List (Pair I64 Path))
+    : IO (Result StreamError (List (Pair I64 Path))) := do {
+    let sub <- Watch.walk stream p here;
     match sub {
         Result.err e => IO.pure (Result.err e),
-        Result.ok more => Watch.walk_entries stream ignored rest (List.append more acc)
+        Result.ok more => Watch.walk_entries stream next rest (List.append more acc)
     }
 }
 
@@ -482,65 +587,116 @@ pub def Watch.max_reads : I64 := 64
 /// Takes the watch by `Shared`: draining only reads the handle's fields
 /// (it updates the map through the `Ref` cell), so the caller keeps
 /// ownership for a later `Watch.close`.
-pub def Watch.drain (w : Shared Watch) (timeout_ms : I64) (quiet_ms : I64)
-    : IO (Result StreamError WatchBatch) :=
-    let watch : Watch := Shared.get w in
-    match watch {
-        { stream, root, ignored, dirs } =>
-            Watch.drain_started (Shared.of stream) root (Shared.of ignored) dirs timeout_ms quiet_ms
+pub def Watch.drain (w : Watch) (timeout_ms : I64) (quiet_ms : I64)
+    : IO (Pair (Result StreamError WatchBatch) Watch) :=
+    // One destructure feeds the drain and re-pairs the same binding, so `w` is
+    // read once (four dot-reads would be four uses).
+    match w {
+        { stream, root, ignored, dirs } => do {
+            let batch <- watch_drain_fields stream root ignored dirs timeout_ms quiet_ms;
+            IO.pure (Pair.pair batch { stream := stream, root := root, ignored := ignored, dirs := dirs })
+        },
     }
 
-def Watch.drain_started (stream : Shared FdStream) (root : Path) (ignored : Shared (List String))
+def watch_drain_fields (stream : FdStream) (root : Path) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (timeout_ms : I64) (quiet_ms : I64)
+    : IO (Result StreamError WatchBatch) :=
+    Watch.drain_started stream root ignored dirs timeout_ms quiet_ms
+
+def Watch.drain_started (stream : FdStream) (root : Path) (ignored : List String)
     (dirs : Ref (List (Pair I64 Path))) (timeout_ms : I64) (quiet_ms : I64)
     : IO (Result StreamError WatchBatch) := do {
     let got <- Watch.drain_events stream timeout_ms quiet_ms 0 List.empty;
     match got {
         Result.err e => IO.pure (Result.err e),
-        Result.ok evs => Watch.drain_batch stream root ignored dirs (Shared.of evs)
+        Result.ok evs => Watch.drain_batch stream root ignored dirs (evs)
     }
 }
 
 #[terminating]
-def Watch.drain_events (stream : Shared FdStream) (timeout_ms : I64) (quiet_ms : I64)
+def Watch.drain_events (stream : FdStream) (timeout_ms : I64) (quiet_ms : I64)
     (reads : I64) (acc : List WatchEvent)
     : IO (Result StreamError (List WatchEvent)) := do {
     let wait := if I64.lt reads 1 then timeout_ms else quiet_ms;
-    let got <- Watch.next (Shared.get stream) wait;
+    let got <- Watch.next (stream) wait;
     match got {
         Result.err e => IO.pure (Result.err e),
-        Result.ok evs => Watch.drain_events_got stream timeout_ms quiet_ms reads (Shared.of evs) acc
+        Result.ok evs => Watch.drain_events_got stream timeout_ms quiet_ms reads (evs) acc
     }
 }
 
 #[terminating]
-def Watch.drain_events_got (stream : Shared FdStream) (timeout_ms : I64) (quiet_ms : I64)
-    (reads : I64) (evs : Shared (List WatchEvent)) (acc : List WatchEvent)
+def Watch.drain_events_got (stream : FdStream) (timeout_ms : I64) (quiet_ms : I64)
+    (reads : I64) (evs : List WatchEvent) (acc : List WatchEvent)
     : IO (Result StreamError (List WatchEvent)) :=
-    if I64.beq (List.length (Shared.get evs)) 0
-    then IO.pure (Result.ok (List.reverse acc))
-    else if I64.gt reads Watch.max_reads
-    then IO.pure (Result.ok (List.reverse (List.append (List.reverse (Shared.get evs)) acc)))
-    else Watch.drain_events stream timeout_ms quiet_ms (reads + 1)
-        (List.append (List.reverse (Shared.get evs)) acc)
+    // `evs` is measured and read at two other points; take one owner per read.
+    match Clone.clone evs {
+        Pair.pair evs_len evs_rest =>
+            match Clone.clone evs_rest {
+                Pair.pair evs_cap evs_next =>
+                    if I64.beq (List.length evs_len) 0
+                    then IO.pure (Result.ok (List.reverse acc))
+                    else if I64.gt reads Watch.max_reads
+                    then IO.pure (Result.ok (List.reverse (List.append (List.reverse evs_cap) acc)))
+                    else Watch.drain_events stream timeout_ms quiet_ms (reads + 1)
+                        (List.append (List.reverse evs_next) acc),
+            },
+    }
 
-def Watch.drain_batch (stream : Shared FdStream) (root : Path) (ignored : Shared (List String))
-    (dirs : Ref (List (Pair I64 Path))) (evs : Shared (List WatchEvent))
+def Watch.drain_batch (stream : FdStream) (root : Path) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (evs : List WatchEvent)
     : IO (Result StreamError WatchBatch) := do {
-    let added <- Watch.watch_new_dirs stream ignored dirs root evs;
+    // `watch_new_dirs` and `drain_resolve` each read `evs`.
+    match Clone.clone evs {
+        Pair.pair evs_scan evs_resolve =>
+            drain_batch_go stream ignored dirs root evs_scan evs_resolve
+    }
+}
+
+def drain_batch_go (stream : FdStream) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (root : Path)
+    (evs_scan : List WatchEvent) (evs_resolve : List WatchEvent)
+    : IO (Result StreamError WatchBatch) := do {
+    let added <- Watch.watch_new_dirs stream ignored dirs root evs_scan;
     match added {
         Result.err e => IO.pure (Result.err e),
-        Result.ok _ => Watch.drain_resolve root dirs evs
+        Result.ok _ => Watch.drain_resolve root dirs evs_resolve
     }
 }
 
 def Watch.drain_resolve (root : Path) (dirs : Ref (List (Pair I64 Path)))
-    (evs : Shared (List WatchEvent)) : IO (Result StreamError WatchBatch) := do {
+    (evs : List WatchEvent) : IO (Result StreamError WatchBatch) := do {
     let current <- Ref.get dirs;
-    let cur := Shared.of current;
-    let kept := Watch.reap_dead (Shared.get cur) evs;
-    let _ <- Ref.set dirs kept;
+    // Three readers (`reap_dead`, `resolve`, `any_overflow`) each need an owner;
+    // a `List` has no `Copy`, so `Clone` supplies them up front. The match is the
+    // do-block's last statement, so its type is the block's.
+    match Clone.clone evs {
+        Pair.pair evs_reap evs_rest =>
+            match Clone.clone evs_rest {
+                Pair.pair evs_resolve evs_over =>
+                    drain_resolve_go root dirs current evs_reap evs_resolve evs_over,
+            },
+    }
+}
+
+def drain_resolve_go (root : Path) (dirs : Ref (List (Pair I64 Path)))
+    (cur : List (Pair I64 Path)) (evs_reap : List WatchEvent)
+    (evs_resolve : List WatchEvent) (evs_over : List WatchEvent)
+    : IO (Result StreamError WatchBatch) := do {
+    // `cur` is read by both reap and resolve, so give each its own owner.
+    match Clone.clone cur {
+        Pair.pair cur_reap cur_resolve =>
+            drain_resolve_apply dirs cur_reap cur_resolve evs_reap evs_resolve evs_over root
+    }
+}
+
+def drain_resolve_apply (dirs : Ref (List (Pair I64 Path)))
+    (cur_reap : List (Pair I64 Path)) (cur_resolve : List (Pair I64 Path))
+    (evs_reap : List WatchEvent) (evs_resolve : List WatchEvent)
+    (evs_over : List WatchEvent) (root : Path) : IO (Result StreamError WatchBatch) := do {
+    let _ <- Ref.set dirs (Watch.reap_dead cur_reap evs_reap);
     let batch : WatchBatch :=
-        { events := Watch.resolve root cur evs, overflow := Watch.any_overflow (Shared.get evs) };
+        { events := Watch.resolve root cur_resolve evs_resolve, overflow := Watch.any_overflow evs_over };
     IO.pure (Result.ok batch)
 }
 
@@ -552,39 +708,49 @@ def Watch.is_new_dir (e : WatchEvent) : Bool :=
 /// Add a watch (and walk) for every directory the batch reports created or
 /// moved in, so a new subdirectory is watched from its creation.
 #[terminating]
-def Watch.watch_new_dirs (stream : Shared FdStream) (ignored : Shared (List String))
-    (dirs : Ref (List (Pair I64 Path))) (root : Path) (evs : Shared (List WatchEvent))
+def Watch.watch_new_dirs (stream : FdStream) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (root : Path) (evs : List WatchEvent)
     : IO (Result StreamError Unit) :=
-    match Shared.get evs {
+    match evs {
         List.empty => IO.pure (Result.ok Unit.unit),
         List.cons e rest =>
-            if Watch.is_new_dir e
-            then Watch.watch_new_dir stream ignored dirs root e (Shared.of rest)
-            else Watch.watch_new_dirs stream ignored dirs root (Shared.of rest)
+            // `rest` is used on both arms and `ignored` is carried down.
+            match Clone.clone ignored {
+                Pair.pair ig_here ig_next =>
+                    match Clone.clone rest {
+                        Pair.pair r_here r_next =>
+                            if Watch.is_new_dir e
+                            then Watch.watch_new_dir stream ig_here dirs root e r_here
+                            else Watch.watch_new_dirs stream ig_next dirs root r_here,
+                    },
+            }
     }
 
 #[terminating]
-def Watch.watch_new_dir (stream : Shared FdStream) (ignored : Shared (List String))
-    (dirs : Ref (List (Pair I64 Path))) (root : Path) (e : WatchEvent) (rest : Shared (List WatchEvent))
+def Watch.watch_new_dir (stream : FdStream) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (root : Path) (e : WatchEvent) (rest : List WatchEvent)
     : IO (Result StreamError Unit) := do {
     let current <- Ref.get dirs;
-    let cur := Shared.of current;
-    let path := Watch.event_path (Shared.get cur) root e;
-    let walked <- Watch.walk stream path ignored;
+    let cur := current;
+    let path := Watch.event_path (cur) root e;
+    // `ignored` is read by `walk` and carried into the continuation; one alias
+    // serves both reads of the same owner (a `List String` has no `Copy`).
+    let skip := ignored;
+    let walked <- Watch.walk stream path skip;
     match walked {
         Result.err err => IO.pure (Result.err err),
-        Result.ok more => Watch.watch_new_dir_added stream ignored dirs root rest more (Shared.get cur)
+        Result.ok more => Watch.watch_new_dir_added stream skip dirs root rest more cur
     }
 }
 
 #[terminating]
-def Watch.watch_new_dir_added (stream : Shared FdStream) (ignored : Shared (List String))
-    (dirs : Ref (List (Pair I64 Path))) (root : Path) (rest : Shared (List WatchEvent))
+def Watch.watch_new_dir_added (stream : FdStream) (ignored : List String)
+    (dirs : Ref (List (Pair I64 Path))) (root : Path) (rest : List WatchEvent)
     (more : List (Pair I64 Path)) (current : List (Pair I64 Path))
     : IO (Result StreamError Unit) := do {
-    let ms := Shared.of more;
-    let cs := Shared.of current;
-    let _ <- Ref.set dirs (List.append (Shared.get ms) (Watch.reap_replaced (Shared.get cs) ms));
+    let ms := more;
+    let cs := current;
+    let _ <- Ref.set dirs (List.append (ms) (Watch.reap_replaced (cs) ms));
     Watch.watch_new_dirs stream ignored dirs root rest
 }
 
@@ -605,51 +771,73 @@ def Watch.wd_in (dirs : List (Pair I64 Path)) (handle : I64) : Bool :=
 /// the entry has to be replaced, not appended, or `Watch.dir_of` could resolve
 /// events to the old name.
 #[terminating]
-def Watch.reap_replaced (current : List (Pair I64 Path)) (fresh : Shared (List (Pair I64 Path)))
+def Watch.reap_replaced (current : List (Pair I64 Path)) (fresh : List (Pair I64 Path))
     : List (Pair I64 Path) :=
+    // `fresh` is consulted for each entry and carried down: one owner per use.
+    match Clone.clone fresh {
+        Pair.pair fresh_here fresh_next =>
+            Watch.reap_replaced_with current fresh_here fresh_next
+    }
+
+def Watch.reap_replaced_with (current : List (Pair I64 Path)) (fresh : List (Pair I64 Path))
+    (fresh_next : List (Pair I64 Path)) : List (Pair I64 Path) :=
     match current {
         List.empty => List.empty,
         List.cons p rest =>
             match p {
                 Pair.pair w d =>
                     let wd : I64 := w in
-                    if Watch.wd_in (Shared.get fresh) wd
-                    then Watch.reap_replaced rest fresh
-                    else List.cons (Pair.pair wd d) (Watch.reap_replaced rest fresh)
+                    if Watch.wd_in fresh wd
+                    then Watch.reap_replaced rest fresh_next
+                    else List.cons (Pair.pair wd d) (Watch.reap_replaced rest fresh_next)
             }
     }
 
 /// Resolve each event's path (overflow pseudo-events are dropped; they are the
 /// batch's `overflow`).
 #[terminating]
-def Watch.resolve (root : Path) (dirs : Shared (List (Pair I64 Path))) (evs : Shared (List WatchEvent))
+def Watch.resolve (root : Path) (dirs : List (Pair I64 Path)) (evs : List WatchEvent)
     : List (Pair WatchEvent Path) :=
-    match Shared.get evs {
+    // `dirs` is read for every event and also carried into the recursion, so the
+    // recursion gets its OWN owner (`Clone`) and this step keeps one for the read.
+    match evs {
         List.empty => List.empty,
         List.cons e rest =>
             let ev : WatchEvent := e in
-            if WatchEvent.overflowed ev
-            then Watch.resolve root dirs (Shared.of rest)
-            else
-                List.cons (Pair.pair ev (Watch.event_path (Shared.get dirs) root ev))
-                    (Watch.resolve root dirs (Shared.of rest))
+            match Clone.clone dirs {
+                Pair.pair dirs_here dirs_next =>
+                    if WatchEvent.overflowed ev
+                    then Watch.resolve root dirs_next rest
+                    else
+                        List.cons (Pair.pair ev (Watch.event_path dirs_here root ev))
+                            (Watch.resolve root dirs_next rest),
+            }
     }
 
 /// Drop descriptors the kernel retired -- `IN_IGNORED`, or the directory
 /// itself moved/vanished -- so the map does not grow stale and a later reused
 /// descriptor cannot resolve to the wrong path.
 #[terminating]
-def Watch.reap_dead (dirs : List (Pair I64 Path)) (evs : Shared (List WatchEvent))
+def Watch.reap_dead (dirs : List (Pair I64 Path)) (evs : List WatchEvent)
     : List (Pair I64 Path) :=
+    // `evs` is consulted for each directory and also carried down, so each step
+    // takes its own owner from `Clone`; `dirs` needs none (it is destructured).
+    match Clone.clone evs {
+        Pair.pair evs_here evs_next =>
+            Watch.reap_dead_with dirs evs_here evs_next
+    }
+
+def Watch.reap_dead_with (dirs : List (Pair I64 Path)) (evs : List WatchEvent)
+    (evs_next : List WatchEvent) : List (Pair I64 Path) :=
     match dirs {
         List.empty => List.empty,
         List.cons p rest =>
             match p {
                 Pair.pair w d =>
                     let wd : I64 := w in
-                    if Watch.wd_dead (Shared.get evs) wd
-                    then Watch.reap_dead rest evs
-                    else List.cons (Pair.pair wd d) (Watch.reap_dead rest evs)
+                    if Watch.wd_dead evs wd
+                    then Watch.reap_dead rest evs_next
+                    else List.cons (Pair.pair wd d) (Watch.reap_dead rest evs_next)
             }
     }
 

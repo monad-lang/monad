@@ -372,9 +372,9 @@ def Js.is_digit (b : U8) : Bool :=
 /// child is parenthesised when it binds looser than the slot.
 #[terminating]
 pub def Js.render_expr_prec (at : I64) (e : Js.Expr) : String :=
-    let se : Shared Js.Expr := Shared.of e in
-    let text : String := Js.render_expr (Shared.get se) in
-    if I64.lt (Js.precedence (Shared.get se)) at
+    let se : Shared Js.Expr := e in
+    let text : String := Js.render_expr (se) in
+    if I64.lt (Js.precedence (se)) at
     then String.concat_list ["(", text, ")"]
     else text
 

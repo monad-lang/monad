@@ -5,12 +5,12 @@
 ///
 /// Exactly
 ///
-///     do { let _u <- Tensor.matmul_kernel a b (Shared.of c) m k n;
+///     do { let _u <- Tensor.matmul_kernel a b (c) m k n;
 ///          IO.pure c }
 ///
 /// whose elaborated term is
 ///
-///     Monad_IO_bind (Tensor.matmul_kernel a b (Shared.of c) m k n)
+///     Monad_IO_bind (Tensor.matmul_kernel a b (c) m k n)
 ///                   (fn _u => IO.pure c)
 ///
 /// `Tensor.matmul_kernel` is the kernel ABI in `motes/tensor/src/kernel.mo`;
@@ -30,7 +30,7 @@
 ///
 /// A kernel that returns `IO (Buf E)` must return one of its own buffer
 /// parameters. If `Tensor.matmul_kernel` consumed `c`, the body could not
-/// also `IO.pure c`; borrowing it (`Shared.of c`) and returning the parameter
+/// also `IO.pure c`; borrowing it (`c`) and returning the parameter
 /// is the affine rule's consume-and-return shape.
 ///
 /// ## Why rank-2 memrefs need no ABI change
@@ -88,7 +88,7 @@ struct TermSpine {
     args : List Term,
 }
 
-/// The six operands of `Tensor.matmul_kernel a b (Shared.of c) m k n`.
+/// The six operands of `Tensor.matmul_kernel a b (c) m k n`.
 struct Six {
     one : Term,
     two : Term,
@@ -216,7 +216,7 @@ def buffer_named (name : String) (t : Term) : Bool := match ref_name t {
     Option.none => false,
 }
 
-/// `Shared.of c` -> `c`. The constructor is matched on its OWNER-QUALIFIED
+/// `c` -> `c`. The constructor is matched on its OWNER-QUALIFIED
 /// spelling (`of` with owner `Shared`), the same tier `loop.mo`'s erasure
 /// predicate uses.
 def shared_target (t : Term) : Option String := match term_peel t {

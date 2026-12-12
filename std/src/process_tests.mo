@@ -146,13 +146,12 @@ def test_spawn_echo_reads_a_line_then_eof_then_waits_zero : IO Bool := do {
     let r <- Proc.spawn "echo" ["hi"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let l1 <- Proc.read_line (Shared.get sh);
-            let l2 <- Proc.read_line (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let l1 <- Proc.read_line c;
+            let l2 <- Proc.read_line c;
             let code <- Proc.wait c;
             return (pr_line_is l1 "hi" && pr_is_eof l2 && code == 0)
-        }
+        })
     }
 }
 
@@ -164,13 +163,12 @@ def test_spawn_cat_roundtrips_a_written_line : IO Bool := do {
     let r <- Proc.spawn "cat" [];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let w <- Proc.write (Shared.get sh) "hello\n";
-            let l <- Proc.read_line (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let w <- Proc.write c "hello\n";
+            let l <- Proc.read_line c;
             let code <- Proc.wait c;
             return (pr_wrote w 6 && pr_line_is l "hello" && code == 0)
-        }
+        })
     }
 }
 
@@ -211,13 +209,12 @@ def test_spawn_write_to_an_exited_child_is_an_error_not_a_signal : IO Bool := do
     let r <- Proc.spawn "true" [];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let l <- Proc.read_line (Shared.get sh);
-            let w <- Proc.write (Shared.get sh) "hello\n";
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let l <- Proc.read_line c;
+            let w <- Proc.write c "hello\n";
             let _code <- Proc.wait c;
             return (pr_is_eof l && pr_write_is_broken_pipe w)
-        }
+        })
     }
 }
 
@@ -239,13 +236,12 @@ def test_spawn_keeps_stderr_out_of_the_protocol_stream : IO Bool := do {
     let r <- Proc.spawn "sh" ["-c", "echo err >&2; echo out"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let e <- Proc.read_stderr_line (Shared.get sh);
-            let l <- Proc.read_line (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let e <- Proc.read_stderr_line c;
+            let l <- Proc.read_line c;
             let code <- Proc.wait c;
             return (pr_line_is e "err" && pr_line_is l "out" && code == 0)
-        }
+        })
     }
 }
 
@@ -256,10 +252,10 @@ def test_spawn_wait_reports_the_exit_status : IO Bool := do {
     let r <- Proc.spawn "sh" ["-c", "exit 3"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
             let code <- Proc.wait c;
             return (code == 3)
-        }
+        })
     }
 }
 
@@ -274,12 +270,11 @@ def test_spawn_wait_after_kill_reports_a_freed_slot : IO Bool := do {
     let r <- Proc.spawn "sh" ["-c", "sleep 30"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            Proc.kill (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            Proc.kill c;
             let code <- Proc.wait c;
             return (code == (0 - 1))
-        }
+        })
     }
 }
 
@@ -292,12 +287,11 @@ def test_spawn_discards_a_partial_line_at_eof : IO Bool := do {
     let r <- Proc.spawn "sh" ["-c", "printf abc"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let l <- Proc.read_line (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let l <- Proc.read_line c;
             let code <- Proc.wait c;
             return (pr_is_eof l && code == 0)
-        }
+        })
     }
 }
 
@@ -308,10 +302,10 @@ def test_spawn_of_a_missing_command_is_an_error : IO Bool := do {
     let r <- Proc.spawn "monad_no_such_command_exists" [];
     match r {
         Result.err e => return (StreamError.is_not_found e),
-        Result.ok c => do {
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
             let _code <- Proc.wait c;
             return false
-        }
+        })
     }
 }
 
@@ -325,14 +319,13 @@ def test_spawn_read_line_is_bounded : IO Bool := do {
     let r <- Proc.spawn "sh" ["-c", "head -c 2000000 /dev/zero | tr '\\0' 'a'"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let l <- Proc.read_line (Shared.get sh);
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let l <- Proc.read_line c;
             // The child exits on its own once the pipe closes; the
             // verdict is the read's, so `wait` is cleanup either way.
             let _code <- Proc.wait c;
             return (pr_read_is_invalid_input l)
-        }
+        })
     }
 }
 
@@ -411,14 +404,19 @@ def test_quiet_terminal_reports_an_unopenable_path : IO Bool := do {
 /// The concatenation of the chunks a byte loop drained, plus how many it
 /// took -- so a test can pin both the bytes and that the loop terminated.
 #[terminating]
-def pr_drain (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+/// Runs `f` with the spawned child. The `Child` annotation is what lets the
+/// checker resolve `Copy Child`: a match binder on an unresolved `Result` type
+/// would otherwise be an anonymous `A`, where no instance can be found.
+def pr_with_child (c : Child) (f : Child -> IO Bool) : IO Bool := f c
+
+#[terminating]
+def pr_drain (c : Child) (chunk : I64) (acc : String) (n : I64)
     : IO (Result String (Pair String I64)) := do {
-    // THE CHILD IS READ THROUGH ONE HANDLE, never moved: `Child` has no
-    // `Copy`, so a def that both read from it and recursed with it would
-    // use its binder twice -- the affine rule's own complaint. `Shared.of`
-    // is the documented remedy, and the caller keeps ownership so its
-    // later `Proc.wait c` is the single move.
-    let r <- Proc.read_bytes (Shared.get c) chunk;
+    // The child is read through one handle, and `Child` IS `Copy` (the value is
+    // the process handle, so a duplicate costs one word). Reading and recursing
+    // are therefore two uses of one binder with a `Copy` instance behind them,
+    // which memory-rules M3 admits without a borrow wrapper.
+    let r <- Proc.read_bytes (c) chunk;
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => do {
@@ -434,7 +432,7 @@ def pr_drain (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
 }
 
 #[terminating]
-def pr_drain_chunk (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+def pr_drain_chunk (c : Child) (chunk : I64) (acc : String) (n : I64)
     (b : ByteBuf) (len : I64) : IO (Result String (Pair String I64)) :=
     if I64.beq len 0
     then do {
@@ -444,7 +442,7 @@ def pr_drain_chunk (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
     else pr_drain_text c chunk acc n (ByteBuf.to_string_own b len)
 
 #[terminating]
-def pr_drain_text (c : Shared Child) (chunk : I64) (acc : String) (n : I64)
+def pr_drain_text (c : Child) (chunk : I64) (acc : String) (n : I64)
     (p : Pair String ByteBuf) : IO (Result String (Pair String I64)) :=
     match p {
         Pair.pair piece b2 => do {
@@ -474,12 +472,11 @@ def test_read_bytes_roundtrips_embedded_newlines_exactly : IO Bool := do {
     let r <- Proc.spawn "printf" ["a\\nb\\nc"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let got <- pr_drain sh 4096 "" 0;
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let got <- pr_drain c 4096 "" 0;
             let _ <- Proc.wait c;
             return (pr_drained got "a\nb\nc" 1)
-        }
+        })
     }
 }
 
@@ -492,12 +489,11 @@ def test_read_bytes_survives_a_one_byte_chunk : IO Bool := do {
     let r <- Proc.spawn "printf" ["abcdef"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let got <- pr_drain sh 1 "" 0;
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let got <- pr_drain c 1 "" 0;
             let _ <- Proc.wait c;
             return (pr_drained got "abcdef" 6)
-        }
+        })
     }
 }
 
@@ -510,12 +506,11 @@ def test_read_bytes_honours_the_chunk_bound : IO Bool := do {
     let r <- Proc.spawn "printf" ["abcde"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let got <- pr_drain sh 2 "" 0;
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let got <- pr_drain c 2 "" 0;
             let _ <- Proc.wait c;
             return (pr_drained got "abcde" 3)
-        }
+        })
     }
 }
 
@@ -528,12 +523,11 @@ def test_read_bytes_at_eof_is_empty_not_an_error : IO Bool := do {
     let r <- Proc.spawn "true" [];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let got <- Proc.read_bytes (Shared.get sh) 64;
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let got <- Proc.read_bytes c 64;
             let code <- Proc.wait c;
             return (pr_read_bytes_is_empty got && I64.beq code 0)
-        }
+        })
     }
 }
 
@@ -556,12 +550,11 @@ def test_read_bytes_counts_bytes_not_characters : IO Bool := do {
     let r <- Proc.spawn "printf" ["\u{e9}x"];
     match r {
         Result.err _ => return false,
-        Result.ok c => do {
-            let sh := Shared.of c;
-            let got <- Proc.read_bytes (Shared.get sh) 1;
+        Result.ok c => pr_with_child c (fn (c : Child) => do {
+            let got <- Proc.read_bytes c 1;
             let code <- Proc.wait c;
             return (pr_read_bytes_len_is got 1 && I64.beq code 0)
-        }
+        })
     }
 }
 

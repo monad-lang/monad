@@ -286,8 +286,8 @@ def test_encode_decode_large : IO Bool := do {
 /// CRC that every PNG ends with. A 1x1 zeroed image has a 5-byte raw stream,
 /// a 16-byte stored zlib stream, and therefore a 73-byte file.
 def encode_structure_ok (xs : List U8) : Bool :=
-    let s : Shared (List U8) := Shared.of xs in
-    I64.beq (List.length (Shared.get s)) 73i64
+    let s : Shared (List U8) := xs in
+    I64.beq (List.length (s)) 73i64
         && byte_is s 0i64 0x89i64 && byte_is s 1i64 0x50i64
         && byte_is s 24i64 8i64 && byte_is s 25i64 6i64
         && byte_is s 26i64 0i64 && byte_is s 27i64 0i64
@@ -296,7 +296,7 @@ def encode_structure_ok (xs : List U8) : Bool :=
         && byte_is s 71i64 0x60i64 && byte_is s 72i64 0x82i64
 
 def byte_is (s : Shared (List U8)) (i : I64) (want : I64) : Bool :=
-    match List.get i (Shared.get s) {
+    match List.get i (s) {
         Option.some b => I64.beq (U8.to_i64 b) want,
         Option.none => false,
     }

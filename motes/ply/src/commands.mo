@@ -140,7 +140,7 @@ pub def Registry.lookup (cmds : List Command) (name : String) : Option Command :
 pub def unknown_commands (bindings : List Binding) (known : List Command)
     (label : String) : List String :=
     // The known list is consulted once per binding and a `List` is not `Copy`.
-    unknown_go bindings (Shared.of known) label List.empty
+    unknown_go bindings (known) label List.empty
 
 /// The walk. A row is reported when `command_named` finds nothing, and the command
 /// name is spelled by `command_name_of` so this def needs no knowledge of
@@ -152,7 +152,7 @@ def unknown_go (bindings : List Binding) (known : Shared (List Command)) (label 
         List.empty => List.reverse acc,
         List.cons b rest =>
             let name : String := binding_command b in
-            if command_named name (Shared.get known)
+            if command_named name (known)
             then unknown_go rest known label acc
             else unknown_go rest known label
                 (List.cons (unknown_line label b name) acc)
@@ -177,9 +177,9 @@ def command_name_of (c : Command) : String :=
 def unknown_line (label : String) (b : Binding) (name : String) : String :=
     // ONE HANDLE: the row is read twice (its table name, its keys) and a `Binding`
     // holds a `List`, which is not `Copy`.
-    let shared : Shared Binding := Shared.of b in
-    label ++ ": [keys." ++ binding_mode_of (Shared.get shared) ++ "] "
-        ++ ply_keys_name (binding_keys (Shared.get shared)) ++ ": no command: " ++ name
+    let shared : Shared Binding := b in
+    label ++ ": [keys." ++ binding_mode_of (shared) ++ "] "
+        ++ ply_keys_name (binding_keys (shared)) ++ ": no command: " ++ name
 
 /// A binding's table name, read once.
 def binding_mode_of (b : Binding) : String :=
@@ -428,10 +428,10 @@ pub def update_step (st : EditorState) (msg : EditorMsg) : Pair EditorState (Cmd
 /// through the registry by name. Everything else -- Escape above all, which is
 /// the only binding either mode's table carries -- falls through to the table.
 def update_key (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared Key := Shared.of k in
-    match typed_default st (Shared.get shared) {
+    let shared : Shared Key := k in
+    match typed_default st (shared) {
         Option.some step => step,
-        Option.none => update_resolve st (Shared.get shared)
+        Option.none => update_resolve st (shared)
     }
 
 /// Insert mode's default case: a character key inserts, Enter inserts a
@@ -445,7 +445,7 @@ def update_key (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :
 /// and for a config that binds it explicitly; the update's fast path is
 /// here.
 def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd EditorMsg)) :=
-    let shared : Shared Key := Shared.of k in
+    let shared : Shared Key := k in
     // The mode is bound with its type spelled out: a match pattern alone
     // is not a "use" the Rust host's unused-import analysis can see, and
     // the self-hosted host needs the type imported for the constructors
@@ -453,30 +453,30 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
     let m : Mode := EditorState.mode_of st in
     match m {
         Mode.insert =>
-            match Shared.get shared {
+            match shared {
                 // A TYPED CHARACTER ASKS FOR COMPLETIONS, which is the one place this
                 // editor requests something the user did not press a key for. The
                 // character's insertion is the answer; the request's `Cmd.perform`
                 // rides along with it, so the buffer edit is never delayed by a round
                 // trip and a slow server cannot make typing lag.
                 Key.char _ =>
-                    Option.some (insert_with_completion st (Shared.get shared)),
-                Key.enter => Option.some (cmd_insert_newline st (Shared.get shared)),
-                Key.backspace => Option.some (cmd_insert_backspace st (Shared.get shared)),
+                    Option.some (insert_with_completion st (shared)),
+                Key.enter => Option.some (cmd_insert_newline st (shared)),
+                Key.backspace => Option.some (cmd_insert_backspace st (shared)),
                 _ => Option.none
             },
         // The command line and the `/` line are the SAME EDIT with different
         // destinations -- `typed_default` is the shared body, and which mode
         // reads it decides where a typed character lands.
         Mode.command line =>
-            line_edit_default st line (Shared.get shared),
+            line_edit_default st line (shared),
         Mode.search query =>
-            line_edit_default st query (Shared.get shared),
+            line_edit_default st query (shared),
         // The picker types its FILTER, and its keys (arrows, Enter, Escape)
         // are real bindings in its own table -- so only a character is a
         // default case here. Escape and Enter fall through to `resolve`.
         Mode.picker query sel =>
-            picker_default st query sel (Shared.get shared),
+            picker_default st query sel (shared),
         // THE HOVER BOX IS A DIALOG, so every key goes to `Dialog.step` -- the
         // same handler `tui`'s modal owns. That is the whole point of the
         // payload change: PgUp/PgDn/Home/End scroll the answer, `q` and Enter
@@ -487,24 +487,24 @@ def typed_default (st : EditorState) (k : Key) : Option (Pair EditorState (Cmd E
         // `continue` falls through to the table, which is what `Option.none`
         // below answers.
         Mode.hover text scroll =>
-            hover_default st (Shared.get shared) text scroll,
+            hover_default st (shared) text scroll,
         // THE CONFIRM DIALOG IS A DIALOG TOO, and its answers are commands, so
         // the mapping from `DialogStep` to an editor command lives here rather
         // than in the mode.
         Mode.confirm kind sel =>
-            confirm_default st (Shared.get shared) kind sel,
+            confirm_default st (shared) kind sel,
         // THE KEY GUIDE CONTINUES THE CHORD IT EXPLAINS. That is the whole
         // reason it can exist at all: `Space` must keep working as a prefix
         // after the box appears, or idling would have broken the very keys it
         // is describing. `help_key` answers an Option so this def keeps its one
         // answer shape; the box never claims a key of its own beyond Escape.
         Mode.help _from _selected _scroll =>
-            Option.some (help_key st (Shared.get shared)),
+            Option.some (help_key st (shared)),
         // THE BROWSER TYPES ITS FILTER, and its arrows/Enter/Escape are real
         // bindings in its own table -- so only a character or a Backspace is a
         // default case here, the split the picker makes.
         Mode.browser query selected =>
-            browser_default st (Shared.get shared) query selected,
+            browser_default st (shared) query selected,
         // THE COMPLETION BOX TYPES NOTHING. Its Tab/Enter/Escape/arrows are real
         // bindings in its own table, and a letter has no meaning in a selection list:
         // the user is choosing from the server's answer, and swallowing the character
@@ -561,30 +561,30 @@ def confirm_default (st : EditorState) (k : Key) (kind : ConfirmKind) (selected 
     : Option (Pair EditorState (Cmd EditorMsg)) :=
     // THE KIND IS READ IN EVERY ARM (it is what the mode is rebuilt with, and
     // what an accepted answer switches on), so it travels behind one handle.
-    let shared : Shared ConfirmKind := Shared.of kind in
-    match Dialog.step (confirm_dialog (Shared.get shared) selected) k {
+    let shared : Shared ConfirmKind := kind in
+    match Dialog.step (confirm_dialog (shared) selected) k {
         Pair.pair next step =>
             match step {
                 DialogStep.continue =>
                     Option.some (Pair.pair
                         (EditorState.with_mode st
-                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                            (Mode.confirm (shared) (confirm_selected_of next)))
                         Cmd.none),
                 DialogStep.cancel => Option.some (confirm_cancelled st),
                 DialogStep.choose i =>
-                    Option.some (confirm_accepted st (Shared.get shared) i),
+                    Option.some (confirm_accepted st (shared) i),
                 // A multi-select or an editable field is not a shape a confirm
                 // dialog has; both are answered as "nothing happened", which
                 // keeps the box open rather than guessing at an answer.
                 DialogStep.choose_many _ =>
                     Option.some (Pair.pair
                         (EditorState.with_mode st
-                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                            (Mode.confirm (shared) (confirm_selected_of next)))
                         Cmd.none),
                 DialogStep.submit _ _ =>
                     Option.some (Pair.pair
                         (EditorState.with_mode st
-                            (Mode.confirm (Shared.get shared) (confirm_selected_of next)))
+                            (Mode.confirm (shared) (confirm_selected_of next)))
                         Cmd.none)
             }
     }
@@ -676,11 +676,11 @@ def cmd_split_horizontal (st : EditorState) : Pair EditorState (Cmd EditorMsg) :
 /// FOCUS THE NEW one -- a split you cannot type into is not a split.
 def command_split (st : EditorState) (horizontal : Bool) (fresh : Pane) (msg : String)
     : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared Pane := Shared.of fresh in
+    let shared : Shared Pane := fresh in
     let tree : SplitTree := pane_tree_or_single st in
     let focus : I64 := EditorState.focus_of st in
     let grown : SplitTree :=
-        split_focused tree focus horizontal (Shared.get shared) in
+        split_focused tree focus horizontal (shared) in
     let after : EditorState :=
         EditorState.with_focus (EditorState.with_split st grown) (focus + 1) in
     let landed : EditorState := EditorState.with_status after msg in
@@ -750,10 +750,10 @@ def pane_direction (st : EditorState) (delta_row : I64) (delta_col : I64) (none_
         Option.some next =>
             // The index is read twice (the focus write, then the caret bridge), so one
             // handle serves both -- the affine rule's own remedy.
-            let shared : Shared I64 := Shared.of next in
+            let shared : Shared I64 := next in
             Pair.pair
-                (state_follows_pane (EditorState.with_focus st (Shared.get shared)) tree
-                    (Shared.get shared))
+                (state_follows_pane (EditorState.with_focus st (shared)) tree
+                    (shared))
                 Cmd.none
     }
 
@@ -771,8 +771,8 @@ def cmd_pane_close (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.some fewer =>
             // THE TREE IS READ TWICE (the count, then the focus change), so one
             // handle serves both.
-            let shared : Shared SplitTree := Shared.of fewer in
-            if I64.beq (List.length (panes_of (Shared.get shared))) 1
+            let shared : Shared SplitTree := fewer in
+            if I64.beq (List.length (panes_of (shared))) 1
             then
                 // ONE PANE LEFT: collapse to the plain editor, so the frames and
                 // the motions are the unsplit ones again -- not a one-leaf tree
@@ -781,7 +781,7 @@ def cmd_pane_close (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
             else
                 let next : I64 := if I64.beq focus 0 then 0 else focus - 1 in
                 let focused : EditorState := EditorState.with_focus st next in
-                Pair.pair (state_follows_pane focused (Shared.get shared) next) Cmd.none
+                Pair.pair (state_follows_pane focused (shared) next) Cmd.none
     }
 
 /// `Ctrl-w o` / `:only`: collapse everything but the focused pane.
@@ -816,11 +816,11 @@ def update_resolve (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMs
 /// Resolve inside a known table. The state is shared: `pending` is read
 /// for the sequence and the state is rebuilt per answer.
 def resolve_in_table (st : EditorState) (table : String) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared EditorState := Shared.of st in
-    let seq : List Key := List.append (EditorState.pending_of (Shared.get shared)) (List.cons k List.empty) in
-    let shared_seq : Shared (List Key) := Shared.of seq in
-    resolve_answer (Shared.get shared) (Shared.get shared_seq)
-        (KeyResult.as_pair (Keymap.resolve (EditorState.bindings_of (Shared.get shared)) table (Shared.get shared_seq)))
+    let shared : Shared EditorState := st in
+    let seq : List Key := List.append (EditorState.pending_of (shared)) (List.cons k List.empty) in
+    let shared_seq : Shared (List Key) := seq in
+    resolve_answer (shared) (shared_seq)
+        (KeyResult.as_pair (Keymap.resolve (EditorState.bindings_of (shared)) table (shared_seq)))
 
 /// The three answers' dispatch, split so the pair's components are
 /// bound by a match the Rust host can parse (a nested constructor
@@ -952,11 +952,11 @@ def did_change_with (st : EditorState) (t : Shared Child) : Cmd EditorMsg :=
     match EditorState.active_doc st {
         Option.none => Cmd.none,
         Option.some doc =>
-            let sh := Shared.of doc in
-            match Document.path_of (Shared.get sh) {
+            let sh := doc in
+            match Document.path_of (sh) {
                 Option.none => Cmd.none,
                 Option.some path =>
-                    did_change_send (Shared.get sh) t (docstore_uri_of_path path)
+                    did_change_send (sh) t (docstore_uri_of_path path)
             }
     }
 
@@ -970,9 +970,9 @@ def did_change_with (st : EditorState) (t : Shared Child) : Cmd EditorMsg :=
 /// redraw the whole screen for a notification the user cannot see. `inspect`
 /// runs the action and folds its result without a frame.
 def did_change_send (doc : Document) (t : Shared Child) (uri : String) : Cmd EditorMsg :=
-    let sh := Shared.of doc in
-    let text : String := Document.text_of (Shared.get sh) in
-    let version : I64 := Document.version_of (Shared.get sh) in
+    let sh := doc in
+    let text : String := Document.text_of (sh) in
+    let version : I64 := Document.version_of (sh) in
     Cmd.inspect (fn (_ : Unit) => did_change_io t uri text version)
 
 /// The IO half: send the change, reporting a failure on the status line.
@@ -1074,12 +1074,12 @@ def is_word_byte (b : Option U8) : Bool :=
             // byte, which is the right call for an identifier-bearing
             // language and harmless for prose. The byte is shared: the
             // range tests read it five times.
-            let shared : Shared U8 := Shared.of c in
-            word_digit (Shared.get shared)
-                || word_upper (Shared.get shared)
-                || word_lower (Shared.get shared)
-                || word_underscore (Shared.get shared)
-                || U8.gt (Shared.get shared) 127u8
+            let shared : Shared U8 := c in
+            word_digit (shared)
+                || word_upper (shared)
+                || word_lower (shared)
+                || word_underscore (shared)
+                || U8.gt (shared) 127u8
     }
 
 /// A digit: `0x30..=0x39`.
@@ -1199,8 +1199,8 @@ def word_end_go (rope : Rope) (off : I64) (end_off : I64) : I64 :=
 def cmd_extend_line (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            let shared_doc : Shared Document := Shared.of doc in
-            let rope : Rope := doc_rope (Shared.get shared_doc) in
+            let shared_doc : Shared Document := doc in
+            let rope : Rope := doc_rope (shared_doc) in
             let sel : Selections := doc_selections st in
             let head : I64 := primary_head st in
             Pair.pair (with_selections st (extend_line_sel rope sel head)) Cmd.none,
@@ -1213,9 +1213,9 @@ def cmd_extend_line (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def extend_line_sel (rope : Rope) (sel : Selections) (head : I64) : Selections :=
     match Selections.primary_sel sel {
         Option.some one =>
-            let shared_sel : Shared Selection := Shared.of one in
-            let lo : I64 := Selection.start (Shared.get shared_sel) in
-            let hi : I64 := Selection.stop (Shared.get shared_sel) in
+            let shared_sel : Shared Selection := one in
+            let lo : I64 := Selection.start (shared_sel) in
+            let hi : I64 := Selection.stop (shared_sel) in
             let first_line : I64 := Rope.line_of rope lo in
             // THE FIRST PRESS selects the head's line; A REPEAT
             // extends by one: an empty span covers its own line and
@@ -1320,8 +1320,8 @@ def cmd_change (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 def cmd_yank (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.active_doc st {
         Option.some doc =>
-            let shared_doc : Shared Document := Shared.of doc in
-            let rope : Rope := doc_rope (Shared.get shared_doc) in
+            let shared_doc : Shared Document := doc in
+            let rope : Rope := doc_rope (shared_doc) in
             let texts : List String :=
                 texts_of_selections rope (doc_selections st) in
             let regs : List String := List.append texts (EditorState.registers_of st) in
@@ -1879,9 +1879,9 @@ def search_at (st : EditorState) (query : String) (origin : I64) (forward : Bool
     match EditorState.active_doc st {
         Option.none => st,
         Option.some doc =>
-            let shared : Shared Document := Shared.of doc in
-            let rope : Rope := doc_rope (Shared.get shared) in
-            let text : String := Search.text_of (Shared.of rope) in
+            let shared : Shared Document := doc in
+            let rope : Rope := doc_rope (shared) in
+            let text : String := Search.text_of (rope) in
             match Search.next_match text query origin forward {
                 Option.none => search_miss st query,
                 Option.some at =>
@@ -2015,10 +2015,10 @@ def ply_walk_entries_go (root : String) (abs : String) (depth : I64)
             then return List.empty
             else do {
                 let found <- ply_walk_one root abs (Path.to_string entry) depth (Path.file_name entry) budget;
-                let fsh := Shared.of found;
-                let used : I64 := List.length (Shared.get fsh);
+                let fsh := found;
+                let used : I64 := List.length (fsh);
                 let tail <- ply_walk_entries_go root abs depth (budget - used) rest;
-                let acc : List String := List.append (Shared.get fsh) tail;
+                let acc : List String := List.append (fsh) tail;
                 return acc
             }
         }
@@ -2169,11 +2169,11 @@ def cmd_picker_accept (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
     // The ranked list is read twice (its length, then the nth row), and a
     // `List` is deliberately not `Copy`, so one `Shared` handle serves both
     // -- the affine rule's own remedy.
-    let ranked : Shared (List String) := Shared.of (picker_ranked st) in
+    let ranked : Shared (List String) := (picker_ranked st) in
     let sel : I64 :=
         Picker.clamp_selected (EditorState.picker_selected_of st)
-            (List.length (Shared.get ranked)) in
-    match Picker.nth sel (Shared.get ranked) {
+            (List.length (ranked)) in
+    match Picker.nth sel (ranked) {
         Option.none =>
             Pair.pair (EditorState.with_status st "no file to open") Cmd.none,
         Option.some rel =>
@@ -2260,15 +2260,15 @@ def lsp_consume_pending_jump (st : EditorState) (path : String) : EditorState :=
 
 /// `j` placed when it names `path`, else `st` unchanged with `j` still waiting.
 def lsp_jump_for_path (st : EditorState) (path : String) (j : LspJump) : EditorState :=
-    let shared : Shared LspJump := Shared.of j in
-    let want : Option String := docstore_path_of_uri (LspSession.jump_uri (Shared.get shared)) in
+    let shared : Shared LspJump := j in
+    let want : Option String := docstore_path_of_uri (LspSession.jump_uri (shared)) in
     let same : Bool :=
         match want {
             Option.some w => String.beq w path,
             Option.none => false
         } in
     if same
-    then lsp_place_caret (EditorState.without_pending_jump st) (Shared.get shared)
+    then lsp_place_caret (EditorState.without_pending_jump st) (shared)
     else st
 
 // ── the buffer list (`:bn` / `:bp`) ───────────────────────────────────────
@@ -2342,15 +2342,15 @@ def buffer_closed_to (st : EditorState) (fewer : EditorState) (uri : Option Stri
     // ONE HANDLE, TWO READS: the URI is used to forget the announcement AND to
     // build the `didClose`, and an `Option String` is not `Copy` -- `Shared` is
     // the affine rule's own remedy, the same one this file uses everywhere.
-    let shared : Shared (Option String) := Shared.of uri in
+    let shared : Shared (Option String) := uri in
     let repaned : EditorState := repane_after_close st fewer (EditorState.active_of st) in
-    let told : EditorState := forget_closed_uri repaned (Shared.get shared) in
+    let told : EditorState := forget_closed_uri repaned (shared) in
     // THE TRANSPORT AND SESSION ARE READ FROM `before`, the state that still had
     // the server attached: `repane_after_close` never touches them, but reading
     // them off the state the close PRODUCED would be reading a value this def
     // built rather than the one it was given.
     Pair.pair (EditorState.with_status told "buffer closed")
-        (did_close_cmd st (Shared.get shared))
+        (did_close_cmd st (shared))
 
 /// The state whose pane tree no longer names the closed buffer.
 ///
@@ -2532,11 +2532,11 @@ pub def parse_open (line : String) : Option String :=
             // The first word is compared twice and then dropped from the
             // line, so it is shared: `String` is `Copy`, but a `Shared` here
             // states the multi-read in one place and costs a pointer.
-            let shared : Shared String := Shared.of word in
-            if Bool.not (String.beq (Shared.get shared) "e")
-                && Bool.not (String.beq (Shared.get shared) "edit")
+            let shared : Shared String := word in
+            if Bool.not (String.beq (shared) "e")
+                && Bool.not (String.beq (shared) "edit")
             then Option.none
-            else ply_open_arg line (Shared.get shared)
+            else ply_open_arg line (shared)
     }
 
 /// The argument after the command word, trimmed. An empty remainder is
@@ -2594,10 +2594,10 @@ def quit_on_save (cmd : Cmd EditorMsg) : Cmd EditorMsg :=
     // The command is read twice (the arm's test, then the untouched answer),
     // so it goes through one `Shared` handle -- the affine rule's own remedy
     // for a value with no `Copy` instance.
-    let shared : Shared (Cmd EditorMsg) := Shared.of cmd in
-    match Shared.get shared {
+    let shared : Shared (Cmd EditorMsg) := cmd in
+    match shared {
         Cmd.perform action => Cmd.perform (fn (_ : Unit) => write_then_quit action),
-        // The untouched arms return the OWNER. Returning `Shared.get shared`
+        // The untouched arms return the OWNER. Returning `shared`
         // here stores a view of `cmd` (`borrowed_value_escapes`).
         Cmd.none => cmd,
         Cmd.quit => cmd,
@@ -2620,11 +2620,11 @@ def write_then_quit (action : Unit -> IO EditorMsg) : IO EditorMsg := do {
 def quit_msg_or (msg : EditorMsg) : EditorMsg :=
     // The message is read twice in the failure arm (the test, then the
     // answer), so one `Shared` handle serves both.
-    let shared : Shared EditorMsg := Shared.of msg in
-    match Shared.get shared {
+    let shared : Shared EditorMsg := msg in
+    match shared {
         EditorMsg.save_result ok _ =>
             if ok then ply_quit_msg else msg,
-        // Untouched arms return the owner, not `Shared.get shared` (a view).
+        // Untouched arms return the owner, not `shared` (a view).
         EditorMsg.key _ => msg,
         EditorMsg.resize _ _ => msg,
         EditorMsg.tick => msg,
@@ -2665,10 +2665,10 @@ def skip_char_forward (rope : Rope) (off : I64) : I64 :=
     match Rope.byte_at rope off {
         Option.none => off,
         Option.some b =>
-            let shared : Shared U8 := Shared.of b in
-            if U8.gt (Shared.get shared) 239u8 then off + 4
-            else if U8.gt (Shared.get shared) 223u8 then off + 3
-            else if U8.gt (Shared.get shared) 191u8 then off + 2
+            let shared : Shared U8 := b in
+            if U8.gt (shared) 239u8 then off + 4
+            else if U8.gt (shared) 223u8 then off + 3
+            else if U8.gt (shared) 191u8 then off + 2
             else off + 1
     }
 
@@ -2755,11 +2755,11 @@ def cmd_undo (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.some doc =>
             match History.undo (doc_history doc) {
                 Option.some back =>
-                    let shared : Shared History := Shared.of back in
+                    let shared : Shared History := back in
                     Pair.pair
-                        (with_revision st (History.current_rope (Shared.get shared))
-                            (History.current_selections (Shared.get shared))
-                            (Shared.get shared))
+                        (with_revision st (History.current_rope (shared))
+                            (History.current_selections (shared))
+                            (shared))
                         Cmd.none,
                 Option.none => Pair.pair (EditorState.with_status st "nothing to undo") Cmd.none
             },
@@ -2772,11 +2772,11 @@ def cmd_redo (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
         Option.some doc =>
             match History.redo (doc_history doc) {
                 Option.some fwd =>
-                    let shared : Shared History := Shared.of fwd in
+                    let shared : Shared History := fwd in
                     Pair.pair
-                        (with_revision st (History.current_rope (Shared.get shared))
-                            (History.current_selections (Shared.get shared))
-                            (Shared.get shared))
+                        (with_revision st (History.current_rope (shared))
+                            (History.current_selections (shared))
+                            (shared))
                         Cmd.none,
                 Option.none => Pair.pair (EditorState.with_status st "nothing to redo") Cmd.none
             },
@@ -2866,10 +2866,10 @@ pub def cmd_list_references (st : EditorState) : Pair EditorState (Cmd EditorMsg
 /// The list, once a session is in hand.
 pub def lsp_list_refs (st : EditorState) (session : LspSession)
     : Pair EditorState (Cmd EditorMsg) :=
-    let refs : Shared (List LspJump) := Shared.of (LspSession.refs_of session) in
-    if lsp_no_refs (Shared.get refs)
+    let refs : Shared (List LspJump) := (LspSession.refs_of session) in
+    if lsp_no_refs (refs)
     then Pair.pair (EditorState.with_status st "no references to list (run gr first)") Cmd.none
-    else lsp_enter_refs st (lsp_ref_paths (Shared.get refs))
+    else lsp_enter_refs st (lsp_ref_paths (refs))
 
 /// Is the answer empty? Spelled as a `def` because a `List.empty` LITERAL is
 /// not a pattern the checker accepts in that position.
@@ -2897,8 +2897,8 @@ def lsp_ref_paths (refs : List LspJump) : List String :=
     match refs {
         List.empty => List.empty,
         List.cons one rest =>
-            let shared : Shared LspJump := Shared.of one in
-            List.cons (ply_strip_uri_scheme (LspSession.jump_uri (Shared.get shared)))
+            let shared : Shared LspJump := one in
+            List.cons (ply_strip_uri_scheme (LspSession.jump_uri (shared)))
                 (lsp_ref_paths rest)
     }
 
@@ -2912,7 +2912,7 @@ def cmd_hover (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
 /// both come from the state -- so a state with no buffer, or a buffer with no
 /// path, reports rather than asking about nothing.
 def lsp_navigation (st : EditorState) (f : LspFeature) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared LspFeature := Shared.of f in
+    let shared : Shared LspFeature := f in
     match EditorState.lsp_session_of st {
         Option.none =>
             Pair.pair (EditorState.with_status st lsp_not_started_reason) Cmd.none,
@@ -2923,7 +2923,7 @@ def lsp_navigation (st : EditorState) (f : LspFeature) : Pair EditorState (Cmd E
                 Option.some target =>
                     match target {
                         Pair.pair uri offset =>
-                            lsp_issue st session (Shared.get shared) uri offset
+                            lsp_issue st session (shared) uri offset
                     }
             }
     }
@@ -2935,15 +2935,15 @@ def lsp_navigation (st : EditorState) (f : LspFeature) : Pair EditorState (Cmd E
 /// unrecorded id is reported as a protocol error by `receive`.
 def lsp_issue (st : EditorState) (session : LspSession) (f : LspFeature) (uri : String)
     (offset : I64) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared LspFeature := Shared.of f in
-    match (LspSession.request session (Shared.get shared) uri offset) {
+    let shared : Shared LspFeature := f in
+    match (LspSession.request session (shared) uri offset) {
         LspOutcome.not_ready reason =>
             Pair.pair (EditorState.with_status st reason) Cmd.none,
         LspOutcome.send method body =>
             let recorded : LspSession :=
                 LspSession.record_request session (LspSession.next_id session)
-                    (Shared.get shared) in
-            let named : String := LspFeature.name_of (Shared.get shared) in
+                    (shared) in
+            let named : String := LspFeature.name_of (shared) in
             // THE HANDLE IS READ WHILE THE STATE IS IN HAND and captured by the
             // action; `Cmd.perform`'s closure cannot see the state, so this is
             // the only place a live server can reach the IO side.
@@ -3006,10 +3006,10 @@ pub def lsp_lifecycle_msg (st : EditorState) : Option EditorMsg :=
 
 /// The announcement for one document, when it has a path the server lacks.
 def lsp_lifecycle_doc (st : EditorState) (doc : Document) : Option EditorMsg :=
-    let shared : Shared Document := Shared.of doc in
-    match Document.path_of (Shared.get shared) {
+    let shared : Shared Document := doc in
+    match Document.path_of (shared) {
         Option.none => Option.none,
-        Option.some path => lsp_lifecycle_path st (Shared.get shared) path
+        Option.some path => lsp_lifecycle_path st (shared) path
     }
 
 /// The command the focused buffer's announcement becomes: a `dispatch`, which
@@ -3039,9 +3039,9 @@ def lsp_lifecycle_path (st : EditorState) (doc : Document) (path : String)
         // THE TWO FIELDS COME OFF ONE HANDLE: a `Document` is not `Copy`, so two
         // accessor calls would be two uses of one binder -- the affine rule's own
         // objection, and exactly what `Shared` is for.
-        let sh : Shared Document := Shared.of doc in
-        let language : String := Document.language_of (Shared.get sh) in
-        let text : String := Document.text_of (Shared.get sh) in
+        let sh : Shared Document := doc in
+        let language : String := Document.language_of (sh) in
+        let text : String := Document.text_of (sh) in
         Option.some (EditorMsg.did_open uri language text)
 
 /// The send, once the URI is recorded: live when a handle exists, the gate's
@@ -3265,10 +3265,10 @@ def lsp_fold_body_list (st : EditorState) (session : LspSession) (bodies : List 
             // the recursion needs it after the frame, so a bare binder would be
             // used twice -- which compiled clean and then CRASHED at runtime in
             // the live editor. `Shared` is the documented remedy.
-            let sh := Shared.of session in
+            let sh := session in
             lsp_fold_body_list
-                (lsp_fold_frame st (Shared.get sh) one)
-                (LspSession.receive (Shared.get sh) one) rest
+                (lsp_fold_frame st (sh) one)
+                (LspSession.receive (sh) one) rest
     }
 
 /// Fold one frame body into the state's session, reporting what it carried.
@@ -3285,7 +3285,7 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     // diagnostics frame arriving after a hover would still read
     // `answered hover` and reopen a box the user had dismissed.
     let received : LspSession := LspSession.receive session body in
-    let answered : Shared LspSession := Shared.of received in
+    let answered : Shared LspSession := received in
     let stored : LspSession := LspSession.consume_answer received in
     let attached : EditorState := EditorState.with_lsp_session st stored in
     let placed : EditorState := lsp_place_diagnostics attached stored in
@@ -3294,11 +3294,11 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
     // that happens is the frame being consumed. Read from the stored session, a
     // completion would look like an ordinary diagnostics update and the box would
     // never open.
-    match LspSession.status_of (Shared.get answered) {
+    match LspSession.status_of (answered) {
         LspStatus.answered f =>
             if LspFeature.is_completion f
             then completion_box_if_any placed
-                (LspSession.completions_of (Shared.get answered))
+                (LspSession.completions_of (answered))
             else lsp_take_answer placed answered,
         _ => lsp_take_answer placed answered
     }
@@ -3310,7 +3310,7 @@ def lsp_fold_frame (st : EditorState) (session : LspSession) (body : String)
 /// outcome rather than a fourth arm of it.
 def lsp_take_answer (placed : EditorState) (answered : Shared LspSession)
     : EditorState :=
-    match LspSession.jump_of (Shared.get answered) {
+    match LspSession.jump_of (answered) {
         // A JUMP LANDS, and landing is the point: an answer that only reached
         // the status line left the caret where it was, so `gd` looked like it
         // had done nothing. `lsp_land_jump` opens the target file when it is
@@ -3346,8 +3346,8 @@ def lsp_place_diagnostics (st : EditorState) (session : LspSession) : EditorStat
     match EditorState.active_doc st {
         Option.none => st,
         Option.some doc =>
-            let shared_doc : Shared Document := Shared.of doc in
-            let rope : Rope := doc_rope (Shared.get shared_doc) in
+            let shared_doc : Shared Document := doc in
+            let rope : Rope := doc_rope (shared_doc) in
             // THE PLACEMENT ANSWERS WITH A PLACED LIST, and `diagnostics_against`
             // is the only thing that may: it is where the wire's 0-based
             // line/character pair becomes a byte offset. An earlier draft read
@@ -3357,7 +3357,7 @@ def lsp_place_diagnostics (st : EditorState) (session : LspSession) : EditorStat
             // frame paid for a `Shared` nobody read.
             let placed : List LspDiagnostic := LspSession.diagnostics_against session rope in
             EditorState.with_active_doc st
-                (Document.with_diagnostics (Shared.get shared_doc) placed)
+                (Document.with_diagnostics (shared_doc) placed)
     }
 
 /// WHAT A FRAME THAT CARRIED NO JUMP DOES: a hover's text becomes a BOX, else a
@@ -3379,14 +3379,14 @@ def lsp_frame_fallback (st : EditorState) (session : Shared LspSession) : Editor
     // REFERENCES FIRST: a `references` answer must report its list, and the
     // session's `hover_of` still holds whatever hover came before -- so testing
     // the hover first would answer the wrong question with stale text.
-    if lsp_answered_references_of (Shared.get session)
-    then lsp_references_report st (Shared.get session)
+    if lsp_answered_references_of (session)
+    then lsp_references_report st (session)
     else lsp_hover_or_count st session
 
 /// The hover half of the fallback: a box when a hover landed, else a count.
 def lsp_hover_or_count (st : EditorState) (session : Shared LspSession) : EditorState :=
-    match LspSession.hover_of (Shared.get session) {
-        Option.some text => ply_hover_enter st text (Shared.get session),
+    match LspSession.hover_of (session) {
+        Option.some text => ply_hover_enter st text (session),
         Option.none => lsp_frame_count_report st session
     }
 
@@ -3405,15 +3405,15 @@ def lsp_answered_references_of (session : LspSession) : Bool :=
 /// could not act on, because the locations had been decoded and then thrown
 /// away.
 def lsp_references_report (st : EditorState) (session : LspSession) : EditorState :=
-    let shared : Shared (List LspJump) := Shared.of (LspSession.refs_of session) in
-    let count : I64 := List.length (Shared.get shared) in
+    let shared : Shared (List LspJump) := (LspSession.refs_of session) in
+    let count : I64 := List.length (shared) in
     if I64.beq count 0
     then EditorState.with_status st "references: none"
     else EditorState.with_status st
         (String.concat "references: "
             (String.concat (I64.to_string count)
                 (String.concat " (first at "
-                    (String.concat (lsp_ref_where (Shared.get shared)) ")"))))
+                    (String.concat (lsp_ref_where (shared)) ")"))))
 
 /// Enter the hover box for `text`, unless the frame was not a hover's answer.
 ///
@@ -3439,7 +3439,7 @@ def ply_hover_or_report (st : EditorState) (text : String) (session : LspSession
     : EditorState :=
     if lsp_answered_hover session
     then EditorState.with_mode (EditorState.with_status st "") (Mode.hover text 0)
-    else lsp_frame_count_report st (Shared.of session)
+    else lsp_frame_count_report st (session)
 
 /// Whether the session's last response was a HOVER's, and only a hover's.
 ///
@@ -3454,9 +3454,9 @@ def lsp_answered_hover (session : LspSession) : Bool :=
 
 /// The diagnostic count, or the problem, when no hover arrived either.
 def lsp_frame_count_report (st : EditorState) (session : Shared LspSession) : EditorState :=
-    let count : I64 := List.length (LspSession.diagnostics_of (Shared.get session)) in
+    let count : I64 := List.length (LspSession.diagnostics_of (session)) in
     if I64.beq count 0
-    then EditorState.with_status st (LspSession.problem_of (Shared.get session))
+    then EditorState.with_status st (LspSession.problem_of (session))
     else EditorState.with_status st
         (String.concat (I64.to_string count)
             (if I64.beq count 1 then " diagnostic" else " diagnostics"))
@@ -3467,9 +3467,9 @@ def lsp_ref_where (refs : List LspJump) : String :=
     match refs {
         List.empty => "nowhere",
         List.cons one rest =>
-            let shared : Shared LspJump := Shared.of one in
-            String.concat (ply_short_uri (LspSession.jump_uri (Shared.get shared)))
-                (String.concat ":" (I64.to_string (LspSession.jump_line (Shared.get shared))))
+            let shared : Shared LspJump := one in
+            String.concat (ply_short_uri (LspSession.jump_uri (shared)))
+                (String.concat ":" (I64.to_string (LspSession.jump_line (shared))))
     }
 
 /// A `file:///a/b/c.mo` URI as the last two path segments (`a/b` is noise on
@@ -3523,11 +3523,11 @@ pub def lsp_land_jump (st : EditorState) (j : LspJump) : EditorState :=
     // `j` is read in both arms (the URI, then the landing or the report), so one
     // `Shared` handle serves the whole def -- the affine rule's own remedy, and
     // the shape `lsp_place_caret` already takes for the same reason.
-    let shared : Shared LspJump := Shared.of j in
-    let path : Option String := docstore_path_of_uri (LspSession.jump_uri (Shared.get shared)) in
+    let shared : Shared LspJump := j in
+    let path : Option String := docstore_path_of_uri (LspSession.jump_uri (shared)) in
     match path {
-        Option.none => EditorState.with_status st (lsp_jump_report (Shared.get shared)),
-        Option.some p => lsp_land_at st p (Shared.get shared)
+        Option.none => EditorState.with_status st (lsp_jump_report (shared)),
+        Option.some p => lsp_land_at st p (shared)
     }
 
 /// The path's case, split out for the same reason `lsp_jump_for_path` is.
@@ -3571,9 +3571,9 @@ pub def lsp_land_in_opening (st : EditorState) (path : String) (j : LspJump)
 /// not. On ASCII text the two agree, which is what makes skipping the conversion
 /// silent until the first non-ASCII character.
 pub def lsp_place_caret (st : EditorState) (j : LspJump) : EditorState :=
-    let shared : Shared LspJump := Shared.of j in
-    let moved : EditorState := lsp_caret_at st (Shared.get shared) in
-    EditorState.with_status moved (lsp_jump_report (Shared.get shared))
+    let shared : Shared LspJump := j in
+    let moved : EditorState := lsp_caret_at st (shared) in
+    EditorState.with_status moved (lsp_jump_report (shared))
 
 /// The caret move itself, once the jump is in hand.
 def lsp_caret_at (st : EditorState) (j : LspJump) : EditorState :=
@@ -3582,10 +3582,10 @@ def lsp_caret_at (st : EditorState) (j : LspJump) : EditorState :=
         Option.some doc =>
             // TWO READS OF THE DOCUMENT (the rope, then the bound against it),
             // and a `Document` is not `Copy`, so one handle serves both.
-            let shared : Shared Document := Shared.of doc in
-            let rope : Rope := doc_rope (Shared.get shared) in
+            let shared : Shared Document := doc in
+            let rope : Rope := doc_rope (shared) in
             let off : I64 := lsp_jump_offset_in rope j in
-            move_head st (head_bound (Shared.get shared) off)
+            move_head st (head_bound (shared) off)
     }
 
 /// The jump's byte offset in `rope`.
@@ -3602,13 +3602,13 @@ def lsp_jump_offset_in (rope : Rope) (j : LspJump) : I64 :=
     // `do`-block separator, so the checker answered `expected '('` and pointed
     // at the def's own `let` -- the same misleading cascade the keyword gotcha
     // produces. One `in`-chain, then the conversion.
-    let shared : Shared LspJump := Shared.of j in
-    let line : I64 := LspSession.jump_line (Shared.get shared) in
+    let shared : Shared LspJump := j in
+    let line : I64 := LspSession.jump_line (shared) in
     let start_off : I64 := Rope.line_start rope (line - 1) in
     let text : String := Rope.to_string rope in
     let ix := line_index_of_source text in
     let pos : WirePosition :=
-        wire_position_mk (line - 1) (LspSession.jump_offset (Shared.get shared)) in
+        wire_position_mk (line - 1) (LspSession.jump_offset (shared)) in
     match offset_of_wire PositionEncoding.utf16 ix text pos {
         Option.none => start_off,
         Option.some off => off
@@ -3616,10 +3616,10 @@ def lsp_jump_offset_in (rope : Rope) (j : LspJump) : I64 :=
 
 /// The status line for a landed jump: the file and the source line.
 def lsp_jump_report (j : LspJump) : String :=
-    let shared : Shared LspJump := Shared.of j in
+    let shared : Shared LspJump := j in
     String.concat "definition: "
-        (String.concat (LspSession.jump_uri (Shared.get shared))
-            (String.concat ":" (I64.to_string (LspSession.jump_line (Shared.get shared)))))
+        (String.concat (LspSession.jump_uri (shared))
+            (String.concat ":" (I64.to_string (LspSession.jump_line (shared)))))
 
 /// The reason a navigation command has nothing to ask about.
 pub def lsp_no_document_reason : String :=
@@ -3857,8 +3857,8 @@ def drag_caret_into_window (st : EditorState) (left : I64) : EditorState :=
     }
 
 def drag_in_doc (st : EditorState) (doc : Document) (left : I64) (width : I64) : EditorState :=
-    let shared : Shared Document := Shared.of doc in
-    let rope : Rope := doc_rope (Shared.get shared) in
+    let shared : Shared Document := doc in
+    let rope : Rope := doc_rope (shared) in
     let head : I64 := primary_head st in
     let line : I64 := Rope.line_of rope head in
     let ls : I64 := Rope.line_start rope line in
@@ -3947,9 +3947,9 @@ def is_double_click (st : EditorState) (byte : I64) : Bool :=
 
 /// The second half of `is_double_click`, with the previous click in hand.
 def double_matches (st : EditorState) (previous : Pair I64 I64) (byte : I64) : Bool :=
-    let shared : Shared (Pair I64 I64) := Shared.of previous in
-    Bool.and (I64.beq (click_byte (Shared.get shared)) byte)
-        (click_gap (Shared.get shared) (EditorState.frame_of st))
+    let shared : Shared (Pair I64 I64) := previous in
+    Bool.and (I64.beq (click_byte (shared)) byte)
+        (click_gap (shared) (EditorState.frame_of st))
 
 /// Whether the two clicks are within the window: `frame - last <= double_click_frames`. A
 /// frame that has not advanced at all counts, since two clicks folded back to back are
@@ -3984,8 +3984,8 @@ def click_frame (c : Pair I64 I64) : I64 :=
 
 /// The word under `byte`, selected.
 def word_selected (st : EditorState) (doc : Document) (byte : I64) : EditorState :=
-    let shared : Shared Document := Shared.of doc in
-    let rope : Rope := doc_rope (Shared.get shared) in
+    let shared : Shared Document := doc in
+    let rope : Rope := doc_rope (shared) in
     let start : I64 := word_span_start rope byte in
     let stop : I64 := word_end rope byte in
     with_selections st (sel_from start stop)
@@ -4050,12 +4050,12 @@ def dragged_with (st : EditorState) (row : I64) (col : I64) : EditorState :=
 /// The drag, with the anchor in hand: the cell resolves against the ANCHOR'S pane.
 def dragged_from (st : EditorState) (anchor : Pair I64 I64) (row : I64) (col : I64)
     : EditorState :=
-    let shared : Shared (Pair I64 I64) := Shared.of anchor in
+    let shared : Shared (Pair I64 I64) := anchor in
     let tree : SplitTree := pane_tree_or_single st in
-    match ply_point_offset st tree (ply_anchor_pane (Shared.get shared)) (row - 1) (col - 1) {
+    match ply_point_offset st tree (ply_anchor_pane (shared)) (row - 1) (col - 1) {
         Option.none => st,
         Option.some head =>
-            extend_selection st (ply_anchor_byte (Shared.get shared)) head
+            extend_selection st (ply_anchor_byte (shared)) head
     }
 
 /// The pane half of an anchor.
@@ -4239,8 +4239,8 @@ def drag_caret_into_rows (st : EditorState) (line : I64) : EditorState :=
 /// The pull itself, on the head's LINE: a line below the window moves to its last
 /// row, a line above moves to its first.
 def drag_rows_in_doc (st : EditorState) (doc : Document) (line : I64) (height : I64) : EditorState :=
-    let shared : Shared Document := Shared.of doc in
-    let rope : Rope := doc_rope (Shared.get shared) in
+    let shared : Shared Document := doc in
+    let rope : Rope := doc_rope (shared) in
     let head : I64 := primary_head st in
     let head_line : I64 := Rope.line_of rope head in
     let last : I64 := if height < 1 then line else line + height - 1 in
@@ -4276,10 +4276,10 @@ def update_resize (st : EditorState) (r : I64) (c : I64) : EditorState :=
 /// editor is already normal -- which it is here, the mode being `help`. Routing it
 /// by name would be a no-op dressed as a command.
 def help_key (st : EditorState) (k : Key) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared Key := Shared.of k in
-    if is_escape (Shared.get shared)
+    let shared : Shared Key := k in
+    if is_escape (shared)
     then Pair.pair (help_closed st) Cmd.none
-    else update_resolve (left_help st) (Shared.get shared)
+    else update_resolve (left_help st) (shared)
 
 /// The state a NON-Escape key is resolved against: normal mode, CHORD KEPT.
 ///
@@ -4403,20 +4403,20 @@ def chord_dropped_status : String := "chord timed out -- keys cleared"
 pub def pending_prefix_of (st : EditorState) : Option String :=
     // THE SEQUENCE IS READ TWICE (the emptiness test, then the spelling), and a
     // `List` is not `Copy`, so one handle serves both.
-    let keys : Shared (List Key) := Shared.of (EditorState.pending_of st) in
-    if List.is_empty (Shared.get keys)
+    let keys : Shared (List Key) := (EditorState.pending_of st) in
+    if List.is_empty (keys)
     then Option.none
     else pending_spelled st keys
 
 /// The spelled form when the sequence is really a prefix, else `none`.
 def pending_spelled (st : EditorState) (keys : Shared (List Key)) : Option String :=
-    match Keymap.resolve (EditorState.bindings_of st) "normal" (Shared.get keys) {
+    match Keymap.resolve (EditorState.bindings_of st) "normal" (keys) {
 
         // A COMPLETE BINDING IS NOT A PREFIX: `g` alone starts `g g`, but a
         // sequence that already matches has been acted on and `pending` is empty.
         // Answering it here would flash a box for a key that just did something.
         KeyResult.matched _ => Option.none,
-        KeyResult.prefix => Option.some (ply_keys_name (Shared.get keys)),
+        KeyResult.prefix => Option.some (ply_keys_name (keys)),
 
         KeyResult.unbound => Option.none
     }
@@ -4526,8 +4526,8 @@ pub def browser_selected (st : EditorState) (query : String) (selected : I64) : 
 /// and the table decides.
 pub def browser_default (st : EditorState) (k : Key) (query : String) (selected : I64)
     : Option (Pair EditorState (Cmd EditorMsg)) :=
-    let shared : Shared Key := Shared.of k in
-    match Shared.get shared {
+    let shared : Shared Key := k in
+    match shared {
         Key.char c => Option.some (browser_filtered st (String.concat query c)),
         Key.backspace => Option.some (browser_filtered st (browser_drop_last query)),
         _ => Option.none
@@ -4564,8 +4564,8 @@ def browser_page (st : EditorState) : I64 :=
 
 /// The highlight `delta` rows on, clamped into the ranked list.
 def browser_move (st : EditorState) (query : String) (selected : I64) (delta : I64) : EditorState :=
-    let ranked : Shared (List BufferEntry) := Shared.of (browser_rows st query) in
-    let target : I64 := Picker.clamp_selected (selected + delta) (List.length (Shared.get ranked)) in
+    let ranked : Shared (List BufferEntry) := (browser_rows st query) in
+    let target : I64 := Picker.clamp_selected (selected + delta) (List.length (ranked)) in
     browser_with_selection st query target
 
 pub def cmd_browser_next (st : EditorState) : Pair EditorState (Cmd EditorMsg) :=
@@ -4607,9 +4607,9 @@ def browser_accept_row (st : EditorState) (query : String) (selected : I64)
             Pair.pair (EditorState.with_status st "no buffer matches that filter") Cmd.none,
         Option.some entry =>
             let left : EditorState := EditorState.with_mode st Mode.normal in
-            let shared : Shared BufferEntry := Shared.of entry in
-            Pair.pair (focus_buffer left (BufferEntry.index_of (Shared.get shared))
-                (BufferEntry.name_of (Shared.get shared))) Cmd.none
+            let shared : Shared BufferEntry := entry in
+            Pair.pair (focus_buffer left (BufferEntry.index_of (shared))
+                (BufferEntry.name_of (shared))) Cmd.none
 
     }
 
@@ -4667,8 +4667,8 @@ def lsp_request_completion (st : EditorState) (session : LspSession)
 /// keystroke.
 def lsp_issue_completion (st : EditorState) (session : LspSession) (uri : String)
     (caret : I64) : Pair EditorState (Cmd EditorMsg) :=
-    let shared : Shared LspSession := Shared.of session in
-    match LspSession.request (Shared.get shared) LspFeature.completion uri caret {
+    let shared : Shared LspSession := session in
+    match LspSession.request (shared) LspFeature.completion uri caret {
         LspOutcome.not_ready _reason => Pair.pair st Cmd.none,
         // THE OTHER OUTCOMES ARE "NOTHING SENT", which for a REQUEST means the editor
         // is not waiting on anything: `request` only ever answers `send` or
@@ -4682,8 +4682,8 @@ def lsp_issue_completion (st : EditorState) (session : LspSession) (uri : String
         LspOutcome.hovered _text => Pair.pair st Cmd.none,
         LspOutcome.send _method body =>
             let recorded : LspSession :=
-                LspSession.record_request (Shared.get shared)
-                    (LspSession.next_id (Shared.get shared)) LspFeature.completion in
+                LspSession.record_request (shared)
+                    (LspSession.next_id (shared)) LspFeature.completion in
             let attached : EditorState :=
                 EditorState.with_completion_start
                     (EditorState.with_lsp_session st recorded)
@@ -4719,9 +4719,9 @@ def completion_walk_back (doc : Document) (off : I64) : I64 :=
     else
         // ONE HANDLE: the document is read twice (its rope, then the rope again on the
         // next step) and a `Document` is not `Copy`.
-        let shared : Shared Document := Shared.of doc in
-        completion_step (Shared.get shared) off
-            (Rope.byte_at (doc_rope (Shared.get shared)) (off - 1))
+        let shared : Shared Document := doc in
+        completion_step (shared) off
+            (Rope.byte_at (doc_rope (shared)) (off - 1))
 
 /// One step of `completion_walk_back`: an identifier byte continues, anything else
 /// stops the walk.
@@ -4765,11 +4765,11 @@ pub def open_completion_box (st : EditorState) : EditorState :=
 /// so one `Shared` handle serves all of them -- a `LspSession` holds lists and is not
 /// `Copy`.
 def open_completion_for (st : EditorState) (session : LspSession) : EditorState :=
-    let shared : Shared LspSession := Shared.of session in
-    match LspSession.status_of (Shared.get shared) {
+    let shared : Shared LspSession := session in
+    match LspSession.status_of (shared) {
         LspStatus.answered f =>
             if LspFeature.is_completion f
-            then completion_box_if_any st (LspSession.completions_of (Shared.get shared))
+            then completion_box_if_any st (LspSession.completions_of (shared))
             else st,
         _ => st
     }
@@ -4827,9 +4827,9 @@ def completion_insert (st : EditorState) (prefix_start : I64) (item : LspComplet
         Pair.pair edited _cmd =>
             // ONE HANDLE: `edited` is read twice (into the mode, and into the
             // `didChange` command) and an `EditorState` is not `Copy`.
-            let shared : Shared EditorState := Shared.of edited in
-            Pair.pair (EditorState.with_mode (Shared.get shared) Mode.insert)
-                (did_change_cmd (Shared.get shared))
+            let shared : Shared EditorState := edited in
+            Pair.pair (EditorState.with_mode (shared) Mode.insert)
+                (did_change_cmd (shared))
     }
 
 /// What accepting `item` types. An item with no usable text inserts its label, which
@@ -4855,9 +4855,9 @@ pub def cmd_completion_prev (st : EditorState) : Pair EditorState (Cmd EditorMsg
 def completion_step_by (st : EditorState) (delta : I64) : Pair EditorState (Cmd EditorMsg) :=
     match EditorState.mode_of st {
         Mode.complete prefix_start selected =>
-            let rows : Shared (List LspCompletion) := Shared.of (live_completions st) in
+            let rows : Shared (List LspCompletion) := (live_completions st) in
             let target : I64 :=
-                Picker.clamp_selected (selected + delta) (List.length (Shared.get rows)) in
+                Picker.clamp_selected (selected + delta) (List.length (rows)) in
             Pair.pair (EditorState.with_mode st (Mode.complete prefix_start target)) Cmd.none,
         _ => Pair.pair st Cmd.none
     }
@@ -4882,10 +4882,10 @@ pub def insert_with_completion (st : EditorState) (k : Key) : Pair EditorState (
         Pair.pair typed char_cmd =>
             // ONE HANDLE: the typed state is read twice (for the session, then for
             // the request) and an `EditorState` is not `Copy`.
-            let shared : Shared EditorState := Shared.of typed in
-            match EditorState.lsp_session_of (Shared.get shared) {
-                Option.none => Pair.pair (Shared.get shared) char_cmd,
-                Option.some session => insert_and_ask (Shared.get shared) char_cmd session
+            let shared : Shared EditorState := typed in
+            match EditorState.lsp_session_of (shared) {
+                Option.none => Pair.pair (shared) char_cmd,
+                Option.some session => insert_and_ask (shared) char_cmd session
             }
     }
 
@@ -4920,8 +4920,8 @@ def insert_command_pair (asked : EditorState) (char_cmd : Cmd EditorMsg) (ask_cm
     // `Shared.get` answers a borrow, and a borrow may be read but not returned -- so
     // the flag is decided from the view and `ask_cmd` is what leaves, which is the
     // owning value the caller handed in.
-    let probe : Shared (Cmd EditorMsg) := Shared.of ask_cmd in
-    if cmd_is_none (Shared.get probe)
+    let probe : Shared (Cmd EditorMsg) := ask_cmd in
+    if cmd_is_none (probe)
     then
         // NOTHING TO SEND (no server, or a request that could not be built): the
         // insertion's own command stands, so a buffer never stops syncing because a

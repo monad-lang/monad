@@ -7,7 +7,7 @@
 /// The type-level half (linearity, no Copy, no capture, no Shared) is
 /// asserted by `lang/src/module.mo`'s e2e fixtures; these pin the four
 /// natives round-tripping on a real runtime.
-use init::view {Cell, Empty, Full, Slice, SliceError, Slot}
+use init::view {Cell, Empty, Full, Slice, SliceError, Slot, Cell.copy}
 
 def finish_with_42 (p : Pair I64 (Cell I64)) : Bool :=
     match p {
@@ -15,7 +15,7 @@ def finish_with_42 (p : Pair I64 (Cell I64)) : Bool :=
     }
 
 def read_again (c : Cell I64) : Bool :=
-    let p := Cell.get c in finish_with_42 p
+    let p := Cell.copy c in finish_with_42 p
 
 def write_again (p : Pair I64 (Cell I64)) : Bool :=
     match p {
@@ -25,7 +25,7 @@ def write_again (p : Pair I64 (Cell I64)) : Bool :=
 #[test]
 def test_cell_roundtrip : Bool :=
     let c0 := Cell.new 41 in
-    let p := Cell.get c0 in
+    let p := Cell.copy c0 in
     write_again p
 
 /// The FUSED shape: every continuation consumes the accessor's result
@@ -35,11 +35,11 @@ def test_cell_roundtrip : Bool :=
 #[test]
 def test_cell_fused_roundtrip : Bool :=
     let c0 := Cell.new 41 in
-    let p := Cell.get c0 in
+    let p := Cell.copy c0 in
     match p {
         Pair.pair x c1 =>
             let c2 := Cell.set c1 (I64.add x 1) in
-            let p2 := Cell.get c2 in
+            let p2 := Cell.copy c2 in
             match p2 {
                 Pair.pair y c3 => let _ := Cell.free c3 in I64.beq y 42,
             },
@@ -51,7 +51,7 @@ def test_cell_holds_a_string : Bool :=
     // GC-scanned (a `monad_alloc_atomic` block would let Boehm collect
     // these bytes).
     let c := Cell.new "hi" in
-    let p := Cell.get c in
+    let p := Cell.copy c in
     match p {
         Pair.pair s c2 => let _ := Cell.free c2 in String.beq s "hi",
     }
@@ -93,7 +93,7 @@ def test_slot_peek_keeps_the_value : Bool :=
 /// A NON-`Copy` payload moves in and out. `List I64` has no `Copy`
 /// instance. `Cell` can now hold one too (see
 /// `test_cell_moves_a_non_copy_payload`); `Slot` is still what makes a
-/// move OUT expressible, which `Cell.get` cannot do without `Copy`.
+/// move OUT expressible, which `Cell.copy` cannot do without `Copy`.
 #[test]
 def test_slot_moves_a_non_copy_payload : Bool :=
     let xs : List I64 := [1, 2, 3] in
@@ -112,7 +112,7 @@ def test_slot_moves_a_non_copy_payload : Bool :=
 /// `A`. They used to carry `[Copy A]`, which bought nothing (no duplicate
 /// happens) and rejected every linear payload -- `Cell (List I64)` was
 /// unconstructible, even though `Slot Full (List I64)` was not. This pins
-/// the corrected constraint: only `Cell.get`, which duplicates a payload
+/// the corrected constraint: only `Cell.copy`, which duplicates a payload
 /// out of the cell, still needs `Copy`.
 #[test]
 def test_cell_moves_a_non_copy_payload : Bool :=
@@ -133,14 +133,14 @@ def test_slot_empty_can_be_freed : Bool :=
 // ── Swap ────────────────────────────────────────────────────────────
 
 def cell_swap_read (a : Cell I64) (b : Cell I64) : Bool :=
-    let pa := Cell.get a in
+    let pa := Cell.copy a in
     match pa {
         Pair.pair va a2 => cell_swap_read_b va a2 b,
     }
 
 def cell_swap_read_b (va : I64) (a2 : Cell I64) (b : Cell I64) : Bool :=
     let _ := Cell.free a2 in
-    let pb := Cell.get b in
+    let pb := Cell.copy b in
     match pb {
         Pair.pair vb b2 => cell_swap_read_done va vb b2,
     }
@@ -170,14 +170,14 @@ def test_cell_swap_exchanges_strings : Bool :=
     }
 
 def cell_swap_strings_read (a : Cell String) (b : Cell String) : Bool :=
-    let pa := Cell.get a in
+    let pa := Cell.copy a in
     match pa {
         Pair.pair va a2 => cell_swap_strings_b va a2 b,
     }
 
 def cell_swap_strings_b (va : String) (a2 : Cell String) (b : Cell String) : Bool :=
     let _ := Cell.free a2 in
-    let pb := Cell.get b in
+    let pb := Cell.copy b in
     match pb {
         Pair.pair vb b2 => cell_swap_strings_done va vb b2,
     }

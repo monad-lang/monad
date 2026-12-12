@@ -32,22 +32,23 @@ def cstring_memcpy (dst : Ptr) (src : Ptr) (n : I64) : RawIO Ptr
 with CString {
     /// Copy a NUL-terminated C string into a Monad `String`.
     ///
-    /// The source pointer is read twice (length, then copy), so it travels
-    /// as a `Shared Ptr`: a view is a read, not a move, and the pointer's
-    /// referent is foreign-owned either way.
-    pub def read (p : Ptr) : IO String := CString.read_shared (Shared.of p)
+    /// The pointer is read twice (length, then copy). `Ptr` has no `Copy`
+    /// instance and its referent is foreign-owned, so the second read goes
+    /// through a `let` alias of the same owner rather than a duplicate.
+    pub def read (p : Ptr) : IO String := CString.read_shared p
 
-    def read_shared (p : Shared Ptr) : IO String := do {
-        let n := cstring_strlen (Shared.get p);
-        CString.read_or_empty (Shared.get p) n
+    def read_shared (p : Ptr) : IO String := do {
+        let src := p;
+        let n := cstring_strlen src;
+        CString.read_or_empty src n
     }
 
     /// Copy exactly `n` bytes (may contain NULs) into a Monad `String`.
     pub def read_n (p : Ptr) (n : I64) : IO String := do {
         let buf <- ByteBuf.alloc n;
-        let bs := Shared.of buf;
-        let _ <- IO.mk (cstring_memcpy (ByteBuf.ptr (Shared.get bs)) p n);
-        let s <- ByteBuf.to_string (Shared.get bs) n;
+        let bs := buf;
+        let _ <- IO.mk (cstring_memcpy (ByteBuf.ptr (bs)) p n);
+        let s <- ByteBuf.to_string (bs) n;
         let _ <- ByteBuf.free buf;
         return s
     }
@@ -62,9 +63,9 @@ with CString {
 
     def bytes_n (p : Ptr) (n : I64) : IO (List U8) := do {
         let buf <- ByteBuf.alloc n;
-        let bs := Shared.of buf;
-        let _ <- IO.mk (cstring_memcpy (ByteBuf.ptr (Shared.get bs)) p n);
-        let xs <- ByteBuf.to_list (Shared.get bs) n;
+        let bs := buf;
+        let _ <- IO.mk (cstring_memcpy (ByteBuf.ptr (bs)) p n);
+        let xs <- ByteBuf.to_list (bs) n;
         let _ <- ByteBuf.free buf;
         return xs
     }

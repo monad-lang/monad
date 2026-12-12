@@ -667,10 +667,10 @@ def Template.add_dir (parent : Path) (rest : List (Pair Path String)) (acc : Lis
     : List Path :=
     // A shared view, because the accumulator is TESTED and then either
     // returned or extended -- two reads of an affine list.
-    let sa := Shared.of acc in
-    if Template.path_mem parent (Shared.get sa)
-    then Template.dirs_of rest (Shared.get sa)
-    else Template.dirs_of rest (List.cons parent (Shared.get sa))
+    let sa := acc in
+    if Template.path_mem parent (sa)
+    then Template.dirs_of rest (sa)
+    else Template.dirs_of rest (List.cons parent (sa))
 
 #[terminating]
 def Template.path_mem (needle : Path) (paths : List Path) : Bool :=

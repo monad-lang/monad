@@ -111,9 +111,9 @@ def test_closing_a_pane_promotes_its_sibling : Bool :=
     match close_pane_at nested 1 {
         Option.none => false,
         Option.some fewer =>
-            let shared : Shared SplitTree := Shared.of fewer in
-            Bool.and (I64.beq (pt_count (Shared.get shared)) 2)
-                (I64.beq (pt_caret (Shared.get shared) 1) 3)
+            let shared : Shared SplitTree := fewer in
+            Bool.and (I64.beq (pt_count (shared)) 2)
+                (I64.beq (pt_caret (shared) 1) 3)
     }
 
 /// The LAST pane cannot be closed: an editor with nowhere to draw would be worse

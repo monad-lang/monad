@@ -47,9 +47,9 @@ def test_the_walk_finds_a_file_three_directories_down : IO Bool := do {
 #[test]
 def test_walk_candidates_are_relative : IO Bool := do {
     let files <- walk_tree ply_walk_max_depth ply_walk_max_files;
-    let shared : Shared (List String) := Shared.of files;
-    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (Shared.get shared))
-        (Bool.not (any_path (fn (p : String) => String.starts_with tree p) (Shared.get shared))))
+    let shared : Shared (List String) := files;
+    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (shared))
+        (Bool.not (any_path (fn (p : String) => String.starts_with tree p) (shared))))
 }
 
 /// Version-control and build output are skipped: a picker over a repository
@@ -75,9 +75,9 @@ def test_the_skip_list_is_exact : Bool :=
 #[test]
 def test_a_zero_depth_walk_stays_at_the_root : IO Bool := do {
     let files <- walk_tree 0 ply_walk_max_files;
-    let shared : Shared (List String) := Shared.of files;
-    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (Shared.get shared))
-        (Bool.not (any_path (fn (p : String) => String.starts_with "src/" p) (Shared.get shared))))
+    let shared : Shared (List String) := files;
+    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (shared))
+        (Bool.not (any_path (fn (p : String) => String.starts_with "src/" p) (shared))))
 }
 
 /// The budget bounds the result: a walk asked for one file answers at most one.
@@ -103,7 +103,7 @@ def test_ply_relative : Bool :=
 #[test]
 def test_the_dialog_is_a_bordered_box : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := Shared.of screen in
+    let shared : Shared Screen := screen in
     // THE CORNERS ARE FOUND, NOT ASSUMED: `dialog_top`/`dialog_bottom` search
     // for the border glyphs, so this test fails if the box is misplaced or
     // clipped rather than merely if it moved.
@@ -121,7 +121,7 @@ def test_the_dialog_is_a_bordered_box : Bool :=
 #[test]
 def test_the_dialog_paints_over_the_buffer : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := Shared.of screen in
+    let shared : Shared Screen := screen in
     Bool.and (cell_is shared 10 10 " ") (cell_is shared 10 40 " ")
 
 /// The buffer still shows ABOVE the dialog: the picker is an overlay, not a
@@ -129,7 +129,7 @@ def test_the_dialog_paints_over_the_buffer : Bool :=
 #[test]
 def test_the_buffer_shows_around_the_dialog : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := Shared.of screen in
+    let shared : Shared Screen := screen in
     cell_is shared 0 3 "1"
 
 /// The status line stays the last row, so the dialog does not push it off the
@@ -137,7 +137,7 @@ def test_the_buffer_shows_around_the_dialog : Bool :=
 #[test]
 def test_the_status_line_is_still_the_last_row : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := Shared.of screen in
+    let shared : Shared Screen := screen in
     cell_is shared 23 0 "p"
 
 /// The dialog is CENTERED: its left and right margins differ by at most one
@@ -145,7 +145,7 @@ def test_the_status_line_is_still_the_last_row : Bool :=
 #[test]
 def test_the_dialog_is_centered : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := Shared.of screen in
+    let shared : Shared Screen := screen in
     match dialog_bounds shared 24 80 {
         { left, right, .. } =>
             // `left` and `right` are COLUMNS; the margins are what is left
@@ -208,7 +208,7 @@ def any_path (pred : String -> Bool) (files : List String) : Bool :=
 
 /// The char at `(row, col)`, or `"?"` when out of range.
 def cell_char (screen : Shared Screen) (row : I64) (col : I64) : String :=
-    match screen_get_cell (Shared.get screen) row col {
+    match screen_get_cell (screen) row col {
         Option.some c => c.char,
         Option.none => "?"
     }

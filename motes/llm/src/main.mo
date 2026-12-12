@@ -18,9 +18,9 @@ use lib::inference_check {check}
 def main (args : List String) : IO Unit :=
     // ONE read of `args` into a shared view: a `List String` is affine, and both
     // the flag test and the positional argument need it.
-    let argv : Shared (List String) := Shared.of args in
-    let wants_check : Bool := has_flag (Shared.get argv) "--check" in
-    match List.last (Shared.get argv) {
+    let argv : Shared (List String) := args in
+    let wants_check : Bool := has_flag (argv) "--check" in
+    match List.last (argv) {
         Option.none => IO.println usage,
         Option.some dir => if wants_check then run_check dir else load_and_describe dir,
     }
@@ -84,5 +84,5 @@ def describe (m : Model) : IO Unit :=
                 ++ " n_heads=" ++ I64.to_string cfg.n_heads
                 ++ " vocab=" ++ I64.to_string cfg.vocab_size
                 ++ " layers_loaded="
-                ++ I64.to_string (List.length (Shared.get (Shared.of layers)))),
+                ++ I64.to_string (List.length ((layers)))),
     }

@@ -323,20 +323,20 @@ def test_derive_copy_binder_hygiene : Bool :=
 #[test]
 def test_derive_clone_struct_leaves_source_usable : Bool :=
     let v : Vec2 := { x := 3, y := 5 } in
-    let c : Vec2 := Clone.clone (Shared.of v) in
+    let c : Vec2 := Clone.clone (v) in
     I64.beq c.x 3 && I64.beq c.y 5 && I64.beq v.x 3
 
 #[test]
 def test_derive_clone_zero_field_ctor : Bool :=
     let d : Shape := Shape.dot in
-    match Clone.clone (Shared.of d) {
+    match Clone.clone (d) {
         Shape.dot => true,
         Shape.seg _ => false,
     }
 
 #[test]
 def test_derive_clone_sum_ctor : Bool :=
-    match Clone.clone (Shared.of (Shape.seg 7)) {
+    match Clone.clone ((Shape.seg 7)) {
         Shape.seg n => I64.beq n 7,
         Shape.dot => false,
     }
@@ -344,7 +344,7 @@ def test_derive_clone_sum_ctor : Bool :=
 #[test]
 def test_derive_clone_recursive_type : Bool :=
     let c : Chain := Chain.chain_link 1 (Chain.chain_link 2 Chain.chain_end) in
-    match Clone.clone (Shared.of c) {
+    match Clone.clone (c) {
         Chain.chain_link x xs =>
             match xs {
                 Chain.chain_link h _ => I64.beq x 1 && I64.beq h 2,

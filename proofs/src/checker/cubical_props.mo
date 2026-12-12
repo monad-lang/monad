@@ -1215,8 +1215,8 @@ def test_hcomp_result_type_is_unified_with_the_expected_type : Bool :=
 /// `plans/type-system/quantitative-types.md`; these helpers are tests over
 /// immutable terms, and O5's lifetime discipline is what will close it.
 def hcomp_in (phi : Term) : Term :=
-    let b : Shared Term := Shared.of phi in
-    cub_hcomp cub_interval (Shared.get b) (system_over (Shared.get b)) cub_i0
+    let b : Shared Term := phi in
+    cub_hcomp cub_interval (b) (system_over (b)) cub_i0
 
 #[test]
 def test_whnf_reduces_hcomp_over_a_refuted_face_to_the_base : Bool :=

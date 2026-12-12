@@ -21,7 +21,7 @@
 ///
 /// A pixel read goes through `Shared (Buf U8)` (the buffer is copied into every
 /// pixel, which a rasterizer does constantly); a pixel WRITE needs the bare
-/// `Buf U8`, and `Buf` is affine, so a write is `Buf.set_u8 (Shared.get s) ...`
+/// `Buf U8`, and `Buf` is affine, so a write is `Buf.set_u8 (s) ...`
 /// -- which CONSUMES the shared read and re-reads the handle for the next write.
 /// That is why every drawing function in this mote takes a `Shared (Buf U8)` and
 /// writes through it rather than threading a consumed handle through a span: the
@@ -47,7 +47,7 @@ pub def Canvas.new (width : I64) (height : I64) : IO Canvas := do {
     let w : I64 := if I64.lt width 1i64 then 1i64 else width;
     let h : I64 := if I64.lt height 1i64 then 1i64 else height;
     let b <- Buf.new_u8 (I64.mul (I64.mul w h) 4i64);
-    return (mk_canvas (Shared.of b) w h)
+    return (mk_canvas (b) w h)
 }
 
 /// Wrap an existing buffer, which must already be `width * height * 4` bytes.
@@ -99,10 +99,10 @@ pub def Canvas.pixel (c : Canvas) (x : I64) (y : I64) : ColorBytes :=
 pub def Canvas.set_pixel (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) : IO Unit :=
     let i : I64 := Canvas.index c x y in
     do {
-        let _ <- Buf.set_u8 (Shared.get c.buf) i px.r;
-        let _ <- Buf.set_u8 (Shared.get c.buf) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (Shared.get c.buf) (I64.add i 2i64) px.b;
-        Buf.set_u8 (Shared.get c.buf) (I64.add i 3i64) px.a
+        let _ <- Buf.set_u8 (c.buf) i px.r;
+        let _ <- Buf.set_u8 (c.buf) (I64.add i 1i64) px.g;
+        let _ <- Buf.set_u8 (c.buf) (I64.add i 2i64) px.b;
+        Buf.set_u8 (c.buf) (I64.add i 3i64) px.a
     }
 
 /// Composite `c` over the pixel at `(x, y)` with coverage `cov` in `[0, 1]`.
@@ -135,10 +135,10 @@ pub def Canvas.blend (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) (cov : F
         let b : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.b)) db sa keep in
         let a : U8 := mix_alpha da sa keep in
         do {
-            let _ <- Buf.set_u8 (Shared.get c.buf) i r;
-            let _ <- Buf.set_u8 (Shared.get c.buf) (I64.add i 1i64) g;
-            let _ <- Buf.set_u8 (Shared.get c.buf) (I64.add i 2i64) b;
-            Buf.set_u8 (Shared.get c.buf) (I64.add i 3i64) a
+            let _ <- Buf.set_u8 (c.buf) i r;
+            let _ <- Buf.set_u8 (c.buf) (I64.add i 1i64) g;
+            let _ <- Buf.set_u8 (c.buf) (I64.add i 2i64) b;
+            Buf.set_u8 (c.buf) (I64.add i 3i64) a
         }
 
 /// One blended colour channel: `src * a + dst * (1 - a)`, rounded and clamped.
@@ -188,7 +188,7 @@ pub def Canvas.fill_pixels (c : Canvas) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I
     else do {
         let row_bytes : I64 := I64.mul w 4i64;
         let template <- Buf.new_u8 row_bytes;
-        let ts : Shared (Buf U8) := Shared.of template;
+        let ts : Shared (Buf U8) := template;
         let _ <- fill_bytes ts row_bytes px 0i64;
         copy_rows c ts x0 y0 y1
     }
@@ -199,10 +199,10 @@ def fill_bytes (s : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO 
     if I64.lt (I64.sub n 4i64) i
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_u8 (Shared.get s) i px.r;
-        let _ <- Buf.set_u8 (Shared.get s) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (Shared.get s) (I64.add i 2i64) px.b;
-        let _ <- Buf.set_u8 (Shared.get s) (I64.add i 3i64) px.a;
+        let _ <- Buf.set_u8 (s) i px.r;
+        let _ <- Buf.set_u8 (s) (I64.add i 1i64) px.g;
+        let _ <- Buf.set_u8 (s) (I64.add i 2i64) px.b;
+        let _ <- Buf.set_u8 (s) (I64.add i 3i64) px.a;
         fill_bytes s n px (I64.add i 4i64)
     }
 
@@ -216,7 +216,7 @@ def copy_rows (c : Canvas) (ts : Shared (Buf U8)) (x0 : I64) (y : I64) (y1 : I64
     then IO.pure Unit.unit
     else do {
         let off : I64 := I64.mul (I64.add (I64.mul y c.width) x0) 4i64;
-        let _ <- Buf.copy_into (Shared.get c.buf) off (Shared.get ts);
+        let _ <- Buf.copy_into (c.buf) off (ts);
         copy_rows c ts x0 (I64.add y 1i64) y1
     }
 

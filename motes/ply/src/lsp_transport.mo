@@ -80,7 +80,7 @@ pub def LspTransport.start (cmd : String) (args : List String)
         // Annotated: a `Shared.of` in argument position is the recorded
         // two-host hazard, and the handle's lifetime must outlive the loop.
         Result.ok c =>
-            let t : Shared Child := Shared.of c in
+            let t : Shared Child := c in
             return (Result.ok t)
     }
 }
@@ -90,7 +90,7 @@ pub def LspTransport.start (cmd : String) (args : List String)
 /// signal to stop talking to it, not a reason to tear down silently.
 pub def LspTransport.send (t : Shared Child) (body : String)
     : IO (Result String Unit) := do {
-    let w <- Proc.write (Shared.get t) body;
+    let w <- Proc.write (t) body;
     match w {
         Result.err e => return (Result.err e.message),
         Result.ok _n => return (Result.ok unit)
@@ -113,7 +113,7 @@ pub def LspTransport.send (t : Shared Child) (body : String)
 /// by the fact that this read BLOCKS -- there is no "no bytes yet" answer.
 pub def LspTransport.receive (t : Shared Child) (s : LspSession) (max_bytes : I64)
     : IO (Result String LspSession) := do {
-    let r <- Proc.read_bytes (Shared.get t) max_bytes;
+    let r <- Proc.read_bytes (t) max_bytes;
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => lsp_receive_buf s buf
@@ -188,7 +188,7 @@ def lsp_fold_bodies (s : LspSession) (bodies : List String) : LspSession :=
 /// `ok ""` so a caller can tell "the server exited" from "a read failed".
 pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
     : IO (Result String String) := do {
-    let r <- Proc.read_bytes (Shared.get t) max_bytes;
+    let r <- Proc.read_bytes (t) max_bytes;
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok buf => lsp_read_buf buf
@@ -207,7 +207,7 @@ pub def LspTransport.read_chunk (t : Shared Child) (max_bytes : I64)
 /// It borrows the child's stdout view for ONE poll, which is the same
 /// derive-a-view-per-call rule every `Proc` wrapper follows.
 pub def LspTransport.ready (t : Shared Child) : IO (Result String Bool) := do {
-    let r <- Proc.read_ready (Shared.get t) lsp_poll_now;
+    let r <- Proc.read_ready (t) lsp_poll_now;
     match r {
         Result.err e => return (Result.err e.message),
         Result.ok b => return (Result.ok b)
@@ -268,13 +268,13 @@ pub def LspTransport.handshake (t : Shared Child) (s : LspSession) (root_uri : S
 #[terminating]
 def lsp_await_ready (t : Shared Child) (s : LspSession) (budget : I64)
     : IO (Result String LspSession) := do {
-    let sh := Shared.of s;
-    if LspStatus.is_ready (LspSession.status_of (Shared.get sh))
-    then lsp_send_initialized t (Shared.get sh)
+    let sh := s;
+    if LspStatus.is_ready (LspSession.status_of (sh))
+    then lsp_send_initialized t (sh)
     else if I64.lt budget 1
     then return (Result.err "the server did not answer initialize")
     else do {
-        let r <- LspTransport.receive t (Shared.get sh) LspTransport.chunk;
+        let r <- LspTransport.receive t (sh) LspTransport.chunk;
         match r {
             Result.err e => return (Result.err e),
             Result.ok next => lsp_await_ready t next (budget - 1)
@@ -344,10 +344,10 @@ def lsp_send_initialized (t : Shared Child) (s : LspSession)
 
 /// Clean teardown: close the pipes, reap the child, and answer its exit status.
 pub def LspTransport.close (t : Shared Child) : IO I64 :=
-    Proc.wait (Shared.get t)
+    Proc.wait (t)
 
 /// Forceful teardown: SIGKILL, then reap, in one call. Idempotent by
 /// `Proc.kill`'s own contract, so an error path and a caller's own close may
 /// both run.
 pub def LspTransport.dispose (t : Shared Child) : IO Unit :=
-    Proc.kill (Shared.get t)
+    Proc.kill (t)

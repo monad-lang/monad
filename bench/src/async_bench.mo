@@ -169,11 +169,11 @@ def bench_race_win : IO Bool := do {
 def bench_select_ready : IO Bool := do {
     let a <- new_i64_channel;
     let b <- new_i64_channel;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
-    let _ <- Channel.put (Shared.get sb) 5;
+    let sa := a;
+    let sb := b;
+    let _ <- Channel.put (sb) 5;
     let t0 <- current_time_nano;
-    let v <- select [Shared.get sa, Shared.get sb];
+    let v <- select [sa, sb];
     let t1 <- current_time_nano;
     report "select_ready_us" (ns_to_us (I64.sub t1 t0));
     return (match v { Option.some x => I64.beq x 5, Option.none => false })
@@ -187,9 +187,9 @@ def bench_select_ready : IO Bool := do {
 def channel_round_trips (i : I64) (n : I64) (sc : Shared (Channel I64)) (acc : I64) : IO I64 :=
     if I64.lt i n
     then do {
-        let f <- forkIO (fn (_ : Unit) => Channel.put (Shared.get sc) i);
+        let f <- forkIO (fn (_ : Unit) => Channel.put (sc) i);
         let _ <- await_fiber f;
-        let v <- Channel.take (Shared.get sc);
+        let v <- Channel.take (sc);
         channel_round_trips (I64.add i 1) n sc (I64.add acc v)
     }
     else IO.pure acc
@@ -199,7 +199,7 @@ def bench_channel_round_trip : IO Bool := do {
     let c <- new_i64_channel;
     let n : I64 := 100;
     let t0 <- current_time_nano;
-    let total <- channel_round_trips 0 n (Shared.of c) 0;
+    let total <- channel_round_trips 0 n (c) 0;
     let t1 <- current_time_nano;
     let span := I64.sub t1 t0;
     report "channel_round_trip_total_us_n100" (ns_to_us span);
@@ -225,16 +225,16 @@ def bench_channel_round_trip : IO Bool := do {
 #[test]
 def bench_channel_cancel : IO Bool := do {
     let c <- new_i64_channel;
-    let sc := Shared.of c;
-    let f <- forkIO (fn (_ : Unit) => Channel.take (Shared.get sc));
-    let sf := Shared.of f;
+    let sc := c;
+    let f <- forkIO (fn (_ : Unit) => Channel.take (sc));
+    let sf := f;
     // Let the fiber actually reach the blocking wait before cancelling,
     // or the cancel lands on a thread that has not parked yet and the
     // measurement is of thread startup instead.
     sleepIO 20;
     let t0 <- current_time_nano;
-    cancel_fiber (Shared.get sf);
-    let r <- await_fiber (Shared.get sf);
+    cancel_fiber (sf);
+    let r <- await_fiber (sf);
     let t1 <- current_time_nano;
     report "channel_cancel_observe_us" (ns_to_us (I64.sub t1 t0));
     report "channel_wait_ms_floor_old" 50;
@@ -265,18 +265,18 @@ def bench_channel_cancel : IO Bool := do {
 def bench_wait_any_cancel : IO Bool := do {
     let s1 <- forkIO sleeper_action;
     let s2 <- forkIO sleeper_action;
-    let sc := Shared.of (List.cons s1 (List.cons s2 List.empty));
+    let sc := (List.cons s1 (List.cons s2 List.empty));
     let racer <- forkIO (fn (_ : Unit) => do {
         // `race` parks inside `wait_any`; a 300 ms sleeper means it is
         // still parked when the cancel below lands.
-        let _ <- race (Shared.get sc);
+        let _ <- race (sc);
         return 1
     });
-    let sf := Shared.of racer;
+    let sf := racer;
     sleepIO 20;
     let t0 <- current_time_nano;
-    cancel_fiber (Shared.get sf);
-    let r <- await_fiber (Shared.get sf);
+    cancel_fiber (sf);
+    let r <- await_fiber (sf);
     let t1 <- current_time_nano;
     report "wait_any_cancel_observe_us" (ns_to_us (I64.sub t1 t0));
     report "wait_any_tick_ms_old" 20;

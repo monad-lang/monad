@@ -105,9 +105,9 @@ pub def Selection.map_through (s : Selection) (ch : Change) : Selection :=
 /// NOT `Copy` (`init/src/copy.mo`'s absent list), so the share is explicit
 /// here rather than an instance away.
 pub def Selection.map_through_changes (s : Selection) (chs : List Change) : Selection :=
-    let shared : Shared (List Change) := Shared.of chs in
-    { anchor := selection_map_point (Shared.get shared) 0 s.anchor,
-        head := selection_map_point (Shared.get shared) 0 s.head }
+    let shared : Shared (List Change) := chs in
+    { anchor := selection_map_point (shared) 0 s.anchor,
+        head := selection_map_point (shared) 0 s.head }
 
 /// Every selection, mapped. The primary index survives: the list keeps its
 /// order, so the i-th selection out is the i-th in, whatever the changes

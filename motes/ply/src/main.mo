@@ -198,11 +198,11 @@ def apply_config (st : EditorState) : IO EditorState := do {
     // The layer list is read twice (its rows, its problems), so one
     // `Shared` handle serves both -- the affine rule's own remedy.
     let layers : Shared (List Config) :=
-        Shared.of (List.cons global (List.cons project List.empty));
+        (List.cons global (List.cons project List.empty));
     let bindings : List Binding :=
-        List.append Keymap.default_bindings (Config.bindings_of_all (Shared.get layers));
-    let options : Options := Config.options_of_all (Shared.get layers) Options.default;
-    let server : Option LspCommand := Config.lsp_of_all (Shared.get layers) Option.none;
+        List.append Keymap.default_bindings (Config.bindings_of_all (layers));
+    let options : Options := Config.options_of_all (layers) Options.default;
+    let server : Option LspCommand := Config.lsp_of_all (layers) Option.none;
     let table : EditorState :=
         EditorState.with_lsp_command
             (EditorState.with_options (EditorState.with_bindings st bindings) options) server;
@@ -214,10 +214,10 @@ def apply_config (st : EditorState) : IO EditorState := do {
     // and a dead key is exactly what `config.mo`'s own doctrine calls the worst
     // possible config outcome.
     let unknown : List String :=
-        unknown_commands (Config.bindings_of_all (Shared.get layers))
+        unknown_commands (Config.bindings_of_all (layers))
             Registry.default label_config;
     let problems : List String :=
-        List.append (Config.problems_of_all (Shared.get layers)) unknown;
+        List.append (Config.problems_of_all (layers)) unknown;
     return (report_config table problems)
 
 }
@@ -360,9 +360,9 @@ def lsp_command_parts (c : Option LspCommand) : Option (Pair String (List String
         Option.none => Option.none,
         Option.some one =>
             // ONE HANDLE: the record is read twice (its program, its arguments).
-            let shared : Shared LspCommand := Shared.of one in
-            Option.some (Pair.pair (LspCommand.command_of (Shared.get shared))
-                (LspCommand.args_of (Shared.get shared)))
+            let shared : Shared LspCommand := one in
+            Option.some (Pair.pair (LspCommand.command_of (shared))
+                (LspCommand.args_of (shared)))
     }
 
 /// Spawn the configured server.
@@ -427,8 +427,8 @@ def lsp_attach_result (st : EditorState) (t : Shared Child) (got : Result String
             // THE SESSION GOES TO BOTH the state and the buffer notice, so one
             // `Shared` handle serves the two reads (`LspSession` is `Copy`, but
             // the payload's type is not inferred from a match pattern here).
-            let sh := Shared.of session;
-            lsp_open_buffers attached t (Shared.get sh)
+            let sh := session;
+            lsp_open_buffers attached t (sh)
         }
     }
 }
@@ -463,13 +463,13 @@ def lsp_open_buffers (st : EditorState) (t : Shared Child) (session : LspSession
             // ONE SHARED HANDLE: a `Document` is not `Copy`, and this def reads
             // three of its fields (the path, the language, the text), so three
             // reads of one binder is exactly what the affine rule refuses.
-            let sh := Shared.of doc;
-            match Document.path_of (Shared.get sh) {
+            let sh := doc;
+            match Document.path_of (sh) {
                 Option.none => return st,
                 Option.some path => do {
                     let uri : String := docstore_uri_of_path path;
-                    let language : String := Document.language_of (Shared.get sh);
-                    let text : String := Document.text_of (Shared.get sh);
+                    let language : String := Document.language_of (sh);
+                    let text : String := Document.text_of (sh);
                     let opened <- LspTransport.did_open t session uri language text;
                     lsp_opened_result st t uri opened
                 }

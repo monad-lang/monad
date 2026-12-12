@@ -41,7 +41,7 @@ use tensor::lib {Nn.softmax}
 pub def take_row (xs : Shared (List F32)) (start : I64) (len : I64) (j : I64)
     (acc : List F32) : List F32 :=
     if I64.lt j len
-    then match List.get (start + j) (Shared.get xs) {
+    then match List.get (start + j) (xs) {
         Option.none => List.reverse acc,
         Option.some x => take_row xs start len (j + 1) (List.cons x acc),
     }
@@ -99,11 +99,11 @@ pub def flatten (rows : Shared (List (List F32))) (i : I64) (n : I64)
     (acc : List F32) : List F32 :=
     if I64.lt i n
     then
-        let row : List F32 := match List.get i (Shared.get rows) {
+        let row : List F32 := match List.get i (rows) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        flatten rows (i + 1) n (List.append (Shared.get (Shared.of acc)) row)
+        flatten rows (i + 1) n (List.append ((acc)) row)
     else acc
 
 // ─── matrix × vector ─────────────────────────────────────────────────
@@ -120,11 +120,11 @@ pub def matvec (w : Shared (List (List F32))) (x : Shared (List F32)) (i : I64)
     (n_out : I64) (acc : List F32) : List F32 :=
     if I64.lt i n_out
     then
-        let row : List F32 := match List.get i (Shared.get w) {
+        let row : List F32 := match List.get i (w) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        matvec w x (i + 1) n_out (List.cons (dot row (Shared.get x)) acc)
+        matvec w x (i + 1) n_out (List.cons (dot row (x)) acc)
     else List.reverse acc
 
 /// `matvec` over every row of `xs`.
@@ -133,12 +133,12 @@ pub def apply_rows (w : Shared (List (List F32))) (x : Shared (List (List F32)))
     (n_rows : I64) (n_out : I64) (i : I64) (acc : List (List F32)) : List (List F32) :=
     if I64.lt i n_rows
     then
-        let row : List F32 := match List.get i (Shared.get x) {
+        let row : List F32 := match List.get i (x) {
             Option.some r => r,
             Option.none => List.empty,
         } in
         apply_rows w x n_rows n_out (i + 1)
-            (List.cons (matvec w (Shared.of row) 0 n_out List.empty) acc)
+            (List.cons (matvec w (row) 0 n_out List.empty) acc)
     else List.reverse acc
 
 // ─── causal attention, one head ──────────────────────────────────────
@@ -159,7 +159,7 @@ pub def mask_value : F32 := 0.0f32 - 1000000000.0f32
 pub def score (q_row k_row : Shared (List F32)) (scale : F32) (i : I64) (j : I64) : F32 :=
     if I64.lt i j
     then mask_value
-    else (dot (Shared.get q_row) (Shared.get k_row)) * scale
+    else (dot (q_row) (k_row)) * scale
 
 /// One query row's output: `softmax(masked scores) @ v`.
 ///
@@ -180,15 +180,15 @@ def column_dot (v : Shared (List (List F32))) (probs : Shared (List F32))
     (n_keys : I64) (c : I64) (t : I64) (acc : F32) : F32 :=
     if I64.lt t n_keys
     then
-        let p : F32 := match List.get t (Shared.get probs) {
+        let p : F32 := match List.get t (probs) {
             Option.some x => x,
             Option.none => 0.0f32,
         } in
-        let row : List F32 := match List.get t (Shared.get v) {
+        let row : List F32 := match List.get t (v) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        let x : F32 := match List.get c (Shared.get (Shared.of row)) {
+        let x : F32 := match List.get c ((row)) {
             Option.some y => y,
             Option.none => 0.0f32,
         } in
@@ -207,16 +207,16 @@ pub def probs_row (q : Shared (List (List F32))) (k : Shared (List (List F32)))
     (scale : F32) (qi : I64) (n_keys : I64) (j : I64) (acc : List F32) : List F32 :=
     if I64.lt j n_keys
     then
-        let q_row : List F32 := match List.get qi (Shared.get q) {
+        let q_row : List F32 := match List.get qi (q) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        let k_row : List F32 := match List.get j (Shared.get k) {
+        let k_row : List F32 := match List.get j (k) {
             Option.some r => r,
             Option.none => List.empty,
         } in
         probs_row q k scale qi n_keys (j + 1)
-            (List.cons (score (Shared.of q_row) (Shared.of k_row) scale qi j) acc)
+            (List.cons (score (q_row) (k_row) scale qi j) acc)
     else Nn.softmax (List.reverse acc)
 
 /// Every query row's attended output: `[seq][hd]`.
@@ -228,7 +228,7 @@ pub def attend_all (q : Shared (List (List F32))) (k v : Shared (List (List F32)
     then
         let probs : List F32 := probs_row q k scale i seq 0 List.empty in
         let row : List F32 :=
-            attend_row_out v (Shared.of probs) seq hd 0 List.empty in
+            attend_row_out v (probs) seq hd 0 List.empty in
         attend_all q k v scale seq hd (i + 1) (List.cons row acc)
     else List.reverse acc
 

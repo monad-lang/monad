@@ -58,7 +58,7 @@ def unwrap_or_blank (r : Result String Image) : IO Image :=
 /// A 1x1 fully transparent image, so a fixture can never be missing.
 def blank_image : IO Image := do {
     let b := Buf.new_u8_own 4i64;
-    IO.pure (Image.of_parts 1i64 1i64 (Shared.of b))
+    IO.pure (Image.of_parts 1i64 1i64 (b))
 }
 
 /// A 1x1 opaque red image, decoded from its PPM.

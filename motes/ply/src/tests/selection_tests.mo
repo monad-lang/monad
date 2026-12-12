@@ -144,9 +144,9 @@ def test_replace_shifts_by_delta : Bool :=
 def test_two_inserts : Bool :=
     // Both cursors map through the same change list, so the list is shared
     // (`Shared` is the affine rule's own remedy for a two-read value).
-    let shared : Shared (List Change) := Shared.of [sel_chg 2 2 "AAA", sel_chg 8 8 "BB"] in
-    let mid : Selection := Selection.map_through_changes (sel_at 5) (Shared.get shared) in
-    let after : Selection := Selection.map_through_changes (sel_at 12) (Shared.get shared) in
+    let shared : Shared (List Change) := [sel_chg 2 2 "AAA", sel_chg 8 8 "BB"] in
+    let mid : Selection := Selection.map_through_changes (sel_at 5) (shared) in
+    let after : Selection := Selection.map_through_changes (sel_at 12) (shared) in
     I64.beq (sel_head mid) 8 && I64.beq (sel_head after) 17
 
 /// The insert-then-delete interplay, sorted: an insert at 2 of 3 bytes and
@@ -174,9 +174,9 @@ def test_all_selections_map_and_primary_survives : Bool :=
     // `mapped` feeds two assertions, so it is shared: `Shared A` is the
     // affine rule's own remedy for a two-read value, and a selections
     // record is not one of the value types with a Copy instance.
-    let shared : Shared Selections := Shared.of mapped in
-    I64.beq (sel_count (Shared.get shared)) 2
-        && sel_primary_maps_to_itself (Shared.get shared)
+    let shared : Shared Selections := mapped in
+    I64.beq (sel_count (shared)) 2
+        && sel_primary_maps_to_itself (shared)
 
 /// The fixture: a cursor at 10 and a span [1,3), primary the span. The
 /// span is a helper def, not a bare literal inside the list: a `{ .. }`
@@ -231,7 +231,7 @@ def test_collapse_leaves_a_cursor : Bool :=
 #[test]
 def test_collapse_takes_the_head : Bool :=
     match sel_first (Selections.collapse (sel_backward_drag)) {
-        Option.some one => sel_is_head_three (Shared.of one),
+        Option.some one => sel_is_head_three (one),
         Option.none => false
     }
 
@@ -239,8 +239,8 @@ def test_collapse_takes_the_head : Bool :=
 /// shared for the same reason `test_all_selections_map_and_primary_survives`
 /// shares its record.
 def sel_is_head_three (one : Shared Selection) : Bool :=
-    I64.beq (sel_anchor (Shared.get one)) 3
-        && I64.beq (sel_head (Shared.get one)) 3
+    I64.beq (sel_anchor (one)) 3
+        && I64.beq (sel_head (one)) 3
 
 /// The fixture: one backward drag, anchor 8 head 3. Same nested-literal
 /// rule as `sel_two_ranges` above.

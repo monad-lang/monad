@@ -20,8 +20,8 @@ def bytes_eq (a : List U8) (b : List U8) : Bool :=
 /// Unfilter `xs` and answer the whole buffer (filter bytes included).
 def run (xs : List U8) (height : I64) (row_bytes : I64) (bpp : I64)
     : IO (Result String (List U8)) := do {
-    let shared : Shared (List U8) := Shared.of xs;
-    let b <- list_to_buf (Shared.get shared);
+    let shared : Shared (List U8) := xs;
+    let b <- list_to_buf (shared);
     let r <- unfilter_all b height row_bytes bpp;
     match r {
         Result.err e => IO.pure (Result.err e),

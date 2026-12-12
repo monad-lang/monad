@@ -167,8 +167,8 @@ def test_btreemap_beq_is_content_equality : Bool :=
     let ab := map_insert_all ["a", "b"] (Map.empty : BTreeMap String I64) in
     let ba := map_insert_all ["b", "a"] (Map.empty : BTreeMap String I64) in
     let abc := map_insert_all ["a", "b", "c"] (Map.empty : BTreeMap String I64) in
-    let s_ab := Shared.of ab in
-    let s_abc := Shared.of abc in
-    BEq.beq (Shared.get s_ab) ba
-        && Bool.not (BEq.beq (Shared.get s_ab) (Shared.get s_abc))
-        && Bool.not (BEq.beq (Shared.get s_abc) (Shared.get s_ab))
+    let s_ab := ab in
+    let s_abc := abc in
+    BEq.beq (s_ab) ba
+        && Bool.not (BEq.beq (s_ab) (s_abc))
+        && Bool.not (BEq.beq (s_abc) (s_ab))

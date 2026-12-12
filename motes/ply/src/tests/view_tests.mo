@@ -115,11 +115,11 @@ def vw_doc (st : EditorState) : Document :=
 /// three steps `run_app`'s loop performs: the view widget, the full
 /// rect, a fresh `mk_screen`.
 def vw_screen (st : EditorState) : Shared Screen :=
-    Shared.of (render (View.view st) (mk_rect 0 0 (EditorState.cols_of st) (EditorState.rows_of st)) (mk_screen (EditorState.rows_of st) (EditorState.cols_of st)))
+    (render (View.view st) (mk_rect 0 0 (EditorState.cols_of st) (EditorState.rows_of st)) (mk_screen (EditorState.rows_of st) (EditorState.cols_of st)))
 
 /// The cell at `(row, col)`, or a default cell when out of range.
 def vw_cell (sh : Shared Screen) (row : I64) (col : I64) : Cell :=
-    match screen_get_cell (Shared.get sh) row col {
+    match screen_get_cell (sh) row col {
         Option.some c => c,
         Option.none => vw_blank_cell
     }
@@ -745,9 +745,9 @@ def test_neighbouring_rows_show_neighbouring_lines : Bool :=
 #[test]
 def test_rows_in_a_chunked_document_are_their_lines : Bool :=
     let doc : Document := vw_doc (vw_state (vw_lines_x 500)) in
-    let rows : Shared (List RowView) := Shared.of (View.rows doc 500 3) in
-    I64.beq (List.length (Shared.get rows)) 1
-        && vw_row_is_trailing_line (Shared.get rows)
+    let rows : Shared (List RowView) := (View.rows doc 500 3) in
+    I64.beq (List.length (rows)) 1
+        && vw_row_is_trailing_line (rows)
 
 /// The chunked fixture's trailing row: line 500, text "", span empty.
 def vw_row_is_trailing_line (rows : List RowView) : Bool :=
@@ -819,9 +819,9 @@ def vw_state_at_end (text : String) : EditorState :=
     // not `Copy` (its history holds a `BTreeMap`), so one handle serves both
     // -- the affine rule's own remedy.
     let base : Shared Document :=
-        Shared.of (Document.with_language (Document.of_text text) "monad") in
-    let rope : Rope := ply_rope_of (Shared.get base) in
-    let st : EditorState := EditorState.init (Shared.get base) 10 40 in
+        (Document.with_language (Document.of_text text) "monad") in
+    let rope : Rope := ply_rope_of (base) in
+    let st : EditorState := EditorState.init (base) 10 40 in
     EditorState.with_selections st (Selections.cursor (Rope.bytes rope))
 
 /// The document's rope, read once (the accessor `view.mo` also has, private
@@ -888,9 +888,9 @@ def test_rows_window : Bool :=
     let doc : Document := vw_doc (vw_state "ab\ncd") in
     // The row list is read twice (the length, the first row), so it is
     // shared -- a `List` is deliberately not `Copy`.
-    let rows : Shared (List RowView) := Shared.of (View.rows doc 0 9) in
-    I64.beq (List.length (Shared.get rows)) 2
-        && vw_row0_is_ab (Shared.get rows)
+    let rows : Shared (List RowView) := (View.rows doc 0 9) in
+    I64.beq (List.length (rows)) 2
+        && vw_row0_is_ab (rows)
 
 /// The first row's fields, through accessor defs (the record-pattern
 /// hazard): line 0, text "ab", span [0,2).
@@ -909,9 +909,9 @@ def vw_row0_is_ab (rows : List RowView) : Bool :=
 #[test]
 def test_rows_start_mid_document : Bool :=
     let doc : Document := vw_doc (vw_state "ab\ncd") in
-    let rows : Shared (List RowView) := Shared.of (View.rows doc 1 9) in
-    I64.beq (List.length (Shared.get rows)) 1
-        && vw_row0_is_cd (Shared.get rows)
+    let rows : Shared (List RowView) := (View.rows doc 1 9) in
+    I64.beq (List.length (rows)) 1
+        && vw_row0_is_cd (rows)
 
 /// The mid-document row's fields: line 1, text "cd", span [3,5).
 def vw_row0_is_cd (rows : List RowView) : Bool :=
@@ -935,14 +935,13 @@ def test_row_segments_pipeline : Bool :=
     // which is what `vw_state` leaves.
     let st : EditorState := vw_state "let x = 1" in
     let doc : Document := vw_doc st in
-    let shared : Shared Document := Shared.of doc in
-    match View.rows (Shared.get shared) 0 9 {
+    let shared : Shared Document := doc in
+    match View.rows (shared) 0 9 {
         List.cons one _ =>
             let segs : Shared (List TextSegment) :=
-                Shared.of
-                    (View.row_segments (Shared.get shared) (EditorState.selections_of st) one) in
-            String.beq (vw_seg_join (Shared.get segs)) "let x = 1"
-                && vw_first_seg_is_caret_keyword (Shared.get segs),
+                (View.row_segments (shared) (EditorState.selections_of st) one) in
+            String.beq (vw_seg_join (segs)) "let x = 1"
+                && vw_first_seg_is_caret_keyword (segs),
         List.empty => false
     }
 

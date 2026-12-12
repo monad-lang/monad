@@ -86,7 +86,7 @@ pub def len_of (c : KvCache) : I64 := c.len
 /// How many layer entries the cache has. Separate from `len_of` because they
 /// mean different things and a caller confusing them would compare a token
 /// count against a layer count.
-pub def layer_count (c : KvCache) : I64 := List.length (Shared.get (Shared.of c.layers))
+pub def layer_count (c : KvCache) : I64 := List.length ((c.layers))
 
 // ─── one position's attention ────────────────────────────────────────
 
@@ -114,11 +114,11 @@ def scores_go (q_row : Shared (List F32)) (k : List (List F32)) (scale : F32)
             if I64.lt pos j
             then mask_value
             else
-                let k_row : List F32 := match List.get j (Shared.get (Shared.of k)) {
+                let k_row : List F32 := match List.get j ((k)) {
                     Option.some r => r,
                     Option.none => List.empty,
                 } in
-                dot (List.append (Shared.get q_row) List.empty) k_row * scale
+                dot (List.append (q_row) List.empty) k_row * scale
         in
         scores_go q_row k scale pos (j + 1) n_keys (List.cons s acc)
     else Nn.softmax (List.reverse acc)
@@ -127,7 +127,7 @@ def scores_go (q_row : Shared (List F32)) (k : List (List F32)) (scale : F32)
 /// against `n_keys` cached keys.
 pub def scores (q_row : Shared (List F32)) (k : Shared (List (List F32)))
     (scale : F32) (pos : I64) (n_keys : I64) : List F32 :=
-    scores_go q_row (Shared.get k) scale pos 0 n_keys List.empty
+    scores_go q_row (k) scale pos 0 n_keys List.empty
 
 // ─── appending ───────────────────────────────────────────────────────
 
@@ -153,8 +153,8 @@ pub def append_row (rows : List (List F32)) (row : List F32) : List (List F32) :
 /// Project one row through a `[out][in]` weight: `[in] -> [out]`.
 def project_row (w : List (List F32)) (x : Shared (List F32)) (n_out : I64)
     : List F32 :=
-    let xs : List (List F32) := [List.append (Shared.get x) List.empty] in
-    first_row (apply_rows (Shared.of w) (Shared.of xs) 1 n_out 0 List.empty)
+    let xs : List (List F32) := [List.append (x) List.empty] in
+    first_row (apply_rows (w) (xs) 1 n_out 0 List.empty)
 
 def first_row (rows : List (List F32)) : List F32 := match rows {
     List.empty => List.empty,
@@ -170,7 +170,7 @@ pub def attend_head (cfg : ModelConfig) (k v : Shared (List (List F32)))
     let hd : I64 := I64.div cfg.d_model cfg.n_heads in
     let n_keys : I64 := I64.add pos 1 in
     let probs : List F32 := scores q_row k (head_scale cfg) pos n_keys in
-    attend_row_out v (Shared.of probs) n_keys hd 0 List.empty
+    attend_row_out v (probs) n_keys hd 0 List.empty
 
 // ─── tests ───────────────────────────────────────────────────────────
 
@@ -206,15 +206,15 @@ def test_appending_keeps_order : Bool :=
 def same_rows (a b : List (List F32)) (i : I64) (n : I64) : Bool :=
     if I64.lt i n
     then
-        let ra : List F32 := match List.get i (Shared.get (Shared.of a)) {
+        let ra : List F32 := match List.get i ((a)) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        let rb : List F32 := match List.get i (Shared.get (Shared.of b)) {
+        let rb : List F32 := match List.get i ((b)) {
             Option.some r => r,
             Option.none => List.empty,
         } in
-        same_floats ra rb 0 (List.length (Shared.get (Shared.of rb)))
+        same_floats ra rb 0 (List.length ((rb)))
             && same_rows a b (i + 1) n
     else true
 
@@ -222,11 +222,11 @@ def same_rows (a b : List (List F32)) (i : I64) (n : I64) : Bool :=
 def same_floats (a b : List F32) (i : I64) (n : I64) : Bool :=
     if I64.lt i n
     then
-        let x : F32 := match List.get i (Shared.get (Shared.of a)) {
+        let x : F32 := match List.get i ((a)) {
             Option.some v => v,
             Option.none => 0.0f32,
         } in
-        let y : F32 := match List.get i (Shared.get (Shared.of b)) {
+        let y : F32 := match List.get i ((b)) {
             Option.some v => v,
             Option.none => 0.0f32,
         } in
@@ -245,8 +245,8 @@ def test_a_cached_step_masks_the_future : Bool :=
     let k : List (List F32) := [[1.0f32, 0.0f32], [0.0f32, 1.0f32]] in
     let v : List (List F32) := [[10.0f32, 0.0f32], [0.0f32, 99.0f32]] in
     let q : List F32 := [1.0f32, 0.0f32] in
-    let probs : List F32 := scores (Shared.of q) (Shared.of k) 1.0f32 0 2 in
-    let out : List F32 := attend_row_out (Shared.of v) (Shared.of probs) 2 2 0 List.empty in
+    let probs : List F32 := scores (q) (k) 1.0f32 0 2 in
+    let out : List F32 := attend_row_out (v) (probs) 2 2 0 List.empty in
     // Key 0 has probability 1, key 1 about 0 -- so `out` is v[0] exactly.
     same_floats out [10.0f32, 0.0f32] 0 2
 
@@ -258,8 +258,8 @@ def test_a_cached_step_at_the_end_sees_everything : Bool :=
     let k : List (List F32) := [[1.0f32], [1.0f32]] in
     let v : List (List F32) := [[10.0f32], [20.0f32]] in
     let q : List F32 := [1.0f32] in
-    let probs : List F32 := scores (Shared.of q) (Shared.of k) 1.0f32 1 2 in
-    let out : List F32 := attend_row_out (Shared.of v) (Shared.of probs) 2 1 0 List.empty in
+    let probs : List F32 := scores (q) (k) 1.0f32 1 2 in
+    let out : List F32 := attend_row_out (v) (probs) 2 1 0 List.empty in
     // Two equal keys softmax to 0.5 each, so the value is the midpoint.
     same_floats out [15.0f32] 0 1
 
@@ -292,16 +292,16 @@ def test_cached_attention_matches_the_uncached_path : Bool :=
     // The oracle: attend the whole 2-key block with all three query rows. Row 1
     // is the one at position 1, so it sees both keys.
     let uncached : List (List F32) :=
-        attend_all (Shared.of q_rows) (Shared.of k) (Shared.of v) 1.0f32 3 2 0 List.empty in
-    match List.get 1 (Shared.get (Shared.of uncached)) {
+        attend_all (q_rows) (k) (v) 1.0f32 3 2 0 List.empty in
+    match List.get 1 ((uncached)) {
         Option.none => false,
         Option.some expect =>
             // The cache: the SAME query row at absolute position 1, against the
             // same cached K/V.
             let q : List F32 := [0.0f32, 1.0f32] in
             let cached : List F32 :=
-                attend_row_out (Shared.of v)
-                    (Shared.of (scores (Shared.of q) (Shared.of k) 1.0f32 1 2))
+                attend_row_out (v)
+                    ((scores (q) (k) 1.0f32 1 2))
                     2 2 0 List.empty in
             same_floats cached expect 0 2,
     }

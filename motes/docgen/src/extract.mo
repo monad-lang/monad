@@ -93,7 +93,7 @@ pub def DocExtract.extract_source (file : String) (src : String) : DocModule :=
 /// `extract_source` with the module path given rather than derived from
 /// `file` -- what a mote walk uses, since it knows the mote's real name.
 pub def DocExtract.extract_source_as (module : String) (file : String) (src : String) : DocModule :=
-    let lines : Shared (List String) := Shared.of (split_lines src) in
+    let lines : Shared (List String) := (split_lines src) in
     let ds : List DeclText := decl_texts_of_source src in
     let items : List DocItem := doc_items file src lines ds List.empty in
     DocModule.mk module file (module_doc_of lines) (List.reverse items)
@@ -226,7 +226,7 @@ pub def DocExtract.doc_comment_of (lines : Shared (List String)) (line : I64) : 
 /// nor an attribute: a blank line, a plain `//`, or another declaration.
 #[partial]
 def doc_lines_before (lines : Shared (List String)) (line : I64) (acc : List String) : Option String :=
-    match nth_line (Shared.get lines) line {
+    match nth_line (lines) line {
         Option.none => finish_doc_lines acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -247,8 +247,8 @@ def module_doc_of (lines : Shared (List String)) : Option String :=
     match doc_lines_at lines 1 List.empty {
         List.empty => Option.none,
         List.cons first rest =>
-            let shared : Shared (List String) := Shared.of (List.cons first rest) in
-            finish_doc_lines (List.reverse (Shared.get shared)),
+            let shared : Shared (List String) := (List.cons first rest) in
+            finish_doc_lines (List.reverse (shared)),
     }
 
 /// Collect the file's own leading `///` lines from `line` downward,
@@ -257,7 +257,7 @@ def module_doc_of (lines : Shared (List String)) : Option String :=
 /// other line ends it.
 #[partial]
 def doc_lines_at (lines : Shared (List String)) (line : I64) (acc : List String) : List String :=
-    match nth_line (Shared.get lines) line {
+    match nth_line (lines) line {
         Option.none => acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -285,8 +285,8 @@ def finish_doc_lines (acc : List String) : Option String :=
     match acc {
         List.empty => Option.none,
         List.cons _ rest =>
-            let shared : Shared (List String) := Shared.of acc in
-            Option.some (String.trim (join_doc_lines (Shared.get shared) "")),
+            let shared : Shared (List String) := acc in
+            Option.some (String.trim (join_doc_lines (shared) "")),
     }
 
 #[partial]

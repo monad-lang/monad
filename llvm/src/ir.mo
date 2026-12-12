@@ -538,8 +538,8 @@ def show_llvm_value (bits : I64) (val : LLVMValue) : String := match val {
     trunc v from_ty to_ty => show_ext bits "trunc" v from_ty to_ty,
     ptrtoint v from_ty to_ty => show_ext bits "ptrtoint" v from_ty to_ty,
     inttoptr v from_ty to_ty => show_ext bits "inttoptr" v from_ty to_ty,
-    phi pairs => show_phi bits (Shared.of pairs),
-    gep base indices => show_gep bits base (Shared.of indices),
+    phi pairs => show_phi bits (pairs),
+    gep base indices => show_gep bits base (indices),
     load ty ptr_ty ptr_ =>
         String.concat "load " (String.concat (show_llvm_type_bits bits ty)
             (String.concat ", " (String.concat (show_llvm_type_bits bits ptr_ty)
@@ -669,7 +669,7 @@ def show_ext (bits : I64) (op : String) (v : LLVMValue) (from_ty : LLVMType) (to
 // merges, e.g. `if b then "a" else "b"`, need `phi ptr` not `phi i64`).
 #[partial]
 def show_phi (bits : I64) (pairs : Shared (List PhiPair)) : String :=
-    let ps : List PhiPair := Shared.get pairs in
+    let ps : List PhiPair := pairs in
     let inner := join_phi_pairs bits ps in
     String.concat "phi " (String.concat (show_llvm_type_bits bits (phi_pairs_type ps)) (String.concat " " inner))
 
@@ -686,7 +686,7 @@ def show_one_phi (bits : I64) (p : PhiPair) : String := match p {
 
 #[partial]
 def show_gep (bits : I64) (base : LLVMValue) (indices : Shared (List I64)) : String :=
-    let is : List I64 := Shared.get indices in
+    let is : List I64 := indices in
     let pre := String.concat "getelementptr " (String.concat (show_llvm_value_typed bits base)
         (String.concat ", " (I64.to_string (list_i64_len is)))) in
     join_gep_indices pre is
@@ -1055,14 +1055,14 @@ def join_strs (xs : List String) : String :=
 
 #[partial]
 def emit_functions (bits : I64) (fs : List LLVMFunction) (dbg_refs : List (Pair String DbgFuncRefs)) : String :=
-    String.concat_list (List.reverse (emit_functions_go bits fs (Shared.of dbg_refs) List.empty))
+    String.concat_list (List.reverse (emit_functions_go bits fs (dbg_refs) List.empty))
 
 #[partial]
 def emit_functions_go (bits : I64) (fs : List LLVMFunction)
     (dbg_refs : Shared (List (Pair String DbgFuncRefs))) (acc : List String) : List String := match fs {
     List.empty => acc,
     List.cons f rest =>
-        let text := String.concat (emit_function bits f (Shared.get dbg_refs)) "\n" in
+        let text := String.concat (emit_function bits f (dbg_refs)) "\n" in
         emit_functions_go bits rest dbg_refs (List.cons text acc),
 }
 
@@ -1173,7 +1173,7 @@ def module_prefix_of (fn_name : String) : Option String :=
 def module_file_ref (file_refs : Shared (HashMap String I64)) (fn_name : String) : I64 :=
     match module_prefix_of fn_name {
         Option.some prefix =>
-            match str_map_lookup prefix (Shared.get file_refs) {
+            match str_map_lookup prefix (file_refs) {
                 Option.some id => id,
                 Option.none => 3,
             },
@@ -1260,15 +1260,15 @@ def collect_marker_locs_instrs (instrs : List LLVMInstruction) (acc : List DbgLo
 #[partial]
 def collect_marker_loc (i : LLVMInstruction) (acc : List DbgLoc) : List DbgLoc := match i {
     LLVMInstruction.loc_marker loc =>
-        if dbg_loc_list_has (Shared.of acc) loc then acc else List.append acc (List.cons loc List.empty),
+        if dbg_loc_list_has (acc) loc then acc else List.append acc (List.cons loc List.empty),
     _ => acc,
 }
 
 #[partial]
-def dbg_loc_list_has (locs : Shared (List DbgLoc)) (loc : DbgLoc) : Bool := match Shared.get locs {
+def dbg_loc_list_has (locs : Shared (List DbgLoc)) (loc : DbgLoc) : Bool := match locs {
     List.empty => false,
     List.cons l rest =>
-        if String.beq (dbg_loc_key l) (dbg_loc_key loc) then true else dbg_loc_list_has (Shared.of rest) loc,
+        if String.beq (dbg_loc_key l) (dbg_loc_key loc) then true else dbg_loc_list_has (rest) loc,
 }
 
 /// Assign one `!DILocation` ID per distinct location, all scoped to this
@@ -1340,7 +1340,7 @@ def emit_debug_metadata (source_path : String) (files : List (Pair String String
             let preamble := show_debug_preamble filename directory in
             match intern_module_files files source_path {
                 { refs := file_refs, text := file_text, next_id := files_next } =>
-                    match build_dbg_refs functions files_next (Shared.of file_refs) {
+                    match build_dbg_refs functions files_next (file_refs) {
                         Pair.pair refs body => Pair.pair refs (String.concat (String.concat preamble file_text) body),
                     },
             },
@@ -1580,10 +1580,10 @@ def test_build_loc_nodes_dedups_and_numbers : Bool :=
             // Two lookups in one map: the handle makes the second mention a
             // borrow; the pair binder's type is the constructor's `A`, so the
             // affine walk cannot name it as `HashMap String String`.
-            let refs : Shared (HashMap String String) := Shared.of m in
-            match str_map_lookup "5:9" (Shared.get refs) {
+            let refs : Shared (HashMap String String) := m in
+            match str_map_lookup "5:9" (refs) {
                 Option.some s1 =>
-                    match str_map_lookup "6:5" (Shared.get refs) {
+                    match str_map_lookup "6:5" (refs) {
                         Option.some s2 =>
                             // Exact text, not a substring check: `check_contains`
                             // lives in `emit.mo`, which imports this file, and

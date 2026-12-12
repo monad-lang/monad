@@ -2644,15 +2644,15 @@ def compile_cubical_ir (c : CodegenCtx) (cub_ : Cubical) : CompileResult :=
 // ── View bind fusion (view-types P2) ────────────────────────────────
 //
 // A read used to cost three allocations: `RawIO.io`, `IO.mk`, and the
-// `Pair` C builds in `view_get_impl`. When a `let`'s initializer IS one
+// `Pair` C builds in `view_copy_impl`. When a `let`'s initializer IS one
 // of the four `Cell` accessors and the continuation is the shape that
 // consumes the result without boxing, the binding is lowered DIRECTLY
 // here: the payload comes back as one i64 word (`monad_view_payload`)
-// and the handle is passed through unchanged -- `view_get_impl` returns
+// and the handle is passed through unchanged -- `view_copy_impl` returns
 // the very word it was given, which is what makes a single i64 result
 // enough for both halves of the pair.
 //
-// The source shape is the pure `let x := Cell.get c in body`: the accessors
+// The source shape is the pure `let x := Cell.copy c in body`: the accessors
 // are pure linear mutations (the native mutates only the handle it consumes
 // and returns, so there is nothing for `IO` to track), and a `let` is the
 // parser's `app (lam x ?) body`. Before 2026-11-25 the accessors returned
@@ -2665,11 +2665,11 @@ def compile_cubical_ir (c : CodegenCtx) (cub_ : Cubical) : CompileResult :=
 // Rust host interprets that path).
 //
 // The accessor head is matched by its RESOLVED symbol
-// (`init.view::Cell.get`, ...), not a bare name, so a user def that
-// happens to spell `Cell.get` can never trigger fusion.
+// (`init.view::Cell.copy`, ...), not a bare name, so a user def that
+// happens to spell `Cell.copy` can never trigger fusion.
 
 type ViewBindOp {
-    view_get,
+    view_copy,
     view_new,
     view_set,
     view_free,
@@ -2700,7 +2700,7 @@ struct ViewOperands {
 
 #[partial]
 def view_op_of_name (name : String) : Option ViewBindOp :=
-    if String.beq name "init.view::Cell.get" then Option.some ViewBindOp.view_get
+    if String.beq name "init.view::Cell.copy" then Option.some ViewBindOp.view_copy
     else if String.beq name "init.view::Cell.new" then Option.some ViewBindOp.view_new
     else if String.beq name "init.view::Cell.set" then Option.some ViewBindOp.view_set
     else if String.beq name "init.view::Cell.free" then Option.some ViewBindOp.view_free
@@ -2727,7 +2727,7 @@ def view_accessor_of (t : Term) : Option ViewAccessorCall :=
     }
 
 /// `app (lam x => body) <accessor call>` -- the parser's desugaring of a
-/// PURE `let x := Cell.get c in body` (`lang/parser.mo`'s `let_term_body`).
+/// PURE `let x := Cell.copy c in body` (`lang/parser.mo`'s `let_term_body`).
 /// The accessor's result is not `IO`, so there is no bind head to peel;
 /// everything after the plan is built (`compile_view_bind_db`) is the same.
 def view_let_plan (fun : Term) (arg : Term) : Option ViewBindPlan :=
@@ -2749,7 +2749,7 @@ def view_let_plan (fun : Term) (arg : Term) : Option ViewBindPlan :=
 /// The last `n` terms of `xs`. The accessor's spine carries its
 /// dictionary arguments BEFORE the source arguments (`[Copy A]` is
 /// resolved to a dictionary VALUE and passed first -- see the emitted
-/// `init.view::Cell.get(i64 <dict>, i64 <cell>)`), so the operands this
+/// `init.view::Cell.copy(i64 <dict>, i64 <cell>)`), so the operands this
 /// fusion needs are always a suffix.
 #[partial]
 def view_last_n_terms (n : I64) (xs : List Term) : List Term :=
@@ -2767,7 +2767,7 @@ def view_first_n_terms (n : I64) (xs : List Term) : List Term :=
 #[partial]
 def view_operands (op : ViewBindOp) (args : List Term) : Option ViewOperands :=
     match op {
-        ViewBindOp.view_get => view_one_cell (view_last_n_terms 1 args),
+        ViewBindOp.view_copy => view_one_cell (view_last_n_terms 1 args),
         ViewBindOp.view_free => view_one_cell (view_last_n_terms 1 args),
         ViewBindOp.view_new => view_one_value (view_last_n_terms 1 args),
         ViewBindOp.view_set => view_cell_and_value (view_last_n_terms 2 args),
@@ -3017,10 +3017,10 @@ def compile_view_free_bind_db (c : CodegenCtx) (cell : Term) (binder : Binder) (
     }
 
 /// `get`: read the payload with `monad_view_payload`, pass the handle
-/// through unchanged (the invariant `view_get_impl` documents), bind the
+/// through unchanged (the invariant `view_copy_impl` documents), bind the
 /// two pattern variables, and inline the arm.
 #[partial]
-def compile_view_get_bind_db (c : CodegenCtx) (cell : Term) (arm : ViewPairArm) : Option CompileResult :=
+def compile_view_copy_bind_db (c : CodegenCtx) (cell : Term) (arm : ViewPairArm) : Option CompileResult :=
     let seq := compile_spine_args c (List.cons cell List.empty) in
     match fresh_temp seq.ctx {
         CtxStrPair.mk ctx_call temp =>
@@ -3051,11 +3051,11 @@ def compile_view_bind_db (c : CodegenCtx) (plan : ViewBindPlan) : Option Compile
                     match ops {
                         { cell, value } =>
                             match op {
-                                ViewBindOp.view_get =>
+                                ViewBindOp.view_copy =>
                                     match cell {
                                         Option.some cell_arg =>
                                             match view_pair_arm c body binder {
-                                                Option.some arm => compile_view_get_bind_db c cell_arg arm,
+                                                Option.some arm => compile_view_copy_bind_db c cell_arg arm,
                                                 Option.none => Option.none,
                                             },
                                         Option.none => Option.none,

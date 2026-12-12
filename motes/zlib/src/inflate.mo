@@ -173,7 +173,7 @@ def count_lengths (lengths : Shared (Buf I64)) (start : I64) (n : I64)
         then count_lengths lengths start n counts (I64.add i 1i64) max
         else do {
             let c : I64 := Buf.get_i64 counts len;
-            let _ <- Buf.set_i64 (Shared.get counts) len (I64.add c 1i64);
+            let _ <- Buf.set_i64 (counts) len (I64.add c 1i64);
             let max2 : I64 := if I64.lt max len then len else max;
             count_lengths lengths start n counts (I64.add i 1i64) max2
         }
@@ -187,7 +187,7 @@ def fill_next_code (counts : Shared (Buf I64)) (nc : Shared (Buf I64)) (len : I6
     else do {
         let c : I64 := Buf.get_i64 counts (I64.sub len 1i64);
         let code2 : I64 := I64.shl (I64.add code c) 1i64;
-        let _ <- Buf.set_i64 (Shared.get nc) len code2;
+        let _ <- Buf.set_i64 (nc) len code2;
         fill_next_code counts nc (I64.add len 1i64) code2
     }
 
@@ -197,7 +197,7 @@ def fill_entries (tab : Shared (Buf I64)) (j : I64) (step : I64) (size : I64) (e
     if I64.lt (I64.sub size 1i64) j
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_i64 (Shared.get tab) j entry;
+        let _ <- Buf.set_i64 (tab) j entry;
         fill_entries tab (I64.add j step) step size entry
     }
 
@@ -212,7 +212,7 @@ def fill_codes (lengths : Shared (Buf I64)) (start : I64) (n : I64) (nc : Shared
         then fill_codes lengths start n nc tab size (I64.add i 1i64)
         else do {
             let c : I64 := Buf.get_i64 nc len;
-            let _ <- Buf.set_i64 (Shared.get nc) len (I64.add c 1i64);
+            let _ <- Buf.set_i64 (nc) len (I64.add c 1i64);
             let rev : I64 := reverse_bits c len;
             let step : I64 := I64.shl 1i64 len;
             let entry : I64 := I64.add (I64.shl len 16i64) i;
@@ -223,14 +223,14 @@ def fill_codes (lengths : Shared (Buf I64)) (start : I64) (n : I64) (nc : Shared
 
 def build_table (lengths : Shared (Buf I64)) (start : I64) (n : I64) : IO (ZlibHuf) := do {
     let counts_b <- Buf.new_i64 16i64;
-    let counts : Shared (Buf I64) := Shared.of counts_b;
+    let counts : Shared (Buf I64) := counts_b;
     let max <- count_lengths lengths start n counts 0i64 0i64;
     let nc_b <- Buf.new_i64 16i64;
-    let nc : Shared (Buf I64) := Shared.of nc_b;
+    let nc : Shared (Buf I64) := nc_b;
     let _ <- fill_next_code counts nc 1i64 0i64;
     let size : I64 := if I64.lt max 1i64 then 1i64 else I64.shl 1i64 max;
     let tab_b <- Buf.new_i64 size;
-    let tab : Shared (Buf I64) := Shared.of tab_b;
+    let tab : Shared (Buf I64) := tab_b;
     let _ <- fill_codes lengths start n nc tab size 0i64;
     let h : ZlibHuf := { table := tab, maxbits := max };
     IO.pure h
@@ -276,7 +276,7 @@ def fill_fixed_lit (s : Shared (Buf I64)) (i : I64) : IO Unit :=
             else if I64.lt i 256i64 then 9i64
             else if I64.lt i 280i64 then 7i64
             else 8i64;
-        let _ <- Buf.set_i64 (Shared.get s) i len;
+        let _ <- Buf.set_i64 (s) i len;
         fill_fixed_lit s (I64.add i 1i64)
     }
 
@@ -285,20 +285,20 @@ def fill_fixed_dist (s : Shared (Buf I64)) (i : I64) : IO Unit :=
     if I64.lt 31i64 i
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_i64 (Shared.get s) i 5i64;
+        let _ <- Buf.set_i64 (s) i 5i64;
         fill_fixed_dist s (I64.add i 1i64)
     }
 
 def fixed_lit_lengths : IO (Shared (Buf I64)) := do {
     let b <- Buf.new_i64 288i64;
-    let s : Shared (Buf I64) := Shared.of b;
+    let s : Shared (Buf I64) := b;
     let _ <- fill_fixed_lit s 0i64;
     IO.pure s
 }
 
 def fixed_dist_lengths : IO (Shared (Buf I64)) := do {
     let b <- Buf.new_i64 32i64;
-    let s : Shared (Buf I64) := Shared.of b;
+    let s : Shared (Buf I64) := b;
     let _ <- fill_fixed_dist s 0i64;
     IO.pure s
 }
@@ -343,7 +343,7 @@ def run_stored (st : ZlibInflState) (remaining : I64) : IO ZlibInflState :=
         else if I64.lt sb.state.out_cap sb.state.out_pos
         then IO.pure (bad sb.state)
         else do {
-            let _ <- Buf.set_u8 (Shared.get sb.state.out) sb.state.out_pos (byte_of sb.value);
+            let _ <- Buf.set_u8 (sb.state.out) sb.state.out_pos (byte_of sb.value);
             let st2 : ZlibInflState := { sb.state with out_pos := I64.add sb.state.out_pos 1i64 };
             run_stored st2 (I64.sub remaining 1i64)
         }
@@ -379,7 +379,7 @@ def copy_match (st : ZlibInflState) (distance : I64) (length : I64) : IO ZlibInf
     then IO.pure (bad st)
     else do {
         let b : U8 := Buf.get_u8 st.out (I64.sub st.out_pos distance);
-        let _ <- Buf.set_u8 (Shared.get st.out) st.out_pos b;
+        let _ <- Buf.set_u8 (st.out) st.out_pos b;
         let st2 : ZlibInflState := { st with out_pos := I64.add st.out_pos 1i64 };
         copy_match st2 distance (I64.sub length 1i64)
     }
@@ -401,7 +401,7 @@ def run_codes (st : ZlibInflState) (lit : ZlibHuf) (dist : ZlibHuf) : IO ZlibInf
             if I64.lt step.state.out_cap step.state.out_pos
             then IO.pure (bad step.state)
             else do {
-                let _ <- Buf.set_u8 (Shared.get step.state.out) step.state.out_pos
+                let _ <- Buf.set_u8 (step.state.out) step.state.out_pos
                     (byte_of step.sym);
                 let st2 : ZlibInflState := {
                     step.state with out_pos := I64.add step.state.out_pos 1i64 };
@@ -446,7 +446,7 @@ def read_cl_lengths (st : ZlibInflState) (cl : Shared (Buf I64)) (hclen : I64) (
         then IO.pure step.state
         else do {
             let slot : I64 := Array.get_or cl_order i 0i64;
-            let _ <- Buf.set_i64 (Shared.get cl) slot step.value;
+            let _ <- Buf.set_i64 (cl) slot step.value;
             read_cl_lengths step.state cl hclen (I64.add i 1i64)
         }
 
@@ -461,7 +461,7 @@ def fill_lengths (st : ZlibInflState) (lens : Shared (Buf I64)) (total : I64) (i
     else if I64.lt (I64.sub count 1i64) 0i64
     then IO.pure st
     else do {
-        let _ <- Buf.set_i64 (Shared.get lens) i value;
+        let _ <- Buf.set_i64 (lens) i value;
         fill_lengths st lens total (I64.add i 1i64) value (I64.sub count 1i64)
     }
 
@@ -480,7 +480,7 @@ def read_lengths (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Shared (Buf I64
         then IO.pure step.state
         else if I64.lt step.sym 16i64
         then do {
-            let _ <- Buf.set_i64 (Shared.get lens) i step.sym;
+            let _ <- Buf.set_i64 (lens) i step.sym;
             read_lengths cl_huf step.state lens total (I64.add i 1i64) step.sym
         }
         else if I64.beq step.sym 16i64
@@ -525,7 +525,7 @@ def dynamic_block (st : ZlibInflState) : IO ZlibInflState := do {
     then IO.pure h3.state
     else do {
         let cl_b <- Buf.new_i64 19i64;
-        let cl : Shared (Buf I64) := Shared.of cl_b;
+        let cl : Shared (Buf I64) := cl_b;
         let after_cl <- read_cl_lengths h3.state cl hclen 0i64;
         if after_cl.err
         then IO.pure after_cl
@@ -533,7 +533,7 @@ def dynamic_block (st : ZlibInflState) : IO ZlibInflState := do {
             let cl_huf <- build_table cl 0i64 19i64;
             let total : I64 := I64.add hlit hdist;
             let lens_b <- Buf.new_i64 total;
-            let lens : Shared (Buf I64) := Shared.of lens_b;
+            let lens : Shared (Buf I64) := lens_b;
             let after_lens <- read_lengths cl_huf after_cl lens total 0i64 (-1i64);
             if after_lens.err
             then IO.pure after_lens
@@ -658,7 +658,7 @@ def inflate_body (zdata : Shared (Buf U8)) (zlen : I64) (out : Shared (Buf U8))
 pub def zlib_uncompress (zdata : Shared (Buf U8)) (zlen : I64) (out_size : I64)
     : IO (Result String (Shared (Buf U8))) := do {
     let out_b <- Buf.new_u8 out_size;
-    let out : Shared (Buf U8) := Shared.of out_b;
+    let out : Shared (Buf U8) := out_b;
     let r <- inflate_into zdata zlen out out_size;
     match r {
         Result.err e => IO.pure (Result.err e),

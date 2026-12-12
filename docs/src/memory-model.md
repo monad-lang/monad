@@ -111,15 +111,15 @@ and there is no `IO`/`RawIO` wrapper (AGENTS.md, "a mutation through a
 linearly-owned value is not an effect").
 
 ```monad
-use init::view {Cell}
+use init::view {Cell, View.copy}
 
 def main (_args : List String) : IO Unit :=
     let c0 := Cell.new 41 in
-    let p := Cell.get c0 in
+    let p := View.copy c0 in
     match p {
         Pair.pair x c1 =>
             let c2 := Cell.set c1 (I64.add x 1) in
-            let p2 := Cell.get c2 in
+            let p2 := View.copy c2 in
             match p2 {
                 Pair.pair y c3 =>
                     let _ := Cell.free c3 in

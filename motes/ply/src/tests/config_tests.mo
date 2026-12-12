@@ -286,9 +286,9 @@ def test_earlier_layer_survives_where_unshadowed : Bool :=
         Config.parse "[keys.normal]\n\"y\" = \"yank\"\n" "project" in
     let both : Config := Config.merge global project in
     let layered : Shared (List Binding) :=
-        Shared.of (List.append Keymap.default_bindings (cf_rows both)) in
-    cf_resolves (Shared.get layered) "normal" "x" "select_all"
-        && cf_resolves (Shared.get layered) "normal" "y" "yank"
+        (List.append Keymap.default_bindings (cf_rows both)) in
+    cf_resolves (layered) "normal" "x" "select_all"
+        && cf_resolves (layered) "normal" "y" "yank"
 
 /// Does the table resolve `spec` (in `mode`) to `command`?
 def cf_resolves (bindings : List Binding) (mode : String) (spec : String) (command : String) : Bool :=
@@ -373,14 +373,14 @@ def cf_span_of (st : EditorState) : String :=
 /// The primary selection's head, rendered.
 def cf_head_of (sel : Selections) : String :=
     match Selections.primary_sel sel {
-        Option.some s => cf_sel_span (Shared.of s),
+        Option.some s => cf_sel_span (s),
         Option.none => "<none>"
     }
 
 /// One selection's two ends, from one handle (both accessors read it).
 def cf_sel_span (s : Shared Selection) : String :=
-    I64.to_string (Selection.start (Shared.get s))
-        ++ ".." ++ I64.to_string (Selection.stop (Shared.get s))
+    I64.to_string (Selection.start (s))
+        ++ ".." ++ I64.to_string (Selection.stop (s))
 
 /// The document's selections.
 /// THE CARET IS THE STATE'S now (Phase 8): see `commands_tests`' twin.
@@ -471,9 +471,9 @@ def test_unknown_command_is_reported : Bool :=
     let c : Config := Config.parse "[keys.normal]\n\"x\" = \"no_such_command\"\n" "config.toml" in
     let known : List Command := List.cons (cf_command "select_all") List.empty in
     let problems : Shared (List String) :=
-        Shared.of (unknown_commands (cf_rows c) known "config.toml") in
-    Bool.and (I64.beq (List.length (Shared.get problems)) 1)
-        (String.contains (cf_first_of (Shared.get problems)) "no command: no_such_command")
+        (unknown_commands (cf_rows c) known "config.toml") in
+    Bool.and (I64.beq (List.length (problems)) 1)
+        (String.contains (cf_first_of (problems)) "no command: no_such_command")
 
 /// A KNOWN NAME IS NOT REPORTED -- the other half, so the check cannot pass by
 /// reporting everything.
@@ -545,9 +545,9 @@ def test_lsp_table_is_read : Bool :=
         Option.none => false,
         // ONE HANDLE: the record is read twice (its program, its arguments).
         Option.some lsp =>
-            let shared : Shared LspCommand := Shared.of lsp in
-            Bool.and (String.beq (LspCommand.command_of (Shared.get shared)) "monad-lsp")
-                (String.beq (cf_strings (LspCommand.args_of (Shared.get shared))) "--stdio")
+            let shared : Shared LspCommand := lsp in
+            Bool.and (String.beq (LspCommand.command_of (shared)) "monad-lsp")
+                (String.beq (cf_strings (LspCommand.args_of (shared))) "--stdio")
     }
 
 /// `args` IS OPTIONAL, so the common single-program case is one line.

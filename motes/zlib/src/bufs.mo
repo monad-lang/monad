@@ -18,11 +18,11 @@ use std::buf {Buf, Buf.get_u8, Buf.length, Buf.new_u8, Buf.set_u8}
 /// uses of an affine `List U8`. A `Shared` handle makes the second a read of
 /// the same value rather than a second move (`Shared.of` is a borrow).
 pub def list_to_buf (xs : List U8) : IO (Shared (Buf U8)) := do {
-    let shared : Shared (List U8) := Shared.of xs;
-    let n : I64 := List.length (Shared.get shared);
+    let shared : Shared (List U8) := xs;
+    let n : I64 := List.length (shared);
     let b <- Buf.new_u8 n;
-    let s := Shared.of b;
-    let _ <- list_to_buf_go s (Shared.get shared) 0i64;
+    let s := b;
+    let _ <- list_to_buf_go s (shared) 0i64;
     IO.pure s
 }
 
@@ -31,7 +31,7 @@ def list_to_buf_go (s : Shared (Buf U8)) (xs : List U8) (i : I64) : IO Unit :=
     match xs {
         List.empty => IO.pure Unit.unit,
         List.cons x rest => do {
-            let _ <- Buf.set_u8 (Shared.get s) i x;
+            let _ <- Buf.set_u8 (s) i x;
             list_to_buf_go s rest (I64.add i 1i64)
         },
     }

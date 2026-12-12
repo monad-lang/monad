@@ -84,5 +84,5 @@ def test_suit_copy_grants_omega : Bool :=
 #[test]
 def test_suit_clone : Bool :=
     let s : Suit := Suit.number 7 in
-    let c : Suit := Clone.clone (Shared.of s) in
+    let c : Suit := Clone.clone (s) in
     c == s && c == Suit.number 7

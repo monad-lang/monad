@@ -91,8 +91,8 @@ pub def Headers.empty : Headers :=
 /// when it rebuilds a response).
 pub instance Clone Headers {
     def clone (h : Shared Headers) : Headers :=
-        match Shared.get h {
-            Headers.headers pairs => Headers.headers (Clone.clone (Shared.of pairs))
+        match h {
+            Headers.headers pairs => Headers.headers (Clone.clone (pairs))
         }
 }
 

@@ -24,7 +24,7 @@ def axpy_clamped (a : I64) (x : I64) (y : I64) : I64 :=
 #[kernel]
 def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (n : I64) (xn : I64) (yn : I64) (a : F32) : IO (Buf F32) := do {
-    let _u <- saxpy_loop (Shared.of dst) (Shared.of x) (Shared.of y) 0 n a;
+    let _u <- saxpy_loop (dst) (x) (y) 0 n a;
     IO.pure dst
 }
 
@@ -35,7 +35,7 @@ def saxpy_loop (dst : Shared (Buf F32)) (x : Shared (Buf F32)) (y : Shared (Buf 
     (i : I64) (n : I64) (a : F32) : IO Unit :=
     if I64.lt i n
     then do {
-        let _w <- Buf.set_f32 (Shared.get dst) i
+        let _w <- Buf.set_f32 (dst) i
             (a * Buf.get_f32 x i + Buf.get_f32 y i);
         saxpy_loop dst x y (i + 1) n a
     }
@@ -66,7 +66,7 @@ def repeat_f32 (n : I64) (v : F32) : List F32 :=
 def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64)
     (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) := do {
-    let _u <- matmul_i (Shared.of a) (Shared.of b) (Shared.of c) 0 m n kdim;
+    let _u <- matmul_i (a) (b) (c) 0 m n kdim;
     IO.pure c
 }
 
@@ -98,7 +98,7 @@ def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32)
         let idx := i * n + j;
         let v := Buf.get_f32 c idx
             + Buf.get_f32 a (i * kdim + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (Shared.get c) idx v;
+        let _w <- Buf.set_f32 (c) idx v;
         matmul_k a b c i j (p + 1) n kdim
     }
     else IO.pure Unit.unit

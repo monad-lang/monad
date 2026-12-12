@@ -35,10 +35,10 @@ def test_parse_unknown_names_the_choices : Bool :=
         Result.err e =>
             // `String.contains` takes its haystack by value; a shared view
             // keeps the three probes to one read of an affine string.
-            let se : Shared String := Shared.of e in
-            Bool.and (String.contains (Shared.get se) "oak-mmon")
-                (Bool.and (String.contains (Shared.get se) "bin")
-                    (String.contains (Shared.get se) "oak-moon")),
+            let se : Shared String := e in
+            Bool.and (String.contains (se) "oak-mmon")
+                (Bool.and (String.contains (se) "bin")
+                    (String.contains (se) "oak-moon")),
     }
 
 #[test]

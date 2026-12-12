@@ -53,7 +53,7 @@ def fixture : List U8 := [
 #[cfg {feature := "buf"}]
 def parsed : IO (Result ParseError Elf) := do {
     let buf := Buf.of_list_own fixture;
-    let bytes : Bytes := Bytes.of_buf (Shared.of buf);
+    let bytes : Bytes := Bytes.of_buf (buf);
     return (parse bytes)
 }
 
@@ -120,7 +120,7 @@ def ph_matches (phs : List ProgramHeader) : Bool :=
 #[test]
 def test_truncated_file_fails : IO Bool := do {
     let buf := Buf.of_list_own [0x7Fu8, 0x45u8, 0x4Cu8, 0x46u8];
-    let bytes : Bytes := Bytes.of_buf (Shared.of buf);
+    let bytes : Bytes := Bytes.of_buf (buf);
     return (match parse bytes {
         Result.err _ => true,
         Result.ok _ => false
@@ -132,7 +132,7 @@ def test_truncated_file_fails : IO Bool := do {
 #[test]
 def test_bad_magic_fails : IO Bool := do {
     let buf := Buf.of_list_own [1u8, 2u8, 3u8, 4u8];
-    let bytes : Bytes := Bytes.of_buf (Shared.of buf);
+    let bytes : Bytes := Bytes.of_buf (buf);
     return (match parse bytes {
         Result.err e => I64.beq (ParseError.error_offset e) 0,
         Result.ok _ => false
@@ -185,7 +185,7 @@ def named_fixture : List U8 := [
 #[cfg {feature := "buf"}]
 def parse_named : IO (Result ParseError Elf) := do {
     let buf := Buf.of_list_own named_fixture;
-    let bytes : Bytes := Bytes.of_buf (Shared.of buf);
+    let bytes : Bytes := Bytes.of_buf (buf);
     return (parse bytes)
 }
 
@@ -240,7 +240,7 @@ def test_text_section_name : IO Bool := do {
 #[test]
 def test_scan_counts_within_a_bounded_span : IO Bool := do {
     let buf := Buf.of_list_own [1u8, 1u8, 1u8, 0u8, 1u8, 1u8];
-    let base : Bytes := Bytes.of_buf (Shared.of buf);
+    let base : Bytes := Bytes.of_buf (buf);
     let span : Bytes := Bytes.at base 1 4;
     let n : I64 := Input.input_scan (fn (x : U8) => U8.beq x 1u8) span;
     return (I64.beq n 2)

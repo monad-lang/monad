@@ -74,11 +74,11 @@ def append_line (path : String) (line : String) : IO Unit := do {
             // affine rule counts as two uses. A `Shared` handle is the
             // documented idiom for exactly this shape -- `std`'s own
             // `IO.write_all` shares the stream the same way.
-            let sh := Shared.of s;
+            let sh := s;
             let buf := ByteBuf.of_string_own line;
-            let _ <- Stream.write (Shared.get sh) buf;
+            let _ <- Stream.write (sh) buf;
             let _ := ByteBuf.free_own buf;
-            Stream.close (Shared.get sh)
+            Stream.close (sh)
         },
     }
 }

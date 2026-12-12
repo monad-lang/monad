@@ -54,9 +54,9 @@ pub struct ChapterBody {
 /// Render one chapter's markdown. `stem` names the chapter when it has no
 /// heading. Pure: the IO layer only reads and writes.
 pub def Site.chapter_body (stem : String) (src : String) : ChapterBody :=
-    let doc : Shared Markdown.Document := Shared.of (Markdown.parse_with Markdown.site_options src) in
-    with_toc (chapter_title stem (Shared.get doc))
-        (Passes.dup_nodes (Passes.chapter (Markdown.to_html_nodes_with chapter_html_options (Shared.get doc))))
+    let doc : Shared Markdown.Document := (Markdown.parse_with Markdown.site_options src) in
+    with_toc (chapter_title stem (doc))
+        (Passes.dup_nodes (Passes.chapter (Markdown.to_html_nodes_with chapter_html_options (doc))))
 
 def with_toc (title : String) (nodes : Pair (List Html.Node) (List Html.Node)) : ChapterBody :=
     match nodes {
@@ -354,11 +354,11 @@ pub instance Copy SiteSpec {
 /// Build the site in acorn's own chrome, without extra pages; returns the
 /// number of files written (a copied directory counts once).
 pub def Site.build (cfg : SiteConfig) : IO (Result String I64) :=
-    Site.build_with cfg (Shared.of (Shell.default cfg)) List.empty
+    Site.build_with cfg ((Shell.default cfg)) List.empty
 
 /// Build the site in the caller's chrome, appending its extra pages.
 pub def Site.build_with (cfg : SiteConfig) (shell : Shared Shell) (extra : List Built) : IO (Result String I64) := do {
-    let spec : SiteSpec := { shell := shell, extra := Shared.of extra };
+    let spec : SiteSpec := { shell := shell, extra := extra };
     let made <- mkdir_p cfg.out_dir;
     match made {
         Result.err e => return (Result.err e),
@@ -473,8 +473,8 @@ def read_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) : IO (Re
 }
 
 def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (summary : String) : IO (Result String I64) := do {
-    let entries : Shared (List NavEntry) := Shared.of (Summary.parse summary);
-    let loaded <- load_all dirs (Site.with_neighbours Option.none (Summary.chapters (Shared.get entries))) List.empty;
+    let entries : Shared (List NavEntry) := (Summary.parse summary);
+    let loaded <- load_all dirs (Site.with_neighbours Option.none (Summary.chapters (entries))) List.empty;
     match loaded {
         Result.err e => return (Result.err e),
         Result.ok ls => gate_then_write cfg.out_dir (site_pages cfg spec entries ls),
@@ -484,11 +484,11 @@ def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (s
 /// Every page of the book: the chapters, `print.html` and `404.html`, then
 /// the caller's extra pages.
 def site_pages (cfg : SiteConfig) (spec : SiteSpec) (entries : Shared (List NavEntry)) (ls : List Loaded) : List Built :=
-    let index_stem : String := first_stem (Summary.chapters (Shared.get entries)) in
+    let index_stem : String := first_stem (Summary.chapters (entries)) in
     let chapters : List Built :=
         List.map (built_chapter cfg spec.shell entries index_stem) (with_print cfg.title (List.map render_loaded ls)) in
     List.append chapters
-        (List.cons (built_not_found cfg spec.shell entries index_stem) (Shared.get spec.extra))
+        (List.cons (built_not_found cfg spec.shell entries index_stem) (spec.extra))
 
 /// Write the pages only when no internal link is broken. The gate reads whole
 /// documents: the shell's header, sidebar and pager links as well as the body.
@@ -505,11 +505,11 @@ def gate_then_write (out : String) (pages : List Built) : IO (Result String I64)
 /// page's parent directory first: a caller's paths may name subdirectories
 /// (`motes/docs/<mote>/<mod>.html`) that nothing else made.
 pub def Site.write_pages (out : String) (pages : List Built) : IO (Result String I64) :=
-    let all : Shared (List Built) := Shared.of pages in
-    match first_duplicate_path (Shared.get all) List.empty {
+    let all : Shared (List Built) := pages in
+    match first_duplicate_path (all) List.empty {
         Option.some p => return (Result.err (String.concat "duplicate output path: " p)),
         Option.none =>
-            match unzip (List.map scan_built (Shared.get all)) {
+            match unzip (List.map scan_built (all)) {
                 Pair.pair links built =>
                     match Links.broken links {
                         List.empty => write_pages_mkdir out built,
@@ -523,11 +523,11 @@ pub def Site.write_pages (out : String) (pages : List Built) : IO (Result String
 /// its directories, and a caller's pages usually share a few parents, so
 /// the count stays small.
 def write_pages_mkdir (out : String) (built : List Built) : IO (Result String I64) := do {
-    let shared : Shared (List Built) := Shared.of built;
+    let shared : Shared (List Built) := built;
     let made <- mkdir_p out;
     match made {
         Result.err e => return (Result.err e),
-        Result.ok _ => mkdir_parents out (parent_dirs out (Shared.get shared) List.empty) (Shared.get shared),
+        Result.ok _ => mkdir_parents out (parent_dirs out (shared) List.empty) (shared),
     }
 }
 
@@ -580,8 +580,8 @@ def add_one_parent (out : String) (p : String) (seen : List String) : List Strin
         let full : String := String.concat out (String.concat "/" dir) in
         // The membership test borrows `seen`; the store below is a move of
         // the owner, not of a view (`borrowed_value_escapes`).
-        let shared : Shared (List String) := Shared.of seen in
-        if List.any (fn (q : String) => String.beq q full) (Shared.get shared)
+        let shared : Shared (List String) := seen in
+        if List.any (fn (q : String) => String.beq q full) (shared)
         then seen
         else List.cons full seen
 
@@ -600,10 +600,10 @@ def duplicate_for_page (b : Built) (rest : List Built) (seen : List String) : Op
         { paths, .. } =>
             match Passes.dup_list paths {
                 Pair.pair for_check for_seen =>
-                    let shared : Shared (List String) := Shared.of seen in
-                    match first_duplicate_in for_check (Shared.get shared) {
+                    let shared : Shared (List String) := seen in
+                    match first_duplicate_in for_check (shared) {
                         Option.some p => Option.some p,
-                        Option.none => first_duplicate_path rest (List.append for_seen (Shared.get shared)),
+                        Option.none => first_duplicate_path rest (List.append for_seen (shared)),
                     },
             },
     }
@@ -614,8 +614,8 @@ def first_duplicate_in (paths : List String) (seen : List String) : Option Strin
     match paths {
         List.empty => Option.none,
         List.cons p rest =>
-            let shared : Shared (List String) := Shared.of seen in
-            let hit : Bool := List.any (fn (q : String) => String.beq q p) (Shared.get shared) in
+            let shared : Shared (List String) := seen in
+            let hit : Bool := List.any (fn (q : String) => String.beq q p) (shared) in
             if hit
             then Option.some p
             else first_duplicate_in rest (List.cons p seen),

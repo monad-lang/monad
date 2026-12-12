@@ -179,8 +179,8 @@ pub def Rtc.send (p : RtcPeer) (label : String) (d : RtcData) : IO (Result Strin
 pub def Rtc.send_bytes (p : RtcPeer) (label : String) (bytes : List U8)
     (is_binary : I64) : IO (Result String Unit) := do {
     let buf <- ByteBuf.of_list bytes;
-    let sb := Shared.of buf;
-    let ok <- IO.mk (rtc_send_raw p label (Shared.get sb) is_binary);
+    let sb := buf;
+    let ok <- IO.mk (rtc_send_raw p label (sb) is_binary);
     let _ <- ByteBuf.free buf;
     if I64.beq ok 0i64
     then IO.pure (Result.err "no open data channel with that label")
@@ -335,14 +335,14 @@ def Rtc.take_bytes (p : RtcPeer) : IO (List U8) := do {
     }
     else do {
         let buf <- ByteBuf.alloc n;
-        let sb := Shared.of buf;
+        let sb := buf;
         // The buffer is EXACTLY the peeked length and `rtc_read` clamps its
         // copy to the buffer it is given, so `n` is the whole payload and
         // `to_list`'s own clamp makes an over-large read impossible -- the
         // same contract `WebSocket.read_bytes` relies on. The call's return
         // (the entry's kind) is not needed: the caller already read it.
-        let _ <- IO.mk (rtc_read_raw p (Shared.get sb));
-        let bytes <- ByteBuf.to_list (Shared.get sb) n;
+        let _ <- IO.mk (rtc_read_raw p (sb));
+        let bytes <- ByteBuf.to_list (sb) n;
         let _ <- ByteBuf.free buf;
         IO.pure bytes
     }
@@ -352,8 +352,8 @@ def Rtc.take_bytes (p : RtcPeer) : IO (List U8) := do {
 /// entry whose columns were already read still needs exactly one call.
 def Rtc.take (p : RtcPeer) : IO Unit := do {
     let buf <- ByteBuf.alloc 1i64;
-    let sb := Shared.of buf;
-    let _ <- IO.mk (rtc_read_raw p (Shared.get sb));
+    let sb := buf;
+    let _ <- IO.mk (rtc_read_raw p (sb));
     ByteBuf.free buf
 }
 

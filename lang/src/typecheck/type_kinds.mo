@@ -1,8 +1,9 @@
-/// Type-level multiplicity kinds: `#[linear]` and `#[proof]` inductives.
+/// Type-level multiplicity kinds: `#[linear]`, `#[proof]` and `#[opaque]`
+/// inductives.
 ///
 /// Part of the view-types milestone (`plans/type-system/view-types.md`)
-/// and the QTT `#[linear]` item (`quantitative-types.md` Phase 7). Both
-/// are ordinary attributes already carried on `Inductive.attrs`, so this
+/// and the QTT `#[linear]` item (`quantitative-types.md` Phase 7). All are
+/// ordinary attributes already carried on `Inductive.attrs`, so this
 /// module is a classifier, not a parser change:
 ///
 /// - `#[linear]` — every binder whose type is this inductive is used
@@ -11,6 +12,9 @@
 /// - `#[proof]` — stronger: every binder is linear, never `Copy`, and the
 ///   type has no run-time representation (in v1 it is also not
 ///   constructible, so no value exists).
+/// - `#[opaque]` — a native-backed type with a WITNESS constructor and no
+///   destructor. Its binders are affine, but a zero-use one LEAKS (nothing
+///   will ever free it), so `linear_unused` fires on it.
 ///
 /// Recognition is by ATTRIBUTE, not by name — the `#[shared]` precedent
 /// (`usage.mo`'s `shared_inductive`). The sets are built once per module
@@ -27,21 +31,24 @@ use lib::scope {scope_data_empty, scope_globals}
 use std::map {HashMap}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 
-/// The two name sets, built once per module.
+/// The three name sets, built once per module.
 pub struct TypeKinds {
     proof : HashMap String Bool,
     linear : HashMap String Bool,
+    opaque : HashMap String Bool,
 }
 
-/// No `#[linear]`/`#[proof]` type in scope. The affine rule's historical
-/// entry points use this so their behaviour is unchanged when no kinds
-/// are involved (e.g. the report's unit tests).
+/// No `#[linear]`/`#[proof]`/`#[opaque]` type in scope. The affine rule's
+/// historical entry points use this so their behaviour is unchanged when no
+/// kinds are involved (e.g. the report's unit tests).
 pub def type_kinds_empty : TypeKinds :=
-    { proof := str_map_empty, linear := str_map_empty }
+    { proof := str_map_empty, linear := str_map_empty, opaque := str_map_empty }
 
 pub def type_kinds_proof (k : TypeKinds) : HashMap String Bool := k.proof
 
 pub def type_kinds_linear (k : TypeKinds) : HashMap String Bool := k.linear
+
+pub def type_kinds_opaque (k : TypeKinds) : HashMap String Bool := k.opaque
 
 /// Scan the scope's inductives once. A struct's synthetic inductive is
 /// included (its attrs are carried by `build_scope_struct`; see that
@@ -61,20 +68,22 @@ pub def type_kinds_linear (k : TypeKinds) : HashMap String Bool := k.linear
 /// Exact resolution through `scope_resolve_name` is the durable fix.
 pub def type_kinds (s : Scope) : TypeKinds :=
     let sd := scope_globals s in
-    type_kinds_go (name_map_values sd.inductives) str_map_empty str_map_empty
+    type_kinds_go (name_map_values sd.inductives) str_map_empty str_map_empty str_map_empty
 
 #[partial]
-def type_kinds_go (inds : List Inductive) (proofs : HashMap String Bool) (linears : HashMap String Bool) : TypeKinds :=
+def type_kinds_go (inds : List Inductive) (proofs : HashMap String Bool) (linears : HashMap String Bool) (opaques : HashMap String Bool) : TypeKinds :=
     match inds {
-        List.empty => { proof := proofs, linear := linears },
+        List.empty => { proof := proofs, linear := linears, opaque := opaques },
         List.cons ind rest =>
             match ind {
                 Inductive.mk name _params _typ _ctors attrs _vis =>
                     if has_attr (Identifier.id "proof") attrs then
-                        type_kinds_go rest (insert_kind_names name proofs) linears
+                        type_kinds_go rest (insert_kind_names name proofs) linears opaques
                     else if has_attr (Identifier.id "linear") attrs then
-                        type_kinds_go rest proofs (insert_kind_names name linears)
-                    else type_kinds_go rest proofs linears,
+                        type_kinds_go rest proofs (insert_kind_names name linears) opaques
+                    else if has_attr (Identifier.id "opaque") attrs then
+                        type_kinds_go rest proofs linears (insert_kind_names name opaques)
+                    else type_kinds_go rest proofs linears opaques,
             },
     }
 
@@ -129,6 +138,14 @@ pub def is_proof_type (k : TypeKinds) (t : Term) : Bool :=
 pub def is_linear_type (k : TypeKinds) (t : Term) : Bool :=
     match kind_head_name t {
         Option.some n => name_known (type_kinds_linear k) n,
+        Option.none => false,
+    }
+
+/// An `#[opaque]` native-backed type: a run-time value with no destructor.
+/// A zero-use binder of one LEAKS, which is what `linear_unused` reports.
+pub def is_opaque_type (k : TypeKinds) (t : Term) : Bool :=
+    match kind_head_name t {
+        Option.some n => name_known (type_kinds_opaque k) n,
         Option.none => false,
     }
 
@@ -226,6 +243,14 @@ def test_linear_kind_is_recognized_by_attribute : Bool :=
 #[test]
 def test_proof_kind_is_recognized_by_attribute : Bool :=
     is_proof_type kinds_probe (ty "At") && Bool.not (is_linear_type kinds_probe (ty "At"))
+
+/// `#[opaque]` is its own kind: it is NOT linear (its binders are affine), and
+/// it is what makes a zero-use binder `linear_unused` -- an opaque type has no
+/// destructor, so nothing would ever free one.
+#[test]
+def test_opaque_kind_is_recognized_by_attribute : Bool :=
+    let k := type_kinds (scope_with_inds (List.cons (ind_named "Handle" (attrs_of (List.cons "opaque" List.empty))) List.empty)) in
+    is_opaque_type k (ty "Handle") && Bool.not (is_linear_type k (ty "Handle"))
 
 #[test]
 def test_an_unmarked_type_is_neither : Bool :=

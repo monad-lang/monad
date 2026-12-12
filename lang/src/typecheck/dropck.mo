@@ -101,7 +101,7 @@ use std::list {}
 /// branch, more for nested `if`/`match`.
 ///
 /// `borrows` is threaded for the same reason `usage.mo` threads it: a
-/// real `Shared.of x` misread as a constructor store would count `x` as
+/// real `x` misread as a constructor store would count `x` as
 /// consumed here, and a consumed binder gets no release — a leak, not
 /// just a miscount.
 #[partial]

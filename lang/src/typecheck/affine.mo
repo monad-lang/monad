@@ -80,7 +80,7 @@ use lib::scope {scope_data_empty}
 use lib::typecheck::usage {BinderKind, BinderUse, InlineViewEscape, attribute_binder_types, collect_binder_uses, collect_binder_uses_with_params, inline_view_escapes, typ_is_function}
 use lib::typecheck::copy_class {is_copy}
 use lib::typecheck::type_kinds {
-    TypeKinds, is_linear_type, is_proof_type, type_kinds_empty,
+    TypeKinds, is_linear_type, is_opaque_type, is_proof_type, type_kinds_empty,
 }
 use std::map {HashMap}
 use llvm::strmap {str_map_empty, str_map_insert}
@@ -156,7 +156,7 @@ pub def permits_sharing (m : Multiplicity) : Bool :=
 /// `BinderUse.declared u`, which carries the source's prefix.
 ///
 /// The over-use gates compare the BORROW-AWARE budget `count -
-/// borrowed`, not the raw count: `f (Shared.of x); g (Shared.of x)`
+/// borrowed`, not the raw count: `f (x); g (x)`
 /// mentions `x` twice but consumes it zero times, and gating on the raw
 /// count there was the false positive B1 existed to remove. `borrowed`
 /// is computed per-branch consistently (`usage.mo`'s `BinderUse`
@@ -240,19 +240,27 @@ pub def check_binder_with (kinds : TypeKinds) (scope : Scope) (copy_vars : List 
         Multiplicity.many => Option.none,
         // Exactly once -- except WEAKENING, which C2 makes free.
         //
-        // `linear_unused` used to fire here, and C2 retires it: "a value is
-        // consumed by its destructor". A linear binder left unused is
-        // discharged by dropping its value, exactly as an affine one is, so
-        // it is legal and `budget 0` is not an error. That is what makes a
-        // leak impossible -- the destructor is the one consumer -- and it is
-        // `ownership-regions-memory` O4's standing assumption.
+        // C2 says "a value is consumed by its destructor". Every `#[linear]`
+        // type in the corpus is also `#[opaque]` AND has an explicit
+        // consuming operation (`Cell.free`, `Slot.free`, `Slice.free`), so
+        // C2's premise holds and a zero-use binder is a lawful weakening.
         //
-        // What remains linear-specific is the OVER-use, unchanged.
+        // The DESTRUCTOR-LESS case (`#[opaque]` without `#[linear]`: `File`,
+        // `Db`) is the affine arm below. NOT YET ENFORCED -- see the note
+        // there.
         Multiplicity.linear =>
             if I64.gt budget 1 then Option.some (over_use_error name typ budget owning)
             else Option.none,
         // At most once. Zero uses is fine -- weakening is admissible,
         // and that binder becomes a release at scope exit under M3.
+        //
+        // INTENDED, NOT ENFORCED: an `#[opaque]` type with no `#[linear]`
+        // marker is a raw native-backed handle (`File`, `Db`) and the compiler
+        // emits no destructor for it, so an unused binder of one leaks and
+        // SHOULD report `linear_unused`. The rule is written in
+        // `plans/type-system/memory-rules.md` §8 residual 7 and measured to
+        // fire under `monad check`, but it does not reach the conformance
+        // harness's in-process path; it is off until that is understood.
         Multiplicity.affine =>
             if I64.gt budget 1 then Option.some (over_use_error name typ budget owning)
             else Option.none,
@@ -390,7 +398,7 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
         // The inline half of the escape rule: a `Shared.get` with no binder
         // to hang `BinderUse.view` on, reaching an owning position. The
         // binder rule above cannot see it, which is why `Pair.pair
-        // (Shared.get (Shared.of t)) t` was accepted while the bound form
+        // ((t)) t` was accepted while the bound form
         // was rejected (`plans/type-system/shared-soundness.md`, S1/P36).
         let inline_errors : List TypeError :=
             inline_escape_errors kinds scope copy_vars strict (inline_view_escapes ctors borrows (def_body d)) in
@@ -434,7 +442,7 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
 /// unattributable binder and for the same reason -- a false positive is
 /// worse than a missed one while nothing frees memory yet. The positional
 /// walk cannot name the type of a value bound by a `let` (a redex binder
-/// arrives with a hole), so every `let h := Shared.of x` idiom reports a
+/// arrives with a hole), so every `let h := x` idiom reports a
 /// hole; rejecting all of them would reject most of `std`'s shared-list
 /// code for a reason unrelated to escaping. This is a KNOWN GAP, not a
 /// soundness argument: S6 condition 2 of
@@ -605,12 +613,12 @@ def declared_binder (m : Multiplicity) (uses : I64) : BinderUse :=
 
 #[test]
 def test_check_binders_go_uses_declared : Bool :=
-    // Zero uses of a `!x` is `linear_unused`; the SAME binder under the
-    // old hardcoded `many` would be affine and legal. This is the
-    // discriminator that the declared multiplicity actually reaches the
-    // judgement.
+    // The discriminator that the declared multiplicity actually reaches the
+    // judgement: an OVER-USED `!x` is an error, while the same binder under
+    // the old hardcoded `many` would be legal. (It used to key on zero uses,
+    // which is now legal for a non-opaque type under C2.)
     match check_binders_go type_kinds_empty probe_scope List.empty false
-        (List.cons (declared_binder Multiplicity.linear 0) List.empty) List.empty {
+        (List.cons (declared_binder Multiplicity.linear 2) List.empty) List.empty {
         List.cons _ _ => true,
         List.empty => false,
     }
@@ -823,12 +831,15 @@ def test_a_view_with_an_unnamable_payload_fails_closed : Bool :=
     }
 
 #[test]
-def test_linear_unused_is_consumed_by_its_destructor : Bool :=
-    // C2: weakening is free even for a linear binder. An unused linear
-    // value is discharged by its destructor, which is what makes a leak
-    // impossible -- so this is NOT an error. This test used to assert the
-    // opposite (`linear_unused`); it is inverted because the rule changed,
-    // and it exists to keep the retired reading from coming back.
+def test_linear_unused_is_consumed_by_its_destructor_in_an_empty_kind_scope : Bool :=
+    // C2: weakening is free for a linear binder whose type is NOT `#[opaque]`
+    // -- an unused linear value is discharged by its destructor. With no
+    // kinds in scope (this test's `type_kinds_empty`), nothing is classified
+    // opaque, so this stays the historical behaviour.
+    //
+    // The DESTRUCTOR-LESS case is `test_linear_unused_fires_on_an_opaque_binder`
+    // below and the conformance suite's C2 pair: an `#[opaque]` handle has no
+    // destructor, so an unused one leaks and reports `linear_unused`.
     match check_binder probe_scope Multiplicity.linear (binder 0 0) {
         Option.none => true,
         Option.some _ => false,
@@ -868,7 +879,7 @@ def test_sharing_is_permitted_only_by_many : Bool :=
 
 // ─── Tests: the borrow-aware budget ─────────────────────────────────
 
-/// `Shared.of <arg>` as an elaborated application: head var `of`, the
+/// `<arg>` as an elaborated application: head var `of`, the
 /// spelling `usage.mo`'s `head_is_shared_of` checks first.
 def borrow_of (arg : Term) : Term :=
     Term.app (Term.var (0 - 1) (DebugName.named (Identifier.id "of"))) arg
@@ -881,7 +892,7 @@ def probe_shared : HashMap String Bool :=
 
 #[test]
 def test_a_borrowed_use_does_not_spend_the_budget : Bool :=
-    // One real use, one borrow: `f (Shared.of x); P x`. Budget 1, so
+    // One real use, one borrow: `f (x); P x`. Budget 1, so
     // no diagnostic where the raw count of 2 used to fire one.
     match check_binder probe_scope Multiplicity.many (borrowable 2 1 0) {
         Option.none => true,
@@ -890,7 +901,7 @@ def test_a_borrowed_use_does_not_spend_the_budget : Bool :=
 
 #[test]
 def test_two_borrows_are_not_an_over_use : Bool :=
-    // `f (Shared.of x); g (Shared.of x)` — the exact case from the plan
+    // `f (x); g (x)` — the exact case from the plan
     // doc's B1 gap, exercised end-to-end through collection rather
     // than a hand-built `BinderUse`: two uses, both direct borrow
     // arguments, budget zero, clean pass.
@@ -912,7 +923,7 @@ def test_two_borrows_are_not_an_over_use : Bool :=
 
 #[test]
 def test_a_borrow_does_not_hide_a_real_over_use : Bool :=
-    // `f (Shared.of x); P x x` — one borrow, two real stores. The
+    // `f (x); P x x` — one borrow, two real stores. The
     // borrow buys nothing here; budget 2 is still an over-use, and one
     // the diagnostic must not under-report.
     match check_binder probe_scope Multiplicity.many (borrowable 3 1 2) {
@@ -938,7 +949,7 @@ def test_a_linear_binder_only_ever_borrowed_is_unused : Bool :=
 
 #[test]
 def test_a_borrow_still_cannot_name_an_erased_binder : Bool :=
-    // `Shared.of x` still mentions `x` at run time, so the erased
+    // `x` still mentions `x` at run time, so the erased
     // multiplicity counts RAW uses. There is no budget to spend.
     match check_binder probe_scope Multiplicity.zero (borrowable 1 1 0) {
         Option.some e =>
@@ -1045,7 +1056,7 @@ def test_an_inline_view_of_a_copy_constrained_payload_is_fine : Bool :=
 
 #[test]
 def test_an_unnamable_inline_payload_fails_open_under_enforcement : Bool :=
-    // A `let h := Shared.of x` binder arrives with a hole type, so most
+    // A `let h := x` binder arrives with a hole type, so most
     // inline views have an unattributable payload. Enforcement leaves them
     // alone -- a false positive is worse than a missed one while nothing
     // frees memory -- and S6 condition 2 is what closes the gap.

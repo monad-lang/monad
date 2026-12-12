@@ -1223,7 +1223,7 @@ def Runtime.decode_url {S : Type} {Msg : Type} (c : AudioCtx) (url : String)
     : IO (Option Sound) := do {
     let req <- Fetch.begin url 0i64 "";
     let _ <- Runtime.await_fetch req 256i64;
-    let bytes <- Fetch.get_bytes (Shared.of req);
+    let bytes <- Fetch.get_bytes (req);
     match bytes {
         Option.none => IO.pure Option.none,
         Option.some buf => do {

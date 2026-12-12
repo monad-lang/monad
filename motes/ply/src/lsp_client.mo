@@ -470,13 +470,13 @@ pub def LspSession.start (s : LspSession) : LspSession :=
 /// a broken editor.
 pub def LspSession.request (s : LspSession) (f : LspFeature) (uri : String) (offset : I64)
     : LspOutcome :=
-    let shared : Shared LspFeature := Shared.of f in
+    let shared : Shared LspFeature := f in
     match s.status {
         LspStatus.ready =>
             let params : Json := lsp_position_params s uri offset in
-            LspOutcome.send (LspFeature.method_of (Shared.get shared))
+            LspOutcome.send (LspFeature.method_of (shared))
                 (rpc_encode_request (lsp_id_json s.next_id)
-                    (LspFeature.method_of (Shared.get shared)) params),
+                    (LspFeature.method_of (shared)) params),
         LspStatus.not_started => LspOutcome.not_ready lsp_not_started_reason,
         LspStatus.initializing => LspOutcome.not_ready lsp_initializing_reason,
         LspStatus.failed reason => LspOutcome.not_ready reason,
@@ -590,15 +590,15 @@ def lsp_route_result (s : LspSession) (f : LspFeature) (result : Option Json) : 
 #[terminating]
 def lsp_take_inflight (inflight : List (Pair I64 LspFeature)) (id : Json) (acc : List (Pair I64 LspFeature))
     : Pair (Option LspFeature) (List (Pair I64 LspFeature)) :=
-    let shared : Shared Json := Shared.of id in
+    let shared : Shared Json := id in
     match inflight {
         List.empty => Pair.pair Option.none (List.reverse acc),
         List.cons one rest =>
             match one {
                 Pair.pair want f =>
-                    if String.beq (I64.to_string want) (lsp_id_text (Shared.get shared))
+                    if String.beq (I64.to_string want) (lsp_id_text (shared))
                     then Pair.pair (Option.some f) (List.append (List.reverse acc) rest)
-                    else lsp_take_inflight rest (Shared.get shared) (List.cons one acc)
+                    else lsp_take_inflight rest (shared) (List.cons one acc)
             }
     }
 
@@ -606,14 +606,14 @@ def lsp_take_inflight (inflight : List (Pair I64 LspFeature)) (id : Json) (acc :
 /// A number id is rendered without quotes; a string id keeps them, which makes
 /// a numeric match impossible to confuse with a text one.
 def lsp_id_text (id : Json) : String :=
-    let shared : Shared Json := Shared.of id in
-    match (Json.get_num (Shared.get shared)) {
+    let shared : Shared Json := id in
+    match (Json.get_num (shared)) {
         Result.ok num =>
             match (Json.get_num_i64 (Result.ok num)) {
                 Result.ok n => I64.to_string n,
-                Result.err _ => Json.to_string (Shared.get shared)
+                Result.err _ => Json.to_string (shared)
             },
-        Result.err _ => Json.to_string (Shared.get shared)
+        Result.err _ => Json.to_string (shared)
     }
 
 // ── The handshake ────────────────────────────────────────────────────────
@@ -764,14 +764,14 @@ def lsp_jump_from_result (result : Option Json) : Option LspJump :=
 /// One `Location` as a jump target: its uri and its start position, converted
 /// to a 1-based source line (the gutter's convention).
 def lsp_location_jump (loc : Json) : Option LspJump :=
-    let shared : Shared Json := Shared.of loc in
-    match (rpc_field "uri" (Shared.get shared)) {
+    let shared : Shared Json := loc in
+    match (rpc_field "uri" (shared)) {
         Option.none => Option.none,
         Option.some u =>
             match Json.get_str u {
                 Result.err _ => Option.none,
                 Result.ok uri =>
-                    match (rpc_field "range" (Shared.get shared)) {
+                    match (rpc_field "range" (shared)) {
                         Option.none => Option.none,
                         Option.some range => lsp_jump_at uri range
                     }
@@ -784,8 +784,8 @@ def lsp_jump_at (uri : String) (range : Json) : Option LspJump :=
     match (rpc_field "start" range) {
         Option.none => Option.none,
         Option.some start =>
-            let shared : Shared Json := Shared.of start in
-            match (rpc_field "line" (Shared.get shared)) {
+            let shared : Shared Json := start in
+            match (rpc_field "line" (shared)) {
                 Option.none => Option.none,
                 Option.some l =>
                     match Json.get_num_i64 (Json.get_num l) {
@@ -797,7 +797,7 @@ def lsp_jump_at (uri : String) (range : Json) : Option LspJump :=
                             // test file's `lsp_feed_bytes` records).
                             let source_line : I64 := wire_line + 1 in
                             Option.some (LspJump.mk uri source_line
-                                (lsp_number_field "character" (Shared.get shared)))
+                                (lsp_number_field "character" (shared)))
                     }
             }
     }
@@ -835,15 +835,15 @@ def lsp_hover_from_result (result : Option Json) : Option String :=
 /// A hover `contents` value as text: the `MarkupContent.value` form, or a bare
 /// string, which the protocol also allows.
 def lsp_contents_text (contents : Json) : Option String :=
-    let shared : Shared Json := Shared.of contents in
-    match (rpc_field "value" (Shared.get shared)) {
+    let shared : Shared Json := contents in
+    match (rpc_field "value" (shared)) {
         Option.some v =>
             match Json.get_str v {
                 Result.ok t => Option.some t,
                 Result.err _ => Option.none
             },
         Option.none =>
-            match Json.get_str (Shared.get shared) {
+            match Json.get_str (shared) {
                 Result.ok t => Option.some t,
                 Result.err _ => Option.none
             }
@@ -922,14 +922,14 @@ def lsp_completions_from_result (result : Option Json) : List LspCompletion :=
 
 /// One result value as items: the array form, or the wrapped object form.
 def lsp_completion_items (r : Json) : List LspCompletion :=
-    let shared : Shared Json := Shared.of r in
-    match Json.get_array (Shared.get shared) {
+    let shared : Shared Json := r in
+    match Json.get_array (shared) {
         Result.ok items => lsp_completion_items_of items,
         Result.err _ =>
             // NOT AN ARRAY, SO TRY THE WRAPPER. A `null` result (a server with
             // nothing to offer) lands here too and answers the empty list, which
             // is the same answer an empty array gives.
-            match rpc_field "items" (Shared.get shared) {
+            match rpc_field "items" (shared) {
                 Option.none => List.empty,
                 Option.some items =>
                     match Json.get_array items {
@@ -954,8 +954,8 @@ def lsp_completion_items_of (items : List Json) : List LspCompletion :=
 
 /// One item, or `none` when it has no label to show.
 def lsp_completion_of (item : Json) : Option LspCompletion :=
-    let shared : Shared Json := Shared.of item in
-    match rpc_field "label" (Shared.get shared) {
+    let shared : Shared Json := item in
+    match rpc_field "label" (shared) {
         Option.none => Option.none,
         Option.some label_value =>
             match Json.get_str label_value {
@@ -972,12 +972,12 @@ def lsp_completion_of (item : Json) : Option LspCompletion :=
 /// more precise form (it can also REPLACE a range), `insertText` is the older one,
 /// and the label is the last-resort fallback the spec itself names.
 def lsp_completion_named (shared : Shared Json) (label : String) : LspCompletion :=
-    let kind : I64 := lsp_completion_kind (Shared.get shared) in
-    let detail : String := lsp_completion_detail (Shared.get shared) in
-    match lsp_completion_new_text (Shared.get shared) {
+    let kind : I64 := lsp_completion_kind (shared) in
+    let detail : String := lsp_completion_detail (shared) in
+    match lsp_completion_new_text (shared) {
         Option.some text => mk_completion label text true kind detail,
         Option.none =>
-            match lsp_completion_insert_text (Shared.get shared) {
+            match lsp_completion_insert_text (shared) {
                 Option.some text => mk_completion label text true kind detail,
                 // NO TEXT OF ITS OWN: insert the label, which the spec says is what
                 // a client does then. `inserting` stays true because something IS
@@ -1018,10 +1018,10 @@ def lsp_completion_kind (item : Json) : I64 :=
 def lsp_completion_detail (item : Json) : String :=
     // THE ITEM IS READ TWICE (`detail`, then `documentation`) and a `Json` is not
     // `Copy`.
-    let shared : Shared Json := Shared.of item in
-    match rpc_string_field "detail" (Shared.get shared) {
+    let shared : Shared Json := item in
+    match rpc_string_field "detail" (shared) {
         Option.some d => d,
-        Option.none => lsp_completion_doc (Shared.get shared)
+        Option.none => lsp_completion_doc (shared)
     }
 
 /// The `documentation` half of `lsp_completion_detail`.
@@ -1029,11 +1029,11 @@ def lsp_completion_doc (item : Json) : String :=
     match rpc_field "documentation" item {
         Option.none => "",
         Option.some doc =>
-            let doc_shared : Shared Json := Shared.of doc in
-            match rpc_string_field "value" (Shared.get doc_shared) {
+            let doc_shared : Shared Json := doc in
+            match rpc_string_field "value" (doc_shared) {
                 Option.some v => v,
                 Option.none =>
-                    match Json.get_str (Shared.get doc_shared) {
+                    match Json.get_str (doc_shared) {
                         Result.ok s => s,
                         Result.err _ => ""
                     }
@@ -1100,12 +1100,12 @@ def lsp_diagnostics_of (items : List Json) : List LspDiagnostic :=
 /// and then again for its message is two uses and the affine rule refuses it.
 /// `Shared` is the remedy the rest of this file uses for the same reason.
 def lsp_diagnostic_of (item : Json) : Option LspDiagnostic :=
-    let shared : Shared Json := Shared.of item in
-    let sev : I64 := lsp_number_field "severity" (Shared.get shared) in
-    match lsp_message_text (Shared.get shared) {
+    let shared : Shared Json := item in
+    let sev : I64 := lsp_number_field "severity" (shared) in
+    match lsp_message_text (shared) {
         Option.none => Option.none,
         Option.some msg =>
-            match (rpc_field "range" (Shared.get shared)) {
+            match (rpc_field "range" (shared)) {
                 Option.none => Option.none,
                 Option.some range => lsp_diagnostic_range range sev msg
             }
@@ -1115,10 +1115,10 @@ def lsp_diagnostic_of (item : Json) : Option LspDiagnostic :=
 /// already read. `range` is read once here, so the caller may hand it over
 /// unshared.
 def lsp_diagnostic_range (range : Json) (sev : I64) (msg : String) : Option LspDiagnostic :=
-    let shared : Shared Json := Shared.of range in
-    let wire_line : I64 := lsp_number_field "line" (lsp_start_field (Shared.get shared)) in
-    let finish : Json := lsp_end_field (Shared.get shared) in
-    let start : Json := lsp_start_field (Shared.get shared) in
+    let shared : Shared Json := range in
+    let wire_line : I64 := lsp_number_field "line" (lsp_start_field (shared)) in
+    let finish : Json := lsp_end_field (shared) in
+    let start : Json := lsp_start_field (shared) in
     let source_line : I64 := wire_line + 1 in
     Option.some
         (LspDiagnostic.mk source_line
@@ -1179,13 +1179,13 @@ pub def LspSession.diagnostics_against (s : LspSession) (rope : Rope) : List Lsp
 #[terminating]
 def lsp_place_diagnostics (enc : PositionEncoding) (text : String) (ix : LineIndex)
     (ds : List LspDiagnostic) : List LspDiagnostic :=
-    let shared_enc : Shared PositionEncoding := Shared.of enc in
-    let shared_ix : Shared LineIndex := Shared.of ix in
+    let shared_enc : Shared PositionEncoding := enc in
+    let shared_ix : Shared LineIndex := ix in
     match ds {
         List.empty => List.empty,
         List.cons one rest =>
-            List.cons (lsp_place_diagnostic (Shared.get shared_enc) text (Shared.get shared_ix) one)
-                (lsp_place_diagnostics (Shared.get shared_enc) text (Shared.get shared_ix) rest)
+            List.cons (lsp_place_diagnostic (shared_enc) text (shared_ix) one)
+                (lsp_place_diagnostics (shared_enc) text (shared_ix) rest)
     }
 
 /// One diagnostic's byte span: its wire line/characters converted through the
@@ -1196,30 +1196,30 @@ def lsp_place_diagnostics (enc : PositionEncoding) (text : String) (ix : LineInd
 /// not map, and a dropped one is invisible.
 def lsp_place_diagnostic (enc : PositionEncoding) (text : String) (ix : LineIndex)
     (d : LspDiagnostic) : LspDiagnostic :=
-    let shared_enc : Shared PositionEncoding := Shared.of enc in
-    let shared_ix : Shared LineIndex := Shared.of ix in
-    let shared_d : Shared LspDiagnostic := Shared.of d in
-    let wire_line : I64 := LspDiagnostic.line_of (Shared.get shared_d) - 1 in
+    let shared_enc : Shared PositionEncoding := enc in
+    let shared_ix : Shared LineIndex := ix in
+    let shared_d : Shared LspDiagnostic := d in
+    let wire_line : I64 := LspDiagnostic.line_of (shared_d) - 1 in
     let source_line : I64 := wire_line + 1 in
-    match (wire_of_location (Shared.get shared_enc) (Shared.get shared_ix) text source_line 0) {
+    match (wire_of_location (shared_enc) (shared_ix) text source_line 0) {
         // AN UNPLACEABLE DIAGNOSTIC IS REBUILT FIELD-WISE RATHER THAN RETURNED.
-        // `Shared.get shared_d` IS the diagnostic, and a `Shared.get` result is
+        // `shared_d` IS the diagnostic, and a `Shared.get` result is
         // a borrowed view: it may be read but not returned or stored
         // (`borrowed_value_escapes`). Every field is `I64`/`String`, so naming
         // them here costs nothing and keeps the value the caller owns its own.
         Option.none =>
             LspDiagnostic.mk
-                (LspDiagnostic.line_of (Shared.get shared_d))
-                (LspDiagnostic.start_of (Shared.get shared_d))
-                (LspDiagnostic.stop_of (Shared.get shared_d))
-                (LspDiagnostic.severity_of (Shared.get shared_d))
-                (LspDiagnostic.message_of (Shared.get shared_d)),
+                (LspDiagnostic.line_of (shared_d))
+                (LspDiagnostic.start_of (shared_d))
+                (LspDiagnostic.stop_of (shared_d))
+                (LspDiagnostic.severity_of (shared_d))
+                (LspDiagnostic.message_of (shared_d)),
         Option.some _ =>
             lsp_placed shared_d
-                (lsp_offset_at (Shared.get shared_enc) (Shared.get shared_ix) text wire_line
-                    (LspDiagnostic.start_of (Shared.get shared_d)))
-                (lsp_offset_at (Shared.get shared_enc) (Shared.get shared_ix) text wire_line
-                    (LspDiagnostic.stop_of (Shared.get shared_d)))
+                (lsp_offset_at (shared_enc) (shared_ix) text wire_line
+                    (LspDiagnostic.start_of (shared_d)))
+                (lsp_offset_at (shared_enc) (shared_ix) text wire_line
+                    (LspDiagnostic.stop_of (shared_d)))
     }
 
 /// The placed diagnostic: `d` with its two offsets replaced.
@@ -1230,11 +1230,11 @@ def lsp_place_diagnostic (enc : PositionEncoding) (text : String) (ix : LineInde
 /// here -- the shape `instances.mo`'s hand-written copies already use.
 def lsp_placed (d : Shared LspDiagnostic) (lo : I64) (hi : I64) : LspDiagnostic :=
     LspDiagnostic.mk
-        (LspDiagnostic.line_of (Shared.get d))
+        (LspDiagnostic.line_of (d))
         lo
         hi
-        (LspDiagnostic.severity_of (Shared.get d))
-        (LspDiagnostic.message_of (Shared.get d))
+        (LspDiagnostic.severity_of (d))
+        (LspDiagnostic.message_of (d))
 
 /// The byte offset of wire character `character` on 0-based `wire_line`, or
 /// `start` when it does not map (a line past the document's end).

@@ -128,5 +128,5 @@ def accumulate_into (adata : Buf F32) (bdata : Buf F32) (c : Tensor) : Tensor :=
 def test_the_layout_is_row_major : Bool :=
     let t := Tensor.from_list 1 4 [7.0f32, 8.0f32, 9.0f32, 10.0f32] in
     match t {
-        { data, .. } => close_enough (Buf.get_f32 (Shared.of data) 2) 9.0f32,
+        { data, .. } => close_enough (Buf.get_f32 (data) 2) 9.0f32,
     }

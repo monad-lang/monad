@@ -90,11 +90,11 @@ pub def Safetensors.read (path : Path) : IO (Result Error File) := do {
 /// Parse an already-read file. Separate from `read` so a test can build a
 /// fixture in memory and feed it here with no filesystem involved.
 pub def Safetensors.parse (bytes : List U8) : Result Error File :=
-    if I64.lt (List.length (Shared.get (Shared.of bytes))) 8
+    if I64.lt (List.length ((bytes))) 8
     then Result.err (Error.truncated "fewer than 8 bytes, so there is no header length")
     else
-        let header_len : I64 := le_u64 (first_n (Shared.get (Shared.of bytes)) 8 List.empty 0) in
-        let file_len : I64 := List.length (Shared.get (Shared.of bytes)) in
+        let header_len : I64 := le_u64 (first_n ((bytes)) 8 List.empty 0) in
+        let file_len : I64 := List.length ((bytes)) in
         let payload_start : I64 := 8 + header_len in
         if I64.gt payload_start file_len
         then Result.err (Error.truncated
@@ -102,7 +102,7 @@ pub def Safetensors.parse (bytes : List U8) : Result Error File :=
                 ++ " bytes but the file has " ++ I64.to_string (file_len - 8)))
         else
             let header_text : String :=
-                String.from_list (slice_ordered (Shared.get (Shared.of bytes)) 8 header_len) in
+                String.from_list (slice_ordered ((bytes)) 8 header_len) in
             match Json.parse header_text {
                 Result.err pe => Result.err (Error.bad_header (Json.ParseError.to_string pe)),
                 // `Json` is affine, so the scrutinee is read ONCE by
@@ -145,7 +145,7 @@ def finish_file (pairs : List (Pair String Entry)) (payload_start : I64) (payloa
 
 /// `__metadata__` is skipped by name; every other key is a tensor.
 def entries_of (o : BTreeMap String Json) (acc : List (Pair String Entry)) : Result Error (List (Pair String Entry)) :=
-    pairs_of (BTreeMap.to_list (Shared.get (Shared.of o))) acc
+    pairs_of (BTreeMap.to_list ((o))) acc
 
 def pairs_of (ps : List (Pair String Json)) (acc : List (Pair String Entry))
     : Result Error (List (Pair String Entry)) :=
@@ -196,7 +196,7 @@ def build_map (ps : List (Pair String Entry)) (acc : BTreeMap String Entry) : Re
 
 /// One tensor's `{dtype, shape, data_offsets}`.
 def entry_of (j : Json) : Result Error Entry := match j {
-    Json.object o => entry_of_object (Shared.of o),
+    Json.object o => entry_of_object (o),
     _ => Result.err (Error.bad_header "an entry is not a JSON object"),
 }
 
@@ -205,7 +205,7 @@ def entry_of (j : Json) : Result Error Entry := match j {
 /// exactly what that is for (`init/src/shared.mo`), and a view may be passed to
 /// another `Shared` parameter -- which is how the three lookups are threaded.
 def entry_of_object (h : Shared (BTreeMap String Json)) : Result Error Entry :=
-    match Json.object_get "dtype" (Shared.get h) {
+    match Json.object_get "dtype" (h) {
         Option.none => Result.err (Error.bad_header "an entry has no 'dtype'"),
         Option.some dt => entry_with_dtype h dt,
     }
@@ -235,7 +235,7 @@ def entry_with_offsets (dtype_s : String) (shape : List I64) (h : Shared (BTreeM
 /// integer. A float or a negative dimension is a header this reader refuses
 /// rather than truncates.
 def shape_of (h : Shared (BTreeMap String Json)) : Result Error (List I64) :=
-    match Json.object_get "shape" (Shared.get h) {
+    match Json.object_get "shape" (h) {
         Option.none => Result.err (Error.bad_header "an entry has no 'shape'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -265,7 +265,7 @@ def dims_of (items : List Json) (acc : List I64) : Result Error (List I64) := ma
 
 /// `data_offsets` as `(begin, end)`.
 def offsets_of (h : Shared (BTreeMap String Json)) : Result Error (Pair I64 I64) :=
-    match Json.object_get "data_offsets" (Shared.get h) {
+    match Json.object_get "data_offsets" (h) {
         Option.none => Result.err (Error.bad_header "an entry has no 'data_offsets'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -325,21 +325,21 @@ def lookup_entry (ps : List (Pair String Entry)) (name : String) : Option Entry 
 
 /// The tensor's declared shape, or the error that names it.
 pub def Safetensors.shape (f : File) (name : String) : Result Error (List I64) :=
-    match lookup_entry (BTreeMap.to_list (Shared.get (Shared.of f.entries))) name {
+    match lookup_entry (BTreeMap.to_list ((f.entries))) name {
         Option.none => Result.err (Error.no_such_tensor name),
-        Option.some e => Result.ok (Shared.get (Shared.of e.shape)),
+        Option.some e => Result.ok ((e.shape)),
     }
 
 /// How many tensors the file declares. A separate def from `names` because a
 /// test that wants only the COUNT should not build the list of names.
 pub def Safetensors.name_count (f : File) : I64 :=
-    List.length (Shared.get (Shared.of (Safetensors.names f)))
+    List.length (((Safetensors.names f)))
 
 /// Every tensor name in the file, in the map's (lexicographic) order. For a
 /// caller that wants to report what a checkpoint CONTAINS rather than discover
 /// one missing weight at a time.
 pub def Safetensors.names (f : File) : List String :=
-    names_of (BTreeMap.to_list (Shared.get (Shared.of f.entries))) List.empty
+    names_of (BTreeMap.to_list ((f.entries))) List.empty
 
 def names_of (ps : List (Pair String Entry)) (acc : List String) : List String := match ps {
     List.empty => acc,
@@ -354,7 +354,7 @@ def names_of (ps : List (Pair String Entry)) (acc : List String) : List String :
 /// shape's product -- so a file whose `data_offsets` span is `4 * product` is
 /// consistent, and one where it is not is an error rather than a partial read.
 pub def Safetensors.tensor (f : File) (name : String) : Result Error (Buf F32) :=
-    match lookup_entry (BTreeMap.to_list (Shared.get (Shared.of f.entries))) name {
+    match lookup_entry (BTreeMap.to_list ((f.entries))) name {
         Option.none => Result.err (Error.no_such_tensor name),
         Option.some e => tensor_of f name e,
     }
@@ -369,7 +369,7 @@ def checked_tensor (f : File) (name : String) (e : Entry) : Result Error (Buf F3
         Result.err err => Result.err err,
         Result.ok good => match good {
             Pair.pair count start =>
-                Result.ok (decode_f32 (Shared.get (Shared.of f.bytes)) start count),
+                Result.ok (decode_f32 ((f.bytes)) start count),
         },
     }
 
@@ -379,7 +379,7 @@ def checked_tensor (f : File) (name : String) (e : Entry) : Result Error (Buf F3
 /// payload, and the dtype's element width agrees with the span. The last is the
 /// one that catches a `dtype` edited while its offsets were not.
 def checked_span (f : File) (name : String) (e : Entry) : Result Error (Pair I64 I64) :=
-    let count : I64 := product (Shared.get (Shared.of e.shape)) 1 in
+    let count : I64 := product ((e.shape)) 1 in
     let span : I64 := e.end - e.begin in
     if I64.beq count (0 - 1)
     then Result.err (Error.shape_mismatch name "a dimension overflows an I64 product")
@@ -420,7 +420,7 @@ def product (dims : List I64) (acc : I64) : I64 := match dims {
 /// `primitives_tests.mo` pins.
 #[terminating]
 def decode_f32 (bytes : Buf U8) (start : I64) (count : I64) : Buf F32 :=
-    decode_f32_go (Shared.of bytes) start count 0 (Buf.new_f32_own (if I64.lt count 0 then 0 else count))
+    decode_f32_go (bytes) start count 0 (Buf.new_f32_own (if I64.lt count 0 then 0 else count))
 
 #[terminating]
 def decode_f32_go (bytes : Shared (Buf U8)) (start : I64) (count : I64) (i : I64) (out : Buf F32) : Buf F32 :=
@@ -488,13 +488,13 @@ def slice (xs : List U8) (start : I64) (len : I64) (acc : List U8) (i : I64) : L
 /// Collected to a list and then copied into a FRESH list from the end, so the
 /// result is in order without calling `List.reverse`.
 def slice_ordered (xs : List U8) (start : I64) (len : I64) : List U8 :=
-    order_bytes (Shared.of (slice xs start len List.empty 0)) 0 List.empty
+    order_bytes ((slice xs start len List.empty 0)) 0 List.empty
 
 /// `n` bytes of `bytes` starting at index `n - 1` downwards, consed -- which
 /// reverses a reversed list back into order.
 #[terminating]
 def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :=
-    match List.get i (Shared.get bytes) {
+    match List.get i (bytes) {
         Option.some b => order_bytes bytes (i + 1) (List.cons b acc),
         Option.none => acc,
     }
@@ -517,8 +517,8 @@ def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :
 /// matters -- the alternative is two functions that must stay in agreement
 /// about a reversal neither of them states in its type.
 def le_u64 (bs : List U8) : I64 :=
-    let n : I64 := List.length (Shared.get (Shared.of bs)) in
-    le_u64_from (Shared.of bs) n 0 0
+    let n : I64 := List.length ((bs)) in
+    le_u64_from (bs) n 0 0
 
 #[terminating]
 def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
@@ -526,7 +526,7 @@ def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
     then
         // `i` counts from the list's front, so the byte that is `i` positions
         // from the END carries weight `i`.
-        match List.get (n - 1 - i) (Shared.get bs) {
+        match List.get (n - 1 - i) (bs) {
             Option.some b =>
                 // `U8` is AFFINE, so the byte is widened ONCE and the `I64` is
                 // what the branches below share: `U8.to_i64 b` written twice in

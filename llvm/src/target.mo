@@ -666,9 +666,9 @@ pub def TargetSpec.describe_all (archs : List String) (specs : List TargetSpec) 
         List.cons hd tl =>
             // The list is read by the recursion and by `marked`; a Shared
             // handle (Copy) lets both use it without a second move.
-            let a : Shared (List String) := Shared.of archs in
-            let rest := TargetSpec.describe_all (Shared.get a) tl in
-            let line := TargetSpec.marked (Shared.get a) hd in
+            let a : Shared (List String) := archs in
+            let rest := TargetSpec.describe_all (a) tl in
+            let line := TargetSpec.marked (a) hd in
             if String.is_empty rest then line else String.concat line (String.concat "\n" rest)
     }
 

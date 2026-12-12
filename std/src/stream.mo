@@ -153,6 +153,15 @@ priv def stream_set_timeout (s : FdStream) (recv_ms : I64) (send_ms : I64) : Raw
 #[native "std_fd"]
 priv def std_fd (which : I64) : FdStream
 
+/// `FdStream` is `Copy`: the value IS the descriptor (interpreted, a registry
+/// slot), so duplicating it copies a word and allocates nothing. Two copies
+/// name the SAME descriptor, which is the property every read/close pair needs
+/// -- and it is why `Stream.close` stays a plain `IO Unit` rather than a
+/// consume-and-return.
+pub instance Copy FdStream {
+    def copy (s : FdStream) : Pair FdStream FdStream := Pair.pair s s
+}
+
 pub instance Stream FdStream {
     def read (s : FdStream) (max_bytes : I64) : IO (Result StreamError ByteBuf) := do {
         let r <- IO.mk (stream_read s max_bytes);

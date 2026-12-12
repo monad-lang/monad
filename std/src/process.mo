@@ -87,6 +87,15 @@ pub type Child {
     child
 }
 
+/// `Child` is `Copy`: the value IS the process handle (interpreted, a registry
+/// slot), so a duplicate costs one word and allocates nothing, and two copies
+/// name the SAME child. The read/write/wait sequence a caller writes by hand
+/// needs exactly that -- measure the child, read from it, then wait on it --
+/// and under memory-rules M1 each of those is a separate use of one binder.
+pub instance Copy Child {
+    def copy (c : Child) : Pair Child Child := Pair.pair c c
+}
+
 /// `proc_stream_fd`'s flag: 0 = the child's stdin (the parent's write
 /// end). Named so the wrappers read as intent rather than as a magic
 /// number, and dotted so the whole-program bare-name table does not
@@ -170,8 +179,8 @@ pub def Proc.write (c : Child) (s : String) : IO (Result StreamError I64) := do 
     // `IO.mk` here, so the `Stream FdStream` instance would not be found.
     let view : FdStream <- IO.mk (proc_stream_fd c Proc.stdin_flag);
     let buf := ByteBuf.of_string_own s;
-    let bs := Shared.of buf;
-    let r <- Stream.write view (Shared.get bs);
+    let bs := buf;
+    let r <- Stream.write view (bs);
     let _ := ByteBuf.free_own buf;
     return r
 }

@@ -37,7 +37,7 @@ use lib::forward {logits}
 /// silently ignore the tail of the prompt. That is why this reads `rows - 1`
 /// rather than `0`.
 pub def next_token (m : Shared Model) (tokens : List I64) : Result ModelError I64 :=
-    match logits (Shared.get m) tokens {
+    match logits (m) tokens {
         Result.err e => Result.err e,
         Result.ok out =>
             match last_row out {
@@ -64,7 +64,7 @@ def last_row (out : Tensor) : Result ModelError Tensor :=
             else
                 let take : I64 := if I64.lt (n - 1) 0 then 0 else n - 1 in
                 Result.ok (Tensor.from_list 1 v
-                    (last_row_elems (Shared.of data) (take * v) v 0 List.empty)),
+                    (last_row_elems (data) (take * v) v 0 List.empty)),
     }
 
 /// `v` elements from `src` starting at `start`, in order.
@@ -93,7 +93,7 @@ pub def generate (m : Model) (prefix : List I64) (n : I64) : Result ModelError (
     // The model goes into a `Shared` view ONCE, because every step reads it and
     // its weights are read-only -- a `Model` is linear, so without the view each
     // recursive call would count as another use.
-    let view : Shared Model := Shared.of m in
+    let view : Shared Model := m in
     if I64.lt 0 n
     then generate_go view n 0 prefix
     else Result.ok prefix
@@ -106,8 +106,8 @@ def generate_go (m : Shared Model) (n : I64) (i : I64) (acc : List I64)
     : Result ModelError (List I64) :=
     if I64.lt i n
     then
-        let view : Shared (List I64) := Shared.of acc in
-        match next_token m (Shared.get view) {
+        let view : Shared (List I64) := acc in
+        match next_token m (view) {
             Result.err e => Result.err e,
             Result.ok tok => generate_go m n (i + 1) (List.append acc [tok]),
         }
@@ -119,7 +119,7 @@ def generate_go (m : Shared Model) (n : I64) (i : I64) (acc : List I64)
 /// result, because a caller joining tokens into text does not want the marker.
 pub def generate_until (m : Model) (prefix : List I64) (eos : I64) (n : I64)
     : Result ModelError (List I64) :=
-    let view : Shared Model := Shared.of m in
+    let view : Shared Model := m in
     if I64.lt 0 n
     then generate_until_go view n 0 prefix eos
     else Result.ok prefix
@@ -139,8 +139,8 @@ def generate_until_go (m : Shared Model) (n : I64) (i : I64) (acc : List I64) (e
     : Result ModelError (List I64) :=
     if I64.lt i n
     then
-        let view : Shared (List I64) := Shared.of acc in
-        match next_token m (Shared.get view) {
+        let view : Shared (List I64) := acc in
+        match next_token m (view) {
             Result.err e => Result.err e,
             Result.ok tok => step_until m n i acc tok eos,
         }

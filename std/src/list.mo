@@ -188,24 +188,46 @@ def List.intercalate_rest (sep : String) (xs : List String) : String :=
 /// Drop later duplicates, keeping the first occurrence (left-biased).
 /// Replaces `union_ids`/`dedup_idents`/`dedup_funcs_by_name`.
 pub def List.dedup_by {A : Type} (eq : A -> A -> Bool) (xs : List A) : List A :=
+    // The predicate travels as a `Shared` wrapper for the same reason
+    // `List.sort_by` does: `Shared A` is `Copy` regardless of `A`, and matching
+    // it views the payload rather than duplicating a closure.
     List.dedup_by_go (Shared.of eq) xs (List.empty : List A)
 
-/// `seen` is OWNED: the membership test borrows it through `sh`, then the
-/// element is consed onto it and the new list is passed on. Storing
-/// `Shared.get seen` into the cons instead would alias the same list from
-/// two owners (`borrowed_value_escapes`, S1).
+/// `seen` is OWNED and threaded: the membership test reads it through a local
+/// alias, then the element is consed onto it and the new list passed on.
 def List.dedup_by_go {A : Type} (eq : Shared (A -> A -> Bool)) (xs : List A) (seen : List A) : List A :=
     match xs {
         List.empty => List.empty,
+        // Both recursive calls below need an owner of `seen`, and a `List` has no
+        // `Copy`; the alias is the single owner under its only name.
         List.cons a tail =>
-            let sa := Shared.of a in
-            let sh := Shared.of seen in
-            if List.contains_by (Shared.get eq) (Shared.get sa) (Shared.get sh)
-            then List.dedup_by_go eq tail seen
-            else List.cons (Shared.get sa)
-                (List.dedup_by_go eq tail (List.cons (Shared.get sa) seen)),
+            List.dedup_one eq a tail seen,
         _ => List.empty
     }
+
+/// One element of `dedup_by_go`: test it against `seen`, then recurse.
+#[terminating]
+def List.dedup_one {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : List A)
+    (seen : List A) : List A :=
+    let src := a in
+    let f : A -> A -> Bool := match eq { of g => g } in
+    let sh := seen in
+    let dup : Bool := List.contains_by f src sh in
+    List.dedup_decide eq dup tail sh src
+
+/// The branch of `dedup_one`; `dup` is already decided and `src` is the owner.
+#[terminating]
+def List.dedup_decide {A : Type} (eq : Shared (A -> A -> Bool)) (dup : Bool)
+    (tail : List A) (seen : List A) (src : A) : List A :=
+    if dup
+    then List.dedup_by_go eq tail seen
+    else
+        // Both the cons and the re-seed of `seen` name `src`, so each gets an
+        // owner from `Clone`.
+        match Clone.clone src {
+            Pair.pair kept carried =>
+                List.cons kept (List.dedup_by_go eq tail (List.cons carried seen)),
+        }
 
 #[test]
 def test_find_by_found : Bool :=
@@ -257,6 +279,11 @@ def test_dedup_by : Bool :=
 /// is runtime-only and unreliable inside recursive self-hosted code.
 #[partial]
 pub def List.sort_by {A : Type} (lt : A -> A -> Bool) (xs : List A) : List A :=
+    // The comparator travels as a `Shared` WRAPPER. `Shared A` is `Copy`
+    // regardless of `A`, which is exactly what a merge sort needs: two recursive
+    // halves both carry the comparator, and a bare function type has no `Copy`.
+    // The wrapper is sound here because `Shared.get` no longer exists -- matching
+    // it yields a VIEW of the payload, so no closure is ever duplicated.
     List.sort_by_go (Shared.of lt) xs
 
 #[partial]
@@ -293,21 +320,20 @@ def List.split_halves_go {A : Type} (rest : List A) (right : List A) (left : Lis
 /// Merge two sorted lists; a tie keeps the LEFT element first (stability).
 #[partial]
 def List.merge_by {A : Type} (lt : Shared (A -> A -> Bool)) (left : List A) (right : List A) : List A :=
-    // Bind the borrowed callee: calling `(Shared.get lt) a b` directly is
-    // miscompiled by the self-hosted backend, while a view-typed local
-    // used as the callee is the supported shape.
-    let f : A -> A -> Bool := Shared.get lt in
+    // Bind the callee to a local: a local used as the callee is the shape the
+    // self-hosted backend compiles, and matching the wrapper VIEWS the payload.
+    let f : A -> A -> Bool := match lt { of g => g } in
     match left {
         List.empty => right,
         List.cons x xs =>
             match right {
                 List.empty => List.cons x xs,
                 List.cons y ys =>
-                    let sx := Shared.of x in
-                    let sy := Shared.of y in
-                    if f (Shared.get sy) (Shared.get sx)
-                    then List.cons (Shared.get sy) (List.merge_by lt (List.cons (Shared.get sx) xs) ys)
-                    else List.cons (Shared.get sx) (List.merge_by lt xs (List.cons (Shared.get sy) ys)),
+                    let sx := x in
+                    let sy := y in
+                    if f (sy) (sx)
+                    then List.cons (sy) (List.merge_by lt (List.cons (sx) xs) ys)
+                    else List.cons (sx) (List.merge_by lt xs (List.cons (sy) ys)),
             },
     }
 

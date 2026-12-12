@@ -76,7 +76,7 @@ def test_a_ref_holding_a_cell_may_not_be_shared : IO Bool := do {
         "use init::view {Cell}\n"
         ++ "use init::shared {Shared}\n"
         ++ "use std::ref {Ref}\n"
-        ++ "def bad (r : Ref (Cell I64)) : Unit := let s := Shared.of r in unit\n";
+        ++ "def bad (r : Ref (Cell I64)) : Unit := let s := r in unit\n";
     let diags <- check_source_diags src "ref_shared";
     return (diags_contain "is stored in a re-readable container" diags)
 }
@@ -195,7 +195,7 @@ def test_a_link_may_not_be_shared : IO Bool := do {
     let src : String :=
         "use init::linked {Link}\n"
         ++ "def bad (l : Link I64) : Unit :=\n"
-        ++ "  let _ := Shared.of l in\n"
+        ++ "  let _ := l in\n"
         ++ "  unit\n";
     let diags <- check_source_diags src "link_shared";
     return (diags_contain "re-readable container" diags)
@@ -318,7 +318,7 @@ def test_a_slice_cannot_be_used_twice : IO Bool := do {
 def test_a_slice_may_not_be_shared : IO Bool := do {
     let src : String :=
         "use init::view {Slice}\n"
-        ++ "def bad (s : Slice 3 I64) : Unit := let _ := Shared.of s in unit\n";
+        ++ "def bad (s : Slice 3 I64) : Unit := let _ := s in unit\n";
     let diags <- check_source_diags src "slice_shared";
     return (diags_contain "re-readable container" diags)
 }

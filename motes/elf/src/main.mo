@@ -325,7 +325,7 @@ def run (args : Args) : IO I64 := do {
                 return 1
             },
             Result.ok buf => do {
-                let bytes : Bytes := Bytes.of_buf (Shared.of buf);
+                let bytes : Bytes := Bytes.of_buf (buf);
                 match parse bytes {
                     Result.err e => do {
                         IO.write_stderr (String.concat "elfinfo: not an ELF file: "

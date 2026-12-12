@@ -25,9 +25,9 @@ def some_is (o : Option I64) (want : I64) : Bool :=
 #[test]
 def test_channel_roundtrip : IO Bool := do {
     let c <- new_i64;
-    let sc := Shared.of c;
-    Channel.put (Shared.get sc) 42;
-    let v <- Channel.take (Shared.get sc);
+    let sc := c;
+    Channel.put (sc) 42;
+    let v <- Channel.take (sc);
     return (v == 42)
 }
 
@@ -41,10 +41,10 @@ def test_try_take_empty : IO Bool := do {
 #[test]
 def test_try_take_after_put : IO Bool := do {
     let c <- new_i64;
-    let sc := Shared.of c;
-    Channel.put (Shared.get sc) 7;
-    let o <- Channel.tryTake (Shared.get sc);
-    let drained <- Channel.tryTake (Shared.get sc);
+    let sc := c;
+    Channel.put (sc) 7;
+    let o <- Channel.tryTake (sc);
+    let drained <- Channel.tryTake (sc);
     return (some_is o 7 && Option.is_none drained)
 }
 
@@ -53,10 +53,10 @@ def test_try_take_after_put : IO Bool := do {
 #[test]
 def test_producer_then_take : IO Bool := do {
     let c <- new_i64;
-    let sc := Shared.of c;
-    let f <- forkIO (fn (_ : Unit) => Channel.put (Shared.get sc) 9);
+    let sc := c;
+    let f <- forkIO (fn (_ : Unit) => Channel.put (sc) 9);
     let _ <- await_fiber f;
-    let v <- Channel.take (Shared.get sc);
+    let v <- Channel.take (sc);
     return (v == 9)
 }
 
@@ -66,10 +66,10 @@ def test_producer_then_take : IO Bool := do {
 def test_select_skips_empty : IO Bool := do {
     let a <- new_i64;
     let b <- new_i64;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
-    Channel.put (Shared.get sb) 5;
-    let v <- select [Shared.get sa, Shared.get sb];
+    let sa := a;
+    let sb := b;
+    Channel.put (sb) 5;
+    let v <- select [sa, sb];
     return (match v { Option.some x => x == 5, Option.none => false })
 }
 
@@ -79,11 +79,11 @@ def test_select_skips_empty : IO Bool := do {
 def test_select_first_ready : IO Bool := do {
     let a <- new_i64;
     let b <- new_i64;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
-    Channel.put (Shared.get sa) 3;
-    Channel.put (Shared.get sb) 4;
-    let v <- select [Shared.get sa, Shared.get sb];
+    let sa := a;
+    let sb := b;
+    Channel.put (sa) 3;
+    Channel.put (sb) 4;
+    let v <- select [sa, sb];
     return (match v { Option.some x => x == 3, Option.none => false })
 }
 
@@ -107,14 +107,14 @@ def test_select_empty_is_none : IO Bool := do {
 def test_select_waits_for_a_later_put : IO Bool := do {
     let a <- new_i64;
     let b <- new_i64;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
-    let sc := Shared.of b;
+    let sa := a;
+    let sb := b;
+    let sc := b;
     let f <- forkIO (fn (_ : Unit) => do {
         sleepIO 50;
-        Channel.put (Shared.get sc) 11
+        Channel.put (sc) 11
     });
-    let v <- select [Shared.get sa, Shared.get sb];
+    let v <- select [sa, sb];
     let _ <- await_fiber f;
     return (match v { Option.some x => x == 11, Option.none => false })
 }
@@ -132,15 +132,15 @@ def test_select_waits_for_a_later_put : IO Bool := do {
 def test_select_wakes_on_a_non_first_channel : IO Bool := do {
     let a <- new_i64;
     let b <- new_i64;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
-    let sc := Shared.of b;
+    let sa := a;
+    let sb := b;
+    let sc := b;
     let f <- forkIO (fn (_ : Unit) => do {
         sleepIO 30;
-        Channel.put (Shared.get sc) 42
+        Channel.put (sc) 42
     });
     let t0 <- current_time_nano;
-    let v <- select [Shared.get sa, Shared.get sb];
+    let v <- select [sa, sb];
     let t1 <- current_time_nano;
     let _ <- await_fiber f;
     let elapsed_ms := I64.div (I64.sub t1 t0) 1000000;
@@ -154,12 +154,12 @@ def test_select_wakes_on_a_non_first_channel : IO Bool := do {
 // actually held. Recurses over the list (the shape `cancel_all` uses)
 // rather than over a counter, so every binder is consumed exactly once.
 #[partial]
-def churn_channel (sc : Shared (Channel I64)) (ticks : List I64) : IO Unit :=
+def churn_channel (sc : Channel I64) (ticks : List I64) : IO Unit :=
     match ticks {
         List.empty => IO.pure Unit.unit,
         List.cons v rest => do {
-            Channel.put (Shared.get sc) v;
-            let _ <- Channel.take (Shared.get sc);
+            Channel.put (sc) v;
+            let _ <- Channel.take (sc);
             churn_channel sc rest
         }
     }
@@ -195,23 +195,23 @@ def churn_channel (sc : Shared (Channel I64)) (ticks : List I64) : IO Unit :=
 def test_select_cancelled_while_parked : IO Bool := do {
     let a <- new_i64;
     let b <- new_i64;
-    let sa := Shared.of a;
-    let sb := Shared.of b;
+    let sa := a;
+    let sb := b;
     let c1 <- forkIO (fn (_ : Unit) =>
         churn_channel sa [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
     let c2 <- forkIO (fn (_ : Unit) =>
         churn_channel sa [21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
     let waiter <- forkIO (fn (_ : Unit) => do {
-        let v <- select [Shared.get sa, Shared.get sb];
+        let v <- select [sa, sb];
         return (Option.is_none v)
     });
-    let swaiter := Shared.of waiter;
+    let swaiter := waiter;
     // Let the waiter reach the park before the cancel, or the cancel lands
     // on a thread that has not got there yet.
     sleepIO 20;
     let t0 <- current_time_nano;
-    cancel_fiber (Shared.get swaiter);
-    let r <- await_fiber (Shared.get swaiter);
+    cancel_fiber (swaiter);
+    let r <- await_fiber (swaiter);
     let t1 <- current_time_nano;
     let _ <- await_fiber c1;
     let _ <- await_fiber c2;

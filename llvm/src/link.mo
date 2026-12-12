@@ -300,11 +300,11 @@ pub def pkg_config_link_flags (pkgs : List String) : IO (List String) :=
     // scrutinee is free, and the arm spends the one owning use `pkgs` has
     // (the move into the argv list). The error path's name list is a
     // borrow through the same handle, taken before that move.
-    let sh : Shared (List String) := Shared.of pkgs in
-    match Shared.get sh {
+    let sh : Shared (List String) := pkgs in
+    match sh {
         List.empty => do { return List.empty },
         List.cons _ _ => do {
-            let msg := ws_join (Shared.get sh);
+            let msg := ws_join (sh);
             let r <- Proc.capture "pkg-config" (List.cons "--libs-only-L" pkgs);
             match r {
                 Pair.pair code out =>

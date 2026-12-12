@@ -45,9 +45,9 @@ def bb_state : EditorState :=
 /// A state with `paths` open, the FIRST one focused.
 def bb_with (paths : List String) : EditorState :=
     // THE LIST IS READ TWICE (its head, its tail) and a `List` is not `Copy`.
-    let shared : Shared (List String) := Shared.of paths in
-    bb_go (EditorState.init (Document.of_file (bb_head (Shared.get shared)) "") 24 80)
-        (bb_tail (Shared.get shared))
+    let shared : Shared (List String) := paths in
+    bb_go (EditorState.init (Document.of_file (bb_head (shared)) "") 24 80)
+        (bb_tail (shared))
 
 /// The first of `paths` (the state's seed buffer).
 def bb_head (paths : List String) : String :=

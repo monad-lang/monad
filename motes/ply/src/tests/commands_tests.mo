@@ -86,7 +86,7 @@ def cx_mode (st : EditorState) : Mode := EditorState.mode_of st
 /// The primary selection's span, as `lo..hi`, or `<none>`.
 def cx_span (st : EditorState) : String :=
     match Selections.primary_sel (cx_doc_sel st) {
-        Option.some s => cx_span_ends (Shared.of s),
+        Option.some s => cx_span_ends (s),
         Option.none => "<none>"
     }
 
@@ -105,7 +105,7 @@ def cx_head (st : EditorState) : I64 :=
 /// One selection's ends as a display string, shared because both ends
 /// read the same bind.
 def cx_span_ends (s : Shared Selection) : String :=
-    cx_two_ends (Selection.start (Shared.get s)) (Selection.stop (Shared.get s))
+    cx_two_ends (Selection.start (s)) (Selection.stop (s))
 
 /// The span as a display string.
 def cx_two_ends (lo : I64) (hi : I64) : String :=
@@ -538,10 +538,10 @@ def test_unknown_command_is_reported : Bool :=
         Pair.pair after cmd =>
             // The state is read three times (status, mode), so one `Shared`
             // handle serves them -- `after` has no `Copy` instance either.
-            let shared : Shared EditorState := Shared.of after in
+            let shared : Shared EditorState := after in
             Bool.not (cx_is_quit_cmd cmd)
-                && String.beq (EditorState.status_of (Shared.get shared)) "no such command: qw"
-                && Bool.not (cx_is_command (cx_mode (Shared.get shared)))
+                && String.beq (EditorState.status_of (shared)) "no such command: qw"
+                && Bool.not (cx_is_command (cx_mode (shared)))
     }
 
 /// AN EMPTY LINE IS THE WAY OUT: `:` then Enter is Escape -- normal mode, no

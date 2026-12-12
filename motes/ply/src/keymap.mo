@@ -103,7 +103,7 @@ def Keymap.resolve_go (bindings : List Binding) (mode : String) (keys : List Key
     // value, and a `List` is deliberately not `Copy` (`init/src/copy.mo`'s
     // absent list), so the share is explicit here rather than an
     // instance away.
-    let shared : Shared (List Key) := Shared.of keys in
+    let shared : Shared (List Key) := keys in
     Keymap.resolve_rows bindings mode shared best saw_prefix
 
 /// The row scan, with the sequence pre-shared. Split out so `resolve_go`
@@ -117,10 +117,10 @@ def Keymap.resolve_rows (bindings : List Binding) (mode : String) (keys : Shared
         List.cons b rest =>
             if String.beq b.mode mode
             then
-                if Keymap.seq_eq b.keys (Shared.get keys)
+                if Keymap.seq_eq b.keys (keys)
                 then Keymap.resolve_rows rest mode keys (KeyResult.matched b.command) saw_prefix
                 else
-                    if Keymap.has_prefix b.keys (Shared.get keys)
+                    if Keymap.has_prefix b.keys (keys)
                     then Keymap.resolve_rows rest mode keys best true
                     else Keymap.resolve_rows rest mode keys best saw_prefix
             else Keymap.resolve_rows rest mode keys best saw_prefix
@@ -414,7 +414,7 @@ def mk_continuation (keys : String) (command : String) : Continuation :=
 /// against every row, and a `List` is deliberately not `Copy`.
 pub def Keymap.continuations (bindings : List Binding) (mode : String) (prefix : List Key)
     : List Continuation :=
-    guide_dedupe (guide_collect bindings mode (Shared.of prefix) List.empty)
+    guide_dedupe (guide_collect bindings mode (prefix) List.empty)
 
 /// The collect pass: every row whose keys extend `prefix`, in table order,
 /// with later rows already winning (that is `guide_dedupe`'s job).
@@ -455,14 +455,14 @@ def guide_collect (bindings : List Binding) (mode : String) (prefix : Shared (Li
 #[terminating]
 def guide_row (b : Binding) (rest : List Binding) (mode : String)
     (prefix : Shared (List Key)) (acc : List Continuation) : List Continuation :=
-    let row_sh : Shared Binding := Shared.of b in
-    let keys : Shared (List Key) := Shared.of (binding_keys (Shared.get row_sh)) in
-    if Keymap.has_prefix (Shared.get keys) (Shared.get prefix)
+    let row_sh : Shared Binding := b in
+    let keys : Shared (List Key) := (binding_keys (row_sh)) in
+    if Keymap.has_prefix (keys) (prefix)
     then
-        let tail : I64 := List.length (Shared.get prefix) in
+        let tail : I64 := List.length (prefix) in
         let row : Continuation :=
-            mk_continuation (ply_keys_name (ply_drop_keys (Shared.get keys) tail))
-                (binding_command (Shared.get row_sh)) in
+            mk_continuation (ply_keys_name (ply_drop_keys (keys) tail))
+                (binding_command (row_sh)) in
         guide_collect rest mode prefix (List.cons row acc)
     else guide_collect rest mode prefix acc
 

@@ -49,8 +49,8 @@ def decode (p : Cli.Parsed) : Result String BuildArgs :=
 /// The motes list, or the error when it is empty. Split out so the list is
 /// matched where it is built, not read again in the caller.
 def decode_motes (out : String) (motes : List String) : Result String BuildArgs :=
-    let shared : Shared (List String) := Shared.of motes in
-    match Shared.get shared {
+    let shared : Shared (List String) := motes in
+    match shared {
         List.empty => Result.err "name at least one mote: docgen build <mote>...",
         List.cons _ rest => Result.ok { out := out, motes := motes },
     }

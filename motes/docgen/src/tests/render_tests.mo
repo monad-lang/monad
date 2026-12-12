@@ -62,7 +62,7 @@ def test_module_page_carries_items : Bool :=
 /// module list is just this page, so its sidebar has one entry.
 def RenderPage (md : DocModule) : String :=
     let path : String := md.module in
-    match DocRender.module_page cfg "" (Shared.of [md]) "init" path {
+    match DocRender.module_page cfg "" ([md]) "init" path {
         { doc, .. } => Html.to_string doc,
     }
 
@@ -115,16 +115,16 @@ def every_page_reaches_the_stylesheet (base : String) : Bool :=
     let css : String := first_path (DocRender.css_page base) in
     let flat : DocModule := DocExtract.extract_source "std/src/list.mo" "pub def a : I64 := 1\n" in
     let nested : DocModule := DocExtract.extract_source "std/src/concurrent/channel.mo" "pub def b : I64 := 2\n" in
-    let mote : Shared DocMote := Shared.of { mote := "std", modules := [flat, nested] } in
+    let mote : Shared DocMote := { mote := "std", modules := [flat, nested] } in
     // The hub takes owners: a `Shared.get` view in the list literal would be
     // a stored view (`borrowed_value_escapes`). The hub only lists motes, so
     // a fresh record is enough.
     let hub_mote : DocMote := { mote := "std", modules := List.empty } in
     let pages : Shared (List Built) :=
-        Shared.of (List.append (DocRender.mote_site cfg base (Shared.get mote))
+        (List.append (DocRender.mote_site cfg base (mote))
             [DocRender.hub_page cfg base [hub_mote]]) in
-    Bool.and (I64.beq (List.length (Shared.get pages)) 4)
-        (List.all (fn (b : Built) => reaches_stylesheet css b) (Shared.get pages))
+    Bool.and (I64.beq (List.length (pages)) 4)
+        (List.all (fn (b : Built) => reaches_stylesheet css b) (pages))
 
 def first_path (b : Built) : String :=
     match b {
@@ -253,7 +253,7 @@ def test_sidebar_lists_every_module : Bool :=
         && String.contains html "init/string.html"
 
 def RenderFirst (mods : List DocModule) (module : String) : String :=
-    match DocRender.module_page cfg "" (Shared.of mods) "init" module {
+    match DocRender.module_page cfg "" (mods) "init" module {
         { doc, .. } => Html.to_string doc,
     }
 

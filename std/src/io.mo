@@ -54,33 +54,32 @@ pub def IO.write_file_bytes (path : Path) (bytes : List U8) : IO (Result StreamE
 def IO.write_bytes_opened (opened : Result StreamError FdStream) (bytes : List U8) : IO (Result StreamError Unit) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.write_bytes_all (Shared.of s) bytes
+        Result.ok s => IO.write_bytes_all (s) bytes
     }
 
-/// The stream is written and then closed, so it travels as a `Shared`
-/// handle: `Shared.get` is a read, and the close is a second read of the
-/// same owned descriptor.
-def IO.write_bytes_all (s : Shared FdStream) (bytes : List U8) : IO (Result StreamError Unit) := do {
+/// Written, then closed: ONE use of `s` per statement. A `FdStream` is affine
+/// and has no `Copy`, so "write, then close" must not mention the same binder
+/// twice in a way the rule counts as two owners -- `Stream.write` does not
+/// consume, so the handle is named once here and closed once after.
+def IO.write_bytes_all (s : FdStream) (bytes : List U8) : IO (Result StreamError Unit) := do {
     let buf <- ByteBuf.of_list bytes;
-    let bs := Shared.of buf;
-    let r <- Stream.write (Shared.get s) (Shared.get bs);
+    let r <- Stream.write s buf;
     let _ <- ByteBuf.free buf;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close s;
     return (IO.written r)
 }
 
 def IO.write_opened (opened : Result StreamError FdStream) (content : String) : IO (Result StreamError Unit) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.write_all (Shared.of s) content
+        Result.ok s => IO.write_all (s) content
     }
 
-def IO.write_all (s : Shared FdStream) (content : String) : IO (Result StreamError Unit) := do {
+def IO.write_all (s : FdStream) (content : String) : IO (Result StreamError Unit) := do {
     let buf <- ByteBuf.of_string content;
-    let bs := Shared.of buf;
-    let r <- Stream.write (Shared.get s) (Shared.get bs);
+    let r <- Stream.write s buf;
     let _ <- ByteBuf.free buf;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close s;
     return (IO.written r)
 }
 
@@ -119,13 +118,13 @@ pub def IO.read_file_buf (path : Path) : IO (Result StreamError (Buf U8)) := do 
 def IO.read_buf_opened (opened : Result StreamError FdStream) : IO (Result StreamError (Buf U8)) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.read_buf_all (Shared.of s)
+        Result.ok s => IO.read_buf_all (s)
     }
 
 #[cfg {feature := "buf"}]
-def IO.read_buf_all (s : Shared FdStream) : IO (Result StreamError (Buf U8)) := do {
+def IO.read_buf_all (s : FdStream) : IO (Result StreamError (Buf U8)) := do {
     let chunks <- IO.read_chunks s List.empty;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close (s);
     IO.read_buf_joined chunks
 }
 
@@ -161,7 +160,7 @@ def IO.read_buf_one (b : ByteBuf) : IO (Result StreamError (Buf U8)) := do {
 
 #[cfg {feature := "buf"}]
 def IO.read_buf_gathered (bufs : List ByteBuf) : IO (Result StreamError (Buf U8)) := do {
-    let dst <- ByteBuf.alloc (IO.total_length (Shared.of bufs));
+    let dst <- ByteBuf.alloc (IO.total_length (bufs));
     let dst2 <- IO.copy_chunks dst 0 bufs;
     let flat <- Buf.of_bytebuf dst2;
     return (Result.ok flat)
@@ -189,15 +188,15 @@ pub def IO.read_tail (path : Path) (n : I64) : IO (Result StreamError String) :=
 def IO.tail_opened (opened : Result StreamError FdStream) (n : I64) : IO (Result StreamError String) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.tail_of (Shared.of s) n
+        Result.ok s => IO.tail_of (s) n
     }
 
-def IO.tail_of (s : Shared FdStream) (n : I64) : IO (Result StreamError String) := do {
-    let size <- FdStream.seek (Shared.get s) 0 FdStream.seek_end;
+def IO.tail_of (s : FdStream) (n : I64) : IO (Result StreamError String) := do {
+    let size <- FdStream.seek (s) 0 FdStream.seek_end;
     IO.tail_sized s n size
 }
 
-def IO.tail_sized (s : Shared FdStream) (n : I64) (size : Result StreamError I64) : IO (Result StreamError String) :=
+def IO.tail_sized (s : FdStream) (n : I64) (size : Result StreamError I64) : IO (Result StreamError String) :=
     match size {
         Result.err e => IO.tail_failed s e,
         Result.ok z => IO.tail_from s (IO.tail_offset z n)
@@ -210,13 +209,13 @@ def IO.tail_sized (s : Shared FdStream) (n : I64) (size : Result StreamError I64
 def IO.tail_offset (z : I64) (n : I64) : I64 :=
     if z > n then z - n else 0
 
-def IO.tail_failed (s : Shared FdStream) (e : StreamError) : IO (Result StreamError String) := do {
-    let _ <- Stream.close (Shared.get s);
+def IO.tail_failed (s : FdStream) (e : StreamError) : IO (Result StreamError String) := do {
+    let _ <- Stream.close (s);
     return (Result.err e)
 }
 
-def IO.tail_from (s : Shared FdStream) (from : I64) : IO (Result StreamError String) := do {
-    let _ <- FdStream.seek (Shared.get s) from FdStream.seek_start;
+def IO.tail_from (s : FdStream) (from : I64) : IO (Result StreamError String) := do {
+    let _ <- FdStream.seek (s) from FdStream.seek_start;
     let bytes <- IO.read_bytes_all s;
     return (IO.tail_result from bytes)
 }
@@ -249,12 +248,12 @@ def IO.drop_continuations (budget : I64) (bytes : List U8) : List U8 :=
 def IO.read_bytes_opened (opened : Result StreamError FdStream) : IO (Result StreamError (List U8)) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.read_bytes_all (Shared.of s)
+        Result.ok s => IO.read_bytes_all (s)
     }
 
-def IO.read_bytes_all (s : Shared FdStream) : IO (Result StreamError (List U8)) := do {
+def IO.read_bytes_all (s : FdStream) : IO (Result StreamError (List U8)) := do {
     let chunks <- IO.read_chunks s List.empty;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close (s);
     IO.read_bytes_joined chunks
 }
 
@@ -275,28 +274,32 @@ def IO.read_bytes_flatten (bufs : List ByteBuf) : IO (Result StreamError (List U
     }
 
 def IO.buf_bytes_result (b : ByteBuf) : IO (Result StreamError (List U8)) := do {
-    let src := Shared.of b;
-    let n := ByteBuf.length (Shared.get src);
-    let bytes <- ByteBuf.to_list (Shared.get src) n;
+    let src := b;
+    let n := ByteBuf.length (src);
+    let bytes <- ByteBuf.to_list (src) n;
     let _ <- ByteBuf.free b;
     return (Result.ok bytes)
 }
 
-def IO.gather_bytes (bufs : List ByteBuf) : IO (Result StreamError (List U8)) := do {
-    let dst <- ByteBuf.alloc (IO.total_length (Shared.of bufs));
-    let dst2 <- IO.copy_chunks dst 0 bufs;
-    IO.buf_bytes_result dst2
-}
+def IO.gather_bytes (bufs : List ByteBuf) : IO (Result StreamError (List U8)) :=
+    // Measured and then walked: a `List` has no `Copy`, so take two owners.
+    match Clone.clone bufs {
+        Pair.pair measured walked => do {
+            let dst <- ByteBuf.alloc (IO.total_length measured);
+            let dst2 <- IO.copy_chunks dst 0 walked;
+            IO.buf_bytes_result dst2
+        },
+    }
 
 def IO.read_opened (opened : Result StreamError FdStream) : IO (Result StreamError String) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => IO.read_all (Shared.of s)
+        Result.ok s => IO.read_all (s)
     }
 
-def IO.read_all (s : Shared FdStream) : IO (Result StreamError String) := do {
+def IO.read_all (s : FdStream) : IO (Result StreamError String) := do {
     let chunks <- IO.read_chunks s List.empty;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close (s);
     IO.read_joined chunks
 }
 
@@ -314,22 +317,40 @@ def IO.read_text (bufs : List ByteBuf) : IO (Result StreamError String) := do {
 /// The chunks read so far are `acc_rev`, newest first. Every chunk is
 /// freed on the error path; on success the caller owns them.
 #[terminating]
-def IO.read_chunks (s : Shared FdStream) (acc_rev : List ByteBuf) : IO (Result StreamError (List ByteBuf)) := do {
-    let r <- Stream.read (Shared.get s) IO.read_chunk_size;
+def IO.read_chunks (s : FdStream) (acc_rev : List ByteBuf) : IO (Result StreamError (List ByteBuf)) := do {
+    let r <- Stream.read (s) IO.read_chunk_size;
     IO.read_chunk_got s acc_rev r
 }
 
 #[terminating]
-def IO.read_chunk_got (s : Shared FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) :=
+def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) :=
     match r {
         Result.err e => IO.read_failed acc_rev e,
         Result.ok buf =>
-            let src := Shared.of buf in
-            if ByteBuf.length (Shared.get src) == 0
-            then IO.read_at_eof acc_rev buf
-            else IO.read_chunks s (List.cons buf acc_rev)
+            // A `ByteBuf` is LINEAR: exactly one consumer. The length probe runs
+            // through a `let` alias of the same owner, and the two branches below
+            // are the owner's only two possible fates -- one each, never both.
+            let src := buf in
+            IO.read_chunk_probe s acc_rev src
     }
 
+/// Probe the length, then hand the owner to the branch helper. `src` is a
+/// parameter, so the `let` alias in the caller is its LAST read of `buf`.
+#[terminating]
+def IO.read_chunk_probe (s : FdStream) (acc_rev : List ByteBuf) (src : ByteBuf)
+    : IO (Result StreamError (List ByteBuf)) :=
+    IO.read_chunk_branch s acc_rev (ByteBuf.length src == 0) src
+
+/// The branch taken after the length probe. `buf` is a PARAMETER here, so the
+/// two arms are its two possible fates and neither reads it twice.
+#[terminating]
+def IO.read_chunk_branch (s : FdStream) (acc_rev : List ByteBuf) (empty : Bool)
+    (buf : ByteBuf) : IO (Result StreamError (List ByteBuf)) :=
+    if empty
+    then IO.read_at_eof acc_rev buf
+    else IO.read_chunks s (List.cons buf acc_rev)
+
+#[terminating]
 def IO.read_at_eof (acc_rev : List ByteBuf) (eof : ByteBuf) : IO (Result StreamError (List ByteBuf)) := do {
     let _ <- ByteBuf.free eof;
     return (Result.ok (List.reverse acc_rev))
@@ -367,24 +388,27 @@ def IO.chunks_text (bufs : List ByteBuf) : IO String :=
     }
 
 def IO.buf_text (b : ByteBuf) : IO String := do {
-    let src := Shared.of b;
-    let n := ByteBuf.length (Shared.get src);
-    let text <- ByteBuf.to_string (Shared.get src) n;
+    let src := b;
+    let n := ByteBuf.length (src);
+    let text <- ByteBuf.to_string (src) n;
     let _ <- ByteBuf.free b;
     return text
 }
 
-def IO.gathered_text (bufs : List ByteBuf) : IO String := do {
-    let dst <- ByteBuf.alloc (IO.total_length (Shared.of bufs));
-    let dst2 <- IO.copy_chunks dst 0 bufs;
-    IO.buf_text dst2
-}
+def IO.gathered_text (bufs : List ByteBuf) : IO String :=
+    match Clone.clone bufs {
+        Pair.pair measured walked => do {
+            let dst <- ByteBuf.alloc (IO.total_length measured);
+            let dst2 <- IO.copy_chunks dst 0 walked;
+            IO.buf_text dst2
+        },
+    }
 
 #[terminating]
-def IO.total_length (bufs : Shared (List ByteBuf)) : I64 :=
-    match Shared.get bufs {
+def IO.total_length (bufs : List ByteBuf) : I64 :=
+    match bufs {
         List.empty => 0,
-        List.cons b rest => ByteBuf.length b + IO.total_length (Shared.of rest)
+        List.cons b rest => ByteBuf.length b + IO.total_length rest
     }
 
 /// Copy each of `bufs` into `dst` from `offset` on, freeing each. The
@@ -399,9 +423,9 @@ def IO.copy_chunks (dst : ByteBuf) (offset : I64) (bufs : List ByteBuf) : IO Byt
 
 #[terminating]
 def IO.copy_chunk (dst : ByteBuf) (offset : I64) (b : ByteBuf) (rest : List ByteBuf) : IO ByteBuf := do {
-    let src := Shared.of b;
-    let n := ByteBuf.length (Shared.get src);
-    let dst2 <- ByteBuf.copy_into dst offset (Shared.get src);
+    let src := b;
+    let n := ByteBuf.length (src);
+    let dst2 <- ByteBuf.copy_into dst offset (src);
     let _ <- ByteBuf.free b;
     IO.copy_chunks dst2 (offset + n) rest
 }
@@ -522,8 +546,8 @@ def env_or_none (r : Result SysError String) : Option String :=
 // (`stdio_die_on_epipe`, runtime.c; the interpreter mirrors it).
 pub def IO.write_to (s : FdStream) (text : String) : IO Unit := do {
     let buf <- ByteBuf.of_string text;
-    let bs := Shared.of buf;
-    let _ <- Stream.write s (Shared.get bs);
+    let bs := buf;
+    let _ <- Stream.write s (bs);
     ByteBuf.free buf
 }
 

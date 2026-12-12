@@ -101,11 +101,11 @@ def test_space_continuations_are_the_chords : Bool :=
 def test_rebound_chord_appears_once : Bool :=
     let extra : Binding := kg_bind2 "normal" kg_space (kg_char "w") "select_all" in
     let rows : Shared (List Continuation) :=
-        Shared.of (Keymap.continuations
+        (Keymap.continuations
             (List.append Keymap.default_bindings (List.cons extra List.empty))
             "normal" [kg_space]) in
-    Bool.and (I64.beq (List.length (kg_keep_only (Shared.get rows) "w")) 1)
-        (String.beq (kg_command_of (Shared.get rows) "w") "select_all")
+    Bool.and (I64.beq (List.length (kg_keep_only (rows) "w")) 1)
+        (String.beq (kg_command_of (rows) "w") "select_all")
 
 /// The rows whose spelled remainder is `want`.
 #[terminating]

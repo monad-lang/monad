@@ -23,6 +23,14 @@ pub type Channel (A : Type) {
     channel
 }
 
+/// A `Channel` value IS the runtime handle: every clone names the same queue,
+/// so duplicating costs nothing new and cannot alias anything the caller owns.
+/// Same category as `FdStream`/`Child` -- the resource is the value, not a
+/// payload behind it.
+pub instance {A : Type} Copy (Channel A) {
+    def copy (c : Channel A) : Pair (Channel A) (Channel A) := Pair.pair c c
+}
+
 #[native "channel_new"]
 priv def channel_new : RawIO (Channel A)
 

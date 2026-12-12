@@ -127,7 +127,7 @@ def test_the_logit_shape_is_tokens_by_vocab : Bool :=
         match logits model [0i64, 1i64] {
             Result.err _ => false,
             Result.ok out =>
-                I64.beq (List.length (Shared.get (Shared.of (Tensor.to_list out)))) 8,
+                I64.beq (List.length (((Tensor.to_list out)))) 8,
         })
 
 /// **Two tokens see their OWN embeddings.** Token 0 (one-hot e0) must score

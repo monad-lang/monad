@@ -22,16 +22,16 @@
 /// assertion should not run on every commit.
 use std::bench {Bench.now}
 open IO {get_env, println}
-use init::view {Cell}
+use init::view {Cell, Cell.copy}
 use std::ref {Ref}
 
 /// One get/set round-trip per iteration, threaded through the same handle.
-/// `Cell.get` returns the handle, so the recursion keeps the linear value.
+/// `Cell.copy` returns the handle, so the recursion keeps the linear value.
 #[terminating]
 def cell_loop (i : I64) (n : I64) (c : Cell I64) : Cell I64 :=
     if I64.beq i n then c
     else
-        let p := Cell.get c in
+        let p := Cell.copy c in
         match p {
             Pair.pair v c2 =>
                 let c3 := Cell.set c2 (I64.add v 1) in

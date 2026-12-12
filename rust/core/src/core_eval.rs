@@ -411,10 +411,13 @@ fn fire_or_accumulate(
       crate::core_native::poll_fiber(&args, globals, natives, cache)
     } else if name.as_str() == "io_bind" {
       crate::core_native::io_bind(&args, globals, natives, cache)
-    } else if name.as_str() == "cell_update" {
-      // `Ref.update` applies its function under the registry lock: the
-      // full evaluator, exactly like `await_fiber`.
-      crate::core_native::cell_update(&args, globals, natives, cache)
+    } else if name.as_str() == "view_scope" {
+      // `View.scope` applies its continuation, so it needs the evaluator.
+      crate::core_native::view_scope(&args, globals, natives, cache)
+    } else if name.as_str() == "view_update" {
+      // `Ref.update` applies its function against the registry: the full
+      // evaluator, exactly like `await_fiber`.
+      crate::core_native::view_update(&args, globals, natives, cache)
     } else {
       exec_native(name.as_str(), &args, natives)
     }

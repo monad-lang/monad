@@ -888,11 +888,11 @@ def qn_gt (a : QualifiedName) (b : QualifiedName) : Bool :=
 pub def qn_map_insert {V : Type} (key : QualifiedName) (val : V) (m : HashMap QualifiedName V) : HashMap QualifiedName V :=
     match m {
         HashMap.map buckets =>
-            let bs := Shared.of buckets in
+            let bs := buckets in
             let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
-            let bucket := HashMap.get_bucket (Shared.get bs) idx in
-            let new_bucket := HashMap.bucket_insert (Shared.of qn_lt) (Shared.of qn_gt) key val bucket in
-            HashMap.map (HashMap.set_bucket (Shared.get bs) idx new_bucket)
+            let bucket := HashMap.get_bucket (bs) idx in
+            let new_bucket := HashMap.bucket_insert (qn_lt) (qn_gt) key val bucket in
+            HashMap.map (HashMap.set_bucket (bs) idx new_bucket)
     }
 
 pub def qn_map_lookup {V : Type} (key : QualifiedName) (m : HashMap QualifiedName V) : Option V :=
@@ -900,7 +900,7 @@ pub def qn_map_lookup {V : Type} (key : QualifiedName) (m : HashMap QualifiedNam
         HashMap.map buckets =>
             let idx := HashMap.bucket_of (String.hash (show_qualified_name key)) in
             let bucket := HashMap.get_bucket buckets idx in
-            HashMap.bucket_lookup (Shared.of qn_lt) (Shared.of qn_gt) (Shared.of key) bucket
+            HashMap.bucket_lookup (qn_lt) (qn_gt) (key) bucket
     }
 
 /// The `ModulePath` twin of `qn_map_*`, for the checked table's `by_module`
@@ -916,11 +916,11 @@ def modpath_m_gt (a : ModulePath) (b : ModulePath) : Bool :=
 pub def modpath_map_insert {V : Type} (key : ModulePath) (val : V) (m : HashMap ModulePath V) : HashMap ModulePath V :=
     match m {
         HashMap.map buckets =>
-            let bs := Shared.of buckets in
+            let bs := buckets in
             let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
-            let bucket := HashMap.get_bucket (Shared.get bs) idx in
-            let new_bucket := HashMap.bucket_insert (Shared.of modpath_m_lt) (Shared.of modpath_m_gt) key val bucket in
-            HashMap.map (HashMap.set_bucket (Shared.get bs) idx new_bucket)
+            let bucket := HashMap.get_bucket (bs) idx in
+            let new_bucket := HashMap.bucket_insert (modpath_m_lt) (modpath_m_gt) key val bucket in
+            HashMap.map (HashMap.set_bucket (bs) idx new_bucket)
     }
 
 pub def modpath_map_lookup {V : Type} (key : ModulePath) (m : HashMap ModulePath V) : Option V :=
@@ -928,7 +928,7 @@ pub def modpath_map_lookup {V : Type} (key : ModulePath) (m : HashMap ModulePath
         HashMap.map buckets =>
             let idx := HashMap.bucket_of (String.hash (show_module_path key)) in
             let bucket := HashMap.get_bucket buckets idx in
-            HashMap.bucket_lookup (Shared.of modpath_m_lt) (Shared.of modpath_m_gt) (Shared.of key) bucket
+            HashMap.bucket_lookup (modpath_m_lt) (modpath_m_gt) (key) bucket
     }
 
 pub instance Show ModulePath {

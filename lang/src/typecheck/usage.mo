@@ -620,11 +620,11 @@ def name_is_ctor (ctors : HashMap String Bool) (nm : String) : Bool :=
 /// never sees it) would strip to `of` and excuse a real over-use as a
 /// shared read. Missing a real shared reference costs one advisory
 /// `copy_required`, which is the cheap direction.
-def name_is_shared (names : HashMap String Bool) (nm : String) : Bool :=
-    match str_map_lookup nm names {
-        Option.some _ => true,
-        Option.none => false,
-    }
+/// RETIRED (2026-12-11): `Shared` is no longer `#[shared]`, and `Shared.of` /
+/// `Shared.get` no longer exist, so the borrowed-view exemption has no subject.
+/// Always `false` -- a call is a USE. Kept while the machinery it backs is
+/// removed from `affine.mo`; see plans/type-system/view-migration-state.md.
+def name_is_shared (_names : HashMap String Bool) (_nm : String) : Bool := false
 
 /// Real identity for `Shared.of` (`init/src/shared.mo`), not a bare string
 /// match: `shared_name_set` below resolves the ONE `#[shared]` inductive in
@@ -739,7 +739,7 @@ def shared_bare_of (names : HashMap String Bool) (s : Scope) : HashMap String Bo
 
 // ─── Shared-aware use counting ──────────────────────────────────────
 //
-// The gap this closes: `f (Shared.of x); g (Shared.of x)` uses `x`
+// The gap this closes: `f (x); g (x)` uses `x`
 // twice but consumes it ZERO times, so the raw `count` over-uses the
 // binder even though every use is genuinely free. The affine gate
 // (`affine.mo`'s `check_binder`) must compare against the uses that
@@ -751,7 +751,7 @@ def shared_bare_of (names : HashMap String Bool) (s : Scope) : HashMap String Bo
 ///
 /// `borrowed_here` says this subterm IS that direct argument, and only
 /// a `Term.var` under it is excused. Anything nested deeper resets:
-/// `Shared.of (f x)` runs `f x` to produce the borrowed value, which is
+/// `(f x)` runs `f x` to produce the borrowed value, which is
 /// a real use of `x`, so excusing it would hide a genuine double-use.
 /// The asymmetry is deliberate in the same direction as everything else
 /// here — a missed borrow costs one advisory `copy_required` (fail
@@ -843,7 +843,7 @@ def borrow_aware_literal (borrows : HashMap String Bool) (borrowed_here : Bool) 
         Literal.flt _t _suf => 0,
         // The condition runs to DECIDE, so it is a real use; the branch
         // that runs IS the value being borrowed, so it inherits the
-        // flag — `Shared.of (if c then x else y)` really does borrow
+        // flag — `(if c then x else y)` really does borrow
         // `x`.
         Literal.if_ cond then_ else_ =>
             borrow_aware_at borrows false target cond
@@ -1122,7 +1122,7 @@ pub struct BinderUse {
     /// `owning` instead.
     moves : I64 := 0,
     /// This binder holds a **borrowed view** of a `Shared` payload: it was
-    /// bound from `Shared.get _` (or aliased from one, or bound by matching
+    /// bound from `_` (or aliased from one, or bound by matching
     /// on one). A view may be read, matched, called and passed to another
     /// `Shared` parameter, but it is not an owner — storing it, returning
     /// it, or passing it to an owning parameter is `borrowed_value_escapes`
@@ -1269,7 +1269,7 @@ pub def expr_is_view (shareds : HashMap String Bool) (e : ViewEnv) (t : Term) : 
             then expr_is_view shareds e arg
             else expr_is_view shareds (view_push false e) ret,
         // A VALUE-PRESERVING application only: `Shared.get` yields the
-        // payload view, and `Shared.of <view>` names it again. An ordinary
+        // payload view, and `<view>` names it again. An ordinary
         // call produces a fresh value (e.g. `List.map` rebuilds the list),
         // so it is NOT a view -- treating it as one rejected storing or
         // returning legitimate results. A projection helper that does
@@ -1396,8 +1396,7 @@ def view_push_args (args : List Identifier) (v : Bool) (e : ViewEnv) : ViewEnv :
 // ─── Inline views at owning positions (S1) ──────────────────────────
 //
 // A view bound to a NAME is `affine.mo`'s `BinderUse.view` rule. An
-// inline `Shared.get` has no binder, so `Pair.pair (Shared.get
-// (Shared.of t)) t` stores a view beside its owner and nothing reports
+// inline `Shared.get` has no binder, so `Pair.pair (// (t)) t` stores a view beside its owner and nothing reports
 // it (P36 of `plans/type-system/shared-soundness.md`). This walk applies
 // the same escape judgement to an INLINE view that reaches an owning
 // position: a constructor field, a list-literal element, a struct
@@ -1411,13 +1410,13 @@ def view_push_args (args : List Identifier) (v : Bool) (e : ViewEnv) : ViewEnv :
 // the payload type it can NAME and leaves `Term.hole` where it cannot --
 // `affine.mo` then leaves a hole alone under enforcement and reports it in
 // the strict report (`inline_escape_errors` says why: a `let h :=
-// Shared.of x` binder arrives with a hole, so failing closed there would
+// x` binder arrives with a hole, so failing closed there would
 // reject most of `std` for a reason unrelated to escaping).
 
 /// One inline borrowed view found in an owning position.
 pub struct InlineViewEscape {
     /// What a diagnostic reports: the variable the view borrows from
-    /// when the expression names one (`Shared.get (Shared.of x)` reports
+    /// when the expression names one (`(x)` reports
     /// `x`), otherwise the borrowed operation itself (`Shared.get`).
     name : Identifier,
     /// The payload type, when the walk can name it; `Term.hole` when it
@@ -1435,7 +1434,7 @@ pub def InlineViewEscape.payload (v : InlineViewEscape) : Term := v.payload
 /// The walk starts in `up_value` -- a def body's result -- and resets to
 /// it at every binder, matching `owning_at_mode`: a closure's body is the
 /// value the closure produces, so a closure returning a view is caught
-/// too (`List.map (fn x => Shared.get h) xs` stores views).
+/// too (`List.map (fn x => h) xs` stores views).
 pub def inline_view_escapes (ctors : HashMap String Bool) (shareds : HashMap String Bool) (t : Term) : List InlineViewEscape :=
     List.reverse (escape_at ctors shareds List.empty UsePos.up_value t List.empty)
 
@@ -1475,7 +1474,7 @@ def simple_expr_type (env : List Term) (t : Term) : Term :=
     }
 
 /// The payload type of the value `arg` lends: the `A` in its `Shared A`,
-/// or -- for the re-wrap `Shared.of x` -- `x`'s own type.
+/// or -- for the re-wrap `x` -- `x`'s own type.
 def borrowed_payload_type (shareds : HashMap String Bool) (env : List Term) (arg : Term) : Term :=
     match term_peel arg {
         Term.app callee inner =>
@@ -1506,7 +1505,7 @@ def borrowed_owner_name (shareds : HashMap String Bool) (arg : Term) : Identifie
 ///
 /// A bare VARIABLE is deliberately not one: a view bound to a name is the
 /// binder rule's job, and reporting it here as well would turn every
-/// bound-view diagnostic into two. `Shared.of <view>` is a view of the
+/// bound-view diagnostic into two. `<view>` is a view of the
 /// same payload (`expr_is_view`'s rule), so a re-wrap that reaches an
 /// owning position escapes as its inner view does.
 #[partial]
@@ -2841,7 +2840,7 @@ def scope_with_shared : Scope :=
     let sd0 : ScopeData := scope_globals empty_scope in
     { empty_scope with scope := { sd0 with inductives := name_map_insert (NamePath.mk (List.cons (Identifier.id "Shared") List.empty)) ind sd0.inductives } }
 
-/// `Shared.of <arg>`, spelled bare `of` -- the same spelling
+/// `<arg>`, spelled bare `of` -- the same spelling
 /// `head_is_shared_of` checks first.
 def of_of (arg : Term) : Term :=
     let head : Term := Term.var (0 - 1) (DebugName.named (Identifier.id "of")) in
@@ -2897,14 +2896,14 @@ def test_shared_name_set_is_empty_with_no_shared_type_in_scope : Bool :=
 
 #[test]
 def test_owning_a_shared_construction_is_a_read_not_a_store : Bool :=
-    // `Shared.of x` must NOT count as an owning use, even though `of`
+    // `x` must NOT count as an owning use, even though `of`
     // is registered as a real constructor -- the whole point is that
     // the shared override wins over "any constructor head is a store".
     I64.beq (owning_uses probe_ctors_with_of probe_shared_of 0 (of_of t_var0)) 0
 
 #[test]
 def test_owning_a_value_shared_twice_is_still_free : Bool :=
-    // `f (Shared.of x); g (Shared.of x)` -- x used twice, ZERO owning
+    // `f (x); g (x)` -- x used twice, ZERO owning
     // uses either time. This is the property the shared type exists to
     // buy: a shared value may be read any number of times without
     // becoming a duplication cost. Reuses `con_of` purely as a wrapper
@@ -2949,7 +2948,7 @@ def test_a_dotted_of_from_another_type_is_not_a_shared_read : Bool :=
         // ever over-corrects into missing genuine shared reads.
         && I64.beq (borrow_aware_uses probe_shared_of 0 (of_of t_var0)) 0
 
-/// `Shared.of <arg>` spelled type-qualified, the form a real dotted
+/// `<arg>` spelled type-qualified, the form a real dotted
 /// reference carries in an elaborated term — the spelling the ctor set
 /// must hold for `name_is_ctor`'s exact match to keep finding it.
 def shared_of_dotted (arg : Term) : Term :=
@@ -3012,13 +3011,13 @@ def test_collect_records_owning_uses : Bool :=
 
 #[test]
 def test_borrow_aware_uses_excuses_a_direct_borrow : Bool :=
-    // `Shared.of x` -- uses_of says 1, but the use is free.
+    // `x` -- uses_of says 1, but the use is free.
     I64.beq (borrow_aware_uses probe_shared_of 0 (of_of t_var0)) 0
         && I64.beq (uses_of 0 (of_of t_var0)) 1
 
 #[test]
 def test_borrow_aware_uses_counts_a_use_nested_in_a_borrow : Bool :=
-    // `Shared.of (f x)` -- x is consumed to BUILD the borrowed value,
+    // `(f x)` -- x is consumed to BUILD the borrowed value,
     // so it still counts. Excusing it would hide a real double-use.
     let f : Term := Term.var (0 - 1) (DebugName.named (Identifier.id "f")) in
     I64.beq (borrow_aware_uses probe_shared_of 0 (of_of (Term.app f t_var0))) 1
@@ -3031,14 +3030,14 @@ def test_borrow_aware_uses_counts_without_a_borrow_type : Bool :=
 
 #[test]
 def test_the_branch_result_of_a_borrow_is_borrowed : Bool :=
-    // `Shared.of (if c then x else x)` -- whichever arm runs IS the
+    // `(if c then x else x)` -- whichever arm runs IS the
     // value being borrowed.
     let inner : Term := Term.lit (Literal.if_ Term.hole t_var0 t_var0) in
     I64.beq (borrow_aware_uses probe_shared_of 0 (of_of inner)) 0
 
 #[test]
 def test_collect_records_borrowed_uses : Bool :=
-    // `f (Shared.of x); g (Shared.of x)` -- two uses, both borrows:
+    // `f (x); g (x)` -- two uses, both borrows:
     // count 2, borrowed 2, budget zero. The number the affine gate
     // actually compares against.
     let args : List (Option Term) :=
@@ -3052,11 +3051,11 @@ def test_collect_records_borrowed_uses : Bool :=
         List.empty => false,
     }
 
-/// `Shared.get <arg>` as an elaborated application.
+/// `<arg>` as an elaborated application.
 def shared_get_app (arg : Term) : Term :=
     Term.app (Term.var (0 - 1) (DebugName.named (Identifier.id "Shared.get"))) arg
 
-/// `Shared.of <arg>` as an elaborated application (the re-wrap case).
+/// `<arg>` as an elaborated application (the re-wrap case).
 def shared_of_app (arg : Term) : Term :=
     Term.app (Term.var (0 - 1) (DebugName.named (Identifier.id "Shared.of"))) arg
 
@@ -3074,7 +3073,7 @@ def t_free_b : Term := Term.var (0 - 1) (DebugName.named (Identifier.id "b"))
 
 #[test]
 def test_a_let_bound_view_is_marked : Bool :=
-    // `let v := Shared.get b in f v` — the binder is a view, and reading
+    // `let v := b in f v` — the binder is a view, and reading
     // it is not an owning use.
     let t : Term := let_of "v" (shared_get_app t_free_b) (Term.app (Term.var (0 - 1) (DebugName.named (Identifier.id "f"))) t_var0) in
     match collect_binder_uses probe_ctors probe_shared_of t {
@@ -3084,7 +3083,7 @@ def test_a_let_bound_view_is_marked : Bool :=
 
 #[test]
 def test_a_let_bound_view_used_as_a_store_is_an_owning_use : Bool :=
-    // `let v := Shared.get b in P.mk v` — still a view, but now with an
+    // `let v := b in P.mk v` — still a view, but now with an
     // owning use, which is what `borrowed_value_escapes` gates on.
     let t : Term := let_of "v" (shared_get_app t_free_b) (store_of t_var0) in
     match collect_binder_uses probe_ctors probe_shared_of t {
@@ -3115,7 +3114,7 @@ def test_a_binder_from_an_ordinary_initializer_is_not_a_view : Bool :=
 
 #[test]
 def test_a_view_alias_stays_a_view : Bool :=
-    // `let v := Shared.get b in let w := v in P.mk w` — the alias of a
+    // `let v := b in let w := v in P.mk w` — the alias of a
     // view is a view, which is why provenance is carried through the
     // environment rather than read off each binder's own initializer.
     let inner : Term := let_of "w" t_var0 (store_of t_var0) in
@@ -3131,7 +3130,7 @@ def test_a_view_alias_stays_a_view : Bool :=
 
 #[test]
 def test_rewrapping_a_view_keeps_it_a_view : Bool :=
-    // `let v := Shared.get b in let h := Shared.of v in ...` — a re-wrap
+    // `let v := b in let h := v in ...` — a re-wrap
     // names the same payload again; it does not create an owner.
     let inner : Term := let_of "h" (shared_of_app t_var0) t_var0 in
     let t : Term := let_of "v" (shared_get_app t_free_b) inner in
@@ -3146,7 +3145,7 @@ def test_rewrapping_a_view_keeps_it_a_view : Bool :=
 
 #[test]
 def test_a_fresh_call_is_not_a_view : Bool :=
-    // `f (Shared.get b)` is an ordinary CALL, which produces a fresh
+    // `f (b)` is an ordinary CALL, which produces a fresh
     // value: storing or returning its result is fine. Only
     // value-preserving shapes carry the view (`List.map` rebuilds).
     let applied : Term :=
@@ -3226,7 +3225,7 @@ def test_a_function_binder_passed_on_twice_is_two_moves : Bool :=
 
 #[test]
 def test_collect_separates_a_borrow_from_a_real_use : Bool :=
-    // `f (Shared.of x); P x` -- one borrow, one owning store. Borrowed
+    // `f (x); P x` -- one borrow, one owning store. Borrowed
     // 1 of 2 uses; budget 1, which is affine-legal.
     let args : List (Option Term) :=
         List.cons (Option.some (of_of t_var0)) (List.cons (Option.some t_var0) List.empty) in
@@ -3258,7 +3257,7 @@ def test_borrowed_is_branch_consistent : Bool :=
 
 // ─── Tests: inline view escapes (S1) ───────────────────────────────
 
-/// `Shared.get arg`, the projection whose result is a borrowed view.
+/// `arg`, the projection whose result is a borrowed view.
 def get_of (arg : Term) : Term :=
     Term.app (Term.var (0 - 1) (DebugName.named (Identifier.id "Shared.get"))) arg
 
@@ -3285,7 +3284,7 @@ def store_then_use (first : Term) : Term :=
 
 #[test]
 def test_an_inline_view_stored_in_a_constructor_escapes : Bool :=
-    // `Pair.pair (Shared.get (Shared.of x)) x`, x : Thing -- probe 2 of
+    // `Pair.pair ((x)) x`, x : Thing -- probe 2 of
     // the plan. The binder rule has no binder to blame, so only this walk
     // can report it.
     let t : Term := Term.lam b_x thing_type (store_then_use (get_of (of_of t_var0))) in
@@ -3299,7 +3298,7 @@ def test_an_inline_view_stored_in_a_constructor_escapes : Bool :=
 
 #[test]
 def test_an_inline_get_of_a_bound_handle_escapes_with_its_payload : Bool :=
-    // `Shared.get h` where `h : Shared Thing`: the payload type comes from
+    // `h` where `h : Shared Thing`: the payload type comes from
     // the handle's own annotation. A Copy payload is exempt, so getting
     // this type right is what keeps `Clone`'s instances accepted.
     let fields : List (Option Term) :=
@@ -3322,7 +3321,7 @@ def test_an_inline_view_returned_is_an_escape : Bool :=
 
 #[test]
 def test_a_closure_returning_a_view_escapes : Bool :=
-    // `fn _ => Shared.get (Shared.of x)`: a closure's body is the value it
+    // `fn _ => (x)`: a closure's body is the value it
     // produces, so `List.map` over it would store views. `x` sits at index
     // 1 under the closure's own binder.
     let x1 : Term := Term.var 1 dbg_x in
@@ -3336,7 +3335,7 @@ def test_a_closure_returning_a_view_escapes : Bool :=
 
 #[test]
 def test_an_inline_view_in_a_list_literal_escapes : Bool :=
-    // `[Shared.get (Shared.of x)]` desugars to a `FromListLiteral.cons`
+    // `[(x)]` desugars to a `FromListLiteral.cons`
     // spine, whose arguments are owning stores (since #274).
     let cons_head : Term := Term.var (0 - 1) (DebugName.named (Identifier.id "FromListLiteral.cons")) in
     let empty : Term := Term.var (0 - 1) (DebugName.named (Identifier.id "FromListLiteral.empty")) in
@@ -3349,7 +3348,7 @@ def test_an_inline_view_in_a_list_literal_escapes : Bool :=
 
 #[test]
 def test_a_rewrapped_inline_view_escapes : Bool :=
-    // `Shared.of (Shared.get (Shared.of x))` names the same payload again
+    // `((x))` names the same payload again
     // (`expr_is_view`'s re-wrap rule), so storing it is still storing a
     // view of that payload.
     let t : Term := Term.lam b_x thing_type (store_then_use (of_of (get_of (of_of t_var0)))) in

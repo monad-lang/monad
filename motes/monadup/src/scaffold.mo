@@ -115,8 +115,8 @@ pub def Scaffold.create_with
             match Scaffold.target_dir base n {
                 Result.err e => return (Result.err e),
                 Result.ok dir => do {
-                    let sd : Shared Path := Shared.of dir;
-                    Scaffold.create_in (Shared.get sd) (dirs (Shared.get sd)) (files (Shared.get sd))
+                    let sd : Shared Path := dir;
+                    Scaffold.create_in (sd) (dirs (sd)) (files (sd))
                 },
             }
         },

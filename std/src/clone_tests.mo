@@ -15,20 +15,30 @@ struct Cell {
 }
 
 instance Clone Cell {
-    def clone (c : Shared Cell) : Cell :=
-        let shared : Cell := Shared.get c in
-        let out : Cell := { value := shared.value } in
-        out
+    // `clone : A -> Pair A A` (memory-rules M3): duplicate the cell, returning
+    // both owners. The `Ref` field is shared by design, so both halves may read
+    // and write it -- that is what the test asserts.
+    def clone (c : Cell) : Pair Cell Cell :=
+        // Destructure rather than `c.value`: a field read via dot counts as a
+        // use of `c`, so two of them would be a double use. The pattern binder
+        // is the field, and `Ref` is `Copy`, so it may appear twice.
+        match c {
+            { value } => Pair.pair { value := value } { value := value },
+        }
 }
 
 #[test]
 def test_clone_of_mutable_state_shares_the_cell : IO Bool := do {
     let r <- Ref.new 1;
     let c : Cell := { value := r };
-    let d : Cell := Clone.clone (Shared.of c);
-    let dv : Ref I64 := d.value;
-    let cv : Ref I64 := c.value;
-    let _ <- Ref.set dv 2;
-    let v <- Ref.get cv;
-    return (I64.beq v 2)
+    // `Clone.clone` hands back BOTH owners, so both halves are available here.
+    match Clone.clone c {
+        Pair.pair c1 c2 => do {
+            let dv : Ref I64 := c2.value;
+            let cv : Ref I64 := c1.value;
+            let _ <- Ref.set dv 2;
+            let v <- Ref.get cv;
+            return (I64.beq v 2)
+        },
+    }
 }

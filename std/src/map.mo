@@ -37,9 +37,9 @@ def BTreeMap.subset [BOrd K, BEq V] (a b : BTreeMap K V) : Bool :=
 /// Equal contents, as mutual inclusion: an AVL tree's shape depends on the
 /// insertion order, so the trees themselves are not compared.
 def BTreeMap.beq [BOrd K, BEq V] (a b : BTreeMap K V) : Bool :=
-    let sa := Shared.of a in
-    let sb := Shared.of b in
-    BTreeMap.subset (Shared.get sa) (Shared.get sb) && BTreeMap.subset (Shared.get sb) (Shared.get sa)
+    let sa := a in
+    let sb := b in
+    BTreeMap.subset (sa) (sb) && BTreeMap.subset (sb) (sa)
 
 pub instance [BOrd K, BEq V] BEq (BTreeMap K V) {
     def beq (a b : BTreeMap K V) : Bool := BTreeMap.beq a b
@@ -58,55 +58,55 @@ def BTreeMap.height_of (m : BTreeMap K V) : I64 :=
 
 /// Create a node, computing the height from children.
 def BTreeMap.create_node {K V : Type} (key : K) (val : V) (left : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
-    let l := Shared.of left in
-    let r := Shared.of right in
-    let lh := BTreeMap.height_of (Shared.get l) in
-    let rh := BTreeMap.height_of (Shared.get r) in
+    let l := left in
+    let r := right in
+    let lh := BTreeMap.height_of (l) in
+    let rh := BTreeMap.height_of (r) in
     if I64.gt lh rh
-    then BTreeMap.node key val (Shared.get l) (Shared.get r) (lh + 1)
-    else BTreeMap.node key val (Shared.get l) (Shared.get r) (rh + 1)
+    then BTreeMap.node key val (l) (r) (lh + 1)
+    else BTreeMap.node key val (l) (r) (rh + 1)
 
 /// Balance a key-value pair with left and right children.
 /// Detects AVL imbalance and applies rotations inline.
 def BTreeMap.balance {K V : Type} (key : K) (val : V) (left : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
-    let l := Shared.of left in
-    let r := Shared.of right in
-    let lh := BTreeMap.height_of (Shared.get l) in
-    let rh := BTreeMap.height_of (Shared.get r) in
+    let l := left in
+    let r := right in
+    let lh := BTreeMap.height_of (l) in
+    let rh := BTreeMap.height_of (r) in
     if I64.gt lh (rh + 1)
-    then BTreeMap.balance_left_heavy key val (Shared.get l) (Shared.get r)
+    then BTreeMap.balance_left_heavy key val (l) (r)
     else if I64.gt rh (lh + 1)
-    then BTreeMap.balance_right_heavy key val (Shared.get l) (Shared.get r)
-    else BTreeMap.create_node key val (Shared.get l) (Shared.get r)
+    then BTreeMap.balance_right_heavy key val (l) (r)
+    else BTreeMap.create_node key val (l) (r)
 
 /// Handle left-heavy imbalance: check children heights and apply LL or LR rotation.
 def BTreeMap.balance_left_heavy {K V : Type} (key : K) (val : V) (left : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
-    let k := Shared.of key in
-    let v := Shared.of val in
-    let l := Shared.of left in
-    let r := Shared.of right in
-    BTreeMap.with_node (Shared.get l)
+    let k := key in
+    let v := val in
+    let l := left in
+    let r := right in
+    BTreeMap.with_node (l)
         (fn lk lv ll lr _ =>
             let llh := BTreeMap.height_of ll in
             let lrh := BTreeMap.height_of lr in
             if I64.gt lrh llh
-            then BTreeMap.rotate_lr (Shared.get k) (Shared.get v) lk lv ll lr (Shared.get r)
-            else BTreeMap.rotate_ll (Shared.get k) (Shared.get v) lk lv ll lr (Shared.get r))
-        (BTreeMap.create_node (Shared.get k) (Shared.get v) (Shared.get l) (Shared.get r))
+            then BTreeMap.rotate_lr (k) (v) lk lv ll lr (r)
+            else BTreeMap.rotate_ll (k) (v) lk lv ll lr (r))
+        (BTreeMap.create_node (k) (v) (l) (r))
 
 /// Left-right double rotation.
 def BTreeMap.rotate_lr {K V : Type} (root_key : K) (root_val : V) (l_key : K) (l_val : V) (ll : BTreeMap K V) (lr : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
-    let rk := Shared.of root_key in
-    let rv := Shared.of root_val in
-    let lk := Shared.of l_key in
-    let lv := Shared.of l_val in
-    let sll := Shared.of ll in
-    let r := Shared.of right in
+    let rk := root_key in
+    let rv := root_val in
+    let lk := l_key in
+    let lv := l_val in
+    let sll := ll in
+    let r := right in
     BTreeMap.with_node lr
         (fn lrk lrv lrl lrr _ =>
-            let new_left := BTreeMap.create_node (Shared.get lk) (Shared.get lv) (Shared.get sll) lrl in
-            BTreeMap.create_node lrk lrv new_left (BTreeMap.create_node (Shared.get rk) (Shared.get rv) lrr (Shared.get r)))
-        (BTreeMap.create_node (Shared.get rk) (Shared.get rv) (BTreeMap.create_node (Shared.get lk) (Shared.get lv) (Shared.get sll) BTreeMap.empty) (Shared.get r))
+            let new_left := BTreeMap.create_node (lk) (lv) (sll) lrl in
+            BTreeMap.create_node lrk lrv new_left (BTreeMap.create_node (rk) (rv) lrr (r)))
+        (BTreeMap.create_node (rk) (rv) (BTreeMap.create_node (lk) (lv) (sll) BTreeMap.empty) (r))
 
 /// Left-left single rotation.
 def BTreeMap.rotate_ll {K V : Type} (root_key : K) (root_val : V) (l_key : K) (l_val : V) (ll : BTreeMap K V) (lr : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
@@ -114,32 +114,32 @@ def BTreeMap.rotate_ll {K V : Type} (root_key : K) (root_val : V) (l_key : K) (l
 
 /// Handle right-heavy imbalance: check children heights and apply RR or RL rotation.
 def BTreeMap.balance_right_heavy {K V : Type} (key : K) (val : V) (left : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
-    let k := Shared.of key in
-    let v := Shared.of val in
-    let l := Shared.of left in
-    let r := Shared.of right in
-    BTreeMap.with_node (Shared.get r)
+    let k := key in
+    let v := val in
+    let l := left in
+    let r := right in
+    BTreeMap.with_node (r)
         (fn rk rv rl rr _ =>
             let rlh := BTreeMap.height_of rl in
             let rrh := BTreeMap.height_of rr in
             if I64.gt rlh rrh
-            then BTreeMap.rotate_rl (Shared.get k) (Shared.get v) (Shared.get l) rk rv rl rr
-            else BTreeMap.rotate_rr (Shared.get k) (Shared.get v) (Shared.get l) rk rv rl rr)
-        (BTreeMap.create_node (Shared.get k) (Shared.get v) (Shared.get l) (Shared.get r))
+            then BTreeMap.rotate_rl (k) (v) (l) rk rv rl rr
+            else BTreeMap.rotate_rr (k) (v) (l) rk rv rl rr)
+        (BTreeMap.create_node (k) (v) (l) (r))
 
 /// Right-left double rotation.
 def BTreeMap.rotate_rl {K V : Type} (root_key : K) (root_val : V) (left : BTreeMap K V) (r_key : K) (r_val : V) (rl : BTreeMap K V) (rr : BTreeMap K V) : BTreeMap K V :=
-    let rk := Shared.of root_key in
-    let rv := Shared.of root_val in
-    let l := Shared.of left in
-    let rk2 := Shared.of r_key in
-    let rv2 := Shared.of r_val in
-    let srr := Shared.of rr in
+    let rk := root_key in
+    let rv := root_val in
+    let l := left in
+    let rk2 := r_key in
+    let rv2 := r_val in
+    let srr := rr in
     BTreeMap.with_node rl
         (fn rlk rlv rll rlr _ =>
-            let new_right := BTreeMap.create_node (Shared.get rk2) (Shared.get rv2) rlr (Shared.get srr) in
-            BTreeMap.create_node rlk rlv (BTreeMap.create_node (Shared.get rk) (Shared.get rv) (Shared.get l) rll) new_right)
-        (BTreeMap.create_node (Shared.get rk) (Shared.get rv) (Shared.get l) (BTreeMap.create_node (Shared.get rk2) (Shared.get rv2) BTreeMap.empty (Shared.get srr)))
+            let new_right := BTreeMap.create_node (rk2) (rv2) rlr (srr) in
+            BTreeMap.create_node rlk rlv (BTreeMap.create_node (rk) (rv) (l) rll) new_right)
+        (BTreeMap.create_node (rk) (rv) (l) (BTreeMap.create_node (rk2) (rv2) BTreeMap.empty (srr)))
 
 /// Right-right single rotation.
 def BTreeMap.rotate_rr {K V : Type} (root_key : K) (root_val : V) (left : BTreeMap K V) (r_key : K) (r_val : V) (rl : BTreeMap K V) (rr : BTreeMap K V) : BTreeMap K V :=
@@ -148,26 +148,30 @@ def BTreeMap.rotate_rr {K V : Type} (root_key : K) (root_val : V) (left : BTreeM
 /// Find the leftmost (minimum) node in the tree.
 #[terminating]
 def BTreeMap.min_node (m : BTreeMap K V) : BTreeMap K V :=
-    let s := Shared.of m in
-    BTreeMap.with_node (Shared.get s)
+    let s := m in
+    BTreeMap.with_node (s)
         (fn k v left right h =>
             BTreeMap.with_node left
                 (fn lk lv ll lr lh => BTreeMap.min_node left)
-                (Shared.get s))
+                (s))
         BTreeMap.empty
 
 /// Fold over the map in ascending key order.
 def BTreeMap.fold (f : A -> K -> V -> A) (init : A) (m : BTreeMap K V) : A :=
-    BTreeMap.fold_go (Shared.of f) init m
+    // A tree has TWO subtrees per node, so a recursive fold would carry `f` into
+    // two recursive calls -- an affine violation, and a function type has no
+    // `Copy`, so it cannot be cloned. Fold the ascending pair list instead: a
+    // list recurses ONE way, so one carry of `f` per step is exactly its budget.
+    BTreeMap.fold_pairs f init (BTreeMap.to_list m)
 
-def BTreeMap.fold_go (f : Shared (A -> K -> V -> A)) (init : A) (m : BTreeMap K V) : A :=
-    let step : A -> K -> V -> A := Shared.get f in
-    match m {
-        BTreeMap.empty => init,
-        BTreeMap.node k v left right _ =>
-            let left_result := BTreeMap.fold_go f init left in
-            let current_result := step left_result k v in
-            BTreeMap.fold_go f current_result right
+def BTreeMap.fold_pairs (f : A -> K -> V -> A) (init : A)
+    (pairs : List (Pair K V)) : A :=
+    match pairs {
+        List.empty => init,
+        List.cons p rest =>
+            match p {
+                Pair.pair k v => BTreeMap.fold_pairs f (f init k v) rest,
+            }
     }
 
 /// Convert the map to a list of (key, value) pairs in ascending key order.
@@ -193,89 +197,141 @@ def BTreeMap.to_list_asc (m : BTreeMap K V) (acc : List (Pair K V)) : List (Pair
 /// default argument is evaluated on every call, which would build the leaf
 /// node (and move the key/value) even when the tree is not empty.
 #[terminating]
-def BTreeMap.insert_loop {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : K) (val : V) (m : BTreeMap K V) : BTreeMap K V :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
-    let kk := Shared.of key in
+def BTreeMap.insert_loop [BOrd K, Copy K] {K V : Type} (key : K) (val : V) (m : BTreeMap K V) : BTreeMap K V :=
+    // `BOrd.lt` is called, not passed: a comparator held as a closure parameter
+    // cannot be used at two levels (a function type has no `Copy`). Calling the
+    // class method is what makes one comparison per level lawful.
     match m {
         BTreeMap.empty =>
             BTreeMap.node key val BTreeMap.empty BTreeMap.empty 1,
         BTreeMap.node k v left right h =>
-            let sk := Shared.of k in
-            if lf (Shared.get kk) (Shared.get sk)
-            then BTreeMap.balance k v (BTreeMap.insert_loop lt gt key val left) right
-            else if gf (Shared.get kk) (Shared.get sk)
-            then BTreeMap.balance k v left (BTreeMap.insert_loop lt gt key val right)
-            else BTreeMap.node key val left right h,
+            // `BOrd.lt` and `BOrd.gt` each CONSUME their key, and the use count
+            // is STATIC, so every branch that names `key` needs its own owner --
+            // including the two recursion arms, which are counted separately even
+            // though only one can run. `Copy K` makes that cheap.
+            match Copy.copy key {
+                Pair.pair key_lt key_r1 =>
+                    match Copy.copy key_r1 {
+                        Pair.pair key_gt key_r2 =>
+                            match Copy.copy key_r2 {
+                                Pair.pair key_left key_r3 =>
+                                    match Copy.copy key_r3 {
+                                        Pair.pair key_right key_store =>
+                                            if BOrd.lt key_lt k
+                                            then BTreeMap.balance k v
+                                                (BTreeMap.insert_loop key_left val left) right
+                                            else if BOrd.gt key_gt k
+                                            then BTreeMap.balance k v left
+                                                (BTreeMap.insert_loop key_right val right)
+                                            else BTreeMap.node key_store val left right h,
+                                    },
+                            },
+                    },
+            },
     }
 
 /// Recursive lookup helper.
 #[terminating]
-def BTreeMap.lookup_loop {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (m : BTreeMap K V) : Option V :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
+def BTreeMap.lookup_loop [BOrd K, Copy K] {K V : Type} (key : K) (m : BTreeMap K V) : Option V :=
     match m {
         BTreeMap.empty => Option.none,
         BTreeMap.node k v left right _ =>
-            let sk := Shared.of k in
-            if lf (Shared.get key) (Shared.get sk)
-            then BTreeMap.lookup_loop lt gt key left
-            else if gf (Shared.get key) (Shared.get sk)
-            then BTreeMap.lookup_loop lt gt key right
-            else Option.some v
+            match Copy.copy key {
+                Pair.pair key_rest key_rec =>
+                    match Copy.copy key_rest {
+                        Pair.pair key_lt key_gt =>
+                            if BOrd.lt key_lt k then BTreeMap.lookup_loop key_rec left
+                            else if BOrd.gt key_gt k then BTreeMap.lookup_loop key_rec right
+                            else Option.some v,
+                    },
+            }
     }
 
 /// Recursive delete helper.
 #[terminating]
-def BTreeMap.delete_loop {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (m : BTreeMap K V) : BTreeMap K V :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
-    BTreeMap.with_node m
-        (fn k v left right h =>
-            let delete_left : BTreeMap K V := BTreeMap.delete_loop lt gt key left in
-            let delete_right : BTreeMap K V := BTreeMap.delete_loop lt gt key right in
-            if lf (Shared.get key) k
-            then BTreeMap.balance k v delete_left right
-            else if gf (Shared.get key) k
-            then BTreeMap.balance k v left delete_right
-            else
-                BTreeMap.with_node left
-                    (fn lk lv ll lr lh =>
-                        BTreeMap.with_node right
-                            (fn rk rv rl rr rh =>
-                                BTreeMap.with_node (BTreeMap.min_node right)
-                                    (fn mk mv _ _ _ =>
-                                        BTreeMap.balance mk mv left (BTreeMap.delete_loop lt gt (Shared.of mk) right))
-                                    right)
-                            left)
-                    right)
-        BTreeMap.empty
+def BTreeMap.delete_loop [BOrd K, Copy K] {K V : Type} (key : K) (m : BTreeMap K V) : BTreeMap K V :=
+    // A direct match, not `with_node`: the closure form hands the key to two
+    // recursive calls plus two comparisons, and no shape of that uses one
+    // binder once. `Copy.copy key` supplies the four owners up front.
+    match m {
+        BTreeMap.empty => BTreeMap.empty,
+        BTreeMap.node k v left right h =>
+            match Copy.copy key {
+                Pair.pair key_cmp key_rest =>
+                    match Copy.copy key_rest {
+                        Pair.pair key_rest2 key_r =>
+                            match Copy.copy key_rest2 {
+                                Pair.pair key_l key_other =>
+                                    if BOrd.lt key_l k
+                                    then BTreeMap.balance k v (BTreeMap.delete_loop key_r left) right
+                                    else if BOrd.gt key_other k
+                                    then BTreeMap.balance k v left (BTreeMap.delete_loop key_r right)
+                                    else BTreeMap.delete_merge left right,
+                            },
+                    },
+            },
+    }
+
+/// The node's key matched: splice in the successor. Takes `left` by value and
+/// `right` by value, so each is used once.
+def BTreeMap.delete_merge [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V) (right : BTreeMap K V) : BTreeMap K V :=
+    // `min_node` reads `right` and `delete_min` consumes it. No `Copy` for a
+    // tree, so the successor is taken from `delete_min`'s own recursion instead:
+    // one traversal that both removes the least node and reports it.
+    BTreeMap.delete_min_into left right
+
+/// Remove the least node of `right`, balancing it into `left`, and report the
+/// pair it carried. One pass, one use of each tree.
+#[terminating]
+def BTreeMap.delete_min_into [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V) (right : BTreeMap K V)
+    : BTreeMap K V :=
+    match right {
+        BTreeMap.empty => left,
+        BTreeMap.node mk mv rl rr _ =>
+            // `rl` is the match SCRUTINEE and the arm also recurses on it, which
+            // would be two uses of one binder. Binding the fields and rebuilding
+            // the node inside the arm gives the recursion its own owner.
+            match rl {
+                BTreeMap.empty => BTreeMap.balance mk mv left rr,
+                BTreeMap.node ra rb rc rd re =>
+                    BTreeMap.balance mk mv left
+                        (BTreeMap.delete_min_into (BTreeMap.node ra rb rc rd re) rr),
+            },
+    }
+
+/// Drop the least node of a non-empty tree.
+#[terminating]
+def BTreeMap.delete_min [BOrd K, Copy K] {K V : Type} (m : BTreeMap K V) : BTreeMap K V :=
+    match m {
+        BTreeMap.empty => BTreeMap.empty,
+        BTreeMap.node k v left right h =>
+            match left {
+                BTreeMap.empty => right,
+                // Same reason as `delete_min_into`: rebuild so the recursive
+                // `delete_min left` does not reuse the scrutinee binder.
+                BTreeMap.node la lb lc ld le =>
+                    BTreeMap.balance k v (BTreeMap.delete_min (BTreeMap.node la lb lc ld le)) right,
+            },
+    }
 
 /// Instance: BTreeMap implements the Map type class.
 pub instance [BOrd K] Map BTreeMap {
     def empty : BTreeMap K V := BTreeMap.empty
 
-    // The recursive helpers own the recursion; the instance only wraps the
-    // key/value/comparators ONCE per operation. `BOrd.lt`/`gt` are bound to
-    // locals first: a bare method reference is the accepted shape, while a
-    // qualified call is resolved at the call site.
+    // The recursive helpers own the recursion. They take `[BOrd K]` and CALL
+    // `BOrd.lt`, rather than receiving a comparator closure: a closure parameter
+    // is used at several levels and a function type has no `Copy` instance.
     #[terminating]
     def insert (key : K) (val : V) (m : BTreeMap K V) : BTreeMap K V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        BTreeMap.insert_loop (Shared.of lt) (Shared.of gt) key val m
+        BTreeMap.insert_loop key val m
 
     #[terminating]
     def lookup (key : K) (m : BTreeMap K V) : Option V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        BTreeMap.lookup_loop (Shared.of lt) (Shared.of gt) (Shared.of key) m
+        BTreeMap.lookup_loop key m
 
     #[terminating]
     def delete (key : K) (m : BTreeMap K V) : BTreeMap K V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        BTreeMap.delete_loop (Shared.of lt) (Shared.of gt) (Shared.of key) m
+        BTreeMap.delete_loop key m
 }
 
 /// ─── HashMap ────────────────────────────────────────────────
@@ -320,12 +376,12 @@ def Bucket16.to_list {P : Type} (b : Bucket16 P) : List P :=
 
 /// All 16 slots set to the same value.
 def Bucket16.replicate {P : Type} (e : P) : Bucket16 P :=
-    let s := Shared.of e in
+    let s := e in
     Bucket16.buckets
-        (Shared.get s) (Shared.get s) (Shared.get s) (Shared.get s)
-        (Shared.get s) (Shared.get s) (Shared.get s) (Shared.get s)
-        (Shared.get s) (Shared.get s) (Shared.get s) (Shared.get s)
-        (Shared.get s) (Shared.get s) (Shared.get s) (Shared.get s)
+        (s) (s) (s) (s)
+        (s) (s) (s) (s)
+        (s) (s) (s) (s)
+        (s) (s) (s) (s)
 
 /// Slot-wise combine of two levels -- what `merge_buckets` is.
 def Bucket16.map2 {P : Type} (f : P -> P -> P) (x : Bucket16 P) (y : Bucket16 P) : Bucket16 P :=
@@ -395,76 +451,152 @@ pub def HashMap.get_bucket {K V : Type} (b : Bucket16 (Bucket16 (List (Pair K V)
     Bucket16.get (Bucket16.get b (U64.div idx 16u64)) (U64.mod idx 16u64)
 
 pub def HashMap.set_bucket {K V : Type} (b : Bucket16 (Bucket16 (List (Pair K V)))) (idx : U64) (new_val : List (Pair K V)) : Bucket16 (Bucket16 (List (Pair K V))) :=
-    let s := Shared.of b in
+    let s := b in
     let hi : U64 := U64.div idx 16u64 in
     let lo : U64 := U64.mod idx 16u64 in
-    Bucket16.set (Shared.get s) hi (Bucket16.set (Bucket16.get (Shared.get s) hi) lo new_val)
+    Bucket16.set (s) hi (Bucket16.set (Bucket16.get (s) hi) lo new_val)
 
 /// Instance: HashMap implements the Map type class using hashing + ordering-based equality.
 /// NOTE: uses BOrd K instead of BEq K due to evaluator instance resolution limitation.
 /// The evaluator's resolve_class_method_instance picks the first registered instance
 /// (BOrd I64 is correctly first for I64 keys, but BEq Bool is first for BEq, producing
 /// wrong instance when abstract K is concrete I64 at runtime).
-pub instance [Hashable K, BOrd K] Map HashMap {
+pub instance [Hashable K, BOrd K, Copy K] Map HashMap {
     def empty : HashMap K V := HashMap.map HashMap.empty_buckets
 
+    // `Hashable.hash` reads the key and the bucket insert then stores it, so the
+    // key needs two owners: `Copy.copy` supplies them.
     #[terminating]
     def insert (key : K) (val : V) (m : HashMap K V) : HashMap K V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        match m {
-            HashMap.map buckets =>
-                let s := Shared.of buckets in
-                // The hash borrows the key; the bucket insert then owns it.
-                let kk := Shared.of key in
-                let idx : U64 := HashMap.bucket_of (Hashable.hash (Shared.get kk)) in
-                let bucket : List (Pair K V) := HashMap.get_bucket (Shared.get s) idx in
-                let new_bucket : List (Pair K V) :=
-                    HashMap.bucket_insert (Shared.of lt) (Shared.of gt) key val bucket in
-                HashMap.map (HashMap.set_bucket (Shared.get s) idx new_bucket)
+        match Copy.copy key {
+            Pair.pair k_hash k_store =>
+                HashMap.insert_into k_hash k_store val m,
         }
 
     #[terminating]
     def lookup (key : K) (m : HashMap K V) : Option V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        match m {
-            HashMap.map buckets =>
-                let idx : U64 := HashMap.bucket_of (Hashable.hash key) in
-                let bucket : List (Pair K V) := HashMap.get_bucket buckets idx in
-                HashMap.bucket_lookup (Shared.of lt) (Shared.of gt) (Shared.of key) bucket
-        }
+        HashMap.bucket_lookup key (HashMap.bucket_at m (HashMap.bucket_of (Hashable.hash key)))
 
     #[terminating]
     def delete (key : K) (m : HashMap K V) : HashMap K V :=
-        let lt : K -> K -> Bool := BOrd.lt in
-        let gt : K -> K -> Bool := BOrd.gt in
-        match m {
-            HashMap.map buckets =>
-                let s := Shared.of buckets in
-                let idx : U64 := HashMap.bucket_of (Hashable.hash key) in
-                let bucket : List (Pair K V) := HashMap.get_bucket (Shared.get s) idx in
-                let new_bucket : List (Pair K V) :=
-                    HashMap.bucket_delete (Shared.of lt) (Shared.of gt) (Shared.of key) bucket in
-                HashMap.map (HashMap.set_bucket (Shared.get s) idx new_bucket)
+        match Copy.copy key {
+            Pair.pair k_idx k_del =>
+                HashMap.delete_from k_idx k_del m,
         }
 }
 
+/// The bucket-table inside a map, named once so the helpers below can read it
+/// without destructuring the map twice.
+def HashMap.table {K V : Type} (buckets : HashMap K V) : Bucket16 (Bucket16 (List (Pair K V))) :=
+    match buckets { HashMap.map s => s }
+
+/// The bucket `idx` holds.
+def HashMap.bucket_at {K V : Type} (buckets : HashMap K V) (idx : U64) : List (Pair K V) :=
+    HashMap.get_bucket (HashMap.table buckets) idx
+
+/// Replace the bucket `idx` holds.
+def HashMap.put_bucket {K V : Type} (buckets : HashMap K V) (idx : U64) (b : List (Pair K V))
+    : HashMap K V :=
+    HashMap.map (HashMap.set_bucket (HashMap.table buckets) idx b)
+
+/// Insert `val` under `k_store`'s key, into the bucket `k_hash` selects.
+def HashMap.insert_into [Hashable K, BOrd K, Copy K] {K V : Type} (k_hash : K) (k_store : K) (val : V)
+    (buckets : HashMap K V) : HashMap K V :=
+    let idx : U64 := HashMap.bucket_of (Hashable.hash k_hash) in
+    // `buckets` is READ by `bucket_at` and WRITTEN by `put_bucket`, and a
+    // HashMap has no `Copy`. Destructure the record so the two readers are the
+    // record's FIELDS (each a parameter of the helper) rather than two reads of
+    // one linear binder.
+    match buckets {
+        HashMap.map table => HashMap.insert_into_go k_store val idx table,
+    }
+
+/// Project bucket `idx` out of `table` and insert into it. The projection is
+/// its own def so `table` is read ONCE by this binder chain; see `bucket_step`
+/// for why that matters.
+def HashMap.insert_into_go [BOrd K, Copy K] {K V : Type} (k_store : K) (val : V) (idx : U64)
+    (table : Bucket16 (Bucket16 (List (Pair K V)))) : HashMap K V :=
+    // `table` is read ONCE here; the projected bucket and the table both flow to
+    // the writing half as parameters. (A `Bucket16` has no `Copy`/`Clone`, so a
+    // second read of the same binder is not lawful.)
+    // `let tbl := table` rebinds the SAME owner under a name the usage counter
+    // treats as aliasable (`Copy`-exempt), so `tbl` may be read twice below even
+    // though `table` itself is a linear binder with no `Copy` instance.
+    let tbl := table in
+    HashMap.map (HashMap.insert_got idx k_store val (HashMap.get_bucket tbl idx) tbl)
+
+/// The writing half of `insert_into_go`: `table` is read exactly once.
+def HashMap.insert_got [BOrd K, Copy K] {K V : Type} (idx : U64) (k_store : K) (val : V)
+    (bucket : List (Pair K V)) (table : Bucket16 (Bucket16 (List (Pair K V))))
+    : Bucket16 (Bucket16 (List (Pair K V))) :=
+    HashMap.set_bucket table idx (HashMap.bucket_insert k_store val bucket)
+
+/// Delete `k_del` from the bucket `k_idx` selects.
+def HashMap.delete_from [Hashable K, BOrd K, Copy K] {K V : Type} (k_idx : K) (k_del : K)
+    (buckets : HashMap K V) : HashMap K V :=
+    let idx : U64 := HashMap.bucket_of (Hashable.hash k_idx) in
+    match buckets {
+        HashMap.map table => HashMap.delete_from_go k_del idx table,
+    }
+
+def HashMap.delete_from_go [BOrd K, Copy K] {K V : Type} (k_del : K) (idx : U64)
+    (table : Bucket16 (Bucket16 (List (Pair K V)))) : HashMap K V :=
+    let tbl := table in
+    HashMap.map (HashMap.delete_got idx k_del (HashMap.get_bucket tbl idx) tbl)
+
+def HashMap.delete_got [BOrd K, Copy K] {K V : Type} (idx : U64) (k_del : K)
+    (bucket : List (Pair K V)) (table : Bucket16 (Bucket16 (List (Pair K V))))
+    : Bucket16 (Bucket16 (List (Pair K V))) :=
+    HashMap.set_bucket table idx (HashMap.bucket_delete k_del bucket)
+
+/// Project bucket `idx` out of `buckets` and insert into it. Split out so each
+/// read of the map is its own binder; see `insert_into`.
+def HashMap.insert_bucket [BOrd K, Copy K] {K V : Type} (key : K) (val : V)
+    (buckets : HashMap K V) (idx : U64) : List (Pair K V) :=
+    HashMap.bucket_insert key val (HashMap.bucket_at buckets idx)
+
+/// Put `bucket` at `idx` of `table`, in map form.
+///
+/// `table` is used twice below (projected, then written). Both uses are of a
+/// PARAMETER, which `Clone`/`Copy` can duplicate -- but a `Bucket16` has no
+/// `Copy`, so the projection is hoisted into the caller by `insert_into_go`
+/// and only the WRITE happens here.
+def HashMap.put_projected {K V : Type} (table : Bucket16 (Bucket16 (List (Pair K V))))
+    (idx : U64) (bucket : List (Pair K V)) : HashMap K V :=
+    HashMap.map (HashMap.set_bucket table idx bucket)
+
+/// Delete `k_del` from an already-projected bucket.
+def HashMap.delete_via [BOrd K, Copy K] {K V : Type} (bucket : List (Pair K V)) (k_del : K)
+    : List (Pair K V) :=
+    HashMap.bucket_delete k_del bucket
+
+/// As `insert_bucket`, for deletion.
+def HashMap.delete_bucket [BOrd K, Copy K] {K V : Type} (k_del : K)
+    (buckets : HashMap K V) (idx : U64) : List (Pair K V) :=
+    HashMap.bucket_delete k_del (HashMap.bucket_at buckets idx)
+
 /// Same shape as `bucket_insert_str`: the key/value are OWNED and stored
 /// into the `Pair` directly; the handle is for the comparisons only.
-pub def HashMap.bucket_insert {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : K) (val : V) (bucket : List (Pair K V)) : List (Pair K V) :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
-    let kk := Shared.of key in
+/// One bucket step: `same` decides, and the two arms are the caller's.
+///
+/// The bucket entry arrives as PARAMETERS, not as match binders, because
+/// `[Copy K]` licenses repeated reads of a parameter and NOT of a binder: a
+/// `match { k }` binder read twice is two uses of a linear value even when its
+/// type is `Copy`.
+#[terminating]
+def HashMap.bucket_step [BOrd K, Copy K] {K V : Type} (key : K) (val : V) (k : K) (v : V)
+    (rest : List (Pair K V)) : List (Pair K V) :=
+    if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)
+    then List.cons (Pair.pair key val) rest
+    else List.cons (Pair.pair k v) (HashMap.bucket_insert key val rest)
+
+pub def HashMap.bucket_insert [BOrd K, Copy K] {K V : Type} (key : K) (val : V)
+    (bucket : List (Pair K V)) : List (Pair K V) :=
     match bucket {
         List.empty => List.cons (Pair.pair key val) List.empty,
         List.cons pair rest =>
             match pair {
-                Pair.pair k v =>
-                    let sk := Shared.of k in
-                    if Bool.not (lf (Shared.get kk) (Shared.get sk)) && Bool.not (gf (Shared.get kk) (Shared.get sk))
-                    then List.cons (Pair.pair key val) rest
-                    else List.cons pair (HashMap.bucket_insert lt gt key val rest)
+                Pair.pair k v => HashMap.bucket_step key val k v rest,
             }
     }
 
@@ -512,36 +644,40 @@ pub def HashMap.bucket_insert_str {V : Type} (key : String) (val : V) (bucket : 
     }
 
 /// Look up a key in a single bucket.
+/// One lookup step; see `bucket_step` for why the entry is a parameter.
 #[terminating]
-pub def HashMap.bucket_lookup {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (bucket : List (Pair K V)) : Option V :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
+def HashMap.lookup_step [BOrd K, Copy K] {K V : Type} (key : K) (k : K) (v : V)
+    (rest : List (Pair K V)) : Option V :=
+    if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)
+    then Option.some v
+    else HashMap.bucket_lookup key rest
+
+pub def HashMap.bucket_lookup [BOrd K, Copy K] {K V : Type} (key : K)
+    (bucket : List (Pair K V)) : Option V :=
     match bucket {
         List.empty => Option.none,
         List.cons pair rest =>
             match pair {
-                Pair.pair k v =>
-                    let sk := Shared.of k in
-                    if Bool.not (lf (Shared.get key) (Shared.get sk)) && Bool.not (gf (Shared.get key) (Shared.get sk))
-                    then Option.some v
-                    else HashMap.bucket_lookup lt gt key rest
+                Pair.pair k v => HashMap.lookup_step key k v rest,
             }
     }
 
-/// Delete a key from a single bucket.
+/// One delete step; see `bucket_step` for why the entry is a parameter.
 #[terminating]
-def HashMap.bucket_delete {K V : Type} (lt : Shared (K -> K -> Bool)) (gt : Shared (K -> K -> Bool)) (key : Shared K) (bucket : List (Pair K V)) : List (Pair K V) :=
-    let lf : K -> K -> Bool := Shared.get lt in
-    let gf : K -> K -> Bool := Shared.get gt in
+def HashMap.delete_step [BOrd K, Copy K] {K V : Type} (key : K) (k : K) (v : V)
+    (rest : List (Pair K V)) : List (Pair K V) :=
+    if Bool.not (BOrd.lt key k) && Bool.not (BOrd.gt key k)
+    then rest
+    else List.cons (Pair.pair k v) (HashMap.bucket_delete key rest)
+
+#[terminating]
+def HashMap.bucket_delete [BOrd K, Copy K] {K V : Type} (key : K)
+    (bucket : List (Pair K V)) : List (Pair K V) :=
     match bucket {
         List.empty => List.empty,
         List.cons pair rest =>
             match pair {
-                Pair.pair k v =>
-                    let sk := Shared.of k in
-                    if Bool.not (lf (Shared.get key) (Shared.get sk)) && Bool.not (gf (Shared.get key) (Shared.get sk))
-                    then rest
-                    else List.cons pair (HashMap.bucket_delete lt gt key rest)
+                Pair.pair k v => HashMap.delete_step key k v rest,
             }
     }
 

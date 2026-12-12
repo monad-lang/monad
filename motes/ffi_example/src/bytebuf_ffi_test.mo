@@ -124,6 +124,6 @@ def test_bytebuf_param_memset_strlen : IO Bool := do {
 def test_buf_u8_param_memset : IO Bool := do {
     let buf <- Buf.of_list filled_B;
     let _ <- IO.mk (memset_buf_u8 buf (I64.to_i32 67) 2u64);
-    let s := Shared.of buf;
+    let s := buf;
     return (U8.beq (Buf.get_u8 s 0) 67u8 && U8.beq (Buf.get_u8 s 2) 66u8)
 }

@@ -87,7 +87,7 @@ pub def ModelConfig.parse (text : String) : Result ConfigError ModelConfig :=
     match Json.parse text {
         Result.err pe => Result.err (ConfigError.not_json (Json.ParseError.to_string pe)),
         Result.ok j => match j {
-            Json.object o => ModelConfig.from_object (Shared.of o),
+            Json.object o => ModelConfig.from_object (o),
             _ => Result.err (ConfigError.not_json "the config is not a JSON object"),
         },
     }
@@ -229,7 +229,7 @@ def check_shape (d_model : I64) (n_layers : I64) (n_heads : I64) (n_kv_heads : I
 /// A required integer field. Absent names the field; present-but-wrong says
 /// what was found.
 def req_int (h : Shared (BTreeMap String Json)) (field : String) : Result ConfigError I64 :=
-    match Json.object_get field (Shared.get h) {
+    match Json.object_get field (h) {
         Option.none => Result.err (ConfigError.missing field),
         Option.some j => match j {
             Json.num n => match n {
@@ -250,7 +250,7 @@ def req_int (h : Shared (BTreeMap String Json)) (field : String) : Result Config
 /// epsilon and its TYPE carries no meaning -- while rejecting a string is
 /// still an error.
 def req_eps (h : Shared (BTreeMap String Json)) : Result ConfigError F32 :=
-    match Json.object_get "norm_eps" (Shared.get h) {
+    match Json.object_get "norm_eps" (h) {
         Option.none => Result.err (ConfigError.missing "norm_eps"),
         Option.some j => match j {
             Json.num n => match n {
@@ -263,7 +263,7 @@ def req_eps (h : Shared (BTreeMap String Json)) : Result ConfigError F32 :=
 
 /// `rope_theta`, optional, defaulting to `10000.0` -- see the header.
 def opt_theta (h : Shared (BTreeMap String Json)) : Result ConfigError F32 :=
-    match Json.object_get "rope_theta" (Shared.get h) {
+    match Json.object_get "rope_theta" (h) {
         Option.none => Result.ok 10000.0f32,
         Option.some j => match j {
             Json.num n => match n {
@@ -282,7 +282,7 @@ def opt_theta (h : Shared (BTreeMap String Json)) : Result ConfigError F32 :=
 
 /// `tie_embeddings`, optional, defaulting to `false` -- see the header.
 def opt_tied (h : Shared (BTreeMap String Json)) : Result ConfigError Bool :=
-    match Json.object_get "tie_embeddings" (Shared.get h) {
+    match Json.object_get "tie_embeddings" (h) {
         Option.none => Result.ok false,
         Option.some j => match j {
             Json.bool b => Result.ok b,

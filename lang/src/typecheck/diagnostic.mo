@@ -81,13 +81,13 @@ pub def type_error_message (e : TypeError) : String :=
             String.concat "`" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
                     (String.concat " is used " (String.concat (I64.to_string uses)
-                        (String.concat " times but is affine; `Clone.clone (Shared.of x)` gives a fresh owner,"
-                            " a view (`Shared`) reads it without owning, or give its type a Copy instance if a duplicate is really wanted -- Copy is a commitment, not a convenience")))))),
+                        (String.concat " times but is affine; `Clone.clone (x)` gives two owners,"
+                            " `Copy.copy (x)` needs a Copy instance, or give its type one if a duplicate is really wanted -- Copy is a commitment, not a convenience")))))),
         TypeError.value_used_after_move name typ owning =>
             String.concat "`" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
                     (String.concat " is moved " (String.concat (I64.to_string owning)
-                        " times; a view cannot fix this -- it needs `Clone.clone` for an explicit fresh owner, or a rewrite"))))),
+                        " times; `Clone.clone` gives an explicit fresh owner, or a rewrite"))))),
         TypeError.linear_unused name typ =>
             String.concat "linear `" (String.concat (show_identifier name)
                 (String.concat "` : " (String.concat (show_term typ)
@@ -367,7 +367,7 @@ def test_type_error_message_copy_required : Bool :=
     // `Clone.clone` is a visible call at the site that needs it. Listing
     // the instance first would recommend the expensive, invisible one.
     let e : TypeError := TypeError.copy_required (Identifier.id "s") (Term.sort (SortLevel.concrete 1)) 3 in
-    String.contains (type_error_message e) "`Clone.clone (Shared.of x)` gives a fresh owner"
+    String.contains (type_error_message e) "`Clone.clone (x)` gives a fresh owner"
 
 #[test]
 def test_type_error_message_value_used_after_move : Bool :=

@@ -119,4 +119,4 @@ def every_tanh (xs : List F64) : Bool := match xs {
 #[test]
 #[cfg {feature := "libm"}]
 def test_the_grid_is_not_empty : Bool :=
-    I64.gt (List.length (Shared.get (Shared.of grid))) 10
+    I64.gt (List.length ((grid))) 10

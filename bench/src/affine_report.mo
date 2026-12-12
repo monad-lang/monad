@@ -338,7 +338,7 @@ def tally_binder (scope : Scope) (copy_vars : List Identifier) (u : BinderUse) (
     // predicate, so it has to use the same notion.
     let is_fn : Bool := typ_is_function (BinderUse.typ u) in
     // The rule's BUDGET, not the raw count: a `Shared.of` argument is a read
-    // that does not spend it (`borrow_aware_uses`), so `f (Shared.of x); g x`
+    // that does not spend it (`borrow_aware_uses`), so `f (x); g x`
     // is legal with two mentions.
     let over : Bool :=
         if is_fn
@@ -533,7 +533,7 @@ def print_totals (label : String) (t : Totals) : IO Bool := do {
     println "";
     println "  splitting the 2+ set by how the extra uses are spent:";
     println ("    borrowable (<=1 owning use) " ++ I64.to_string (Totals.borrowable t) ++ "  (" ++ pct (Totals.borrowable t) (Totals.many t) ++ "% of the 2+ set)");
-    println ("    borrow-argument uses (all binders) " ++ I64.to_string (Totals.borrowed_uses t) ++ "  (live iff Shared.of identity resolution works)");
+    println ("    borrow-argument uses (all binders) " ++ I64.to_string (Totals.borrowed_uses t) ++ "  (live iff identity resolution works)");
     println ("    needs duplication (2+ owning) " ++ I64.to_string (Totals.needs_dup t) ++ "  (" ++ pct (Totals.needs_dup t) (Totals.many t) ++ "%)");
     println ("    ... of those, non-Copy       " ++ I64.to_string (Totals.needs_dup_non_copy t) ++ "  (" ++ pct (Totals.needs_dup_non_copy t) n ++ "% of all binders)");
     println "  ^ OPTIMISTIC bound: assumes a callee never retains an argument.";

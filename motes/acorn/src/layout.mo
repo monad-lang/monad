@@ -82,7 +82,7 @@ pub struct PageSpec {
 
 /// One shell list, prefixed for this page's depth and ready to embed.
 def shell_nodes (root : String) (shell : Shared Shell) (pick : Shell -> List Html.Node) : List (Oak.Node Unit) :=
-    List.map Oak.of_html (Passes.prefix_root root (pick (Shared.get shell)))
+    List.map Oak.of_html (Passes.prefix_root root (pick (shell)))
 
 def shell_head (s : Shell) : List Html.Node :=
     match s { { head, .. } => head }
@@ -121,7 +121,7 @@ def sidebar_item (cfg : SiteConfig) (root : String) (current : String) (e : NavE
 
 def sidebar (cfg : SiteConfig) (root : String) (entries : Shared (List NavEntry)) (current : String) : Oak.Node Unit :=
     Html.nav [Html.class_ ["sidebar"]]
-        [Html.ol [Html.class_ ["chapters"]] (List.map (sidebar_item cfg root current) (Shared.get entries))]
+        [Html.ol [Html.class_ ["chapters"]] (List.map (sidebar_item cfg root current) (entries))]
 
 def pager_link (cfg : SiteConfig) (root : String) (cls : String) (label : String) (c : Option NavChapter) : List (Oak.Node Unit) :=
     match c {
@@ -193,7 +193,7 @@ pub def Layout.page_with (cfg : SiteConfig) (shell : Shared Shell) (page : PageS
 
 /// The whole document in acorn's own `Shell.default` chrome.
 pub def Layout.page (cfg : SiteConfig) (page : PageSpec) : Oak.Node Unit :=
-    Layout.page_with cfg (Shared.of (Shell.default cfg)) page
+    Layout.page_with cfg ((Shell.default cfg)) page
 
 /// The page as one `Html.Node` document (what the link gate reads).
 pub def Layout.document_with (cfg : SiteConfig) (shell : Shared Shell) (page : PageSpec) : Html.Node :=

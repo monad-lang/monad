@@ -114,8 +114,8 @@ def test_apply_empty_list : Bool :=
 
 /// The no-op's two assertions, split so `d` is used once per def.
 def tx_noop_check (d : Document) : Bool :=
-    let shared : Shared Document := Shared.of d in
-    tx_noop_text (Shared.get shared) && tx_noop_version (Shared.get shared)
+    let shared : Shared Document := d in
+    tx_noop_text (shared) && tx_noop_version (shared)
 
 def tx_noop_text (d : Document) : Bool := String.beq (tx_text d) "abc"
 

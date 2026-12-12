@@ -303,7 +303,7 @@ pub def Live.watch_tree (root : Path) (ignored : List String)
 #[terminating]
 def Live.watch_tree_inotify (w : Watch) (root : Path) (ignored : List String)
     (version : Ref I64) : IO Unit := do {
-    let got <- Watch.drain (Shared.of w) 1000 50;
+    let got <- Watch.drain (w) 1000 50;
     match got {
         Result.err _ => Live.watch_tree_degrade w root ignored version,
         Result.ok batch =>
@@ -474,18 +474,18 @@ pub def Live.inject (res : Response) (endpoint : String) : Response :=
 
 def Live.inject_parts (status : U16) (headers : Headers) (version : HttpVersion)
     (body : Body) (endpoint : String) : Response :=
-    let hb : Shared Headers := Shared.of headers in
+    let hb : Shared Headers := headers in
     if Bool.not (U16.beq status Status.ok)
     then { status := status, headers := Clone.clone hb, version := version, body := body }
     else
         match body {
             Body.text s =>
-                match Headers.get "Content-Type" (Shared.get hb) {
+                match Headers.get "Content-Type" (hb) {
                     Option.some ct =>
                         if String.contains (String.to_lowercase ct) "text/html"
                         then
                             let injected := String.concat s (Live.script endpoint) in
-                            let hs := Headers.set "Cache-Control" "no-store" (Shared.get hb) in
+                            let hs := Headers.set "Cache-Control" "no-store" (hb) in
                             let res2 : Response :=
                                 { status := status, headers := hs, version := version,
                                     body := Body.text injected } in

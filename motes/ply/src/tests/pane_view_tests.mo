@@ -227,12 +227,12 @@ def ply_scroll_at (tree : SplitTree) (i : I64) (line : I64) : SplitTree :=
 def ply_scroll_split (stacked : Bool) (l : SplitTree) (r : SplitTree) (i : I64) (line : I64)
     : SplitTree :=
     let left_count : I64 := List.length (panes_of l) in
-    let left : Shared SplitTree := Shared.of l in
-    let right : Shared SplitTree := Shared.of r in
+    let left : Shared SplitTree := l in
+    let right : Shared SplitTree := r in
     if i < left_count
-    then ply_join stacked (ply_scroll_at (Shared.get left) i line) (Shared.get right)
-    else ply_join stacked (Shared.get left)
-        (ply_scroll_at (Shared.get right) (i - left_count) line)
+    then ply_join stacked (ply_scroll_at (left) i line) (right)
+    else ply_join stacked (left)
+        (ply_scroll_at (right) (i - left_count) line)
 
 /// The horizontal twin of `ply_scroll_at`.
 #[terminating]
@@ -249,12 +249,12 @@ def ply_hscroll_at (tree : SplitTree) (i : I64) (col : I64) : SplitTree :=
 def ply_hscroll_split (stacked : Bool) (l : SplitTree) (r : SplitTree) (i : I64) (col : I64)
     : SplitTree :=
     let left_count : I64 := List.length (panes_of l) in
-    let left : Shared SplitTree := Shared.of l in
-    let right : Shared SplitTree := Shared.of r in
+    let left : Shared SplitTree := l in
+    let right : Shared SplitTree := r in
     if i < left_count
-    then ply_join stacked (ply_hscroll_at (Shared.get left) i col) (Shared.get right)
-    else ply_join stacked (Shared.get left)
-        (ply_hscroll_at (Shared.get right) (i - left_count) col)
+    then ply_join stacked (ply_hscroll_at (left) i col) (right)
+    else ply_join stacked (left)
+        (ply_hscroll_at (right) (i - left_count) col)
 
 /// A node of the right orientation.
 def ply_join (stacked : Bool) (l : SplitTree) (r : SplitTree) : SplitTree :=

@@ -2021,30 +2021,30 @@ def Mote.asset_targets_of_values (dir : Path) (entries : List Toml.Value) : List
 /// the same "skip one bad entry, do not fail the manifest" rule
 /// `Mote.bin_targets_of_values` applies.
 def Mote.asset_target_of (dir : Path) (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
-    match Mote.string_value (Toml.table_get "name" (Shared.get shared)) {
+    let shared : Shared (BTreeMap String Toml.Value) := sub in
+    match Mote.string_value (Toml.table_get "name" (shared)) {
         Option.none => Option.none,
-        Option.some name => Mote.asset_target_named dir name (Shared.get shared)
+        Option.some name => Mote.asset_target_named dir name (shared)
     }
 
 def Mote.asset_target_named (dir : Path) (name : String)
     (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
-    let outputs := Mote.asset_output_paths dir (Shared.get shared) in
+    let shared : Shared (BTreeMap String Toml.Value) := sub in
+    let outputs := Mote.asset_output_paths dir (shared) in
     if List.is_empty outputs
     then Option.none
-    else Mote.asset_target_sourced dir name outputs (Shared.get shared)
+    else Mote.asset_target_sourced dir name outputs (shared)
 
 def Mote.asset_target_sourced (dir : Path) (name : String) (outputs : List Path)
     (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
-    let inputs := Mote.asset_input_paths dir (Shared.get shared) in
-    let url := Mote.string_value (Toml.table_get "url" (Shared.get shared)) in
-    let pinned := Mote.string_value (Toml.table_get "sha256" (Shared.get shared)) in
-    let script := Mote.string_value (Toml.table_get "script" (Shared.get shared)) in
-    let command := Mote.string_value (Toml.table_get "command" (Shared.get shared)) in
-    let args := Mote.string_array_value (Toml.table_get "args" (Shared.get shared)) in
-    let generator := Mote.string_value (Toml.table_get "generator" (Shared.get shared)) in
+    let shared : Shared (BTreeMap String Toml.Value) := sub in
+    let inputs := Mote.asset_input_paths dir (shared) in
+    let url := Mote.string_value (Toml.table_get "url" (shared)) in
+    let pinned := Mote.string_value (Toml.table_get "sha256" (shared)) in
+    let script := Mote.string_value (Toml.table_get "script" (shared)) in
+    let command := Mote.string_value (Toml.table_get "command" (shared)) in
+    let args := Mote.string_array_value (Toml.table_get "args" (shared)) in
+    let generator := Mote.string_value (Toml.table_get "generator" (shared)) in
     match url {
         // A URL makes it a FETCH, and a fetch without a pin is refused: the
         // store would otherwise hold bytes under an address that does not
@@ -2109,12 +2109,12 @@ def Mote.asset_made (name : String) (source : AssetSource) (outputs : List Path)
 /// `outputs` (a list) with `output` (a single string) as the older, simpler
 /// spelling. Either may be absent; an entry with neither is skipped.
 def Mote.asset_output_paths (dir : Path) (sub : BTreeMap String Toml.Value) : List Path :=
-    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let shared : Shared (BTreeMap String Toml.Value) := sub in
     let many := Mote.asset_join_paths dir
-        (Mote.string_array_value (Toml.table_get "outputs" (Shared.get shared))) in
+        (Mote.string_array_value (Toml.table_get "outputs" (shared))) in
     match many {
         List.cons _ _ => many,
-        List.empty => match Mote.string_value (Toml.table_get "output" (Shared.get shared)) {
+        List.empty => match Mote.string_value (Toml.table_get "output" (shared)) {
             Option.none => List.empty,
             Option.some one => List.cons (Path.child_under dir one) List.empty,
         }
@@ -3067,7 +3067,7 @@ def test_manifest_reads_assets : Bool :=
     match Mote.parse_manifest "app" asset_manifest_fixture {
         Option.none => false,
         Option.some m =>
-            let shared : Shared MoteManifest := Shared.of m in
+            let shared : Shared MoteManifest := m in
             let assets := m.assets in
             match Mote.asset_named assets "web" {
                 Option.none => false,
@@ -3077,10 +3077,10 @@ def test_manifest_reads_assets : Bool :=
     }
 
 def generated_asset_ok (t : AssetTarget) : Bool :=
-    let shared : Shared AssetTarget := Shared.of t in
-    let outputs := AssetTarget.asset_outputs (Shared.get shared) in
-    let inputs := AssetTarget.asset_inputs (Shared.get shared) in
-    match AssetTarget.asset_source (Shared.get shared) {
+    let shared : Shared AssetTarget := t in
+    let outputs := AssetTarget.asset_outputs (shared) in
+    let inputs := AssetTarget.asset_inputs (shared) in
+    match AssetTarget.asset_source (shared) {
         AssetSource.generated command args =>
             String.beq command "script"
             && I64.beq (List.length args) 1
@@ -3097,9 +3097,9 @@ def fetch_asset_ok (assets : List AssetTarget) : Bool :=
     match Mote.asset_named assets "fonts" {
         Option.none => false,
         Option.some f =>
-            let shared : Shared AssetTarget := Shared.of f in
-            let outputs := AssetTarget.asset_outputs (Shared.get shared) in
-            match AssetTarget.asset_source (Shared.get shared) {
+            let shared : Shared AssetTarget := f in
+            let outputs := AssetTarget.asset_outputs (shared) in
+            match AssetTarget.asset_source (shared) {
                 AssetSource.fetched url sum =>
                     String.beq url "https://example.test/x.woff2"
                     && String.beq sum "abc123"

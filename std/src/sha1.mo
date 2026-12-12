@@ -44,13 +44,13 @@ def Sha1.rotl (x : U32) (n : U32) : U32 := U32.rotr x (U32.sub 32u32 n)
 def Sha1.expand_loop (rev_words : List U32) (remaining : I64) : List U32 :=
     if I64.beq remaining 0 then rev_words
     else
-        let h := Shared.of rev_words in
+        let h := rev_words in
         let w3 := Sha256.at_or_zero h 2 in
         let w8 := Sha256.at_or_zero h 7 in
         let w14 := Sha256.at_or_zero h 13 in
         let w16 := Sha256.at_or_zero h 15 in
         let new_w := Sha1.rotl (U32.xor (U32.xor w3 w8) (U32.xor w14 w16)) 1u32 in
-        Sha1.expand_loop (List.cons new_w rev_words) (remaining - 1)
+        Sha1.expand_loop (List.cons new_w h) (remaining - 1)
 
 def Sha1.schedule (block16 : List U32) : List U32 :=
     List.reverse (Sha1.expand_loop (List.reverse block16) 64)
@@ -94,19 +94,24 @@ def Sha1.compress_block (s : Sha1State) (block64 : List U8) : Sha1State :=
     }
 
 #[terminating] // the list shrinks by 64 each call via a helper
-def Sha1.process_blocks (s : Sha1State) (padded : Shared (List U8)) : Sha1State :=
-    match Shared.get padded {
+def Sha1.process_blocks (s : Sha1State) (padded : List U8) : Sha1State :=
+    match padded {
         empty => s,
-        cons _ _ =>
-            Sha1.process_blocks
-                (Sha1.compress_block s (Sha256.take_n 64 (Shared.get padded)))
-                (Shared.of (Sha256.drop_n 64 (Shared.get padded)))
+        // The arm needs the whole scrutinee, which would be a second use of one
+        // binder; rebuilding from the pattern gives it a fresh owner.
+        cons b rest => Sha1.process_block_step s (List.cons b rest),
     }
+
+#[terminating]
+def Sha1.process_block_step (s : Sha1State) (block : List U8) : Sha1State :=
+    let src := block in
+    Sha1.process_blocks (Sha1.compress_block s (Sha256.take_n 64 src))
+        (Sha256.drop_n 64 src)
 
 /// The raw 20-byte digest.
 pub def Sha1.hash_bytes (bytes : List U8) : List U8 :=
-    let padded := Sha256.pad (Shared.of bytes) in
-    let final := Sha1.process_blocks Sha1.initial_state (Shared.of padded) in
+    let padded := Sha256.pad (bytes) in
+    let final := Sha1.process_blocks Sha1.initial_state (padded) in
     match final { { a, b, c, d, e } =>
         List.flatten [Sha256.unpack_word a, Sha256.unpack_word b, Sha256.unpack_word c,
             Sha256.unpack_word d, Sha256.unpack_word e]

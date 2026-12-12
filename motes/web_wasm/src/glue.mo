@@ -91,10 +91,10 @@ def Glue.module (abi : WebAbi) : Js.Module :=
         Js.Stmt.import_named ["host"] "./web_runtime.js"
     ] in
     let imps : List WebImport := abi.imports in
-    let si := Shared.of imps in
+    let si := imps in
     let body : List Js.Stmt := [
         Js.Stmt.const_bind "imports"
-            (Js.Expr.object (Glue.module_fields (Glue.module_names (Shared.get si) List.empty) (Shared.get si))),
+            (Js.Expr.object (Glue.module_fields (Glue.module_names (si) List.empty) (si))),
         Js.Stmt.export_named ["imports"],
         Js.Stmt.const_bind "start"
             (Js.Expr.async_arrow ["url", "selector"] Glue.start_body),
@@ -109,10 +109,10 @@ def Glue.module_names (imports : List WebImport) (acc : List String) : List Stri
     match imports {
         List.empty => List.reverse acc,
         List.cons imp rest =>
-            let sa := Shared.of acc in
-            if Glue.name_in imp.module (Shared.get sa)
-            then Glue.module_names rest (Shared.get sa)
-            else Glue.module_names rest (List.cons imp.module (Shared.get sa))
+            let sa := acc in
+            if Glue.name_in imp.module (sa)
+            then Glue.module_names rest (sa)
+            else Glue.module_names rest (List.cons imp.module (sa))
     }
 
 #[terminating]
@@ -130,9 +130,9 @@ def Glue.module_fields (names : List String) (imports : List WebImport) : List (
     match names {
         List.empty => List.empty,
         List.cons name rest =>
-            let si := Shared.of imports in
-            List.cons (Pair.pair name (Js.Expr.object (Glue.import_fields_for name (Shared.get si))))
-                (Glue.module_fields rest (Shared.get si))
+            let si := imports in
+            List.cons (Pair.pair name (Js.Expr.object (Glue.import_fields_for name (si))))
+                (Glue.module_fields rest (si))
     }
 
 #[terminating]

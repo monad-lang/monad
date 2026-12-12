@@ -751,6 +751,19 @@ types/classes, `//` comments.
 8. **Prefer literal syntax**: `[a, b]`, `(a, b)`, `{ f := v }` over
    constructor calls that spell out the data structure — except the bare
    struct literal in argument/return position (see Gotchas).
+9. **Simplify: remove complexity, reduce lines.** Fewer concepts, fewer
+   helpers, fewer indirections is the default, not a preference. No ratcheted
+   counter may rise (`scripts/style_metrics.py`'s `RATCHETED`); take the
+   reduction when you touch the code, and prefer collapsing two defs into one
+   over adding a third. A helper that exists only to work around a checker
+   limitation gets a comment naming the limitation, so it can be deleted when
+   the limitation is fixed.
+10. **Comments short and concise; shorter is better.** A doc comment is for
+   the CALLER: what it does, what it costs, what it forbids — not why the
+   design is what it is. Aim for three lines or fewer. Design rationale,
+   history, and measured evidence belong in `docs/` or `plans/`, with a
+   one-line pointer from the source. A file header longer than the declarations
+   it introduces is a bug: move it out.
 
 Doc comments (`///`) are parsed and kept for tooling. Write them on public
 declarations.

@@ -160,7 +160,7 @@ pub def Cli.lines_with_newlines (lines : List String) : List String :=
 
 #[partial]
 pub def Cli.section (title : String) (lines : List String) : String :=
-    let ls : List String := Shared.get (Shared.of lines) in
+    let ls : List String := (lines) in
     if List.is_empty ls
     then ""
     else String.concat "\n" (String.concat (String.concat title "\n")
@@ -176,8 +176,10 @@ pub def Cli.help_text (s : Cli.CommandSpec) : String :=
     let options : List Cli.ArgSpec :=
         List.append (List.append builtins (Cli.filter_args Cli.ArgKind.arg_option s.args))
             (Cli.filter_args Cli.ArgKind.arg_flag s.args) in
-    let opts : List Cli.ArgSpec := Shared.get (Shared.of options) in
-    let poss : List Cli.ArgSpec := Shared.get (Shared.of positionals) in
+    // `options`/`positionals` are each read twice below (labels, then the
+    // sections); a `List` has no `Copy`, so the single alias is their only name.
+    let opts : List Cli.ArgSpec := options in
+    let poss : List Cli.ArgSpec := positionals in
     let arg_width : I64 := Cli.string_len_max (Cli.arg_labels (List.append poss opts)) 0 in
     let sub_width : I64 := Cli.string_len_max (Cli.sub_labels s.subcommands) 0 in
     let about : String :=

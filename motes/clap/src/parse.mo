@@ -276,7 +276,7 @@ pub def Cli.short_claimed (spec : Cli.CommandSpec) (short : String) : Bool :=
 
 #[partial]
 pub def Cli.check_required_options (args : List Cli.ArgSpec) (options : Shared (List Cli.ArgValue)) : Option String :=
-    let opts : List Cli.ArgValue := Shared.get options in
+    let opts : List Cli.ArgValue := shared_view_val options in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
@@ -288,7 +288,7 @@ pub def Cli.check_required_options (args : List Cli.ArgSpec) (options : Shared (
 #[partial]
 pub def Cli.required_positional_after
     (i : I64) (args : List Cli.ArgSpec) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := Shared.get positionals in
+    let poss : List Cli.ArgValue := shared_view_val positionals in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
@@ -303,8 +303,13 @@ pub def Cli.required_positional_after
     }
 
 #[partial]
+/// Read the payload of a `Shared` wrapper as a view. `Shared` is a plain
+/// inductive whose `Copy` is unconditional; matching it views the payload
+/// rather than duplicating it. (`Shared.get` no longer exists.)
+def shared_view_val {A : Type} (h : Shared A) : A := match h { Shared.of v => v }
+
 pub def Cli.check_i64_options (args : List Cli.ArgSpec) (options : Shared (List Cli.ArgValue)) : Option String :=
-    let opts : List Cli.ArgValue := Shared.get options in
+    let opts : List Cli.ArgValue := shared_view_val options in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
@@ -332,7 +337,7 @@ pub def Cli.first_bad_i64 (name : String) (options : List Cli.ArgValue) : Option
 #[partial]
 pub def Cli.check_i64_range
     (i : I64) (long : String) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := Shared.get positionals in
+    let poss : List Cli.ArgValue := shared_view_val positionals in
     match Cli.nth_positional i poss {
         Option.none => Option.none,
         Option.some x =>
@@ -348,7 +353,7 @@ pub def Cli.check_i64_range
 #[partial]
 pub def Cli.check_i64_positionals_after
     (i : I64) (args : List Cli.ArgSpec) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := Shared.get positionals in
+    let poss : List Cli.ArgValue := shared_view_val positionals in
     match args {
         List.empty => Option.none,
         List.cons a rest =>

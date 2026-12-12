@@ -349,7 +349,7 @@ pub def pixel_is (w : Window) (x : I64) (y : I64) (col : Color) : IO Bool := do 
 /// is `SDL_PIXELFORMAT_ABGR8888` on a little-endian host -- so this is one
 /// copy with no per-pixel work.
 pub def blit (w : Window) (c : Canvas) : IO Bool := do {
-    let pixels : Buf U8 := Shared.get (Canvas.buffer c);
+    let pixels : Buf U8 := (Canvas.buffer c);
     let pitch : I64 := I64.mul (Canvas.width c) 4i64;
     upload w pixels pitch
 }

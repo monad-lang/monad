@@ -24,19 +24,19 @@ def st_wrote (r : Result StreamError I64) (n : I64) : Bool :=
         Result.err _ => false
     }
 
-def st_write_all (s : Shared FdStream) (text : String) : IO Bool := do {
+def st_write_all (s : FdStream) (text : String) : IO Bool := do {
     let buf := ByteBuf.of_string_own text;
-    let bs := Shared.of buf;
-    let r <- Stream.write (Shared.get s) (Shared.get bs);
+    let bs := buf;
+    let r <- Stream.write (s) (bs);
     let _ := ByteBuf.free_own buf;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close (s);
     return (st_wrote r (String.length text))
 }
 
 def st_write_opened (opened : Result StreamError FdStream) (text : String) : IO Bool :=
     match opened {
         Result.err _ => IO.pure false,
-        Result.ok s => st_write_all (Shared.of s) text
+        Result.ok s => st_write_all (s) text
     }
 
 /// Create-or-truncate `path` holding exactly `text`.
@@ -49,26 +49,26 @@ def st_write_file (path : String) (text : String) : IO Bool := do {
 
 /// The whole stream, read in 4 KiB pieces until the zero-length end.
 #[terminating]
-def st_read_all (s : Shared FdStream) (acc_rev : List String) : IO (Option String) := do {
-    let r <- Stream.read (Shared.get s) 4096;
+def st_read_all (s : FdStream) (acc_rev : List String) : IO (Option String) := do {
+    let r <- Stream.read (s) 4096;
     st_read_step s acc_rev r
 }
 
 #[terminating]
-def st_read_step (s : Shared FdStream) (acc_rev : List String) (r : Result StreamError ByteBuf) : IO (Option String) :=
+def st_read_step (s : FdStream) (acc_rev : List String) (r : Result StreamError ByteBuf) : IO (Option String) :=
     match r {
         Result.err _ => IO.pure Option.none,
         Result.ok buf => st_read_buf s acc_rev buf
     }
 
 #[terminating]
-def st_read_buf (s : Shared FdStream) (acc_rev : List String) (buf : ByteBuf) : IO (Option String) :=
+def st_read_buf (s : FdStream) (acc_rev : List String) (buf : ByteBuf) : IO (Option String) :=
     match ByteBuf.length_own buf {
         Pair.pair un b => st_read_text s acc_rev b (U64.to_i64 un),
     }
 
 #[terminating]
-def st_read_text (s : Shared FdStream) (acc_rev : List String) (b : ByteBuf) (n : I64) : IO (Option String) :=
+def st_read_text (s : FdStream) (acc_rev : List String) (b : ByteBuf) (n : I64) : IO (Option String) :=
     match ByteBuf.to_string_own b n {
         Pair.pair text b2 => do {
             let _ := ByteBuf.free_own b2;
@@ -81,12 +81,12 @@ def st_read_text (s : Shared FdStream) (acc_rev : List String) (b : ByteBuf) (n 
 def st_read_opened (opened : Result StreamError FdStream) : IO (Option String) :=
     match opened {
         Result.err _ => IO.pure Option.none,
-        Result.ok s => st_read_and_close (Shared.of s)
+        Result.ok s => st_read_and_close (s)
     }
 
-def st_read_and_close (s : Shared FdStream) : IO (Option String) := do {
+def st_read_and_close (s : FdStream) : IO (Option String) := do {
     let text <- st_read_all s List.empty;
-    let _ <- Stream.close (Shared.get s);
+    let _ <- Stream.close (s);
     return text
 }
 
@@ -172,14 +172,14 @@ def st_three_lines (path : String) (policy : PartialLinePolicy) (partial_deliver
 def st_three_lines_opened (opened : Result StreamError FdStream) (policy : PartialLinePolicy) (partial_delivered : Bool) : IO Bool :=
     match opened {
         Result.err _ => IO.pure false,
-        Result.ok s => st_three_lines_of (Shared.of s) policy partial_delivered
+        Result.ok s => st_three_lines_of (s) policy partial_delivered
     }
 
-def st_three_lines_of (s : Shared FdStream) (policy : PartialLinePolicy) (partial_delivered : Bool) : IO Bool := do {
-    let a <- FdStream.read_line_bounded (Shared.get s) 0 policy;
-    let b <- FdStream.read_line_bounded (Shared.get s) 0 policy;
-    let c <- FdStream.read_line_bounded (Shared.get s) 0 policy;
-    let _ <- Stream.close (Shared.get s);
+def st_three_lines_of (s : FdStream) (policy : PartialLinePolicy) (partial_delivered : Bool) : IO Bool := do {
+    let a <- FdStream.read_line_bounded (s) 0 policy;
+    let b <- FdStream.read_line_bounded (s) 0 policy;
+    let c <- FdStream.read_line_bounded (s) 0 policy;
+    let _ <- Stream.close (s);
     let second_ok := if partial_delivered then st_line_is b "cd" else st_line_eof b;
     return (st_line_is a "ab" && second_ok && st_line_eof c)
 }
@@ -192,12 +192,12 @@ def st_bounded_line (path : String) (max_len : I64) : IO (Result StreamError (Op
 def st_bounded_line_opened (opened : Result StreamError FdStream) (max_len : I64) : IO (Result StreamError (Option String)) :=
     match opened {
         Result.err e => IO.pure (Result.err e),
-        Result.ok s => st_bounded_line_of (Shared.of s) max_len
+        Result.ok s => st_bounded_line_of (s) max_len
     }
 
-def st_bounded_line_of (s : Shared FdStream) (max_len : I64) : IO (Result StreamError (Option String)) := do {
-    let r <- FdStream.read_line_bounded (Shared.get s) max_len PartialLinePolicy.deliver;
-    let _ <- Stream.close (Shared.get s);
+def st_bounded_line_of (s : FdStream) (max_len : I64) : IO (Result StreamError (Option String)) := do {
+    let r <- FdStream.read_line_bounded (s) max_len PartialLinePolicy.deliver;
+    let _ <- Stream.close (s);
     return r
 }
 
@@ -353,10 +353,10 @@ def st_offset_is (r : Result StreamError I64) (expected : I64) : Bool :=
 
 /// A line read carries the bytes past its newline; a seek drops them, so
 /// the next read starts at the new offset.
-def st_seek_after_line (s : Shared FdStream) : IO Bool := do {
-    let line <- FdStream.read_line_bounded (Shared.get s) 0 PartialLinePolicy.deliver;
-    let size <- FdStream.seek (Shared.get s) 0 FdStream.seek_end;
-    let at <- FdStream.seek (Shared.get s) 8 FdStream.seek_start;
+def st_seek_after_line (s : FdStream) : IO Bool := do {
+    let line <- FdStream.read_line_bounded (s) 0 PartialLinePolicy.deliver;
+    let size <- FdStream.seek (s) 0 FdStream.seek_end;
+    let at <- FdStream.seek (s) 8 FdStream.seek_start;
     let rest <- st_read_and_close s;
     return (st_line_is line "first" && st_offset_is size 19 && st_offset_is at 8
         && st_some_is rest "cond\nthird\n")
@@ -365,7 +365,7 @@ def st_seek_after_line (s : Shared FdStream) : IO Bool := do {
 def st_seek_opened (opened : Result StreamError FdStream) : IO Bool :=
     match opened {
         Result.err _ => IO.pure false,
-        Result.ok s => st_seek_after_line (Shared.of s)
+        Result.ok s => st_seek_after_line (s)
     }
 
 #[test]

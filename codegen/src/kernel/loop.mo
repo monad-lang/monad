@@ -18,9 +18,9 @@
 ///   `Term.var` references spelled `init.io::RawIO.bind`, so every name test
 ///   here compares the UNQUALIFIED spelling.
 /// * `Buf.set_f32 b i v` inlines to the bare native `buf_set_f32_raw` over
-///   `Shared.get b`; it is NOT wrapped in an `IO.mk` of its own inside the
+///   `b`; it is NOT wrapped in an `IO.mk` of its own inside the
 ///   outer one.
-/// * `Shared.get (Shared.of dst)` does NOT iota-reduce (the `Shared.of` head
+/// * `(dst)` does NOT iota-reduce (the `Shared.of` head
 ///   is a constructor application the reducer leaves), so both `Shared.of`
 ///   and `Shared.get` must be kernel primitives the emitter erases.
 /// * `Shared.of` IS a `Term.con` at detect time -- rule 5 counted three of

@@ -16,13 +16,13 @@
 /// to fuse is the `Pair`.
 ///
 /// The escaping-pair test is the control: it must keep the boxed
-/// `Cell.get` call, so a matcher that silently stopped matching (or one
+/// `Cell.copy` call, so a matcher that silently stopped matching (or one
 /// that matched too much) fails here rather than shipping.
 ///
 /// Every assertion is on `main_monad`'s OWN text, never the whole
-/// module: the compiler emits the `view_get_raw` wrapper (and the
+/// module: the compiler emits the `view_copy_raw` wrapper (and the
 /// `Copy I64` dictionary) regardless of reachability, so a module-wide
-/// "no monad_view_get" check would be false by construction.
+/// "no monad_view_copy" check would be false by construction.
 use lib::test::e2e_harness {
     compile_source_ir, compile_source_run_expect, ir_function,
 }
@@ -35,11 +35,11 @@ def fused_source : String :=
     "use init::view {Cell}\n"
     ++ "def main (args : List String) : IO I64 := do {\n"
     ++ "    let c0 := Cell.new 41;\n"
-    ++ "    let p := Cell.get c0;\n"
+    ++ "    let p := Cell.copy c0;\n"
     ++ "    match p {\n"
     ++ "        Pair.pair x c1 => do {\n"
     ++ "            let c2 := Cell.set c1 (I64.add x 1);\n"
-    ++ "            let p2 := Cell.get c2;\n"
+    ++ "            let p2 := Cell.copy c2;\n"
     ++ "            match p2 {\n"
     ++ "                Pair.pair y c3 => do {\n"
     ++ "                    let _ := Cell.free c3;\n"
@@ -59,7 +59,7 @@ def escaping_source : String :=
     ++ "    }\n"
     ++ "def main (args : List String) : IO I64 := do {\n"
     ++ "    let c0 := Cell.new 42;\n"
-    ++ "    let p := Cell.get c0;\n"
+    ++ "    let p := Cell.copy c0;\n"
     ++ "    return (finish p)\n"
     ++ "}\n"
 
@@ -81,8 +81,8 @@ def test_fused_cell_binds_emit_the_native_calls : IO Bool := do {
     }
 }
 
-/// The fused path must not call the boxed read (the `Cell.get` wrapper,
-/// which is what actually reaches `monad_view_get`), must not allocate
+/// The fused path must not call the boxed read (the `Cell.copy` wrapper,
+/// which is what actually reaches `monad_view_copy`), must not allocate
 /// the `Pair` (`Pair` is tag 15, arity 2), and must not lift a single
 /// closure: inlining every continuation is what keeps the whole program
 /// in `main_monad`.
@@ -96,14 +96,14 @@ def test_fused_cell_binds_keep_no_boxed_get_or_pair : IO Bool := do {
         },
         Result.ok text => do {
             let hot := ir_function text "main_monad";
-            return (Bool.not (check_contains hot "@\"init.view::Cell.get\"(")
+            return (Bool.not (check_contains hot "@\"init.view::Cell.copy\"(")
                 && Bool.not (check_contains hot "alloc_constructor(i64 15, i64 2)")
                 && Bool.not (check_contains hot "call i64 @alloc_closure"))
         },
     }
 }
 
-/// Control: an escaping pair keeps the boxed `Cell.get` wrapper.
+/// Control: an escaping pair keeps the boxed `Cell.copy` wrapper.
 #[test]
 def test_escaping_pair_keeps_the_boxed_get : IO Bool := do {
     let ir <- compile_source_ir escaping_source "view_boxed_ir";
@@ -114,7 +114,7 @@ def test_escaping_pair_keeps_the_boxed_get : IO Bool := do {
         },
         Result.ok text => do {
             let hot := ir_function text "main_monad";
-            return (check_contains hot "@\"init.view::Cell.get\"("
+            return (check_contains hot "@\"init.view::Cell.copy\"("
                 && Bool.not (check_contains hot "monad_view_payload"))
         },
     }

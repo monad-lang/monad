@@ -311,7 +311,12 @@ pub infix (!=) := BEq.not_beq
 /// rust/core/src/core_check_module.rs), falling back to an unchecked path. Every
 /// instance therefore states both. They mean `not gt` / `not lt`, the
 /// total-order reading `BOrd` already assumes.
-pub class BOrd A {
+/// Total order. Carries `[Copy A]` because comparison must look at both
+/// operands and STILL hand them back -- `lt a b` that consumed `a` and `b`
+/// could not be used to search a tree with a key the caller also has to store
+/// (memory-rules M1: one use per binder). Every ordered type in the tree is
+/// scalar or `String`, so the constraint costs nothing real.
+pub class [Copy A] BOrd A {
     def lt (a b : A) : Bool
     def gt (a b : A) : Bool
     def lte (a b : A) : Bool

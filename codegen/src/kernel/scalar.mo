@@ -384,7 +384,7 @@ def emit_term (st : EmitState) (t : Term) : EmitState :=
             // An elaborated constructor application may CARRY its operands
             // (`Term.con` with `Con.args` filled) instead of wrapping itself in
             // `Term.app`, so an erased constructor with operands must go through
-            // the spine dispatcher -- otherwise `Shared.of dst` is erased to "no
+            // the spine dispatcher -- otherwise `dst` is erased to "no
             // value" rather than lowered to `dst`.
             if is_erasure_head (head_name (Term.con c))
             then
@@ -649,7 +649,7 @@ def is_active_call (st : EmitState) (name : String) : Bool := match st.active {
     Option.none => false,
 }
 
-/// `IO.mk e`, `Shared.of e`, `Shared.get e`: the payload IS the value. A
+/// `IO.mk e`, `e`, `e`: the payload IS the value. A
 /// `Shared` handle has no MLIR representation, and the IO box is erased.
 #[partial]
 def emit_identity (st : EmitState) (args : List Term) : EmitState := match args {

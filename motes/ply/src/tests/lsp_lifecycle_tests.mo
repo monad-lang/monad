@@ -120,9 +120,9 @@ def test_closing_the_last_buffer_shrinks_the_list : Bool :=
     match EditorState.without_doc st 1 {
         Option.none => false,
         Option.some fewer =>
-            let sh : Shared EditorState := Shared.of fewer in
-            Bool.and (I64.beq (EditorState.doc_count (Shared.get sh)) 1)
-                (I64.beq (EditorState.active_of (Shared.get sh)) 0)
+            let sh : Shared EditorState := fewer in
+            Bool.and (I64.beq (EditorState.doc_count (sh)) 1)
+                (I64.beq (EditorState.active_of (sh)) 0)
     }
 
 /// THE LAST BUFFER CANNOT BE CLOSED -- there would be nowhere to draw.
@@ -158,9 +158,9 @@ def test_bd_refuses_a_dirty_buffer : Bool :=
     let st : EditorState := lc_dirty (lc_state "a.mo") in
     match cmd_buffer_close st {
         Pair.pair after _cmd =>
-            let sh : Shared EditorState := Shared.of after in
-            Bool.and (I64.beq (EditorState.doc_count (Shared.get sh)) 1)
-                (String.starts_with "unsaved changes" (EditorState.status_of (Shared.get sh)))
+            let sh : Shared EditorState := after in
+            Bool.and (I64.beq (EditorState.doc_count (sh)) 1)
+                (String.starts_with "unsaved changes" (EditorState.status_of (sh)))
     }
 
 /// A CLEAN `:bd` REPORTS THAT IT CLOSED, so the key visibly did something.
@@ -169,9 +169,9 @@ def test_bd_reports_a_close : Bool :=
     let st : EditorState := lc_two "a.mo" "b.mo" in
     match cmd_buffer_close st {
         Pair.pair after _cmd =>
-            let sh : Shared EditorState := Shared.of after in
-            Bool.and (I64.beq (EditorState.doc_count (Shared.get sh)) 1)
-                (String.beq (EditorState.status_of (Shared.get sh)) "buffer closed")
+            let sh : Shared EditorState := after in
+            Bool.and (I64.beq (EditorState.doc_count (sh)) 1)
+                (String.beq (EditorState.status_of (sh)) "buffer closed")
     }
 
 /// A state with unsaved changes. The history's `saved` is moved off `current`
@@ -181,17 +181,17 @@ def lc_dirty (st : EditorState) : EditorState :=
     match EditorState.active_doc st {
         Option.none => st,
         Option.some doc =>
-            let sh : Shared Document := Shared.of doc in
+            let sh : Shared Document := doc in
             let edited : Document :=
-                Document.with_history (Shared.get sh)
-                    (lc_unsaved (Document.history_of (Shared.get sh))) in
+                Document.with_history (sh)
+                    (lc_unsaved (Document.history_of (sh))) in
             EditorState.with_active_doc st edited
     }
 
 /// `h` with `saved` one revision behind `current`.
 def lc_unsaved (h : History) : History :=
-    let sh : Shared History := Shared.of h in
-    ply_saved_behind (Shared.get sh)
+    let sh : Shared History := h in
+    ply_saved_behind (sh)
 
 // ── panes after a close ─────────────────────────────────────────────────
 

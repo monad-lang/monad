@@ -213,8 +213,8 @@ pub def solid (w : I64) (h : I64) (c : Color) : IO Image := do {
     let n : I64 := I64.mul (I64.mul (clamp_i w 1i64 100000i64) (clamp_i h 1i64 100000i64)) 4i64;
     let b <- Buf.new_u8 n;
     let px : ColorBytes := Color.to_bytes c;
-    let _ <- fill_image (Shared.of b) n px 0i64;
-    IO.pure (Image.of_parts w h (Shared.of b))
+    let _ <- fill_image (b) n px 0i64;
+    IO.pure (Image.of_parts w h (b))
 }
 
 #[terminating]
@@ -222,9 +222,9 @@ def fill_image (b : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO 
     if I64.lt (I64.sub n 4i64) i
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_u8 (Shared.get b) i px.r;
-        let _ <- Buf.set_u8 (Shared.get b) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (Shared.get b) (I64.add i 2i64) px.b;
-        let _ <- Buf.set_u8 (Shared.get b) (I64.add i 3i64) px.a;
+        let _ <- Buf.set_u8 (b) i px.r;
+        let _ <- Buf.set_u8 (b) (I64.add i 1i64) px.g;
+        let _ <- Buf.set_u8 (b) (I64.add i 2i64) px.b;
+        let _ <- Buf.set_u8 (b) (I64.add i 3i64) px.a;
         fill_image b n px (I64.add i 4i64)
     }

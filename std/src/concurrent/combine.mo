@@ -94,9 +94,9 @@ def race_answer (winner : Fiber A) : IO (Result FiberError A) :=
     Monad.bind (await_fiber winner) (fn r => IO.pure r)
 
 // Cancel every contestant, then hand back the winner's answer.
-def race_won (fibers : Shared (List (Fiber A))) (winner : Fiber A) : IO (Result FiberError A) := do {
+def race_won (fibers : List (Fiber A)) (winner : Fiber A) : IO (Result FiberError A) := do {
     let answer <- race_answer winner;
-    let _ <- cancel_all (Shared.get fibers);
+    let _ <- cancel_all (fibers);
     return answer
 }
 
@@ -109,11 +109,13 @@ def fiber_at (fibers : List (Fiber A)) (idx : I64) : Option (Fiber A) :=
             if I64.lt idx 1 then Option.some f else fiber_at rest (I64.sub idx 1)
     }
 
-def race_pick (fibers : Shared (List (Fiber A))) (idx : Option I64) : IO (Result FiberError A) :=
+def race_pick (fibers : List (Fiber A)) (idx : Option I64) : IO (Result FiberError A) :=
     match idx {
         Option.some i =>
-            match fiber_at (Shared.get fibers) i {
-                Option.some winner => race_won fibers winner,
+            // `fibers` is indexed and then handed on; the alias is the same owner.
+            let fs := fibers in
+            match fiber_at fs i {
+                Option.some winner => race_won fs winner,
                 Option.none => IO.pure (Result.err FiberError.never_started)
             },
         // `wait_any` answers `none` only when the waiter itself was
@@ -137,7 +139,7 @@ def race_pick (fibers : Shared (List (Fiber A))) (idx : Option I64) : IO (Result
 /// least one fiber.
 ///
 /// The continuation is spelled `fn idx => race_pick … idx`, NOT
-/// `race_pick (Shared.of fibers)` as a partial application, and that is
+/// `race_pick (fibers)` as a partial application, and that is
 /// LOAD-BEARING rather than stylistic: codegen's IO-bind fusion
 /// (`io_bind_plan`) only claims a bind whose continuation is a literal
 /// lambda. A partial application falls through to `IO.bind`'s reference
@@ -146,8 +148,14 @@ def race_pick (fibers : Shared (List (Fiber A))) (idx : Option I64) : IO (Result
 /// `IO` box, so that match dereferences a non-object and the fiber
 /// SEGFAULTS instead of unwinding. See
 /// `plans/implementations/2026-11-15-unfused-io-bind-dereferences-the-cancel-sentinel.md`.
-pub def race (fibers : List (Fiber A)) : IO (Result FiberError A) :=
-    Monad.bind (wait_any fibers) (fn idx => race_pick (Shared.of fibers) idx)
+pub def race (fibers : List (Fiber A)) : IO (Result FiberError A) := do {
+    // `fibers` is read by `wait_any` and again by `race_pick`. Both reads are in
+    // this one body (a closure body would count separately), so the list goes
+    // through one local alias, which is the owner's only name here.
+    let fs := fibers;
+    let idx <- wait_any fs;
+    race_pick fs idx
+}
 
 /// The outcome of a bounded wait: the fiber finished (with its own result),
 /// or the duration expired first.
@@ -194,8 +202,9 @@ pub def timeout {A : Type} (duration : Combine.Duration) (f : Fiber A) : IO (Res
 // are cancelled when the scope exits.
 def scoped (f : FiberScope -> IO A) : IO A := do {
     let scope <- scope_new;
-    let ss := Shared.of scope;
-    let result <- f (Shared.get ss);
-    scope_drop scope;
+    // `scope` is read by `f` and again by `scope_drop`; one alias serves both.
+    let ss := scope;
+    let result <- f ss;
+    scope_drop ss;
     return result
 }

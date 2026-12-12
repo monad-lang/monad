@@ -234,7 +234,9 @@ const PURE_NATIVES: &[&str] = &[
   // unobservable. The `Slot` accessors stay `RawIO` until their half of
   // the change lands.
   "view_new",
-  "view_get",
+  "view_copy",
+  "view_read_new",
+  "view_mut_new",
   "view_set",
   "view_free",
   // The `Slot` accessors, on the same rule.
@@ -463,15 +465,15 @@ pub fn exec_native(
     "array_with" => array_with(args, natives),
     "array_set_in_place" => array_set_in_place(args, natives),
     "array_freeze" => array_freeze(args, natives),
-    // `std/src/ref.mo`: registry-backed shared slots. `cell_update` is
-    // dispatched from `core_eval::fire_or_accumulate` instead -- it needs
+    // `std/src/ref.mo`: a `Ref` is a `Cell` (view family) plus sharing, so
+    // its reads/writes are `view_new`/`view_copy`/`view_set`. `view_update`
+    // is dispatched from `core_eval::fire_or_accumulate` instead -- it needs
     // the full evaluator to apply its function.
-    "cell_new" => cell_new(args, natives),
-    "cell_get" => cell_get(args, natives),
-    "cell_set" => cell_set(args, natives),
-    "cell_add_i64" => cell_add_i64(args, natives),
+    "view_add_i64" => view_add_i64(args, natives),
     "view_new" => view_new(args, natives),
-    "view_get" => view_get(args, natives),
+    "view_copy" => view_copy(args, natives),
+    "view_read_new" => view_split(args, natives, "view_read_new"),
+    "view_mut_new" => view_split(args, natives, "view_mut_new"),
     "view_set" => view_set(args, natives),
     "view_free" => view_free(args, natives),
     "slot_new" => slot_new(args, natives),
@@ -2034,8 +2036,8 @@ fn bytebuf_to_list(args: &[Value], natives: &NativeTable) -> Result<Value, CoreE
 }
 
 /// Wrap a buffer accessor's result as the builtin `Pair` (`value`, handle)
-/// the threaded surface returns — the same shape `monad_view_get` builds in
-/// C and `view_get` builds here. The handle is the SAME registry id, so the
+/// the threaded surface returns — the same shape `monad_view_copy` builds in
+/// C and `view_copy` builds here. The handle is the SAME registry id, so the
 /// caller threads it on instead of naming the buffer twice (the affine /
 /// linear rule would reject `Pair.pair (get b) b`).
 fn buf_pair(natives: &NativeTable, value: Value, handle: u64) -> Result<Value, CoreEvalError> {
@@ -2697,11 +2699,11 @@ fn fd_stream_slot(entry: FdEntry) -> Result<i64, CoreEvalError> {
 
 // ── Ref (std/src/ref.mo) ────────────────────────────────────────────────
 //
-// A `Ref` is a slot in `CELLS`, an I64 registry index like `FdStream`'s.
+// A `Ref` is a slot in `REF_SLOTS`, an I64 registry index like `FdStream`'s.
 // Slots are never removed: a `Ref` has no drop operation, and a server's
 // state outlives every request by design.
 //
-// `cell_update` is evaluator-backed (it applies a closure), so it lives
+// `view_update` is evaluator-backed (it applies a closure), so it lives
 // beside `await_fiber` and is dispatched from `core_eval::fire_or_accumulate`
 // rather than `exec_native`. The other four are ordinary arms. The registry
 // lock is never held across `apply`: host fibers run on this one thread, so
@@ -2709,84 +2711,62 @@ fn fd_stream_slot(entry: FdEntry) -> Result<i64, CoreEvalError> {
 // function is free to touch any `Ref`, this one included. The compiled
 // runtime gets the same contract from a compare-and-swap retry loop.
 
-static CELLS: std::sync::LazyLock<std::sync::Mutex<Vec<Option<Value>>>> =
+static REF_SLOTS: std::sync::LazyLock<std::sync::Mutex<Vec<Option<Value>>>> =
   std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
 
-fn cells() -> Result<std::sync::MutexGuard<'static, Vec<Option<Value>>>, CoreEvalError> {
-  CELLS
+fn ref_registry() -> Result<std::sync::MutexGuard<'static, Vec<Option<Value>>>, CoreEvalError> {
+  REF_SLOTS
     .lock()
     .map_err(|_| CoreEvalError::NativeArgError("ref registry poisoned".into()))
 }
 
-fn cell_slot(handle: u64, name: &str) -> Result<usize, CoreEvalError> {
+fn ref_slot(handle: u64, name: &str) -> Result<usize, CoreEvalError> {
   usize::try_from(handle)
     .map_err(|_| CoreEvalError::NativeArgError(format!("{name}: no such ref {handle}")))
 }
 
-/// `Ref.new (init : A) : IO (Ref A)`.
-fn cell_new(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
-  let init = args
-    .first()
-    .ok_or_else(|| CoreEvalError::NativeArgError("cell_new needs 1 arg".into()))?;
-  let mut reg = cells()?;
-  reg.push(Some(init.clone()));
-  let id = (reg.len() - 1) as u64;
-  drop(reg);
-  raw_io_wrap(natives, handle_value(id))
-}
-
-/// `Ref.get (r : Ref A) : IO A`.
-fn cell_get(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
-  let handle = extract_handle_id(
-    args
-      .first()
-      .ok_or_else(|| CoreEvalError::NativeArgError("cell_get needs 1 arg".into()))?,
-  )?;
-  let idx = cell_slot(handle, "cell_get")?;
-  let reg = cells()?;
-  let value = reg
-    .get(idx)
-    .and_then(|slot| slot.as_ref())
-    .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("cell_get: no such ref {handle}")))?;
-  drop(reg);
-  raw_io_wrap(natives, value)
-}
-
-/// `Ref.set (r : Ref A) (v : A) : IO Unit`.
-fn cell_set(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+/// `View.scope`: hand the payload to a continuation, returning its result.
+/// The payload is never copied, which is what makes a non-`Copy` one lawful
+/// to observe. Evaluator-backed (it applies `f`), so not in `PURE_NATIVES`.
+pub fn view_scope(
+  args: &[Value],
+  globals: &crate::core_value::GlobalTable,
+  natives: &NativeTable,
+  cache: &mut crate::core_value::GlobalCache,
+) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
     return Err(CoreEvalError::NativeArgError(
-      "cell_set needs 2 args".into(),
+      "view_scope needs 2 args".into(),
     ));
   }
   let handle = extract_handle_id(&args[0])?;
-  let idx = cell_slot(handle, "cell_set")?;
-  let mut reg = cells()?;
-  let slot = reg
-    .get_mut(idx)
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("cell_set: no such ref {handle}")))?;
-  *slot = Some(args[1].clone());
-  drop(reg);
-  raw_io_wrap(natives, unit_value())
+  let idx = view_slot(handle, "view_scope")?;
+  let payload = views()?
+    .get(idx)
+    .and_then(|slot| slot.as_ref())
+    .cloned()
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_scope: no such Cell {handle}")))?;
+  let f = args[1].clone();
+  let out = crate::core_eval::apply(f, payload, globals, natives, cache)?;
+  raw_io_wrap(natives, out)
 }
 
 /// `Ref.add_i64 (r : Ref I64) (delta : I64) : IO I64`.
-fn cell_add_i64(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+fn view_add_i64(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
     return Err(CoreEvalError::NativeArgError(
-      "cell_add_i64 needs 2 args".into(),
+      "view_add_i64 needs 2 args".into(),
     ));
   }
   let handle = extract_handle_id(&args[0])?;
   let delta = extract_int(&args[1])?;
-  let idx = cell_slot(handle, "cell_add_i64")?;
-  let mut reg = cells()?;
+  let idx = ref_slot(handle, "view_add_i64")?;
+  let mut reg = ref_registry()?;
   let current = reg
     .get(idx)
     .and_then(|slot| slot.as_ref())
     .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("cell_add_i64: no such ref {handle}")))?;
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_add_i64: no such ref {handle}")))?;
   let sum = extract_int(&current)?.wrapping_add(delta);
   if let Some(slot) = reg.get_mut(idx) {
     *slot = Some(Value::Lit(IrLit::Num(sum, NumSuffix::I64)));
@@ -2835,19 +2815,51 @@ fn view_new(args: &[Value], _natives: &NativeTable) -> Result<Value, CoreEvalErr
   Ok(handle_value(VIEW_HANDLE_BASE + id))
 }
 
-fn view_get(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+/// `Cell.view` (M4) and `Cell.view_mut` (M6): split a view off a cell.
+///
+/// Both are PURE in the same sense as `view_copy`: the view names the cell's
+/// own payload and writes nothing, so no other reference can witness a change.
+/// Returns the cell and the view as one `Pair`, matching the `.mo` signature.
+///
+/// The view carries NO separate registry slot: it is the same handle, tagged
+/// by its TYPE (`View A` is `Copy`, `MutView A` is not). That is sound because
+/// a view cannot extract or write the payload on its own -- every operation on
+/// one goes back through the cell handle.
+fn view_split(args: &[Value], natives: &NativeTable, op: &str) -> Result<Value, CoreEvalError> {
   let handle = extract_handle_id(
     args
       .first()
-      .ok_or_else(|| CoreEvalError::NativeArgError("view_get needs 1 arg".into()))?,
+      .ok_or_else(|| CoreEvalError::NativeArgError(format!("{op} needs 1 arg")))?,
   )?;
-  let idx = view_slot(handle, "view_get")?;
+  // Validate the handle is a live Cell before handing out a view of it.
+  let idx = view_slot(handle, op)?;
+  let reg = views()?;
+  if reg.get(idx).and_then(|slot| slot.as_ref()).is_none() {
+    return Err(CoreEvalError::NativeArgError(format!(
+      "{op}: no such Cell {handle}"
+    )));
+  }
+  drop(reg);
+  let pair_ctor = require_ctor(natives.well_known.pair_pair, "Pair.pair")?;
+  Ok(Value::Con {
+    tag: pair_ctor.tag,
+    args: std::sync::Arc::new(vec![handle_value(handle), handle_value(handle)].into()),
+  })
+}
+
+fn view_copy(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  let handle = extract_handle_id(
+    args
+      .first()
+      .ok_or_else(|| CoreEvalError::NativeArgError("view_copy needs 1 arg".into()))?,
+  )?;
+  let idx = view_slot(handle, "view_copy")?;
   let reg = views()?;
   let value = reg
     .get(idx)
     .and_then(|slot| slot.as_ref())
     .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_get: no such Cell {handle}")))?;
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_copy: no such Cell {handle}")))?;
   drop(reg);
   // The `.mo` native declares `RawIO (Pair A (Cell A))`: the payload and
   // the same handle must travel as one value. Build a real Pair, the same
@@ -3388,7 +3400,7 @@ fn slice_split_in_bounds(args: &[Value], natives: &NativeTable) -> Result<Value,
 
 /// `Ref.update (r : Ref A) (f : A -> A) : IO A` — evaluator-backed because
 /// applying `f` needs `globals`/`cache`. Mirrors `await_fiber`'s split.
-pub fn cell_update(
+pub fn view_update(
   args: &[Value],
   globals: &crate::core_value::GlobalTable,
   natives: &NativeTable,
@@ -3396,19 +3408,19 @@ pub fn cell_update(
 ) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
     return Err(CoreEvalError::NativeArgError(
-      "cell_update needs 2 args".into(),
+      "view_update needs 2 args".into(),
     ));
   }
   let handle = extract_handle_id(&args[0])?;
-  let idx = cell_slot(handle, "cell_update")?;
+  let idx = ref_slot(handle, "view_update")?;
   let f = args[1].clone();
-  let current = cells()?
+  let current = ref_registry()?
     .get(idx)
     .and_then(|slot| slot.as_ref())
     .cloned()
-    .ok_or_else(|| CoreEvalError::NativeArgError(format!("cell_update: no such ref {handle}")))?;
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_update: no such ref {handle}")))?;
   let next = crate::core_eval::apply(f, current, globals, natives, cache)?;
-  let mut reg = cells()?;
+  let mut reg = ref_registry()?;
   if let Some(slot) = reg.get_mut(idx) {
     *slot = Some(next.clone());
   }
@@ -5993,29 +6005,29 @@ mod tests {
     args.first().cloned().unwrap()
   }
 
-  /// `view_get` is the REFERENCE SEMANTICS for view-types P2: the
+  /// `view_copy` is the REFERENCE SEMANTICS for view-types P2: the
   /// payload and the SAME handle travel as one `Pair`, because the `.mo`
   /// wrapper is linear and may not use the handle twice. The self-hosted
   /// compiler's fused `let` (`try_compile_view_bind_db`,
   /// `codegen/src/emit.mo`) relies on exactly this pairing: it
   /// reads the payload with `monad_view_payload` and passes the input
-  /// handle through instead of returning both, so `view_get_impl` and
+  /// handle through instead of returning both, so `view_copy_impl` and
   /// `view_set_impl` must keep returning the word they were given. This
   /// pins the evaluator half; `view_ir_tests.mo` pins the compiled half.
   ///
   /// The accessors are PURE (`init/src/view.mo`): the handle IS the value,
   /// with no `RawIO.io` wrapper to peel.
   #[test]
-  fn test_view_get_keeps_payload_and_same_handle() {
+  fn test_view_copy_keeps_payload_and_same_handle() {
     let natives = test_natives();
     let pair_ctor = require_ctor(natives.well_known.pair_pair, "Pair.pair").unwrap();
 
     let created = view_new(&[int(41)], &natives).unwrap();
     let handle = extract_handle_id(&created).unwrap();
 
-    let read = view_get(&[handle_value(handle)], &natives).unwrap();
+    let read = view_copy(&[handle_value(handle)], &natives).unwrap();
     let Value::Con { tag, ref args } = read else {
-      panic!("view_get did not return a Pair: {read:?}")
+      panic!("view_copy did not return a Pair: {read:?}")
     };
     assert_eq!(tag, pair_ctor.tag);
     assert!(matches!(args.first(), Some(Value::Lit(IrLit::Num(41, _)))));

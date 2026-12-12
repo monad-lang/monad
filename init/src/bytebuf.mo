@@ -40,6 +40,24 @@ pub type ByteBuf {
     bytebuf_witness
 }
 
+/// `ByteBuf` is `Copy`: a duplicate names the SAME payload, so `copy` costs one
+/// word and allocates nothing.
+///
+/// This is the `String` argument, not the `Vec` one. A `ByteBuf` is a region
+/// allocation (`monad_region_alloc` owns the block); `free` does not release
+/// it, it consumes the HANDLE. Two copies therefore observe one buffer, which
+/// is sound under memory-rules M1 because every reader is read-only and the
+/// writer is the single owner that later frees. Without this instance the
+/// ordinary "measure, read, free" idiom is a double use and does not typecheck.
+///
+/// Deliberately NOT the same as `#[linear]`: a linear handle's duplicates would
+/// alias MUTABLE shared state with no owner to serialise them. `ByteBuf`'s
+/// mutators are `RawIO` (`RawIO A` is not `Copy`), so a mutation is always an
+/// effect on a handle the caller holds, never a silent alias.
+pub instance {A : Type} Copy ByteBuf {
+    def copy (b : ByteBuf) : Pair ByteBuf ByteBuf := Pair.pair b b
+}
+
 #[native "bytebuf_alloc"]
 priv def bytebuf_alloc_raw (n : I64) : RawIO ByteBuf
 

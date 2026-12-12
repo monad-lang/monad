@@ -106,11 +106,11 @@ def ply_tree_copy (a : SplitTree) : SplitTree :=
 /// child once (`ply_tree_copy`'s call is the only use).
 #[terminating]
 def split_two (stacked : Bool) (l : SplitTree) (r : SplitTree) : SplitTree :=
-    let left : Shared SplitTree := Shared.of l in
-    let right : Shared SplitTree := Shared.of r in
+    let left : Shared SplitTree := l in
+    let right : Shared SplitTree := r in
     if stacked
-    then SplitTree.hsplit (ply_tree_copy (Shared.get left)) (ply_tree_copy (Shared.get right))
-    else SplitTree.vsplit (ply_tree_copy (Shared.get left)) (ply_tree_copy (Shared.get right))
+    then SplitTree.hsplit (ply_tree_copy (left)) (ply_tree_copy (right))
+    else SplitTree.vsplit (ply_tree_copy (left)) (ply_tree_copy (right))
 
 /// One pane restated -- the value the two copies share.
 def ply_pane_copy (pane : Pane) : Pane :=

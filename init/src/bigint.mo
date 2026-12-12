@@ -374,9 +374,15 @@ def big_mul_go (acc : List U64) (a : List U64) (b : List U64) (shift : I64) : Li
     match b {
         List.empty => acc,
         List.cons m bt =>
-            let part := big_mul_small_le (Shared.get (Shared.of a)) m in
-            let a2 := Shared.get (Shared.of a) in
-            big_mul_go (big_add_shifted_le acc part shift) a2 bt (I64.add shift 1),
+            // `a` is used twice per step (scale it, then carry it to the next
+            // row) and a `List` has no `Copy` instance, so duplicate it once,
+            // visibly, with `Clone`.
+            match Clone.clone a {
+                Pair.pair a_scaled a_next =>
+                    let part := big_mul_small_le a_scaled m in
+                    big_mul_go (big_add_shifted_le acc part shift) a_next bt
+                        (I64.add shift 1),
+            },
     }
 
 pub def BigNat.mul (a : BigNat) (b : BigNat) : BigNat :=
@@ -426,7 +432,7 @@ pub def BigNat.mul10_add (x : BigNat) (d : U64) : BigNat :=
 // divisor-below-2^32 case in one pass per limb.
 //
 // Both recursion inputs are read once per iteration and then threaded on,
-// so each is a borrow plus one move -- the same `Shared.get (Shared.of x)`
+// so each is a borrow plus one move -- the same `(x)`
 // pattern `big_mul_go` uses.
 
 /// The limb at little-endian index `i`, or zero past the top.
@@ -454,7 +460,7 @@ def big_divmod_bits (a : BigNat) (d : BigNat) (bi : I64) (q : BigNat) (r : BigNa
     if I64.lt bi 0
     then Pair.pair q r
     else
-        let dl := Shared.get (Shared.of d) in
+        let dl := (d) in
         match a {
             BigNat.mk la =>
                 let bit := big_bit_at la bi in
@@ -522,8 +528,13 @@ def big_to_string_go (done : Bool) (limbs : List U64) (acc : String) (any : Bool
     then (if any then acc else "0")
     else match big_divmod_small limbs 10u64 {
         Pair.pair rem q =>
-            let qe := List.is_empty (Shared.get (Shared.of q)) in
-            big_to_string_go qe (Clone.clone (Shared.of q)) (U64.to_string rem ++ acc) true,
+            // `Clone.clone q` duplicates the limb list, so the ORIGINAL `q` is
+            // still available to test for emptiness below.
+            match Clone.clone q {
+                Pair.pair q1 q2 =>
+                    big_to_string_go (List.is_empty q1) q2
+                        (U64.to_string rem ++ acc) true,
+            },
     }
 
 /// The number in decimal, high digit first.

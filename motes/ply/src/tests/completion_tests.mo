@@ -52,8 +52,8 @@ def cc_caret_end (st : EditorState) : EditorState :=
         Option.some doc =>
             // ONE HANDLE: the document is read twice (its rope for the length, then the
             // state write) and a `Document` is not `Copy`.
-            let shared : Shared Document := Shared.of doc in
-            let end_off : I64 := Rope.end_offset (cc_rope (Shared.get shared)) in
+            let shared : Shared Document := doc in
+            let end_off : I64 := Rope.end_offset (cc_rope (shared)) in
             EditorState.with_selections st (Selections.cursor end_off)
     }
 
@@ -136,9 +136,9 @@ def test_bare_array_is_read : Bool :=
     // ONE HANDLE: the rows are read twice (the labels, then one row's text) and a `List`
     // is not `Copy`.
     let rows : Shared (List LspCompletion) :=
-        Shared.of (LspSession.completions_of (LspSession.receive cc_asked cc_bare)) in
-    Bool.and (String.beq (cc_labels (Shared.get rows)) "println,fold")
-        (String.beq (cc_text_of (Shared.get rows) "println") "println")
+        (LspSession.completions_of (LspSession.receive cc_asked cc_bare)) in
+    Bool.and (String.beq (cc_labels (rows)) "println,fold")
+        (String.beq (cc_text_of (rows) "println") "println")
 
 /// `insertText` WINS OVER THE LABEL: the row says `fold` and types `fold_left`.
 #[test]

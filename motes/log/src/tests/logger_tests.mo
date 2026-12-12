@@ -50,10 +50,10 @@ def str_of (o : Option Json) : String :=
 /// `Shared` handle threads both (the idiom `std`'s own `IO.write_all` uses
 /// for the same shape).
 def level_and_msg (o : BTreeMap String Json) : Pair String String :=
-    let sh := Shared.of o in
+    let sh := o in
     Pair.pair
-        (str_of (Json.object_get "level" (Shared.get sh)))
-        (str_of (Json.object_get "msg" (Shared.get sh)))
+        (str_of (Json.object_get "level" (sh)))
+        (str_of (Json.object_get "msg" (sh)))
 
 /// The format switch reaches the sink: one parseable JSON object, with
 /// the field carried.

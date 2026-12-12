@@ -51,7 +51,7 @@ use init::view {Empty, Full, Slot}
 ///
 /// `#[linear]`, not merely affine: the list *contains* linear node handles, and
 /// a value that owns linear handles is linear itself. Marking it is what makes
-/// the containment visible to the checker's rules — in particular `Shared.of l`
+/// the containment visible to the checker's rules — in particular `l`
 /// is rejected (P11, a re-readable container could hand out two cursors) and a
 /// dropped list is an error rather than a leak. It is also the honest reading:
 /// "walked exactly once" is the whole contract of the type.

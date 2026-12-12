@@ -41,7 +41,7 @@ def SessionStore.with_session_start (st : SessionStore)
     let cell : Ref Session <- Ref.new session;
     let handle : SessionHandle := SessionHandle.make cell;
     let slot : SessionSlot := SessionSlot.present handle;
-    let c2 : Ctx := Ctx.with_session ctx (Shared.of slot);
+    let c2 : Ctx := Ctx.with_session ctx (slot);
     let r <- HandlerT.run next c2;
     match r {
         Result.err e => IO.pure (Result.err e),

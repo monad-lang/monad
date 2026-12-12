@@ -18,6 +18,10 @@
 /// change and there is nothing for `IO` to track (AGENTS.md, "a mutation
 /// through a linearly-owned value is not an effect"). No `IO.mk` wrapper.
 ///
+/// `Cell.copy` is the ONE operation that hands a payload out, and its
+/// `[Copy A]` gate is the whole reason it is safe. Everything else either
+/// moves a value (`set`, `take`, `fill`) or observes it in a scope.
+///
 /// ## Representation
 ///
 /// One pointer-sized word: a GC-scanned block holding the payload word
@@ -39,37 +43,35 @@
 ///
 /// ## The fused `let`
 ///
-/// The common shape -- `let p := Cell.get c in match p { ... }`, with the
-/// match consuming the pair immediately -- is lowered WITHOUT the box:
-/// `codegen/src/emit.mo`'s `try_compile_view_bind_db` reads the payload with
-/// `monad_view_payload` and passes the handle through (below), and calls
-/// `monad_view_new`/`_set`/`_free` directly for the other three. The fusion
-/// is shape-selected, never a semantic change: an escaping `Pair` (the
-/// `finish_with_42` shape in `view_tests.mo`) keeps the boxed path, which is
-/// the reference semantics (the Rust host interprets exactly it), and the
-/// emitted shape is pinned by `codegen/src/test/view_ir_tests.mo`.
-///
-/// ## The handle invariant the fusion relies on
-///
-/// `view_get_impl` and `view_set_impl` return the SAME handle word they
-/// were given, and `view_new_impl` returns a fresh one. A fused `get`
-/// therefore needs no aggregate result: one i64 (the payload) plus the
-/// unchanged input word is the whole pair.
+/// See `plans/type-system/view-types.md` for the design; the fused `let`
+/// (`try_compile_view_bind_db`) and its invariants are documented there.
 use init::copy {Copy}
 
-/// The proof that `A` is live at a location. Opaque and erased: it has no
-/// constructors, so no user code can forge one. The only producer is a
-/// primitive that allocates or splits a view.
-///
-/// A type with no constructors is the empty type (`False`); a native that
-/// returned one would be asserting an inhabitant of `False`. So an opaque
-/// native-backed type declares exactly one nullary WITNESS constructor.
-/// `#[opaque]` makes that constructor unreferenceable: it can be neither
-/// constructed nor matched, which is what keeps the type abstract. Values
-/// come only from the natives.
+/// The availability fact: `A` is live at some location. Erased, `Σ = 0` — it
+/// has no run-time representation, so it is not a value you can hold or move.
+/// Only a `view`/`view_mut` primitive establishes one (rules M4–M6 of
+/// `plans/type-system/memory-rules.md` §0).
 #[proof]
 #[opaque]
 pub type At (A : Type) { at_witness }
+
+/// A **shareable read view** of an `A`: the pointer, and the standing fact
+/// that the `A` it points at is live. `Copy` (M6) — many may exist at once,
+/// which is sound precisely because none of them may write.
+///
+/// The payload can never be extracted as an owner: a `View` has no `take`.
+/// To obtain an owner, use `Clone`.
+pub type View (A : Type) {
+    view_of (ptr : Ptr),
+}
+
+/// An **exclusive mutating view** of an `A`. `#[linear]` (M6): exactly one
+/// exists per value, and `Copy` for it is rejected, because two mutators
+/// could observe each other's writes.
+#[linear]
+pub type MutView (A : Type) {
+    mutview_of (ptr : Ptr),
+}
 
 /// An opaque linear handle owning one `Copy` payload. The nullary witness
 /// is the inhabitation proof; `#[opaque]` forbids constructing or matching
@@ -81,24 +83,19 @@ pub type Cell (A : Type) { cell_witness }
 // ── Natives ─────────────────────────────────────────────────────────
 //
 // These are PURE, not `RawIO`: the write is confined to the linearly-owned
-// handle they consume and return, so no other reference can witness it.
-// `view_get` returns a `Pair` built in C with the builtin `pair` tag (15):
-// a handle plus its payload must travel as one value, or the wrapper would
-// have to use `c` twice.
+// handle they consume and return.
 //
 // `[Copy A]` is carried by exactly those natives that DUPLICATE a payload:
-// `view_get` reads a value out while leaving the cell holding one. The
+// `view_copy` reads a value out while leaving the cell holding one. The
 // others (`view_new`, `view_set`, `view_free`) only MOVE the payload or
 // drop it with the handle, so they take any `A` -- the same rule `Slot`'s
-// natives already follow, and the reason `Slot.new` accepts a `List I64`
-// while `Cell.new` used to reject one. A constraint on a moving operation
-// buys nothing and silently forbids every linear payload.
+// natives already follow.
 
 #[native view_new]
 priv def view_new_raw (a : A) : Cell A
 
-#[native view_get]
-priv def view_get_raw [Copy A] (c : Cell A) : Pair A (Cell A)
+#[native view_copy]
+priv def view_copy_raw [Copy A] (c : Cell A) : Pair A (Cell A)
 
 #[native view_set]
 priv def view_set_raw (c : Cell A) (a : A) : Cell A
@@ -113,11 +110,51 @@ priv def view_free_raw (c : Cell A) : Unit
 pub def Cell.new (a : A) : Cell A :=
     view_new_raw a
 
-/// Read the payload, returning it with the same handle. Consumes and
-/// returns the handle (view-types P2): the old handle is unusable after
-/// the call.
-pub def Cell.get [Copy A] (c : Cell A) : Pair A (Cell A) :=
-    view_get_raw c
+#[native view_read_new]
+priv def view_read_new_raw (c : Cell A) : Pair (Cell A) (View A)
+
+#[native view_mut_new]
+priv def view_mut_new_raw (c : Cell A) : Pair (Cell A) (MutView A)
+
+/// Split a shareable read view off a cell (M4). Consumes and returns the
+/// handle; the view names the same payload and may be copied.
+///
+/// Reading through the view needs no `Copy A`: a view never extracts the
+/// payload, so nothing is duplicated.
+pub def Cell.view (c : Cell A) : Pair (Cell A) (View A) :=
+    view_read_new_raw c
+
+/// Split an EXCLUSIVE mutating view off a cell (M6). Linear: the view may not
+/// be copied, so two mutators can never exist at once.
+pub def Cell.view_mut (c : Cell A) : Pair (Cell A) (MutView A) :=
+    view_mut_new_raw c
+
+/// `View A` is `Copy` REGARDLESS of `A` (M6). Duplicating a read view copies
+/// the pointer and the availability fact, never the payload -- which is sound
+/// because a view cannot write and cannot extract.
+pub instance {A : Type} Copy (View A) {
+    def copy (v : View A) : Pair (View A) (View A) := Pair.pair v v
+}
+
+/// Duplicate the payload out, returning it with the same handle. Consumes
+/// and returns the handle, so the old one is unusable after the call.
+///
+/// `[Copy A]` is what makes this safe: the cell keeps a payload and a copy
+/// leaves, which is only lawful if duplicating `A` is.
+pub def Cell.copy [Copy A] (c : Cell A) : Pair A (Cell A) :=
+    view_copy_raw c
+
+#[native view_with]
+priv def view_with_raw (c : Cell A) (f : A -> RawIO B) : RawIO B
+
+/// Observe the payload **inside a scope** without extracting it.
+///
+/// This is the only way to see a non-`Copy` payload: the value is handed to
+/// `f` and never leaves, so no copy is made and none can be. `f` returns a
+/// `RawIO` action so the continuation cannot escape the borrow by returning
+/// the payload itself.
+pub def View.scope (c : Cell A) (f : A -> RawIO B) : IO B :=
+    IO.mk (view_with_raw c f)
 
 /// Overwrite the payload, leaving the cell intact. No `Copy` needed: the
 /// new value moves in.
@@ -194,8 +231,8 @@ pub def Slot.fill (s : Slot Empty A) (a : A) : Slot Full A :=
     slot_fill_raw s a
 
 /// Read a full slot of a `Copy` payload without emptying it. This is the
-/// only operation that duplicates the payload, so only a `Copy` one is
-/// allowed; use `take`/`fill` for a linear value.
+/// only `Slot` operation that duplicates the payload, so only a `Copy` one
+/// is allowed; use `take`/`fill` for a linear value.
 pub def Slot.peek [Copy A] (s : Slot Full A) : Pair A (Slot Full A) :=
     slot_peek_raw s
 
@@ -216,21 +253,16 @@ pub def Slot.free (s : Slot Empty A) : Unit :=
 /// (in the same order they were given), so `Cell.swap a b` leaves `a` holding
 /// `b`'s old value and vice versa.
 pub def Cell.swap [Copy A] (a : Cell A) (b : Cell A) : Pair (Cell A) (Cell A) :=
-    let pa : Pair A (Cell A) := Cell.get a in
+    let pa : Pair A (Cell A) := Cell.copy a in
     match pa {
         Pair.pair va ra => cell_swap_second va ra b,
     }
 
 def cell_swap_second [Copy A] (va : A) (ra : Cell A) (b : Cell A) : Pair (Cell A) (Cell A) :=
-    let pb : Pair A (Cell A) := Cell.get b in
+    let pb : Pair A (Cell A) := Cell.copy b in
     match pb {
-        Pair.pair vb rb => cell_swap_apply va ra vb rb,
+        Pair.pair vb rb => Pair.pair (view_set_raw ra vb) (view_set_raw rb va),
     }
-
-def cell_swap_apply [Copy A] (va : A) (ra : Cell A) (vb : A) (rb : Cell A) : Pair (Cell A) (Cell A) :=
-    let rb2 := Cell.set rb va in
-    let ra2 := Cell.set ra vb in
-    Pair.pair ra2 rb2
 
 /// Exchange the payloads of two full slots. No `Copy` is needed: the values
 /// MOVE between the handles, and each handle is emptied and refilled exactly
@@ -283,7 +315,7 @@ def slot_swap_apply (va : A) (ea : Slot Empty A) (vb : A) (eb : Slot Empty A) : 
 // A slice never owns its elements: `split_at`/`split` give two handles
 // over one backing array with disjoint ranges, and the array is released
 // by the collector once every handle over it is gone. Element access
-// needs `[Copy A]` for the same reason `Cell.get` does -- the element
+// needs `[Copy A]` for the same reason `Cell.copy` does -- the element
 // stays in the slice and a copy leaves -- and `set` requires it too, so a
 // linear element is never silently overwritten.
 

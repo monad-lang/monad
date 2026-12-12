@@ -39,7 +39,7 @@ open IO {println}
 #[kernel]
 def matmul_naive (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let _u <- naive_i (Shared.of a) (Shared.of b) (Shared.of c) 0 m k n;
+    let _u <- naive_i (a) (b) (c) 0 m k n;
     IO.pure c
 }
 
@@ -71,7 +71,7 @@ def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
         let idx := i * n + j;
         let v := Buf.get_f32 c idx
             + Buf.get_f32 a (i * k + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (Shared.get c) idx v;
+        let _w <- Buf.set_f32 (c) idx v;
         naive_p a b c i j (p + 1) k n
     }
     else IO.pure Unit.unit
@@ -82,7 +82,7 @@ def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
 #[kernel]
 def matmul_structured (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let _u <- Tensor.matmul_kernel a b (Shared.of c) m k n;
+    let _u <- Tensor.matmul_kernel a b (c) m k n;
     IO.pure c
 }
 
@@ -114,7 +114,7 @@ def naive_time : IO I64 := do {
     let t0 <- Bench.now;
     let done <- matmul_naive a b c 36864 36864 36864 192 192 192;
     let t1 <- Bench.now;
-    let _v := Buf.get_f32 (Shared.of done) 0;
+    let _v := Buf.get_f32 (done) 0;
     IO.pure (I64.sub t1 t0)
 }
 
@@ -125,7 +125,7 @@ def structured_time : IO I64 := do {
     let t0 <- Bench.now;
     let done <- matmul_structured a b c 36864 36864 36864 192 192 192;
     let t1 <- Bench.now;
-    let _v := Buf.get_f32 (Shared.of done) 0;
+    let _v := Buf.get_f32 (done) 0;
     IO.pure (I64.sub t1 t0)
 }
 
@@ -135,7 +135,7 @@ def naive_check : IO F32 := do {
     let b := bench_fill_new 36864 2.0f32;
     let c := Buf.new_f32_own 36864;
     let done <- matmul_naive a b c 36864 36864 36864 192 192 192;
-    IO.pure (Buf.get_f32 (Shared.of done) 0)
+    IO.pure (Buf.get_f32 (done) 0)
 }
 
 def structured_check : IO F32 := do {
@@ -143,7 +143,7 @@ def structured_check : IO F32 := do {
     let b := bench_fill_new 36864 2.0f32;
     let c := Buf.new_f32_own 36864;
     let done <- matmul_structured a b c 36864 36864 36864 192 192 192;
-    IO.pure (Buf.get_f32 (Shared.of done) 0)
+    IO.pure (Buf.get_f32 (done) 0)
 }
 
 /// Run `times` measurements and keep the smallest; the first call's page

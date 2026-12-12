@@ -493,8 +493,8 @@ pub instance Json.Serializer Person {
 /// extra round of type inference this compiler isn't reliable at (see NOTE above).
 /// Json.deserialize_field is still useful on its own, at a single call site with an
 /// explicit result-type annotation (see test_deserialize_field_i64 below).
-def Person.get_name (obj : Shared (BTreeMap String Json)) : Result String String :=
-    match Map.lookup "name" (Shared.get obj) {
+def Person.get_name (obj : BTreeMap String Json) : Result String String :=
+    match Map.lookup "name" obj {
         some j => Json.get_str j,
         none => err "missing field: name"
     }
@@ -515,8 +515,12 @@ pub instance Json.Deserializer Person {
     def deserialize (j : Json) : Result String Person :=
         match Json.get_object j {
             ok obj =>
-                match Person.get_name (Shared.of obj) {
-                    ok name => Person.deserialize_with_name obj name,
+                // `obj` is read by the name lookup and again for the age, and a
+                // `BTreeMap` has no `Copy`; one alias is the same owner under its
+                // only name here.
+                let m := obj in
+                match Person.get_name m {
+                    ok name => Person.deserialize_with_name m name,
                     err e => err e
                 },
             err e => err e

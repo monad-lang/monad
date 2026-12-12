@@ -60,9 +60,9 @@ def extract_one (mote : String) (rest : List String) (acc : List DocMote)
 /// reference that is styled, not just structured.
 def write_all_ms (out : String) (motes : List DocMote) : IO (Result String I64) := do {
     let cfg : SiteConfig := site_config out;
-    let shared : Shared (List DocMote) := Shared.of motes;
-    let pages : List Built := List.append (all_mote_pages cfg (Shared.get shared))
-        [DocRender.hub_page cfg "" (Shared.get shared), DocRender.css_page ""];
+    let shared : Shared (List DocMote) := motes;
+    let pages : List Built := List.append (all_mote_pages cfg (shared))
+        [DocRender.hub_page cfg "" (shared), DocRender.css_page ""];
     Site.write_pages out pages
 }
 

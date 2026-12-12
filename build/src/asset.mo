@@ -196,14 +196,14 @@ pub def Build.asset_meta_dir (plan : AssetPlan) : Path :=
 /// a fetch, whose key IS its pin.
 pub def Build.asset_meta_json
     (p : AssetPlan) (command : String) (sources : List String) : String :=
-    let shared : Shared AssetPlan := Shared.of p in
+    let shared : Shared AssetPlan := p in
     Json.to_string (Json.make_object_pairs [
-        Pair.pair "name" (Json.make_str (AssetPlan.plan_name (Shared.get shared))),
+        Pair.pair "name" (Json.make_str (AssetPlan.plan_name (shared))),
         Pair.pair "kind"
-            (Json.make_str (Build.asset_kind_name (AssetPlan.plan_kind (Shared.get shared)))),
-        Pair.pair "key" (Json.make_str (AssetPlan.plan_key (Shared.get shared))),
+            (Json.make_str (Build.asset_kind_name (AssetPlan.plan_kind (shared)))),
+        Pair.pair "key" (Json.make_str (AssetPlan.plan_key (shared))),
         Pair.pair "command" (Json.make_str command),
-        Pair.pair "outputs" (Build.asset_json_outputs (AssetPlan.plan_outputs (Shared.get shared))),
+        Pair.pair "outputs" (Build.asset_json_outputs (AssetPlan.plan_outputs (shared))),
         Pair.pair "sources" (Json.make_array (List.map Json.make_str sources)),
     ])
 

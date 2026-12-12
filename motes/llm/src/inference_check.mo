@@ -66,7 +66,7 @@ pub def parse_logits (prompt : List I64) (arg : List I64) (text : String) : Opti
 /// (`expected '('` at the OUTER `match`), so each stage gets its own function.
 def build_expected (prompt : List I64) (arg : List I64) (lg : String) : Option Expected :=
     let lg_len : I64 := String.length lg in
-    match List.get 0 (Shared.get (Shared.of arg)) {
+    match List.get 0 ((arg)) {
         Option.none => Option.none,
         Option.some best => Option.some (Expected.mk prompt best (parse_floats lg 0 lg_len List.empty)),
     }
@@ -246,17 +246,17 @@ def check_shape_and_values (out : Tensor) (e : Expected)
     compare_logits (Tensor.to_list out) e
 
 def compare_logits (got : List F32) (e : Expected) : IO (Result String String) :=
-    let n_got : I64 := List.length (Shared.get (Shared.of got)) in
+    let n_got : I64 := List.length ((got)) in
     let want : List F32 := e.logits in
-    let n_want : I64 := List.length (Shared.get (Shared.of want)) in
+    let n_want : I64 := List.length ((want)) in
     if Bool.not (I64.beq (I64.rem n_got n_want) 0)
     then IO.pure (Result.err ("produced " ++ I64.to_string n_got
         ++ " logits, which is not a whole number of " ++ I64.to_string n_want
         ++ "-wide rows"))
     else
         let rows : I64 := I64.div n_got n_want in
-        let last_row : List F32 := last_row_of (Shared.of got) rows n_want in
-        match first_mismatch (Shared.of last_row) (Shared.of want) 0 n_want 0.002f32 {
+        let last_row : List F32 := last_row_of (got) rows n_want in
+        match first_mismatch (last_row) (want) 0 n_want 0.002f32 {
             Option.some trip =>
                 IO.pure (Result.err (describe_mismatch trip)),
             Option.none => check_argmax last_row e,
@@ -281,12 +281,12 @@ def pair_second (p : Pair I64 I64) : I64 := match p {
 /// elements.
 def last_row_of (xs : Shared (List F32)) (rows : I64) (cols : I64) : List F32 :=
     let start : I64 := (rows - 1) * cols in
-    take_n (Shared.of (skip_n xs start)) cols 0 List.empty
+    take_n ((skip_n xs start)) cols 0 List.empty
 
 /// `xs` from index `n` onward. `List.drop` does not exist in this tree, and a
 /// `List.reverse` pair would be a puzzle rather than a function.
 def skip_n (xs : Shared (List F32)) (n : I64) : List F32 :=
-    skip_go (Shared.get xs) n
+    skip_go (xs) n
 
 #[terminating]
 def skip_go (xs : List F32) (n : I64) : List F32 :=
@@ -300,7 +300,7 @@ def skip_go (xs : List F32) (n : I64) : List F32 :=
 #[terminating]
 def take_n (xs : Shared (List F32)) (n : I64) (i : I64) (acc : List F32) : List F32 :=
     if I64.lt i n
-    then match List.get i (Shared.get xs) {
+    then match List.get i (xs) {
         Option.none => List.reverse acc,
         Option.some x => take_n xs n (i + 1) (List.cons x acc),
     }
@@ -322,11 +322,11 @@ def first_mismatch (got want : Shared (List F32)) (i : I64) (n : I64) (tol : F32
     : Option Mismatch :=
     if I64.lt i n
     then
-        let g : F32 := match List.get i (Shared.get got) {
+        let g : F32 := match List.get i (got) {
             Option.some x => x,
             Option.none => 0.0f32,
         } in
-        let w : F32 := match List.get i (Shared.get want) {
+        let w : F32 := match List.get i (want) {
             Option.some x => x,
             Option.none => 0.0f32,
         } in
@@ -339,7 +339,7 @@ def first_mismatch (got want : Shared (List F32)) (i : I64) (n : I64) (tol : F32
 /// The argmax, checked EXACTLY: it is a discrete quantity, so a tolerance would
 /// let a pass that got the ordering wrong slide through.
 def check_argmax (last_row : List F32) (e : Expected) : IO (Result String String) :=
-    match Tensor.argmax (Tensor.from_list 1 (List.length (Shared.get (Shared.of last_row))) last_row) {
+    match Tensor.argmax (Tensor.from_list 1 (List.length ((last_row))) last_row) {
         Result.err err => IO.pure (Result.err err),
         Result.ok raw =>
             // Annotated re-bind: the binder has no written type (see

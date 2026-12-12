@@ -301,7 +301,15 @@ def test_watch_recursive_nested_edit : IO Bool := do {
 
 def wt_nested_edit (w : Watch) (root : String) : IO Bool := do {
     wt_write (root ++ "/a/b/one.mo") "two";
-    let r <- Watch.drain (Shared.of w) 2000 50;
+    // `Watch.drain` is consume-and-return, so the watch comes back with the batch.
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair r w1 => wt_nested_edit_done r w1 root
+    }
+}
+
+def wt_nested_edit_done (r : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool := do {
     Watch.close w;
     wt_rm root;
     match r {
@@ -326,17 +334,30 @@ def test_watch_recursive_new_directory : IO Bool := do {
 
 def wt_new_directory (w : Watch) (root : String) : IO Bool := do {
     wt_mkdir (root ++ "/newdir");
-    let first <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair first w1 => wt_new_dir_first first w1 root
+    }
+}
+
+def wt_new_dir_first (first : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool :=
     match first {
         Result.err _ => wt_close_false w root,
         Result.ok b => wt_new_directory_added w root b
     }
-}
 
 def wt_new_directory_added (w : Watch) (root : String) (b : WatchBatch) : IO Bool := do {
     let saw_dir := wt_saw_dir b.events (root ++ "/newdir");
     wt_write (root ++ "/newdir/x.mo") "x";
-    let second <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair second w1 => wt_new_dir_second saw_dir second w1 root
+    }
+}
+
+def wt_new_dir_second (saw_dir : Bool) (second : Result StreamError WatchBatch)
+    (w : Watch) (root : String) : IO Bool := do {
     Watch.close w;
     wt_rm root;
     match second {
@@ -364,15 +385,26 @@ def test_watch_recursive_ignored_directory : IO Bool := do {
 def wt_ignored_directory (w : Watch) (root : String) : IO Bool := do {
     wt_write (root ++ "/target/x.mo") "x";
     wt_write (root ++ "/keep/y.mo") "y";
-    let r <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair r w1 => wt_ignored_done r w1 root,
+    }
+}
+
+def wt_ignored_done (r : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool := do {
     Watch.close w;
     wt_rm root;
+    // `b.events` is read twice below, and a `List` has no `Copy`, so destructure
+    // the batch once and give each read its own owner.
     match r {
         Result.err _ => IO.pure false,
         Result.ok b =>
-            let evs := Shared.of b.events in
-            IO.pure (Bool.and (wt_saw_path (Shared.get evs) (root ++ "/keep/y.mo"))
-                (Bool.not (wt_saw_under (Shared.get evs) (root ++ "/target"))))
+            match Clone.clone b.events {
+                Pair.pair seen evs =>
+                    IO.pure (Bool.and (wt_saw_path seen (root ++ "/keep/y.mo"))
+                        (Bool.not (wt_saw_under evs (root ++ "/target")))),
+            }
     }
 }
 
@@ -430,25 +462,44 @@ def test_watch_recursive_renamed_directory : IO Bool := do {
 
 def wt_renamed_directory (w : Watch) (root : String) : IO Bool := do {
     wt_mkdir (root ++ "/old");
-    let created <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair created w1 => wt_renamed_first created w1 root
+    }
+}
+
+def wt_renamed_first (created : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool :=
     match created {
         Result.err _ => wt_close_false w root,
         Result.ok _ => wt_renamed_after w root
     }
-}
 
 def wt_renamed_after (w : Watch) (root : String) : IO Bool := do {
     let _ <- exec_cmd "mv" [root ++ "/old", root ++ "/new"];
-    let moved <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair moved w1 => wt_renamed_second moved w1 root
+    }
+}
+
+def wt_renamed_second (moved : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool :=
     match moved {
         Result.err _ => wt_close_false w root,
         Result.ok _ => wt_renamed_write w root
     }
-}
 
 def wt_renamed_write (w : Watch) (root : String) : IO Bool := do {
     wt_write (root ++ "/new/x.mo") "x";
-    let r <- Watch.drain (Shared.of w) 2000 50;
+    let got <- Watch.drain w 2000 50;
+    match got {
+        Pair.pair r w1 => wt_renamed_write_done r w1 root
+    }
+}
+
+def wt_renamed_write_done (r : Result StreamError WatchBatch) (w : Watch) (root : String)
+    : IO Bool := do {
     Watch.close w;
     wt_rm root;
     match r {

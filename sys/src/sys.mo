@@ -93,25 +93,29 @@ pub def Sys.list_dir (path : String) : IO (Result SysError (List String)) := do 
     let opened <- IO.mk (sys_dir_open path);
     match opened {
         Result.ok d => do {
-            // The handle is used to iterate AND to close, so it travels as
-            // a `Shared`: `Shared.get` is a read, and the close is a second
-            // read of the same owned stream (the `IO.write_bytes_all`
-            // idiom).
+            // The handle is used to iterate AND to close. It travels as a
+            // `Shared` wrapper, whose `Copy` is unconditional: matching it yields
+            // a VIEW of the payload, so neither the iteration nor the close
+            // duplicates the descriptor. (`Shared.get` no longer exists.)
             let handle : Shared Dir := Shared.of d;
             let found <- dir_entries handle List.empty;
-            let _ <- IO.mk (sys_dir_close (Shared.get handle));
+            let _ <- IO.mk (sys_dir_close (shared_view handle));
             return found
         },
         Result.err e => IO.pure (Result.err (SysError.of_errno "list_dir" e)),
     }
 }
 
+/// The payload of a `Shared` wrapper, as a view. The wrapper is `Copy`
+/// regardless of its payload, so this is the sanctioned way to read it.
+def shared_view (h : Shared Dir) : Dir := match h { Shared.of d => d }
+
 /// One `sys_dir_next` per recursion. An empty name is the end of the
 /// stream (POSIX never yields one); the sorted list is built on the way
 /// back out, so an error discards the partial one.
 #[terminating]
 def dir_entries (handle : Shared Dir) (acc : List String) : IO (Result SysError (List String)) := do {
-    let next <- IO.mk (sys_dir_next (Shared.get handle));
+    let next <- IO.mk (sys_dir_next (shared_view handle));
     match next {
         // Typed local: the pattern binder itself infers as `A` before the
         // affine check runs, and `A` is not `Copy`.

@@ -190,7 +190,7 @@ pub def Tensor.map (f : F32 -> F32) (t : Tensor) : Tensor := match t {
 
 def map_with (f : F32 -> F32) (rows : I64) (cols : I64) (src : Buf F32) : Tensor :=
     let dst := Buf.new_f32_own (rows * cols) in
-    let out := map_loop (Shared.of src) dst f 0 (rows * cols) in
+    let out := map_loop (src) dst f 0 (rows * cols) in
     let r : Tensor := { rows := rows, cols := cols, data := out } in
     r
 
@@ -217,7 +217,7 @@ def zip_with_row (f : F32 -> F32 -> F32) (rows : I64) (cols : I64) (left : Buf F
 def zip_with_with (f : F32 -> F32 -> F32) (rows : I64) (cols : I64)
     (left : Buf F32) (right : Buf F32) : Tensor :=
     let dst := Buf.new_f32_own (rows * cols) in
-    let out := zip_loop (Shared.of left) (Shared.of right) dst f 0 (rows * cols) in
+    let out := zip_loop (left) (right) dst f 0 (rows * cols) in
     let r : Tensor := { rows := rows, cols := cols, data := out } in
     r
 
@@ -236,7 +236,7 @@ def zip_loop (left : Shared (Buf F32)) (right : Shared (Buf F32)) (dst : Buf F32
 /// Pure: the loop only reads the buffer through a borrow.
 pub def Tensor.reduce (f : F32 -> F32 -> F32) (init : F32) (t : Tensor) : F32 :=
     match t {
-        { rows, cols, data } => reduce_loop (Shared.of data) f init 0 (rows * cols),
+        { rows, cols, data } => reduce_loop (data) f init 0 (rows * cols),
     }
 
 #[terminating]
@@ -251,13 +251,13 @@ def reduce_loop (src : Shared (Buf F32)) (f : F32 -> F32 -> F32)
 /// `c += a · b`, with `a : m x k`, `b : k x n`, `c : m x n`, returning `c`.
 ///
 /// Pure: the destination is owned and threaded through `Buf.set_f32_own`;
-/// the accumulator read borrows it (`Shared.of c`) exactly like
+/// the accumulator read borrows it (`c`) exactly like
 /// `motes/kernel_gpu_example`'s `ref_matmul_cell`. Kernel bodies cannot use
 /// this form (see the header); the recognised kernel ABI is `kernel.mo`'s
 /// `Tensor.matmul_kernel`.
 pub def Tensor.matmul_into (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (m : I64) (k : I64) (n : I64) : Buf F32 :=
-    matmul_i (Shared.of a) (Shared.of b) c 0 m k n
+    matmul_i (a) (b) c 0 m k n
 
 #[terminating]
 def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
@@ -279,7 +279,7 @@ def matmul_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     if I64.lt p k
     then
         let idx := i * n + j in
-        let v := Buf.get_f32 (Shared.of c) idx
+        let v := Buf.get_f32 (c) idx
             + Buf.get_f32 a (i * k + p) * Buf.get_f32 b (p * n + j) in
         matmul_p a b (Buf.set_f32_own c idx v) i j (p + 1) k n
     else c
@@ -319,7 +319,7 @@ pub def Tensor.add_into (src : Shared (Buf F32)) (dst : Buf F32)
     (i : I64) (n : I64) : Buf F32 :=
     if I64.lt i n
     then Tensor.add_into src (Buf.set_f32_own dst i
-        (Buf.get_f32 (Shared.of dst) i + Buf.get_f32 src i)) (i + 1) n
+        (Buf.get_f32 (dst) i + Buf.get_f32 src i)) (i + 1) n
     else dst
 
 /// The owning form: `a + b`, elementwise. Shapes must agree.
@@ -343,7 +343,7 @@ def add_row (rows : I64) (cols : I64) (adata : Buf F32) (b : Tensor) : Result St
                 let copied : Pair (Buf F32) (Buf F32) := Buf.copy_into_own dst 0 adata in
                 match copied {
                     Pair.pair dst2 _src =>
-                        let out := Tensor.add_into (Shared.of bdata) dst2 0 (rows * cols) in
+                        let out := Tensor.add_into (bdata) dst2 0 (rows * cols) in
                         let r : Tensor := { rows := rows, cols := cols, data := out } in
                         Result.ok r,
                 }
@@ -354,7 +354,7 @@ def add_row (rows : I64) (cols : I64) (adata : Buf F32) (b : Tensor) : Result St
 #[terminating]
 pub def Tensor.scale_into (k : F32) (dst : Buf F32) (i : I64) (n : I64) : Buf F32 :=
     if I64.lt i n
-    then Tensor.scale_into k (Buf.set_f32_own dst i (Buf.get_f32 (Shared.of dst) i * k)) (i + 1) n
+    then Tensor.scale_into k (Buf.set_f32_own dst i (Buf.get_f32 (dst) i * k)) (i + 1) n
     else dst
 
 /// The owning form: every element multiplied by `k`.
@@ -402,7 +402,7 @@ pub def Tensor.slice (t : Tensor) (rows : I64) (cols : I64) (off : I64) (stride 
                 then Result.err "Tensor.slice: reads past the source"
                 else
                     let dst := Buf.new_f32_own (rows * cols) in
-                    let out := slice_loop (Shared.of src) dst rows cols off stride 0 in
+                    let out := slice_loop (src) dst rows cols off stride 0 in
                     let r : Tensor := { rows := rows, cols := cols, data := out } in
                     Result.ok r,
     }
@@ -453,7 +453,7 @@ pub def Tensor.reshape (t : Tensor) (rows : I64) (cols : I64) : Result String Te
 pub def Tensor.transpose2 (t : Tensor) : Tensor := match t {
     { rows, cols, data } =>
         let dst := Buf.new_f32_own (rows * cols) in
-        let out := transpose_loop (Shared.of data) dst rows cols 0 in
+        let out := transpose_loop (data) dst rows cols 0 in
         let r : Tensor := { rows := cols, cols := rows, data := out } in
         r,
 }
@@ -493,7 +493,7 @@ pub def Tensor.row_max (t : Tensor) : Result String Tensor := match t {
         then Result.err "Tensor.row_max: zero-width row has no maximum"
         else
             let dst := Buf.new_f32_own rows in
-            let out := row_max_loop (Shared.of data) dst rows cols 0 in
+            let out := row_max_loop (data) dst rows cols 0 in
             let r : Tensor := { rows := rows, cols := 1, data := out } in
             Result.ok r,
 }
@@ -525,7 +525,7 @@ def row_max_row (src : Shared (Buf F32)) (acc : F32) (r : I64) (c : I64) (cols :
 pub def Tensor.row_sum (t : Tensor) : Tensor := match t {
     { rows, cols, data } =>
         let dst := Buf.new_f32_own rows in
-        let out := row_sum_loop (Shared.of data) dst rows cols 0 in
+        let out := row_sum_loop (data) dst rows cols 0 in
         let r : Tensor := { rows := rows, cols := 1, data := out } in
         r,
 }
@@ -560,7 +560,7 @@ pub def Tensor.argmax (t : Tensor) : Result String I64 := match t {
         if I64.beq n 0
         then Result.err "Tensor.argmax: empty tensor has no maximum"
         else
-            let src := Shared.of data in
+            let src := data in
             let best := argmax_loop src (Buf.get_f32 src 0) 0 1 n in
             Result.ok best,
 }

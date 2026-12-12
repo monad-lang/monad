@@ -74,8 +74,8 @@ def test_transport_roundtrips_a_framed_body : IO Bool := do {
             let sent <- LspTransport.send t body;
             let got <- LspTransport.receive t lt_session LspTransport.chunk;
             let _ <- LspTransport.dispose t;
-            let sh := Shared.of got;
-            return (lt_ok sent && lt_ok (Shared.get sh) && lt_folded_one_frame (Shared.get sh))
+            let sh := got;
+            return (lt_ok sent && lt_ok (sh) && lt_folded_one_frame (sh))
         }
     }
 }
@@ -114,8 +114,8 @@ def test_unframed_bytes_fold_into_nothing : IO Bool := do {
             let sent <- LspTransport.send t "not a frame at all";
             let got <- LspTransport.receive t lt_session LspTransport.chunk;
             let _ <- LspTransport.dispose t;
-            let sh := Shared.of got;
-            return (lt_ok sent && lt_folded_nothing (Shared.get sh))
+            let sh := got;
+            return (lt_ok sent && lt_folded_nothing (sh))
         }
     }
 }

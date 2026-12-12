@@ -48,7 +48,7 @@ pub class Serializer (S : Type) {
 /// READ it, and a derived decoder asks them about a value it goes on to
 /// use -- `de_get_field` once per field of the same object, `de_is_null`
 /// before decoding a present `Option` field. The borrow is in the
-/// signature, so the generated decoder lends the value (`Shared.of d`)
+/// signature, so the generated decoder lends the value (`d`)
 /// instead of moving it more than once, which the affine rule rejects.
 pub class Deserializer (D : Type) {
     def de_is_null (d : Shared D) : Bool

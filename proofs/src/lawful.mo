@@ -89,7 +89,7 @@ pub instance LawfulMonad Id Id.bind Id.pure {
 
     /// Match the single constructor; both sides reduce to `bind (f a) g`.
     /// The proof is `Id.assoc`: conversion does not see through a
-    /// `let fs := Shared.of f`, so the family must name `f`/`g` directly.
+    /// `let fs := f`, so the family must name `f`/`g` directly.
     def associative (m : Id A) (f : A -> Id B) (g : B -> Id C) :
         Path (Id C) (Id.bind B C (Id.bind A B m f) g)
             (Id.bind A C m (fn x => Id.bind B C (f x) g)) :=

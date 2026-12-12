@@ -53,29 +53,29 @@ def lens_getter (type_name : String) (ctor_name : String) (field_names : List St
 /// `"Point.mk"`) to reify to a real value-constructing reference — unlike
 /// a match arm's pattern, which uses the bare constructor name.
 def lens_setter (type_name : String) (ctor_name : String) (field_names : List String) (field_typ : Expr) (target : String) : Expr :=
-    let names := Shared.of field_names in
+    let names := field_names in
     e_lam "v" field_typ
         (e_lam "s" (e_var type_name)
             (e_match (e_var "s")
-                [match_arm ctor_name (Shared.get names)
+                [match_arm ctor_name (names)
                     (e_ctor (String.concat type_name (String.concat "." ctor_name))
-                        (List.map (rebuild_field target) (Shared.get names)))]))
+                        (List.map (rebuild_field target) (names)))]))
 
 def rebuild_field (target : String) (field_name : String) : Expr :=
     if field_name == target then e_var "v" else e_var field_name
 
 /// One field -> its `Lens`-typed `def`, named `<Type>.<field>`.
 def lens_field_decl (type_name : String) (ctor_name : String) (field_names : List String) (field : FieldInfo) : MetaDecl :=
-    let names := Shared.of field_names in
+    let names := field_names in
     match field {
         field_info fname ftyp fattrs fdefault =>
-            let typ := Shared.of ftyp in
+            let typ := ftyp in
             d_def
                 (String.concat type_name (String.concat "." fname))
                 List.empty
-                (e_app (e_app (e_var "Lens") (e_var type_name)) (Shared.get typ))
-                (e_app (e_app (e_var "lens") (lens_getter type_name ctor_name (Shared.get names) fname))
-                    (lens_setter type_name ctor_name (Shared.get names) (Shared.get typ) fname))
+                (e_app (e_app (e_var "Lens") (e_var type_name)) (typ))
+                (e_app (e_app (e_var "lens") (lens_getter type_name ctor_name (names) fname))
+                    (lens_setter type_name ctor_name (names) (typ) fname))
     }
 
 /// `derive_lens_meta`'s work for one already-known-single constructor:
@@ -83,9 +83,9 @@ def lens_field_decl (type_name : String) (ctor_name : String) (field_names : Lis
 def lens_decls_for_ctor (type_name : String) (ctor : CtorInfo) : List MetaDecl :=
     match ctor {
         ctor_info ctor_name fields =>
-            let fs := Shared.of fields in
-            let field_names := List.map field_name_of (Shared.get fs) in
-            List.map (lens_field_decl type_name ctor_name field_names) (Shared.get fs)
+            let fs := fields in
+            let field_names := List.map field_name_of (fs) in
+            List.map (lens_field_decl type_name ctor_name field_names) (fs)
     }
 
 /// `derive_lens! Point` (or `#[derive Lens] struct Point {...}`) generates
@@ -154,11 +154,11 @@ def debug_label (type_name : String) (ctor_name : String) (is_single : Bool) : S
 /// `"Label { f1: r1, ..., fN: rN }"` for one with fields.
 def debug_arm_body (type_name : String) (ctor_name : String) (is_single : Bool) (field_names : List String) : Expr :=
     let label := debug_label type_name ctor_name is_single in
-    let names := Shared.of field_names in
-    match Shared.get names {
+    let names := field_names in
+    match names {
         empty => e_str label,
         cons _ _ =>
-            let fields_expr := join_with_sep ", " (List.map debug_piece (Shared.get names)) in
+            let fields_expr := join_with_sep ", " (List.map debug_piece (names)) in
             e_app (e_app (e_var "String.concat") (e_str (String.concat label " { ")))
                 (e_app (e_app (e_var "String.concat") fields_expr) (e_str " }")),
     }
@@ -191,9 +191,9 @@ def is_single_ctor_list (ctors : List CtorInfo) : Bool :=
 pub def derive_debug_meta (info : TypeInfo) : List MetaDecl :=
     match TypeInfo.shape info {
         TypeShape.type_shape type_name _params ctors =>
-            let cs := Shared.of ctors in
-            let is_single := is_single_ctor_list (Shared.get cs) in
-            let arms := List.map (debug_ctor_arm type_name is_single) (Shared.get cs) in
+            let cs := ctors in
+            let is_single := is_single_ctor_list (cs) in
+            let arms := List.map (debug_ctor_arm type_name is_single) (cs) in
             [d_instance "Debug" (e_var type_name)
                 [d_def "debug" [meta_param "self" (e_var type_name)] (e_var "String")
                     (e_match (e_var "self") arms)]]
@@ -271,8 +271,8 @@ def beq_outer_arm (all_ctors : List CtorInfo) (i : I64) (ctor_a : CtorInfo) : Me
 pub def derive_beq_meta (info : TypeInfo) : List MetaDecl :=
     match TypeInfo.shape info {
         TypeShape.type_shape type_name _params ctors =>
-            let cs := Shared.of ctors in
-            let arms := map_indexed_ctor_arms 0 (beq_outer_arm (Shared.get cs)) (Shared.get cs) in
+            let cs := ctors in
+            let arms := map_indexed_ctor_arms 0 (beq_outer_arm (cs)) (cs) in
             [d_instance "BEq" (e_var type_name)
                 [d_def "beq" [meta_param "a" (e_var type_name), meta_param "b" (e_var type_name)] (e_var "Bool")
                     (e_match (e_var "a") arms)]]
@@ -347,8 +347,8 @@ def bord_outer_arm (chain_fn : List String -> Expr) (diff_lt_is_true : Bool) (al
 /// and `gte` are derived: `lte = not gt`, `gte = not lt` (matching
 /// `init/prelude.mo`'s `BOrd` contract).
 def bord_method (name : String) (chain_fn : List String -> Expr) (diff_lt_is_true : Bool) (negate : Bool) (type_name : String) (ctors : List CtorInfo) : MetaDecl :=
-    let cs := Shared.of ctors in
-    let arms := map_indexed_ctor_arms 0 (bord_outer_arm chain_fn diff_lt_is_true (Shared.get cs)) (Shared.get cs) in
+    let cs := ctors in
+    let arms := map_indexed_ctor_arms 0 (bord_outer_arm chain_fn diff_lt_is_true (cs)) (cs) in
     let raw_body := e_match (e_var "a") arms in
     let body := if negate then e_app (e_var "Bool.not") raw_body else raw_body in
     d_def name [meta_param "a" (e_var type_name), meta_param "b" (e_var type_name)] (e_var "Bool")
@@ -366,12 +366,12 @@ def bord_method (name : String) (chain_fn : List String -> Expr) (diff_lt_is_tru
 pub def derive_bord_meta (info : TypeInfo) : List MetaDecl :=
     match TypeInfo.shape info {
         TypeShape.type_shape type_name _params ctors =>
-            let cs := Shared.of ctors in
+            let cs := ctors in
             [d_instance "BOrd" (e_var type_name)
-                [bord_method "lt" lt_chain true false type_name (Shared.get cs),
-                    bord_method "gt" gt_chain false false type_name (Shared.get cs),
-                    bord_method "lte" gt_chain false true type_name (Shared.get cs),
-                    bord_method "gte" lt_chain true true type_name (Shared.get cs)]]
+                [bord_method "lt" lt_chain true false type_name (cs),
+                    bord_method "gt" gt_chain false false type_name (cs),
+                    bord_method "lte" gt_chain false true type_name (cs),
+                    bord_method "gte" lt_chain true true type_name (cs)]]
     }
 
 #[derive_handler BOrd]
@@ -407,11 +407,11 @@ def name_taken (name : String) (names : List String) : Bool :=
 
 #[partial]
 def fresh_go (candidate : String) (taken : List String) (fuel : I64) : String :=
-    let taken_s := Shared.of taken in
-    let hit := name_taken candidate (Shared.get taken_s) in
+    let taken_s := taken in
+    let hit := name_taken candidate (taken_s) in
     if I64.lt fuel 1 then candidate
     else if hit
-        then fresh_go (String.concat candidate "_") (Shared.get taken_s) (fuel - 1)
+        then fresh_go (String.concat candidate "_") (taken_s) (fuel - 1)
         else candidate
 
 def fresh_against (candidate : String) (taken : List String) : String :=
@@ -423,12 +423,12 @@ def copy_names_for (i : I64) (taken : List String) (fields : List FieldInfo) : L
         List.cons f rest =>
             match f {
                 field_info fname ftyp _attrs _default =>
-                    let taken_s := Shared.of taken in
-                    let a_name := fresh_against (String.concat "cp_a_" (I64.to_string i)) (Shared.get taken_s) in
-                    let taken1 : List String := List.cons a_name (Shared.get taken_s) in
-                    let taken1_s := Shared.of taken1 in
-                    let b_name := fresh_against (String.concat "cp_b_" (I64.to_string i)) (Shared.get taken1_s) in
-                    let taken2 : List String := List.cons b_name (Shared.get taken1_s) in
+                    let taken_s := taken in
+                    let a_name := fresh_against (String.concat "cp_a_" (I64.to_string i)) (taken_s) in
+                    let taken1 : List String := List.cons a_name (taken_s) in
+                    let taken1_s := taken1 in
+                    let b_name := fresh_against (String.concat "cp_b_" (I64.to_string i)) (taken1_s) in
+                    let taken2 : List String := List.cons b_name (taken1_s) in
                     let here : CopyNames := { field := fname, typ := ftyp, a_name := a_name, b_name := b_name } in
                     List.cons here (copy_names_for (i + 1) taken2 rest),
             },
@@ -467,26 +467,26 @@ def wrap_copies (names : List CopyNames) (body : Expr) : Expr :=
         List.cons n rest =>
             match n {
                 { field, typ, a_name, b_name } =>
-                    let typ_s := Shared.of typ in
+                    let typ_s := typ in
                     e_app (e_app (e_var "Copy.dup_with") (e_var field))
-                        (e_lam a_name (Shared.get typ_s)
-                            (e_lam b_name (Shared.get typ_s) (wrap_copies rest body))),
+                        (e_lam a_name (typ_s)
+                            (e_lam b_name (typ_s) (wrap_copies rest body))),
             },
     }
 
 def copy_ctor_arm (type_name : String) (ctor : CtorInfo) : MetaMatchArm :=
     match ctor {
         ctor_info ctor_name fields =>
-            let fields_s := Shared.of fields in
-            let field_names := List.map field_name_of (Shared.get fields_s) in
-            let names_s := Shared.of field_names in
-            let names := copy_names_for 0 (Shared.get names_s) (Shared.get fields_s) in
+            let fields_s := fields in
+            let field_names := List.map field_name_of (fields_s) in
+            let names_s := field_names in
+            let names := copy_names_for 0 (names_s) (fields_s) in
             let ctor_ref := String.concat type_name (String.concat "." ctor_name) in
-            let names2 := Shared.of names in
-            let left := e_ctor ctor_ref (copy_args_a (Shared.get names2)) in
-            let right := e_ctor ctor_ref (copy_args_b (Shared.get names2)) in
+            let names2 := names in
+            let left := e_ctor ctor_ref (copy_args_a (names2)) in
+            let right := e_ctor ctor_ref (copy_args_b (names2)) in
             let pair := e_ctor "Pair.pair" [left, right] in
-            match_arm ctor_name (Shared.get names_s) (wrap_copies (Shared.get names2) pair),
+            match_arm ctor_name (names_s) (wrap_copies (names2) pair),
     }
 
 def copy_ctor_arms (type_name : String) (ctors : List CtorInfo) : List MetaMatchArm :=
@@ -516,14 +516,14 @@ pub def derive_copy_meta (info : TypeInfo) : List MetaDecl :=
                 List.cons _ _ =>
                     [d_error "cannot derive Copy for a generic type: the generated instance cannot carry [Copy A] constraints; write the instance by hand"],
                 List.empty =>
-                    let ctors_s := Shared.of ctors in
-                    match Shared.get ctors_s {
+                    let ctors_s := ctors in
+                    match ctors_s {
                         List.empty => [d_error "cannot derive Copy for a type with no constructors"],
                         List.cons _ _ =>
                             let pairs_typ := e_app (e_app (e_var "Pair") (e_var type_name)) (e_var type_name) in
                             [d_instance "Copy" (e_var type_name)
                                 [d_def "copy" [meta_param "x" (e_var type_name)] pairs_typ
-                                    (e_match (e_var "x") (copy_ctor_arms type_name (Shared.get ctors_s)))]],
+                                    (e_match (e_var "x") (copy_ctor_arms type_name (ctors_s)))]],
                     },
             },
     }
@@ -533,17 +533,35 @@ defmacro derive_copy T := decls {
     reflect_type_info! T derive_copy_meta
 }
 
-def clone_arg (field_name : String) : Expr :=
-    e_app (e_var "Clone.clone_field") (e_app (e_var "Shared.of") (e_var field_name))
+/// One `Clone.clone_field <field>` per field, threaded the same way `Copy`'s
+/// derivation threads `Copy.dup_with`: `Pair.pair (C a...) (C b...)` is the
+/// body, and each field's pair is destructured to fill `a`/`b`.
+def wrap_clones (names : List CopyNames) (body : Expr) : Expr :=
+    match names {
+        List.empty => body,
+        List.cons n rest =>
+            match n {
+                { field, typ, a_name, b_name } =>
+                    let typ_s := typ in
+                    e_app (e_app (e_var "Clone.clone_field") (e_var field))
+                        (e_lam a_name typ_s
+                            (e_lam b_name typ_s (wrap_clones rest body))),
+            },
+    }
 
 def clone_ctor_arm (type_name : String) (ctor : CtorInfo) : MetaMatchArm :=
     match ctor {
         ctor_info ctor_name fields =>
-            let names := List.map field_name_of fields in
-            let names_s := Shared.of names in
-            let args := List.map clone_arg (Shared.get names_s) in
-            match_arm ctor_name (Shared.get names_s)
-                (e_ctor (String.concat type_name (String.concat "." ctor_name)) args),
+            let fields_s := fields in
+            let field_names := List.map field_name_of (fields_s) in
+            let names_s := field_names in
+            let names := copy_names_for 0 (names_s) (fields_s) in
+            let ctor_ref := String.concat type_name (String.concat "." ctor_name) in
+            let names2 := names in
+            let left := e_ctor ctor_ref (copy_args_a (names2)) in
+            let right := e_ctor ctor_ref (copy_args_b (names2)) in
+            let pair := e_ctor "Pair.pair" [left, right] in
+            match_arm ctor_name (names_s) (wrap_clones (names2) pair),
     }
 
 def clone_ctor_arms (type_name : String) (ctors : List CtorInfo) : List MetaMatchArm :=
@@ -555,7 +573,7 @@ def clone_ctor_arms (type_name : String) (ctors : List CtorInfo) : List MetaMatc
 
 /// `#[derive Clone] struct T { ... }` generates the structural instance:
 /// match the borrowed source, and rebuild each constructor from
-/// `Clone.clone_field (Shared.of field)` — the same shape `init/clone.mo`'s
+/// `Clone.clone_field (field)` — the same shape `init/clone.mo`'s
 /// hand-written `Pair`/`Option`/`Result`/`List` instances use. Every field
 /// type must have a `Clone` instance. A generic type is rejected here for the
 /// same reason as `derive_copy_meta`, and a monomorphic non-`Clone` field is
@@ -568,15 +586,16 @@ pub def derive_clone_meta (info : TypeInfo) : List MetaDecl :=
                 List.cons _ _ =>
                     [d_error "cannot derive Clone for a generic type: the generated instance cannot carry [Clone A] constraints; write the instance by hand"],
                 List.empty =>
-                    let ctors_s := Shared.of ctors in
-                    match Shared.get ctors_s {
+                    let ctors_s := ctors in
+                    match ctors_s {
                         List.empty => [d_error "cannot derive Clone for a type with no constructors"],
                         List.cons _ _ =>
-                            let shared_typ := e_app (e_var "Shared") (e_var type_name) in
+                            let pair_typ :=
+                                e_app (e_app (e_var "Pair") (e_var type_name)) (e_var type_name) in
                             [d_instance "Clone" (e_var type_name)
-                                [d_def "clone" [meta_param "x" shared_typ] (e_var type_name)
-                                    (e_match (e_app (e_var "Shared.get") (e_var "x"))
-                                        (clone_ctor_arms type_name (Shared.get ctors_s)))]],
+                                [d_def "clone" [meta_param "x" (e_var type_name)] pair_typ
+                                    (e_match (e_var "x")
+                                        (clone_ctor_arms type_name (ctors_s)))]],
                     },
             },
     }

@@ -159,12 +159,12 @@ def test_multibyte_match_spans_its_bytes : Bool :=
 def sr_sel_len (sel : Selections) : I64 :=
     match Selections.primary_sel sel {
         Option.none => 0,
-        Option.some one => sr_shared_len (Shared.of one)
+        Option.some one => sr_shared_len (one)
     }
 
 /// One shared selection's length, from a single handle.
 def sr_shared_len (s : Shared Selection) : I64 :=
-    Selection.stop (Shared.get s) - Selection.start (Shared.get s)
+    Selection.stop (s) - Selection.start (s)
 
 /// A search SELECTS: the span is `[start, start + len)`, anchor first, so `d`
 /// deletes exactly the match.
@@ -175,13 +175,13 @@ def test_selection_covers_the_match : Bool :=
         Option.none => false,
         // One `Shared` handle, because both accessors read the selection
         // (the affine rule's own remedy -- the same shape `sr_sel_len` uses).
-        Option.some one => sr_span_is (Shared.of one) 8 11
+        Option.some one => sr_span_is (one) 8 11
     }
 
 /// A shared selection's span equals `lo..hi`.
 def sr_span_is (s : Shared Selection) (lo : I64) (hi : I64) : Bool :=
-    I64.beq (Selection.start (Shared.get s)) lo
-        && I64.beq (Selection.stop (Shared.get s)) hi
+    I64.beq (Selection.start (s)) lo
+        && I64.beq (Selection.stop (s)) hi
 
 /// An empty text has no match even for a query in it -- the bound guards
 /// `from` against a `String.drop` past the end.

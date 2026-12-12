@@ -41,7 +41,7 @@ def apps (f : Term) (args : List Term) : Term := match args {
     List.cons a rest => apps (Term.app f a) rest,
 }
 
-/// `Shared.of t` as the constructor application the elaborator builds.
+/// `t` as the constructor application the elaborator builds.
 def shared_of (t : Term) : Term :=
     Term.con (Con.mk (Identifier.id "of") (bare_npath "Shared") 0 [Option.some t])
 
@@ -51,7 +51,7 @@ def pure_of (t : Term) : Term := apps (ref "IO.pure") [t]
 def continuation (target : Term) : Term :=
     Term.lam (binder_named (Identifier.id "_u")) Term.hole (pure_of target)
 
-/// `Monad_IO_bind (Tensor.matmul_kernel a b (Shared.of c) m k n) (fn _u =>
+/// `Monad_IO_bind (Tensor.matmul_kernel a b (c) m k n) (fn _u =>
 /// IO.pure <returned>)`.
 def kernel_body (args : List Term) (returned : Term) : Term :=
     apps (ref "Monad_IO_bind") [
@@ -146,7 +146,7 @@ def test_rejects_a_one_buffer_signature : Bool :=
     Bool.not (recognized (kernel_body good_args (ref "c"))
         (shape_of params two_by_two_dims (Option.some 0)))
 
-/// `Shared.of c` must name the third buffer.
+/// `c` must name the third buffer.
 #[test]
 def test_rejects_a_shared_view_of_another_buffer : Bool :=
     let args : List Term := [

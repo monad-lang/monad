@@ -421,7 +421,7 @@ def test_allow_non_affine_exempts_a_def : IO Bool :=
 // --- Inline `Shared.get` views at owning positions (S1) -------------------
 //
 // The binder rule (`affine.mo`) sees a view bound to a NAME. An inline
-// `Shared.get` has no binder, so `Pair.pair (Shared.get (Shared.of t)) t`
+// `Shared.get` has no binder, so `Pair.pair ((t)) t`
 // stored a view beside its owner unchecked (probe 2 and P36 of
 // `plans/type-system/shared-soundness.md`). These pins cover the inline
 // shape, its bound twin, the Copy exemption, and the argument position S2
@@ -429,32 +429,32 @@ def test_allow_non_affine_exempts_a_def : IO Bool :=
 
 def store_inline_source : String :=
     "type Thing { thing (n : I64) }\n"
-        ++ "def store_inline (t : Thing) : Pair Thing Thing := Pair.pair (Shared.get (Shared.of t)) t\n"
+        ++ "def store_inline (t : Thing) : Pair Thing Thing := Pair.pair ((t)) t\n"
 
 def store_inline_list_source : String :=
     "type Thing { thing (n : I64) }\n"
-        ++ "def store_inline_list (t : Thing) : List Thing := [Shared.get (Shared.of t)]\n"
+        ++ "def store_inline_list (t : Thing) : List Thing := [(t)]\n"
 
 def return_inline_source : String :=
     "type Thing { thing (n : I64) }\n"
-        ++ "def return_inline (t : Thing) : Thing := Shared.get (Shared.of t)\n"
+        ++ "def return_inline (t : Thing) : Thing := (t)\n"
 
 /// The same escape through a BOUND view. The binder rule has caught these
 /// since M2; the pins keep the inline rule from being mistaken for the
 /// whole rule.
 def return_bound_source : String :=
     "type Thing { thing (n : I64) }\n"
-        ++ "def return_bound (t : Thing) : Thing := let v : Thing := Shared.get (Shared.of t) in v\n"
+        ++ "def return_bound (t : Thing) : Thing := let v : Thing := (t) in v\n"
 
 def store_bound_source : String :=
     "type Thing { thing (n : I64) }\n"
         ++ "def store_bound (t : Thing) : Pair Thing Thing := "
-        ++ "let v : Thing := Shared.get (Shared.of t) in Pair.pair v t\n"
+        ++ "let v : Thing := (t) in Pair.pair v t\n"
 
 /// The copy half: a `Copy` payload may be copied out of the view, so the
 /// rule must not reject every inline `Shared.get`.
 def store_inline_copy_source : String :=
-    "def store_inline_copy (n : I64) : Pair I64 I64 := Pair.pair (Shared.get (Shared.of n)) n\n"
+    "def store_inline_copy (n : I64) : Pair I64 I64 := Pair.pair ((n)) n\n"
 
 /// An inline view PASSED to a function is a read, and stays accepted until
 /// S2 judges arguments by the callee's parameter. Pinning the limit means
@@ -462,7 +462,7 @@ def store_inline_copy_source : String :=
 def pass_inline_source : String :=
     "type Thing { thing (n : I64) }\n"
         ++ "def read_it (t : Thing) : I64 := match t { thing n => n }\n"
-        ++ "def pass_inline (t : Thing) : I64 := read_it (Shared.get (Shared.of t))\n"
+        ++ "def pass_inline (t : Thing) : I64 := read_it ((t))\n"
 
 #[test]
 def test_an_inline_view_stored_in_a_constructor_is_rejected : IO Bool :=

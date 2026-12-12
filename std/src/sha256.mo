@@ -171,15 +171,18 @@ def Sha256.append_reversed (a_rev : List U8) (b : List U8) : List U8 :=
         cons x rest => Sha256.append_reversed rest (List.cons x b),
     }
 
-def Sha256.pad (bytes : Shared (List U8)) : List U8 :=
-    let msg_len_bytes := Sha256.byte_count (Shared.get bytes) 0i64 in
+def Sha256.pad (bytes : List U8) : List U8 :=
+    // `bytes` is measured and then reversed: two reads of one owner, so the
+    // second goes through a `let` alias (a `List` has no `Copy`).
+    let src := bytes in
+    let msg_len_bytes := Sha256.byte_count src 0i64 in
     let bit_len := I64.mul msg_len_bytes 8 in
     let zeros := Sha256.zero_bytes (Sha256.pad_zeros_needed msg_len_bytes) in
     let len_hi := Sha256.unpack_word 0u32 in // high 32 bits of bit-length: see module doc
     let len_lo := Sha256.unpack_word (I64.to_u32 bit_len) in
     // The message, then 0x80, then the zeros, then the bit length.
     let tail := List.append (List.singleton 128u8) (List.append zeros (List.append len_hi len_lo)) in
-    Sha256.append_reversed (List.reverse (Shared.get bytes)) tail
+    Sha256.append_reversed (List.reverse src) tail
 
 // ── Message schedule (W[0..63]) ──
 
@@ -189,8 +192,8 @@ def Sha256.sigma0 (x : U32) : U32 :=
 def Sha256.sigma1 (x : U32) : U32 :=
     U32.xor (U32.xor (U32.rotr x 17u32) (U32.rotr x 19u32)) (U32.shr x 10u32)
 
-def Sha256.at_or_zero (l : Shared (List U32)) (i : I64) : U32 :=
-    Option.get_or_default 0u32 (List.get i (Shared.get l))
+def Sha256.at_or_zero (l : List U32) (i : I64) : U32 :=
+    Option.get_or_default 0u32 (List.get i (l))
 
 // `rev_words` holds the schedule words produced so far, most-recent
 // first (cons-accumulator, same idiom as List.reverse_append). For the
@@ -204,13 +207,15 @@ def Sha256.at_or_zero (l : Shared (List U32)) (i : I64) : U32 :=
 def Sha256.expand_loop (rev_words : List U32) (remaining : I64) : List U32 :=
     if I64.beq remaining 0 then rev_words
     else
-        let h := Shared.of rev_words in
+        let h := rev_words in
         let w2 := Sha256.at_or_zero h 1 in
         let w7 := Sha256.at_or_zero h 6 in
         let w15 := Sha256.at_or_zero h 14 in
         let w16 := Sha256.at_or_zero h 15 in
         let new_w := U32.add (U32.add (Sha256.sigma1 w2) w7) (U32.add (Sha256.sigma0 w15) w16) in
-        Sha256.expand_loop (List.cons new_w rev_words) (remaining - 1)
+        // `h` is the same owner as `rev_words`; the cons must name the same local,
+        // else `rev_words` is read twice (once to alias, once to cons).
+        Sha256.expand_loop (List.cons new_w h) (remaining - 1)
 
 def Sha256.schedule (block16 : List U32) : List U32 :=
     List.reverse (Sha256.expand_loop (List.reverse block16) 48)
@@ -270,18 +275,29 @@ def Sha256.drop_n (n : I64) (bytes : List U8) : List U8 :=
 
 #[terminating] // list shrinks by 64 each call via a helper, not a
     // directly-matched sub-term
-def Sha256.process_blocks (s : Sha256State) (padded : Shared (List U8)) : Sha256State :=
-    match Shared.get padded {
+def Sha256.process_blocks (s : Sha256State) (padded : List U8) : Sha256State :=
+    match padded {
         empty => s,
-        cons _ _ =>
-            Sha256.process_blocks
-                (Sha256.compress_block s (Sha256.take_n 64 (Shared.get padded)))
-                (Shared.of (Sha256.drop_n 64 (Shared.get padded)))
+        // `padded` is the SCRUTINEE and the arm also needs its whole value, which
+        // would be a second use of one binder. Rebuilding from the pattern gives
+        // the arm its own owner.
+        cons b rest => Sha256.process_block_step s (Sha256.rebuild b rest),
     }
 
+/// Rebuild the consed list from its parts -- see `process_blocks`.
+def Sha256.rebuild (b : U8) (rest : List U8) : List U8 := List.cons b rest
+
+#[terminating]
+def Sha256.process_block_step (s : Sha256State) (block : List U8) : Sha256State :=
+    // `block` is sliced twice (take 64, drop 64); the alias makes the second
+    // read a read of a local rather than a second read of the parameter.
+    let src := block in
+    Sha256.process_blocks (Sha256.compress_block s (Sha256.take_n 64 src))
+        (Sha256.drop_n 64 src)
+
 pub def Sha256.hash_bytes (bytes : List U8) : List U8 :=
-    let padded := Sha256.pad (Shared.of bytes) in
-    let final := Sha256.process_blocks Sha256.initial_state (Shared.of padded) in
+    let padded := Sha256.pad (bytes) in
+    let final := Sha256.process_blocks Sha256.initial_state (padded) in
     match final { mk a b c d e f g h =>
         List.flatten [Sha256.unpack_word a, Sha256.unpack_word b, Sha256.unpack_word c, Sha256.unpack_word d,
             Sha256.unpack_word e, Sha256.unpack_word f, Sha256.unpack_word g, Sha256.unpack_word h]

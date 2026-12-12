@@ -1,62 +1,18 @@
-/// `fmt!` — efficient, Lean-style format strings, built entirely here in
-/// Monad on top of the `meta!` intrinsic (`init/meta.mo`'s value types plus
-/// `rust/core/src/eval/macro_expand.rs`). No new compiler intrinsic exists
-/// for formatting: `fmt!` is an ordinary `defmacro` whose body is one
-/// `meta!` call, and everything format-specific is pure Monad code that
-/// runs at EXPANSION time, not at run time.
+/// `fmt!` — Lean-style format strings, built in Monad on top of `meta!`.
 ///
-/// ## Calling convention: in-string variable references only
+/// `fmt!` is an ordinary `defmacro`, not a compiler intrinsic: its body is one
+/// `meta!` call and everything format-specific is pure Monad that runs at
+/// EXPANSION time. Holes NAME variables already in scope at the call site
+/// (`fmt! "hi {name}"`), so the expansion introduces no binders, allocates once
+/// and never parses the template at run time.
 ///
-/// Like Lean's `s!"..."`/`format!`, the interpolation holes name variables
-/// that must ALREADY be in scope at the call site — `fmt!` takes exactly
-/// ONE argument (the format string):
+/// Supported: `{name}`, `{name:>N}`, `{name:^N}`, `{{`/`}}`. A hole must name a
+/// variable -- `{}` has nothing to refer to and is rejected at expansion. Fill
+/// characters, `{:x}`, precision and the rest are deliberately absent; an
+/// unsupported `:spec` is a COMPILE error, never a silent pass-through.
 ///
-/// ```monad
-/// def greet (name : String) (n : I64) : String :=
-///     fmt! "hi {name}, you are {n:>4}"
-/// ```
-///
-/// expands to roughly
-///
-/// ```monad
-/// String.concat_list ["hi ", FmtDisplay.fmt_display name, ", you are ",
-///                     Format.apply_align (FormatAlign.right 4)
-///                         (FmtDisplay.fmt_display n)]
-/// ```
-///
-/// — one allocation, direct `FmtDisplay` calls, and no runtime parsing of
-/// the template. The expansion introduces NO binders: each hole is the
-/// call site's own variable, and the surrounding `def`/`fn` that already
-/// binds it is the only binder involved. That is why an out-of-scope hole
-/// is an ordinary unbound-variable error at the call site, and why the
-/// macro has nothing to capture with.
-///
-/// ## The pieces
-///
-/// - `FormatPiece` — the parsed template: literal text, or one hole with
-///   its own spec.
-/// - `Format.parse` — one left-to-right byte pass over the template.
-/// - `Format.emit` — the `Expr` that builds the result string.
-/// - `fmt_meta` — their composition, `String -> Expr`, called by `meta!`.
-///
-/// ## Hygiene
-///
-/// `Format.emit` builds a CORE `Expr` (`init/meta.mo`), so each hole's
-/// `e_var` names the call site's own binder directly. Since the expansion
-/// introduces NO binders at all, a call site that already binds `name`
-/// keeps ITS binding — there is no new scope to capture anything in.
-/// `Format.emit`'s own helper binders never reach the output.
-///
-/// ## Scope
-///
-/// `{name}`, `{name:>N}`, `{name:^N}` and `{{`/`}}` escapes. A hole must
-/// NAME a variable: `{}`/`{:>N}` have nothing to refer to
-/// (there is no positional argument to fall back on) and are rejected at
-/// expansion time. Fill characters, `{:x}`/`{:o}`/`{:b}`/`{:?}` and
-/// precision are deliberately out: each needs a per-type instance or a
-/// second class, and none has a caller yet. An unsupported `:spec` is a
-/// COMPILE error, not a silent pass-through — see `Format.parse`.
-
+/// Pieces: `FormatPiece` (parsed template), `Format.parse` (one byte pass),
+/// `Format.emit` (the resulting `Expr`), `fmt_meta` (their composition).
 use init::meta {Expr}
 
 open Expr {e_var, e_str, e_int, e_app, e_error}

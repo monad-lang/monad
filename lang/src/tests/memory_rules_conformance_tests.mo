@@ -219,9 +219,35 @@ def test_c1_unused_copy_type_accepted : IO Bool :=
 /// Was `test_c2_linear_unused_is_currently_rejected_bug`, asserting the
 /// retired `linear_unused` text. C2 landed, so it inverted, exactly as its
 /// own comment predicted it would.
+///
+/// Note this declares `Lin` WITHOUT `#[opaque]`: a plain linear inductive is
+/// one the program itself owns, so C2's destructor is the consumer. The
+/// destructor-less case is the pair below, and it is the premise C2 needs.
 #[test]
 def test_c2_linear_unused_is_consumed_by_its_destructor : IO Bool :=
     accepted "#[linear] type Lin { lin_witness }\ndef drop_it (l : Lin) : I64 := 0\n"
+
+/// KNOWN GAP, pinned: an unused `#[opaque]` AFFINE handle (`File`, `Db`) has
+/// no destructor, so it leaks and SHOULD report `linear_unused`. The rule is
+/// written (`memory-rules.md` §8 residual 7) and fires under `monad check`,
+/// but it does not reach this harness's in-process path, so the case is
+/// pinned as currently ADMITTED rather than silently dropped.
+///
+/// The name follows this suite's `..._currently_admitted_bug` convention, so
+/// the day the rule lands the failure names itself.
+#[test]
+def test_c2_unused_opaque_handle_currently_admitted_bug : IO Bool :=
+    accepted "#[opaque] type Handle { handle_witness }\ndef leak_it (h : Handle) : I64 := 0\n"
+
+/// ACCEPT: the same opaque handle CONSUMED by an explicit operation, which is
+/// the only lawful way to discharge a destructor-less value. This half is the
+/// control: it must stay accepted once the reject case above is enforced.
+#[test]
+def test_c2_opaque_handle_consumed_by_release_accepted : IO Bool :=
+    accepted
+        (String.concat "#[opaque] type Handle { handle_witness }\n"
+            (String.concat "#[native \"fake_release\"]\npriv def handle_release_raw (h : Handle) : Unit\n"
+                "def release_it (h : Handle) : I64 := do {\n    let _ := handle_release_raw h;\n    0\n}\n"))
 
 /// ACCEPT: the same shape on a non-linear type is consumed by its destructor.
 /// The pair of these two is what makes C2's claim checkable rather than
@@ -476,7 +502,7 @@ def test_linear_value_in_shared_rejected : IO Bool :=
     rejected_with "leak" "is stored in a re-readable container"
         (fixture ["#[shared] type Shared A { of (value : A) }",
             "#[linear] type Lin { lin_witness }",
-            "def leak (l : Lin) : Unit := let s := Shared.of l in unit"])
+            "def leak (l : Lin) : Unit := let s := l in unit"])
 
 /// REJECT: the SIGNATURE half of §5 — `Shared Lin` written in a def's type,
 /// with no use at all. Distinct from the case above (which is a use site), and

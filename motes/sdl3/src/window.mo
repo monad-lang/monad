@@ -542,8 +542,8 @@ def read_surface_pixel (surf : Ptr) (x : I64) (y : I64) : IO Rgba := do {
 /// The first byte of a cell, as `I64`; `-1` for an empty buffer, which the
 /// four-byte allocs above never are.
 def first_byte (b : ByteBuf) : IO I64 := do {
-    let s := Shared.of b;
-    let xs <- ByteBuf.to_list (Shared.get s) 1i64;
+    let s := b;
+    let xs <- ByteBuf.to_list (s) 1i64;
     IO.pure (first_of xs)
 }
 
@@ -562,9 +562,9 @@ def first_of (xs : List U8) : I64 :=
 /// mutable handle's lifetime for nothing.
 pub def poll (u : Unit) : IO (Option SdlEvent) := do {
     let buf <- ByteBuf.alloc 128i64;
-    let s := Shared.of buf;
-    let got <- IO.mk (SDL_PollEvent (ByteBuf.ptr (Shared.get s)));
-    decode_from got (Shared.get s)
+    let s := buf;
+    let got <- IO.mk (SDL_PollEvent (ByteBuf.ptr (s)));
+    decode_from got (s)
 }
 
 /// Wait up to `timeout_ms` for one event. `0` returns at once and a
@@ -572,9 +572,9 @@ pub def poll (u : Unit) : IO (Option SdlEvent) := do {
 /// passed through rather than re-spelled.
 pub def wait (timeout_ms : I64) : IO (Option SdlEvent) := do {
     let buf <- ByteBuf.alloc 128i64;
-    let s := Shared.of buf;
-    let got <- IO.mk (SDL_WaitEventTimeout (ByteBuf.ptr (Shared.get s)) (I64.to_i32 timeout_ms));
-    decode_from got (Shared.get s)
+    let s := buf;
+    let got <- IO.mk (SDL_WaitEventTimeout (ByteBuf.ptr (s)) (I64.to_i32 timeout_ms));
+    decode_from got (s)
 }
 
 /// Read the buffer back out and decode it, or report "nothing happened".
@@ -585,7 +585,7 @@ def decode_from (got : Bool) (buf : ByteBuf) : IO (Option SdlEvent) :=
     }
 
 def decode_buf (buf : ByteBuf) : IO (Option SdlEvent) := do {
-    let bs <- ByteBuf.to_list (Shared.get (Shared.of buf)) 128i64;
+    let bs <- ByteBuf.to_list ((buf)) 128i64;
     match decode bs {
         Option.some ev => IO.pure (Option.some ev),
         Option.none =>

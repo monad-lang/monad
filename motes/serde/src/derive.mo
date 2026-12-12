@@ -301,8 +301,10 @@ def missing_field_value (field_name : String) (field_typ : Expr) (default : Opti
 def decode_one_field (format_tag : String) (fmt_typ_name : String) (f : FieldInfo) (cont : Expr) : Expr :=
     let fname := field_name_of f in
     let ftyp := field_typ_of f in
-    // A borrow per field: `d` is read once per field and never moved.
-    let lent_d : Expr := e_app (e_var "Shared.of") (e_var "d") in
+    // `d` travels WRAPPED. `Shared A` is `Copy` REGARDLESS of `A`, so the one
+    // wrapper is reused by every field -- wrapping per field would move `d` once
+    // per field, which the affine rule rejects.
+    let lent_d : Expr := e_var "shared_d" in
     let get_call := e_app (e_app (fmt_fn format_tag "_de_get_field") lent_d) (e_str fname) in
     e_match get_call
         (List.cons (match_arm "err" (List.cons "__e" List.empty) (result_err (e_var "__e")))
@@ -343,6 +345,11 @@ def build_decode_chain_from (format_tag : String) (fmt_typ_name : String) (field
             decode_one_field format_tag fmt_typ_name f (build_decode_chain_from format_tag fmt_typ_name rest type_name ctor_name (List.append seen (List.cons f List.empty))),
     }
 
+/// Wrap `d` in `Shared` ONCE, then let every field read the `Copy` wrapper
+/// (wrapping per field would move `d` once per field). The immediate `fn`
+/// application is the binder -- the meta `Expr` language has no `e_let` -- and
+/// its parameter type is written `Shared D` explicitly, because a binder whose
+/// type is left to inference (`e_hole`) has no representation at codegen.
 def deserialize_decl_for_ctor (format_tag : String) (format_typ : Expr) (type_name : String) (ctor : CtorInfo) : MetaDecl :=
     match ctor {
         ctor_info ctor_name fields =>
@@ -350,7 +357,10 @@ def deserialize_decl_for_ctor (format_tag : String) (format_typ : Expr) (type_na
                 (String.concat type_name (String.concat ".deserialize_" format_tag))
                 (List.cons (meta_param "d" format_typ) List.empty)
                 (e_app (e_app (e_var "Result") (e_var "String")) (e_var type_name))
-                (build_decode_chain format_tag (format_typ_name format_typ) type_name ctor_name fields)
+                (e_app
+                    (e_lam "shared_d" (e_ctor "Shared" (List.cons format_typ List.empty))
+                        (build_decode_chain format_tag (format_typ_name format_typ) type_name ctor_name fields))
+                    (e_app (e_var "Shared.of") (e_var "d")))
     }
 
 pub def derive_deserialize_meta (format_tag : String) (format_typ : Expr) (info : TypeInfo) : List MetaDecl :=
