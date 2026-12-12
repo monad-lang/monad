@@ -49,9 +49,27 @@ pub struct PluginScan {
 pub def Plugins.suffix : String := ".so"
 
 /// `$XDG_CONFIG_HOME/weaver/plugins`, else `~/.config/weaver/plugins`.
+/// `$HOME/.config/weaver/plugins`, or `Option.none` when `HOME` is unset.
+def user_root_from_home (home : Option String) : Option String :=
+    match home {
+        Option.some h => if String.is_empty h then Option.none
+            else Option.some (String.concat h "/.config/weaver/plugins"),
+        Option.none => Option.none,
+    }
+
 pub def Plugins.user_root_of (xdg : Option String) (home : Option String) : Option String :=
     match xdg {
-        Option.some x => if String.is_empty x then Option.none else Option.some (String.concat x "/weaver/plugins"),
+        // An EMPTY `XDG_CONFIG_HOME` falls through to `HOME`, it does not mean
+        // "no user root": the XDG spec says an empty value is equivalent to
+        // unset, and `~/.config/weaver/plugins` where the plugins live.
+        //
+        // The fallback calls the `Option.none` branch directly rather than
+        // recursing: `Plugins.user_root_of Option.none home` is a call with an
+        // argument the termination checker cannot see shrink (the scrutinee is
+        // `xdg`, not the thing being destructured again), and writing the branch
+        // out is shorter than justifying an attribute.
+        Option.some x => if String.is_empty x then user_root_from_home home
+            else Option.some (String.concat x "/weaver/plugins"),
         Option.none => match home {
             Option.some h => if String.is_empty h then Option.none else Option.some (String.concat h "/.config/weaver/plugins"),
             Option.none => Option.none,
@@ -155,12 +173,19 @@ pub def Plugins.load_one (pf : PluginFile) (command_name : String) (register : S
 /// whether it was loaded. Pure formatting, so a test can pin it without a
 /// terminal.
 pub def Plugins.describe (scan : PluginScan) (loaded : List String) : List String :=
-    let lines : List String := List.map
-        (fn (pf : PluginFile) =>
-            String.concat_list [pf.source, ": ", pf.path,
-                if List.any (fn (n : String) => String.beq n pf.path) loaded then "  [loaded]" else ""])
-        scan.found in
+    let lines : List String := List.map (describe_one loaded) scan.found in
     List.append lines scan.skipped
+
+/// One plugin's line. A named def, NOT a lambda: a FIELD ACCESS on a lambda's
+/// parameter (`fn (pf : PluginFile) => pf.path`) types as an unknown record in
+/// this checker, which surfaces as `cannot resolve { .. }` at the annotation
+/// rather than at the field.
+def describe_one (loaded : List String) (pf : PluginFile) : String :=
+    let p : PluginFile := pf in
+    let source : String := p.source in
+    let path : String := p.path in
+    let mark : String := if List.any (fn (n : String) => String.beq n path) loaded then "  [loaded]" else "" in
+    String.concat_list [source, ": ", path, mark]
 
 /// Reloading is NOT live unmapping. `dynamic-loading.md` Phase 3 requires
 /// quiescence before `dlclose` -- no fiber may be inside a symbol of the

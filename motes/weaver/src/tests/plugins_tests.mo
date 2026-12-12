@@ -125,9 +125,15 @@ def test_reload_note_names_what_stays : Bool :=
 /// `List.cons line List.empty` as a PATTERN in a `let`-chained body is a
 /// parse error in this checker ("expected '('" pointing at the `let`), so
 /// the single-element case is destructured here with simpler arms.
+/// EXACTLY ONE line, naming every already-mounted plugin.
+///
+/// The assertion used to require the remaining list to be NON-empty, which
+/// contradicts the implementation: `reload_note` returns a single one-element
+/// list (`[...]`), so `rest` is always empty and the test could never pass. A
+/// test that cannot pass is worse than no test -- it looks like coverage.
 def check_one_note (notes : List String) : Bool :=
     match notes {
-        List.cons line rest => Bool.and (Bool.not (List.is_empty rest))
+        List.cons line rest => Bool.and (List.is_empty rest)
             (Bool.and (String.contains line "alpha") (String.contains line "beta")),
         List.empty => false,
     }
