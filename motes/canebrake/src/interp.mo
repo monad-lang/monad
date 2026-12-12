@@ -2815,7 +2815,7 @@ def cb_for_classic (r : CbRun) (env : I64) (iv : Option (Pair CbBindKind (List C
     : CbFlow :=
     let st : CbForState := { inner := env, test := test, update := update, body := body } in
     match cb_env_child r env {
-        Pair.pair inner r1 => cb_for_classic_init r1 (cb_state_inner st inner) iv ie st,
+        Pair.pair inner r1 => cb_for_classic_init r1 (cb_state_inner st inner) iv ie,
     }
 
 /// The same state with its scope replaced. A field write on a `Copy` value is one use
