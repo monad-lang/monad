@@ -39,6 +39,8 @@ members = [
   "bench",
   "proofs",
   "motes/clap",
+  "motes/contract",
+  "motes/dl",
   "motes/elf",
   "motes/crypto",
   "motes/demo",
@@ -136,6 +138,21 @@ path = "motes/clap"
 
 [workspace.dependencies.codegen]
 path = "codegen"
+
+# The ABI contract algebra (`plans/implementations/abi-contract.md`): the
+# pure `TypeShape`/`SymSig`/`Contract` comparison a loader, a build cache or
+# a static artifact audit shares. A LEAF below `std`, so the loader that
+# consumes it (`motes/dl`) can sit above both without inverting `std`'s
+# position at the bottom of the layering.
+[workspace.dependencies.contract]
+path = "motes/contract"
+
+# The typed dynamic-loader layer (`plans/implementations/pure-libdl.md`): typed
+# symbols (`Sym A`), the contract-gated `Dl.lookup`, and the `Load` state
+# machine. Sits ABOVE `std` deliberately -- `std::dl` owns the `#[extern "c"]`
+# surface and `std` may not depend on a `motes/` package.
+[workspace.dependencies.dl]
+path = "motes/dl"
 
 [workspace.dependencies.crypto]
 path = "motes/crypto"

@@ -17,7 +17,7 @@ use std::process {exec_cmd, Proc.capture}
 use std::stream {StreamError}
 use std::bench {Bench.now, Bench.report_since}
 use std::log {fail_line, ok_line, stage}
-use lib::target {TargetSpec, TargetPlan, TargetKind}
+use lib::target {TargetSpec, TargetPlan, TargetKind, CrateType}
 
 /// `llc -filetype=obj`, for the machine this compiler is running on.
 ///
@@ -182,8 +182,32 @@ pub def link_objects (objs : List Path) (output : Path) (extra_flags : List Stri
         })
     } else return ["-Wl,-Bstatic", "-lgc", "-Wl,-Bdynamic"];
     let objs_s : List String := List.map (fn (p : Path) => Path.to_string p) objs;
-    exec_cmd "clang" (List.append ["-pthread"] (List.append objs_s (List.append gc_args (List.append extra_flags ["-o", Path.to_string output]))))
+    exec_cmd "clang" (List.append ["-pthread"] (List.append objs_s (List.append gc_args (List.append extra_flags (List.append dynamic_export_flags ["-o", Path.to_string output])))))
 }
+
+/// `-Wl,--export-dynamic`, so a `dlopen`ed shared object can bind the host's own
+/// symbols -- `plans/implementations/dynamic-loading.md` Phase 0, MEASURED:
+///
+/// A DSO that leaves `monad_*`/`GC_*` undefined resolves them against whatever
+/// the loader exposes, and a host linked WITHOUT this flag exposes nothing:
+/// `nm -D` on the release binary showed **0** `monad_*` entries in `.dynsym`
+/// against **880** in `.symtab`. The failure mode is a hard one to read from the
+/// outside -- `dlopen` reports `undefined symbol: monad_string_concat` (or the
+/// program SEGVs inside the DSO, measured here as exit 139) -- and it happens
+/// only at run time, only for a library that actually calls back into the host.
+///
+/// The wildcard is deliberate rather than a list: a plugin's needs are not known
+/// to the linker, and `--export-dynamic-symbol='monad_*'` was also verified to
+/// work. The broad form is used because the code generator also emits
+/// `monad_plugin_*` shims for `#[export]`ed defs (`codegen/src/emit.mo`), which a
+/// `monad_*`-only wildcard would miss.
+///
+/// The cost is a larger `.dynsym` and a slower start; the benefit is that every
+/// `monad` binary can host a plugin without a special link. Applied to the NATIVE
+/// arm only -- `wasm` has no `dlopen`, and wasi-sdk's linker does not know the
+/// flag.
+#[partial]
+def dynamic_export_flags : List String := ["-Wl,--export-dynamic"]
 
 /// `link_objects` for `plan`: the native arm is byte-identical to it, the
 /// wasm arms use wasi-sdk's clang with the plan's link flags and never add
@@ -452,6 +476,22 @@ pub def ownership_runtime_flags (from_env : Option String) : List String :=
             else ["-DMONAD_OWNERSHIP"],
     }
 
+/// The flags a crate type adds to the LINK step.
+///
+/// A cdylib is `-shared`: `clang` produces a shared object instead of an
+/// executable, which is what makes `dlopen` possible at all. A `bin` adds
+/// nothing, so every existing argv stays byte-identical.
+///
+/// Deliberately NOT `-Wl,--export-dynamic` here: that flag belongs on the
+/// HOST (the program doing the loading) rather than on the library being
+/// loaded, and it is the host the plan's Phase 0 measured. A cdylib needs
+/// its own exported names instead, which arrive as `-Wl,--export-dynamic-symbol=`
+/// from the caller's `export_syms`.
+def crate_link_flags (crate : CrateType) : List String := match crate {
+    CrateType.bin => List.empty,
+    CrateType.cdylib => ["-shared"],
+}
+
 /// `mkdir -p` the directory `p` sits in; nothing when it names none
 /// (the current directory). The exit status, 0 for nothing to make.
 pub def mkdir_parent (p : Path) : IO I64 :=
@@ -511,7 +551,7 @@ pub def mkdir_parent (p : Path) : IO I64 :=
 /// where the "compile_file total minus compile_loaded_modules_to_ir total"
 /// remainder actually goes, before guessing at a fix.
 #[partial]
-pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
+pub def link_ir (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
     let level <- link_opt_level;
     match level {
         Result.err m => do {
@@ -526,14 +566,14 @@ pub def link_ir (runtime_c : String) (ir_text : String) (ir_path : Path) (output
                     return 1
                 },
                 Result.ok p =>
-                    link_ir_plan runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda amd compiler_commit verbose opt_level spec p,
+                    link_ir_plan crate runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda amd compiler_commit verbose opt_level spec p,
             }
         },
     }
 }
 
 #[partial]
-def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
+def link_ir_plan (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
     // `Path.join` here is THE fix for the mangled-double-slash bug this
     // whole `Path` type exists to prevent: if `output_name` is already
     // absolute, it replaces `output_dir` outright instead of naively
@@ -541,8 +581,8 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
     // A wasm profile's default output gets `.wasm`; an explicit name that
     // already ends in it is left alone. `Path.path` keeps an absolute name
     // absolute through `Path.join`.
-    let final_name : Path := if TargetKind.is_wasm plan.kind
-        then Path.path (TargetPlan.output_name plan (Path.to_string output_name))
+    let final_name : Path := if Bool.or (TargetKind.is_wasm plan.kind) (Bool.not (CrateType.is_bin crate))
+        then Path.path (TargetPlan.output_name_for_crate crate plan.kind (Path.to_string output_name))
         else output_name;
     let target := Path.join output_dir final_name;
     let obj_path := Path.with_suffix target ".o";
@@ -604,7 +644,16 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
             // start, so a user watching a long stage sees life before it ends.
             stage verbose "link: llc";
             let t_llc : I64 <- Bench.now;
-            let result <- compile_ir_to_obj_at opt_level spec ir_path obj_path;
+            // A cdylib's object must be POSITION INDEPENDENT: without this
+            // `dlopen` fails at relocation time with `relocation R_X86_64_32
+            // ... can not be used when making a shared object`. `llc`'s
+            // `-relocation-model=pic` is the same flag `target.mo`'s riscv64
+            // entry already carries, so this is a spelling that is known to
+            // work rather than a guess.
+            let llc_spec : TargetSpec := if CrateType.is_bin crate
+                then spec
+                else TargetSpec.pic spec;
+            let result <- compile_ir_to_obj_at opt_level llc_spec ir_path obj_path;
             if verbose then do {
                 Bench.report_since "link_ir: llc" t_llc;
                 return unit
@@ -691,10 +740,20 @@ def link_ir_plan (runtime_c : String) (ir_text : String) (ir_path : Path) (outpu
                         if cuda && Bool.not darwin then ["-ldl"] else List.empty;
                         let link_flags : List String :=
                         List.append export_flags (List.append pkg_flags
-                            (List.append dash_l (List.append dl_flags (verbose_argv verbose))));
+                            (List.append dash_l (List.append dl_flags (List.append (crate_link_flags crate) (verbose_argv verbose)))));
                         let cuda_objects : List Path := if cuda then [shim_obj] else List.empty;
+                        // A cdylib links NO runtime: it is loaded into a host
+                        // that already has one, and its `monad_*`/`GC_*`
+                        // references are resolved from the host's dynamic
+                        // symbol table at `dlopen` (measured 2026-12-11 --
+                        // `dynamic-loading.md` Open question 1). Linking
+                        // `runtime_obj` in would give the process a SECOND
+                        // Boehm heap, which is the disqualifying outcome that
+                        // plan names.
                         let objects : List Path :=
-                        List.append [obj_path, runtime_obj] (List.append extra_objects cuda_objects);
+                        if CrateType.is_bin crate
+                        then List.append [obj_path, runtime_obj] (List.append extra_objects cuda_objects)
+                        else List.append [obj_path] extra_objects;
                         let result <- link_objects_for plan objects target link_flags;
                         if verbose then do {
                             Bench.report_since "link_ir: clang link" t_link;

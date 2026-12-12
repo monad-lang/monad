@@ -212,8 +212,30 @@ pub def List.singleton (a : A) : List A :=
 
 // ── Prefix / Suffix ──
 
+/// Whether `s` ends with `suffix`.
+///
+/// BYTE comparison from the end, NOT `starts_with (reverse suffix) (reverse s)`.
+/// That was the previous body and it could never have worked: `String.reverse`
+/// was declared AFTER this def and left private, so the name did not resolve
+/// here at all -- measured: `String.ends_with "\n" "abc\n"` returned `false` for
+/// every input, including `ends_with "" "abc"`. Reversing two strings to compare
+/// their tails also allocates twice for a question a suffix scan answers in place.
+///
+/// Comparison is BYTE-WISE, like `String.starts_with` and every other offset in
+/// this module: on valid UTF-8 a byte-suffix match is a character-suffix match,
+/// and a caller slicing at a mid-character offset already gets `""` from
+/// `String.drop`.
+///
+/// `String.slice`'s third argument is a LENGTH, not an end index (measured:
+/// `String.slice "abc" 1 3` is `"bc"`), so the tail is taken with `m`, not `n`.
+/// Getting that wrong makes every non-full suffix fail, which is exactly the
+/// symptom the bug report on this def would have shown.
 pub def String.ends_with (s : String) (suffix : String) : Bool :=
-    String.starts_with (String.reverse suffix) (String.reverse s)
+    let n : I64 := String.length s in
+    let m : I64 := String.length suffix in
+    if I64.gt m n
+    then false
+    else String.beq (String.slice s (I64.sub n m) m) suffix
 
 // ── Repetition ──
 

@@ -186,6 +186,62 @@ pub def TargetKind.output_ext (kind : TargetKind) : String := match kind {
     TargetKind.windows => ".exe",
 }
 
+/// Whether a build produces a program or a shared object.
+///
+/// A crate type is NOT a target property — the same triple can produce
+/// either — so it is its own type rather than a `TargetPlan` field. What
+/// it changes is the LINK (`-shared` instead of an executable entry, and
+/// no statically-linked Boehm: a loaded DSO uses the host's runtime, per
+/// `plans/implementations/dynamic-loading.md`'s measured answer to Open
+/// question 1) and the OBJECT (`-relocation-model=pic`, without which a
+/// relocation at `dlopen` fails).
+///
+/// `bin` is the default everywhere, so every existing call site keeps its
+/// behaviour by naming it.
+pub type CrateType {
+    bin,
+    cdylib,
+}
+
+/// `crate`'s name in diagnostics and in `--crate-type`.
+pub def CrateType.name (c : CrateType) : String := match c {
+    CrateType.bin => "bin",
+    CrateType.cdylib => "cdylib",
+}
+
+/// A payload-free two-constructor enum: sharing it aliases no mutable
+/// state, so a caller that reads it more than once — a link step reads the
+/// same crate type for its object flags, its link flags, its object list
+/// and its output name — needs no `Shared`.
+pub instance Copy CrateType {
+    def copy (c : CrateType) : Pair CrateType CrateType := Pair.pair c c
+}
+
+/// Whether a build of this crate type links an executable entry point. A
+/// cdylib has none: it is loaded, not run.
+pub def CrateType.is_bin (c : CrateType) : Bool := match c {
+    CrateType.bin => true,
+    CrateType.cdylib => false,
+}
+
+/// Parse `--crate-type`'s value. Anything but the two known spellings is a
+/// value (`Result.err`), so the CLI can refuse rather than guess.
+pub def CrateType.parse (s : String) : Result String CrateType :=
+    if String.beq s "bin" then Result.ok CrateType.bin
+    else if String.beq s "cdylib" then Result.ok CrateType.cdylib
+    else Result.err (String.concat "unknown crate type `"
+        (String.concat s "`: expected `bin` or `cdylib`"))
+
+/// The output suffix `crate` adds, given the target's own. `cdylib` on
+/// Linux is `.so`; a `.dylib`/`.dll` arm is macOS/Windows work this plan
+/// defers (`dynamic-loading.md` Phase 1), so those spellings stay `.so`
+/// here rather than pretending to be right.
+pub def CrateType.output_ext (c : CrateType) (kind : TargetKind) : String :=
+    match c {
+        CrateType.bin => TargetKind.output_ext kind,
+        CrateType.cdylib => ".so",
+    }
+
 /// Everything `llvm/src/link.mo` needs to know about a target beyond the
 /// llc triple: which C compiler and flags, which runtime platform define,
 /// and the output suffix. Kept OFF `TargetSpec` so that its nine
@@ -411,10 +467,32 @@ def TargetPlan.bad_sdk_message (root : String) (clang : String) : String :=
 pub def TargetPlan.missing_cc_message (triple : String) (cc : String) : String :=
     "error: target `" ++ triple ++ "` (" ++ TargetKind.name TargetKind.windows ++ ") needs a mingw-w64 cross compiler, but `" ++ cc ++ "` is not executable. Install mingw-w64 (Debian/Ubuntu: `apt install gcc-mingw-w64-x86-64`; nix: the dev shell's `pkgsCross.mingwW64.stdenv.cc`, which `nix build .#monad-windows` wires up), or set `MONAD_WINDOWS_CC` to the compiler to use. The compiler still RUNS on this machine: `--target` only chooses what the output binary is for."
 
+/// `spec` with `-relocation-model=pic` added to its llc flags, for a build
+/// whose object must be loadable as a shared object (`CrateType.cdylib`).
+///
+/// The flag goes in `llc_flags` rather than `llc_triple` so it composes with
+/// a cross target's own flags: `llc_argv` appends the flags in order, so a
+/// riscv64 cdylib gets its ABI flags and PIC once each (the riscv64 entry
+/// already carries `-relocation-model=pic`, and appending it twice is
+/// harmless — llc takes the last).
+pub def TargetSpec.pic (spec : TargetSpec) : TargetSpec :=
+    TargetSpec.mk spec.triple spec.llc_triple
+        (List.append spec.llc_flags ["-relocation-model=pic"]) spec.pointer_bits
+
 /// `name` with `kind`'s output suffix, unless it already has it. The one
 /// place the suffix rule lives; the CLI and the linker both call this.
 pub def TargetPlan.output_name_for (kind : TargetKind) (name : String) : String :=
     let ext := TargetKind.output_ext kind in
+    if String.is_empty ext then name
+    else if String.ends_with name ext then name
+    else name ++ ext
+
+/// `name` with `crate`'s (target-aware) output suffix, unless it already has
+/// it. The crate-aware sibling of `output_name_for`, which knows only a
+/// target; `CrateType.bin` defers to it, so a `bin` build's name is
+/// unchanged by construction.
+pub def TargetPlan.output_name_for_crate (crate : CrateType) (kind : TargetKind) (name : String) : String :=
+    let ext := CrateType.output_ext crate kind in
     if String.is_empty ext then name
     else if String.ends_with name ext then name
     else name ++ ext

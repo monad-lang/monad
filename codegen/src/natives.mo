@@ -785,6 +785,27 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // FFI's callback arguments. `passthrough` with zero params:
             // the call's result IS the def's value, the raw word 0.
             else if String.beq target "ptr_null" then Option.some (NativeWrapKind.passthrough "monad_ptr_null")
+            // `Ptr.is_null` (init/src/prelude.mo): the ONLY null test Monad
+            // code has, since `Ptr` is `#[opaque]` and has no `BEq` instance.
+            // `bool_result`, not `passthrough`: `monad_ptr_is_null` is a plain
+            // 0/1 `int64_t`, and a raw 0/1 is not a valid `Bool` value in this
+            // backend (`Bool` is a tagged constructor) -- see
+            // `NativeWrapKind.bool_result`'s own doc comment.
+            else if String.beq target "ptr_is_null" then Option.some (NativeWrapKind.bool_result "monad_ptr_is_null")
+            // `std/dl.mo`'s handle null tests and call-through bridges.
+            // `dl_library_is_null`/`dl_sym_is_null` are `bool_result`
+            // (plain 0/1); the six `dl_call*` are `raw_io_passthrough`
+            // because the CALLEE is arbitrary foreign code, which is the
+            // definition of side-effecting.
+            else if String.beq target "dl_library_is_null" then Option.some (NativeWrapKind.bool_result "monad_dl_library_is_null")
+            else if String.beq target "dl_sym_is_null" then Option.some (NativeWrapKind.bool_result "monad_dl_sym_is_null")
+            else if String.beq target "dl_call0_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_i")
+            else if String.beq target "dl_call0_s" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_s")
+            else if String.beq target "dl_call1_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_i")
+            else if String.beq target "dl_call1_s" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_s")
+            else if String.beq target "dl_call1_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_v")
+            else if String.beq target "dl_call1_sv" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_sv")
+            else if String.beq target "dl_call0_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_v")
             // `Ptr.minus_one` (init/prelude.mo) -- the fixed (void*)-1
             // sentinel. Zero params; the call's result is the def's value.
             else if String.beq target "ptr_minus_one" then Option.some (NativeWrapKind.passthrough "monad_ptr_minus_one")
@@ -1147,6 +1168,22 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     // `monad_ptr_null` (runtime.c) -- `Ptr.null`'s backing function. No
     // parameters; the i64 result is the NULL word itself.
     let d80 := mk_decl "monad_ptr_null" List.empty "i64" in
+    // `monad_ptr_is_null` (runtime_core.c) -- `Ptr.is_null`'s backing
+    // function: one `Ptr` word in, a plain 0/1 `i64` out.
+    let d80b := mk_decl "monad_ptr_is_null" (List.cons "i64" List.empty) "i64" in
+    // `std/dl.mo`: the two handle null tests (one word in, 0/1 out) and the
+    // six call-through bridges. Every parameter and result is the uniform
+    // `i64` word -- a `DlSym` is an address in one, and a `String` is a
+    // `char*` in one, exactly like the extern wrapper's own conversions.
+    let d80c := mk_decl "monad_dl_library_is_null" (List.cons "i64" List.empty) "i64" in
+    let d80d := mk_decl "monad_dl_sym_is_null" (List.cons "i64" List.empty) "i64" in
+    let d80e := mk_decl "monad_dl_call0_i" (List.cons "i64" List.empty) "i64" in
+    let d80k := mk_decl "monad_dl_call0_s" (List.cons "i64" List.empty) "i64" in
+    let d80f := mk_decl "monad_dl_call0_v" (List.cons "i64" List.empty) "i64" in
+    let d80g := mk_decl "monad_dl_call1_i" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let d80h := mk_decl "monad_dl_call1_s" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let d80i := mk_decl "monad_dl_call1_v" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let d80j := mk_decl "monad_dl_call1_sv" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     // `monad_ptr_minus_one` (runtime.c) -- `Ptr.minus_one`'s backing
     // function: no parameters, the fixed (void*)-1 word as i64.
     let d104 := mk_decl "monad_ptr_minus_one" List.empty "i64" in
@@ -1385,7 +1422,7 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d48, d49, d50, d51, d52, d53, d54, d55, d56,
         d57w, d57c, d57, d58, d59, d60, d61, d62, d63, d64,
         d65, d66, d66a, d67, d72,
-        d74, d76, d78, d79, d79c, d80, d81, d82, d83, d84, d85, d87,
+        d74, d76, d78, d79, d79c, d80, d80b, d80c, d80d, d80e, d80f, d80g, d80h, d80i, d80j, d80k, d81, d82, d83, d84, d85, d87,
         d88, d91, d91a, d92, d93, d94, d95, d96, d97, d98, d99, d99a, d99a1, d99b, d100, d101, d102, d103,
         d104, d105, d106, d107, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150, d_view_split,
@@ -1423,6 +1460,15 @@ def wasm_os_only_natives : List String := [
     "tcp_listen_on", "tcp_accept", "tcp_local_port",
     "stream_open", "stream_poll", "stream_seek", "stream_set_timeout", "term_ctl",
     "inotify_init", "inotify_add_watch", "inotify_rm_watch", "inotify_read",
+    // `std/dl.mo`: there is no `dlopen` in wasi-libc, and the module's
+    // externs (`dlopen`/`dlsym`/`dlclose`) would fail to LINK before any of
+    // these natives ran -- so the gate names them individually rather than
+    // letting a wasm program that merely imports `std::dl` die at `ld` with
+    // an undefined `dlopen`. `ptr_is_null` is deliberately NOT here: it is a
+    // comparison against zero with no OS dependency, and `Ptr` is in the
+    // prelude, so gating it would refuse `Ptr.is_null` in a portable program.
+    "dl_library_is_null", "dl_sym_is_null",
+    "dl_call0_i", "dl_call1_i", "dl_call1_s", "dl_call1_v", "dl_call1_sv", "dl_call0_v", "dl_call0_s",
 ]
 
 /// Natives whose C implementation needs `strtod`; the web profile is
@@ -1474,6 +1520,11 @@ def windows_os_only_natives : List String := [
     "tcp_connect_timeout", "tcp_listen", "tcp_listen_on", "tcp_accept", "tcp_local_port",
     "stream_open", "stream_poll", "stream_seek", "stream_set_timeout", "term_ctl",
     "inotify_init", "inotify_add_watch", "inotify_rm_watch", "inotify_read",
+    // `std/dl.mo`: Windows has no `dlopen` at all (`LoadLibrary`/
+    // `GetProcAddress` are the separate arm `dynamic-loading.md` Phase 1
+    // defers), so the same reasoning as the wasm list applies.
+    "dl_library_is_null", "dl_sym_is_null",
+    "dl_call0_i", "dl_call1_i", "dl_call1_s", "dl_call1_v", "dl_call1_sv", "dl_call0_v", "dl_call0_s",
 ]
 
 #[terminating]

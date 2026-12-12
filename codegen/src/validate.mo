@@ -46,7 +46,7 @@ use lib::natives {
     runtime_declarations, NativeAvailability, native_target_availability,
 }
 use lib::attrs {attr_target}
-use llvm::target {TargetKind}
+use llvm::target {TargetKind, CrateType}
 use lib::symbols {def_symbol_name, ends_with_main, name_path_to_str}
 use lang::name_text {unqualify_def_name, global_key_module_text}
 use lib::util {
@@ -561,28 +561,49 @@ def empty_entry_is_legitimate (kind : TargetKind) : Bool := match kind {
 }
 
 /// `kind`'s entry gate: a build needs a `main`, unless the target can link
-/// an exports-only module (see `empty_entry_is_legitimate`).
+/// an exports-only module (see `empty_entry_is_legitimate`), or unless the
+/// crate type has no entry point at all.
+///
+/// A `cdylib` is the second case: it is LOADED, not run, so demanding a
+/// `main` in it is the wrong question. It still has to export something
+/// (`any_def_is_export` below), because a shared object nothing can enter
+/// is not a library, it is a mistake.
 #[partial]
-pub def validate_has_main (kind : TargetKind) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
+pub def validate_has_main (kind : TargetKind) (crate : CrateType) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     let defs := extract_defs decl_list in
     if any_def_is_main defs
     then Result.ok decl_list
-    else if Bool.and (empty_entry_is_legitimate kind) (any_def_is_export defs)
+    else if Bool.and (Bool.or (empty_entry_is_legitimate kind) (Bool.not (CrateType.is_bin crate))) (any_def_is_export defs)
     then Result.ok decl_list
     else Result.err CodegenError.no_main
 
 #[partial]
-pub def validate_export_defs (kind : TargetKind) (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
+pub def validate_export_defs (kind : TargetKind) (crate : CrateType) (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     match kind {
-        TargetKind.native => Result.ok decl_list,
+        // A cdylib's exports ARE its surface -- that is what `dlsym` finds
+        // -- so the duplicate and dotted-name rules apply to it exactly as
+        // they do on web. A plain native `bin` keeps the historical
+        // "ignored attribute" behaviour, which is what makes a library
+        // declaring exports still testable natively.
+        TargetKind.native =>
+            if CrateType.is_bin crate then Result.ok decl_list
+            else export_check triple decl_list,
         TargetKind.wasi => Result.ok decl_list,
         TargetKind.web => export_check triple decl_list,
         // Windows exports a def's own code through the native path exactly as
         // the host does, so the web profile's JS-addressing rules (single
         // identifier segment, no dots, no `main`) do not apply.
-        TargetKind.windows => Result.ok decl_list,
+        TargetKind.windows =>
+            if CrateType.is_bin crate then Result.ok decl_list
+            else export_check triple decl_list,
     }
 
+/// `export_check` takes a `triple` but does not read it: every rule it
+/// enforces (duplicate names, a dotted name, an export called `main`, a
+/// bodyless export, an implicit parameter, a constraint) is
+/// ABI-independent, and the JS-single-segment concern lives in the wasm
+/// path elsewhere. Kept in the signature so a future target-specific rule
+/// has a place to key on without a second function.
 #[partial]
 def export_check (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     validate_with decl_list (find_export_msgs (extract_defs decl_list) List.empty List.empty)

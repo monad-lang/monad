@@ -187,6 +187,11 @@ const PURE_NATIVES: &[&str] = &[
   "ptr_null",
   // `Ptr.minus_one` (init/prelude.mo): the fixed (void*)-1 sentinel.
   "ptr_minus_one",
+  // `Ptr.is_null` (init/prelude.mo): a comparison, no effect. The Rust host
+  // has no dlopen (its FFI is the interpreter), so its `Ptr` values never
+  // come from a loader; `Ptr.null` is the only one it can spell, and that
+  // one answers `true`.
+  "ptr_is_null",
   // `ByteBuf.length` (std/bytebuf.mo): a registry lookup, no effect.
   "bytebuf_len",
   // `std/buf.mo`'s pure `Buf E` readers. The mutating members
@@ -579,6 +584,28 @@ pub fn exec_native(
     // sentinel (SQLite's SQLITE_TRANSIENT). It takes no input, so it
     // cannot turn caller data into an address.
     "ptr_minus_one" => Ok(Value::Lit(IrLit::Num(-1, NumSuffix::I64))),
+    // `std/dl.mo`'s loader natives. The Rust host has NO dlopen -- its FFI is
+    // the interpreter, which has no raw addresses (`std/cstring.mo`'s own
+    // doc comment says the same of `strlen`), so every one of these is a
+    // deliberate refusal rather than a fake answer. A `Dl.load` under
+    // `monad eval` therefore reports that the loader needs the compiled
+    // backend instead of handing back a handle that means nothing.
+    "dl_library_is_null" | "dl_sym_is_null" => Err(CoreEvalError::NativeArgError(
+      "std/dl is compiled-backend only: this interpreter has no dlopen".into(),
+    )),
+    "dl_call0_i" | "dl_call1_i" | "dl_call1_s" | "dl_call1_v" | "dl_call1_sv" | "dl_call0_v"
+    | "dl_call0_s" => Err(CoreEvalError::NativeArgError(
+      "std/dl is compiled-backend only: this interpreter cannot call through a symbol".into(),
+    )),
+    // `Ptr.is_null : Ptr -> Bool` (init/prelude.mo). The compiled backends
+    // compare the word against 0 in C; here a `Ptr` is its raw machine word,
+    // so the same comparison is an integer test. This is the ONLY null test
+    // Monad code has, because `Ptr` is `#[opaque]` with no `BEq` instance --
+    // `p == Ptr.null` is `no instance of BEq for Ptr`.
+    "ptr_is_null" => {
+      let raw = extract_int(&args[0])?;
+      make_bool(natives, raw == 0)
+    }
     // `std/bytebuf.mo`. Registry-id handles — see `bytebuf_alloc`'s own
     // doc comment. No `bytebuf_ptr` arm (this evaluator has no raw
     // address to hand out); the four `IO`-typed ones are not in

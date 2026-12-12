@@ -80,6 +80,7 @@ use weaver::procs {ProcEntry, Procs.list, Procs.kill}
 use weaver::logs {Logs.latest_path, Logs.tail, Logs.detect_crash}
 use weaver::trust {Trust.items, Trust.record_path, Trust.remember}
 use weaver::skills {Skill, SkillScan, Skills.discover, Skills.user_root, Skills.find, Skills.expand, Skills.listing, Skills.with_index}
+use weaver::plugins {PluginFile, PluginScan, Plugins.user_root, Plugins.discover, Plugins.describe, Plugins.reload_note}
 use weaver::plan_file {
     PlanRepo, PlanDoc, PlanEntry, PlanEntry.line, PlanFile.read, PlanFile.linked, PlanFile.link,
     PlanRepo.capture, PlanRepo.list, PlanRepo.list_all, PlanRepo.set_status, PlanRepo.add_session, Stored,
@@ -338,6 +339,7 @@ pub def command_table : BTreeMap String SlashCommand :=
             Pair.pair "/permissions" (SlashCommand.mk cmd_permissions),
             Pair.pair "/settings" (SlashCommand.mk cmd_settings),
             Pair.pair "/skills" (SlashCommand.mk cmd_skills),
+            Pair.pair "/plugins" (SlashCommand.mk cmd_plugins),
             Pair.pair "/plan" (SlashCommand.mk cmd_plan),
             Pair.pair "/plans" (SlashCommand.mk cmd_plans),
             Pair.pair "/provider" (SlashCommand.mk cmd_provider),
@@ -2562,7 +2564,7 @@ pub def Commands.system_prompt (st : WeaverState) (fs : List InstrFile) : String
 pub def Commands.builtin_names : List String :=
     ["/btw", "/budget", "/clear", "/compact", "/h", "/help", "/mcp", "/mode",
         "/model", "/name", "/describe", "/permissions", "/settings", "/skills",
-        "/plan", "/plans", "/provider", "/providers", "/q", "/quit", "/resume",
+        "/plan", "/plans", "/plugins", "/provider", "/providers", "/q", "/quit", "/resume",
         "/save", "/log", "/processes", "/tasks", "/procs", "/thinking",
         "/todos", "/tools", "/trust", "/memory"]
 
@@ -2587,6 +2589,36 @@ def skills_reload (st : WeaverState) : IO (Result WeaverError Effect) := do {
     respond st2 (String.concat (Skills.listing scan.skills scan.skipped (Commands.skill_clashes scan.skills))
         "\nreloaded into the system prompt (the prompt cache starts cold)")
 }
+
+/// `/plugins` lists what weaver found and what is mounted; `/plugins
+/// reload` rescans. The scan is the same trust-gated discovery the skills
+/// use, and the listing names WHY a project directory was skipped rather
+/// than going quiet -- "my plugin is not loading" is the question this
+/// answers.
+///
+/// Reload does not unmount: `dlclose` under a running command is the
+/// quiescence problem `dynamic-loading.md` Phase 3 names, and weaver cannot
+/// prove a plugin is not mid-turn. So a second `/plugins reload` reports
+/// what stays mounted instead of pretending to swap it.
+/// A `PluginFile`'s path. A named def rather than `fn pf => pf.path`: a
+/// field access on a lambda parameter types as an unknown record, which is
+/// the `cannot resolve { .. }` the checker reports.
+def plugin_path (pf : PluginFile) : String :=
+    let p : PluginFile := pf in
+    p.path
+
+def cmd_plugins (arg : String) (st : WeaverState) : IO (Result WeaverError Effect) :=
+    if Bool.and (Bool.not (String.is_empty arg)) (Bool.not (String.beq arg "reload"))
+    then IO.pure (Result.err (WeaverError.usage "/plugins [reload]"))
+    else do {
+        let root <- Plugins.user_root;
+        let scan <- Plugins.discover root st.place st.trusted;
+        let loaded : List String := List.map plugin_path scan.found;
+        let lines : List String := Plugins.describe scan loaded;
+        let body : String := String.concat_list (List.intercalate "\n"
+            (List.append lines (Plugins.reload_note loaded)));
+        respond st body
+    }
 
 /// `ss` as the session's skills, and its system prompt rebuilt.
 pub def Commands.with_skills (st : WeaverState) (ss : List Skill) : WeaverState :=

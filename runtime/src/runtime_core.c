@@ -1722,6 +1722,86 @@ int64_t monad_ptr_minus_one(void) {
     return -1;
 }
 
+/* `monad_ptr_is_null` -- `Ptr.is_null`'s backing function. `Ptr` is an
+   `#[opaque]` type with no `BEq` instance (`p == Ptr.null` is `no instance
+   of BEq for Ptr`), so this is the only null test Monad code has, and the
+   callers that need one (`std/dl.mo`: `dlsym` returns NULL on a miss,
+   `dlerror` returns NULL when there is no error, `dlopen` returns NULL on
+   failure) have no alternative. Returns plain 0/1 -- the `bool_result`
+   wrap kind, matching `monad_string_eq`'s convention, because a raw 0/1 is
+   not a valid `Bool` value on its own here. It takes a `Ptr` and compares
+   it with zero, so it cannot produce an address: AGENTS.md's "no general
+   pointer load/store" rule is about dereferencing, and this does not. */
+int64_t monad_ptr_is_null(rt_word p) {
+    return RT_PTR(p) == NULL ? 1 : 0;
+}
+
+/* ─── std/dl.mo -- the call-through bridges ────────────────────
+   A symbol resolved by `dlsym` is an address, and Monad has no way to
+   apply one: a Monad function value is a CLOSURE OBJECT (env pointer +
+   code pointer), which is not a C function pointer -- measured by handing
+   one to `qsort`, which called the env pointer and died with SIGSEGV.
+   Each function below is therefore one declared C signature: the fixed
+   arity is the honest cost of a vtable whose slots are known in advance
+   (`plans/implementations/pure-libdl.md`).
+
+   These are `RawIO` on the Monad side because the callee is arbitrary
+   code that may do anything, and the i64 words are the uniform native
+   convention: `dlsym`'s result arrives as the same boxed word a `Ptr`
+   travels as, so the cast back is `RT_PTR`.
+
+   Nothing here can forge an address from caller-supplied data. The
+   address comes from `dlsym` alone, and these functions neither produce
+   pointers nor dereference one (AGENTS.md, Memory Safety). */
+
+typedef int64_t (*monad_dl_fn0_i)(void);
+typedef char    *(*monad_dl_fn0_s)(void);
+typedef int64_t (*monad_dl_fn1_i)(int64_t);
+typedef int64_t (*monad_dl_fn1_s)(char *);
+typedef void    (*monad_dl_fn0_v)(void);
+typedef void    (*monad_dl_fn1_v)(int64_t);
+typedef void    (*monad_dl_fn1_sv)(char *);
+
+/* The two null tests. `Library`/`DlSym` are `#[opaque]`, so Monad has no
+   `BEq` instance for them; every one of `dlopen`, `dlsym` and `dlerror`
+   reports its "nothing" answer as NULL, so these are load-bearing rather
+   than conveniences. */
+int64_t monad_dl_library_is_null(rt_word handle) {
+    return RT_PTR(handle) == NULL ? 1 : 0;
+}
+int64_t monad_dl_sym_is_null(rt_word sym) {
+    return RT_PTR(sym) == NULL ? 1 : 0;
+}
+
+int64_t monad_dl_call0_i(rt_word f) {
+    return ((monad_dl_fn0_i) RT_PTR(f))();
+}
+int64_t monad_dl_call1_i(rt_word f, int64_t a) {
+    return ((monad_dl_fn1_i) RT_PTR(f))(a);
+}
+int64_t monad_dl_call1_s(rt_word f, rt_str a) {
+    return ((monad_dl_fn1_s) RT_PTR(f))(RT_PTR(a));
+}
+int64_t monad_dl_call0_v(rt_word f) {
+    ((monad_dl_fn0_v) RT_PTR(f))();
+    return 0;
+}
+int64_t monad_dl_call1_v(rt_word f, int64_t a) {
+    ((monad_dl_fn1_v) RT_PTR(f))(a);
+    return 0;
+}
+int64_t monad_dl_call1_sv(rt_word f, rt_str a) {
+    ((monad_dl_fn1_sv) RT_PTR(f))(RT_PTR(a));
+    return 0;
+}
+/* `Dl.call0_s`: a zero-argument slot returning a `char*`. The result is
+   handed back as the raw word so `CString.read` copies it; it is NOT
+   reinterpreted as an I64 count, which is why it has its own bridge rather
+   than a cast at the call site. */
+int64_t monad_dl_call0_s(rt_word f) {
+    return (int64_t)(intptr_t)((monad_dl_fn0_s) RT_PTR(f))();
+}
+
 /* ─── ByteBuf (`std/bytebuf.mo`) ─────────────────────────────────────
    A flat byte buffer the C FFI can address: `SSL_read`/`SSL_write`
    (motes/tls) take a `void*` plus a length, and no other `std/` type

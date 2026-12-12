@@ -1,0 +1,28 @@
+# The ABI contract algebra: what a compiled artifact's surface IS, described
+# structurally so a mismatch is detectable before a foreign call is made.
+#
+# `plans/implementations/abi-contract.md` owns the design. That plan proposed
+# `lang/src/contract.mo`; this mote is the same design in a LEAF package
+# instead, for one structural reason: `std::dl` has to compare a DSO's
+# contract at load time (`pure-libdl.md` Phase 2), and `std` cannot depend on
+# a `motes/` package without inverting the layering `sys/mote.toml` names.
+# A leaf mote below `std` cannot be reached from `std` either, so the split
+# is: this mote is PURE ALGEBRA (no IO, no dlopen, usable by the build cache
+# and by `monad check` with no loader in the picture at all), and the loader
+# that consumes it lives above `std` in `motes/dl`.
+#
+# `init` only, plus `std` for `Sha256.hash`. No `sys`, no natives of its own:
+# nothing here touches the operating system.
+[mote]
+name = "contract"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true

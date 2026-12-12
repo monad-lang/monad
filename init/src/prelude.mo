@@ -238,6 +238,16 @@ pub type Ptr { ptr_witness }
 #[native "ptr_null"]
 pub def Ptr.null : Ptr
 
+/// Is this the NULL pointer? `Ptr` is `#[opaque]`, so it has no `BEq`
+/// instance and `p == Ptr.null` is a type error; this is the only null
+/// test there is. It matters wherever a C API signals "nothing" with a
+/// NULL return rather than an error code — `dlsym` on a miss, `dlerror`
+/// when there is no error, `dlopen` on failure (`std/src/dl.mo`) — and a
+/// plain `memcmp(p, q, 0)` is NOT a substitute: it returns 0 for any two
+/// pointers, so it would answer `true` for every non-NULL one too.
+#[native "ptr_is_null"]
+pub def Ptr.is_null (p : Ptr) : Bool
+
 /// The fixed `(void*)-1` sentinel (SQLite's `SQLITE_TRANSIENT` is one
 /// user). It takes no input, so unlike a general I64-to-Ptr conversion it
 /// cannot produce an arbitrary address.

@@ -1,0 +1,48 @@
+# The dynamic loader: `plans/implementations/pure-libdl.md`.
+#
+# WHY THIS MOTE EXISTS, given `std/src/dl.mo` already has the primitives. The
+# typed surface (`SymSignature A`, `Sym A`, `Dl.lookup`) has to compare a DSO's
+# recorded contract before it hands out a symbol (`pure-libdl.md` Phase 2), and
+# the contract algebra lives in a `motes/` package. `std` cannot depend on a
+# `motes/` package -- it is the OS floor every mote sits on (`sys/mote.toml`:
+# "std, build and monadup depend on it and none of them may depend on motes/")
+# -- so the typed layer goes ABOVE `std`, here, and `std::dl` keeps owning the
+# four `#[extern "c"]` declarations and the raw call-through natives.
+#
+# The split, stated plainly:
+#
+#   std/src/dl.mo     the C surface: dlopen/dlsym/dlerror/dlclose, the opaque
+#                     `Library`/`DlSym` handles, the null tests, the six
+#                     `Dl.call*` bridges, and `Result`-returning load/symbol/
+#                     close. NOTHING here knows what a symbol's signature is.
+#   motes/dl          the TYPED layer: `SymSignature A` (the type-level claim),
+#                     `Sym A` (a symbol carrying it), `Dl.lookup` (which checks
+#                     the DSO's contract before returning), and the `Load`
+#                     state machine with its capability struct.
+#
+# Compiled backend only, transitively: `std::dl` is `#[extern "c"]` plus
+# natives, and the Rust host has neither.
+[mote]
+name = "dl"
+version = "0.1.0"
+edition = "2026"
+
+[lib]
+path = "src/lib.mo"
+
+[dependencies.init]
+workspace = true
+
+[dependencies.std]
+workspace = true
+
+[dependencies.contract]
+workspace = true
+
+# `dlopen` and friends live in libdl on glibc before 2.34; on newer glibc they
+# are in libc and `-ldl` is a harmless stub. Declaring it here rather than
+# adding it to `llvm/src/link.mo` follows the "a library is a build fact about
+# the PACKAGE" rule `motes/ffi_example` documents -- and it is what makes
+# `monad test motes/dl` link at all.
+[link]
+libs = ["dl"]

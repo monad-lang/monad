@@ -190,3 +190,43 @@ def test_get_on_built_strings : Bool :=
 //
 // which is `validate_no_unwired_natives` doing its job. Run
 // `monad test init/src/string_byte_at_tests.mo` after a rebuild to flip them.
+
+// ── String.ends_with ─────────────────────────────────────────────────────
+//
+// These pin a REAL BUG, not a hypothetical one. `ends_with` used to be
+// `starts_with (reverse suffix) (reverse s)`, and `String.reverse` was declared
+// later in this file and left private -- so `ends_with` returned `false` for
+// EVERY input, `ends_with "" "abc"` included. Nothing caught it because the one
+// suite that covers it (`slow_tests/src/codegen_wired_natives_e2e_tests.mo`)
+// does not currently elaborate, so its `ends_with` assertions have not run.
+//
+// Measured before the fix: `String.ends_with "\n" "abc\n"` = `false`.
+
+#[test]
+def test_ends_with_matches_a_suffix : Bool :=
+    String.ends_with "cli/src/main.mo" ".mo"
+
+#[test]
+def test_ends_with_rejects_a_non_suffix : Bool :=
+    Bool.not (String.ends_with "lang/src/main.rs" ".mo")
+
+#[test]
+def test_ends_with_empty_suffix_is_true : Bool :=
+    String.ends_with "anything" ""
+
+#[test]
+def test_ends_with_a_suffix_longer_than_the_subject : Bool :=
+    Bool.not (String.ends_with "ab" "abc")
+
+#[test]
+def test_ends_with_a_whole_string : Bool :=
+    String.ends_with "abc" "abc"
+
+/// The case the contract format needed: a NEWLINE suffix.
+#[test]
+def test_ends_with_a_newline : Bool :=
+    String.ends_with "line\n" "\n"
+
+#[test]
+def test_ends_with_empty_subject : Bool :=
+    Bool.and (String.ends_with "" "") (Bool.not (String.ends_with "" "a"))

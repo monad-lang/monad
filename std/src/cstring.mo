@@ -32,10 +32,21 @@ def cstring_memcpy (dst : Ptr) (src : Ptr) (n : I64) : RawIO Ptr
 with CString {
     /// Copy a NUL-terminated C string into a Monad `String`.
     ///
-    /// The pointer is read twice (length, then copy). `Ptr` has no `Copy`
-    /// instance and its referent is foreign-owned, so the second read goes
-    /// through a `let` alias of the same owner rather than a duplicate.
-    pub def read (p : Ptr) : IO String := CString.read_shared p
+    /// A NULL `p` is `""`, not a crash. `strlen(NULL)` is undefined
+    /// behaviour -- measured as a SIGSEGV -- and a NULL return is the
+    /// normal "nothing" answer from several C APIs this is used on:
+    /// `dlerror` returns NULL whenever there is no error, and `dlsym`
+    /// returns NULL on a miss. Guarding here rather than at every call
+    /// site is what makes `CString.read (dlerror)` safe.
+    ///
+    /// The pointer is read twice (the guard, then length and copy), so
+    /// the reads go through a `let` alias of the same owner rather than
+    /// a duplicate: `Ptr` has no `Copy` instance and its referent is
+    /// foreign-owned either way.
+    pub def read (p : Ptr) : IO String := do {
+        let src := p;
+        if Ptr.is_null src then IO.pure "" else CString.read_shared src
+    }
 
     def read_shared (p : Ptr) : IO String := do {
         let src := p;
@@ -44,7 +55,19 @@ with CString {
     }
 
     /// Copy exactly `n` bytes (may contain NULs) into a Monad `String`.
+    ///
+    /// A NULL `p`, or `n < 1`, is `""` -- `memcpy` from NULL is as
+    /// undefined as `strlen` from it, and this is the `dlsym`-on-a-miss
+    /// shape (`CString.read_n sym n` for a symbol whose contract said it
+    /// returns bytes).
     pub def read_n (p : Ptr) (n : I64) : IO String := do {
+        let src := p;
+        if Bool.or (Ptr.is_null src) (n < 1)
+        then IO.pure ""
+        else CString.read_n_ok src n
+    }
+
+    def read_n_ok (p : Ptr) (n : I64) : IO String := do {
         let buf <- ByteBuf.alloc n;
         let bs := buf;
         let _ <- IO.mk (cstring_memcpy (ByteBuf.ptr (bs)) p n);
@@ -53,9 +76,13 @@ with CString {
         return s
     }
 
-    /// Copy exactly `n` bytes into a `List U8`; `n` may be zero.
+    /// Copy exactly `n` bytes into a `List U8`; `n` may be zero, and a
+    /// NULL `p` is the empty list (same reason as `read_n`).
     pub def bytes (p : Ptr) (n : I64) : IO (List U8) := do {
-        if n < 1 then return List.empty else CString.bytes_n p n
+        let src := p;
+        if Bool.or (Ptr.is_null src) (n < 1)
+        then return List.empty
+        else CString.bytes_n src n
     }
 
     def read_or_empty (p : Ptr) (n : I64) : IO String :=

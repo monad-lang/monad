@@ -46,7 +46,7 @@ use lib::natives {
     native_op_table, native_runtime_fn_name, runtime_declarations,
     runtime_declarations_for, runtime_declarations_for_with_ownership,
 }
-use llvm::target {TargetKind}
+use llvm::target {TargetKind, CrateType}
 use lib::decls {
     build_def_name_map, def_name_str, export_names,
     elim_inductives, export_pairs, export_roots, extract_classes, extract_defs, extract_inductives,
@@ -7260,8 +7260,19 @@ def checked_table_gate (table : Result String Checked.Table) : Result CodegenErr
 /// header records and therefore what llc compiles for when the caller
 /// passes no `-mtriple`.
 #[partial]
-pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) := do {
-    let r <- compile_loaded_program loaded verbose source_path triple Option.none Option.none true;
+pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) :=
+    compile_loaded_modules_to_ir_for_crate loaded verbose source_path triple CrateType.bin
+
+/// `compile_loaded_modules_to_ir_with_debug` for a build whose crate type
+/// is not `bin`. The crate type reaches codegen for exactly one decision:
+/// whether an `#[export "c"]` def is a reachability ROOT and gets a
+/// plain-name thunk (`compile_loaded_program`'s `export_roots_`/
+/// `shim_pairs`). A `cdylib` needs both or `dlsym` finds nothing; a `bin`
+/// keeps the historical behaviour, so this is the only caller that passes
+/// anything but `CrateType.bin`.
+#[partial]
+pub def compile_loaded_modules_to_ir_for_crate (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) (crate : CrateType) : IO (Result CodegenError LLVMModule) := do {
+    let r <- compile_loaded_program loaded verbose source_path triple Option.none Option.none true crate;
     return (match r {
         Result.ok prog => Result.ok prog.module_,
         Result.err e => Result.err e,
@@ -7426,7 +7437,7 @@ def native_triple (triple : String) : Bool :=
 #[partial]
 pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
     (source_path : Option String) (triple : String) (kernel_dir : Option Path)
-    (gpu_chip_flag : Option String) (no_kernel_cache : Bool) : IO (Result CodegenError CompiledProgram) := do {
+    (gpu_chip_flag : Option String) (no_kernel_cache : Bool) (crate : CrateType) : IO (Result CodegenError CompiledProgram) := do {
     let total_start : I64 <- Bench.now;
 
     let all_mods := get_loaded_all loaded;
@@ -7528,12 +7539,18 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             // identifier, not on a parenthesised call result.
             let main_mi : ModuleInfo := get_loaded_main loaded;
             let main_root : String := qualified_def_name_str main_mi.path (bare_npath "main");
-            // `#[export "c"]` defs are entered from JS, not from `main`, so they are
-            // extra roots -- and only on the web profile, where an export is a real
-            // thing. On every other target the attribute is ignored: a library that
-            // declares exports must still be testable natively.
+            // `#[export "c"]` defs are entered from OUTSIDE, never from
+            // `main`, so they are extra reachability roots. `main` does not
+            // call an export, so without this the def is filtered out before
+            // codegen and the export does not exist at all.
+            //
+            // Two conditions, not one. The web profile has always needed
+            // it; a `cdylib` needs it for the same reason and its absence
+            // was a measured gap -- an exported def in a native build was
+            // both filtered out here AND emitted only under its qualified
+            // symbol, so `nm` found nothing a `dlsym` could use.
             let export_roots_ : List String :=
-            if String.beq (TargetKind.name (TargetKind.of_triple triple)) "web"
+            if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
             then export_roots dispatched_decls
             else List.empty;
             let root_list : List String := List.cons main_root export_roots_;
@@ -7592,13 +7609,13 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                     // (`validate_has_main`'s own doc comment). Chained through
                     // `gate_then` rather than nested, to keep this already-deep
                     // chain flat.
-                    match gate_then (validate_has_main (TargetKind.of_triple triple) reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
+                    match gate_then (validate_has_main (TargetKind.of_triple triple) crate reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
                         Result.err e => do {
                             if verbose then do { fail_line ("FAILED at stage: validate_has_main/validate_native_target_availability (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                             return (Result.err e)
                         },
                         Result.ok _ =>
-                        match validate_export_defs (TargetKind.of_triple triple) triple reachable_decls {
+                        match validate_export_defs (TargetKind.of_triple triple) crate triple reachable_decls {
                             Result.err e => do {
                                 if verbose then do { fail_line ("FAILED at stage: validate_export_defs (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                                 return (Result.err e)
@@ -7644,10 +7661,14 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                             compile_db_module_ownership reachable_decls ownership
                                                 (List.map (fn (k : CompiledKernel) => CompiledKernel.entry k) kernels)
                                                 source_path debug_files triple;
-                                        // The thunks the `--export=` flags name (web only, the
-                                        // same condition the roots used above).
+                                        // The thunks an exporter names: the SAME two
+                                        // conditions the reachability roots above use, so a
+                                        // def that survived the filter always gets its plain
+                                        // symbol. On web it is `--export=`; on a cdylib it is
+                                        // what `dlsym` finds, since an exported def otherwise
+                                        // emits only under `module::name`.
                                         let shim_pairs : List (Pair String String) :=
-                                        if String.beq (TargetKind.name (TargetKind.of_triple triple)) "web"
+                                        if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
                                         then export_pairs dispatched_decls
                                         else List.empty;
                                         let mod_ : LLVMModule := add_export_shims shim_pairs mod_raw;

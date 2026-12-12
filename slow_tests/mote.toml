@@ -33,6 +33,15 @@ workspace = true
 [dependencies.parsec]
 workspace = true
 
+# The ABI-contract algebra and the typed loader. `codegen_dl_typed_e2e_tests.mo`
+# builds a real `.so`, hands it a contract rendered by `Contract.render`, and
+# drives `Dl.mount`/`Dl.lookup`/`Sym.call1_i` against it -- so both motes are real
+# inputs to this suite, not test scaffolding.
+[dependencies.contract]
+workspace = true
+[dependencies.dl]
+workspace = true
+
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default
 # (no table) is `mode = "error"`. See plans/type-system/quantitative-types.md.
