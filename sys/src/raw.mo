@@ -60,6 +60,17 @@ pub type Dir {
     dir_witness
 }
 
+/// A `Dir` is an opaque DESCRIPTOR: the value IS the open stream, so
+/// duplicating it names the SAME one. That is the category `FdStream`,
+/// `Child`, `ByteBuf` and `Channel` are already in (`std/src/stream.mo`,
+/// `std/src/process.mo`, `init/src/bytebuf.mo`), and it is what makes
+/// `Sys.list_dir`'s "iterate, then close" expressible: those are two uses of
+/// one binder, and under memory-rules M1 that needs the handle to be `Copy`.
+/// The close CONSUMES the stream at run time; a stale copy is not readable.
+pub instance Copy Dir {
+    def copy (d : Dir) : Pair Dir Dir := Pair.pair d d
+}
+
 /// `opendir(path)`; the ok payload is the stream.
 #[native "sys_dir_open"]
 def sys_dir_open (path : String) : RawIO (Result I64 Dir)

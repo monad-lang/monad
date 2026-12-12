@@ -9,6 +9,11 @@
 ///   - list_show helper (explicit show function, for concrete call sites)
 
 use lib::show {Show}
+/// `View.clone` is the one gated escape from a `View`: `Shared`'s constructor
+/// takes a view (`of_view`), so reading a `Shared`'s payload — which a
+/// comparator must do, and which `Shared`'s `[Copy A]`-free `Copy` instance is
+/// sound for — goes through it.
+use init::view {View, View.call2}
 
 pub class Show A {
     def show : A -> String
@@ -168,6 +173,36 @@ pub def List.filter_map {A : Type} {B : Type} (f : A -> Option B) (xs : List A) 
 pub def List.contains_by {A : Type} (eq : A -> A -> Bool) (target : A) (xs : List A) : Bool :=
     List.any (fn x => eq target x) xs
 
+/// `contains_by` with the predicate as a VIEW, called rather than extracted.
+/// Used where a comparator must be read many times but cannot be `Copy`.
+///
+/// `target` is compared against EVERY element, so it is read many times: it
+/// travels as a `Shared` (whose `Copy` is unconditional) and each comparison
+/// reads a view of it.
+pub def List.contains_shared {A : Type} (eq : View (A -> A -> Bool)) (target : A) (xs : List A) : Bool :=
+    List.any_shared eq (Shared.of target) xs
+
+def List.any_shared {A : Type} (eq : View (A -> A -> Bool)) (target : Shared A) (xs : List A) : Bool :=
+    match xs {
+        List.empty => false,
+        // The comparator and the target are both views, so BOTH are read by
+        // calling: `View.call2v` extracts them in C and nothing is duplicated
+        // in source, which is what keeps a non-`Copy` target lawful.
+        List.cons x rest => List.any_shared_step eq (match target { of_view tv => tv }) x rest,
+    }
+
+def List.any_shared_step {A : Type} (eq : View (A -> A -> Bool)) (tv : View A) (x : A) (rest : List A) : Bool :=
+    if View.call2v eq tv x then true else List.any_shared_view eq tv rest
+
+/// Tail of `any_shared` with the target already a view, so the wrapper's
+/// payload is not re-matched on every step.
+def List.any_shared_view {A : Type} (eq : View (A -> A -> Bool)) (tv : View A) (xs : List A) : Bool :=
+    match xs {
+        List.empty => false,
+        List.cons x rest =>
+            if View.call2v eq tv x then true else List.any_shared_view eq tv rest,
+    }
+
 /// Join string pieces with a separator between them.
 /// Replaces 28 hand-rolled `*_rest` joiner pairs across 9 `lang/` files.
 pub def List.intercalate (sep : String) (xs : List String) : String :=
@@ -187,10 +222,12 @@ def List.intercalate_rest (sep : String) (xs : List String) : String :=
 
 /// Drop later duplicates, keeping the first occurrence (left-biased).
 /// Replaces `union_ids`/`dedup_idents`/`dedup_funcs_by_name`.
+///
 pub def List.dedup_by {A : Type} (eq : A -> A -> Bool) (xs : List A) : List A :=
-    // The predicate travels as a `Shared` wrapper for the same reason
-    // `List.sort_by` does: `Shared A` is `Copy` regardless of `A`, and matching
-    // it views the payload rather than duplicating a closure.
+    // The predicate travels as a `Shared` because the membership test reads it
+    // once per element. Reading it does NOT extract the closure: the view is
+    // CALLED (`View.call2`), which needs no `Copy` — so a function type, which
+    // is never `Copy`, still works.
     List.dedup_by_go (Shared.of eq) xs (List.empty : List A)
 
 /// `seen` is OWNED and threaded: the membership test reads it through a local
@@ -206,13 +243,16 @@ def List.dedup_by_go {A : Type} (eq : Shared (A -> A -> Bool)) (xs : List A) (se
     }
 
 /// One element of `dedup_by_go`: test it against `seen`, then recurse.
+///
+/// The comparator arrives as a VIEW and is CALLED (`View.call2`), which reads
+/// the closure without extracting it — so a function type needs no `Copy` and
+/// the view is never duplicated.
 #[terminating]
 def List.dedup_one {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : List A)
     (seen : List A) : List A :=
     let src := a in
-    let f : A -> A -> Bool := match eq { of g => g } in
     let sh := seen in
-    let dup : Bool := List.contains_by f src sh in
+    let dup : Bool := List.contains_shared (match eq { of_view v => v }) src sh in
     List.dedup_decide eq dup tail sh src
 
 /// The branch of `dedup_one`; `dup` is already decided and `src` is the owner.
@@ -277,13 +317,14 @@ def test_dedup_by : Bool :=
 /// equal elements keep their relative order. The comparator is explicit for
 /// the same reason `contains_by`/`dedup_by` take one -- class-based dispatch
 /// is runtime-only and unreliable inside recursive self-hosted code.
+///
+/// The comparator travels as a `Shared`, which is `Copy` regardless of `A` —
+/// exactly what a merge sort needs, since both recursive halves and the merge
+/// read it. Reading it does NOT extract the closure: the view is CALLED
+/// (`View.call1`/`View.call2` in `init/src/view.mo`), which needs no `Copy`.
+/// That is why a function type, which is never `Copy`, still works here.
 #[partial]
 pub def List.sort_by {A : Type} (lt : A -> A -> Bool) (xs : List A) : List A :=
-    // The comparator travels as a `Shared` WRAPPER. `Shared A` is `Copy`
-    // regardless of `A`, which is exactly what a merge sort needs: two recursive
-    // halves both carry the comparator, and a bare function type has no `Copy`.
-    // The wrapper is sound here because `Shared.get` no longer exists -- matching
-    // it yields a VIEW of the payload, so no closure is ever duplicated.
     List.sort_by_go (Shared.of lt) xs
 
 #[partial]
@@ -318,22 +359,24 @@ def List.split_halves_go {A : Type} (rest : List A) (right : List A) (left : Lis
     }
 
 /// Merge two sorted lists; a tie keeps the LEFT element first (stability).
+///
+/// The comparator arrives as a VIEW and is CALLED, so it is read any number of
+/// times without being extracted or duplicated.
 #[partial]
 def List.merge_by {A : Type} (lt : Shared (A -> A -> Bool)) (left : List A) (right : List A) : List A :=
-    // Bind the callee to a local: a local used as the callee is the shape the
-    // self-hosted backend compiles, and matching the wrapper VIEWS the payload.
-    let f : A -> A -> Bool := match lt { of g => g } in
+    List.merge_by_go (match lt { of_view v => v }) left right
+
+#[partial]
+def List.merge_by_go {A : Type} (lt : View (A -> A -> Bool)) (left : List A) (right : List A) : List A :=
     match left {
         List.empty => right,
         List.cons x xs =>
             match right {
                 List.empty => List.cons x xs,
                 List.cons y ys =>
-                    let sx := x in
-                    let sy := y in
-                    if f (sy) (sx)
-                    then List.cons (sy) (List.merge_by lt (List.cons (sx) xs) ys)
-                    else List.cons (sx) (List.merge_by lt xs (List.cons (sy) ys)),
+                    if View.call2 lt y x
+                    then List.cons y (List.merge_by_go lt (List.cons x xs) ys)
+                    else List.cons x (List.merge_by_go lt xs (List.cons y ys)),
             },
     }
 

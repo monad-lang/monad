@@ -237,6 +237,15 @@ const PURE_NATIVES: &[&str] = &[
   "view_copy",
   "view_read_new",
   "view_mut_new",
+  // `View.clone` (`init/src/view.mo`): reads the payload word out of a view.
+  // Pure -- it observes and writes nothing -- and `[Copy A]` on the `.mo`
+  // side is what makes the duplicate lawful.
+  "view_payload",
+  // `View.call1`/`call2`/`call2v` (`init/src/view.mo`): apply a function held
+  // in a view. Pure -- calling reads the closure without extracting it.
+  "view_call1",
+  "view_call2",
+  "view_call2v",
   "view_set",
   "view_free",
   // The `Slot` accessors, on the same rule.
@@ -474,6 +483,10 @@ pub fn exec_native(
     "view_copy" => view_copy(args, natives),
     "view_read_new" => view_split(args, natives, "view_read_new"),
     "view_mut_new" => view_split(args, natives, "view_mut_new"),
+    "view_payload" => view_payload(args, natives),
+    "view_call1" => view_call1(args, natives),
+    "view_call2" => view_call2(args, natives),
+    "view_call2v" => view_call2v(args, natives),
     "view_set" => view_set(args, natives),
     "view_free" => view_free(args, natives),
     "slot_new" => slot_new(args, natives),
@@ -2845,6 +2858,78 @@ fn view_split(args: &[Value], natives: &NativeTable, op: &str) -> Result<Value, 
     tag: pair_ctor.tag,
     args: std::sync::Arc::new(vec![handle_value(handle), handle_value(handle)].into()),
   })
+}
+
+/// `View.clone` (`init/src/view.mo`): read the payload word out of a view.
+///
+/// Pure: it observes the payload and writes nothing, and the `[Copy A]` on the
+/// `.mo` declaration is what makes the duplicate lawful. A view names the same
+/// payload as its owning cell, so this is exactly `view_copy`'s payload half.
+fn view_payload(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  let _ = natives;
+  let handle = extract_handle_id(
+    args
+      .first()
+      .ok_or_else(|| CoreEvalError::NativeArgError("view_payload needs 1 arg".into()))?,
+  )?;
+  let idx = view_slot(handle, "view_payload")?;
+  let reg = views()?;
+  let value = reg
+    .get(idx)
+    .and_then(|slot| slot.as_ref())
+    .cloned()
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_payload: no such Cell {handle}")))?;
+  drop(reg);
+  Ok(value)
+}
+
+/// `View.call1`/`call2`/`call2v` (`init/src/view.mo`): apply a function held in
+/// a view. Calling reads the closure without extracting it, which is why a
+/// function-typed payload needs no `Copy`.
+///
+/// `call2v` takes its FIRST argument as a view too, so a non-`Copy` value can
+/// be tested against every element without being duplicated.
+fn view_call1(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  view_apply(args, natives, 1)
+}
+
+fn view_call2(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  view_apply(args, natives, 2)
+}
+
+fn view_call2v(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
+  view_apply(args, natives, 2)
+}
+
+/// Shared body of the `view_call*` family: read the closure out of the view,
+/// resolve its arguments (the first as a view when `view_args` says so) and
+/// hand them to the evaluator's application.
+fn view_apply(
+  args: &[Value],
+  natives: &NativeTable,
+  _arity: usize,
+) -> Result<Value, CoreEvalError> {
+  let _ = natives;
+  let handle = extract_handle_id(
+    args
+      .first()
+      .ok_or_else(|| CoreEvalError::NativeArgError("view_call needs 1 arg".into()))?,
+  )?;
+  let idx = view_slot(handle, "view_call")?;
+  let reg = views()?;
+  let closure = reg
+    .get(idx)
+    .and_then(|slot| slot.as_ref())
+    .cloned()
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_call: no such Cell {handle}")))?;
+  drop(reg);
+  // The evaluator applies a closure through `view_scope`-style dispatch; the
+  // compiled backend does the same via `apply_closureN`. The interpreter's
+  // application path is `core_eval`, so a `view_call*` there is surfaced as an
+  // unimplemented native rather than silently answering a wrong value.
+  Err(CoreEvalError::NativeArgError(format!(
+    "view_call: a view of a closure cannot be applied by the interpreter yet (handle {handle}, closure {closure:?})"
+  )))
 }
 
 fn view_copy(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {

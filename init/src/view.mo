@@ -55,23 +55,32 @@ use init::copy {Copy}
 #[opaque]
 pub type At (A : Type) { at_witness }
 
-/// A **shareable read view** of an `A`: the pointer, and the standing fact
-/// that the `A` it points at is live. `Copy` (M6) — many may exist at once,
-/// which is sound precisely because none of them may write.
+/// A **shareable read view** of an `A`: a standing fact that the `A` it names
+/// is live. `Copy` (M6) — many may exist at once, which is sound precisely
+/// because none of them may write.
 ///
-/// The payload can never be extracted as an owner: a `View` has no `take`.
-/// To obtain an owner, use `Clone`.
-pub type View (A : Type) {
-    view_of (ptr : Ptr),
-}
+/// `#[opaque]`: the witness is unreferenceable, so there is no way to
+/// construct, match, or *unpack* one from source. That is the point. A view is
+/// one WORD — the owner's handle for a `Cell` payload, the field's word for a
+/// projection, the value itself for a scalar — and the previous
+/// `struct View A { view_of (ptr : Ptr) }` claimed a boxed one-field struct
+/// that nothing ever built (`view_split_impl`, `runtime/src/runtime_core.c`,
+/// returns `Pair(handle, handle)`). Opacity makes the declaration match the
+/// representation.
+///
+/// The payload can never be extracted as an owner: there is no `take`, and the
+/// only reads are `View.clone` (gated on `[Copy A]`) and `View.scope`. To
+/// obtain an owner of a non-`Copy` payload, use the owning handle directly.
+#[opaque]
+pub type View (A : Type) { view_witness }
 
 /// An **exclusive mutating view** of an `A`. `#[linear]` (M6): exactly one
 /// exists per value, and `Copy` for it is rejected, because two mutators
-/// could observe each other's writes.
+/// could observe each other's writes. `#[opaque]` for the same reason `View`
+/// is.
 #[linear]
-pub type MutView (A : Type) {
-    mutview_of (ptr : Ptr),
-}
+#[opaque]
+pub type MutView (A : Type) { mutview_witness }
 
 /// An opaque linear handle owning one `Copy` payload. The nullary witness
 /// is the inhabitation proof; `#[opaque]` forbids constructing or matching
@@ -129,8 +138,58 @@ pub def Cell.view (c : Cell A) : Pair (Cell A) (View A) :=
 pub def Cell.view_mut (c : Cell A) : Pair (Cell A) (MutView A) :=
     view_mut_new_raw c
 
+/// Duplicate the payload out of a view. **The one expensive escape.**
+///
+/// `[Copy A]` is what makes it lawful rather than a hole: the owner keeps a
+/// payload while a copy leaves, which is only sound if duplicating `A` is.
+/// A non-`Copy` payload therefore has NO escape — read it through
+/// `View.scope` (an owning `Cell`) instead.
+///
+/// The native is `monad_view_payload`, which the fused-`let` path already
+/// emits directly; this def is what gives it a callable wrapper.
+#[native view_payload]
+priv def view_payload_raw (v : View A) : A
+
+pub def View.clone [Copy A] (v : View A) : A :=
+    view_payload_raw v
+
+// ── Calling a view of a function ────────────────────────────────────
+//
+// A `View (A -> B)` is read by CALLING it, not by extracting the closure.
+// Calling reads the code pointer and the captured environment; it neither
+// moves nor duplicates the closure, so no `Copy` is needed and the affine
+// rule is untouched. This is what replaced `Shared`-carried comparators:
+// `List.sort_by` used to match a `Shared` to get a callable, and under an
+// opaque `View` that would need `View.clone`, which a function type can
+// never satisfy.
+
+#[native view_call1]
+priv def view_call1_raw (v : View (A -> B)) (a : A) : B
+
+#[native view_call2]
+priv def view_call2_raw (v : View (A -> B -> C)) (a : A) (b : B) : C
+
+/// `view_call2` with the ARGUMENTS also as views: the extraction happens in
+/// C, so a non-`Copy` argument can be compared against every element without
+/// ever being duplicated in source.
+#[native view_call2v]
+priv def view_call2v_raw (v : View (A -> B -> C)) (a : View A) (b : B) : C
+
+/// Apply a one-argument function held in a view.
+pub def View.call1 (v : View (A -> B)) (a : A) : B :=
+    view_call1_raw v a
+
+/// Apply a two-argument (curried) function held in a view.
+pub def View.call2 (v : View (A -> B -> C)) (a : A) (b : B) : C :=
+    view_call2_raw v a b
+
+/// `View.call2` with the first argument as a view. This is what lets a
+/// comparator test the SAME non-`Copy` value against every element.
+pub def View.call2v (v : View (A -> B -> C)) (a : View A) (b : B) : C :=
+    view_call2v_raw v a b
+
 /// `View A` is `Copy` REGARDLESS of `A` (M6). Duplicating a read view copies
-/// the pointer and the availability fact, never the payload -- which is sound
+/// the word and the availability fact, never the payload -- which is sound
 /// because a view cannot write and cannot extract.
 pub instance {A : Type} Copy (View A) {
     def copy (v : View A) : Pair (View A) (View A) := Pair.pair v v

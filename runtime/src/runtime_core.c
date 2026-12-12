@@ -772,6 +772,36 @@ static rt_word view_scope_impl(rt_word handle, rt_word f) {
     return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
 }
 
+/* Applying a function held in a view (`View.call1`/`View.call2`,
+   `init/src/view.mo`). A `View (A -> B)`'s payload word IS the closure, so
+   this is `view_payload_impl` followed by the ordinary apply. The view is
+   never extracted -- calling reads the code pointer and the captured
+   environment without moving or duplicating the closure, which is why this
+   needs no `Copy` and touches no affine budget. */
+static rt_word view_call1_impl(rt_word handle, rt_word a0) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(c->payload), (int64_t)(intptr_t)a0);
+}
+
+static rt_word view_call2_impl(rt_word handle, rt_word a0, rt_word a1) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure2_impl(RT_PTR(c->payload), (int64_t)(intptr_t)a0, (int64_t)(intptr_t)a1);
+}
+
+/* `View.call2v`: both the function and its first argument are views, so both
+   are extracted here. This is what lets a comparator be applied to the SAME
+   non-`Copy` value against every element. */
+static rt_word view_call2v_impl(rt_word handle, rt_word a0, rt_word a1) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    CellObj* a = cell_of(a0);
+    if (!a) return 0;
+    return (rt_word)(intptr_t)apply_closure2_impl(RT_PTR(c->payload),
+        (int64_t)(intptr_t)a->payload, (int64_t)(intptr_t)a1);
+}
+
 static rt_word view_set_impl(rt_word handle, rt_word v) {
     CellObj* c = cell_of(handle);
     if (!c) return 0;
@@ -2108,6 +2138,9 @@ rt_word monad_array_get_or(rt_word a, int64_t i, rt_word fallback) {
 }
 rt_word monad_array_with(rt_word a, int64_t i, rt_word v) { return monad_array_with_impl(a, i, v); }
 rt_word monad_array_set_in_place(rt_word a, int64_t i, rt_word v) { return monad_array_set_in_place_impl(a, i, v); }
+rt_word monad_view_call1(rt_word handle, rt_word a0) { return view_call1_impl(handle, a0); }
+rt_word monad_view_call2(rt_word handle, rt_word a0, rt_word a1) { return view_call2_impl(handle, a0, a1); }
+rt_word monad_view_call2v(rt_word handle, rt_word a0, rt_word a1) { return view_call2v_impl(handle, a0, a1); }
 rt_word monad_array_freeze(rt_word b) { return monad_array_freeze_impl(b); }
 
 rt_word monad_io_pure(int64_t a) { return monad_io_pure_impl(a); }
