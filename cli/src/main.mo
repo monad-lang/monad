@@ -94,7 +94,7 @@ use lib::cli_spec {*}
 // `--verbose` stage/module trace and the colored finish/failure lines
 // (`std/src/log.mo` -- its own header documents the gating rules).
 use std::log {fail_line, ok_line, stage}
-// The shared evaluator (`monad eval`'s filesystem entry). The recipe itself
+// The plan evaluator (`monad eval`'s filesystem entry). The recipe itself
 // lives in `eval::run`, used by the /try engine and `monad repl` too.
 use eval::file {Eval.run_file}
 // The REPL's session core: classification, persistent declarations and
@@ -1296,8 +1296,22 @@ def script_settle (w : Watch) : IO Unit := do {
 def script_watch_loop (w : Watch) (owner : String) (src : String) (out_name : Path)
     (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool)
     (spec : TargetSpec) (program_args : List String) (child : Option Child) : IO I64 := do {
-    let got <- Watch.drain (w) 1000 50;
+    // `Watch.drain` returns the batch AND the handle it consumed, so the loop
+    // threads `w1` on rather than reusing `w`.
+    let got <- Watch.drain w 1000 50;
     match got {
+        Pair.pair r w1 =>
+            script_watch_got w1 r owner src out_name target_dir_flag verbose debug no_cache
+                spec program_args child,
+    }
+}
+
+#[terminating]
+def script_watch_got (w : Watch) (r : Result StreamError WatchBatch) (owner : String)
+    (src : String) (out_name : Path) (target_dir_flag : String) (verbose : Bool)
+    (debug : Bool) (no_cache : Bool) (spec : TargetSpec) (program_args : List String)
+    (child : Option Child) : IO I64 :=
+    match r {
         Result.err e => do {
             let _ <- Watch.close w;
             println (String.concat "script --watch: the tree changed under the watcher: " e.message);
@@ -1311,7 +1325,6 @@ def script_watch_loop (w : Watch) (owner : String) (src : String) (out_name : Pa
             else script_watch_loop w owner src out_name target_dir_flag verbose debug no_cache spec
                 program_args child
     }
-}
 
 #[terminating]
 def script_watch_rerun (w : Watch) (owner : String) (src : String) (out_name : Path)
@@ -1452,7 +1465,7 @@ def run_script (name : String) (verbose : Bool) (debug : Bool) (no_cache : Bool)
 }
 
 /// Evaluate a source file using the self-hosted interpreter. The pipeline
-/// lives in `eval::file`/`eval::run`, shared with the /try engine and
+/// lives in `eval::file`/`eval::run`, plan with the /try engine and
 /// `monad repl` -- one loader/checker/lowering/evaluator, one error
 /// vocabulary. Pure programs only (`basic_native_table`).
 def eval_file (file_path : String) (verbose : Bool) : IO I64 := do {
@@ -1520,15 +1533,17 @@ def asset_dispatch (dir : String) (assets : List AssetTarget) (name : String)
 /// `--list`: every declared asset, its kind and its outputs. No store access,
 /// so it works in a checkout that has never built.
 def asset_print (dir : String) (assets : List AssetTarget) : IO I64 :=
-    let shared : Shared (List AssetTarget) := assets in
-    if List.is_empty (shared)
+    // The emptiness probe and the two print branches each read `assets`, and a
+    // `List` has no `Copy`; the alias is the one owner under its only name.
+    let xs := assets in
+    if List.is_empty xs
     then do {
         println (String.concat "asset: none declared in " dir);
         return 0
     }
     else do {
         println (String.concat "assets in " dir ++ ":");
-        asset_print_each (shared)
+        asset_print_each xs
     }
 
 #[partial]
@@ -1560,12 +1575,12 @@ def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
     let root <- if String.is_empty target_dir_flag
         then Build.target_dir_at dir
         else Build.target_dir_of target_dir_flag Option.none dir;
-    let shared : Shared AssetTarget := t;
-    match AssetTarget.asset_source (shared) {
+    // `AssetTarget` is `Copy`, so every accessor reads `t` directly.
+    match AssetTarget.asset_source t {
         AssetSource.fetched url pin => do {
             let key := Build.asset_fetch_key pin;
-            let plan := Build.asset_plan root (AssetTarget.asset_name (shared))
-                AssetKind.fetched key (AssetTarget.asset_outputs (shared));
+            let plan := Build.asset_plan root (AssetTarget.asset_name t)
+                AssetKind.fetched key (AssetTarget.asset_outputs t);
             let _ <- asset_report plan dry_run;
             if verify then asset_verify plan
             else if dry_run then return 0
@@ -1574,14 +1589,14 @@ def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
                 if there && Bool.not force
                 then do {
                     println "  (store hit)";
-                    let _ <- asset_materialise plan (shared);
+                    let _ <- asset_materialise plan t;
                     return 0
                 }
-                else asset_fetch_to plan (shared) url pin
+                else asset_fetch_to plan t url pin
             }
         },
         AssetSource.generated command args =>
-            asset_generated_asset dir (shared) command args root dry_run force verify,
+            asset_generated_asset dir t command args root dry_run force verify,
     }
 }
 
@@ -1589,8 +1604,6 @@ def asset_one (dir : String) (t : AssetTarget) (dry_run : Bool) (force : Bool)
 def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
     (args : List String) (root : Path) (dry_run : Bool) (force : Bool) (verify : Bool)
     : IO I64 := do {
-    let shared_t : Shared AssetTarget := t;
-    let shared_args : Shared (List String) := args;
     let tool_r <- Build.probe_digest_tool;
     match tool_r {
         Result.err m => do {
@@ -1598,7 +1611,7 @@ def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
             return 1
         },
         Result.ok tool => do {
-            let ins := AssetTarget.asset_inputs (shared_t);
+            let ins := AssetTarget.asset_inputs t;
             let sources_r <- asset_source_lines tool ins;
             match sources_r {
                 Result.err m => do {
@@ -1621,15 +1634,15 @@ def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
                                 },
                                 Result.ok compiler => do {
                                     let outs := List.map Path.to_string
-                                        (AssetTarget.asset_outputs (shared_t));
+                                        (AssetTarget.asset_outputs t);
                                     let ins := List.map Path.to_string
-                                        (AssetTarget.asset_inputs (shared_t));
+                                        (AssetTarget.asset_inputs t);
                                     let key := Build.asset_generate_key sources closure
-                                        compiler command (shared_args) outs ins;
+                                        compiler command args outs ins;
                                     let plan := Build.asset_plan root
-                                        (AssetTarget.asset_name (shared_t))
+                                        (AssetTarget.asset_name t)
                                         AssetKind.generated key
-                                        (AssetTarget.asset_outputs (shared_t));
+                                        (AssetTarget.asset_outputs t);
                                     let _ <- asset_report plan dry_run;
                                     if dry_run then return 0
                                     else if verify then asset_verify plan
@@ -1640,11 +1653,11 @@ def asset_generated_asset (dir : String) (t : AssetTarget) (command : String)
                                         then do {
                                             println "  (store hit)";
                                             let _ <- asset_materialise plan
-                                                (shared_t);
+                                                t;
                                             return 0
                                         }
-                                        else asset_generate_to plan (shared_t)
-                                            command (shared_args) sources
+                                        else asset_generate_to plan t
+                                            command args sources
                                     }
                                 },
                             }
@@ -1671,16 +1684,18 @@ def asset_source_lines (tool : DigestTool) (inputs : List Path)
 #[partial]
 def asset_digest_each (tool : DigestTool) (paths : List String) (acc : List String)
     : IO (Result String (List String)) :=
-    let shared : Shared DigestTool := tool in
+    // `tool` is used by the digest AND carried into the recursion; the alias is
+    // the same owner under its only name.
+    let t0 := tool in
     match paths {
         List.empty => return (Result.ok (List.reverse acc)),
         List.cons p rest => do {
-            let d <- Build.file_digest_with (shared) p;
+            let d <- Build.file_digest_with t0 p;
             match d {
                 Result.err m =>
                     return (Result.err (String.concat p (String.concat ": " m))),
                 Result.ok digest =>
-                    asset_digest_each (shared) rest
+                    asset_digest_each t0 rest
                         (List.cons (Build.asset_source_line p digest) acc),
             }
         },
@@ -1688,13 +1703,12 @@ def asset_digest_each (tool : DigestTool) (paths : List String) (acc : List Stri
 
 /// Print the plan: name, kind, key and outputs.
 def asset_report (plan : AssetPlan) (dry_run : Bool) : IO I64 := do {
-    let shared : Shared AssetPlan := plan;
-    println (String.concat "asset " (String.concat (AssetPlan.plan_name (shared))
+    println (String.concat "asset " (String.concat (AssetPlan.plan_name plan)
         (String.concat ": "
-            (String.concat (asset_plan_kind_word (shared))
-                (String.concat " " (AssetPlan.plan_key (shared)))))));
+            (String.concat (asset_plan_kind_word plan)
+                (String.concat " " (AssetPlan.plan_key plan))))));
     println (String.concat "  -> " (List.intercalate ", "
-        (Build.asset_short_outputs (AssetPlan.plan_outputs (shared)))));
+        (Build.asset_short_outputs (AssetPlan.plan_outputs plan))));
     if dry_run
     then do {
         println "  (dry run: nothing written)";
@@ -1716,9 +1730,11 @@ def asset_verify (plan : AssetPlan) : IO I64 := do {
     let dir := AssetPlan.plan_store_dir plan;
     let there <- IO.is_dir dir;
     let members <- Build.dir_names dir;
-    let shared : Shared (List String) := members;
-    let size <- Build.dir_tree_size dir (shared) 0;
-    match Build.asset_state there (List.length (shared)) size {
+    // `members` is read by the size walk and again by the state check; a `List`
+    // has no `Copy`, so the alias is its one owner.
+    let ms := members;
+    let size <- Build.dir_tree_size dir ms 0;
+    match Build.asset_state there (List.length ms) size {
         Pair.pair ok detail =>
             if ok
             then do {
@@ -1742,26 +1758,38 @@ def asset_verify (plan : AssetPlan) : IO I64 := do {
 /// stored tree self-describing.
 def asset_generate_to (plan : AssetPlan) (t : AssetTarget) (command : String)
     (args : List String) (sources : List String) : IO I64 := do {
-    let shared_plan : Shared AssetPlan := plan;
-    let shared_t : Shared AssetTarget := t;
-    let shared_args : Shared (List String) := args;
-    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir (shared_plan));
+    // `args` is named THREE times (the echo, `exec_cmd`, and the recorded command
+    // line) and a `List` has no `Copy`, so `Clone.clone` is applied twice to buy
+    // the third owner.
+    match Clone.clone args {
+        Pair.pair echo args1 =>
+            match Clone.clone args1 {
+                Pair.pair to_exec to_record =>
+                    asset_generate_run plan t command echo to_exec to_record sources
+            },
+    }
+}
+
+/// The generation proper: every argument list it receives is already owned.
+def asset_generate_run (plan : AssetPlan) (t : AssetTarget) (command : String)
+    (echo : List String) (to_exec : List String) (to_record : List String)
+    (sources : List String) : IO I64 := do {
+    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir plan);
     println (String.concat "  running "
-        (List.intercalate " " (List.cons command (Clone.clone shared_args))));
-    let rc <- exec_cmd command (Clone.clone shared_args);
+        (List.intercalate " " (List.cons command echo)));
+    let rc <- exec_cmd command to_exec;
     if Bool.not (I64.beq rc 0)
     then do {
         println (String.concat "error: generator exited " (I64.to_string rc));
         return 1
     }
     else do {
-        let copied <- asset_copy_into (AssetPlan.plan_store_dir (shared_plan))
-            (AssetTarget.asset_outputs (shared_t)) 0;
-        let _ <- Build.ensure_dir (Build.asset_meta_dir (shared_plan));
-        let _ <- write_file (AssetPlan.plan_meta_path (shared_plan))
-            (Build.asset_meta_json (shared_plan)
-                (List.intercalate " "
-                    (List.cons command (Clone.clone shared_args))) sources);
+        let copied <- asset_copy_into (AssetPlan.plan_store_dir plan)
+            (AssetTarget.asset_outputs t) 0;
+        let _ <- Build.ensure_dir (Build.asset_meta_dir plan);
+        let _ <- write_file (AssetPlan.plan_meta_path plan)
+            (Build.asset_meta_json plan
+                (List.intercalate " " (List.cons command to_record)) sources);
         if I64.beq copied 0
         then do {
             println "error: the generator produced none of the declared outputs";
@@ -1770,8 +1798,8 @@ def asset_generate_to (plan : AssetPlan) (t : AssetTarget) (command : String)
         else do {
             println (String.concat "  stored " (String.concat (I64.to_string copied)
                 (String.concat " file(s) at "
-                    (Path.to_string (AssetPlan.plan_store_dir (shared_plan))))));
-            let _ <- asset_materialise (shared_plan) (shared_t);
+                    (Path.to_string (AssetPlan.plan_store_dir plan)))));
+            let _ <- asset_materialise plan t;
             return 0
         }
     }
@@ -1840,18 +1868,16 @@ def asset_entry_path (store_dir : Path) (output : Path) : Path :=
 /// stored -- that check is the whole value of pinning.
 def asset_fetch_to (plan : AssetPlan) (t : AssetTarget) (url : String) (pin : String)
     : IO I64 := do {
-    let shared_plan : Shared AssetPlan := plan;
-    let shared_t : Shared AssetTarget := t;
-    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir (shared_plan));
+    let _ <- Build.ensure_dir (AssetPlan.plan_store_dir plan);
     println (String.concat "  fetching " url);
     // An `[[asset]]` always declares an output (`Mote.asset_target_of` skips
     // one that does not), so the plan's own first output is the destination
     // name; there is no unnamed case to invent a path for.
-    let first := match AssetTarget.asset_outputs (shared_t) {
+    let first := match AssetTarget.asset_outputs t {
         List.cons p _ => p,
-        List.empty => AssetPlan.plan_store_dir (shared_plan),
+        List.empty => AssetPlan.plan_store_dir plan,
     };
-    let dest := asset_entry_path (AssetPlan.plan_store_dir (shared_plan)) first;
+    let dest := asset_entry_path (AssetPlan.plan_store_dir plan) first;
     let _ <- mkdir_parent dest;
     let rc <- exec_cmd "curl" ["-fsSL", "-o", Path.to_string dest, url];
     if Bool.not (I64.beq rc 0)
@@ -1871,7 +1897,7 @@ def asset_fetch_to (plan : AssetPlan) (t : AssetTarget) (url : String) (pin : St
                     (Path.to_string dest));
                 return 1
             },
-            Result.ok bytes => asset_check_pin plan (shared_t) pin
+            Result.ok bytes => asset_check_pin plan t pin
                 (Sha256.hash (String.from_list bytes)),
         }
     }
@@ -1880,11 +1906,10 @@ def asset_fetch_to (plan : AssetPlan) (t : AssetTarget) (url : String) (pin : St
 /// Compare the downloaded bytes' digest to the pin, and only then store.
 def asset_check_pin (plan : AssetPlan) (t : AssetTarget) (pin : String) (actual : String)
     : IO I64 :=
-    let shared_plan : Shared AssetPlan := plan in
     let actual_norm := Build.asset_fetch_key actual in
     if String.beq actual_norm (Build.asset_fetch_key pin)
     then do {
-        let _ <- asset_store_fetch_meta (shared_plan) pin;
+        let _ <- asset_store_fetch_meta plan pin;
         let _ <- asset_materialise plan t;
         return 0
     }
@@ -1894,7 +1919,7 @@ def asset_check_pin (plan : AssetPlan) (t : AssetTarget) (pin : String) (actual 
         // next run's store hit, which is exactly the trust the pin exists to
         // buy. Removing it keeps "present in the store" meaning "verified".
         let rc <- exec_cmd "rm" ["-rf", Path.to_string (AssetPlan.plan_store_dir
-            (shared_plan))];
+            plan)];
         println (String.concat "error: fetched bytes are "
             (String.concat actual_norm (String.concat ", manifest pins " pin)));
         println "  (refusing to store an entry whose bytes are not its key)";
@@ -1904,10 +1929,9 @@ def asset_check_pin (plan : AssetPlan) (t : AssetTarget) (pin : String) (actual 
 /// The preimage of a fetched entry, and nothing else: an `[[asset]]`
 /// declared this exactly.
 def asset_store_fetch_meta (plan : AssetPlan) (url : String) : IO I64 := do {
-    let shared_plan : Shared AssetPlan := plan;
-    let _ <- Build.ensure_dir (Build.asset_meta_dir (shared_plan));
-    let _ <- write_file (AssetPlan.plan_meta_path (shared_plan))
-        (Build.asset_meta_json (shared_plan) url
+    let _ <- Build.ensure_dir (Build.asset_meta_dir plan);
+    let _ <- write_file (AssetPlan.plan_meta_path plan)
+        (Build.asset_meta_json plan url
             (List.cons (String.concat url " pin") List.empty));
     return 0
 }
@@ -3236,7 +3260,7 @@ def announce_test_cache (plan : CachePlan) : IO I64 := do {
 // serial cache stays warm for every file, while a fiber that extended its
 // own private copy would only be re-doing another fiber's elaboration. The
 // TAIL half (driver IR codegen, `emit_module`, `link_ir`'s three llc/clang
-// subprocesses, running the driver) touches nothing shared -- every path it
+// subprocesses, running the driver) touches nothing plan -- every path it
 // writes is `bin_idx`-unique and every value it reads is the file's own
 // immutable `loaded` closure -- so THAT half is what `--jobs` overlaps:
 // `forkIO` starts it on its own thread, and the parent awaits the OLDEST

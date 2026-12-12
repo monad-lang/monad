@@ -196,14 +196,15 @@ pub def Build.asset_meta_dir (plan : AssetPlan) : Path :=
 /// a fetch, whose key IS its pin.
 pub def Build.asset_meta_json
     (p : AssetPlan) (command : String) (sources : List String) : String :=
-    let shared : Shared AssetPlan := p in
+    // `AssetPlan` is `Copy`, so the accessors read it directly; there is no
+    // borrow to launder through a `Shared` wrapper any more.
     Json.to_string (Json.make_object_pairs [
-        Pair.pair "name" (Json.make_str (AssetPlan.plan_name (shared))),
+        Pair.pair "name" (Json.make_str (AssetPlan.plan_name p)),
         Pair.pair "kind"
-            (Json.make_str (Build.asset_kind_name (AssetPlan.plan_kind (shared)))),
-        Pair.pair "key" (Json.make_str (AssetPlan.plan_key (shared))),
+            (Json.make_str (Build.asset_kind_name (AssetPlan.plan_kind p))),
+        Pair.pair "key" (Json.make_str (AssetPlan.plan_key p)),
         Pair.pair "command" (Json.make_str command),
-        Pair.pair "outputs" (Build.asset_json_outputs (AssetPlan.plan_outputs (shared))),
+        Pair.pair "outputs" (Build.asset_json_outputs (AssetPlan.plan_outputs p)),
         Pair.pair "sources" (Json.make_array (List.map Json.make_str sources)),
     ])
 

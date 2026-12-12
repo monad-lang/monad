@@ -296,16 +296,28 @@ pub def map_export_flags (syms : List String) : List String := match syms {
 /// `cannot find -l...` follows a line saying why.
 #[partial]
 pub def pkg_config_link_flags (pkgs : List String) : IO (List String) :=
-    // The match reads the HANDLE, not `pkgs`: the handle is `Copy`, so the
-    // scrutinee is free, and the arm spends the one owning use `pkgs` has
-    // (the move into the argv list). The error path's name list is a
-    // borrow through the same handle, taken before that move.
-    let sh : Shared (List String) := pkgs in
-    match sh {
+    // `pkgs` is named three times (the emptiness probe, the message and the
+    // argv). A `List String` has a `Clone`, so two splits buy three owners; the
+    // split is written in the head so each arm is a plain call.
+    let split : Pair (List String) (List String) := Clone.clone pkgs in
+    match split {
+        Pair.pair for_test pkgs1 =>
+            let split2 : Pair (List String) (List String) := Clone.clone pkgs1 in
+            match split2 {
+                Pair.pair for_msg argv_src =>
+                    pkg_config_link_go for_test for_msg argv_src
+            },
+    }
+
+/// The body of `pkg_config_link_flags`; every list it receives is already owned.
+#[partial]
+def pkg_config_link_go (for_test : List String) (for_msg : List String)
+    (argv_src : List String) : IO (List String) :=
+    match for_test {
         List.empty => do { return List.empty },
         List.cons _ _ => do {
-            let msg := ws_join (sh);
-            let r <- Proc.capture "pkg-config" (List.cons "--libs-only-L" pkgs);
+            let msg := ws_join for_msg;
+            let r <- Proc.capture "pkg-config" (List.cons "--libs-only-L" argv_src);
             match r {
                 Pair.pair code out =>
                     if code == 0

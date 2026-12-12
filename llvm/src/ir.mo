@@ -668,10 +668,16 @@ def show_ext (bits : I64) (op : String) (v : LLVMValue) (from_ty : LLVMType) (to
 // `llvm_value_type`'s own `phi` arm doc comment for why (pointer-typed
 // merges, e.g. `if b then "a" else "b"`, need `phi ptr` not `phi i64`).
 #[partial]
-def show_phi (bits : I64) (pairs : Shared (List PhiPair)) : String :=
-    let ps : List PhiPair := pairs in
-    let inner := join_phi_pairs bits ps in
-    String.concat "phi " (String.concat (show_llvm_type_bits bits (phi_pairs_type ps)) (String.concat " " inner))
+def show_phi (bits : I64) (pairs : List PhiPair) : String :=
+    // `pairs` is consumed by the type probe and by the join; `Clone` supplies
+    // the second owner (a `List` has no `Copy`).
+    match Clone.clone pairs {
+        Pair.pair for_type for_join =>
+            let inner := join_phi_pairs bits for_join in
+            String.concat "phi "
+                (String.concat (show_llvm_type_bits bits (phi_pairs_type for_type))
+                    (String.concat " " inner)),
+    }
 
 #[partial]
 def join_phi_pairs (bits : I64) (pairs : List PhiPair) : String :=
@@ -685,11 +691,16 @@ def show_one_phi (bits : I64) (p : PhiPair) : String := match p {
 }
 
 #[partial]
-def show_gep (bits : I64) (base : LLVMValue) (indices : Shared (List I64)) : String :=
-    let is : List I64 := indices in
-    let pre := String.concat "getelementptr " (String.concat (show_llvm_value_typed bits base)
-        (String.concat ", " (I64.to_string (list_i64_len is)))) in
-    join_gep_indices pre is
+def show_gep (bits : I64) (base : LLVMValue) (indices : List I64) : String :=
+    // The length probe and the join each consume `indices`; `Clone` buys the
+    // second owner.
+    match Clone.clone indices {
+        Pair.pair for_len for_join =>
+            let pre := String.concat "getelementptr "
+                (String.concat (show_llvm_value_typed bits base)
+                    (String.concat ", " (I64.to_string (list_i64_len for_len)))) in
+            join_gep_indices pre for_join,
+    }
 
 #[partial]
 def join_gep_indices (pre : String) (indices : List I64) : String := match indices {
@@ -1059,11 +1070,18 @@ def emit_functions (bits : I64) (fs : List LLVMFunction) (dbg_refs : List (Pair 
 
 #[partial]
 def emit_functions_go (bits : I64) (fs : List LLVMFunction)
-    (dbg_refs : Shared (List (Pair String DbgFuncRefs))) (acc : List String) : List String := match fs {
+    (dbg_refs : List (Pair String DbgFuncRefs)) (acc : List String) : List String := match fs {
     List.empty => acc,
     List.cons f rest =>
-        let text := String.concat (emit_function bits f (dbg_refs)) "\n" in
-        emit_functions_go bits rest dbg_refs (List.cons text acc),
+        // `dbg_refs` is read for this function and carried into the recursion:
+        // `Clone` buys the recursion its own owner.
+        let split : Pair (List (Pair String DbgFuncRefs)) (List (Pair String DbgFuncRefs)) :=
+            Clone.clone dbg_refs in
+        match split {
+            Pair.pair for_here for_rest =>
+                let text := String.concat (emit_function bits f for_here) "\n" in
+                emit_functions_go bits rest for_rest (List.cons text acc),
+        },
 }
 
 // --- DWARF debug info (v1: one location per top-level def) ---
@@ -1171,13 +1189,18 @@ def module_prefix_of (fn_name : String) : Option String :=
 /// function to.
 #[partial]
 def module_file_ref (file_refs : Shared (HashMap String I64)) (fn_name : String) : I64 :=
-    match module_prefix_of fn_name {
-        Option.some prefix =>
-            match str_map_lookup prefix (file_refs) {
-                Option.some id => id,
+    // The wrapper is matched once here to get a VIEW of the table; `Shared`'s
+    // `Copy` is what lets each caller read it.
+    match file_refs {
+        Shared.of table =>
+            match module_prefix_of fn_name {
+                Option.some prefix =>
+                    match str_map_lookup prefix table {
+                        Option.some id => id,
+                        Option.none => 3,
+                    },
                 Option.none => 3,
             },
-        Option.none => 3,
     }
 
 /// The interned per-module file table: the lookup map, the rendered
@@ -1259,13 +1282,25 @@ def collect_marker_locs_instrs (instrs : List LLVMInstruction) (acc : List DbgLo
 
 #[partial]
 def collect_marker_loc (i : LLVMInstruction) (acc : List DbgLoc) : List DbgLoc := match i {
-    LLVMInstruction.loc_marker loc =>
-        if dbg_loc_list_has (acc) loc then acc else List.append acc (List.cons loc List.empty),
+    LLVMInstruction.loc_marker loc => collect_marker_add acc loc,
     _ => acc,
 }
 
+/// Add `loc` to `acc` unless it is already there. Split out of
+/// `collect_marker_loc` because `acc` is probed and then appended to, and a
+/// `Clone` split cannot be written directly in a match arm.
 #[partial]
-def dbg_loc_list_has (locs : Shared (List DbgLoc)) (loc : DbgLoc) : Bool := match locs {
+def collect_marker_add (acc : List DbgLoc) (loc : DbgLoc) : List DbgLoc :=
+    let split : Pair (List DbgLoc) (List DbgLoc) := Clone.clone acc in
+    match split {
+        Pair.pair for_check for_keep =>
+            if dbg_loc_list_has for_check loc
+            then for_keep
+            else List.append for_keep (List.cons loc List.empty),
+    }
+
+#[partial]
+def dbg_loc_list_has (locs : List DbgLoc) (loc : DbgLoc) : Bool := match locs {
     List.empty => false,
     List.cons l rest =>
         if String.beq (dbg_loc_key l) (dbg_loc_key loc) then true else dbg_loc_list_has (rest) loc,
@@ -1298,9 +1333,16 @@ def build_loc_nodes (locs : List DbgLoc) (next_id : I64) (scope_ref : I64) (acc 
 /// together in one pass so the two can never drift apart.
 #[partial]
 def build_dbg_refs (functions : List LLVMFunction) (next_id : I64) (file_refs : Shared (HashMap String I64))
-    : Pair (List (Pair String DbgFuncRefs)) String := match functions {
+    : Pair (List (Pair String DbgFuncRefs)) String := build_dbg_refs_go functions next_id file_refs
+
+#[partial]
+def build_dbg_refs_go (functions : List LLVMFunction) (next_id : I64)
+    (file_refs : Shared (HashMap String I64)) : Pair (List (Pair String DbgFuncRefs)) String := match functions {
     List.empty => Pair.pair List.empty "",
     List.cons f rest =>
+        // `file_refs` travels as a `Shared`: it is READ for every function and
+        // for every recursion step, which a bare `HashMap` (no `Copy`) cannot
+        // support. The wrapper is `Copy` and the payload is never extracted.
         match f.dbg_loc {
             Option.none => build_dbg_refs rest next_id file_refs,
             Option.some loc => build_dbg_refs_one f loc rest next_id file_refs,
@@ -1309,10 +1351,13 @@ def build_dbg_refs (functions : List LLVMFunction) (next_id : I64) (file_refs : 
 
 #[partial]
 def build_dbg_refs_one (f : LLVMFunction) (loc : DbgLoc) (rest : List LLVMFunction) (next_id : I64)
-    (file_refs : Shared (HashMap String I64)) : Pair (List (Pair String DbgFuncRefs)) String :=
+    (file_refs : Shared (HashMap String I64))
+    : Pair (List (Pair String DbgFuncRefs)) String :=
     let sp_ref := next_id in
     let loc_ref := next_id + 1 in
     let marks := collect_marker_locs f.blocks List.empty in
+    // `file_id` is resolved by the CALLER, so this function reads `file_refs`
+    // exactly once (for the recursion) -- a `HashMap` has no `Clone`.
     let sp_text := show_disubprogram sp_ref f.name loc.line (module_file_ref file_refs f.name) in
     let loc_text := show_dilocation loc_ref loc.line loc.column sp_ref in
     match build_loc_nodes marks (next_id + 2) sp_ref str_map_empty {
@@ -1340,7 +1385,8 @@ def emit_debug_metadata (source_path : String) (files : List (Pair String String
             let preamble := show_debug_preamble filename directory in
             match intern_module_files files source_path {
                 { refs := file_refs, text := file_text, next_id := files_next } =>
-                    match build_dbg_refs functions files_next (file_refs) {
+                    let wrapped : Shared (HashMap String I64) := Shared.of file_refs in
+                    match build_dbg_refs functions files_next wrapped {
                         Pair.pair refs body => Pair.pair refs (String.concat (String.concat preamble file_text) body),
                     },
             },
@@ -1580,7 +1626,7 @@ def test_build_loc_nodes_dedups_and_numbers : Bool :=
             // Two lookups in one map: the handle makes the second mention a
             // borrow; the pair binder's type is the constructor's `A`, so the
             // affine walk cannot name it as `HashMap String String`.
-            let refs : Shared (HashMap String String) := m in
+            let refs := m in
             match str_map_lookup "5:9" (refs) {
                 Option.some s1 =>
                     match str_map_lookup "6:5" (refs) {

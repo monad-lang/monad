@@ -664,12 +664,16 @@ pub def TargetSpec.describe_all (archs : List String) (specs : List TargetSpec) 
     match specs {
         List.empty => "",
         List.cons hd tl =>
-            // The list is read by the recursion and by `marked`; a Shared
-            // handle (Copy) lets both use it without a second move.
-            let a : Shared (List String) := archs in
-            let rest := TargetSpec.describe_all (a) tl in
-            let line := TargetSpec.marked (a) hd in
-            if String.is_empty rest then line else String.concat line (String.concat "\n" rest)
+            // `archs` is read by the recursion and by `marked`; `Clone` (a
+            // `List String` has one) supplies the second owner.
+            match Clone.clone archs {
+                Pair.pair for_rest for_line =>
+                    let rest := TargetSpec.describe_all for_rest tl in
+                    let line := TargetSpec.marked for_line hd in
+                    if String.is_empty rest
+                    then line
+                    else String.concat line (String.concat "\n" rest),
+            }
     }
 
 /// `t`'s line, marked when this llc cannot build for it.
