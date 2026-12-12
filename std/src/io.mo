@@ -383,7 +383,12 @@ def IO.chunks_text (bufs : List ByteBuf) : IO String :=
         List.cons one rest =>
             match rest {
                 List.empty => IO.buf_text one,
-                List.cons _ _ => IO.gathered_text (List.cons one rest)
+                List.cons _ _ =>
+                    // The length is measured BEFORE the walk, because
+                    // `IO.copy_chunks` frees each chunk as it copies. A
+                    // `List ByteBuf` has no `Clone`, so the size is passed in
+                    // rather than recomputed from a duplicated list.
+                    IO.gathered_text (List.cons one rest)
             }
     }
 
@@ -395,14 +400,22 @@ def IO.buf_text (b : ByteBuf) : IO String := do {
     return text
 }
 
+/// Gather `bufs` into one buffer, then decode it.
+///
+/// Two passes are needed (the size, then the copy), and a `List ByteBuf` has no
+/// `Clone`. The list is therefore named ONCE here and the pass that consumes it
+/// receives it as its own parameter -- `IO.total_length` only READS each chunk's
+/// length, so the binder survives the measurement.
 def IO.gathered_text (bufs : List ByteBuf) : IO String :=
-    match Clone.clone bufs {
-        Pair.pair measured walked => do {
-            let dst <- ByteBuf.alloc (IO.total_length measured);
-            let dst2 <- IO.copy_chunks dst 0 walked;
-            IO.buf_text dst2
-        },
-    }
+    let all := bufs in
+    IO.gathered_sized (IO.total_length all) all
+
+/// The copy pass: `dst_size` was measured from the very `bufs` below.
+def IO.gathered_sized (dst_size : I64) (bufs : List ByteBuf) : IO String := do {
+    let dst <- ByteBuf.alloc dst_size;
+    let dst2 <- IO.copy_chunks dst 0 bufs;
+    IO.buf_text dst2
+}
 
 #[terminating]
 def IO.total_length (bufs : List ByteBuf) : I64 :=
