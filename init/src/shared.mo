@@ -18,7 +18,7 @@
 /// To obtain an OWNER from one, use `Clone`: that is the explicit,
 /// cost-bearing escape (`Clone.clone` is being retyped to `A -> Pair A A`).
 use init::copy {Copy}
-use init::view {Cell, View}
+use init::view {Cell, View, View.clone}
 
 pub type Shared A {
     of_view (view : View A)
@@ -41,27 +41,25 @@ pub instance {A : Type} Copy (Shared A) {
 //
 // The cell is the owner for the life of the handle. `Cell.new` is pure and the
 // block is collector-owned, so it stays live as long as anything can reach the
-// `Shared` that views it. The handle `Cell.view` hands back is deliberately
-// not named: the `Shared` is now the only route to the cell, and a `Cell` is
-// collector-owned, so no free is being skipped (`Cell.free` only poisons).
+// `Shared` that views it: the view WORD *is* the cell handle (`view_split_impl`,
+// `runtime/src/runtime_core.c`, returns the same word twice), and the `Shared`
+// constructor's field is a scanned slot, so Boehm sees the cell through it.
+//
+// The owner handle must therefore NOT be freed here. `Cell.free` zeroes the
+// cell (`view_free_impl`) — both `tag` and `payload` — so freeing it after
+// taking the view left every `Shared.of x` reading a payload of 0: `View.clone`
+// answered 0 and `View.call2` on a `Shared`-carried comparator called a null
+// closure. The handle is bound as `_owner`, the `_` prefix that says "deliberately
+// not used" and that the linear rule accepts, because the cell's lifetime is the
+// view's: releasing it would be exactly the invalidation the view forbids.
 
 /// Wrap `a` in a `Copy` read handle. Any payload moves in; no `Copy` needed,
 /// because nothing is duplicated at this point — the payload is owned by the
 /// fresh cell the handle views.
-///
-/// The cell handle is bound and freed explicitly: `Cell` is linear, so its
-/// unused binder is a "never used" error, and leaving it to the collector
-/// would contradict the linear discipline. `Cell.free` POISONS the block (see
-/// `init/src/view.mo`), so it releases the handle without invalidating the
-/// payload word the view names — which is exactly why the view stays readable.
 pub def Shared.of (a : A) : Shared A :=
     match Cell.view (Cell.new a) {
-        Pair.pair owner view => shared_freeze owner view,
+        Pair.pair _owner view => Shared.of_view view,
     }
-
-def shared_freeze (owner : Cell A) (view : View A) : Shared A :=
-    let _freed := Cell.free owner in
-    Shared.of_view view
 
 /// Wrap an EXISTING view. This is the constructor, and the only way to build a
 /// `Shared` without allocating an owner: use it when the payload already lives
@@ -96,3 +94,25 @@ def test_copy_shared_duplicates_the_wrapper : Bool :=
 #[test]
 def test_shared_payload_is_a_view_not_an_owner : Bool :=
     match Shared.of 7 { Shared.of_view _view => true }
+
+/// The payload must still be READABLE through the view the handle carries.
+///
+/// This is the test the three above could not be: every one of them only
+/// asserted that a `Shared` HAS a view, so none noticed that `Shared.of` used
+/// to free the cell it had just viewed. `Cell.free` zeroes both the tag and the
+/// payload word (`view_free_impl`, `runtime/src/runtime_core.c`), so reading a
+/// `Shared.of` payload answered 0 — `View.clone` returned 0 for every scalar and
+/// `View.call2` called a null closure for every `Shared`-carried comparator.
+#[test]
+def test_shared_of_payload_is_readable : Bool :=
+    match Shared.of 42 {
+        Shared.of_view v => I64.beq (View.clone v) 42,
+    }
+
+/// The same read for a pointer payload: a `String` is one word, so a zeroed
+/// payload would be a null pointer here rather than a wrong integer.
+#[test]
+def test_shared_of_string_payload_is_readable : Bool :=
+    match Shared.of "hi" {
+        Shared.of_view v => String.beq (View.clone v) "hi",
+    }
