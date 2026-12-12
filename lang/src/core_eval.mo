@@ -225,6 +225,14 @@ def eval_go
             },
         CoreIr.match_fail inductive ctor =>
             eval_err (CoreEvalError.ce_non_exhaustive_match inductive ctor) cache,
+        // A field projection: read field `idx` out of the boxed constructor.
+        // A VIEW projection takes this same path -- the view IS the payload
+        // word, so `proj i (View A)` reads field `i` of the `A` it names.
+        CoreIr.proj_ idx target =>
+            match eval_outcome target env globals natives cache {
+                EvalOutcome.eo_err e cache1 => eval_err e cache1,
+                EvalOutcome.eo_ok v cache1 => eval_proj idx v cache1,
+            },
         CoreIr.con tag arity args =>
             match eval_args args env globals natives cache {
                 ArgsOutcome.ao_err e cache1 => eval_err e cache1,
@@ -288,10 +296,29 @@ def apply
 /// matters: an arm's body is not closed over just its own fields -- a
 /// `local` index inside it can still count past the newly-introduced
 /// field bindings to reach an outer enclosing binder.
+/// Field `idx` out of a boxed constructor, for `CoreIr.proj_`.
+///
+/// Mirrors `monad_get_field` exactly (positional, and a non-constructor is an
+/// error rather than a silent zero) so the interpreted and compiled backends
+/// agree on a projection's value.
+def eval_proj (idx : I64) (v : Value) (cache : GlobalCache) : EvalOutcome :=
+    match v {
+        Value.v_con _tag args => eval_proj_field idx args cache,
+        _ => eval_err (CoreEvalError.ce_not_a_constructor v) cache,
+    }
+
+#[partial]
+def eval_proj_field (idx : I64) (args : List Value) (cache : GlobalCache) : EvalOutcome :=
+    match args {
+        List.empty =>
+            eval_err (CoreEvalError.ce_arity_mismatch (idx + 1) (List.length args)) cache,
+        List.cons x rest =>
+            if I64.beq idx 0 then eval_ok x cache else eval_proj_field (idx - 1) rest cache,
+    }
+
 #[partial]
 def dispatch
-    (scrutinee : Value) (arms : List MatchArm) (env : Env) (globals : GlobalTable)
-    (natives : NativeTable) (cache : GlobalCache)
+    (scrutinee : Value) (arms : List MatchArm) (env : Env) (globals : GlobalTable) (natives : NativeTable) (cache : GlobalCache)
     : EvalOutcome :=
     match scrutinee {
         Value.v_con tag args => dispatch_con tag args arms env globals natives cache,

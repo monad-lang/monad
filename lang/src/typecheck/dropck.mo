@@ -297,6 +297,10 @@ def collect_drop_term (ctors : HashMap String Bool) (borrows : HashMap String Bo
                     motive := _, minors := minors, scrutinee := scrutinee } =>
                         collect_drop_terms ctors borrows (minor_bodies minors) (collect_drop_term ctors borrows scrutinee acc),
             },
+        // A projection's only term child is its target; the index is data.
+        // A collector that skipped it would miss a drop point inside the
+        // target, so this recurses rather than ignoring.
+        Term.proj _ctor _idx inner => collect_drop_term ctors borrows inner acc,
     }
 
 /// Plain-`List Term` walk for `Term.cubical`'s `args` -- `Con`/`Native`

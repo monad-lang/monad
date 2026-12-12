@@ -320,6 +320,7 @@ def opaque_ref_in_term (names : HashMap String Bool) (t : Term) : Option String 
                     },
             },
         Term.cubical c => match c { { prim := _, args := args } => opaque_ref_in_terms names args },
+        Term.proj _ctor _idx inner => opaque_ref_in_term names inner,
         Term.elim e =>
             match e {
                 { inductive := _, levels := _, params := _, indices := _,

@@ -801,6 +801,10 @@ def term_has_surface_form (t : Term) : Bool := match t {
                         || minors_have_surface_form minors
                         || term_has_surface_form scrutinee,
         },
+    // A projection is a legitimate surface form all the way through (it is
+    // what `a.f` now elaborates to), so it recurses rather than reporting:
+    // only a `quote_`/`var_macro` reaching here is a diagnostic.
+    Term.proj _ctor _idx inner => term_has_surface_form inner,
 }
 
 def terms_have_surface_form (ts : List Term) : Bool := match ts {

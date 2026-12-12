@@ -2453,6 +2453,23 @@ pub type Term {
     /// The one eliminator -- see `Elim` above. R3c: `if`/`match` elaborate
     /// into this; the backends compile its arms (`lang/src/elim_lower.mo`).
     elim (e : Elim),
+    /// A FIELD PROJECTION -- field `idx` of `target`, in the constructor named
+    /// by `ctor` when the eliminated type has more than one (`Option.none`
+    /// for a single-constructor type, where it is implied).
+    ///
+    /// A separate node rather than a `Literal` arm or a compiler-private
+    /// `monad_get_field` call (which is what `a.f` used to compile to
+    /// directly, `codegen/src/emit.mo`): the typing rule is decided by the
+    /// target's type, so the node has to exist for the rule to have a
+    /// subject. `proj i t` is `F` when `t : A` and `View F` when
+    /// `t : View A` -- that second rule is the whole point
+    /// (`plans/type-system/view-projection.md` §4), and it is why no
+    /// `View.map` combinator is needed.
+    ///
+    /// ONE level, not a path: `v.x.y` is `proj 1 (proj 0 v)`. A path field
+    /// would make every walker carry a list for no gain, and nesting gives
+    /// the view rule for free.
+    proj (ctor : Option Identifier) (idx : I64) (target : Term),
 }
 
 /// Strip location wrappers, exposing the term a shape test wants.
@@ -3861,7 +3878,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         // R2c: `d1`/`d2` are `Binder`s now, so this compares `info` and
         // NOT the name, where it compared names before -- the arm's text
@@ -3874,7 +3892,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         // The two binders are compared, and the domain and codomain with
         // them. Comparing `b1`/`b2` is not decoration: it is what keeps a
@@ -3888,7 +3907,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         app f1 a1 => match b {
             app f2 a2 => Similar.similar f1 f2 && Similar.similar a1 a2,
@@ -3897,7 +3917,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         lit v1 => match b {
             lit v2 => Similar.similar v1 v2,
@@ -3906,7 +3927,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         ntv n1 => match b {
             ntv n2 => Similar.similar n1 n2,
@@ -3915,7 +3937,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         con c1 => match b {
             con c2 => Similar.similar c1 c2,
@@ -3924,7 +3947,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             ntv _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         sort l1 => match b {
             sort l2 => level_eq l1 l2,
@@ -3932,7 +3956,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             pi _ _ _ => false, app _ _ => false, lit _ => false,
             ntv _ => false, con _ => false, hole => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         hole => match b {
             hole => true,
@@ -3941,7 +3966,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             ntv _ => false, con _ => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         cubical c1 => match b {
             cubical c2 => similar_cubical c1 c2,
@@ -3950,7 +3976,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             ntv _ => false, con _ => false, hole => false,
             sort _ => false,
             quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         quote_ i1 => match b {
             quote_ i2 => Similar.similar i1 i2,
@@ -3959,7 +3986,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             ntv _ => false, con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             var_macro _ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         var_macro idx1 dbg1 => match b {
             var_macro idx2 dbg2 => I64.beq idx1 idx2 && Similar.similar dbg1 dbg2,
@@ -3968,7 +3996,8 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             ntv _ => false, con _ => false, hole => false,
             sort _ => false, cubical _ => false,
             quote_ _ => false, ctx _ _ => false,
-            elim _ => false
+            elim _ => false,
+            proj _ _ _ => false
         },
         // Provably unreachable -- see this def's own doc comment above.
         ctx _loc1 _inner1 => false,
@@ -3982,8 +4011,30 @@ def similar_term_go (a : Term) (b : Term) : Bool :=
             pi _ _ _ => false, app _ _ => false, lit _ => false,
             ntv _ => false, con _ => false, hole => false,
             sort _ => false, cubical _ => false,
-            quote_ _ => false, var_macro _ _ => false, ctx _ _ => false
+            quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
+            proj _ _ _ => false
         },
+        // A projection compares by CONSTRUCTOR, INDEX and TARGET. The `ctor`
+        // is an `Option Identifier`, so it is compared by its rendered text
+        // (`Similar Identifier` would need an `Option`-shaped comparison
+        // here); `none` matches only `none`, so a single-constructor
+        // projection is never similar to a named-constructor one.
+        proj c1 i1 t1 => match b {
+            proj c2 i2 t2 => similar_opt_ident c1 c2 && I64.beq i1 i2 && Similar.similar t1 t2,
+            var _ _ => false, lam _ _ _ => false,
+            pi _ _ _ => false, app _ _ => false, lit _ => false,
+            ntv _ => false, con _ => false, hole => false,
+            sort _ => false, cubical _ => false,
+            quote_ _ => false, var_macro _ _ => false, ctx _ _ => false,
+            elim _ => false
+        },
+    }
+
+/// `Option Identifier` comparison for `similar_term_go`'s `proj` arm.
+def similar_opt_ident (a : Option Identifier) (b : Option Identifier) : Bool :=
+    match a {
+        Option.some x => match b { Option.some y => Similar.similar x y, Option.none => false },
+        Option.none => match b { Option.some _ => false, Option.none => true },
     }
 
 /// Componentwise `Elim` comparison -- see `similar_term_go`'s `elim` arm.

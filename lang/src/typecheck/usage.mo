@@ -126,6 +126,8 @@ def uses_of (target : I64) (t : Term) : I64 :=
                     motive := _, minors := minors, scrutinee := scrutinee } =>
                         uses_of target scrutinee + uses_of_minors target (minor_bodies minors),
             },
+        // A projection's target is evaluated; `ctor`/`idx` are data.
+        Term.proj _ctor _idx inner => uses_of target inner,
     }
 
 /// Max over minors, not sum -- same Rule 1 as `uses_of_cases`: exactly one
@@ -279,6 +281,8 @@ def captured_uses_go (free : I64) (target : I64) (inside : Bool) (t : Term) : I6
                         captured_uses_go free target inside scrutinee
                             + captured_uses_minors free target inside (minor_bodies minors),
             },
+        // A projection does not bind, so the target keeps the same index.
+        Term.proj _ctor _idx inner => captured_uses_go free target inside inner,
     }
 
 #[partial]
@@ -813,6 +817,9 @@ def borrow_aware_at (borrows : HashMap String Bool) (borrowed_here : Bool) (targ
                         borrow_aware_at borrows false target scrutinee
                             + borrow_aware_minors borrows borrowed_here target (minor_bodies minors),
             },
+        // A projection is not a borrow site, and its target is read (the
+        // projection observes it), so it counts as an ordinary occurrence.
+        Term.proj _ctor _idx inner => borrow_aware_at borrows false target inner,
     }
 
 /// Max over minors, mirroring `borrow_aware_cases`: exactly one fires.
@@ -957,6 +964,11 @@ def owning_at_mode (ctors : HashMap String Bool) (borrows : HashMap String Bool)
                         owning_at_mode ctors borrows fn_mode UsePos.up_scrutinee target scrutinee
                             + owning_at_minors ctors borrows fn_mode ctx target (minor_bodies minors),
             },
+        // A projection READS its target (it selects a field), so the target
+        // is a read, never a store -- `up_app_arg` is the read-shaped
+        // position. The result inherits this node's own `ctx`, because the
+        // projected field is what the enclosing expression sees.
+        Term.proj _ctor _idx inner => owning_at_mode ctors borrows fn_mode UsePos.up_app_arg target inner,
     }
 
 /// Max over minors, mirroring `owning_at_cases`: exactly one fires.
@@ -1302,6 +1314,12 @@ pub def expr_is_view (shareds : HashMap String Bool) (e : ViewEnv) (t : Term) : 
                         let sv : Bool := expr_is_view shareds e scrutinee in
                         sv || expr_is_view_minors shareds e sv (minor_bodies minors),
             },
+        // A projection of a VIEW is a view: `proj i (v : View A)` has type
+        // `View F`, so a binder bound from it may be read but never owning.
+        // This is the provenance half of the (view) rule
+        // (`plans/type-system/view-projection.md` §4); the typing half lives
+        // in `infer.mo`.
+        Term.proj _ctor _idx target => expr_is_view shareds e target,
     }
 
 /// OR over a dependent match's positional minors -- see the `Term.elim`
@@ -1611,6 +1629,9 @@ def escape_go
                         escape_terms ctors shareds env ctx (minor_bodies minors)
                             (escape_at ctors shareds env UsePos.up_scrutinee scrutinee acc2),
             },
+        // A projection reads its target, so the target is an argument-shaped
+        // read and the RESULT carries this node's own position onward.
+        Term.proj _ctor _idx target => escape_at ctors shareds env UsePos.up_app_arg target acc2,
     }
 
 #[partial]
@@ -2120,6 +2141,12 @@ def collect_uses_term (ctors : HashMap String Bool) (borrows : HashMap String Bo
                         collect_uses_terms ctors borrows minor_env (minor_bodies minors)
                             (collect_uses_term ctors borrows venv scrutinee acc),
             },
+        // A projection collects its target's uses at the same view status:
+        // projecting a view yields a view, so a binder bound from the
+        // projection inherits the flag (`view_binder` consults it).
+        Term.proj _ctor _idx target =>
+            let v : Bool := view_binder (expr_is_view borrows venv target) venv in
+            collect_uses_term ctors borrows (view_push v venv) target acc,
     }
 
 /// Plain-`List Term` walk for `Term.cubical`'s `args` -- `collect_uses_opt_args`

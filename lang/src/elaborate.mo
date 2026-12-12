@@ -102,6 +102,7 @@ def free_vars (typ : Term) (known_names : List Identifier) : List Identifier :=
         // Destructured rather than projected: the termination checker's
         // structural-decrease proof needs the pattern-bound form (R3a's own
         // `term_has_surface_form` note).
+        Term.proj _ctor _idx inner => free_vars inner known_names,
         Term.elim e =>
             match e {
                 { inductive := _, levels := _, params := params, indices := indices,

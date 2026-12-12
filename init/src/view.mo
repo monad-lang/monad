@@ -203,8 +203,8 @@ pub instance {A : Type} Copy (View A) {
 pub def Cell.copy [Copy A] (c : Cell A) : Pair A (Cell A) :=
     view_copy_raw c
 
-#[native view_with]
-priv def view_with_raw (c : Cell A) (f : A -> RawIO B) : RawIO B
+#[native view_scope]
+priv def view_scope_raw (c : Cell A) (f : A -> RawIO B) : RawIO B
 
 /// Observe the payload **inside a scope** without extracting it.
 ///
@@ -213,7 +213,7 @@ priv def view_with_raw (c : Cell A) (f : A -> RawIO B) : RawIO B
 /// `RawIO` action so the continuation cannot escape the borrow by returning
 /// the payload itself.
 pub def View.scope (c : Cell A) (f : A -> RawIO B) : IO B :=
-    IO.mk (view_with_raw c f)
+    IO.mk (view_scope_raw c f)
 
 /// Overwrite the payload, leaving the cell intact. No `Copy` needed: the
 /// new value moves in.

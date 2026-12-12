@@ -81,6 +81,11 @@ def show_param (p : Param) : String := match p {
 #[partial]
 pub def show_term (t : Term) : String := match t {
     var idx dbg => show_debug_name dbg,
+    // `proj i t` prints in an applied, unambiguous form so a printed term
+    // re-parses the way `bind_match_fields` reads it positionally.
+    proj ctor idx inner =>
+        ".proj[" ++ show_proj_ctor ctor ++ "](" ++ I64.to_string idx
+            ++ ", " ++ show_term inner ++ ")",
     lam dbg typ body =>
         // The parens around the annotated parameter are what makes the
         // printed lambda re-parse; both grammars reject the bare form.
@@ -1048,3 +1053,11 @@ def test_show_decls_single : Bool :=
 def test_show_decls_multiple_separated_by_blank_line : Bool :=
     let decls := List.cons (simple_def_decl "a") (List.cons (simple_def_decl "b") List.empty) in
     show_decls decls == String.concat (show_decl (simple_def_decl "a")) (String.concat "\n\n" (show_decl (simple_def_decl "b")))
+
+/// `show_term`'s `proj` arm: `-` for the single-constructor form, else the
+/// constructor's own name.
+def show_proj_ctor (c : Option Identifier) : String :=
+    match c {
+        Option.some id => show_identifier id,
+        Option.none => "-",
+    }

@@ -746,6 +746,9 @@ def reduce_children_with (defs : HashMap String Term) (t : Term) : Term := match
     Term.ctx loc inner => Term.ctx loc (reduce_with defs inner),
     Term.cubical c => Term.cubical (reduce_cubical_with defs c),
     Term.elim e => Term.elim (reduce_elim_with defs e),
+    // A projection reduces its target and keeps the index: the field of a
+    // reduced value is the field of the original.
+    Term.proj ctor idx inner => Term.proj ctor idx (reduce_children_with defs inner),
 }
 
 #[partial]

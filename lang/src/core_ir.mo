@@ -72,6 +72,13 @@ pub type CoreIr {
     /// by name.
     match_ (scrutinee : CoreIr) (arms : List MatchArm),
 
+    /// Field `idx` of `target` -- `Term.proj`'s runtime form. The evaluator
+    /// reads the field out of the boxed constructor; the compiled backend
+    /// calls `monad_get_field`. A VIEW projection uses this identical node:
+    /// `View A -> View F` is a type-level coercion, so a view and a value
+    /// projection have the same runtime content.
+    proj_ (idx : I64) (target : CoreIr),
+
     /// Synthesized in place of a real arm for a constructor tag the source
     /// `match` genuinely never covered (no named case, no wildcard) — see
     /// `core_ir.rs`'s `MatchFail` doc comment. Reaching this at runtime is a
@@ -129,6 +136,8 @@ def show_core_ir (ir : CoreIr) : String :=
         CoreIr.lit l => "(lit " ++ show_irlit l ++ ")",
         CoreIr.match_ scrutinee arms =>
             "(match " ++ show_core_ir scrutinee ++ show_match_arms arms ++ ")",
+        CoreIr.proj_ idx target =>
+            "(proj " ++ I64.to_string idx ++ " " ++ show_core_ir target ++ ")",
         CoreIr.match_fail inductive ctor =>
             "(match-fail " ++ show_module_path inductive ++ ")",
         CoreIr.con tag arity args =>

@@ -1539,7 +1539,7 @@ def resolve_name_in_locals (nref : NameRef) (locals : LocalScope) : Option Scope
 /// whole scan allocates exactly once (at the single call site), not
 /// once per character.
 #[partial]
-def last_colon_colon (s : Shared String) (i : I64) (best : I64) : I64 :=
+def last_colon_colon (s : String) (i : I64) (best : I64) : I64 :=
     if i + 1 < String.length (s) then
         match String.get (s) i {
             Option.some b =>
@@ -3040,6 +3040,7 @@ def resolve_open_alias_term_scoped (names : HashMap String String) (bound : List
         // name enters scope relative to this walk (a minor's own binders
         // are `Term.lam` nodes inside it, already handled by the `lam` arm
         // above when this recurses in).
+        Term.proj ctor idx inner => Term.proj ctor idx (resolve_open_alias_term_scoped names bound inner),
         Term.elim e =>
             // `inductive` is a NAME PATH, not a term child: item 5.1 renames
             // an inductive's own declaration, so leaving this field bare
@@ -8680,6 +8681,7 @@ def find_unresolved_class_calls_term (classes : ClassIndex) (t : Term) (acc : Li
                 (find_unresolved_class_calls_term classes e.motive
                     (find_unresolved_class_calls_terms classes e.indices
                         (find_unresolved_class_calls_terms classes e.params acc)))),
+    Term.proj _ctor _idx inner => find_unresolved_class_calls_term classes inner acc,
 }
 
 #[partial]

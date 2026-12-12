@@ -58,6 +58,8 @@ def free_names_of_term (bound : List Identifier) (t : Term) : List Identifier :=
     // binders: bound in its body, their (erased) types not walked -- the
     // same names a source `match` case contributes.
     Term.elim e => List.append (free_names_of_term bound e.scrutinee) (free_names_of_minors bound (minor_bodies e.minors)),
+    // A projection's only subterm is its target.
+    Term.proj _ctor _idx inner => free_names_of_term bound inner,
 }
 
 #[partial]
@@ -214,6 +216,7 @@ def collect_referenced_names (t : Term) (acc : List String) : List String := mat
     // invisible to `filter_reachable_decls`. The motive, params, indices and
     // the minors' binder types are erased.
     Term.elim e => collect_referenced_names_minors (minor_bodies e.minors) (collect_referenced_names e.scrutinee acc),
+    Term.proj _ctor _idx inner => collect_referenced_names inner acc,
 }
 
 #[partial]

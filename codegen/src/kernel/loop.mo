@@ -100,6 +100,8 @@ pub def value_children (t : Term) : List Term := match t {
     Term.sort _lvl => List.empty,
     Term.cubical c => match c { { prim := _, args := args } => args },
     Term.elim e => elim_value_children e,
+    // A projection's only child is its target; the index is data.
+    Term.proj _ctor _idx inner => [inner],
 }
 
 def literal_children (l : Literal) : List Term := match l {

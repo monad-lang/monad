@@ -178,6 +178,164 @@ pub def type_check (term : Term) (expected_type : Term) (scope : Scope) (local_t
         // `core-term-simplification.md` R4: the explicit-motive typing
         // rule for dependent elimination. See `type_check_elim` below.
         Term.elim e => type_check_elim e expected_type scope local_types locals,
+        // The projection rule (`plans/type-system/view-projection.md` §4).
+        // ONE node, TWO rules, decided by the TARGET's type -- which is why
+        // no `View.map` combinator exists:
+        //
+        //   t : A        field i of A is F   =>  proj i t : F
+        //   t : View A   field i of A is F   =>  proj i t : View F
+        //
+        // `View A -> View F` is a DERIVED type: it is not a function anyone
+        // writes, and no lifetime appears in it. A `View` field projection
+        // therefore never extracts the payload.
+        Term.proj ctor idx inner =>
+            type_check_proj ctor idx inner expected_type scope local_types locals,
+    }
+
+/// Field `idx` of the inductive the projection's target inhabits. `ctor`
+/// says which constructor when the type has more than one (a projection of a
+/// multi-constructor type is only meaningful once the constructor is fixed).
+///
+/// Both rules from `type_check`'s `proj` arm live here: the (value) rule and
+/// the (view) rule. The difference is entirely in the target's type head.
+#[partial]
+def type_check_proj (ctor : Option Identifier) (idx : I64) (inner : Term)
+    (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope)
+    : Result TypeError TypedTerm :=
+    match type_check inner (Term.hole) scope local_types locals {
+        Result.err e => err e,
+        Result.ok checked =>
+            type_check_proj_of ctor idx checked expected_type scope,
+    }
+
+/// The projection's own rule, given its checked target.
+///
+/// `View A` is recognised by a TYPE HEAD of `View` (`type_head_name`), which
+/// is what makes the (view) rule independent of how the view was produced --
+/// a `Cell.view`, a `Shared.of_view` pattern binder and a nested projection
+/// all land here identically.
+#[partial]
+def type_check_proj_of (ctor : Option Identifier) (idx : I64) (checked : TypedTerm)
+    (expected_type : Term) (scope : Scope) : Result TypeError TypedTerm :=
+    let target_typ : Term := checked.typ in
+    match proj_view_payload target_typ {
+        // (view) rule: the target IS a `View A`, so the field is a
+        // `View F` -- build it by wrapping the field type in `View`.
+        Option.some payload_typ =>
+            match proj_field_type ctor idx payload_typ scope {
+                Result.err e => err e,
+                Result.ok field_typ => ok (mk_typed (Term.app (view_ctor_term scope) field_typ) (Term.proj ctor idx checked.term)),
+            },
+        // (value) rule: an ordinary field read.
+        Option.none =>
+            match proj_field_type ctor idx target_typ scope {
+                Result.err e => err e,
+                Result.ok field_typ => ok (mk_typed field_typ (Term.proj ctor idx checked.term)),
+            },
+    }
+
+/// `View A` -> `Some A`, and `none` for anything else. Spelled as a head test
+/// rather than a full type match so a partially-elaborated type still
+/// classifies by what it obviously is.
+def proj_view_payload (t : Term) : Option Term :=
+    match type_head_name t {
+        Option.none => Option.none,
+        Option.some head =>
+            if Similar.similar head (Identifier.id "View")
+            then proj_single_arg arg_of_view t
+            else Option.none,
+    }
+
+/// The single argument of a one-parameter type application (`View A` -> `A`).
+def proj_single_arg (k : Term -> Option Term) (t : Term) : Option Term :=
+    match k t {
+        Option.some a => Option.some a,
+        Option.none => Option.none,
+    }
+
+/// `App (View) A` -> `A`.
+def arg_of_view (t : Term) : Option Term :=
+    match t {
+        Term.app _fn arg => Option.some arg,
+        _ => Option.none,
+    }
+
+/// The `View` type constructor, as a term, for building the (view) rule's
+/// result type. Resolved through the ambient scope so the projection rule
+/// does not hard-code a module path.
+#[partial]
+def view_ctor_term (scope : Scope) : Term :=
+    match scope_find_inductive (NamePath.mk (List.cons (Identifier.id "View") List.empty)) scope {
+        Result.err _ => Term.hole,
+        Result.ok ind => proc_inductive_self_term ind,
+    }
+
+/// An inductive's own type constructor as a term (`View` -> a 1-parameter
+/// `pi`-headed `con`), which is what `Term.app` expects on its left.
+def proc_inductive_self_term (ind : Inductive) : Term :=
+    match ind {
+        Inductive.mk name _params typ _ctors _attrs _vis => Term.con (Con.mk name (show_name_path name) 1 List.empty),
+    }
+
+/// The type of field `idx` in `payload_typ`'s constructor. `ctor` selects the
+/// constructor when the type has several; `none` means "the only one".
+///
+/// A missing field, an unknown type or a `ctor` naming a constructor that is
+/// not there are all REPORTED, not silently typed as a hole: a projection of
+/// a field that does not exist is a user error, and a hole would let it reach
+/// codegen as `monad_get_field` past the end of the object.
+#[partial]
+def proj_field_type (ctor : Option Identifier) (idx : I64) (payload_typ : Term) (scope : Scope)
+    : Result TypeError Term :=
+    match type_head_name payload_typ {
+        Option.none => err (TypeError.custom "a projection's target must have a named type"),
+        Option.some head =>
+            match scope_find_inductive (NamePath.mk (List.cons head List.empty)) scope {
+                Result.err _ => err (TypeError.custom (String.concat "a projection's target type is not an inductive: " (show_identifier head))),
+                Result.ok ind => proj_field_type_of_inductive ctor idx ind,
+            },
+    }
+
+#[partial]
+def proj_field_type_of_inductive (ctor : Option Identifier) (idx : I64) (ind : Inductive) : Result TypeError Term :=
+    match ctor {
+        Option.some cname => proj_field_from_ctor_named cname idx ind,
+        Option.none => proj_field_from_first_ctor idx ind,
+    }
+
+def proj_field_from_ctor_named (cname : Identifier) (idx : I64) (ind : Inductive) : Result TypeError Term :=
+    match find_ctor_by_ident cname ind.constructors {
+        Option.some found => proj_field_at idx (types_from_params found.params),
+        Option.none => err (TypeError.custom (String.concat "no constructor named " (show_identifier cname))),
+    }
+
+/// `Option.none` means "the only constructor", which is the single-constructor
+/// case a field projection is meaningful in.
+def proj_field_from_first_ctor (idx : I64) (ind : Inductive) : Result TypeError Term :=
+    match ind.constructors {
+        List.cons ctor _rest => proj_field_at idx (types_from_params ctor.params),
+        List.empty => err (TypeError.custom "a projection needs a constructor"),
+    }
+
+#[partial]
+def find_ctor_by_ident (cname : Identifier) (ctors : List InductConstructor) : Option InductConstructor :=
+    match ctors {
+        List.empty => Option.none,
+        List.cons c rest =>
+            match Similar.similar (constructor_bare_name c.name) cname {
+                true => Option.some c,
+                false => find_ctor_by_ident cname rest,
+            },
+    }
+
+/// Positional field lookup: the runtime's `monad_get_field` is positional
+/// too, so this must agree with it exactly.
+#[partial]
+def proj_field_at (idx : I64) (field_types : List Term) : Result TypeError Term :=
+    match field_types {
+        List.empty => err (TypeError.custom "a projection names a field the constructor does not have"),
+        List.cons t rest =>
+            if I64.beq idx 0 then ok t else proj_field_at (idx - 1) rest,
     }
 
 /// Re-wrap a located term's checked result. Split out because the rewrap

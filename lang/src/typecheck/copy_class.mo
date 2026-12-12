@@ -182,6 +182,9 @@ def carrier_is_resolvable (t : Term) : Bool :=
         // A dependent match/if's RESULT is an ordinary runtime value, never
         // itself a type -- same as `app`/`lam`/`lit` above.
         Term.elim _e => false,
+        // A projection's result is a FIELD value, never itself a type --
+        // same as `app`/`lam`/`lit` above.
+        Term.proj _ctor _idx _inner => false,
     }
 
 /// Kept for `instance_admissible` below to fall back on — every

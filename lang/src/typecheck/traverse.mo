@@ -70,6 +70,8 @@ pub def term_map_children (f : Term -> Term) (t : Term) : Term :=
         // or a substituted variable's occurrence inside a motive would be
         // silently missed.
         Term.elim e => Term.elim (elim_map_children f e),
+        // A projection's only child is its target; `ctor`/`idx` are data.
+        Term.proj ctor idx target => Term.proj ctor idx (f target),
     }
 
 def elim_map_children (f : Term -> Term) (e : Elim) : Elim :=
@@ -208,6 +210,10 @@ pub def term_map_children_result (f : Term -> Result String Term) (t : Term) : R
         Term.elim e =>
             result_bind (elim_map_children_result f e) (fn (e2 : Elim) =>
                 Result.ok (Term.elim e2)),
+        // A projection's only child is its target; `ctor`/`idx` are data.
+        Term.proj ctor idx target =>
+            result_bind (f target) (fn (target2 : Term) =>
+                Result.ok (Term.proj ctor idx target2)),
     }
 
 #[partial]
@@ -416,6 +422,9 @@ def term_map_children_at_depth (f : I64 -> Term -> Term) (t : Term) : Term :=
         // the depth when `f` recurses into it, exactly like a cubical
         // argument that happens to contain a `lam`.
         Term.elim e => Term.elim (elim_map_children_at_depth f e),
+        // A projection binds nothing, so its target sits at the node's own
+        // depth -- the same reasoning as `cubical` above.
+        Term.proj ctor idx target => Term.proj ctor idx (f 0 target),
     }
 
 def elim_map_children_at_depth (f : I64 -> Term -> Term) (e : Elim) : Elim :=
@@ -627,6 +636,8 @@ pub def term_children (t : Term) : List Term :=
         Term.ctx _loc inner => [inner],
         Term.cubical c => cubical_children c,
         Term.elim e => elim_children e,
+        // A projection's only child is its target.
+        Term.proj _ctor _idx target => [target],
     }
 
 def cubical_children (c : Cubical) : List Term := c.args

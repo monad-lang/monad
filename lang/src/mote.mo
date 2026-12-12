@@ -2021,10 +2021,10 @@ def Mote.asset_targets_of_values (dir : Path) (entries : List Toml.Value) : List
 /// the same "skip one bad entry, do not fail the manifest" rule
 /// `Mote.bin_targets_of_values` applies.
 def Mote.asset_target_of (dir : Path) (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := sub in
-    match Mote.string_value (Toml.table_get "name" (shared)) {
+    let owned : BTreeMap String Toml.Value := sub in
+    match Mote.string_value (Toml.table_get "name" owned) {
         Option.none => Option.none,
-        Option.some name => Mote.asset_target_named dir name (shared)
+        Option.some name => Mote.asset_target_named dir name sub
     }
 
 def Mote.asset_target_named (dir : Path) (name : String)

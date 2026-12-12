@@ -774,6 +774,12 @@ def lower_term (ctx : LowerCtx) (t : Term) (acc : LowerAcc) : Pair (Result Lower
         // silent placeholder. `plans/type-system/univalence.md` records when the
         // runtime story comes due -- the first EXECUTABLE cubical proof.
         Term.cubical _c => lower_err LowerError.le_type_level_term acc,
+        // A projection lowers to `CoreIr.proj_`, whose runtime form is the
+        // same `monad_get_field` the field-access path always emitted. The
+        // type-level `View A -> View F` coercion leaves no trace.
+        Term.proj _ctor idx inner =>
+            lower_then (lower_term ctx inner acc) (fn vir => fn acc1 =>
+                lower_ok (CoreIr.proj_ idx vir) acc1),
         // See `le_unresolved_macro_artifact`'s own doc comment: this pass has
         // no type-check prerequisite, so either shape can legitimately still
         // be here mid-macro-expansion.

@@ -49,6 +49,7 @@ pub def term_ref_names (t : Term) (acc : List String) : List String := match t {
     Term.quote_ inner => term_ref_names inner acc,
     Term.ctx _loc inner => term_ref_names inner acc,
     Term.cubical c => match c { { prim := _, args := args } => terms_ref_names args acc },
+    Term.proj _ctor _idx inner => term_ref_names inner acc,
     Term.elim e =>
         term_ref_names e.scrutinee
             (terms_ref_names (minor_bodies e.minors)

@@ -2580,12 +2580,42 @@ def compile_db_term_ir (c : CodegenCtx) (term_ : Term) : CompileResult := match 
     Term.ctx loc inner => compile_located_term_ir c loc inner,
     Term.cubical cub_ => compile_cubical_ir c cub_,
     Term.elim e => compile_elim_ir c e,
+    // A projection is `monad_get_field(target, idx)` -- EXACTLY the call the
+    // field-access path emitted before this node existed (`a.f` used to
+    // compile straight to it). Nothing new at run time: the node exists so
+    // the TYPE rule has a subject, and `View A -> View F` is a type-level
+    // coercion with no representation change, so a view projection and a
+    // value projection compile identically.
+    Term.proj _ctor idx inner => compile_proj_ir c inner idx,
     Term.quote_ _quoted => codegen_backstop c "monad_backstop_quote_reached_codegen",
     Term.var_macro _idx _dbg => codegen_backstop c "monad_backstop_var_macro_reached_codegen",
 }
 
-/// Fail-fast backstop for `compile_elim_ir`: an `Elim` whose inductive is not
-/// among the module's decls, or whose minors do not line up with its
+/// Compile a field projection: `monad_get_field(target, idx)`.
+///
+/// The same call `bind_match_fields` makes for a matched field, and the same
+/// one the pre-`Term.proj` field-access path made for `a.f`. A `View`
+/// projection reuses it deliberately: a view IS the payload word (a `Cell`
+/// handle, a projected field, or a scalar), so reading field `idx` of a view
+/// is reading field `idx` of what it names -- no unwrapping step, which is
+/// what lets `View` stay opaque.
+#[partial]
+def compile_proj_ir (c : CodegenCtx) (inner : Term) (idx : I64) : CompileResult :=
+    match compile_db_term_ir c inner {
+        CompileResult.ok c0 instrs0 val0 blocks0 funcs0 globals0 =>
+            match fresh_temp c0 {
+                CtxStrPair.mk c1 temp =>
+                    let field_call : LLVMValue :=
+                        LLVMValue.call "monad_get_field" LLVMType.i64_
+                            (List.cons val0 (List.cons (LLVMValue.int_ idx) List.empty)) false in
+                    let field_instr : LLVMInstruction := LLVMInstruction.assign temp field_call in
+                    CompileResult.ok c1
+                        (List.append instrs0 (List.cons field_instr List.empty))
+                        (LLVMValue.var_ temp) blocks0 funcs0 globals0,
+            },
+    }
+
+/// Fail-fast backstop for `compile_elim_ir`: an `Elim` whose inductive is not/// among the module's decls, or whose minors do not line up with its
 /// constructors. The pipeline rejects both before codegen
 /// (`validate_elims_well_formed`); this is reachable only from a direct
 /// `compile_db_module` caller that skips the gate. Same shape and rationale
