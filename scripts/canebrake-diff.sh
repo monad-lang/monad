@@ -47,7 +47,11 @@ if [ -z "$cb" ] || [ ! -x "$cb" ]; then
 fi
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-cd "$repo_root"
+# The guard is spelled out because this script deliberately does NOT use `set -e` (it
+# counts failures and reports a summary), so a failed `cd` would otherwise leave every
+# relative path below pointing at the wrong tree -- and the diff would report a wall of
+# failures that look like engine bugs.
+cd "$repo_root" || exit 2
 
 oracle="motes/canebrake/oracle/run.mjs"
 fixtures_dir="fixtures/canebrake"
