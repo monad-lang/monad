@@ -15,7 +15,10 @@
 /// `[65u8, 0u8, 66u8]` has length 1. See `text.mo`'s header for what that
 /// means for `cmdline`.
 
-use system::text {Field, Split.count_fields, Split.field, Split.field_end, Split.is_sep, Split.key_value, Split.line_end, Split.rest, Split.trim_left, Split.trim_right}
+use system::text {
+    Field, Split.count_fields, Split.field, Split.field_end, Split.is_sep,
+    Split.key_value, Split.line_end, Split.rest, Split.trim_left, Split.trim_right,
+}
 
 /// TAB (9) and newline (10), which no string literal can spell.
 def tab : String := String.from_list [9u8]
@@ -101,7 +104,8 @@ def test_count_stat_fields : Bool :=
 /// A realistic line, captured from this machine: `awk` with a paren in `comm`.
 def stat_line : String :=
     "2409308 (awk) R 2409307 2409306 1748068 34843 3696124 4194304 252 0 0 0 0 0 0 0 20 0 1 0 385748810 14495744 954 "
-    ++ "18446744073709551615 94777847054336 94777847674193 140735909566384 0 0 0 0 0 0 0 0 0 17 2 0 0 0 0 0 94777848219952 94777848238888 "
+    ++ "18446744073709551615 94777847054336 94777847674193 140735909566384 "
+    ++ "0 0 0 0 0 0 0 0 0 17 2 0 0 0 0 0 94777848219952 94777848238888 "
     ++ "94778393874432 140735909570863 140735909570940 140735909570940 140735909613497 0"
 
 /// A `comm` holding BOTH a space and parentheses -- `") ("` is the shape
@@ -111,7 +115,8 @@ def stat_line : String :=
 /// one slot early. The `last )` search in `Proc`'s parser is what fixes it;
 /// this pins that the CURSOR at least keeps the pieces intact.
 def trap_line : String :=
-    "4242 (a ) (b) S 1 4242 4242 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
+    "4242 (a ) (b) S 1 4242 4242 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 "
+    ++ "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
 
 // ─── key_value ───────────────────────────────────────────────────────
 
