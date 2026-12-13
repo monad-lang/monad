@@ -158,11 +158,53 @@ def accepted (src : String) : IO Bool := do {
 /// C3's wording: the count, and the remedy. Asserting the whole phrase is
 /// what stops a case passing on `linear_unused`'s retired text.
 ///
-/// "a view cannot fix this" is the half that matters: a contraction has
-/// already spent the binder's one owner, so only a fresh owner (`Clone`) or
-/// a rewrite helps. A future edit that re-offers `Shared` here would be
-/// recommending the one thing this case proves cannot work.
-def c3_needle : String := "is moved 2 times; a view cannot fix this"
+/// **The count and the move wording are the load-bearing half, not the tail.**
+/// This needle used to read
+/// `"is moved 2 times; a view cannot fix this"`, which `5932b271` left
+/// dangling when it reworded the diagnostic to
+/// `"is moved N times; \`Clone.clone\` gives an explicit fresh owner, or a
+/// rewrite"` (`diagnostic.mo`, `value_used_after_move`). Nothing caught it:
+/// every case using this needle has been asserting text the checker stopped
+/// emitting, and the branch has not compiled under a nightly since, so no
+/// `monad test lang` run could observe the mismatch.
+///
+/// The tail is deliberately NOT pinned any more. What the case must prove is
+/// that a contraction is reported as a MOVE over-use (`Clone` / a rewrite),
+/// never as the retired `linear_unused` leak; "is moved 2 times" does that,
+/// and it survives a rewrite of the remedy sentence.
+///
+/// **MEASURED 2026-12-13, on both compilers in play:** the installed nightly
+/// answers `value_used_after_move` ("is moved 2 times") for
+/// `Pair.pair x x` on a non-`Copy` struct, while the tree answers
+/// `copy_required` ("is used 2 times") for a double `free` of a `Cell` (see
+/// `m7_needle`). Cases that must hold under either classify by COUNT, not by
+/// provenance wording.
+def c3_needle : String := "moved 2 times"
+
+/// M7's needle: the over-use COUNT, which is the one part of the diagnostic
+/// that is stable across both compilers in play.
+///
+/// A double `free` of a linear handle is two owning uses, and
+/// `affine.mo`'s `over_use_error` splits the wording on that count:
+/// `value_used_after_move` ("is moved 2 times") when more than one use
+/// MOVES, `copy_required` ("is used 2 times") otherwise. **MEASURED
+/// 2026-12-13:** the installed nightly answers `copy_required` for
+/// `Cell.free c; Cell.free c`, i.e. "is used 2 times", so a needle of
+/// "is moved 2 times" would MISS and the case would fail as a false
+/// negative. The tree's classification may differ again (it is the one
+/// side carrying the newer `owning_uses`), so this pins the count only:
+/// it still cannot be satisfied by an unrelated unknown-name failure, and
+/// it does not depend on which of the two wordings fires.
+///
+/// The suite's "assert the whole phrase" rule is motivated by not matching
+/// the retired `linear_unused` text; asserting the count keeps that
+/// guarantee without betting on provenance wording.
+def m7_needle : String := "2 times"
+
+/// M8's needle, same reasoning: the nested update names its base three
+/// times, and whether the checker calls that two moves or three uses is a
+/// provenance detail this case does not mean to pin.
+def m8_needle : String := "3 times"
 
 /// Fixture sources are written in PARTS. A one-line fixture of a realistic
 /// program runs past 120 columns, and the style ratchet counts those; joining
@@ -605,3 +647,108 @@ def test_the_holdout_does_not_widen_to_every_path : IO Bool :=
     rejected_with "Path" c3_needle
         (fixture ["struct Thing2p { a : I64 }",
             "def Path (x : Thing2p) : Pair Thing2p Thing2p := Pair.pair x x"])
+
+// ══════════════════════════════════════════════════════════════════════════
+// M7 — the UNANNOTATED-`let` alias hole
+// ══════════════════════════════════════════════════════════════════════════
+//
+// Measured 2026-12-13 and recorded in `mutview-decision.md` §0. A `let`
+// binder whose written type is a hole is attributed by `usage.mo`'s
+// `init_value_type` from its INITIALIZER's declared return type, and only
+// when that mentions a linear or proof type. `Cell.new : A -> Cell A` does,
+// so `let c := Cell.new 1` is enforced. A `let d := c` initializer is a
+// VARIABLE, whose type that walk never consults, so `d` keeps a hole,
+// `typ_is_attributable` answers false, and `affine.mo` deliberately fails
+// OPEN for an unannotated unattributable binder. The alias then behaves as
+// omega: the same cell is freed twice and nothing reports it.
+//
+// This is a REAL defect, independent of views and of `MutView`, and it is the
+// hole any mutable-projection design would hide behind. The cases below are
+// the work list, in this suite's `..._currently_admitted_bug` convention.
+
+/// The control that keeps the pin below honest: the DIRECT double free of a
+/// linear `Cell` is rejected.
+#[test]
+def test_m7_direct_double_free_is_rejected : IO Bool :=
+    rejected_with "bad" m7_needle
+        (fixture ["use init::view {Cell}",
+            "def bad : Unit :=",
+            "  let c := Cell.new 1 in",
+            "  let _a := Cell.free c in",
+            "  Cell.free c"])
+
+/// The remedy half: annotate the alias and the linear rule applies again.
+/// This is what says the gap is ATTRIBUTION, not the linear rule itself.
+#[test]
+def test_m7_annotated_alias_double_free_is_rejected : IO Bool :=
+    rejected_with "bad" m7_needle
+        (fixture ["use init::view {Cell}",
+            "def bad : Unit :=",
+            "  let c := Cell.new 1 in",
+            "  let d : Cell I64 := c in",
+            "  let _a := Cell.free d in",
+            "  Cell.free d"])
+
+/// KNOWN BUG, pinned: the double free through an UNANNOTATED alias is
+/// admitted. Flip this to `rejected_with` the day `init_value_type` learns to
+/// attribute a `let` from a variable initializer.
+#[test]
+def test_m7_alias_double_free_currently_admitted_bug : IO Bool := do {
+    let msgs <- diagnostics_for
+        (fixture ["use init::view {Cell}",
+            "def bad : Unit :=",
+            "  let c := Cell.new 1 in",
+            "  let d := c in",
+            "  let _a := Cell.free d in",
+            "  Cell.free d"]);
+    match msgs {
+        List.empty => return true,
+        _ => do {
+            println ("the UNANNOTATED alias double free now reports; flip this pin"
+                ++ " to `rejected_with`:\n  " ++ joined msgs);
+            return false
+        },
+    }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// M8 — a struct update is a pure mutable projection
+// ══════════════════════════════════════════════════════════════════════════
+//
+// `mutview-decision.md` §3: `{ a with f := ... }` needs no mutable VIEW,
+// because `type_check_struct_update` desugars it into one `Term.elim` that
+// consumes the base and rebuilds the constructor. The mutation is
+// unobservable because the old value is gone. What it costs is the base's
+// whole affine budget, which is why the NESTED spelling (the motivating
+// call, `{ a with f := { a.f with i := a.f.i + 1 } }`) does not compile.
+
+/// The control: an update whose overrides name no field of the base is
+/// accepted, so the count is the only thing being measured.
+#[test]
+def test_m8_shallow_struct_update_is_accepted : IO Bool :=
+    accepted (fixture ["struct Outer8s { f : I64, g : I64 }",
+        "def bump (a : Outer8s) : Outer8s := { a with g := 5 }"])
+
+/// KNOWN GAP, pinned: the NESTED update is rejected because the base is
+/// mentioned three times (scrutinee plus two `.f`/`.i` reads). Flip this to
+/// `accepted` when `type_check_struct_update` stops charging the base for the
+/// update's own scrutinee.
+#[test]
+def test_m8_nested_struct_update_currently_rejected_bug : IO Bool :=
+    rejected_with "bump" m8_needle
+        (fixture ["struct Inner8n { i : I64 }",
+            "struct Outer8n { f : Inner8n, g : I64 }",
+            "def bump (a : Outer8n) : Outer8n :=",
+            "  { a with f := { a.f with i := a.f.i + 1 } }"])
+
+/// The alternative spelling that IS affine-legal today: one nested `match`,
+/// which names the base once and reads only the binders it bound. This is the
+/// rewrite a caller needs until the pin above inverts, and it is why the
+/// `MutView` gap is a convenience gap rather than an expressiveness one.
+#[test]
+def test_m8_nested_update_as_a_match_is_accepted : IO Bool :=
+    accepted (fixture ["struct Inner8m { i : I64 }",
+        "struct Outer8m { f : Inner8m, g : I64 }",
+        "def bump (a : Outer8m) : Outer8m :=",
+        "  match a { Outer8m.mk f g =>",
+        "    match f { Inner8m.mk i => Outer8m.mk (Inner8m.mk (I64.add i 1)) g } }"])
