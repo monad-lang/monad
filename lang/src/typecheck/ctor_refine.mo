@@ -18,7 +18,7 @@
 /// Pure: no `infer` import, so `infer` can use it without a cycle.
 use lang::types {
     DebugName, Identifier, InductConstructor, Inductive, NamePath, Param, Scope,
-    Similar, Term, id_eq, sentinel, term_peel,
+    Similar, Term, id_eq, sentinel, show_name_path, term_peel,
 }
 use lang::scope {
     CallSpine, find_constructor_in_inductive, flatten_call_spine, rebuild_call,
@@ -28,6 +28,7 @@ use std::list {List.any, List.filter}
 use lib::typecheck::name_subst {name_subst_term}
 use lib::typecheck::subst {term_shift_above, term_subst}
 use lib::typecheck::nat_literal {nat_literal_bound, nat_literal_deep, nat_literal_term, nat_literal_unary, small_nat_literal}
+use lib::name_text {global_key_name_text}
 
 /// What a constructor's declared indices tell us about one arm.
 pub struct IndexSolution {
@@ -564,7 +565,7 @@ def constructor_owners (scope : Scope) (id : Identifier) : List NamePath :=
             let dot : I64 := String.find_last s "." in
             if I64.lt dot 0
             then List.map (fn (ind : Inductive) => ind.name) (scope_find_all_inductives_by_constructor (NamePath.mk [id]) scope)
-            else match owner_named scope (NamePath.mk [Identifier.id (String.slice s 0 dot)]) {
+            else match resolve_inductive_spelling scope (String.slice s 0 dot) {
                 Option.some ind =>
                     match find_constructor_in_inductive ind (NamePath.mk [Identifier.id (dotted_tail s)]) {
                         Option.some _ => [ind.name],
@@ -573,6 +574,65 @@ def constructor_owners (scope : Scope) (id : Identifier) : List NamePath :=
                 Option.none => List.empty,
             },
     }
+
+/// Resolve a TYPE name in any of the spellings one program contains: the
+/// source's bare `Shape`, the qualification pass's module-qualified
+/// `mote::mod::Shape` (stored as the single-segment key the `.`-dotted
+/// convention renders), and the `::`-joined source form. `scope_find_inductive`
+/// handles the first two through `bare_aliases`, but a MODULE-qualified
+/// spelling matches neither its exact key nor the bare table, because
+/// `bare_aliases` deliberately does not rescue a dotted reference (see
+/// `bare_alias_key`'s doc comment). Strip the module prefix and retry.
+def resolve_inductive_spelling (scope : Scope) (spelling : String) : Option Inductive :=
+    match owner_named scope (NamePath.mk [Identifier.id spelling]) {
+        Option.some ind => Option.some ind,
+        Option.none =>
+            // Only a `::`-qualified spelling has a module half to strip;
+            // `global_key_name_text` answers `Option.none` for a bare one,
+            // so this cannot loop or repeat the lookup above.
+            match global_key_name_text spelling {
+                Option.some tail => owner_named scope (NamePath.mk [Identifier.id tail]),
+                Option.none => Option.none,
+            },
+    }
+
+/// Do two TYPE references name the same inductive? The type-level twin of
+/// `same_constructor_ref`, and what keeps ONE type from being two.
+///
+/// Qualification renames the TYPE declaration (`Shape` -> `mote::mod::Shape`)
+/// but leaves the bare spelling inside every signature that says `Shape`, so
+/// a program routinely holds both. `same_constructor_ref` compares last
+/// DOTTED segments, which is right for `Bool.false` and wrong for a
+/// module-qualified type: `matrix.a::Shape`'s dot is inside the MODULE half,
+/// so its tail is `a::Shape` and it never matches `Shape`. Comparing what
+/// the two spellings RESOLVE to instead answers for both shapes.
+///
+/// `false` when either side does not resolve: two modules declaring the same
+/// type name leave the bare spelling genuinely ambiguous
+/// (`scope_find_inductive`'s own "never guess" policy), and the qualified
+/// spelling is then the only one that can decide.
+pub def same_type_ref (scope : Scope) (a : Identifier) (b : Identifier) : Bool :=
+    match a {
+        Identifier.id sa =>
+            match b {
+                Identifier.id sb =>
+                    match resolve_inductive_spelling scope sa {
+                        Option.some ia =>
+                            match resolve_inductive_spelling scope sb {
+                                Option.some ib =>
+                                    String.beq (show_name_path (inductive_name ia))
+                                        (show_name_path (inductive_name ib)),
+                                Option.none => false,
+                            },
+                        Option.none => false,
+                    },
+            },
+    }
+
+/// An inductive's declared name (`Inductive` has no `BEq`, and its NAME is
+/// the identity every scope table keys it by).
+def inductive_name (ind : Inductive) : NamePath :=
+    match ind { Inductive.mk { name, .. } => name }
 
 /// Do `a` and `b` name the same constructor in two spellings (`false` and
 /// `Bool.false`)? The tails must agree and the two spellings must share an

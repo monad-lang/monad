@@ -33,17 +33,43 @@ use lib::errors {CodegenError}
 /// `Result.ok <binary path>` with the intermediates already removed, or
 /// `Result.err <which stage failed>`. The caller runs and removes the
 /// binary.
+///
+/// The source is written to a scratch file and then compiled by PATH
+/// (`build_file_binary`), so a single-file program and a multi-module tree
+/// the caller laid out itself go through exactly one builder. The scratch
+/// file does not carry the mote, so a `use mote::module` inside it will not
+/// resolve -- use `build_file_binary` directly for that.
 #[partial]
 pub def build_source_binary (source : String) (basename : String) : IO (Result String String) := do {
     let output_dir := "/tmp/monad_e2e_" ++ I64.to_string process_id;
     let src_path := output_dir ++ "/" ++ basename ++ ".mo";
+    exec_cmd "mkdir" ["-p", output_dir];
+    let _w <- Test.write_fixture (Path.path src_path) source;
+    let built <- build_file_binary src_path basename;
+    exec_cmd "rm" ["-f", src_path];
+    return built
+}
+
+/// Build the program whose target is the file at `src_path` -- its
+/// dependencies read from disk, relative to it -- to a native binary:
+/// `Result.ok <binary path>` with the intermediates removed, or
+/// `Result.err <which stage failed>`. The caller runs and removes the
+/// binary.
+///
+/// `build_source_binary`'s multi-FILE sibling. A program of more than one
+/// module cannot be expressed as one source string, and the shapes that need
+/// several modules are exactly the ones a single file cannot test -- a
+/// same-named declaration in two modules, a cross-module `use` edge, a
+/// mote's `<mote>/src/<module>.mo` layout. The caller writes the tree.
+#[partial]
+pub def build_file_binary (src_path : String) (basename : String) : IO (Result String String) := do {
+    let output_dir := "/tmp/monad_e2e_" ++ I64.to_string process_id;
     let ir_path := output_dir ++ "/" ++ basename ++ ".ll";
     let obj_path := output_dir ++ "/" ++ basename ++ ".o";
     let runtime_obj := output_dir ++ "/" ++ basename ++ "_runtime.o";
     let output_path := output_dir ++ "/" ++ basename;
 
     exec_cmd "mkdir" ["-p", output_dir];
-    let _w <- Test.write_fixture (Path.path src_path) source;
 
     let loaded_result <- load_file_modules src_path false;
     match loaded_result {
@@ -66,7 +92,7 @@ pub def build_source_binary (source : String) (basename : String) : IO (Result S
                             return (Result.err "compiling runtime failed")
                         } else do {
                             let link_result <- link_objects [Path.unsafe obj_path, Path.unsafe runtime_obj] (Path.unsafe output_path) [];
-                            exec_cmd "rm" ["-f", src_path, ir_path, obj_path, runtime_obj];
+                            exec_cmd "rm" ["-f", ir_path, obj_path, runtime_obj];
                             if not (link_result == 0) then do {
                                 return (Result.err "clang linker failed")
                             } else do {
@@ -145,6 +171,32 @@ pub def compile_source_ir_for (source : String) (basename : String) (triple : St
 #[partial]
 pub def compile_source_run_expect (source : String) (basename : String) (expected : I64) : IO Bool := do {
     let built <- build_source_binary source basename;
+    match built {
+        Result.err e => do {
+            println (basename ++ ": " ++ e);
+            return false
+        },
+        Result.ok bin => do {
+            let exec_result <- exec_cmd bin [];
+            exec_cmd "rm" ["-f", bin];
+            println (basename ++ ": expected " ++ I64.to_string expected ++ ", got " ++ I64.to_string exec_result);
+            return (exec_result == expected)
+        },
+    }
+}
+
+/// Build the program whose target is the file at `path` (its dependencies
+/// read from disk, relative to it), run the binary, and compare its exit
+/// code against `expected`.
+///
+/// `compile_source_run_expect`'s multi-FILE sibling. A program of more than
+/// one module cannot be expressed as one source string, and the shapes that
+/// need several modules are exactly the ones a single file cannot test --
+/// same-named declarations in two modules, a cross-module `use` edge, a
+/// mote's `<mote>/src/<module>.mo` layout. The caller writes the tree.
+#[partial]
+pub def compile_path_run_expect (path : String) (basename : String) (expected : I64) : IO Bool := do {
+    let built <- build_file_binary path basename;
     match built {
         Result.err e => do {
             println (basename ++ ": " ++ e);

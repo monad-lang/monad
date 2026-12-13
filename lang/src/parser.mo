@@ -881,7 +881,8 @@ def lam_parsed_params_loop (pps : List ParsedParam) (body : ParseTerm) : ParseTe
                             let bare_name : Identifier := Identifier.id "" in
                             let binders : List Identifier := field_pattern_binder_names fp in
                             let some_fp : Option FieldPattern := Option.some fp in
-                            let case_ : ParseMatchCase := ParseMatchCase.mk bare_name binders body some_fp Option.none in
+                            let case_ : ParseMatchCase :=
+                                ParseMatchCase.mk bare_name binders body some_fp Option.none in
                             let cases : List ParseMatchCase := List.cons case_ List.empty in
                             let scrutinee : ParseTerm := pt_var (NameRef.nid name) in
                             let wrapped : ParseTerm := pt_lit (ParseLiteral.match_ scrutinee cases) in
@@ -7499,7 +7500,9 @@ def match_case_try_named_field_pattern (r : ParseResult Text FieldPattern) (orig
 def match_case_try_named_field_pattern_typed (r : ParseResult Text FieldPattern) (orig : Text)
     (name : Identifier) (owner : Option NamePath) : ParseResult Text ParseMatchCase :=
     match r {
-        success rem fp => match_case_field_pattern_arrow_typed (tag "=>" (skip_docstrings (skip_spaces rem))) name fp owner,
+        success rem fp =>
+            match_case_field_pattern_arrow_typed
+                (tag "=>" (skip_docstrings (skip_spaces rem))) name fp owner,
         fail _ =>
             // A guard's `if` sits exactly here, before the positional
             // binder list would try to parse it as an identifier. Report

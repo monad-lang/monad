@@ -15,7 +15,8 @@ use lib::scope {build_scope_from_decls, find_constructor_in_inductive, scope_fin
 use parsec::core {Text}
 use lib::typecheck::ctor_refine {
     IndexMatch, IndexSolution, MatchEnv, empty_solution, index_positions, intro_clash, intro_ctor,
-    intro_indices, refine_expected, refine_field_types, solve_ctor,
+    intro_indices, refine_expected, refine_field_types, same_constructor_ref, same_type_ref,
+    solve_ctor,
 }
 use lib::typecheck::nat_literal {nat_literal_term}
 
@@ -323,3 +324,59 @@ def test_a_module_qualified_family_computes_its_length : Bool :=
             },
         Option.none => false,
     }
+
+// --- The same constructor, spelled bare and module-qualified ---
+//
+// `same_constructor_ref` is what `unify` uses to decide whether two
+// `Term.var sentinel (named X)` constructor references are the same
+// constructor. Qualification renames a TYPE to `module::Type` but leaves
+// the source's bare spelling inside def signatures, so the two spellings
+// occur side by side in one program. Before `resolve_inductive_spelling`
+// existed only the bare and one-segment-qualified qualifiers resolved, so
+// `mote::mod::Type.mk` matched neither and the SAME type compared
+// unequal to itself: a target file annotating a parameter
+// `mote::mod::Shape` was rejected against a callee whose own annotation
+// said `Shape` ("expected pair.alpha::Shape, found Shape").
+
+/// The qualified spellings of ONE family agree with the bare ones.
+#[test]
+def test_qualified_and_bare_spellings_of_one_constructor_agree : Bool :=
+    same_constructor_ref qualified_scope (Identifier.id "q::V.vcons") (Identifier.id "V.vcons")
+        && same_constructor_ref qualified_scope (Identifier.id "vcons") (Identifier.id "q::V.vcons")
+        && same_constructor_ref qualified_scope (Identifier.id "vcons") (Identifier.id "vcons")
+
+/// ...and a family-qualified spelling still names THAT family, not another
+/// with a same-named constructor: `nn` belongs to `Opt`, so `V.nn` is not a
+/// constructor of `V` and must not compare equal to a bare `nn`.
+#[test]
+def test_a_qualified_spelling_that_names_no_constructor_is_not_equal : Bool :=
+    Bool.not (same_constructor_ref qualified_scope (Identifier.id "q::V.nn") (Identifier.id "nn"))
+
+// --- One TYPE, two spellings ---
+//
+// Qualifying a program renames the TYPE declarations (`V` -> `q::V`) but
+// leaves the bare spelling inside every signature that says `V`, so both
+// occur in one program. `same_type_ref` (reached from `unify` through
+// `same_ctor_name`) is what keeps them one type: comparing the last DOTTED
+// segment, as the constructor rule does, cannot work here because
+// `q::V`'s dot is inside the MODULE half and its tail is `q::V`.
+
+/// The two spellings of one type are the same type...
+#[test]
+def test_qualified_and_bare_spellings_of_one_type_are_equal : Bool :=
+    same_type_ref qualified_scope (Identifier.id "q::V") (Identifier.id "V")
+        && same_type_ref qualified_scope (Identifier.id "V") (Identifier.id "q::V")
+        && same_type_ref qualified_scope (Identifier.id "V") (Identifier.id "V")
+
+/// ...and two DIFFERENT types are not, so the rule cannot be satisfied by
+/// answering `true` unconditionally.
+#[test]
+def test_two_different_types_are_not_equal : Bool :=
+    Bool.not (same_type_ref qualified_scope (Identifier.id "q::V") (Identifier.id "Opt"))
+
+/// A spelling that resolves to nothing is not silently equal to a real type:
+/// with two modules declaring `V` the bare spelling is genuinely ambiguous,
+/// and guessing would bind the wrong family.
+#[test]
+def test_an_unresolvable_type_spelling_is_not_equal : Bool :=
+    Bool.not (same_type_ref scope_ (Identifier.id "no_such_type") (Identifier.id "V"))

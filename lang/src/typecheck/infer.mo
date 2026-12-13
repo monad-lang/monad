@@ -36,7 +36,7 @@ use lang::scope {
     scope_find_def_dict_constraints,
     scope_find_def_params, scope_find_def_return_type,
     scope_find_def_sig, scope_find_inductive, scope_find_inductive_by_constructor,
-    scope_find_inductive_qualified, split_qualified_identifier,
+    scope_find_inductive_qualified, split_qualified_npath,
     scope_find_instance_by_name, scope_find_local, scope_globals,
     scope_all_instances_in, scope_instance_candidates_in, scope_push_local,
     scope_find_cubical_prim, scope_resolve_name, strip_all_leading_binders,
@@ -3011,7 +3011,7 @@ def case_written_owner (cases : List MatchCase) : Option NamePath :=
         List.empty => Option.none,
         List.cons hd rest =>
             match hd {
-                MatchCase.mk _name _args _body _fp typ_name =>
+                MatchCase.mk { typ_name, .. } =>
                     match typ_name {
                         Option.some owner => Option.some owner,
                         Option.none => case_written_owner rest,
@@ -3020,7 +3020,8 @@ def case_written_owner (cases : List MatchCase) : Option NamePath :=
     }
 
 #[partial]
-def find_inductive_by_scrutinee (cases : List MatchCase) (scrutinee_term : Term) (scrutinee_typ : Term) (scope : Scope) : Result TypeError (Option Inductive) :=
+def find_inductive_by_scrutinee (cases : List MatchCase) (scrutinee_term : Term)
+    (scrutinee_typ : Term) (scope : Scope) : Result TypeError (Option Inductive) :=
     match con_owner_name scrutinee_term {
         Option.some typ_name =>
             match scope_find_inductive typ_name scope {
@@ -5098,25 +5099,6 @@ def free_var_declared_typ_qualified (resolved_name : NamePath) (qn : QualifiedNa
     match scope_find_inductive_qualified qn (scope_globals scope) {
         ok ind => inductive_declared_kind ind,
         err _ => free_var_declared_typ_plain resolved_name sig dbg scope,
-    }
-
-/// Re-split a `::`-written name path into its module and name halves.
-///
-/// The name path is ONE segment holding the whole `a::AType` spelling (a
-/// parsed `NameRef.nqn` is rendered flat before it reaches the checker),
-/// so this splits on the last `::` exactly as `split_qualified_identifier`
-/// does for an `Identifier`.
-pub def split_qualified_npath (np : NamePath) : Option QualifiedName :=
-    match np {
-        NamePath.mk ids =>
-            match ids {
-                List.empty => Option.none,
-                List.cons only rest =>
-                    match rest {
-                        List.empty => split_qualified_identifier only,
-                        List.cons _ _ => Option.none,
-                    },
-            },
     }
 
 /// Whether two spellings of an inductive name denote the SAME declaration:

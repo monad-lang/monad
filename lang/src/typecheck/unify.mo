@@ -2,7 +2,7 @@ use lib::types {
     Con, DebugName, Identifier, LocalScope, Scope, Similar, SortLevel, Term, TypeError, binder_is_explicit,
     binder_name, cubical_prim_eq, level_le, npath_last, sentinel, sort_level_of, term_peel
 }
-use lib::typecheck::ctor_refine {present_args, same_constructor_ref}
+use lib::typecheck::ctor_refine {present_args, same_constructor_ref, same_type_ref}
 use lib::typecheck::subst {term_shift}
 use lib::typecheck::whnf {whnf}
 
@@ -365,11 +365,25 @@ def con_spine_equal (a : Term) (b : Term) (scope : Scope) (locals : LocalScope) 
 
 /// A nullary constructor in two spellings: `Bool.and`'s body reduces to the
 /// bare `false` it was written with, a proof writes `Bool.false` (ISSUE-12).
+///
+/// A `Term.var` also stands for a TYPE here: `unify`'s catch-all compares
+/// two rigid free variables through this, and the two sides are commonly
+/// `Shape` (the source spelling a dep's signature keeps) against
+/// `mote::mod::Shape` (the spelling qualification renamed the declaration
+/// to). `same_constructor_ref` compares last DOTTED segments and so can
+/// never match those -- `matrix.a::Shape`'s dot is inside the MODULE half,
+/// giving the tail `a::Shape`. `same_type_ref` compares what the two
+/// spellings resolve to, which answers for the type case; it runs only
+/// after the constructor comparison has declined, so no constructor
+/// question changes answer.
 def same_ctor_name (da : DebugName) (db : DebugName) (scope : Scope) : Bool :=
     match da {
         DebugName.named ia =>
             match db {
-                DebugName.named ib => same_constructor_ref scope ia ib,
+                DebugName.named ib =>
+                    if same_constructor_ref scope ia ib
+                    then true
+                    else same_type_ref scope ia ib,
                 _ => false,
             },
         _ => false,

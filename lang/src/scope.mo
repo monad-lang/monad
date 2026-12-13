@@ -1201,7 +1201,8 @@ pub def scope_find_inductive (name : NamePath) (s : Scope) : Result ScopeError I
 pub def scope_find_inductive_qualified (qn : QualifiedName) (g : ScopeData) : Result ScopeError Inductive :=
     match find_inductives_by_module_suffix (name_map_values g.inductives) qn {
         List.empty =>
-            err (ScopeError.inductive_not_found (NamePath.mk (List.append (module_ids_of qn.qmod) (npath_ids_of qn.qname)))),
+            err (ScopeError.inductive_not_found
+                (NamePath.mk (List.append (module_ids_of qn.qmod) (npath_ids_of qn.qname)))),
         List.cons only more =>
             match more {
                 List.empty => ok only,
@@ -1217,7 +1218,7 @@ def find_inductives_by_module_suffix (inds : List Inductive) (qn : QualifiedName
         List.empty => List.empty,
         List.cons ind rest =>
             match ind {
-                Inductive.mk name _params _typ _constructors _attrs _vis =>
+                Inductive.mk { name, .. } =>
                     let hit := if String.beq (show_name_path name) (show_name_path qn.qname)
                         && inductive_module_is_suffix qn.qmod name
                         then List.cons ind List.empty
@@ -1265,7 +1266,7 @@ def list_head_of (ids : List Identifier) : Identifier :=
 
 #[partial]
 def inductive_name_of (ind : Inductive) : NamePath :=
-    match ind { Inductive.mk name _ _ _ _ _ => name }
+    match ind { Inductive.mk { name, .. } => name }
 
 // --- scope_find_class: the real `Class` (params/constraints/ordered
 // methods), by name -- distinct from `scope_find_class_def_by_name`
@@ -1555,6 +1556,36 @@ def last_colon_colon (s : Shared String) (i : I64) (best : I64) : I64 :=
         }
     else best
 
+/// Re-split a `::`-written name path into its module and name halves.
+///
+/// `split_qualified_identifier`'s `NamePath` twin. The name path is ONE
+/// segment holding the whole `a::AType` spelling (a parsed `NameRef.nqn` is
+/// rendered flat before it reaches the checker), so this delegates that
+/// single segment; a genuinely multi-segment path was never `::`-written and
+/// yields `Option.none`.
+///
+/// Lives here, beside the splitter it delegates to, so the flattened-name
+/// helpers stay in their one documented home (`debug_name_flattened` in
+/// `scripts/style-baseline.txt`).
+pub def split_qualified_npath (np : NamePath) : Option QualifiedName :=
+    match np {
+        NamePath.mk ids =>
+            npath_only_segment ids,
+    }
+
+/// The single-segment form of a name path, or `Option.none` for any other
+/// length -- the guard `split_qualified_npath` needs before delegating.
+#[partial]
+def npath_only_segment (ids : List Identifier) : Option QualifiedName :=
+    match ids {
+        List.empty => Option.none,
+        List.cons only rest =>
+            match rest {
+                List.empty => split_qualified_text (show_identifier only),
+                List.cons _ _ => Option.none,
+            },
+    }
+
 /// Split a `mod::name` spelling back into a `QualifiedName`.
 ///
 /// The parser builds a real `NameRef.nqn`, but `lower_parse.mo` renders
@@ -1564,7 +1595,13 @@ def last_colon_colon (s : Shared String) (i : I64) (best : I64) : I64 :=
 /// the structure here makes that arm live for all of them at once
 /// (`infer.mo`'s four sites, `lower_core_ir.mo`, `module.mo`).
 pub def split_qualified_identifier (i : Identifier) : Option QualifiedName :=
-    let text : String := show_identifier i in
+    split_qualified_text (show_identifier i)
+
+/// The splitter's body, over the raw `mod::name` text. Factored out so
+/// `split_qualified_npath` (a `NamePath` that already holds its one
+/// segment) reaches the same rule without a second entry point into the
+/// flattened-name helpers.
+def split_qualified_text (text : String) : Option QualifiedName :=
     let cut : I64 := last_colon_colon (Shared.of text) 0 (0 - 1) in
     if cut < 3 then Option.none
     else
