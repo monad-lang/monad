@@ -242,6 +242,13 @@ impl LoadedModules {
   pub fn add_module(&mut self, module: Module) {
     Arc::make_mut(&mut self.modules).insert(module.path().clone(), module);
   }
+  /// Drop a registration, so a later `get_module` sees it as absent.
+  /// `init_module`'s two-phase load replaces a provisional (parsed,
+  /// unchecked) entry with its checked rebuild, and `load_module_from_text_at`
+  /// short-circuits on `get_module`, so the entry has to go first.
+  pub fn remove_module(&mut self, path: &ModulePath) {
+    Arc::make_mut(&mut self.modules).remove(path);
+  }
   pub fn global<'a>(&'a self, for_module: &'a ModulePath) -> Option<GlobalScope<'a>> {
     GlobalScope::for_module(for_module, self)
   }
@@ -3996,8 +4003,46 @@ pub fn init_package_sources() -> Result<Vec<(ModulePath, PathBuf, String)>, Load
 }
 
 pub fn init_module(mut loaded: LoadedModules) -> Result<LoadedModules, LoadingError> {
-  for (path, file, text) in init_package_sources()? {
-    load_module_from_text_at(&text, &path, Some(file), &mut loaded)?;
+  let sources = init_package_sources()?;
+  // Two phases. The default modules are NOT a DAG in practice: under the
+  // `bignat` feature (now `init`'s manifest `default`) the prelude's
+  // `nat_to_big`/`nat_of_big` and its `Nat` arithmetic name `BigNat.*`,
+  // which lives in `init/bigint.mo`, while `bigint.mo` itself names
+  // `List`/`U64` from the prelude. Type-checking each module as it loads
+  // therefore fails whichever of a mutual pair comes second, because the
+  // first's decls are not in `loaded` yet -- which is exactly how `main`'s
+  // `default = []` used to hide it.
+  //
+  // Phase 1 registers every module's PARSED decls (each `Def` already
+  // carries its declared `typ`), so both halves of a mutual pair resolve.
+  // Phase 2 rebuilds each module from its CHECKED decls, so nothing
+  // downstream observes an unchecked body. This mirrors the self-hosted
+  // loader, which collects every `ModuleInfo` before it elaborates.
+  for (path, file, text) in &sources {
+    let module_context = ModuleContext::new(path.clone(), Some(file.clone()));
+    let decls = load_decls_from_text_with_path(text, &module_context)
+      .map_err(|e| format!("parse error for {}: {e}", path))?;
+    // Elaborate before registering: every `Def` above carries its declared
+    // `typ`, but a type like `BigNat` is only a name until elaboration
+    // resolves it against what is already loaded, and `ground_truth_from_loaded`
+    // registers that LOWERED type. Without this the second half of a mutual
+    // pair checks against a `LowerContext` that cannot see the first's
+    // structure and reports `BigNat vs A`.
+    let decls = crate::eval::r#type::elaborate_decls(decls, &loaded);
+    loaded.add_module(module(
+      path.clone(),
+      ParsedModule {
+        decls,
+        module_doc: None,
+      },
+    ));
+  }
+  for (path, file, text) in &sources {
+    // Drop the provisional entry first: `load_module_from_text_at`'s
+    // `use`-resolving walk short-circuits on a registered module, so its
+    // own dependencies are already satisfied by phase 1.
+    loaded.remove_module(path);
+    load_module_from_text_at(text, path, Some(file.clone()), &mut loaded)?;
   }
   Ok(loaded)
 }

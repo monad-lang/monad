@@ -2283,3 +2283,46 @@ fn test_reexport_chain_selects_the_declaring_module_not_the_middle_one() {
     "`middle` (the first hop) must be selected too: {selection:?}"
   );
 }
+
+/// The default modules are not a DAG, so the loader has to register them all
+/// before it checks any.
+///
+/// Under `init`'s `bignat` feature (its manifest `default`) the prelude's
+/// `nat_to_big`/`nat_of_big` and its `Nat` arithmetic name `BigNat.*` from
+/// `init/bigint.mo`, while `bigint.mo` itself names `List`/`U64` from the
+/// prelude. Loading in dependency order and type-checking each as it went
+/// therefore failed whichever half of the pair came second: with the feature
+/// OFF (`main`'s `default = []` at the time) both `#[cfg]`-gated prelude
+/// decls dropped out and the cycle was invisible, so the regression only
+/// appeared once `bignat` became default.
+///
+/// `default_modules()` is the whole assertion: it must load, and both halves
+/// of the pair must be present afterwards. A module registered
+/// provisionally must be replaced by its checked rebuild, so `prelude`'s
+/// defs are the checked ones, not the phase-1 stand-ins.
+#[test]
+fn test_default_modules_load_across_the_prelude_bigint_cycle() {
+  let loaded = default_modules().expect("default modules load across the mutual cycle");
+  let prelude = loaded
+    .get_module(&mpt("'prelude"))
+    .expect("prelude is loaded");
+  let has_nat_to_big = prelude
+    .defs()
+    .iter()
+    .any(|d| d.name.to_string().contains("nat_to_big"));
+  assert!(
+    has_nat_to_big,
+    "the prelude's `bignat` half is present, which is what makes `init/bigint` a dependency"
+  );
+  let bigint = loaded
+    .get_module(&ModulePath::new(vec![id("init"), id("bigint")]))
+    .expect("init.bigint is loaded");
+  let has_divmod = bigint
+    .defs()
+    .iter()
+    .any(|d| d.name.to_string().contains("divmod"));
+  assert!(
+    has_divmod,
+    "`BigNat.divmod` is present, which is what makes the prelude a dependency of bigint"
+  );
+}
