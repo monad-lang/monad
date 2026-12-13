@@ -110,6 +110,17 @@ handle it consumes and returns, so no other reference can witness the change
 and there is no `IO`/`RawIO` wrapper (AGENTS.md, "a mutation through a
 linearly-owned value is not an effect").
 
+> [!WARNING]
+> **Two gaps in that argument, measured 2026-12-13.** (1) An *unannotated*
+> `let` is not attributed: `let d := c` gives a name the affine rule cannot
+> type, so it fails open and the handle can be duplicated — `free d; free d`
+> is accepted, while the same code with `let d : Cell I64 := c` is rejected.
+> Annotate aliases of linear values. (2) A `Cell.view` splits a view off the
+> handle, and nothing stops the owner being consumed afterwards, so reading
+> through a view after `Cell.free` type-checks. Both are tracked in
+> `plans/type-system/mutview-decision.md` §0 and are why `MutView` — a
+> *mutating* view — is deferred rather than shipped.
+
 ```monad
 use init::view {Cell}
 
