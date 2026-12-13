@@ -124,6 +124,7 @@ pub def Command.debug_of (cmd : Command) : Bool :=
         Command.update _ _ => false,
         Command.doc _ _ _ => false,
         Command.kernels { .. } => false,
+        Command.contract { .. } => false,
         Command.print_targets => false,
         Command.lsp => false,
         Command.version => false,

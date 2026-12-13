@@ -89,6 +89,7 @@ use codegen::test_driver {compile_loaded_modules_to_test_ir, is_no_tests_error, 
 // wildcard is required because the derive's defs (`decode_command`) are
 // macro-generated and a named import of one does not resolve self-hosted
 // (motes/weaver/src/main.mo records the same constraint).
+use lib::contract_cmd {Source, run}
 use lib::cli {*}
 use lib::cli_spec {*}
 // `--verbose` stage/module trace and the colored finish/failure lines
@@ -3994,6 +3995,11 @@ def Command.dispatch (cmd : Command) : IO I64 :=
             run_lint files workspace quiet deny allow list_rules verbose,
         Command.kernels { file, verbose, probe_dir, gpu_dir } =>
             run_kernels file verbose probe_dir gpu_dir,
+        // A field pattern for the same reason as `Command.lint` above: the
+        // variant's parameters are NAMED, so a four-wide positional pattern is
+        // the style ratchet's `wide_positional_pattern_violation`.
+        Command.contract { path, artifact, expect, explain } =>
+            run path (Source.of_flag artifact) expect explain,
         Command.print_targets => run_print_targets,
         Command.lsp => run_lsp,
         Command.version => do {

@@ -98,6 +98,18 @@ workspace = true
 [dependencies.linter]
 workspace = true
 
+# `monad contract`: read, render or check a compiled artifact's `monad_contract_v1`
+# (`plans/implementations/abi-contract.md` Phase 4's producer half, given the CLI
+# surface the reader half never had).
+#
+# An edge from THIS mote and NOT from `lang`: a contract is a tool over a
+# FINISHED artifact, not a compiler stage -- `monad check` must not gain an
+# `dlopen` just to validate a `.so`. The `contract` mote itself is pure (shape
+# algebra and a text parser); the artifact path below uses `std::dl` directly, so
+# neither `motes/dl`'s typed surface nor its loader state machine rides in.
+[dependencies.contract]
+workspace = true
+
 # Optional parts of the binary, off-switchable from the outside:
 #
 #     monad build cli                                 # everything (default)

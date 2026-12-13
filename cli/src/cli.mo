@@ -153,6 +153,17 @@ pub type Command {
         (#[arg {short := "v", help := "print each module as it loads"}] verbose : Bool)
         (#[opt {short := "", value_name := "DIR", help := "write <stem>.probe.mlir per ready kernel"}] probe_dir : Option String)
         (#[opt {short := "", value_name := "DIR", help := "write <stem>.gpu.mlir per kernel"}] gpu_dir : Option String),
+    /// Read, render or check a compiled artifact's `monad_contract_v1`.
+    ///
+    /// The artifact form `dlopen`s the `.so` and calls its entry point, so this
+    /// answers "what does this build actually export" rather than "what does the
+    /// source say it should" -- the two can differ and only the first is what a
+    /// loader will compare against.
+    contract
+        (#[pos {help := "a contract file, or a .so to read the contract out of"}] path : String)
+        (#[arg {short := "", help := "expect a .so; refuse a path that is not one"}] artifact : Bool)
+        (#[opt {short := "", value_name := "FILE", help := "compare against this contract and exit 1 on a mismatch"}] expect : Option String)
+        (#[arg {short := "", help := "print the parsed fields rather than the canonical text"}] explain : Bool),
     /// List the triples `--target` accepts and what this llc can build for.
     print_targets,
     /// Speak the Language Server Protocol on stdin/stdout.
