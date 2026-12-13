@@ -6065,6 +6065,50 @@ def finish_def_call
             },
     }
 
+/// The over-application diagnostic: a call with MORE arguments than its
+/// callee accepts.
+///
+/// The surplus argument is applied to the call's RESULT. When that result is
+/// not a function the program is ill-typed, and the compiled backend used to
+/// accept it and then call through the result: `def two (a : I64) (b : I64) :
+/// I64 := a + b` applied as `two 1 2 3` checked clean, compiled clean, and the
+/// binary died with SIGSEGV
+/// (`implementations/2026-11-15-over-applied-def-miscompiles.md`).
+///
+/// "Accepts" is the caller's `allowance`, not merely `params`: a non-explicit
+/// binder may be supplied explicitly, and a PATH-valued result takes one
+/// dimension argument. Both are narrowings, so neither can readmit the
+/// original defect (see the call site).
+///
+/// Naming the RESIDUAL type is deliberate: it is what the surplus argument is
+/// applied to, which is the fact the source got wrong, and it is what the Rust
+/// host's own message names (`expected a function type, found I64` from
+/// `core_check.rs`'s `expect_pi`). A call whose result IS a function
+/// (`g : A -> B -> C -> D` applied to three arguments) does not reach here at
+/// all -- `sig_tvars_params_ret` already counted its binder among `params`.
+def over_arity_error (ret : Term) : TypeError :=
+    TypeError.not_a_function ret
+
+/// How many arguments a call's RESULT accepts on its own, once the callee's
+/// own parameters are exhausted.
+///
+/// Only a PATH-valued result has one, and it is exactly one: `Path A x y` is
+/// elaborated as `pathp (fn _ => A) x y` (`Term.cubical`, not a `Pi`), and a
+/// path is applied AT A DIMENSION -- `ua e Cubical.i0` is how `proofs/`
+/// states `ua`'s endpoints, and `extract_path_app` is the rule that types it.
+/// Without this allowance the surplus check reports every endpoint
+/// application as an over-application.
+///
+/// A function-valued result needs no entry here: it is a `Term.pi`, so
+/// `sig_tvars_params_ret` already counted its binder among `params` and the
+/// extra argument never looks surplus.
+#[partial]
+def path_result_arity (ret : Term) : I64 :=
+    match path_parts_of (term_peel ret) {
+        Option.some _ => 1,
+        Option.none => 0,
+    }
+
 #[partial]
 def try_type_check_def_call (app_term : Term) (expected_type : Term) (scope : Scope) (local_types : List Term) (locals : LocalScope) : Option (Result TypeError TypedTerm) :=
     match flatten_call_spine app_term {
@@ -6122,8 +6166,47 @@ def try_type_check_def_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                         let k : I64 := count_dict_pis sig in
                                                         match sig_tvars_params_ret (strip_dict_pis sig k) {
                                                             SigInfo.mk params ret _implicits =>
-                                                                if I64.gt (List.length real_args) (List.length params)
-                                                                then Option.none
+                                                                // A SURPLUS argument is a hard error, not a
+                                                                // decline. The fallback this probe's
+                                                                // `Option.none` selects checks each argument
+                                                                // against `Term.hole`, so declining here is how
+                                                                // an over-applied call was ACCEPTED: `f a b d`
+                                                                // with `f : A -> B -> C` type-checked,
+                                                                // compiled, and the binary segfaulted calling
+                                                                // through the result
+                                                                // (`implementations/2026-11-15-over-applied-
+                                                                // def-miscompiles.md`). Nothing downstream can
+                                                                // recover it either -- the surplus argument has
+                                                                // no parameter to be checked against, and the
+                                                                // call's RESULT is what it would be applied to.
+                                                                //
+                                                                // `params` counts only the EXPLICIT binders,
+                                                                // and a non-explicit one may still be supplied
+                                                                // explicitly at a call site -- `idEquiv A`
+                                                                // supplies `idEquiv`'s `{A : Type}`. The
+                                                                // recorded implicits are added back so that
+                                                                // stays legal.
+                                                                //
+                                                                // A PATH-valued result takes one more: `Path A x
+                                                                // y` is `pathp (fn _ => A) x y`, and applying it
+                                                                // at a dimension (`ua e Cubical.i0`) is the
+                                                                // cubical application `extract_path_app` types.
+                                                                // Both corrections narrow the rule; neither can
+                                                                // let the original defect back in, because
+                                                                // `two 1 2 3` has neither an implicit to fill nor
+                                                                // a path result.
+                                                                //
+                                                                // The message and the rule are the Rust host's
+                                                                // (`core_check.rs`'s `expect_pi` -> `Not a
+                                                                // function type, found ...`), so the two
+                                                                // checkers now agree on this program instead of
+                                                                // disagreeing silently.
+                                                                let allowance : I64 :=
+                                                                    List.length params
+                                                                        + List.length _implicits
+                                                                        + path_result_arity ret in
+                                                                if I64.gt (List.length real_args) allowance
+                                                                then Option.some (err (over_arity_error ret))
                                                                 else
                                                                     // Seed the substitution from the arguments whose
                                                                     // own type is recoverable INTRINSICALLY before any

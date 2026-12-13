@@ -268,11 +268,13 @@ def test_unify_pi_over_a_level_var_is_reflexive : Bool :=
 //     (`infer.mo:99`), which discards it again on failure
 //     (`infer.mo:107` -- `err e => err e`), and `kind_wants_loc(sort)`
 //     is `false` besides (`lang/src/parser/lower_parse.mo:445`).
-//   * `not_a_function` and `infinite_type` are not constructed anywhere in
-//     the tree -- they appear only at their declaration and their
-//     rendering arms (`lang/src/typecheck/diagnostic.mo:50`, `:54`). The
-//     live payload-bearing variants are exactly `mismatch` and
-//     `not_a_type`.
+//   * `not_a_function` and `infinite_type` are not constructed by `unify`
+//     at all -- `unify`'s own payload-bearing variants are exactly
+//     `mismatch` and `not_a_type`. `not_a_function` IS constructed
+//     elsewhere now: `infer.mo`'s `over_arity_error` reports it for a
+//     call with a surplus argument (`f a b d` where the callee's type is
+//     `A -> B -> C`), and that payload is a TYPE read off the callee, never
+//     a located subterm, so the probes below stay valid for it too.
 //
 // The constructive half is the last probe: a def's body DOES land on a
 // `Term.ctx` after its binders are stripped, which is what a per-def range

@@ -1013,3 +1013,96 @@ def test_an_inclusive_fits_bound_rejects_one_past_the_end : IO Bool :=
 #[test]
 def test_a_symbolic_zero_bound_is_proved : IO Bool :=
     accepted (fits_fixture "def good {n : Nat} (w : Wrap n) : I64 := cut w 0\n")
+
+// --- Over-application: more arguments than the callee declares --------------
+//
+// `f a b d` for `f : A -> B -> C` applies `d` to `C`, which is not a function.
+// The self-hosted checker accepted this and the compiled backend called through
+// the result: `def two (a : I64) (b : I64) : I64 := a + b` applied as
+// `two 1 2 3` checked clean, compiled clean, and the binary died with SIGSEGV
+// (`plans/implementations/2026-11-15-over-applied-def-miscompiles.md`). The
+// Rust host has always rejected it with `expected a function type, found ...`,
+// and these pins hold the self-hosted checker to the same answer.
+//
+// Every rejection is paired with an ACCEPTANCE over the same callees: a call
+// whose RESULT is a function takes the surplus argument legally, and a
+// saturated call is not over-applied at all. Without those two the pins would
+// also pass on a rule that simply rejected every call with a non-Pi result.
+
+/// The shape from the plan's own reproduction: a two-argument `I64` def.
+def over_two_args_src : String :=
+    "def two (a : I64) (b : I64) : I64 := a + b\ndef bad : I64 := two 1 2 3\n"
+
+/// The same defect one level up: three arguments at a two-argument helper
+/// whose result is an ordinary value.
+def over_named_types_src : String :=
+    "type A { ca }\ntype B { cb }\ntype C { cc }\n"
+        ++ "def f (a : A) (b : B) : C := cc\ndef bad (a : A) (b : B) (d : B) : C := f a b d\n"
+
+/// A NULLARY def applied to anything. The callee's declared type is its value
+/// type, so the first argument is already surplus.
+def over_nullary_src : String :=
+    "def n0 : I64 := 7\ndef bad : I64 := n0 1\n"
+
+/// The residual type NAMES the surplus argument's mistake, so a pin that only
+/// counted errors would go green on an unrelated failure.
+#[test]
+def test_an_over_applied_def_is_rejected : IO Bool :=
+    rejected_with "bad" "expected a function type, found `I64`" over_two_args_src
+
+#[test]
+def test_an_over_applied_def_is_rejected_at_named_types : IO Bool :=
+    rejected_with "bad" "expected a function type, found `C`" over_named_types_src
+
+#[test]
+def test_an_applied_nullary_def_is_rejected : IO Bool :=
+    rejected_with "bad" "expected a function type, found `I64`" over_nullary_src
+
+/// The control: a SATURATED call of the same def is accepted. This is what
+/// distinguishes "over-applied" from "the result is not a Pi" -- `f 1 2` also
+/// leaves `I64` behind, and it is legal.
+#[test]
+def test_a_saturated_def_call_is_accepted : IO Bool :=
+    accepted "def two (a : I64) (b : I64) : I64 := a + b\ndef good : I64 := two 1 2\n"
+
+/// The other control, and the one that keeps the rule honest: a callee whose
+/// RESULT is a function legitimately absorbs a third argument. `twof 1 2 3`
+/// leaves no residual `I64` -- the surplus argument is applied to `I64 -> I64`.
+def surplus_result_is_function_src : String :=
+    "def twof (a : I64) (b : I64) : I64 -> I64 := fn (z : I64) => a + b + z\n"
+        ++ "def good : I64 := twof 1 2 3\n"
+
+#[test]
+def test_a_surplus_argument_is_accepted_when_the_result_is_a_function : IO Bool :=
+    accepted surplus_result_is_function_src
+
+/// A partial application is not an over-application: `two 1` is `I64 -> I64`.
+#[test]
+def test_a_partial_application_is_accepted : IO Bool :=
+    accepted "def two (a : I64) (b : I64) : I64 := a + b\ndef good : I64 -> I64 := two 1\n"
+
+/// A constructor whose implicit parameter is supplied EXPLICITLY is not
+/// over-applied: `refl` declares no fields of its own, and `Eq.refl 1` supplies
+/// one of `Eq`'s parameters. The rule must never fire for a constructor, whose
+/// type is its owning inductive rather than a signature.
+#[test]
+def test_an_explicit_implicit_constructor_argument_is_accepted : IO Bool :=
+    accepted "def good : Eq I64 1 1 := Eq.refl 1\n"
+
+/// An IMPLICIT binder supplied explicitly is not a surplus argument:
+/// `idEquiv A` fills `idEquiv`'s `{A : Type}`. The first version of the arity
+/// rule counted only the explicit binders and rejected this, which the corpus
+/// sweep caught as `proofs/src/univalence.mo` going from clean to three errors.
+#[test]
+def test_an_explicitly_supplied_implicit_parameter_is_accepted : IO Bool :=
+    accepted "def idx {A : Type} (x : A) : A := x\ndef good : I64 := idx I64 1\n"
+
+/// Applying a PATH-valued result at a dimension is cubical application, not a
+/// surplus argument: `ua e Cubical.i0` is how `proofs/src/univalence.mo` states
+/// `ua`'s endpoints, and `Path A x y` is a `Term.cubical` rather than a `Pi`.
+/// Same corpus sweep, same false-positive class.
+#[test]
+def test_a_dimension_application_of_a_path_result_is_accepted : IO Bool :=
+    accepted
+        ("def const_line {A : Type} (a : A) (i : Cubical.I) : A := a\n"
+            ++ "def at_i1 {A : Type} (a : A) : A := const_line a Cubical.i1\n")

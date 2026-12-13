@@ -192,7 +192,7 @@ twelve.
 
 ## Syntax the self-hosted compiler accepts and the host rejects
 
-Four, in this direction.
+Three, in this direction.
 
 A **bare-bodied** term macro:
 
@@ -222,6 +222,19 @@ real program wants this, so the portable alternative is simply not to write it
 — but it is worth knowing, because it is the grammar fact behind the missing-`;`
 mis-scope described above: the same `atom (atom)*` shape is what lets a `let`
 value swallow the statement after it.
+
+An **application with more arguments than the callee declares** is no longer in
+this list — it is now a case both checkers agree on. `f a b d` for
+`f : A -> B -> C` applies `d` to `C`: the host has always rejected it, while the
+self-hosted checker used to *accept* it, after which the compiled binary called
+through a non-function and died with SIGSEGV. It now reports the host's own
+diagnostic (*"expected a function type, found `C`"*) from the application path
+that knows the callee's own parameter list. The pins live in
+`lang/src/tests/typecheck_negative_tests.mo` and beside the host harness tests
+in `rust/core/src/core_check_module.rs`, each paired with the acceptance that
+makes the rule mean "over-applied" rather than "the result is not a function"
+(`f 1 2` also leaves `I64` behind, and `twof 1 2 3` for
+`twof : I64 -> I64 -> I64 -> I64` is legal).
 
 A **field access whose subject is a top-level `def`**, rather than a local
 binding:

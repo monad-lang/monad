@@ -61,7 +61,12 @@ pub def type_error_message (e : TypeError) : String :=
         TypeError.unknown_constructor name =>
             String.concat "unknown constructor '" (String.concat (name_ref_to_string name) "'"),
         TypeError.not_a_function term =>
-            String.concat "not a function: " (show_term term),
+            // The same wording the Rust host uses for this rule
+            // (`ExpectedFunctionType`, `core_check_module.rs`), so a program
+            // that moves between the two checkers reads one diagnostic. It is
+            // what an OVER-APPLIED call reports: `f a b d` with `f : A -> B ->
+            // C` applies `d` to `C`, which is not a function.
+            String.concat "expected a function type, found `" (String.concat (show_term term) "`"),
         TypeError.not_a_type term =>
             String.concat "not a type: " (show_term term),
         TypeError.infinite_type term =>

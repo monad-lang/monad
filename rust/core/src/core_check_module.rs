@@ -3995,6 +3995,96 @@ mod test {
   }
 
   // -------------------------------------------------------------------
+  // Over-application: more arguments than the callee declares.
+  //
+  // `f a b d` for `f : A -> B -> C` applies `d` to `C`, which is not a
+  // function. The host has always rejected this (`expect_pi` ->
+  // `ExpectedFunctionType`); the SELF-HOSTED checker did not, and a program
+  // it accepted compiled into a call through a non-function and died with
+  // SIGSEGV (`plans/implementations/2026-11-15-over-applied-def-miscompiles.md`).
+  // The self-hosted rule now matches this one, and these pins hold the host's
+  // half of the pair: without them a change that loosened `expect_pi` would
+  // leave the two checkers disagreeing again, with no test saying so.
+  //
+  // Each rejection is paired with the acceptance that makes the rule mean
+  // "over-applied" rather than "the result is not a Pi": `f 1 2` also leaves
+  // `I64` behind and is legal, and so is a surplus argument when the RESULT is
+  // a function.
+
+  /// The plan's own reproduction, reduced to its essentials.
+  #[test]
+  fn test_an_over_applied_def_is_rejected() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def two (a : I64) (b : I64) : I64 := a + b\ndef bad : I64 := two 1 2 3\n",
+    );
+    assert_eq!(report.defs.len(), 2, "report: {report:?}");
+    assert_eq!(report.passed(), 1, "the callee itself checks: {report:?}");
+    assert!(
+      report.defs[1].result.is_err(),
+      "`two 1 2 3` applies a third argument to an `I64`: {report:?}"
+    );
+  }
+
+  /// The diagnostic is the RULE, not merely an error: the surplus argument is
+  /// applied to the call's RESULT, so `ExpectedFunctionType` is what carries
+  /// that type (`infer_error_to_type_error` renders it as
+  /// ``expected a function type, found `I64` ``). Asserting the variant rather
+  /// than the rendered string keeps this pin off the atom table: the report
+  /// carries the structured error, and rendering it is the CLI's job.
+  #[test]
+  fn test_an_over_applied_def_reports_an_expected_function_type() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def two (a : I64) (b : I64) : I64 := a + b\ndef bad : I64 := two 1 2 3\n",
+    );
+    let msg = format!("{:?}", report.defs[1].result);
+    assert!(
+      msg.contains("ExpectedFunctionType"),
+      "the surplus argument is applied to the result, which is not a function: got {msg}"
+    );
+  }
+
+  /// A NULLARY def has no parameter at all, so its first argument is surplus.
+  #[test]
+  fn test_an_applied_nullary_def_is_rejected() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(&env, "def n0 : I64 := 7\ndef bad : I64 := n0 1\n");
+    assert!(
+      report.defs[1].result.is_err(),
+      "`n0 1` applies a value of type `I64`: {report:?}"
+    );
+  }
+
+  /// The control: a SATURATED call of the same def is accepted. `f 1 2` leaves
+  /// `I64` behind exactly as the over-applied call does, so a rule keyed only
+  /// on "the residual is not a Pi" would reject this too.
+  #[test]
+  fn test_a_saturated_def_call_is_accepted() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def two (a : I64) (b : I64) : I64 := a + b\ndef good : I64 := two 1 2\n",
+    );
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  /// The other control: a callee whose RESULT is a function legitimately
+  /// absorbs a third argument.
+  #[test]
+  fn test_a_surplus_argument_is_accepted_when_the_result_is_a_function() {
+    let env = ModuleCheckEnv::new();
+    let report = check_module_source(
+      &env,
+      "def twof (a : I64) (b : I64) : I64 -> I64 := fn (z : I64) => a + b + z\n\
+       def good : I64 := twof 1 2 3\n",
+    );
+    assert_eq!(report.failed(), 0, "report: {report:?}");
+  }
+
+  // -------------------------------------------------------------------
   // `Path` is a declared newtype over `String` (`std/src/path.mo`), not a
   // `String`. `++` is `Append.append`, a class method applied through the
   // ordinary application path, so the host rejects a `Path` operand. These
