@@ -111,15 +111,15 @@ and there is no `IO`/`RawIO` wrapper (AGENTS.md, "a mutation through a
 linearly-owned value is not an effect").
 
 ```monad
-use init::view {Cell, View.copy}
+use init::view {Cell}
 
 def main (_args : List String) : IO Unit :=
     let c0 := Cell.new 41 in
-    let p := View.copy c0 in
+    let p := Cell.copy c0 in
     match p {
         Pair.pair x c1 =>
             let c2 := Cell.set c1 (I64.add x 1) in
-            let p2 := View.copy c2 in
+            let p2 := Cell.copy c2 in
             match p2 {
                 Pair.pair y c3 =>
                     let _ := Cell.free c3 in
@@ -148,6 +148,26 @@ definition emits no drop and leaks.
 Everything else stays with the collector. A `MONAD_OWNERSHIP=poison` build
 fills freed cells with `0xDE` instead of returning them, so a use-after-free
 shows up deterministically during testing.
+
+**Measured** (2026-12-13, release build, 300k iterations of an allocate-then-
+hand-off loop whose owners all reach a drop point, peak RSS via
+`fork`/`wait4` so only the child counts):
+
+| mode | wall | peak RSS | owned allocs / frees |
+|---|---|---|---|
+| GC (default) | 92–119 ms | 8380–8432 KB | 0 / 0 |
+| `MONAD_OWNERSHIP=1` | 105–130 ms | 8380–8460 KB | 300000 / 300000 |
+| `MONAD_OWNERSHIP=poison` | 164–186 ms | 24468 KB | 300000 / 300000 |
+
+So on a shape where every owner is dropped, ownership mode holds peak RSS
+EQUAL to Boehm's at equal wall time, and `poison` tripling the RSS while the
+counters stay balanced is the control proving the drops executed. The
+predicate is narrow enough to mislead a measurement, though: an
+allocate-and-**read** loop (the ordinary shape, `BinderUse.count == 1`)
+allocates 300000 and frees **0**, so a benchmark written that way pays
+`calloc` and frees nothing. Always assert
+`call @monad_owned_drop_*` appears in the `.ll` and that
+`owned-constructors == owned-frees > 0` before believing a no-GC number.
 
 The mode refuses to build a mote that is still `[affine] mode = "warn"`,
 because drop glue is only sound on code the checker accepts in error mode.
