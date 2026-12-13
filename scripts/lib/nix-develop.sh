@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# `nix develop`, but BOUNDED. Sourced, never executed -- the shebang is there so
+# the linter sees a `bash` file rather than each caller's interpretation.
+#
+# WHY THIS EXISTS. `nix develop` on this flake can spend an unbounded amount of
+# time fetching and unpacking the `flakehub.com/f/DeterminateSystems/nixpkgs-
+# weekly` tarball into the tarball cache, and it never times out. On a runner
+# with a cold cache that is not a slow step, it is a step that does no work at
+# all for the rest of the job's budget. MEASURED (2026-12-13, run 49107316174):
+#
+#   corpus-sweep        `unpacking ... into the tarball cache` at 15:11:02,
+#                       cancelled at 17:10:11 -- 119 minutes, ZERO tests run,
+#                       and the sweep step never even printed its `budget:` line.
+#   affine-closure-gates  its three steps each re-entered `nix develop`; the
+#                       static gate took 28 minutes (28 SECONDS locally) and the
+#                       dynamic gate was still unpacking when the 60-minute cap
+#                       killed it.
+#
+# The same jobs on a warm runner (main's 10:34 run) spend SIX SECONDS on the
+# first `nix develop` and never print `unpacking` at all. So the difference
+# between a green and a red run of these jobs is the tarball cache, not the
+# code -- which is why the fix belongs here and not in a larger timeout: a
+# larger timeout only buys more time to keep stalling, and it makes a real
+# regression indistinguishable from a cache miss.
+#
+# THE CONTRACT. `monad_develop [--timeout S] <arg>...` runs
+# `nix develop <arg>...` with `timeout S` (default $MONAD_DEVELOP_TIMEOUT, else
+# 900s), and RETRIES it while the attempt looks like a cache stall:
+#
+#   * exit 124 (GNU timeout's own status) means the bound fired;
+#   * output mentioning `unpacking` / `tarball cache` means nix was in the
+#     fetch-and-unpack path when it happened.
+#
+# A retry is not politeness: a second attempt usually succeeds because the
+# partial download is on disk. A run that stalls the full bound on EVERY
+# attempt fails loudly, naming the tarball workaround, rather than sitting
+# there until the job's own cap. A non-stall failure is returned immediately
+# and not retried -- retrying a genuinely broken command is how a real failure
+# gets three chances to look like a flake.
+#
+# Callers keep their existing shape: `monad_develop -c scripts/thing.sh` in
+# place of `nix develop -c scripts/thing.sh`.
+
+# Bounds. 900s is ~8x the warm figure for the slowest consumer measured
+# (`check-monad-tests.sh`'s first `nix develop` is 6s warm, and the whole
+# static affine gate is 28s warm), so an attempt that trips it is stalling
+# rather than merely loaded.
+MONAD_DEVELOP_TIMEOUT="${MONAD_DEVELOP_TIMEOUT:-900}"
+MONAD_DEVELOP_ATTEMPTS="${MONAD_DEVELOP_ATTEMPTS:-3}"
+
+# One `nix develop`, writing combined output to $1 so the caller can both
+# print it and decide whether the attempt stalled.
+_nix_develop_once() {
+  local out="$1" bound="$2"
+  shift 2
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$bound" nix develop "$@" >"$out" 2>&1
+  else
+    # No GNU timeout on this host: run unbounded rather than fail. The
+    # retry loop above still applies to an explicit `unpacking` stall, so
+    # the caller loses only the hard ceiling, not the recovery.
+    nix develop "$@" >"$out" 2>&1
+  fi
+}
+
+monad_develop() {
+  local bound="$MONAD_DEVELOP_TIMEOUT"
+  if [ "${1:-}" = "--timeout" ]; then
+    bound="$2"
+    shift 2
+  fi
+
+  local attempt=1 out rc
+  out="$(mktemp)"
+  # shellcheck disable=SC2064  # expand $out now: the trap must outlive the local
+  trap "rm -f '$out'" EXIT
+
+  while :; do
+    rc=0
+    _nix_develop_once "$out" "$bound" "$@" || rc=$?
+    cat "$out"
+
+    if [ "$rc" -eq 0 ]; then
+      trap - EXIT
+      rm -f "$out"
+      return 0
+    fi
+
+    # Only a stall is worth another attempt. `124` is the bound firing; the
+    # grep catches a nix that gave up on the tarball by itself.
+    local stalled=0
+    if [ "$rc" -eq 124 ] || grep -qE 'unpacking|tarball cache' "$out"; then
+      stalled=1
+    fi
+    if [ "$stalled" -eq 0 ]; then
+      trap - EXIT
+      rm -f "$out"
+      return "$rc"
+    fi
+
+    if [ "$attempt" -ge "$MONAD_DEVELOP_ATTEMPTS" ]; then
+      echo "monad_develop: 'nix develop $*' stalled on the flake tarball cache" >&2
+      echo "  $attempt attempt(s), ${bound}s bound each, last status $rc." >&2
+      echo "  The flake's tarball cache is cold and flakehub is not answering." >&2
+      echo "  Warm it once on this host, or set MONAD_DEVELOP_TIMEOUT higher:" >&2
+      echo "    nix develop --no-pure-eval --accept-flake-config -c true" >&2
+      trap - EXIT
+      rm -f "$out"
+      return "$rc"
+    fi
+
+    echo "monad_develop: attempt $attempt stalled on the flake tarball cache (status $rc); retrying" >&2
+    attempt=$((attempt + 1))
+  done
+}

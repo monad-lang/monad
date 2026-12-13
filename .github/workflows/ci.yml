@@ -500,7 +500,8 @@ jobs:
       # dev shell supplies the `curl`/`jq` it needs.
       - name: Install the latest nightly
         run: |
-          nix develop --no-pure-eval --accept-flake-config \
+          source scripts/lib/nix-develop.sh
+          monad_develop --no-pure-eval --accept-flake-config \
             --profile "$HOME/.monad-ci-devshell" -c scripts/monadup default
 
       # A4's cheap half (plans/bootstrapping/ownership-regions-memory.md):
@@ -508,7 +509,8 @@ jobs:
       # no compiler, but it does need the dev shell's `awk`/`grep`.
       - name: Affine closure gate (static)
         run: |
-          nix develop "$HOME/.monad-ci-devshell" -c scripts/check-affine-closure.sh --static
+          source scripts/lib/nix-develop.sh
+          monad_develop "$HOME/.monad-ci-devshell" -c scripts/check-affine-closure.sh --static
 
       # A4's acceptance half: this checkout's compiler must report zero affine
       # diagnostics over the promoted motes. `.#monad` is that compiler (the
@@ -520,7 +522,8 @@ jobs:
       # `0bc46db`, HEAD `0bc46db5`).
       - name: Affine closure gate (tree-built checker)
         run: |
-          nix develop "$HOME/.monad-ci-devshell" -c \
+          source scripts/lib/nix-develop.sh
+          monad_develop "$HOME/.monad-ci-devshell" -c \
             scripts/check-affine-closure.sh --dynamic "$MONAD_CI_BIN" --promoted-only \
               --no-commit-check
 
@@ -533,7 +536,8 @@ jobs:
       # whether the nightly builds the tree is ci-self-compile.sh's question.
       - name: Affine closure gate (latest nightly's view)
         run: |
-          nix develop "$HOME/.monad-ci-devshell" -c \
+          source scripts/lib/nix-develop.sh
+          monad_develop "$HOME/.monad-ci-devshell" -c \
             scripts/check-affine-closure.sh --dynamic \
                  "${MONAD_HOME:-$HOME/.monad}/bin/monad" \
                  --promoted-only --no-commit-check --affine-only
@@ -590,6 +594,21 @@ jobs:
     # loaded runner. `compiler-checks`, which hosted this sweep before it was
     # extracted, carries 120; that is the only duration this corpus has been
     # measured against end to end, so it is the one used here.
+    #
+    # CORRECTION (2026-12-13): that 120 is a budget for the SWEEP, and the
+    # sweep is not what has been consuming it. Two consecutive runs were
+    # cancelled at the cap having run ZERO tests: the job printed
+    # `unpacking 'https://flakehub.com/.../nixpkgs-weekly/0.1' into the tarball
+    # cache` and then sat there for 119 minutes (15:11:02 -> 17:10:11, run
+    # 49107316174) without ever reaching the `budget:` line that `Settle the
+    # CPU budget` prints. A warm runner spends 6 SECONDS on that same call
+    # (main's 10:34 run: 10:35:26 -> 10:35:32, no `unpacking` line at all).
+    #
+    # So the cap is not the defect and raising it is not the fix: a cold flake
+    # tarball cache turns this step into a no-op that eats the whole budget,
+    # and a bigger budget only buys more stalling. Every `nix develop` in this
+    # job now goes through `scripts/lib/nix-develop.sh`, which bounds each
+    # attempt and retries a cache stall instead of waiting for this cap.
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
@@ -600,7 +619,8 @@ jobs:
 
       - name: Install the latest nightly
         run: |
-          nix develop --no-pure-eval --accept-flake-config \
+          source scripts/lib/nix-develop.sh
+          monad_develop --no-pure-eval --accept-flake-config \
             --profile "$HOME/.monad-ci-devshell" -c scripts/monadup default
 
       # MEASURE, do not assume. `ci-cpu-budget.sh` is the documented way CI
@@ -611,8 +631,9 @@ jobs:
       # runner's budget was.
       - name: Settle the CPU budget
         run: |
+          source scripts/lib/nix-develop.sh
           echo "host nproc (affinity-aware, outside the dev shell): $(nproc)"
-          nix develop --no-pure-eval --accept-flake-config -c \
+          monad_develop --no-pure-eval --accept-flake-config -c \
             scripts/ci-cpu-budget.sh
 
       - name: Corpus test sweep (self-hosted)
@@ -638,7 +659,8 @@ jobs:
           # is the documented shape either way -- not because it fixed that.
           MONAD_TEST_JOBS: "1"
         run: |
-          nix develop "$HOME/.monad-ci-devshell" -c \
+          source scripts/lib/nix-develop.sh
+          monad_develop "$HOME/.monad-ci-devshell" -c \
             env MONAD_BIN="$MONAD_CI_BIN" \
                 MONAD_BOOTSTRAP_DIR="$PWD/target-monad/sweep-ci" \
                 scripts/check-monad-tests.sh
