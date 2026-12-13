@@ -2617,7 +2617,7 @@ def cmd_plugins (arg : String) (st : WeaverState) : IO (Result WeaverError Effec
         // `scan.found` is then `cannot resolve { .. }: the matched value's type
         // isn't known here` -- which reads like a record problem rather than a
         // missing ascription on the line above.
-        let scan : PluginScan <- Plugins.discover root (Path.path (plugins_cwd st.place)) st.trusted;
+        let scan : PluginScan <- Plugins.discover root (plugins_cwd st.place) st.trusted;
         let loaded : List String := plugins_paths scan.found;
         let lines : List String := Plugins.describe scan loaded;
         // `List.intercalate (sep) (lines)` -- separator FIRST, and it JOINS
@@ -2632,16 +2632,16 @@ def cmd_plugins (arg : String) (st : WeaverState) : IO (Result WeaverError Effec
 /// same `cannot resolve { .. }` the annotation above addresses.
 def plugins_paths (files : List PluginFile) : List String := List.map plugin_path files
 
-/// The working directory from a place, as a plain `Option String`.
+/// The working directory from a place, as the `Option Path` `Plugins.discover`
+/// takes.
 ///
 /// A named def because the field access has to happen OUTSIDE a lambda and
-/// outside `plugins.mo` (which may not import `Place`): `Plugins.discover` takes
-/// the strings it needs, so the caller converts.
-def plugins_cwd (p : Option SessionPlace) : String :=
-    match Place.cwd_of p {
-        Option.some path => Path.to_string path,
-        Option.none => ".",
-    }
+/// outside `plugins.mo` (which may not import `Place`), and an `Option` because
+/// "no session cwd is known" is a real answer: `Plugins.scan_project` scans
+/// NOTHING for it rather than treating it as `./`. The place's own `cwd` is
+/// already a validated `Path` (`Place.probe` used `Path.of`), so nothing here
+/// constructs one.
+def plugins_cwd (p : Option SessionPlace) : Option Path := Place.cwd_of p
 
 /// `ss` as the session's skills, and its system prompt rebuilt.
 pub def Commands.with_skills (st : WeaverState) (ss : List Skill) : WeaverState :=

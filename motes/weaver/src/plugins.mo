@@ -71,7 +71,8 @@ pub def Plugins.user_root_of (xdg : Option String) (home : Option String) : Opti
         Option.some x => if String.is_empty x then user_root_from_home home
             else Option.some (String.concat x "/weaver/plugins"),
         Option.none => match home {
-            Option.some h => if String.is_empty h then Option.none else Option.some (String.concat h "/.config/weaver/plugins"),
+            Option.some h => if String.is_empty h then Option.none
+                else Option.some (String.concat h "/.config/weaver/plugins"),
             Option.none => Option.none,
         },
     }
@@ -83,8 +84,20 @@ pub def Plugins.user_root : IO (Option String) := do {
 }
 
 /// The project's plugin directory.
-pub def Plugins.project_root (repo : Path) : String :=
-    String.concat (Path.to_string repo) "/.weaver/plugins"
+///
+/// A `Path` because that is what `scan_root` takes, and both callers of this
+/// def want a path: one scans it and one hands `Path.to_string` to a message.
+/// Returning a `String` and re-wrapping it in `scan_project` was a path
+/// construction the caller already had the means to avoid.
+pub def Plugins.project_root (repo : Path) : Path :=
+    Path.child (Path.child repo ".weaver") "plugins"
+
+/// `project_root` as its display text, for `untrusted_note`.
+def project_root_text_of (repo : Option Path) : String :=
+    match repo {
+        Option.none => "",
+        Option.some r => Path.to_string (Plugins.project_root r),
+    }
 
 /// A candidate is a regular file whose name ends in `.so`, skipping
 /// dotfiles so an editor's swap file or a `.gitkeep` is not a plugin.
@@ -95,13 +108,14 @@ def is_plugin_file (p : Path) : Bool :=
 /// The `.so` files under `root`, as absolute paths. Missing directory is
 /// an empty list, not an error: nobody has plugins until they make the
 /// directory.
-pub def Plugins.scan_root (root : String) (source : String) : IO (List PluginFile) := do {
-    let there <- IO.is_dir (Path.path root);
+pub def Plugins.scan_root (root : Path) (source : String) : IO (List PluginFile) := do {
+    let there <- IO.is_dir root;
     if Bool.not there then IO.pure List.empty
     else do {
-        let names <- IO.list_dir (Path.path root);
+        let names <- IO.list_dir root;
         let files : List Path := List.filter is_plugin_file names;
-        let sorted : List Path := List.sort_by (fn (a : Path) (b : Path) => String.lt (Path.file_name a) (Path.file_name b)) files;
+        let sorted : List Path := List.sort_by
+            (fn (a : Path) (b : Path) => String.lt (Path.file_name a) (Path.file_name b)) files;
         IO.pure (List.map (fn (p : Path) => Plugins.entry_of p source) sorted)
     }
 }
@@ -117,7 +131,7 @@ def Plugins.entry_of (p : Path) (source : String) : PluginFile :=
 /// in name order. Project entries are NOT filtered by trust here -- the
 /// caller passes `trusted` so the filter lives in one place with the
 /// reason, and a scan for display can still show what WOULD load.
-pub def Plugins.discover (user : Option String) (repo : Path) (trusted : Bool) : IO PluginScan := do {
+pub def Plugins.discover (user : Option String) (repo : Option Path) (trusted : Bool) : IO PluginScan := do {
     let user_files <- Plugins.scan_user user;
     let project_files <- Plugins.scan_project repo trusted;
     // An untrusted project directory is REPORTED, not silently ignored:
@@ -133,20 +147,32 @@ pub def Plugins.discover (user : Option String) (repo : Path) (trusted : Bool) :
 def Plugins.scan_user (user : Option String) : IO (List PluginFile) :=
     match user {
         Option.none => IO.pure List.empty,
-        Option.some u => Plugins.scan_root u "user",
+        Option.some u => Plugins.scan_root (Path.unsafe u) "user",
     }
 
 /// The project-root half, gated on trust.
-def Plugins.scan_project (repo : Path) (trusted : Bool) : IO (List PluginFile) :=
-    if trusted then Plugins.scan_root (Plugins.project_root repo) "project"
-    else IO.pure List.empty
+///
+/// `repo : Option Path`, and `None` scans NOTHING rather than `./`: no session
+/// cwd means weaver does not know where the project is, and silently treating
+/// that as the current directory would load plugins out of whatever happened to
+/// be `$PWD`. That is why this takes an `Option` instead of a `String` with a
+/// `"."` fallback.
+def Plugins.scan_project (repo : Option Path) (trusted : Bool) : IO (List PluginFile) :=
+    match repo {
+        Option.none => IO.pure List.empty,
+        Option.some r => if trusted then Plugins.scan_root (Plugins.project_root r) "project"
+            else IO.pure List.empty,
+    }
 
 /// Why a project plugin directory was not scanned, for the `/plugins`
 /// listing. Empty when it WAS scanned (trusted, or nothing there).
-pub def Plugins.untrusted_note (repo : Path) (trusted : Bool) : String :=
-    if trusted then ""
-    else String.concat "project plugins not loaded (project not trusted): "
-        (Plugins.project_root repo)
+pub def Plugins.untrusted_note (repo : Option Path) (trusted : Bool) : String :=
+    match repo {
+        Option.none => "",
+        Option.some _ => if trusted then ""
+            else String.concat "project plugins not loaded (project not trusted): "
+                (project_root_text_of repo),
+    }
 
 /// Load and mount one plugin, registering `command` as its slash command.
 ///
@@ -155,7 +181,8 @@ pub def Plugins.untrusted_note (repo : Path) (trusted : Bool) : String :=
 /// `Commands.mount` takes, so the plugin's command joins the mounted table
 /// by the same path an MCP line would; unmounting is the strand's
 /// disposer, and `Dynamic.reload` below is the caller of it.
-pub def Plugins.load_one (pf : PluginFile) (command_name : String) (register : String -> IO (Result String Unit)) : IO (Result String Unit) := do {
+pub def Plugins.load_one (pf : PluginFile) (command_name : String)
+    (register : String -> IO (Result String Unit)) : IO (Result String Unit) := do {
     let loaded <- NativePlugin.load pf.path;
     match loaded {
         Result.err e => IO.pure (Result.err (MountError.show e)),

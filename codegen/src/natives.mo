@@ -180,7 +180,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
         Option.none => Option.none,
         Option.some target =>
             if String.beq target "string_concat" then Option.some (NativeWrapKind.passthrough "monad_string_concat")
-            else if String.beq target "string_concat_list" then Option.some (NativeWrapKind.passthrough "monad_string_concat_list")
+            else if String.beq target "string_concat_list"
+                then Option.some (NativeWrapKind.passthrough "monad_string_concat_list")
             else if String.beq target "string_eq" then Option.some (NativeWrapKind.bool_result "monad_string_eq")
             // `String.length` (std/string.mo) had no entry here either --
             // same "confirmed as a real gap" shape as `string_concat`'s
@@ -189,7 +190,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // stub, discarding its argument entirely. Found via a direct
             // repro (`println (I64.to_string (String.length "abc"))`
             // printed a garbage heap address instead of `3`).
-            else if String.beq target "string_length" then Option.some (NativeWrapKind.passthrough "monad_string_length")
+            else if String.beq target "string_length"
+                then Option.some (NativeWrapKind.passthrough "monad_string_length")
             // `String.byte_at`: the O(1), bounds-free byte read the JSON
             // scanner needs. `String.get`'s own bounds check is an O(i)
             // `memchr` on the compiled backend, which made a byte-by-byte
@@ -206,8 +208,10 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // `mk_decl` in `runtime_declarations` below it fails as
             // `call to undefined symbol(s): monad_...` out of the
             // call-target gate (`gate_result`, `codegen/emit.mo`).
-            else if String.beq target "string_count_newlines" then Option.some (NativeWrapKind.passthrough "monad_string_count_newlines")
-            else if String.beq target "string_trailing_chars" then Option.some (NativeWrapKind.passthrough "monad_string_trailing_chars")
+            else if String.beq target "string_count_newlines"
+                then Option.some (NativeWrapKind.passthrough "monad_string_count_newlines")
+            else if String.beq target "string_trailing_chars"
+                then Option.some (NativeWrapKind.passthrough "monad_string_trailing_chars")
             // `std/array.mo`. Plain passthroughs: every value in this
             // backend is one machine word (a `Constructor*`, a `char*`,
             // or an unboxed i64), so an array's elements need no
@@ -225,8 +229,10 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // raw result ONCE as `RawIO.io`; their `.mo` wrappers add
             // `IO.mk`, which is what `Monad.bind`'s `IO` instance
             // destructures.
-            else if String.beq target "array_set_in_place" then Option.some (NativeWrapKind.raw_io_passthrough "monad_array_set_in_place")
-            else if String.beq target "array_freeze" then Option.some (NativeWrapKind.raw_io_passthrough "monad_array_freeze")
+            else if String.beq target "array_set_in_place"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_array_set_in_place")
+            else if String.beq target "array_freeze"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_array_freeze")
             // `std/src/ref.mo`: the two ATOMIC read-modify-writes of a
             // shared slot. `RawIO`-typed (the `.mo` wrappers add `IO.mk`),
             // and `view_update` applies a Monad closure between a load and a
@@ -289,7 +295,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // reason `Cell`/`Slot` are -- every write is confined to the
             // handle the native consumes and returns. The failing
             // operations return `Result.err` carrying that same handle.
-            else if String.beq target "slice_of_list" then Option.some (NativeWrapKind.passthrough "monad_slice_of_list")
+            else if String.beq target "slice_of_list"
+                then Option.some (NativeWrapKind.passthrough "monad_slice_of_list")
             else if String.beq target "slice_length" then Option.some (NativeWrapKind.passthrough "monad_slice_length")
             else if String.beq target "slice_get" then Option.some (NativeWrapKind.passthrough "monad_slice_get")
             else if String.beq target "slice_set" then Option.some (NativeWrapKind.passthrough "monad_slice_set")
@@ -316,13 +323,15 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // compiled `IO_is_dir_native` global was the bogus Unit
             // stub, called for real from `IO_is_dir`'s own compiled body.
             else if String.beq target "string_hash" then Option.some (NativeWrapKind.passthrough "monad_string_hash")
-            else if String.beq target "current_time" then Option.some (NativeWrapKind.raw_io_passthrough "monad_current_time")
+            else if String.beq target "current_time"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_current_time")
             // Raw nanoseconds, same CLOCK_MONOTONIC origin as
             // `current_time` (std/io.mo). The test runner's synthesized
             // driver times each test with this and does every unit
             // conversion itself, in Monad -- see
             // `codegen/test_driver.mo`.
-            else if String.beq target "current_time_nano" then Option.some (NativeWrapKind.raw_io_passthrough "monad_current_time_nano")
+            else if String.beq target "current_time_nano"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_current_time_nano")
             else if String.beq target "clock_now" then Option.some (NativeWrapKind.raw_io_passthrough "monad_clock_now")
             // `String.lt`/`String.gt` (`init/string.mo`, `instance BOrd
             // String`'s own backing natives) -- same previously-unwired
@@ -373,8 +382,10 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // *textual* name matches, including the same-named `pub`
             // wrapper (`IO.is_dir`'s own bug -- see the long comment
             // above the table).
-            else if String.beq target "read_stdin_exact" then Option.some (NativeWrapKind.raw_io_passthrough "monad_read_stdin_exact")
-            else if String.beq target "flush_stdout" then Option.some (NativeWrapKind.raw_io_passthrough "monad_flush_stdout")
+            else if String.beq target "read_stdin_exact"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_read_stdin_exact")
+            else if String.beq target "flush_stdout"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_flush_stdout")
             // ─── The compiler's own remaining closure ───────────────
             // Exactly the set `validate_no_unwired_natives` reported for
             // a self-compile of `cli/src/main.mo` -- wired together so the
@@ -391,15 +402,18 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
 
             // Generated IR: pure byte loops over the raw-`char*` String
             // representation.
-            else if String.beq target "string_starts_with" then Option.some (NativeWrapKind.bool_result "monad_string_starts_with")
-            else if String.beq target "string_to_list" then Option.some (NativeWrapKind.passthrough "monad_string_to_list")
+            else if String.beq target "string_starts_with"
+                then Option.some (NativeWrapKind.bool_result "monad_string_starts_with")
+            else if String.beq target "string_to_list"
+                then Option.some (NativeWrapKind.passthrough "monad_string_to_list")
             else if String.beq target "string_get" then Option.some (NativeWrapKind.passthrough "monad_string_get")
             // Generated IR: UTF-8 character-indexed variant of
             // `string_get` above -- `string_get_char(s, i)` counts
             // non-continuation bytes (`(b & 0xC0) != 0x80`), so `i`
             // is a character index, not the byte index
             // `string_get` takes.
-            else if String.beq target "string_get_char" then Option.some (NativeWrapKind.passthrough "monad_string_get_char")
+            else if String.beq target "string_get_char"
+                then Option.some (NativeWrapKind.passthrough "monad_string_get_char")
             // Generated IR: single-instruction integer bodies. `U8`/`U64`
             // values are unboxed i64s here and the reference applies NO
             // width mask (`core_native.rs`'s own doc comment records this
@@ -458,7 +472,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // compiled backend needs them too.
             else if String.beq target "u32_div" then Option.some (NativeWrapKind.passthrough "monad_u32_div")
             else if String.beq target "u32_rem" then Option.some (NativeWrapKind.passthrough "monad_u32_rem")
-            else if String.beq target "u32_to_string" then Option.some (NativeWrapKind.passthrough "monad_u32_to_string")
+            else if String.beq target "u32_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_u32_to_string")
             // `U64` widening (`I64.to_u64`, `std/src/number.mo`) is the
             // IDENTITY: the reference's `int_to_int(args, U64)` masks to
             // `v as u64 as i64`, which changes nothing about an i64
@@ -579,7 +594,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "f64_eq" then Option.some (NativeWrapKind.bool_result "monad_f64_eq")
             else if String.beq target "f64_lt" then Option.some (NativeWrapKind.bool_result "monad_f64_lt")
             else if String.beq target "f64_gt" then Option.some (NativeWrapKind.bool_result "monad_f64_gt")
-            else if String.beq target "f64_to_string" then Option.some (NativeWrapKind.passthrough "monad_f64_to_string")
+            else if String.beq target "f64_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_f64_to_string")
             // `f64_of_string` is the one member of this family with no
             // `#[native]` def behind it in `init/number.mo`: the COMPILER
             // calls it, to lower a float literal (`codegen/emit.mo`'s
@@ -587,7 +603,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // def rather than a number.mo one. Same convention, same
             // table -- a native reached from a def the compiler compiles
             // is an ordinary native.
-            else if String.beq target "f64_of_string" then Option.some (NativeWrapKind.passthrough "monad_f64_of_string")
+            else if String.beq target "f64_of_string"
+                then Option.some (NativeWrapKind.passthrough "monad_f64_of_string")
             // `F32` (`init/number.mo`): the f64 family's single-precision
             // sibling, same conventions end to end -- an F32 value is its
             // f32-ROUNDED double's bit pattern in an i64 payload
@@ -602,7 +619,8 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "f32_eq" then Option.some (NativeWrapKind.bool_result "monad_f32_eq")
             else if String.beq target "f32_lt" then Option.some (NativeWrapKind.bool_result "monad_f32_lt")
             else if String.beq target "f32_gt" then Option.some (NativeWrapKind.bool_result "monad_f32_gt")
-            else if String.beq target "f32_to_string" then Option.some (NativeWrapKind.passthrough "monad_f32_to_string")
+            else if String.beq target "f32_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_f32_to_string")
             else if String.beq target "f64_to_f32" then Option.some (NativeWrapKind.passthrough "monad_f64_to_f32")
             else if String.beq target "f32_to_f64" then Option.some (NativeWrapKind.passthrough "monad_f32_to_f64")
             else if String.beq target "i64_to_f64" then Option.some (NativeWrapKind.passthrough "monad_i64_to_f64")
@@ -631,13 +649,18 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "sys_str" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_str")
             else if String.beq target "sys_stat" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_stat")
             // The directory stream (`Dir` is the `DIR*` word compiled).
-            else if String.beq target "sys_dir_open" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_open")
-            else if String.beq target "sys_dir_next" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_next")
-            else if String.beq target "sys_dir_close" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_close")
+            else if String.beq target "sys_dir_open"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_open")
+            else if String.beq target "sys_dir_next"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_next")
+            else if String.beq target "sys_dir_close"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_sys_dir_close")
             else if String.beq target "build_commit" then Option.some (NativeWrapKind.passthrough "monad_build_commit")
             // C: libc-shaped or growable-buffer-shaped.
-            else if String.beq target "string_to_lowercase" then Option.some (NativeWrapKind.passthrough "monad_string_to_lowercase")
-            else if String.beq target "string_from_list" then Option.some (NativeWrapKind.passthrough "monad_string_from_list")
+            else if String.beq target "string_to_lowercase"
+                then Option.some (NativeWrapKind.passthrough "monad_string_to_lowercase")
+            else if String.beq target "string_from_list"
+                then Option.some (NativeWrapKind.passthrough "monad_string_from_list")
             // `#[native i64_to_string]` (`I64.to_string`, init/number.mo)
             // was the ONE member of this formatting family missing an
             // entry -- i32/u8/u64 just below all have one. `I64_to_string`
@@ -650,13 +673,16 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // corpus repro is `std/src/list_tests1.mo`'s two
             // `list_show I64.to_string` tests, which is also why it went
             // unnoticed -- the direct-call path hides it.
-            else if String.beq target "i64_to_string" then Option.some (NativeWrapKind.passthrough "monad_i64_to_string")
-            else if String.beq target "i32_to_string" then Option.some (NativeWrapKind.passthrough "monad_i32_to_string")
+            else if String.beq target "i64_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_i64_to_string")
+            else if String.beq target "i32_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_i32_to_string")
             // The narrower signed formatters, same canonicalize-then-print
             // shape (runtime_libc.c delegates to monad_i64_to_string after
             // the narrow cast); web does the same in platform_web.c.
             else if String.beq target "i8_to_string" then Option.some (NativeWrapKind.passthrough "monad_i8_to_string")
-            else if String.beq target "i16_to_string" then Option.some (NativeWrapKind.passthrough "monad_i16_to_string")
+            else if String.beq target "i16_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_i16_to_string")
             // Unsigned formatting: a U64 near the top of its range is a
             // NEGATIVE i64 in this backend's uniform representation, so
             // these can't share `monad_i64_to_string`. `U16.to_string`
@@ -664,22 +690,26 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // decimal), newly reached by the HTTP motes' URL rendering
             // and `Wire.format_request`.
             else if String.beq target "u8_to_string" then Option.some (NativeWrapKind.passthrough "monad_u8_to_string")
-            else if String.beq target "u16_to_string" then Option.some (NativeWrapKind.passthrough "monad_u16_to_string")
-            else if String.beq target "u64_to_string" then Option.some (NativeWrapKind.passthrough "monad_u64_to_string")
+            else if String.beq target "u16_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_u16_to_string")
+            else if String.beq target "u64_to_string"
+                then Option.some (NativeWrapKind.passthrough "monad_u64_to_string")
             // `U64.bits_of_string` (`init/number.mo`): the parse half of
             // the `monad_u64_to_string` pair above, in the same
             // text-to-bits shape as `monad_f64_of_string` below. A
             // runtime facility with no compiler caller (the parser's
             // u64 gate reuses its own digit fold); the String argument and I64 result are both one word under
             // the native ABI, so `passthrough` is the wrap.
-            else if String.beq target "string_to_u64_bits" then Option.some (NativeWrapKind.passthrough "monad_string_to_u64_bits")
+            else if String.beq target "string_to_u64_bits"
+                then Option.some (NativeWrapKind.passthrough "monad_string_to_u64_bits")
             // (`exec_cmd` used to have an entry here. It is ordinary
             // Monad over `proc_spawn` + `proc_wait` now, so there is no
             // `monad_exec_cmd` call to name -- and never was one in
             // `native_op_table`, which is why nothing inlined past it.
             // The operation is still the ladder's load-bearing one:
             // `llvm/src/link.mo` shells out to `llc`/`clang` through it.)
-            else if String.beq target "exec_child_output" then Option.some (NativeWrapKind.raw_io_passthrough "monad_exec_child_output")
+            else if String.beq target "exec_child_output"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_exec_child_output")
             // The piped-subprocess family (std/process.mo,
             // agent-skills.md Phase 4) -- `proc_spawn`, `proc_wait`, and
             // `proc_stream_fd`, which hands out an `FdStream` view of one
@@ -696,10 +726,13 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // `native_op_table` entries, for the same reason the
             // raw-stdio group above has none: a bare key in that table
             // hijacks every same-named textual callee.
-            else if String.beq target "proc_spawn" then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_spawn")
-            else if String.beq target "proc_stream_fd" then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_stream_fd")
+            else if String.beq target "proc_spawn"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_spawn")
+            else if String.beq target "proc_stream_fd"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_stream_fd")
             else if String.beq target "proc_wait" then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_wait")
-            else if String.beq target "proc_kill_group" then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_kill_group")
+            else if String.beq target "proc_kill_group"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_proc_kill_group")
             // `term_ctl : I64 -> I64 -> RawIO I64` (motes/tui/src/
             // terminal.mo) -- the tui mote's ONE terminal-control
             // native: cbreak enter/leave, TIOCGWINSZ and stdin-poll
@@ -736,31 +769,42 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // `fiber_wait_any`: the one primitive `race`/`select`/`timeout`
             // park on instead of polling. A raw i64 index, so the same
             // one-`RawIO.io` wrap as its siblings.
-            else if String.beq target "fiber_wait_any" then Option.some (NativeWrapKind.raw_io_passthrough "monad_fiber_wait_any")
-            else if String.beq target "await_fiber" then Option.some (NativeWrapKind.raw_io_passthrough "monad_await_fiber")
-            else if String.beq target "cancel_fiber" then Option.some (NativeWrapKind.raw_io_passthrough "monad_cancel_fiber")
+            else if String.beq target "fiber_wait_any"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_fiber_wait_any")
+            else if String.beq target "await_fiber"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_await_fiber")
+            else if String.beq target "cancel_fiber"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_cancel_fiber")
             // `pollFiber`'s raw native, await's non-blocking sibling:
             // the async event-loop primitive tui's `Cmd.perform_async`
             // and weaver's turn loop poll every tick (weaver.md Phase 12).
-            else if String.beq target "poll_fiber" then Option.some (NativeWrapKind.raw_io_passthrough "monad_poll_fiber")
+            else if String.beq target "poll_fiber"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_poll_fiber")
             else if String.beq target "sleep_io" then Option.some (NativeWrapKind.raw_io_passthrough "monad_sleep_io")
             else if String.beq target "scope_new" then Option.some (NativeWrapKind.raw_io_passthrough "monad_scope_new")
-            else if String.beq target "scope_fork" then Option.some (NativeWrapKind.raw_io_passthrough "monad_scope_fork")
-            else if String.beq target "scope_drop" then Option.some (NativeWrapKind.raw_io_passthrough "monad_scope_drop")
+            else if String.beq target "scope_fork"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_scope_fork")
+            else if String.beq target "scope_drop"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_scope_drop")
             // `std/concurrent/channel.mo` -- an MVar-style channel. All
             // four are `RawIO` natives behind `.mo` wrappers: the runtime
             // returns the raw handle/value/`Option` pointer and the
             // backend adds one `RawIO.io`. `channel_put`'s result is the
             // Unit constructor. Native targets only (no threads on wasm).
-            else if String.beq target "channel_new" then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_new")
-            else if String.beq target "channel_put" then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_put")
-            else if String.beq target "channel_take" then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_take")
-            else if String.beq target "channel_try_take" then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_try_take")
+            else if String.beq target "channel_new"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_new")
+            else if String.beq target "channel_put"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_put")
+            else if String.beq target "channel_take"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_take")
+            else if String.beq target "channel_try_take"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_try_take")
             // `Channel.take_any`/`select`: block until any listed channel
             // holds a value. The raw payload is the value word, or NULL
             // for "cancelled / empty list", which the `.mo` wrapper turns
             // into an `Option`.
-            else if String.beq target "channel_take_any" then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_take_any")
+            else if String.beq target "channel_take_any"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_channel_take_any")
             // The TCP family (`std/io.mo`'s `#[native "tcp_*"]` defs,
             // reached by `motes/moon`'s server and `motes/moose`'s
             // client). They are `RawIO` natives behind `.mo` wrappers, so
@@ -776,11 +820,16 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // was not worth a second implementation), so this backend is
             // TCP's only implementation and `runtime/src/runtime.c`'s
             // comments are its specification.
-            else if String.beq target "tcp_connect_timeout" then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_connect_timeout")
-            else if String.beq target "tcp_listen" then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_listen")
-            else if String.beq target "tcp_listen_on" then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_listen_on")
-            else if String.beq target "tcp_accept" then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_accept")
-            else if String.beq target "tcp_local_port" then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_local_port")
+            else if String.beq target "tcp_connect_timeout"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_connect_timeout")
+            else if String.beq target "tcp_listen"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_listen")
+            else if String.beq target "tcp_listen_on"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_listen_on")
+            else if String.beq target "tcp_accept"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_accept")
+            else if String.beq target "tcp_local_port"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_tcp_local_port")
             // `Ptr.null` (init/prelude.mo) -- the NULL pointer for the C
             // FFI's callback arguments. `passthrough` with zero params:
             // the call's result IS the def's value, the raw word 0.
@@ -797,45 +846,63 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // (plain 0/1); the six `dl_call*` are `raw_io_passthrough`
             // because the CALLEE is arbitrary foreign code, which is the
             // definition of side-effecting.
-            else if String.beq target "dl_library_is_null" then Option.some (NativeWrapKind.bool_result "monad_dl_library_is_null")
-            else if String.beq target "dl_sym_is_null" then Option.some (NativeWrapKind.bool_result "monad_dl_sym_is_null")
-            else if String.beq target "dl_call0_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_i")
-            else if String.beq target "dl_call0_s" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_s")
-            else if String.beq target "dl_call1_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_i")
-            else if String.beq target "dl_call1_s" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_s")
-            else if String.beq target "dl_call1_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_v")
-            else if String.beq target "dl_call1_sv" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_sv")
-            else if String.beq target "dl_call0_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_v")
-            else if String.beq target "dl_call2_ii" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call2_ii")
+            else if String.beq target "dl_library_is_null"
+                then Option.some (NativeWrapKind.bool_result "monad_dl_library_is_null")
+            else if String.beq target "dl_sym_is_null"
+                then Option.some (NativeWrapKind.bool_result "monad_dl_sym_is_null")
+            else if String.beq target "dl_call0_i"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_i")
+            else if String.beq target "dl_call0_s"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_s")
+            else if String.beq target "dl_call1_i"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_i")
+            else if String.beq target "dl_call1_s"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_s")
+            else if String.beq target "dl_call1_v"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_v")
+            else if String.beq target "dl_call1_sv"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_sv")
+            else if String.beq target "dl_call0_v"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_v")
+            else if String.beq target "dl_call2_ii"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call2_ii")
             // The CAPABILITY calls (`motes/dl`'s `Capabilities`): the address of
             // a host function the loader was handed as a plain C function
             // pointer, not a DSO symbol. Same shape as the `dl_call*` bridges
             // and for the same reason -- the callee is arbitrary foreign code,
             // which is the definition of side-effecting.
-            else if String.beq target "cap_call1_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_i")
-            else if String.beq target "cap_call1_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_v")
+            else if String.beq target "cap_call1_i"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_i")
+            else if String.beq target "cap_call1_v"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_v")
             // The HOST's own `alloc`/`free`, as addresses. A native rather than
             // an `#[extern "c"]` declaration, because an extern would bind the
             // symbol at LINK time and these two are what a plugin resolves from
             // the host's dynamic table at `dlopen`; taking their address here is
             // what makes the two paths the same function.
-            else if String.beq target "cap_host_alloc" then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc")
-            else if String.beq target "cap_host_free" then Option.some (NativeWrapKind.passthrough "monad_cap_host_free")
+            else if String.beq target "cap_host_alloc"
+                then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc")
+            else if String.beq target "cap_host_free"
+                then Option.some (NativeWrapKind.passthrough "monad_cap_host_free")
             // The ADDRESSES, which is what a capability struct holds. A def
             // written as `:= cap_host_alloc_raw Unit.unit` CALLS the native; these
             // two exist so a host can take the function's address instead.
-            else if String.beq target "cap_host_alloc_addr" then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc_addr")
-            else if String.beq target "cap_host_free_addr" then Option.some (NativeWrapKind.passthrough "monad_cap_host_free_addr")
+            else if String.beq target "cap_host_alloc_addr"
+                then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc_addr")
+            else if String.beq target "cap_host_free_addr"
+                then Option.some (NativeWrapKind.passthrough "monad_cap_host_free_addr")
             // The counter the Phase 3 gate reads, and the word/`Ptr` cast the
             // capability struct needs. `ptr_of_word` is pure (a
             // reinterpretation); the count is a pure READ of a process-wide
             // number, so both stay `passthrough`.
-            else if String.beq target "cap_alloc_count" then Option.some (NativeWrapKind.passthrough "monad_cap_alloc_count")
+            else if String.beq target "cap_alloc_count"
+                then Option.some (NativeWrapKind.passthrough "monad_cap_alloc_count")
             else if String.beq target "ptr_of_word" then Option.some (NativeWrapKind.passthrough "monad_ptr_of_word")
             else if String.beq target "word_of_ptr" then Option.some (NativeWrapKind.passthrough "monad_word_of_ptr")
             // `Ptr.minus_one` (init/prelude.mo) -- the fixed (void*)-1
             // sentinel. Zero params; the call's result is the def's value.
-            else if String.beq target "ptr_minus_one" then Option.some (NativeWrapKind.passthrough "monad_ptr_minus_one")
+            else if String.beq target "ptr_minus_one"
+                then Option.some (NativeWrapKind.passthrough "monad_ptr_minus_one")
             // `std/bytebuf.mo`'s eight `#[native "bytebuf_*"]` defs -- a
             // flat byte buffer the FFI can address (motes/tls's
             // `SSL_read`/`SSL_write`). Compiled, a `ByteBuf` is a pointer
@@ -845,12 +912,17 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // wrappers add `IO.mk`), `ptr` and `length`
             // are pure and stay bare `passthrough`es, and the two
             // `RawIO` text-bridge ones below are `raw_io_passthrough`.
-            else if String.beq target "bytebuf_alloc" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_alloc")
-            else if String.beq target "bytebuf_of_list" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_of_list")
-            else if String.beq target "bytebuf_to_list" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_to_list")
-            else if String.beq target "bytebuf_free" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_free")
+            else if String.beq target "bytebuf_alloc"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_alloc")
+            else if String.beq target "bytebuf_of_list"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_of_list")
+            else if String.beq target "bytebuf_to_list"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_to_list")
+            else if String.beq target "bytebuf_free"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_free")
             else if String.beq target "bytebuf_ptr" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_ptr")
-            else if String.beq target "bytebuf_take_ptr" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_take_ptr")
+            else if String.beq target "bytebuf_take_ptr"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_take_ptr")
             else if String.beq target "bytebuf_len" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_len")
             // `std/buf.mo`: the typed `Buf E`, which is the `ByteBuf` heap
             // kind generalised by `elem_kind`. SAME wrap-kind vocabulary as
@@ -860,27 +932,41 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // mutates. The `new_*`/`set_*`/`copy_into` families return
             // `RawIO`, hence `raw_io_passthrough`; `len`/`elem_kind`/
             // `get_*`/`data_ptr` are pure reads, hence `passthrough`.
-            else if String.beq target "buf_new_i64" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_i64")
-            else if String.beq target "buf_new_f64" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_f64")
-            else if String.beq target "buf_new_f32" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_f32")
-            else if String.beq target "buf_new_i32" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_i32")
-            else if String.beq target "buf_new_u8" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_u8")
-            else if String.beq target "buf_of_list" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_of_list")
-            else if String.beq target "buf_of_bytebuf" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_of_bytebuf")
+            else if String.beq target "buf_new_i64"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_i64")
+            else if String.beq target "buf_new_f64"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_f64")
+            else if String.beq target "buf_new_f32"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_f32")
+            else if String.beq target "buf_new_i32"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_i32")
+            else if String.beq target "buf_new_u8"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_new_u8")
+            else if String.beq target "buf_of_list"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_of_list")
+            else if String.beq target "buf_of_bytebuf"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_of_bytebuf")
             else if String.beq target "buf_len" then Option.some (NativeWrapKind.passthrough "monad_buf_len")
-            else if String.beq target "buf_elem_kind" then Option.some (NativeWrapKind.passthrough "monad_buf_elem_kind")
+            else if String.beq target "buf_elem_kind"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_elem_kind")
             else if String.beq target "buf_get_i64" then Option.some (NativeWrapKind.passthrough "monad_buf_get_i64")
-            else if String.beq target "buf_set_i64" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_i64")
+            else if String.beq target "buf_set_i64"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_i64")
             else if String.beq target "buf_get_f64" then Option.some (NativeWrapKind.passthrough "monad_buf_get_f64")
-            else if String.beq target "buf_set_f64" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_f64")
+            else if String.beq target "buf_set_f64"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_f64")
             else if String.beq target "buf_get_f32" then Option.some (NativeWrapKind.passthrough "monad_buf_get_f32")
-            else if String.beq target "buf_set_f32" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_f32")
+            else if String.beq target "buf_set_f32"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_f32")
             else if String.beq target "buf_get_i32" then Option.some (NativeWrapKind.passthrough "monad_buf_get_i32")
-            else if String.beq target "buf_set_i32" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_i32")
+            else if String.beq target "buf_set_i32"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_i32")
             else if String.beq target "buf_get_u8" then Option.some (NativeWrapKind.passthrough "monad_buf_get_u8")
-            else if String.beq target "buf_set_u8" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_u8")
+            else if String.beq target "buf_set_u8"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_set_u8")
             else if String.beq target "buf_data_ptr" then Option.some (NativeWrapKind.passthrough "monad_buf_data_ptr")
-            else if String.beq target "buf_copy_into" then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_copy_into")
+            else if String.beq target "buf_copy_into"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_buf_copy_into")
             // `buf_blend_mask` (`init/buf.mo`): the coverage-mask composite
             // behind `canopy_raster`'s glyph blit. `RawIO Unit` -- it writes
             // through a `Shared (Buf U8)`, which is `Copy`, so there is no
@@ -892,11 +978,15 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // The text bridge (`ByteBuf.to_string`/`of_string`): `RawIO`
             // natives behind `.mo` wrappers, so `raw_io_passthrough` --
             // the C side hands back a bare string / `BufObj` pointer.
-            else if String.beq target "bytebuf_to_string" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_to_string")
-            else if String.beq target "bytebuf_of_string" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_of_string")
+            else if String.beq target "bytebuf_to_string"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_to_string")
+            else if String.beq target "bytebuf_of_string"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_of_string")
             // `ByteBuf.truncate`'s raw half: a `RawIO Unit`, same kind.
-            else if String.beq target "bytebuf_truncate" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_truncate")
-            else if String.beq target "bytebuf_copy_into" then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_copy_into")
+            else if String.beq target "bytebuf_truncate"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_truncate")
+            else if String.beq target "bytebuf_copy_into"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_bytebuf_copy_into")
             // The `_own` targets: the SAME C symbols as their `IO`-typed
             // twins, but the def is pure and threads the handle, so the wrap
             // kind is bare `passthrough`. Not a new native --
@@ -904,49 +994,80 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             // and the dispatch only differs by target. Deleted at finalize,
             // when the `_own` names become canonical and the originals flip to
             // `passthrough`.
-            else if String.beq target "bytebuf_alloc_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_alloc")
-            else if String.beq target "bytebuf_of_list_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_list")
-            else if String.beq target "bytebuf_of_string_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_string")
-            else if String.beq target "bytebuf_to_list_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_to_list")
-            else if String.beq target "bytebuf_to_string_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_to_string")
-            else if String.beq target "bytebuf_free_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_free")
-            else if String.beq target "bytebuf_truncate_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_truncate")
-            else if String.beq target "bytebuf_copy_into_own" then Option.some (NativeWrapKind.passthrough "monad_bytebuf_copy_into")
-            else if String.beq target "buf_new_i64_own" then Option.some (NativeWrapKind.passthrough "monad_buf_new_i64")
-            else if String.beq target "buf_new_f64_own" then Option.some (NativeWrapKind.passthrough "monad_buf_new_f64")
-            else if String.beq target "buf_new_f32_own" then Option.some (NativeWrapKind.passthrough "monad_buf_new_f32")
-            else if String.beq target "buf_new_i32_own" then Option.some (NativeWrapKind.passthrough "monad_buf_new_i32")
+            else if String.beq target "bytebuf_alloc_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_alloc")
+            else if String.beq target "bytebuf_of_list_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_list")
+            else if String.beq target "bytebuf_of_string_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_of_string")
+            else if String.beq target "bytebuf_to_list_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_to_list")
+            else if String.beq target "bytebuf_to_string_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_to_string")
+            else if String.beq target "bytebuf_free_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_free")
+            else if String.beq target "bytebuf_truncate_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_truncate")
+            else if String.beq target "bytebuf_copy_into_own"
+                then Option.some (NativeWrapKind.passthrough "monad_bytebuf_copy_into")
+            else if String.beq target "buf_new_i64_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_new_i64")
+            else if String.beq target "buf_new_f64_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_new_f64")
+            else if String.beq target "buf_new_f32_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_new_f32")
+            else if String.beq target "buf_new_i32_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_new_i32")
             else if String.beq target "buf_new_u8_own" then Option.some (NativeWrapKind.passthrough "monad_buf_new_u8")
-            else if String.beq target "buf_of_list_own" then Option.some (NativeWrapKind.passthrough "monad_buf_of_list")
-            else if String.beq target "buf_of_bytebuf_own" then Option.some (NativeWrapKind.passthrough "monad_buf_of_bytebuf")
-            else if String.beq target "buf_set_i64_own" then Option.some (NativeWrapKind.passthrough "monad_buf_set_i64")
-            else if String.beq target "buf_set_f64_own" then Option.some (NativeWrapKind.passthrough "monad_buf_set_f64")
-            else if String.beq target "buf_set_f32_own" then Option.some (NativeWrapKind.passthrough "monad_buf_set_f32")
-            else if String.beq target "buf_set_i32_own" then Option.some (NativeWrapKind.passthrough "monad_buf_set_i32")
+            else if String.beq target "buf_of_list_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_of_list")
+            else if String.beq target "buf_of_bytebuf_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_of_bytebuf")
+            else if String.beq target "buf_set_i64_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_set_i64")
+            else if String.beq target "buf_set_f64_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_set_f64")
+            else if String.beq target "buf_set_f32_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_set_f32")
+            else if String.beq target "buf_set_i32_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_set_i32")
             else if String.beq target "buf_set_u8_own" then Option.some (NativeWrapKind.passthrough "monad_buf_set_u8")
-            else if String.beq target "buf_copy_into_own" then Option.some (NativeWrapKind.passthrough "monad_buf_copy_into")
+            else if String.beq target "buf_copy_into_own"
+                then Option.some (NativeWrapKind.passthrough "monad_buf_copy_into")
             // `std/stream.mo`'s byte streams: the five effectful ones are
             // `RawIO` natives behind `.mo` wrappers (`raw_io_passthrough`;
             // the `Result`/`Unit`/fd words come back raw), and `std_fd` is
             // pure, so a bare `passthrough` -- the fd IS the value.
-            else if String.beq target "stream_open" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_open")
-            else if String.beq target "stream_read" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_read")
-            else if String.beq target "stream_write" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_write")
-            else if String.beq target "stream_close" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_close")
+            else if String.beq target "stream_open"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_open")
+            else if String.beq target "stream_read"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_read")
+            else if String.beq target "stream_write"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_write")
+            else if String.beq target "stream_close"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_close")
             else if String.beq target "stream_fd" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_fd")
-            else if String.beq target "stream_poll" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_poll")
-            else if String.beq target "stream_seek" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_seek")
-            else if String.beq target "stream_set_timeout" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_set_timeout")
-            else if String.beq target "stream_read_line" then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_read_line")
+            else if String.beq target "stream_poll"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_poll")
+            else if String.beq target "stream_seek"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_seek")
+            else if String.beq target "stream_set_timeout"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_set_timeout")
+            else if String.beq target "stream_read_line"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_stream_read_line")
             else if String.beq target "std_fd" then Option.some (NativeWrapKind.passthrough "monad_std_fd")
             // `std/watch.mo`'s inotify family: four `RawIO` natives behind
             // `.mo` wrappers, all `raw_io_passthrough` (the `Result`, the
             // fd/`BufObj` words and the `Unit` come back raw). A watch IS an
             // `FdStream`, so no handle type is involved.
-            else if String.beq target "inotify_init" then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_init")
-            else if String.beq target "inotify_add_watch" then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_add_watch")
-            else if String.beq target "inotify_rm_watch" then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_rm_watch")
-            else if String.beq target "inotify_read" then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_read")
+            else if String.beq target "inotify_init"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_init")
+            else if String.beq target "inotify_add_watch"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_add_watch")
+            else if String.beq target "inotify_rm_watch"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_rm_watch")
+            else if String.beq target "inotify_read"
+                then Option.some (NativeWrapKind.raw_io_passthrough "monad_inotify_read")
             else Option.none,
     }
 
@@ -1459,7 +1580,8 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d48, d49, d50, d51, d52, d53, d54, d55, d56,
         d57w, d57c, d57, d58, d59, d60, d61, d62, d63, d64,
         d65, d66, d66a, d67, d72,
-        d74, d76, d78, d79, d79c, d80, d80b, d80c, d80d, d80e, d80f, d80g, d80h, d80i, d80j, d80k, d81, d82, d83, d84, d85, d87,
+        d74, d76, d78, d79, d79c, d80, d80b, d80c, d80d, d80e, d80f, d80g, d80h, d80i, d80j,
+        d80k, d81, d82, d83, d84, d85, d87,
         d88, d91, d91a, d92, d93, d94, d95, d96, d97, d98, d99, d99a, d99a1, d99b, d100, d101, d102, d103,
         d104, d105, d106, d107, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150, d_view_split,
@@ -1473,7 +1595,9 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d168, d169, d170, d171, d172, d173, d174, d175,
         d176, d177, d178, d179, d180, d181, d182, d183,
         d184, d185, d186, d186b, d187, d188, d189, d190,
-        d80gg, dcap_i, dcap_v, dcap_alloc, dcap_alloc_addr, dcap_free_addr, dcap_free, dcap_count, dptr_of, dword_of] ++ (if ownership_on then [d166, d167] else List.empty)
+        d80gg, dcap_i, dcap_v, dcap_alloc, dcap_alloc_addr, dcap_free_addr, dcap_free,
+        dcap_count, dptr_of, dword_of]
+        ++ (if ownership_on then [d166, d167] else List.empty)
 
 /// The native target's declaration list -- the historical name, kept for
 /// every existing caller and test.

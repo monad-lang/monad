@@ -44,7 +44,8 @@ def all_distinct_eight (xs : List String) : Bool :=
     match xs {
         List.empty => false,
         List.cons head rest =>
-            Bool.and (Bool.and (I64.beq (List.length rest) 7) (Bool.not (List.any (fn (y : String) => String.beq head y) rest)))
+            Bool.and (Bool.and (I64.beq (List.length rest) 7)
+                (Bool.not (List.any (fn (y : String) => String.beq head y) rest)))
                 (all_distinct rest),
     }
 

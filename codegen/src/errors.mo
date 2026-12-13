@@ -84,7 +84,8 @@ pub def CodegenDiagnostic.render (d : CodegenDiagnostic) : String :=
             String.concat (export_label name) " cannot have type-class constraints: no dictionary can cross the export ABI",
         CodegenDiagnostic.export_reserved name symbol =>
             export_label name ++ " must not be `" ++ symbol
-                ++ "`: a cdylib's contract entry point is emitted by the compiler, and a source def claiming it would replace the contract a loader compares",
+                ++ "`: a cdylib's contract entry point is emitted by the compiler, and a source def claiming it"
+                ++ " would replace the contract a loader compares",
         CodegenDiagnostic.surface_form_survived def_name =>
             String.concat "def `" (String.concat def_name
                 "` contains a surface form (`match`, `if` or a struct literal/update) the checker did not turn into an elimination or a constructor -- it would silently compile to a placeholder; for a struct literal, give it an explicit `: StructName` annotation or bind it to an annotated local before passing it"),

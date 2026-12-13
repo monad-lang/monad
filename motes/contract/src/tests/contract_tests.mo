@@ -294,7 +294,8 @@ def test_missing_and_extra_exports_are_both_reported : Bool :=
         } in c in
     let lines : List String := Contract.explain contract_ab only_answer in
     Bool.and (List.any (fn (l : String) => String.contains l "missing export: double") lines)
-        (List.any (fn (l : String) => String.contains l "extra export: double") (Contract.explain only_answer contract_ab))
+        (List.any (fn (l : String) => String.contains l "extra export: double")
+            (Contract.explain only_answer contract_ab))
 
 /// THE canonical text is ONE FACT PER LINE, newline-terminated.
 ///

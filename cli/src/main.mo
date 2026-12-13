@@ -177,7 +177,10 @@ def default_output_dir : Path := Path.path ("/tmp/monad_out_" ++ I64.to_string p
 /// is enough here (the `--verbose` compile pipeline prints the precise
 /// stage names too).
 #[partial]
-def link_compiled_module (mod_result : Result CodegenError CompiledProgram) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (base_dir : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (target : TargetSpec) (crate : CrateType) : IO I64 :=
+def link_compiled_module (mod_result : Result CodegenError CompiledProgram)
+    (link_libs : List String) (link_pkgs : List String) (export_syms : List String)
+    (base_dir : String) (output_dir : Path) (output_name : Path) (ir : Option Path)
+    (verbose : Bool) (target : TargetSpec) (crate : CrateType) : IO I64 :=
     match mod_result {
         Result.err e => do {
             println ("FAILED at stage: compile_loaded_modules_to_ir (" ++ CodegenError.render e ++ ")");
@@ -219,7 +222,9 @@ def link_compiled_module (mod_result : Result CodegenError CompiledProgram) (lin
 /// extra flag required (confirmed directly -- a `-g`-style flag doesn't
 /// exist on `llc`, unlike `clang`'s own C-source `-g`).
 #[partial]
-def compile_parsed_decls (decl_list : List Decl) (base_dir : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (source_path : Option String) (target : TargetSpec) (crate : CrateType) : IO I64 {
+def compile_parsed_decls (decl_list : List Decl) (base_dir : String)
+    (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool)
+    (source_path : Option String) (target : TargetSpec) (crate : CrateType) : IO I64 {
     // This is the module-loading-failure fallback, which still holds the
     // parser's legacy decl list; convert at the one boundary.
     let mod_ : LLVMModule :=
@@ -366,7 +371,9 @@ def build_target_dir (target_dir_flag : String) (src : String) : IO Path := do {
     if String.is_empty target_dir_flag then Build.target_dir_for src else target_dir_flagged target_dir_flag
 }
 
-def build_cached (src : String) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (gpu_chip : Option String) (crate : CrateType) : IO I64 := do {
+def build_cached (src : String) (dest_name : Path) (target_dir_flag : String)
+    (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool)
+    (target : TargetSpec) (gpu_chip : Option String) (crate : CrateType) : IO I64 := do {
     let root <- Build.mote_root_of src;
     build_cached_at src root dest_name target_dir_flag verbose debug no_cache no_kernel_cache target gpu_chip crate
 }
@@ -375,7 +382,10 @@ def build_cached (src : String) (dest_name : Path) (target_dir_flag : String) (v
 /// virtual workspace root lives outside the member it names in `mote = ...`;
 /// deriving the root from the source path would key the cache on the wrong
 /// closure (a false hit when the member changes).
-def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (gpu_chip : Option String) (crate : CrateType) : IO I64 := do {
+def build_cached_at (src : String) (root : Path) (dest_name : Path)
+    (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool)
+    (no_kernel_cache : Bool) (target : TargetSpec) (gpu_chip : Option String)
+    (crate : CrateType) : IO I64 := do {
     // Resolved either way: it is where the binary lands, not a cache
     // decision.
     let target_dir <- build_target_dir target_dir_flag src;
@@ -389,7 +399,8 @@ def build_cached_at (src : String) (root : Path) (dest_name : Path) (target_dir_
     // existing "which product is this" field `artifact_key` already
     // hashes. A `bin` keeps every existing key byte-identical (see
     // `crate_profile`), so no stored artifact is invalidated by this.
-    let key <- Build.input_hash src root (crate_profile crate (profile_name debug)) target.triple (Build.gpu_stamp gpu_chip);
+    let key <- Build.input_hash src root (crate_profile crate (profile_name debug))
+        target.triple (Build.gpu_stamp gpu_chip);
     // The key names the IR, so it is resolved from the key, and a key that
     // could not be taken leaves the IR where it always was (beside the
     // output). That is the ONLY case where a `build` puts `-o` inside the
@@ -508,7 +519,10 @@ def replay_ir_beside (ir : Option Path) (dest : String) : IO Unit :=
     }
 
 #[partial]
-def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Option Path) (dest_name : Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (gpu_chip : Option String) (crate : CrateType) : IO I64 := do {
+def build_cached_keyed (src : String) (target_dir : Path) (h : String)
+    (ir : Option Path) (dest_name : Path) (verbose : Bool) (debug : Bool)
+    (no_kernel_cache : Bool) (target : TargetSpec) (gpu_chip : Option String)
+    (crate : CrateType) : IO I64 := do {
     let dest_dir : Path := build_dest_dir target_dir debug;
     let dest : Path := Path.join dest_dir dest_name;
     let dest_s : String := Path.to_string dest;
@@ -541,7 +555,9 @@ def build_cached_keyed (src : String) (target_dir : Path) (h : String) (ir : Opt
         let kernel_store : Option Path := Option.some (Build.store_kernel_dir target_dir);
         let rc <- compile_file { file_path := src,
             output_dir := dest_dir, output_name := dest_name,
-            ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store, gpu_chip := gpu_chip, crate := crate };
+            ir := ir, verbose := verbose, debug := debug,
+            no_kernel_cache := no_kernel_cache, target := target,
+            kernel_store := kernel_store, gpu_chip := gpu_chip, crate := crate };
         if rc == 0
         then do {
             let _d <- Build.ensure_entry_dir target_dir Entry.artifact;
@@ -737,12 +753,16 @@ def build_target (path : String) (out_name : String) (bin : String) (verbose : B
     let locks <- check_locks [path] locked build_commit;
     match locks {
         Option.some e => do { println ("error: " ++ e); return 1 },
-        Option.none => build_target_body path out_name bin verbose debug no_cache no_kernel_cache target_dir_flag spec gpu_chip crate
+        Option.none => build_target_body path out_name bin verbose debug no_cache
+            no_kernel_cache target_dir_flag spec gpu_chip crate
     }
 }
 
 #[partial]
-def build_target_body (path : String) (out_name : String) (bin : String) (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool) (target_dir_flag : String) (spec : TargetSpec) (gpu_chip : Option String) (crate : CrateType) : IO I64 := do {
+def build_target_body (path : String) (out_name : String) (bin : String)
+    (verbose : Bool) (debug : Bool) (no_cache : Bool) (no_kernel_cache : Bool)
+    (target_dir_flag : String) (spec : TargetSpec) (gpu_chip : Option String)
+    (crate : CrateType) : IO I64 := do {
     let resolved <- resolve_build_input path bin out_name;
     match resolved {
         Result.err msg => do {
@@ -900,7 +920,10 @@ def install_binary (home : String) (src : String) (name : String) : IO I64 := do
 /// purely to improve codegen's own dictionary-dispatch resolution (see its
 /// own doc comment) -- that is NOT a second copy of this gate.
 #[partial]
-def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (kernel_store : Option Path) (gpu_chip : Option String) (crate : CrateType) : IO I64 {
+def compile_file (file_path : String) (output_dir : Path) (output_name : Path)
+    (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool)
+    (target : TargetSpec) (kernel_store : Option Path) (gpu_chip : Option String)
+    (crate : CrateType) : IO I64 {
     // Checked HERE, before anything is printed: a missing input is not a
     // load failure to be recovered from, and reporting it as one
     // ("FAILED at stage: load (could not load dependencies: ...)") buries
@@ -948,7 +971,11 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
                     },
                     List.empty => do {
                         stage verbose "codegen + link";
-                        let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store, preloaded := Option.some em.loaded, gpu_chip := gpu_chip, crate := crate };
+                        let link_result <- compile_file_codegen
+                            { file_path := file_path, output_dir := output_dir, output_name := output_name,
+                                ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache,
+                                target := target, kernel_store := kernel_store, preloaded := Option.some em.loaded,
+                                gpu_chip := gpu_chip, crate := crate };
                         if verbose then do {
                             Bench.report_since "compile_file total" total_start;
                             return unit
@@ -959,7 +986,11 @@ def compile_file (file_path : String) (output_dir : Path) (output_name : Path) (
             },
             Result.err e => do {
                 fail_line ("FAILED at stage: load (could not load dependencies: " ++ e ++ ")");
-                let link_result <- compile_file_codegen { file_path := file_path, output_dir := output_dir, output_name := output_name, ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache, target := target, kernel_store := kernel_store, preloaded := Option.none, gpu_chip := gpu_chip, crate := crate };
+                let link_result <- compile_file_codegen
+                    { file_path := file_path, output_dir := output_dir, output_name := output_name,
+                        ir := ir, verbose := verbose, debug := debug, no_kernel_cache := no_kernel_cache,
+                        target := target, kernel_store := kernel_store, preloaded := Option.none,
+                        gpu_chip := gpu_chip, crate := crate };
                 if verbose then do {
                     Bench.report_since "compile_file total" total_start;
                     return unit
@@ -2079,7 +2110,11 @@ def print_warnings (warnings : List String) : IO Unit :=
 /// `source_path`/`debug_files` -- see `parse_all_decls`' own doc comment
 /// for the bug that divergence caused.
 #[partial]
-def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path) (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool) (target : TargetSpec) (kernel_store : Option Path) (preloaded : Option LoadedModules) (gpu_chip : Option String) (crate : CrateType) : IO I64 {
+def compile_file_codegen (file_path : String) (output_dir : Path) (output_name : Path)
+    (ir : Option Path) (verbose : Bool) (debug : Bool) (no_kernel_cache : Bool)
+    (target : TargetSpec) (kernel_store : Option Path)
+    (preloaded : Option LoadedModules) (gpu_chip : Option String)
+    (crate : CrateType) : IO I64 {
     // `preloaded` is the module set the typecheck gate already loaded, if
     // it got that far -- reusing it avoids reading and re-parsing the
     // target's ENTIRE transitive closure (prelude and init included) a
@@ -2145,7 +2180,8 @@ def compile_file_codegen (file_path : String) (output_dir : Path) (output_name :
                                 Option.some kdir => Option.some kdir,
                                 Option.none => Option.some (Path.join output_dir (Path.path "kernels")),
                             };
-                        let mod_result <- compile_loaded_program loaded verbose source_path target.triple kernel_dir gpu_chip no_kernel_cache crate;
+                        let mod_result <- compile_loaded_program loaded verbose source_path
+                            target.triple kernel_dir gpu_chip no_kernel_cache crate;
                         // `[link] libs` from every mote in the dependency closure --
                         // a package-level build property, read from the manifests
                         // rather than from any `#[extern "c"]` attribute.

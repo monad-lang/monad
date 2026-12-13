@@ -7061,6 +7061,24 @@ def take_first_n (xs : List String) (n : I64) : List String :=
         List.cons x rest => List.cons x (take_first_n rest (n - 1)),
     }
 
+/// Whether this build must emit a PLAIN-NAME symbol for each `#[export "c"]`
+/// def.
+///
+/// Two conditions, one question: web has always needed the plain name for
+/// `wasm-ld --export=`, and a cdylib needs it because `dlsym` finds only the
+/// plain name. A native `bin` keeps the historical behaviour, so a library
+/// declaring exports stays testable natively.
+///
+/// One predicate rather than the inline expression at each of the three sites
+/// that ask (the reachability roots, the shim pairs and the ABI decisions):
+/// the three must agree, and when they were three copies of one expression a
+/// change to one was a silent mismatch between what was compiled and what was
+/// exported.
+#[partial]
+def exports_plain_names (triple : String) (crate : CrateType) : Bool :=
+    Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web")
+        (Bool.not (CrateType.is_bin crate))
+
 /// Emit the plain-name thunks behind `#[export "c"]`.
 ///
 /// Every def is emitted under its module-qualified symbol
@@ -7085,7 +7103,8 @@ def take_first_n (xs : List String) (n : I64) : List String :=
 /// somehow absent emits no shim; the `--export=` flag then fails at link
 /// naming the missing symbol rather than silently exporting nothing.
 #[partial]
-def add_export_shims (pairs : List (Pair String String)) (returns : List (Pair String ExportReturn)) (m : LLVMModule) : LLVMModule :=
+def add_export_shims (pairs : List (Pair String String))
+    (returns : List (Pair String ExportReturn)) (m : LLVMModule) : LLVMModule :=
     let funcs : List LLVMFunction := module_funcs m in
     let shims : List LLVMFunction := export_shim_funcs pairs returns funcs List.empty in
     match m {
@@ -7094,7 +7113,9 @@ def add_export_shims (pairs : List (Pair String String)) (returns : List (Pair S
     }
 
 #[partial]
-def export_shim_funcs (pairs : List (Pair String String)) (returns : List (Pair String ExportReturn)) (funcs : List LLVMFunction) (acc : List LLVMFunction) : List LLVMFunction := match pairs {
+def export_shim_funcs (pairs : List (Pair String String))
+    (returns : List (Pair String ExportReturn))
+    (funcs : List LLVMFunction) (acc : List LLVMFunction) : List LLVMFunction := match pairs {
     List.empty => List.reverse acc,
     List.cons p rest =>
         match p {
@@ -7105,7 +7126,8 @@ def export_shim_funcs (pairs : List (Pair String String)) (returns : List (Pair 
                         match target {
                             LLVMFunction.mk _name params ret_ty _blocks _dbg =>
                                 export_shim_funcs rest returns funcs
-                                    (List.cons (export_shim plain qualified params ret_ty (export_return_for qualified returns)) acc),
+                                    (List.cons (export_shim plain qualified params ret_ty
+                                        (export_return_for qualified returns)) acc),
                         },
                 },
         },
@@ -7173,7 +7195,8 @@ def peel_temp (from : String) (idx : I64) : String :=
 /// depth returns to 0), so handing it the PAYLOAD is what keeps the payload
 /// alive -- peeling afterwards would read a field of a box nothing had rooted.
 #[partial]
-def export_shim (plain : String) (qualified : String) (params : List ParamPair) (ret_ty : LLVMType) (decision : ExportReturn) : LLVMFunction :=
+def export_shim (plain : String) (qualified : String) (params : List ParamPair)
+    (ret_ty : LLVMType) (decision : ExportReturn) : LLVMFunction :=
     let args : List LLVMValue := export_shim_args params List.empty in
     let call_ : LLVMValue := LLVMValue.call qualified ret_ty args false in
     // The depth hooks bracket every export: the web runtime collects when
@@ -7377,7 +7400,8 @@ def checked_table_gate (table : Result String Checked.Table) : Result CodegenErr
 /// header records and therefore what llc compiles for when the caller
 /// passes no `-mtriple`.
 #[partial]
-pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) :=
+pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbose : Bool)
+    (source_path : Option String) (triple : String) : IO (Result CodegenError LLVMModule) :=
     compile_loaded_modules_to_ir_for_crate loaded verbose source_path triple CrateType.bin
 
 /// `compile_loaded_modules_to_ir_with_debug` for a build whose crate type
@@ -7388,7 +7412,9 @@ pub def compile_loaded_modules_to_ir_with_debug (loaded : LoadedModules) (verbos
 /// keeps the historical behaviour, so this is the only caller that passes
 /// anything but `CrateType.bin`.
 #[partial]
-pub def compile_loaded_modules_to_ir_for_crate (loaded : LoadedModules) (verbose : Bool) (source_path : Option String) (triple : String) (crate : CrateType) : IO (Result CodegenError LLVMModule) := do {
+pub def compile_loaded_modules_to_ir_for_crate (loaded : LoadedModules) (verbose : Bool)
+    (source_path : Option String) (triple : String) (crate : CrateType)
+    : IO (Result CodegenError LLVMModule) := do {
     let r <- compile_loaded_program loaded verbose source_path triple Option.none Option.none true crate;
     return (match r {
         Result.ok prog => Result.ok prog.module_,
@@ -7580,7 +7606,8 @@ def native_triple (triple : String) : Bool :=
 #[partial]
 pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
     (source_path : Option String) (triple : String) (kernel_dir : Option Path)
-    (gpu_chip_flag : Option String) (no_kernel_cache : Bool) (crate : CrateType) : IO (Result CodegenError CompiledProgram) := do {
+    (gpu_chip_flag : Option String) (no_kernel_cache : Bool) (crate : CrateType)
+    : IO (Result CodegenError CompiledProgram) := do {
     let total_start : I64 <- Bench.now;
 
     let all_mods := get_loaded_all loaded;
@@ -7693,7 +7720,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
             // both filtered out here AND emitted only under its qualified
             // symbol, so `nm` found nothing a `dlsym` could use.
             let export_roots_ : List String :=
-            if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
+            if exports_plain_names triple crate
             then export_roots dispatched_decls
             else List.empty;
             let root_list : List String := List.cons main_root export_roots_;
@@ -7752,7 +7779,9 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                     // (`validate_has_main`'s own doc comment). Chained through
                     // `gate_then` rather than nested, to keep this already-deep
                     // chain flat.
-                    match gate_then (validate_has_main (TargetKind.of_triple triple) crate reachable_decls) (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
+                    match gate_then
+                        (validate_has_main (TargetKind.of_triple triple) crate reachable_decls)
+                        (validate_native_target_availability (TargetKind.of_triple triple) triple reachable_decls) {
                         Result.err e => do {
                             if verbose then do { fail_line ("FAILED at stage: validate_has_main/validate_native_target_availability (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                             return (Result.err e)
@@ -7811,7 +7840,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // what `dlsym` finds, since an exported def otherwise
                                         // emits only under `module::name`.
                                         let shim_pairs : List (Pair String String) :=
-                                        if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
+                                        if exports_plain_names triple crate
                                         then export_pairs dispatched_decls
                                         else List.empty;
                                         // What each thunk above must do with the word its def
@@ -7823,7 +7852,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // invisible to `monad check`: an `IO I64` export handed over
                                         // its `IO.mk` box pointer where the contract promised `i64`.
                                         let export_returns_ : List (Pair String ExportReturn) :=
-                                        if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
+                                        if exports_plain_names triple crate
                                         then export_returns dispatched_decls
                                         else List.empty;
                                         // A cdylib must state its own contract: `Dl.mount`
@@ -7840,11 +7869,13 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // Only for a cdylib: a `bin` is run, not loaded, and
                                         // emitting the entry point there would export a symbol
                                         // no loader will ever ask it for.
-                                        let mod_shimmed : LLVMModule := add_export_shims shim_pairs export_returns_ mod_raw;
+                                        let mod_shimmed : LLVMModule :=
+                                            add_export_shims shim_pairs export_returns_ mod_raw;
                                         let mod_ : LLVMModule :=
                                         if CrateType.is_bin crate then mod_shimmed
                                         else add_contract_export
-                                            (Contract.render (cdylib_contract dispatched_decls triple own_mode (main_module_name main_mi))) mod_shimmed;
+                                            (Contract.render (cdylib_contract dispatched_decls triple
+                                                own_mode (main_module_name main_mi))) mod_shimmed;
                                         if verbose then do {
                                             Bench.report_since "compile_db_module" t_llvm;
                                             return unit

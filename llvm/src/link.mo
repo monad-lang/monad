@@ -182,7 +182,9 @@ pub def link_objects (objs : List Path) (output : Path) (extra_flags : List Stri
         })
     } else return ["-Wl,-Bstatic", "-lgc", "-Wl,-Bdynamic"];
     let objs_s : List String := List.map (fn (p : Path) => Path.to_string p) objs;
-    exec_cmd "clang" (List.append ["-pthread"] (List.append objs_s (List.append gc_args (List.append extra_flags (List.append dynamic_export_flags ["-o", Path.to_string output])))))
+    exec_cmd "clang" (List.append ["-pthread"]
+        (List.append objs_s (List.append gc_args
+            (List.append extra_flags (List.append dynamic_export_flags ["-o", Path.to_string output])))))
 }
 
 /// `-Wl,--export-dynamic`, so a `dlopen`ed shared object can bind the host's own
@@ -551,7 +553,10 @@ pub def mkdir_parent (p : Path) : IO I64 :=
 /// where the "compile_file total minus compile_loaded_modules_to_ir total"
 /// remainder actually goes, before guessing at a fix.
 #[partial]
-pub def link_ir (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
+pub def link_ir (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path)
+    (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String)
+    (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool)
+    (compiler_commit : String) (verbose : Bool) (spec : TargetSpec) : IO I64 := do {
     let level <- link_opt_level;
     match level {
         Result.err m => do {
@@ -566,14 +571,20 @@ pub def link_ir (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_
                     return 1
                 },
                 Result.ok p =>
-                    link_ir_plan crate runtime_c ir_text ir_path output_dir output_name link_libs link_pkgs export_syms extra_objects cuda amd compiler_commit verbose opt_level spec p,
+                    link_ir_plan crate runtime_c ir_text ir_path output_dir output_name link_libs
+                        link_pkgs export_syms extra_objects cuda amd compiler_commit verbose
+                        opt_level spec p,
             }
         },
     }
 }
 
 #[partial]
-def link_ir_plan (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path) (output_dir : Path) (output_name : Path) (link_libs : List String) (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path) (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool) (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
+def link_ir_plan (crate : CrateType) (runtime_c : String) (ir_text : String) (ir_path : Path)
+    (output_dir : Path) (output_name : Path) (link_libs : List String)
+    (link_pkgs : List String) (export_syms : List String) (extra_objects : List Path)
+    (cuda : Bool) (amd : Bool) (compiler_commit : String) (verbose : Bool)
+    (opt_level : String) (spec : TargetSpec) (plan : TargetPlan) : IO I64 {
     // `Path.join` here is THE fix for the mangled-double-slash bug this
     // whole `Path` type exists to prevent: if `output_name` is already
     // absolute, it replaces `output_dir` outright instead of naively
@@ -740,7 +751,9 @@ def link_ir_plan (crate : CrateType) (runtime_c : String) (ir_text : String) (ir
                         if cuda && Bool.not darwin then ["-ldl"] else List.empty;
                         let link_flags : List String :=
                         List.append export_flags (List.append pkg_flags
-                            (List.append dash_l (List.append dl_flags (List.append (crate_link_flags crate) (verbose_argv verbose)))));
+                            (List.append dash_l
+                                (List.append dl_flags
+                                    (List.append (crate_link_flags crate) (verbose_argv verbose)))));
                         let cuda_objects : List Path := if cuda then [shim_obj] else List.empty;
                         // A cdylib links NO runtime: it is loaded into a host
                         // that already has one, and its `monad_*`/`GC_*`

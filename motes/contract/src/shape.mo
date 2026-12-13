@@ -161,8 +161,12 @@ pub instance Copy SymSig {
 /// `qualified` are NOT interchangeable.
 #[partial]
 pub def SymSig.render (s : SymSig) : String :=
+    // FIELD NAMES, not four positional binders: `SymSig` is a struct, and a
+    // positional pattern wide enough to reach `params`/`ret` by position is
+    // exactly what the style ratchet exists to catch -- a field added to the
+    // middle of this record would silently re-bind every name after it.
     match s {
-        SymSig.mk plain qualified params ret =>
+        SymSig.mk {plain, qualified, params, ret} =>
             plain ++ " " ++ qualified ++ signature_tail params ret,
     }
 

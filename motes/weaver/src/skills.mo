@@ -193,10 +193,15 @@ pub def Skills.empty_scan : SkillScan :=
 
 /// Every skill folder directly under `root`.
 pub def Skills.scan_root (root : String) (source : String) (acc : SkillScan) : IO SkillScan := do {
-    let there <- IO.is_dir (Path.path root);
+    // One conversion at the boundary, the `Path` threaded from there -- the same
+    // shape as `Plugins.scan_root`. Both I/O calls below take a `Path`, and
+    // converting at each of them is a construction site for a counter that exists
+    // to keep the path constructor out of everything but `std/path.mo`.
+    let root_path : Path := Path.path root;
+    let there <- IO.is_dir root_path;
     if Bool.not there then IO.pure acc
     else do {
-        let names <- IO.list_dir (Path.path root);
+        let names <- IO.list_dir root_path;
         let dirs : List Path := List.filter (fn (p : Path) => Bool.not (String.starts_with "." (Path.file_name p))) names;
         scan_dirs source dirs acc
     }

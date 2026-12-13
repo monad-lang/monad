@@ -573,16 +573,19 @@ def empty_entry_is_legitimate (kind : TargetKind) : Bool := match kind {
 /// (`any_def_is_export` below), because a shared object nothing can enter
 /// is not a library, it is a mistake.
 #[partial]
-pub def validate_has_main (kind : TargetKind) (crate : CrateType) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
+pub def validate_has_main (kind : TargetKind) (crate : CrateType)
+    (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     let defs := extract_defs decl_list in
     if any_def_is_main defs
     then Result.ok decl_list
-    else if Bool.and (Bool.or (empty_entry_is_legitimate kind) (Bool.not (CrateType.is_bin crate))) (any_def_is_export defs)
+    else if Bool.and (Bool.or (empty_entry_is_legitimate kind)
+        (Bool.not (CrateType.is_bin crate))) (any_def_is_export defs)
     then Result.ok decl_list
     else Result.err CodegenError.no_main
 
 #[partial]
-pub def validate_export_defs (kind : TargetKind) (crate : CrateType) (triple : String) (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
+pub def validate_export_defs (kind : TargetKind) (crate : CrateType) (triple : String)
+    (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
     match kind {
         // A cdylib's exports ARE its surface -- that is what `dlsym` finds
         // -- so the duplicate and dotted-name rules apply to it exactly as
@@ -685,7 +688,12 @@ def export_def_problems (plain : String) (d : Checked.Def) : List CodegenDiagnos
             let reserved_problem := if String.beq plain contract_export_name
                 then List.cons (CodegenDiagnostic.export_reserved plain contract_export_name) List.empty
                 else List.empty in
-            List.append main_problem (List.append shape_problem (List.append abi_problem (List.append body_problem (List.append implicit_problem (List.append constraint_problem reserved_problem))))),
+            List.append main_problem
+                (List.append shape_problem
+                    (List.append abi_problem
+                        (List.append body_problem
+                            (List.append implicit_problem
+                                (List.append constraint_problem reserved_problem))))),
     }
 
 /// Whether the def's `#[export ...]` attribute names the C ABI. Mirrors the

@@ -360,9 +360,12 @@ def run_dl_source (dir : String) (root : String) (basename : String) (source : S
                     let ir_text := emit_module mod_;
                     let _w <- Test.write_fixture (Path.path ir_path) ir_text;
                     let llc_result <- compile_ir_to_obj (Path.unsafe ir_path) (Path.unsafe obj_path);
-                    let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path) List.empty (Path.unsafe runtime_obj);
+                    let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path)
+                        List.empty (Path.unsafe runtime_obj);
                     let flags : List String := List.append (map_dash_l link_libs) ["-Wl,--export-dynamic"];
-                    let link_result <- link_objects [Path.unsafe obj_path, Path.unsafe runtime_obj] (Path.unsafe output_path) flags;
+                    let link_result <- link_objects
+                        [Path.unsafe obj_path, Path.unsafe runtime_obj]
+                        (Path.unsafe output_path) flags;
                     if Bool.not (llc_result == 0) then do {
                         println "dl typed: llc failed";
                         return (0 - 3)

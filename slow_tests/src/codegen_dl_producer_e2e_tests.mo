@@ -205,7 +205,9 @@ def main (args : List String) : IO I64 := do {
 /// which is what makes the mismatch the ONLY difference.
 #[partial]
 def wrong_host_source : String :=
-    replace_first host_source "params := [AbiShape.ts_i64],\n        ret := AbiShape.ts_i64," "params := List.empty,\n        ret := AbiShape.ts_i64,"
+    replace_first host_source
+        "params := [AbiShape.ts_i64],\n        ret := AbiShape.ts_i64,"
+        "params := List.empty,\n        ret := AbiShape.ts_i64,"
 
 /// `text` with its first occurrence of `from` replaced by `to`, or `text`
 /// unchanged when there is none.

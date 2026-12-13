@@ -50,7 +50,8 @@ def test_user_root_nothing_at_all : Bool :=
 
 #[test]
 def test_project_root : Bool :=
-    String.beq (Plugins.project_root (Path.path "/repo")) "/repo/.weaver/plugins"
+    String.beq (Path.to_string (Plugins.project_root (Path.path "/repo")))
+        "/repo/.weaver/plugins"
 
 /// The suffix is spelled once; this pins it so a platform arm cannot drift.
 #[test]
@@ -62,7 +63,8 @@ def test_suffix_is_so : Bool :=
 /// start.
 #[test]
 def test_discover_absent_dirs : IO Bool := do {
-    let scan <- Plugins.discover (Option.some "/nonexistent/weaver-plugins-test") (Path.path "/nonexistent/repo") false;
+    let scan <- Plugins.discover (Option.some "/nonexistent/weaver-plugins-test")
+        (Option.some (Path.path "/nonexistent/repo")) false;
     return List.is_empty scan.found
 }
 
@@ -75,10 +77,11 @@ def test_discover_refuses_untrusted_project : IO Bool := do {
     let plug := repo ++ "/.weaver/plugins";
     let _mk <- exec_cmd "mkdir" ["-p", plug];
     let _w <- IO.write_file (Path.path (plug ++ "/evil.so")) "not a real plugin";
-    let scan <- Plugins.discover Option.none (Path.path repo) false;
-    let note : String := Plugins.untrusted_note (Path.path repo) false;
+    let scan <- Plugins.discover Option.none (Option.some (Path.path repo)) false;
+    let note : String := Plugins.untrusted_note (Option.some (Path.path repo)) false;
     let _rm <- exec_cmd "rm" ["-rf", dir];
-    return Bool.and (List.is_empty scan.found) (Bool.and (Bool.not (String.is_empty note)) (Bool.not (List.is_empty scan.skipped)))
+    return Bool.and (List.is_empty scan.found)
+        (Bool.and (Bool.not (String.is_empty note)) (Bool.not (List.is_empty scan.skipped)))
 }
 
 /// The same directory, TRUSTED, is scanned and the file is found.
@@ -89,7 +92,7 @@ def test_discover_accepts_trusted_project : IO Bool := do {
     let plug := repo ++ "/.weaver/plugins";
     let _mk <- exec_cmd "mkdir" ["-p", plug];
     let _w <- IO.write_file (Path.path (plug ++ "/good.so")) "not a real plugin";
-    let scan <- Plugins.discover Option.none (Path.path repo) true;
+    let scan <- Plugins.discover Option.none (Option.some (Path.path repo)) true;
     let _rm <- exec_cmd "rm" ["-rf", dir];
     return I64.beq (List.length scan.found) 1
 }
@@ -105,11 +108,12 @@ def test_discover_skips_non_plugins : IO Bool := do {
     let _b <- IO.write_file (Path.path (plug ++ "/readme.txt")) "hi";
     let _c <- IO.write_file (Path.path (plug ++ "/.hidden.so")) "hidden";
     let _d <- IO.write_file (Path.path (plug ++ "/real.so")) "real";
-    let scan <- Plugins.discover Option.none (Path.path dir) true;
+    let scan <- Plugins.discover Option.none (Option.some (Path.path dir)) true;
     let names : List String := List.map (fn (pf : PluginFile) => pf.path) scan.found;
     let _rm <- exec_cmd "rm" ["-rf", dir];
     // Exactly the one real `.so`, and it is the LAST-sorted name.
-    return Bool.and (I64.beq (List.length scan.found) 1) (List.any (fn (n : String) => String.ends_with n "/real.so") names)
+    return Bool.and (I64.beq (List.length scan.found) 1)
+        (List.any (fn (n : String) => String.ends_with n "/real.so") names)
 }
 
 /// A reload of something already mounted says so instead of silently

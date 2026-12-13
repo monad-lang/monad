@@ -184,7 +184,8 @@ def run_dl_program (dir : String) : IO I64 := do {
                         println "dl e2e: llc rejected the module";
                         return (0 - 3)
                     } else do {
-                        let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path) List.empty (Path.unsafe runtime_obj);
+                        let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path)
+                            List.empty (Path.unsafe runtime_obj);
                         if Bool.not (rt_result == 0) then do {
                             println "dl e2e: compiling runtime.c failed";
                             return (0 - 4)
@@ -198,7 +199,9 @@ def run_dl_program (dir : String) : IO I64 := do {
                             let flags : List String :=
                                 List.append (map_dash_l link_libs)
                                     ["-Wl,--export-dynamic"];
-                            let link_result <- link_objects [Path.unsafe obj_path, Path.unsafe runtime_obj] (Path.unsafe output_path) flags;
+                            let link_result <- link_objects
+                                [Path.unsafe obj_path, Path.unsafe runtime_obj]
+                                (Path.unsafe output_path) flags;
                             if Bool.not (link_result == 0) then do {
                                 println "dl e2e: clang link failed";
                                 return (0 - 5)
@@ -272,10 +275,14 @@ def test_dl_missing_path_is_a_value : IO Bool := do {
                     let ir_text := emit_module mod_;
                     let _w <- Test.write_fixture (Path.path ir_path) ir_text;
                     let llc_result <- compile_ir_to_obj (Path.unsafe ir_path) (Path.unsafe obj_path);
-                    let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path) List.empty (Path.unsafe runtime_obj);
+                    let rt_result <- compile_runtime_obj (Path.unsafe Runtime.c_path)
+                        List.empty (Path.unsafe runtime_obj);
                     let flags : List String := List.append (map_dash_l link_libs) ["-Wl,--export-dynamic"];
-                    let link_result <- link_objects [Path.unsafe obj_path, Path.unsafe runtime_obj] (Path.unsafe output_path) flags;
-                    if Bool.or (Bool.not (llc_result == 0)) (Bool.or (Bool.not (rt_result == 0)) (Bool.not (link_result == 0))) then do {
+                    let link_result <- link_objects
+                        [Path.unsafe obj_path, Path.unsafe runtime_obj]
+                        (Path.unsafe output_path) flags;
+                    if Bool.or (Bool.not (llc_result == 0))
+                        (Bool.or (Bool.not (rt_result == 0)) (Bool.not (link_result == 0))) then do {
                         println "dl miss: llc/runtime/link stage failed";
                         exec_cmd "rm" ["-rf", dir];
                         return false
