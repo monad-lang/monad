@@ -88,7 +88,9 @@ use lib::attrs {find_attr_args, find_named_arg}
 // The cdylib contract emitter (`plans/implementations/abi-contract.md` Phase 4).
 // Imported by its BRACE items, never as `contract_emit.contract_of` at a use
 // site: this tree does not resolve qualified term references (`AGENTS.md`).
-use lib::contract_emit {add_contract_export, contract_of}
+use lib::contract_emit {
+    ExportReturn, add_contract_export, contract_of, export_returns,
+}
 // The two pieces of the contract algebra this file itself names: the type the
 // helper returns, and the renderer whose output is the text the artifact embeds.
 use contract::contract {Contract, Contract.render}
@@ -7059,15 +7061,22 @@ def take_first_n (xs : List String) (n : I64) : List String :=
         List.cons x rest => List.cons x (take_first_n rest (n - 1)),
     }
 
-/// Emit the JS-visible thunks behind `#[export "c"]`.
+/// Emit the plain-name thunks behind `#[export "c"]`.
 ///
 /// Every def is emitted under its module-qualified symbol
 /// (`app.main::oak_mount`), but a wasm export has to carry the SOURCE name
 /// the loader calls (`oak_mount`), and `wasm-ld --export=` cannot rename a
-/// symbol. Each export therefore gets a three-instruction shim under the
-/// export's own name that forwards to the qualified def with the def's own
-/// parameter list -- the same shape `compile_extern_def_wrapper_ir` uses for
-/// the import side, only in the other direction.
+/// symbol. Each export therefore gets a shim under the export's own name that
+/// forwards to the qualified def with the def's own parameter list -- the same
+/// shape `compile_extern_def_wrapper_ir` uses for the import side, only in the
+/// other direction.
+///
+/// WHAT the shim does with the returned word is `ExportReturn`'s decision
+/// (`contract_emit.mo`), and it is passed in rather than re-derived here: the
+/// contract is rendered from the SAME value, so the word a loader receives and
+/// the shape the contract promises cannot disagree. They did, and the bug was
+/// invisible to `monad check`: an `IO I64` export handed over its `IO.mk` box
+/// pointer where the contract said `i64` (see `export_shim`).
 ///
 /// Total by construction: `validate_export_defs` has already rejected a
 /// duplicate name, an export named `main` (which `ren_main_and_wrap`
@@ -7076,33 +7085,95 @@ def take_first_n (xs : List String) (n : I64) : List String :=
 /// somehow absent emits no shim; the `--export=` flag then fails at link
 /// naming the missing symbol rather than silently exporting nothing.
 #[partial]
-def add_export_shims (pairs : List (Pair String String)) (m : LLVMModule) : LLVMModule :=
+def add_export_shims (pairs : List (Pair String String)) (returns : List (Pair String ExportReturn)) (m : LLVMModule) : LLVMModule :=
     let funcs : List LLVMFunction := module_funcs m in
-    let shims : List LLVMFunction := export_shim_funcs pairs funcs List.empty in
+    let shims : List LLVMFunction := export_shim_funcs pairs returns funcs List.empty in
     match m {
         LLVMModule.mk triple globals all_funcs decls src files =>
             LLVMModule.mk triple globals (List.append all_funcs shims) decls src files,
     }
 
 #[partial]
-def export_shim_funcs (pairs : List (Pair String String)) (funcs : List LLVMFunction) (acc : List LLVMFunction) : List LLVMFunction := match pairs {
+def export_shim_funcs (pairs : List (Pair String String)) (returns : List (Pair String ExportReturn)) (funcs : List LLVMFunction) (acc : List LLVMFunction) : List LLVMFunction := match pairs {
     List.empty => List.reverse acc,
     List.cons p rest =>
         match p {
             Pair.pair plain qualified =>
                 match find_llvm_function qualified funcs {
-                    Option.none => export_shim_funcs rest funcs acc,
+                    Option.none => export_shim_funcs rest returns funcs acc,
                     Option.some target =>
                         match target {
                             LLVMFunction.mk _name params ret_ty _blocks _dbg =>
-                                export_shim_funcs rest funcs (List.cons (export_shim plain qualified params ret_ty) acc),
+                                export_shim_funcs rest returns funcs
+                                    (List.cons (export_shim plain qualified params ret_ty (export_return_for qualified returns)) acc),
                         },
                 },
         },
 }
 
+/// The recorded ABI decision for `qualified`, or `export_return_value` when the
+/// pair list carries none. The fallback is the identity, which is exactly what
+/// every export got before `ExportReturn` existed -- so a missing entry
+/// degrades to the old behaviour rather than to a guess about a box.
 #[partial]
-def export_shim (plain : String) (qualified : String) (params : List ParamPair) (ret_ty : LLVMType) : LLVMFunction :=
+def export_return_for (qualified : String) (returns : List (Pair String ExportReturn)) : ExportReturn := match returns {
+    List.empty => ExportReturn.export_return_value,
+    List.cons r rest =>
+        match r {
+            Pair.pair key decision =>
+                if String.beq key qualified then decision else export_return_for qualified rest,
+        },
+}
+
+/// One `monad_get_field(v, 0)` per monadic layer, as instructions plus the
+/// temporary the payload ends up in.
+///
+/// `monad_get_field` is the reader `match` and `IO.bind` already use, so nothing
+/// new is assumed about the box's representation, and its own NULL guard means a
+/// zero word reads as 0 instead of faulting
+/// (`monad_get_field_impl`, `runtime_core.c`). `RawIO.io` is one field; `IO.mk`
+/// wraps another; two layers is the `IO A` case and one is a bare `RawIO A`.
+#[partial]
+def peel_monadic_layers (layers : I64) (from : String) : Pair (List LLVMInstruction) String :=
+    peel_layers_go layers from 0 List.empty
+
+#[partial]
+def peel_layers_go (layers : I64) (from : String) (idx : I64) (acc : List LLVMInstruction)
+    : Pair (List LLVMInstruction) String :=
+    if Bool.not (I64.lt idx layers) then Pair.pair (List.reverse acc) (peel_temp from idx)
+    else
+        let src : String := peel_temp from idx in
+        let target : String := peel_temp from (I64.add idx 1) in
+        let args : List LLVMValue := [LLVMValue.var_ src, LLVMValue.int_ 0] in
+        let instr : LLVMInstruction :=
+            LLVMInstruction.assign target (LLVMValue.call "monad_get_field" LLVMType.i64_ args false) in
+        peel_layers_go layers from (I64.add idx 1) (List.cons instr acc)
+
+/// Layer `idx`'s temporary: layer 0 IS the value the def returned (`from`), and
+/// each peel writes `from` with the layer number appended, so a shim with two
+/// peels uses `<from>1` and `<from>2` and never collides with the `te`/`t0`
+/// names the rest of the shim uses.
+#[partial]
+def peel_temp (from : String) (idx : I64) : String :=
+    if I64.beq idx 0 then from else String.concat from (I64.to_string idx)
+
+/// The shim itself: call the qualified def, then hand the loader the word its
+/// CONTRACT describes.
+///
+/// The three `ExportReturn` cases are the whole point of the type:
+///
+///   * `export_return_value` -- pass the def's value through;
+///   * `export_return_payload n` -- peel `n` one-field boxes with
+///     `monad_get_field(v, 0)`;
+///   * `export_return_unit` -- return 0, because the contract says `unit` and a
+///     `Unit` box's payload is a heap address with no meaning.
+///
+/// The peel happens BEFORE `monad_export_leave`, and the order matters: `leave`
+/// is what roots the word it is handed (the web runtime collects there when the
+/// depth returns to 0), so handing it the PAYLOAD is what keeps the payload
+/// alive -- peeling afterwards would read a field of a box nothing had rooted.
+#[partial]
+def export_shim (plain : String) (qualified : String) (params : List ParamPair) (ret_ty : LLVMType) (decision : ExportReturn) : LLVMFunction :=
     let args : List LLVMValue := export_shim_args params List.empty in
     let call_ : LLVMValue := LLVMValue.call qualified ret_ty args false in
     // The depth hooks bracket every export: the web runtime collects when
@@ -7112,17 +7183,56 @@ def export_shim (plain : String) (qualified : String) (params : List ParamPair) 
     let instrs : List LLVMInstruction :=
         if String.beq ty "void"
         then [enter, LLVMInstruction.call_void call_,
-            LLVMInstruction.assign "tl" (LLVMValue.call "monad_export_leave" LLVMType.i64_ [LLVMValue.int_ (0i64)] false),
+            leave_and_return_zero,
             LLVMInstruction.ret (LLVMValue.int_ (0i64))]
-        else if String.beq ty "i64"
+        // A return type that is neither `void` nor `i64` cannot carry the depth
+        // hook's own `i64` result, so it gets the historical shape: root nothing,
+        // and hand back the def's value unchanged. Every `#[export "c"]` def
+        // compiles to `i64` (`build_llvm_params_db`), so this arm is a guard
+        // against a future type rather than a path in use.
+        else if Bool.not (String.beq ty "i64")
         then [enter, LLVMInstruction.assign "t0" call_,
-            LLVMInstruction.assign "t1" (LLVMValue.call "monad_export_leave" LLVMType.i64_ [LLVMValue.var_ "t0"] false),
-            LLVMInstruction.ret (LLVMValue.var_ "t1")]
-        else [enter, LLVMInstruction.assign "t0" call_,
-            LLVMInstruction.assign "tl" (LLVMValue.call "monad_export_leave" LLVMType.i64_ [LLVMValue.int_ (0i64)] false),
-            LLVMInstruction.ret (LLVMValue.var_ "t0")] in
+            leave_and_return_zero,
+            LLVMInstruction.ret (LLVMValue.var_ "t0")]
+        else
+            match decision {
+                ExportReturn.export_return_unit =>
+                    [enter, LLVMInstruction.assign "t0" call_, leave_and_return_zero,
+                        LLVMInstruction.ret (LLVMValue.int_ (0i64))],
+                ExportReturn.export_return_value =>
+                    [enter, LLVMInstruction.assign "t0" call_,
+                        leave_word "t0",
+                        LLVMInstruction.ret (LLVMValue.var_ "tl")],
+                ExportReturn.export_return_payload layers =>
+                    export_shim_peeled enter call_ layers,
+            } in
     let block : LLVMBasicBlock := LLVMBasicBlock.mk "entry" instrs in
     LLVMFunction.mk plain params ret_ty (List.cons block List.empty) Option.none
+
+/// `tl = monad_export_leave(<word>)`: hand `word` to the depth hook, which is
+/// what roots it on a target that collects there.
+#[partial]
+def leave_word (word : String) : LLVMInstruction :=
+    LLVMInstruction.assign "tl" (LLVMValue.call "monad_export_leave" LLVMType.i64_ [LLVMValue.var_ word] false)
+
+/// `tl = monad_export_leave(0)`: balance the depth when there is no word worth
+/// rooting.
+#[partial]
+def leave_and_return_zero : LLVMInstruction :=
+    LLVMInstruction.assign "tl" (LLVMValue.call "monad_export_leave" LLVMType.i64_ [LLVMValue.int_ (0i64)] false)
+
+/// The `export_return_payload` shape: call, peel, then root and return the
+/// payload.
+#[partial]
+def export_shim_peeled (enter : LLVMInstruction) (call_ : LLVMValue) (layers : I64) : List LLVMInstruction :=
+    let peeled : Pair (List LLVMInstruction) String := peel_monadic_layers layers "t0" in
+    let ret_name : String := match peeled { Pair.pair _ name => name } in
+    let body : List LLVMInstruction := match peeled { Pair.pair instrs _ => instrs } in
+    let tail : List LLVMInstruction := [
+        leave_word ret_name,
+        LLVMInstruction.ret (LLVMValue.var_ "tl"),
+    ] in
+    List.cons enter (List.append (List.cons (LLVMInstruction.assign "t0" call_) body) tail)
 
 #[partial]
 def export_shim_args (params : List ParamPair) (acc : List LLVMValue) : List LLVMValue := match params {
@@ -7704,6 +7814,18 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
                                         then export_pairs dispatched_decls
                                         else List.empty;
+                                        // What each thunk above must do with the word its def
+                                        // returns. Computed from the SAME `ExportReturn` the
+                                        // contract's return shape is rendered from
+                                        // (`contract_emit.export_return_text`), so the shape a
+                                        // loader compares against and the word it receives cannot
+                                        // describe different things -- they did, and it was
+                                        // invisible to `monad check`: an `IO I64` export handed over
+                                        // its `IO.mk` box pointer where the contract promised `i64`.
+                                        let export_returns_ : List (Pair String ExportReturn) :=
+                                        if Bool.or (String.beq (TargetKind.name (TargetKind.of_triple triple)) "web") (Bool.not (CrateType.is_bin crate))
+                                        then export_returns dispatched_decls
+                                        else List.empty;
                                         // A cdylib must state its own contract: `Dl.mount`
                                         // resolves `monad_contract_v1` FIRST and refuses a
                                         // library that reports no contract or a different one
@@ -7718,7 +7840,7 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                                         // Only for a cdylib: a `bin` is run, not loaded, and
                                         // emitting the entry point there would export a symbol
                                         // no loader will ever ask it for.
-                                        let mod_shimmed : LLVMModule := add_export_shims shim_pairs mod_raw;
+                                        let mod_shimmed : LLVMModule := add_export_shims shim_pairs export_returns_ mod_raw;
                                         let mod_ : LLVMModule :=
                                         if CrateType.is_bin crate then mod_shimmed
                                         else add_contract_export

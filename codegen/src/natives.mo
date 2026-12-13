@@ -806,6 +806,33 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "dl_call1_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_v")
             else if String.beq target "dl_call1_sv" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call1_sv")
             else if String.beq target "dl_call0_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call0_v")
+            else if String.beq target "dl_call2_ii" then Option.some (NativeWrapKind.raw_io_passthrough "monad_dl_call2_ii")
+            // The CAPABILITY calls (`motes/dl`'s `Capabilities`): the address of
+            // a host function the loader was handed as a plain C function
+            // pointer, not a DSO symbol. Same shape as the `dl_call*` bridges
+            // and for the same reason -- the callee is arbitrary foreign code,
+            // which is the definition of side-effecting.
+            else if String.beq target "cap_call1_i" then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_i")
+            else if String.beq target "cap_call1_v" then Option.some (NativeWrapKind.raw_io_passthrough "monad_cap_call1_v")
+            // The HOST's own `alloc`/`free`, as addresses. A native rather than
+            // an `#[extern "c"]` declaration, because an extern would bind the
+            // symbol at LINK time and these two are what a plugin resolves from
+            // the host's dynamic table at `dlopen`; taking their address here is
+            // what makes the two paths the same function.
+            else if String.beq target "cap_host_alloc" then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc")
+            else if String.beq target "cap_host_free" then Option.some (NativeWrapKind.passthrough "monad_cap_host_free")
+            // The ADDRESSES, which is what a capability struct holds. A def
+            // written as `:= cap_host_alloc_raw Unit.unit` CALLS the native; these
+            // two exist so a host can take the function's address instead.
+            else if String.beq target "cap_host_alloc_addr" then Option.some (NativeWrapKind.passthrough "monad_cap_host_alloc_addr")
+            else if String.beq target "cap_host_free_addr" then Option.some (NativeWrapKind.passthrough "monad_cap_host_free_addr")
+            // The counter the Phase 3 gate reads, and the word/`Ptr` cast the
+            // capability struct needs. `ptr_of_word` is pure (a
+            // reinterpretation); the count is a pure READ of a process-wide
+            // number, so both stay `passthrough`.
+            else if String.beq target "cap_alloc_count" then Option.some (NativeWrapKind.passthrough "monad_cap_alloc_count")
+            else if String.beq target "ptr_of_word" then Option.some (NativeWrapKind.passthrough "monad_ptr_of_word")
+            else if String.beq target "word_of_ptr" then Option.some (NativeWrapKind.passthrough "monad_word_of_ptr")
             // `Ptr.minus_one` (init/prelude.mo) -- the fixed (void*)-1
             // sentinel. Zero params; the call's result is the def's value.
             else if String.beq target "ptr_minus_one" then Option.some (NativeWrapKind.passthrough "monad_ptr_minus_one")
@@ -1181,6 +1208,16 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d80k := mk_decl "monad_dl_call0_s" (List.cons "i64" List.empty) "i64" in
     let d80f := mk_decl "monad_dl_call0_v" (List.cons "i64" List.empty) "i64" in
     let d80g := mk_decl "monad_dl_call1_i" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let d80gg := mk_decl "monad_dl_call2_ii" (List.cons "i64" (List.cons "i64" (List.cons "i64" List.empty))) "i64" in
+    let dcap_i := mk_decl "monad_cap_call1_i" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let dcap_v := mk_decl "monad_cap_call1_v" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
+    let dcap_alloc := mk_decl "monad_cap_host_alloc" List.empty "i64" in
+    let dcap_alloc_addr := mk_decl "monad_cap_host_alloc_addr" List.empty "i64" in
+    let dcap_free_addr := mk_decl "monad_cap_host_free_addr" List.empty "i64" in
+    let dcap_free := mk_decl "monad_cap_host_free" List.empty "i64" in
+    let dcap_count := mk_decl "monad_cap_alloc_count" List.empty "i64" in
+    let dptr_of := mk_decl "monad_ptr_of_word" (List.cons "i64" List.empty) "i64" in
+    let dword_of := mk_decl "monad_word_of_ptr" (List.cons "i64" List.empty) "i64" in
     let d80h := mk_decl "monad_dl_call1_s" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     let d80i := mk_decl "monad_dl_call1_v" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
     let d80j := mk_decl "monad_dl_call1_sv" (List.cons "i64" (List.cons "i64" List.empty)) "i64" in
@@ -1435,7 +1472,8 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d142, d143, d144, d145, d146, d147, d148, d149,
         d168, d169, d170, d171, d172, d173, d174, d175,
         d176, d177, d178, d179, d180, d181, d182, d183,
-        d184, d185, d186, d186b, d187, d188, d189, d190] ++ (if ownership_on then [d166, d167] else List.empty)
+        d184, d185, d186, d186b, d187, d188, d189, d190,
+        d80gg, dcap_i, dcap_v, dcap_alloc, dcap_alloc_addr, dcap_free_addr, dcap_free, dcap_count, dptr_of, dword_of] ++ (if ownership_on then [d166, d167] else List.empty)
 
 /// The native target's declaration list -- the historical name, kept for
 /// every existing caller and test.

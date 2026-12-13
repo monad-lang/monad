@@ -64,6 +64,7 @@ use lang::types {
 }
 use lang::checked {Checked.Decl, Checked.Def, Checked.Param, Checked.decl_name}
 use lang::name_text {unqualify_def_name}
+use lang::scope {strip_all_leading_binders}
 use lib::symbols {def_symbol_name}
 use llvm::ir {
     LLVMBasicBlock, LLVMFunction, LLVMGlobal, LLVMInstruction, LLVMModule, LLVMType,
@@ -173,29 +174,19 @@ def export_entry_of_def (d : Checked.Def) : Option (Pair String String) :=
 /// nothing is lost by converting at the one place the walk already has the
 /// subterm in hand.
 ///
-/// The `RawIO` peel on the return type is load-bearing. An exported def
+/// The `IO`/`RawIO` peel on the return type is load-bearing. An exported def
 /// declaring `IO T`/`RawIO T` has a return type whose HEAD is the monad, so a
 /// walk that stopped at the first non-`pi` shape would describe every effectful
 /// export as `opaque(IO)` and refuse it. Peeling to the payload is what makes
-/// `: IO I64` describable.
-/// The walk over a def's declared type.
-///
-/// `Term.ctx` is peeled BY HAND here (as every one of these walks does) rather
-/// than through `term_peel`, and the reason is the affine rule: `term_peel typ`
-/// followed by an arm mentioning `typ` is two uses of one binder. Matching the
-/// term directly makes `typ` the scrutinee exactly once, and the `ctx` arm is the
-/// only price. Every other arm lists its payload as `_` because a declared type of
-/// the shape this walk cannot read further (a lambda, a literal, a `Sort`) is
-/// recorded as `?` by `ret_type_text` -- guessing a shape for it is exactly what
-/// `type_text`'s doc comment refuses to do.
+/// `: IO I64` describable -- and `export_return` (`export_shim`'s ABI decision)
+/// reads the same text through the same predicate, so the recorded shape and the
+/// emitted thunk cannot describe different words.
 #[partial]
 def sig_parts (typ : Term) (acc : List String) : Pair (List String) String :=
     match typ {
         Term.ctx _loc inner => sig_parts inner acc,
         Term.pi b arg body => sig_parts_pi b arg body acc,
-        Term.var _idx dbg => Pair.pair (List.reverse acc) (name_text dbg),
-        Term.app fun_ arg => Pair.pair (List.reverse acc) (raw_io_or (term_head_is_raw_io fun_) fun_ arg),
-        _ => Pair.pair (List.reverse acc) "?",
+        _ => Pair.pair (List.reverse acc) (export_return_text typ),
     }
 
 #[partial]
@@ -205,37 +196,148 @@ def sig_parts_pi (b : Binder) (arg : Term) (body : Term) (acc : List String)
     then sig_parts body (List.cons (type_text arg) acc)
     else sig_parts body acc
 
-/// The return type's text, with any `RawIO A` head peeled to `A`.
+/// The return type's text, with any `IO`/`RawIO` head peeled to its payload.
 ///
-/// Split into two defs so neither names its own scrutinee twice: the `app` arm
-/// hands `fun_` and `arg` to `raw_io_or`, which reads each exactly once.
+/// "Peeled" is `export_return`'s decision, and this must agree with it: the
+/// CONTRACT records the payload's shape while the THUNK hands over the payload
+/// itself, so a text and a thunk that disagree would make the contract describe
+/// a word the artifact does not produce. See `export_return`.
 #[partial]
-def ret_type_text (t : Term) : String :=
+pub def export_return_text (t : Term) : String :=
     match t {
-        Term.ctx _loc inner => ret_type_text inner,
-        Term.var _idx dbg => name_text dbg,
-        Term.app fun_ arg => raw_io_or (term_head_is_raw_io fun_) fun_ arg,
-        _ => "?",
+        Term.ctx _loc inner => export_return_text inner,
+        Term.app fun_ arg =>
+            if term_head_is_monadic fun_ then export_return_text arg else type_text t,
+        _ => type_text t,
     }
 
+/// Whether `t`'s head is `IO`/`RawIO`: a monad whose VALUE at the ABI is its
+/// payload.
+///
+/// Both spellings, because an export may declare either and both are peeled
+/// (though not by the same amount -- see `export_monadic_layers`). This is the
+/// ONE predicate the contract and the export thunk share; a second spelling of
+/// it is how the two halves drift.
 #[partial]
-def raw_io_or (is_raw_io : Bool) (fun_ : Term) (arg : Term) : String :=
-    if is_raw_io then type_text arg else ret_type_text fun_
-
-#[partial]
-def term_head_is_raw_io (t : Term) : Bool :=
+pub def term_head_is_monadic (t : Term) : Bool :=
     match t {
-        Term.ctx _loc inner => term_head_is_raw_io inner,
-        Term.app fun_ _arg => term_head_is_raw_io fun_,
-        Term.var _idx dbg => dbg_is_raw_io dbg,
+        Term.ctx _loc inner => term_head_is_monadic inner,
+        Term.app fun_ _arg => term_head_is_monadic fun_,
+        Term.var _idx dbg => dbg_is_monadic_head dbg,
         _ => false,
     }
 
 #[partial]
-def dbg_is_raw_io (dbg : DebugName) : Bool :=
+def dbg_is_monadic_head (dbg : DebugName) : Bool :=
     match dbg {
-        DebugName.named id => String.beq (show_identifier id) "RawIO",
+        DebugName.named id => is_monadic_name (show_identifier id),
         DebugName.unnamed => false,
+    }
+
+#[partial]
+def is_monadic_name (name : String) : Bool :=
+    Bool.or (String.beq name "RawIO") (String.beq name "IO")
+
+/// How many one-field boxes stand between an exported def's compiled value and
+/// the payload a C caller wants.
+///
+/// COUNTED PER HEAD, not per application, and that is a measured fact rather
+/// than a convention: `IO A` compiles to `IO.mk (RawIO.io payload)` -- TWO
+/// allocations (measured 2026-12-13 in a real cdylib's IR:
+/// `IO.pure` calls `RawIO.pure` and then wraps its result in another
+/// `alloc_constructor`) -- while a `RawIO A` is that inner box alone. So `IO`
+/// contributes 2 and `RawIO` 1, and `IO (RawIO A)` (a shape only a foreign
+/// binding would write) would be 3.
+#[partial]
+pub def export_monadic_layers (typ : Term) : I64 :=
+    monadic_layers_in (strip_all_leading_binders typ) 0
+
+#[partial]
+def monadic_layers_in (t : Term) (n : I64) : I64 :=
+    match t {
+        Term.ctx _loc inner => monadic_layers_in inner n,
+        Term.app fun_ arg =>
+            let head_layers : I64 := monadic_head_layers fun_ in
+            if I64.beq head_layers 0 then n
+            else monadic_layers_in arg (I64.add n head_layers),
+        _ => n,
+    }
+
+/// The number of boxes `t`'s head introduces: 2 for `IO`, 1 for `RawIO`, 0 for
+/// anything else.
+#[partial]
+def monadic_head_layers (t : Term) : I64 := match t {
+    Term.ctx _loc inner => monadic_head_layers inner,
+    Term.app fun_ _arg => monadic_head_layers fun_,
+    Term.var _idx dbg => dbg_monadic_layers dbg,
+    _ => 0,
+}
+
+/// `IO` is two boxes and `RawIO` one, and the difference is why this is a count
+/// rather than a Bool: see `export_monadic_layers`.
+#[partial]
+def dbg_monadic_layers (dbg : DebugName) : I64 := match dbg {
+    DebugName.named id =>
+        if String.beq (show_identifier id) "IO" then 2
+        else if String.beq (show_identifier id) "RawIO" then 1
+        else 0,
+    DebugName.unnamed => 0,
+}
+
+/// What an `#[export "c"]` thunk must do with the def's compiled return value.
+///
+/// This type exists because the contract and the emitted thunk must not be able
+/// to disagree, and they DID: `contract_emit` described an `IO I64` export as
+/// `-> i64` (correctly, that is the word the caller wants) while
+/// `emit.mo`'s `export_shim` returned the `IO.mk` BOX unchanged. Measured
+/// 2026-12-13 against a real cdylib: `fixture_alloc_through 3` answered
+/// 125052951396784 -- a heap address -- where the contract promised `3`, so the
+/// Phase 3 capability gate could never pass and the artifact's own contract was
+/// untrue for every effectful export.
+pub type ExportReturn {
+    /// No monadic head: the value the def computes IS the ABI word.
+    export_return_value,
+    /// `IO A`/`RawIO A` with a non-`Unit` payload: the def's value is `layers`
+    /// one-field boxes and the caller wants `A`.
+    export_return_payload (layers : I64),
+    /// `IO Unit`/`RawIO Unit`: the ABI says `unit`, which is the word 0. The
+    /// payload a `Unit` box holds is a heap address with no meaning, so
+    /// handing it over would be a lie the contract cannot describe.
+    export_return_unit,
+}
+
+/// The ABI decision for one exported def's declared (full, binder-including)
+/// type. `export_return_text` reads the same term through the same predicate.
+#[partial]
+pub def export_return (typ : Term) : ExportReturn :=
+    let layers : I64 := export_monadic_layers typ in
+    if I64.beq layers 0 then ExportReturn.export_return_value
+    else if String.beq (export_return_text (strip_all_leading_binders typ)) "Unit"
+    then ExportReturn.export_return_unit
+    else ExportReturn.export_return_payload layers
+
+/// Every exported def's ABI decision, keyed by the def's QUALIFIED symbol -- the
+/// same spelling `export_pairs` (decls.mo) records as each thunk's target, so
+/// `add_export_shims` joins the two lists on one key rather than re-deriving
+/// either.
+#[partial]
+pub def export_returns (decls : List Checked.Decl) : List (Pair String ExportReturn) :=
+    List.filter_map export_return_of decls
+
+#[partial]
+def export_return_of (d : Checked.Decl) : Option (Pair String ExportReturn) :=
+    match d {
+        Checked.Decl.def_cd def_ => export_return_of_def def_,
+        _ => Option.none,
+    }
+
+#[partial]
+def export_return_of_def (d : Checked.Def) : Option (Pair String ExportReturn) :=
+    match d {
+        Checked.Def.mk {name, typ, term := _t, constraints := _c, attrs, vis := _v, params := _p, ..} =>
+            if has_attr (Identifier.id "export") attrs
+            then Option.some (Pair.pair (def_symbol_name name) (export_return typ))
+            else Option.none,
     }
 
 /// A type's text as it is recorded in a contract: a named type's own spelling,

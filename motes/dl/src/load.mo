@@ -82,6 +82,105 @@ pub instance Copy Capabilities {
     def copy (c : Capabilities) : Pair Capabilities Capabilities := Pair.pair c c
 }
 
+// ─── Reaching the capability functions ───────────────────────────────────
+
+/// The HOST's own `alloc`, as an address to put in `Capabilities.alloc`.
+///
+/// The native is `monad_cap_host_alloc_addr`, which is `&monad_cap_host_alloc` in
+/// C, and that address is the same `alloc_constructor` the host's generated code
+/// calls -- which is what makes "the plugin allocated from the host" a measurable
+/// claim rather than a hope: a plugin whose `alloc` came from its own runtime
+/// would call a DIFFERENT function.
+///
+/// The ADDRESS and not a call, and that was a measured bug: written as
+/// `:= cap_host_alloc_raw Unit.unit` the def CALLS the allocator and evaluates to
+/// a heap word, so the capability slot held garbage and the plugin jumped through
+/// it (`GC: Failed to expand heap by 1032019095608 KiB`). Taking a function's
+/// address is something only the C side can express, so the native does it.
+#[native "cap_host_alloc_addr"]
+priv def cap_host_alloc_addr_raw (_u : Unit) : Ptr
+
+pub def Capabilities.host_alloc : Ptr := cap_host_alloc_addr_raw Unit.unit
+
+/// The host's `free`. A no-op under Boehm (`monad_cap_host_free`), and present so
+/// the struct is complete: a future owned allocator fills this slot without an ABI
+/// change.
+#[native "cap_host_free_addr"]
+priv def cap_host_free_addr_raw (_u : Unit) : Ptr
+
+pub def Capabilities.host_free : Ptr := cap_host_free_addr_raw Unit.unit
+
+/// A host's `Capabilities` value: its own `alloc`/`free` and a log sink of the
+/// caller's choosing.
+///
+/// `log` is a `Ptr` rather than a `String -> IO Unit`, and that is the honest
+/// line the plan draws: a Monad lambda is a closure object, so it can NOT cross.
+/// A caller with no sink yet passes `Ptr.null` and the plugin must not call it --
+/// which is what the contract records, not what the type enforces.
+pub def Capabilities.host_with_log (log : Ptr) : Capabilities :=
+    let c : Capabilities := {
+        alloc := Capabilities.host_alloc,
+        free := Capabilities.host_free,
+        log := log,
+    } in c
+
+/// A host's `Capabilities` with no log sink.
+pub def Capabilities.host : Capabilities := Capabilities.host_with_log Ptr.null
+
+/// `void *(int64_t)`: call a capability's `alloc`.
+///
+/// The `alloc` slot is a C function pointer, so this goes through the SAME bridge
+/// shape as the DSO call surface -- an address is called, not applied, because a
+/// Monad function value is a closure object (`std::dl`'s header measures the
+/// difference with `qsort`).
+#[native "cap_call1_i"]
+priv def cap_call1_i_raw (f : Ptr) (a : I64) : RawIO I64
+
+pub def Capabilities.alloc_call (c : Capabilities) (bytes : I64) : IO I64 :=
+    IO.mk (cap_call1_i_raw c.alloc bytes)
+
+/// `void (void *)`: call a capability's `free`. Its result is discarded, which is
+/// why this is the `_v` bridge rather than an `I64` one.
+#[native "cap_call1_v"]
+priv def cap_call1_v_raw (f : Ptr) (a : I64) : RawIO Unit
+
+pub def Capabilities.free_call (c : Capabilities) (p : I64) : IO Unit :=
+    IO.mk (cap_call1_v_raw c.free p)
+
+/// A word as a `Ptr`.
+///
+/// `Ptr` is `#[opaque]`, so there is no conversion to a function-pointer-shaped
+/// value anywhere else -- and a C function pointer crossing a C ABI IS a word. This
+/// is the one reinterpretation, which is what makes a capability address receivable
+/// from a library (`fixture_alloc_through (alloc_addr : I64)` above) without a
+/// second opaque type.
+#[native "ptr_of_word"]
+priv def ptr_of_word_raw (w : I64) : Ptr
+
+pub def Capabilities.ptr_of (w : I64) : Ptr := ptr_of_word_raw w
+
+/// A `Ptr` as a word: `Capabilities.ptr_of`'s inverse.
+///
+/// The pair exists because a capability slot is a C FUNCTION POINTER and the only
+/// way to hand one across a C ABI is as a word. `Ptr` stays `#[opaque]` (so no
+/// arithmetic is possible on it); these two are total reinterpretations and are the
+/// only conversions.
+#[native "word_of_ptr"]
+priv def word_of_ptr_raw (p : Ptr) : I64
+
+pub def Capabilities.word_of (p : Ptr) : I64 := word_of_ptr_raw p
+
+/// How many times the HOST's `alloc` capability has been called in this process.
+///
+/// The Phase 3 gate's counter, and it lives on the HOST's side of the ABI on
+/// purpose: a plugin can only move it by calling the pointer it was handed, so the
+/// number is evidence rather than assertion. `monad_cap_alloc_count` increments once
+/// per `monad_cap_host_alloc` call.
+#[native "cap_alloc_count"]
+priv def cap_alloc_count_raw (_u : Unit) : I64
+
+pub def Capabilities.alloc_count : I64 := cap_alloc_count_raw Unit.unit
+
 // ─── The Load state machine ──────────────────────────────────────────────
 
 /// Phantom markers, following `loom::Strand`'s shape.

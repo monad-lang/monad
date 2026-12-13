@@ -80,6 +80,9 @@ pub type Marshal {
     ss1_i_v, // I64 -> Unit
     ss1_s_v, // String -> Unit
     ss0_v, // Unit -> Unit
+    /// `I64 -> I64 -> I64`. Two words, because a capability slot needs an
+    /// ADDRESS and a size, and one is not enough.
+    ss2_i_ii,
     ss_unknown,
 }
 
@@ -104,6 +107,7 @@ pub def Marshal.render (s : Marshal) : String := match s {
     Marshal.ss1_i_v => "fn(i64)->unit",
     Marshal.ss1_s_v => "fn(bytes)->unit",
     Marshal.ss0_v => "fn()->unit",
+    Marshal.ss2_i_ii => "fn(i64,i64)->i64",
     Marshal.ss_unknown => "unknown",
 }
 
@@ -119,6 +123,7 @@ pub def Marshal.same (a : Marshal) (b : Marshal) : Bool := match a {
     Marshal.ss1_i_v => match b { Marshal.ss1_i_v => true, _ => false },
     Marshal.ss1_s_v => match b { Marshal.ss1_s_v => true, _ => false },
     Marshal.ss0_v => match b { Marshal.ss0_v => true, _ => false },
+    Marshal.ss2_i_ii => match b { Marshal.ss2_i_ii => true, _ => false },
     Marshal.ss_unknown => match b { Marshal.ss_unknown => true, _ => false },
 }
 
@@ -142,6 +147,7 @@ pub def param_shape (s : Marshal) : List AbiShape := match s {
     Marshal.ss1_i_v => [AbiShape.ts_i64],
     Marshal.ss1_s_v => [AbiShape.ts_bytes],
     Marshal.ss0_v => List.empty,
+    Marshal.ss2_i_ii => [AbiShape.ts_i64, AbiShape.ts_i64],
     Marshal.ss_unknown => List.empty,
 }
 
@@ -159,6 +165,7 @@ pub def ret_shape (s : Marshal) : AbiShape := match s {
     Marshal.ss1_i_v => AbiShape.ts_unit,
     Marshal.ss1_s_v => AbiShape.ts_unit,
     Marshal.ss0_v => AbiShape.ts_unit,
+    Marshal.ss2_i_ii => AbiShape.ts_i64,
     Marshal.ss_unknown => AbiShape.ts_unit,
 }
 
@@ -191,6 +198,7 @@ pub def Marshal.shapes_of (s : Marshal) : Pair (List AbiShape) AbiShape := match
     Marshal.ss1_s_i => Pair.pair [AbiShape.ts_bytes] AbiShape.ts_i64,
     Marshal.ss1_i_v => Pair.pair [AbiShape.ts_i64] AbiShape.ts_unit,
     Marshal.ss1_s_v => Pair.pair [AbiShape.ts_bytes] AbiShape.ts_unit,
+    Marshal.ss2_i_ii => Pair.pair [AbiShape.ts_i64, AbiShape.ts_i64] AbiShape.ts_i64,
     Marshal.ss0_v => Pair.pair List.empty AbiShape.ts_unit,
     Marshal.ss_unknown => Pair.pair List.empty AbiShape.ts_unit,
 }
@@ -235,6 +243,14 @@ pub def Signature.i64_to_unit : SymSignature (I64 -> Unit) :=
 /// `String -> Unit`: `Dl.call1_sv`'s shape.
 pub def Signature.string_to_unit : SymSignature (String -> Unit) :=
     SymSignature.sym_sig Marshal.ss1_s_v
+
+/// `I64 -> I64 -> I64`: `Dl.call2_ii`'s shape -- TWO words in, one out.
+///
+/// Two and not more, because that is what a capability slot needs: an ADDRESS and a
+/// size. A general arity would need a bridge per arity on both sides, and the
+/// measured demand stops here.
+pub def Signature.i64_i64_to_i64 : SymSignature (I64 -> I64 -> I64) :=
+    SymSignature.sym_sig Marshal.ss2_i_ii
 
 /// `Unit -> Unit`: `Dl.call0_v`'s shape.
 pub def Signature.unit_to_unit : SymSignature (Unit -> Unit) :=

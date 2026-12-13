@@ -240,6 +240,14 @@ priv def dl_call0_i_raw (f : DlSym) : RawIO I64
 /// Call a zero-argument symbol returning a machine word.
 pub def Dl.call0_i (f : DlSym) : IO I64 := IO.mk (dl_call0_i_raw f)
 
+/// `int64_t (int64_t, int64_t)`: two word arguments. A capability slot needs an
+/// ADDRESS and a size, so the one-argument bridge is not enough -- and currying
+/// would pass a closure, which is the measured `qsort` SIGSEGV.
+#[native "dl_call2_ii"]
+priv def dl_call2_ii_raw (f : DlSym) (a : I64) (b : I64) : RawIO I64
+
+pub def Dl.call2_ii (f : DlSym) (a : I64) (b : I64) : IO I64 := IO.mk (dl_call2_ii_raw f a b)
+
 #[native "dl_call0_s"]
 priv def dl_call0_s_raw (f : DlSym) : RawIO Ptr
 

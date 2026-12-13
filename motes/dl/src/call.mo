@@ -38,7 +38,7 @@
 // WHAT THIS BUYS AT A CALL SITE: a vtable's slots are looked up once and called
 // in a fixed order, so threading is one extra `Pair.pair`/`Pair` destructure per
 // call and the type checker then proves the slot's shape at every use.
-use std::dl {Dl.call0_i, Dl.call0_s, Dl.call0_v, Dl.call1_i, Dl.call1_s, Dl.call1_v, Dl.call1_sv}
+use std::dl {Dl.call0_i, Dl.call0_s, Dl.call0_v, Dl.call1_i, Dl.call1_s, Dl.call1_v, Dl.call1_sv, Dl.call2_ii}
 use lib::sym {Sym, Sym.raw_of}
 
 /// `I64` out, no argument. Returns the symbol so the caller can call again.
@@ -81,4 +81,19 @@ pub def Sym.call1_v (f : Sym (I64 -> Unit)) (a : I64) : IO (Sym (I64 -> Unit)) :
 pub def Sym.call1_sv (f : Sym (String -> Unit)) (a : String) : IO (Sym (String -> Unit)) := do {
     let _ <- Dl.call1_sv (Sym.raw_of f) a;
     IO.pure f
+}
+
+/// `I64 -> I64 -> I64`: TWO `I64` arguments. Threads the symbol like the one-
+/// argument bridges.
+///
+/// This exists because a capability slot's real shape is `alloc(bytes)` and a
+/// fixture that hands the host's address to a library needs both the ADDRESS and a
+/// size to cross -- one `I64` is not enough. The bridge goes through `Dl.call2_ii`,
+/// the raw two-argument form, so the ABI is exercised rather than approximated by
+/// currying (a curried call would pass a closure, which is the measured `qsort`
+/// failure).
+pub def Sym.call2_ii (f : Sym (I64 -> I64 -> I64)) (a : I64) (b : I64)
+    : IO (Pair I64 (Sym (I64 -> I64 -> I64))) := do {
+    let v <- Dl.call2_ii (Sym.raw_of f) a b;
+    IO.pure (Pair.pair v f)
 }

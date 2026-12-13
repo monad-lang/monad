@@ -26,6 +26,9 @@ pub use lib::sym {
 pub use lib::load {
     Contracted, Capabilities, Load, Pending, Loaded, Disposed, MountError, MountError.show,
     contract_symbol, Dl.mount, Dl.shutdown, Dl.lookup, Dl.lookup_unchecked,
+    Capabilities.host, Capabilities.host_with_log, Capabilities.host_alloc,
+    Capabilities.host_free, Capabilities.alloc_call, Capabilities.free_call,
+    Capabilities.ptr_of, Capabilities.word_of, Capabilities.alloc_count,
 }
 
 // Typed calls are `Sym.call*` rather than `Dl.call*`: `std::dl` already owns the

@@ -1798,8 +1798,122 @@ int64_t monad_dl_call1_sv(rt_word f, rt_str a) {
    handed back as the raw word so `CString.read` copies it; it is NOT
    reinterpreted as an I64 count, which is why it has its own bridge rather
    than a cast at the call site. */
+/* `Dl.call2_ii`: TWO word arguments in. A capability slot needs an ADDRESS and a
+   size, so one argument is not enough -- and currying would pass a closure, which
+   is the measured `qsort` failure. */
+int64_t monad_dl_call2_ii(rt_word f, int64_t a, int64_t b) {
+    return ((int64_t (*)(int64_t, int64_t)) RT_PTR(f))(a, b);
+}
 int64_t monad_dl_call0_s(rt_word f) {
     return (int64_t)(intptr_t)((monad_dl_fn0_s) RT_PTR(f))();
+}
+
+/* --- Capabilities (`motes/dl`'s `Capabilities`) ---------------------
+
+   The answer to `dynamic-loading.md`'s disqualifying Open question 1: a
+   plugin must not get a second heap, so the host lends it `alloc`/`free`
+   as PLAIN C FUNCTION POINTERS rather than letting it link its own
+   runtime.
+
+   Two things are deliberately NOT here:
+
+     * no closure. A Monad function value is an env-plus-code object, and
+       handing one to a C caller that expects a bare code address is the
+       measured `qsort` SIGSEGV. These are C function pointers.
+     * no signature check. A `Capabilities` value is three addresses, and
+       the contract (`monad_contract_v1`) is what says whether the library
+       and the host agree about what they mean.
+
+   `monad_cap_call1_i`/`_v` are the calls; `monad_cap_host_alloc`/`_free`
+   are how a Monad host obtains ITS OWN addresses to put in the struct, and
+   they are the point of the whole exercise: a plugin that calls
+   `monad_cap_call1_i (c.alloc) n` allocates from the HOST's allocator,
+   through the same function the host itself uses. */
+
+typedef int64_t (*monad_cap_fn1_i)(int64_t);
+typedef void    (*monad_cap_fn1_v)(int64_t);
+
+int64_t monad_cap_call1_i(rt_word f, int64_t a) {
+    return ((monad_cap_fn1_i) RT_PTR(f))(a);
+}
+int64_t monad_cap_call1_v(rt_word f, int64_t a) {
+    ((monad_cap_fn1_v) RT_PTR(f))(a);
+    return 0;
+}
+
+/* A ZERO-FIELD CONSTRUCTOR from the host's own heap -- the `alloc` slot in
+ * the capability struct: one `int64_t` in, one word out.
+ *
+ * `alloc_constructor` is the function the host's own codegen calls, which is
+ * the whole claim: a plugin calling through this pointer allocates from the
+ * SAME heap the host uses, not a second one. A plugin that linked its own
+ * runtime would call a different `alloc_constructor` entirely. */
+/* The COUNT the Phase 3 gate rests on. It is process-wide and owned by the
+ * HOST: a plugin can only move it by calling the pointer it was handed, so
+ * "the plugin allocated from the host's heap" becomes a number a test can
+ * read rather than a claim it has to trust. */
+static int64_t g_cap_alloc_calls = 0;
+
+/* `alloc_constructor` is defined much further down (its `_impl` is what the
+ * generated code's entry points call, and it is declared there rather than
+ * hoisted to the top of the file), so the capability functions need a
+ * forward declaration of the entry point they use. */
+rt_word alloc_constructor(int64_t tag, int64_t field_count);
+
+int64_t monad_cap_host_alloc(int64_t n) {
+    g_cap_alloc_calls += 1;
+    return (int64_t)(intptr_t) alloc_constructor(0, n);
+}
+
+int64_t monad_cap_alloc_count(void) {
+    return g_cap_alloc_calls;
+}
+
+/* A word as a `Ptr`, and back. `Ptr` is `#[opaque]` with no conversion, so
+ * these two are the only way a C function pointer -- which crosses the ABI as
+ * a word -- can be put in a `Capabilities` slot or read back out. Both are
+ * pure reinterpretations with no allocation and no bounds check, which is
+ * exactly what a function pointer is. */
+int64_t monad_ptr_of_word(rt_word w) {
+    return (int64_t) w;
+}
+
+/* ...and a `Ptr` as a word, its inverse. Needed because a capability slot IS a C
+ * function pointer and the only way to hand one to a library across a C ABI is as
+ * a word (`Ptr` is `#[opaque]`, deliberately). The pair is a total
+ * reinterpretation in both directions, which is what makes it exact. */
+rt_word monad_word_of_ptr(int64_t w) {
+    return (rt_word) w;
+}
+
+/* The `free` half. Boehm collects, so there is nothing to free: the honest
+ * answer is a no-op that EXISTS, so the capability struct is complete and a
+ * future owned allocator can put a real `monad_owned_free` here without
+ * changing the ABI. */
+int64_t monad_cap_host_free(int64_t p) {
+    (void) p;
+    return 0;
+}
+
+/* The ADDRESSES of the two functions above, for a host filling in its own
+ * capability struct.
+ *
+ * These are separate natives rather than `&monad_cap_host_alloc` at the use site,
+ * and the distinction was a measured bug: a Monad def written as
+ *
+ *     pub def Capabilities.host_alloc : Ptr := cap_host_alloc_raw Unit.unit
+ *
+ * CALLS the native and evaluates to its RESULT, so the "alloc" slot held a
+ * freshly-allocated word instead of a function address. The plugin then jumped
+ * into heap memory -- measured 2026-12-12 as `GC: Failed to expand heap by
+ * 1032019095608 KiB`, because the garbage address got used as a field count.
+ * Taking the address has to happen in C, where `&f` is a pointer and not a call. */
+int64_t monad_cap_host_alloc_addr(void) {
+    return (int64_t)(intptr_t) &monad_cap_host_alloc;
+}
+
+int64_t monad_cap_host_free_addr(void) {
+    return (int64_t)(intptr_t) &monad_cap_host_free;
 }
 
 /* ─── ByteBuf (`std/bytebuf.mo`) ─────────────────────────────────────
