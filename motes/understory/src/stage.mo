@@ -31,6 +31,7 @@ use lib::types {
 use css::lib {Sheet, Css.parse}
 use lib::style {StyledTree, style_cascade}
 use lib::layout {layout_block, paint_nothing}
+use lib::script {ScriptError, run_script}
 
 /// The four stages, each a pure function of the previous stage's output.
 ///
@@ -199,3 +200,43 @@ pub def Stage.with_style (s : Stage) (style : List Sheet -> Document -> StyledTr
 /// Replace only the `parse` stage.
 pub def Stage.with_parse (s : Stage) (parse : String -> Document) : Stage :=
     Stage.of parse s.style s.layout s.paint
+
+/// Run a page's script over `d`, then frame the result.
+///
+/// This is the WHOLE POINT of the DOM-op boundary (`plans/library-ideas/javascript-engine.md`
+/// S7.1): script and frame are two pure functions composed in the ordinary way, so S0's "a
+/// frame is a pure function of (Document, List Stylesheet, Viewport)" is still true with
+/// scripting on. A script cannot reach the frame any other way -- it declares ops, and
+/// `script.mo` applies them to the document BEFORE the pipeline sees it.
+///
+/// A script that fails yields the frame for the UNCHANGED document instead of a bare
+/// failure: a browser renders the page even when its script is broken. `script_error` is the
+/// separate question "did the script work", so a caller that wants the failure to be fatal
+/// asks it and a caller that only wants pixels ignores it -- rather than every caller being
+/// forced to destructure a `Result` to get a frame.
+///
+/// `fuel` is the script's step budget. A parameter rather than a constant because it is a
+/// POLICY question (a trusted embedder may want more than a page gets), and because a caller
+/// that wants "the page as it would render with scripting off" can pass `0i64`.
+pub def frame_scripted (d : Document) (sheets : List Sheet) (vp : Viewport) (source : String)
+    (fuel : I64) : EngineFrame :=
+    frame_of_script (run_script source fuel d) sheets vp
+
+/// The frame half of `frame_scripted`, given the script's answer.
+def frame_of_script (ran : Result ScriptError Document) (sheets : List Sheet) (vp : Viewport)
+    : EngineFrame :=
+    match ran {
+        Result.err e => Stage.frame Stage.real Document.empty sheets vp,
+        Result.ok scripted => Stage.frame Stage.real scripted sheets vp,
+    }
+
+/// Did `source` run cleanly over `d`? The companion question to `frame_scripted`, which
+/// deliberately answers only "what would I draw".
+pub def script_error (d : Document) (source : String) (fuel : I64) : Option ScriptError :=
+    error_of (run_script source fuel d)
+
+def error_of (ran : Result ScriptError Document) : Option ScriptError :=
+    match ran {
+        Result.err e => Option.some e,
+        Result.ok _document => Option.none,
+    }

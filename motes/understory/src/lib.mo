@@ -35,6 +35,7 @@ pub use lib::stage {
     Stage.parse, Stage.style, Stage.layout, Stage.paint,
     Stage.real,
     frame_identity, frame_real,
+    frame_scripted, script_error,
 }
 
 pub use lib::style {
@@ -63,6 +64,17 @@ pub use lib::layout {
     LayoutMetrics.width_of, LayoutMetrics.height_at,
     LayoutEnv, generates_no_box,
     f_add, f_sub, f_mul, f_max, f_lt, f_gt, f_at_least_zero,
+}
+
+/// The DOM-op seam and the script stage: what a script may declare, and how it is applied.
+pub use lib::dom_ops {
+    DomOp, ScriptEffect, ScriptEffect.of, ScriptEffect.none, ScriptEffect.ops,
+    DomOpError, DomOpError.render, apply_effect, render_key,
+}
+
+/// Running a page's script through canebrake and reading its ops.
+pub use lib::script {
+    ScriptError, ScriptError.render, run_script, parse_effect,
 }
 
 pub use lib::reference {

@@ -319,3 +319,324 @@ pub def Viewport.dpr (v : Viewport) : F64 := v.dpr
 /// The viewport's size, in the vocabulary the layout solver speaks.
 pub def Viewport.size (v : Viewport) : Size :=
     { width := v.width, height := v.height }
+
+// ---------------------------------------------------------------------------
+// Mutating a document — the primitives a script's op list needs
+// ---------------------------------------------------------------------------
+//
+// These live here, beside `Document.of`/`Document.nodes`, because they are the only
+// operations that can break a document's own invariants (every child link names a slot
+// that exists, every non-root names its actual parent). Keeping them next to the type
+// means a reader of `Document` sees the whole contract in one place, and `script.mo` --
+// which is the only caller -- cannot quietly grow a private notion of what a document is.
+//
+// Every one of them is PURE and returns a new `Document`. That is not a style choice: it
+// is Understory's S0. A script's effect has to be a value the pipeline can pass along, so
+// no operation here may reach for a mutable cell.
+
+/// The slot index `k` names, or none when the arena has no such slot.
+///
+/// `k`'s own index IS the arena position (`NodeKey` is an arena index by construction,
+/// S6.2), so this is a bounds check rather than a search. A key from a different arena
+/// therefore reads as absent instead of silently addressing this one's slot.
+pub def Document.index_of (d : Document) (k : NodeKey) : Option I64 :=
+    match List.get k.index d.nodes {
+        Option.none => Option.none,
+        Option.some _ => Option.some k.index,
+    }
+
+/// A key for the next slot this document will have.
+///
+/// Derived from the CURRENT node count rather than from a counter carried alongside, so an
+/// op list cannot disagree with the document about what the next key is. `nodes` is
+/// append-only: `remove_at` blanks a slot and keeps its position, so a removed key is never
+/// handed out again and a stale op fails loudly instead of addressing a new node.
+pub def Document.fresh_key (d : Document) : NodeKey :=
+    NodeKey.of 0i64 (List.length d.nodes)
+
+/// `d` with its arena replaced.
+///
+/// A named builder with a DECLARED return type, not a record update: `Document` is
+/// deliberately not `Copy` (S1.1), so `{ d with nodes := ... }` reads `d` twice and the
+/// affine rule rejects it. Destructuring ONCE and rebuilding is the affine-clean spelling,
+/// and every mutation below is written that way.
+pub def Document.with_nodes (d : Document) (nodes : List Node) : Document :=
+    match d {
+        { nodes := _old, roots, generation } => Document.of_roots nodes roots generation,
+    }
+
+// THE SHAPE OF EVERY MUTATION BELOW, and why it is this shape.
+//
+// Each returns `Option Document` -- `none` exactly when the key it names is not in this
+// document -- and each touches the arena in a SINGLE pass, with a `found` flag carried down
+// the recursion. Both halves come from the affine rule rather than from taste:
+// `Document` and `List Node` are not `Copy`, so the obvious spelling (check with
+// `index_of`, then mutate) reads the arena twice and is rejected. Folding the check into
+// the traversal is also the better shape: one walk instead of two, and no window in which
+// "it was there a moment ago" is a question.
+//
+// The arm that rebuilds a node MATCHES THE CONSTRUCTOR rather than reading it through an
+// accessor and then rewriting it, because that would be two uses of one affine binder.
+
+/// Replace the node at `k` with `f` of it, or `none` when there is no such node.
+pub def Document.update_at (d : Document) (k : NodeKey) (f : Node -> Node) : Option Document :=
+    match d {
+        { nodes, roots, generation } =>
+            Document.wrap_rows (update_each nodes k f 0i64 false) roots generation,
+    }
+
+/// Replace the node at `k`'s attributes, or `none` when there is no such node. A
+/// non-element has no attributes to replace, so it is rejected rather than promoted.
+pub def Document.set_attrs_at (d : Document) (k : NodeKey) (attrs : List Attr)
+    : Option Document :=
+    // Through `update_at`'s closure rather than its own traversal: `attrs` is affine, so a
+    // traversal that threaded it down would mention it at every recursive call site. The
+    // closure mentions it exactly once, at the one slot that gets it.
+    Document.update_at d k (fn (n : Node) => Node.with_attrs n attrs)
+
+/// The text of the text run at `k`, or none when that slot is not a text run.
+pub def Document.text_at (d : Document) (k : NodeKey) : Option String :=
+    match d {
+        { nodes, .. } => Node.text_of (slot_of nodes k.index),
+    }
+
+/// The node at slot `i`, or a detached root when the arena has none there.
+def slot_of (nodes : List Node) (i : I64) : Node :=
+    match List.get i nodes {
+        Option.none => Node.node_root List.empty,
+        Option.some n => n,
+    }
+
+/// Replace the text of the text run at `k`, or `none` when `k` is not a text run.
+///
+/// Separate from `update_at` rather than a blind `with_text`: aiming a text op at an element
+/// is the PAGE's bug, and reporting it is more useful than silently doing nothing.
+pub def Document.set_text_at (d : Document) (k : NodeKey) (text : String) : Option Document :=
+    match d {
+        { nodes, roots, generation } =>
+            Document.wrap_rows (text_each nodes k text 0i64 false) roots generation,
+    }
+
+/// Append a node built by `mk` under `parent`, or `none` when `parent` is not in `d`.
+///
+/// The new key is the arena's current length and `mk` receives it, so a caller cannot build
+/// a node whose identity disagrees with where it lands.
+pub def Document.push_child (d : Document) (parent : NodeKey) (mk : NodeKey -> Node)
+    : Option Document :=
+    match d {
+        { nodes, roots, generation } =>
+            // The new slot's key is the arena's current length, read in the same
+            // destructuring -- so it cannot disagree with where the slot lands.
+            match child_each nodes parent (NodeKey.of 0i64 (List.length nodes)) mk 0i64 false {
+                Option.none => Option.none,
+                Option.some rows =>
+                    Option.some (Document.of_roots rows roots generation),
+            },
+    }
+
+/// A traversal's `Option (List Node)` back into a document, keeping `d`'s roots and
+/// generation.
+///
+/// `d` is destructured ONCE here and its `nodes` never read: the traversal already
+/// produced the replacement rows, so this is the only mention of the document's other two
+/// fields. A version that read `d.nodes` first would be the affine error.
+def Document.wrap_rows (found : Option (List Node)) (roots : List NodeKey) (generation : I64)
+    : Option Document :=
+    match found {
+        Option.none => Option.none,
+        Option.some rows => Option.some (Document.of_roots rows roots generation),
+    }
+
+/// Remove `k` and everything under it, or `none` when there is no such slot.
+///
+/// A SLOT IS BLANKED, NOT SPLICED. Splicing would renumber every slot after it, and a
+/// `NodeKey` is an index into that list -- so one removal would invalidate every key the
+/// document itself holds (roots, children, parents) and silently repoint them at their
+/// neighbours. Blanking keeps every surviving key meaning what it meant; the slot becomes a
+/// detached root with no children so nothing can reach it. That is also why `fresh_key`
+/// uses the node count: a blanked slot is never handed out again.
+pub def Document.remove_at (d : Document) (k : NodeKey) : Option Document :=
+    match d {
+        { nodes, roots, generation } =>
+            match remove_each nodes k 0i64 false {
+                Option.none => Option.none,
+                Option.some rows =>
+                    Option.some (Document.of_roots rows (drop_key roots k) generation),
+            },
+    }
+
+// ── The traversals ──────────────────────────────────────────────────────────
+
+#[terminating]
+def update_each (nodes : List Node) (k : NodeKey) (f : Node -> Node) (i : I64) (found : Bool)
+    : Option (List Node) :=
+    match nodes {
+        List.empty => if found then Option.some List.empty else Option.none,
+        List.cons head rest =>
+            if I64.beq i k.index
+            then cons_result (f head) (update_each rest k f (I64.add i 1i64) true)
+            else cons_head head (update_each rest k f (I64.add i 1i64) found),
+    }
+
+#[terminating]
+def text_each (nodes : List Node) (k : NodeKey) (text : String) (i : I64) (found : Bool)
+    : Option (List Node) :=
+    match nodes {
+        List.empty => if found then Option.some List.empty else Option.none,
+        List.cons head rest =>
+            if I64.beq i k.index
+            then
+                // Aiming at the right slot is not enough: only a TEXT run can take one.
+                match head {
+                    Node.node_text { parent, .. } =>
+                        cons_result (Node.node_text text parent)
+                            (text_each rest k text (I64.add i 1i64) true),
+                    Node.node_element { .. } => Option.none,
+                    Node.node_root { .. } => Option.none,
+                }
+            else cons_head head (text_each rest k text (I64.add i 1i64) found),
+    }
+
+#[terminating]
+def child_each (nodes : List Node) (parent : NodeKey) (key : NodeKey) (mk : NodeKey -> Node)
+    (i : I64) (found : Bool) : Option (List Node) :=
+    match nodes {
+        List.empty =>
+            // The new slot goes at the END, and only when the parent was actually found.
+            if found then Option.some (List.cons (mk key) List.empty) else Option.none,
+        List.cons head rest =>
+            if I64.beq i parent.index
+            then cons_result (Node.with_child head key)
+                (child_each rest parent key mk (I64.add i 1i64) true)
+            else cons_head head (child_each rest parent key mk (I64.add i 1i64) found),
+    }
+
+#[terminating]
+def remove_each (nodes : List Node) (k : NodeKey) (i : I64) (found : Bool)
+    : Option (List Node) :=
+    match nodes {
+        List.empty => remove_done found,
+        List.cons head rest =>
+            if I64.beq i k.index
+            // Blanked, and every later slot scrubbed of a link to it. `unlink_each` runs to
+            // the end of the arena because the subtree's slots are blanked rather than
+            // linked out one at a time, so no stale link may survive anywhere.
+            then cons_result (Node.node_root List.empty) (Option.some (unlink_each rest k))
+            else cons_head (Node.without_child head k) (remove_each rest k (I64.add i 1i64) found),
+    }
+
+/// `rows` with `key` dropped from every child list.
+#[terminating]
+def unlink_each (rows : List Node) (key : NodeKey) : List Node :=
+    match rows {
+        List.empty => List.empty,
+        List.cons head rest =>
+            List.cons (Node.without_child head key) (unlink_each rest key),
+    }
+
+/// The empty-arena answer: an empty result when the key was found, else none.
+def remove_done (found : Bool) : Option (List Node) :=
+    if found then Option.some List.empty else Option.none
+
+/// `Option.some (cons v rest)` when `rest` is `some`, else `none` -- the fold step that
+/// keeps a traversal's failure from being swallowed.
+def cons_result (v : Node) (rest : Option (List Node)) : Option (List Node) :=
+    match rest {
+        Option.none => Option.none,
+        Option.some rows => Option.some (List.cons v rows),
+    }
+
+/// `some (cons head rest)` when `rest` is `some`, else `none`.
+def cons_head (head : Node) (rest : Option (List Node)) : Option (List Node) :=
+    cons_result head rest
+
+// ---------------------------------------------------------------------------
+// Node accessors — the shape questions `script.mo` asks
+// ---------------------------------------------------------------------------
+
+/// An element node with no children yet, parented at `parent`.
+pub def Node.node_of_element (tag : String) (attrs : List Attr) (parent : Option NodeKey) : Node :=
+    Node.node_element tag attrs List.empty parent
+
+/// A text node, parented at `parent`.
+pub def Node.node_of_text (text : String) (parent : Option NodeKey) : Node :=
+    Node.node_text text parent
+
+/// A node's parent, if it has one.
+pub def Node.parent_of (n : Node) : Option NodeKey :=
+    match n {
+        Node.node_element { parent, .. } => parent,
+        Node.node_text { parent, .. } => parent,
+        Node.node_root { .. } => Option.none,
+    }
+
+/// A node's text, for a text run only.
+pub def Node.text_of (n : Node) : Option String :=
+    match n {
+        Node.node_element { .. } => Option.none,
+        Node.node_text { text, .. } => Option.some text,
+        Node.node_root { .. } => Option.none,
+    }
+
+/// `n` with `key` appended to its child list. A text run has no children to extend, and it
+/// is REBUILT from its fields rather than returned: `Node` is affine, so `=> n` would be a
+/// second use of the binder.
+pub def Node.with_child (n : Node) (key : NodeKey) : Node :=
+    match n {
+        Node.node_element { tag, attrs, children, parent } =>
+            Node.node_element tag attrs (append_key children key) parent,
+        Node.node_text { text, parent } => Node.node_text text parent,
+        Node.node_root { children } => Node.node_root (append_key children key),
+    }
+
+/// `keys` with `key` appended.
+def append_key (keys : List NodeKey) (key : NodeKey) : List NodeKey :=
+    List.append keys (List.cons key List.empty)
+
+/// `n` with `key` dropped from its child list, wherever it appears.
+pub def Node.without_child (n : Node) (key : NodeKey) : Node :=
+    match n {
+        Node.node_element { tag, attrs, children, parent } =>
+            Node.node_element tag attrs (drop_key children key) parent,
+        Node.node_text { text, parent } => Node.node_text text parent,
+        Node.node_root { children } => Node.node_root (drop_key children key),
+    }
+
+/// `n` with its attributes replaced; only an element has any.
+pub def Node.with_attrs (n : Node) (attrs : List Attr) : Node :=
+    match n {
+        Node.node_element { tag, children, parent, .. } =>
+            Node.node_element tag attrs children parent,
+        Node.node_text { text, parent } => Node.node_text text parent,
+        Node.node_root { children } => Node.node_root children,
+    }
+
+/// `n` with its text replaced; only a text run has any.
+pub def Node.with_text (n : Node) (text : String) : Node :=
+    match n {
+        Node.node_element { tag, attrs, children, parent } =>
+            Node.node_element tag attrs children parent,
+        Node.node_text { parent, .. } => Node.node_text text parent,
+        Node.node_root { children } => Node.node_root children,
+    }
+
+/// `keys` without `key`.
+#[terminating]
+def drop_key (keys : List NodeKey) (key : NodeKey) : List NodeKey :=
+    match keys {
+        List.empty => List.empty,
+        List.cons head rest =>
+            if NodeKey.same head key
+            then drop_key rest key
+            else List.cons head (drop_key rest key),
+    }
+
+/// An attribute with `name` and an explicit value (`Option.none` for the boolean form).
+pub def Attr.of_value (name : String) (value : Option String) : Attr :=
+    { name := name, value := value }
+
+/// An attribute's name.
+pub def Attr.name (a : Attr) : String := a.name
+
+/// An attribute's value, or `none` for the boolean form.
+pub def Attr.value (a : Attr) : Option String := a.value

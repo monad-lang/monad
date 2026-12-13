@@ -258,6 +258,37 @@ def cb_stop_of_threw (exit : CbExit) : CbStop :=
         Option.none => CbStop.cb_halted (CbExit.value exit),
     }
 
+/// A program's answer AND everything it printed, as one value.
+///
+/// `CbStop` deliberately does not carry the output: it is the interpreter's VERDICT, and a
+/// consumer that wants the verdict alone (the `canebrake` binary's exit code) should not be
+/// handed a `String` it ignores. A host that needs both -- a browser applying the operations
+/// a page's script declared before it threw -- would otherwise have to run the program
+/// twice, or reach into the store. This is that pair.
+pub struct CbRunOut {
+    stop : CbStop,
+    printed : String,
+}
+
+pub def CbRunOut.stop (r : CbRunOut) : CbStop := r.stop
+
+pub def CbRunOut.printed (r : CbRunOut) : String := r.printed
+
+/// A program -> its stop and its captured output, with NO host and NO IO.
+///
+/// This is the embedding seam `javascript-engine.md` S7.1 asks for: the interpreter is
+/// total, so a host that supplies its own effects can run a script as an ordinary pure
+/// function and read both halves of the answer. Understory's script stage is that host --
+/// it is a `Document -> Document` transition, so it must not be an `IO` action, and this is
+/// what lets it stay one.
+///
+/// `cb_run_output` is this plus the writing; the two exist so that neither has to guess
+/// which half a caller wanted.
+pub def cb_run_pure (p : CbProgram) (fuel : I64) : CbRunOut :=
+    let exit : CbExit := cb_interp_script (CbProgram.script p) fuel in
+    let out : CbRunOut := { stop := cb_stop_of exit, printed := CbExit.output exit } in
+    out
+
 /// Run a program and write what it printed to the host's stdout, then report the stop.
 ///
 /// The interpreter CAPTURES `console.log`'s output in the store (`heap.mo`), so draining

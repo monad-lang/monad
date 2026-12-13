@@ -70,3 +70,16 @@ workspace = true
 # same value model, and neither consumer pulls in the other.
 [dependencies.css]
 workspace = true
+
+# The JavaScript engine -- M7's script stage (plans/library-ideas/javascript-engine.md
+# S7.1). Understory does not build a script engine; it APPLIES what one declares, so this
+# is an ordinary library dependency on a mote that knows nothing about DOMs.
+#
+# The boundary is a data type, not a convention: a page's script produces `DomOp` values
+# (`src/dom_ops.mo`), and `src/script.mo` applies them as a pure `Document -> Document`
+# transition, so S0's "a frame is a pure function of (Document, List Stylesheet, Viewport)"
+# survives scripting rather than being quietly broken by it. What crosses this edge is
+# `CbProgram`/`CbRunOut`/`CbError` and a `List String`; no `CbVal` and no DOM type does,
+# which is why `canebrake` stays usable by a host that has no browser to put it in.
+[dependencies.canebrake]
+workspace = true

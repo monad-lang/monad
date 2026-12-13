@@ -465,10 +465,12 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
     // then by the padding -- the two `Edges` composed once so the recursion carries numbers.
     let content_x : F64 := f_add bx (f_add border.left padding.left) in
     let content_y : F64 := f_add by (f_add border.top padding.top) in
-    let content_width : F64 :=
-        f_max 0.0 (f_sub width (f_add (f_add border.left border.right) (f_add padding.left padding.right))) in
+    let inset : F64 := f_add (f_add border.left border.right) (f_add padding.left padding.right) in
+    let content_width : F64 := f_max 0.0 (f_sub width inset) in
     let own : List Box := List.cons (Box.of (node_key_of env node) rect depth) List.empty in
-    List.append own (arrange_children env (StyledNode.children node) content_x content_y content_width (I64.add depth 1i64))
+    let kids : List NodeKey := StyledNode.children node in
+    let next : I64 := I64.add depth 1i64 in
+    List.append own (arrange_children env kids content_x content_y content_width next)
 
 /// An INLINE element's box. It gets a box for its own border/padding box, sized to what its
 /// content wants, and its children are arranged inside it the same way a block's are.
@@ -485,12 +487,14 @@ def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth 
     let height : F64 := element_height env node available in
     let content_x : F64 := f_add x (f_add border.left padding.left) in
     let content_y : F64 := f_add y (f_add border.top padding.top) in
-    let content_width : F64 :=
-        f_max 0.0 (f_sub width (f_add (f_add border.left border.right) (f_add padding.left padding.right))) in
+    let inset : F64 := f_add (f_add border.left border.right) (f_add padding.left padding.right) in
+    let content_width : F64 := f_max 0.0 (f_sub width inset) in
     let own : List Box :=
         List.cons (Box.of (node_key_of env node) { x := x, y := y, width := width, height := height } depth)
             List.empty in
-    List.append own (arrange_children env (StyledNode.children node) content_x content_y content_width (I64.add depth 1i64))
+    let kids : List NodeKey := StyledNode.children node in
+    let next : I64 := I64.add depth 1i64 in
+    List.append own (arrange_children env kids content_x content_y content_width next)
 
 /// A block's border-box width: its declared width, or the available width minus its
 /// horizontal margins.
