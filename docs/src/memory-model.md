@@ -120,6 +120,13 @@ linearly-owned value is not an effect").
 > through a view after `Cell.free` type-checks. Both are tracked in
 > `plans/type-system/mutview-decision.md` §0 and are why `MutView` — a
 > *mutating* view — is deferred rather than shipped.
+>
+> A third limit is worth knowing because it is easy to read a rejection as a
+> proof: `{ a with f := … }` charges the base's whole affine budget, so the
+> *nested* spelling — `{ a with f := { a.f with i := a.f.i + 1 } }` — reports
+> "used 3 times" while the shallow form and the equivalent nested `match`
+> both pass. A struct update is still functionally pure (it consumes the base
+> and rebuilds), but it does not yet read like the mutation it stands in for.
 
 ```monad
 use init::view {Cell}
