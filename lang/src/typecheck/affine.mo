@@ -77,7 +77,7 @@
 /// not earn its own variant yet.
 use lib::types {DebugName, Def, Identifier, ModulePath, Multiplicity, Scope, SortLevel, Term, TypeConstraint, TypeError, binder_explicit, binder_named, has_attr, id_member, show_identifier, term_peel}
 use lib::scope {scope_data_empty}
-use lib::typecheck::usage {BinderKind, BinderUse, InlineViewEscape, attribute_binder_types, collect_binder_uses, collect_binder_uses_with_params, inline_view_escapes, typ_is_function}
+use lib::typecheck::usage {BinderKind, BinderUse, InlineViewEscape, attribute_binder_types, attribute_binder_views, collect_binder_uses, collect_binder_uses_with_params, inline_view_escapes, typ_is_function, view_name_set}
 use lib::typecheck::copy_class {is_copy}
 use lib::typecheck::type_kinds {
     TypeKinds, is_linear_type, is_opaque_type, is_proof_type, type_kinds_empty,
@@ -391,7 +391,12 @@ def check_def_with (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String B
         // parameter binders, which are not closures.
         let raw : List BinderUse :=
             collect_binder_uses_with_params d.params ctors borrows (def_body d) in
-        let attributed : List BinderUse := attribute_binder_types kinds scope raw in
+        // `attribute_binder_views` marks the binders whose TYPE is a `View`,
+        // which is what makes the escape rule below reach a view at all
+        // (Phase E, `plans/type-system/view-projection.md` §7). Attribution
+        // runs first: a binder's type is often a hole until then.
+        let attributed : List BinderUse :=
+            attribute_binder_views (view_name_set scope) (attribute_binder_types kinds scope raw) in
         let copy_vars : List Identifier := copy_vars_of_def d in
         let binder_errors : List TypeError :=
             List.reverse (check_binders_go kinds scope copy_vars strict attributed List.empty) in

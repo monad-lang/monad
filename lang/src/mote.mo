@@ -21,6 +21,7 @@ use lang::lock {Lock.read, LockRead, Lockfile, LockedMote}
 use std::sha256 {Sha256.hash}
 use std::io {}
 use std::map {BTreeMap, BTreeMap.to_list}
+use init::view {View, View.read}
 use std::process {exec_cmd, process_id}
 use std::stream {StreamError, StreamError.is_not_found}
 
@@ -2027,24 +2028,43 @@ def Mote.asset_target_of (dir : Path) (sub : BTreeMap String Toml.Value) : Optio
         Option.some name => Mote.asset_target_named dir name sub
     }
 
+/// Read a `Shared`'s payload WITHOUT a `Copy`: destructure the handle to get its
+/// view, then hand the payload to `f`. The wrapper may be matched any number of
+/// times (its `Copy` is unconditional) and the view is never extracted, so no
+/// clone of the payload is made and the affine budget is untouched.
+///
+/// This is the shape a non-`Copy` payload needs. `View.clone` is `[Copy A]`-gated
+/// and a `BTreeMap` has no `Copy`, so a manifest table read three or four times
+/// per def has no other route: pass the handle, read through it.
+#[terminating]
+def Mote.with_shared (s : Shared A) (f : View A -> B) : B :=
+    match s {
+        Shared.of_view view => f view,
+    }
+
 def Mote.asset_target_named (dir : Path) (name : String)
     (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := sub in
-    let outputs := Mote.asset_output_paths dir (shared) in
+    // The table is read SEVERAL times below, and a `BTreeMap` has no `Copy`.
+    // `Shared` gives the repetition a `Copy` handle and `View.read` is what
+    // reads through it, so the map is never cloned and the second read is
+    // not a second owner.
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let outputs := Mote.with_shared shared (fn v => View.read v (fn t => Mote.asset_output_paths dir t)) in
     if List.is_empty outputs
     then Option.none
-    else Mote.asset_target_sourced dir name outputs (shared)
+    else Mote.with_shared shared (fn v =>
+        View.read v (fn t => Mote.asset_target_sourced dir name outputs t))
 
 def Mote.asset_target_sourced (dir : Path) (name : String) (outputs : List Path)
     (sub : BTreeMap String Toml.Value) : Option AssetTarget :=
-    let shared : Shared (BTreeMap String Toml.Value) := sub in
-    let inputs := Mote.asset_input_paths dir (shared) in
-    let url := Mote.string_value (Toml.table_get "url" (shared)) in
-    let pinned := Mote.string_value (Toml.table_get "sha256" (shared)) in
-    let script := Mote.string_value (Toml.table_get "script" (shared)) in
-    let command := Mote.string_value (Toml.table_get "command" (shared)) in
-    let args := Mote.string_array_value (Toml.table_get "args" (shared)) in
-    let generator := Mote.string_value (Toml.table_get "generator" (shared)) in
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let inputs := Mote.with_shared shared (fn v => View.read v (fn t => Mote.asset_input_paths dir t)) in
+    let url := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_value (Toml.table_get "url" t))) in
+    let pinned := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_value (Toml.table_get "sha256" t))) in
+    let script := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_value (Toml.table_get "script" t))) in
+    let command := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_value (Toml.table_get "command" t))) in
+    let args := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_array_value (Toml.table_get "args" t))) in
+    let generator := Mote.with_shared shared (fn v => View.read v (fn t => Mote.string_value (Toml.table_get "generator" t))) in
     match url {
         // A URL makes it a FETCH, and a fetch without a pin is refused: the
         // store would otherwise hold bytes under an address that does not
@@ -2109,15 +2129,16 @@ def Mote.asset_made (name : String) (source : AssetSource) (outputs : List Path)
 /// `outputs` (a list) with `output` (a single string) as the older, simpler
 /// spelling. Either may be absent; an entry with neither is skipped.
 def Mote.asset_output_paths (dir : Path) (sub : BTreeMap String Toml.Value) : List Path :=
-    let shared : Shared (BTreeMap String Toml.Value) := sub in
-    let many := Mote.asset_join_paths dir
-        (Mote.string_array_value (Toml.table_get "outputs" (shared))) in
+    let shared : Shared (BTreeMap String Toml.Value) := Shared.of sub in
+    let many := Mote.with_shared shared (fn v => View.read v (fn t =>
+        Mote.asset_join_paths dir (Mote.string_array_value (Toml.table_get "outputs" t)))) in
     match many {
         List.cons _ _ => many,
-        List.empty => match Mote.string_value (Toml.table_get "output" (shared)) {
-            Option.none => List.empty,
-            Option.some one => List.cons (Path.child_under dir one) List.empty,
-        }
+        List.empty => Mote.with_shared shared (fn v => View.read v (fn t =>
+            match Mote.string_value (Toml.table_get "output" t) {
+                Option.none => List.empty,
+                Option.some one => List.cons (Path.child_under dir one) List.empty,
+            })),
     }
 
 def Mote.asset_input_paths (dir : Path) (sub : BTreeMap String Toml.Value) : List Path :=
@@ -3077,18 +3098,18 @@ def test_manifest_reads_assets : Bool :=
     }
 
 def generated_asset_ok (t : AssetTarget) : Bool :=
-    let shared : Shared AssetTarget := t in
-    let outputs := AssetTarget.asset_outputs (shared) in
-    let inputs := AssetTarget.asset_inputs (shared) in
-    match AssetTarget.asset_source (shared) {
+    // `AssetTarget` is a struct, so a field read needs no `Shared`: the old
+    // wrapper existed only to make a repeated read lawful, and `t.outputs`
+    // is not a binder use at all.
+    match t.source {
         AssetSource.generated command args =>
             String.beq command "script"
             && I64.beq (List.length args) 1
             // Both declared outputs, joined onto the manifest directory:
             // the fixture names two, so the assertion has to as well.
-            && String.beq (List.intercalate " " (path_strings outputs))
+            && String.beq (List.intercalate " " (path_strings t.outputs))
                 "app/dist/web.js app/dist/web_runtime.js"
-            && String.beq (List.intercalate " " (path_strings inputs))
+            && String.beq (List.intercalate " " (path_strings t.inputs))
                 "app/templates/page.html",
         AssetSource.fetched _url _sha => false,
     }
@@ -3097,13 +3118,11 @@ def fetch_asset_ok (assets : List AssetTarget) : Bool :=
     match Mote.asset_named assets "fonts" {
         Option.none => false,
         Option.some f =>
-            let shared : Shared AssetTarget := f in
-            let outputs := AssetTarget.asset_outputs (shared) in
-            match AssetTarget.asset_source (shared) {
+            match f.source {
                 AssetSource.fetched url sum =>
                     String.beq url "https://example.test/x.woff2"
                     && String.beq sum "abc123"
-                    && String.beq (List.intercalate " " (path_strings outputs))
+                    && String.beq (List.intercalate " " (path_strings f.outputs))
                         "app/dist/x.woff2",
                 AssetSource.generated _ _ => false,
             }

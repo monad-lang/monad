@@ -38,8 +38,9 @@ use lib::types {
     show_identifier, show_name_path, term_peel,
 }
 use lib::typecheck::usage {
-    BinderUse, attribute_binder_types, collect_binder_uses_with_params,
-    ctor_name_set, shared_name_set,
+    BinderUse, attribute_binder_types, attribute_binder_views,
+    collect_binder_uses_with_params, ctor_name_set, shared_name_set,
+    view_name_set,
 }
 use lib::typecheck::type_kinds {
     TypeKinds, container_wraps_linear, is_linear_or_proof, is_proof_type,
@@ -243,8 +244,9 @@ def pi_codomain (t : Term) : Term :=
 #[partial]
 def check_def_body_view (kinds : TypeKinds) (scope : Scope) (ctors : HashMap String Bool) (borrows : HashMap String Bool) (d : Def) : List TypeError :=
     let us : List BinderUse :=
-        attribute_binder_types kinds scope
-            (collect_binder_uses_with_params d.params ctors borrows d.term) in
+        attribute_binder_views (view_name_set scope)
+            (attribute_binder_types kinds scope
+                (collect_binder_uses_with_params d.params ctors borrows d.term)) in
     check_binder_view_go kinds us
 
 #[partial]

@@ -471,3 +471,66 @@ def test_a_symbolic_split_at_zero_is_accepted : IO Bool := do {
     let diags <- check_source_diags src "slice_fits_split_zero";
     return (List.is_empty diags)
 }
+
+// ─── Phase E: the consuming-op guard ────────────────────────────────
+//
+// `plans/type-system/view-projection.md` §7. A `View A` claims "A is live at
+// this location"; the rule that makes the claim true is that a view may not
+// REACH an owning position. `BinderUse.view` is what the affine gate reads,
+// and Phase E is what SETS it: the provenance walk that used to
+// (`Shared.get`) died with that operation, so the classification is now a
+// TYPE test (`usage.mo`'s `view_name_set` / `is_view_type`) applied after
+// attribution (`attribute_binder_views`).
+//
+// Note the predicate is `#[opaque]` + a `View`-suffixed name, NOT
+// `#[linear]`: a `View` is `Copy` and so deliberately not linear, while
+// `MutView` is both. Getting that wrong makes the whole rule inert — which
+// it was, briefly, during this phase.
+
+/// The headline negative: a view stored into a list is an owning position.
+#[test]
+def test_a_view_stored_in_a_container_is_rejected : IO Bool := do {
+    let src : String :=
+        "use init::view {View}\n"
+        ++ "def bad (v : View I64) : List (View I64) :=\n"
+        ++ "  List.cons v List.empty\n";
+    let diags <- check_source_diags src "view_stored";
+    return (diags_contain "borrowed" diags)
+}
+
+/// ...and returning one hands the claim out of its extent, same rule.
+#[test]
+def test_a_view_returned_as_an_owner_is_rejected : IO Bool := do {
+    let src : String :=
+        "use init::view {View}\n"
+        ++ "def bad (v : View I64) (w : View I64) : Pair (View I64) (View I64) :=\n"
+        ++ "  Pair.pair v w\n";
+    let diags <- check_source_diags src "view_returned";
+    return (diags_contain "borrowed" diags)
+}
+
+/// The acceptance twin: READING a view is the whole point, so a view passed
+/// to a view-shaped parameter is fine. Without this the rule above would be
+/// satisfied by rejecting every use, which is not a rule.
+#[test]
+def test_reading_through_a_view_is_accepted : IO Bool := do {
+    let src : String :=
+        "use init::view {View, View.read}\n"
+        ++ "def good (v : View I64) : Bool :=\n"
+        ++ "  View.read v (fn x => I64.beq x 1)\n";
+    let diags <- check_source_diags src "view_read_ok";
+    return (List.is_empty diags)
+}
+
+/// A `MutView` is `#[linear]` as well as `#[opaque]`, so it must be caught
+/// by the same classification — the one attribute both view types share is
+/// what the predicate keys on.
+#[test]
+def test_a_mutview_stored_in_a_container_is_rejected : IO Bool := do {
+    let src : String :=
+        "use init::view {MutView}\n"
+        ++ "def bad (v : MutView I64) : List (MutView I64) :=\n"
+        ++ "  List.cons v List.empty\n";
+    let diags <- check_source_diags src "mutview_stored";
+    return (diags_contain "borrowed" diags)
+}

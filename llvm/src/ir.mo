@@ -4,6 +4,7 @@ use std::list {List.intercalate}
 use lib::strmap {str_map_empty, str_map_insert, str_map_lookup}
 // For the `HashMap` type itself, which the `loc_suffixes` field names.
 use std::map {HashMap}
+use init::view {View, View.read}
 use llvm::target {pointer_bits_of}
 
 pub type LLVMType {
@@ -1189,18 +1190,21 @@ def module_prefix_of (fn_name : String) : Option String :=
 /// function to.
 #[partial]
 def module_file_ref (file_refs : Shared (HashMap String I64)) (fn_name : String) : I64 :=
-    // The wrapper is matched once here to get a VIEW of the table; `Shared`'s
-    // `Copy` is what lets each caller read it.
+    // The wrapper is matched once here to get its VIEW of the table, then
+    // `View.read` hands the table to the lookup. A `HashMap` has no `Copy`, so
+    // this is the only lawful read: the view is never extracted and the
+    // wrapper's own `Copy` is what lets every caller repeat it.
     match file_refs {
-        Shared.of table =>
-            match module_prefix_of fn_name {
-                Option.some prefix =>
-                    match str_map_lookup prefix table {
-                        Option.some id => id,
-                        Option.none => 3,
-                    },
-                Option.none => 3,
-            },
+        Shared.of_view view =>
+            View.read view (fn table =>
+                match module_prefix_of fn_name {
+                    Option.some prefix =>
+                        match str_map_lookup prefix table {
+                            Option.some id => id,
+                            Option.none => 3,
+                        },
+                    Option.none => 3,
+                }),
     }
 
 /// The interned per-module file table: the lookup map, the rendered

@@ -414,6 +414,10 @@ fn fire_or_accumulate(
     } else if name.as_str() == "view_scope" {
       // `View.scope` applies its continuation, so it needs the evaluator.
       crate::core_native::view_scope(&args, globals, natives, cache)
+    } else if name.as_str() == "view_read" {
+      // `View.read` applies its continuation too, but returns the bare
+      // result rather than a `RawIO` action (`init/src/view.mo`).
+      crate::core_native::view_read(&args, globals, natives, cache)
     } else if name.as_str() == "view_update" {
       // `Ref.update` applies its function against the registry: the full
       // evaluator, exactly like `await_fiber`.

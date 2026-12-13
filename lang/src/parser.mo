@@ -9381,7 +9381,7 @@ def test_t_var_bound : Bool :=
                 Term.con _ => false, Term.sort _ => false, Term.hole => false,
                 Term.cubical _ => false,
                 Term.quote_ _ => false, Term.var_macro _ _ => false, Term.ctx _ _ => false,
-                Term.elim _ => false
+                Term.elim _ => false, Term.proj _ _ _ => false
             },
         fail _ => false
     }
@@ -9399,7 +9399,7 @@ def test_t_var_unbound : Bool :=
                 Term.con _ => false, Term.sort _ => false, Term.hole => false,
                 Term.cubical _ => false,
                 Term.quote_ _ => false, Term.var_macro _ _ => false, Term.ctx _ _ => false,
-                Term.elim _ => false
+                Term.elim _ => false, Term.proj _ _ _ => false
             },
         fail _ => false
     }
@@ -9421,7 +9421,7 @@ def test_t_var_shadow : Bool :=
                 Term.con _ => false, Term.sort _ => false, Term.hole => false,
                 Term.cubical _ => false,
                 Term.quote_ _ => false, Term.var_macro _ _ => false, Term.ctx _ _ => false,
-                Term.elim _ => false
+                Term.elim _ => false, Term.proj _ _ _ => false
             },
         fail _ => false
     }

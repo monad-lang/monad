@@ -2764,6 +2764,35 @@ pub fn view_scope(
   raw_io_wrap(natives, out)
 }
 
+/// `View.read (v : View A) (f : A -> B) : B` (`init/src/view.mo`).
+///
+/// `View.scope`'s shape minus the `Cell`: a view holds the payload's own
+/// word (`view_split_impl` returns the same word it was given), so applying
+/// the continuation here is "read the payload, hand it over". Unlike
+/// `view_scope` the result is the BARE `B` -- `View.read` is not an `IO`
+/// operation, so there is no `raw_io_wrap`.
+pub fn view_read(
+  args: &[Value],
+  globals: &crate::core_value::GlobalTable,
+  natives: &NativeTable,
+  cache: &mut crate::core_value::GlobalCache,
+) -> Result<Value, CoreEvalError> {
+  if args.len() < 2 {
+    return Err(CoreEvalError::NativeArgError(
+      "view_read needs 2 args".into(),
+    ));
+  }
+  let handle = extract_handle_id(&args[0])?;
+  let idx = view_slot(handle, "view_read")?;
+  let payload = views()?
+    .get(idx)
+    .and_then(|slot| slot.as_ref())
+    .cloned()
+    .ok_or_else(|| CoreEvalError::NativeArgError(format!("view_read: no such Cell {handle}")))?;
+  let f = args[1].clone();
+  crate::core_eval::apply(f, payload, globals, natives, cache)
+}
+
 /// `Ref.add_i64 (r : Ref I64) (delta : I64) : IO I64`.
 fn view_add_i64(args: &[Value], natives: &NativeTable) -> Result<Value, CoreEvalError> {
   if args.len() < 2 {
@@ -6121,6 +6150,38 @@ mod tests {
     // The same-word invariant the fused `get`/`set` lowerings rely on.
     let written = view_set(&[handle_value(handle), int(7)], &natives).unwrap();
     assert_eq!(extract_handle_id(&written).unwrap(), handle);
+  }
+
+  /// `view_read` is `View.scope`'s shape minus the `Cell` and minus the
+  /// `RawIO`: it applies its continuation to the payload and returns the
+  /// continuation's result BARE, where `view_scope` wraps it with
+  /// `raw_io_wrap`. That difference is the whole reason the reader exists —
+  /// a `Shared` over a non-`Copy` payload needs a plain `B` back, not an
+  /// `IO B` — so a silent regression to the wrapping form would change
+  /// every caller's type.
+  #[test]
+  fn test_view_read_returns_the_continuation_result_bare() {
+    let natives = test_natives();
+    let globals = crate::core_value::GlobalTable::new(vec![]);
+    let mut cache = crate::core_value::GlobalCache::new(0);
+
+    let created = view_new(&[int(41)], &natives).unwrap();
+    let handle = extract_handle_id(&created).unwrap();
+
+    // `fn x => 42` over whatever the view names: the body ignores its
+    // binder and answers a literal, so the returned value can only be the
+    // continuation's result. If `view_read` wrapped it as `RawIO.io 42` the
+    // assertion below would see a `Con`, not a `Lit`.
+    let f = Value::Closure {
+      body: std::sync::Arc::new(CoreIr::Lit(IrLit::Num(42, NumSuffix::I64))),
+      env: crate::core_value::Env::nil(),
+    };
+
+    let out = view_read(&[handle_value(handle), f], &globals, &natives, &mut cache).unwrap();
+    assert!(
+      matches!(out, Value::Lit(IrLit::Num(42, _))),
+      "view_read must return the bare continuation result, got {out:?}"
+    );
   }
 
   #[test]

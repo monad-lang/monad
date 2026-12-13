@@ -188,6 +188,37 @@ pub def View.call2 (v : View (A -> B -> C)) (a : A) (b : B) : C :=
 pub def View.call2v (v : View (A -> B -> C)) (a : View A) (b : B) : C :=
     view_call2v_raw v a b
 
+// ── Reading a view of a non-`Copy` VALUE ────────────────────────────
+//
+// A `Shared` (`init/src/shared.mo`) is `Copy` regardless of `A`, which is
+// exactly what lets a non-`Copy` payload such as a `BTreeMap` or a `HashMap`
+// travel through a recursion that reads it at every level. But a `Shared`
+// carries a `View`, and `View.clone` is `[Copy A]`-gated -- so without the
+// operation below, a `Shared (BTreeMap String Toml.Value)` can be MATCHED and
+// nothing more: the map inside it is unreachable.
+//
+// `View.read` is the read (`with` is a reserved keyword, so the name is
+// `read`). It is `View.scope`'s shape (hand the payload to a
+// continuation, return the continuation's result) minus the `Cell`, because a
+// view DOES hold the payload's own word. The continuation's result is a `B`,
+// so nothing of the payload escapes -- `A` appears only as the continuation's
+// parameter, and a `B` that mentions `A` is the caller's business, not a hole
+// this primitive opens.
+//
+// It is the same runtime function `View.scope` uses (`view_scope_impl`:
+// `apply_closure1_impl(f, cell->payload)`), so this adds NO runtime symbol and
+// no allocator path; the only difference is that the handle is a view, which is
+// the same word.
+
+#[native view_read]
+priv def view_read_raw (v : View A) (f : A -> B) : B
+
+/// Read a `View A` without extracting it: apply `f` to the payload and return
+/// `f`'s result. No `Copy A` is needed, because the payload is never
+/// duplicated or stored -- it is handed to `f` and dropped with the frame.
+pub def View.read (v : View A) (f : A -> B) : B :=
+    view_read_raw v f
+
 /// `View A` is `Copy` REGARDLESS of `A` (M6). Duplicating a read view copies
 /// the word and the availability fact, never the payload -- which is sound
 /// because a view cannot write and cannot extract.

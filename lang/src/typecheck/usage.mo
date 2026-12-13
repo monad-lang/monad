@@ -62,11 +62,12 @@ use lib::types {minor_bodies,
     binder_named_mult, has_attr, name_map_insert, name_map_values, show_identifier,
     show_name_path, term_peel,
 }
+use init::string {String.ends_with}
 use lib::scope {
     find_constructor_in_inductive, scope_data_empty, scope_find_all_inductives_by_constructor,
     scope_find_def_return_type, scope_globals,
 }
-use lib::typecheck::type_kinds {TypeKinds, mentions_linear_or_proof, type_kinds_empty}
+use lib::typecheck::type_kinds {TypeKinds, kind_head_name, last_segment, mentions_linear_or_proof, type_kinds_empty}
 use llvm::strmap {str_map_empty, str_map_insert, str_map_lookup}
 use std::map {HashMap}
 use std::list {}
@@ -458,6 +459,41 @@ pub def typ_is_function (t : Term) : Bool :=
         _ => false,
     }
 
+/// Does this binder's declared type make it a **view**, rather than the
+/// `Shared.get`-provenance walk above?
+///
+/// This is Phase E of `plans/type-system/view-projection.md` §7: the
+/// extent rule is a CONSUMING-OP GUARD on the owner, and to enforce it the
+/// checker has to know which binders are views. Provenance (`expr_is_view`)
+/// died with `Shared.get` — `Shared` no longer hands a payload out at all —
+/// but a `View A` is now a real type in scope, so the question "is this
+/// binder a view?" is a TYPE TEST, which is strictly simpler than the name
+/// test it replaces and robust to renaming.
+///
+/// `View`/`MutView` are `#[linear]`/`#[opaque]` in `init/src/view.mo`, so
+/// `is_view_type` keys on the head name. `kind_head_name` already peels
+/// `ctx` and application spines, so `View A` (a `Term.app`) resolves.
+///
+/// The `TypeKinds` sets do not carry `View`, because it is not linear or
+/// proof; the head-name test is therefore spelled against the shared name
+/// set's sibling, `view_name_set`, which `usage.mo` builds once and threads
+/// alongside `ctors`/`borrows`.
+pub def is_view_type (views : HashMap String Bool) (t : Term) : Bool :=
+    match kind_head_name t {
+        Option.some n => str_map_member n views,
+        Option.none => false,
+    }
+
+/// Is `name` a key of `set`? (`HashMap String Bool` is the shape
+/// `str_map_insert` builds for `ctors`/`borrows`; this is the membership
+/// read they already use, factored out so `is_view_type` does not repeat
+/// the `Option` dance.)
+pub def str_map_member (name : String) (set : HashMap String Bool) : Bool :=
+    match str_map_lookup name set {
+        Option.some _ => true,
+        Option.none => false,
+    }
+
 /// The head of an application spine, peeled of `ctx` wrappers.
 ///
 /// Needed because a multi-argument constructor is CURRIED: `List.cons x
@@ -498,6 +534,66 @@ def app_spine_head (t : Term) : Term :=
 pub def ctor_name_set (s : Scope) : HashMap String Bool :=
     let sd : ScopeData := scope_globals s in
     ctor_names_from_inds (name_map_values sd.inductives) str_map_empty
+
+/// The type names that make a binder a **view**: `opaque_rules.mo`'s
+/// `#[shared]`-style marker is gone, so this resolves the two view types by
+/// their declared attributes in scope rather than by spelling.
+///
+/// A type counts when it is `#[linear]` AND its head name ends in `View` —
+/// that is exactly `View`/`MutView` (`init/src/view.mo`), and keying on the
+/// ATTRIBUTE as well as the name is what keeps a user type called
+/// `Overview` out of it. The set holds every spelling a reference can
+/// render with, the same bare/dotted pair `ctor_name_set` registers.
+///
+/// Phase E of `plans/type-system/view-projection.md` §7: this set is what
+/// lets `is_view_type` answer "is this binder a view?" by TYPE, which is
+/// what the extent rule (a consuming-op guard on the owner) needs now that
+/// the `Shared.get` provenance walk has no subject.
+pub def view_name_set (s : Scope) : HashMap String Bool :=
+    let sd : ScopeData := scope_globals s in
+    view_names_from_inds (name_map_values sd.inductives) str_map_empty
+
+#[partial]
+def view_names_from_inds (inds : List Inductive) (acc : HashMap String Bool) : HashMap String Bool :=
+    match inds {
+        List.empty => acc,
+        List.cons ind rest =>
+            match ind {
+                Inductive.mk name _params _typ _ctors attrs _vis =>
+                    let bare : String := last_type_segment name.segments in
+                    let full : String := show_name_path name in
+                    if inductive_is_view attrs bare
+                    then view_names_from_inds rest
+                        (str_map_insert full true (str_map_insert bare true acc))
+                    else view_names_from_inds rest acc,
+            },
+    }
+
+/// The unqualified spelling of a type's path, as a `String` (`View` out of
+/// `init.view.View`). A local `String` walk rather than `last_segment`,
+/// which answers an `Identifier`.
+#[partial]
+def last_type_segment (segs : List Identifier) : String :=
+    match segs {
+        List.empty => "",
+        List.cons x rest =>
+            match rest {
+                List.empty => show_identifier x,
+                List.cons _ _ => last_type_segment rest,
+            },
+    }
+
+/// A name that names a view, AND the attribute that keeps a user's type out
+/// of the set.
+///
+/// The name half is `View`/`MutView`. The attribute half is `#[opaque]`, not
+/// `#[linear]`: a `View` is `Copy` and so is deliberately NOT linear (M6 —
+/// many read views may coexist), while `MutView` carries both. `#[opaque]`
+/// is the one both share, and it is also what makes the name test
+/// meaningful — a `View` is opaque precisely because its payload may not be
+/// extracted.
+def inductive_is_view (attrs : List Attribute) (name : String) : Bool :=
+    has_attr (Identifier.id "opaque") attrs && String.ends_with name "View"
 
 #[partial]
 def ctor_names_from_inds (inds : List Inductive) (acc : HashMap String Bool) : HashMap String Bool :=
@@ -2288,6 +2384,41 @@ def attribute_binder_types_go (kinds : TypeKinds) (s : Scope) (us : List BinderU
         List.empty => acc,
         List.cons u rest => attribute_binder_types_go kinds s rest (List.cons (attribute_one kinds s u) acc),
     }
+
+/// `attribute_binder_types`, and then mark the binders whose type IS a view.
+///
+/// This is Phase E's classification (`plans/type-system/view-projection.md`
+/// §7). `BinderUse.view` is what `affine.mo` reads to refuse a view escaping
+/// into an owning position, and what `dropck.mo` reads to refuse one a drop
+/// point; until now nothing set it for a `View`, because the only producer
+/// was the deleted `Shared.get` and the provenance walk that recognised it.
+///
+/// Marking AFTER attribution is what makes it a type test: a binder's type
+/// is often a hole until `attribute_one` recovers it from the initializer or
+/// the constructor field, so classifying earlier would miss exactly the
+/// binders that matter (`let v <- Cell.view c`).
+///
+/// It is a SEPARATE entry point rather than a change inside
+/// `attribute_binder_types` because marking a binder a view changes what
+/// the affine gate reports, and the attribution pass is also used by
+/// report-only paths that must stay exactly as measured.
+pub def attribute_binder_views (views : HashMap String Bool) (us : List BinderUse) : List BinderUse :=
+    List.reverse (attribute_binder_views_go views us List.empty)
+
+#[partial]
+def attribute_binder_views_go (views : HashMap String Bool) (us : List BinderUse) (acc : List BinderUse) : List BinderUse :=
+    match us {
+        List.empty => acc,
+        List.cons u rest =>
+            attribute_binder_views_go views rest (List.cons (mark_view views u) acc),
+    }
+
+/// One binder: a view when its (now attributed) type is one, or when it
+/// already was one — the provenance walk's answer is kept, never cleared.
+def mark_view (views : HashMap String Bool) (u : BinderUse) : BinderUse :=
+    if is_view_type views (BinderUse.typ u)
+    then { u with view := true }
+    else u
 
 /// One binder. A binder with a written type already carries its
 /// annotation and its declared multiplicity, and a `bk_match` binder is
