@@ -45,6 +45,13 @@ pub type PhiPair {
     mk (val : LLVMValue) (label : String),
 }
 
+/// The explicit duplicate, so `Clone (List PhiPair)` resolves: `show_phi`
+/// reads the pair list twice. `LLVMValue` is `Copy` and `String` is a shared
+/// immutable pointer, so a duplicate copies no data.
+pub instance Clone PhiPair {
+    def clone (p : PhiPair) : Pair PhiPair PhiPair := Pair.pair p p
+}
+
 pub type NativeOp {
     op_add, op_sub, op_mul, op_sdiv, op_eq, op_lt, op_gt, op_ne,
     op_file_exists, op_is_dir, op_string_hash,
@@ -259,6 +266,13 @@ pub struct DbgLoc {
 
 pub instance Copy DbgLoc {
     def copy (l : DbgLoc) : Pair DbgLoc DbgLoc := Pair.pair l l
+}
+
+/// The explicit duplicate, so `Clone (List DbgLoc)` resolves: `build_loc_nodes`
+/// splits its accumulator at one point and needs an owner per half. Both
+/// fields are `I64`, so a duplicate copies no data.
+pub instance Clone DbgLoc {
+    def clone (l : DbgLoc) : Pair DbgLoc DbgLoc := Pair.pair l l
 }
 
 /// Every `define` is emitted with LLVM's default `ccc`. A per-function

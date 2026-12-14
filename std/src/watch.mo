@@ -169,6 +169,13 @@ pub instance Copy WatchEvent {
     def copy (e : WatchEvent) : Pair WatchEvent WatchEvent := Pair.pair e e
 }
 
+/// The explicit duplicate, so `Clone (List WatchEvent)` resolves: the drain
+/// loop reads one batch at several points and needs an owner per read. Every
+/// field is an `I64` or a `Copy` `String`, so a duplicate copies no data.
+pub instance Clone WatchEvent {
+    def clone (e : WatchEvent) : Pair WatchEvent WatchEvent := Pair.pair e e
+}
+
 /// Whether `mask` carries `bit`.
 pub def WatchEvent.has (e : WatchEvent) (bit : I64) : Bool :=
     Bool.not (U32.beq (U32.and (I64.to_u32 e.mask) (I64.to_u32 bit)) 0u32)
