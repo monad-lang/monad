@@ -25,6 +25,7 @@ runtime
 build
 eval
 motes/clap
+motes/contract
 motes/fmt
 motes/json
 motes/log
