@@ -99,14 +99,21 @@ workspace = true
 workspace = true
 
 # `monad contract`: read, render or check a compiled artifact's `monad_contract_v1`
-# (`plans/implementations/abi-contract.md` Phase 4's producer half, given the CLI
-# surface the reader half never had).
+# (`plans/implementations/abi-contract.md` Phase 1).
 #
 # An edge from THIS mote and NOT from `lang`: a contract is a tool over a
 # FINISHED artifact, not a compiler stage -- `monad check` must not gain an
 # `dlopen` just to validate a `.so`. The `contract` mote itself is pure (shape
-# algebra and a text parser); the artifact path below uses `std::dl` directly, so
+# algebra and a text parser); the artifact path uses `std::dl` directly, so
 # neither `motes/dl`'s typed surface nor its loader state machine rides in.
+#
+# Gated by the `contract` feature, and that gate is NOT optional: `--artifact`
+# reaches `std::dl`, whose natives (`dl_library_is_null`, `dl_call0_s`,
+# `ptr_is_null`, ...) are in this tree but not yet in a published nightly. Without
+# the gate rung 1 of the bootstrap ladder cannot compile the tree at all, because
+# the PINNED nightly's `codegen` predates that wiring. `bootstrap/next-features.txt`
+# carries `cli/contract` until a nightly lands with it, which is the documented
+# two-step rollout for exactly this case.
 [dependencies.contract]
 workspace = true
 
@@ -116,6 +123,7 @@ workspace = true
 #     MONAD_FEATURES="not cli/default" monad build cli # a bare compiler
 #     MONAD_FEATURES="not cli/lsp" monad build cli     # no editor server
 #     MONAD_FEATURES="not cli/linter" monad build cli   # no `monad lint`
+#     MONAD_FEATURES="not cli/contract" monad build cli # no `monad contract`
 #
 # A feature here gates a `use` plus the subcommand's dispatch arm, so an
 # unbuilt subcommand does not merely fail at runtime -- its module is never
@@ -132,6 +140,7 @@ default = ["doc", "lsp", "linter"]
 doc = []
 lsp = []
 linter = []
+contract = []
 
 # Affine-by-default migration exception (measured 2026-10-22).
 # Delete this table when the mote reaches zero violations; the default

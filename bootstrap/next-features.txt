@@ -31,3 +31,22 @@ ffi_example/buf-param
 # (`implementations/efficient-nat-string-bytearray.md` Phase 5,
 # `#[repr(BigNat)]`), never in a definition's body, so no flag is needed to
 # express it and none exists.
+
+# `monad contract` (cli/contract): the subcommand reads a `.so`'s contract through
+# `std::dl`, whose natives (`dl_library_is_null`, `dl_sym_is_null`, `dl_call0_s`,
+# `ptr_is_null`, ...) are in this tree's `codegen/src/natives.mo` and
+# `runtime/src/runtime_core.c` but NOT in a published nightly. `std/src/dl.mo` is
+# new on this branch, so the pinned nightly's codegen predates its wiring: without
+# the gate, rung 1 cannot compile the tree at all.
+#
+# `contract` is NOT in `cli/default`, and that is the gate rather than an
+# oversight: `bootstrap_next.mo`'s rung 1 runs `scripts/build-self-hosted.sh` with
+# `MONAD_FEATURES=` EMPTY, and `CfgEnv.for_mote` (`lang/src/cfg.mo`) includes
+# `default` for an empty spec -- so a feature listed under `default` is ON in rung
+# 1 and would hit the unwired natives there too. Leaving it out means rung 1 is
+# clean and rung 2 (which sets `MONAD_FEATURES` to this file's list) is the turn
+# that proves the subcommand compiles and links with them present.
+#
+# When a nightly carries the wiring, delete this line and add `contract` to
+# `cli/mote.toml`'s `default`.
+cli/contract

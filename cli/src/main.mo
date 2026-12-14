@@ -89,6 +89,14 @@ use codegen::test_driver {compile_loaded_modules_to_test_ir, is_no_tests_error, 
 // wildcard is required because the derive's defs (`decode_command`) are
 // macro-generated and a named import of one does not resolve self-hosted
 // (motes/weaver/src/main.mo records the same constraint).
+// `monad contract`'s implementation, gated on the `contract` feature. The gate is
+// not about binary size here -- it is about the BOOTSTRAP LADDER: this module
+// reaches `std::dl`, whose natives are in this tree but not yet in a published
+// nightly, and rung 1 compiles the tree with the PINNED nightly. Without the gate
+// rung 1 fails on the natives it cannot wire (`cli/mote.toml` records the same
+// fact beside the dependency, and `bootstrap/next-features.txt` carries
+// `cli/contract` until a nightly lands with them).
+#[cfg {feature := "contract"}]
 use lib::contract_cmd {Source, run}
 use lib::cli {*}
 use lib::cli_spec {*}
@@ -3998,8 +4006,13 @@ def Command.dispatch (cmd : Command) : IO I64 :=
         // A field pattern for the same reason as `Command.lint` above: the
         // variant's parameters are NAMED, so a four-wide positional pattern is
         // the style ratchet's `wide_positional_pattern_violation`.
+        //
+        // The arm itself is unguarded and the two `run_contract_cmd` defs below
+        // carry the gate, exactly as `Command.doc`/`Command.lint` do: the spec is
+        // one declaration and the help text must not depend on the build, so an
+        // arm that vanished without its feature would be a non-exhaustive match.
         Command.contract { path, artifact, expect, explain } =>
-            run path (Source.of_flag artifact) expect explain,
+            run_contract_cmd path (contract_source_of artifact) expect explain,
         Command.print_targets => run_print_targets,
         Command.lsp => run_lsp,
         Command.version => do {
@@ -4050,7 +4063,45 @@ def run_kernels
     }
 }
 
-/// Write a probe per ready kernel when `--probe-dir` was given.
+/// Whether `monad contract` reads a saved text file or a `.so`.
+///
+/// UNGATED and duplicated here rather than reusing `contract_cmd.Source`: this is
+/// the one thing the dispatch arm needs from the gated module, and a four-line
+/// local type keeps the arm identical in both builds (the gate then lives only on
+/// the two `run_contract_cmd` defs, which is the shape `run_doc`/`run_lint` use).
+type ContractSource {
+    contract_source_text,
+    contract_source_artifact,
+}
+
+def contract_source_of (artifact : Bool) : ContractSource :=
+    if artifact then ContractSource.contract_source_artifact
+    else ContractSource.contract_source_text
+
+/// With the `contract` feature: hand off to the module that owns the work.
+#[cfg {feature := "contract"}]
+def run_contract_cmd (path : String) (source : ContractSource) (expect : Option String)
+    (explain : Bool) : IO I64 :=
+    run path (Source.of_flag (contract_source_is_artifact source)) expect explain
+
+/// `ContractSource`'s artifact flag, back as the `Bool` `Source.of_flag` takes.
+def contract_source_is_artifact (s : ContractSource) : Bool := match s {
+    ContractSource.contract_source_artifact => true,
+    ContractSource.contract_source_text => false,
+}
+
+/// WITHOUT the feature there is no `contract_cmd` module, so the answer is the
+/// same message the other gated subcommands give. `Pair`-packing the arguments
+/// keeps this def's shape identical to the gated twin, so the arm above compiles
+/// the same either way.
+#[cfg [not {feature := "contract"}]]
+def run_contract_cmd (path : String) (source : ContractSource) (expect : Option String)
+    (explain : Bool) : IO I64 := do {
+    let _ignored : Pair (String) (Pair ContractSource (Pair (Option String) Bool)) :=
+        Pair.pair path (Pair.pair source (Pair.pair expect explain));
+    unavailable_subcommand "contract" "contract"
+}
+
 def write_kernel_probes (dir : Option String) (plans : List KernelPlan) : IO Unit := match dir {
     Option.none => IO.pure Unit.unit,
     Option.some d => write_kernel_probes_go d plans,
