@@ -42,9 +42,13 @@ def div_with_text : Document :=
         0i64
 
 /// A two-attribute list, for a `set_attrs`.
+///
+/// Through `Attr.of_value` rather than a bare record literal in `List.cons`'s argument: a
+/// record literal there does not get its type from the expected `List Attr` and is read as a
+/// field pattern on `List.cons` (AGENTS.md's "bare struct literals in argument position").
 def class_and_id : List Attr :=
-    List.cons { name := "class", value := Option.some "big" }
-        (List.cons { name := "id", value := Option.some "main" } List.empty)
+    List.cons (Attr.of_value "class" (Option.some "big"))
+        (List.cons (Attr.of_value "id" (Option.some "main")) List.empty)
 
 /// `n` slots, so a test can assert a length without a `List.length` import dance.
 def node_count (d : Document) : I64 :=
