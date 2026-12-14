@@ -40,6 +40,25 @@
 #
 # Callers keep their existing shape: `monad_develop -c scripts/thing.sh` in
 # place of `nix develop -c scripts/thing.sh`.
+#
+# THE SECOND MECHANISM, added after the first was measured insufficient.
+# Bounding alone does not make progress when EVERY attempt lands inside the
+# stall window, and run 49384853371 showed exactly that: the install step and
+# the static gate both succeeded, then the first dynamic gate stalled on all
+# three attempts (21:33, 21:48, 22:03) and the job died at 22:03 with exit 124.
+#
+# So `monad_develop_all` runs SEVERAL commands inside ONE `nix develop`. The
+# flake is evaluated once per CALL rather than once per step, which is the
+# quantity that was actually hurting: `affine-closure-gates` made four
+# separate calls and so had four independent chances to land in a stall
+# window. One call has one. It also means a stall is paid once, at a known
+# point, instead of being rediscovered after each gate.
+#
+# The commands run under `bash -euo pipefail` so a failing gate stops the
+# block exactly as a failing step would. Per-gate results are still legible in
+# the log because each script prints its own `ok:`/diagnostics lines; what is
+# lost is only the per-step pass/fail badge in the GitHub UI, which is worth
+# trading for a job that can complete at all.
 
 # Bounds. 900s is ~8x the warm figure for the slowest consumer measured
 # (`check-monad-tests.sh`'s first `nix develop` is 6s warm, and the whole
@@ -112,4 +131,20 @@ monad_develop() {
     echo "monad_develop: attempt $attempt stalled on the flake tarball cache (status $rc); retrying" >&2
     attempt=$((attempt + 1))
   done
+}
+
+# Run every argument as one command inside a SINGLE `nix develop`, under
+# `bash -euo pipefail`. See "THE SECOND MECHANISM" above for why one call is
+# the point rather than an optimisation.
+monad_develop_all() {
+  local args=()
+  local cmd
+  for cmd in "$@"; do
+    args+=("$cmd")
+  done
+  # `-c bash -euo pipefail -c '<joined>'` -- the outer `-c` is nix develop's,
+  # the inner one is bash's. `set -e` inside makes the first failing command
+  # abort the block, which is the property the step split used to give us.
+  monad_develop -c bash -euo pipefail -c "$(printf '%s
+' "${args[@]}")"
 }

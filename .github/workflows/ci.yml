@@ -521,43 +521,37 @@ jobs:
           monad_develop --no-pure-eval --accept-flake-config \
             --profile "$HOME/.monad-ci-devshell" -c scripts/monadup default
 
-      # A4's cheap half (plans/bootstrapping/ownership-regions-memory.md):
-      # no compiler-closure mote may regain `[affine] mode = "warn"`. It needs
-      # no compiler, but it does need the dev shell's `awk`/`grep`.
-      - name: Affine closure gate (static)
+      # ALL THREE GATES IN ONE `nix develop`. They were three steps and so
+      # three independent flake evaluations; run 49384853371 showed the cost:
+      # the install and this block's first gate were fine, then the next gate
+      # stalled on all three bounded attempts (21:33, 21:48, 22:03) and the job
+      # died with exit 124. One call is one evaluation, so one exposure.
+      #
+      # `monad_develop_all` runs them under `bash -euo pipefail`, so the first
+      # failing gate still aborts -- the ordering guarantee the step split
+      # gave. Each script prints its own `ok:`/diagnostic lines, so a failure
+      # is still attributable; only the per-step badge in the UI is lost.
+      #
+      # A4 (plans/bootstrapping/ownership-regions-memory.md) has two halves:
+      #   1. static: no compiler-closure mote may regain `[affine] mode="warn"`.
+      #      Needs no compiler, but needs the dev shell's `awk`/`grep`.
+      #   2. dynamic: this checkout's compiler must report zero affine
+      #      diagnostics over the promoted motes, and so must the latest
+      #      nightly (allowlisted motes are ignored in that second view: they
+      #      are still migrating). `--no-commit-check` because the action built
+      #      the binary FROM this checkout, and GitHub checks out the PR merge
+      #      ref, whose abbreviated hash can differ from the one embedded.
+      #      `--affine-only` on the nightly view because the nightly lags main,
+      #      so a construct main gained after it was published is a non-affine
+      #      error there; whether the nightly builds the tree is
+      #      ci-self-compile.sh's question.
+      - name: Affine closure gates (one dev shell)
         run: |
           source scripts/lib/nix-develop.sh
-          monad_develop "$HOME/.monad-ci-devshell" -c scripts/check-affine-closure.sh --static
-
-      # A4's acceptance half: this checkout's compiler must report zero affine
-      # diagnostics over the promoted motes. `.#monad` is that compiler (the
-      # pinned nightly's rung 1 plus this commit), so the verdict is about the
-      # tree, not about which host built it; the latest nightly's own view is
-      # the next step. `--no-commit-check`: the action built this binary FROM
-      # this checkout, and GitHub checks out the PR merge ref, whose abbreviated
-      # hash can differ from the one the build embedded (observed: binary
-      # `0bc46db`, HEAD `0bc46db5`).
-      - name: Affine closure gate (tree-built checker)
-        run: |
-          source scripts/lib/nix-develop.sh
-          monad_develop "$HOME/.monad-ci-devshell" -c \
-            scripts/check-affine-closure.sh --dynamic "$MONAD_CI_BIN" --promoted-only \
-              --no-commit-check
-
-      # The latest nightly must also accept the promoted motes under the
-      # affine rule, or the next self-compile fails. Allowlisted motes are
-      # ignored here: they are still migrating and their diagnostics may
-      # legitimately differ between the two checkers while their table keeps
-      # them warnings. `--affine-only`: the nightly lags main, so a construct
-      # main gained after it was published is a non-affine error there;
-      # whether the nightly builds the tree is ci-self-compile.sh's question.
-      - name: Affine closure gate (latest nightly's view)
-        run: |
-          source scripts/lib/nix-develop.sh
-          monad_develop "$HOME/.monad-ci-devshell" -c \
-            scripts/check-affine-closure.sh --dynamic \
-                 "${MONAD_HOME:-$HOME/.monad}/bin/monad" \
-                 --promoted-only --no-commit-check --affine-only
+          monad_develop_all \
+            "scripts/check-affine-closure.sh --static" \
+            "scripts/check-affine-closure.sh --dynamic \"$MONAD_CI_BIN\" --promoted-only --no-commit-check" \
+            "scripts/check-affine-closure.sh --dynamic \"\${MONAD_HOME:-\$HOME/.monad}/bin/monad\" --promoted-only --no-commit-check --affine-only"
 
       # The CORPUS TEST SWEEP is the separate `corpus-sweep` job below, NOT a
       # step here. This job's own gates already consume ~49 of its 60
