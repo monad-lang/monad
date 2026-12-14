@@ -123,13 +123,12 @@ def every_page_reaches_the_stylesheet (base : String) : Bool :=
     let pages : List Built :=
         List.append (DocRender.mote_site cfg base mote)
             [DocRender.hub_page cfg base [hub_mote]] in
-    // `pages` is read twice (its length, then every entry) and a `List` has
-    // no `Copy`, so buy the second owner with `Clone.clone`.
-    match Clone.clone pages {
-        Pair.pair to_count to_scan =>
-            Bool.and (I64.beq (List.length to_count) 4)
-                (List.all (fn (b : Built) => reaches_stylesheet css b) to_scan),
-    }
+    // `pages` is read twice (its length, then every entry). Those are READS,
+    // not a second owner, so a `Shared` handle is the honest tool: `Clone` is
+    // for a caller that needs two owners, and `Built` has no instance.
+    let shared : Shared (List Built) := Shared.of pages in
+    Bool.and (I64.beq (List.length (Shared.read shared (fn ps => ps))) 4)
+        (List.all (fn (b : Built) => reaches_stylesheet css b) (Shared.read shared (fn ps => ps)))
 
 def first_path (b : Built) : String :=
     match b {

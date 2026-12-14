@@ -92,6 +92,17 @@ pub instance Copy Cli.ArgValue {
     def copy (v : Cli.ArgValue) : Pair Cli.ArgValue Cli.ArgValue := Pair.pair v v
 }
 
+/// The explicit duplicate, for a caller that needs a second OWNER of the list
+/// rather than a read. `Copy` above is a shallow alias of one value; this is
+/// what `Clone (List Cli.ArgValue)` dispatches through, and `Cli.finish` needs
+/// both owners because it runs the checks on one and records the other.
+/// Both fields are `String`, so a duplicate shares the immutable pointer and
+/// copies no character data.
+pub instance Clone Cli.ArgValue {
+    def clone (v : Cli.ArgValue) : Pair Cli.ArgValue Cli.ArgValue :=
+        Pair.pair v v
+}
+
 /// A successfully parsed command line. `name` is the selected command
 /// (the top-level command for a flags-only spec, the subcommand's name for
 /// an ADT).
