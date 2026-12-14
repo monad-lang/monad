@@ -223,7 +223,7 @@ def List.intercalate_rest (sep : String) (xs : List String) : String :=
 /// Drop later duplicates, keeping the first occurrence (left-biased).
 /// Replaces `union_ids`/`dedup_idents`/`dedup_funcs_by_name`.
 ///
-pub def List.dedup_by {A : Type} (eq : A -> A -> Bool) (xs : List A) : List A :=
+pub def List.dedup_by [Clone A] {A : Type} (eq : A -> A -> Bool) (xs : List A) : List A :=
     // The predicate travels as a `Shared` because the membership test reads it
     // once per element. Reading it does NOT extract the closure: the view is
     // CALLED (`View.call2`), which needs no `Copy` — so a function type, which
@@ -232,7 +232,7 @@ pub def List.dedup_by {A : Type} (eq : A -> A -> Bool) (xs : List A) : List A :=
 
 /// `seen` is OWNED and threaded: the membership test reads it through a local
 /// alias, then the element is consed onto it and the new list passed on.
-def List.dedup_by_go {A : Type} (eq : Shared (A -> A -> Bool)) (xs : List A) (seen : List A) : List A :=
+def List.dedup_by_go [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (xs : List A) (seen : List A) : List A :=
     match xs {
         List.empty => List.empty,
         // Both recursive calls below need an owner of `seen`, and a `List` has no
@@ -248,7 +248,7 @@ def List.dedup_by_go {A : Type} (eq : Shared (A -> A -> Bool)) (xs : List A) (se
 /// the closure without extracting it — so a function type needs no `Copy` and
 /// the view is never duplicated.
 #[terminating]
-def List.dedup_one {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : List A)
+def List.dedup_one [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : List A)
     (seen : List A) : List A :=
     let src := a in
     let sh := seen in
@@ -257,7 +257,7 @@ def List.dedup_one {A : Type} (eq : Shared (A -> A -> Bool)) (a : A) (tail : Lis
 
 /// The branch of `dedup_one`; `dup` is already decided and `src` is the owner.
 #[terminating]
-def List.dedup_decide {A : Type} (eq : Shared (A -> A -> Bool)) (dup : Bool)
+def List.dedup_decide [Clone A] {A : Type} (eq : Shared (A -> A -> Bool)) (dup : Bool)
     (tail : List A) (seen : List A) (src : A) : List A :=
     if dup
     then List.dedup_by_go eq tail seen

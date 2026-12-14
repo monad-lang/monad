@@ -17,6 +17,14 @@ pub instance Copy Path {
     def copy (p : Path) : Pair Path Path := Pair.pair p p
 }
 
+/// The explicit duplicate, so `Clone (List Path)` and
+/// `Clone (List (Pair I64 Path))` resolve -- the watch code holds directory
+/// lists at two points and needs an owner per read. A `Path` is a `String`
+/// wrapper, so a duplicate is a pointer copy.
+pub instance Clone Path {
+    def clone (p : Path) : Pair Path Path := Pair.pair p p
+}
+
 /// The validating smart constructor -- the ONLY sanctioned way to build
 /// a `Path` from an arbitrary/external string (CLI argv, a hardcoded
 /// literal, ...). Rejects the empty string: an empty path is never a

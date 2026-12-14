@@ -282,14 +282,18 @@ def IO.buf_bytes_result (b : ByteBuf) : IO (Result StreamError (List U8)) := do 
 }
 
 def IO.gather_bytes (bufs : List ByteBuf) : IO (Result StreamError (List U8)) :=
-    // Measured and then walked: a `List` has no `Copy`, so take two owners.
-    match Clone.clone bufs {
-        Pair.pair measured walked => do {
-            let dst <- ByteBuf.alloc (IO.total_length measured);
-            let dst2 <- IO.copy_chunks dst 0 walked;
-            IO.buf_bytes_result dst2
-        },
-    }
+    // Two passes are needed (the size, then the copy), and a `List ByteBuf`
+    // has no `Clone` -- a `ByteBuf` is mutable, so it deliberately has none.
+    // The list is therefore named ONCE and the pass that consumes it receives
+    // it as its own parameter; `IO.total_length` only READS each chunk.
+    let all := bufs in
+    IO.gather_bytes_sized (IO.total_length all) all
+
+def IO.gather_bytes_sized (dst_size : I64) (bufs : List ByteBuf) : IO (Result StreamError (List U8)) := do {
+    let dst <- ByteBuf.alloc dst_size;
+    let dst2 <- IO.copy_chunks dst 0 bufs;
+    IO.buf_bytes_result dst2
+}
 
 def IO.read_opened (opened : Result StreamError FdStream) : IO (Result StreamError String) :=
     match opened {

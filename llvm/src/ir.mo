@@ -876,6 +876,15 @@ pub instance Copy DbgFuncRefs {
     def copy (r : DbgFuncRefs) : Pair DbgFuncRefs DbgFuncRefs := Pair.pair r r
 }
 
+/// The explicit duplicate, so `Clone (List (Pair String DbgFuncRefs))`
+/// resolves: `emit_functions_go` reads the table for one function and carries
+/// it into the recursion, and needs an owner per use. The identity body is
+/// honest for the same reason `Copy`'s is -- the `HashMap` is persistent, so
+/// an alias is a duplicate, and both `String` fields are immutable pointers.
+pub instance Clone DbgFuncRefs {
+    def clone (r : DbgFuncRefs) : Pair DbgFuncRefs DbgFuncRefs := Pair.pair r r
+}
+
 /// A location's key in `loc_suffixes`. Line and column together, because
 /// two constructs on one line are two positions.
 #[partial]
