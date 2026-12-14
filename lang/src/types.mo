@@ -44,6 +44,14 @@ pub instance Copy Identifier {
     def copy (a : Identifier) : Pair Identifier Identifier := Pair.pair a a
 }
 
+/// The explicit duplicate, so `Clone (List Identifier)` resolves --
+/// `ModulePath`'s own `Copy` rebuilds its segment list through `Clone.clone`.
+/// An `Identifier` is an immutable `String` wrapper, so a duplicate is a
+/// pointer copy, exactly as `Copy`'s is.
+pub instance Clone Identifier {
+    def clone (a : Identifier) : Pair Identifier Identifier := Pair.pair a a
+}
+
 pub instance BEq Identifier {
     def beq (a b : Identifier) : Bool := id_eq a b
 }
