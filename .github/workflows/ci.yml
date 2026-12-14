@@ -485,8 +485,25 @@ jobs:
     # The static gate is seconds; both dynamic runs are `--promoted-only`
     # (the full closure run is a local/periodic acceptance step -- it checks
     # ~145k lines in one process and was OOM-killed on a runner at 76
-    # minutes). 60 keeps headroom for a loaded runner.
-    timeout-minutes: 60
+    # minutes).
+    #
+    # MEASURED, 2026-12-14 (run 49349577102) -- this is no longer a flake
+    # number, it is a fit problem. With the flake stalls gone (zero
+    # `stalled on the flake` lines in that run; the wrapper from #365 works),
+    # the job ran out of budget on honest work:
+    #
+    #   18:29:53  dynamic gate A (tree-built checker) START
+    #   18:59:42  dynamic gate A END                  <- 30 minutes
+    #   18:59:43  dynamic gate B (latest nightly) START
+    #   19:28:40  CANCELLED at the 60-minute cap      <- 29 minutes into gate B
+    #
+    # Two ~30-minute gates plus the dev-shell steps cannot fit in 60. The
+    # margin was masked for months by the stall, which failed earlier and
+    # looked like the same thing. 120 gives each dynamic gate its measured 30
+    # minutes with room for a loaded runner; it is still under the 76-minute
+    # figure at which the FULL (non-promoted) run was OOM-killed, because that
+    # run is not what this timeout covers.
+    timeout-minutes: 120
     steps:
       # Full history still needed for the nightly-view run's own checks.
       - uses: actions/checkout@v5
