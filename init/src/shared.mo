@@ -68,6 +68,20 @@ pub def Shared.of (a : A) : Shared A :=
 pub def Shared.wrap (v : View A) : Shared A :=
     Shared.of_view v
 
+/// Read a `Shared` payload WITHOUT extracting it: hand `f` the payload and
+/// return `f`'s result.
+///
+/// This is the general read, and the one a non-`Copy` payload needs. `Shared`
+/// wraps a `View`, and a `View` is `#[opaque]`, so no arm can name the payload
+/// as an owner; `View.clone` is the other read but it is `[Copy A]`-gated, and
+/// a `List`, a map or a `Markdown.Document` has no `Copy`. `View.read` never
+/// duplicates the payload -- it is passed to `f` and dropped with the frame --
+/// which is what makes reading one lawful however many times it happens.
+pub def Shared.read (s : Shared A) (f : A -> B) : B :=
+    match s {
+        Shared.of_view view => View.read view f,
+    }
+
 #[test]
 def test_shared_holds_a_payload : Bool :=
     match Shared.of 7 { Shared.of_view _v => true }

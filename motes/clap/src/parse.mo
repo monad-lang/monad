@@ -5,6 +5,7 @@
 /// while this parser is the strict, typed one new CLIs use.
 use std::list {}
 use std::io {IO.write_stderr}
+use init::view {View, View.read}
 use lib::spec {
     Cli.ArgKind, Cli.ArgSpec, Cli.ArgValue, Cli.ArgValueType, Cli.CommandSpec,
     Cli.ParseResult, Cli.Parsed, Cli.arg_value, Cli.digit_of, Cli.parse_i64,
@@ -276,48 +277,55 @@ pub def Cli.short_claimed (spec : Cli.CommandSpec) (short : String) : Bool :=
 
 #[partial]
 pub def Cli.check_required_options (args : List Cli.ArgSpec) (options : Shared (List Cli.ArgValue)) : Option String :=
-    let opts : List Cli.ArgValue := shared_view_val options in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
-            if Cli.same_kind Cli.ArgKind.arg_option a.kind && a.required && Bool.not (Cli.has_option_in a.long opts)
-            then Option.some (String.concat "missing required option '--" (String.concat a.long "'"))
-            else Cli.check_required_options rest options,
+            Cli.with_shared options (fn opts =>
+                if Cli.same_kind Cli.ArgKind.arg_option a.kind && a.required && Bool.not (Cli.has_option_in a.long opts)
+                then Option.some (String.concat "missing required option '--" (String.concat a.long "'"))
+                else Cli.check_required_options rest options),
     }
 
 #[partial]
 pub def Cli.required_positional_after
     (i : I64) (args : List Cli.ArgSpec) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := shared_view_val positionals in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
-            if Cli.same_kind Cli.ArgKind.arg_positional a.kind
-            then
-                if a.multiple
-                then Option.none
-                else if a.required && Bool.not (I64.lt i (List.length poss))
-                    then Option.some (String.concat "missing required argument '<" (String.concat a.long ">'"))
-                    else Cli.required_positional_after (I64.add i 1) rest positionals
-            else Cli.required_positional_after i rest positionals,
+            Cli.with_shared positionals (fn poss =>
+                if Cli.same_kind Cli.ArgKind.arg_positional a.kind
+                then
+                    if a.multiple
+                    then Option.none
+                    else if a.required && Bool.not (I64.lt i (List.length poss))
+                        then Option.some (String.concat "missing required argument '<" (String.concat a.long ">'"))
+                        else Cli.required_positional_after (I64.add i 1) rest positionals
+                else Cli.required_positional_after i rest positionals),
     }
 
 #[partial]
-/// Read the payload of a `Shared` wrapper as a view. `Shared` is a plain
-/// inductive whose `Copy` is unconditional; matching it views the payload
-/// rather than duplicating it. (`Shared.get` no longer exists.)
-def shared_view_val {A : Type} (h : Shared A) : A := match h { Shared.of v => v }
+/// Read a `Shared` payload through `View.read`.
+///
+/// `Shared` wraps a `View`, not an owner: its constructor is `of_view` and its
+/// one field is a `View A`. A `View` cannot be extracted (`#[opaque]`), so the
+/// payload is read by handing it to a continuation. `View.clone` is the other
+/// read, but it is `[Copy A]`-gated and `List Cli.ArgValue` has no `Copy`, so
+/// `View.read` -- which never duplicates the payload -- is the only route here.
+pub def Cli.with_shared {A : Type} {B : Type} (h : Shared A) (f : A -> B) : B :=
+    match h {
+        Shared.of_view view => View.read view f,
+    }
 
 pub def Cli.check_i64_options (args : List Cli.ArgSpec) (options : Shared (List Cli.ArgValue)) : Option String :=
-    let opts : List Cli.ArgValue := shared_view_val options in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
             if Cli.same_kind Cli.ArgKind.arg_option a.kind && Cli.same_value_type Cli.ArgValueType.arg_i64 a.value_type
-            then match Cli.first_bad_i64 a.long opts {
-                Option.some v => Option.some (String.concat "invalid value '" (String.concat v (String.concat "' for '--" (String.concat a.long "': expected an integer")))),
-                Option.none => Cli.check_i64_options rest options,
-            }
+            then Cli.with_shared options (fn opts =>
+                match Cli.first_bad_i64 a.long opts {
+                    Option.some v => Option.some (String.concat "invalid value '" (String.concat v (String.concat "' for '--" (String.concat a.long "': expected an integer")))),
+                    Option.none => Cli.check_i64_options rest options,
+                })
             else Cli.check_i64_options rest options,
     }
 
@@ -337,23 +345,22 @@ pub def Cli.first_bad_i64 (name : String) (options : List Cli.ArgValue) : Option
 #[partial]
 pub def Cli.check_i64_range
     (i : I64) (long : String) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := shared_view_val positionals in
-    match Cli.nth_positional i poss {
-        Option.none => Option.none,
-        Option.some x =>
-            let pv : Cli.ArgValue := x in
-            match Cli.parse_i64 pv.value {
-                Option.some _ => Cli.check_i64_range (I64.add i 1) long positionals,
-                Option.none => Option.some
-                    (String.concat "invalid value '" (String.concat pv.value
-                        (String.concat "' for '<" (String.concat long ">': expected an integer")))),
-            },
-    }
+    Cli.with_shared positionals (fn poss =>
+        match Cli.nth_positional i poss {
+            Option.none => Option.none,
+            Option.some x =>
+                let pv : Cli.ArgValue := x in
+                match Cli.parse_i64 pv.value {
+                    Option.some _ => Cli.check_i64_range (I64.add i 1) long positionals,
+                    Option.none => Option.some
+                        (String.concat "invalid value '" (String.concat pv.value
+                            (String.concat "' for '<" (String.concat long ">': expected an integer")))),
+                },
+        })
 
 #[partial]
 pub def Cli.check_i64_positionals_after
     (i : I64) (args : List Cli.ArgSpec) (positionals : Shared (List Cli.ArgValue)) : Option String :=
-    let poss : List Cli.ArgValue := shared_view_val positionals in
     match args {
         List.empty => Option.none,
         List.cons a rest =>
@@ -366,17 +373,18 @@ pub def Cli.check_i64_positionals_after
                     else Option.none
                 else
                     if Cli.same_value_type Cli.ArgValueType.arg_i64 a.value_type
-                    then match Cli.nth_positional i poss {
-                        Option.some x =>
-                            let pv : Cli.ArgValue := x in
-                            match Cli.parse_i64 pv.value {
-                                Option.some _ => Cli.check_i64_positionals_after (I64.add i 1) rest positionals,
-                                Option.none => Option.some
-                                    (String.concat "invalid value '" (String.concat pv.value
-                                        (String.concat "' for '<" (String.concat a.long ">': expected an integer")))),
-                            },
-                        Option.none => Option.none,
-                    }
+                    then Cli.with_shared positionals (fn poss =>
+                        match Cli.nth_positional i poss {
+                            Option.some x =>
+                                let pv : Cli.ArgValue := x in
+                                match Cli.parse_i64 pv.value {
+                                    Option.some _ => Cli.check_i64_positionals_after (I64.add i 1) rest positionals,
+                                    Option.none => Option.some
+                                        (String.concat "invalid value '" (String.concat pv.value
+                                            (String.concat "' for '<" (String.concat a.long ">': expected an integer")))),
+                                },
+                            Option.none => Option.none,
+                        })
                     else Cli.check_i64_positionals_after (I64.add i 1) rest positionals
             else Cli.check_i64_positionals_after i rest positionals,
     }
@@ -398,20 +406,29 @@ pub def Cli.same_value_type (a : Cli.ArgValueType) (b : Cli.ArgValueType) : Bool
 pub def Cli.finish
     (spec : Cli.CommandSpec) (flags : List String) (options : List Cli.ArgValue)
     (positionals : List Cli.ArgValue) (pos_index : I64) : Cli.ParseResult :=
-    let opts : Shared (List Cli.ArgValue) := Shared.of options in
-    let poss : Shared (List Cli.ArgValue) := Shared.of positionals in
-    match Cli.check_required_options spec.args opts {
-        Option.some msg => Cli.ParseResult.parse_err msg,
-        Option.none =>
-            match Cli.required_positional_after 0 spec.args poss {
-                Option.some msg => Cli.ParseResult.parse_err msg,
-                Option.none =>
-                    match Cli.check_i64_options spec.args opts {
+    // Each list is named TWICE -- once to wrap in a `Shared` for the checks,
+    // once to build the `Parsed` result -- and a `List` has no `Copy`, so
+    // `Clone.clone` buys the second owner of each.
+    match Clone.clone options {
+        Pair.pair to_check to_report =>
+            match Clone.clone positionals {
+                Pair.pair to_scan to_keep =>
+                    let opts : Shared (List Cli.ArgValue) := Shared.of to_check in
+                    let poss : Shared (List Cli.ArgValue) := Shared.of to_scan in
+                    match Cli.check_required_options spec.args opts {
                         Option.some msg => Cli.ParseResult.parse_err msg,
                         Option.none =>
-                            match Cli.check_i64_positionals_after 0 spec.args poss {
+                            match Cli.required_positional_after 0 spec.args poss {
                                 Option.some msg => Cli.ParseResult.parse_err msg,
-                                Option.none => Cli.ParseResult.parse_ok (Cli.parsed spec.name flags options positionals),
+                                Option.none =>
+                                    match Cli.check_i64_options spec.args opts {
+                                        Option.some msg => Cli.ParseResult.parse_err msg,
+                                        Option.none =>
+                                            match Cli.check_i64_positionals_after 0 spec.args poss {
+                                                Option.some msg => Cli.ParseResult.parse_err msg,
+                                                Option.none => Cli.ParseResult.parse_ok (Cli.parsed spec.name flags to_report to_keep),
+                                            },
+                                    },
                             },
                     },
             },

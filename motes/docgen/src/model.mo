@@ -140,11 +140,10 @@ def module_documented_count (items : List DocItem) (acc : I64) : I64 :=
     match items {
         List.empty => acc,
         List.cons i rest =>
-            let shared : Shared (List DocItem) := rest in
             let one : I64 :=
                 match i.doc {
                     Option.some _ => 1,
                     Option.none => 0,
                 } in
-            module_documented_count (shared) (I64.add acc one),
+            module_documented_count rest (I64.add acc one),
     }

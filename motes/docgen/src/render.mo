@@ -86,8 +86,7 @@ def drop_mote_prefix (mote : String) (module : String) : String :=
 
 /// `string::inner` -> `string/inner`; a bare `string` stays `string`.
 def slash_module (module : String) : String :=
-    let shared : Shared String := module in
-    slash_chars (String.to_list (shared)) List.empty
+    slash_chars (String.to_list module) List.empty
 
 def is_colon (c : U8) : Bool := U8.beq c (58u8)
 
@@ -151,17 +150,20 @@ pub def DocRender.mote_of_module (module : String) : String :=
 pub def DocRender.mote_pages (cfg : SiteConfig) (base : String) (m : DocMote) : List Built :=
     match m {
         { mote, modules, .. } =>
-            let shared : Shared (List DocModule) := modules in
-            DocRender.pages_for_modules cfg base mote shared,
+            DocRender.pages_for_modules cfg base mote modules,
     }
 
-/// The module pages for a mote whose module list the caller already holds
-/// as a handle. A `Shared` handle is `Copy`, so `mote_site` can hand the
-/// SAME one to this and to the home page; storing `Shared.get` of it into a
-/// rebuilt record instead is `borrowed_value_escapes`.
+/// The module pages for a mote whose module list the caller already holds.
+/// The list is read more than once (once per page, and again for the sidebar),
+/// so it travels as a `Shared` handle: `Shared` is `Copy` regardless of `A`,
+/// and `Shared.read` reads through it without a `Copy (List DocModule)`.
 def DocRender.pages_for_modules
-    (cfg : SiteConfig) (base : String) (mote : String) (shared : Shared (List DocModule)) : List Built :=
-    List.map (fn (md : DocModule) => DocRender.module_page cfg base shared mote md.module) (shared)
+    (cfg : SiteConfig) (base : String) (mote : String) (mods : List DocModule) : List Built :=
+    // The list is walked once for the pages and each page re-reads it through
+    // the handle, so bind it as a `Shared` FIRST and read the walk through
+    // that: `Shared` is `Copy`, so both uses are reads of one owner.
+    let shared : Shared (List DocModule) := Shared.of mods in
+    Shared.read shared (fn ms => List.map (fn (md : DocModule) => DocRender.module_page cfg base shared mote md.module) ms)
 
 /// One module's page, given the mote's whole module list so its sidebar can
 /// link every sibling. Its `root` climbs from its base-relative path:
@@ -169,14 +171,15 @@ def DocRender.pages_for_modules
 pub def DocRender.module_page (cfg : SiteConfig) (base : String) (mods : Shared (List DocModule)) (mote : String) (module : String) : Built :=
     let rel : String := DocRender.page_path mote module in
     let root : String := root_for rel in
-    match find_module (mods) module {
+    match Shared.read mods (fn ms => find_module ms module) {
         Option.none => Built.page (at_base base rel) (empty_page cfg mote root module),
         Option.some md =>
             match md {
                 { file, doc, items, .. } =>
-                    let nav : Shared (List NavModule) := (DocRender.nav_modules (mods)) in
+                    let nav : Shared (List NavModule) :=
+                        Shared.read mods (fn ms => Shared.of (DocRender.nav_modules ms)) in
                     Built.page (at_base base rel)
-                        (Layout.document_with cfg ((doc_shell (Option.some mote)))
+                        (Layout.document_with cfg (Shared.of (doc_shell (Option.some mote)))
                             (with_sidebar nav mote module root (module_spec root module file doc items))),
             },
     }
@@ -185,8 +188,8 @@ pub def DocRender.module_page (cfg : SiteConfig) (base : String) (mods : Shared 
 pub def DocRender.mote_site (cfg : SiteConfig) (base : String) (m : DocMote) : List Built :=
     match m {
         { mote, modules, .. } =>
-            let shared : Shared (List DocModule) := modules in
-            List.append (DocRender.pages_for_modules cfg base mote shared)
+            let shared : Shared (List DocModule) := Shared.of modules in
+            List.append (DocRender.pages_for_modules cfg base mote modules)
                 [DocRender.home_page_for_modules cfg base mote shared],
     }
 
@@ -204,7 +207,7 @@ def find_module (mods : List DocModule) (module : String) : Option DocModule :=
 /// and a caller may name a module from elsewhere; an empty page keeps the
 /// file it asked for rather than crashing or silently writing nothing.
 def empty_page (cfg : SiteConfig) (mote : String) (root : String) (module : String) : Html.Node :=
-    Layout.document_with cfg ((doc_shell (Option.some mote)))
+    Layout.document_with cfg (Shared.of (doc_shell (Option.some mote)))
         { title := module, root := root, book := Option.none,
             body := [element "h1" List.empty [text module]] }
 
@@ -227,7 +230,7 @@ def sidebar (nav : Shared (List NavModule)) (mote : String) (module : String) (r
             [element "p" [attr "class" "mote-name"]
                 [element "a" [attr "href" (String.concat root (DocRender.mote_home_path mote))] [text mote]],
                 element "p" [attr "class" "nav-label"] [text "Modules"],
-                element "ol" List.empty (sidebar_items (nav) mote module root)],
+                element "ol" List.empty (sidebar_items (Shared.read nav (fn ns => ns)) mote module root)],
             element "div" [attr "class" "api-main"] body]
 
 /// A module's path without its mote prefix -- what a mote's own pages show:
@@ -261,7 +264,7 @@ def sidebar_item (e : NavModule) (mote : String) (module : String) (root : Strin
 pub def DocRender.mote_home_page (cfg : SiteConfig) (base : String) (m : DocMote) : Built :=
     match m {
         { mote, modules, .. } =>
-            let shared : Shared (List DocModule) := modules in
+            let shared : Shared (List DocModule) := Shared.of modules in
             DocRender.home_page_for_modules cfg base mote shared,
     }
 
@@ -276,11 +279,11 @@ def DocRender.home_page_for_modules
             body := [element "div" [attr "class" "hub"]
                 (List.append
                     [element "h1" List.empty [text mote],
-                        element "p" [attr "class" "mote-meta"] [text (module_count_text (shared))]]
+                        element "p" [attr "class" "mote-meta"] [text (Shared.read shared (fn ms => module_count_text ms))]]
                     (List.append
-                        (module_doc_nodes (lib_doc mote (shared)))
-                        [module_links root mote (shared)]))] } in
-    Built.page (at_base base rel) (Layout.document_with cfg ((doc_shell (Option.some mote))) spec)
+                        (module_doc_nodes (Shared.read shared (fn ms => lib_doc mote ms)))
+                        [module_links root mote (Shared.read shared (fn ms => ms))]))] } in
+    Built.page (at_base base rel) (Layout.document_with cfg (Shared.of (doc_shell (Option.some mote))) spec)
 
 /// The doc comment of a mote's `lib` module, its overview by convention.
 def lib_doc (mote : String) (mods : List DocModule) : Option String :=
@@ -293,7 +296,7 @@ def lib_doc (mote : String) (mods : List DocModule) : Option String :=
 /// a link to the mote's own site.
 pub def DocRender.hub_page (cfg : SiteConfig) (base : String) (motes : List DocMote) : Built :=
     let spec : PageSpec := { title := "Mote docs", root := "", body := hub_body motes, book := Option.none } in
-    Built.page (at_base base "index.html") (Layout.document_with cfg ((doc_shell Option.none)) spec)
+    Built.page (at_base base "index.html") (Layout.document_with cfg (Shared.of (doc_shell Option.none)) spec)
 
 /// The stylesheet as a file to write. `Site.write_pages` writes `Built`
 /// pages only, and a stylesheet is not one, so it is a `Built` at the
@@ -445,8 +448,8 @@ def doc_nodes (doc : Option String) : List Html.Node :=
 
 /// A markdown string rendered to HTML nodes with the book's own options.
 def markdown_nodes (text : String) : List Html.Node :=
-    let doc : Shared Markdown.Document := (Markdown.parse_with Markdown.site_options text) in
-    Markdown.to_html_nodes_with doc_html_options (doc)
+    let doc : Shared Markdown.Document := Shared.of (Markdown.parse_with Markdown.site_options text) in
+    Markdown.to_html_nodes_with doc_html_options (Shared.read doc (fn d => d))
 
 /// A signature as a Monad code block. `language-monad` is the class the
 /// book's own fences carry, so the page needs no extra rule for it.
@@ -458,13 +461,16 @@ def code_block (signature : String) : Html.Node :=
 
 /// The hub body: a heading, then one card per mote.
 def hub_body (motes : List DocMote) : List Html.Node :=
-    let shared : Shared (List DocMote) := motes in
-    match shared {
-        List.empty => [element "p" List.empty [text "No motes to document."]],
-        List.cons _ rest =>
-            [element "div" [attr "class" "hub"]
-                (List.append [hub_heading] (hub_sections (shared)))],
-    }
+    // `motes` is tested for emptiness and then walked; bind it as a `Shared`
+    // so both are reads of one owner rather than two uses of one binder.
+    let shared : Shared (List DocMote) := Shared.of motes in
+    Shared.read shared (fn ms =>
+        match ms {
+            List.empty => [element "p" List.empty [text "No motes to document."]],
+            List.cons _ rest =>
+                [element "div" [attr "class" "hub"]
+                    (List.append [hub_heading] (hub_sections ms))],
+        })
 
 /// The hub's heading, so the page names itself before the list of motes.
 def hub_heading : Html.Node :=
@@ -485,12 +491,11 @@ def hub_sections (motes : List DocMote) : List Html.Node :=
 def hub_section (m : DocMote) : Html.Node :=
     match m {
         { mote, modules, .. } =>
-            let shared : Shared (List DocModule) := modules in
             element "section" [attr "class" "api-mote"]
                 [element "h2" List.empty
                     [element "a" [attr "href" (DocRender.mote_home_path mote)] [text mote]],
-                    element "p" [attr "class" "mote-meta"] [text (module_count_text (shared))],
-                    module_links "" mote (shared)],
+                    element "p" [attr "class" "mote-meta"] [text (module_count_text modules)],
+                    module_links "" mote modules],
     }
 
 /// "17 modules", singular when there is one.

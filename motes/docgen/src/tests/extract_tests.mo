@@ -28,9 +28,9 @@ def test_module_doc_is_the_leading_block : Bool :=
             match doc {
                 Option.none => false,
                 Option.some d =>
-                    let shared : Shared String := d in
-                    String.contains (shared) "Module docs."
-                        && String.contains (shared) "Second paragraph.",
+                    let text : String := d in
+                    String.contains text "Module docs."
+                        && String.contains text "Second paragraph.",
             },
     }
 
@@ -175,9 +175,9 @@ def test_multi_line_doc_keeps_reading_order : Bool :=
                     match i.doc {
                         Option.none => false,
                         Option.some d =>
-                            let shared : Shared String := d in
-                            String.starts_with "Line one." (shared)
-                                && String.ends_with (shared) "Line three.",
+                            let text : String := d in
+                            String.starts_with "Line one." text
+                                && String.ends_with text "Line three.",
                     },
             },
     }
@@ -193,9 +193,8 @@ def test_signature_drops_leading_attributes : Bool :=
             match items {
                 List.empty => false,
                 List.cons i rest =>
-                    let shared : Shared String := i.signature in
-                    String.starts_with "pub def foo" (shared)
-                        && Bool.not (String.contains (shared) "#["),
+                    String.starts_with "pub def foo" i.signature
+                        && Bool.not (String.contains i.signature "#["),
             },
     }
 

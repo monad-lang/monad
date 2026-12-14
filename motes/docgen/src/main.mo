@@ -49,10 +49,16 @@ def decode (p : Cli.Parsed) : Result String BuildArgs :=
 /// The motes list, or the error when it is empty. Split out so the list is
 /// matched where it is built, not read again in the caller.
 def decode_motes (out : String) (motes : List String) : Result String BuildArgs :=
-    let shared : Shared (List String) := motes in
-    match shared {
-        List.empty => Result.err "name at least one mote: docgen build <mote>...",
-        List.cons _ rest => Result.ok { out := out, motes := motes },
+    // `motes` is tested for emptiness and then stored in the record. A `List`
+    // has no `Copy`, so `Clone.clone` buys the second owner and the test runs
+    // on the copy -- the record keeps the original.
+    match Clone.clone motes {
+        Pair.pair to_test to_keep =>
+            let ms : List String := to_test in
+            match ms {
+                List.empty => Result.err "name at least one mote: docgen build <mote>...",
+                List.cons _ rest => Result.ok { out := out, motes := to_keep },
+            },
     }
 
 /// An option's value, or the fallback when it was not given.

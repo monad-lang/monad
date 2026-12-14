@@ -226,7 +226,7 @@ pub def DocExtract.doc_comment_of (lines : Shared (List String)) (line : I64) : 
 /// nor an attribute: a blank line, a plain `//`, or another declaration.
 #[partial]
 def doc_lines_before (lines : Shared (List String)) (line : I64) (acc : List String) : Option String :=
-    match nth_line (lines) line {
+    match Shared.read lines (fn ls => nth_line ls line) {
         Option.none => finish_doc_lines acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -247,8 +247,7 @@ def module_doc_of (lines : Shared (List String)) : Option String :=
     match doc_lines_at lines 1 List.empty {
         List.empty => Option.none,
         List.cons first rest =>
-            let shared : Shared (List String) := (List.cons first rest) in
-            finish_doc_lines (List.reverse (shared)),
+            finish_doc_lines (List.reverse (List.cons first rest)),
     }
 
 /// Collect the file's own leading `///` lines from `line` downward,
@@ -257,7 +256,7 @@ def module_doc_of (lines : Shared (List String)) : Option String :=
 /// other line ends it.
 #[partial]
 def doc_lines_at (lines : Shared (List String)) (line : I64) (acc : List String) : List String :=
-    match nth_line (lines) line {
+    match Shared.read lines (fn ls => nth_line ls line) {
         Option.none => acc,
         Option.some text =>
             let trimmed : String := String.trim text in
@@ -282,12 +281,14 @@ def nth_line (lines : List String) (line : I64) : Option String :=
 /// keeps its meaning: a lone `///` is the paragraph break it reads as, and
 /// the whole result is trimmed so the block neither starts nor ends blank.
 def finish_doc_lines (acc : List String) : Option String :=
-    match acc {
-        List.empty => Option.none,
-        List.cons _ rest =>
-            let shared : Shared (List String) := acc in
-            Option.some (String.trim (join_doc_lines (shared) "")),
-    }
+    // `acc` is tested for emptiness and then joined, so bind it as a `Shared`
+    // and read the pair (the test, then the join) through the one handle.
+    let shared : Shared (List String) := Shared.of acc in
+    Shared.read shared (fn ls =>
+        match ls {
+            List.empty => Option.none,
+            List.cons _ rest => Option.some (String.trim (join_doc_lines ls "")),
+        })
 
 #[partial]
 def join_doc_lines (lines : List String) (acc : String) : String :=
