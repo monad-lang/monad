@@ -137,14 +137,24 @@ monad_develop() {
 # `bash -euo pipefail`. See "THE SECOND MECHANISM" above for why one call is
 # the point rather than an optimisation.
 monad_develop_all() {
+  # The dev-shell REFERENCE is not optional: `nix develop -c ...` with no flake
+  # ref makes devenv try to work out the shell from the current directory and
+  # fail with "devenv was not able to determine the current directory" (hit by
+  # the first version of this helper, run 49405153825). Callers get the same
+  # profile every other step uses.
+  local devshell="${MONAD_DEVSHELL:-$HOME/.monad-ci-devshell}"
+  if [ "${1:-}" = "--devshell" ]; then
+    devshell="$2"
+    shift 2
+  fi
   local args=()
   local cmd
   for cmd in "$@"; do
     args+=("$cmd")
   done
-  # `-c bash -euo pipefail -c '<joined>'` -- the outer `-c` is nix develop's,
-  # the inner one is bash's. `set -e` inside makes the first failing command
-  # abort the block, which is the property the step split used to give us.
-  monad_develop -c bash -euo pipefail -c "$(printf '%s
-' "${args[@]}")"
+  # The two `-c`s are different: the OUTER one is `monad_develop`'s (nix
+  # develop's `-c`), the INNER one is bash's. `-euo pipefail` inside makes the
+  # first failing command abort the block, which is the property the step
+  # split used to give us.
+  monad_develop "$devshell" -c bash -euo pipefail -c "$(printf '%s\n' "${args[@]}")"
 }
