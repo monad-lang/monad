@@ -546,6 +546,14 @@ jobs:
       #      error there; whether the nightly builds the tree is
       #      ci-self-compile.sh's question.
       - name: Affine closure gates (one dev shell)
+        env:
+          # The consolidated block legitimately takes ~15 minutes (measured:
+          # 23:20:15 -> 23:35:15, run 49417252253), which is exactly the
+          # wrapper's 900s default -- so at the default the bound fires on work
+          # that is progressing (run 49426593543: attempts at 00:48:45,
+          # 01:03:45, 01:18:45). Raise it for THIS block; the job cap stays 120
+          # minutes, so a genuine stall still fails well inside it.
+          MONAD_DEVELOP_TIMEOUT: "3600"
         run: |
           source scripts/lib/nix-develop.sh
           monad_develop_all \

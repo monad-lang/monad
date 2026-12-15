@@ -71,10 +71,25 @@
 #     `ok:` for all three, and run 49426593543 then tripped the 900s bound at
 #     exactly 00:48:45 having started at 00:33:45.
 #
-# A bound equal to the work is a race, not a detector. 3600s is 4x the measured
-# block, which keeps it a stall detector while giving real work room; a genuine
-# `unpacking` that never completes still trips it, and the retry still applies.
-MONAD_DEVELOP_TIMEOUT="${MONAD_DEVELOP_TIMEOUT:-3600}"
+# A bound equal to the work is a race, not a detector -- but the number is NOT
+# global, because the two consumers have different work and different job caps:
+#
+#   corpus-sweep        legitimate work ~46 min; job cap 120 min. The bound must
+#                       be SMALL enough that a stalled attempt still leaves time
+#                       to retry: at 900s (15 min) one stall costs 15 of 120 and
+#                       the retry fits. MEASURED: this job was green twice at
+#                       900s, then a run at 3600s (my error, below) spent 60 of
+#                       its 120 minutes on a SINGLE stalled attempt and was
+#                       cancelled at 02:29 -> 03:28 before it could retry.
+#
+#   affine-closure-gates  one consolidated block of ~15 min; job cap 120 min.
+#                       Here 900s EQUALLED the block and fired mid-progress
+#                       (run 49426593543, attempts at exactly 00:48:45). That
+#                       job sets MONAD_DEVELOP_TIMEOUT=3600 for the block.
+#
+# So the default stays at 900s -- safe for any job whose cap is a few times its
+# work -- and a caller that wraps a genuinely long block raises it explicitly.
+MONAD_DEVELOP_TIMEOUT="${MONAD_DEVELOP_TIMEOUT:-900}"
 MONAD_DEVELOP_ATTEMPTS="${MONAD_DEVELOP_ATTEMPTS:-3}"
 
 # One `nix develop`, writing combined output to $1 so the caller can both
