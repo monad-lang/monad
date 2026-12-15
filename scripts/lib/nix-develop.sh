@@ -107,8 +107,16 @@ monad_develop() {
 
     # Only a stall is worth another attempt. `124` is the bound firing; the
     # grep catches a nix that gave up on the tarball by itself.
+    #
+    # The message PREFIX is stripped before the grep. Without that, this
+    # function matches its OWN retry line ("... stalled on the flake tarball
+    # cache ...") on the next attempt, so a block that ran to completion with a
+    # genuine failure inside it is re-run as if it had stalled -- measured on
+    # run 49417252253, where all three affine gates printed `ok:` and the loop
+    # still retried twice on the strength of its own diagnostic.
     local stalled=0
-    if [ "$rc" -eq 124 ] || grep -qE 'unpacking|tarball cache' "$out"; then
+    if [ "$rc" -eq 124 ] || sed -e 's/^monad_develop:.*$//' "$out" \
+         | grep -qE 'unpacking|tarball cache'; then
       stalled=1
     fi
     if [ "$stalled" -eq 0 ]; then
