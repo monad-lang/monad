@@ -78,7 +78,10 @@ pub instance Copy Bytes {
 
 /// The whole of `b` as a binary cursor.
 pub def Bytes.of_buf (b : Shared (Buf U8)) : Bytes :=
-    let s : Bytes := { b := b, pos := 0, end := Buf.length b } in s
+    // `b` is a `Shared` handle, so the payload is READ (never extracted): the
+    // length is all this needs, and `Shared.read` hands it to `Buf.length`.
+    let n : I64 := Shared.read b (fn buf => Buf.length buf) in
+    let s : Bytes := { b := b, pos := 0, end := n } in s
 
 /// A window `[from, to)` over the same buffer -- how a section's or a string
 /// table's contents are re-parsed without copying.
@@ -196,36 +199,50 @@ def bytes_clamp (s : Bytes) (n : I64) : I64 :=
 /// every caller, `bytes_while` included, assumes). Returning the index here
 /// made a bounded span report its start offset as the run length, so a scan
 /// over a string table turned every name into the rest of the table.
+///
+/// Threads the buffer with `Buf.get_u8_own`: a `Buf` is affine and has no
+/// `Copy`, so each read hands the handle back rather than naming `b` twice.
 #[partial]
-def scan_bytes_go (pred : U8 -> Bool) (b : Shared (Buf U8)) (i : I64) (limit : I64) (n : I64) : I64 :=
+def scan_bytes_go (pred : U8 -> Bool) (b : Buf U8) (i : I64) (limit : I64) (n : I64) : I64 :=
     if not (I64.lt i limit)
     then n
-    else if pred (Buf.get_u8 b i)
-    then scan_bytes_go pred b (i + 1) limit (n + 1)
-    else n
+    else
+        match Buf.get_u8_own b i {
+            Pair.pair c rest =>
+                if pred c
+                then scan_bytes_go pred rest (i + 1) limit (n + 1)
+                else n,
+        }
 
 /// The `[from, to)` bytes of the buffer as a cons list, reversed-accumulated
 /// so the loop is self-tail-recursive.
+///
+/// Threads the buffer with `Buf.get_u8_own` for the same reason
+/// `scan_bytes_go` does: `Buf` is affine.
 #[partial]
-def bytes_list_go (b : Shared (Buf U8)) (i : I64) (to : I64) (acc : List U8) : List U8 :=
+def bytes_list_go (b : Buf U8) (i : I64) (to : I64) (acc : List U8) : List U8 :=
     if not (I64.lt i to)
     then List.reverse acc
-    else bytes_list_go b (i + 1) to (List.cons (Buf.get_u8 b i) acc)
+    else
+        match Buf.get_u8_own b i {
+            Pair.pair c rest =>
+                bytes_list_go rest (i + 1) to (List.cons c acc),
+        }
 
 /// The first `n` bytes of the cursor as a `String`.
 pub def Bytes.text (s : Bytes) (n : I64) : String :=
     let m : I64 := bytes_clamp s n in
-    String.from_list (bytes_list_go s.b s.pos (s.pos + m) List.empty)
+    Shared.read s.b (fn buf => String.from_list (bytes_list_go buf s.pos (s.pos + m) List.empty))
 
 pub instance Input Bytes {
     def input_len (s : Bytes) : I64 := bytes_remaining s
     def input_offset (s : Bytes) : I64 := s.pos
     def input_head (s : Bytes) : Option U8 :=
-        if not (I64.lt s.pos s.end) then Option.none else Option.some (Buf.get_u8 s.b s.pos)
+        if not (I64.lt s.pos s.end) then Option.none else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf s.pos))
     def input_byte_at (n : I64) (s : Bytes) : Option U8 :=
         if I64.lt n 0 then Option.none
         else if not (I64.lt n (bytes_remaining s)) then Option.none
-        else Option.some (Buf.get_u8 s.b (s.pos + n))
+        else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf (s.pos + n)))
     def input_advance (n : I64) (s : Bytes) : Bytes :=
         let m : I64 := bytes_clamp s n in
         let r : Bytes := { b := s.b, pos := s.pos + m, end := s.end } in r
@@ -233,7 +250,7 @@ pub instance Input Bytes {
         let m : I64 := bytes_clamp s n in
         let r : Bytes := { b := s.b, pos := s.pos, end := s.pos + m } in r
     def input_scan (pred : U8 -> Bool) (s : Bytes) : I64 :=
-        scan_bytes_go pred s.b s.pos (s.pos + bytes_remaining s) 0
+        Shared.read s.b (fn buf => scan_bytes_go pred buf s.pos (s.pos + bytes_remaining s) 0)
     def input_text (n : I64) (s : Bytes) : String := Bytes.text s n
     def input_starts_with (lit : String) (s : Bytes) : Bool :=
         String.beq (Bytes.text s (String.length lit)) lit
