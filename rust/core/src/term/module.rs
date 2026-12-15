@@ -3888,7 +3888,7 @@ pub fn init_package_sources() -> Result<Vec<(ModulePath, PathBuf, String)>, Load
     // `get_env`/`list_dir` are built on. Order is dependency order, the
     // same rule the rest of this list follows (`errno` and `signal` first:
     // `sys.sys` uses both).
-    let entries: [(ModulePath, std::path::PathBuf); 26] = [
+    let entries: [(ModulePath, std::path::PathBuf); 27] = [
       (mpt("'prelude"), init_dir.join("prelude.mo")),
       (
         ModulePath::new(vec![id("init"), id("id")]),
@@ -3924,6 +3924,16 @@ pub fn init_package_sources() -> Result<Vec<(ModulePath, PathBuf, String)>, Load
       // `shared` is imported by name (`use init::shared {Shared}`), and
       // `clone` is re-exported by the hub alongside `copy`; both must be
       // loadable for the same reason `init.copy` is.
+      //
+      // `view` comes FIRST: `shared.mo` is a `Shared A` around a `View A`, so
+      // it names `Cell`/`View`/`View.clone` from `init::view`. Absent from
+      // this list, loading `shared` panics in `load_modules` with
+      // "uses unloaded module: init.view" -- which is how every doc fence
+      // (and every `check`) failed once `Shared` became view-backed.
+      (
+        ModulePath::new(vec![id("init"), id("view")]),
+        init_dir.join("view.mo"),
+      ),
       (
         ModulePath::new(vec![id("init"), id("shared")]),
         init_dir.join("shared.mo"),
