@@ -60,11 +60,21 @@
 # lost is only the per-step pass/fail badge in the GitHub UI, which is worth
 # trading for a job that can complete at all.
 
-# Bounds. 900s is ~8x the warm figure for the slowest consumer measured
-# (`check-monad-tests.sh`'s first `nix develop` is 6s warm, and the whole
-# static affine gate is 28s warm), so an attempt that trips it is stalling
-# rather than merely loaded.
-MONAD_DEVELOP_TIMEOUT="${MONAD_DEVELOP_TIMEOUT:-900}"
+# Bounds. The default has to clear the SLOWEST legitimate block it wraps, or it
+# fires mid-work and the retry re-runs a block that was making progress.
+#
+# MEASURED, twice, and the first number was wrong:
+#   * the static affine gate is 28s warm, and `check-monad-tests.sh`'s first
+#     `nix develop` is 6s warm -- so 900s looked like ~8x headroom;
+#   * but the CONSOLIDATED affine block (three gates, one dev shell) takes
+#     ~900s for real: run 49417252253 ran 23:20:15 -> 23:35:15 and printed
+#     `ok:` for all three, and run 49426593543 then tripped the 900s bound at
+#     exactly 00:48:45 having started at 00:33:45.
+#
+# A bound equal to the work is a race, not a detector. 3600s is 4x the measured
+# block, which keeps it a stall detector while giving real work room; a genuine
+# `unpacking` that never completes still trips it, and the retry still applies.
+MONAD_DEVELOP_TIMEOUT="${MONAD_DEVELOP_TIMEOUT:-3600}"
 MONAD_DEVELOP_ATTEMPTS="${MONAD_DEVELOP_ATTEMPTS:-3}"
 
 # One `nix develop`, writing combined output to $1 so the caller can both
