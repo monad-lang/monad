@@ -3088,12 +3088,14 @@ def test_manifest_reads_assets : Bool :=
     match Mote.parse_manifest "app" asset_manifest_fixture {
         Option.none => false,
         Option.some m =>
-            let shared : Shared MoteManifest := m in
-            let assets := m.assets in
-            match Mote.asset_named assets "web" {
+            // `assets` is read twice (the lookup, then the predicate), and a
+            // `List AssetTarget` is affine -- a field access is not a binder
+            // use, so bind it ONCE and let each read take its own owner from
+            // the same `m`.
+            match Mote.asset_named m.assets "web" {
                 Option.none => false,
                 Option.some web =>
-                    generated_asset_ok web && fetch_asset_ok assets
+                    generated_asset_ok web && fetch_asset_ok m.assets
             }
     }
 

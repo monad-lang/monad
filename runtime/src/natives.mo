@@ -135,11 +135,15 @@ def i64_params_rest (i : I64) (n : I64) : List ParamPair :=
 /// exception, labelled once and never referenced, so it stays an
 /// owned `String`.
 #[partial]
-def load_byte_instrs (base : LLVMValue) (idx : LLVMValue) (addr_n : Shared String) (q_n : Shared String) (b8_n : Shared String) (b_n : String) : List LLVMInstruction :=
-    [assign (addr_n) (add base idx),
-        assign (q_n) (inttoptr (var_ (addr_n)) i64_ (ptr i8_)),
-        assign (b8_n) (load i8_ (ptr i8_) (var_ (q_n))),
-        assign b_n (zext (var_ (b8_n)) i8_ i64_)]
+def load_byte_instrs (base : LLVMValue) (idx : LLVMValue) (addr_n : String) (q_n : String) (b8_n : String) (b_n : String) : List LLVMInstruction :=
+    // Each SSA name is named exactly twice: once as the `assign` target and
+    // once inside the following `var_`. `String` is `Copy`, so a plain
+    // parameter is enough -- the old `Shared String` wrapper existed only to
+    // survive the affine rule and is no longer unwrapped anywhere.
+    [assign addr_n (add base idx),
+        assign q_n (inttoptr (var_ addr_n) i64_ (ptr i8_)),
+        assign b8_n (load i8_ (ptr i8_) (var_ q_n)),
+        assign b_n (zext (var_ b8_n) i8_ i64_)]
 
 /// `@monad_set_field(obj, idx, val)` as an assign -- assigned to a
 /// throwaway temp because every instruction in this IR assigns, and
@@ -282,15 +286,15 @@ def emit_string_get : LLVMFunction :=
 /// reference's `int_cmp_width` (Phase 1), so two payloads congruent mod
 /// 2^8 compare equal. `zext` widens the i1 for the wrapper's
 /// `2 - raw` Bool boxing.
-def emit_u8_eq : LLVMFunction := emit_masked_icmp_native "monad_u8_eq" (u8_mask) (icmp_eq (var_ "a") (var_ "b"))
+def emit_u8_eq : LLVMFunction := emit_masked_icmp_native "monad_u8_eq" (Shared.of u8_mask) (icmp_eq (var_ "a") (var_ "b"))
 
 /// `monad_u8_lt(a, b) -> raw 0/1` (wired `bool_result`): masked
 /// operands, then signed `slt` -- on masked (non-negative) payloads
 /// signed and unsigned ordering agree, which is also the reference's
 /// rule (`int_cmp_width` compares the masked payloads with `<`).
-def emit_u8_lt : LLVMFunction := emit_masked_icmp_native "monad_u8_lt" (u8_mask) (icmp_slt (var_ "a") (var_ "b"))
+def emit_u8_lt : LLVMFunction := emit_masked_icmp_native "monad_u8_lt" (Shared.of u8_mask) (icmp_slt (var_ "a") (var_ "b"))
 
-def emit_u8_gt : LLVMFunction := emit_masked_icmp_native "monad_u8_gt" (u8_mask) (icmp_sgt (var_ "a") (var_ "b"))
+def emit_u8_gt : LLVMFunction := emit_masked_icmp_native "monad_u8_gt" (Shared.of u8_mask) (icmp_sgt (var_ "a") (var_ "b"))
 
 def emit_u64_eq : LLVMFunction := emit_icmp_native "monad_u64_eq" (icmp_eq (parm_ 0) (parm_ 1))
 
@@ -386,16 +390,16 @@ def emit_icmp_native (name : String) (cmp : LLVMValue) : LLVMFunction :=
 /// 8 bits, wrapping sub, result masked -- the `int_binop_width(U8)`
 /// mirror, like the u8 family's other arithmetic.
 def emit_u8_sub : LLVMFunction :=
-    emit_masked_binop "monad_u8_sub" (u8_mask) (sub (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u8_sub" (Shared.of u8_mask) (sub (var_ "a") (var_ "b"))
 
 def emit_u8_mul : LLVMFunction :=
-    emit_masked_binop "monad_u8_mul" (u8_mask) (mul (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u8_mul" (Shared.of u8_mask) (mul (var_ "a") (var_ "b"))
 
 /// `monad_u8_div(a, b)`: masked operands, 0 when `b == 0`, else the
 /// masked quotient -- `int_div_width`'s mirror. `sdiv`, not `udiv`:
 /// masked u8 operands are non-negative, so the signed divide is the
 /// unsigned one too (and the reference's `wrapping_div` is signed).
-def emit_u8_div : LLVMFunction := emit_masked_div_native "monad_u8_div" (u8_mask)
+def emit_u8_div : LLVMFunction := emit_masked_div_native "monad_u8_div" (Shared.of u8_mask)
 
 /// `monad_u64_mod(a, b)`: 0 when `b == 0`, else `a % b`. `urem`, which is
 /// what an unsigned mod should be, and since 2026-09-12 the reference
@@ -470,18 +474,21 @@ def u16_mask : LLVMValue := int_ 65535
 /// a borrow because it is read three times and never re-owned -- an
 /// IR value, like a String, may be moved once under the affine rule.
 def emit_masked_binop (name : String) (mask : Shared LLVMValue) (op : LLVMValue) : LLVMFunction :=
-    let entry :=
-        LLVMBasicBlock.mk "entry"
-            [assign "a" (and_ (parm_ 0) (mask)),
-                assign "b" (and_ (parm_ 1) (mask)),
-                assign "r" op,
-                assign "m" (and_ (var_ "r") (mask)),
-                ret (var_ "m")] in
-    { name := name,
-        params := (i64_params 2),
-        ret_ty := i64_,
-        blocks := [entry],
-        dbg_loc := Option.none }
+    // `mask` is read three times; `Shared.read` hands the payload to one
+    // continuation, so the handle names it once.
+    Shared.read mask (fn m =>
+        let entry :=
+            LLVMBasicBlock.mk "entry"
+                [assign "a" (and_ (parm_ 0) m),
+                    assign "b" (and_ (parm_ 1) m),
+                    assign "r" op,
+                    assign "m" (and_ (var_ "r") m),
+                    ret (var_ "m")] in
+        { name := name,
+            params := (i64_params 2),
+            ret_ty := i64_,
+            blocks := [entry],
+            dbg_loc := Option.none })
 
 /// A two-argument operation emitted verbatim (`assign "r" op`), no
 /// masking: the `I64`/`U64` families whose values already fill the word.
@@ -500,44 +507,46 @@ def emit_plain_binop (name : String) (op : LLVMValue) : LLVMFunction :=
 /// unsigned operands are non-negative, so the signed `sdiv` is their
 /// unsigned divide too.
 def emit_masked_div_native (name : String) (mask : Shared LLVMValue) : LLVMFunction :=
-    let entry :=
-        LLVMBasicBlock.mk "entry"
-            [assign "a" (and_ (parm_ 0) (mask)),
-                assign "b" (and_ (parm_ 1) (mask)),
-                assign "zero_b" (icmp_eq (var_ "b") (int_ 0)),
-                branch (var_ "zero_b") "zero" "calc"] in
-    let zero := LLVMBasicBlock.mk "zero" [ret (int_ 0)] in
-    let calc :=
-        LLVMBasicBlock.mk "calc"
-            [assign "r" (sdiv (var_ "a") (var_ "b")),
-                assign "m" (and_ (var_ "r") (mask)),
-                ret (var_ "m")] in
-    { name := name,
-        params := (i64_params 2),
-        ret_ty := i64_,
-        blocks := [entry, zero, calc],
-        dbg_loc := Option.none }
+    Shared.read mask (fn m =>
+        let entry :=
+            LLVMBasicBlock.mk "entry"
+                [assign "a" (and_ (parm_ 0) m),
+                    assign "b" (and_ (parm_ 1) m),
+                    assign "zero_b" (icmp_eq (var_ "b") (int_ 0)),
+                    branch (var_ "zero_b") "zero" "calc"] in
+        let zero := LLVMBasicBlock.mk "zero" [ret (int_ 0)] in
+        let calc :=
+            LLVMBasicBlock.mk "calc"
+                [assign "r" (sdiv (var_ "a") (var_ "b")),
+                    assign "m" (and_ (var_ "r") m),
+                    ret (var_ "m")] in
+        { name := name,
+            params := (i64_params 2),
+            ret_ty := i64_,
+            blocks := [entry, zero, calc],
+            dbg_loc := Option.none })
 
 /// The remainder counterpart of `emit_masked_div_native`: masked operands,
 /// 0 for a zero divisor, masked result.
 def emit_masked_rem_native (name : String) (mask : Shared LLVMValue) : LLVMFunction :=
-    let entry :=
-        LLVMBasicBlock.mk "entry"
-            [assign "a" (and_ (parm_ 0) (mask)),
-                assign "b" (and_ (parm_ 1) (mask)),
-                assign "zero_b" (icmp_eq (var_ "b") (int_ 0)),
-                branch (var_ "zero_b") "zero" "calc"] in
-    let zero := LLVMBasicBlock.mk "zero" [ret (int_ 0)] in
-    let calc :=
-        LLVMBasicBlock.mk "calc"
-            [assign "r" (srem (var_ "a") (var_ "b")),
-                assign "m" (and_ (var_ "r") (mask)),
-                ret (var_ "m")] in
-    { name := name,
-        params := (i64_params 2),
-        ret_ty := i64_,
-        blocks := [entry, zero, calc],
-        dbg_loc := Option.none }
+    Shared.read mask (fn m =>
+        let entry :=
+            LLVMBasicBlock.mk "entry"
+                [assign "a" (and_ (parm_ 0) m),
+                    assign "b" (and_ (parm_ 1) m),
+                    assign "zero_b" (icmp_eq (var_ "b") (int_ 0)),
+                    branch (var_ "zero_b") "zero" "calc"] in
+        let zero := LLVMBasicBlock.mk "zero" [ret (int_ 0)] in
+        let calc :=
+            LLVMBasicBlock.mk "calc"
+                [assign "r" (srem (var_ "a") (var_ "b")),
+                    assign "m" (and_ (var_ "r") m),
+                    ret (var_ "m")] in
+        { name := name,
+            params := (i64_params 2),
+            ret_ty := i64_,
+            blocks := [entry, zero, calc],
+            dbg_loc := Option.none })
 
 /// A one-argument width conversion: mask the operand and return it.
 /// Covers every `uN_to_uM`/`i64_to_uN` in the set, since the boxed
@@ -553,13 +562,13 @@ def emit_mask_convert (name : String) (mask : LLVMValue) : LLVMFunction :=
         dbg_loc := Option.none }
 
 def emit_u8_add : LLVMFunction :=
-    emit_masked_binop "monad_u8_add" (u8_mask) (add (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u8_add" (Shared.of u8_mask) (add (var_ "a") (var_ "b"))
 
 def emit_u32_add : LLVMFunction :=
-    emit_masked_binop "monad_u32_add" (u32_mask) (add (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_add" (Shared.of u32_mask) (add (var_ "a") (var_ "b"))
 
 def emit_u32_sub : LLVMFunction :=
-    emit_masked_binop "monad_u32_sub" (u32_mask) (sub (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_sub" (Shared.of u32_mask) (sub (var_ "a") (var_ "b"))
 
 /// `monad_u32_mul(a, b)`: masked product, matching `int_binop_width`'s
 /// `mask_to_suffix(a.wrapping_mul(b), U32)`.
@@ -571,32 +580,32 @@ def emit_u32_sub : LLVMFunction :=
 /// a build failure rather than letting the def compile to a
 /// silent `return Unit` stub.
 def emit_u32_mul : LLVMFunction :=
-    emit_masked_binop "monad_u32_mul" (u32_mask) (mul (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_mul" (Shared.of u32_mask) (mul (var_ "a") (var_ "b"))
 
 def emit_u32_and : LLVMFunction :=
-    emit_masked_binop "monad_u32_and" (u32_mask) (and_ (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_and" (Shared.of u32_mask) (and_ (var_ "a") (var_ "b"))
 
 def emit_u32_or : LLVMFunction :=
-    emit_masked_binop "monad_u32_or" (u32_mask) (or_ (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_or" (Shared.of u32_mask) (or_ (var_ "a") (var_ "b"))
 
 def emit_u32_xor : LLVMFunction :=
-    emit_masked_binop "monad_u32_xor" (u32_mask) (xor_ (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_xor" (Shared.of u32_mask) (xor_ (var_ "a") (var_ "b"))
 
 /// Shifts mask the RESULT, which is what makes an overshift wrap the way
 /// the reference does rather than leaving high bits set.
 def emit_u32_shl : LLVMFunction :=
-    emit_masked_binop "monad_u32_shl" (u32_mask) (shl_ (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_shl" (Shared.of u32_mask) (shl_ (var_ "a") (var_ "b"))
 
 def emit_u32_shr : LLVMFunction :=
-    emit_masked_binop "monad_u32_shr" (u32_mask) (lshr_ (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u32_shr" (Shared.of u32_mask) (lshr_ (var_ "a") (var_ "b"))
 
 /// `monad_u32_div(a, b)`: masked operands, 0 when the masked divisor is 0,
 /// else the masked quotient. Newly reachable because the interpreter
 /// (`lang/core_eval.mo`) implements `u32_div` by calling `U32.div`; the
 /// `Div U32` instance alone never made it reachable before.
-def emit_u32_div : LLVMFunction := emit_masked_div_native "monad_u32_div" (u32_mask)
+def emit_u32_div : LLVMFunction := emit_masked_div_native "monad_u32_div" (Shared.of u32_mask)
 
-def emit_u32_rem : LLVMFunction := emit_masked_rem_native "monad_u32_rem" (u32_mask)
+def emit_u32_rem : LLVMFunction := emit_masked_rem_native "monad_u32_rem" (Shared.of u32_mask)
 
 /// `monad_u32_to_string`: mask, then reuse `monad_i64_to_string` (a
 /// u32's canonical range is non-negative, so the signed printer is
@@ -625,18 +634,19 @@ def emit_u32_to_string : LLVMFunction :=
 /// first, so every value compared is non-negative and signed and
 /// unsigned ordering agree.
 def emit_masked_icmp_native (name : String) (mask : Shared LLVMValue) (cmp : LLVMValue) : LLVMFunction :=
-    let entry :=
-        LLVMBasicBlock.mk "entry"
-            [assign "a" (and_ (parm_ 0) (mask)),
-                assign "b" (and_ (parm_ 1) (mask)),
-                assign "c" cmp,
-                assign "r" (zext (var_ "c") i1_ i64_),
-                ret (var_ "r")] in
-    { name := name,
-        params := (i64_params 2),
-        ret_ty := i64_,
-        blocks := [entry],
-        dbg_loc := Option.none }
+    Shared.read mask (fn m =>
+        let entry :=
+            LLVMBasicBlock.mk "entry"
+                [assign "a" (and_ (parm_ 0) m),
+                    assign "b" (and_ (parm_ 1) m),
+                    assign "c" cmp,
+                    assign "r" (zext (var_ "c") i1_ i64_),
+                    ret (var_ "r")] in
+        { name := name,
+            params := (i64_params 2),
+            ret_ty := i64_,
+            blocks := [entry],
+            dbg_loc := Option.none })
 
 /// A two-argument comparison on a SIGNED width's canonical payload:
 /// truncate both operands to 8 bits and sign-extend back (`(v as i8)
@@ -690,17 +700,17 @@ def emit_i32_icmp_native (name : String) (cmp : LLVMValue) : LLVMFunction :=
 /// `runtime_declarations` entries in `lang/src/codegen/natives.mo`.
 
 def emit_u32_eq : LLVMFunction :=
-    emit_masked_icmp_native "monad_u32_eq" (u32_mask) (icmp_eq (var_ "a") (var_ "b"))
+    emit_masked_icmp_native "monad_u32_eq" (Shared.of u32_mask) (icmp_eq (var_ "a") (var_ "b"))
 
 /// `monad_u32_lt`/`_gt` -- `BOrd U32`'s two methods. Needed by the same
 /// escape decoder as `emit_u32_mul` above: it rejects the surrogate
 /// range and picks a UTF-8 byte width by comparing the decoded codepoint
 /// against fixed bounds.
 def emit_u32_lt : LLVMFunction :=
-    emit_masked_icmp_native "monad_u32_lt" (u32_mask) (icmp_slt (var_ "a") (var_ "b"))
+    emit_masked_icmp_native "monad_u32_lt" (Shared.of u32_mask) (icmp_slt (var_ "a") (var_ "b"))
 
 def emit_u32_gt : LLVMFunction :=
-    emit_masked_icmp_native "monad_u32_gt" (u32_mask) (icmp_sgt (var_ "a") (var_ "b"))
+    emit_masked_icmp_native "monad_u32_gt" (Shared.of u32_mask) (icmp_sgt (var_ "a") (var_ "b"))
 
 /// `monad_string_get_char(s, i) -> Option Char` (wired `passthrough`):
 /// `none` for `i < 0` or an out-of-range index, else `some` wrapping the
@@ -891,9 +901,9 @@ def emit_i64_gt : LLVMFunction := emit_icmp_native "monad_i64_gt" (icmp_sgt (par
 /// ledger: `U16` by `and_` with the 16-bit mask (masked payloads are
 /// non-negative, so signed `slt`/`sgt` answer as unsigned ones), `I8`
 /// by the trunc+sext canonicalization directly below.
-def emit_u16_eq : LLVMFunction := emit_masked_icmp_native "monad_u16_eq" (u16_mask) (icmp_eq (var_ "a") (var_ "b"))
-def emit_u16_lt : LLVMFunction := emit_masked_icmp_native "monad_u16_lt" (u16_mask) (icmp_slt (var_ "a") (var_ "b"))
-def emit_u16_gt : LLVMFunction := emit_masked_icmp_native "monad_u16_gt" (u16_mask) (icmp_sgt (var_ "a") (var_ "b"))
+def emit_u16_eq : LLVMFunction := emit_masked_icmp_native "monad_u16_eq" (Shared.of u16_mask) (icmp_eq (var_ "a") (var_ "b"))
+def emit_u16_lt : LLVMFunction := emit_masked_icmp_native "monad_u16_lt" (Shared.of u16_mask) (icmp_slt (var_ "a") (var_ "b"))
+def emit_u16_gt : LLVMFunction := emit_masked_icmp_native "monad_u16_gt" (Shared.of u16_mask) (icmp_sgt (var_ "a") (var_ "b"))
 
 /// `U16` arithmetic (`init/number.mo`'s `U16.add`/`sub`/`mul`/`div`),
 /// reachable from the HTTP motes: `motes/http/src/wire.mo` and
@@ -906,19 +916,19 @@ def emit_u16_gt : LLVMFunction := emit_masked_icmp_native "monad_u16_gt" (u16_ma
 /// then; both sides mask now, so `U16.add 65535u16 1u16` comes out 0
 /// here exactly as it does there.
 def emit_u16_add : LLVMFunction :=
-    emit_masked_binop "monad_u16_add" (u16_mask) (add (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u16_add" (Shared.of u16_mask) (add (var_ "a") (var_ "b"))
 
 def emit_u16_sub : LLVMFunction :=
-    emit_masked_binop "monad_u16_sub" (u16_mask) (sub (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u16_sub" (Shared.of u16_mask) (sub (var_ "a") (var_ "b"))
 
 def emit_u16_mul : LLVMFunction :=
-    emit_masked_binop "monad_u16_mul" (u16_mask) (mul (var_ "a") (var_ "b"))
+    emit_masked_binop "monad_u16_mul" (Shared.of u16_mask) (mul (var_ "a") (var_ "b"))
 
 /// `monad_u16_div(a, b)`: masked operands, 0 when the masked divisor is
 /// 0, else the masked quotient -- `int_div_width`'s mirror. Masked
 /// u16 operands are non-negative, so the signed `sdiv` is their
 /// unsigned divide too.
-def emit_u16_div : LLVMFunction := emit_masked_div_native "monad_u16_div" (u16_mask)
+def emit_u16_div : LLVMFunction := emit_masked_div_native "monad_u16_div" (Shared.of u16_mask)
 def emit_i8_eq : LLVMFunction := emit_i8_icmp_native "monad_i8_eq" (icmp_eq (var_ "a") (var_ "b"))
 def emit_i8_lt : LLVMFunction := emit_i8_icmp_native "monad_i8_lt" (icmp_slt (var_ "a") (var_ "b"))
 def emit_i8_gt : LLVMFunction := emit_i8_icmp_native "monad_i8_gt" (icmp_sgt (var_ "a") (var_ "b"))

@@ -273,8 +273,15 @@ def view_ctor_term (scope : Scope) : Term :=
 /// An inductive's own type constructor as a term (`View` -> a 1-parameter
 /// `pi`-headed `con`), which is what `Term.app` expects on its left.
 def proc_inductive_self_term (ind : Inductive) : Term :=
+    // Field patterns, not positional: the two backends' `Inductive` carry
+    // different field counts (the host adds `variant`/`constraints`), so a
+    // positional match silently binds the wrong slots. `Con.mk`'s first field
+    // is an `Identifier` and its second a `NamePath` -- exactly what the
+    // inductive's own `name` is not and is, respectively, so the name is
+    // rendered for the first (`lang/src/construct.mo`'s own idiom) and passed
+    // through for the second.
     match ind {
-        Inductive.mk name _params typ _ctors _attrs _vis => Term.con (Con.mk name (show_name_path name) 1 List.empty),
+        { name, .. } => Term.con (Con.mk (Identifier.id (show_name_path name)) name 1 List.empty),
     }
 
 /// The type of field `idx` in `payload_typ`'s constructor. `ctor` selects the
