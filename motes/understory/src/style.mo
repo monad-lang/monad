@@ -40,6 +40,9 @@
 /// `StyledNode.index` a direct arena index -- which is what the layout stage's `NodeKey`
 /// already is.
 use std::list {List.sort_by}
+use std::array {Array}
+use std::concurrent::fiber {Fiber, FiberError, forkIO}
+use std::concurrent::combine {all}
 use std::derive {derive_beq}
 use init::shared {Shared}
 use init::clone {Clone}
@@ -215,7 +218,12 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
     // reference stage, which walks once). A flat counter plus `List.get` also reads
     // worse than it needs to for the affine rule -- this shape reads the arena exactly
     // once, which is the same rule's preferred spelling.
-    StyledTree.of (style_pass arena parsed 0i64)
+    //
+    // `arena` is handed on to the walk as WELL as being destructured here: the walk
+    // advances a separate cursor, while the handle stays pointed at the whole list
+    // because the ancestor and sibling lookups index it absolutely (`style_pass`'s doc
+    // comment records the cycle that spelling caused).
+    StyledTree.of (style_pass arena (Shared.get arena) parsed 0i64)
 
 /// Every sheet's items with their selectors parsed once. One list per sheet, so the
 /// cascade's per-sheet `Origin` and the cross-sheet ordering stay visible to `gather`.
@@ -228,17 +236,31 @@ def parse_sheets (sheets : List Sheet) : List (List ParsedItem) :=
 
 /// One styled node per arena slot, in arena order.
 ///
-/// Structural recursion on the arena list, carrying `i` as the slot's index. The arena
-/// still arrives through a `Shared` handle so the element view can be rebuilt from it
-/// (`element_of` needs the whole list for the ancestor and sibling walks); only the
-/// NODE AT THE CURRENT SLOT comes from this walk.
+/// TWO list binders, and they are different things -- this is the shape the whole
+/// neighbourhood machinery depends on:
+///
+///   * `rest`, the tail of the arena, is what this walk consumes: it is the source of
+///     "the node at the CURRENT slot", one step at a time.
+///   * `arena`, the WHOLE arena behind a `Shared` handle, is what `style_slot_style` is
+///     handed. It has to be the whole thing, because `element_of` resolves a node's
+///     parent and previous sibling by ARENA INDEX (`element_slot` does `List.get i
+///     (Shared.get arena)`), not relative to a cursor. Advancing the handle and still
+///     indexing absolutely -- which is what this def did until 2026-12-16 -- resolves the
+///     wrong slots from slot 1 on, and a wrong `parent` link makes `parent_element`
+///     follow a cycle, so the walk recursed until the stack died (`driver exited -1`).
+///     It went unnoticed because every cascade fixture left `parent` as `Option.none`,
+///     which hits `parent_element`'s base case before the index is ever used.
+///
+/// The two-binder split is also what the affine rule wants: `rest` is read once per step
+/// and `arena` is a `Copy` handle, so neither binder is used twice.
 #[terminating]
-def style_pass (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (i : I64)
-    : List StyledNode :=
-    match Shared.get arena {
+def style_pass (arena : Shared (List Node)) (rest : List Node)
+    (parsed : Shared (List (List ParsedItem))) (i : I64) : List StyledNode :=
+    match rest {
         List.empty => List.empty,
         List.cons head tail =>
-            List.cons (styled_node arena parsed head i) (style_pass (Shared.of tail) parsed (I64.add i 1i64)),
+            List.cons (style_slot_style arena parsed head i)
+                (style_pass arena tail parsed (I64.add i 1i64)),
     }
 
 /// One node's styled node: its index, its declarations, and its place in the tree.
@@ -248,8 +270,14 @@ def style_pass (arena : Shared (List Node)) (parsed : Shared (List (List ParsedI
 /// now wants the declarations, the children and the parent, and three reads of one
 /// `Node` binder is an error ("`n` is used 3 times but is affine"). A struct's fields
 /// destructured together are one use; three accessor calls are three.
-def styled_node (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem))) (n : Node)
-    (i : I64) : StyledNode :=
+///
+/// This is THE UNIT OF WORK of the style stage, and it is `pub` because M4's fan-out runs
+/// it on a fiber per batch of slots: a slot's style is a pure function of the arena, the
+/// parsed sheets and the slot, which is exactly what S3.1's "per element, each element
+/// independent" claim needs to be true rather than aspirational. Nothing about it
+/// changes when it runs on a fiber -- that is the point of P6.
+pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem)))
+    (n : Node) (i : I64) : StyledNode :=
     let info : SlotInfo := slot_info n i in
     { index := i,
         decls := decls_for info arena parsed,
@@ -519,6 +547,250 @@ def previous_of
             if I64.beq (NodeKey.index k) index then last
             else previous_of arena rest index (linked_element arena (NodeKey.index k)),
     }
+
+// ═══ M4: the cascade fanned out over the arena ═══
+//
+// S3.1 names exactly two places a browser engine is embarrassingly parallel. The layout one is
+// `layout.mo`'s M4 section; this is the other, stated in S3.1 as:
+//
+//     "**Style is parallel per element.** Matching selectors for element E reads the document
+//      and the stylesheet list, and writes only E's computed style. That is a pure function
+//      `(Document, List Stylesheet, NodeKey) -> ComputedStyle`, so `all` over the element list
+//      is deterministic."
+//
+// That claim is already TRUE of `style_slot_style` -- it reads the arena and the parsed sheets
+// through `Shared` handles and returns one `StyledNode` -- so the fan-out does not change what a
+// slot's style IS. It only decides WHAT to call, in what order to concatenate the answers, and
+// that is why P6 is an equality rather than a redesign.
+//
+// ## Why this is much simpler than layout's M4
+//
+// Layout needed a PARTITION argument, because a block child's y depends on its siblings'
+// heights, so "fan out over children" is not by itself sound. Style has no such dependency: a
+// slot's declarations depend on the arena (which the matcher reads for ancestor and sibling
+// chains, all already complete and read-only) and on nothing about any other slot's ANSWER. So
+// the unit of work is a contiguous RANGE of slots and there is no barrier, no partition fold and
+// no second phase. S3.1's "two phases and one barrier" describes layout only.
+//
+// The one thing a range needs is the node at each slot, and `List.get` walks from the head --
+// the quadratic `style.mo`'s header and `element_slot` already had to fix once. A range is
+// therefore read out of an `Array Node`, which is `Copy` (a pointer duplicate, `std/src/
+// array.mo`), so it can be handed to every fiber exactly as `LayoutEnv.nodes` is. That is the
+// same choice, made for the same measured reason: 1000 slots x 1000 cons cells was 3.9 ms of
+// pure list traversal.
+//
+// ## Why the pure path is untouched
+//
+// `style_cascade` is what `Stage.style` is (`stage.mo`'s `Stage.real`), and it stays the
+// sequential single-pass walk with NO array. Two reasons, both worth stating because this is a
+// second entry point rather than a replacement:
+//
+//   * `Stage` is pure by construction (`stage.mo`'s header: its fields are total functions with
+//     no `IO` in their types). A fiber lives in `IO`, so a parallel driver CANNOT be a `Stage`.
+//     This is the same boundary `layout.mo`'s M4 header draws.
+//   * the array is a real cost (one `Array.from_list` over the arena) and the pure path does not
+//     need it: a left-to-right walk already has each node in hand. Paying for it unconditionally
+//     would slow the stage down to make the executor possible.
+//
+// ## Which backend actually parallelizes
+//
+// `runtime/src/platform_posix.c` gives every fiber its own pthread, so `forkIO` there is real
+// parallelism. The Rust host's `fork_io` is LAZY -- it defers the action and runs it on `await`
+// (`rust/core/src/runtime/global.rs`) -- so on the host this executor is CORRECT but sequential.
+// P6 is therefore stated as a property (identical output at any fiber count, which holds on both
+// backends) and the speedup is claimed only for the compiled backend. S8's own prediction for
+// this milestone is that style will NOT pay: a 1000-node, 20-rule cascade is 12 ms against a
+// 137 ms cold canopy frame, so the honest expectation is that the fan-out buys little and the
+// measurement in `bench/src/style_bench.mo` is what settles it.
+
+/// One contiguous range of arena slots: `count` slots starting at `first`.
+///
+/// A struct rather than two parameters because it travels into a fiber and out of one, and a
+/// `Copy` record is what `forkIO`'s action can close over. The fields are read back through
+/// accessors so a caller does not depend on the layout.
+pub struct StyleBatch {
+    first : I64,
+    count : I64,
+}
+
+pub instance Copy StyleBatch {
+    def copy (b : StyleBatch) : Pair StyleBatch StyleBatch := Pair.pair b b
+}
+
+/// The range's first slot.
+pub def StyleBatch.first (b : StyleBatch) : I64 := b.first
+
+/// How many slots the range holds.
+pub def StyleBatch.count (b : StyleBatch) : I64 := b.count
+
+/// Everything a batch's fiber reads, with the handles already resolved.
+///
+/// `Copy` for the reason `layout.mo`'s `RunPlan` is: `forkIO`'s action closes over it, and
+/// without the instance the fork is rejected with "`plan` is used 2 times but is affine" -- S3.2
+/// records that error as the design working.
+pub struct StylePlan {
+    /// The arena, indexed by slot. `Copy`: a pointer duplicate.
+    arena : Array Node,
+    /// The arena, as the matcher wants it (`element_of` walks ancestors and siblings in it).
+    /// A handle, because a `List Node` is affine and the matcher may not own one.
+    handle : Shared (List Node),
+    /// Every sheet's selectors, parsed once.
+    parsed : Shared (List (List ParsedItem)),
+}
+
+pub instance Copy StylePlan {
+    def copy (p : StylePlan) : Pair StylePlan StylePlan := Pair.pair p p
+}
+
+/// `slots` split into at most `workers` contiguous ranges.
+///
+/// The split is even, with the remainder in the EARLIER ranges: `slots = 10, workers = 3` gives
+/// 4 + 3 + 3. That shape rather than 4 + 4 + 2 so the longest range is as short as possible --
+/// the batch nobody finishes late is the point of splitting at all.
+///
+/// `workers` below 1 clamps to 1: a batch of ZERO slots would fork a fiber that does nothing, and
+/// the same clamp `layout.mo`'s `clamp_workers` makes. `slots <= 0` gives NO batches rather than
+/// one empty one, so an empty document forks nothing.
+#[terminating]
+def split_slots (slots : I64) (first : I64) (left : I64)
+    (acc : List StyleBatch) : List StyleBatch :=
+    if I64.lt slots 1i64 then List.reverse acc
+    else if Bool.not (I64.gt left 0i64) then List.reverse acc
+    else
+        let count : I64 := range_size slots left in
+        let here : StyleBatch := { first := first, count := count } in
+        let next_left : I64 := I64.sub left 1i64 in
+        let next_slots : I64 := I64.sub slots count in
+        let next_first : I64 := I64.add first count in
+        split_slots next_slots next_first next_left (List.cons here acc)
+
+/// The size of the next range when `slots` remain over `left` more ranges: the ceiling of the
+/// even split, so the remainder lands in the earlier ranges.
+///
+/// `left` is never zero here (`split_slots` checks before calling), and `slots` is never less
+/// than `left` until the last range, so the answer is at least 1.
+def range_size (slots : I64) (left : I64) : I64 :=
+    if I64.gt left slots then 1i64
+    else
+        let q : I64 := I64.div slots left in
+        if I64.beq (I64.mul q left) slots then q else I64.add q 1i64
+
+/// `slots` contiguous arena ranges, for `workers` workers.
+///
+/// The public spelling of the split, and the one the gate tests inspect directly: a fan-out that
+/// reversed its batch list would still style every slot exactly once, so the ORDER of this list
+/// is a property of its own (the bug `std/src/concurrent/combine.mo`'s `all` had until
+/// 2026-12-15, where a reversal was invisible to every `List.length` assertion).
+pub def style_batches_of (slots : I64) (workers : I64) : List StyleBatch :=
+    let n : I64 := clamp_style_workers workers in
+    split_slots slots 0i64 n List.empty
+
+/// `n`, but at least 1 -- a batch of zero slots would fork a fiber that does nothing.
+def clamp_style_workers (n : I64) : I64 :=
+    if I64.gt 1i64 n then 1i64 else n
+
+/// One batch's styled nodes, in slot order.
+///
+/// `first` is carried rather than derived per element and the count down rather than re-measured,
+/// for the reason `layout.mo`'s `run_fold` records: an affine list cannot be a `match` scrutinee
+/// and its arm's argument, the pattern that would do both in one step (`as whole`) is miscompiled
+/// as of 2026-12-15, and an `I64` counter dodges both problems for free.
+#[terminating]
+def batch_nodes (plan : StylePlan) (slot : I64) (left : I64) (acc : List StyledNode)
+    : List StyledNode :=
+    if I64.lt left 1i64 then List.reverse acc
+    else
+        match Array.get plan.arena slot {
+            Option.none => List.reverse acc,
+            Option.some node =>
+                let here : StyledNode := style_slot_style plan.handle plan.parsed node slot in
+                batch_nodes plan (I64.add slot 1i64) (I64.sub left 1i64) (List.cons here acc),
+        }
+
+/// One batch's styled nodes, from its range.
+pub def style_batch_nodes (plan : StylePlan) (b : StyleBatch) : List StyledNode :=
+    batch_nodes plan (StyleBatch.first b) (StyleBatch.count b) List.empty
+
+/// Fork one fiber per batch, in order.
+#[partial]
+def fork_style_batches (plan : StylePlan) (batches : List StyleBatch)
+    (acc : List (Fiber (List StyledNode))) : IO (List (Fiber (List StyledNode))) :=
+    match batches {
+        List.empty => IO.pure (List.reverse acc),
+        List.cons b rest => do {
+            let f <- forkIO (fn (_ : Unit) => IO.pure (style_batch_nodes plan b));
+            fork_style_batches plan rest (List.cons f acc)
+        },
+    }
+
+/// The batches' answers concatenated, in order.
+///
+/// `all` answers in the CALLER's order (`combine.mo`'s contract, and now its behaviour after
+/// 2026-12-15), so concatenating in list order reproduces arena order. A failed fiber contributes
+/// no nodes rather than aborting the tree, and that is stated rather than papered over: the
+/// result is a `List StyledNode`, so a partial tree is not representable, and the only way a
+/// style fiber fails is the runtime refusing to start a thread. The alternative -- answering an
+/// `IO (Result FiberError ...)` -- would push a failure a caller cannot act on into every
+/// `Stage.style`-adjacent signature.
+#[partial]
+def concat_style_results (answers : Result FiberError (List (List StyledNode)))
+    (acc : List StyledNode) : List StyledNode :=
+    match answers {
+        Result.err _ => List.reverse acc,
+        Result.ok lists => concat_style_lists lists acc,
+    }
+
+#[partial]
+def concat_style_lists (lists : List (List StyledNode)) (acc : List StyledNode)
+    : List StyledNode :=
+    match lists {
+        List.empty => List.reverse acc,
+        List.cons xs rest => concat_style_lists rest (append_nodes_rev xs acc),
+    }
+
+/// `nodes` consed onto `acc`, reversed.
+#[terminating]
+def append_nodes_rev (nodes : List StyledNode) (acc : List StyledNode) : List StyledNode :=
+    match nodes {
+        List.empty => acc,
+        List.cons n rest => append_nodes_rev rest (List.cons n acc),
+    }
+
+/// The real cascade, fanned out over the arena on `workers` fibers.
+///
+/// Equal to `style_cascade sheets doc`, which is P6 and what `style_parallel_tests.mo` checks at
+/// 1, 2, 4 and 8 workers. `workers` below 1 takes the pure path, because a fan-out of one is
+/// strictly worse than not fanning out -- and because a caller asking for no parallelism should
+/// get the very function `Stage.style` is, not a copy of it.
+pub def style_parallel (sheets : List Sheet) (doc : Document) (workers : I64)
+    : IO StyledTree :=
+    if I64.lt workers 1i64
+    then IO.pure (style_cascade sheets doc)
+    else build_parallel_style sheets doc workers
+
+/// `style_parallel`'s fan-out half: one array, one parse of the sheets, one fiber per batch.
+///
+/// The sheets are parsed ONCE, exactly as `style_cascade` does, and read through a `Shared`
+/// handle: parsing them per fiber would multiply the selector parse by the worker count, which is
+/// the whole cost `parse_sheet_selectors` exists to hoist.
+def build_parallel_style (sheets : List Sheet) (doc : Document) (workers : I64)
+    : IO StyledTree := do {
+    // ONE record pattern, for the reason `style_cascade` records and `layout_block` repeats:
+    // `doc` is affine, and `Document.nodes doc` twice is "`doc` is used 2 times but is affine".
+    // Destructuring is one use and yields both the array and the handle.
+    let plan : StylePlan :=
+        match doc {
+            { nodes, .. } =>
+                { arena := Array.from_list nodes,
+                    handle := Shared.of nodes,
+                    parsed := Shared.of (parse_sheets sheets) },
+        };
+    let total : I64 := Array.length plan.arena;
+    let batches : List StyleBatch := style_batches_of total workers;
+    let fibers <- fork_style_batches plan batches List.empty;
+    let answers <- all fibers;
+    IO.pure (StyledTree.of (concat_style_results answers List.empty));
+}
 
 // ═══ The reference stage, kept as the oracle ═══
 

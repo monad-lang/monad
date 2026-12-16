@@ -258,6 +258,112 @@ def test_the_sheets_change_the_tree : Bool :=
     // The other side: a stage that ignored its first argument would pass the test above.
     Bool.not (style_cascade btn_sheets button_tree == style_cascade List.empty button_tree)
 
+// ═══ 6. Real tree links: the walk that indexes the arena ABSOLUTELY ═══
+//
+// Every fixture above leaves `parent` as `Option.none` on the children, which is why the bug
+// below survived M2's whole gate: `element_of` resolves a node's parent and previous sibling by
+// ARENA INDEX (`element_slot` does `List.get i (Shared.get arena)`), and with no parent link both
+// walks hit their empty-list base case before the index is ever used.
+//
+// `style_pass` advanced its `Shared` handle one node at a time (`Shared.of tail`) while still
+// passing an absolute index, so from slot 1 on the ancestor and sibling lookups read the WRONG
+// slots. A wrong `parent` link then made `parent_element` follow a cycle and the walk recursed
+// until the process died -- `driver exited -1`, with no diagnostic and every test in this file
+// still green. These three tests are the fixtures that reach it.
+
+/// A root with one child that names the root as its parent.
+def parented_doc : Document :=
+    let kids : List NodeKey := List.cons (NodeKey.of 0i64 1i64) List.empty in
+    let child : Node :=
+        Node.node_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
+            (Option.some (NodeKey.of 0i64 0i64)) in
+    let nodes : List Node := List.cons (node_container kids) (List.cons child List.empty) in
+    Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
+
+/// The first child's `.a`, the second's `.b`, the third's `.c`, all under an ELEMENT root.
+///
+/// The root must be an ELEMENT, not `node_container`'s document root: `element_slot` returns
+/// `Option.none` for a root (it has no tag to select on), so `sibling_children` of a
+/// document-root parent is empty and `previous_of` sees no siblings at all. That is the
+/// documented difference between a root and an element (`style.mo`'s `slot_of`), and it is what
+/// makes `.a + .b` match nothing under a document root and slot 2 under this one.
+def three_siblings_doc : Document :=
+    let kids : List NodeKey :=
+        List.cons (NodeKey.of 0i64 1i64)
+            (List.cons (NodeKey.of 0i64 2i64) (List.cons (NodeKey.of 0i64 3i64) List.empty)) in
+    let n1 : Node :=
+        Node.node_element "div" (List.cons (Attr.of "class" "a") List.empty) List.empty
+            (Option.some (NodeKey.of 0i64 0i64)) in
+    let n2 : Node :=
+        Node.node_element "div" (List.cons (Attr.of "class" "b") List.empty) List.empty
+            (Option.some (NodeKey.of 0i64 0i64)) in
+    let n3 : Node :=
+        Node.node_element "div" (List.cons (Attr.of "class" "c") List.empty) List.empty
+            (Option.some (NodeKey.of 0i64 0i64)) in
+    let nodes : List Node :=
+        List.cons (element_root kids) (List.cons n1 (List.cons n2 (List.cons n3 List.empty))) in
+    Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
+
+/// A document root that is an ELEMENT, so its children have a resolvable parent.
+def element_root (kids : List NodeKey) : Node :=
+    Node.node_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
+
+/// THE REGRESSION: a document with a real parent link must style at all.
+///
+/// Before the fix this killed the driver rather than failing, so it could never have been caught
+/// by an assertion -- which is the reason it is worth a test even though its assertion is weak.
+#[test]
+def test_a_parent_link_does_not_kill_the_walk : IO Bool := do {
+    let t : StyledTree := style_cascade List.empty parented_doc;
+    IO.pure (I64.beq (StyledTree.node_count t) 2i64)
+}
+
+/// The class rule still finds the node whose parent it has to walk THROUGH.
+///
+/// `.kid` is a plain class selector, but `element_of` builds the whole `CssElement` -- parent
+/// chain included -- before the matcher is consulted, so this reaches the same arena lookups.
+#[test]
+def test_a_class_selector_on_a_parented_node_matches : Bool :=
+    I64.beq (decl_count_at (style_cascade (sheet_of ".kid" red_decls) parented_doc) 1i64) 1i64
+
+/// A child-combinator selector resolves over real links: `.root > .kid` matches slot 1 only.
+///
+/// `>` is the selector whose whole meaning is the parent chain, so this is the sharpest form of
+/// "the arena is indexed the same way it is walked".
+#[test]
+def test_a_child_combinator_matches_over_real_links : Bool :=
+    let sheets : List Sheet := sheet_of ".root > .kid" red_decls in
+    I64.beq (decl_count_at (style_cascade sheets rooted_doc) 1i64) 1i64
+
+/// A root element carrying `class="root"`, with one `.kid` child.
+def rooted_doc : Document :=
+    let kids : List NodeKey := List.cons (NodeKey.of 0i64 1i64) List.empty in
+    let child : Node :=
+        Node.node_element "div" (List.cons (Attr.of "class" "kid") List.empty) List.empty
+            (Option.some (NodeKey.of 0i64 0i64)) in
+    let nodes : List Node := List.cons (root_element kids) (List.cons child List.empty) in
+    Document.of_roots nodes (List.cons (NodeKey.of 0i64 0i64) List.empty) 1i64
+
+/// The document root as an ELEMENT with attributes, so a selector can name it.
+def root_element (kids : List NodeKey) : Node :=
+    Node.node_element "section" (List.cons (Attr.of "class" "root") List.empty) kids Option.none
+
+/// Three `div.a|b|c` siblings: the `+` combinator follows the previous-sibling chain.
+///
+/// `.a + .b` matches slot 2 only. `previous_of` rebuilds the arena slice for each child, so a
+/// wrongly-advanced handle makes it answer the wrong sibling or none at all.
+#[test]
+def test_a_sibling_combinator_matches_over_real_links : Bool :=
+    let sheets : List Sheet := sheet_of ".a + .b" red_decls in
+    I64.beq (decl_count_at (style_cascade sheets three_siblings_doc) 2i64) 1i64
+
+/// And its non-matching sibling resolves nothing, so the test above is not passing by styling
+/// everything.
+#[test]
+def test_the_sibling_combinator_leaves_the_first_child_unstyled : Bool :=
+    let sheets : List Sheet := sheet_of ".a + .b" red_decls in
+    I64.beq (decl_count_at (style_cascade sheets three_siblings_doc) 1i64) 0i64
+
 // ═══ Helpers ═══
 
 /// The first declaration, or a sentinel. A total def rather than a `#[partial]` assumption.
