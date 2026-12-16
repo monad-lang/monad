@@ -45,10 +45,23 @@ priv def scope_drop_raw (s : FiberScope) : RawIO Unit
 
 def scope_drop (s : FiberScope) : IO Unit := IO.mk (scope_drop_raw s)
 
-// Await all fibers in order, collecting results; the first error ends it.
+// Await all fibers, collecting results in the CALLER's order; the first error
+// ends it.
+//
+// The reverse is load-bearing and was missing until 2026-12-15. `acc` is an
+// accumulator, so consing each answer puts the FIRST fiber's answer LAST; the
+// function has to un-reverse to answer in the order its own contract states
+// ("awaiting them in order"). Without this line `all [f1, f2, f3]` answered
+// `[r3, r2, r1]`, and every test in `combine_test.mo` checked only
+// `List.length`, which a reversal does not change. `understory`'s M4 layout
+// driver is the first caller that indexes the answer by position, so it is the
+// first caller the reversal would have broken.
+//
+// Reversing at the base case rather than after the call keeps the recursion
+// tail-recursive (`std::string.List.reverse` is itself tail-recursive).
 def all_aux (fibers : List (Fiber A)) (acc : List A) : IO (Result FiberError (List A)) :=
     match fibers {
-        List.empty => IO.pure (Result.ok acc),
+        List.empty => IO.pure (Result.ok (List.reverse acc)),
         List.cons f rest =>
             Monad.bind (await_fiber f) (fn r =>
                 match r {
@@ -57,8 +70,10 @@ def all_aux (fibers : List (Fiber A)) (acc : List A) : IO (Result FiberError (Li
                 })
     }
 
-/// Every fiber's result, or the first error met awaiting them in order.
-/// The fibers after a failed one are not awaited.
+/// Await all fibers in order, collecting results; the first error ends it.
+///
+/// `List.reverse` lives in `init::string`, not `std::list` -- the same surprise
+/// `understory`'s layout solver records.
 pub def all {A : Type} (fibers : List (Fiber A)) : IO (Result FiberError (List A)) :=
     all_aux fibers List.empty
 

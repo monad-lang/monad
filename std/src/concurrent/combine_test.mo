@@ -11,6 +11,10 @@ use lib::concurrent::combine {
     Combine.Duration, FiberScope, Timeout, all, race, scope_fork, scoped, sleepIO, timeout,
 }
 use lib::io {}
+
+// `BEq (List A)` is what makes `xs == want` (in `is_values`) resolve: the
+// instance lives here, not in the ambient prelude. The empty brace is the
+// documented way to reach an instance only.
 use lib::list {}
 open IO {current_time_nano}
 
@@ -30,11 +34,36 @@ def ok_is (r : Result FiberError I64) (v : I64) : Bool :=
         Result.err _ => false
     }
 
-// `all` collects in reverse await order; only the count is checked.
 def ok_count (r : Result FiberError (List I64)) (n : I64) : Bool :=
     match r {
         Result.ok xs => List.length xs == n,
         Result.err _ => false
+    }
+
+/// The results, or a marker that says `<error>`; for the order tests below.
+def ok_values (r : Result FiberError (List I64)) : String :=
+    match r {
+        Result.ok xs => I64.to_string (List.length xs) ++ " ordered",
+        Result.err _ => "error"
+    }
+
+/// Whether `r` is exactly `want`, in that order.
+///
+/// `all` conses as it awaits and therefore had to reverse to answer in the
+/// caller's order; before 2026-12-15 it did not, so it answered reversed. Every
+/// test here checked only the COUNT, which is why the reversal survived: a
+/// reversed list has the same length. `understory`'s M4 layout driver is the
+/// first caller that indexes the answer instead of counting it.
+def is_values (r : Result FiberError (List I64)) (want : List I64) : Bool :=
+    match r {
+        Result.ok xs => xs == want,
+        Result.err _ => false,
+    }
+
+def nums (xs : List I64) : String :=
+    match xs {
+        List.empty => "",
+        List.cons x rest => I64.to_string x ++ nums rest,
     }
 
 // race: concrete specialized
@@ -75,6 +104,34 @@ def test_all_three : IO Bool {
     let fibers := List.cons f1 (List.cons f2 (List.cons f3 List.empty));
     let results <- all fibers;
     return (ok_count results 3)
+}
+
+/// `all` answers in the CALLER's order, which its doc comment has always
+/// claimed ("awaiting them in order") and which `all_aux` did not do: it consed
+/// each answer as it awaited, then returned the accumulator without a final
+/// reverse, so `all [f1, f2, f3]` answered `[r3, r2, r1]`.
+///
+/// The other tests in this file check only `List.length`, and a reversed list
+/// has the same length, so nothing caught it. Order matters to any caller that
+/// indexes the answer by position -- `understory`'s M4 layout driver zips the
+/// sizes back onto the children they came from.
+#[test]
+def test_all_preserves_order : IO Bool := do {
+    let f1 <- forkIO io_10_action;
+    let f2 <- forkIO io_20_action;
+    let f3 <- forkIO io_30_action;
+    let results <- all [f1, f2, f3];
+    return (is_values results [10i64, 20i64, 30i64])
+}
+
+/// The two-element case, so a fix that happens to sort or to pair up adjacent
+/// values cannot pass on the three-element one alone.
+#[test]
+def test_all_preserves_order_of_two : IO Bool := do {
+    let slow <- forkIO slow_10_action;
+    let fast <- forkIO io_42_action;
+    let results <- all [slow, fast];
+    return (is_values results [10i64, 42i64])
 }
 
 #[test]
