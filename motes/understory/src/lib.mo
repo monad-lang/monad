@@ -57,13 +57,16 @@ pub use lib::computed {
     default_font_size, numeric_part, unit_part,
 }
 
-/// The block/inline solver: M3.
+/// The block/inline solver: M3, plus M4's fiber fan-out.
 pub use lib::layout {
     layout_block, paint_nothing,
     LayoutMetrics, LayoutMetrics.monospace, LayoutMetrics.default,
     LayoutMetrics.width_of, LayoutMetrics.height_at,
     LayoutEnv, generates_no_box,
     f_add, f_sub, f_mul, f_max, f_lt, f_gt, f_at_least_zero,
+    ContentBox,
+    layout_parallel, Run, Run.advance, Run.keys, partitions,
+    fan_out, fan_out_own, batches_of, clamp_workers, RunPlan, Arranged,
 }
 
 /// The DOM-op seam and the script stage: what a script may declare, and how it is applied.

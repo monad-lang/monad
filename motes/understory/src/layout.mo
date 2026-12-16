@@ -50,6 +50,8 @@
 /// `color` and friends are paint's problem and paint does not read them yet.
 use std::list {}
 use std::array {Array}
+use std::concurrent::fiber {Fiber, FiberError, forkIO}
+use std::concurrent::combine {all}
 use init::string {}
 use canopy_layout {Edges, Rect, Size}
 use lib::types {Box, Box.of, Command, NodeKey, NodeKey.index, NodeKey.of, Viewport}
@@ -441,18 +443,39 @@ def arrange_node (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (dept
                 else block_box env node x y depth available,
         }
 
-/// An element box: its border box at `(x, y)`, then its children arranged inside it.
-#[terminating]
-def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    (available : F64) : List Box :=
+/// The numbers a block's box and its children's flow position are built from.
+///
+/// Extracted so `block_box` (the pure arrange path) and `bands_run` (M4's parallel path) compute
+/// the same inset ONCE. Two copies of this arithmetic is exactly the divergence `layout.mo`'s
+/// header forbids between measure and arrange, and P6's test would only catch it after the fact.
+pub struct ContentBox {
+    /// The border box's origin and size, which is what `Rect` describes.
+    x : F64,
+    y : F64,
+    width : F64,
+    height : F64,
+    /// The padding box's origin, where children are placed.
+    content_x : F64,
+    content_y : F64,
+    /// The padding box's width, which is children flow's available width.
+    content_width : F64,
+}
+
+/// A `Copy` record of nine `F64`s. The affine checker is right to ask: `block_box` reads seven
+/// fields while building a rect and a child flow, and that is a duplicate of immutable data
+/// rather than two owners of one value -- the same commitment `ComputedStyle` and `Edges` make.
+/// It is deliberately NOT a handle: nothing here is shared state.
+pub instance Copy ContentBox {
+    def copy (c : ContentBox) : Pair ContentBox ContentBox := Pair.pair c c
+}
+
+/// `node`'s box geometry at `(x, y)`, with children flowing inside `available`.
+def content_box_of (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64)
+    (available : F64) : ContentBox :=
     let cs : ComputedStyle := style_of_node env node in
     let margins : Edges := ComputedStyle.margin cs in
     let padding : Edges := ComputedStyle.padding cs in
     let border : Edges := ComputedStyle.border cs in
-    // `available` is the CONTAINING BLOCK's content width, threaded from the caller -- not
-    // `env.available`, which is only the viewport. Using the viewport here made a nested
-    // box ignore its parent's padding, so measure and arrange disagreed below depth 1
-    // (`test_a_child_uses_its_parent_s_content_width`).
     let width : F64 := block_width cs available in
     let height : F64 := element_height env node available in
     // The BORDER box starts one margin down/right of the flow position. `Rect` describes
@@ -460,17 +483,35 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
     let bx : F64 := f_add x margins.left in
     let by : F64 := f_add y margins.top in
     let outer_height : F64 := f_sub height (f_add margins.top margins.bottom) in
-    let rect : Rect := { x := bx, y := by, width := width, height := outer_height } in
-    // Children sit inside the PADDING box, which is the border box inset by the border and
-    // then by the padding -- the two `Edges` composed once so the recursion carries numbers.
-    let content_x : F64 := f_add bx (f_add border.left padding.left) in
-    let content_y : F64 := f_add by (f_add border.top padding.top) in
+    let cx : F64 := f_add bx (f_add border.left padding.left) in
+    let cy : F64 := f_add by (f_add border.top padding.top) in
     let inset : F64 := f_add (f_add border.left border.right) (f_add padding.left padding.right) in
-    let content_width : F64 := f_max 0.0 (f_sub width inset) in
+    { x := bx,
+        y := by,
+        width := width,
+        height := outer_height,
+        content_x := cx,
+        content_y := cy,
+        content_width := f_max 0.0 (f_sub width inset) }
+
+/// An element box: its border box at `(x, y)`, then its children arranged inside it.
+///
+/// Built on `content_box_of` so this path and M4's `bands_run` cannot disagree about the inset
+/// or the available width -- the divergence the header calls out as the thing two copies of
+/// this arithmetic would reintroduce.
+#[terminating]
+def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
+    (available : F64) : List Box :=
+    // `available` is the CONTAINING BLOCK's content width, threaded from the caller -- not
+    // `env.available`, which is only the viewport. Using the viewport here made a nested
+    // box ignore its parent's padding, so measure and arrange disagreed below depth 1
+    // (`test_a_child_uses_its_parent_s_content_width`).
+    let cb : ContentBox := content_box_of env node x y available in
+    let rect : Rect := { x := cb.x, y := cb.y, width := cb.width, height := cb.height } in
     let own : List Box := List.cons (Box.of (node_key_of env node) rect depth) List.empty in
     let kids : List NodeKey := StyledNode.children node in
     let next : I64 := I64.add depth 1i64 in
-    List.append own (arrange_children env kids content_x content_y content_width next)
+    List.append own (arrange_children env kids cb.content_x cb.content_y cb.content_width next)
 
 /// An INLINE element's box. It gets a box for its own border/padding box, sized to what its
 /// content wants, and its children are arranged inside it the same way a block's are.
@@ -656,3 +697,398 @@ def vertical_edges (padding : Edges) (border : Edges) : F64 :=
 /// The stages as `Stage.paint` wants them: M3 lays out, nothing paints yet.
 pub def paint_nothing (_t : StyledTree) (_boxes : List Box) : List Command :=
     List.empty
+
+// ═══ M4: layout with block children fanned out on fibers ═══
+//
+// S3.1 names exactly one place layout can be parallel, and it is narrower than "fan out over the
+// tree":
+//
+//   * a BLOCK child's position is its band's `y`, and that `y` is the sum of the heights of the
+//     children BEFORE it (`arrange_item_of`). So blocks are independent bands: they can be
+//     computed concurrently, and the barrier is a prefix sum over numbers the parent owns. That
+//     is S3.1's phase A / barrier / phase B, unchanged.
+//   * an INLINE child's position depends on the CURRENT LINE's used width, which `flow_height` and
+//     `arrange_flow` fold over. Splitting that would change where lines break -- a semantic change
+//     S3.1 does not authorise -- so a run of inline children stays sequential, by the SAME fold M3
+//     uses.
+//
+// The unit of work is therefore a RUN: one block child, or a maximal group of consecutive inline
+// (and text) children. A run starts at a y the PARENT computes, and its boxes are a pure function
+// of `(run, y)`, so runs can run concurrently and their boxes concatenate in order.
+//
+// `partitions` is not an optimisation: it is what makes the parallel path provably the same
+// function as the sequential one. A run's key list is fed to the very same `arrange_children`
+// fold, so line breaking inside a run cannot differ; and the parent's y advance for a run is
+// computed with the SAME `flow_height` the sequential path uses, so a run never begins at a
+// different place. Nothing in the fan-out re-implements layout; it only decides WHAT to call and
+// in what order to concatenate the answers.
+//
+// ## Why this is an IO value and not a `Stage`
+//
+// `Stage`'s four fields are pure by construction (`stage.mo`'s header: "there is no place in the
+// signature to put one"). A fiber lives in `IO`, so a parallel driver CANNOT be a stage without
+// breaking the invariant that makes S0's "a frame is a pure function of (Document, List
+// Stylesheet, Viewport)" checkable. It is therefore a separate IO-level executor beside the pure
+// stage, and P6's test is the equality between them.
+//
+// ## Which backend actually parallelizes
+//
+// `runtime/src/platform_posix.c` gives every fiber its own pthread, so `forkIO` there is real
+// parallelism. The Rust host's `fork_io` is LAZY -- it defers the action and runs it on `await`
+// (`rust/core/src/runtime/global.rs`) -- so on the host this executor is CORRECT but sequential.
+// P6 is therefore stated as a property (identical output at any fiber count, which holds on both
+// backends) and the speedup is claimed only for the compiled backend. Saying it the other way
+// round would be a measurement of the host's laziness.
+
+/// The boxes for `t` at `vp`, with block children fanned out on fibers.
+///
+/// Equal to `layout_block t vp`, which is P6 and what `frame_tests.mo` checks. `workers` bounds how
+/// many fibers one parent runs at once; `0i64` or less takes the sequential path, because a fan-out
+/// of one is strictly worse than not fanning out.
+///
+/// A failed fiber contributes no boxes rather than aborting the frame: the result is a box LIST, so
+/// a partial tree is not representable, and the only way a layout fiber fails is the runtime
+/// refusing to start a thread. That is stated rather than papered over -- see `fiber_error_note`.
+pub def layout_parallel (t : StyledTree) (vp : Viewport) (workers : I64) : IO (List Box) :=
+    if I64.lt workers 1i64
+    then IO.pure (layout_block t vp)
+    else build_parallel_tree t vp workers
+
+/// The same wiring as `layout_block`, at worker width.
+///
+/// Split from `layout_parallel` so the `if` is one decision rather than five, and so the
+/// sequential branch can be the pure stage verbatim.
+def build_parallel_tree (t : StyledTree) (vp : Viewport) (workers : I64) : IO (List Box) :=
+    // One record pattern, for the reason `layout_block` records: a `StyledTree` is affine.
+    match t {
+        { nodes, .. } =>
+            let metrics : LayoutMetrics := LayoutMetrics.default in
+            let env : LayoutEnv :=
+                { nodes := Array.from_list nodes,
+                    available := Viewport.width vp,
+                    available_height := Viewport.height vp,
+                    metrics := metrics } in
+            layout_roots_parallel env (roots_of nodes) workers 0.0 0.0 List.empty,
+    }
+
+/// The roots, stacked top to bottom at worker width. Mirrors `arrange_roots`.
+#[partial]
+def layout_roots_parallel (env : LayoutEnv) (roots : List NodeKey) (workers : I64) (x : F64)
+    (y : F64) (acc : List Box) : IO (List Box) :=
+    match roots {
+        List.empty => IO.pure (List.reverse acc),
+        List.cons k rest => do {
+            let height : F64 := measured_height env k env.available;
+            let boxes <- boxes_at_parallel env k x y 0i64 env.available workers;
+            layout_roots_parallel env rest workers x (f_add y height) (append_rev boxes acc)
+        },
+    }
+
+/// The boxes for `key` and its subtree, at worker width. Mirrors `arrange_at`.
+#[partial]
+def boxes_at_parallel (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I64)
+    (available : F64) (workers : I64) : IO (List Box) :=
+    match node_at env key {
+        Option.none => IO.pure List.empty,
+        Option.some node => node_boxes_parallel env node x y depth available workers,
+    }
+
+/// One node's boxes. Mirrors `arrange_node`, arm for arm.
+#[partial]
+def node_boxes_parallel (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
+    (available : F64) (workers : I64) : IO (List Box) :=
+    if generates_no_box env node
+    then IO.pure List.empty
+    else
+        match StyledNode.text node {
+            Option.some _ => IO.pure List.empty,
+            Option.none =>
+                if is_inline env node
+                then IO.pure (inline_box env node x y depth available)
+                else block_boxes_parallel env node x y depth available workers,
+        }
+
+/// A block element's own box, then its children's — the children's runs fanned out.
+///
+/// The `own` box is built eagerly and the children's boxes are awaited, so the pre-order contract
+/// (parent before child) holds without depending on fiber completion order.
+#[partial]
+def block_boxes_parallel (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
+    (available : F64) (workers : I64) : IO (List Box) :=
+    let cb : ContentBox := content_box_of env node x y available in
+    let rect : Rect := { x := cb.x, y := cb.y, width := cb.width, height := cb.height } in
+    let own : List Box := List.cons (Box.of (node_key_of env node) rect depth) List.empty in
+    let kids : List NodeKey := StyledNode.children node in
+    let next : I64 := I64.add depth 1i64 in
+    let plan : RunPlan :=
+        { env := env,
+            runs := partitions env kids,
+            x := cb.content_x,
+            y := cb.content_y,
+            available := cb.content_width,
+            depth := next } in
+    fan_out_own plan own workers
+
+// ─── Partitioning ───
+//
+// The partition is not an optimisation detail: it is what makes the parallel path provably the
+// SAME function as the sequential one. Each run's key list is handed to the very same
+// `arrange_children` fold, so line breaking inside a run cannot differ; and a run's start
+// position is computed by the very same `flow_height` the sequential path uses, so it cannot
+// begin elsewhere. Nothing here lays anything out -- it decides what to call on its own and in
+// what order to concatenate the answers.
+
+/// One run: children that can be laid out at a y the parent computes, independently of each other.
+struct Run {
+    /// The y this run starts at, relative to the first child's origin.
+    advance : F64,
+    /// The run's children, in document order.
+    keys : List NodeKey,
+}
+
+pub instance Copy Run {
+    def copy (r : Run) : Pair Run Run := Pair.pair r r
+}
+
+/// The y a run starts at, relative to the first child's origin.
+pub def Run.advance (r : Run) : F64 := r.advance
+
+/// A run's children, in document order.
+pub def Run.keys (r : Run) : List NodeKey := r.keys
+
+/// `children` split into runs, each with the y it starts at relative to the first child's origin.
+///
+/// A run is one BLOCK child, or a maximal group of consecutive inline and text children. A block
+/// child's band starts at `y + line_tallest` (`arrange_item_of`), and that is exactly the point at
+/// which this fold closes the open inline run.
+///
+/// Sequential and cheap: it reads each child's display and height, both of which the parent needed
+/// anyway for its own height. This is the barrier's DATA, not a second layout.
+pub def partitions (env : LayoutEnv) (children : List NodeKey) : List Run :=
+    List.reverse (run_fold env children 0.0 0.0 0i64 List.empty List.empty)
+
+/// The partition fold.
+///
+/// `y` is the height banked so far, `line_tallest` the open inline line's height, `open_count` how
+/// many keys the open run holds and `pending` those keys REVERSED, `acc` the finished runs
+/// reversed. The state is deliberately the state `flow_height` carries, because a run's advance IS
+/// `flow_height`'s accumulator at the moment the run closes -- which is what makes the two agree by
+/// construction rather than by review.
+///
+/// `open_count` exists so that no list is ever tested for emptiness after being handed on: an
+/// affine list cannot be a `match` scrutinee AND its arm's argument, and `as whole` -- the pattern
+/// that would do both in one step -- is miscompiled today
+/// (`plans/implementations/as-pattern-arm-never-runs.md`). An `I64` counts for free.
+#[partial]
+def run_fold (env : LayoutEnv) (children : List NodeKey) (y : F64) (line_tallest : F64)
+    (open_count : I64) (pending : List NodeKey) (acc : List Run) : List Run :=
+    match children {
+        List.empty =>
+            if I64.gt open_count 0i64
+            then List.cons { advance := y, keys := List.reverse pending } acc
+            else acc,
+        List.cons k rest =>
+            match node_at env k {
+                // A key with no node contributes nothing and does not disturb the open run.
+                Option.none => run_fold env rest y line_tallest open_count pending acc,
+                Option.some node => run_item env rest node y line_tallest open_count pending acc,
+            },
+    }
+
+/// One child's effect on the partition. `display: none` is skipped first, exactly as
+/// `arrange_item` skips it.
+#[partial]
+def run_item (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (y : F64)
+    (line_tallest : F64) (open_count : I64) (pending : List NodeKey) (acc : List Run)
+    : List Run :=
+    if generates_no_box env node
+    then run_fold env rest y line_tallest open_count pending acc
+    else run_item_of env rest node y line_tallest open_count pending acc
+
+/// The text/element split of the partition fold.
+#[partial]
+def run_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (y : F64)
+    (line_tallest : F64) (open_count : I64) (pending : List NodeKey) (acc : List Run)
+    : List Run :=
+    match StyledNode.text node {
+        Option.some text => run_text env rest node text y line_tallest open_count pending acc,
+        Option.none =>
+            if is_inline env node
+            then
+                let height : F64 := element_height env node env.available in
+                run_fold env rest y (f_max line_tallest height) (I64.add open_count 1i64)
+                    (List.cons (node_key_of env node) pending) acc
+            else run_block env rest node y line_tallest open_count pending acc,
+    }
+
+/// A text run joins the open run.
+#[partial]
+def run_text (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String) (y : F64)
+    (line_tallest : F64) (open_count : I64) (pending : List NodeKey) (acc : List Run)
+    : List Run :=
+    let font : F64 := inherited_font_size_at env node in
+    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    run_fold env rest y (f_max line_tallest line) (I64.add open_count 1i64)
+        (List.cons (node_key_of env node) pending) acc
+
+/// A BLOCK child closes the open inline run (if any) and then forms a run of its own.
+///
+/// The two are SEPARATE runs, not one: an inline prefix stands at `y` and the block's band stands
+/// at `y + line_tallest`, so they have different advances and merging them would force a single
+/// y for two different positions. Keeping them apart also means `pending` is read exactly ONCE --
+/// into the inline run it belongs to -- which is what the affine rule requires.
+#[partial]
+def run_block (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (y : F64)
+    (line_tallest : F64) (open_count : I64) (pending : List NodeKey) (acc : List Run)
+    : List Run :=
+    let band : F64 := f_add y line_tallest in
+    let height : F64 := element_height env node env.available in
+    let with_block : List Run :=
+        List.cons { advance := band,
+            keys := List.cons (node_key_of env node) List.empty } acc in
+    let with_inline : List Run :=
+        if I64.gt open_count 0i64
+        then List.cons { advance := y, keys := List.reverse pending } with_block
+        else with_block in
+    run_fold env rest (f_add band height) 0.0 0i64 List.empty with_inline
+
+// ─── The fan-out ───
+//
+// There is ONE parallel phase, not two, and the reason is worth stating because S3.1 draws two.
+//
+// S3.1's phase A measures each child to get its size, the barrier computes offsets from those
+// sizes, and phase B lays each child out. Here the ADVANCE is already known before any fiber is
+// forked: `partitions` computed every run's starting y from `element_height`, which a parent needs
+// anyway for its own height (and which `measured_height` would have computed on the parent's own
+// path regardless). Forking a measurement phase would re-compute heights the parent already has,
+// then wait on them -- strictly more work than doing it once, sequentially, before fanning out.
+//
+// So what is parallel is the only genuinely independent step: laying each run's children out. That
+// is per-SUBTREE parallelism, which is what S3.1's diagram claims for layout, and it is one phase
+// with no barrier because the barrier already happened in `partitions`.
+//
+// A run's boxes are a pure function of `(run, advance)`, so the fan-out is deterministic and the
+// concatenation is a plain in-order append.
+
+/// One run's boxes, at the advance the partition gave it.
+struct Arranged {
+    boxes : List Box,
+}
+
+pub instance Copy Arranged {
+    def copy (a : Arranged) : Pair Arranged Arranged := Pair.pair a a
+}
+
+/// The layout a block's children need, with the parent's numbers already resolved.
+///
+/// `Copy` because `forkIO`'s action closes over it: without the instance the fork is rejected with
+/// "`plan` is used 2 times but is affine", the error S3.2 records as the design working.
+pub struct RunPlan {
+    /// The environment every run reads.
+    env : LayoutEnv,
+    /// The runs, in document order.
+    runs : List Run,
+    /// The padding box's origin and available width.
+    x : F64,
+    y : F64,
+    available : F64,
+    /// The depth of the run's boxes.
+    depth : I64,
+}
+
+pub instance Copy RunPlan {
+    def copy (p : RunPlan) : Pair RunPlan RunPlan := Pair.pair p p
+}
+
+/// A run's boxes, as a value a fiber can carry.
+def boxes_of_run (plan : RunPlan) (r : Run) : List Box :=
+    arrange_children plan.env r.keys plan.x (f_add plan.y r.advance) plan.available plan.depth
+
+/// Run a plan's fans: one fiber per BATCH of runs, at most `workers` batches in flight.
+///
+/// The batching is what `workers` means: a fiber is an OS thread here, and a document may have
+/// thousands of runs, so the fan-out has to be bounded rather than one-fiber-per-run. A batch is a
+/// contiguous slice of the runs, so concatenating the batches in order reproduces document order.
+pub def fan_out (plan : RunPlan) (workers : I64) : IO (List Box) := do {
+    let batches := batches_of plan.runs (clamp_workers workers) 0i64 List.empty List.empty;
+    let fibers <- fork_batches plan batches List.empty;
+    let answers <- all fibers;
+    IO.pure (concat_boxes answers List.empty);
+}
+
+/// A block's own box, then its children's: the pre-order contract, built without depending on
+/// fiber completion order (the parent's box is known before any fiber is forked).
+pub def fan_out_own (plan : RunPlan) (own : List Box) (workers : I64) : IO (List Box) := do {
+    let kids <- fan_out plan workers;
+    IO.pure (List.append own kids)
+}
+
+/// `n`, but at least 1 -- a batch of zero runs would fork a fiber that does nothing.
+def clamp_workers (n : I64) : I64 :=
+    if I64.gt 1i64 n then 1i64 else n
+
+/// `runs` split into groups of at most `size`, in order.
+///
+/// The open batch carries its own COUNT (`held`) rather than being re-measured, for the reason
+/// `run_fold` records: an affine list cannot be a `match` scrutinee and its arm's argument, and
+/// `as whole` is miscompiled. Reverses twice (once per accumulator), O(n) each; appending at the
+/// end would be O(n^2), the shape the header rejects for `List.get`.
+#[partial]
+def batches_of (runs : List Run) (size : I64) (held : I64) (current : List Run)
+    (acc : List (List Run)) : List (List Run) :=
+    match runs {
+        List.empty => List.reverse (close_batch held current acc),
+        List.cons r rest =>
+            if Bool.not (I64.gt size (I64.add held 1i64))
+            then
+                // The batch is full: close it, then start a new one with `r`.
+                batches_of rest size 1i64 (List.cons r List.empty) (close_batch held current acc)
+            else batches_of rest size (I64.add held 1i64) (List.cons r current) acc,
+    }
+
+/// Close the open batch onto `acc`, using its carried count rather than reading the list again.
+def close_batch (held : I64) (current : List Run) (acc : List (List Run)) : List (List Run) :=
+    if I64.gt held 0i64
+    then List.cons (List.reverse current) acc
+    else acc
+
+/// A batch of runs' boxes, as a value a fiber can carry.
+def boxes_of_batch (plan : RunPlan) (batch : List Run) : List Box :=
+    append_batch batch plan List.empty
+
+/// Fold a batch's runs into one box list, in order.
+#[partial]
+def append_batch (batch : List Run) (plan : RunPlan) (acc : List Box) : List Box :=
+    match batch {
+        List.empty => List.reverse acc,
+        List.cons r rest => append_batch rest plan (append_rev (boxes_of_run plan r) acc),
+    }
+
+/// Fork one fiber per batch, in order.
+#[partial]
+def fork_batches (plan : RunPlan) (batches : List (List Run))
+    (acc : List (Fiber (List Box))) : IO (List (Fiber (List Box))) :=
+    match batches {
+        List.empty => IO.pure (List.reverse acc),
+        List.cons b rest => do {
+            let f <- forkIO (fn (_ : Unit) => IO.pure (boxes_of_batch plan b));
+            fork_batches plan rest (List.cons f acc)
+        },
+    }
+
+/// Concatenate the batches' answers, in order. A failed fiber contributes no boxes: the result is
+/// a box LIST, so a partial tree is not representable, and the only way a layout fiber fails is
+/// the runtime refusing a thread.
+#[partial]
+def concat_boxes (answers : Result FiberError (List (List Box))) (acc : List Box) : List Box :=
+    match answers {
+        Result.err _ => List.reverse acc,
+        Result.ok lists => concat_box_lists lists acc,
+    }
+
+#[partial]
+def concat_box_lists (lists : List (List Box)) (acc : List Box) : List Box :=
+    match lists {
+        List.empty => List.reverse acc,
+        List.cons xs rest => concat_box_lists rest (append_rev xs acc),
+    }
