@@ -53,6 +53,50 @@
 ///    rasterization are where a frame's time goes. M3 should not optimize style, and M4
 ///    should not expect fibers in style to pay.
 ///
+/// ## And M4's answer, measured (2026-12-16): the fan-out does NOT pay
+///
+/// The prediction in conclusion 3 was right, and worth stating as a number rather than a
+/// hunch. Same 1000-node document, 50 iterations per row, compiled backend (the Rust
+/// host's `fork_io` is lazy, so it could not answer this question at all):
+///
+/// ```text
+///   style cascade,  20 rules   13246 us      <- the pure stage, one pass
+///   style parallel,   1 fiber  41198 us
+///   style parallel,   2 fibers 38043 us
+///   style parallel,   4 fibers 32407 us
+///   style parallel,   8 fibers 36133 us
+///   style parallel,   4 fibers,  0 rules  19498 us
+/// ```
+///
+/// **Two separate things are being paid for, and neither is matching.** The last row is
+/// the diagnosis: with NO rules to match at all, the fan-out still costs 19.5 ms against
+/// 1.3 ms for the pure stage. So the ~30 ms is NOT fiber overhead on matching work — it is
+/// the machinery the fan-out adds to every slot:
+///
+///   * `Array.from_list` over the whole arena (the pure walk needs no array at all, because
+///     it already holds each node as it arrives), and
+///   * one `alloc_constructor` per `Shared.of`/`Option`/`StyledNode`, per slot, per pass.
+///
+/// The fibers themselves are barely visible: 1 fiber (41.2 ms) is not faster than 8, and the
+/// 4-fiber row wins by only ~20% over 1 fiber. That is the shape of a workload with too
+/// little work per unit for threads to help.
+///
+/// Three conclusions, and this is the one that keeps the design honest:
+///
+///   * **`style_cascade` stays `Stage.style`.** `Stage.real` does not use `style_parallel`,
+///     so no user of the engine pays for any of the above.
+///   * **`style_parallel` stays as a tested executor, not as a claimed win.** Its value is
+///     P6: it pins that a per-slot pure function is genuinely independent, which is a
+///     property of the DESIGN that v2's incremental style (S8) will need. Deleting it would
+///     delete the evidence; wiring it in would delete the speed.
+///   * **A faster fan-out would have to remove the array and the per-slot allocations, not
+///     add threads** — e.g. by having a fiber take a RANGE of the arena list directly
+///     instead of indexing an array, which is possible because `style_slot_style` takes the
+///     node as a parameter. That is a change to the executor, and it is only worth making
+///     when something actually needs a parallel cascade (a 10k-node document with a large
+///     sheet, or v2's incremental style). S10 question 1 is ANSWERED by this table: at v1's
+///     scale parallelism does not pay off for style, and the pure design is kept.
+///
 /// The reference stage is measured for scale only: `Reference.style` styles every node
 /// with NO declarations at all, so it is the `0 rules` row with no matcher in it. It is
 /// not a comparison the cascade can lose — the reference is the IDENTITY element (S6),
@@ -68,7 +112,7 @@ use std::io {IO.current_time_nano, IO.println}
 use init::shared {Shared}
 use css::lib {Css.parse, Item, Rule, Sheet}
 use understory::types {Document, Node, NodeKey, Stylesheet, Viewport}
-use understory::style {StyledTree, style_cascade}
+use understory::style {StyledTree, style_cascade, style_parallel}
 use understory::reference {Reference.style, node_container, node_leaf}
 
 def bench_enabled : IO Bool := do {
@@ -229,6 +273,40 @@ def per_call_us (total_ns : I64) : I64 :=
 def line (label : String) (total_ns : I64) : String :=
     String.concat label (String.concat " " (String.concat (I64.to_string (per_call_us total_ns)) "us"))
 
+// ═══ M4: the fan-out, measured ═══
+//
+// S3.1 names style as parallel per element and S8's M4 row asks for a measured 4-fiber number.
+// S8's own note at the end of the M2 section predicts the answer: "style is not the expensive
+// stage ... M4 should not expect fibers in style to pay". This measures it rather than assuming
+// either way, and it has to run on the COMPILED backend: the Rust host's `fork_io` is lazy
+// (`rust/core/src/runtime/global.rs` defers the action to its `await`), so on the host the fiber
+// count cannot possibly matter and a "speedup" would be an artefact of the measurement.
+//
+//   MONAD_BENCH=1 monad test bench/src/style_bench.mo
+//
+// (that binary is the compiled one; `monad-rs test bench/src/style_bench.mo` would answer the
+// host's laziness instead.)
+//
+// What the split CAN buy is bounded: `style_parallel` pays one `Array.from_list` over the arena
+// that the pure path does not, so the fan-out has to out-earn that copy first. At 1000 nodes the
+// copy is a fraction of the 12 ms cascade, so the number below is the honest answer to "does the
+// fiber overhead beat the matching work".
+
+/// `iterations` passes of `style_parallel` at `workers` fibers, totalling nanoseconds.
+#[terminating]
+def time_parallel (sheets : Shared (List Sheet)) (doc : Shared Document) (workers : I64)
+    (n : I64) (acc : I64) : IO I64 :=
+    if I64.lt n 1i64
+    then IO.pure acc
+    else do {
+        let t0 <- now;
+        let t <- style_parallel (Shared.get sheets) (Shared.get doc) workers;
+        let nodes := count_nodes t;
+        let t1 <- now;
+        let spent := I64.add (I64.sub t1 t0) (I64.mul 0i64 nodes);
+        time_parallel sheets doc workers (I64.sub n 1i64) (I64.add acc spent);
+    }
+
 def sheets_of_one (n : I64) : Shared (List Sheet) :=
     Shared.of (List.cons (sheet_of n) List.empty)
 
@@ -255,6 +333,14 @@ def run : IO Unit := do {
     let f <- time_cascade s20 d400 iterations 0i64;
     let g <- time_reference s0 d1000 iterations 0i64;
     let n_sel <- count_selectors (sheet_of 20i64) 1i64;
+    // M4: the same 1000-node, 20-rule workload at 1/2/4/8 fibers. `workers = 0` is the
+    // sequential fallback and is NOT measured here -- it IS `style_cascade`, measured by
+    // the row above.
+    let p0 <- time_parallel s0 (Shared.of (doc_of 1000i64)) 4i64 iterations 0i64;
+    let p1 <- time_parallel s20 (Shared.of (doc_of 1000i64)) 1i64 iterations 0i64;
+    let p2 <- time_parallel s20 (Shared.of (doc_of 1000i64)) 2i64 iterations 0i64;
+    let p4 <- time_parallel s20 (Shared.of (doc_of 1000i64)) 4i64 iterations 0i64;
+    let p8 <- time_parallel s20 (Shared.of (doc_of 1000i64)) 8i64 iterations 0i64;
     let _ <- IO.println (line "style cascade, 0 rules,  1000 nodes:" a);
     let _ <- IO.println (line "style cascade, 1 rule,   1000 nodes:" b);
     let _ <- IO.println (line "style cascade, 5 rules,  1000 nodes:" c);
@@ -262,6 +348,11 @@ def run : IO Unit := do {
     let _ <- IO.println (line "style cascade, 20 rules,  100 nodes:" e);
     let _ <- IO.println (line "style cascade, 20 rules,  400 nodes:" f);
     let _ <- IO.println (line "reference style (identity), 1000 nodes:" g);
+    let _ <- IO.println (line "style parallel,  4 fibers,  0 rules, 1000 nodes:" p0);
+    let _ <- IO.println (line "style parallel,  1 fiber,  20 rules, 1000 nodes:" p1);
+    let _ <- IO.println (line "style parallel,  2 fibers, 20 rules, 1000 nodes:" p2);
+    let _ <- IO.println (line "style parallel,  4 fibers, 20 rules, 1000 nodes:" p4);
+    let _ <- IO.println (line "style parallel,  8 fibers, 20 rules, 1000 nodes:" p8);
     // How many selector strings the OLD (string) entry point would have re-parsed in
     // one pass: nodes x selectors. `matching.mo` now parses each one once per sheet, so
     // this is the count of MATCHES, and the number below is what the parse-once split
