@@ -813,20 +813,27 @@ def cb_eval_delete (r : CbRun) (env : I64) (operand : CbExpr) (span : CbSpan) : 
 #[partial]
 def cb_delete_member (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
     (span : CbSpan) : CbValue :=
-    let _c : Bool := computed in
     let _s : CbSpan := span in
     match cb_eval_expr r env obj {
-        CbValue.cb_value ov r1 => cb_delete_key r1 env ov key,
+        CbValue.cb_value ov r1 => cb_delete_key r1 env ov key computed,
         CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
         CbValue.cb_halt r1 => CbValue.cb_halt r1,
         CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
     }
 
+/// `delete o.name` / `delete o[k]`. The `computed` flag decides, as in
+/// `cb_member_read`: deciding from the key's node makes `delete o[k]` delete the
+/// property literally named `k`.
 #[partial]
-def cb_delete_key (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) : CbValue :=
+def cb_delete_key (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) (computed : Bool)
+    : CbValue :=
+    if computed then cb_delete_computed r env ov key else cb_delete_static r ov key
+
+#[partial]
+def cb_delete_static (r : CbRun) (ov : CbVal) (key : CbExpr) : CbValue :=
     match CbExpr.node key {
         CbExprNode.ex_ident name => cb_delete_answer (cb_delete_prop r ov name),
-        _ => cb_delete_computed r env ov key,
+        _ => CbValue.cb_value (cb_bool_of false) r,
     }
 
 def cb_delete_computed (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) : CbValue :=
@@ -904,18 +911,25 @@ def cb_update_answer (prefix : Bool) (old : F64) (next : F64) : F64 :=
 def cb_update_member (r : CbRun) (env : I64) (op : CbUpdateOp) (prefix : Bool) (obj : CbExpr)
     (key : CbExpr) (computed : Bool) (span : CbSpan) : CbValue :=
     match cb_eval_member_parts r env obj key computed span {
-        CbValue.cb_value ov r1 => cb_update_member_key r1 env op prefix ov key,
+        CbValue.cb_value ov r1 => cb_update_member_key r1 env op prefix ov key computed,
         CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
         CbValue.cb_halt r1 => CbValue.cb_halt r1,
         CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
     }
 
+/// `o.name++` / `o[k]++`. `computed` decides, as in `cb_member_read`.
 #[partial]
 def cb_update_member_key (r : CbRun) (env : I64) (op : CbUpdateOp) (prefix : Bool) (ov : CbVal)
+    (key : CbExpr) (computed : Bool) : CbValue :=
+    if computed then cb_update_member_computed r env ov op prefix key
+    else cb_update_member_static r ov op prefix key
+
+#[partial]
+def cb_update_member_static (r : CbRun) (ov : CbVal) (op : CbUpdateOp) (prefix : Bool)
     (key : CbExpr) : CbValue :=
     match CbExpr.node key {
         CbExprNode.ex_ident name => cb_update_member_write r ov op prefix name,
-        _ => cb_update_member_computed r env ov op prefix key,
+        _ => CbValue.cb_value CbVal.cb_undefined r,
     }
 
 def cb_update_member_computed (r : CbRun) (env : I64) (ov : CbVal) (op : CbUpdateOp)
@@ -1306,7 +1320,7 @@ def cb_eval_seq_step (r : CbRun) (env : I64) (e : CbExpr) (rest : List CbExpr) :
 def cb_eval_member (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (computed : Bool)
     (span : CbSpan) : CbValue :=
     match cb_eval_member_parts r env obj key computed span {
-        CbValue.cb_value ov r1 => cb_member_read r1 env ov key,
+        CbValue.cb_value ov r1 => cb_member_read r1 env ov key computed,
         CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
         CbValue.cb_halt r1 => CbValue.cb_halt r1,
         CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
@@ -1321,12 +1335,29 @@ def cb_eval_member_parts (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (
     let _s : CbSpan := span in
     cb_eval_expr r env obj
 
-/// The key, then the read. A non-computed key is already a name.
+/// The key, then the read.
+///
+/// `computed` decides, and it must come from the AST: `a.b` names a property, while
+/// `a[b]` evaluates `b` and uses its `ToString` as the key. Deciding from the key's
+/// NODE instead -- which is what this did, ignoring `computed` -- reads `o[k]` as the
+/// property literally named `k`, so `var k = "x"; o[k]` answered `undefined`. The two
+/// forms are the same AST constructor with a flag precisely because `a[b]` with `b` an
+/// identifier is not `a.b`.
 #[partial]
-def cb_member_read (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) : CbValue :=
+def cb_member_read (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) (computed : Bool)
+    : CbValue :=
+    if computed then cb_member_read_computed r env ov key
+    else cb_member_read_by_name r ov key
+
+/// `a.name`: the key is the name the AST already carries.
+#[partial]
+def cb_member_read_by_name (r : CbRun) (ov : CbVal) (key : CbExpr) : CbValue :=
     match CbExpr.node key {
         CbExprNode.ex_ident name => cb_member_read_name r ov name,
-        _ => cb_member_read_computed r env ov key,
+        // Unreachable for a well-formed parse: the non-computed form is only built
+        // from a property name, which is an identifier. Answering `undefined` keeps
+        // this total without an `Option` at every member read.
+        _ => CbValue.cb_value CbVal.cb_undefined r,
     }
 
 /// `a[b]`: the KEY expression is evaluated in the same environment as the receiver,
@@ -1729,15 +1760,23 @@ def cb_assign_found (r : CbRun) (env : I64) (name : String) (nv : CbVal) : CbVal
 def cb_assign_member (r : CbRun) (env : I64) (op : CbAssignOp) (obj : CbExpr) (key : CbExpr)
     (computed : Bool) (value : CbExpr) (span : CbSpan) : CbValue :=
     match cb_eval_member_parts r env obj key computed span {
-        CbValue.cb_value ov r1 => cb_assign_member_key r1 env op ov key value,
+        CbValue.cb_value ov r1 => cb_assign_member_key r1 env op ov key computed value,
         CbValue.cb_throw e r1 => CbValue.cb_throw e r1,
         CbValue.cb_halt r1 => CbValue.cb_halt r1,
         CbValue.cb_broken err r1 => CbValue.cb_broken err r1,
     }
 
+/// `o.name = v` / `o[k] = v`. `computed` decides, as in `cb_member_read`; deciding
+/// from the key's node made `o[k] = 1` write the property literally named `k`.
 #[partial]
 def cb_assign_member_key (r : CbRun) (env : I64) (op : CbAssignOp) (ov : CbVal) (key : CbExpr)
-    (value : CbExpr) : CbValue :=
+    (computed : Bool) (value : CbExpr) : CbValue :=
+    if computed then cb_assign_member_computed r env op ov key value
+    else cb_assign_member_static r env op ov key value
+
+#[partial]
+def cb_assign_member_static (r : CbRun) (env : I64) (op : CbAssignOp) (ov : CbVal)
+    (key : CbExpr) (value : CbExpr) : CbValue :=
     match CbExpr.node key {
         CbExprNode.ex_ident name => cb_assign_member_named r env op ov name value,
         _ => cb_assign_member_computed r env op ov key value,
@@ -1891,8 +1930,15 @@ def cb_call_method (r : CbRun) (env : I64) (obj : CbExpr) (key : CbExpr) (comput
 #[partial]
 def cb_call_method_key (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr) (computed : Bool)
     (args : List CbExpr) (span : CbSpan) : CbValue :=
-    let _c : Bool := computed in
     let _s : CbSpan := span in
+    if computed then cb_call_method_computed r env ov key args span
+    else cb_call_method_static r env ov key args span
+
+/// `o.name(...)`: the key is already a name. Reading `computed` from the AST rather
+/// than guessing from the key's node is what keeps `o[k]()` a computed call.
+#[partial]
+def cb_call_method_static (r : CbRun) (env : I64) (ov : CbVal) (key : CbExpr)
+    (args : List CbExpr) (span : CbSpan) : CbValue :=
     match CbExpr.node key {
         CbExprNode.ex_ident name => cb_call_method_named r env ov name args span,
         _ => cb_call_method_computed r env ov key args span,
