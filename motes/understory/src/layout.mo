@@ -889,8 +889,14 @@ def run_fold (env : LayoutEnv) (children : List NodeKey) (y : F64) (line_tallest
     (open_count : I64) (pending : List NodeKey) (acc : List Run) : List Run :=
     match children {
         List.empty =>
+            // A BARE struct literal in `List.cons`'s ARGUMENT position is unsafe: the Rust host's
+            // parser misreads it and reports "`List.cons` has no field named `advance`". AGENTS.md
+            // records the gotcha; binding it to an annotated local is the fix, and it is what
+            // `block_box`/`inline_box` already do with their `rect`.
             if I64.gt open_count 0i64
-            then List.cons { advance := y, keys := List.reverse pending } acc
+            then
+                let last : Run := { advance := y, keys := List.reverse pending } in
+                List.cons last acc
             else acc,
         List.cons k rest =>
             match node_at env k {
@@ -948,13 +954,13 @@ def run_block (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (y : F
     : List Run :=
     let band : F64 := f_add y line_tallest in
     let height : F64 := element_height env node env.available in
-    let with_block : List Run :=
-        List.cons { advance := band,
-            keys := List.cons (node_key_of env node) List.empty } acc in
+    // Annotated locals rather than bare literals in `List.cons`'s argument position, for the
+    // parser reason `run_fold` records.
+    let here : Run := { advance := band, keys := List.cons (node_key_of env node) List.empty } in
+    let with_block : List Run := List.cons here acc in
+    let inline : Run := { advance := y, keys := List.reverse pending } in
     let with_inline : List Run :=
-        if I64.gt open_count 0i64
-        then List.cons { advance := y, keys := List.reverse pending } with_block
-        else with_block in
+        if I64.gt open_count 0i64 then List.cons inline with_block else with_block in
     run_fold env rest (f_add band height) 0.0 0i64 List.empty with_inline
 
 // ─── The fan-out ───
@@ -1054,7 +1060,9 @@ def batches_of (runs : List Run) (size : I64) (held : I64) (current : List Run)
 /// Close the open batch onto `acc`, using its carried count rather than reading the list again.
 def close_batch (held : I64) (current : List Run) (acc : List (List Run)) : List (List Run) :=
     if I64.gt held 0i64
-    then List.cons (List.reverse current) acc
+    then
+        let one : List Run := List.reverse current in
+        List.cons one acc
     else acc
 
 /// A batch of runs' boxes, as a value a fiber can carry.
