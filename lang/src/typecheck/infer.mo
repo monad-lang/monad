@@ -6391,6 +6391,72 @@ def con_call_resolve_inductive (id : Identifier) (con_mp : NamePath) (scope : Sc
             },
     }
 
+/// Is this application the NAMED-CALL spelling (`Ctor { param := v }`)
+/// rather than a POSITIONAL application whose one argument happens to be a
+/// struct literal? True when there is exactly one argument, it is an
+/// unannotated struct literal (`named_call_fields_of`) that writes at least
+/// one field, and every name it writes is one of the constructor's OWN
+/// declared param names.
+///
+/// This is the precedence `docs/src/structs-enums.md` promises: `Shape.circle
+/// { radius := 5 }` builds `circle`'s `radius`. It cannot steal a genuine
+/// positional argument -- `wrap { x := 1, y := 2 }`, whose single param is a
+/// `Point` named `p`, writes names no param of `wrap` declares, so the
+/// positional reading stands. Where both readings apply (every written name
+/// matches a param name) they agree, because the named-call path reorders
+/// into exactly the declaration order the positional form already used.
+///
+/// A single argument only: `rect w h` is unambiguously positional, and the
+/// named spelling always writes ONE brace block.
+def con_call_args_are_named_call (args : List Term) (params : List Param) : Bool :=
+    match args {
+        List.cons a rest =>
+            match rest {
+                List.empty =>
+                    match named_call_fields_of a {
+                        Option.none => false,
+                        Option.some fields => named_call_fields_nonempty params fields,
+                    },
+                _ => false,
+            },
+        List.empty => false,
+    }
+
+/// Every field name the literal writes is among `params`' own declared
+/// names, AND the literal writes at least one -- `{}` names nothing, so
+/// there is no name-matched reading to prefer over the positional one.
+///
+/// A single recursive walk (rather than `List.is_empty` followed by a
+/// second walk of the same list) so the affine checker sees `fields` used
+/// once.
+#[terminating]
+def named_call_fields_nonempty (params : List Param) (fields : List StructLitField) : Bool :=
+    match fields {
+        List.empty => false,
+        List.cons f rest =>
+            match f {
+                StructLitField.mk fname _ =>
+                    if named_call_param_exists params fname
+                    then named_call_fields_nonempty_tail params rest
+                    else false,
+            }
+    }
+
+/// The tail of `named_call_fields_nonempty`: every remaining written name is
+/// declared. The empty TAIL is the success case.
+#[terminating]
+def named_call_fields_nonempty_tail (params : List Param) (fields : List StructLitField) : Bool :=
+    match fields {
+        List.empty => true,
+        List.cons f rest =>
+            match f {
+                StructLitField.mk fname _ =>
+                    if named_call_param_exists params fname
+                    then named_call_fields_nonempty_tail params rest
+                    else false,
+            }
+    }
+
 /// Is this argument a bare LITERAL? That is the whole hole: `type_check_lit`
 /// returns the literal's OWN type (`String` for `"str"`) and deliberately
 /// leaves the comparison to its caller, so the ordinary argument check accepts
@@ -6514,6 +6580,21 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                         else if not (I64.beq
                                                             (List.length args)
                                                             (List.length params)) then Option.none
+                                                        // NAMED-CALL PRECEDENCE: `Ctor { param := v }`
+                                                        // writes its ARGUMENTS by name, not one positional
+                                                        // argument that happens to be a struct literal.
+                                                        //
+                                                        // Deliberately NOT declined here, at the shape
+                                                        // level: a positional reading that SUCCEEDS must
+                                                        // keep winning, so `wrap p`-style calls (whose one
+                                                        // param is a struct and whose literal's names happen
+                                                        // to match a param name) stay byte-for-byte what they
+                                                        // were. The decline belongs in the `err` arm below,
+                                                        // which is reached exactly when the positional reading
+                                                        // FAILED -- the case `Shape.circle { radius := 5 }`
+                                                        // hits, where the lone literal is checked against the
+                                                        // constructor's FIRST field type (`I64`) and dies with
+                                                        // "unknown field `radius`".
                                                         else
                                                             let bindings : List (Pair Identifier Term) := con_param_bindings ind ctor expected_type scope locals in
                                                             // The applied result is only a real answer when the
@@ -6554,6 +6635,18 @@ def try_type_check_con_call (app_term : Term) (expected_type : Term) (scope : Sc
                                                                     if List.is_empty bindings && con_params_are_open ind
                                                                     then Option.none
                                                                     else if Bool.not usable
+                                                                    then Option.none
+                                                                    // NAMED-CALL PRECEDENCE: the positional reading
+                                                                    // of a LONE brace block failed, and it is the
+                                                                    // named-call SPELLING (`Ctor { param := v }`).
+                                                                    // Decline so `type_check_app`'s named-call spread
+                                                                    // (through `type_check_named_call`) rebuilds the
+                                                                    // call with its arguments name-matched in the
+                                                                    // constructor's declared order. This is the only
+                                                                    // place the preference may live: declining any
+                                                                    // earlier would override a positional reading that
+                                                                    // WORKS, and every such call is already correct.
+                                                                    else if con_call_args_are_named_call args params
                                                                     then Option.none
                                                                     else Option.some (err e),
                                                                 ok pair =>
@@ -11076,7 +11169,12 @@ def type_check_named_call (f : Term) (fields : List StructLitField) (expected_ty
                 DebugName.named id =>
                     let bare_name : Identifier := match id { Identifier.id s => Identifier.id (last_dotted_segment s) } in
                     let con_mp : NamePath := NamePath.mk (List.cons bare_name List.empty) in
-                    match scope_find_inductive_by_constructor con_mp scope {
+                    // QUALIFIER FIRST, through `con_call_resolve_inductive` --
+                    // the same rule `type_check_free_var_con` uses, so
+                    // `Shape.circle { radius := 5 }` resolves against `Shape`
+                    // rather than whichever type a bare first-match scan for
+                    // `circle` happens to return.
+                    match con_call_resolve_inductive id con_mp scope {
                         Option.some ind =>
                             match find_constructor_in_inductive ind con_mp {
                                 Option.none => ok Option.none,
@@ -12105,6 +12203,165 @@ def test_type_check_app_resolves_named_call_end_to_end : Bool :=
         ok _ => true,
         err _ => false,
     }
+
+// --- Regression: `Shape.circle { radius := 5 }` -------------------------
+//
+// A brace block after a constructor NAME is the NAMED-CALL spelling, not one
+// positional argument that happens to be a struct literal. It was rejected
+// for BOTH spellings -- `circle { radius := 5 }` and `Shape.circle { radius
+// := 5 }` -- with "struct literal: unknown field `radius`", because
+// `try_type_check_con_call` consumed the lone literal as `circle`'s first
+// FIELD (its declared `radius : I64`) and checked it against `I64`. The docs
+// example in `docs/src/structs-enums.md` was therefore wrong to claim a
+// constructor takes positional arguments only.
+//
+// A `type` (not a `struct`) is what makes these tests real: `Point`/`Solo`
+// above are single-constructor STRUCTS whose implicit constructor is `mk`,
+// so they could never reach a NAMED constructor through its owning type's
+// name. `Shape` declares `circle`/`rect` under their own names, exactly as
+// `build_scope_inductive` registers them.
+
+def shape_module_path : ModulePath := ModulePath.mk (List.cons (Identifier.id "Shape") List.empty)
+
+def shape_type_path : NamePath := NamePath.mk (List.cons (Identifier.id "Shape") List.empty)
+
+def shape_circle_path : NamePath := NamePath.mk (List.cons (Identifier.id "circle") List.empty)
+
+def shape_rect_path : NamePath := NamePath.mk (List.cons (Identifier.id "rect") List.empty)
+
+def shape_radius_param : Param :=
+    Param.mk (Identifier.id "radius") (Term.sort (SortLevel.concrete 2)) Multiplicity.many Option.none List.empty
+
+def shape_width_param : Param :=
+    Param.mk (Identifier.id "width") (Term.sort (SortLevel.concrete 2)) Multiplicity.many Option.none List.empty
+
+def shape_height_param : Param :=
+    Param.mk (Identifier.id "height") (Term.sort (SortLevel.concrete 2)) Multiplicity.many Option.none List.empty
+
+def shape_circle_ctor : InductConstructor :=
+    InductConstructor.mk shape_circle_path (List.cons shape_radius_param List.empty) Term.hole
+
+def shape_rect_ctor : InductConstructor :=
+    InductConstructor.mk shape_rect_path
+        (List.cons shape_width_param (List.cons shape_height_param List.empty)) Term.hole
+
+def shape_inductive : Inductive :=
+    Inductive.mk shape_type_path List.empty Term.hole
+        (List.cons shape_circle_ctor (List.cons shape_rect_ctor List.empty)) List.empty
+        Visibility.package_private
+
+def shape_scope : Scope := {
+    module_id := shape_module_path,
+    scope := scope_data_add_inductive scope_data_empty shape_inductive,
+    parent := Option.none,
+    elaboration_pass := false,
+}
+
+/// Bare spelling: `circle { radius := 5 }`.
+def shape_circle_var : Term := Term.var sentinel (DebugName.named (Identifier.id "circle"))
+
+/// Qualified spelling: `Shape.circle { radius := 5 }` -- one Identifier whose
+/// text carries the dot, exactly as the parser hands it to the checker.
+def shape_qualified_circle_var : Term := Term.var sentinel (DebugName.named (Identifier.id "Shape.circle"))
+
+def shape_radius_field : StructLitField :=
+    StructLitField.mk (Identifier.id "radius") (Term.sort (SortLevel.concrete 1))
+
+def shape_radius_fields : List StructLitField := List.cons shape_radius_field List.empty
+
+def shape_radius_arg : Term := Term.lit (Literal.struct_lit shape_radius_fields Option.none)
+
+#[test]
+def test_named_call_qualified_constructor : Bool :=
+    // `Shape.circle { radius := 5 }` -- the doc example.
+    match type_check_named_call shape_qualified_circle_var shape_radius_fields Term.hole shape_scope empty_local_types empty_locals {
+        ok result => match result {
+            Option.some _ => true,
+            Option.none => false,
+        },
+        err _ => false,
+    }
+
+#[test]
+def test_named_call_bare_constructor : Bool :=
+    // `circle { radius := 5 }` -- same construction without the qualifier.
+    match type_check_named_call shape_circle_var shape_radius_fields Term.hole shape_scope empty_local_types empty_locals {
+        ok result => match result {
+            Option.some _ => true,
+            Option.none => false,
+        },
+        err _ => false,
+    }
+
+#[test]
+def test_named_call_constructor_end_to_end : Bool :=
+    // The FULL dispatch: `Shape.circle { radius := 5 }` reaches the checker as
+    // `App(Var(Shape.circle), StructLit)`, and `try_type_check_con_call` must
+    // DECLINE it (`con_call_args_are_named_call`) so the named-call spread runs.
+    match type_check_app shape_qualified_circle_var shape_radius_arg Term.hole shape_scope empty_local_types empty_locals {
+        ok _ => true,
+        err _ => false,
+    }
+
+#[test]
+def test_named_call_constructor_reordered_fields : Bool :=
+    // `Shape.rect { height := .., width := .. }` -- written in the REVERSE of
+    // the declared order; named arguments are name-matched.
+    let fh : StructLitField := StructLitField.mk (Identifier.id "height") (Term.sort (SortLevel.concrete 1)) in
+    let fw : StructLitField := StructLitField.mk (Identifier.id "width") (Term.sort (SortLevel.concrete 1)) in
+    let fields : List StructLitField := List.cons fh (List.cons fw List.empty) in
+    let rect_var : Term := Term.var sentinel (DebugName.named (Identifier.id "Shape.rect")) in
+    match type_check_named_call rect_var fields Term.hole shape_scope empty_local_types empty_locals {
+        ok result => match result {
+            Option.some _ => true,
+            Option.none => false,
+        },
+        err _ => false,
+    }
+
+#[test]
+def test_named_call_constructor_unknown_field_is_an_error : Bool :=
+    // The fix widens which SPELLING is a named call; field sets are still
+    // validated.
+    let bad : StructLitField := StructLitField.mk (Identifier.id "diameter") (Term.sort (SortLevel.concrete 1)) in
+    let fields : List StructLitField := List.cons bad List.empty in
+    match type_check_named_call shape_qualified_circle_var fields Term.hole shape_scope empty_local_types empty_locals {
+        err _ => true,
+        ok _ => false,
+    }
+
+#[test]
+def test_con_call_args_are_named_call_detects_named_spelling : Bool :=
+    let args : List Term := List.cons shape_radius_arg List.empty in
+    let params : List Param := List.cons shape_radius_param List.empty in
+    con_call_args_are_named_call args params
+
+#[test]
+def test_con_call_args_are_named_call_rejects_positional_struct_argument : Bool :=
+    // A constructor whose single param is a `Point` named `p`, called with a
+    // literal that writes `radius`: the names do not match, so this is a
+    // genuine POSITIONAL struct-literal argument and keeps that reading.
+    let named_p_param : Param :=
+        Param.mk (Identifier.id "p") (Term.sort (SortLevel.concrete 2)) Multiplicity.many Option.none List.empty in
+    let args : List Term := List.cons shape_radius_arg List.empty in
+    let params : List Param := List.cons named_p_param List.empty in
+    Bool.not (con_call_args_are_named_call args params)
+
+#[test]
+def test_con_call_args_are_named_call_rejects_empty_literal : Bool :=
+    // `{}` names nothing, so there is no name-matched reading to prefer.
+    let empty_arg : Term := Term.lit (Literal.struct_lit List.empty Option.none) in
+    let args : List Term := List.cons empty_arg List.empty in
+    let params : List Param := List.cons shape_radius_param List.empty in
+    Bool.not (con_call_args_are_named_call args params)
+
+#[test]
+def test_con_call_args_are_named_call_rejects_two_args : Bool :=
+    // `rect w h` is unambiguously positional; only a LONE literal is the named
+    // spelling.
+    let args : List Term := List.cons shape_radius_arg (List.cons shape_radius_arg List.empty) in
+    let params : List Param := List.cons shape_width_param (List.cons shape_height_param List.empty) in
+    Bool.not (con_call_args_are_named_call args params)
 
 // --- Tests for type_check_named_call's def-target branch (Phase 6 of
 // plans/implementations/named-field-construction.md) ---
