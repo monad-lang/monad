@@ -44,6 +44,9 @@ pub use lib::style {
     StyledTree, StyledTree.of, StyledTree.nodes, StyledTree.node_count, StyledTree.roots,
     roots_of,
     style_reference, style_cascade,
+    style_slot_style, style_parallel,
+    StyleBatch, StyleBatch.first, StyleBatch.count, StylePlan, style_batches_of,
+    style_batch_nodes,
 }
 
 /// The computed-value layer: declarations resolved to the numbers a solver reads.
