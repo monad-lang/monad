@@ -12271,10 +12271,18 @@ def shape_radius_fields : List StructLitField := List.cons shape_radius_field Li
 
 def shape_radius_arg : Term := Term.lit (Literal.struct_lit shape_radius_fields Option.none)
 
+/// Shorthand for the four `type_check_named_call` tests below: hand the
+/// checker a callee, a field list and the fixture scope, with no locals and no
+/// local types (these fixtures have neither). Keeps every call site inside the
+/// 120-column budget.
+def shape_named_call (callee : Term) (fields : List StructLitField)
+    : Result TypeError (Option TypedTerm) :=
+    type_check_named_call callee fields Term.hole shape_scope empty_local_types empty_locals
+
 #[test]
 def test_named_call_qualified_constructor : Bool :=
     // `Shape.circle { radius := 5 }` -- the doc example.
-    match type_check_named_call shape_qualified_circle_var shape_radius_fields Term.hole shape_scope empty_local_types empty_locals {
+    match shape_named_call shape_qualified_circle_var shape_radius_fields {
         ok result => match result {
             Option.some _ => true,
             Option.none => false,
@@ -12285,7 +12293,7 @@ def test_named_call_qualified_constructor : Bool :=
 #[test]
 def test_named_call_bare_constructor : Bool :=
     // `circle { radius := 5 }` -- same construction without the qualifier.
-    match type_check_named_call shape_circle_var shape_radius_fields Term.hole shape_scope empty_local_types empty_locals {
+    match shape_named_call shape_circle_var shape_radius_fields {
         ok result => match result {
             Option.some _ => true,
             Option.none => false,
@@ -12298,7 +12306,8 @@ def test_named_call_constructor_end_to_end : Bool :=
     // The FULL dispatch: `Shape.circle { radius := 5 }` reaches the checker as
     // `App(Var(Shape.circle), StructLit)`, and `try_type_check_con_call` must
     // DECLINE it (`con_call_args_are_named_call`) so the named-call spread runs.
-    match type_check_app shape_qualified_circle_var shape_radius_arg Term.hole shape_scope empty_local_types empty_locals {
+    match type_check_app shape_qualified_circle_var shape_radius_arg Term.hole
+        shape_scope empty_local_types empty_locals {
         ok _ => true,
         err _ => false,
     }
@@ -12311,7 +12320,7 @@ def test_named_call_constructor_reordered_fields : Bool :=
     let fw : StructLitField := StructLitField.mk (Identifier.id "width") (Term.sort (SortLevel.concrete 1)) in
     let fields : List StructLitField := List.cons fh (List.cons fw List.empty) in
     let rect_var : Term := Term.var sentinel (DebugName.named (Identifier.id "Shape.rect")) in
-    match type_check_named_call rect_var fields Term.hole shape_scope empty_local_types empty_locals {
+    match shape_named_call rect_var fields {
         ok result => match result {
             Option.some _ => true,
             Option.none => false,
@@ -12325,7 +12334,7 @@ def test_named_call_constructor_unknown_field_is_an_error : Bool :=
     // validated.
     let bad : StructLitField := StructLitField.mk (Identifier.id "diameter") (Term.sort (SortLevel.concrete 1)) in
     let fields : List StructLitField := List.cons bad List.empty in
-    match type_check_named_call shape_qualified_circle_var fields Term.hole shape_scope empty_local_types empty_locals {
+    match shape_named_call shape_qualified_circle_var fields {
         err _ => true,
         ok _ => false,
     }
