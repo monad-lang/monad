@@ -496,7 +496,10 @@ def for_of_binds_a_variable_named_of : Bool :=
 /// the outer loop with it, so the outer body runs exactly once.
 #[test]
 def labelled_break_leaves_both_loops : Bool :=
-    String.beq (val "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) { for (var j = 0; j < 3; j = j + 1) { if (j === 1) break outer; n = n + 1; } } n") "1"
+    let src : String :=
+        "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) {
+            for (var j = 0; j < 3; j = j + 1) { if (j === 1) break outer; n = n + 1; } } n" in
+    String.beq (val src) "1"
 
 /// `continue outer` runs the OUTER update and restarts the outer test, so the inner
 /// counter resets each time and the inner body contributes exactly once per outer pass.
@@ -504,7 +507,10 @@ def labelled_break_leaves_both_loops : Bool :=
 /// `n` is 3, not 6: only the `j === 0` iteration reaches the increment.
 #[test]
 def labelled_continue_restarts_the_outer_loop : Bool :=
-    String.beq (val "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) { for (var j = 0; j < 3; j = j + 1) { if (j === 1) continue outer; n = n + 1; } } n") "3"
+    let src : String :=
+        "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) {
+            for (var j = 0; j < 3; j = j + 1) { if (j === 1) continue outer; n = n + 1; } } n" in
+    String.beq (val src) "3"
 
 /// A label may prefix a block, which is legal JavaScript and the reason the label
 /// parser must not restrict its body to a loop.
