@@ -547,13 +547,25 @@ jobs:
       #      ci-self-compile.sh's question.
       - name: Affine closure gates (one dev shell)
         env:
-          # The consolidated block legitimately takes ~15 minutes (measured:
-          # 23:20:15 -> 23:35:15, run 49417252253), which is exactly the
-          # wrapper's 900s default -- so at the default the bound fires on work
-          # that is progressing (run 49426593543: attempts at 00:48:45,
-          # 01:03:45, 01:18:45). Raise it for THIS block; the job cap stays 120
-          # minutes, so a genuine stall still fails well inside it.
-          MONAD_DEVELOP_TIMEOUT: "3600"
+          # This block takes ~60 minutes for real, and the job's cap is 120.
+          #
+          # Two measurements made this the right setting, both of them failures of
+          # the previous one:
+          #   * run 49426593543: the bound was 900s, the block took ~900s, so the
+          #     bound fired mid-work (attempts at 00:48:45, 01:03:45, 01:18:45).
+          #   * run 49818081293: the bound was 3600s, the block took ~3600s and
+          #     SUCCEEDED ("affine closure: OK" at 15:59:55) -- and the bound
+          #     fired at that same second, the retry then re-ran from scratch, and
+          #     the job was cancelled at the 120-minute cap.
+          #
+          # So: 90 minutes (1.5x the work, a clear stall detector) and NO RETRY.
+          # A retry cannot fit in 120 minutes alongside a 60-minute block, and a
+          # retry that cannot fit is strictly harmful -- it converts a passing
+          # gate into a cancelled job. A genuine tarball stall still fails loudly
+          # at 90 minutes, naming the tarball, which is the diagnosis this wrapper
+          # exists to give.
+          MONAD_DEVELOP_TIMEOUT: "5400"
+          MONAD_DEVELOP_ATTEMPTS: "1"
         run: |
           source scripts/lib/nix-develop.sh
           monad_develop_all \
