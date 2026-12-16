@@ -2040,14 +2040,50 @@ def cb_call_run_body (r : CbRun) (cid : I64) (body_this : CbVal) (clo : CbFn) : 
 #[partial]
 def cb_call_body_of (r : CbRun) (body : List CbStmt) (cid : I64) (body_this : CbVal) : CbValue :=
     let shared : Shared (List CbStmt) := Shared.of body in
-    cb_call_body_hoisted (cb_hoist_run r cid (Shared.get shared)) (Shared.get shared) cid body_this
+    let caller : I64 := r.var_env in
+    cb_call_body_hoisted (cb_hoist_body r cid (Shared.get shared)) (Shared.get shared) cid body_this
+        caller
 
 /// The hoisted body: `Shared.get` twice is how the hoist pass and the walk each take
 /// the list without a `Copy` on `List`.
 #[partial]
 def cb_call_body_hoisted (r : CbRun) (body : List CbStmt) (cid : I64) (body_this : CbVal)
-    : CbValue :=
-    cb_body_value (cb_exec_stmts (CbRun.with_var_env (CbRun.with_this r body_this) cid) cid body)
+    (caller : I64) : CbValue :=
+    cb_body_restore (cb_body_value (cb_exec_stmts
+        (CbRun.with_var_env (CbRun.with_this r body_this) cid) cid body)) caller
+
+/// The call's answer, with the CALLER's `var_env` restored.
+///
+/// A call sets `var_env` to its own `cid` so the body's `var`s land in the callee's
+/// scope. Returning without restoring it leaves the field naming a scope that belongs to
+/// a finished call, and the next top-level `var` — `var b = mk()` — binds THERE instead of
+/// at the top level; the binding is then invisible, and `b()` reports "value is not a
+/// function". The committed tree did not restore either, but it never READ the field
+/// (`cb_var_scope` ignored it), so nothing noticed.
+#[partial]
+def cb_body_restore (v : CbValue) (caller : I64) : CbValue :=
+    cb_value_restore v caller
+
+#[partial]
+def cb_value_restore (v : CbValue) (caller : I64) : CbValue :=
+    match v {
+        CbValue.cb_value x run => CbValue.cb_value x (CbRun.with_var_env run caller),
+        CbValue.cb_throw e run => CbValue.cb_throw e (CbRun.with_var_env run caller),
+        CbValue.cb_halt run => CbValue.cb_halt (CbRun.with_var_env run caller),
+        CbValue.cb_broken err run => CbValue.cb_broken err (CbRun.with_var_env run caller),
+    }
+
+/// Hoist a function BODY into its own `cid`, not into whatever `var_env` the caller
+/// carried.
+///
+/// `cb_hoist_run` reads `CbRun.var_env`, which is right for a script (the field holds
+/// the global environment) and wrong for a call: the caller's `var_env` is the CALLER's
+/// scope, so hoisting a callee's `var` there made `function mk() { var n = 0; … }` write
+/// its `n` into the global scope. Two closures from two `mk()` calls then shared one slot
+/// and the second call overwrote the first's binding.
+#[partial]
+def cb_hoist_body (r : CbRun) (cid : I64) (body : List CbStmt) : CbRun :=
+    cb_hoist_stmts (CbRun.with_var_env r cid) cid body
 
 #[partial]
 def cb_body_value (step : CbStmtsStep) : CbValue :=
@@ -2561,16 +2597,26 @@ def cb_exec_var (r : CbRun) (env : I64) (kind : CbBindKind) (decls : List CbDecl
 
 /// The environment a declaration of `kind` writes into.
 pub def cb_target_env (r : CbRun) (env : I64) (kind : CbBindKind) : I64 :=
-    cb_target_env_if env kind (CbBindKind.is_lexical kind)
+    cb_target_env_if r env kind (CbBindKind.is_lexical kind)
 
-def cb_target_env_if (env : I64) (kind : CbBindKind) (lexical : Bool) : I64 :=
+def cb_target_env_if (r : CbRun) (env : I64) (kind : CbBindKind) (lexical : Bool) : I64 :=
     let _k : CbBindKind := kind in
-    if lexical then env else cb_var_scope env
+    if lexical then env else cb_var_scope r env
 
-/// The `var` scope: `CbRun.var_env` when a function body set one, else `env` itself
-/// (a top-level `var` lands on the global environment, which `cb_interp_script` makes
-/// the `var` scope).
-def cb_var_scope (env : I64) : I64 := env
+/// The `var` scope: `CbRun.var_env` when a function body or the script set one, else
+/// `env` itself.
+///
+/// This used to answer `env` unconditionally, ignoring the field, and the consequence was
+/// a `var` declared below a block's own scope never reaching the function scope: the
+/// hoisted binding sat at `undefined` and the write went to a copy. That made
+/// `for (var i = 0; …) { } i` undefined instead of 3, `var i = 99` outside a loop stay 99,
+/// and a nested `catch (e) { var x = 1; } x` unreachable.
+///
+/// `-1` is the sentinel `cb_run_init` sets: no function body has claimed a var scope, so
+/// the caller's environment is the top level's.
+#[terminating]
+def cb_var_scope (r : CbRun) (env : I64) : I64 :=
+    if I64.lt r.var_env 0i64 then env else r.var_env
 
 #[partial]
 def cb_bind_decls (r : CbRun) (target : I64) (lexical : Bool) (decls : List CbDeclarator)
@@ -2705,46 +2751,72 @@ def cb_while_body (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (go : Bool) 
 
 #[partial]
 def cb_while_run (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) : CbFlow :=
+    cb_while_go r env c b Option.none
+
+/// A `while` whose label is known. `cb_exec_labeled` routes a labelled loop here so the
+/// loop itself can match `continue thatlabel`; a loop that did not know its own label
+/// would read one as unlabelled, or lose it on the way out.
+#[partial]
+def cb_while_go (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    : CbFlow :=
     match cb_exec_stmt r env b {
-        CbFlow.cb_normal _ r1 => cb_exec_while r1 env c b,
-        CbFlow.cb_continue label r1 => cb_loop_continue r1 env c b label,
-        CbFlow.cb_break label r1 => cb_loop_break r1 label,
+        CbFlow.cb_normal _ r1 => cb_while_again r1 env c b mine,
+        CbFlow.cb_continue label r1 => cb_while_continue r1 env c b mine label,
+        CbFlow.cb_break label r1 => cb_loop_break_mine mine label r1,
         CbFlow.cb_return v r1 => CbFlow.cb_return v r1,
         CbFlow.cb_thrown v r1 => CbFlow.cb_thrown v r1,
         CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
         CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
 
-/// A `continue` with no label (or one naming this loop) goes round again; with a
-/// label it belongs to an enclosing loop, so it propagates.
 #[partial]
-def cb_loop_continue (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (label : Option String)
+def cb_while_again (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
     : CbFlow :=
-    cb_loop_continue_at r env c b (cb_label_is_plain label)
+    cb_while_go_test r env c b mine
 
-/// Is this an unlabelled `continue`? A labelled one belongs to an enclosing loop and
-/// propagates (`cb_loop_continue_labelled` re-raises it).
-def cb_label_is_plain (label : Option String) : Bool :=
-    match label {
-        Option.none => true,
-        Option.some _ => false,
+#[partial]
+def cb_while_go_test (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    : CbFlow :=
+    match cb_eval_expr r env c {
+        CbValue.cb_value v r1 => cb_while_go_gate r1 env c b mine (cb_truthy v),
+        CbValue.cb_throw v r1 => CbFlow.cb_thrown v r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
     }
 
-/// A labelled `continue` is re-raised unchanged, so an outer loop can see it.
 #[partial]
-def cb_loop_continue_at (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (plain : Bool)
-    : CbFlow :=
-    cb_loop_continue_go r env c b plain
+def cb_while_go_gate (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    (go : Bool) : CbFlow :=
+    if go then cb_while_go (r) env c b mine else CbFlow.cb_normal CbVal.cb_undefined r
+
+/// A `continue` in a `while` body: unlabelled restarts this loop; one naming this loop
+/// restarts it too; any other propagates outward with its label intact.
+#[partial]
+def cb_while_continue (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    (label : Option String) : CbFlow :=
+    match label {
+        Option.none => cb_while_again r env c b mine,
+        Option.some name => cb_while_continue_named r env c b mine name,
+    }
 
 #[partial]
-def cb_loop_continue_go (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (plain : Bool)
-    : CbFlow :=
-    if plain then cb_exec_while r env c b else CbFlow.cb_continue Option.none r
+def cb_while_continue_named (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
+    (mine : Option String) (name : String) : CbFlow :=
+    if cb_loop_is_mine_shared (Shared.of mine) name then cb_while_again r env c b mine
+    else CbFlow.cb_continue (Option.some name) r
 
-/// A `break`: the loop answers `undefined` and the statement after it runs.
-def cb_loop_break (r : CbRun) (label : Option String) : CbFlow :=
-    let _l : Option String := label in
-    CbFlow.cb_normal CbVal.cb_undefined r
+/// A loop's `break`: unlabelled or naming this loop ends it; another label propagates.
+#[partial]
+def cb_loop_break_mine (mine : Option String) (label : Option String) (r : CbRun) : CbFlow :=
+    match label {
+        Option.none => CbFlow.cb_normal CbVal.cb_undefined r,
+        Option.some name => cb_loop_break_named mine name r,
+    }
+
+#[partial]
+def cb_loop_break_named (mine : Option String) (name : String) (r : CbRun) : CbFlow :=
+    if cb_loop_is_mine_shared (Shared.of mine) name then CbFlow.cb_normal CbVal.cb_undefined r
+    else CbFlow.cb_break (Option.some name) r
 
 /// `do b while (c)`: the body runs once before the test.
 #[partial]
@@ -2756,15 +2828,50 @@ def cb_exec_do (r : CbRun) (env : I64) (b : CbStmt) (c : CbExpr) : CbFlow :=
 
 #[partial]
 def cb_do_body (r : CbRun) (env : I64) (b : CbStmt) (c : CbExpr) : CbFlow :=
+    cb_do_go r env b c Option.none
+
+/// A `do` loop told its own label, so `continue thatlabel` restarts it.
+#[partial]
+def cb_do_go (r : CbRun) (env : I64) (b : CbStmt) (c : CbExpr) (mine : Option String)
+    : CbFlow :=
     match cb_exec_stmt r env b {
-        CbFlow.cb_normal _ r1 => cb_do_test r1 env c b,
-        CbFlow.cb_continue label r1 => cb_do_test r1 env c b,
-        CbFlow.cb_break label r1 => cb_loop_break r1 label,
+        CbFlow.cb_normal _ r1 => cb_do_test_mine r1 env c b mine,
+        CbFlow.cb_continue label r1 => cb_do_continue r1 env c b mine label,
+        CbFlow.cb_break label r1 => cb_loop_break_mine mine label r1,
         CbFlow.cb_return v r1 => CbFlow.cb_return v r1,
         CbFlow.cb_thrown v r1 => CbFlow.cb_thrown v r1,
         CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
         CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
+
+#[partial]
+def cb_do_continue (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    (label : Option String) : CbFlow :=
+    match label {
+        Option.none => cb_do_test_mine r env c b mine,
+        Option.some name => cb_do_continue_named r env c b mine name,
+    }
+
+#[partial]
+def cb_do_continue_named (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
+    (mine : Option String) (name : String) : CbFlow :=
+    if cb_loop_is_mine_shared (Shared.of mine) name then cb_do_test_mine r env c b mine
+    else CbFlow.cb_continue (Option.some name) r
+
+#[partial]
+def cb_do_test_mine (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    : CbFlow :=
+    match cb_eval_expr r env c {
+        CbValue.cb_value v r1 => cb_do_again_mine r1 env c b mine (cb_truthy v),
+        CbValue.cb_throw v r1 => CbFlow.cb_thrown v r1,
+        CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
+        CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
+    }
+
+#[partial]
+def cb_do_again_mine (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
+    (again : Bool) : CbFlow :=
+    if again then cb_do_go r env b c mine else CbFlow.cb_normal CbVal.cb_undefined r
 
 #[partial]
 def cb_do_test (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) : CbFlow :=
@@ -2782,10 +2889,18 @@ def cb_do_again (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (again : Bool)
 /// `for (…; …; …)`, `for (x in o)` and `for (x of xs)`.
 #[partial]
 def cb_exec_for (r : CbRun) (env : I64) (head : CbForHead) (body : CbStmt) : CbFlow :=
+    cb_exec_for_labelled r env head body Option.none
+
+/// The same, told the label the enclosing `st_labeled` gave it (if any), so the loop can
+/// match `continue thatlabel` itself.
+#[partial]
+def cb_exec_for_labelled (r : CbRun) (env : I64) (head : CbForHead) (body : CbStmt)
+    (mine : Option String) : CbFlow :=
     match head {
-        CbForHead.cb_for_classic iv ie test update => cb_for_classic r env iv ie test update body,
-        CbForHead.cb_for_in kind target obj => cb_for_in r env kind target obj body,
-        CbForHead.cb_for_of kind target it => cb_for_of r env kind target it body,
+        CbForHead.cb_for_classic iv ie test update =>
+            cb_for_classic r env iv ie test update body mine,
+        CbForHead.cb_for_in kind target obj => cb_for_in r env kind target obj body mine,
+        CbForHead.cb_for_of kind target it => cb_for_of r env kind target it body mine,
     }
 
 /// The state a classic `for` carries between iterations.
@@ -2800,6 +2915,10 @@ struct CbForState {
     test : Option CbExpr,
     update : Option CbExpr,
     body : CbStmt,
+    /// The label this loop carries, if the enclosing `st_labeled` gave it one. A
+    /// `continue`/`break` naming it belongs to THIS loop; one naming any other label
+    /// must propagate outward untouched.
+    label : Option String,
 }
 
 instance Copy CbForState {
@@ -2812,8 +2931,9 @@ instance Copy CbForState {
 #[partial]
 def cb_for_classic (r : CbRun) (env : I64) (iv : Option (Pair CbBindKind (List CbDeclarator)))
     (ie : Option CbExpr) (test : Option CbExpr) (update : Option CbExpr) (body : CbStmt)
-    : CbFlow :=
-    let st : CbForState := { inner := env, test := test, update := update, body := body } in
+    (mine : Option String) : CbFlow :=
+    let st : CbForState := { inner := env, test := test, update := update, body := body,
+        label := mine } in
     match cb_env_child r env {
         Pair.pair inner r1 => cb_for_classic_init r1 (cb_state_inner st inner) iv ie,
     }
@@ -2821,7 +2941,8 @@ def cb_for_classic (r : CbRun) (env : I64) (iv : Option (Pair CbBindKind (List C
 /// The same state with its scope replaced. A field write on a `Copy` value is one use
 /// of the binder, which is why this is a def rather than a literal at the call site.
 def cb_state_inner (st : CbForState) (inner : I64) : CbForState :=
-    let n : CbForState := { inner := inner, test := st.test, update := st.update, body := st.body } in
+    let n : CbForState := { inner := inner, test := st.test, update := st.update,
+        body := st.body, label := st.label } in
     n
 
 #[partial]
@@ -2897,13 +3018,64 @@ def cb_for_gate (r : CbRun) (st : CbForState) (go : Bool) : CbFlow :=
 def cb_for_body (r : CbRun) (st : CbForState) : CbFlow :=
     match cb_exec_stmt r st.inner st.body {
         CbFlow.cb_normal _ r1 => cb_for_update r1 st,
-        CbFlow.cb_continue label r1 => cb_for_update r1 st,
-        CbFlow.cb_break label r1 => cb_loop_break r1 label,
+        CbFlow.cb_continue label r1 => cb_for_continue st label r1,
+        CbFlow.cb_break label r1 => cb_for_break st label r1,
         CbFlow.cb_return v r1 => CbFlow.cb_return v r1,
         CbFlow.cb_thrown v r1 => CbFlow.cb_thrown v r1,
         CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
         CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
+
+/// A `continue` in this loop's body.
+///
+/// An UNLABELLED `continue` belongs to this loop and runs its update. A LABELLED one
+/// belongs to it only when the label names it -- `continue outer` from inside an inner
+/// loop reaching this loop's body has to run THIS loop's update and restart THIS loop's
+/// test. Any other label is not this loop's business and propagates outward untouched,
+/// which is what `cb_labeled_of` then matches against.
+///
+/// The first version of this took every `continue` as its own, so `continue outer`
+/// behaved like a bare `continue` of the inner loop, and the assertion that caught it
+/// disagreed with Node by exactly the inner iterations.
+#[partial]
+def cb_for_continue (st : CbForState) (label : Option String) (r : CbRun) : CbFlow :=
+    match label {
+        Option.none => cb_for_update r st,
+        Option.some name => cb_for_continue_named st name r,
+    }
+
+#[partial]
+def cb_for_continue_named (st : CbForState) (name : String) (r : CbRun) : CbFlow :=
+    if cb_loop_is_mine st.label name then cb_for_update r st
+    else CbFlow.cb_continue (Option.some name) r
+
+/// A `break` in this loop's body: unlabelled, or naming this loop, ends it.
+#[partial]
+def cb_for_break (st : CbForState) (label : Option String) (r : CbRun) : CbFlow :=
+    match label {
+        Option.none => CbFlow.cb_normal CbVal.cb_undefined r,
+        Option.some name => cb_for_break_named st name r,
+    }
+
+#[partial]
+def cb_for_break_named (st : CbForState) (name : String) (r : CbRun) : CbFlow :=
+    if cb_loop_is_mine st.label name then CbFlow.cb_normal CbVal.cb_undefined r
+    else CbFlow.cb_break (Option.some name) r
+
+/// Whether a loop labelled `mine` is the one a `break`/`continue` naming `name` targets.
+#[terminating]
+def cb_loop_is_mine (mine : Option String) (name : String) : Bool :=
+    match mine {
+        Option.none => false,
+        Option.some own => String.beq own name,
+    }
+
+/// The same, from a `Shared` view, for a caller that must use `mine` again afterwards.
+/// `Option String` has no `Copy` instance the resolver finds here, so a def that needs
+/// the answer AND the label has to share one rather than name the binder twice.
+#[terminating]
+def cb_loop_is_mine_shared (mine : Shared (Option String)) (name : String) : Bool :=
+    cb_loop_is_mine (Shared.get mine) name
 
 #[partial]
 def cb_for_update (r : CbRun) (st : CbForState) : CbFlow :=
@@ -2927,9 +3099,9 @@ def cb_for_update_eval (r : CbRun) (st : CbForState) (e : CbExpr) : CbFlow :=
 /// `Object.prototype` method and be wrong in a louder way.
 #[partial]
 def cb_for_in (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (obj : CbExpr) (body : CbStmt) : CbFlow :=
+    (obj : CbExpr) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_eval_expr r env obj {
-        CbValue.cb_value v r1 => cb_for_in_keys r1 env kind target v body,
+        CbValue.cb_value v r1 => cb_for_in_keys r1 env kind target v body mine,
         CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
         CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
         CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
@@ -2937,38 +3109,44 @@ def cb_for_in (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat
 
 #[partial]
 def cb_for_in_keys (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (v : CbVal) (body : CbStmt) : CbFlow :=
+    (v : CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
     match v {
-        CbVal.cb_obj id shape => cb_for_in_walk r env kind target body (cb_obj_keys id shape),
+        CbVal.cb_obj id shape =>
+            cb_for_in_walk r env kind target body (cb_obj_keys r id shape) mine,
         _ => CbFlow.cb_normal CbVal.cb_undefined r,
     }
 
-/// The key list of a value that is known to be an object, as `CbVal`s.
-def cb_obj_keys (id : I64) (shape : I64) : List String :=
-    let _i : I64 := id in
+/// The OWN enumerable keys of an object value, in insertion order.
+///
+/// `cb_store_keys` already keeps insertion order (heap.mo), and that order is
+/// observable (`for..in`, `Object.keys`), so this must not sort or reverse. `shape` is
+/// the hidden-class handle and carries no key information in Phase 3, so it is
+/// deliberately unread.
+#[terminating]
+def cb_obj_keys (r : CbRun) (id : I64) (shape : I64) : List String :=
     let _s : I64 := shape in
-    List.empty
+    cb_store_keys (CbRun.store r) id
 
 #[partial]
 def cb_for_in_walk (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (body : CbStmt) (keys : List String) : CbFlow :=
+    (body : CbStmt) (keys : List String) (mine : Option String) : CbFlow :=
     match keys {
         List.empty => CbFlow.cb_normal CbVal.cb_undefined r,
-        List.cons k rest => cb_for_in_one r env kind target k rest body,
+        List.cons k rest => cb_for_in_one r env kind target k rest body mine,
     }
 
 #[partial]
 def cb_for_in_one (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (k : String) (rest : List String) (body : CbStmt) : CbFlow :=
+    (k : String) (rest : List String) (body : CbStmt) (mine : Option String) : CbFlow :=
     match CbRun.step r {
         Option.none => CbFlow.cb_stopped r,
-        Option.some r1 => cb_for_in_bind r1 env kind target k rest body,
+        Option.some r1 => cb_for_in_bind r1 env kind target k rest body mine,
     }
 
 #[partial]
 def cb_for_in_bind (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (k : String) (rest : List String) (body : CbStmt) : CbFlow :=
-    cb_for_in_bind_at r env target (cb_text_val k) (cb_loop_kind kind) rest body
+    (k : String) (rest : List String) (body : CbStmt) (mine : Option String) : CbFlow :=
+    cb_for_in_bind_at r env target (cb_text_val k) (cb_loop_kind kind) rest body mine
 
 /// Bind a `for..in`/`for..of` loop variable: with a declaration the binding goes in
 /// `env`, without one the value is assigned to an existing name.
@@ -3009,9 +3187,10 @@ def cb_kind_of_code (code : I64) : Option CbBindKind :=
 
 #[partial]
 def cb_for_in_bind_at (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) (code : I64)
-    (rest : List String) (body : CbStmt) : CbFlow :=
+    (rest : List String) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_bind_loop_var r env (cb_kind_of_code code) target v {
-        CbFlow.cb_normal _ r1 => cb_for_in_body r1 env (cb_kind_of_code code) target rest body,
+        CbFlow.cb_normal _ r1 =>
+            cb_for_in_body r1 env (cb_kind_of_code code) target rest body mine,
         CbFlow.cb_return v1 r1 => CbFlow.cb_return v1 r1,
         CbFlow.cb_break label r1 => CbFlow.cb_break label r1,
         CbFlow.cb_continue label r1 => CbFlow.cb_continue label r1,
@@ -3022,23 +3201,43 @@ def cb_for_in_bind_at (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) (code
 
 #[partial]
 def cb_for_in_body (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (rest : List String) (body : CbStmt) : CbFlow :=
+    (rest : List String) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_exec_stmt r env body {
-        CbFlow.cb_normal _ r1 => cb_for_in_walk r1 env kind target body rest,
-        CbFlow.cb_continue label r1 => cb_for_in_walk r1 env kind target body rest,
-        CbFlow.cb_break label r1 => cb_loop_break r1 label,
+        CbFlow.cb_normal _ r1 => cb_for_in_walk r1 env kind target body rest mine,
+        CbFlow.cb_continue label r1 =>
+            cb_for_in_continue env kind target rest body mine label r1,
+        CbFlow.cb_break label r1 => cb_loop_break_mine mine label r1,
         CbFlow.cb_return v r1 => CbFlow.cb_return v r1,
         CbFlow.cb_thrown v r1 => CbFlow.cb_thrown v r1,
         CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
         CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
 
+/// A `continue` in a `for..in` body. Unlabelled, or naming this loop, advances to the
+/// next key; any other label propagates outward.
+#[partial]
+def cb_for_in_continue (env : I64) (kind : Option CbBindKind) (target : CbPat)
+    (rest : List String) (body : CbStmt) (mine : Option String) (label : Option String)
+    (r : CbRun) : CbFlow :=
+    match label {
+        Option.none => cb_for_in_walk r env kind target body rest mine,
+        Option.some name => cb_for_in_continue_named env kind target rest body mine name r,
+    }
+
+#[partial]
+def cb_for_in_continue_named (env : I64) (kind : Option CbBindKind) (target : CbPat)
+    (rest : List String) (body : CbStmt) (mine : Option String) (name : String) (r : CbRun)
+    : CbFlow :=
+    if cb_loop_is_mine_shared (Shared.of mine) name then cb_for_in_walk r env kind target body rest mine
+    else CbFlow.cb_continue (Option.some name) r
+
 /// `for (x of xs)`: over an array's elements, or over a string's code units.
 #[partial]
 def cb_for_of (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (it : CbExpr) (body : CbStmt) : CbFlow :=
+    (it : CbExpr) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_eval_expr r env it {
-        CbValue.cb_value v r1 => cb_for_of_items r1 env kind target (cb_iter_items r1 v) body,
+        CbValue.cb_value v r1 =>
+            cb_for_of_items r1 env kind target (cb_iter_items r1 v) body mine,
         CbValue.cb_throw e r1 => CbFlow.cb_thrown e r1,
         CbValue.cb_halt r1 => CbFlow.cb_stopped r1,
         CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
@@ -3073,30 +3272,31 @@ def cb_array_iter_at (r : CbRun) (id : I64) (shape : I64) : List CbVal :=
 
 #[partial]
 def cb_for_of_items (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (items : List CbVal) (body : CbStmt) : CbFlow :=
+    (items : List CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
     match items {
         List.empty => CbFlow.cb_normal CbVal.cb_undefined r,
-        List.cons v rest => cb_for_of_one r env kind target v rest body,
+        List.cons v rest => cb_for_of_one r env kind target v rest body mine,
     }
 
 #[partial]
 def cb_for_of_one (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (v : CbVal) (rest : List CbVal) (body : CbStmt) : CbFlow :=
+    (v : CbVal) (rest : List CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
     match CbRun.step r {
         Option.none => CbFlow.cb_stopped r,
-        Option.some r1 => cb_for_of_bind r1 env kind target v rest body,
+        Option.some r1 => cb_for_of_bind r1 env kind target v rest body mine,
     }
 
 #[partial]
 def cb_for_of_bind (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (v : CbVal) (rest : List CbVal) (body : CbStmt) : CbFlow :=
-    cb_for_of_bind_at r env target v (cb_loop_kind kind) rest body
+    (v : CbVal) (rest : List CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
+    cb_for_of_bind_at r env target v (cb_loop_kind kind) rest body mine
 
 #[partial]
 def cb_for_of_bind_at (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) (code : I64)
-    (rest : List CbVal) (body : CbStmt) : CbFlow :=
+    (rest : List CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_bind_loop_var r env (cb_kind_of_code code) target v {
-        CbFlow.cb_normal _ r1 => cb_for_of_body r1 env (cb_kind_of_code code) target rest body,
+        CbFlow.cb_normal _ r1 =>
+            cb_for_of_body r1 env (cb_kind_of_code code) target rest body mine,
         CbFlow.cb_return v1 r1 => CbFlow.cb_return v1 r1,
         CbFlow.cb_break label r1 => CbFlow.cb_break label r1,
         CbFlow.cb_continue label r1 => CbFlow.cb_continue label r1,
@@ -3107,16 +3307,34 @@ def cb_for_of_bind_at (r : CbRun) (env : I64) (target : CbPat) (v : CbVal) (code
 
 #[partial]
 def cb_for_of_body (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
-    (rest : List CbVal) (body : CbStmt) : CbFlow :=
+    (rest : List CbVal) (body : CbStmt) (mine : Option String) : CbFlow :=
     match cb_exec_stmt r env body {
-        CbFlow.cb_normal _ r1 => cb_for_of_items r1 env kind target rest body,
-        CbFlow.cb_continue label r1 => cb_for_of_items r1 env kind target rest body,
-        CbFlow.cb_break label r1 => cb_loop_break r1 label,
+        CbFlow.cb_normal _ r1 => cb_for_of_items r1 env kind target rest body mine,
+        CbFlow.cb_continue label r1 =>
+            cb_for_of_continue env kind target rest body mine label r1,
+        CbFlow.cb_break label r1 => cb_loop_break_mine mine label r1,
         CbFlow.cb_return v r1 => CbFlow.cb_return v r1,
         CbFlow.cb_thrown v r1 => CbFlow.cb_thrown v r1,
         CbFlow.cb_stopped r1 => CbFlow.cb_stopped r1,
         CbFlow.cb_failed err r1 => CbFlow.cb_failed err r1,
     }
+
+/// A `continue` in a `for..of` body; see `cb_for_in_continue`.
+#[partial]
+def cb_for_of_continue (env : I64) (kind : Option CbBindKind) (target : CbPat)
+    (rest : List CbVal) (body : CbStmt) (mine : Option String) (label : Option String)
+    (r : CbRun) : CbFlow :=
+    match label {
+        Option.none => cb_for_of_items r env kind target rest body mine,
+        Option.some name => cb_for_of_continue_named env kind target rest body mine name r,
+    }
+
+#[partial]
+def cb_for_of_continue_named (env : I64) (kind : Option CbBindKind) (target : CbPat)
+    (rest : List CbVal) (body : CbStmt) (mine : Option String) (name : String) (r : CbRun)
+    : CbFlow :=
+    if cb_loop_is_mine_shared (Shared.of mine) name then cb_for_of_items r env kind target rest body mine
+    else CbFlow.cb_continue (Option.some name) r
 
 // ─── the rest of the builtins ───
 
@@ -3976,7 +4194,24 @@ def cb_exec_return_at (r : CbRun) (env : I64) (e : CbExpr) : CbFlow :=
 /// a normal completion; anything else propagates.
 #[partial]
 def cb_exec_labeled (r : CbRun) (env : I64) (label : String) (body : CbStmt) : CbFlow :=
-    cb_labeled_of (cb_exec_stmt r env body) label
+    cb_labeled_dispatch r env label (CbStmt.node body) body
+
+/// A labelled LOOP is told its own label, so the loop can match `continue thatlabel`
+/// itself (a `while`/`do` restart, a `for` running its update) rather than the label
+/// being consumed one level too high and the loop restarting from the wrong place.
+///
+/// Every other labelled statement — a block, an `if` — goes through `cb_labeled_of`,
+/// where a `break` naming this label leaves the statement and a `continue` naming a
+/// non-loop is the program's to report.
+#[partial]
+def cb_labeled_dispatch (r : CbRun) (env : I64) (label : String) (n : CbStmtNode)
+    (body : CbStmt) : CbFlow :=
+    match n {
+        CbStmtNode.st_while c b => cb_while_go r env c b (Option.some label),
+        CbStmtNode.st_do b c => cb_do_go r env b c (Option.some label),
+        CbStmtNode.st_for head b => cb_exec_for_labelled r env head b (Option.some label),
+        _ => cb_labeled_of (cb_exec_stmt r env body) label,
+    }
 
 #[partial]
 def cb_labeled_of (flow : CbFlow) (label : String) : CbFlow :=
@@ -3984,11 +4219,32 @@ def cb_labeled_of (flow : CbFlow) (label : String) : CbFlow :=
         CbFlow.cb_break l r => cb_label_match l label r,
         CbFlow.cb_normal v r => CbFlow.cb_normal v r,
         CbFlow.cb_return v r => CbFlow.cb_return v r,
-        CbFlow.cb_continue l r => CbFlow.cb_continue l r,
+        CbFlow.cb_continue l r => cb_label_continue l label r,
         CbFlow.cb_thrown v r => CbFlow.cb_thrown v r,
         CbFlow.cb_stopped r => CbFlow.cb_stopped r,
         CbFlow.cb_failed err r => CbFlow.cb_failed err r,
     }
+
+/// A `continue` reaching a labelled statement.
+///
+/// If the label names this statement, the `continue` is CONSUMED here: the statement is
+/// the labelled loop, which has already restarted its own test on the way out (a loop
+/// matches the label itself via `cb_loop_is_mine`), so this answers "completed" for an
+/// unlabelled `continue` that got past it, and re-throws anything naming another label.
+///
+/// Not matching continues here at all — which is what this used to do — makes
+/// `continue outer` reach the program's top level and be treated as a plain completion,
+/// so the outer loop keeps running and the count comes out wrong.
+#[partial]
+def cb_label_continue (l : Option String) (label : String) (r : CbRun) : CbFlow :=
+    match l {
+        Option.none => CbFlow.cb_normal CbVal.cb_undefined r,
+        Option.some name => cb_label_continue_named name label r,
+    }
+
+def cb_label_continue_named (name : String) (label : String) (r : CbRun) : CbFlow :=
+    if String.beq name label then CbFlow.cb_normal CbVal.cb_undefined r
+    else CbFlow.cb_continue (Option.some name) r
 
 /// Does the `break`'s label name this statement?
 def cb_label_match (l : Option String) (label : String) (r : CbRun) : CbFlow :=
@@ -4079,7 +4335,7 @@ pub def cb_exit_broke (err : CbError) (s : CbStore) : CbExit :=
 /// scope, which is why this walks into blocks looking for `var` and functions.
 #[partial]
 pub def cb_hoist_run (r : CbRun) (env : I64) (body : List CbStmt) : CbRun :=
-    cb_hoist_stmts r (cb_var_scope env) body
+    cb_hoist_stmts r (cb_var_scope r env) body
 
 /// A list of statements. The `var` scope is the FUNCTION's, so this recurses through
 /// blocks and loops but not into a function body (which hoists its own).

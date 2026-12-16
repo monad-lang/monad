@@ -405,22 +405,116 @@ def break_leaves_loop : Bool :=
 def continue_skips_rest : Bool :=
     String.beq (val "var n = 0; var i = 0; while (i < 5) { i = i + 1; if (i === 3) continue; n = n + 1; } n") "4"
 
-/// The classic `for` is refused BY NAME by the parser, with exit code 7, until Phase 2b
-/// builds the grammar. Asserting the refusal keeps the gap visible: implementing `for`
-/// makes this test fail, which is the prompt to replace it with a real one.
-#[test]
-def for_is_refused_by_name : Bool := refuses "for (;;) {}" "a `for` statement"
+// ─── `for`, all three forms (Phase 2b), and labelled statements ───
+//
+// These replaced the `*_is_refused_by_name` pins when the grammar landed, as the plan
+// requires: each refusal test went red, and a behavioural one took its place.
 
 #[test]
-def for_in_is_refused_by_name : Bool := refuses "for (var k in {}) {}" "a `for` statement"
+def for_counts_to_three : Bool :=
+    String.beq (val "var n = 0; for (var i = 0; i < 3; i = i + 1) { n = n + 1; } n") "3"
+
+/// An empty head with a `break`, which is the form that exercises the optional `test`
+/// and `update` positions at once.
+#[test]
+def for_empty_head_breaks : Bool :=
+    String.beq (val "var n = 0; for (;;) { n = n + 1; if (n === 3) break; } n") "3"
+
+/// The initialiser and update are optional independently: `for (; i < 2; )`.
+#[test]
+def for_optional_positions : Bool :=
+    String.beq (val "var n = 0; var i = 0; for (; i < 2; ) { n = n + 1; i = i + 1; } n") "2"
+
+/// `continue` runs the UPDATE, not just the next test -- the classic `for` subtlety that
+/// distinguishes it from a `while` loop.
+#[test]
+def for_continue_runs_the_update : Bool :=
+    String.beq (val "var n = 0; for (var i = 0; i < 5; i = i + 1) { if (i === 3) continue; n = n + 1; } n") "4"
+
+/// Two declarators in one head.
+#[test]
+def for_two_declarators : Bool :=
+    String.beq (val "var n = 0; for (var i = 0, j = 3; i < j; i = i + 1) { n = n + 1; } n") "3"
+
+/// A `var` head binding is visible AFTER the loop, which is what makes `var` `var`.
+#[test]
+def for_var_head_leaks_after_the_loop : Bool :=
+    String.beq (val "for (var i = 0; i < 3; i = i + 1) { } i") "3"
+
+// ─── `for..in` and `for..of` ───
+
+/// `for..in` walks the object's OWN keys in insertion order. The assertion is the
+/// concatenation, not a count: the key-list helper was a stub returning nothing, and a
+/// count would have passed against it.
+#[test]
+def for_in_walks_keys_in_order : Bool :=
+    String.beq (val "var o = {}; o.a = 1; o.b = 2; var s = ''; for (var k in o) { s = s + k; } s") "ab"
+
+/// The bare (undeclared) target form: `for (k in o)` assigns to an existing binding.
+#[test]
+def for_in_without_a_declaration : Bool :=
+    String.beq (val "var o = {}; o.x = 1; var k = ''; for (k in o) { } k") "x"
+
+/// An empty object iterates zero times rather than failing.
+#[test]
+def for_in_over_empty_object_runs_zero_times : Bool :=
+    String.beq (val "var n = 0; var o = {}; for (var k in o) { n = n + 1; } n") "0"
+
+/// A non-object has no keys: `for (k in 1)` is a no-op, not a throw.
+#[test]
+def for_in_over_a_number_runs_zero_times : Bool :=
+    String.beq (val "var n = 0; for (var k in 1) { n = n + 1; } n") "0"
 
 #[test]
-def for_of_is_refused_by_name : Bool := refuses "for (var v of []) {}" "a `for` statement"
+def for_of_over_an_array : Bool :=
+    String.beq (val "var s = ''; for (var v of [1, 2, 3]) { s = s + v; } s") "123"
 
-/// A labelled statement is likewise a named Phase-2b refusal, not a syntax error: exit 7
-/// ("this engine cannot run it") rather than 3 ("your program is wrong").
+/// A string iterates by code UNIT, so an astral character arrives as two values.
 #[test]
-def labelled_is_refused_by_name : Bool := refuses "outer: while (1) {}" "a labelled statement"
+def for_of_over_a_string : Bool :=
+    String.beq (val "var s = ''; for (var c of 'ab') { s = s + c; } s") "ab"
+
+#[test]
+def for_of_continue : Bool :=
+    String.beq (val "var s = ''; for (var c of 'abc') { if (c === 'b') continue; s = s + c; } s") "ac"
+
+#[test]
+def for_of_break : Bool :=
+    String.beq (val "var s = ''; for (var v of [1, 2, 3]) { if (v === 2) break; s = s + v; } s") "1"
+
+/// `of` is contextual, so a variable may be called `of` and the head `for (of of of)`
+/// binds the variable named `of` over the array named `of`.
+#[test]
+def for_of_binds_a_variable_named_of : Bool :=
+    String.beq (val "var of = [7, 8]; var t = ''; for (of of of) { t = t + of; } t") "78"
+
+// ─── labelled statements ───
+
+/// `break outer` leaves BOTH loops: the label's statement is the whole outer loop.
+///
+/// `n` is 1, not 3: the inner loop breaks on its first iteration, and the label takes
+/// the outer loop with it, so the outer body runs exactly once.
+#[test]
+def labelled_break_leaves_both_loops : Bool :=
+    String.beq (val "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) { for (var j = 0; j < 3; j = j + 1) { if (j === 1) break outer; n = n + 1; } } n") "1"
+
+/// `continue outer` runs the OUTER update and restarts the outer test, so the inner
+/// counter resets each time and the inner body contributes exactly once per outer pass.
+///
+/// `n` is 3, not 6: only the `j === 0` iteration reaches the increment.
+#[test]
+def labelled_continue_restarts_the_outer_loop : Bool :=
+    String.beq (val "var n = 0; outer: for (var i = 0; i < 3; i = i + 1) { for (var j = 0; j < 3; j = j + 1) { if (j === 1) continue outer; n = n + 1; } } n") "3"
+
+/// A label may prefix a block, which is legal JavaScript and the reason the label
+/// parser must not restrict its body to a loop.
+#[test]
+def labelled_block : Bool :=
+    String.beq (val "var n = 0; outer: { n = n + 1; break outer; n = n + 100; } n") "1"
+
+#[test]
+def labelled_while : Bool :=
+    String.beq (val "var n = 0; outer: while (1) { n = n + 1; break outer; } n") "1"
 
 #[test]
 def switch_falls_through : Bool :=
@@ -532,6 +626,31 @@ def proto_array_to_string : Bool :=
 #[test]
 def proto_inherited_method : Bool :=
     String.beq (val "var a = []; (\"push\" in a) ? 1 : 2") "1"
+
+/// The Phase-2b constructs still refused by name are pinned here, so flipping one on
+/// turns its assertion red and forces the real test to be written. `for` and labels left
+/// this list when their grammar landed; `new`, classes, destructuring, templates and
+/// generators are still waiting.
+#[test]
+def new_is_still_refused_by_name : Bool := refuses "new TypeError('x')" "`new`"
+
+#[test]
+def a_class_is_still_refused_by_name : Bool := refuses "class C { }" "a class declaration"
+
+/// A template literal with NO substitution (`\`x\`) lexes as an ordinary string and
+/// runs, which is correct — `\`x\`` IS the string `"x"`.
+///
+/// One WITH a substitution is refused by name, exit 7, because that needs the expression
+/// grammar and the substitution machinery Phase 2b owns. The plan's prose says template
+/// literals are refused wholesale; the precise rule is the substitution, and this pins
+/// both halves so the distinction cannot rot.
+#[test]
+def a_template_literal_without_a_substitution_is_a_string : Bool :=
+    String.beq (val "`plain`") "plain"
+
+#[test]
+def a_template_literal_with_a_substitution_is_refused_by_name : Bool :=
+    refuses "var s = `a${1}b`;" "a template literal"
 
 /// `new` needs Phase 2b's grammar (the parser refuses it by name). What Phase 3 must
 /// get right is the part underneath: calling the constructor builtin as a plain call

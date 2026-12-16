@@ -330,9 +330,65 @@ def test_a_module_is_refused : Bool :=
 def test_optional_chaining_is_refused : Bool :=
     is_unsupported "a?.b;"
 
+/// `for` landed with Phase 2b, so this is no longer a refusal: the classic head, the
+/// empty head, and both iterator forms all parse. The forms that are STILL refused are
+/// the ones needing the assignment-target grammar (`for (var [a] of xs)`), and they are
+/// pinned below.
 #[test]
-def test_a_for_statement_is_refused : Bool :=
-    is_unsupported "for (;;) { }"
+def test_a_for_statement_parses : Bool :=
+    I64.beq (code_of "for (;;) { }") 0i64
+
+#[test]
+def test_a_classic_for_parses : Bool :=
+    I64.beq (code_of "for (var i = 0; i < 3; i = i + 1) { }") 0i64
+
+/// The expression init, and a comma-separated declarator list: both are classic heads,
+/// and the second is the one a naive "does a comma appear" dispatch would misread.
+#[test]
+def test_a_for_with_an_expression_init_parses : Bool :=
+    I64.beq (code_of "for (i = 0; i < 3; i = i + 1) { }") 0i64
+
+#[test]
+def test_a_for_with_two_declarators_parses : Bool :=
+    I64.beq (code_of "for (var i = 0, j = 3; i < j; i = i + 1) { }") 0i64
+
+/// `in` inside a `for` head is the separator, NOT the operator -- so an `in` operator
+/// in the initialiser is a syntax error here, exactly as the spec's `[~In]` says.
+#[test]
+def test_in_as_an_operator_is_refused_in_a_for_init : Bool :=
+    is_parse_error "for (var i = 0 in {} ? 1 : 0; ; ) { }"
+
+/// Parentheses restore the `in` operator, which is the half of the `[~In]` rule that a
+/// blanket refusal would get wrong.
+#[test]
+def test_in_is_allowed_in_parentheses_in_a_for_init : Bool :=
+    I64.beq (code_of "for (var i = ((\"x\" in a) ? 2 : 5); i < 3; i = i + 1) { }") 0i64
+
+#[test]
+def test_for_in_parses : Bool :=
+    I64.beq (code_of "for (var k in o) { }") 0i64
+
+#[test]
+def test_for_of_parses : Bool :=
+    I64.beq (code_of "for (var v of xs) { }") 0i64
+
+/// `for (var a, b in o)` is a SyntaxError, not `for..in` over a two-declarator list:
+/// only the ONE-declarator head takes an iterator. This is the case that makes the head
+/// dispatch order-sensitive rather than a scan for `in`.
+#[test]
+def test_two_declarators_with_in_is_a_syntax_error : Bool :=
+    is_parse_error "for (var a, b in {}) { }"
+
+/// A destructuring target needs the assignment-target grammar Phase 2b has not built,
+/// so it is refused BY NAME (7), not misparsed.
+#[test]
+def test_a_destructuring_for_target_is_refused : Bool :=
+    is_unsupported "for (var [a] of [1]) { }" && is_unsupported "for (var {a} in {}) { }"
+
+/// `of` is a CONTEXTUAL word, not a keyword: it is a perfectly good variable name.
+#[test]
+def test_of_is_still_an_ordinary_identifier : Bool :=
+    I64.beq (code_of "var of = 1; for (var v of of) { }") 0i64
 
 #[test]
 def test_a_generator_is_refused : Bool :=

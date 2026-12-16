@@ -305,7 +305,25 @@ pub def cb_tok_is_kw (t : CbTok) (word : String) : Bool :=
         _ => false,
     }
 
-/// The identifier's text, if the token IS an identifier. A keyword is not one, even
+/// Whether `t` is the contextual WORD `word` -- an identifier that only has a special
+/// meaning in one grammar position.
+///
+/// `of` in `for (x of xs)` is the JavaScript case this exists for: it is NOT a reserved
+/// word, so `var of = 1; for (x of xs)` is legal and `for (of of xs)` is a
+/// `for..of` binding the variable named `of`. Refusing it as a keyword would be wrong in
+/// both programs.
+pub def cb_tok_is_word (t : CbTok) (word : String) : Bool :=
+    match CbTok.kind t {
+        CbTokKind.cb_tk_ident s => String.beq s word,
+        _ => false,
+    }
+
+/// Whether the cursor is at the contextual word `word`.
+#[terminating]
+def cb_is_word (p : CbP) (word : String) : Bool :=
+    cb_tok_is_word (cb_peek p) word
+
+/// Whether the identifier's text, if the token IS an identifier. A keyword is not one, even
 /// when it spells `let`.
 #[terminating]
 def cb_ident_of (t : CbTok) : Option String :=
@@ -1703,19 +1721,59 @@ def cb_stmt_by_kind (k : CbTokKind) (p : CbP) : StmtStep :=
 /// A statement starting with an identifier is either a labelled statement
 /// (`outer: while …`) or an expression statement.
 ///
-/// A label is REFUSED BY NAME instead of falling through to the expression parser,
-/// which reports `expected ';', found ':'` -- a message saying the program is wrong
-/// when the truth is that Phase 2b has not built labels yet. That distinction is
-/// `cb_deferred_at`'s whole purpose: exit 7 ("this engine cannot run it"), not exit 3
-/// ("your program is wrong"), so a feature test can tell the two apart.
+/// A label is detected by the `:` after the identifier, which needs one token of
+/// lookahead -- that is `cb_peek2`. Everything else falls through to the expression
+/// parser: `a: 1` is a label, `a ? 1 : 2` is not, and the `:` alone is what tells them
+/// apart.
 #[terminating]
 def cb_stmt_ident (p : CbP) : StmtStep :=
     cb_stmt_ident_at (cb_peek_span p) (cb_tok_is_colon (CbTok.kind (cb_peek2 p))) p
 
 #[terminating]
 def cb_stmt_ident_at (at : CbSpan) (labelled : Bool) (p : CbP) : StmtStep :=
-    if labelled then StmtStep.stmt_err (cb_deferred_at at "a labelled statement")
+    if labelled then cb_label_of at (cb_ident_of (cb_peek p)) p
     else cb_expr_stmt p
+
+/// `name : statement`. The label's own body is parsed with the ordinary statement
+/// parser, so a label may prefix any statement -- `outer: { break outer; }` is legal
+/// JavaScript, and refusing a non-loop body here would be wrong.
+///
+/// The early errors that DO belong here:
+///
+///   * a label on a statement that is not iteration, when it is not itself labelled --
+///     that is `continue l` targeting a non-loop, which needs the label→statement map a
+///     later phase's resolver builds (recorded in the plan);
+///   * a duplicate label in the same run of nested labels (`a: a: ;`).
+///
+/// Neither is checked here, for one reason each: the first needs the resolver, and the
+/// second is caught at run time by `cb_label_match`, which only matches the innermost
+/// enclosing label. Both are recorded rather than silently absent.
+#[terminating]
+def cb_label_of (at : CbSpan) (name : Option String) (p : CbP) : StmtStep :=
+    match name {
+        Option.none => StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "a label name")),
+        Option.some n => cb_label_body at n (cb_eat_punct (cb_advance p) ":"),
+    }
+
+#[terminating]
+def cb_label_body (at : CbSpan) (name : String) (step : StStep) : StmtStep :=
+    match step {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_label_stmt at name (cb_parse_stmt q),
+    }
+
+#[terminating]
+def cb_label_stmt (at : CbSpan) (name : String) (step : StmtStep) : StmtStep :=
+    match step {
+        StmtStep.stmt_err e => StmtStep.stmt_err e,
+        StmtStep.stmt_ok body q => cb_label_build at name body q,
+    }
+
+#[terminating]
+def cb_label_build (at : CbSpan) (name : String) (body : CbStmt) (p : CbP) : StmtStep :=
+    StmtStep.stmt_ok (cb_stmt (CbStmtNode.st_labeled name body)
+        (cb_span_from at (CbStmt.span body))) (cb_unnest p)
 
 /// Is the token kind the `:` punctuator?
 #[terminating]
@@ -1875,35 +1933,47 @@ def cb_var_build (kind : CbBindKind) (at : CbSpan) (decls : List CbDeclarator) (
 /// A declarator list: `name`, `name = init`, separated by commas.
 #[terminating]
 def cb_parse_decls (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    cb_parse_decls_in true p acc
+
+/// The same, with an explicit `allow_in`.
+///
+/// A `for` head parses its declarations in the *NoIn* grammar: `for (var x = a in b;;)`
+/// is not an initialiser reading `in`, because the spec's `[~In]` parameter forbids it
+/// here, and the classic head's `;` is what disambiguates. A statement-level `var`
+/// passes `true`, so `var x = a in b` stays the `in` operator there.
+#[terminating]
+def cb_parse_decls_in (allow_in : Bool) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
     if cb_is_punct p "[" then
         DeclsStep.decls_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
     else if cb_is_punct p "{" then
         DeclsStep.decls_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
     else
         match cb_ident_of (cb_peek p) {
-            Option.some name => cb_parse_decl name (cb_advance p) acc,
+            Option.some name => cb_parse_decl allow_in name (cb_advance p) acc,
             Option.none => DeclsStep.decls_err (cb_parse_error (cb_peek_span p)
                 (cb_expect_message p "a binding name")),
         }
 
 #[terminating]
-def cb_parse_decl (name : String) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
-    if cb_is_punct p "=" then cb_decl_init name (cb_advance p) acc
-    else cb_decls_after (List.cons (cb_decl_no_init name p) acc) p
+def cb_parse_decl (allow_in : Bool) (name : String) (p : CbP) (acc : List CbDeclarator)
+    : DeclsStep :=
+    if cb_is_punct p "=" then cb_decl_init allow_in name (cb_advance p) acc
+    else cb_decls_after allow_in (List.cons (cb_decl_no_init name p) acc) p
 
 #[terminating]
-def cb_decl_init (name : String) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
-    match cb_parse_assign p true {
+def cb_decl_init (allow_in : Bool) (name : String) (p : CbP) (acc : List CbDeclarator)
+    : DeclsStep :=
+    match cb_parse_assign p allow_in {
         ExStep.ex_err e => DeclsStep.decls_err e,
-        ExStep.ex_ok v q => cb_decl_init_push name v q acc,
+        ExStep.ex_ok v q => cb_decl_init_push allow_in name v q acc,
     }
 
 #[terminating]
-def cb_decl_init_push (name : String) (v : CbExpr) (p : CbP) (acc : List CbDeclarator)
-    : DeclsStep :=
+def cb_decl_init_push (allow_in : Bool) (name : String) (v : CbExpr) (p : CbP)
+    (acc : List CbDeclarator) : DeclsStep :=
     let d : CbDeclarator := { pat := CbPat.cb_pat_ident name, init := Option.some v,
         span := cb_span_from (CbExpr.span v) (CbExpr.span v) } in
-    cb_decls_after (List.cons d acc) p
+    cb_decls_after allow_in (List.cons d acc) p
 
 #[terminating]
 def cb_decl_no_init (name : String) (p : CbP) : CbDeclarator :=
@@ -1911,8 +1981,8 @@ def cb_decl_no_init (name : String) (p : CbP) : CbDeclarator :=
         span := cb_tok_span_here p } in d
 
 #[terminating]
-def cb_decls_after (acc : List CbDeclarator) (p : CbP) : DeclsStep :=
-    if cb_is_punct p "," then cb_parse_decls (cb_advance p) acc
+def cb_decls_after (allow_in : Bool) (acc : List CbDeclarator) (p : CbP) : DeclsStep :=
+    if cb_is_punct p "," then cb_parse_decls_in allow_in (cb_advance p) acc
     else DeclsStep.decls_ok (List.reverse acc) p
 
 // ─── the duplicate-lexical-declaration early error ───
@@ -2471,15 +2541,337 @@ def cb_break_build (at : CbSpan) (label : Option String) (p : CbP) (is_break : B
     if is_break then StmtStep.stmt_ok (cb_stmt (CbStmtNode.st_break label) span) p
     else StmtStep.stmt_ok (cb_stmt (CbStmtNode.st_continue label) span) p
 
-// ─── `for`, deferred to a later phase ───
+// ─── `for` ───
 
-/// `for` is the one statement whose head needs the assignment-target grammar a
-/// destructuring pattern shares, so it is refused by name rather than half-parsed. A
-/// `for` that did not consume its head would report a stray `(` several tokens later,
-/// which is the failure mode worth avoiding.
+/// `for` in its three forms: `for (init; test; update)`, `for (x in o)`, `for (x of xs)`.
+///
+/// The head is parsed in the *NoIn* grammar (`[~In]` in the spec's grammar notation):
+/// inside the parentheses a top-level `in` is the `for..in` separator, not the operator,
+/// which is why every expression here is parsed with `allow_in = false`. Parentheses
+/// restore it, so `for (var x = (a in b); ; )` parses.
+///
+/// The dispatch is on the FIRST token, because `var`/`let`/`const` open a declaration
+/// list and anything else opens an expression:
+///
+///   * `;` -> empty init, so a classic loop with no initialiser;
+///   * a declaration -> parse one declarator, then decide. A single declarator followed
+///     by `in`/`of` is the iterator form; a comma (or `=`, inside the declarator) keeps
+///     it classic. `for (var a, b in o)` is a SyntaxError, not `for..in`, because only
+///     the ONE-declarator shape takes an iterator -- so the declarator list must not be
+///     consumed past the first entry before that decision is made;
+///   * anything else -> an expression, then `;` (classic) or `in`/`of` (iterator).
 #[terminating]
 def cb_stmt_for (p : CbP) : StmtStep :=
-    cb_deferred_stmt (cb_peek_span p) "a `for` statement"
+    cb_for_open (cb_peek_span p) (cb_eat_punct (cb_advance p) "(")
+
+#[terminating]
+def cb_for_open (at : CbSpan) (step : StStep) : StmtStep :=
+    match step {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_head at q,
+    }
+
+/// Consume `for (` and dispatch the head. `p` is at the first token inside the parens.
+#[terminating]
+def cb_for_head (at : CbSpan) (p : CbP) : StmtStep :=
+    if cb_is_punct p ";" then cb_for_classic_rest at Option.none Option.none (cb_advance p)
+    else if cb_is_kw p "var" then cb_for_decl at CbBindKind.cb_bind_var (cb_advance p)
+    else if cb_is_kw p "let" then cb_for_decl at CbBindKind.cb_bind_let (cb_advance p)
+    else if cb_is_kw p "const" then cb_for_decl at CbBindKind.cb_bind_const (cb_advance p)
+    else cb_for_expr_init at p
+
+// ─── the declaration head: one declarator, then `in`/`of` or `;` ───
+
+/// Parse ONE declarator of a `for` head and decide the form from what follows it.
+///
+/// One declarator, not a list: `for (var a, b in o)` is illegal, and a list parse would
+/// have already consumed the comma by the time the decision is made.
+#[terminating]
+def cb_for_decl (at : CbSpan) (kind : CbBindKind) (p : CbP) : StmtStep :=
+    if cb_is_punct p "[" then
+        StmtStep.stmt_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
+    else if cb_is_punct p "{" then
+        StmtStep.stmt_err (cb_deferred_at (cb_peek_span p) "a destructuring pattern")
+    else
+        match cb_ident_of (cb_peek p) {
+            Option.some name => cb_for_decl_name at kind name (cb_advance p),
+            Option.none => StmtStep.stmt_err (cb_parse_error (cb_peek_span p)
+                (cb_expect_message p "a binding name")),
+        }
+
+/// After the binding name in a declaration head: `in`/`of` (no initialiser), or `=`
+/// (an initialiser, which makes it classic), or a bare declarator then `;`/`,`.
+#[terminating]
+def cb_for_decl_name (at : CbSpan) (kind : CbBindKind) (name : String) (p : CbP)
+    : StmtStep :=
+    if cb_is_kw p "in" then cb_for_in_head at kind name (cb_advance p)
+    else if cb_is_word p "of" then cb_for_of_head at kind name (cb_advance p)
+    else cb_for_decl_more at kind name p
+
+/// The declaration is NOT an iterator head, so it is a classic initialiser. Collect the
+/// remaining declarators (commas allowed here), then require `;`.
+#[terminating]
+def cb_for_decl_more (at : CbSpan) (kind : CbBindKind) (name : String) (p : CbP)
+    : StmtStep :=
+    match cb_for_decl_build name p List.empty {
+        DeclsStep.decls_err e => StmtStep.stmt_err e,
+        DeclsStep.decls_ok decls q => cb_for_classic_decls at kind decls q,
+    }
+
+/// Continue the declarator list after `name` (the name is consumed, the `=` is not).
+#[terminating]
+def cb_for_decl_build (name : String) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    if cb_is_punct p "=" then cb_for_decl_init name p acc
+    else cb_for_decls_tail (List.cons (cb_decl_no_init name p) acc) p
+
+#[terminating]
+def cb_for_decl_init (name : String) (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    match cb_parse_assign (cb_advance p) false {
+        ExStep.ex_err e => DeclsStep.decls_err e,
+        ExStep.ex_ok v q => cb_for_decl_init_push name v q acc,
+    }
+
+#[terminating]
+def cb_for_decl_init_push (name : String) (v : CbExpr) (p : CbP) (acc : List CbDeclarator)
+    : DeclsStep :=
+    let d : CbDeclarator := { pat := CbPat.cb_pat_ident name, init := Option.some v,
+        span := cb_span_from (CbExpr.span v) (CbExpr.span v) } in
+    cb_for_decls_tail (List.cons d acc) p
+
+/// The rest of a classic head's declarator list: `,` continues, anything else ends it.
+///
+/// `of`/`in` after a COMMA is not handled here: that program is `for (var a, b in o)`,
+/// which is a SyntaxError, and it falls through to the `;` requirement below so the
+/// message names the `;` the spec wants rather than silently taking `in`.
+#[terminating]
+def cb_for_decls_tail (acc : List CbDeclarator) (p : CbP) : DeclsStep :=
+    if cb_is_punct p "," then cb_for_next_decl (cb_advance p) acc
+    else DeclsStep.decls_ok (List.reverse acc) p
+
+#[terminating]
+def cb_for_next_decl (p : CbP) (acc : List CbDeclarator) : DeclsStep :=
+    match cb_ident_of (cb_peek p) {
+        Option.some name => cb_for_decl_build name (cb_advance p) acc,
+        Option.none => DeclsStep.decls_err (cb_parse_error (cb_peek_span p)
+            (cb_expect_message p "a binding name")),
+    }
+
+// ─── the classic head after a declaration: `;` test `;` update `)` ───
+
+#[terminating]
+def cb_for_classic_decls (at : CbSpan) (kind : CbBindKind) (decls : List CbDeclarator)
+    (p : CbP) : StmtStep :=
+    cb_for_classic_dup kind at (Shared.of decls) p
+
+/// The duplicate check, with the list shared so the same value reaches both the check
+/// and the node it goes into -- a field write on a `Copy` value is one use of the
+/// binder, and `decls` read twice is an affine diagnostic (the same shape
+/// `cb_var_check_shared` has for a statement-level `var`).
+#[terminating]
+def cb_for_classic_dup (kind : CbBindKind) (at : CbSpan)
+    (decls : Shared (List CbDeclarator)) (p : CbP) : StmtStep :=
+    match cb_duplicate_decl kind (Shared.get decls) List.empty {
+        Option.some e => StmtStep.stmt_err e,
+        Option.none => cb_for_classic_dup_ok at kind (Shared.get decls) p,
+    }
+
+#[terminating]
+def cb_for_classic_dup_ok (at : CbSpan) (kind : CbBindKind) (decls : List CbDeclarator)
+    (p : CbP) : StmtStep :=
+    match cb_eat_punct p ";" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q =>
+            cb_for_classic_rest at (Option.some (Pair.pair kind decls)) Option.none q,
+    }
+
+// ─── the expression head, or `in`/`of` on an expression target ───
+
+/// The head did not start with a declaration keyword. Parse an expression in *NoIn*,
+/// then decide: `in`/`of` makes it an iterator loop, `;` makes it classic.
+#[terminating]
+def cb_for_expr_init (at : CbSpan) (p : CbP) : StmtStep :=
+    match cb_parse_expr p false {
+        ExStep.ex_err e => StmtStep.stmt_err e,
+        ExStep.ex_ok v q => cb_for_expr_decide at v q,
+    }
+
+#[terminating]
+def cb_for_expr_decide (at : CbSpan) (v : CbExpr) (p : CbP) : StmtStep :=
+    if cb_is_kw p "in" then cb_for_in_target at v (cb_advance p)
+    else if cb_is_word p "of" then cb_for_of_target at v (cb_advance p)
+    else cb_for_expr_semi at v p
+
+/// The expression form of a classic initialiser: `for (i = 0; ...)`. The `;` must be
+/// explicit here, since the head cannot end by ASI.
+#[terminating]
+def cb_for_expr_semi (at : CbSpan) (v : CbExpr) (p : CbP) : StmtStep :=
+    match cb_eat_punct p ";" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_classic_rest at Option.none (Option.some v) q,
+    }
+
+/// The classic head's tail, after the first `;`: `test ; update )`.
+///
+/// `test` is optional (`for (;;)`), so this uses `OptExStep`; `update` likewise. Both are
+/// parsed in *NoIn*, and a `)` ends them -- which is why the optional parser must treat
+/// `;` and `)` as terminators rather than calling the full expression parser and getting
+/// a "expected an expression" at the `;`.
+#[terminating]
+def cb_for_classic_rest (at : CbSpan)
+    (iv : Option (Pair CbBindKind (List CbDeclarator))) (ie : Option CbExpr) (p : CbP)
+    : StmtStep :=
+    match cb_for_opt_expr p true ";" {
+        OptExStep.oex_err e => StmtStep.stmt_err e,
+        OptExStep.oex_none q => cb_for_test_done at iv ie Option.none q,
+        OptExStep.oex_some t q => cb_for_test_done at iv ie (Option.some t) q,
+    }
+
+/// After the test expression: a mandatory `;`, then the update.
+#[terminating]
+def cb_for_test_done (at : CbSpan)
+    (iv : Option (Pair CbBindKind (List CbDeclarator))) (ie : Option CbExpr)
+    (test : Option CbExpr) (p : CbP) : StmtStep :=
+    match cb_eat_punct p ";" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_update at iv ie test q,
+    }
+
+#[terminating]
+def cb_for_update (at : CbSpan)
+    (iv : Option (Pair CbBindKind (List CbDeclarator))) (ie : Option CbExpr)
+    (test : Option CbExpr) (p : CbP) : StmtStep :=
+    match cb_for_opt_expr p false ")" {
+        OptExStep.oex_err e => StmtStep.stmt_err e,
+        OptExStep.oex_none q => cb_for_close at iv ie test Option.none q,
+        OptExStep.oex_some u q => cb_for_close at iv ie test (Option.some u) q,
+    }
+
+/// `)` then the body.
+#[terminating]
+def cb_for_close (at : CbSpan)
+    (iv : Option (Pair CbBindKind (List CbDeclarator))) (ie : Option CbExpr)
+    (test : Option CbExpr) (update : Option CbExpr) (p : CbP) : StmtStep :=
+    match cb_eat_punct p ")" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_body at (CbForHead.cb_for_classic iv ie test update) q,
+    }
+
+/// The body of any `for` form, then the node.
+#[terminating]
+def cb_for_body (at : CbSpan) (head : CbForHead) (p : CbP) : StmtStep :=
+    match cb_parse_stmt p {
+        StmtStep.stmt_err e => StmtStep.stmt_err e,
+        StmtStep.stmt_ok body q => cb_for_build at head body q,
+    }
+
+#[terminating]
+def cb_for_build (at : CbSpan) (head : CbForHead) (body : CbStmt) (p : CbP)
+    : StmtStep :=
+    StmtStep.stmt_ok (cb_stmt (CbStmtNode.st_for head body)
+        (cb_span_from at (CbStmt.span body))) (cb_unnest p)
+
+/// An OPTIONAL expression, in *NoIn* if `no_in`, ending at `stop` (`;` or `)`).
+///
+/// A `;` or `)` at the cursor is the EMPTY position (`for (;;)` / `for (i = 0; ; )`), not
+/// an error, which is the whole reason this exists: `cb_parse_expr` would report
+/// "expected an expression" at the `;` in the `for (;;)` head.
+#[terminating]
+def cb_for_opt_expr (p : CbP) (no_in : Bool) (stop : String) : OptExStep :=
+    if cb_is_punct p stop then OptExStep.oex_none p
+    else
+        match cb_parse_expr p (Bool.not no_in) {
+            ExStep.ex_err e => OptExStep.oex_err e,
+            ExStep.ex_ok v q => OptExStep.oex_some v q,
+        }
+
+// ─── the iterator heads: `in` and `of` ───
+
+/// `for (x in o)`: the target is an assignment target, which v1 only has in its
+/// identifier form. A declaration head passes its kind; an expression head does not.
+#[terminating]
+def cb_for_in_head (at : CbSpan) (kind : CbBindKind) (name : String) (p : CbP)
+    : StmtStep :=
+    cb_for_in_object at (Option.some kind) (cb_pat_ident_of name) p
+
+#[terminating]
+def cb_for_of_head (at : CbSpan) (kind : CbBindKind) (name : String) (p : CbP)
+    : StmtStep :=
+    cb_for_of_iterable at (Option.some kind) (cb_pat_ident_of name) p
+
+/// The expression head of a `for..in`: `v` is the target. Only an identifier is a legal
+/// target in v1; anything else is a positioned error rather than a silent reparse,
+/// because `for (a.b in o)` and `for ([a] in o)` are different mistakes.
+#[terminating]
+def cb_for_in_target (at : CbSpan) (v : CbExpr) (p : CbP) : StmtStep :=
+    match cb_target_ident v {
+        Option.some name => cb_for_in_object at Option.none (cb_pat_ident_of name) p,
+        Option.none => StmtStep.stmt_err (cb_bad_for_target v),
+    }
+
+#[terminating]
+def cb_for_of_target (at : CbSpan) (v : CbExpr) (p : CbP) : StmtStep :=
+    match cb_target_ident v {
+        Option.some name => cb_for_of_iterable at Option.none (cb_pat_ident_of name) p,
+        Option.none => StmtStep.stmt_err (cb_bad_for_target v),
+    }
+
+/// The name an expression names, if it names one. A `.`/`[]` target needs the
+/// assignment-target grammar destructuring shares (Phase 2b), so it is refused.
+#[terminating]
+def cb_target_ident (v : CbExpr) : Option String :=
+    match cb_expr_node_of v {
+        CbExprNode.ex_ident name => Option.some name,
+        _ => Option.none,
+    }
+
+#[terminating]
+def cb_expr_node_of (v : CbExpr) : CbExprNode := CbExpr.node v
+
+/// A pattern for a name that is already known to be an identifier.
+#[terminating]
+def cb_pat_ident_of (name : String) : CbPat := CbPat.cb_pat_ident name
+
+/// A `for..in`/`of` target that v1 cannot bind.
+#[terminating]
+def cb_bad_for_target (v : CbExpr) : CbError :=
+    cb_unsupported_error (CbExpr.span v)
+        "an assignment target other than a name is not supported yet \
+(planned for a later phase)"
+
+/// `in` object expression, then `)`.
+#[terminating]
+def cb_for_in_object (at : CbSpan) (kind : Option CbBindKind) (target : CbPat) (p : CbP)
+    : StmtStep :=
+    match cb_parse_expr p true {
+        ExStep.ex_err e => StmtStep.stmt_err e,
+        ExStep.ex_ok o q => cb_for_in_close at kind target o q,
+    }
+
+#[terminating]
+def cb_for_in_close (at : CbSpan) (kind : Option CbBindKind) (target : CbPat)
+    (obj : CbExpr) (p : CbP) : StmtStep :=
+    match cb_eat_punct p ")" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_body at (CbForHead.cb_for_in kind target obj) q,
+    }
+
+/// `of` iterable expression. `of` binds tightest on the right, so the iterable is a full
+/// AssignmentExpression -- but it is still *NoIn* inside the head.
+#[terminating]
+def cb_for_of_iterable (at : CbSpan) (kind : Option CbBindKind) (target : CbPat) (p : CbP)
+    : StmtStep :=
+    match cb_parse_assign p false {
+        ExStep.ex_err e => StmtStep.stmt_err e,
+        ExStep.ex_ok it q => cb_for_of_close at kind target it q,
+    }
+
+#[terminating]
+def cb_for_of_close (at : CbSpan) (kind : Option CbBindKind) (target : CbPat)
+    (it : CbExpr) (p : CbP) : StmtStep :=
+    match cb_eat_punct p ")" {
+        StStep.st_err e => StmtStep.stmt_err e,
+        StStep.st_ok q => cb_for_body at (CbForHead.cb_for_of kind target it) q,
+    }
 
 // ─── the entry point ───
 
