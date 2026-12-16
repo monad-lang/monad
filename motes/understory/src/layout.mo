@@ -877,8 +877,13 @@ pub def partitions (env : LayoutEnv) (children : List NodeKey) : List Run :=
 ///
 /// `open_count` exists so that no list is ever tested for emptiness after being handed on: an
 /// affine list cannot be a `match` scrutinee AND its arm's argument, and `as whole` -- the pattern
-/// that would do both in one step -- is miscompiled today
-/// (`plans/implementations/as-pattern-arm-never-runs.md`). An `I64` counts for free.
+/// that would do both in one step -- is MISCOMPILED in the compiled backend as of 2026-12-15 (the
+/// arm never runs; a `do` body in it kills the process). Repro:
+///
+///     match xs { List.empty => ..., List.cons _ _ as whole => <never runs> }
+///
+/// whereas the same match with plain subterm binders works. An `I64` counts for free and dodges
+/// both problems.
 #[partial]
 def run_fold (env : LayoutEnv) (children : List NodeKey) (y : F64) (line_tallest : F64)
     (open_count : I64) (pending : List NodeKey) (acc : List Run) : List Run :=
