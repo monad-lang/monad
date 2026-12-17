@@ -340,30 +340,86 @@ def test_one_slot_makes_one_batch : Bool :=
     let s : BatchStats := batch_stats batches in
     Bool.and (I64.beq s.groups 1i64) (I64.beq s.slots 1i64)
 
-/// A batch list's group count and total slot count.
+/// A batch list's group count, total slot count and contiguity.
 struct BatchStats {
     groups : I64,
     slots : I64,
+    contiguous : Bool,
 }
 
 pub instance Copy BatchStats {
     def copy (s : BatchStats) : Pair BatchStats BatchStats := Pair.pair s s
 }
 
-/// A batch list's group count and its total slot count, in one pass.
+/// A batch list's facts, in ONE pass: a `List StyleBatch` is affine, so a caller that wants the
+/// total and the contiguity cannot read it twice.
+///
+/// `contiguous` means each batch's `first` is the running sum of the counts before it, so the
+/// split starts at 0 and no slot is skipped or counted twice.
 #[terminating]
-def batch_stats_go (batches : List StyleBatch) (s : BatchStats) : BatchStats :=
+def batch_stats_go (batches : List StyleBatch) (s : BatchStats) (expect : I64) : BatchStats :=
     match batches {
         List.empty => s,
         List.cons b rest =>
+            let ok : Bool := Bool.and s.contiguous (I64.beq (StyleBatch.first b) expect) in
             batch_stats_go rest
                 { groups := I64.add s.groups 1i64,
-                    slots := I64.add s.slots (StyleBatch.count b) },
+                    slots := I64.add s.slots (StyleBatch.count b),
+                    contiguous := ok }
+                (I64.add expect (StyleBatch.count b)),
     }
 
 def batch_stats (batches : List StyleBatch) : BatchStats :=
-    let s : BatchStats := { groups := 0i64, slots := 0i64 } in
-    batch_stats_go batches s
+    let s : BatchStats := { groups := 0i64, slots := 0i64, contiguous := Bool.true } in
+    batch_stats_go batches s 0i64
+
+/// THE PARTITION PROPERTY, checked exhaustively over a grid: for every `(slots, workers)` in
+/// `slots <= 20, workers <= 9`, the batches are CONTIGUOUS (each starts where the last ended),
+/// COVER every slot exactly once, and number no more than `workers`.
+///
+/// The individual tests above check one interesting case each; this is the shape a split
+/// algorithm actually has to have, and a rounding mistake in `range_size` would pass them all
+/// while dropping or double-counting a slot at some sizes. The grid is small enough to be cheap
+/// and wide enough to include every remainder class (`slots mod workers` runs over 0..8).
+#[test]
+def test_the_partition_is_contiguous_and_complete_over_a_grid : Bool :=
+    check_slots 0i64 0i64
+
+/// The outer loop of the grid: `slots` from 0 to 20.
+#[terminating]
+def check_slots (slots : I64) (workers : I64) : Bool :=
+    if I64.gt slots 20i64 then Bool.true
+    else
+        Bool.and (check_workers slots workers)
+            (check_slots (I64.add slots 1i64) workers)
+
+/// The inner loop of the grid: `workers` from 0 to 9, then the next `slots`.
+#[terminating]
+def check_workers (slots : I64) (workers : I64) : Bool :=
+    if I64.gt workers 9i64 then Bool.true
+    else
+        Bool.and (partition_ok slots workers)
+            (check_workers slots (I64.add workers 1i64))
+
+/// Whether one `(slots, workers)` pair's split is contiguous, complete and bounded.
+///
+/// Three separate failures are possible and all three are checked: a slot dropped or counted
+/// twice (the total), a batch starting anywhere but where the previous ended (contiguity), and a
+/// split into more batches than the caller asked for.
+///
+/// ONE pass, because a `List StyleBatch` is affine: the stats and the contiguity test share a
+/// fold rather than reading the list twice.
+def partition_ok (slots : I64) (workers : I64) : Bool :=
+    let s : BatchStats := batch_stats (style_batches_of slots workers) in
+    Bool.and
+        (I64.beq s.slots slots)
+        (Bool.and
+            s.contiguous
+            (Bool.not (I64.gt s.groups (clamped workers))))
+
+/// `workers` as `style_batches_of` clamps it: at least 1.
+def clamped (workers : I64) : I64 :=
+    if I64.gt 1i64 workers then 1i64 else workers
 
 /// `workers` below 1 clamps to 1, which means ONE batch holding every slot -- not zero batches,
 /// and not one batch per slot. The clamp exists so `split_slots` never divides by zero.
