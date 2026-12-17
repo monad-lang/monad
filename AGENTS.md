@@ -801,6 +801,17 @@ before proceeding; ask for direction rather than silently picking a fix.
   this bullet always named. Both also run in CI (`.github/workflows/ci.yml`).
   The cheap whole-corpus gate that DOES run per commit is the style ratchet
   (`scripts/check-style-ratchet.sh`, ~15s).
+- **`proofs/` is gated by `monad check proofs`, and only in CI** (the
+  `corpus-sweep` job, a BLOCKING step, 23 files / 0 errors / ~5m). Nothing local
+  runs it: `scripts/check-corpus.sh` does not list `proofs` at all, and the
+  `proofs` half of the corpus sweep uses `monad test`, which builds each file
+  rather than checking the module graph — `nat.mo`/`vec.mo` went red under
+  `check` while that sweep stayed green. So before pushing anything that
+  touches `proofs/`, `init/`, `std/` or `lang/`, run it yourself:
+
+  ```bash
+  monad check proofs
+  ```
 - When an agent: the user saying "don't run tests" includes not committing.
 
 ### Finishing a plan

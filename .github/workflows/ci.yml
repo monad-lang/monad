@@ -583,10 +583,18 @@ jobs:
       # all (0 errors over 1385 files there while the self-hosted checker
       # reported 17 in `proofs/`).
 
-  # The self-hosted corpus sweep: `monad test` over every `.mo` file in
-  # `scripts/check-monad-tests.sh`'s `corpus_dirs`. It is the ONLY gate that
-  # runs the SELF-HOSTED runner over the corpus, and it is why `proofs/`'s
-  # 17 affine errors were invisible on a green branch.
+  # The self-hosted corpus job: `monad check proofs` (BLOCKING, added
+  # 2026-12-16) and then `monad test` over every `.mo` file in
+  # `scripts/check-monad-tests.sh`'s `corpus_dirs`. It holds the only gate that
+  # runs the REFERENCE checker over the theorems and the only one that runs the
+  # SELF-HOSTED runner over the corpus -- which is why `proofs/`'s 17 affine
+  # errors were invisible on a green branch.
+  #
+  # THE TWO GATES HAVE OPPOSITE BLOCKING STATES, on purpose, because their
+  # baselines differ. The proof-corpus check is at 0 errors and blocks; the
+  # sweep has ~23 pre-existing failures (below) and does not. A green baseline
+  # that is not enforced is how a corpus rots, so the newer gate starts
+  # enforced rather than carrying an escape hatch it might never lose.
   #
   # ITS OWN JOB, with its own budget, because it does not fit anywhere else:
   # `compiler-checks` ends at building `.#monad`, and `affine-closure-gates`
@@ -596,23 +604,26 @@ jobs:
   #
   # `needs: changes` only, and it realizes `.#monad` through `tree-compiler`
   # (a store hit once `compiler-checks` has built it). `MONAD_BIN` is the
-  # documented hook that skips the sweep's own build;
-  # `MONAD_BOOTSTRAP_DIR` -- NOT `MONAD_TARGET_DIR`, which the sweep silently
-  # ignores -- gives it a target dir of its own.
+  # documented hook that skips the sweep's own build; `MONAD_BOOTSTRAP_DIR` --
+  # NOT `MONAD_TARGET_DIR`, which the sweep silently ignores -- gives it a
+  # target dir of its own. The proof check deliberately does NOT read
+  # `MONAD_BIN`; see the note at its step.
   #
-  # `continue-on-error` because the gate has no clean baseline yet. Two runs
-  # with the full corpus report 2853/2876 tests passing, and the failures are
-  # NOT this branch's: verified against the installed nightly (which predates
-  # the branch) as a control, `codegen/src/validate.mo` reports the same 3
-  # "expected String, found Identifier" errors, `infer_tests` the same 7
-  # unelaboratable decls, and `affine::test_check_binders_go_uses_declared`
-  # 37/38. Some are also context-dependent rather than wrong: the four
-  # `core_eval_lang_tests` if-without-`do` failures are ZERO when that file is
-  # run on its own with either compiler, so they need triage, not a fix.
+  # `continue-on-error` on the SWEEP only, because that gate has no clean
+  # baseline yet. Two runs with the full corpus report 2853/2876 tests passing,
+  # and the failures are NOT this branch's: verified against the installed
+  # nightly (which predates the branch) as a control, `codegen/src/validate.mo`
+  # reports the same 3 "expected String, found Identifier" errors, `infer_tests`
+  # the same 7 unelaboratable decls, and
+  # `affine::test_check_binders_go_uses_declared` 37/38. Some are also
+  # context-dependent rather than wrong: the four `core_eval_lang_tests`
+  # if-without-`do` failures are ZERO when that file is run on its own with
+  # either compiler, so they need triage, not a fix.
   #
   # Deleting the `continue-on-error` line flips it to blocking, and that should
   # happen once the sweep is green on `main` -- a permanently non-blocking gate
-  # is how a corpus rots, which is the bug this job exists to fix.
+  # is how a corpus rots, which is the bug this job exists to fix. The proof
+  # check above does not wait for that: it is green now, so it blocks now.
   #
   # REQUIRED CHECKS: while it is non-blocking it must NOT be added to branch
   # protection. Once flipped, add it.
@@ -624,7 +635,9 @@ jobs:
     # sweep alone used ~67), and the shard walls reach 4458s = 74 minutes on a
     # loaded runner. `compiler-checks`, which hosted this sweep before it was
     # extracted, carries 120; that is the only duration this corpus has been
-    # measured against end to end, so it is the one used here.
+    # measured against end to end, so it is the one used here. The proof-corpus
+    # check adds its own 5m20s (measured) ahead of the sweep, which fits: both
+    # are far inside 120 together.
     #
     # CORRECTION (2026-12-13): that 120 is a budget for the SWEEP, and the
     # sweep is not what has been consuming it. Two consecutive runs were
@@ -666,6 +679,80 @@ jobs:
           echo "host nproc (affinity-aware, outside the dev shell): $(nproc)"
           monad_develop --no-pure-eval --accept-flake-config -c \
             scripts/ci-cpu-budget.sh
+
+      # THE PROOF CORPUS, with `check` and the tree-built compiler. This is the
+      # gate for `proofs/`'s theorems, and it existed nowhere before 2026-12-16.
+      #
+      # What was there instead, and why neither is this:
+      #
+      #   * `check-monad-tests.sh` (the sweep below) puts `proofs` in its
+      #     `corpus_dirs`, so every file there IS swept -- but with `monad
+      #     test`, which is a CODE-BUILD. A code build type-checks each file it
+      #     builds; it does not check the corpus as a module graph, and it
+      #     cannot see a reachable dependency it does not build. `proofs/src/
+      #     nat.mo` and `vec.mo` went red under `check` while the sweep stayed
+      #     green on a `Nat` change, which is what ISSUE-19 was.
+      #   * `scripts/check-corpus.sh` (the pre-push hook and the "Rust corpus
+      #     check" step) has `proofs` in NEITHER its `corpus` list NOR its
+      #     prunes -- it is simply absent -- and it runs the RUST HOST, which
+      #     AGENTS.md demotes to an acceptance target and which cannot check a
+      #     `Path` at all.
+      #
+      # So this is the only gate that runs the REFERENCE checker over the
+      # theorems, which is what `type-system-program.md`'s completion criterion
+      # names: "the self-hosted checker is green on the corpus and the proof
+      # set".
+      #
+      # BLOCKING, NO `continue-on-error`, and the opposite of the sweep below
+      # for a measured reason: the corpus has a red baseline it is still
+      # working off, while `proofs` is at 0 errors. Measured 2026-12-16 with a
+      # tree-built `--release` compiler: 23 files, 0 errors, 5m20s. A green
+      # baseline that is not enforced is how a corpus rots, so this one is
+      # enforced from the start rather than added with an escape hatch it might
+      # never lose.
+      #
+      # `$MONAD_CI_BIN` and never `MONAD_BIN`: the latter is a documented hook
+      # that `check-monad-tests.sh` honours as the host for its OWN build, so
+      # `"${MONAD_BIN:-$MONAD_CI_BIN}"` would compile the corpus with whatever
+      # compiler the caller named and then grade `proofs` -- the whole point of
+      # this gate -- with it. Same reasoning as check-external-mote.sh's.
+      #
+      # It runs BEFORE the sweep, which takes ~75 minutes and would spend the
+      # job's budget before this verdict was reached. Only proof files are
+      # affected by a change that can move a `Path` law or a `Nat` lemma, so a
+      # change touching neither skips it:
+      #
+      #   - `git diff HEAD^ HEAD` is right because the job runs on a PR's merge
+      #     ref or a push to `main`, and this checkout (fetch-depth 0) has both
+      #     parents -- so the diff is exactly this PR's contribution.
+      #   - An empty diff, or a `git` error, sets `run=true`: the same fail-OPEN
+      #     discipline `ci-compiler-relevant.sh` uses, because a misclassification
+      #     may cost five minutes and must never skip the theorem check.
+      #   - A `proofs/` change always runs it, which is the case that matters:
+      #     it is how a theorem that stops holding gets caught on the commit
+      #     that broke it rather than on the next `init/` change.
+      - id: proofs-run
+        name: Should the proof corpus be checked?
+        run: |
+          files="$(git diff --name-only HEAD^ HEAD 2>/dev/null)" || files=""
+          if [ -z "$files" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "run=true (no comparable diff; failing OPEN)"
+          elif printf '%s\n' "$files" | grep -qE \
+              '(^proofs/|^init/|^lang/|^codegen/|^llvm/|^runtime/|^std/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "run=true (the change touches proofs/ or a dependency of it)"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "run=false (no proof, library or compiler file changed)"
+          fi
+
+      - if: steps.proofs-run.outputs.run != 'false'
+        name: Proof corpus check (self-hosted)
+        run: |
+          nix develop "$HOME/.monad-ci-devshell" -c \
+            env MONAD_BOOTSTRAP_DIR="$PWD/target-monad/proofs-ci" \
+                "$MONAD_CI_BIN" check proofs
 
       - name: Corpus test sweep (self-hosted)
         continue-on-error: true
