@@ -17,7 +17,7 @@ use lang::types {Minor, map_minors, minor_bodies, type_alias_map_insert, type_al
     name_map_empty, name_map_empty_for_defs, name_map_empty_for_inductives, name_map_insert, name_map_lookup, name_map_values,
     bare_name_map_empty, bare_name_map_lookup, bare_name_map_note,
     ClassIndex, class_index_add, class_index_bucket, class_index_empty, class_index_of,
-    name_set_empty, name_set_insert, name_set_member,
+    name_set_empty, name_set_insert, name_set_member, npath_extend,
     term_peel, u16, u32, u64, u8, union_ids, use_bare, use_glob, use_items,
     use_name, use_rename, use_sub, use_sub_rename,
     AttrArg,
@@ -531,11 +531,17 @@ pub def modpath_of (np : NamePath) : ModulePath :=
 
 /// `path_extend`'s NamePath-in, NamePath-out sibling -- `open` paths
 /// are NamePaths now (`Decl.open_d`).
-def npath_extend (np : NamePath) (name : Identifier) : NamePath :=
-    match np {
-        NamePath.mk ids => NamePath.mk (list_append ids (List.cons name List.empty))
-    }
-
+///
+/// NOTE (2026-12-16): this used to be a private DUPLICATE of
+/// `lang::types.npath_extend` (`pub`), spelled identically -- it predated that
+/// one. A package-private copy of a `pub` function is visible mote-wide, so
+/// every reference from another module (`lang::checked`, `use_completeness.mo`)
+/// had two owners, and `monad test`'s `qualify_modules` stage refused to
+/// qualify `proofs/src/checker/sort_props.mo` over it. `monad check` does not
+/// run qualification, so the corpus looked green while 11 downstream decls
+/// failed to elaborate: `constructor not found in inductive` in `type_check_app`
+/// and friends, which is what a half-qualified program looks like. The body was
+/// `types.mo`'s character for character, so the copy is simply gone.
 def apply_open_filter (acc : ScopeData) (module_ : ModulePath) (path : NamePath) (filter : OpenFilter) : ScopeData :=
     match filter {
         OpenFilter.open_all => acc,
