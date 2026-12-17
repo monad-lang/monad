@@ -2770,7 +2770,12 @@ pub type UseFilter {
 
 /// What names an `open` declaration makes unqualified. Mirrors Rust's
 /// `OpenFilter`.
-type OpenFilter {
+///
+/// `pub` for the same reason `UseFilter` above is: a tool outside the `lang`
+/// mote reads it. `DeclS.open_ds` carries one, so any consumer that walks a
+/// declaration list -- `motes/linter`'s `unused_open` is the first -- cannot
+/// even name the filter without this.
+pub type OpenFilter {
     open_all,
     open_only (names : List Identifier),
 }
