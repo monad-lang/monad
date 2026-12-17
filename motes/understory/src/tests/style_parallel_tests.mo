@@ -5,18 +5,19 @@
 // `combine.all`". The layout half landed first (`layout.mo`'s M4 section, pinned by
 // `parallel_tests.mo`); this is the other half.
 //
-// FIVE QUESTIONS, and they are deliberately different:
+// SIX QUESTIONS, and they are deliberately different:
 //
 //   1. **Equality, per slot.** `style_parallel sheets doc workers` resolves the SAME
 //      declarations for the SAME arena slot as `style_cascade sheets doc`, at 1, 2, 4 and 8
 //      workers, plus the `workers <= 0` sequential path. This is P6 applied to style: the
 //      fan-out is a performance change, not a semantic one.
 //
-//      It is checked per SLOT rather than as `t1 == t2` on the whole tree, and that is not
-//      pedantry: a `StyledTree`'s `BEq` compares the node list, which would hide a fan-out
-//      that permuted the nodes only if the comparison happened to line up. Comparing slot i
-//      against slot i is the property a caller actually relies on -- `StyledNode.index` is a
-//      direct arena index (that is what `layout.mo`'s `node_at` indexes an `Array` with).
+//      It is checked per SLOT rather than as `t1 == t2` on the whole tree, for the diagnostic's
+//      sake: `StyledTree`'s `BEq` would also catch a permutation, but it would report "not
+//      equal" for a 1000-node tree rather than naming the slot that moved. Comparing slot i
+//      against slot i says which one. And slot i is the property a caller actually relies on --
+//      `StyledNode.index` is a direct arena index (that is what `layout.mo`'s `node_at`
+//      indexes an `Array` with).
 //
 //   2. **Nothing is dropped, nothing is duplicated.** One styled node per arena slot, in arena
 //      order, at every worker count. Property 1 alone cannot see this: a path that dropped
@@ -26,26 +27,35 @@
 //   3. **The batches preserve arena order.** `style_batches_of` is where an implementation
 //      could reverse the batches and still pass a length-based test -- the same failure
 //      `combine.all` had (see `std/src/concurrent/combine.mo`: it answered in REVERSE order
-//      until 2026-12-15, and every test checked only `List.length`).
+//      until 2026-12-15, and every test checked only `List.length`). The last test in this
+//      group goes further and checks the SPLIT PROPERTY over a grid of 21 x 10 (slots,
+//      workers) pairs, because contiguity and completeness are what the split has to have at
+//      every size, not only at the sizes with a test named after them.
 //
 //   4. **The neighbourhood lookups are shared, not re-derived.** A combinator selector
 //      (`.a > .b`) makes the matcher follow a node's ancestor chain and its previous sibling;
 //      `style.mo` builds those from the arena with `parent_element` / `previous_of`. That is
-//      the one place the parallel path could silently do something different, because a
-//      `Shared` handle is what carries the arena into the matcher. This test uses a chain
-//      selector over a tree where the answer is not symmetric, so a fan-out that mixed up
-//      two nodes' views changes the ANSWER rather than merely a timing.
+//      the sharpest test in the file, because it is the one that found a REAL bug: the pure
+//      cascade had been indexing the arena wrongly from slot 1 on (see
+//      `cascade_tests.mo` §6), and it was invisible until a fixture had a real parent link.
 //
 //   5. **The sequential fallback is the pure stage, verbatim.** `workers <= 0` must not fan
 //      out at all -- a fan-out of one is strictly worse than not fanning out (`layout.mo`'s
 //      `layout_parallel` makes the same promise, and `parallel_tests.mo` pins it).
 //
-// WHAT THIS FILE DOES NOT CLAIM. A speedup. The Rust host's `fork_io` is lazy (it defers the
-// action to its `await`), so on the host this executor is correct but sequential; the numbers
-// belong to the compiled backend and live in `bench/src/style_bench.mo`. S8's own style column
-// is the honest pessimism here: a 1000-node, 20-rule cascade measured 12 ms, and the note at
-// S8's end says "style is not the expensive stage ... M4 should not expect fibers in style to
-// pay". That prediction is what the bench measures rather than what this file assumes.
+//   6. **One slot's style is a value.** `style_slot_style` is the unit of work, so a caller can
+//      restyle a single node without a fiber at all -- which is what v2's incremental style
+//      would build on.
+//
+// WHAT THIS FILE DOES NOT CLAIM, AND WHAT THE BENCH FOUND. No speedup, and the measurement has
+// since confirmed there is none to claim: at 1000 nodes and 20 rules the fan-out costs 32.4 ms
+// against 13.2 ms for the pure stage at 4 fibers, and a 0-rule control row shows the overhead is
+// the executor's array copy and per-slot allocations rather than the fibers (which buy ~20% from
+// 1 to 4). `bench/src/style_bench.mo` has the table and the diagnosis. So `style_cascade` remains
+// `Stage.style` and this executor is kept as the evidence for §3.1's independence claim, not as a
+// shipped optimisation. Note also that the timing has to run on the COMPILED backend: the Rust
+// host's `fork_io` is lazy (it defers the action to its `await`), so on the host the fiber count
+// cannot matter at all.
 //
 // FIXTURES ARE BUILT BY HAND, like `cascade_tests.mo`'s and for its stated reason: pulling
 // `Css.parse` in would make the driver load `css`'s at-rule reader from another mote, where its
