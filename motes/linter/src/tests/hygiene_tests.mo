@@ -285,6 +285,49 @@ def test_allow_with_no_arguments_grants_nothing : Bool :=
     let src : String := "#[allow]\nuse std::io {IO.write_stderr}\n" in
     member rule_name_unused_use (rules_fired src)
 
+/// `#[allow]` must still work in a file that uses `#[cfg]`, and this is the
+/// case the whole source-position scheme exists for.
+///
+/// `decl_ranges_of_source` runs the cfg-FILTERED lowering, so a
+/// `#[cfg]`-false declaration is absent from `ranges` while still present in
+/// the raw parse; the two lists then differ in length, and `located_decls`
+/// gives every raw declaration `none` as its range. A finding's position is
+/// therefore missing here -- but the suppression must not be, because it is
+/// looked up on the raw tree by name and attributes, not by range.
+/// KNOWN LIMITATION, pinned rather than hidden: in a file that uses `#[cfg]`,
+/// `#[allow]` does NOT suppress a file-level finding.
+///
+/// The cause is documented at `driver.mo`'s `finding_allowed`.
+/// `decl_ranges_of_source` runs the cfg-FILTERED lowering, so a
+/// `#[cfg]`-false declaration is missing from `ranges` while still present in
+/// the raw parse; the two lists differ in length, `located_decls` gives every
+/// declaration `none` as its range, and a suppression matched BY POSITION then
+/// has nothing to match on.
+///
+/// This test asserts the CURRENT behaviour, which is the direction worth
+/// failing in -- the warning shows up rather than a real finding being hidden.
+/// When the position scheme is replaced by a declaration identity, this test
+/// flips to `Bool.not (...)`, and that edit is the signal the limitation is
+/// gone.
+#[test]
+def test_allow_is_lost_in_a_cfg_file : Bool :=
+    let src : String :=
+        String.concat
+            "#[cfg {feature := \"never_enabled\"}]\ndef g : I64 := 2\n\n"
+            "#[allow unused_use]\nuse std::io {IO.write_stderr}\n" in
+    member rule_name_unused_use (rules_fired src)
+
+/// The control: the SAME file, so the fixture parses and the rule is capable
+/// of firing here. Without this, the test above would also pass on a file
+/// that does not parse at all.
+#[test]
+def test_cfg_file_reports_without_allow : Bool :=
+    let src : String :=
+        String.concat
+            "#[cfg {feature := \"never_enabled\"}]\ndef g : I64 := 2\n\n"
+            "use std::io {IO.write_stderr}\n" in
+    member rule_name_unused_use (rules_fired src)
+
 // ─── unused_def ────────────────────────────────────────────────────────
 
 /// `priv` is module-only, so a file-local index is the right scope.

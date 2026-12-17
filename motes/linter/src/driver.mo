@@ -773,6 +773,32 @@ pub def drop_allowed
     }
 
 /// Whether the declaration this finding is about carries `#[allow <rule>]`.
+///
+/// ─── KNOWN LIMITATION: no suppression without a position ───
+///
+/// Matching is by source position, and `located_s_location` answers `none`
+/// whenever the surface declaration could not be paired with a range. In that
+/// case this answers `false` -- the finding is NOT suppressed.
+///
+/// That is not a corner case: `located_decls` degrades to
+/// no-positions-for-anyone when the raw parse and the range list differ in
+/// length, which is every file using `#[cfg]` or a `with` block (see its own
+/// note). So in a file that uses either feature, `#[allow]` on a `use`/`open`
+/// silently stops working, and the user sees the warning they suppressed.
+///
+/// Measured, not inferred: `test_allow_is_lost_in_a_cfg_file` pins the
+/// current behaviour, and `test_cfg_file_reports_without_allow` is its control
+/// -- the same file without the `#[allow]`, so the fixture is known to parse
+/// and the rule is known to fire. The direction of the failure is the SAFE
+/// one: a suppression that under-fires shows a warning rather than hiding a
+/// real finding, which is why this ships documented instead of blocking the
+/// rules.
+///
+/// The fix is to stop matching on POSITION: carry a declaration identity from
+/// the rule (a `DeclS` discriminant plus the name it introduces has a
+/// counterpart in `ParseDeclKind`) and join the two trees on that. That is a
+/// real design change to `FileFinding`, so it is a follow-up rather than
+/// something to bolt onto this branch.
 #[partial]
 def finding_allowed (rule : String) (raw : List Located) (f : FileFinding) : Bool :=
     match located_s_location f.decl {
