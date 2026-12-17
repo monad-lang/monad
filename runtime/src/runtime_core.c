@@ -763,6 +763,81 @@ static rt_word view_free_impl(rt_word handle) {
     return 0;
 }
 
+/* -- The view-native superset ------------------------------------------
+   `memory: replace the Shared borrow marker with View/MutView` (PR #362)
+   retypes this family: `view_get` becomes `view_copy`, and a `View` gains
+   split/scope/call1/call2/call2v. Those TARGET names must be known to the
+   compiler's own table (`codegen/src/natives.mo`), which is compiled into
+   the bootstrapping binary -- so a tree that USES them can only be built
+   by a nightly published after they landed here.
+
+   So the new symbols and table entries land on `main` ADDITIVELY, beside
+   the ones #362 replaces, and a nightly can carry them before #362
+   retypes anything. Nothing here is reachable from `main`'s sources; the
+   only cost is a few unused runtime symbols. `view_copy` is `view_get`'s
+   body under the name #362 uses, so the two coexist unchanged. */
+
+static rt_word view_copy_impl(rt_word handle) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    pair->fields[0] = c->payload;
+    pair->fields[1] = handle;
+    return RT_WORD(pair);
+}
+
+/* `Cell.view`/`Cell.view_mut`: a view is the SAME handle, distinguished by
+   its TYPE (View is Copy, MutView is linear), so this allocates nothing and
+   copies no payload. The Pair is built in C because the `.mo` side may not
+   use a linear handle twice. A poisoned or foreign handle yields 0, the
+   same fail-closed answer `view_copy_impl` gives. */
+static rt_word view_split_impl(rt_word handle) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    Constructor* pair = (Constructor*)alloc_constructor_impl(MONAD_PAIR_TAG, 2);
+    pair->fields[0] = handle;
+    pair->fields[1] = handle;
+    return RT_WORD(pair);
+}
+
+/* Scoped observation: hand the payload to a continuation and return its
+   result. The payload is never copied or stored, which is what makes it the
+   lawful way to read a non-`Copy` one. */
+static rt_word view_scope_impl(rt_word handle, rt_word f) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(f), (int64_t)(intptr_t)c->payload);
+}
+
+/* Applying a function held in a view. A `View (A -> B)`'s payload word IS
+   the closure, so this is `view_payload_impl` followed by the ordinary
+   apply: calling reads the code pointer and captured environment without
+   moving or duplicating the closure, so no `Copy` is involved. */
+static rt_word view_call1_impl(rt_word handle, rt_word a0) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure1_impl(RT_PTR(c->payload), (int64_t)(intptr_t)a0);
+}
+
+static rt_word view_call2_impl(rt_word handle, rt_word a0, rt_word a1) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    return (rt_word)(intptr_t)apply_closure2_impl(RT_PTR(c->payload),
+        (int64_t)(intptr_t)a0, (int64_t)(intptr_t)a1);
+}
+
+/* `call2v`: both the function and its first argument are views, so both are
+   extracted here. That is what lets a comparator be applied to the SAME
+   non-`Copy` value against every element. */
+static rt_word view_call2v_impl(rt_word handle, rt_word a0, rt_word a1) {
+    CellObj* c = cell_of(handle);
+    if (!c) return 0;
+    CellObj* a = cell_of(a0);
+    if (!a) return 0;
+    return (rt_word)(intptr_t)apply_closure2_impl(RT_PTR(c->payload),
+        (int64_t)(intptr_t)a->payload, (int64_t)(intptr_t)a1);
+}
+
 /* ── Slot (init/src/view.mo) ─────────────────────────────────────────────
    A linear handle that is either EMPTY or FULL, with the state carried in
    the type (`Slot Empty A` / `Slot Full A`), not a runtime tag the user can
@@ -2024,6 +2099,20 @@ rt_word monad_view_get(rt_word handle) { return view_get_impl(handle); }
 rt_word monad_view_payload(rt_word handle) { return view_payload_impl(handle); }
 rt_word monad_view_set(rt_word handle, rt_word v) { return view_set_impl(handle, v); }
 rt_word monad_view_free(rt_word handle) { return view_free_impl(handle); }
+
+/* The superset (see the block above `view_copy_impl`): the names #362
+   retypes the family to. Additive -- `monad_view_get` and the `monad_cell_*`
+   family stay, because `main`'s sources still call them. */
+rt_word monad_view_copy(rt_word handle) { return view_copy_impl(handle); }
+rt_word monad_view_split(rt_word handle) { return view_split_impl(handle); }
+rt_word monad_view_scope(rt_word handle, rt_word f) { return view_scope_impl(handle, f); }
+rt_word monad_view_call1(rt_word handle, rt_word a0) { return view_call1_impl(handle, a0); }
+rt_word monad_view_call2(rt_word handle, rt_word a0, rt_word a1) { return view_call2_impl(handle, a0, a1); }
+rt_word monad_view_call2v(rt_word handle, rt_word a0, rt_word a1) { return view_call2v_impl(handle, a0, a1); }
+/* The two atomic read-modify-writes `Ref` keeps when it moves onto the view
+   family; `main`'s `cell_*` spellings already forward to the same bodies. */
+rt_word monad_view_update(rt_word handle, rt_word f) { return ref_update_impl(handle, f); }
+int64_t monad_view_add_i64(rt_word handle, int64_t delta) { return ref_add_i64_impl(handle, delta); }
 
 rt_word monad_slot_new(rt_word init) { return slot_new_impl(init); }
 rt_word monad_slot_empty(void) { return slot_empty_impl(); }

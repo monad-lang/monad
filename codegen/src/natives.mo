@@ -247,6 +247,43 @@ def native_runtime_fn_name (attrs : List Attribute) : Option NativeWrapKind :=
             else if String.beq target "view_get" then Option.some (NativeWrapKind.passthrough "monad_view_get")
             else if String.beq target "view_set" then Option.some (NativeWrapKind.passthrough "monad_view_set")
             else if String.beq target "view_free" then Option.some (NativeWrapKind.passthrough "monad_view_free")
+            // -- The view-native superset ---------------------------------
+            // `memory: replace the Shared borrow marker with View/MutView`
+            // (PR #362) retypes this family. These TARGET names must be in
+            // the table compiled into the bootstrapping binary, so they land
+            // here on `main` ADDITIVELY, beside the names #362 replaces --
+            // that is what lets a nightly carry them BEFORE #362 retypes
+            // anything. Nothing on `main` reaches them yet; the C symbols
+            // are in `runtime/src/runtime_core.c` under the same block
+            // comment. Keep the pair in step: a target here with no C symbol
+            // links only when first used, which is exactly the silent gap
+            // `validate_no_unwired_natives` exists to prevent.
+            else if String.beq target "view_copy" then Option.some (NativeWrapKind.passthrough "monad_view_copy")
+            // `Cell.view`/`Cell.view_mut`: a view is the SAME handle, typed.
+            // No allocation and no registry entry, so both compile to the
+            // identity on the handle -- the Pair is built in C.
+            else if String.beq target "view_read_new" then Option.some (NativeWrapKind.passthrough "monad_view_split")
+            else if String.beq target "view_mut_new" then Option.some (NativeWrapKind.passthrough "monad_view_split")
+            // `View.call1`/`View.call2`/`View.call2v`: apply a function held
+            // in a view. Reading a `View (A -> B)` means CALLING it -- the
+            // closure is never extracted, so no `Copy` is involved.
+            else if String.beq target "view_call1" then Option.some (NativeWrapKind.passthrough "monad_view_call1")
+            else if String.beq target "view_call2" then Option.some (NativeWrapKind.passthrough "monad_view_call2")
+            else if String.beq target "view_call2v" then Option.some (NativeWrapKind.passthrough "monad_view_call2v")
+            // `View.with`: read a `View A` by handing the payload to a
+            // continuation. Same runtime function as `view_scope`; only the
+            // handle differs (a view is the payload's own word). Plain
+            // `passthrough`, not `raw_io_passthrough`: `View.with` returns
+            // the continuation's result, not an `IO` action.
+            else if String.beq target "view_read" then Option.some (NativeWrapKind.passthrough "monad_view_scope")
+            // `View.scope` takes a CLOSURE, so it returns `RawIO` and its
+            // `.mo` wrapper adds the one `IO.mk`.
+            else if String.beq target "view_scope" then Option.some (NativeWrapKind.raw_io_passthrough "monad_view_scope")
+            // The two ATOMIC read-modify-writes `Ref` keeps when it moves
+            // onto the view family. Never add these to `native_op_table`: a
+            // CAS retry loop must not be inlined.
+            else if String.beq target "view_update" then Option.some (NativeWrapKind.raw_io_passthrough "monad_view_update")
+            else if String.beq target "view_add_i64" then Option.some (NativeWrapKind.raw_io_passthrough "monad_view_add_i64")
             // `init/src/view.mo`'s `Slot Empty/Full`: same one-word handle
             // ABI as `Cell`; `slot_empty` takes no argument. Pure for the
             // same reason -- the mutation is confined to the handle.
@@ -1188,6 +1225,17 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
     let d122 := mk_decl "monad_view_get" ["i64"] "i64" in
     let d123 := mk_decl "monad_view_set" ["i64", "i64"] "i64" in
     let d124 := mk_decl "monad_view_free" ["i64"] "i64" in
+    // The view-native superset (see `native_runtime_fn_name`'s own block
+    // comment): the symbols #362's family retypes to, declared here so a
+    // nightly knows them before any source uses them.
+    let d_view_copy := mk_decl "monad_view_copy" ["i64"] "i64" in
+    let d_view_split := mk_decl "monad_view_split" ["i64"] "i64" in
+    let d_view_scope := mk_decl "monad_view_scope" ["i64", "i64"] "i64" in
+    let d_view_call1 := mk_decl "monad_view_call1" ["i64", "i64"] "i64" in
+    let d_view_call2 := mk_decl "monad_view_call2" ["i64", "i64", "i64"] "i64" in
+    let d_view_call2v := mk_decl "monad_view_call2v" ["i64", "i64", "i64"] "i64" in
+    let d_view_update := mk_decl "monad_view_update" ["i64", "i64"] "i64" in
+    let d_view_add_i64 := mk_decl "monad_view_add_i64" ["i64", "i64"] "i64" in
     // `init/src/view.mo`'s `Slot`: the handle is one i64 word, the empty
     // constructor takes none, and `take`/`peek` return a built `Pair`.
     let d160 := mk_decl "monad_slot_new" ["i64"] "i64" in
@@ -1356,6 +1404,9 @@ pub def runtime_declarations_for_with_ownership (kind : TargetKind) (ownership_o
         d88, d91, d91a, d92, d93, d94, d95, d96, d97, d98, d99, d99a, d99a1, d99b, d100, d101, d102, d103,
         d104, d105, d106, d107, d108, d109, d110, d111, d112, d113, d114, d115, d116,
         d117, d118, d119, d120, d121, d122, d123, d124, d150,
+        d_view_copy, d_view_split, d_view_scope,
+        d_view_call1, d_view_call2, d_view_call2v,
+        d_view_update, d_view_add_i64,
         d160, d161, d162, d163, d164, d165,
         d200, d201, d202, d203, d204, d205, d206, d207, d208,
         d125, d126, d127, d128, d129, d130, d131, d132, d132a, d132b, d132c,

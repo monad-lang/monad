@@ -845,3 +845,41 @@ pub def test_native_scope_accepts_a_single_file_program : Bool :=
 pub def test_native_scope_accepts_the_ambient_prelude : Bool :=
     scope_gate_accepts (qualified_native_def "prelude" "Ptr.null" "ptr_null")
         && scope_gate_accepts (qualified_native_def "prelude" "Ptr.minus_one" "ptr_minus_one")
+
+// ─── The view-native superset ───────────────────────────────────────
+//
+// These targets exist so a NIGHTLY can carry the view family before
+// `runtime/memory` (#362) uses it: `native_runtime_fn_name` is compiled
+// into the bootstrapping binary, so the tree that USES a target can only be
+// built by a nightly published after the target landed on `main`.
+//
+// Nothing on `main` declares them, so the one thing that can silently go
+// wrong is the pairing: a codegen target with no `runtime_core.c` symbol
+// links only when first used -- the classic "wired only the first two"
+// trap. `test_view_superset_targets_are_wired` pins the table half; the C
+// half is compiled by the tree build.
+#[test]
+def test_view_superset_targets_are_wired : Bool :=
+    native_wrap_is_some (native_attr "view_copy")
+        && native_wrap_is_some (native_attr "view_read_new")
+        && native_wrap_is_some (native_attr "view_mut_new")
+        && native_wrap_is_some (native_attr "view_call1")
+        && native_wrap_is_some (native_attr "view_call2")
+        && native_wrap_is_some (native_attr "view_call2v")
+        && native_wrap_is_some (native_attr "view_read")
+        && native_wrap_is_some (native_attr "view_scope")
+        && native_wrap_is_some (native_attr "view_update")
+        && native_wrap_is_some (native_attr "view_add_i64")
+
+/// The superset is ADDITIVE: the names it sits beside must still resolve, or
+/// landing it would have retyped the family instead of extending it -- which
+/// is what #362 does, and what must not happen here.
+#[test]
+def test_view_superset_leaves_main_targets_wired : Bool :=
+    native_wrap_is_some (native_attr "view_get")
+        && native_wrap_is_some (native_attr "view_new")
+        && native_wrap_is_some (native_attr "view_set")
+        && native_wrap_is_some (native_attr "view_free")
+        && native_wrap_is_some (native_attr "cell_new")
+        && native_wrap_is_some (native_attr "cell_get")
+        && native_wrap_is_some (native_attr "cell_set")
