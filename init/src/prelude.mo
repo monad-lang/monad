@@ -569,9 +569,10 @@ pub type Lt (a : Nat) (b : Nat) : Prop {
 /// `zero_add` stops being `refl`. MEASURED 2026-12-16, and recorded as
 /// ISSUE-19 in `plans/type-system/type-system-program.md`.
 ///
-/// The `bignat` fast path is therefore a CODEGEN concern, not a source one: it
-/// must specialise this definition rather than replace it. See the feature
-/// block at the end of this file.
+/// The backend is therefore reached through the conversions at the end of this
+/// file, not by rewriting this body: `#[repr(BigNat)]` (Phase 5) will make the
+/// compiler realise `Nat` VALUES as limbs, and this equation will keep holding
+/// because the body is unchanged.
 pub def Nat.add (a b : Nat) : Nat :=
     match a {
         zero => b,
@@ -925,52 +926,52 @@ pub instance Inhabited Nat { def default : Nat := Nat.zero }
 pub instance {A : Type} Inhabited (List A) { def default : List A := List.empty }
 pub instance {A : Type} Inhabited (Option A) { def default : Option A := Option.none }
 
-// ── Nat arithmetic: `BigNat`, and why it no longer replaces `Nat` ────
+// ── Nat's efficient backend: `BigNat`, and why it is NOT a second `Nat` ──
 //
-// `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and
-// every operation walks them. `init/src/bigint.mo` implements the same
-// arithmetic over `U64` limbs, and until 2026-12-16 this block let `Nat`'s
-// operations DELEGATE to it behind a `bignat` feature (on by default as of
-// `e9824fea`).
+// `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and every
+// operation walks them. `init/src/bigint.mo` implements the same number over
+// `U64` limbs. It is Nat's EFFICIENT BACKEND -- the arithmetic engine
+// `implementations/efficient-nat-string-bytearray.md` Phase 5 wires in as
+// `Nat`'s runtime representation -- not an alternative `Nat`, and not a second
+// specification of arithmetic.
 //
-// THAT DELEGATION WAS REVERTED, and the reason is semantic rather than
-// stylistic. `whnf` decides definitional equality by stepping a definition's
-// body. A Peano body steps on a VARIABLE (`Nat.add Nat.zero n` takes the
-// `zero` arm; `Nat.add (Nat.succ a) b` takes the `succ` arm), which is exactly
-// what makes `proofs/src/nat.mo`'s `nat_elim`-based inductions work. A body
-// that delegates cannot step at all when its argument is a variable -- it
-// pattern-matches on `BigNat.mk` only after `nat_to_big` has run, and
-// `nat_to_big n` is stuck on a variable `n` -- so every `Nat` equation about a
-// variable stopped converting and `monad check proofs` went red (4 errors:
-// `zero_add` and `vec.mo`'s two length laws). MEASURED; ISSUE-19.
+// That distinction is what `e9824fea` got wrong, and the mistake is worth
+// recording because the fix is not reversible. It made `Nat.add`'s BODY
+// `nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))`. Backend substitution
+// belongs in the REPRESENTATION, but that commit put it in the DEFINITION, and
+// a definition's body is what `whnf` steps: a delegating body cannot step while
+// an argument is a variable (it needs `BigNat.mk`, which is behind a
+// `nat_to_big` that is stuck on the variable), so `Nat`'s equations stopped
+// being definitional -- including the induction STEP `succ a + b = succ (a + b)`
+// that `nat_elim` consumes. `monad check proofs` went red. ISSUE-19.
 //
-// So the arithmetic EQUATIONS are permanent source, and the fast path is a
-// CODEGEN concern: it must specialise `Nat.add`/`sub`/`mul` (the way the
-// checker's `NatLit` step already specialises literal calls,
-// `lang/src/typecheck/nat_literal.mo`) rather than replace them. That work is
-// tracked by `implementations/efficient-nat-string-bytearray.md`; the feature
-// flag below stays so the `BigNat` REFERENCE IMPLEMENTATION is still built and
-// its agreement suite (`init/src/nat_bignat_tests.mo`) still runs, but nothing
-// in the prelude's `Nat` surface is gated on it any more.
+// So the Peano bodies stay as THE definition, and the backend is reached through
+// the conversions below. When Phase 5 lands, `Nat` still has these bodies and the
+// compiler realises VALUES of `Nat` as limb lists -- the same relationship
+// `#[repr]` gives any type, and the reason the equations keep holding.
 //
-// The conversions stay: they are how a compact `Nat` will be built when the
-// representation changes, and `nat_bignat_tests.mo` checks them against the
-// Peano answers.
+// The conformance suite is therefore not comparing two specs: it is checking
+// that the backend computes what the definition says. It is ungated, because
+// there is nothing to switch off -- a `Nat` whose backend disagreed with its
+// definition would simply be a broken `Nat`.
 
 /// Peano `Nat` -> `BigNat`, by walking the successor chain once.
 ///
 /// O(n) traversal is INHERENT here, not a shortcut taken: the source is a
-/// unary chain, so producing the number means counting to it. What the
-/// feature removes is the cost of the RESULT, not the cost of reading a
-/// unary value once. Making this O(limbs) needs a compact `Nat`
-/// representation -- a codegen change, not a trick available here.
+/// unary chain, so producing the number means counting to it. What the backend
+/// removes is the cost of the RESULT, not the cost of reading a unary value
+/// once. Making this O(limbs) needs a compact `Nat` representation -- Phase 5's
+/// `#[repr(BigNat)]`, not a trick available in source.
 ///
 /// (Tried and wrong, worth recording: "halve instead of walking" as
 /// `succ (succ k) => 2 * f k + 2` is NOT a halving -- `succ (succ k)` is
 /// `k + 2`, so that computes something else entirely. It typechecks and
 /// passes the small-value `Nat` tests, which is what makes it a trap.)
-#[cfg {feature := "bignat"}]
-#[terminating]
+///
+/// No `#[terminating]`: `m` is a matched subterm of the parameter `n`, which the
+/// structural rule proves on its own. The attribute was a stale assertion left
+/// from before that rule ran on every check; the termination migration
+/// (`plans/type-system/termination-checker.md` T4) removes them by measurement.
 def nat_to_big (n : Nat) : BigNat :=
     match n {
         zero => BigNat.zero,
@@ -984,8 +985,15 @@ def nat_to_big (n : Nat) : BigNat :=
 /// `Nat.add 3 4` = 5 and `Nat.mul 6 7` = 11 -- wrong by exactly the bits
 /// the remainder contributes -- so the destructuring below is the whole
 /// correctness of this function.
-#[cfg {feature := "bignat"}]
-#[terminating]
+///
+/// `#[partial]`: the descent is on `BigNat.divmod b 2`'s QUOTIENT, a computed
+/// `BigNat`, not a syntactic subterm of `b` -- so no structural measure can
+/// state it, and `#[terminating]` here was an assertion the checker now
+/// refuses. `#[partial]` is the honest classification (it is well-founded by
+/// the halving, but the checker cannot see that through an opaque arithmetic
+/// call). Making it `#[terminating quot]`-shaped needs `BigNat`'s division to
+/// expose a descent the walker recognises.
+#[partial]
 def nat_of_big (b : BigNat) : Nat :=
     match BigNat.divmod b (BigNat.of_i64 2) {
         // `b == 2*quot + rem`, so the result is `2 * nat_of_big quot` plus
@@ -1016,23 +1024,24 @@ def nat_of_big (b : BigNat) : Nat :=
 
 /// Peano `2 * n` by structural descent. Written out rather than as
 /// `Nat.add n n` so the conversion does not depend on the very definition it
-/// exists to cross-check (`Nat.add` is Peano source now, so either would do;
-/// this stays because it is the cheaper of the two by a constant factor).
-#[cfg {feature := "bignat"}]
-#[terminating]
+/// exists to serve (`Nat.add` is Peano source, so either would do; this stays
+/// because it is the cheaper of the two by a constant factor).
 def nat_double (n : Nat) : Nat :=
     match n {
         zero => Nat.zero,
         succ m => Nat.succ (Nat.succ (nat_double m)),
     }
 
-/// A `Nat` as a `BigNat`: the bridge the differential suite
-/// (`init/src/nat_bignat_diff_tests.mo`) uses to check the limb arithmetic
-/// against the Peano arithmetic the language is defined by. Public because a
-/// mote outside `init` cannot see a private def.
-#[cfg {feature := "bignat"}]
+/// `n` in its backend representation. The conversion is part of `Nat`'s
+/// implementation rather than a switchable alternative -- when Phase 5's
+/// `#[repr(BigNat)]` lands this is the operation the compiler inserts at the
+/// representation boundary, and until then it is what a caller uses to reach the
+/// limb arithmetic deliberately.
+///
+/// Public because `init/src/nat_backend_tests.mo` asserts that the backend
+/// computes what `Nat`'s definition says, and a mote cannot see a private def.
 pub def Nat.to_bignat (n : Nat) : BigNat := nat_to_big n
 
-/// The other direction, so the round trip is expressible from outside.
-#[cfg {feature := "bignat"}]
+/// The reverse conversion: the boundary the compiler will also own. Kept
+/// public for the same reason, and so the round trip is expressible.
 pub def Nat.of_bignat (b : BigNat) : Nat := nat_of_big b

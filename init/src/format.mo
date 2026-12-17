@@ -95,7 +95,7 @@ pub def Format.pad_centre (s : String) (width : I64) : String :=
     else s
 
 /// `n` spaces; `""` for `n <= 0`.
-#[terminating]
+#[partial]
 pub def Format.spaces (n : I64) : String :=
     if I64.lt n 1 then "" else String.concat " " (Format.spaces (I64.sub n 1))
 
@@ -199,7 +199,7 @@ def is_rbrace_at (s : String) (i : I64) : Bool :=
 
 /// Scan forward from `i` to the next `{` or `}`, returning its index (or
 /// the string's length when the run reaches the end).
-#[terminating]
+#[partial]
 def scan_literal (s : String) (i : I64) (len : I64) : I64 :=
     if I64.gt i len then len
     else if is_lbrace_at s i then i
@@ -208,7 +208,7 @@ def scan_literal (s : String) (i : I64) (len : I64) : I64 :=
 
 /// Index just past the `}` closing the hole that opens at `i`, or `-1` if
 /// the template ends first.
-#[terminating]
+#[partial]
 def scan_to_rbrace (s : String) (i : I64) (len : I64) : I64 :=
     if I64.gt i len then -1
     else if is_rbrace_at s i then I64.add i 1
@@ -218,11 +218,10 @@ def scan_to_rbrace (s : String) (i : I64) (len : I64) : I64 :=
 /// returns `(name, index just past it)`. An empty name is NOT a hole --
 /// `Format.parse_hole` rejects it with the reason (there is no positional
 /// argument for `{}` to mean).
-#[terminating]
 def scan_name (body : String) (start : I64) (len : I64) : Pair String I64 :=
     scan_name_at body start start len
 
-#[terminating]
+#[partial]
 def scan_name_at (body : String) (start : I64) (i : I64) (len : I64) : Pair String I64 :=
     if I64.lt i len then
         let b := byte_at body i in
@@ -233,7 +232,7 @@ def scan_name_at (body : String) (start : I64) (i : I64) (len : I64) : Pair Stri
 /// Digits of a decimal width: `(width, index just past the digits)`. A
 /// non-digit stops the scan (`width` is then 0), which is what makes a
 /// trailing unknown specifier a parse error rather than a silent zero.
-#[terminating]
+#[partial]
 def scan_digits (s : String) (i : I64) (len : I64) (acc : I64) : Pair I64 I64 :=
     if I64.lt i len then
         let d := I64.sub (U8.to_i64 (byte_at s i)) 48 in
@@ -304,7 +303,7 @@ pub def Format.parse (template : String) : Result String (List FormatPiece) :=
 
 /// Accumulates pieces in REVERSE (cheaper than appending) and reverses once
 /// at the end.
-#[terminating]
+#[partial]
 def parse_pieces (s : String) (i : I64) (len : I64) (acc : List FormatPiece)
     : Result String (List FormatPiece) :=
     // `i >= len`, NOT `i > len`: at `i == len` there is nothing left to

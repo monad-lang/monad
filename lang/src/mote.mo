@@ -16,7 +16,7 @@ use lib::features {DepPolicy}
 use toml::toml {
     Toml.Value, Toml.parse, Toml.table_get, Toml.array_at, array, integer, string, table,
 }
-use lang::types {AffineMode, AttrArg, Attribute, id, show_identifier}
+use lang::types {AffineMode, AttrArg, Attribute, TerminationMode, id, show_identifier}
 use lang::lock {Lock.read, LockRead, Lockfile, LockedMote}
 use std::sha256 {Sha256.hash}
 use std::io {}
@@ -854,6 +854,74 @@ def Mote.parse_manifest_at (dir : Path) (text : String) : Option MoteManifest :=
 pub def Mote.affine_mode_of_path (file : Path) : IO AffineMode :=
     Mote.affine_mode_of_dir (Path.directory file) 32
 
+/// How a mote enforces CHECKED termination, from `[termination] mode` in its
+/// nearest `mote.toml`. The twin of `Mote.affine_mode_of_path`, and deliberately
+/// the same walk for the same reason: `Mote.discover` answers `none` at a
+/// virtual workspace root, which is exactly the manifest a file outside every
+/// member resolves to (`examples/`), so the policy walk has to stop at the
+/// nearest `mote.toml` whether or not it declares `[mote]`.
+pub def Mote.termination_mode_of_path (file : Path) : IO TerminationMode :=
+    Mote.termination_mode_of_dir (Path.directory file) 32
+
+/// Both of a file's mote's enforcement policies, from ONE walk to its nearest
+/// `mote.toml`.
+///
+/// Every caller that classifies a file needs BOTH -- they are threaded together
+/// into `check_module_with_scope_classified` -- and taking them through the two
+/// single-mode entry points walked the directory tree and read the same manifest
+/// twice per file. The single-mode entry points stay for callers that want only
+/// one (the `[affine]`-only ownership build check, the LSP pre-check).
+///
+/// The pair is a `Pair` rather than a struct so this needs no new type: two
+/// values, no field names to get wrong.
+pub def Mote.policy_of_path (file : Path) : IO (Pair AffineMode TerminationMode) :=
+    Mote.policies_of_dir (Path.directory file) 32
+
+/// The walk `affine_mode_of_path`/`termination_mode_of_path` share, answering
+/// both modes. It stops at the nearest `mote.toml` for the reason
+/// `Mote.affine_mode_of_path`'s doc gives: `Mote.discover` answers `none` at a
+/// virtual workspace root, which is exactly the manifest a file outside every
+/// member resolves to (`examples/`), so a workspace root may carry the fallback
+/// and a member may override it.
+#[partial]
+def Mote.policies_of_dir (dir : Path) (depth : I64) : IO (Pair AffineMode TerminationMode) := do {
+    if I64.lt depth 1 then return (Pair.pair AffineMode.affine_error TerminationMode.termination_error)
+    else do {
+        let found <- read_file_or_none (mote_toml_in dir);
+        match found {
+            Option.some text =>
+                return (Pair.pair (Mote.affine_mode_of_text text) (Mote.termination_mode_of_text text)),
+            Option.none => Mote.policies_above dir (depth - 1),
+        }
+    }
+}
+
+#[partial]
+def Mote.policies_above (dir : Path) (depth : I64) : IO (Pair AffineMode TerminationMode) :=
+    match Path.parent dir {
+        Option.some parent => Mote.policies_of_dir parent depth,
+        Option.none => IO.pure (Pair.pair AffineMode.affine_error TerminationMode.termination_error),
+    }
+
+#[partial]
+def Mote.termination_mode_of_dir (dir : Path) (depth : I64) : IO TerminationMode := do {
+    if I64.lt depth 1 then return TerminationMode.termination_error
+    else do {
+        let found <- read_file_or_none (mote_toml_in dir);
+        match found {
+            Option.some text => return (Mote.termination_mode_of_text text),
+            Option.none => Mote.termination_mode_above dir (depth - 1),
+        }
+    }
+}
+
+#[partial]
+def Mote.termination_mode_above (dir : Path) (depth : I64) : IO TerminationMode :=
+    match Mote.dir_above dir {
+        Option.none => return TerminationMode.termination_error,
+        Option.some p => Mote.termination_mode_of_dir p depth,
+    }
+
 #[partial]
 def Mote.affine_mode_of_dir (dir : Path) (depth : I64) : IO AffineMode := do {
     if I64.lt depth 1 then return AffineMode.affine_error
@@ -959,6 +1027,22 @@ pub def Mote.affine_mode_of_text (text : String) : AffineMode :=
                     if String.beq m "warn" then AffineMode.affine_warn
                     else AffineMode.affine_error,
                 Option.none => AffineMode.affine_error,
+            },
+    }
+
+/// `[termination] mode` in a manifest's text. See `Mote.affine_mode_of_text`
+/// for why every non-`"warn"` answer is the strict default, and
+/// `TerminationMode` (`lang/types.mo`) for what `warn` demotes here (only the
+/// unverified-assertion diagnostic, never a false measure).
+pub def Mote.termination_mode_of_text (text : String) : TerminationMode :=
+    match Toml.parse text {
+        err _ => TerminationMode.termination_error,
+        ok root =>
+            match Mote.table_string (Toml.table_get "termination" root) "mode" {
+                Option.some m =>
+                    if String.beq m "warn" then TerminationMode.termination_warn
+                    else TerminationMode.termination_error,
+                Option.none => TerminationMode.termination_error,
             },
     }
 
@@ -2503,6 +2587,7 @@ def Mote.toolchain_root_from_home : IO (Option String) := do {
 def Mote.toolchain_candidates (root : String) (segs : List String) : List String :=
     [join_segments root segs]
 
+#[terminating segs]
 def join_segments (base : String) (segs : List String) : String :=
     match segs {
         List.empty => base,

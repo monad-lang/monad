@@ -71,8 +71,10 @@ pub def sym {A : Type} {a : A} {b : A} (p : Path A a b) : Path A b a :=
 /// because the tube is constant, and `hcomp`'s own face law is what lets a
 /// caller drop it (`Cubical.hcomp`'s generated form, `prelude.mo`).
 ///
-/// MEASURED 2026-12-16: this def type-checks on the tree after the `bignat`
-/// repair (it was one of the things the red `monad check proofs` was hiding).
+/// MEASURED 2026-12-16: this def type-checks on the tree after `Nat`'s Peano
+/// bodies were restored (ISSUE-19; the delegating body `e9824fea` installed had
+/// taken `monad check proofs` red, and this file was one of the things that
+/// could not be measured while it was).
 /// It is checked, not exercised at run time -- applying a `Path` at a dimension
 /// needs `refl`'s body at codegen, which is ISSUE-18 -- so no `#[test]` applies
 /// it.

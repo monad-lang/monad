@@ -71,6 +71,7 @@ def Sha1.k (t : I64) : U32 :=
     else 0xca62c1d6u32
 
 // Structural recursion on the schedule — one round per word.
+#[terminating ws]
 def Sha1.compress_rounds (t : I64) (ws : List U32) (s : Sha1State) : Sha1State :=
     match ws {
         empty => s,

@@ -17,7 +17,7 @@
 use init::linked {Link, Linked.from_list, Linked.length, Linked.reverse, Linked.swap_adjacent, Linked.to_list}
 
 /// `[n, n-1, ..., 1]` — a descending list, so `reverse` has visible work.
-#[terminating] // an index walk, not a structural one
+#[partial] // an `I64` index walk: no structural measure exists for it
 def upto (n : I64) : List I64 :=
     if I64.lt n 1i64 then List.empty else List.cons n (upto (I64.sub n 1i64))
 

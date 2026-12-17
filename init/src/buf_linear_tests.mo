@@ -136,7 +136,7 @@ use init::shared {Shared}
 /// meant to composite into: four opaque bytes per pixel of `col`.
 def mask_all (n : I64) (v : U8) : Buf U8 := mask_fill_own (Buf.new_u8_own n) n v 0i64
 
-#[terminating]
+#[partial]
 def mask_fill_own (b : Buf U8) (n : I64) (v : U8) (i : I64) : Buf U8 :=
     if I64.lt (I64.sub n 1i64) i
     then b
@@ -146,7 +146,7 @@ def mask_fill_own (b : Buf U8) (n : I64) (v : U8) (i : I64) : Buf U8 :=
 def pixels_all (n : I64) (r : U8) (g : U8) (bl : U8) (a : U8) : Buf U8 :=
     pixel_fill_own (Buf.new_u8_own (I64.mul n 4i64)) n r g bl a 0i64
 
-#[terminating]
+#[partial]
 def pixel_fill_own (b : Buf U8) (n : I64) (r : U8) (g : U8) (bl : U8) (a : U8)
     (i : I64) : Buf U8 :=
     if I64.lt (I64.sub n 1i64) i

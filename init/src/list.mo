@@ -25,7 +25,7 @@ pub def List.get (index : I64) (l : List A) : Option A :=
     then Option.none
     else List.get_from index l
 
-#[terminating]
+#[partial]
 def List.get_from (index : I64) (l : List A) : Option A :=
     match l {
         List.empty => Option.none,

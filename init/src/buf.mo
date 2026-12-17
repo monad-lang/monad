@@ -258,6 +258,11 @@ def from_list_f32_go (measured : List F32) (walked : List F32) : IO (Buf F32) :=
 /// double-use the affine rule refuses. Taking the buffer as a `Shared`
 /// handle costs one box for the whole walk and keeps the write path
 /// linear -- the same shape `std/src/io.mo`'s chunk gatherer uses.
+/// `#[terminating rest]`: the buffer handle is THREADED (`Buf.set_f32_own`
+/// takes one and returns one), so position 1 is a transformed value rather
+/// than the parameter itself and the size-change rule cannot read a decrease
+/// there. Position 3 does descend, so the measure names it.
+#[terminating rest]
 def fill_f32 (bs : Buf F32) (i : I64) (rest : List F32) : IO (Buf F32) :=
     match rest {
         List.empty => IO.pure bs,
@@ -279,7 +284,10 @@ pub def Buf.to_list_f32 (b : Buf F32) : IO (List F32) := do {
 /// constant bound. That is well-founded but not a structural subterm, so
 /// the checker cannot see it -- the corpus standard for an index walk
 /// (`std/src/map.mo` is full of them; 969 uses repo-wide).
-#[terminating]
+/// `#[partial]`: the recursion descends an `I64` index toward a
+/// constant bound. That is well-founded but not a structural subterm, so
+/// the checker cannot see it -- the scanner idiom `#[partial]` exists for.
+#[partial]
 def to_list_f32_from (s : Buf F32) (i : I64) (n : I64) : IO (List F32) :=
     if I64.lt i n
     then

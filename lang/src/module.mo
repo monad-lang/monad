@@ -8,6 +8,7 @@ use std::stream {StreamError, StreamError.is_not_found}
 use lib::elaborate {free_vars, names_of_decls, names_of_checked_decls, elaborate_def}
 use lang::types {
     AffineMode, Attribute, Binder, Class, ClassDef, class_index_of, DebugName, Decl, DeclGroup, Def, Identifier,
+    TerminationMode,
     InductConstructor, Inductive, Infix, Instance, Literal, LocalScope, LocalVar, Location,
     MatchCase, ModulePath, Multiplicity, NamePath, NameRef, Param, Scope, ScopeData, ScopeInstance, SourceRange,
     SortLevel, Struct, StructField, Term, TypeConstraint, TypeError, UseFilter, UseItem,
@@ -36,6 +37,7 @@ use parsec::input {Input}
 use lib::parser::diagnostic {parse_error_location, render_parse_error}
 use lang::mote {
     BinTarget, Mote.affine_mode_of_path, Mote.dir_above, Mote.discover, Mote.manifest_at,
+    Mote.policy_of_path, Mote.termination_mode_of_path,
     Mote.manifest_of_attr, Mote.manifest_problem,
     Mote.mote_attr_unknown_keys, Mote.parse_manifest, Mote.toolchain_candidates,
     Mote.toolchain_missing_hint, Mote.toolchain_root, Mote.workspace_members, MoteManifest,
@@ -104,7 +106,7 @@ use lib::scope {
     scope_data_add_def_sig, scope_data_empty, scope_data_find_def_sig,
     scope_find_class, scope_find_inductive, scope_push_local, scope_resolve_name,
 }
-use lib::termination {check_termination_all}
+use lib::termination {CheckTermination, check_termination_all, check_termination_all_mode}
 use lib::typecheck::diagnostic {render_type_error, render_type_warning}
 use lib::typecheck::instance_sig {instance_signature_errors, unannotated_methods}
 use lib::typecheck::infer {
@@ -2517,6 +2519,16 @@ pub def check_module_with_scope (scope : Scope) (decl_list : List Decl) (locals 
     return (list_append diags (check_termination_all decl_list))
 }
 
+/// Ordinary typing + termination, with NO usage or safety rules. This is the
+/// half `check_module_with_scope_classified` used to take from
+/// `check_module_with_scope`, split out so the classified path can classify the
+/// termination diagnostics by their own mode instead of having them arrive
+/// pre-merged into the error channel.
+pub def check_module_with_scope_ordinary (scope : Scope) (decl_list : List Decl)
+    (locals : LocalScope) (path : Option String) (verbose : Bool) : IO (List String) := do {
+    check_module_decls_with_scope scope decl_list locals path verbose
+}
+
 // --- Ranged diagnostics (the language server's view) ---
 //
 // Everything above returns rendered strings -- what a terminal wants, and
@@ -2668,27 +2680,47 @@ pub def CheckDiagnostics.errors (d : CheckDiagnostics) : List String := d.errors
 
 pub def CheckDiagnostics.warnings (d : CheckDiagnostics) : List String := d.warnings
 
+/// `check_module_with_scope_classified` for a caller that already has the
+/// file's policy pair (`Mote.policy_of_path`). Exists so a check site names the
+/// walk once instead of destructuring a `Pair` inside a `do` block, where a
+/// nested `match` arm is a fragile shape.
+pub def check_module_with_scope_policies (policies : Pair AffineMode TerminationMode) (scope : Scope)
+    (decl_list : List Decl) (locals : LocalScope) (path : Option String) (verbose : Bool)
+    : IO CheckDiagnostics :=
+    match policies {
+        Pair.pair affine termination =>
+            check_module_with_scope_classified affine termination scope decl_list locals path verbose,
+    }
+
 /// The default path: the same ordinary diagnostics as
 /// `check_module_with_scope`, plus the affine rule's, classified by
 /// `mode`. `ctors`/`borrows` are built ONCE per module rather than per
 /// def (`affine.mo`'s own doc on `check_def`; per-node lookup would be a
 /// full scope scan at every application).
-pub def check_module_with_scope_classified (mode : AffineMode) (scope : Scope) (decl_list : List Decl) (locals : LocalScope) (path : Option String) (verbose : Bool) : IO CheckDiagnostics := do {
-    let ordinary <- check_module_with_scope scope decl_list locals path verbose;
+pub def check_module_with_scope_classified (affine : AffineMode) (termination : TerminationMode)
+    (scope : Scope) (decl_list : List Decl) (locals : LocalScope) (path : Option String)
+    (verbose : Bool) : IO CheckDiagnostics := do {
+    let ordinary <- check_module_with_scope_ordinary scope decl_list locals path verbose;
     let ctors : HashMap String Bool := ctor_name_set scope;
     let borrows : HashMap String Bool := shared_name_set scope;
     // Safety rules are errors in BOTH modes.
     let view_diags : List String := check_module_view_diags path scope decl_list;
     let opaque_diags : List String := check_module_opaque_diags path scope decl_list;
-    match mode {
+    // The termination rule, classified by its OWN mode: a `warn` mote's
+    // unverified assertions are warnings, its false measures are still errors.
+    let term := check_termination_all_mode termination decl_list;
+    match affine {
         AffineMode.affine_error => do {
             let affine_diags : List String := check_module_decls_affine_only false ctors borrows scope decl_list path;
-            let d : CheckDiagnostics := { errors := list_append (list_append (list_append ordinary affine_diags) view_diags) opaque_diags, warnings := List.empty };
+            let errors := list_append (list_append (list_append (list_append ordinary affine_diags)
+                view_diags) opaque_diags) term.errors;
+            let d : CheckDiagnostics := { errors := errors, warnings := term.warnings };
             return d
         },
         AffineMode.affine_warn => do {
             let affine_diags : List String := check_module_decls_affine_only true ctors borrows scope decl_list path;
-            let d : CheckDiagnostics := { errors := list_append (list_append ordinary view_diags) opaque_diags, warnings := affine_diags };
+            let errors := list_append (list_append (list_append ordinary view_diags) opaque_diags) term.errors;
+            let d : CheckDiagnostics := { errors := errors, warnings := list_append affine_diags term.warnings };
             return d
         },
     }
@@ -2699,15 +2731,18 @@ pub def check_module_with_scope_classified (mode : AffineMode) (scope : Scope) (
 /// already hold a path and must not thread a policy through every
 /// intermediate signature.
 pub def check_module_with_scope_path (scope : Scope) (decl_list : List Decl) (locals : LocalScope) (file_path : String) (verbose : Bool) : IO CheckDiagnostics := do {
-    let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
-    check_module_with_scope_classified mode scope decl_list locals (Option.some file_path) verbose
+    let policies <- Mote.policy_of_path (Path.unsafe file_path);
+    check_module_with_scope_policies policies scope decl_list locals (Option.some file_path) verbose
 }
 
 /// Strict counterpart kept for tools and tests that want the rule's
 /// diagnostics in one list regardless of any manifest:
 /// `bench/src/affine_probe.mo` and this module's own end-to-end tests.
-pub def check_module_with_scope_affine (scope : Scope) (decl_list : List Decl) (locals : LocalScope) (path : Option String) (verbose : Bool) : IO (List String) := do {
-    let d <- check_module_with_scope_classified AffineMode.affine_error scope decl_list locals path verbose;
+pub def check_module_with_scope_affine (scope : Scope) (decl_list : List Decl)
+    (locals : LocalScope) (path : Option String) (verbose : Bool) : IO (List String) := do {
+    let strict : Pair AffineMode TerminationMode :=
+        Pair.pair AffineMode.affine_error TerminationMode.termination_error;
+    let d <- check_module_with_scope_policies strict scope decl_list locals path verbose;
     return (list_append (CheckDiagnostics.errors d) (CheckDiagnostics.warnings d))
 }
 
@@ -3690,7 +3725,13 @@ pub struct FileCheckAndCache {
 /// killed) — root cause under investigation, see
 /// `bootstrapping/check-deps-memory-blowup.md`.
 #[partial]
-def check_file_cached_mode (mode : AffineMode) (cache : ModuleInfoCache) (file_path : String) (verbose : Bool) : IO FileCheckAndCache {
+def check_file_cached_mode (mode : AffineMode) (cache : ModuleInfoCache) (file_path : String)
+    (verbose : Bool) : IO FileCheckAndCache :=
+    check_file_cached_policies (Pair.pair mode TerminationMode.termination_error) cache file_path verbose
+
+#[partial]
+def check_file_cached_policies (policies : Pair AffineMode TerminationMode) (cache : ModuleInfoCache)
+    (file_path : String) (verbose : Bool) : IO FileCheckAndCache {
     let exists : Bool <- file_exists (Path.path file_path);
     if exists then do {
         if verbose then println ("checking " ++ file_path) else do { return unit };
@@ -3706,7 +3747,8 @@ def check_file_cached_mode (mode : AffineMode) (cache : ModuleInfoCache) (file_p
                 // now produces `Checked.Decl`, so one conversion sits here
                 // until S5.8a moves the checker.
                 let target : List Decl := Checked.decls_to_decls em.target_decls;
-                let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
+                let checked <- check_module_with_scope_policies policies em.scope target
+                    empty_locs (Option.some file_path) verbose;
                 // Each level bound with an explicit annotation rather
                 // than nested inline -- see `load_module_with_info`'s
                 // own note. `out_cache`, not `cache`: the walk extended
@@ -3749,9 +3791,10 @@ pub def check_file_cached_from_source (cache : ModuleInfoCache) (file_path : Str
     match ec.elaborated {
         Result.ok em => do {
             let empty_locs : LocalScope := { vars := List.empty, parent := Option.none };
-            let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
+            let policies <- Mote.policy_of_path (Path.unsafe file_path);
             let target : List Decl := Checked.decls_to_decls em.target_decls;
-            let checked <- check_module_with_scope_classified mode em.scope target empty_locs (Option.some file_path) verbose;
+            let checked <- check_module_with_scope_policies policies em.scope target
+                empty_locs (Option.some file_path) verbose;
             let ok_result : FileCheckResult :=
                 { path := Path.unsafe file_path,
                     diagnostics := CheckDiagnostics.errors checked,
@@ -4018,8 +4061,8 @@ pub def check_file_cached_from_source_ranged (cache : ModuleInfoCache) (file_pat
 /// path exactly the way the termination pass does -- there is no flag
 /// and no opt-in.
 pub def check_file_cached (cache : ModuleInfoCache) (file_path : String) (verbose : Bool) : IO FileCheckAndCache := do {
-    let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
-    check_file_cached_mode mode cache file_path verbose
+    let policies <- Mote.policy_of_path (Path.unsafe file_path);
+    check_file_cached_policies policies cache file_path verbose
 }
 
 // --- Directory-recursive corpus collection (self-hosted `find *.mo`) ---
@@ -5457,6 +5500,7 @@ def check_use_items (infos : List ModuleInfo) (info : ModuleInfo) (path : Module
             list_append (check_one_use_item infos info path names item) (check_use_items infos info path names rest)
     }
 
+#[partial]
 def check_one_use_item (infos : List ModuleInfo) (info : ModuleInfo) (path : ModulePath) (names : List String) (item : UseItem) : List String :=
     match item {
         UseItem.use_name n => check_one_use_name info path names n,
@@ -8386,8 +8430,9 @@ def check_one_batch_target (file : String) (mp : ModulePath) (all : List ModuleI
                 elaborate_def_typs (surface_decls_to_legacy prepared) known;
             let scope : Scope :=
                 { module_id := mp, scope := scope_data, parent := Option.none, elaboration_pass := false };
-            let mode <- Mote.affine_mode_of_path (Path.unsafe file);
-            let checked <- check_module_with_scope_classified mode scope decls empty_locs (Option.some file) verbose;
+            let policies <- Mote.policy_of_path (Path.unsafe file);
+            let checked <- check_module_with_scope_policies policies scope decls empty_locs
+                (Option.some file) verbose;
             let r : FileCheckResult :=
                 { path := Path.unsafe file,
                     diagnostics := CheckDiagnostics.errors checked,
@@ -11412,7 +11457,11 @@ def classified_probe (mode : AffineMode) (src : String) : IO CheckDiagnostics :=
             let sd : ScopeData := build_scope_from_decls path promoted;
             let scope : Scope := { module_id := path, scope := sd, parent := Option.none, elaboration_pass := false };
             let locals : LocalScope := { vars := List.empty, parent := Option.none };
-            check_module_with_scope_classified mode scope promoted locals Option.none false
+            // Pinned to `termination_error` so the affine half of a probe is
+            // measured in isolation: the termination ratchet's own halves are
+            // pinned by `termination.mo`'s tests and the probes below.
+            check_module_with_scope_classified mode TerminationMode.termination_error scope promoted
+                locals Option.none false
         },
         ParseResult.fail _ => do {
             let d : CheckDiagnostics := { errors := ["parse failed"], warnings := List.empty };
@@ -11661,3 +11710,109 @@ def test_view_errors_survive_a_warn_mote : IO Bool := do {
         "#[linear] type Cell { }\ndef leak (c : Cell) : Unit := let f := fn (u : Unit) => c in unit";
     return (diags_contain "is captured by a closure" (CheckDiagnostics.errors d))
 }
+
+// --- Tests: `[termination] mode` (T4) --------------------------------
+//
+// The termination ratchet is the AFFINE one's shape, with a narrower meaning:
+// `warn` demotes exactly one verdict (an exemption with no measure), and a
+// measure that does not HOLD fails in both modes. Both halves are pinned here,
+// because a `warn` that also swallowed a false measure would be an escape from
+// the check rather than a migration window for it.
+
+/// `check_module_with_scope_classified` under an explicit termination mode, on
+/// parsed source. The affine policy is pinned to `error` so the two rules do not
+/// interfere: these tests are about the termination channel only.
+def termination_probe (mode : TerminationMode) (src : String) : IO CheckDiagnostics := do {
+    let path : ModulePath := ModulePath.mk (List.cons (Identifier.id "probe") List.empty);
+    match parse_all_decls (Text.of_string src) {
+        ParseResult.success _ decl_list => do {
+            let promoted : List Decl := promote_instance_defs decl_list;
+            let sd : ScopeData := build_scope_from_decls path promoted;
+            let scope : Scope := { module_id := path, scope := sd, parent := Option.none, elaboration_pass := false };
+            let locals : LocalScope := { vars := List.empty, parent := Option.none };
+            check_module_with_scope_classified AffineMode.affine_error mode scope promoted locals Option.none false
+        },
+        ParseResult.fail _ => do {
+            let d : CheckDiagnostics := { errors := ["parse failed"], warnings := List.empty };
+            IO.pure d
+        },
+    }
+}
+
+/// `#[terminating]` on a def the structural rule cannot justify is an unverified
+/// assertion. At `error` it fails; at `warn` it is counted and the build
+/// proceeds. This is the migration window T4 opens, and the thing every mote
+/// must reach zero of before it deletes its table.
+#[test]
+def test_termination_error_mode_rejects_a_bare_attribute : IO Bool := do {
+    let src := "#[terminating]\ndef spin (n : I64) : I64 := spin n\n";
+    let strict <- termination_probe TerminationMode.termination_error src;
+    return (I64.beq (List.length strict.errors) 1
+        && diags_contain "unverified assertion" strict.errors
+        && List.is_empty strict.warnings)
+}
+
+#[test]
+def test_termination_warn_mode_demotes_a_bare_attribute : IO Bool := do {
+    let src := "#[terminating]\ndef spin (n : I64) : I64 := spin n\n";
+    let lax <- termination_probe TerminationMode.termination_warn src;
+    return (List.is_empty lax.errors
+        && I64.beq (List.length lax.warnings) 1
+        && diags_contain "unverified assertion" lax.warnings)
+}
+
+/// The load-bearing distinction: a WRITTEN measure that is false is an error in
+/// `warn` mode too. `warn` is a window onto migration debt, not onto lies.
+#[test]
+def test_termination_warn_mode_still_rejects_a_false_measure : IO Bool := do {
+    let src := "#[terminating n]\ndef spin (n : I64) : I64 := spin n\n";
+    let lax <- termination_probe TerminationMode.termination_warn src;
+    return (I64.beq (List.length lax.errors) 1
+        && List.is_empty lax.warnings)
+}
+
+/// A def whose recursion the structural rule already proves needs no attribute
+/// and produces no diagnostic in either mode. Without this, `warn` and `error`
+/// could not be told apart on any clean source -- and every structural def in
+/// the corpus is this shape.
+///
+/// Judged through `check_termination_all_mode` rather than the classified path:
+/// termination is a pure function of the DECLARATIONS (it reads patterns and
+/// parameters, never types), so it needs no elaboration, and this is the unit
+/// T4 changes. The classified path's OWN half is pinned by the three tests
+/// above, which do go through it.
+#[test]
+def test_termination_is_clean_on_a_structural_def : IO Bool := do {
+    let src := "def sum (xs : List I64) : I64 :=\n"
+        ++ "    match xs {\n        List.empty => 0i64,\n"
+        ++ "        List.cons x t => I64.add x (sum t),\n    }\n";
+    let decls : List Decl := parsed_decls_or_empty src;
+    let strict := check_termination_decls TerminationMode.termination_error decls;
+    let lax := check_termination_decls TerminationMode.termination_warn decls;
+    return (List.is_empty strict.errors && List.is_empty strict.warnings
+        && List.is_empty lax.errors && List.is_empty lax.warnings)
+}
+
+/// A VERIFIED measure is accepted in `error` mode: the whole point of T2 is that
+/// this attribute is no longer a claim the checker believes, so it must be a
+/// claim the checker can confirm.
+#[test]
+def test_termination_error_mode_accepts_a_verified_measure : IO Bool := do {
+    let src := "#[terminating n]\ndef down (n : Nat) : Nat :=\n    match n {\n"
+        ++ "        Nat.zero => Nat.zero,\n        Nat.succ m => down m,\n    }\n";
+    let decls : List Decl := parsed_decls_or_empty src;
+    let strict := check_termination_decls TerminationMode.termination_error decls;
+    return (List.is_empty strict.errors && List.is_empty strict.warnings)
+}
+
+/// The declarations `src` parses to, or none. Termination reads only a def's
+/// `name`, `term` and `attrs`, so an unelaborated parse is the whole input.
+def parsed_decls_or_empty (src : String) : List Decl :=
+    match parse_all_decls (Text.of_string src) {
+        ParseResult.success _ decl_list => decl_list,
+        ParseResult.fail _ => List.empty,
+    }
+
+/// `check_termination_all_mode` as a value, for a pin that wants BOTH channels.
+def check_termination_decls (mode : TerminationMode) (decls : List Decl) : CheckTermination :=
+    check_termination_all_mode mode decls

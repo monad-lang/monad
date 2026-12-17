@@ -219,11 +219,22 @@ fn is_subterm(env: &SubtermEnv, param: &Identifier, arg: &Term) -> bool {
   }
 }
 
-/// Check that at least one argument in a recursive call is a strict subterm
-/// of the corresponding formal parameter.
+/// Check that a recursive call decreases, under the SIZE-CHANGE rule.
 ///
-/// Uses lexicographic ordering: if a position passes the original parameter
-/// unchanged (identity), we look for a decrease at later positions.
+/// The rule is the lexicographic one the plan states: scan positions left to
+/// right and require the FIRST position whose argument is not the parameter
+/// ITSELF to be a strict subterm. Earlier positions must be unchanged, and a
+/// decrease at a later position cannot answer for an earlier one that grew.
+///
+/// This used to `continue` on a non-identity, non-subterm argument and keep
+/// looking, so `grow` (which shrinks its second argument while growing its
+/// first) was accepted. It is rejected now. The self-hosted checker
+/// (`lang/src/termination.mo`, `args_have_decrease`) carries the same rule and
+/// the same fix; both are pinned, and T1 of
+/// `plans/type-system/termination-checker.md` is the record. Softer forms --
+/// notably skipping a fresh (parameter-mentioning-nowhere) accumulator -- were
+/// measured unsound there too, and the corpus shapes that need them take a
+/// verified measure instead.
 fn check_call_args(
   call: &RecursiveCall,
   env: &SubtermEnv,
@@ -235,7 +246,8 @@ fn check_call_args(
     let param = &params[i];
     let arg = &call.args[i];
 
-    // If arg is the param itself (identity), no decrease — check later positions
+    // The argument IS the parameter: no information, so a later position is
+    // still free to supply the decrease.
     let is_identity = match arg {
       Var { name } => name.as_id().map_or(false, |id| id == param),
       _ => false,
@@ -245,18 +257,26 @@ fn check_call_args(
       continue;
     }
 
-    if is_subterm(env, param, arg) {
-      return Ok(());
-    }
+    // The FIRST position that is not unchanged must decrease.
+    return if is_subterm(env, param, arg) {
+      Ok(())
+    } else {
+      Err(not_structural(call, params))
+    };
   }
 
+  Err(not_structural(call, params))
+}
+
+/// The diagnostic every failing arm shares.
+fn not_structural(call: &RecursiveCall, params: &[Identifier]) -> String {
   let args_str: Vec<String> = call.args.iter().map(|a| a.to_string()).collect();
   let params_str: Vec<&str> = params.iter().map(|p| p.as_str()).collect();
-  Err(format!(
+  format!(
     "Argument(s) ({}) are not structural subterms of parameter(s) ({})",
     args_str.join(", "),
     params_str.join(", ")
-  ))
+  )
 }
 
 /// Recursively walk a term body, checking all calls to any member of
@@ -855,6 +875,61 @@ mod tests {
     );
   }
 
+  /// `#[partial]` must exempt a NO-PARAMETER cycle, which is the parser-table
+  /// idiom: `lang/src/parser.mo`'s `decl_parsers`/`atom_parsers` are nullary
+  /// list-valued thunks whose alternatives reach back through the whole
+  /// grammar, so they sit in a genuine mutual cycle with nothing to measure.
+  ///
+  /// The exemption is tested BEFORE the nullary arm on purpose. The
+  /// self-hosted checker originally consulted `#[partial]` only inside its
+  /// measure ladder, which the nullary arm returns before, so the attribute
+  /// was silently unavailable to parameterless defs and `monad check lang`
+  /// reported `No recursive parameters found for 'decl_parsers'`. Both sides
+  /// carry this pin so the ORDER cannot drift again.
+  #[test]
+  fn test_partial_attr_exempts_a_nullary_cycle() {
+    let def = Def {
+      name: mpath(&["decl_parsers"]),
+      typ: Term::Hole,
+      term: crate::term::mpvar(mpath(&["decl_parsers"])),
+      type_constraints: vec![],
+      attributes: vec![crate::term::Attribute {
+        source_location: Default::default(),
+        name: id("partial"),
+        args: vec![],
+      }],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      result.is_ok(),
+      "#[partial] should exempt a nullary cycle: {}",
+      result.unwrap_err()
+    );
+  }
+
+  /// The negative control for the pin above: the SAME nullary cycle with no
+  /// attribute is still `NoRecursiveParams`, so the exemption is a written
+  /// claim rather than a hole for parameterless defs.
+  #[test]
+  fn test_unmarked_nullary_cycle_rejected() {
+    let def = Def {
+      name: mpath(&["decl_parsers"]),
+      typ: Term::Hole,
+      term: crate::term::mpvar(mpath(&["decl_parsers"])),
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      matches!(result, Err(TerminationError::NoRecursiveParams { .. })),
+      "an unmarked nullary cycle must be rejected, got {result:?}"
+    );
+  }
+
   /// `#[decreasing <measure>]` is the third exemption. The body here is the
   /// same bare self-call `test_infinite_loop_rejected` below rejects with no
   /// attribute, so this pins the attribute doing the work rather than the
@@ -887,6 +962,93 @@ mod tests {
       result.is_ok(),
       "#[decreasing x] should skip check: {}",
       result.unwrap_err()
+    );
+  }
+
+  /// **The T1 pin, host side.** `grow` decreases its SECOND argument while
+  /// growing its first, so it diverges. The rule before T1 recursed on the
+  /// remaining positions after a non-identity, non-subterm argument and
+  /// therefore accepted it; the size-change rule stops at the first position
+  /// that is not unchanged. Both checkers carry this pin
+  /// (`lang/src/termination.mo` has its term-level twin).
+  #[test]
+  fn test_call_that_grows_an_earlier_argument_rejected() {
+    let name = mpath(&["grow"]);
+    let ref_name = crate::term::mpvar(name.clone());
+
+    let zero_case = case(id("zero"), vec![], var("a"));
+    let succ_case = case(
+      id("succ"),
+      vec![id("b2")],
+      crate::term::app(
+        crate::term::app(
+          ref_name,
+          crate::term::app(crate::term::mpvar(mpath(&["Nat", "succ"])), var("a")),
+        ),
+        var("b2"),
+      ),
+    );
+
+    let body = lam(
+      param(id("a"), Term::Hole),
+      lam(
+        param(id("b"), Term::Hole),
+        crate::term::match_term(var("b"), vec![zero_case, succ_case]),
+      ),
+    );
+
+    let def = Def {
+      name,
+      typ: Term::Hole,
+      term: body,
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      result.is_err(),
+      "grow must fail: it decreases b while GROWING a, which is divergence"
+    );
+  }
+
+  /// The negative control: a position whose argument IS the parameter carries
+  /// no information, so a later position may still supply the decrease. Without
+  /// this arm every accumulator-style structural recursion would be rejected.
+  #[test]
+  fn test_decrease_at_a_later_position_passes() {
+    let name = mpath(&["f"]);
+    let ref_name = crate::term::mpvar(name.clone());
+
+    let z_case = case(id("z"), vec![], var("n"));
+    let s_case = case(
+      id("s"),
+      vec![id("m2")],
+      crate::term::app(crate::term::app(ref_name, var("n")), var("m2")),
+    );
+
+    let body = lam(
+      param(id("n"), Term::Hole),
+      lam(
+        param(id("m"), Term::Hole),
+        crate::term::match_term(var("m"), vec![z_case, s_case]),
+      ),
+    );
+
+    let def = Def {
+      name,
+      typ: Term::Hole,
+      term: body,
+      type_constraints: vec![],
+      attributes: vec![],
+      vis: Default::default(),
+    };
+
+    let result = check_termination(&def);
+    assert!(
+      result.is_ok(),
+      "position 1 is unchanged (identity) and position 2 decreases: {result:?}"
     );
   }
 

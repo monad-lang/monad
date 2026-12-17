@@ -238,7 +238,7 @@ pub def F64.round_to (x : F64) (digits : I64) : F64 :=
 // given base take `a` into that base's first bucket.
 
 /// `a * 2^k` for integer `k`, exactly.
-#[terminating]
+#[partial]
 pub def F64.ldexp (a : F64) (k : I64) : F64 :=
     if I64.beq k 0 then a
     else if I64.gt k 0 then F64.ldexp (F64.mul a 2.0) (I64.sub k 1)
@@ -246,7 +246,7 @@ pub def F64.ldexp (a : F64) (k : I64) : F64 :=
 
 /// The `k` for which `a / 2^k` lands in `[1, 2)`. `a` must be positive and
 /// finite.
-#[terminating]
+#[partial]
 pub def F64.halvings2 (a : F64) (k : I64) : I64 :=
     if F64.lt a 1.0 then F64.halvings2 (F64.mul a 2.0) (I64.sub k 1)
     else if F64.lt a 2.0 then k
@@ -254,7 +254,7 @@ pub def F64.halvings2 (a : F64) (k : I64) : I64 :=
 
 /// The `k` for which `a / 4^k` lands in `[1, 4)`. The even base is what
 /// lets `F64.sqrt` halve the count and stay exact.
-#[terminating]
+#[partial]
 pub def F64.halvings4 (a : F64) (k : I64) : I64 :=
     if F64.lt a 1.0 then F64.halvings4 (F64.mul a 4.0) (I64.sub k 1)
     else if F64.lt a 4.0 then k
@@ -262,7 +262,7 @@ pub def F64.halvings4 (a : F64) (k : I64) : I64 :=
 
 /// The `k` for which `a / 8^k` lands in `[1, 8)`. The cube root needs a
 /// base that is a cube, so that scaling the result back is exact.
-#[terminating]
+#[partial]
 pub def F64.halvings8 (a : F64) (k : I64) : I64 :=
     if F64.lt a 1.0 then F64.halvings8 (F64.mul a 8.0) (I64.sub k 1)
     else if F64.lt a 8.0 then k
@@ -293,7 +293,7 @@ pub def F64.sqrt (a : F64) : F64 :=
 /// of two of the root. The iteration is quadratic, so six steps reach an
 /// ulp; the two extra polish the fixed point, which is what turns "within
 /// an ulp" into "exactly right" for a perfect square.
-#[terminating]
+#[partial]
 def F64.newton_root (m : F64) (x : F64) (n : I64) : F64 :=
     if I64.beq n 8 then x
     else F64.newton_root m (F64.mul (F64.add x (F64.div m x)) 0.5) (I64.add n 1)
@@ -323,7 +323,7 @@ def F64.seed_cbrt (m : F64) : F64 :=
     else 3.0
 
 /// Cubically-convergent Newton steps for `cbrt m`: `x <- (2x + m/x^2)/3`.
-#[terminating]
+#[partial]
 def F64.newton_cbrt (m : F64) (x : F64) (n : I64) : F64 :=
     if I64.beq n 12 then x
     else
@@ -383,7 +383,7 @@ pub def I64.clamp (lo : I64) (hi : I64) (a : I64) : I64 :=
 
 /// Greatest common divisor, always non-negative: `I64.gcd a 0` is
 /// `I64.abs a`, and `I64.gcd 0 0` is 0.
-#[terminating]
+#[partial]
 pub def I64.gcd (a : I64) (b : I64) : I64 :=
     if I64.beq b 0 then I64.abs a else I64.gcd b (I64.rem a b)
 
@@ -397,12 +397,12 @@ pub def I64.lcm (a : I64) (b : I64) : I64 :=
 /// Integer exponentiation by squaring. A negative exponent answers 0,
 /// since there is no rational result to give; `I64.pow a 0` is 1 for every
 /// `a`, zero included.
-#[terminating]
+#[partial]
 pub def I64.pow (base : I64) (n : I64) : I64 :=
     if I64.lt n 0 then 0 else I64.pow_go base n 1
 
 /// The squaring loop of `I64.pow`.
-#[terminating]
+#[partial]
 def I64.pow_go (base : I64) (n : I64) (acc : I64) : I64 :=
     if I64.beq n 0 then acc
     else if I64.beq (I64.rem n 2) 0 then I64.pow_go (I64.mul base base) (I64.div n 2) acc
@@ -434,14 +434,14 @@ pub def F64.exp_pos (a : F64) : F64 :=
         F64.square_n (F64.exp_series m 0 20 1.0 1.0) k
 
 /// How many halvings take positive `a` below 1.
-#[terminating]
+#[partial]
 def F64.halvings_exp (a : F64) (k : I64) : I64 :=
     if F64.lt a 1.0 then k else F64.halvings_exp (F64.mul a 0.5) (I64.add k 1)
 
 /// The Taylor series for `e ^ m`. `acc` is the running sum, `term` the
 /// term just added and `i` its index, so one step is `term <- term * m /
 /// (i+1)` -- one multiply and one divide, with no factorial of its own.
-#[terminating]
+#[partial]
 def F64.exp_series (m : F64) (i : I64) (n : I64) (acc : F64) (term : F64) : F64 :=
     if I64.beq i n then acc
     else
@@ -449,7 +449,7 @@ def F64.exp_series (m : F64) (i : I64) (n : I64) (acc : F64) (term : F64) : F64 
         F64.exp_series m (I64.add i 1) n (F64.add acc next) next
 
 /// `x` squared `k` times, a `k` below 1 meaning "unchanged".
-#[terminating]
+#[partial]
 pub def F64.square_n (x : F64) (k : I64) : F64 :=
     if I64.lt k 1 then x else F64.square_n (F64.mul x x) (I64.sub k 1)
 
@@ -487,7 +487,7 @@ pub def F64.ln (a : F64) : F64 :=
 /// The `atanh` series, `sum z^(2i+1)/(2i+1)`: `term` is `z^(2i+1)`, `acc`
 /// already includes it, and each step multiplies by `zsq` and divides by
 /// the next odd index.
-#[terminating]
+#[partial]
 def F64.ln_series (z : F64) (zsq : F64) (i : I64) (n : I64) (acc : F64) (term : F64) : F64 :=
     if I64.beq i n then acc
     else
@@ -525,7 +525,7 @@ pub def F64.pow (base : F64) (n : I64) : F64 :=
     else F64.pow_go base n 1.0
 
 /// The squaring loop of `F64.pow`.
-#[terminating]
+#[partial]
 def F64.pow_go (base : F64) (n : I64) (acc : F64) : F64 :=
     if I64.beq n 0 then acc
     else if I64.beq (I64.rem n 2) 0 then F64.pow_go (F64.mul base base) (I64.div n 2) acc
@@ -573,7 +573,7 @@ pub def F64.sin (a : F64) : F64 :=
 /// The sine series, `sum (-1)^i m^(2i+1)/(2i+1)!`. `term` is the previous
 /// term (starting at `m`, i.e. `i = 0`), `acc` the running sum, and one
 /// step is the classic recurrence `-term * m^2 / ((2i+2)(2i+3))`.
-#[terminating]
+#[partial]
 def F64.sin_series (m : F64) (msq : F64) (i : I64) (n : I64) (acc : F64) (term : F64) : F64 :=
     if I64.beq i n then acc
     else
@@ -622,7 +622,7 @@ pub def F64.atan (a : F64) : F64 :=
 /// reciprocal identity `atan a = pi/2 - atan (1/a)`; and in between the
 /// halving identity `atan a = 2 atan (a / (1 + sqrt (1 + a^2)))`, which
 /// takes `[0.5, 1]` straight down to at most 1/3.
-#[terminating]
+#[partial]
 def F64.atan_pos (a : F64) : F64 :=
     if F64.lt a 0.5 then F64.atan_series a (F64.mul a a) 0 40 a a
     // `atan a = pi/2 - atan (1/a)` above 1. The halving identity below
@@ -637,7 +637,7 @@ def F64.atan_pos (a : F64) : F64 :=
 
 /// `sum (-1)^i z^(2i+1)/(2i+1)`, alternating in place: the sign follows
 /// the index's parity, so no carried sign is needed.
-#[terminating]
+#[partial]
 def F64.atan_series (z : F64) (zsq : F64) (i : I64) (n : I64) (acc : F64) (term : F64) : F64 :=
     if I64.beq i n then acc
     else if F64.is_zero term then acc

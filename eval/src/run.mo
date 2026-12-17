@@ -15,6 +15,7 @@
 
 use lang::types {
     AffineMode, Decl, Def, Identifier, LocalScope, ModulePath, NamePath, Scope, Term,
+    TerminationMode,
     show_name_path,
 }
 use lang::module {
@@ -52,6 +53,7 @@ pub struct EvalOptions {
     fuel : I64, // -1 unlimited
     depth_limit : I64, // -1 unlimited
     affine : AffineMode,
+    termination : TerminationMode,
     label : String, // diagnostics path ("scratchpad.mo", "repl.mo", ...)
     verbose : Bool,
     want_type : Bool, // compute the type-directed value/type renderings
@@ -131,9 +133,9 @@ def elaborated_decls_legacy (em : ElaboratedModules) : List Decl :=
 /// step needs exactly this (no lowering, no evaluation) to decide whether
 /// an entry joins the session.
 pub def Eval.check_elaborated (em : ElaboratedModules) (affine : AffineMode)
-    (label : String) (verbose : Bool) : IO EvalCheck := do {
+    (termination : TerminationMode) (label : String) (verbose : Bool) : IO EvalCheck := do {
     let locals : LocalScope := empty_locals;
-    let diags <- check_module_with_scope_classified affine em.scope (target_decls_legacy em)
+    let diags <- check_module_with_scope_classified affine termination em.scope (target_decls_legacy em)
         locals (Option.some label) verbose;
     let out : EvalCheck :=
         { errors := CheckDiagnostics.errors diags,
@@ -146,23 +148,23 @@ pub def Eval.check_elaborated (em : ElaboratedModules) (affine : AffineMode)
 pub def Eval.run_elaborated (em : ElaboratedModules) (o : EvalOptions)
     (t : EvalTarget) : IO (Result EvalFailure EvalSuccess) :=
     match o {
-        { fuel, depth_limit, affine, label, verbose, want_type, require_entry } =>
-            run_target em fuel depth_limit affine label verbose want_type require_entry t,
+        { fuel, depth_limit, affine, termination, label, verbose, want_type, require_entry } =>
+            run_target em fuel depth_limit affine termination label verbose want_type require_entry t,
     }
 
 def run_target (em : ElaboratedModules) (fuel : I64) (depth_limit : I64)
-    (affine : AffineMode) (label : String) (verbose : Bool) (want_type : Bool)
+    (affine : AffineMode) (termination : TerminationMode) (label : String) (verbose : Bool) (want_type : Bool)
     (require_entry : Bool) (t : EvalTarget) : IO (Result EvalFailure EvalSuccess) :=
     match t {
         { root, context_path } =>
-            run_checked em fuel depth_limit affine label verbose want_type require_entry root context_path,
+            run_checked em fuel depth_limit affine termination label verbose want_type require_entry root context_path,
     }
 
 def run_checked (em : ElaboratedModules) (fuel : I64) (depth_limit : I64)
-    (affine : AffineMode) (label : String) (verbose : Bool) (want_type : Bool)
+    (affine : AffineMode) (termination : TerminationMode) (label : String) (verbose : Bool) (want_type : Bool)
     (require_entry : Bool) (root : String) (context_path : ModulePath)
     : IO (Result EvalFailure EvalSuccess) := do {
-    let checked <- Eval.check_elaborated em affine label verbose;
+    let checked <- Eval.check_elaborated em affine termination label verbose;
     match checked.errors {
         List.cons first rest =>
             IO.pure (Result.err
@@ -295,17 +297,17 @@ def render_success (scope : Scope) (v : Value) (typ : Term) (want_type : Bool)
 pub def Eval.type_of (em : ElaboratedModules) (o : EvalOptions) (t : EvalTarget)
     : IO (Result EvalFailure String) :=
     match o {
-        { affine, label, verbose, .. } =>
-            type_of_target em affine label verbose t,
+        { affine, termination, label, verbose, .. } =>
+            type_of_target em affine termination label verbose t,
     }
 
-def type_of_target (em : ElaboratedModules) (affine : AffineMode)
+def type_of_target (em : ElaboratedModules) (affine : AffineMode) (termination : TerminationMode)
     (label : String) (verbose : Bool) (t : EvalTarget)
     : IO (Result EvalFailure String) :=
     match t {
         { root, .. } =>
             do {
-                let checked <- Eval.check_elaborated em affine label verbose;
+                let checked <- Eval.check_elaborated em affine termination label verbose;
                 match checked.errors {
                     List.cons first rest =>
                         IO.pure (Result.err

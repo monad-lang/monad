@@ -542,6 +542,7 @@ def apply_open_filter (acc : ScopeData) (module_ : ModulePath) (path : NamePath)
         OpenFilter.open_only names => apply_open_names acc module_ path names
     }
 
+#[terminating names]
 def apply_open_names (acc : ScopeData) (module_ : ModulePath) (path : NamePath) (names : List Identifier) : ScopeData :=
     match names {
         List.empty => acc,
@@ -557,12 +558,14 @@ def apply_use_filter (acc : ScopeData) (path : ModulePath) (filter : UseFilter) 
         UseFilter.use_items items => apply_use_items acc path items
     }
 
+#[terminating items]
 def apply_use_items (acc : ScopeData) (path : ModulePath) (items : List UseItem) : ScopeData :=
     match items {
         List.empty => acc,
         List.cons item rest => apply_use_items (apply_use_item acc path item) path rest
     }
 
+#[terminating item]
 def apply_use_item (acc : ScopeData) (path : ModulePath) (item : UseItem) : ScopeData :=
     match item {
         UseItem.use_name n => alias_def acc (npath_extend (npath_of path) n) n,
@@ -1000,6 +1003,7 @@ def build_scope_inductive (ind : Inductive) (path : ModulePath) (acc : ScopeData
 def add_constructors_as_defs (acc : ScopeData) (cns : List InductConstructor) (path : ModulePath) (vis : Visibility) : ScopeData :=
     add_constructors_go acc cns path vis
 
+#[terminating cns]
 def add_constructors_go (acc : ScopeData) (cns : List InductConstructor) (path : ModulePath) (vis : Visibility) : ScopeData :=
     match cns {
         List.empty => acc,
@@ -1144,6 +1148,7 @@ def dict_field_params (names : List Identifier) : List Param :=
 def add_class_methods (acc : ScopeData) (methods : List ClassDef) (cls_np : NamePath) : ScopeData :=
     add_methods_go acc methods cls_np
 
+#[terminating methods]
 def add_methods_go (acc : ScopeData) (methods : List ClassDef) (cls_np : NamePath) : ScopeData :=
     match methods {
         List.empty => acc,
@@ -2199,6 +2204,7 @@ def scope_def_visible_to (consumer : ModulePath) (d : ScopeDef) : Bool :=
         _ => true
     }
 
+#[terminating defs]
 def add_module_defs (acc : ScopeData) (consumer : ModulePath) (defs : List ScopeDef) : ScopeData :=
     match defs {
         List.empty => acc,
@@ -2210,6 +2216,7 @@ def add_module_defs (acc : ScopeData) (consumer : ModulePath) (defs : List Scope
             else add_module_defs acc consumer rest
     }
 
+#[terminating inds]
 def add_module_inductives (acc : ScopeData) (inds : List Inductive) : ScopeData :=
     match inds {
         List.empty => acc,
@@ -2218,6 +2225,7 @@ def add_module_inductives (acc : ScopeData) (inds : List Inductive) : ScopeData 
             add_module_inductives new_acc rest
     }
 
+#[terminating insts]
 def add_module_instances (acc : ScopeData) (insts : List ScopeInstance) : ScopeData :=
     match insts {
         List.empty => acc,
@@ -3348,6 +3356,7 @@ def resolve_open_alias_match_cases_s (names : HashMap String String) (bound : Li
                 (resolve_open_alias_match_cases_s names bound rest),
     }
 
+#[partial]
 def resolve_open_alias_match_case_s (names : HashMap String String) (bound : List String)
     (c : SMatchCase) : SMatchCase :=
     match c {

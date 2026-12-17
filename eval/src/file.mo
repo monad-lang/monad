@@ -3,9 +3,9 @@
 // tool print. Kept in its own module (not `lib::run`) so the wasm engine
 // never reaches the disk loader: `/try` imports `eval::run` directly.
 
-use lang::mote {Mote.affine_mode_of_path}
-use lang::module {elaborate_loaded_modules}
-use lang::types {Identifier, ModulePath}
+use lang::mote {Mote.policy_of_path}
+use lang::module {ElaboratedModules, elaborate_loaded_modules}
+use lang::types {AffineMode, Identifier, ModulePath, TerminationMode}
 use std::list {List.intercalate}
 use lib::run {
     EvalBenchProgram, EvalFailure, EvalOptions, EvalStage, EvalTarget,
@@ -33,10 +33,24 @@ pub def Eval.run_file_limited (fuel : I64) (depth_limit : I64) (file_path : Stri
                 (String.concat "FAILED at stage: load (could not load dependencies: "
                     (String.concat e ")"))),
         Result.ok em => do {
-            let mode <- Mote.affine_mode_of_path (Path.unsafe file_path);
+            let policies <- Mote.policy_of_path (Path.unsafe file_path);
+            run_elaborated_main em policies fuel depth_limit file_path verbose;
+        },
+    }
+}
+
+/// The `Result.ok` half of `Eval.run_file_limited`, split out so the policy
+/// `Pair` is destructured in a DEF body rather than as a `match` arm inside a
+/// `do` block (a shape the checker handles badly).
+def run_elaborated_main (em : ElaboratedModules) (policies : Pair AffineMode TerminationMode)
+    (fuel : I64) (depth_limit : I64) (file_path : String) (verbose : Bool)
+    : IO (Result String String) :=
+    match policies {
+        Pair.pair mode term_mode => do {
             let options : EvalOptions :=
-                { fuel := fuel, depth_limit := depth_limit, affine := mode, label := file_path,
-                    verbose := verbose, want_type := false, require_entry := false };
+                { fuel := fuel, depth_limit := depth_limit, affine := mode,
+                    termination := term_mode, label := file_path, verbose := verbose,
+                    want_type := false, require_entry := false };
             let target : EvalTarget :=
                 { root := "main", context_path := ModulePath.mk [Identifier.id "main"] };
             let r <- Eval.run_elaborated em options target;
@@ -49,7 +63,6 @@ pub def Eval.run_file_limited (fuel : I64) (depth_limit : I64) (file_path : Stri
             }
         },
     }
-}
 
 /// Load `file_path` and lower `root` without evaluating it, so a benchmark
 /// can time `lang::core_eval.eval` with the load/typecheck/elaborate/lower

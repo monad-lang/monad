@@ -291,6 +291,7 @@ pub def surface_terms_to_legacy (ts : List Surface) : List Term :=
 /// twin of `lang::types.field_access_chain`. Kept identical to the original
 /// on purpose: it must embed to the same term, and the checker's own caller
 /// keeps the `Term` version until S6.
+#[terminating fields]
 pub def s_field_access_chain (scrutinee : Surface) (fields : List Identifier) : Surface :=
     match fields {
         List.empty => scrutinee,

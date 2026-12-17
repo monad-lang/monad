@@ -330,10 +330,13 @@ def whnf_go (fuel : I64) (scope : Scope) (locals : LocalScope) (t0 : Term) : Ter
         //     alone never unfolds it;
         //   - a literal `Nat.add`/`sub`/`mul` application to its result,
         //     whatever body the def has. Without this, delta-unfolding the
-        //     Peano body costs O(n) fuel per limb (against `whnf_fuel`), and
-        //     a body delegating to `BigNat` under the `bignat` feature does
-        //     not reduce at all -- which is what made `Slice`'s
-        //     `Nat.sub n k` index stop being a literal.
+        //     Peano body costs O(n) fuel per limb (against `whnf_fuel`). A
+        //     body that delegates to a different representation does not
+        //     reduce at all -- `Nat.add` was one from 2026-12-11 to
+        //     2026-12-16, which is what made `Slice`'s `Nat.sub n k` index
+        //     stop being a literal and took `monad check proofs` red
+        //     (ISSUE-19). This step is why literal `Nat` arithmetic survives
+        //     a body change at all.
         //
         // Both live behind one helper so this call site stays a single
         // `match`: a second one here re-indented `whnf_go`'s arms past 120

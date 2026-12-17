@@ -75,7 +75,7 @@ pub def Linked.from_list (xs : List A) : Link A :=
         List.cons x rest => from_list_then x rest,
     }
 
-#[terminating]
+#[partial]
 def from_list_then (x : A) (rest : List A) : Link A :=
     let tail := Linked.from_list rest in
     let s := Slot.new (Pair.pair x tail) in
@@ -91,7 +91,7 @@ pub def Linked.to_list (l : Link A) : List A :=
         Link.node s => to_list_node s,
     }
 
-#[terminating]
+#[partial]
 def to_list_node (s : Slot Full (Pair A (Link A))) : List A :=
     let p := Slot.take s in
     match p {
@@ -103,7 +103,7 @@ def to_list_arm (payload : Pair A (Link A)) (empty : Slot Empty (Pair A (Link A)
         Pair.pair x rest => to_list_free x rest empty,
     }
 
-#[terminating]
+#[partial]
 def to_list_free (x : A) (rest : Link A) (empty : Slot Empty (Pair A (Link A))) : List A :=
     let _ := Slot.free empty in
     let xs := Linked.to_list rest in
@@ -117,7 +117,7 @@ pub def Linked.length (l : Link A) : I64 :=
         Link.node s => length_node s,
     }
 
-#[terminating]
+#[partial]
 def length_node (s : Slot Full (Pair A (Link A))) : I64 :=
     let p := Slot.take s in
     match p {
@@ -129,7 +129,7 @@ def length_arm (payload : Pair A (Link A)) (empty : Slot Empty (Pair A (Link A))
         Pair.pair _ rest => length_free rest empty,
     }
 
-#[terminating]
+#[partial]
 def length_free (rest : Link A) (empty : Slot Empty (Pair A (Link A))) : I64 :=
     let _ := Slot.free empty in
     let n := Linked.length rest in
@@ -149,7 +149,7 @@ def Linked.reverse_go (cur : Link A) (acc : Link A) : Link A :=
         Link.node s => reverse_node s acc,
     }
 
-#[terminating]
+#[partial]
 def reverse_node (s : Slot Full (Pair A (Link A))) (acc : Link A) : Link A :=
     let p := Slot.take s in
     match p {
@@ -163,7 +163,7 @@ def reverse_arm (payload : Pair A (Link A)) (empty : Slot Empty (Pair A (Link A)
 
 /// The swap: `rest` becomes the cursor, and the handle just emptied is filled
 /// with this node's element pointing at the accumulated list.
-#[terminating]
+#[partial]
 def reverse_relink (x : A) (rest : Link A) (empty : Slot Empty (Pair A (Link A))) (acc : Link A) : Link A :=
     let back := Slot.fill empty (Pair.pair x acc) in
     Linked.reverse_go rest (Link.node back)

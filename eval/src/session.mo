@@ -13,7 +13,7 @@
 // filesystem walk resolves it exactly as `monad check` would.
 
 use std::path {Path}
-use lang::types {AffineMode, Identifier, ModulePath}
+use lang::types {AffineMode, Identifier, ModulePath, TerminationMode}
 use lang::surface {DeclS}
 use lang::module {
     ModuleInfo, ModuleInfoCache, elaborate_loaded_modules_from_main,
@@ -228,7 +228,7 @@ def step_decls (s : EvalSession) (candidate : String) (decls : List DeclS)
                     },
                     Result.ok em => do {
                         let checked <- Eval.check_elaborated em (mode_of affine_warn)
-                            file_path false;
+                            TerminationMode.termination_warn file_path false;
                         match checked.errors {
                             List.cons first rest => do {
                                 let s2 : EvalSession := { s with cache := ec.cache };
@@ -275,7 +275,9 @@ def step_expr (s : EvalSession) (candidate : String) (decls : List DeclS)
                             Result.ok em => do {
                                 let options : EvalOptions :=
                                     { fuel := -1, depth_limit := -1,
-                                        affine := mode_of affine_warn, label := file_path,
+                                        affine := mode_of affine_warn,
+                                        termination := TerminationMode.termination_warn,
+                                        label := file_path,
                                         verbose := false, want_type := true,
                                         require_entry := true };
                                 let target : EvalTarget :=
@@ -329,7 +331,9 @@ def step_type (s : EvalSession) (candidate : String) (decls : List DeclS)
                             Result.ok em => do {
                                 let options : EvalOptions :=
                                     { fuel := -1, depth_limit := -1,
-                                        affine := mode_of affine_warn, label := file_path,
+                                        affine := mode_of affine_warn,
+                                        termination := TerminationMode.termination_warn,
+                                        label := file_path,
                                         verbose := false, want_type := false,
                                         require_entry := true };
                                 let target : EvalTarget :=

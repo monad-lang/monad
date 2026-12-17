@@ -1,7 +1,8 @@
-/// Pins on `Nat`'s DEFINITIONAL equations -- the property `bignat` broke.
+/// Pins on `Nat`'s DEFINITIONAL equations -- the property a `BigNat`-delegating
+/// body broke.
 ///
 /// This file exists because of a regression that no existing gate could see.
-/// On 2026-12-11 `bignat` became a default feature and redefined `Nat.add` (and
+/// On 2026-12-11 a `bignat` feature became default and redefined `Nat.add` (and
 /// `sub`/`mul`) as `nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))`. A
 /// delegating body cannot step while an argument is a VARIABLE, so every `Nat`
 /// equation about a variable stopped converting, and `monad check proofs` went
@@ -10,6 +11,11 @@
 /// (which sweeps `init/`) reads the proof corpus, so the breakage sat outside
 /// every measurement the flipping commit took. ISSUE-19 in
 /// `plans/type-system/type-system-program.md`.
+///
+/// The flag is gone (2026-12-16): `BigNat` is `Nat`'s efficient BACKEND, and
+/// backend substitution belongs in the REPRESENTATION, never in a definition's
+/// body. These pins are what says so, and they are ungated -- there is no second
+/// `Nat` they could be turned off for.
 ///
 /// WHAT IS PINNED, and why in this shape. Each case below is a `Path` whose
 /// proof is `refl`, i.e. it asserts that the two sides are DEFINITIONALLY EQUAL

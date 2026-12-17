@@ -1333,6 +1333,7 @@ def view_push (v : Bool) (e : ViewEnv) : ViewEnv :=
 def view_lookup (idx : I64) (e : ViewEnv) : Bool :=
     if I64.lt idx 0 then false else view_lookup_go idx e.flags
 
+#[terminating flags]
 def view_lookup_go (idx : I64) (flags : List Bool) : Bool :=
     match flags {
         List.empty => false,

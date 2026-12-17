@@ -1,14 +1,31 @@
-/// `BigNat` -- an arbitrary-precision natural number in pure Monad.
+/// `BigNat` -- `Nat`'s efficient BACKEND: arbitrary-precision arithmetic in pure
+/// Monad.
 ///
 /// ## Why this exists
 ///
 /// `Nat` is unary Peano (`zero | succ n`). That is the right *type* -- it is
 /// what makes `Vec (len : Nat) A` and `Lt` work, and what a `match` on an
-/// index means -- but it is the wrong *representation*: `Nat.of_i64 1000`
-/// allocates a thousand constructor nodes, and `Nat.add` walks all of them.
-/// `plans/implementations/true-numeric-types.md` Phase 5 asks for an
-/// efficient `Nat`; this module is the arithmetic engine that plan needs,
-/// written in Monad rather than in Rust or C.
+/// index means -- and its Peano BODIES are the definition: they step on a
+/// variable, which is what makes `Nat`'s equations definitional and the
+/// inductions in `proofs/src/nat.mo` work. What unary Peano is wrong for is the
+/// *representation*: `Nat.of_i64 1000` allocates a thousand constructor nodes,
+/// and `Nat.add` walks all of them.
+///
+/// This module is that representation's arithmetic engine, written in Monad
+/// rather than in Rust or C: the same numbers over `U64` limbs.
+/// `plans/implementations/efficient-nat-string-bytearray.md` Phase 5 wires it in
+/// as `Nat`'s runtime representation (`#[repr(BigNat)]`), at which point a `Nat`
+/// VALUE stops being a `succ` chain and these operations stop being a separate
+/// code path.
+///
+/// **It is not an alternative `Nat`, and nothing here should ever be used to
+/// REDEFINE a `Nat` operation's body.** Doing that from 2026-12-11 to 2026-12-16
+/// (`Nat.add a b := nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))`) made
+/// every `Nat` equation about a variable stop being definitional, because a
+/// delegating body cannot step on a variable, and `monad check proofs` went red;
+/// ISSUE-19. Backend substitution belongs in the representation, never in a
+/// definition. `init/src/nat_backend_tests.mo` holds this module to the
+/// definition.
 ///
 /// ## Why pure Monad and not a `#[repr]` annotation
 ///
@@ -60,7 +77,6 @@ def big_of_limb (l : U64) : BigNat :=
 // invariant ("no high-order zero limbs") holds by construction.
 
 /// Drop leading zero limbs from a MOST-significant-first list.
-#[terminating]
 def big_strip (limbs : List U64) : List U64 :=
     match limbs {
         List.empty => List.empty,
@@ -83,7 +99,7 @@ def big_norm (limbs : List U64) : BigNat :=
 /// The number of significant limbs: 0 for zero, more otherwise. This is
 /// the bignum analogue of a digit count and the first question `cmp` and
 /// `sub` both ask.
-#[terminating]
+#[terminating rest]
 def big_limb_count_go (n : I64) (rest : List U64) : I64 :=
     match rest {
         List.empty => n,
@@ -129,7 +145,6 @@ def big_canon (limbs : List U64) : List U64 :=
     List.reverse (big_strip (List.reverse limbs))
 
 /// Compare two MOST-significant-first limb lists of EQUAL length.
-#[terminating]
 def big_cmp_be (a : List U64) (b : List U64) : I64 :=
     match a {
         List.empty => 0,
@@ -211,7 +226,6 @@ def u64_mul_wide (a : U64) (b : U64) : Pair U64 U64 :=
         (U64.add (U64.mul mid_c (U64.shl 1u64 32u64)) mid2_c)) in
     Pair.pair hi lo
 
-#[terminating]
 def big_add_go (a : List U64) (b : List U64) (carry : U64) (acc : List U64) : List U64 :=
     match a {
         List.empty => big_add_b_only b carry acc,
@@ -231,7 +245,6 @@ def big_add_go (a : List U64) (b : List U64) (carry : U64) (acc : List U64) : Li
 /// The accumulator is MOST-significant-first, so consing each computed limb
 /// as we ascend leaves the final carry at the front, which is where the
 /// highest limb belongs.
-#[terminating]
 def big_add_a_tail (a : List U64) (carry : U64) (acc : List U64) : List U64 :=
     match a {
         List.empty => if U64.beq carry 0u64 then acc else List.cons carry acc,
@@ -243,7 +256,6 @@ def big_add_a_tail (a : List U64) (carry : U64) (acc : List U64) : List U64 :=
 
 /// The same for `b` when `a` is spent. Split out so every recursion above
 /// is structural in `a`.
-#[terminating]
 def big_add_b_only (b : List U64) (carry : U64) (acc : List U64) : List U64 :=
     match b {
         List.empty => if U64.beq carry 0u64 then acc else List.cons carry acc,
@@ -266,7 +278,6 @@ pub def BigNat.add (a : BigNat) (b : BigNat) : BigNat :=
 // :561 returns `zero` when the subtrahend is larger), so a `Nat` wired to
 // this keeps its current behaviour.
 
-#[terminating]
 def big_sub_go (a : List U64) (b : List U64) (borrow : U64) (acc : List U64) : List U64 :=
     match a {
         // `a` is exhausted. A borrow still owed here would mean `a < b`,
@@ -289,7 +300,6 @@ def big_sub_go (a : List U64) (b : List U64) (borrow : U64) (acc : List U64) : L
 
 /// Propagate a borrow through the remaining limbs of `a`, with `b` spent.
 /// Split out so `big_sub_go`'s own recursion stays structural in `a`.
-#[terminating]
 def big_sub_a_tail (a : List U64) (borrow : U64) (acc : List U64) : List U64 :=
     match a {
         List.empty => acc,
@@ -321,7 +331,6 @@ def BigNat.sub (a : BigNat) (b : BigNat) : BigNat :=
 /// `x * m` for one limb `m`. Walks `limbs` least-significant first and
 /// conses each product limb, so the accumulator comes out MOST-significant
 /// first; `big_mul_small` reverses it back.
-#[terminating]
 def big_mul_small_rev (limbs : List U64) (m : U64) (carry : U64) (acc : List U64) : List U64 :=
     match limbs {
         List.empty => if U64.beq carry 0u64 then acc else List.cons carry acc,
@@ -347,7 +356,7 @@ pub def BigNat.mul_small (x : BigNat) (m : U64) : BigNat :=
     }
 
 /// `n` zero limbs.
-#[terminating]
+#[partial]
 def big_zeros (n : I64) (acc : List U64) : List U64 :=
     if I64.lt n 1 then acc else big_zeros (I64.sub n 1) (List.cons 0u64 acc)
 
@@ -369,7 +378,7 @@ def big_add_shifted_le (y : List U64) (x : List U64) (shift : I64) : List U64 :=
 /// Schoolbook multiply. Walks `b`'s limbs little-endian; each partial
 /// product is a single-limb multiply of the whole of `a`, shifted up by
 /// the position of that limb in `b`, and added into the accumulator.
-#[terminating]
+#[terminating b]
 def big_mul_go (acc : List U64) (a : List U64) (b : List U64) (shift : I64) : List U64 :=
     match b {
         List.empty => acc,
@@ -436,7 +445,6 @@ pub def BigNat.mul10_add (x : BigNat) (d : U64) : BigNat :=
 // pattern `big_mul_go` uses.
 
 /// The limb at little-endian index `i`, or zero past the top.
-#[terminating]
 def big_limb_at (limbs : List U64) (i : I64) : U64 :=
     match limbs {
         List.empty => 0u64,
@@ -454,7 +462,7 @@ def big_double_add (r : BigNat) (bit : U64) : BigNat :=
 
 /// The bit loop. `bi` counts DOWN from the dividend's top bit, so the
 /// dividend, the quotient and the remainder are all read high-to-low.
-#[terminating]
+#[partial]
 def big_divmod_bits (a : BigNat) (d : BigNat) (bi : I64) (q : BigNat) (r : BigNat)
     : Pair BigNat BigNat :=
     if I64.lt bi 0
@@ -495,7 +503,6 @@ pub def BigNat.mod (a : BigNat) (b : BigNat) : BigNat :=
 /// Divide by a SMALL divisor (`m` at most 2^32), returning
 /// `(remainder, quotient)`. The input and output are most-significant
 /// first; `acc` is built with cons and reversed by the caller.
-#[terminating]
 def big_divmod_small_be (limbs : List U64) (m : U64) (rem : U64) (acc : List U64) : Pair U64 (List U64) :=
     match limbs {
         List.empty => Pair.pair rem acc,
@@ -522,7 +529,7 @@ def big_divmod_small (limbs : List U64) (m : U64) : Pair U64 (List U64) :=
 /// Peel decimal digits from the low end. `q` is used for the emptiness
 /// test and for the recursion, so it goes through `Shared`: it is read, not
 /// consumed, and the affine rule would otherwise count two uses.
-#[terminating]
+#[partial]
 def big_to_string_go (done : Bool) (limbs : List U64) (acc : String) (any : Bool) : String :=
     if done
     then (if any then acc else "0")
@@ -548,7 +555,7 @@ pub def BigNat.of_string (s : String) : Option BigNat :=
     if I64.beq n 0 then Option.none
     else big_of_string_go s 0 n BigNat.zero
 
-#[terminating]
+#[partial]
 def big_of_string_go (s : String) (i : I64) (n : I64) (acc : BigNat) : Option BigNat :=
     if Bool.not (I64.lt i n)
     then Option.some acc

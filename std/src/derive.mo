@@ -213,6 +213,7 @@ defmacro derive_debug T := decls {
 /// just threads a running `I64` index through an `List.map`-like walk, so
 /// each per-pair handler decides its own behaviour from `i`/`j` directly
 /// (no separate "diff" callback needed).
+#[terminating ctors]
 def map_indexed_ctor_arms (i_start : I64) (f : I64 -> CtorInfo -> MetaMatchArm) (ctors : List CtorInfo) : List MetaMatchArm :=
     match ctors {
         empty => List.empty,
@@ -417,6 +418,7 @@ def fresh_go (candidate : String) (taken : List String) (fuel : I64) : String :=
 def fresh_against (candidate : String) (taken : List String) : String :=
     fresh_go candidate taken 16
 
+#[terminating fields]
 def copy_names_for (i : I64) (taken : List String) (fields : List FieldInfo) : List CopyNames :=
     match fields {
         List.empty => List.empty,

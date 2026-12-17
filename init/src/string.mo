@@ -115,7 +115,6 @@ pub def String.from_list (bytes : List U8) : String
 // `.mo` implementations of hot paths like this one).
 
 /// djb2 hash: hash = hash * 33 + byte
-#[terminating]
 def String.hash_bytes_selfhosted (bytes : List U8) (acc : U64) : U64 :=
     match bytes {
         List.empty => acc,
@@ -218,7 +217,7 @@ pub def String.ends_with (s : String) (suffix : String) : Bool :=
 
 // ── Repetition ──
 
-#[terminating]
+#[partial]
 pub def String.repeat (s : String) (n : I64) : String :=
     if I64.beq n 0
     then ""
@@ -249,7 +248,7 @@ def utf8_lead_width (b : U8) : I64 :=
 ///
 /// `#[terminating]`: the recursion descends through the NATIVE
 /// `String.drop`, which the termination checker cannot see through.
-#[terminating]
+#[partial]
 def contains_from (s : String) (sub : String) : Bool :=
     if String.starts_with sub s then true
     else match String.get s 0 {
@@ -263,7 +262,7 @@ pub def String.contains (s : String) (sub : String) : Bool :=
 /// `contains_from` with a character counter: the CODEPOINT index of the
 /// first occurrence. Same character-at-a-time walk, so the answer never
 /// lands inside a multi-byte character.
-#[terminating]
+#[partial]
 def index_of_codepoints (s : String) (sub : String) (at : I64) : Option I64 :=
     if String.starts_with sub s then Option.some at
     else match String.get s 0 {
@@ -284,7 +283,7 @@ pub def String.index_of (s : String) (sub : String) : Option I64 :=
 // scan steps by UTF-8 character so a needle is never matched from inside a
 // multi-byte character.
 
-#[terminating]
+#[partial]
 def byte_index_of_from (s : String) (sub : String) (offset : I64) : Option I64 :=
     if String.starts_with sub s then Option.some offset
     else match String.get s 0 {
@@ -300,7 +299,7 @@ def byte_index_of_from (s : String) (sub : String) (offset : I64) : Option I64 :
 pub def String.byte_index_of (s : String) (sub : String) : Option I64 :=
     if String.is_empty sub then Option.some 0i64 else byte_index_of_from s sub 0i64
 
-#[terminating]
+#[partial]
 def count_from (s : String) (sub : String) (n : I64) : I64 :=
     match String.byte_index_of s sub {
         Option.none => n,
@@ -313,7 +312,7 @@ def count_from (s : String) (sub : String) (n : I64) : I64 :=
 pub def String.count (s : String) (sub : String) : I64 :=
     if String.is_empty sub then 0i64 else count_from s sub 0i64
 
-#[terminating]
+#[partial]
 def split_from (s : String) (sep : String) (acc : List String) : List String :=
     match String.byte_index_of s sep {
         Option.none => List.reverse (List.cons s acc),
@@ -338,7 +337,7 @@ def is_whitespace_byte (b : U8) : Bool :=
 ///
 /// `#[terminating]` for the same reason as `String.contains`: the
 /// descent is through the native `String.drop`.
-#[terminating]
+#[partial]
 def trim_leading (s : String) : String :=
     match String.get s 0 {
         Option.some b =>
@@ -361,7 +360,7 @@ pub def String.trim (s : String) : String :=
 ///
 /// `#[terminating]`: `start_idx` counts DOWN to -1, which the structural
 /// termination checker can't see is well-founded.
-#[terminating]
+#[partial]
 def String.find_last_loop (haystack : String) (needle : String) (start_idx : I64) : I64 :=
     if I64.lt start_idx 0 then -1
     else if String.beq (String.slice haystack start_idx (String.length needle)) needle then start_idx

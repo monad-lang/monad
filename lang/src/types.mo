@@ -1558,6 +1558,29 @@ pub type AffineMode {
     affine_warn,
 }
 
+/// How strictly a mote enforces CHECKED termination, from its
+/// `[termination] mode` manifest key (`lang/src/mote.mo` reads it,
+/// `lang/src/termination.mo` and `lang/src/module.mo` classify by it).
+///
+/// A deliberate copy of `AffineMode`, and the copy is the point: the two
+/// ratchets have the same shape (default `error`, one literal spelling for
+/// `warn`, delete the table at zero) so a reader who has migrated the affine
+/// rule already knows how to migrate this one.
+///
+/// What `warn` means HERE is narrower than it is for affine. The termination
+/// checker never stops *checking*: a def the structural rule rejects and whose
+/// written measure does not hold is an error in BOTH modes, because that is a
+/// false claim rather than a debt. What `warn` demotes is exactly one
+/// diagnostic -- "this exemption is an UNVERIFIED assertion" -- the bare
+/// `#[terminating]` / `#[decreasing]` form that carries no measure at all.
+/// So `warn` is the migration window in which a mote's remaining assertions are
+/// counted instead of failing the build, and deleting the table is the
+/// statement that none are left.
+pub type TerminationMode {
+    termination_error,
+    termination_warn,
+}
+
 // --- ParseTerm: the parser's own output, before de Bruijn resolution --
 //
 // The stage this compiler did not have. `Literal.struct_update`'s own doc

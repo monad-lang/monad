@@ -5518,6 +5518,7 @@ def type_check_bound_var (idx : I64) (dbg : DebugName) (local_types : List Term)
     }
 
 /// Get the nth element from a list (0-indexed).
+#[terminating types]
 def nth_type (idx : I64) (types : List Term) : Option Term :=
     if I64.beq idx 0 then
         match types {

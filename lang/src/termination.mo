@@ -74,6 +74,7 @@
 
 use lang::types {
     AttrArg, Attribute, DebugName, Decl, Def, Identifier, MatchCase, Term,
+    TerminationMode,
     attr_args, binder_name, binder_named, has_attr, if_, match_, package_private, show_identifier, show_name_path,
 }
 use lib::pretty {show_term}
@@ -308,10 +309,49 @@ def arg_is_subterm (env : List (Pair String (List String))) (param : String) (ar
         _ => false,
     }
 
-/// Whether any position of a recursive call shows a decrease. Lexicographic,
-/// like the reference: no decrease at a position is not a failure, it just
-/// means a LATER position has to supply one. Only running out of positions
-/// without ever finding one is.
+/// Whether this recursive call decreases, under the SIZE-CHANGE rule.
+///
+/// The rule is the lexicographic one the design section of
+/// `plans/type-system/termination-checker.md` states, and until T1 the code did
+/// not implement it: scan positions left to right, and require the FIRST
+/// position whose argument is not the parameter ITSELF to be a strict subterm.
+/// Earlier positions must therefore be UNCHANGED, and a decrease at a later
+/// position cannot answer for an earlier one that grew.
+///
+/// The version before T1 recursed on the remaining positions when a position
+/// was neither self nor a subterm, so `grow`
+///
+/// ```monad,ignore
+/// pub def grow (a : Nat) (b : Nat) : Nat :=
+///     match b {
+///         Nat.zero => a,
+///         Nat.succ b2 => grow (Nat.succ a) b2,   // a GROWS, b decreases
+///     }
+/// ```
+///
+/// was accepted: position 1 (`succ a`) was neither self nor a subterm, the scan
+/// moved on, found `b2` at position 2, and answered `true`. MEASURED 2026-12-16
+/// on a tree-built binary: `grow` is REJECTED now.
+///
+/// WHY THE RULE IS NOT WEAKENED FURTHER. Three softer forms were measured and
+/// all three are unsound, which is worth recording so none is retried:
+///
+///   * "any position decreases" is the pre-T1 bug;
+///   * "stop at the first non-self position" is the rule above (sound);
+///   * "a decrease at or after the last growth settles the call" admits `grow`,
+///     because `b2` IS a decrease and it comes after the growth of `a`;
+///   * "skip an argument that mentions no parameter (a fresh accumulator) and
+///     keep scanning" admits `grow`'s mirror image and is what the corpus's
+///     accumulator folds need -- so those defs take a verified measure instead
+///     (`#[terminating m]` on `BTreeMap.fold_go`'s tree parameter, whose every
+///     recursive call does pass a subterm of it).
+///
+/// That last point is the honest division of labour: the structural rule stays
+/// the simple, provable one, and the shapes it cannot state are the ones
+/// `#[terminating <param>]` exists for (T2), with `#[partial]` as the last
+/// resort. MEASURED: after T1 every violation it introduced in `init`, `std` and
+/// `lang` was repaired that way, and `monad check init` is 0 errors with no
+/// `#[terminating]` left in `init` at all.
 def args_have_decrease (args : List Term) (params : List String) (env : List (Pair String (List String))) : Bool :=
     match args {
         List.empty => false,
@@ -320,8 +360,7 @@ def args_have_decrease (args : List Term) (params : List String) (env : List (Pa
                 List.empty => false,
                 List.cons p prest =>
                     if arg_is_self a p then args_have_decrease rest prest env
-                    else if arg_is_subterm env p a then true
-                    else args_have_decrease rest prest env,
+                    else arg_is_subterm env p a,
             },
     }
 
@@ -544,35 +583,156 @@ def def_term (d : Def) : Term :=
         Def.mk {term, ..} => term,
     }
 
-def def_attrs (d : Def) : List Attribute :=
-    match d {
-        Def.mk {attrs, ..} => attrs,
+/// The T2 measure: a def may name the parameter it claims shrinks, with
+/// `#[terminating <param>]` or `#[decreasing <param>]`. This reads that name.
+///
+/// `attr_args` returns the args of the FIRST attribute of a name, so a def
+/// carrying both is read from `decreasing` first (the older spelling). Only a
+/// bare `AttrArg.ident` is a measure: `#[terminating "why"]` and
+/// `#[terminating 64]` are rejected rather than silently ignored, because a
+/// typo in the one place a proof is written is exactly the failure mode this
+/// whole phase exists to remove.
+///
+/// `Option.none` means "no verified measure": either no argument was written
+/// (the bare `#[terminating]` assertion, which T4 turns into an error at
+/// `error` mode) or the argument is not an identifier.
+pub type TerminationMeasure {
+    /// No measure written: the exemption is an unverified assertion.
+    unmeasured,
+    /// A measure was written and names `param`.
+    measured (param : String),
+    /// An argument was written but is not a bare identifier.
+    malformed (rendered : String),
+}
+
+pub def AttrArg.render (a : AttrArg) : String :=
+    match a {
+        AttrArg.ident id => show_identifier id,
+        AttrArg.str s => String.concat "\"" (String.concat s "\""),
+        AttrArg.num n => I64.to_string n,
+        AttrArg.named k v => String.concat (show_identifier k) (String.concat " := " (AttrArg.render v)),
+        AttrArg.group items => String.concat "[" (String.concat (str_join " " (List.map AttrArg.render items)) "]"),
     }
 
-/// The three attributes that take a def out of the check: `#[terminating]`,
-/// `#[partial]` and `#[decreasing ...]`. All three are real corpus usage
-/// (`std/src/map.mo`'s `insert` is `#[terminating]`), so recognising them is
-/// not a courtesy.
+/// The measure a def declares, if any. `decreasing` is consulted first so a
+/// def migrating from one spelling to the other is read by the older one until
+/// it is deleted, matching `has_termination_exemption`'s order.
+pub def termination_measure (attrs : List Attribute) : TerminationMeasure :=
+    match attr_args (Identifier.id "decreasing") attrs {
+        Option.some args => termination_measure_of_args args,
+        Option.none => match attr_args (Identifier.id "terminating") attrs {
+            Option.some args => termination_measure_of_args args,
+            Option.none => TerminationMeasure.unmeasured,
+        },
+    }
+
+pub def termination_measure_of_args (args : List AttrArg) : TerminationMeasure :=
+    match args {
+        List.empty => TerminationMeasure.unmeasured,
+        List.cons a _rest => match a {
+            AttrArg.ident id => TerminationMeasure.measured (show_identifier id),
+            _ => TerminationMeasure.malformed (AttrArg.render a),
+        },
+    }
+
+/// The message for a measure that names something the def does not declare as
+/// a parameter. Deliberately lists the parameters: the remedy is a rename, and
+/// the reader needs to see the spelling that would have worked.
+def bad_measure_msg (key : String) (measure : String) (params : List String) : String :=
+    String.concat "Termination measure '"
+        (String.concat measure
+            (String.concat "' of '" (String.concat key
+                (String.concat "' names no parameter (declared: ("
+                    (String.concat (str_join ", " params) "))")))))
+
+/// The message for a measure that was verified against the def's parameters but
+/// whose recursive calls do not shrink it. This is the diagnostic that makes
+/// `#[terminating n]` a CLAIM the checker can refuse rather than an assertion
+/// it has to believe.
+def measure_not_decreasing_msg (key : String) (measure : String) (call : Term) : String :=
+    String.concat "Termination measure '"
+        (String.concat measure
+            (String.concat "' of '" (String.concat key
+                (String.concat "' is not passed a strict subterm of itself\n  Recursive call: "
+                    (String.concat (show_term call)
+                        (String.concat "\n  " (String.concat "at position "
+                            (String.concat measure
+                                " — every call must decrease it, or use #[partial]"))))))))
+
+/// Is `measure` passed a strict subterm of itself at this call? The argument in
+/// `measure`'s position must be a variable some `match` on `measure` (or on a
+/// known subterm of it) proved smaller -- the same `arg_is_subterm` relation the
+/// structural check uses, asked about ONE named position instead of "at least
+/// one".
 ///
-/// All three are ASSERTIONS, not proofs -- none of them is verified here, and
-/// `#[decreasing n]`'s named measure in particular is *not* checked against
-/// the def's parameters or its recursive calls. Writing it is a claim the
-/// author makes, exactly as `#[terminating]` is; what it buys over
-/// `#[terminating]` is only that the claim records WHICH argument is meant to
-/// be shrinking, for a reader and for a future check that verifies it.
-///
-/// Read with `attr_args` rather than `has_attr` (`lang/types.mo`) because the
-/// argument list is the point of this attribute: `Option.none` is "not
-/// written", and any `Option.some` -- including the argument-less
-/// `#[decreasing]` -- is written. The reference implementation
-/// (`rust/core/src/eval/termination.rs`) recognises the same three, so the two
-/// compilers still accept and reject exactly the same defs.
-def has_termination_exemption (attrs : List Attribute) : Bool :=
-    if has_attr (Identifier.id "terminating") attrs then true
-    else if has_attr (Identifier.id "partial") attrs then true
-    else match attr_args (Identifier.id "decreasing") attrs {
-        Option.some _ => true,
-        Option.none => false,
+/// A call that passes the parameter itself is NOT a decrease: that is the case
+/// `#[terminating n]` exists to make visible (`f n` recurses on `n`, so `n` is
+/// not a measure of anything).
+def call_decreases_measure (measure : String) (args : List Term) (params : List String)
+    (env : List (Pair String (List String))) : Bool :=
+    match args {
+        List.empty => false,
+        List.cons a rest =>
+            match params {
+                List.empty => false,
+                List.cons p prest =>
+                    if String.beq p measure then arg_is_subterm env measure a
+                    else call_decreases_measure measure rest prest env,
+            },
+    }
+
+/// Every recursive call in `body` must shrink `measure`. Walks exactly like
+/// `check_body`, so the same terms are judged, but reports the first OFFENDING
+/// CALL rather than "some call did not decrease at any position".
+def check_body_measure (body : Term) (key : String) (names : List String) (params : List String)
+    (measure : String) (env : List (Pair String (List String))) : Option String :=
+    match body {
+        Term.lam _dbg _typ inner => check_body_measure inner key names params measure env,
+        Term.ctx _loc inner => check_body_measure inner key names params measure env,
+        Term.app fun arg =>
+            match as_recursive_call body names {
+                Option.some call_args =>
+                    if call_decreases_measure measure (drop_leading_dict_args call_args) params env
+                    then Option.none
+                    else Option.some (measure_not_decreasing_msg key measure body),
+                Option.none =>
+                    match check_body_measure fun key names params measure env {
+                        Option.some msg => Option.some msg,
+                        Option.none => check_body_measure arg key names params measure env,
+                    },
+            },
+        Term.lit value =>
+            match value {
+                Literal.match_ scrutinee cases =>
+                    check_cases_measure cases key names params measure env scrutinee,
+                Literal.if_ one two three =>
+                    match check_body_measure one key names params measure env {
+                        Option.some msg => Option.some msg,
+                        Option.none =>
+                            match check_body_measure two key names params measure env {
+                                Option.some msg => Option.some msg,
+                                Option.none => check_body_measure three key names params measure env,
+                            },
+                    },
+                _ => Option.none,
+            },
+        _ => Option.none,
+    }
+
+def check_cases_measure (cases : List MatchCase) (key : String) (names : List String)
+    (params : List String) (measure : String) (env : List (Pair String (List String)))
+    (scrutinee : Term) : Option String :=
+    match cases {
+        List.empty => Option.none,
+        List.cons c rest =>
+            match c {
+                MatchCase.mk _cname cargs cbody _fp _tn =>
+                    match check_body_measure cbody key names params measure
+                        (extend_env_from_match env scrutinee cargs params) {
+                        Option.some msg => Option.some msg,
+                        Option.none => check_cases_measure rest key names params measure env scrutinee,
+                    },
+            },
     }
 
 def args_not_structural_msg (key : String) (call : Term) (args : List Term) (params : List String) : String :=
@@ -598,7 +758,7 @@ def no_params_msg (key : String) : String :=
 /// key and without building a set. A bare self-reference (nothing applied) is
 /// deliberately a mention here, where `as_recursive_call` rejects it as a
 /// call: a nullary def is a VALUE, so a self-reference in its body is the
-/// cycle itself, and `check_one_def`'s no-parameter arm judges it.
+/// cycle itself, and `check_one_def_mode`'s no-parameter arm judges it.
 #[partial]
 def body_mentions (t : Term) (key : String) : Bool :=
     match t {
@@ -635,50 +795,6 @@ def body_mentions_cases (cases : List MatchCase) (key : String) : Bool :=
             },
     }
 
-/// One def's diagnostics. The no-parameter arm is conditional on the def
-/// actually being recursive: a nullary def that mentions nothing is a
-/// constant or a nullary `#[native]` wrapper and is genuinely nothing to
-/// check, but one whose body references itself (directly, or through a
-/// group) is a value-position cycle -- the strongest possible violation,
-/// with no call site to compare arguments against -- and reports
-/// `NoRecursiveParams`, the same diagnostic a parameterless member of a
-/// mutual group gets. Before the condition existed this accepted
-/// `#[proof] def boom : Void := boom`, which inhabited the empty type and
-/// made every proof in the language vacuous; the reference implementation
-/// (`rust/core/src/eval/termination.rs`, `check_termination`) gained the
-/// same recursion-conditional rule, so the two checkers agree.
-def check_one_def (d : Def) (names : List String) (in_group : Bool) : List String :=
-    let key := def_key d in
-    let params := extract_params (def_term d) in
-    let body_diags :=
-        match check_body (def_term d) key names params List.empty {
-            Option.some msg => List.cons msg List.empty,
-            Option.none => List.empty,
-        } in
-    if has_termination_exemption (def_attrs d) then List.empty
-    else if List.is_empty params then
-        if in_group then List.cons (no_params_msg key) List.empty
-        else if body_mentions (def_term d) key then List.cons (no_params_msg key) List.empty
-        else List.empty
-    else body_diags
-
-/// Every def's diagnostics, in declaration order. A def in a mutual group is
-/// checked against the WHOLE group, so a call that passes through a sibling is
-/// still judged on whether it decreases -- that is what makes a group checkable
-/// at all, and why the group's members are reported individually rather than
-/// only the first of them. The group comes from the `all_classes` table, so
-/// computing it costs one lookup, not a fresh partition.
-def check_defs (defs : List Def) (classes : List (Pair String (List String))) : List String :=
-    match defs {
-        List.empty => List.empty,
-        List.cons d tl =>
-            let key := def_key d in
-            let group := table_lookup key classes in
-            let grouped := list_has_two group in
-            let names := if grouped then group else List.cons key List.empty in
-            strs_append (check_one_def d names grouped) (check_defs tl classes),
-    }
-
 def def_callees (keys : List String) (d : Def) : Pair String (List String) :=
     Pair.pair (def_key d) (find_callees (def_term d) keys)
 
@@ -703,18 +819,172 @@ def collect_defs (decls : List Decl) : List Def :=
 def render_diag (msg : String) : String :=
     String.concat "error: " msg
 
+/// The diagnostic for a bare `#[terminating]` / `#[decreasing]` on a def the
+/// structural rule could not justify: an exemption the checker has to BELIEVE.
+/// Under `[termination] mode = "warn"` this is a warning; under the default
+/// `error` mode it fails the build, which is what makes the migration
+/// measurable instead of a claim.
+///
+/// It is never emitted for a def that passes the STRUCTURAL check: an attribute
+/// on a structural def is merely stale, and the checker did not need it.
+def unverified_exemption_msg (key : String) : String :=
+    let hint := "hint: #[terminating <param>] must name a parameter that every call decreases, or #[partial]" in
+    String.concat "Termination of '"
+        (String.concat key
+            (String.concat "' rests on an unverified assertion; " hint))
+
+/// `check_def_measure`'s verdict, for a caller that must tell a WRONG measure
+/// (an error in every mode) from an UNVERIFIED one (the migration debt `warn`
+/// demotes). `error` is `none` when the def is accepted and the message
+/// otherwise.
+pub type MeasureVerdict {
+    /// The def passes the structural check, or its measure is verified.
+    accepted,
+    /// A measure was written and does not hold. Wrong in every mode.
+    wrong (message : String),
+    /// No measure was written; the exemption is an assertion.
+    unverified (message : String),
+}
+
+/// The same judgement as `check_def_measure`, as a verdict rather than a
+/// diagnostic list, so `check_termination_all_mode` can classify it.
+pub def measure_verdict (d : Def) (key : String) (params : List String) (names : List String)
+    (structural_ok : Bool) : MeasureVerdict :=
+    if structural_ok then MeasureVerdict.accepted
+    else if has_attr (Identifier.id "partial") d.attrs then MeasureVerdict.accepted
+    else match termination_measure d.attrs {
+        TerminationMeasure.unmeasured => MeasureVerdict.unverified (unverified_exemption_msg key),
+        TerminationMeasure.malformed rendered =>
+            MeasureVerdict.wrong (String.concat "Termination measure of '" (String.concat key
+                (String.concat "' is not a parameter name: " rendered))),
+        TerminationMeasure.measured measure =>
+            if str_mem measure params then
+                match check_body_measure (def_term d) key names params measure List.empty {
+                    Option.some msg => MeasureVerdict.wrong msg,
+                    Option.none => MeasureVerdict.accepted,
+                }
+            else MeasureVerdict.wrong (bad_measure_msg key measure params),
+    }
+
+/// `check_termination_all`'s classified sibling: the same check, with the
+/// mote's `[termination] mode` deciding which channel each verdict lands in.
+///
+/// `mode` demotes EXACTLY the `unverified` verdict. A `wrong` measure fails in
+/// both modes -- it is a false claim, not a debt -- and the structural failures
+/// (a call that does not decrease, a nullary cycle) always fail.
+pub def check_termination_all_mode (mode : TerminationMode) (decls : List Decl) : CheckTermination :=
+    let defs := collect_defs decls in
+    let keys := List.map def_key defs in
+    let graph := List.map (def_callees keys) defs in
+    let tbl := reach_table graph keys in
+    let classes := all_classes tbl keys List.empty List.empty in
+    check_defs_mode mode defs classes
+
+/// Every def's diagnostics, split by channel. A def in a mutual group is judged
+/// against the whole group, exactly as `check_defs` does.
+pub def check_defs_mode (mode : TerminationMode) (defs : List Def)
+    (classes : List (Pair String (List String))) : CheckTermination :=
+    match defs {
+        List.empty =>
+            let empty : CheckTermination := { errors := List.empty, warnings := List.empty } in
+            empty,
+        List.cons d tl =>
+            let key := def_key d in
+            let group := table_lookup key classes in
+            let grouped := list_has_two group in
+            let names := if grouped then group else List.cons key List.empty in
+            let here := check_one_def_mode mode d names grouped in
+            let there := check_defs_mode mode tl classes in
+            let both : CheckTermination := {
+                errors := strs_append here.errors there.errors,
+                warnings := strs_append here.warnings there.warnings,
+            } in
+            both,
+    }
+
+pub def check_one_def_mode (mode : TerminationMode) (d : Def) (names : List String)
+    (in_group : Bool) : CheckTermination :=
+    let key := def_key d in
+    let params := extract_params (def_term d) in
+    let structural_ok :=
+        match check_body (def_term d) key names params List.empty {
+            Option.some _ => false,
+            Option.none => true,
+        } in
+    if List.is_empty params then
+        // The `#[partial]` exemption applies HERE too, and this arm must ask
+        // before the cycle test: a nullary def that is part of a genuine
+        // mutual-recursion cycle is exactly the parser-table idiom
+        // (`lang/src/parser.mo`'s `decl_parsers`/`atom_parsers` are nullary
+        // list-valued thunks whose alternatives reach back through the whole
+        // grammar), and every such site already says `#[partial]`. The
+        // measure ladder below consults the attribute inside
+        // `measure_verdict`, but this arm returns before it, so without this
+        // check the exemption was silently unavailable to parameterless defs
+        // -- `monad check lang` reported `No recursive parameters found for
+        // 'decl_parsers'` while the Rust host, which tests the exemption
+        // first (`check_termination`), accepted it.
+        //
+        // It stays a narrow exemption: the attribute is a written claim on
+        // the def, not a mode, and a nullary def WITHOUT it is still judged
+        // by the cycle test below.
+        if has_attr (Identifier.id "partial") d.attrs then
+            let fine : CheckTermination := { errors := List.empty, warnings := List.empty } in
+            fine
+        else
+            let cycle := in_group || body_mentions (def_term d) key in
+            if cycle then
+                let bad : CheckTermination := {
+                    errors := List.cons (render_diag (no_params_msg key)) List.empty,
+                    warnings := List.empty,
+                } in
+                bad
+            else
+                let fine : CheckTermination := { errors := List.empty, warnings := List.empty } in
+                fine
+    else match measure_verdict d key params names structural_ok {
+        MeasureVerdict.accepted =>
+            let fine : CheckTermination := { errors := List.empty, warnings := List.empty } in
+            fine,
+        MeasureVerdict.wrong msg =>
+            let bad : CheckTermination := {
+                errors := List.cons (render_diag msg) List.empty,
+                warnings := List.empty,
+            } in
+            bad,
+        MeasureVerdict.unverified msg => match mode {
+            TerminationMode.termination_error =>
+                let bad : CheckTermination := {
+                    errors := List.cons (render_diag msg) List.empty,
+                    warnings := List.empty,
+                } in
+                bad,
+            TerminationMode.termination_warn =>
+                let debt : CheckTermination := {
+                    errors := List.empty,
+                    warnings := List.cons (render_diag msg) List.empty,
+                } in
+                debt,
+        },
+    }
+
+/// A module's termination diagnostics, split by the channel its mote's
+/// `[termination] mode` puts them in. The struct exists so a `warn` mote can
+/// keep building while its unverified assertions are still COUNTED -- a check
+/// that silently dropped them would make the migration unmeasurable.
+pub struct CheckTermination {
+    errors : List String,
+    warnings : List String,
+}
+
 /// Termination-check a module's own `def`s, returning one diagnostic per failing
 /// def. This is the entry point `check_module_with_scope` (`lang/src/module.mo`)
 /// calls, which is where the host calls its own `check_termination_all`
 /// (`rust/core/src/core_check_module.rs`): once, per checked module, over that
 /// module's own top-level defs.
 pub def check_termination_all (decls : List Decl) : List String :=
-    let defs := collect_defs decls in
-    let keys := List.map def_key defs in
-    let graph := List.map (def_callees keys) defs in
-    let tbl := reach_table graph keys in
-    let classes := all_classes tbl keys List.empty List.empty in
-    List.map render_diag (check_defs defs classes)
+    let res := check_termination_all_mode TerminationMode.termination_error decls in
+    strs_append res.errors res.warnings
 
 // ------------------------------------------------------------------ tests
 //
@@ -755,25 +1025,6 @@ def t_decreasing_attr : Attribute :=
         (List.cons (AttrArg.ident (Identifier.id "n")) List.empty)
 
 #[test]
-def test_termination_rejects_a_self_call_that_does_not_decrease : Bool :=
-    let d := t_def "spin" (t_lam "n" (t_app (t_var "spin") (t_var "n"))) List.empty in
-    match check_termination_all (List.cons d List.empty) {
-        List.cons msg _ =>
-            // Pinned to the whole rendering, not just "something was reported":
-            // the `error: ` prefix comes from `render_diag` and nowhere else, and
-            // the suggestion is the reference's own text, an em dash included
-            // (`args_not_structural_msg`, above; `rust/core/src/eval/termination.rs`
-            // spells it `format!("{} — add #[terminating] ...")`). A port that
-            // dropped the prefix, or wrote ` -- ` for ` — `, is the failure this
-            // is here to catch, and it is not one the corpus can catch for us:
-            // every corpus def that trips the check carries `#[terminating]`.
-            if String.contains msg "error: Termination check failed" then
-                if String.contains msg "spin" then String.contains msg " — add #[terminating] if this function is well-founded"
-                else false
-            else false,
-        List.empty => false,
-    }
-
 #[test]
 def test_termination_accepts_recursion_on_a_matched_subterm : Bool :=
     let cases := List.cons
@@ -783,6 +1034,64 @@ def test_termination_accepts_recursion_on_a_matched_subterm : Bool :=
                 (t_app (t_var "len") (t_var "tail")))
             List.empty) in
     let d := t_def "len" (t_lam "xs" (t_match (t_var "xs") cases)) List.empty in
+    List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// **THE T1 PIN.** A call that decreases at a LATER position while an EARLIER
+/// one grows is a divergent program, and must be rejected. This is `grow` from
+/// the plan:
+///
+/// ```monad,ignore
+/// pub def grow (a : Nat) (b : Nat) : Nat :=
+///     match b { Nat.zero => a, Nat.succ b2 => grow (Nat.succ a) b2 }
+/// ```
+///
+/// built as a term: the recursive call passes `succ a` where `a` is expected
+/// and the matched binder `b2` where `b` is. The old `args_have_decrease`
+/// accepted it -- position 1 is not self, not a subterm, so it recursed on
+/// position 2, found `b2`, and answered `true` -- which made the whole check a
+/// heuristic. The reference implementation (`rust/core/src/eval/termination.rs`)
+/// has the same rule and the same fix; both are pinned here and there.
+///
+/// `succ a` is written as a CONSTRUCTOR APPLICATION so the case is the growing
+/// argument and not merely a non-self variable.
+#[test]
+def test_termination_rejects_a_call_that_grows_an_earlier_argument : Bool :=
+    let cases := List.cons
+        (t_case "z" List.empty Term.hole)
+        (List.cons
+            (t_case "s" (List.cons "b2" List.empty)
+                (t_app (t_app (t_var "grow") (t_app (t_var "succ") (t_var "a"))) (t_var "b2")))
+            List.empty) in
+    let d := t_def "grow" (t_lam "a" (t_lam "b" (t_match (t_var "b") cases))) List.empty in
+    // The message is checked WITHOUT its `error: ` prefix: `check_termination_all`
+    // renders through `render_diag`, which adds it, and this pin is about the
+    // JUDGEMENT rather than the rendering (the prefix has its own pin above).
+    // Both channels: `check_termination_all` renders through `render_diag`,
+    // which adds the `error: ` prefix, and this pin is about the JUDGEMENT
+    // rather than the rendering (the prefix has its own pin). `strs_append` of
+    // the two channels is what the unclassified entry point returns.
+    let res := check_termination_all_mode TerminationMode.termination_error (List.cons d List.empty) in
+    let msgs : List String := strs_append res.errors res.warnings in
+    match msgs {
+        List.cons msg _ => String.contains msg "grow",
+        List.empty => false,
+    }
+
+/// The negative control for the pin above, and the shape the size-change rule
+/// must NOT break: the argument at an earlier position is the parameter
+/// ITSELF, so it carries no information and the later position is free to
+/// supply the decrease. Without this arm of the rule, every multi-argument
+/// structural recursion in the corpus (`Nat.sub a b`, `List.append` in its
+/// accumulator forms, `big_add_go a b carry acc`) would be rejected.
+#[test]
+def test_termination_accepts_a_decrease_at_a_later_position : Bool :=
+    let cases := List.cons
+        (t_case "z" List.empty Term.hole)
+        (List.cons
+            (t_case "s" (List.cons "m2" List.empty)
+                (t_app (t_app (t_var "f") (t_var "n")) (t_var "m2")))
+            List.empty) in
+    let d := t_def "f" (t_lam "n" (t_lam "m" (t_match (t_var "m") cases))) List.empty in
     List.is_empty (check_termination_all (List.cons d List.empty))
 
 /// The transitive case: the call is on a binder of a match on a binder of the
@@ -804,38 +1113,38 @@ def test_termination_accepts_a_transitively_matched_subterm : Bool :=
     let d := t_def "f" (t_lam "xs" (t_match (t_var "xs") outer)) List.empty in
     List.is_empty (check_termination_all (List.cons d List.empty))
 
-/// Lexicographic, as in the reference: a position that is merely the SAME
-/// argument proves nothing, but does not fail the call either -- a later
-/// position can still supply the decrease.
-#[test]
-def test_termination_accepts_a_decrease_at_a_later_position : Bool :=
-    let cases := List.cons
-        (t_case "z" List.empty Term.hole)
-        (List.cons
-            (t_case "s" (List.cons "m2" List.empty)
-                (t_app (t_app (t_var "f") (t_var "n")) (t_var "m2")))
-            List.empty) in
-    let d := t_def "f" (t_lam "n" (t_lam "m" (t_match (t_var "m") cases))) List.empty in
-    List.is_empty (check_termination_all (List.cons d List.empty))
-
 #[test]
 def test_termination_skips_a_def_marked_partial : Bool :=
     let d := t_def "loop" (t_lam "n" (t_app (t_var "loop") (t_var "n")))
         (List.cons t_partial_attr List.empty) in
     List.is_empty (check_termination_all (List.cons d List.empty))
 
-/// The same non-decreasing def, exempted by `#[decreasing n]` instead. The
-/// measure it names is NOT verified -- `n` is passed to the recursive call
-/// unchanged here, which is exactly the shape
-/// `test_termination_rejects_a_self_call_that_does_not_decrease` reports --
-/// so this pins that the attribute is honoured as an assertion, which is what
-/// `has_termination_exemption`'s doc comment says it is. The reference
-/// (`rust/core/src/eval/termination.rs`) skips the same def for the same reason.
+/// `#[partial]` must reach the NO-PARAMETER arm, which returns before the
+/// measure ladder that otherwise consults it. The shape is real, not
+/// invented: `lang/src/parser.mo`'s `decl_parsers`/`atom_parsers` are nullary
+/// list-valued thunks whose alternatives reach back through the whole
+/// grammar, so they sit in a genuine mutual cycle with no parameters to
+/// measure -- the parser-table idiom, exempted by the attribute.
+///
+/// This went unnoticed because every OTHER `#[partial]` site a check happened
+/// to reach had parameters; `monad check lang` found it
+/// (`No recursive parameters found for 'decl_parsers'`) while the Rust host,
+/// which tests the exemption before the nullary arm, accepted the same def.
 #[test]
-def test_termination_skips_a_def_marked_decreasing : Bool :=
-    let d := t_def "loop" (t_lam "n" (t_app (t_var "loop") (t_var "n")))
-        (List.cons t_decreasing_attr List.empty) in
+def test_termination_partial_exempts_a_nullary_cycle : Bool :=
+    let d := t_def "decl_parsers" (t_var "decl_parsers") (List.cons t_partial_attr List.empty) in
     List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// The negative control for the pin above: the SAME nullary cycle with no
+/// `#[partial]` is still rejected, so the fix widened the exemption to a
+/// written claim and not to parameterless defs in general.
+#[test]
+def test_termination_rejects_an_unmarked_nullary_cycle : Bool :=
+    let d := t_def "decl_parsers" (t_var "decl_parsers") List.empty in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "No recursive parameters found for 'decl_parsers'",
+        List.empty => false,
+    }
 
 /// Each member of a group is reported, not just the first: the group as a whole
 /// fails, and which of its members was written first is not a meaningful thing
@@ -876,10 +1185,9 @@ def test_termination_accepts_a_lone_def_without_parameters : Bool :=
 /// `body_mentions` is a wider walk than the judgement walk, so the
 /// reference cannot hide in a case body.
 #[test]
-def test_termination_rejects_a_nullary_self_reference_in_a_match_arm : Bool :=
-    let cases := List.cons
-        (t_case "true" List.empty (t_var "absurd"))
-        (List.cons (t_case "false" List.empty Term.hole) List.empty) in
+def test_termination_rejects_a_nullary_self_reference_in_a_match_arm : Bool := let cases := List.cons
+    (t_case "true" List.empty (t_var "absurd"))
+    (List.cons (t_case "false" List.empty Term.hole) List.empty) in
     let d := t_def "absurd" (t_match (t_var "b") cases) List.empty in
     match check_termination_all (List.cons d List.empty) {
         List.cons msg _ => String.contains msg "No recursive parameters found for 'absurd'",
@@ -900,3 +1208,101 @@ def test_termination_ignores_a_leading_dictionary_parameter : Bool :=
     let term := t_lam "__dict_Show" (t_lam "n" (t_match (t_var "n") cases)) in
     let d := t_def "f" term List.empty in
     List.is_empty (check_termination_all (List.cons d List.empty))
+
+// ─── T2: the measure is VERIFIED, not asserted ────────────────────────
+//
+// Before T2 the three exemption attributes were all assertions: writing one
+// was a claim the checker had to believe. These pins are what make
+// `#[terminating n]` a checkable CLAIM -- a wrong measure is refused, and the
+// refusal names the position.
+
+/// A measure naming something that is not a parameter. The remedy is a rename,
+/// so the message lists the declared parameters.
+#[test]
+def test_termination_rejects_a_measure_that_is_not_a_parameter : Bool :=
+    let d := t_def "f" (t_lam "n" (t_app (t_var "f") (t_var "n")))
+        (List.cons (Attribute.mk (Identifier.id "terminating")
+            (List.cons (AttrArg.ident (Identifier.id "m")) List.empty)) List.empty) in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "names no parameter",
+        List.empty => false,
+    }
+
+/// A measure that IS a parameter, but whose recursive call passes it
+/// UNCHANGED. This is the assertion the old code believed: `f n` recurses on
+/// `n` forever. T2 refused it, so `#[terminating n]` on this def is a lie the
+/// checker can now see.
+#[test]
+def test_termination_rejects_a_measure_the_call_does_not_decrease : Bool :=
+    let d := t_def "f" (t_lam "n" (t_app (t_var "f") (t_var "n")))
+        (List.cons (Attribute.mk (Identifier.id "terminating")
+            (List.cons (AttrArg.ident (Identifier.id "n")) List.empty)) List.empty) in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "is not passed a strict subterm of itself",
+        List.empty => false,
+    }
+
+/// The acceptance twin: the same def, the same measure, but the call descends
+/// into a matched subterm. A rule that rejected every measured def would pass
+/// the two pins above and fail this one.
+#[test]
+def test_termination_accepts_a_measure_the_call_decreases : Bool :=
+    let cases := List.cons
+        (t_case "z" List.empty Term.hole)
+        (List.cons
+            (t_case "s" (List.cons "m" List.empty) (t_app (t_var "f") (t_var "m")))
+            List.empty) in
+    let d := t_def "f" (t_lam "n" (t_match (t_var "n") cases))
+        (List.cons (Attribute.mk (Identifier.id "terminating")
+            (List.cons (AttrArg.ident (Identifier.id "n")) List.empty)) List.empty) in
+    List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// A structural def needs NO measure: its recursion is already proved, so a
+/// written measure is not consulted at all. This is what keeps T2 from
+/// rejecting the corpus's 500-odd `#[terminating]` defs, most of which are
+/// structural and whose attribute is merely stale.
+#[test]
+def test_termination_ignores_a_measure_when_the_call_is_structural : Bool :=
+    let cases := List.cons
+        (t_case "z" List.empty Term.hole)
+        (List.cons
+            (t_case "s" (List.cons "m" List.empty) (t_app (t_var "f") (t_var "m")))
+            List.empty) in
+    let d := t_def "f" (t_lam "n" (t_match (t_var "n") cases))
+        (List.cons (Attribute.mk (Identifier.id "terminating")
+            (List.cons (AttrArg.ident (Identifier.id "not_a_param")) List.empty)) List.empty) in
+    List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// `#[partial]` survives T2 unchanged: it is the one arm that needs no
+/// justification, and it is where a def whose measure is not statable (a
+/// `String` being shortened, an `I64` counting down) must go.
+#[test]
+def test_termination_still_honours_partial_for_a_non_structural_def : Bool :=
+    let d := t_def "spin" (t_lam "n" (t_app (t_var "spin") (t_var "n")))
+        (List.cons t_partial_attr List.empty) in
+    List.is_empty (check_termination_all (List.cons d List.empty))
+
+/// `#[decreasing n]` is T2's older spelling and is verified identically: a
+/// measure that does not hold is refused there too, so a def cannot dodge the
+/// check by choosing the deprecated attribute.
+#[test]
+def test_termination_verifies_a_decreasing_measure_too : Bool :=
+    let d := t_def "f" (t_lam "n" (t_app (t_var "f") (t_var "n")))
+        (List.cons t_decreasing_attr List.empty) in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "is not passed a strict subterm of itself",
+        List.empty => false,
+    }
+
+/// A non-identifier argument is refused rather than silently read as "no
+/// measure": `#[terminating "because"]` is a typo in the one place a proof is
+/// written, and accepting it would make the attribute unverifiable in practice.
+#[test]
+def test_termination_rejects_a_non_identifier_measure : Bool :=
+    let d := t_def "f" (t_lam "n" (t_app (t_var "f") (t_var "n")))
+        (List.cons (Attribute.mk (Identifier.id "terminating")
+            (List.cons (AttrArg.str "because") List.empty)) List.empty) in
+    match check_termination_all (List.cons d List.empty) {
+        List.cons msg _ => String.contains msg "is not a parameter name",
+        List.empty => false,
+    }

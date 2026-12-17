@@ -208,6 +208,7 @@ def drop_leaves_cases (ctors : HashMap String Bool) (borrows : HashMap String Bo
 /// deeper than the `match_` node — the same shift `usage.mo`'s
 /// `uses_of_case`/`owning_at_case` and `traverse.mo`'s depth-aware
 /// walkers all apply.
+#[partial]
 def drop_leaves_case (ctors : HashMap String Bool) (borrows : HashMap String Bool) (target : I64) (c : MatchCase) : List Bool :=
     match c {
         MatchCase.mk _name args body _fp _typ_name => drop_leaves ctors borrows (target + List.length args) body,

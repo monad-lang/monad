@@ -55,6 +55,7 @@ def item_entries (depth : I64) (blocks : List Markdown.Block) : List NavEntry :=
             List.append (item_block depth b) (item_entries depth rest),
     }
 
+#[partial]
 def item_block (depth : I64) (b : Markdown.Block) : List NavEntry :=
     match b {
         Markdown.Block.block_paragraph inlines => link_entries depth (first_link inlines),
@@ -79,6 +80,7 @@ def list_entries (depth : I64) (items : List Markdown.ListItem) : List NavEntry 
 
 /// The entries of the top-level blocks. `first` is true until the first
 /// heading has been seen: that one is the file's own title (`# Summary`).
+#[partial]
 def block_entries (first : Bool) (blocks : List Markdown.Block) : List NavEntry :=
     match blocks {
         List.empty => List.empty,

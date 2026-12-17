@@ -1,17 +1,15 @@
-/// `Nat` arithmetic must agree with the `BigNat` reference implementation
-/// (`init/src/bigint.mo`, feature `bignat` in `init/mote.toml`).
+/// `Nat` arithmetic, pinned by VALUE (`init/src/prelude.mo`).
 ///
-/// Every case pins a VALUE, so it passes under either side. What changed on
-/// 2026-12-16: `bignat` no longer REDEFINES `Nat.add`/`sub`/`mul` -- that
-/// delegation could not reduce on a variable, so `monad check proofs` went red
-/// (ISSUE-19). `Nat`'s arithmetic is the Peano source unconditionally, and this
-/// suite is what keeps the limb implementation honest against it. It runs with
-/// the feature ON:
+/// Every case asserts an answer rather than a shape, so a change to how `Nat`
+/// computes -- a new body, or later the `BigNat` representation behind
+/// `#[repr(BigNat)]` -- shows up here as a wrong number. The property that the
+/// backend agrees with the DEFINITION is `nat_backend_tests.mo`'s job; this file
+/// is the plain values.
 ///
-///     MONAD_FEATURES=init/bignat monad test init/src/nat_bignat_tests.mo
-///
-/// `Nat.to_bignat`/`Nat.of_bignat` are the bridge (`nat_bignat_diff_tests.mo`
-/// uses them to cross-check the two arithmetics on the same inputs).
+/// The name is `nat_bignat_tests` for history: until 2026-12-16 a `bignat`
+/// feature switched `Nat`'s bodies to a `BigNat` delegation, and these cases were
+/// the switch's agreement check. There is no switch any more (ISSUE-19,
+/// `plans/type-system/type-system-program.md`).
 
 #[test]
 def test_nat_add_agrees : Bool :=
