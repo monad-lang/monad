@@ -1,9 +1,17 @@
-/// `Nat` arithmetic must agree whether it is the Peano fallback or the
-/// `bignat` fast path (`init/src/prelude.mo`, feature in `init/mote.toml`).
+/// `Nat` arithmetic must agree with the `BigNat` reference implementation
+/// (`init/src/bigint.mo`, feature `bignat` in `init/mote.toml`).
 ///
-/// Every case pins a VALUE, not a shape, so it passes under either build.
-/// `bootstrap/next-features.txt` names the feature, so
-/// `monad script bootstrap-next` rung 2 runs these with `BigNat` wired in.
+/// Every case pins a VALUE, so it passes under either side. What changed on
+/// 2026-12-16: `bignat` no longer REDEFINES `Nat.add`/`sub`/`mul` -- that
+/// delegation could not reduce on a variable, so `monad check proofs` went red
+/// (ISSUE-19). `Nat`'s arithmetic is the Peano source unconditionally, and this
+/// suite is what keeps the limb implementation honest against it. It runs with
+/// the feature ON:
+///
+///     MONAD_FEATURES=init/bignat monad test init/src/nat_bignat_tests.mo
+///
+/// `Nat.to_bignat`/`Nat.of_bignat` are the bridge (`nat_bignat_diff_tests.mo`
+/// uses them to cross-check the two arithmetics on the same inputs).
 
 #[test]
 def test_nat_add_agrees : Bool :=

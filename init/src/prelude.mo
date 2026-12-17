@@ -557,14 +557,30 @@ pub type Lt (a : Nat) (b : Nat) : Prop {
     lt_succ (a b : Nat) (p : Lt a b) : Lt (Nat.succ a) (Nat.succ b)
 }
 
-#[cfg [not {feature := "bignat"}]]
+/// `a + b`, by structural recursion on `a`.
+///
+/// THE BODY IS LOAD-BEARING and must not be replaced by a delegation to
+/// another representation. `Nat` is an inductive, and these equations are not
+/// merely how the function computes -- they are what makes a `Nat` equation
+/// about a VARIABLE provable, through `proofs/src/nat.mo`'s `nat_elim`. A body
+/// that delegates (`nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))`) is
+/// opaque to `whnf` whenever an argument is a variable: it cannot step, so
+/// `Path Nat (Nat.add Nat.zero n) n` never converts to `Path Nat n n` and
+/// `zero_add` stops being `refl`. MEASURED 2026-12-16, and recorded as
+/// ISSUE-19 in `plans/type-system/type-system-program.md`.
+///
+/// The `bignat` fast path is therefore a CODEGEN concern, not a source one: it
+/// must specialise this definition rather than replace it. See the feature
+/// block at the end of this file.
 pub def Nat.add (a b : Nat) : Nat :=
     match a {
         zero => b,
         succ n => Nat.succ (Nat.add n b)
     }
 
-#[cfg [not {feature := "bignat"}]]
+/// `a - b`, saturating at `zero`. Structural in `b` first and then `a`, so both
+/// `zero - n = 0` and `succ a - succ b = a - b` hold definitionally -- the two
+/// steps an induction on subtraction needs.
 pub def Nat.sub (a b : Nat) : Nat :=
     match b {
         zero => a,
@@ -574,7 +590,9 @@ pub def Nat.sub (a b : Nat) : Nat :=
         }
     }
 
-#[cfg [not {feature := "bignat"}]]
+/// `a * b`, by structural recursion on `a`. `mul_succ` (the step a `Nat.mul`
+/// induction needs) is a CONSEQUENCE, not an axiom: `Nat.add b (Nat.mul n b)`
+/// is the `succ` case's right-hand side verbatim.
 pub def Nat.mul (a b : Nat) : Nat :=
     match a {
         zero => Nat.zero,
@@ -586,7 +604,11 @@ pub def Nat.mul (a b : Nat) : Nat :=
 /// Nat.zero)`, which is what lets a `Slice` bound written two ways unify
 /// (`Slice.min`-shaped signatures such as `split_at`). `Nat.sub` saturates
 /// at `zero`, which is the other half of that arithmetic.
-#[cfg [not {feature := "bignat"}]]
+/// The smaller of two `Nat`s. Structural in BOTH arguments, so it reduces
+/// on a literal index chain -- `Nat.min 2 3` is `Nat.succ (Nat.succ
+/// Nat.zero)`, which is what lets a `Slice` bound written two ways unify
+/// (`Slice.min`-shaped signatures such as `split_at`). `Nat.sub` saturates
+/// at `zero`, which is the other half of that arithmetic.
 pub def Nat.min (a b : Nat) : Nat :=
     match a {
         zero => Nat.zero,
@@ -596,7 +618,6 @@ pub def Nat.min (a b : Nat) : Nat :=
         }
     }
 
-#[cfg [not {feature := "bignat"}]]
 pub def Nat.eq (a b : Nat) : Bool :=
     match a {
         zero => match b {
@@ -626,7 +647,6 @@ pub instance Mul Nat {
 }
 
 /// `a <= b`, by structural descent on both.
-#[cfg [not {feature := "bignat"}]]
 pub def Nat.le (a b : Nat) : Bool :=
     match a {
         zero => true,
@@ -905,34 +925,37 @@ pub instance Inhabited Nat { def default : Nat := Nat.zero }
 pub instance {A : Type} Inhabited (List A) { def default : List A := List.empty }
 pub instance {A : Type} Inhabited (Option A) { def default : Option A := Option.none }
 
-// ── Nat arithmetic: the BigNat fast path (feature `bignat`) ─────────
+// ── Nat arithmetic: `BigNat`, and why it no longer replaces `Nat` ────
 //
 // `Nat` is unary Peano: `Nat.of_i64 n` allocates `n` constructor nodes and
 // every operation walks them. `init/src/bigint.mo` implements the same
-// arithmetic over `U64` limbs, so with `bignat` enabled (DEFAULT -- see
-// `init/mote.toml`) the `Nat` operations delegate to it. The Peano bodies
-// above carry the matching `#[cfg [not {feature := "bignat"}]]`, so exactly
-// one definition of each name survives a build.
+// arithmetic over `U64` limbs, and until 2026-12-16 this block let `Nat`'s
+// operations DELEGATE to it behind a `bignat` feature (on by default as of
+// `e9824fea`).
 //
-// It is still a FEATURE rather than unconditional code, because `Nat` lives
-// in this file, which is compiler-source surface (AGENTS.md's two-step
-// rollout): the bootstrap ladder's rung 1 compiles the tree with features
-// OFF under the pinned nightly, and must keep working. Turning it off by hand
-// is `MONAD_FEATURES="not init/bignat"`.
+// THAT DELEGATION WAS REVERTED, and the reason is semantic rather than
+// stylistic. `whnf` decides definitional equality by stepping a definition's
+// body. A Peano body steps on a VARIABLE (`Nat.add Nat.zero n` takes the
+// `zero` arm; `Nat.add (Nat.succ a) b` takes the `succ` arm), which is exactly
+// what makes `proofs/src/nat.mo`'s `nat_elim`-based inductions work. A body
+// that delegates cannot step at all when its argument is a variable -- it
+// pattern-matches on `BigNat.mk` only after `nat_to_big` has run, and
+// `nat_to_big n` is stuck on a variable `n` -- so every `Nat` equation about a
+// variable stopped converting and `monad check proofs` went red (4 errors:
+// `zero_add` and `vec.mo`'s two length laws). MEASURED; ISSUE-19.
 //
-// SCOPE. This makes the ARITHMETIC limb-based, not the representation: the
-// conversions below walk a unary chain, so a large `Nat` is still a `succ`
-// chain in memory and each call is O(n) in its value. What the feature
-// removes is the cost of the RESULT -- `Nat.add`/`sub`/`mul` no longer build
-// a fresh `succ` chain per step of their own recursion. Making `Nat`
-// VALUES compact is a separate codegen change.
+// So the arithmetic EQUATIONS are permanent source, and the fast path is a
+// CODEGEN concern: it must specialise `Nat.add`/`sub`/`mul` (the way the
+// checker's `NatLit` step already specialises literal calls,
+// `lang/src/typecheck/nat_literal.mo`) rather than replace them. That work is
+// tracked by `implementations/efficient-nat-string-bytearray.md`; the feature
+// flag below stays so the `BigNat` REFERENCE IMPLEMENTATION is still built and
+// its agreement suite (`init/src/nat_bignat_tests.mo`) still runs, but nothing
+// in the prelude's `Nat` surface is gated on it any more.
 //
-// The literal-`Nat` reduction this depends on is in the CHECKER, not here
-// (`lang/src/typecheck/nat_literal.mo`'s `nat_literal_reduce_app`, the Lean
-// `NatLit` step). Without it the gated bodies are unfoldable, so `Nat.sub
-// 4 2` stops being the literal `2` and `Fits` proofs stop discharging --
-// which is exactly why `init/src/view_tests.mo` failed under this feature
-// before that step landed.
+// The conversions stay: they are how a compact `Nat` will be built when the
+// representation changes, and `nat_bignat_tests.mo` checks them against the
+// Peano answers.
 
 /// Peano `Nat` -> `BigNat`, by walking the successor chain once.
 ///
@@ -968,9 +991,11 @@ def nat_of_big (b : BigNat) : Nat :=
         // `b == 2*quot + rem`, so the result is `2 * nat_of_big quot` plus
         // one when the remainder is set. TWO THINGS HERE ARE LOAD-BEARING:
         //
-        //   - the doubling is `nat_double`, NOT `Nat.add half half`: under
-        //     this feature `Nat.add` IS the gated version below, which
-        //     calls `nat_of_big`, so using it here is infinite recursion;
+        //   - the doubling is `nat_double`. It USED to have to avoid
+        //     `Nat.add half half`, which called back into `nat_of_big` while
+        //     `Nat.add` was the delegating body; that cycle is gone with the
+        //     delegation (see the block header), and `nat_double` stays
+        //     because it is cheaper;
         //   - it is a DOUBLING. A first attempt used `succ (succ n)` as
         //     "double", which adds two, and answered 5 for `Nat.add 3 4`.
         Pair.pair quot rem =>
@@ -989,8 +1014,10 @@ def nat_of_big (b : BigNat) : Nat :=
             },
     }
 
-/// Peano `2 * n` by structural descent. Deliberately not `Nat.add n n` --
-/// see `nat_of_big`'s note on the cycle that creates under this feature.
+/// Peano `2 * n` by structural descent. Written out rather than as
+/// `Nat.add n n` so the conversion does not depend on the very definition it
+/// exists to cross-check (`Nat.add` is Peano source now, so either would do;
+/// this stays because it is the cheaper of the two by a constant factor).
 #[cfg {feature := "bignat"}]
 #[terminating]
 def nat_double (n : Nat) : Nat :=
@@ -999,26 +1026,13 @@ def nat_double (n : Nat) : Nat :=
         succ m => Nat.succ (Nat.succ (nat_double m)),
     }
 
+/// A `Nat` as a `BigNat`: the bridge the differential suite
+/// (`init/src/nat_bignat_diff_tests.mo`) uses to check the limb arithmetic
+/// against the Peano arithmetic the language is defined by. Public because a
+/// mote outside `init` cannot see a private def.
 #[cfg {feature := "bignat"}]
-pub def Nat.add (a b : Nat) : Nat :=
-    nat_of_big (BigNat.add (nat_to_big a) (nat_to_big b))
+pub def Nat.to_bignat (n : Nat) : BigNat := nat_to_big n
 
+/// The other direction, so the round trip is expressible from outside.
 #[cfg {feature := "bignat"}]
-pub def Nat.sub (a b : Nat) : Nat :=
-    nat_of_big (BigNat.sub (nat_to_big a) (nat_to_big b))
-
-#[cfg {feature := "bignat"}]
-pub def Nat.mul (a b : Nat) : Nat :=
-    nat_of_big (BigNat.mul (nat_to_big a) (nat_to_big b))
-
-#[cfg {feature := "bignat"}]
-pub def Nat.eq (a b : Nat) : Bool :=
-    BigNat.eq (nat_to_big a) (nat_to_big b)
-
-#[cfg {feature := "bignat"}]
-pub def Nat.le (a b : Nat) : Bool :=
-    BigNat.le (nat_to_big a) (nat_to_big b)
-
-#[cfg {feature := "bignat"}]
-pub def Nat.min (a b : Nat) : Nat :=
-    if Nat.le a b then a else b
+pub def Nat.of_bignat (b : BigNat) : Nat := nat_of_big b

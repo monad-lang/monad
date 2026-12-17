@@ -187,5 +187,12 @@ pub def list_right_identity {A : Type} (m : List A) :
 
 // No `LawfulMonad List` instance yet: associativity needs
 // `bind g (xs ++ ys) = bind g xs ++ bind g ys` and `append_assoc` chained in
-// one step, i.e. path composition (`trans`), which `proofs/` does not have
-// (univalence plan, comp/trans/J).
+// one step, i.e. path composition (`trans`). `trans` NOW EXISTS
+// (`proofs/src/paths.mo`, landed 2026-12-16), so that half of the blocker is
+// gone -- but the step still has to lift the induction hypothesis inside
+// `List.cons x _`, i.e. `ap (fn tl => List.cons x tl) ih`, and `ap` mis-types any
+// function that CAPTURES a variable: `x` comes out as the path's right endpoint.
+// Measured 2026-12-16 and filed as
+// `plans/implementations/ap-mangles-a-captured-argument.md`, which also records
+// that the same bug blocks `nat.mo`'s `mul_add`/`mul_assoc`/`mul_comm`.
+// Unblocking this instance is one `ap` fix away, not a proof away.

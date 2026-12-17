@@ -243,9 +243,17 @@ def is_nat_ctor_name (name : String) (ctor : String) : Bool :=
 /// only while the body IS the Peano recursion, and it costs O(n) fuel per
 /// limb of every literal involved (`whnf_fuel` is 64, so a bound past ~20
 /// stops reducing mid-way -- which is why a large `Slice` index used to be
-/// unprovable). Worse, a `Nat.add`/`sub`/`mul` whose body delegates to a
-/// different representation (the `bignat` feature's `BigNat`) does not
-/// reduce at all, so `Slice`'s `Nat.sub n k` index stops being a literal.
+/// unprovable).
+///
+/// A delegating body would not reduce AT ALL, which is what the `bignat`
+/// feature briefly shipped (`Nat.add` as `nat_of_big (BigNat.add …)`, made the
+/// default in `e9824fea`). That was reverted on 2026-12-16 -- the Peano bodies
+/// are unconditional source again, so this step is now a FAST PATH over a
+/// definition that already reduces, rather than the only thing keeping
+/// literal `Nat` arithmetic decidable (ISSUE-19 in
+/// `plans/type-system/type-system-program.md`). It stays because the fuel
+/// argument above is independent of which body is written: this step is what
+/// makes a bound past ~20 provable in one whnf rather than 64 steps.
 ///
 /// This is the Lean `NatLit` step: a literal operation on literals is
 /// computed here, in one shot, whatever `Nat.sub` happens to be defined as.

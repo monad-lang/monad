@@ -25,6 +25,9 @@ pub use lib::list {*}
 pub use lib::vec {*}
 pub use lib::univalence {*}
 pub use lib::lawful {*}
+// Pins on `Nat`'s definitional equations. Pure and `init`-only, like the rest
+// of this half; ISSUE-19's regression gate (see the file's header).
+pub use lib::nat_reduction_props {*}
 // The linear-logic connectives and the laws the checker can prove about
 // them. Pure and `init`-only like the rest of this half, so it costs nothing
 // on the cheap side of the mote's split (see this file's header).

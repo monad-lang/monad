@@ -54,6 +54,32 @@ pub def refl {A : Type} (a : A) : Path A a a :=
 pub def sym {A : Type} {a : A} {b : A} (p : Path A a b) : Path A b a :=
     fn (i : Cubical.I) => p (Cubical.ineg i)
 
+/// Path COMPOSITION (`trans`, or HoTT's `••`): `p` then `q`.
+///
+/// This is the combinator `proofs/src/lawful.mo` names as the one missing piece
+/// blocking `LawfulMonad List` -- associativity of `bind` needs two append
+/// lemmas CHAINED in one step, and `proofs/` had no way to say "chain".
+///
+/// The construction is a `hcomp` of the constant tube `q` over the base `p i`:
+/// at a dimension `i` the tube ignores `i` and traces all of `q`, and the base
+/// is `p`'s point at that same `i`. On face `i0` the base is `a` (so the result
+/// is `a -> c`'s left endpoint), and at `i1` the base is `p`'s own `i1`, which
+/// is `b` -- where the tube already sits. Both boundaries therefore land on
+/// `c`, which is the composite.
+///
+/// The tube's second parameter is the FACE proof `is_one i`; it is ignored
+/// because the tube is constant, and `hcomp`'s own face law is what lets a
+/// caller drop it (`Cubical.hcomp`'s generated form, `prelude.mo`).
+///
+/// MEASURED 2026-12-16: this def type-checks on the tree after the `bignat`
+/// repair (it was one of the things the red `monad check proofs` was hiding).
+/// It is checked, not exercised at run time -- applying a `Path` at a dimension
+/// needs `refl`'s body at codegen, which is ISSUE-18 -- so no `#[test]` applies
+/// it.
+pub def trans {A : Type} {a : A} {b : A} {c : A} (p : Path A a b) (q : Path A b c) : Path A a c :=
+    fn (i : Cubical.I) =>
+        Cubical.hcomp A i (fn (j : Cubical.I) => fn (_h : Cubical.is_one i) => q j) (p i)
+
 /// Application of a function to a path (`cong`).
 ///
 /// The implicit clauses come FIRST: the self-hosted parser restarts a def's
