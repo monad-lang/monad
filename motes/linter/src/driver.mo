@@ -137,18 +137,20 @@ pub def all_rules : List Rule := [
 /// The registry an ENUMERATOR reads: every rule the linter can fire, from
 /// either registry, as one name/level pair.
 ///
-/// A separate list rather than a projection of the two registries, because
-/// the two hold different function types (`ParseDeclKind -> List String` vs
-/// `List LocatedS -> List FileFinding`) and a common supertype would have to
-/// erase them both. What must NOT be separate is the ANSWER to "which rules
-/// exist": `--list-rules` and the `--deny` name check both read this, so a
-/// new rule is unenumerable only if it is also absent from the table it was
-/// added to.
+/// A PROJECTION of the two source lists, not a third list to maintain. It has
+/// to be a projection: the two lists hold different function types
+/// (`ParseDeclKind -> List String` against
+/// `List LocatedS -> String -> List FileFinding`), so a common supertype would
+/// have to erase them both -- and an erased `check` is one no caller could
+/// run. Pairing each rule's name with its level and dropping the check is the
+/// only shape that serves an enumerator.
 ///
-/// `registry_names_match` in the module's own tests pins each entry against
-/// its source list, so the one way this can still drift -- adding a rule to
-/// `all_rules` and forgetting here -- fails a test instead of shipping a rule
-/// nobody can `--deny`.
+/// Being derived is what makes this correct by construction: there is no
+/// second list to forget to add a rule to, so `--list-rules` and the `--deny`
+/// name check cannot go out of step with what the linter actually fires.
+/// (A hand-written third list was the earlier shape; the drift it invites is
+/// real, and a test guarding it would only be checking that two copies still
+/// matched.)
 pub struct RuleInfo {
     name : String,
     default_level : LintLevel,
