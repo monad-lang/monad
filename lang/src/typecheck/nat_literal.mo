@@ -245,15 +245,15 @@ def is_nat_ctor_name (name : String) (ctor : String) : Bool :=
 /// stops reducing mid-way -- which is why a large `Slice` index used to be
 /// unprovable).
 ///
-/// A delegating body would not reduce AT ALL, which is what the `bignat`
-/// feature briefly shipped (`Nat.add` as `nat_of_big (BigNat.add …)`, made the
-/// default in `e9824fea`). That was reverted on 2026-12-16 -- the Peano bodies
-/// are unconditional source again, so this step is now a FAST PATH over a
-/// definition that already reduces, rather than the only thing keeping
-/// literal `Nat` arithmetic decidable (ISSUE-19 in
-/// `plans/type-system/type-system-program.md`). It stays because the fuel
-/// argument above is independent of which body is written: this step is what
-/// makes a bound past ~20 provable in one whnf rather than 64 steps.
+/// A body that DELEGATES to another representation would not reduce at all --
+/// and that is what `Nat.add` was from 2026-12-11 to 2026-12-16 (`nat_of_big
+/// (BigNat.add …)`, made the default in `e9824fea`), which took `monad check
+/// proofs` red (ISSUE-19 in `plans/type-system/type-system-program.md`). `Nat`'s
+/// Peano bodies are the definition unconditionally again, so this step is a FAST
+/// PATH over a definition that already reduces rather than the only thing keeping
+/// literal `Nat` arithmetic decidable. It stays because the fuel argument above
+/// is independent of which body is written: this step is what makes a bound past
+/// ~20 provable in one whnf rather than 64 steps.
 ///
 /// This is the Lean `NatLit` step: a literal operation on literals is
 /// computed here, in one shot, whatever `Nat.sub` happens to be defined as.
