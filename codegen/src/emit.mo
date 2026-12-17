@@ -32,6 +32,7 @@ use lib::validate {
     report_elab_stats, validate_no_surface_forms,
     validate_elims_well_formed,
     validate_no_monad_externs, validate_no_unwired_natives,
+    validate_native_declaration_scope,
     validate_native_target_availability, validate_has_main,
 }
 use lib::ctors {
@@ -6983,6 +6984,14 @@ pub def gate_then (first : Result CodegenError (List Checked.Decl)) (second : Re
         Result.ok _ => second,
     }
 
+/// Three-gate form, for the native-table family: all three read the same
+/// reachable decls and guard the same invariant (a runtime symbol has one
+/// owner), so they belong on one rung rather than deepening the chain
+/// further.
+#[partial]
+pub def gate_then3 (first : Result CodegenError (List Checked.Decl)) (second : Result CodegenError (List Checked.Decl)) (third : Result CodegenError (List Checked.Decl)) : Result CodegenError (List Checked.Decl) :=
+    gate_then (gate_then first second) third
+
 /// `lang`'s unresolved-class gate still reports text (the front end may not
 /// name a codegen type); cross the mote boundary here.
 #[partial]
@@ -7523,10 +7532,11 @@ pub def compile_loaded_program (loaded : LoadedModules) (verbose : Bool)
                 // otherwise compile to a stub only discovered as a runtime
                 // SIGSEGV in the resulting binary (`String_to_list`'s v25
                 // crash; see `validate_no_unwired_natives`'s own doc comment).
-                match gate_then (validate_no_unwired_natives reachable_decls)
-                (validate_no_monad_externs reachable_decls) {
+                match gate_then3 (validate_no_unwired_natives reachable_decls)
+                (validate_no_monad_externs reachable_decls)
+                (validate_native_declaration_scope reachable_decls) {
                     Result.err e => do {
-                        if verbose then do { fail_line ("FAILED at stage: validate_no_unwired_natives/validate_no_monad_externs (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
+                        if verbose then do { fail_line ("FAILED at stage: validate_no_unwired_natives/validate_no_monad_externs/validate_native_declaration_scope (" ++ CodegenError.render e ++ ")"); return unit } else return unit;
                         return (Result.err e)
                     },
                     Result.ok _ =>

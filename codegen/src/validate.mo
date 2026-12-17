@@ -48,7 +48,7 @@ use lib::natives {
 use lib::attrs {attr_target}
 use llvm::target {TargetKind}
 use lib::symbols {def_symbol_name, ends_with_main, name_path_to_str}
-use lang::name_text {unqualify_def_name}
+use lang::name_text {unqualify_def_name, global_key_module_text}
 use lib::util {
     join_semicolon_msgs
 }
@@ -64,6 +64,128 @@ def validate_with (decl_list : List Checked.Decl) (issues : List CodegenDiagnost
         List.cons _ _ =>
             Result.err (CodegenError.diagnostics (join_semicolon_msgs (List.map CodegenDiagnostic.render issues) "")),
     }
+
+/// A `#[native]` names a symbol in the compiler's own, SHARED runtime
+/// table: `codegen/src/natives.mo` decides how every build calls it, and
+/// `runtime/src/*.c` / `rust/core/src/core_native.rs` implement it. That
+/// table is global -- one program's native is every program's native -- so
+/// a declaration is a claim on shared ABI vocabulary, not a local choice.
+/// Only the motes that own the table may make that claim: `init`, `std`,
+/// `sys`, and the compiler's own motes (`lang`, `codegen`, `cli`, `llvm`,
+/// `eval`, `build`, `runtime`).
+///
+/// The complement of `validate_no_monad_externs` directly above: that gate
+/// stops an `#[extern "c"]` from binding a `monad_*` runtime symbol, and
+/// this one stops a non-core mote from declaring a `#[native]` of its own.
+/// Between them, the runtime table has exactly one owner and one vocabulary.
+///
+/// The remedy for a library mote is one of two, and the message names both:
+/// import the declaration the core already provides (`init`/`std`/`sys`
+/// are ambient, so this needs no manifest change), or -- if the symbol
+/// really lives in a FOREIGN library -- bind it with `#[extern "c"]`, which
+/// resolves at LINK time from `link_name` and needs no compiler table entry
+/// (see `motes/ffi_example/src/libc.mo`'s own header). `term_ctl` is the
+/// worked example of the first: it began in `motes/tui`, where it was the
+/// mote's only native, and moved to `sys/src/term.mo` because `sys` is the
+/// honest owner of a POSIX terminal call.
+///
+/// Only BODYLESS `#[native]` defs are judged, exactly like
+/// `find_unwired_native_defs`: a real-bodied def compiles a real function
+/// whatever its attributes, so it claims no table entry. Checked over the
+/// reachable decls, like the other gates, so dead code cannot fail a build.
+#[partial]
+pub def validate_native_declaration_scope (decl_list : List Checked.Decl) : Result CodegenError (List Checked.Decl) :=
+    validate_with decl_list (find_non_core_natives (extract_defs decl_list) List.empty)
+
+/// The motes that own the runtime table.
+def is_core_mote (m : String) : Bool :=
+    List.contains_by String.beq m native_core_motes
+
+def native_core_motes : List String := [
+    "init", "std", "sys",
+    "lang", "codegen", "cli", "llvm", "eval", "build", "runtime",
+]
+
+/// The mote a qualified module text names -- its FIRST `::`/`.` segment.
+///
+/// Module texts arrive either bare (`cli`) or qualified (`init.string`,
+/// `codegen.natives`), and either separator may appear; `::` cannot occur
+/// inside an identifier, and a module path's own dots are part of the
+/// text. Returns "" when there is no text at all, which is not core.
+def mote_of_module_text (s : String) : String :=
+    let idx := first_path_sep s 0 (String.length s) in
+    if I64.beq idx (0 - 1) then s else String.slice s 0 idx
+
+#[terminating]
+def first_path_sep (s : String) (i : I64) (n : I64) : I64 :=
+    if I64.gt (i + 1) n then 0 - 1
+    else
+        match String.get s i {
+            Option.some b =>
+                // 46 is '.', 58 is ':'; `::` is two of the latter, and
+                // stopping at the first is what we want either way.
+                if U8.beq b 46u8 || U8.beq b 58u8 then i else first_path_sep s (i + 1) n,
+            Option.none => 0 - 1,
+        }
+
+#[partial]
+def find_non_core_natives (defs : List Checked.Def) (acc : List CodegenDiagnostic) : List CodegenDiagnostic :=
+    match defs {
+        List.empty => acc,
+        List.cons d rest =>
+            match non_core_native_message d {
+                Option.none => find_non_core_natives rest acc,
+                Option.some m => find_non_core_natives rest (List.cons m acc),
+            },
+    }
+
+/// The diagnostic for one def, or none when it is not a bodyless
+/// `#[native]` reaching out of a core mote.
+def non_core_native_message (d : Checked.Def) : Option CodegenDiagnostic :=
+    match d {
+        Checked.Def.mk {name, term := term_, attrs, ..} => native_scope_issue name term_ attrs,
+    }
+
+/// Staged in three small defs on purpose: `if ... then ... else` and the
+/// nested `match` must each fit one line for the checker's surface forms
+/// to elaborate (`validate.mo`'s own `#![partial]` note covers the same
+/// limitation from the other side).
+def native_scope_issue (name : NamePath) (term_ : Term) (attrs : List Attribute) : Option CodegenDiagnostic :=
+    match strip_db_lams term_ {
+        // A body -- even a partial one -- is a real function, not a table
+        // claim.
+        Term.hole => native_scope_issue_attrs name attrs,
+        _ => Option.none,
+    }
+
+def native_scope_issue_attrs (name : NamePath) (attrs : List Attribute) : Option CodegenDiagnostic :=
+    match attr_target "native" attrs {
+        Option.none => Option.none,
+        Option.some target => native_scope_issue_name name target,
+    }
+
+def native_scope_issue_name (name : NamePath) (target : String) : Option CodegenDiagnostic :=
+    match name_module_text name {
+        Option.none => Option.none,
+        Option.some mp => native_scope_issue_mote name target (mote_of_module_text mp),
+    }
+
+def native_scope_issue_mote (name : NamePath) (target : String) (mote : String) : Option CodegenDiagnostic :=
+    // An empty mote text means the name carried no module (a synthesized
+    // or pre-qualification decl). It is not a claim on the table, so there
+    // is nothing to judge -- and reporting "in mote ``" would be noise.
+    if String.beq mote "" then Option.none
+    else if is_core_mote mote then Option.none
+    else Option.some (CodegenDiagnostic.non_core_native target (name_path_to_str name) mote)
+
+/// The module text of a `NamePath`, from its first segment.
+///
+/// After qualification a def's name is `module::Name` (or
+/// `module.sub::Name`), and `global_key_module_text` splits at the LAST
+/// `::`, which is exactly the module/name boundary. An unqualified name
+/// (a synthesized one) has no separator and yields none.
+def name_module_text (name : NamePath) : Option String :=
+    global_key_module_text (name_path_to_str name)
 
 /// An `#[extern "c"]` declaration names a symbol in a FOREIGN library. It
 /// must not bind a Monad runtime symbol (the `monad_*` functions in

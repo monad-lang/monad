@@ -67,6 +67,7 @@ use parsec::number {parse_i64}
 use lib::validate {
     report_elab_stats, validate_no_colliding_def_symbols,
     validate_no_surface_forms, validate_elims_well_formed,
+    validate_native_declaration_scope,
     validate_no_unwired_natives
 }
 use llvm::ir {LLVMModule}
@@ -765,7 +766,9 @@ def test_driver_gates
             (gate_then
                 (validate_no_surface_forms reachable)
                 (validate_elims_well_formed (elim_inductives reachable) reachable)))
-        (validate_no_colliding_def_symbols reachable)
+        (gate_then
+            (validate_no_colliding_def_symbols reachable)
+            (validate_native_declaration_scope reachable))
 
 /// Apply `rename_user_main` to the module whose path is `target_mp`,
 /// leaving every other loaded module untouched.

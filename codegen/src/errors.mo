@@ -12,6 +12,7 @@
 pub type CodegenDiagnostic {
     monad_extern (link : String) (def_name : String),
     unwired_native (native : String) (def_name : String),
+    non_core_native (native : String) (def_name : String) (mote : String),
     unavailable_native (native : String) (def_name : String) (target : String) (kind : String) (reason : String),
     unavailable_extern (link : String) (def_name : String) (target : String) (kind : String) (reason : String),
     duplicate_export (name : String),
@@ -47,6 +48,11 @@ pub def CodegenDiagnostic.render (d : CodegenDiagnostic) : String :=
             String.concat "native `" (String.concat native
                 (String.concat "` (needed by def `" (String.concat def_name
                     "`) is not wired into the native backend -- it would silently compile to a 'return Unit' stub; add a monad_* runtime function + native_runtime_fn_name entry, or an inline native_op_table key"))),
+        CodegenDiagnostic.non_core_native native def_name mote =>
+            String.concat "native `" (String.concat native
+                (String.concat "` is declared by def `" (String.concat def_name
+                    (String.concat "` in mote `" (String.concat mote
+                        "`, which is not a core mote -- a #[native] names a symbol in the compiler's shared runtime table, so only `init`, `std`, `sys` and the compiler motes may declare one; import the core declaration (`init`/`std`/`sys` are ambient), or bind the symbol with `#[extern \"c\"]` if it names a foreign library"))))),
         CodegenDiagnostic.unavailable_native native def_name target kind reason =>
             String.concat "native `" (String.concat native
                 (String.concat "` (needed by def `" (String.concat def_name

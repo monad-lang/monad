@@ -19,29 +19,28 @@ use init::buf {Buf}
 
 /// The pure consume-and-return buffer surface.
 ///
-/// `init/src/buf.mo` now carries these names ungated, but wasmonad keeps its
-/// own package-private spelling of the same native targets so the mote has one
-/// explicit dependency surface. They are the `_own` targets the tree's codegen
-/// already wires to the same `monad_buf_*` symbols; nothing here touches a raw
-/// pointer.
-#[native "buf_new_u8_own"]
-priv def wv_buf_new_u8 (n : I64) : Buf U8
+/// These are thin aliases, not declarations: `init/src/buf.mo` owns the
+/// `#[native]` targets (`buf_new_u8_own`, `buf_get_u8`, …) and exposes the
+/// matching `Buf.*_own` wrappers. A `#[native]` is a claim about the
+/// compiler's runtime table (`codegen/src/natives.mo` +
+/// `runtime/src/*.c`), shared by every program built, so only the core
+/// motes may declare one -- a library mote reaches the runtime through
+/// them. This mote used to carry its own copy of the six declarations
+/// (its own comment said they duplicated `init/buf.mo`); they are now just
+/// names for the core wrappers, which keeps this file's one explicit
+/// dependency surface without a second claim on the native table.
+priv def wv_buf_new_u8 (n : I64) : Buf U8 := Buf.new_u8_own n
 
-#[native "buf_get_u8"]
-priv def wv_buf_get_u8 (b : Buf U8) (i : I64) : Pair U8 (Buf U8)
+priv def wv_buf_get_u8 (b : Buf U8) (i : I64) : Pair U8 (Buf U8) := Buf.get_u8_own b i
 
-#[native "buf_set_u8_own"]
-priv def wv_buf_set_u8 (b : Buf U8) (i : I64) (v : U8) : Buf U8
+priv def wv_buf_set_u8 (b : Buf U8) (i : I64) (v : U8) : Buf U8 := Buf.set_u8_own b i v
 
-#[native "buf_copy_into_own"]
-priv def wv_buf_copy_into (dst : Buf U8) (offset : I64) (src : Buf U8)
-    : Pair (Buf U8) (Buf U8)
+priv def wv_buf_copy_into [Copy E] (dst : Buf E) (offset : I64) (src : Buf E)
+    : Pair (Buf E) (Buf E) := Buf.copy_into_own dst offset src
 
-#[native "buf_len"]
-priv def wv_buf_len (b : Buf U8) : Pair U64 (Buf U8)
+priv def wv_buf_len (b : Buf U8) : Pair U64 (Buf U8) := Buf.length_own b
 
-#[native "bytebuf_free_own"]
-priv def wv_buf_free (b : Buf U8) : Unit
+priv def wv_buf_free {E : Type} (b : Buf E) : Unit := Buf.free_own b
 
 pub def wv_mem_page_bytes : I64 := 65536i64
 

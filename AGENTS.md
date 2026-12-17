@@ -539,10 +539,34 @@ in `init/`. A `#[test]` inside a file re-exported by `std/src/lib.mo` (or
 
 ## Adding Native Functions
 
+**Where a `#[native]` may live.** Only the **core motes** — `init`, `std`,
+`sys`, and the compiler's own (`lang`, `codegen`, `cli`, `llvm`, `eval`,
+`build`, `runtime`) — may declare one. A `#[native]` names a symbol in the
+compiler's runtime table (`codegen/src/natives.mo` + `runtime/src/*.c` +
+`rust/core/src/core_native.rs`), and that table is **shared by every program
+built**: one mote's native is every program's native. So the declaration is a
+claim on shared ABI vocabulary, not a local choice. A library mote under
+`motes/` reaches the runtime by **importing** the core declaration (`init`/
+`std`/`sys` are ambient, so this needs no manifest change) or, when the symbol
+really lives in a foreign library, by binding it with `#[extern "c"]` — which
+resolves at LINK time from `link_name` and needs no table entry at all (see
+`motes/ffi_example/src/libc.mo`).
+
+`validate_native_declaration_scope` enforces this on every compile path, and is
+the deliberate complement of `validate_no_monad_externs` (which stops an
+`#[extern]` from binding a `monad_*` runtime symbol): between them the runtime
+table has exactly one owner and one vocabulary. The worked example is
+`term_ctl` — it began in `motes/tui` as that mote's only native and moved to
+`sys/src/term.mo`, because `sys` is the honest owner of a POSIX terminal call
+and `sys/lib.mo` already listed `term` as a planned floor module. `#[extern
+"c"]` is deliberately NOT restricted: it is the sanctioned way for any mote to
+bind a foreign symbol.
+
 A native needs **four wiring touchpoints** (plus a fifth when the runtime
 signature differs). Wiring only the first two compiles and fails at runtime.
 
-1. **Declare it** in a `.mo` file; mark `pub` if another mote imports it:
+1. **Declare it** in a core mote's `.mo` file; mark `pub` if another mote
+   imports it:
 
    ```monad
    #[native "function_name"]
@@ -556,7 +580,10 @@ signature differs). Wiring only the first two compiles and fails at runtime.
 4. **Codegen**: `codegen/src/natives.mo` — `native_op_table` (only for
    natives whose direct calls should inline), `native_runtime_fn_name` (the
 :   `NativeWrapKind` — below), and `runtime_declarations` (the `declare`, or
-   the call-target gate fails the compile).
+   the call-target gate fails the compile). Note the split: a native
+   implemented as **generated IR** in `runtime/src/natives.mo` must NOT also
+   appear in `runtime_declarations` (a `declare` + `define` of one name is an
+   invalid redefinition).
 5. **Verify in BOTH backends** — `validate_no_unwired_natives` catches a
    missing `natives.mo` entry at compile time, but NOTHING catches a missing
    `runtime.c` implementation until a compiled binary calls it. Working only

@@ -57,9 +57,7 @@ def main (args : List String) : IO I64 := do {
 #[test]
 def test_read_line_leaves_the_rest_pollable : IO Bool :=
     let source := r#"use std::stream {StreamError}
-
-#[native "term_ctl"]
-priv def term_ctl (op : I64) (arg : I64) : RawIO I64
+use sys::term {term_ctl}
 
 def is_line (r : Result StreamError (Option String)) (s : String) : Bool :=
   match r {

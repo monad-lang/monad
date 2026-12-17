@@ -1,34 +1,21 @@
 // Terminal UI Library - Terminal Control
 //
-// Exactly one native backs this whole module: `term_ctl`, an
-// I64-in/I64-out dispatch on the terminal (the `proc_read`/`proc_wait`
-// merge pattern -- one entry point, one flag argument). Everything else
-// here is pure ANSI string building on top of `IO.write_stdout`, so a
-// compiled program's terminal behavior is inspectable by reading this
-// file.
+// Exactly one native backs this whole module, and it does not live here:
+// `term_ctl` is declared in `sys/src/term.mo`. A `#[native]` is a claim
+// about the compiler's own runtime table (`codegen/src/natives.mo` +
+// `runtime/src/platform_posix.c`), shared by every program built, so only
+// the core motes (`init`, `std`, `sys`) may declare one -- a library mote
+// reaches the runtime through them. `sys` owns the POSIX call; this mote
+// owns the ANSI strings, the layout and the widgets on top.
+//
+// Everything below the native is pure ANSI string building on top of
+// `IO.write_stdout`, so a compiled program's terminal behavior is
+// inspectable by reading this file.
 //
 // The RawIO/IO split AGENTS.md documents: the native is declared at the
-// `RawIO` level and the `Terminal.*` wrappers below build the
-// user-facing `IO` type with `IO.mk`, keeping the C/Rust side a raw
-// payload producer.
-
-/// The one terminal-control native. `op`:
-///   0 -- enter cbreak mode on stdin (1 on success; 0 when stdin is not
-///        a tty, degrading instead of failing so tests never need a pty)
-///   1 -- restore the terminal mode op 0 replaced (same result encoding)
-///   2 -- the terminal size packed as `rows * 65536 + cols`; ioctl
-///        TIOCGWINSZ on stdin then stdout, then the `COLUMNS`/`LINES`
-///        environment variables, then 24x80
-///   3 -- wait for stdin to become readable for up to `arg`
-///        milliseconds (1 readable, 0 timed out, -1 error; readable at
-///        EOF too -- pair with a read that returns "" to detect
-///        closure; a NEGATIVE `arg` blocks indefinitely, poll(2)'s own
-///        convention, which is how an app opts out of ticks). This is
-///        the tick source: an app asks for input with a timeout, and
-///        the timeout is the frame clock.
-/// Any other op yields -1. `arg` is ignored by ops 0-2.
-#[native "term_ctl"]
-priv def term_ctl (op : I64) (arg : I64) : RawIO I64
+// `RawIO` level and the `Terminal.*` wrappers below build the user-facing
+// `IO` type with `IO.mk`, keeping the C/Rust side a raw payload producer.
+use sys::term {term_ctl}
 
 /// Enter cbreak mode: ICANON and ECHO off, so key presses arrive one at
 /// a time unechoed. Deliberately NOT full raw mode: ISIG is OFF (an

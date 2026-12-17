@@ -27,7 +27,7 @@ use lib::validate {
     strip_db_lams, validate_export_defs, validate_no_colliding_def_symbols,
     report_elab_stats, validate_no_surface_forms,
     validate_no_monad_externs, validate_no_unwired_natives,
-    validate_native_target_availability,
+    validate_native_target_availability, validate_native_declaration_scope,
 }
 use lib::ctors {
     bare_ctor_tag, build_constructor_arity_map,
@@ -766,3 +766,65 @@ def test_chip_vendor_names_the_vendor : Bool :=
 def test_a_chip_belongs_to_at_most_one_vendor : Bool :=
     valid_chip "sm_80" && Bool.not (String.beq (chip_vendor "sm_80") "amd")
         && valid_chip "gfx1100" && Bool.not (String.beq (chip_vendor "gfx1100") "nvidia")
+
+// ─── The native-table scope gate ────────────────────────────────────
+//
+// `validate_native_declaration_scope` enforces that only a CORE mote
+// declares a `#[native]`: the compiler's runtime table
+// (`lib::natives` + `runtime/src/*.c`) is shared by every program built,
+// so a motes/ library reaching the runtime must go through init/std/sys.
+//
+// The qualified spelling is what makes these fixtures realistic:
+// qualification rewrites a def's name to `mote.module::Name`, so the
+// owning mote is the text before the LAST `::` (`global_key_module_text`),
+// and its first segment is the mote. A fixture name without `::` is an
+// unqualified (synthesized) name, which the gate deliberately ignores.
+
+/// A hole-bodied `#[native <target>]` def under the qualified name
+/// `mp::<name>` -- the shape a declared native really has after
+/// qualification (one lambda per parameter, then the hole).
+#[partial]
+def qualified_native_def (mp : String) (name : String) (target : String) : Checked.Def :=
+    let body := Term.lam (binder_named (Identifier.id "a")) Term.hole
+        (Term.lam (binder_named (Identifier.id "b")) Term.hole Term.hole) in
+    Checked.Def.mk (NamePath.mk (List.cons (Identifier.id (String.concat mp (String.concat "::" name))) List.empty))
+        Term.hole body List.empty (native_attr target) Visibility.package_private List.empty
+
+/// Does the gate accept exactly this one decl?
+#[partial]
+def scope_gate_accepts (d : Checked.Def) : Bool :=
+    match validate_native_declaration_scope (List.cons (Checked.Decl.def_cd d) List.empty) {
+        Result.ok _ => true,
+        Result.err _ => false,
+    }
+
+#[test]
+pub def test_native_scope_rejects_a_library_mote : Bool :=
+    Bool.not (scope_gate_accepts (qualified_native_def "tui.terminal" "term_ctl" "term_ctl"))
+
+#[test]
+pub def test_native_scope_accepts_every_core_mote : Bool :=
+    scope_gate_accepts (qualified_native_def "init.string" "string_beq" "string_eq")
+    && scope_gate_accepts (qualified_native_def "std.stream" "stream_read" "stream_read")
+    && scope_gate_accepts (qualified_native_def "sys.term" "term_ctl" "term_ctl")
+
+#[test]
+pub def test_native_scope_accepts_a_compiler_mote : Bool :=
+    scope_gate_accepts (qualified_native_def "cli.main" "build_commit" "build_commit")
+
+/// A mote whose name merely STARTS with a core mote's is not core: the
+/// gate compares the first path segment whole, not by prefix, so
+/// `stdlib`/`syscall`/`inits` do not slip through.
+#[test]
+pub def test_native_scope_rejects_a_lookalike_mote : Bool :=
+    Bool.not (scope_gate_accepts (qualified_native_def "stdlib.thing" "n" "some_native"))
+        && Bool.not (scope_gate_accepts (qualified_native_def "syscall.thing" "n" "some_native"))
+        && Bool.not (scope_gate_accepts (qualified_native_def "inits.thing" "n" "some_native"))
+
+/// A def with a real body claims no table entry, whichever mote it is in.
+#[test]
+pub def test_native_scope_ignores_a_def_with_a_body : Bool :=
+    let body := Term.lit (Literal.num 1 NumSuffix.i64) in
+    scope_gate_accepts (Checked.Def.mk
+        (NamePath.mk (List.cons (Identifier.id "tui.terminal::helper") List.empty))
+        Term.hole body List.empty (native_attr "term_ctl") Visibility.package_private List.empty)
