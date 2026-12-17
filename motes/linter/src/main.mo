@@ -16,9 +16,8 @@ use linter {
     LintConfig, LintDiagnostic, LintResult, exit_code_of, lint_result_diagnostics,
     lint_result_parse_error, lint_source, rule_level, rule_lines, rule_names,
 }
-use linter::config {LintLevel, effective_level}
-use linter::diagnostic {render_lint, lint_diagnostic_rule}
-use linter::driver {Rule, all_rules, rule_default_level, rule_name}
+use linter::diagnostic {render_lint}
+use linter::driver {rule_lines}
 
 // ─── The command surface ───────────────────────────────────────────────
 

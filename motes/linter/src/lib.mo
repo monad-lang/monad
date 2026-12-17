@@ -11,10 +11,13 @@
 
 pub use lib::config {LintConfig, LintLevel}
 pub use lib::diagnostic {LintDiagnostic}
+pub use lib::finding {FileFinding, FileRule, LocatedS}
 pub use lib::driver {
-    LintFile, LintParse, Located, Rule,
-    all_rules, decl_findings, lint_file_path, lint_parse, located_decls, rule_line,
-    rule_lines, rule_name, rule_names,
+    LintFile, LintParse, Located, Rule, RuleInfo,
+    all_file_rules, all_rules, decl_findings, file_findings, lint_file_path, lint_file_source,
+    lint_parse,
+    located_decls, located_surface, registry, rule_info_default_level, rule_info_line,
+    rule_info_name, rule_lines, rule_name, rule_names,
 }
 pub use lib::config {effective_level, level_fails, level_reports}
 pub use lib::driver {rule_default_level}
@@ -50,11 +53,19 @@ pub def lint_source (path : String) (src : String) (config : LintConfig) : LintR
             LintResult.mk (lint_file_all config file) Option.none,
     }
 
-/// Every finding in one parsed file, in declaration order. Not recursive
-/// itself -- it hands the walk to `lint_file_go` -- so it needs no
-/// `#[partial]`, and the metric must not count one here.
+/// Every finding in one parsed file, in declaration order: the
+/// declaration-level rules per declaration, then the file-level rules once.
+///
+/// Not recursive itself -- it hands the walking to `decl_findings` and
+/// `file_findings` -- so it needs no `#[partial]`, and the metric must not
+/// count one here.
 pub def lint_file_all (config : LintConfig) (file : LintFile) : List LintDiagnostic :=
-    lint_file_go file config (located_decls file) List.empty
+    let per_decl : List LintDiagnostic :=
+        lint_file_go file config (located_decls file) List.empty in
+    let per_file : List LintDiagnostic :=
+        file_findings (lint_file_path file) config all_file_rules
+            (located_surface file) (located_decls file) (lint_file_source file) List.empty in
+    List.append per_decl per_file
 
 #[partial]
 def lint_file_go (file : LintFile) (config : LintConfig) (ls : List Located)
@@ -108,18 +119,28 @@ def has_denied (config : LintConfig) (ds : List LintDiagnostic) : Bool :=
 /// `rule_default_level_of` and a `find_rule` walk), and that is the same
 /// duplication that let their `--list-rules` output drift. One definition,
 /// so a re-leveling change cannot land in one entry point and not the other.
+///
+/// The lookup goes through `registry`, NOT `all_rules`, and that is a real
+/// distinction: `all_rules` holds only the DECLARATION rules, so every
+/// file-level rule used to fall through to `warn` and an `allow`-level rule
+/// (`unused_def`, `list_cons_chain`, `forwarder`) rendered and was counted
+/// as a warning it was never meant to produce.
 pub def rule_level (config : LintConfig) (d : LintDiagnostic) : LintLevel :=
     effective_level (rule_default_level_of (lint_diagnostic_rule d)) config (lint_diagnostic_rule d)
 
 def rule_default_level_of (rule : String) : LintLevel :=
-    match find_rule all_rules rule {
-        Option.none => LintLevel.warn,
-        Option.some r => rule_default_level r,
-    }
+    Option.get_or_default LintLevel.warn (find_rule registry rule)
 
+/// The level a rule is REGISTERED at, or `none` when no rule carries that
+/// name. Returning the `Option` rather than a fallback keeps "no such rule"
+/// and "registered at `warn`" apart for the caller, which is the one place
+/// that can decide what an unknown name means.
 #[partial]
-def find_rule (rs : List Rule) (name : String) : Option Rule :=
+def find_rule (rs : List RuleInfo) (name : String) : Option LintLevel :=
     match rs {
         List.empty => Option.none,
-        List.cons r rest => if String.beq r.name name then Option.some r else find_rule rest name,
+        List.cons r rest =>
+            if String.beq (rule_info_name r) name
+            then Option.some (rule_info_default_level r)
+            else find_rule rest name,
     }

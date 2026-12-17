@@ -2,12 +2,17 @@
 ///
 /// Precedence, highest wins (plans/implementations/linter.md):
 ///
-///   1. `#[allow <rule>]` on the enclosing declaration -- NOT implemented in
-///      this version, because the self-hosted lowering discards the `#[...]`
-///      attributes on a `use`/`open` (`lower_parse_decl_kind` unwraps
-///      `ParseDeclKind.attrs_d` to its inner declaration). That is a
-///      `lang/src/parser/lower_parse.mo` change, not a linter one; until it
-///      lands there is nowhere to put the suppression it would honour.
+///   1. `#[allow <rule>]` on the declaration -- IMPLEMENTED, and the reason
+///      it is worth stating why it can be is that the obvious reading is
+///      wrong. Lowering DOES discard the `#[...]` attributes on a
+///      `use`/`open` (`lower_parse_decl_kind` unwraps
+///      `ParseDeclKind.attrs_d` to its inner declaration), so no stage after
+///      lowering could honour the attribute. The linter reads the stage
+///      BEFORE it -- `driver.mo`'s declaration registry walks the pre-lowering
+///      `ParseDecl`, and its file-level rules match a surface finding back to
+///      the raw declaration by source position -- so the suppression is
+///      a linter feature precisely BECAUSE the compiler throws the attribute
+///      away. Scope is one declaration; a file-wide `#![allow]` is Phase 3.
 ///   2. CLI: `--deny <rule>` / `--allow <rule>`, repeatable.
 ///   3. `mote.toml [lint]` -- not implemented in this version; see
 ///      `config_of_manifest` for what is missing.

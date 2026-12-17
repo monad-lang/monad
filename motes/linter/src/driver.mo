@@ -68,10 +68,12 @@
 /// `build_loc_table` tolerates that because it looks a `start_rem` up by the
 /// same `start_rem`; a driver pairing two lists would not.
 
+use lang::cfg {CfgEnv}
 use lang::module {DeclRange, decl_range_span, decl_ranges_of_source}
-use lang::parser {decls_skip, skip_docstrings}
+use lang::parser {decls_parser_located_cfg_s, decls_skip, skip_docstrings}
 use lang::parser::whitespace {skip_spaces}
-use lang::types {Location, ParseDecl, ParseDeclKind, SourceRange}
+use lang::surface {DeclS}
+use lang::types {AttrArg, Attribute, Location, ParseDecl, ParseDeclKind, SourceRange, show_identifier}
 use parsec::core {ParseResult, Text}
 use parsec::input {Input}
 use lib::config {LintConfig, LintLevel, effective_level, level_name, level_reports}
@@ -80,6 +82,20 @@ use lib::rules {
     ctor_name_findings, def_name_findings, rule_name_ctor_name_case, rule_name_def_name_case,
     rule_name_single_ctor_type, rule_name_type_name_case, rule_name_type_var_case,
     single_ctor_type_findings, type_name_findings, type_var_findings,
+}
+use lib::rules_unused {
+    redundant_use_findings, rule_name_redundant_use, rule_name_unused_def, rule_name_unused_open,
+    rule_name_unused_use, unused_def_findings, unused_open_findings, unused_use_findings,
+}
+use lib::rules_style {
+    ctor_arities_of, forwarder_findings, list_cons_findings, nested_if_findings,
+    rule_name_forwarder, rule_name_list_cons_chain, rule_name_nested_if,
+    rule_name_wide_positional_pattern, wide_pattern_findings,
+}
+use lib::refs {index_of_file, index_of_file_source}
+use lib::finding {
+    FileFinding, FileRule, LocatedS, file_rule_check, file_rule_default_level, file_rule_name,
+    located_s_decl, located_s_location,
 }
 
 // ─── A rule, as a record ───────────────────────────────────────────────
@@ -118,14 +134,115 @@ pub def all_rules : List Rule := [
     Rule.mk rule_name_single_ctor_type LintLevel.allow single_ctor_type_findings,
 ]
 
+/// The registry an ENUMERATOR reads: every rule the linter can fire, from
+/// either registry, as one name/level pair.
+///
+/// A separate list rather than a projection of the two registries, because
+/// the two hold different function types (`ParseDeclKind -> List String` vs
+/// `List LocatedS -> List FileFinding`) and a common supertype would have to
+/// erase them both. What must NOT be separate is the ANSWER to "which rules
+/// exist": `--list-rules` and the `--deny` name check both read this, so a
+/// new rule is unenumerable only if it is also absent from the table it was
+/// added to.
+///
+/// `registry_names_match` in the module's own tests pins each entry against
+/// its source list, so the one way this can still drift -- adding a rule to
+/// `all_rules` and forgetting here -- fails a test instead of shipping a rule
+/// nobody can `--deny`.
+pub struct RuleInfo {
+    name : String,
+    default_level : LintLevel,
+}
+
+pub def rule_info_name (i : RuleInfo) : String := i.name
+
+pub def rule_info_default_level (i : RuleInfo) : LintLevel := i.default_level
+
 #[partial]
-pub def rule_names_of (rs : List Rule) : List String :=
+pub def rule_infos_of (rs : List Rule) : List RuleInfo :=
     match rs {
         List.empty => List.empty,
-        List.cons r rest => List.cons (rule_name r) (rule_names_of rest),
+        List.cons r rest => List.cons (RuleInfo.mk (rule_name r) (rule_default_level r)) (rule_infos_of rest),
     }
 
-pub def rule_names : List String := rule_names_of all_rules
+#[partial]
+pub def file_rule_infos_of (rs : List FileRule) : List RuleInfo :=
+    match rs {
+        List.empty => List.empty,
+        List.cons r rest =>
+            List.cons (RuleInfo.mk (file_rule_name r) (file_rule_default_level r))
+                (file_rule_infos_of rest),
+    }
+
+pub def registry : List RuleInfo :=
+    List.append (rule_infos_of all_rules) (file_rule_infos_of all_file_rules)
+
+/// Every rule name, both registries, in listing order.
+pub def rule_names : List String := rule_names_of_infos registry
+
+/// The FILE-level registry. Each `check` is `List LocatedS -> List FileFinding`;
+/// the rules that need a file-wide index (`unused_*)` build it from the list
+/// they are handed, and the style rules that need same-file type information
+/// (`wide_positional_pattern`) collect it the same way. Nothing here needs a
+/// mote table or a second file -- see each rule's own note for what that
+/// excludes and why the exclusion is the correct scope rather than a gap.
+pub def all_file_rules : List FileRule := [
+    FileRule.mk rule_name_unused_use LintLevel.warn unused_use_rule,
+    FileRule.mk rule_name_unused_open LintLevel.warn unused_open_rule,
+    FileRule.mk rule_name_unused_def LintLevel.allow unused_def_rule,
+    FileRule.mk rule_name_redundant_use LintLevel.warn redundant_use_rule,
+    FileRule.mk rule_name_nested_if LintLevel.warn nested_if_rule,
+    FileRule.mk rule_name_wide_positional_pattern LintLevel.warn wide_pattern_rule,
+    FileRule.mk rule_name_list_cons_chain LintLevel.allow list_cons_rule,
+    FileRule.mk rule_name_forwarder LintLevel.allow forwarder_rule,
+]
+
+// Each file rule as a nullary function, so the registry entry is one name
+// and the index build is named once rather than repeated inline. The rule
+// modules take an accumulator (they are written as tail-recursive walks);
+// the registry wants a total function, so the `List.empty` seed lives here.
+
+def unused_use_rule (ls : List LocatedS) (src : String) : List FileFinding :=
+    unused_use_findings (index_of_file_source src (decls_of ls)) ls List.empty
+
+def unused_open_rule (ls : List LocatedS) (src : String) : List FileFinding :=
+    unused_open_findings (index_of_file_source src (decls_of ls)) ls List.empty
+
+/// `unused_def` uses the SOURCE-FREE index on purpose: the textual fallback
+/// would silence a dead def whenever its name appears in a comment, which is
+/// exactly the wrong direction for a rule that names a declaration to delete.
+def unused_def_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    unused_def_findings (index_of_file (decls_of ls)) ls List.empty
+
+def redundant_use_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    redundant_use_findings ls List.empty
+
+def nested_if_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    nested_if_findings ls List.empty
+
+def wide_pattern_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    wide_pattern_findings (ctor_arities_of ls List.empty) List.empty ls List.empty
+
+def list_cons_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    list_cons_findings ls List.empty
+
+def forwarder_rule (ls : List LocatedS) (_src : String) : List FileFinding :=
+    forwarder_findings ls List.empty
+
+/// The surface declarations of a located list, for the reference index.
+#[partial]
+pub def decls_of (ls : List LocatedS) : List DeclS :=
+    match ls {
+        List.empty => List.empty,
+        List.cons l rest => List.cons (located_s_decl l) (decls_of rest),
+    }
+
+#[partial]
+def rule_names_of_infos (rs : List RuleInfo) : List String :=
+    match rs {
+        List.empty => List.empty,
+        List.cons r rest => List.cons (rule_info_name r) (rule_names_of_infos rest),
+    }
 
 /// One rule as `--list-rules` prints it: `name<TAB>default-level`, a tab so
 /// `column -t` lines it up -- which is what a reader deciding what to
@@ -139,32 +256,58 @@ pub def rule_names : List String := rule_names_of all_rules
 /// bin split exists to make impossible, so the rendering is one definition
 /// two callers share.
 ///
-/// The pattern match reads all three fields at once: `Rule` holds a function,
-/// so calling `rule_name r` and `rule_default_level r` in turn would be two
-/// uses of an affine binder.
-pub def rule_line (r : Rule) : String :=
-    match r {
-        Rule.mk name level _check => String.concat_all [name, "\t", level_name level],
-    }
+/// `RuleInfo` carries no function, so the field reads here are ordinary --
+/// this is the shape the two registries are projected INTO precisely so the
+/// rendering does not have to match on an affine record per registry.
+pub def rule_info_line (i : RuleInfo) : String :=
+    String.concat_all [rule_info_name i, "\t", level_name (rule_info_default_level i)]
 
 #[partial]
-pub def rule_lines_of (rs : List Rule) : List String :=
+pub def rule_lines_of_infos (rs : List RuleInfo) : List String :=
     match rs {
         List.empty => List.empty,
-        List.cons r rest => List.cons (rule_line r) (rule_lines_of rest),
+        List.cons r rest => List.cons (rule_info_line r) (rule_lines_of_infos rest),
     }
 
-/// The whole registry as `--list-rules` prints it, in declaration order.
-pub def rule_lines : List String := rule_lines_of all_rules
+/// The whole registry as `--list-rules` prints it, in declaration order:
+/// declaration rules first, then file rules.
+pub def rule_lines : List String := rule_lines_of_infos registry
 
 // ─── Parsing one file ──────────────────────────────────────────────────
 
 /// A file as the linter sees it: its path, its text, the pre-lowering parse
-/// the rules walk, and the compiler's per-declaration ranges.
+/// the declaration rules walk, its surface tree, and the compiler's
+/// per-declaration ranges.
+///
+/// THREE TREES, and each is the compiler's own, kept apart because they are
+/// three different questions:
+///
+///   * `parse_decls` -- the PRE-lowering `ParseDecl` list. This is where a
+///     declaration's `#[...]` attributes still exist, including the ones on
+///     a `use`/`open` (which the parser wraps in `ParseDeclKind.attrs_d` and
+///     lowering then unwraps away). Declaration-level rules and `#[allow]`
+///     both read this stage.
+///   * `surface_decls` -- the surface (`DeclS`) twin, produced by the same
+///     located entry point the compiler's own `use`-completeness gate calls.
+///     FILE-level rules read this, because `lang::use_completeness.decl_refs`
+///     is written against it; it is the stage where a reference has a
+///     name path and an axis, which a `ParseTerm` walk would have to
+///     rebuild by hand.
+///   * `ranges` -- one `SourceRange` per declaration, for positions.
+///
+/// `ranges` is paired with `surface_decls`, NOT with `parse_decls`. That is
+/// a correctness point and not an implementation detail: `decl_ranges_of_source`
+/// runs `decls_parser_located_with_ranges`, which filters `#[cfg]`-false
+/// declarations and flattens `with Dotted.Name { ... }` blocks before it
+/// reports a range, so its list is aligned with the SURFACE tree by
+/// construction. The raw parse is a different length whenever either feature
+/// is used -- exactly the files where a misaligned pairing would put a
+/// finding on the wrong line.
 pub struct LintFile {
     path : String,
     source : String,
     parse_decls : List ParseDecl,
+    surface_decls : List DeclS,
     ranges : List DeclRange,
 }
 
@@ -173,6 +316,8 @@ pub def lint_file_path (f : LintFile) : String := f.path
 pub def lint_file_source (f : LintFile) : String := f.source
 
 pub def lint_file_parse_decls (f : LintFile) : List ParseDecl := f.parse_decls
+
+pub def lint_file_surface_decls (f : LintFile) : List DeclS := f.surface_decls
 
 pub def lint_file_ranges (f : LintFile) : List DeclRange := f.ranges
 
@@ -206,8 +351,24 @@ pub def lint_parse (path : String) (src : String) : LintParse :=
         ParseResult.fail _ => LintParse.lint_failed (parse_failure_message path),
     }
 
+/// The surface tree for `src`: the SAME entry point the compiler's own
+/// `use`-completeness gate uses (`lang::module`'s `pre_expansion_parse`), so
+/// a file-level rule sees the references the compiler sees.
+///
+/// A `fail` here answers the empty list rather than failing the file: the
+/// lenient `decls_skip` walk above already decided whether this file parses.
+/// The two can disagree only by `decls_parser_located_cfg_s` being stricter
+/// about the tail, and in that case the file-level rules run over nothing --
+/// a false negative, never a wrong finding.
+pub def surface_decls_of (src : String) : List DeclS :=
+    match decls_parser_located_cfg_s CfgEnv.empty (Text.of_string src) {
+        ParseResult.success _rem ds => ds,
+        ParseResult.fail _ => List.empty,
+    }
+
 def mk_lint_file (path : String) (src : String) (ds : List ParseDecl) : LintFile :=
-    LintFile.mk path src ds (decl_ranges_of_source src)
+    let surface : List DeclS := surface_decls_of src in
+    LintFile.mk path src ds surface (decl_ranges_of_source src)
 
 /// The parse diagnostic this module can give without re-implementing the
 /// parser's error rendering. `decls_skip`'s `fail` arm is the END of a
@@ -281,8 +442,44 @@ def reverse_located (xs : List Located) (acc : List Located) : List Located :=
         List.cons x rest => reverse_located rest (List.cons x acc),
     }
 
+/// The declaration rules' walk: raw `ParseDecl`s paired with ranges.
+///
+/// ─── THE ALIGNMENT GUARD ───────────────────────────────────────────────
+///
+/// `ranges` is aligned with the SURFACE tree (`LintFile`'s note says why), and
+/// the raw parse is NOT the surface tree: `cfg_filter_parse_decls` drops
+/// `#[cfg]`-false declarations and unwraps `attrs_d`, and lowering expands one
+/// `with Dotted.Name { ... }` declaration into its inner ones. So the two
+/// lists agree in length and order for a file that uses neither feature --
+/// which is almost every file -- and can disagree in both for a file that
+/// uses one.
+///
+/// This function therefore pairs only when the lengths MATCH, and otherwise
+/// gives every declaration `none` as its range. That renders as
+/// `<file>:-:-`: ugly, and visibly a missing position rather than a position
+/// that happens to be wrong. A finding on the wrong line is worse than a
+/// finding with no line -- an editor jumps somewhere the code is fine, and the
+/// user has no way to tell that from a real finding.
+///
+/// The alternative -- aligning the two trees properly -- is what the FILE
+/// rules already do, by reading the surface tree throughout. The declaration
+/// rules cannot, because `#[allow]` is only present pre-lowering; see
+/// `rules.mo`'s header. So this path keeps the attributes and accepts the
+/// degraded position, and `located_surface` keeps the position and accepts
+/// that `use`/`open` have no attributes there.
 pub def located_decls (f : LintFile) : List Located :=
-    pair_decls (lint_file_parse_decls f) (lint_file_ranges f) List.empty
+    let raw : List ParseDecl := lint_file_parse_decls f in
+    let rs : List DeclRange := lint_file_ranges f in
+    if I64.beq (List.length raw) (List.length rs)
+    then pair_decls raw rs List.empty
+    else raw_without_ranges raw List.empty
+
+#[partial]
+def raw_without_ranges (ds : List ParseDecl) (acc : List Located) : List Located :=
+    match ds {
+        List.empty => reverse_located acc List.empty,
+        List.cons d rest => raw_without_ranges rest (List.cons (Located.mk d Option.none) acc),
+    }
 
 /// `Located` is a `ParseDecl` and an `Option SourceRange`, both immutable;
 /// a field-wise duplicate is a value copy.
@@ -295,6 +492,54 @@ pub instance Copy Located {
                 Pair.pair a b,
         }
 }
+
+// ─── The surface twin: declarations for the FILE-level rules ───────────
+//
+// `Located` above carries a `ParseDecl`, which is what a declaration-level
+// rule and `#[allow]` need. A file-level rule needs the SURFACE tree instead
+// (`lang::use_completeness.decl_refs` is written against `DeclS`), so it gets
+// its own located type rather than forcing either side to convert.
+//
+// The two lists are different lengths on purpose and the difference is not a
+// bug to reconcile: `decl_ranges_of_source` runs the cfg-FILTERED, `with`-
+// flattened lowering, so `ranges` is aligned with the surface tree by
+// construction. Pairing the surface tree with it is therefore the exact
+// pairing; pairing the raw parse with it would drift in any file that uses
+// `#[cfg]` or a `with` block.
+
+
+pub def pair_surface
+    (ds : List DeclS) (rs : List DeclRange) (acc : List LocatedS) : List LocatedS :=
+    match ds {
+        List.empty => reverse_located_s acc List.empty,
+        List.cons d rest =>
+            match rs {
+                List.empty =>
+                    surface_without_ranges rest (List.cons (LocatedS.mk d Option.none) acc),
+                List.cons r rrest =>
+                    pair_surface rest rrest
+                        (List.cons (LocatedS.mk d (Option.some (decl_range_span r))) acc),
+            },
+    }
+
+#[partial]
+def surface_without_ranges (ds : List DeclS) (acc : List LocatedS) : List LocatedS :=
+    match ds {
+        List.empty => reverse_located_s acc List.empty,
+        List.cons d rest => surface_without_ranges rest (List.cons (LocatedS.mk d Option.none) acc),
+    }
+
+#[terminating]
+def reverse_located_s (xs : List LocatedS) (acc : List LocatedS) : List LocatedS :=
+    match xs {
+        List.empty => acc,
+        List.cons x rest => reverse_located_s rest (List.cons x acc),
+    }
+
+/// The surface declarations with positions: what a file-level rule walks.
+pub def located_surface (f : LintFile) : List LocatedS :=
+    pair_surface (lint_file_surface_decls f) (lint_file_ranges f) List.empty
+
 
 // ─── Running the rules ─────────────────────────────────────────────────
 
@@ -330,11 +575,246 @@ def one_rule_at
     (check : ParseDeclKind -> List String) (l : Located) : List LintDiagnostic :=
     let level : LintLevel := effective_level default config name in
     if Bool.not (level_reports level) then List.empty
+    else if suppressed name l then List.empty
     else names_to_diags path name l (check (decl_kind_of l)) List.empty
+
+// ─── `#[allow <rule>]`, at declaration scope ───────────────────────────
+//
+// The linter can honour this where the COMPILER cannot, and the asymmetry is
+// worth stating because it is easy to get backwards: lowering unwraps
+// `ParseDeclKind.attrs_d` (`lang/src/parser/lower_parse.mo:1260`) so the
+// attribute is gone from every `Decl`, while the linter's declaration
+// registry walks the PRE-lowering `ParseDecl` where it still exists. So the
+// suppression is a linter feature precisely because the linter reads the
+// earlier stage -- see `rules.mo`'s header, which predicted this.
+//
+// Scope: ONE declaration. A file-wide `#![allow]` and `mote.toml [lint]` are
+// `plans/implementations/linter.md` Phase 3 and are not here.
+
+/// Whether this declaration carries `#[allow <rule>]` (or `#[allow all]`).
+///
+/// The rule name is matched against the attribute's ARGUMENTS, not its name:
+/// the spelling is `#[allow unused_open]`, so `allow` is the attribute and
+/// `unused_open` is an argument. `#[allow [a b]]` (the group form the plan
+/// specifies) is matched item by item.
+#[partial]
+def suppressed (rule : String) (l : Located) : Bool :=
+    let attrs : List (List Attribute) := attr_lists_of l in
+    if List.is_empty attrs then false else allow_grants rule attrs
+
+/// The attribute lists attached to a declaration's kind. `attrs_d` is one of
+/// them; a `use`/`open` has no other slot, which is why this exists.
+def attr_lists_of (l : Located) : List (List Attribute) :=
+    let d : ParseDecl := located_decl l in
+    attr_lists_of_kind d.kind
+
+#[partial]
+def attr_lists_of_kind (k : ParseDeclKind) : List (List Attribute) :=
+    match k {
+        ParseDeclKind.attrs_d attrs _inner => List.cons attrs List.empty,
+        ParseDeclKind.def_d pd => List.cons pd.attrs List.empty,
+        ParseDeclKind.inductive_d pi => List.cons pi.attrs List.empty,
+        ParseDeclKind.struct_d ps => List.cons ps.attrs List.empty,
+        ParseDeclKind.def_macro_d pd => List.cons pd.attrs List.empty,
+        ParseDeclKind.decl_gen_d _n _p _ds attrs => List.cons attrs List.empty,
+        _ => List.empty,
+    }
+
+#[partial]
+def allow_grants (rule : String) (lists : List (List Attribute)) : Bool :=
+    match lists {
+        List.empty => false,
+        List.cons attrs rest =>
+            if allow_list_grants rule attrs then true else allow_grants rule rest,
+    }
+
+#[partial]
+def allow_list_grants (rule : String) (attrs : List Attribute) : Bool :=
+    match attrs {
+        List.empty => false,
+        List.cons a rest =>
+            if Bool.and (is_allow a) (attr_args_grant rule a)
+            then true
+            else allow_list_grants rule rest,
+    }
+
+def is_allow (a : Attribute) : Bool :=
+    String.beq (show_identifier a.name) "allow"
+
+/// Whether this `#[allow ...]`'s arguments name `rule` or `all`. An
+/// `#[allow]` with NO arguments grants nothing: it is a typo, and treating
+/// it as "allow everything" would silence a whole declaration by accident.
+#[partial]
+def attr_args_grant (rule : String) (a : Attribute) : Bool :=
+    let args : List AttrArg := a.args in
+    if List.is_empty args then false else args_grant rule args
+
+#[partial]
+def args_grant (rule : String) (args : List AttrArg) : Bool :=
+    match args {
+        List.empty => false,
+        List.cons arg rest =>
+            if arg_text_is_rule rule arg then true else args_grant rule rest,
+    }
+
+/// One attribute argument as written. `AttrArg` is a name, a string, a
+/// number or a group; every spelling of a rule name is accepted, because
+/// `#[allow "unused_use"]`, `#[allow unused_use]` and the group form
+/// `#[allow [unused_use]]` should not mean three different things.
+def arg_text_is_rule (rule : String) (arg : AttrArg) : Bool :=
+    word_is_rule rule (attr_arg_words arg)
+
+#[partial]
+def word_is_rule (rule : String) (words : List String) : Bool :=
+    match words {
+        List.empty => false,
+        List.cons w rest =>
+            if Bool.or (String.beq w rule) (String.beq w "all") then true
+            else word_is_rule rule rest,
+    }
+
+/// The words one attribute argument contributes. A group contributes its
+/// items; every other form contributes its own text (a number contributes
+/// nothing, since no rule is named by one).
+def attr_arg_words (arg : AttrArg) : List String :=
+    match arg {
+        AttrArg.ident id => List.cons (show_identifier id) List.empty,
+        AttrArg.str s => List.cons s List.empty,
+        AttrArg.num _n => List.empty,
+        AttrArg.named _n v => attr_arg_words v,
+        AttrArg.group items => attr_list_words items List.empty,
+    }
+
+#[partial]
+def attr_list_words (args : List AttrArg) (acc : List String) : List String :=
+    match args {
+        List.empty => acc,
+        List.cons a rest => attr_list_words rest (List.append acc (attr_arg_words a)),
+    }
+
 
 /// A located declaration's kind, read once.
 def decl_kind_of (l : Located) : ParseDeclKind :=
     let d : ParseDecl := located_decl l in d.kind
+
+// ─── File-level rules ──────────────────────────────────────────────────
+//
+// A declaration-level rule answers "what is wrong with THIS decl", which is
+// the wrong question for every hygiene rule: "this imported name is never
+// referenced" is a statement about the whole file. Those rules get their own
+// registry rather than a widened `Rule`, and the reason is not tidiness --
+// widening `check` to take a `LintFile` would make the four working
+// declaration rules read a file they never look at, and the `allow`-level
+// short circuit that makes an unopted rule free would have to move into
+// every rule.
+//
+// The types (`FileRule`, `FileFinding`, `LocatedS`) live in `finding.mo`
+// so this module and the rule modules depend on them ONE way; see that
+// module's header for the cycle that forced the split.
+
+/// Every file-level rule's findings, re-levelled and rendered.
+///
+/// The level is consulted BEFORE the rule runs, so an `allow`-level file
+/// rule costs a lookup and nothing else -- the same property the
+/// declaration path has, and the reason the two registries share a level
+/// model instead of each inventing one.
+///
+/// `raw` is the PRE-lowering located list, and it is threaded only so
+/// `#[allow]` can be honoured: a `use`/`open` carries its attributes there
+/// (`ParseDeclKind.attrs_d`) and nowhere else, because lowering unwraps them.
+#[partial]
+pub def file_findings
+    (path : String) (config : LintConfig) (rules : List FileRule) (ls : List LocatedS)
+    (raw : List Located) (src : String) (acc : List LintDiagnostic) : List LintDiagnostic :=
+    match rules {
+        List.empty => acc,
+        List.cons r rest =>
+            file_findings path config rest ls raw src
+                (List.append acc (one_file_rule_findings path config r ls raw src)),
+    }
+
+def one_file_rule_findings
+    (path : String) (config : LintConfig) (r : FileRule) (ls : List LocatedS)
+    (raw : List Located) (src : String) : List LintDiagnostic :=
+    let name : String := file_rule_name r in
+    let level : LintLevel := effective_level (file_rule_default_level r) config name in
+    if Bool.not (level_reports level) then List.empty
+    else
+        let found : List FileFinding := apply_file_check (file_rule_check r) ls src in
+        file_findings_to_diags path name (drop_allowed name raw found List.empty) List.empty
+
+/// Apply one file rule through a single binding. A `FileRule` holds a
+/// function, so reading `file_rule_check r` twice would be two uses of an
+/// affine binder.
+def apply_file_check (check : List LocatedS -> String -> List FileFinding)
+    (ls : List LocatedS) (src : String) : List FileFinding := check ls src
+
+// `#[allow]` FOR FILE RULES is applied here, and it has to read the RAW
+// tree: a `use`/`open` carries its attributes only in `ParseDeclKind.attrs_d`,
+// which lowering unwraps away, so the surface declaration has none. The two
+// trees are matched by SOURCE POSITION rather than by list index -- a `with`
+// block expands one raw declaration into several surface ones, so an index
+// would attach an attribute to the wrong declaration in exactly the files
+// that use the feature.
+
+/// The findings of one file rule with `#[allow <rule>]` applied per finding.
+#[partial]
+pub def drop_allowed
+    (rule : String) (raw : List Located) (fs : List FileFinding) (acc : List FileFinding)
+    : List FileFinding :=
+    match fs {
+        List.empty => acc,
+        List.cons f rest =>
+            if finding_allowed rule raw f
+            then drop_allowed rule raw rest acc
+            else drop_allowed rule raw rest (List.cons f acc),
+    }
+
+/// Whether the declaration this finding is about carries `#[allow <rule>]`.
+#[partial]
+def finding_allowed (rule : String) (raw : List Located) (f : FileFinding) : Bool :=
+    match located_s_location f.decl {
+        Option.none => false,
+        Option.some loc => allowed_at rule loc raw,
+    }
+
+#[partial]
+def allowed_at (rule : String) (loc : Location) (raw : List Located) : Bool :=
+    match raw {
+        List.empty => false,
+        List.cons l rest =>
+            if located_is_at loc l
+            then raw_decl_allows rule l
+            else allowed_at rule loc rest,
+    }
+
+#[partial]
+def located_is_at (loc : Location) (l : Located) : Bool :=
+    match located_location l {
+        Option.none => false,
+        Option.some b => loc_eq loc b,
+    }
+
+#[partial]
+def raw_decl_allows (rule : String) (l : Located) : Bool :=
+    let attrs : List (List Attribute) := attr_lists_of l in
+    if List.is_empty attrs then false else allow_grants rule attrs
+
+def loc_eq (a : Location) (b : Location) : Bool :=
+    Bool.and (I64.beq a.line b.line) (I64.beq a.column b.column)
+
+#[partial]
+def file_findings_to_diags
+    (path : String) (rule : String) (fs : List FileFinding) (acc : List LintDiagnostic)
+    : List LintDiagnostic :=
+    match fs {
+        List.empty => acc,
+        List.cons f rest =>
+            let d : LintDiagnostic :=
+                mk_lint rule (finding_message rule f.name) path
+                    (located_s_location f.decl) (finding_help rule) in
+            file_findings_to_diags path rule rest (List.cons d acc),
+    }
 
 /// The names a rule rejected, as diagnostics. Each shares the declaration's
 /// location: a finding is about the declaration, and `Location`-level spans
@@ -370,6 +850,22 @@ pub def finding_message (rule : String) (name : String) : String :=
         then String.concat_all ["type variable `", name, "` is not UpperCamelCase"]
     else if String.beq rule rule_name_single_ctor_type
         then String.concat_all ["type `", name, "` has exactly one constructor, so it could be a `struct`"]
+    else if String.beq rule rule_name_unused_use
+        then String.concat_all ["imported name `", name, "` is never used"]
+    else if String.beq rule rule_name_unused_open
+        then String.concat_all ["opened name `", name, "` is never used"]
+    else if String.beq rule rule_name_unused_def
+        then String.concat_all ["`priv` def `", name, "` is never referenced in this file"]
+    else if String.beq rule rule_name_redundant_use
+        then String.concat_all ["`use ", name, " {...}` repeats names an earlier `use` of it already imports"]
+    else if String.beq rule rule_name_nested_if
+        then String.concat_all ["`", name, "` nests an `if` inside an `if`"]
+    else if String.beq rule rule_name_wide_positional_pattern
+        then String.concat_all ["`", name, "` destructures a struct-like value positionally"]
+    else if String.beq rule rule_name_list_cons_chain
+        then String.concat_all ["`", name, "` builds a list with explicit `List.cons` applications"]
+    else if String.beq rule rule_name_forwarder
+        then String.concat_all ["`", name, "` is a nullary shim for another definition"]
     else String.concat_all ["`", name, "` fails `", rule, "`"]
 
 /// The `= help:` line, or `none` when the finding is self-explanatory.
@@ -385,4 +881,22 @@ pub def finding_help (rule : String) : Option String :=
     else if String.beq rule rule_name_single_ctor_type
         then Option.some
             "`struct` buys bare `{ f := v }` literals and `{ base with ... }` updates; converting carries the hazard plans/implementations/code-style-and-lint-enforcement.md Phase 7 records"
+    else if String.beq rule rule_name_unused_use
+        then Option.some "remove it from the `use` filter, or `#[allow unused_use]` the line"
+    else if String.beq rule rule_name_unused_open
+        then Option.some "remove it from the `open` filter, or `#[allow unused_open]` the line"
+    else if String.beq rule rule_name_unused_def
+        then Option.some
+            "delete it, or mark it `pub` if another mote reaches it; `#[allow unused_def]` silences this one"
+    else if String.beq rule rule_name_redundant_use
+        then Option.some "delete this `use` and keep the earlier one"
+    else if String.beq rule rule_name_nested_if
+        then Option.some "use `match` for multi-way dispatch, or `&&`/`||` to combine conditions (AGENTS.md rule 4)"
+    else if String.beq rule rule_name_wide_positional_pattern
+        then Option.some "prefer `{ field1, field2, .. }` over positional binders on a struct (AGENTS.md rule 2)"
+    else if String.beq rule rule_name_list_cons_chain
+        then Option.some
+            "prefer the `[a, b]` literal; note it resolves through `FromListLiteral`, so this is a suggestion"
+    else if String.beq rule rule_name_forwarder
+        then Option.some "call the target directly rather than through a one-line shim (AGENTS.md rule 7)"
     else Option.none
