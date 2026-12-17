@@ -836,3 +836,12 @@ pub def test_native_scope_ignores_a_def_with_a_body : Bool :=
 #[test]
 pub def test_native_scope_accepts_a_single_file_program : Bool :=
     scope_gate_accepts (qualified_native_def "main" "build_commit" "build_commit")
+
+/// The ambient prelude is loaded as a single file with the module text
+/// `prelude`, not `init`, yet it is the corest module there is:
+/// `Ptr.null`/`Ptr.minus_one` there are natives reachable from every
+/// program. Excluding it rejected `motes/sqlite`, which is backwards.
+#[test]
+pub def test_native_scope_accepts_the_ambient_prelude : Bool :=
+    scope_gate_accepts (qualified_native_def "prelude" "Ptr.null" "ptr_null")
+        && scope_gate_accepts (qualified_native_def "prelude" "Ptr.minus_one" "ptr_minus_one")

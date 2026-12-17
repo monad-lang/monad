@@ -107,10 +107,16 @@ def is_core_mote (m : String) : Bool :=
 /// exactly that. A lone file is not a mote at all, so it is outside the
 /// population this gate governs; the stems that DO name a mote's library
 /// module (`motes/tui/src/terminal.mo` -> `terminal`) are still judged.
+///
+/// Note `prelude`: the AMBIENT prelude (`init/src/prelude.mo`) is loaded as
+/// a single file with the module text `prelude`, not `init`, yet it is the
+/// most core module there is -- `Ptr.null`/`Ptr.minus_one` there are
+/// `#[native]` and reachable from every program. Excluding it made the gate
+/// reject `motes/sqlite`, which is exactly backwards.
 def native_core_motes : List String := [
     "init", "std", "sys",
     "lang", "codegen", "cli", "llvm", "eval", "build", "runtime",
-    "main",
+    "main", "prelude",
 ]
 
 /// The mote a qualified module text names -- its FIRST `::`/`.` segment.
