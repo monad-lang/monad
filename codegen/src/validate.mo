@@ -101,9 +101,16 @@ pub def validate_native_declaration_scope (decl_list : List Checked.Decl) : Resu
 def is_core_mote (m : String) : Bool :=
     List.contains_by String.beq m native_core_motes
 
+/// Note `main`: a SINGLE-FILE program's module text is its file stem, not
+/// its mote. The compiler binary is `cli/src/main.mo`, compiled on its own,
+/// so its decls are `main::build_commit` -- and `bootstrap-next` builds
+/// exactly that. A lone file is not a mote at all, so it is outside the
+/// population this gate governs; the stems that DO name a mote's library
+/// module (`motes/tui/src/terminal.mo` -> `terminal`) are still judged.
 def native_core_motes : List String := [
     "init", "std", "sys",
     "lang", "codegen", "cli", "llvm", "eval", "build", "runtime",
+    "main",
 ]
 
 /// The mote a qualified module text names -- its FIRST `::`/`.` segment.

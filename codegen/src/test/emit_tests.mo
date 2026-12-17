@@ -828,3 +828,11 @@ pub def test_native_scope_ignores_a_def_with_a_body : Bool :=
     scope_gate_accepts (Checked.Def.mk
         (NamePath.mk (List.cons (Identifier.id "tui.terminal::helper") List.empty))
         Term.hole body List.empty (native_attr "term_ctl") Visibility.package_private List.empty)
+
+/// The compiler binary itself: `cli/src/main.mo` is compiled on its own, so
+/// its module text is the FILE STEM `main`, not the mote `cli`. A lone file
+/// is not a mote, so its `#[native "build_commit"]` is lawful -- and
+/// `bootstrap-next` builds exactly that file on every run.
+#[test]
+pub def test_native_scope_accepts_a_single_file_program : Bool :=
+    scope_gate_accepts (qualified_native_def "main" "build_commit" "build_commit")
