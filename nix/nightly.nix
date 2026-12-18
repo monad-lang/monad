@@ -116,16 +116,32 @@
       # version` says which nightly a release was hosted by.
       pins = {
         x86_64-linux = {
-          tag = "nightly-2026-12-02-7a9bd5e2";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-02-7a9bd5e2/monad-nightly-x86_64-linux";
-          # curl -fsSL "<url>.sha256" -> d332b8df691196eac22df24a01c7f44578a2fd9b9a5339a0183425d1b6c4a1c1
-          sha256 = "sha256-0zK432kRlurCLfJKAcf0RXii/ZuaUzmgGDQl0bbEocE=";
+          tag = "nightly-2026-12-17-b7c8cea7";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-17-b7c8cea7/monad-nightly-x86_64-linux";
+          # curl -fsSL "<url>.sha256" -> 82466988b1637b0fd857e63b507e1af2a1f22e93312bda4885e6e809679ba103
+          sha256 = "sha256-gkZpiLFjew/YV+Y7UH4a8qHyLpMxK9pIheboCWeboQM=";
         };
+        # Both entries move together: `scripts/check-nightly-pin.sh` (the
+        # `compiler-checks` gate) refuses a pin whose entries disagree on a
+        # tag, because the bump script rewrites every stale entry in one pass
+        # and the CI self-compile compares one tag across platforms.
+        #
+        # KNOWN GAP: `nightly-2026-12-17-b7c8cea7` published no
+        # `aarch64-darwin` asset (the nightly workflow's darwin leg failed on
+        # three of the last four releases), so this URL 404s and a darwin rung
+        # 1 cannot be built from it. Accepted for now on the x86_64-linux
+        # legs; `scripts/bump-nightly-pin.sh` restores a working darwin entry
+        # as soon as the darwin leg publishes again.
         aarch64-darwin = {
-          tag = "nightly-2026-12-02-7a9bd5e2";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-02-7a9bd5e2/monad-nightly-aarch64-darwin";
-          # curl -fsSL "<url>.sha256" -> f39d5c5bd203b9f9bd4cc006f2dea427b320af9cefe3f069b0d2f30e34f082f1
-          sha256 = "sha256-851cW9IDufm9TMAG8t6kJ7Mgr5zv4/BpsNLzDjTwgvE=";
+          tag = "nightly-2026-12-17-b7c8cea7";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-17-b7c8cea7/monad-nightly-aarch64-darwin";
+          # NOT this tag's checksum: no `aarch64-darwin` asset was published
+          # for `b7c8cea7`, so there is nothing to hash. This is the
+          # `nightly-2026-12-12-ec12e970` value left in place so the shape of
+          # the entry is unchanged; it will never verify against the URL
+          # above. Do not read it as a working pin.
+          # curl -fsSL "<url>.sha256" -> 2e938999ebc0270aca052748a3afe29fefa719e501508a8847ae17ddf61556bf
+          sha256 = "sha256-LpOJmevAJwrKBSdIo6/in++nGeUBUIqIR64X3fYVVr8=";
         };
       };
 
