@@ -116,27 +116,27 @@
       # version` says which nightly a release was hosted by.
       pins = {
         x86_64-linux = {
-          tag = "nightly-2026-12-17-b7c8cea7";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-17-b7c8cea7/monad-nightly-x86_64-linux";
-          # curl -fsSL "<url>.sha256" -> 82466988b1637b0fd857e63b507e1af2a1f22e93312bda4885e6e809679ba103
-          sha256 = "sha256-gkZpiLFjew/YV+Y7UH4a8qHyLpMxK9pIheboCWeboQM=";
+          tag = "nightly-2026-12-18-4d281977";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-18-4d281977/monad-nightly-x86_64-linux";
+          # curl -fsSL "<url>.sha256" -> 04ec209560062b675d2179a3843cb083619c3bb22e6529a9fbcab8cd75f55447
+          sha256 = "sha256-BOwglWAGK2ddIXmjhDywg2GcO7IuZSmp+8q4zXX1VEc=";
         };
         # Both entries move together: `scripts/check-nightly-pin.sh` (the
         # `compiler-checks` gate) refuses a pin whose entries disagree on a
         # tag, because the bump script rewrites every stale entry in one pass
         # and the CI self-compile compares one tag across platforms.
         #
-        # KNOWN GAP: `nightly-2026-12-17-b7c8cea7` published no
+        # KNOWN GAP: `nightly-2026-12-18-4d281977` published no
         # `aarch64-darwin` asset (the nightly workflow's darwin leg failed on
         # three of the last four releases), so this URL 404s and a darwin rung
         # 1 cannot be built from it. Accepted for now on the x86_64-linux
         # legs; `scripts/bump-nightly-pin.sh` restores a working darwin entry
         # as soon as the darwin leg publishes again.
         aarch64-darwin = {
-          tag = "nightly-2026-12-17-b7c8cea7";
-          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-17-b7c8cea7/monad-nightly-aarch64-darwin";
+          tag = "nightly-2026-12-18-4d281977";
+          url = "https://github.com/monad-lang/monad/releases/download/nightly-2026-12-18-4d281977/monad-nightly-aarch64-darwin";
           # NOT this tag's checksum: no `aarch64-darwin` asset was published
-          # for `b7c8cea7`, so there is nothing to hash. This is the
+          # for `4d281977`, so there is nothing to hash. This is the
           # `nightly-2026-12-12-ec12e970` value left in place so the shape of
           # the entry is unchanged; it will never verify against the URL
           # above. Do not read it as a working pin.
