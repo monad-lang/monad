@@ -36,12 +36,12 @@ def BTreeMap.subset [BOrd K, Copy K, BEq V] (a b : BTreeMap K V) : Bool :=
 
 /// Equal contents, as mutual inclusion: an AVL tree's shape depends on the
 /// insertion order, so the trees themselves are not compared.
-def BTreeMap.beq [BOrd K, BEq V] (a b : BTreeMap K V) : Bool :=
+def BTreeMap.beq [BOrd K, Copy K, BEq V] (a b : BTreeMap K V) : Bool :=
     let sa := a in
     let sb := b in
     BTreeMap.subset (sa) (sb) && BTreeMap.subset (sb) (sa)
 
-pub instance [BOrd K, BEq V] BEq (BTreeMap K V) {
+pub instance [BOrd K, Copy K, BEq V] BEq (BTreeMap K V) {
     def beq (a b : BTreeMap K V) : Bool := BTreeMap.beq a b
 }
 
@@ -294,8 +294,14 @@ def BTreeMap.delete_min_into [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V)
             match rl {
                 BTreeMap.empty => BTreeMap.balance mk mv left rr,
                 BTreeMap.node ra rb rc rd re =>
-                    BTreeMap.balance mk mv left
-                        (BTreeMap.delete_min_into (BTreeMap.node ra rb rc rd re) rr),
+                    // Descend into the LEFT child: the minimum of `right` is
+                    // found down its left spine, while `rr` stays `mk`'s right
+                    // child. Passing them the other way round recurred into
+                    // `rr` with the left subtree as the accumulator, which
+                    // dropped a whole node of the spine -- `test_delete_two_
+                    // children` caught it as a missing key.
+                    BTreeMap.balance mk mv
+                        (BTreeMap.delete_min_into left (BTreeMap.node ra rb rc rd re)) rr,
             },
     }
 
