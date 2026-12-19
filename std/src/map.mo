@@ -29,7 +29,7 @@ pub type BTreeMap K V {
 }
 
 /// `a ⊆ b`: every key of `a` maps to the same value in `b`.
-def BTreeMap.subset [BOrd K, BEq V] (a b : BTreeMap K V) : Bool :=
+def BTreeMap.subset [BOrd K, Copy K, BEq V] (a b : BTreeMap K V) : Bool :=
     BTreeMap.fold (fn r ka va =>
         r && Map.lookup ka b == some va
     ) true a
@@ -315,7 +315,7 @@ def BTreeMap.delete_min [BOrd K, Copy K] {K V : Type} (m : BTreeMap K V) : BTree
     }
 
 /// Instance: BTreeMap implements the Map type class.
-pub instance [BOrd K] Map BTreeMap {
+pub instance [BOrd K, Copy K] Map BTreeMap {
     def empty : BTreeMap K V := BTreeMap.empty
 
     // The recursive helpers own the recursion. They take `[BOrd K]` and CALL
