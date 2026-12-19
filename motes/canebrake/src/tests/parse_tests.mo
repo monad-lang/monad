@@ -364,6 +364,17 @@ def test_in_as_an_operator_is_refused_in_a_for_init : Bool :=
 def test_in_is_allowed_in_parentheses_in_a_for_init : Bool :=
     I64.beq (code_of "for (var i = ((\"x\" in a) ? 2 : 5); i < 3; i = i + 1) { }") 0i64
 
+/// `[~In]` covers the INITIALISER ONLY. The test and the update are `[+In]`, so `in` is the
+/// operator in both -- `for (var i = 0; "x" in o; i = i + 1)` is a legal program, and a
+/// parser that refuses it reports the program as wrong when it is not.
+#[test]
+def test_in_is_an_operator_in_a_for_test : Bool :=
+    I64.beq (code_of "for (var i = 0; \"x\" in o; i = i + 1) { }") 0i64
+
+#[test]
+def test_in_is_an_operator_in_a_for_update : Bool :=
+    I64.beq (code_of "for (var i = 0; i < 1; i = \"y\" in o) { }") 0i64
+
 #[test]
 def test_for_in_parses : Bool :=
     I64.beq (code_of "for (var k in o) { }") 0i64

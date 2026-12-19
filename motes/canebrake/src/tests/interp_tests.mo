@@ -469,10 +469,20 @@ def for_in_over_a_number_runs_zero_times : Bool :=
 def for_of_over_an_array : Bool :=
     String.beq (val "var s = ''; for (var v of [1, 2, 3]) { s = s + v; } s") "123"
 
-/// A string iterates by code UNIT, so an astral character arrives as two values.
+/// A string iterates by CODE POINT, which is why `String.prototype[Symbol.iterator]` is
+/// not a unit walk. `'ab'` cannot tell the two apart -- an astral scalar is the case that
+/// does, and `for_of_over_an_astral_character_is_one_value` is that case.
 #[test]
 def for_of_over_a_string : Bool :=
     String.beq (val "var s = ''; for (var c of 'ab') { s = s + c; } s") "ab"
+
+/// Two UTF-16 units, ONE value: `😀` is U+1F600, and the iterator yields code points.
+///
+/// Counting units would answer 2 and hand the body two lone surrogates. The length is
+/// appended so a wrong count is visible even if the concatenation happened to match.
+#[test]
+def for_of_over_an_astral_character_is_one_value : Bool :=
+    String.beq (val "var n = 0; for (var c of '😀') { n = n + 1; } n") "1"
 
 #[test]
 def for_of_continue : Bool :=
@@ -518,9 +528,19 @@ def labelled_continue_restarts_the_outer_loop : Bool :=
 def labelled_block : Bool :=
     String.beq (val "var n = 0; outer: { n = n + 1; break outer; n = n + 100; } n") "1"
 
+/// A labelled `while` tests BEFORE its body runs, exactly like an unlabelled one.
+///
+/// `while (1)` with an immediate `break` cannot tell the two orders apart, which is why the
+/// bug this pins survived a test written in that shape. A FALSE test can: an engine that
+/// runs the body first answers 1, and node answers 0.
 #[test]
 def labelled_while : Bool :=
     String.beq (val "var n = 0; outer: while (1) { n = n + 1; break outer; } n") "1"
+
+/// The case that catches a body-before-test `while`.
+#[test]
+def a_labelled_while_with_a_false_test_runs_the_body_zero_times : Bool :=
+    String.beq (val "var n = 0; outer: while (false) { n = n + 1; } n") "0"
 
 #[test]
 def switch_falls_through : Bool :=

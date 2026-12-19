@@ -2777,9 +2777,26 @@ def cb_if_else (r : CbRun) (env : I64) (f : Option CbStmt) : CbFlow :=
 /// goes back to it while a `break` leaves.
 #[partial]
 def cb_exec_while (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) : CbFlow :=
+    cb_exec_while_labelled r env c b Option.none
+
+/// A `while` whose label is known, if it has one.
+///
+/// The label comes from the enclosing `st_labeled`, and the loop has to know it so that it
+/// can match `continue thatlabel` ITSELF -- a loop that did not would read one as
+/// unlabelled, or lose it on the way out.
+///
+/// The TEST-FIRST entry point, for the labelled form and the plain one alike. It used to be
+/// that `cb_exec_labeled` reached the body directly, which made `w: while (false) { … }`
+/// run its body once while `while (false) { … }` ran it zero times: adding a label changed
+/// the program's meaning. The one-step charge is here rather than in the body for the same
+/// reason `cb_exec_while` has always carried it -- a label must not cost a loop its fuel
+/// accounting.
+#[partial]
+def cb_exec_while_labelled (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
+    (mine : Option String) : CbFlow :=
     match CbRun.step r {
         Option.none => CbFlow.cb_stopped r,
-        Option.some r1 => cb_while_test r1 env c b,
+        Option.some r1 => cb_while_go_test r1 env c b mine,
     }
 
 #[partial]
@@ -2793,18 +2810,18 @@ def cb_while_test (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) : CbFlow :=
 
 #[partial]
 def cb_while_body (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (go : Bool) : CbFlow :=
-    if go then cb_while_run r env c b else CbFlow.cb_normal CbVal.cb_undefined r
+    if go then cb_while_body_again r env c b Option.none else CbFlow.cb_normal CbVal.cb_undefined r
 
+/// The body-then-continue half of a `while`: the test has ALREADY been evaluated by
+/// `cb_exec_while_labelled`, so this runs the body and routes its completion.
+///
+/// The name carries the contract. This used to be `cb_while_go`, and `cb_exec_labeled`
+/// called it directly for a labelled `while`, so the body ran before the first test. A name
+/// that says "the test already ran" is the cheapest guard against that call site coming
+/// back.
 #[partial]
-def cb_while_run (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) : CbFlow :=
-    cb_while_go r env c b Option.none
-
-/// A `while` whose label is known. `cb_exec_labeled` routes a labelled loop here so the
-/// loop itself can match `continue thatlabel`; a loop that did not know its own label
-/// would read one as unlabelled, or lose it on the way out.
-#[partial]
-def cb_while_go (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
-    : CbFlow :=
+def cb_while_body_again (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
+    (mine : Option String) : CbFlow :=
     match cb_exec_stmt r env b {
         CbFlow.cb_normal _ r1 => cb_while_again r1 env c b mine,
         CbFlow.cb_continue label r1 => cb_while_continue r1 env c b mine label,
@@ -2833,7 +2850,7 @@ def cb_while_go_test (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : O
 #[partial]
 def cb_while_go_gate (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
     (go : Bool) : CbFlow :=
-    if go then cb_while_go (r) env c b mine else CbFlow.cb_normal CbVal.cb_undefined r
+    if go then cb_while_body_again r env c b mine else CbFlow.cb_normal CbVal.cb_undefined r
 
 /// A `continue` in a `while` body: unlabelled restarts this loop; one naming this loop
 /// restarts it too; any other propagates outward with its label intact.
@@ -3162,12 +3179,21 @@ def cb_for_in_keys (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : 
         _ => CbFlow.cb_normal CbVal.cb_undefined r,
     }
 
-/// The OWN enumerable keys of an object value, in insertion order.
+/// The keys of an object value, in insertion order.
 ///
 /// `cb_store_keys` already keeps insertion order (heap.mo), and that order is
 /// observable (`for..in`, `Object.keys`), so this must not sort or reverse. `shape` is
 /// the hidden-class handle and carries no key information in Phase 3, so it is
 /// deliberately unread.
+///
+/// KNOWN GAP, recorded here rather than left to be discovered: these are the object's OWN
+/// keys, and EnumerateObjectProperties (ES2024 14.7.5.9) walks the PROTOTYPE CHAIN as well,
+/// skipping a shadowed key and any non-enumerable one. `for (var k in o)` over a plain `{}`
+/// cannot tell the difference, because every object's prototype is `Object.prototype`,
+/// which has no enumerable own properties -- so `fixtures/canebrake/loops.js` agrees with
+/// node on every case it has while this gap is real. Closing it needs the object model's
+/// enumeration order and not just this walk; `Object.create` is also still unsupported,
+/// which is the other way to build a chain to test against.
 #[terminating]
 def cb_obj_keys (r : CbRun) (id : I64) (shape : I64) : List String :=
     let _s : I64 := shape in
@@ -3277,7 +3303,7 @@ def cb_for_in_continue_named (env : I64) (kind : Option CbBindKind) (target : Cb
     if cb_loop_is_mine_shared (Shared.of mine) name then cb_for_in_walk r env kind target body rest mine
     else CbFlow.cb_continue (Option.some name) r
 
-/// `for (x of xs)`: over an array's elements, or over a string's code units.
+/// `for (x of xs)`: over an array's elements, or over a string's code points.
 #[partial]
 def cb_for_of (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat)
     (it : CbExpr) (body : CbStmt) (mine : Option String) : CbFlow :=
@@ -3289,8 +3315,8 @@ def cb_for_of (r : CbRun) (env : I64) (kind : Option CbBindKind) (target : CbPat
         CbValue.cb_broken err r1 => CbFlow.cb_failed err r1,
     }
 
-/// The values a `for..of` iterates: an array's elements, or a string's units as
-/// one-unit strings. Anything else is empty rather than an error, which is a
+/// The values a `for..of` iterates: an array's elements, or a string's code points as
+/// one-unit or two-unit strings. Anything else is empty rather than an error, which is a
 /// documented Phase-3 limit (`for..of` over a user iterator needs the iterator
 /// protocol and generators).
 pub def cb_iter_items (r : CbRun) (v : CbVal) : List CbVal :=
@@ -3299,12 +3325,60 @@ pub def cb_iter_items (r : CbRun) (v : CbVal) : List CbVal :=
 pub def cb_iter_items_of (r : CbRun) (v : CbVal) (is_str : Bool) : List CbVal :=
     if is_str then cb_str_items v else cb_array_iter r v
 
+/// A string's values for `for..of`: one string per CODE POINT.
+///
+/// Not one per code unit, which is what this used to answer. `String.prototype
+/// [Symbol.iterator]` iterates code points, so an astral scalar -- two UTF-16 units --
+/// arrives as ONE value: `for (var c of "😀")` runs once, with `c` a length-1 string that
+/// is the whole character. Iterating units gave two lone surrogates and a count of 2.
+///
+/// The unit-based view is still right where the spec says units: `length`, `charCodeAt`,
+/// indexing and `slice` all read units, and this changes none of them.
+///
+/// A high surrogate followed by a low one is a pair; any other lone surrogate is its own
+/// value, which is what a string that already holds a mismatched surrogate produces. A
+/// non-string answers empty, which `cb_iter_items_of` guards for before reaching here.
 def cb_str_items (v : CbVal) : List CbVal :=
     match v {
-        CbVal.cb_str s => List.map (fn (u : I64) => cb_string (cb_str_new (List.cons u List.empty)))
-            (CbStr.to_units s),
+        CbVal.cb_str s =>
+            List.map (fn (point : List I64) => cb_string (cb_str_new point))
+                (cb_str_points (CbStr.to_units s) List.empty),
         _ => List.empty,
     }
+
+/// Split units into code points, each as the one- or two-unit list that spells it.
+#[terminating]
+def cb_str_points (units : List I64) (acc : List (List I64)) : List (List I64) :=
+    match units {
+        List.empty => List.reverse acc,
+        List.cons u rest => cb_str_point_of u rest acc,
+    }
+
+#[terminating]
+def cb_str_point_of (u : I64) (rest : List I64) (acc : List (List I64))
+    : List (List I64) :=
+    if cb_is_high_surrogate u then cb_str_point_high u rest acc
+    else cb_str_points rest (List.cons [u] acc)
+
+/// A high surrogate pairs only with a LOW one directly after it; anything else leaves it
+/// lone. The tail is rebuilt rather than reusing `rest`, because the match consumed it.
+#[terminating]
+def cb_str_point_high (u : I64) (rest : List I64) (acc : List (List I64))
+    : List (List I64) :=
+    match rest {
+        List.empty => List.reverse (List.cons [u] acc),
+        List.cons lo tail =>
+            if cb_is_low_surrogate lo then cb_str_points tail (List.cons [u, lo] acc)
+            else cb_str_points (List.cons lo tail) (List.cons [u] acc),
+    }
+
+/// U+D800..U+DBFF (55296..56319): the high half of a surrogate pair.
+def cb_is_high_surrogate (u : I64) : Bool :=
+    Bool.and (Bool.not (I64.lt u 55296i64)) (I64.lt u 56320i64)
+
+/// U+DC00..U+DFFF (56320..57343): the low half. Only a LOW unit following a HIGH one pairs.
+def cb_is_low_surrogate (u : I64) : Bool :=
+    Bool.and (Bool.not (I64.lt u 56320i64)) (I64.lt u 57344i64)
 
 def cb_array_iter (r : CbRun) (v : CbVal) : List CbVal :=
     match v {
@@ -4253,7 +4327,7 @@ def cb_exec_labeled (r : CbRun) (env : I64) (label : String) (body : CbStmt) : C
 def cb_labeled_dispatch (r : CbRun) (env : I64) (label : String) (n : CbStmtNode)
     (body : CbStmt) : CbFlow :=
     match n {
-        CbStmtNode.st_while c b => cb_while_go r env c b (Option.some label),
+        CbStmtNode.st_while c b => cb_exec_while_labelled r env c b (Option.some label),
         CbStmtNode.st_do b c => cb_do_go r env b c (Option.some label),
         CbStmtNode.st_for head b => cb_exec_for_labelled r env head b (Option.some label),
         _ => cb_labeled_of (cb_exec_stmt r env body) label,

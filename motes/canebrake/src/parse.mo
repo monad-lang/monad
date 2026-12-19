@@ -1738,16 +1738,23 @@ def cb_stmt_ident_at (at : CbSpan) (labelled : Bool) (p : CbP) : StmtStep :=
 /// parser, so a label may prefix any statement -- `outer: { break outer; }` is legal
 /// JavaScript, and refusing a non-loop body here would be wrong.
 ///
-/// The early errors that DO belong here:
+/// Three early errors are MISSING here. All three are accepted by this parser and rejected
+/// by node, which makes the engine accept programs the spec calls syntax errors:
 ///
-///   * a label on a statement that is not iteration, when it is not itself labelled --
-///     that is `continue l` targeting a non-loop, which needs the label→statement map a
-///     later phase's resolver builds (recorded in the plan);
+///   * `continue l` where `l` names a statement that is not an iteration statement;
+///   * `break l` / `continue l` where `l` names nothing at all;
 ///   * a duplicate label in the same run of nested labels (`a: a: ;`).
 ///
-/// Neither is checked here, for one reason each: the first needs the resolver, and the
-/// second is caught at run time by `cb_label_match`, which only matches the innermost
-/// enclosing label. Both are recorded rather than silently absent.
+/// None of them is caught downstream. `cb_label_match` matches the INNERMOST enclosing
+/// label, which is not the same as rejecting a duplicate -- `a: { a: { break a; } }` breaks
+/// the inner label and runs, where node refuses the program. And an unknown label matches
+/// nothing, so the `break`/`continue` completes normally instead of failing.
+///
+/// What is needed is small and does NOT wait for the resolver: the parser would carry the
+/// set of labels it is inside of, plus for each whether the labelled statement was an
+/// iteration statement (the same `CbStmtNode` test `cb_labeled_dispatch` makes at run time).
+/// A duplicate is then a lookup on the way in, and an unknown or non-loop target a lookup on
+/// `break`/`continue`. Recorded in the plan as a follow-up rather than left silent.
 #[terminating]
 def cb_label_of (at : CbSpan) (name : Option String) (p : CbP) : StmtStep :=
     match name {
@@ -2712,15 +2719,21 @@ def cb_for_expr_semi (at : CbSpan) (v : CbExpr) (p : CbP) : StmtStep :=
 
 /// The classic head's tail, after the first `;`: `test ; update )`.
 ///
-/// `test` is optional (`for (;;)`), so this uses `OptExStep`; `update` likewise. Both are
-/// parsed in *NoIn*, and a `)` ends them -- which is why the optional parser must treat
-/// `;` and `)` as terminators rather than calling the full expression parser and getting
-/// a "expected an expression" at the `;`.
+/// `test` is optional (`for (;;)`), so this uses `OptExStep`; `update` likewise. A `;` or
+/// `)` ends them -- which is why the optional parser must treat those as terminators
+/// rather than calling the full expression parser and getting a "expected an expression"
+/// at the `;`.
+///
+/// `no_in` is FALSE here, and that asymmetry is the spec's: only the INITIALIZER of a
+/// classic head carries `[~In]` (ES2024 14.7.4.9). The test and the update are `[+In]`, so
+/// `"x" in o` is the operator in both. Passing `true` here made
+/// `for (var i = 0; "x" in o; i = i + 1)` a parse error, reporting a legal program as one
+/// that is wrong.
 #[terminating]
 def cb_for_classic_rest (at : CbSpan)
     (iv : Option (Pair CbBindKind (List CbDeclarator))) (ie : Option CbExpr) (p : CbP)
     : StmtStep :=
-    match cb_for_opt_expr p true ";" {
+    match cb_for_opt_expr p false ";" {
         OptExStep.oex_err e => StmtStep.stmt_err e,
         OptExStep.oex_none q => cb_for_test_done at iv ie Option.none q,
         OptExStep.oex_some t q => cb_for_test_done at iv ie (Option.some t) q,

@@ -60,6 +60,16 @@ for (e = 0; e < 3; e = e + 1) {
 }
 console.log(w, e);
 
+// `in` is the OPERATOR in a test position: only the initialiser of a classic head is
+// `[~In]`. A parser that refuses it here reports a legal program as a syntax error.
+var hasx = { x: 1 };
+var testn = 0;
+for (var ti = 0; "x" in hasx; ti = ti + 1) {
+  testn = testn + 1;
+  if (testn > 2) break;
+}
+console.log(testn);
+
 // ─── for..in ───
 
 // OWN keys, in insertion order. A stub returning no keys runs the body zero times
@@ -190,6 +200,15 @@ outerw: while (1) {
   break outerw;
 }
 console.log(lw);
+
+// A FALSE test with a label. An engine that runs a labelled body before its first test
+// prints 1 here; node prints 0. The `while (1)` case above cannot tell the orders apart,
+// which is exactly why this line exists.
+var lw0 = 0;
+outerw0: while (false) {
+  lw0 = lw0 + 1;
+}
+console.log(lw0);
 
 var ld = 0;
 outerd: do {
