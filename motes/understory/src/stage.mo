@@ -32,6 +32,7 @@ use css::lib {Sheet, Css.parse}
 use lib::style {StyledTree, style_cascade}
 use lib::layout {layout_block, paint_nothing}
 use lib::script {ScriptError, run_script}
+use lib::markup {Markup.ParseError, Markup.parse}
 
 /// The four stages, each a pure function of the previous stage's output.
 ///
@@ -157,11 +158,22 @@ pub def Stage.real : Stage :=
 
 /// The identity parse: the empty document, for any source.
 ///
-/// Equal to `Reference.parse` on purpose (see `Stage.real`): until M1 lands there is no
-/// parser to be an identity over, and a document with no nodes is the identity element the
-/// layout walk needs.
+/// `Reference.parse`, and it stays the identity even now that M1 has landed: a caller that wants
+/// real markup asks `Markup.parse` directly (which answers a `Result`, because a real parse can
+/// fail) and hands the document to a frame. `Stage.parse` stays total so that the pipeline shape
+/// `String -> Document -> ...` is unchanged, and `Document.empty` is the identity the layout walk
+/// needs.
 pub def identity_parse (_source : String) : Document :=
     Document.empty
+
+/// The REAL parse, for a caller that wants one: HTML in, a document or a diagnostic out.
+///
+/// Deliberately not reachable through `Stage.parse`. A `Stage`'s parse field is `String -> Document`
+/// -- total, because a frame is a pure function of a document and a stage should not be able to
+/// fail silently inside the seam. A real parse CAN fail, and a failure the caller can report is the
+/// honest shape, so it is its own entry point: `Markup.parse` and `frame_real`.
+pub def real_parse (source : String) : Result Markup.ParseError Document :=
+    Markup.parse source 0i64
 
 /// Run the real pipeline over a parsed document.
 pub def frame_real (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=

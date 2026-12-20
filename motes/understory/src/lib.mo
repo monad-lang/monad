@@ -30,6 +30,7 @@ pub use lib::types {
 }
 
 pub use lib::stage {
+    real_parse,
     Stage, Stage.identity, Stage.of, Stage.frame, sheets_of,
     Stage.with_parse, Stage.with_style, Stage.with_layout, Stage.with_paint,
     Stage.parse, Stage.style, Stage.layout, Stage.paint,
@@ -81,6 +82,20 @@ pub use lib::dom_ops {
 /// Running a page's script through canebrake and reading its ops.
 pub use lib::script {
     ScriptError, ScriptError.render, run_script, parse_effect,
+}
+
+/// The real parse stage (M1): HTML source to this engine's arena document.
+///
+/// `Markup.parse` is the only stage that knows the source format; everything after it walks a
+/// `Document`. The HTML grammar lives in `motes/xml_html` (`Html.parse`) and this module converts
+/// its tree -- see `src/markup.mo` for the numbering rule and for what is deliberately not in the
+/// arena (comments, doctypes, script bodies).
+pub use lib::markup {
+    Markup.ParseError, Markup.ParseError.inner, Markup.ParseError.offset,
+    Markup.ParseError.message, Markup.ParseError.is_unsupported,
+    Markup.ParseError.position, Markup.ParseError.render,
+    Markup.parse,
+    Build, Build.empty, Build.nodes, Build.next_key, Build.count, Build.push, Build.replace,
 }
 
 pub use lib::reference {

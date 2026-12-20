@@ -83,3 +83,12 @@ workspace = true
 # which is why `canebrake` stays usable by a host that has no browser to put it in.
 [dependencies.canebrake]
 workspace = true
+
+# Markup (M1): `motes/xml_html` owns `Html.Node` and now `Html.parse`, so the
+# parse stage is a CONSUMER of it rather than a second HTML grammar in this mote
+# (`plans/library-ideas/xml-html-parser-serializer.md` Phase 4). The shared type is
+# what keeps `oak`, `markdown` and this engine agreeing about what a parsed
+# document is; `src/markup.mo` converts the shared tree into this mote's arena,
+# which is the only thing understory adds.
+[dependencies.xml_html]
+workspace = true

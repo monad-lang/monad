@@ -40,6 +40,111 @@ pub type Html.Node {
     node_fragment (children : List Html.Node)
 }
 
+/// Why a document could not be parsed, and where.
+///
+/// Two constructors for the same reason [`CssError`](../../css/src/error.mo) has two, and the
+/// distinction is load-bearing rather than cosmetic: `err_syntax` names text that is not
+/// well-formed HTML at all (an unclosed tag, a `<` with no name, `</a>` closing `b`), while
+/// `err_unsupported` names markup that is VALID HTML this parser deliberately does not
+/// implement -- implicit tag closing (`<p>a<p>b`), and character references outside the
+/// predefined five. A caller that wants to tolerate the second can filter on the constructor;
+/// it could not if both were one `String`.
+///
+/// The offset is a BYTE offset, not a line/column, for `CssError`'s reason: the parser never
+/// threads a line counter, and `Html.ParseError.position` derives one on demand from a source
+/// the caller still holds.
+///
+/// `Copy`: an error is a value a caller compares, stores and renders -- ordinary code rather
+/// than a semantic duplicate. `String` is already `Copy` (an immutable pointer).
+pub type Html.ParseError {
+    /// Text that is not well-formed HTML.
+    err_syntax (message : String) (offset : I64),
+    /// Valid HTML this parser declines to implement. A caller may choose to tolerate it;
+    /// nothing else is silently dropped in its place.
+    err_unsupported (message : String) (offset : I64)
+}
+
+pub instance Copy Html.ParseError {
+    def copy (e : Html.ParseError) : Pair Html.ParseError Html.ParseError := Pair.pair e e
+}
+
+with Html {
+    /// Where the error is, as a byte offset.
+    pub def ParseError.offset (e : Html.ParseError) : I64 :=
+        match e {
+            Html.ParseError.err_syntax _ at => at,
+            Html.ParseError.err_unsupported _ at => at
+        }
+
+    /// The message, with no position.
+    pub def ParseError.message (e : Html.ParseError) : String :=
+        match e {
+            Html.ParseError.err_syntax message _ => message,
+            Html.ParseError.err_unsupported message _ => message
+        }
+
+    /// Whether this names valid HTML the parser declines to implement, as opposed to text
+    /// that is not HTML. The one predicate a tolerating caller needs.
+    pub def ParseError.is_unsupported (e : Html.ParseError) : Bool :=
+        match e {
+            Html.ParseError.err_syntax _ _ => Bool.false,
+            Html.ParseError.err_unsupported _ _ => Bool.true
+        }
+
+    /// The `line:col` of a byte offset in `source`, both 1-based.
+    ///
+    /// Byte-based like every offset in this mote: a multi-byte character counts as its
+    /// bytes, which is what a byte-oriented parser can promise without decoding. Walks the
+    /// prefix once, dropping the front rather than indexing, because a compiled
+    /// `String.get s i` for `i != 0` costs a `strlen`.
+    pub def ParseError.position (e : Html.ParseError) (source : String) : String :=
+        let at : I64 := Html.ParseError.offset e in
+        let width : I64 := String.length source in
+        let capped : I64 := if I64.lt width at then width else at in
+        let prefix : String := String.slice source 0i64 capped in
+        let line : I64 := I64.add (count_newlines prefix) 1i64 in
+        let col : I64 := I64.add (I64.sub capped (line_start prefix)) 1i64 in
+        String.concat_list [I64.to_string line, ":", I64.to_string col]
+
+    /// Everything a diagnostic should show: `line:col: message`.
+    pub def ParseError.render (e : Html.ParseError) (source : String) : String :=
+        String.concat_list [
+            Html.ParseError.position e source,
+            ": ",
+            Html.ParseError.message e
+        ]
+}
+
+/// How many newlines `s` holds. Drops the front rather than indexing (see `position`).
+#[terminating]
+def count_newlines (s : String) : I64 :=
+    if String.is_empty s then 0i64
+    else
+        match String.get s 0i64 {
+            Option.some here =>
+                if U8.beq here 10u8
+                then I64.add (count_newlines (String.drop 1i64 s)) 1i64
+                else count_newlines (String.drop 1i64 s),
+            Option.none => 0i64
+        }
+
+/// The byte offset where the LAST line of `s` starts: 0 when there is no newline.
+#[terminating]
+def line_start (s : String) : I64 :=
+    line_start_go s 0i64 0i64
+
+#[terminating]
+def line_start_go (s : String) (i : I64) (last : I64) : I64 :=
+    if String.is_empty s then last
+    else
+        match String.get s 0i64 {
+            Option.some here =>
+                if U8.beq here 10u8
+                then line_start_go (String.drop 1i64 s) (I64.add i 1i64) (I64.add i 1i64)
+                else line_start_go (String.drop 1i64 s) (I64.add i 1i64) last,
+            Option.none => last
+        }
+
 with Html {
     pub def to_string (n : Html.Node) : String :=
         let opts : Html.RenderOpts := { charset := false, annotate := false, xhtml_void := false } in
