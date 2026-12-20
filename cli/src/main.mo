@@ -1225,7 +1225,8 @@ def script_build_and_run_once (owner : String) (t : ScriptTarget) (target_dir_fl
     let spec <- TargetSpec.native;
     let src := Path.to_string (ScriptTarget.script_path t);
     let out_name : Path := Path.path (ScriptTarget.script_name t);
-    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache no_cache spec Option.none;
+    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag
+        verbose debug no_cache no_cache spec Option.none CrateType.bin;
     if Bool.not (I64.beq rc 0i64)
     then do {
         println "script: compilation failed";
@@ -1263,7 +1264,8 @@ def script_binary_path (target_dir_flag : String) (src : String) (out_name : Pat
 def script_build_and_start (owner : String) (src : String) (out_name : Path)
     (target_dir_flag : String) (verbose : Bool) (debug : Bool) (no_cache : Bool)
     (spec : TargetSpec) (program_args : List String) : IO (Option Child) := do {
-    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag verbose debug no_cache no_cache spec Option.none;
+    let rc <- build_cached_at src (Path.unsafe_dir owner) out_name target_dir_flag
+        verbose debug no_cache no_cache spec Option.none CrateType.bin;
     if Bool.not (I64.beq rc 0i64)
     then do {
         println "script --watch: compilation failed; waiting for the next change";
