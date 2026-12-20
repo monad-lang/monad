@@ -60,6 +60,7 @@ use weaver::providers {
     Weaver.default_max_tokens,
     Weaver.default_tokens_for, Weaver.clamp_cfg, Weaver.migrate_max_tokens,
     Weaver.default_max_turns, Weaver.default_window, Weaver.default_window_fallback, Weaver.with_api_key,
+    Weaver.startup_model,
 }
 use weaver::provider_file {ProviderFile.load_trusted, ProviderFile.load_project, LoadedProviders, ProviderTable}
 use weaver::key_source {KeySource.resolve, KeyBackend, ResolvedKey}
@@ -212,8 +213,10 @@ def plan_validated (s : Settings) (ws : List WeaverError) (c : WeaverCli)
 
 def plan_resolved (s : Settings) (ws : List WeaverError) (c : WeaverCli) (mode : Mode)
     (pt : ProviderTable) : Result WeaverError Plan :=
-    let provider : String := resolve_provider s (WeaverCli.provider_text c) in
-    let model : String := resolve_model s (WeaverCli.model_text c) in
+    let provider_flag : String := WeaverCli.provider_text c in
+    let provider : String := resolve_provider s provider_flag in
+    let model : String := Weaver.startup_model s.model (WeaverCli.model_text c)
+        provider_flag provider (resolve_provider s "") in
     // Settings warnings (unknown keys, parse failures) ride the same
     // startup note, so the TUI shows them in its first block instead
     // of losing them behind the alternate screen.
@@ -268,13 +271,6 @@ def effective_cfg (providers : BTreeMap String ProviderSpec) (s : Settings) (cfg
 def resolve_provider (s : Settings) (flag : String) : String :=
     if String.is_empty flag
     then match s.provider { Option.some p => p, Option.none => "ollama" }
-    else flag
-
-/// "" reaches `Weaver.preset` as-is: the preset itself falls back to
-/// the provider's default model.
-def resolve_model (s : Settings) (flag : String) : String :=
-    if String.is_empty flag
-    then match s.model { Option.some m => m, Option.none => "" }
     else flag
 
 def plan_turns (s : Settings) (c : WeaverCli) (mode : Mode) (pt : ProviderTable)

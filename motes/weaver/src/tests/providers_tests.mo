@@ -13,6 +13,7 @@ use weaver::providers {
     Weaver.default_max_tokens, Weaver.default_max_turns, Weaver.default_window,
     Weaver.default_window_fallback, Weaver.output_cap, Weaver.output_cap_opt, Weaver.clamp_cfg,
     Weaver.max_tokens_limit_of, Weaver.max_tokens_reclamp, Weaver.migrate_max_tokens, Weaver.mock_config,
+    Weaver.startup_model,
 }
 use weaver::provider_file {
     ProviderFile.parse, ProviderFile.resolve, ProviderFile.render_defaults, ProviderFile.specs_table,
@@ -220,6 +221,42 @@ def test_two_entries_on_one_host_pick_the_first_in_key_order : Bool :=
     let b : ProviderSpec := { name := "beta", base_url := "https://same.test" } in
     let t : BTreeMap String ProviderSpec := Providers.table_of [b, a] BTreeMap.empty in
     String.beq (Weaver.provider_of t "fallback" (Providers.config_of a "m")) "alpha"
+
+// ── startup's model resolution ─────────────────────────────────────────
+
+/// The settings' model belongs to the settings' provider: a `-p` flag
+/// naming a DIFFERENT provider must not inherit it (an ollama name sent
+/// to mistral is a 400 invalid_model), so it reaches `preset` as "",
+/// which falls back to the new provider's preferred name.
+#[test]
+def test_startup_model_flag_provider_drops_the_settings_model : Bool :=
+    String.beq (Weaver.startup_model (Option.some "deepseek-v4.1-flash:cloud") ""
+        "mistral" "mistral" "ollama") ""
+
+/// A `-p` naming the provider the settings model was configured for
+/// keeps it.
+#[test]
+def test_startup_model_same_provider_keeps_the_settings_model : Bool :=
+    String.beq (Weaver.startup_model (Option.some "qwen3:8b") ""
+        "ollama" "ollama" "ollama") "qwen3:8b"
+
+/// No `-p` flag at all: the settings pair stands as configured.
+#[test]
+def test_startup_model_no_provider_flag_keeps_the_settings_model : Bool :=
+    String.beq (Weaver.startup_model (Option.some "qwen3:8b") ""
+        "" "ollama" "ollama") "qwen3:8b"
+
+/// An explicit `-m` wins over everything, whatever the providers are.
+#[test]
+def test_startup_model_explicit_model_flag_wins : Bool :=
+    String.beq (Weaver.startup_model (Option.some "qwen3:8b") "mistral-large-latest"
+        "mistral" "mistral" "ollama") "mistral-large-latest"
+
+/// No settings model and no flag: "" -- `preset` falls back to the
+/// provider's preferred name.
+#[test]
+def test_startup_model_nothing_configured_is_empty : Bool :=
+    String.beq (Weaver.startup_model Option.none "" "mistral" "mistral" "ollama") ""
 
 // ── the file round-trip ────────────────────────────────────────────────
 

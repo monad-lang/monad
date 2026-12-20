@@ -235,6 +235,28 @@ pub def Weaver.preset (table : BTreeMap String ProviderSpec) (keys : BTreeMap St
         },
     }
 
+/// The model string startup hands `Weaver.preset`, from where each name
+/// came from. An explicit `-m` wins outright. Without one, the settings
+/// file's model applies ONLY to the provider it was configured for: a
+/// `-p` flag naming a different provider must not inherit it -- an
+/// ollama model name sent to mistral is a 400 invalid_model, not a
+/// preference. `settings_provider` is the provider the settings model
+/// belongs to (the no-flag resolution, default floor included), so a
+/// `-p` naming that same provider keeps the model. A dropped settings
+/// model reaches `preset` as "", which falls back to the NEW provider's
+/// own preferred name -- the same re-resolution `/provider` does
+/// mid-session.
+pub def Weaver.startup_model (settings_model : Option String) (model_flag : String)
+    (provider_flag : String) (provider : String) (settings_provider : String) : String :=
+    if Bool.not (String.is_empty model_flag) then model_flag
+    else match settings_model {
+        Option.none => "",
+        Option.some m =>
+            if String.is_empty provider_flag || String.beq provider settings_provider
+            then m
+            else "",
+    }
+
 /// A config for an explicit model name, with NO default substitution --
 /// the shape `/provider` and `/model` need before a model is chosen. The
 /// `[api_keys]` entry for the provider rides along as the direct key.
