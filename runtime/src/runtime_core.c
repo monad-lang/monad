@@ -1104,7 +1104,7 @@ static int64_t monad_string_has_index_impl(char* s, int64_t i) {
 
    Why skipping the check is SAFE here, and only for the callers it is meant
    for. Every string is NUL-terminated, so `s[i]` for `i == strlen(s)` is a
-   readable ' '. A scanner walks forward from 0 and stops at the first
+   readable '\0'. A scanner walks forward from 0 and stops at the first
    terminator, so it only ever asks about an index it has already proven is
    inside; the -1 return exists so that a caller which does NOT (a `s[0]` peek
    on an empty string) can tell. An index far past the terminator reads
@@ -2485,7 +2485,7 @@ rt_word monad_buf_blend_mask(int64_t dst, int64_t x, int64_t y, int64_t w,
     /* Consume-and-return (P2): the caller keeps the handle, so a mutation is a
        threading step rather than a use that spends the buffer. The handle is a
        raw payload word, so it has to be wrapped as an `rt_word`. */
-    return RT_PTR(dst);
+    return RT_WORD(dst);
 }
 
 int64_t monad_buf_data_ptr(int64_t b) { return monad_buf_data_ptr_impl(b); }
