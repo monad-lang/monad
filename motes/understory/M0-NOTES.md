@@ -671,3 +671,134 @@ siblings do not have. `cascade_tests.mo` also pins specificity beating source or
 one-declaration-per-property, one styled node per arena slot, cross-sheet ranking, determinism, and
 the documented difference from `style_reference` (which styles the non-element root; the cascade
 cannot, because a root has no tag for a selector to match).
+
+## M1 — the real parse stage (`src/markup.mo`)
+
+The parser itself is NOT here. `Html.parse` landed in `motes/xml_html` (`src/html/parse.mo`), which
+is what the architecture plan's M1 row asked for ("if it lands in `xml_html` first, M1 consumes it
+instead"): `Html.Node` is the shared type `oak` builds and `markdown` produces, so a second grammar
+inside `understory` would have been a second answer to what a parsed document is. This mote's half
+is the CONVERSION, and `mote.toml` gained a `workspace = true` dependency on `xml_html` for it.
+
+Verified: `monad test motes/xml_html` **89/89** (33 pre-existing + 56 in
+`src/tests/html_parse_tests.mo`), `monad test motes/understory` **197/197** (157 + 40 in
+`src/tests/markup_tests.mo`).
+
+### Numbering is depth-first pre-order, parent before child
+
+A `NodeKey` is an arena slot, and layout/paint walk a `StyledTree` built from this document by
+ARRAY INDEX (S4.3's "one array, index walks"), so a numbering where a parent followed its children
+would make that walk a tree walk. Pre-order makes it one forward pass. It also decides the shape of
+`Build`: an element's child list is unknown when its slot is reserved, so the slot is written twice
+-- `Build.push` an empty placeholder to RESERVE the index, then `Build.replace` the finished slot
+once the children are numbered. `convert_element`'s doc says so at the site.
+
+### What the arena does not carry, and why that is a decision
+
+- `node_void` -> a childless `Node.node_element`. HTML's void elements are an authoring convenience;
+  there is nothing to represent.
+- `node_comment`, `node_doctype`, `node_raw_html` -> no slot. A comment is neither rendered nor
+  styleable, a doctype is metadata, and `node_raw_html` is a serializer's literal (markup this
+  document did not parse) -- re-parsing it would mean re-entering the parser mid-conversion.
+- `node_raw_text` -> the ELEMENT becomes a childless node and its BODY is dropped. The engine does
+  not execute scripts or apply document-level CSS, so the body is dead weight; keeping the element
+  means a later stage can still find a `style` or a `script` in the tree.
+- `node_fragment` -> SPLICED (its children take its place), because a fragment is a container
+  rather than a node. That is what makes `Html.parse`'s result convertible at all.
+
+### The affine rule chose `Link` over `Option NodeKey`
+
+A tree walk spends its parent link TWICE by construction: once on the node it creates and once on
+the children it descends into. `Option NodeKey` is affine, so both uses in one def is an error --
+and `Link` (an `I64` slot index, `-1` for none, with a hand-written `Copy`) makes both free.
+`Link.parent` is the one place the `Option` is built, so it happens once per node rather than being
+threaded.
+
+### `Stage.parse` stayed total; the real parse is its own entry point
+
+The approved plan had `Stage.real`'s parse becoming real, with `Stage.parse` answering
+`Document.empty` on failure. That was split instead, at the seam:
+
+- `Stage.parse : String -> Document` stays total, `Document.empty` and all. A frame is a pure
+  function of a document, and a stage should not be able to fail silently inside the seam.
+- `Markup.parse : String -> I64 -> Result Markup.ParseError Document` is the real one. It can fail,
+  and a failure the caller can report is the honest shape.
+- `Stage.real_parse` and `frame_source` (source -> `EngineFrame` in one call) are the conveniences.
+
+`Stage.real`'s parse field is still `identity_parse`. Nothing in M3/M4/M5 reads the parse stage, so
+wiring a fallible one into a total slot would have bought nothing and lost the totality.
+
+## M5 — paint (`src/paint.mo`) + the `Placed` seam
+
+Verified: `monad test motes/understory` **237/237** (197 + 40 in `src/tests/paint_tests.mo`).
+
+### S4.2 is structural, not promised
+
+`paint_placed` takes a `StyledTree` and a `Placed`. No `Document`, no length, no viewport. So paint
+CANNOT invent geometry, and `test_every_fill_uses_a_box_rect` can observe the consequence instead
+of relying on review: every fill's rect is one layout produced. That is why the `Document` parameter
+an earlier draft carried was deleted -- everything paint asks (a box's key, that key's cascaded
+declarations) is in the `StyledTree`.
+
+### `Placed` threads the EXISTING arrange fold, and `layout_block` became a projection
+
+`layout_placed : StyledTree -> Viewport -> Placed`, and `layout_block` is now
+`(layout_placed t vp).boxes`. M3's 42 geometry tests therefore pin the same solver M5's 40 paint
+tests do; rewriting them for the new return type would have thrown that away. Run positions come
+from the fold because only it knows where a line broke: `x` is the accumulated inline advance, `y` a
+baseline from the line box.
+
+### The fold APPENDS rather than reverse-accumulating, and that is correctness
+
+`arrange_flow` and `arrange_roots` build both halves in forward order (`append_rev_placed` appends).
+A reverse accumulator per level was the first implementation and it produced an EMPTY display list:
+with two lists built at different nesting depths (a child flow's runs, then its parent's box), a
+reverse at each level pairs every box with the wrong run and the whole thing collapses. Appending
+keeps document order structurally, so no final reversal can get it wrong. `reverse_placed` remains
+as a named def that says the accumulator is already in order.
+
+### What the ordering rule actually is
+
+- A box's own background and borders paint BEFORE its children, so a child covers its parent.
+- Inline content (all the runs) paints after every box's decoration. A background emitted after its
+  text would erase it.
+- P8 (one pop per push) is a consequence of the walk, not a property to verify: a pre-order list
+  does not say where a subtree ends, so `paint_walk` carries the OPEN CLIPS as a list of depths.
+  Moving to a box at depth `d` closes every clip pushed at depth >= `d`; the end closes the rest.
+  Runs are emitted before those final pops, so a clipping box's text is inside its own clip.
+
+### Three pre-existing bugs M5 exposed
+
+1. **`style_slot_style` computed `info.text` and never wrote it into the `StyledNode`.** Every text
+   run reached layout as `text := none`, so the styled tree held no text at all. Nothing before M5
+   read the field. Fixed at the construction site, with the reasoning there: it is a fact about the
+   node, not a declaration the cascade resolved.
+2. **`ComputedStyle.of_decls_inheriting` seeded from `initial`**, whose `font_size` is the 16 px
+   default, so a block with no `font-size` resolved to 16 instead of to what it inherited:
+   `div { font-size: 32px }` styled the div at 32 and its text at 16. `with_font_size` seeds the
+   resolved value before the fold.
+3. **`color` inherits and a text node owns no declarations**, so a run's colour has to be read from
+   the ancestor chain (`inherited_color_at`), the way font size already was.
+
+### The demo lives in `examples/`, and asserts its own pixels
+
+`examples/understory_page.mo` + `scripts/check-understory-demo.sh`. It is the whole pipeline over a
+real document, and `check_pixels` reads the rasterised canvas back and fails if the stylesheet's
+claims are not where it says: cream page (`html { background }`), a blue heading band, a cream lead
+band, a green note band. So `monad run` IS the test, and the gate is a smoke gate rather than a
+golden one -- a committed PPM would pin Canopy's antialiasing, which is not this engine's contract.
+
+Two notes for anyone extending it. A page background belongs on `html`, not `body`: `body`'s box is
+nested inside `html`'s and starts where `head` ends, so sampling the top-left corner reads the
+rasteriser's clear colour. And class selectors match the `class` ATTRIBUTE (`CssElement.has_class`),
+so `cls="lead"` -- which the parser happily accepts as an ordinary attribute -- does not match
+`p.lead`.
+
+### Three whole-program name collisions, all fixed at the declaration
+
+The demo is the first program to load `canopy` + `css` + `understory` + `canopy_text` together, and
+three bare `pub` type names collided: `Component` (`css::value` vs `canopy_text::glyf`), `Attr`
+(`understory::types` vs `canopy::a11y`), `Bytes` (`parsec::input` vs `canopy_text::bytes`). Renamed
+to `GlyphComponent`, `A11yAttr`, `InputBytes` at their declarations -- which is what gap 9 asks for,
+since a qualifier that only reports at the first consumer costs a whole-corpus bisect per instance.
+`monad test motes/canopy_text` (103/103) and `monad test motes/canopy` were re-run after the renames.

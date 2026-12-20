@@ -67,7 +67,7 @@ pub def parse_error_at [Input S] {S : Type} (msg : String) (s : S) : ParseError 
 /// What every parser answers: the input left after the parse (as the same
 /// cursor type it consumed) and either the output or the failure.
 ///
-/// `S` is the cursor: `Text` for text, `Bytes` for binary. Structural
+/// `S` is the cursor: `Text` for text, `InputBytes` for binary. Structural
 /// combinators are generic over it; primitives name the concrete one.
 pub type ParseResult S O {
     success (remaining : S) (output : O),

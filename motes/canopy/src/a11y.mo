@@ -418,13 +418,20 @@ pub def join_described (ns : List Node) : String :=
 /// A struct rather than a `Pair String String` so a publisher reads `.name`/`.value`
 /// instead of `.first`/`.second`, and so a fourth thing a node wants to say does not
 /// change every signature.
-pub struct Attr {
+/// One ARIA attribute of an accessible node.
+///
+/// Named `A11yAttr`, not `Attr`, because `understory::types` declares an `Attr` (a document
+/// attribute) and a program that loads both for one page -- `canopy` for drawing and `understory`
+/// for the document -- has two `pub` declarations of one bare name at whole-program scope, which is
+/// a codegen-time ambiguity. The name is made unambiguous at its declaration rather than at every
+/// importer.
+pub struct A11yAttr {
     name : String,
     value : String,
 }
 
-pub def Attr.name (a : Attr) : String := a.name
-pub def Attr.value (a : Attr) : String := a.value
+pub def A11yAttr.name (a : A11yAttr) : String := a.name
+pub def A11yAttr.value (a : A11yAttr) : String := a.value
 
 /// A role's ARIA spelling, which is not the neutral vocabulary's.
 ///
@@ -468,13 +475,13 @@ pub def aria_hidden (n : Node) : Bool :=
 /// worst for. Everything else is present only when the node has something to say, and a
 /// publisher that clears the ones it does not get is what keeps a checkbox from
 /// announcing a value it no longer has.
-pub def aria_attrs (n : Node) : List Attr :=
-    List.cons (attr "role" (aria_role n.role (Node.is_focusable n)))
+pub def aria_attrs (n : A11yNode) : List A11yAttr :=
+    List.cons (attr "role" (aria_role n.role (A11yNode.is_focusable n)))
         (List.cons (attr "aria-hidden" (bool_text (aria_hidden n)))
             (state_attrs n))
 
 /// The attributes after `role` and `aria-hidden`.
-def state_attrs (n : Node) : List Attr :=
+def state_attrs (n : A11yNode) : List A11yAttr :=
     match n.role {
         Role.button => name_attrs n.name List.empty,
         Role.check_box =>
@@ -497,17 +504,17 @@ def state_attrs (n : Node) : List Attr :=
 /// A node with an EMPTY name gets no `aria-label` at all rather than an empty one: an
 /// empty `aria-label` on a button is what makes a screen reader announce "button" and
 /// stop, hiding the fact that the author forgot the label.
-def name_attrs (name : String) : (List Attr) -> List Attr :=
+def name_attrs (name : String) : (List A11yAttr) -> List A11yAttr :=
     fn rest => if String.is_empty name then rest else List.cons (attr "aria-label" name) rest
 
 /// A `label`'s text is its CONTENT, not its name: `aria-label` on a `text` role is
 /// ignored, and the string has to be text in the mirrored tree.
-def text_attrs (n : Node) : List Attr :=
+def text_attrs (n : A11yNode) : List A11yAttr :=
     if String.is_empty n.name then List.empty else List.cons (attr "aria-content" n.name) List.empty
 
 /// One attribute, named and valued.
-def attr (name : String) (value : String) : Attr :=
-    let a : Attr := { name := name, value := value } in a
+def attr (name : String) (value : String) : A11yAttr :=
+    let a : A11yAttr := { name := name, value := value } in a
 
 /// The depth of every node, in the same pre-order `Tree.nodes` uses.
 ///
@@ -530,11 +537,11 @@ def depth_children (ns : List Node) (d : I64) : List I64 :=
     }
 
 /// Every node's attributes, in pre-order: one list per node, aligned with `Tree.nodes`.
-pub def Tree.aria (t : Tree) : List (List Attr) :=
+pub def Tree.aria (t : Tree) : List (List A11yAttr) :=
     attrs_of (Tree.nodes t)
 
 #[terminating]
-def attrs_of (ns : List Node) : List (List Attr) :=
+def attrs_of (ns : List A11yNode) : List (List A11yAttr) :=
     match ns {
         List.empty => List.empty,
         List.cons n rest => List.cons (aria_attrs n) (attrs_of rest),

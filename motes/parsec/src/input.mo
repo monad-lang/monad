@@ -4,7 +4,7 @@
 /// A parser is `S -> ParseResult S A` for some cursor `S`; this module
 /// defines the class `Input S` those cursors satisfy, and the two cursors the
 /// tree uses: `Text` (a `String` suffix plus its absolute byte offset) and
-/// `Bytes` (a window over a `Shared (Buf U8)`).
+/// `InputBytes` (a window over a `Shared (Buf U8)`).
 ///
 /// ## Why a cursor and not a bare suffix
 ///
@@ -65,28 +65,28 @@ pub def Text.at_offset (off : I64) : Text :=
 
 /// A zero-copy window over a binary buffer. `b` is the whole buffer, `pos`
 /// the absolute offset of the cursor, `end` the absolute end of the region.
-pub struct Bytes {
+pub struct InputBytes {
     b : Shared (Buf U8),
     pos : I64,
     end : I64,
 }
 
 /// `Shared` duplicates the read handle, not the buffer.
-pub instance Copy Bytes {
-    def copy (s : Bytes) : Pair Bytes Bytes := Pair.pair s s
+pub instance Copy InputBytes {
+    def copy (s : InputBytes) : Pair InputBytes InputBytes := Pair.pair s s
 }
 
 /// The whole of `b` as a binary cursor.
-pub def Bytes.of_buf (b : Shared (Buf U8)) : Bytes :=
+pub def InputBytes.of_buf (b : Shared (Buf U8)) : InputBytes :=
     // `b` is a `Shared` handle, so the payload is READ (never extracted): the
     // length is all this needs, and `Shared.read` hands it to `Buf.length`.
     let n : I64 := Shared.read b (fn buf => Buf.length buf) in
-    let s : Bytes := { b := b, pos := 0, end := n } in s
+    let s : InputBytes := { b := b, pos := 0, end := n } in s
 
 /// A window `[from, to)` over the same buffer -- how a section's or a string
 /// table's contents are re-parsed without copying.
-pub def Bytes.at (s : Bytes) (from : I64) (to : I64) : Bytes :=
-    let w : Bytes := { b := s.b, pos := from, end := to } in w
+pub def InputBytes.at (s : InputBytes) (from : I64) (to : I64) : InputBytes :=
+    let w : InputBytes := { b := s.b, pos := from, end := to } in w
 
 // ─── the class ───────────────────────────────────────────────────────
 
@@ -97,7 +97,7 @@ pub class Input (S : Type) {
     def input_offset (s : S) : I64
     /// The byte at the cursor, or `none` at end of region.
     def input_head (s : S) : Option U8
-    /// The byte `n` bytes after the cursor. O(1) for `Bytes`; O(n) for
+    /// The byte `n` bytes after the cursor. O(1) for `InputBytes`; O(n) for
     /// `Text` (`String.get`'s `memchr`), so only fixed-width READERS use it.
     def input_byte_at (n : I64) (s : S) : Option U8
     /// Move the cursor forward `n` bytes, clamped to the region.
@@ -180,12 +180,12 @@ pub instance Input Text {
         else String.starts_with lit t.s
 }
 
-// ─── Bytes instance ──────────────────────────────────────────────────
+// ─── InputBytes instance ──────────────────────────────────────────────────
 
-def bytes_remaining (s : Bytes) : I64 :=
+def bytes_remaining (s : InputBytes) : I64 :=
     if I64.lt s.pos s.end then s.end - s.pos else 0
 
-def bytes_clamp (s : Bytes) (n : I64) : I64 :=
+def bytes_clamp (s : InputBytes) (n : I64) : I64 :=
     if I64.lt n 0 then 0
     else if I64.gt n (bytes_remaining s) then bytes_remaining s
     else n
@@ -230,28 +230,28 @@ def bytes_list_go (b : Buf U8) (i : I64) (to : I64) (acc : List U8) : List U8 :=
         }
 
 /// The first `n` bytes of the cursor as a `String`.
-pub def Bytes.text (s : Bytes) (n : I64) : String :=
+pub def InputBytes.text (s : InputBytes) (n : I64) : String :=
     let m : I64 := bytes_clamp s n in
     Shared.read s.b (fn buf => String.from_list (bytes_list_go buf s.pos (s.pos + m) List.empty))
 
-pub instance Input Bytes {
-    def input_len (s : Bytes) : I64 := bytes_remaining s
-    def input_offset (s : Bytes) : I64 := s.pos
-    def input_head (s : Bytes) : Option U8 :=
+pub instance Input InputBytes {
+    def input_len (s : InputBytes) : I64 := bytes_remaining s
+    def input_offset (s : InputBytes) : I64 := s.pos
+    def input_head (s : InputBytes) : Option U8 :=
         if not (I64.lt s.pos s.end) then Option.none else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf s.pos))
-    def input_byte_at (n : I64) (s : Bytes) : Option U8 :=
+    def input_byte_at (n : I64) (s : InputBytes) : Option U8 :=
         if I64.lt n 0 then Option.none
         else if not (I64.lt n (bytes_remaining s)) then Option.none
         else Option.some (Shared.read s.b (fn buf => Buf.get_u8 buf (s.pos + n)))
-    def input_advance (n : I64) (s : Bytes) : Bytes :=
+    def input_advance (n : I64) (s : InputBytes) : InputBytes :=
         let m : I64 := bytes_clamp s n in
-        let r : Bytes := { b := s.b, pos := s.pos + m, end := s.end } in r
-    def input_slice (n : I64) (s : Bytes) : Bytes :=
+        let r : InputBytes := { b := s.b, pos := s.pos + m, end := s.end } in r
+    def input_slice (n : I64) (s : InputBytes) : InputBytes :=
         let m : I64 := bytes_clamp s n in
-        let r : Bytes := { b := s.b, pos := s.pos, end := s.pos + m } in r
-    def input_scan (pred : U8 -> Bool) (s : Bytes) : I64 :=
+        let r : InputBytes := { b := s.b, pos := s.pos, end := s.pos + m } in r
+    def input_scan (pred : U8 -> Bool) (s : InputBytes) : I64 :=
         Shared.read s.b (fn buf => scan_bytes_go pred buf s.pos (s.pos + bytes_remaining s) 0)
-    def input_text (n : I64) (s : Bytes) : String := Bytes.text s n
-    def input_starts_with (lit : String) (s : Bytes) : Bool :=
-        String.beq (Bytes.text s (String.length lit)) lit
+    def input_text (n : I64) (s : InputBytes) : String := InputBytes.text s n
+    def input_starts_with (lit : String) (s : InputBytes) : Bool :=
+        String.beq (InputBytes.text s (String.length lit)) lit
 }

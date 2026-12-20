@@ -65,17 +65,17 @@ def nth_node (nodes : List Node) (index : I64) : Node :=
 /// The tag of the element at `index`, or "" for a text run.
 def tag_at (source : String) (index : I64) : String :=
     match slot_at source index {
-        Node.node_element tag _ _ _ => tag,
-        Node.node_text _ _ => "",
-        Node.node_root _ => ""
+        Node.node_element { tag, .. } => tag,
+        Node.node_text { .. } => "",
+        Node.node_root { .. } => ""
     }
 
 /// The text of the text run at `index`, or "" for an element.
 def text_at (source : String) (index : I64) : String :=
     match slot_at source index {
-        Node.node_element _ _ _ _ => "",
+        Node.node_element { .. } => "",
         Node.node_text text _ => text,
-        Node.node_root _ => ""
+        Node.node_root { .. } => ""
     }
 
 /// The parent index at `index`, or -1 when it has no parent.
@@ -88,9 +88,9 @@ def parent_at (source : String) (index : I64) : I64 :=
 /// The child indices of the element at `index`.
 def children_at (source : String) (index : I64) : List NodeKey :=
     match slot_at source index {
-        Node.node_element _ _ kids _ => kids,
-        Node.node_text _ _ => List.empty,
-        Node.node_root _ => List.empty
+        Node.node_element { children, .. } => children,
+        Node.node_text { .. } => List.empty,
+        Node.node_root { .. } => List.empty
     }
 
 /// The root indices, in source order.
@@ -237,25 +237,25 @@ def test_whitespace_between_roots_is_a_text_root : Bool :=
 #[test]
 def test_attribute_value_is_some : Bool :=
     match slot_at "<a href=\"/x\">t</a>" 0i64 {
-        Node.node_element _ attrs _ _ =>
+        Node.node_element { attrs, .. } =>
             match attrs {
                 List.empty => false,
                 List.cons a _ => a.value == Option.some "/x"
             },
-        Node.node_text _ _ => false,
-        Node.node_root _ => false
+        Node.node_text { .. } => false,
+        Node.node_root { .. } => false
     }
 
 #[test]
 def test_boolean_attribute_value_is_none : Bool :=
     match slot_at "<input disabled>" 0i64 {
-        Node.node_element _ attrs _ _ =>
+        Node.node_element { attrs, .. } =>
             match attrs {
                 List.empty => false,
                 List.cons a _ => a.value == Option.none
             },
-        Node.node_text _ _ => false,
-        Node.node_root _ => false
+        Node.node_text { .. } => false,
+        Node.node_root { .. } => false
     }
 
 #[test]
@@ -289,9 +289,9 @@ def test_script_element_keeps_its_tag : Bool :=
 #[test]
 def test_script_element_keeps_its_attributes : Bool :=
     match slot_at "<script src=\"/a.js\"></script>" 0i64 {
-        Node.node_element _ attrs _ _ => List.length attrs == 1i64,
-        Node.node_text _ _ => false,
-        Node.node_root _ => false
+        Node.node_element { attrs, .. } => List.length attrs == 1i64,
+        Node.node_text { .. } => false,
+        Node.node_root { .. } => false
     }
 
 // ─── Tag names ───

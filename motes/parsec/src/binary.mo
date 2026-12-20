@@ -9,7 +9,7 @@
 /// rather than as a type parameter: a format's endianness is data, and a
 /// grammar that threads `Endian` reads the same in either.
 use lib::core {ParseError, ParseResult, Text}
-use lib::input {Input, Bytes}
+use lib::input {Input, InputBytes}
 use lib::parser {Parser}
 open ParseResult {fail, success}
 
@@ -17,7 +17,7 @@ open ParseResult {fail, success}
 /// (diagnostics are text-shaped), so a binary failure records the byte offset
 /// with no bytes behind it -- the same representation a generic combinator
 /// uses (`parse_error_at`), and exact about where it happened.
-pub def bytes_error (msg : String) (s : Bytes) : ParseError :=
+pub def bytes_error (msg : String) (s : InputBytes) : ParseError :=
     ParseError.custom msg (Text.at_offset (Input.input_offset s))
 
 /// Byte order, as read from a format's header. A nullary sum, so `Copy` is
@@ -32,59 +32,59 @@ pub instance Copy Endian {
 }
 
 /// One byte.
-pub def byte : Parser Bytes U8 :=
+pub def byte : Parser InputBytes U8 :=
     Parser.mk byte_go
 
-def byte_go (s : Bytes) : ParseResult Bytes U8 :=
+def byte_go (s : InputBytes) : ParseResult InputBytes U8 :=
     match Input.input_head s {
         Option.none => fail (bytes_error "expected a byte" s),
         Option.some b => success (Input.input_advance 1 s) b
     }
 
 /// The byte at the cursor without consuming it (`none` at end of input).
-pub def peek : Parser Bytes (Option U8) :=
-    Parser.mk (fn (s : Bytes) => success s (Input.input_head s))
+pub def peek : Parser InputBytes (Option U8) :=
+    Parser.mk (fn (s : InputBytes) => success s (Input.input_head s))
 
 /// `none` when the next bytes are exactly `bs`, `some ()` otherwise -- the
 /// negative of `bytes_tag`, for magic-byte dispatch that must NOT consume.
-pub def not_bytes (bs : List U8) : Parser Bytes Bool :=
+pub def not_bytes (bs : List U8) : Parser InputBytes Bool :=
     Parser.mk (not_bytes_go bs)
 
-def not_bytes_go (bs : List U8) (s : Bytes) : ParseResult Bytes Bool :=
+def not_bytes_go (bs : List U8) (s : InputBytes) : ParseResult InputBytes Bool :=
     if bytes_at s bs then success s false else success s true
 
 /// Advance `n` bytes, failing when fewer remain.
-pub def skip (n : I64) : Parser Bytes Unit :=
+pub def skip (n : I64) : Parser InputBytes Unit :=
     Parser.mk (skip_go n)
 
-def skip_go (n : I64) (s : Bytes) : ParseResult Bytes Unit :=
+def skip_go (n : I64) (s : InputBytes) : ParseResult InputBytes Unit :=
     if I64.gt n (Input.input_len s)
     then fail (bytes_error "expected more bytes" s)
     else success (Input.input_advance n s) Unit.unit
 
 /// The next `n` bytes as a zero-copy SPAN of the same buffer, consuming them.
 /// `Input.input_slice` bounds the span; the cursor advances past it.
-pub def take_bytes (n : I64) : Parser Bytes Bytes :=
+pub def take_bytes (n : I64) : Parser InputBytes InputBytes :=
     Parser.mk (take_bytes_go n)
 
-def take_bytes_go (n : I64) (s : Bytes) : ParseResult Bytes Bytes :=
+def take_bytes_go (n : I64) (s : InputBytes) : ParseResult InputBytes InputBytes :=
     if I64.gt n (Input.input_len s)
     then fail (bytes_error "expected more bytes" s)
     else success (Input.input_advance n s) (Input.input_slice n s)
 
 /// A literal byte sequence (magic bytes, a fixed marker). Compares through
 /// `Input.input_starts_with`, so no allocation.
-pub def bytes_tag (bs : List U8) : Parser Bytes Unit :=
+pub def bytes_tag (bs : List U8) : Parser InputBytes Unit :=
     Parser.mk (bytes_tag_go bs)
 
-def bytes_tag_go (bs : List U8) (s : Bytes) : ParseResult Bytes Unit :=
+def bytes_tag_go (bs : List U8) (s : InputBytes) : ParseResult InputBytes Unit :=
     match bytes_match_go s bs 0 {
         Option.some n => success (Input.input_advance n s) Unit.unit,
         Option.none => fail (bytes_error "unexpected bytes" s)
     }
 
 /// Are the next bytes exactly `bs`? (The predicate `bytes_tag` is built on.)
-pub def bytes_at (s : Bytes) (bs : List U8) : Bool :=
+pub def bytes_at (s : InputBytes) (bs : List U8) : Bool :=
     match bytes_match_go s bs 0 {
         Option.some _ => true,
         Option.none => false
@@ -94,7 +94,7 @@ pub def bytes_at (s : Bytes) (bs : List U8) : Bool :=
 /// does not have to walk the list again for its length -- a `List U8` is
 /// affine and cannot be measured after it is consumed).
 #[partial]
-def bytes_match_go (s : Bytes) (bs : List U8) (n : I64) : Option I64 :=
+def bytes_match_go (s : InputBytes) (bs : List U8) (n : I64) : Option I64 :=
     match bs {
         List.empty => Option.some n,
         List.cons b rest =>
@@ -108,35 +108,35 @@ def bytes_match_go (s : Bytes) (bs : List U8) (n : I64) : Option I64 :=
     }
 
 /// The run of leading bytes matching `pred`, as a span (zero copy).
-pub def bytes_while (pred : U8 -> Bool) : Parser Bytes Bytes :=
+pub def bytes_while (pred : U8 -> Bool) : Parser InputBytes InputBytes :=
     Parser.mk (bytes_while_go pred)
 
-def bytes_while_go (pred : U8 -> Bool) (s : Bytes) : ParseResult Bytes Bytes :=
+def bytes_while_go (pred : U8 -> Bool) (s : InputBytes) : ParseResult InputBytes InputBytes :=
     let n : I64 := Input.input_scan pred s in
     success (Input.input_advance n s) (Input.input_slice n s)
 
 /// The rest of the buffer, as a span.
-pub def rest : Parser Bytes Bytes :=
+pub def rest : Parser InputBytes InputBytes :=
     Parser.mk rest_go
 
-def rest_go (s : Bytes) : ParseResult Bytes Bytes :=
+def rest_go (s : InputBytes) : ParseResult InputBytes InputBytes :=
     let n : I64 := Input.input_len s in
     success (Input.input_advance n s) (Input.input_slice n s)
 
 /// `unit` only at end of input.
-pub def eof : Parser Bytes Unit :=
+pub def eof : Parser InputBytes Unit :=
     Parser.mk eof_go
 
-def eof_go (s : Bytes) : ParseResult Bytes Unit :=
+def eof_go (s : InputBytes) : ParseResult InputBytes Unit :=
     if Input.at_end s then success s Unit.unit else fail (bytes_error "expected end of input" s)
 
 /// Fail at the cursor with a message, unless `ok` -- the `do`-notation way to
 /// state a format invariant (e.g. `require (class_known cls) "unsupported ELF
 /// class"`).
-pub def require (ok : Bool) (msg : String) : Parser Bytes Unit :=
+pub def require (ok : Bool) (msg : String) : Parser InputBytes Unit :=
     Parser.mk (require_go ok msg)
 
-def require_go (ok : Bool) (msg : String) (s : Bytes) : ParseResult Bytes Unit :=
+def require_go (ok : Bool) (msg : String) (s : InputBytes) : ParseResult InputBytes Unit :=
     if ok then success s Unit.unit else fail (bytes_error msg s)
 
 // ─── Fixed-width integers ────────────────────────────────────────────
@@ -148,10 +148,10 @@ def require_go (ok : Bool) (msg : String) (s : Bytes) : ParseResult Bytes Unit :
 // unsigned value converts with `I64.to_u64`).
 
 /// Read `n` (1..8) bytes at the cursor as an unsigned integer, in `endian`.
-pub def read_u (n : I64) (endian : Endian) : Parser Bytes I64 :=
+pub def read_u (n : I64) (endian : Endian) : Parser InputBytes I64 :=
     Parser.mk (read_u_go n endian)
 
-def read_u_go (n : I64) (endian : Endian) (s : Bytes) : ParseResult Bytes I64 :=
+def read_u_go (n : I64) (endian : Endian) (s : InputBytes) : ParseResult InputBytes I64 :=
     if I64.gt n (Input.input_len s)
     then fail (bytes_error "expected more bytes" s)
     else
@@ -162,7 +162,7 @@ def read_u_go (n : I64) (endian : Endian) (s : Bytes) : ParseResult Bytes I64 :=
 
 /// Accumulate `n` bytes starting at index 0, little-endian when `little`.
 #[partial]
-def read_acc (s : Bytes) (i : I64) (n : I64) (acc : I64) : I64 :=
+def read_acc (s : InputBytes) (i : I64) (n : I64) (acc : I64) : I64 :=
     if not (I64.lt i n)
     then acc
     else
@@ -171,7 +171,7 @@ def read_acc (s : Bytes) (i : I64) (n : I64) (acc : I64) : I64 :=
 
 /// The same accumulation from the END (big endian).
 #[partial]
-def read_acc_be (s : Bytes) (i : I64) (n : I64) (acc : I64) : I64 :=
+def read_acc_be (s : InputBytes) (i : I64) (n : I64) (acc : I64) : I64 :=
     if not (I64.lt i n)
     then acc
     else
@@ -188,10 +188,10 @@ def byte_value (b : Option U8) : I64 :=
 def pow2 (k : I64) : I64 :=
     if not (I64.lt 0 k) then 1 else 2 * pow2 (k - 1)
 
-pub def u8 : Parser Bytes I64 := read_u 1 Endian.big
-pub def be16 : Parser Bytes I64 := read_u 2 Endian.big
-pub def le16 : Parser Bytes I64 := read_u 2 Endian.little
-pub def be32 : Parser Bytes I64 := read_u 4 Endian.big
-pub def le32 : Parser Bytes I64 := read_u 4 Endian.little
-pub def be64 : Parser Bytes I64 := read_u 8 Endian.big
-pub def le64 : Parser Bytes I64 := read_u 8 Endian.little
+pub def u8 : Parser InputBytes I64 := read_u 1 Endian.big
+pub def be16 : Parser InputBytes I64 := read_u 2 Endian.big
+pub def le16 : Parser InputBytes I64 := read_u 2 Endian.little
+pub def be32 : Parser InputBytes I64 := read_u 4 Endian.big
+pub def le32 : Parser InputBytes I64 := read_u 4 Endian.little
+pub def be64 : Parser InputBytes I64 := read_u 8 Endian.big
+pub def le64 : Parser InputBytes I64 := read_u 8 Endian.little

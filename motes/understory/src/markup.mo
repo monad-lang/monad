@@ -52,8 +52,8 @@ use xml_html::html {
 use xml_html::html::parse {Html.parse}
 
 /// Why a source document could not be parsed: the HTML parser's error, under this stage's name.
-pub type Markup.ParseError {
-    parse_error (inner : Html.ParseError)
+pub struct Markup.ParseError {
+    inner : Html.ParseError
 }
 
 pub instance Copy Markup.ParseError {
@@ -63,7 +63,7 @@ pub instance Copy Markup.ParseError {
 /// The underlying HTML error, so a caller can render it against the source it holds.
 pub def Markup.ParseError.inner (e : Markup.ParseError) : Html.ParseError :=
     match e {
-        Markup.ParseError.parse_error inner => inner
+        { inner } => inner
     }
 
 /// The error's byte offset.
@@ -74,13 +74,13 @@ pub def Markup.ParseError.inner (e : Markup.ParseError) : Html.ParseError :=
 /// accessor is the price of a call that compiles.
 pub def Markup.ParseError.offset (e : Markup.ParseError) : I64 :=
     match e {
-        Markup.ParseError.parse_error inner => html_error_offset inner
+        { inner } => html_error_offset inner
     }
 
 /// The message, with no position.
 pub def Markup.ParseError.message (e : Markup.ParseError) : String :=
     match e {
-        Markup.ParseError.parse_error inner => html_error_message inner
+        { inner } => html_error_message inner
     }
 
 /// Whether the source was valid HTML this parser declines to implement, as opposed to text that is
@@ -88,19 +88,19 @@ pub def Markup.ParseError.message (e : Markup.ParseError) : String :=
 /// exactly this predicate.
 pub def Markup.ParseError.is_unsupported (e : Markup.ParseError) : Bool :=
     match e {
-        Markup.ParseError.parse_error inner => html_error_unsupported inner
+        { inner } => html_error_unsupported inner
     }
 
 /// The `line:col` of the error in `source`, both 1-based.
 pub def Markup.ParseError.position (e : Markup.ParseError) (source : String) : String :=
     match e {
-        Markup.ParseError.parse_error inner => html_error_position inner source
+        { inner } => html_error_position inner source
     }
 
 /// `line:col: message`.
 pub def Markup.ParseError.render (e : Markup.ParseError) (source : String) : String :=
     match e {
-        Markup.ParseError.parse_error inner => html_error_render inner source
+        { inner } => html_error_render inner source
     }
 
 def html_error_offset (e : Html.ParseError) : I64 :=
@@ -275,7 +275,9 @@ def replace_at (list : List Node) (at : I64) (n : Node) : List Node :=
 pub def Markup.parse (source : String) (generation : I64)
     : Result Markup.ParseError Document :=
     match Html.parse source {
-        Result.err inner => Result.err (Markup.ParseError.parse_error inner),
+        Result.err inner =>
+            let wrapped : Markup.ParseError := { inner := inner } in
+            Result.err wrapped,
         Result.ok tree => convert_root tree generation,
     }
 
@@ -308,12 +310,11 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
     : Option (Pair (List NodeKey) Build) :=
     match n {
         Html.Node.node_element tag attrs kids => convert_element tag attrs kids link built,
-        Html.Node.node_void tag attrs => convert_leaf (Node.node_element tag (convert_attrs attrs) List.empty (Link.parent link)) built,
+        Html.Node.node_void tag attrs => convert_void tag attrs link built,
         Html.Node.node_text content =>
             convert_leaf (Node.node_text content (Link.parent link)) built,
         // A `script`/`style` body: the ELEMENT is kept, its content is not (module note).
-        Html.Node.node_raw_text tag attrs _body =>
-            convert_leaf (Node.node_element tag (convert_attrs attrs) List.empty (Link.parent link)) built,
+        Html.Node.node_raw_text tag attrs _body => convert_void tag attrs link built,
         // A nested fragment is spliced in place: same parent, no slot of its own.
         Html.Node.node_fragment kids => convert_children kids link built,
         // Comments, doctypes and serializer literals: not in the arena (module note).
@@ -321,6 +322,12 @@ def convert_one (n : Html.Node) (link : Link) (built : Build)
         Html.Node.node_doctype _ => Option.none,
         Html.Node.node_raw_html _ => Option.none,
     }
+
+/// A childless element (a void element, or a raw-text element whose body is dropped).
+def convert_void (tag : String) (attrs : List Html.Attr) (link : Link) (built : Build)
+    : Option (Pair (List NodeKey) Build) :=
+    let slot : Node := Node.node_element tag (convert_attrs attrs) List.empty (Link.parent link) in
+    convert_leaf slot built
 
 /// A node with no children: reserve one slot, whose key is `built`'s next index.
 def convert_leaf (n : Node) (built : Build) : Option (Pair (List NodeKey) Build) :=

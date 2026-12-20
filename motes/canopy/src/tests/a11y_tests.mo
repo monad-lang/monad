@@ -10,7 +10,7 @@ use canopy::a11y {
     Node.name, Node.role, Node.value, Role, Tree, Tree.at, Tree.focusables,
     Tree.focused_node, Tree.nodes, Tree.root, Tree.size, Tree.describe, build,
     describe_node, join_described, role_name, text_of,
-    Attr, Attr.name, Attr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
+    A11yAttr, A11yAttr.name, A11yAttr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
 }
 use canopy::types {Element, SliderColors}
 use canopy_paint {Color}
@@ -438,19 +438,19 @@ def build_ab (u : Unit) : Element I64 :=
 
 /// The value of `name` in `attrs`, or `""` when it is absent.
 #[terminating]
-def attr_of (attrs : List Attr) (name : String) : String :=
+def attr_of (attrs : List A11yAttr) (name : String) : String :=
     match attrs {
         List.empty => "",
-        List.cons a rest => if String.beq (Attr.name a) name then Attr.value a else attr_of rest name,
+        List.cons a rest => if String.beq (A11yAttr.name a) name then A11yAttr.value a else attr_of rest name,
     }
 
 /// Whether `name` is present at all -- which is distinct from being empty, and the
 /// distinction is the point of several tests below.
 #[terminating]
-def has_attr (attrs : List Attr) (name : String) : Bool :=
+def has_attr (attrs : List A11yAttr) (name : String) : Bool :=
     match attrs {
         List.empty => false,
-        List.cons a rest => if String.beq (Attr.name a) name then true else has_attr rest name,
+        List.cons a rest => if String.beq (A11yAttr.name a) name then true else has_attr rest name,
     }
 
 /// The first node in `t` whose role is `r`.
@@ -465,7 +465,7 @@ def same_role (a : Role) (b : Role) : Bool := String.beq (role_name a) (role_nam
 
 /// The attributes of the first node with role `r`.
 #[terminating]
-def attrs_for (ns : List Node) (as : List (List Attr)) (r : Role) : List Attr :=
+def attrs_for (ns : List A11yNode) (as : List (List A11yAttr)) (r : Role) : List A11yAttr :=
     match ns {
         List.empty => List.empty,
         List.cons n rest =>
@@ -492,8 +492,8 @@ def test_aria_role_spellings : Bool :=
 /// the previous frame's value.
 #[test]
 def test_a_checkbox_always_states_checked : Bool :=
-    let yes : List Attr := aria_attrs (checked_probe true) in
-    let no : List Attr := aria_attrs (checked_probe false) in
+    let yes : List A11yAttr := aria_attrs (checked_probe true) in
+    let no : List A11yAttr := aria_attrs (checked_probe false) in
     Bool.and (String.beq (attr_of yes "aria-checked") "1")
         (Bool.and (String.beq (attr_of no "aria-checked") "0")
             (Bool.and (has_attr no "aria-checked") (String.beq (attr_of yes "aria-label") "Agree")))
@@ -511,8 +511,8 @@ def checked_probe (b : Bool) : Node :=
 /// the missing label.
 #[test]
 def test_a_named_button_labels_and_an_icon_button_does_not : Bool :=
-    let named : List Attr := aria_attrs (button_probe "Save") in
-    let icon : List Attr := aria_attrs (button_probe "") in
+    let named : List A11yAttr := aria_attrs (button_probe "Save") in
+    let icon : List A11yAttr := aria_attrs (button_probe "") in
     Bool.and (String.beq (attr_of named "aria-label") "Save")
         (Bool.and (has_attr named "aria-label") (Bool.not (has_attr icon "aria-label")))
 
@@ -541,8 +541,8 @@ def test_a_slider_publishes_its_value : Bool :=
 /// last frame and is not hidden now cannot keep a stale `true`.
 #[test]
 def test_an_unnamed_group_is_hidden_and_always_states_it : Bool :=
-    let bare : List Attr := aria_attrs (group_probe "") in
-    let named : List Attr := aria_attrs (group_probe "Options") in
+    let bare : List A11yAttr := aria_attrs (group_probe "") in
+    let named : List A11yAttr := aria_attrs (group_probe "Options") in
     Bool.and (String.beq (attr_of bare "aria-hidden") "1")
         (Bool.and (String.beq (attr_of named "aria-hidden") "0")
             (Bool.and (has_attr named "aria-hidden") (String.beq (attr_of named "aria-label") "Options")))
@@ -582,5 +582,5 @@ def test_depths_align_and_start_at_zero : Bool :=
 #[test]
 def test_a_built_view_publishes_a_labelled_button : Bool :=
     let t : Tree := tree_of (button_view unit) in
-    let as : List Attr := attrs_for (Tree.nodes t) (Tree.aria t) Role.button in
+    let as : List A11yAttr := attrs_for (Tree.nodes t) (Tree.aria t) Role.button in
     Bool.and (String.beq (attr_of as "role") "button") (String.beq (attr_of as "aria-label") "A")

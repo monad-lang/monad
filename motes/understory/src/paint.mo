@@ -126,7 +126,10 @@ def paint_walk (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : 
 def open_after (env : PaintEnv) (b : Box) (still_open : List I64) : List I64 :=
     match box_style env (Box.key b) {
         Option.none => still_open,
-        Option.some cs => if CssOverflow.clips (ComputedStyle.overflow cs) then List.cons (Box.depth b) still_open else still_open,
+        Option.some cs =>
+            if CssOverflow.clips (ComputedStyle.overflow cs)
+            then List.cons (Box.depth b) still_open
+            else still_open,
     }
 
 /// Pop every open clip whose box is at depth `depth` or deeper, consing the pops onto `acc`.

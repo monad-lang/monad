@@ -242,10 +242,15 @@ def test_doctype_keyword_is_case_insensitive : Bool :=
 def test_doctype_then_document : Bool :=
     round_trips "<!DOCTYPE html><html><body>x</body></html>"
 
+/// A whole document, spelled once so the round-trip test reads as one line.
+def full_document : String := String.concat_list [
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>t</title></head>",
+    "<body><h1>Hi</h1><p>a &amp; b<br>c</p></body></html>",
+]
+
 #[test]
 def test_full_document_round_trips : Bool :=
-    round_trips
-        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>t</title></head><body><h1>Hi</h1><p>a &amp; b<br>c</p></body></html>"
+    round_trips full_document
 
 // ─── Entities ───
 
@@ -338,10 +343,24 @@ def test_refuses_implicit_tag_closing : Bool :=
 def test_refuses_non_void_self_closing : Bool :=
     refuses_unsupported "<div/>"
 
+/// `n` nested `<div>`s around an `x`, so the depth-limit test states its own depth.
+#[terminating]
+def nested (n : I64) (acc : String) : String :=
+    if I64.lt n 1i64 then acc else nested (I64.sub n 1i64) (String.concat "<div>" acc)
+
+/// `n` closing tags.
+#[terminating]
+def closes (n : I64) (acc : String) : String :=
+    if I64.lt n 1i64 then acc else closes (I64.sub n 1i64) (String.concat acc "</div>")
+
+/// `default_depth_limit` nesting is refused; one less is accepted.
 #[test]
 def test_refuses_past_the_depth_limit : Bool :=
-    refuses_unsupported
-        "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>x"
+    refuses_unsupported (String.concat (nested 65i64 "x") (closes 65i64 ""))
+
+#[test]
+def test_accepts_nesting_at_the_depth_limit : Bool :=
+    round_trips (String.concat (nested 64i64 "x") (closes 64i64 ""))
 
 // ─── Error positions ───
 

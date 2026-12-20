@@ -61,7 +61,7 @@ pub use lib::a11y {
     Role,
     Tree, Tree.root, Tree.size, Tree.nodes, Tree.at, Tree.focusables, Tree.focused_node,
     build, text_of, describe_node, role_name, Tree.describe,
-    Attr, Attr.name, Attr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
+    A11yAttr, A11yAttr.name, A11yAttr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
 }
 
 pub use lib::display {

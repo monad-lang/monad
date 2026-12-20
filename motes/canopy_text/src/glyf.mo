@@ -262,13 +262,19 @@ pub def Glyf.composite_outline (b : Bytes) (m : Metrics) (lo : I64) (hi : I64) (
     if I64.lt max_depth depth
     then Outline.empty
     else
-        let comps : List Component := components b (I64.add lo 10i64) hi 0i64 List.empty in
+        let comps : List GlyphComponent := components b (I64.add lo 10i64) hi 0i64 List.empty in
         { contours := place_components b m comps (I64.add depth 1i64) List.empty }
 
-/// One component record: which glyph, how far it moves, and its 2x2 transform in
-/// `F2Dot14` units (16384 is 1.0). Identity is stored as `(16384, 0, 0, 16384)`
-/// so scaling is a multiply rather than a branch.
-pub struct Component {
+/// One composite-glyph component record: which glyph, how far it moves, and its 2x2 transform in
+/// `F2Dot14` units (16384 is 1.0). Identity is stored as `(16384, 0, 0, 16384)` so scaling is a
+/// multiply rather than a branch.
+///
+/// Named `GlyphComponent`, not `Component`, because `css::value` declares a `Component` (a CSS
+/// token) and both motes load into one program for every consumer that draws a styled page. Two
+/// `pub` declarations of one bare name at whole-program scope is a codegen-time ambiguity
+/// ("declared in css::value, canopy_text::glyf -- add an explicit use"), so the name is made
+/// unambiguous at its declaration instead of forcing every importer to qualify it.
+pub struct GlyphComponent {
     gid : I64,
     dx : I64,
     dy : I64,
@@ -280,8 +286,8 @@ pub struct Component {
 
 /// Read component records until one lacks `MORE_COMPONENTS`.
 #[terminating]
-def components (b : Bytes) (at : I64) (hi : I64) (depth : I64) (acc : List Component)
-    : List Component :=
+def components (b : Bytes) (at : I64) (hi : I64) (depth : I64) (acc : List GlyphComponent)
+    : List GlyphComponent :=
     if Bool.or (I64.lt hi at) (I64.lt 16i64 depth)
     then List.reverse acc
     else
@@ -302,10 +308,10 @@ def components (b : Bytes) (at : I64) (hi : I64) (depth : I64) (acc : List Compo
         let scaled_xy : Bool := I64.beq (I64.and flags 0x0040i64) 0x0040i64 in
         let matrix : Bool := I64.beq (I64.and flags 0x0080i64) 0x0080i64 in
         let t : Transform := read_transform b after_args scaled scaled_xy matrix in
-        let comp : Component :=
+        let comp : GlyphComponent :=
             { gid := gid, dx := dx, dy := dy,
                 a := t.a, bb := t.bb, c := t.c, d := t.d } in
-        let placed : Component := if xy then comp else { comp with dx := 0i64, dy := 0i64 } in
+        let placed : GlyphComponent := if xy then comp else { comp with dx := 0i64, dy := 0i64 } in
         if I64.beq (I64.and flags 0x0020i64) 0x0020i64
         then components b t.after hi (I64.add depth 1i64) (List.cons placed acc)
         else List.reverse (List.cons placed acc)
@@ -367,7 +373,7 @@ def arg_second (b : Bytes) (at : I64) (wide : Bool) : I64 :=
 /// Every component's outline, transformed and offset, appended in reverse order
 /// (the accumulator is `List.cons`ed) and reversed once at the end.
 #[terminating]
-def place_components (b : Bytes) (m : Metrics) (comps : List Component) (depth : I64)
+def place_components (b : Bytes) (m : Metrics) (comps : List GlyphComponent) (depth : I64)
     (acc : List (List OutlinePoint)) : List (List OutlinePoint) :=
     match comps {
         List.empty => List.reverse acc,
@@ -381,7 +387,7 @@ def place_components (b : Bytes) (m : Metrics) (comps : List Component) (depth :
 /// is `F2Dot14`, so each product is divided by 16384 and FLOORED -- rounding away
 /// from zero would make a symmetric glyph asymmetric under a negative offset.
 #[terminating]
-def move_contours (comp : Component) (cs : List (List OutlinePoint)) : List (List OutlinePoint) :=
+def move_contours (comp : GlyphComponent) (cs : List (List OutlinePoint)) : List (List OutlinePoint) :=
     match cs {
         List.empty => List.empty,
         List.cons c rest => List.cons (List.map (move_point comp) c) (move_contours comp rest),
@@ -390,7 +396,7 @@ def move_contours (comp : Component) (cs : List (List OutlinePoint)) : List (Lis
 /// One point through `comp`'s transform: `(a*x + c*y)/16384 + dx`, and the same
 /// for y with `b`. The names follow the font spec's own 2x2, where `b` is the
 /// x-contribution of y.
-def move_point (comp : Component) (p : OutlinePoint) : OutlinePoint :=
+def move_point (comp : GlyphComponent) (p : OutlinePoint) : OutlinePoint :=
     let x : I64 :=
         I64.add (I64.div (I64.add (I64.mul comp.a p.x) (I64.mul comp.c p.y)) 16384i64) comp.dx in
     let y : I64 :=
