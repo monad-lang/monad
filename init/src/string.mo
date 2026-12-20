@@ -246,8 +246,10 @@ def utf8_lead_width (b : U8) : I64 :=
 /// `String.drop` is an O(1) interior pointer — so this is O(n·m) with no
 /// list round-trip and no per-step `strlen`.
 ///
-/// `#[terminating]`: the recursion descends through the NATIVE
-/// `String.drop`, which the termination checker cannot see through.
+/// `#[partial]`: the recursion descends through the NATIVE `String.drop`, which
+/// the termination checker cannot see through -- so no structural measure can
+/// state the descent, and `#[terminating]` (this attribute's predecessor) was an
+/// unverified assertion the checker now refuses.
 #[partial]
 def contains_from (s : String) (sub : String) : Bool :=
     if String.starts_with sub s then true
@@ -335,8 +337,8 @@ def is_whitespace_byte (b : U8) : Bool :=
 /// Trim leading whitespace on the string itself. A `String` is `Copy`, so
 /// this needs no list round-trip (and no second owner of the bytes).
 ///
-/// `#[terminating]` for the same reason as `String.contains`: the
-/// descent is through the native `String.drop`.
+/// `#[partial]` for the same reason as `String.contains`: the descent is
+/// through the native `String.drop`, so no structural measure states it.
 #[partial]
 def trim_leading (s : String) : String :=
     match String.get s 0 {
@@ -358,8 +360,9 @@ pub def String.trim (s : String) : String :=
 /// `String.slice`'s third argument is a LENGTH -- and was deleted
 /// (2026-09-01) rather than repaired, since it had no callers.
 ///
-/// `#[terminating]`: `start_idx` counts DOWN to -1, which the structural
-/// termination checker can't see is well-founded.
+/// `#[partial]`: `start_idx` counts DOWN to -1, which the structural
+/// termination checker cannot see is well-founded (an `I64` countdown has no
+/// subterm measure), so the exemption is the honest classification.
 #[partial]
 def String.find_last_loop (haystack : String) (needle : String) (start_idx : I64) : I64 :=
     if I64.lt start_idx 0 then -1

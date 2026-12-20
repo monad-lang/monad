@@ -280,13 +280,10 @@ pub def Buf.to_list_f32 (b : Buf F32) : IO (List F32) := do {
     to_list_f32_from s 0 n
 }
 
-/// `#[terminating]`: the recursion descends an `I64` index toward a
-/// constant bound. That is well-founded but not a structural subterm, so
-/// the checker cannot see it -- the corpus standard for an index walk
-/// (`std/src/map.mo` is full of them; 969 uses repo-wide).
-/// `#[partial]`: the recursion descends an `I64` index toward a
-/// constant bound. That is well-founded but not a structural subterm, so
-/// the checker cannot see it -- the scanner idiom `#[partial]` exists for.
+/// `#[partial]`: the recursion descends an `I64` index toward a constant
+/// bound. That is well-founded but not a structural subterm, so the checker
+/// cannot see it -- the corpus standard for an index walk (`std/src/map.mo` is
+/// full of them; 969 uses repo-wide).
 #[partial]
 def to_list_f32_from (s : Buf F32) (i : I64) (n : I64) : IO (List F32) :=
     if I64.lt i n
