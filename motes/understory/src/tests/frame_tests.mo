@@ -33,6 +33,7 @@ use lib::types {
     Attr, Box, Command, Document, EngineFrame, Node, NodeKey, Stylesheet, Viewport,
 }
 use lib::style {StyledTree}
+use lib::layout {Placed}
 use lib::stage {
     Stage, Stage.identity, Stage.frame, Stage.with_layout, Stage.with_paint,
 }
@@ -130,7 +131,10 @@ def test_the_reference_layout_puts_every_box_at_the_origin_sized_to_the_viewport
     // Layout takes a styled tree (that is S0's pipeline), so the document is styled first.
     // `Reference.style` boxes one node per arena slot with no declarations, which is exactly
     // what the reference layout then walks.
-    all_boxes_at (Reference.layout (Reference.style no_sheets (doc_of 3i64)) vp) 0.0 0.0 800.0 600.0
+    // `.boxes` on a local rather than on the call: a def result read for a FIELD is the shape
+    // this checker lowers wrongly (S9 gap 16), so the record is bound first.
+    let placed : Placed := Reference.layout (Reference.style no_sheets (doc_of 3i64)) vp in
+    all_boxes_at placed.boxes 0.0 0.0 800.0 600.0
 
 #[test]
 def test_the_reference_paint_draws_nothing : Bool :=
@@ -192,7 +196,7 @@ def test_replacing_paint_changes_the_display_list : Bool :=
 /// composition tests share one replacement.
 def paint_one_clip : Stage :=
     Stage.with_paint Reference.stage
-        (fn (_t : StyledTree) (_boxes : List Box) =>
+        (fn (_t : StyledTree) (_placed : Placed) =>
             List.cons Command.cmd_pop_clip List.empty)
 
 #[test]
@@ -200,7 +204,7 @@ def test_replacing_layout_keeps_the_paint_stage : Bool :=
     // A layout stage that boxes nothing, so the paint stage sees an empty list. The
     // frame is empty, which is what says the replacement took effect.
     let swapped : Stage := Stage.with_layout Reference.stage
-        (fn (_t : StyledTree) (_vp : Viewport) => List.empty) in
+        (fn (_t : StyledTree) (_vp : Viewport) => Placed.empty) in
     Stage.frame swapped (doc_of 4i64) no_sheets vp == EngineFrame.empty
 
 // ═══ 4. The driver threads each stage's output into the next ═══

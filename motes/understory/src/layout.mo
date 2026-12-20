@@ -27,7 +27,7 @@
 ///   * A `NodeKey` is `Copy` (`types.mo`), as is `Viewport` and every geometry value, so
 ///     the recursion hands them down freely.
 ///   * `ComputedStyle` has a hand-written `Copy`, so one node's style is readable by the
-///     measure pass, the arrange pass and its own box construction.
+///     measure pass and the arrange pass without either owning it.
 ///
 /// Nothing here reads an owned `List` twice, and no borrowed view escapes a `match`.
 ///
@@ -54,7 +54,7 @@ use std::concurrent::fiber {Fiber, FiberError, forkIO}
 use std::concurrent::combine {all}
 use init::string {}
 use canopy_layout {Edges, Rect, Size}
-use lib::types {Box, Box.of, Command, NodeKey, NodeKey.index, NodeKey.of, Viewport}
+use lib::types {Box, Box.of, Command, NodeKey, NodeKey.index, NodeKey.of, TextRun, Viewport}
 use lib::style {
     StyledNode, StyledTree, StyledNode.decls, StyledNode.index, StyledNode.children,
     StyledNode.parent, StyledNode.text, roots_of,
@@ -64,7 +64,15 @@ use lib::computed {
     ComputedStyle.display, ComputedStyle.width, ComputedStyle.height, ComputedStyle.margin,
     ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size, CssDisplay,
     CssDisplay.is_none, CssLength, CssLength.is_auto, CssLength.px_or, default_font_size,
+    ComputedStyle.color, color_is_set, color_of_rgb,
 }
+
+/// The colour a run with no declared `color` is drawn in: black.
+///
+/// A display list has to name a colour, and CSS's initial `color` is `canvastext` (black on the
+/// conventional white page). Paint draws runs in their run's colour, so leaving this unset would
+/// mean paint had to invent one.
+pub def default_text_color : I64 := color_of_rgb 0i64 0i64 0i64
 use css::lib {CssDecl}
 
 // ═══ Arithmetic ═══
@@ -196,6 +204,16 @@ pub instance Copy LayoutEnv {
 /// property P6 needs. `display: none` contributes no box and its subtree contributes none,
 /// which is the one place boxes are not one-per-styled-node.
 pub def layout_block (t : StyledTree) (vp : Viewport) : List Box :=
+    (layout_placed t vp).boxes
+
+/// The real layout stage, with the text runs M5 paints: `StyledTree -> Viewport -> Placed`.
+///
+/// `layout_block` is this def's `boxes` projection, so M3's geometry tests and M5's paint tests
+/// are pinning one solver rather than two. The run positions are computed HERE rather than by
+/// paint because only the arrange fold knows where a line broke: a text run's `x` is the
+/// accumulated inline advance on its line, and its baseline is the line's top plus the font's
+/// ascent.
+pub def layout_placed (t : StyledTree) (vp : Viewport) : Placed :=
     // Read through ONE record pattern: a `StyledTree` is affine, and
     // `StyledTree.nodes t` for the array plus `StyledTree.roots t` for the roots is two
     // uses of one binder ("`t` is used 2 times but is affine"). Destructuring is one use
@@ -212,25 +230,44 @@ pub def layout_block (t : StyledTree) (vp : Viewport) : List Box :=
             // document normally has one root; a fragment may have several, and stacking them
             // is what the reference stage does too. `roots_of` takes the node LIST, because
             // asking the tree again would be a second read of an affine binder.
-            arrange_roots env (roots_of nodes) 0.0 0.0 List.empty,
+            arrange_roots env (roots_of nodes) 0.0 0.0 Placed.empty,
     }
 
 /// Lay out each root in turn, stacking downwards from `y`.
 ///
-/// `acc` is a reverse accumulator so the recursion is a loop and the list is built in one
-/// pass; `List.reverse` at the end restores document order.
+/// `acc` is a reverse accumulator so the recursion is a loop and both lists are built in one
+/// pass; `reverse_placed` at the end restores document order.
 #[terminating]
 def arrange_roots (env : LayoutEnv) (roots : List NodeKey) (x : F64) (y : F64)
-    (acc : List Box) : List Box :=
+    (acc : Placed) : Placed :=
     match roots {
-        List.empty => List.reverse acc,
+        List.empty => acc,
         List.cons k rest =>
             let height : F64 := measured_height env k env.available in
-            let boxes : List Box := arrange_at env k x y 0i64 in
-            arrange_roots env rest x (f_add y height) (append_rev boxes acc),
+            let here : Placed := arrange_at env k x y 0i64 in
+            arrange_roots env rest x (f_add y height) (append_rev_placed here acc),
     }
 
-/// `boxes` consed onto `acc`, reversed, so `arrange_roots` keeps source order in one pass.
+/// `here` appended AFTER `acc`: the fold builds its lists in FORWARD order.
+///
+/// Forward rather than a reverse accumulator, and that is a correctness requirement rather than a
+/// preference: the two halves are appended by different defs at different nesting depths (a child
+/// flow's boxes, then its parent's box) and a reverse at the end of each would pair every box with
+/// the wrong run. Appending keeps document order structurally, so no final reversal can get it
+/// wrong. It costs one `List.append` per fold step; a frame is thousands of nodes, not millions,
+/// and the reverse-accumulator version was where the run/box pairing went wrong.
+def append_rev_placed (here : Placed) (acc : Placed) : Placed :=
+    { boxes := List.append acc.boxes here.boxes,
+        runs := List.append acc.runs here.runs }
+
+/// The accumulated result, which is already in document order.
+///
+/// Kept as a named def rather than deleted: the fold's contract is "the accumulator is in document
+/// order", and a reader looking for where that is undone should find a def that says so.
+def reverse_placed (p : Placed) : Placed := p
+
+/// `boxes` consed onto `acc`, reversed -- M4's parallel path, whose box-only folds still use a
+/// reverse accumulator (they have no second list to keep in step).
 #[terminating]
 def append_rev (boxes : List Box) (acc : List Box) : List Box :=
     match boxes {
@@ -414,9 +451,9 @@ def item_width (env : LayoutEnv) (node : StyledNode) (available : F64) : F64 :=
 /// Pre-order: this node's box first, then its children's. A node that generates no box
 /// (a root, `display: none`) contributes nothing and neither does its subtree.
 #[terminating]
-def arrange_at (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I64) : List Box :=
+def arrange_at (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I64) : Placed :=
     match node_at env key {
-        Option.none => List.empty,
+        Option.none => Placed.empty,
         Option.some node => arrange_node env node x y depth env.available,
     }
 
@@ -427,16 +464,19 @@ def arrange_at (env : LayoutEnv) (key : NodeKey) (x : F64) (y : F64) (depth : I6
 /// place the box count is not one-per-element, which `layout.mo`'s header states.
 #[terminating]
 def arrange_node (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    (available : F64) : List Box :=
+    (available : F64) : Placed :=
     if generates_no_box env node
-    then List.empty
+    then Placed.empty
     else
         match StyledNode.text node {
             // A text run generates no BOX of its own: it is drawn by paint from its parent's
             // inline line, and a box per run would make `EngineFrame`'s box count depend on
             // where line breaks fell. The reference stage's "one box per element" is
             // therefore deliberately not preserved for text -- a documented divergence.
-            Option.some _ => List.empty,
+            //
+            // A ROOT text run still gets its RUN here: the flow fold is what positions text
+            // inside an element, and a run outside any element has nobody to position it.
+            Option.some text => text_run_placed env node text x y available,
             Option.none =>
                 if is_inline env node
                 then inline_box env node x y depth available
@@ -468,6 +508,31 @@ pub struct ContentBox {
 pub instance Copy ContentBox {
     def copy (c : ContentBox) : Pair ContentBox ContentBox := Pair.pair c c
 }
+
+/// What layout produces: the boxes, plus the text runs paint needs to draw them.
+///
+/// A record rather than the two values being returned separately, and NOT a wider `Box`: a box is
+/// geometry (P5's containment statement is about boxes) while a run is a glyph-positioned string,
+/// and conflating them would make every `Box` consumer filter out runs it cannot use. The two
+/// lists are in PRE-ORDER, each in its own order -- `boxes` one per generated box, `runs` one per
+/// laid-out text run -- so a caller can assert on geometry and on glyph positions separately.
+///
+/// `layout_block` stays the boxes-only entry point (`(layout_placed t vp).boxes`), which is what
+/// keeps M3's tests pinning the solver rather than being rewritten for M5.
+pub struct Placed {
+    boxes : List Box,
+    runs : List TextRun
+}
+
+/// `Copy`: two lists and nothing mutable, read by both paint and a test that asserts on either
+/// half. The same commitment `types.mo` makes for `Rect`; the lists are not copied, only the
+/// record.
+pub instance Copy Placed {
+    def copy (p : Placed) : Pair Placed Placed := Pair.pair p p
+}
+
+/// The empty result.
+pub def Placed.empty : Placed := { boxes := List.empty, runs := List.empty }
 
 /// `node`'s box geometry at `(x, y)`, with children flowing inside `available`.
 def content_box_of (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64)
@@ -501,7 +566,7 @@ def content_box_of (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64)
 /// this arithmetic would reintroduce.
 #[terminating]
 def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    (available : F64) : List Box :=
+    (available : F64) : Placed :=
     // `available` is the CONTAINING BLOCK's content width, threaded from the caller -- not
     // `env.available`, which is only the viewport. Using the viewport here made a nested
     // box ignore its parent's padding, so measure and arrange disagreed below depth 1
@@ -511,7 +576,10 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
     let own : List Box := List.cons (Box.of (node_key_of env node) rect depth) List.empty in
     let kids : List NodeKey := StyledNode.children node in
     let next : I64 := I64.add depth 1i64 in
-    List.append own (arrange_children env kids cb.content_x cb.content_y cb.content_width next)
+    let kids_placed : Placed :=
+        arrange_children env kids cb.content_x cb.content_y cb.content_width next in
+    let own_placed : Placed := { boxes := own, runs := List.empty } in
+    append_placed own_placed kids_placed
 
 /// An INLINE element's box. It gets a box for its own border/padding box, sized to what its
 /// content wants, and its children are arranged inside it the same way a block's are.
@@ -520,7 +588,7 @@ def block_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth :
 /// one line or pushes it to the next. S6's inline flow is about TEXT runs, which do wrap.
 #[terminating]
 def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth : I64)
-    (available : F64) : List Box :=
+    (available : F64) : Placed :=
     let cs : ComputedStyle := style_of_node env node in
     let padding : Edges := ComputedStyle.padding cs in
     let border : Edges := ComputedStyle.border cs in
@@ -535,7 +603,9 @@ def inline_box (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64) (depth 
             List.empty in
     let kids : List NodeKey := StyledNode.children node in
     let next : I64 := I64.add depth 1i64 in
-    List.append own (arrange_children env kids content_x content_y content_width next)
+    let kids_placed : Placed := arrange_children env kids content_x content_y content_width next in
+    let own_placed : Placed := { boxes := own, runs := List.empty } in
+    append_placed own_placed kids_placed
 
 /// A block's border-box width: its declared width, or the available width minus its
 /// horizontal margins.
@@ -554,15 +624,20 @@ def block_width (cs : ComputedStyle) (available : F64) : F64 :=
 /// `LayoutMetrics` questions, which is what keeps measure and arrange one machine.
 #[terminating]
 def arrange_children (env : LayoutEnv) (children : List NodeKey) (x : F64) (y : F64)
-    (available : F64) (depth : I64) : List Box :=
-    arrange_flow env children x y available depth List.empty 0.0 0.0
+    (available : F64) (depth : I64) : Placed :=
+    arrange_flow env children x y available depth Placed.empty 0.0 0.0
+
+/// `first` then `second`, both halves in order.
+def append_placed (first : Placed) (second : Placed) : Placed :=
+    { boxes := List.append first.boxes second.boxes,
+        runs := List.append first.runs second.runs }
 
 /// The fold, with an accumulator for the boxes built so far (in reverse).
 #[terminating]
 def arrange_flow (env : LayoutEnv) (children : List NodeKey) (x : F64) (y : F64) (available : F64)
-    (depth : I64) (acc : List Box) (line_used : F64) (line_tallest : F64) : List Box :=
+    (depth : I64) (acc : Placed) (line_used : F64) (line_tallest : F64) : Placed :=
     match children {
-        List.empty => List.reverse acc,
+        List.empty => acc,
         List.cons k rest =>
             match node_at env k {
                 Option.none => arrange_flow env rest x y available depth acc line_used line_tallest,
@@ -580,8 +655,8 @@ def arrange_flow (env : LayoutEnv) (children : List NodeKey) (x : F64) (y : F64)
 /// `arrange_node`, which is the bug `test_a_none_child_produces_no_box` caught.
 #[terminating]
 def arrange_item (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x : F64) (y : F64)
-    (available : F64) (depth : I64) (acc : List Box) (line_used : F64) (line_tallest : F64)
-    : List Box :=
+    (available : F64) (depth : I64) (acc : Placed) (line_used : F64) (line_tallest : F64)
+    : Placed :=
     if generates_no_box env node
     then arrange_flow env rest x y available depth acc line_used line_tallest
     else arrange_item_of env rest node x y available depth acc line_used line_tallest
@@ -589,41 +664,121 @@ def arrange_item (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x 
 /// The text/element split of the arrange fold.
 #[terminating]
 def arrange_item_of (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (x : F64) (y : F64)
-    (available : F64) (depth : I64) (acc : List Box) (line_used : F64) (line_tallest : F64)
-    : List Box :=
+    (available : F64) (depth : I64) (acc : Placed) (line_used : F64) (line_tallest : F64)
+    : Placed :=
     match StyledNode.text node {
-        // Text contributes no box; it advances the inline line, which is what positions the
-        // NEXT inline item. Paint reads the line from the parent's box.
-        Option.some text =>
-            let font : F64 := inherited_font_size_at env node in
-            let width : F64 := LayoutMetrics.width_of env.metrics text font in
-            let line : F64 := LayoutMetrics.height_at env.metrics font in
-            if fits env.metrics width available line_used
-            then arrange_flow env rest x y available depth acc (f_add line_used width) (f_max line_tallest line)
-            else arrange_flow env rest x (f_add y line_tallest) available depth acc width line,
+        // A text run contributes no BOX; it advances the inline line and contributes a RUN at
+        // the position the line says. The baseline is the line's top plus the font's ascent
+        // (three quarters of the line height, the usual approximation for a monospace face at
+        // 0.5 em advance -- documented in `baseline_of`).
+        Option.some text => arrange_text_run env rest node text x y available depth acc line_used line_tallest,
         Option.none =>
             if is_inline env node
             then
                 let width : F64 := inline_width env node available in
                 let height : F64 := element_height env node available in
-                let here : List Box := inline_box env node (f_add x line_used) y depth available in
+                let here : Placed := inline_box env node (f_add x line_used) y depth available in
                 if fits env.metrics width available line_used
                 then
-                    arrange_flow env rest x y available depth (append_rev here acc)
+                    arrange_flow env rest x y available depth (append_rev_placed here acc)
                         (f_add line_used width) (f_max line_tallest height)
                 else
-                    let wrapped : List Box := inline_box env node x (f_add y line_tallest) depth available in
+                    let wrapped : Placed := inline_box env node x (f_add y line_tallest) depth available in
                     arrange_flow env rest x (f_add y line_tallest) available depth
-                        (append_rev wrapped acc) width height
+                        (append_rev_placed wrapped acc) width height
             else
                 // A block child starts at the current flow y (any open inline line has
                 // already been banked into `y` by the caller of this fold).
                 let band_y : F64 := f_add y line_tallest in
                 let height : F64 := element_height env node available in
-                let here : List Box := block_box env node x band_y depth available in
+                let here : Placed := block_box env node x band_y depth available in
                 arrange_flow env rest x (f_add band_y height) available depth
-                    (append_rev here acc) 0.0 0.0,
+                    (append_rev_placed here acc) 0.0 0.0,
     }
+
+/// A text run among the children: place it on the open inline line, or wrap to a new one.
+///
+/// Extracted from `arrange_item_of` because it needs the same arithmetic twice (once for the
+/// line it lands on, once for the line it wraps to) and a `match` arm holding both was where
+/// the affine checker started asking about `text`. The position is decided HERE and nowhere
+/// else: `x` is the accumulated advance, `y` is the line's top, and `baseline_of` turns the
+/// latter into a baseline.
+#[terminating]
+def arrange_text_run (env : LayoutEnv) (rest : List NodeKey) (node : StyledNode) (text : String)
+    (x : F64) (y : F64) (available : F64) (depth : I64) (acc : Placed) (line_used : F64)
+    (line_tallest : F64) : Placed :=
+    let font : F64 := inherited_font_size_at env node in
+    let width : F64 := LayoutMetrics.width_of env.metrics text font in
+    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    if fits env.metrics width available line_used
+    then
+        let run : TextRun := text_run_at (f_add x line_used) (baseline_of y line font) text font node env in
+        let here : Placed := { boxes := List.empty, runs := List.cons run List.empty } in
+        arrange_flow env rest x y available depth (append_rev_placed here acc)
+            (f_add line_used width) (f_max line_tallest line)
+    else
+        // Wrapped: the new line starts at `y + line_tallest`, and the run's baseline is on
+        // THAT line.
+        let top : F64 := f_add y line_tallest in
+        let run : TextRun := text_run_at x (baseline_of top line font) text font node env in
+        let here : Placed := { boxes := List.empty, runs := List.cons run List.empty } in
+        arrange_flow env rest x top available depth (append_rev_placed here acc) width line
+
+/// The baseline of a line whose top is `top` and whose height is `line`, for text at `font`.
+///
+/// A proportional face would read the ascent from the font; this solver's `LayoutMetrics` only
+/// knows a line height, so the ascent is taken as three quarters of it. That is exact for the
+/// 16 px / 12 px ascent a monospace face at 0.5 em advance has, and it is stated here rather
+/// than buried so a later metrics change has one place to update.
+pub def baseline_of (top : F64) (line : F64) (font : F64) : F64 :=
+    let ratio : F64 := if f_gt font 0.0 then 0.75 else 0.75 in
+    f_add top (f_mul line ratio)
+
+/// The `TextRun` for `text` at `x` and baseline `y`, in the colour it INHERITS.
+///
+/// `color` inherits in CSS, and a text run's own styled node has no declarations at all -- the
+/// declarations are on the ELEMENT that contains it (`div { color: red }` styles the div, and the
+/// text inside it is red). So the colour is read from the ancestor chain, which is one parent
+/// link away in the ordinary case; `inherited_color_at` does the walk.
+///
+/// Black when nothing in the chain declares one, because a display list has to name a colour a
+/// rasteriser can draw -- CSS's initial `color` is effectively black on the conventional page.
+def text_run_at (x : F64) (y : F64) (text : String) (font : F64) (node : StyledNode)
+    (env : LayoutEnv) : TextRun :=
+    TextRun.of x y text font (inherited_color_at env node)
+
+/// The `color` `node` resolves to: its own declaration, else its parent's, else black.
+///
+/// Recursive over PARENT links like `inherited_font_size_at`, and for the same reason: `color`
+/// inherits, and only the chain knows the value. `color_is_set` distinguishes "declared" from
+/// "declared as nothing", so `color: transparent` on a parent does not become black for a child
+/// that declares nothing -- it stays unset all the way up, which is what CSS's inheritance does.
+#[terminating]
+pub def inherited_color_at (env : LayoutEnv) (node : StyledNode) : I64 :=
+    match StyledNode.parent node {
+        Option.none => own_color env node default_text_color,
+        Option.some parent_key =>
+            match node_at env parent_key {
+                Option.none => own_color env node default_text_color,
+                Option.some parent => own_color env node (inherited_color_at env parent),
+            },
+    }
+
+/// `node`'s own `color`, resolved against `inherited`.
+def own_color (env : LayoutEnv) (node : StyledNode) (inherited : I64) : I64 :=
+    let declared : I64 := ComputedStyle.color (style_of_node env node) in
+    if color_is_set declared then declared else inherited
+
+/// A root text run: `arrange_node`'s text arm, which has no flow to position it.
+///
+/// The run is placed at its own `x`/`y` with one line of height, which is the only defensible
+/// position for text that is not inside an element: it starts where the root starts.
+def text_run_placed (env : LayoutEnv) (node : StyledNode) (text : String) (x : F64) (y : F64)
+    (available : F64) : Placed :=
+    let font : F64 := inherited_font_size_at env node in
+    let line : F64 := LayoutMetrics.height_at env.metrics font in
+    let run : TextRun := text_run_at x (baseline_of y line font) text font node env in
+    { boxes := List.empty, runs := List.cons run List.empty }
 
 // ═══ Lookups the solver needs ═══
 
@@ -661,7 +816,12 @@ def inherited_font_size_at (env : LayoutEnv) (node : StyledNode) : F64 :=
 ///
 /// `of_decls` rather than `of_decls_inheriting` here would be wrong for an `em`: the whole
 /// point is that the base comes from the ancestor chain.
-def own_font_size (node : StyledNode) (inherited : F64) : F64 :=
+///
+/// Public because paint resolves the same number from the same declarations: the two stages must
+/// agree about a run's font size, and two copies of this rule is exactly the divergence M5 would
+/// introduce. Paint walks the `StyledTree` rather than this `Array`, so it calls this def with
+/// its own inherited value.
+pub def own_font_size (node : StyledNode) (inherited : F64) : F64 :=
     ComputedStyle.font_size
         (ComputedStyle.of_decls_inheriting (StyledNode.decls node) inherited)
 
@@ -804,7 +964,7 @@ def node_boxes_parallel (env : LayoutEnv) (node : StyledNode) (x : F64) (y : F64
             Option.some _ => IO.pure List.empty,
             Option.none =>
                 if is_inline env node
-                then IO.pure (inline_box env node x y depth available)
+                then IO.pure ((inline_box env node x y depth available).boxes)
                 else block_boxes_parallel env node x y depth available workers,
         }
 
@@ -1013,7 +1173,7 @@ pub instance Copy RunPlan {
 
 /// A run's boxes, as a value a fiber can carry.
 def boxes_of_run (plan : RunPlan) (r : Run) : List Box :=
-    arrange_children plan.env r.keys plan.x (f_add plan.y r.advance) plan.available plan.depth
+    (arrange_children plan.env r.keys plan.x (f_add plan.y r.advance) plan.available plan.depth).boxes
 
 /// Run a plan's fans: one fiber per BATCH of runs, at most `workers` batches in flight.
 ///

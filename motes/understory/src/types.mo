@@ -127,19 +127,104 @@ pub struct Box {
 
 // ═══ Paint output ═══
 
+/// One painted text run: what to draw, where, and in what type.
+///
+/// A record rather than four `cmd_text` arguments, because five fields of one command is where
+/// a positional constructor stops being readable -- and because paint produces these in a
+/// list of its own before they become commands (`Placed.runs`), so the value has to exist
+/// independently of the command that carries it.
+///
+/// `x` is the run's LEFT edge and `y` its BASELINE, both in CSS pixels: a rasteriser that
+/// positions by baseline is the ordinary case (Canopy's `TextRun` does, and so does every
+/// font API), while a top-edge coordinate would force every consumer to re-derive the
+/// ascent. Paint computes `y` from the line box, so this field never carries a guess.
+///
+/// `color` is packed RGB, the same encoding `cmd_fill` uses (see `Color` in `paint.mo`),
+/// and `font_size` is the resolved px size the layout solver already measured the run at --
+/// so a rasteriser never has to re-resolve a CSS length.
+#[derive BEq]
+pub struct TextRun {
+    x : F64,
+    y : F64,
+    text : String,
+    font_size : F64,
+    color : I64
+}
+
+// `Copy`, because a run is five scalars plus an immutable `String` pointer and paint reads one
+// twice while emitting it (once into the run, once into the command). The same argument
+// `types.mo` makes for `Rect`: immutable data read more than once is the `Copy` case.
+pub instance Copy TextRun {
+    def copy (r : TextRun) : Pair TextRun TextRun := Pair.pair r r
+}
+
+/// A text run at `x`/`y` (baseline) in `font_size` px and `color`.
+pub def TextRun.of (x : F64) (y : F64) (text : String) (font_size : F64) (color : I64) : TextRun :=
+    { x := x, y := y, text := text, font_size := font_size, color := color }
+
+/// The run's left edge.
+pub def TextRun.x (r : TextRun) : F64 := r.x
+
+/// The run's baseline.
+pub def TextRun.y (r : TextRun) : F64 := r.y
+
+/// The run's text.
+pub def TextRun.text (r : TextRun) : String := r.text
+
+/// The run's font size in px.
+pub def TextRun.font_size (r : TextRun) : F64 := r.font_size
+
+/// The run's packed RGB colour.
+pub def TextRun.color (r : TextRun) : I64 := r.color
+
 /// One display-list command. A rasteriser executes these in order and knows
 /// nothing about documents.
 ///
 /// `cmd_push_clip`/`cmd_pop_clip` NEST (P8: every push has exactly one matching
 /// pop). Order is semantic -- later commands paint over earlier ones -- which is
 /// why paint is single-threaded in S3.1.
+///
+/// `cmd_text` carries a whole `TextRun` rather than just a string: a display list that
+/// lost the font size and colour could not be rasterised as what the page looks like, and
+/// M5's job is exactly to make the list drawable. `cmd_fill`'s `color` is packed RGB (`0xRRGGBB`)
+/// so a command stays a fixed-size value a rasteriser can compare and copy.
 #[derive BEq]
 pub type Command {
     cmd_fill (rect : Rect) (color : I64),
-    cmd_text (x : F64) (y : F64) (run : String),
+    cmd_text (run : TextRun),
     cmd_push_clip (rect : Rect),
     cmd_pop_clip,
 }
+
+/// A command that fills `rect` with `color`.
+pub def Command.fill (rect : Rect) (color : I64) : Command := Command.cmd_fill rect color
+
+/// A command that draws `run`.
+pub def Command.text (run : TextRun) : Command := Command.cmd_text run
+
+/// A command that pushes `rect` as the clip region.
+pub def Command.push_clip (rect : Rect) : Command := Command.cmd_push_clip rect
+
+/// A command that pops the innermost clip region.
+pub def Command.pop_clip : Command := Command.cmd_pop_clip
+
+/// Whether a command is a clip push.
+pub def Command.is_push (c : Command) : Bool :=
+    match c {
+        Command.cmd_fill _ _ => Bool.false,
+        Command.cmd_text _ => Bool.false,
+        Command.cmd_push_clip _ => Bool.true,
+        Command.cmd_pop_clip => Bool.false,
+    }
+
+/// Whether a command is a clip pop.
+pub def Command.is_pop (c : Command) : Bool :=
+    match c {
+        Command.cmd_fill _ _ => Bool.false,
+        Command.cmd_text _ => Bool.false,
+        Command.cmd_push_clip _ => Bool.false,
+        Command.cmd_pop_clip => Bool.true,
+    }
 
 /// The whole engine's output: the box tree and the display list together, so a
 /// test can assert on either without a rasteriser.
@@ -274,6 +359,14 @@ pub def NodeKey.index (k : NodeKey) : I64 := k.index
 /// A key for slot `index` of arena `arena`.
 pub def NodeKey.of (arena : I64) (index : I64) : NodeKey :=
     { arena := arena, index := index }
+
+/// A box is a key, a rect and a depth: three immutable values that a consumer reads repeatedly
+/// (paint asks for the rect, then the key, then the depth while emitting one box's decoration;
+/// P5's containment test reads every field of every box twice). Sharing one is therefore a
+/// duplicate of immutable data rather than two owners -- the same commitment `Rect` makes.
+pub instance Copy Box {
+    def copy (b : Box) : Pair Box Box := Pair.pair b b
+}
 
 /// A box's geometry.
 pub def Box.rect (b : Box) : Rect := b.rect

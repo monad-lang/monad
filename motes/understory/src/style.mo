@@ -281,10 +281,16 @@ def style_pass (arena : Shared (List Node)) (rest : List Node)
 pub def style_slot_style (arena : Shared (List Node)) (parsed : Shared (List (List ParsedItem)))
     (n : Node) (i : I64) : StyledNode :=
     let info : SlotInfo := slot_info n i in
+    // `text` is written here and was NOT until M5: `slot_info` computed it, nothing read it,
+    // and every text run reached layout with `text := Option.none` -- so a document laid out
+    // with no text in it at all. `layout.mo`'s text path (and with it M5's runs) needs the
+    // field, and the styled tree is where it belongs: it is a fact about the node, not a
+    // declaration the cascade resolved.
     { index := i,
         decls := decls_for info arena parsed,
         children := info.children,
-        parent := info.parent }
+        parent := info.parent,
+        text := info.text }
 
 /// Everything the style walk reads from one node, from one pattern match.
 ///

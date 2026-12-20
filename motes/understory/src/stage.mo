@@ -30,7 +30,8 @@ use lib::types {
 }
 use css::lib {Sheet, Css.parse}
 use lib::style {StyledTree, style_cascade}
-use lib::layout {layout_block, paint_nothing}
+use lib::layout {Placed, layout_block, layout_placed, paint_nothing}
+use lib::paint {paint_placed}
 use lib::script {ScriptError, run_script}
 use lib::markup {Markup.ParseError, Markup.parse}
 
@@ -62,10 +63,14 @@ pub struct Stage {
     parse : String -> Document,
     /// A document plus the parsed sheets, to the styled tree.
     style : List Sheet -> Document -> StyledTree,
-    /// A styled tree plus the viewport, to the box list.
-    layout : StyledTree -> Viewport -> List Box,
-    /// A styled tree plus the box list, to the display list.
-    paint : StyledTree -> List Box -> List Command,
+    /// A styled tree plus the viewport, to the placed boxes AND text runs.
+    ///
+    /// `Placed`, not `List Box`: M5 needs the glyph positions, and only the arrange fold knows
+    /// where a line broke. `layout_block` is the boxes-only projection (`(layout_placed t vp).boxes`),
+    /// so a caller that only wants geometry still names one thing.
+    layout : StyledTree -> Viewport -> Placed,
+    /// A styled tree plus the placed boxes/runs, to the display list.
+    paint : StyledTree -> Placed -> List Command,
 }
 
 pub instance Copy Stage {
@@ -81,8 +86,8 @@ pub instance Copy Stage {
 pub def Stage.identity : Stage :=
     { parse := fn (_source : String) => Document.empty,
         style := fn (_sheets : List Sheet) (_d : Document) => StyledTree.of List.empty,
-        layout := fn (_t : StyledTree) (_vp : Viewport) => List.empty,
-        paint := fn (_t : StyledTree) (_boxes : List Box) => List.empty }
+        layout := fn (_t : StyledTree) (_vp : Viewport) => Placed.empty,
+        paint := fn (_t : StyledTree) (_placed : Placed) => List.empty }
 
 /// Run one stage's `parse`.
 pub def Stage.parse (s : Stage) (source : String) : Document :=
@@ -93,12 +98,12 @@ pub def Stage.style (s : Stage) (sheets : List Sheet) (d : Document) : StyledTre
     s.style sheets d
 
 /// Run one stage's `layout`.
-pub def Stage.layout (s : Stage) (t : StyledTree) (vp : Viewport) : List Box :=
+pub def Stage.layout (s : Stage) (t : StyledTree) (vp : Viewport) : Placed :=
     s.layout t vp
 
 /// Run one stage's `paint`.
-pub def Stage.paint (s : Stage) (t : StyledTree) (boxes : List Box) : List Command :=
-    s.paint t boxes
+pub def Stage.paint (s : Stage) (t : StyledTree) (placed : Placed) : List Command :=
+    s.paint t placed
 
 /// Parse each `Stylesheet`'s text into a `Sheet`, dropping any that fails.
 ///
@@ -136,9 +141,17 @@ def cons_if_parsed (s : Stylesheet) (rest : List Sheet) : List Sheet :=
 /// an already-parsed `Document`, so an embedder parses once and frames many times.
 pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Viewport) : EngineFrame :=
     let styled := s.style sheets doc in
-    let boxes := s.layout styled vp in
-    let cmds := s.paint styled boxes in
-    EngineFrame.of boxes cmds
+    let placed : Placed := s.layout styled vp in
+    let cmds : List Command := s.paint styled placed in
+    EngineFrame.of placed.boxes cmds
+
+/// The real pipeline over a parsed document, keeping the text runs.
+///
+/// `Stage.frame` answers an `EngineFrame`, whose `layout` field is `List Box` -- the frame is
+/// M0's declared shape and stays it. A caller that wants the runs (M5's demo, or an embedder
+/// handing them to a rasteriser) uses this: same two stages, `Placed` intact.
+pub def frame_placed (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Viewport) : Placed :=
+    s.layout (s.style sheets doc) vp
 
 /// The real stage set: the cascade for style, block/inline flow for layout, and no paint
 /// yet (M5).
@@ -154,7 +167,20 @@ pub def Stage.frame (s : Stage) (doc : Document) (sheets : List Sheet) (vp : Vie
 /// than a finished engine. It exists so a caller has one value to name, and so the
 /// difference between it and `Reference.stage` is measurable.
 pub def Stage.real : Stage :=
-    Stage.of identity_parse style_cascade layout_block paint_nothing
+    Stage.of identity_parse style_cascade layout_placed paint_placed
+
+/// The real pipeline, run from HTML SOURCE: M1 through M5 in one call.
+///
+/// The one entry point that starts at bytes: `Markup.parse` (which can fail, so the answer is a
+/// `Result`), then the real stages. `Stage.frame` still takes an already-parsed `Document` for
+/// the embedder that parses once and frames many times; this is the convenience a demo and a
+/// test want.
+pub def frame_source (source : String) (sheets : List Sheet) (vp : Viewport)
+    : Result Markup.ParseError EngineFrame :=
+    match Markup.parse source 0i64 {
+        Result.err e => Result.err e,
+        Result.ok doc => Result.ok (Stage.frame Stage.real doc sheets vp),
+    }
 
 /// The identity parse: the empty document, for any source.
 ///
@@ -192,17 +218,17 @@ pub def frame_identity (doc : Document) (sheets : List Sheet) (vp : Viewport) : 
 pub def Stage.of
     (parse : String -> Document)
     (style : List Sheet -> Document -> StyledTree)
-    (layout : StyledTree -> Viewport -> List Box)
-    (paint : StyledTree -> List Box -> List Command) : Stage :=
+    (layout : StyledTree -> Viewport -> Placed)
+    (paint : StyledTree -> Placed -> List Command) : Stage :=
     { parse := parse, style := style, layout := layout, paint := paint }
 
 /// Replace only the `paint` stage. S7's composition gate: "replacing `paint` with
 /// the identity stage type-checks and passes the layout tests".
-pub def Stage.with_paint (s : Stage) (paint : StyledTree -> List Box -> List Command) : Stage :=
+pub def Stage.with_paint (s : Stage) (paint : StyledTree -> Placed -> List Command) : Stage :=
     Stage.of s.parse s.style s.layout paint
 
 /// Replace only the `layout` stage.
-pub def Stage.with_layout (s : Stage) (layout : StyledTree -> Viewport -> List Box) : Stage :=
+pub def Stage.with_layout (s : Stage) (layout : StyledTree -> Viewport -> Placed) : Stage :=
     Stage.of s.parse s.style layout s.paint
 
 /// Replace only the `style` stage.

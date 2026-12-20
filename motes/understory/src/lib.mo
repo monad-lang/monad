@@ -24,7 +24,9 @@ pub use lib::types {
     Viewport, Viewport.of, Viewport.of_dpr,
     Viewport.width, Viewport.height, Viewport.dpr, Viewport.size,
     Box, Box.of, Box.rect, Box.key, Box.depth,
-    Command,
+    TextRun, TextRun.of,
+    Command, Command.fill, Command.text, Command.push_clip, Command.pop_clip,
+    Command.is_push, Command.is_pop,
     EngineFrame, EngineFrame.empty, EngineFrame.of,
     EngineFrame.layout, EngineFrame.display_list, EngineFrame.box_count, EngineFrame.command_count,
 }
@@ -35,7 +37,7 @@ pub use lib::stage {
     Stage.with_parse, Stage.with_style, Stage.with_layout, Stage.with_paint,
     Stage.parse, Stage.style, Stage.layout, Stage.paint,
     Stage.real,
-    frame_identity, frame_real,
+    frame_identity, frame_real, frame_source, frame_placed,
     frame_scripted, script_error,
 }
 
@@ -54,10 +56,14 @@ pub use lib::style {
 pub use lib::computed {
     CssLength, CssLength.is_auto, CssLength.px_or, CssLength.of_component,
     CssDisplay, CssDisplay.of_name, CssDisplay.is_none,
+    CssOverflow, CssOverflow.of_name, CssOverflow.clips,
+    color_none, color_is_set, color_of_rgb, color_of_name, color_of_hex, color_of_component,
+    color_red, color_green, color_blue, hex_digit_at,
     ComputedStyle, ComputedStyle.initial, ComputedStyle.of_decls,
     ComputedStyle.of_decls_inheriting,
     ComputedStyle.display, ComputedStyle.width, ComputedStyle.height,
     ComputedStyle.margin, ComputedStyle.padding, ComputedStyle.border, ComputedStyle.font_size,
+    ComputedStyle.overflow, ComputedStyle.background, ComputedStyle.color,
     default_font_size, numeric_part, unit_part,
 }
 
@@ -69,6 +75,7 @@ pub use lib::layout {
     LayoutEnv, generates_no_box,
     f_add, f_sub, f_mul, f_max, f_lt, f_gt, f_at_least_zero,
     ContentBox,
+    Placed, Placed.empty, layout_placed, baseline_of, default_text_color, own_font_size,
     layout_parallel, Run, Run.advance, Run.keys, partitions,
     fan_out, fan_out_own, batches_of, clamp_workers, RunPlan, Arranged,
 }
@@ -97,6 +104,13 @@ pub use lib::markup {
     Markup.parse,
     Build, Build.empty, Build.nodes, Build.next_key, Build.count, Build.push, Build.replace,
 }
+
+/// The M5 paint stage: placed boxes and runs to a display list.
+///
+/// `paint_placed` reads only what layout decided (`Placed`) plus the cascaded declarations in the
+/// `StyledTree`, which is S4.2's rule made structural: paint cannot invent geometry because it is
+/// never given the document or a length to resolve.
+pub use lib::paint {paint_placed, default_border_color}
 
 pub use lib::reference {
     Reference.parse, Reference.style, Reference.layout, Reference.paint,

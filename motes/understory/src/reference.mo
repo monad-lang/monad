@@ -27,6 +27,7 @@
 use lib::types {
     Attr, Box, Command, Document, Node, NodeKey, Viewport,
 }
+use lib::layout {Placed}
 use lib::stage {Stage}
 use lib::style {StyledNode, StyledTree, StyledTree.of, styled_from_node}
 use css::lib {Sheet}
@@ -80,10 +81,13 @@ def empty_nodes (n : List Node) (i : I64) : List StyledNode :=
 /// Depth is 0 for every box rather than a computed tree depth, because computing
 /// depth means walking parent links and the reference stage's job is to be trivially
 /// right, not to be useful. M3's block/inline solver replaces this.
-pub def Reference.layout (t : StyledTree) (vp : Viewport) : List Box :=
+pub def Reference.layout (t : StyledTree) (vp : Viewport) : Placed :=
     let area : Rect :=
         { x := 0.0, y := 0.0, width := Viewport.width vp, height := Viewport.height vp } in
-    boxes_for (StyledTree.nodes t) 0i64 area
+    let boxes : List Box := boxes_for (StyledTree.nodes t) 0i64 area in
+    // No runs: the reference stage has no reason to place glyphs (S4.3's "identity"), and
+    // emitting them would make it an oracle for something paint does not read.
+    { boxes := boxes, runs := List.empty }
 
 /// `nodes` numbered from `i`, each boxed at `area`.
 ///
@@ -110,7 +114,11 @@ def box_at (index : I64) (area : Rect) : Box :=
 
 /// The reference paint: nothing to draw. S4.3's "identity paint stage", which is
 /// what lets layout be tested with no display list at all.
-pub def Reference.paint (_t : StyledTree) (_boxes : List Box) : List Command :=
+///
+/// It takes `Placed` even though it reads neither half, because the seam is one shape: a
+/// reference stage that took a narrower input would not be substitutable for the real one, which
+/// is the whole point of having it.
+pub def Reference.paint (_t : StyledTree) (_placed : Placed) : List Command :=
     List.empty
 
 // ═══ the assembled stage ═══

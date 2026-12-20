@@ -80,6 +80,44 @@ pub type CssDisplay {
     display_none,
 }
 
+/// The `overflow` property, reduced to what paint needs: whether a box clips.
+///
+/// CSS has `visible | hidden | scroll | auto | clip`; v1 keeps the two that change what a
+/// display list can DRAW. `scroll` and `auto` mean "clip and maybe show scrollbars", and a v1
+/// with no scrollbars and no scrolling is exactly `hidden` -- so mapping them there is honest
+/// rather than lossy, while inventing a constructor nothing reads would be lossy in the other
+/// direction (a value that looks implemented).
+#[derive BEq]
+pub type CssOverflow {
+    /// Content may paint outside the box. CSS's initial value.
+    overflow_visible,
+    /// Content is clipped to the box.
+    overflow_hidden,
+}
+
+// `Copy`, because paint asks one box's overflow twice while emitting it (whether to push a
+// clip, and again when deciding whether the pop follows), which is the `Rect` argument again.
+pub instance Copy CssOverflow {
+    def copy (o : CssOverflow) : Pair CssOverflow CssOverflow := Pair.pair o o
+}
+
+/// Whether this overflow clips its content.
+pub def CssOverflow.clips (o : CssOverflow) : Bool :=
+    match o {
+        CssOverflow.overflow_visible => Bool.false,
+        CssOverflow.overflow_hidden => Bool.true,
+    }
+
+/// A keyword to the value paint reads.
+///
+/// Anything unrecognised is `visible`, CSS's initial value: a typo must not silently start
+/// clipping a page. `scroll` and `auto` map to `hidden` for the reason the type records.
+pub def CssOverflow.of_name (name : String) : CssOverflow :=
+    if String.beq name "hidden" then CssOverflow.overflow_hidden
+    else if String.beq name "scroll" then CssOverflow.overflow_hidden
+    else if String.beq name "auto" then CssOverflow.overflow_hidden
+    else CssOverflow.overflow_visible
+
 /// One element's resolved style: the properties the layout solver reads.
 ///
 /// A plain record of geometry, `Edges` from `canopy_layout` rather than a second
@@ -100,6 +138,11 @@ pub struct ComputedStyle {
     padding : Edges,
     border : Edges,
     font_size : F64,
+    overflow : CssOverflow,
+    /// The background colour, packed RGB (`0xRRGGBB`), or `color_none`.
+    background : I64,
+    /// The text colour, packed RGB (`0xRRGGBB`), or `color_none`.
+    color : I64,
 }
 
 // The layout solver reads several fields of one node's style while arranging it
@@ -109,6 +152,69 @@ pub struct ComputedStyle {
 pub instance Copy ComputedStyle {
     def copy (c : ComputedStyle) : Pair ComputedStyle ComputedStyle := Pair.pair c c
 }
+
+/// No colour: CSS's `transparent`/`currentColor` absence, and what a box with no declared
+/// background or colour resolves to.
+///
+/// A sentinel rather than an `Option I64` because a `ComputedStyle` is `Copy` and an
+/// `Option I64` inside one would need a hand-written `Copy (Option A)` the mote declines to
+/// add (`copy.mo`'s "no `Copy` for a heap inductive", applied to a sum). `-1` cannot collide
+/// with a packed colour: a packed RGB is `0 .. 0xFFFFFF`, and every byte of it is
+/// non-negative.
+pub def color_none : I64 := I64.neg 1i64
+
+/// Whether `color` names an actual colour.
+pub def color_is_set (color : I64) : Bool := Bool.not (I64.beq color color_none)
+
+/// Pack 8-bit channels into a colour. Alpha is dropped: v1's rasteriser is opaque.
+///
+/// The packing is `0xRRGGBB`, which is what `cmd_fill` carries and what
+/// `canopy_paint::Color.rgb` multiplies into float channels, so a display list can be handed
+/// to Canopy without an intermediate type.
+pub def color_of_rgb (r : I64) (g : I64) (b : I64) : I64 :=
+    I64.add (I64.mul (channel r) 65536i64)
+        (I64.add (I64.mul (channel g) 256i64) (channel b))
+
+/// `v` clamped to a channel and shifted into place: `0..255`.
+def channel (v : I64) : I64 :=
+    if I64.lt v 0i64 then 0i64 else if I64.gt v 255i64 then 255i64 else v
+
+/// The red channel of a packed colour.
+pub def color_red (color : I64) : I64 := I64.div (channel color) 65536i64
+
+/// The green channel of a packed colour.
+pub def color_green (color : I64) : I64 :=
+    I64.div (I64.sub (channel color) (I64.mul (color_red color) 65536i64)) 256i64
+
+/// The blue channel of a packed colour.
+pub def color_blue (color : I64) : I64 :=
+    I64.sub (channel color) (I64.add (I64.mul (color_red color) 65536i64) (I64.mul (color_green color) 256i64))
+
+/// The CSS named colours a v1 sheet actually uses, plus the two spellings that mean "no colour".
+///
+/// A short list rather than the full 148: every entry is one someone must keep right, and a
+/// name this table does not know resolves to `color_none` -- which paints nothing rather than
+/// a wrong colour. That is the same "degrade to nothing, never to a wrong value" rule the
+/// length resolver follows for unimplemented units.
+///
+/// `transparent` and `currentColor` are `color_none` for the same reason they are absent from
+/// CSS's own `color` resolution in v1: a v1 rasteriser is opaque and has no cascade for
+/// `currentColor` to read.
+pub def color_of_name (name : String) : I64 :=
+    if String.beq name "black" then color_of_rgb 0i64 0i64 0i64
+    else if String.beq name "white" then color_of_rgb 255i64 255i64 255i64
+    else if String.beq name "red" then color_of_rgb 255i64 0i64 0i64
+    else if String.beq name "green" then color_of_rgb 0i64 128i64 0i64
+    else if String.beq name "blue" then color_of_rgb 0i64 0i64 255i64
+    else if String.beq name "gray" then color_of_rgb 128i64 128i64 128i64
+    else if String.beq name "grey" then color_of_rgb 128i64 128i64 128i64
+    else if String.beq name "silver" then color_of_rgb 192i64 192i64 192i64
+    else if String.beq name "yellow" then color_of_rgb 255i64 255i64 0i64
+    else if String.beq name "orange" then color_of_rgb 255i64 165i64 0i64
+    else if String.beq name "purple" then color_of_rgb 128i64 0i64 128i64
+    else if String.beq name "navy" then color_of_rgb 0i64 0i64 128i64
+    else if String.beq name "teal" then color_of_rgb 0i64 128i64 128i64
+    else color_none
 
 /// The default font size, in px: CSS's `medium` at a 16 px root.
 pub def default_font_size : F64 := 16.0
@@ -121,7 +227,10 @@ pub def ComputedStyle.initial : ComputedStyle :=
         margin := Edges.zero,
         padding := Edges.zero,
         border := Edges.zero,
-        font_size := default_font_size }
+        font_size := default_font_size,
+        overflow := CssOverflow.overflow_visible,
+        background := color_none,
+        color := color_none }
 
 // ═══ Names to values ═══
 
@@ -402,7 +511,7 @@ pub def ComputedStyle.of_decls (decls : List CssDecl) : ComputedStyle :=
     let source : Shared (List CssDecl) := Shared.of decls in
     Shared.read source (fn ds =>
         let size : F64 := font_size_of ds default_font_size in
-        apply_decls ds size ComputedStyle.initial)
+        apply_decls ds size (ComputedStyle.with_font_size size))
 
 /// `decls` interpreted against `inherited_font_size`, which is what a non-root node does.
 ///
@@ -410,12 +519,32 @@ pub def ComputedStyle.of_decls (decls : List CssDecl) : ComputedStyle :=
 /// declaration block resolves against the size the child inherits (so `font-size: 1.5em`
 /// doubles a 16 px parent to 24 px), and only the walk knows what that is. `of_decls`
 /// is the root case, where the inherited size is the document default.
+/// The seed for `apply_decls`: the initial style, with `font_size` already resolved.
+///
+/// Seeding from `initial` alone is WRONG and was a live bug until M5 needed the number: a
+/// declaration block with NO `font-size` of its own (every text run, and every element that
+/// inherits) resolved to `ComputedStyle.initial`'s `default_font_size` rather than to the size
+/// it inherited, so `div { font-size: 32px }` styled the div at 32 and its text at 16. The
+/// resolved size has to be in the accumulator before the fold starts, because the `font-size`
+/// arm only ever writes the value it was handed.
+pub def ComputedStyle.with_font_size (size : F64) : ComputedStyle :=
+    { display := CssDisplay.display_block,
+        width := CssLength.length_auto,
+        height := CssLength.length_auto,
+        margin := Edges.zero,
+        padding := Edges.zero,
+        border := Edges.zero,
+        font_size := size,
+        overflow := CssOverflow.overflow_visible,
+        background := color_none,
+        color := color_none }
+
 pub def ComputedStyle.of_decls_inheriting (decls : List CssDecl) (inherited_font_size : F64)
     : ComputedStyle :=
     let source : Shared (List CssDecl) := Shared.of decls in
     Shared.read source (fn ds =>
         let size : F64 := font_size_of ds inherited_font_size in
-        apply_decls ds size ComputedStyle.initial)
+        apply_decls ds size (ComputedStyle.with_font_size size))
 
 /// The element's own `font-size`, resolved against `inherited`.
 ///
@@ -465,7 +594,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := acc.border,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else if String.beq prop "width" then
         { display := acc.display,
             width := CssLength.of_component (first_value values) font_size,
@@ -473,7 +605,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := acc.border,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else if String.beq prop "height" then
         { display := acc.display,
             width := acc.width,
@@ -481,7 +616,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := acc.border,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else if String.beq prop "margin" then
         { display := acc.display,
             width := acc.width,
@@ -489,7 +627,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := edges_of values font_size,
             padding := acc.padding,
             border := acc.border,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else if String.beq prop "padding" then
         { display := acc.display,
             width := acc.width,
@@ -497,7 +638,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := edges_of values font_size,
             border := acc.border,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     // `border-width` and `border` both give the four widths v1 needs. `border: 1px
     // solid red` is a shorthand whose FIRST length is the width and whose remaining
     // terms are style/colour, so the width reader takes the leading values and stops
@@ -509,7 +653,10 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := edges_of values font_size,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else if String.beq prop "border" then
         { display := acc.display,
             width := acc.width,
@@ -517,7 +664,73 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := edges_of (leading_lengths values) font_size,
-            font_size := acc.font_size }
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
+    else if String.beq prop "overflow" then
+        { display := acc.display,
+            width := acc.width,
+            height := acc.height,
+            margin := acc.margin,
+            padding := acc.padding,
+            border := acc.border,
+            font_size := acc.font_size,
+            overflow := CssOverflow.of_name (ident_of (first_value values)),
+            background := acc.background,
+            color := acc.color }
+    else if String.beq prop "background" then
+        { display := acc.display,
+            width := acc.width,
+            height := acc.height,
+            margin := acc.margin,
+            padding := acc.padding,
+            border := acc.border,
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := color_of_first_value values,
+            color := acc.color }
+    else if String.beq prop "background-color" then
+        { display := acc.display,
+            width := acc.width,
+            height := acc.height,
+            margin := acc.margin,
+            padding := acc.padding,
+            border := acc.border,
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := color_of_first_value values,
+            color := acc.color }
+    else if String.beq prop "color" then
+        { display := acc.display,
+            width := acc.width,
+            height := acc.height,
+            margin := acc.margin,
+            padding := acc.padding,
+            border := acc.border,
+            font_size := acc.font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := color_of_first_value values }
+    else if String.beq prop "border-color" then
+        // The border is drawn in the element's own text colour, so a declared border colour is
+        // recorded AS that colour rather than as a fifth colour field nobody reads (`paint.mo`'s
+        // rule). `color_none` leaves the existing colour alone: an unreadable colour must not
+        // clear one that was already declared.
+        let declared : I64 := color_of_first_value values in
+        if color_is_set declared
+        then
+            { display := acc.display,
+                width := acc.width,
+                height := acc.height,
+                margin := acc.margin,
+                padding := acc.padding,
+                border := acc.border,
+                font_size := acc.font_size,
+                overflow := acc.overflow,
+                background := acc.background,
+                color := declared }
+        else acc
     else if String.beq prop "font-size" then
         // Already folded in by `font_size_of`; keeping the field in step matters for a
         // caller that inspects the style rather than laying it out.
@@ -527,8 +740,97 @@ def apply_decl (d : CssDecl) (font_size : F64) (acc : ComputedStyle) : ComputedS
             margin := acc.margin,
             padding := acc.padding,
             border := acc.border,
-            font_size := font_size }
+            font_size := font_size,
+            overflow := acc.overflow,
+            background := acc.background,
+            color := acc.color }
     else acc
+
+/// A colour from a declaration's first component: a hash (`#fa0`, `#ffaa00`) or a name.
+///
+/// The `#rgb` three-digit form is widened by doubling each digit (`#f80` -> `#ff8800`), which is
+/// CSS's own rule and the one shorthand authors actually write. Anything unparseable is
+/// `color_none`: a colour that cannot be read must not paint something else.
+pub def color_of_component (c : Component) : I64 :=
+    match c {
+        Component.comp_hash digits => color_of_hex digits,
+        Component.comp_ident name => color_of_name name,
+        Component.comp_number _ => color_none,
+        Component.comp_string _ => color_none,
+        Component.comp_function _ _ => color_none,
+        Component.comp_comma => color_none,
+    }
+
+/// `#rrggbb` or `#rgb`, as a packed colour.
+///
+/// Walks the digits once into three 0-255 channels. A length that is neither three nor six, or a
+/// non-hex byte, is `color_none`.
+pub def color_of_hex (digits : String) : I64 :=
+    let width : I64 := String.length digits in
+    if I64.beq width 6i64
+    then color_of_rgb (hex_pair digits 0i64) (hex_pair digits 2i64) (hex_pair digits 4i64)
+    else if I64.beq width 3i64
+    then
+        let r : I64 := hex_digit_at digits 0i64 in
+        let g : I64 := hex_digit_at digits 1i64 in
+        let b : I64 := hex_digit_at digits 2i64 in
+        if color_digits_ok r g b
+        then color_of_rgb (I64.add (I64.mul r 16i64) r) (I64.add (I64.mul g 16i64) g) (I64.add (I64.mul b 16i64) b)
+        else color_none
+    else color_none
+
+/// Whether all three channels came from real hex digits (their `hex_digit_at` read succeeded).
+def color_digits_ok (r : I64) (g : I64) (b : I64) : Bool :=
+    Bool.and
+        (Bool.and (Bool.not (I64.lt r 0i64)) (Bool.not (I64.lt g 0i64)))
+        (Bool.not (I64.lt b 0i64))
+
+/// The byte pair at `at` in `s`, as 0-255, or -1 when either byte is not hex.
+def hex_pair (s : String) (at : I64) : I64 :=
+    let high : I64 := hex_digit_at s at in
+    let low : I64 := hex_digit_at s (I64.add at 1i64) in
+    if Bool.and (I64.lt high 0i64) (I64.lt low 0i64)
+    then I64.neg 1i64
+    else if I64.lt high 0i64 then I64.neg 1i64
+    else if I64.lt low 0i64 then I64.neg 1i64
+    else I64.add (I64.mul high 16i64) low
+
+/// The hex value (0-15) of the byte at `at`, or -1 when it is not a hex digit or past the end.
+pub def hex_digit_at (s : String) (at : I64) : I64 :=
+    match byte_of s at {
+        Option.none => I64.neg 1i64,
+        Option.some b => hex_value b,
+    }
+
+/// A byte's hex value (0-15), or -1 when it is not a hex digit.
+///
+/// The byte is taken as a plain `U8` PARAMETER rather than matched out of an `Option` in the
+/// caller: a `match` binder is typed by the payload VARIABLE (`A`), not by the constructor, so
+/// the five reads this needs in one arm are an affine error -- the same trap `numeric_part`'s
+/// note records for `String`.
+def hex_value (b : U8) : I64 :=
+    if Bool.and (Bool.not (U8.lt b 48u8)) (Bool.not (U8.gt b 57u8))
+    then U8.to_i64 (U8.sub b 48u8)
+    else if Bool.and (Bool.not (U8.lt b 97u8)) (Bool.not (U8.gt b 102u8))
+    then I64.add (U8.to_i64 (U8.sub b 97u8)) 10i64
+    else if Bool.and (Bool.not (U8.lt b 65u8)) (Bool.not (U8.gt b 70u8))
+    then I64.add (U8.to_i64 (U8.sub b 65u8)) 10i64
+    else I64.neg 1i64
+
+/// The byte at `at` of `s`, dropping the front rather than indexing.
+///
+/// A compiled `String.get s i` for `i != 0` pays a `strlen` (`init/src/string.mo:57`), and a
+/// colour literal is at most six bytes, so the drop-walk is both exact and cheap.
+#[terminating]
+def byte_of (s : String) (at : I64) : Option U8 :=
+    if I64.lt at 0i64 then Option.none
+    else if String.is_empty s then Option.none
+    else if I64.beq at 0i64 then String.get s 0i64
+    else byte_of (String.drop 1i64 s) (I64.sub at 1i64)
+
+/// The colour named by a declaration's first component.
+def color_of_first_value (values : List Component) : I64 :=
+    color_of_component (first_value values)
 
 /// The leading run of length-valued components: how `border: 1px solid red` is read.
 #[terminating]
@@ -586,3 +888,17 @@ pub def ComputedStyle.border (c : ComputedStyle) : Edges := c.border
 
 /// The element's own font size in px.
 pub def ComputedStyle.font_size (c : ComputedStyle) : F64 := c.font_size
+
+/// Whether this box clips its content (`overflow: hidden`), which paint turns into a clip push.
+pub def ComputedStyle.overflow (c : ComputedStyle) : CssOverflow := c.overflow
+
+/// The background colour, packed RGB, or `color_none` for no declared background.
+///
+/// A box with no background paints nothing for its own rect -- not white, not transparent. Paint
+/// makes that decision (`paint.mo`), so this accessor stays a plain read: "the sheet declared no
+/// background" and "the sheet declared the background the page has" are different answers, and
+/// `color_none` is the only one that says the first.
+pub def ComputedStyle.background (c : ComputedStyle) : I64 := c.background
+
+/// The text colour, packed RGB, or `color_none` for no declared colour.
+pub def ComputedStyle.color (c : ComputedStyle) : I64 := c.color
