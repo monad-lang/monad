@@ -43,17 +43,21 @@ pub instance Serializer Yaml {
 }
 
 pub instance Deserializer Yaml {
+    // Unwrap at the TOP of the instance method, not inside a helper: this file's
+    // own note above records that a class method reached through a REIFIED
+    // top-level def fails at run time with `unresolved global`.
     def de_is_null (d : Shared Yaml) : Bool :=
-        match d { Yaml.null => true, _ => false }
+        init::shared::Shared.read d (fn v => match v { Yaml.null => true, _ => false })
     def de_get_bool (d : Yaml) : Result String Bool := Yaml.get_bool d
     def de_get_int (d : Yaml) : Result String I64 := Yaml.get_int d
     def de_get_string (d : Yaml) : Result String String := Yaml.get_str d
     def de_get_list (d : Yaml) : Result String (List Yaml) := Yaml.get_seq d
     def de_get_field (d : Shared Yaml) (name : String) : Result String (Option Yaml) :=
-        match Yaml.get_mapping (d) {
-            Result.err e => Result.err e,
-            Result.ok m => Result.ok (Yaml.mapping_get name m),
-        }
+        init::shared::Shared.read d (fn v =>
+            match Yaml.get_mapping v {
+                Result.err e => Result.err e,
+                Result.ok m => Result.ok (Yaml.mapping_get name m),
+            })
 }
 
 // `derive.mo`'s generated code calls these, never `Serializer.*`/
