@@ -140,13 +140,13 @@ def schema_of_type (e : Expr) : Expr :=
 def primitive_expr (e : Expr) : Expr :=
     match type_head e {
         Option.some n =>
-            // Six comparisons, so share the one `String`.
-            let sh := Shared.of n in
-            if String.beq (Shared.get sh) "String" then sq "Shale.Schema.s_string"
-            else if String.beq (Shared.get sh) "I64" then sq "Shale.Schema.s_integer"
-            else if String.beq (Shared.get sh) "U8" then sq "Shale.Schema.s_integer"
-            else if String.beq (Shared.get sh) "F64" then sq "Shale.Schema.s_number"
-            else if String.beq (Shared.get sh) "Bool" then sq "Shale.Schema.s_boolean"
+            // Six comparisons over one `String`, which is `Copy`, so the reads
+            // need no shared handle.
+            if String.beq n "String" then sq "Shale.Schema.s_string"
+            else if String.beq n "I64" then sq "Shale.Schema.s_integer"
+            else if String.beq n "U8" then sq "Shale.Schema.s_integer"
+            else if String.beq n "F64" then sq "Shale.Schema.s_number"
+            else if String.beq n "Bool" then sq "Shale.Schema.s_boolean"
             else sq "Shale.Schema.s_any",
         Option.none => sq "Shale.Schema.s_any",
     }
@@ -203,16 +203,16 @@ def ctor_exprs (ctors : List CtorInfo) : List Expr :=
 /// `oneOf` for a sum, and `s_any` for a type with NO constructor (an opaque
 /// native-backed type, whose representation the reflection cannot see).
 def type_schema_expr (ctors : List CtorInfo) : Expr :=
-    match ctors {
+    let cs := ctors in
+    match cs {
         List.empty => sq "Shale.Schema.s_any",
         List.cons c rest =>
-            let sh := Shared.of ctors in
             match c {
                 ctor_info name fields =>
                     match rest {
                         List.empty => ctor_object_expr name fields Bool.false,
                         List.cons _ _ =>
-                            e_app (sq "Shale.Schema.s_one_of") (list_expr (ctor_exprs (Shared.get sh))),
+                            e_app (sq "Shale.Schema.s_one_of") (list_expr (ctor_exprs cs)),
                     },
             },
     }
@@ -248,13 +248,19 @@ def params_of (info : TypeInfo) : List String :=
 /// function has (`init/src/meta.mo`'s note), and it fails at EXPANSION time,
 /// where the caller can see it.
 pub def derive_json_schema_meta (info : TypeInfo) : List MetaDecl :=
-    // Three reads of one immutable reflection record, which carries no `Copy`
-    // instance (`init/src/meta.mo` leaves it hand-written, with the reason):
-    // share it.
-    let sh : Shared TypeInfo := Shared.of info in
-    let name : String := type_name_of (Shared.get sh) in
-    let body : Expr := type_schema_expr (ctors_of (Shared.get sh)) in
-    match params_of (Shared.get sh) {
+    // ONE destructure instead of three projections: `TypeInfo` carries no
+    // `Copy` instance (`init/src/meta.mo` leaves it hand-written, with the
+    // reason), and the meta evaluator cannot lower `Shared.read` (`View.read`
+    // reaches a private native), so the fields are bound once here and threaded
+    // into the helper below.
+    match info {
+        type_info name ctors => derive_json_schema_parts name List.empty ctors,
+        type_info_params name params ctors => derive_json_schema_parts name params ctors,
+    }
+
+def derive_json_schema_parts (name : String) (params : List String) (ctors : List CtorInfo) : List MetaDecl :=
+    let body : Expr := type_schema_expr ctors in
+    match params {
         List.empty =>
             let method : MetaDecl :=
                 d_def "json_schema" (List.empty : List MetaParam) schema_typ body in

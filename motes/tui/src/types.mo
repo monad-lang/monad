@@ -59,8 +59,8 @@ pub struct TextSegment {
     style : TextStyle
 }
 
-/// A single character cell with styling
-#[derive BEq]
+/// A single character cell with styling. Its `BEq` is hand-rolled in
+/// `core.mo`: deriving it here captures the unrelated `init.view.Cell`.
 pub struct Cell {
     char : String,
     style : TextStyle

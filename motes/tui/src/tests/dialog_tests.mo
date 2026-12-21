@@ -12,7 +12,7 @@ use lib::widgets::dialog {
 use lib::input {InputReader, input_reader}
 use lib::types {Key, Event, MouseEvent, MouseButton, Screen}
 use lib::widget {SizedWidget, BorderStyle}
-use lib::core {empty_screen, style_default, mk_rect, mk_screen, screen_get_cell}
+use lib::core {empty_screen, style_default, mk_rect, mk_screen, screen_get_cell, cell_char_of, cell_style_of}
 use lib::render {render}
 use std::list {}
 
@@ -470,7 +470,9 @@ def render_dialog (d : DialogModel) : Screen :=
 def caret_in_row (s : Screen) (row : I64) (col : I64) : Option String :=
     if I64.lt (caret_screen_cols - 1) col then Option.none
     else match screen_get_cell s row col {
-        Option.some c => if c.style.underline then Option.some c.char else caret_in_row s row (col + 1),
+        Option.some c =>
+            let style := cell_style_of c in
+            if style.underline then Option.some (cell_char_of c) else caret_in_row s row (col + 1),
         Option.none => Option.none,
     }
 

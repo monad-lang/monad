@@ -48,19 +48,17 @@ pub instance Deserializer Json {
     // own note above records that a class method reached through a REIFIED
     // top-level def fails at run time with `unresolved global`.
     def de_is_null (d : Shared Json) : Bool :=
-        match d { Shared.of v => match v { Json.null => true, _ => false } }
+        init::shared::Shared.read d (fn v => match v { Json.null => true, _ => false })
     def de_get_bool (d : Json) : Result String Bool := Json.get_bool d
     def de_get_int (d : Json) : Result String I64 := Json.get_num_i64 (Json.get_num d)
     def de_get_string (d : Json) : Result String String := Json.get_str d
     def de_get_list (d : Json) : Result String (List Json) := Json.get_array d
     def de_get_field (d : Shared Json) (name : String) : Result String (Option Json) :=
-        match d {
-            Shared.of v =>
-                match Json.get_object v {
-                    Result.err e => Result.err e,
-                    Result.ok obj => Result.ok (Json.object_get name obj),
-                },
-        }
+        init::shared::Shared.read d (fn v =>
+            match Json.get_object v {
+                Result.err e => Result.err e,
+                Result.ok obj => Result.ok (Json.object_get name obj),
+            })
 }
 
 // `derive.mo`'s generated code calls these, never `Serializer.*`/

@@ -350,9 +350,9 @@ def test_a_forced_frame_blanks_cells_the_new_frame_empties : Bool :=
     match frame_plan prev blank true {
         Pair.pair clear deltas =>
             // THREE READS OF THE DELTAS, so one `Shared` handle serves them.
-            let shared : Shared (List CellDelta) := deltas in
-            clear == false && List.length (shared) == 2
-                && String.is_empty (apply_deltas (shared)) == false,
+            let shared := Shared.of deltas in
+            clear == false && Shared.read shared (fn ds => List.length ds == 2)
+                && Shared.read shared (fn ds => String.is_empty (apply_deltas ds) == false),
     }
 
 /// The unforced counterpart, for contrast: diffing `prev` already emits the two

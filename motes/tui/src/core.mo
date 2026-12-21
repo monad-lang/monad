@@ -117,6 +117,30 @@ pub def style_to_ansi (s : TextStyle) : String :=
     let codes := append_code codes (bool_code s.reverse "7") in
     if codes == "" then "" else "\u{1b}[" ++ codes ++ "m"
 
+// Fully qualified positional patterns avoid both bare-projection ambiguity
+// with `init.view.Cell` and constructor loss during test macro capture.
+pub def cell_char_of (c : Cell) : String :=
+    match (c : tui::types::Cell) { tui::types::Cell.mk char _ => char }
+
+pub def cell_style_of (c : Cell) : TextStyle :=
+    match (c : tui::types::Cell) { tui::types::Cell.mk _ style => style }
+
+pub def cell_with_style (c : Cell) (style : TextStyle) : Cell :=
+    match (c : tui::types::Cell) {
+        tui::types::Cell.mk char _ => tui::types::Cell.mk char style,
+    }
+
+pub instance BEq tui::types::Cell {
+    def beq (a b : tui::types::Cell) : Bool :=
+        match (a : tui::types::Cell) {
+            tui::types::Cell.mk a_char a_style =>
+                match (b : tui::types::Cell) {
+                    tui::types::Cell.mk b_char b_style =>
+                        a_char == b_char && a_style == b_style,
+                },
+        }
+}
+
 /// Hand-rolled (not generic `BEq (List A)`): dispatch to a custom element
 /// type's `BEq` instance through the generic `List`/`Option` instances is
 /// unreliable at runtime (see the equivalent note in `lang/json.mo`).
@@ -166,9 +190,13 @@ pub def empty_screen (rows : I64) (cols : I64) : Screen :=
     let default_cell := mk_cell " " in
     { rows := rows, cols := cols, row_cells := screen_cells rows cols default_cell }
 
+/// Create a cell with the given character and style
+pub def mk_cell_with_style (char : String) (style : TextStyle) : Cell :=
+    tui::types::Cell.mk char style
+
 /// Create a cell with the given character and default style
 pub def mk_cell (char : String) : Cell :=
-    { char := char, style := style_default }
+    mk_cell_with_style char style_default
 
 /// One styled segment. Lives here, not in `types.mo`: the host's macro
 /// capture cannot type a struct literal in that types-only module.
@@ -260,7 +288,7 @@ def test_clamp_above_max : Bool :=
 #[test]
 def test_mk_screen_in_range_cell_is_space : Bool :=
     match screen_get_cell (mk_screen 3 4) 0 0 {
-        some cell => cell.char == " ",
+        some cell => cell_char_of cell == " ",
         none => false
     }
 
@@ -282,7 +310,7 @@ def test_screen_get_cell_negative_index_is_none : Bool :=
 def test_screen_set_get_roundtrip : Bool :=
     let screen := screen_set_cell (mk_screen 2 2) 0 1 (mk_cell "x") in
     match screen_get_cell screen 0 1 {
-        some cell => cell.char == "x",
+        some cell => cell_char_of cell == "x",
         none => false
     }
 
@@ -290,7 +318,7 @@ def test_screen_set_get_roundtrip : Bool :=
 def test_screen_set_cell_does_not_affect_other_cells : Bool :=
     let screen := screen_set_cell (mk_screen 2 2) 0 1 (mk_cell "x") in
     match screen_get_cell screen 0 0 {
-        some cell => cell.char == " ",
+        some cell => cell_char_of cell == " ",
         none => false
     }
 
@@ -365,9 +393,9 @@ def test_beq_cell_nested_style : Bool :=
     let base := mk_cell "x" in
     let bold_on : TextStyle := { style_default with bold := true } in
     let bold_off : TextStyle := { style_default with bold := false } in
-    let c1 : Cell := { base with style := bold_on } in
-    let c2 : Cell := { base with style := bold_on } in
-    let c3 : Cell := { base with style := bold_off } in
+    let c1 : Cell := cell_with_style base bold_on in
+    let c2 : Cell := cell_with_style base bold_on in
+    let c3 : Cell := cell_with_style base bold_off in
     c1 == c2 && Bool.not (c1 == c3)
 
 #[test]

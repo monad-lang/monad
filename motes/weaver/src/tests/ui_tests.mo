@@ -32,7 +32,7 @@ use weaver::model {
 }
 use weaver::ui::prompt {PromptModel, PromptBox, Prompt.set_text, Prompt.max_rows}
 use tui::render {render}
-use tui::core {empty_screen, mk_rect, screen_get_cell, style_default}
+use tui::core {empty_screen, mk_rect, screen_get_cell, style_default, cell_char_of, cell_style_of}
 use tui::types {Screen}
 use weaver::ui::pane {
     PaneModel, PaneCache, Window, Pane.window, Pane.needs_page, Pane.page_request, Pane.visible_rows,
@@ -521,11 +521,11 @@ def test_render_keeps_transcript_rows_undimmed : Bool :=
     let m : TuiModel := colored_model_of [TLine.plain "hello"] in
     let screen : Screen := render (Model.view m) (mk_rect 0 0 80 24) (empty_screen 24 80) in
     let body_dim : Bool := match screen_get_cell screen (Model.panel_top_of m) Model.panel_left {
-        Option.some c => c.style.dim,
+        Option.some c => let style := cell_style_of c in style.dim,
         Option.none => true,
     } in
     let border_dim : Bool := match screen_get_cell screen 0 0 {
-        Option.some c => c.style.dim,
+        Option.some c => let style := cell_style_of c in style.dim,
         Option.none => false,
     } in
     Bool.not body_dim && border_dim
@@ -606,7 +606,7 @@ def test_todo_panel_folded_and_empty : Bool :=
 def top_row_go (screen : Screen) (col : I64) (acc : String) : String :=
     if Bool.not (col < 80) then acc
     else match screen_get_cell screen 0 col {
-        Option.some c => top_row_go screen (col + 1) (String.concat acc c.char),
+        Option.some c => top_row_go screen (col + 1) (String.concat acc (cell_char_of c)),
         Option.none => acc,
     }
 

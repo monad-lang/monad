@@ -267,10 +267,9 @@ def Shale.merge_list_go (newer : List (Pair String Json)) (older : List (Pair St
         List.cons kv rest =>
             match kv {
                 Pair.pair k v =>
-                    // `k` is generic (`A`), so `Copy` cannot license the two
-                    // reads (the drop, and the rebuilt pair): share it.
-                    let sk := Shared.of k in
-                    Shale.merge_list_go rest (Shale.merge_list_drop (Shared.get sk) older) (List.cons (Pair.pair (Shared.get sk) v) acc),
+                    // `k` is a `String`, which is `Copy`, so the two reads (the
+                    // drop, and the rebuilt pair) need no shared handle.
+                    Shale.merge_list_go rest (Shale.merge_list_drop k older) (List.cons (Pair.pair k v) acc),
             },
     }
 
@@ -347,29 +346,29 @@ def Shale.object_json (fields : List Shale.Field) : Json :=
 
 #[terminating]
 def Shale.object_parts (fields : List Shale.Field) : List (Pair String Json) :=
-    let sh := Shared.of fields in
-    match Shared.get sh {
+    let fs := fields in
+    match fs {
         List.empty => List.empty,
-        List.cons _ _ => Shale.object_parts_nonempty (Shared.get sh),
+        List.cons _ _ => Shale.object_parts_nonempty fs,
     }
 
 #[terminating]
 def Shale.object_parts_nonempty (fields : List Shale.Field) : List (Pair String Json) :=
-    let sh := Shared.of fields in
-    match Shared.get sh {
+    let fs := fields in
+    match fs {
         List.empty => List.empty,
-        List.cons _ _ => Shale.props_and_required (Shared.get sh) (Shale.required_names (Shared.get sh)),
+        List.cons _ _ => Shale.props_and_required fs (Shale.required_names fs),
     }
 
 /// `[properties, required?]`: `required` only when the list is non-empty.
 #[terminating]
 def Shale.props_and_required (fields : List Shale.Field) (names : List String) : List (Pair String Json) :=
-    let sh := Shared.of names in
-    match Shared.get sh {
+    let ns := names in
+    match ns {
         List.empty => [Pair.pair "properties" (Shale.properties_json fields)],
         List.cons _ _ => [
             Pair.pair "properties" (Shale.properties_json fields),
-            Pair.pair "required" (Json.make_array (List.map Json.make_str (Shared.get sh)))
+            Pair.pair "required" (Json.make_array (List.map Json.make_str ns))
         ],
     }
 
@@ -432,16 +431,17 @@ pub def Shale.overlay_kvs (base : List (Pair String Json)) (over : List (Pair St
 
 #[partial]
 def Shale.overlay_kvs_go (base : List (Pair String Json)) (over : List (Pair String Json)) (acc : List (Pair String Json)) : List (Pair String Json) :=
-    // `over` is read by both the membership test and the append: share it.
-    let sh := Shared.of over in
+    // `over` is read by both the membership test and the recursive call: thread
+    // it through a bare alias, which the affine rule exempts from multi-read.
+    let ov := over in
     match base {
-        List.empty => Shale.append_reversed (Shared.get sh) acc,
+        List.empty => Shale.append_reversed ov acc,
         List.cons kv rest =>
             match kv {
                 Pair.pair k v =>
-                    if Shale.list_has_key k (Shared.get sh)
-                    then Shale.overlay_kvs_go rest (Shared.get sh) acc
-                    else Shale.overlay_kvs_go rest (Shared.get sh) (List.cons kv acc),
+                    if Shale.list_has_key k ov
+                    then Shale.overlay_kvs_go rest ov acc
+                    else Shale.overlay_kvs_go rest ov (List.cons kv acc),
             },
     }
 

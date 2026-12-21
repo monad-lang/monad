@@ -19,7 +19,8 @@ use lib::types {
 }
 use lib::core {
     mk_screen, screen_get_cell, screen_set_cell,
-    style_default, style_merge, style_to_ansi, mk_rect, clamp, mk_text_segment
+    style_default, style_merge, style_to_ansi, mk_rect, clamp, mk_text_segment,
+    cell_char_of, cell_style_of, cell_with_style, mk_cell_with_style
 }
 use lib::layout {layout_row, layout_column, pad_rect}
 use lib::text {Glyph, Text.col_of_byte, Text.drop_cols, Text.glyphs, Text.take_width, Text.width, Text.wrap}
@@ -42,10 +43,9 @@ use lib::widget {
 
 // ==================== Cells ====================
 
-/// A `Cell` with all fields explicit (Cell has no default fields, so a
-/// literal omitting `style` would panic the checker).
+/// A `Cell` with the given character and style.
 def mk_styled_cell (char : String) (style : TextStyle) : Cell :=
-    { char := char, style := style }
+    mk_cell_with_style char style
 
 /// Write one styled char at `(row, col)`. Out-of-range writes are no-ops
 /// (`screen_set_cell` guards the bounds), so border/label code can call this
@@ -243,13 +243,13 @@ def underline_at (screen : Screen) (row : I64) (col : I64) : Screen :=
     match screen_get_cell screen row col {
         some c =>
             let u : TextStyle := { style_default with underline := true, reverse := true } in
-            let s1 : Screen := screen_set_cell screen row col { c with style := style_merge c.style u } in
+            let s1 : Screen := screen_set_cell screen row col (cell_with_style c (style_merge (cell_style_of c) u)) in
             // A width-2 glyph occupies the next cell too (`""`): style it so
             // the cursor block covers the whole glyph.
             match screen_get_cell s1 row (col + 1) {
                 some c2 =>
-                    if String.is_empty c2.char
-                    then screen_set_cell s1 row (col + 1) { c2 with style := style_merge c2.style u }
+                    if String.is_empty (cell_char_of c2)
+                    then screen_set_cell s1 row (col + 1) (cell_with_style c2 (style_merge (cell_style_of c2) u))
                     else s1,
                 none => s1,
             },
@@ -267,7 +267,7 @@ def reverse_span_go (screen : Screen) (row : I64) (col : I64) (stop : I64) : Scr
         none => screen,
         some c =>
             let u : TextStyle := { style_default with reverse := true } in
-            let s1 : Screen := screen_set_cell screen row col { c with style := style_merge c.style u } in
+            let s1 : Screen := screen_set_cell screen row col (cell_with_style c (style_merge (cell_style_of c) u)) in
             reverse_span_go s1 row (col + 1) stop,
     }
 
@@ -588,9 +588,9 @@ def apply_one (d : CellDelta) : String :=
         CellDelta.set r c cell =>
             // `""` is a wide glyph's continuation cell: its left neighbour's
             // delta already paints both terminal columns.
-            if String.is_empty cell.char
+            if String.is_empty (cell_char_of cell)
             then ""
-            else cursor_code r c ++ "\u{1b}[0m" ++ style_to_ansi cell.style ++ cell.char,
+            else cursor_code r c ++ "\u{1b}[0m" ++ style_to_ansi (cell_style_of cell) ++ (cell_char_of cell),
         CellDelta.clear r c =>
             cursor_code r c ++ "\u{1b}[0m" ++ " "
     }
@@ -612,7 +612,7 @@ def delta_span (d : CellDelta) : Pair (Pair I64 I64) I64 :=
     match d {
         CellDelta.set r c cell =>
             Pair.pair (Pair.pair r c)
-                (if String.is_empty cell.char then 0 else Text.width cell.char),
+                (if String.is_empty (cell_char_of cell) then 0 else Text.width (cell_char_of cell)),
         CellDelta.clear r c => Pair.pair (Pair.pair r c) 1
     }
 
@@ -634,9 +634,9 @@ def apply_go (d : CellDelta) (at_r : I64) (at_c : I64) : String :=
 def apply_here (d : CellDelta) : String :=
     match d {
         CellDelta.set _ _ cell =>
-            if String.is_empty cell.char
+            if String.is_empty (cell_char_of cell)
             then ""
-            else "\u{1b}[0m" ++ style_to_ansi cell.style ++ cell.char,
+            else "\u{1b}[0m" ++ style_to_ansi (cell_style_of cell) ++ (cell_char_of cell),
         CellDelta.clear _ _ => "\u{1b}[0m" ++ " "
     }
 
@@ -677,7 +677,7 @@ def apply_fold (deltas : List CellDelta) (at_r : I64) (at_c : I64) (acc : List S
 /// Extract a cell's char from a screen, defaulting to "?" when out of range.
 def cell_char (screen : Screen) (row : I64) (col : I64) : String :=
     match screen_get_cell screen row col {
-        some c => c.char,
+        some c => cell_char_of c,
         none => "?"
     }
 
@@ -688,7 +688,7 @@ def cell_is (screen : Screen) (row : I64) (col : I64) (ch : String) : Bool :=
 /// The cell at `(row,col)` has `bold` set to the given Bool.
 def cell_bold_is (screen : Screen) (row : I64) (col : I64) (want : Bool) : Bool :=
     match screen_get_cell screen row col {
-        some c => c.style.bold == want,
+        some c => let style := cell_style_of c in style.bold == want,
         none => false
     }
 
@@ -815,7 +815,7 @@ def test_render_border_then_styled_compose : Bool :=
 /// The cell at `(row,col)` has `dim` set to the given Bool.
 def cell_dim_is (screen : Screen) (row : I64) (col : I64) (want : Bool) : Bool :=
     match screen_get_cell screen row col {
-        some c => c.style.dim == want,
+        some c => let style := cell_style_of c in style.dim == want,
         none => false
     }
 
@@ -837,13 +837,13 @@ def test_render_with_style_still_tints_the_child : Bool :=
 /// The cell at `(row,col)` has `underline` set to the given Bool.
 def cell_underline_is (screen : Screen) (row : I64) (col : I64) (want : Bool) : Bool :=
     match screen_get_cell screen row col {
-        some c => c.style.underline == want,
+        some c => let style := cell_style_of c in style.underline == want,
         none => false
     }
 
 def cell_reverse_is (screen : Screen) (row : I64) (col : I64) (want : Bool) : Bool :=
     match screen_get_cell screen row col {
-        some c => c.style.reverse == want,
+        some c => let style := cell_style_of c in style.reverse == want,
         none => false
     }
 
@@ -882,7 +882,7 @@ def test_render_text_input_empty_shows_dim_placeholder : Bool :=
     let st : InputState := { value := "", cursor := 0, placeholder := "Search", sel := Option.none } in
     let s := render (text_input st) (mk_rect 0 0 6 1) (mk_screen 1 6) in
     cell_is s 0 0 "S"
-    && (match screen_get_cell s 0 0 { some c => c.style.dim, none => false })
+    && (match screen_get_cell s 0 0 { some c => let style := cell_style_of c in style.dim, none => false })
 
 /// The field is focused from the first frame: the empty placeholder carries
 /// the reverse-block caret on its first cell.
@@ -956,7 +956,7 @@ def test_diff_one_changed_cell : Bool :=
     match List.get 0 deltas {
         some d =>
             (match List.get 1 deltas { some _ => false, none => true })
-            && (match d { CellDelta.set r c cell => r == 0 && c == 1 && cell.char == "x", _ => false }),
+            && (match d { CellDelta.set r c cell => r == 0 && c == 1 && cell_char_of cell == "x", _ => false }),
         none => false
     }
 
@@ -1004,7 +1004,10 @@ def test_render_spans_keeps_per_span_styles : Bool :=
     let s : Screen := render w (mk_rect 0 0 10 1) (mk_screen 1 10) in
     match screen_get_cell s 0 0 {
         Option.some a => match screen_get_cell s 0 3 {
-            Option.some d => a.char == "a" && a.style.bold && Bool.not d.style.bold,
+            Option.some d =>
+                let a_style := cell_style_of a in
+                let d_style := cell_style_of d in
+                cell_char_of a == "a" && a_style.bold && Bool.not d_style.bold,
             Option.none => false,
         },
         Option.none => false,
