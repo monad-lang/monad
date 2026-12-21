@@ -171,14 +171,16 @@ def centred_squares (xs : List F32) (mean : F32) (acc : F64) : F64 := match xs {
 ///
 /// An empty row answers the empty list; a single-element row answers `[1.0]`.
 pub def Nn.softmax (xs : List F32) : List F32 :=
-    softmax_shared (xs) (list_max ((xs)) f32_lowest)
+    let h : Shared (List F32) := Shared.of xs in
+    softmax_shared h (Shared.read h (fn xs1 => list_max xs1 f32_lowest))
 
 /// The two-pass body over a shared handle, so `xs` is read twice rather than
 /// moved twice (a `List F32` is affine).
 def softmax_shared (h : Shared (List F32)) (m : F32) : List F32 :=
-    let exps : List F32 := rev_exp_shifted (h) m List.empty in
-    let total : F64 := list_sum ((exps)) 0.0 in
-    rev_scale ((exps)) (F64.to_f32 (1.0 / total)) List.empty
+    let exps : List F32 := Shared.read h (fn h1 => rev_exp_shifted h1 m List.empty) in
+    let exps2 := exps in
+    let total : F64 := list_sum exps2 0.0 in
+    rev_scale exps2 (F64.to_f32 (1.0 / total)) List.empty
 
 // ─── RMSNorm ─────────────────────────────────────────────────────────
 
@@ -193,18 +195,21 @@ def softmax_shared (h : Shared (List F32)) (m : F32) : List F32 :=
 /// and that is what keeps a zero vector from dividing by zero: the denominator
 /// is then at least `sqrt eps`.
 pub def Nn.rms_norm (xs : List F32) (weight : List F32) (eps : F32) : List F32 :=
-    if I64.beq (list_len ((xs))) (list_len ((weight)))
+    let h : Shared (List F32) := Shared.of xs in
+    let w : Shared (List F32) := Shared.of weight in
+    if I64.beq (Shared.read h (fn h1 => list_len h1))
+        (Shared.read w (fn w1 => list_len w1))
     then
-        let h : Shared (List F32) := xs in
-        let n : F64 := I64.to_f64 (list_len (h)) in
-        let ss : F64 := sum_squares (h) 0.0 in
+        let n : F64 := I64.to_f64 (Shared.read h (fn h1 => list_len h1)) in
+        let ss : F64 := Shared.read h (fn h1 => sum_squares h1 0.0) in
         let inv : F32 := F64.to_f32 (Math.rsqrt ((ss / n) + F32.to_f64 eps)) in
         // `rev_mul3` builds BACKWARDS, so the result is reversed once here.
         // Forgetting this is silent: a symmetric test vector and a symmetric
         // expected list still pass, which is exactly how it survived until an
         // asymmetric case was printed. `test_layer_norm_keeps_order` pins it.
-        List.reverse (rev_mul3 (h) ((weight)) inv List.empty)
-    else xs
+        List.reverse (Shared.read h (fn h1 => Shared.read w (fn w1 =>
+            rev_mul3 h1 w1 inv List.empty)))
+    else Shared.read h (fn h1 => h1)
 
 // ─── LayerNorm ───────────────────────────────────────────────────────
 
@@ -216,12 +221,15 @@ pub def Nn.rms_norm (xs : List F32) (weight : List F32) (eps : F32) : List F32 :
 /// elementwise add the caller can apply with `rev_add` if a checkpoint has one.
 /// Keeping it out means every call site states which shape it wants.
 pub def Nn.layer_norm (xs : List F32) (weight : List F32) (eps : F32) : List F32 :=
-    if I64.beq (list_len ((xs))) (list_len ((weight)))
+    let h : Shared (List F32) := Shared.of xs in
+    let w : Shared (List F32) := Shared.of weight in
+    if I64.beq (Shared.read h (fn h1 => list_len h1))
+        (Shared.read w (fn w1 => list_len w1))
     then
-        let h : Shared (List F32) := xs in
-        let n : F64 := I64.to_f64 (list_len (h)) in
-        let mean : F64 := list_sum (h) 0.0 / n in
-        let var : F64 := centred_squares (h) (F64.to_f32 mean) 0.0 / n in
+        let n : F64 := I64.to_f64 (Shared.read h (fn h1 => list_len h1)) in
+        let mean : F64 := Shared.read h (fn h1 => list_sum h1 0.0) / n in
+        let var : F64 :=
+            Shared.read h (fn h1 => centred_squares h1 (F64.to_f32 mean) 0.0) / n in
         let inv : F32 := F64.to_f32 (Math.rsqrt (var + F32.to_f64 eps)) in
         // NO `List.reverse` here, unlike `rms_norm`: this composes TWICE.
         // `rev_centred` yields the input reversed, and `rev_mul3` conses onto
@@ -231,10 +239,9 @@ pub def Nn.layer_norm (xs : List F32) (weight : List F32) (eps : F32) : List F32
         // result into a reversed one, which is why
         // `test_layer_norm_keeps_order` uses an ASYMMETRIC vector: a symmetric
         // one cannot tell the two apart.
-        rev_mul3
-            (rev_centred (h) (F64.to_f32 mean) List.empty)
-            ((weight)) inv List.empty
-    else xs
+        Shared.read h (fn h1 => Shared.read w (fn w1 =>
+            rev_mul3 (rev_centred h1 (F64.to_f32 mean) List.empty) w1 inv List.empty))
+    else Shared.read h (fn h1 => h1)
 
 // ─── activations ─────────────────────────────────────────────────────
 

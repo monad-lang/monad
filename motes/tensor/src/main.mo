@@ -29,61 +29,69 @@
 /// checksums must agree exactly.
 use lib::kernel {Tensor.matmul_kernel}
 use std::bench {Bench.now}
-use init::buf {Buf, Buf.get_f32, Buf.new_f32_own, Buf.set_f32, Buf.set_f32_own}
+use init::buf {Buf, Buf.get_f32, Buf.get_f32_own, Buf.new_f32_own, Buf.set_f32_own}
 open IO {println}
 
 // ─── the kernels ─────────────────────────────────────────────────────
 
 /// `c = a · b` with three nested counted walks. The reduction goes through
 /// `c` (read-add-store) so no walk needs `scf.for` `iter_args`.
+///
+/// Migration note (View/MutView PR): the destination is threaded as an OWNED
+/// `Buf F32` through the walks' `IO` returns and the sources are read through
+/// `Shared` handles -- a `Shared` destination written in place is untypeable
+/// under the current `init::buf` (no setter accepts a view handle). See
+/// `kernel.mo`'s migration note for the codegen consequence.
 #[kernel]
 def matmul_naive (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let _u <- naive_i (a) (b) (c) 0 m k n;
-    IO.pure c
+    let done <- naive_i (Shared.of a) (Shared.of b) c 0 m k n;
+    IO.pure done
 }
 
 #[terminating]
-def naive_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (m : I64) (k : I64) (n : I64) : IO Unit :=
+def naive_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt i m
     then do {
-        let _j <- naive_j a b c i 0 k n;
-        naive_i a b c (i + 1) m k n
+        let c1 <- naive_j a b c i 0 k n;
+        naive_i a b c1 (i + 1) m k n
     }
-    else IO.pure Unit.unit
+    else IO.pure c
 
 #[terminating]
-def naive_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (j : I64) (k : I64) (n : I64) : IO Unit :=
+def naive_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (j : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt j n
     then do {
-        let _p <- naive_p a b c i j 0 k n;
-        naive_j a b c i (j + 1) k n
+        let c1 <- naive_p a b c i j 0 k n;
+        naive_j a b c1 i (j + 1) k n
     }
-    else IO.pure Unit.unit
+    else IO.pure c
 
 #[terminating]
-def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (j : I64) (p : I64) (k : I64) (n : I64) : IO Unit :=
+def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (j : I64) (p : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt p k
-    then do {
-        let idx := i * n + j;
-        let v := Buf.get_f32 c idx
-            + Buf.get_f32 a (i * k + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (c) idx v;
-        naive_p a b c i j (p + 1) k n
-    }
-    else IO.pure Unit.unit
+    then
+        let idx := i * n + j in
+        match Buf.get_f32_own c idx {
+            Pair.pair c0 c1 =>
+                let v := c0
+                    + Shared.read a (fn ab => Buf.get_f32 ab (i * k + p))
+                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
+                naive_p a b (Buf.set_f32_own c1 idx v) i j (p + 1) k n,
+        }
+    else IO.pure c
 
-/// The same product through the tensor front door. The destination is a
-/// `Shared` borrow so the kernel can return the same parameter (`IO.pure c`);
-/// that is the body shape `codegen/src/kernel/structured.mo` recognises.
+/// The same product through the tensor front door. The destination is
+/// threaded as an owned buffer through the call's `IO` return (see the
+/// migration note above and `kernel.mo`'s).
 #[kernel]
 def matmul_structured (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let _u <- Tensor.matmul_kernel a b (c) m k n;
-    IO.pure c
+    let done <- Tensor.matmul_kernel a b c m k n;
+    IO.pure done
 }
 
 // ─── buffers and timing ──────────────────────────────────────────────

@@ -148,10 +148,11 @@ def test_tensor_values_round_trip : Bool :=
         Result.ok f => match Safetensors.tensor f "w" {
             Result.err e => false,
             Result.ok b =>
-                F32.beq (Buf.get_f32 (b) 0) 1.0f32
-                    && F32.beq (Buf.get_f32 (b) 1) 2.0f32
-                    && F32.beq (Buf.get_f32 (b) 2) 3.0f32
-                    && F32.beq (Buf.get_f32 (b) 3) 4.0f32,
+                let b2 := b in
+                F32.beq (Buf.get_f32 b2 0) 1.0f32
+                    && F32.beq (Buf.get_f32 b2 1) 2.0f32
+                    && F32.beq (Buf.get_f32 b2 2) 3.0f32
+                    && F32.beq (Buf.get_f32 b2 3) 4.0f32,
         },
     }
 
@@ -168,8 +169,9 @@ def test_tensor_negative_and_fractional : Bool :=
         Result.ok f => match Safetensors.tensor f "w" {
             Result.err e => false,
             Result.ok b =>
-                F32.beq (Buf.get_f32 (b) 0) (0.0f32 - 2.5f32)
-                    && F32.beq (Buf.get_f32 (b) 1) 0.125f32,
+                let b2 := b in
+                F32.beq (Buf.get_f32 b2 0) (0.0f32 - 2.5f32)
+                    && F32.beq (Buf.get_f32 b2 1) 0.125f32,
         },
     }
 
@@ -190,10 +192,11 @@ def test_metadata_is_skipped : Bool :=
 /// The three name assertions in one def, so `names` is called ONCE: a `File` is
 /// `Copy` but a `List String` is not, and the affine rule counts uses.
 def names_are_right (ns : List String) : Bool :=
-    I64.beq (List.length ((ns))) 2
-        && has_name ((ns)) "a"
-        && has_name ((ns)) "b"
-        && Bool.not (has_name ((ns)) "__metadata__")
+    let ns2 := ns in
+    I64.beq (List.length ns2) 2
+        && has_name ns2 "a"
+        && has_name ns2 "b"
+        && Bool.not (has_name ns2 "__metadata__")
 
 #[terminating]
 def has_name (ns : List String) (want : String) : Bool := match ns {

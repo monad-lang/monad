@@ -78,8 +78,10 @@ def value_is (got : Result String Tensor) (want : List F32) : Bool :=
         Result.err _ => false,
         Result.ok t =>
             let xs : List F32 := Tensor.to_list t in
-            has_len ((xs)) (List.length ((want)))
-                && same_values ((xs)) want,
+            let xs2 := xs in
+            let want2 := want in
+            has_len xs2 (List.length want2)
+                && same_values xs2 want2,
     }
 
 // ─── add / scale ─────────────────────────────────────────────────────
@@ -258,9 +260,10 @@ def test_row_max_refuses_a_zero_width_row : Bool :=
 def test_row_sum : Bool :=
     let a : Tensor := Tensor.from_list 2 3 [1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32] in
     let xs : List F32 := Tensor.to_list (Tensor.row_sum a) in
-    has_len ((xs)) 2
-        && close_enough (List.get 0 ((xs)) |> Option.get_or_default 0.0f32) 6.0f32
-        && close_enough (List.get 1 ((xs)) |> Option.get_or_default 0.0f32) 15.0f32
+    let xs2 := xs in
+    has_len xs2 2
+        && close_enough (List.get 0 xs2 |> Option.get_or_default 0.0f32) 6.0f32
+        && close_enough (List.get 1 xs2 |> Option.get_or_default 0.0f32) 15.0f32
 
 /// A row summing to zero must report `0`, not fail -- the mirror of `row_max`'s
 /// empty-extent refusal, and the reason it needs no special case.

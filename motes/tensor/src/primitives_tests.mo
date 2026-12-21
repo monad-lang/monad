@@ -202,8 +202,9 @@ def test_buf_u8_roundtrip_keeps_every_byte : Bool :=
     let b : Buf U8 := Buf.of_list_own raw in
     match Buf.length_own b {
         Pair.pair n rest =>
+            let r2 := rest in
             I64.beq (U64.to_i64 n) 6
-                && U8.beq (Buf.get_u8 (rest) 0) 0u8
-                && U8.beq (Buf.get_u8 (rest) 3) 200u8
-                && U8.beq (Buf.get_u8 (rest) 4) 255u8,
+                && U8.beq (Buf.get_u8 r2 0) 0u8
+                && U8.beq (Buf.get_u8 r2 3) 200u8
+                && U8.beq (Buf.get_u8 r2 4) 255u8,
     }

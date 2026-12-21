@@ -90,11 +90,12 @@ pub def Safetensors.read (path : Path) : IO (Result Error File) := do {
 /// Parse an already-read file. Separate from `read` so a test can build a
 /// fixture in memory and feed it here with no filesystem involved.
 pub def Safetensors.parse (bytes : List U8) : Result Error File :=
-    if I64.lt (List.length ((bytes))) 8
+    let bs := bytes in
+    if I64.lt (List.length bs) 8
     then Result.err (Error.truncated "fewer than 8 bytes, so there is no header length")
     else
-        let header_len : I64 := le_u64 (first_n ((bytes)) 8 List.empty 0) in
-        let file_len : I64 := List.length ((bytes)) in
+        let header_len : I64 := le_u64 (first_n bs 8 List.empty 0) in
+        let file_len : I64 := List.length bs in
         let payload_start : I64 := 8 + header_len in
         if I64.gt payload_start file_len
         then Result.err (Error.truncated
@@ -102,12 +103,12 @@ pub def Safetensors.parse (bytes : List U8) : Result Error File :=
                 ++ " bytes but the file has " ++ I64.to_string (file_len - 8)))
         else
             let header_text : String :=
-                String.from_list (slice_ordered ((bytes)) 8 header_len) in
+                String.from_list (slice_ordered bs 8 header_len) in
             match Json.parse header_text {
                 Result.err pe => Result.err (Error.bad_header (Json.ParseError.to_string pe)),
                 // `Json` is affine, so the scrutinee is read ONCE by
                 // `parse_entries`, which does its own `object`/other split.
-                Result.ok json => parse_entries json payload_start (file_len - payload_start) bytes,
+                Result.ok json => parse_entries json payload_start (file_len - payload_start) bs,
             }
 
 /// The `File`, given the parsed header object. Every entry is parsed to a
@@ -196,7 +197,7 @@ def build_map (ps : List (Pair String Entry)) (acc : BTreeMap String Entry) : Re
 
 /// One tensor's `{dtype, shape, data_offsets}`.
 def entry_of (j : Json) : Result Error Entry := match j {
-    Json.object o => entry_of_object (o),
+    Json.object o => entry_of_object (Shared.of o),
     _ => Result.err (Error.bad_header "an entry is not a JSON object"),
 }
 
@@ -205,7 +206,7 @@ def entry_of (j : Json) : Result Error Entry := match j {
 /// exactly what that is for (`init/src/shared.mo`), and a view may be passed to
 /// another `Shared` parameter -- which is how the three lookups are threaded.
 def entry_of_object (h : Shared (BTreeMap String Json)) : Result Error Entry :=
-    match Json.object_get "dtype" (h) {
+    match Shared.read h (fn m => Json.object_get "dtype" m) {
         Option.none => Result.err (Error.bad_header "an entry has no 'dtype'"),
         Option.some dt => entry_with_dtype h dt,
     }
@@ -235,7 +236,7 @@ def entry_with_offsets (dtype_s : String) (shape : List I64) (h : Shared (BTreeM
 /// integer. A float or a negative dimension is a header this reader refuses
 /// rather than truncates.
 def shape_of (h : Shared (BTreeMap String Json)) : Result Error (List I64) :=
-    match Json.object_get "shape" (h) {
+    match Shared.read h (fn m => Json.object_get "shape" m) {
         Option.none => Result.err (Error.bad_header "an entry has no 'shape'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -265,7 +266,7 @@ def dims_of (items : List Json) (acc : List I64) : Result Error (List I64) := ma
 
 /// `data_offsets` as `(begin, end)`.
 def offsets_of (h : Shared (BTreeMap String Json)) : Result Error (Pair I64 I64) :=
-    match Json.object_get "data_offsets" (h) {
+    match Shared.read h (fn m => Json.object_get "data_offsets" m) {
         Option.none => Result.err (Error.bad_header "an entry has no 'data_offsets'"),
         Option.some s => match Json.get_array s {
             Result.err e => Result.err (Error.bad_header e),
@@ -420,19 +421,21 @@ def product (dims : List I64) (acc : I64) : I64 := match dims {
 /// `primitives_tests.mo` pins.
 #[terminating]
 def decode_f32 (bytes : Buf U8) (start : I64) (count : I64) : Buf F32 :=
-    decode_f32_go (bytes) start count 0 (Buf.new_f32_own (if I64.lt count 0 then 0 else count))
+    decode_f32_go (Shared.of bytes) start count 0
+        (Buf.new_f32_own (if I64.lt count 0 then 0 else count))
 
 #[terminating]
 def decode_f32_go (bytes : Shared (Buf U8)) (start : I64) (count : I64) (i : I64) (out : Buf F32) : Buf F32 :=
     if I64.lt i count
     then
         let at : I64 := start + (i * 4) in
-        let bits : U32 :=
+        let bits : U32 := Shared.read bytes (fn b =>
+            let b2 := b in
             U32.or
-                (U32.or (U8.to_u32 (Buf.get_u8 bytes at))
-                    (U32.shl (U8.to_u32 (Buf.get_u8 bytes (at + 1))) 8u32))
-                (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 bytes (at + 2))) 16u32)
-                    (U32.shl (U8.to_u32 (Buf.get_u8 bytes (at + 3))) 24u32)) in
+                (U32.or (U8.to_u32 (Buf.get_u8 b2 at))
+                    (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 1))) 8u32))
+                (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 2))) 16u32)
+                    (U32.shl (U8.to_u32 (Buf.get_u8 b2 (at + 3))) 24u32))) in
         decode_f32_go bytes start count (i + 1)
             (Buf.set_f32_own out i (F32.of_bits bits))
     else out
@@ -488,13 +491,13 @@ def slice (xs : List U8) (start : I64) (len : I64) (acc : List U8) (i : I64) : L
 /// Collected to a list and then copied into a FRESH list from the end, so the
 /// result is in order without calling `List.reverse`.
 def slice_ordered (xs : List U8) (start : I64) (len : I64) : List U8 :=
-    order_bytes ((slice xs start len List.empty 0)) 0 List.empty
+    order_bytes (Shared.of (slice xs start len List.empty 0)) 0 List.empty
 
 /// `n` bytes of `bytes` starting at index `n - 1` downwards, consed -- which
 /// reverses a reversed list back into order.
 #[terminating]
 def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :=
-    match List.get i (bytes) {
+    match Shared.read bytes (fn bs => List.get i bs) {
         Option.some b => order_bytes bytes (i + 1) (List.cons b acc),
         Option.none => acc,
     }
@@ -517,8 +520,9 @@ def order_bytes (bytes : Shared (List U8)) (i : I64) (acc : List U8) : List U8 :
 /// matters -- the alternative is two functions that must stay in agreement
 /// about a reversal neither of them states in its type.
 def le_u64 (bs : List U8) : I64 :=
-    let n : I64 := List.length ((bs)) in
-    le_u64_from (bs) n 0 0
+    let h : Shared (List U8) := Shared.of bs in
+    let n : I64 := Shared.read h (fn b => List.length b) in
+    le_u64_from h n 0 0
 
 #[terminating]
 def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
@@ -526,7 +530,7 @@ def le_u64_from (bs : Shared (List U8)) (n : I64) (acc : I64) (i : I64) : I64 :=
     then
         // `i` counts from the list's front, so the byte that is `i` positions
         // from the END carries weight `i`.
-        match List.get (n - 1 - i) (bs) {
+        match Shared.read bs (fn b => List.get (n - 1 - i) b) {
             Option.some b =>
                 // `U8` is AFFINE, so the byte is widened ONCE and the `I64` is
                 // what the branches below share: `U8.to_i64 b` written twice in
