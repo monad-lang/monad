@@ -1171,16 +1171,28 @@ fn register_inductive(
           .ctor_owner
           .insert(ctor_atom, (inductive_atom, ctor.name().last().clone()));
         structs.inductives_with_ctors.insert(inductive_atom);
-        structs.constructors.insert(
-          (inductive_atom, ctor.name().last().clone()),
-          ConstructorInfo {
-            param_atoms,
-            fields,
-            field_atoms,
-            field_names,
-            return_index_expr: current,
-          },
-        );
+        // An `#[opaque]` type's witness constructor is unreferenceable — no
+        // valid program can name it in a pattern or destructure it (both are
+        // rejected through `structs.structs`' own opaque flag) — so it must
+        // stay OUT of the pattern-constructor table. Atoms are keyed by the
+        // inductive's BARE name, so a witness registered here false-
+        // ambiguouses every `{ .. }` pattern and field projection on an
+        // unrelated same-named type elsewhere in the loaded closure (e.g.
+        // `init::view::Cell`'s `cell_witness` against a consumer's own
+        // `Cell`), and lets a pattern name the witness on that unrelated
+        // type pass `validate_match_cases`.
+        if !ind.has_attr("opaque") {
+          structs.constructors.insert(
+            (inductive_atom, ctor.name().last().clone()),
+            ConstructorInfo {
+              param_atoms,
+              fields,
+              field_atoms,
+              field_names,
+              return_index_expr: current,
+            },
+          );
+        }
       }
     }
     // A struct-like inductive (exactly one constructor — covers both
