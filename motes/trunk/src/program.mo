@@ -10,19 +10,25 @@
 ///
 /// ## The two extra parameters
 ///
-/// `View` and `Sub` are what make this shared: Oak instantiates them with
-/// `Oak.Node Msg` and `Subscription Msg`, Canopy with `Element Msg` and its
-/// own. `X` is the host-owned command payload (`Command`'s third parameter),
-/// carried through so an `update` can return one.
+/// `V` (the view type) and `Sub` are what make this shared: Oak instantiates
+/// them with `Oak.Node Msg` and `Subscription Msg`, Canopy with `Element Msg`
+/// and its own. `X` is the host-owned command payload (`Command`'s third
+/// parameter), carried through so an `update` can return one.
+///
+/// The view parameter is `V`, not `View`: the use-completeness gate judges a
+/// signature's bound parameter references against the loaded world, and
+/// `init::view::View` sits in every closure since `init::shared` began
+/// importing `init::view`, so a `{View : Type}` parameter is reported
+/// "`View` is not imported". Rename back once the gate skips bound names.
 use lib::command {Command}
 use lib::host {Host, Host.run_effect}
 
 /// A program, as data. Single-constructor `type`s rather than `struct`s
 /// throughout this mote: parameterized structs do not parse.
-pub type Program (S : Type) (Msg : Type) (E : Type) (View : Type) (Sub : Type) (X : Type) {
+pub type Program (S : Type) (Msg : Type) (E : Type) (V : Type) (Sub : Type) (X : Type) {
     program (init : S)
         (update : S -> Msg -> Pair S (Command E Msg X))
-        (view : S -> View)
+        (view : S -> V)
         (subscriptions : S -> List Sub)
 }
 
@@ -33,18 +39,18 @@ pub type Program (S : Type) (Msg : Type) (E : Type) (View : Type) (Sub : Type) (
 // instantiating the generic `run_batch` (see the note on `run_batch`).
 
 /// A program with no subscriptions (the common case).
-pub def Program.app {S : Type} {Msg : Type} {E : Type} {View : Type} {X : Type}
+pub def Program.app {S : Type} {Msg : Type} {E : Type} {V : Type} {X : Type}
     (init : S)
     (update : S -> Msg -> Pair S (Command E Msg X))
-    (view : S -> View) : Program S Msg E View Sub X :=
+    (view : S -> V) : Program S Msg E V Sub X :=
     Program.program init update view (fn (_s : S) => List.empty)
 
 /// A program that declares subscriptions as a function of the model.
-pub def Program.with_subs {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
+pub def Program.with_subs {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
     (init : S)
     (update : S -> Msg -> Pair S (Command E Msg X))
-    (view : S -> View)
-    (subscriptions : S -> List Sub) : Program S Msg E View Sub X :=
+    (view : S -> V)
+    (subscriptions : S -> List Sub) : Program S Msg E V Sub X :=
     Program.program init update view subscriptions
 
 // The accessors live in a `with` block (the idiom `oak/src/app.mo` uses for
@@ -52,23 +58,23 @@ pub def Program.with_subs {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub 
 // four-binder positional match with three wildcards is exactly the shape the
 // style ratchet counts.
 with Program {
-    pub def init {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-        (a : Program S Msg E View Sub X) : S :=
+    pub def init {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+        (a : Program S Msg E V Sub X) : S :=
         match a { Program.program s _ _ _ => s }
 
-    pub def view {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-        (a : Program S Msg E View Sub X) (s : S) : View :=
+    pub def view {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+        (a : Program S Msg E V Sub X) (s : S) : V :=
         match a { Program.program _ _ v _ => v s }
 
     /// The pure `update` projection.
-    pub def step {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-        (a : Program S Msg E View Sub X) (s : S) (msg : Msg) : Pair S (Command E Msg X) :=
+    pub def step {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+        (a : Program S Msg E V Sub X) (s : S) (msg : Msg) : Pair S (Command E Msg X) :=
         match a { Program.program _ update _ _ => update s msg }
 
     /// The pure subscription request for a model.
     pub def subscriptions
-        {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-        (a : Program S Msg E View Sub X) : S -> List Sub :=
+        {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+        (a : Program S Msg E V Sub X) : S -> List Sub :=
         match a { Program.program _ _ _ subs => subs }
 }
 
@@ -84,8 +90,8 @@ with Program {
 /// commands queued as subsequent batches. Returns the final model and whether
 /// `quit` was requested. An update that always dispatches does not terminate;
 /// the host owns progress.
-pub def Program.run_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (s : S) (msgs : List Msg) : N (Pair S Bool) :=
+pub def Program.run_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (s : S) (msgs : List Msg) : N (Pair S Bool) :=
     run_pending a h s msgs
 
 // A single batch returns `Pair (Pair S Bool) (List Msg)`: (final model,
@@ -100,14 +106,14 @@ def queue_dispatched {S : Type} {Msg : Type} {X : Type}
     }
 
 #[terminating]
-def step_msg [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
+def step_msg [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (p : Pair S (Command E Msg X)) : N (Pair (Pair S Bool) (List Msg)) :=
     match p { Pair.pair model2 cmd => step_cmd a h model2 rest cmd }
 
 #[terminating]
-def step_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (msgs : List Msg)
+def step_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (msgs : List Msg)
     : N (Pair (Pair S Bool) (List Msg)) :=
     match msgs {
         List.empty => Monad.pure (Pair.pair (Pair.pair model false) List.empty),
@@ -115,8 +121,8 @@ def step_batch [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub :
     }
 
 #[terminating]
-def perform_step [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
+def perform_step [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (mo : Option Msg) : N (Pair (Pair S Bool) (List Msg)) :=
     match mo {
         Option.some m2 => step_batch a h model (List.cons m2 rest),
@@ -124,8 +130,8 @@ def perform_step [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub
     }
 
 #[terminating]
-def step_cmd [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
+def step_cmd [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (cmd : Command E Msg X) : N (Pair (Pair S Bool) (List Msg)) :=
     match cmd {
         Command.none => step_batch a h model rest,
@@ -150,8 +156,8 @@ def step_cmd [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : T
 /// messages queue for the NEXT batch; `quit` stops later commands. `after`,
 /// `after_render` and `extension` are inert here (the shell implements them).
 #[terminating]
-def step_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
+def step_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (cmds : List (Command E Msg X)) : N (Pair (Pair S Bool) (List Msg)) :=
     Monad.bind (collect_cmds h cmds List.empty List.empty false)
         (fn (collected : Pair (Pair (List Msg) (List Msg)) Bool) =>
@@ -162,8 +168,8 @@ def step_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : 
 /// checker cannot see the measure; the recursion is bounded by the model's own
 /// `quit`/settling behaviour, like the rest of the fold.
 #[partial]
-def finish_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
+def finish_cmds [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (rest : List Msg)
     (collected : Pair (Pair (List Msg) (List Msg)) Bool) : N (Pair (Pair S Bool) (List Msg)) :=
     match collected {
         Pair.pair pair quit =>
@@ -213,8 +219,8 @@ def collect_cmds [Monad N] {E : Type} {Msg : Type} {X : Type} (h : Host N E Msg)
 // ═══ Draining deferred dispatches ═══
 
 #[terminating]
-def run_result [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (inner : Pair S Bool) (pending : List Msg)
+def run_result [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (inner : Pair S Bool) (pending : List Msg)
     : N (Pair S Bool) :=
     match inner {
         Pair.pair model quit =>
@@ -226,16 +232,16 @@ def run_result [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub :
     }
 
 #[terminating]
-def run_stepped [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg)
+def run_stepped [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg)
     (stepped : Pair (Pair S Bool) (List Msg)) : N (Pair S Bool) :=
     match stepped {
         Pair.pair inner pending => run_result a h inner pending
     }
 
 #[terminating]
-def run_pending [Monad N] {S : Type} {Msg : Type} {E : Type} {View : Type} {Sub : Type} {X : Type}
-    (a : Program S Msg E View Sub X) (h : Host N E Msg) (model : S) (pending : List Msg)
+def run_pending [Monad N] {S : Type} {Msg : Type} {E : Type} {V : Type} {Sub : Type} {X : Type}
+    (a : Program S Msg E V Sub X) (h : Host N E Msg) (model : S) (pending : List Msg)
     : N (Pair S Bool) :=
     Monad.bind (step_batch a h model pending)
         (fn (stepped : Pair (Pair S Bool) (List Msg)) => run_stepped a h stepped)
