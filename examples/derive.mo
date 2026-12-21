@@ -79,10 +79,12 @@ def test_suit_copy_grants_omega : Bool :=
     let c : Suit := a in
     b == c && a == c
 
-/// A derived `Clone` is the explicit deep copy; the source stays usable
-/// through the `Shared` borrow.
+/// A derived `Clone` is the explicit deep copy: `Clone.clone` consumes the
+/// source and answers a `Pair` of TWO owners, so the test matches the pair
+/// and compares the halves against each other and the original value.
 #[test]
 def test_suit_clone : Bool :=
     let s : Suit := Suit.number 7 in
-    let c : Suit := Clone.clone (s) in
-    c == s && c == Suit.number 7
+    match Clone.clone s {
+        Pair.pair c s2 => c == s2 && c == Suit.number 7,
+    }
