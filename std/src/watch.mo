@@ -252,14 +252,14 @@ def Watch.decode_header (bytes : List U8) : Option (Pair WatchEvent (List U8)) :
     match Clone.clone bytes {
         Pair.pair b_watch b_mask =>
             let watch := Watch.u32_at b_watch 0 in
-            watch_header_mask watch b_mask
+            watch_header_mask watch (Watch.drop_n 4 b_mask)
     }
 
 def watch_header_mask (watch : I64) (bytes : List U8) : Option (Pair WatchEvent (List U8)) :=
     match Clone.clone bytes {
         Pair.pair b_mask b_cookie =>
             let mask := Watch.u32_at b_mask 0 in
-            watch_header_cookie watch mask b_cookie
+            watch_header_cookie watch mask (Watch.drop_n 4 b_cookie)
     }
 
 def watch_header_cookie (watch : I64) (mask : I64) (bytes : List U8)
@@ -267,14 +267,14 @@ def watch_header_cookie (watch : I64) (mask : I64) (bytes : List U8)
     match Clone.clone bytes {
         Pair.pair b_cookie b_len =>
             let cookie := Watch.u32_at b_cookie 0 in
-            watch_header_len watch mask cookie b_len
+            watch_header_len watch mask cookie (Watch.drop_n 4 b_len)
     }
 
 def watch_header_len (watch : I64) (mask : I64) (cookie : I64) (bytes : List U8)
     : Option (Pair WatchEvent (List U8)) :=
     match Clone.clone bytes {
         Pair.pair b_len b_name =>
-            Watch.decode_named watch mask cookie (Watch.u32_at b_len 0) b_name
+            Watch.decode_named watch mask cookie (Watch.u32_at b_len 0) (Watch.drop_n 4 b_name)
     }
 
 /// The name (length-prefixed) and the trailing remainder.
