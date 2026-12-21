@@ -1554,9 +1554,10 @@ def Toml.inline_pairs_go (pairs : List (Pair (List String) Toml.Value)) (acc : B
         List.cons p rest =>
             match p {
                 Pair.pair path v =>
-                    match Toml.inline_insert path v acc {
+                    let pth := path in
+                    match Toml.inline_insert pth v acc {
                         Option.none =>
-                            Result.err (Toml.inline_duplicate_error (Toml.path_head path)),
+                            Result.err (Toml.inline_duplicate_error (Toml.path_head pth)),
                         Option.some acc2 => Toml.inline_pairs_go rest acc2,
                     }
             }
@@ -1867,9 +1868,10 @@ def Toml.apply_header (path : List String) (root : Toml.Doc) : Result String (Pa
 def Toml.header_step (k : String) (rest : List String) (root : Toml.Doc) : Result String (Pair (List Toml.PathStep) Toml.Doc) :=
     match root {
         doc_table entries kind =>
-            match Map.lookup k entries {
-                Option.none => Toml.header_create k rest entries kind,
-                Option.some child => Toml.header_descend k rest child entries kind,
+            let es := entries in
+            match Map.lookup k es {
+                Option.none => Toml.header_create k rest es kind,
+                Option.some child => Toml.header_descend k rest child es kind,
             },
         _ => Result.err "a header path may not descend through a non-table"
     }
@@ -1949,10 +1951,11 @@ def Toml.apply_header_in_last (path : List String) (items : List Toml.Doc) : Res
 def Toml.header_final (k : String) (root : Toml.Doc) : Result String (Pair (List Toml.PathStep) Toml.Doc) :=
     match root {
         doc_table entries kind =>
-            match Map.lookup k entries {
+            let es := entries in
+            match Map.lookup k es {
                 Option.none =>
-                    Result.ok (Pair.pair [step_key k] (doc_table (Map.insert k (doc_table BTreeMap.empty kind_explicit) entries) kind)),
-                Option.some child => Toml.header_final_existing k child entries kind,
+                    Result.ok (Pair.pair [step_key k] (doc_table (Map.insert k (doc_table BTreeMap.empty kind_explicit) es) kind)),
+                Option.some child => Toml.header_final_existing k child es kind,
             },
         _ => Result.err "a header path may not descend through a non-table"
     }
@@ -1994,9 +1997,10 @@ def Toml.apply_array_header (path : List String) (root : Toml.Doc) : Result Stri
 def Toml.array_header_step (k : String) (rest : List String) (root : Toml.Doc) : Result String (Pair (List Toml.PathStep) Toml.Doc) :=
     match root {
         doc_table entries kind =>
-            match Map.lookup k entries {
-                Option.none => Toml.array_header_create k rest entries kind,
-                Option.some child => Toml.array_header_descend k rest child entries kind,
+            let es := entries in
+            match Map.lookup k es {
+                Option.none => Toml.array_header_create k rest es kind,
+                Option.some child => Toml.array_header_descend k rest child es kind,
             },
         _ => Result.err "a header path may not descend through a non-table"
     }
@@ -2070,10 +2074,11 @@ def Toml.apply_array_header_in_last (path : List String) (items : List Toml.Doc)
 def Toml.array_header_final (k : String) (root : Toml.Doc) : Result String (Pair (List Toml.PathStep) Toml.Doc) :=
     match root {
         doc_table entries kind =>
-            match Map.lookup k entries {
+            let es := entries in
+            match Map.lookup k es {
                 Option.none =>
-                    Result.ok (Pair.pair [step_last k] (doc_table (Map.insert k (doc_array [doc_table BTreeMap.empty kind_explicit]) entries) kind)),
-                Option.some child => Toml.array_header_final_existing k child entries kind,
+                    Result.ok (Pair.pair [step_last k] (doc_table (Map.insert k (doc_array [doc_table BTreeMap.empty kind_explicit]) es) kind)),
+                Option.some child => Toml.array_header_final_existing k child es kind,
             },
         _ => Result.err "a header path may not descend through a non-table"
     }
@@ -2102,25 +2107,26 @@ def Toml.insert_kv (steps : List Toml.PathStep) (path : List String) (value : To
 def Toml.kv_step (s : Toml.PathStep) (rest : List Toml.PathStep) (path : List String) (value : Toml.Value) (root : Toml.Doc) : Result String Toml.Doc :=
     match root {
         doc_table entries kind =>
+            let es := entries in
             match s {
                 step_key k =>
-                    match Map.lookup k entries {
+                    match Map.lookup k es {
                         Option.none => Result.err (Toml.lost_current_error k),
                         Option.some child =>
                             match Toml.insert_kv rest path value child {
                                 Result.err e => Result.err e,
-                                Result.ok child2 => Result.ok (doc_table (Map.insert k child2 entries) kind),
+                                Result.ok child2 => Result.ok (doc_table (Map.insert k child2 es) kind),
                             },
                     },
                 step_last k =>
-                    match Map.lookup k entries {
+                    match Map.lookup k es {
                         Option.none => Result.err (Toml.lost_current_error k),
                         Option.some child =>
                             match child {
                                 doc_array items =>
                                     match Toml.insert_kv_in_last rest path value items {
                                         Result.err e => Result.err e,
-                                        Result.ok items2 => Result.ok (doc_table (Map.insert k (doc_array items2) entries) kind),
+                                        Result.ok items2 => Result.ok (doc_table (Map.insert k (doc_array items2) es) kind),
                                     },
                                 _ => Result.err (Toml.lost_current_error k),
                             },
@@ -2167,9 +2173,10 @@ def Toml.kv_insert_here (path : List String) (value : Toml.Value) (root : Toml.D
 /// rather than last-wins — the spec forbids it outright.
 #[partial]
 def Toml.kv_final (k : String) (value : Toml.Value) (entries : BTreeMap String Toml.Doc) (kind : Toml.TableKind) : Result String Toml.Doc :=
-    match Map.lookup k entries {
+    let es := entries in
+    match Map.lookup k es {
         Option.some _ => Result.err (Toml.duplicate_key_error k),
-        Option.none => Result.ok (doc_table (Map.insert k (Toml.value_to_doc value) entries) kind),
+        Option.none => Result.ok (doc_table (Map.insert k (Toml.value_to_doc value) es) kind),
     }
 
 /// A dotted key's intermediate: it may be absent (created `kind_dotted`)
@@ -2178,11 +2185,12 @@ def Toml.kv_final (k : String) (value : Toml.Value) (entries : BTreeMap String T
 /// tables already defined in [table] form is not allowed".
 #[partial]
 def Toml.kv_step_path (k : String) (rest : List String) (value : Toml.Value) (entries : BTreeMap String Toml.Doc) (kind : Toml.TableKind) : Result String Toml.Doc :=
-    match Map.lookup k entries {
+    let es0 := entries in
+    match Map.lookup k es0 {
         Option.none =>
             match Toml.kv_insert_here rest value (doc_table BTreeMap.empty kind_dotted) {
                 Result.err e => Result.err e,
-                Result.ok inner => Result.ok (doc_table (Map.insert k inner entries) kind),
+                Result.ok inner => Result.ok (doc_table (Map.insert k inner es0) kind),
             },
         Option.some child =>
             match child {
@@ -2191,7 +2199,7 @@ def Toml.kv_step_path (k : String) (rest : List String) (value : Toml.Value) (en
                     then
                         match Toml.kv_insert_here rest value (doc_table es ck) {
                             Result.err e => Result.err e,
-                            Result.ok child2 => Result.ok (doc_table (Map.insert k child2 entries) kind),
+                            Result.ok child2 => Result.ok (doc_table (Map.insert k child2 es0) kind),
                         }
                     else Result.err (Toml.dotted_conflict_error k),
                 _ => Result.err (Toml.dotted_conflict_error k)
@@ -2202,9 +2210,10 @@ def Toml.kv_step_path (k : String) (rest : List String) (value : Toml.Value) (en
 /// other value (static arrays included) is a scalar.
 #[partial]
 def Toml.value_to_doc (v : Toml.Value) : Toml.Doc :=
-    match (v) {
+    let v2 := v in
+    match v2 {
         table t => doc_table (Toml.value_table_to_doc t) kind_inline,
-        _ => doc_scalar v
+        _ => doc_scalar v2
     }
 
 /// A parsed inline table's entries as doc entries (each nested table is
@@ -2336,9 +2345,10 @@ def Toml.fold_array_header (steps : List Toml.PathStep) (root : Toml.Doc) (path 
     }
 
 def Toml.fold_kv (steps : List Toml.PathStep) (root : Toml.Doc) (path : List String) (value : Toml.Value) : Toml.Asm :=
-    match Toml.insert_kv steps path value root {
+    let st := steps in
+    match Toml.insert_kv st path value root {
         Result.err e => asm_error e,
-        Result.ok root2 => asm_state steps root2,
+        Result.ok root2 => asm_state st root2,
     }
 
 #[partial]
@@ -2509,9 +2519,10 @@ def Toml.inline_table_to_string (t : BTreeMap String Toml.Value) : String :=
 
 #[partial]
 def toml_inline_table_body (pairs : List (Pair String Toml.Value)) : String :=
-    if List.is_empty pairs
+    let ps := pairs in
+    if List.is_empty ps
     then "{}"
-    else String.concat "{ " (String.concat (List.intercalate ", " (List.map Toml.kv_line_to_string pairs)) " }")
+    else String.concat "{ " (String.concat (List.intercalate ", " (List.map Toml.kv_line_to_string ps)) " }")
 
 #[partial]
 def Toml.array_to_string (a : List Toml.Value) : String :=
@@ -2553,7 +2564,8 @@ def Toml.pair_is_scalar (p : Pair String Toml.Value) : Bool :=
     match p { Pair.pair _ v => toml_is_inline_value v }
 
 def toml_is_inline_value (v : Toml.Value) : Bool :=
-    if Toml.is_table v then false else Bool.not (Toml.is_table_array v)
+    let v2 := v in
+    if Toml.is_table v2 then false else Bool.not (Toml.is_table_array v2)
 
 def Toml.pair_is_table (p : Pair String Toml.Value) : Bool :=
     match p { Pair.pair _ v => Toml.is_table v }
@@ -2574,26 +2586,29 @@ def Toml.kv_line_to_string (p : Pair String Toml.Value) : String :=
     match p { Pair.pair k v => String.concat (Toml.key_to_string k) (String.concat " = " (Toml.value_to_string v)) }
 
 def Toml.render_header (path : List String) : String :=
-    if List.is_empty path
+    let pth := path in
+    if List.is_empty pth
     then ""
-    else String.concat "[" (String.concat (List.intercalate "." (List.map Toml.key_to_string path)) "]\n")
+    else String.concat "[" (String.concat (List.intercalate "." (List.map Toml.key_to_string pth)) "]\n")
 
 def Toml.render_array_header (path : List String) : String :=
-    if List.is_empty path
+    let pth := path in
+    if List.is_empty pth
     then ""
-    else String.concat "[[" (String.concat (List.intercalate "." (List.map Toml.key_to_string path)) "]]\n")
+    else String.concat "[[" (String.concat (List.intercalate "." (List.map Toml.key_to_string pth)) "]]\n")
 
 def Toml.render_body (header_str : String) (scalars : List (Pair String Toml.Value)) : String :=
-    if List.is_empty scalars
+    let sc := scalars in
+    if List.is_empty sc
     then header_str
-    else String.concat header_str (String.concat (List.intercalate "\n" (List.map Toml.kv_line_to_string scalars)) "\n")
+    else String.concat header_str (String.concat (List.intercalate "\n" (List.map Toml.kv_line_to_string sc)) "\n")
 
 /// Serialize one table (and everything nested under it) at `path` — root-level
 /// scalar/array keys first, then a depth-first walk of nested tables emitting
 /// `[dotted.path]` headers followed by their own scalar keys.
 #[partial]
 def Toml.render_table (path : List String) (t : BTreeMap String Toml.Value) : String :=
-    let pv : List String := (path) in
+    let pv := path in
     let pairs := BTreeMap.to_list t in
     let scalars := Toml.scalar_entries pairs in
     let tables := Toml.table_entries pairs in
@@ -2609,9 +2624,10 @@ def Toml.render_table_arrays (path : List String) (entries : List (Pair String T
     match entries {
         List.empty => "",
         List.cons p rest =>
+            let pth := path in
             String.concat
-                (Toml.render_one_table_array path p)
-                (Toml.render_table_arrays path rest)
+                (Toml.render_one_table_array pth p)
+                (Toml.render_table_arrays pth rest)
     }
 
 #[partial]
@@ -2625,7 +2641,8 @@ def Toml.render_array_elems (path : List String) (elems : List Toml.Value) : Str
     match elems {
         List.empty => "",
         List.cons e rest =>
-            String.concat (Toml.render_array_elem path e) (Toml.render_array_elems path rest)
+            let pth := path in
+            String.concat (Toml.render_array_elem pth e) (Toml.render_array_elems pth rest)
     }
 
 /// One `[[path]]` element. ALL of its entries render inline, sub-tables
@@ -2801,7 +2818,7 @@ def test_parse_negative_integer_kv : Bool :=
 def test_parse_bool_kv : Bool :=
     match Toml.parse "a = true\nb = false" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (boolean true) && toml_table_lookup_eq "b" t (boolean false),
         err _ => false
     }
@@ -2854,7 +2871,7 @@ def test_parse_negative_zero : Bool :=
 def test_parse_underscored_integer : Bool :=
     match Toml.parse "a = 1_000\nb = 1_0\nc = 1_2_3" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (integer 1000)
             && toml_table_lookup_eq "b" t (integer 10)
             && toml_table_lookup_eq "c" t (integer 123),
@@ -2872,7 +2889,7 @@ def test_parse_hex_integer : Bool :=
 def test_parse_hex_lowercase_and_leading_zeros : Bool :=
     match Toml.parse "n = 0xdeadBEEF\nm = 0x00000001" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "n" t (integer 3735928559) && toml_table_lookup_eq "m" t (integer 1),
         err _ => false
     }
@@ -2991,7 +3008,7 @@ def test_parse_float_pi : Bool :=
 def test_parse_float_exponent : Bool :=
     match Toml.parse "a = 1e6\nb = 5e+22\nc = -2E-2\nd = 1e06" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (float 1000000.0f64)
             && toml_table_lookup_eq "b" t (float 50000000000000000000000.0f64)
             && toml_table_lookup_eq "c" t (float (-0.02f64))
@@ -3010,7 +3027,7 @@ def test_parse_float_underscored : Bool :=
 def test_parse_float_inf : Bool :=
     match Toml.parse "a = inf\nb = -inf\nc = +inf" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (float (1.0f64 / 0.0f64))
             && toml_table_lookup_eq "b" t (float (0.0f64 - (1.0f64 / 0.0f64)))
             && toml_table_lookup_eq "c" t (float (1.0f64 / 0.0f64)),
@@ -3023,7 +3040,7 @@ def test_parse_float_inf : Bool :=
 def test_parse_float_nan : Bool :=
     match Toml.parse "a = nan\nb = +nan\nc = -nan" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             match Toml.table_get "a" t {
                 some v => match Toml.get_float v {
                     ok f => match Toml.table_get "b" t {
@@ -3205,7 +3222,7 @@ def test_parse_literal_string : Bool :=
 def test_parse_empty_strings : Bool :=
     match Toml.parse "a = ''\nb = \"\"" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (string "") && toml_table_lookup_eq "b" t (string ""),
         err _ => false
     }
@@ -3407,7 +3424,7 @@ def test_parse_quoted_hyphenated_key_in_nested_table : Bool :=
 def test_parse_quoted_and_bare_keys : Bool :=
     match Toml.parse "plain = \"a\"\n\"C-x\" = \"b\"\n" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "plain" t (string "a")
                 && toml_table_lookup_eq "C-x" t (string "b"),
         err _ => false
@@ -3746,7 +3763,7 @@ def test_parse_whole_line_comment : Bool :=
 def test_parse_trailing_comment : Bool :=
     match Toml.parse "name = \"example\" # trailing\nversion = \"0.1.0\"" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             if toml_table_lookup_eq "name" t (string "example")
             then toml_table_lookup_eq "version" t (string "0.1.0")
             else false,
@@ -3786,7 +3803,7 @@ def test_parse_comment_only_document : Bool :=
 def test_parse_crlf_document : Bool :=
     match Toml.parse "a = 1\r\nb = 2\r\n" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (integer 1) && toml_table_lookup_eq "b" t (integer 2),
         err _ => false
     }
@@ -3991,7 +4008,7 @@ def test_header_descends_into_the_last_array_element : Bool :=
                 List.cons e _ =>
                     match e {
                         table elem_owned =>
-                            let elem : BTreeMap String Toml.Value := (elem_owned) in
+                            let elem := elem_owned in
                             toml_table_lookup_eq "name" elem (string "apple")
                             && (match Toml.table_get "physical" elem {
                                 some v => match v { table p => toml_table_lookup_eq "color" p (string "red"), _ => false },
@@ -4106,7 +4123,7 @@ def test_dotted_key_then_deeper_header : Bool :=
                         match Toml.table_get "b" a_t {
                             some b_v => match b_v {
                                 table b_t_owned =>
-                                    let b_t : BTreeMap String Toml.Value := (b_t_owned) in
+                                    let b_t := b_t_owned in
                                     toml_table_lookup_eq "c" b_t (integer 1)
                                     && (match Toml.table_get "d" b_t {
                                         some d_v => match d_v { table d_t => toml_table_lookup_eq "e" d_t (integer 2), _ => false },
@@ -4178,7 +4195,7 @@ def mote_toml_fixture : String :=
 def test_parse_mote_fixture : Bool :=
     match Toml.parse mote_toml_fixture {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             match Toml.table_get "mote" t {
                 some v => toml_check_mote_table v,
                 none => false
@@ -4193,7 +4210,7 @@ def test_parse_mote_fixture : Bool :=
 def toml_check_mote_table (v : Toml.Value) : Bool :=
     match v {
         table sub_owned =>
-            let sub : BTreeMap String Toml.Value := (sub_owned) in
+            let sub := sub_owned in
             toml_table_lookup_eq "name" sub (string "example") &&
             toml_table_lookup_eq "version" sub (string "0.1.0") &&
             toml_table_lookup_eq "edition" sub (string "2026"),
@@ -4209,7 +4226,7 @@ def member_mote_toml_fixture : String :=
 def test_parse_member_mote_fixture : Bool :=
     match Toml.parse member_mote_toml_fixture {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_check_member_mote (Toml.table_get "mote" t) &&
             toml_check_member_lib (Toml.table_get "lib" t) &&
             toml_check_member_deps (Toml.table_get "dependencies" t),
@@ -4220,7 +4237,7 @@ def toml_check_member_mote (found : Option Toml.Value) : Bool :=
     match found {
         some v => match v {
             table sub_owned =>
-                let sub : BTreeMap String Toml.Value := (sub_owned) in
+                let sub := sub_owned in
                 toml_table_lookup_eq "name" sub (string "lang") &&
                 toml_table_lookup_eq "version" sub (string "0.1.0") &&
                 toml_table_lookup_eq "edition" sub (string "2026"),
@@ -4244,7 +4261,7 @@ def toml_check_member_deps (found : Option Toml.Value) : Bool :=
     match found {
         some v => match v {
             table deps_owned =>
-                let deps : BTreeMap String Toml.Value := (deps_owned) in
+                let deps := deps_owned in
                 toml_check_dep_path (Toml.table_get "init" deps) "../init" &&
                 toml_check_dep_path (Toml.table_get "std" deps) "../std",
             _ => false
@@ -4265,7 +4282,7 @@ def toml_check_dep_path (found : Option Toml.Value) (expected : String) : Bool :
 def test_roundtrip_member_mote_fixture : Bool :=
     match Toml.parse member_mote_toml_fixture {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             match Toml.parse (Toml.to_string t) {
                 ok t2 => Toml.table_beq t t2,
                 err _ => false
@@ -4292,7 +4309,7 @@ def test_parse_cargo_workspace_fixture : Bool :=
 def toml_check_workspace_table (v : Toml.Value) : Bool :=
     match v {
         table ws_owned =>
-            let ws : BTreeMap String Toml.Value := (ws_owned) in
+            let ws := ws_owned in
             toml_table_lookup_eq "members" ws (array [string "core", string "cli", string "wasm"]) &&
             toml_check_workspace_package (Toml.table_get "package" ws),
         _ => false
@@ -4302,7 +4319,7 @@ def toml_check_workspace_package (found : Option Toml.Value) : Bool :=
     match found {
         some v => match v {
             table pkg_owned =>
-                let pkg : BTreeMap String Toml.Value := (pkg_owned) in
+                let pkg := pkg_owned in
                 toml_table_lookup_eq "version" pkg (string "0.1.2") &&
                 toml_table_lookup_eq "edition" pkg (string "2024") &&
                 toml_table_lookup_eq "license" pkg (string "ASL2"),
@@ -4414,7 +4431,7 @@ def test_serialize_multibyte_passthrough : Bool :=
 def test_roundtrip_mote_fixture : Bool :=
     match Toml.parse mote_toml_fixture {
         ok t1_owned =>
-            let t1 : BTreeMap String Toml.Value := (t1_owned) in
+            let t1 := t1_owned in
             match Toml.parse (Toml.to_string t1) {
                 ok t2 => Toml.table_beq t1 t2,
                 err _ => false
@@ -4426,7 +4443,7 @@ def test_roundtrip_mote_fixture : Bool :=
 def test_roundtrip_cargo_workspace_fixture : Bool :=
     match Toml.parse cargo_workspace_toml_fixture {
         ok t1_owned =>
-            let t1 : BTreeMap String Toml.Value := (t1_owned) in
+            let t1 := t1_owned in
             match Toml.parse (Toml.to_string t1) {
                 ok t2 => Toml.table_beq t1 t2,
                 err _ => false
@@ -4456,7 +4473,7 @@ def test_round_trip_lockfile_shape : Bool :=
 def toml_round_trips_to_same_names (t : BTreeMap String Toml.Value) : Bool :=
     match Toml.parse (Toml.to_string t) {
         ok t2_owned =>
-            let t2 : BTreeMap String Toml.Value := (t2_owned) in
+            let t2 := t2_owned in
             toml_elem_keys t2 == ["name", "source", "name", "source"] && toml_mote_names t2 == ["http", "json"],
         err _ => false
     }
@@ -4500,7 +4517,7 @@ def test_round_trip_float_document : Bool :=
         ok t =>
             match Toml.parse (Toml.to_string t) {
                 ok t2_owned =>
-                    let t2 : BTreeMap String Toml.Value := (t2_owned) in
+                    let t2 := t2_owned in
                     toml_table_lookup_eq "a" t2 (float 1.5f64)
                     && toml_table_lookup_eq "b" t2 (float (1.0f64 / 0.0f64))
                     && toml_table_lookup_eq "c" t2 (float (0.0f64 - (1.0f64 / 0.0f64))),
@@ -4516,7 +4533,7 @@ def test_round_trip_datetime : Bool :=
         ok t =>
             match Toml.parse (Toml.to_string t) {
                 ok t2_owned =>
-                    let t2 : BTreeMap String Toml.Value := (t2_owned) in
+                    let t2 := t2_owned in
                     toml_table_lookup_eq "odt" t2 (datetime "1979-05-27T07:32:00Z")
                     && toml_table_lookup_eq "ld" t2 (datetime "1979-05-27")
                     && toml_table_lookup_eq "lt" t2 (datetime "07:32:00"),
@@ -4568,7 +4585,7 @@ def test_round_trip_nested_array : Bool :=
 def test_round_trip_dotted_key : Bool :=
     match Toml.parse "a.b = 1\n" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             match Toml.parse (Toml.to_string t) {
                 ok t2 => Toml.table_beq t t2,
                 err _ => false,
@@ -4625,7 +4642,7 @@ def test_parse_single_line_array_trailing_comma : Bool :=
 def test_newline_still_separates_plain_values : Bool :=
     match Toml.parse "a = 1\nb = 2" {
         ok t_owned =>
-            let t : BTreeMap String Toml.Value := (t_owned) in
+            let t := t_owned in
             toml_table_lookup_eq "a" t (integer 1) && toml_table_lookup_eq "b" t (integer 2),
         err _ => false
     }
