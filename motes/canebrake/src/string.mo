@@ -57,7 +57,7 @@ pub instance Copy CbStr {
 /// count, which is why `CbStr` holds a `Buf` and not a `List`.
 pub def CbStr.length (s : CbStr) : I64 :=
     match s {
-        { units } => Buf.length units
+        { units } => Shared.read units (fn buf => Buf.length buf)
     }
 
 /// The code unit at `i`, or `none` when out of range.
@@ -68,9 +68,10 @@ pub def CbStr.length (s : CbStr) : I64 :=
 pub def CbStr.unit_at (s : CbStr) (i : I64) : Option I64 :=
     match s {
         { units } =>
-            if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i (Buf.length units)))
-            then Option.none
-            else Option.some (Buf.get_i64 units i),
+            Shared.read units (fn buf =>
+                if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i (Buf.length buf)))
+                then Option.none
+                else Option.some (Buf.get_i64 buf i)),
     }
 
 // ─── the boundary: UTF-8 text <-> code units ───
@@ -197,9 +198,10 @@ def cb_text_go (units : List I64) (acc : List String) : List String :=
 /// `List.length units` and then `units` again is two uses. See
 /// `cb_chunk_of_words` for the same shape.
 pub def cb_str_new (units : List I64) : CbStr :=
-    let n : I64 := List.length (Clone.clone (Shared.of units)) in
+    let units2 := units in
+    let n : I64 := List.length units2 in
     let buf : Buf I64 := Buf.new_i64_own n in
-    let filled : Buf I64 := cb_str_fill units buf 0i64 in
+    let filled : Buf I64 := cb_str_fill units2 buf 0i64 in
     let s : CbStr := { units := Shared.of filled } in
     s
 
@@ -220,11 +222,13 @@ pub def cb_str_empty : CbStr := cb_str_new List.empty
 /// which is the ungated read surface.
 pub def CbStr.to_units (s : CbStr) : List I64 :=
     match s {
-        { units } => CbStr.units_list units 0i64 (Buf.length units) List.empty
+        { units } => Shared.read units (fn buf =>
+            CbStr.units_list units 0i64 (Buf.length buf) List.empty)
     }
 
 #[terminating]
 def CbStr.units_list (units : Shared (Buf I64)) (i : I64) (n : I64) (acc : List I64)
     : List I64 :=
     if Bool.not (I64.lt i n) then List.reverse acc
-    else CbStr.units_list units (i + 1i64) n (List.cons (Buf.get_i64 units i) acc)
+    else Shared.read units (fn buf =>
+        CbStr.units_list units (i + 1i64) n (List.cons (Buf.get_i64 buf i) acc))

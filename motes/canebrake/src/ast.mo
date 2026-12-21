@@ -702,35 +702,35 @@ pub instance Copy CbScript {
 /// the standard route. The clone is the same pointer for the same reason `Copy`'s
 /// duplicate is -- this tree is immutable and Region-classified.
 pub instance Clone CbExpr {
-    def clone (e : Shared CbExpr) : CbExpr := Shared.get e
+    def clone (e : CbExpr) : Pair CbExpr CbExpr := Pair.pair e e
 }
 
 pub instance Clone CbStmt {
-    def clone (s : Shared CbStmt) : CbStmt := Shared.get s
+    def clone (s : CbStmt) : Pair CbStmt CbStmt := Pair.pair s s
 }
 
 pub instance Clone CbPat {
-    def clone (p : Shared CbPat) : CbPat := Shared.get p
+    def clone (p : CbPat) : Pair CbPat CbPat := Pair.pair p p
 }
 
 pub instance Clone CbBindKind {
-    def clone (k : Shared CbBindKind) : CbBindKind := Shared.get k
+    def clone (k : CbBindKind) : Pair CbBindKind CbBindKind := Pair.pair k k
 }
 
 pub instance Clone CbDeclarator {
-    def clone (d : Shared CbDeclarator) : CbDeclarator := Shared.get d
+    def clone (d : CbDeclarator) : Pair CbDeclarator CbDeclarator := Pair.pair d d
 }
 
 pub instance Clone CbParam {
-    def clone (p : Shared CbParam) : CbParam := Shared.get p
+    def clone (p : CbParam) : Pair CbParam CbParam := Pair.pair p p
 }
 
 pub instance Clone CbProp {
-    def clone (p : Shared CbProp) : CbProp := Shared.get p
+    def clone (p : CbProp) : Pair CbProp CbProp := Pair.pair p p
 }
 
 pub instance Clone CbCase {
-    def clone (c : Shared CbCase) : CbCase := Shared.get c
+    def clone (c : CbCase) : Pair CbCase CbCase := Pair.pair c c
 }
 
 /// `Copy` for the small pairs the PARSER threads through its climb (a precedence and

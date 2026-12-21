@@ -607,11 +607,11 @@ def mutations_at (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
 
 #[terminating]
 def mutations_byte_ok (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
-    match Shared.get bs {
+    Shared.read bs (fn list => match list {
         List.empty => true,
         List.cons b rest =>
             if lex_ok (mutate s i b) then mutations_byte_tail s (Shared.of rest) i else false,
-    }
+    })
 
 #[terminating]
 def mutations_byte_tail (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=

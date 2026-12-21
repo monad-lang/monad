@@ -690,11 +690,11 @@ def cb_eval_named_fn_bind (r : CbRun) (cid : I64) (name : String) (params : List
 
 def cb_named_fn_make (r : CbRun) (cid : I64) (name : String) (params : Shared (List CbParam))
     (body : Shared (List CbStmt)) : CbValue :=
-    cb_named_fn_at r cid name (Shared.get params) (Shared.get body)
+    Shared.read params (fn p => Shared.read body (fn b => cb_named_fn_at r cid name p b))
 
 def cb_named_fn_at (r : CbRun) (cid : I64) (name : String) (params : List CbParam)
     (body : List CbStmt) : CbValue :=
-    let fnv : CbVal := cb_fn_of name (Shared.get (Shared.of params)) (Shared.get (Shared.of body)) cid in
+    let fnv : CbVal := cb_fn_of name (params) (body) cid in
     cb_named_fn_store r cid name fnv
 
 def cb_named_fn_store (r : CbRun) (cid : I64) (name : String) (fnv : CbVal) : CbValue :=
@@ -2039,7 +2039,7 @@ def cb_call_closure_at (r : CbRun) (clo : CbFn) (this_ : CbVal) (args : List CbV
 #[partial]
 def cb_call_closure_parts (r : CbRun) (clo : CbFn) (cid : I64) (body_this : CbVal)
     (args : Shared (List CbVal)) : CbValue :=
-    cb_call_bind_params r clo.params (Shared.get args) cid body_this clo
+    Shared.read args (fn a => cb_call_bind_params r clo.params a cid body_this clo)
 
 #[partial]
 def cb_call_bind_params (r : CbRun) (params : List CbParam) (args : List CbVal) (cid : I64)
@@ -2087,11 +2087,11 @@ def cb_call_run_body (r : CbRun) (cid : I64) (body_this : CbVal) (clo : CbFn) : 
 def cb_call_body_of (r : CbRun) (body : List CbStmt) (cid : I64) (body_this : CbVal) : CbValue :=
     let shared : Shared (List CbStmt) := Shared.of body in
     let caller : I64 := r.var_env in
-    cb_call_body_hoisted (cb_hoist_body r cid (Shared.get shared)) (Shared.get shared) cid body_this
-        caller
+    Shared.read shared (fn b =>
+        cb_call_body_hoisted (cb_hoist_body r cid b) b cid body_this caller)
 
-/// The hoisted body: `Shared.get` twice is how the hoist pass and the walk each take
-/// the list without a `Copy` on `List`.
+/// The hoisted body: one `Shared.read` hands the list to the hoist pass and the walk
+/// each, without a `Copy` on `List`.
 #[partial]
 def cb_call_body_hoisted (r : CbRun) (body : List CbStmt) (cid : I64) (body_this : CbVal)
     (caller : I64) : CbValue :=
@@ -2865,8 +2865,13 @@ def cb_while_continue (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : 
 #[partial]
 def cb_while_continue_named (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
     (mine : Option String) (name : String) : CbFlow :=
-    if cb_loop_is_mine_shared (Shared.of mine) name then cb_while_again r env c b mine
-    else CbFlow.cb_continue (Option.some name) r
+    // `mine` is needed twice -- for the label test and for the loop again -- so it is
+    // cloned into two owners rather than wrapped in a `Shared.of` that would move it.
+    match Clone.clone mine {
+        Pair.pair m_test m_keep =>
+            if cb_loop_is_mine m_test name then cb_while_again r env c b m_keep
+            else CbFlow.cb_continue (Option.some name) r,
+    }
 
 /// A loop's `break`: unlabelled or naming this loop ends it; another label propagates.
 #[partial]
@@ -2918,8 +2923,11 @@ def cb_do_continue (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Opt
 #[partial]
 def cb_do_continue_named (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt)
     (mine : Option String) (name : String) : CbFlow :=
-    if cb_loop_is_mine_shared (Shared.of mine) name then cb_do_test_mine r env c b mine
-    else CbFlow.cb_continue (Option.some name) r
+    match Clone.clone mine {
+        Pair.pair m_test m_keep =>
+            if cb_loop_is_mine m_test name then cb_do_test_mine r env c b m_keep
+            else CbFlow.cb_continue (Option.some name) r,
+    }
 
 #[partial]
 def cb_do_test_mine (r : CbRun) (env : I64) (c : CbExpr) (b : CbStmt) (mine : Option String)
@@ -3138,7 +3146,7 @@ def cb_loop_is_mine (mine : Option String) (name : String) : Bool :=
 /// the answer AND the label has to share one rather than name the binder twice.
 #[terminating]
 def cb_loop_is_mine_shared (mine : Shared (Option String)) (name : String) : Bool :=
-    cb_loop_is_mine (Shared.get mine) name
+    Shared.read mine (fn m => cb_loop_is_mine m name)
 
 #[partial]
 def cb_for_update (r : CbRun) (st : CbForState) : CbFlow :=
@@ -3300,8 +3308,11 @@ def cb_for_in_continue (env : I64) (kind : Option CbBindKind) (target : CbPat)
 def cb_for_in_continue_named (env : I64) (kind : Option CbBindKind) (target : CbPat)
     (rest : List String) (body : CbStmt) (mine : Option String) (name : String) (r : CbRun)
     : CbFlow :=
-    if cb_loop_is_mine_shared (Shared.of mine) name then cb_for_in_walk r env kind target body rest mine
-    else CbFlow.cb_continue (Option.some name) r
+    match Clone.clone mine {
+        Pair.pair m_test m_keep =>
+            if cb_loop_is_mine m_test name then cb_for_in_walk r env kind target body rest m_keep
+            else CbFlow.cb_continue (Option.some name) r,
+    }
 
 /// `for (x of xs)`: over an array's elements, or over a string's code points.
 #[partial]
@@ -3453,8 +3464,11 @@ def cb_for_of_continue (env : I64) (kind : Option CbBindKind) (target : CbPat)
 def cb_for_of_continue_named (env : I64) (kind : Option CbBindKind) (target : CbPat)
     (rest : List CbVal) (body : CbStmt) (mine : Option String) (name : String) (r : CbRun)
     : CbFlow :=
-    if cb_loop_is_mine_shared (Shared.of mine) name then cb_for_of_items r env kind target rest body mine
-    else CbFlow.cb_continue (Option.some name) r
+    match Clone.clone mine {
+        Pair.pair m_test m_keep =>
+            if cb_loop_is_mine m_test name then cb_for_of_items r env kind target rest body m_keep
+            else CbFlow.cb_continue (Option.some name) r,
+    }
 
 // ─── the rest of the builtins ───
 
@@ -3474,9 +3488,13 @@ def cb_string_index_of_at (r : CbRun) (s : CbStr) (needle : String) : CbValue :=
 /// The first index at which `needle` occurs, or `-1`.
 #[terminating]
 def cb_index_of_units (hay : List I64) (needle : List I64) : I64 :=
-    let hn : I64 := List.length (Clone.clone (Shared.of hay)) in
-    let nn : I64 := List.length (Clone.clone (Shared.of needle)) in
-    cb_index_of_go (Shared.of hay) (Shared.of needle) 0i64 hn nn
+    // Both lists go behind ONE handle each: `Shared.of` moves its argument, so the
+    // lengths are read back through the handles instead of measured off the owners.
+    let h : Shared (List I64) := Shared.of hay in
+    let n : Shared (List I64) := Shared.of needle in
+    let hn : I64 := Shared.read h (fn hs => List.length hs) in
+    let nn : I64 := Shared.read n (fn ns => List.length ns) in
+    cb_index_of_go h n 0i64 hn nn
 
 /// The scan: a match at `i` is the answer, a MISS advances to `i + 1`.
 ///
@@ -3505,8 +3523,10 @@ def cb_index_of_go_if (hay : Shared (List I64)) (needle : Shared (List I64)) (i 
 #[terminating]
 def cb_index_of_try (hay : Shared (List I64)) (needle : Shared (List I64)) (i : I64) (hi : I64)
     (ni : I64) : I64 :=
-    cb_index_of_answer hay needle i hi ni
-        (cb_starts_with_units (cb_skip_units (Shared.get hay) i) (Shared.get needle))
+    Shared.read hay (fn h =>
+        Shared.read needle (fn n =>
+            cb_index_of_answer hay needle i hi ni
+                (cb_starts_with_units (cb_skip_units h i) n)))
 
 /// `units` with its first `n` elements dropped.
 #[terminating]
@@ -3531,12 +3551,15 @@ def cb_index_of_answer (hay : Shared (List I64)) (needle : Shared (List I64)) (i
 /// Does `hay` start with `needle`?
 #[terminating]
 def cb_starts_with_units (hay : List I64) (needle : List I64) : Bool :=
-    let h := Shared.of hay in
-    let n := Shared.of needle in
-    match needle {
-        List.empty => true,
-        List.cons first rest => cb_starts_step (Shared.get h) first rest n,
-    }
+    // Both lists go behind one handle each; the match runs on the payload `Shared.read`
+    // hands back, because `Shared.of` has already moved the owners into the cells.
+    let h : Shared (List I64) := Shared.of hay in
+    let n : Shared (List I64) := Shared.of needle in
+    Shared.read n (fn nd =>
+        match nd {
+            List.empty => true,
+            List.cons first rest => Shared.read h (fn hh => cb_starts_step hh first rest n),
+        })
 
 /// Align the first unit, then compare the tails.
 #[terminating]
@@ -3544,7 +3567,7 @@ def cb_starts_step (hay : List I64) (first : I64) (rest : List I64) (n : Shared 
     : Bool :=
     match hay {
         List.empty => false,
-        List.cons h more => cb_starts_next (Shared.get n) h more first rest,
+        List.cons h more => Shared.read n (fn nn => cb_starts_next nn h more first rest),
     }
 
 /// A mismatch ends it; a match continues on the tails.

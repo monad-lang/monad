@@ -159,13 +159,16 @@ instance Copy CbProtoIds {
 }
 
 def cb_ids_of (ids : List I64) : CbProtoIds :=
+    // ONE handle for all eleven reads: `Shared.of` moves its argument, so the list is
+    // wrapped once here rather than at each `cb_nth` call.
+    let shared : Shared (List I64) := Shared.of ids in
     let p : CbProtoIds :=
-        { arr := cb_nth (Shared.of ids) 0i64, fnp := cb_nth (Shared.of ids) 1i64,
-            str := cb_nth (Shared.of ids) 2i64, num := cb_nth (Shared.of ids) 3i64,
-            err := cb_nth (Shared.of ids) 4i64, terr := cb_nth (Shared.of ids) 5i64,
-            rerr := cb_nth (Shared.of ids) 6i64, serr := cb_nth (Shared.of ids) 7i64,
-            referr := cb_nth (Shared.of ids) 8i64, console := cb_nth (Shared.of ids) 9i64,
-            math := cb_nth (Shared.of ids) 10i64 } in
+        { arr := cb_nth shared 0i64, fnp := cb_nth shared 1i64,
+            str := cb_nth shared 2i64, num := cb_nth shared 3i64,
+            err := cb_nth shared 4i64, terr := cb_nth shared 5i64,
+            rerr := cb_nth shared 6i64, serr := cb_nth shared 7i64,
+            referr := cb_nth shared 8i64, console := cb_nth shared 9i64,
+            math := cb_nth shared 10i64 } in
     p
 
 /// Allocate `n` objects, each with `parent`, answering the ids in order.
@@ -183,13 +186,13 @@ def cb_alloc_go (s : CbStore) (parent : I64) (n : I64) (acc : List I64)
         }
 
 /// The `i`th id, or `-1`. The list arrives SHARED because a call site reads eleven
-/// of these and `List` has no `Copy` instance: `Shared.of` at each read is the
-/// sanctioned route for "inspect a value you are not consuming" (AGENTS.md's
-/// affine quick reference). Ids are read only while the realm is built, so the
-/// linear scan inside is not on a hot path.
+/// of these and `List` has no `Copy` instance: the caller wraps it once with `Shared.of`
+/// and every read goes through `Shared.read` -- "inspect a value you are not consuming"
+/// (AGENTS.md's affine quick reference). Ids are read only while the realm is built, so
+/// the linear scan inside is not on a hot path.
 #[terminating]
 def cb_nth (ids : Shared (List I64)) (i : I64) : I64 :=
-    cb_nth_go (Shared.get ids) i
+    Shared.read ids (fn list => cb_nth_go list i)
 
 #[terminating]
 def cb_nth_go (ids : List I64) (i : I64) : I64 :=

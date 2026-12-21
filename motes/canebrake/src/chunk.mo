@@ -44,16 +44,17 @@ pub def CbChunk.registers (c : CbChunk) : I64 := c.registers
 /// How many words the stream holds.
 pub def CbChunk.length (c : CbChunk) : I64 :=
     match c {
-        { code, .. } => Buf.length code
+        { code, .. } => Shared.read code (fn buf => Buf.length buf)
     }
 
 /// The word at `pc`, or `none` past the end.
 pub def CbChunk.word_at (c : CbChunk) (pc : I64) : Option I64 :=
     match c {
         { code, .. } =>
-            if Bool.or (I64.lt pc 0i64) (Bool.not (I64.lt pc (Buf.length code)))
-            then Option.none
-            else Option.some (Buf.get_i64 code pc),
+            Shared.read code (fn buf =>
+                if Bool.or (I64.lt pc 0i64) (Bool.not (I64.lt pc (Buf.length buf)))
+                then Option.none
+                else Option.some (Buf.get_i64 buf pc)),
     }
 
 /// Build a chunk from a word list: the one place a chunk's buffer is written.
@@ -64,9 +65,10 @@ pub def CbChunk.word_at (c : CbChunk) (pc : I64) : Option I64 :=
 /// affine quick reference). Cloning a `List I64` copies the spine, so this
 /// is O(n) in the cell count either way -- and the fill below is O(n) too.
 pub def cb_chunk_of_words (words : List I64) (registers : I64) : CbChunk :=
-    let n : I64 := List.length (Clone.clone (Shared.of words)) in
+    let words2 := words in
+    let n : I64 := List.length words2 in
     let buf : Buf I64 := Buf.new_i64_own n in
-    let filled : Buf I64 := cb_chunk_fill words buf 0i64 in
+    let filled : Buf I64 := cb_chunk_fill words2 buf 0i64 in
     let c : CbChunk := { code := Shared.of filled, registers := registers } in
     c
 

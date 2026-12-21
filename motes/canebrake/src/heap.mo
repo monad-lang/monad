@@ -72,7 +72,7 @@ pub instance Copy (Pair I64 CbCell) {
 }
 
 pub instance Clone (Pair I64 CbCell) {
-    def clone (p : Shared (Pair I64 CbCell)) : Pair I64 CbCell := Shared.get p
+    def clone (p : Pair I64 CbCell) : Pair (Pair I64 CbCell) (Pair I64 CbCell) := Pair.pair p p
 }
 
 pub instance Copy (List (Pair I64 CbCell)) {

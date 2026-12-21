@@ -609,11 +609,11 @@ def mutations_at (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
 
 #[terminating]
 def mutations_byte_ok (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
-    match Shared.get bs {
+    Shared.read bs (fn list => match list {
         List.empty => true,
         List.cons b rest =>
             if answers (mutate s i b) then mutations_byte_tail s (Shared.of rest) i else false,
-    }
+    })
 
 #[terminating]
 def mutations_byte_tail (s : String) (bs : Shared (List U8)) (i : I64) : Bool :=
@@ -656,7 +656,7 @@ def failure_of (e : CbError) (len : I64) : Bool :=
     failure_shared (Shared.of e) len
 
 def failure_shared (e : Shared CbError) (len : I64) : Bool :=
-    failure_parts (CbError.span (Shared.get e)) (CbError.exit_code (Shared.get e)) len
+    Shared.read e (fn err => failure_parts (CbError.span err) (CbError.exit_code err) len)
 
 def failure_parts (span : CbSpan) (code : I64) (len : I64) : Bool :=
     Bool.and (span_ok span len) (Bool.or (I64.beq code 3i64) (I64.beq code 7i64))

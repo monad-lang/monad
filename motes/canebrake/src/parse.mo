@@ -1663,8 +1663,9 @@ def cb_object_after (acc : List CbProp) (p : CbP) : ExStep :=
 /// are then moved into the node, so `acc` is named once each.
 #[terminating]
 def cb_object_after_close (acc : List CbProp) (p : CbP) : ExStep :=
-    let start := cb_span_of_props (Clone.clone (Shared.of acc)) p in
-    cb_object_closed start acc p
+    let acc2 := acc in
+    let start := cb_span_of_props acc2 p in
+    cb_object_closed start acc2 p
 
 /// The start of an object, recovered from its first property: an object literal is
 /// only closed after at least one property here, so the list is never empty.
@@ -1919,10 +1920,11 @@ def cb_stmt_var_check (kind : CbBindKind) (at : CbSpan) (decls : List CbDeclarat
 #[terminating]
 def cb_var_check_shared (kind : CbBindKind) (at : CbSpan) (decls : Shared (List CbDeclarator))
     (p : CbP) : StmtStep :=
-    match cb_duplicate_decl kind (Shared.get decls) List.empty {
-        Option.some e => StmtStep.stmt_err e,
-        Option.none => cb_stmt_var_semi kind at (Shared.get decls) p,
-    }
+    Shared.read decls (fn d =>
+        match cb_duplicate_decl kind d List.empty {
+            Option.some e => StmtStep.stmt_err e,
+            Option.none => Shared.read decls (fn d2 => cb_stmt_var_semi kind at d2 p),
+        })
 
 #[terminating]
 def cb_stmt_var_semi (kind : CbBindKind) (at : CbSpan) (decls : List CbDeclarator)
@@ -2022,10 +2024,15 @@ def cb_find_dup_one (d : CbDeclarator) (rest : List CbDeclarator) (seen : List S
 #[terminating]
 def cb_find_dup_name (name : String) (rest : List CbDeclarator) (span : CbSpan)
     (seen : List String) : Option CbError :=
-    if cb_name_member name seen then
-        Option.some (cb_parse_error span
-            (String.concat "`" (String.concat name "` is declared more than once in this block")))
-    else cb_find_dup rest (List.cons name (Clone.clone (Shared.of seen)))
+    // `seen` is needed twice -- for the membership test and for the extended list -- so
+    // it is cloned into two owners (`Shared.of` would move it).
+    match Clone.clone seen {
+        Pair.pair s_test s_keep =>
+            if cb_name_member name s_test then
+                Option.some (cb_parse_error span
+                    (String.concat "`" (String.concat name "` is declared more than once in this block")))
+            else cb_find_dup rest (List.cons name s_keep),
+    }
 
 #[terminating]
 def cb_name_member (name : String) (seen : List String) : Bool :=
@@ -2677,10 +2684,11 @@ def cb_for_classic_decls (at : CbSpan) (kind : CbBindKind) (decls : List CbDecla
 #[terminating]
 def cb_for_classic_dup (kind : CbBindKind) (at : CbSpan)
     (decls : Shared (List CbDeclarator)) (p : CbP) : StmtStep :=
-    match cb_duplicate_decl kind (Shared.get decls) List.empty {
-        Option.some e => StmtStep.stmt_err e,
-        Option.none => cb_for_classic_dup_ok at kind (Shared.get decls) p,
-    }
+    Shared.read decls (fn d =>
+        match cb_duplicate_decl kind d List.empty {
+            Option.some e => StmtStep.stmt_err e,
+            Option.none => Shared.read decls (fn d2 => cb_for_classic_dup_ok at kind d2 p),
+        })
 
 #[terminating]
 def cb_for_classic_dup_ok (at : CbSpan) (kind : CbBindKind) (decls : List CbDeclarator)
@@ -2905,7 +2913,14 @@ def cb_parse_program (p : CbP) (acc : List CbStmt) : Result CbError CbScript :=
 
 /// The script, with its strictness from the directive prologue.
 def cb_program_done (body : List CbStmt) : Result CbError CbScript :=
-    cb_program_of body (cb_script_span_shared (Shared.of body)) (cb_script_strict_shared (Shared.of body))
+    // `body` is needed three times -- for the script, the span and the strictness -- so
+    // it is cloned into two owners: one for the struct, one behind a single handle the
+    // two readers share (`Shared.of` moves its argument, so it cannot be wrapped per read).
+    match Clone.clone body {
+        Pair.pair b_struct b_reads =>
+            let shared : Shared (List CbStmt) := Shared.of b_reads in
+            cb_program_of b_struct (cb_script_span_shared shared) (cb_script_strict_shared shared),
+    }
 
 def cb_program_of (body : List CbStmt) (span : CbSpan) (strict : Bool) : Result CbError CbScript :=
     let script : CbScript := { body := body, span := span, strict := strict } in
@@ -2913,11 +2928,11 @@ def cb_program_of (body : List CbStmt) (span : CbSpan) (strict : Bool) : Result 
 
 #[terminating]
 def cb_script_span_shared (body : Shared (List CbStmt)) : CbSpan :=
-    cb_script_span (Shared.get body)
+    Shared.read body (fn b => cb_script_span b)
 
 #[terminating]
 def cb_script_strict_shared (body : Shared (List CbStmt)) : Bool :=
-    cb_script_strict (Shared.get body)
+    Shared.read body (fn b => cb_script_strict b)
 
 /// The span a program covers: its first statement's start to its last one's end.
 #[terminating]

@@ -43,7 +43,7 @@ pub def cb_src_of_text (text : String) : CbSrc :=
 /// uses (see `cb_chunk_of_words` for the same shape).
 def cb_src_with_buf (b : Buf U8) : CbSrc :=
     let shared : Shared (Buf U8) := Shared.of b in
-    let n : I64 := Buf.length shared in
+    let n : I64 := Shared.read shared (fn buf => Buf.length buf) in
     let s : CbSrc := { bytes := shared, len := n } in
     s
 
@@ -57,7 +57,7 @@ pub def CbSrc.byte_at (s : CbSrc) (i : I64) : Option U8 :=
         { bytes, len } =>
             if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i len))
             then Option.none
-            else Option.some (Buf.get_u8 bytes i),
+            else Option.some (Shared.read bytes (fn buf => Buf.get_u8 buf i)),
     }
 
 /// The byte at `i`, or 0 past the end.
@@ -70,7 +70,7 @@ pub def CbSrc.at (s : CbSrc) (i : I64) : U8 :=
     match s {
         { bytes, len } =>
             if Bool.or (I64.lt i 0i64) (Bool.not (I64.lt i len)) then 0u8
-            else Buf.get_u8 bytes i,
+            else Shared.read bytes (fn buf => Buf.get_u8 buf i),
     }
 
 /// Whether `i` is inside the source.
@@ -98,7 +98,8 @@ def CbSrc.clamp (i : I64) (len : I64) : I64 :=
 #[terminating]
 def CbSrc.text_go (b : Shared (Buf U8)) (i : I64) (end : I64) (acc : List U8) : String :=
     if Bool.not (I64.lt i end) then String.from_list (List.reverse acc)
-    else CbSrc.text_go b (i + 1i64) end (List.cons (Buf.get_u8 b i) acc)
+    else Shared.read b (fn buf =>
+        CbSrc.text_go b (i + 1i64) end (List.cons (Buf.get_u8 buf i) acc))
 
 /// The byte `b`'s ASCII view, or `none` when it is not ASCII. For keyword and
 /// punctuator comparison, which is ASCII by definition.
