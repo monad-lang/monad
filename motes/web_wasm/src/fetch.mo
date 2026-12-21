@@ -50,16 +50,17 @@ pub def Fetch.read (r : RequestId) (max : I64) : IO String := IO.mk (fetch_read_
 ///
 /// The buffer is the caller's: free it with `ByteBuf.free` when done
 /// (`Audio.decode` reads it and does not keep it).
-pub def Fetch.get_bytes (r : Shared RequestId) : IO (Option ByteBuf) := do {
-    let state <- Fetch.poll (r);
+pub def Fetch.get_bytes (r : RequestId) : IO (Option ByteBuf) := do {
+    let request := r;
+    let state <- Fetch.poll request;
     if Bool.not (I64.beq state 1i64) then IO.pure Option.none
     else do {
-        let n <- IO.mk (fetch_len_raw (r));
+        let n <- IO.mk (fetch_len_raw request);
         if Bool.not (I64.gt n 0i64) then IO.pure Option.none
         else do {
             let buf <- ByteBuf.alloc n;
             let sb := buf;
-            let _ <- IO.mk (fetch_read_bytes_raw (r) (sb));
+            let _ <- IO.mk (fetch_read_bytes_raw request sb);
             IO.pure (Option.some (sb))
         }
     }

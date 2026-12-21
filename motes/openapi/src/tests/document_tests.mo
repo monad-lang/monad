@@ -113,10 +113,8 @@ def test_same_path_shares_a_path_item : Bool :=
     match Openapi.to_string api_info both components {
         Result.err _ => false,
         Result.ok s =>
-            let sh := Shared.of s in
-            let text := Shared.get sh in
-            String.contains text "\"/things\":{\"get\":"
-                && String.contains text "},\"post\":{\"description\":\"\",\"operationId\":\"createThing\""
+            String.contains s "\"/things\":{\"get\":"
+                && String.contains s "},\"post\":{\"description\":\"\",\"operationId\":\"createThing\""
     }
 
 /// Two runs are byte-identical: the committed file cannot drift on its own.

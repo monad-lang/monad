@@ -15,7 +15,7 @@ use std::map {HashMap}
 use oak::typed {Oak.Node, Oak.Attr, Oak.of_html}
 use xml_html::html {Html.Node}
 use trunk::command {Command}
-use trunk::program {Program, Program.with_subs}
+use trunk::program {Program, Program.program}
 use oak::command {OakCmd}
 use oak::events {Html.on, Html.on_click, Subscription, Subscription.animation_frame_msg}
 use oak::elements {
@@ -340,15 +340,15 @@ def fetch_source (m : Trellis.Model) (cmd : Command Trellis.Effect Trellis.Msg O
 def max_source_lines : I64 := 400
 
 /// Lines `from`..`to` (1-based, inclusive) of `text`, at most `limit`.
-struct Slice {
+struct SourceSlice {
     at : I64,
     kept : List String,
     more : I64,
 }
 
-def slice_lines (lines : List String) (from : I64) (to : I64) (limit : I64) : Slice :=
-    let st0 : Slice := { at := 1, kept := List.empty, more := 0 } in
-    let done : Slice := Seq.fold (fn (st : Slice) (line : String) =>
+def slice_lines (lines : List String) (from : I64) (to : I64) (limit : I64) : SourceSlice :=
+    let st0 : SourceSlice := { at := 1, kept := List.empty, more := 0 } in
+    let done : SourceSlice := Seq.fold (fn (st : SourceSlice) (line : String) =>
         let n : I64 := st.at in
         if n < from || n > to then { st with at := n + 1 }
         else if n - from >= limit then { st with at := n + 1, more := st.more + 1 }
@@ -369,7 +369,7 @@ def with_code (m : Trellis.Model) : Trellis.Model :=
                 Option.none => { m with code := List.empty, code_from := d.line, code_more := 0 },
                 Option.some lines =>
                     let to : I64 := if d.end_line < d.line then d.line else d.end_line in
-                    let s : Slice := slice_lines lines d.line to max_source_lines in
+                    let s : SourceSlice := slice_lines lines d.line to max_source_lines in
                     { m with code := Seq.map code_line s.kept, code_from := d.line, code_more := s.more },
             },
     }
@@ -805,7 +805,7 @@ def shell (m : Trellis.Model) : Oak.Node Trellis.Msg :=
 pub def Trellis.program (url : String)
     : Program Trellis.Model Trellis.Msg Trellis.Effect (Oak.Node Trellis.Msg)
         (Subscription Trellis.Msg) OakCmd :=
-    Program.with_subs (Trellis.Model.initial url) Trellis.update Trellis.view Trellis.subscriptions
+    Program.program (Trellis.Model.initial url) Trellis.update Trellis.view Trellis.subscriptions
 
 /// The app's own styles: layout of the main area and the search results,
 /// on top of `Ui.css_all`. Variables only, like oak_ui's sheet.

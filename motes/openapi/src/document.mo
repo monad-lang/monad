@@ -85,11 +85,12 @@ pub def Openapi.document_of (info : Openapi.Info) (endpoints : List Openapi.Endp
 /// Every problem with `endpoints`, in declaration order. Empty means clean.
 pub def Openapi.problems (endpoints : List Openapi.Endpoint) : List String :=
     let sh := Shared.of endpoints in
-    List.append
-        (List.append
-            (Openapi.duplicate_ids (Shared.get sh))
-            (List.filter_map Openapi.path_problem (Shared.get sh)))
-        (Openapi.duplicate_routes (Shared.get sh))
+    Shared.read sh (fn eps =>
+        List.append
+            (List.append
+                (Openapi.duplicate_ids eps)
+                (List.filter_map Openapi.path_problem eps))
+            (Openapi.duplicate_routes eps))
 
 /// `operationId`s declared twice. Reported once per repeated id, naming both
 /// paths so the fix is obvious.
@@ -101,18 +102,18 @@ def Openapi.dup_ids_go (rest : List Openapi.Endpoint) (all : Shared (List Openap
     match rest {
         List.empty => List.reverse seen,
         List.cons e tail =>
-            Openapi.dup_ids_step all tail seen e (Openapi.count_id e.operation_id (Shared.get all)),
+            Shared.read all (fn eps => Openapi.dup_ids_step all tail seen e (Openapi.count_id e.operation_id eps)),
     }
 
 #[partial]
 def Openapi.dup_ids_step (all : Shared (List Openapi.Endpoint)) (tail : List Openapi.Endpoint) (seen : List String) (e : Openapi.Endpoint) (n : I64) : List String :=
-    let sh := Shared.of seen in
+    let seen2 := seen in
     if I64.gt n 1
     then
-        if List.contains_by String.beq e.operation_id (Shared.get sh)
-        then Openapi.dup_ids_go tail all seen
-        else Openapi.dup_ids_go tail all (List.cons e.operation_id (Shared.get sh))
-    else Openapi.dup_ids_go tail all (Shared.get sh)
+        if List.contains_by String.beq e.operation_id seen2
+        then Openapi.dup_ids_go tail all seen2
+        else Openapi.dup_ids_go tail all (List.cons e.operation_id seen2)
+    else Openapi.dup_ids_go tail all seen2
 
 def Openapi.count_id (id : String) (endpoints : List Openapi.Endpoint) : I64 :=
     Openapi.count_id_go id endpoints 0
@@ -165,19 +166,19 @@ def Openapi.dup_routes_go (rest : List Openapi.Endpoint) (all : Shared (List Ope
     match rest {
         List.empty => List.reverse seen,
         List.cons e tail =>
-            Openapi.dup_routes_step all tail seen (Openapi.route_key e) (Openapi.count_route e (Shared.get all))
+            Shared.read all (fn eps => Openapi.dup_routes_step all tail seen (Openapi.route_key e) (Openapi.count_route e eps))
     }
 
 #[partial]
 def Openapi.dup_routes_step (all : Shared (List Openapi.Endpoint)) (tail : List Openapi.Endpoint) (seen : List String) (key : String) (n : I64) : List String :=
-    let sh := Shared.of seen in
+    let seen2 := seen in
     if I64.gt n 1
     then
-        if List.contains_by String.beq key (Shared.get sh)
-        then Openapi.dup_routes_go tail all seen
+        if List.contains_by String.beq key seen2
+        then Openapi.dup_routes_go tail all seen2
         else Openapi.dup_routes_go tail all
-            (List.cons (String.concat "two endpoints on the same method and path: " key) (Shared.get sh))
-    else Openapi.dup_routes_go tail all (Shared.get sh)
+            (List.cons (String.concat "two endpoints on the same method and path: " key) seen2)
+    else Openapi.dup_routes_go tail all seen2
 
 def Openapi.route_key (e : Openapi.Endpoint) : String :=
     String.concat (Wire.method_str e.method) (String.concat " " e.path)
@@ -221,13 +222,12 @@ pub def Openapi.path_template (path : String) : String :=
 /// here; `segments` is still owned by this call, so the tail is copied out
 /// with `Clone.clone` rather than leaked as a view.
 pub def Openapi.drop_leading_empty (segments : List String) : List String :=
-    let sh := Shared.of segments in
-    match Shared.get sh {
+    match segments {
         List.empty => List.empty,
         List.cons s rest =>
             if String.is_empty s
-            then Clone.clone (Shared.of rest)
-            else Clone.clone (Shared.of (Shared.get sh)),
+            then rest
+            else segments,
     }
 
 /// Join segments with a single `/` between each, keeping every piece
@@ -310,7 +310,8 @@ def Openapi.tags_json (endpoints : List Openapi.Endpoint) : Json :=
 /// this groups first and renders second.
 def Openapi.paths_json (endpoints : List Openapi.Endpoint) : Json :=
     let sh := Shared.of endpoints in
-    Json.make_object (Openapi.paths_map sh (Openapi.path_keys (Shared.get sh)) BTreeMap.empty)
+    Shared.read sh (fn eps =>
+        Json.make_object (Openapi.paths_map sh (Openapi.path_keys eps) BTreeMap.empty))
 
 /// Every distinct templated path, sorted, in first-declaration order per path.
 def Openapi.path_keys (endpoints : List Openapi.Endpoint) : List String :=
@@ -323,7 +324,7 @@ def Openapi.paths_map (endpoints : Shared (List Openapi.Endpoint)) (keys : List 
         List.empty => acc,
         List.cons k rest =>
             Openapi.paths_map endpoints rest
-                (Map.insert k (Openapi.path_item_json (Shared.get endpoints) k) acc),
+                (Shared.read endpoints (fn eps => Map.insert k (Openapi.path_item_json eps k) acc)),
     }
 
 /// The methods documented on one path, in declaration order.
@@ -371,8 +372,7 @@ def Openapi.param_json (p : Openapi.Param) : Json :=
     ]
 
 def Openapi.request_body_json (body : Option Openapi.BodySpec) : Json :=
-    let sh := Shared.of body in
-    match Shared.get sh {
+    match body {
         Option.none => Json.make_null,
         Option.some b => Openapi.body_content_json b,
     }

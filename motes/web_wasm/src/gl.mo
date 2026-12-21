@@ -35,7 +35,7 @@ use lib::ffi {
     gl_uniform_matrix_raw, gl_tex_image_pixels_raw, gl_tex_image_depth_raw,
     gl_framebuffer_texture_raw, gl_state_f_raw,
 }
-use std::buf {Buf, Buf.new_f32, Buf.new_i32, Buf.new_u8, Buf.set_f32, Buf.set_i32, Buf.set_u8}
+use std::buf {Buf, Buf.new_f32, Buf.new_i32, Buf.new_u8, Buf.set_f32_own, Buf.set_i32_own, Buf.set_u8_own}
 
 // ─── Handles ─────────────────────────────────────────────────────────
 
@@ -780,8 +780,8 @@ pub def GlImage.size (img : GlImage) : IO (Pair I64 I64) := do {
 
 // ─── Bulk uploads (`std::buf`) ───────────────────────────────────────
 //
-// Each takes the buffer as a `Shared` read handle and unwraps it with
-// `Shared.get` before the extern: an extern handed a `Shared` would get the
+// Each takes the buffer as a `Shared` read handle and reads it with
+// `Shared.read` before the extern: an extern handed a `Shared` would get the
 // box, not the buffer. The result is false when the runtime refused the
 // buffer (wrong element kind, or shorter than the call needs) or the host
 // did not know the context or uniform.
@@ -791,30 +791,31 @@ def accepted (r : I64) : IO Bool := IO.pure (I64.beq r 1)
 /// `bufferData` of a `Buf F32` into the buffer bound at `target`.
 pub def Gl.buffer_data_f32 (ctx : GlContext) (target : GlBufferTarget) (data : Shared (Buf F32))
     (usage : GlUsage) : IO Bool := do {
-    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 0 (GlUsage.code usage)
-        (data));
+    let r <- Shared.read data (fn buf => IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target)
+        0 (GlUsage.code usage) buf));
     accepted r
 }
 
 /// `bufferData` of a `Buf I32`: element indices for `draw_elements`.
 pub def Gl.buffer_data_i32 (ctx : GlContext) (target : GlBufferTarget) (data : Shared (Buf I32))
     (usage : GlUsage) : IO Bool := do {
-    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 0 (GlUsage.code usage)
-        (data));
+    let r <- Shared.read data (fn buf => IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target)
+        0 (GlUsage.code usage) buf));
     accepted r
 }
 
 /// `bufferSubData`: overwrite the bound buffer from byte `offset` on.
 pub def Gl.buffer_sub_data_f32 (ctx : GlContext) (target : GlBufferTarget) (offset : I64)
     (data : Shared (Buf F32)) : IO Bool := do {
-    let r <- IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 1 offset (data));
+    let r <- Shared.read data (fn buf =>
+        IO.mk (gl_buffer_data_raw ctx.id (GlBufferTarget.code target) 1 offset buf));
     accepted r
 }
 
 /// `uniformMatrix4fv` from the first 16 elements of `m`, column-major (the
 /// GL convention; WebGL has no transpose). False when `m` has fewer.
 pub def Gl.uniform_matrix4 (ctx : GlContext) (u : GlUniform) (m : Shared (Buf F32)) : IO Bool := do {
-    let r <- IO.mk (gl_uniform_matrix_raw ctx.id u.id 4 (m));
+    let r <- Shared.read m (fn buf => IO.mk (gl_uniform_matrix_raw ctx.id u.id 4 buf));
     accepted r
 }
 
@@ -822,62 +823,56 @@ pub def Gl.uniform_matrix4 (ctx : GlContext) (u : GlUniform) (m : Shared (Buf F3
 /// texture. False when `pixels` holds fewer than `w * h * 4` bytes.
 pub def Gl.tex_image_rgba (ctx : GlContext) (target : GlTextureTarget) (w : I64) (h : I64)
     (pixels : Shared (Buf U8)) : IO Bool := do {
-    let r <- IO.mk (gl_tex_image_pixels_raw ctx.id (GlTextureTarget.code target) w h
-        (pixels));
+    let r <- Shared.read pixels (fn buf =>
+        IO.mk (gl_tex_image_pixels_raw ctx.id (GlTextureTarget.code target) w h buf));
     accepted r
 }
 
 // ─── Packing lists into buffers ──────────────────────────────────────
 //
-// The buffer is written under `IO` through a `Shared` handle and returned
-// at the end, the shape `std::buf`'s own `from_list_f32` uses: naming a
-// bare `Buf` twice is the double use the affine rule refuses.
+// The buffer is threaded through pure `Buf.set_*_own` calls and returned at
+// the end, the shape `std::buf`'s own `from_list_f32` uses. A bare alias lets
+// each input list be measured and then walked without a `Shared` wrapper.
 
 /// `List F64` -> `Buf F32`, each value rounded by `F64.to_f32`: vertex or
 /// matrix data computed in F64, packed for the GPU.
 pub def Gl.f32_buf (xs : List F64) : IO (Buf F32) := do {
-    let n := List.length ((xs));
+    let walked := xs;
+    let n := List.length walked;
     let b <- Buf.new_f32 n;
-    fill_f32 (b) 0 xs
+    fill_f32 b 0 walked
 }
 
-def fill_f32 (bs : Shared (Buf F32)) (i : I64) (rest : List F64) : IO (Buf F32) :=
+def fill_f32 (bs : Buf F32) (i : I64) (rest : List F64) : IO (Buf F32) :=
     match rest {
-        List.empty => IO.pure (bs),
-        List.cons x more => do {
-            let _w <- Buf.set_f32 (bs) i (F64.to_f32 x);
-            fill_f32 bs (i + 1) more
-        },
+        List.empty => IO.pure bs,
+        List.cons x more => fill_f32 (Buf.set_f32_own bs i (F64.to_f32 x)) (i + 1) more,
     }
 
 /// `List I64` -> `Buf I32` (each value truncated to 32 bits): indices.
 pub def Gl.i32_buf (xs : List I64) : IO (Buf I32) := do {
-    let n := List.length ((xs));
+    let walked := xs;
+    let n := List.length walked;
     let b <- Buf.new_i32 n;
-    fill_i32 (b) 0 xs
+    fill_i32 b 0 walked
 }
 
-def fill_i32 (bs : Shared (Buf I32)) (i : I64) (rest : List I64) : IO (Buf I32) :=
+def fill_i32 (bs : Buf I32) (i : I64) (rest : List I64) : IO (Buf I32) :=
     match rest {
-        List.empty => IO.pure (bs),
-        List.cons x more => do {
-            let _w <- Buf.set_i32 (bs) i (I64.to_i32 x);
-            fill_i32 bs (i + 1) more
-        },
+        List.empty => IO.pure bs,
+        List.cons x more => fill_i32 (Buf.set_i32_own bs i (I64.to_i32 x)) (i + 1) more,
     }
 
 /// `List I64` -> `Buf U8` (each value masked to a byte): RGBA texels.
 pub def Gl.u8_buf (xs : List I64) : IO (Buf U8) := do {
-    let n := List.length ((xs));
+    let walked := xs;
+    let n := List.length walked;
     let b <- Buf.new_u8 n;
-    fill_u8 (b) 0 xs
+    fill_u8 b 0 walked
 }
 
-def fill_u8 (bs : Shared (Buf U8)) (i : I64) (rest : List I64) : IO (Buf U8) :=
+def fill_u8 (bs : Buf U8) (i : I64) (rest : List I64) : IO (Buf U8) :=
     match rest {
-        List.empty => IO.pure (bs),
-        List.cons x more => do {
-            let _w <- Buf.set_u8 (bs) i (U32.to_u8 (I64.to_u32 x));
-            fill_u8 bs (i + 1) more
-        },
+        List.empty => IO.pure bs,
+        List.cons x more => fill_u8 (Buf.set_u8_own bs i (U32.to_u8 (I64.to_u32 x))) (i + 1) more,
     }

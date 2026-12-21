@@ -183,7 +183,8 @@ pub def Audio.noise (c : AudioCtx) (gain : F64) (duration_ms : I64)
 pub def Audio.play_pcm (c : AudioCtx) (frames : Shared (Buf F32)) (sample_rate : I64)
     (gain : F64) : IO AudioNode :=
     do {
-        let id <- IO.mk (audio_play_pcm_raw c.id (frames) sample_rate gain);
+        let id <- Shared.read frames
+            (fn buf => IO.mk (audio_play_pcm_raw c.id buf sample_rate gain));
         IO.pure { id := id : AudioNode }
     }
 

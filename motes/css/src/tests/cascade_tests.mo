@@ -515,5 +515,5 @@ def corpus_sheet_agrees (oak : OakSheet) : Bool :=
             let h := Shared.of s in
             let div : CssElement := CssElement.with_attr (CssElement.of "div") "class" "oak-btn" in
             let btn : CssElement := CssElement.with_prev (CssElement.of "button") div in
-            Bool.and (paths_agree (Shared.get h) div) (paths_agree (Shared.get h) btn)
+            Bool.and (Shared.read h (fn s => paths_agree s div)) (Shared.read h (fn s => paths_agree s btn))
     }
