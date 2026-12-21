@@ -8,7 +8,7 @@
 /// `zlib_stored` is the seam: a future fixed/dynamic-Huffman encoder replaces
 /// the block writer while keeping the signature. The inflater already accepts
 /// those streams, so a better encoder needs no decoder change.
-use std::buf {Buf, Buf.get_u8, Buf.new_u8, Buf.set_u8}
+use std::buf {Buf, Buf.get_u8, Buf.new_u8, Buf.set_u8_own}
 use lib::crc {adler32_buf}
 
 /// The largest raw payload a single stored block may hold.
@@ -32,58 +32,65 @@ def low_byte (v : I64) : I64 := I64.and v 0xFFi64
 def high_byte (v : I64) : I64 := I64.and (I64.div v 256i64) 0xFFi64
 
 /// `raw[0..n)` as a zlib stream.
+///
+/// The output buffer is built by threading the owned handle through
+/// `Buf.set_u8_own` -- a write through a `Shared` view is untypeable under the
+/// View/MutView rules -- and wrapped in `Shared.of` once at the end, so the
+/// public signature is unchanged.
 pub def zlib_stored (raw : Shared (Buf U8)) (n : I64) : IO (Shared (Buf U8)) := do {
     let size : I64 := zlib_stored_size n;
     let out <- Buf.new_u8 size;
-    let s := out;
-    let _ <- Buf.set_u8 (s) 0i64 0x78u8;
-    let _ <- Buf.set_u8 (s) 1i64 0x01u8;
+    let s1 := Buf.set_u8_own out 0i64 0x78u8;
+    let s2 := Buf.set_u8_own s1 1i64 0x01u8;
     let blocks : I64 := stored_block_count n;
-    let _ <- write_blocks s raw n blocks 0i64 2i64;
+    let s3 <- write_blocks s2 raw n blocks 0i64 2i64;
     let adler : U32 := adler32_buf raw 0i64 n;
     let base : I64 := I64.sub size 4i64;
-    let _ <- Buf.set_u8 (s) base (byte_of (U32.to_i64 (U32.shr adler 24u32)));
-    let _ <- Buf.set_u8 (s) (I64.add base 1i64)
+    let s4 := Buf.set_u8_own s3 base (byte_of (U32.to_i64 (U32.shr adler 24u32)));
+    let s5 := Buf.set_u8_own s4 (I64.add base 1i64)
         (byte_of (U32.to_i64 (U32.shr adler 16u32)));
-    let _ <- Buf.set_u8 (s) (I64.add base 2i64)
+    let s6 := Buf.set_u8_own s5 (I64.add base 2i64)
         (byte_of (U32.to_i64 (U32.shr adler 8u32)));
-    let _ <- Buf.set_u8 (s) (I64.add base 3i64) (byte_of (U32.to_i64 adler));
-    IO.pure s
+    let s7 := Buf.set_u8_own s6 (I64.add base 3i64) (byte_of (U32.to_i64 adler));
+    IO.pure (Shared.of s7)
 }
 
 /// A friendlier name for the same encoder.
 pub def zlib_compress_stored (raw : Shared (Buf U8)) (n : I64) : IO (Shared (Buf U8)) :=
     zlib_stored raw n
 
-/// Write every stored block. `at` is the next free output offset.
+/// Write every stored block. `at` is the next free output offset. The output
+/// handle is threaded owned through the `IO` return (see `zlib_stored`).
 #[partial]
-def write_blocks (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (n : I64) (blocks : I64)
-    (b : I64) (at : I64) : IO Unit :=
+def write_blocks (out : Buf U8) (raw : Shared (Buf U8)) (n : I64) (blocks : I64)
+    (b : I64) (at : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub blocks 1i64) b
-    then IO.pure Unit.unit
+    then IO.pure out
     else do {
         let start : I64 := I64.mul b max_stored;
         let remain : I64 := I64.sub n start;
         let len : I64 := if I64.lt remain max_stored then remain else max_stored;
         let final : I64 := if I64.beq (I64.add b 1i64) blocks then 1i64 else 0i64;
         let nl : I64 := I64.and (I64.xor len 0xFFFFi64) 0xFFFFi64;
-        let _ <- Buf.set_u8 (out) at (byte_of final);
-        let _ <- Buf.set_u8 (out) (I64.add at 1i64) (byte_of (low_byte len));
-        let _ <- Buf.set_u8 (out) (I64.add at 2i64) (byte_of (high_byte len));
-        let _ <- Buf.set_u8 (out) (I64.add at 3i64) (byte_of (low_byte nl));
-        let _ <- Buf.set_u8 (out) (I64.add at 4i64) (byte_of (high_byte nl));
-        let _ <- copy_block out raw start (I64.add at 5i64) len 0i64;
-        write_blocks out raw n blocks (I64.add b 1i64) (I64.add at (I64.add 5i64 len))
+        let o1 := Buf.set_u8_own out at (byte_of final);
+        let o2 := Buf.set_u8_own o1 (I64.add at 1i64) (byte_of (low_byte len));
+        let o3 := Buf.set_u8_own o2 (I64.add at 2i64) (byte_of (high_byte len));
+        let o4 := Buf.set_u8_own o3 (I64.add at 3i64) (byte_of (low_byte nl));
+        let o5 := Buf.set_u8_own o4 (I64.add at 4i64) (byte_of (high_byte nl));
+        let o6 <- copy_block o5 raw start (I64.add at 5i64) len 0i64;
+        write_blocks o6 raw n blocks (I64.add b 1i64) (I64.add at (I64.add 5i64 len))
     }
 
-/// Copy `len` bytes from `raw[src_from..]` to `out[dst_from..]`.
+/// Copy `len` bytes from `raw[src_from..]` to `out[dst_from..]`. Both handles
+/// are threaded: `out` owned through the return, `raw` read through its
+/// `Shared` handle.
 #[partial]
-def copy_block (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (src_from : I64) (dst_from : I64)
-    (len : I64) (i : I64) : IO Unit :=
+def copy_block (out : Buf U8) (raw : Shared (Buf U8)) (src_from : I64) (dst_from : I64)
+    (len : I64) (i : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub len 1i64) i
-    then IO.pure Unit.unit
+    then IO.pure out
     else do {
-        let _ <- Buf.set_u8 (out) (I64.add dst_from i)
-            (Buf.get_u8 raw (I64.add src_from i));
-        copy_block out raw src_from dst_from len (I64.add i 1i64)
+        let v : U8 := Shared.read raw (fn b => Buf.get_u8 b (I64.add src_from i));
+        let o1 := Buf.set_u8_own out (I64.add dst_from i) v;
+        copy_block o1 raw src_from dst_from len (I64.add i 1i64)
     }

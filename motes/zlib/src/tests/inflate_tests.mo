@@ -53,9 +53,9 @@ def dynamic_z : List U8 := [
 
 /// Decode `z` into a list of exactly `out_size` bytes.
 def run_inflate (z : List U8) (out_size : I64) : IO (Result String (List U8)) := do {
-    let shared : Shared (List U8) := z;
-    let zb <- list_to_buf (shared);
-    let n : I64 := List.length (shared);
+    let z2 := z;
+    let zb <- list_to_buf z2;
+    let n : I64 := List.length z2;
     let r <- zlib_uncompress zb n out_size;
     match r {
         Result.err e => IO.pure (Result.err e),
@@ -104,16 +104,16 @@ def test_dynamic_output_size : IO Bool := do {
 
 /// Whether `xs` begins with `want`.
 def starts_with_bytes (xs : List U8) (want : List U8) : Bool :=
-    let shared : Shared (List U8) := xs in
-    starts_with_go shared want 0i64
+    starts_with_go xs want 0i64
 
 #[terminating]
-def starts_with_go (shared : Shared (List U8)) (want : List U8) (i : I64) : Bool :=
+def starts_with_go (xs : List U8) (want : List U8) (i : I64) : Bool :=
+    let xs2 := xs in
     match want {
         List.empty => true,
         List.cons w rest =>
-            match List.get i (shared) {
-                Option.some b => U8.beq b w && starts_with_go shared rest (I64.add i 1i64),
+            match List.get i xs2 {
+                Option.some b => U8.beq b w && starts_with_go xs2 rest (I64.add i 1i64),
                 Option.none => false,
             },
     }
@@ -143,11 +143,11 @@ def make_bytes (n : I64) (v : U8) (acc : List U8) : List U8 :=
 #[test]
 def test_stored_multi_block_roundtrip : IO Bool := do {
     let raw : List U8 := make_bytes 300000i64 0x41u8 List.empty;
-    let shared : Shared (List U8) := raw;
-    let b <- list_to_buf (shared);
-    let n : I64 := List.length (shared);
+    let raw2 := raw;
+    let b <- list_to_buf raw2;
+    let n : I64 := List.length raw2;
     let z <- zlib_stored b n;
-    let zl : I64 := Buf.length z;
+    let zl : I64 := Shared.read z (fn zb => Buf.length zb);
     let r <- zlib_uncompress z zl 300000i64;
     match r {
         Result.err _ => return false,

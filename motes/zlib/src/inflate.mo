@@ -21,7 +21,7 @@
 /// the loops stay self-recursive and the checker never sees an affine step
 /// binder read twice.
 use std::array {Array, Array.from_list, Array.get_or}
-use std::buf {Buf, Buf.get_i64, Buf.get_u8, Buf.new_i64, Buf.new_u8, Buf.set_i64, Buf.set_u8}
+use std::buf {Buf, Buf.get_i64, Buf.get_i64_own, Buf.get_u8, Buf.get_u8_own, Buf.new_i64, Buf.new_u8, Buf.set_i64_own, Buf.set_u8_own}
 use lib::crc {adler32_buf}
 
 // ─── State and step types ────────────────────────────────────────────
@@ -30,13 +30,18 @@ use lib::crc {adler32_buf}
 /// the Adler trailer), because a refill may legitimately read trailer bytes;
 /// `finish_inflate` recovers the exact stream end from `pos - nbits/8`.
 /// `err` is sticky: once set, every loop returns immediately.
+///
+/// The output buffer is NOT in the state: it is threaded as an owned `Buf U8`
+/// parameter through the loops (a write through a `Shared` view is untypeable
+/// under the View/MutView rules), which is also why the state stays `Copy` --
+/// every remaining field is `Copy`, so condition reads and record updates of
+/// the state stay affine-clean.
 struct ZlibInflState {
     src : Shared (Buf U8),
     pos : I64,
     end : I64,
     bits : U32,
     nbits : I64,
-    out : Shared (Buf U8),
     out_pos : I64,
     out_cap : I64,
     err : Bool,
@@ -122,7 +127,7 @@ def refill_to (st : ZlibInflState) (need : I64) : ZlibInflState :=
     then st
     else if I64.lt st.pos st.end
     then
-        let byte : U32 := U8.to_u32 (Buf.get_u8 st.src st.pos) in
+        let byte : U32 := U8.to_u32 (Shared.read st.src (fn b => Buf.get_u8 b st.pos)) in
         let st_pos : ZlibInflState := { st with pos := I64.add st.pos 1i64 } in
         let st_bits : ZlibInflState := { st_pos with bits :=
             U32.or st_pos.bits (U32.shl byte (I64.to_u32 st_pos.nbits)) } in
@@ -164,76 +169,92 @@ def reverse_bits (c : I64) (len : I64) : I64 := reverse_bits_go c len 0i64 0i64
 
 #[partial]
 def count_lengths (lengths : Shared (Buf I64)) (start : I64) (n : I64)
-    (counts : Shared (Buf I64)) (i : I64) (max : I64) : IO I64 :=
+    (counts : Buf I64) (i : I64) (max : I64) : IO (Pair I64 (Buf I64)) :=
     if I64.lt (I64.sub n 1i64) i
-    then IO.pure max
+    then IO.pure (Pair.pair max counts)
     else do {
-        let len : I64 := Buf.get_i64 lengths (I64.add start i);
+        let len : I64 := Shared.read lengths (fn b => Buf.get_i64 b (I64.add start i));
         if I64.lt len 1i64
         then count_lengths lengths start n counts (I64.add i 1i64) max
         else do {
-            let c : I64 := Buf.get_i64 counts len;
-            let _ <- Buf.set_i64 (counts) len (I64.add c 1i64);
-            let max2 : I64 := if I64.lt max len then len else max;
-            count_lengths lengths start n counts (I64.add i 1i64) max2
+            let rd := Buf.get_i64_own counts len;
+            match rd {
+                Pair.pair c counts1 => do {
+                    let counts2 := Buf.set_i64_own counts1 len (I64.add c 1i64);
+                    let max2 : I64 := if I64.lt max len then len else max;
+                    count_lengths lengths start n counts2 (I64.add i 1i64) max2
+                }
+            }
         }
     }
 
 #[partial]
-def fill_next_code (counts : Shared (Buf I64)) (nc : Shared (Buf I64)) (len : I64) (code : I64)
-    : IO Unit :=
+def fill_next_code (counts : Shared (Buf I64)) (nc : Buf I64) (len : I64) (code : I64)
+    : IO (Buf I64) :=
     if I64.lt 15i64 len
-    then IO.pure Unit.unit
+    then IO.pure nc
     else do {
-        let c : I64 := Buf.get_i64 counts (I64.sub len 1i64);
+        let c : I64 := Shared.read counts (fn b => Buf.get_i64 b (I64.sub len 1i64));
         let code2 : I64 := I64.shl (I64.add code c) 1i64;
-        let _ <- Buf.set_i64 (nc) len code2;
-        fill_next_code counts nc (I64.add len 1i64) code2
+        let nc2 := Buf.set_i64_own nc len code2;
+        fill_next_code counts nc2 (I64.add len 1i64) code2
     }
 
 #[partial]
-def fill_entries (tab : Shared (Buf I64)) (j : I64) (step : I64) (size : I64) (entry : I64)
-    : IO Unit :=
+def fill_entries (tab : Buf I64) (j : I64) (step : I64) (size : I64) (entry : I64)
+    : IO (Buf I64) :=
     if I64.lt (I64.sub size 1i64) j
-    then IO.pure Unit.unit
+    then IO.pure tab
     else do {
-        let _ <- Buf.set_i64 (tab) j entry;
-        fill_entries tab (I64.add j step) step size entry
+        let tab2 := Buf.set_i64_own tab j entry;
+        fill_entries tab2 (I64.add j step) step size entry
     }
 
 #[partial]
-def fill_codes (lengths : Shared (Buf I64)) (start : I64) (n : I64) (nc : Shared (Buf I64))
-    (tab : Shared (Buf I64)) (size : I64) (i : I64) : IO Unit :=
+def fill_codes (lengths : Shared (Buf I64)) (start : I64) (n : I64) (nc : Buf I64)
+    (tab : Buf I64) (size : I64) (i : I64) : IO (Pair (Buf I64) (Buf I64)) :=
     if I64.lt (I64.sub n 1i64) i
-    then IO.pure Unit.unit
+    then IO.pure (Pair.pair nc tab)
     else do {
-        let len : I64 := Buf.get_i64 lengths (I64.add start i);
+        let len : I64 := Shared.read lengths (fn b => Buf.get_i64 b (I64.add start i));
         if I64.lt len 1i64
         then fill_codes lengths start n nc tab size (I64.add i 1i64)
         else do {
-            let c : I64 := Buf.get_i64 nc len;
-            let _ <- Buf.set_i64 (nc) len (I64.add c 1i64);
-            let rev : I64 := reverse_bits c len;
-            let step : I64 := I64.shl 1i64 len;
-            let entry : I64 := I64.add (I64.shl len 16i64) i;
-            let _ <- fill_entries tab rev step size entry;
-            fill_codes lengths start n nc tab size (I64.add i 1i64)
+            let rd := Buf.get_i64_own nc len;
+            match rd {
+                Pair.pair c nc1 => do {
+                    let c2 : I64 := c;
+                    let nc2 := Buf.set_i64_own nc1 len (I64.add c2 1i64);
+                    let rev : I64 := reverse_bits c2 len;
+                    let step : I64 := I64.shl 1i64 len;
+                    let entry : I64 := I64.add (I64.shl len 16i64) i;
+                    let tab2 <- fill_entries tab rev step size entry;
+                    fill_codes lengths start n nc2 tab2 size (I64.add i 1i64)
+                }
+            }
         }
     }
 
 def build_table (lengths : Shared (Buf I64)) (start : I64) (n : I64) : IO (ZlibHuf) := do {
     let counts_b <- Buf.new_i64 16i64;
-    let counts : Shared (Buf I64) := counts_b;
-    let max <- count_lengths lengths start n counts 0i64 0i64;
-    let nc_b <- Buf.new_i64 16i64;
-    let nc : Shared (Buf I64) := nc_b;
-    let _ <- fill_next_code counts nc 1i64 0i64;
-    let size : I64 := if I64.lt max 1i64 then 1i64 else I64.shl 1i64 max;
-    let tab_b <- Buf.new_i64 size;
-    let tab : Shared (Buf I64) := tab_b;
-    let _ <- fill_codes lengths start n nc tab size 0i64;
-    let h : ZlibHuf := { table := tab, maxbits := max };
-    IO.pure h
+    let mc <- count_lengths lengths start n counts_b 0i64 0i64;
+    match mc {
+        Pair.pair max counts => do {
+            let max2 : I64 := max;
+            let counts_h : Shared (Buf I64) := Shared.of counts;
+            let nc_b <- Buf.new_i64 16i64;
+            let nc <- fill_next_code counts_h nc_b 1i64 0i64;
+            let size : I64 := if I64.lt max2 1i64 then 1i64 else I64.shl 1i64 max2;
+            let tab_b <- Buf.new_i64 size;
+            let ft <- fill_codes lengths start n nc tab_b size 0i64;
+            match ft {
+                Pair.pair _nc tab => do {
+                    let h : ZlibHuf := { table := Shared.of tab, maxbits := max2 };
+                    IO.pure h
+                }
+            }
+        }
+    }
 }
 
 /// Decode one symbol, consuming its code bits. Sets `err` on a bad/truncated
@@ -247,7 +268,7 @@ def decode_symbol (h : ZlibHuf) (st : ZlibInflState) : ZlibSymStep :=
     else
         let mask : I64 := I64.sub (I64.shl 1i64 h.maxbits) 1i64 in
         let idx : I64 := I64.and (U32.to_i64 st2.bits) mask in
-        let entry : I64 := Buf.get_i64 h.table idx in
+        let entry : I64 := Shared.read h.table (fn t => Buf.get_i64 t idx) in
         let len : I64 := I64.and (I64.div entry 65536i64) 0xFFFFi64 in
         if I64.lt len 1i64
         then
@@ -267,40 +288,38 @@ def decode_symbol (h : ZlibHuf) (st : ZlibInflState) : ZlibSymStep :=
 // ─── Fixed Huffman trees ─────────────────────────────────────────────
 
 #[partial]
-def fill_fixed_lit (s : Shared (Buf I64)) (i : I64) : IO Unit :=
+def fill_fixed_lit (s : Buf I64) (i : I64) : IO (Buf I64) :=
     if I64.lt 287i64 i
-    then IO.pure Unit.unit
+    then IO.pure s
     else do {
         let len : I64 :=
             if I64.lt i 144i64 then 8i64
             else if I64.lt i 256i64 then 9i64
             else if I64.lt i 280i64 then 7i64
             else 8i64;
-        let _ <- Buf.set_i64 (s) i len;
-        fill_fixed_lit s (I64.add i 1i64)
+        let s2 := Buf.set_i64_own s i len;
+        fill_fixed_lit s2 (I64.add i 1i64)
     }
 
 #[partial]
-def fill_fixed_dist (s : Shared (Buf I64)) (i : I64) : IO Unit :=
+def fill_fixed_dist (s : Buf I64) (i : I64) : IO (Buf I64) :=
     if I64.lt 31i64 i
-    then IO.pure Unit.unit
+    then IO.pure s
     else do {
-        let _ <- Buf.set_i64 (s) i 5i64;
-        fill_fixed_dist s (I64.add i 1i64)
+        let s2 := Buf.set_i64_own s i 5i64;
+        fill_fixed_dist s2 (I64.add i 1i64)
     }
 
 def fixed_lit_lengths : IO (Shared (Buf I64)) := do {
     let b <- Buf.new_i64 288i64;
-    let s : Shared (Buf I64) := b;
-    let _ <- fill_fixed_lit s 0i64;
-    IO.pure s
+    let s <- fill_fixed_lit b 0i64;
+    IO.pure (Shared.of s)
 }
 
 def fixed_dist_lengths : IO (Shared (Buf I64)) := do {
     let b <- Buf.new_i64 32i64;
-    let s : Shared (Buf I64) := b;
-    let _ <- fill_fixed_dist s 0i64;
-    IO.pure s
+    let s <- fill_fixed_dist b 0i64;
+    IO.pure (Shared.of s)
 }
 
 // ─── Stored blocks ───────────────────────────────────────────────────
@@ -321,7 +340,7 @@ def stored_byte (st : ZlibInflState) : ZlibBitsStep :=
         step
     else if I64.lt st.pos st.end
     then
-        let value : I64 := U8.to_i64 (Buf.get_u8 st.src st.pos) in
+        let value : I64 := U8.to_i64 (Shared.read st.src (fn b => Buf.get_u8 b st.pos)) in
         let st2 : ZlibInflState := { st with pos := I64.add st.pos 1i64 } in
         let step : ZlibBitsStep := { state := st2, value := value } in
         step
@@ -329,86 +348,94 @@ def stored_byte (st : ZlibInflState) : ZlibBitsStep :=
         let step : ZlibBitsStep := { state := bad st, value := 0i64 } in
         step
 
-/// Emit `remaining` stored bytes. Self-recursive in tail position.
+/// Emit `remaining` stored bytes. Self-recursive in tail position. The output
+/// handle is threaded owned through the return (see the state's note).
 #[partial]
-def run_stored (st : ZlibInflState) (remaining : I64) : IO ZlibInflState :=
+def run_stored (st : ZlibInflState) (out : Buf U8) (remaining : I64) : IO (Pair ZlibInflState (Buf U8)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else if I64.lt (I64.sub remaining 1i64) 0i64
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else
         let sb : ZlibBitsStep := stored_byte st in
         if sb.state.err
-        then IO.pure sb.state
+        then IO.pure (Pair.pair sb.state out)
         else if I64.lt sb.state.out_cap sb.state.out_pos
-        then IO.pure (bad sb.state)
+        then IO.pure (Pair.pair (bad sb.state) out)
         else do {
-            let _ <- Buf.set_u8 (sb.state.out) sb.state.out_pos (byte_of sb.value);
+            let out2 := Buf.set_u8_own out sb.state.out_pos (byte_of sb.value);
             let st2 : ZlibInflState := { sb.state with out_pos := I64.add sb.state.out_pos 1i64 };
-            run_stored st2 (I64.sub remaining 1i64)
+            run_stored st2 out2 (I64.sub remaining 1i64)
         }
 
 /// Read a stored block's LEN/NLEN and emit its bytes.
-def stored_block (st : ZlibInflState) : IO ZlibInflState := do {
+def stored_block (st : ZlibInflState) (out : Buf U8) : IO (Pair ZlibInflState (Buf U8)) := do {
     let ast : ZlibInflState := align_bits st;
     let lstep : ZlibBitsStep := take_bits ast 16i64;
     let nstep : ZlibBitsStep := take_bits lstep.state 16i64;
     if nstep.state.err
-    then IO.pure nstep.state
+    then IO.pure (Pair.pair nstep.state out)
     else if Bool.not (I64.beq
         (I64.and (I64.xor lstep.value nstep.value) 0xFFFFi64) 0xFFFFi64)
-    then IO.pure (bad nstep.state)
-    else run_stored nstep.state lstep.value
+    then IO.pure (Pair.pair (bad nstep.state) out)
+    else run_stored nstep.state out lstep.value
 }
 
 // ─── Compressed blocks ───────────────────────────────────────────────
 
 /// Copy `length` bytes from `out_pos - distance`. Self-recursive in tail
 /// position; byte-by-byte, so an overlapping copy (`distance == 1`) works.
+/// The output handle is threaded owned (read via `get_u8_own`, written via
+/// `set_u8_own`) through the return.
 #[partial]
-def copy_match (st : ZlibInflState) (distance : I64) (length : I64) : IO ZlibInflState :=
+def copy_match (st : ZlibInflState) (out : Buf U8) (distance : I64) (length : I64)
+    : IO (Pair ZlibInflState (Buf U8)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else if I64.lt (I64.sub length 1i64) 0i64
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else if I64.lt distance 1i64
-    then IO.pure (bad st)
+    then IO.pure (Pair.pair (bad st) out)
     else if I64.gt distance st.out_pos
-    then IO.pure (bad st)
+    then IO.pure (Pair.pair (bad st) out)
     else if I64.lt st.out_cap st.out_pos
-    then IO.pure (bad st)
+    then IO.pure (Pair.pair (bad st) out)
     else do {
-        let b : U8 := Buf.get_u8 st.out (I64.sub st.out_pos distance);
-        let _ <- Buf.set_u8 (st.out) st.out_pos b;
-        let st2 : ZlibInflState := { st with out_pos := I64.add st.out_pos 1i64 };
-        copy_match st2 distance (I64.sub length 1i64)
+        let rd := Buf.get_u8_own out (I64.sub st.out_pos distance);
+        match rd {
+            Pair.pair b out1 => do {
+                let out2 := Buf.set_u8_own out1 st.out_pos b;
+                let st2 : ZlibInflState := { st with out_pos := I64.add st.out_pos 1i64 };
+                copy_match st2 out2 distance (I64.sub length 1i64)
+            }
+        }
     }
 
 /// Decode symbols until end-of-block. Self-recursive in tail position; every
 /// length/distance step is inlined so no helper calls back into this loop.
 #[partial]
-def run_codes (st : ZlibInflState) (lit : ZlibHuf) (dist : ZlibHuf) : IO ZlibInflState :=
+def run_codes (st : ZlibInflState) (out : Buf U8) (lit : ZlibHuf) (dist : ZlibHuf)
+    : IO (Pair ZlibInflState (Buf U8)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else
         let step : ZlibSymStep := decode_symbol lit st in
         if step.state.err
-        then IO.pure step.state
+        then IO.pure (Pair.pair step.state out)
         else if I64.beq step.sym 256i64
-        then IO.pure step.state
+        then IO.pure (Pair.pair step.state out)
         else if I64.lt step.sym 256i64
         then
             if I64.lt step.state.out_cap step.state.out_pos
-            then IO.pure (bad step.state)
+            then IO.pure (Pair.pair (bad step.state) out)
             else do {
-                let _ <- Buf.set_u8 (step.state.out) step.state.out_pos
-                    (byte_of step.sym);
+                let out2 := Buf.set_u8_own out step.state.out_pos (byte_of step.sym);
                 let st2 : ZlibInflState := {
                     step.state with out_pos := I64.add step.state.out_pos 1i64 };
-                run_codes st2 lit dist
+                run_codes st2 out2 lit dist
             }
         else if I64.lt 285i64 step.sym
-        then IO.pure (bad step.state)
+        then IO.pure (Pair.pair (bad step.state) out)
         else do {
             let idx : I64 := I64.sub step.sym 257i64;
             let lbase : I64 := Array.get_or length_base idx 0i64;
@@ -417,16 +444,18 @@ def run_codes (st : ZlibInflState) (lit : ZlibHuf) (dist : ZlibHuf) : IO ZlibInf
             let len : I64 := I64.add lbase lstep.value;
             let dstep : ZlibSymStep := decode_symbol dist lstep.state;
             if dstep.state.err
-            then IO.pure dstep.state
+            then IO.pure (Pair.pair dstep.state out)
             else if I64.lt 29i64 dstep.sym
-            then IO.pure (bad dstep.state)
+            then IO.pure (Pair.pair (bad dstep.state) out)
             else do {
                 let dbase : I64 := Array.get_or dist_base dstep.sym 0i64;
                 let dextra : I64 := Array.get_or dist_extra_bits dstep.sym 0i64;
                 let bstep : ZlibBitsStep := take_bits dstep.state dextra;
                 let distance : I64 := I64.add dbase bstep.value;
-                let cst <- copy_match bstep.state distance len;
-                run_codes cst lit dist
+                let cm <- copy_match bstep.state out distance len;
+                match cm {
+                    Pair.pair cst out2 => run_codes cst out2 lit dist
+                }
             }
         }
 
@@ -434,59 +463,59 @@ def run_codes (st : ZlibInflState) (lit : ZlibHuf) (dist : ZlibHuf) : IO ZlibInf
 
 /// Read `hclen` 3-bit code-length code lengths into the 19-entry `cl`.
 #[partial]
-def read_cl_lengths (st : ZlibInflState) (cl : Shared (Buf I64)) (hclen : I64) (i : I64)
-    : IO ZlibInflState :=
+def read_cl_lengths (st : ZlibInflState) (cl : Buf I64) (hclen : I64) (i : I64)
+    : IO (Pair ZlibInflState (Buf I64)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st cl)
     else if I64.lt (I64.sub hclen 1i64) i
-    then IO.pure st
+    then IO.pure (Pair.pair st cl)
     else
         let step : ZlibBitsStep := take_bits st 3i64 in
         if step.state.err
-        then IO.pure step.state
+        then IO.pure (Pair.pair step.state cl)
         else do {
             let slot : I64 := Array.get_or cl_order i 0i64;
-            let _ <- Buf.set_i64 (cl) slot step.value;
-            read_cl_lengths step.state cl hclen (I64.add i 1i64)
+            let cl2 := Buf.set_i64_own cl slot step.value;
+            read_cl_lengths step.state cl2 hclen (I64.add i 1i64)
         }
 
 /// Fill `count` copies of `value` at `lens[i..]`, then resume.
 #[partial]
-def fill_lengths (st : ZlibInflState) (lens : Shared (Buf I64)) (total : I64) (i : I64)
-    (value : I64) (count : I64) : IO ZlibInflState :=
+def fill_lengths (st : ZlibInflState) (lens : Buf I64) (total : I64) (i : I64)
+    (value : I64) (count : I64) : IO (Pair ZlibInflState (Buf I64)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st lens)
     else if I64.lt total (I64.add i count)
-    then IO.pure (bad st)
+    then IO.pure (Pair.pair (bad st) lens)
     else if I64.lt (I64.sub count 1i64) 0i64
-    then IO.pure st
+    then IO.pure (Pair.pair st lens)
     else do {
-        let _ <- Buf.set_i64 (lens) i value;
-        fill_lengths st lens total (I64.add i 1i64) value (I64.sub count 1i64)
+        let lens2 := Buf.set_i64_own lens i value;
+        fill_lengths st lens2 total (I64.add i 1i64) value (I64.sub count 1i64)
     }
 
 /// Decode `total` literal/distance code lengths into `lens`. `i` is the next
 /// slot and `prev` the previous length (-1 before the first).
 #[partial]
-def read_lengths (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Shared (Buf I64))
-    (total : I64) (i : I64) (prev : I64) : IO ZlibInflState :=
+def read_lengths (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Buf I64)
+    (total : I64) (i : I64) (prev : I64) : IO (Pair ZlibInflState (Buf I64)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st lens)
     else if I64.lt (I64.sub total 1i64) i
-    then IO.pure st
+    then IO.pure (Pair.pair st lens)
     else
         let step : ZlibSymStep := decode_symbol cl_huf st in
         if step.state.err
-        then IO.pure step.state
+        then IO.pure (Pair.pair step.state lens)
         else if I64.lt step.sym 16i64
         then do {
-            let _ <- Buf.set_i64 (lens) i step.sym;
-            read_lengths cl_huf step.state lens total (I64.add i 1i64) step.sym
+            let lens2 := Buf.set_i64_own lens i step.sym;
+            read_lengths cl_huf step.state lens2 total (I64.add i 1i64) step.sym
         }
         else if I64.beq step.sym 16i64
         then
             if I64.lt prev 0i64
-            then IO.pure (bad step.state)
+            then IO.pure (Pair.pair (bad step.state) lens)
             else
                 let b : ZlibBitsStep := take_bits step.state 2i64 in
                 let count : I64 := I64.add 3i64 b.value in
@@ -501,20 +530,25 @@ def read_lengths (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Shared (Buf I64
             let b : ZlibBitsStep := take_bits step.state 7i64 in
             let count : I64 := I64.add 11i64 b.value in
             fill_then_read cl_huf b.state lens total i 0i64 count
-        else IO.pure (bad step.state)
+        else IO.pure (Pair.pair (bad step.state) lens)
 
 /// Fill a repeat run, then continue `read_lengths` past it.
 #[terminating]
-def fill_then_read (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Shared (Buf I64))
-    (total : I64) (i : I64) (value : I64) (count : I64) : IO ZlibInflState := do {
+def fill_then_read (cl_huf : ZlibHuf) (st : ZlibInflState) (lens : Buf I64)
+    (total : I64) (i : I64) (value : I64) (count : I64) : IO (Pair ZlibInflState (Buf I64)) := do {
     let filled <- fill_lengths st lens total i value count;
-    if filled.err
-    then IO.pure filled
-    else read_lengths cl_huf filled lens total (I64.add i count) value
+    match filled {
+        Pair.pair fst lens2 => do {
+            let fst2 : ZlibInflState := fst;
+            if fst2.err
+            then IO.pure (Pair.pair fst2 lens2)
+            else read_lengths cl_huf fst2 lens2 total (I64.add i count) value
+        }
+    }
 }
 
 /// Read the dynamic-block header, build its trees, and decode symbols.
-def dynamic_block (st : ZlibInflState) : IO ZlibInflState := do {
+def dynamic_block (st : ZlibInflState) (out : Buf U8) : IO (Pair ZlibInflState (Buf U8)) := do {
     let h1 : ZlibBitsStep := take_bits st 5i64;
     let h2 : ZlibBitsStep := take_bits h1.state 5i64;
     let h3 : ZlibBitsStep := take_bits h2.state 4i64;
@@ -522,27 +556,39 @@ def dynamic_block (st : ZlibInflState) : IO ZlibInflState := do {
     let hdist : I64 := I64.add h2.value 1i64;
     let hclen : I64 := I64.add h3.value 4i64;
     if h3.state.err
-    then IO.pure h3.state
+    then IO.pure (Pair.pair h3.state out)
     else do {
         let cl_b <- Buf.new_i64 19i64;
-        let cl : Shared (Buf I64) := cl_b;
-        let after_cl <- read_cl_lengths h3.state cl hclen 0i64;
-        if after_cl.err
-        then IO.pure after_cl
-        else do {
-            let cl_huf <- build_table cl 0i64 19i64;
-            let total : I64 := I64.add hlit hdist;
-            let lens_b <- Buf.new_i64 total;
-            let lens : Shared (Buf I64) := lens_b;
-            let after_lens <- read_lengths cl_huf after_cl lens total 0i64 (-1i64);
-            if after_lens.err
-            then IO.pure after_lens
-            else if Bool.not (I64.lt 0i64 (Buf.get_i64 lens 256i64))
-            then IO.pure (bad after_lens)
-            else do {
-                let lit <- build_table lens 0i64 hlit;
-                let dist <- build_table lens hlit hdist;
-                run_codes after_lens lit dist
+        let after_cl <- read_cl_lengths h3.state cl_b hclen 0i64;
+        match after_cl {
+            Pair.pair acl_state cl => do {
+                let acl2 : ZlibInflState := acl_state;
+                if acl2.err
+                then IO.pure (Pair.pair acl2 out)
+                else do {
+                    let cl_h : Shared (Buf I64) := Shared.of cl;
+                    let cl_huf <- build_table cl_h 0i64 19i64;
+                    let total : I64 := I64.add hlit hdist;
+                    let lens_b <- Buf.new_i64 total;
+                    let after_lens <- read_lengths cl_huf acl2 lens_b total 0i64 (-1i64);
+                    match after_lens {
+                        Pair.pair al_state lens => do {
+                            let al2 : ZlibInflState := al_state;
+                            if al2.err
+                            then IO.pure (Pair.pair al2 out)
+                            else do {
+                                let lens_h : Shared (Buf I64) := Shared.of lens;
+                                if Bool.not (I64.lt 0i64 (Shared.read lens_h (fn b => Buf.get_i64 b 256i64)))
+                                then IO.pure (Pair.pair (bad al2) out)
+                                else do {
+                                    let lit <- build_table lens_h 0i64 hlit;
+                                    let dist <- build_table lens_h hlit hdist;
+                                    run_codes al2 out lit dist
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -554,32 +600,54 @@ def dynamic_block (st : ZlibInflState) : IO ZlibInflState := do {
 /// inner loop is self-recursive too, so the stack depth is O(blocks), not
 /// O(symbols).
 #[partial]
-def blocks (st : ZlibInflState) (lit : ZlibHuf) (dist : ZlibHuf) : IO ZlibInflState :=
+def blocks (st : ZlibInflState) (out : Buf U8) (lit : ZlibHuf) (dist : ZlibHuf)
+    : IO (Pair ZlibInflState (Buf U8)) :=
     if st.err
-    then IO.pure st
+    then IO.pure (Pair.pair st out)
     else
         let hdr : ZlibBitsStep := take_bits st 3i64 in
         if hdr.state.err
-        then IO.pure hdr.state
+        then IO.pure (Pair.pair hdr.state out)
         else
             let bfinal : I64 := I64.and hdr.value 1i64 in
             let btype : I64 := I64.and (I64.div hdr.value 2i64) 3i64 in
             if I64.beq btype 0i64
             then do {
-                let s2 <- stored_block hdr.state;
-                if s2.err || I64.beq bfinal 1i64 then IO.pure s2 else blocks s2 lit dist
+                let s2 <- stored_block hdr.state out;
+                match s2 {
+                    Pair.pair s2st out2 => do {
+                        let s2st2 : ZlibInflState := s2st;
+                        if s2st2.err || I64.beq bfinal 1i64
+                        then IO.pure (Pair.pair s2st2 out2)
+                        else blocks s2st2 out2 lit dist
+                    }
+                }
             }
             else if I64.beq btype 1i64
             then do {
-                let s2 <- run_codes hdr.state lit dist;
-                if s2.err || I64.beq bfinal 1i64 then IO.pure s2 else blocks s2 lit dist
+                let s2 <- run_codes hdr.state out lit dist;
+                match s2 {
+                    Pair.pair s2st out2 => do {
+                        let s2st2 : ZlibInflState := s2st;
+                        if s2st2.err || I64.beq bfinal 1i64
+                        then IO.pure (Pair.pair s2st2 out2)
+                        else blocks s2st2 out2 lit dist
+                    }
+                }
             }
             else if I64.beq btype 2i64
             then do {
-                let s2 <- dynamic_block hdr.state;
-                if s2.err || I64.beq bfinal 1i64 then IO.pure s2 else blocks s2 lit dist
+                let s2 <- dynamic_block hdr.state out;
+                match s2 {
+                    Pair.pair s2st out2 => do {
+                        let s2st2 : ZlibInflState := s2st;
+                        if s2st2.err || I64.beq bfinal 1i64
+                        then IO.pure (Pair.pair s2st2 out2)
+                        else blocks s2st2 out2 lit dist
+                    }
+                }
             }
-            else IO.pure (bad hdr.state)
+            else IO.pure (Pair.pair (bad hdr.state) out)
 
 // ─── zlib wrapper ────────────────────────────────────────────────────
 
@@ -587,8 +655,8 @@ def check_zlib_header (zdata : Shared (Buf U8)) (zlen : I64) : Result String Uni
     if I64.lt zlen 6i64
     then Result.err "zlib stream is too short"
     else
-        let cmf : I64 := U8.to_i64 (Buf.get_u8 zdata 0i64) in
-        let flg : I64 := U8.to_i64 (Buf.get_u8 zdata 1i64) in
+        let cmf : I64 := U8.to_i64 (Shared.read zdata (fn b => Buf.get_u8 b 0i64)) in
+        let flg : I64 := U8.to_i64 (Shared.read zdata (fn b => Buf.get_u8 b 1i64)) in
         let cm : I64 := I64.and cmf 0x0Fi64 in
         let cinfo : I64 := I64.div cmf 16i64 in
         let fcheck : I64 := I64.rem (I64.add (I64.mul cmf 256i64) flg) 31i64 in
@@ -604,15 +672,16 @@ def check_zlib_header (zdata : Shared (Buf U8)) (zlen : I64) : Result String Uni
         else Result.ok Unit.unit
 
 def be32_at (b : Shared (Buf U8)) (at : I64) : U32 :=
-    U32.or
-        (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 b at)) 24u32)
-            (U32.shl (U8.to_u32 (Buf.get_u8 b (I64.add at 1i64))) 16u32))
-        (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 b (I64.add at 2i64))) 8u32)
-            (U8.to_u32 (Buf.get_u8 b (I64.add at 3i64))))
+    Shared.read b (fn buf =>
+        U32.or
+            (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 buf at)) 24u32)
+                (U32.shl (U8.to_u32 (Buf.get_u8 buf (I64.add at 1i64))) 16u32))
+            (U32.or (U32.shl (U8.to_u32 (Buf.get_u8 buf (I64.add at 2i64))) 8u32)
+                (U8.to_u32 (Buf.get_u8 buf (I64.add at 3i64)))))
 
 /// After the final block: recover the stream end, check the Adler-32 trailer,
 /// and require the output to be exactly the declared size.
-def finish_inflate (st : ZlibInflState) (zdata : Shared (Buf U8)) (zlen : I64)
+def finish_inflate (st : ZlibInflState) (out : Buf U8) (zdata : Shared (Buf U8)) (zlen : I64)
     (out_size : I64) : IO (Result String I64) := do {
     let st1 : ZlibInflState := align_bits st;
     let extra : I64 := I64.div st1.nbits 8i64;
@@ -623,7 +692,7 @@ def finish_inflate (st : ZlibInflState) (zdata : Shared (Buf U8)) (zlen : I64)
     then IO.pure (Result.err "deflate output size does not match the header")
     else
         let expect : U32 := be32_at zdata (I64.sub zlen 4i64) in
-        let got : U32 := adler32_buf st1.out 0i64 out_size in
+        let got : U32 := adler32_buf (Shared.of out) 0i64 out_size in
         if Bool.not (U32.beq expect got)
         then IO.pure (Result.err "zlib Adler-32 mismatch")
         else IO.pure (Result.ok out_size)
@@ -631,14 +700,19 @@ def finish_inflate (st : ZlibInflState) (zdata : Shared (Buf U8)) (zlen : I64)
 
 /// Decode a zlib stream into `out`, which must be `out_size` bytes. Answers
 /// the number of bytes produced (`out_size` on success).
+///
+/// The caller's `Shared` output handle is read once into an owned handle
+/// (`Shared.read` hands the payload to the lambda), which the decode loops
+/// then thread through `Buf.set_u8_own`; the writes land in the same buffer
+/// the caller's handle views, so the public signature is unchanged.
 pub def inflate_into (zdata : Shared (Buf U8)) (zlen : I64) (out : Shared (Buf U8))
     (out_size : I64) : IO (Result String I64) :=
     match check_zlib_header zdata zlen {
         Result.err e => IO.pure (Result.err e),
-        Result.ok _ => inflate_body zdata zlen out out_size,
+        Result.ok _ => Shared.read out (fn b => inflate_body zdata zlen b out_size),
     }
 
-def inflate_body (zdata : Shared (Buf U8)) (zlen : I64) (out : Shared (Buf U8))
+def inflate_body (zdata : Shared (Buf U8)) (zlen : I64) (out : Buf U8)
     (out_size : I64) : IO (Result String I64) := do {
     let lit_len <- fixed_lit_lengths;
     let dist_len <- fixed_dist_lengths;
@@ -646,19 +720,24 @@ def inflate_body (zdata : Shared (Buf U8)) (zlen : I64) (out : Shared (Buf U8))
     let dist <- build_table dist_len 0i64 32i64;
     let st : ZlibInflState := {
         src := zdata, pos := 2i64, end := zlen, bits := 0u32, nbits := 0i64,
-        out := out, out_pos := 0i64, out_cap := out_size, err := false,
+        out_pos := 0i64, out_cap := out_size, err := false,
     };
-    let final <- blocks st lit dist;
-    if final.err
-    then IO.pure (Result.err "invalid or truncated deflate stream")
-    else finish_inflate final zdata zlen out_size
+    let done <- blocks st out lit dist;
+    match done {
+        Pair.pair final out2 => do {
+            let final2 : ZlibInflState := final;
+            if final2.err
+            then IO.pure (Result.err "invalid or truncated deflate stream")
+            else finish_inflate final2 out2 zdata zlen out_size
+        }
+    }
 }
 
 /// Decode a zlib stream, allocating an `out_size` output buffer.
 pub def zlib_uncompress (zdata : Shared (Buf U8)) (zlen : I64) (out_size : I64)
     : IO (Result String (Shared (Buf U8))) := do {
     let out_b <- Buf.new_u8 out_size;
-    let out : Shared (Buf U8) := out_b;
+    let out : Shared (Buf U8) := Shared.of out_b;
     let r <- inflate_into zdata zlen out out_size;
     match r {
         Result.err e => IO.pure (Result.err e),

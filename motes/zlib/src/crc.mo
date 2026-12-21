@@ -67,7 +67,8 @@ pub def crc32_list (xs : List U8) : U32 :=
 def crc_range_go (table : Array U32) (b : Shared (Buf U8)) (i : I64) (to : I64) (c : U32) : U32 :=
     if I64.lt (I64.sub to 1i64) i
     then c
-    else crc_range_go table b (I64.add i 1i64) to (crc32_byte table c (Buf.get_u8 b i))
+    else crc_range_go table b (I64.add i 1i64) to
+        (crc32_byte table c (Shared.read b (fn buf => Buf.get_u8 buf i)))
 
 /// CRC-32 of `b[from..to)` (an exclusive end). Empty and reversed ranges are
 /// just `crc32_finish crc32_start`.
@@ -104,7 +105,7 @@ def adler_range_go (b : Shared (Buf U8)) (i : I64) (to : I64) (a : U32) (acc : U
     if I64.lt (I64.sub to 1i64) i
     then Pair.pair a acc
     else
-        let a2 : U32 := U32.rem (U32.add a (U8.to_u32 (Buf.get_u8 b i))) adler_mod in
+        let a2 : U32 := U32.rem (U32.add a (U8.to_u32 (Shared.read b (fn buf => Buf.get_u8 buf i)))) adler_mod in
         let b2 : U32 := U32.rem (U32.add acc a2) adler_mod in
         adler_range_go b (I64.add i 1i64) to a2 b2
 

@@ -10,7 +10,7 @@
 /// `Option Bytes` is not `Copy`, so the internals thread a `Copy` `PngSpan`
 /// (`present` + a zero-copy `Bytes`); the public `expand` still accepts plain
 /// `Option Bytes` and converts once.
-use std::buf {Buf, Buf.get_u8, Buf.new_u8, Buf.set_u8}
+use std::buf {Buf, Buf.get_u8, Buf.new_u8, Buf.set_u8_own}
 use parsec::input {Bytes, Input}
 use lib::chunk {PngHeader}
 
@@ -122,13 +122,13 @@ pub def png_header_ok (h : PngHeader) : Result String Unit :=
 def row_bit (raw : Shared (Buf U8)) (row_start : I64) (bit_index : I64) (bd : I64) : I64 :=
     let byte_i : I64 := I64.add row_start (I64.div bit_index 8i64) in
     let shift : I64 := I64.sub (I64.sub 8i64 bd) (I64.rem bit_index 8i64) in
-    let byte : I64 := U8.to_i64 (Buf.get_u8 raw byte_i) in
+    let byte : I64 := U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b byte_i)) in
     I64.and (I64.shr byte shift) (I64.sub (I64.shl 1i64 bd) 1i64)
 
 /// A big-endian 16-bit sample at `i`.
 def sample16 (raw : Shared (Buf U8)) (i : I64) : I64 :=
-    I64.add (I64.mul (U8.to_i64 (Buf.get_u8 raw i)) 256i64)
-        (U8.to_i64 (Buf.get_u8 raw (I64.add i 1i64)))
+    I64.add (I64.mul (U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b i))) 256i64)
+        (U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add i 1i64))))
 
 /// Scale a gray sample to 0..255.
 def scale_gray (s : I64) (bd : I64) : I64 :=
@@ -148,7 +148,7 @@ def gray_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64) (trns : Png
     : Result String PngRgba :=
     let s : I64 :=
         if I64.lt bd 8i64 then row_bit raw row (I64.mul x bd) bd
-        else if I64.beq bd 8i64 then U8.to_i64 (Buf.get_u8 raw (I64.add row x))
+        else if I64.beq bd 8i64 then U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add row x)))
         else sample16 raw (I64.add row (I64.mul x 2i64)) in
     let v : I64 := scale_gray s bd in
     let key : I64 := span_pair trns 0i64 in
@@ -166,9 +166,9 @@ def rgb_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64) (trns : PngS
     if I64.beq bd 8i64
     then
         let base : I64 := I64.add row (I64.mul x 3i64) in
-        let r : I64 := U8.to_i64 (Buf.get_u8 raw base) in
-        let g : I64 := U8.to_i64 (Buf.get_u8 raw (I64.add base 1i64)) in
-        let b : I64 := U8.to_i64 (Buf.get_u8 raw (I64.add base 2i64)) in
+        let r : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb base)) in
+        let g : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base 1i64))) in
+        let b : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base 2i64))) in
         let a : U8 := if rgb_key_matches trns r g b then 0u8 else 255u8 in
         let px : PngRgba := { r := u8_of r, g := u8_of g, b := u8_of b, a := a } in
         Result.ok px
@@ -188,7 +188,7 @@ def palette_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     (plte : PngSpan) (trns : PngSpan) : Result String PngRgba :=
     let idx : I64 :=
         if I64.lt bd 8i64 then row_bit raw row (I64.mul x bd) bd
-        else U8.to_i64 (Buf.get_u8 raw (I64.add row x)) in
+        else U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add row x))) in
     let plen : I64 := span_len plte in
     if Bool.not (I64.lt (I64.add (I64.mul idx 3i64) 2i64) plen)
     then Result.err "palette index out of range"
@@ -206,11 +206,11 @@ def gray_alpha_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     : Result String PngRgba :=
     let stride : I64 := I64.mul 2i64 (I64.div bd 8i64) in
     let base : I64 := I64.add row (I64.mul x stride) in
-    let v : I64 := U8.to_i64 (Buf.get_u8 raw base) in
+    let v : I64 := U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b base)) in
     let a : I64 :=
         if I64.beq bd 8i64
-        then U8.to_i64 (Buf.get_u8 raw (I64.add base 1i64))
-        else U8.to_i64 (Buf.get_u8 raw (I64.add base 2i64)) in
+        then U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add base 1i64)))
+        else U8.to_i64 (Shared.read raw (fn b => Buf.get_u8 b (I64.add base 2i64))) in
     let px : PngRgba := { r := u8_of v, g := u8_of v, b := u8_of v, a := u8_of a } in
     Result.ok px
 
@@ -219,10 +219,10 @@ def rgba_px (raw : Shared (Buf U8)) (row : I64) (x : I64) (bd : I64)
     let step : I64 := I64.div bd 8i64 in
     let stride : I64 := I64.mul 4i64 step in
     let base : I64 := I64.add row (I64.mul x stride) in
-    let r : I64 := U8.to_i64 (Buf.get_u8 raw base) in
-    let g : I64 := U8.to_i64 (Buf.get_u8 raw (I64.add base step)) in
-    let b : I64 := U8.to_i64 (Buf.get_u8 raw (I64.add base (I64.mul 2i64 step))) in
-    let a : I64 := U8.to_i64 (Buf.get_u8 raw (I64.add base (I64.mul 3i64 step))) in
+    let r : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb base)) in
+    let g : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base step))) in
+    let b : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 2i64 step)))) in
+    let a : I64 := U8.to_i64 (Shared.read raw (fn rb => Buf.get_u8 rb (I64.add base (I64.mul 3i64 step)))) in
     let px : PngRgba := { r := u8_of r, g := u8_of g, b := u8_of b, a := u8_of a } in
     Result.ok px
 
@@ -243,39 +243,42 @@ def pixel_of (raw : Shared (Buf U8)) (h : PngHeader) (plte : PngSpan) (trns : Pn
     then rgba_px raw row x h.bit_depth
     else Result.err "unsupported color type"
 
-def write_px (out : Shared (Buf U8)) (idx : I64) (p : PngRgba) : IO Unit := do {
-    let _ <- Buf.set_u8 (out) idx p.r;
-    let _ <- Buf.set_u8 (out) (I64.add idx 1i64) p.g;
-    let _ <- Buf.set_u8 (out) (I64.add idx 2i64) p.b;
-    Buf.set_u8 (out) (I64.add idx 3i64) p.a
-}
+/// Write one RGBA pixel into `out` at byte offset `idx`, returning the buffer.
+/// Writes thread the owned buffer (`set_u8_own`); a write through a `Shared`
+/// view is untypeable, so the owned buffer flows through the expand loop and
+/// is wrapped in `Shared.of` only at the public boundary.
+def write_px (out : Buf U8) (idx : I64) (p : PngRgba) : Buf U8 :=
+    let o1 := Buf.set_u8_own out idx p.r in
+    let o2 := Buf.set_u8_own o1 (I64.add idx 1i64) p.g in
+    let o3 := Buf.set_u8_own o2 (I64.add idx 2i64) p.b in
+    Buf.set_u8_own o3 (I64.add idx 3i64) p.a
 
 #[partial]
-def expand_cols (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (h : PngHeader)
+def expand_cols (out : Buf U8) (raw : Shared (Buf U8)) (h : PngHeader)
     (plte : PngSpan) (trns : PngSpan) (y : I64) (x : I64)
-    : IO (Result String Unit) :=
+    : IO (Result String (Buf U8)) :=
     if I64.lt (I64.sub h.width 1i64) x
-    then IO.pure (Result.ok Unit.unit)
+    then IO.pure (Result.ok out)
     else
         match pixel_of raw h plte trns y x {
             Result.err e => IO.pure (Result.err e),
             Result.ok px => do {
                 let idx : I64 := I64.mul (I64.add (I64.mul y h.width) x) 4i64;
-                write_px out idx px;
-                expand_cols out raw h plte trns y (I64.add x 1i64)
+                let out2 := write_px out idx px;
+                expand_cols out2 raw h plte trns y (I64.add x 1i64)
             },
         }
 
 #[partial]
-def expand_rows (out : Shared (Buf U8)) (raw : Shared (Buf U8)) (h : PngHeader)
-    (plte : PngSpan) (trns : PngSpan) (y : I64) : IO (Result String Unit) :=
+def expand_rows (out : Buf U8) (raw : Shared (Buf U8)) (h : PngHeader)
+    (plte : PngSpan) (trns : PngSpan) (y : I64) : IO (Result String (Buf U8)) :=
     if I64.lt (I64.sub h.height 1i64) y
-    then IO.pure (Result.ok Unit.unit)
+    then IO.pure (Result.ok out)
     else do {
         let r <- expand_cols out raw h plte trns y 0i64;
         match r {
             Result.err e => IO.pure (Result.err e),
-            Result.ok _ => expand_rows out raw h plte trns (I64.add y 1i64),
+            Result.ok out2 => expand_rows out2 raw h plte trns (I64.add y 1i64),
         }
     }
 
@@ -287,10 +290,9 @@ pub def expand (raw : Shared (Buf U8)) (h : PngHeader) (plte : Option Bytes) (tr
     let trns_s : PngSpan := span_of trns fallback;
     let n : I64 := I64.mul (I64.mul h.width h.height) 4i64;
     let out_b <- Buf.new_u8 n;
-    let out : Shared (Buf U8) := out_b;
-    let r <- expand_rows out raw h plte_s trns_s 0i64;
+    let r <- expand_rows out_b raw h plte_s trns_s 0i64;
     match r {
         Result.err e => IO.pure (Result.err e),
-        Result.ok _ => IO.pure (Result.ok out),
+        Result.ok out => IO.pure (Result.ok (Shared.of out)),
     }
 }

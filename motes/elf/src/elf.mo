@@ -82,11 +82,10 @@ pub struct SectionHeader {
     entsize : I64,
 }
 
-/// Clone out of a `Shared` view: every field is `Copy`, so the clone is the
-/// value itself. Needed because a section looked up through the shared list
-/// handle is a VIEW, and a view cannot be returned by index lookup.
+/// Every field is `Copy`, so the clone is the value itself: one owner in,
+/// two out, per the `Clone` class contract.
 pub instance Clone SectionHeader {
-    def clone (x : Shared SectionHeader) : SectionHeader := x
+    def clone (x : SectionHeader) : Pair SectionHeader SectionHeader := Pair.pair x x
 }
 
 pub instance Copy SectionHeader {

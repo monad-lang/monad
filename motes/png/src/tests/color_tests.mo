@@ -38,8 +38,7 @@ def opt_bytes (o : Option (List U8)) : IO (Option Bytes) :=
 
 def run_expand (raw : List U8) (w : I64) (h : I64) (bd : I64) (ct : I64)
     (plte : Option (List U8)) (trns : Option (List U8)) : IO (Result String (List U8)) := do {
-    let shared : Shared (List U8) := raw;
-    let rb <- list_to_buf (shared);
+    let rb <- list_to_buf raw;
     let plte_b <- opt_bytes plte;
     let trns_b <- opt_bytes trns;
     let hdr : PngHeader := {

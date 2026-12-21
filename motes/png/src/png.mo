@@ -7,9 +7,11 @@
 /// with the stored-block zlib encoder, and write signature + IHDR + IDAT +
 /// IEND, computing each chunk's CRC over its type+data bytes.
 ///
-/// The image is RGBA8, row-major, in a `Shared (Buf U8)`; every write goes
-/// through `Buf.set_u8 (...)`, the affine-clean pattern.
-use std::buf {Buf, Buf.get_u8, Buf.length, Buf.new_u8, Buf.set_u8}
+/// The image is RGBA8, row-major, in a `Shared (Buf U8)`. Reads go through
+/// `Shared.read`; writes thread an owned handle handed out by `Shared.read`
+/// through `Buf.set_u8_own` (a write through a `Shared` view is untypeable),
+/// so every public signature is unchanged.
+use std::buf {Buf, Buf.get_u8, Buf.length, Buf.new_u8, Buf.set_u8_own}
 use std::io {IO.read_file_bytes, IO.write_file_bytes}
 use std::path {Path}
 use parsec::core {ParseError, ParseResult}
@@ -62,7 +64,7 @@ pub def PngImage.new (w : I64) (h : I64) : IO PngImage := do {
     let ww : I64 := if I64.lt w 1i64 then 1i64 else w;
     let hh : I64 := if I64.lt h 1i64 then 1i64 else h;
     let b <- Buf.new_u8 (I64.mul (I64.mul ww hh) 4i64);
-    IO.pure (PngImage.of_parts ww hh (b))
+    IO.pure (PngImage.of_parts ww hh (Shared.of b))
 }
 
 /// The byte index of pixel `(x, y)`, clamped into the image.
@@ -76,35 +78,40 @@ pub def PngImage.index (i : PngImage) (x : I64) (y : I64) : I64 :=
 pub def PngImage.pixel (i : PngImage) (x : I64) (y : I64) : PngPixel :=
     let at : I64 := PngImage.index i x y in
     let px : PngPixel := {
-        r := Buf.get_u8 i.pixels at,
-        g := Buf.get_u8 i.pixels (I64.add at 1i64),
-        b := Buf.get_u8 i.pixels (I64.add at 2i64),
-        a := Buf.get_u8 i.pixels (I64.add at 3i64),
+        r := Shared.read i.pixels (fn pb => Buf.get_u8 pb at),
+        g := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 1i64)),
+        b := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 2i64)),
+        a := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 3i64)),
     } in
     px
 
+/// Write one pixel. The `Shared` handle is read once into an owned handle
+/// (`Shared.read` hands the payload to the lambda), which the four writes
+/// thread through `Buf.set_u8_own`; the writes land in the same buffer the
+/// caller's handle views, so the public signature is unchanged.
 pub def PngImage.set_pixel (i : PngImage) (x : I64) (y : I64) (px : PngPixel) : IO Unit :=
     let at : I64 := PngImage.index i x y in
-    do {
-        let _ <- Buf.set_u8 (i.pixels) at px.r;
-        let _ <- Buf.set_u8 (i.pixels) (I64.add at 1i64) px.g;
-        let _ <- Buf.set_u8 (i.pixels) (I64.add at 2i64) px.b;
-        Buf.set_u8 (i.pixels) (I64.add at 3i64) px.a
-    }
+    Shared.read i.pixels (fn b => do {
+        let b1 := Buf.set_u8_own b at px.r;
+        let b2 := Buf.set_u8_own b1 (I64.add at 1i64) px.g;
+        let b3 := Buf.set_u8_own b2 (I64.add at 2i64) px.b;
+        let b4 := Buf.set_u8_own b3 (I64.add at 3i64) px.a;
+        IO.pure Unit.unit
+    })
 
 pub def PngImage.fill (i : PngImage) (px : PngPixel) : IO Unit :=
-    fill_from i (I64.mul (I64.mul i.width i.height) 4i64) 0i64 px
+    Shared.read i.pixels (fn b => fill_from b (I64.mul (I64.mul i.width i.height) 4i64) 0i64 px)
 
 #[partial]
-def fill_from (i : PngImage) (n : I64) (at : I64) (px : PngPixel) : IO Unit :=
+def fill_from (buf : Buf U8) (n : I64) (at : I64) (px : PngPixel) : IO Unit :=
     if I64.lt (I64.sub n 1i64) at
     then IO.pure Unit.unit
     else do {
-        let _ <- Buf.set_u8 (i.pixels) at px.r;
-        let _ <- Buf.set_u8 (i.pixels) (I64.add at 1i64) px.g;
-        let _ <- Buf.set_u8 (i.pixels) (I64.add at 2i64) px.b;
-        let _ <- Buf.set_u8 (i.pixels) (I64.add at 3i64) px.a;
-        fill_from i n (I64.add at 4i64) px
+        let b1 := Buf.set_u8_own buf at px.r;
+        let b2 := Buf.set_u8_own b1 (I64.add at 1i64) px.g;
+        let b3 := Buf.set_u8_own b2 (I64.add at 2i64) px.b;
+        let b4 := Buf.set_u8_own b3 (I64.add at 3i64) px.a;
+        fill_from b4 n (I64.add at 4i64) px
     }
 
 // ─── Chunk-list wrapper ──────────────────────────────────────────────
@@ -164,35 +171,37 @@ def idat_total_one (c : PngChunk) (rest : PngChunks) (acc : I64) : I64 :=
     then idat_total rest (I64.add acc (Input.input_len c.data))
     else idat_total rest acc
 
-/// Copy every IDAT payload, in order, into `dst` starting at `at`.
+/// Copy every IDAT payload, in order, into `dst` starting at `at`. The owned
+/// destination handle threads through the walk and comes back, so the caller
+/// wraps it in `Shared.of` once at the end.
 #[terminating]
-def copy_idat (cs : PngChunks) (src : Shared (Buf U8)) (dst : Shared (Buf U8)) (at : I64)
-    : IO I64 :=
+def copy_idat (cs : PngChunks) (src : Shared (Buf U8)) (dst : Buf U8) (at : I64)
+    : IO (Buf U8) :=
     match cs.items {
-        List.empty => IO.pure at,
+        List.empty => IO.pure dst,
         List.cons c rest => copy_idat_one c (mk_chunks rest) src dst at,
     }
 
 #[terminating]
 def copy_idat_one (c : PngChunk) (rest : PngChunks) (src : Shared (Buf U8))
-    (dst : Shared (Buf U8)) (at : I64) : IO I64 :=
+    (dst : Buf U8) (at : I64) : IO (Buf U8) :=
     if String.beq c.kind "IDAT"
     then do {
         let n : I64 := Input.input_len c.data;
-        let _ <- copy_span c.data src dst at 0i64 n;
-        copy_idat rest src dst (I64.add at n)
+        let dst2 <- copy_span c.data src dst at 0i64 n;
+        copy_idat rest src dst2 (I64.add at n)
     }
     else copy_idat rest src dst at
 
 #[partial]
-def copy_span (span : Bytes) (src : Shared (Buf U8)) (dst : Shared (Buf U8)) (dst_at : I64)
-    (i : I64) (n : I64) : IO Unit :=
+def copy_span (span : Bytes) (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64)
+    (i : I64) (n : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub n 1i64) i
-    then IO.pure Unit.unit
+    then IO.pure dst
     else do {
-        let b : U8 := Buf.get_u8 src (I64.add (Input.input_offset span) i);
-        let _ <- Buf.set_u8 (dst) (I64.add dst_at i) b;
-        copy_span span src dst dst_at (I64.add i 1i64) n
+        let b : U8 := Shared.read src (fn sb => Buf.get_u8 sb (I64.add (Input.input_offset span) i));
+        let dst2 := Buf.set_u8_own dst (I64.add dst_at i) b;
+        copy_span span src dst2 dst_at (I64.add i 1i64) n
     }
 
 /// The first chunk of `kind`'s data span.
@@ -284,17 +293,16 @@ def decode_pixels (b : Shared (Buf U8)) (h : PngHeader) (cs : PngChunks)
     then IO.pure (Result.err "PNG IDAT is implausibly large for its dimensions")
     else do {
         let idat_b <- Buf.new_u8 total;
-        let idat : Shared (Buf U8) := idat_b;
-        let _ <- copy_idat cs b idat 0i64;
+        let idat <- copy_idat cs b idat_b 0i64;
         let bpp : I64 := png_filter_bpp h;
-        decode_unfilter idat total h cs row_bytes bpp
+        decode_unfilter (Shared.of idat) total h cs row_bytes bpp
     }
 }
 
 def inflate_raw (idat : Shared (Buf U8)) (total : I64) (raw_size : I64)
     : IO (Result String (Shared (Buf U8))) := do {
     let raw_b <- Buf.new_u8 raw_size;
-    let raw : Shared (Buf U8) := raw_b;
+    let raw : Shared (Buf U8) := Shared.of raw_b;
     let r <- inflate_into idat total raw raw_size;
     match r {
         Result.err e => IO.pure (Result.err e),
@@ -367,21 +375,34 @@ pub def decode_file (path : Path) : IO (Result String PngImage) := do {
 
 def byte_of (v : I64) : U8 := U32.to_u8 (I64.to_u32 v)
 
-def write_be32 (out : Shared (Buf U8)) (at : I64) (v : I64) : IO Unit := do {
-    let _ <- Buf.set_u8 (out) at (byte_of (I64.and (I64.shr v 24i64) 0xFFi64));
-    let _ <- Buf.set_u8 (out) (I64.add at 1i64)
-        (byte_of (I64.and (I64.shr v 16i64) 0xFFi64));
-    let _ <- Buf.set_u8 (out) (I64.add at 2i64)
-        (byte_of (I64.and (I64.shr v 8i64) 0xFFi64));
-    Buf.set_u8 (out) (I64.add at 3i64) (byte_of (I64.and v 0xFFi64))
-}
+/// Single-byte write through a `Shared` handle: read the payload out into an
+/// owned handle, write, drop. The write lands in the buffer the caller's
+/// handle views.
+def write_u8 (out : Shared (Buf U8)) (at : I64) (v : U8) : IO Unit :=
+    Shared.read out (fn b => do {
+        let b2 := Buf.set_u8_own b at v;
+        IO.pure Unit.unit
+    })
 
-def write_tag (out : Shared (Buf U8)) (at : I64) (a : U8) (b : U8) (c : U8) (d : U8) : IO Unit := do {
-    let _ <- Buf.set_u8 (out) at a;
-    let _ <- Buf.set_u8 (out) (I64.add at 1i64) b;
-    let _ <- Buf.set_u8 (out) (I64.add at 2i64) c;
-    Buf.set_u8 (out) (I64.add at 3i64) d
-}
+def write_be32 (out : Shared (Buf U8)) (at : I64) (v : I64) : IO Unit :=
+    Shared.read out (fn b => do {
+        let b1 := Buf.set_u8_own b at (byte_of (I64.and (I64.shr v 24i64) 0xFFi64));
+        let b2 := Buf.set_u8_own b1 (I64.add at 1i64)
+            (byte_of (I64.and (I64.shr v 16i64) 0xFFi64));
+        let b3 := Buf.set_u8_own b2 (I64.add at 2i64)
+            (byte_of (I64.and (I64.shr v 8i64) 0xFFi64));
+        let b4 := Buf.set_u8_own b3 (I64.add at 3i64) (byte_of (I64.and v 0xFFi64));
+        IO.pure Unit.unit
+    })
+
+def write_tag (out : Shared (Buf U8)) (at : I64) (a : U8) (b : U8) (c : U8) (d : U8) : IO Unit :=
+    Shared.read out (fn ob => do {
+        let o1 := Buf.set_u8_own ob at a;
+        let o2 := Buf.set_u8_own o1 (I64.add at 1i64) b;
+        let o3 := Buf.set_u8_own o2 (I64.add at 2i64) c;
+        let o4 := Buf.set_u8_own o3 (I64.add at 3i64) d;
+        IO.pure Unit.unit
+    })
 
 def write_sig (out : Shared (Buf U8)) : IO Unit := do {
     let _ <- write_tag out 0i64 0x89u8 0x50u8 0x4Eu8 0x47u8;
@@ -391,55 +412,65 @@ def write_sig (out : Shared (Buf U8)) : IO Unit := do {
 #[partial]
 def copy_buf (src : Shared (Buf U8)) (dst : Shared (Buf U8)) (dst_at : I64) (n : I64)
     (i : I64) : IO Unit :=
+    Shared.read dst (fn b => copy_buf_go src b dst_at n i)
+
+#[partial]
+def copy_buf_go (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64) (n : I64)
+    (i : I64) : IO Unit :=
     if I64.lt (I64.sub n 1i64) i
     then IO.pure Unit.unit
     else do {
-        let b : U8 := Buf.get_u8 src i;
-        let _ <- Buf.set_u8 (dst) (I64.add dst_at i) b;
-        copy_buf src dst dst_at n (I64.add i 1i64)
+        let b : U8 := Shared.read src (fn sb => Buf.get_u8 sb i);
+        let dst2 := Buf.set_u8_own dst (I64.add dst_at i) b;
+        copy_buf_go src dst2 dst_at n (I64.add i 1i64)
     }
 
 /// Write filter-0 scanlines: each row is a 0 byte then the row's RGBA bytes.
 #[partial]
 def write_rows (raw : Shared (Buf U8)) (pixels : Shared (Buf U8)) (w : I64) (h : I64)
     (row : I64) : IO Unit :=
+    Shared.read raw (fn b => write_rows_go b pixels w h row)
+
+#[partial]
+def write_rows_go (raw : Buf U8) (pixels : Shared (Buf U8)) (w : I64) (h : I64)
+    (row : I64) : IO Unit :=
     if I64.lt (I64.sub h 1i64) row
     then IO.pure Unit.unit
     else do {
         let stride : I64 := I64.add (I64.mul w 4i64) 1i64;
         let at : I64 := I64.mul row stride;
-        let _ <- Buf.set_u8 (raw) at 0u8;
-        let _ <- write_row raw pixels (I64.mul w 4i64) (I64.mul (I64.mul row w) 4i64)
+        let raw2 := Buf.set_u8_own raw at 0u8;
+        let raw3 <- write_row_go raw2 pixels (I64.mul w 4i64) (I64.mul (I64.mul row w) 4i64)
             (I64.add at 1i64) 0i64;
-        write_rows raw pixels w h (I64.add row 1i64)
+        write_rows_go raw3 pixels w h (I64.add row 1i64)
     }
 
 #[partial]
-def write_row (raw : Shared (Buf U8)) (pixels : Shared (Buf U8)) (n : I64) (src_at : I64)
-    (dst_at : I64) (i : I64) : IO Unit :=
+def write_row_go (raw : Buf U8) (pixels : Shared (Buf U8)) (n : I64) (src_at : I64)
+    (dst_at : I64) (i : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub n 1i64) i
-    then IO.pure Unit.unit
+    then IO.pure raw
     else do {
-        let b : U8 := Buf.get_u8 pixels (I64.add src_at i);
-        let _ <- Buf.set_u8 (raw) (I64.add dst_at i) b;
-        write_row raw pixels n src_at dst_at (I64.add i 1i64)
+        let b : U8 := Shared.read pixels (fn pb => Buf.get_u8 pb (I64.add src_at i));
+        let raw2 := Buf.set_u8_own raw (I64.add dst_at i) b;
+        write_row_go raw2 pixels n src_at dst_at (I64.add i 1i64)
     }
 
 def encode_chunks (img : PngImage) (z : Shared (Buf U8)) (zlen : I64)
     : IO (Result String (Shared (Buf U8))) := do {
     let total : I64 := I64.add 57i64 zlen;
     let out_b <- Buf.new_u8 total;
-    let out : Shared (Buf U8) := out_b;
+    let out : Shared (Buf U8) := Shared.of out_b;
     let _ <- write_sig out;
     let _ <- write_be32 out 8i64 13i64;
     let _ <- write_tag out 12i64 0x49u8 0x48u8 0x44u8 0x52u8;
     let _ <- write_be32 out 16i64 img.width;
     let _ <- write_be32 out 20i64 img.height;
-    let _ <- Buf.set_u8 (out) 24i64 8u8;
-    let _ <- Buf.set_u8 (out) 25i64 6u8;
-    let _ <- Buf.set_u8 (out) 26i64 0u8;
-    let _ <- Buf.set_u8 (out) 27i64 0u8;
-    let _ <- Buf.set_u8 (out) 28i64 0u8;
+    let _ <- write_u8 out 24i64 8u8;
+    let _ <- write_u8 out 25i64 6u8;
+    let _ <- write_u8 out 26i64 0u8;
+    let _ <- write_u8 out 27i64 0u8;
+    let _ <- write_u8 out 28i64 0u8;
     let ihdr_crc : U32 := crc32_range out 12i64 29i64;
     let _ <- write_be32 out 29i64 (U32.to_i64 ihdr_crc);
     let _ <- write_be32 out 33i64 zlen;
@@ -461,17 +492,18 @@ def encode_chunks (img : PngImage) (z : Shared (Buf U8)) (zlen : I64)
 def encode_go (img : PngImage) : IO (Result String (Shared (Buf U8))) := do {
     let raw_size : I64 := I64.mul img.height (I64.add (I64.mul img.width 4i64) 1i64);
     let raw_b <- Buf.new_u8 raw_size;
-    let raw : Shared (Buf U8) := raw_b;
+    let raw : Shared (Buf U8) := Shared.of raw_b;
     let _ <- write_rows raw img.pixels img.width img.height 0i64;
     let z <- zlib_compress_stored raw raw_size;
-    let zlen : I64 := Buf.length z;
+    let zlen : I64 := Shared.read z (fn b => Buf.length b);
     encode_chunks img z zlen
 }
 
 pub def encode_buf (img : PngImage) : IO (Result String (Shared (Buf U8))) :=
     if I64.lt img.width 1i64 || I64.lt img.height 1i64
     then IO.pure (Result.err "cannot encode an empty image")
-    else if Bool.not (I64.beq (Buf.length img.pixels) (I64.mul (I64.mul img.width img.height) 4i64))
+    else if Bool.not (I64.beq (Shared.read img.pixels (fn b => Buf.length b))
+        (I64.mul (I64.mul img.width img.height) 4i64))
     then IO.pure (Result.err "pixel buffer size does not match the image extent")
     else encode_go img
 
