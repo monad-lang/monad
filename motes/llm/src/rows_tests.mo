@@ -42,8 +42,8 @@ def same_all (xs ys : List (List F32)) : Bool := match xs {
     },
 }
 
-/// `Shared.get` of a list, for the primitives that take a view.
-def view (xs : List F32) : Shared (List F32) := xs
+/// Wrap a list for the primitives that take a `Shared` view.
+def view (xs : List F32) : Shared (List F32) := Shared.of xs
 
 // ─── slice ───────────────────────────────────────────────────────────
 
@@ -66,7 +66,8 @@ def test_slice_prefix : Bool :=
 #[test]
 def test_slice_past_the_end_is_short : Bool :=
     let got : List F32 := take_row (view [1.0f32, 2.0f32]) 1 5 0 List.empty in
-    I64.beq (List.length ((got))) 1 && same got [2.0f32]
+    let got2 := got in
+    I64.beq (List.length got2) 1 && same got2 [2.0f32]
 
 // ─── vadd / dot / vscale ─────────────────────────────────────────────
 
@@ -125,7 +126,7 @@ def test_rows_of_nonsquare : Bool :=
 #[test]
 def test_flatten_round_trips : Bool :=
     let rows : List (List F32) := [[1.0f32, 2.0f32], [3.0f32, 4.0f32], [5.0f32, 6.0f32]] in
-    same (flatten (rows) 0 3 List.empty)
+    same (flatten (Shared.of rows) 0 3 List.empty)
         [1.0f32, 2.0f32, 3.0f32, 4.0f32, 5.0f32, 6.0f32]
 
 /// Flattening a RAGGED shape concatenates in order, which is the property a
@@ -133,12 +134,12 @@ def test_flatten_round_trips : Bool :=
 #[test]
 def test_flatten_ragged : Bool :=
     let rows : List (List F32) := [[1.0f32], [2.0f32, 3.0f32], [4.0f32]] in
-    same (flatten (rows) 0 3 List.empty) [1.0f32, 2.0f32, 3.0f32, 4.0f32]
+    same (flatten (Shared.of rows) 0 3 List.empty) [1.0f32, 2.0f32, 3.0f32, 4.0f32]
 
 /// Flattening nothing is nothing, which every fold's base case depends on.
 #[test]
 def test_flatten_empty : Bool :=
-    same (flatten ((List.empty : List (List F32))) 0 0 List.empty) List.empty
+    same (flatten (Shared.of (List.empty : List (List F32))) 0 0 List.empty) List.empty
 
 // ─── matvec: the transposition test ──────────────────────────────────
 
@@ -158,7 +159,7 @@ def test_flatten_empty : Bool :=
 #[test]
 def test_matvec_selects_a_row : Bool :=
     let w : List (List F32) := [[1.0f32, 0.0f32, 0.0f32], [0.0f32, 1.0f32, 0.0f32]] in
-    same (matvec (w) (view [1.0f32, 2.0f32, 3.0f32]) 0 2 List.empty)
+    same (matvec (Shared.of w) (view [1.0f32, 2.0f32, 3.0f32]) 0 2 List.empty)
         [1.0f32, 2.0f32]
 
 /// A non-symmetric `[2][3]` weight whose two orientations give DIFFERENT
@@ -175,7 +176,7 @@ def test_matvec_selects_a_row : Bool :=
 #[test]
 def test_matvec_nonsquare : Bool :=
     let w : List (List F32) := [[1.0f32, 2.0f32, 3.0f32], [4.0f32, 5.0f32, 6.0f32]] in
-    same (matvec (w) (view [1.0f32, 10.0f32, 100.0f32]) 0 2 List.empty)
+    same (matvec (Shared.of w) (view [1.0f32, 10.0f32, 100.0f32]) 0 2 List.empty)
         [321.0f32, 654.0f32]
 
 /// **The orientation is not ambiguous.** Against the SAME `x`, the transposed
@@ -184,7 +185,7 @@ def test_matvec_nonsquare : Bool :=
 #[test]
 def test_matvec_transposed_differs : Bool :=
     let wt : List (List F32) := [[1.0f32, 4.0f32], [2.0f32, 5.0f32], [3.0f32, 6.0f32]] in
-    same (matvec (wt) (view [1.0f32, 10.0f32, 100.0f32]) 0 3 List.empty)
+    same (matvec (Shared.of wt) (view [1.0f32, 10.0f32, 100.0f32]) 0 3 List.empty)
         [41.0f32, 52.0f32, 63.0f32]
 
 /// `apply_rows` maps a matvec over both rows of a 2-row input.
@@ -193,7 +194,7 @@ def test_apply_rows : Bool :=
     let w : List (List F32) := [[1.0f32, 0.0f32], [0.0f32, 2.0f32]] in
     let xs : List (List F32) := [[1.0f32, 1.0f32], [3.0f32, 4.0f32]] in
     // row 0: [1*1+0*1, 0*1+2*1] = [1, 2];  row 1: [3, 8]
-    same_all (apply_rows (w) (xs) 2 2 0 List.empty)
+    same_all (apply_rows (Shared.of w) (Shared.of xs) 2 2 0 List.empty)
         [[1.0f32, 2.0f32], [3.0f32, 8.0f32]]
 
 // ─── the causal mask ─────────────────────────────────────────────────
@@ -204,10 +205,11 @@ def test_apply_rows : Bool :=
 def test_the_causal_mask_hides_the_future : Bool :=
     let mask : F32 := mask_value in
     let q : List F32 := [1.0f32] in
+    let qh : Shared (List F32) := Shared.of q in
     let k0 : List F32 := [1.0f32] in
     let k1 : List F32 := [1.0f32] in
-    F32.beq (score (q) (k0) 1.0f32 0 0) 1.0f32
-        && F32.beq (score (q) (k1) 1.0f32 0 1) mask
+    F32.beq (score qh (Shared.of k0) 1.0f32 0 0) 1.0f32
+        && F32.beq (score qh (Shared.of k1) 1.0f32 0 1) mask
 
 /// Position 1 may see positions 0 AND 1 -- the mask is `j > i`, not `j >= i`.
 /// Off by one here and every token loses its own contribution.
@@ -215,7 +217,7 @@ def test_the_causal_mask_hides_the_future : Bool :=
 def test_the_last_position_sees_itself : Bool :=
     let q : List F32 := [2.0f32] in
     let k : List F32 := [3.0f32] in
-    F32.beq (score (q) (k) 0.5f32 1 1) 3.0f32
+    F32.beq (score (Shared.of q) (Shared.of k) 0.5f32 1 1) 3.0f32
 
 /// The mask is FINITE and very negative, not `-inf`.
 ///

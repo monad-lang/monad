@@ -246,20 +246,23 @@ def check_shape_and_values (out : Tensor) (e : Expected)
     compare_logits (Tensor.to_list out) e
 
 def compare_logits (got : List F32) (e : Expected) : IO (Result String String) :=
-    let n_got : I64 := List.length ((got)) in
+    let got2 := got in
+    let n_got : I64 := List.length got2 in
     let want : List F32 := e.logits in
-    let n_want : I64 := List.length ((want)) in
+    let want2 := want in
+    let n_want : I64 := List.length want2 in
     if Bool.not (I64.beq (I64.rem n_got n_want) 0)
     then IO.pure (Result.err ("produced " ++ I64.to_string n_got
         ++ " logits, which is not a whole number of " ++ I64.to_string n_want
         ++ "-wide rows"))
     else
         let rows : I64 := I64.div n_got n_want in
-        let last_row : List F32 := last_row_of (got) rows n_want in
-        match first_mismatch (last_row) (want) 0 n_want 0.002f32 {
+        let last_row : List F32 := last_row_of got2 rows n_want in
+        let lr2 := last_row in
+        match first_mismatch lr2 want2 0 n_want 0.002f32 {
             Option.some trip =>
                 IO.pure (Result.err (describe_mismatch trip)),
-            Option.none => check_argmax last_row e,
+            Option.none => check_argmax lr2 e,
         }
 
 /// A named triple rather than a bare tuple: this language has no `(a, b, c)`
@@ -279,14 +282,14 @@ def pair_second (p : Pair I64 I64) : I64 := match p {
 
 /// The last row's logits: `[rows, cols]` flattened, so the last `cols`
 /// elements.
-def last_row_of (xs : Shared (List F32)) (rows : I64) (cols : I64) : List F32 :=
+def last_row_of (xs : List F32) (rows : I64) (cols : I64) : List F32 :=
     let start : I64 := (rows - 1) * cols in
-    take_n ((skip_n xs start)) cols 0 List.empty
+    take_n (skip_n xs start) cols 0 List.empty
 
 /// `xs` from index `n` onward. `List.drop` does not exist in this tree, and a
 /// `List.reverse` pair would be a puzzle rather than a function.
-def skip_n (xs : Shared (List F32)) (n : I64) : List F32 :=
-    skip_go (xs) n
+def skip_n (xs : List F32) (n : I64) : List F32 :=
+    skip_go xs n
 
 #[terminating]
 def skip_go (xs : List F32) (n : I64) : List F32 :=
@@ -298,11 +301,12 @@ def skip_go (xs : List F32) (n : I64) : List F32 :=
     else xs
 
 #[terminating]
-def take_n (xs : Shared (List F32)) (n : I64) (i : I64) (acc : List F32) : List F32 :=
+def take_n (xs : List F32) (n : I64) (i : I64) (acc : List F32) : List F32 :=
+    let xs2 := xs in
     if I64.lt i n
-    then match List.get i (xs) {
+    then match List.get i xs2 {
         Option.none => List.reverse acc,
-        Option.some x => take_n xs n (i + 1) (List.cons x acc),
+        Option.some x => take_n xs2 n (i + 1) (List.cons x acc),
     }
     else List.reverse acc
 
@@ -318,28 +322,31 @@ pub struct Mismatch {
 
 /// The first index whose values differ by more than `tol`, with both values.
 #[terminating]
-def first_mismatch (got want : Shared (List F32)) (i : I64) (n : I64) (tol : F32)
+def first_mismatch (got want : List F32) (i : I64) (n : I64) (tol : F32)
     : Option Mismatch :=
+    let got2 := got in
+    let want2 := want in
     if I64.lt i n
     then
-        let g : F32 := match List.get i (got) {
+        let g : F32 := match List.get i got2 {
             Option.some x => x,
             Option.none => 0.0f32,
         } in
-        let w : F32 := match List.get i (want) {
+        let w : F32 := match List.get i want2 {
             Option.some x => x,
             Option.none => 0.0f32,
         } in
         let d : F32 := if F32.gt w g then w - g else g - w in
         if F32.gt d tol
         then Option.some (Mismatch.mk i g w)
-        else first_mismatch got want (i + 1) n tol
+        else first_mismatch got2 want2 (i + 1) n tol
     else Option.none
 
 /// The argmax, checked EXACTLY: it is a discrete quantity, so a tolerance would
 /// let a pass that got the ordering wrong slide through.
 def check_argmax (last_row : List F32) (e : Expected) : IO (Result String String) :=
-    match Tensor.argmax (Tensor.from_list 1 (List.length ((last_row))) last_row) {
+    let lr2 := last_row in
+    match Tensor.argmax (Tensor.from_list 1 (List.length lr2) lr2) {
         Result.err err => IO.pure (Result.err err),
         Result.ok raw =>
             // Annotated re-bind: the binder has no written type (see

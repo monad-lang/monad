@@ -177,13 +177,18 @@ def load_out (f : File) (cfg : ModelConfig) (embed : Tensor)
         // Destructure so `data` is read ONCE, then copy it into a fresh buffer
         // and move BOTH handles into the model. `Tensor.to_list` cannot be used
         // here: it consumes the tensor, and the original still has to be
-        // stored.
+        // stored. `copy_buf` hands `data` back alongside the copy (the loop
+        // threads the source through its return), so the original handle moves
+        // into `store_tied` exactly once -- no second owner of one buffer.
         match embed {
             { rows, cols, data } =>
-                let copied : Buf F32 := copy_buf (data) rows cols in
-                match Tensor.from_buf_own rows cols copied {
-                    Result.err e => Result.err (ModelError.bad_shape e),
-                    Result.ok head => store_tied cfg rows cols data layers norm head,
+                match copy_buf data rows cols {
+                    Pair.pair copied data_back =>
+                        match Tensor.from_buf_own rows cols copied {
+                            Result.err e => Result.err (ModelError.bad_shape e),
+                            Result.ok head =>
+                                store_tied cfg rows cols data_back layers norm head,
+                        },
                 },
         }
     else match weight f "lm_head.weight" [cfg.vocab_size, cfg.d_model] {
@@ -204,16 +209,20 @@ def store_tied (cfg : ModelConfig) (rows : I64) (cols : I64) (data : Buf F32)
         Result.ok embed => Result.ok (Model.mk cfg embed layers norm head),
     }
 
-/// `rows * cols` elements of `src`, copied into a fresh buffer.
-def copy_buf (src : Shared (Buf F32)) (rows : I64) (cols : I64) : Buf F32 :=
+/// `rows * cols` elements of `src`, copied into a fresh buffer. Returns the
+/// copy TOGETHER WITH the source handle: the walk threads `src` through its
+/// return so the caller's single owner is handed back rather than duplicated
+/// (a `Shared` read handle would alias the buffer the caller still owns).
+def copy_buf (src : Buf F32) (rows : I64) (cols : I64) : Pair (Buf F32) (Buf F32) :=
     let dst : Buf F32 := Buf.new_f32_own (rows * cols) in
     copy_loop src dst 0 (rows * cols)
 
 #[terminating]
-def copy_loop (src : Shared (Buf F32)) (dst : Buf F32) (i : I64) (n : I64) : Buf F32 :=
+def copy_loop (src : Buf F32) (dst : Buf F32) (i : I64) (n : I64) : Pair (Buf F32) (Buf F32) :=
+    let src2 := src in
     if I64.lt i n
-    then copy_loop src (Buf.set_f32_own dst i (Buf.get_f32 src i)) (i + 1) n
-    else dst
+    then copy_loop src2 (Buf.set_f32_own dst i (Buf.get_f32 src2 i)) (i + 1) n
+    else Pair.pair dst src2
 
 #[terminating]
 def load_layers (f : File) (cfg : ModelConfig) (n : I64)
@@ -321,15 +330,17 @@ def weight (f : File) (name : String) (want : List I64)
 
 def check_weight_shape (f : File) (name : String) (dims : List I64)
     (want : List I64) : Result ModelError Tensor :=
-    if same_shape ((dims)) ((want))
+    let dims2 := dims in
+    let want2 := want in
+    if same_shape dims2 want2
     then match Safetensors.tensor f name {
         Result.err e =>
             Result.err (ModelError.bad_weight name (Safetensors.Error.to_string e)),
-        Result.ok b => shape_into name want b,
+        Result.ok b => shape_into name want2 b,
     }
     else Result.err (ModelError.bad_weight name
-        ("has shape " ++ shape_text ((dims))
-            ++ ", the model needs " ++ shape_text ((want))))
+        ("has shape " ++ shape_text dims2
+            ++ ", the model needs " ++ shape_text want2))
 
 /// A flat `Buf F32` as a `[rows, cols]` tensor. A 1-D weight (a norm vector)
 /// is stored as `[n, 1]`: it is used elementwise, so its row count is what the
@@ -375,16 +386,18 @@ def same_shape (a : List I64) (b : List I64) : Bool := match a {
 }
 
 def shape_text (dims : List I64) : String :=
-    "[" ++ shape_text_go (dims) 0 (List.length ((dims))) ++ "]"
+    let dims2 := dims in
+    "[" ++ shape_text_go dims2 0 (List.length dims2) ++ "]"
 
 #[terminating]
-def shape_text_go (dims : Shared (List I64)) (i : I64) (n : I64) : String :=
+def shape_text_go (dims : List I64) (i : I64) (n : I64) : String :=
+    let dims2 := dims in
     if I64.lt i n
     then
-        let d : I64 := match List.get i (dims) {
+        let d : I64 := match List.get i dims2 {
             Option.some v => v,
             Option.none => 0,
         } in
         let sep : String := if I64.beq i 0 then "" else ", " in
-        sep ++ I64.to_string d ++ shape_text_go dims (i + 1) n
+        sep ++ I64.to_string d ++ shape_text_go dims2 (i + 1) n
     else ""

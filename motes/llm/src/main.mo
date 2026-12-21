@@ -16,11 +16,11 @@ use lib::model {Model, ModelError, Model.load}
 use lib::inference_check {check}
 
 def main (args : List String) : IO Unit :=
-    // ONE read of `args` into a shared view: a `List String` is affine, and both
-    // the flag test and the positional argument need it.
-    let argv : Shared (List String) := args in
-    let wants_check : Bool := has_flag (argv) "--check" in
-    match List.last (argv) {
+    // ONE alias of `args`: a `List String` is affine, and both the flag test
+    // and the positional argument need it, so the reads go through the alias.
+    let argv := args in
+    let wants_check : Bool := has_flag argv "--check" in
+    match List.last argv {
         Option.none => IO.println usage,
         Option.some dir => if wants_check then run_check dir else load_and_describe dir,
     }

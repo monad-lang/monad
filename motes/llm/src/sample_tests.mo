@@ -93,7 +93,7 @@ def test_next_token_takes_the_argmax : Bool :=
         1.0f32, 1.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := m in
+            let view : Shared Model := Shared.of m in
             match next_token view [0i64] {
                 Result.err _ => false,
                 Result.ok tok => I64.beq tok 3,
@@ -116,7 +116,7 @@ def test_the_last_position_decides : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := m in
+            let view : Shared Model := Shared.of m in
             match next_token view [0i64, 1i64] {
                 Result.err _ => false,
                 Result.ok after_one =>
@@ -138,7 +138,7 @@ def test_a_tie_goes_to_the_lowest_index : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := m in
+            let view : Shared Model := Shared.of m in
             match next_token view [0i64] {
                 Result.err _ => false,
                 Result.ok tok => I64.beq tok 0,
@@ -155,7 +155,7 @@ def test_an_empty_prompt_is_refused : Bool :=
         0.0f32, 0.0f32] {
         Result.err _ => false,
         Result.ok m =>
-            let view : Shared Model := m in
+            let view : Shared Model := Shared.of m in
             match next_token view (List.empty : List I64) {
                 Result.err _ => true,
                 Result.ok _ => false,
@@ -195,8 +195,9 @@ def test_generate_appends_the_predicted_tokens : Bool :=
             match generate m [0i64] 2 {
                 Result.err _ => false,
                 Result.ok toks =>
-                    I64.beq (List.length ((toks))) 3
-                        && (match List.get 1 ((toks)) {
+                    let toks2 := toks in
+                    I64.beq (List.length toks2) 3
+                        && (match List.get 1 toks2 {
                             Option.some t => I64.beq t 3,
                             Option.none => false,
                         }),
@@ -218,8 +219,9 @@ def test_generate_until_stops_at_eos : Bool :=
             match generate_until m [1i64] 0 5 {
                 Result.err _ => false,
                 Result.ok toks =>
-                    I64.beq (List.length ((toks))) 1
-                        && (match List.get 0 ((toks)) {
+                    let toks2 := toks in
+                    I64.beq (List.length toks2) 1
+                        && (match List.get 0 toks2 {
                             Option.some t => I64.beq t 1,
                             Option.none => false,
                         }),
