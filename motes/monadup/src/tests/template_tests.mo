@@ -33,12 +33,9 @@ def test_parse_unknown_names_the_choices : Bool :=
     match Template.parse "oak-mmon" {
         Result.ok _ => false,
         Result.err e =>
-            // `String.contains` takes its haystack by value; a shared view
-            // keeps the three probes to one read of an affine string.
-            let se : Shared String := e in
-            Bool.and (String.contains (se) "oak-mmon")
-                (Bool.and (String.contains (se) "bin")
-                    (String.contains (se) "oak-moon")),
+            Bool.and (String.contains e "oak-mmon")
+                (Bool.and (String.contains e "bin")
+                    (String.contains e "oak-moon")),
     }
 
 #[test]
