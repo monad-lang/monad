@@ -249,7 +249,7 @@ pub def cli_is_positional (k : Cli.ArgKind) : Bool :=
 ///   `Bool` -> flag and everything else -> positional;
 /// - otherwise positional (the historical unannotated form).
 pub def cli_field_kind (struct_form : Bool) (f : FieldInfo) : Cli.ArgKind :=
-    let attrs : List String := ((cli_field_attrs f)) in
+    let attrs := cli_field_attrs f in
     if Cli.attr_has "arg" attrs then Cli.ArgKind.arg_flag
     else if Cli.attr_has "opt" attrs then Cli.ArgKind.arg_option
     else if Cli.attr_has "pos" attrs then Cli.ArgKind.arg_positional
@@ -762,7 +762,7 @@ pub def derive_cli_meta (info : TypeInfo) : List MetaDecl :=
             // One read handle for the constructor list: validation, spec and
             // decoder construction all read the same list, and a `List` is
             // not `Copy`.
-            let cs : List CtorInfo := (ctors) in
+            let cs := ctors in
             match cs {
                 List.empty =>
                     [d_error (String.concat_all ["#[derive Cli]: `", type_name, "` has no constructors"])],
@@ -838,7 +838,6 @@ pub def Cli.nth (n : I64) (l : List String) : String :=
         List.empty => "",
     }
 
-#[test]
 /// The two list assertions these `take_*` tests make, reading `rs` ONCE.
 /// A `List` has no `Copy`, so two separate reads of one binder are two uses.
 def one_left_named (rs : List String) (name : String) : Bool :=
@@ -858,6 +857,7 @@ def two_left_second (rs : List String) (name : String) : Bool :=
     let n : I64 := List.length a in
     n == 2 && Cli.nth 1 a == name
 
+#[test]
 pub def test_take_flag_found : Bool :=
     match Cli.take_flag "verbose" "" ["--verbose", "file.mo"] {
         Cli.FlagResult.flag_result found rest =>
@@ -882,9 +882,10 @@ pub def test_take_flag_short_form : Bool :=
 pub def test_take_flag_position_independent : Bool :=
     match Cli.take_flag "v" "" ["a", "--v", "b"] {
         Cli.FlagResult.flag_result found rest =>
+            let r := rest in
             found == true
-                && two_left_named rest "a"
-                && two_left_second rest "b",
+                && two_left_named r "a"
+                && two_left_second r "b",
     }
 
 #[test]
