@@ -44,6 +44,19 @@ pub class Clone (A : Type) {
 /// `Copy.dup`'s comment in `init/copy.mo`.
 pub def Clone.clone_field [Clone A] (x : A) : Pair A A := Clone.clone x
 
+/// `Clone.clone_field` with the pair destructured inside `init` source — the
+/// same reason `Copy.dup_with` exists (init/copy.mo): generated derive code
+/// cannot write a `Pair.pair` match arm, because the meta reifier's arm name
+/// is a bare `Identifier` and a user `pair` constructor elsewhere in the
+/// program can capture the arm.
+pub def Clone.clone_field_with [Clone A] (x : A) (k : A -> A -> B) : B :=
+    match Clone.clone x {
+        Pair.pair a b =>
+            let a2 : A := a in
+            let b2 : A := b in
+            k a2 b2,
+    }
+
 // ---------- Builtin instances ----------
 //
 // Their bodies are the identity: every one of these types is `Copy` and
