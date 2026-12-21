@@ -70,12 +70,18 @@ duplicates the pointer, never the bytes. `ByteBuf` is deliberately **not**
 `Copy`, because it is mutable: two owners could observe each other's writes.
 Full rules, annotations and diagnostics are in [Linear Types](./linear-types.md).
 
-## `Shared`: borrowing without ownership
+## `Shared`: a `Copy` handle around a read view
 
-`Shared A` is a `Copy` handle that names a value without owning it.
-`Shared.get` yields a **view** of the payload. A view may be read, matched,
-called, or passed to another `Shared` parameter; it may not be stored or
-returned. Passing it where an owner is expected is not rejected yet (gap #12).
+`Shared A` (`init/src/shared.mo`) is a plain inductive with one constructor,
+`Shared.of_view (view : View A)`, and an unconditional `Copy` instance:
+duplicating the handle copies the view word, never the payload. `Shared.get`
+is gone — the payload is never handed out as an owner, and a `Shared` cannot
+be matched through (its one field is an opaque `View`). `Shared.of x` is a
+def that moves `x` into a fresh `Cell` and wraps a view of it, so the cell
+keeps the payload alive for as long as any handle can reach it. Reading is
+`Shared.read s (fn x => …)`, which hands the payload to a continuation and
+returns the continuation's result; `View.clone` (gated on `[Copy A]`)
+duplicates a `Copy` payload outright.
 
 A `Shared` handle answers "how do many readers reach one value?" It does not
 answer "how long does the value live?" Today the collector keeps the payload

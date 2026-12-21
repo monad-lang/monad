@@ -28,11 +28,13 @@ Theory (QTT).
 > never enforced, and they have been removed from both compilers. Linearity
 > is expressed by the type, not by a binder prefix.
 >
-> Three gaps remain: a `Shared.get` view is rejected when it is stored or
-> returned but not yet when it is passed to an *owning* call parameter
-> (that needs the callee's signature); and memory reclamation is experimental
-> — the default build still uses the collector, while `MONAD_OWNERSHIP=1`
-> frees only a narrow class of constructors. See
+> Known gaps, measured: an *unannotated* `let` alias of a linear handle is
+> not attributed, so `let d := c` can duplicate a `Cell` (`free d; free d`
+> is accepted) — annotate aliases of linear values; a `Cell.view` does not
+> stop the owner being consumed afterwards, so reading through a view after
+> `Cell.free` type-checks; and memory reclamation is experimental — the
+> default build still uses the collector, while `MONAD_OWNERSHIP=1` frees
+> only a narrow class of constructors. See
 > [Memory Model](./memory-model.md).
 
 ## The rule
@@ -71,9 +73,11 @@ does not.
 
 `Shared` (`init/src/shared.mo`) is a plain type constructor, not reference
 syntax: there is no `&T` spelling and none is planned. **The type is the
-mode.** It is marked `#[shared]`, and that marker — not the type's name — is
-what the checker keys on when it recognizes a `Shared.of` read, so renaming
-the type cannot silently disable the check.
+mode.** It wraps an opaque `View A` and is `Copy` regardless of `A` — the
+handle duplicates, the payload never does. The old `#[shared]` marker and
+the borrowed-view machinery it keyed are deleted: reading a payload goes
+through `Shared.read`'s continuation or `View.clone` (`[Copy A]`), never
+through a match.
 
 A **function-typed binder** is measured by *moves*, not raw mentions:
 calling a closure (`f x`) reads it and may happen any number of times,
@@ -83,12 +87,12 @@ without a `Copy (A -> B)` instance: the closure is never duplicated, so the
 environment it captured is never double-owned.
 
 `Copy` duplicates implicitly; **`Clone`** (`init/src/clone.mo`) copies
-explicitly. `Clone.clone (Shared.of x)` takes the source as a shared read and
-returns a fresh owned value, so it neither consumes `x` nor hands out an
-alias, and the checker never inserts it. Instances exist for the scalars,
-`String`, `Pair`, `Option`, `Result` and `List`; mutable state and handles
-(`ByteBuf`, `Ref`, `Ptr`, streams) have none by design — a copy of those is a
-new resource and must be written out.
+explicitly: `Clone.clone x` consumes `x` and returns **two** owners
+(`Pair A A`), so a duplicate is always visible at the call site and the
+checker never inserts it. Instances exist for the scalars, `String`, and —
+constrained — `Pair`, `Option`, `Result` and `List`; mutable state and
+handles (`ByteBuf`, `Ref`, `Ptr`, streams) have none by design — a copy of
+those is a new resource and must be written out.
 
 **Usage counting** (`lang/src/typecheck/usage.mo`) counts each binder's uses,
 distinguishing one that takes ownership from one that only reads, and combining
