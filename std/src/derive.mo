@@ -533,9 +533,9 @@ defmacro derive_copy T := decls {
     reflect_type_info! T derive_copy_meta
 }
 
-/// One `Clone.clone_field <field>` per field, threaded the same way `Copy`'s
-/// derivation threads `Copy.dup_with`: `Pair.pair (C a...) (C b...)` is the
-/// body, and each field's pair is destructured to fill `a`/`b`.
+/// One `Clone.clone_field_with <field>` per field, threaded the same way
+/// `Copy`'s derivation threads `Copy.dup_with`: `Pair.pair (C a...) (C b...)`
+/// is the body, and each field's pair is destructured to fill `a`/`b`.
 def wrap_clones (names : List CopyNames) (body : Expr) : Expr :=
     match names {
         List.empty => body,
@@ -543,7 +543,7 @@ def wrap_clones (names : List CopyNames) (body : Expr) : Expr :=
             match n {
                 { field, typ, a_name, b_name } =>
                     let typ_s := typ in
-                    e_app (e_app (e_var "Clone.clone_field") (e_var field))
+                    e_app (e_app (e_var "Clone.clone_field_with") (e_var field))
                         (e_lam a_name typ_s
                             (e_lam b_name typ_s (wrap_clones rest body))),
             },
@@ -573,7 +573,7 @@ def clone_ctor_arms (type_name : String) (ctors : List CtorInfo) : List MetaMatc
 
 /// `#[derive Clone] struct T { ... }` generates the structural instance:
 /// match the borrowed source, and rebuild each constructor from
-/// `Clone.clone_field (field)` — the same shape `init/clone.mo`'s
+/// `Clone.clone_field_with (field)` — the same shape `init/clone.mo`'s
 /// hand-written `Pair`/`Option`/`Result`/`List` instances use. Every field
 /// type must have a `Clone` instance. A generic type is rejected here for the
 /// same reason as `derive_copy_meta`, and a monomorphic non-`Clone` field is
