@@ -396,10 +396,13 @@ pub def ComputedStyle.of_decls (decls : List CssDecl) : ComputedStyle :=
     //
     // The list is read TWICE (once to find the size, once to apply), so it goes behind a
     // `Shared` handle rather than being read twice directly -- the same restructure
-    // `style.mo`'s `style_cascade` documents. A handle is `Copy` unconditionally.
+    // `style.mo`'s `style_cascade` documents. A handle is `Copy` unconditionally, and
+    // `Shared.read` hands the payload to the lambda, which may read it as often as the
+    // two passes need.
     let source : Shared (List CssDecl) := Shared.of decls in
-    let size : F64 := font_size_of (Shared.get source) default_font_size in
-    apply_decls (Shared.get source) size ComputedStyle.initial
+    Shared.read source (fn ds =>
+        let size : F64 := font_size_of ds default_font_size in
+        apply_decls ds size ComputedStyle.initial)
 
 /// `decls` interpreted against `inherited_font_size`, which is what a non-root node does.
 ///
@@ -410,8 +413,9 @@ pub def ComputedStyle.of_decls (decls : List CssDecl) : ComputedStyle :=
 pub def ComputedStyle.of_decls_inheriting (decls : List CssDecl) (inherited_font_size : F64)
     : ComputedStyle :=
     let source : Shared (List CssDecl) := Shared.of decls in
-    let size : F64 := font_size_of (Shared.get source) inherited_font_size in
-    apply_decls (Shared.get source) size ComputedStyle.initial
+    Shared.read source (fn ds =>
+        let size : F64 := font_size_of ds inherited_font_size in
+        apply_decls ds size ComputedStyle.initial)
 
 /// The element's own `font-size`, resolved against `inherited`.
 ///

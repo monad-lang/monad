@@ -15,18 +15,19 @@
 /// purpose), and the recursion reads each of them once per frame. The checker rejects it:
 /// *"`doc` cannot be used more than once"*.
 ///
-/// The two escape hatches do not fit either. `Shared.get` returns a borrowed VIEW that
-/// cannot be stored, returned, or handed to an owning parameter, and `Clone.clone` on a
-/// `List` selects the bare class method, finds no instance, and fails at RUNTIME in a
-/// compiled binary while `monad check` is clean.
+/// The two escape hatches do not fit either. A `Shared` handle cannot be matched through --
+/// its payload is an opaque `View` -- and `Clone.clone` on a `List` selects the bare class
+/// method, finds no instance, and fails at RUNTIME in a compiled binary while `monad check`
+/// is clean.
 ///
 /// So each context is read once per NODE rather than once per recursion frame:
 ///
-///   * `Document.nodes` goes behind a `Shared` handle ONCE, and `Shared.get` is matched on
-///     inside a single `List.get` per node -- a `Node` is never stored, only the `String`
-///     and freshly built lists that come back out of the view;
+///   * `Document.nodes` goes behind a `Shared` handle ONCE, and `Shared.read` hands the
+///     payload to a lambda that matches on it inside a single `List.get` per node -- a
+///     `Node` is never stored, only the `String` and freshly built lists that come back
+///     out of the read;
 ///   * `List Sheet` goes behind a `Shared` handle the same way, and each sheet is handed to
-///     `Css.cascade` one at a time as an owned value read out of the view.
+///     `Css.cascade` one at a time as an owned value read out of the handle.
 ///
 /// The walk is then a numbered fold over the arena (`style_walk`), which is also a better
 /// shape than native recursion for a 900-node document. `M0-NOTES.md` S11 records the
@@ -116,21 +117,21 @@ pub instance Copy StyledNode {
     def copy (n : StyledNode) : Pair StyledNode StyledNode := Pair.pair n n
 }
 
-/// `Clone CssDecl` is what makes `Clone (List CssDecl)`'s use at `duplicate_decls` resolve.
-/// Without it the constraint is satisfiable in the signature but has no instance to pass,
-/// and the failure is a RUNTIME "no instance found" in a compiled binary. A `CssDecl` is
-/// immutable, so its clone is itself. (`Copy CssDecl` itself is `css`'s -- `motes/css` owns
-/// the value model, so this mote does not repeat the instance.)
+/// `Clone CssDecl` lets a caller hold two owners of a declaration list
+/// (`Clone (List CssDecl)` resolves through it). Without it the constraint is satisfiable
+/// in a signature but has no instance to pass, and the failure is a RUNTIME "no instance
+/// found" in a compiled binary. A `CssDecl` is immutable, so its clone is itself: one owner
+/// in, two owners out, per `Clone`'s contract. (`Copy CssDecl` itself is `css`'s --
+/// `motes/css` owns the value model, so this mote does not repeat the instance.)
 pub instance Clone CssDecl {
-    def clone (x : Shared CssDecl) : CssDecl := Shared.get x
+    def clone (x : CssDecl) : Pair CssDecl CssDecl := Pair.pair x x
 }
 
 /// `StyledNode` is immutable data (an index, a `List CssDecl`, two links and a text run), so
-/// its clone is itself. Needed by any caller that has to take a node OUT of a `Shared` view --
-/// a test fixture rebuilding an owned tree, for instance -- because a view may not be stored
-/// or handed to an owning parameter. `CssDecl` above is the same instance one level down.
+/// its clone is itself, again one owner in and two out. `CssDecl` above is the same instance
+/// one level down.
 pub instance Clone StyledNode {
-    def clone (x : Shared StyledNode) : StyledNode := Shared.get x
+    def clone (x : StyledNode) : Pair StyledNode StyledNode := Pair.pair x x
 }
 
 /// A styled tree over `nodes`.
@@ -222,8 +223,9 @@ pub def style_cascade (sheets : List Sheet) (doc : Document) : StyledTree :=
     // `arena` is handed on to the walk as WELL as being destructured here: the walk
     // advances a separate cursor, while the handle stays pointed at the whole list
     // because the ancestor and sibling lookups index it absolutely (`style_pass`'s doc
-    // comment records the cycle that spelling caused).
-    StyledTree.of (style_pass arena (Shared.get arena) parsed 0i64)
+    // comment records the cycle that spelling caused). `Shared.read` hands the walk its
+    // cursor -- the payload -- without extracting an owner from the handle.
+    StyledTree.of (Shared.read arena (fn nodes => style_pass arena nodes parsed 0i64))
 
 /// Every sheet's items with their selectors parsed once. One list per sheet, so the
 /// cascade's per-sheet `Origin` and the cross-sheet ordering stay visible to `gather`.
@@ -243,9 +245,9 @@ def parse_sheets (sheets : List Sheet) : List (List ParsedItem) :=
 ///     "the node at the CURRENT slot", one step at a time.
 ///   * `arena`, the WHOLE arena behind a `Shared` handle, is what `style_slot_style` is
 ///     handed. It has to be the whole thing, because `element_of` resolves a node's
-///     parent and previous sibling by ARENA INDEX (`element_slot` does `List.get i
-///     (Shared.get arena)`), not relative to a cursor. Advancing the handle and still
-///     indexing absolutely -- which is what this def did until 2026-12-16 -- resolves the
+///     parent and previous sibling by ARENA INDEX (`element_slot` does `List.get i`
+///     inside a `Shared.read` of the handle), not relative to a cursor. Advancing the
+///     handle and still indexing absolutely -- which is what this def did until 2026-12-16 -- resolves the
 ///     wrong slots from slot 1 on, and a wrong `parent` link makes `parent_element`
 ///     follow a cycle, so the walk recursed until the stack died (`driver exited -1`).
 ///     It went unnoticed because every cascade fixture left `parent` as `Option.none`,
@@ -378,12 +380,13 @@ def collect_all (parsed : Shared (List (List ParsedItem))) (element : CssElement
 /// Every sheet's matches, concatenated in input order.
 #[terminating]
 def gather (parsed : Shared (List (List ParsedItem))) (element : CssElement) : List Matched :=
-    match Shared.get parsed {
-        List.empty => List.empty,
-        List.cons s rest =>
-            append_matched (matched_declarations_parsed s element Origin.origin_author)
-                (gather (Shared.of rest) element),
-    }
+    Shared.read parsed (fn sheets =>
+        match sheets {
+            List.empty => List.empty,
+            List.cons s rest =>
+                append_matched (matched_declarations_parsed s element Origin.origin_author)
+                    (gather (Shared.of rest) element),
+        })
 
 /// `ms` with order indices assigned from `from`, in list order.
 #[terminating]
@@ -448,15 +451,16 @@ pub instance Copy ArenaSlot {
 
 /// Slot `i`, if it is an element.
 ///
-/// `List.get` on `Shared.get arena` is a read of the VIEW, not a store of it: the `Node`
+/// `List.get` inside `Shared.read` is a read of the payload, not a store of it: the `Node`
 /// is matched inside `slot_of` and only `Copy` data comes back out. This is the one place
 /// the document is consulted, so a whole style pass costs its node count in `List.get`
 /// calls and nothing more.
 pub def element_slot (arena : Shared (List Node)) (i : I64) : Option ArenaSlot :=
-    match List.get i (Shared.get arena) {
-        Option.none => Option.none,
-        Option.some n => slot_of n i,
-    }
+    Shared.read arena (fn nodes =>
+        match List.get i nodes {
+            Option.none => Option.none,
+            Option.some n => slot_of n i,
+        })
 
 /// One node's slot facts, or none when the node is not an element.
 def slot_of (n : Node) (i : I64) : Option ArenaSlot :=
@@ -816,7 +820,7 @@ pub def style_reference (node_count : I64) (sheets : List Sheet) : StyledTree :=
 /// The copy is `duplicate_decls`, not `Clone.clone`: a `List CssDecl` is affine and there
 /// is no `Copy (List A)` instance, so one OWNED binding cannot be handed to every node.
 /// A `Shared` HANDLE is `Copy` unconditionally, so the handle is what is reused, and each
-/// node rebuilds an owned list from the borrowed view. (`Clone.clone` on the list does not
+/// node rebuilds an owned list out of a `Shared.read` of it. (`Clone.clone` on the list does not
 /// resolve here -- the bare class method is selected and a compiled binary then reports
 /// "no instance found" at RUNTIME, which cost a debugging round; a hand-written walk is
 /// both clearer and checkable.)
@@ -836,15 +840,15 @@ def repeat_node (node_count : I64) (decls : Shared (List CssDecl)) : List Styled
 /// (and therefore a loop once `#[terminating]` is honoured).
 #[terminating]
 def duplicate_decls (ds : Shared (List CssDecl)) (acc : List CssDecl) : List CssDecl :=
-    match Shared.get ds {
-        List.empty => reverse_decls acc List.empty,
-        // `CssDecl` is `Copy`, so the view can be duplicated out -- but the LIST spine
-        // still has to be rebuilt, and the tail must go back behind a handle because a
-        // list is affine. `Clone.clone` on the element is the sanctioned exit from the
-        // view (`View`/`Shared` reject storing one).
-        List.cons d rest =>
-            duplicate_decls (Shared.of rest) (List.cons (Clone.clone (Shared.of d)) acc),
-    }
+    Shared.read ds (fn decls =>
+        match decls {
+            List.empty => reverse_decls acc List.empty,
+            // `CssDecl` is `Copy`, so the element is duplicated by the compiler and only
+            // the LIST spine is rebuilt here; the tail goes back behind a handle because
+            // a list is affine.
+            List.cons d rest =>
+                duplicate_decls (Shared.of rest) (List.cons d acc),
+        })
 
 /// `acc` reversed onto `done`.
 #[terminating]
