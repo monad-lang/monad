@@ -65,24 +65,26 @@ def parse_error_text (e : Toml.ParseError) : String :=
         Toml.ParseError.generic msg => msg,
     }
 
-def book_of (book : Shared Toml.Value) (title : String) (base_url : String) (out_dir : String) (assets_dir : String) (static_dir : String) : Result String SiteConfig := do {
-    let book_src <- string_or "src" "docs/src" (book);
-    let book_dir <- string_or "dir" "docs" (book);
-    let cfg : SiteConfig :=
-        { title := title, base_url := base_url, book_src := book_src,
-            book_dir := book_dir, out_dir := out_dir, assets_dir := assets_dir, static_dir := static_dir };
-    return cfg
-}
+def book_of (book : Toml.Value) (title : String) (base_url : String) (out_dir : String) (assets_dir : String) (static_dir : String) : Result String SiteConfig :=
+    let b := book in
+    do {
+        let book_src <- string_or "src" "docs/src" b;
+        let book_dir <- string_or "dir" "docs" b;
+        let cfg : SiteConfig :=
+            { title := title, base_url := base_url, book_src := book_src,
+                book_dir := book_dir, out_dir := out_dir, assets_dir := assets_dir, static_dir := static_dir };
+        return cfg
+    }
 
 def of_value (root_value : Toml.Value) : Result String SiteConfig :=
-    let root : Shared Toml.Value := root_value in
+    let root := root_value in
     do {
-        let title <- string_or "title" "Monad language" (root);
-        let base_url <- string_or "base_url" "/" (root);
-        let out_dir <- string_or "out" "docs/public" (root);
-        let assets_dir <- string_or "assets" "" (root);
-        let static_dir <- string_or "static" "" (root);
-        book_of ((table_or_empty "book" (root))) title base_url out_dir assets_dir static_dir
+        let title <- string_or "title" "Monad language" root;
+        let base_url <- string_or "base_url" "/" root;
+        let out_dir <- string_or "out" "docs/public" root;
+        let assets_dir <- string_or "assets" "" root;
+        let static_dir <- string_or "static" "" root;
+        book_of (table_or_empty "book" root) title base_url out_dir assets_dir static_dir
     }
 
 /// Parse `site.toml` text. Absent keys take the monad-lang.org defaults.

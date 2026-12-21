@@ -32,7 +32,7 @@ def test_render_falls_back_to_stem : Bool :=
 def intro : NavChapter := { title := "Intro", stem := "intro" }
 
 def nav : BookNav :=
-    { entries := [NavEntry.chapter "Intro" "intro" 0, NavEntry.part "Tutorial", NavEntry.chapter "Types" "types" 0],
+    { entries := Shared.of [NavEntry.chapter "Intro" "intro" 0, NavEntry.part "Tutorial", NavEntry.chapter "Types" "types" 0],
         current := "types", prev := Option.some intro, next := Option.none }
 
 #[test]
@@ -136,8 +136,8 @@ def test_write_pages_refuses_a_broken_link : IO Bool := do {
     match wrote {
         Result.ok _ => return false,
         Result.err e =>
-            let shared : Shared String := e in
-            return (String.contains (shared) "broken internal links"
-                && String.contains (shared) "missing.html"),
+            let msg := e in
+            return (String.contains msg "broken internal links"
+                && String.contains msg "missing.html"),
     }
 }

@@ -66,9 +66,9 @@ def docs_base : String := "motes/docs/"
 /// reports the count either way.
 def Website.api_pages (cfg : SiteConfig) : IO (List Built) := do {
     let motes <- extract_motes documented_motes List.empty;
-    let shared : Shared (List DocMote) := Shared.of motes;
-    return (List.append (all_mote_pages cfg (Shared.get shared))
-        [DocRender.hub_page cfg docs_base (Shared.get shared), DocRender.css_page docs_base])
+    let shared := Shared.of motes;
+    return (List.append (Shared.read shared (fn ms => all_mote_pages cfg ms))
+        [Shared.read shared (fn ms => DocRender.hub_page cfg docs_base ms), DocRender.css_page docs_base])
 }
 
 #[terminating]

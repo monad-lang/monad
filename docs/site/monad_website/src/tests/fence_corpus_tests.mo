@@ -77,8 +77,9 @@ def test_every_book_fence_round_trips : IO Bool :=
 
 def check_dir (dir : Path) : IO Bool := do {
     let files <- IO.list_dir dir;
-    let md : Shared (List Path) := Shared.of (markdown_files files);
-    let count : I64 := List.length (Shared.get md);
-    let bad <- sum_bad (Shared.get md) 0;
+    let md := markdown_files files;
+    let m := md;
+    let count : I64 := List.length m;
+    let bad <- sum_bad m 0;
     return (bad == 0 && count > 0)
 }

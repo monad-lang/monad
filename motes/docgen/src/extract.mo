@@ -93,7 +93,7 @@ pub def DocExtract.extract_source (file : String) (src : String) : DocModule :=
 /// `extract_source` with the module path given rather than derived from
 /// `file` -- what a mote walk uses, since it knows the mote's real name.
 pub def DocExtract.extract_source_as (module : String) (file : String) (src : String) : DocModule :=
-    let lines : Shared (List String) := (split_lines src) in
+    let lines := Shared.of (split_lines src) in
     let ds : List DeclText := decl_texts_of_source src in
     let items : List DocItem := doc_items file src lines ds List.empty in
     DocModule.mk module file (module_doc_of lines) (List.reverse items)

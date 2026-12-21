@@ -54,9 +54,9 @@ pub struct ChapterBody {
 /// Render one chapter's markdown. `stem` names the chapter when it has no
 /// heading. Pure: the IO layer only reads and writes.
 pub def Site.chapter_body (stem : String) (src : String) : ChapterBody :=
-    let doc : Shared Markdown.Document := (Markdown.parse_with Markdown.site_options src) in
-    with_toc (chapter_title stem (doc))
-        (Passes.dup_nodes (Passes.chapter (Markdown.to_html_nodes_with chapter_html_options (doc))))
+    let doc := Markdown.parse_with Markdown.site_options src in
+    with_toc (chapter_title stem doc)
+        (Passes.dup_nodes (Passes.chapter (Markdown.to_html_nodes_with chapter_html_options doc)))
 
 def with_toc (title : String) (nodes : Pair (List Html.Node) (List Html.Node)) : ChapterBody :=
     match nodes {
@@ -354,11 +354,11 @@ pub instance Copy SiteSpec {
 /// Build the site in acorn's own chrome, without extra pages; returns the
 /// number of files written (a copied directory counts once).
 pub def Site.build (cfg : SiteConfig) : IO (Result String I64) :=
-    Site.build_with cfg ((Shell.default cfg)) List.empty
+    Site.build_with cfg (Shared.of (Shell.default cfg)) List.empty
 
 /// Build the site in the caller's chrome, appending its extra pages.
 pub def Site.build_with (cfg : SiteConfig) (shell : Shared Shell) (extra : List Built) : IO (Result String I64) := do {
-    let spec : SiteSpec := { shell := shell, extra := extra };
+    let spec : SiteSpec := { shell := shell, extra := Shared.of extra };
     let made <- mkdir_p cfg.out_dir;
     match made {
         Result.err e => return (Result.err e),
@@ -473,8 +473,9 @@ def read_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) : IO (Re
 }
 
 def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (summary : String) : IO (Result String I64) := do {
-    let entries : Shared (List NavEntry) := (Summary.parse summary);
-    let loaded <- load_all dirs (Site.with_neighbours Option.none (Summary.chapters (entries))) List.empty;
+    let entries := Shared.of (Summary.parse summary);
+    let chapters := Shared.read entries (fn es => Summary.chapters es);
+    let loaded <- load_all dirs (Site.with_neighbours Option.none chapters) List.empty;
     match loaded {
         Result.err e => return (Result.err e),
         Result.ok ls => gate_then_write cfg.out_dir (site_pages cfg spec entries ls),
@@ -484,11 +485,12 @@ def build_from_summary (cfg : SiteConfig) (spec : SiteSpec) (dirs : BookDirs) (s
 /// Every page of the book: the chapters, `print.html` and `404.html`, then
 /// the caller's extra pages.
 def site_pages (cfg : SiteConfig) (spec : SiteSpec) (entries : Shared (List NavEntry)) (ls : List Loaded) : List Built :=
-    let index_stem : String := first_stem (Summary.chapters (entries)) in
+    let index_stem : String := Shared.read entries (fn es => first_stem (Summary.chapters es)) in
     let chapters : List Built :=
         List.map (built_chapter cfg spec.shell entries index_stem) (with_print cfg.title (List.map render_loaded ls)) in
-    List.append chapters
-        (List.cons (built_not_found cfg spec.shell entries index_stem) (spec.extra))
+    Shared.read spec.extra (fn ex =>
+        List.append chapters
+            (List.cons (built_not_found cfg spec.shell entries index_stem) ex))
 
 /// Write the pages only when no internal link is broken. The gate reads whole
 /// documents: the shell's header, sidebar and pager links as well as the body.
@@ -505,11 +507,11 @@ def gate_then_write (out : String) (pages : List Built) : IO (Result String I64)
 /// page's parent directory first: a caller's paths may name subdirectories
 /// (`motes/docs/<mote>/<mod>.html`) that nothing else made.
 pub def Site.write_pages (out : String) (pages : List Built) : IO (Result String I64) :=
-    let all : Shared (List Built) := pages in
-    match first_duplicate_path (all) List.empty {
+    let all := pages in
+    match first_duplicate_path all List.empty {
         Option.some p => return (Result.err (String.concat "duplicate output path: " p)),
         Option.none =>
-            match unzip (List.map scan_built (all)) {
+            match unzip (List.map scan_built all) {
                 Pair.pair links built =>
                     match Links.broken links {
                         List.empty => write_pages_mkdir out built,
@@ -523,11 +525,11 @@ pub def Site.write_pages (out : String) (pages : List Built) : IO (Result String
 /// its directories, and a caller's pages usually share a few parents, so
 /// the count stays small.
 def write_pages_mkdir (out : String) (built : List Built) : IO (Result String I64) := do {
-    let shared : Shared (List Built) := built;
+    let b := built;
     let made <- mkdir_p out;
     match made {
         Result.err e => return (Result.err e),
-        Result.ok _ => mkdir_parents out (parent_dirs out (shared) List.empty) (shared),
+        Result.ok _ => mkdir_parents out (parent_dirs out b List.empty) b,
     }
 }
 
@@ -572,18 +574,16 @@ def add_parents_of_paths (out : String) (paths : List String) (seen : List Strin
 /// `String.find_last` finds the last `/`; a path with none (or a leading
 /// one only) keeps `seen` unchanged, because the root is already made.
 def add_one_parent (out : String) (p : String) (seen : List String) : List String :=
+    let s := seen in
     let idx : I64 := String.find_last p "/" in
     if I64.beq idx -1 || I64.beq idx 0
-    then seen
+    then s
     else
         let dir : String := String.slice p 0 idx in
         let full : String := String.concat out (String.concat "/" dir) in
-        // The membership test borrows `seen`; the store below is a move of
-        // the owner, not of a view (`borrowed_value_escapes`).
-        let shared : Shared (List String) := seen in
-        if List.any (fn (q : String) => String.beq q full) (shared)
-        then seen
-        else List.cons full seen
+        if List.any (fn (q : String) => String.beq q full) s
+        then s
+        else List.cons full s
 
 /// The first output path two pages claim, if any.
 #[terminating]
@@ -600,10 +600,10 @@ def duplicate_for_page (b : Built) (rest : List Built) (seen : List String) : Op
         { paths, .. } =>
             match Passes.dup_list paths {
                 Pair.pair for_check for_seen =>
-                    let shared : Shared (List String) := seen in
-                    match first_duplicate_in for_check (shared) {
+                    let s := seen in
+                    match first_duplicate_in for_check s {
                         Option.some p => Option.some p,
-                        Option.none => first_duplicate_path rest (List.append for_seen (shared)),
+                        Option.none => first_duplicate_path rest (List.append for_seen s),
                     },
             },
     }
@@ -614,11 +614,11 @@ def first_duplicate_in (paths : List String) (seen : List String) : Option Strin
     match paths {
         List.empty => Option.none,
         List.cons p rest =>
-            let shared : Shared (List String) := seen in
-            let hit : Bool := List.any (fn (q : String) => String.beq q p) (shared) in
+            let s := seen in
+            let hit : Bool := List.any (fn (q : String) => String.beq q p) s in
             if hit
             then Option.some p
-            else first_duplicate_in rest (List.cons p seen),
+            else first_duplicate_in rest (List.cons p s),
     }
 
 /// The first chapter's stem, the one the book's `index.html` repeats.
