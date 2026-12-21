@@ -151,8 +151,7 @@ pub def ply_first_visible_from (st : EditorState) (doc : Document) (stored : I64
     if height < 1
     then 0
     else
-        let shared : Shared Document := doc in
-        let rope : Rope := ply_doc_rope (shared) in
+        let rope : Rope := ply_doc_rope doc in
         let head_line : I64 := Rope.line_of rope (ply_primary_head st) in
         let margin : I64 := View.scrolloff_for height in
         if head_line < stored + margin
@@ -210,8 +209,7 @@ pub def ply_left_col_from (st : EditorState) (doc : Document) (stored_col : I64)
     if width < 1
     then stored
     else
-        let shared : Shared Document := doc in
-        let caret : I64 := ply_caret_col st (shared) in
+        let caret : I64 := ply_caret_col st doc in
         if caret < stored
         then caret
         else if Bool.not (caret < stored + width)
@@ -222,8 +220,7 @@ pub def ply_left_col_from (st : EditorState) (doc : Document) (stored_col : I64)
 /// horizontal clamp is stated in. Bytes become cells here, the same
 /// `Text.col_of_byte` bridge every other geometry in this file uses.
 def ply_caret_col (st : EditorState) (doc : Document) : I64 :=
-    let shared : Shared Document := doc in
-    let rope : Rope := ply_doc_rope (shared) in
+    let rope : Rope := ply_doc_rope doc in
     let head : I64 := ply_primary_head st in
     let line : I64 := Rope.line_of rope head in
     let ls : I64 := Rope.line_start rope line in
@@ -337,15 +334,12 @@ def ply_rows_go (doc : Document) (line : I64) (left : I64) (acc : List RowView)
     if left < 1
     then List.reverse acc
     else
-        // The document is read twice per row (existence, then the row
-        // itself) and holds a `History` (deliberately not `Copy`), so
-        // the loop shares one handle -- the affine rule's own remedy.
-        let shared : Shared Document := doc in
-        if Bool.not (ply_line_exists (shared) line)
+        let doc2 := doc in
+        if Bool.not (ply_line_exists doc2 line)
         then List.reverse acc
         else
-            let row : RowView := ply_row_of (shared) line in
-            ply_rows_go (shared) (line + 1) (left - 1) (List.cons row acc)
+            let row : RowView := ply_row_of doc2 line in
+            ply_rows_go doc2 (line + 1) (left - 1) (List.cons row acc)
 
 /// Does line `line` exist? A rope with N newlines has lines `0..N`
 /// (the newline COUNT is the line index of the last line), so the test
@@ -382,21 +376,21 @@ def ply_row_of (doc : Document) (line : I64) : RowView :=
 /// widget layer.
 pub def View.row_segments (doc : Document) (sel : Selections) (row : RowView)
     : List TextSegment :=
-    let shared : Shared Document := doc in
+    let doc2 := doc in
+    let sel2 := sel in
     let base : List TextSegment :=
         Highlight.segments
-            (Highlight.lex (Highlight.config_for (ply_doc_lang (shared))) row.text) in
-    let caret : Shared Selections := sel in
+            (Highlight.lex (Highlight.config_for (ply_doc_lang doc2)) row.text) in
     let selected : List TextSegment :=
-        ply_merge_selections (caret) row base in
+        ply_merge_selections sel2 row base in
     // THE DIAGNOSTICS RUN BETWEEN THE SELECTIONS AND THE CARET. A squiggle
     // annotates the text; the caret is the thing the next keystroke acts on, so
     // it must not be hidden under one -- and a selection's background has to stay
     // visible for the same reason. Three layers, each composing onto the one
     // before it: palette, then backgrounds, then underlines, then the caret.
     let under : List TextSegment :=
-        ply_merge_diagnostics (Document.diagnostics_of (shared)) row selected in
-    ply_reverse_primary_head (caret) row under
+        ply_merge_diagnostics (Document.diagnostics_of doc2) row selected in
+    ply_reverse_primary_head sel2 row under
 
 /// The worst severity among the diagnostics placed on this row, or 0 for a
 /// row with none -- what the gutter mark shows.
@@ -414,10 +408,10 @@ def ply_row_severity (ds : List LspDiagnostic) (row : RowView) : I64 :=
     match ds {
         List.empty => 0,
         List.cons one rest =>
-            let shared : Shared LspDiagnostic := one in
+            let shared := one in
             let here : I64 :=
-                if ply_on_row (shared) row
-                then LspDiagnostic.severity_of (shared)
+                if ply_on_row shared row
+                then LspDiagnostic.severity_of shared
                 else 0 in
             let worst : I64 := ply_row_severity rest row in
             ply_worse_severity here worst
@@ -427,10 +421,10 @@ def ply_row_severity (ds : List LspDiagnostic) (row : RowView) : I64 :=
 /// span intersects the row's bytes. Both tests are needed -- a diagnostic the
 /// client could not place has a zero span and only its line to go on.
 def ply_on_row (d : LspDiagnostic) (row : RowView) : Bool :=
-    let shared : Shared LspDiagnostic := d in
-    let line : I64 := LspDiagnostic.line_of (shared) in
-    let lo : I64 := LspDiagnostic.start_of (shared) in
-    let hi : I64 := LspDiagnostic.stop_of (shared) in
+    let shared := d in
+    let line : I64 := LspDiagnostic.line_of shared in
+    let lo : I64 := LspDiagnostic.start_of shared in
+    let hi : I64 := LspDiagnostic.stop_of shared in
     if I64.beq line (row.line + 1)
     then true
     else Bool.and (lo < row.stop + 1) (Bool.not (hi < row.start))
@@ -456,8 +450,7 @@ def ply_merge_diagnostics (ds : List LspDiagnostic) (row : RowView) (segs : List
     match ds {
         List.empty => segs,
         List.cons one rest =>
-            let shared : Shared (List TextSegment) := segs in
-            let next : List TextSegment := ply_merge_underline (shared) one row in
+            let next : List TextSegment := ply_merge_underline segs one row in
             ply_merge_diagnostics rest row next
     }
 
@@ -465,9 +458,9 @@ def ply_merge_diagnostics (ds : List LspDiagnostic) (row : RowView) (segs : List
 /// does not touch this row is the identity on the segments.
 def ply_merge_underline (segs : List TextSegment) (d : LspDiagnostic) (row : RowView)
     : List TextSegment :=
-    let shared_d : Shared LspDiagnostic := d in
-    let lo : I64 := LspDiagnostic.start_of (shared_d) in
-    let hi : I64 := LspDiagnostic.stop_of (shared_d) in
+    let shared_d := d in
+    let lo : I64 := LspDiagnostic.start_of shared_d in
+    let hi : I64 := LspDiagnostic.stop_of shared_d in
     if Bool.not (ply_span_hits lo hi row)
     then segs
     else
@@ -482,11 +475,11 @@ def ply_merge_underline (segs : List TextSegment) (d : LspDiagnostic) (row : Row
         if Bool.not (c0 < wide)
         then segs
         else
-            let shared : Shared (List TextSegment) := segs in
-            let head : List TextSegment := Text.slice_spans (shared) 0 c0 in
-            let mid : List TextSegment := ply_map_underline (Text.slice_spans (shared) c0 wide) in
+            let shared := segs in
+            let head : List TextSegment := Text.slice_spans shared 0 c0 in
+            let mid : List TextSegment := ply_map_underline (Text.slice_spans shared c0 wide) in
             let tail : List TextSegment :=
-                Text.slice_spans (shared) wide (Text.width_spans (shared)) in
+                Text.slice_spans shared wide (Text.width_spans shared) in
             ply_join3 head mid tail
 
 /// Whether a diagnostic's byte span `[lo, hi)` intersects the row's
@@ -562,16 +555,12 @@ def ply_merge_hit (lo : I64) (hi : I64) (row : RowView) (segs : List TextSegment
     if Bool.not (c0 < c1)
     then segs
     else
-        // The segment list is cut three times (head, mid, tail), so it
-        // is shared -- a `List` is deliberately not `Copy`
-        // (`init/src/copy.mo`'s absent list), and the share is the
-        // explicit remedy.
-        let shared : Shared (List TextSegment) := segs in
-        let head : List TextSegment := Text.slice_spans (shared) 0 c0 in
+        let segs2 := segs in
+        let head : List TextSegment := Text.slice_spans segs2 0 c0 in
         let mid : List TextSegment :=
-            ply_map_bg (Text.slice_spans (shared) c0 c1) in
+            ply_map_bg (Text.slice_spans segs2 c0 c1) in
         let tail : List TextSegment :=
-            Text.slice_spans (shared) c1 (Text.width_spans (shared)) in
+            Text.slice_spans segs2 c1 (Text.width_spans segs2) in
         ply_join3 head mid tail
 
 /// The selection background's style: a blue that keeps a black
@@ -694,12 +683,12 @@ def ply_reverse_head_cell (head : I64) (row : RowView) (segs : List TextSegment)
 /// empty head -- `slice_spans` answers the empty list and the join is
 /// the identity, so there is no case of its own.
 def ply_reverse_at (col : I64) (segs : List TextSegment) : List TextSegment :=
-    let shared : Shared (List TextSegment) := segs in
-    let head : List TextSegment := Text.slice_spans (shared) 0 col in
+    let segs2 := segs in
+    let head : List TextSegment := Text.slice_spans segs2 0 col in
     let mid : List TextSegment :=
-        ply_map_rev (Text.slice_spans (shared) col (col + 1)) in
+        ply_map_rev (Text.slice_spans segs2 col (col + 1)) in
     let tail : List TextSegment :=
-        Text.slice_spans (shared) (col + 1) (Text.width_spans (shared)) in
+        Text.slice_spans segs2 (col + 1) (Text.width_spans segs2) in
     ply_join3 head mid tail
 
 /// The caret past the content: pad the row with one space segment,
@@ -831,16 +820,16 @@ def ply_status_full (st : EditorState) : List TextSegment :=
 /// (rope, head, path, dirty) and is not `Copy` (its history holds a
 /// `BTreeMap`), so the reads share one handle.
 def ply_status_doc (st : EditorState) (doc : Document) : List TextSegment :=
-    let shared : Shared Document := doc in
-    let rope : Rope := ply_doc_rope (shared) in
+    let doc2 := doc in
+    let rope : Rope := ply_doc_rope doc2 in
     let head : I64 := ply_primary_head st in
     let line : I64 := Rope.line_of rope head in
     let ls : I64 := Rope.line_start rope line in
     let line_text : String := Rope.slice rope ls (Rope.line_content_end rope line - ls) in
     let col : I64 := Text.col_of_byte line_text (head - ls) + 1 in
     let mode : String := ply_mode_name (EditorState.mode_of st) in
-    let path : String := ply_path (shared) in
-    let dirty : String := if ply_doc_dirty (shared) then " [+]" else "" in
+    let path : String := ply_path doc2 in
+    let dirty : String := if ply_doc_dirty doc2 then " [+]" else "" in
     let pending : String := ply_pending_name (EditorState.pending_of st) in
     ply_status_join mode path (I64.to_string (line + 1)) (I64.to_string col) dirty pending
 
@@ -1086,23 +1075,19 @@ def ply_rects_go (tree : SplitTree) (area : Rect) : List Rect :=
                 layout_row area
                     (List.cons (LayoutSize.fill 1)
                         (List.cons (LayoutSize.fixed 1) (List.cons (LayoutSize.fill 1) List.empty))) in
-            ply_rects_join (l) (r) parts,
+            ply_rects_join l r parts,
         SplitTree.hsplit l r =>
             let parts : List Rect :=
                 layout_column area
                     (List.cons (LayoutSize.fill 1)
                         (List.cons (LayoutSize.fixed 1) (List.cons (LayoutSize.fill 1) List.empty))) in
-            ply_rects_join (l) (r) parts
+            ply_rects_join l r parts
     }
 
 /// The two children's rectangles appended from a three-cell split: `[left,
-/// divider, right]`.
-///
-/// THE HANDLES ARE PARAMETERS because the two children are read twice each here (their
-/// rects, then their own subtrees), which the affine rule refuses for a bare binder --
-/// the same remedy `ply_split_go` uses.
+/// divider, right]`. `SplitTree` is `Copy`, so the children read as bare values.
 #[terminating]
-def ply_rects_join (left : Shared SplitTree) (right : Shared SplitTree) (parts : List Rect)
+def ply_rects_join (left : SplitTree) (right : SplitTree) (parts : List Rect)
     : List Rect :=
     match parts {
         List.empty => List.empty,
@@ -1113,24 +1098,24 @@ def ply_rects_join (left : Shared SplitTree) (right : Shared SplitTree) (parts :
 /// nested inside a match arm is the shape this checker reports as a parse error at the
 /// enclosing def -- the mote's standing rule for exactly this.
 #[terminating]
-def ply_rects_right (left : Shared SplitTree) (right : Shared SplitTree) (lrect : Rect)
+def ply_rects_right (left : SplitTree) (right : SplitTree) (lrect : Rect)
     (rest : List Rect) : List Rect :=
     match rest {
         List.cons _divider after => ply_rects_right_of left right lrect after,
-        List.empty => ply_rects_go (left) lrect
+        List.empty => ply_rects_go left lrect
     }
 
 /// The right rectangle, taken from the cells after the divider. Split again because a
 /// NESTED CONSTRUCTOR PATTERN (`List.cons _ (List.cons r _)`) is what this checker
 /// refuses, not the nesting of matches.
 #[terminating]
-def ply_rects_right_of (left : Shared SplitTree) (right : Shared SplitTree) (lrect : Rect)
+def ply_rects_right_of (left : SplitTree) (right : SplitTree) (lrect : Rect)
     (after : List Rect) : List Rect :=
     match after {
         List.cons rrect _end =>
-            List.append (ply_rects_go (left) lrect)
-                (ply_rects_go (right) rrect),
-        List.empty => ply_rects_go (left) lrect
+            List.append (ply_rects_go left lrect)
+                (ply_rects_go right rrect),
+        List.empty => ply_rects_go left lrect
     }
 
 /// The pane index a terminal cell falls in, or `none` when the point is off the body
@@ -1183,15 +1168,15 @@ pub def ply_point_offset (st : EditorState) (tree : SplitTree) (index : I64) (ro
 /// pane's rows.
 def ply_point_for_pane (st : EditorState) (tree : SplitTree) (pane : Pane) (index : I64)
     (row : I64) (col : I64) : Option I64 :=
-    let shared_pane : Shared Pane := pane in
+    let shared_pane := pane in
     match ply_nth_rect (ply_pane_rects st tree) index {
         Option.none => Option.none,
         Option.some pane_rect =>
-            match ply_nth_doc (EditorState.docs_of st) (pane_index (shared_pane)) {
+            match ply_nth_doc (EditorState.docs_of st) (pane_index shared_pane) {
                 Option.none => Option.none,
                 Option.some doc =>
-                    ply_point_in_doc st doc pane_rect (pane_scroll (shared_pane))
-                        (pane_hscroll (shared_pane)) row col
+                    ply_point_in_doc st doc pane_rect (pane_scroll shared_pane)
+                        (pane_hscroll shared_pane) row col
             }
     }
 
@@ -1199,12 +1184,12 @@ def ply_point_for_pane (st : EditorState) (tree : SplitTree) (pane : Pane) (inde
 /// the window that rectangle is showing.
 def ply_point_in_doc (st : EditorState) (doc : Document) (pane_rect : Rect) (stored_line : I64)
     (stored_col : I64) (row : I64) (col : I64) : Option I64 :=
-    let shared : Shared Document := doc in
+    let shared := doc in
     let height : I64 := View.text_height (EditorState.rows_of st) in
     let width : I64 := View.text_width (EditorState.cols_of st) in
-    let first : I64 := ply_first_visible_from st (shared) stored_line in
-    let left : I64 := ply_left_col_from st (shared) stored_col in
-    let rows : List RowView := View.rows (shared) first height in
+    let first : I64 := ply_first_visible_from st shared stored_line in
+    let left : I64 := ply_left_col_from st shared stored_col in
+    let rows : List RowView := View.rows shared first height in
     let down : I64 := row - pane_rect.y in
     let across : I64 := col - pane_rect.x - View.gutter_width in
     ply_clicked_row rows down across left
@@ -1265,10 +1250,10 @@ pub def ply_pane_direction (st : EditorState) (tree : SplitTree) (from : I64) (d
     (delta_col : I64) : Option I64 :=
     // THE LIST IS READ TWICE (the focused rect, then the walk), and a `List` is not
     // `Copy`, so one handle serves both -- the affine rule's own remedy.
-    let shared : Shared (List Rect) := (ply_pane_rects st tree) in
-    match ply_nth_rect (shared) from {
+    let shared := (ply_pane_rects st tree) in
+    match ply_nth_rect shared from {
         Option.none => Option.none,
-        Option.some here => ply_nearest_in (shared) here delta_row delta_col 0 (0 - 1) (0 - 1)
+        Option.some here => ply_nearest_in shared here delta_row delta_col 0 (0 - 1) (0 - 1)
     }
 
 /// The `i`th rectangle, or `none`.
@@ -1405,16 +1390,14 @@ def ply_pane_widget (st : EditorState) (tree : SplitTree) (index : I64) : Widget
         Option.none => ply_buffer_widget st,
         Option.some pane =>
             // THE PANE IS READ FOUR TIMES (which caret, which scroll, which column,
-            // and `pane_index` for the buffer), so one handle serves all -- the
-            // affine rule's own remedy, exactly as in `state_follows_pane`.
-            let shared : Shared Pane := pane in
+            // and `pane_index` for the buffer). `Pane` is `Copy`.
             let sel : Selections :=
                 if I64.beq index (EditorState.focus_of st)
                 then EditorState.selections_of st
-                else pane_selections (shared) in
+                else pane_selections pane in
             let window : Pair I64 I64 :=
-                Pair.pair (pane_scroll (shared)) (pane_hscroll (shared)) in
-            let doc : Option Document := ply_doc_by_index st (pane_index (shared)) in
+                Pair.pair (pane_scroll pane) (pane_hscroll pane) in
+            let doc : Option Document := ply_doc_by_index st (pane_index pane) in
             ply_pane_doc_widget st doc sel window
     }
 
@@ -1435,18 +1418,18 @@ def ply_pane_doc_widget (st : EditorState) (doc : Option Document) (sel : Select
 /// The rows themselves, once the pane has a document.
 def ply_pane_rows (st : EditorState) (doc : Document) (sel : Selections)
     (window : Pair I64 I64) : Widget :=
-    let shared : Shared Document := doc in
-    let shared_window : Shared (Pair I64 I64) := window in
+    let shared := doc in
+    let shared_window := window in
     let height : I64 := View.text_height (EditorState.rows_of st) in
     let width : I64 := View.text_width (EditorState.cols_of st) in
     let first : I64 :=
-        ply_first_visible_from st (shared)
-            (ply_window_line (shared_window)) in
+        ply_first_visible_from st shared
+            (ply_window_line shared_window) in
     let left : I64 :=
-        ply_left_col_from st (shared)
-            (ply_window_col (shared_window)) in
-    let rows : List RowView := View.rows (shared) first height in
-    Widget.column (ply_row_widgets (shared) sel rows left width
+        ply_left_col_from st shared
+            (ply_window_col shared_window) in
+    let rows : List RowView := View.rows shared first height in
+    Widget.column (ply_row_widgets shared sel rows left width
         (Options.gutter_of (EditorState.options_of st)))
 
 /// The line half of a window pair.
@@ -1507,13 +1490,13 @@ def ply_doc_widget (st : EditorState) (doc : Option Document) (sel : Selections)
             // The document is read three times (the window, the rows,
             // the row widgets) and holds a history, so one handle
             // serves all three.
-            let shared : Shared Document := doc in
+            let shared := doc in
             let height : I64 := View.text_height (EditorState.rows_of st) in
             let width : I64 := View.text_width (EditorState.cols_of st) in
-            let first : I64 := ply_first_visible st (shared) in
-            let left : I64 := ply_left_col st (shared) in
-            let rows : List RowView := View.rows (shared) first height in
-            Widget.column (ply_row_widgets (shared) sel rows left width
+            let first : I64 := ply_first_visible st shared in
+            let left : I64 := ply_left_col st shared in
+            let rows : List RowView := View.rows shared first height in
+            Widget.column (ply_row_widgets shared sel rows left width
                 (Options.gutter_of (EditorState.options_of st)))
 
     }
@@ -1568,7 +1551,7 @@ def ply_confirm_dialog_children (st : EditorState) (dialog : DialogModel) : List
 /// rather than the share of the screen the picker asks for, so the buffer the
 /// question is ABOUT stays visible behind it.
 def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
-    let shared : Shared DialogModel := dialog in
+    let shared := dialog in
     let rows : I64 := View.text_height (EditorState.rows_of st) in
     let cols : I64 := EditorState.cols_of st in
     // THE WIDTH IS THE HOVER'S -- `Dialog.frame_width` -- rather than the
@@ -1576,12 +1559,12 @@ def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     // around two short options reads as a form.
     let frame_w : I64 := Dialog.frame_width cols in
     let width : I64 := Dialog.content_width frame_w in
-    let body : Shared (List SizedWidget) :=
-        (Dialog.body_rows width (shared)) in
+    let body :=
+        Dialog.body_rows width shared in
     let h : I64 :=
         Dialog.frame_height rows
-            (Dialog.total_rows_rendered (shared) width
-                (List.length (body))) in
+            (Dialog.total_rows_rendered shared width
+                (List.length body)) in
     let left : I64 := I64.div (cols - frame_w) 2 in
     let top : I64 := I64.div (rows - h) 2 in
     let right : I64 := cols - frame_w - left in
@@ -1591,7 +1574,7 @@ def ply_confirm_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
             (border_titled View.gutter_style BorderStyle.rounded " confirm "
                 (padding 1 0 1 1
                     (Widget.column
-                        (Dialog.rows width h (shared) (body))))))
+                        (Dialog.rows width h shared body)))))
 
 /// The hover frame: the buffer, with the hover's answer in a dialog over it.
 ///
@@ -1618,7 +1601,7 @@ def ply_hover_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     // THE DIALOG IS READ THREE TIMES (the body rows, the height it needs, then
     // the layout), and a `DialogModel` holds an `InputState` -- neither `Copy`
     // nor cheap to duplicate -- so one `Shared` handle serves all three.
-    let shared : Shared DialogModel := dialog in
+    let shared := dialog in
     let rows : I64 := View.text_height (EditorState.rows_of st) in
     let cols : I64 := EditorState.cols_of st in
     let frame_w : I64 := Dialog.frame_width cols in
@@ -1626,12 +1609,12 @@ def ply_hover_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     // `body` IS READ THREE TIMES TOO (its length, the height, then the layout),
     // and a widget list is not `Copy` -- so it is shared for the same reason the
     // dialog is.
-    let body : Shared (List SizedWidget) :=
-        (Dialog.body_rows width (shared)) in
+    let body :=
+        Dialog.body_rows width shared in
     let h : I64 :=
         Dialog.frame_height rows
-            (Dialog.total_rows_rendered (shared) width
-                (List.length (body))) in
+            (Dialog.total_rows_rendered shared width
+                (List.length body)) in
     let left : I64 := I64.div (cols - frame_w) 2 in
     let top : I64 := I64.div (rows - h) 2 in
     let right : I64 := cols - frame_w - left in
@@ -1641,7 +1624,7 @@ def ply_hover_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
             (border_titled View.gutter_style BorderStyle.rounded " hover "
                 (padding 1 0 1 1
                     (Widget.column
-                        (Dialog.rows width h (shared) (body))))))
+                        (Dialog.rows width h shared body)))))
 
 // ── the stacked boxes are OPAQUE ──────────────────────────────────────────
 //
@@ -1745,18 +1728,18 @@ def ply_dialog_min_height : I64 := 5
 /// query directly above its results is the layout every fuzzy finder uses.
 def ply_picker_box_children (st : EditorState) (inner_w : I64) (inner_h : I64) : List SizedWidget :=
     let list_height : I64 := if inner_h < 2 then 1 else inner_h - 1 in
-    let ranked : Shared (List String) :=
-        (Picker.rank (EditorState.picker_files_of st) (EditorState.picker_query_of st)) in
-    let count : I64 := List.length (ranked) in
+    let ranked :=
+        Picker.rank (EditorState.picker_files_of st) (EditorState.picker_query_of st) in
+    let count : I64 := List.length ranked in
     let selected : I64 := Picker.clamp_selected (EditorState.picker_selected_of st) count in
     let first : I64 := Picker.window_offset selected list_height count in
-    let shown_rows : Shared (List String) :=
-        (Picker.take_from first list_height (ranked)) in
-    let shown : I64 := List.length (shown_rows) in
+    let shown_rows :=
+        Picker.take_from first list_height ranked in
+    let shown : I64 := List.length shown_rows in
     let filter_row : SizedWidget :=
         sized (LayoutSize.fixed 1) (label (ply_pad_to (ply_picker_filter_text st count) inner_w)) in
     let candidate_rows : List SizedWidget :=
-        ply_picker_rows inner_w (shown_rows) first selected List.empty in
+        ply_picker_rows inner_w shown_rows first selected List.empty in
     // THE REST OF THE INTERIOR IS PAINTED BLANK, which is what makes the
     // dialog opaque. A `Widget.column` paints only the children it has, so
     // without these filler rows the stack's lower layer -- the buffer -- showed
@@ -1843,18 +1826,18 @@ def ply_row_widgets (doc : Document) (sel : Selections) (rows : List RowView)
     : List SizedWidget :=
     ply_row_widgets_go (doc) sel rows left width gutter
 
-def ply_row_widgets_go (doc : Shared Document) (sel : Selections) (rows : List RowView)
+def ply_row_widgets_go (doc : Document) (sel : Selections) (rows : List RowView)
     (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=
     // THE CARET IS READ ONCE PER ROW AND ONCE FOR THE REST (two reads of an
     // affine payload), so one `Shared` handle serves the whole recursion -- the
     // same remedy `ply_merge_selections` takes for the same reason.
-    let shared : Shared Selections := sel in
+    let shared := sel in
     match rows {
         List.empty => List.empty,
         List.cons one rest =>
-            List.cons (ply_row_widget (doc) (shared) one left width gutter)
-                (ply_row_widgets_go doc (shared) rest left width gutter)
+            List.cons (ply_row_widget (doc) shared one left width gutter)
+                (ply_row_widgets_go doc shared rest left width gutter)
     }
 
 /// One row's widget: the gutter label and the styled text side by side.
@@ -1870,11 +1853,11 @@ def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I
     // TWO READS OF THE DOCUMENT (the text segments and the row's diagnostics),
     // and a `Document` is not `Copy`, so one handle serves both -- the same
     // remedy `rows` and `row_segments` take for the same reason.
-    let shared : Shared Document := doc in
+    let shared := doc in
     // THE GUTTER MARK IS PER ROW, so it is computed here rather than in
     // `View.gutter_label` (which stays a pure line-number formatter, and whose
     // tests pin it).
-    let mark : I64 := ply_row_severity (Document.diagnostics_of (shared)) row in
+    let mark : I64 := ply_row_severity (Document.diagnostics_of shared) row in
     // THE GUTTER'S CELLS ARE RESERVED WHETHER OR NOT IT IS PAINTED, because the
     // horizontal scroll, the click geometry and `View.text_width` all measure the
     // text area from the gutter's edge -- turning it off moves nothing, which is
@@ -1890,7 +1873,7 @@ def ply_row_widget (doc : Document) (sel : Selections) (row : RowView) (left : I
 
     let text : SizedWidget :=
         sized (LayoutSize.fill 1)
-            (spans (ply_windowed_segments (shared) sel row left width)) in
+            (spans (ply_windowed_segments shared sel row left width)) in
     sized (LayoutSize.fixed 1) (Widget.row (List.cons gutter (List.cons text List.empty)))
 
 /// The row's segments cut to the horizontal window. A `left` of 0 with a
@@ -1925,17 +1908,17 @@ def ply_help_dialog_children (st : EditorState) (dialog : DialogModel) : List Si
 def ply_help_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
     // THE DIALOG IS READ THREE TIMES (its body, the height it needs, then the
     // layout) and holds an `InputState`, so one handle serves all three.
-    let shared : Shared DialogModel := dialog in
+    let shared := dialog in
     let rows : I64 := View.text_height (EditorState.rows_of st) in
     let cols : I64 := EditorState.cols_of st in
     let frame_w : I64 := Dialog.frame_width cols in
     let width : I64 := Dialog.content_width frame_w in
-    let body : Shared (List SizedWidget) :=
-        (Dialog.body_rows width (shared)) in
+    let body :=
+        Dialog.body_rows width shared in
     let h : I64 :=
         Dialog.frame_height rows
-            (Dialog.total_rows_rendered (shared) width
-                (List.length (body))) in
+            (Dialog.total_rows_rendered shared width
+                (List.length body)) in
     let left : I64 := I64.div (cols - frame_w) 2 in
     let top : I64 := I64.div (rows - h) 2 in
     let right : I64 := cols - frame_w - left in
@@ -1945,7 +1928,7 @@ def ply_help_dialog (st : EditorState) (dialog : DialogModel) : Widget :=
             (border_titled View.gutter_style BorderStyle.rounded " keys "
                 (padding 1 0 1 1
                     (Widget.column
-                        (Dialog.rows width h (shared) (body))))))
+                        (Dialog.rows width h shared body)))))
 
 /// The continuations of `from`, read from the live binding table.
 ///
@@ -1999,20 +1982,20 @@ def ply_browser_dialog (st : EditorState) (query : String) (selected : I64) : Wi
 def ply_browser_box_children (st : EditorState) (query : String) (selected : I64)
     (inner_w : I64) (inner_h : I64) : List SizedWidget :=
     let list_height : I64 := if inner_h < 2 then 1 else inner_h - 1 in
-    let ranked : Shared (List BufferEntry) := (browser_rows_of st query) in
+    let ranked := (browser_rows_of st query) in
 
     let total : I64 := EditorState.doc_count st in
-    let count : I64 := List.length (ranked) in
+    let count : I64 := List.length ranked in
     let sel : I64 := Picker.clamp_selected selected count in
     let first : I64 := Picker.window_offset sel list_height count in
-    let shown : Shared (List BufferEntry) :=
-        (Picker.window_of first list_height (ranked)) in
+    let shown :=
+        Picker.window_of first list_height ranked in
     let filter_row : SizedWidget :=
         sized (LayoutSize.fixed 1)
             (label (ply_pad_to (ply_browser_filter_text query count total) inner_w)) in
     let entry_rows : List SizedWidget :=
-        ply_browser_rows inner_w (shown) first sel List.empty in
-    let drawn : I64 := List.length (shown) in
+        ply_browser_rows inner_w shown first sel List.empty in
+    let drawn : I64 := List.length shown in
     let filler : List SizedWidget := ply_dialog_filler inner_w (inner_h - 1 - drawn) List.empty in
     List.append (List.cons filter_row entry_rows) filler
 
@@ -2081,13 +2064,13 @@ def ply_completion_dialog_children (st : EditorState) (selected : I64) : List Si
 def ply_completion_dialog (st : EditorState) (selected : I64) : Widget :=
     let rows : I64 := View.text_height (EditorState.rows_of st) in
     let cols : I64 := EditorState.cols_of st in
-    let live : Shared (List LspCompletion) := (completion_rows st) in
-    let count : I64 := List.length (live) in
+    let live := completion_rows st in
+    let count : I64 := List.length live in
     let sel : I64 := Picker.clamp_selected selected count in
     // THE WIDTH IS THE WIDEST ROW plus the border, capped at the frame: a short list
     // of short names gets a small box rather than a screen-wide frame with two words
     // in it.
-    let content_w : I64 := ply_completion_width (live) 0 cols in
+    let content_w : I64 := ply_completion_width live 0 cols in
     let box_w : I64 := content_w + 2 in
     let anchor_row : I64 := ply_caret_row st in
     let room : I64 := rows - anchor_row - 1 in
@@ -2098,7 +2081,7 @@ def ply_completion_dialog (st : EditorState) (selected : I64) : Widget :=
     let bottom : I64 := if rows < (top + box_h) then 0 else rows - top - box_h in
     padding left top right bottom
         (border_titled View.gutter_style BorderStyle.rounded ""
-            (Widget.column (ply_completion_rows (box_w - 2) (live)
+            (Widget.column (ply_completion_rows (box_w - 2) live
                 (Picker.window_offset sel (box_h - 2) count) sel List.empty)))
 
 /// The rows the box offers: the session's completions.
@@ -2175,9 +2158,9 @@ def ply_caret_col_screen (st : EditorState) : I64 :=
 def ply_caret_col_screen_of (st : EditorState) (doc : Document) : I64 :=
     // THE DOCUMENT IS READ TWICE (its caret column, its left clamp) and a `Document`
     // is not `Copy`.
-    let shared : Shared Document := doc in
-    let col : I64 := ply_caret_col st (shared) in
-    let left : I64 := ply_left_col st (shared) in
+    let shared := doc in
+    let col : I64 := ply_caret_col st shared in
+    let left : I64 := ply_left_col st shared in
     let on_screen : I64 := col - left in
     if on_screen < 0 then 0 else on_screen
 

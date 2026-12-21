@@ -26,7 +26,6 @@
 // coordinates, so a single left-to-right fold carrying the running delta
 // converts each point once.
 
-use init::shared {Shared}
 use lib::types {Selection, Selections, Change}
 // Loads the Copy instances (a use with no names; the instances are global).
 use lib::instances {}
@@ -105,9 +104,9 @@ pub def Selection.map_through (s : Selection) (ch : Change) : Selection :=
 /// NOT `Copy` (`init/src/copy.mo`'s absent list), so the share is explicit
 /// here rather than an instance away.
 pub def Selection.map_through_changes (s : Selection) (chs : List Change) : Selection :=
-    let shared : Shared (List Change) := chs in
-    { anchor := selection_map_point (shared) 0 s.anchor,
-        head := selection_map_point (shared) 0 s.head }
+    let chs2 := chs in
+    { anchor := selection_map_point chs2 0 s.anchor,
+        head := selection_map_point chs2 0 s.head }
 
 /// Every selection, mapped. The primary index survives: the list keeps its
 /// order, so the i-th selection out is the i-th in, whatever the changes
@@ -155,9 +154,9 @@ pub def Selections.cursor (off : I64) : Selections :=
 /// them already hold buffer order, so re-sorting here would be a second opinion
 /// about an invariant this def does not own.
 pub def Selections.at_ranges (rs : List Selection) : Selections :=
-    let shared : Shared (List Selection) := Shared.of rs in
-    let n : I64 := List.length (Shared.get shared) in
-    { ranges := rs, primary := (if n < 1 then 0 else n - 1) }
+    let rs2 := rs in
+    let n : I64 := List.length rs2 in
+    { ranges := rs2, primary := (if n < 1 then 0 else n - 1) }
 
 /// The primary selection, for the callers (status line, goto) that only
 /// want the one the user is driving. A `Selections` always has at least one

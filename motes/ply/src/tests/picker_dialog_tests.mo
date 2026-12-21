@@ -12,7 +12,6 @@
 // lose (a nested file is found, its path is relative, the budget is honoured)
 // rather than an exact listing, which would break on every commit.
 
-use init::shared {Shared}
 use lib::commands {ply_walk, ply_walk_skip, ply_relative, ply_walk_max_depth,
     ply_walk_max_files}
 use lib::model {Document, Document.of_text, EditorState, EditorState.init,
@@ -47,9 +46,9 @@ def test_the_walk_finds_a_file_three_directories_down : IO Bool := do {
 #[test]
 def test_walk_candidates_are_relative : IO Bool := do {
     let files <- walk_tree ply_walk_max_depth ply_walk_max_files;
-    let shared : Shared (List String) := files;
-    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (shared))
-        (Bool.not (any_path (fn (p : String) => String.starts_with tree p) (shared))))
+    let shared := files;
+    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") shared)
+        (Bool.not (any_path (fn (p : String) => String.starts_with tree p) shared)))
 }
 
 /// Version-control and build output are skipped: a picker over a repository
@@ -75,9 +74,9 @@ def test_the_skip_list_is_exact : Bool :=
 #[test]
 def test_a_zero_depth_walk_stays_at_the_root : IO Bool := do {
     let files <- walk_tree 0 ply_walk_max_files;
-    let shared : Shared (List String) := files;
-    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") (shared))
-        (Bool.not (any_path (fn (p : String) => String.starts_with "src/" p) (shared))))
+    let shared := files;
+    IO.pure (Bool.and (any_path (fn (p : String) => p == "top.mo") shared)
+        (Bool.not (any_path (fn (p : String) => String.starts_with "src/" p) shared)))
 }
 
 /// The budget bounds the result: a walk asked for one file answers at most one.
@@ -103,7 +102,7 @@ def test_ply_relative : Bool :=
 #[test]
 def test_the_dialog_is_a_bordered_box : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := screen in
+    let shared := screen in
     // THE CORNERS ARE FOUND, NOT ASSUMED: `dialog_top`/`dialog_bottom` search
     // for the border glyphs, so this test fails if the box is misplaced or
     // clipped rather than merely if it moved.
@@ -121,7 +120,7 @@ def test_the_dialog_is_a_bordered_box : Bool :=
 #[test]
 def test_the_dialog_paints_over_the_buffer : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := screen in
+    let shared := screen in
     Bool.and (cell_is shared 10 10 " ") (cell_is shared 10 40 " ")
 
 /// The buffer still shows ABOVE the dialog: the picker is an overlay, not a
@@ -129,7 +128,7 @@ def test_the_dialog_paints_over_the_buffer : Bool :=
 #[test]
 def test_the_buffer_shows_around_the_dialog : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := screen in
+    let shared := screen in
     cell_is shared 0 3 "1"
 
 /// The status line stays the last row, so the dialog does not push it off the
@@ -137,7 +136,7 @@ def test_the_buffer_shows_around_the_dialog : Bool :=
 #[test]
 def test_the_status_line_is_still_the_last_row : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := screen in
+    let shared := screen in
     cell_is shared 23 0 "p"
 
 /// The dialog is CENTERED: its left and right margins differ by at most one
@@ -145,7 +144,7 @@ def test_the_status_line_is_still_the_last_row : Bool :=
 #[test]
 def test_the_dialog_is_centered : Bool :=
     let screen : Screen := render_picker 24 80 in
-    let shared : Shared Screen := screen in
+    let shared := screen in
     match dialog_bounds shared 24 80 {
         { left, right, .. } =>
             // `left` and `right` are COLUMNS; the margins are what is left
@@ -207,14 +206,14 @@ def any_path (pred : String -> Bool) (files : List String) : Bool :=
     }
 
 /// The char at `(row, col)`, or `"?"` when out of range.
-def cell_char (screen : Shared Screen) (row : I64) (col : I64) : String :=
-    match screen_get_cell (screen) row col {
+def cell_char (screen : Screen) (row : I64) (col : I64) : String :=
+    match screen_get_cell screen row col {
         Option.some c => c.char,
         Option.none => "?"
     }
 
 /// The char at `(row, col)` equals `ch`.
-def cell_is (screen : Shared Screen) (row : I64) (col : I64) (ch : String) : Bool :=
+def cell_is (screen : Screen) (row : I64) (col : I64) (ch : String) : Bool :=
     cell_char screen row col == ch
 
 /// The dialog's four edges: the top row and its left/right columns, and the
@@ -228,7 +227,7 @@ pub struct DialogBounds {
 
 /// The column of the first `ch` at or after `from` on `row`, or -1.
 #[terminating]
-def first_of (screen : Shared Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
+def first_of (screen : Screen) (row : I64) (from : I64) (cols : I64) (ch : String) : I64 :=
     if from >= cols
     then 0 - 1
     else if cell_char screen row from == ch then from else first_of screen row (from + 1) cols ch
@@ -236,7 +235,7 @@ def first_of (screen : Shared Screen) (row : I64) (from : I64) (cols : I64) (ch 
 /// The row holding the top border, or -1. Each row is scanned across its whole
 /// width, so the box's horizontal position is not assumed.
 #[terminating]
-def find_top (screen : Shared Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
+def find_top (screen : Screen) (row : I64) (rows : I64) (cols : I64) : I64 :=
     if row >= rows
     then 0 - 1
     else if first_of screen row 0 cols "\u{256d}" >= 0
@@ -245,7 +244,7 @@ def find_top (screen : Shared Screen) (row : I64) (rows : I64) (cols : I64) : I6
 
 /// The row holding the bottom border, searching up from the last row.
 #[terminating]
-def find_bottom (screen : Shared Screen) (row : I64) (cols : I64) : I64 :=
+def find_bottom (screen : Screen) (row : I64) (cols : I64) : I64 :=
     if row < 0
     then 0 - 1
     else if first_of screen row 0 cols "\u{2570}" >= 0
@@ -256,7 +255,7 @@ def find_bottom (screen : Shared Screen) (row : I64) (cols : I64) : I64 :=
 /// bottom edge's row, and the right edge's column. Found rather than computed
 /// from the expressions `view.mo` uses, so the tests fail when those
 /// expressions are wrong.
-def dialog_bounds (screen : Shared Screen) (rows : I64) (cols : I64) : DialogBounds :=
+def dialog_bounds (screen : Screen) (rows : I64) (cols : I64) : DialogBounds :=
     let top : I64 := find_top screen 0 rows cols in
     let left : I64 := first_of screen top 0 cols "\u{256d}" in
     let bottom : I64 := find_bottom screen (rows - 1) cols in

@@ -163,8 +163,8 @@ def sr_sel_len (sel : Selections) : I64 :=
     }
 
 /// One shared selection's length, from a single handle.
-def sr_shared_len (s : Shared Selection) : I64 :=
-    Selection.stop (s) - Selection.start (s)
+def sr_shared_len (s : Selection) : I64 :=
+    Selection.stop s - Selection.start s
 
 /// A search SELECTS: the span is `[start, start + len)`, anchor first, so `d`
 /// deletes exactly the match.
@@ -179,9 +179,9 @@ def test_selection_covers_the_match : Bool :=
     }
 
 /// A shared selection's span equals `lo..hi`.
-def sr_span_is (s : Shared Selection) (lo : I64) (hi : I64) : Bool :=
-    I64.beq (Selection.start (s)) lo
-        && I64.beq (Selection.stop (s)) hi
+def sr_span_is (s : Selection) (lo : I64) (hi : I64) : Bool :=
+    I64.beq (Selection.start s) lo
+        && I64.beq (Selection.stop s) hi
 
 /// An empty text has no match even for a query in it -- the bound guards
 /// `from` against a `String.drop` past the end.

@@ -20,7 +20,6 @@
 // `selection.mo`'s mapping folds left-to-right over the same list. Both
 // sides consume one sorted list and agree by construction.
 
-use init::shared {Shared}
 use lib::types {Rope, Selections, Change, History}
 use lib::rope {Rope.replace, Rope.bytes, Rope.char_start}
 use lib::selection {Selections.map_through_changes}
@@ -59,19 +58,14 @@ pub type Rejection {
 /// back, and the check costs one pass that the apply pass needs anyway.
 pub def Transaction.apply (doc : Document) (selections : Selections) (changes : List Change)
     : Result Rejection (Pair Document Selections) :=
-    // Both reads -- the rope the validate pass checks and the document the
-    // apply pass consumes -- share one handle; the document is an immutable
-    // record over persistent structures, so a borrow is the honest share.
-    let shared : Shared Document := doc in
-    let view : Document := shared in
-    let shared_changes : Shared (List Change) := changes in
-    match view {
-        { rope, .. } =>
-            match Transaction.validate rope (shared_changes) {
+    match doc {
+        { path, rope, history, language, version, .. } =>
+            let changes2 := changes in
+            match Transaction.validate rope changes2 {
                 Result.err why => Result.err why,
                 Result.ok _ =>
                     Result.ok
-                        (Transaction.apply_validated view selections (shared_changes))
+                        (Transaction.apply_fields path rope selections history language version changes2)
             }
     }
 
@@ -128,14 +122,12 @@ def Transaction.apply_validated (doc : Document) (selections : Selections)
 def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : Selections)
     (history : History) (language : String) (version : I64) (changes : List Change)
     : Pair Document Selections :=
-    // Three reads of the change list (rope, selections, history) share one
-    // handle -- the same reasoning as `Transaction.apply`'s doc share.
-    let shared_changes : Shared (List Change) := changes in
-    let new_rope : Rope := Transaction.apply_changes rope (shared_changes) in
+    let changes2 := changes in
+    let new_rope : Rope := Transaction.apply_changes rope changes2 in
     let new_selections : Selections :=
-        Selections.map_through_changes selections (shared_changes) in
+        Selections.map_through_changes selections changes2 in
     Transaction.apply_commit path language version new_rope new_selections history
-        (shared_changes)
+        changes2
 
 /// The commit step, split out so `new_selections` is bound once by the
 /// caller's `let` and read once here.
@@ -147,14 +139,12 @@ def Transaction.apply_fields (path : Option String) (rope : Rope) (selections : 
 def Transaction.apply_commit (path : Option String) (language : String) (version : I64)
     (rope : Rope) (selections : Selections) (history : History) (changes : List Change)
     : Pair Document Selections :=
-    let shared_sel : Shared Selections := selections in
-    match History.commit history rope (shared_sel) changes 0 {
-        // The new document OWNS the selections; `shared_sel`
-        // would store a view of them (`borrowed_value_escapes`).
+    let sel2 := selections in
+    match History.commit history rope sel2 changes 0 {
         Pair.pair grown _ =>
             Pair.pair
                 (grown_document path language version rope grown)
-                selections
+                sel2
     }
 
 /// The document a commit produces: the fields the caller supplies, the

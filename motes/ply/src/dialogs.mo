@@ -37,15 +37,14 @@ use tui::widgets::dialog
 /// THE OPTION ORDER PUTS CANCEL FIRST ON PURPOSE: the highlighted default is
 /// Escape/Enter-safe, so a stray Enter does not throw away a buffer.
 pub def confirm_dialog (kind : ConfirmKind) (selected : I64) : DialogModel :=
-    // THE KIND IS READ TWICE (its title and its body), and a payload-carrying
-    // mode value is affine, so one handle serves both.
-    let shared : Shared ConfirmKind := kind in
+    // THE KIND IS READ TWICE (its title and its body). `ConfirmKind` is `Copy`,
+    // so the reads need no handle.
     let options : List DialogOption :=
         List.cons (DialogOption.mk "cancel" "" "q" Option.none)
             (List.cons (DialogOption.mk "discard changes" "" "d" Option.none) List.empty) in
     let base : DialogModel :=
         Dialog.with_default
-            (Dialog.make (confirm_title (shared)) (confirm_body (shared))
+            (Dialog.make (confirm_title kind) (confirm_body kind)
                 List.empty options) selected in
     { base with footer := "↑/↓ select · Enter confirm · Esc cancel" }
 
@@ -153,11 +152,11 @@ def guide_title (from : String) : String :=
 /// enough that a second pass to measure it is free.
 def guide_lines (rows : List Continuation) (acc : List String) : List String :=
     // THE ROWS ARE READ TWICE (the width pass, then the layout pass) and a
-    // `List` is not `Copy`, so one handle serves both -- the same remedy the
-    // rest of this mote uses.
-    let shared : Shared (List Continuation) := rows in
-    let width : I64 := guide_width (shared) 0 in
-    guide_lines_go (shared) width acc
+    // `List` is not `Copy`. They ride one `Shared` handle; each pass reads
+    // through `Shared.read`.
+    let shared := Shared.of rows in
+    let width : I64 := Shared.read shared (fn r => guide_width r 0) in
+    Shared.read shared (fn r => guide_lines_go r width acc)
 
 /// The widest spelled remainder in `rows`.
 #[terminating]

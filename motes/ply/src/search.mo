@@ -26,7 +26,6 @@
 // origin and a query, so a test drives the whole wrap rule with string
 // fixtures and the `monad_eval` interpreter can run it.
 
-use init::shared {Shared}
 use lib::types {Rope, Selection, Selections}
 use lib::rope {Rope.line_start, Rope.line_of, Rope.line_content_end,
     Rope.end_offset, Rope.slice}
@@ -148,5 +147,5 @@ pub def Search.line_number_of (rope : Rope) (off : I64) : I64 :=
 /// The buffer's whole text, for a scan. Kept here (rather than reaching into
 /// `model.mo`) so the search stays a function of a rope, and shared through
 /// one handle where the caller reads it twice -- `commands.mo`'s job.
-pub def Search.text_of (rope : Shared Rope) : String :=
-    Rope.slice (rope) 0 (Rope.end_offset (rope))
+pub def Search.text_of (rope : Rope) : String :=
+    Rope.slice rope 0 (Rope.end_offset rope)

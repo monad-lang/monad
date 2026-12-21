@@ -26,7 +26,6 @@
 // records. The one exception is `commit`, which threads four fields; its
 // helper takes exactly those four, so the record is read once there too.
 
-use init::shared {Shared}
 use std::map {Map, BTreeMap}
 use lib::types {Rope, Selections, Change, Revision, History}
 use lib::selection {Selections.cursor}
@@ -116,21 +115,17 @@ pub def History.undo (h : History) : Option History :=
 /// which is the `none` case).
 def History.undo_from (revisions : BTreeMap I64 Revision) (current : I64) (next_id : I64)
     (saved : I64) : Option History :=
-    // The map is read twice (lookup, then the rebuilt history), so it is
-    // shared -- the affine rule's own remedy, and the honest one for a
-    // persistent tree both sides only read.
-    let shared : Shared (BTreeMap I64 Revision) := revisions in
-    match Map.lookup current (shared) {
+    let revs2 := revisions in
+    match Map.lookup current revs2 {
         Option.some rev =>
             match rev {
                 { parent, .. } =>
                     if I64.beq parent (0 - 1)
                     then Option.none
                     else
-                        // The rebuilt history OWNS the map; `shared`
-                        // would store a view of it (`borrowed_value_escapes`).
+                        // The rebuilt history OWNS the map.
                         let rebuilt : History :=
-                            { revisions := revisions, current := parent,
+                            { revisions := revs2, current := parent,
                                 next_id := next_id, saved := saved } in
                         Option.some rebuilt
             },

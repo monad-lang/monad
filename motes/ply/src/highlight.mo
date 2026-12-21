@@ -23,7 +23,6 @@
 // constructor names that shadow same-named locals are the plan's named
 // risk.
 
-use init::shared {Shared}
 use init::copy {Copy}
 use tui::types {TextStyle, TextSegment}
 use tui::core {style_default, mk_text_segment}
@@ -192,24 +191,24 @@ pub def Highlight.lex (cfg : LanguageConfig) (line : String) : List Token :=
 /// `commands.mo` states.
 #[partial]
 def lex_go (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    match bytes {
+    let bytes2 := bytes in
+    match bytes2 {
         List.empty => List.empty,
         List.cons b rest =>
-            let shared : Shared (List U8) := bytes in
             // The line-comment prefix outranks everything: it runs to
             // the end of the line, so nothing follows it and the token
             // list ends here.
-            if prefix_at cfg.line_comment (shared)
+            if prefix_at cfg.line_comment bytes2
             then List.cons
-                (Token.mk (bytes_to_string (shared)) TokenKind.comment)
+                (Token.mk (bytes_to_string bytes2) TokenKind.comment)
                 List.empty
             else if quote_list_has cfg.string_quotes b
-            then lex_string cfg (shared)
+            then lex_string cfg bytes2
             else if Bool.and cfg.numbers (digit b)
-            then lex_number cfg (shared)
+            then lex_number cfg bytes2
             else if word_byte b
-            then lex_word cfg (shared)
-            else lex_plain cfg (shared)
+            then lex_word cfg bytes2
+            else lex_plain cfg bytes2
     }
 
 /// Does `pre` start at the head of `bytes`? An empty prefix never does
@@ -218,10 +217,10 @@ def lex_go (cfg : LanguageConfig) (bytes : List U8) : List Token :=
 #[partial]
 def prefix_at (pre : String) (bytes : List U8) : Bool :=
     let pre_bytes : List U8 := String.to_list pre in
-    let shared : Shared (List U8) := pre_bytes in
-    if List.is_empty (shared)
+    let pre_bytes2 := pre_bytes in
+    if List.is_empty pre_bytes2
     then false
-    else prefix_go (shared) bytes
+    else prefix_go pre_bytes2 bytes
 
 #[partial]
 def prefix_go (pre : List U8) (bytes : List U8) : Bool :=
@@ -266,10 +265,10 @@ def quote_list_has (qs : List String) (b : U8) : Bool :=
 /// does not close.
 #[partial]
 def lex_string (cfg : LanguageConfig) (bytes : List U8) : List Token :=
-    let shared : Shared (List U8) := bytes in
+    let bytes2 := bytes in
     let r : Pair String (List U8) :=
-        string_body cfg.string_quotes (byte_tail (shared))
-            (List.cons (List.head_or (shared) 0x20u8) List.empty) false in
+        string_body cfg.string_quotes (byte_tail bytes2)
+            (List.cons (List.head_or bytes2 0x20u8) List.empty) false in
     match r {
         Pair.pair text rest =>
             // The tail is the line AFTER the closing quote, and it still
@@ -289,19 +288,19 @@ def lex_string (cfg : LanguageConfig) (bytes : List U8) : List Token :=
 #[partial]
 def string_body (quotes : List String) (bytes : List U8) (acc : List U8) (escaped : Bool)
     : Pair String (List U8) :=
-    let shared : Shared (List String) := quotes in
+    let quotes2 := quotes in
     match bytes {
         List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
         List.cons b rest =>
             if escaped
-            then string_body (shared) rest (List.cons b acc) false
+            then string_body quotes2 rest (List.cons b acc) false
             // A backslash is pushed as itself: the accumulator is bytes, and
             // 0x5c is the byte the escaped branch above will re-read.
             else if U8.beq b 92u8
-            then string_body (shared) rest (List.cons b acc) true
-            else if quote_list_has (shared) b
+            then string_body quotes2 rest (List.cons b acc) true
+            else if quote_list_has quotes2 b
             then Pair.pair (bytes_to_string (List.reverse (List.cons b acc))) rest
-            else string_body (shared) rest (List.cons b acc) false
+            else string_body quotes2 rest (List.cons b acc) false
     }
 
 /// The number token: digits (and `.` inside the run) through the last
@@ -342,10 +341,9 @@ def lex_word (cfg : LanguageConfig) (bytes : List U8) : List Token :=
 /// keyword lookup and the token), and the earlier inline shape warned
 /// on the self-hosted side, so the def exists to share it once.
 def word_token (cfg : LanguageConfig) (text : String) : Token :=
-    let shared : Shared String := text in
     let k : TokenKind :=
-        if is_keyword cfg (shared) then TokenKind.keyword else TokenKind.plain in
-    Token.mk (shared) k
+        if is_keyword cfg text then TokenKind.keyword else TokenKind.plain in
+    Token.mk text k
 
 /// Word bytes: letters, digits, underscore and everything above 0x7f
 /// (a UTF-8 lead or continuation byte -- never split).
@@ -380,15 +378,15 @@ def lex_plain (cfg : LanguageConfig) (bytes : List U8) : List Token :=
 /// continues only while the next byte's kind equals the head's.
 #[partial]
 def plain_body (cfg : LanguageConfig) (bytes : List U8) (acc : List U8) : Pair String (List U8) :=
-    let shared : Shared (List U8) := bytes in
-    match bytes {
+    let bytes2 := bytes in
+    match bytes2 {
         List.empty => Pair.pair (bytes_to_string (List.reverse acc)) List.empty,
         List.cons b rest =>
             if Bool.or
-                (Bool.or (prefix_at cfg.line_comment (shared)) (quote_at cfg b))
+                (Bool.or (prefix_at cfg.line_comment bytes2) (quote_at cfg b))
                 (Bool.or (Bool.and cfg.numbers (digit b)) (word_byte b))
             then Pair.pair (bytes_to_string (List.reverse acc)) (List.cons b rest)
-            else plain_run_on cfg (shared) b rest acc
+            else plain_run_on cfg bytes2 b rest acc
     }
 
 /// The run's head byte `b` is plain (not a class start): continue while
@@ -397,18 +395,14 @@ def plain_body (cfg : LanguageConfig) (bytes : List U8) (acc : List U8) : Pair S
 #[partial]
 def plain_run_on (cfg : LanguageConfig) (bytes : List U8) (head : U8) (tail : List U8)
     (acc : List U8) : Pair String (List U8) :=
-    // The tail is read twice (the stop's return, the run's recursion),
-    // so it shares one handle -- a `List` is deliberately not `Copy`.
-    let shared : Shared (List U8) := tail in
+    let tail2 := tail in
     let grown : List U8 := List.cons head acc in
-    match (shared) {
+    match tail2 {
         List.empty => Pair.pair (bytes_to_string (List.reverse grown)) List.empty,
-        // The stop returns the OWNER `tail`; `shared` would store
-        // a view of it (`borrowed_value_escapes`).
         List.cons b rest =>
             if Bool.not (plain_same_kind head b)
-            then Pair.pair (bytes_to_string (List.reverse grown)) tail
-            else plain_body cfg tail grown
+            then Pair.pair (bytes_to_string (List.reverse grown)) tail2
+            else plain_body cfg tail2 grown
     }
 
 /// Two plain bytes are the same kind: both spaces, or the same byte.

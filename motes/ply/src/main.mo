@@ -197,12 +197,12 @@ def apply_config (st : EditorState) : IO EditorState := do {
     let project <- read_config_at (Option.some project_config_path) project_config_path;
     // The layer list is read twice (its rows, its problems), so one
     // `Shared` handle serves both -- the affine rule's own remedy.
-    let layers : Shared (List Config) :=
-        (List.cons global (List.cons project List.empty));
+    let layers :=
+        List.cons global (List.cons project List.empty);
     let bindings : List Binding :=
-        List.append Keymap.default_bindings (Config.bindings_of_all (layers));
-    let options : Options := Config.options_of_all (layers) Options.default;
-    let server : Option LspCommand := Config.lsp_of_all (layers) Option.none;
+        List.append Keymap.default_bindings (Config.bindings_of_all layers);
+    let options : Options := Config.options_of_all layers Options.default;
+    let server : Option LspCommand := Config.lsp_of_all layers Option.none;
     let table : EditorState :=
         EditorState.with_lsp_command
             (EditorState.with_options (EditorState.with_bindings st bindings) options) server;
@@ -214,10 +214,10 @@ def apply_config (st : EditorState) : IO EditorState := do {
     // and a dead key is exactly what `config.mo`'s own doctrine calls the worst
     // possible config outcome.
     let unknown : List String :=
-        unknown_commands (Config.bindings_of_all (layers))
+        unknown_commands (Config.bindings_of_all layers)
             Registry.default label_config;
     let problems : List String :=
-        List.append (Config.problems_of_all (layers)) unknown;
+        List.append (Config.problems_of_all layers) unknown;
     return (report_config table problems)
 
 }
@@ -360,9 +360,9 @@ def lsp_command_parts (c : Option LspCommand) : Option (Pair String (List String
         Option.none => Option.none,
         Option.some one =>
             // ONE HANDLE: the record is read twice (its program, its arguments).
-            let shared : Shared LspCommand := one in
-            Option.some (Pair.pair (LspCommand.command_of (shared))
-                (LspCommand.args_of (shared)))
+            let shared := one in
+            Option.some (Pair.pair (LspCommand.command_of shared)
+                (LspCommand.args_of shared))
     }
 
 /// Spawn the configured server.

@@ -335,16 +335,15 @@ pub def state_follows_pane (st : EditorState) (tree : SplitTree) (i : I64) : Edi
         Option.none => st,
         Option.some pane =>
             // THE PANE IS READ FOUR TIMES (which buffer, which caret, which
-            // scroll, which column), so one handle serves all -- the affine
-            // rule's own remedy.
-            let shared : Shared Pane := pane in
+            // scroll, which column). `Pane` is `Copy`, so the reads need no
+            // handle.
             let focused : EditorState :=
-                EditorState.with_active st (pane_doc (shared)) in
+                EditorState.with_active st (pane_doc pane) in
             let with_sel : EditorState :=
-                EditorState.with_selections focused (pane_selections (shared)) in
+                EditorState.with_selections focused (pane_selections pane) in
             let with_line : EditorState :=
-                EditorState.with_scroll with_sel (pane_scroll (shared)) in
-            EditorState.with_hscroll with_line (pane_hscroll (shared))
+                EditorState.with_scroll with_sel (pane_scroll pane) in
+            EditorState.with_hscroll with_line (pane_hscroll pane)
     }
 
 /// The FOCUSED pane's window, as `(line, col)` -- what a scroll command moves, and
@@ -357,7 +356,6 @@ pub def focused_scroll (tree : SplitTree) (i : I64) : Option (Pair I64 I64) :=
     match pane_at tree i {
         Option.none => Option.none,
         Option.some pane =>
-            let shared : Shared Pane := pane in
-            Option.some (Pair.pair (pane_scroll (shared))
-                (pane_hscroll (shared)))
+            Option.some (Pair.pair (pane_scroll pane)
+                (pane_hscroll pane))
     }

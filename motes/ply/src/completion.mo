@@ -35,9 +35,10 @@ pub def completion_home : I64 := 0
 
 /// The row the highlight names, clamped into the live list.
 pub def completion_selected (st : EditorState) (selected : I64) : Option LspCompletion :=
-    let rows : Shared (List LspCompletion) := (live_completions st) in
-    completion_nth (rows)
-        (Picker.clamp_selected selected (List.length (rows)))
+    let shared := Shared.of (live_completions st) in
+    let len : I64 := Shared.read shared (fn rows => List.length rows) in
+    Shared.read shared (fn rows =>
+        completion_nth rows (Picker.clamp_selected selected len))
 
 /// The row at `i`, or `none` past the end.
 #[terminating]

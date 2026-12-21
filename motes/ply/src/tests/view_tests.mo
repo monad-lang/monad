@@ -42,6 +42,7 @@ use lib::view {View.view, View.rows, View.row_segments, View.first_visible,
     RowView, RowView.line_of, RowView.text_of, RowView.start_of, RowView.stop_of}
 use lib::highlight {TokenKind, Highlight.style}
 use lib::commands {update}
+use init::shared {Shared}
 use tui::types {Cell, Screen, TextStyle, TextSegment, Key}
 use tui::core {mk_screen, mk_rect, screen_get_cell, style_default}
 use tui::render {render}
@@ -52,7 +53,6 @@ use std::io {IO.current_time}
 // upstream move, so this import pulls the module's INSTANCES into scope
 // and names nothing -- the empty brace list is the documented form.
 use std::list {}
-use init::shared {Shared}
 
 // --- Builders ---
 
@@ -115,26 +115,26 @@ def vw_doc (st : EditorState) : Document :=
 /// three steps `run_app`'s loop performs: the view widget, the full
 /// rect, a fresh `mk_screen`.
 def vw_screen (st : EditorState) : Shared Screen :=
-    (render (View.view st) (mk_rect 0 0 (EditorState.cols_of st) (EditorState.rows_of st)) (mk_screen (EditorState.rows_of st) (EditorState.cols_of st)))
+    Shared.of (render (View.view st) (mk_rect 0 0 (EditorState.cols_of st) (EditorState.rows_of st)) (mk_screen (EditorState.rows_of st) (EditorState.cols_of st)))
 
 /// The cell at `(row, col)`, or a default cell when out of range.
 def vw_cell (sh : Shared Screen) (row : I64) (col : I64) : Cell :=
-    match screen_get_cell (sh) row col {
+    Shared.read sh (fn s => match screen_get_cell s row col {
         Option.some c => c,
         Option.none => vw_blank_cell
-    }
+    })
 
 def vw_blank_cell : Cell := { char := " ", style := style_default }
 
 /// The rendered char at `(row, col)`, through one bound cell (the
 /// recorded `(f x).field` projection hazard).
 def vw_char (sh : Shared Screen) (row : I64) (col : I64) : String :=
-    let c : Cell := vw_cell sh row col in
+    let c := vw_cell sh row col in
     c.char
 
 /// The rendered style at `(row, col)`, through one bound cell.
 def vw_style (sh : Shared Screen) (row : I64) (col : I64) : TextStyle :=
-    let c : Cell := vw_cell sh row col in
+    let c := vw_cell sh row col in
     c.style
 
 /// The cell's char is `ch`.
@@ -288,7 +288,7 @@ def vw_ls (n : I64) : List Key :=
 /// plus one space, and "l" paints at column 5, undimmed.
 #[test]
 def test_gutter_and_text_split : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "let x = 1") in
+    let sh := vw_screen (vw_state "let x = 1") in
     vw_is sh 0 0 " " && vw_is sh 0 1 " " && vw_is sh 0 2 " " && vw_is sh 0 3 "1" && vw_is sh 0 4 " "
         && vw_is sh 0 5 "l" && vw_is sh 0 6 "e" && vw_is sh 0 7 "t"
         && vw_dim sh 0 3 && Bool.not (vw_dim sh 0 5)
@@ -312,7 +312,7 @@ def test_gutter_label : Bool :=
 /// no pending chord.
 #[test]
 def test_status_line_position : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "ab") in
+    let sh := vw_screen (vw_state "ab") in
     vw_is sh 9 0 "n" && vw_is sh 9 1 "o" && vw_is sh 9 2 "r" && vw_is sh 9 3 "m"
         && vw_is sh 9 7 "[" && vw_is sh 9 8 "s"
         && vw_is sh 9 16 " " && vw_is sh 9 17 "1" && vw_is sh 9 18 ":" && vw_is sh 9 19 "1"
@@ -322,7 +322,7 @@ def test_status_line_position : Bool :=
 /// whole status line, not a segment of it.
 #[test]
 def test_status_message_wins : Bool :=
-    let sh : Shared Screen := vw_screen (EditorState.with_status (vw_state "ab") "wrote!") in
+    let sh := vw_screen (EditorState.with_status (vw_state "ab") "wrote!") in
     vw_is sh 9 0 "w" && vw_is sh 9 1 "r" && vw_is sh 9 2 "o" && vw_is sh 9 3 "t" && vw_is sh 9 4 "e"
         && vw_is sh 9 5 "!" && Bool.not (vw_bold sh 9 0)
 
@@ -334,7 +334,7 @@ def test_status_message_wins : Bool :=
 def test_dirty_flag_after_an_edit : Bool :=
     let after : EditorState :=
         vw_type (vw_state "ab") [vw_key "i", vw_key "z", Key.escape] in
-    let sh : Shared Screen := vw_screen after in
+    let sh := vw_screen after in
     String.contains (vw_status_text sh) "[+]"
         && vw_is sh 0 5 "z" && vw_is sh 0 6 "a" && vw_is sh 0 7 "b"
 
@@ -342,7 +342,7 @@ def test_dirty_flag_after_an_edit : Bool :=
 /// row shows " g" -- the chord's first key waiting for the rest.
 #[test]
 def test_pending_chord_shows : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state "ab") [vw_key "g"]) in
+    let sh := vw_screen (vw_type (vw_state "ab") [vw_key "g"]) in
     String.contains (vw_status_text sh) " g"
 
 /// COMMAND MODE'S ROW IS THE LINE, NOT THE MODE NAME. This used to assert
@@ -354,7 +354,7 @@ def test_pending_chord_shows : Bool :=
 /// the row is no longer "normal" either.
 #[test]
 def test_command_mode_status_name : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state "ab") [vw_key ":"]) in
+    let sh := vw_screen (vw_type (vw_state "ab") [vw_key ":"]) in
     vw_is sh 9 0 ":" && Bool.not (vw_is sh 9 0 "n")
 
 // ── Highlighting: the palette on the screen ──────────────────────────────
@@ -369,7 +369,7 @@ def test_command_mode_status_name : Bool :=
 /// reverse -- the head is at byte 4.
 #[test]
 def test_selection_over_a_keyword_composes : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state "let x = 1") [vw_key "w"]) in
+    let sh := vw_screen (vw_type (vw_state "let x = 1") [vw_key "w"]) in
     vw_fg_is sh 0 5 Color.blue && vw_bold sh 0 5 && vw_bg_is_selection sh 0 5
         && vw_fg_is sh 0 6 Color.blue && vw_bold sh 0 6 && vw_bg_is_selection sh 0 6
         && vw_fg_is sh 0 7 Color.blue && vw_bold sh 0 7 && vw_bg_is_selection sh 0 7
@@ -383,7 +383,7 @@ def test_selection_over_a_keyword_composes : Bool :=
 /// and the "l" beside it is not.
 #[test]
 def test_caret_on_a_keyword_is_reversed : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state "let x = 1") [vw_key "l"]) in
+    let sh := vw_screen (vw_type (vw_state "let x = 1") [vw_key "l"]) in
     vw_reverse sh 0 6 && vw_fg_is sh 0 6 Color.blue && vw_bold sh 0 6
         && Bool.not (vw_reverse sh 0 5)
 
@@ -393,7 +393,7 @@ def test_caret_on_a_keyword_is_reversed : Bool :=
 /// past the content, so cell (0,7) is a reversed space.
 #[test]
 def test_caret_past_the_content_pads_one_space : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state "ab") [vw_key "l", vw_key "l"]) in
+    let sh := vw_screen (vw_type (vw_state "ab") [vw_key "l", vw_key "l"]) in
     vw_reverse sh 0 7 && vw_is sh 0 7 " "
         && Bool.not (vw_reverse sh 0 6) && Bool.not (vw_reverse sh 0 8)
 
@@ -402,7 +402,7 @@ def test_caret_past_the_content_pads_one_space : Bool :=
 /// The caret (head 0) rides cell 5 as reverse, on top of the palette.
 #[test]
 def test_keyword_and_number_palette : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "let x = 1") in
+    let sh := vw_screen (vw_state "let x = 1") in
     vw_fg_is sh 0 5 Color.blue && vw_bold sh 0 5
         && vw_fg_is sh 0 7 Color.blue && vw_bold sh 0 7
         && vw_fg_is sh 0 13 Color.magenta
@@ -413,7 +413,7 @@ def test_keyword_and_number_palette : Bool :=
 /// and runs to the end (col 11).
 #[test]
 def test_comment_palette_on_the_screen : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "x // hi") in
+    let sh := vw_screen (vw_state "x // hi") in
     vw_fg_is sh 0 7 Color.bright_black
         && vw_fg_is sh 0 11 Color.bright_black
         && Bool.not (vw_fg_is sh 0 5 Color.bright_black)
@@ -421,7 +421,7 @@ def test_comment_palette_on_the_screen : Bool :=
 /// A string paints fg green. Fixture "\"hi\"" (4 bytes): cells 5-8.
 #[test]
 def test_string_palette_on_the_screen : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "\"hi\"") in
+    let sh := vw_screen (vw_state "\"hi\"") in
     vw_fg_is sh 0 5 Color.green && vw_fg_is sh 0 6 Color.green
         && vw_fg_is sh 0 8 Color.green
 
@@ -430,7 +430,7 @@ def test_string_palette_on_the_screen : Bool :=
 /// default and Phase 4's open sets the real language.
 #[test]
 def test_text_fallback_no_keyword_painting : Bool :=
-    let sh : Shared Screen := vw_screen (vw_text_state "let x = 1") in
+    let sh := vw_screen (vw_text_state "let x = 1") in
     Bool.not (vw_fg_is sh 0 5 Color.blue) && Bool.not (vw_bold sh 0 5)
 
 /// THE LANGUAGE DIAL: the same bytes under language "monad" paint
@@ -438,7 +438,7 @@ def test_text_fallback_no_keyword_painting : Bool :=
 /// field, so the pin names the dial the view reads.
 #[test]
 def test_monad_language_paints_keywords : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "let x = 1") in
+    let sh := vw_screen (vw_state "let x = 1") in
     vw_fg_is sh 0 5 Color.blue && vw_bold sh 0 5
 
 // ── The byte-to-cell bridge: a selection never splits a character ────────
@@ -450,7 +450,7 @@ def test_monad_language_paints_keywords : Bool :=
 /// cell. The caret (head 4) reverses é's cell.
 #[test]
 def test_multibyte_selection_snaps_to_the_glyph_start : Bool :=
-    let sh : Shared Screen := vw_screen (vw_sel_state "café" 0 4) in
+    let sh := vw_screen (vw_sel_state "café" 0 4) in
     vw_is sh 0 5 "c" && vw_is sh 0 6 "a" && vw_is sh 0 7 "f" && vw_is sh 0 8 "é"
         && vw_bg_is_selection sh 0 5 && vw_bg_is_selection sh 0 6
         && vw_bg_is_selection sh 0 7
@@ -464,7 +464,7 @@ def test_multibyte_selection_snaps_to_the_glyph_start : Bool :=
 /// cell.
 #[test]
 def test_wide_glyph_selection_covers_both_cells : Bool :=
-    let sh : Shared Screen := vw_screen (vw_sel_state "日本" 0 3) in
+    let sh := vw_screen (vw_sel_state "日本" 0 3) in
     vw_is sh 0 5 "日" && vw_is sh 0 6 "" && vw_is sh 0 7 "本" && vw_is sh 0 8 ""
         && vw_bg_is_selection sh 0 5 && vw_bg_is_selection sh 0 6
         && Bool.not (vw_bg_is_selection sh 0 7)
@@ -478,7 +478,7 @@ def test_wide_glyph_selection_covers_both_cells : Bool :=
 /// whole -- is the next test.)
 #[test]
 def test_wide_line_fills_the_text_area : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state (String.repeat "a" 50)) in
+    let sh := vw_screen (vw_state (String.repeat "a" 50)) in
     vw_is sh 0 34 "a" && vw_is sh 0 39 "a"
 
 /// THE CLIP NEVER SPLITS A WIDE GLYPH: 18 日 (36 cells) in the
@@ -487,7 +487,7 @@ def test_wide_line_fills_the_text_area : Bool :=
 /// column 40 -- is left out, so column 39 stays a space.
 #[test]
 def test_clip_leaves_a_wide_glyph_whole : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state (String.repeat "日" 18)) in
+    let sh := vw_screen (vw_state (String.repeat "日" 18)) in
     vw_is sh 0 5 "日" && vw_is sh 0 6 ""
         && vw_is sh 0 37 "日" && vw_is sh 0 38 ""
         && vw_is sh 0 39 " "
@@ -505,7 +505,7 @@ def test_clip_leaves_a_wide_glyph_whole : Bool :=
 #[test]
 def test_selection_past_the_margin_scrolls_into_view : Bool :=
     let st : EditorState := vw_sel_state (String.repeat "a" 50) 45 50 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     // head col 50, text width 35 -> left = 50 - 35 + 1 = 16.
     // head col 50, text width 35 -> left = 50 - 35 + 1 = 16, so the
     // window shows document columns 16..50 at screen columns 5..39.
@@ -522,7 +522,7 @@ def test_selection_past_the_margin_scrolls_into_view : Bool :=
 #[test]
 def test_selection_reaching_past_the_margin_paints_the_window : Bool :=
     let st : EditorState := vw_sel_state (String.repeat "a" 50) 0 50 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     // The same window (head 50 -> left 16), but the selection covers the
     // whole line, so screen columns 5..38 are all covered and the caret
     // is on 39.
@@ -551,7 +551,7 @@ def test_scroll_clamps_down_to_the_head : Bool :=
 #[test]
 def test_scroll_clamps_up_to_the_head : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines 30)) (vw_js 25) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     I64.beq (View.first_visible st) 19
         && vw_is sh 0 5 "l" && vw_is sh 6 5 "l"
         && vw_reverse sh 6 5
@@ -561,7 +561,7 @@ def test_scroll_clamps_up_to_the_head : Bool :=
 #[test]
 def test_the_scrolloff_shows_the_lines_below_the_caret : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines 30)) (vw_js 25) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 7 5 "l" && vw_is sh 7 6 "2" && vw_is sh 7 7 "6"
         && vw_is sh 8 5 "l" && vw_is sh 8 6 "2" && vw_is sh 8 7 "7"
 
@@ -580,7 +580,7 @@ def test_scroll_holds_a_head_inside_the_window : Bool :=
 def test_tiny_terminal_paints_the_status_line_only : Bool :=
     let doc : Document := Document.with_language (Document.of_text "ab") "monad" in
     let st : EditorState := EditorState.init doc 1 40 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     I64.beq (View.text_height 1) 0
         && vw_is sh 0 0 "n" && vw_is sh 0 1 "o"
         && vw_is sh 0 16 " " && vw_is sh 0 17 "1" && vw_is sh 0 18 ":" && vw_is sh 0 19 "1"
@@ -597,7 +597,7 @@ def test_tiny_terminal_paints_the_status_line_only : Bool :=
 /// 1:51 -- so this cannot pass by the head failing to move.
 #[test]
 def test_caret_visible_past_the_margin : Bool :=
-    let sh : Shared Screen := vw_screen (vw_type (vw_state (String.repeat "C" 60)) (vw_ls 50)) in
+    let sh := vw_screen (vw_type (vw_state (String.repeat "C" 60)) (vw_ls 50)) in
     vw_any_reverse sh 0 0
         && String.contains (vw_status_text sh) "1:51"
 
@@ -651,7 +651,7 @@ def test_left_col_puts_a_caret_at_the_right_edge_last : Bool :=
 #[test]
 def test_command_line_paints_a_colon_and_caret : Bool :=
     let st : EditorState := vw_type (vw_state "ab") [vw_key ":"] in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 9 0 ":" && vw_reverse sh 9 1 && Bool.not (vw_is sh 9 2 "c")
 
 /// THE TYPED TEXT IS SHOWN: `:w` paints ":w" at columns 0-1 with the caret
@@ -660,7 +660,7 @@ def test_command_line_paints_a_colon_and_caret : Bool :=
 #[test]
 def test_command_line_paints_the_typed_text : Bool :=
     let st : EditorState := vw_type (vw_state "ab") [vw_key ":", vw_key "w", vw_key "q"] in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 9 0 ":" && vw_is sh 9 1 "w" && vw_is sh 9 2 "q"
         && vw_reverse sh 9 3
 
@@ -671,7 +671,7 @@ def test_command_line_paints_the_typed_text : Bool :=
 def test_command_line_wins_over_a_status_message : Bool :=
     let typed : EditorState := EditorState.with_status (vw_state "ab") "wrote /tmp/x" in
     let st : EditorState := vw_type typed [vw_key ":", vw_key "w"] in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 9 0 ":" && vw_is sh 9 1 "w" && Bool.not (vw_is sh 9 0 "w")
 
 /// ESCAPE PUTS THE STATUS LINE BACK: after cancelling, the row is the mode
@@ -680,7 +680,7 @@ def test_command_line_wins_over_a_status_message : Bool :=
 def test_cancelling_the_command_line_restores_the_status : Bool :=
     let st : EditorState :=
         vw_type (vw_state "ab") [vw_key ":", vw_key "w", Key.escape] in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 9 0 "n" && vw_is sh 9 1 "o" && vw_is sh 9 2 "r" && vw_is sh 9 3 "m"
 
 // ── A document past the first chunk ──────────────────────────────────────
@@ -709,7 +709,7 @@ def test_cancelling_the_command_line_restores_the_status : Bool :=
 #[test]
 def test_row_past_the_first_chunk_paints_its_own_line : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     I64.beq (View.first_visible st) 94
         && vw_is sh 6 1 "1" && vw_is sh 6 2 "0" && vw_is sh 6 3 "1"
         && vw_is sh 6 5 "l" && vw_is sh 6 6 "1" && vw_is sh 6 7 "0" && vw_is sh 6 8 "0"
@@ -722,7 +722,7 @@ def test_row_past_the_first_chunk_paints_its_own_line : Bool :=
 #[test]
 def test_scrolled_window_first_row_is_the_window_line : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 0 2 "9" && vw_is sh 0 3 "5"
         && vw_is sh 0 5 "l" && vw_is sh 0 6 "9" && vw_is sh 0 7 "4"
         && vw_is sh 0 8 " " && vw_is sh 0 9 "="
@@ -734,7 +734,7 @@ def test_scrolled_window_first_row_is_the_window_line : Bool :=
 #[test]
 def test_neighbouring_rows_show_neighbouring_lines : Bool :=
     let st : EditorState := vw_type (vw_state (vw_lines_x 500)) (vw_js 100) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_is sh 7 5 "l" && vw_is sh 7 6 "1" && vw_is sh 7 7 "0" && vw_is sh 7 8 "1"
         && vw_is sh 8 5 "l" && vw_is sh 8 6 "1" && vw_is sh 8 7 "0" && vw_is sh 8 8 "2"
 
@@ -745,9 +745,9 @@ def test_neighbouring_rows_show_neighbouring_lines : Bool :=
 #[test]
 def test_rows_in_a_chunked_document_are_their_lines : Bool :=
     let doc : Document := vw_doc (vw_state (vw_lines_x 500)) in
-    let rows : Shared (List RowView) := (View.rows doc 500 3) in
-    I64.beq (List.length (rows)) 1
-        && vw_row_is_trailing_line (rows)
+    let rows := View.rows doc 500 3 in
+    I64.beq (List.length rows) 1
+        && vw_row_is_trailing_line rows
 
 /// The chunked fixture's trailing row: line 500, text "", span empty.
 def vw_row_is_trailing_line (rows : List RowView) : Bool :=
@@ -818,10 +818,9 @@ def vw_state_at_end (text : String) : EditorState :=
     // The document is read twice (the rope, then the selection swap) and is
     // not `Copy` (its history holds a `BTreeMap`), so one handle serves both
     // -- the affine rule's own remedy.
-    let base : Shared Document :=
-        (Document.with_language (Document.of_text text) "monad") in
-    let rope : Rope := ply_rope_of (base) in
-    let st : EditorState := EditorState.init (base) 10 40 in
+    let base := Document.with_language (Document.of_text text) "monad" in
+    let rope : Rope := ply_rope_of base in
+    let st : EditorState := EditorState.init base 10 40 in
     EditorState.with_selections st (Selections.cursor (Rope.bytes rope))
 
 /// The document's rope, read once (the accessor `view.mo` also has, private
@@ -873,7 +872,7 @@ def vw_ratio_enough (small_ms : I64) (big_ms : I64) : Bool :=
 /// and the caret in the first text cell -- the editor's blank slate.
 #[test]
 def test_empty_document_paints_the_caret : Bool :=
-    let sh : Shared Screen := vw_screen (vw_state "") in
+    let sh := vw_screen (vw_state "") in
     vw_is sh 0 3 "1" && vw_is sh 0 5 " "
         && vw_reverse sh 0 5
         && vw_is sh 9 17 "1" && vw_is sh 9 18 ":" && vw_is sh 9 19 "1"
@@ -888,9 +887,9 @@ def test_rows_window : Bool :=
     let doc : Document := vw_doc (vw_state "ab\ncd") in
     // The row list is read twice (the length, the first row), so it is
     // shared -- a `List` is deliberately not `Copy`.
-    let rows : Shared (List RowView) := (View.rows doc 0 9) in
-    I64.beq (List.length (rows)) 2
-        && vw_row0_is_ab (rows)
+    let rows := View.rows doc 0 9 in
+    I64.beq (List.length rows) 2
+        && vw_row0_is_ab rows
 
 /// The first row's fields, through accessor defs (the record-pattern
 /// hazard): line 0, text "ab", span [0,2).
@@ -909,9 +908,9 @@ def vw_row0_is_ab (rows : List RowView) : Bool :=
 #[test]
 def test_rows_start_mid_document : Bool :=
     let doc : Document := vw_doc (vw_state "ab\ncd") in
-    let rows : Shared (List RowView) := (View.rows doc 1 9) in
-    I64.beq (List.length (rows)) 1
-        && vw_row0_is_cd (rows)
+    let rows := View.rows doc 1 9 in
+    I64.beq (List.length rows) 1
+        && vw_row0_is_cd rows
 
 /// The mid-document row's fields: line 1, text "cd", span [3,5).
 def vw_row0_is_cd (rows : List RowView) : Bool :=
@@ -935,13 +934,12 @@ def test_row_segments_pipeline : Bool :=
     // which is what `vw_state` leaves.
     let st : EditorState := vw_state "let x = 1" in
     let doc : Document := vw_doc st in
-    let shared : Shared Document := doc in
-    match View.rows (shared) 0 9 {
+    let shared := doc in
+    match View.rows shared 0 9 {
         List.cons one _ =>
-            let segs : Shared (List TextSegment) :=
-                (View.row_segments (shared) (EditorState.selections_of st) one) in
-            String.beq (vw_seg_join (segs)) "let x = 1"
-                && vw_first_seg_is_caret_keyword (segs),
+            let segs := View.row_segments shared (EditorState.selections_of st) one in
+            String.beq (vw_seg_join segs) "let x = 1"
+                && vw_first_seg_is_caret_keyword segs,
         List.empty => false
     }
 
@@ -1010,7 +1008,7 @@ def test_empty_search_line_shows_the_prompt : Bool :=
 /// caret), so typing blind is not possible on either.
 #[test]
 def test_search_line_paints_a_caret : Bool :=
-    let sh : Shared Screen := vw_screen (vw_search_st "ab") in
+    let sh := vw_screen (vw_search_st "ab") in
     vw_reverse sh 9 3 && Bool.not (vw_reverse sh 9 2)
 
 /// A state on the `/` line with `query` typed. The mode is set through the
@@ -1039,7 +1037,7 @@ def vw_set_search (st : EditorState) (query : String) : EditorState :=
 /// visible above it: the buffer's first line survives on row 0.
 #[test]
 def test_picker_takes_the_body : Bool :=
-    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
+    let sh := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
     let top : I64 := vw_dialog_top sh in
     Bool.and (top > 0)
         (Bool.and (String.contains (vw_row_joined sh 0) "abc")
@@ -1048,7 +1046,7 @@ def test_picker_takes_the_body : Bool :=
 /// The dialog lists its candidates: the filter row, then the ranked paths.
 #[test]
 def test_picker_lists_its_candidates : Bool :=
-    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
+    let sh := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 0) in
     let top : I64 := vw_dialog_top sh in
     Bool.and (String.contains (vw_row_joined sh (top + 1)) "matches")
         (Bool.and (String.contains (vw_row_joined sh (top + 2)) "a.mo")
@@ -1059,7 +1057,7 @@ def test_picker_lists_its_candidates : Bool :=
 /// moves with the selection: row `top + 2` is `a.mo`, `top + 3` is `b.mo`.
 #[test]
 def test_picker_highlights_one_row : Bool :=
-    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 1) in
+    let sh := vw_screen (vw_picker_state ["a.mo", "b.mo"] "" 1) in
     let top : I64 := vw_dialog_top sh in
     // INSIDE THE BOX, not at column 2: the dialog is centered, so its left
     // border is several columns in and a cell outside it belongs to the buffer.
@@ -1070,7 +1068,7 @@ def test_picker_highlights_one_row : Bool :=
 /// everything says so rather than leaving an empty list to interpret.
 #[test]
 def test_picker_filter_row_counts_matches : Bool :=
-    let sh : Shared Screen := vw_screen (vw_picker_state ["a.mo", "b.mo"] "a" 0) in
+    let sh := vw_screen (vw_picker_state ["a.mo", "b.mo"] "a" 0) in
     let top : I64 := vw_dialog_top sh in
     String.contains (vw_row_joined sh (top + 1)) "1 matches"
 
@@ -1089,7 +1087,7 @@ def vw_cell_char (sh : Shared Screen) (row : I64) (col : I64) : String :=
     // BOUND FIRST: a projection off a parenthesized CALL is not a shape the
     // Rust host lowers ("infix operator (.) has no entry in the lowering
     // pass's infix table"), and a named local is the repo's remedy.
-    let c : Cell := vw_cell sh row col in
+    let c := vw_cell sh row col in
     c.char
 
 /// The row holding the dialog's top border, or -1. Scanned over the whole
@@ -1208,7 +1206,7 @@ def vw_all_underlined (sh : Shared Screen) (row : I64) (col : I64) (hi : I64) : 
 #[test]
 def test_diagnostic_underlines_its_span : Bool :=
     let st : EditorState := vw_diag_state "let x = 1" 1 3 6 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     // The gutter is 5 cells, so document byte `n` of an ASCII line paints at
     // column `5 + n`.
     vw_underlines_span sh 0 8 11
@@ -1226,7 +1224,7 @@ def test_diagnostic_off_screen_paints_nothing : Bool :=
                             (String.concat "g\n"
                                 (String.concat "h\n" "i"))))))) in
     let st : EditorState := vw_diag_state text 9 2 4 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_no_underline_row sh 0 && vw_no_underline_row sh 8
 
 /// No cell in `row` carries an underline.
@@ -1246,7 +1244,7 @@ def vw_no_underline_at (sh : Shared Screen) (row : I64) (col : I64) : Bool :=
 #[test]
 def test_diagnostic_and_caret_compose : Bool :=
     let st : EditorState := vw_diag_state "let x = 1" 1 0 1 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     vw_reverse sh 0 5 && vw_underline sh 0 5
 
 /// THE LAYERING, the other half: a diagnostic inside a SELECTION keeps the
@@ -1259,7 +1257,7 @@ def test_diagnostic_and_selection_compose : Bool :=
             (List.cons (vw_diagnostic 1 4 8 1 "boom") List.empty) in
     let st : EditorState :=
         EditorState.with_selections (EditorState.init doc 10 40) (Selections.span 0 9) in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     // Byte 4 is "x", painted at column 9; it is inside both the selection and
     // the diagnostic.
     vw_bg_is_selection sh 0 9 && vw_underline sh 0 9
@@ -1272,8 +1270,8 @@ def test_no_diagnostics_paints_the_palette : Bool :=
     let plain : EditorState := vw_state "let x = 1" in
     let marked : EditorState :=
         vw_diagnostics_state (vw_state "let x = 1") List.empty in
-    let a : Shared Screen := vw_screen plain in
-    let b : Shared Screen := vw_screen marked in
+    let a := vw_screen plain in
+    let b := vw_screen marked in
     Bool.not (vw_underline a 0 8) && Bool.not (vw_underline b 0 8)
 
 /// `st` with `ds` as its document's diagnostics.
@@ -1289,7 +1287,7 @@ def vw_diagnostics_state (st : EditorState) (ds : List LspDiagnostic) : EditorSt
 #[test]
 def test_gutter_mark_on_the_diagnosed_row : Bool :=
     let st : EditorState := vw_diag_state "ab\ncd" 1 1 2 in
-    let sh : Shared Screen := vw_screen st in
+    let sh := vw_screen st in
     Bool.not (String.beq (vw_char sh 0 0) " ") && String.beq (vw_char sh 1 0) " "
 
 /// The gutter keeps its line numbers when a mark is present: row 0's number

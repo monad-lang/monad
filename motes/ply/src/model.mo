@@ -250,9 +250,9 @@ def ply_history_dirty (h : History) : Bool :=
 /// `Copy` (its history holds a `BTreeMap`), so a def that reads a field
 /// AND updates the record would use its binder twice.
 pub def Document.mark_saved (doc : Document) : Document :=
-    let shared : Shared Document := doc in
-    Document.with_history (shared)
-        (History.mark_saved (Document.history_of (shared)))
+    let doc2 := doc in
+    Document.with_history doc2
+        (History.mark_saved (Document.history_of doc2))
 
 /// Everything a write needs -- the path (`none` for a scratch buffer) and
 /// the whole text -- read in ONE match. Two accessors would read the
@@ -765,11 +765,10 @@ pub def EditorState.with_active_doc (st : EditorState) (doc : Document) : Editor
     // Field reads go through the accessors, not a record pattern: a
     // `{ field, .. }` pattern on this struct is a self-hosted checker
     // failure (the same class the toolkit tests record for `#[test]`
-    // defs), and the accessors exist anyway.
-    let shared : Shared EditorState := st in
-    let docs : List Document := EditorState.docs_of (shared) in
-    let active : I64 := EditorState.active_of (shared) in
-    ply_state_with_docs (shared) (ply_replace_doc docs active doc)
+    // defs), and the accessors exist anyway. `EditorState` is `Copy`.
+    let docs : List Document := EditorState.docs_of st in
+    let active : I64 := EditorState.active_of st in
+    ply_state_with_docs st (ply_replace_doc docs active doc)
 
 /// The update-base bind: the record update's base is a local here, not a
 /// call expression.
@@ -845,14 +844,13 @@ pub def EditorState.with_doc_added (st : EditorState) (doc : Document) : EditorS
     // THE NEW BUFFER GETS ITS OWN CARET, appended so the two lists stay
     // parallel: a state with more buffers than carets would read a cursor at 0
     // for the new one, which is the right default but loses the invariant the
-    // pair is supposed to have.
-    let shared : Shared EditorState := st in
+    // pair is supposed to have. `EditorState` is `Copy`.
     let grown : EditorState :=
-        ply_state_with_docs (shared)
-            (List.append (EditorState.docs_of (shared))
+        ply_state_with_docs st
+            (List.append (EditorState.docs_of st)
                 (List.cons doc List.empty)) in
     ply_with_selections grown
-        (List.append (EditorState.selections_all_of (shared))
+        (List.append (EditorState.selections_all_of st)
             (List.cons (Selections.cursor 0) List.empty))
 
 /// The state with buffer `i` REMOVED, and the two parallel lists kept in step.
@@ -884,10 +882,9 @@ pub def EditorState.without_doc (st : EditorState) (i : I64) : Option EditorStat
 /// mote's rule -- give each stage its own def), and the two list removals and the
 /// index rebase are three separate questions anyway.
 def ply_doc_removed (st : EditorState) (i : I64) : EditorState :=
-    let shared : Shared EditorState := st in
-    let shrunk : EditorState := ply_docs_removed (shared) i in
+    let shrunk : EditorState := ply_docs_removed st i in
     let repacked : EditorState := ply_sels_removed shrunk i in
-    ply_active_rebased (shared) repacked i
+    ply_active_rebased st repacked i
 
 /// The `docs` list with entry `i` dropped.
 def ply_docs_removed (st : EditorState) (i : I64) : EditorState :=
@@ -1149,12 +1146,11 @@ pub def EditorState.announced_of (st : EditorState) : List String :=
 /// server already knows changes nothing, so a repeat focus costs a list walk and
 /// never a second `didOpen`.
 pub def EditorState.with_announced (st : EditorState) (uri : String) : EditorState :=
-    let shared : Shared EditorState := st in
-    if List.contains_by String.beq uri (EditorState.announced_of (shared))
+    if List.contains_by String.beq uri (EditorState.announced_of st)
     then st
     else
         let grown : List String :=
-            List.append (EditorState.announced_of (shared))
+            List.append (EditorState.announced_of st)
                 (List.cons uri List.empty) in
         { st with announced := grown }
 
@@ -1189,10 +1185,9 @@ pub def EditorState.with_registers (st : EditorState) (regs : List String) : Edi
 /// IT REPLACES THE ACTIVE ENTRY of the per-buffer list, so the caret belongs to
 /// the buffer it was moved in and the other open buffers keep theirs.
 pub def EditorState.with_selections (st : EditorState) (sel : Selections) : EditorState :=
-    let shared : Shared EditorState := st in
-    let sels : List Selections := EditorState.selections_all_of (shared) in
-    let active : I64 := EditorState.active_of (shared) in
-    ply_with_selections (shared) (ply_replace_at sels active sel)
+    let sels : List Selections := EditorState.selections_all_of st in
+    let active : I64 := EditorState.active_of st in
+    ply_with_selections st (ply_replace_at sels active sel)
 
 /// The update-base bind: the record update's base is a local here, not a call
 /// expression (the same rule `ply_state_with_docs` follows).
@@ -1202,9 +1197,8 @@ def ply_with_selections (st : EditorState) (sels : List Selections) : EditorStat
 /// The FOCUSED view's selections: what `view.mo` merges onto rows and what every
 /// motion moves.
 pub def EditorState.selections_of (st : EditorState) : Selections :=
-    let shared : Shared EditorState := st in
-    ply_sel_at (EditorState.selections_all_of (shared))
-        (EditorState.active_of (shared))
+    ply_sel_at (EditorState.selections_all_of st)
+        (EditorState.active_of st)
 
 /// The pane tree, or `none` for the unsplit editor.
 pub def EditorState.split_of (st : EditorState) : Option SplitTree :=
@@ -1391,10 +1385,9 @@ def copy_one_sel (sel : Selections) : Selections :=
 /// omitting the field -- produced states with NO caret list, which is what the
 /// test driver's twelve-minute run eventually surfaced.
 def copy_split (tree : Option SplitTree) : Option SplitTree :=
-    let shared : Shared (Option SplitTree) := tree in
-    match shared {
+    match tree {
         Option.none => Option.none,
-        Option.some t => Option.some ((t))
+        Option.some t => Option.some t
     }
 
 /// Field-wise list copy, so a duplicated state owns its own list cells.
@@ -1449,11 +1442,11 @@ pub def BufferEntry.mk (index : I64) (name : String) (dirty : Bool) : BufferEntr
 /// -- so two scratch buffers read identically, which is honest: they ARE
 /// indistinguishable except by position, and the position is the row's index.
 pub def Document.buffer_name (doc : Document) : String :=
-    // THE DOCUMENT IS READ TWICE (its path, its dirty flag) and carries a rope and
-    // a `History`, so one handle serves both.
-    let shared : Shared Document := doc in
-    let label : String := buffer_path_label (Document.path_of (shared)) in
-    if Document.dirty (shared)
+    // THE DOCUMENT IS READ TWICE (its path, its dirty flag). A bare alias
+    // covers the two reads.
+    let doc2 := doc in
+    let label : String := buffer_path_label (Document.path_of doc2) in
+    if Document.dirty doc2
     then String.concat label " [+]"
     else label
 
@@ -1476,12 +1469,12 @@ def buffer_entries_go (docs : List Document) (i : I64) : List BufferEntry :=
     match docs {
         List.empty => List.empty,
         List.cons one rest =>
-            // ONE `Shared` HANDLE: the name is read twice (the label, the dirty
-            // flag) and a `Document` is not `Copy`.
-            let shared : Shared Document := one in
-            let name : String := Document.buffer_name (shared) in
-
-            List.cons (BufferEntry.mk i name (Document.dirty (shared)))
+            // The name and the dirty flag are two reads of one `Document`,
+            // which is not `Copy`. It rides one `Shared` handle.
+            let shared := Shared.of one in
+            let name : String := Shared.read shared (fn d => Document.buffer_name d) in
+            let dirty : Bool := Shared.read shared (fn d => Document.dirty d) in
+            List.cons (BufferEntry.mk i name dirty)
                 (buffer_entries_go rest (i + 1))
     }
 

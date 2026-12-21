@@ -286,9 +286,9 @@ def hl_bold_is (st : TextStyle) (want : Bool) : Bool := st.bold == want
 #[test]
 def test_segments_one_per_token : Bool :=
     let segs : List TextSegment := Highlight.segments (Highlight.lex LanguageConfig.monad "let x") in
-    let shared : Shared (List TextSegment) := segs in
-    I64.beq (List.length (shared)) 3
-        && String.beq (hl_seg_texts_join (shared)) "let x"
+    let shared := segs in
+    I64.beq (List.length shared) 3
+        && String.beq (hl_seg_texts_join shared) "let x"
 
 /// A keyword segment carries the keyword style; a plain one the
 /// default. THE COMPOSITION BASE: the view merges selection styles INTO

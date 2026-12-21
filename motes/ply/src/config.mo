@@ -465,24 +465,26 @@ pub def Config.parse (text : String) (source : String) : Config :=
 /// an `[options]` mistake is reported above a `[keys]` one because it is written
 /// above it in a file anyone would write.
 def root_config (root : BTreeMap String Toml.Value) (source : String) : Config :=
-    // THE MAP IS READ TWICE (once per table) and a `BTreeMap` is not `Copy`.
-    let shared : Shared (BTreeMap String Toml.Value) := root in
+    // THE MAP IS READ THREE TIMES (once per table) and a `BTreeMap` is not
+    // `Copy`. It rides one `Shared` handle; each table pass reads through
+    // `Shared.read`.
+    let shared := Shared.of root in
     // THE THREE TABLES FOLD IN THE ORDER A FILE READS, so the problem lines a user sees
     // are in the order they would find them: `[lsp]`, then `[options]`, then `[keys]`.
-    let lsped : Config := lsp_of_root (shared) source Config.empty in
-    let optioned : Config := option_over lsped (options_of_root (shared) source) in
-    rows_over optioned (rows_of_root (shared) source)
+    let lsped : Config := Shared.read shared (fn r => lsp_of_root r source Config.empty) in
+    let optioned : Config := Shared.read shared (fn r => option_over lsped (options_of_root r source)) in
+    Shared.read shared (fn r => rows_over optioned (rows_of_root r source))
 
 /// `base` with `options`'s settings folded in -- `root_config`'s second table.
 def option_over (base : Config) (options : Config) : Config :=
     // THE `[options]` TABLE'S PROBLEM LINES COME WITH ITS SETTINGS. Taking only the
     // settings dropped a bad row silently -- `gutter = "yes"` parsed, was rejected, and
     // the report vanished -- which the config tests caught as two failures the moment
-    // this def grew a second field to carry.
-    let shared : Shared Config := options in
-    { base with options := Config.options_of (shared),
+    // this def grew a second field to carry. `Config` is `Copy`, so the reads need
+    // no handle.
+    { base with options := Config.options_of options,
         problems := List.append (Config.problems_of base)
-            (Config.problems_of (shared)) }
+            (Config.problems_of options) }
 
 /// Every `[keys.<mode>]` table in the file, in that order. Each row of each
 /// table is one binding.
@@ -684,21 +686,19 @@ def row_label (source : String) (mode : String) (spec : String) (why : String) :
 /// already has the override rule; deleting the shadowed row would be a second
 /// implementation of it.
 pub def Config.merge (earlier : Config) (later : Config) : Config :=
-    // Each config is read twice (its rows, its problems), so both go through
-    // one `Shared` handle -- the affine rule's own remedy.
-    let shared_e : Shared Config := earlier in
-    let shared_l : Shared Config := later in
-    { bindings := List.append (Config.bindings_of (shared_e))
-        (Config.bindings_of (shared_l)),
+    // Each config is read twice (its rows, its problems). `Config` is `Copy`,
+    // so the reads need no handle.
+    { bindings := List.append (Config.bindings_of earlier)
+        (Config.bindings_of later),
         // OPTIONS ARE WHOLE-VALUE, NOT APPENDED: a binding table overrides per key
         // (the keymap's LAST-match rule) but an option is one scalar, so the later
         // layer's value WINS OUTRIGHT. `Config` carries already-resolved options,
         // which is what makes that a field copy rather than a per-key fold.
-        options := Config.options_of (shared_l),
-        lsp := config_lsp_or (Config.lsp_of (shared_l))
-            (Config.lsp_of (shared_e)),
-        problems := List.append (Config.problems_of (shared_e))
-            (Config.problems_of (shared_l)) }
+        options := Config.options_of later,
+        lsp := config_lsp_or (Config.lsp_of later)
+            (Config.lsp_of earlier),
+        problems := List.append (Config.problems_of earlier)
+            (Config.problems_of later) }
 
 /// A list of configs' rows in one step, in the order given (so the last one
 /// wins). `Config.default_bindings`'s companion: the defaults are the FIRST
@@ -734,17 +734,15 @@ def rows_over (base : Config) (rows : Config) : Config :=
     // (which holds no bindings) and `rows` is the `[keys]` pass (which holds no
     // options, having started from `Config.empty`). Taking the bindings from
     // `base` produced a Config with no rows at all, which the config tests caught
-    // immediately as seven failures.
-    let shared_base : Shared Config := base in
-    let shared_rows : Shared Config := rows in
-    { bindings := Config.bindings_of (shared_rows),
-        options := Config.options_of (shared_base),
+    // immediately as seven failures. `Config` is `Copy`, so the reads need no handle.
+    { bindings := Config.bindings_of rows,
+        options := Config.options_of base,
         // `base` IS THE `[lsp]` PASS, so its command is the one to keep: the `[keys]`
         // pass holds none, having started from `Config.empty`.
-        lsp := config_lsp_or (Config.lsp_of (shared_base))
-            (Config.lsp_of (shared_rows)),
-        problems := List.append (Config.problems_of (shared_base))
-            (Config.problems_of (shared_rows)) }
+        lsp := config_lsp_or (Config.lsp_of base)
+            (Config.lsp_of rows),
+        problems := List.append (Config.problems_of base)
+            (Config.problems_of rows) }
 
 /// Every layer's options, the LAST layer's winning -- the field-wise companion of
 /// `Config.bindings_of_all`.
@@ -773,11 +771,12 @@ pub def Config.options_of_all (cs : List Config) (acc : Options) : Options :=
 /// must not erase the global server command.
 pub def config_lsp_or (lsp : Option LspCommand) (fallback : Option LspCommand)
     : Option LspCommand :=
-    // THE TEST IS A BORROWED VIEW and the value returned is the owning one: matching
-    // `lsp` and returning it in a second arm would read it twice, which the affine rule
-    // refuses.
-    let probe : Shared (Option LspCommand) := lsp in
-    if lsp_names_one (probe) then lsp else fallback
+    // `LspCommand` is `Copy`, so the match binder can be read to rebuild the
+    // `some` — no second read of `lsp` itself is needed.
+    match lsp {
+        Option.some cmd => Option.some cmd,
+        Option.none => fallback
+    }
 
 /// Does `lsp` name a server?
 def lsp_names_one (lsp : Option LspCommand) : Bool :=

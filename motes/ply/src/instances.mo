@@ -26,7 +26,6 @@
 //     `tui` `DialogModel` (that would alias an `InputState`; see
 //     `types.mo`'s note on the variant).
 
-use init::shared {Shared}
 use lib::types {ConfirmKind, Selection, Change, Mode, Pane, SplitTree}
 
 pub instance Copy Selection {
@@ -106,11 +105,9 @@ def ply_tree_copy (a : SplitTree) : SplitTree :=
 /// child once (`ply_tree_copy`'s call is the only use).
 #[terminating]
 def split_two (stacked : Bool) (l : SplitTree) (r : SplitTree) : SplitTree :=
-    let left : Shared SplitTree := l in
-    let right : Shared SplitTree := r in
     if stacked
-    then SplitTree.hsplit (ply_tree_copy (left)) (ply_tree_copy (right))
-    else SplitTree.vsplit (ply_tree_copy (left)) (ply_tree_copy (right))
+    then SplitTree.hsplit (ply_tree_copy l) (ply_tree_copy r)
+    else SplitTree.vsplit (ply_tree_copy l) (ply_tree_copy r)
 
 /// One pane restated -- the value the two copies share.
 def ply_pane_copy (pane : Pane) : Pane :=
