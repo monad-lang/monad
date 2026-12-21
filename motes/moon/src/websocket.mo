@@ -53,10 +53,10 @@ pub def MoonWs.handler (cfg : WsConfig) (protocols : List String)
 
 def MoonWs.accept (ctx : Ctx) (offer : WsOffer) (cfg : WsConfig) (protocols : List String)
     (session : Ctx -> WsConn -> IO Unit) : IO (Result HttpError Response) := do {
-    let protocol := Ws.select_protocol (offer.protocols) protocols;
+    let protocol := Ws.select_protocol (Shared.of offer.protocols) protocols;
     match MoonWs.protocol_refusal protocols protocol {
         Option.some refusal => IO.pure (Result.ok refusal),
-        Option.none => MoonWs.schedule ctx offer protocol cfg session
+        Option.none => MoonWs.schedule ctx offer.key protocol cfg session
     }
 }
 
@@ -71,9 +71,9 @@ def MoonWs.protocol_refusal (protocols : List String) (selected : Option String)
             }
     }
 
-def MoonWs.schedule (ctx : Ctx) (offer : WsOffer) (protocol : Option String) (cfg : WsConfig)
+def MoonWs.schedule (ctx : Ctx) (key : String) (protocol : Option String) (cfg : WsConfig)
     (session : Ctx -> WsConn -> IO Unit) : IO (Result HttpError Response) := do {
-    let res := Ws.accept_response offer.key protocol;
+    let res := Ws.accept_response key protocol;
     let run := fn (t : Transport) (rest : List U8) => do {
         let started <- Ws.start cfg WsRole.server t rest;
         match started {

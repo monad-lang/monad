@@ -35,7 +35,7 @@ def with_header (name : String) (value : String) (req : Request) : Request :=
     }
 
 def set_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
-    let h : SessionHandle := handle;
+    let h : SessionHandle := Shared.read handle (fn h => h);
     let _u : Unit <- HandlerT.lift_io (SessionHandle.put h "k" "v");
     HandlerT.pure_io (Response.ok_text "ok")
 }
@@ -49,7 +49,7 @@ def set_value : HandlerT IO Response := do {
 }
 
 def read_session_value (handle : Shared SessionHandle) : HandlerT IO Response := do {
-    let h : SessionHandle := handle;
+    let h : SessionHandle := Shared.read handle (fn h => h);
     let s : Session <- HandlerT.lift_io (SessionHandle.get h);
     match Session.get s "k" {
         Option.some v => HandlerT.pure_io (Response.ok_text v),

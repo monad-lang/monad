@@ -13,7 +13,6 @@
 /// masks into one bump, resolves full paths, and picks up directories created
 /// after the watch started. See `plans/implementations/inotify-file-watching.md`.
 
-use init::clone {Clone}
 use std::concurrent::combine {sleepIO}
 use std::concurrent::fiber {Fiber, forkIO}
 use std::hex {Hex.encode}
@@ -303,16 +302,19 @@ pub def Live.watch_tree (root : Path) (ignored : List String)
 #[terminating]
 def Live.watch_tree_inotify (w : Watch) (root : Path) (ignored : List String)
     (version : Ref I64) : IO Unit := do {
-    let got <- Watch.drain (w) 1000 50;
-    match got {
-        Result.err _ => Live.watch_tree_degrade w root ignored version,
-        Result.ok batch =>
-            if Live.batch_relevant batch
-            then do {
-                let _ <- Ref.add_i64 version 1;
-                Live.watch_tree_inotify w root ignored version
+    let drained <- Watch.drain w 1000 50;
+    match drained {
+        Pair.pair got w2 =>
+            match got {
+                Result.err _ => Live.watch_tree_degrade w2 root ignored version,
+                Result.ok batch =>
+                    if Live.batch_relevant batch
+                    then do {
+                        let _ <- Ref.add_i64 version 1;
+                        Live.watch_tree_inotify w2 root ignored version
+                    }
+                    else Live.watch_tree_inotify w2 root ignored version
             }
-            else Live.watch_tree_inotify w root ignored version
     }
 }
 
@@ -474,37 +476,37 @@ pub def Live.inject (res : Response) (endpoint : String) : Response :=
 
 def Live.inject_parts (status : U16) (headers : Headers) (version : HttpVersion)
     (body : Body) (endpoint : String) : Response :=
-    let hb : Shared Headers := headers in
+    let hb := headers in
     if Bool.not (U16.beq status Status.ok)
-    then { status := status, headers := Clone.clone hb, version := version, body := body }
+    then { status := status, headers := hb, version := version, body := body }
     else
         match body {
             Body.text s =>
-                match Headers.get "Content-Type" (hb) {
+                match Headers.get "Content-Type" hb {
                     Option.some ct =>
                         if String.contains (String.to_lowercase ct) "text/html"
                         then
                             let injected := String.concat s (Live.script endpoint) in
-                            let hs := Headers.set "Cache-Control" "no-store" (hb) in
+                            let hs := Headers.set "Cache-Control" "no-store" hb in
                             let res2 : Response :=
                                 { status := status, headers := hs, version := version,
                                     body := Body.text injected } in
                             res2
                         else
-                            { status := status, headers := Clone.clone hb, version := version,
+                            { status := status, headers := hb, version := version,
                                 body := Body.text s },
                     Option.none =>
-                        { status := status, headers := Clone.clone hb, version := version,
+                        { status := status, headers := hb, version := version,
                             body := Body.text s }
                 },
             Body.empty =>
-                { status := status, headers := Clone.clone hb, version := version, body := Body.empty },
+                { status := status, headers := hb, version := version, body := Body.empty },
             Body.bytes data =>
-                { status := status, headers := Clone.clone hb, version := version, body := Body.bytes data },
+                { status := status, headers := hb, version := version, body := Body.bytes data },
             Body.stream next =>
-                { status := status, headers := Clone.clone hb, version := version, body := Body.stream next },
+                { status := status, headers := hb, version := version, body := Body.stream next },
             Body.form fields =>
-                { status := status, headers := Clone.clone hb, version := version, body := Body.form fields }
+                { status := status, headers := hb, version := version, body := Body.form fields }
         }
 
 /// Old-API dev middleware.

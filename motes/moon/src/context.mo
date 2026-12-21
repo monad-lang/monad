@@ -89,8 +89,8 @@ pub def Ctx.make (req : Request) (session : Shared SessionSlot) (upgrade : Upgra
         { method, uri, headers, body, .. } =>
             let path := Ctx.uri_path uri in
             let c : Ctx :=
-                { method := method, path := path, headers := headers,
-                    body := body, params := List.empty,
+                { method := method, path := path, headers := Shared.of headers,
+                    body := Shared.of body, params := Shared.of List.empty,
                     session := session, upgrade := upgrade } in
             c
     }
@@ -99,7 +99,7 @@ pub def Ctx.with_route (c : Ctx) (path : String)
     (params : List (Pair String String)) : Ctx :=
     let c2 : Ctx :=
         { method := c.method, path := path, headers := c.headers, body := c.body,
-            params := params, session := c.session, upgrade := c.upgrade } in
+            params := Shared.of params, session := c.session, upgrade := c.upgrade } in
     c2
 
 pub def Ctx.with_session (c : Ctx) (session : Shared SessionSlot) : Ctx :=
@@ -129,23 +129,25 @@ pub def Ctx.upgrade_slot (c : Ctx) : UpgradeSlot := c.upgrade
 /// `Shared` handle is made from the matched view (re-wrapping a view is
 /// explicitly allowed; returning the raw view is not).
 pub def Ctx.session_handle (c : Ctx) : Option (Shared SessionHandle) :=
-    match c.session {
-        SessionSlot.absent => Option.none,
-        SessionSlot.present h => Option.some (h)
-    }
+    Shared.read c.session (fn slot =>
+        match slot {
+            SessionSlot.absent => Option.none,
+            SessionSlot.present h => Option.some (Shared.of h)
+        })
 
 /// `SessionSlot.handle` for a slot handle.
 pub def SessionSlot.handle (s : Shared SessionSlot) : Option (Shared SessionHandle) :=
-    match s {
-        SessionSlot.absent => Option.none,
-        SessionSlot.present h => Option.some (h)
-    }
+    Shared.read s (fn slot =>
+        match slot {
+            SessionSlot.absent => Option.none,
+            SessionSlot.present h => Option.some (Shared.of h)
+        })
 
 // ── header / param lookup over shared lists ─────────────────────────────
 
 #[terminating]
 def Ctx.header_pairs (name : String)
-    (pairs : Shared (List (Pair String String))) : Option String :=
+    (pairs : List (Pair String String)) : Option String :=
     match pairs {
         List.empty => Option.none,
         List.cons p rest =>
@@ -153,19 +155,20 @@ def Ctx.header_pairs (name : String)
                 Pair.pair k v =>
                     if String.beq (String.to_lowercase k) (String.to_lowercase name)
                     then Option.some v
-                    else Ctx.header_pairs name (rest)
+                    else Ctx.header_pairs name rest
             }
     }
 
 /// Case-insensitive header lookup from the context.
 pub def Ctx.header (name : String) (c : Ctx) : Option String :=
-    match c.headers {
-        Headers.headers pairs => Ctx.header_pairs name (pairs)
-    }
+    Shared.read c.headers (fn headers =>
+        match headers {
+            Headers.headers pairs => Ctx.header_pairs name pairs
+        })
 
 #[terminating]
 def Ctx.param_pairs (name : String)
-    (pairs : Shared (List (Pair String String))) : Option String :=
+    (pairs : List (Pair String String)) : Option String :=
     match pairs {
         List.empty => Option.none,
         List.cons p rest =>
@@ -173,39 +176,41 @@ def Ctx.param_pairs (name : String)
                 Pair.pair k v =>
                     if String.beq k name
                     then Option.some v
-                    else Ctx.param_pairs name (rest)
+                    else Ctx.param_pairs name rest
             }
     }
 
 /// Path parameter lookup (the transformer router stores them here).
 pub def Ctx.param (name : String) (c : Ctx) : Option String :=
-    Ctx.param_pairs name c.params
+    Shared.read c.params (fn pairs => Ctx.param_pairs name pairs)
 
 // ── body projection ─────────────────────────────────────────────────────
 
 #[terminating]
-def Ctx.copy_bytes (xs : Shared (List U8)) : List U8 :=
+def Ctx.copy_bytes (xs : List U8) : List U8 :=
     match xs {
         List.empty => List.empty,
-        List.cons b rest => List.cons b (Ctx.copy_bytes (rest))
+        List.cons b rest => List.cons b (Ctx.copy_bytes rest)
     }
 
 /// The request body as bytes. `bytes`/`text` are copied once; `form` and
 /// `stream` are not projected here (a stream view cannot be moved out).
 pub def Ctx.body_bytes (c : Ctx) : List U8 :=
-    match c.body {
-        Body.empty => List.empty,
-        Body.text s => String.to_list s,
-        Body.bytes data => Ctx.copy_bytes (data),
-        Body.form _ => List.empty,
-        Body.stream _ => List.empty
-    }
+    Shared.read c.body (fn body =>
+        match body {
+            Body.empty => List.empty,
+            Body.text s => String.to_list s,
+            Body.bytes data => Ctx.copy_bytes data,
+            Body.form _ => List.empty,
+            Body.stream _ => List.empty
+        })
 
 pub def Ctx.body_text (c : Ctx) : Option String :=
-    match c.body {
-        Body.text s => Option.some s,
-        Body.empty => Option.none,
-        Body.bytes _ => Option.none,
-        Body.form _ => Option.none,
-        Body.stream _ => Option.none
-    }
+    Shared.read c.body (fn body =>
+        match body {
+            Body.text s => Option.some s,
+            Body.empty => Option.none,
+            Body.bytes _ => Option.none,
+            Body.form _ => Option.none,
+            Body.stream _ => Option.none
+        })
