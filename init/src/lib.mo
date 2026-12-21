@@ -19,11 +19,13 @@ pub use lib::copy {*}
 // diagnostic offers `Clone.clone` as a remedy in every file, so the
 // class and its instances have to be in scope without an import.
 pub use lib::clone {*}
-// `Shared` is ambient like `Copy`: the affine gate recognises the shared
-// handle by the type itself (`#[shared]`, `init/src/shared.mo`), so every
-// file must be able to name `Shared`, `Shared.of` and `Shared.get` without
-// an import. A file that never uses one holds no shared read either way.
-pub use lib::shared {*}
+// `Shared` is ambient like `Copy`: every file must be able to name the
+// handle and its defs without an import. EXPLICIT, not a glob: shared.mo
+// imports `Cell`/`View` from init::view for its own definitions, and a glob
+// re-export leaks those imported type names into every file that reaches
+// this hub — colliding with any other `Cell` (tui::types::Cell) and
+// breaking its `{ .. }` patterns.
+pub use lib::shared {Shared, Shared.of, Shared.wrap, Shared.read}
 // `BigNat` (`init/src/bigint.mo`) is re-exported because the `Nat` fast paths
 // at the end of `init/src/prelude.mo` (feature `bignat`) name it. The
 // prelude's scope is `prelude.mo`'s own decls plus this hub, so a type the
