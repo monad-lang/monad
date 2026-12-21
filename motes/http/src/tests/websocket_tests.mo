@@ -1,6 +1,7 @@
 /// WebSocket handshake and frame codec tests — RFC 6455 §1.3 / §5.7 vectors,
 /// length boundaries, split feeding, and one test per protocol violation.
 
+use init::clone {Clone}
 use http::websocket {
     WsClose, WsDecoder, WsDecoder.new, WsFrame, WsInbound, WsMask, WsMessage,
     WsOffer, WsOpcode, Ws.accept_key, Ws.accept_response, Ws.apply_mask, Ws.check_accept,
@@ -84,13 +85,13 @@ def upgrade_headers : Headers :=
 
 #[test]
 def test_check_upgrade_accepts : Bool :=
-    match Ws.check_upgrade Method.GET (upgrade_headers) {
+    match Ws.check_upgrade Method.GET (Shared.of upgrade_headers) {
         Result.ok offer => offer.key == "dGhlIHNhbXBsZSBub25jZQ==" && offer.protocols == ["chat", "superchat"],
         Result.err _ => false
     }
 
 def refusal_status (method : Method) (h : Headers) : U16 :=
-    match Ws.check_upgrade method (h) {
+    match Ws.check_upgrade method (Shared.of h) {
         Result.ok _ => 0u16,
         Result.err r => r.status
     }
@@ -105,28 +106,40 @@ def test_check_upgrade_refusals : Bool :=
 
 #[test]
 def test_select_protocol_server_preference : Bool :=
-    Ws.select_protocol (["chat", "superchat"]) ["superchat", "chat"] == Option.some "superchat"
-        && Ws.select_protocol (["chat"]) ["v2"] == Option.none
+    Ws.select_protocol (Shared.of ["chat", "superchat"]) ["superchat", "chat"] == Option.some "superchat"
+        && Ws.select_protocol (Shared.of ["chat"]) ["v2"] == Option.none
 
 #[test]
 def test_accept_response_round_trip : Bool :=
     let key := "dGhlIHNhbXBsZSBub25jZQ==" in
     let r := Ws.accept_response key (Option.some "chat") in
-    let picked := accepted (Ws.check_accept key (["chat", "v2"]) r.status (r.headers)) in
-    r.status == Status.switching_protocols
-        && Headers.get "Sec-WebSocket-Accept" r.headers == Option.some "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
-        && picked == Option.some "chat"
+    match Clone.clone r.headers {
+        Pair.pair check_headers get_headers =>
+            let picked := accepted (Ws.check_accept key (Shared.of ["chat", "v2"]) r.status (Shared.of check_headers)) in
+            r.status == Status.switching_protocols
+                && Headers.get "Sec-WebSocket-Accept" get_headers == Option.some "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+                && picked == Option.some "chat"
+    }
 
 #[test]
 def test_check_accept_rejects : Bool :=
     let key := "dGhlIHNhbXBsZSBub25jZQ==" in
     let good := Ws.accept_response key Option.none in
-    let protos := Headers.set "Sec-WebSocket-Protocol" "x" good.headers in
-    let exts := Headers.set "Sec-WebSocket-Extensions" "permessage-deflate" good.headers in
-    refused (Ws.check_accept key ([]) 200u16 (good.headers))
-        && refused (Ws.check_accept "AAAAAAAAAAAAAAAAAAAAAA==" ([]) good.status (good.headers))
-        && refused (Ws.check_accept key ([]) good.status (protos))
-        && refused (Ws.check_accept key ([]) good.status (exts))
+    match Clone.clone good.headers {
+        Pair.pair proto_base rest1 =>
+            let protos := Headers.set "Sec-WebSocket-Protocol" "x" proto_base in
+            match Clone.clone rest1 {
+                Pair.pair ext_base rest2 =>
+                    let exts := Headers.set "Sec-WebSocket-Extensions" "permessage-deflate" ext_base in
+                    match Clone.clone rest2 {
+                        Pair.pair first_headers second_headers =>
+                            refused (Ws.check_accept key (Shared.of []) 200u16 (Shared.of first_headers))
+                                && refused (Ws.check_accept "AAAAAAAAAAAAAAAAAAAAAA==" (Shared.of []) good.status (Shared.of second_headers))
+                                && refused (Ws.check_accept key (Shared.of []) good.status (Shared.of protos))
+                                && refused (Ws.check_accept key (Shared.of []) good.status (Shared.of exts))
+                    }
+            }
+    }
 
 #[test]
 def test_client_headers : Bool :=
@@ -306,8 +319,8 @@ def test_bad_close_code_is_1002 : Bool :=
 
 #[test]
 def test_utf8_validator : Bool :=
-    Ws.valid_utf8 ((String.to_list "héllo — ✓ 𝄞"))
-        && Bool.not (Ws.valid_utf8 ([0xc0u8, 0x80u8])) // overlong NUL
-        && Bool.not (Ws.valid_utf8 ([0xedu8, 0xa0u8, 0x80u8])) // surrogate
-        && Bool.not (Ws.valid_utf8 ([0xf4u8, 0x90u8, 0x80u8, 0x80u8])) // > U+10FFFF
-        && Bool.not (Ws.valid_utf8 ([0xe2u8, 0x82u8])) // truncated
+    Ws.valid_utf8 (Shared.of (String.to_list "héllo — ✓ 𝄞"))
+        && Bool.not (Ws.valid_utf8 (Shared.of [0xc0u8, 0x80u8])) // overlong NUL
+        && Bool.not (Ws.valid_utf8 (Shared.of [0xedu8, 0xa0u8, 0x80u8])) // surrogate
+        && Bool.not (Ws.valid_utf8 (Shared.of [0xf4u8, 0x90u8, 0x80u8, 0x80u8])) // > U+10FFFF
+        && Bool.not (Ws.valid_utf8 (Shared.of [0xe2u8, 0x82u8])) // truncated

@@ -86,13 +86,17 @@ open Headers {headers}
 pub def Headers.empty : Headers :=
     Headers.headers List.empty
 
-/// Explicit deep copy. `Clone` is never inserted; a handler that needs an
-/// owned `Headers` from a shared one asks for it (e.g. the dev middleware
-/// when it rebuilds a response).
+/// Explicit deep copy. `Clone` is never inserted; a handler that needs two
+/// owned `Headers` values asks for it (e.g. the dev middleware when it
+/// rebuilds a response).
 pub instance Clone Headers {
-    def clone (h : Shared Headers) : Headers :=
+    def clone (h : Headers) : Pair Headers Headers :=
         match h {
-            Headers.headers pairs => Headers.headers (Clone.clone (pairs))
+            Headers.headers pairs =>
+                match Clone.clone pairs {
+                    Pair.pair first second =>
+                        Pair.pair (Headers.headers first) (Headers.headers second)
+                }
         }
 }
 

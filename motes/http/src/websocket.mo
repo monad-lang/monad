@@ -113,26 +113,27 @@ pub instance Copy WsHeaders {
 
 /// Read the handshake headers out of a shared header list.
 pub def WsHeaders.of (h : Shared Headers) : WsHeaders :=
-    match h {
-        Headers.headers pairs =>
-            let ps := pairs in
-            let v : WsHeaders :=
-                { upgrade := Ws.joined "upgrade" ps, connection := Ws.joined "connection" ps,
-                    version := Ws.joined "sec-websocket-version" ps, key := Ws.joined "sec-websocket-key" ps,
-                    protocol := Ws.joined "sec-websocket-protocol" ps,
-                    accept := Ws.joined "sec-websocket-accept" ps,
-                    extensions := Ws.joined "sec-websocket-extensions" ps } in
-            v
-    }
+    Shared.read h (fn headers =>
+        match headers {
+            Headers.headers pairs =>
+                let ps := pairs in
+                let v : WsHeaders :=
+                    { upgrade := Ws.joined "upgrade" ps, connection := Ws.joined "connection" ps,
+                        version := Ws.joined "sec-websocket-version" ps, key := Ws.joined "sec-websocket-key" ps,
+                        protocol := Ws.joined "sec-websocket-protocol" ps,
+                        accept := Ws.joined "sec-websocket-accept" ps,
+                        extensions := Ws.joined "sec-websocket-extensions" ps } in
+                v
+        })
 
 /// Every value stored under the lowercase `name`, joined with `,`, in
 /// stored order (keys are lowercased on insert).
 #[terminating]
-def Ws.joined (name : String) (pairs : Shared (List (Pair String String))) : String :=
+def Ws.joined (name : String) (pairs : List (Pair String String)) : String :=
     match pairs {
         List.empty => "",
         List.cons p rest =>
-            let tail := Ws.joined name (rest) in
+            let tail := Ws.joined name rest in
             match p {
                 Pair.pair k v =>
                     if Bool.not (String.beq k name) then tail
@@ -231,11 +232,14 @@ pub def Ws.select_protocol (offered : Shared (List String)) (supported : List St
             if Ws.contains offered s then Option.some s else Ws.select_protocol offered rest
     }
 
-#[terminating]
 def Ws.contains (xs : Shared (List String)) (x : String) : Bool :=
+    Shared.read xs (fn ys => Ws.contains_list ys x)
+
+#[terminating]
+def Ws.contains_list (xs : List String) (x : String) : Bool :=
     match xs {
         List.empty => false,
-        List.cons y rest => Bool.or (String.beq x y) (Ws.contains (rest) x)
+        List.cons y rest => Bool.or (String.beq x y) (Ws.contains_list rest x)
     }
 
 /// The 101 that accepts `key`, naming the selected subprotocol if any.
@@ -378,12 +382,12 @@ def Ws.mask_go (m : WsMask) (i : I64) (payload : List U8) (acc : List U8) : List
         List.cons p rest => Ws.mask_go m (I64.and (I64.add i 1) 3) rest (List.cons (Ws.xor p (WsMask.at m i)) acc)
     }
 
-/// The number of bytes behind a shared list.
+/// The number of bytes in a list.
 #[terminating]
-def Ws.count (xs : Shared (List U8)) (n : I64) : I64 :=
+def Ws.count (xs : List U8) (n : I64) : I64 :=
     match xs {
         List.empty => n,
-        List.cons _ rest => Ws.count (rest) (I64.add n 1)
+        List.cons _ rest => Ws.count rest (I64.add n 1)
     }
 
 /// Concatenate chunks given most-recent-first, tail-recursively.
@@ -408,37 +412,37 @@ def Ws.prepend_rev (rc : List U8) (acc : List U8) : List U8 :=
 /// nothing above U+10FFFF) — RFC 3629 §4's table. Takes a shared list so a
 /// caller can still use the bytes after asking.
 pub def Ws.valid_utf8 (bytes : Shared (List U8)) : Bool :=
-    Ws.utf8_go bytes
+    Shared.read bytes (fn bs => Ws.utf8_go bs)
 
 #[terminating]
-def Ws.utf8_go (bytes : Shared (List U8)) : Bool :=
+def Ws.utf8_go (bytes : List U8) : Bool :=
     match bytes {
         List.empty => true,
         List.cons b rest =>
             let v := U8.to_i64 b in
-            if I64.lt v 0x80 then Ws.utf8_go (rest)
+            if I64.lt v 0x80 then Ws.utf8_go rest
             else if I64.lt v 0xc2 then false
-            else if I64.lt v 0xe0 then Ws.utf8_tail (rest) 1 0x80 0xbf
-            else if v == 0xe0 then Ws.utf8_tail (rest) 2 0xa0 0xbf
-            else if v == 0xed then Ws.utf8_tail (rest) 2 0x80 0x9f
-            else if I64.lt v 0xf0 then Ws.utf8_tail (rest) 2 0x80 0xbf
-            else if v == 0xf0 then Ws.utf8_tail (rest) 3 0x90 0xbf
-            else if I64.lt v 0xf4 then Ws.utf8_tail (rest) 3 0x80 0xbf
-            else if v == 0xf4 then Ws.utf8_tail (rest) 3 0x80 0x8f
+            else if I64.lt v 0xe0 then Ws.utf8_tail rest 1 0x80 0xbf
+            else if v == 0xe0 then Ws.utf8_tail rest 2 0xa0 0xbf
+            else if v == 0xed then Ws.utf8_tail rest 2 0x80 0x9f
+            else if I64.lt v 0xf0 then Ws.utf8_tail rest 2 0x80 0xbf
+            else if v == 0xf0 then Ws.utf8_tail rest 3 0x90 0xbf
+            else if I64.lt v 0xf4 then Ws.utf8_tail rest 3 0x80 0xbf
+            else if v == 0xf4 then Ws.utf8_tail rest 3 0x80 0x8f
             else false
     }
 
 /// `n` continuation bytes, the first in `[lo, hi]` and the rest in
 /// `[0x80, 0xbf]`, then the rest of the input.
 #[terminating]
-def Ws.utf8_tail (bytes : Shared (List U8)) (n : I64) (lo : I64) (hi : I64) : Bool :=
+def Ws.utf8_tail (bytes : List U8) (n : I64) (lo : I64) (hi : I64) : Bool :=
     if Bool.not (I64.gt n 0) then Ws.utf8_go bytes
     else match bytes {
         List.empty => false,
         List.cons b rest =>
             let v := U8.to_i64 b in
             if Bool.and (Bool.not (I64.lt v lo)) (Bool.not (I64.gt v hi))
-            then Ws.utf8_tail (rest) (n - 1) 0x80 0xbf
+            then Ws.utf8_tail rest (n - 1) 0x80 0xbf
             else false
     }
 
@@ -578,7 +582,7 @@ pub def Ws.decode_close (payload : List U8) : Result WsClose WsClose :=
                     let code := I64.or (I64.shl (U8.to_i64 b0) 8) (U8.to_i64 b1) in
                     if Bool.not (Ws.close_code_valid code)
                     then Result.err (WsClose.of Ws.close_protocol_error "invalid close code")
-                    else if Bool.not (Ws.valid_utf8 (reason))
+                    else if Bool.not (Ws.utf8_go reason)
                     then Result.err (WsClose.of Ws.close_invalid_data "close reason is not UTF-8")
                     else Result.ok (WsClose.of code (String.from_list reason))
             }
@@ -667,7 +671,8 @@ def Ws.parse_loop (rules : WsRules) (frag : Option WsFragments) (frag_len : I64)
                             Result.ok (Pair.pair d2 (List.reverse out)),
                         WsStep.frame hdr_len mask payload_len fin op =>
                             let frame_len := I64.add hdr_len payload_len in
-                            match Ws.take_frame frame_len (Ws.head_len blen) (Clone.clone (head)) rest {
+                            match Ws.take_frame frame_len (Ws.head_len blen)
+                                (match Clone.clone head { Pair.pair frame_head _ => frame_head }) rest {
                                 Pair.pair frame_bytes rest2 =>
                                     let raw := Strings.drop_bytes hdr_len frame_bytes in
                                     let payload :=
@@ -827,7 +832,7 @@ def Ws.on_frame (frag : Option WsFragments) (frag_len : I64) (fin : Bool) (op : 
 def Ws.finish_message (op : WsOpcode) (payload : List U8) : Result WsClose WsFolded :=
     match op {
         WsOpcode.text =>
-            if Ws.valid_utf8 (payload)
+            if Ws.utf8_go payload
             then Ws.folded Option.none 0 (Option.some (WsInbound.message (WsMessage.text (String.from_list payload))))
             else Result.err (WsClose.of Ws.close_invalid_data "text message is not UTF-8"),
         _ => Ws.folded Option.none 0 (Option.some (WsInbound.message (WsMessage.binary payload)))

@@ -134,7 +134,7 @@ def MooseWs.finish_upgrade (key : String) (protocols : List String) (cfg : WsCon
         Pair.pair head rest =>
             match head {
                 Pair.pair status res_headers =>
-                    match Ws.check_accept key (protocols) status (res_headers) {
+                    match Ws.check_accept key (Shared.of protocols) status (Shared.of res_headers) {
                         Result.err e => IO.pure (Result.err e),
                         Result.ok _ => do {
                             let started <- Ws.start cfg WsRole.client t rest;
