@@ -742,9 +742,16 @@ pub def blit_mask (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64) (col 
         let cx1 : I64 := cols.second in
         let cy0 : I64 := rows.first in
         let cy1 : I64 := rows.second in
-        Buf.blend_mask (Canvas.buffer c) ox oy m.w m.h (m.mask) (U8.to_i64 px.r)
-            (U8.to_i64 px.g) (U8.to_i64 px.b) (U8.to_i64 px.a)
-            (I64.mul (Canvas.width c) 4i64) (Canvas.height c) cx0 cy0 cx1 cy1
+        // `Buf.blend_mask` takes the owned destination and answers it; the
+        // canvas's handle is read out of its `Shared` cell for the call and the
+        // returned handle dropped -- the native writes land in the same buffer
+        // the canvas views.
+        Shared.read (Canvas.buffer c) (fn dst => do {
+            let _ <- Buf.blend_mask dst ox oy m.w m.h m.mask (U8.to_i64 px.r)
+                (U8.to_i64 px.g) (U8.to_i64 px.b) (U8.to_i64 px.a)
+                (I64.mul (Canvas.width c) 4i64) (Canvas.height c) cx0 cy0 cx1 cy1;
+            IO.pure Unit.unit
+        })
 
 /// The Monad per-pixel blit: `Canvas.blend` per covered mask byte, clipped per pixel.
 ///
@@ -759,18 +766,13 @@ pub def blit_mask_slow (c : Canvas) (m : MaskEntry) (pen_x : F64) (pen_y : F64)
         let px : ColorBytes := Color.to_bytes col in
         let ox : I64 := I64.add (F64.to_i64 (F64.round pen_x)) m.x0 in
         let oy : I64 := I64.add (F64.to_i64 (F64.round pen_y)) m.y0 in
-        // The mask's `Shared` HANDLE is built once, here, and threaded down the walk
-        // rather than rebuilt at every pixel. `init/src/shared.mo` documents that
-        // `Shared.of` lowers to a real `monad_ctor_Shared_of` constructor (erasure is
-        // O2's work), so rebuilding it inside `blit_cols` was per-pixel work for a
-        // loop invariant. MEASURED, honestly: hoisting it changed nothing on this
-        // host (`blit_ms` 699 -> 692 over 20 calls, inside noise), so this is a
-        // clarity fix rather than a speed one -- the blit's cost is in `Canvas.blend`,
-        // not in the handle.
-        blit_rows c m (m.mask) ox oy px k 0i64
+        // The mask handle is threaded down the walk rather than rebuilt at every
+        // pixel. `MaskEntry.mask` is an owned `Buf U8`, and `Buf.get_u8` borrows
+        // it at each read, so the walk passes the one handle along.
+        blit_rows c m m.mask ox oy px k 0i64
 
 #[terminating]
-def blit_rows (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (oy : I64)
+def blit_rows (c : Canvas) (m : MaskEntry) (mask : Buf U8) (ox : I64) (oy : I64)
     (px : ColorBytes) (k : Clip) (dy : I64) : IO Unit :=
     if I64.lt (I64.sub m.h 1i64) dy
     then IO.pure Unit.unit
@@ -780,7 +782,7 @@ def blit_rows (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (
     }
 
 #[terminating]
-def blit_cols (c : Canvas) (m : MaskEntry) (mask : Shared (Buf U8)) (ox : I64) (oy : I64)
+def blit_cols (c : Canvas) (m : MaskEntry) (mask : Buf U8) (ox : I64) (oy : I64)
     (px : ColorBytes) (k : Clip) (dy : I64) (dx : I64) : IO Unit :=
     if I64.lt (I64.sub m.w 1i64) dx
     then IO.pure Unit.unit

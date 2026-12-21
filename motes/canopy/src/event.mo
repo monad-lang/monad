@@ -327,7 +327,7 @@ def hover_apply {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : Wi
                 List.cons r rest_r =>
                     let ws2 : WidgetStates :=
                         if reacts e
-                        then set_slot ws i e (I64.beq i hit) Slot.slot_hover
+                        then set_slot ws i e (I64.beq i hit) FlagSlot.slot_hover
                         else ws in
                     hover_apply rest rest_r ws2 hit (I64.add i 1i64),
             },
@@ -337,29 +337,31 @@ def hover_apply {Msg : Type} (es : List (Element Msg)) (rs : List Rect) (ws : Wi
 /// interaction flags the caller names.
 ///
 /// One function for all three because the shape is identical and duplicating it
-/// is how the arms drift apart. The selector is `Slot` rather than a Bool pair
+/// is how the arms drift apart. The selector is `FlagSlot` rather than a Bool pair
 /// because a call site reading `set_flag ws i e on slot_hover` is checkable and
-/// `set_flag ws i e on true` is not.
+/// `set_flag ws i e on true` is not. (Named `FlagSlot`, not `Slot`: `init::view`'s
+/// opaque linear `Slot` is implicitly in scope and the Rust host resolves the
+/// short name to it.)
 #[terminating]
 def set_slot {Msg : Type} (ws : WidgetStates) (i : I64) (e : Element Msg) (on : Bool)
-    (slot : Slot) : WidgetStates :=
+    (slot : FlagSlot) : WidgetStates :=
     let id : WidgetId := WidgetId.of_element i e in
     let s : WidgetState := WidgetStates.get ws id in
     WidgetStates.set ws id (apply_slot s on slot)
 
 /// Which interaction flag a `WidgetState` update touches.
-pub type Slot {
+pub type FlagSlot {
     slot_hover,
     slot_press,
     slot_focus,
 }
 
 /// `s` with one flag set.
-def apply_slot (s : WidgetState) (on : Bool) (slot : Slot) : WidgetState :=
+def apply_slot (s : WidgetState) (on : Bool) (slot : FlagSlot) : WidgetState :=
     match slot {
-        Slot.slot_hover => WidgetState.with_hover s on,
-        Slot.slot_press => WidgetState.with_press s on,
-        Slot.slot_focus => WidgetState.with_focus s on,
+        FlagSlot.slot_hover => WidgetState.with_hover s on,
+        FlagSlot.slot_press => WidgetState.with_press s on,
+        FlagSlot.slot_focus => WidgetState.with_focus s on,
     }
 
 // ═══ Press, release, drag ═══
@@ -377,7 +379,7 @@ def press_apply {Msg : Type} (es : List (Element Msg)) (ws : WidgetStates) (hit 
         List.empty => ws,
         List.cons e rest =>
             let ws2 : WidgetStates :=
-                if reacts e then set_slot ws i e (I64.beq i hit) Slot.slot_press else ws in
+                if reacts e then set_slot ws i e (I64.beq i hit) FlagSlot.slot_press else ws in
             press_apply rest ws2 hit (I64.add i 1i64),
     }
 
@@ -406,7 +408,7 @@ def release_one {Msg : Type} (e : Element Msg) (i : I64) (ws : WidgetStates)
     : WidgetStates :=
     match e {
         Element.scrollable sid child => stop_drag e i ws,
-        _ => if reacts e then set_slot ws i e false Slot.slot_press else ws,
+        _ => if reacts e then set_slot ws i e false FlagSlot.slot_press else ws,
     }
 
 /// `ws` with the region at `i`'s drag stopped.

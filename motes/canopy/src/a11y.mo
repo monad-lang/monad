@@ -394,7 +394,7 @@ pub def Tree.describe (t : Tree) : String :=
     join_described (Tree.nodes t)
 
 #[terminating]
-def join_described (ns : List Node) : String :=
+pub def join_described (ns : List Node) : String :=
     match ns {
         List.empty => "",
         List.cons n rest =>

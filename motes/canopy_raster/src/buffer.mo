@@ -20,12 +20,13 @@
 /// ## The read/write asymmetry
 ///
 /// A pixel read goes through `Shared (Buf U8)` (the buffer is copied into every
-/// pixel, which a rasterizer does constantly); a pixel WRITE needs the bare
-/// `Buf U8`, and `Buf` is affine, so a write is `Buf.set_u8 (s) ...`
-/// -- which CONSUMES the shared read and re-reads the handle for the next write.
-/// That is why every drawing function in this mote takes a `Shared (Buf U8)` and
-/// writes through it rather than threading a consumed handle through a span: the
-/// first version threaded, and an N-pixel fill became N affine hand-offs.
+/// pixel, which a rasterizer does constantly). A pixel WRITE cannot go through
+/// the `Shared` view -- no view-accepting `Buf` setter exists -- so a write
+/// reads the payload out with `Shared.read` and threads the owned handle
+/// through `Buf.set_u8_own`; the writes land in the same buffer the caller's
+/// handle views. That is why every drawing function in this mote keeps taking a
+/// `Shared (Buf U8)`: the public signatures are unchanged and the owned handle
+/// lives only inside the writing call.
 use std::buf {Buf}
 use std::array {Array}
 use canopy_layout {Point, Rect}
@@ -47,7 +48,7 @@ pub def Canvas.new (width : I64) (height : I64) : IO Canvas := do {
     let w : I64 := if I64.lt width 1i64 then 1i64 else width;
     let h : I64 := if I64.lt height 1i64 then 1i64 else height;
     let b <- Buf.new_u8 (I64.mul (I64.mul w h) 4i64);
-    return (mk_canvas (b) w h)
+    return (mk_canvas (Shared.of b) w h)
 }
 
 /// Wrap an existing buffer, which must already be `width * height * 4` bytes.
@@ -88,22 +89,23 @@ pub def clamp_i64 (v : I64) (lo : I64) (hi : I64) : I64 :=
 /// so this is cheap enough to assert on per pixel in a golden.
 pub def Canvas.pixel (c : Canvas) (x : I64) (y : I64) : ColorBytes :=
     let i : I64 := Canvas.index c x y in
-    let r : U8 := Buf.get_u8 c.buf i in
-    let g : U8 := Buf.get_u8 c.buf (I64.add i 1i64) in
-    let b : U8 := Buf.get_u8 c.buf (I64.add i 2i64) in
-    let a : U8 := Buf.get_u8 c.buf (I64.add i 3i64) in
+    let r : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb i) in
+    let g : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 1i64)) in
+    let b : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 2i64)) in
+    let a : U8 := Shared.read c.buf (fn pb => Buf.get_u8 pb (I64.add i 3i64)) in
     let px : ColorBytes := { r := r, g := g, b := b, a := a } in
     px
 
 /// Store `px` at `(x, y)` outright, with no blending.
 pub def Canvas.set_pixel (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) : IO Unit :=
     let i : I64 := Canvas.index c x y in
-    do {
-        let _ <- Buf.set_u8 (c.buf) i px.r;
-        let _ <- Buf.set_u8 (c.buf) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (c.buf) (I64.add i 2i64) px.b;
-        Buf.set_u8 (c.buf) (I64.add i 3i64) px.a
-    }
+    Shared.read c.buf (fn b => do {
+        let b1 := Buf.set_u8_own b i px.r;
+        let b2 := Buf.set_u8_own b1 (I64.add i 1i64) px.g;
+        let b3 := Buf.set_u8_own b2 (I64.add i 2i64) px.b;
+        let b4 := Buf.set_u8_own b3 (I64.add i 3i64) px.a;
+        IO.pure Unit.unit
+    })
 
 /// Composite `c` over the pixel at `(x, y)` with coverage `cov` in `[0, 1]`.
 ///
@@ -124,22 +126,22 @@ pub def Canvas.blend (c : Canvas) (x : I64) (y : I64) (px : ColorBytes) (cov : F
     then IO.pure Unit.unit
     else if F64.gt sa 0.999999
     then Canvas.set_pixel c x y px
-    else
-        let dr : I64 := U8.to_i64 (Buf.get_u8 c.buf i) in
-        let dg : I64 := U8.to_i64 (Buf.get_u8 c.buf (I64.add i 1i64)) in
-        let db : I64 := U8.to_i64 (Buf.get_u8 c.buf (I64.add i 2i64)) in
-        let da : I64 := U8.to_i64 (Buf.get_u8 c.buf (I64.add i 3i64)) in
-        let keep : F64 := 1.0 - sa in
-        let r : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.r)) dr sa keep in
-        let g : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.g)) dg sa keep in
-        let b : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.b)) db sa keep in
-        let a : U8 := mix_alpha da sa keep in
-        do {
-            let _ <- Buf.set_u8 (c.buf) i r;
-            let _ <- Buf.set_u8 (c.buf) (I64.add i 1i64) g;
-            let _ <- Buf.set_u8 (c.buf) (I64.add i 2i64) b;
-            Buf.set_u8 (c.buf) (I64.add i 3i64) a
-        }
+    else Shared.read c.buf (fn b => do {
+        let dr : I64 := U8.to_i64 (Buf.get_u8 b i);
+        let dg : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 1i64));
+        let db : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 2i64));
+        let da : I64 := U8.to_i64 (Buf.get_u8 b (I64.add i 3i64));
+        let keep : F64 := 1.0 - sa;
+        let r : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.r)) dr sa keep;
+        let g : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.g)) dg sa keep;
+        let bb : U8 := mix_channel (I64.to_f64 (U8.to_i64 px.b)) db sa keep;
+        let a : U8 := mix_alpha da sa keep;
+        let b1 := Buf.set_u8_own b i r;
+        let b2 := Buf.set_u8_own b1 (I64.add i 1i64) g;
+        let b3 := Buf.set_u8_own b2 (I64.add i 2i64) bb;
+        let b4 := Buf.set_u8_own b3 (I64.add i 3i64) a;
+        IO.pure Unit.unit
+    })
 
 /// One blended colour channel: `src * a + dst * (1 - a)`, rounded and clamped.
 pub def mix_channel (src : F64) (dst : I64) (a : F64) (keep : F64) : U8 :=
@@ -188,35 +190,38 @@ pub def Canvas.fill_pixels (c : Canvas) (x0 : I64) (y0 : I64) (x1 : I64) (y1 : I
     else do {
         let row_bytes : I64 := I64.mul w 4i64;
         let template <- Buf.new_u8 row_bytes;
-        let ts : Shared (Buf U8) := template;
-        let _ <- fill_bytes ts row_bytes px 0i64;
-        copy_rows c ts x0 y0 y1
+        let ts <- fill_bytes template row_bytes px 0i64;
+        copy_rows c (Shared.of ts) x0 y0 y1
     }
 
 /// `n` bytes of `px` from byte 0 -- one row's worth for `fill_pixels`' template.
+/// Threads the owned handle and answers it, so the caller wraps it in `Shared.of`
+/// once for `copy_rows`.
 #[terminating]
-def fill_bytes (s : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO Unit :=
+def fill_bytes (s : Buf U8) (n : I64) (px : ColorBytes) (i : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub n 4i64) i
-    then IO.pure Unit.unit
+    then IO.pure s
     else do {
-        let _ <- Buf.set_u8 (s) i px.r;
-        let _ <- Buf.set_u8 (s) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (s) (I64.add i 2i64) px.b;
-        let _ <- Buf.set_u8 (s) (I64.add i 3i64) px.a;
-        fill_bytes s n px (I64.add i 4i64)
+        let s1 := Buf.set_u8_own s i px.r;
+        let s2 := Buf.set_u8_own s1 (I64.add i 1i64) px.g;
+        let s3 := Buf.set_u8_own s2 (I64.add i 2i64) px.b;
+        let s4 := Buf.set_u8_own s3 (I64.add i 3i64) px.a;
+        fill_bytes s4 n px (I64.add i 4i64)
     }
 
 /// Copy the filled template row into `[x0, x0 + w)` of every row in `[y0, y1)`.
 ///
 /// The copy length is the template's own `Buf.length`, and `copy_into` clamps to
 /// what the destination has left, so the final row cannot overrun the surface.
+/// `Buf.copy_into` consumes both handles, so each row re-reads them out of their
+/// `Shared` cells.
 #[terminating]
 def copy_rows (c : Canvas) (ts : Shared (Buf U8)) (x0 : I64) (y : I64) (y1 : I64) : IO Unit :=
     if I64.lt (I64.sub y1 1i64) y
     then IO.pure Unit.unit
     else do {
         let off : I64 := I64.mul (I64.add (I64.mul y c.width) x0) 4i64;
-        let _ <- Buf.copy_into (c.buf) off (ts);
+        let _ <- Shared.read c.buf (fn dst => Shared.read ts (fn src => Buf.copy_into dst off src));
         copy_rows c ts x0 (I64.add y 1i64) y1
     }
 

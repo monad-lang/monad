@@ -152,24 +152,25 @@ def decode_ppm_body (bytes : List U8) (w : I64) (h : I64) (maxval : I64) (start 
 def widen_into (bytes : List U8) (w : I64) (h : I64) (pixels : I64) (at : I64)
     : IO (Result String Image) := do {
     let buf <- Buf.new_u8 (I64.mul pixels 4i64);
-    let _ <- widen_ppm (buf) bytes at pixels 0i64;
-    IO.pure (Result.ok (Image.of_parts w h (buf)))
+    let filled <- widen_ppm buf bytes at pixels 0i64;
+    IO.pure (Result.ok (Image.of_parts w h (Shared.of filled)))
 }
 
 /// Copy the RGB triples into RGBA, a fully opaque alpha per pixel.
+/// Threads the owned destination handle and answers it.
 #[terminating]
-def widen_ppm (dst : Shared (Buf U8)) (src : List U8) (start : I64) (n : I64) (i : I64)
-    : IO Unit :=
+def widen_ppm (dst : Buf U8) (src : List U8) (start : I64) (n : I64) (i : I64)
+    : IO (Buf U8) :=
     if I64.lt (I64.sub n 1i64) i
-    then IO.pure Unit.unit
+    then IO.pure dst
     else do {
         let s : I64 := I64.add start (I64.mul i 3i64);
         let d : I64 := I64.mul i 4i64;
-        let _ <- Buf.set_u8 (dst) d (byte_at src s);
-        let _ <- Buf.set_u8 (dst) (I64.add d 1i64) (byte_at src (I64.add s 1i64));
-        let _ <- Buf.set_u8 (dst) (I64.add d 2i64) (byte_at src (I64.add s 2i64));
-        let _ <- Buf.set_u8 (dst) (I64.add d 3i64) 255u8;
-        widen_ppm dst src start n (I64.add i 1i64)
+        let d1 := Buf.set_u8_own dst d (byte_at src s);
+        let d2 := Buf.set_u8_own d1 (I64.add d 1i64) (byte_at src (I64.add s 1i64));
+        let d3 := Buf.set_u8_own d2 (I64.add d 2i64) (byte_at src (I64.add s 2i64));
+        let d4 := Buf.set_u8_own d3 (I64.add d 3i64) 255u8;
+        widen_ppm d4 src start n (I64.add i 1i64)
     }
 
 // ═══ QOI ═══
@@ -223,7 +224,7 @@ def decode_qoi_check (bytes : List U8) (w : I64) (h : I64) : IO (Result String I
     then reject "QOI image is larger than 16384x16384"
     else do {
         let buf <- Buf.new_u8 (I64.mul (I64.mul w h) 4i64);
-        let px <- decode_qoi_stream bytes w h (buf);
+        let px <- decode_qoi_stream bytes w h (Shared.of buf);
         IO.pure (Result.ok px)
     }
 }
@@ -514,15 +515,19 @@ def rgba_of (bytes : List U8) (at : I64) : QoiRgba :=
         a := U8.to_i64 (byte_at bytes (I64.add at 4i64)),
     } in c
 
-/// Write one RGBA pixel into `buf` at index `n`.
+/// Write one RGBA pixel into `buf` at index `n`. The `Shared` handle is read
+/// once into an owned handle, which the four writes thread through
+/// `Buf.set_u8_own`; the writes land in the same buffer the caller's handle
+/// views, so the signature is unchanged.
 def put_pixel (buf : Shared (Buf U8)) (n : I64) (c : QoiRgba) : IO Unit :=
     let i : I64 := I64.mul n 4i64 in
-    do {
-        let _ <- Buf.set_u8 (buf) i (byte_of c.r);
-        let _ <- Buf.set_u8 (buf) (I64.add i 1i64) (byte_of c.g);
-        let _ <- Buf.set_u8 (buf) (I64.add i 2i64) (byte_of c.b);
-        Buf.set_u8 (buf) (I64.add i 3i64) (byte_of c.a)
-    }
+    Shared.read buf (fn b => do {
+        let b1 := Buf.set_u8_own b i (byte_of c.r);
+        let b2 := Buf.set_u8_own b1 (I64.add i 1i64) (byte_of c.g);
+        let b3 := Buf.set_u8_own b2 (I64.add i 2i64) (byte_of c.b);
+        let b4 := Buf.set_u8_own b3 (I64.add i 3i64) (byte_of c.a);
+        IO.pure Unit.unit
+    })
 
 /// An `I64` in `[0, 255]` as a `U8`.
 def byte_of (v : I64) : U8 := U32.to_u8 (I64.to_u32 (clamp_byte v))

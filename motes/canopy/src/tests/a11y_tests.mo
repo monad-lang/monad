@@ -6,8 +6,8 @@
 // not be the one who finds these.
 use canopy_layout {Align, Edges, Length, Rect}
 use canopy::a11y {
-    A11yNode, A11yNode.bounds, A11yNode.checked, A11yNode.focus_index, A11yNode.focused, A11yNode.is_focusable,
-    A11yNode.name, A11yNode.role, A11yNode.value, Role, Tree, Tree.at, Tree.focusables,
+    Node, Node.bounds, Node.checked, Node.focus_index, Node.focused, Node.is_focusable,
+    Node.name, Node.role, Node.value, Role, Tree, Tree.at, Tree.focusables,
     Tree.focused_node, Tree.nodes, Tree.root, Tree.size, Tree.describe, build,
     describe_node, join_described, role_name, text_of,
     Attr, Attr.name, Attr.value, aria_role, aria_hidden, aria_attrs, Tree.aria, Tree.depths,
@@ -43,7 +43,7 @@ def test_a_button_is_a_button : Bool :=
     let t : Tree := tree_of (btn "Save") in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => match A11yNode.role n { Role.button => true, _ => false },
+        Option.some n => match Node.role n { Role.button => true, _ => false },
     }
 
 #[test]
@@ -51,7 +51,7 @@ def test_a_button_is_named_by_its_label : Bool :=
     let t : Tree := tree_of (btn "Save") in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => String.beq (A11yNode.name n) "Save",
+        Option.some n => String.beq (Node.name n) "Save",
     }
 
 #[test]
@@ -60,7 +60,7 @@ def test_a_text_run_is_a_label : Bool :=
     match Tree.at t 1i64 {
         Option.none => false,
         Option.some n =>
-            (match A11yNode.role n { Role.label => true, _ => false }) && String.beq (A11yNode.name n) "hello",
+            (match Node.role n { Role.label => true, _ => false }) && String.beq (Node.name n) "hello",
     }
 
 #[test]
@@ -71,7 +71,7 @@ def test_a_label_is_not_focusable : Bool :=
     let t : Tree := tree_of (Element.text "hello" 14.0 (Color.black)) in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => Bool.not (A11yNode.is_focusable n),
+        Option.some n => Bool.not (Node.is_focusable n),
     }
 
 #[test]
@@ -85,8 +85,8 @@ def test_a_checkbox_carries_its_state : Bool :=
     match Tree.at t 1i64 {
         Option.none => false,
         Option.some n =>
-            (match A11yNode.role n { Role.check_box => true, _ => false })
-                && A11yNode.checked n && String.beq (A11yNode.name n) "Remember me",
+            (match Node.role n { Role.check_box => true, _ => false })
+                && Node.checked n && String.beq (Node.name n) "Remember me",
     }
 
 #[test]
@@ -96,7 +96,7 @@ def test_an_unchecked_checkbox_says_so : Bool :=
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => Bool.not (A11yNode.checked n),
+        Option.some n => Bool.not (Node.checked n),
     }
 
 #[test]
@@ -106,8 +106,8 @@ def test_a_text_field_carries_its_value : Bool :=
     match Tree.at t 1i64 {
         Option.none => false,
         Option.some n =>
-            (match A11yNode.role n { Role.text_field => true, _ => false })
-                && String.beq (A11yNode.value n) "ada",
+            (match Node.role n { Role.text_field => true, _ => false })
+                && String.beq (Node.value n) "ada",
     }
 
 #[test]
@@ -118,8 +118,8 @@ def test_a_slider_carries_its_number : Bool :=
     match Tree.at t 1i64 {
         Option.none => false,
         Option.some n =>
-            (match A11yNode.role n { Role.slider => true, _ => false })
-                && String.beq (A11yNode.value n) "42",
+            (match Node.role n { Role.slider => true, _ => false })
+                && String.beq (Node.value n) "42",
     }
 
 #[test]
@@ -128,7 +128,7 @@ def test_an_image_is_an_image : Bool :=
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => match A11yNode.role n { Role.image => true, _ => false },
+        Option.some n => match Node.role n { Role.image => true, _ => false },
     }
 
 #[test]
@@ -137,7 +137,7 @@ def test_a_scroll_region_is_a_scroll_view : Bool :=
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => match A11yNode.role n { Role.scroll_view => true, _ => false },
+        Option.some n => match Node.role n { Role.scroll_view => true, _ => false },
     }
 
 // ═══ Structure ═══
@@ -154,7 +154,7 @@ def test_a_row_gives_its_children_their_roles : Bool :=
 #[test]
 def test_the_root_is_a_group_over_the_whole_area : Bool :=
     let t : Tree := tree_of (btn "Save") in
-    let r : A11yNode := Tree.root t in
+    let r : Node := Tree.root t in
     is_group r && F64.beq (bounds_width r) 800.0
 
 #[test]
@@ -162,34 +162,34 @@ def test_pre_order_visits_a_parent_before_its_children : Bool :=
     // A screen reader reads in this order, so a parent must come first and a row's
     // children must come in their visual order.
     let view : Element I64 := Element.row 8.0 Align.align_center [btn "A", btn "B"] in
-    let ns : List A11yNode := Tree.nodes (tree_of view) in
+    let ns : List Node := Tree.nodes (tree_of view) in
     match ns {
         List.empty => false,
         List.cons root rest =>
-            (match A11yNode.role root { Role.group => true, _ => false })
+            (match Node.role root { Role.group => true, _ => false })
                 && (names_are rest ["A", "B"] || names_are rest ["", "A", "B"]),
     }
 
 /// Whether `n` is a group.
-def is_group (n : A11yNode) : Bool :=
-    match A11yNode.role n {
+def is_group (n : Node) : Bool :=
+    match Node.role n {
         Role.group => true,
         _ => false,
     }
 
 /// A node's bounds width, through a def so the field read has a declared type.
-def bounds_width (n : A11yNode) : F64 :=
-    let r : Rect := A11yNode.bounds n in
+def bounds_width (n : Node) : F64 :=
+    let r : Rect := Node.bounds n in
     r.width
 
 #[terminating]
-def names_are (ns : List A11yNode) (want : List String) : Bool :=
+def names_are (ns : List Node) (want : List String) : Bool :=
     match want {
         List.empty => List.is_empty ns,
         List.cons w rest =>
             match ns {
                 List.empty => false,
-                List.cons n tail => String.beq (A11yNode.name n) w && names_are tail rest,
+                List.cons n tail => String.beq (Node.name n) w && names_are tail rest,
             },
     }
 
@@ -207,13 +207,13 @@ def test_focus_indices_are_the_routers : Bool :=
     indices_are (Tree.focusables t) [0i64, 1i64]
 
 #[terminating]
-def indices_are (ns : List A11yNode) (want : List I64) : Bool :=
+def indices_are (ns : List Node) (want : List I64) : Bool :=
     match want {
         List.empty => List.is_empty ns,
         List.cons w rest =>
             match ns {
                 List.empty => false,
-                List.cons n tail => I64.beq (A11yNode.focus_index n) w && indices_are tail rest,
+                List.cons n tail => I64.beq (Node.focus_index n) w && indices_are tail rest,
             },
     }
 
@@ -226,7 +226,7 @@ def test_the_focused_index_marks_its_node : Bool :=
     let t : Tree := build view (area 800.0 600.0) 1i64 in
     match Tree.focused_node t {
         Option.none => false,
-        Option.some n => String.beq (A11yNode.name n) "B" && A11yNode.focused n,
+        Option.some n => String.beq (Node.name n) "B" && Node.focused n,
     }
 
 #[test]
@@ -248,8 +248,8 @@ def test_the_same_view_always_names_the_same_focusables : Bool :=
     // The index is a FUNCTION of the tree, so building it twice must agree. A
     // counter threaded through a fold is exactly where that fails.
     let view : Element I64 := focus_view unit in
-    let once : List A11yNode := Tree.focusables (build view (area 800.0 600.0) (-1i64)) in
-    let twice : List A11yNode := Tree.focusables (build view (area 800.0 600.0) (-1i64)) in
+    let once : List Node := Tree.focusables (build view (area 800.0 600.0) (-1i64)) in
+    let twice : List Node := Tree.focusables (build view (area 800.0 600.0) (-1i64)) in
     indices_are once [0i64, 1i64, 2i64] && indices_are twice [0i64, 1i64, 2i64]
 
 // ═══ Names ═══
@@ -265,7 +265,7 @@ def test_a_button_named_by_a_row_of_text_is_the_whole_row : Bool :=
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => String.beq (A11yNode.name n) "Open",
+        Option.some n => String.beq (Node.name n) "Open",
     }
 
 #[test]
@@ -278,7 +278,7 @@ def test_an_icon_only_button_names_nothing : Bool :=
     let t : Tree := tree_of view in
     match Tree.at t 1i64 {
         Option.none => false,
-        Option.some n => String.is_empty (A11yNode.name n),
+        Option.some n => String.is_empty (Node.name n),
     }
 
 #[test]
@@ -317,7 +317,7 @@ def test_a_form_gives_every_control_the_right_role_and_index : Bool :=
 /// The field at `i` carries `a@b`.
 def field_at (t : Tree) (i : I64) : Bool :=
     match Tree.at t i {
-        Option.some n => String.beq (A11yNode.value n) "a@b",
+        Option.some n => String.beq (Node.value n) "a@b",
         Option.none => false,
     }
 
@@ -329,7 +329,7 @@ def field_at (t : Tree) (i : I64) : Bool :=
 /// focus, and a screen reader announces that one.
 def box_at (t : Tree) (i : I64) : Bool :=
     match Tree.at t i {
-        Option.some n => A11yNode.checked n && String.beq (A11yNode.name n) "Remember" && A11yNode.focused n,
+        Option.some n => Node.checked n && String.beq (Node.name n) "Remember" && Node.focused n,
         Option.none => false,
     }
 
@@ -455,7 +455,7 @@ def has_attr (attrs : List Attr) (name : String) : Bool :=
 
 /// The first node in `t` whose role is `r`.
 #[terminating]
-def node_with_role (ns : List A11yNode) (r : Role) : Option A11yNode :=
+def node_with_role (ns : List Node) (r : Role) : Option Node :=
     match ns {
         List.empty => Option.none,
         List.cons n rest => if same_role n.role r then Option.some n else node_with_role rest r,
@@ -465,7 +465,7 @@ def same_role (a : Role) (b : Role) : Bool := String.beq (role_name a) (role_nam
 
 /// The attributes of the first node with role `r`.
 #[terminating]
-def attrs_for (ns : List A11yNode) (as : List (List Attr)) (r : Role) : List Attr :=
+def attrs_for (ns : List Node) (as : List (List Attr)) (r : Role) : List Attr :=
     match ns {
         List.empty => List.empty,
         List.cons n rest =>
@@ -499,8 +499,8 @@ def test_a_checkbox_always_states_checked : Bool :=
             (Bool.and (has_attr no "aria-checked") (String.beq (attr_of yes "aria-label") "Agree")))
 
 /// A checkbox node, checked or not.
-def checked_probe (b : Bool) : A11yNode :=
-    let n : A11yNode := {
+def checked_probe (b : Bool) : Node :=
+    let n : Node := {
         role := Role.check_box, name := "Agree", value := "", focus_index := 0i64,
         focused := false, checked := b, range := "", bounds := area 10.0 10.0,
         children := List.empty,
@@ -516,8 +516,8 @@ def test_a_named_button_labels_and_an_icon_button_does_not : Bool :=
     Bool.and (String.beq (attr_of named "aria-label") "Save")
         (Bool.and (has_attr named "aria-label") (Bool.not (has_attr icon "aria-label")))
 
-def button_probe (label : String) : A11yNode :=
-    let n : A11yNode := {
+def button_probe (label : String) : Node :=
+    let n : Node := {
         role := Role.button, name := label, value := "", focus_index := 0i64,
         focused := false, checked := false, range := "", bounds := area 10.0 10.0,
         children := List.empty,
@@ -527,7 +527,7 @@ def button_probe (label : String) : A11yNode :=
 /// reader reads as "how far along is it".
 #[test]
 def test_a_slider_publishes_its_value : Bool :=
-    let n : A11yNode := {
+    let n : Node := {
         role := Role.slider, name := "Volume", value := "42", focus_index := 1i64,
         focused := false, checked := false, range := "", bounds := area 10.0 10.0,
         children := List.empty,
@@ -547,8 +547,8 @@ def test_an_unnamed_group_is_hidden_and_always_states_it : Bool :=
         (Bool.and (String.beq (attr_of named "aria-hidden") "0")
             (Bool.and (has_attr named "aria-hidden") (String.beq (attr_of named "aria-label") "Options")))
 
-def group_probe (label : String) : A11yNode :=
-    let n : A11yNode := {
+def group_probe (label : String) : Node :=
+    let n : Node := {
         role := Role.group, name := label, value := "", focus_index := -1i64,
         focused := false, checked := false, range := "", bounds := area 10.0 10.0,
         children := List.empty,

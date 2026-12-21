@@ -80,10 +80,10 @@ pub def clamp_i (v : I64) (lo : I64) (hi : I64) : I64 :=
 /// The colour of pixel `(x, y)`.
 pub def Image.pixel (i : Image) (x : I64) (y : I64) : ColorBytes :=
     let at : I64 := Image.index i x y in
-    let r : U8 := Buf.get_u8 i.pixels at in
-    let g : U8 := Buf.get_u8 i.pixels (I64.add at 1i64) in
-    let b : U8 := Buf.get_u8 i.pixels (I64.add at 2i64) in
-    let a : U8 := Buf.get_u8 i.pixels (I64.add at 3i64) in
+    let r : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb at) in
+    let g : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 1i64)) in
+    let b : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 2i64)) in
+    let a : U8 := Shared.read i.pixels (fn pb => Buf.get_u8 pb (I64.add at 3i64)) in
     let px : ColorBytes := { r := r, g := g, b := b, a := a } in
     px
 
@@ -213,18 +213,20 @@ pub def solid (w : I64) (h : I64) (c : Color) : IO Image := do {
     let n : I64 := I64.mul (I64.mul (clamp_i w 1i64 100000i64) (clamp_i h 1i64 100000i64)) 4i64;
     let b <- Buf.new_u8 n;
     let px : ColorBytes := Color.to_bytes c;
-    let _ <- fill_image (b) n px 0i64;
-    IO.pure (Image.of_parts w h (b))
+    let filled <- fill_image b n px 0i64;
+    IO.pure (Image.of_parts w h (Shared.of filled))
 }
 
+/// Threads the owned handle and answers it, so `solid` wraps it in `Shared.of`
+/// once for `Image.of_parts`.
 #[terminating]
-def fill_image (b : Shared (Buf U8)) (n : I64) (px : ColorBytes) (i : I64) : IO Unit :=
+def fill_image (b : Buf U8) (n : I64) (px : ColorBytes) (i : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub n 4i64) i
-    then IO.pure Unit.unit
+    then IO.pure b
     else do {
-        let _ <- Buf.set_u8 (b) i px.r;
-        let _ <- Buf.set_u8 (b) (I64.add i 1i64) px.g;
-        let _ <- Buf.set_u8 (b) (I64.add i 2i64) px.b;
-        let _ <- Buf.set_u8 (b) (I64.add i 3i64) px.a;
-        fill_image b n px (I64.add i 4i64)
+        let b1 := Buf.set_u8_own b i px.r;
+        let b2 := Buf.set_u8_own b1 (I64.add i 1i64) px.g;
+        let b3 := Buf.set_u8_own b2 (I64.add i 2i64) px.b;
+        let b4 := Buf.set_u8_own b3 (I64.add i 3i64) px.a;
+        fill_image b4 n px (I64.add i 4i64)
     }

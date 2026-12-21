@@ -83,9 +83,9 @@ def same_rect (a : Rect) (b : Rect) : Bool :=
 /// state, no id and no handle to be equal-but-different.
 #[partial]
 pub def same_prim (a : Primitive) (b : Primitive) : Bool :=
-    same_prim_sh (a) (b)
+    same_prim_sh a b
 
-/// `same_prim` with both primitives as handles.
+/// `same_prim`'s scan loop.
 ///
 /// Every arm is a ONE-sided match over `a` that dispatches to a helper matching `b`
 /// the same way. The self-hosted codegen cannot eliminate a constructor whose arm
@@ -94,16 +94,16 @@ pub def same_prim (a : Primitive) (b : Primitive) : Bool :=
 /// `match` trips it on a six-field constructor like `text_run`. Two one-sided
 /// matches per comparison is the shape it compiles.
 #[partial]
-def same_prim_sh (a : Shared Primitive) (b : Shared Primitive) : Bool :=
+def same_prim_sh (a : Primitive) (b : Primitive) : Bool :=
     match a {
-        Primitive.fill_rect ar arad ac => same_fill (b) ar arad ac,
-        Primitive.stroke_rect ar arad aw ac => same_stroke (b) ar arad aw ac,
-        Primitive.fill_path acmds ac => same_fill_path (b) acmds ac,
-        Primitive.text_run ao af apx atxt ac => same_text (b) ao af apx atxt ac,
-        Primitive.image ar ahandle => same_image (b) ar ahandle,
-        Primitive.push_clip ar => same_push (b) ar,
-        Primitive.pop_clip => same_pop (b),
-        Primitive.translate adx ady abody => same_translate (b) adx ady abody,
+        Primitive.fill_rect ar arad ac => same_fill b ar arad ac,
+        Primitive.stroke_rect ar arad aw ac => same_stroke b ar arad aw ac,
+        Primitive.fill_path acmds ac => same_fill_path b acmds ac,
+        Primitive.text_run ao af apx atxt ac => same_text b ao af apx atxt ac,
+        Primitive.image ar ahandle => same_image b ar ahandle,
+        Primitive.push_clip ar => same_push b ar,
+        Primitive.pop_clip => same_pop b,
+        Primitive.translate adx ady abody => same_translate b adx ady abody,
     }
 
 /// `same_prim`'s `fill_rect` arm.

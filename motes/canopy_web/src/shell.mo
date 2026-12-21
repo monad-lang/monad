@@ -152,7 +152,7 @@ pub def prevent_default (u : Unit) : IO Unit :=
 /// them agree, and a mismatch reports `false` rather than drawing a clipped or
 /// stale frame.
 pub def present (node : Node) (c : Canvas) : IO Bool :=
-    Canvas.put_rgba node ((Canvas.buffer c)) (Canvas.width c) (Canvas.height c)
+    Shared.read (Canvas.buffer c) (fn b => Canvas.put_rgba node b (Canvas.width c) (Canvas.height c))
 
 /// Resize the DOM canvas's drawing buffer to its layout size times the device
 /// pixel ratio, and report the new pixel extent.
