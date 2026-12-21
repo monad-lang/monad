@@ -164,11 +164,11 @@ def upload_geometry (ctx : GlContext) (p : GlProgram) : IO Unit := do {
     let vb <- Gl.create_buffer ctx;
     let _ <- Gl.bind_buffer ctx GlBufferTarget.array vb;
     let verts <- Gl.f32_buf quad;
-    let _ <- Gl.buffer_data_f32 ctx GlBufferTarget.array (verts) GlUsage.static_draw;
+    let _ <- Gl.buffer_data_f32 ctx GlBufferTarget.array (Shared.of verts) GlUsage.static_draw;
     let ib <- Gl.create_buffer ctx;
     let _ <- Gl.bind_buffer ctx GlBufferTarget.element_array ib;
     let idx <- Gl.i32_buf quad_indices;
-    let _ <- Gl.buffer_data_i32 ctx GlBufferTarget.element_array (idx) GlUsage.static_draw;
+    let _ <- Gl.buffer_data_i32 ctx GlBufferTarget.element_array (Shared.of idx) GlUsage.static_draw;
     let _ <- attrib ctx p "a_position" 0;
     attrib ctx p "a_uv" 8
 }
@@ -180,7 +180,7 @@ def upload_texture (ctx : GlContext) : IO Unit := do {
     let _ <- Gl.tex_filter ctx GlTextureTarget.texture_2d GlFilter.nearest GlFilter.nearest;
     let _ <- Gl.tex_wrap ctx GlTextureTarget.texture_2d GlWrap.clamp_to_edge GlWrap.clamp_to_edge;
     let px <- Gl.u8_buf (checker_from 0);
-    let _ <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 8 8 (px);
+    let _ <- Gl.tex_image_rgba ctx GlTextureTarget.texture_2d 8 8 (Shared.of px);
     IO.pure unit
 }
 
@@ -260,7 +260,7 @@ def draw (s : Scene) (t : F64) : IO (Option Msg) :=
             let _ <- Gl.use_program ctx program;
             let _ <- Gl.uniform1f ctx time t;
             let m <- Gl.f32_buf (aspect_matrix buffer);
-            let _ <- Gl.uniform_matrix4 ctx aspect (m);
+            let _ <- Gl.uniform_matrix4 ctx aspect (Shared.of m);
             let _ <- Gl.draw_elements ctx GlPrimitive.triangles 6 0;
             return Option.none
         },
