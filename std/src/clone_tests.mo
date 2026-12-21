@@ -10,27 +10,39 @@
 /// `init/src/clone.mo` rather than asserted here.)
 use std::ref {Ref}
 
-struct Cell {
+// Named `RefCell`, not `Cell`: a target module's own decl may not bare-name
+// collide with a loaded-closure decl -- `init::view::Cell` is in every
+// closure now that `init::shared` imports `init::view`, and the build/test
+// re-elaboration scope resolves the collision to "unknown type 'Cell'"
+// while `monad check` stays green. Rename back once the scope builder
+// gives the target module's own decls precedence.
+struct RefCell {
     value : Ref I64
 }
 
-instance Clone Cell {
+instance Clone RefCell {
     // `clone : A -> Pair A A` (memory-rules M3): duplicate the cell, returning
     // both owners. The `Ref` field is shared by design, so both halves may read
     // and write it -- that is what the test asserts.
-    def clone (c : Cell) : Pair Cell Cell :=
+    def clone (c : RefCell) : Pair RefCell RefCell :=
         // Destructure rather than `c.value`: a field read via dot counts as a
         // use of `c`, so two of them would be a double use. The pattern binder
-        // is the field, and `Ref` is `Copy`, so it may appear twice.
+        // is the field, and `Ref` is `Copy`, so it may appear twice. The
+        // literals bind to annotated locals first -- a bare struct literal in
+        // argument position is a shape the Rust host mis-resolves (AGENTS.md's
+        // "Bare struct literals in argument/return position" gotcha).
         match c {
-            { value } => Pair.pair { value := value } { value := value },
+            { value } =>
+                let c1 : RefCell := { value := value } in
+                let c2 : RefCell := { value := value } in
+                Pair.pair c1 c2,
         }
 }
 
 #[test]
 def test_clone_of_mutable_state_shares_the_cell : IO Bool := do {
     let r <- Ref.new 1;
-    let c : Cell := { value := r };
+    let c : RefCell := { value := r };
     // `Clone.clone` hands back BOTH owners, so both halves are available here.
     match Clone.clone c {
         Pair.pair c1 c2 => do {
