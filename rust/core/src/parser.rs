@@ -2066,6 +2066,26 @@ fn def_parser(input: Span) -> Res<Def> {
     let (input, _) = context("closing brace for function body", char('}')).parse(input)?;
     let body = desugar_do_statements(stmts);
     (input, body)
+  } else if !input.fragment().trim_start().starts_with(":=")
+    && !input.fragment().trim_start().starts_with("{")
+  {
+    // Bare body-less declaration (`def f : T` with no `:= body`): the
+    // self-hosted reference accepts these (std/src/arr.mo's unreachable
+    // `Arr.get_empty` arm is the standing use), so the bootstrap host must
+    // parse them too. Record an opaque signature — the same shape
+    // `#[cubical]` markers take: the def loads and type-checks, and
+    // evaluating it fails loudly as an unknown native.
+    let plain_params: Vec<Param> = params.iter().map(parsed_param_as_param).collect();
+    let native_name = name.last().clone();
+    let mut def = def_with_native(native_name, name.clone(), plain_params, return_typ, attrs)
+      .map_err(|e| {
+        nom::Err::Failure(ParseError::new(
+          input.clone(),
+          error::ParseErrorKind::Native(e),
+        ))
+      })?;
+    def.vis = vis;
+    return Ok((input, def));
   } else {
     let (input, _) = assignment_operator(input)?;
     let (input, _) = ws0(input)?;
