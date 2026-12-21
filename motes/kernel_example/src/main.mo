@@ -7,7 +7,8 @@
 /// `monad kernels motes/kernel_example` prints each verdict; a kernel that is
 /// not ready still compiles, as its ordinary body.
 use init::buf {
-    Buf, Buf.from_list_f32, Buf.get_f32, Buf.new_f32_own, Buf.set_f32, Buf.to_list_f32,
+    Buf, Buf.from_list_f32, Buf.get_f32, Buf.get_f32_own, Buf.new_f32_own,
+    Buf.set_f32_own, Buf.to_list_f32,
 }
 open IO {println}
 
@@ -21,25 +22,31 @@ def axpy_clamped (a : I64) (x : I64) (y : I64) : I64 :=
 /// The dimension parameters `n`, `xn`, `yn` are folded into the memref shapes
 /// at the call site; `saxpy_loop` is the counted index walk the emitter turns
 /// into `scf.for`.
+///
+/// Migration note (View/MutView PR): the walk threads the destination as an
+/// OWNED `Buf F32` through `Buf.set_f32_own` and reads the sources through
+/// `Shared` handles with `Shared.read` -- the shape `motes/tensor/src/kernel.mo`
+/// uses. A write through a `Shared` handle is untypeable (`Shared` wraps a
+/// read-only `View`), so the old in-place `Shared` destination no longer
+/// typechecks; the kernel now compiles as its ordinary body.
 #[kernel]
 def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (n : I64) (xn : I64) (yn : I64) (a : F32) : IO (Buf F32) := do {
-    let _u <- saxpy_loop (dst) (x) (y) 0 n a;
-    IO.pure dst
+    let done <- saxpy_loop dst (Shared.of x) (Shared.of y) 0 n a;
+    IO.pure done
 }
 
 /// The permitted loop shape: a `#[terminating]` self-recursive def whose
 /// recursive call passes `i + 1` and its other parameters unchanged.
 #[terminating]
-def saxpy_loop (dst : Shared (Buf F32)) (x : Shared (Buf F32)) (y : Shared (Buf F32))
-    (i : I64) (n : I64) (a : F32) : IO Unit :=
+def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
+    (i : I64) (n : I64) (a : F32) : IO (Buf F32) :=
     if I64.lt i n
-    then do {
-        let _w <- Buf.set_f32 (dst) i
-            (a * Buf.get_f32 x i + Buf.get_f32 y i);
-        saxpy_loop dst x y (i + 1) n a
-    }
-    else IO.pure Unit.unit
+    then
+        let v := a * Shared.read x (fn xb => Buf.get_f32 xb i)
+            + Shared.read y (fn yb => Buf.get_f32 yb i) in
+        saxpy_loop (Buf.set_f32_own dst i v) x y (i + 1) n a
+    else IO.pure dst
 
 def print_list (xs : List F32) : IO Unit := match xs {
     List.empty => IO.pure Unit.unit,
@@ -66,42 +73,44 @@ def repeat_f32 (n : I64) (v : F32) : List F32 :=
 def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64)
     (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) := do {
-    let _u <- matmul_i (a) (b) (c) 0 m n kdim;
-    IO.pure c
+    let done <- matmul_i (Shared.of a) (Shared.of b) c 0 m n kdim;
+    IO.pure done
 }
 
 #[terminating]
-def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (m : I64) (n : I64) (kdim : I64) : IO Unit :=
+def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt i m
     then do {
-        let _j <- matmul_j a b c i 0 n kdim;
-        matmul_i a b c (i + 1) m n kdim
+        let c1 <- matmul_j a b c i 0 n kdim;
+        matmul_i a b c1 (i + 1) m n kdim
     }
-    else IO.pure Unit.unit
+    else IO.pure c
 
 #[terminating]
-def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (j : I64) (n : I64) (kdim : I64) : IO Unit :=
+def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (j : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt j n
     then do {
-        let _k <- matmul_k a b c i j 0 n kdim;
-        matmul_j a b c i (j + 1) n kdim
+        let c1 <- matmul_k a b c i j 0 n kdim;
+        matmul_j a b c1 i (j + 1) n kdim
     }
-    else IO.pure Unit.unit
+    else IO.pure c
 
 #[terminating]
-def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Shared (Buf F32))
-    (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : IO Unit :=
+def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
+    (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt p kdim
-    then do {
-        let idx := i * n + j;
-        let v := Buf.get_f32 c idx
-            + Buf.get_f32 a (i * kdim + p) * Buf.get_f32 b (p * n + j);
-        let _w <- Buf.set_f32 (c) idx v;
-        matmul_k a b c i j (p + 1) n kdim
-    }
-    else IO.pure Unit.unit
+    then
+        let idx := i * n + j in
+        match Buf.get_f32_own c idx {
+            Pair.pair c0 c1 =>
+                let v := c0
+                    + Shared.read a (fn ab => Buf.get_f32 ab (i * kdim + p))
+                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
+                matmul_k a b (Buf.set_f32_own c1 idx v) i j (p + 1) n kdim,
+        }
+    else IO.pure c
 
 def main : IO Unit := do {
     println (I64.to_string (axpy_clamped 3 4 5));
