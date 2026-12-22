@@ -27,6 +27,12 @@ pub instance Copy Node {
     def copy (n : Node) : Pair Node Node := Pair.pair n n
 }
 
+/// A fetch is polled once per turn and read again when it settles, so the
+/// id is shared exactly like the other host handles above.
+pub instance Copy RequestId {
+    def copy (r : RequestId) : Pair RequestId RequestId := Pair.pair r r
+}
+
 pub instance Copy ClipboardOp {
     def copy (op : ClipboardOp) : Pair ClipboardOp ClipboardOp := Pair.pair op op
 }
