@@ -360,14 +360,6 @@ pub def NodeKey.index (k : NodeKey) : I64 := k.index
 pub def NodeKey.of (arena : I64) (index : I64) : NodeKey :=
     { arena := arena, index := index }
 
-/// A box is a key, a rect and a depth: three immutable values that a consumer reads repeatedly
-/// (paint asks for the rect, then the key, then the depth while emitting one box's decoration;
-/// P5's containment test reads every field of every box twice). Sharing one is therefore a
-/// duplicate of immutable data rather than two owners -- the same commitment `Rect` makes.
-pub instance Copy Box {
-    def copy (b : Box) : Pair Box Box := Pair.pair b b
-}
-
 /// A box's geometry.
 pub def Box.rect (b : Box) : Rect := b.rect
 

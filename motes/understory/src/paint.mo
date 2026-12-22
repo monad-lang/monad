@@ -104,6 +104,15 @@ def paint_all (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : L
 ///
 /// `open_at` is those depths, innermost first -- a list rather than a counter because closing
 /// pops must know HOW MANY and the answer is "every clip deeper than here".
+///
+/// ## Why each box is destructured before it is used
+///
+/// `Box` is deliberately NOT `Copy` (`types.mo`'s header, and the plan's `S1.1`: a box is
+/// produced once and consumed once, which is what makes the fan-out in `S3` sound without a
+/// lock). Reading `b.rect` and then `b.key` is two uses of one affine binding, so this loop
+/// binds the three fields in a single record pattern instead -- one use of `b`, three
+/// independent field values afterwards. It would be shorter to give `Box` a `Copy` instance;
+/// that instance is exactly the accident `S1.1` says must stay a type error.
 #[terminating]
 def paint_walk (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : List Command)
     (open_at : Shared (List I64)) : List Command :=
@@ -113,22 +122,25 @@ def paint_walk (env : PaintEnv) (boxes : List Box) (runs : List TextRun) (acc : 
         // order, so consing the pops after the runs puts them last.
         List.empty => Shared.read open_at (fn depths => List.reverse (close_all depths (cons_runs runs acc))),
         List.cons b rest =>
-            Shared.read open_at (fn depths =>
-                let depth : I64 := Box.depth b in
-                let closed : List Command := close_deeper_than depth depths acc in
-                let still_open : List I64 := keep_at_most depth depths in
-                paint_walk env rest runs (paint_box env b closed) (Shared.of (open_after env b still_open))),
+            match b {
+                { key, rect, depth, .. } =>
+                    Shared.read open_at (fn depths =>
+                        let closed : List Command := close_deeper_than depth depths acc in
+                        let still_open : List I64 := keep_at_most depth depths in
+                        paint_walk env rest runs (paint_box env key rect closed)
+                            (Shared.of (open_after env key depth still_open))),
+            },
     }
 
 /// The depths of the clips still open after a box at `depth` has been decorated.
 ///
 /// A clipping box opens one; a box that does not clip leaves the list alone.
-def open_after (env : PaintEnv) (b : Box) (still_open : List I64) : List I64 :=
-    match box_style env (Box.key b) {
+def open_after (env : PaintEnv) (key : NodeKey) (depth : I64) (still_open : List I64) : List I64 :=
+    match box_style env key {
         Option.none => still_open,
         Option.some cs =>
             if CssOverflow.clips (ComputedStyle.overflow cs)
-            then List.cons (Box.depth b) still_open
+            then List.cons depth still_open
             else still_open,
     }
 
@@ -178,12 +190,10 @@ def cons_runs (runs : List TextRun) (acc : List Command) : List Command :=
 ///
 /// The commands are consed in REVERSE (a reverse accumulator), so the order within this def
 /// reads bottom-up: the pop is consed first because it is emitted last.
-def paint_box (env : PaintEnv) (b : Box) (acc : List Command) : List Command :=
-    let rect : Rect := b.rect in
-    let key : NodeKey := b.key in
+def paint_box (env : PaintEnv) (key : NodeKey) (rect : Rect) (acc : List Command) : List Command :=
     match box_style env key {
         Option.none => acc,
-        Option.some cs => paint_styled rect cs acc
+        Option.some cs => paint_styled rect cs acc,
     }
 
 /// A box's computed style, or `none` when its key names no styled node.
