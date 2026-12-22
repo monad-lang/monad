@@ -11,10 +11,9 @@
 #![mote { name := "web_audio_direct", deps := [web_wasm, web_event] }]
 
 use std::buf {Buf}
-use std::bytebuf {ByteBuf.free}
 use std::ref {Ref}
 use web_wasm::audio {
-    AudioCtx, Audio.context, Audio.decode_begin, Audio.decode_error, Audio.decode_poll,
+    AudioCtx, Sound, Audio.context, Audio.decode_begin, Audio.decode_error, Audio.decode_poll,
     Audio.decode_sound, Audio.play_pcm, Audio.play_sound, Audio.set_master,
     Audio.sound_duration_ms,
 }
@@ -33,23 +32,23 @@ def pcm_frames : List F64 := [
 #[export "c"]
 def probe_pcm : IO Unit := do {
     let c <- Audio.context;
-    let n := List.length (Shared.get (Shared.of pcm_frames));
+    let n := List.length pcm_frames;
     let buf <- Buf.new_f32 n;
-    let sb := Shared.of buf;
-    let _ <- fill (Shared.get sb) 0i64 pcm_frames;
+    let filled := fill buf 0i64 pcm_frames;
     let _ <- Audio.set_master c 1.0;
-    let _ <- Audio.play_pcm c (Shared.of buf) 8000i64 0.5;
+    let _ <- Audio.play_pcm c (Shared.of filled) 8000i64 0.5;
     Console.log (String.concat "pcm_frames=" (I64.to_string n));
     IO.pure unit
 }
 
-def fill (b : Buf F32) (i : I64) (rest : List F64) : IO Unit :=
+/// Fill the buffer by threading it through `Buf.set_f32_own`: each step
+/// consumes the handle and returns it, so the loop holds exactly one owner.
+/// (`Buf.from_list_f32` would need a `Clone F32` instance, which init does
+/// not have -- pre-existing gap, filed as a follow-up.)
+def fill (b : Buf F32) (i : I64) (rest : List F64) : Buf F32 :=
     match rest {
-        List.empty => IO.pure unit,
-        List.cons x more => do {
-            let _ <- Buf.set_f32 b i (F64.to_f32 x);
-            fill b (I64.add i 1i64) more
-        },
+        List.empty => b,
+        List.cons x more => fill (Buf.set_f32_own b i (F64.to_f32 x)) (I64.add i 1i64) more,
     }
 
 // ── The decode pipeline ───────────────────────────────────────────────
@@ -71,8 +70,9 @@ def fill (b : Buf F32) (i : I64) (rest : List F64) : IO Unit :=
 
 pub struct ProbeState {
     phase : I64 := 0,
-    /// The in-flight fetch. `Shared` because each poll reads it.
-    req : Option (Shared RequestId) := Option.none,
+    /// The in-flight fetch. `RequestId` is `Copy` (a host id), so each poll
+    /// reads it without consuming it.
+    req : Option RequestId := Option.none,
     /// The decode operation's host id.
     op : I64 := 0
 }
@@ -98,22 +98,30 @@ def probe_decode : IO Unit := do {
     let c <- Audio.context;
     let slot <- probe_slot;
     let st <- Ref.get slot;
-    if I64.beq st.phase 0i64 then begin_fetch slot
-    else if I64.beq st.phase 1i64 then poll_fetch c slot st
-    else poll_decode c slot st
+    match st {
+        { phase, req, op } =>
+            if I64.beq phase 0i64 then begin_fetch slot
+            else if I64.beq phase 1i64 then poll_fetch c slot req
+            else poll_decode c slot op,
+    }
 }
 
 def begin_fetch (slot : Ref ProbeState) : IO Unit := do {
     let req <- Fetch.begin "/sfx.ogg" 0i64 "";
-    let _ <- Ref.set slot { phase := 1i64, req := Option.some (Shared.of req), op := 0i64 };
+    let next : ProbeState := { phase := 1i64, req := Option.some req, op := 0i64 };
+    let _ <- Ref.set slot next;
     Console.log "decode:started"
 }
 
-def poll_fetch (c : AudioCtx) (slot : Ref ProbeState) (st : ProbeState) : IO Unit :=
-    match st.req {
+def poll_fetch (c : AudioCtx) (slot : Ref ProbeState) (rq : Option RequestId) : IO Unit :=
+    match rq {
         Option.none => Console.log "decode:lost_request",
-        Option.some req => do {
-            let state <- Fetch.poll (Shared.get req);
+        Option.some r0 => do {
+            // Annotated local: a pattern binder's type is still a variable to
+            // the affine pass, so `Copy RequestId` only resolves through a
+            // named local.
+            let req : RequestId := r0;
+            let state <- Fetch.poll req;
             if I64.beq state 1i64 then begin_decode c slot req
             else if I64.beq state 2i64 then do {
                 let _ <- Ref.set slot ProbeState.mk;
@@ -123,7 +131,7 @@ def poll_fetch (c : AudioCtx) (slot : Ref ProbeState) (st : ProbeState) : IO Uni
         }
     }
 
-def begin_decode (c : AudioCtx) (slot : Ref ProbeState) (req : Shared RequestId) : IO Unit := do {
+def begin_decode (c : AudioCtx) (slot : Ref ProbeState) (req : RequestId) : IO Unit := do {
     let bytes <- Fetch.get_bytes req;
     match bytes {
         Option.none => do {
@@ -132,21 +140,22 @@ def begin_decode (c : AudioCtx) (slot : Ref ProbeState) (req : Shared RequestId)
         },
         Option.some buf => do {
             let op <- Audio.decode_begin c buf;
-            let _ <- ByteBuf.free buf;
-            let _ <- Ref.set slot { phase := 2i64, req := Option.none, op := op };
+            let next : ProbeState := { phase := 2i64, req := Option.none, op := op };
+            let _ <- Ref.set slot next;
             Console.log "decode:decoding"
         }
     }
 }
 
-def poll_decode (c : AudioCtx) (slot : Ref ProbeState) (st : ProbeState) : IO Unit := do {
-    let state <- Audio.decode_poll st.op;
+def poll_decode (c : AudioCtx) (slot : Ref ProbeState) (op : I64) : IO Unit := do {
+    let state <- Audio.decode_poll op;
     if I64.beq state 1i64 then do {
         let _ <- Ref.set slot ProbeState.mk;
-        let found <- Audio.decode_sound st.op;
+        let found <- Audio.decode_sound op;
         match found {
             Option.none => Console.log "decode:no_sound",
-            Option.some s => do {
+            Option.some s0 => do {
+                let s : Sound := s0;
                 let ms <- Audio.sound_duration_ms s;
                 Console.log (String.concat "decode:ok_ms=" (I64.to_string ms));
                 let _ <- Audio.play_sound c s 0.8;
@@ -155,7 +164,7 @@ def poll_decode (c : AudioCtx) (slot : Ref ProbeState) (st : ProbeState) : IO Un
         }
     }
     else if I64.beq state 2i64 then do {
-        let name <- Audio.decode_error st.op;
+        let name <- Audio.decode_error op;
         let _ <- Ref.set slot ProbeState.mk;
         Console.log (String.concat "decode:err=" name)
     }
