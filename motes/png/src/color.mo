@@ -7,11 +7,11 @@
 /// read PLTE (three bytes per entry) and tRNS gives per-index alpha; gray/RGB
 /// tRNS is a key color whose match becomes fully transparent.
 ///
-/// `Option Bytes` is not `Copy`, so the internals thread a `Copy` `PngSpan`
-/// (`present` + a zero-copy `Bytes`); the public `expand` still accepts plain
-/// `Option Bytes` and converts once.
+/// `Option InputBytes` is not `Copy`, so the internals thread a `Copy` `PngSpan`
+/// (`present` + a zero-copy `InputBytes`); the public `expand` still accepts plain
+/// `Option InputBytes` and converts once.
 use std::buf {Buf, Buf.get_u8, Buf.new_u8, Buf.set_u8_own}
-use parsec::input {Bytes, Input}
+use parsec::input {InputBytes, Input}
 use lib::chunk {PngHeader}
 
 pub struct PngRgba {
@@ -26,9 +26,9 @@ pub instance Copy PngRgba {
 }
 
 /// An optional byte span that is always `Copy` (an absent one carries any
-/// throwaway `Bytes` plus `present = false`).
+/// throwaway `InputBytes` plus `present = false`).
 pub struct PngSpan {
-    data : Bytes,
+    data : InputBytes,
     present : Bool,
 }
 
@@ -36,7 +36,7 @@ pub instance Copy PngSpan {
     def copy (s : PngSpan) : Pair PngSpan PngSpan := Pair.pair s s
 }
 
-def span_of (o : Option Bytes) (fallback : Bytes) : PngSpan :=
+def span_of (o : Option InputBytes) (fallback : InputBytes) : PngSpan :=
     match o {
         Option.none =>
             let s : PngSpan := { data := fallback, present := false } in
@@ -283,9 +283,9 @@ def expand_rows (out : Buf U8) (raw : Shared (Buf U8)) (h : PngHeader)
     }
 
 /// Expand `raw` (unfiltered scanlines) into a fresh RGBA8 buffer.
-pub def expand (raw : Shared (Buf U8)) (h : PngHeader) (plte : Option Bytes) (trns : Option Bytes)
+pub def expand (raw : Shared (Buf U8)) (h : PngHeader) (plte : Option InputBytes) (trns : Option InputBytes)
     : IO (Result String (Shared (Buf U8))) := do {
-    let fallback : Bytes := Bytes.of_buf raw;
+    let fallback : InputBytes := InputBytes.of_buf raw;
     let plte_s : PngSpan := span_of plte fallback;
     let trns_s : PngSpan := span_of trns fallback;
     let n : I64 := I64.mul (I64.mul h.width h.height) 4i64;

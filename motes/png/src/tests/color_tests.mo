@@ -3,7 +3,7 @@
 // exercise `color.mo` and not the filter reverse pass. Expected pixels are
 // computed from the PNG spec, not recorded from the implementation.
 use zlib {buf_to_list, list_to_buf}
-use parsec::input {Bytes}
+use parsec::input {InputBytes}
 use lib::chunk {PngHeader}
 use lib::color {expand}
 
@@ -27,12 +27,12 @@ def ok_bytes (r : Result String (List U8)) (want : List U8) : Bool :=
     }
 
 /// An optional span from an optional byte list.
-def opt_bytes (o : Option (List U8)) : IO (Option Bytes) :=
+def opt_bytes (o : Option (List U8)) : IO (Option InputBytes) :=
     match o {
         Option.none => IO.pure Option.none,
         Option.some xs => do {
             let s <- list_to_buf xs;
-            IO.pure (Option.some (Bytes.of_buf s))
+            IO.pure (Option.some (InputBytes.of_buf s))
         },
     }
 

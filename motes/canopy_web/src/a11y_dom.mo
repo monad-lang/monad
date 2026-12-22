@@ -31,7 +31,7 @@
 /// per node. Pre-order plus depth is enough to rebuild the nesting (a node's parent is
 /// the nearest earlier node one level shallower), which is why the flat form loses
 /// nothing here.
-use canopy::a11y {Attr, Attr.name, Attr.value, Tree, build, Tree.aria, Tree.depths}
+use canopy::a11y {A11yAttr, A11yAttr.name, A11yAttr.value, Tree, build, Tree.aria, Tree.depths}
 use canopy::types {Element, Element.map}
 use canopy_layout {Rect}
 use web_wasm {Node, Dom.append, Dom.create, Dom.set_attr}
@@ -108,7 +108,7 @@ def open_at (d : I64) (el : Node) : Open :=
 /// One element per (attrs, depth), appended to the parent that depth implies.
 #[terminating]
 def publish_into (stack : List Open) (mirror : Node) (ds : List I64)
-    (as : List (List Attr)) : IO I64 :=
+    (as : List (List A11yAttr)) : IO I64 :=
     match ds {
         List.empty => IO.pure 0i64,
         List.cons d dsRest =>
@@ -142,7 +142,7 @@ def parent_for (stack : List Open) (depth : I64) (fallback : Node) : Node :=
 /// `role="button"` is the canonical ARIA form. A real `<button>` would have the browser's
 /// own focus and activation behaviour applied to a node nothing is listening to, which
 /// would fight the canvas's router rather than describe it.
-def create_with (attrs : List Attr) : IO Node := do {
+def create_with (attrs : List A11yAttr) : IO Node := do {
     let el <- Dom.create "div";
     apply_attrs el attrs;
     IO.pure el
@@ -150,11 +150,11 @@ def create_with (attrs : List Attr) : IO Node := do {
 
 /// Write every attribute in `attrs` onto `el`, in order.
 #[terminating]
-def apply_attrs (el : Node) (attrs : List Attr) : IO Unit :=
+def apply_attrs (el : Node) (attrs : List A11yAttr) : IO Unit :=
     match attrs {
         List.empty => IO.pure Unit.unit,
         List.cons a rest => do {
-            Dom.set_attr el (Attr.name a) (Attr.value a);
+            Dom.set_attr el (A11yAttr.name a) (A11yAttr.value a);
             apply_attrs el rest
         },
     }

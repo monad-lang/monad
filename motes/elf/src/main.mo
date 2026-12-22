@@ -3,7 +3,7 @@
 /// the shape `readelf -h -l -S -s` uses.
 ///
 /// The binary is the thin I/O shell: read the file into a `Buf U8`
-/// (`IO.read_file_buf`), wrap it as a `parsec::input.Bytes` cursor, hand it to
+/// (`IO.read_file_buf`), wrap it as a `parsec::input.InputBytes` cursor, hand it to
 /// `Elf.parse`, render what came back. All the parsing lives in `elf.mo`.
 ///
 /// Gated on the `buf` feature with the rest of the binary-input path: it
@@ -19,7 +19,7 @@ use clap::spec {
 }
 use elf {Elf, ElfHeader, ProgramHeader, SectionHeader, Symbol, parse}
 use parsec::core {ParseError}
-use parsec::input {Bytes}
+use parsec::input {InputBytes}
 use parsec::binary {Endian}
 
 def spec : Cli.CommandSpec :=
@@ -325,7 +325,7 @@ def run (args : Args) : IO I64 := do {
                 return 1
             },
             Result.ok buf => do {
-                let bytes : Bytes := Bytes.of_buf (buf);
+                let bytes : InputBytes := InputBytes.of_buf (buf);
                 match parse bytes {
                     Result.err e => do {
                         IO.write_stderr (String.concat "elfinfo: not an ELF file: "

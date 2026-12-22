@@ -15,7 +15,7 @@ use std::buf {Buf, Buf.get_u8, Buf.length, Buf.new_u8, Buf.set_u8_own}
 use std::io {IO.read_file_bytes, IO.write_file_bytes}
 use std::path {Path}
 use parsec::core {ParseError, ParseResult}
-use parsec::input {Input, Bytes}
+use parsec::input {Input, InputBytes}
 use parsec::parser {Parser}
 use zlib {
     crc32_range, crc32_table, inflate_into, zlib_compress_stored,
@@ -145,11 +145,11 @@ def parse_error_text (e : ParseError) : String :=
         (String.concat " at byte " (I64.to_string (ParseError.error_offset e)))
 
 pub def inspect_buf (b : Shared (Buf U8)) : Result ParseError (Pair PngHeader (List PngChunk)) :=
-    inspect (Bytes.of_buf b)
+    inspect (InputBytes.of_buf b)
 
 /// Parse a PNG starting at the cursor's position, stopping at its end. This is
-/// what makes a PNG embedded in a larger buffer (`Bytes.at`) decode correctly.
-pub def inspect (input : Bytes) : Result ParseError (Pair PngHeader (List PngChunk)) :=
+/// what makes a PNG embedded in a larger buffer (`InputBytes.at`) decode correctly.
+pub def inspect (input : InputBytes) : Result ParseError (Pair PngHeader (List PngChunk)) :=
     match Parser.run_p (png_file input.b crc32_table) input {
         ParseResult.success _ out => Result.ok out,
         ParseResult.fail e => Result.err e,
@@ -194,7 +194,7 @@ def copy_idat_one (c : PngChunk) (rest : PngChunks) (src : Shared (Buf U8))
     else copy_idat rest src dst at
 
 #[partial]
-def copy_span (span : Bytes) (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64)
+def copy_span (span : InputBytes) (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I64)
     (i : I64) (n : I64) : IO (Buf U8) :=
     if I64.lt (I64.sub n 1i64) i
     then IO.pure dst
@@ -206,14 +206,14 @@ def copy_span (span : Bytes) (src : Shared (Buf U8)) (dst : Buf U8) (dst_at : I6
 
 /// The first chunk of `kind`'s data span.
 #[terminating]
-def find_chunk (cs : PngChunks) (kind : String) : Option Bytes :=
+def find_chunk (cs : PngChunks) (kind : String) : Option InputBytes :=
     match cs.items {
         List.empty => Option.none,
         List.cons c rest => find_chunk_one c (mk_chunks rest) kind,
     }
 
 #[terminating]
-def find_chunk_one (c : PngChunk) (rest : PngChunks) (kind : String) : Option Bytes :=
+def find_chunk_one (c : PngChunk) (rest : PngChunks) (kind : String) : Option InputBytes :=
     if String.beq c.kind kind then Option.some c.data else find_chunk rest kind
 
 def known_kind (kind : String) : Bool :=
@@ -331,8 +331,8 @@ def decode_unfilter (idat : Shared (Buf U8)) (total : I64) (h : PngHeader) (cs :
 
 def decode_expand (raw : Shared (Buf U8)) (h : PngHeader) (cs : PngChunks)
     : IO (Result String PngImage) := do {
-    let plte : Option Bytes := find_chunk cs "PLTE";
-    let trns : Option Bytes := find_chunk cs "tRNS";
+    let plte : Option InputBytes := find_chunk cs "PLTE";
+    let trns : Option InputBytes := find_chunk cs "tRNS";
     let r <- expand raw h plte trns;
     match r {
         Result.err e => IO.pure (Result.err e),
@@ -352,7 +352,7 @@ pub def decode_buf (b : Shared (Buf U8)) : IO (Result String PngImage) :=
         Result.ok pair => decode_parsed b pair,
     }
 
-pub def decode (input : Bytes) : IO (Result String PngImage) :=
+pub def decode (input : InputBytes) : IO (Result String PngImage) :=
     match inspect input {
         Result.err e => IO.pure (Result.err (parse_error_text e)),
         Result.ok pair => decode_parsed input.b pair,

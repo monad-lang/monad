@@ -1,6 +1,6 @@
 /// ELF parsing: the header, the program-header table, the section-header
 /// table and the static/dynamic symbol tables, over `parsec::binary`'s
-/// `Parser Bytes` combinators.
+/// `Parser InputBytes` combinators.
 ///
 /// Scope: little- and big-endian ELF32 and ELF64, as the header declares
 /// them -- one parser parameterised by the file's class (word width) and
@@ -16,7 +16,7 @@
 /// Every parsed record is `Copy` (integer fields plus a `String`), which
 /// keeps the printing code free of borrowed views.
 use parsec::core {ParseError, ParseResult}
-use parsec::input {Input, Bytes}
+use parsec::input {Input, InputBytes}
 use parsec::parser {Parser}
 use parsec::binary {
     Endian, byte, bytes_tag, bytes_while, read_u, require, skip,
@@ -136,7 +136,7 @@ def magic : List U8 := [0x7Fu8, 0x45u8, 0x4Cu8, 0x46u8]
 
 /// The ELF header. `EI_CLASS`/`EI_DATA` are consumed first; every field
 /// after them is read through the width and byte order they name.
-pub def header : Parser Bytes ElfHeader := do {
+pub def header : Parser InputBytes ElfHeader := do {
     let _ <- bytes_tag magic;
     let cls_b <- byte;
     let data_b <- byte;
@@ -178,8 +178,8 @@ pub def header : Parser Bytes ElfHeader := do {
 
 // ─── Fixed-size table walks ──────────────────────────────────────────
 
-def bytes_at (src : Bytes) (off : I64) (size : I64) : Bytes :=
-    Bytes.at src off (off + size)
+def bytes_at (src : InputBytes) (off : I64) (size : I64) : InputBytes :=
+    InputBytes.at src off (off + size)
 
 /// Parse up to `n` fixed-size entries starting at absolute `off`, in order.
 /// An entry that does not parse ENDS the walk (a truncated table keeps the
@@ -188,7 +188,7 @@ def bytes_at (src : Bytes) (off : I64) (size : I64) : Bytes :=
 /// moved by passing it to an owning parameter, so the first use must be a
 /// call and only the recursion moves it.
 #[partial]
-def collect (p : Bytes -> ParseResult Bytes A) (src : Bytes) (off : I64) (size : I64) (i : I64) (n : I64) (acc : List A)
+def collect (p : InputBytes -> ParseResult InputBytes A) (src : InputBytes) (off : I64) (size : I64) (i : I64) (n : I64) (acc : List A)
     : List A :=
     if not (I64.lt i n)
     then List.reverse acc
@@ -200,7 +200,7 @@ def collect (p : Bytes -> ParseResult Bytes A) (src : Bytes) (off : I64) (size :
 
 // ─── Program headers ─────────────────────────────────────────────────
 
-def ph64 (endian : Endian) : Parser Bytes ProgramHeader := do {
+def ph64 (endian : Endian) : Parser InputBytes ProgramHeader := do {
     let p_type <- read_u 4 endian;
     let flags <- read_u 4 endian;
     let offset <- read_u 8 endian;
@@ -216,7 +216,7 @@ def ph64 (endian : Endian) : Parser Bytes ProgramHeader := do {
     return p
 }
 
-def ph32 (endian : Endian) : Parser Bytes ProgramHeader := do {
+def ph32 (endian : Endian) : Parser InputBytes ProgramHeader := do {
     let p_type <- read_u 4 endian;
     let offset <- read_u 4 endian;
     let vaddr <- read_u 4 endian;
@@ -232,12 +232,12 @@ def ph32 (endian : Endian) : Parser Bytes ProgramHeader := do {
     return p
 }
 
-pub def program_header (w : I64) (endian : Endian) : Parser Bytes ProgramHeader :=
+pub def program_header (w : I64) (endian : Endian) : Parser InputBytes ProgramHeader :=
     if I64.beq w 8 then ph64 endian else ph32 endian
 
 // ─── Section headers ─────────────────────────────────────────────────
 
-def sh64 (endian : Endian) : Parser Bytes SectionHeader := do {
+def sh64 (endian : Endian) : Parser InputBytes SectionHeader := do {
     let name_idx <- read_u 4 endian;
     let sh_type <- read_u 4 endian;
     let flags <- read_u 8 endian;
@@ -256,7 +256,7 @@ def sh64 (endian : Endian) : Parser Bytes SectionHeader := do {
     return s
 }
 
-def sh32 (endian : Endian) : Parser Bytes SectionHeader := do {
+def sh32 (endian : Endian) : Parser InputBytes SectionHeader := do {
     let name_idx <- read_u 4 endian;
     let sh_type <- read_u 4 endian;
     let flags <- read_u 4 endian;
@@ -275,12 +275,12 @@ def sh32 (endian : Endian) : Parser Bytes SectionHeader := do {
     return s
 }
 
-pub def section_header (w : I64) (endian : Endian) : Parser Bytes SectionHeader :=
+pub def section_header (w : I64) (endian : Endian) : Parser InputBytes SectionHeader :=
     if I64.beq w 8 then sh64 endian else sh32 endian
 
 // ─── Symbols ─────────────────────────────────────────────────────────
 
-def sym64 (endian : Endian) : Parser Bytes Symbol := do {
+def sym64 (endian : Endian) : Parser InputBytes Symbol := do {
     let name_idx <- read_u 4 endian;
     let info <- read_u 1 endian;
     let other <- read_u 1 endian;
@@ -294,7 +294,7 @@ def sym64 (endian : Endian) : Parser Bytes Symbol := do {
     return s
 }
 
-def sym32 (endian : Endian) : Parser Bytes Symbol := do {
+def sym32 (endian : Endian) : Parser InputBytes Symbol := do {
     let name_idx <- read_u 4 endian;
     let value <- read_u 4 endian;
     let size <- read_u 4 endian;
@@ -308,18 +308,18 @@ def sym32 (endian : Endian) : Parser Bytes Symbol := do {
     return s
 }
 
-pub def symbol (w : I64) (endian : Endian) : Parser Bytes Symbol :=
+pub def symbol (w : I64) (endian : Endian) : Parser InputBytes Symbol :=
     if I64.beq w 8 then sym64 endian else sym32 endian
 
 // ─── Names ───────────────────────────────────────────────────────────
 
 /// The NUL-terminated string at `idx` in the string table at
 /// `[tab_off, tab_off + tab_size)`; `""` for an index outside it.
-def name_at (src : Bytes) (tab_off : I64) (tab_size : I64) (idx : I64) : String :=
+def name_at (src : InputBytes) (tab_off : I64) (tab_size : I64) (idx : I64) : String :=
     if I64.lt idx 0 || Bool.not (I64.lt idx tab_size)
     then ""
     else
-        let span : Bytes := Bytes.at src (tab_off + idx) (tab_off + tab_size) in
+        let span : InputBytes := InputBytes.at src (tab_off + idx) (tab_off + tab_size) in
         match Parser.run_p (bytes_while is_not_nul) span {
             success _ out => span_text out,
             fail _ => ""
@@ -327,14 +327,14 @@ def name_at (src : Bytes) (tab_off : I64) (tab_size : I64) (idx : I64) : String 
 
 /// The span's own bytes as text -- a helper so the `success` payload binder
 /// (typed by the datatype's `O`, hence affine) is used once.
-def span_text (span : Bytes) : String :=
-    Bytes.text span (Input.input_len span)
+def span_text (span : InputBytes) : String :=
+    InputBytes.text span (Input.input_len span)
 
 def is_not_nul (b : U8) : Bool :=
     Bool.not (U8.beq b 0u8)
 
 #[partial]
-def name_sections (src : Bytes) (sections : List SectionHeader) (off : I64) (size : I64) : List SectionHeader :=
+def name_sections (src : InputBytes) (sections : List SectionHeader) (off : I64) (size : I64) : List SectionHeader :=
     match sections {
         List.empty => List.empty,
         List.cons s rest =>
@@ -343,7 +343,7 @@ def name_sections (src : Bytes) (sections : List SectionHeader) (off : I64) (siz
     }
 
 #[partial]
-def name_symbols (src : Bytes) (syms : List Symbol) (off : I64) (size : I64) : List Symbol :=
+def name_symbols (src : InputBytes) (syms : List Symbol) (off : I64) (size : I64) : List Symbol :=
     match syms {
         List.empty => List.empty,
         List.cons s rest =>
@@ -371,7 +371,7 @@ def is_symbol_table (s : SectionHeader) : Bool :=
 // fixed-size entries over a buffer that is already in memory, and a fresh
 // walk keeps every value owned.
 
-def parse_sections (src : Bytes) (h : ElfHeader) (w : I64) : List SectionHeader :=
+def parse_sections (src : InputBytes) (h : ElfHeader) (w : I64) : List SectionHeader :=
     collect (Parser.run_p (section_header w h.endian)) src h.shoff h.shentsize 0 h.shnum List.empty
 
 /// The `i`-th section header (positionally -- `sh_index` is not known until
@@ -385,7 +385,7 @@ def nth_section (sections : List SectionHeader) (i : I64) (want : I64) : Option 
     }
 
 /// The `[offset, size)` of the string table a section index names.
-def strtab_range (src : Bytes) (h : ElfHeader) (w : I64) (idx : I64) : Pair I64 I64 :=
+def strtab_range (src : InputBytes) (h : ElfHeader) (w : I64) (idx : I64) : Pair I64 I64 :=
     match nth_section (parse_sections src h w) 0 idx {
         Option.some s => section_range s,
         Option.none => Pair.pair 0 0
@@ -399,19 +399,19 @@ def section_range (s : SectionHeader) : Pair I64 I64 :=
 // ─── Symbols ────────────────────────────────────────────────────────
 
 #[partial]
-def symbols_in (src : Bytes) (h : ElfHeader) (w : I64) (shs : List SectionHeader) : List Symbol :=
+def symbols_in (src : InputBytes) (h : ElfHeader) (w : I64) (shs : List SectionHeader) : List Symbol :=
     match shs {
         List.empty => List.empty,
         List.cons s rest =>
             List.append (symbols_for src h w s) (symbols_in src h w rest)
     }
 
-def symbols_for (src : Bytes) (h : ElfHeader) (w : I64) (s : SectionHeader) : List Symbol :=
+def symbols_for (src : InputBytes) (h : ElfHeader) (w : I64) (s : SectionHeader) : List Symbol :=
     if is_symbol_table s then symbols_of_section src h w s else List.empty
 
 /// The symbols of one symbol-table section: `sh_size / sh_entsize` entries,
 /// named through the string table its `sh_link` names.
-def symbols_of_section (src : Bytes) (h : ElfHeader) (w : I64) (s : SectionHeader) : List Symbol :=
+def symbols_of_section (src : InputBytes) (h : ElfHeader) (w : I64) (s : SectionHeader) : List Symbol :=
     if I64.beq s.entsize 0
     then List.empty
     else
@@ -428,13 +428,13 @@ def symbols_of_section (src : Bytes) (h : ElfHeader) (w : I64) (s : SectionHeade
 /// ENDS a walk instead (the entries before the truncation are kept), which
 /// is what lets `elfinfo` describe a file whose section table claims more
 /// entries than the file holds.
-pub def parse (src : Bytes) : Result ParseError Elf :=
+pub def parse (src : InputBytes) : Result ParseError Elf :=
     match Parser.run_p header src {
         fail e => Result.err e,
         success _ h => parse_tables src h
     }
 
-def parse_tables (src : Bytes) (h : ElfHeader) : Result ParseError Elf :=
+def parse_tables (src : InputBytes) (h : ElfHeader) : Result ParseError Elf :=
     let w : I64 := word_size h.cls in
     let phs : List ProgramHeader :=
         collect (Parser.run_p (program_header w h.endian)) src h.phoff h.phentsize 0 h.phnum List.empty in
@@ -443,7 +443,7 @@ def parse_tables (src : Bytes) (h : ElfHeader) : Result ParseError Elf :=
             finish_elf src h w phs (name_sections src (index_sections (parse_sections src h w) 0) off size)
     }
 
-def finish_elf (src : Bytes) (h : ElfHeader) (w : I64) (phs : List ProgramHeader) (sections : List SectionHeader)
+def finish_elf (src : InputBytes) (h : ElfHeader) (w : I64) (phs : List ProgramHeader) (sections : List SectionHeader)
     : Result ParseError Elf :=
     let syms : List Symbol := symbols_in src h w (index_sections (parse_sections src h w) 0) in
     let e : Elf := {

@@ -2,7 +2,7 @@
 // type that differs structurally), inspect the IHDR/chunks, round-trip the
 // encoder, and reject the malformed files.
 use zlib {list_to_buf}
-use parsec::input {Bytes}
+use parsec::input {InputBytes}
 use lib::chunk {PngHeader, PngChunk}
 use png {
     PngImage, PngPixel,
@@ -125,8 +125,8 @@ def prefixed_rgb8 : List U8 := List.append [1u8, 2u8, 3u8] (List.append rgb8 [9u
 #[test]
 def test_decode_sub_span : IO Bool := do {
     let b <- list_to_buf prefixed_rgb8;
-    let base : Bytes := Bytes.of_buf b;
-    let span : Bytes := Bytes.at base 3i64 (I64.add 3i64 (List.length rgb8));
+    let base : InputBytes := InputBytes.of_buf b;
+    let span : InputBytes := InputBytes.at base 3i64 (I64.add 3i64 (List.length rgb8));
     let r <- decode span;
     match r {
         Result.err _ => return false,
