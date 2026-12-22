@@ -130,7 +130,13 @@ pub def cell_with_style (c : Cell) (style : TextStyle) : Cell :=
         tui::types::Cell.mk char _ => tui::types::Cell.mk char style,
     }
 
-pub instance BEq tui::types::Cell {
+// The carrier is bare `Cell` (this module's `use lib::types` import): a
+// qualified carrier spelling embeds `::` in the promoted dictionary name
+// (`__Dict_BEq_tui.types::Cell`), which the checked table rejects as
+// unqualified. The patterns below stay fully qualified -- bare-projection
+// ambiguity with `init.view.Cell` and constructor loss during test macro
+// capture are what those avoid.
+pub instance BEq Cell {
     def beq (a b : tui::types::Cell) : Bool :=
         match (a : tui::types::Cell) {
             tui::types::Cell.mk a_char a_style =>
