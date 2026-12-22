@@ -91,11 +91,10 @@ def show (label : String) (text : String) (t : Run) (h : Run) : IO Unit :=
 
 /// The whole probe, in one def so the `do` block stays flat.
 def run (u : Unit) : IO Unit := do {
-    // `fixture` is a `List U8` used twice, so it travels as a `Shared` view: the
-    // affine rule refuses a bare list read at two sites.
-    let sh : Shared (List U8) := Shared.of fixture;
-    let font : Font := Font.parse (Bytes.of_list (Shared.get sh));
-    let got <- load (Shared.get sh);
+    // `fixture` is a top-level def, so each reference is a free global read,
+    // not an affine use of a binder -- no `Shared` wrap needed.
+    let font : Font := Font.parse (Bytes.of_list fixture);
+    let got <- load fixture;
     match got {
         Option.none => IO.println "canopy-shape: FAIL the fixture font would not load",
         Option.some face => compare_all font face,
