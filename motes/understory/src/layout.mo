@@ -235,8 +235,8 @@ pub def layout_placed (t : StyledTree) (vp : Viewport) : Placed :=
 
 /// Lay out each root in turn, stacking downwards from `y`.
 ///
-/// `acc` is a reverse accumulator so the recursion is a loop and both lists are built in one
-/// pass; `reverse_placed` at the end restores document order.
+/// `acc` is in DOCUMENT order, not reversed: `append_rev_placed` (which see) appends rather than
+/// conses, because the two lists it carries cannot be kept in step by a final reversal.
 #[terminating]
 def arrange_roots (env : LayoutEnv) (roots : List NodeKey) (x : F64) (y : F64)
     (acc : Placed) : Placed :=
@@ -259,12 +259,6 @@ def arrange_roots (env : LayoutEnv) (roots : List NodeKey) (x : F64) (y : F64)
 def append_rev_placed (here : Placed) (acc : Placed) : Placed :=
     { boxes := List.append acc.boxes here.boxes,
         runs := List.append acc.runs here.runs }
-
-/// The accumulated result, which is already in document order.
-///
-/// Kept as a named def rather than deleted: the fold's contract is "the accumulator is in document
-/// order", and a reader looking for where that is undone should find a def that says so.
-def reverse_placed (p : Placed) : Placed := p
 
 /// `boxes` consed onto `acc`, reversed -- M4's parallel path, whose box-only folds still use a
 /// reverse accumulator (they have no second list to keep in step).

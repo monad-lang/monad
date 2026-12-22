@@ -754,8 +754,7 @@ baseline from the line box.
 A reverse accumulator per level was the first implementation and it produced an EMPTY display list:
 with two lists built at different nesting depths (a child flow's runs, then its parent's box), a
 reverse at each level pairs every box with the wrong run and the whole thing collapses. Appending
-keeps document order structurally, so no final reversal can get it wrong. `reverse_placed` remains
-as a named def that says the accumulator is already in order.
+keeps document order structurally, so no final reversal can get it wrong.
 
 ### What the ordering rule actually is
 
