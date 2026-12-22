@@ -188,7 +188,8 @@ def bytes_at (src : InputBytes) (off : I64) (size : I64) : InputBytes :=
 /// moved by passing it to an owning parameter, so the first use must be a
 /// call and only the recursion moves it.
 #[partial]
-def collect (p : InputBytes -> ParseResult InputBytes A) (src : InputBytes) (off : I64) (size : I64) (i : I64) (n : I64) (acc : List A)
+def collect (p : InputBytes -> ParseResult InputBytes A) (src : InputBytes) (off : I64)
+    (size : I64) (i : I64) (n : I64) (acc : List A)
     : List A :=
     if not (I64.lt i n)
     then List.reverse acc
