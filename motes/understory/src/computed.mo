@@ -763,21 +763,37 @@ pub def color_of_component (c : Component) : I64 :=
 
 /// `#rrggbb` or `#rgb`, as a packed colour.
 ///
-/// Walks the digits once into three 0-255 channels. A length that is neither three nor six, or a
-/// non-hex byte, is `color_none`.
+/// A length that is neither three nor six, or a non-hex byte, is `color_none`.
+///
+/// BOTH paths check before packing, and that is not redundancy: `hex_digit_at` answers -1 for a
+/// non-hex byte, and `color_of_rgb` would pack that -1 as a real channel -- `#gg0000` becomes
+/// `color_of_rgb (-1) 0 0`, which is -65536. `color_none` is -1 and `color_is_set` tests only
+/// against that, so -65536 reads as a REAL colour and paints a bogus fill. The 3-digit path
+/// always checked (`color_digits_ok`); the 6-digit path did not, which is the bug this fixes.
 pub def color_of_hex (digits : String) : I64 :=
     let width : I64 := String.length digits in
     if I64.beq width 6i64
-    then color_of_rgb (hex_pair digits 0i64) (hex_pair digits 2i64) (hex_pair digits 4i64)
+    then
+        let r : I64 := hex_pair digits 0i64 in
+        let g : I64 := hex_pair digits 2i64 in
+        let b : I64 := hex_pair digits 4i64 in
+        if color_digits_ok r g b then color_of_rgb r g b else color_none
     else if I64.beq width 3i64
     then
         let r : I64 := hex_digit_at digits 0i64 in
         let g : I64 := hex_digit_at digits 1i64 in
         let b : I64 := hex_digit_at digits 2i64 in
         if color_digits_ok r g b
-        then color_of_rgb (I64.add (I64.mul r 16i64) r) (I64.add (I64.mul g 16i64) g) (I64.add (I64.mul b 16i64) b)
+        then color_of_rgb (widen r) (widen g) (widen b)
         else color_none
     else color_none
+
+/// A 0-15 digit widened to its 0-255 channel (`f` -> `ff`), or -1 when the digit is bad.
+///
+/// Takes the raw digit rather than being applied after `color_digits_ok`, so a bad digit still
+/// propagates a negative channel for the caller's check instead of being masked to 0.
+def widen (digit : I64) : I64 :=
+    if I64.lt digit 0i64 then I64.neg 1i64 else I64.add (I64.mul digit 16i64) digit
 
 /// Whether all three channels came from real hex digits (their `hex_digit_at` read succeeded).
 def color_digits_ok (r : I64) (g : I64) (b : I64) : Bool :=

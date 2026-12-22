@@ -257,7 +257,9 @@ M2's real cascade can be diffed against them.
    the per-node loop; the rule rejected it for reading `sheets` once per element. The
    fix (compute once, share the result) is also the faster program. That is the rule
    doing design review rather than being an obstacle.
-2. **`Shared` is the right handle, but `Shared.get` returns a VIEW.** A `Shared (List A)`
+2. **`Shared` is the right handle, but `Shared.get` returned a VIEW.** (The call is
+   `Shared.read` now — the `Shared.get` names in these notes record the API as it was when
+   the bug was found.) A `Shared (List A)`
    handle is `Copy` unconditionally, so the handle may be reused across nodes; the
    payload may not be stored, so each node rebuilds an owned list from the view. That
    per-node copy is not a workaround -- M2's real cascade gives each element its own
@@ -569,7 +571,8 @@ document.
 
 The two escape hatches the notes already record do not fit:
 
-- **`Shared`/`Shared.get`** (§6) returns a borrowed VIEW that cannot be stored, returned, or handed to
+- **`Shared`** (§6) returns a borrowed VIEW (today through `Shared.read`; `Shared.get` when these
+  notes were written) that cannot be stored, returned, or handed to
   an owning parameter — and the walk would have to hand it down repeatedly. That is exactly the
   `borrowed_value_escapes` shape §6 warns about.
 - **`Clone.clone`** (§6) on a `List` fails at RUNTIME for want of an element instance, so it is not a
@@ -606,10 +609,10 @@ mattered, in the order the compiler forced it:
 
 1. **A `Shared` handle per CONTEXT, a `Node` never stored.** `Document.nodes` and `List Sheet` each
    go behind `Shared.of` once, `style_cascade`'s body. `element_slot` then does exactly one
-   `List.get i (Shared.get arena)`, matches the `Node` INSIDE that expression, and returns an
-   `ArenaSlot` built from `Copy` pieces (`String`, `List (Pair String String)`, `List NodeKey`,
-   `Option NodeKey`). The `Node` itself never leaves the view, so `borrowed_value_escapes` never
-   fires. `style_walk` is a counter to the arena length, which is also the better shape for a
+   `List.get i` on the payload `Shared.read` hands it, matches the `Node` INSIDE that expression,
+   and returns an `ArenaSlot` built from `Copy` pieces (`String`, `List (Pair String String)`,
+   `List NodeKey`, `Option NodeKey`). The `Node` itself never leaves the view, so
+   `borrowed_value_escapes` never fires. `style_walk` is a counter to the arena length, which is also the better shape for a
    900-node document. **This is the fix §11 predicted, and it works as written.**
 2. **`ArenaSlot` needs a hand-written `Copy` instance.** A struct is NOT structurally `Copy` — a
    two-field record read twice is still "used 2 times but is affine" — and `#[derive Copy]` is not

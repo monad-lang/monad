@@ -271,6 +271,21 @@ def test_a_three_digit_hex_background_widens : Bool :=
         (color_of_rgb 255i64 136i64 0i64)
 
 #[test]
+def test_a_six_digit_hex_with_a_non_hex_byte_paints_no_fill : Bool :=
+    // `color_of_hex`'s doc comment says a non-hex byte is `color_none`, and the 3-digit path
+    // enforces it. The 6-digit path passed `hex_pair`'s `-1` straight into `color_of_rgb`, which
+    // packs it into a real channel: `#gg0000` became `color_of_rgb (-1) 0 0` = -65536, a value
+    // `color_is_set` reports as a colour because it only tests against `color_none` (-1). So a
+    // malformed hex painted a bogus opaque fill instead of nothing.
+    I64.beq (Tally.fills (tally (commands_of "<div>x</div>" "div { background: #gg0000 }" vp))) 0i64
+
+#[test]
+def test_an_unparseable_hex_widens_nothing_at_three_digits_too : Bool :=
+    // The same rule on the OTHER path, which always checked: a bad digit in `#fgh` must not
+    // reach `widen` and pack `-1` into a channel either.
+    I64.beq (Tally.fills (tally (commands_of "<div>x</div>" "div { background: #fgh }" vp))) 0i64
+
+#[test]
 def test_no_background_declaration_paints_no_fill : Bool :=
     // The distinction `color_none` exists for: "nothing declared" is not "white".
     I64.beq (Tally.fills (tally (commands_of "<div>x</div>" "div { color: red }" vp))) 0i64
