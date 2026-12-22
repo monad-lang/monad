@@ -45,13 +45,6 @@ pub type PhiPair {
     mk (val : LLVMValue) (label : String),
 }
 
-/// The explicit duplicate, so `Clone (List PhiPair)` resolves: `show_phi`
-/// reads the pair list twice. `LLVMValue` is `Copy` and `String` is a shared
-/// immutable pointer, so a duplicate copies no data.
-pub instance Clone PhiPair {
-    def clone (p : PhiPair) : Pair PhiPair PhiPair := Pair.pair p p
-}
-
 pub type NativeOp {
     op_add, op_sub, op_mul, op_sdiv, op_eq, op_lt, op_gt, op_ne,
     op_file_exists, op_is_dir, op_string_hash,
@@ -266,13 +259,6 @@ pub struct DbgLoc {
 
 pub instance Copy DbgLoc {
     def copy (l : DbgLoc) : Pair DbgLoc DbgLoc := Pair.pair l l
-}
-
-/// The explicit duplicate, so `Clone (List DbgLoc)` resolves: `build_loc_nodes`
-/// splits its accumulator at one point and needs an owner per half. Both
-/// fields are `I64`, so a duplicate copies no data.
-pub instance Clone DbgLoc {
-    def clone (l : DbgLoc) : Pair DbgLoc DbgLoc := Pair.pair l l
 }
 
 /// Every `define` is emitted with LLVM's default `ccc`. A per-function
@@ -553,8 +539,8 @@ def show_llvm_value (bits : I64) (val : LLVMValue) : String := match val {
     trunc v from_ty to_ty => show_ext bits "trunc" v from_ty to_ty,
     ptrtoint v from_ty to_ty => show_ext bits "ptrtoint" v from_ty to_ty,
     inttoptr v from_ty to_ty => show_ext bits "inttoptr" v from_ty to_ty,
-    phi pairs => show_phi bits (pairs),
-    gep base indices => show_gep bits base (indices),
+    phi pairs => show_phi bits (Shared.of pairs),
+    gep base indices => show_gep bits base (Shared.of indices),
     load ty ptr_ty ptr_ =>
         String.concat "load " (String.concat (show_llvm_type_bits bits ty)
             (String.concat ", " (String.concat (show_llvm_type_bits bits ptr_ty)
@@ -683,16 +669,14 @@ def show_ext (bits : I64) (op : String) (v : LLVMValue) (from_ty : LLVMType) (to
 // `llvm_value_type`'s own `phi` arm doc comment for why (pointer-typed
 // merges, e.g. `if b then "a" else "b"`, need `phi ptr` not `phi i64`).
 #[partial]
-def show_phi (bits : I64) (pairs : List PhiPair) : String :=
-    // `pairs` is consumed by the type probe and by the join; `Clone` supplies
-    // the second owner (a `List` has no `Copy`).
-    match Clone.clone pairs {
-        Pair.pair for_type for_join =>
-            let inner := join_phi_pairs bits for_join in
-            String.concat "phi "
-                (String.concat (show_llvm_type_bits bits (phi_pairs_type for_type))
-                    (String.concat " " inner)),
-    }
+def show_phi (bits : I64) (pairs : Shared (List PhiPair)) : String :=
+    // Two reads of one `Shared`: the join and the type probe each hand the
+    // payload to a single-use lambda, so rendering costs no `Clone` of the
+    // pair list.
+    let inner := Shared.read pairs (fn ps => join_phi_pairs bits ps) in
+    String.concat "phi "
+        (String.concat (Shared.read pairs (fn ps => show_llvm_type_bits bits (phi_pairs_type ps)))
+            (String.concat " " inner))
 
 #[partial]
 def join_phi_pairs (bits : I64) (pairs : List PhiPair) : String :=
@@ -706,16 +690,13 @@ def show_one_phi (bits : I64) (p : PhiPair) : String := match p {
 }
 
 #[partial]
-def show_gep (bits : I64) (base : LLVMValue) (indices : List I64) : String :=
-    // The length probe and the join each consume `indices`; `Clone` buys the
-    // second owner.
-    match Clone.clone indices {
-        Pair.pair for_len for_join =>
-            let pre := String.concat "getelementptr "
-                (String.concat (show_llvm_value_typed bits base)
-                    (String.concat ", " (I64.to_string (list_i64_len for_len)))) in
-            join_gep_indices pre for_join,
-    }
+def show_gep (bits : I64) (base : LLVMValue) (indices : Shared (List I64)) : String :=
+    // The length probe and the join are two reads of one `Shared`, each
+    // handing the payload to a single-use lambda.
+    let pre := String.concat "getelementptr "
+        (String.concat (show_llvm_value_typed bits base)
+            (String.concat ", " (Shared.read indices (fn is => I64.to_string (list_i64_len is))))) in
+    Shared.read indices (fn is => join_gep_indices pre is)
 
 #[partial]
 def join_gep_indices (pre : String) (indices : List I64) : String := match indices {
@@ -874,15 +855,6 @@ pub struct DbgFuncRefs {
 /// duplicate aliases it safely.
 pub instance Copy DbgFuncRefs {
     def copy (r : DbgFuncRefs) : Pair DbgFuncRefs DbgFuncRefs := Pair.pair r r
-}
-
-/// The explicit duplicate, so `Clone (List (Pair String DbgFuncRefs))`
-/// resolves: `emit_functions_go` reads the table for one function and carries
-/// it into the recursion, and needs an owner per use. The identity body is
-/// honest for the same reason `Copy`'s is -- the `HashMap` is persistent, so
-/// an alias is a duplicate, and both `String` fields are immutable pointers.
-pub instance Clone DbgFuncRefs {
-    def clone (r : DbgFuncRefs) : Pair DbgFuncRefs DbgFuncRefs := Pair.pair r r
 }
 
 /// A location's key in `loc_suffixes`. Line and column together, because
@@ -1090,22 +1062,20 @@ def join_strs (xs : List String) : String :=
 
 #[partial]
 def emit_functions (bits : I64) (fs : List LLVMFunction) (dbg_refs : List (Pair String DbgFuncRefs)) : String :=
-    String.concat_list (List.reverse (emit_functions_go bits fs (dbg_refs) List.empty))
+    String.concat_list (List.reverse (emit_functions_go bits fs (Shared.of dbg_refs) List.empty))
 
 #[partial]
 def emit_functions_go (bits : I64) (fs : List LLVMFunction)
-    (dbg_refs : List (Pair String DbgFuncRefs)) (acc : List String) : List String := match fs {
+    (dbg_refs : Shared (List (Pair String DbgFuncRefs))) (acc : List String) : List String := match fs {
     List.empty => acc,
     List.cons f rest =>
-        // `dbg_refs` is read for this function and carried into the recursion:
-        // `Clone` buys the recursion its own owner.
-        let split : Pair (List (Pair String DbgFuncRefs)) (List (Pair String DbgFuncRefs)) :=
-            Clone.clone dbg_refs in
-        match split {
-            Pair.pair for_here for_rest =>
-                let text := String.concat (emit_function bits f for_here) "\n" in
-                emit_functions_go bits rest for_rest (List.cons text acc),
-        },
+        // `dbg_refs` travels as a `Shared`: it is read for every function and
+        // carried into the recursion, which a bare list (no `Copy`) cannot
+        // support. The wrapper is `Copy`; the payload is handed to
+        // `emit_function` inside the read and dropped with the frame, so one
+        // render costs one lookup, not a `Clone` of the whole table.
+        let text := Shared.read dbg_refs (fn refs => String.concat (emit_function bits f refs) "\n") in
+        emit_functions_go bits rest dbg_refs (List.cons text acc),
 }
 
 // --- DWARF debug info (v1: one location per top-level def) ---
@@ -1313,24 +1283,19 @@ def collect_marker_loc (i : LLVMInstruction) (acc : List DbgLoc) : List DbgLoc :
     _ => acc,
 }
 
-/// Add `loc` to `acc` unless it is already there. Split out of
-/// `collect_marker_loc` because `acc` is probed and then appended to, and a
-/// `Clone` split cannot be written directly in a match arm.
+/// Add `loc` to `acc` unless it is already there, keeping encounter order.
+/// The walk rebuilds only the spine above the match, so a repeated location
+/// costs one cons cell per level walked instead of a full `Clone` of `acc`.
 #[partial]
-def collect_marker_add (acc : List DbgLoc) (loc : DbgLoc) : List DbgLoc :=
-    let split : Pair (List DbgLoc) (List DbgLoc) := Clone.clone acc in
-    match split {
-        Pair.pair for_check for_keep =>
-            if dbg_loc_list_has for_check loc
-            then for_keep
-            else List.append for_keep (List.cons loc List.empty),
-    }
-
-#[partial]
-def dbg_loc_list_has (locs : List DbgLoc) (loc : DbgLoc) : Bool := match locs {
-    List.empty => false,
-    List.cons l rest =>
-        if String.beq (dbg_loc_key l) (dbg_loc_key loc) then true else dbg_loc_list_has (rest) loc,
+def collect_marker_add (acc : List DbgLoc) (loc : DbgLoc) : List DbgLoc := match acc {
+    List.empty => List.cons loc List.empty,
+    List.cons l0 rest =>
+        // Annotated local: a pattern binder's type is still a variable to the
+        // affine pass, so `Copy DbgLoc` only resolves through a named local.
+        let l : DbgLoc := l0 in
+        if String.beq (dbg_loc_key l) (dbg_loc_key loc)
+        then List.cons l rest
+        else List.cons l (collect_marker_add rest loc),
 }
 
 /// Assign one `!DILocation` ID per distinct location, all scoped to this
