@@ -17,6 +17,7 @@ def Der.tag_sequence : U8 := 48u8
 /// so canonical DER prefixes a zero byte. 0x80 is that boundary.
 def Der.negative_boundary : U8 := 128u8
 
+#[terminating xs]
 def Der.take (n : I64) (xs : List U8) : List U8 :=
     match xs {
         List.empty => List.empty,
@@ -25,6 +26,7 @@ def Der.take (n : I64) (xs : List U8) : List U8 :=
             else List.cons x (Der.take (I64.sub n 1i64) rest)
     }
 
+#[terminating xs]
 def Der.drop (n : I64) (xs : List U8) : List U8 :=
     match xs {
         List.empty => List.empty,

@@ -1026,6 +1026,7 @@ def Client.stream_length_feed {S : Type} (t : Client.Reader) (on_bytes : S -> Li
     Client.stream_length_fed2 t on_bytes remaining2 fed
 }
 
+#[partial]
 def Client.stream_length_fed2 {S : Type} (t : Client.Reader) (on_bytes : S -> List U8 -> IO (Result String (Pair S Unit))) (remaining : I64) (fed : Result String (Pair S (List U8))) : IO (Result String (Pair S (List U8))) :=
     match fed {
         Result.err e => return (Result.err e),

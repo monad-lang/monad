@@ -38,6 +38,7 @@ def child_rect (i : I64) (n : LayoutNode) : Rect :=
         Option.none => Rect.zero,
     }
 
+#[terminating xs]
 def list_get (i : I64) (xs : List LayoutNode) : Option LayoutNode :=
     match xs {
         List.empty => Option.none,

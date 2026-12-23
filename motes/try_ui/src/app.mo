@@ -110,6 +110,7 @@ def load_example_pair (m : TryModel) (index : I64) : Pair TryModel (Command TryE
                 cmd,
     }
 
+#[terminating exs]
 def example_at (index : I64) (exs : List TryExample) : Option TryExample :=
     match exs {
         List.empty => Option.none,
@@ -237,6 +238,7 @@ def action_buttons (m : TryModel) : List (Oak.Node TryMsg) :=
     then [run_button, Html.button [Html.class_ ["try-btn", "try-btn-danger"], Html.on_click TryMsg.cancel] [Html.text "Cancel"], clear_button]
     else [run_button, clear_button]
 
+#[terminating exs]
 def example_buttons (index : I64) (exs : List TryExample) : List (Oak.Node TryMsg) :=
     match exs {
         List.empty => List.empty,

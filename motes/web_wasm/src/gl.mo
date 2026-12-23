@@ -843,6 +843,7 @@ pub def Gl.f32_buf (xs : List F64) : IO (Buf F32) := do {
     fill_f32 b 0 walked
 }
 
+#[terminating rest]
 def fill_f32 (bs : Buf F32) (i : I64) (rest : List F64) : IO (Buf F32) :=
     match rest {
         List.empty => IO.pure bs,
@@ -857,6 +858,7 @@ pub def Gl.i32_buf (xs : List I64) : IO (Buf I32) := do {
     fill_i32 b 0 walked
 }
 
+#[terminating rest]
 def fill_i32 (bs : Buf I32) (i : I64) (rest : List I64) : IO (Buf I32) :=
     match rest {
         List.empty => IO.pure bs,
@@ -871,6 +873,7 @@ pub def Gl.u8_buf (xs : List I64) : IO (Buf U8) := do {
     fill_u8 b 0 walked
 }
 
+#[terminating rest]
 def fill_u8 (bs : Buf U8) (i : I64) (rest : List I64) : IO (Buf U8) :=
     match rest {
         List.empty => IO.pure bs,

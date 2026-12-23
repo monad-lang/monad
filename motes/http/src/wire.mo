@@ -363,6 +363,7 @@ def Wire.find_body_start_go (bytes : List U8) (idx : I64) : Option I64 :=
             else Wire.find_body_start_go rest (I64.add idx 1i64)
     }
 
+#[terminating bytes]
 pub def Wire.take_bytes (n : I64) (bytes : List U8) : List U8 :=
     if I64.beq n 0
     then List.empty

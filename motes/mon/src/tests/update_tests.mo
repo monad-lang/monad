@@ -37,6 +37,7 @@ def fold (start : Model) (msgs : List Msg) : Pair Model (Cmd Msg) :=
 /// Written out rather than `List.foldl` (not in this stdlib) or
 /// `Foldable.foldl` (a class method, not reachable without an instance in
 /// scope). Two lines is cheaper than the detour.
+#[terminating msgs]
 def fold_go (acc : Pair Model (Cmd Msg)) (msgs : List Msg) : Pair Model (Cmd Msg) :=
     match msgs {
         List.empty => acc,

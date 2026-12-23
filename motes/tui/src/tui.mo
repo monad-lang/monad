@@ -518,6 +518,7 @@ def continue_step {S : Type} {M : Type} (vw : S -> Widget) (paints : S -> Bool) 
 /// `perform` fired (which forces the next draw to repaint from blank --
 /// see the header comment). `perform` runs real IO, so this (and
 /// `step_cmd`) is an `IO` action now, not a pure fold.
+#[partial]
 def step_batch {S : Type} {M : Type} (upd : S -> M -> Pair S (Cmd M)) (model : S) (msgs : List M) : IO (Pair (Pair S (Cmd M)) (Pair (List M) Bool)) :=
     match msgs {
         List.empty => return (Pair.pair (Pair.pair model Cmd.none) (Pair.pair List.empty false)),
@@ -527,9 +528,9 @@ def step_batch {S : Type} {M : Type} (upd : S -> M -> Pair S (Cmd M)) (model : S
             }
     }
 
-/// `#[terminating]`: `step_batch` and `step_cmd` are mutually recursive
+/// `#[partial]`: `step_batch` and `step_cmd` are mutually recursive
 /// on the tail of the message list.
-#[terminating]
+#[partial]
 def step_cmd {S : Type} {M : Type} (upd : S -> M -> Pair S (Cmd M)) (model : S) (rest : List M) (cmd : Cmd M) : IO (Pair (Pair S (Cmd M)) (Pair (List M) Bool)) :=
     match cmd {
         Cmd.quit => return (Pair.pair (Pair.pair model Cmd.quit) (Pair.pair List.empty false)),

@@ -200,6 +200,7 @@ def wv_push (st : WvExec) (v : WvVal) : WvExec :=
         { stack, .. } => wv_set_stack st (List.cons v stack),
     }
 
+#[terminating vs]
 def wv_push_all (st : WvExec) (vs : List WvVal) : WvExec :=
     match vs {
         List.empty => st,

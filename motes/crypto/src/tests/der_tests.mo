@@ -23,6 +23,7 @@ def rfc_a3_s : List U8 := [
 
 def rfc_a3_raw : List U8 := List.append rfc_a3_r rfc_a3_s
 
+#[terminating xs]
 def byte_at (i : I64) (xs : List U8) : U8 :=
     match xs {
         List.empty => 0u8,

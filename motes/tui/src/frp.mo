@@ -82,6 +82,7 @@ pub def EventStream.fold {S : Type} {A : Type} (step : S -> A -> S) (init : S) (
         Pair.pair cur rev_hist => Signal.signal cur (EventStream.rev rev_hist List.empty)
     }
 
+#[terminating rest]
 def fold_go {S : Type} {A : Type} (step : S -> A -> S) (acc : S) (rest : List A) (rev_hist : List S) : Pair S (List S) :=
     match rest {
         empty => Pair.pair acc rev_hist,

@@ -331,6 +331,7 @@ pub def Instructions.nested (repo : Path) : IO (List Path) := do {
     })
 }
 
+#[terminating ps]
 def take_n (n : I64) (ps : List Path) : List Path :=
     if n < 1 then List.empty
     else match ps {

@@ -1826,6 +1826,7 @@ def ply_row_widgets (doc : Document) (sel : Selections) (rows : List RowView)
     : List SizedWidget :=
     ply_row_widgets_go (doc) sel rows left width gutter
 
+#[terminating rows]
 def ply_row_widgets_go (doc : Document) (sel : Selections) (rows : List RowView)
     (left : I64) (width : I64) (gutter : Bool)
     : List SizedWidget :=

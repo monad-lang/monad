@@ -211,7 +211,9 @@ pub def mk_text_segment (text : String) (style : TextStyle) : TextSegment :=
     r
 
 /// Replace the element at `index` (0-indexed); unchanged if out of range.
-/// Index-first to match `List.get`.
+/// Index-first to match `List.get`. The list descends every call, so `l` is
+/// the verified measure even though the `I64` index is not structural.
+#[terminating l]
 def List.set_at {A : Type} (index : I64) (value : A) (l : List A) : List A :=
     match l {
         empty => List.empty,
