@@ -2125,14 +2125,26 @@ def build_db_if_blocks (ctx : CodegenCtx) (then_label : String) (else_label : St
             // so the box must happen FIRST for both to agree.
             let then_tm := materialize_terminal_ret (not then_reaches) then_bmr.ctx then_ then_bmr.val blocks_then in
             let then_block := build_branch_block then_label merge_label then_bmr.instrs in
-            match compile_db_term_ir then_tm.ctx else_ {
+            // The else arm starts from the branch-ENTRY bindings with the
+            // then arm's fresh-name counters, not from then_tm.ctx: ctx_lookup_local
+            // is name-keyed, so the then arm's own bindings would otherwise
+            // leak into the else arm -- a shared name (a shadowing bind, the
+            // shape the kernel walks need) would resolve to the then arm's
+            // slot and emit IR whose uses its def does not dominate
+            // (`llc: Instruction does not dominate all uses!`). This is the
+            // same leak `build_match_case_block` already closes for match
+            // arms with ctx_restore_locals -- confirmed live via a direct
+            // repro (a self-recursive loop whose then-arm rebinds a
+            // parameter name). Counters still carry forward so the two
+            // arms' fresh SSA names never collide.
+            match compile_db_term_ir (ctx_enter_branch (ctx_restore_locals ctx then_tm.ctx)) else_ {
                 CompileResult.ok ctx_else else_instrs_raw else_val_raw blocks_else funcs_else globals_else =>
                     let else_reaches := not (ends_with_terminator else_instrs_raw) in
                     let else_bmr := materialize_branch_val ctx_else else_ else_instrs_raw else_val_raw in
                     let else_tm := materialize_terminal_ret (not else_reaches) else_bmr.ctx else_ else_bmr.val blocks_else in
                     let else_block := build_branch_block else_label merge_label else_bmr.instrs in
                     build_merge_result {
-                        ctx_else := ctx_leave_branch else_tm.ctx outer_depth,
+                        ctx_else := ctx_leave_branch (ctx_restore_locals ctx else_tm.ctx) outer_depth,
                         merge_label := merge_label,
                         then_reaches := then_reaches,
                         then_val := then_tm.val,
