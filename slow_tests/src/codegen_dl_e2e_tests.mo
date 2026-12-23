@@ -101,18 +101,21 @@ def main (args : List String) : IO I64 :=
     }
 
 def run_symbols (lib : Library) : IO I64 := do {
-    let found <- Dl.symbol (Shared.of lib) "fixture_answer";
-    match found {
-        Result.err e => do {
-            println (DlError.show e);
-            let _ <- Dl.close lib;
-            return 91
-        },
-        Result.ok f => do {
-            let v <- Dl.call0_i f;
-            let _ <- Dl.close lib;
-            return v
-        },
+    let looked <- Dl.symbol lib "fixture_answer";
+    match looked {
+        Pair.pair found lib2 =>
+            match found {
+                Result.err e => do {
+                    println (DlError.show e);
+                    let _ <- Dl.close lib2;
+                    return 91
+                },
+                Result.ok f => do {
+                    let v <- Dl.call0_i f;
+                    let _ <- Dl.close lib2;
+                    return v
+                },
+            },
     }
 }
 "#

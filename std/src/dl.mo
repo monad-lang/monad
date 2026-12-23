@@ -108,6 +108,82 @@ pub def Library.is_null (lib : Library) : Bool
 #[native "dl_sym_is_null"]
 pub def DlSym.is_null (s : DlSym) : Bool
 
+// ── The capability ABI's runtime natives ─────────────────────────────
+//
+// These bodyless `#[native]` declarations live here rather than in
+// `motes/dl` because a native is a claim on the compiler's shared runtime
+// table, and only the core motes may make that claim
+// (`codegen/src/validate.mo`'s `validate_native_declaration_scope`; the
+// `term_ctl` move from `motes/tui` to `sys` is the standing precedent).
+// The capability wrappers that call them stay in `motes/dl` beside the
+// `Capabilities` struct they serve. The native NAMES are unchanged, so the
+// wiring in `codegen/src/natives.mo` and the C definitions in `runtime/`
+// are untouched by the move.
+
+/// The HOST's own `alloc`, as an address to put in `Capabilities.alloc`.
+///
+/// The native is `monad_cap_host_alloc_addr`, which is `&monad_cap_host_alloc` in
+/// C, and that address is the same `alloc_constructor` the host's generated code
+/// calls -- which is what makes "the plugin allocated from the host" a measurable
+/// claim rather than a hope: a plugin whose `alloc` came from its own runtime
+/// would call a DIFFERENT function.
+///
+/// The ADDRESS and not a call, and that was a measured bug: written as
+/// `:= cap_host_alloc_raw Unit.unit` the def CALLS the allocator and evaluates to
+/// a heap word, so the capability slot held garbage and the plugin jumped through
+/// it (`GC: Failed to expand heap by 1032019095608 KiB`). Taking a function's
+/// address is something only the C side can express, so the native does it.
+#[native "cap_host_alloc_addr"]
+pub def cap_host_alloc_addr_raw (_u : Unit) : Ptr
+
+/// The host's `free`. A no-op under Boehm (`monad_cap_host_free`), and present so
+/// the struct is complete: a future owned allocator fills this slot without an ABI
+/// change.
+#[native "cap_host_free_addr"]
+pub def cap_host_free_addr_raw (_u : Unit) : Ptr
+
+/// `void *(int64_t)`: call a capability's `alloc`.
+///
+/// The `alloc` slot is a C function pointer, so this goes through the SAME bridge
+/// shape as the DSO call surface -- an address is called, not applied, because a
+/// Monad function value is a closure object (`std::dl`'s header measures the
+/// difference with `qsort`).
+#[native "cap_call1_i"]
+pub def cap_call1_i_raw (f : Ptr) (a : I64) : RawIO I64
+
+/// `void (void *)`: call a capability's `free`. Its result is discarded, which is
+/// why this is the `_v` bridge rather than an `I64` one.
+#[native "cap_call1_v"]
+pub def cap_call1_v_raw (f : Ptr) (a : I64) : RawIO Unit
+
+/// A word as a `Ptr`.
+///
+/// `Ptr` is `#[opaque]`, so there is no conversion to a function-pointer-shaped
+/// value anywhere else -- and a C function pointer crossing a C ABI IS a word. This
+/// is the one reinterpretation, which is what makes a capability address receivable
+/// from a library (`fixture_alloc_through (alloc_addr : I64)` above) without a
+/// second opaque type.
+#[native "ptr_of_word"]
+pub def ptr_of_word_raw (w : I64) : Ptr
+
+/// A `Ptr` as a word: `Capabilities.ptr_of`'s inverse.
+///
+/// The pair exists because a capability slot is a C FUNCTION POINTER and the only
+/// way to hand one across a C ABI is as a word. `Ptr` stays `#[opaque]` (so no
+/// arithmetic is possible on it); these two are total reinterpretations and are the
+/// only conversions.
+#[native "word_of_ptr"]
+pub def word_of_ptr_raw (p : Ptr) : I64
+
+/// How many times the HOST's `alloc` capability has been called in this process.
+///
+/// The Phase 3 gate's counter, and it lives on the HOST's side of the ABI on
+/// purpose: a plugin can only move it by calling the pointer it was handed, so the
+/// number is evidence rather than assertion. `monad_cap_alloc_count` increments once
+/// per `monad_cap_host_alloc` call.
+#[native "cap_alloc_count"]
+pub def cap_alloc_count_raw (_u : Unit) : I64
+
 // ── Errors ───────────────────────────────────────────────────────────
 
 /// What went wrong. Every operation returns this rather than panicking:
@@ -174,33 +250,29 @@ def Dl.take_error (u : Unit) : IO Ptr := IO.mk (dl_error_raw u)
 
 // ── Symbols ──────────────────────────────────────────────────────────
 
-/// `dlsym` `name` in `lib`.
+/// `dlsym` `name` in `lib`, threading the owner through.
 ///
-/// Takes a `Shared Library`, not the owning handle: a symbol lookup is a
-/// READ, one library is looked up many times (an ABI symbol, then a name,
-/// then each work slot), and `Library` is affine so an owning parameter can
-/// only be used once. This is `pure-libdl.md`'s Open question 1 answered:
-/// yes, the reads take `Shared` -- the same shape `CString.read
-/// (Shared Ptr)` already uses, for the same reason.
-///
-/// The OWNER stays with the caller, which is what makes the sequence work:
-/// it holds the `Library` and hands out a view per lookup. Building a view
-/// inside this def and returning the handle would be the tempting
-/// alternative and is wrong -- a `Shared.get` result may not be stored or
-/// returned, so the view has to be the CALLER's.
+/// The handle is consumed and returned on BOTH paths, so a missed symbol
+/// never loses the only route to `Dl.close`: `dlsym` itself only reads the
+/// handle, and the second use goes through a `let` alias of the same owner
+/// rather than a duplicate (`Library` has no `Copy` instance -- giving it
+/// one would make a double `dlclose` typable). Callers that look a symbol
+/// up many times thread the returned handle into the next call; a caller
+/// that is done with the library passes the handle to `Dl.close`.
 ///
 /// A missing symbol is `Result.err`, never a NULL symbol handed back: the
 /// caller cannot test the NULL one (no `BEq`), so this is the only correct
 /// shape.
-pub def Dl.symbol (h : Shared Library) (name : String) : IO (Result DlError DlSym) := do {
-    let s := dl_sym_raw (Shared.get h) name;
+pub def Dl.symbol (lib : Library) (name : String) : IO (Pair (Result DlError DlSym) Library) := do {
+    let handle := lib;
+    let s := dl_sym_raw handle name;
     if DlSym.is_null s
     then do {
         let msg <- Dl.take_error unit;
         let text <- CString.read msg;
         let e : DlError := DlError.no_symbol name text;
-        IO.pure (Result.err e)
-    } else IO.pure (Result.ok s)
+        IO.pure (Pair.pair (Result.err e) handle)
+    } else IO.pure (Pair.pair (Result.ok s) handle)
 }
 
 // ── Calls ────────────────────────────────────────────────────────────

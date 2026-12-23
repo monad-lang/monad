@@ -27,13 +27,11 @@
 /// Known Limitations says the same at length, and it is repeated here
 /// because "loaded and ABI-checked" reads like more than it is.
 ///
-/// WHY THE HANDLE IS A `Shared Library` THROUGHOUT: `Library` is affine and
-/// not `Copy`, so a handle cannot be passed to two ordinary parameters. The
-/// two operations that need it here -- `Dl.symbol` and `Dl.close` -- take a
-/// READ view for that reason, `Shared` being the prelude's mechanism for
-/// "read this value more than once" (`CString.read (Shared Ptr)` is the
-/// standing precedent, and it is `pure-libdl.md` Open question 1 answered).
-/// The owning `Library` is then closed exactly once, by the disposer.
+/// WHY THE HANDLE IS THREADED THROUGH EVERY LOOKUP: `Library` is affine and
+/// not `Copy`, so a handle cannot be passed to two ordinary parameters.
+/// `Dl.symbol` therefore consumes the owner and returns it on both paths,
+/// and each step of the handshake passes the handle it got back to the next
+/// step -- the owning `Library` is closed exactly once, by the disposer.
 ///
 /// Compiled backend only: `std::dl` is (the Rust host has no `dlopen`).
 use std::dl {Dl.load, Dl.close, Dl.symbol, Dl.call0_i, Dl.call0_s, Library, DlSym, DlError}
@@ -100,27 +98,28 @@ pub def NativePlugin.load (path : String) : IO (Result MountError NativePlugin) 
 }
 
 def NativePlugin.handshake (lib : Library) : IO (Result MountError NativePlugin) := do {
-    // `lib` is the OWNER and stays one for the whole handshake; each lookup
-    // takes a fresh view of it (`Dl.symbol (Shared.of lib) name`). Building
-    // the view inside `Dl.symbol` and returning the handle instead would be
-    // the tempting shape and the checker is right to refuse it: a
-    // `Shared.get` result may not be stored or returned, so the owner must
-    // never LEAVE the caller in the first place.
-    let abi_sym <- Dl.symbol (Shared.of lib) abi_symbol;
-    match abi_sym {
-        Result.err e => do {
-            let _ <- Dl.close lib;
-            IO.pure (Result.err (MountError.load_failed (DlError.show e)))
-        },
-        Result.ok f => do {
-            let abi <- Dl.call0_i f;
-            if Bool.not (I64.beq abi native_abi_version)
-            then do {
-                let _ <- Dl.close lib;
-                let err : MountError := MountError.abi_mismatch native_abi_version abi;
-                IO.pure (Result.err err)
-            } else NativePlugin.read_name lib abi
-        },
+    // `lib` is the OWNER and stays one for the whole handshake: `Dl.symbol`
+    // returns the handle it was given, and each branch threads that return
+    // into the close or the next lookup rather than reaching for a moved
+    // original.
+    let looked <- Dl.symbol lib abi_symbol;
+    match looked {
+        Pair.pair abi_sym lib2 =>
+            match abi_sym {
+                Result.err e => do {
+                    let _ <- Dl.close lib2;
+                    IO.pure (Result.err (MountError.load_failed (DlError.show e)))
+                },
+                Result.ok f => do {
+                    let abi <- Dl.call0_i f;
+                    if Bool.not (I64.beq abi native_abi_version)
+                    then do {
+                        let _ <- Dl.close lib2;
+                        let err : MountError := MountError.abi_mismatch native_abi_version abi;
+                        IO.pure (Result.err err)
+                    } else NativePlugin.read_name lib2 abi
+                },
+            },
     }
 }
 
@@ -129,18 +128,21 @@ def NativePlugin.handshake (lib : Library) : IO (Result MountError NativePlugin)
 /// copies it. Keeping the pointer would leave the name dangling the moment
 /// the library closed.
 def NativePlugin.read_name (lib : Library) (abi : I64) : IO (Result MountError NativePlugin) := do {
-    let name_sym <- Dl.symbol (Shared.of lib) name_symbol;
-    match name_sym {
-        Result.err _ => do {
-            let _ <- Dl.close lib;
-            IO.pure (Result.err MountError.missing_name)
-        },
-        Result.ok f => do {
-            let raw <- Dl.call0_s f;
-            let name <- CString.read raw;
-            let p : NativePlugin := { name := name, abi := abi, lib := lib };
-            IO.pure (Result.ok p)
-        },
+    let looked <- Dl.symbol lib name_symbol;
+    match looked {
+        Pair.pair name_sym lib2 =>
+            match name_sym {
+                Result.err _ => do {
+                    let _ <- Dl.close lib2;
+                    IO.pure (Result.err MountError.missing_name)
+                },
+                Result.ok f => do {
+                    let raw <- Dl.call0_s f;
+                    let name <- CString.read raw;
+                    let p : NativePlugin := { name := name, abi := abi, lib := lib2 };
+                    IO.pure (Result.ok p)
+                },
+            },
     }
 }
 
@@ -200,9 +202,15 @@ def NativePlugin.close_lib (lib : Library) : IO (Result String Unit) := do {
 /// the marshal shape (`Dl.call0_i`, `Dl.call1_s`, ...) is its contract with
 /// the plugin, not this layer's.
 pub def NativePlugin.slot (p : NativePlugin) (slot : String) : IO (Result String DlSym) := do {
-    let r <- Dl.symbol (Shared.of p.lib) (String.concat slot_prefix slot);
+    // `slot` consumes the plugin, so the handle `Dl.symbol` returns is set
+    // down here; a caller that still needs the library keeps its own handle
+    // and looks the slot up through `Dl.symbol` directly.
+    let r <- Dl.symbol p.lib (String.concat slot_prefix slot);
     match r {
-        Result.ok sym => IO.pure (Result.ok sym),
-        Result.err e => IO.pure (Result.err (DlError.show e)),
+        Pair.pair found _lib =>
+            match found {
+                Result.ok sym => IO.pure (Result.ok sym),
+                Result.err e => IO.pure (Result.err (DlError.show e)),
+            },
     }
 }

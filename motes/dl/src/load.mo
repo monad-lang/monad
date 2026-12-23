@@ -37,7 +37,9 @@
 // `lib::call`, because a file that both imports `std::dl`'s `Dl.call1_i` and
 // defines one of that same dotted name reads as direct self-recursion to the
 // termination checker.
-use std::dl {Library, DlSym, DlError, DlError.show, Dl.load, Dl.close, Dl.symbol, Dl.call0_s}
+use std::dl {Library, DlSym, DlError, DlError.show, Dl.load, Dl.close, Dl.symbol, Dl.call0_s,
+    cap_host_alloc_addr_raw, cap_host_free_addr_raw, cap_call1_i_raw, cap_call1_v_raw,
+    ptr_of_word_raw, word_of_ptr_raw, cap_alloc_count_raw}
 use std::cstring {CString.read}
 use std::list {List.any}
 use contract::contract {
@@ -85,29 +87,12 @@ pub instance Copy Capabilities {
 // ─── Reaching the capability functions ───────────────────────────────────
 
 /// The HOST's own `alloc`, as an address to put in `Capabilities.alloc`.
-///
-/// The native is `monad_cap_host_alloc_addr`, which is `&monad_cap_host_alloc` in
-/// C, and that address is the same `alloc_constructor` the host's generated code
-/// calls -- which is what makes "the plugin allocated from the host" a measurable
-/// claim rather than a hope: a plugin whose `alloc` came from its own runtime
-/// would call a DIFFERENT function.
-///
-/// The ADDRESS and not a call, and that was a measured bug: written as
-/// `:= cap_host_alloc_raw Unit.unit` the def CALLS the allocator and evaluates to
-/// a heap word, so the capability slot held garbage and the plugin jumped through
-/// it (`GC: Failed to expand heap by 1032019095608 KiB`). Taking a function's
-/// address is something only the C side can express, so the native does it.
-#[native "cap_host_alloc_addr"]
-priv def cap_host_alloc_addr_raw (_u : Unit) : Ptr
-
+/// The `#[native]` declaration lives in `std::dl` (only core motes may
+/// declare one); the measured why is documented there.
 pub def Capabilities.host_alloc : Ptr := cap_host_alloc_addr_raw Unit.unit
 
-/// The host's `free`. A no-op under Boehm (`monad_cap_host_free`), and present so
-/// the struct is complete: a future owned allocator fills this slot without an ABI
-/// change.
-#[native "cap_host_free_addr"]
-priv def cap_host_free_addr_raw (_u : Unit) : Ptr
-
+/// The host's `free`. A no-op under Boehm, and present so the struct is
+/// complete: a future owned allocator fills this slot without an ABI change.
 pub def Capabilities.host_free : Ptr := cap_host_free_addr_raw Unit.unit
 
 /// A host's `Capabilities` value: its own `alloc`/`free` and a log sink of the
@@ -127,58 +112,32 @@ pub def Capabilities.host_with_log (log : Ptr) : Capabilities :=
 /// A host's `Capabilities` with no log sink.
 pub def Capabilities.host : Capabilities := Capabilities.host_with_log Ptr.null
 
-/// `void *(int64_t)`: call a capability's `alloc`.
-///
-/// The `alloc` slot is a C function pointer, so this goes through the SAME bridge
-/// shape as the DSO call surface -- an address is called, not applied, because a
-/// Monad function value is a closure object (`std::dl`'s header measures the
-/// difference with `qsort`).
-#[native "cap_call1_i"]
-priv def cap_call1_i_raw (f : Ptr) (a : I64) : RawIO I64
-
+/// `void *(int64_t)`: call a capability's `alloc`. The bridge shape is the
+/// DSO call surface's -- an address is called, not applied; the declaration
+/// lives in `std::dl`.
 pub def Capabilities.alloc_call (c : Capabilities) (bytes : I64) : IO I64 :=
     IO.mk (cap_call1_i_raw c.alloc bytes)
 
 /// `void (void *)`: call a capability's `free`. Its result is discarded, which is
 /// why this is the `_v` bridge rather than an `I64` one.
-#[native "cap_call1_v"]
-priv def cap_call1_v_raw (f : Ptr) (a : I64) : RawIO Unit
-
 pub def Capabilities.free_call (c : Capabilities) (p : I64) : IO Unit :=
     IO.mk (cap_call1_v_raw c.free p)
 
-/// A word as a `Ptr`.
-///
-/// `Ptr` is `#[opaque]`, so there is no conversion to a function-pointer-shaped
-/// value anywhere else -- and a C function pointer crossing a C ABI IS a word. This
-/// is the one reinterpretation, which is what makes a capability address receivable
-/// from a library (`fixture_alloc_through (alloc_addr : I64)` above) without a
-/// second opaque type.
-#[native "ptr_of_word"]
-priv def ptr_of_word_raw (w : I64) : Ptr
-
+/// A word as a `Ptr`. `Ptr` is `#[opaque]`, so there is no conversion to a
+/// function-pointer-shaped value anywhere else -- and a C function pointer
+/// crossing a C ABI IS a word. The declaration lives in `std::dl`; the
+/// measured why is documented there.
 pub def Capabilities.ptr_of (w : I64) : Ptr := ptr_of_word_raw w
 
-/// A `Ptr` as a word: `Capabilities.ptr_of`'s inverse.
-///
-/// The pair exists because a capability slot is a C FUNCTION POINTER and the only
-/// way to hand one across a C ABI is as a word. `Ptr` stays `#[opaque]` (so no
-/// arithmetic is possible on it); these two are total reinterpretations and are the
-/// only conversions.
-#[native "word_of_ptr"]
-priv def word_of_ptr_raw (p : Ptr) : I64
-
+/// A `Ptr` as a word: `Capabilities.ptr_of`'s inverse. `Ptr` stays `#[opaque]`
+/// (so no arithmetic is possible on it); the pair are total reinterpretations
+/// and the only conversions.
 pub def Capabilities.word_of (p : Ptr) : I64 := word_of_ptr_raw p
 
 /// How many times the HOST's `alloc` capability has been called in this process.
-///
-/// The Phase 3 gate's counter, and it lives on the HOST's side of the ABI on
-/// purpose: a plugin can only move it by calling the pointer it was handed, so the
-/// number is evidence rather than assertion. `monad_cap_alloc_count` increments once
-/// per `monad_cap_host_alloc` call.
-#[native "cap_alloc_count"]
-priv def cap_alloc_count_raw (_u : Unit) : I64
-
+/// The counter lives on the HOST's side of the ABI on purpose: a plugin can
+/// only move it by calling the pointer it was handed, so the number is evidence
+/// rather than assertion.
 pub def Capabilities.alloc_count : I64 := cap_alloc_count_raw Unit.unit
 
 // ─── The Load state machine ──────────────────────────────────────────────
@@ -282,23 +241,27 @@ pub def Dl.mount (path : String) (expected : Contract) : IO (Result MountError C
     }
 }
 
-/// The handshake itself. `lib` is the OWNER and stays one; each read takes a
-/// `Shared` view of it.
+/// The handshake itself. `lib` is the OWNER and stays one: `Dl.symbol`
+/// consumes and returns it, so each branch below threads the handle it got
+/// back rather than reaching for the moved original.
 def Dl.read_contract (lib : Library) (expected : Contract) : IO (Result MountError Contracted) := do {
-    let found <- Dl.symbol (Shared.of lib) contract_symbol;
-    match found {
-        Result.err e => do {
-            let _ <- Dl.close lib;
-            IO.pure (Result.err (MountError.load_failed (DlError.show e)))
-        },
-        Result.ok sym => do {
-            // `monad_contract_v1` returns `char*`, so it is `call0_s` and the
-            // pointer is copied -- the DSO owns that string, and keeping the
-            // pointer would dangle the moment the library closed.
-            let raw <- Dl.call0_s sym;
-            let text <- CString.read raw;
-            Dl.compare_contract lib expected text
-        },
+    let looked <- Dl.symbol lib contract_symbol;
+    match looked {
+        Pair.pair found lib2 =>
+            match found {
+                Result.err e => do {
+                    let _ <- Dl.close lib2;
+                    IO.pure (Result.err (MountError.load_failed (DlError.show e)))
+                },
+                Result.ok sym => do {
+                    // `monad_contract_v1` returns `char*`, so it is `call0_s` and the
+                    // pointer is copied -- the DSO owns that string, and keeping the
+                    // pointer would dangle the moment the library closed.
+                    let raw <- Dl.call0_s sym;
+                    let text <- CString.read raw;
+                    Dl.compare_contract lib2 expected text
+                },
+            },
     }
 }
 
@@ -451,11 +414,16 @@ def Dl.lookup_with (c : Contracted) (name : String) (shape : Marshal)
 /// The `dlsym`, once the shape is known to have a bridge.
 def Dl.lookup_present (c : Contracted) (name : String) (shape : Marshal)
     : IO (Result LookupError (Sym A)) := do {
-    let found <- Dl.symbol (Shared.of c.lib) name;
-    match found {
-        Result.err e => IO.pure (Result.err (LookupError.symbol_missing (DlError.show e))),
-        Result.ok sym =>
-            Dl.make_sym c sym name shape,
+    // `Dl.symbol` returns the handle it was given; it goes back into the
+    // `Contracted` `make_sym` reads, so the word stays tracked through the
+    // call instead of being moved into a `Shared` cell and forgotten.
+    let looked <- Dl.symbol c.lib name;
+    match looked {
+        Pair.pair found lib2 =>
+            match found {
+                Result.err e => IO.pure (Result.err (LookupError.symbol_missing (DlError.show e))),
+                Result.ok sym => Dl.make_sym { c with lib := lib2 } sym name shape,
+            },
     }
 }
 
@@ -547,13 +515,19 @@ def Dl.contract_covers (c : Contracted) (want : SymSig) : Bool :=
 /// a separate def rather than a flag so a reviewer sees every use.
 pub def Dl.lookup_unchecked (c : Contracted) (name : String) (shape : Marshal)
     : IO (Result LookupError (Sym A)) := do {
-    let found <- Dl.symbol (Shared.of c.lib) name;
-    match found {
-        Result.err e => IO.pure (Result.err (LookupError.symbol_missing (DlError.show e))),
-        Result.ok sym => do {
-            let s : Sym A := Sym.sym sym shape;
-            IO.pure (Result.ok s)
-        },
+    // The returned handle is the same word `c.lib` still names -- `c` is what
+    // `Dl.shutdown` closes -- so it is bound and set down here, not threaded
+    // into anything this def returns.
+    let looked <- Dl.symbol c.lib name;
+    match looked {
+        Pair.pair found _back =>
+            match found {
+                Result.err e => IO.pure (Result.err (LookupError.symbol_missing (DlError.show e))),
+                Result.ok sym => do {
+                    let s : Sym A := Sym.sym sym shape;
+                    IO.pure (Result.ok s)
+                },
+            },
     }
 }
 

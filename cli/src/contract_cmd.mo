@@ -248,26 +248,29 @@ def read_artifact_contract (path : String) : IO (Result String Contract) := do {
         Result.err e => IO.pure (Result.err (String.concat "error: cannot load "
             (String.concat path (String.concat ": " (DlError.show e))))),
         Result.ok lib => do {
-            let found <- Dl.symbol (Shared.of lib) contract_symbol;
-            match found {
-                Result.err e => do {
-                    let _ <- Dl.close lib;
-                    IO.pure (Result.err (String.concat "error: "
-                        (String.concat path (String.concat " exports no "
-                            (String.concat contract_symbol (String.concat " ("
-                                (String.concat (DlError.show e) ")")))))))
-                },
-                Result.ok sym => do {
-                    let raw <- Dl.call0_s sym;
-                    let text <- CString.read raw;
-                    let _ <- Dl.close lib;
-                    match Contract.parse text {
-                        Result.err e => IO.pure (Result.err (String.concat "error: "
-                            (String.concat path (String.concat " reports a contract that does not parse: "
-                                (ContractError.show e))))),
-                        Result.ok c => IO.pure (Result.ok c),
+            let looked <- Dl.symbol lib contract_symbol;
+            match looked {
+                Pair.pair found lib2 =>
+                    match found {
+                        Result.err e => do {
+                            let _ <- Dl.close lib2;
+                            IO.pure (Result.err (String.concat "error: "
+                                (String.concat path (String.concat " exports no "
+                                    (String.concat contract_symbol (String.concat " ("
+                                        (String.concat (DlError.show e) ")")))))))
+                        },
+                        Result.ok sym => do {
+                            let raw <- Dl.call0_s sym;
+                            let text <- CString.read raw;
+                            let _ <- Dl.close lib2;
+                            match Contract.parse text {
+                                Result.err e => IO.pure (Result.err (String.concat "error: "
+                                    (String.concat path (String.concat " reports a contract that does not parse: "
+                                        (ContractError.show e))))),
+                                Result.ok c => IO.pure (Result.ok c),
+                            }
+                        },
                     }
-                },
             }
         },
     }
