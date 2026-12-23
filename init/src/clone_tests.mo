@@ -28,6 +28,17 @@ def test_clone_a_list_roundtrips : Bool :=
     }
 
 #[test]
+def test_clone_an_f32_list_resolves : Bool :=
+    // Pins the resolution `Buf.from_list_f32` needs since the View/MutView
+    // migration: Clone (List F32) through the container instance down to the
+    // builtin Clone F32. Without the F32 instance this match does not
+    // elaborate at build time.
+    let xs : List F32 := List.cons 1.0f32 (List.cons 2.0f32 List.empty) in
+    match Clone.clone xs {
+        Pair.pair ys zs => List.length ys == 2 && List.length zs == 2,
+    }
+
+#[test]
 def test_clone_is_deep : Bool :=
     // The inner `List` is reachable only through the `Pair`; a clone that
     // stopped at the outer constructor would leave it shared.

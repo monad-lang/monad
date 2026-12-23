@@ -87,6 +87,10 @@ pub instance Clone F64 {
     def clone (x : F64) : Pair F64 F64 := Pair.pair x x
 }
 
+pub instance Clone F32 {
+    def clone (x : F32) : Pair F32 F32 := Pair.pair x x
+}
+
 pub instance Clone Bool {
     def clone (x : Bool) : Pair Bool Bool := Pair.pair x x
 }
