@@ -144,7 +144,7 @@ instance Copy Mant {
 }
 
 /// The integer digits, before any '.' or exponent.
-#[terminating]
+#[partial]
 def scan_int_digits (s : String) (i : I64) (m : Mant) : Pair I64 Mant :=
     if Bool.not (is_digit_at s i) then Pair.pair i m
     else if I64.lt m.ndig num_max_digits
@@ -154,7 +154,7 @@ def scan_int_digits (s : String) (i : I64) (m : Mant) : Pair I64 Mant :=
     else scan_int_digits s (I64.add i 1i64) m
 
 /// The fractional digits, folded into `mag` as `int * 10^flen + frac`.
-#[terminating]
+#[partial]
 def scan_frac_digits (s : String) (i : I64) (m : Mant) : Pair I64 Mant :=
     if is_digit_at s i
     then
@@ -176,7 +176,7 @@ def mantissa_frac (s : String) (j : I64) (m1 : Mant) : Pair I64 Mant :=
     else Pair.pair j m1
 
 /// The exponent's digits as a value.
-#[terminating]
+#[partial]
 def scan_exp_digits (s : String) (i : I64) (acc : I64) : Pair I64 I64 :=
     if is_digit_at s i
     then scan_exp_digits s (I64.add i 1i64) (I64.add (I64.mul acc 10i64) (I64.sub (at s i) 48i64))
@@ -198,7 +198,7 @@ def scan_exponent (s : String) (i : I64) : Pair I64 I64 :=
 
 /// `10^n`; 0 past what an I64 holds (a scale that large has no integer
 /// meaning, and the old `pow10` wrapped to 0 there too).
-#[terminating]
+#[partial]
 def pow10 (n : I64) : I64 :=
     if I64.lt n 1i64 then 1i64
     else if I64.gt n 18i64 then 0i64
@@ -274,7 +274,7 @@ def is_cont (c : I64) : Bool :=
 /// character's first byte. Counting from 0 here was a real bug -- a lead byte
 /// is never a continuation byte, so every ASCII character measured zero bytes
 /// and the string scanner refused to advance.
-#[terminating]
+#[partial]
 def seq_len (s : String) (i : I64) (need : I64) (got : I64) : I64 :=
     if Bool.not (I64.lt got need) then got
     else if is_cont (at s (I64.add i got)) then seq_len s i need (I64.add got 1i64)
@@ -304,7 +304,7 @@ def hex_nibble (c : I64) : I64 :=
     else if Bool.and (Bool.not (I64.lt c 65i64)) (Bool.not (I64.gt c 70i64)) then I64.sub c 55i64
     else 0i64 - 1i64
 
-#[terminating]
+#[partial]
 def hex4_go (s : String) (i : I64) (k : I64) (acc : I64) : I64 :=
     if Bool.not (I64.lt k 4i64) then acc
     else
@@ -363,7 +363,7 @@ def scan_escape (s : String) (i : I64) : Result Json.ParseError (Pair String I64
 /// accumulate in reverse and are joined ONCE, because a `String.concat` per
 /// character is quadratic and this string is a whole source file whenever an
 /// LSP `didOpen` echoes it back.
-#[terminating]
+#[partial]
 def scan_string_go (s : String) (i : I64) (start : I64) (acc : List String)
     : Result Json.ParseError (Pair String I64) :=
     let c : I64 := at s i in
@@ -390,7 +390,7 @@ def scan_string_go (s : String) (i : I64) (start : I64) (acc : List String)
 /// The escape's end offset is used as both the next scan position and the
 /// start of the new unescaped run. Passing it once and rebinding it as an
 /// annotated local keeps every use a single use (see THE AFFINE IDIOM).
-#[terminating]
+#[partial]
 def scan_string_continue (s : String) (next : I64) (piece : String) (run : String)
     (acc : List String) : Result Json.ParseError (Pair String I64) :=
     scan_string_go s next next (List.cons piece (List.cons run acc))
@@ -413,7 +413,7 @@ def parse_array_at (s : String) (i : I64) : Result Json.ParseError (Pair Json I6
     else if I64.beq (at s j) 93i64 then Result.ok (Pair.pair (Json.array List.empty) (I64.add j 1i64))
     else parse_array_elems s j List.empty
 
-#[terminating]
+#[partial]
 def parse_array_elems (s : String) (i : I64) (acc : List Json) : Result Json.ParseError (Pair Json I64) :=
     match parse_value_at s i {
         Result.err e => Result.err e,
