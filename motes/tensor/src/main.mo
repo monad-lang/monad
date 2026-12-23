@@ -35,18 +35,16 @@ open IO {println}
 // ─── the kernels ─────────────────────────────────────────────────────
 
 /// `c = a · b` with three nested counted walks. The reduction goes through
-/// `c` (read-add-store) so no walk needs `scf.for` `iter_args`.
-///
-/// Migration note (View/MutView PR): the destination is threaded as an OWNED
-/// `Buf F32` through the walks' `IO` returns and the sources are read through
-/// `Shared` handles -- a `Shared` destination written in place is untypeable
-/// under the current `init::buf` (no setter accepts a view handle). See
-/// `kernel.mo`'s migration note for the codegen consequence.
+/// `c` (read-add-store) so no walk needs `scf.for` `iter_args`. The walks
+/// thread the destination as an OWNED `Buf F32` and read the sources through
+/// `Shared` handles; each store sits in a bind action and each continuation
+/// rebinds the destination under the parameter's own name, which is the shape
+/// the walk recogniser (`codegen/src/kernel/loop.mo`) accepts.
 #[kernel]
 def matmul_naive (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let done <- naive_i (Shared.of a) (Shared.of b) c 0 m k n;
-    IO.pure done
+    let c <- naive_i (Shared.of a) (Shared.of b) c 0 m k n;
+    IO.pure c
 }
 
 #[terminating]
@@ -54,8 +52,8 @@ def naive_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt i m
     then do {
-        let c1 <- naive_j a b c i 0 k n;
-        naive_i a b c1 (i + 1) m k n
+        let c <- naive_j a b c i 0 k n;
+        naive_i a b c (i + 1) m k n
     }
     else IO.pure c
 
@@ -64,8 +62,8 @@ def naive_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt j n
     then do {
-        let c1 <- naive_p a b c i j 0 k n;
-        naive_j a b c1 i (j + 1) k n
+        let c <- naive_p a b c i j 0 k n;
+        naive_j a b c i (j + 1) k n
     }
     else IO.pure c
 
@@ -73,25 +71,27 @@ def naive_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
 def naive_p (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (p : I64) (k : I64) (n : I64) : IO (Buf F32) :=
     if I64.lt p k
-    then
-        let idx := i * n + j in
-        match Buf.get_f32_own c idx {
+    then do {
+        let idx := i * n + j;
+        let c <- IO.pure (match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
-                let v := c0
+                Buf.set_f32_own c1 idx (c0
                     + Shared.read a (fn ab => Buf.get_f32 ab (i * k + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
-                naive_p a b (Buf.set_f32_own c1 idx v) i j (p + 1) k n,
-        }
+                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)))
+        });
+        naive_p a b c i j (p + 1) k n
+    }
     else IO.pure c
 
 /// The same product through the tensor front door. The destination is
-/// threaded as an owned buffer through the call's `IO` return (see the
-/// migration note above and `kernel.mo`'s).
+/// threaded as an owned buffer through the call's `IO` return, and the
+/// continuation rebinds it under the parameter's own name -- the call shape
+/// `structured.mo` recognises for the tiled `linalg.matmul` lowering.
 #[kernel]
 def matmul_structured (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64) (m : I64) (k : I64) (n : I64) : IO (Buf F32) := do {
-    let done <- Tensor.matmul_kernel a b c m k n;
-    IO.pure done
+    let c <- Tensor.matmul_kernel a b c m k n;
+    IO.pure c
 }
 
 // ─── buffers and timing ──────────────────────────────────────────────

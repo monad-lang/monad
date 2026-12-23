@@ -31,27 +31,27 @@ open IO {println}
 
 /// `dst[i] = a * x[i] + y[i]` for `i` in `[0, 1000)`.
 ///
-/// Migration note (View/MutView PR): the walk threads the destination as an
-/// OWNED `Buf F32` through `Buf.set_f32_own` and reads the sources through
-/// `Shared` handles with `Shared.read` -- the shape `motes/tensor/src/kernel.mo`
-/// uses. A write through a `Shared` handle is untypeable (`Shared` wraps a
-/// read-only `View`), so the old in-place `Shared` destination no longer
-/// typechecks; the kernel now compiles as its ordinary body.
+/// The walk threads the destination as an OWNED `Buf F32` (a write through a
+/// `Shared` handle is untypeable) and reads the sources through `Shared`
+/// handles; the store sits in a bind action so the walk recogniser sees the
+/// recursive call in tail position with bare arguments.
 #[kernel]
 def saxpy (dst : Buf F32) (x : Buf F32) (y : Buf F32)
     (n : I64) (xn : I64) (yn : I64) (a : F32) : IO (Buf F32) := do {
-    let done <- saxpy_loop dst (Shared.of x) (Shared.of y) 0 n a;
-    IO.pure done
+    let dst <- saxpy_loop dst (Shared.of x) (Shared.of y) 0 n a;
+    IO.pure dst
 }
 
 #[terminating]
 def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
     (i : I64) (n : I64) (a : F32) : IO (Buf F32) :=
     if I64.lt i n
-    then
+    then do {
         let v := a * Shared.read x (fn xb => Buf.get_f32 xb i)
-            + Shared.read y (fn yb => Buf.get_f32 yb i) in
-        saxpy_loop (Buf.set_f32_own dst i v) x y (i + 1) n a
+            + Shared.read y (fn yb => Buf.get_f32 yb i);
+        let dst <- IO.pure (Buf.set_f32_own dst i v);
+        saxpy_loop dst x y (i + 1) n a
+    }
     else IO.pure dst
 
 /// A flat 8x8 `c = a * b`; the reduction goes through `c` so no loop needs
@@ -60,8 +60,8 @@ def saxpy_loop (dst : Buf F32) (x : Shared (Buf F32)) (y : Shared (Buf F32))
 def matmul (a : Buf F32) (b : Buf F32) (c : Buf F32)
     (la : I64) (lb : I64) (lc : I64)
     (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) := do {
-    let done <- matmul_i (Shared.of a) (Shared.of b) c 0 m n kdim;
-    IO.pure done
+    let c <- matmul_i (Shared.of a) (Shared.of b) c 0 m n kdim;
+    IO.pure c
 }
 
 // The three matmul walks read the sources through `Shared` handles (each
@@ -74,8 +74,8 @@ def matmul_i (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (m : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt i m
     then do {
-        let c1 <- matmul_j a b c i 0 n kdim;
-        matmul_i a b c1 (i + 1) m n kdim
+        let c <- matmul_j a b c i 0 n kdim;
+        matmul_i a b c (i + 1) m n kdim
     }
     else IO.pure c
 
@@ -84,8 +84,8 @@ def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt j n
     then do {
-        let c1 <- matmul_k a b c i j 0 n kdim;
-        matmul_j a b c1 i (j + 1) n kdim
+        let c <- matmul_k a b c i j 0 n kdim;
+        matmul_j a b c i (j + 1) n kdim
     }
     else IO.pure c
 
@@ -93,15 +93,16 @@ def matmul_j (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
 def matmul_k (a : Shared (Buf F32)) (b : Shared (Buf F32)) (c : Buf F32)
     (i : I64) (j : I64) (p : I64) (n : I64) (kdim : I64) : IO (Buf F32) :=
     if I64.lt p kdim
-    then
-        let idx := i * n + j in
-        match Buf.get_f32_own c idx {
+    then do {
+        let idx := i * n + j;
+        let c <- IO.pure (match Buf.get_f32_own c idx {
             Pair.pair c0 c1 =>
-                let v := c0
+                Buf.set_f32_own c1 idx (c0
                     + Shared.read a (fn ab => Buf.get_f32 ab (i * kdim + p))
-                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)) in
-                matmul_k a b (Buf.set_f32_own c1 idx v) i j (p + 1) n kdim,
-        }
+                    * Shared.read b (fn bb => Buf.get_f32 bb (p * n + j)))
+        });
+        matmul_k a b c i j (p + 1) n kdim
+    }
     else IO.pure c
 
 // ─── the reference loops (ordinary Monad, no MLIR) ───────────────────
