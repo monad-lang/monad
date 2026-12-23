@@ -871,15 +871,14 @@ def test_view_superset_targets_are_wired : Bool :=
         && native_wrap_is_some (native_attr "view_update")
         && native_wrap_is_some (native_attr "view_add_i64")
 
-/// The superset is ADDITIVE: the names it sits beside must still resolve, or
-/// landing it would have retyped the family instead of extending it -- which
-/// is what #362 does, and what must not happen here.
+/// #362 retyped the family on purpose: the borrow-marker `view_get` and the
+/// `cell_*` natives are gone, replaced by the read model (pinned above) and
+/// by `view_new`/`view_copy`/`view_set` for `Cell`. What must not happen now
+/// is the retype silently losing a survivor's wiring -- a codegen target with
+/// no runtime symbol links only when first used.
 #[test]
 def test_view_superset_leaves_main_targets_wired : Bool :=
-    native_wrap_is_some (native_attr "view_get")
-        && native_wrap_is_some (native_attr "view_new")
+    native_wrap_is_some (native_attr "view_new")
+        && native_wrap_is_some (native_attr "view_copy")
         && native_wrap_is_some (native_attr "view_set")
         && native_wrap_is_some (native_attr "view_free")
-        && native_wrap_is_some (native_attr "cell_new")
-        && native_wrap_is_some (native_attr "cell_get")
-        && native_wrap_is_some (native_attr "cell_set")
