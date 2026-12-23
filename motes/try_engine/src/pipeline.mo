@@ -16,7 +16,7 @@ use lang::module {
     ModuleInfo, ModuleSource, init_module_path, make_module_info,
     make_module_source, prelude_module_path, try_parse_decls_strict_s
 }
-use lang::types {AffineMode, Identifier, ModulePath, show_module_path}
+use lang::types {AffineMode, Identifier, ModulePath, TerminationMode, show_module_path}
 use lang::surface {DeclS}
 use lib::sources {SourceModule}
 use eval::run {
@@ -112,6 +112,7 @@ def run_parsed (sources : List SourceModule) (decls : List DeclS) : IO Outcome :
     let module_sources : List ModuleSource := to_sources sources List.empty;
     let options : EvalOptions :=
         { fuel := eval_fuel, depth_limit := eval_depth, affine := AffineMode.affine_warn,
+            termination := TerminationMode.termination_warn,
             label := "scratchpad.mo", verbose := false, want_type := true,
             require_entry := true };
     let target : EvalTarget :=
