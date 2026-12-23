@@ -32,14 +32,14 @@ def three_bytes : List U8 := [1u8, 2u8, 3u8]
 def first_two : List U8 := [1u8, 2u8]
 
 /// `n` zero bytes.
-#[terminating]
+#[partial]
 def zeros (n : I64) : List U8 :=
     if I64.beq n 0 then List.empty
     else List.cons 0u8 (zeros (n - 1))
 
 /// Descending bytes whose low 8 bits are 0, 1, ..., n-1 -- varied
 /// content, with a `0u8` at every multiple of 256.
-#[terminating]
+#[partial]
 def ramp (n : I64) : List U8 :=
     if I64.beq n 0 then List.empty
     else List.cons (U32.to_u8 (I64.to_u32 (n - 1))) (ramp (n - 1))

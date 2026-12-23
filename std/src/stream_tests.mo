@@ -48,26 +48,26 @@ def st_write_file (path : String) (text : String) : IO Bool := do {
 // ─── Helpers: reading ───
 
 /// The whole stream, read in 4 KiB pieces until the zero-length end.
-#[terminating]
+#[partial]
 def st_read_all (s : FdStream) (acc_rev : List String) : IO (Option String) := do {
     let r <- Stream.read (s) 4096;
     st_read_step s acc_rev r
 }
 
-#[terminating]
+#[partial]
 def st_read_step (s : FdStream) (acc_rev : List String) (r : Result StreamError ByteBuf) : IO (Option String) :=
     match r {
         Result.err _ => IO.pure Option.none,
         Result.ok buf => st_read_buf s acc_rev buf
     }
 
-#[terminating]
+#[partial]
 def st_read_buf (s : FdStream) (acc_rev : List String) (buf : ByteBuf) : IO (Option String) :=
     match ByteBuf.length_own buf {
         Pair.pair un b => st_read_text s acc_rev b (U64.to_i64 un),
     }
 
-#[terminating]
+#[partial]
 def st_read_text (s : FdStream) (acc_rev : List String) (b : ByteBuf) (n : I64) : IO (Option String) :=
     match ByteBuf.to_string_own b n {
         Pair.pair text b2 => do {
@@ -102,7 +102,7 @@ def st_some_is (o : Option String) (expected : String) : Bool :=
     }
 
 /// `n` copies of a 10-byte piece, joined once.
-#[terminating]
+#[partial]
 def st_pieces (n : I64) : List String :=
     if n == 0 then List.empty
     else List.cons "0123456789" (st_pieces (n - 1))
@@ -124,7 +124,7 @@ def st_kind_code (k : StreamErrorKind) : I64 :=
         StreamErrorKind.other => 9
     }
 
-#[terminating]
+#[partial]
 def st_codes_round_trip (i : I64) : Bool :=
     if i > 9 then true
     else st_kind_code (StreamError.kind_of_code i) == i && st_codes_round_trip (i + 1)

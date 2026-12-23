@@ -17,7 +17,7 @@ def count_to (limit : I64) (r : Ref I64) (i : I64) : IO (Option I64) := do {
 }
 
 /// Run `step` from `s` until it answers `none`.
-#[terminating]
+#[partial]
 def drive (step : I64 -> IO (Option I64)) (s : I64) : IO Unit := do {
     let next <- step s;
     match next {

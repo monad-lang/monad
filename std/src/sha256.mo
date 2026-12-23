@@ -145,7 +145,7 @@ def Sha256.pad_zeros_needed (msg_len_bytes : I64) : I64 :=
     let rem := total - I64.mul 64 (I64.div total 64) in
     if I64.lt rem 57 then (56 - rem) else (120 - rem)
 
-#[terminating] // decreasing I64 counter, same idiom as String.repeat
+#[partial] // decreasing I64 counter, same idiom as String.repeat
 def Sha256.zero_bytes (n : I64) : List U8 :=
     if I64.beq n 0 then List.empty
     else List.cons 0u8 (Sha256.zero_bytes (n - 1))
@@ -203,7 +203,7 @@ def Sha256.at_or_zero (l : List U32) (i : I64) : U32 :=
 // four lookbacks borrow it through one handle. Storing `Shared.get` of a
 // `Shared` parameter into the cons instead would hand the same list two
 // owners (the `borrowed_value_escapes` rule, S1).
-#[terminating] // decreasing I64 counter over a 2-list-lookback window
+#[partial] // decreasing I64 counter over a 2-list-lookback window
 def Sha256.expand_loop (rev_words : List U32) (remaining : I64) : List U32 :=
     if I64.beq remaining 0 then rev_words
     else
@@ -257,7 +257,7 @@ def Sha256.compress_block (s : Sha256State) (block64 : List U8) : Sha256State :=
 
 // ── Block splitting + top-level API ──
 
-#[terminating]
+#[terminating bytes]
 def Sha256.take_n (n : I64) (bytes : List U8) : List U8 :=
     if I64.beq n 0 then List.empty
     else match bytes {
@@ -265,7 +265,7 @@ def Sha256.take_n (n : I64) (bytes : List U8) : List U8 :=
         cons b rest => List.cons b (Sha256.take_n (n - 1) rest)
     }
 
-#[terminating]
+#[terminating bytes]
 def Sha256.drop_n (n : I64) (bytes : List U8) : List U8 :=
     if I64.beq n 0 then bytes
     else match bytes {
@@ -273,7 +273,7 @@ def Sha256.drop_n (n : I64) (bytes : List U8) : List U8 :=
         cons _ rest => Sha256.drop_n (n - 1) rest
     }
 
-#[terminating] // list shrinks by 64 each call via a helper, not a
+#[partial] // list shrinks by 64 each call via a helper, not a
     // directly-matched sub-term
 def Sha256.process_blocks (s : Sha256State) (padded : List U8) : Sha256State :=
     match padded {

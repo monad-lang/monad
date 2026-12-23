@@ -146,7 +146,7 @@ def BTreeMap.rotate_rr {K V : Type} (root_key : K) (root_val : V) (left : BTreeM
     BTreeMap.create_node r_key r_val (BTreeMap.create_node root_key root_val left rl) rr
 
 /// Find the leftmost (minimum) node in the tree.
-#[terminating]
+#[partial]
 def BTreeMap.min_node (m : BTreeMap K V) : BTreeMap K V :=
     let s := m in
     BTreeMap.with_node (s)
@@ -248,7 +248,7 @@ def BTreeMap.lookup_loop [BOrd K, Copy K] {K V : Type} (key : K) (m : BTreeMap K
     }
 
 /// Recursive delete helper.
-#[terminating]
+#[partial]
 def BTreeMap.delete_loop [BOrd K, Copy K] {K V : Type} (key : K) (m : BTreeMap K V) : BTreeMap K V :=
     // A direct match, not `with_node`: the closure form hands the key to two
     // recursive calls plus two comparisons, and no shape of that uses one
@@ -282,7 +282,7 @@ def BTreeMap.delete_merge [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V) (r
 
 /// Remove the least node of `right`, balancing it into `left`, and report the
 /// pair it carried. One pass, one use of each tree.
-#[terminating]
+#[partial]
 def BTreeMap.delete_min_into [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V) (right : BTreeMap K V)
     : BTreeMap K V :=
     match right {
@@ -306,7 +306,7 @@ def BTreeMap.delete_min_into [BOrd K, Copy K] {K V : Type} (left : BTreeMap K V)
     }
 
 /// Drop the least node of a non-empty tree.
-#[terminating]
+#[partial]
 def BTreeMap.delete_min [BOrd K, Copy K] {K V : Type} (m : BTreeMap K V) : BTreeMap K V :=
     match m {
         BTreeMap.empty => BTreeMap.empty,
@@ -319,7 +319,6 @@ def BTreeMap.delete_min [BOrd K, Copy K] {K V : Type} (m : BTreeMap K V) : BTree
                     BTreeMap.balance k v (BTreeMap.delete_min (BTreeMap.node la lb lc ld le)) right,
             },
     }
-
 /// Instance: BTreeMap implements the Map type class.
 pub instance [BOrd K, Copy K] Map BTreeMap {
     def empty : BTreeMap K V := BTreeMap.empty

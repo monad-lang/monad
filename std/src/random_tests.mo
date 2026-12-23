@@ -12,7 +12,7 @@ use std::random {Random, Random.token, RandomError}
 type TestRng { test_rng }
 
 /// `n` copies of one byte, in order.
-#[terminating]
+#[partial]
 def test_fill (n : I64) (acc : List U8) : List U8 :=
     if I64.lt n 1i64 then acc else test_fill (I64.sub n 1i64) (List.cons 0x66u8 acc)
 

@@ -409,7 +409,7 @@ def test_quiet_terminal_reports_an_unopenable_path : IO Bool := do {
 /// would otherwise be an anonymous `A`, where no instance can be found.
 def pr_with_child (c : Child) (f : Child -> IO Bool) : IO Bool := f c
 
-#[terminating]
+#[partial]
 def pr_drain (c : Child) (chunk : I64) (acc : String) (n : I64)
     : IO (Result String (Pair String I64)) := do {
     // The child is read through one handle, and `Child` IS `Copy` (the value is
@@ -431,7 +431,7 @@ def pr_drain (c : Child) (chunk : I64) (acc : String) (n : I64)
     }
 }
 
-#[terminating]
+#[partial]
 def pr_drain_chunk (c : Child) (chunk : I64) (acc : String) (n : I64)
     (b : ByteBuf) (len : I64) : IO (Result String (Pair String I64)) :=
     if I64.beq len 0
@@ -441,7 +441,7 @@ def pr_drain_chunk (c : Child) (chunk : I64) (acc : String) (n : I64)
     }
     else pr_drain_text c chunk acc n (ByteBuf.to_string_own b len)
 
-#[terminating]
+#[partial]
 def pr_drain_text (c : Child) (chunk : I64) (acc : String) (n : I64)
     (p : Pair String ByteBuf) : IO (Result String (Pair String I64)) :=
     match p {

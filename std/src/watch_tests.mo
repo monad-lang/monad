@@ -25,7 +25,7 @@ use std::watch {
 // LE), name length INCLUDING the NUL padding (u32 LE), then the padded
 // name. `len` makes the record a multiple of 16.
 
-#[terminating]
+#[partial]
 def wt_two_pow (k : I64) : I64 :=
     if I64.lt k 1 then 1 else 2 * wt_two_pow (k - 1)
 
@@ -36,7 +36,7 @@ def wt_byte (n : I64) (k : I64) : U8 :=
 def wt_u32 (n : I64) : List U8 :=
     [wt_byte n 0, wt_byte n 1, wt_byte n 2, wt_byte n 3]
 
-#[terminating]
+#[partial]
 def wt_zeros (n : I64) : List U8 :=
     if I64.lt n 1 then List.empty else List.cons 0u8 (wt_zeros (n - 1))
 

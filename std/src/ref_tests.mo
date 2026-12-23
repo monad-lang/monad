@@ -68,7 +68,7 @@ def test_ref_update_may_touch_its_ref : IO Bool := do {
     return (v == 2 && stored == 2)
 }
 
-#[terminating]
+#[partial]
 def units (n : I64) : List Unit :=
     match n == 0 {
         true => List.empty,

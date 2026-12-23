@@ -54,7 +54,7 @@ def iof_permission_denied (r : Result StreamError String) : Bool :=
 
 /// `n` copies of `s`, for `String.concat_list` (one allocation, where
 /// `String.repeat` is a quadratic fold).
-#[terminating]
+#[partial]
 def iof_pieces (s : String) (n : I64) : List String :=
     if n == 0 then List.empty else List.cons s (iof_pieces s (n - 1))
 

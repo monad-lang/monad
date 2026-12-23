@@ -224,7 +224,7 @@ pub def WatchEvent.ignored (e : WatchEvent) : Bool := WatchEvent.has e Watch.ign
 /// Decode a byte run of `inotify_event` records. An incomplete tail is
 /// dropped: the kernel reports `EINVAL` instead of splitting an event, so
 /// only a caller that passes a short hand-built buffer can see one.
-#[terminating]
+#[partial]
 pub def Watch.decode (bytes : List U8) : List WatchEvent :=
     match Watch.decode_one (bytes) {
         Option.none => List.empty,
@@ -349,7 +349,7 @@ def Watch.name_bytes_from (bytes : List U8) (len : I64) : List U8 :=
     }
 
 /// Drop the first `n` bytes.
-#[terminating]
+#[terminating bytes]
 def Watch.drop_n (n : I64) (bytes : List U8) : List U8 :=
     if I64.lt n 1
     then bytes

@@ -92,7 +92,7 @@ def test_sha256_quick_fox : Bool :=
         == "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
 
 /// `n` copies of `b`, most recent first (the order does not matter).
-#[terminating]
+#[partial]
 def repeat_byte (n : I64) (b : U8) (acc : List U8) : List U8 :=
     if I64.beq n 0 then acc else repeat_byte (I64.sub n 1) b (List.cons b acc)
 

@@ -40,7 +40,7 @@ def Sha1.rotl (x : U32) (n : U32) : U32 := U32.rotr x (U32.sub 32u32 n)
 // rotl1(rev[2] ^ rev[7] ^ rev[13] ^ rev[15]) — W[t-3], W[t-8], W[t-14], W[t-16].
 // Same owned-list shape as `Sha256.expand_loop`: the list is moved into the
 // next iteration's cons, and the four lookbacks borrow it through one handle.
-#[terminating] // decreasing I64 counter, same idiom as Sha256.expand_loop
+#[partial] // decreasing I64 counter, same idiom as Sha256.expand_loop
 def Sha1.expand_loop (rev_words : List U32) (remaining : I64) : List U32 :=
     if I64.beq remaining 0 then rev_words
     else
@@ -94,7 +94,7 @@ def Sha1.compress_block (s : Sha1State) (block64 : List U8) : Sha1State :=
         }
     }
 
-#[terminating] // the list shrinks by 64 each call via a helper
+#[partial] // the list shrinks by 64 each call via a helper
 def Sha1.process_blocks (s : Sha1State) (padded : List U8) : Sha1State :=
     match padded {
         empty => s,

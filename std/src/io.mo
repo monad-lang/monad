@@ -320,15 +320,14 @@ def IO.read_text (bufs : List ByteBuf) : IO (Result StreamError String) := do {
 
 /// The chunks read so far are `acc_rev`, newest first. Every chunk is
 /// freed on the error path; on success the caller owns them.
-#[terminating]
+#[partial]
 def IO.read_chunks (s : FdStream) (acc_rev : List ByteBuf) : IO (Result StreamError (List ByteBuf)) := do {
     let r <- Stream.read (s) IO.read_chunk_size;
     IO.read_chunk_got s acc_rev r
 }
 
-#[terminating]
-def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) :=
-    match r {
+#[partial]
+def IO.read_chunk_got (s : FdStream) (acc_rev : List ByteBuf) (r : Result StreamError ByteBuf) : IO (Result StreamError (List ByteBuf)) :=    match r {
         Result.err e => IO.read_failed acc_rev e,
         Result.ok buf =>
             // A `ByteBuf` is LINEAR: exactly one consumer. The length probe runs
@@ -372,7 +371,7 @@ def IO.free_all (bufs : List ByteBuf) : IO Unit :=
         List.cons b rest => IO.free_then b rest
     }
 
-#[terminating]
+#[partial]
 def IO.free_then (b : ByteBuf) (rest : List ByteBuf) : IO Unit := do {
     let _ <- ByteBuf.free b;
     IO.free_all rest
@@ -421,10 +420,9 @@ def IO.gathered_sized (dst_size : I64) (bufs : List ByteBuf) : IO String := do {
     IO.buf_text dst2
 }
 
-#[terminating]
+#[partial]
 def IO.total_length (bufs : List ByteBuf) : I64 :=
-    match bufs {
-        List.empty => 0,
+    match bufs {        List.empty => 0,
         List.cons b rest => ByteBuf.length b + IO.total_length rest
     }
 
@@ -438,7 +436,7 @@ def IO.copy_chunks (dst : ByteBuf) (offset : I64) (bufs : List ByteBuf) : IO Byt
         List.cons b rest => IO.copy_chunk dst offset b rest
     }
 
-#[terminating]
+#[partial]
 def IO.copy_chunk (dst : ByteBuf) (offset : I64) (b : ByteBuf) (rest : List ByteBuf) : IO ByteBuf := do {
     let src := b;
     let n := ByteBuf.length (src);

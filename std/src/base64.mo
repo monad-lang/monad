@@ -215,10 +215,10 @@ priv def B64.padded_two (standard : Bool) (c1 : U8) (c2 : U8) (c3 : U8) (out : L
 /// One whole group. `=` may appear only as the third or fourth character
 /// of the LAST group; anything after it is an error.
 ///
-/// `#[terminating]`: the walk alternates with `decode_go`, so neither is
+/// `#[partial]`: the walk alternates with `decode_go`, so neither is
 /// structurally recursive on its own (the same shape `http`'s decoder
 /// carries).
-#[terminating]
+#[partial]
 priv def B64.group4
     (standard : Bool) (c1 : U8) (c2 : U8) (c3 : U8) (c4 : U8)
     (rest : List U8) (out : List U8) : Result B64Error (List U8) :=
